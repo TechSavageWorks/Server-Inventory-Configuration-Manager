@@ -6465,6 +6465,113 @@ button.rpco-row{width:100%;cursor:pointer}
 button.rpco-row:hover{background:rgba(70,130,220,.09)}
 .rpco-badge{padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;overflow-wrap:anywhere;background:#e8edf4;color:#34465c}
 .rpco-badge.ok{background:#dcf5e9;color:#126143}.rpco-badge.check{background:#fff0cb;color:#805000}.rpco-badge.auto{background:#e3efff;color:#164b99}.rpco-badge.stop{background:#ffe5e5;color:#972529}
+#vrBody .tr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#vrBody .tr-choice{border:1px solid var(--border);border-radius:11px;display:grid;gap:4px;min-width:0;align-content:start;text-align:left;white-space:normal;font:inherit;cursor:pointer;color:var(--text);background:var(--panel);padding:12px}
+#vrBody .tr-choice:is([aria-pressed=true],:hover){border-color:var(--tr-line);background:var(--accent-soft)}
+#vrBody .tr-choice[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--tr-line)}
+.tr-choice>span{font-size:.94em;font-weight:560}
+.tr-choice>strong{font-size:clamp(16px,2.1vw,22px);letter-spacing:-.025em;font-weight:650;font-variant-numeric:tabular-nums}
+.tr-choice small,.tr-read small,.tr-measure{font-size:.9em;line-height:1.38;color:var(--muted)}
+.tr-canvas{position:relative;min-width:0;margin-top:6px;background:linear-gradient(var(--panel),var(--accent-soft));border-radius:7px}
+.tr-window{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.tr-window>div{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:var(--accent-soft);max-width:100%}
+#vrBody .tr-window button{font:inherit;font-size:.92em;font-weight:560;line-height:1.35;color:var(--muted);border:1px solid transparent;border-radius:7px;background:transparent;cursor:pointer;min-width:0;padding:4px clamp(5px,1.4vw,11px);white-space:nowrap}
+#vrBody .tr-window button:hover{color:var(--text)}
+#vrBody .tr-window button[aria-pressed=true]{color:var(--vr-blue);background:var(--panel);border-color:var(--border);box-shadow:0 1px 3px #0001}
+.tr-hover{display:none;pointer-events:none;position:absolute;top:8px;max-width:min(228px,90%);padding:9px 11px;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 3px 14px #11244220;font-size:.91em;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.tr-hover.visible{display:grid;gap:3px}
+.tr-hover>span{color:var(--muted)}
+.tr-canvas svg{width:100%;height:162px;display:block;overflow:visible;touch-action:pan-y;cursor:crosshair}
+.tr-legend{display:flex;gap:9px 16px;align-items:center;flex-wrap:wrap;font-size:.92em}
+.tr-legend>span:before{display:inline-block;content:"";border-bottom:3px solid var(--series);width:14px;vertical-align:middle;margin-right:6px}
+.tr-legend>span.dashed:before{border-bottom-style:dashed}
+#vrBody .tr-range{width:100%;height:17px;padding:0;margin:0;accent-color:var(--tr-line);background:transparent;cursor:pointer}
+.tr-end,.tr-scrub{display:flex;flex-wrap:wrap;gap:5px;justify-content:space-between;align-items:center}
+.tr-scrub{padding:5px 0}
+.tr-scrub button{min-width:34px;padding:3px 11px}
+.tr-read{display:flex;flex-wrap:wrap;align-items:start;gap:8px 18px;padding:10px 12px;background:var(--accent-soft);border-radius:9px}
+.tr-read>div{display:grid;gap:3px;flex:auto}
+.tr-read strong,.tr-scrub strong,.tr-table td{font-variant-numeric:tabular-nums}
+.tr-meter{display:flex;height:8px;border-radius:9px;overflow:hidden;background:var(--border);gap:1px}
+.tr-meter>span{display:block}
+.tr-table{max-height:260px;overflow:auto;margin-top:8px;max-width:100%;border-radius:6px;overscroll-behavior:contain}
+.tr-table table{width:100%;font-size:.92em;border-collapse:collapse;text-align:left;white-space:nowrap}
+.tr-table :is(th,td){padding:6px;border-bottom:1px solid var(--border)}
+.tr-table th{position:sticky;top:0;background:var(--panel)}
+.tr-panel details{min-width:0}
+#vrBody .tr-panel p{margin:0}
+@media(max-width:570px){#vrBody .tr-grid{gap:5px}#vrBody .tr-choice{padding:9px 7px;font-size:.93em}.tr-choice>strong{font-size:15px}.tr-choice small{font-size:.88em}.tr-scrub strong{font-size:.92em}.tr-canvas svg{height:130px}}
+@media(prefers-reduced-motion:no-preference){#vrBody .tr-choice{transition:background .14s,border-color .14s}}
+#vrDialog{--vr-blue:#164fc0;--tr-line:#245edb;--tr-green:#007f72;--tr-amber:#b6610b;--tr-violet:#7951bf;--muted:#495d75;--vr-pad:clamp(13px,2vw,21px);width:min(800px,calc(100vw - 22px));max-width:calc(100vw - 22px);max-height:calc(100vh - 22px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.46}
+/* themeBuild translates hex and RGB values. Keep the explicit dark palette in HSL. */
+html[data-theme="dark"] dialog#vrDialog{--vr-blue:hsl(213,100%,81%);--tr-line:hsl(212,100%,73%);--tr-green:hsl(170,60%,58%);--tr-amber:hsl(36,100%,67%);--tr-violet:hsl(257,100%,82%);--muted:hsl(213,26%,73%)}
+#vrDialog[open]{display:flex;flex-direction:column}
+#vrDialog .nrp-mark,#vrDialog summary,#vrDialog .vr-guide li::before{color:var(--vr-blue)}
+#vrDialog::backdrop{background:rgba(14,29,53,.47)}
+#vrDialog .shortcuts-head{gap:11px;border-bottom:0;flex:none;padding:14px var(--vr-pad) 11px}
+#vrDialog h2{font-size:max(17px,calc(19 * var(--fz)));margin:0;line-height:1.28;letter-spacing:-.02em}
+#vrDialog .shortcuts-head>div{flex:1;min-width:0}
+#vrDialog .nrp-mark svg{width:22px;height:22px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;fill:none}
+#vrJob{margin:2px 0 0;color:var(--muted);font-size:.92em;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#vrNav,.vr-line,.vr-actions,#vrFoot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+#vrNav{padding:0 var(--vr-pad);gap:2px 14px;border-bottom:1px solid var(--border)}
+#vrNav button{font:inherit;min-height:34px;white-space:normal;line-height:1.26;color:var(--muted);border:none;border-bottom:3px solid transparent;background:none;padding:5px 2px 8px;font-weight:600;border-radius:0}
+#vrNav button[aria-pressed="true"],#vrNav button:hover{color:var(--vr-blue);border-bottom-color:var(--tr-line)}
+#vrBody{font:inherit;max-height:none;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:12px;color:inherit;overflow-wrap:anywhere;padding:16px var(--vr-pad) 20px;flex:1 1 auto;display:grid;align-content:start;gap:13px}
+#vrBody>*{min-width:0}
+#vrDialog p,#vrDialog h3{margin:0}
+#vrDialog h3{font-size:1.08em;font-weight:650;line-height:1.35}
+.vr-note{color:var(--muted);font-size:.94em;line-height:1.5}
+.vr-panel,.vr-hero,.vr-entry{min-width:0;display:grid;gap:9px;align-content:start;border-radius:12px;padding:13px 15px;border:1px solid var(--border);background:var(--panel)}
+.vr-hero{gap:4px;background:linear-gradient(105deg,var(--accent-soft),var(--panel));border-color:var(--border)}
+.vr-hero .vr-line,.vr-panel>.vr-line{justify-content:space-between}
+.vr-hero strong{font-size:1.07em}
+#ttOptions #ttCleanup{margin:0 0 12px;overflow-wrap:anywhere;background:linear-gradient(120deg,var(--accent-soft),var(--panel))}
+#ttCleanup dl{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:7px 12px;margin:0}
+#ttCleanup dt{font-weight:600;color:var(--muted);font-size:.93em}
+#ttCleanup dd,#ttCleanup p{margin:0}
+#ttOptions #ttConnected{overflow-wrap:anywhere}
+#ttOptions .about-actions{margin-top:14px}
+#ttCleanupEnd{background:#af2929;border-color:#af2929;color:white}
+#ttCleanupEnd:not(:disabled):hover{background:#932323;border-color:#932323}
+.vr-panel details{border-top:1px solid var(--border);padding-top:8px}
+.vr-panel summary{cursor:pointer;font-weight:600;color:var(--accent);padding:3px 0}
+.vr-guide{display:grid;gap:10px;margin:0;padding:3px 0;counter-reset:vrstep;list-style:none}
+.vr-guide li{display:flex;gap:10px;align-items:baseline}
+.vr-guide li::before{counter-increment:vrstep;content:counter(vrstep);text-align:center;flex:none;min-width:24px;line-height:24px;border-radius:20px;font-weight:650;background:var(--accent-soft);color:var(--accent)}
+.vr-entry{padding:12px 0 0;border:none;border-top:1px solid var(--border);border-radius:0}
+.vr-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px}
+.vr-field{display:grid;gap:4px;min-width:0;color:var(--text);font-weight:550;align-content:start;font-size:.94em}
+#vrDialog .vr-field input,#vrDialog .vr-field select{font:inherit;font-weight:400;min-width:0;width:100%;height:auto;padding:8px 10px;border-radius:7px;border:1px solid var(--border);color:var(--text);background:var(--panel)}
+.vr-check{display:flex;gap:8px;align-items:baseline;cursor:pointer}
+.vr-check input{flex:none;accent-color:var(--accent)}
+.vr-actions{justify-content:flex-end}
+.vr-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#vrDialog .vr-filters button{display:flex;align-items:center;justify-content:flex-start;gap:9px;height:auto;min-width:0;white-space:normal;background:var(--panel);padding:10px;border-radius:10px;line-height:1.25}
+#vrDialog .vr-filters button[aria-pressed="true"]{border-color:var(--tr-line);color:var(--vr-blue);background:var(--accent-soft)}
+#vrDialog .vr-filters button:disabled{opacity:.78}
+.vr-filters strong{font-size:1.5em;font-variant-numeric:tabular-nums}
+.vr-filters span{font-size:.94em}
+.vr-edit,.vr-step-fields{display:grid;gap:10px;min-width:0}
+.vr-edit .vr-field select{text-overflow:ellipsis}
+.vr-history ol{margin:10px 0 4px 9px;border-left:2px solid var(--border);padding:0 0 0 16px;list-style:none}
+.vr-history li{position:relative;padding:0 0 13px;line-height:1.45}
+.vr-history li:last-child{padding-bottom:0}
+.vr-history li::before{content:'';position:absolute;top:.38em;left:-21px;width:8px;height:8px;background:var(--accent);border-radius:50%;box-shadow:0 0 0 3px var(--panel)}
+.vr-hero summary{cursor:pointer;color:var(--accent);font-weight:550;padding:5px 0}
+.vr-paths{overflow-wrap:anywhere}
+@media(max-width:620px){#vrDialog .vr-filters button{flex-direction:column;justify-content:center;padding:6px 3px;gap:3px}.vr-filters{gap:4px}.vr-filters span{font-size:.86em}}
+
+#vrFoot{flex:none;border-top:1px solid var(--border);padding:11px var(--vr-pad)}
+#vrMessage{flex:1 1 155px;min-width:0;overflow-wrap:anywhere;font-size:.93em;color:var(--muted)}
+#vrMessage.error{color:var(--danger,#aa2330)}
+#vrDialog[aria-busy="true"] #vrBody{opacity:.7;pointer-events:none}
+#vrDialog :focus-visible{outline:2px solid var(--tr-line);outline-offset:2px}
+@media(max-width:550px){#vrNav{gap:0 10px;font-size:.95em}#vrBody{gap:10px}.vr-panel,.vr-hero{padding:11px}.vr-actions button{flex:auto}}
+@media(max-width:409px){#vrNav{gap:0 4px;font-size:max(12px,.9em);justify-content:space-between}#vrNav button{padding-inline:0}}
+@media(max-width:359px){#vrNav{gap:0 14px;justify-content:space-evenly}}
+@media(max-height:550px){#vrDialog .shortcuts-head,#vrFoot{padding-block:7px}#vrBody{padding-block:8px}}
+@media(prefers-reduced-motion:no-preference){#vrBody{transition:opacity .15s ease}#vrNav button{transition:color .16s,border-color .16s}}
 #nativeCopy{--nr-pad:clamp(14px,2vw,22px);--nr-good:#06735d;--nr-warn:#925009;width:min(760px,calc(100vw - 22px));max-width:calc(100vw - 22px);max-height:calc(100vh - 22px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.45}
 #nativeCopy[open]{display:flex;flex-direction:column}
 #nativeCopy::backdrop{background:rgba(14,29,53,.47)}
@@ -6748,6 +6855,54 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
 .ce-phase-basis, .ce-phase-drives { font-size: max(10.5px, calc(11.5 * var(--fz))); color: #52647c; overflow-wrap: anywhere; }
 .ce-assumptions { margin: 4px 0 0; padding-left: 18px; font-size: max(10.5px, calc(11.5 * var(--fz))); color: #52647c; }
 .theme-switching, .theme-switching * { transition: none !important; }
+#cmpAcl{border-radius:10px;border:1px solid var(--border);background:var(--panel);padding:11px 14px;margin:12px 0;overflow-wrap:anywhere}
+#cmpAcl:has(#cmpAclUse:checked){background:linear-gradient(120deg,var(--accent-soft),var(--panel))}
+#cmpAcl>.vr-line{justify-content:space-between}
+#cmpAcl .vr-check{font-weight:600}
+#cmpAcl p{margin:6px 0}
+#cmpAcl summary{font-weight:570;color:var(--accent);cursor:pointer}
+.ca-edit{display:grid;max-width:800px;align-items:center;grid-template-columns:minmax(110px,1fr) auto auto;gap:6px 10px;margin:9px 0}
+.ca-edit label{grid-column:1/-1;font-weight:560}
+#cmpAclPath{width:100%;max-width:none;min-width:0;font:inherit;background:var(--panel);color:var(--text);padding:8px 10px;border-radius:8px;box-sizing:border-box;border:1px solid var(--border)}
+#cmpAclPath[aria-invalid="true"]{border-color:#c77328}
+#cmpAclShares,#cmpAclPaths{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+#cmpAclShares:not(:empty){margin-bottom:10px}
+#cmpAclShares button{border-radius:18px;white-space:normal;overflow-wrap:anywhere;max-width:100%;font-size:.96em}
+#cmpAclPaths>div{max-width:100%;display:flex;align-items:center;gap:7px;padding:3px 5px 3px 9px;border-radius:8px;border:1px solid var(--border);background:var(--panel)}
+#cmpAclPaths button{min-width:25px;min-height:25px;border:none;border-radius:6px;background:var(--accent-soft);cursor:pointer;font-size:1.1em;color:var(--accent)}
+@media(max-width:700px){.ca-edit{grid-template-columns:minmax(88px,1fr) auto}.ca-edit .link-button{grid-column:1/-1;justify-self:start}}
+#mcHealth{border-radius:11px;border:1px solid var(--border);background:var(--panel);margin:0 0 var(--s2);overflow-wrap:anywhere}
+#mcPeers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(152px,100%),1fr));gap:1px;background:var(--border);border-radius:inherit;overflow:hidden}
+.mc-peer{display:grid;gap:3px;align-content:start;padding:10px 12px;background:linear-gradient(155deg,var(--panel),var(--accent-soft));min-width:0}
+.mc-peer>span{color:var(--muted);font-size:.92em}
+.mc-peer strong{font-weight:630;font-size:1.02em;font-variant-numeric:tabular-nums}
+.mc-peer strong:before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:8px;background:var(--muted)}
+.mc-peer[data-state=pass] strong:before{background:#159264}
+.mc-peer[data-state=warn] strong:before{background:#d89021}
+.mc-peer[data-state=error] strong:before{background:#dd5350}
+#mcActions{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 12px}
+#mcFeatures{min-width:0;flex:1 1 238px}
+#mcFeatures summary{cursor:pointer;font-weight:600;line-height:1.65;color:var(--accent)}
+#mcHealth[data-blocked] #mcSummary{color:var(--danger,#b42318)}
+#mcMessage:not(:empty){padding:0 12px 9px;line-height:1.45}
+#mcMessage[data-tone=error]{font-weight:580}
+.mc-line{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;border-top:1px solid var(--border);padding:7px 0}
+.mc-line span:first-of-type{flex:1 1 140px}
+.mc-line small{flex:1 0 100%;color:var(--muted);font-size:.92em}
+#mcList{margin-top:7px}
+#mcList p{margin:5px 0;line-height:1.48}
+#pfCard{display:grid;gap:9px;margin:9px 0;padding:12px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(125deg,var(--accent-soft),var(--panel));overflow-wrap:anywhere}
+#pfCard>.vr-line,#pfResults .vr-line{justify-content:space-between}
+#pfCard strong{font-weight:620}
+#pfCard p{margin:0}
+#pfResults{display:grid;gap:9px;min-width:0}
+.pf-map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);align-items:center;gap:7px;border-top:1px solid var(--border);padding-top:7px}
+.pf-map>span:not(.rpco-badge)::before{content:"→ ";font-weight:700;color:var(--accent)}
+.pf-map .rpco-badge{justify-self:end}
+.pf-writers{padding-top:7px;border-top:1px solid var(--border)}
+.pf-writers>summary{color:var(--accent);font-weight:600;cursor:pointer}
+.pf-writers .vr-line{padding:6px 0}
+@media(max-width:600px){.pf-map{grid-template-columns:minmax(0,1fr)}.pf-map .rpco-badge{justify-self:start}}
 #rpReview{margin-top:var(--s3);padding-top:var(--s2);border-top:1px solid #ccd6e3;min-width:0}
 #rpReviewRows{max-height:14em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;padding:var(--s2);border:1px solid #ccd6e3}
 #rpReviewStatus{overflow-wrap:anywhere;margin-top:var(--s2)}
@@ -7081,7 +7236,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.100. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.101. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -8140,6 +8295,28 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
               <div class="migrate-card"><h4>Before the move</h4><div id="vmCompareBeforeText">Not chosen yet.</div><div class="migrate-row"><button class="secondary-button" id="vmCompareBefore" type="button">Choose package&hellip;</button></div></div>
               <div class="migrate-card"><h4>After the move</h4><div id="vmCompareAfterText">Not chosen yet.</div><div class="migrate-row"><button class="secondary-button" id="vmCompareAfter" type="button">Choose package&hellip;</button><button class="secondary-button hidden" id="vmCompareUseLast" type="button">Use the last collection</button></div></div>
             </div>
+            <section id="cmpAcl" aria-label="Selected folder permissions">
+              <div class="vr-line">
+                <label class="vr-check"><input id="cmpAclUse" type="checkbox" aria-controls="cmpAclChoices">Compare permissions below share roots</label>
+                <span class="rp-chip" id="cmpAclCount">Optional</span>
+              </div>
+              <div id="cmpAclChoices" class="hidden">
+                <p class="vr-note">Choose a path within a share. This checks the folder and its contents using saved permissions in both inventories. No server or file permissions are changed.</p>
+                <div class="ca-edit">
+                  <label for="cmpAclPath">Share and subfolder</label>
+                  <input id="cmpAclPath" maxlength="512" autocomplete="off" spellcheck="false" placeholder="Share\Subfolder" aria-describedby="cmpAclHint">
+                  <button class="secondary-button" id="cmpAclAdd" type="button">Add path</button>
+                  <button class="link-button" id="cmpAclList" type="button">List exported shares</button>
+                </div>
+                <div id="cmpAclShares" aria-label="Exported shares"></div>
+                <div id="cmpAclPaths" role="list" aria-label="Included folders"></div>
+                <p class="vr-note" role="status" id="cmpAclHint"></p>
+                <details><summary>What can be checked?</summary>
+                  <p class="vr-note">The comparison shows rule changes, inheritance and ownership when recorded. Account checks use the saved local users and groups. A missing export or unreadable entry remains unverified.</p>
+                  <p class="vr-note">Select up to 8 paths. Each inventory allows up to 16 MiB per share export, 32 MiB total, 75,000 scanned entries, 4,000 selected entries and 32,768 selected rules.</p>
+                </details>
+              </div>
+            </section>
             <div class="migrate-row"><button class="primary-button" id="vmCompareRun" type="button" disabled>Compare</button><button class="secondary-button hidden" id="vmCompareReport" type="button">Open comparison report</button><button class="secondary-button hidden" id="vmCompareWord" type="button">Open in Word</button><button class="secondary-button hidden" id="vmComparePdf" type="button">Open PDF</button><button class="secondary-button hidden" id="vmCompareFolder" type="button">Open folder</button></div>
             <div class="migrate-inline-status" id="vmCompareStatus" role="status" aria-live="polite"></div>
             <div class="hidden" id="vmCompareResult">
@@ -8798,6 +8975,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
               <label><input type="checkbox" id="asJobFullRead"> Read every used block in the last round (safest, longer)</label>
               <label><input type="checkbox" id="asJobLive"> Copy volumes as they are if Volume Shadow Copy is unavailable</label>
             </div>
+            <div id="mcBulk" class="vm-options hidden" role="status"></div>
             <div class="migrate-row"><button class="primary-button" id="asJobRun" type="button">Create jobs and start</button><button class="secondary-button" data-as-cancel type="button">Cancel</button></div>
           </div></dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="asFormPlan" aria-labelledby="asPlanTitle">
@@ -8988,6 +9166,14 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
             </div>
             <div class="about-body rp-editor drawer-body">
               <p class="migrate-help" id="rpEditorHelp"></p>
+              <section id="mcHealth" aria-label="Connection and version checks">
+                <div id="mcPeers"></div>
+                <div id="mcActions"><details id="mcFeatures">
+                  <summary id="mcSummary">Check selected features</summary>
+                  <div id="mcList"></div>
+                </details><button type="button" class="link-button" id="mcRefresh">Check versions</button></div>
+                <div role="status" id="mcMessage" aria-live="polite"></div>
+              </section>
               <details class="vm-options rp-checks" id="rpChecks">
                 <summary>Job checks <span id="rpCheckTotals" role="status" aria-live="polite"></span></summary>
                 <div class="rp-check-head">
@@ -8996,6 +9182,11 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
                   <button class="secondary-button" id="rpRecheck" type="button">Recheck</button></div>
                 </div>
                 <div class="vm-note" id="rpCheckedAt"></div>
+                <section id="pfCard" aria-label="Disk and snapshot preflight">
+                  <div class="vr-line"><div><strong>Disk and snapshot preflight</strong><p class="vr-note" id="pfSummary"></p></div>
+                    <button type="button" class="secondary-button" id="pfRead">Read Windows</button></div>
+                  <div id="pfResults" aria-live="polite"></div>
+                </section>
                 <div id="rpCheckList"></div>
                 <section class="hidden" id="rpReview" aria-labelledby="rpReviewTitle">
                   <div class="rp-subhead" id="rpReviewTitle">Verify replication</div>
@@ -9114,6 +9305,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
               <div class="helper">A round waits, instead of taking its shadow copies, while a volume it reads has less free space than this, and checks again every 5 minutes. Waiting is not a failure.</div>
               <div class="rp-subhead">Cutover</div>
               <div class="svc-field" id="rpServicesField"><label class="vm-field"><span id="rpServicesLabel">Services to stop at cutover</span><input id="rpServices" type="text" autocomplete="off" spellcheck="false" placeholder="Service names, separated by commas"></label></div>
+              <label class="vr-check"><input type="checkbox" id="rpServicesNone">No services need to stop on this source</label>
               <label class="vm-check"><input id="rpShutdown" type="checkbox" checked><span id="rpShutdownLabel">Shut down the source server after the final copy succeeds</span></label>
               <div id="rpShutdownHint" class="vm-note"></div>
               <label class="vm-check"><input id="rpRescanFirst" type="checkbox"> The receiver's disks already hold an older copy of this server (a failback): compare them first and send only what differs</label>
@@ -9158,9 +9350,9 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
                 <div class="rp-tiles rp-tiles-small" id="rpJobServerTiles"></div>
                 <div class="rp-card-note hidden" id="rpJobServerNote"></div>
               </div>
-              <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div><div class="vs-seed"><button type="button" class="secondary" id="rdyCloseout" title="Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage.">Write closeout reports</button></div></section>
+              <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div><div class="vs-seed"><button type="button" class="secondary" id="vrReadiness" aria-haspopup="dialog">Open verification…</button><button type="button" class="secondary" id="rdyCloseout" title="Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage.">Write closeout reports</button></div></section>
             </div></div>
-            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button hidden" id="rpVerifyCopy" type="button" aria-haspopup="dialog">Verify copy…</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
+            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button" id="rpVerify" aria-haspopup="dialog" type="button" data-dp-order="42">Verification…</button><button class="secondary-button" id="rpTrends" aria-haspopup="dialog" type="button" data-dp-order="43">Recovery trends…</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button hidden" id="rpVerifyCopy" type="button" aria-haspopup="dialog">Verify copy…</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <div id="rpSeedBox"></div>
             <dl class="vm-kv hidden" id="rpDetailsFacts"></dl>
             <div class="migrate-row dp-actions"><button class="secondary-button hidden" id="rpTrialOpen" type="button" data-dp-order="46" aria-haspopup="dialog">Application recovery tests…</button></div>
@@ -9168,7 +9360,12 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
               <div class="rp-subhead">Test failover on the target platform</div>
               <div class="migrate-row dp-actions"><button class="secondary-button" id="ttOpen" data-dp-order="20" type="button" aria-haspopup="dialog">Test failover…</button><button class="secondary-button hidden" id="ttCancel" type="button">Stop</button></div>
               <div id="ttOptions">
-              <p class="migrate-help">For copies received by receiver media in a VM on Scale Computing HyperCore, Nutanix AHV or Proxmox VE. Runs from this computer: the job pauses when its current round ends, the platform clones the receiver VM (the clone gets its own disks) and replication resumes at once. The clone's network is disconnected, it is set to start from its disk and started. Ending the test turns the clone off and deletes it; the receiver VM and its disks are never changed.</p>
+              <p class="migrate-help" id="ttHelp">For VMs on Scale Computing HyperCore, Nutanix AHV or Proxmox VE. SIMM pauses the job at the end of its current round, clones the receiver with separate disks and resumes replication. The test VM starts with its network disconnected. Ending the test removes only the test VM and its disks.</p>
+              <div id="ttCleanup" class="vr-panel hidden">
+                <strong id="ttCleanupName"></strong>
+                <dl><dt>Remove</dt><dd id="ttRemove"></dd><dt>Keep</dt><dd id="ttKeep"></dd></dl>
+                <p id="ttCleanupInfo" class="migrate-help"></p>
+              </div>
               <p class="migrate-help" id="ttConnected"></p>
               <div id="ttConnect">
                 <div class="rp-two"><label class="vm-field">Platform<select id="ttPlatform"><option value="scale">Scale Computing HyperCore</option><option value="nutanix">Nutanix AHV (Prism Central)</option><option value="proxmox">Proxmox VE</option></select></label><label class="vm-field">Server<input id="ttServer" type="text" spellcheck="false" autocomplete="off" placeholder="hc3.example.com"></label></div>
@@ -9176,10 +9373,12 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
                 <label class="vm-field hidden" id="ttNodeField">Proxmox node (blank for the first)<input id="ttNode" type="text" spellcheck="false" autocomplete="off"></label>
                 <div class="migrate-row"><button class="secondary-button" id="ttConnectButton" type="button">Connect</button><button class="secondary-button hidden" id="ttTrust" type="button">Trust this thumbprint and connect</button></div>
               </div>
+              <div id="ttStartFields">
               <div class="rp-two"><label class="vm-field">VM that runs the receiver<input id="ttSource" type="text" spellcheck="false" autocomplete="off"></label><label class="vm-field">Name for the test VM<input id="ttName" type="text" spellcheck="false" autocomplete="off"></label></div>
               <label class="vm-field">Type the test VM's name to confirm<input id="ttTyped" type="text" spellcheck="false" autocomplete="off"></label>
+              </div>
               <div class="migrate-inline-status" id="ttFormStatus" role="status" aria-live="polite"></div>
-              <div class="about-actions"><button class="primary-button" id="ttStart" type="button">Start test failover</button><button class="secondary-button" id="ttFormCancel" type="button">Cancel</button></div>
+              <div class="about-actions"><button class="primary-button" id="ttStart" type="button">Start test failover</button><button class="primary-button hidden" id="ttCleanupEnd" type="button" aria-haspopup="dialog">End test…</button><button class="secondary-button" id="ttFormCancel" type="button">Cancel</button></div>
               </div>
               <ul class="vm-findings hidden" id="ttTests"></ul>
               <div class="migrate-inline-status" id="ttStatus" role="status" aria-live="polite"></div>
@@ -9495,7 +9694,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.100</strong> · Collector <strong>v3.5.100</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.101</strong> · Collector <strong>v3.5.101</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -9753,6 +9952,16 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       <button class="primary-button" id="nrpNext" type="button">Check setup</button>
     </div>
   </div>
+</dialog>
+<dialog class="shortcuts-dialog restore-dialog" id="vrDialog" aria-labelledby="vrTitle">
+  <div class="shortcuts-head">
+    <span class="nrp-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5H5v16h14V5h-3M8 3h8v4H8zM8 14l3 3 5-6"/></svg></span>
+    <div><h2 id="vrTitle">Verification</h2><p id="vrJob"></p></div>
+    <button type="button" class="secondary-button" id="vrClose">Close</button>
+  </div>
+  <nav id="vrNav" aria-label="Verification views"></nav>
+  <div class="restore-dialog-body" id="vrBody" tabindex="-1"></div>
+  <div id="vrFoot"><div id="vrMessage" role="status" aria-live="polite"></div><button type="button" class="secondary-button" id="vrRefresh">Refresh</button></div>
 </dialog>
 <!-- drive-extender:dialog -->
 <dialog class="shortcuts-dialog restore-dialog" id="growDialog" aria-labelledby="growTitle">
@@ -10472,8 +10681,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.100 · Collector v3.5.100</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.100.</div></div>
+    <div class="about-versions">Interface v3.5.101 · Collector v3.5.101</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.101.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -20122,7 +20331,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     syncVmGuestButtons();pfRender();
     syncVmDiskButtons();
     byId('vmCompareBefore').disabled=locked;byId('vmCompareAfter').disabled=locked;byId('vmCompareUseLast').disabled=locked;
-    byId('vmCompareRun').disabled=locked||!vmCompareBeforePath||!vmCompareAfterPath;
+    byId('vmCompareRun').disabled=caSync(locked)||locked||!vmCompareBeforePath||!vmCompareAfterPath;
     byId('vmCompareReport').classList.toggle('hidden',!(vmCompare&&vmCompare.reportPath));byId('vmCompareWord').classList.toggle('hidden',!(vmCompare&&vmCompare.reportPath));byId('vmComparePdf').classList.toggle('hidden',!(vmCompare&&vmCompare.reportPath));byId('vmCompareFolder').classList.toggle('hidden',!vmCompare);
   }
   // Disk copy: this computer receives disks, or sends its own through shadow copies.
@@ -23985,6 +24194,75 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   }
   function runVmGuest(action,message){vmPost('/api/vmware/guest/'+action,{},null,function(err){if(!err){vmMarkRunning('guest-'+action,'',message,true);}});}
   // ---- Before and after ----
+  var caSelected=[],caLoaded='',caToken=0;
+  function caProblem(value){
+    if(!value){return '';}
+    var parts=value.split('\\');
+    if(parts.length<2||parts.some(function(s){return !s||s==='.'||s==='..'||s!==s.trim()||/[.:*?"<>|\x00-\x1f]$|[:*?"<>|\x00-\x1f]/.test(s)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(s);})){
+      return 'Use a share and a relative folder, such as Finance\\Invoices.';
+    }
+    var k=value.toLowerCase();
+    if(caSelected.some(function(old){var s=old.toLowerCase();return k===s||k.indexOf(s+'\\')===0||s.indexOf(k+'\\')===0;})){
+      return 'This path overlaps a selection. Each folder already includes its children.';
+    }
+    return '';
+  }
+  function caValue(){return trimText(byId('cmpAclPath').value).replace(/\//g,'\\');}
+  function caSync(busy){
+    var active=byId('cmpAclUse'),input=byId('cmpAclPath'),hint=byId('cmpAclHint'),on=active.checked;
+    if(!caSelected){return false;}
+    var pkg=JSON.stringify([vmCompareBeforePath,vmCompareAfterPath]);
+    if(caLoaded!==pkg){
+      caLoaded=pkg;caToken++;byId('cmpAclShares').textContent='';
+    }
+    var value=caValue(),why=caProblem(value),full=caSelected.length>=8,empty=!caSelected.length;
+    byId('cmpAclChoices').classList.toggle('hidden',!on);active.disabled=busy;
+    active.setAttribute('aria-expanded',String(on));
+    byId('cmpAclCount').textContent=on?caSelected.length+' of 8 paths':'Optional';
+    input.disabled=busy||full;
+    input.setAttribute('aria-invalid',String(!!why));
+    byId('cmpAclAdd').disabled=busy||full||!!why||!value;
+    byId('cmpAclList').disabled=busy||!vmCompareBeforePath||!vmCompareAfterPath||full;
+    var message=why||(value?'Press Enter or Add path to include it.':empty?'Enter a path or choose both packages to list the exported shares.':full?'All eight paths are selected.':'The selected folders will be included in the comparison.');
+    if(hint.textContent!==message){hint.textContent=message;}
+    byId('cmpAcl').querySelectorAll('#cmpAclPaths button,#cmpAclShares button').forEach(function(b){b.disabled=busy||full&&b.hasAttribute('data-share');});
+    return on&&(empty||!!value);
+  }
+  function caRender(){
+    var box=byId('cmpAclPaths');box.textContent='';
+    caSelected.forEach(function(s,i){
+      var row=el('div'),remove=el('button','','×');
+      row.setAttribute('role','listitem');row.appendChild(el('span','',s));remove.type='button';remove.setAttribute('aria-label','Remove '+s);
+      remove.addEventListener('click',function(){caSelected.splice(i,1);caRender();byId('cmpAclPath').focus();});
+      row.appendChild(remove);box.appendChild(row);
+    });
+    syncVmButtons();
+  }
+  function caAdd(){
+    var value=caValue();if(!value||caSelected.length>=8||caProblem(value)||byId('cmpAclAdd').disabled){return;}
+    caSelected.push(value);byId('cmpAclPath').value='';caRender();
+    byId(caSelected.length===8?'vmCompareRun':'cmpAclPath').focus();
+  }
+  function caList(){
+    var box=byId('cmpAclShares'),token=++caToken;
+    box.textContent='Reading the saved share lists…';
+    vmPost('/api/vmware/compare',{action:'permission-shares',before:vmCompareBeforePath,after:vmCompareAfterPath},'vmCompareStatus',function(err,data){
+      if(caToken!==token){return;}box.textContent='';
+      if(err){box.appendChild(el('span','vr-note','The stored share list could not be read. You can still enter a path.'));return;}
+      var shares=vmArr(data.shares);
+      shares.slice(0,32).forEach(function(s){
+        var text=s.before&&s.after?'':!s.before&&!s.after?' · Incomplete':s.before?' · Before only':' · After only';
+        var b=el('button','secondary-button',s.name+text);b.type='button';b.setAttribute('data-share','');
+        b.addEventListener('click',function(){
+          var input=byId('cmpAclPath'),parts=caValue().split('\\');
+          input.value=s.name+'\\'+(parts.length>1?parts.slice(1).join('\\'):parts[0]);
+          syncVmButtons();input.focus();
+        });box.appendChild(b);
+      });
+      if(shares.length>32){box.appendChild(el('span','vr-note','Showing 32 of '+shares.length+' shares. Type any other share by name.'));}
+      if(!shares.length){box.textContent='No recursive exports were listed.';}
+    });
+  }
   function loadVmCompare(serial){
     vmCompareLoading=true;
     request('GET','/api/vmware/compare',null,function(err,data){
@@ -24012,14 +24290,14 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     byId('vmCompareAttentionTitle').textContent=r.attentionCount>100?'Check these (first 100 of '+formatCount(r.attentionCount)+', all are in the report)':'Check these';
     var body=byId('vmCompareBody');body.textContent='';
     vmCompareDatasets.forEach(function(d){
-      var tr=el('tr','vm-row');tr.tabIndex=0;tr.setAttribute('data-compare',d.key);
+      var tr=el('tr','vm-row');tr.tabIndex=0;tr.setAttribute('data-compare',d.key);tr.setAttribute('aria-expanded',String(!!vmCompareOpen[d.key]));
       var name=el('td','');name.appendChild(el('strong','',d.label));if(!d.available){name.appendChild(el('span','vm-sub',d.note||'Not in both packages.'));}tr.appendChild(name);
       [d.beforeCount,d.afterCount,d.added,d.removed,d.changed,d.expected].forEach(function(n){tr.appendChild(el('td','',d.available?formatCount(n):''));});
       body.appendChild(tr);
       if(vmCompareOpen[d.key]){
         var more=el('tr',''),cell=el('td','vm-changes');cell.colSpan=7;var ul=el('ul','');
         vmArr(d.changes).forEach(function(c){ul.appendChild(el('li',c.expected?'':'warning',vmChangeText(c)+(c.expected?' (expected)':'')));});
-        if(!ul.childNodes.length){ul.appendChild(el('li','','No differences.'));}
+        if(!ul.childNodes.length){ul.appendChild(el('li','',d.available?'No differences.':'Not compared. '+(d.note||'The saved information is missing.')));}
         if(d.more>0){ul.appendChild(el('li','','And '+formatCount(d.more)+' more in the report.'));}
         cell.appendChild(ul);more.appendChild(cell);body.appendChild(more);
       }
@@ -24247,7 +24525,16 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   byId('vmCompareBefore').addEventListener('click',function(){chooseVmComparePackage('before');});
   byId('vmCompareAfter').addEventListener('click',function(){chooseVmComparePackage('after');});
   byId('vmCompareUseLast').addEventListener('click',function(){var last=latestState&&latestState.restore&&latestState.restore.packages&&latestState.restore.packages.lastCollection;if(!last){return;}vmCompareAfterPath=last;byId('vmCompareAfterText').textContent='The last collection - '+last;syncVmButtons();});
-  byId('vmCompareRun').addEventListener('click',function(){vmPost('/api/vmware/compare',{before:vmCompareBeforePath,after:vmCompareAfterPath},'vmCompareStatus',function(err){if(!err){vmMarkRunning('compare','','Comparing the two packages.');}});});
+  byId('cmpAclUse').addEventListener('change',syncVmButtons);
+  byId('cmpAclAdd').addEventListener('click',caAdd);
+  byId('cmpAclPath').addEventListener('input',syncVmButtons);
+  byId('cmpAclPath').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();e.stopPropagation();caAdd();}});
+  byId('cmpAclList').addEventListener('click',caList);
+  byId('vmCompareRun').addEventListener('click',function(){
+    var body={before:vmCompareBeforePath,after:vmCompareAfterPath};
+    if(byId('cmpAclUse').checked){if(!caSelected.length||caValue()){return;}body.subfolders=caSelected.slice();}
+    vmPost('/api/vmware/compare',body,'vmCompareStatus',function(err){if(!err){vmMarkRunning('compare','','Comparing the two packages.');}});
+  });
   byId('vmCompareReport').addEventListener('click',function(){openKind('comparereport');});
   byId('vmCompareWord').addEventListener('click',function(){openKind('comparereportdocx');});
   byId('vmComparePdf').addEventListener('click',function(){openKind('comparereportpdf');});
@@ -25573,7 +25860,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   var rpFolderOpen={};
   // Service choices belong to paired sources. Never query this computer as
   // a fallback, or apply one source's service names to a different source.
-  var svcDialogState=null,asServiceMap=Object.create(null);
+  var svcDialogState=null,asServiceMap=Object.create(null),asNoStops=Object.create(null);
   function svcNames(raw){
     return Array.from(new Set(String(raw||'').split(',').map(trimText).filter(Boolean)));
   }
@@ -25594,12 +25881,15 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       return {reviewed:reviewed,text:svcSourceName(r)+' ('+(names.length?names.join(', '):reviewed?'no stops required':'no services selected')+')'};
     });
   }
-  function svcJobSettings(tmpl,rows,choices){
+  function svcJobSettings(tmpl,rows,choices,decisions){
     var map=svcMapFor(rows,choices);
     tmpl.stopServices=rows.length===1?map[svcSourceID(rows[0])]:[];
     if(rows.length>1){tmpl.servicesByAgent=map;}
+    rows.forEach(function(r){var id=svcSourceID(r);if(id&&decisions&&decisions[id]&&!map[id].length){
+      tmpl.noStopsByAgent=tmpl.noStopsByAgent||Object.create(null);tmpl.noStopsByAgent[id]=true;
+    }});
   }
-  function svcField(id,rows,choices){
+  function svcField(id,rows,choices,decisions){
     var input=byId(id),field=input.closest('.svc-field'),label=byId(id+'Label');
     field.querySelectorAll('select,button').forEach(function(n){n.remove();});
     var button=el('button','secondary-button svc-open','Select services...'),source=rows[0];
@@ -25610,14 +25900,22 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       select.addEventListener('change',function(){source=rows[select.selectedIndex];showSource();});
       field.insertBefore(select,field.firstChild);
     }
+    var none=byId(id+'None');
+    function syncNone(){
+      if(!none||!source){return;}
+      var key=svcSourceID(source);none.disabled=!key||!!svcNames(input.value).length;
+      if(none.disabled){delete decisions[key];}
+      none.checked=!none.disabled&&!!decisions[key];
+    }
+    if(none){none.onchange=function(){if(source){decisions[svcSourceID(source)]=none.checked;}if(id==='rpServices'){rpRenderChecks();}else if(id==='asJobServices'){asFormSync();}};}
     function showSource(){
       var name=source?svcSourceName(source):'source server';
       label.textContent='Services to stop on '+name+' at cutover';
       input.value=source?choices[svcSourceID(source)]||'':'';
       input.disabled=button.disabled=!source||!svcSourceID(source);
-      button.title='Read services from '+name;
+      button.title='Read services from '+name;syncNone();
     }
-    input.oninput=function(){if(source){choices[svcSourceID(source)]=input.value;}};
+    input.oninput=function(){if(source){choices[svcSourceID(source)]=input.value;}syncNone();};
     button.addEventListener('click',function(){if(source){svcOpen(source,input,button);}});
     field.appendChild(button);showSource();
   }
@@ -25822,6 +26120,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     byId('rpcoEditorNote').textContent='Optional. Review the network and shadow copies now or at cutover.';
     rpEditing={agent:agentId,id:job?job.spec.id:'',spec:job?job.spec:null};rpDisks=null;rpDisksSeen=null;rpDisksAt=0;rpReceiver=null;
     byId('vsNative').classList.toggle('hidden',!(job&&job.spec.filesOnly&&!vmArr(job.spec.disks).length));
+    byId('mcFeatures').open=false;
     byId('rpChecks').open=false;byId('rpIssuesOnly').checked=false;
     actShow(byId('rpEditor'),true,rpEditorClosed);
     byId('rpEditorTitle').textContent=job?'Change '+job.spec.name:'New replication job on '+(a.name||a.address);
@@ -25837,7 +26136,8 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     byId('rpRpo').value=String(spec.rpoMinutes||15);byId('rpCompress').checked=spec.compress!==false;byId('rpCompressLevel').value=spec.compressLevel||'';compressLevelSync();
     var t=spec.throttle||{};byId('rpLimit').value=String(t.limitMbps||0);byId('rpBusinessLimit').value=String(t.businessMbps||0);byId('rpBusinessStart').value=String(t.businessStart||0);byId('rpBusinessEnd').value=String(t.businessEnd||0);
     var choices=Object.create(null);choices[agentId]=vmArr(spec.stopServices).join(', ');
-    svcField('rpServices',[{agent:agentId,name:svcSourceName(a)}],choices);
+    var noStops=Object.create(null);noStops[agentId]=spec.noStopFor===agentId;
+    svcField('rpServices',[{agent:agentId,name:svcSourceName(a)}],choices,noStops);
     byId('rpShutdownLabel').textContent=svcShutdownLabel([a]);
     rpEditorLinux=/linux/i.test(String((a.live||{}).platform||'')+' '+String(a.platform||'')+' '+String(a.os||''));
     byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;byId('rpFixed').value=spec.fixedDisks?'fixed':'';
@@ -26235,6 +26535,244 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       else{add('pass',label+' volume size',size,field);}
     });
   }
+  function pfDiskRef(id,target){
+    var saved=vmArr(rpEditing.spec&&rpEditing.spec.disks).find(function(d){return d.source===id&&d.target.toLowerCase()===target.toLowerCase();});
+    var same=saved&&!byId('rpTargetLocal').checked&&vmThumbHex((rpEditing.spec.receiver||{}).thumbprint||'')===vmThumbHex(byId('rpRecvThumbprint').value);
+    var receiver=rpReceiver&&rpReceiver.checked&&!rpEditing.receiverFailed?rpReceiver:null;
+    var raw=vmArr(receiver&&receiver.disks).find(function(d){return d.name.toLowerCase()===target.toLowerCase();});
+    return {previous:same?saved.targetDevice||'':'',current:raw&&raw.device||'',raw:raw,read:!!receiver};
+  }
+  function pfRead(){
+    var edit=rpEditing;if(!edit||edit.pfBusy||rpEditorLinux){return;}
+    edit.pfBusy=true;edit.pfError='';edit.pfData=null;edit.pfTime=0;rpRenderChecks();
+    request('POST','/api/repl/agent',{action:'migration-evidence',id:edit.agent},function(err,d){
+      if(edit!==rpEditing){return;}
+      edit.pfBusy=false;
+      if(err||!d||!d.facts||d.agent!==edit.agent){edit.pfError=err||'No Windows evidence was returned. Check the paired source agent.';}
+      else{edit.pfData=d.facts;edit.pfTime=Date.parse(d.facts.checked)||0;}
+      rpRenderChecks();
+    });
+  }
+  function pfAnalyze(edit,disks,pl,add){
+    var a=rpAgent(edit.agent)||{},facts=edit.pfData,live=a.live||{},selected=disks.filter(function(d){return d.selected;});
+    var fresh=!!(facts&&edit.pfTime&&Math.abs(Date.now()-edit.pfTime)<300000&&live.reachable!==false&&!edit.readFailed);
+    var lines=[],writers=[],writerProblem='',protectionProblem='',rawCount=0,fileCount=0,seenDrives=Object.create(null);
+    selected.forEach(function(d){
+      var src=vmArr(rpDisks).find(function(x){return x.id===d.id;})||{},file=d.mode==='files'||d.mode==='sysfiles'||d.mode==='auto'&&pl&&pl.systemMethod==='files';
+      var type=String(src.identity||'').split(':')[0].toUpperCase(),boot=d.system?'Windows · ':'',title=boot+'Disk '+d.id+' · '+formatBytesShort(d.size);
+      if(type==='GPT'||type==='MBR'){title+=' · '+type;}
+      var dest=d.target||'Choose a destination',status=d.changed?'fail':'pending',detail=d.changed?'Source disk changed':'';
+      if(file){
+        fileCount++;
+        var pairs=vmArr(pl&&pl.pairs).filter(function(p){return d.letters.indexOf(String(p.letter||'').slice(0,1).toUpperCase())>=0||p.system&&d.system;});
+        dest=pairs.map(function(p){return String(p.letter||'?').slice(0,1)+': → '+(p.dest||'Unassigned');}).join(' · ')||'Read the drive plan';
+        if(status!=='fail'){status=pairs.length&&pairs.every(function(p){return !!p.dest;})?'pending':'unknown';}
+        detail=detail||'File copy';
+      }else{
+        rawCount++;
+        if(/^disk-\d+$/i.test(d.target)){
+          var identity=pfDiskRef(d.id,d.target);
+          if(identity.raw){dest+=' · '+formatBytesShort(identity.raw.size);}
+          if(identity.read&&identity.previous&&identity.previous!==identity.current){
+            status='fail';detail='Destination changed or no longer identifiable';
+            add('error','Destination disk identity','The reviewed hardware at '+d.target+' changed or its identity is unavailable. Recheck the receiver and select the intended disk.',d.field);
+          }else if(identity.current){
+            detail=detail||'Receiver hardware identified';if(!d.changed){status='pass';}
+          }else{
+            if(!d.changed){status='unknown';}
+            detail=detail||'Hardware identity unverified';
+            add('unknown','Destination disk identity','The receiver has no current hardware identity for '+d.target+'. Confirm the disk on the destination.',d.field);
+          }
+        }else{detail=detail||'Virtual disk file';}
+      }
+      lines.push({status:status,title:title,dest:dest,detail:detail});
+      d.letters.forEach(function(letter){seenDrives[letter+':']=file?'file':'disk';});
+    });
+    if(!rpEditorLinux){
+      if(!fresh){
+        add('unknown','Windows preflight',edit.pfError||(edit.pfBusy?'Reading source evidence…':facts?'Windows evidence is stale or the source stopped answering. Refresh before relying on the results.':'Read current VSS writer, boot and BitLocker information from the source.'),'pfRead','Check');
+      }else{
+        var firmware=String(facts.firmware||'').toUpperCase(),system=selected.filter(function(d){return d.system;});
+        var tables=system.map(function(d){var src=vmArr(rpDisks).find(function(x){return x.id===d.id;});return String(src&&src.identity||'').split(':')[0].toUpperCase();}).filter(function(k){return k==='GPT'||k==='MBR';});
+        var mismatch=firmware==='UEFI'&&tables.indexOf('MBR')>=0||firmware==='BIOS'&&tables.indexOf('GPT')>=0;
+        add(!system.length||!firmware||!tables.length?'unknown':mismatch?'warn':'pass','Boot layout',(firmware||'Firmware unavailable')+' · '+(tables.join(', ')||'System partition style unavailable')+(mismatch?'. Review the boot method for the selected target.':''),'pfRead');
+        protectionProblem=facts.protectionProblem||'';
+        var protectedRows=Object.keys(seenDrives).sort().map(function(drive){
+          var evidence=vmArr(facts.protection).find(function(x){return x.drive===drive;})||{status:'unknown',detail:'No BitLocker observation'};
+          var detail=evidence.status==='unknown'&&protectionProblem||evidence.detail;
+          if(evidence.status==='warn'){detail+=seenDrives[drive]==='file'?'. Check that files are readable and the target is protected.':'. Confirm recovery arrangements and boot compatibility before copying.';}
+          add(evidence.status==='pass'?'pass':evidence.status==='warn'?'warn':'unknown','BitLocker · '+drive,detail,'pfRead');
+          return {title:drive,status:evidence.status,detail:evidence.detail};
+        });
+        if(!protectedRows.length){
+          protectionProblem=protectionProblem||'No drive letters are available for the selected disks.';
+          add('unknown','BitLocker',protectionProblem,'pfRead');
+        }
+        writers=vmArr(facts.writers);
+        if(!writers.length||facts.writerProblem){
+          writerProblem=facts.writerProblem||'The agent could not confirm any VSS writers.';
+          add('unknown','VSS writers',writerProblem,'pfRead');
+        }
+        writers.forEach(function(w){add(w.status==='pass'?'pass':w.status==='unknown'?'unknown':'warn','VSS · '+w.name,w.detail+(w.status==='fail'?'. Fix the writer before relying on an application-consistent copy.':''),'pfRead');});
+      }
+    }
+    var method=fileCount&&rawCount?'Disk and file copy':fileCount?'File copy':rawCount?'Disk copy':'Select disks';
+    var fallback=[];
+    if(rawCount&&!rpEditorLinux){fallback.push(byId('rpLive').checked?'Live reads are allowed if VSS fails. The result can be inconsistent.':'Disk snapshots are required. A failed snapshot stops the pass.');}
+    if(fileCount){fallback.push('File passes use shadow copies for locked files when available. Check skipped files again before cutover.');}
+    var model={lines:lines,writers:writers,writerProblem:writerProblem,protection:protectedRows||[],protectionProblem:protectionProblem,fresh:fresh,method:method,fallback:fallback.join(' '),firmware:fresh&&facts.firmware,error:edit.pfError,busy:edit.pfBusy,time:edit.pfTime,linux:rpEditorLinux};
+    rpEvidenceRender(edit,model);
+  }
+  function rpEvidenceRender(edit,m){
+    var sig=JSON.stringify(m);
+    if(sig===edit.pfSignature){return;}edit.pfSignature=sig;
+    var box=byId('pfResults'),button=byId('pfRead');box.textContent='';
+    button.classList.toggle('hidden',!!m.linux);button.disabled=!!m.busy;button.textContent=m.busy?'Reading Windows…':m.time?'Refresh Windows':'Read Windows';
+    byId('pfSummary').textContent=[m.method,m.firmware&&m.firmware.toUpperCase(),m.fresh?'Checked '+fmtClock(new Date(m.time)):m.time?'Refresh evidence':''].filter(Boolean).join(' · ');
+    if(m.fallback){vrNote(box,m.fallback);}
+    m.lines.forEach(function(row){
+      var line=vrPut(box,'div','pf-map');vrPut(line,'strong','',row.title);vrPut(line,'span','',row.dest);vrStatus(line,row.status,row.detail);
+    });
+    if(m.error){vrNote(box,m.error);}
+    if(m.protection.length){
+      var tags=vrPut(box,'div','vr-line');vrPut(tags,'strong','','BitLocker');
+      m.protection.forEach(function(p){vrStatus(tags,p.status,p.title+' '+p.detail);});
+    }
+    if(m.protectionProblem){vrNote(box,'BitLocker · '+m.protectionProblem);}
+    if(m.writerProblem){vrNote(box,'VSS writers · '+m.writerProblem);}
+    if(m.writers.length){
+      var more=vrPut(box,'details','pf-writers'),count=m.writers.filter(function(w){return w.status==='pass';}).length;
+      more.open=count<m.writers.length;vrPut(more,'summary','','VSS writers · '+count+' of '+m.writers.length+' stable');
+      m.writers.slice().sort(function(a,b){return Number(a.status==='pass')-Number(b.status==='pass');}).forEach(function(w){
+        var line=vrPut(more,'div','vr-line');vrPut(line,'strong','',w.name);vrStatus(line,w.status,w.detail);
+      });
+    }
+  }
+  // Feature names and legacy version boundaries come from the same Go
+  // table used by the final check. Never infer live support while offline.
+  function mcGroup(rows,decisions,level,physical,devices,alternates){
+    var results=[];
+    rows.forEach(function(row){
+      var p=row.sourceSupport;if(!p){return;}
+      var required={rounds:true,'no-stop':!!(decisions&&decisions[row.agent]),'compression-level':!!level,space:!!physical,'disk-identity':!!devices,alternates:!!alternates};
+      var needs=vmArr(p.features).filter(function(f){return required[f.key];});
+      var title=row.name+' · Agent '+(p.version||'version unknown')+(rpTime(p.lastContact)?' · Last contact '+rpWhen(p.lastContact):'');
+      var missing=needs.filter(function(f){return f.support==='no';}).map(function(f){return f.name;});
+      if(!p.reachable){results.push({s:'warn',t:title+'. No answer. Check the connection.'});}
+      else if(missing.length){results.push({s:'block',t:title+'. Update this agent before saving '+missing.join(', ')+'.'});}
+      else if(!needs.length||needs.some(function(f){return f.support==='unknown';})){results.push({s:'unknown',t:title+'. Support for all selections could not be confirmed.'});}
+      else{results.push({s:'ok',t:title+'. Supports '+needs.map(function(f){return f.name;}).join(', ')+'.'});}
+    });
+    return results;
+  }
+  function mcBulk(){
+    var box=byId('mcBulk'),list=mcGroup(asApplies('createjob'),asNoStops,byId('asJobCompress').checked&&byId('asJobCompressLevel').value);
+    var bad=list.filter(function(entry){return entry.s==='block';}),key=JSON.stringify(list);
+    if(box.dataset.seen!==key){
+      box.dataset.seen=key;box.textContent='';box.classList.toggle('hidden',!list.length);
+      if(list.length){
+        var fold=el('details',''),label=bad.length?vmPlural(bad.length,'agent')+' need an update':'Source versions and supported settings';
+        if(bad.length===1){label='1 agent needs an update';}
+        fold.appendChild(el('summary','',label));fold.open=!!bad.length;
+        list.forEach(function(entry){var item=el('div','mc-line');item.appendChild(el('span','',entry.t));item.appendChild(el('span','rp-chip '+(entry.s==='block'?'danger':entry.s==='ok'?'good':'warning'),entry.s==='block'?'Update':entry.s==='ok'?'Supported':'Check'));fold.appendChild(item);});
+        box.appendChild(fold);
+      }
+    }
+    return !!bad.length;
+  }
+  function mcReview(edit,rows,files,add){
+    var local=byId('rpTargetLocal').checked,a=rpAgent(edit.agent)||{},target=local?null:rpEditorTargetObj(),live=a.live||{},tl=(target||{}).live||{},info=tl.info||{};
+    var active=rows.filter(function(r){return r.selected;});
+    var block=active.filter(function(r){return !files||(r.mode!=='files'&&!rpSysFiles(r.mode));});
+    var forward=!!(rpFan.then&&rpFan.then.get()),fixed=!byId('rpFixed').disabled&&byId('rpFixed').value==='fixed';
+    var pinned=block.some(function(d){
+      if(!/^disk-\d+$/i.test(d.target)){return false;}
+      var ref=pfDiskRef(d.id,d.target);return !!(ref.previous||ref.current);
+    });
+    var needs={rounds:true,space:true,'compression-level':!!byId('rpCompressLevel').value,
+      'no-stop':byId('rpServicesNone').checked&&!trimText(byId('rpServices').value),
+      'files-only':files&&active.length>0&&!block.length,'fixed-disks':fixed,'disk-identity':pinned,
+      'fan-out':!!rpFan.also.length||forward,alternates:!local&&vmArr(vmAlternatesOf(byId('rpRecvAddress'))).length>0};
+    var version=(rpState&&rpState.consoleVersion)||(latestState&&latestState.appVersion)||'',checks=[],messages=[],peers=[],now=rpTime(live.lastContact),fatal=false;
+    function peer(title,v,detail,state){
+      peers.push({title:title,version:v,detail:detail,state:state});
+    }
+    function assess(role,row,link,required,v,last){
+      var online=link.reachable===true,missing=[],unknown=[],selected=vmArr(row.features).filter(function(f){return required[f.key];});
+      selected.forEach(function(f){
+        var s=online?f.support:'unknown';
+        checks.push({role:role,name:f.name,support:s,minimum:f.minimum});
+        if(s==='no'){missing.push(f.name+(f.minimum?' (needs '+f.minimum+' or later)':''));}
+        if(s==='unknown'){unknown.push(f.name);}
+      });
+      var state=missing.length?'error':!online?'warn':unknown.length||!v?'unknown':'pass';
+      var lastText=last?'Last contact '+rpWhen(last):'No recorded contact';
+      peer(role,v,(online?'':link.reachable===false?'Not answering · ':'Not checked · ')+lastText,state);
+      if(!online){
+        messages.push(role+' '+(link.reachable===false?'is not answering.':'has not been checked.')+' Check the connection before saving.');
+        add('warn',role+' connection',messages[messages.length-1],'mcRefresh','Check');
+      }else if(missing.length){
+        fatal=true;
+        var text=role+(v?' '+v:'')+' does not support '+missing.join(', ')+'.';
+        messages.push(text);
+        add('error',role+' compatibility',text,'mcRefresh','Review');
+      }else if(unknown.length||!selected.length&&Object.keys(required).some(function(k){return required[k];})){
+        add('unknown',role+' compatibility',unknown.length?'Support unconfirmed for '+unknown.join(', ')+'.':'Feature information unavailable. Check versions before saving.','mcRefresh','Check');
+      }else if(selected.length){
+        add('pass',role+' compatibility','Supports '+selected.map(function(f){return f.name;}).join(', ')+'.','mcRefresh','Review');
+      }
+    }
+    peer('Console',version,'This computer',version?'pass':'unknown');
+    assess('Source agent',a,live,needs,live.version,now);
+    if(local){peer('Local receiver',version,'Part of this console','pass');}
+    else if(target){assess('Target Service',target,tl,{volsync:files,livecut:files,cascade:forward,'fixed-disks':fixed,'disk-identity':pinned},info.version,rpTime(tl.lastContact));}
+    else{peer('Receiver','','No paired Target Service','unknown');}
+    return {peers:peers,checks:checks,messages:messages,fatal:fatal};
+  }
+  function mcRender(edit){
+    var data=edit.compat;if(!data){return;}
+    var key=JSON.stringify([data,edit.mcBusy,edit.mcError]);
+    if(edit.mcKey===key){return;}edit.mcKey=key;
+    var box=byId('mcPeers'),list=byId('mcList'),msg=byId('mcMessage');
+    box.textContent='';list.textContent='';
+    data.peers.forEach(function(p){
+      var node=el('div','mc-peer');node.dataset.state=p.state;
+      node.appendChild(el('span','',p.title));node.appendChild(el('strong','',p.version||'Version unknown'));
+      node.appendChild(el('span','',p.detail));box.appendChild(node);
+    });
+    var missing=data.checks.filter(function(f){return f.support==='no';}).length;
+    var known=data.checks.filter(function(f){return f.support==='yes';}).length;
+    byId('mcSummary').textContent=missing?missing+' unsupported '+(missing===1?'choice':'choices'):data.checks.length?known+' of '+data.checks.length+' selected features confirmed':'Selected features';
+    byId('mcHealth').toggleAttribute('data-blocked',data.fatal);
+    data.checks.forEach(function(f){
+      var line=el('div','mc-line'),state=f.support==='yes'?['good','Supported']:f.support==='no'?['danger','Unsupported']:['','Unconfirmed'];
+      line.appendChild(el('span','',f.name));line.appendChild(el('span','rp-chip '+state[0],state[1]));
+      line.appendChild(el('small','',f.role+(f.minimum?' · '+f.minimum+' or later':f.support==='yes'?' · Reported by service':' · Service confirmation required')));list.appendChild(line);
+    });
+    list.appendChild(el('p','vr-note','Saving checks the service again and compares the settings it returns. To update, open the server or target in Replicate servers.'));
+    msg.dataset.tone=data.fatal?'error':'';
+    msg.textContent=[edit.mcError,data.messages.join(' '),data.fatal?'Update the affected service or change your selections.':''].filter(Boolean).join(' ');
+    byId('mcRefresh').disabled=!!edit.mcBusy;byId('mcRefresh').textContent=edit.mcBusy?'Checking…':'Check versions';
+  }
+  function mcRefresh(){
+    var edit=rpEditing;if(!edit||edit.mcBusy){return;}
+    var target=rpEditorTargetObj(),id=target&&target.id,pending=id?2:1,failed=false;
+    edit.mcBusy=true;edit.mcError='';mcRender(edit);
+    function done(err){
+      failed=failed||!!err;if(--pending||rpEditing!==edit){return;}
+      request('GET','/api/repl/state',null,function(error,data){
+        if(rpEditing!==edit){return;}
+        edit.mcBusy=false;
+        edit.mcError=failed||error||!data?'Version check was incomplete. The last known readings are shown.':'';
+        if(data&&!error){
+          rpState.agents=data.agents||rpState.agents;rpState.targets=data.targets||rpState.targets;
+        }
+        rpRenderChecks();
+      });
+    }
+    request('POST','/api/repl/agent',{action:'refresh',id:edit.agent},done);
+    if(id){request('POST','/api/repl/targets',{action:'refresh',id:id},done);}
+  }
   function rpJobChecks(){
     var edit=rpEditing,a=rpAgent(edit.agent)||{},live=a.live||{},local=byId('rpTargetLocal').checked;
     var address=trimText(byId('rpRecvAddress').value),thumb=vmThumbHex(byId('rpRecvThumbprint').value),target=rpEditorTargetObj();
@@ -26264,6 +26802,8 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     });
     rpAgents().forEach(function(other){vmArr(other.live&&other.live.jobs).forEach(function(j){if(j.spec){jobs.push({agent:other.id,job:j});}});});
     var pl=files?s.plan:null;
+    pfAnalyze(edit,disks,pl,add);
+    edit.compat=mcReview(edit,disks,files,add);
     rpCheckMappings({editor:edit,source:a.name||a.address,local:local,port:(rpLocalInfo()||{}).port||44380,address:address,thumb:local?'':thumb,receiver:edit.receiverFailed?null:rpReceiver,
                      plan:pl,matched:!!rpEditPlan(),bound:pl&&pl.agent&&pl.job&&rpJob(pl.agent,pl.job),volumes:vmArr(s.dests),
                      jobs:jobs,disks:disks,read:!!rpDisks,first:disks.length?'pick:0':'rpDisksRefresh'},add);
@@ -26276,7 +26816,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     if(byId('rpLive').checked){add('warn','Snapshot fallback','A live read can produce an inconsistent copy if a snapshot fails.','rpLive');}
     if(!byId('rpShutdown').checked){add('warn','Server identity','Isolate the old server before reusing its name or IP address.','rpShutdown');}
     var services=trimText(byId('rpServices').value);
-    add(services?'pass':'unknown','Services at cutover',services?'Stop before the final copy: '+services:'No services selected. Check whether applications must stop for the final copy.','rpServices');
+    add(services||byId('rpServicesNone').checked?'pass':'unknown','Services at cutover',services?'Stop before the final copy: '+services:byId('rpServicesNone').checked?'Reviewed. No stops required on this source.':'No services selected. Check whether applications must stop for the final copy.','rpServices');
     var interval=Number(byId('rpInterval').value),rpo=Number(byId('rpRpo').value);
     if(!(rpo>=1&&rpo<=10080&&Number.isInteger(rpo))){add('error','Recovery point alert','Set an alert threshold of 1 to 10080 minutes.','rpRpo');}
     else if(interval>rpo&&disks.some(function(d){return d.selected&&!['files','sysfiles'].includes(d.mode)&&!(d.mode==='auto'&&pl&&pl.systemMethod==='files');})){
@@ -26304,6 +26844,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     rpReviewBind();
     var checks=rpJobChecks(),hide=byId('rpIssuesOnly').checked,box=byId('rpCheckList'),totals=byId('rpCheckTotals');
     byId('rpRecheck').disabled=rpBusy||rpEditing.readingDisks||rpEditing.checkingSystem;
+    mcRender(rpEditing);
     var signature=JSON.stringify([checks,hide,rpDisksAt]);
     var dest=rpEditorTargetObj(),local=rpLocalInfo()||{};
     var target=byId('rpTargetLocal').checked?local.computer:dest?(((dest.live||{}).info||{}).computer||dest.name||dest.address):'';
@@ -26355,6 +26896,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
         stopServices:svcNames(byId('rpServices').value),shutdownAfterCutover:byId('rpShutdown').checked,fullReadAtCutover:byId('rpFullRead').checked,rescanFirst:byId('rpRescanFirst').checked,allowLive:byId('rpLive').checked,
         space:{reservePercent:rpNumber('rpSpacePct',0,50,'Keep 0 to 50% of each volume free.'),reserveGB:rpNumber('rpSpaceGB',0,100000,'Keep 0 to 100000 GB of each volume free.')}};
       if(!byId('rpFixed').disabled&&byId('rpFixed').value==='fixed'){spec.fixedDisks=true;}
+      if(!spec.stopServices.length&&byId('rpServicesNone').checked){spec.noStopFor=rpEditing.agent;}
       rpFanSpec(spec);
     }catch(e){vmSetStatus('rpJobStatus',e.message,true);return;}
     var useLocal=byId('rpTargetLocal').checked,tid=!useLocal?rpEditorTargetId():'',body={agent:rpEditing.agent,action:'save',spec:spec};
@@ -26367,12 +26909,17 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     var vsSt=rpEditorVsState(),vplan=vsSt&&vsSt.plan,sysAsFiles=false,sysPending=false;
     Array.prototype.forEach.call(document.querySelectorAll('[data-rp-disk]:checked'),function(i){var id=i.getAttribute('data-rp-disk'),how=byId('rpJobDisks').querySelector('[data-rp-how="'+id+'"]');if(rpSupportsFilesMode()&&how&&how.value==='files'){return;}
       if(rpSupportsFilesMode()&&how&&(how.value==='sysfiles'||how.value==='auto')){if(!vplan||!vplan.systemMethod){sysPending=true;return;}if(rpSysFiles(how.value)){sysAsFiles=true;return;}}
-      spec.disks.push({source:id,target:trimText(byId('rpJobDisks').querySelector('[data-rp-target="'+id+'"]').value),size:Number(i.getAttribute('data-rp-size'))||0,serial:i.getAttribute('data-rp-serial')||''});});
+      var entry={source:id,target:trimText(byId('rpJobDisks').querySelector('[data-rp-target="'+id+'"]').value),size:Number(i.getAttribute('data-rp-size'))||0,serial:i.getAttribute('data-rp-serial')||''};
+      if(/^disk-\d+$/i.test(entry.target)){
+        var device=pfDiskRef(id,entry.target);if(device.previous||device.current){entry.targetDevice=device.previous||device.current;}
+      }
+      spec.disks.push(entry);});
     if(sysPending){vmSetStatus('rpJobStatus','Read the old server\'s drives below first, so the application can choose how its Windows drive comes over.',true);byId('vsRead').focus();return;}
     if(sysAsFiles&&!spec.disks.length){spec.filesOnly=true;}
     if(!spec.disks.length&&!sysAsFiles){vmSetStatus('rpJobStatus',files?'Choose how the disk Windows starts from comes over: its files, or a copy of the disk.':'Choose at least one disk to replicate.',true);return;}
     if(files&&!vplan){vmSetStatus('rpJobStatus','Read the old server\'s drives below and pick where each one\'s files go, then save.',true);byId('vsRead').focus();return;}
     if(files&&!vmArr(vplan.pairs).some(function(p){return p.dest;})){vmSetStatus('rpJobStatus','Pick a volume of '+rpActiveTargetName()+', or an empty disk to format, for each drive whose files you want.',true);return;}
+    if(files&&tid){body.driveFiles=true;}
     if(rpPreflightStopsSave()){return;}
     // A delayed save may finish after the operator closes or replaces this editor.
     var submitted=rpEditing,agent=submitted.agent,draft=submitted.cutover,watchDraft=vsWatchChoice(vplan,tid,submitted);
@@ -28086,34 +28633,83 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   });
   document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-rm-fail]');if(!b||b.disabled){return;}e.stopPropagation();var k=b.getAttribute('data-rm-fail').split('|');rmFailAsk(k[0],k[1]);},true);
   // Test failover on HyperCore, Nutanix and Proxmox (receiver media jobs).
-  var ttState=null,ttLoaded=0,ttBusy=false,ttJobKey='';
-  function ttJob(){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id);if(!j){return null;}var disks=vmArr(j.spec&&j.spec.disks);return disks.length&&disks.every(function(d){return /^disk-/i.test(d.target||'');})?j:null;}
-  function ttLoad(){ttLoaded=Date.now();request('GET','/api/repl/targettest',null,function(err,data){if(err){return;}ttState=data||{};renderTt();});}
+  var ttState=null,ttLoaded=0,ttBusy=false,ttJobKey='',ttReview=null,ttRead=0,ttTimer;
+  function ttCanStart(j){
+    var disks=vmArr(j&&j.spec&&j.spec.disks),state=j&&j.status&&j.status.state;
+    return !!(disks.length&&!j.spec.filesOnly&&state!=='cut-over'&&state!=='cutting-over'&&disks.every(function(d){return /^disk-/i.test(d.target||'');}));
+  }
+  function ttFor(x,detail){
+    if(!detail||x.job!==detail.id){return false;}
+    if(x.agent){return x.agent===detail.agent;}
+    // A legacy job ID alone must not pick between two source servers.
+    var matches=rpAgents().filter(function(a){return !!rpJob(a.id,x.job);});
+    return matches.length===1&&matches[0].id===detail.agent;
+  }
+  function ttMatch(x,t){
+    return !!(x&&t&&t.connected&&/^(scale|nutanix|proxmox)$/.test(x.platform)&&x.platform===t.platform&&String(x.server||'').toLowerCase()===String(t.server||'').toLowerCase()&&x.server);
+  }
+  function ttKey(x){return {agent:x.agent||'',job:x.job,platform:x.platform,server:x.server,sourceID:x.sourceID,vmID:x.vmID};}
+  function ttActive(x){
+    var matches=vmArr(ttState&&ttState.tests).filter(function(r){return r.id===x.id;});
+    return matches.length===1&&matches[0].name===x.name&&JSON.stringify(ttKey(matches[0]))===JSON.stringify(ttKey(x));
+  }
+  function ttLoad(){
+    clearTimeout(ttTimer);ttLoaded=Date.now();var seq=++ttRead;
+    request('GET','/api/repl/targettest',null,function(err,data){
+      if(seq!==ttRead){return;}
+      ttState=err?{error:err}:data||{};
+      if(ttReview){ttReview.waiting=false;}
+      renderTt();
+      if(ttState.running&&ttReview){ttTimer=setTimeout(ttLoad,1300);}
+    });
+  }
   function ttPost(body,message){
     if(ttBusy){return;}
     ttBusy=true;syncTt();ttSay(message||'',false);
     request('POST','/api/repl/targettest',body,function(err){ttBusy=false;if(err){ttSay(err,true);}else if(body.action!=='cancel'){cfmClear(byId('ttTyped'));if(body.action==='start'){actShow(byId('ttForm'),false);}}ttLoad();});
   }
   function renderTt(){
-    var j=ttJob(),section=byId('ttSection');section.classList.toggle('hidden',!j);
-    if(!j){return;}
-    var key=rpDetail.agent+'|'+rpDetail.id;
-    if(key!==ttJobKey){ttJobKey=key;byId('ttSource').value=j.spec.name;byId('ttName').value=j.spec.name+'-TEST';cfmClear(byId('ttTyped'));ttSay('',false);}
-    if(!ttState||Date.now()-ttLoaded>(ttState.running?2500:10000)){if(Date.now()-ttLoaded>2000){ttLoad();}}
+    var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),section=byId('ttSection'),canStart=ttCanStart(j);
+    var active=vmArr(ttState&&ttState.tests).filter(function(x){return ttFor(x,rpDetail);});
+    var mine=ttFor(ttState||{},rpDetail);
+    var show=!!(j&&(canStart||active.length||mine&&ttState.running));
+    section.classList.toggle('hidden',!show);
+    byId('ttOpen').classList.toggle('hidden',!canStart);
+    var key=j?rpDetail.agent+'|'+rpDetail.id:'';
+    if(key&&key!==ttJobKey){ttJobKey=key;byId('ttSource').value=j.spec.name;byId('ttName').value=j.spec.name+'-TEST';cfmClear(byId('ttTyped'));ttSay('',false);}
+    if((show||ttReview||j&&!ttState)&&Date.now()-ttLoaded>(ttState?ttState.running?2500:10000:2000)){ttLoad();}
+    byId('ttCancel').classList.toggle('hidden',!(mine&&ttState.running));
+    if(!show&&!ttReview){return;}
     var t=ttState||{},supported=t.connected&&/^(scale|nutanix|proxmox)$/.test(t.platform||''),names={scale:'Scale Computing HyperCore',nutanix:'Nutanix AHV',proxmox:'Proxmox VE'};
     byId('ttConnected').textContent=t.connected?(supported?'Connected to '+names[t.platform]+' at '+t.server+' as '+t.user+'.':'Connected to '+t.server+', which is not HyperCore, Nutanix or Proxmox. Connect to one of those below.'):'Connect to the platform that runs the receiver VM. The password or token secret stays in memory only.';
+    if(ttReview){
+      var x=ttReview.test,found=ttActive(x),match=ttMatch(x,t);
+      supported=match||!found||ttReview.waiting;
+      byId('ttConnected').textContent=ttReview.waiting?'Checking the saved test…':!found?((!t.operation||mine)&&t.error||'This test is no longer in the active list or its identity changed. Close this window and refresh Verification.'):match?'Connected to '+names[t.platform]+' at '+t.server+'.':'Connect to '+x.server+' to end this test. The connection is shared with other tools in this application.';
+    }
     byId('ttConnect').classList.toggle('hidden',!!supported);
-    var cert=t.certificate&&!t.connected;byId('ttTrust').classList.toggle('hidden',!cert);
+    var cert=t.certificate&&!t.connected&&(!ttReview||ttReview.attempted);byId('ttTrust').classList.toggle('hidden',!cert);
     if(cert){byId('ttTrust').title='SHA-256 '+t.certificate.thumbprint;ttSay(t.certificate.message||('The certificate is not trusted. Its SHA-256 thumbprint is '+t.certificate.thumbprint+'. Check it, then trust it.'),true);}
-    byId('ttCancel').classList.toggle('hidden',!t.running);
-    var jst=(j&&j.status)||{},tdone=jst.state==='cut-over',tbusy=jst.state==='cutting-over';
-    byId('ttOpen').classList.toggle('hidden',tdone||tbusy);
-    var log=byId('ttLog'),lines=vmArr(t.log);log.textContent=lines.join('\n');log.classList.toggle('hidden',!lines.length);
-    if(!t.running&&t.error&&!ttBusy){ttSay(t.error,true);}
+    if(ttReview&&ttReview.submitted&&!t.running&&!ttReview.waiting){
+      var same=!!ttReview.operation&&ttReview.operation===t.operation;
+      var done=same&&!t.error&&Array.isArray(t.tests)&&!t.tests.some(function(x){return x.id===ttReview.test.id;});
+      ttReview.submitted=false;
+      if(done){
+        var v=ttReview.view;
+        actShow(byId('ttForm'),false);
+        if(v&&v===vrView&&v.tab==='tests'){
+          if(v.testDraft){vrMessage('Test cleanup confirmed. Save your pending result or refresh to see the latest history.');}
+          else{vrSend(v,{action:'get'},'Test cleanup confirmed.');}
+        }
+      }else if(!same||!t.error){ttSay('Cleanup has not been confirmed. Refresh Verification and check the saved test before trying again.',true);}
+    }
+    var log=byId('ttLog'),lines=mine?vmArr(t.log):[];log.textContent=lines.join('\n');log.classList.toggle('hidden',!lines.length);
+    if(!t.running&&t.error&&!ttBusy&&(mine||!t.operation)){ttSay(t.error,true);}
     var list=byId('ttTests');list.textContent='';
-    vmArr(t.tests).filter(function(x){return x.job===j.spec.id;}).forEach(function(x){
-      var item=el('li','warning',x.name+' runs on '+x.server+' from the recovery point of '+rpWhen(x.recoveryPoint)+'. ');
-      var end=el('button','secondary-button','End test…');end.type='button';end.setAttribute('data-tt-end',x.id);end.setAttribute('data-tt-name',x.name);end.setAttribute('data-tt-server',x.server||'');end.setAttribute('aria-haspopup','dialog');
+    active.forEach(function(x){
+      var item=el('li','warning',x.name+(x.startUnconfirmed?' needs cleanup on ':' runs on ')+x.server+' from the recovery point of '+rpWhen(x.recoveryPoint)+'. ');
+      var end=el('button','secondary-button',ttMatch(x,t)?'End test…':'Review cleanup…');end.type='button';end.setAttribute('data-tt-end',x.id);end.setAttribute('aria-haspopup','dialog');
+      end.addEventListener('click',function(){if(!end.disabled){if(ttMatch(x,ttState)){ttEnd(x);}else{ttManage(x,null);}}});
       item.appendChild(end);list.appendChild(item);
     });
     list.classList.toggle('hidden',!list.childNodes.length);
@@ -28125,27 +28721,63 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     byId('ttNodeField').classList.toggle('hidden',byId('ttPlatform').value!=='proxmox');
     byId('ttUserLabel').firstChild.nodeValue=byId('ttPlatform').value==='proxmox'?'API token ID (user@realm!token)':'User name';
     byId('ttPasswordLabel').firstChild.nodeValue=byId('ttPlatform').value==='proxmox'?'Token secret':'Password';
-    byId('ttConnectButton').disabled=busy||!trimText(byId('ttServer').value)||!trimText(byId('ttUser').value);byId('ttTrust').disabled=byId('ttConnectButton').disabled;
-    byId('ttStart').disabled=busy||!supported||!name||!trimText(byId('ttSource').value)||!cfmOk(byId('ttTyped'),name);
+    var blocked=ttReview&&(ttReview.waiting||ttReview.submitted||!ttActive(ttReview.test));
+    byId('ttConnectButton').disabled=busy||!!blocked||!trimText(byId('ttServer').value)||!trimText(byId('ttUser').value);byId('ttTrust').disabled=byId('ttConnectButton').disabled;
+    byId('ttStart').disabled=!!ttReview||!ttCanStart(rpDetail&&rpJob(rpDetail.agent,rpDetail.id))||busy||!supported||!name||!trimText(byId('ttSource').value)||!cfmOk(byId('ttTyped'),name);
+    byId('ttCleanupEnd').disabled=!ttReview||!!blocked||busy||!ttMatch(ttReview.test,t);
     byId('ttCancel').disabled=ttBusy;
-    Array.prototype.forEach.call(document.querySelectorAll('[data-tt-end]'),function(b){b.disabled=busy||!supported;});
+    Array.prototype.forEach.call(byId('ttTests').querySelectorAll('[data-tt-end]'),function(b){b.disabled=busy;});
   }
   function ttConnect(thumbprint){
+    if(ttReview){
+      if(byId('ttConnectButton').disabled||byId('ttPlatform').value!==ttReview.test.platform||byId('ttServer').value!==ttReview.test.server){return;}
+      ttReview.attempted=true;
+    }
     var body={platform:byId('ttPlatform').value,server:trimText(byId('ttServer').value),user:trimText(byId('ttUser').value),password:byId('ttPassword').value,node:trimText(byId('ttNode').value)};
     if(thumbprint){body.thumbprint=thumbprint;}
     ttBusy=true;syncTt();ttSay('Connecting.',false);
-    request('POST','/api/vmware/target/connect',body,function(err){ttBusy=false;if(err){ttSay(err,true);}else{byId('ttPassword').value='';ttSay('Connected.',false);}ttLoad();});
+    request('POST','/api/vmware/target/connect',body,function(err){ttBusy=false;if(err){ttSay(err,true);}else{byId('ttPassword').value='';ttSay(ttReview?'':'Connected.',false);}ttLoad();});
   }
   byId('ttConnectButton').addEventListener('click',function(){ttConnect('');});
   byId('ttTrust').addEventListener('click',function(){if(ttState&&ttState.certificate){ttConnect(ttState.certificate.thumbprint);}});
   byId('ttFormBody').appendChild(byId('ttOptions'));
-  byId('ttOpen').addEventListener('click',function(){actShow(byId('ttForm'),true);syncTt();});
+  function ttFormMode(cleanup){
+    byId('ttFormTitle').textContent=cleanup?'Review test cleanup':'Test failover on the target platform';
+    byId('ttFormCancel').textContent=cleanup?'Close':'Cancel';
+    ['ttStart','ttHelp','ttStartFields'].forEach(function(id){byId(id).classList.toggle('hidden',cleanup);});
+    ['ttCleanup','ttCleanupEnd'].forEach(function(id){byId(id).classList.toggle('hidden',!cleanup);});
+    byId('ttPlatform').disabled=cleanup;byId('ttServer').readOnly=cleanup;
+  }
+  function ttManage(x,v){
+    if(ttBusy||!ttFor(x,v||rpDetail)){return;}
+    ttReview={test:x,view:v,waiting:true};ttFormMode(true);
+    byId('ttCleanupName').textContent=x.startUnconfirmed?'Startup was not confirmed':'End this isolated test';
+    byId('ttRemove').textContent=x.name+' ('+x.vmID+') and its disks';
+    byId('ttKeep').textContent=x.sourceVM+' ('+x.sourceID+') and its disks';
+    byId('ttCleanupInfo').textContent='End test turns off and deletes the test VM. You cannot undo this step.';
+    byId('ttPlatform').value=x.platform;byId('ttServer').value=x.server;
+    ['ttUser','ttPassword','ttNode'].forEach(function(id){byId(id).value='';});
+    ttSay('',false);ttLoad();renderTt();actShow(byId('ttForm'),true);
+  }
+  byId('ttForm').addEventListener('close',function(){
+    if(ttReview){
+      clearTimeout(ttTimer);byId('ttPassword').value='';ttReview=null;ttFormMode(false);renderTt();
+    }
+  });
+  byId('ttOpen').addEventListener('click',function(){if(!ttCanStart(rpDetail&&rpJob(rpDetail.agent,rpDetail.id))){return;}ttFormMode(false);actShow(byId('ttForm'),true);syncTt();});
   byId('ttFormClose').addEventListener('click',function(){actShow(byId('ttForm'),false);});byId('ttFormCancel').addEventListener('click',function(){actShow(byId('ttForm'),false);});
-  byId('ttStart').addEventListener('click',function(){if(!rpDetail){return;}var nm=trimText(byId('ttName').value);cfmAsk({title:'Start the test VM '+nm,text:['The job pauses when its current round ends, then the receiver VM is cloned as '+nm+' with its network disconnected. The receiver VM is not changed.'],button:'Start test'},function(){ttPost({action:'start',agent:rpDetail.agent,job:rpDetail.id,sourceVM:trimText(byId('ttSource').value),name:nm,confirm:cfmVal(byId('ttTyped'),nm)},'Starting. The job pauses when its current round ends, then the clone is made.');});});
-  byId('ttCancel').addEventListener('click',function(){ttPost({action:'cancel'},'Stopping.');});
-  byId('ttTests').addEventListener('click',function(e){var b=e.target.closest('[data-tt-end]');if(!b||b.disabled){return;}var nm=b.getAttribute('data-tt-name'),srv=b.getAttribute('data-tt-server');if(ttBusy){return;}
+  byId('ttStart').addEventListener('click',function(){if(!rpDetail||this.disabled||ttReview){return;}var nm=trimText(byId('ttName').value);cfmAsk({title:'Start the test VM '+nm,text:['The job pauses when its current round ends, then the receiver VM is cloned as '+nm+' with its network disconnected. The receiver VM is not changed.'],button:'Start test'},function(){ttPost({action:'start',agent:rpDetail.agent,job:rpDetail.id,sourceVM:trimText(byId('ttSource').value),name:nm,confirm:cfmVal(byId('ttTyped'),nm)},'Starting. The job pauses when its current round ends, then the clone is made.');});});
+  byId('ttCancel').addEventListener('click',function(){if(ttState&&ttState.running&&ttFor(ttState,rpDetail)){ttPost({action:'cancel',operation:ttState.operation},'Stopping.');}});
+  function ttEnd(x){
+    if(ttBusy||!ttState||ttState.running||!ttActive(x)||!ttMatch(x,ttState)){return;}
+    var nm=x.name,srv=x.server,review=ttReview;
     // Rule 153: the confirmation opens in its own window, never beside the row.
-    openMigrateDialog({title:'End the test of '+nm,paragraphs:['The test VM '+nm+' is turned off and deleted'+(srv?' on '+srv:'')+'. The receiver VM is not changed.'],understand:'I understand '+nm+' is turned off and deleted'+(srv?' on '+srv:''),path:'/api/repl/targettest',field:'confirm',body:{action:'end',id:b.getAttribute('data-tt-end')},expected:nm,label:'Type the test VM\'s name',button:'End test',after:function(){ttSay('Turning the test VM off and deleting it.',false);ttLoad();}});});
+    openMigrateDialog({title:'End the test of '+nm,paragraphs:['The test VM '+nm+' ('+x.vmID+') is turned off and deleted on '+srv+'. The receiver VM '+x.sourceVM+' ('+x.sourceID+') is not changed.'],understand:'I understand '+nm+' is turned off and deleted on '+srv,path:'/api/repl/targettest',field:'confirm',body:{action:'end',id:x.id,reviewed:ttKey(x)},expected:nm,label:"Type the test VM's name",button:'End test',after:function(reply){
+      if(review&&review===ttReview){review.submitted=true;review.operation=reply&&reply.operation;review.waiting=true;syncTt();}
+      ttSay('Turning the test VM off and deleting it.',false);ttLoad();
+    }});
+  }
+  byId('ttCleanupEnd').addEventListener('click',function(){if(ttReview&&!this.disabled){ttEnd(ttReview.test);}});
   cfmBox(byId('ttTyped'),{what:function(n){return 'I understand the receiver VM is cloned as '+(n||'the test VM');}});
   ['ttPlatform','ttServer','ttUser','ttPassword','ttNode','ttSource','ttName','ttTyped'].forEach(function(id){byId(id).addEventListener(id==='ttPlatform'?'change':'input',syncTt);});
   byId('ttTests').addEventListener('input',syncTt);
@@ -28322,6 +28954,678 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       });
     });
   }
+  // Verification is a snapshot of a specific job. Background polling must
+  // never replace an operator's pending observations or retarget a save.
+  var vrView=null;
+  function vrPut(parent,tag,cls,text){var item=el(tag,cls||'',text||'');parent.appendChild(item);return item;}
+  function vrBtn(parent,title,click,primary){
+    var b=vrPut(parent,'button',primary?'primary-button':'secondary-button',title);
+    b.type='button';b.addEventListener('click',click);return b;
+  }
+  function vrNote(box,text){return vrPut(box,'p','vr-note',text);}
+  function vrField(parent,title,value,options,hint,max){
+    var wrap=vrPut(parent,'label','vr-field'),input;
+    vrPut(wrap,'span','',title);
+    if(options){input=vrPut(wrap,'select');options.forEach(function(o){vrPut(input,'option','',o[1]).value=o[0];});}
+    else{input=vrPut(wrap,'input');input.type='text';input.autocomplete='off';input.maxLength=max||120;if(hint){input.placeholder=hint;}}
+    input.setAttribute('aria-label',title);input.value=value||'';return input;
+  }
+  function vrCheck(parent,title,checked){
+    var wrap=vrPut(parent,'label','vr-check'),input=vrPut(wrap,'input');
+    input.type='checkbox';input.checked=!!checked;vrPut(wrap,'span','',title);return input;
+  }
+  function vrStatus(box,status,label){
+    var color={pass:'ok',fail:'stop',unknown:'',warn:'check',stale:'check',exception:'check',pending:'auto'}[status]||'';
+    return vrPut(box,'span','rpco-badge '+color,label||(RDY_STATUS[status]||['',status])[1]);
+  }
+  function vrHero(box,title,detail,status,label){
+    var card=vrPut(box,'section','vr-hero'),line=vrPut(card,'div','vr-line');
+    vrPut(line,'strong','',title);if(status){vrStatus(line,status,label);}
+    vrNote(card,detail);return card;
+  }
+  function vrSummary(v,box,id){
+    var c=vmArr(v.data.readiness.checks).filter(function(row){return row.id===id;})[0];
+    if(c){vrHero(box,c.title,c.detail+(c.exception?' Exception approved by '+c.exception.owner+' until '+rpWhen(c.exception.expires)+'.':''),c.status);}
+  }
+  function vrMessage(text,error){var m=byId('vrMessage');m.classList.toggle('error',!!error);m.textContent=text||'';}
+  function vrSend(v,q,success){
+    if(v!==vrView||v.busy){return;}
+    if(v.data){q.revision=v.data.readiness.revision;q.sequence=v.data.verification.sequence;}
+    v.busy=true;byId('vrDialog').setAttribute('aria-busy','true');
+    byId('vrBody').inert=true;byId('vrRefresh').disabled=true;byId('vrNav').inert=true;
+    vrMessage(q.action==='get'?'Reading the saved job…':q.action==='run'?'Checking applications…':'Saving evidence…');
+    request('POST','/api/repl/readiness',{agent:v.agent,id:v.id,action:'verification',verification:q},function(err,data){
+      if(v!==vrView){return;}
+      v.busy=false;byId('vrDialog').setAttribute('aria-busy','false');
+      byId('vrBody').inert=false;byId('vrRefresh').disabled=false;byId('vrNav').inert=false;
+      if(err||!data||!data.verification){vrMessage(err||'The console did not return verification details.',true);return;}
+      v.data=data;v.editor=v.owner=v.removeApp=v.follow=v.link=null;
+      if(rpState){rpState.readiness=rpState.readiness||{};rpState.readiness[v.agent+'/'+v.id]=data.readiness;renderRpDetails();}
+      vrDraw(v);vrMessage(success||'Reviewed '+rpWhen(data.readiness.evaluated));
+    });
+  }
+  function vrTests(v,box){
+    v.testDraft=false;
+    var list=vmArr(v.data.verification.tests).slice().reverse();
+    vrSummary(v,box,'test-failover');
+    if(!list.length){
+      var help=vrPut(box,'section','vr-panel');
+      vrPut(help,'h3','','Verify a test copy');
+      if(v.data.live){
+        vrNote(help,'Live Windows file jobs do not start a receiver VM. Check the applications on the source and the replacement in Applications. A rehearsal never counts as a production check.');
+      }else{
+        var guide=vrPut(help,'ol','vr-guide');
+        vrPut(guide,'li','','Start a test failover on the target platform or use Start VMs from copies on the receiving Hyper-V host.');
+        vrPut(guide,'li','','Use the isolated VM console to check startup and a representative workflow. Record who checked and what worked.');
+        vrPut(guide,'li','','End the test in SIMM. A pass requires confirmed cleanup and matching copy settings.');
+        vrNote(help,'This console can link a Hyper-V copy only when one paired job matches the local receiver, recovery point and every disk.');
+      }
+    }
+    list.forEach(function(t){
+      var panel=vrPut(box,'section','vr-panel'),line=vrPut(panel,'div','vr-line'),o=t.result,current=(v.data.currentTests||{})[t.id];
+      vrPut(line,'h3','',t.name+' · '+rpWhen(t.started));
+      vrStatus(line,!current?'stale':t.cleanup!=='removed'||t.startUnconfirmed?'warn':o?o.status:'unknown',!current?'Historical':t.cleanup!=='removed'?'Cleanup pending':t.startUnconfirmed?'Startup unconfirmed':o?'Test '+(o.status==='pass'?'passed':'failed'):'No result');
+      vrPut(panel,'p','',t.platform+' · '+t.server+' · '+t.sourceVM);
+      vrNote(panel,'Recovery point '+rpWhen(t.recoveryPoint)+' · '+({running:'Test running',incomplete:'Removal unconfirmed',removed:'Removed '+rpWhen(t.updated)}[t.cleanup]||'Cleanup unknown'));
+      if(o){vrPut(panel,'p','',(o.status==='pass'?'Passed':'Failed')+' · '+o.owner+' · '+rpWhen(o.at)+' — '+o.note);}
+      var more=vrPut(panel,'details');vrPut(more,'summary','','Copy details');
+      vrNote(more,'Job settings '+(t.revision||'unavailable')+' · Source '+t.sourceID+' · Test VM '+t.vmID);
+      if(o&&o.status!=='pass'){vrLinkFinding(v,vrPut(panel,'div','vr-actions'),'test',o,t.name);}
+      if(t.cleanup!=='removed'&&/^(scale|nutanix|proxmox)$/.test(t.platform)&&ttFor(t,v)){
+        vrBtn(vrPut(panel,'div','vr-actions'),'Review cleanup…',function(){ttManage(t,v);}).setAttribute('aria-haspopup','dialog');
+      }
+      if(t.startUnconfirmed){vrNote(panel,t.cleanup==='removed'?'Startup was not confirmed. Run a new isolated test.':'Startup was not confirmed. Use End test to finish cleanup.');return;}
+      if(o||!current||t.cleanup==='incomplete'){return;}
+      var edit=vrPut(panel,'section','vr-entry'),grid=vrPut(edit,'div','vr-fields');
+      var who=vrField(grid,'Checked by','',null,'Operator name',100),result=vrField(grid,'Result','',[['','Choose a result'],['pass','Passed'],['fail','Failed']]);
+      var note=vrField(edit,'What did you observe?','',null,'Leave out credentials and personal data',500);
+      var check=vrCheck(edit,'I verified this isolated copy is the intended receiver and recovery point.');
+      var b=vrBtn(vrPut(edit,'div','vr-actions'),'Record result',function(){
+        vrSend(v,{action:'test',id:t.id,owner:who.value,status:result.value,note:note.value,confirmed:check.checked},'Test result recorded.');
+      },true);
+      function ready(e){if(e){v.testDraft=true;}b.disabled=!trimText(who.value)||!result.value||trimText(note.value).length<4||!check.checked;}
+      edit.addEventListener('input',ready);edit.addEventListener('change',ready);ready();
+    });
+  }
+  var vrKinds=[
+    ['https','HTTPS page'],['http','HTTP page'],['share','Shared file'],['sql','SQL database'],['service','Windows service'],['workflow','Owner workflow']
+  ];
+  function vrAppName(c){
+    var kind=vrKinds.filter(function(item){return item[0]===c.kind;})[0];
+    return (kind?kind[1]:'Check')+' · '+c.target;
+  }
+  function vrAppEditor(v,box,apps,current){
+    var old=apps[current]||{},panel=vrPut(box,'section','vr-panel');
+    vrPut(panel,'h3','',old.kind?'Edit check':'Add a check');
+    var fields=vrPut(panel,'div','vr-fields'),kind=vrField(fields,'Check type',old.kind||'https',vrKinds);
+    var details=vrPut(panel,'div','vr-fields'),desc=vrNote(panel,''),target,expected;
+    function draw(){
+      var spec={
+        https:['Page path','/health','Expected text','System available','Read a page on the paired host with certificate checks. HTTP 200 and the expected text must both match. Redirects are refused.'],
+        http:['Page path','/health','Expected text','System available','Read an unencrypted page on the paired host. Use only a public status page. Redirects are refused.'],
+        share:['Share and file','Documents\\Welcome.txt','Expected text (optional)','Welcome','Open a known file on the paired server using your current Windows sign-in. Text checks read up to 65,536 characters.'],
+        sql:['Database name','Orders','Instance (optional)','Default instance','Use your Windows sign-in to verify the named database is online. No SQL statement is needed.'],
+        service:['Service name','W3SVC','','','Ask the paired agent whether this exact service is running. This does not start it.'],
+        workflow:['Workflow','Submit a test order','Expected outcome','Order appears in the queue','The application owner records the observed result separately before and after the move.']
+      }[kind.value],same=kind.value===old.kind;
+      details.textContent='';target=vrField(details,spec[0],same?old.target:'',null,spec[1],220);
+      expected=spec[2]?vrField(details,spec[2],same?old.expected:'',null,spec[3],160):null;
+      desc.textContent=spec[4];
+    }
+    kind.addEventListener('change',draw);draw();
+    vrNote(panel,'Do not enter secrets. Changing the checks makes earlier results and approvals historical.');
+    var actions=vrPut(panel,'div','vr-actions');
+    if(apps.length){vrBtn(actions,'Cancel',function(){v.editor=null;vrDraw(v);});}
+    vrBtn(actions,'Save check',function(){
+      var list=apps.slice(),entry={kind:kind.value,target:trimText(target.value),expected:expected?trimText(expected.value):''};
+      if(!entry.target){target.focus();vrMessage('Enter the item to check.',true);return;}
+      if(current<0){list.push(entry);}else{list[current]=entry;}
+      vrSend(v,{action:'plan',apps:list,rto:v.data.verification.rto||0},'Application checks saved. Run them on the reviewed server.');
+    },true);
+  }
+  function vrOwner(v,panel,index,phase){
+    var edit=vrPut(panel,'section','vr-entry'),fields=vrPut(edit,'div','vr-fields'),copy;
+    if(phase==='rehearsal'){
+      var choices=[['','Other isolated rehearsal']];
+      vmArr(v.data.verification.tests).forEach(function(t){if((v.data.currentTests||{})[t.id]&&t.cleanup==='running'){choices.push([t.id,t.name]);}});
+      if(choices.length>1){copy=vrField(fields,'Test copy',choices[1][0],choices);}
+    }
+    var who=vrField(fields,'Application owner','',null,'Name',100);
+    var result=vrField(fields,'Workflow result','',[['','Choose a result'],['pass','Passed'],['fail','Failed']]);
+    var note=vrField(edit,'Observed outcome','',null,'Briefly describe the result without sensitive details',500);
+    var confirm=vrCheck(edit,'The owner checked this on '+({source:'the source',rehearsal:'an isolated rehearsal',moved:'the moved server'}[phase])+'.');
+    var record=vrBtn(vrPut(edit,'div','vr-actions'),'Record observation',function(){
+      vrSend(v,{action:'observe',phase:phase,index:index,id:copy?copy.value:'',owner:who.value,status:result.value,note:note.value,confirmed:confirm.checked},'Owner observation recorded.');
+    },true);
+    function ready(){record.disabled=!confirm.checked||!result.value||!trimText(who.value)||trimText(note.value).length<4;}
+    edit.addEventListener('input',ready);edit.addEventListener('change',ready);ready();
+  }
+  function vrAppResult(parent,r,old){
+    var item=vrPut(parent,'div','vr-entry'),line=vrPut(item,'div','vr-line');
+    vrStatus(line,r.status);vrPut(line,'strong','',({source:'Source',rehearsal:'Rehearsal',moved:'After move'}[r.phase]||'Check')+(old?' · Historical':''));
+    vrNote(item,[r.origin,r.owner,r.endpoint,rpWhen(r.at)].filter(Boolean).join(' · '));
+    vrPut(item,'p','',r.note);
+  }
+  function vrApps(v,box){
+    var journal=v.data.verification,apps=vmArr(journal.apps),runs=vmArr(journal.appResults).slice().reverse();
+    var actual=v.data.phase||'source',phase=v.rehearse&&actual==='source'?'rehearsal':actual;
+    var manual=phase==='rehearsal',hasAuto=!manual&&apps.some(function(a){return a.kind!=='workflow';});
+    if(v.editor!=null||!apps.length){vrAppEditor(v,box,apps,v.editor==null?-1:v.editor);if(apps.length){return;}}
+    if(apps.length){
+      vrSummary(v,box,'application');
+      var bar=vrPut(box,'div','vr-line');
+      if(actual==='source'){
+        var which=vrField(bar,'Checking',phase,[['source','Source before move'],['rehearsal','Isolated rehearsal']]);
+        which.addEventListener('change',function(){v.rehearse=which.value==='rehearsal';v.owner=null;vrDraw(v);});
+      }else{vrPut(bar,'strong','','Moved server');}
+      if(apps.length<16){vrBtn(bar,'Add check',function(){v.editor=-1;vrDraw(v);});}
+      if(hasAuto){vrBtn(bar,'Run checks',function(){vrSend(v,{action:'run',index:-1,phase:phase},'Results saved. Review each check below.');},true);}
+      vrNote(box,manual?'Record observations from the isolated console. No request goes to the application.':actual==='source'?'Use the paired source for a 24-hour baseline. A workflow needs the owner’s observation.':'The paired agent must confirm it is the moved server for this job.');
+    }
+    if(v.editor==null){trendOwnerGoal(v,box);}
+    apps.forEach(function(c,i){
+      var panel=vrPut(box,'section','vr-panel'),line=vrPut(panel,'div','vr-line');
+      vrPut(line,'h3','',vrAppName(c));
+      var row=runs.filter(function(r){return r.revision===v.data.readiness.revision&&r.phase===phase&&r.check.kind===c.kind&&r.check.target===c.target&&(r.check.expected||'')===(c.expected||'')&&(phase!=='moved'||r.cutover===v.data.cutover);})[0];
+      if(!row){vrStatus(line,'unknown','Unchecked');}
+      if(c.expected){vrNote(panel,(c.kind==='sql'?'Instance · ':'Expected · ')+c.expected);}
+      if(row){vrAppResult(panel,row,false);}
+      var actions=vrPut(panel,'div','vr-actions');
+      vrLinkFinding(v,actions,'application',row,c.target);
+      if(v.removeApp===i){
+        vrNote(panel,'Removing this check changes the reviewed settings. The history stays available.');
+        vrBtn(actions,'Keep',function(){v.removeApp=null;vrDraw(v);});
+        vrBtn(actions,'Confirm removal',function(){vrSend(v,{action:'plan',apps:apps.filter(function(_,n){return n!==i;}),rto:journal.rto||0},'Check removed.');});
+        return;
+      }
+      vrBtn(actions,'Remove',function(){v.removeApp=i;vrDraw(v);});
+      vrBtn(actions,'Edit',function(){v.editor=i;vrDraw(v);});
+      if(manual||c.kind==='workflow'){
+        vrBtn(actions,v.owner===i?'Cancel':'Record outcome',function(){v.owner=v.owner===i?null:i;vrDraw(v);if(v.owner===i){box.querySelector('[aria-label="Application owner"]').focus();}});
+        if(v.owner===i){vrOwner(v,panel,i,phase);}
+      }else{
+        vrBtn(actions,row?'Retest':'Check now',function(){vrSend(v,{action:'run',index:i,phase:phase},'New result saved.');});
+      }
+    });
+    if(runs.length){
+      var past=vrPut(box,'details','vr-panel');
+      vrPut(past,'summary','','Application history · '+runs.length);
+      runs.forEach(function(r){vrPut(past,'strong','',vrAppName(r.check));vrAppResult(past,r,r.revision!==v.data.readiness.revision||r.phase==='moved'&&r.cutover!==v.data.cutover);});
+    }
+  }
+  function vrServices(v,box){
+    var d=v.data,journal=d.verification,plan=journal.servicePlan,after=d.phase==='moved';
+    var runs=vmArr(journal.serviceRuns).slice().reverse(),latest=runs[0],running=latest&&latest.state==='running'&&latest.cutover===d.cutover;
+    vrSummary(v,box,'services');
+    if(!d.live||!vmArr(d.stops).length){
+      var intro=vrPut(box,'section','vr-panel');
+      vrPut(intro,'h3','','Destination startup');
+      vrNote(intro,d.live?'Choose the services to stop in Change before saving a startup plan. If none need to stop, record that decision in Change.':'Destination startup is available on a live Windows file job. The service selection on a disk job applies to the source.');
+    }
+    if(plan){
+      var panel=vrPut(box,'section','vr-panel'),line=vrPut(panel,'div','vr-line');
+      vrPut(line,'h3','',plan.mode==='start'?'Start and verify':'Verify only');
+      vrStatus(line,d.serviceCurrent?'pending':'stale',d.serviceCurrent?'Saved plan':'Review again');
+      vrNote(panel,'Reviewed '+rpWhen(plan.saved)+' · Up to '+plan.timeout+' seconds per service');
+      if(!vmArr(plan.names).length){vrNote(panel,'No selected services were running at review. Verify the exclusions after cutover. No services will be started.');}
+      var order=vrPut(panel,'ol','vr-guide');
+      vmArr(plan.names).forEach(function(name){vrPut(order,'li','',name);});
+      if(vmArr(plan.skipped).length){vrNote(panel,'Already stopped on the source · '+plan.skipped.join(', ')+'. These services will be left alone.');}
+      if(!after){vrNote(panel,'The agent checks which services actually stopped during the move. A changed dependency order requires review.');}
+    }
+    if(d.live&&vmArr(d.stops).length&&!after){
+      var config=vrPut(box,'section','vr-panel');
+      vrPut(config,'h3','',plan?'Change the plan':'Plan destination startup');
+      vrNote(config,'The source stops '+d.stops.join(', ')+'. The agent checks which services depend on it and reverses the stop order for the moved server.');
+      var grid=vrPut(config,'div','vr-fields');
+      var mode=vrField(grid,'After the move',plan?plan.mode:'verify',[['verify','Verify only'],['start','Start and verify']]);
+      var seconds=vrField(grid,'Timeout per service (seconds)',String(plan?plan.timeout:60));
+      seconds.type='number';seconds.min='5';seconds.max='180';seconds.step='1';
+      vrNote(config,'Saving a plan does not start services. After cutover, confirm the moved server and run the plan here. A rehearsal never starts destination services.');
+      var controls=vrPut(config,'div','vr-actions');
+      if(plan){vrBtn(controls,'Remove plan',function(){vrSend(v,{action:'service-plan',mode:'remove'},'Destination plan removed.');});}
+      vrBtn(controls,'Read dependencies and save',function(){
+        if(!seconds.checkValidity()||!seconds.value){seconds.focus();vrMessage('Choose a timeout of 5 to 180 seconds.',true);return;}
+        vrSend(v,{action:'service-plan',mode:mode.value,timeout:Number(seconds.value)},'Service order saved. Check the list before cutover.');
+      },true);
+    }
+    if(after&&plan&&!running){
+      if(d.serviceProblem||!d.serviceReview||!d.computer){
+        vrHero(box,'Check destination ownership',d.serviceProblem||'Refresh to verify the moved server and its stop list.','warn');
+      }else{
+        var confirm=vrPut(box,'section','vr-panel');
+        vrPut(confirm,'h3','','Run on '+d.computer);
+        vrNote(confirm,'Moved server · Cut over '+rpWhen(d.cutover)+'. '+(plan.mode==='start'?'This can start the listed services. Windows verifies each one before proceeding.':vmArr(plan.names).length?'This reads service status only.':'Only the recorded exclusions will be checked.'));
+        var check=vrCheck(confirm,'I confirmed the original server is isolated and this is the active replacement.');
+        var host=vrField(confirm,'Type '+d.computer+' to confirm','',null,'Computer name');
+        var run=vrBtn(vrPut(confirm,'div','vr-actions'),plan.mode==='start'?'Start and verify services':'Verify services',function(){
+          vrSend(v,{action:'run-services',confirmed:check.checked,computer:host.value,review:d.serviceReview},'Request recorded. Waiting for the moved server.');
+        },true);
+        function ready(){run.disabled=!check.checked||trimText(host.value).toLowerCase()!==d.computer.toLowerCase();}
+        host.addEventListener('input',ready);check.addEventListener('change',ready);ready();
+      }
+    }
+    runs.forEach(function(item){
+      var card=vrPut(box,'section','vr-panel'),head=vrPut(card,'div','vr-line');
+      vrPut(head,'h3','',(item.plan.mode==='start'?'Startup':'Verification')+' · '+rpWhen(item.started));
+      if(item.state==='running'){vrStatus(head,'pending','In progress');}
+      else if(item.state==='interrupted'){vrStatus(head,'warn','Interrupted');}
+      else{vrStatus(head,item.state);}
+      vmArr(item.outcomes).forEach(function(o){
+        var row=vrPut(card,'div','vr-entry'),name=vrPut(row,'div','vr-line');
+        vrStatus(name,o.status);vrPut(name,'strong','',o.name);vrNote(name,rpWhen(o.at));
+        vrNote(row,o.detail);
+        vrLinkFinding(v,name,'service',o,o.name);
+      });
+      if(item.state==='interrupted'){vrNote(card,'Check the current state before requesting another run. No start was replayed.');}
+    });
+    if(running){
+      vrMessage('Checking service status…');clearTimeout(v.timer);
+      v.timer=setTimeout(function(){if(vrView===v&&v.tab==='services'&&!v.busy){vrSend(v,{action:'get'});}},3000);
+    }
+  }
+  function trendDuration(seconds){
+    if(seconds==null){return 'Unknown';}
+    var n=Math.max(0,Math.round(seconds)),h=Math.floor(n/3600),m=Math.floor(n/60)%60,s=n%60;
+    return [h?h+'h':'',m?m+'m':'',!h&&s?s+'s':''].filter(Boolean).join(' ')||'0s';
+  }
+  function trendSize(bytes){return bytes==null?'Unknown':bytes===0?'0 B':formatBytesShort(bytes);}
+  function trendDelta(n){return n==null?'Unknown':(n<0?'−':n>0?'+':'')+trendSize(Math.abs(n));}
+  function trendTime(p){
+    var d=typeof p.at==='number'?new Date(p.at*1000):new Date(p.at);
+    return fmtWhen(d,{seconds:true});
+  }
+  function trendLabel(p){
+    var marks={failed:'Failed',error:'Failed',unconfirmed:'Unconfirmed target',offline:'No contact',held:'On hold',idle:'Waiting',paused:'Paused',syncing:'Copying',new:'Waiting for first copy',ok:'Complete',canceled:'Cancelled',warning:'Incomplete'};
+    return (p.drive?p.drive+': · ':p.seq?'Pass '+p.seq+' · ':'')+(marks[p.status||p.state]||'Not measured')+(p.bytes&&p.bytes.partial?' · Partial totals':'')+(p.estimated?' · Estimated':'');
+  }
+  function trendOwnerGoal(v,box){
+    var record=v.data.verification,goal=record.rto||0;
+    var panel=vrPut(box,'details','vr-panel');
+    vrPut(panel,'summary','',goal?'Access goal (RTO) · '+trendDuration(goal*60):'Set a recovery time goal (RTO)');
+    vrNote(panel,'Trends measures when the application owner confirms all selected workflows on the moved server. A successful boot alone cannot confirm access.');
+    if(v.data.phase==='moved'){vrNote(panel,'The original goal stays with the completed move.');return;}
+    var fields=vrPut(panel,'div','vr-line'),input=vrField(fields,'Access goal in minutes',goal?String(goal):'',null,'Optional',5);
+    input.inputMode='numeric';
+    vrBtn(fields,'Save goal',function(){
+      var s=trimText(input.value);
+      if(s&&(!/^\d{1,5}$/.test(s)||Number(s)<1||Number(s)>10080)){vrMessage('Enter 1 to 10,080 minutes or leave the goal blank.',true);input.focus();return;}
+      vrSend(v,{action:'plan',apps:vmArr(record.apps),rto:Number(s)||0},'Access goal saved. Review the checks for this revision.');
+    });
+    vrNote(panel,'Changing the goal starts a new review. Previous checks remain in the history.');
+  }
+  function trendSeries(mode){
+    var blue='var(--tr-line)',teal='var(--tr-green)',amber='var(--tr-amber)',violet='var(--tr-violet)';
+    if(mode==='age'){return [['Age',blue,function(p){return p.age;}],['RPO goal',amber,function(p){return p.goal;},true]];}
+    if(mode==='pending'){return [['Pending files',teal,function(p){return p.kind==='files'?p.pending:null;}],['Disk work left',blue,function(p){return p.kind==='disk'?p.pending:null;}]];}
+    return [['Read',blue,function(p){return p.bytes&&p.bytes.read;}],['Transmitted',teal,function(p){return p.bytes&&p.bytes.sent;}],['Written',violet,function(p){return p.bytes&&p.bytes.written;}],['Files copied',amber,function(p){return p.copied;}]];
+  }
+  function trendTable(box,rows,mode,series,format){
+    var fold=vrPut(box,'details');vrPut(fold,'summary','','Readings table · '+rows.length);
+    fold.addEventListener('toggle',function(){
+      if(!fold.open||fold.dataset.built){return;}fold.dataset.built='1';
+      var wrap=vrPut(fold,'div','tr-table'),table=vrPut(wrap,'table'),head=vrPut(vrPut(table,'thead'),'tr'),body=vrPut(table,'tbody');
+      wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','Recovery readings, newest first');
+      var names=['Observed','State'].concat(series.map(function(s){return s[0];}));
+      if(mode==='pending'){names.push('Change');}
+      names.forEach(function(h){vrPut(head,'th','',h).scope='col';});
+      rows.slice().reverse().forEach(function(p){
+        var tr=vrPut(body,'tr');
+        vrPut(tr,'td','',trendTime(p));vrPut(tr,'td','',trendLabel(p));
+        series.forEach(function(s){vrPut(tr,'td','',format(s[2](p)));});if(mode==='pending'){vrPut(tr,'td','',trendDelta(p.delta));}
+      });
+    });
+  }
+  function trendPlot(panel,rows,mode,filtered){
+    var series=trendSeries(mode),passes=mode==='passes',format=mode==='age'?trendDuration:trendSize;
+    var legend=vrPut(panel,'div','tr-legend'),top=0,known=false;
+    series.forEach(function(s){
+      vrPut(legend,'span',s[3]?'dashed':'',s[0]).style.setProperty('--series',s[1]);
+      rows.forEach(function(p){var n=s[2](p);if(n!=null){top=Math.max(n,top);if(!s[3]){known=true;}}});
+    });
+    if(!rows.length){vrNote(panel,filtered?'No '+(passes?'passes':'readings')+' during this time. Choose a longer range or All.':'No readings yet. Leave the console open while the job runs.');return;}
+    var w=640,h=162,pad=14,right=w-pad,bottom=h-pad,scale=top||1,n=rows.length,first=rows[0].at,last=rows[n-1].at;
+    function x(i){return passes||n===1?pad+(i+.5)*(right-pad)/n:pad+(rows[i].at-first)*(right-pad)/Math.max(1,last-first);}
+    function y(val){return bottom-(bottom-pad)*val/scale;}
+    function shape(parent,tag,attrs){
+      var e=document.createElementNS('http://www.w3.org/2000/svg',tag);
+      Object.keys(attrs).forEach(function(a){e.setAttribute(a,String(attrs[a]));});
+      parent.appendChild(e);return e;
+    }
+    var svg,guide,cursors=[];
+    if(known){
+      var band=vrPut(panel,'div','tr-end tr-measure');
+      vrPut(band,'span','','0 – '+format(top));vrPut(band,'span','',passes?'One group per pass':'Time of observation');
+      var canvas=vrPut(panel,'div','tr-canvas');
+      svg=shape(canvas,'svg',{viewBox:'0 0 '+w+' '+h,preserveAspectRatio:'none',role:'img','aria-label':passes?'Transferred bytes for each pass':mode==='age'?'Recovery point age and goal over time':'Outstanding work over time'});
+      for(var k=0;k<=4;k++){
+        var base=pad+(bottom-pad)*k/4;
+        shape(svg,'line',{x1:pad,x2:right,y1:base,y2:base,stroke:'var(--muted)',opacity:.2,'stroke-dasharray':k===4?'':'4 5'});
+      }
+      series.forEach(function(s,j){
+        var path='',open=false;
+        rows.forEach(function(row,i){
+          var val=s[2](row);
+          if(val==null){open=false;return;}
+          if(passes){
+            var b=Math.min(15,(right-pad)/n/5);
+            shape(svg,'rect',{x:x(i)+(j-2)*b,y:y(val)-.6,width:Math.max(.8,b*.84),height:Math.max(1.3,bottom-y(val)+.6),rx:Math.min(2,b/3),fill:s[1],opacity:row.bytes&&row.bytes.partial ? .5 : .9});
+          }else{
+            var split=!open||row.gap||mode==='pending'&&row.delta==null;
+            path+=(split?'M':' L')+x(i).toFixed(2)+' '+y(val).toFixed(2);
+            if(!s[3]&&(n<75||split&&(i+1===n||s[2](rows[i+1])==null||rows[i+1].gap||mode==='pending'&&rows[i+1].delta==null))){
+              shape(svg,'circle',{cx:x(i),cy:y(val),r:2.9,fill:s[1]});
+            }
+            open=true;
+          }
+        });
+        if(path){shape(svg,'path',{d:path,fill:'none',stroke:s[1],'stroke-width':s[3]?1.8:2.5,'stroke-dasharray':s[3]?'7 5':'none','vector-effect':'non-scaling-stroke'});}
+      });
+      guide=shape(svg,'line',{y1:3,y2:h-3,stroke:'var(--text)','stroke-dasharray':'3 3',opacity:.65});
+      if(!passes){cursors=series.map(function(s){return shape(svg,'circle',{r:5,fill:s[1],stroke:'var(--panel)','stroke-width':2});});}
+      var ends=vrPut(panel,'div','tr-end tr-measure');
+      vrPut(ends,'span','',trendTime(rows[0]));if(n>1){vrPut(ends,'span','',trendTime(rows[n-1]));}
+    }else{
+      vrNote(panel,mode==='pending'?'No measured backlog in these readings. File copies need a current journal count. Disk work is measured while a pass runs.':'No confirmed measurements in this period. A missing value stays unknown.');
+    }
+    var range=vrPut(panel,'input','tr-range');range.type='range';range.min='0';range.max=String(n-1);range.step='1';range.disabled=n<2;
+    range.setAttribute('aria-label',passes?'Inspect a copy pass':'Inspect a recovery reading');
+    var scrub=vrPut(panel,'div','tr-scrub'),prev=vrBtn(scrub,'‹',function(){choose(Number(range.value)-1);}),stamp=vrPut(scrub,'strong'),next=vrBtn(scrub,'›',function(){choose(Number(range.value)+1);});
+    prev.setAttribute('aria-label','Previous reading');next.setAttribute('aria-label','Next reading');
+    var values=vrPut(panel,'div','tr-read');values.setAttribute('aria-live','polite');values.setAttribute('aria-atomic','true');
+    function entry(label,text){var cell=vrPut(values,'div');vrPut(cell,'small','',label);vrPut(cell,'strong','',text);}
+    function choose(index){
+      index=Math.max(0,Math.min(index,n-1));
+      if(range.dataset.selected===String(index)){return;}
+      range.dataset.selected=range.value=String(index);
+      var p=rows[index];prev.disabled=index===0;next.disabled=index===n-1;
+      stamp.textContent=trendTime(p)+'  ·  '+(index+1)+' / '+n;
+      if(guide){guide.setAttribute('x1',x(index));guide.setAttribute('x2',x(index));}
+      values.textContent='';entry('Status',trendLabel(p));
+      series.forEach(function(s,i){
+        var val=s[2](p),c=cursors[i];
+        if(c){c.setAttribute('cx',x(index));c.setAttribute('cy',y(val||0));c.setAttribute('opacity',val==null?0:1);}
+        if(mode!=='pending'||i===(p.kind==='disk'?1:0)){entry(s[0],format(val));}
+      });
+      if(mode==='pending'){entry('Since last reading',trendDelta(p.delta));}
+      if(mode==='age'){entry('Above goal',p.age==null?'Unknown':trendDuration(Math.max(0,p.age-p.goal)));}
+      range.setAttribute('aria-valuetext',stamp.textContent+' · '+Array.from(values.children).map(function(el){return el.firstChild.textContent+' '+el.lastChild.textContent;}).join(', '));
+    }
+    range.addEventListener('input',function(){choose(Number(range.value));});
+    if(svg){
+      var tip=vrPut(canvas,'div','tr-hover'),hover=-1;
+      tip.setAttribute('aria-hidden','true');
+      function nearest(e){
+        var rect=svg.getBoundingClientRect(),pos=(e.clientX-rect.left)*w/Math.max(1,rect.width),low=0,high=n-1;
+        while(low<high){
+          var mid=Math.floor((low+high)/2);
+          if(x(mid)<pos){low=mid+1;}else{high=mid;}
+        }
+        return low>0&&pos-x(low-1)<=x(low)-pos?low-1:low;
+      }
+      function hideTip(){hover=-1;tip.classList.remove('visible');}
+      function select(e){hideTip();choose(nearest(e));}
+      svg.addEventListener('pointerdown',select);
+      svg.addEventListener('pointerleave',hideTip);
+      svg.addEventListener('pointercancel',hideTip);
+      svg.addEventListener('pointermove',function(e){
+        if(e.buttons){select(e);return;}
+        if(e.pointerType==='touch'){return;}
+        var i=nearest(e),row=rows[i];
+        if(i===hover){return;}
+        hover=i;tip.textContent='';
+        vrPut(tip,'strong','',trendTime(row));
+        vrPut(tip,'span','',trendLabel(row));
+        var content=[];
+        series.forEach(function(s,j){
+          if(mode==='pending'&&j!==(row.kind==='disk'?1:0)){return;}
+          if(passes&&(row.kind==='files')!==(j===3)){return;}
+          content.push(s[0]+' '+format(s[2](row)));
+        });
+        vrPut(tip,'div','',content.join(' · '));
+        tip.classList.add('visible');
+        var width=canvas.clientWidth,at=x(i)*width/w,tw=tip.offsetWidth;
+        tip.style.left=Math.max(0,Math.min(width-tw,at>width/2?at-tw-12:at+12))+'px';
+      });
+      range.addEventListener('focus',hideTip);
+      range.addEventListener('input',hideTip);
+    }
+    choose(n-1);
+    trendTable(panel,rows,mode,series,format);
+  }
+  function trendDashboard(v,box,data){
+    var samples=vmArr(data.samples),passes=vmArr(data.passes),access=data.access||{},windows=vmArr(data.periods);
+    var period=windows.find(function(p){return p.minutes===v.trendWindow;})||data;
+    if(period!==data){
+      samples=samples.filter(function(p){return p.at>=period.since;});
+      passes=passes.filter(function(p){return (typeof p.at==='number'?p.at:new Date(p.at).getTime()/1000)>=period.since;});
+      if(samples.length){samples[0]=Object.assign({},samples[0],{delta:null});}
+    }
+    var last=samples[samples.length-1]||{};
+    box.textContent='';
+    if(data.problem){vrHero(box,'History unavailable',data.problem,'warn');}
+    var mode=v.trendMode||'age',grid=vrPut(box,'div','tr-grid');
+    function choice(key,label,value,detail){
+      var b=vrBtn(grid,'',function(){
+        v.trendMode=key;trendDashboard(v,box,data);box.querySelector('.tr-choice[aria-pressed=true]').focus({preventScroll:true});
+      });
+      b.className='tr-choice';b.setAttribute('aria-pressed',String(key===mode));b.setAttribute('aria-controls','trSeries');
+      vrPut(b,'span','',label);vrPut(b,'strong','',value);vrPut(b,'small','',detail);
+    }
+    choice('age','Recovery age',trendDuration(last.age),(last.estimated?'Estimated · ':'')+(last.goal?'RPO goal '+trendDuration(last.goal):'No goal recorded'));
+    choice('pending','Backlog',trendSize(last.pending),last.delta==null?'Awaiting comparable readings':trendDelta(last.delta)+' since last reading');
+    choice('passes','Transfers',String(passes.length),passes.length===1?'Recorded pass':'Recorded passes');
+    var chart=vrPut(box,'section','vr-panel tr-panel');chart.id='trSeries';
+    var line=vrPut(chart,'div','vr-line');
+    if(windows.length){
+      var row=vrPut(chart,'div','tr-window'),options=vrPut(row,'div');
+      options.setAttribute('role','group');options.setAttribute('aria-label','History range');
+      windows.concat([{minutes:0}]).forEach(function(item){
+        var minutes=item.minutes,label=minutes===0?'All':minutes<60?minutes+' min':minutes===60?'1 hour':minutes/60+' hours';
+        var btn=vrBtn(options,label,function(){
+          v.trendWindow=minutes;
+          trendDashboard(v,box,data);
+          box.querySelector('.tr-window [aria-pressed=true]').focus({preventScroll:true});
+        });
+        btn.className='';btn.setAttribute('aria-pressed',String((period.minutes||0)===minutes));btn.setAttribute('aria-controls','trSeries');
+      });
+      var count=mode==='passes'?passes.length:samples.length;
+      vrPut(row,'span','tr-measure',count+(mode==='passes'?(count===1?' pass':' passes'):(count===1?' reading':' readings')));
+    }
+    vrPut(line,'h3','',{age:'Recovery point age',pending:'Backlog and growth',passes:'Primary destination · Bytes per pass'}[mode]);
+    if(mode==='age'){
+      var over=period.over||0,observed=period.observed||0,unknown=period.unknown||0,span=observed+unknown;
+      vrStatus(line,last.age==null?'unknown':last.age>last.goal?'warn':'pass',last.age==null?'No current reading':last.age>last.goal?'Above goal':'Within goal');
+      if(span){
+        var meter=vrPut(chart,'div','tr-meter');
+        [[observed-over,'var(--tr-green)'],[over,'var(--tr-amber)'],[unknown,'var(--border)']].forEach(function(item){
+          if(item[0]>0){var part=vrPut(meter,'span');part.style.width=(item[0]/span*100)+'%';part.style.background=item[1];}
+        });
+        vrPut(chart,'div','tr-measure',(observed?trendDuration(over):'Unknown')+' above goal  ·  '+trendDuration(observed)+' observed  ·  '+trendDuration(unknown)+' unknown');
+      }
+    }
+    trendPlot(chart,mode==='passes'?passes:samples,mode,period!==data);
+    vrNote(chart,{
+     age:'The oldest complete copy sets the age. Older services show an estimate. Only known time between readings up to 90 seconds apart with the same goal counts. Gaps stay unknown.',
+     pending:'For file drives, the journal estimates pending file sizes. For disks, this shows selected work awaiting confirmation during the same pass. A journal reset or a gap starts a new comparison.',
+     passes:'Transmitted shows the data sent over the network after compression. Written shows bytes written to the destination disk. File copies report the size of copied files separately. Partial totals are the last measured amounts. Missing values are unknown.'
+    }[mode]);
+    var status=access.seconds==null||!access.goal?'unknown':access.seconds<=access.goal*60?'pass':'warn';
+    var note=access.detail||'Access needs a successful production workflow observation by its owner.';
+    var goal=access.goal?'Access goal '+trendDuration(access.goal*60):'No access goal set';
+    var card=vrHero(box,'User access · '+(access.seconds==null?'Time unknown':trendDuration(access.seconds)),goal+'. '+note,status,
+      status==='unknown'?'Awaiting evidence':status==='pass'?'Confirmed within goal':'Confirmed after goal');
+    if(rpTime(access.confirmed)){vrNote(card,'Owner confirmation · '+rpWhen(access.confirmed));}
+    if(!access.goal){vrNote(card,'Set the recovery time goal under Applications before the move.');}
+    vrNote(box,'Stored on this console · Up to 1,440 readings and 100 passes. The console collects readings while it is open. Point at a reading to preview it. Click or use the slider to select it.');
+  }
+  function vrTrends(v,box){
+    var token={};v.trendToken=token;
+    vrNote(box,'Reading this console’s recovery history…');
+    request('POST','/api/repl/readiness',{agent:v.agent,id:v.id,action:'trends'},function(err,data){
+      if(v!==vrView||v.tab!=='trends'||token!==v.trendToken){return;}
+      if(err||!data||!data.trends){box.textContent='';vrHero(box,'Recovery readings unavailable',err||'Refresh and check the saved job again.','warn');return;}
+      trendDashboard(v,box,data.trends);vrMessage('Opened history · '+rpWhen(new Date().toISOString()));
+    });
+  }
+  var vrAreas={application:'Applications',service:'Windows services',test:'Isolated testing',access:'File access',other:'Other follow-up'};
+  var vrSteps={assign:'Assign owner',correct:'Record correction',pass:'Retest passed',fail:'Retest failed',resolve:'Sign off fix',exception:'Accept exception',reopen:'Reopen for review',accept:'Record acceptance',withdraw:'Withdraw acceptance'};
+  var vrPast={assign:'Assigned',correct:'Correction recorded',pass:'Retest passed',fail:'Retest failed',resolve:'Signed off',exception:'Exception accepted',reopen:'Reopened',accept:'Accepted by business owner',withdraw:'Acceptance withdrawn'};
+  var vrStage={assign:'Assigned',correct:'Needs retest',pass:'Needs sign-off',fail:'Retest failed',resolve:'Resolved',exception:'Accepted exception',reopen:'Reopened',review:'Review again'};
+  function vrEditFinding(v,id,link){
+    v.tab='findings';v.follow=id;v.link=link;vrDraw(v);vrMessage('');
+    var field=byId('vrBody').querySelector('.vr-edit input,.vr-edit select');
+    if(field){field.focus();}
+  }
+  function vrLinkFinding(v,box,category,result,name){
+    if(!result||result.status==='pass'||result.status==='na'||!v.data.review){return;}
+    var matches=vmArr(v.data.links).filter(function(l){return l.category===category&&l.at===result.at&&l.label.endsWith(' · '+name);});
+    if(matches.length===1){
+      vrBtn(box,'Add finding',function(){vrEditFinding(v,'new',matches[0]);});
+    }
+  }
+  function vrHistory(parent,events){
+    var detail=vrPut(parent,'details','vr-history'),list=vmArr(events);
+    vrPut(detail,'summary','','History · '+list.length);
+    var ol=vrPut(detail,'ol');
+    list.forEach(function(e){
+      var item=vrPut(ol,'li');
+      vrPut(item,'strong','',vrPast[e.status]+' · '+e.owner);
+      vrNote(item,rpWhen(e.at)+(e.scope&&e.scope.phase==='moved'?' · After move':' · Source'));
+      vrPut(item,'p','',e.note);
+    });
+  }
+  function vrEditStep(v,panel,record,state){
+    var isNew=v.follow==='new',decision=v.follow==='decision',review=v.data.review;
+    var edit=vrPut(panel,'section','vr-entry vr-edit'),title,area,link,select;
+    if(isNew){
+      vrPut(edit,'h3','','Add a finding');
+      title=vrField(edit,'Finding',v.link?v.link.label.slice(0,150):'',null,'What needs attention?',150);
+      var grid=vrPut(edit,'div','vr-fields');
+      area=vrField(grid,'Area',v.link?v.link.category:'application',Object.keys(vrAreas).map(function(k){return [k,vrAreas[k]];}));
+      var options=[['','Manual observation']];
+      vmArr(v.data.links).slice().reverse().forEach(function(e){options.push([e.key,e.label+' · '+rpWhen(e.at)]);});
+      link=vrField(grid,'Linked result',v.link?v.link.key:'',options);
+      function attach(){
+        var result=vmArr(v.data.links).filter(function(e){return e.key===link.value;})[0];
+        if(result){area.value=result.category;if(!trimText(title.value)){title.value=result.label.slice(0,150);}}
+        area.disabled=!!result;
+      }
+      link.addEventListener('change',attach);attach();
+    }else if(!decision){
+      select=vrField(edit,'Next step',state.allowed[0],state.allowed.map(function(k){return [k,vrSteps[k]];}));
+    }
+    function action(){return decision?(review.accepted?'withdraw':'accept'):isNew?'assign':select.value;}
+    var fields=vrPut(edit,'div','vr-step-fields');
+    function drawFields(){
+      fields.textContent='';
+      var a=action(),ownerLabel=decision?'Business owner':a==='assign'||a==='reopen'?'Finding owner':a==='exception'||a==='resolve'?'Approved by':a==='correct'?'Corrected by':'Retested by';
+      var owner=vrField(fields,ownerLabel,'',null,'Full name',100);
+      var prompts={assign:'Describe the issue and the next action',correct:'What changed?',pass:'What did you retest and observe?',fail:'What still fails?',resolve:'Why is the correction accepted?',exception:'Why is this risk acceptable?',reopen:'What needs another review?',accept:'What did the owner verify?',withdraw:'Why is acceptance being withdrawn?'};
+      var note=vrField(fields,'Observation','',null,prompts[a],500);
+      var confirmations={pass:'I observed this successful retest.',fail:'I observed this failed retest.',resolve:'The owner reviewed the retest and accepts the fix.',exception:'The owner accepts this exception. It does not change the original check or authorize cutover.',accept:'The business owner confirmed the move and reviewed any accepted exceptions.',withdraw:'The business owner withdrew acceptance.'};
+      var confirmed=confirmations[a]?vrCheck(fields,confirmations[a]):null;
+      vrNote(fields,'Names and observations appear in the technical record only. Leave out passwords and confidential data.');
+      var actions=vrPut(fields,'div','vr-actions');
+      vrBtn(actions,'Cancel',function(){v.follow=v.link=null;vrDraw(v);});
+      var save=vrBtn(actions,isNew?'Save finding':vrSteps[a],function(){
+        var q={action:decision?'decision':'finding',review:review.token,status:a,owner:trimText(owner.value),note:trimText(note.value),confirmed:!!confirmed&&confirmed.checked};
+        if(isNew){q.category=area.value;q.title=trimText(title.value);q.evidence=link.value;}
+        else if(!decision){q.id=record.id;}
+        v.filter='';vrSend(v,q,isNew?'Finding saved.':vrPast[a]+'.');
+      },true);
+      function validate(){save.disabled=!trimText(owner.value)||trimText(note.value).length<4||isNew&&trimText(title.value).length<3||!!confirmed&&!confirmed.checked;}
+      [owner,note,title,confirmed].forEach(function(input){if(input){input.addEventListener('input',validate);input.addEventListener('change',validate);}});
+      validate();
+    }
+    if(select){select.addEventListener('change',drawFields);}
+    drawFields();
+  }
+  function vrFindings(v,box){
+    var r=v.data.review,record=v.data.verification;
+    if(!r){vrNote(box,'Refresh to load the findings for this job.');return;}
+    var states=vmArr(r.findings),all=vmArr(record.findings),history=vmArr(record.acceptance);
+    var last=history[history.length-1],verdict=r.accepted?'Accepted':last&&last.status==='withdraw'?'Withdrawn':last?'Review again':'Pending';
+    var hero=vrHero(box,'Business acceptance',r.accepted?'Recorded by '+last.owner+' · '+rpWhen(last.at):r.pending||'The checks are complete. The business owner can now confirm the move.',r.accepted?'pass':'pending',verdict);
+    if(history.length){vrHistory(hero,history);}
+    if(v.follow==='decision'){vrEditStep(v,hero);}
+    else if(!r.pending||r.accepted){
+      vrBtn(vrPut(hero,'div','vr-actions'),r.accepted?'Withdraw acceptance…':'Review acceptance…',function(){vrEditFinding(v,'decision');});
+    }
+    var head=vrPut(box,'section','vr-panel'),line=vrPut(head,'div','vr-line');
+    vrPut(line,'h3','','Findings · '+all.length);
+    if(!v.follow){vrBtn(line,'Add finding',function(){vrEditFinding(v,'new');},true);}
+    var filters=vrPut(head,'div','vr-filters');
+    [['open','Outstanding',r.open],['resolved','Resolved',r.resolved],['exceptions','Exceptions',r.exceptions]].forEach(function(o){
+      var b=vrBtn(filters,'',function(){v.filter=v.filter===o[0]?'':o[0];vrDraw(v);box.querySelector('[data-filter="'+o[0]+'"]').focus();});
+      b.dataset.filter=o[0];b.setAttribute('aria-pressed',String(v.filter===o[0]));b.disabled=!!v.follow||!o[2];
+      vrPut(b,'strong','',String(o[2]));vrPut(b,'span','',o[1]);
+    });
+    if(v.follow==='new'){vrEditStep(v,head);}
+    else if(!all.length){vrNote(head,'Assign an issue to an owner or start from a failed result. Record the correction and retest before signing off.');}
+    else if(v.filter){vrNote(head,'Select the active count again to show every finding.');}
+    all.slice().reverse().forEach(function(f){
+      var st=states.filter(function(s){return s.id===f.id;})[0];
+      if(!st){return;}
+      var group=st.state==='resolve'?'resolved':st.state==='exception'?'exceptions':'open';
+      if(v.filter&&v.filter!==group){return;}
+      var card=vrPut(box,'section','vr-panel vr-finding'),line=vrPut(card,'div','vr-line');
+      vrPut(line,'h3','',f.id+' · '+f.title);
+      vrStatus(line,group==='resolved'?'pass':st.state==='fail'?'fail':'warn',vrStage[st.state]);
+      vrNote(card,vrAreas[f.category]+' · Assigned to '+st.owner);
+      if(f.evidence){vrNote(card,'Related result · '+f.evidence.label+' · '+rpWhen(f.evidence.at));}
+      if(st.state==='review'){vrNote(card,'The last decision was for an earlier phase or different settings. Reopen to review it for this move.');}
+      var last=f.events[f.events.length-1];if(last){vrPut(card,'p','',last.note);}
+      vrHistory(card,f.events);
+      if(v.follow===f.id){vrEditStep(v,card,f,st);}
+      else if(!v.follow){
+        var button=vrBtn(vrPut(card,'div','vr-actions'),group==='open'?'Next step…':'Reopen…',function(){vrEditFinding(v,f.id);});
+        button.setAttribute('aria-label',button.textContent+' '+f.id);
+      }
+    });
+    if(v.follow){return;}
+    var close=vrPut(box,'section','vr-panel'),row=vrPut(close,'div','vr-line');
+    vrPut(row,'h3','','Closeout reports');
+    var exportButton=vrBtn(row,'Write both reports',function(){
+      exportButton.disabled=true;vrMessage('Writing the technical record and client summary…');
+      request('POST','/api/repl/readiness',{agent:v.agent,id:v.id,action:'closeout'},function(err,data){
+        if(typeof repLibLoad==='function'&&!err){repLibLoad(true);}
+        if(v!==vrView||!exportButton.isConnected){return;}
+        exportButton.disabled=false;
+        if(err||!data){vrMessage(err||'The reports could not be written.',true);return;}
+        vrMessage('Reports written.');
+        paths.textContent='';vrNote(paths,'Technical record · '+data.record);vrNote(paths,'Client summary · '+data.summary);
+      });
+    });
+    vrNote(close,'The client summary shows counts and next steps. Names, checks and notes stay in the technical record. Both reports are saved locally as web pages, Word documents and PDFs.');
+    var paths=vrPut(close,'div','vr-paths');
+  }
+  function vrDraw(v){
+    clearTimeout(v.timer);
+    var nav=byId('vrNav'),box=byId('vrBody'),tabs=[['tests','Test failover',vrTests],['apps','Applications',vrApps],['services','Services',vrServices],['trends','Trends',vrTrends],['findings','Findings',vrFindings]];
+    box.textContent='';nav.textContent='';
+    tabs.forEach(function(t){
+      var b=vrBtn(nav,t[1],function(){if(v.tab===t[0]||v.busy){return;}v.follow=v.link=null;v.tab=t[0];if(!v.data&&v.tab!=='trends'){vrSend(v,{action:'get'});return;}vrDraw(v);byId('vrNav').querySelector('[aria-pressed="true"]').focus();vrMessage('');});
+      b.setAttribute('aria-pressed',String(v.tab===t[0]));b.setAttribute('aria-controls','vrBody');
+      if(v.tab===t[0]){t[2](v,box);}
+    });
+    box.scrollTop=0;
+  }
+  function vrOpen(sel,tab,trigger){
+    if(!sel||!sel.agent||!sel.id){return;}
+    var v=vrView={agent:sel.agent,id:sel.id,tab:tab||'tests',trigger:trigger},d=byId('vrDialog'),j=rpJob(v.agent,v.id);
+    byId('vrBody').textContent='';byId('vrNav').textContent='';byId('vrJob').textContent=j&&j.spec?j.spec.name:'Saved migration';
+    actShow(d,true,function(){if(!d.open&&v===vrView){clearTimeout(v.timer);vrView=null;if(v.trigger&&v.trigger.isConnected){v.trigger.focus();}}});
+    byId('vrDialog').setAttribute('aria-busy','false');byId('vrBody').inert=false;byId('vrRefresh').disabled=false;byId('vrNav').inert=false;
+    if(v.tab==='trends'){vrDraw(v);return;}
+    vrSend(v,{action:'get'});
+  }
+  byId('vrClose').addEventListener('click',function(){actShow(byId('vrDialog'),false);});
+  byId('vrRefresh').addEventListener('click',function(){if(vrView){if(vrView.tab==='trends'){vrDraw(vrView);}else{vrSend(vrView,{action:'get'});}}});
+  byId('rpTrends').addEventListener('click',function(){vrOpen(rpDetail,'trends',this);});
+  byId('rpVerify').addEventListener('click',function(){vrOpen(rpDetail,'tests',this);});
+  byId('vrReadiness').addEventListener('click',function(){vrOpen(rpDetail,'tests',this);});
+
   // Shared cutover readiness (readiness.go, AGENTS rule 260): copy health
   // is kept apart from the decision, and the console evaluates the same
   // checks for Cut over, Schedule cutover and bulk cutover.
@@ -28347,7 +29651,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       if(more.length){li.appendChild(el('span','nw-check-more vm-note',more.join('; ')));}
       if(opts.actions&&!c.required&&c.status!=='pending'){
         if(c.exception){var w=el('button','secondary-button','Withdraw');w.type='button';w.setAttribute('data-rdy-unexcept',c.id);li.appendChild(w);}
-        else if(c.status==='warn'||c.status==='unknown'||c.status==='stale'){var b=el('button','secondary-button','Accept for now…');b.type='button';b.setAttribute('data-rdy-except',c.id);li.appendChild(b);}
+        else if(c.status==='warn'||c.status==='unknown'||c.status==='stale'||c.status==='fail'){var b=el('button','secondary-button','Accept for now…');b.type='button';b.setAttribute('data-rdy-except',c.id);li.appendChild(b);}
       }
       ul.appendChild(li);
     });
@@ -29127,7 +30431,9 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       vmSetStatus('rpJobStatus',err||'Checklist saved to '+(data&&data.path||'the file you chose')+'.',!!err);
     });
   });
-  byId('rpRecheck').addEventListener('click',function(){rpReadDisks(true);});
+  byId('pfRead').addEventListener('click',pfRead);
+  byId('mcRefresh').addEventListener('click',mcRefresh);
+  byId('rpRecheck').addEventListener('click',function(){rpReadDisks(true);if(rpEditing&&(rpEditing.pfTime||rpEditing.pfError)){pfRead();}});
   byId('rpJobSave').addEventListener('click',saveRpJob);
   byId('rpTargetLocal').addEventListener('change',function(){rpSetTarget('local');});
   byId('rpTargetRemote').addEventListener('change',function(){rpSetTarget('remote');});
@@ -33551,7 +34857,12 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     if(action==='cutover'){cfmClear(byId('asCutConfirm'));}
     if(action==='createjob'){
       asServiceMap=Object.create(null);
-      svcField('asJobServices',list,asServiceMap);byId('asJobShutdownLabel').textContent=svcShutdownLabel(list);
+      asNoStops=Object.create(null);
+      if(!byId('asJobServicesNone')){
+        var f=byId('asJobServices').closest('.svc-field'),line=el('label','vr-check'),cb=el('input');
+        cb.type='checkbox';cb.id='asJobServicesNone';line.append(cb,document.createTextNode('No services need to stop on this source'));f.insertAdjacentElement('afterend',line);
+      }
+      svcField('asJobServices',list,asServiceMap,asNoStops);byId('asJobShutdownLabel').textContent=svcShutdownLabel(list);
       var l=asState&&asState.local;asJobSetTarget(l&&l.hyperV?'local':'remote');}
     if(action==='test'||action==='endtest'){
       cfmClear(byId('asTestConfirm'));var test=action==='test';
@@ -33572,7 +34883,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   function asFormSync(){
     var busy=asBusy||asBulkRunning();
     if(asForm==='install'){byId('asInstRun').disabled=busy||!trimText(byId('asInstHosts').value)||(asState&&asState.isAdministrator===false&&byId('asInstPlatform').value==='windows'&&!trimText(byId('asInstUser').value)&&false);}
-    if(asForm==='createjob'){byId('asJobRun').disabled=busy||(byId('asJobTargetLocal').checked?!trimText(byId('asJobFolder').value):(!trimText(byId('asJobAddress').value)||!trimText(byId('asJobThumb').value)||!trimText(byId('asJobCode').value)));}
+    if(asForm==='createjob'){byId('asJobRun').disabled=mcBulk()||busy||(byId('asJobTargetLocal').checked?!trimText(byId('asJobFolder').value):(!trimText(byId('asJobAddress').value)||!trimText(byId('asJobThumb').value)||!trimText(byId('asJobCode').value)));}
     if(asForm==='wave'){byId('asWaveRun').disabled=busy||!/^[0-9]{1,2}$/.test(trimText(byId('asWaveNumber').value));}
     if(asForm==='cutover'){
       var t=asCutTimes(),n=t.list.length,at=byId('asCutWhen').value==='at';byId('asCutAtField').classList.toggle('hidden',!at);
@@ -34440,7 +35751,10 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     request('POST','/api/repl/push',body,function(err){asBusy=false;byId('asInstPassword').value='';if(err){vmSetStatus('asStatus',err,true);syncAs();return;}
       asPushWatch=true;asShowForm('');vmSetStatus('asStatus','Installing the agent. Each server takes about a minute; its row changes to Agent installed when it answers.',false);rpRefresh();});
   });
+  ['asJobServices','asJobCompress','asJobCompressLevel'].forEach(function(id){byId(id).addEventListener('change',asFormSync);});
+  byId('asJobServices').addEventListener('input',function(){if(asForm==='createjob'){setTimeout(asFormSync,0);}});
   byId('asJobRun').addEventListener('click',function(){
+    if(mcBulk()){return;}
     var tmpl;
     try{tmpl={receiver:{address:trimText(byId('asJobAddress').value),thumbprint:trimText(byId('asJobThumb').value).replace(/[\s:]/g,''),code:trimText(byId('asJobCode').value)},intervalMinutes:Number(byId('asJobInterval').value)||0,rpoMinutes:asNumber('asJobRpo',1,10080,'Type the RPO alert as a number of minutes from 1 to 10080.'),compress:byId('asJobCompress').checked,compressLevel:byId('asJobCompressLevel').value,
       throttle:{limitMbps:asNumber('asJobLimit',0,100000,'Type the bandwidth limit in Mbps, or 0 for no limit.'),businessMbps:asNumber('asJobBizLimit',0,100000,'Type the business-hours limit in Mbps, or 0 for no limit.'),businessStart:Number(byId('asJobBizStart').value),businessEnd:Number(byId('asJobBizEnd').value)},
@@ -34448,7 +35762,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     catch(err){vmSetStatus('asStatus',err.message,true);return;}
     if(byId('asJobTargetLocal').checked){tmpl.local=true;tmpl.folder=trimText(byId('asJobFolder').value);tmpl.receiver={address:'',thumbprint:'',code:''};}
     else if(tmpl.receiver.code.replace(/[\s-]/g,'').length!==20){vmSetStatus('asStatus','Type the 20-character pairing code the receiver shows.',true);return;}
-    svcJobSettings(tmpl,asApplies('createjob'),asServiceMap);
+    svcJobSettings(tmpl,asApplies('createjob'),asServiceMap,asNoStops);
     asRun('createjob',{template:tmpl});byId('asJobCode').value='';
   });
   byId('asWaveRun').addEventListener('click',function(){asRun('wave',{wave:Number(trimText(byId('asWaveNumber').value))});});
@@ -36842,7 +38156,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   // match. Array positions can change between reads. A different disk or a
   // different receiver must be reviewed in Where, never silently assigned.
   function nwDiskKey(d){
-    return JSON.stringify([d.id,d.name,d.size,d.identity,d.model,d.serial,d.label,d.sectorSize,d.system,
+    return JSON.stringify([d.id,d.name,d.size,d.identity,d.device,d.model,d.serial,d.label,d.sectorSize,d.system,
       vmArr(d.volumes).map(function(v){return [v.name,v.length,v.fileSystem,v.kind,vmArr(v.mounts).slice().sort()];}).sort()]);
   }
   function nwDiskChoices(s){
@@ -36992,7 +38306,9 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       sources.push(String(d.id));used.push(name);
       if(!error){error=why;}
       issues.push(why);
-      rows.push({source:d.id,target:name});
+      var pair={source:d.id,target:name};
+      if(target&&target.device){pair.targetDevice=target.device;}
+      rows.push(pair);
     });
     return {rows:rows,error:error,issues:issues};
   }
@@ -37143,6 +38459,8 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   }
   function nwSrvChecks(){
     var list=[],add=function(s,t,fix){list.push({s:s,t:t,fix:fix||''});},l=nwSrvLocal(),picked=nwSrvPicked(),s=nw.srv;
+    var physical=nw.target!=='here'&&s.recvOk&&!s.recvFolderMode,devices=physical&&vmArr(s.recvDisks).some(function(d){return d.device&&vmArr(s.diskTargets).includes(d.name);});
+    mcGroup(picked,s.noStops,s.compress&&s.level,physical,devices,physical&&vmArr(s.recvAlt).length).forEach(function(entry){add(entry.s,entry.t,'how');});
     if(trimText(s.hosts)){add('block','Install or clear the typed source servers ('+trimText(s.hosts)+') in What or Where before starting.','what');}
     if(nw.target==='here'){
       add(nwSrvHere()?'ok':'block',nwSrvHere()?'This computer ('+(l.computer||vmComputer())+') is a Hyper-V host: it receives the copies and later runs the new VMs.':'This computer is not a Hyper-V host. Run this application on the Hyper-V host that will run the new VMs.');
@@ -37236,7 +38554,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     var tmpl={local:local,folder:local?(l.running?'':trimText(s.folder)):'',receiver:local?{address:'',thumbprint:'',code:''}:{address:trimText(s.receiver.address),thumbprint:vmThumbHex(s.receiver.thumbprint),code:trimText(s.receiver.code)},intervalMinutes:s.interval,rpoMinutes:Number(s.rpo),compress:s.compress,compressLevel:s.compress?(s.level||''):'',
       throttle:{limitMbps:Number(s.limit)||0,businessMbps:Number(s.biz)||0,businessStart:s.bizStart,businessEnd:s.bizEnd},
       shutdownAfterCutover:s.shutdown,fullReadAtCutover:s.fullRead,allowLive:s.live};
-    svcJobSettings(tmpl,picked,s.serviceMap);
+    svcJobSettings(tmpl,picked,s.serviceMap,s.noStops);
     nw.busy=true;nw.error='';renderNwNav();
     var finish=function(jobErr){
       if(jobErr){nw.busy=false;nw.error=jobErr;renderNw();return;}
@@ -37272,6 +38590,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     var spec={name:picked[0].name,disks:plan.rows,receiver:{address:trimText(s.receiver.address),alternates:vmArr(s.recvAlt),thumbprint:vmThumbHex(s.receiver.thumbprint),code:trimText(s.receiver.code)},
       intervalMinutes:s.interval,rpoMinutes:Number(s.rpo),compress:s.compress,compressLevel:s.compress?(s.level||''):'',
       throttle:tmpl.throttle,stopServices:tmpl.stopServices,shutdownAfterCutover:s.shutdown,fullReadAtCutover:s.fullRead,allowLive:s.live,space:{reservePercent:10,reserveGB:20}};
+    if(tmpl.noStopsByAgent&&tmpl.noStopsByAgent[picked[0].agent]){spec.noStopFor=picked[0].agent;}
     request('POST','/api/repl/job',{agent:picked[0].agent,action:'save',spec:spec},function(err,data){if(!err&&data&&data.notKept){notice(data.notKept,true);}finish(err);});
   }
   // Status: the servers this flow started, with the console's own actions.
