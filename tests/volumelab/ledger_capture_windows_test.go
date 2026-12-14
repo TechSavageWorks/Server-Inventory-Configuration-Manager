@@ -50,13 +50,26 @@ func ledgerActor(t *testing.T, ctx context.Context, step string, read func(<-cha
 	if step != "update" && step != "final" && !(step == "recover" && crash) {
 		t.Fatal("unexpected ledger process")
 	}
+	runLedgerActor(t, ctx, step, false, read)
+}
+
+func runLedgerActor(t *testing.T, ctx context.Context, step string, joint bool, read func(<-chan struct{})) {
+	t.Helper()
+	name, variable := "TestVolumeLedgerWriter", "SIMM_LEDGER_STEP"
+	crash := CrashTrial(os.Getenv("SIMM_POINT_WIRE"))
+	if joint {
+		if step != "update" || read == nil || os.Getenv("SIMM_POINT_WIRE") != "" {
+			t.Fatal("unexpected joint process")
+		}
+		name, variable = "TestVolumePairWriter", "SIMM_JOINT_STEP"
+	}
 	path := verifiedLedgerTool(t, os.Getenv("SIMM_LEDGER_WRITER"), os.Getenv("SIMM_LEDGER_HASH"))
 	c, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(c, path, "-test.v", "-test.timeout=4m", "-test.run=^TestVolumeLedgerWriter$")
+	cmd := exec.CommandContext(c, path, "-test.v", "-test.timeout=4m", "-test.run=^"+name+"$")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Dir = filepath.Dir(path)
-	cmd.Env = append(os.Environ(), "SIMM_LEDGER_STEP="+step)
+	cmd.Env = append(os.Environ(), variable+"="+step)
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
 	fail(t, cmd.Start())
@@ -76,7 +89,7 @@ func ledgerActor(t *testing.T, ctx context.Context, step string, read func(<-cha
 		return
 	}
 	fail(t, err)
-	if !strings.Contains(log.String(), "--- PASS: TestVolumeLedgerWriter ") || strings.Contains(log.String(), "--- SKIP:") {
+	if !strings.Contains(log.String(), "--- PASS: "+name+" ") || strings.Contains(log.String(), "--- SKIP:") {
 		t.Fatal("ledger writer was skipped")
 	}
 }

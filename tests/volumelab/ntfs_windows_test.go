@@ -241,10 +241,19 @@ func TestNTFSParallelImage(t *testing.T) {
 
 func checkNTFS(t *testing.T) {
 	t.Helper()
+	checkMemberNTFS(t, false)
+}
+
+func checkMemberNTFS(t *testing.T, second bool) {
+	t.Helper()
+	drive, want := "X:\\", "SIMM909DRV"
+	if second {
+		drive, want = "Y:\\", "SIMM909PAIR"
+	}
 	var fs, label [128]uint16
 	var serial, component, flags uint32
-	fail(t, windows.GetVolumeInformation(windows.StringToUTF16Ptr("X:\\"), &label[0], 128, &serial, &component, &flags, &fs[0], 128))
-	if windows.UTF16ToString(fs[:]) != "NTFS" || windows.UTF16ToString(label[:]) != "SIMM909DRV" {
+	fail(t, windows.GetVolumeInformation(windows.StringToUTF16Ptr(drive), &label[0], 128, &serial, &component, &flags, &fs[0], 128))
+	if windows.UTF16ToString(fs[:]) != "NTFS" || windows.UTF16ToString(label[:]) != want {
 		t.Fatal("unexpected NTFS fixture")
 	}
 }
@@ -459,7 +468,7 @@ func monitoredFixture(t *testing.T, v *volume, path string, initial []byte, acti
 	// cannot run until the new, mounted boundary has been verified.
 	unlockNTFS(t, v.h)
 	v.close()
-	v = openSource(t)
+	v = openMember(t, false, false, v.second)
 	if locations() != layout {
 		t.Fatal("fixture moved during remount")
 	}

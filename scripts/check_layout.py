@@ -7,7 +7,10 @@ FILES = {'.gitattributes', '.gitignore', 'README.md', 'AGENTS.md', 'CLAUDE.md', 
 DIRECTORIES = {'.github', 'src', 'scripts', 'tests', 'docs', 'baseline', 'legacy', 'release', 'reporting'}
 GENERATED = {'.git', 'build', 'dist'}
 VOLUME_LAB = 'tests/volumelab'
-VOLUME_PAIR = 'src/app/continuousrepl_volume_windows_test.go'
+VOLUME_PAIR = 'src/app/continuousrepl_volume'
+
+def pair_source(path):
+    return path.startswith(VOLUME_PAIR) and path.endswith('.go')
 
 def allowed(path):
     if path.startswith('internal/'):
@@ -19,7 +22,7 @@ def allowed(path):
         if p.parent == PurePosixPath(VOLUME_LAB):
             return p.name.endswith(('_windows.go', '_windows_test.go'))
         if p.parent == PurePosixPath(VOLUME_LAB, 'driver'):
-            return p.name in {'WDK.csproj', 'packages.lock.json', 'build.ps1', 'guest.ps1',
+            return p.name in {'WDK.csproj', 'packages.lock.json', 'build.ps1', 'guest.ps1', 'joint.ps1',
                               'capture.c', 'control.c', 'filter.c', 'lab.h'}
         return path == VOLUME_LAB + '/writer/Writer.cs'
     return path.split('/')[0] in DIRECTORIES or path in FILES
@@ -32,7 +35,7 @@ def lab_header_violations(root, paths):
     # Read only the opt-in build lines. Never build or invoke the guest tests.
     bad = []
     for path in paths:
-        if path == VOLUME_PAIR:
+        if pair_source(path):
             expected = b'//go:build windows && amd64 && simm_repl_lab && simm_volume_lab'
         elif path.startswith(VOLUME_LAB + '/') and path.endswith('.go') and allowed(path):
             expected = b'//go:build windows && amd64 && simm_volume_lab'
@@ -54,8 +57,7 @@ def main():
         paths = [p for p in paths if p]
     else:
         paths = [f.relative_to(ROOT).as_posix() for f in (ROOT / VOLUME_LAB).rglob('*') if f.is_file()]
-        if (ROOT / VOLUME_PAIR).exists():
-            paths.append(VOLUME_PAIR)
+        paths.extend(f.relative_to(ROOT).as_posix() for f in ROOT.glob(VOLUME_PAIR + '*.go'))
     bad = violations(paths)
     headers = lab_header_violations(ROOT, paths)
     if headers:

@@ -54,6 +54,11 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual([lab], layout.lab_header_violations(root, [lab, pair]))
             (root / pair).write_bytes(b'//go:build windows && amd64 && simm_volume_lab\n\n')
             self.assertEqual([pair], layout.lab_header_violations(root, [pair]))
+            joint = 'src/app/continuousrepl_volume_pair_windows_test.go'
+            (root / joint).write_bytes(b'//go:build windows && amd64 && simm_repl_lab\n\n')
+            self.assertEqual(sorted([pair, joint]), layout.lab_header_violations(root, [joint, pair]))
+            (root / joint).write_bytes(b'//go:build windows && amd64 && simm_repl_lab && simm_volume_lab\n\n')
+            self.assertEqual([], layout.lab_header_violations(root, [joint]))
 
     def test_volume_lab_archive_guard(self):
         # No Git metadata in an extracted archive. Use only text fixtures.

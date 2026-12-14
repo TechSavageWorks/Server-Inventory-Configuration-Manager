@@ -131,13 +131,24 @@ func CheckTransferInput(root, epoch string, leg int) error {
 	if err != nil || !bytes.Equal(marker, transferMarker(pair)) {
 		return cr.ErrReconcile
 	}
-	var sources [2]*cr.BufferedSource
+	var dirs [2]string
 	for i, m := range pair {
 		dir := filepath.Join(root, m.Tip.Stream.Volume)
 		if _, err := SealedSeed(dir, m.Tip); err != nil {
 			return err
 		}
-		q, err := cr.OpenBufferedSource(dir, m.Tip.Stream)
+		dirs[i] = dir
+	}
+	return checkPairInputs(pair, dirs, leg)
+}
+
+func checkPairInputs(pair cr.FrozenPair, dirs [2]string, leg int) error {
+	if leg < 0 || leg > 2 {
+		return cr.ErrCheckpoint
+	}
+	var sources [2]*cr.BufferedSource
+	for i, m := range pair {
+		q, err := cr.OpenBufferedSource(dirs[i], m.Tip.Stream)
 		if err != nil {
 			return err
 		}

@@ -24,7 +24,7 @@ func (in *ntfsInput) patch(r reply, seq, base, tail uint64, mode uint32) ([]byte
 	if r.flags&uncertainFlag == 0 {
 		return ntfsPatch(r, seq, base, tail, mode)
 	}
-	if (in.Mode != "points" && in.Mode != "ledger" && in.Mode != "delete" && in.Mode != "crash" && in.Mode != "hold") || r.flags != flushFlag|firstFlag|lastFlag|uncertainFlag {
+	if (in.Mode != "points" && in.Mode != "ledger" && in.Mode != "delete" && in.Mode != "crash" && in.Mode != "hold" && !in.pointSeed().joint()) || r.flags != flushFlag|firstFlag|lastFlag|uncertainFlag {
 		return nil, cr.ErrReconcile
 	}
 	r.flags &^= uncertainFlag
@@ -60,7 +60,7 @@ func writePoint(t *testing.T, dir, name string, value any) []byte {
 // access before any extended reads and never issue a direct write.
 func lockForPoint(t *testing.T, v *volume) {
 	t.Helper()
-	h := openVolume(t, false, true)
+	h := openScratch(t, false, true, v.second)
 	defer windows.CloseHandle(h)
 	fail(t, windows.CloseHandle(v.h))
 	v.h = windows.InvalidHandle

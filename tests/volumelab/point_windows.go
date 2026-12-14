@@ -77,7 +77,11 @@ func (p PointSeed) ledger() bool {
 }
 
 func (p PointSeed) deleted() bool {
-	return p.Stream.Volume == "ntfs-delete" || p.interrupted()
+	return p.Stream.Volume == "ntfs-delete" || p.interrupted() || p.joint()
+}
+
+func (p PointSeed) joint() bool {
+	return p.Stream.Volume == "ntfs-debit" || p.Stream.Volume == "ntfs-credit"
 }
 
 func (p PointSeed) interrupted() bool {
@@ -92,9 +96,13 @@ func (p PointSeed) size() int {
 }
 
 func (p PointSeed) check(epoch string) error {
+	return p.checkScope(epoch, false)
+}
+
+func (p PointSeed) checkScope(epoch string, joint bool) error {
 	b, err := hex.DecodeString(epoch)
 	_, mapErr := p.view(p.size())
-	if err != nil || len(b) != 16 || hex.EncodeToString(b) != epoch || p.Stream.Epoch != epoch ||
+	if p.joint() != joint || err != nil || len(b) != 16 || hex.EncodeToString(b) != epoch || p.Stream.Epoch != epoch ||
 		p.Stream.Job != "volume-lab" || (p.Stream.Volume != "ntfs-points" && !p.ledger()) ||
 		p.Stream.Seed.Cursor != 0 || p.Stream.Seed.Bytes != scratchBytes+8 || p.Stream.Seed.Digest == ([32]byte{}) ||
 		p.Before == ([32]byte{}) || mapErr != nil || (!p.ledger() && p.Continuation != "") {
@@ -112,8 +120,12 @@ func DecodePointSeed(epoch string, raw []byte) (PointSeed, error) {
 }
 
 func DecodePointSeal(epoch string, raw []byte) (PointSeal, error) {
+	return decodePointFor(epoch, raw, false)
+}
+
+func decodePointFor(epoch string, raw []byte, joint bool) (PointSeal, error) {
 	var s PointSeal
-	if readPointBlob(raw, &s) != nil || s.Seed.check(epoch) != nil || s.Tip.Stream != s.Seed.Stream ||
+	if readPointBlob(raw, &s) != nil || s.Seed.checkScope(epoch, joint) != nil || s.Tip.Stream != s.Seed.Stream ||
 		s.Tip.Cursor == 0 || s.Tip.Cursor > maxMixedRecords || s.Tip.Digest == ([32]byte{}) ||
 		s.File == ([32]byte{}) || s.After == ([32]byte{}) || s.After == s.Seed.Before ||
 		s.Uncertain >= s.Flushes || uint64(s.Flushes) >= s.Tip.Cursor {

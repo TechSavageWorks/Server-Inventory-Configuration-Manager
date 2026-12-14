@@ -45,10 +45,14 @@ type ntfsInput struct {
 
 func beginNTFS(t *testing.T, epoch, mode string, at int, baseline []byte, before [32]byte) *ntfsInput {
 	t.Helper()
+	return beginNTFSAt(t, transferRoot(epoch, "ntfs"), epoch, mode, at, baseline, before)
+}
+
+func beginNTFSAt(t *testing.T, dir, epoch, mode string, at int, baseline []byte, before [32]byte) *ntfsInput {
+	t.Helper()
 	if len(baseline) != scratchBytes || sha256.Sum256(baseline) != before {
 		t.Fatal("invalid NTFS capture boundary")
 	}
-	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-ntfs")
 	fail(t, os.Mkdir(dir, 0700))
 	// The extra eight bytes hold only the logical flush sequence. They
 	// are initialized separately by the receiver, never written to X.

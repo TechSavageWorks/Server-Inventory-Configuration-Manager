@@ -222,6 +222,7 @@ func receiveVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 	reopened := receiveVolumeHistory(t, ctx, dir, dst, id, want.Cursor, src, target, code)
 	if ntfs {
 		// TestReceivedNTFS replays this closed target journal independently.
+		trialOK(t, reopened.Close())
 		t.Logf("NTFS receiver reopened paused at %d, exact retry", want.Cursor)
 		return
 	}
@@ -1000,18 +1001,31 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 // a receiver can invoke the writer or choose a source disk.
 func volumeLedgerRoot(t *testing.T, epoch string) string {
 	t.Helper()
+	return volumeMemberRoot(t, epoch, false)
+}
+
+func volumeMemberRoot(t *testing.T, epoch string, second bool) string {
+	t.Helper()
 	id := os.Getenv("SIMM_SCRATCH_GUID")
+	drive, expected := "X:\\", "SIMM909DRV"
+	if second {
+		drive, expected = "Y:\\", "SIMM909PAIR"
+		id = os.Getenv("SIMM_SECOND_GUID")
+		if strings.EqualFold(id, os.Getenv("SIMM_SCRATCH_GUID")) {
+			t.Fatal("expected distinct scratch volumes")
+		}
+	}
 	if !regexp.MustCompile("(?i)^[{][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[}]$").MatchString(id) {
 		t.Fatal("expected scratch GUID")
 	}
 	var guid, label, fs [128]uint16
-	root := windows.StringToUTF16Ptr("X:\\")
+	root := windows.StringToUTF16Ptr(drive)
 	trialOK(t, windows.GetVolumeNameForVolumeMountPoint(root, &guid[0], 128))
 	trialOK(t, windows.GetVolumeInformation(root, &label[0], 128, nil, nil, nil, &fs[0], 128))
-	if !strings.EqualFold(windows.UTF16ToString(guid[:]), "\\\\?\\Volume"+id+"\\") || windows.UTF16ToString(label[:]) != "SIMM909DRV" || windows.UTF16ToString(fs[:]) != "NTFS" {
+	if !strings.EqualFold(windows.UTF16ToString(guid[:]), "\\\\?\\Volume"+id+"\\") || windows.UTF16ToString(label[:]) != expected || windows.UTF16ToString(fs[:]) != "NTFS" {
 		t.Fatal("scratch identity mismatch")
 	}
-	return filepath.Join("X:\\", "SIMM909-"+epoch)
+	return filepath.Join(drive, "SIMM909-"+epoch)
 }
 
 func volumeLedgerDir(t *testing.T, dir string, create bool) {
