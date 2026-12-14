@@ -2,6 +2,26 @@
 
 ## Volume capture lab
 
+### Concurrent Pause and delayed replies
+
+After [e736390](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e73639090335ab9c716ad6ac85469821d1d74a24), a separate Windows race-detector run held replies while another goroutine issued Pause and Resume. The [committed receipt checks](#receipts-that-arrive-after-pause-and-resume) also cover a restart and the [two-guest exchange](#two-guest-receipt-checks). The experimental engine remains inactive. All original job types and their Pause behavior are unchanged. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278688182) passed on e736390. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151615619977) ran all 96 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The [separate-process sender](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151618084330) and [paired loopback and recovery tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151618084534) passed in the Windows application groups. Their nine skips included four QEMU cases and a LocalDB migration that passed in the [disk tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151615619554) and [SQL job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151615619615). Two optional sample writers were off and the headless printing case had no Chromium executable. The [striped-volume case](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151618084301) skipped when Windows declined the virtual disk conversion. It remains outside the single-partition qualification.
+
+The SQL practice case that failed twice on the prior revision passed on the first attempt in both [Chromium](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151615619624) and [Edge](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151618084371). Each browser completed all 96 checks in that group. The PR merge included the same UI and practice test files as the base branch.
+
+A temporary Go test overlay outside the checkout ran identical scenarios with the earlier sender at 2e119e9 and the corrected sender at e736390. These are supplemental results, separate from CI. The producer queued 17 records and held the first, fourth or eighth reply. Each hold spanned one, two or four Pause and Resume cycles. Each Pause admitted two more records while the delivery callback waited. The 27 scenarios on each revision used the three senders with all nine combinations. The corrected run covered 63 Pause and Resume cycles and 585 changes.
+
+| Sender | Earlier revision | Corrected revision |
+| --- | --- | --- |
+| Single record | All nine attempts confirmed the original 17 records across Resume. | Nine passed. Only earlier replies counted. |
+| Rate limited | All nine attempts counted the held record before stopping. | Nine passed. The held bytes counted as attempted only. |
+| Grouped | Nine passed. | Nine passed. The retry preserved the group boundary. |
+
+The corrected sender withheld each late receipt, reopened both journals and retried the same record or group. Each retry returned the original receipt. The reconstructed image and cursor matched, the source had no remaining backlog and a further reopen sent nothing. Neither comparison reported a race or a skip. This is a delivery-order check on synthetic data. No volume driver or production listener was involved.
+
+Both Server 2025 guests on DESKTOP remain off with the original disks verified and Secure Boot on. No test disks are attached. The next production decision requires workload-specific recovery objectives, independent storage and broader Windows and application qualification. Keep [#911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) in draft. No release or cutover. Verify Windows publication and the updater before any release documentation or media.
+
 ### Receipts that arrive after Pause and Resume
 
 The [single-record sender](../internal/continuousrepl/pump.go) could accept an old reply when a complete Pause and Resume occurred during the exchange. By the time it checked the current state, the source was running again. Both regular and rate-limited delivery reported success. The grouped sender already checked the Pause generation.
