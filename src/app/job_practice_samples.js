@@ -68,11 +68,12 @@ function practiceExamples(){
   add('test-plan','Migration plan test','APP02','APP02-TEST',vm,{...test,depends:'DB02'});
   add('test-hyperv','Hyper-V test failover','SQL01','SQL01-TEST',disk,test);
   add('test-sql','SQL test restore','SQL12','SQL22',sql,test);
-  for(const [id,label,policy] of [['one-click','One-click','oneclick'],['automatic','Automatic','auto']]){
+  for(const [id,label,policy] of [['one-click','Operator-approved','oneclick'],['automatic','Saved automatic preference · approve','auto']]){
     add(id,label+' VM failover','SQL01','HV01',disk,{policy,track:'outage'});
     add(id+'-windows',label+' Windows failover','FILE-SRV02','FILE-NEW',mixed,{policy,track:'outage'});
   }
   add('alert-only','Alert only','SQL01','HV01',disk,{policy:'alert',track:'outage'});
+  add('background-alerts','Target Service · Background alerts only','SQL01','HV01',disk,{policy:'service',track:'outage'});
   add('unwatched','Monitoring off','SQL01','HV01',disk,{policy:'off',track:'outage'});
   add('production','Production from copies','SQL01','HV01',disk,{task:'production',tool:'Start VMs from copies'});
   add('failback','Reverse protection and failback','SQL01','DR-SQL01',disk,{task:'reverse',name:'Return SQL01 from recovery',done:true});

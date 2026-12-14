@@ -42968,11 +42968,15 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var pairs=vmArr(pl&&pl.pairs),files=!!spec.filesOnly||!!pl;
     var key=agent+'|'+id,entry=jdCache[key],cut=entry&&rpcoDefault(entry),dns=entry&&entry.settings||{};
     var mon=rmViewOf(agent,id)||{},monitor=mon.settings||{},policy=monitor.mode||'off';
+    var background=mon.background||{},service=!!background.owned;
+    if(service){policy='service';}
+    else if(policy==='oneclick'&&!vmArr(spec.disks).length){policy='alert';}
+    var monitorBlocked=service?(!background.available||!background.record||!!background.record.pending):mon.ready===false;
     var target=here?local.computer:remoteInfo.computer||(tgt&&tgt.name),source=svcSourceName(a);
     var ready=rdyFor(agent,id),issues=practiceHealth(ready),volumes=[],reservation=pl&&pl.native;
     var native=st.native||(reservation&&reservation.plan);
     if(ag.reachable===false){issues.unshift('The source agent was unavailable at the last check.');}
-    if(mon.ready===false&&policy!=='off'){issues.push('The failover monitor was not ready at the last check. Review Failover monitoring.');}
+    if(monitorBlocked&&policy!=='off'){issues.push('The failover monitor was not ready at the last check. Review Failover monitoring.');}
     if(!entry){issues.push('Network, DNS and name settings have not loaded.');}
     if(cut&&cut.target&&cut.target!==vssTargetHint(j,pl)){
       issues.push('Saved cutover settings belong to a different target. They were left out.');cut=null;dns={};
@@ -43008,6 +43012,17 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       if(!summary.seeded){point='';}
       else if(spec.filesOnly||rpTime(point)&&rpTime(summary.oldestPass)<rpTime(point)){point=summary.oldestPass;}
     }
+    // The console's recovery receipt overrides an older round timestamp.
+    // A historical copy may be shown, but must not unlock Start at cutover.
+    var receipt=j.recovery,held=false,verified='';
+    if(receipt||j.recoveryTracking){
+      point=receipt&&receipt.ageSeconds>=0&&!receipt.clockError&&rpTime(receipt.copyAt)||'';
+      held=!point||!!(receipt.hold||receipt.stale||receipt.overdue);
+      if(held){issues.push('Review the copy age in Job details. This job has no current, usable copy time for the handoff shortcut.');}
+      if(receipt&&receipt.verifiedAgeSeconds>=0&&!receipt.clockError&&rpTime(receipt.verifiedAt)){
+        verified=(receipt.verifiedCurrent&&!receipt.stale?'Verified':'Last verified')+' · '+fmtWhen(receipt.verifiedAt);
+      }
+    }
     var src=practiceText(source),dst=practiceText(target||receiver.address)||(here?'This computer':'Receiver not loaded');
     return {kind:kind,name:practiceText(spec.name),source:src,target:dst,receiver:practiceText(receiver.address),
       os:practiceText(ag.os||ag.platform||a.os),volumes:volumes,issues:issues,status:practiceText(st.state),
@@ -43015,7 +43030,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       sourceDown:ag.reachable===false,paused:st.state==='paused'||!!(pl&&pl.paused),
       point:practiceText(point),rpo:Number(spec.rpoMinutes)||0,scheduled:rpTime(spec.cutoverAt)?practiceText(spec.cutoverAt):'',
       done:st.state==='cut-over'||!!rpTime(st.cutoverDone)||!!rpTime(j.failedOverAt),
-      hasDisks:!!vmArr(spec.disks).length,initiallyReady:!!point,partial:files&&!pl,blocked:!!(ready&&ready.decision==='blocked')||ag.reachable===false||
+      hasDisks:!!vmArr(spec.disks).length,initiallyReady:!!point&&!held,verifiedDisks:verified,partial:files&&!pl,blocked:held||!!(ready&&ready.decision==='blocked')||ag.reachable===false||
         !!(pl&&(pl.jobUnavailable||pl.paused))||/^(cutting-over|paused|held|failing|failed)$/.test(st.state)||!!st.rehearsing||
         !!st.restoringServices||!!(summary&&(summary.issueCount||summary.comparing)),
       services:vmArr(spec.stopServices).map(practiceText).filter(Boolean),
@@ -43027,7 +43042,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       identity:practiceText(cut&&cut.name),newName:practiceText(cut&&cut.newName),
       storage:practiceText(cut&&cut.storage),dns:!cut?'Unknown':dns.enabled?(dns.auto?'Automatic, subject to approval':'Manual approval'):'No update',
       adapters:vmArr(pl&&pl.network).length,policy:practiceText(policy),beat:Number(monitor.beatSeconds)||30,missed:Number(monitor.missed)||10,
-      witness:practiceText(monitor.witness),vmName:practiceText(monitor.vmName),monitorKind:practiceText(mon.kind),monitorBlocked:mon.ready===false,
+      witness:practiceText(monitor.witness),vmName:practiceText(monitor.vmName),monitorKind:practiceText(mon.kind),monitorBlocked:monitorBlocked,
       monitorRestart:!!monitor.restart,monitorStart:!monitor.noStart,switchName:practiceText(monitor.switch),
       native:practiceText(native&&native.method),phase:practiceText(reservation&&reservation.phase)};
   }

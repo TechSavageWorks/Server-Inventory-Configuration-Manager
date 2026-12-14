@@ -292,11 +292,12 @@ const kind=job.kind,win=kind==='windows',disk=kind==='disk',vm=kind==='vm',folde
 const task=job.task||'',special=kind==='special'||task==='rehearsal';
 const brand=job.tool||(vm&&job.direct?'Move VMs':'')||({windows:'Replicate servers',disk:'Replicate servers',vm:'Migration plans',folder:'Replicate folders',
   sql:'Move SQL databases',dc:'Move a domain controller',native:'Native replication'})[kind]||'Migration and replication';
-const policyNames={auto:'Automatic',oneclick:'One click',off:'Off',alert:'Alert only'};
+const policyNames={auto:'Automatic preference saved · Approval required',oneclick:'Console · Alert and offer Fail over now',off:'Off',alert:'Console · Alert only',service:'Target Service · Background alerts only'};
 const title=job.name||source+' to '+target;
 const services=(job.services||[]).join(', ');
 const rows=job.volumes||[], gaps=job.issues||[];
-const policy=win&&!job.hasDisks?'off':job.policy||'off';
+const policy=win&&!job.hasDisks&&job.policy!=='service'?'off':job.policy||'off';
+const alertsOnly=policy==='alert'||policy==='service';
 const cold=job.offline||sql&&job.method==='backup';
 const orderDesk=!(dc||native||special);
 const guest=(vm||disk)&&!['Physical hardware','Receiver media'].includes(job.media)&&!job.testOnly&&task!=='reverse';
@@ -480,7 +481,7 @@ function showJob(){
     line(p,job.sample?'This is a fictional job.':('Copied from the console at '+job.captured+'. Reopen practice to read newer settings.'),'muted');
     const detail=[
       ['Job',title],['Source',source],['Target',target],['Method',how],['Receiver',job.receiver],
-      ['Last reported state',job.status],['Recovery point',job.point||(!job.sample?'Not available':'')],['Scheduled cutover',job.scheduled],
+      ['Last reported state',job.status],['Last complete copy',job.point||(!job.sample?'Not available':'')],['Primary disks',job.verifiedDisks],['Scheduled cutover',job.scheduled],
       ['Schedule',cadence],['Recovery point limit',job.rpo?job.rpo+' min':''],['Source platform',job.os],
       ['Wave',job.wave?String(job.wave):''],['Source host',job.host],['Copy folder',job.folder],['Test switch',job.switchName],
       ['Paused',job.paused?'Yes':''],['Database',job.database],['Provider phase',job.phase],
@@ -488,7 +489,7 @@ function showJob(){
       ['Target platform',job.media||job.platform],['Existing disks',job.seed],['Depends on',job.depends]
     ];
     if(server&&!job.partial)detail.push(['Services to stop',services||'None selected'],['Source power',job.shutdown?'Shut down after verification':'Isolate manually'],
-      ['Final copy',job.full?'Read every used block':'Compare changes'],['Monitoring',win&&!job.hasDisks?'Unavailable for a file-only job':policyNames[policy]||'Unknown'],
+      ['Final copy',job.full?'Read every used block':'Compare changes'],['Monitoring',policyNames[policy]||'Unknown'],
       ['Outage threshold',job.beat&&job.missed&&policy!=='off'?job.missed+' missed × '+job.beat+' seconds':''],['Witness',job.witness]);
     if(win)detail.push(['Keep current',job.quick?'NTFS quick copies and scheduled passes':'Scheduled passes'],
       ['Restart',job.restart?'Automatic':'Manual'],['Computer name',job.newName||job.identity||'Review before cutover'],
@@ -626,7 +627,7 @@ function faults(track){
   if(track==='test')return ['preflight',sql?'transfer':'boot','validation','cleanup'];
   if(dc)return ['preflight','validation'];
   if(track==='outage'&&!folder&&(policy==='off'||job.monitorBlocked))return ['agent'];
-  if(track==='outage'&&!folder&&policy==='alert')return ['agent','witness'];
+  if(track==='outage'&&!folder&&alertsOnly)return ['agent','witness'];
   const list=track==='outage'?(folder?['point']:['agent','witness','point']):track==='handoff'?[]:cold?['preflight']:['preflight','transfer'];
   if(track!=='outage'){
     if((win||folder)&&track!=='handoff')list.push('vss');
@@ -1171,11 +1172,58 @@ views.isolate=()=>{
   const b=actions();
   primary('verify-source','Check power and network',()=>{
     if(fail('isolation','isolate'))return;
+    if(s.track==='outage'&&!folder){
+      s.sourceIsolated=true;setOwner('none','Isolated','Waiting for approval');
+      go('approveOutage','The independent console shows '+source+' cannot accept writes. The replacement is still idle.');return;
+    }
     s.sourceIsolated=true;setOwner('none','Isolated','Ready to start');
     go(folder?'connect':'boot','The original is off or isolated. No other machine is serving this identity.');
   },b);
   btn(b,'bypass','Use the old address now',()=>feedback('Blocked. The original could still answer. Check its power and network state.'));
-  btn(b,'abort','Return to original',stopForRecovery);
+  if(s.track!=='outage')btn(b,'abort','Return to original',stopForRecovery);
+};
+// The operator check always applies, including saved automatic preferences
+// and consoles with optional confirmation dialogs turned off.
+views.approveOutage=()=>{
+  lesson('Operator decision','Who can still take orders?',
+    'Check both roles. Try bringing the original back before you approve, or choose Fail over now to continue.',
+    'A witness can show that the network works. Only an independent check can confirm that the original cannot accept writes.',
+    'Failover monitoring');
+  heading(title,policyNames[policy]);
+  table(desk,[['Original',source+' · isolated'],['Replacement',target+' · waiting'],['Available copy','Order #101 only']]);
+  const a=actions();
+  primary('offer-failover','Fail over now…',()=>{
+    if(!s.sourceIsolated||s.owner!=='none'){feedback('Verify the original again.');return;}
+    confirmPractice('Is the original server isolated?',
+      'Check '+source+' independently. It must be powered off or unable to accept writes. A failed heartbeat or a responding witness cannot confirm that.',
+      'I confirmed it cannot accept writes',()=>{
+        if(job.confirmation==='none'){startFailover();return;}
+        go('confirmOutage','Isolation confirmed. Review the job and the available copy before starting the replacement.');
+      });
+  },a);
+  btn(a,'source-returns','What if the source comes back?',()=>{
+    s.sourceIsolated=false;s.loss=0;s.verified=false;s.kept=true;s.copy='Approval no longer valid';
+    setOwner('old','Serving clients','Standby');
+    go('summary','The original answered again. The standby stayed idle. Check which server is serving clients before making another decision.');
+  });
+};
+function startFailover(){
+  if(!s.sourceIsolated||s.owner!=='none'){feedback('Verify the original again.');return;}
+  s.to='Ready to start';
+  go('boot','You approved failover in practice. Keep the original isolated while the replacement starts.');
+}
+views.confirmOutage=()=>{
+  lesson('Confirm the job','Check the receiver and the copy',
+    'Compare the job name and destination with the diagram. Only order #101 can be recovered on the replacement.',
+    'An older copy can restore service while leaving a newer order behind.','Fail over');
+  heading('Fail over '+title,source+' → '+target);
+  const check=job.confirmation==='prompt'?()=>true:confirmation(desk,title,'the original must remain isolated');
+  const a=actions();
+  primary('fail-now','Fail over now',()=>{
+    if(!check()){feedback('Confirm the selected job before continuing.');return;}
+    startFailover();
+  },a);
+  btn(a,'decline-failover','Cancel',()=>go('approveOutage','Failover canceled. The standby has not started.'));
 };
 views.boot=()=>{
   if(job.media){
@@ -1444,8 +1492,10 @@ views.policy=()=>{
   if(!folder){
     table(desk,[['When the server is down',planned],['Trigger',watch?(job.missed||10)+' missed × '+(job.beat||30)+' seconds':'No automatic check'],
       ['Witness',watch?job.witness||'Other available server':''],['Recovery point',job.point||'Assumed complete in practice']]);
-    if(win&&!job.hasDisks)note(desk,'File-only jobs have no disk failover monitor. A planned cutover needs the original. Here you will see what remains available if it goes offline.','amber');
-    else if(!watch||policy==='alert')note(desk,'This policy will not start a replacement automatically. The exercise will stop at that decision.','amber');
+    if(policy==='service')note(desk,'The Target Service records alerts even when the console is closed. It cannot start the replacement.','amber');
+    else if(win&&!job.hasDisks)note(desk,'A file-only job needs the original for planned cutover. Here you will see what remains available if it goes offline.','amber');
+    else if(!watch||alertsOnly)note(desk,'The standby will remain idle. You will see what the operator can check.','amber');
+    else note(desk,'Even with a saved automatic preference, the operator must confirm the original cannot accept writes before failover.','amber');
   }
   primary('lose','Simulate source outage',()=>{
     s.owner='unknown';s.from='Unreachable';s.copy='No final pass';
@@ -1454,7 +1504,7 @@ views.policy=()=>{
   });
 };
 views.outage=()=>{
-  const off=policy==='off'||job.monitorBlocked,alert=policy==='alert',auto=policy==='auto';
+  const off=policy==='off'||job.monitorBlocked,alert=alertsOnly;
   lesson('Unplanned outage',job.monitorBlocked?'Monitor not ready':off?'No monitor is watching':alert?'An alert needs an operator':'Verify the outage',
     off?'Check the simulated client. Observe what this policy leaves to the operator.':
     'Compare the witness with the source. Check whether the receiver lost its own network.',
@@ -1465,25 +1515,24 @@ views.outage=()=>{
   const term=block(desk,'terminal');line(term,source+' · no reply');
   if(!off)line(term,'Witness · '+(job.witness||'Another server')+' · '+(s.fault==='witness'&&!s.scenarioHit?'unreachable':'responding'));
   const a=actions();
-  primary('witness',off?'Check client access':alert?'Review alert':auto?'Inspect automatic decision':'Check witness',()=>{
+  primary('witness',off?'Check client access':alert?'Review alert':'Check witness',()=>{
     if(!off&&fail('witness','outage'))return;
     if(off||alert){
       s.observed=true;go('summary',job.monitorBlocked?'Monitoring needs review. No replacement was started.':off?'Clients report an outage. Monitoring is off, so the receiver stays idle.':
-        'The monitor notified the operator. Alert only leaves the standby idle.');return;
+        policy==='service'?'The Target Service recorded an alert in the Application log, receiver log and job history. The replacement stayed idle.':
+        'The console alerted the operator. Alert only leaves the standby idle.');return;
     }
-    go('point',auto?'In practice the automatic policy found a real outage. Inspect the point it would choose.':
-      'The witness answered. Review the last complete copy before deciding on failover.');
+    go('point','The witness answered. That checks connectivity. You still need to verify the original server independently.');
   },a);
   if(!off)btn(a,'outage-skip','Skip the witness',()=>feedback('The receiver might be the disconnected machine. Check its independent witness first.'));
 };
 views.point=()=>{
-  const auto=policy==='auto';
   lesson('Failover','Select an available copy','Compare the last complete point and the newer unfinished change. Use a copy that contains every required disk.',
     'A decision about unavailable data belongs to the recovery owner. This sample leaves order #102 on the old machine.','Recovery point');
   heading('The last change is missing','A copy cannot recover data it never received.');
   const pick=choose(desk,'point','Use in practice',[['','Choose a copy'],['new','#102 · last write, incomplete'],['good','#101 · last complete copy']],'');
   const accept=tick(desk,'accept-loss','I understand order #102 will be missing on the replacement',false);
-  primary('promote',folder?'Fail over…':auto?'Inspect selected point':'Fail over now…',()=>{
+  primary('promote',folder?'Fail over…':'Review this copy',()=>{
     if(pick.value!=='good'){feedback('Order #102 never arrived. Only the completed set is available.');return;}
     if(!accept.checked){feedback('Review the missing order before moving clients.');return;}
     if(fail('point','point'))return;

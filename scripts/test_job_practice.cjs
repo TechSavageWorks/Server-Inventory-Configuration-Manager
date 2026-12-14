@@ -21,14 +21,16 @@ async function checkPracticePaths(browser){
     files,{...files,services:[],quick:false,network:'later',shutdown:false,restart:false,sample:true,setup:'Select a target.'},
     {...files,paused:false,initiallyReady:true,point:'2026-05-02 10:30 AM'},
     {...files,method:'vhdx',volumes:[{from:'0',to:'Original.vhdx'},files.volumes[1]],policy:'auto',hasDisks:true,monitorRestart:true,dark:true,done:true},
-    block,{...block,policy:'alert'},{kind:'folder',network:'alias',volumes:[{from:'Data',to:'DataCopy'}]},
+    block,{...block,policy:'alert'},{...block,confirmation:'none',policy:'auto'},
+    {...block,confirmation:'typed'},{...block,confirmation:'prompt'},
+    {...files,policy:'service'},{kind:'folder',network:'alias',volumes:[{from:'Data',to:'DataCopy'}]},
     {kind:'vm',method:'online',sample:true,setup:'Select a host.'},{kind:'vm',offline:true},
     {kind:'sql',database:'Orders',method:'backup'},{kind:'sql',database:'Orders',method:'logship'},
     {kind:'sql',database:'Orders',method:'dag'},{kind:'dc'},{kind:'native',native:'storage-replica'},
     {kind:'native',native:'exchange'},{kind:'native',native:'sql'}
   ];
   const examples=require('vm').runInNewContext(fs.readFileSync('src/app/job_practice_samples.js','utf8')+'\npracticeExamples()');
-  assert.equal(examples.length,71);
+  assert.equal(examples.length,72);
   assert.equal(new Set(examples.map(x=>x.example)).size,examples.length);
   fixtures.push(...examples);
   let total=0;
@@ -141,6 +143,13 @@ async function checkPracticePaths(browser){
                 case 'final':click('check-final');break;
                 case 'manual':click('shutdown-source');break;
                 case 'isolate':click('verify-source');break;
+                case 'approveOutage':
+                  expect(!$('replacement').classList.contains('active'),'replacement activated before approval');
+                  click('offer-failover');click('decline-action');expect(view()==='approveOutage','cancel approved failover');
+                  click('offer-failover');click('approve-action');break;
+                case 'confirmOutage':
+                  if($('typed'))$('typed').value=job.name;
+                  tick('confirm');click('fail-now');break;
                 case 'boot':tick('production');if($('boot-device'))pick('boot-device','first');click('start-target');break;
                 case 'connect':pick('routeTo','new');click('connect');break;
                 case 'validate':click('open-app');break;
@@ -186,6 +195,7 @@ async function checkPracticePaths(browser){
             expect(failures===(fault==='normal'?0:1),'unexpected failure count '+failures);
             if(exercise==='move'||exercise==='back'||exercise==='handoff')expect(desk.innerText.includes('Original restored'),'original not restored');
             if(exercise==='test')expect(desk.innerText.includes('Test ended'),'test not ended');
+            if(exercise==='outage'&&job.policy==='service')expect($('guide').innerText.includes('Target Service')&&!$('replacement').classList.contains('active'),'background service activated a replacement');
             if(exercise==='reverse')expect($('original').classList.contains('active')&&$('original').textContent.includes('#103'),'return lost final write');
             expect(desk.innerText.includes('Unchanged'),'summary missing boundary');
             click('again');runs++;
