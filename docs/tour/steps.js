@@ -961,7 +961,7 @@ window.TOUR_STEPS = [
   "group": "Move servers and data",
   "title": "Practice cutover and recovery",
   "where": "Cutover & failover simulator",
-  "runs": "in the browser demo",
+  "runs": "your computer (browser demo)",
   "lede": "Try a migration before you run one. Pick a mode, introduce a failure and watch which server can serve clients as you recover.",
   "shots": [
    {
