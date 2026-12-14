@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const demo = path.join(__dirname,'../docs/demo');
+const samples=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/app/job_practice_samples.js'),'utf8')+'\npracticeExamples()');
 function exerciseModel(){
   const X={};
   const context=vm.createContext({window:{__DEMO_INTERNAL__:X}});
@@ -13,6 +14,12 @@ function exerciseModel(){
     vm.runInContext(read('src/'+name),context,{filename:name});
   }
   const P=X.practice;
+  assert.equal(samples.length,72);
+  assert(P.modes.every(mode=>samples.some(s=>s.example===mode.id)),'A previous exercise link has no practice job');
+  const page=read('index.html').replaceAll('\r','');
+  for(const name of ['job_practice.html','job_practice_samples.js']){
+    assert(page.includes(fs.readFileSync(path.join(__dirname,'../src/app',name),'utf8').replaceAll('\r','')),'Demo differs from Windows '+name);
+  }
   const keys=read('index.html').match(/var migrationModes=\[([\s\S]*?)\n\s*\];/)[1];
   const methods=[...keys.matchAll(/\bid:'([^']+)'/g)].map(m=>m[1]);
   assert(methods.length>=13);
@@ -23,6 +30,10 @@ function exerciseModel(){
   for(const [,query] of read('../USER_GUIDE.md').matchAll(/\/demo\/\?([^\s)"]+)/g)){
     const q=new URLSearchParams(query.replaceAll('&amp;','&'));
     if(!['cutover','native-replication'].includes(q.get('example'))||!q.has('mode'))continue;
+    if(q.get('example')==='cutover'){
+      assert(samples.some(s=>s.example===q.get('mode')),'Unknown practice example in '+query);
+      if(q.get('mode')==='background-alerts')continue;
+    }
     const m=P.find(q.get('mode'));
     assert(m,'Unknown mode in '+query);
     if(q.has('scenario'))assert(P.scenarios(m).some(s=>s.id===q.get('scenario')),'Unknown scenario in '+query);
@@ -168,7 +179,12 @@ async function exerciseBrowser(){
     return route.fulfill({path:file,contentType:mime});
   };
   async function run(example,exercise){
-    const page=await browser.newPage({viewport:{width:1520,height:940},serviceWorkers:'block',acceptDownloads:false});
+    // Playwright's serviceWorkers:block init script reads navigator.serviceWorker
+    // in every document, which throws inside a script-only sandbox. This local
+    // HTTP origin cannot register workers. Reject any worker or frame request.
+    const page=await browser.newPage({viewport:{width:1520,height:940},acceptDownloads:false});
+    page.context().on('serviceworker',()=>failures.push('Unexpected worker'));
+    page.on('request',r=>{if(r.frame().url()==='about:srcdoc')failures.push('Network request from practice');});
     page.setDefaultTimeout(13500);
     page.on('pageerror',e=>failures.push(example+' '+e.message));
     page.on('console',m=>{
@@ -190,124 +206,153 @@ async function exerciseBrowser(){
     }catch(e){e.message=example+' · '+e.message;throw e;}
     finally{await page.close();}
   }
-  async function simulator({page,el,click}){
-    const room=el('#practiceRoom[open]'),state=()=>room.getAttribute('data-state');
-    await room.waitFor();
-    assert.equal(await room.getAttribute('data-mode'),'windows-files');
-    assert.equal(await el('#ps-scenario').inputValue(),'final');
-    for(const [width,height] of [[1440,900],[1024,700],[784,522],[390,800]]){
+  function practice({page,el,click}){
+    const room=el('#jobPractice[open]'),frame=page.frameLocator('#jobPracticeSlot iframe');
+    const field=id=>frame.locator('#'+id),action=id=>frame.locator('[data-action="'+id+'"]');
+    const act=id=>action(id).click(),pick=(id,v)=>field(id).selectOption(v),tick=id=>field(id).check();
+    const mode=()=>el('#jobPracticeChoice').inputValue();
+    const start=()=>frame.locator('#desk[data-view="start"]').waitFor();
+    return {room,frame,field,action,act,pick,tick,mode,start};
+  }
+  async function simulator(ctx){
+    const {page,el,click}=ctx;
+    const {room,frame,field,action,act,pick,tick,mode,start}=practice(ctx);
+    await room.waitFor();await start();
+    assert.equal(await mode(),'windows-files');
+    assert.equal(await field('problem').inputValue(),'final');
+    assert.equal(await el('#jobPracticeSlot iframe').getAttribute('sandbox'),'allow-scripts');
+    assert.match(await frame.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'),/connect-src 'none'/);
+    for(const [width,height] of [[1440,900],[1024,700],[784,522],[390,800],[320,640]]){
       await page.setViewportSize({width,height});
-      const errors=await room.evaluate(d=>Array.from(d.querySelectorAll('header, footer, button, .ps-map, .ps-strip')).concat(d)
+      const bad=await room.evaluate(d=>Array.from(d.querySelectorAll('header,button,#practiceLinks,#jobPracticeExamples')).concat(d)
         .filter(n=>n.offsetWidth&&n.scrollWidth>n.clientWidth+2).map(n=>n.id||n.className));
-      assert.deepEqual(errors,[],width+' px layout');
-      const button=await el('#ps-run').boundingBox();
+      assert.deepEqual(bad,[],width+' px layout');
+      assert(await field('desk').evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),width+' px practice');
+      await action('begin').scrollIntoViewIfNeeded();
+      const button=await action('begin').boundingBox();
       assert(button.x>=0&&button.y+button.height<=height);
     }
     await page.setViewportSize({width:1440,height:900});
-    await click('#ps-run');await click('#ps-run');
-    assert.equal(await el('#ps-state').innerText(),'Paused');
-    await click('#ps-reset');
-    await click('#ps-step');await click('#ps-step');
-    assert.equal(await el('#ps-run').innerText(),'Approve cutover');
-    assert(await el('#ps-step').isHidden(),'cannot skip cutover review');
-    await click('#ps-run');await click('#ps-step');
-    assert.equal(await state(),'failed');
-    assert.match(await el('#ps-from').innerText(),/Services restored/);
-    assert.match(await el('#ps-to').innerText(),/Stage retained/);
-    await click('#ps-log');assert.match(await el('#ps-events li').innerText(),/Final drive copy fails/);
-    await click('#ps-run');
-    assert.equal(await el('#ps-count').innerText(),'1 / 9','retry begins with a fresh review');
-    await el('#ps-search').fill('witness-no-match');
-    await el('#ps-modes p').waitFor();
-    await el('#ps-search').fill('auto');
-    await click('#ps-modes [data-mode="automatic"]');
-    await el('#ps-scenario').selectOption('witness');
+    await act('begin');await act('route-live');
+    await pick('source','old');await pick('target','new');await act('create');
+    await pick('system-method','files');await act('save-map');await pick('intent','copy');await act('start-job');
+    await act('sync');await act('edit');await act('sync');await act('open-change');await act('settings-open');
+    await tick('ackServices');await act('settings-save');await act('open-cut');
+    await act('cut');assert(await action('cut').isVisible(),'cannot skip cutover review');
+    await tick('confirm');await act('cut');await act('check-final');
+    await frame.locator('#desk[data-view="failure"]').waitFor();
+    assert.match(await field('desk').innerText(),/Final copy fails/);
+    assert.match(await field('original').innerText(),/restor/i);
+    assert.match(await field('replacement').innerText(),/Last good copy/);
+    await act('recover');assert.match(await field('desk').innerText(),/Unchanged/);
+    await act('recap');assert.match(await field('detail').innerText(),/last copy failed/i);await field('dismiss').click();
+    await click('#practiceFind');await el('#practiceSearch').fill('does not match anything');
+    await el('#practiceMatches').filter({hasText:'No matching'}).waitFor();
+    await el('#practiceSearch').fill('automatic');await click('#practiceMatches [data-example="automatic"]');
+    assert.equal(await mode(),'automatic');
+    await pick('problem','witness');await act('begin');await act('lose');await act('witness');
+    assert.match(await field('desk').innerText(),/Witness unreachable/);
+    assert(!await action('start-target').isVisible());
     await page.evaluate(()=>document.documentElement.dataset.theme='dark');
-    await click('#ps-run');await click('#ps-log');
-    await page.waitForSelector('#practiceRoom[data-state=failed]');
-    assert.match(await el('#ps-notes').innerText(),/Witness also unreachable/);
-    assert(await el('#ps-step').isHidden());
-    await click('#ps-reset');await click('#ps-run');await page.keyboard.press('Escape');
-    await room.waitFor({state:'hidden'});
-    await click('#practiceOpen');await room.waitFor();
-    assert.equal(await room.evaluate(r=>r.classList.contains('ps-playing')),false);
-    await click('#ps-close');await click('#tabButtonMigration');await click('#practiceNav');
+    await page.keyboard.press('Escape');await room.waitFor({state:'hidden'});
+    assert.equal(await el('#jobPracticeSlot iframe').count(),0);
+    await click('#practiceOpen');await room.waitFor();await start();
+    assert(await frame.locator('html').evaluate(root=>root.classList.contains('dark')));
+    await click('#jobPracticeClose');await click('#tabButtonMigration');await click('#practiceNav');
     await room.waitFor();
-    await page.setViewportSize({width:784,height:522});
-    await el('#ps-choose').selectOption('one-click');
-    for(let i=0;i<4;i++)await click('#ps-step');
-    assert.equal(await el('#ps-state').innerText(),'Decision needed');
-    assert(await el('#ps-step').isHidden());
-    await click('#ps-run');assert.equal(await el('#ps-owner').innerText(),'Writes on hold');
-    // Drive the actual controls for every mode. --all includes every fault as well.
-    const count=await page.evaluate(all=>{
-      const q=s=>document.querySelector('#ps-'+s);
-      const change=(id,value)=>{q(id).value=value;q(id).dispatchEvent(new Event('change'));};
-      const press=id=>{
-        const b=q(id);
-        if(b.hidden||b.disabled)throw Error('Hidden '+id+' on '+q('choose').value+' / '+q('scenario').value);
-        b.click();
-      };
-      const room=document.querySelector('#practiceRoom');
-      const finish=()=>{
-        for(let n=0;n<36;n++){
-          if(['complete','returned','paused'].includes(room.dataset.state))return;
-          press(q('step').hidden?'run':'step');
-        }
-        throw Error('Unfinished '+q('choose').value);
-      };
-      let tried=0;
-      for(const mode of Array.from(q('choose').options,o=>o.value)){
-        change('choose',mode);
-        if(room.dataset.mode!==mode)throw Error('Mode mismatch '+mode);
-        const dest=q('notes').querySelector('a');
-        if(mode==='write-level'&&dest)throw Error('Concept linked to a real console control');
-        if(mode!=='write-level'&&(!dest||dest.target!=='_blank'||dest.origin!==location.origin))throw Error('Bad console link '+mode);
-        for(const option of Array.from(q('scenario').options,o=>o.value)){
-          if(!all&&option!=='normal')continue;
-          change('scenario',option);
-          finish();
-          if(room.dataset.state!=='paused'){
-            press('return');finish();
-            if(room.dataset.state!=='returned')throw Error('Failed return '+mode);
-          }
-          press('reset');
-          if(q('clock').textContent!=='0:00')throw Error('Clock not reset');
-          tried++;
-        }
-      }
-      return tried;
-    },process.argv.includes('--all'));
-    console.log('PASS browser controls for',count,'combinations');
-    await el('#ps-choose').selectOption('service-recovery');
-    await el('#ps-scenario').selectOption('restart');
-    await click('#ps-step');await click('#ps-step');await click('#ps-run');
-    await click('#ps-step');await click('#ps-step');
-    assert.equal(await state(),'failed');
-    await click('#ps-return');
-    assert.equal(await el('#ps-run').innerText(),'Confirm repair');
-    await click('#ps-run');await click('#ps-step');await click('#ps-step');
-    assert.equal(await state(),'returned');
-    assert.match(await el('#ps-to').innerText(),/Unchanged/);
-    assert.match(await el('#ps-notes').innerText(),/No takeover occurred/);
-    // A browser can ask for clipboard permission after the operator has
-    // selected another exercise. Never offer the earlier link in the new run.
+    // A clipboard prompt may finish after another example has been selected.
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,
       value:{writeText:()=>new Promise((resolve,reject)=>{window.denyPracticeLink=reject;})}}));
-    await click('#ps-link');
-    await el('#ps-choose').selectOption('sql-log');
-    await el('#ps-scenario').selectOption('writes');
+    await click('#practiceLink');await el('#jobPracticeChoice').selectOption('sql-log');
     await page.evaluate(()=>window.denyPracticeLink());
-    assert.equal(await el('#ps-notes input').count(),0,'stale clipboard prompt');
+    assert.equal(await el('#practiceCopyField').count(),0,'stale clipboard prompt');
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
-    await click('#ps-link');
-    assert.equal(await el('#ps-notes input').inputValue(),origin+'/demo/?example=cutover&mode=sql-log&scenario=writes');
-    await click('#ps-step');await click('#ps-log');await click('#ps-export');
-    const copy=await el('#ps-events textarea').inputValue();
-    assert.match(copy,/Training only/);assert.match(copy,/SQL log shipping/);
-    assert.match(copy,/Review readiness/);assert.match(copy,/SQL12 .*Serving clients/);
-    await click('#ps-reset');await click('#ps-log');assert(await el('#ps-export').isHidden());
-    assert(!await el('#ps-events textarea').count(),'reset discards the previous report');
+    await click('#practiceLink');
+    assert.equal(await el('#practiceCopyField').inputValue(),origin+'/demo/?example=cutover&mode=sql-log');
+  }
+  async function matrix(ctx){
+    const {page,el}=ctx;
+    const {room,start,mode,field}=practice(ctx);
+    await room.waitFor();await start();
+    const choices=el('#jobPracticeChoice');
+    assert.equal(await choices.locator('option').count(),samples.length);
+    let count=0;
+    const all=process.argv.includes('--all');
+    for(const job of samples){
+      await choices.selectOption(job.example);await start();
+      assert.equal(await mode(),job.example);
+      assert((await field('origin').innerText()).toLowerCase().includes(job.modeLabel.toLowerCase()),job.example);
+      const dest=el('#practiceTool');
+      if(job.example==='write-level')assert(await dest.isHidden(),'Concept linked to a real console tool');
+      else {
+        assert(await dest.isVisible(),job.example);
+        assert(await dest.evaluate(a=>a.target==='_blank'&&a.origin===location.origin&&a.pathname==='/demo/'),job.example);
+      }
+      const frame=await (await el('#jobPracticeSlot iframe').elementHandle()).contentFrame();
+      count+=await require('./test_job_practice.cjs').exercisePracticeFrame(frame,job,all);
+    }
+    assert(count>=samples.length);
+    console.log('PASS demo exercise controls for',samples.length,'samples and',count,'paths');
+  }
+  async function lockedFile(ctx){
+    const {act,action,start,field,pick}=practice(ctx);
+    await start();
+    assert.equal(await action('exercise-sync').getAttribute('aria-pressed'),'true');
+    await act('begin');await act('route-live');
+    await pick('source','old');await pick('target','new');await act('create');
+    await pick('system-method','files');await act('save-map');await pick('intent','copy');await act('start-job');
+    await act('sync');await pick('item','Packing tape');await act('edit');await act('quick');
+    await act('try-client');assert.match(await field('queryResult').innerText(),/Packing tape/);await field('dismiss').click();
+    await act('read-copy');assert.match(await field('detail').innerText(),/missing/);await field('dismiss').click();
+    await act('sync');await act('inspect-copy');
+    assert.match(await field('detail').innerText(),/Packing tape/);await field('dismiss').click();
+    await pick('check-item','Packing tape');await act('verify-sync');
+    assert.match(await field('guide').innerText(),/client still reaches FILE-SRV02/i);
+  }
+  async function rollback(ctx){
+    const {page,click,el}=ctx;
+    const {act,field,pick,tick,frame}=practice(ctx);
+    await frame.locator('#desk[data-view="inUse"]').waitFor();
+    const read=async pattern=>{
+      await act('try-client');assert.match(await field('queryResult').innerText(),pattern);await field('dismiss').click();
+    };
+    await read(/#102 found/);await act('return');await act('what-if');await read(/#102 missing/);
+    await act('rewind');await act('preserve');await pick('writes','saved');await act('switch-back');
+    await act('approve-action');await act('check-back');await tick('isolated');await act('power-old');
+    await act('approve-action');await act('reconcile');await act('restore');await act('approve-action');
+    await pick('backTo','old');await act('verify-rollback');await read(/#102 found/);
+    assert.match(await field('desk').innerText(),/Original restored/);
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
+    await click('#practiceLink');
+    assert.equal(await el('#practiceCopyField').inputValue(),origin+'/demo/?example=cutover&mode=windows-journal&exercise=back');
+    await click('#practiceFind');await el('#practiceSearch').fill('p2v');await el('#practiceSearch').press('Enter');
+    await field('origin').filter({hasText:'P2V'}).waitFor();
+    await act('exercise-outage');await act('begin');await act('lose');await act('witness');
+    await pick('point','good');await tick('accept-loss');await act('promote');await act('verify-source');
+    await act('source-returns');
+    assert.match(await field('original').innerText(),/Serving clients/);
+    assert.match(await field('replacement').innerText(),/Standby/);
+  }
+  async function practiceJob(ctx){
+    const {click,el,page}=ctx;
+    const {room,start,field}=practice(ctx);
+    const job=()=>page.evaluate(()=>{
+      const a=window.__DEMO_INTERNAL__.REPL.agents.find(a=>a.id==='ag4');
+      return a.live.jobs.find(j=>j.spec.id==='j-filesrv02').spec;
+    });
+    await el('#rpPane').filter({hasText:'FILE-SRV02'}).waitFor();
+    const before=await job();
+    const history=async()=>{await click('#rpPane .dp-tasks [data-label^="Application recovery tests"]');await el('#trialBegin').waitFor();};
+    await history();await click('#trialBegin');
+    await el('#trialDialog').filter({hasText:'choose Practice migration'}).waitFor();
+    await click('#trialClose');
+    await click('#rpPane .dp-tasks [data-label^="Practice migration"]');await room.waitFor();await start();
+    assert(await el('#jobPracticeExamples').isHidden());assert(await el('#practiceLinks').isHidden());
+    assert.match(await field('original').innerText(),/FILE-SRV02/);
+    await field('desk').locator('[data-action="begin"]').click();
+    await click('#jobPracticeClose');
+    assert.deepEqual(await job(),before,'practice changed the console job');
+    await history();assert.doesNotMatch(await el('#trialBody').innerText(),/Recent results/);await click('#trialClose');
   }
   async function native({page,el,click,api},method,problem){
     const sr=method==='storage',sql=method==='sql',next=()=>click('#nrpNext');
@@ -640,8 +685,13 @@ async function exerciseBrowser(){
   }
   async function outage({page,el,click,api},mode){
     const m='/api/repl/monitor';
-    if(mode==='one-click'){
-      await click('#rpPane .dp-tasks [data-label^="Fail over now"]');
+    if(mode==='one-click'||mode==='automatic'){
+      const button=el('#rpPane .dp-tasks [data-label^="Fail over now"]');
+      await button.waitFor();
+      assert.equal((await api('/api/repl/failover')).failovers.length,0);
+      const early=await api(m,{agent:'ag1',job:'j-sql01',action:'failover',confirm:'SQL01 to HV01'});
+      assert(early.status>=400,'Failover started without isolation');
+      await button.click();await click('#cfmDialogGo');
       await el('#migrateConfirmTick').check();await click('#migrateConfirmButton');
     }
     if(mode==='alert-only'||mode==='unwatched'){
@@ -690,14 +740,15 @@ async function exerciseBrowser(){
       if(!await el('#migrationNav [data-tool="sqlmove"]').isVisible())await click('#migMoreTools summary');
       await click('#migrationNav [data-tool="sqlmove"]');
       await click('#practiceNav');
-      const mode=()=>el('#practiceRoom[open]').getAttribute('data-mode');
+      const mode=()=>el('#jobPracticeChoice').inputValue();
       assert.equal(await mode(),'sql-log');
-      await click('#ps-step');await click('#ps-close');
-      await click('#migrationNav [data-tool="shares"]');
-      await click('#practiceOpen');
-      assert.equal(await mode(),'sql-log','Changing tools must not discard a run.');
-      assert.equal(await el('#practiceRoom').getAttribute('data-state'),'active');
+      await click('#jobPracticeClose');
+      await click('#migrationNav [data-tool="shares"]');await click('#practiceOpen');
+      assert(['shares','folders'].includes(await mode()),'Opening a fresh practice session should match the current tool.');
     }],
+    ['cutover&mode=windows-journal&exercise=back',rollback],
+    ['cutover&mode=windows-journal&exercise=sync',lockedFile],
+    ['cutover&matrix=all',matrix],['windows-cutover&practice=job',practiceJob],
     ['cutover&mode=windows-files&scenario=final',simulator],['folder-failover',folders],['test-copy',testVM],
     ['folder-failover&scenario=network',ctx=>folderProblem(ctx,'network')],
     ['folder-failover&scenario=rollback',ctx=>folderProblem(ctx,'rollback')],
@@ -709,6 +760,22 @@ async function exerciseBrowser(){
     ['outage&mode=one-click',ctx=>outage(ctx,'one-click')],['outage&mode=automatic',ctx=>outage(ctx,'automatic')],
     ['outage&mode=automatic&scenario=witness',ctx=>outage(ctx,'witness')],['outage&mode=automatic&scenario=agent',ctx=>outage(ctx,'agent')]
   ];
+  // The guide's links must open the promised exercise with its actual fault
+  // selected. The console model accepts more names than the guided controls.
+  if(process.argv.includes('--all')){
+    const booked=new Set(tasks.map(([name])=>name));
+    for(const [,query] of fs.readFileSync(path.join(demo,'../USER_GUIDE.md'),'utf8').matchAll(/\/demo\/\?example=(cutover&mode=[^\s)"]+)/g)){
+      if(booked.has(query))continue;
+      booked.add(query);
+      tasks.push([query,async ctx=>{
+        const {start,mode,action,field}=practice(ctx);
+        const q=new URLSearchParams('example='+query);
+        await start();assert.equal(await mode(),q.get('mode'),query);
+        if(q.has('scenario'))assert.equal(await field('problem').inputValue(),q.get('scenario'),query);
+        if(q.has('exercise'))assert.equal(await action('exercise-'+q.get('exercise')).getAttribute('aria-pressed'),'true',query);
+      }]);
+    }
+  }
   for(const method of ['storage','sql','exchange']){
     const cases=['normal','reply'];
     if(process.argv.includes('--all'))cases.push('preflight','requirements','identity','validation','rollback');
@@ -731,7 +798,7 @@ async function exerciseBrowser(){
       assert.equal(await el('#migrationNav [aria-pressed=true]').getAttribute('data-tool'),tool);
       if(radio)assert(await el('#'+radio).isChecked());
       await click('#practiceOpen');
-      assert.equal(await el('#practiceRoom[open]').getAttribute('data-mode'),mode);
+      assert.equal(await el('#jobPractice[open] #jobPracticeChoice').inputValue(),mode);
     }]);
   }
   try{
