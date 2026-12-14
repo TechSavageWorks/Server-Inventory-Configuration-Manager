@@ -86,7 +86,7 @@ function mount(){
       b.insertAdjacentHTML('afterbegin',icon(k));b.dataset.shape=k;
     }
   }
-  var run, timer=null, selected=-1, log=false, links={}, groups={}, logTimer;
+  var run, timer=null, selected=-1, log=false, links={}, groups={}, logTimer, linkTimer;
   modes.forEach(function(m){
     var pair=groups[m.group];
     if(!pair){
@@ -112,6 +112,8 @@ function mount(){
   function stop(){if(timer!==null){clearInterval(timer);timer=null;}}
   function choose(id,scenario){
     stop();
+    clearTimeout(linkTimer);clearTimeout(logTimer);
+    control('link','Copy link','link');control('export','Copy log','copy');
     run=model.create(id,scenario);
     var m=run.mode;
     el('choose').value=m.id;el('scenario').textContent='';
@@ -320,11 +322,12 @@ function mount(){
     var report=rows.join('\n');
     try{
       await navigator.clipboard.writeText(report);
-      if(exercise!==run)return;
+      if(exercise!==run||!dialog.open||!log)return;
       control('export','Copied','check');set('announce','Event log copied.');
-      setTimeout(function(){control('export','Copy log','copy');},1800);
+      clearTimeout(logTimer);
+      logTimer=setTimeout(function(){control('export','Copy log','copy');el('export').hidden=!log;},1800);
     }catch(err){
-      if(exercise!==run||!log)return;
+      if(exercise!==run||!dialog.open||!log)return;
       var entry=document.createElement('li');
       var label=append(entry,'label','Select and copy the simulated log');
       var area=append(label,'textarea','');area.value=report;area.readOnly=true;area.rows=5;
@@ -332,16 +335,18 @@ function mount(){
     }
   });
   el('link').addEventListener('click',async function(){
-    var u=new URL(location.href);u.hash='';u.search='';
+    var exercise=run,u=new URL(location.href);u.hash='';u.search='';
     u.searchParams.set('example','cutover');u.searchParams.set('mode',run.mode.id);u.searchParams.set('scenario',run.scenario);
     try{
       await navigator.clipboard.writeText(u.href);
-      control('link','Copied','check');clearTimeout(logTimer);
-      logTimer=setTimeout(function(){control('link','Copy link','link');},1800);
+      if(exercise!==run||!dialog.open)return;
+      control('link','Copied','check');set('announce','Scenario link copied.');clearTimeout(linkTimer);
+      linkTimer=setTimeout(function(){control('link','Copy link','link');},1800);
     }catch(err){
+      if(exercise!==run||!dialog.open)return;
       stop();selected=-1;log=false;draw();
       var label=append(el('notes'),'label','Copy scenario link');
-      var input=append(label,'input','');input.readOnly=true;input.value=u.href;input.select();
+      var input=append(label,'input','');input.readOnly=true;input.value=u.href;input.focus();input.select();
     }
   });
   function show(){

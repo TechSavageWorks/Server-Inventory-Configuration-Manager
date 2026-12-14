@@ -262,8 +262,15 @@ async function exerciseBrowser(){
     assert.equal(await state(),'returned');
     assert.match(await el('#ps-to').innerText(),/Unchanged/);
     assert.match(await el('#ps-notes').innerText(),/No takeover occurred/);
+    // A browser can ask for clipboard permission after the operator has
+    // selected another exercise. Never offer the earlier link in the new run.
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,
+      value:{writeText:()=>new Promise((resolve,reject)=>{window.denyPracticeLink=reject;})}}));
+    await click('#ps-link');
     await el('#ps-choose').selectOption('sql-log');
     await el('#ps-scenario').selectOption('writes');
+    await page.evaluate(()=>window.denyPracticeLink());
+    assert.equal(await el('#ps-notes input').count(),0,'stale clipboard prompt');
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
     await click('#ps-link');
     assert.equal(await el('#ps-notes input').inputValue(),origin+'/demo/?example=cutover&mode=sql-log&scenario=writes');
