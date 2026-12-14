@@ -1,0 +1,1173 @@
+# Continuous replication development handoff
+
+## Volume capture lab
+
+After [f2f1bc6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f2f1bc6770af283520f64c9595221efd3517b8a7), the [per-transfer SQLite checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#independent-checks-at-every-application-transfer) exercised each earlier image independently. This change shares a branch push with the sender restart checks.
+
+### Opening earlier committed images with SQLite
+
+The [history inspection](CONTINUOUS_REPLICATION_VOLUME_LAB.md#independent-checks-at-every-application-transfer) is an explicit opt-in for the bounded SQLite fixture. The driver-free destination first checks its retained target, seed, final receipt, complete partition, application log, rollback evidence and reconstructed files. It uses the first clean observation of each successive digest, excluding hot databases, contested markers, final locked page corrections and the post-thaw transfer. A missing step refuses the optional history check.
+
+A separate guest process receives 602,112 bytes over a local pipe, with the original image at 16 followed by 48 independently captured images. It verifies the entire sequence against the writer log before starting SQLite. It rejects an altered byte in each image, a duplicate, short and long input and a missing post-thaw entry.
+
+For each image at 16–64, the application opens a fresh private file and verifies integrity, exact amounts, balances and epoch. It makes one new transfer, rejects a duplicate primary key, rolls back, closes and reopens the database. Results through 64 must match the next observed file byte for byte. All 49 results must match the corresponding independent SHA256 through transfer 65. Every new attempt starts from the original reconstructed bytes at that step.
+
+On the isolated receiver, 25 series passed, eight using PERSIST and 17 using DELETE. Each of 1,225 standalone database images opened at the expected transfer, reproduced the next commit, rejected a duplicate primary key, survived rollback and reopened with the expected hash. The tests rejected a changed byte at every step, repeated and mis-sized inputs and missing post-thaw evidence. There were 1,200 direct byte comparisons with the next captured image and 25 digest comparisons with the separate source continuation at 65. The timed application process took 4.67–21.84 s per 49-image series, median 9.35 s. These timings cover local checks and negative controls. Throughput and outage duration require separate measurements.
+
+The combined check ran again on the next receiver boot while the sender remained off. The reader from the [source restart check](#delivery-and-refusal-after-separate-restarts) and the same application executable repeated the partition match, read-only NTFS open, continuation at 65, checkpoint validation and standalone file checks. The same 1,225 images passed again. The history step took 7.40–23.07 s per series, median 9.98 s. Distinct temporary VHDs had unchanged hashes across each attachment. The complete partition digests, application file and continuation hashes, and final receipt chains agreed with both earlier passes. The supervised SQLite checks including setup and teardown took 22.90–47.93 s per series, median 26.76 s. The repeat used the original streams and adds no new live trials. When the receiver finished, the 314 retained files matched their original sizes and hashes again. The independent comparison still matched all 254 cross-guest pairs.
+
+The 25 completed trials included 19 contiguous databases and six fragmented databases. All six split layouts used increasing physical offsets. One of the two originally stopped seeds had its second extent earlier on disk. Its independent mapping and seed checks are recorded [with the other fragmented cases](#recovery-with-fragmented-sqlite-files). Neither original stop ran live. A reversed mapping is covered by the stopped-seed and synthetic tests only.
+
+Both guest programs used the Go 1.20.14 Windows amd64 build. The first history reader SHA256 was B1DFDE305EE50FCF0FA4F6B121A499B851717ED91C0999FFCFC2742DF3CDA70B. The paired application test SHA256 was 5032CA347E12017A2210AB56DDD98203FCE0BEB67B20392F0486F7A0616524D6. The executable files, trial data and private supervisor remain outside Git.
+
+This evidence covers complete, committed application files in a cooperative single-volume workload. The standalone intermediate checks use neither an intermediate journal nor an intermediate NTFS mount. Only the locked final partition was opened through NTFS. No earlier volume, arbitrary writer, physical power outage or production cutover is qualified.
+
+After the last replay the destination passed its stack, trust, verifier, mount and process checks and shut down at 04:02:11 UTC. The source had been off since 03:41:33 UTC. Both guest identities, private adapters and original disk identities matched. The four original VHDX files matched their pre-test SHA256 hashes after reattachment. With those checks complete, the supervisor removed only the two detached differencing disks and the two detached scratch disks. At 04:05:42 UTC on December 14 both guests were off with Microsoft Windows Secure Boot on, one private adapter each, no checkpoint, no mounted media and no remaining lab disk. The existing build VM was running with its original eight processors and 24 GiB allocation.
+
+Next, verify the branch checks and preserve the remaining qualification limits. Keep wider workloads, longer runs, application coordination, recovery objectives and release qualification open.
+
+After [042b9e4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/042b9e4973a434d874fd152461b2c1580581e27e), the [restart checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#separate-cold-starts) distinguished local capture, confirmed delivery and interruption with only one guest running at a time. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205689707) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205689684) passed on 042b9e4. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205689707/job/151374964480) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Delivery and refusal after separate restarts
+
+The [separate cold starts](CONTINUOUS_REPLICATION_VOLUME_LAB.md#separate-cold-starts) used ordinary shutdowns on DESKTOP. After the live trials, the signed filter was detached from the source scratch stack and removed. The disposable certificate, service, binary and temporary snapshot storage association were removed in the source guest. Targeted Driver Verifier on the last build recorded nine loads, nine unloads, 18 successful pool allocations and no allocation failures. Each independent restart ran without test signing or a driver. There were no new bugcheck events or dumps.
+
+The destination booted independently at 03:00:01 UTC on December 14. The source was off, test signing was disabled and Driver Verifier reported no active drivers. No receiver driver was installed. The original scratch device remained RAW throughout.
+
+| Receiver evidence | Cold result |
+| --- | --- |
+| 25 SQLite streams | 16,811 total records. All 1,200 live committed database images matched at uncontested markers. An additional 98 disputed flushes were excluded. |
+| 8 PERSIST and 17 DELETE images | All 25 recovered database files matched the source snapshot at 64. All eight persistent journals matched. The mounted file by NTFS name stayed at 64. The continued private file matched the source's retained file at 65. |
+| 13 interrupted writers | Transfer 49 rolled back to the independently recorded transfer 48. The later locked image matched 64. Eleven streams also had confirmation before source restart. |
+| 5 unsealed streams | The receiver refused reader loss at 2, provisional receipts at 30 and 0 and unconfirmed generation-three receipts at 361 and 391. None had a final seal or a recovered database. |
+
+The 25 read-only checks with TestReceivedPoint took 6.53–12.60 s, median 7.39 s. The supervised case including process setup, evidence controls, independent SQLite recheck and teardown took 13.32–22.98 s, median 14.79 s. The guest was already running and journals and compressed seeds were local. These figures exclude boot and live transfer and do not establish a recovery objective.
+
+The mixed streams cover four paired and ten offline runs. Together with the 25 application streams they account for 39 full partition comparisons and 21,545 records. The [disputed markers](#file-states-outside-clean-flushes) stay outside the count of clean recovery points.
+
+With the receiver shut down, the source booted independently at 03:27:22 UTC. Its six volume stacks had no test driver, the expected NTFS scratch binding matched and no disposable trust remained. The source cases opened only private copies and had no peer.
+
+| Source evidence | Observed result |
+| --- | --- |
+| 29 live deliveries | All 18,168 records accounted for at the same final cursors and chain digests as the paused target. No backlog or outgoing calls. Both ordinary and grouped drains stayed paused. Every altered seed and re-encoded wrong final digest failed. |
+| 10 offline captures | 3,377 records remained in the input journals. Every delivery queue was paused in seeding phase at generation one with no records sent. Each deferred position matched the entire sealed input. The changed head required reconciliation. |
+| Reader loss | Input stopped at 22, the sender queued through 4 and both peers retained the receipt at 2. The paused prefix and the interruption marker could not certify a final image. |
+| Two unconfirmed early stops | The paused source and target matched at 361 and 391. Each passed the earlier generation-three transport check only. Neither could satisfy generation five, restart confirmation or final publication. |
+| Two provisional ledgers | One had three queued records and no acknowledged changes. The other had input through 173, a zero independent head and a capture header requiring reconciliation. Both the input decoder and journal refused that invalidated stream. |
+
+Two assertions in the new audit were wrong. The offline sender never confirmed the seed. Its final receipt check must reject the phase, even though a drain reports Pause. A previous interrupted sender had persisted the receipt through 29 and queued through 35. The provisional receiver had stored 30. Never advance the sender just because a target leads it. Check the committed range and any deferred position instead. The source tests recomputed the chains, rejected changed digests and checked every nonempty buffered range again with a split frame header.
+
+The receiver booted again at 03:41:45 UTC with the source off. TestUnsealedLedger remeasured both provisional seeds and recalculated each chain from its start. The receiver digest at 30 matched the exact source position between the acknowledged 29 and buffered 35. The other receiver stayed at the original boundary and matched the sender there. Neither received a seal or exposed an application file. The discrepancy establishes what each side retained. It cannot identify why the reply was missing or justify a retry after capture loss.
+
+The pre-shutdown, reboot and first replay inventories agreed on lengths and SHA256 for all 900 files. There were 550 source case files, 36 additional source artifacts and 314 receiver files. Across 254 matched pairs, each file agreed with its counterpart, including the 25 final database images and eight PERSIST journals. The source was checked again after the corrected test run. The second receiver boot started with the same 314 files. The revised Windows amd64 test binary on both guests had SHA256 35763B9C00B03A8B2427E7551831568D05ADEB9365C9B1E78A4A69E59358B5DC. Neither the test binaries nor the filter ran on the host.
+
+### Live timings for the reopened SQLite trials
+
+Each of the 25 retained source reports has a successful receiver report, a repeated final receipt and the same cursor and digest as the independent restart. These observations come from the original live runs. The boot checks measured separate local replays.
+
+| Delivery in the live run | Trials | Records | First confirmed file fragment, median s | Outstanding after locking, median records | Age of transfer 64 at sender verification, median s | Range of ages, s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Individual records | 4 | 2,571 | 8.72 | 607 | 164.70 | 153.65–182.29 |
+| Groups without an early verification stop | 10 | 6,562 | 2.75 | 295.5 | 21.92 | 15.17–30.07 |
+| Groups with an early verification stop | 11 | 7,678 | 2.08 | 213 | 17.20 | 13.61–21.69 |
+
+The outstanding count subtracts the last confirmed cursor from the final local position after the lock and any page rereads. In all cases the receiver confirmed at least three file fragments during the writer run. The highest sampled occupancy was 86 of 256 driver slots. The 25 final Pause handshakes after delivery took 14.44–133.96 ms, median 73.21 ms. The 11 earlier Pause handshakes took 349.31–577.10 ms. Completing the interrupted prefix check through Resume took 2.71–13.68 s, median 8.73 s.
+
+Age runs from the writer's committed transfer 64 to the sender's final check, including the separate snapshot, post-thaw controls, acknowledgment retry and local reopen. All 25 ages ranged from 13.61 to 182.29 s with a median of 20.55 s. The builds, external load, scenarios and delivery schedules differed. Do not attribute a causal speedup, infer a maximum interruption duration or set a recovery objective from these observations.
+
+The original paired journals also give a logical byte count. Each source allocated 5,316,640 bytes for the two fixed journal files and the independent head. Subtract the 4,096-byte target header and 234,881,032-byte baseline from each target file for its record bytes. Each record adds 36 bytes to its payload.
+
+| Reopened delivery | Records | Compressed seeds, bytes | Target record bytes | Payload bytes | Median record bytes per stream |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 25 SQLite streams | 16,811 | 45,886,792 | 85,291,448 | 84,686,252 | 3,542,040 |
+| 4 mixed streams | 1,357 | 5,523,591 | 4,150,104 | 4,101,252 | 1,038,452 |
+
+The payload includes control records and final page corrections. The compressed seed was staged separately. These file lengths exclude protocol overhead, retries, filesystem allocation, repeated reads and writes, temporary disks and verification work. Collect device and transport counters separately before sizing a deployment.
+
+Next, check each committed application image on an independent copy. Recheck the receiver's original evidence before restoring guest firmware and disks. Keep the new engine inactive and the draft outside the release queue.
+
+After [ab4884c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ab4884cbf751d7ec20bcb6ef60ff99530f625b88), the [file replay diagnostic](CONTINUOUS_REPLICATION_VOLUME_LAB.md#accounting-for-intermediate-file-states) accounted for both disputed observations while retaining the existing checks.
+
+### File states outside clean flushes
+
+The [mixed replay check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#accounting-for-intermediate-file-states) retains the original independent ordered scan and all final hash checks. A second reader follows just the writer file after every overlapping fragment. Its bytes must match the original partition replay at every clean flush. Disputed markers and matches found only between flushes remain diagnostic.
+
+| Driver | Final cursor | Disputed flushes / all | Clean file states | Outside clean flushes |
+| --- | ---: | ---: | ---: | --- |
+| 023 | 335 | 0 / 122 | 108 | None |
+| 023 | 337 | 2 / 122 | 107 | Step 102 at disputed record 283 |
+| 023 paired | 342 | 1 / 124 | 108 | None |
+| 024 | 336 | 3 / 121 | 107 | Step 27 at disputed record 77 |
+| 024 | 341 | 2 / 123 | 108 | None |
+
+All five final 224 MiB images matched the original independent locked hashes. None of these runs had steps seen only between flushes or absent from the admitted stream. The two 107 totals stand. An in-flight write overlapped each disputed flush. Matching bytes in the admitted order cannot establish the completion order or the durability of those intermediate versions.
+
+TestPointObservation passed three times in the driver-free guest. The controls include edge and spanning writes, adjacent nonintersecting ranges, duplicate observations, a step seen first under dispute and later at a clean flush, missing and data-only steps, file divergence and a regression. No capture policy or production code changed.
+
+The later independent cold check included all 14 mixed streams, including ten offline captures. Across 4,734 ordered records it found 1,507 of 1,512 expected file states at clean flushes. The only other five were at disputed records. They include the two in the table and three earlier results. Step 44 appeared at 128 of 334 on a paired stream. Steps 61 and 54 appeared at 170 of 336 and 150 of 333 on two offline streams. None appeared only after a data record or remained absent. All 26 disputed markers stayed excluded.
+
+Next, verify the associated delivery and refusal states on the isolated source. Confirm original disk hashes before removing temporary disks.
+
+After [a9e9b49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a9e9b49676c438500f25116e15cf6bb517b5c226), the [independent NTFS check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#independent-ntfs-and-sqlite-recovery) used only new temporary files inside the driver-free guest.
+
+### Verifying recovery by NTFS name
+
+Follow the [independent recovery procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#independent-ntfs-and-sqlite-recovery) inside SIMM909-DST. After verifying the entire reconstructed partition, build a temporary fixed VHD with a fresh, nonboot MBR and embed only the checked partition. Attach read-only without a drive letter. Require Windows to resolve the NTFS label, trial directory, live.db and any persistent journal through the new volume GUID. This supplies a second check independent of the earlier physical file offsets.
+
+The [SQLite checks](../src/app/continuousrepl_volume_windows_test.go) reject the wrong epoch and neighboring transfer counts. The read-only connection verifies integrity, all amounts and both balances through transfer 64 and excludes 65. A private file copy made only from the mounted database and any cold journal commits transfer 65 locally. Require the exact [primary key conflict](https://www.sqlite.org/rescode.html#constraint_primarykey) on a duplicate. Roll it back, close and reopen. Compare against the source's independently recorded post-thaw SHA256. Verify the mount at 64 again and compare hashes of both the entire temporary disk file and its partition after detaching.
+
+| Final cursor | Ledger | Recovery evidence |
+| ---: | --- | --- |
+| 737 | Split database, fragmented 12,824-byte PERSIST journal | Original at 64, private 65 matched after duplicate rollback |
+| 707 | Split DELETE database | Interrupted prefix at 398, original at 64, private 65 matched |
+| 657 | Contiguous DELETE database | Interrupted prefix at 362, original at 64, private 65 matched |
+| 641 | Contiguous PERSIST database | Lost connection, same durable receipt for records 1–3, original at 64 and private 65 matched |
+
+For 657 the receiver rolled back the interrupted transfer 49 in a 13.68 s round trip before source restart. Both journal owners exited at the expected points. The source confirmed 206 of 213 outstanding records while the writer was reserved, retained seven through verification and reopened paused with no backlog. Of 173 flushes seven were disputed. The lock covered 68 discarded pages. The receiver measured transfer 64 at 34.99 s old. For 641 the first confirmation repeated after reconnecting, and the final group of 20 repeated separately. The receiver saw transfer 64 at 26.84 s old. Neither elapsed value is a service guarantee.
+
+All four cases retained every one of the 48 live committed images at clean flushes and the whole partition matched. No temporary attachment remained and the receiver scratch disk stayed RAW. This tests file recovery and a single deterministic continuation on the guest OS child. It grants no automatic failover, writable disk restore, machine boot or cutover.
+
+Next, account for the two missing intermediate mixed writer values without relaxing the clean-flush requirement. Then repeat the retained trials after independent cold starts.
+
+After [878426a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/878426a2fb42a1b482e47e4ee2f839bfc736eb76), the [guest-only query tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#read-only-storage-information-query) covered two complete read-only request shapes on the bound disposable volume. Keep the filter out of any product, build runner or host execution. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49202195854) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49202195803) passed on 878426a. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49202195854/job/151362424188) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Guest storage inquiry under capture
+
+The SDK and [Microsoft's control description](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddstor/ni-ntddstor-ioctl_storage_firmware_get_info) identify 0x2d1c00 as IOCTL_STORAGE_FIRMWARE_GET_INFO. This is an information query. Neither the filter nor the [isolated probe](CONTINUOUS_REPLICATION_VOLUME_LAB.md#read-only-storage-information-query) selects a firmware slot or requests a change. The old loss log did not establish the caller or the buffer shape.
+
+- Build 023 stopped on 16/56, 16/88, 20/56 and 16/60 input/output lengths, while Windows returned the same successful 56-byte response armed and disarmed. The test with the full single-slot header checks repeated this result.
+- Build 024 had SHA256 08CA4A3D57F196906A4ED9F890166F76DB401D8CD3B51EF5A3E8E223D667CED5 unsigned and 138127F36FFDCAAF87537AF2E7E80C64791E908885C6F10BE0A1FC2A9523D50A after signing only inside the source guest. The earlier binding and trust were removed. Targeted Driver Verifier flags were 0x001209bb. Only the scratch stack carried the filter.
+- The new check accepts the fixed buffered device information query with no options, a whole number of slots and the matching input fields. The 20/56 and 16/60 probes still lost capture on both repetitions. The out-of-contract four-byte volume-type probe also remained on the loss path twice. None could read or seal a valid point.
+- Both complete output sizes kept their original epoch and replies through two fresh mixed runs. At 336, the receiver checked 215 writes or fragments, 121 flushes, three disputed and 107/108 ordered file states. At 341, there were 218 writes or fragments, 123 flushes, two disputed and 108/108 states. Each whole locked partition matched the independent offline replay. The missing intermediate observation remains unresolved.
+- A live split database recovered at 398 before restarting the source writer. The driver recorded 464 writes or fragments and 173 flushes, five disputed. The locked check reread 69 discarded pages. Provisional delivery confirmed 126 of 133 outstanding records. Both journal-owner exits were observed. The same retained seven records were recovered before final delivery at 707. The receiver matched the full partition and all 48 committed transfers since the seed. Transfer 64 was 27.91 seconds old at the independent check.
+
+Next, independently locate recovered files through Windows NTFS in a temporary read-only guest image, then check the original evidence after cold boots. Keep the destination scratch device RAW. Do not attach either VHD on the host.
+
+After [a07051c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a07051c115694a424bfddde87b6dc99aa251a86b), the [journal owner exit test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#exiting-with-a-retained-delivery-group) exercised both journals while the paired coordinators stayed connected. This and the preceding receipt change share one branch push.
+
+### Exiting during a journal handoff
+
+The [journal exit procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#exiting-with-a-retained-delivery-group) transfers ownership of each actual guest queue to a short-lived helper. The helper exits with code 79 while the journal is open. It has neither network nor driver handles. The original TLS coordinators and OS caches remain running. This tests interrupted ownership in addition to loss of the SQLite child.
+
+One attempt stopped at record 391 because the receiver reader was missing at the early handoff. The receiver rejected the unconfirmed prefix. The source held the 9,728-byte journal and 48 committed transfers with no completion marker. The subsequent driver query reported loss, 391 acknowledged and 399 observed with detail 0x2d1c00. It refused further reads, marking, sealing and acknowledgment before reset. That observation does not explain the missing executable. The private supervisor now verifies both application and capture test executables on both guests before starting a new stream.
+
+| Observation | Contiguous database | Split database |
+| --- | ---: | ---: |
+| Early receiver exit and verified recovery at 48 | 358 | 393 |
+| Round trip before source writer restart | 11.01 s | 7.43 s |
+| Writes / flushes / disputed | 415 / 171 / 2 | 467 / 169 / 2 |
+| Discarded pages reread | 72 | 88 |
+| Outstanding at lock / confirmed during reservation | 145 / 143 | 231 / 216 |
+| Provisional receipt / retained group | 657 / 2 | 710 / 15 |
+| Final cursor / Pause 5 | 659 / 68 ms | 725 / 73 ms |
+| Age of 64 at sender / receiver | 15.40 / 24.14 s | 15.99 / 26.65 s |
+
+The paused target rejected a one-bit change to its claimed digest before exiting. The independent reader recovered the same prefix and SQLite rolled back the incomplete debit. After the final driver window closed the source helper exited inside the delivery callback. The head, durable progress and all retained bytes matched before, during and after that exit. Nine invalid final application witnesses failed without publishing a seal or moving the queue. A new check rejects incomplete or inconsistent point descriptors before sending the last group. It rejected six negative controls. Both valid cases repeated the final proof, matched all 48 new committed images, verified the full partition and SQLite through 64, excluded 65 and reopened with no backlog.
+
+The paired mixed file regression broke the connection after record 6, retrieved its same durable receipt and ended at 342. The two paused chains, 108/108 ordered file states and the full partition matched. One of 124 flushes was uncertain.
+
+Next, identify and reproduce the observed read-only inquiry on the synthetic source. Keep all unrecognized controls on the loss path. Keep both successful and failed epochs for driver-free reboot checks.
+
+After [9801962](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9801962892752fed6e69ccb05127e7bce1325533), a [bounded delivery trial](CONTINUOUS_REPLICATION_VOLUME_LAB.md#delivery-during-the-final-snapshot) confirmed provisional groups while the application was still reserved. Only the guarded Windows lab uses this path. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49199866262) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49199866030) passed on 9801962. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49199866262/job/151354986069) ran all 94 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Paused receipts and overlapping final delivery
+
+Before Resume 4, the reopened target checks the held receipt under the journal lock. The original stream, nonzero absolute position, chain digest and exact Pause generation must agree. A matching position does not establish a consistent application. The separate dirty-file and SQLite rollback checks still apply. The driver-free guest ran five ordinary frozen fixture cases twice, including the new receipt checks for nil, closed, stale, resumed, replaced and mismatched state. All ten top-level runs passed, 32 with subcases. The tagged mapping and [snapshot delivery checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#delivery-during-the-final-snapshot) also passed twice each.
+
+Only the opt-in live-hold capture drains delivery groups during the final reservation. Count progress only after the sender has made a durable confirmation and observed the matching reservation still open. Withhold the group containing the terminal marker. The source still compares shadow data, unchanged history and post-thaw transfer 65, repeats the final group after proof loss and independently checks its paused queue before publishing a seal.
+
+| Observation | Contiguous database | Split database |
+| --- | ---: | ---: |
+| Receiver rollback at 48 before writer restart | 357 | 387 |
+| Pause 3 / whole rollback round trip | 366 ms / 2.77 s | 349 ms / 2.71 s |
+| Driver writes / flushes / disputed | 409 / 169 / 4 | 451 / 166 / 4 |
+| Pages reread / backlog at lock | 108 / 234 | 109 / 161 |
+| Group delivery under reservation | 228 in 5.08 s | 150 in 0.91 s |
+| Final reservation held | 13.29 s | 11.85 s |
+| Provisional / final position | 681 / 687 | 716 / 727 |
+| Repeated final group / Pause 5 | 6 / 82 ms | 11 / 39 ms |
+| Age of 64 at sender / receiver | 16.78 / 25.34 s | 13.61 / 21.70 s |
+
+No early seal appeared. Both receivers observed all 48 new committed images, excluded 65 and verified balances, SQLite integrity and the whole locked partition. Both senders reopened paused with no backlog. One other required-split trial returned a single extent and stopped before arming with the frozen seed intact. A separate ordinary PERSIST run on a contiguous database and journal completed at 639 with 48/48 committed images, two disputed flushes, matching whole-volume replay and no backlog. These snapshot delivery trials are two observations on a shared host. Neither the measured receipt ages nor the snapshot times are service guarantees. Next, force exit with a retained delivery group and verify that missing or altered final evidence leaves the point unavailable.
+
+After [f3b2e6f](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f3b2e6fd196c2f215c4920e7cf60cb12b114d104), the [SQLite mapping tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#fragmented-sqlite-files) cover databases and journals split across NTFS allocation runs. This checkpoint shares a branch push and CI with the preceding volume-type change.
+
+### Recovery with fragmented SQLite files
+
+The [file mapping procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#fragmented-sqlite-files) bounds each SQLite database or journal to 32 allocated 4 KiB clusters. Reconstruct in virtual cluster order, including the partial last journal page. The receiver checks exact coverage, canonical encodings and overlap on every page. It protects every live database page from a TRIM reread. Original contiguous descriptors stay unchanged. Mixed binary fixtures still require a single extent.
+
+On build 023 the two stopped 12 KiB seeds were readable from the locked partition at physical byte positions in logical file order of 10174464, 10063872, 10067968 and 10035200, 10039296, 10096640 respectively. Each assembled database matched its independent frozen SHA256 and reopened layout. A single contiguous read failed both comparisons. The first diagnostic had to reopen the volume handle before asking NTFS for the post-lock mapping. Neither epoch was armed or retried. The receiver rejected malformed retrieval data and persisted maps, short reads, overlaps and TRIM on later pages, and accepted valid nonmonotonic runs and a partially filled final page.
+
+| Fresh ledger | Physical byte positions in file order | Early recovery at 48 | Live images | Uncertain / flushes | Final cursor | Age of 64 at receiver |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Contiguous control | 10072064, 10076160, 10080256 | 375 | 48/48 | 3/173 | 692 | 31.29 s |
+| Split PERSIST | 10084352, 10088448, 10121216 | No exit | 48/48 | 4/211 | 737 | 24.67 s |
+| Split with writer exit | 10113024, 10117120, 10125312 | 396 | 48/48 | 2/170 | 728 | 27.75 s |
+| Separate split with writer exit | 10141696, 10145792, 10932224 | 388 | 48/48 | 4/173 | 718 | 27.55 s |
+
+During the three writer exits the receiver independently reconstructed the interrupted files, rolled back transfer 49 to the exact balance and bytes at 48 and reported success before the writer restarted. The three locked checks reread 87, 88 and 80 distinct discarded pages respectively. The PERSIST receiver verified the fragmented 12,824-byte cold journal at byte positions 10092544, 10100736, 10104832 and 10108928. The final 536 bytes occupy a partial page. All four full partitions matched, SQLite accepted 1–64 and excluded the independent post-thaw transfer 65, and the reopened sender matched the receiver with no backlog. Disputed flushes remain excluded. A separate requested split yielded one contiguous run. It stopped before arming with the seed intact and does not count as a pass.
+
+The split attempts used ordinary allocations. They cannot force a particular NTFS layout. Fresh paired runs covered split databases. The reversed ordering also passed a locked seed read. A live split cold journal and synthetic split sidecars passed. The two 9,728-byte hot journals in the required split runs were contiguous. These observations do not establish all Windows layouts, application types or power-loss behavior. Next, bind the recovered pause receipt under the reopened target lock and measure provisional delivery during the final writer reservation.
+
+After [1b67a6f](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1b67a6f78004087e280a307286e2504a54957337), the [volume-type checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#basic-volume-query-during-capture) narrow the source failure on a read-only control. Only the disposable Windows source has the module. The application and the receiver remain driver-free. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49197899690) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49197899770) passed on 1b67a6f. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49197899690/job/151348268533) ran all 94 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Read-only volume-type query
+
+The SDK's ntddvol.h defines IOCTL_VOLUME_IS_DYNAMIC (0x560048) as taking no input and returning one BOOLEAN. The original lab module stopped on a one-byte request and on a four-byte request. Windows answered both with exactly one byte indicating a basic volume. The incident trace identified only the control number. It did not identify the caller or the buffer length.
+
+The [new check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#basic-volume-query-during-capture) exempts only the documented request shape. Internal, widened and unclassified requests still lose capture. On the source, build 023 had SHA256 17C938280908DBAF44F34355D84C58CD4072A0C2F182252A8554E6229CAB3D4B before signing and 3C3E8954CC76CE2EDFED5E48386C848D9C01377B862F87C235B05F89B1D7DC87 after guest signing. The previous trust entry and driver were removed before this installation. Driver Verifier was active with flags 0x001209bb. The module was in only the selected disposable stack.
+
+- TestNTFSVolumeTypeSize passed three times by detecting loss, refusing reads and sealing and leaving the driver disarmed after explicit abandonment.
+- TestNTFSVolumeTypePoint returned the documented result and kept the same active epoch twice. The first locked image contained 213 write fragments and 122 flushes. The receiver matched 108/108 ordered file states and the 224 MiB partition at 335. The repeat had 215 write fragments and 122 flushes, two uncertain. The receiver matched 107/108 intermediate states and the final locked partition at 337. The missing intermediate state remains unqualified.
+- The ordinary deletion test stopped on two TRIM ranges totaling 655,360 bytes without a seal. The independent opt-in test matched the 80 expected deleted pages, reread each under lock and verified the entire partition at 53.
+
+Two further SQLite attempts stopped before capture. The second reported the single-extent requirement. NTFS returned two extents for each database. Their logical run lengths were one then two clusters, and two then one. The first pair ran in decreasing physical order. Both files were unchanged from their frozen transfer-16 seeds and neither had an input journal. Preserve the failed evidence. Next, support disjoint physical runs for the controlled SQLite files and check all later extents against the captured bytes and TRIM maps. Recheck the live workload with fresh epochs.
+
+After [8d515f8](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8d515f88a670aa31d047fca81a7af7e9366e90a0), the [held-writer test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#receiver-rollback-before-source-restart) verifies independent recovery before allowing the source to restart. The two related application exit commits share one branch push and its combined CI run.
+
+### Recovery while the source writer stays down
+
+The [held-writer procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#receiver-rollback-before-source-restart) checks what the driver-free guest can recover before the source application restarts. No later records, final seal, source application files or writer log are available. The supervisor supplies an epoch, extents, an exact record position and hashes. One receiver process reconstructs the dirty database and hot journal from its installed seed and its own paused journal. Another process checks that the dirty file alone fails and rolls back a private copy with SQLite. The source waits for confirmation while retaining the original driver window.
+
+The first inspection hit the target's exclusive handle. The writer stayed down with only 48 committed, the 9,728-byte hot journal remained and neither peer issued a seal. The unconfirmed receiver test rejected the 361-record paused prefix. A later source check reported lost capture at 361 acknowledged and 368 observed with detail 0x560048. This observation came after the failed inspection. It does not explain the sharing failure. The owner refused further reads, marking, sealing and acknowledgment before reset. A new epoch and baseline were required.
+
+The revised paired test closes the target only after durable Pause 3. It hashes the closed journal, permits only Resume 4 for the same stream, then checks the confirmation, whole file hash and persisted state on exclusive reopen. The existing grouped protocol and paired loopback passed again. The protocol test also rejected out-of-order controls while the handle was closed.
+
+| Observation | First checked handoff | Fresh repeat |
+| --- | ---: | ---: |
+| Admitted / confirmed before the crash | 340 / 218 | 334 / 300 |
+| Identical Pause 3 and Resume 4 cursor | 363 | 360 |
+| Early Pause response | 360 ms | 424 ms |
+| Drain, pause, independent recovery and resume | 3.63 s | 5.10 s |
+| Admitted / confirmed by second exit | 532 / 453 | 530 / 436 |
+| Driver tail / TRIM pages reread | 586 / 88 | 582 / 120 |
+| Backlog at lock / final cursor | 212 / 675 | 257 / 703 |
+| Last snapshot reservation / final Pause | 12.51 s / 82 ms | 11.78 s / 18 ms |
+| Transfer 64 age at sender / receiver | 20.17 / 29.69 s | 16.49 / 25.23 s |
+
+Both guests rolled back the interrupted debit to the exact committed bytes and balances at 48. After Resume, the receiver confirmed additional database writes. Both full replays matched the saved early files, all 48 committed images after the seed, transaction 64, the entire locked partition and the absence of 65. A final duplicate of 16 or eight records was required. Each side reopened at Pause 5 with the same chain and zero backlog. The final generation remains 3 in all older trials. The early check is diagnostic and cannot authorize a restore or promotion.
+
+Next, isolate the volume-type query in the disposable source, keep unknown controls on the loss path and independently recheck retained results after cold boots.
+
+After [d79bda9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d79bda9987582842a1b7fbbae88c41b925e6db11), the [application crash tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovery-after-writer-termination) kept the driver armed while an independent SQLite writer exited mid-transaction and restarted. This is a controlled two-guest lab, with no production integration. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49195346307) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49195346267) passed on d79bda9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49195346307/job/151339926626) ran all 94 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Application rollback on both guests
+
+The [interrupted writer procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovery-after-writer-termination) deliberately exits only the independent SQLite process. After committing transfer 48, it debits one account, adds an invalid transfer 49, flushes dirty pages and exits with status 78 before credit or COMMIT. Windows, its filesystem cache and the driver stay running. Before reopening SQLite, record the changed database hash, journal extent and hash, and capture position. Neither application file crosses the supervisory channel. A source restart of the child must restore the exact committed bytes at 48 before transferring 49–64 normally, all on the same stream.
+
+| Observation | First run | Fresh repeat |
+| --- | ---: | ---: |
+| Acknowledged / confirmed before writer exit | 339 / 192 | 337 / 311 |
+| Interrupted prefix | 366 | 360 |
+| Acknowledged / confirmed by second exit | 528 / 292 | 529 / 427 |
+| Locked driver tail / distinct TRIM pages | 581 / 80 | 579 / 92 |
+| Outstanding at lock / final cursor | 364 / 662 | 234 / 672 |
+| Uncertain / total flushes | 4 / 169 | 3 / 170 |
+| Final snapshot reservation | 12.46 s | 12.47 s |
+| Final Pause | 73 ms | 60 ms |
+| Age of 64 at sender / receiver | 23.75 / 36.36 s | 20.55 / 29.24 s |
+
+The driver-free receiver reconstructed the dirty database and the 9,728-byte hot rollback journal from its own recorded prefix. The dirty database alone failed the transfer checks. SQLite recovered the exact original bytes, balances and integrity at 48 on a private copy with the journal. Both final images matched the locked volume, all 48 new committed images were observed at uncontested flushes and both databases excluded 65. New negative checks covered missing evidence, wrong cursors and chains, overlapping or undersized extents, stream substitution, altered bytes and journal truncation.
+
+In these two trials the receiver examined the interrupted prefix after the full stream arrived. Next, verify the rollback before restarting the source application and prove that paired Pause and Resume surround a single, unchanged cursor. No application exit proves power-loss recovery.
+
+After [0f12583](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0f1258393d45f6b932417aa12396f1b3eb681724), the isolated sender and receiver gained [grouped delivery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#grouped-delivery). Only the paired lab selects it. No live application job, UI or service uses the package. Keep the draft open and retain all existing replication and Pause semantics. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49191437558) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49191437563) passed on 0f12583. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49191437558/job/151327394865) ran all 86 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,622 top-level passes including seven paired cases and 15 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Grouped receipts across interruptions
+
+The [bounded group procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#grouped-delivery) preserves each record's bytes and checksum. One cumulative receipt covers up to 64 frames that fit an empty delivery ring and the encoded payload limit. A retry keeps the same boundary across new capture and peer restart. The sender checks Pause generation after network I/O. The receiver persists a group intent, checks every record and verifies the synced bytes and checkpoint before answering. The ordinary single-record path is unchanged.
+
+The driver-free guest passed all eight new package tests (55 passes including subtests), the new paired group protocol test and the original paired loopback. Coverage includes 24 journal write, sync or tear faults, eight abrupt process exits, a retained suffix change, byte limits and nonzero seed cursors. An intervening Pause/Resume invalidates an in-flight reply.
+
+| Trial | Admitted while writing | Confirmed / DB fragments | Outstanding at lock | Exchanges / last group repeated | End | Pause ms | Transfer 64 age at sender / receiver |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| PERSIST | 598 | 334 / 26 | 302 | 57 / 20 | 648 | 101 | 22.50 / 45.25 s |
+| PERSIST with disconnect | 588 | 339 / 27 | 289 | 55 / 20 | 642 | 76 | 27.66 / 37.71 s |
+| DELETE | 513 | 264 / 24 | 374 | 64 / 12 | 648 | 103 | 30.07 / 40.92 s |
+| PERSIST repeat | 591 | 441 / 35 | 190 | 57 / 20 | 642 | 76 | 21.34 / 31.75 s |
+| DELETE repeat | 515 | 208 / 19 | 411 | 63 / 12 | 631 | 17 | 22.67 / 34.60 s |
+
+In the disconnect trial, the receiver committed records 1–3 and dropped the connection before returning the receipt. The source admitted 41 additional records during the delay. A new authenticated connection repeated 1–3 after two seconds and obtained the same receipt. In every trial, a separate test withheld the last successful proof and required an identical repeat before either end paused. Both queues reopened with matching chains, generation 3 and no outstanding delivery. The receiver verified all 48 new committed database images at uncontested flushes, transfers 1–64, the correct journal state, exclusion of transfer 65 and the entire 224 MiB volume. The DELETE runs checked 80 and 60 distinct pages under lock.
+
+The first database receipt took 2.43–7.67 seconds. The independent writer took 32.52–38.82 seconds and the final snapshot reservation took 13.21–14.41 seconds. The longest sampled Pause here was 103.38 ms. Independent receiver age includes supervisory and verification overhead. Sequential receiver observations were 172–205 seconds. The load, record counts and timing varied. These runs establish neither a latency bound nor a guarantee of improved writer throughput.
+
+Next, interrupt an uncommitted debit, reconstruct its dirty pages and hot journal on the receiver and require independent SQLite rollback before considering the final state. Keep release and activation gates closed.
+
+After [9e59d36](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9e59d3673e33e053fb7cd0d27dbaf63b7541d043), the [deleted extent trials](CONTINUOUS_REPLICATION_VOLUME_LAB.md#deleted-extents-in-the-sqlite-trial) checked ordinary NTFS deletion and SQLite DELETE mode. Only the disposable source used the driver. Keep the receiver driver-free, the new engine inactive, #911 in draft and existing replication, Pause and Windows-first release rules unchanged. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49187659563) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49187659562) passed on 9e59d36. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49187659563/job/151315148905) ran all 86 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,622 top-level passes including seven paired cases and 15 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI. The Ubuntu UI 2/3 job passed on retry after HTTP 403 during package setup on the first attempt. No workflow changed.
+
+### Locked rereads after NTFS deletion
+
+The first diagnostic could not classify a 48-byte storage request because it required an additional buffer flag. For the documented buffered IOCTL, the revised observer reads the bounded system buffer of a kernel request below dispatch level. Two new trials in ordinary point mode reported action 1, flags 0x80000000, one range and 655,360 bytes after the four known files were removed. Both captures stopped. A later ordinary trial reported two ranges and the same byte total. It still stopped. A control number alone does not identify an action, and these later observations cannot retroactively classify the original failed trial.
+
+A separate opt-in starts strict and permits a bounded map only after a quiet baseline. Both controlled deletion trials independently computed all 80 pages from file extents before deletion. Both maps contained those 80 pages exactly. The last TRIM completed after 11 records. A locked flush ended both captures at 46. Reading every selected page and comparing the whole locked partition succeeded twice. Nothing in these tests relies on discarded regions returning zero.
+
+The signed module on the source was B46D946131BFAA1C01BA48C7E0EBFE1C95B6A7CF25B8A0F706F400B6EA422C05 (unsigned 0B4AE8C0381C2AC516E2CB7E233BBFFE50E4B27B6AFC071A0763672B5B2F40E3). It was present only in the selected stack under one-boot Driver Verifier. No additional trust or driver was installed on the receiver or DESKTOP.
+
+The initial test actor still expected a persistent journal in DELETE mode. Its owner exited with three acknowledged and ten observed records. The unpaused receiver had zero applied and no seal. TestUnsealedLedger refused it. Separate per-mode checks now require the correct sidecar state both during the snapshot and on independent restore.
+
+- With fresh evidence the source admitted 513 records while the application committed transfers 17–64 over 28.43 seconds. The receiver confirmed 51 records including four database fragments. The 563 driver records included 399 data fragments and 164 flushes, three disputed. Four TRIM requests submitted 132 pages, 74 distinct. The last completion was after 507. All selected pages were read back under lock. These bytes already matched the write-only replay, so this run did not demonstrate a device changing the discarded bytes. The source still appended and authenticated all 74 and the logical end at 638. The full locked image, transaction history, all 48 intermediate committed database images, balances, absent journal and exclusion of transfer 65 matched at the destination. Both sides reopened paused with the same digest.
+- The two writer reservations lasted 11.78 and 11.86 seconds. All nine VSS writers were stable at both checks. The sampled driver ring peaked at 47 and the delivery backlog at lock was 586. Pause took 134 ms. Transaction 64 was 154 seconds old at sender verification and 172 seconds old at the independent receiver check. An independent temporary-file test also used destination storage during the later catch-up interval.
+
+The second DELETE trial used a new seed and epoch. The initial and final reservations lasted 12.21 and 12.43 seconds. The writer committed 48 transfers in 28.61 seconds. Before writer exit 509 records had entered the source journal and 35 had reached the receiver, including three database fragments. The sampled ring peaked at 42. Four requests covered 124 page submissions, 84 distinct. Rereads again matched the original replay. A clean locked point at 560 followed 397 data fragments and 163 flushes including six disputed. The final chain ended at 645. All 48 database images and the full partition matched independently, with no journal or transfer 65. Pause took 16 ms. The backlog at lock was 609 and the last included transaction was 173 seconds old at the receiver check.
+
+After [e42dfad](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e42dfad5a86f6ba0b8a04b81403deb079b619ece), the private guests added an independent [SQLite workload and two snapshots](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sqlite-transaction-boundaries) to the live test. The engine remains inactive. Existing application jobs, services and Pause are unchanged. Keep driver installation and all driver tests in the disposable lab, the destination driver-free, #911 in draft and Windows first for any release. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49185078608) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49185078601) passed on e42dfad. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49185078608/job/151306941070) ran all 86 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,622 top-level passes including seven paired cases and 15 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### SQLite recovery under a competing writer
+
+A separate Windows process committed 16 transfers, held an immediate transaction and verified that a competing writer got SQLITE_BUSY. A scoped VSS snapshot supplied a database witness on the source only. The mounted seed had to match it. With the driver armed, the process committed transfers 17 through 64 and synced a separate history of transaction numbers, times and database hashes on the disposable OS disk. Capture ended with an exclusive volume lock, an uncontested flush and a complete partition comparison. After disarming, the writer took a second reservation at 64. The second snapshot had to match the locked database and rollback journal before the test could accept a result. Transfer 65 had to commit after release and be absent at the receiver.
+
+- In the first trial SQLite deleted rollback journals. The driver stopped at storage control 0x2d9404 with 173 records acknowledged and 184 observed. The control number alone cannot establish the requested action. The application continued through 64. The receiver had only 30 unpaused records at generation two. Independent checks rejected the incomplete prefix. No image was extracted and no recovery marker was issued.
+- A new seed and epoch used SQLite PERSIST and FULL synchronization during updates. The first 48 live commits took 32.15 seconds. The source admitted 596 records before writer exit. The receiver confirmed 38 during writing including three database fragments, the first after 9.61 seconds. The final 644 records included 432 data fragments and 212 flushes, five disputed. The sampled ring peaked at 53 of 256. There were 605 records outstanding at lock. The two reservations lasted 12.17 and 13.20 seconds. VSS reported nine stable writers and no writer errors at both checks. A withheld final proof was reproduced after reopen. Pausing both peers took 96 ms.
+- The driver-free destination reconstructed the locked 224 MiB partition, the database and its invalidated 12,824-byte rollback journal from the seed and its own received records. It matched all 48 committed database images at uncontested flushes. SQLite verified integrity, the epoch, both balances and every transfer amount through 64. The last included transaction was 182 seconds old at sender verification and 205 seconds old at the independent receiver check. Separate tests rejected changes in each of 50 history entries and all 28 journal header bytes.
+
+The snapshots bracketed capture. Neither the database copies nor a precomputed result were supplied to the receiver. The receiver got the writer history and marker only after both peers paused. This is a cooperative synthetic workload, with measurable lag. It does not establish arbitrary workload consistency, safe replay through a live snapshot transition, a continuously usable replica or a production recovery time.
+
+The repeat again reached 644 and matched all 48 committed images, the 12,824-byte journal and the full partition. It had six disputed flushes. While the writer ran for 32.75 seconds the source admitted 547 records and the receiver confirmed 34, including three database fragments. The sampled ring peaked at 86 and the backlog at lock was 609. The reservations lasted 11.98 and 13.00 seconds. Both sets of nine writers were stable without errors. Pause took 81 ms. The final transaction was 176 seconds old at sender verification and 189 seconds old at the receiver check. Both sides reopened paused with the same chain and no outstanding receipts.
+
+After [e2bc7d5](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e2bc7d5265a46036a33b23fa86ad133c11cfe4ba), the disposable pair tested [live delivery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#live-private-delivery) while the source writer was still running. The application, service, deployment and built-in Pause behavior are unchanged. Leave the new engine inactive. The destination holds a provisional journal only. It cannot infer a recovery point from a receipt or interrupted prefix. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49182236872) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49182236911) passed on e2bc7d5. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49182236872/job/151298331887) ran all 86 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,622 top-level passes including seven paired cases and 15 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Live delivery while the writer runs
+
+Only a compressed seed and its descriptor went to SIMM909-DST before the trial. The capture reader held the filter and source queues in its own process. A separate test sender used a pinned TLS connection on the private switch. The receiver had no final cursor, writer output or seal in advance. Acknowledged records had to include bytes in the fixture's allocation before the writer exited. The final marker travelled separately after both paused, the sender reopened and the missing receipt was recovered.
+
+- The first mixed writer ran for 16.87 seconds. The target confirmed 113 records during writing, including 40 file fragments. The first file confirmation took 355 ms. At the locked point 220 records remained outstanding. The recovered chain ended at 334. Both guests reopened paused. Independent replay matched the locked partition, final file and 107 of 108 ordered file states at uncontested flushes.
+- A delayed 4 KiB write invalidated a monitored seed. A separate check confirmed the original file, zero receipts and no journal or marker. Point mode now requires three quiet intervals before the two monitored reads. Any write during either monitored read still rejects the run.
+- On a fresh stream the receiver confirmed one file fragment by record two. The capture process closed its driver handle before writer exit. The filter had observed 25 records and the journal had admitted 22. The receiver remained paused at two. The writer completed correctly. The next reader verified loss and could neither read, mark nor seal. The destination independently rejected the prefix and its data tail.
+- In the next trial the receiver aborted its connection after committing record six and before sending its reply. During the interrupted request 36 more records entered the source journal. Two seconds later the sender retried on a fresh connection. The receiver returned the original proof. The final receipt was withheld separately. The paused sender and receiver reopened at 341 with the same chain, zero backlog, 108 observed states and the same 224 MiB image. The writer had finished before full catch-up. Source verification took 61.87 seconds from writer start, including intake and final replay. The paired Pause took 18.15 ms.
+
+- The repeat connection drop admitted 34 records while awaiting proof six. Both guests reopened paused at 340. The complete locked partition and 108 file states matched. Delivery verification took 68.40 seconds from writer start. Pause took 55.00 ms. The source journal had 309 outstanding records at lock, down from 316 in the first connection-loss trial.
+
+Across the three complete mixed runs the source admitted 296, 298 and 300 records before writer exit. The receiver confirmed 113, 24 and 30 by that time, including 40, 9 and 12 fixture fragments. These counts cover concurrent delivery, followed by catch-up after the workload stopped. No production throughput, latency, continuously mountable image or cutover guarantee follows. Each receiver checked the chain, the initial seed, the complete final image and multiple malformed records. The operator removed the temporary private rule and checked that no listener remained after every trial.
+
+After [836cc08](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/836cc080a8807b2db16dc72258c44c842e50e987), the approved guest work resumed on fresh disposable disks. The engine is inactive. Existing replication and Pause are unchanged. Keep the driver out of DESKTOP, runners, CI, the destination and releases. Keep [#911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) in draft and the Windows-first release sequence intact. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49176280475) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49176280470) passed at 836cc08. Windows CI ran all 86 ordinary replication tests without skips.
+
+### Recovery points after overlapping writes and flushes
+
+All four original disk hashes matched before both disposable Server 2025 guests on DESKTOP received new OS children and disposable disks. The destination retained Secure Boot and a RAW scratch disk. A restored source reused a PnP name at the original offset. The new source uses a 24 MiB offset and a fresh GPT ID. Setup refused two partial identities. The filter checks the GPT identity, start and length against the lower stack before accepting control requests. Only one of six volume stacks contained SimmVolLab.sys. The guest used targeted one-boot verification with flags 0x001209bb.
+
+The [point experiment](CONTINUOUS_REPLICATION_VOLUME_LAB.md#candidate-recovery-points) keeps flushes racing a write as diagnostic records. Neither arrival order proves a boundary. It requires a subsequent uncontested flush and refuses overlapping data ranges. An early locked RAW trial encountered stack flag 0x02. The revised RAW operation checks that exact combination and the NTFS operation rejects it. The original two arm modes are unchanged.
+
+- All 195 checks in the final 15 RAW rounds passed. They included 464 write-first and 480 flush-first collisions in 960 attempts, with 960 later clean points and local readback. All 480 disjoint pairs succeeded and all 480 overlapping pairs stopped capture across the strict and point tests. The earlier ten rounds covered write-first only.
+- The first mixed NTFS run stopped after 338 records. Its tail was a 4 KiB write. There was no seal and the next reader verified the lost epoch before reset. On the next fresh run NTFS added 32 records at lock time. An explicit volume flush while locked supplied record 343. Extended scans used a read-only duplicate. The independently reconstructed partition matched SHA-256 `864df898b6e3d6931b8892c1b51e9a30402c1ddcd2416bf35bd4ced309d89b18`. Three of 123 flushes were uncertain. The guest-only driver’s unsigned SHA-256 was `0868191992256f552c654d6beaecfb772ddfbcc191ed972c80400950db5b3893`.
+
+Six subsequent fresh mixed trials produced 2,028 records, with 1,787 acknowledged by the input journal before writer exit. The driver-free destination independently reconstructed all six locked 224 MiB images from the closed journals. The chains contained 1,296 data fragments and 732 flushes, including 13 disputed flushes. At clean flushes the replay observed 646 of 648 expected file states in order. Two trials each lacked an intermediate state at those boundaries. Every final file and full partition digest matched. These checks used offline transfer. They cannot establish transaction history, live recovery or application consistency.
+
+At [af4fc83](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/af4fc837505b11c9a059688fdbdabbeda29224e3), the guest-only prototype was unqualified. The source filter observed block writes and flushes. The journal and receiver also worked with a test writer and no driver. No live SIMM job uses the experiment. Existing replication and Pause are unchanged. The two guests were off on their verified original disks. See [rollback](#guest-rollback-on-december-13).
+
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49174500644) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49174500741) passed on af4fc83. [Windows source validation](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49174500644/job/151272813490) passed all 86 ordinary replication tests without skips and rebuilt the extracted archive.
+
+The four Windows application shards reported 1,613 top-level passes including seven paired cases and 14 Pause or rollback checks. Nine other cases skipped in those shards, including the [striped dynamic disk test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49174500644/job/151273531307) because the runner could not convert virtual disks to dynamic disks. None of the 42 guest-only tests ran in CI.
+
+### Next consistency check
+
+Choose a recovery point that can be checked independently. A volume filter can observe the bytes the filesystem submits. It cannot recover an overwritten value that never reached the volume. If a workload needs every application transaction, plan for its application log or a cooperating writer. Keep the existing snapshot and file methods available.
+
+| Question | Observed in the lab | Evidence still needed |
+| --- | --- | --- |
+| Can a separate writer generate reproducible changes? | The [SQLite trial](#sqlite-recovery-under-a-competing-writer) matched 48 database images and two independent snapshot witnesses. | More application types, workloads without a cooperating writer and longer runs with measured recovery times. |
+| Can the receiver trust an ambiguous prefix? | [Reader loss](#live-delivery-while-the-writer-runs) stopped delivery at two. The initial SQLite storage request blocked acceptance at 30. | Repeat both failures after cold restarts. Never infer completion order from request arrival. |
+| Can recovery preserve a final state? | [Ten checked replacements](#verified-replacement-after-loss) and one [later trial](#concurrent-ordinary-flushes) matched a full locked read. A separate run modified its old queue during inspection and was excluded. | A validated new recovery point while work continues, with proof of which transactions it contains. Each replacement begins a new stream. |
+
+For the next disposable trial, use fresh overlays, a new scratch identity and an independent transaction log outside the observed volume. Record a durable sequence before requesting a supported application freeze. While the application is frozen, record its last committed transaction and take a snapshot. Identify the first transaction after thaw. Check that the snapshot includes the former and excludes the latter. Test a write racing a flush and a lost final receipt separately. Recover in the driver-free guest and compare both application invariants and the full image after a restart. A missing committed transaction, uncertain boundary or failed writer must block acceptance. A separate full comparison remains mandatory for the experimental change map.
+
+Report the freeze interval, longest Pause wait, backlog, time since the last verified transaction and time to a checked recovery. The lab has no agreed production limits for these measurements. Do not use an ordinary Pause, a matching cursor, a clean CI run or an image hash alone to authorize a cutover.
+
+### Lab scope and setup
+
+On December 13, 2026 the owner [approved Windows volume driver development](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7676932287) following ffaf188. Only the disposable SIMM909-SRC and SIMM909-DST guests may install or exercise a driver. This experiment narrows attachment to one new 224 MiB volume on a 256 MiB scratch VHDX in SIMM909-SRC. Keep the other guest independent. Never enable test signing, install the driver or execute its tests on the host, CI, a runner or another machine. Leave the app, existing replication, Pause and release workflows alone.
+
+DESKTOP has WinDbg 1.2612.1001.0 and workspace-local WDK and SDK NuGet packages at 10.0.26100.6584. The [initial x64 KMDF 1.31 prototype](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2365d4366d2e7a4e13b904a9c53b1c6ea0344618) 2365d43 compiled with MSVC 14.44 and warnings as errors. [CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49142062878) and the handoff check passed. The exact volume identity is supplied at compile time. It starts disarmed. The kernel ring is volatile and a new instance requires a fresh baseline.
+
+Follow the [guest-only procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md). The first isolated trial is complete. [Concurrent ordinary flushes](#concurrent-ordinary-flushes) and [verified rollback](#guest-rollback-on-december-13) contain the first session’s results. Both guests returned to their powered-off state on their original disks. Use new disposable overlays and scratch disks for any future trial. Never reuse the former attachment identity.
+
+### First device checks
+
+Guest signing used a temporary nonexportable key, deleted after signing. Windows reported the signature valid and showed the filter only on X among six present volume stacks. The initial volume control path missed consumer cleanup. After the owner handle closed the window still reported active. A subsequent mount manager query caused an unrelated loss. The revised driver uses an admin-only control device with its own cleanup callback and exempts known read-only mount queries. The raw filesystem check now precedes opening the direct handle.
+
+One boot with standard Driver Verifier limited to SimmVolLab.sys reported flags 0x001209bb. The unsigned driver SHA-256 was 11842e002b506a31b82e8f3e96a7824d0aeaff1fb03b7f0435f13d2e285df356 and the Go test executable SHA-256 was 708930f4f69e49f24ff50ef18c6fce61d0876c4aa626f036dbecb1f2a4a1dc90. The seven tests passed once and then four more times on Server 2025 build 26100. Two tracked pool allocations peaked at 4,210,808 bytes. The module unloaded after removing the binding and restarting the scratch node.
+
+- Each trace checked six writes and six flushes across 17 records. The writer, replay and disk readback agreed. Duplicate receipts, truncated output, stale epochs, missing privilege and a second reader were checked.
+- Across five runs, 80 disjoint asynchronous pairs matched direct reads. All 80 ambiguous overlapping pairs invalidated the window. Each wrap test acknowledged 1,011 records from 785 writes. With one slot free, a two-slot request poisoned the window without publishing a prefix. Local writes and a new baseline still worked.
+- Closing the owner or exiting its process without cleanup invalidated the session. The next reader could only abandon the old window. No production listener, replication job or Pause behavior changed.
+
+The [control and raw I/O checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e6bc492a6e49169f156e965dbd417b81f50b36e8) e6bc492 passed all 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49144146949) and the handoff check. The filter did not attach automatically after reboot even with an unchanged per-device upper-filter entry. Deferring the guest integration registry checks until control open passed reader-exit, control and trace tests but did not resolve attachment.
+
+### Attachment during boot
+
+An instrumented guest-only build recorded stage 12 on boot. The expected computer name was available and the firmware description check failed. It succeeded after boot. The temporary build was removed. The new candidate checks computer name and PnP identity on attachment, then requires both firmware values and the Hyper-V guest and host names on every reader open. Its unsigned SHA-256 is e7794389b03dcd6d5213dd0f4d297c78ca37af12baa1eb2d07ff9017d3d2ba8a. The driver was signed and staged in the source overlay with targeted one-boot verification. DESKTOP memory fell below the lab startup threshold after shutdown. Both test guests were off at this checkpoint. No workload was stopped to make room.
+
+The [startup change](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2e189e2587e94ec4650e532101cd07ac092e9632) 2e189e2 passed 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49146156935) and the handoff check. CI does not install this driver or run its tests. The [sealed source and receiver trials](CONTINUOUS_REPLICATION_VOLUME_LAB.md#paused-capture-and-independent-replay) and separate NTFS writer were compiled for Windows amd64. Layout, baseline, release notes, renderer, ten layout and sharding tests and whitespace passed. Windows application dependency checks excluded both experimental packages with no tags and with both guest tags. The [cold boot](#cold-boot-and-live-capture-on-server-2025), [private replay](#grouped-capture-and-private-replay) and [NTFS](#ntfs-baseline-and-independent-replay) results follow separately.
+
+After [b234520](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b234520fd800ee33720600310e480c6027d1857c), the [live intake and pressure checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#live-intake-and-journal-pressure) compile with the same guest tags. TestCaptureWhileWriting uses an independent paced writer and requires a complete ordered chain beyond a ring wrap. TestCapturePressure checks an unread head under journal pressure, continued local writes and refusal to publish a valid but incomplete journal prefix. Run both on RAW before formatting. The Windows and Linux app dependency checks passed. No guest claim is based on host compilation. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49148252139) for b234520 and its handoff check passed.
+
+### Cold boot and live capture on Server 2025
+
+The [live intake checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/5c5082658bffe1bd0734907ba67f28003027d633) 5c50826 passed all 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49150077502) and the handoff check. The first Linux Chromium shard initially failed a narrow-column assertion. A failed-job retry passed on the same commit without changing UI code or assertions.
+
+When memory recovered, SIMM909-SRC booted with the signed candidate already running. No manual node restart was needed for cold attachment. The guest signature was valid and exactly one of six volume stacks contained SimmVolLab. Driver Verifier confirmed the selected module with flags 0x001209bb. It tracked two pool allocations totaling 4,210,808 bytes.
+
+The nine RAW cases passed once. Repetition exposed a zero-byte count on a 256 KiB asynchronous read despite success. An explicit wait alone still produced pending completion status on iteration 45. Go 1.20.14 compiler diagnostics showed the completion structures could be on a movable goroutine stack. The revised guest reader constructs each packet on the heap out of line, waits on its own manual-reset event, retrieves a separate completion count and keeps the request and buffer alive through the wait. No driver code changed for this fix.
+
+The diagnostic compilation confirmed heap placement. Its test executable SHA-256 was be71bf779990d0e3d40468605e8bd969d37d7abf1d42878d9fbcdccec85ea6ad. The corrected reader passed 100 consecutive concurrency runs and all nine cases ten times. All 1,760 disjoint pairs replayed exactly and 1,760 ambiguous overlaps invalidated capture. A 1 MiB transfer published 64 slots. Each 2 MiB transfer completed locally with a size gap and no partial publication. A full input journal refused record 2 before invoking the callback. After the kernel ring filled, the local write still succeeded. The paused prefix reopened at 1 of 257 and the sender refused both missing and prefix-only seals.
+
+A live timed run committed all 240 writes and 60 flushes while delivery remained paused. The writer never waited on the journal. Only 100 admissions completed before it finished. The largest sampled backlog reached 199 of 256 slots and total intake took 73.334 seconds. The independent chain and direct readback matched. This result leaves little room for a sustained writer on this storage. Measure grouped admission against the same trace before drawing performance conclusions.
+
+A separate run captured 48 writes and 12 flushes in 0.733 seconds. Committing individually took another 18.908 seconds. The source reopened paused at 60 and published a seal. Its chain was ba07b27a4a1e76ba21934dc46bdb395c5dd3fc430195efeb0726f4b467d4de57. The volume window SHA-256 was e2093632deea766fe11c4f538ef0b3e77ae8d13f5768851fb13834d66080771e. Four synthetic files were exported through PowerShell Direct with matching hashes.
+
+The normal Go build (SHA-256 6235e1872b1bff560635c1b4aac5f3c4486f3e0e0804ddc621d851c95108c09b) passed another 130 concurrency runs under the same verifier settings. All 2,080 disjoint pairs replayed correctly and all 2,080 ambiguous overlaps reported loss. After rechecking the selected guest, scratch, process and outstanding command, the operator interrupted power to the disposable source alone at epoch 7784. Windows reported a new boot and the driver attached to the same one of six volumes. The independent executable and receipt file survived intact. The flushed block matched. The new instance started disarmed at epoch zero and refused the previous receipt even when presented with the current epoch and sequence. All four sealed trial files were byte-identical by SHA-256 after the power cut. One-boot verification ended as expected.
+
+### Grouped capture and private replay
+
+After [f7a9151](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f7a915135bc0e75cffd40bd0019cc2f2c0807353), the driver gained bounded look-ahead for the current owner. The [group read procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#bounded-group-reads) keeps kernel and journal capacity independent. The owner can inspect at most 64 contiguous, ready records. The journal commits the group before any member can be acknowledged by the test reader. Driver receipts and receiver proofs still advance per record. Reader exit between two peeks and durable admission invalidates the window.
+
+The unsigned driver SHA-256 was c0c8e1b919bdd1e8c64a46f9a0b302fbe8b232273a13d42ab355d33ab8bab790. The capture and independent decoder executable was f6821b106d2a404cb2182bf8434a45bd5781509f08b1ad9de4488cd0d4e9e177. The double-tagged paired executable was b1be3c8519d5f263780bcb5565249edf8caf94387a55fb4aa262873974952f30. Both guests ran Server 2025 build 26100. Only the source scratch node had a filter. The receiver kept Secure Boot on and its new 256 MiB disk RAW. None of four destination volume stacks contained the driver.
+
+The first input journal survived the supervised power cut. The second used a single 60-record group. The destination verified four copied artifacts per trial. Its separate decoder rejected edits to the seed, seal, independent head, journal page and payload in each trial. It replayed both traces into file-only targets and reopened each paused at 60. Full readback of each 16 KiB data window matched the source SHA-256 e2093632deea766fe11c4f538ef0b3e77ae8d13f5768851fb13834d66080771e.
+
+Pinned TLS over the private switch delivered both traces from the source journals. Each started paused and resumed on the destination first. The sender discarded the first valid proof, reopened its journal at zero confirmed and repeated the same record. Each receiver returned the identical proof without applying the change twice. Both sides reopened paused at generation 3 with 60 records confirmed from 61 attempts. The listener and guest firewall rule were gone after each run.
+
+| Input | Ordered chain | Offline replay | Source process | Destination process |
+| --- | --- | ---: | ---: | ---: |
+| Individual | ba07b27a4a1e76ba21934dc46bdb395c5dd3fc430195efeb0726f4b467d4de57 | 9.87 s | 12.872 s | 13.923 s |
+| Grouped | 1776a207dfc96de666fea43d1da94e3d5b5b9e6339ffcec37a0ac962341251a8 | 6.61 s | 13.880 s | 13.956 s |
+
+The chains include different trial IDs. The two data images were identical. These elapsed times include setup and reopen. The paired replay tests cover sealed data and a test-only flush trailer. They do not stream an open volume or establish durable hardware ordering.
+
+### Matched driver intake trials
+
+After shutting down the destination, the grouped driver attached automatically on a clean boot. Driver Verifier confirmed SimmVolLab.sys alone with flags 0x001209bb. All ten RAW and reader tests passed ten times. Of 160 overlapping pairs, 159 ambiguities invalidated capture and one pair completed serially with correct readback. All 160 disjoint pairs matched. Another 100 runs each of the concurrency and bounded read tests passed. All 1,600 additional disjoint pairs matched and 1,600 conflicting pairs reported loss. An input journal with space for either member of a pair but insufficient space for both rejected the group before the callback. Neither slot changed. Reader exit invalidated the window.
+
+The comparison used the same source boot, signed module, storage, journal sizes and test executable, in individual, grouped, grouped, individual order. Each run used a new trial ID. For an already sealed window of 48 writes and 12 flushes, the 60 individual commits took 15.718 and 15.343 seconds. Each grouped run committed all 60 in one operation, taking 0.222 and 0.203 seconds. The independently read data matched in all four.
+
+For live capture a writer issued 240 writes at 125 ms intervals with one flush per four writes. The reader took only completed records, without waiting to build larger groups. Delivery remained paused. Each run committed 300 records, matched the independent chain for its epoch and reproduced the same 16 KiB image SHA-256 7ecd092930fef6cdfb1e499710431dde440055dc149de18585066d3bf75edd47.
+
+| Intake | Commits | Largest group | Records acknowledged before writer exit | Largest sampled backlog of 256 | Total seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Individual | 300 | 1 | 83 | 216 | 85.276 |
+| Grouped | 163 | 4 | 296 | 4 | 30.364 |
+| Grouped | 116 | 5 | 295 | 5 | 30.370 |
+| Individual | 300 | 1 | 103 | 196 | 72.204 |
+
+These are two trials per mode on shared lab storage. Sampling can miss short peaks. The workload is deliberately paced. No claim about production throughput, lossless outage duration, Pause latency or recovery objectives follows from it.
+
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49162027218) and the handoff check passed on f7a9151. After all RAW tests, the lab operator verified the host and guest scratch identities and formatted only that partition as NTFS with 4 KiB clusters. The first locked baseline stopped 4,096 bytes short of the 224 MiB partition before arming the driver. The filesystem reported 234,876,928 bytes. The remedy and the limits of the mounted baseline follow.
+
+### NTFS baseline and independent replay
+
+After [036e800](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/036e8009b1bd304ef3c2195f51bac9095534a99c), the [NTFS procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#ntfs-file-and-mapped-writes) used read-only access to verify the complete partition, including the last 4,096 bytes. The locked preflight and mounted seed differed. Opening NTFS also triggered private controls. The observer now recognizes only three additional documented operations that leave volume contents unchanged. For a control-related gap, the owner can inspect up to sixteen distinct control codes. No control buffers are returned.
+
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49163818925) and the handoff check passed on 036e800. The source guest loaded the filter on one of six volumes with targeted Driver Verifier flags 0x001209bb. Two tracked allocations peaked at 4,210,880 bytes. SHA-256 values for this run follow.
+
+| Input | SHA-256 |
+| --- | --- |
+| Unsigned x64 driver | c906402c85ec0476fc20f7dc67eadcbf1d6f38ee5d5901a60162b427a6d19ee1 |
+| Signed copy in the source guest | 935b1e5de099b1c8ac2ec8f615c74718a130dc1b17f8074cff3a36dd03c6ccd4 |
+| Independent x64 writer | e596ff179397ddc58a84c182adccf16b564488e51d44e77141b69e4a05ea79ae |
+| Initial capture executable | e69eb4fe903cbb16ea13d53a94f3166952a5edc3755081f2ab02fab593d7d253 |
+| Remount tests and destination decoder | 0c8c53e8541daf40eb92c189c932eeb3776015b6912893fc6220a6565a3283da |
+
+TestNTFSRemountGap deliberately armed before unlocking. All three trials encountered 0x2d1190 first and then observed 0x66001b, 0x700f8 and 0x70214. The local file matched after all six writes. Each window stayed unusable, including after owner exit. A second reader could neither retrieve the list nor take over the window. Ten repeats each of the control, handle close and reader process exit tests passed.
+
+The positive trial discards the locked preflight and primes the reopened volume. The driver must cover two identical full reads with no observed writes before the independent writer may start. One repeat detected a 4 KiB paging write at offset 75,927,552 during this check. It stopped before the writer and published nothing. The operator recorded the failure, restarted only the scratch node and rechecked the single binding. Two fresh rounds then passed in all three modes. Never accept a moving baseline.
+
+Each mode passed three in-memory replays and one [sealed input journal trial](CONTINUOUS_REPLICATION_VOLUME_LAB.md#full-partition-replay). The table covers the three sealed trials. The source compared every partition byte under the final lock, reopened the test file and reopened the source journal paused. Four synthetic files per trial crossed PowerShell Direct with matching hashes. The destination had no driver on any of its four volumes. Its independent decoder rejected an altered payload for each trial, applied the changes to an ordinary temporary file and reopened exactly 234,881,024 bytes with the matching source digest.
+
+| Mode | Data records | Paging records | Payload bytes | Flushes | Writer states at flush | Reopened partition SHA-256 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Cached | 35 | 28 | 217,088 | 16 | 6/6 | 356beca94dcdbc96b1b9efab313f6cf46633de8b222d005067ad207b131d1d9f |
+| Memory mapped | 27 | 20 | 180,224 | 16 | 6/6 | a2818ba6dfadd38b65351b04608a820e05eaf8560928c7bd9836d50da253b5b5 |
+| Same-offset overwrite | 35 | 28 | 217,088 | 16 | 6/6 | fcc2d53c95b7bf0889a91058187de07184f418961982069b050c6e0cce91b27b |
+
+None of the six transient versions in any successful overwrite trial appeared in volume replay. The observed flush states and final bytes provide no guarantee of every application write. Both earlier 60-record RAW trials also passed again after sharing the journal decoder. Tagged Windows vet, compile-only builds, Windows and Linux application dependency exclusions, layout, baseline, release notes, renderer, ten Python tests and whitespace passed.
+
+### Mixed NTFS workload across a ring wrap
+
+After [3312cf7](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3312cf7103801271c3a2821512c20f68b8df11d3), the [mixed test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#live-ntfs-intake) added an independent 108-change workload with 36 changes per write path and one flush per change. The reader consumes while the process runs. It rechecks each contiguous group at admission, validates storage fragments across groups and acknowledges each record only after the group commits. Delivery stays paused. All six trials used targeted one-boot Driver Verifier. The first two used the earlier observer. The remaining four used an added diagnostic for the conflicting requests. No ordering check was relaxed. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49165635888) and the handoff check passed on 3312cf7.
+
+**One of six mixed NTFS captures passed.** These are development trials across reader revisions. They demonstrate a repeatable ordering problem and do not estimate a production success rate. Five failed trials had no seal. Each new run used a new volume baseline.
+
+| Trial | Last driver receipt | Driver tail | Input journal | Result |
+| ---: | ---: | ---: | --- | --- |
+| 1 | 106 | 115 | 110 verified | Flush during unfinished I/O |
+| 2 | 230 | 237 | 232 verified | Paging write during unfinished I/O |
+| 3 | 8 | 15 | Interrupted group, zero head | Paging write during an unfinished flush |
+| 4 | 337 | 337 | 337 verified | Complete source and independent replay |
+| 5 | 234 | 243 | 238 verified | Paging write during an unfinished flush |
+| 6 | 272 | 275 | 272 verified | Paging write during an unfinished flush |
+
+The first two runs cancelled the fixture process on test failure. They establish no final writer result. Starting with trial 3 the reader waits for the independent writer under its own deadline, even after capture fails. All three later failed trials reproduced the writer's final local file. Operations on a lost window were refused. Detail 0x00010e11 in each case identified one unfinished flush when a paging write arrived. The third trial interrupted a group while its contents were being rechecked. The independent decoder and OpenBufferedSource on a copy both refused the zero head. The revised callback returns an I/O error to CaptureBatch so it can record reconciliation before stopping.
+
+In trial 4, 298 records were acknowledged before the writer exited. Live intake took 23.260 s. The 85 commits covered 216 data records, 209 of them paging writes, and 121 flushes. Payload totaled 1,028,096 bytes. The largest group and sampled backlog were each 36. The 256-slot driver ring wrapped. The full ordered chain was f3253dc1a1c457d08cd742d6bbb4518efa8d3293989d10bffafc8c23cf1d2052. The locked source and the destination's reopened 224 MiB temporary file matched SHA-256 b02535d6ab2e2ea5379ef8476e6fd6a0e992cfcf174b163a3def4e13859d9900. Both readers matched 108 of 108 file states at flushes. No intermediate overwrite was observed. The independent decoder also rejected seven invalid inputs per trial for this run and the three earlier short images.
+
+A separate short run detected different bytes in the two monitored reads. Disarmed preflight now takes bounded samples until two adjacent reads agree. All samples are discarded. There is still exactly one attempt at two identical, monitored reads. All three short modes then passed with the revised reader, including the reopened journal check. The control, handle and process exit cases passed ten times each. Tagged Windows vet, builds, application dependency exclusions, layout, baseline, release notes, renderer, ten Python tests and whitespace passed.
+
+The unsigned diagnostic driver SHA-256 was 05be2624f94c000cec383f7e0a4ba5bf7eacff5496680b69e1c085490f9033c6. Only the source scratch volume used the guest-signed module 174e2099f02a20c8db58d3e3f22ec46fa0b5ef654f2fee7400ee79d13a3e2a8d. The writer was acf904fd15d5d29a34525f2d362350db2f479c7eb1377e9d814531cb633808b1. Trial 4 used reader 1daf56abd1e32a522324e9cdef83f255d41c47d2996648a0ed545a90e7ddc504. The last two trials used ecd811dabc6fe91af5cf69de1899d3f2f4ac10987882bfcc83a21b89f4a1c6d1.
+
+### Private NTFS delivery from sealed journals
+
+After [bfe5ff3](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bfe5ff3372542352fb6efe83f04c6e4a284ace6a), [private NTFS delivery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#paired-ntfs-delivery) used the existing test transport and the real buffered source and target journals. All four inputs had already passed the complete locked partition comparison. Only a compressed starting baseline and a seal were staged in each destination input directory. No source record file was used by the network receiver. PowerShell Direct verified the hashes. The seed confirmation and changes used pinned TLS over the isolated private switch. The source worked on a copy of its paused queues. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49167423496) and the handoff check passed on bfe5ff3. The Linux Chromium assertion for Revert choices failed initially and passed unchanged on a failed-job retry.
+
+The first paused drain sent nothing. The receiver resumed first. Each sender discarded the first proof and reopened at zero confirmed. The receiver returned an identical proof on the retry. Both ends reopened paused at generation 3. Independently reading the receiver's own closed target journal verified the complete chain and each state below. The decoder rejected header edits, first and last history edits and truncation. The resulting file was exactly 234,881,024 bytes in all four trials. No volume was attached to it.
+
+| Mode | Confirmed / attempts | Flushes | File states | Reopened partition SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Cached | 55 / 56 | 17 | 6/6 | f3161e7c55f1ea272d6171bbb891deb622aca5f2569f487212e05bdd35f52bb8 |
+| Memory mapped | 44 / 45 | 17 | 6/6 | 79343e709780f7afae0cf3333a222f7c756339c8ed701b264cc0774b642eded7 |
+| Same-offset overwrite | 51 / 52 | 16 | 6/6 | e20de7efa4c4f2a2bd644ff098f084aca1dc1da4b6dbebb22f6feedf24df0d72 |
+| Mixed trial 4 | 337 / 338 | 121 | 108/108 | b02535d6ab2e2ea5379ef8476e6fd6a0e992cfcf174b163a3def4e13859d9900 |
+
+The paired test executable SHA-256 was 03a29bc9df8c9de87e3308e26739d7bc55bb0e708f26d056a15331e0c469202a. The independent reader was f5215e7956f109cb52eaf08ee893ecfddc0457826a43a2b20a8cc992d423e212. The earlier RAW paired path also confirmed 60 records in 61 attempts with the expected SHA-256. All five temporary rules and listeners were gone after their runs. Four prior offline NTFS images and two prior RAW inputs passed again. Two concurrent PowerShell Direct session opens failed. Serial retries succeeded without a configuration change. Use one management session per guest at a time.
+
+Both tagged Windows test builds and vet passed. The app dependency checks still excluded both experimental packages on Windows and Linux. Layout, baseline, renderer, release notes, ten Python tests and whitespace passed. No app route, package, queue limit or Pause behavior changed. These results qualify only the specific sealed transfers. They do not resolve live capture conflicts. Never deliver the failed epoch or represent a replacement as recovery of missing intermediate writes.
+
+### Verified replacement after loss
+
+After [f8e3e2c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f8e3e2c10325c4006ac32fdfe8f5e0d30d2adfc6), [recovery tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#replacement-after-a-capture-gap) on the Server 2025 pair used one 224 MiB NTFS partition. A handoff to the new epoch was never automatic. This experiment leaves the old journal unpublished and both new sides paused at zero. A fresh proof cannot advance the old stream or bypass Pause. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49170619568) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49170619567) passed on f8e3e2c.
+
+The KMDF observer now counts write attempts and marks 4 KiB ranges from Arm through a full ring or concurrent I/O gap. The 7,168-byte bitmap includes acknowledged changes and local file writes made after the loss. Only the same reader may sample it with no I/O pending. A later remount or loss of the owner invalidated a previously readable map. Two saturation trials on consecutive epochs retained only the new file's page. All of these tests used 273 synchronous unbuffered writes per burst and verified local readback. The first failure remained visible after invalidation. A remount with no previous gap refused map access too.
+
+For each trial the source journaled a marker before the gap and flushed a second one afterward. The independent mixed writer still finished all 108 changes. With the source exclusively locked, the reader patched a copy of the original image from the indicated pages. It independently compared every byte against a full read and verified a second identical counter and bitmap. The destination received the old compressed image, count and bitmap, pages and a separate manifest by PowerShell Direct. Its independent page scan and reopened file matched the entire source. No receiver mounted an image or wrote a disk device.
+
+| Trigger | Driver acknowledged / tail | Attempted writes | Pages reread | Rebuilt SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Stopped reader, conflict | 4 / 176 | 213 | 49 | a829a2cfc29ba1abd7db8b6d092adf019f0c0cd64e4f1610c8c5a228f5018fda |
+| Stopped reader, full | 4 / 260 | 213 | 49 | 6a11edfd07534de3937d65ee2fc6eb23e58900a83fc71cbde1222c18733db462 |
+| Forced full | 3 / 259 | 489 | 53 | da6891c13071f5777b563e644837ad3c65e546ea0cfeadb4601dcb81a5ca7b72 |
+| Forced full | 3 / 259 | 487 | 53 | 38aa1d4998c50ea4c12545296394f3767a6eeb6ef9cd0bfda54345c1fa67bf77 |
+| Stopped reader, conflict | 6 / 213 | 215 | 52 | b8fd85c217af1373de6a7458a02cc8852eede6653e756903f64b374237c894f4 |
+| Forced full | 4 / 260 | 487 | 51 | e357aa7444860c7b3705961208bc58fc93748fdba4f53ecb2575b39730e047bb |
+| Live conflict during admission | 72 / 76 | 215 | 53 | 1a99b1bc9bcf23a3bea4fc5591722b8d7314422919b7bdc360591bcc821b688d |
+| Forced full during admission | 3 / 259 | 489 | 49 | 282391e95f653e5bb08fe0464b45fe3db68f39f1f6e4c38ac38456157e519591 |
+| Forced full, checked on copies | 3 / 259 | 486 | 53 | 066c12c9508ae59c4ea94a75e129cc6871e1536dc994b332a8f2762e11f4e3fc |
+| Live conflict after wrap | 263 / 269 | 216 | 51 | 4be9ff05c88d2e754522eb549e43b46e38b33575af836f3989c7abe4d9ef6868 |
+
+The first three trials rejected seven altered inputs each. The fourth added an eighth case with a correct checksum and a reused epoch. Substituting one old 4 KiB marker page in a separate receiving journal required reconciliation and withheld a seed receipt. From trial five this also had to hold after reopening. The two interrupted admissions left a zero head. Neither the independent decoder nor an ordinary journal reopen on a copy could resume them. The first live case had committed six records before the writer started and 72 by the conflict. Its original three journal files were byte-identical after the separate receipt came back.
+
+One further live trial reached 281 driver receipts, tail 287 and 283 journaled records. A flush collided with an unfinished flush. Both full hashes matched, but the old journal comparison failed. The test had invoked ordinary recovery on the original files. Reopen legitimately recorded the deferred boundary of 283 in the paused queue. Its digest matched the captured head, with zero queued or confirmed records. Exclude this trial. The revised checks reopen only disposable copies of abandoned journals. Both reruns compared the three originals successfully. In the live rerun a paging write arrived during an unfinished flush after ring wrap. The journal held 266 records, three beyond the driver's last receipt. The driver made no subsequent record available. The rebuilt partition matched despite the interruption.
+
+The strict path remains separate. In a later live trial an incoming flush raced a paging write (0x11d02). At 122 receipts and tail 126, 124 records were independently readable. No seal or delivery was permitted and the local writer's final bytes matched. Another strict trial stopped at 244 receipts and tail 247 on two concurrent flushes (0x10e02). It verified the 244-record prefix and local file and refused publication. These two additional failures are separate from the original one success in six mixed trials. A fresh cached capture on the revised reader reproduced 51 records, 16 flushes, six file states and the full SHA-256 a79158aa626601e8c842dcbf455f59e25a5f84ff089fd41f36eab5329f40f96c on the driver-free receiver. The short cached, mapped and overwrite runs each matched all six flushed states. Three changing baselines caused early stops before the overwrite, live recovery and forced saturation writers. Each left the fixture unchanged with zero acknowledgments, no journal or seal and no map access. In two cases a 4 KiB paging write was seen at offset 75,927,552 after one quiet interval. Disarmed preflight now requires two consecutive quiet intervals and the monitored reads must still pass on the first attempt. Subsequent trials used new IDs and new baselines.
+
+The x64 driver was 0b5459e46dc0fed34bbcd565c5ed3634a74a56c29894a986f96cc643b10b4ae7 before guest signing and 0764982469c3558bf1957897e91968cd85957b7a3e23caff7f077d7535287d61 in the source guest. The last reader was ae840dc5f77ab1abf0fc01d82034c048c23a8e9374a10157ed10435cfabd792f. With targeted one-boot verification at 0x001209bb, two pool allocations peaked at 4,218,064 bytes. Attachment was one of six volumes at source and zero of four at destination. The three reader lifecycle cases passed ten times each. Tagged builds, vet, Windows and Linux dependency exclusions, layout, baseline, renderer, release notes, ten Python tests and whitespace passed.
+
+This does not qualify ordered capture. Full comparisons and starting images remain necessary and the bitmap cannot recover intermediate versions. No live handover, automatic recovery, application-consistent snapshot, production storage or real target volume has been qualified. Keep the app and Pause unchanged.
+
+### Concurrent ordinary flushes
+
+After [5db78d4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/5db78d457d138478deaa12c72165774998ac77bd), the [separate experiment](CONTINUOUS_REPLICATION_VOLUME_LAB.md#concurrent-ordinary-flushes) retains every flush and never admits a write past an unfinished flush. A second ordinary flush can refer to the same volume bytes if the observer has admitted no intervening write. Only the new opt-in mode permits this. It requires a normal flush with no extra stack flags or paging I/O. The driver checks all unfinished slots and validates every completion. The ordinary Arm behavior is unchanged. The final seal counts flushes admitted while other flushes were unfinished. This is not a measurement of controller persistence. Tagged compilation and vet, Windows and Linux app dependency checks, layout, baseline, renderer, release notes, 13 Python tests and whitespace checks passed. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49172742020) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49172742019) passed on 5db78d4.
+
+An eight-handle trial completed all 96 file flush calls in each mode. Strict capture stopped at the second overlapping request with loss 3 and detail 0x10e02. The other mode retained 127 records including 106 volume flushes, 83 admitted concurrently. The complete replay matched SHA-256 fc5bc7b00563623a1fe24ea3ed1720a3226e7961e25c83d12bceacd41f0012c4. Both local files remained unchanged. In the separate 108-change mixed workload a paging write overlapped a flush (0x10e11). The opt-in observer stopped at 54 receipts with tail 57. The 54-record prefix and writer's final local file verified. There was no seal.
+
+The following short trials added the 96 file calls after each independent writer. Each image passed a separate offline reconstruction and a pinned TLS transfer using only a staged seed and seal on the receiver. After losing the first receipt each sender reopened at zero confirmed and retried. The receiver acknowledged the retry without duplicating the first record. Both sides reopened paused at generation 3. Independent replay of the target journal matched all six flushed file states and all 234,881,024 bytes per trial.
+
+| Writer | Admitted overlaps | Volume flushes | Confirmed / attempts | Reopened SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Cached | 82 | 112 | 147 / 148 | a66f9b6de3a0e900ad40c30b1aaac0ca70c4f52a7a4c55e216457886470a8ff1 |
+| Mapped | 83 | 112 | 139 / 140 | 4d3f5b42e1464bf8a5e2573114199e44c259d77317b69e2182278d0d45c93c54 |
+| Overwrite | 78 | 112 | 147 / 148 | cf499e7eaf56e12a79e0abc7414449426646c0106fef0cc3b6ce4078ebc23a86 |
+
+Each destination replay saw 97 adjacent flush pairs. The seal identifies which arm was used and the observed overlap count. Each offline reader rejected nine invalid inputs, including two properly checksummed but inconsistent counts. The receiver journal reader rejected four alterations in each run. There were 433 confirmations from 436 attempts. All three temporary rules and listeners were gone after use. As before, none of the six transient versions in the overwrite run was observed.
+
+The unsigned driver was 04a40a5f02473131f35704f2772ee2f542db0fb7fdea20b044080fe6ac7114f3. The guest-signed copy was ca21ecca9b6d9704422e62049d4a4a51e3e7c83aac78c7533764353aa215b37a. The paired test executable was 13fc39da887d01c021e5d3a4ec65ff179ddcf283f8375159945b7931786f4efe. The cached and mapped runs used reader 0de33fa51c3990426594e2aa8798c57b317f2d2840c097702269da40d9e844a1. The overwrite reader was 03c889ef4ad27ba82744e34e3e006fb9515acecae4e8d5d4bc656c27de19a061.
+
+The opt-in recovery test started with three journaled records. It reached 279 receipts with tail 281 when a paging write arrived during a flush. It counted 213 attempted writes, reread 49 pages (200,704 bytes) and compared the resulting image with a separate complete locked read. The driver-free receiver rebuilt SHA-256 99267e24a8dd8af5d8413959ae8f8645dd11c723d1ebbecb7b89041d3d4388f4. The incomplete target still refused a receipt after reopen. The replacement proof could neither advance the old stream nor bypass Pause. The original journal was byte-identical at 279.
+
+The source reported one matching volume stack out of six under targeted one-boot Driver Verifier with flags 0x001209bb. The two pool allocations peaked at 4,218,080 bytes. Ten repetitions each of the control, owner close and reader exit cases passed. The destination had zero matches among four volumes.
+
+Both disposable guests shut down normally. They then started one at a time. The driver-free destination booted at 22:21:48 UTC on December 13. The source was off. TestReceivedNTFS independently replayed all seven actual target journals including the four older seals, with 920 records, 144 flushed states and seven exact 224 MiB hashes. TestPausedRebuiltTarget reverified five replacement seeds and kept them paused at zero. No source records or seeds were retransmitted.
+
+The destination was off when the source booted at 22:25:03 UTC. The signed driver was attached to the single expected scratch volume and started disarmed at epoch zero with no pending requests, entries or receipts. TestDeliveredNTFS reopened copies of all seven sender queues at generation 3. All matched their sealed chain and the receiver position with zero pending, deferred or undelivered data and no attempted delivery. The five returned replacement proofs were still refused for their old streams and blocked by Pause on the new ones. Original journals were unchanged at 72, 3, 3, 266 and 279. The first two interrupted admissions remained unusable. The post-restart reader SHA-256 was b12743675c8c59e6210f9b1a3d785e32cfdcdf1ec4abc4821b59d8e90cc45862.
+
+After the normal source boot, strict mode again rejected a second outstanding flush. The opt-in check observed 84 overlapping ordinary flushes among 106 volume flushes. All 127 records replayed to SHA-256 b79c7296655a2ea6df654658f8d8003999327aa5a29b075ab4222d507bbf795b. Both sets of 96 local calls completed.
+
+Eight Go package listings checked both Windows and Linux amd64 with neither build tag, either one or both. Only Windows with simm_volume_lab included the volume lab. Only Windows with both tags selected the paired test. The layout guard reads names and source headers only. It rejected synthetic examples of untagged tests, generated attachment identities, driver binaries, certificates and disk images. The layout check and its eight tests also passed in a Git archive of the staged lab and required application paths without checkout metadata.
+
+### Guest rollback on December 13
+
+The one-boot verifier selection expired on restart. The source guest reported no active verified drivers and no configured flags. Detach removed only the scratch-volume binding. The device restarted, the stopped service and installed image were removed, its temporary trust entry was deleted and no test certificate remained in the guest stores. The final stack count was zero of six. Test signing was set back to No in the disposable source. Both guests had zero recorded bugcheck events and no minidumps in the final sessions.
+
+The DESKTOP audit at 22:32 UTC found both disposable guests off with automatic start disabled, Secure Boot enabled, two vCPUs and 2 GiB startup memory apiece. Each retained one adapter on SIMM909-Private with no installation media or checkpoints. All four original VHDX identifiers, paths and SHA-256 values matched their pre-test records. Only then were the detached OS children and scratch VHDX files discarded. BUILDVM01 was still running with 24 GiB and eight vCPUs. No host driver registration or active driver image was present. The pinned tools and private test logs remain outside the repository.
+
+The new engine remains inactive. These trials do not recover unobserved writes between flushes or prove an application-consistent boundary. Keep production jobs, Pause, release files and the draft state unchanged. Further work should distinguish a validated point-in-time copy from a requirement to recover every intermediate change. Test a documented consistency boundary with an independent writer before considering any integration. Use fresh isolated overlays and new scratch identities for any driver work. The lab certificate is unsuitable for distribution. Plan [Windows Server driver qualification and signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/driver-signing-offerings) separately. Keep the Windows build, signing, publication, download and updater checks ahead of any related release material.
+
+## Windows guest qualification for #909 (development only)
+
+[Draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation resumed at b31a47a827ef878ca06b07d67a36a761793df817. The new [NTFS restart test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cda93b8df150a75dac09dae02cccf626ec21dfbd) cda93b8df150a75dac09dae02cccf626ec21dfbd is limited to Windows test builds with simm_repl_lab. The ordinary application still excludes the engine. Keep existing jobs, replication methods, pairing, Pause and release files unchanged. Leave the PR in draft.
+
+- Verified execution on DESKTOP, Windows 11 Pro build 26300. BUILDVM01 was the only guest, running with eight vCPUs and 24 GiB static RAM on the Default Switch. Both existing switches were internal. No existing guest, switch, build service or runner was reconfigured.
+- The host had 61.6 GiB usable memory. Windows reported 10,351 MiB available and 20,256 MiB of commit headroom before provisioning. The balancer counter reported 63,120 MiB, about the entire host, so sizing used the lower Windows number. The separate NTFS lab disk had about 2,689 GiB available. Local media included Server 2022 and 2025 evaluation images and Server 2025 volume media. The existing Hyper-V ISO contained Standard Core at index 1, build 26100.32230.
+- Before provisioning, free NTFS space in GiB was 53.44 on C, 5,699.59 on D, 1,744.17 on E, 2,689.08 on G and 170.53 on H. BUILDVM01 used E. The lab used G. The Default Switch and WSL (Hyper-V firewall) were internal. The Server 2025 volume ISO on E matched SHA-256 cf96e924b4e7551169e09ef2a42d81340cdef11eaadf4bd4ac7bf1cdad5178a4. Each test guest also received a separate 3 GiB NTFS workload disk and a temporary 96 MiB NTFS scratch disk.
+- Created only SIMM909-SRC and SIMM909-DST on SIMM909-Private. Each has two lower-weight vCPUs, 2 GiB static RAM, a separate dynamic 48 GiB system disk, Secure Boot, no automatic start and one private NIC. Management uses PowerShell Direct. Keep guest setup files, lab accounts and one-time pairing codes out of Git and logs.
+- Go 1.20.14 windows/amd64 built the tagged package test binary with SHA-256 6f85ae14c56c1242b95dada852e71647996976070ef6e0a8c82982c6936ed28e. Tagged package vet, layout, release notes, renderer, original baseline, five layout tests, five sharding tests and whitespace passed. Both NTFS tests skipped without explicit lab settings. An intentional launch on a normal TEMP failed the volume guard before any fixture was created.
+- The isolated DESKTOP tests passed for checkpoints 13–15. The [checkpoint 16 comparison](#checkpoint-16-measurements-on-desktop) and [group interruption trials](#group-publication-across-guest-power-loss) also passed. Read [the remaining limits](#limits-and-next-work) before continuing. Do not enable integration, promotion or publication. Build, sign, validate, publish and verify Windows and its updater before release-related README, tour, screenshot or demo work.
+
+Final audit on DESKTOP at 05:23 UTC on December 13, 2026 found both test VMs shut down with automatic start disabled. BUILDVM01 remained running on the Default Switch with eight virtual processors and 24 GiB. The private switch and the two pairs of OS and data disks remain available. Their four VHDX files occupied 18.29 GiB in total. All three temporary scratch disks, including the first discarded case, were detached and removed after checking the evidence and disk identities. Use new scratch disks for any destructive retest. No installation media is mounted. Windows reported 11,799 MiB available.
+
+### Checkpoint 16 bounded cooperative intake
+
+[Source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0f4a7c64c7a9cd81031ba8922921aa6c21379585) 0f4a7c64c7a9cd81031ba8922921aa6c21379585 follows the [DESKTOP evidence](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/39658181dd61773d1f6877831e7a9c9eb8305232) 39658181dd61773d1f6877831e7a9c9eb8305232. The existing Capture path and all delivery and Pause operations are unchanged. CaptureBatch is a separate method on the inactive BufferedSource. Only tests call it. The experiment asks how much of the observed flush cost can be removed without changing an individual event, frame, on-disk version, chain position, replay or durable receipt.
+
+- Admit one to 64 records after checking every declared length, the previous head, cursor overflow, per-record queue capacity, complete input space and a total encoded limit of 4 MiB plus one frame header. An invalid or full group cannot call the reader. The callback must wait for admission, supply one exact result at each index and stop on error. It may reuse its data buffer.
+- Sync the invalidated independent head before invoking the producer. Write all ordinary frames into free input-ring space, including wrap, sync and read back the data, publish one input checkpoint, then sync the final independent head. The zero head is the durable interruption marker for this input-only operation. On any uncertain read or write stop using that handle. A zero or inconsistent head requires a new baseline. Never silently accept a partial group.
+- Pause still stops delivery and permits capture. A callback runs under the existing producer lock. Group size and byte count bound admitted work but do not limit a stalled callback. A concurrent Pause can wait for the current group. This is a cooperative writer experiment, unsuitable as a default for a live producer.
+
+Windows amd64 Go 1.20.14 passed all seven TestCaptureBatch tests four times with -race. They cover split headers, exact file identity including slack before and after replay, a reused callback buffer, altered size instructions, pre-admission refusal, pressure and overflow, concurrent Pause during a send, lost receipts, callback error and panic, partial writes, sync errors and five abrupt child exits. The first four exit points refused recovery. The final published group reopened with its complete chain. The two-record wrapped comparison needed four input and head flushes instead of ten. The tagged application fixture separately matched both methods at cursor 519 with a short final group, and the marker fixture passed. Without guest settings the manual entry skipped. Tagged vet, layout, formatting and whitespace checks passed.
+
+    go test -buildvcs=false -race -count=4 -run '^TestCaptureBatch' ./internal/continuousrepl
+    go test -buildvcs=false -tags=simm_repl_lab -count=1 -run '^TestContinuousReplication(CaptureComparison|TrialGate)$' ./src/app
+
+Use the [private guest instructions](#request-loss-receipt-loss-and-sustained-replay) with TestContinuousReplicationRecoveryLab. The tagged test executable SHA-256 was 0087461456da6464a15aab3f3176d3c19f11588e9cf79535fd3878847d0505bb. For each run use a fresh epoch and fresh pairing. Run compare-single, compare-group, compare-group and compare-single in that order. Each run writes, flushes and reads back 512 overlapping 4 KiB changes, with 16 of each 64 arriving during drain. Hold the logical rate at 256 KiB/s and keep the same disks and VM settings. The group size is eight. Require 512 separate receipts, no outstanding input, a reopened paused cursor of 1012, matching independent bytes and a checked chain on both guests. Observe the longest capture call, the per-disk and adapter counters and confirmation age separately. These runs do not inject a link outage.
+
+### Checkpoint 16 measurements on DESKTOP
+
+Each of the two passes used single writes, groups of eight, groups of eight and single writes in that order. All eight runs had distinct epochs. Both guests retained their disk and memory settings, and all runs used the same workload, logical rate limit and delivery format. Source elapsed time covers setup through verification. Each batch added 16 changes while draining the first 48, so ingest and drain times overlap. The oldest measurement spans the first admission through completion of the batch. A capture call can delay concurrent Pause, but these timings measure neither Pause latency nor a production recovery point objective.
+
+The data disk error count rose from 3 to 4 on the source in run 1 and the target in run 2. On December 13, 2026 at 04:48:02.885 UTC on the source and 04:50:00.584 UTC on the target, each guest recorded Storport event 549 on all three disks, including idle scratch, within 659–660 seconds of its own boot. Each event reported zero data bytes, command 0x4D ([LOG SENSE](https://www.t10.org/lists/op-num.htm)), [SRB status 0x06](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/srb/ns-srb-_storage_request_block), SCSI status 0x02, sense key 5 and [20h/00h](https://www.t10.org/lists/asc-num.htm) for an unsupported command. The events identify a query. There was no matching read, write or flush error. The issuer is unknown. Four additional zero-byte events mapped to the two empty DVD drives on each guest, SCSI locations 1 and 2. The OS, data and scratch disks were at 0, 4 and 5. Keep these runs in the record and interpret the repeat separately.
+
+All eight runs wrote and read back 2,097,152 bytes apiece. Each confirmed 2,099,200 logical payload bytes including offsets, with no extra attempt. Peak backlog reached 64 and ended at zero. Both journals reopened paused at 1012, generation 1. The independent decoder verified the header checksums, all 4,096 target frames, each writer offset and payload, the complete chain, the 32-byte producer head and the last revolution of each source ring. The source writer and every reconstructed target matched SHA-256 873fe740bf73a2bf3924e6beef0b4426a70cd700ec055f8365935f513879499c.
+
+| Run | Admission | Ingest s | Drain s | Elapsed s | Confirmed KiB/s | Longest call s | Oldest through batch s | Source / target flushes |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Single | 85.549 | 101.569 | 167.431 | 12.244 | 0.700 | 28.370 | 6,203 / 1,569 |
+| 2 | Eight | 22.344 | 106.867 | 124.237 | 16.501 | 0.665 | 22.112 | 3,001 / 1,561 |
+| 3 | Eight | 30.178 | 142.031 | 164.858 | 12.435 | 0.937 | 25.844 | 3,007 / 1,563 |
+| 4 | Single | 134.067 | 170.899 | 271.057 | 7.563 | 0.531 | 39.451 | 6,226 / 1,585 |
+| 5 | Single | 137.485 | 173.796 | 278.688 | 7.356 | 0.705 | 40.926 | 6,224 / 1,582 |
+| 6 | Eight | 25.711 | 139.355 | 158.945 | 12.898 | 0.633 | 22.911 | 3,009 / 1,563 |
+| 7 | Eight | 26.046 | 140.194 | 160.224 | 12.795 | 0.872 | 20.753 | 3,009 / 1,564 |
+| 8 | Single | 123.840 | 165.387 | 257.398 | 7.964 | 0.456 | 38.057 | 6,224 / 1,579 |
+
+Runs 5–8 repeated the order with fresh pairings and no increase in any of the six virtual disk error counters across 302 samples per disk. In that repeat, grouping reduced mean source data VHDX flushes by 51.7% (6,224 to 3,009), mean source data VHDX writes from 55.53 to 31.70 MiB, and combined flushes by 41.4%. Target writes averaged 16.18 and 16.05 MiB, respectively. Source adapter bytes sent averaged 3,500,828 and 3,494,455. These counters include filesystem and transport costs.
+
+Across all eight runs the mean source flush count was 6,219.25 for singles and 3,006.5 for groups. Confirmed bytes divided by summed source time gave 8.414 and 13.481 KiB/s respectively. The longest single admission took 0.705 s and the longest grouped admission took 0.937 s. The group reduced flushes while extending the longest observed call. Storage was shared, the sample was small and host load varied. Retain the existing single-record path and keep groups experimental.
+
+### Group publication across guest power loss
+
+[Windows tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/31b53b77c0e627660eb37e54462d129cf9adf567) 31b53b77c0e627660eb37e54462d129cf9adf567 extend the [interrupted-write protocol](#abrupt-interruption-during-a-write). The tagged Windows package executable had SHA-256 54e6ba8e92f8b03de48d454325810c56e9c6dfaf8e386e60f8920964ff9f5bd0. Build with Go 1.20.14 and the [NTFS scratch settings](#repeat-the-ntfs-restart-test). Use a new case ID for each trial. Run TestLabNTFSInterruptedWrite with SIMM_LAB_POWER set to staged on one guest and published on the other, one guest at a time. They exercise independent local pairs. Both faults interrupt the source side of a pair. A VM name does not indicate which journal the trial interrupts.
+
+    go test -buildvcs=false -tags=simm_repl_lab -c -o ..\power.test.exe ./internal/continuousrepl
+    .\power.test.exe '-test.v' '-test.run' '^TestLabNTFSInterruptedWrite$'
+
+Before arming a power cut, explicitly flush the copied test executable on the disposable guest and check its hash against the builder. A cached readback alone proved insufficient. In these trials the executable was on the guest OS volume C. Keep TEMP and TMP on the separate labeled scratch volume. Run the following in the guest before starting the test, with the exact file and expected hash from the build.
+
+    $file = [IO.File]::Open($exe, 'Open', 'ReadWrite', 'Read')
+    try { $file.Flush($true) } finally { $file.Dispose() }
+    Write-VolumeCache -DriveLetter C -ErrorAction Stop
+    if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $expected) { throw 'Unexpected test binary' }
+
+Check the same hash after reboot before running the verification phase.
+
+Set SIMM_LAB_PHASE to arm. Verify the VM and guest identities, scratch disk, executable hash, matching marker and live waiting process before cutting power to that disposable guest. Require an observed off state, a new boot time and continued uptime on the peer. Preserve the raw files before opening the journals. Repeat with SIMM_LAB_PHASE set to check and the same case ID, then compare the original files and independently recompute the frame chain from the original seed. The package cannot issue a VM command.
+
+The first staged power cut exposed a problem in the test setup. The freshly copied executable on the OS disk matched its expected hash before execution, but all 5,525,504 bytes read as zero after restart. The controller refused it before opening the journals. A separate read of all six scratch files found the two correct input frames, an unset head and no receipts. The rejected file was preserved separately for inspection. A fresh copy of the exact binary was flushed and checked on the guest. Verification of the original case then passed. All six originals matched the pre-recovery copy, including after both refused opens.
+
+Two fresh power trials with the explicitly flushed executable passed on December 13, 2026. Each writer started at 0000, then wrote and flushed X and Y separately. Each peer remained up while the guest under test lost power.
+
+- The first trial interrupted the source after the input checkpoint flush. Both frames had reached disk, but capture.head held 32 zero bytes. Two opens required reconciliation. The original files were byte-identical throughout. An explicit new-epoch copy of XY00 at cursor 92 rejected a record from the old epoch, then confirmed the next write at 93 and produced XYZ0.
+- The other trial interrupted the source after the final head flush, before CaptureBatch returned. The head matched the input digest. The source reopened with both records outstanding and the receiver at 0000. It delivered both original frames, recovered XY00 at 92 and retained no backlog.
+- An independent decoder verified both sets of headers, seeds, frames, chain digests and the fresh baseline. The recorded off states and boot times confirmed separate guest restarts. These trials establish behavior at the two software boundaries on virtual disks.
+
+On DESKTOP, Windows Go 1.20.14 with the race detector passed 88 automated package tests and 21 selected application tests without skips. The latter comprised seven authenticated pairing tests, three lab fixtures and eleven existing Pause and rollback cases. The package run excluded the manual NTFS entries. All four child-process power fixtures passed. Windows and Linux vet and application dependency checks passed both with and without the lab tag. The production dependency lists excluded internal/continuousrepl in all four configurations.
+
+    go test -buildvcs=false -tags=simm_repl_lab -race -count=1 -skip '^TestLabNTFS' ./internal/continuousrepl
+    go test -buildvcs=false -tags=simm_repl_lab -race -count=1 -run '^Test(ContinuousReplication(Paired.*|TrialGate|LedgerFixture|CaptureComparison)|PausingOneVMStopsItsRunningRound|PlanPauseStopsRoundsWithoutCountingFailure|ReplicationPausesAtAWholeRecoveryPoint|PausedFileRoundCannot.*|ReplicationJobRollbackStartsTheStoppedServicesAndPauses|VSPause.*)$' ./src/app
+
+A separate local Windows race test used a temporary Go overlay outside the repository. A 64-record group filled the 4,194,340-byte encoded limit at cursor 18,446,744,073,709,551,615. One byte over the limit and a subsequent cursor overflow both refused input before calling the producer. After reopen, all 64 records had individual receipts. Eight deterministic queue and ring configurations then compared both methods across 384 rounds per method, 3,440 variable-size changes, 384 lost replies, 106 input wraps and five split frame headers. Each round captured during Pause, resumed, interrupted one receipt and reopened both sides before retrying. The two methods matched 4,608 file hashes and all independently patched writer images. This additional stress run is separate from the checked-in suite.
+
+The final live audit verified the five ledger files again after the three grouped interruptions. The zero-filled executable was removed from the source guest. All eight remaining source and seven target test executables matched the builder copies. Both guests were idle without test firewall rules, listeners, VSS shadows or exposed volumes. Windows and Linux dependency and vet checks, formatting, layout, release notes, renderer, original baseline, ten layout and sharding tests and git diff --check passed.
+
+[CI on 4e72ae29](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49068498953) passed all 25 jobs and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49068499016) passed. Use [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for checks on later commits.
+
+### First two-guest results on DESKTOP
+
+The two Server 2025 Standard Core guests reported build 26100.32230. Both copies of the test binary from b31a47a827ef878ca06b07d67a36a761793df817 matched SHA-256 75769d470d6c6c42a261269d10bf09d73e0623fd5debb8c3745b2a168f0c3344. After the interrupted sender, receiver reopen and duplicate delivery, both reported PASS at cursor 564. An independent reconstruction of all 64 changes matched both image hashes, cbc6070ac771996dc8a4c179fbb8840cf6d2a1db23200ae3decda9991e24f9cc. The source test took 87.02 s and the target 87.80 s during concurrent storage tests. These times measure the whole procedure.
+
+At cda93b8df150a75dac09dae02cccf626ec21dfbd the 96 MiB source scratch VHDX returned Windows ERROR_DISK_FULL for a 67,108,864-byte request with 43,790,336 available. TestLabNTFSAllocationRecovery and all twelve generations of TestRollingHistory passed. The first multi-boot setup correctly refused to proceed on a changed source file. The retained header showed three captured changes, one receipt and deferred cursor 94.
+
+[NTFS comparison fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/5e62c2e25295575780aad25203e6c4de1de868e6) 5e62c2e25295575780aad25203e6c4de1de868e6 preserves the complete byte comparison. The first reopen must persist the unqueued fourth change. The original trial sampled the journal too early. A new regression verifies the exact header and unchanged ring, then a second reopen with no mutations. No engine code changed. Windows Go 1.20.14 passed 79 ordinary package tests without skips at 89.7% statement coverage. Tagged Windows vet, the normal-volume refusal, Linux vet and Linux test compilation passed. With the corrected package test binary (SHA-256 910d0bb452195b7465bcec83381217f1477d6ecfd667c3a3eda0cc787b67ae6f) a fresh 96 MiB disk produced ERROR_DISK_FULL on a 32 MiB request with 20 MiB available. The original slot and selector remained byte-identical.
+
+At 438fa2a22041c2cd5079c922477a532f802eb3a5 the source rejected an unrelated seed proof and a changed receipt. Outbound denial at the private source adapter prevented receipt of record 17. A separate denial at the target blocked its durable reply. Both roles passed at the expected different positions. Input reached 549, confirmation stopped at 516 and the receiver persisted 517. Independent replay matched SHA-256 6a57746f6f02e6c883aeceb0791e0c5570a3e4f30c3580b63e346e1d3933a3a7 and 187b469894c8d4f20956b2fc1b581e37daf9b96816dd3c5bed77040057d7b03d respectively for the input and receiver. Both temporary adapter denials were removed.
+
+Both guests completed a graceful shutdown and restart one at a time. The peer's uptime continued during each restart. The original positions and hashes matched on reopen. The sender retried record 17, accepted eight further changes while draining and confirmed all 41 outstanding records without applying the duplicate again. Both guests paused at cursor 557, generation 1, with zero backlog and SHA-256 087371206d4ad03b337bef23b93b0d246da0f9f6e36790b748f12c2d3a3d1890, independently reconstructed. Drain took 13.100 s and the oldest change through full confirmation spanned 351.087 s including both outages, setup and shutdown time. On the pressure volume all seven hashes survived restart. The second allocation failed as required before the reserve was released. The selector then advanced to 94 and the next input reached 98.
+
+### Checkpoint 14 measured guest load
+
+For the second independent restarts, both roles and test rules had exited, with no listener or active shadow. Each disposable guest was powered off without an OS shutdown while its peer remained running. Both reopened at paused generation 1 and cursor 557. All eleven NTFS scratch hashes matched before recovery. The selector reused the retired slot once and reopened image 5678 at cursor 98, generation 2. Retrying left that generation unchanged. These were cuts after completed writes.
+
+The recovery binary from 438fa2a22041c2cd5079c922477a532f802eb3a5 then ran 16 batches of 64 changes on the private link. The paused source refused delivery. Resume generation 2 released it. The source adapter was disconnected for 9.155 s after the eighth batch. Its eight-second attempt failed with 48 outstanding and the receipt still at 1069. Exactly one extra payload was attempted. After reconnection, both guests confirmed all 1,024 updates and paused at 1581, generation 3, with zero backlog. An independent reconstruction matched SHA-256 900b36ba5e38a711fb7e2c770e490562bfeeb1eb11810ce301016ff6d9b249a9 on both guests.
+
+| Observation | Request and reply interruption | Restart and catch-up | Sustained replay with link loss |
+| --- | ---: | ---: | ---: |
+| Source readback bytes | 200,704 | 32,768 | 4,194,304 |
+| Attempted payload bytes | 77,900 | 168,100 | 4,202,500 |
+| Confirmed payload bytes | 65,600 | 168,100 | 4,198,400 |
+| Ingest / drain / pacing wait, seconds | 26.610 / 32.219 / 0.382 | 2.296 / 13.100 / 0.907 | 184.858 / 230.170 / 23.761 |
+| Source elapsed, seconds | 61.944 | 13.303 | 376.697 |
+| Peak outstanding changes | 33 | 41 | 64 |
+| Oldest through batch, seconds | 28.783 | 351.087 | 38.555 |
+| Source NIC sent / received bytes | 168,084 / 7,938 | 279,703 / 14,805 | 6,957,809 / 343,755 |
+| Target NIC sent / received bytes | 12,844 / 150,732 | 14,805 / 279,703 | 344,644 / 6,957,809 |
+| Source guest disk read / write bytes | 0 / 4,505,600 | 303,104 / 2,306,048 | 402,944 / 30,650,368 |
+| Target guest disk read / write bytes | 0 / 729,088 | 91,136 / 1,318,912 | 256,512 / 8,450,048 |
+| Source data VHDX read / write bytes | 0 / 4,505,600 | 303,104 / 2,306,048 | 411,136 / 115,826,688 |
+| Target data VHDX read / write bytes | 0 / 729,112 | 91,136 / 1,331,200 | 256,512 / 33,517,568 |
+| Source / target data VHDX flushes | 479 / 62 | 237 / 128 | 12,403 / 3,130 |
+| Entire host storage disk read / write bytes | 307,470,336 / 380,683,776 | 8,958,976 / 56,596,480 | 90,502,144 / 408,950,272 |
+
+Each pass used before and after samples from the guest NIC and raw physical disk counters, the Hyper-V virtual storage device for each dedicated data disk, and the physical disk containing G. Virtual disk error deltas were zero. These are different observation points. Guest and virtual disk byte counts diverged on the longer pass. The host disk includes other I/O, including the scratch work during the first interval and development work during load. Do not add these counters or assign the host total to replication. Readback can be cached. Network bytes include framing and unrelated guest traffic.
+
+Observed load readback was 22.158 KiB/s during ingress. Confirmed payload averaged 17.813 KiB/s during drain and 10.884 KiB/s over the source interval, well below the 256 KiB/s logical ceiling. Ingress overlaps drain. The timing bound for the oldest change includes the entire batch and time offline. The 351.087 s restart value includes operator delays. This is a paced, bounded workload on two VMs sharing one physical disk. It establishes neither a continuous arrival rate nor a production bandwidth or recovery objective. Investigate the 15,533 combined virtual disk flushes without weakening durable receipt ordering.
+
+### Abrupt interruption during a write
+
+[Windows interruption tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a97746e06850680c18f8ac56717f06436379e1bf) a97746e06850680c18f8ac56717f06436379e1bf operate only in a tagged Windows test build. On DESKTOP the pinned Go 1.20.14 race run passed 81 package tests and 20 selected application tests without skips. These covered both forced child exits, the full automated package suite, seven authenticated paired tests, the ledger and signal fixtures and eleven Pause or rollback regressions. The separate manual test skipped without explicit settings. Its guard rejected an ordinary TEMP before creating a directory. Tagged vet, layout, formatting and whitespace passed.
+
+    go test -buildvcs=false -tags=simm_repl_lab -race -count=1 -skip '^TestLabNTFS' ./internal/continuousrepl
+    go test -buildvcs=false -tags=simm_repl_lab -race -count=1 -run '^Test(ContinuousReplication(Paired.*|TrialGate|LedgerFixture)|PausingOneVMStopsItsRunningRound|PlanPauseStopsRoundsWithoutCountingFailure|ReplicationPausesAtAWholeRecoveryPoint|PausedFileRoundCannot.*|ReplicationJobRollbackStartsTheStoppedServicesAndPauses|VSPause.*)$' ./src/app
+
+Use only the [guarded NTFS scratch setup](#repeat-the-ntfs-restart-test) with at least 8 MiB free and the package binary built at this commit (SHA-256 1485bdf09233e3e2ad92456c42d2c4b9063b5e9689c05c2c18f98c0982af7637). TestLabNTFSInterruptedWrite uses two independent local synthetic pairs, one per disposable guest. It never controls a VM. Verify the binary, VM identity and scratch attachment first. Use SIMM_LAB_POWER=source in one guest and target in the other. Give each its own fresh SIMM_LAB_CASE. Run only this test, with SIMM_LAB_PHASE=arm. Observe the live test process and matching case ID in cut.ready under the new case directory (simm909- plus the case ID and the side, separated by a hyphen). Interrupt only that disposable guest at this barrier. A normal exit, timeout or missing marker invalidates the attempt. Verify a new boot time before SIMM_LAB_PHASE=check with the same settings. Preserve evidence before opening the files. Run one guest at a time.
+
+The source pauses inside the capture callback after a writer flush but before publication. Its zero capture head must force reconciliation twice. The target stops after flushing an intent and a frame, before committing a receipt. Neither its image nor a receipt can be published yet. Require an exact replay, a duplicate with the same receipt and one stored frame on reopen at cursor 91. A forced process exit only rehearses these checks.
+
+The first controller dry run rejected a local time versus UTC comparison before power-off. It was discarded. The controller now compares UTC times, checks that the process is still alive at cut.ready, records the off state and requires a later boot. On fresh source and target cases the two abrupt Hyper-V power-offs occurred while the relevant callbacks were blocked, one guest at a time. Each peer retained uninterrupted uptime. Both checks passed.
+
+- The source writer contained XY00 while the journal and receiver still covered X000. The independent capture head was zero. Two open attempts required full reconciliation. A separate decoder verified that neither attempt changed any file.
+- The target's first payload and intent were on disk with zero applied records and zero source confirmations. The image was unavailable. Retrying the exact record and then a duplicate left one applied and one confirmed record at cursor 91. The decoder independently verified the header checksums, the chain from the frozen seed and the unchanged 41-byte frame before and after replay. The interrupted source and target cases use separate epochs.
+- The tests interrupt VMs at specific software boundaries. No physical machine lost power. No test authorizes replay of a missing change, promotion or production activation.
+
+### Checkpoint 15 on Windows Server 2025 Core
+
+At 48c6c2b269f2be21a79a8a19e61b331313cb800c both guests verified the ledger executable. The first controller attempt stopped before VSS because the default PowerShell file hash operation denied the open SQLite writer. A fresh case used a read-only FileStream with FileShare.ReadWrite and Get-FileHash -InputStream. The SQLite write reservation remained in force. The controller made no change to the writer's locks.
+
+Two distinct, writer-enabled VSS shadows of the source guest's dedicated 3 GiB NTFS volume completed at transfers 16 and 64 in 10.497 s and 8.856 s including the surrounding checks. Each reported nine stable VSS writers with no errors. SQLite was frozen by a separate BEGIN IMMEDIATE reservation and rejected a competing writer. SQLite is not one of those nine VSS writers. The controller checked each shadow's metadata, exposure, volume identity, bytes and absence of sidecars, then removed that exact shadow. Neither the host nor a real application volume was snapshotted.
+
+The tagged trial delivered 48 whole post-commit database images, eight at a time. The target recovered against a separately transferred source witness. With the source still frozen, the controller allowed the disposable rehearsal on a third copy only. It committed and reopened transfer 65, rolled back to 64 and verified the byte-for-byte restore before releasing the source. The source then verified it could write and roll back. These operations involved only generated ledger data.
+
+| Image | Transfers | SHA-256 |
+| --- | ---: | --- |
+| Initial VSS seed | 16 | cdf3003af21220174b21e0f89177ba883cc136ec611e90ec30a82158f71607fa |
+| Final VSS shadow, live source, recovered target and rolled-back third copy | 64 | 3a6a56534a89b2bcfdda5bfdbcef8c4da345d539b699b9302c3b63a6fb24bd0f |
+| Reopened rehearsal before rollback | 65 | 3ca026e4e9a1dc96f67349940620f0eb9abead49282f5591682eb5d6356332c8 |
+
+Independent, immutable SQLite reads on DESKTOP checked integrity, every transaction number and amount, both balances, the epoch and the SHA-256 of each of the five retained files. Transfer 16 had balances 99,527 and 100,473. All four files at transfer 64 had 98,231 and 101,769. This qualifies the controlled single-volume ledger case. It cannot establish a general VSS boundary for arbitrary writers, production cutover or rollback of real services.
+
+All five guest files retained the same hashes after the subsequent interrupted-write power tests. Both guest audits found zero remaining test processes, temporary firewall rules, listeners on the test port or shadow copies, and no exposed R drive. The private NICs were reconnected with no test denials.
+
+### Frozen ledger and controlled rehearsal
+
+[Separate endpoint checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/c8e79cf08ede9f4d3cf3ebaa6104c2b9079e3835) c8e79cf08ede9f4d3cf3ebaa6104c2b9079e3835 and [the Windows ledger trial](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/48c6c2b269f2be21a79a8a19e61b331313cb800c) 48c6c2b269f2be21a79a8a19e61b331313cb800c extend checkpoint 15. The source must have a confirmed empty queue at the independent writer boundary before and after target inspection. A complete target can still lack a corresponding source acknowledgment. This alone blocks recovery.
+
+Windows amd64 Go 1.20.14 passed 78 ordinary package tests without skips at 89.7% statement coverage. A new negative case initially tried a third frame on an already full two-frame target. It now models the lost acknowledgment on the second frame. Windows and Linux package vet and Linux compilation passed. The Windows tagged binary had SHA-256 88124809f1566f828a303d7d1f391448017c5291e14e46ecf04508ee181dcdde. Tagged Windows vet, the operator marker test and TestContinuousReplicationLedgerFixture passed. The fixture uses Windows SQLite with a fixed three-page database, two balances and a transfer history. It detected an unrelated epoch, an unexpected transfer count, a missing credit and a stray sidecar. A competing write transaction was refused while the ledger was frozen. A rehearsal committed and reopened transfer 65 on a third copy, then restored the exact verified bytes at transfer 64. Both guest ledger entry points skipped without settings. A local fixture run does not exercise VSS.
+
+Use the [isolated two-guest procedure](#running-the-isolated-two-guest-check) with the tagged Windows amd64 test binary and the recovery trial's guest-only scratch settings. Select only one test at a time. Assign a new -lab-epoch to this ledger. The controller uses [Diskshadow](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/diskshadow) inside the disposable source only. Do not point the test at a real database or any volume containing real data.
+
+1. Run TestContinuousReplicationLedgerSeedLab with -lab-role source and -lab-stage ledger-seed. The writer takes a [SQLite write reservation](https://www.sqlite.org/lang_transaction.html) and requires a second connection to return SQLITE_BUSY. While seed.ready exists, take a writer-enabled VSS shadow of the dedicated data volume. Check the volume, shadow identity and writer results. Copy live.db from the frozen directory in the shadow to seed.db in the source case. Require an exact SHA-256 match and no journal, WAL or shared-memory sidecar. Remove just that shadow. Create seed.go and require PASS at transfer 16.
+2. Use TestContinuousReplicationLedgerLab with -lab-stage ledger, the same epoch and -lab-seed set to the measured seed SHA-256 on both guests. Start the target first, then the source with the fresh pin. The reserved input callback writes one real transaction and reads back the entire closed-journal 12,288-byte image. The source drains eight at a time. At final.ready repeat the independent shadow check at transfer 64, copy final.db and create final.go.
+3. Require release.ready on the source and proof.ready on the target. Compare the source witness with the final shadow and transfer only witness.json to the target over the private management channel. Create proof.go. At rehearse.ready independently compare recovered.db with the frozen source hash. Only with authorization for a disposable rehearsal, create rehearse.go. Require the target to reopen 65 on a third copy, restore the exact database at 64 and recheck the original recovery image. Then create release.go on the source. The source checks its proof again, releases the writer reservation and verifies a rolled-back local write. Require PASS on both machines.
+4. Every approval marker is an empty file in the corresponding case directory and has a five-minute timeout. Retain no credentials or pairing data. If any stage is uncertain, stop and reconcile with a fresh case. The test grants no production authority. SQLite is quiesced explicitly, independently of VSS. This trial covers one cooperative workload on one volume. General live capture and recovery of other applications remain unqualified.
+
+### Request loss, receipt loss and sustained replay
+
+[Guest recovery trial](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/438fa2a22041c2cd5079c922477a532f802eb3a5) 438fa2a22041c2cd5079c922477a532f802eb3a5 adds TestContinuousReplicationRecoveryLab behind simm_repl_lab. Go 1.20.14 on Windows 11 Pro amd64 built the tagged application tests with SHA-256 cebb771f3cbb507e688d72177b1ae2b04a3b9c69d5f797c7d9f43e76b7506921. The local run passed 76 replication tests without skips at 89.7% statement coverage, seven paired tests, nine Pause and rollback checks, the paused history guard and the operator marker test. The two guest entry points skipped without settings. Windows and Linux tagged vet, production dependency exclusion, formatting, layout and whitespace passed. Live results are separate.
+
+Use the same binary, isolated addresses, scoped test port, stdin and pin procedure described in [the two-guest check](#running-the-isolated-two-guest-check). Select only TestContinuousReplicationRecoveryLab. Set TEMP and TMP to private scratch directories on separate dedicated NTFS data disks inside the guests, and SIMM_LAB_RECOVERY to disposable. Supply -lab-epoch with the same fresh nonzero 32-digit lowercase hex ID for all stages. Re-pair with a fresh code and pin at each launch. The test creates `simm909-<epoch>-source` and `simm909-<epoch>-target` under TEMP. Never reuse a failed trial. Set -lab-stage on both roles as follows.
+
+1. **interrupt** starts with a verified seed at cursor 500. The source must reject an unrelated seed proof and a damaged first reply. At request.ready on the source, deny only its private NIC's outgoing traffic to the target. Create an empty request.go there. At request.lost confirm the target has no reply.ready, restore the source link and create request.restored. At reply.ready on the target the seventeenth write is durable. Block only the target's outgoing traffic to the source, then create reply.go on the target. Restore the return path when the sender finishes. Require source input 549, acknowledged 516, target 517. Confirm both directions are restored even on failure.
+2. Shut down and restart the guests independently, recording boot times. **recover** reopens the same epoch, retries the unconfirmed record, accepts eight more during delivery and pauses both sides at cursor 557, generation 1. Require identical SHA-256 values. Restart independently again before the next stage.
+3. **load** requires the saved Pause and retains 48 new inputs before Resume. At link.ready disconnect just the disposable source NIC, create link.down on the source, wait for link.lost, reconnect it to the same private switch, check the original address and create link.up. Require 16 batches of 64 overlapping changes, including 16 more during each drain. The final checks require cursor 1581, generation 3, matching reconstructed bytes and no source backlog. Each gate waits up to 90 seconds. Each stage has a 30-minute limit.
+
+The throttle charges every attempted payload byte including the four-byte offset at 256 KiB/s. The fixture reads back its own 4 KiB writes. Input time can overlap drain time. Oldest age is an upper bound through confirmation of a whole batch, including interruptions. Record separate guest disk, virtual disk, host disk and private NIC counter deltas. Guest counters include filesystem costs. Host-wide counters can include unrelated I/O. Do not infer application RPO, physical media durability or production throughput from this workload.
+
+### Repeat the NTFS restart test
+
+Use a new disposable 96 MiB NTFS disk labeled SIMM909LAB inside a disposable guest. Keep the binary outside that disk. Set TEMP and TMP to a new directory on that volume, SIMM_LAB_NTFS to disposable and SIMM_LAB_CASE to one fresh 32-digit lowercase hexadecimal GUID without hyphens. Preserve the case ID and directory across boots. Build outside the checkout once with the following command.
+
+    go test -buildvcs=false -tags=simm_repl_lab -c -o ..\reboot.test.exe ./internal/continuousrepl
+
+Verify its hash in the guest. Run the following command there for each phase, setting SIMM_LAB_PHASE in the test process to fill, resume and verify in order.
+
+    .\reboot.test.exe '-test.v' '-test.run' '^TestLabNTFSRestart$'
+
+Require an actual disk-full error and original state comparison during fill. Shut down and restart the guest with the reserve intact. Resume must encounter the error again, release only the named reserve, roll through cursor 94 and take input through 98. Restart again. Verify must reopen the decision, reuse the retired slot exactly once and recover the image 5678. A skipped or missing phase leaves the test incomplete. Compare the guest boot times and original file hashes independently. Detach and discard only the scratch disk created for this run.
+
+## Checkpoints 13–15 Windows lab follow-up (2026-12-12, development only)
+
+This section records the earlier SERVER2025 inventory and local checks. For current status and work remaining, use [the DESKTOP results](#windows-guest-qualification-for-909-development-only).
+
+[#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) remain on feat/continuous-replication-foundation. Parent 44fcb654e45580991e283c47e2f3a9daa16c39d3 passed CI and the cross-agent handoff. Check the draft for subsequent CI.
+
+- Direct SERVER2025 session, Windows Server 2025 Standard build 26100. Hyper-V listed BUILDVM02 running (6 GiB) and SERVER2025-CI-PILOT off (4 GiB startup), both with two vCPUs. No VM named BUILDVM01 appeared. Do not assume the pilot is BUILDVM01. No existing guest or runner changed.
+- About 23.7 GiB installed, 5 GiB free in Windows, only 2,594–2,948 MiB available to Hyper-V outside builds and as little as 1,016 MiB during compilation. Two [Server 2025 Core guests](https://learn.microsoft.com/en-us/windows-server/get-started/hardware-requirements#ram) need 4 GiB combined at the documented 2 GiB minimum each, plus overhead. NTFS free space was about 82 GiB on C and 142 GiB on D. Server 2025 evaluation ISO present. SIMM-CI and WSL were internal switches. No private switch existed. No VM or switch created.
+- [NTFS test 381c424](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/381c424c5f169fa81cc57751340d58a9c1c51009) passed on a new disposable 96 MiB VHDX. With 42,807,296 bytes free, a 67,108,864-byte replacement queue returned ERROR_DISK_FULL before seed input. The original remained byte-identical. Reopening, releasing the reserve, staging, switching and checking the reopened image succeeded. TestRollingHistory passed on the same volume. The disk was detached and removed.
+- [Paced replay 4142069](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/41420695872a0893adf012fa3ff9b7cac12b22d3) passed 12 local cycles at a 256 KiB/s logical ceiling, with a lost reply, 32 offline writes, both journals reopened and eight more writes during replay each cycle. All 672 changes matched at cursor 3672 with zero backlog. Attempted 2,804,400 and confirmed 2,755,200 payload bytes. Capture took 0.867 s in aggregate, replay 11.104 s including overlapping capture. Maximum age from first unconfirmed input to the end of its replay batch was 1.030 s. These are synthetic local timings.
+- Windows amd64 Go 1.20.14 passed 76 ordinary package tests, seven paired tests and nine Pause or rollback regressions. Loopback matched cursor 564 and the expected digest. The guest entry skipped without settings. Tagged vet, production dependency exclusion, formatting, layout, baseline, release notes and renderer checks passed. Quote dotted Go flags in PowerShell.
+- Next, obtain enough Hyper-V memory without taking capacity from runners. Run both disposable guests on a dedicated private switch, interrupt both directions, reboot independently and repeat NTFS tests through shutdown. Physical I/O, sustained network lag, writer freeze, snapshot, application recovery, authorized rehearsal and rollback remain unqualified. Keep checkpoint 16 blocked, engine inactive and PR in draft. No production or Pause changes. Windows publication and updater verification precede any related README, tour, screenshots or demo.
+
+### Repeat the local checks
+
+Run the following command in the checkout for simulated interruption and recovery.
+
+    go test -tags=simm_repl_lab -count=1 -v -run '^TestLabPacedOutageCycles$' ./internal/continuousrepl
+
+Build the NTFS test binary outside the checkout and outside the disposable volume.
+
+    go test -tags=simm_repl_lab -c -o ..\pressure.test.exe ./internal/continuousrepl
+
+In a separate shell, point TEMP and TMP at a fresh 96 MiB disposable NTFS VHDX labeled SIMM909LAB with at least 72 MiB free. Set SIMM_LAB_NTFS to disposable in that shell only. The test reserves 40 MiB. Require both tests to pass without skips, then close that shell and detach the scratch disk.
+
+    ..\pressure.test.exe '-test.v' '-test.run' '^Test(LabNTFSAllocationRecovery|RollingHistory)$'
+
+## Earlier checkpoint 13 lab preparation after checkpoint 15
+
+Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
+
+| Commit | Scope |
+| --- | --- |
+| [305e2c8d057ce47c2c30ea4b25420aca7f79762e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/305e2c8d057ce47c2c30ea4b25420aca7f79762e) | Checkpoint 1. Protocol metadata from 232bfeb951e6aa9c83efb8d8f4a1a670b8771ea3 and tests from 9d3d4ba881afb6c5ab192cb79719bd942fa829be. Checkout and test execution were previously blocked. |
+| [1db5fcb16fd0cff0b2c8db5af7b81e231b0db6bd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1db5fcb16fd0cff0b2c8db5af7b81e231b0db6bd) | Formatted the original files, registered the isolated package in the layout guard, tested the exception and added focused native Windows coverage. |
+| [8f7eb3a2d580df2bb9a7125fd68454e3d7a7a6e9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8f7eb3a2d580df2bb9a7125fd68454e3d7a7a6e9) | Checkpoint 2 implementation and tests in internal/continuousrepl. The handoff commit follows it. |
+| [f30eb77e0222b44089f5f8982e7e9ff77e7594d3](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f30eb77e0222b44089f5f8982e7e9ff77e7594d3) | Checkpoint 3. Verified synthetic seed, independent capture history, restart gates and reconstruction tests. |
+| [e53fe14f067b8bf068132c35e19139b1dc8920db](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e53fe14f067b8bf068132c35e19139b1dc8920db) | Checkpoint 4. Ordered pause, bound replies and a loopback test through the paired receiver. |
+| [cf5adeb709b3a64ba511c0814965664f2bbfa78d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf5adeb709b3a64ba511c0814965664f2bbfa78d) | Checkpoint 5. Target storage limit and direct readback for recent retries. |
+| [6476635232e5e836c2b2785f8ee2ccf3e9762768](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6476635232e5e836c2b2785f8ee2ccf3e9762768) | Checkpoint 6. Independent bounded input, interrupted capture and paired recovery. Parent [checkpoint 5 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/704ab1458c5a8f0ad54ad076cb134256419a077c). |
+| [3dee8ba7ada7337c298bc517be6655f3ddec0f7c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3dee8ba7ada7337c298bc517be6655f3ddec0f7c) | Checkpoint 7. One explicit selection between two synthetic epochs. Parent 60a6d7ac17f161b9057cafb15291470751eaae4b. |
+| [11ed1b6b71a386bdffbeef2bd07520fd875a2edf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/11ed1b6b71a386bdffbeef2bd07520fd875a2edf) | Checkpoint 8. Overlapping writes and full target history. Parent 590f994fd51ed7dcbb4e639d460128a65579ce65. |
+| [410884ba793680088ddc111203fd913695be944d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/410884ba793680088ddc111203fd913695be944d) | Checkpoint 8. Paired switch retries across independent restarts. |
+| [61536a5373ec94aebd815392ceaa400b682aad7b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/61536a5373ec94aebd815392ceaa400b682aad7b) | Checkpoint 9. Combined storage admission and restart checks. Parent 695e4ce47978fc4da25f0bf71a5ba2e22cecbb25. |
+| [568665dceafdab5f130b0e9ddd5192084a873089](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/568665dceafdab5f130b0e9ddd5192084a873089) | Checkpoint 10. Interrupted replacement allocation. Parent 23326c7119f06bea3300d5c57495a1865f6c87de. |
+| [501ec6a2a3806178be0a215efeb3c7f95f861728](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/501ec6a2a3806178be0a215efeb3c7f95f861728) | Checkpoint 11. Two-slot synthetic history rollover. Parent 11283de989a422310b082952266ef994e5eba75f. |
+| [9b6ca01bd04a0bc5439d28af5f6ce5ab76124799](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9b6ca01bd04a0bc5439d28af5f6ce5ab76124799) | Checkpoint 12. Windows cooperative file observation. Parent 4c5ff3518734b50848f387e167bcda73fa7ca9d4. |
+| [52eb30ce1160b3a810b4e4de89c5af10817ee9a6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/52eb30ce1160b3a810b4e4de89c5af10817ee9a6) | Checkpoint 13. Paired process transport, lab validation pending. Parent 3f9f331822ae52351cf9be472579130286d80dab. |
+| [d0f56215c4d8226d190c781d906956985d666bba](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d0f56215c4d8226d190c781d906956985d666bba) | Checkpoint 14. Synthetic pacing and backlog measurement. Parent 381cdd70c077b788d7fb0ed05eb70aab17d9fd6c. |
+| [96367ea3195684827723c3f05762d0ebf4be3dfc](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/96367ea3195684827723c3f05762d0ebf4be3dfc) | Checkpoint 15. Read-only synthetic recovery checks. Parent 0c437e77f351159df60d31d3233306718e43a97c. |
+| [42b84259b99cdaea783c16c666d539d0d2a40669](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/42b84259b99cdaea783c16c666d539d0d2a40669) | Checkpoint 13 follow-up after checkpoint 15. Isolated two-guest harness. Parent 80dd9b6ab081c8fb84179f6a6445a26b177fd15b. |
+
+The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b98edf9b9505c4c39ded43170002fb819e83e430) at b98edf9b9505c4c39ded43170002fb819e83e430 conflicted with a new migration entry at the top of DEVELOPMENT_HANDOFF.md on main. The follow-up moves the replication entries below the 3.5.78 section. Keep future replication entries together there. This preserves both histories and allows draft CI without pulling unrelated release work into the branch.
+
+## What is implemented
+
+Only the application test binary imports this package. No production listener, scheduled pass, file or journal copy, block replication, Pause, Resume, cutover, pairing or service changed. There is no driver, production transport, automatic promotion or release.
+
+- MeasureSeed hashes a frozen synthetic snapshot. Its length, SHA-256 and last included absolute cursor are part of Stream along with job, volume and unique epoch. The first subsequent change maps to sequence 1. The fixture supplies the snapshot and cursor together. This package does not acquire a Windows snapshot.
+- CreateSource and CreateTarget take an existing private test directory and a Stream. Creation refuses existing files. OpenSource and OpenTarget never initialize missing state. Each journal permits one writer. The current format is version 4. Previous test formats lack one or more of the seed, pause or history limits. Readers refuse other versions. Use a fresh directory and a new epoch to reconcile.
+- InstallSeed writes the exact snapshot to a reserved region after the target header, flushes, independently hashes it from storage and commits before issuing a SeedReceipt. Retry an incomplete transfer from byte zero. OpenTarget verifies confirmed seed bytes at restart. Target.SeedReceipt checks the bytes again after a lost reply. Only Source.ConfirmSeed with a matching receipt permits delivery.
+- When supplying an external CaptureLog to Source, its owner must retain its durable head, loss status and all changes after the last persisted capture. Persist input before CatchUp and persist a loss before MarkCaptureLost. OpenSource checks the committed chain against the retained suffix and pending intent before returning a handle. A gap, fork or missing proof requires a fresh epoch. A failed first write can leave no evidence in the queue itself.
+- CreateBufferedSource is the self-contained synthetic alternative. Use a fresh directory and epoch. OpenBufferedSource requires all three source files. Its source.crq uses a distinct role to prevent reopening it with a substitute CaptureLog. The existing version 4 external-log source and target formats are unchanged.
+- capture.crq is an independent fixed ring with its own 4 KiB checkpoint. capture.head holds a separate 32-byte copy of the input chain digest. InputHead reports the producer position. Progress reports queue and target positions. A change may be durable in the input ring before either queue counter moves.
+- Capture takes the exact prior Position, payload length and a synchronous read callback. It checks both capacities and the prior position before calling the producer. ErrInputFull leaves the producer untouched. The callback must wait for admission, return exactly the declared bytes or signal loss, and never call back into the source. Do not use this contract for an external writer that can run ahead.
+- Before reading, Capture clears, flushes and checks capture.head. Only a flushed, read-back input commit can publish the next digest. An empty, torn or mismatched commitment blocks recovery even when recording loss failed. After any uncertain I/O, close and reopen. Check InputHead before retrying because a failed final flush may have left a complete new commitment. Missing files must never be recreated in the old epoch.
+- BufferedSource.CatchUp verifies the entire outstanding input, even behind a full delivery queue. It frees only the prefix committed to the queue. The two rings use the same frame encoding, so the queue byte increase while locked gives the exact number of new bytes to retire. Reopen verifies any overlap against the committed queue digest before trimming. Only a verified target receipt frees delivery space.
+- CatchUp can queue changes during the copy. On ErrFull keep unqueued input, drain confirmed changes and retry. DeferredThrough records the last verified input still owed. Next returning EOF only describes the ring. Progress reports an absolute AppliedCursor only during Streaming. These values do not prove a current recovery point.
+- SetPaused stores an ordered control generation on each side. Pause the source first. Resume the receiver first. Repeat the same command after a lost response. A stale or skipped generation fails. Capture continues while paused. Seed transitions, delivery, apply and acknowledgments wait for Resume. The operation serializes behind in-flight writes, including a seed transfer.
+- Only an authenticated paired channel can supply replies to VerifySeedReply and VerifyReply. The binary replies identify the seed or the exact record. The application test uses a bounded JSON envelope and the existing receiver on loopback. The handler and route exist only in src/app/continuousrepl_test.go.
+- source.crq has a 4 KiB checksummed header and a fixed ring of the requested logical capacity, up to 1 TiB. Each frame costs 36 bytes plus 1 byte to 4 MiB of payload. The append order, previous digest and stream identity bind each SHA-256 chain. ErrFull leaves the committed range intact. Retain and retry the same input or record capture loss. Never skip an input to free space.
+- CreateTarget requires a maximum history size in bytes, including frame headers. The file grows on demand. The 4 KiB checkpoint and exact seed length are separate. ErrTargetFull withholds a receipt before another intent can be written. Preserve both directories and retained input. A fresh snapshot must cover any remaining unacknowledged input before it can replace the old baseline. No automatic switch, deletion or compaction exists.
+- The target indexes the offsets and digests of the 64 most recent committed frames. It verifies the requested frame from storage before repeating a receipt. Older duplicates use the prefix scan. Reopen validates the full committed chain and rebuilds the index. A retry checks the requested frame, without scrubbing unrelated earlier frames.
+- Source.Next returns the oldest unacknowledged record. Target.Apply verifies the chain and writes opaque bytes after the verified baseline in target.crq. It accepts the next sequence or an exact committed replay. A delivery gap requires the missing record. A conflicting history or lost source sequence requires full reconciliation with a fresh epoch. Source.Acknowledge validates the cumulative receipt against the retained prefix before committing the new ring head.
+- Each append flushes and reads back a pending digest and length, the data, then the new checkpoint. Progress distinguishes pending retries from committed bytes. After a write or flush failure, close and reopen. Recovery checks the header, size, identity, range and all retained frames, then flushes before allowing a receipt. Retry a pending append with identical bytes only. A torn checkpoint or corrupt committed data fails closed. Never reset an existing epoch or guess an earlier position.
+
+## Validation on December 12, 2026
+
+[Original CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49011594348) failed quick and windows-source because the root guard rejected internal. Both jobs passed on the [layout fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49012215322). That run covered the metadata tests only. The quick job runs all Go packages on Linux. The Windows application test binary covers src/app, so windows-source now also runs this package separately on Go 1.20.14. Consult the [PR checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) for the implementation run and the PR checkpoint for its result.
+
+Local Linux amd64, Go 1.26.0, from the repository root. The original three tests passed after formatting. On the storage implementation all 16 top-level tests passed with the race detector, 93.3% statement coverage and no skips. Focused vet passed for both platforms. The Windows test binary cross-compiled locally. Native results must come from Windows. Use a temporary output location for coverage and the executable.
+
+    gofmt -l internal/continuousrepl
+    go test -count=1 -race -coverprofile=../coverage.out -v ./internal/continuousrepl
+    go vet ./internal/continuousrepl
+    GOOS=windows GOARCH=amd64 go vet ./internal/continuousrepl
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o ../continuousrepl.test.exe ./internal/continuousrepl
+
+Layout, five layout guard tests, baseline provenance, release note validation, renderer verification, five CI sharding tests and git diff --check passed locally. Tests use temporary files with synthetic bytes. They cover identity, seed gates, ordering, duplicate and divergent history, cumulative and lost receipts, bounded wraparound, concurrent replay, restart, corrupt or truncated storage, torn acknowledgments and write readback. A child process exits after target data flush or after checkpoint flush, before replying. Disk-full, short writes and failed flushes are injected. No host disk was filled.
+
+### Checkpoint 3 verification
+
+Linux amd64 Go 1.26.0 passed all 24 top-level package tests with the race detector, no skips and 92.8% statement coverage. The first local compile exposed outdated test calls to the old confirmation API. They now use actual seed receipts. Linux and Windows vet, Windows amd64 test cross-compilation, layout, provenance, release notes, renderer, layout and sharding tests and whitespace checks passed. Check the PR for native Windows CI on the exact pushed head.
+
+TestFrozenSnapshotAndQueuedChanges interrupts a 128 KiB copy, makes overlapping changes while the retry is stalled, fills a two-record queue, drops seed and data receipts, reopens both journals and independently reconstructs the final bytes. TestSeedProcessExit exits without cleanup at the seed flush and both confirmation commits. Tests also cover corrupt or truncated seeds, cursor overflow, a missing or rewritten suffix, failed first intent and loss writes, pending retries and an older epoch. The external input log is a temporary fixture.
+
+[Native Windows package tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49014499829/job/150761398100) passed at ab33a01272a39449a677c6bf890d3ec9c4049f5a with Go 1.20.14, including the interrupted seed and subprocess exits. The broader run is separate from checkpoint 4.
+
+### Checkpoint 4 verification
+
+Linux amd64 Go 1.20.14 and 1.26.0 passed all 28 isolated tests and the paired loopback test with the race detector. Go 1.26.0 reported 92.6% isolated package statement coverage. Go 1.20.14 vet passed for both packages on Linux and Windows. Both Windows amd64 test executables cross-compiled. Go list excludes the experimental package from the non-test application. Check [PR checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) for native Windows results on this head.
+
+    go test -buildvcs=false -race -count=1 -v ./internal/continuousrepl
+    go test -buildvcs=false -race -count=1 -v -run '^TestContinuousReplicationPairedLoopback$' ./src/app
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -buildvcs=false -c -o ../paired.test.exe ./src/app
+
+The loopback fixture aborts three TLS responses after durable commits. It reconnects with the same ephemeral receiver identity, confirms the baseline, retries a change once without duplicating it, then repeats a lost pause. It checks a stale command, a foreign volume, a stale record and pending changes across restart. The producer fixture stays in memory during this test. Separate package tests reopen retained input from disk. After missing change 94, the paired test refuses the old source, verifies a fresh epoch, applies change 95 and checks the old target still ends at 93. This is a synthetic state transition. No application data was moved.
+
+### Checkpoint 5 verification
+
+All 31 isolated tests and TestContinuousReplicationPairedLoopback passed with the Linux amd64 Go 1.20.14 race detector. The isolated package reported 92.9% statement coverage. Linux and Windows vet and both Windows amd64 test cross-compilations passed. Consult [PR checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) for actual Windows results.
+
+TestTargetRecentIndexRebuiltFromVerifiedFrames exercises index wrap, older duplicates, exact read counts before and after restart and damage to an indexed payload. TestTargetHistoryLimitAndInterruptedReplacement fills a journal exactly, loses a replacement seed write and checks the original file byte for byte. TestTargetCapacityWithPendingAppend recovers a partial frame at the limit.
+
+A temporary Linux Go 1.20.14 measurement overlay compared checkpoint 4 with checkpoint 5. It generated 1,024 overlapping 4,096-byte changes against a 1 MiB synthetic snapshot using random seed 909911, a 32,000 starting cursor, an eight-frame source ring and batches of 16. It dropped every sixteenth reply. Both reconstructed images matched the independently changed input. These are logical byte counts at the journal interfaces after seeding. The experiment excludes TLS framing, OS caching and physical I/O. The overlay was temporary. The package tests retain the per-retry read assertions.
+
+| Measurement | Checkpoint 4 | Checkpoint 5 |
+| --- | ---: | ---: |
+| Requested change bytes | 4,194,304 | 4,194,304 |
+| Retained input bytes read | 6,291,456 | 6,291,456 |
+| Source journal bytes read | 25,803,008 | 25,803,008 |
+| Source journal bytes written | 17,076,224 | 17,076,224 |
+| Payload bytes offered including retries | 4,456,448 | 4,456,448 |
+| Target journal bytes written | 12,619,776 | 12,619,776 |
+| Target journal bytes read for 64 retries | 137,512,960 | 264,448 |
+| Total target journal bytes read | 150,132,736 | 12,884,224 |
+
+### Checkpoint 6 verification
+
+The [checkpoint 5 native package](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49015652099/job/150765178367) and [paired test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49015652099/job/150765979085) passed at 704ab1458c5a8f0ad54ad076cb134256419a077c. For checkpoint 6 use the exact handoff head and [CI links in draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911). Local cross-compilation does not execute Windows tests.
+
+On Linux amd64 with Go 1.20.14, the files committed at 6476635232e5e836c2b2785f8ee2ccf3e9762768 passed all 39 package tests under the race detector with no skips and 93.1% statement coverage. The paired test and all four app regressions below passed under the race detector. Formatting, Linux and Windows vet, Windows amd64 test compilation, production dependency checks on both platforms, layout, five layout tests, five CI sharding tests, provenance, renderer, release notes and whitespace checks passed. Outputs go outside the checkout.
+
+    gofmt -l internal/continuousrepl src/app/continuousrepl_test.go
+    go test -buildvcs=false -count=1 -race -coverprofile=../cp6.cover -v ./internal/continuousrepl
+    go test -buildvcs=false -race -count=1 -v -run '^(TestContinuousReplicationPairedLoopback|TestReplicationPausesAtAWholeRecoveryPoint|TestPausedFileRoundCannot.*|TestReplicationJobRollbackStartsTheStoppedServicesAndPauses)$' ./src/app
+    go vet ./internal/continuousrepl ./src/app
+    GOOS=windows GOARCH=amd64 go vet ./internal/continuousrepl ./src/app
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -buildvcs=false -c -o ../cp6.test.exe ./internal/continuousrepl
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -buildvcs=false -c -o ../cp6.paired.test.exe ./src/app
+    GOOS=linux GOARCH=amd64 go list -deps ./src/app
+    GOOS=windows GOARCH=amd64 go list -deps ./src/app
+
+The first loopback compile overlapped a checkout update from checkpoint 4 to 5 and mixed CreateTarget signatures. It passed on a consistent checkout. A separate shell invocation selected a non-Go program and a dependency check outside the checkout lacked Git metadata. The commands above succeeded with the pinned Go toolchain and dependency checks inside the checkout. Neither failed attempt counts as a passing test.
+
+| Temporary fixture | Observed result |
+| --- | --- |
+| TestBufferedProcessExit | Five forced exits. Before loss recording, after its flush and after the input commit but before publishing the head all required reconciliation. Exit after publishing the head or after the queue commit recovered the change exactly once. |
+| TestBufferedInterruptedHandoff and TestBufferedCaptureLossAndDiskFull | Injected ENOSPC, torn writes, failed syncs, failed first intent, interrupted trimming and lost acknowledgment. No host disk was filled. |
+| TestBufferedBackpressureAndRedelivery | 96 overlapping patches, a one-frame delivery queue, a three-frame input ring, 14 dropped receipts and 16 reopen cycles. Queue and input file sizes stayed fixed. The reconstructed image matched byte for byte. |
+| Corruption, admission and single-pass tests | Detected damaged or stale files, divergence and corrupt input behind a full queue. Only one concurrent producer won the same cursor. Verified the terminal cursor, unequal frame sizes and one input scan per transfer. |
+| TestContinuousReplicationPairedLoopback | Reopened the disk-backed input while paused at queued cursor 92 with change 93 retained only by the producer. Resumed in order. A failed read of 94 blocked the epoch. A new seed and change 95 left the old target at 93. |
+
+A temporary Linux race-test overlay repeated the checkpoint 5 workload with a 16-frame input ring. It reconstructed the same 1 MiB synthetic image after 1,024 patches and 64 dropped replies. Removing the second input scan reduced logical input reads from 23,721,984 to 19,490,816 bytes. The input journal wrote 13,144,064 bytes and made 3,200 sync calls. The head file read and wrote 65,536 bytes each and made 2,048 sync calls. Target retry reads remained 264,448 bytes. These counts exclude startup, seed, reopen, TLS overhead and physical disk behavior. The overlay was temporary. TestBufferedSinglePassReclamation keeps the one-scan check in CI.
+
+### Checkpoint 7 verification and restart procedure
+
+Linux amd64 Go 1.20.14 passed 46 package tests with no skips and 92.2% statement coverage, paired loopback and four Pause and rollback regressions under the race detector. Package vet passed on Linux and Windows, the Windows amd64 package tests cross-compiled, and both production dependency lists exclude the engine. Go formatting, repository layout, five layout tests, baseline verification and whitespace checks passed. The [PR](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) records Windows execution separately. Repeat the package and focused application race commands above with the new source, then run the package checks below.
+
+    go test -race -count=1 -run '^TestSelector' ./internal/continuousrepl
+    go vet ./internal/continuousrepl
+    GOOS=windows GOARCH=amd64 go vet ./internal/continuousrepl
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o ../cp7.exe ./internal/continuousrepl
+
+1. Use a private temporary root. Put a confirmed BufferedSource and Target together in the original subdirectory. Close both. CreateSelector records the initial stream and, as of checkpoint 9, the byte budget below. Use OpenSelector with the same original stream on every restart. Never infer the choice from folders or leftover temporary files.
+2. Use OpenActive for all delivery access. A target ahead of the source acknowledgment must match its queued digest. A separate fresh pair in replacement must have a confirmed seed, a different epoch, the same job and volume, no changes, and the exact old InputHead cursor. Stop intake and close both pairs before Switch. A paused pair blocks selection.
+3. Switch replays the verified original target history, the unacknowledged queue beyond the target, then input-only changes. Fixtures use a four-byte big-endian offset and replacement bytes in a fixed image up to 8 MiB. The reconstructed SHA-256 must match the verified replacement. The original target file and outstanding changes remain available.
+4. The selector flushes and reads back a temporary record before replacing active.crs in the same directory. It confirms the selected digest in selector.lock. After uncertain publication close and reopen, then repeat the same request. A complete new decision can survive a failed flush. A missing, torn or inconsistent decision or damaged selected pair stops recovery. Do not reset either file or fall back to the old target.
+
+Seven new tests cover a full target at cursor 92, a lost receipt, queued change 93 and input-only change 94. The accepted image was 1234. A separately verified 1230 image at the same cursor was rejected. Forced exits after staging, rename and directory flush recovered original, replacement and replacement respectively. Additional tests injected six seed and confirmation failures and seven publication failures, restored an older selector, damaged the active pair and exercised stale records, receipts, malformed patches and Pause.
+
+This assumes one cooperative owner and same-directory atomic replacement. Direct low-level opens can bypass the selector. The Windows directory sync helper remains a no-op. Process exits and injected failures do not prove NTFS power-loss behavior. Checkpoint 9 bounds the temporary decision file and combined logical storage. The selector still performs one switch, keeps both copies and does not coordinate separate hosts.
+
+## Windows capture research
+
+- [Microsoft's journal record description](https://learn.microsoft.com/en-us/windows/win32/fileio/change-journal-records) explains why repeated writes can collapse into one change reason. USNs are byte offsets. Keep them separate from the consecutive synthetic event cursor. The existing repl_track_windows.go and volincrement_windows.go paths remain useful for selecting changed files and reconciling them. They cannot supply all intermediate write payloads.
+- For a future capture owner, preserve the volume identity and [journal identity and readable range](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-usn_journal_data_v0) independently. An unavailable range, journal reset or unprovable boundary requires reconciliation. A new epoch cannot repair the missing history without a verified copy.
+- A [VSS snapshot set](https://learn.microsoft.com/en-us/windows-server/storage/file-server/volume-shadow-copy-service) can supply a candidate baseline. A timestamp or a journal query before or after VSS cannot prove the exact boundary by itself. On disposable hosts, compare an independently logged writer sequence against snapshot content and the durable capture position across freeze, thaw and restart. Record writer failures and require complete coverage of participating volumes.
+- Evaluate a signed capture provider separately only if necessary. The [Windows filter callback model](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/fltkernel/ns-fltkernel-_flt_operation_registration) distinguishes cached and paging operations. Test overlapping writes, mapped files, flushes, metadata changes, volume changes and failure ordering. At this earlier checkpoint there was no filter. See the later [volume experiment](#volume-capture-lab) for guest-only work.
+
+### Checkpoint 8 verification
+
+The test-only paired receiver accepts one preconfigured original and replacement. Disconnects before selection retained the original. Disconnects after selection retained the replacement. Recreating the client from a saved request or reopening the receiver independently allowed the same request to finish. A delayed retry preserved later delivery. No production route, job, Pause behavior or release file changed.
+
+TestSelectorWrappedOverlap uses eight deterministic schedules with a full history, a lost final receipt, three queued changes and three retained only by the input ring. Each schedule also stages a separately hashed image with one incorrect byte. All eight valid images survived selection and reopen. All eight incorrect images left the original head and pending changes available.
+
+TestContinuousReplicationPairedSwitch uses the existing pinned TLS receiver on loopback. The test binary alone defines the switch endpoint. The receiver owns both synthetic pairs. Each request and reply must match both stream identities, and the replacement seed proof must verify. The client reloads the request from a temporary file with no pairing material. The receiver restart reopens the selector and binds the same address while retaining the client. These are independent component restarts inside a test process. The post-switch patch is applied locally to test a delayed network retry. This does not qualify a distributed commit protocol, host power loss, or real volume replication.
+
+Linux amd64 Go 1.20.14 passed 47 package tests with 92.2% statement coverage, both paired loopback tests and four Pause and rollback regressions under the race detector. All four switch scenarios also passed ten consecutive runs each. Linux and Windows vet, Windows amd64 test cross-compilation, layout, baseline and both production dependency checks passed. Native Windows execution is tracked on the PR. The five layout tests and five sharding tests passed. Use the checkpoint 6 commands with the paired test pattern below and add -buildvcs=false to go list if VCS stamping is unavailable.
+
+    go test -buildvcs=false -race -count=10 -run '^TestContinuousReplicationPairedSwitch$' ./src/app
+    go test -buildvcs=false -race -count=1 -run '^(TestContinuousReplicationPaired.*|TestReplicationPausesAtAWholeRecoveryPoint|TestPausedFileRoundCannot.*|TestReplicationJobRollbackStartsTheStoppedServicesAndPauses)$' ./src/app
+    go test -buildvcs=false -race -count=1 -cover ./internal/continuousrepl
+
+### Checkpoint 9 storage budget and verification
+
+The selector now reserves the full logical size of both synthetic epochs, including unused target history and the temporary decision file. At 33,633 bytes the replacement fit. One additional byte in any replacement capacity was rejected before reading the supplied seed or creating the slot. Original data and the decision remained byte-identical on refusal. Staging and switching are separate operations. The [checkpoint 8 CI run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49024443143) passed all 25 jobs. For checkpoint 9 see [the draft PR](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for the exact handoff head and native Windows results.
+
+#### Storage contract
+
+Use a dedicated temporary root containing only the seeded original pair. Close the pair and call CreateSelector(dir, original, budget) with an explicit byte limit. It reads the original capacities from the journals. OpenSelector recovers the limit from the checksummed decision and validates the selected journal capacities. Older experimental selectors lack a budget and are rejected. Use a fresh fixture. The version 4 journal format is unchanged.
+
+| Managed files | Logical bytes reserved |
+| --- | ---: |
+| Each slot, including its three journal pages and capture.head | 12,320 + seed length + queue capacity + input capacity + target history capacity |
+| Shared active.crs, selection.tmp and selector.lock | 8,224 |
+| Both slots at full capacity, including shared files | 32,864 + both seed lengths + all six capacities |
+
+1. Supply a previously measured frozen synthetic seed with the same length as the original and the exact producer cursor. Stop intake and close active handles. Call Stage(next, limits, snapshot) with SlotLimits for Queue, Input and History. ErrBudget leaves the supplied reader untouched. Measuring the frozen input is a separate caller operation.
+2. Stage holds the selector lock, validates the original, creates the replacement files, verifies the copied seed and confirms its receipt. Retry a short transfer with the same identity, exact limits and complete input from byte zero. A completed seed is verified from disk without rereading the caller's copy. Missing files are never reconstructed. Do not remove a partial slot to force a retry.
+3. The original remains selected until Switch(next) rechecks the actual replacement capacities, current input boundary and image. The previous restart rules still apply. Only the private selection.tmp scratch file can be discarded on another publication attempt. No epoch is pruned.
+
+The budget covers managed logical bytes only. Incomplete slot creation still stops staging. Physical disk exhaustion, NTFS power loss and application consistency remain unverified. The caller owns the snapshot. Filesystem metadata, cluster rounding, external files and unrelated writers are outside the budget. No physical space is guaranteed. A separate low-level writer can bypass staging, but Switch rejects a pair whose declared capacities would exceed the limit. Both pairs must have one cooperative owner.
+
+#### Test evidence
+
+Linux amd64 Go 1.20.14 passed 53 package tests with 91.5% statement coverage, both paired loopback tests and four Pause and rollback regressions under the race detector with no skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline, five layout tests and five CI sharding tests passed. The package and paired application tests used temporary synthetic data. Six new tests cover exact admission, invalid limits, unused original history, interrupted seed recovery, out-of-band staging, stale positions, Pause, missing state and inconsistent decisions. The existing process-exit test now interrupts publication three times before rename under the exact two-slot limit and checks for one bounded scratch file. Existing injected ENOSPC tests include six interrupted seed and confirmation cases that now retry through Stage. No host disk was filled.
+
+Use the checkpoint 6 vet, cross-compilation and production dependency commands with distinct output files, plus the commands below. Local Windows cross-compilation does not execute the tests.
+
+    gofmt -l src/app internal/continuousrepl
+    go test -buildvcs=false -race -count=1 -v -coverprofile=../cp9.cover ./internal/continuousrepl
+    go test -buildvcs=false -race -count=1 -v -run '^(TestContinuousReplicationPaired.*|TestReplicationPausesAtAWholeRecoveryPoint|TestPausedFileRoundCannot.*|TestReplicationJobRollbackStartsTheStoppedServicesAndPauses)$' ./src/app
+    python3 scripts/check_layout.py
+    python3 scripts/check_release_notes.py
+    python3 scripts/embed_report_renderer.py --check
+    python3 scripts/verify_baseline.py
+    python3 -B -m unittest discover -s tests -p test_layout.py
+    python3 -B -m unittest discover -s tests -p test_ci_go_shards.py
+
+### Checkpoint 10 verification
+
+Stage now records the exact allocation plan and completed setup steps before consuming any seed. A retry can finish an unconfirmed file. Missing or damaged confirmed files stop the attempt. The original and active decision stayed byte-identical throughout the interruption tests.
+
+The [checkpoint 9 run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49027254759) passed all 25 jobs after a targeted Edge retry. Checkpoint 10 adds allocation.crs to the private root. The one-byte step and SHA-256 digest bind the selector, next stream, limits and completed step. The common selection.tmp page is reused for atomic receipt replacement. Add 33 bytes to the checkpoint 9 budget. Shared storage is now 8,257 bytes. Both slots require 32,897 bytes plus the two seed lengths and six capacities. The asymmetric test now fits exactly at 33,666 bytes. Use fresh fixture roots for this format. A missing allocation receipt blocks further staging and switching. Version 4 journal bytes are unchanged.
+
+1. Reopen with the original identity. Keep intake stopped. Supply Stage with the identical stream, capacities and frozen seed at offset zero. Allocation is ordered by directory, source.crq, capture.crq, capture.head and target.crq. Only the next unconfirmed step may be in flight. A receipt is published after each flush. Confirmed metadata must match exactly.
+2. A retry may extend a new empty file or complete an exact initial header prefix followed by zeros. Unexpected lengths, names, identities, gaps or damaged metadata stop the retry. Never reconstruct a previously confirmed file. Once all files exist and the receipt is complete, run the normal seed verification and explicit Switch checks.
+3. The original stays available for recovery. A later input cursor invalidates the pending snapshot. A damaged receipt or stale plan requires reconciliation. Preserve both directories for investigation. Single-file checksums do not detect coordinated rollback of multiple files.
+
+The test matrix injected 21 ENOSPC cases and 18 receipt write, rename and flush failures and forced six child exits after directory creation, data flushes or a temporary receipt flush. Every successful restart used the initial budget and retained the original through staging. Additional tests covered a changed plan, Pause, a later producer cursor, a missing directory, damaged or missing state and attempts to bypass the receipt. No host disk was filled. Use the checkpoint 9 commands with cp10 output names, plus the checkpoint 6 vet, dependency and Windows compilation commands.
+
+Go 1.20.14 on Linux amd64 passed 61 package tests at 91.5% statement coverage, two paired tests and four Pause and rollback regressions under the race detector without skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+This covers cooperative owners, synthetic files and process exits. Physical disk exhaustion, NTFS power loss and application consistency remain unverified.
+
+### Checkpoint 11 verification
+
+RollIfFull rotates a full synthetic history or one blocked by the next new frame. It checks queued and input-only changes, keeps the previous generation until the next rollover and verifies every retired file before reuse. Manual selection does not grant cleanup permission.
+
+Use a fresh private root. OpenSelector always takes the original identity. The generation chooses the active directory and the other slot remains available until the next verified rollover. At a delivery boundary close active handles and call RollIfFull. Save the returned identity and reopen with OpenActive. After an uncertain result close the selector, reopen and repeat. Stop on ErrReconcile. The same two-slot budget applies. Only the synthetic offset patch format is eligible.
+
+1. Replay the confirmed target image, outstanding delivery queue and producer suffix to the current input cursor. The new epoch derives from the prior identity, cursor and reconstructed seed. Lost receipts do not replay patches already present at the target.
+2. A rollover decision records the preceding commitment, allocation receipt and four full-file SHA-256 digests. Only the active commitment or the immediate predecessor can finish a pending switch. A later decision cannot be rolled back by restoring the earlier decision alone.
+3. Reclaim only at the next full history, with both active handles held and verified. Check the entire retired set before removing anything. Publish a separate reclaim step, unlink the four named files in order, remove the empty directory and allocate the next pair. A retry accepts only the verified remaining suffix. There is no recursive deletion. Changed, extra or unaccounted missing files stop cleanup.
+
+The tests covered twelve generations with a lost receipt, queued patch and input-only patch in every generation. They checked the prior target byte for byte, restart, idempotent retry and the exact combined limit. Nine failure cases interrupted each removal or the following plan, allocation, publication or confirmation. Guards covered Pause, manual mode, foreign files, missing or modified data, damaged active state, a stale decision and a frame too large for the free tail. Use the checkpoint 9 commands with cp11 output paths and the checkpoint 6 vet, dependency and Windows compilation commands. [Checkpoint 10 CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49031759783) had passed the quick job while its Windows planning jobs were queued. The next branch run includes all earlier package tests.
+
+Go 1.20.14 on Linux amd64 passed 66 package tests at 90.7% statement coverage, both paired tests and four Pause and rollback regressions under the race detector with no skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+This is opt-in synchronous test storage. The owner must serialize intake and call RollIfFull. Hashing all four files costs a full read at selection and reuse. Physical allocation, NTFS power loss, application consistency and live production capture remain unqualified.
+
+### Checkpoint 12 verification
+
+CaptureFixtureWrite arms an asynchronous directory watch for live.bin inside a private temporary folder. It admits one declared write, reads the resulting bytes independently and checks the writer cursor, stable file identity, length, range and full before and after digests. The existing input fence blocks reuse after uncertain observation.
+
+Use a fresh temporary directory containing only live.bin. The caller independently declares one position, offset, length and before and after SHA-256 values. Wait for CaptureFixtureWrite to admit the request before mutating the file. Flush and close in the callback. Use a bounded context. The callback runs while input is serialized and must not call back into the source. If a notification is missing, malformed or ambiguous, stop and reconcile. No journal, directory event or writer count by itself proves continuity.
+
+The Windows adapter uses [ReadDirectoryChangesW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-readdirectorychangesw) and validates [notification records](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-file_notify_information). It drains cancelled I/O before reusing operation storage. On Windows, run TestWindowsObservedFixtureReplay and TestWindowsObservationCancellation. The shared replay fixture writes 32 overlapping 256-byte patches, exercises one-frame backpressure, reopens the input four times and compares the reconstructed target. Portable tests cover malformed and duplicate notifications, wrong baseline, extra changes outside the requested range, incorrect digest, truncation, file replacement and lost observation. Repeat the checkpoint 9 commands with cp12 outputs and checkpoint 6 cross-checks. [Checkpoint 11 CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49032210561) had queued Windows jobs when the combined validation was prepared. See #911 for the current result.
+
+Go 1.20.14 on Linux amd64 passed 69 package tests at 90.7% statement coverage, both paired tests and four Pause and rollback regressions under the race detector with no skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+This prototype relies on a cooperative writer and a fixed file. It cannot infer or recover arbitrary intermediate writes. Local testing exercised portable validation. Windows notification execution must be checked in CI. No production listener, driver, host provisioning or release was added.
+
+### Checkpoint 13 verification
+
+Drain sends through a fixed input cursor and advances only after validating the exact receiver receipt. TestContinuousReplicationPairedProcesses runs the sender in a child process over the pinned loopback receiver. At record 16 the sender exited after verifying the reply but before committing it. Both sides reopened, a second reply was lost and all 64 changes were confirmed at cursor 564.
+
+Run the checkpoint 9 commands with cp13 outputs. The paired expression includes the new child process test. The source receives this run's temporary pairing settings over an anonymous pipe. The test exposes no production endpoint. The target has a separate temporary directory and a four KiB seed. A two-frame source queue and eight-frame producer ring exercise bounded catch-up. At each process boundary the parent checks all bytes and the independent expected chain position. No source queue bytes or pending handoff remained after recovery.
+
+The owner serializes delivery. Capture may proceed during a send. Drain stops at the head from entry, releases all journal locks around the send, and leaves uncertain records available after cancellation, Pause, a lost reply or malformed proof. The caller controls reconnection. FixtureImage verifies the synthetic baseline and history on readback. It grants no promotion permissions.
+
+The next lab requires two authorized disposable Windows guests with direct private connectivity. Reproduce the seeded sender, lost-reply and receiver restart cases across them and verify both saved cursors and image digests after each failure. Do not claim that a loopback pass establishes network interruption behavior between hosts. [Checkpoint 12 CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49032616461) was still pending for the native tests during local validation.
+
+Go 1.20.14 on Linux amd64 passed 70 package tests at 90.2% statement coverage, three paired tests and four Pause and rollback regressions under the race detector with no skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+The two processes shared a Linux machine. Two disposable Windows guests have not been connected. The user identified SERVER2025 and Desktop as possible Hyper-V hosts. This cloud workspace has no Hyper-V management channel. Never repurpose production build guests or change existing runners for the test.
+
+### Checkpoint 14 verification
+
+DrainPaced limits logical payload bytes per second, charges retries, supports cancellation and rechecks the Pause generation before sending. Statistics separate attempted and confirmed payloads and count outstanding source cursors before and after delivery.
+
+TestPacedBacklogRecovery admitted 128 overlapping 4 KiB changes into temporary storage, closed the source, reopened with an eight-frame delivery queue and applied them at a logical ceiling of 2 MiB/s. The 524,800 payload bytes include four bytes of offset per change. Backlog fell from 128 to zero and the target bytes and chain matched. The full Linux race run logged 528.413 ms elapsed including 301.709 ms waiting. A separate focused run measured 445.849 ms including 287.071 ms waiting. These are individual observations on temporary local files. They are not a bandwidth or latency guarantee.
+
+The deterministic tests verify upward rounding at three bytes per second and the maximum integer rate, interrupted waits, a Pause and Resume during a wait, lost receipts, accounting and rejection of zero rate. Use the checkpoint 9 commands with cp14 outputs and the checkpoint 6 platform checks. To collect just the local timing run the following command.
+
+    go test -buildvcs=false -race -count=1 -v -run '^TestPaced' ./internal/continuousrepl
+
+Go 1.20.14 on Linux amd64 passed 72 package tests at 90.0% statement coverage, three paired tests and four Pause and rollback regressions under the race detector with no skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+The local timer and byte counts exclude TLS and physical I/O overhead. No two-host throughput, production RPO or sustained load target is established.
+
+### Checkpoint 15 verification
+
+InspectFrozen checks source and target identity, matching Pause generations, durable receipts, empty queues, the independent producer head and the reconstructed image. An independent application check runs without journal locks. Input and Pause are checked again afterward. The inspector cannot promote a target or stop a running application.
+
+Checkpoint 13 recorded [paired process evidence](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/381cdd70c077b788d7fb0ed05eb70aab17d9fd6c) at 381cdd70c077b788d7fb0ed05eb70aab17d9fd6c. Checkpoint 14 recorded [local pacing measurements](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0c437e77f351159df60d31d3233306718e43a97c) at 0c437e77f351159df60d31d3233306718e43a97c. Use the checkpoint 9 race commands with cp15 outputs plus the checkpoint 6 platform checks. The latest draft PR holds current native Windows CI evidence.
+
+A temporary four-byte image represents a two-step transfer between two balances. After closing and reopening both sides, the inspector rejected a debit without its corresponding credit even though the durable cursor and image matched. It accepted the complete transfer. Negative tests also cover missing validation, damaged bytes or producer proof, incorrect witnesses, outstanding data, a writer advancing mid-check and Resume followed by a second Pause. The callback must be independent of the replication cursor. The writer must already be frozen. This check is a point-in-time observation only.
+
+#### Remaining qualification gates
+
+These were the entry criteria for the DESKTOP trial. Review the current [guest observations](#first-two-guest-results-on-desktop), [sustained measurements](#checkpoint-14-measured-guest-load), [power tests](#abrupt-interruption-during-a-write) and [ledger results](#checkpoint-15-on-windows-server-2025-core) separately from the original loopback evidence.
+
+1. Connect a local management session to SERVER2025 or Desktop and confirm the actual host. Inventory guest roles and the memory, storage, private switch and Windows media available for a disposable pair. Preserve BUILDVM01, BUILDVM02, existing runners and existing application jobs. No Hyper-V guest was created or changed from the cloud workspace.
+2. Exercise the authenticated transfer between the two guests on a private network. The current automated process test deliberately binds to loopback. Use the dedicated two-guest check below. Check interruption in both directions, independent host restart, cursor recovery, exact image equality and refusal of mismatched proofs. Repeat allocation and rollover with a constrained disposable NTFS volume and controlled shutdown.
+3. Measure sustained ingress, transfer and replay, physical byte counts, oldest outstanding change and recovery lag during throttling, disconnection and resumption. Keep synthetic CPU and local timing results separate from observed Windows throughput.
+4. Validate a real writer freeze and snapshot boundary with independent workload evidence, recovery, an operator-authorized rehearsal and rollback on disposable data. Never equate a Pause or a matching sequence with a quiesced application. Do not enter production integration, release signing, publication or follow-up documentation until the gates pass.
+
+Go 1.20.14 on Linux amd64 passed 74 package tests at 90.1% statement coverage, three paired tests and four Pause and rollback regressions under the race detector without skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+The original Linux tests covered only the isolated parts of checkpoints 13 through 15. A two-process loopback test, local rate measurements and a synthetic invariant do not qualify a two-machine deployment, VSS recovery, application cutover or production release.
+
+At 80dd9b6ab081c8fb84179f6a6445a26b177fd15b, [Windows Go 1.20.14](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49033398919/job/150822598301) passed 76 isolated package tests with no skips, including both native file notification cases. The 128-change pacing test confirmed 524,800 logical bytes and drained the backlog in 4.792 seconds on the Windows runner. This measures temporary-file replay only. [Cross-agent handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49033398927) passed.
+
+A separate temporary Linux race-test overlay exercised 64 consecutive generations with 16 overlapping 4 KiB writes each. Every generation lost one reply, reloaded the source and target, checked the paused image against the writer, then interrupted the input journal allocation with ENOSPC and reopened. All 1,024 changes matched through cursor 4,124. Attempted payload was 4,460,800 bytes and confirmed payload was 4,198,400 bytes. The largest post-switch sample was 388,549 logical bytes against a 461,761-byte budget. The overlay alone used -vet=off because Go 1.20 vet cannot open overlay-only test paths. Normal vet passed on all committed sources.
+
+### Checkpoint 13 lab preparation after checkpoint 15
+
+A separate test build can now run the fixed workload on two disposable Windows guests. The target uses an ephemeral certificate, the existing pairing check and a single test route. The sender exits after validating receipt 16 and before saving it. The target reopens the journal, checks the first 16 changes and drops the next duplicate reply. The restarted source must drain all 64 changes, and the reopened target must match the independent image and chain through cursor 564.
+
+Local Go 1.20.14 on Linux amd64 passed 74 replication tests at 90.1% statement coverage, seven paired tests and four existing Pause and rollback tests under the race detector with no skips. The four lab tests also passed ten consecutive race runs. Linux and Windows vet passed for both test configurations. Production dependencies exclude the engine on both platforms. Layout, release notes, renderer, baseline, five layout tests, five sharding tests, formatting and whitespace checks passed. The package and both Windows amd64 application test binaries cross-compiled. Symbol checks found the two-guest entry only in the tagged binary. The tagged Linux build passed the loopback rehearsal, skipped the guest entry without settings and refused five invalid launches. Exact head and CI status are tracked in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911). The shared workload passed on loopback. The tagged two-guest run, its PowerShell invocation and independent VM reboots remain unverified. No host, VM, runner, service, firewall rule, replication job or Pause behavior was changed for the lab. There is no production activation or release.
+
+For the portable rehearsal with no external listener, run the following command from the repository root. It covers invalid input, the single-route and source-address restrictions, cancellation and the full interrupted sender workload.
+
+    go test -buildvcs=false -race -count=10 -v -run '^TestContinuousReplicationPairedLab' ./src/app
+
+### Running the isolated two-guest check
+
+Use a local management session on the approved Hyper-V host. Verify its identity and inventory the VM roles, available memory and storage, switch and media before selecting guests. For example, these are read-only host checks.
+
+    hostname
+    Hyper-V\Get-VM | Select-Object Name, State, MemoryAssigned, ProcessorCount
+    Hyper-V\Get-VMSwitch | Select-Object Name, SwitchType
+    Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory, TotalVisibleMemorySize
+    Get-Volume | Select-Object DriveLetter, FileSystem, SizeRemaining
+
+Use two approved disposable Windows guests with distinct private IPv4 addresses on a private test network. Do not repurpose runners, production VMs, application jobs or production data. TCP 49591 must be available only from the selected source to the selected target for the test. The fixture makes no firewall, network, service or host changes. It uses new temporary directories on both guests and has a five-minute run deadline. Use the same reviewed Windows test binary in both guests and verify its SHA-256 after transfer. Build from this branch with Go 1.20.14 in a trusted development environment. No signed distribution or release artifact is produced.
+
+    go test -buildvcs=false -tags=simm_repl_lab -c -o ..\replication-lab.test.exe ./src/app
+    Get-FileHash ..\replication-lab.test.exe -Algorithm SHA256
+
+Use a fresh random 20-character lab pairing code from the base32 alphabet A-Z and 2-7. Never use a production code. Keep it off command lines, logs, disk, chat and issue threads. At each guest console, from the directory containing the test executable, set the same two guest addresses and enter that one-time code at the masked prompt. Use Windows PowerShell 5.1 or later.
+
+    $src = Read-Host 'Source guest IPv4'
+    $dst = Read-Host 'Target guest IPv4'
+    $labCode = Read-Host 'One-time test pairing code' -AsSecureString
+
+On the target guest only, start the receiver. It binds the given target address and accepts the synthetic stream path only from the given source address. The printed fingerprint is public.
+
+    try {
+        [Net.NetworkCredential]::new('', $labCode).Password | .\replication-lab.test.exe '-test.v' '-test.run' '^TestContinuousReplicationGuestLab$' -lab-role target -lab-source $src -lab-target $dst
+        if ($LASTEXITCODE -ne 0) { throw 'Target check failed' }
+    } finally { $labCode.Dispose() }
+
+On the source guest only, copy the exact public fingerprint from the target console. The sender pins that certificate. Each child process receives pairing details through its input pipe.
+
+    $pin = Read-Host 'Target SHA-256 fingerprint'
+    try {
+        [Net.NetworkCredential]::new('', $labCode).Password | .\replication-lab.test.exe '-test.v' '-test.run' '^TestContinuousReplicationGuestLab$' -lab-role source -lab-source $src -lab-target $dst -lab-pin $pin
+        if ($LASTEXITCODE -ne 0) { throw 'Source check failed' }
+    } finally { $labCode.Dispose() }
+
+Require PASS from both roles, cursor 564 and image SHA-256 cbc6070ac771996dc8a4c179fbb8840cf6d2a1db23200ae3decda9991e24f9cc on both consoles. Record both results, exact source and test binary hashes, OS builds and elapsed times. A mismatch, timeout, missing output or skipped test leaves this gate open. Start a new run with a new code, certificate and epoch after any failure. The target reopens its journal, while the listener and its certificate remain in memory. This check does not simulate a target VM reboot.
+
+## Limits and next work
+
+1. The isolated DESKTOP checks for checkpoints 13–16 passed. Keep the engine inactive. Before any integration decision, qualify a Windows capture provider against an independent writer trace for overlapping, mapped and cached writes, flush ordering and a precise frozen seed boundary. A writer that cannot wait for admission needs a proven loss signal and full reconciliation. Establish acceptable backlog, Pause latency, recovery time and recovery point targets before treating any storage result as adequate. Driver installation and tests are limited to the disposable lab above. Never target real workloads.
+2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
+3. The disposable guests shared one physical disk and one Hyper-V host. Guest power cuts cannot qualify physical device power loss. The workload used a cooperative single-volume SQLite writer. Production storage, multi-volume applications, arbitrary intermediate write capture, a qualified provider, recovery objectives and real cutover remain outside this evidence. No production listener, driver or automatic promotion is authorized.
+
+Follow AGENTS.md and DEVELOPMENT_HANDOFF.md. Keep the package inactive and the PR in draft. Do not change release/VERSION or enter the release queue for this checkpoint. For a future release, build, sign, check, publish and verify Windows and the updater before any related README, tour, screenshot or demo work. Record each source commit, actual checks, limits and next step in both handoffs, #909 and #911.
