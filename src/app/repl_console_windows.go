@@ -1384,6 +1384,14 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			}
 		}
 		if input.Action == "cutover" {
+			if matchedJob.Spec.ReturnID != "" {
+				if err := a.rvReviewedCutover(ctx, client, input.Agent, matchedJob); err != nil {
+					a.replFail(response, http.StatusConflict, err.Error())
+					return
+				}
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+				return
+			}
 			// Remote Target Service live-target move: trigger and run cutover
 			// directly on the paired Target Service when it holds the live plan.
 			targets := a.replTargets()

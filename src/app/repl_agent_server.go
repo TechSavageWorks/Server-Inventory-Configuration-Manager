@@ -405,15 +405,16 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		vmReceiverJSON(w, map[string]bool{"ok": true})
 	case "action":
 		var body struct {
-			ID          string    `json:"id"`
-			Action      string    `json:"action"`
-			LiveAttempt string    `json:"liveAttempt"`
-			Finished    time.Time `json:"finished"`
+			ID             string             `json:"id"`
+			Action         string             `json:"action"`
+			LiveAttempt    string             `json:"liveAttempt"`
+			ReturnApproval *rvCutoverApproval `json:"returnApproval"`
+			Finished       time.Time          `json:"finished"`
 		}
 		if !decode(&body) {
 			return
 		}
-		if err := s.agent.actionForAttempt(body.ID, body.Action, body.LiveAttempt, body.Finished); err != nil {
+		if err := s.agent.reviewedAction(body.ID, body.Action, body.LiveAttempt, body.Finished, body.ReturnApproval); err != nil {
 			vmReceiverError(w, http.StatusConflict, err.Error())
 			return
 		}
@@ -736,6 +737,10 @@ func (c *replAgentClient) changeMonitorOwner(ctx context.Context, change rmOwner
 
 func (c *replAgentClient) Action(ctx context.Context, id, action string) error {
 	return c.call(ctx, http.MethodPost, "action", nil, map[string]string{"id": id, "action": action}, nil)
+}
+
+func (c *replAgentClient) returnCutover(ctx context.Context, id string, approval rvCutoverApproval) error {
+	return c.call(ctx, http.MethodPost, "action", nil, map[string]any{"id": id, "action": "cutover", "returnApproval": approval}, nil)
 }
 
 // Older agents accept the ordinary cutover request but do not echo the

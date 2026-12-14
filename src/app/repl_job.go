@@ -135,9 +135,10 @@ func replCleanAlternates(primary string, list []string) ([]string, error) {
 // replDiskMap sends one source disk ("0" or "/dev/sda") to a receiver
 // target (a .vhdx name or disk-N).
 type replDiskMap struct {
-	TargetDevice string `json:"targetDevice,omitempty"`
-	Source       string `json:"source"`
-	Target       string `json:"target"`
+	ReturnIdentity string `json:"returnIdentity,omitempty"`
+	TargetDevice   string `json:"targetDevice,omitempty"`
+	Source         string `json:"source"`
+	Target         string `json:"target"`
 	// Size and Serial are the disk the job was saved with (filled by the
 	// agent from its own list). A round leaves a disk out when the number
 	// or name now belongs to a different disk (replDiskPresence).
@@ -146,6 +147,8 @@ type replDiskMap struct {
 }
 
 type replJobSpec struct {
+	// ReturnID binds a guided reverse job to one approved console operation.
+	ReturnID string           `json:"returnID,omitempty"`
 	ID       string           `json:"id"`
 	Name     string           `json:"name"`
 	Disks    []replDiskMap    `json:"disks"`
@@ -1152,6 +1155,9 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		if existing = a.jobs[spec.ID]; existing == nil {
 			return replJobView{}, errors.New("there is no such job")
 		}
+		if existing.spec.ReturnID != "" || spec.ReturnID != "" {
+			return replJobView{}, errors.New("a guided reverse job keeps its approved settings. Use Pause or Resume in the job instead")
+		}
 		if existing.status.Native != nil {
 			return replJobView{}, errors.New(nativeHeld)
 		}
@@ -1165,6 +1171,16 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 			return replJobView{}, errors.New("the job has been cut over; create a new job to replicate again")
 		}
 	} else {
+		if spec.ReturnID != "" {
+			if !strings.HasPrefix(spec.ReturnID, "rv") || !trialTag.MatchString(spec.ReturnID) || spec.CutoverAt != nil || spec.FilesOnly || len(spec.Also) > 0 || spec.Receiver.Then != nil || spec.AllowLive || !spec.FullReadAtCutover || !spec.ShutdownAfterCutover || !spec.RescanFirst || listErr != nil {
+				return replJobView{}, errors.New("the guided reverse job needs a fresh disk list, a full final comparison and a manual switch")
+			}
+			for _, job := range a.jobs {
+				if job.spec.ReturnID == spec.ReturnID {
+					return replJobView{}, errors.New("this return already has a reverse job. Reopen its protection to reconcile it")
+				}
+			}
+		}
 		if len(a.jobs) >= replMaxJobs {
 			return replJobView{}, fmt.Errorf("an agent runs at most %d jobs", replMaxJobs)
 		}
@@ -1181,6 +1197,9 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		}
 	}
 	if err := validateReplSpec(&spec, previous); err != nil {
+		return replJobView{}, err
+	}
+	if err := rvCheckSource(spec, listed); err != nil {
 		return replJobView{}, err
 	}
 	if existing != nil && existing.status.Monitor != nil && vmNormalizeThumbprint(existing.spec.Receiver.Thumbprint) != spec.Receiver.Thumbprint && existing.status.Monitor.Active {
@@ -1456,11 +1475,19 @@ func (a *replAgent) Action(id, action string) error {
 // Validate and consume the target's request under the same lock as the
 // transition. An earlier Jobs read cannot safely authorize a later rollback.
 func (a *replAgent) actionForAttempt(id, action, attempt string, finished time.Time) error {
+	return a.reviewedAction(id, action, attempt, finished, nil)
+}
+
+func (a *replAgent) reviewedAction(id, action, attempt string, finished time.Time, approval *rvCutoverApproval) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	job := a.jobs[id]
 	if job == nil {
 		return errors.New("there is no such job")
+	}
+	if approval != nil && (action != "cutover" || attempt != "" || !approval.matches(job.spec, a.now())) ||
+		job.spec.ReturnID != "" && (action == "cutover" && approval == nil || action == "finish-by-hand" || action == "delete" && job.status.State != replStateCutDone) {
+		return errors.New("open Protect in reverse on the forward job and review the current return before switching")
 	}
 	if a.stopping {
 		return errors.New("the source agent is stopping")
@@ -1740,6 +1767,9 @@ func (a *replAgent) Schedule(id string, at *time.Time) error {
 	job := a.jobs[id]
 	if job == nil {
 		return errors.New("there is no such job")
+	}
+	if at != nil && job.spec.ReturnID != "" {
+		return errors.New("a guided reverse job needs operator approval at the final switch")
 	}
 	if job.status.Native != nil || at != nil && a.nativeHeldLocked() {
 		return errors.New(nativeHeld)
@@ -2092,7 +2122,14 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		if err := a.pfVerifyDevices(roundCtx, spec); err != nil {
 			return err
 		}
-		if listed, err := a.platform.ListDisks(); err == nil {
+		listed, listErr := a.platform.ListDisks()
+		if listErr != nil {
+			listed = nil
+		}
+		if err := rvCheckSource(spec, listed); err != nil {
+			return err
+		}
+		{
 			identities := map[string]string{}
 			for _, d := range listed {
 				if d.Identity != "" {
@@ -2101,9 +2138,8 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 			a.mu.Lock()
 			for index := range job.status.Disks {
-				if id := identities[job.status.Disks[index].Source]; id != "" {
-					job.status.Disks[index].Identity = id
-				}
+				// Do not carry an older reading into a new verified cutover.
+				job.status.Disks[index].Identity = identities[job.status.Disks[index].Source]
 			}
 			a.mu.Unlock()
 		}
