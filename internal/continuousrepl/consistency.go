@@ -45,6 +45,19 @@ func (b *BufferedSource) CheckFrozenSource(tip Position, generation uint64) erro
 	return b.frozenSource(tip, generation)
 }
 
+// CheckFrozenTarget compares a separately supplied receipt with the
+// current paused journal under its lock. Use it again after closing for
+// an independent inspection. Matching a chain authenticates neither
+// the caller nor the application state reconstructed from the records.
+func (t *Target) CheckFrozenTarget(tip Position, generation uint64) error {
+	if t == nil || t.journal == nil {
+		return ErrCheckpoint
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.journal.frozenReceipt(tip, generation)
+}
+
 // InspectFrozen checks only this target against a separately supplied,
 // trusted writer witness. A successful result is local to this observation.
 // Never treat a witness from the target itself as evidence of source state.
@@ -53,9 +66,7 @@ func (t *Target) InspectFrozen(want FrozenFixture, validate func([]byte) error) 
 		return ErrCheckpoint
 	}
 	return t.inspectImage(want, validate, func() error {
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		return t.frozenTarget(want)
+		return t.CheckFrozenTarget(want.Tip, want.PauseGeneration)
 	})
 }
 

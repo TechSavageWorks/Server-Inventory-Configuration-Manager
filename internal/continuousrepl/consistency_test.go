@@ -3,6 +3,7 @@ package continuousrepl
 import (
 	"crypto/sha256"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -99,6 +100,46 @@ func TestFrozenSeparateEndpoints(t *testing.T) {
 	// A successful remote observation cannot cover a subsequent local write.
 	produce(t, q, witness.Tip, []byte{0, 0, 0, 1, 59})
 	requireError(t, q.CheckFrozenSource(witness.Tip, 1), ErrSequence)
+}
+
+func TestFrozenTargetReceipt(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "pair")
+	q, dst, witness := freezePair(t, dir, true)
+	tip := witness.Tip
+	requireOK(t, q.Close())
+	requireOK(t, dst.CheckFrozenTarget(tip, 1))
+	requireOK(t, dst.Close())
+	requireError(t, dst.CheckFrozenTarget(tip, 1), os.ErrClosed)
+	requireError(t, (*Target)(nil).CheckFrozenTarget(tip, 1), ErrCheckpoint)
+	requireError(t, new(Target).CheckFrozenTarget(tip, 1), ErrCheckpoint)
+	dst, err := OpenTarget(dir, tip.Stream)
+	requireOK(t, err)
+	keep(t, dst)
+	before, err := dst.Progress()
+	requireOK(t, err)
+	requireOK(t, dst.CheckFrozenTarget(tip, 1))
+	bad := tip
+	bad.Digest[0] ^= 1
+	requireError(t, dst.CheckFrozenTarget(bad, 1), ErrSequence)
+	bad = tip
+	bad.Cursor--
+	requireError(t, dst.CheckFrozenTarget(bad, 1), ErrSequence)
+	bad.Cursor = tip.Stream.Seed.Cursor - 1
+	requireError(t, dst.CheckFrozenTarget(bad, 1), ErrSequence)
+	bad = tip
+	bad.Stream.Epoch = otherEpoch
+	requireError(t, dst.CheckFrozenTarget(bad, 1), ErrEpoch)
+	requireError(t, dst.CheckFrozenTarget(tip, 3), ErrPaused)
+	after, err := dst.Progress()
+	requireOK(t, err)
+	if after != before {
+		t.Fatal("receipt check changed the journal")
+	}
+	requireOK(t, dst.SetPaused(tip.Stream, 2, false))
+	requireError(t, dst.CheckFrozenTarget(tip, 2), ErrPaused)
+	requireOK(t, dst.SetPaused(tip.Stream, 3, true))
+	requireError(t, dst.CheckFrozenTarget(tip, 1), ErrPaused)
+	requireOK(t, dst.CheckFrozenTarget(tip, 3))
 }
 
 func TestFrozenSeparateUnconfirmedReceipt(t *testing.T) {

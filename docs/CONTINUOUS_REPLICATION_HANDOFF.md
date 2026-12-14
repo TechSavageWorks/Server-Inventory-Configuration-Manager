@@ -2,6 +2,28 @@
 
 ## Volume capture lab
 
+After [9801962](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9801962892752fed6e69ccb05127e7bce1325533), a [bounded delivery trial](CONTINUOUS_REPLICATION_VOLUME_LAB.md#delivery-during-the-final-snapshot) confirmed provisional groups while the application was still reserved. Only the guarded Windows lab uses this path. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49199866262) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49199866030) passed on 9801962. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49199866262/job/151354986069) ran all 94 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Paused receipts and overlapping final delivery
+
+Before Resume 4, the reopened target checks the held receipt under the journal lock. The original stream, nonzero absolute position, chain digest and exact Pause generation must agree. A matching position does not establish a consistent application. The separate dirty-file and SQLite rollback checks still apply. The driver-free guest ran five ordinary frozen fixture cases twice, including the new receipt checks for nil, closed, stale, resumed, replaced and mismatched state. All ten top-level runs passed, 32 with subcases. The tagged mapping and [snapshot delivery checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#delivery-during-the-final-snapshot) also passed twice each.
+
+Only the opt-in live-hold capture drains delivery groups during the final reservation. Count progress only after the sender has made a durable confirmation and observed the matching reservation still open. Withhold the group containing the terminal marker. The source still compares shadow data, unchanged history and post-thaw transfer 65, repeats the final group after proof loss and independently checks its paused queue before publishing a seal.
+
+| Observation | Contiguous database | Split database |
+| --- | ---: | ---: |
+| Receiver rollback at 48 before writer restart | 357 | 387 |
+| Pause 3 / whole rollback round trip | 366 ms / 2.77 s | 349 ms / 2.71 s |
+| Driver writes / flushes / disputed | 409 / 169 / 4 | 451 / 166 / 4 |
+| Pages reread / backlog at lock | 108 / 234 | 109 / 161 |
+| Group delivery under reservation | 228 in 5.08 s | 150 in 0.91 s |
+| Final reservation held | 13.29 s | 11.85 s |
+| Provisional / final position | 681 / 687 | 716 / 727 |
+| Repeated final group / Pause 5 | 6 / 82 ms | 11 / 39 ms |
+| Age of 64 at sender / receiver | 16.78 / 25.34 s | 13.61 / 21.70 s |
+
+No early seal appeared. Both receivers observed all 48 new committed images, excluded 65 and verified balances, SQLite integrity and the whole locked partition. Both senders reopened paused with no backlog. One other required-split trial returned a single extent and stopped before arming with the frozen seed intact. A separate ordinary PERSIST run on a contiguous database and journal completed at 639 with 48/48 committed images, two disputed flushes, matching whole-volume replay and no backlog. These snapshot delivery trials are two observations on a shared host. Neither the measured receipt ages nor the snapshot times are service guarantees. Next, force exit with a retained delivery group and verify that missing or altered final evidence leaves the point unavailable.
+
 After [f3b2e6f](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f3b2e6fd196c2f215c4920e7cf60cb12b114d104), the [SQLite mapping tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#fragmented-sqlite-files) cover databases and journals split across NTFS allocation runs. This checkpoint shares a branch push and CI with the preceding volume-type change.
 
 ### Recovery with fragmented SQLite files

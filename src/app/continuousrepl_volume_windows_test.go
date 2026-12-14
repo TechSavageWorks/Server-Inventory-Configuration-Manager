@@ -547,6 +547,10 @@ func releasePausedLedger(h *streamTestHandler, dir, staged string, before cr.Pro
 		if after, err := dst.Progress(); err != nil || after != before {
 			return nil, errors.Join(cr.ErrReconcile, dst.Close())
 		}
+		tip := cr.Position{Stream: h.id, Cursor: p.Crash.Cursor, Digest: p.Crash.Chain}
+		if err := dst.CheckFrozenTarget(tip, before.PauseGeneration); err != nil {
+			return nil, errors.Join(cr.ErrReconcile, err, dst.Close())
+		}
 		return dst, nil
 	}
 	return nil

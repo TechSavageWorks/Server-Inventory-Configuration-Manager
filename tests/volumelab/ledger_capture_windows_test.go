@@ -82,6 +82,10 @@ func ledgerDigest(b []byte) string {
 // sides of each interval and require an independent final volume read.
 func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool) {
 	t.Helper()
+	pipeline := os.Getenv("SIMM_LEDGER_PIPELINE")
+	if pipeline != "" && (pipeline != "1" || os.Getenv("SIMM_POINT_WIRE") != "live-hold" || !remove) {
+		t.Fatal("provisional delivery requires a held-writer trial")
+	}
 	checkNTFS(t)
 	v := openSource(t)
 	waitDisarmed(t, v)
@@ -170,7 +174,11 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 
 	// Reopen the same database at 64 and hold a real competing writer
 	// out across the snapshot. Release it and commit 65 before accepting.
-	ledgerActor(t, ctx, "final", nil)
+	var provisional func(<-chan struct{})
+	if pipeline == "1" {
+		provisional = func(done <-chan struct{}) { in.duringSnapshot(t, ctx, link, result, done) }
+	}
+	ledgerActor(t, ctx, "final", provisional)
 	raw := read("writer.log", 4096)
 	all, err := DecodeLedgerLog(epoch, raw, LedgerNext)
 	fail(t, err)
