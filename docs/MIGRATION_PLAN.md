@@ -20,6 +20,8 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 
 ## Resume here
 
+- Continuous folder replication on `fix/folder-failover-confirmation` passes the default checkbox and typed preview tests in Edge and Chrome. Keep preview confirmation tied to the selected source state. Verify the Windows batch before refreshing the demo.
+
 - [#985](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/985) separates service rehearsal from real cutover for 3.5.96. The source pauses first and records stopped services. Rollback requires a fresh matching job, a decision about new writes and confirmation of isolation before source startup. Cutover checks the drive plan and original address before takeover. Synthetic Windows, VHDX and browser tests cover restart, lost persistence, changed destinations, and return of the source during takeover. No live cutover was attempted.
 - The remaining work in [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7682313121) covers Storage Replica setup and fallback, efficient interrupted passes, measured backlog and rate, reviewed SQL Server and Exchange replication, and integration and failure simulations. Driver development is separate.
 

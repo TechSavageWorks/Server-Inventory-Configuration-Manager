@@ -1,3 +1,9 @@
+## Continuous folder replication | Next Windows release
+
+In the failover preview the checkbox used to reset before it could fill in the old server name. Listen for input on the confirmation field, where the shared helper sends the change. A fresh preview clears confirmation and a reply for another job or source state cannot enable failover. The server still checks the name and preview hash.
+
+The new default-checkbox check failed on 7c373fc. Both Replicate folders checks passed with Edge and Chrome after the fix. Edge also passed the four confirmation styles. Run `scripts/test_workspace.cjs` with `SIMM_CHECK=Replicate folders:`. All jobs were fictional. Include the change in the next verified Windows batch.
+
 ## P2V rehearsal and rollback | 3.5.96 | [#985](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/985)
 
 The older rehearsal option could progress to a real takeover when its injected failure was skipped. Update the console, agent and Target Service together. Only the source now receives the separate rehearsal request. The job stays paused and recovery preserves the previous copy. Treat an unverified power state as unknown. Rollback does not return writes from the replacement.
