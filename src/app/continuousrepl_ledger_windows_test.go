@@ -4,7 +4,8 @@ package main
 
 // A deliberately small transactional workload for the disposable guests.
 // All SQL is fixed by the test. No CLI database, query, driver or real
-// application path is accepted. Use Windows' SQLite in the tagged test only.
+// application path is accepted. Use Windows SQLite by default. The paired
+// volume lab handles its Server 2016 image separately.
 import (
 	"bytes"
 	"crypto/sha256"
@@ -27,6 +28,7 @@ const (
 
 var (
 	ledgerDLL      = windows.NewLazySystemDLL("winsqlite3.dll")
+	loadLedgerDLL  = ledgerDLL.Load
 	ledgerOpen     = ledgerDLL.NewProc("sqlite3_open_v2")
 	ledgerExec     = ledgerDLL.NewProc("sqlite3_exec")
 	ledgerPrepare  = ledgerDLL.NewProc("sqlite3_prepare_v2")
@@ -46,7 +48,7 @@ func ledgerResult(rc uintptr) error {
 }
 
 func openTrialLedger(path string, mode uintptr) (trialLedger, error) {
-	if err := ledgerDLL.Load(); err != nil {
+	if err := loadLedgerDLL(); err != nil {
 		return 0, err
 	}
 	name, err := windows.BytePtrFromString(path)

@@ -62,6 +62,7 @@ func TestVolumePairLedgerContinuation(t *testing.T) {
 	}
 	log := jointArtifact(t, staged, "commits.bin", lab.JointHistorySize)
 	trialOK(t, proof.CheckHistory(log))
+	trialOK(t, loadLedgerDLL())
 	version := ledgerDLL.NewProc("sqlite3_libversion_number")
 	trialOK(t, version.Find())
 	v, _, _ := version.Call()

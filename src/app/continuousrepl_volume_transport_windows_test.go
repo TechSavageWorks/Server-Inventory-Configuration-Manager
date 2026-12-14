@@ -77,6 +77,7 @@ func TestVolumePairLedgerTransport(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	if !receiver {
+		defer measureJointTransfer(t, filepath.Join(root, name))()
 		trialOK(t, proof.CheckInputs(root, leg))
 		client, err := newReplTargetClient(net.JoinHostPort(dst.String(), strconv.Itoa(labPort)), *labPin, code)
 		trialOK(t, err)
@@ -93,6 +94,7 @@ func TestVolumePairLedgerTransport(t *testing.T) {
 	output := trialDir(t, leg == 0)
 	dir := filepath.Join(output, name+"-target")
 	trialOK(t, os.Mkdir(dir, 0700))
+	defer measureJointTransfer(t, dir)()
 	seed := jointArtifact(t, root, name+".gz", 32<<20)
 	receiveVolumeTrial(t, ctx, dir, s.Tip, seed, src, dst, code, true)
 	info, err := os.Lstat(filepath.Join(dir, "target.crq"))
@@ -266,6 +268,7 @@ func TestVolumePairSeedTransfer(t *testing.T) {
 	}
 	src, dst, code := labGuestSettings(t)
 	dir := trialDir(t, true)
+	defer measureJointTransfer(t, dir)()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	id := plan.Stream()

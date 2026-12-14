@@ -223,6 +223,19 @@ if ($Action -eq 'Verify') {
     }
     # DEVPKEY_Device_Stack from devpkey.h. Use the numeric key on older guests.
     $key = '{540b947e-8b40-45bc-a8a2-6a0b894cbda2} 14'
+    $expectedStack = "*\Driver\volsnap|\Driver\$name|\Driver\volume|\Driver\volmgr*"
+    if ($os.BuildNumber -eq '14393') {
+        # Server 2016 wraps the one verified module on both sides. Require
+        # the exact standard one-boot observation for this lab image.
+        $verifying = & verifier.exe /query | Out-String
+        if ($LASTEXITCODE -ne 0 -or $verifying -notmatch 'Verifier Flags:\s+0x000209bb\b' -or
+            [regex]::Matches($verifying, 'MODULE:').Count -ne 1 -or
+            $verifying -notmatch 'MODULE:\s+SimmVolLab\.sys\b') {
+            throw 'Unexpected Server 2016 Verifier coverage'
+        }
+        $wrapper = '\Driver\VERIFIER_FILTER'
+        $expectedStack = "\Driver\volsnap|$wrapper|\Driver\$name|$wrapper|\Driver\volume|\Driver\volmgr"
+    }
     $present = @(Get-PnpDevice -Class Volume -PresentOnly)
     $seen = @()
     foreach ($node in $present) {
@@ -240,7 +253,7 @@ if ($Action -eq 'Verify') {
         if ($want) {
             if ($node.Status -ne 'OK' -or @($upper.Data).Count -ne 1 -or
                 $seen -contains $node.InstanceId -or
-                ($stack.Data -join '|') -notlike "*\Driver\volsnap|\Driver\$name|\Driver\volume|\Driver\volmgr*") {
+                ($stack.Data -join '|') -notlike $expectedStack) {
                 throw 'Unexpected scratch volume stack order or status'
             }
             $seen += $node.InstanceId
