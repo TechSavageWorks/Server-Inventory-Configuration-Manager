@@ -277,6 +277,9 @@ func (r *lcRunner) View() *lcView {
 
 // Begin starts a cutover's record; it refuses while one runs.
 func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
+	if plan != nil && plan.Native != nil {
+		return errors.New(nativeHeld)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.view != nil && r.view.Running {

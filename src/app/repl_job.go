@@ -340,12 +340,13 @@ type replRoundRecord struct {
 }
 
 type replJobStatus struct {
-	Rehearsing        bool      `json:"rehearsing,omitempty"`
-	RestoringServices bool      `json:"restoringServices,omitempty"`
-	RehearsedAt       time.Time `json:"rehearsedAt,omitempty"`
-	State             string    `json:"state"`
-	Message           string    `json:"message"`
-	Rounds            int       `json:"rounds"`
+	Native            *nativePlan `json:"native,omitempty"`
+	Rehearsing        bool        `json:"rehearsing,omitempty"`
+	RestoringServices bool        `json:"restoringServices,omitempty"`
+	RehearsedAt       time.Time   `json:"rehearsedAt,omitempty"`
+	State             string      `json:"state"`
+	Message           string      `json:"message"`
+	Rounds            int         `json:"rounds"`
 	// RecoveryPoint is the snapshot time of the last finished round.
 	RecoveryPoint time.Time `json:"recoveryPoint"`
 	// InitialCopyAt is when the first full copy finished: from then on the
@@ -1090,6 +1091,9 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		if existing = a.jobs[spec.ID]; existing == nil {
 			return replJobView{}, errors.New("there is no such job")
 		}
+		if existing.status.Native != nil {
+			return replJobView{}, errors.New(nativeHeld)
+		}
 		if existing.recovering || existing.restartServices {
 			return replJobView{}, errors.New("wait for source service recovery to finish")
 		}
@@ -1104,6 +1108,9 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 			return replJobView{}, fmt.Errorf("an agent runs at most %d jobs", replMaxJobs)
 		}
 		spec.ID = replNewID()
+	}
+	if spec.CutoverAt != nil && a.nativeHeldLocked() {
+		return replJobView{}, errors.New(nativeHeld)
 	}
 	var previous *replJobSpec
 	if existing != nil {
@@ -1365,6 +1372,15 @@ func (a *replAgent) actionForAttempt(id, action, attempt string, finished time.T
 	if job.recovering || job.restartServices {
 		return errors.New("wait for source service recovery to finish")
 	}
+	if job.status.Native != nil {
+		if action == "pause" {
+			return nil
+		}
+		return errors.New(nativeHeld)
+	}
+	if a.nativeHeldLocked() && (action == "cutover" || action == "shutdown" || action == "rollback" || action == "finish-by-hand" || action == "leave-moved-server") {
+		return errors.New(nativeHeld)
+	}
 	done := job.status.State == replStateCutDone
 	if a.rehearsingLocked() && (action == "cutover" || action == "shutdown" || action == "rollback" || action == "leave-moved-server" || action == "finish-by-hand") {
 		return errors.New("wait for service rehearsal on this server to finish")
@@ -1616,6 +1632,9 @@ func (a *replAgent) Schedule(id string, at *time.Time) error {
 	if job == nil {
 		return errors.New("there is no such job")
 	}
+	if job.status.Native != nil || at != nil && a.nativeHeldLocked() {
+		return errors.New(nativeHeld)
+	}
 	if job.recovering || job.restartServices || at != nil && a.rehearsingLocked() {
 		return errors.New("wait for service recovery before scheduling a cutover")
 	}
@@ -1665,10 +1684,10 @@ func (a *replAgent) Tick() {
 				changed = true
 			}
 		}
-		if job.running || job.recovering || job.restartServices || state == replStatePaused || state == replStateCutover {
+		if job.status.Native != nil || job.running || job.recovering || job.restartServices || state == replStatePaused || state == replStateCutover {
 			continue
 		}
-		if (job.cutover || job.spec.CutoverAt != nil) && a.rehearsingLocked() {
+		if (job.cutover || job.spec.CutoverAt != nil) && (a.rehearsingLocked() || a.nativeHeldLocked()) {
 			continue
 		}
 		if job.spec.CutoverAt != nil && !now.Before(*job.spec.CutoverAt) && !job.status.RecoveryPoint.IsZero() && replScheduleHeld(job.status) {

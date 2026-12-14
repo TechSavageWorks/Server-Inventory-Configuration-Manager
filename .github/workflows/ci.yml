@@ -308,6 +308,9 @@ jobs:
       - name: Validate source
         shell: powershell
         run: .\scripts\Test-Source.ps1
+      - name: Simulate Storage Replica, SQL and Exchange using in-memory commands
+        shell: powershell
+        run: .\scripts\Test-NativeReplication.ps1
       - name: Windows drive extension and recovery fault cases
         shell: powershell
         run: .\scripts\Test-DriveExpansion.ps1

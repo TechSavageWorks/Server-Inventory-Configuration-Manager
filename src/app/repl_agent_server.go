@@ -355,6 +355,16 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, view)
+	case "native-pause":
+		var body nativeTransition
+		if !decode(&body) {
+			return
+		}
+		if err := s.agent.nativePause(body); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]string{"id": body.Plan.ID})
 	case "rehearse-services":
 		var body replRehearsal
 		if !decode(&body) {

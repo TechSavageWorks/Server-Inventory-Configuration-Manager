@@ -27,7 +27,7 @@ func (c vsCopyCheck) currentLocked(s *vsState) bool {
 }
 
 func (c vsCopyCheck) allowedLocked(s *vsState) bool {
-	return c.currentLocked(s) && !s.plan.Paused && !s.plan.JobUnavailable && !s.verifying
+	return c.currentLocked(s) && s.plan.Native == nil && !s.plan.Paused && !s.plan.JobUnavailable && !s.verifying
 }
 
 func (a *application) vsCheckCopyJob(parent context.Context) (vsCopyCheck, error) {
@@ -37,6 +37,10 @@ func (a *application) vsCheckCopyJob(parent context.Context) (vsCopyCheck, error
 	if p == nil {
 		s.mu.Unlock()
 		return vsCopyCheck{}, errVSJobChanged
+	}
+	if p.Native != nil {
+		s.mu.Unlock()
+		return vsCopyCheck{}, errors.New(nativeHeld)
 	}
 	check := vsCopyCheck{p, p.Agent, p.Job, s.jobEpoch}
 	s.mu.Unlock()
@@ -97,6 +101,9 @@ func (a *application) vsCheckCopyJob(parent context.Context) (vsCopyCheck, error
 // batches, never a confirmed final pass or a read-only comparison.
 func (a *application) vsSetJobPausedLocked(paused bool) error {
 	s := &a.volsync
+	if !paused && s.plan.Native != nil {
+		return errors.New(nativeHeld)
+	}
 	if paused {
 		for _, stop := range s.ordinary {
 			stop(errVSJobPaused)
@@ -118,6 +125,9 @@ func (a *application) vsNotifyPause(agent, job string, paused bool) error {
 	defer s.mu.Unlock()
 	if agent == "" || job == "" || !volSyncPlanMatchesJob(a.vsLoadLocked(), agent, job) {
 		return errVSJobChanged
+	}
+	if s.plan.Native != nil && !paused {
+		return errors.New(nativeHeld)
 	}
 	s.jobEpoch++
 	return a.vsSetJobPausedLocked(paused)

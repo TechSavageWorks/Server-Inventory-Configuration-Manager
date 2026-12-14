@@ -6465,6 +6465,76 @@ button.rpco-row{width:100%;cursor:pointer}
 button.rpco-row:hover{background:rgba(70,130,220,.09)}
 .rpco-badge{padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;overflow-wrap:anywhere;background:#e8edf4;color:#34465c}
 .rpco-badge.ok{background:#dcf5e9;color:#126143}.rpco-badge.check{background:#fff0cb;color:#805000}.rpco-badge.auto{background:#e3efff;color:#164b99}.rpco-badge.stop{background:#ffe5e5;color:#972529}
+#nativeCopy{--nr-pad:clamp(14px,2vw,22px);--nr-good:#06735d;--nr-warn:#925009;width:min(760px,calc(100vw - 22px));max-width:calc(100vw - 22px);max-height:calc(100vh - 22px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.45}
+#nativeCopy[open]{display:flex;flex-direction:column}
+#nativeCopy::backdrop{background:rgba(14,29,53,.47)}
+#nativeCopy .shortcuts-head{padding:13px var(--nr-pad);gap:12px;flex:none}
+#nativeCopy h2{font-size:max(17px,calc(19 * var(--fz)));letter-spacing:-.025em;flex:1;margin:0}
+#nativeCopy svg{width:21px;height:21px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;fill:none;stroke-width:1.75;flex:none}
+.nrp-mark{display:grid;place-items:center;color:var(--accent);background:var(--accent-soft);height:36px;width:36px;border-radius:11px}
+#nrpSteps{list-style:none;padding:0;margin:0 8px 0 0;counter-reset:native-step;display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.92em}
+#nrpSteps li{display:flex;align-items:center;gap:5px;counter-increment:native-step}
+#nrpSteps li::before{content:counter(native-step);display:grid;place-items:center;width:21px;height:21px;border-radius:50%;font-weight:650;background:var(--panel);box-shadow:inset 0 0 0 1px var(--border)}
+#nrpSteps li[aria-current]{font-weight:650;color:var(--accent)}
+#nrpSteps li[aria-current]::before{background:var(--accent);color:white;box-shadow:none}
+#nrpSteps li.complete::before{content:"✓";background:#ddf7eb;color:var(--nr-good);box-shadow:none}
+#nrpBody{font:inherit;color:inherit;overflow-wrap:anywhere;max-height:none;scroll-padding:12px;padding:14px var(--nr-pad) 18px;min-height:0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain}
+#nrpContent{display:grid;gap:13px;min-width:0}
+.nrp-job{margin:0 0 9px;color:var(--muted);font-size:.93em;overflow-wrap:anywhere}
+.nrp-route{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:15px;background:linear-gradient(100deg,var(--accent-soft),var(--panel));border:1px solid var(--border);border-radius:12px;margin-bottom:16px;padding:12px 15px}
+.nrp-route>div{display:flex;align-items:center;min-width:0;gap:11px}
+.nrp-route span,.nrp-route strong{display:block;min-width:0;overflow-wrap:anywhere}
+.nrp-route svg{color:var(--accent)}
+.nrp-route small,.nrp-choice small,.nrp-stat small{display:block;font-size:.91em;line-height:1.4;color:var(--muted);font-weight:450}
+.nrp-route strong{font-weight:650}
+.nrp-methods,.nrp-counters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.nrp-choice{display:flex;align-items:flex-start;flex-direction:column;gap:6px;min-width:0;justify-content:center;white-space:normal;line-height:1.38;text-align:left;height:auto;min-height:83px;border:1px solid var(--border);border-radius:11px;padding:12px;background:var(--panel);color:var(--text);font:inherit;cursor:pointer;transition:border-color .15s,box-shadow .15s,background-color .15s}
+.nrp-choice>span{display:flex;width:100%;align-items:center;gap:7px}
+.nrp-choice svg{color:var(--accent)}
+.nrp-choice>span::after{content:"";border-radius:50%;width:13px;height:13px;box-shadow:inset 0 0 0 1px var(--border);margin-left:auto;flex:none}
+.nrp-choice[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.nrp-choice[aria-pressed="true"]>span::after{box-shadow:inset 0 0 0 4px var(--accent);background:white}
+.nrp-choice[aria-pressed="true"] strong{color:var(--accent)}
+.nrp-choice:hover{border-color:var(--accent)}
+#nativeCopy :is(button,input,select,summary){scroll-margin-block:10px}
+#nativeCopy :is(button,input,select,summary):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#nrpForm,.nrp-grid{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#nativeCopy .vm-field{display:flex;max-width:none;flex-direction:column;gap:5px;min-width:0;font-size:.96em;color:var(--text);font-weight:600;margin:0}
+#nativeCopy .vm-field :is(input,select){box-sizing:border-box;min-width:0;max-width:none;width:100%;height:auto;min-height:37px;font:inherit;font-weight:440;line-height:1.4;padding:7px 10px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px}
+#nativeCopy .vm-field select{padding-right:18px}
+.nrp-wide{grid-column:1/-1}
+.nrp-callout,.nrp-stat{padding:12px 14px;background:var(--accent-soft);border-radius:10px;color:var(--text);overflow-wrap:anywhere}
+.nrp-callout p{margin:3px 0 0;line-height:1.5;font-size:.96em}
+.nrp-callout strong{font-weight:650}
+.nrp-callout.warn{background:#fff5e5;color:#854709}
+.nrp-callout.good{background:#e6f7ef;color:var(--nr-good)}
+.nrp-callout.danger{background:#fff0ee;color:#a12822}
+.nrp-counters{grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}
+.nrp-stat{border:1px solid var(--border);background:var(--panel)}
+.nrp-stat strong{display:block;margin-top:4px;font-size:1.16em;line-height:1.35;font-variant-numeric:tabular-nums}
+.nrp-copy-progress{appearance:none;height:10px;width:100%;accent-color:var(--accent);border:none;overflow:hidden;border-radius:8px}
+.nrp-copy-progress::-webkit-progress-bar{background:#e8eef8}
+.nrp-copy-progress::-webkit-progress-value{background:linear-gradient(90deg,#3265e3,#2295cc);border-radius:8px}
+#nrpContent .nrp-hint .vm-note,#nrpForm .vm-note{font-size:inherit}
+#nrpContent>.nrp-callout:only-child{margin-block:6px}
+#nrpContent [role=group] .nrp-choice:active{background:var(--accent-soft)}
+#nrpContent summary{font-weight:600;cursor:pointer;color:var(--accent)}
+#nrpContent details{min-width:0}
+#nrpContent details p{word-break:break-word;white-space:pre-wrap;max-height:10em;overflow:auto;background:var(--panel);padding:10px;font-size:.93em;border:1px solid var(--border);border-radius:8px}
+#nrpContent .vm-check{display:flex;align-items:flex-start;gap:9px;margin:0;white-space:normal;line-height:1.48}
+#nrpContent .vm-check input{flex-shrink:0;width:16px;height:16px;margin:2px 0;accent-color:var(--accent)}
+#nrpFoot,.nrp-buttons{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#nrpFoot{padding:12px var(--nr-pad);border-top:1px solid var(--border);flex:none}
+.nrp-buttons{margin-left:auto;justify-content:flex-end}
+#nrpMessage{font-size:.92em;flex:1 1 210px;min-width:0;color:var(--muted);overflow-wrap:anywhere}
+#nrpMessage.error{color:var(--danger,#ad2323)}
+#nativeCopy[aria-busy="true"] #nrpMessage::before{content:"";display:inline-block;height:10px;width:10px;vertical-align:-2px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;margin-right:7px;animation:nrp-turn .85s linear infinite}
+@keyframes nrp-turn{to{transform:rotate(360deg)}}
+@media(max-width:720px){#nrpSteps{display:none}.nrp-route{gap:10px}.nrp-route>div>svg{display:none}.nrp-choice{padding:9px}.nrp-choice span::after{display:none}}
+@media(max-width:550px){.nrp-route,.nrp-methods,#nrpForm,.nrp-grid{grid-template-columns:minmax(0,1fr)}.nrp-route>svg{display:none}.nrp-choice{min-height:0;gap:3px}.nrp-choice span::after{display:block}#nrpMessage{flex-basis:100%;max-height:4em;overflow:auto}.nrp-mark{display:none}.nrp-buttons{flex-wrap:wrap}}
+@media(max-height:560px){#nrpContent{gap:8px}#nrpContent .nrp-stat,#nrpContent .nrp-callout{padding:8px 11px}#nrpBody .nrp-job{margin-block:0 6px}#nativeCopy .shortcuts-head,#nrpFoot{padding-block:8px}.nrp-route{padding-block:8px;margin-bottom:10px}#nrpBody{padding-block:10px}.nrp-choice{min-height:auto}}
+@media(prefers-reduced-motion:reduce){.nrp-choice{transition:none}#nativeCopy[aria-busy="true"] #nrpMessage::before{animation:none}}
+@media(forced-colors:active){.nrp-choice[aria-pressed="true"]{outline:2px solid Highlight}.nrp-choice[aria-pressed="true"]>span::after{content:"✓";width:auto;height:auto}}
 .rp-meters{display:grid;gap:9px;margin:10px 0;min-width:0}
 .rp-meter{min-width:0;overflow-wrap:anywhere;padding:12px 14px;background:var(--panel);border:1px solid var(--border);border-radius:11px}
 .rp-meter-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
@@ -8937,8 +9007,8 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
                 <p class="vm-note" id="vsWatchHint">Choose a copy interval first.</p>
                 <details class="vm-options" id="vsRealtime">
                   <summary>Real-time copy <span class="vm-note" id="vsRtSummary">Not checked</span></summary>
-                  <p class="migrate-help">Checks, without changing either server, which real-time methods each drive can use: quick copies of saved files within seconds, Storage Replica for data drives (each write as it happens), and SQL Server or Exchange replication. The app only uses a method by itself when every check passes, and the scheduled copies always stay as the fallback.</p>
-                  <div class="migrate-row"><button class="secondary-button" id="vsRtCheck" type="button">Check now</button><span class="vm-note" id="vsRtStatus" role="status" aria-live="polite"></span></div>
+                  <p class="migrate-help">Check both servers without changing the job. Quick file copies can follow the Windows journal automatically. Open Native replication to review a saved file job and set up a Windows, SQL Server or Exchange copy.</p>
+                  <div class="migrate-row"><button class="secondary-button" id="vsRtCheck" type="button">Check now</button><button class="secondary-button" type="button" id="vsNative" aria-haspopup="dialog">Native replication…</button><span class="vm-note" id="vsRtStatus" role="status" aria-live="polite"></span></div>
                   <div class="vm-table-wrap"><table class="vm-table" id="vsRtTable"><thead><tr><th>Drive</th><th>Now</th><th>Storage Replica</th><th>Checks</th></tr></thead><tbody id="vsRtBody"></tbody></table></div>
                   <div id="vsRtApps"></div>
                 </details>
@@ -9025,7 +9095,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               </div>
               <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div><div class="vs-seed"><button type="button" class="secondary" id="rdyCloseout" title="Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage.">Write closeout reports</button></div></section>
             </div></div>
-            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
+            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <div id="rpSeedBox"></div>
             <dl class="vm-kv hidden" id="rpDetailsFacts"></dl>
             <div class="hidden" id="ttSection">
@@ -9583,6 +9653,26 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   <div class="progress-track" id="spBar" role="progressbar" aria-label="Support bundle progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill" id="spFill"></div></div>
   <div class="migrate-inline-status sp-step" id="spStatus" role="status" aria-live="polite">&nbsp;</div><div class="vl-path selectable" id="spPath">&nbsp;</div></div>
   <div class="restore-dialog-actions"><button class="secondary-button" id="spClose" type="button">Close</button><button class="secondary-button" id="spFolder" type="button" disabled>Open folder</button><button class="primary-button" id="spStart" type="button">Write bundle</button></div>
+</dialog>
+<dialog class="shortcuts-dialog restore-dialog hidden" id="nativeCopy" aria-labelledby="nativeTitle">
+  <div class="shortcuts-head">
+    <span class="nrp-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4M8 12h8"/></svg></span>
+    <h2 id="nativeTitle">Native replication</h2>
+    <ol aria-label="Setup steps" id="nrpSteps"><li>Setup</li><li>Review</li><li>Status</li></ol>
+    <button class="secondary-button" id="nrpClose" type="button">Close</button>
+  </div>
+  <div class="restore-dialog-body" id="nrpBody">
+    <p id="nrpJob" class="nrp-job"></p>
+    <div id="nrpServers" class="nrp-route"></div>
+    <div id="nrpContent"></div>
+  </div>
+  <div id="nrpFoot">
+    <div role="status" aria-live="polite" id="nrpMessage"></div>
+    <div class="nrp-buttons">
+      <button class="secondary-button hidden" id="nrpBack" type="button">Back</button>
+      <button class="primary-button" id="nrpNext" type="button">Check setup</button>
+    </div>
+  </div>
 </dialog>
 <dialog class="shortcuts-dialog restore-dialog" id="growDialog" aria-labelledby="growTitle">
   <div class="shortcuts-head">
@@ -22669,6 +22759,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   }
   function rpJobMatches(j){if(rpFilter==='alerts'){return !!rpAlertJobs[j.spec&&j.spec.id];}return !rpFilter||rpFilter==='agents'||rpFilter==='jobs'||rpFilter==='unreachable'||rpJobBucket(j)===rpFilter;}
   function rpJobAdvice(a,j){var st=j.status||{},b=rpJobBucket(j),live=a.live||{},fs=rpFilesSummary(j),ds=fs||rpHybridDriveSummary(j);
+    if(st.native){return 'Open Native copy status to check the provider before resuming this job.';}
     if(fs){
       if(b==='failing'){
         if(fs.failedCount>0){return (fs.firstError?'Error: '+fs.firstError+(fs.firstError.slice(-1)==='.'?' ':'. '):'')+'One or more drives did not finish copying.'+(fs.runningCount>0?' Another drive is still copying.':'')+' Open the job to see which drive needs attention.';}
@@ -23584,6 +23675,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     byId('rpcoEditorLine').classList.toggle('hidden',!!job);
     byId('rpcoEditorNote').textContent='Optional. Review the network and shadow copies now or at cutover.';
     rpEditing={agent:agentId,id:job?job.spec.id:'',spec:job?job.spec:null};rpDisks=null;rpDisksSeen=null;rpDisksAt=0;rpReceiver=null;
+    byId('vsNative').classList.toggle('hidden',!(job&&job.spec.filesOnly&&!vmArr(job.spec.disks).length));
     byId('rpChecks').open=false;byId('rpIssuesOnly').checked=false;
     actShow(byId('rpEditor'),true,rpEditorClosed);
     byId('rpEditorTitle').textContent=job?'Change '+job.spec.name:'New replication job on '+(a.name||a.address);
@@ -25897,6 +25989,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var rvDone=done||!!(j&&rpTime(j.failedOverAt));byId('rpReverse').disabled=rpBusy||!j||!rvDone;offWhy(byId('rpReverse'),j&&!rvDone?'Protect in reverse is offered once this job is cut over.':'');byId('rpReverse').classList.toggle('hidden',!j||!rvDone||!hasBlock);
     byId('rpReceiverLog').disabled=rpBusy;byId('rpReceiverLog').classList.toggle('hidden',!j||!hasBlock||!hasLocalRecv);
     byId('rpFinishByHand').disabled=rehearsal||rpBusy||!j||done||busy||!canCut||!typed||st.state==='syncing';
+    nrpActionButtons(j,lvPl,done,busy);
     Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-refresh],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;});
   }
   var rpLogState={open:false,agent:'',id:'',name:'',server:'',lines:[],sig:'',filter:'',timer:null,loading:false};
@@ -27379,6 +27472,292 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       return rtGradeLabel(c.grade).text+': '+c.title+(c.expected?' · expected '+c.expected:'')+(c.found?' · found '+c.found:'')+(c.fix?' · '+c.fix:'');
     });
   }
+  // One view for a saved file job. Keep the binding fixed for the entire
+  // dialog even if the background list changes or a reply arrives late.
+  var nrpView=null;
+  function nrpMark(kind){
+    var n='http://www.w3.org/2000/svg',s=document.createElementNS(n,'svg'),p=document.createElementNS(n,'path');
+    s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');
+    p.setAttribute('d',({
+      server:'M3 4h18v6H3zM3 14h18v6H3zM6 7h2m-2 10h2',
+      arrow:'M3 12h17m-6-6 6 6-6 6',
+      'storage-replica':'M3 14l3-9h12l3 9v5H3zM3 14h18m-4 2.6h1m-5 0h1',
+      sql:'M4 6a8 3 0 0 1 16 0v12a8 3 0 0 1-16 0zM4 6a8 3 0 0 0 16 0M4 12a8 3 0 0 0 16 0',
+      exchange:'M3 5h18v14H3zM3 6l9 7 9-7M3 18l6-7m12 7-6-7'
+    })[kind]);
+    s.appendChild(p);return s;
+  }
+  function nrpBytes(n){
+    if(typeof n!=='number'||!isFinite(n)||n<0){return 'Unknown';}
+    var i=0,units=['B','KiB','MiB','GiB','TiB','PiB'];
+    while(n>=1024&&i<units.length-1){n/=1024;i++;}
+    return growAmount.format(n)+' '+units[i];
+  }
+  function nrpName(method){return method==='sql'?'SQL Server':method==='exchange'?'Exchange':'Storage Replica';}
+  function nrpNote(text,error){
+    var node=byId('nrpMessage');node.textContent=text||'';node.classList.toggle('error',!!error);
+  }
+  function nrpCallout(box,title,text,tone){
+    var out=el('div','nrp-callout '+(tone||''));out.appendChild(el('strong','',title));if(text){out.appendChild(el('p','',text));}
+    box.appendChild(out);return out;
+  }
+  function nrpStats(box,items){
+    var grid=el('div','nrp-counters');
+    items.forEach(function(item){
+      var row=el('div','nrp-stat');row.appendChild(el('small','',item[0]));row.appendChild(el('strong','',item[1]));grid.appendChild(row);
+    });
+    box.appendChild(grid);
+  }
+  function nrpField(box,label,id,items,selected,hint){
+    var field=el('label','vm-field',label),input=el(items?'select':'input');input.id=id;
+    if(items){
+      items.forEach(function(v){var o=el('option','',v.label||v);o.value=typeof v==='string'?v:v.id;input.appendChild(o);});
+      if(selected&&items.some(function(o){return (typeof o==='string'?o:o.id)===selected;})){input.value=selected;}
+    }else{input.type='text';input.autocomplete='off';input.spellcheck=false;input.placeholder=hint||'';input.maxLength=128;input.value=selected||'';}
+    field.appendChild(input);box.appendChild(field);return input;
+  }
+  function nrpStep(n,route){
+    var content=byId('nrpContent'),box=byId('nrpServers');content.textContent='';box.textContent='';
+    if(route&&route.source&&route.target){
+      ['source','target'].forEach(function(k,i){
+        if(i){box.appendChild(nrpMark('arrow'));}
+        var side=el('div'),cap=el('span');side.appendChild(nrpMark('server'));
+        cap.appendChild(el('small','',i?'Destination':'Source'));cap.appendChild(el('strong','selectable',route[k]));side.appendChild(cap);box.appendChild(side);
+      });
+    }
+    box.classList.toggle('hidden',!box.childElementCount);
+    Array.prototype.forEach.call(byId('nrpSteps').children,function(li,i){
+      li.classList.toggle('complete',i<n);
+      if(i===n){li.setAttribute('aria-current','step');}else{li.removeAttribute('aria-current');}
+    });
+    return content;
+  }
+  function nrpActions(next,onNext,back,onBack){
+    var a=byId('nrpNext'),b=byId('nrpBack');a.textContent=next;a.disabled=!onNext;a.onclick=onNext||null;
+    b.classList.toggle('hidden',!back);b.disabled=!onBack;b.textContent=back||'';b.onclick=onBack||null;
+  }
+  function nrpBusy(v,busy,locked){
+    v.busy=busy;v.locked=busy&&locked;
+    byId('nativeCopy').setAttribute('aria-busy',busy?'true':'false');
+    byId('nrpClose').disabled=!!v.locked;
+    byId('nrpContent').inert=busy;
+    byId('nrpNext').disabled=busy||!byId('nrpNext').onclick;
+    byId('nrpBack').disabled=busy||!byId('nrpBack').onclick;
+    if(!busy&&v.validate){v.validate();}
+  }
+  function nrpClose(){
+    if(nrpView&&nrpView.locked){return;}
+    var v=nrpView;nrpView=null;
+    if(v){clearTimeout(v.timer);}
+    if(byId('nativeCopy').open){actShow(byId('nativeCopy'),false);}
+    byId('nrpContent').textContent='';nrpActions('Check setup',null);
+    if(v&&v.trigger&&v.trigger.isConnected){v.trigger.focus();}
+  }
+  function nrpOpen(sel,button){
+    if(!sel||!sel.id){vmSetStatus('rpJobStatus','Save the live file job before setting up native replication.',true);return;}
+    var j=rpJob(sel.agent,sel.id),info=growJobInfo(sel.agent,sel.id);
+    if(!info||!j||!j.spec.filesOnly||vmArr(j.spec.disks).length){
+      vmSetStatus(vsStatusId(),'Select a saved Windows file job with one paired destination. Disk copy jobs stay on the current method.',true);return;
+    }
+    var tid=info.target==='_local'?'':info.target;
+    if(button.id==='vsNative'&&tid!==vsCurrentTargetId()){
+      vmSetStatus('rpJobStatus','Save the changed destination first or return to the original target.',true);return;
+    }
+    var d=byId('nativeCopy'),v=nrpView={agent:sel.agent,job:sel.id,target:tid,trigger:button,inputs:{},name:j.spec.name};
+    byId('nrpJob').textContent=v.name+' · Saved live migration';
+    nrpStep(0,null);nrpActions('Check setup',null);nrpNote('');
+    actShow(d,true,function(){if(nrpView===v&&!d.open){nrpClose();}});nrpAsk(v,'options');
+  }
+  function nrpAsk(v,action,params){
+    if(nrpView!==v||v.busy){return;}
+    clearTimeout(v.timer);
+    var write=action==='apply'||action==='return'||action==='pause',poll=action==='refresh';
+    var body={action:action,agent:v.agent,job:v.job,target:v.target};
+    if(params){Object.keys(params).forEach(function(k){body[k]=params[k];});}
+    if(action==='pause'){body={agent:v.agent,id:v.job,action:'pause'};}
+    nrpBusy(v,true,write);
+    nrpNote(({options:'Reading both servers…',pause:'Pausing the saved job…',review:'Checking the provider and the selected data…',apply:'Starting the reviewed copy…','review-return':'Verifying both servers and copy ownership…',return:'Checking the handoff…',refresh:'Reading the latest copy status…'})[action]);
+    request('POST',action==='pause'?'/api/repl/job':'/api/repl/native',body,function(err,data){
+      if(nrpView!==v){return;}
+      nrpBusy(v,false,false);
+      if(write){rpRefresh();vsLoad(v.target);}
+      if(err){
+        var why=data&&(data.do||data.next)||'';
+        if(why&&err.indexOf(why)<0){err+=' '+why;}
+        if(action==='review'){
+          nrpNote(err,true);return;
+        }
+        v.validate=null;
+        var out=nrpStep(write||poll||action==='review-return'?2:0,v.plan||v.menu);
+        nrpCallout(out,write?'Check the saved job before retrying':'Could not verify the current state',err,'warn');
+        nrpNote('No further steps will run until the status is confirmed.');
+        nrpActions('Check again',function(){nrpAsk(v,'options');});
+        return;
+      }
+      if(action==='pause'){nrpAsk(v,'options');return;}
+      v.validate=null;
+      if(!poll){byId('nrpBody').scrollTop=0;}
+      if(data.state==='options'){nrpSettings(v,data.menu);}
+      else if(data.state==='review'){nrpReview(v,data,action==='review-return');}
+      else{nrpResult(v,data);}
+    });
+  }
+  function nrpSettings(v,menu){
+    v.menu=menu;v.plan=null;
+    var box=nrpStep(0,menu),m=el('div','nrp-methods'),entries=vmArr(menu.drives);
+    var usable=entries.filter(function(d){return !d.reason;}),hasSQL=vmArr(menu.sql).length&&vmArr(menu.targetSQL).length;
+    var form=el('div'),help=el('div','nrp-hint');form.id='nrpForm';
+    var methods=[['storage-replica',usable.length?vmPlural(usable.length,'data drive')+' to check':'No eligible drive'],['sql',hasSQL?'Always On group':'Check both instances'],['exchange',menu.exchange?'Passive mailbox copy':'Check both servers']];
+    var chosen=v.choice||(usable.length?'storage-replica':hasSQL?'sql':menu.exchange?'exchange':'storage-replica');
+    m.setAttribute('role','group');m.setAttribute('aria-label','Replication method');box.appendChild(m);box.appendChild(form);box.appendChild(help);
+    methods.forEach(function(def){
+      var b=el('button','nrp-choice'),header=el('span');b.type='button';b.dataset.method=def[0];b.setAttribute('aria-controls',form.id);
+      header.appendChild(nrpMark(def[0]));header.appendChild(el('strong','',nrpName(def[0])));b.appendChild(header);b.appendChild(el('small','',def[1]));
+      b.addEventListener('click',function(){choose(def[0]);});m.appendChild(b);
+    });
+    function choose(k){
+      v.choice=k;form.textContent='';help.textContent='';v.validate=null;
+      Array.prototype.forEach.call(m.children,function(b){b.setAttribute('aria-pressed',b.dataset.method===k?'true':'false');});
+      var c={method:k},prev=v.inputs[k]||{};v.inputs[k]=c;
+      function bind(label,id,list,key,placeholder){
+        var f=nrpField(form,label,id,list,prev[key],placeholder);
+        var sync=function(){c[key]=trimText(f.value);if(v.validate){v.validate();}};
+        f.addEventListener(list?'change':'input',sync);sync();return f;
+      }
+      function blocked(msg){
+        nrpCallout(help,'Keep using file copies',msg,'warn');
+        nrpNote('No settings have changed.');nrpActions('Check again',function(){nrpAsk(v,'options');});
+      }
+      function ready(){
+        if(!menu.paused){
+          nrpCallout(help,'Pause before setup','Pausing stops scheduled and quick file copies. The job stays paused until you resume it. Clear any scheduled cutover first.','warn');
+          nrpNote('Only the saved job is used.');
+          nrpActions('Pause job',function(){nrpAsk(v,'pause');});return;
+        }
+        nrpNote('Checks use your current Windows sign-in.');
+        nrpActions('Check setup',function(){nrpAsk(v,'review',{choice:c});});
+        v.validate=function(){var valid=k==='storage-replica'?c.drive&&c.sourceLog&&c.targetLog:c.database&&(k==='exchange'||c.group&&c.instance&&c.targetInstance);
+          byId('nrpNext').disabled=!!v.busy||!valid;};
+        v.validate();
+      }
+      if(k==='storage-replica'){
+        if(!usable.length){
+          blocked('Storage Replica needs a matching data drive and a separate log disk on each server.');
+          entries.forEach(function(d){form.appendChild(el('span','nrp-wide vm-note',d.drive+': · '+d.reason));});return;
+        }
+        var dSelect=bind('Data drive and destination','nrpDrive',usable.map(function(d){return {id:d.drive,label:d.drive+':  →  '+d.destination+':     ·     '+nrpBytes(d.size)};}),'drive');
+        dSelect.parentNode.classList.add('nrp-wide');
+        function logs(){
+          v.validate=null;
+          while(form.children.length>1){form.lastChild.remove();}
+          var d=usable.filter(function(item){return item.drive===c.drive;})[0];
+          function opts(arr){var values=arr.map(function(l){return {id:l,label:l+':'};});if(values.length>1){values.unshift({id:'',label:'Select a log drive'});}return values;}
+          bind('Source log drive','nrpSourceLog',opts(d.sourceLogs),'sourceLog');
+          bind('Destination log drive','nrpTargetLog',opts(d.targetLogs),'targetLog');
+          help.textContent='';
+          if(menu.paused){nrpCallout(help,'Only the selected data volume will replicate','Windows checks for empty log drives and an empty destination. Setup replaces the destination volume and hides it while replication runs.');}
+          ready();
+        }
+        dSelect.addEventListener('change',function(){prev={};logs();});logs();return;
+      }
+      if(k==='sql'){
+        if(!hasSQL){blocked('Both servers need SQL Server and an existing availability group. Check now to refresh the installed instances.');return;}
+        function instances(arr){return arr.map(function(s){return {id:s,label:s==='MSSQLSERVER'?'Default instance':s};});}
+        bind('Primary instance','nrpSqlSource',instances(menu.sql),'instance');
+        bind('Secondary instance','nrpSqlTarget',instances(menu.targetSQL),'targetInstance');
+        bind('Availability group','nrpGroup',null,'group','Group name');
+      }else if(!menu.exchange){blocked('The Exchange information store must be installed on both Mailbox servers in the same database availability group.');return;}
+      var db=bind(k==='exchange'?'Mailbox database':'Database','nrpDatabase',null,'database','Exact database name');
+      if(k==='exchange'){db.parentNode.classList.add('nrp-wide');}
+      if(menu.paused){nrpCallout(help,k==='sql'?'Seed an existing Always On group':'Add a passive database copy',k==='sql'?'Use two synchronous replicas and automatic seeding. Keep data and log drives outside the file plan.':'Exchange checks the current active copy and the group. Use empty destination folders outside the file plan.');}
+      ready();
+    }
+    choose(chosen);
+  }
+  function nrpSelection(box,p){
+    var rows=p.method==='storage-replica'?
+      [['Data volume',p.drive+': → '+p.destination+':'],['Capacity',nrpBytes(p.size)],['Log drives','Source '+p.sourceLog+': · Target '+p.targetLog+':']]:
+      p.method==='sql'?[['Group',p.group],['Database',p.database],['Instances',p.instance+' → '+p.targetInstance]]:[['Mailbox database',p.database],['Copy type','Passive']];
+    nrpStats(box,rows);
+  }
+  function nrpReview(v,data,release){
+    var p=data.plan,e=data.evidence||{},sr=p.method==='storage-replica',sql=p.method==='sql',empty=e.state==='clear',box=nrpStep(1,p);
+    v.plan=p;
+    var name=nrpName(p.method);
+    nrpSelection(box,p);
+    var text=release?(empty?'The provider reports no copy. Clear the reservation and keep this job paused.':sr?'Disconnect only the groups for this job. Windows must make the destination available again before file copying can resume. The next copy will compare all files.':'Leave the healthy copy with '+name+'. Keep the database and its logs outside the file copy. Manage activation and removal in '+name+'.'):e.detail;
+    nrpCallout(box,release?(sr?'Return to file copies':'Finish monitoring'):name+' · Review setup',text,sr?'warn':'');
+    if(!release&&sr&&e.topology){
+      var details=el('details'),summary=el('summary','','Windows topology report'),report=el('p','selectable',e.topology);report.tabIndex=0;
+      details.appendChild(summary);details.appendChild(report);box.appendChild(details);
+    }
+    var confirm=nrpField(box,'Type '+p.target+' to confirm','nrpConfirm',null,'','Destination server name');
+    var label=el('label','vm-check'),tick=el('input');tick.type='checkbox';tick.id='nrpAccept';label.appendChild(tick);
+    label.appendChild(el('span','',release?(sr?'I verified the original source and understand the job will remain paused.':'I will manage this application copy separately and keep its files outside the migration.'):
+      sr?'I reviewed the topology and verified the backup. Windows can replace all data on '+p.target+' '+p.destination+': and use both log drives.':
+      sql?'I confirmed backups, free space and permission for this group to create the secondary database.':'I verified the backup and free space. Exchange can seed a new passive copy.'));
+    box.appendChild(label);
+    var action=release?(sr?'Return to files':'Finish monitoring'):sr?'Start replication':sql?'Add database':'Add passive copy';
+    nrpActions(action,function(){nrpAsk(v,release?'return':'apply',{token:data.token,confirm:confirm.value,acknowledge:tick.checked});},'Back',function(){nrpAsk(v,'options');});
+    v.validate=function(){byId('nrpNext').disabled=v.busy||!tick.checked||trimText(confirm.value).toLowerCase()!==p.target.toLowerCase();};
+    confirm.addEventListener('input',v.validate);tick.addEventListener('change',v.validate);v.validate();
+    nrpNote('Review expires in 5 minutes. Both servers will be checked again.');
+  }
+  function nrpResult(v,data){
+    var p=data.plan||v.plan,box=nrpStep(2,p),e=data.evidence||{},state=data.state;
+    if(state==='files'){
+      nrpCallout(box,'File plan available',data.detail,'good');nrpNote('Resume when ready from the job in Replicate servers.');
+      nrpActions('Done',nrpClose);return;
+    }
+    v.plan=p;
+    var sr=p.method==='storage-replica',sql=p.method==='sql',label={copying:'Synchronizing',healthy:'Healthy',clear:'No copy found',attention:'Check required',partial:'Cleanup incomplete'}[state]||'Check required';
+    nrpCallout(box,nrpName(p.method)+' · '+label,data.detail,state==='healthy'?'good':state==='copying'?'':'warn');
+    nrpSelection(box,p);
+    function metric(n,bytes){return typeof n==='number'&&n>=0?(bytes?nrpBytes(n):formatCount(n)):'Unknown';}
+    if(state==='copying'||state==='healthy'||state==='attention'){
+      var total=sr&&typeof e.remaining==='number'&&e.remaining>=0?e.copied+e.remaining:sql?e.seedSize:null;
+      var measured=typeof e.copied==='number'&&e.copied>=0&&typeof total==='number'&&total>0&&total>=e.copied;
+      var pct=measured?' · '+Math.floor(100*e.copied/total)+'%':'';
+      var metrics=sr?[['Initial copy'+pct,metric(e.copied,true)],['Remaining',metric(e.remaining,true)]]:
+        sql?[['Send queue',metric(e.remaining,true)],['Redo queue',metric(e.redo,true)]]:
+        [['Copy queue (logs)',metric(e.queue,false)],['Replay queue (logs)',metric(e.replay,false)]];
+      if(sql&&state==='copying'){
+        nrpStats(box,[['Seeded'+pct,metric(e.copied,true)],['Database size',metric(e.seedSize,true)],
+          ['Seeding speed',typeof e.seedRate==='number'&&e.seedRate>=0?nrpBytes(e.seedRate)+'/s':'Unknown']]);
+      }
+      nrpStats(box,metrics);
+      if(measured){
+        var bar=el('progress','nrp-copy-progress');bar.setAttribute('aria-label',sql?'SQL seeding':'Initial copy');bar.max=total;bar.value=e.copied;box.appendChild(bar);
+      }
+    }
+    var summary=el('details');summary.appendChild(el('summary','','Saved copy details'));
+    var lines=['Job '+v.name,'Reference '+p.id];
+    if(sr){lines.push('Source group SIMM-S-'+p.id,'Destination group SIMM-T-'+p.id);}
+    lines.push('File copies and cutover are paused.');summary.appendChild(el('p','selectable',lines.join('\n')));box.appendChild(summary);
+    var auto=state==='copying'||state==='healthy',fresh=function(){nrpAsk(v,'refresh');};
+    nrpNote('File job paused · '+(rpTime(data.checked)?'Checked '+rpWhen(data.checked):'Check the current state')+(auto?' · Refreshes every 15 seconds':''));
+    if(data.canReturn){nrpActions(sr?'Review return to files':'Review handoff',function(){nrpAsk(v,'review-return');},'Refresh',fresh);}
+    else{nrpActions('Refresh',fresh);}
+    if(auto){v.timer=setTimeout(function(){if(v===nrpView&&!v.busy&&!document.hidden&&!summary.open){fresh();}else if(v===nrpView&&!v.busy){nrpNote('Auto-refresh paused. Select Refresh to check the current state.');}},15000);}
+  }
+  function nrpActionButtons(j,plan,done,busy){
+    var b=byId('rpNative'),spec=j&&j.spec,held=!!(j&&j.status&&j.status.native||plan&&plan.native);
+    var show=!!(spec&&spec.filesOnly&&!vmArr(spec.disks).length&&!done&&!busy);
+    b.classList.toggle('hidden',!show);b.disabled=!show||rpBusy;
+    b.textContent=held?'Native copy status…':'Native replication…';
+    byId('rpGrow').disabled=rpBusy||!j||held;
+    if(!held||!show){return;}
+    if(rpEditing&&rpDetail&&rpEditing.agent===rpDetail.agent&&rpEditing.id===rpDetail.id){
+      byId('rpJobSave').disabled=true;byId('rpcoChangeOpen').disabled=true;
+    }
+    ['rpPause','rpEdit','rpDelete','rpCutOpen','rpCutover','rpSchedule','rpFinishByHand','rpSync'].forEach(function(id){byId(id).disabled=true;});
+    var reason=byId('rpButtonsReason');reason.textContent='Native replication is holding the file plan. Open Native copy status to review it.';reason.classList.remove('hidden');
+    var msg=byId('rpDetailsMessage');msg.textContent=reason.textContent;msg.classList.remove('hidden');
+  }
+  byId('rpNative').addEventListener('click',function(){nrpOpen(rpDetail,this);});
+  byId('vsNative').addEventListener('click',function(){nrpOpen(rpEditing||rpDetail,this);});
+  byId('nrpClose').addEventListener('click',nrpClose);
+  byId('nativeCopy').addEventListener('cancel',function(e){if(nrpView&&nrpView.locked){e.preventDefault();}});
   function vsRenderRealtime(r){
     var body=byId('vsRtBody'),apps=byId('vsRtApps');body.textContent='';apps.textContent='';
     var drives=vmArr(r&&r.drives),live=0,sr=0;
@@ -27390,7 +27769,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       var td=function(node){var c=document.createElement('td');if(typeof node==='string'){c.textContent=node;}else{c.appendChild(node);}tr.appendChild(c);};
       td(d.letter+':');
       td(el('span','vs-state '+(d.chosen==='journal'?'ok':''),d.chosen==='journal'?'Within seconds':'Scheduled copies'));
-      var g=rtGradeLabel(srm.grade),lab=el('span','vs-state '+g.cls,srm.grade==='pass'||srm.grade==='warn'?'Ready':g.text==='Fail'?'Not available':g.text);lab.title=srm.summary||'';td(lab);
+      var g=rtGradeLabel(srm.grade),lab=el('span','vs-state '+g.cls,srm.grade==='pass'||srm.grade==='warn'?'Review setup':g.text==='Fail'?'Not available':g.text);lab.title=srm.summary||'';td(lab);
       var b=el('button','secondary-button iv-open','View checks');b.type='button';b.setAttribute('aria-haspopup','dialog');
       b.addEventListener('click',function(){
         var lines=[];methods.forEach(function(m){lines.push(m.name+': '+m.summary);rtCheckLines(m).forEach(function(l){lines.push('  '+l);});});
@@ -27402,7 +27781,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       var row=el('div','migrate-row'),lab=el('span','vs-state warn','Ask first');row.appendChild(lab);row.appendChild(el('span','vm-note',m.name+'. '+m.summary));apps.appendChild(row);
     });
     var src=r&&r.source||{};
-    var sum=!drives.length?'No mapped drives':live+' of '+drives.length+' within seconds'+(sr?' · Storage Replica ready for '+vmPlural(sr,'drive'):'');
+    var sum=!drives.length?'No mapped drives':live+' of '+drives.length+' within seconds'+(sr?' · Check Storage Replica setup for '+vmPlural(sr,'drive'):'');
     byId('vsRtSummary').textContent=sum;
     byId('vsRtStatus').textContent=(src.error?src.error+' ':'')+(r&&rpTime(r.checked)?'Checked '+rpWhen(r.checked)+'.':'');
   }
@@ -27590,10 +27969,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     vsRenderKeep(plan);
     ev.disabled=!plan;
     vsRenderWatch(plan,tid);
-    byId('vsRead').disabled=running;byId('vsForget').disabled=running||!plan;
+    var nativeHold=!!(plan&&plan.native);
+    body.inert=nativeHold;
+    byId('vsNative').textContent=nativeHold?'Native copy status…':'Native replication…';
+    byId('vsRead').disabled=running||nativeHold;byId('vsForget').disabled=running||!plan||nativeHold;
     byId('vsFinal').disabled=running||!ready||!!(plan&&plan.paused);byId('vsStop').disabled=!running;
     var why='';
-    if(running){why='Copying the old server\'s drives…';}
+    if(nativeHold){why='File copies are paused for native replication. Check the copy before making changes.';}
+    else if(running){why='Copying the old server\'s drives…';}
     else if(st.error){why=st.error;}
     else if(plan&&!ready){why='Pick a volume of '+tName+', or an empty disk to format, for each drive you want.';}
     else if(plan&&pairs.some(function(p){return p.dest&&!p.finalOk;})){why='The job\'s Cut over makes the last copy of every drive for you, after it stops the old server\'s services.';}
@@ -27635,7 +28018,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     return (live?'live:':'sched:')+String(plan&&plan.every||0);
   }
   function vsRenderKeep(plan){
-    var k=byId('vsKeep');k.disabled=!plan;
+    var k=byId('vsKeep');k.disabled=!plan||!!plan.native;
     if(document.activeElement!==k){k.value=vsKeepValue(plan);}
   }
   byId('vsKeep').addEventListener('change',function(){
