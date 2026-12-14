@@ -109,6 +109,9 @@ func (a *application) replCloseout(agent, job string) (string, string, error) {
 	ex, ap := a.readiness().History(agent, job)
 	r := coBuild(coInput{Migration: *m, Approvals: ap, Exceptions: ex, Now: time.Now().UTC()})
 	folder := filepath.Join(a.vmwareOutputRoot(), "Closeout-Reports", vmLogFileName(r.Name))
+	var trialErr error
+	r.Trials, trialErr = a.readiness().trials(agent, job)
+	r.TrialsUnavailable = trialErr != nil
 	return coWrite(folder, r, appVersion)
 }
 
