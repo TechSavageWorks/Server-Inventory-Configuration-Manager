@@ -28,6 +28,7 @@ const (
 
 // vsPair is one drive of the old server and where its files go here.
 type vsPair struct {
+	PassBytes          *int64         `json:"passBytes,omitempty"` // Last completed pass only, not the cumulative file count.
 	Receipt            *vsPassReceipt `json:"receipt,omitempty"`
 	WatchStatus        *vsWatchStatus `json:"watchStatus,omitempty"`
 	Journal            vsCursor       `json:"journal,omitempty"`
@@ -1163,6 +1164,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.State, q.Step, q.FinalOK, q.RootACL, q.Error, q.Note = "", "", false, false, "", ""
 	q.LastPass, q.LastOK, q.FinalAt, q.LastFinal, q.SnapAt = time.Time{}, time.Time{}, time.Time{}, false, time.Time{}
 	q.StartedAt, q.SampledAt, q.Resume, q.Full, q.Slow = time.Time{}, time.Time{}, false, false, false
+	q.PassBytes = nil
 	q.Files, q.Copied, q.Bytes = 0, 0, 0
 	q.SourceBytes, q.SyncedFiles, q.SyncedBytes, q.SkippedFiles, q.SkippedBytes, q.SnapBytes = 0, 0, 0, 0, 0, 0
 	q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError = 0, nil, nil, ""

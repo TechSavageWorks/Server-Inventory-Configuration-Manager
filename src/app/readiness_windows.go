@@ -6,22 +6,45 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
-)
-
-var (
-	rdyStoreOnce sync.Once
-	rdyStoreAll  *rdyStore
 )
 
 // readiness keeps exceptions and approvals beside the other replication
 // records (AGENTS rule 260).
 func (a *application) readiness() *rdyStore {
-	rdyStoreOnce.Do(func() {
-		rdyStoreAll = &rdyStore{path: filepath.Join(a.update.appDataRoot, "Replication", "readiness.json")}
+	a.repl.readinessOnce.Do(func() {
+		a.repl.readiness = &rdyStore{path: filepath.Join(a.update.appDataRoot, "Replication", "readiness.json")}
 	})
-	return rdyStoreAll
+	return a.repl.readiness
+}
+
+// Consult the separate active lists even when the job is offline. A crash
+// between saving a clone and writing the verification journal must never
+// turn missing history into confirmation that cleanup succeeded.
+func (a *application) rdyActiveTests(agent, job string) (runs []replTargetTest, unavailable bool) {
+	if tests, err := a.replTargetTestStore().Load(); err == nil {
+		for _, t := range tests {
+			if t.Job == job && t.Agent == "" {
+				// Older records with no agent cannot safely identify one of
+				// several sources with the same job ID.
+				unavailable = true
+			} else if t.Job == job && t.Agent == agent {
+				runs = append(runs, t)
+			}
+		}
+	} else {
+		unavailable = true
+	}
+	if files, err := a.replFailoverStore().Load(); err == nil {
+		for _, f := range files {
+			if t := f.Verification; f.Mode == "test" && t != nil && t.Agent == agent && t.Job == job {
+				runs = append(runs, *t)
+			}
+		}
+	} else {
+		unavailable = true
+	}
+	return runs, unavailable
 }
 
 // rdyInputFor gathers what this console knows of one job. It reads only
@@ -38,13 +61,10 @@ func (a *application) rdyInputFor(agent string, view replJobView, reachable bool
 			in.NetPlan = &plan
 		}
 	}
-	if tests, err := a.replTargetTestStore().Load(); err == nil {
-		for _, t := range tests {
-			if t.Job == view.Spec.ID && (t.Agent == "" || t.Agent == agent) {
-				in.Tests = append(in.Tests, rdyTestRun{Running: true, Started: t.Started, Name: t.Name})
-			}
-		}
-	}
+	in.Tests, in.TestError = a.rdyActiveTests(agent, view.Spec.ID)
+	var vErr error
+	in.Verification, vErr = a.readiness().verification(agent, view.Spec.ID)
+	in.VerificationError = vErr != nil
 	in.Exceptions, in.Approval = a.readiness().For(agent, view.Spec.ID, now)
 	return in
 }
@@ -56,7 +76,11 @@ func (a *application) rdyForRows(rows []replAgentRow) map[string]rdyResult {
 	now := time.Now().UTC()
 	for _, row := range rows {
 		for _, job := range row.Live.Jobs {
-			out[row.ID+"/"+job.Spec.ID] = rdyEvaluate(a.rdyInputFor(row.ID, job, row.Live.Reachable, row.Live.Checked, now))
+			in := a.rdyInputFor(row.ID, job, row.Live.Reachable, row.Live.Checked, now)
+			if job.Status.Startup != nil && row.Live.Reachable {
+				a.vrImportStartup(&in)
+			}
+			out[row.ID+"/"+job.Spec.ID] = rdyEvaluate(in)
 		}
 	}
 	return out
@@ -107,7 +131,33 @@ func (a *application) replCloseout(agent, job string) (string, string, error) {
 		return "", "", errors.New("this console has no migration history for that job")
 	}
 	ex, ap := a.readiness().History(agent, job)
-	r := coBuild(coInput{Migration: *m, Approvals: ap, Exceptions: ex, Now: time.Now().UTC()})
+	now := time.Now().UTC()
+	record, recordErr := a.readiness().verification(agent, job)
+	input := coInput{Migration: *m, Approvals: ap, Exceptions: ex, Now: now, Verification: record, VerificationError: recordErr != nil}
+	input.ActiveTests, input.TestError = a.rdyActiveTests(agent, job)
+	// Never open a new console or place a network call to export a job.
+	// If a live row exists, changes in the plan invalidate older decisions.
+	a.mu.Lock()
+	cached := a.repl.console
+	a.mu.Unlock()
+	if cached != nil {
+		rows, _ := cached.Rows()
+		for _, row := range rows {
+			if row.ID != agent || !row.Live.Reachable {
+				continue
+			}
+			for _, j := range row.Live.Jobs {
+				if j.Spec.ID != job {
+					continue
+				}
+				in := a.rdyInputFor(agent, j, true, row.Live.Checked, now)
+				in.Verification = record
+				scope := vrScopeFor(in)
+				input.CurrentScope = &scope
+			}
+		}
+	}
+	r := coBuild(input)
 	folder := filepath.Join(a.vmwareOutputRoot(), "Closeout-Reports", vmLogFileName(r.Name))
 	var trialErr error
 	r.Trials, trialErr = a.readiness().trials(agent, job)
@@ -122,13 +172,14 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		return
 	}
 	var input struct {
-		Agent  string `json:"agent"`
-		ID     string `json:"id"`
-		Action string `json:"action"` // get, except, unexcept, closeout
-		Check  string `json:"check"`
-		Owner  string `json:"owner"`
-		Reason string `json:"reason"`
-		Days   int    `json:"days"`
+		Agent        string    `json:"agent"`
+		ID           string    `json:"id"`
+		Action       string    `json:"action"` // get, except, unexcept, closeout
+		Check        string    `json:"check"`
+		Owner        string    `json:"owner"`
+		Reason       string    `json:"reason"`
+		Days         int       `json:"days"`
+		Verification vrRequest `json:"verification"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -145,6 +196,34 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 	}
 	console := a.replConsoleFor(response)
 	if console == nil {
+		return
+	}
+	if input.Action == "trends" {
+		rows, _ := console.Rows()
+		a.decorateRecovery(rows, nil, time.Now().UTC())
+		for _, row := range rows {
+			if row.ID != input.Agent {
+				continue
+			}
+			for _, j := range row.Live.Jobs {
+				if j.Spec.ID != input.ID {
+					continue
+				}
+				in := a.rdyInputFor(row.ID, j, row.Live.Reachable, row.Live.Checked, time.Now().UTC())
+				result := a.readiness().trendRead(in)
+				var cut *mhCutoverRun
+				if m, ok := mhStoreForDir(a.historyDataRoot()).Find("", row.ID, j.Spec.ID, "", "", ""); ok {
+					cut = coLastCutover(*m)
+				}
+				result.Access = trendAccessResult(in.Verification, rdyRevision(in), j.Status.CutoverAt, in.Now, cut)
+				if in.VerificationError {
+					result.Access = trendAccess{Detail: "The application verification record could not be read."}
+				}
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "trends": result})
+				return
+			}
+		}
+		a.replFail(response, http.StatusBadRequest, "No saved readings were found for that job.")
 		return
 	}
 	client, err := console.Client(input.Agent)
@@ -170,7 +249,12 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		return
 	}
 	now := time.Now().UTC()
-	res := rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	in := a.rdyInputFor(input.Agent, *view, true, now, now)
+	res := rdyEvaluate(in)
+	if input.Action == "verification" {
+		a.vrHandle(response, request, console, client, in, input.Verification)
+		return
+	}
 	switch strings.TrimSpace(input.Action) {
 	case "", "get":
 	case "except":
@@ -191,4 +275,33 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "readiness": res})
+}
+
+// Only the normal console poll writes readings. Opening a chart is read-only.
+func (a *application) trendPoll(console *replConsole, previous map[string]trendSample) map[string]trendSample {
+	current := map[string]trendSample{}
+	rows, _ := console.Rows()
+	now := time.Now().UTC()
+	a.decorateRecovery(rows, nil, now)
+	for _, r := range rows {
+		for _, j := range r.Live.Jobs {
+			key := r.ID + "|" + j.Spec.ID
+			in := a.recoveryInput(r.ID, j, r.Live.Reachable, r.Live.Checked, now)
+			sample, files := trendObservation(in)
+			last := previous[key]
+			if !trendDue(last, sample) {
+				current[key] = last
+				continue
+			}
+			if err := a.readiness().trendWrite(in, sample, files); err != nil {
+				// Avoid repeatedly logging the same storage problem for every poll.
+				if last.State != "recording unavailable" {
+					a.replLog("Recovery readings could not be saved for " + j.Spec.Name + ". Check the console's data folder.")
+				}
+				sample.State = "recording unavailable"
+			}
+			current[key] = sample
+		}
+	}
+	return current
 }

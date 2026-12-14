@@ -65,15 +65,17 @@ type replTargetInfo struct {
 }
 
 type replTargetLive struct {
-	Reachable bool            `json:"reachable"`
-	Error     string          `json:"error,omitempty"`
-	Checked   time.Time       `json:"checked,omitempty"`
-	Info      *replTargetInfo `json:"info,omitempty"`
+	LastContact time.Time       `json:"lastContact,omitempty"`
+	Reachable   bool            `json:"reachable"`
+	Error       string          `json:"error,omitempty"`
+	Checked     time.Time       `json:"checked,omitempty"`
+	Info        *replTargetInfo `json:"info,omitempty"`
 }
 
 // replTargetRow is the safe view of a paired Target Service sent to the UI.
 // It never carries the pairing code or sealed bytes.
 type replTargetRow struct {
+	Features   []mcFeature    `json:"features,omitempty"`
 	ID         string         `json:"id"`
 	Name       string         `json:"name"`
 	Address    string         `json:"address"`
@@ -311,6 +313,7 @@ func (c *replTargetConsole) loadLiveCache() {
 		}
 		if existing := c.live[record.ID]; existing != nil {
 			existing.Info = cached.Info
+			existing.LastContact = cached.LastContact
 			continue
 		}
 		cached.Reachable = false
@@ -448,13 +451,13 @@ func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, 
 				record.Pushed = true
 			}
 			c.targets[i] = record
-			c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: liveInfo}
+			c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: liveInfo}
 			c.saveLiveCacheLocked(true)
 			return record, c.saveLocked()
 		}
 	}
 	c.targets = append(c.targets, record)
-	c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: liveInfo}
+	c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: liveInfo}
 	c.saveLiveCacheLocked(true)
 	return record, c.saveLocked()
 }
@@ -507,7 +510,7 @@ func (c *replTargetConsole) Upsert(address, thumbprint, code, name, folder strin
 			}
 			c.targets[i] = record
 			if info != nil {
-				c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: info}
+				c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: info}
 				c.saveLiveCacheLocked(true)
 			}
 			return record, c.saveLocked()
@@ -515,7 +518,7 @@ func (c *replTargetConsole) Upsert(address, thumbprint, code, name, folder strin
 	}
 	c.targets = append(c.targets, record)
 	if info != nil {
-		c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: info}
+		c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: info}
 		c.saveLiveCacheLocked(true)
 	}
 	return record, c.saveLocked()
@@ -600,6 +603,7 @@ func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
 		cancel()
 		if err == nil {
 			live.Reachable = true
+			live.LastContact = time.Now().UTC()
 			live.Info = &info
 		}
 	}
@@ -608,6 +612,7 @@ func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
 		c.mu.Lock()
 		if prev := c.live[id]; prev != nil && prev.Info != nil {
 			live.Info = prev.Info
+			live.LastContact = prev.LastContact
 		}
 		c.mu.Unlock()
 	}
@@ -653,6 +658,9 @@ func (c *replTargetConsole) List() []replTargetRow {
 		}
 		if live := c.live[record.ID]; live != nil {
 			row.Live = *live
+		}
+		if info := row.Live.Info; info != nil {
+			row.Features = mcFeatureList(info.Version, info.Capabilities, true)
 		}
 		rows = append(rows, row)
 	}

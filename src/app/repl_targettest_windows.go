@@ -9,8 +9,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -44,6 +42,7 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 			"ok": true, "connected": t.platform != nil, "platform": t.connection.Platform, "server": t.connection.Server,
 			"user": t.connection.User, "node": t.connection.Node, "certificate": t.certificate,
 			"running": a.repl.ttRunning, "log": append([]string{}, a.repl.ttLog...), "error": a.repl.ttError, "tests": list,
+			"operation": a.repl.ttOperation, "agent": a.repl.ttAgent, "job": a.repl.ttJob,
 		}
 		a.mu.Unlock()
 		if err != nil {
@@ -53,24 +52,28 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 		return
 	}
 	var input struct {
-		Action   string `json:"action"` // start, end, cancel
-		Agent    string `json:"agent"`
-		Job      string `json:"job"`
-		SourceVM string `json:"sourceVM"`
-		Name     string `json:"name"`
-		ID       string `json:"id"`
-		Confirm  string `json:"confirm"`
+		Action    string            `json:"action"` // start, end, cancel
+		Agent     string            `json:"agent"`
+		Job       string            `json:"job"`
+		SourceVM  string            `json:"sourceVM"`
+		Name      string            `json:"name"`
+		ID        string            `json:"id"`
+		Confirm   string            `json:"confirm"`
+		Reviewed  replTargetTestKey `json:"reviewed"`
+		Operation string            `json:"operation"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
 	}
 	if input.Action == "cancel" {
 		a.mu.Lock()
-		cancel := a.repl.ttCancel
+		cancel, operation := a.repl.ttCancel, a.repl.ttOperation
 		a.mu.Unlock()
-		if cancel != nil {
-			cancel()
+		if input.Operation == "" || input.Operation != operation || cancel == nil {
+			a.replFail(response, http.StatusConflict, "This test step has changed. Refresh the job and check the current step.")
+			return
 		}
+		cancel()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
@@ -91,6 +94,7 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 		return
 	}
 	var run func(ctx context.Context) error
+	agent, job := input.Agent, input.Job
 	switch input.Action {
 	case "start":
 		name := strings.TrimSpace(input.Name)
@@ -109,41 +113,30 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 		}
 		for _, test := range list {
 			if strings.EqualFold(test.Name, name) {
-				a.replFail(response, http.StatusConflict, "A test VM named "+test.Name+" is already running; end it first.")
+				a.replFail(response, http.StatusConflict, "A test VM named "+test.Name+" is already recorded. End it first.")
 				return
 			}
 		}
 		run = func(ctx context.Context) error {
-			test, err := replRunTargetTest(ctx, client, platform, connection, replTargetTestOptions{Agent: input.Agent, Job: input.Job, SourceVM: strings.TrimSpace(input.SourceVM), Name: name, Log: a.replTargetTestLog})
+			test, err := replRunTargetTest(ctx, client, platform, connection, replTargetTestOptions{Record: func(t replTargetTest, state string) error {
+				return store.record(a.readiness(), t, state)
+			}, Revision: func(v replJobView) string {
+				at := time.Now().UTC()
+				return rdyRevision(a.rdyInputFor(input.Agent, v, true, at, at))
+			}, Agent: input.Agent, Job: input.Job, SourceVM: strings.TrimSpace(input.SourceVM), Name: name, Log: a.replTargetTestLog})
 			if err != nil {
 				return err
-			}
-			idBytes := make([]byte, 8)
-			rand.Read(idBytes)
-			test.ID = hex.EncodeToString(idBytes)
-			current, err := store.Load()
-			if err == nil {
-				err = store.Save(append(current, *test))
-			}
-			if err != nil {
-				a.replTargetTestLog(test.Name + " is running but could not be recorded (" + err.Error() + "); delete it on the platform when the test is done.")
 			}
 			a.replTargetTestLog(test.Name + " is running from the recovery point of " + uiWhenSec(test.RecoveryPoint) + " with its network disconnected. Open its console on the platform to test it.")
 			go console.RefreshOne(context.Background(), input.Agent)
 			return nil
 		}
 	case "end":
-		index := -1
-		for i, test := range list {
-			if test.ID == input.ID {
-				index = i
-			}
-		}
-		if index < 0 {
-			a.replFail(response, http.StatusNotFound, "That test is not in the list.")
+		test, err := replReviewedTest(list, input.ID, input.Reviewed)
+		if err != nil {
+			a.replFail(response, http.StatusConflict, err.Error())
 			return
 		}
-		test := list[index]
 		if !strings.EqualFold(strings.TrimSpace(input.Confirm), test.Name) {
 			a.replFail(response, http.StatusBadRequest, "Type the test VM's name, "+test.Name+", to confirm.")
 			return
@@ -152,21 +145,13 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 			a.replFail(response, http.StatusBadRequest, "Connect to "+test.Server+" to end this test.")
 			return
 		}
+		agent, job = test.Agent, test.Job
 		run = func(ctx context.Context) error {
+			a.vrTrackTest(&test, "incomplete")
 			if err := vmTargetTestEnd(ctx, platform, test.VMID, test.Name, a.replTargetTestLog); err != nil {
 				return err
 			}
-			current, err := store.Load()
-			if err != nil {
-				return err
-			}
-			kept := []replTargetTest{}
-			for _, item := range current {
-				if item.ID != test.ID {
-					kept = append(kept, item)
-				}
-			}
-			if err := store.Save(kept); err != nil {
+			if err := store.record(a.readiness(), test, "removed"); err != nil {
 				return err
 			}
 			a.replTargetTestLog("The test " + test.Name + " ended: its VM and disks were deleted. The replica was not touched.")
@@ -176,6 +161,11 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 		a.replFail(response, http.StatusBadRequest, "Choose start or end.")
 		return
 	}
+	operation, err := vmNewUUID()
+	if err != nil {
+		a.replFail(response, http.StatusInternalServerError, "Could not identify a new test step.")
+		return
+	}
 	a.mu.Lock()
 	if a.repl.failing || a.repl.ttRunning || a.closing {
 		a.mu.Unlock()
@@ -183,20 +173,21 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 24*time.Hour)
+	a.repl.ttOperation, a.repl.ttAgent, a.repl.ttJob = operation, agent, job
 	a.repl.failing, a.repl.ttRunning, a.repl.ttCancel, a.repl.ttError, a.repl.ttLog = true, true, cancel, "", nil
 	a.mu.Unlock()
 	go func() {
 		defer cancel()
 		err := run(ctx)
+		if err != nil {
+			a.replTargetTestLog("The test failover step failed: " + err.Error())
+		}
 		a.mu.Lock()
 		a.repl.failing, a.repl.ttRunning, a.repl.ttCancel = false, false, nil
 		if err != nil {
 			a.repl.ttError = err.Error()
 		}
 		a.mu.Unlock()
-		if err != nil {
-			a.replTargetTestLog("The test failover step failed: " + err.Error())
-		}
 	}()
-	writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "operation": operation})
 }
