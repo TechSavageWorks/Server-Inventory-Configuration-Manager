@@ -69,6 +69,10 @@ type vmReceiverState struct {
 	// receiving after a reboot) and running (this window is not receiving).
 	ServiceInstalled bool `json:"serviceInstalled"`
 	ServiceRunning   bool `json:"serviceRunning"`
+	// AgentInstalled and AgentRunning say whether this computer runs the
+	// replication agent, so the page can say it sends (rule 232).
+	AgentInstalled bool `json:"agentInstalled"`
+	AgentRunning   bool `json:"agentRunning"`
 }
 
 // Caller holds a.mu.
@@ -83,6 +87,7 @@ func (a *application) vmReceiverStateLocked() vmReceiverState {
 		state.Transfers = a.vmReceive.last
 	}
 	state.ServiceInstalled, state.ServiceRunning = vmReceiverServiceStatusCached()
+	state.AgentInstalled, state.AgentRunning = vmAgentServiceStatusCached()
 	if state.Transfers == nil {
 		state.Transfers = []vmTransfer{}
 	}
@@ -234,7 +239,7 @@ func (a *application) handleVMwareReceiver(response http.ResponseWriter, request
 			if other, found := vmOtherInstanceOn(port); found {
 				// Most often a copy whose window was closed while it was
 				// busy: say so and offer to close it.
-				answer["error"] = fmt.Sprintf("Port %d is held by another copy of this application (process %d, started %s) that is still running, perhaps without a window. Close it, then start the receiver.", port, other.PID, other.Started.Local().Format("15:04"))
+				answer["error"] = fmt.Sprintf("Port %d is held by another copy of this application (process %d, started %s) that is still running, perhaps without a window. Close it, then start the receiver.", port, other.PID, uiClock(other.Started))
 				answer["otherInstance"] = other
 			}
 		}
@@ -258,12 +263,29 @@ type vmReceiverStart struct {
 // vmReceiverLogPath is the receiver's log file (no pairing code is ever
 // written to it).
 func (a *application) vmReceiverLogPath() string {
-	return filepath.Join(a.vmwareRoot(), "Receiver", "receiver.log")
+	return filepath.Join(a.receiverDir(), "receiver.log")
 }
 
 func (a *application) vmReceiverStartPath() string {
-	return filepath.Join(a.vmwareRoot(), "Receiver", "autostart.json")
+	return filepath.Join(a.receiverDir(), "autostart.json")
 }
+
+// receiverDir is LocalAppData\Receiver. The receiver takes copies from any
+// source (physical servers, Scale, Nutanix, Proxmox), so it no longer lives
+// under VMware. Versions before 3.5.31 kept it in VMware\Receiver: that
+// folder is moved once; if it cannot move (a file held open), it is used
+// where it is so the identity jobs have pinned is never lost.
+func (a *application) receiverDir() string {
+	receiverDirOnce.Do(func() {
+		receiverDirPath = receiverFolderMove(filepath.Join(a.vmwareRoot(), "Receiver"), filepath.Join(a.update.appDataRoot, "Receiver"))
+	})
+	return receiverDirPath
+}
+
+var (
+	receiverDirOnce sync.Once
+	receiverDirPath string
+)
 
 // startVMReceiverFromWindow starts this computer's receiver. It returns 0
 // on success, or an HTTP status and the reason.
@@ -304,12 +326,12 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	config := vmReceiverConfig{Folder: folder, Pairing: true, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(folder)
 		return free
-	}}
+	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(folder) }, TargetHandler: newTargetServiceHandler(a, nil)}
 	if discoverable {
 		config.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}
 	hostName, _ := os.Hostname()
-	identityPath := filepath.Join(a.vmwareRoot(), "Receiver", "identity.json")
+	identityPath := filepath.Join(a.receiverDir(), "identity.json")
 	if !options.NewIdentity {
 		// The receiver service's identity wins: another administrator
 		// opening the application keeps the certificate jobs have pinned.
@@ -341,8 +363,12 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	if err != nil {
 		return http.StatusBadRequest, "The receiver could not start: " + err.Error()
 	}
+	a.mu.Lock()
+	r.SetPoints(&vmPointOptions{Policy: a.pointPolicy, Log: func(text string) { a.vmwareLog("%s", text); vmAppendLogLine(logPath, text) }})
+	a.mu.Unlock()
 	// Copies a VM was started from stay held, before the firewall opens.
 	a.replApplyFailoverHolds(r)
+	a.bhApplyHold(r)
 	firewall := false
 	if options.Firewall {
 		if err := vmAddReceiverFirewallRule(port, r.discovery != nil); err != nil {
@@ -380,11 +406,90 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	return 0, ""
 }
 
+func (a *application) localTargetServiceClient() (*replTargetClient, bool) {
+	if a == nil || a.serviceMode {
+		return nil, false
+	}
+	if _, running := vmReceiverServiceStatusCached(); !running {
+		return nil, false
+	}
+	dir := vmReceiverServiceDataDir()
+	raw, err := os.ReadFile(filepath.Join(dir, "service.json"))
+	if err != nil {
+		return nil, false
+	}
+	var cfg vmReceiverServiceConfig
+	if json.Unmarshal(raw, &cfg) != nil || cfg.Port <= 0 {
+		return nil, false
+	}
+	id, err := vmLoadReceiverIdentity(filepath.Join(dir, "identity.json"), replUnseal)
+	if err != nil {
+		return nil, false
+	}
+	c, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(cfg.Port), id.Thumbprint, id.Code)
+	if err != nil {
+		return nil, false
+	}
+	return c, true
+}
+
 // resumeVMReceiver starts the receiver again when the application opens, if
 // it was receiving when the application (or the computer) last closed, with
 // the same code and certificate, so senders and replication jobs carry on.
 func (a *application) resumeVMReceiver() {
 	if _, running := vmReceiverServiceStatus(); running {
+		vmReceiverServiceStatusReset()
+		if client, ok := a.localTargetServiceClient(); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			info, infoErr := client.Info(ctx)
+			cancel()
+			if infoErr == nil && (info.VolSyncRunning || info.LiveCutRunning || info.BootHereRunning || info.VolSyncPlan != nil) {
+				canServiceRunPlan := info.VolSyncPlan == nil || info.VolSyncHasCreds
+				guiHasCredsForSource := false
+				if !canServiceRunPlan && info.VolSyncPlan != nil && strings.TrimSpace(info.VolSyncPlan.Source) != "" {
+					plan := info.VolSyncPlan
+					a.volsync.mu.Lock()
+					guiPlan := a.vsLoadLocked()
+					if strings.TrimSpace(plan.User) != "" && guiPlan != nil && ffSameServer(guiPlan.Source, plan.Source) && strings.EqualFold(strings.TrimSpace(guiPlan.User), strings.TrimSpace(plan.User)) && a.volsync.password != "" {
+						guiHasCredsForSource = true
+					}
+					a.volsync.mu.Unlock()
+					if !guiHasCredsForSource {
+						store := a.vcRememberStore()
+						if strings.TrimSpace(plan.User) != "" {
+							_, guiHasCredsForSource = vsFindRememberedPassword(store, plan.Source, plan.User)
+						} else {
+							_, _, guiHasCredsForSource = vsFindRememberedAccountForSource(store, plan.Source)
+						}
+					}
+				}
+				if !info.VolSyncRunning && !info.LiveCutRunning && !info.BootHereRunning && info.VolSyncPlan != nil && !canServiceRunPlan && !guiHasCredsForSource && isAdministrator() {
+					a.vmwareLog("The receiver service had a drive-copy plan without a saved source account; handing over to this window so it can use your current sign-in.")
+				} else {
+					if !info.VolSyncRunning && !info.LiveCutRunning && !info.BootHereRunning && isAdministrator() {
+						if self, err := os.Executable(); err == nil && !vmSameFileContent(self, vmReceiverServiceBinary()) {
+							if stopErr := vmControlReceiverService(false); stopErr == nil {
+								vmReceiverServiceStatusReset()
+								a.syncReplicationStateFromService()
+								a.syncReplicationStateToService()
+								if copyErr := replCopyFile(self, vmReceiverServiceBinary()); copyErr != nil {
+									a.vmwareLog("The receiver service keeps its older program: %v", copyErr)
+								} else {
+									a.vmwareLog("Updated the background receiver service to %s.", appVersion)
+								}
+								if startErr := vmControlReceiverService(true); startErr != nil {
+									a.vmwareLog("The receiver service could not restart after updating (%v).", startErr)
+								}
+								vmReceiverServiceStatusReset()
+							}
+						}
+					}
+					go a.syncLocalServiceLinksAndCreds(client, info.VolSyncPlan)
+					a.vmwareLog("The receiver service keeps running because target replication or cutover state is active on this computer; this window manages it through the service.")
+					return
+				}
+			}
+		}
 		if !isAdministrator() {
 			a.vmwareLog("This computer is receiving through the receiver service. Run the application as administrator to see its transfers and pairing requests here.")
 			return
@@ -394,6 +499,10 @@ func (a *application) resumeVMReceiver() {
 			return
 		}
 		vmReceiverServiceStatusReset()
+		a.syncReplicationStateFromService()
+		if self, err := os.Executable(); err == nil && !vmSameFileContent(self, vmReceiverServiceBinary()) {
+			_ = replCopyFile(self, vmReceiverServiceBinary())
+		}
 		a.vmwareLog("The receiver service handed receiving over to this window; it takes over again when the application closes.")
 	}
 	data, err := os.ReadFile(a.vmReceiverStartPath())
@@ -419,10 +528,15 @@ func (a *application) resumeVMReceiver() {
 
 // vmAgentDiskInfo describes one disk of this computer for the Disk copy view.
 type vmAgentDiskInfo struct {
-	Number  int             `json:"number"`
-	Size    int64           `json:"size"`
-	System  bool            `json:"system"`
-	Volumes []vmAgentVolume `json:"volumes"`
+	Number    int             `json:"number"`
+	Size      int64           `json:"size"`
+	Model     string          `json:"model,omitempty"`
+	Serial    string          `json:"serial,omitempty"`
+	Removable bool            `json:"removable,omitempty"`
+	Bus       string          `json:"bus,omitempty"`
+	System    bool            `json:"system"`
+	Volumes   []vmAgentVolume `json:"volumes"`
+	Identity  string          `json:"identity,omitempty"`
 }
 
 // vmListAgentDisks lists the disks of this computer.
@@ -440,11 +554,20 @@ func vmListAgentDisks() ([]vmAgentDiskInfo, error) {
 			continue
 		}
 		size, err := vmDeviceLength(device)
+		descriptor, described := vmStorageDescriptor(windows.Handle(device.Fd()))
+		identity := ""
+		if err == nil && size > 0 {
+			identity = vmReadDiskIdentity(device)
+		}
 		device.Close()
 		if err != nil || size <= 0 {
 			continue
 		}
-		info := vmAgentDiskInfo{Number: number, Size: size}
+		info := vmAgentDiskInfo{Number: number, Size: size, Identity: identity}
+		if described {
+			info.Model = strings.TrimSpace(descriptor.Vendor + " " + descriptor.Product)
+			info.Serial, info.Removable, info.Bus = descriptor.Serial, descriptor.Removable, descriptor.Bus
+		}
 		volumes, err := vmDiskVolumes(number)
 		if err != nil {
 			return nil, err
@@ -496,6 +619,7 @@ func (a *application) handleVMwareAgentSend(response http.ResponseWriter, reques
 		// a disk not listed is sent as a VHDX file.
 		Targets   map[string]string `json:"targets"`
 		Compress  bool              `json:"compress"`
+		Level     string            `json:"compressLevel"`
 		LimitMbps int               `json:"limitMbps"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
@@ -503,6 +627,12 @@ func (a *application) handleVMwareAgentSend(response http.ResponseWriter, reques
 	}
 	fail := func(message string) {
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": message})
+	}
+	if level, err := vmCleanCompressLevel(input.Level); err != nil {
+		fail(err.Error())
+		return
+	} else {
+		input.Level = level
 	}
 	address, err := vmReceiverAddress(input.Address)
 	if err != nil {
@@ -600,7 +730,7 @@ func (a *application) handleVMwareAgentSend(response http.ResponseWriter, reques
 				if err != nil {
 					return err
 				}
-				sink.Compress, sink.Throttle = input.Compress, throttle
+				sink.Compress, sink.Throttle, sink.Level = input.Compress, throttle, vmCompressFlateLevel(input.Level)
 				last := -1
 				id := fmt.Sprintf("send-%d", disk)
 				board.Begin(vmTransfer{ID: id, Kind: "send", Label: fmt.Sprintf("Disk %d", disk), Source: fmt.Sprintf("%s, disk %d", host, disk), Target: result.Name, Peer: address, Size: source.Size()})
@@ -698,21 +828,37 @@ func vmRunPowerShell(script string) (string, error) {
 
 var vmReceiverServiceCache struct {
 	sync.Mutex
-	at                 time.Time
-	installed, running bool
+	at                  time.Time
+	installed, running  bool
+	agent, agentRunning bool
 }
 
 // vmReceiverServiceStatusCached limits the state poll to one service
 // manager query every few seconds.
 func vmReceiverServiceStatusCached() (bool, bool) {
+	c := vmServicesCached()
+	return c.installed, c.running
+}
+
+// vmAgentServiceStatusCached says whether the replication agent service is
+// installed and running on this computer.
+func vmAgentServiceStatusCached() (bool, bool) {
+	c := vmServicesCached()
+	return c.agent, c.agentRunning
+}
+
+type vmServicesSeen struct{ installed, running, agent, agentRunning bool }
+
+func vmServicesCached() vmServicesSeen {
 	c := &vmReceiverServiceCache
 	c.Lock()
 	defer c.Unlock()
 	if time.Since(c.at) > 5*time.Second {
 		c.installed, c.running = vmReceiverServiceStatus()
+		c.agent, c.agentRunning = vmServiceStatus(replServiceName)
 		c.at = time.Now()
 	}
-	return c.installed, c.running
+	return vmServicesSeen{c.installed, c.running, c.agent, c.agentRunning}
 }
 
 func vmReceiverServiceStatusReset() {
@@ -751,6 +897,7 @@ func (a *application) vmReceiverServiceOn() error {
 	if err != nil {
 		return err
 	}
+	a.syncReplicationStateToService()
 	if err := vmInstallReceiverService(config, identity, holds); err != nil {
 		return err
 	}
@@ -775,6 +922,7 @@ func (a *application) handOffVMReceiverToService() {
 		return
 	}
 	if err == nil {
+		a.syncReplicationStateToService()
 		err = vmWriteReceiverServiceFiles(config, identity, holds)
 	}
 	if err != nil {
@@ -789,7 +937,9 @@ func (a *application) handOffVMReceiverToService() {
 		}
 	}
 	a.stopVMReceiver("")
-	if err := vmControlReceiverService(true); err != nil {
+	// Start the service without waiting for it to report Running: closing
+	// for an update must finish well inside the update helper's wait.
+	if err := vmStartReceiverServiceNoWait(); err != nil {
 		a.vmwareLog("The receiver service could not start: %v", err)
 	}
 }

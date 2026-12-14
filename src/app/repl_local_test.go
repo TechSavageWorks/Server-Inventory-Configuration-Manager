@@ -28,3 +28,11 @@ func TestReplicationJobsToThisComputerFollowItsReceiver(t *testing.T) {
 		t.Fatal("use local")
 	}
 }
+
+func TestAReceivingComputerThatIsNotAHostKeepsCopiesOnItsWindowsDrive(t *testing.T) {
+	for in, want := range map[string]string{"C:": `C:\Received`, "d:": `D:\Received`, `E:\`: `E:\Received`, "": `C:\Received`, "x": `C:\Received`} {
+		if got := replNonHostReceiveFolder(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}

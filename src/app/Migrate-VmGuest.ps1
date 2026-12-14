@@ -31,6 +31,22 @@ Modes
                    activate. Each step reports done, skipped, warning or
                    failed; only a network failure fails the fix-up. Refuses to
                    run on VMware.
+  RoleCheck        After a cutover, on the new VM (read-only): whether SQL
+                   Server and the domain controller roles came up: services,
+                   SQL Server's error log since it started, database states, a
+                   test query per database, DBCC CHECKDB PHYSICAL_ONLY of the
+                   system databases when the plan asks, dcdiag, repadmin,
+                   SYSVOL, DNS, the time source and USN rollback events.
+                   Changes nothing.
+  SqlMemory        On the new VM: sets one SQL Server instance's maximum memory
+                   to the value the role checks offered, only while it still
+                   holds the value they read and the account is a sysadmin.
+  SqlMemoryRestart Without a SQL Server login: refuses while anything outside
+                   the VM is connected to SQL Server, restarts the instance
+                   once in single-user mode open only to this script (as the
+                   local administrator, Microsoft's documented recovery), sets
+                   the maximum memory, and always restarts it normally again,
+                   with SQL Server Agent as it was, and checks it listens.
   SaveBitLocker    Before removing a virtual TPM: writes every BitLocker
                    volume's recovery password to a file in ExportPath (never
                    to the log) and suspends BitLocker until it is resumed.
@@ -46,7 +62,7 @@ machine being moved.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Capture', 'Status', 'ApplyNetwork', 'UndoNetwork', 'RemoveGhostNics', 'RemoveVmwareTools', 'OnlineDisks', 'SaveBitLocker', 'Activate', 'AutoFixup')]
+    [ValidateSet('Capture', 'Status', 'ApplyNetwork', 'UndoNetwork', 'RemoveGhostNics', 'RemoveVmwareTools', 'OnlineDisks', 'SaveBitLocker', 'Activate', 'AutoFixup', 'RoleCheck', 'ReplicaCheck', 'SqlMemory', 'SqlMemoryRestart')]
     [string]$Mode,
     [Parameter(Mandatory = $true)][string]$WorkPath,
     [Parameter(Mandatory = $true)][string]$ResultPath,
@@ -587,6 +603,20 @@ function Get-PreflightFindings {
 
 function Invoke-Capture {
     $state = Get-GuestState
+    # A recording made before the move (inside Windows on the old platform, or
+    # from vCenter) is what Put back IP settings uses. Recording again after
+    # the move would replace it with the settings the new hardware has now
+    # (usually DHCP), so the recording that is kept here is never replaced
+    # from a different platform.
+    $existing = Get-Capture
+    if ($existing -and $existing.State -and $existing.State.Platform) {
+        $before = [string]$existing.State.Platform.Name
+        if ($before -and $state.Platform.Name -and $before -ne [string]$state.Platform.Name) {
+            $from = 'recorded on ' + $before
+            if ([string]$existing.Source -eq 'vCenter') { $from = 'recorded from vCenter' }
+            throw ('Not recorded: this computer now runs on ' + $state.Platform.Name + ', and the recording ' + $from + ' (' + [string]$existing.CapturedAt + ') is the one Put back IP settings uses. Recording now would replace it with the settings this computer has after the move. Use Check what needs fixing instead.')
+        }
+    }
     Write-GuestLog ('Recording this computer on ' + $state.Platform.Name + '.')
     $capture = [pscustomobject]@{ Schema = 1; EngineVersion = $script:EngineVersion; CapturedAt = (Get-Date).ToString('o'); State = $state; Findings = Get-PreflightFindings $state; TargetChecks = Get-TargetChecks $state }
     Write-JsonFile (Join-Path $WorkPath $script:CaptureName) $capture
@@ -617,8 +647,8 @@ function Invoke-Status {
     $missingAddresses = @()
     if ($capture) {
         $running = @{}
-        foreach ($name in @($state.RunningAutoServices)) { $running[$name] = $true }
-        $missingServices = @(@($capture.State.RunningAutoServices) | Where-Object { -not $running[$_] -and $_ -notmatch '^(VMTools|VGAuthService|vm3dservice|VMwareCAFManagementAgentHost|vmvss|vmic\w+|WindowsAzureGuestAgent|RdAgent|QEMU-GA|NutanixGuestAgent|AmazonSSMAgent|EC2Launch|Ec2Config)$' })
+        foreach ($name in @($state.RunningAutoServices | Where-Object { $_ })) { $running[[string]$name] = $true }
+        $missingServices = @(@($capture.State.RunningAutoServices | Where-Object { $_ }) | Where-Object { -not $running[[string]$_] -and $_ -notmatch '^(VMTools|VGAuthService|vm3dservice|VMwareCAFManagementAgentHost|vmvss|vmic\w+|WindowsAzureGuestAgent|RdAgent|QEMU-GA|NutanixGuestAgent|AmazonSSMAgent|EC2Launch|Ec2Config)$' })
         $present = @{}
         foreach ($adapter in @($state.Adapters)) { foreach ($address in @($adapter.Addresses)) { $present[[string]$address.Address] = $true } }
         foreach ($adapter in @($capture.State.Adapters | Where-Object { $_.Static })) {
@@ -1103,7 +1133,7 @@ function ConvertTo-MacKey {
 # adapters: capture MAC to new MAC), the same MAC when it was kept, or the
 # only adapter when there is one of each. Anything else is not guessed.
 function Get-AutoAdapterPairs {
-    param([object[]]$Static, [object[]]$Present, [object[]]$Map)
+    param([object[]]$Static, [object[]]$Present, [object[]]$Map, [switch]$Explicit)
     $pairs = @()
     $used = @{}
     foreach ($source in $Static) {
@@ -1112,6 +1142,13 @@ function Get-AutoAdapterPairs {
         foreach ($entry in @($Map)) {
             if ((ConvertTo-MacKey $entry.capture) -eq $key -and (ConvertTo-MacKey $entry.mac)) {
                 $target = @($Present | Where-Object { (ConvertTo-MacKey $_.MacAddress) -eq (ConvertTo-MacKey $entry.mac) }) | Select-Object -First 1
+            }
+        }
+        if ($Explicit) {
+            # Never substitute a different NIC if hardware changed since review.
+            $chosen = @($Map | Where-Object { (ConvertTo-MacKey $_.capture) -eq $key })
+            if (-not $key -or $chosen.Count -ne 1 -or -not $target -or @($Present | Where-Object { (ConvertTo-MacKey $_.MacAddress) -eq (ConvertTo-MacKey $chosen[0].mac) }).Count -ne 1) {
+                throw ('The reviewed adapter for ' + $source.Name + ' is missing or ambiguous. Review the network in Prepare and fix up.')
             }
         }
         if (-not $target) { $target = @($Present | Where-Object { (ConvertTo-MacKey $_.MacAddress) -eq $key }) | Select-Object -First 1 }
@@ -1125,6 +1162,123 @@ function Get-AutoAdapterPairs {
     return $pairs
 }
 
+# The plan's new address for one recorded adapter, in the recording's form:
+# the IPv4 manual addresses, IPv4 gateways and (when given) DNS servers are
+# replaced; everything else (IPv6, suffix, WINS) stays as recorded.
+function ConvertTo-NewAddressConfig {
+    param([object]$Source, [object]$Entry)
+    $copy = $Source | Select-Object *
+    $copy.Static = $true
+    $copy.Dhcp = $false
+    $copy.Addresses = @(@($Source.Addresses | Where-Object { [string]$_.Address -match ':' }) + @([pscustomobject]@{ Address = [string]$Entry.address; PrefixLength = [int]$Entry.prefix; Family = 'IPv4'; Origin = 'Manual' }))
+    if ([string]$Entry.gateway) {
+        $copy.Gateways = @(@($Source.Gateways | Where-Object { [string]$_.NextHop -match ':' }) + @([pscustomobject]@{ NextHop = [string]$Entry.gateway; Metric = 0; Family = 'IPv4' }))
+    } else {
+        $copy.Gateways = @($Source.Gateways | Where-Object { [string]$_.NextHop -match ':' })
+    }
+    if (@($Entry.dns | Where-Object { $_ }).Count -gt 0) { $copy.DnsServers = @($Entry.dns | Where-Object { $_ }) }
+    return $copy
+}
+
+# Runs the plan's one command with cmd.exe and waits for it (at most the
+# plan's limit). Its output goes to files in the run folder, read back and
+# cut to the last 2000 characters. A command still running at the limit is
+# left running and reported.
+function Invoke-CutoverCommand {
+    param([string]$Text, [int]$Seconds)
+    if ($Seconds -le 0) { $Seconds = 300 }
+    $out = Join-Path $WorkPath 'Cutover-Command-Output.txt'
+    $err = Join-Path $WorkPath 'Cutover-Command-Errors.txt'
+    $cmd = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    Write-GuestLog ('Running the cutover command: ' + $Text)
+    $process = Start-Process -FilePath $cmd -ArgumentList @('/d', '/c', $Text) -WorkingDirectory $env:SystemRoot -RedirectStandardOutput $out -RedirectStandardError $err -NoNewWindow -PassThru
+    $finished = $process.WaitForExit($Seconds * 1000)
+    $output = ''
+    foreach ($file in @($out, $err)) { if (Test-Path -LiteralPath $file) { $output += [IO.File]::ReadAllText($file) } }
+    $output = $output.Trim()
+    if ($output.Length -gt 2000) { $output = '...' + $output.Substring($output.Length - 2000) }
+    if (-not $finished) { return [pscustomobject]@{ Status = 'warning'; Message = ('The command was still running after ' + $Seconds + ' seconds and was left running. ' + $output).Trim() } }
+    if ($process.ExitCode -ne 0) { return [pscustomobject]@{ Status = 'warning'; Message = ('The command ended with exit code ' + $process.ExitCode + '. ' + $output).Trim() } }
+    return [pscustomobject]@{ Status = 'done'; Message = ('The command finished. ' + $output).Trim() }
+}
+
+# Reads dsregcmd /status (read only) into a table of its "Name : Value"
+# lines. Entra ID (Azure AD) joined and hybrid joined computers keep their
+# device keys in the TPM, so a VM that gets a new virtual TPM can no longer
+# prove which device it is and work or school accounts stop signing in.
+function Get-WorkAccountState {
+    $tool = Join-Path $env:SystemRoot 'System32\dsregcmd.exe'
+    if (-not (Test-Path -LiteralPath $tool)) { return $null }
+    $run = Invoke-NativeTool $tool @('/status')
+    $state = @{}
+    foreach ($line in ($run.Output -split "`r?`n")) {
+        if ($line -match '^\s*([A-Za-z][A-Za-z0-9 ]*?)\s*:\s*(.*?)\s*$') {
+            $name = $Matches[1] -replace ' ', ''
+            if (-not $state.ContainsKey($name)) { $state[$name] = $Matches[2] }
+        }
+    }
+    return $state
+}
+
+# Turns Get-WorkAccountState into one fix-up step result.
+function Get-WorkAccountStep {
+    param($State)
+    if (-not $State -or $State.Count -eq 0) { return [pscustomobject]@{ Status = 'skipped'; Message = 'Windows did not report its work or school account join state.' } }
+    $entra = ([string]$State['AzureAdJoined']) -eq 'YES'
+    if (-not $entra) { return [pscustomobject]@{ Status = 'skipped'; Message = 'This computer is not joined to Entra ID (Azure AD).' } }
+    $hybrid = ([string]$State['DomainJoined']) -eq 'YES'
+    $problems = @()
+    foreach ($name in @('DeviceAuthStatus', 'KeySignTest')) {
+        $value = [string]$State[$name]
+        if ($value -and $value -match 'FAIL') { $problems += ($name + ' ' + $value) }
+    }
+    $kind = $(if ($hybrid) { 'hybrid joined (Active Directory and Entra ID)' } else { 'joined to Entra ID (Azure AD)' })
+    if ($problems.Count -eq 0) { return [pscustomobject]@{ Status = 'done'; Message = ('This computer is ' + $kind + ' and its device keys still work.') } }
+    $fix = $(if ($hybrid) { 'Sign in with a domain account, run dsregcmd /leave as administrator and restart: Windows joins again by itself after the next domain sign-in and Entra Connect sync.' } else { 'Sign in with a password (disconnect the network for a moment to use the saved sign-in if needed), run dsregcmd /leave as administrator, then Settings > Accounts > Access work or school > Connect > Join this device to Entra ID, and restart.' })
+    return [pscustomobject]@{ Status = 'warning'; Message = ('This computer is ' + $kind + ', but its device keys were in the old virtual TPM, so Entra ID accounts and PINs cannot sign in (' + ($problems -join ', ') + '). ' + $fix + ' Then delete the old device entry in the Entra admin center.') }
+}
+
+# The source computer's own static IP settings, read from this Windows'
+# registry for the network adapters it had before the move: they are not
+# present on this hardware, so Windows starts the new adapters with DHCP.
+# Used when the copy was switched to on a running target (Switch-ToCopy),
+# where nothing recorded the source's settings beforehand. Only read.
+function New-GhostCapture {
+    $netClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}'
+    $tcpip = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'
+    $ghosts = @{}
+    foreach ($g in @(Get-GhostAdapters)) { $ghosts[([string]$g.InstanceId).ToUpperInvariant()] = $g }
+    $adapters = @()
+    foreach ($key in @(Get-ChildItem -LiteralPath $netClass -ErrorAction SilentlyContinue)) {
+        $conn = Join-Path $key.PSPath 'Connection'
+        $pnp = [string](Get-RegistryValue $conn 'PnPInstanceId')
+        if (-not $pnp -or -not $ghosts.ContainsKey($pnp.ToUpperInvariant())) { continue }
+        $guid = $key.PSChildName
+        $ifKey = Join-Path $tcpip $guid
+        if (-not (Test-Path -LiteralPath $ifKey)) { continue }
+        if ([int](Get-RegistryValue $ifKey 'EnableDHCP') -ne 0) { continue }
+        $ips = @(@(Get-RegistryValue $ifKey 'IPAddress') | Where-Object { $_ -and $_ -ne '0.0.0.0' })
+        $masks = @(Get-RegistryValue $ifKey 'SubnetMask')
+        if ($ips.Count -eq 0) { continue }
+        $addresses = @()
+        for ($i = 0; $i -lt $ips.Count; $i++) {
+            $prefix = 0
+            if ($i -lt $masks.Count) { foreach ($octet in ([string]$masks[$i]).Split('.')) { $prefix += ([Convert]::ToString([int]$octet, 2) -replace '0', '').Length } }
+            $addresses += [pscustomobject]@{ Address = [string]$ips[$i]; PrefixLength = $prefix; Family = 'IPv4'; Origin = 'Manual' }
+        }
+        $gateways = @(@(Get-RegistryValue $ifKey 'DefaultGateway') | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ NextHop = [string]$_; Metric = 0; Family = 'IPv4' } })
+        $dns = @(([string](Get-RegistryValue $ifKey 'NameServer')) -split '[,\s]+' | Where-Object { $_ })
+        $adapters += [pscustomobject]@{
+            Name = [string](Get-RegistryValue $conn 'Name'); Description = [string]$ghosts[$pnp.ToUpperInvariant()].Description; MacAddress = ''
+            InterfaceIndex = 0; Status = 'NotPresent'; Dhcp = $false; Static = $true; Addresses = $addresses; Gateways = $gateways; DnsServers = $dns
+            DnsSuffix = [string](Get-RegistryValue $ifKey 'Domain'); RegisterInDns = $true; UseSuffixInDns = $false
+            WinsPrimary = ''; WinsSecondary = ''; NetbiosOption = 0; VlanId = ''; JumboPacket = ''
+        }
+    }
+    Write-GuestLog ('Read the static IP settings of ' + $adapters.Count + ' adapter(s) the source computer had.')
+    return [pscustomobject]@{ Schema = 1; EngineVersion = $script:EngineVersion; Source = 'Source registry'; CapturedAt = (Get-Date).ToString('o'); State = [pscustomobject]@{ Platform = [pscustomobject]@{ Name = 'Source' }; Adapters = $adapters } }
+}
+
 function Invoke-AutoFixup {
     $platform = Get-Platform
     if ($platform.Name -eq 'VMware') { throw 'This computer still runs on VMware. The automatic fix-up runs only on the new VM after the cutover.' }
@@ -1134,6 +1288,19 @@ function Invoke-AutoFixup {
     if ($plan -and $plan.auto) { foreach ($name in @($want.Keys)) { if ($null -ne $plan.auto.$name) { $want[$name] = [bool]$plan.auto.$name } } }
     $map = @()
     if ($plan -and $plan.adapters) { $map = @($plan.adapters) }
+    # The platform the VM came from: VMware unless the plan names another.
+    $oldPlatform = 'VMware'
+    $ghostPattern = 'vmxnet|VMware|E1000|82574L|PRO/1000'
+    if ($plan -and $plan.auto -and [string]$plan.auto.oldPlatform -eq 'Hyper-V') { $oldPlatform = 'Hyper-V'; $ghostPattern = 'Hyper-V Network Adapter|21140-Based PCI Fast Ethernet' }
+    # 'Other': the copy of a physical or other computer, switched to on a
+    # running target. Every adapter the source had is hidden here, and its
+    # static settings are read from this Windows before they are removed.
+    if ($plan -and $plan.auto -and [string]$plan.auto.oldPlatform -eq 'Other') {
+        $oldPlatform = 'source computer'; $ghostPattern = '.'
+        if (-not (Get-Capture)) {
+            try { Write-JsonFile (Join-Path $WorkPath $script:CaptureName) (New-GhostCapture) } catch { Write-GuestLog ('The source computer''s IP settings could not be read: ' + $_.Exception.Message) 'WARN' }
+        }
+    }
     $steps = New-Object System.Collections.ArrayList
     $step = { param($Name, $Status, $Message) [void]$steps.Add([pscustomobject]@{ Step = $Name; Status = $Status; Message = $Message }); Write-GuestLog ($Name + ': ' + $Message) $(if ($Status -eq 'failed') { 'ERROR' } elseif ($Status -eq 'warning') { 'WARN' } else { 'INFO' }) }
     $restart = $false
@@ -1144,10 +1311,10 @@ function Invoke-AutoFixup {
     # addresses are free for the new adapters.
     if ($want.ghosts) {
         try {
-            $old = @(Get-GhostAdapters | Where-Object { $_.Description -match 'vmxnet|VMware|E1000|82574L|PRO/1000' })
+            $old = @(Get-GhostAdapters | Where-Object { $_.Description -match $ghostPattern })
             foreach ($ghost in $old) { [SicmNetDevices]::Remove([string]$ghost.InstanceId) }
-            if ($old.Count) { & $step 'Hidden adapters' 'done' ('Removed ' + $old.Count + ' hidden VMware adapter(s): ' + (@($old | ForEach-Object { $_.Description }) -join ', ') + '.') }
-            else { & $step 'Hidden adapters' 'skipped' 'No hidden VMware adapters were found.' }
+            if ($old.Count) { & $step 'Hidden adapters' 'done' ('Removed ' + $old.Count + ' hidden ' + $oldPlatform + ' adapter(s): ' + (@($old | ForEach-Object { $_.Description }) -join ', ') + '.') }
+            else { & $step 'Hidden adapters' 'skipped' ('No hidden ' + $oldPlatform + ' adapters were found.') }
         } catch { & $step 'Hidden adapters' 'warning' ('The hidden adapters could not be removed: ' + $_.Exception.Message) }
     }
 
@@ -1156,15 +1323,44 @@ function Invoke-AutoFixup {
         $capture = Get-Capture
         $static = @()
         if ($capture) { $static = @($capture.State.Adapters | Where-Object { $_.Static }) }
+        $explicitMap = $plan -and $plan.liveMapping -and $oldPlatform -eq 'source computer'
+        if ($explicitMap) {
+            # A previous capture can be stale. Use the settings reviewed with
+            # this move, after checking that all target MACs still match.
+            $static = @($map | ForEach-Object { $_.settings })
+            $capture = [pscustomobject]@{ State = [pscustomobject]@{ Adapters = $static } }
+        }
+        # New addresses chosen in the plan's cutover actions, by the adapter's
+        # MAC address inside the old guest. An adapter recorded with DHCP
+        # takes its new static address too.
+        $reip = @()
+        if ($plan -and $plan.reip) { $reip = @($plan.reip) }
+        if ($capture) {
+            foreach ($entry in $reip) {
+                $key = ConvertTo-MacKey $entry.capture
+                if (@($static | Where-Object { (ConvertTo-MacKey $_.MacAddress) -eq $key }).Count -eq 0) {
+                    $static += @($capture.State.Adapters | Where-Object { (ConvertTo-MacKey $_.MacAddress) -eq $key } | Select-Object -First 1)
+                }
+            }
+        }
         if (-not $capture) {
             $networkOk = $false
-            & $step 'IP settings' 'failed' 'No recording of the old VM''s network settings was found. Read vCenter again and copy once more, or put the settings back in Prepare and fix up.'
+            & $step 'IP settings' 'failed' $(if ($oldPlatform -eq 'Hyper-V') { 'No recording of the old VM''s network settings was found. Read the old Hyper-V host again while the VM runs and copy once more, or put the settings back in Prepare and fix up.' } else { 'No recording of the old VM''s network settings was found. Read vCenter again and copy once more, or put the settings back in Prepare and fix up.' })
         } elseif ($static.Count -eq 0) {
             & $step 'IP settings' 'skipped' 'Every recorded adapter used DHCP, so the new adapters keep DHCP.'
         } else {
             try {
                 $present = @(Get-PresentAdapters)
-                $pairs = @(Get-AutoAdapterPairs -Static $static -Present $present -Map $map)
+                if ($explicitMap) {
+                    # Resolve virtual adapters too. The original list is
+                    # restricted to physical and loopback adapters.
+                    $present = @(Get-NetAdapter -ErrorAction Stop | ForEach-Object { Get-AdapterConfiguration $_ })
+                }
+                $pairs = @(Get-AutoAdapterPairs -Static $static -Present $present -Map $map -Explicit:$explicitMap)
+                foreach ($pair in $pairs) {
+                    $entry = @($reip | Where-Object { (ConvertTo-MacKey $_.capture) -eq (ConvertTo-MacKey $pair.Source.MacAddress) }) | Select-Object -First 1
+                    if ($entry) { $pair.Source = ConvertTo-NewAddressConfig -Source $pair.Source -Entry $entry }
+                }
                 foreach ($pair in $pairs) {
                     foreach ($address in @($pair.Source.Addresses | Where-Object { $_.Origin -eq 'Manual' })) {
                         $owner = @($present | Where-Object { $_.InterfaceIndex -ne $pair.Target.InterfaceIndex -and @($_.Addresses | Where-Object { $_.Address -eq $address.Address }).Count -gt 0 })
@@ -1198,7 +1394,9 @@ function Invoke-AutoFixup {
                         $reached = [bool](Test-Connection -ComputerName ([string]$gateway[0].NextHop) -Count 2 -Quiet -ErrorAction SilentlyContinue)
                         $answer = $(if ($reached) { ' The gateway ' + $gateway[0].NextHop + ' answers.' } else { ' The gateway ' + $gateway[0].NextHop + ' does not answer yet: check the switch and VLAN.' })
                     }
-                    & $step 'IP settings' 'done' ('Put back ' + ($done -join '; ') + ' with the recorded gateway and DNS servers.' + $answer)
+                    $what = 'Put back '
+                    if ($reip.Count -gt 0) { $what = 'Put on (new addresses from the plan where chosen) ' }
+                    & $step 'IP settings' 'done' ($what + ($done -join '; ') + ' with the gateway and DNS servers.' + $answer)
                 }
             } catch {
                 $networkOk = $false
@@ -1245,7 +1443,55 @@ function Invoke-AutoFixup {
         } catch { & $step 'Activation' 'warning' ('Activation could not be checked: ' + $_.Exception.Message) }
     }
 
-    # 6. A restart to finish removing VMware Tools, after the result is back.
+    # Work or school account: read only. Entra ID joined computers keep
+    # their device keys in the TPM, which does not move with the disks.
+    try {
+        $work = Get-WorkAccountStep (Get-WorkAccountState)
+        if ($work.Status -ne 'skipped') { & $step 'Work or school account' $work.Status $work.Message }
+    } catch { & $step 'Work or school account' 'warning' ('The Entra ID join state could not be read: ' + $_.Exception.Message) }
+
+    # Hardware identity: the UUID and serial number the cutover gave the new
+    # VM, read back as Windows reports them. Management agents (RMM, remote
+    # access) that key a machine on these list a VM twice when they differ.
+    if ($plan -and $plan.identity) {
+        try {
+            $expect = $plan.identity
+            $seen = @(); $wrong = @()
+            if ([string]$expect.uuid) {
+                $uuid = [string](@(Get-CimInstance -ClassName Win32_ComputerSystemProduct -ErrorAction Stop)[0].UUID)
+                if ($uuid.Trim('{} ') -ieq ([string]$expect.uuid).Trim('{} ')) { $seen += ('UUID ' + $uuid) } else { $wrong += ('UUID ' + $uuid + ' (expected ' + ([string]$expect.uuid).Trim('{} ') + ')') }
+            }
+            if ([string]$expect.serial) {
+                $serial = [string](@(Get-CimInstance -ClassName Win32_BIOS -ErrorAction Stop)[0].SerialNumber)
+                if ($serial.Trim() -ceq ([string]$expect.serial).Trim()) { $seen += ('serial number ' + $serial) } else { $wrong += ('serial number ' + $serial + ' (expected ' + ([string]$expect.serial).Trim() + ')') }
+            }
+            if ($wrong.Count) { & $step 'Hardware identity' 'warning' ('Windows reports ' + ($wrong -join ', ') + ', so management agents may list this VM as a new machine. Shut the VM down and use Give a moved VM the old VMware VM''s hardware identity in Prepare and fix up.') }
+            else { & $step 'Hardware identity' 'done' ('Windows reports the old VM''s ' + ($seen -join ' and ') + ', so management agents see the same machine.') }
+        } catch { & $step 'Hardware identity' 'warning' ('The hardware identity could not be read: ' + $_.Exception.Message) }
+    }
+
+    # 6. Services restarted in the order the plan lists them, then one
+    # command of the operator's own (cutover actions, rule 119). Neither
+    # fails the fix-up: they run after the network is right.
+    if ($plan -and $plan.services) {
+        $restarted = @(); $problems = @()
+        foreach ($name in @($plan.services)) {
+            try {
+                $service = Get-Service -Name ([string]$name) -ErrorAction Stop
+                if ([string]$service.Status -eq 'Running') { Restart-Service -Name $service.Name -Force -ErrorAction Stop } else { Start-Service -Name $service.Name -ErrorAction Stop }
+                $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(120))
+                $restarted += $service.Name
+            } catch { $problems += ([string]$name + ': ' + $_.Exception.Message) }
+        }
+        if ($problems.Count -gt 0) { & $step 'Services' 'warning' ('Restarted ' + $(if ($restarted.Count) { $restarted -join ', ' } else { 'none' }) + '. Not running: ' + ($problems -join '; ')) }
+        else { & $step 'Services' 'done' ('Restarted in order: ' + ($restarted -join ', ') + '.') }
+    }
+    if ($plan -and $plan.command -and [string]$plan.command.text) {
+        try { $ran = Invoke-CutoverCommand -Text ([string]$plan.command.text) -Seconds ([int]$plan.command.seconds); & $step 'Command' $ran.Status $ran.Message }
+        catch { & $step 'Command' 'warning' ('The command did not run: ' + $_.Exception.Message) }
+    }
+
+    # 7. A restart to finish removing VMware Tools, after the result is back.
     $restarting = $false
     if ($restart -and $want.restart -and $networkOk) {
         try {
@@ -1258,6 +1504,455 @@ function Invoke-AutoFixup {
         & $step 'Restart' 'warning' 'Restart the VM to finish removing VMware Tools.'
     }
     return [pscustomobject]@{ Computer = $env:COMPUTERNAME; Platform = $platform.Name; NetworkOk = $networkOk; Restarting = $restarting; Steps = @($steps) }
+}
+
+function Get-RoleService {
+    param([string]$Name)
+    try {
+        $s = Get-WmiObject -Class Win32_Service -Filter ("Name='" + ($Name -replace "'", "''") + "'") -ErrorAction Stop
+        if (-not $s) { return $null }
+        return [pscustomobject]@{ name = [string]$s.Name; state = [string]$s.State; start = [string]$s.StartMode }
+    } catch { return $null }
+}
+
+function Invoke-RoleSql {
+    param([string]$Database, [string]$Server, [string]$Query, [int]$Timeout = 30)
+    $connection = New-Object System.Data.SqlClient.SqlConnection
+    $connection.ConnectionString = 'Server=' + $Server + ';Database=' + $Database + ';Integrated Security=SSPI;Connect Timeout=15;Application Name=Server Inventory and Migration Manager role check'
+    try {
+        $connection.Open()
+        $command = $connection.CreateCommand()
+        $command.CommandText = $Query
+        $command.CommandTimeout = $Timeout
+        $table = New-Object System.Data.DataTable
+        $reader = $command.ExecuteReader()
+        $table.Load($reader)
+        return ,$table
+    } finally { $connection.Dispose() }
+}
+
+function Get-RoleSqlFacts {
+    param([bool]$CheckDb)
+    $facts = [pscustomobject]@{ instances = @(); errors = @() }
+    $names = @()
+    try {
+        $key = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL' -ErrorAction Stop
+        foreach ($p in $key.PSObject.Properties) { if ($p.Name -notlike 'PS*') { $names += [pscustomobject]@{ name = $p.Name; id = [string]$p.Value } } }
+    } catch { }
+    foreach ($svc in @(Get-WmiObject -Class Win32_Service -Filter "Name='MSSQLSERVER' OR Name LIKE 'MSSQL$%'" -ErrorAction SilentlyContinue)) {
+        $n = 'MSSQLSERVER'
+        if ($svc.Name -like 'MSSQL$*') { $n = $svc.Name.Substring(6) }
+        if (-not (@($names | Where-Object { $_.name -eq $n }).Count)) { $names += [pscustomobject]@{ name = $n; id = '' } }
+    }
+    $browser = Get-RoleService 'SQLBrowser'
+    $instances = @()
+    foreach ($entry in $names) {
+        $isDefault = $entry.name -eq 'MSSQLSERVER'
+        $serviceName = 'MSSQLSERVER'; $agentName = 'SQLSERVERAGENT'; $server = '.'
+        if (-not $isDefault) { $serviceName = 'MSSQL$' + $entry.name; $agentName = 'SQLAgent$' + $entry.name; $server = '.\' + $entry.name }
+        $instance = [pscustomobject]@{ name = $entry.name; service = (Get-RoleService $serviceName); agent = (Get-RoleService $agentName); browser = $browser; errorLog = @(); errorLogPath = ''; errorLogError = ''; tcpPort = ''; listening = $null; connectError = ''; databases = @(); queries = @(); checkdb = @(); clustered = $false; maxMemoryMB = $null; sysadmin = $null; memoryError = '' }
+        $root = ''
+        if ($entry.id) { $root = 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\' + $entry.id }
+        if ($root) {
+            try {
+                if (Test-Path -LiteralPath ($root + '\Cluster')) { $instance.clustered = $true }
+                $params = Get-ItemProperty -LiteralPath ($root + '\MSSQLServer\Parameters') -ErrorAction Stop
+                foreach ($p in $params.PSObject.Properties) { if ([string]$p.Value -like '-e*') { $instance.errorLogPath = ([string]$p.Value).Substring(2) } }
+            } catch { }
+            try {
+                $tcp = Get-ItemProperty -LiteralPath ($root + '\MSSQLServer\SuperSocketNetLib\Tcp\IPAll') -ErrorAction Stop
+                $port = [string]$tcp.TcpPort
+                if (-not $port) { $port = [string]$tcp.TcpDynamicPorts }
+                $instance.tcpPort = ($port -split ',')[0].Trim()
+            } catch { }
+        }
+        if ($instance.errorLogPath) {
+            try {
+                $lines = @(Get-Content -LiteralPath $instance.errorLogPath -ErrorAction Stop | Select-Object -Last 3000)
+                # Only what SQL Server logged since it last started.
+                $start = 0
+                for ($i = $lines.Count - 1; $i -ge 0; $i--) { if ($lines[$i] -match 'Microsoft SQL Server \d{4}') { $start = $i; break } }
+                if ($lines.Count -gt 0) { $instance.errorLog = @($lines[$start..($lines.Count - 1)]) }
+            } catch { $instance.errorLogError = $_.Exception.Message }
+        } else { $instance.errorLogError = 'The error log path was not found in the registry.' }
+        if ($instance.tcpPort -match '^\d+$') {
+            try {
+                $listen = @(Get-NetTCPConnection -State Listen -LocalPort ([int]$instance.tcpPort) -ErrorAction Stop)
+                $instance.listening = ($listen.Count -gt 0)
+            } catch { $instance.listening = $false }
+        }
+        if ($instance.service -and $instance.service.state -eq 'Running' -and -not $instance.clustered) {
+            try {
+                $dbs = Invoke-RoleSql 'master' $server 'SELECT name, state_desc FROM sys.databases ORDER BY database_id'
+                $list = @()
+                foreach ($row in $dbs.Rows) { $list += [pscustomobject]@{ name = [string]$row[0]; state = [string]$row[1] } }
+                $instance.databases = $list
+                try {
+                    $mem = Invoke-RoleSql 'master' $server "SELECT CAST(value_in_use AS bigint), IS_SRVROLEMEMBER('sysadmin') FROM sys.configurations WHERE name = 'max server memory (MB)'"
+                    if ($mem.Rows.Count -gt 0) {
+                        $instance.maxMemoryMB = [long]$mem.Rows[0][0]
+                        if ($mem.Rows[0][1] -isnot [DBNull]) { $instance.sysadmin = ([int]$mem.Rows[0][1] -eq 1) }
+                    }
+                } catch { $instance.memoryError = $_.Exception.Message }
+                $queries = @()
+                foreach ($db in $list) {
+                    if ($db.state -ne 'ONLINE') { continue }
+                    $started = Get-Date
+                    try {
+                        $null = Invoke-RoleSql $db.name $server 'SELECT TOP 1 name FROM sys.objects'
+                        $queries += [pscustomobject]@{ db = $db.name; ok = $true; error = ''; seconds = [int]((Get-Date) - $started).TotalSeconds }
+                    } catch { $queries += [pscustomobject]@{ db = $db.name; ok = $false; error = $_.Exception.Message; seconds = 0 } }
+                }
+                $instance.queries = $queries
+                if ($CheckDb) {
+                    $results = @()
+                    foreach ($name in @('master', 'msdb', 'model')) {
+                        $started = Get-Date
+                        try {
+                            $null = Invoke-RoleSql $name $server 'DBCC CHECKDB WITH PHYSICAL_ONLY, NO_INFOMSGS' 1800
+                            $results += [pscustomobject]@{ db = $name; ok = $true; error = ''; seconds = [int]((Get-Date) - $started).TotalSeconds }
+                        } catch { $results += [pscustomobject]@{ db = $name; ok = $false; error = $_.Exception.Message; seconds = [int]((Get-Date) - $started).TotalSeconds } }
+                    }
+                    $instance.checkdb = $results
+                }
+            } catch { $instance.connectError = $_.Exception.Message }
+        }
+        $instances += $instance
+    }
+    $facts.instances = $instances
+    return $facts
+}
+
+function Invoke-RoleTool {
+    param([string]$Name, [string[]]$Arguments)
+    $path = Join-Path $env:SystemRoot ('System32\' + $Name)
+    if (-not (Test-Path -LiteralPath $path)) { return @() }
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { return @(& $path @Arguments 2>&1 | ForEach-Object { [string]$_ }) } finally { $ErrorActionPreference = $previous }
+}
+
+function Get-RoleDcFacts {
+    $facts = [pscustomobject]@{ isDC = $false; domainName = ''; services = @(); shares = @(); sysvolReplication = ''; dfsrState = $null; dcdiagPassed = @(); dcdiagFailed = @(); dcdiagText = @(); replLinks = 0; replFailing = @(); timeSource = ''; nltestOk = $false; nltestText = ''; dnsOk = $false; dnsText = ''; rollbackEvents = @(); highestUSN = ''; errors = @() }
+    $cs = Get-WmiObject -Class Win32_ComputerSystem
+    if ([int]$cs.DomainRole -lt 4) { return $facts }
+    $facts.isDC = $true
+    $facts.domainName = [string]$cs.Domain
+    $services = @()
+    foreach ($n in @('NTDS', 'DNS', 'Netlogon', 'Kdc', 'DFSR', 'NtFrs')) { $s = Get-RoleService $n; if ($s) { $services += $s } }
+    $facts.services = $services
+    try { $facts.shares = @(Get-WmiObject -Class Win32_Share -ErrorAction Stop | ForEach-Object { [string]$_.Name }) } catch { $facts.errors += $_.Exception.Message }
+    try {
+        $folder = @(Get-WmiObject -Namespace 'root\MicrosoftDFS' -Class DfsrReplicatedFolderInfo -Filter "ReplicatedFolderName='SYSVOL Share'" -ErrorAction Stop)
+        if ($folder.Count -gt 0) { $facts.sysvolReplication = 'DFSR'; $facts.dfsrState = [int]$folder[0].State }
+    } catch { }
+    if (-not $facts.sysvolReplication) {
+        $frs = Get-RoleService 'NtFrs'
+        if ($frs -and $frs.state -eq 'Running') { $facts.sysvolReplication = 'FRS' } else { $facts.sysvolReplication = 'unknown' }
+    }
+    $diag = Invoke-RoleTool 'dcdiag.exe' @('/q')
+    $all = Invoke-RoleTool 'dcdiag.exe' @()
+    foreach ($line in $all) {
+        if ($line -match 'passed test (\S+)') { $facts.dcdiagPassed += $Matches[1] }
+        elseif ($line -match 'failed test (\S+)') { $facts.dcdiagFailed += $Matches[1] }
+    }
+    if (-not $facts.dcdiagPassed.Count -and -not $facts.dcdiagFailed.Count) { $facts.dcdiagText = @($diag | Select-Object -First 20) }
+    $csv = Invoke-RoleTool 'repadmin.exe' @('/showrepl', 'localhost', '/csv')
+    # Columns by position because the headers are localized: 3 naming
+    # context, 5 source DC, 7 number of failures.
+    $rows = @($csv | Where-Object { $_ -match '^showrepl_' -and $_ -notmatch '^showrepl_COLUMNS' } | ConvertFrom-Csv -Header (0..10 | ForEach-Object { 'c' + $_ }))
+    foreach ($row in $rows) {
+        $facts.replLinks++
+        $failures = 0
+        [void][int]::TryParse([string]$row.c7, [ref]$failures)
+        if ($failures -gt 0) { $facts.replFailing += ([string]$row.c3 + ' from ' + [string]$row.c5 + ': ' + $failures + ' failure(s)') }
+    }
+    $time = Invoke-RoleTool 'w32tm.exe' @('/query', '/source')
+    $facts.timeSource = (($time | Where-Object { $_.Trim() }) -join ' ').Trim()
+    $nl = Invoke-RoleTool 'nltest.exe' @('/dsgetdc:' + $facts.domainName)
+    $facts.nltestOk = [bool]($nl | Where-Object { $_ -match 'completed successfully' })
+    if (-not $facts.nltestOk) { $facts.nltestText = (($nl | Select-Object -First 3) -join ' ') }
+    try {
+        $answer = @([System.Net.Dns]::GetHostAddresses($facts.domainName))
+        $facts.dnsOk = ($answer.Count -gt 0)
+    } catch { $facts.dnsText = $_.Exception.Message }
+    try {
+        $boot = (Get-WmiObject -Class Win32_OperatingSystem).ConvertToDateTime((Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime)
+        $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Directory Service'; Id = 2095, 1988; StartTime = $boot } -ErrorAction Stop)
+        $facts.rollbackEvents = @($events | Select-Object -First 10 | ForEach-Object { [pscustomobject]@{ id = [int]$_.Id; time = $_.TimeCreated.ToUniversalTime().ToString('o'); message = ([string]$_.Message).Split("`n")[0] } })
+    } catch { }
+    try {
+        $rootDse = [ADSI]'LDAP://localhost/RootDSE'
+        $facts.highestUSN = [string]$rootDse.highestCommittedUSN
+    } catch { $facts.errors += ('RootDSE: ' + $_.Exception.Message) }
+    return $facts
+}
+
+function Invoke-SqlMemory {
+    # Sets SQL Server's maximum memory on the new VM to the value the role
+    # checks offered, only while it still holds the value they read. Needs a
+    # login that is a sysadmin; changes nothing else (show advanced options
+    # is put back as it was).
+    $plan = Read-JsonFile $PlanPath
+    $name = [string]$plan.instance
+    if ($name -notmatch '^[A-Za-z0-9_$#]{1,32}$') { throw 'The SQL Server instance name is not valid.' }
+    $target = [long]$plan.maxMB
+    $expect = [long]$plan.expectMB
+    if ($target -lt 512) { throw 'The maximum memory to set is too small.' }
+    $server = '.'
+    if ($name -ne 'MSSQLSERVER') { $server = '.\' + $name }
+    $now = Invoke-RoleSql 'master' $server "SELECT CAST(value_in_use AS bigint), IS_SRVROLEMEMBER('sysadmin') FROM sys.configurations WHERE name = 'max server memory (MB)'"
+    if ($now.Rows.Count -eq 0) { throw 'SQL Server did not report its maximum memory.' }
+    $current = [long]$now.Rows[0][0]
+    if ($now.Rows[0][1] -is [DBNull] -or [int]$now.Rows[0][1] -ne 1) { throw ('The account is not a sysadmin in SQL Server ' + $name + ', so its maximum memory was not changed.') }
+    if ($current -ne $expect) { throw ('SQL Server ' + $name + ' maximum memory is now ' + $current + ' MB, not the ' + $expect + ' MB the check read, so it was not changed. Run the role checks again.') }
+    $adv = Invoke-RoleSql 'master' $server "SELECT CAST(value_in_use AS int) FROM sys.configurations WHERE name = 'show advanced options'"
+    $advanced = [int]$adv.Rows[0][0]
+    try {
+        if ($advanced -eq 0) { $null = Invoke-RoleSql 'master' $server "EXEC sys.sp_configure N'show advanced options', 1; RECONFIGURE;" }
+        $null = Invoke-RoleSql 'master' $server ("EXEC sys.sp_configure N'max server memory (MB)', " + $target + "; RECONFIGURE;")
+    } finally {
+        if ($advanced -eq 0) { try { $null = Invoke-RoleSql 'master' $server "EXEC sys.sp_configure N'show advanced options', 0; RECONFIGURE;" } catch { Write-GuestLog ('Show advanced options could not be put back: ' + $_.Exception.Message) } }
+    }
+    $after = Invoke-RoleSql 'master' $server "SELECT CAST(value_in_use AS bigint) FROM sys.configurations WHERE name = 'max server memory (MB)'"
+    $set = [long]$after.Rows[0][0]
+    if ($set -ne $target) { throw ('SQL Server ' + $name + ' reports ' + $set + ' MB after the change, not ' + $target + ' MB.') }
+    Write-GuestLog ('SQL Server ' + $name + ' maximum memory changed from ' + $current + ' MB to ' + $set + ' MB.')
+    return [pscustomobject]@{ instance = $name; oldMB = $current; newMB = $set }
+}
+
+function Wait-SqlServiceState {
+    param([string]$Name, [string]$State, [int]$Seconds = 180)
+    $sc = New-Object System.ServiceProcess.ServiceController($Name)
+    try { $sc.WaitForStatus($State, [TimeSpan]::FromSeconds($Seconds)) } catch { throw ('SQL Server service ' + $Name + ' did not reach ' + $State + ' within ' + $Seconds + ' seconds.') }
+}
+
+function Invoke-SqlMemoryRestart {
+    # Microsoft's documented way in for a local administrator when no login
+    # works: start the instance once with -m restricted to one program name;
+    # the local Administrators group is then sysadmin for that one start. The
+    # -m flag is never saved in the service, so any later restart clears it.
+    Add-Type -AssemblyName System.ServiceProcess
+    $plan = Read-JsonFile $PlanPath
+    $name = [string]$plan.instance
+    if ($name -notmatch '^[A-Za-z0-9_$#]{1,32}$') { throw 'The SQL Server instance name is not valid.' }
+    $target = [long]$plan.maxMB
+    $mode = [string]$plan.mode
+    $expect = [long]$plan.expectMB
+    if ($target -lt 512) { throw 'The maximum memory to set is too small.' }
+    if ($mode -ne 'lower' -and $mode -ne 'restore') { throw 'The change to make is not valid.' }
+    $serviceName = 'MSSQLSERVER'; $agentName = 'SQLSERVERAGENT'; $server = '.'
+    if ($name -ne 'MSSQLSERVER') { $serviceName = 'MSSQL$' + $name; $agentName = 'SQLAgent$' + $name; $server = '.\' + $name }
+    $svc = Get-RoleService $serviceName
+    if (-not $svc -or $svc.state -ne 'Running') { throw ('SQL Server ' + $name + ' is not running, so nothing was changed.') }
+    $root = ''
+    try {
+        $id = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL' -ErrorAction Stop).$name
+        if ($id) { $root = 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\' + $id }
+    } catch { }
+    if ($root -and (Test-Path -LiteralPath ($root + '\Cluster'))) { throw ('SQL Server ' + $name + ' is a failover cluster instance, so it is not restarted from here.') }
+    # Refuse while anything outside this VM is connected to SQL Server.
+    $procId = (Get-WmiObject -Class Win32_Service -Filter ("Name='" + ($serviceName -replace "'", "''") + "'")).ProcessId
+    $outside = @()
+    try {
+        $outside = @(Get-NetTCPConnection -State Established -OwningProcess $procId -ErrorAction Stop | Where-Object { $_.RemoteAddress -notmatch '^(127\.|::1$|0\.0\.0\.0$|::$)' -and $_.RemoteAddress -ne $_.LocalAddress })
+    } catch { throw ('The connections to SQL Server could not be read, so nothing was changed: ' + $_.Exception.Message) }
+    if ($outside.Count -gt 0) { throw ('SQL Server ' + $name + ' has ' + $outside.Count + ' connection(s) from other computers (' + ((@($outside | ForEach-Object { [string]$_.RemoteAddress } | Select-Object -Unique) -join ', ')) + '), so it was not restarted. Try again before users come back, or set the maximum memory with a sysadmin login.') }
+    $agent = Get-RoleService $agentName
+    $agentWasRunning = ($agent -and $agent.state -eq 'Running')
+    $app = 'ServerInventoryMaxMemory'
+    $result = [pscustomobject]@{ instance = $name; oldMB = 0; newMB = 0; changed = $false; restarted = $false; listening = $false; note = '' }
+    $failure = $null
+    $touched = $false
+    try {
+        if ($agentWasRunning) { Stop-Service -Name $agentName -ErrorAction Stop; Wait-SqlServiceState $agentName 'Stopped' 120 }
+        $touched = $true
+        Stop-Service -Name $serviceName -ErrorAction Stop
+        Wait-SqlServiceState $serviceName 'Stopped' 300
+        Write-GuestLog ('SQL Server ' + $name + ' stopped; starting it once in single-user mode for ' + $app + '.')
+        $sc = New-Object System.ServiceProcess.ServiceController($serviceName)
+        $sc.Start(@('-m' + $app))
+        Wait-SqlServiceState $serviceName 'Running' 300
+        $connection = New-Object System.Data.SqlClient.SqlConnection
+        $connection.ConnectionString = 'Server=' + $server + ';Database=master;Integrated Security=SSPI;Connect Timeout=15;Application Name=' + $app
+        $opened = $false
+        for ($i = 0; $i -lt 24 -and -not $opened; $i++) {
+            try { $connection.Open(); $opened = $true } catch { Start-Sleep -Seconds 5 }
+        }
+        if (-not $opened) { throw ('SQL Server ' + $name + ' did not accept the single-user connection.') }
+        try {
+            $command = $connection.CreateCommand()
+            $command.CommandTimeout = 60
+            $command.CommandText = "SELECT CAST(value_in_use AS bigint) FROM sys.configurations WHERE name = 'max server memory (MB)'"
+            $current = [long]$command.ExecuteScalar()
+            $command.CommandText = "SELECT CAST(value_in_use AS int) FROM sys.configurations WHERE name = 'show advanced options'"
+            $advanced = [int]$command.ExecuteScalar()
+            $result.oldMB = $current
+            $result.newMB = $current
+            $change = ($mode -eq 'lower' -and $current -gt $target) -or ($mode -eq 'restore' -and $current -eq $expect -and $current -ne $target)
+            if (-not $change) {
+                $result.note = 'SQL Server ' + $name + ' maximum memory is ' + $current + ' MB, so it was left as it is.'
+            } else {
+                if ($advanced -eq 0) { $command.CommandText = "EXEC sys.sp_configure N'show advanced options', 1; RECONFIGURE;"; $null = $command.ExecuteNonQuery() }
+                $command.CommandText = "EXEC sys.sp_configure N'max server memory (MB)', " + $target + "; RECONFIGURE;"
+                $null = $command.ExecuteNonQuery()
+                if ($advanced -eq 0) { $command.CommandText = "EXEC sys.sp_configure N'show advanced options', 0; RECONFIGURE;"; $null = $command.ExecuteNonQuery() }
+                $command.CommandText = "SELECT CAST(value_in_use AS bigint) FROM sys.configurations WHERE name = 'max server memory (MB)'"
+                $result.newMB = [long]$command.ExecuteScalar()
+                $result.changed = $true
+            }
+        } finally { $connection.Dispose() }
+    } catch { $failure = $_.Exception.Message }
+    finally {
+        # Always end with SQL Server started normally, and Agent as it was.
+        try {
+            if ($touched) {
+                $state = (New-Object System.ServiceProcess.ServiceController($serviceName)).Status
+                if ([string]$state -ne 'Stopped') { Stop-Service -Name $serviceName -Force -ErrorAction Stop; Wait-SqlServiceState $serviceName 'Stopped' 300 }
+                Start-Service -Name $serviceName -ErrorAction Stop
+                Wait-SqlServiceState $serviceName 'Running' 300
+            }
+            $result.restarted = $true
+            if ($agentWasRunning) { Start-Service -Name $agentName -ErrorAction Stop }
+        } catch {
+            $failure = (@($failure, ('SQL Server ' + $name + ' did not start again normally: ' + $_.Exception.Message + ' Start it in Services, or restart the VM.')) | Where-Object { $_ }) -join ' '
+        }
+    }
+    if ($result.restarted) {
+        $port = ''
+        if ($root) { try { $tcp = Get-ItemProperty -LiteralPath ($root + '\MSSQLServer\SuperSocketNetLib\Tcp\IPAll') -ErrorAction Stop; $port = [string]$tcp.TcpPort; if (-not $port) { $port = [string]$tcp.TcpDynamicPorts }; $port = ($port -split ',')[0].Trim() } catch { } }
+        $procId = (Get-WmiObject -Class Win32_Service -Filter ("Name='" + ($serviceName -replace "'", "''") + "'")).ProcessId
+        for ($i = 0; $i -lt 24 -and -not $result.listening; $i++) {
+            try {
+                $listen = @(Get-NetTCPConnection -State Listen -OwningProcess $procId -ErrorAction Stop)
+                if ($port -match '^\d+$') { $listen = @($listen | Where-Object { $_.LocalPort -eq [int]$port }) }
+                $result.listening = ($listen.Count -gt 0)
+            } catch { }
+            if (-not $result.listening) { Start-Sleep -Seconds 5 }
+        }
+    }
+    if ($failure) { throw $failure }
+    if (-not $result.listening) { throw ('SQL Server ' + $name + ' started again normally but is not listening for connections yet. Run the role checks again in a minute.') }
+    Write-GuestLog ('SQL Server ' + $name + ' maximum memory ' + $result.oldMB + ' MB to ' + $result.newMB + ' MB; restarted normally.')
+    return $result
+}
+
+function Invoke-RoleCheck {
+    $plan = $null
+    if ($PlanPath -and (Test-Path -LiteralPath $PlanPath)) { $plan = Read-JsonFile $PlanPath }
+    $roles = @()
+    if ($plan) { $roles = @($plan.roles) }
+    $os = Get-WmiObject -Class Win32_OperatingSystem
+    $cs = Get-WmiObject -Class Win32_ComputerSystem
+    $profiles = @()
+    try { $profiles = @(Get-NetConnectionProfile -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ name = [string]$_.Name; category = [string]$_.NetworkCategory } }) } catch { }
+    $result = [pscustomobject]@{ computer = $env:COMPUTERNAME; memoryMB = [long]([double]$cs.TotalPhysicalMemory / 1MB); bootTime = $os.ConvertToDateTime($os.LastBootUpTime).ToUniversalTime().ToString('o'); domain = [string]$cs.Domain; domainRole = [int]$cs.DomainRole; profiles = $profiles; sql = $null; dc = $null; otherServices = @() }
+    if ($roles -contains 'sql') {
+        $result.sql = Get-RoleSqlFacts ([bool]$plan.checkdb)
+        # Services that share the VM's memory with SQL Server (read only).
+        $others = @()
+        try {
+            foreach ($svc in @(Get-WmiObject -Class Win32_Service -Filter "State='Running'" -ErrorAction Stop | Where-Object { [string]$_.Name -match '^(MSSQLServerOLAPService|MSOLAP\$.+|ReportServer(\$.+)?|SQLServerReportingServices|PowerBIReportServer|MsDtsServer\d*)$' })) {
+                $ws = [long]0
+                try {
+                    $proc = Get-WmiObject -Class Win32_Process -Filter ('ProcessId=' + [int]$svc.ProcessId) -ErrorAction Stop
+                    if ($proc) { $ws = [long]([double]$proc.WorkingSetSize / 1MB) }
+                } catch { }
+                $others += [pscustomobject]@{ name = [string]$svc.Name; display = [string]$svc.DisplayName; workingSetMB = $ws }
+            }
+        } catch { }
+        $result.otherServices = $others
+    }
+    if ($roles -contains 'dc') { $result.dc = Get-RoleDcFacts }
+    Write-GuestLog ('Role checks read on ' + $env:COMPUTERNAME + '.')
+    return $result
+}
+
+# Invoke-ReplicaCheck reads, inside an isolated test VM of a replica, what a
+# scheduled replica check judges (AGENTS rule 216): automatic services not
+# running, the services the operator listed, a domain controller's services
+# and shares, pings to the addresses listed, and the operator's own check
+# script. It changes nothing.
+function Invoke-ReplicaCheck {
+    $plan = $null
+    if ($PlanPath -and (Test-Path -LiteralPath $PlanPath)) { $plan = Read-JsonFile $PlanPath }
+    $os = Get-WmiObject -Class Win32_OperatingSystem
+    $uptime = 0
+    try { $uptime = [int]((Get-Date) - $os.ConvertToDateTime($os.LastBootUpTime)).TotalMinutes } catch { }
+    $services = @(Get-WmiObject -Class Win32_Service -ErrorAction SilentlyContinue)
+    $stopped = @()
+    foreach ($svc in $services) {
+        if ([string]$svc.StartMode -eq 'Auto' -and [string]$svc.State -ne 'Running') {
+            $stopped += [pscustomobject]@{ name = [string]$svc.Name; display = [string]$svc.DisplayName; state = [string]$svc.State; startMode = [string]$svc.StartMode; found = $true }
+        }
+    }
+    $requested = @()
+    if ($plan) {
+        foreach ($asked in @($plan.services)) {
+            if (-not $asked) { continue }
+            $hit = $null
+            foreach ($svc in $services) {
+                if ([string]$svc.Name -ieq [string]$asked -or [string]$svc.DisplayName -ieq [string]$asked) { $hit = $svc; break }
+            }
+            if ($hit) {
+                $requested += [pscustomobject]@{ name = [string]$hit.Name; display = [string]$hit.DisplayName; state = [string]$hit.State; startMode = [string]$hit.StartMode; found = $true; asked = [string]$asked }
+            } else {
+                $requested += [pscustomobject]@{ name = [string]$asked; found = $false; asked = [string]$asked }
+            }
+        }
+    }
+    $dc = $null
+    if ($plan -and $plan.dc) {
+        $dcServices = @()
+        foreach ($name in @('NTDS', 'Netlogon', 'Kdc', 'DNS', 'DFSR')) {
+            $hit = $null
+            foreach ($svc in $services) { if ([string]$svc.Name -ieq $name) { $hit = $svc; break } }
+            if ($hit) { $dcServices += [pscustomobject]@{ name = $name; state = [string]$hit.State; found = $true } }
+            elseif ($name -ne 'DFSR' -and $name -ne 'DNS') { $dcServices += [pscustomobject]@{ name = $name; state = 'Not installed'; found = $false } }
+        }
+        $shares = @()
+        try { $shares = @(Get-WmiObject -Class Win32_Share -ErrorAction Stop | ForEach-Object { [string]$_.Name }) } catch { }
+        $dc = [pscustomobject]@{ services = $dcServices; sysvol = ($shares -contains 'SYSVOL'); netlogon = ($shares -contains 'NETLOGON') }
+    }
+    $pings = @()
+    if ($plan) {
+        foreach ($target in @($plan.ping)) {
+            if (-not $target) { continue }
+            $entry = [pscustomobject]@{ target = [string]$target; ok = $false; ms = 0; error = '' }
+            try {
+                $reply = @(Test-Connection -ComputerName ([string]$target) -Count 2 -ErrorAction Stop)
+                if ($reply.Count -gt 0) { $entry.ok = $true; $entry.ms = [int]($reply | Measure-Object -Property ResponseTime -Average).Average }
+            } catch { $entry.error = [string]$_.Exception.Message }
+            $pings += $entry
+        }
+    }
+    $scriptResult = $null
+    if ($plan -and $plan.script) {
+        $scriptResult = [pscustomobject]@{ ran = $false; failed = $false; warn = ''; output = ''; error = '' }
+        try {
+            $block = [scriptblock]::Create([string]$plan.script)
+            $scriptResult.ran = $true
+            $lines = @()
+            $values = @(& $block 2>&1)
+            foreach ($value in $values) {
+                if ($value -is [System.Management.Automation.ErrorRecord]) { $scriptResult.failed = $true; $scriptResult.error = [string]$value.Exception.Message; $lines += ('Error: ' + [string]$value); continue }
+                if ($value -is [bool] -and -not $value) { $scriptResult.failed = $true; if (-not $scriptResult.error) { $scriptResult.error = 'The script returned $false.' } }
+                $text = [string]$value
+                if ($text -match '^\s*FAIL\b') { $scriptResult.failed = $true; if (-not $scriptResult.error) { $scriptResult.error = $text.Trim() } }
+                elseif ($text -match '^\s*WARN\b' -and -not $scriptResult.warn) { $scriptResult.warn = $text.Trim() }
+                $lines += $text
+            }
+            $out = ($lines -join "`r`n")
+            if ($out.Length -gt 4000) { $out = $out.Substring(0, 4000) }
+            $scriptResult.output = $out
+        } catch {
+            $scriptResult.ran = $true
+            $scriptResult.failed = $true
+            $scriptResult.error = [string]$_.Exception.Message
+        }
+    }
+    Write-GuestLog ('Replica check read on ' + $env:COMPUTERNAME + '.')
+    return [pscustomobject]@{ computer = $env:COMPUTERNAME; uptimeMinutes = $uptime; stopped = $stopped; requested = $requested; dc = $dc; pings = $pings; script = $scriptResult }
 }
 
 $exitCode = 0
@@ -1277,6 +1972,10 @@ try {
         'SaveBitLocker' { $result = Invoke-SaveBitLocker }
         'Activate' { $result = Invoke-Activate }
         'AutoFixup' { $result = Invoke-AutoFixup }
+        'RoleCheck' { $result = Invoke-RoleCheck }
+        'ReplicaCheck' { $result = Invoke-ReplicaCheck }
+        'SqlMemory' { $result = Invoke-SqlMemory }
+        'SqlMemoryRestart' { $result = Invoke-SqlMemoryRestart }
     }
     Write-JsonFile $ResultPath ([pscustomobject]@{ ok = $true; mode = $Mode; result = $result })
 }

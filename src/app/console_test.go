@@ -1117,9 +1117,10 @@ func TestHyperVConsoleSendsInputBesidePicturesAndKeepsOnlyTheNewestMove(t *testi
 	go backend.Run(ctx)
 	waitFor(t, "the screen", func() bool { w, _ := frame.Size(); return w == 800 && pixel(frame, 0, 0) == 0xff0000 })
 	// Moves arriving faster than Hyper-V takes them replace each other.
+	// No sleep between them: on Windows a 2 ms sleep lasts up to 15 ms,
+	// which spread the burst over more than Hyper-V's own delay.
 	for i := 0; i < 30; i++ {
 		backend.Pointer(i*10, i*5, 0)
-		time.Sleep(2 * time.Millisecond)
 	}
 	backend.Pointer(300, 150, 1) // a click goes in order, after no stale move
 	backend.Key('a', true)
@@ -1135,7 +1136,14 @@ func TestHyperVConsoleSendsInputBesidePicturesAndKeepsOnlyTheNewestMove(t *testi
 			moves++
 		}
 	}
-	last := input.requests[len(input.requests)-2]
+	// The click is the last pointer request, at its own position; the key may
+	// be sent before or after it, because input requests can share one write.
+	last := ""
+	for _, r := range input.requests {
+		if strings.Contains(r, `"op":"mouse"`) {
+			last = r
+		}
+	}
 	input.mu.Unlock()
 	if moves > 8 {
 		t.Errorf("%d pointer requests for 30 moves; waiting moves must replace each other", moves)
@@ -1145,11 +1153,15 @@ func TestHyperVConsoleSendsInputBesidePicturesAndKeepsOnlyTheNewestMove(t *testi
 	}
 	pictures.mu.Lock()
 	all := strings.Join(pictures.requests, "\n")
+	first := ""
+	if len(pictures.requests) > 1 {
+		first = pictures.requests[1]
+	}
 	pictures.mu.Unlock()
 	if strings.Contains(all, `"op":"mouse"`) || strings.Contains(all, `"op":"key"`) {
 		t.Error("input must not travel on the picture link")
 	}
-	if strings.Contains(pictures.requests[1], `"known"`) || !strings.Contains(all, `"known":"h1"`) {
+	if strings.Contains(first, `"known"`) || !strings.Contains(all, `"known":"h1"`) {
 		t.Errorf("the first picture is asked for whole, later ones name the picture shown:\n%s", all)
 	}
 	backend.Close()

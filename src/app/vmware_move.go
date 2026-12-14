@@ -36,11 +36,16 @@ type vmMoveRequest struct {
 	Stage func(stage, detail string)
 	// EjectMedia: see vmReplicaOptions.EjectMedia.
 	EjectMedia bool
+	// LeavePhysicalRDM: see vmReplicaOptions.LeavePhysicalRDM.
+	LeavePhysicalRDM bool
 	// Space checks and watches free space for copy rounds (never for the
 	// cutover, whose source is already shut down); see vmReplicaOptions.
 	Space        *pgGuard
 	SpaceOwner   string
 	TargetVolume func() (pgVolume, bool)
+	// Points keeps recovery points of the copies (vmpoints.go); nil keeps
+	// none.
+	Points *vmPointOptions
 }
 
 type vmMoveResult struct {
@@ -55,8 +60,11 @@ type vmMoveResult struct {
 	Host string `json:"host,omitempty"`
 	// Notes are what followed the cutover: the old VM's adapters
 	// disconnected and the automatic fix-up started or skipped.
-	Notes    []string  `json:"notes,omitempty"`
-	Finished time.Time `json:"finished"`
+	Notes           []string  `json:"notes,omitempty"`
+	Started         time.Time `json:"started,omitempty"`
+	ShutdownStarted time.Time `json:"shutdownStarted,omitempty"`
+	ShutdownSeconds float64   `json:"shutdownSeconds,omitempty"`
+	Finished        time.Time `json:"finished"`
 }
 
 // vmMoveRound runs one copy round, or the cutover round (shut the guest
@@ -65,14 +73,19 @@ func vmMoveRound(parent context.Context, options vmConnectOptions, request vmMov
 	if log == nil {
 		log = func(string) {}
 	}
-	result := &vmMoveResult{VM: request.Name, Cutover: request.Cutover}
+	result := &vmMoveResult{VM: request.Name, Cutover: request.Cutover, Started: time.Now().UTC()}
 	stage := request.Stage
 	if stage == nil {
 		stage = func(string, string) {}
 	}
 	if request.Cutover {
 		stage("shutdown", "")
+		shutdownStart := time.Now().UTC()
+		result.ShutdownStarted = shutdownStart
 		prepared, err := prepareVSphereVM(parent, options, request.VMID, request.Name, vmPrepareSteps{Shutdown: true}, request.RecordFolder, log)
+		if d := time.Now().UTC().Sub(shutdownStart).Seconds(); d > 0 {
+			result.ShutdownSeconds = d
+		}
 		for _, line := range prepared.Done {
 			log(line)
 		}
@@ -98,7 +111,7 @@ func vmMoveRound(parent context.Context, options vmConnectOptions, request vmMov
 		return result, fmt.Errorf("the VM could not be read: %v", vmFriendlyConnectError(err, vsphere.host))
 	}
 	if machine.Name != request.Name {
-		return result, fmt.Errorf("the VM with this ID is now called %q, not %q. Read the inventory again", machine.Name, request.Name)
+		return result, fmt.Errorf("the VM with this ID is now called %q, not %q. Read its server again in Discovery", machine.Name, request.Name)
 	}
 	guestID, guestName := "", ""
 	if machine.Config != nil {
@@ -119,30 +132,31 @@ func vmMoveRound(parent context.Context, options vmConnectOptions, request vmMov
 	if request.Cutover {
 		space = nil
 	}
+	progressLog := newVMProgressLogger(log)
 	round, err := vmReplicateRound(ctx, vsphere.client, ref, vmReplicaOptions{
-		VDDK:         vddk,
-		VDDKFolder:   vddkFolder,
-		Datacenter:   request.Datacenter,
-		Folder:       request.CopyFolder,
-		EnableCBT:    true,
-		Quiesce:      request.Quiesce && !request.Cutover,
-		Verify:       request.Cutover,
-		RecordFolder: request.RecordFolder,
-		NewSink:      request.NewSink,
-		Throttle:     request.Throttle,
-		Stage:        request.Stage,
-		EjectMedia:   request.EjectMedia,
-		Space:        space,
-		SpaceOwner:   request.SpaceOwner,
-		TargetVolume: request.TargetVolume,
-		Log:          log,
+		LeavePhysicalRDM: request.LeavePhysicalRDM || vmLeavePhysicalRDMFrom(ctx),
+		VDDK:             vddk,
+		VDDKFolder:       vddkFolder,
+		Datacenter:       request.Datacenter,
+		Folder:           request.CopyFolder,
+		EnableCBT:        true,
+		Quiesce:          request.Quiesce && !request.Cutover,
+		Verify:           request.Cutover,
+		RecordFolder:     request.RecordFolder,
+		NewSink:          request.NewSink,
+		Throttle:         request.Throttle,
+		Stage:            request.Stage,
+		EjectMedia:       request.EjectMedia,
+		Space:            space,
+		SpaceOwner:       request.SpaceOwner,
+		TargetVolume:     request.TargetVolume,
+		Points:           request.Points,
+		Log:              log,
 		Progress: func(disk string, p vmCopyProgress) {
 			if request.Progress != nil {
 				request.Progress(disk, p)
 			}
-			if p.Chunks > 0 {
-				log(fmt.Sprintf("%s: %d%% (%s read, %s written).", disk, p.Done*100/p.Chunks, vmFormatBytes(p.BytesRead), vmFormatBytes(p.BytesWritten)))
-			}
+			progressLog.Note(disk, p)
 		},
 	})
 	result.Round = round

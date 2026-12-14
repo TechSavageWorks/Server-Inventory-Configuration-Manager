@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.3.3-test.1"
-	collectorVersion   = "3.3.3"
+	appVersion         = "3.5.97"
+	collectorVersion   = "3.5.97"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -67,7 +67,7 @@ const (
 	lrLoadFromFile = 0x0010
 )
 
-//go:embed Export-ServerInventory.ps1 Run-Inventory.ps1 Restore-ServerConfiguration.ps1 Export-MigrationBundle.ps1 Invoke-ServerMoveRemote.ps1 Migrate-FileShares.ps1 Invoke-ShareMigrationRemote.ps1 Migrate-VmGuest.ps1 Build-ReceiverMedia.ps1 index.html favicon.ico app-icon.png assets/icons/server-inventory.svg
+//go:embed Export-ServerInventory.ps1 Run-Inventory.ps1 Restore-ServerConfiguration.ps1 Export-MigrationBundle.ps1 Invoke-ServerMoveRemote.ps1 Invoke-RemoteDiscovery.ps1 Install-ReplicationAgent.ps1 Read-Directory.ps1 Set-Directory.ps1 Migrate-FileShares.ps1 Invoke-ShareMigrationRemote.ps1 Migrate-VmGuest.ps1 Build-ReceiverMedia.ps1 index.html favicon.ico app-icon.png assets/icons/server-inventory.svg
 var embeddedPayloads embed.FS
 
 var (
@@ -144,7 +144,11 @@ type stateResponse struct {
 	ACLExport               aclExportState         `json:"aclExport"`
 	CollectionPreferences   *collectionPreferences `json:"collectionPreferences,omitempty"`
 	UI                      uiSettings             `json:"ui"`
+	RoleDetect              roleDetectState        `json:"roleDetect"`
 	Production              pgView                 `json:"production"`
+	RecoveryPoints          vmPointPolicy          `json:"recoveryPoints"`
+	TargetCheckpoints       []tcRecord             `json:"targetCheckpoints"`
+	TargetCheckpointScan    *tcScanView            `json:"targetCheckpointScan,omitempty"`
 	AppVersion              string                 `json:"appVersion"`
 	Closing                 bool                   `json:"closing"`
 	CollectorVersion        string                 `json:"collectorVersion"`
@@ -252,23 +256,44 @@ type internalState struct {
 }
 
 type application struct {
+	growGate             growGate    // operations on this Windows target
+	growUI               growConsole // previews and activity on this console
+	openDriveWizard      bool
+	discoveryReportPaths map[string]string
 	// vmLogs keeps the VMware log and each VM's own log on disk (vmlog.go).
 	vmLogs                *vmLogFiles
 	collectionPreferences *collectionPreferences
 	uiSettings            uiSettings
+	wizardDrafts          *wizardDraftStore
 	// prodGuard keeps production's space and bandwidth during copies
 	// (prodguard.go).
 	prodGuard *pgGuard
+	// pointPolicy is how many recovery points copies keep (vmpoints.go),
+	// under mu.
+	pointPolicy vmPointPolicy
+	// targetCheckpoints records the checkpoints of new VMs (tcheckpoint.go).
+	targetCheckpoints *tcStore
 	// vcRemember holds the opt-in remembered vCenter sign-ins (vcremember.go).
-	vcRemember              *vcRemember
-	mu                      sync.Mutex
-	update                  updateRuntime
-	windowGeometry          windowGeometryRuntime
-	installing              bool
-	criticalOperations      int
-	uiReady                 bool
-	closing                 bool
-	token                   string
+	vcRemember    *vcRemember
+	discoveryLast *discoveryLast
+	// hostArchive keeps every host and cluster ever read (host_archive.go).
+	hostArchive *hostArchive
+	// remoteDiscovery reads other Windows servers (remotediscovery.go).
+	remoteDiscovery      *rdRunner
+	directory            *dxRunner
+	remoteDiscoveryScope collectionOptions
+	mu                   sync.Mutex
+	update               updateRuntime
+	windowGeometry       windowGeometryRuntime
+	installing           bool
+	criticalOperations   int
+	uiReady              bool
+	closing              bool
+	token                string
+	// cliToken lets the command line (cli.go) reach only cliPaths.
+	cliToken string
+	// rest is the REST API (restapi_windows.go, rule 227).
+	rest                    *restRuntime
 	computerName            string
 	signedInAccount         string
 	admin                   bool
@@ -287,6 +312,8 @@ type application struct {
 	shutdown                chan struct{}
 	shutdownOnce            sync.Once
 	lastClientActivity      time.Time
+	webViewSetupRunning     bool
+	elevationPending        bool
 	browserCmd              *exec.Cmd
 	webView                 *webViewHost
 	browserProfileDirectory string
@@ -300,36 +327,83 @@ type application struct {
 	serverMove              smRuntime
 	migrate                 migrateRuntime
 	vmware                  vmwareRuntime
-	convert                 convertRuntime
-	convertSend             convertSendRuntime
-	hvRemote                hvRemoteRuntime
+	// kvm holds the accounts of Proxmox VE, KVM, Nutanix and HyperCore
+	// sources read in Discovery, in memory only (kvmsource.go).
+	kvm         kvmSessions
+	convert     convertRuntime
+	convertSend convertSendRuntime
+	hvRemote    hvRemoteRuntime
+	// hvAuto is what connecting plans' Hyper-V hosts again by themselves
+	// did, per host (lower case); hvRemoteLast keeps each host's last
+	// account name (hvremote_auto.go).
+	hvAuto       map[string]hvAutoTry
+	hvRemoteLast *hvRemoteLast
+	// hvWaitHosts are the Hyper-V hosts waiting plans need, refreshed by
+	// connectWaitingPlanHosts.
+	hvWaitHosts []string
+	// hvPerf is the live utilization watch of a Hyper-V host or cluster
+	// (rule 92, hvperf.go).
+	hvPerf *hvPerfWatch
+	// vcPerf is the live utilization watch of a vCenter or ESXi host
+	// (rule 93, vcperf.go).
+	vcPerf *hvPerfWatch
 	// consoles are the open VM consoles (console_windows.go, rule 68).
 	consoles *consoleManager
 	hvBuild  hvBuildRuntime
+	// netconn is the read-only switch and array connectors (rule 97,
+	// netconn.go); passwords live in Windows Credential Manager only.
+	netconn *connManager
 	// guestRemote is where Prepare and fix up runs (guest_remote_windows.go);
 	// its password stays in memory until Forget or exit.
 	guestRemote guestTarget
 	// guestAuto is the guest administrator account for the automatic
 	// fix-up after a cutover (guest_autofix_windows.go), typed once and kept
 	// in memory only, until Forget or exit; fixups is each VM's result.
-	guestAuto guestAutoAccount
-	fixups    guestFixBoard
+	guestAuto     guestAutoAccount
+	fixups        guestFixBoard
+	roleChecks    rcBoard
+	replicaChecks *rckRunner
+	// bootRuns are the migration plans' boot order runs (bootorder.go).
+	bootRuns *boStore
+	// kicks lets Check now end a waiting loop's sleep (waitkick.go).
+	kicks waitKicks
+	// linuxFix is the Linux guest fix-up over SSH (linux_fixup_windows.go);
+	// its passwords stay in memory only.
+	linuxFix linuxFixRuntime
+	cutovers cxBoard
 	// preflight is the optional domain controller and SQL Server checks
 	// (preflight_windows.go); its password stays in memory only.
 	preflight preflightRuntime
+	// roleDetect is the automatic server role detection (vmroles_windows.go).
+	roleDetect roleDetectRuntime
 	// sqlmig is Move SQL databases (sqlmig_windows.go); its passwords stay
 	// in memory only.
 	sqlmig sqlRuntime
+	// fileJobs is files-and-folders replication (filejobs_windows.go); its
+	// passwords stay in memory unless remembered sign-ins are on.
+	fileJobs fileJobsRuntime
 	// dcmig is Move a domain controller (dcmig_windows.go); its passwords
 	// stay in memory only.
-	dcmig     dcRuntime
-	plans     mbRuntime
-	vmReceive vmReceiverRuntime
-	transfers *vmTransferBoard
-	repl      replRuntime
-	servers   asRuntime
+	dcmig         dcRuntime
+	plans         mbRuntime
+	vmReceive     vmReceiverRuntime
+	transfers     *vmTransferBoard
+	repl          replRuntime
+	boothere      bhState
+	reverse       rvRuntime
+	volsync       vsState
+	nativeReviews nativeReviews
+	livecut       lcRunner
+	servers       asRuntime
+	// customers are the customer and site labels (customers.go).
+	customers *customerStore
+	support   supportRuntime
 	// rollback is Roll back after a cutover (rollback_windows.go).
-	rollback rbRuntime
+	rollback      rbRuntime
+	netUse        nuMeter
+	targetsNetUse nuAggregateMeter
+	serviceMode   bool
+	serviceLog    func(string)
 }
 
 func utf16Ptr(value string) *uint16 {
@@ -356,26 +430,38 @@ func isAdministrator() bool {
 }
 
 func relaunchElevated() error {
+	_, err := relaunchElevatedWith("")
+	return err
+}
+
+// relaunchElevatedWith starts this program again through Windows' elevation
+// prompt with parameters. It returns once Windows started it, or with the
+// ShellExecute code when the prompt was refused (elevateRefusedText).
+func relaunchElevatedWith(parameters string) (uintptr, error) {
 	executablePath, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("could not determine executable path: %w", err)
+		return 0, fmt.Errorf("could not determine executable path: %w", err)
 	}
 	workingDirectory := filepath.Dir(executablePath)
+	var params uintptr
+	if parameters != "" {
+		params = uintptr(unsafe.Pointer(utf16Ptr(parameters)))
+	}
 	result, _, callErr := procShellExecuteW.Call(
 		0,
 		uintptr(unsafe.Pointer(utf16Ptr("runas"))),
 		uintptr(unsafe.Pointer(utf16Ptr(executablePath))),
-		0,
+		params,
 		uintptr(unsafe.Pointer(utf16Ptr(workingDirectory))),
 		swShowNormal,
 	)
 	if result <= 32 {
 		if callErr != nil && callErr != syscall.Errno(0) {
-			return fmt.Errorf("elevation request failed: %w", callErr)
+			return result, fmt.Errorf("elevation request failed: %w", callErr)
 		}
-		return fmt.Errorf("elevation was canceled or failed with ShellExecute result %d", result)
+		return result, fmt.Errorf("elevation was canceled or failed with ShellExecute result %d", result)
 	}
-	return nil
+	return result, nil
 }
 
 func chooseFolder(title string) (string, bool, error) {
@@ -802,12 +888,19 @@ func queryPowerShellVersion(path string) string {
 	return value
 }
 
+// defaultOutputRoot is the output folder until the operator chooses one:
+// a folder of its own in Documents, so reports, reads, plans and packages
+// never land loose on the Desktop (2026-12-02).
 func defaultOutputRoot() string {
-	home, err := os.UserHomeDir()
-	if err == nil && home != "" {
-		desktop := filepath.Join(home, "Desktop")
-		if info, statErr := os.Stat(desktop); statErr == nil && info.IsDir() {
-			return desktop
+	documents := documentsFolder()
+	if documents == "" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			documents = filepath.Join(home, "Documents")
+		}
+	}
+	if documents != "" {
+		if info, err := os.Stat(documents); err == nil && info.IsDir() {
+			return filepath.Join(documents, displayName)
 		}
 	}
 	return `C:\ServerInventory`
@@ -1208,8 +1301,13 @@ func newApplication() (*application, error) {
 		computerName = "This server"
 	}
 	psPath := powershellPath()
+	cliToken, err := randomHex(24)
+	if err != nil {
+		return nil, err
+	}
 	app := &application{
 		token:               token,
+		cliToken:            cliToken,
 		computerName:        computerName,
 		signedInAccount:     signedInAccountName(),
 		admin:               isAdministrator(),
@@ -1233,11 +1331,22 @@ func newApplication() (*application, error) {
 		app.defaultOutputRoot = savedOutputRoot
 	}
 	app.loadCollectionPreferences()
+	app.moveOutputOffDesktop()
 	app.uiSettings = loadUISettings(app.update.settingsDir)
+	app.wizardDrafts = newWizardDraftStore(app.update.settingsDir)
+	setUITimeFormat(app.uiSettings.TimeFormat)
 	app.prodGuard = newPGGuard(loadPGSettings(app.update.settingsDir))
+	app.pointPolicy = loadVMPointPolicy(app.update.settingsDir)
 	app.vcRemember = newVCRemember(filepath.Join(app.update.settingsDir, "vcenter-signins.json"), replSeal, replUnseal)
 	setVDDKFolder(loadVDDKSettings(app.update.settingsDir).Folder)
+	app.connectors()
 	return app, nil
+}
+
+func (a *application) setWebViewSetupRunning(on bool) {
+	a.mu.Lock()
+	a.webViewSetupRunning = on
+	a.mu.Unlock()
 }
 
 func (a *application) setLastClientActivity() {
@@ -1264,7 +1373,7 @@ func (a *application) appendLog(text string) {
 
 func (a *application) logLauncher(format string, values ...any) {
 	message := fmt.Sprintf(format, values...)
-	a.appendLog(fmt.Sprintf("%s [GUI] %s", time.Now().Format("2006-01-02 15:04:05"), message))
+	a.appendLog(fmt.Sprintf("%s [GUI] %s", uiLogStamp(time.Now()), message))
 }
 
 func (a *application) parseLineLocked(line string) {
@@ -1376,7 +1485,11 @@ func (a *application) snapshot(since int) stateResponse {
 		ACLExport:               a.state.ACLExport,
 		CollectionPreferences:   a.collectionPreferences,
 		UI:                      a.uiSettings,
+		RoleDetect:              a.roleDetectStateLocked(),
 		Production:              a.prodGuard.View(),
+		RecoveryPoints:          a.pointPolicy,
+		TargetCheckpoints:       a.targetCheckpointsLocked(),
+		TargetCheckpointScan:    a.targetCheckpointScanLocked(),
 		AppVersion:              appVersion,
 		Closing:                 a.closing,
 		CollectorVersion:        collectorVersion,
@@ -1429,11 +1542,17 @@ func (a *application) snapshot(since int) stateResponse {
 }
 
 func (a *application) authorize(request *http.Request) bool {
+	if request.Context().Value(targetServiceAuthKey{}) == true {
+		return true
+	}
 	token := request.URL.Query().Get("token")
 	if token == "" {
 		token = request.Header.Get("X-App-Token")
 	}
-	return token != "" && strings.EqualFold(token, a.token)
+	if token != "" && strings.EqualFold(token, a.token) {
+		return true
+	}
+	return token != "" && a.cliToken != "" && strings.EqualFold(token, a.cliToken) && cliAllowed(request.Method, request.URL.Path)
 }
 
 func writeJSON(response http.ResponseWriter, status int, value any) {
@@ -1465,6 +1584,11 @@ func (a *application) handleIndex(response http.ResponseWriter, request *http.Re
 	}
 	html := string(data)
 	html = strings.ReplaceAll(html, "__TOKEN__", a.token)
+	if a.openDriveWizard {
+		html = strings.ReplaceAll(html, "__OPEN_DRIVE__", "yes")
+	} else {
+		html = strings.ReplaceAll(html, "__OPEN_DRIVE__", "no")
+	}
 	html = strings.ReplaceAll(html, "__APP_VERSION__", appVersion)
 	html = strings.ReplaceAll(html, "__COLLECTOR_VERSION__", collectorVersion)
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -1589,6 +1713,50 @@ func (a *application) handleCurrentReport(response http.ResponseWriter, request 
 	_, _ = io.Copy(response, file)
 }
 
+func (a *application) reportsLibraryRoot() string {
+	a.mu.Lock()
+	root := strings.TrimSpace(a.defaultOutputRoot)
+	a.mu.Unlock()
+	if root == "" {
+		root = strings.TrimSpace(a.loadSavedOutputRoot())
+	}
+	if root == "" {
+		root = defaultOutputRoot()
+	}
+	return root
+}
+
+func (a *application) handleReportsList(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	serveReportsList(response, request, a.reportsLibraryRoot())
+}
+
+func (a *application) handleReportsOpen(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	serveReportsOpen(
+		response,
+		request,
+		a.reportsLibraryRoot(),
+		func(entry savedReportEntry) uint64 {
+			a.setLoadedReport(entry.HTMLPath, entry.Folder, entry.WordPath, entry.SummaryPath, entry.Title)
+			a.mu.Lock()
+			serial := a.loadedReportSerial
+			a.mu.Unlock()
+			return serial
+		},
+		func(target string, isFolder bool) error {
+			if isFolder {
+				return shellOpenFolder(target)
+			}
+			return shellOpen(target)
+		},
+	)
+}
+
 func (a *application) handleStart(response http.ResponseWriter, request *http.Request) {
 	if !a.requireAuthorization(response, request) {
 		return
@@ -1637,6 +1805,10 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 		return
 	}
 
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before collecting."})
+		return
+	}
 	a.mu.Lock()
 	if a.state.Running || a.installing {
 		a.mu.Unlock()
@@ -1675,6 +1847,10 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 	zipPath := filepath.Join(options.OutputRoot, packageName+".zip")
 	launcherLogPath := filepath.Join(options.OutputRoot, packageName+"_GUI-Launcher.log")
 
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before collecting."})
+		return
+	}
 	a.mu.Lock()
 	if a.state.Running || a.installing {
 		a.mu.Unlock()
@@ -1815,6 +1991,17 @@ func (a *application) handleOpen(response http.ResponseWriter, request *http.Req
 		target = loadedReportDocxPath
 	case "loadedsummary":
 		target = loadedReportSummaryPath
+	case "pdf", "loadedpdf":
+		source := state.HtmlReportPath
+		if strings.EqualFold(input.Kind, "loadedpdf") {
+			source = loadedReportPath
+		}
+		pdf, err := a.inventoryReportPDF(source)
+		if err != nil {
+			writeUserError(response, http.StatusConflict, &userMsg{Say: "The PDF of the report was not made.", Do: "Open the web page and print it to PDF there, or try again.", Details: err.Error()})
+			return
+		}
+		target = pdf
 	case "restorerollback":
 		target = restoreRollbackPath
 	case "migrationlogs":
@@ -1831,6 +2018,10 @@ func (a *application) handleOpen(response http.ResponseWriter, request *http.Req
 	case "repository":
 		urlTarget = repositoryURL
 	default:
+		if chapter, ok := tourChapterURL(input.Kind); ok {
+			urlTarget = chapter
+			break
+		}
 		if vmTarget, vmFolder, known := a.vmwareOpenTarget(strings.ToLower(input.Kind)); known {
 			target = vmTarget
 			if vmFolder {
@@ -1953,8 +2144,20 @@ func (a *application) handleUpdateInstall(response http.ResponseWriter, request 
 		writeJSON(response, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
 		return
 	}
-	if err := a.installReadyUpdate(); err != nil {
-		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+	var payload struct {
+		StopCopies bool `json:"stopCopies"`
+	}
+	if request.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(request.Body, 4096)).Decode(&payload)
+	}
+	if err := a.installReadyUpdateWith(payload.StopCopies); err != nil {
+		body := map[string]any{"ok": false, "error": err.Error()}
+		var copies installCopiesError
+		if errors.As(err, &copies) {
+			body["stopCopies"] = true
+			body["copying"] = copies.names
+		}
+		writeJSON(response, http.StatusConflict, body)
 		return
 	}
 	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true, "restarting": true})
@@ -1995,6 +2198,20 @@ func (a *application) handleShutdown(response http.ResponseWriter, request *http
 		writeJSON(response, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
 		return
 	}
+	if reason := a.closeRefusal(); reason != "" {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": reason})
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		a.stopServer()
+	}()
+}
+
+// closeRefusal says why the application cannot close now, or "" when it
+// can. Closing and Restart as administrator both ask it.
+func (a *application) closeRefusal() string {
 	a.mu.Lock()
 	running := a.state.Running
 	restoring := a.restore.status == "running"
@@ -2005,46 +2222,45 @@ func (a *application) handleShutdown(response http.ResponseWriter, request *http
 	failing := a.repl.failing
 	a.mu.Unlock()
 	if a.sqlBusy() {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a SQL Server cutover, test or rollback runs. Wait for it to finish."})
-		return
+		return "The application cannot close while a SQL Server cutover, test or rollback runs. Wait for it to finish."
+	}
+	if a.fileJobsBusy() {
+		return "The application cannot close while a file server failover or its undo runs. Wait for it to finish."
+	}
+	if a.directoryFixBusy() {
+		return "The application cannot close while a change to Active Directory or Exchange runs. Wait for it to finish."
+	}
+	if a.rvMediaBusy() {
+		return "The application cannot close while it writes failback media. Wait a moment for it to finish."
 	}
 	if a.dcBusy() {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a domain controller step runs (promotion, role moves, demotion or a roll back). Wait for it to finish."})
-		return
+		return "The application cannot close while a domain controller step runs (promotion, role moves, demotion or a roll back). Wait for it to finish."
 	}
 	if running {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while collection is running. Cancel the collection first."})
-		return
+		return "The application cannot close while collection is running. Cancel the collection first."
 	}
 	if restoring {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a restore is running. Stop the restore and wait for the current item to finish."})
-		return
+		return "The application cannot close while a restore is running. Stop the restore and wait for the current item to finish."
 	}
 	if migrating {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a file migration step is running. Stop it first; a stopped copy continues where it left off next time."})
-		return
+		return "The application cannot close while a file migration step is running. Stop it first; a stopped copy continues where it left off next time."
 	}
 	if vmwareStep != "" {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a VMware step is running. Wait for it to finish, or stop it."})
-		return
+		return "The application cannot close while a VMware step is running. Wait for it to finish, or stop it."
 	}
 	if converting {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a disk conversion is running. Stop it first; a stopped conversion continues where it left off next time."})
-		return
+		return "The application cannot close while a disk conversion is running. Stop it first; a stopped conversion continues where it left off next time."
 	}
 	if pushing {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while it installs replication agents. Stop after this server, then close. Replication jobs keep running on the servers either way."})
-		return
+		return "The application cannot close while it installs replication agents. Stop after this server, then close. Replication jobs keep running on the servers either way."
 	}
 	if failing {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while it creates or removes a VM started from replicated copies. Wait a moment for it to finish."})
-		return
+		return "The application cannot close while it creates or removes a VM started from replicated copies. Wait a moment for it to finish."
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"ok": true})
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		a.stopServer()
-	}()
+	if a.bhBusy() {
+		return "The application cannot close while switching this computer to or from a copy. Wait for it to finish."
+	}
+	return ""
 }
 
 func (a *application) closeLauncherLog() {
@@ -2347,6 +2563,7 @@ func (a *application) stopServer() {
 		a.mu.Unlock()
 		// A restore is never cut off part way through an item. If the window
 		// closes during one, ask it to stop after the current item and wait.
+		a.stopRestListener()
 		a.stopRestoreAndWait()
 		a.stopMigrateAndWait()
 		a.consoleMgr().closeAll()
@@ -2388,6 +2605,16 @@ func (a *application) idleMonitor() {
 			// Never abandon a restore part way through an item: wait for the
 			// engine to finish even if the interface has gone away.
 			if a.restore.status == "running" || a.migrate.action != "" {
+				idleFor = 0
+			}
+			// Asking about, downloading or installing the WebView2 Runtime can
+			// take many minutes before any interface exists.
+			if a.webViewSetupRunning {
+				idleFor = 0
+			}
+			// Windows' administrator prompt can stay open as long as the
+			// person likes; answering No must leave this window working.
+			if a.elevationPending {
 				idleFor = 0
 			}
 			// Until the interface has painted once, a slow browser or a first
@@ -2456,18 +2683,27 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/state", a.handleState)
 	mux.HandleFunc("/api/browse", a.handleBrowse)
 	mux.HandleFunc("/api/browse-report", a.handleBrowseReport)
+	mux.HandleFunc("/api/reports/list", a.handleReportsList)
+	mux.HandleFunc("/api/reports/open", a.handleReportsOpen)
 	mux.HandleFunc("/api/pick", a.handlePick)
 	mux.HandleFunc("/report/current", a.handleCurrentReport)
 	mux.HandleFunc("/api/start", a.handleStart)
 	mux.HandleFunc("/api/preferences", a.handlePreferences)
 	mux.HandleFunc("/api/ui-settings", a.handleUISettings)
+	mux.HandleFunc("/api/vmware/roles", a.handleRoleDetect)
+	mux.HandleFunc("/api/ui-place", a.handleUIPlace)
+	mux.HandleFunc("/api/wizard-drafts", a.handleWizardDrafts)
 	mux.HandleFunc("/api/profiles", a.handleMigrationProfiles)
 	mux.HandleFunc("/api/vddk", a.handleVDDK)
 	mux.HandleFunc("/api/production", a.handleProduction)
+	mux.HandleFunc("/api/recovery-points", a.handleRecoveryPoints)
+	mux.HandleFunc("/api/target-checkpoints", a.handleTargetCheckpoints)
 	mux.HandleFunc("/api/cancel", a.handleCancel)
 	mux.HandleFunc("/api/skip-acl-export", a.handleSkipACLExport)
 	mux.HandleFunc("/api/open", a.handleOpen)
 	mux.HandleFunc("/api/vmlog", a.handleVMLog)
+	mux.HandleFunc("/api/savetext", a.handleSaveText)
+	mux.HandleFunc("/api/report/savecopy", a.handleReportCopy)
 	mux.HandleFunc("/api/restore/browse", a.handleRestoreBrowse)
 	mux.HandleFunc("/api/restore/scan", a.handleRestoreScan)
 	mux.HandleFunc("/api/restore/start", a.handleRestoreStart)
@@ -2494,27 +2730,62 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/connect", a.handleVMwareConnect)
 	mux.HandleFunc("/api/vmware/remember", a.handleVCRemember)
 	mux.HandleFunc("/api/output-root", a.handleOutputRoot)
+	mux.HandleFunc("/api/output-root/tidy", a.handleOutputTidy)
 	mux.HandleFunc("/api/vmware/cancel", a.handleVMwareCancel)
 	mux.HandleFunc("/api/vmware/open-inventory", a.handleVMwareOpenInventory)
+	mux.HandleFunc("/api/vmware/sources", a.handleVMwareSources)
 	mux.HandleFunc("/api/vmware/hyperv", a.handleVMwareHyperV)
+	mux.HandleFunc("/api/vmware/kvmsource", a.handleKVMSource)
+	mux.HandleFunc("/api/hvperf", a.handleHVPerf)
+	mux.HandleFunc("/api/backups", a.handleBackups)
+	mux.HandleFunc("/api/alerts", a.handleAlerts)
+	mux.HandleFunc("/api/alerts/", a.handleAlerts)
+	mux.HandleFunc("/api/backups/", a.handleBackups)
+	mux.HandleFunc("/api/vcperf", a.handleVCPerf)
 	mux.HandleFunc("/api/vmware/inventory", a.handleVMwareInventory)
 	mux.HandleFunc("/api/vmware/plan", a.handleVMwarePlan)
 	mux.HandleFunc("/api/vmware/export-plan", a.handleVMwareExportPlan)
 	mux.HandleFunc("/api/vmware/reset", a.handleVMwareReset)
+	mux.HandleFunc("/api/vmware/switch", a.handleVMwareSwitch)
 	mux.HandleFunc("/api/vmware/prepare", a.handleVMwarePrepare)
 	mux.HandleFunc("/api/vmware/move", a.handleVMwareMove)
 	mux.HandleFunc("/api/plans", a.handlePlans)
+	mux.HandleFunc("/api/rolecheck", a.handleRoleChecks)
+	mux.HandleFunc("/api/replicachecks", a.handleReplicaChecks)
+	mux.HandleFunc("/api/cutover", a.handleCutoverActions)
+	mux.HandleFunc("/api/reip", a.handleReIPRules)
+	mux.HandleFunc("/api/plans/dryrun", a.handleDryRun)
+	mux.HandleFunc("/api/history/migrations", a.handleHistoryMigrations)
+	mux.HandleFunc("/api/history/cutover-estimate", a.handleHistoryCutoverEstimate)
 	mux.HandleFunc("/api/servers", a.handleServers)
+	mux.HandleFunc("/api/customers", a.handleCustomers)
+	mux.HandleFunc("/api/servers/report", a.handleServersReport)
+	mux.HandleFunc("/api/vmware/tree-report", a.handleDiscoveryReport)
+	mux.HandleFunc("/api/support/bundle", a.handleSupportBundle)
 	go a.startPlans()
+	go a.volSyncScheduler()
+	go a.startBackups()
+	go a.startAlerts()
+	go a.startReplicaChecks()
+	go a.startJobDNSWatch()
+	go a.remoteDiscoveryRunner()
 	go a.startSQL()
+	go a.startFileJobs()
+	mux.HandleFunc("/api/filejobs", a.handleFileJobs)
 	mux.HandleFunc("/api/sql/", a.handleSQL)
 	go a.startDCMig()
 	mux.HandleFunc("/api/dc/", a.handleDC)
 	go a.runMigrateScheduler()
+	go a.runHVCheckWatch()
 	go a.resumeVMReceiver()
 	mux.HandleFunc("/api/hvremote/", a.handleHVRemote)
 	mux.HandleFunc("/api/console/", a.handleConsole)
 	mux.HandleFunc("/api/hvbuild/", a.handleHVBuild)
+	mux.HandleFunc("/api/hostarchive", a.handleHostArchive)
+	mux.HandleFunc("/api/remotediscovery", a.handleRemoteDiscovery)
+	mux.HandleFunc("/api/directory", a.handleDirectory)
+	mux.HandleFunc("/api/netconn/", a.handleNetconn)
+	mux.HandleFunc("/api/san/", a.handleNetconn)
 	mux.HandleFunc("/api/vmware/target/", a.handleVMwareTarget)
 	mux.HandleFunc("/api/vmware/receiver", a.handleVMwareReceiver)
 	mux.HandleFunc("/api/vmware/receiver/pair", a.handleVMwareReceiverPair)
@@ -2525,10 +2796,27 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/agent/send", a.handleVMwareAgentSend)
 	mux.HandleFunc("/api/vmware/agent/receiverdisks", a.handleVMwareAgentReceiverDisks)
 	mux.HandleFunc("/api/repl/state", a.handleReplState)
+	mux.HandleFunc("/api/repl/targets", a.handleReplTargets)
+	mux.HandleFunc("/api/drive-expansion", a.handleGrowth)
 	mux.HandleFunc("/api/repl/push", a.handleReplPush)
+	mux.HandleFunc("/api/repl/receiverpush", a.handleReplReceiverPush)
+	mux.HandleFunc("/api/repl/findagents", a.handleReplFindAgents)
 	mux.HandleFunc("/api/repl/agent", a.handleReplAgent)
 	mux.HandleFunc("/api/repl/job", a.handleReplJob)
+	mux.HandleFunc("/api/repl/readiness", a.handleReplReadiness)
+	mux.HandleFunc("/api/repl/jobdns", a.handleReplJobDNS)
+	mux.HandleFunc("/api/repl/aftercut", a.handleReplAfterCut)
+	mux.HandleFunc("/api/repl/livetarget-rollback", a.handleReplLiveRollback)
+	mux.HandleFunc("/api/repl/dryrun", a.handleReplDryRun)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
+	mux.HandleFunc("/api/repl/monitor", a.handleReplMonitor)
+	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
+	mux.HandleFunc("/api/repl/reverse", a.handleReplReverse)
+	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
+	mux.HandleFunc("/api/repl/native", a.handleNativeReplication)
+	mux.HandleFunc("/api/repl/vss", a.handleReplVSS)
+	mux.HandleFunc("/api/repl/seed", a.handleReplSeed)
+	mux.HandleFunc("/api/netuse", a.handleNetUse)
 	mux.HandleFunc("/api/repl/targettest", a.handleReplTargetTest)
 	mux.HandleFunc("/api/repl/runbook", a.handleReplRunbook)
 	mux.HandleFunc("/api/repl/local", a.handleReplLocal)
@@ -2536,9 +2824,11 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/guest/", a.handleVMwareGuest)
 	mux.HandleFunc("/api/vmware/guest-load", a.handleVMwareGuestLoad)
 	mux.HandleFunc("/api/vmware/guest-auto", a.handleGuestAuto)
+	mux.HandleFunc("/api/linuxfix", a.handleLinuxFix)
 	mux.HandleFunc("/api/rollback/", a.handleRollback)
 	mux.HandleFunc("/api/vmware/preflight/", a.handlePreflight)
 	mux.HandleFunc("/api/vmware/guest-auto/", a.handleGuestAuto)
+	mux.HandleFunc("/api/checknow", a.handleCheckNow)
 	mux.HandleFunc("/api/vmware/guest-target", a.handleGuestTarget)
 	mux.HandleFunc("/api/vmware/guest-target/", a.handleGuestTarget)
 	mux.HandleFunc("/api/vmware/compare/browse", a.handleVMwareCompareBrowse)
@@ -2559,6 +2849,12 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/update/channel", a.handleUpdateChannel)
 	mux.HandleFunc("/api/reset", a.handleReset)
 	mux.HandleFunc("/api/shutdown", a.handleShutdown)
+	mux.HandleFunc("/api/restart-admin", a.handleRestartAdmin)
+	mux.HandleFunc("/api/automation", a.handleAutomation)
+	mux.HandleFunc(restPrefix, a.handleRestAPI)
+	mux.HandleFunc(restPrefix+"/", a.handleRestAPI)
+	a.restRT().mux = mux
+	go a.startRestListener()
 
 	a.server = &http.Server{
 		Handler:           mux,
@@ -2579,6 +2875,12 @@ func (a *application) serve(listener net.Listener) error {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--swap-system" {
+		os.Exit(runSwapSystem(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--permanent-system" {
+		os.Exit(runPermanentSystem(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--update-helper" {
 		os.Exit(runUpdateHelper(os.Args[2:]))
 	}
@@ -2588,6 +2890,9 @@ func main() {
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--receiver-service") {
 		os.Exit(runVMReceiverServiceCommand(os.Args[1:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--cli" {
+		os.Exit(runCLICommand(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--receiver" {
 		os.Exit(runVMReceiverCommand(os.Args[2:]))
 	}
@@ -2595,10 +2900,20 @@ func main() {
 	_ = binaryIdentityMarker
 
 	if !isAdministrator() {
-		if err := relaunchElevated(); err != nil {
-			messageBox("Administrator rights are required.\r\n\r\n"+err.Error(), displayName, mbOK|mbIconError)
+		// Say why administrator rights are needed and let the person ask
+		// Windows again, instead of closing after one refused prompt.
+		for {
+			code, err := relaunchElevatedWith(strings.Join(os.Args[1:], " "))
+			if err == nil {
+				return
+			}
+			if messageBox(elevateStartupText(elevateRefusedText(code, err)), displayName, mbRetryCancel|mbIconWarning) != idRetry {
+				return
+			}
 		}
-		return
+	}
+	if pid := elevateWaitPID(os.Args[1:]); pid != 0 {
+		waitForProcessExit(pid, 60*time.Second)
 	}
 
 	app, err := newApplication()
@@ -2607,6 +2922,8 @@ func main() {
 		return
 	}
 
+	exe, _ := os.Executable()
+	app.openDriveWizard = growStartup(exe, os.Args[1:])
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		messageBox("The local web interface could not start.\r\n\r\n"+err.Error(), displayName, mbOK|mbIconError)
@@ -2624,6 +2941,7 @@ func main() {
 	_ = os.MkdirAll(runtimeDir, 0o700)
 	urlFile := filepath.Join(runtimeDir, "application-url.txt")
 	_ = os.WriteFile(urlFile, []byte(url), 0600)
+	cliFile := writeCLIEndpoint(runtimeDir, address.Port, app.cliToken)
 	windowIconPath := filepath.Join(runtimeDir, "application.ico")
 	if iconData, iconErr := embeddedPayloads.ReadFile("favicon.ico"); iconErr == nil {
 		_ = os.WriteFile(windowIconPath, iconData, 0600)
@@ -2633,8 +2951,27 @@ func main() {
 		// Managed PCs often turn off guest browsing. Show the same interface in
 		// the built-in WebView2 window instead of any personal browser profile.
 		host, hostErr := startWebViewHost(app, url, filepath.Join(runtimeDir, "WebView2"), windowIconPath)
+		cancelled := false
 		if hostErr != nil {
-			messageBox("The application interface could not open.\r\n\r\nA private Edge or Chrome guest window was not available:\r\n"+openErr.Error()+"\r\n\r\nThe built-in window is also unavailable: "+hostErr.Error()+". Installing the Microsoft Edge WebView2 Runtime, or allowing guest browsing, lets the application open.", displayName, mbOK|mbIconError)
+			// No browser and no WebView2 Runtime (Windows Server 2016 and 2019
+			// ship without Edge): offer to install Microsoft's runtime.
+			if reason := webViewRuntimeUnavailable(); reason != "" {
+				app.logUpdate("No window could open: %v; built-in window: %v", strings.ReplaceAll(openErr.Error(), "\r\n", " "), hostErr)
+				var installed bool
+				app.setWebViewSetupRunning(true)
+				installed, cancelled = offerWebViewSetup(app, reason)
+				app.setLastClientActivity()
+				app.setWebViewSetupRunning(false)
+				if installed {
+					host, hostErr = startWebViewHost(app, url, filepath.Join(runtimeDir, "WebView2"), windowIconPath)
+					cancelled = false
+				}
+			}
+		}
+		if hostErr != nil {
+			if !cancelled {
+				messageBox(webViewNoWindowText(openErr.Error(), hostErr.Error()), displayName, mbOK|mbIconError)
+			}
 			app.stopServer()
 			_ = os.Remove(urlFile)
 			return
@@ -2657,6 +2994,7 @@ func main() {
 	// The authenticated UI-ready event starts the scheduler after the first paint.
 
 	<-app.shutdown
+	removeCLIEndpoint(cliFile, app.cliToken)
 	_ = os.Remove(urlFile)
 	_ = os.Remove(windowIconPath)
 }

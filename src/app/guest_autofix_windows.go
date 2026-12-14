@@ -120,23 +120,17 @@ func (a *application) handleGuestAuto(response http.ResponseWriter, request *htt
 		if !decodeVMwareRequest(response, request, &input) {
 			return
 		}
-		a.mu.Lock()
-		inventory := a.vmware.inventory
-		a.mu.Unlock()
-		var vm *vmMachine
-		if inventory != nil {
-			for index := range inventory.VMs {
-				if strings.EqualFold(inventory.VMs[index].Name, input.VM) {
-					vm = &inventory.VMs[index]
-				}
-			}
-		}
-		if vm == nil {
-			fail(http.StatusBadRequest, "That VM is not in the inventory open now.")
+		if !vmHyperVIDPattern.MatchString(input.HyperVID) {
+			writeUserError(response, http.StatusBadRequest, &userMsg{Say: "This application did not record which Hyper-V VM is the new " + strings.TrimSpace(input.VM), Do: "Fix it up from Prepare and fix up, where you pick the VM", Fix: &userFix{Label: "Open Prepare and fix up", Action: "tool", Tool: "guest"}})
 			return
 		}
-		if !vmHyperVIDPattern.MatchString(input.HyperVID) {
-			fail(http.StatusBadRequest, "The new VM's ID is not known; use Prepare and fix up.")
+		vm, err := a.guestFixFindVM(input.VM)
+		if err != nil {
+			writeUserError(response, http.StatusBadRequest, err)
+			return
+		}
+		if input.Host, err = a.guestFixHostFor(vm.Name, input.HyperVID, input.Host); err != nil {
+			writeUserError(response, http.StatusBadRequest, err)
 			return
 		}
 		if previous := a.fixups.Get(vm.Name); previous != nil && (previous.State == guestFixWaiting || previous.State == guestFixRunning) {
@@ -147,6 +141,42 @@ func (a *application) handleGuestAuto(response http.ResponseWriter, request *htt
 			fail(http.StatusBadRequest, err.Error())
 			return
 		}
+		writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
+	case "/offline":
+		// Fix up without an account (guest_offline.go): the VM is shut
+		// down through Windows and fixed up from the host.
+		var input struct {
+			VM       string `json:"vm"`
+			HyperVID string `json:"hyperVId"`
+			Host     string `json:"host"`
+			Confirm  string `json:"confirm"`
+		}
+		if !decodeVMwareRequest(response, request, &input) {
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(input.Confirm), strings.TrimSpace(input.VM)) {
+			fail(http.StatusBadRequest, "Confirm with the VM's name.")
+			return
+		}
+		if !vmHyperVIDPattern.MatchString(input.HyperVID) {
+			writeUserError(response, http.StatusBadRequest, &userMsg{Say: "This application did not record which Hyper-V VM is the new " + strings.TrimSpace(input.VM), Do: "Fix it up from Prepare and fix up, where you pick the VM", Fix: &userFix{Label: "Open Prepare and fix up", Action: "tool", Tool: "guest"}})
+			return
+		}
+		vm, err := a.guestFixFindVM(input.VM)
+		if err != nil {
+			writeUserError(response, http.StatusBadRequest, err)
+			return
+		}
+		host, err := a.guestFixHostFor(vm.Name, input.HyperVID, input.Host)
+		if err != nil {
+			writeUserError(response, http.StatusBadRequest, err)
+			return
+		}
+		if err := a.startOfflineFixup(*vm, input.HyperVID, host); err != nil {
+			writeUserError(response, http.StatusBadRequest, err)
+			return
+		}
+		a.vmLogFiles().Act(vmAction{VM: vm.Name, Action: "Fix up without an account", By: a.signedInAccount, Result: vmActionStarted, Text: "Shut down through Windows and fixed up from the Hyper-V host."})
 		writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
 	case "/mark":
 		// Mark as fixed up: the operator finished the fix-up by hand. Only
@@ -164,6 +194,10 @@ func (a *application) handleGuestAuto(response http.ResponseWriter, request *htt
 			return
 		}
 		a.vmwareLogFor(strings.TrimSpace(input.VM), "%s marked as fixed up by hand.", strings.TrimSpace(input.VM))
+		a.mu.Lock()
+		by := a.signedInAccount
+		a.mu.Unlock()
+		a.vmLogFiles().Act(vmAction{VM: strings.TrimSpace(input.VM), Action: "Mark as fixed up", By: by, Result: vmActionDone, Text: "Recorded as fixed up by hand; nothing was changed on the VM."})
 		go a.markSourceAfterFixup(strings.TrimSpace(input.VM))
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "/rename-source":
@@ -181,6 +215,93 @@ func (a *application) handleGuestAuto(response http.ResponseWriter, request *htt
 		}
 		go a.markSourceAfterFixup(strings.TrimSpace(input.VM))
 		writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
+	case "/identity":
+		// Give a VM moved earlier the old VMware VM's BIOS UUID, serial
+		// number and MAC addresses (vmidentity.go). Only while the new VM is
+		// off and vSphere reports the old VM off just now.
+		var input struct {
+			VM       string `json:"vm"`
+			ID       string `json:"id"`
+			Mode     string `json:"mode"`
+			Host     string `json:"host"`
+			SourceID string `json:"sourceId"`
+			Confirm  string `json:"confirm"`
+		}
+		if !decodeVMwareRequest(response, request, &input) {
+			return
+		}
+		name := strings.TrimSpace(input.VM)
+		if name == "" || strings.TrimSpace(input.Confirm) != name {
+			fail(http.StatusBadRequest, "Confirm with the VM's name.")
+			return
+		}
+		if input.ID != "" && !vmHyperVIDTextPattern.MatchString(input.ID) {
+			fail(http.StatusBadRequest, "That is not a Hyper-V VM ID.")
+			return
+		}
+		a.mu.Lock()
+		inventory := a.vmware.inventory
+		old, err := vmIdentitySourceFor(inventory, name, strings.TrimSpace(input.SourceID))
+		hv := a.hvRemote
+		if err == nil && input.Mode == "hostdirect" {
+			err = a.guestCheckHostLocked(input.Host)
+		}
+		server := ""
+		if inventory != nil {
+			server = inventory.Server
+		}
+		a.mu.Unlock()
+		if err == nil && input.Mode != "hostdirect" && !vmHyperVHere() {
+			err = errors.New("This computer is not a Hyper-V host. Run this on the host that runs the VM, or choose the connected Hyper-V host.")
+		}
+		if err != nil {
+			fail(http.StatusBadRequest, err.Error())
+			return
+		}
+		options, ok := a.vSphereOptionsFor(server)
+		if !ok {
+			fail(http.StatusBadRequest, "Sign in to "+server+" in Discovery first: the old VM's power state is read live before anything changes.")
+			return
+		}
+		reads, readErr := vmReadOldVMs(request.Context(), options, []string{old.ID}, nil)
+		options.Password = ""
+		if readErr != nil {
+			fail(http.StatusBadGateway, "The old VM could not be read from vSphere, so nothing was changed: "+readErr.Error())
+			return
+		}
+		read, found := reads[old.ID]
+		if err := vmIdentityOldIsOff(read, found); err != nil {
+			fail(http.StatusConflict, err.Error())
+			return
+		}
+		a.vmwareLogFor(name, "Giving %s the old VMware VM's BIOS UUID, serial number and MAC addresses.", name)
+		var lines []string
+		if input.Mode == "hostdirect" {
+			var created struct {
+				Lines []string `json:"lines"`
+			}
+			err = a.runHVRemote(request.Context(), input.Host, hv.user, hv.password, "Create", vmIdentityApplyScript(name, input.ID, old, true), &created)
+			lines = created.Lines
+		} else {
+			var out string
+			out, err = vmRunPowerShell(vmIdentityApplyScript(name, input.ID, old, false))
+			lines = strings.Split(out, "\n")
+		}
+		if err != nil {
+			a.vmwareLogFor(name, "The identity was not changed: %v", err)
+			fail(http.StatusBadRequest, err.Error())
+			return
+		}
+		plan := &vmHyperVPlan{BIOSGUID: vmIdentityGUIDFor(old), BIOSSerial: vmCleanBIOSSerial(old.BIOSSerial)}
+		for _, line := range lines {
+			plan.noteReport(line)
+		}
+		noteIdentityExpected(input.ID, plan.KeptIdentity())
+		notes := plan.IdentityNotes()
+		for _, note := range notes {
+			a.vmwareLogFor(name, "%s", note)
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "notes": notes})
 	default:
 		fail(http.StatusNotFound, "Not found.")
 	}
@@ -224,6 +345,7 @@ func (a *application) guestAutoTarget(vm vmMachine, hyperVID, host string) (gues
 	a.mu.Unlock()
 	target := guestTarget{Mode: "direct", VM: vm.Name, User: account.user, password: account.password}
 	if host != "" && !strings.EqualFold(host, a.computerName) {
+		a.localCluster()
 		a.mu.Lock()
 		err := a.guestCheckHostLocked(host)
 		a.mu.Unlock()
@@ -247,24 +369,87 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 	notes := []string{}
 	adapterRecord, nameRecord := "", ""
 	defer func() { a.recordVMCutover(vm, hyperVID, host, plan, adapterRecord, nameRecord, keepName) }()
-	if disconnect && vm.Source != vmSourceHyperV {
-		changed, record, err := vmDisconnectSourceAdaptersRecord(ctx, options, vm.ID, vm.Name, recordFolder, log)
+	isKVM := kvmAgentless(vm.Source)
+	var kvmSession *kvmSession
+	var kvmHost *kvmSSHHost
+	kvmServer := options.Server
+	if isKVM && (disconnect || !keepName) {
+		if kvmServer == "" {
+			a.mu.Lock()
+			if inventory := a.vmware.inventoryHolding(vm.ID); inventory != nil {
+				kvmServer = inventory.Server
+			} else if a.vmware.inventory != nil {
+				kvmServer = a.vmware.inventory.Server
+			}
+			a.mu.Unlock()
+		}
+		if kvmServer != "" {
+			kvmSession = a.kvm.Get(kvmServer)
+		}
+		if kvmSession != nil {
+			kvmHost = newKVMSSHHost(kvmSession)
+			defer kvmHost.Close()
+		}
+	}
+	if disconnect && (vmIsVMwareSource(vm) || isKVM) {
+		var (
+			changed int
+			record  string
+			err     error
+		)
+		if isKVM {
+			if kvmHost == nil {
+				err = errors.New("read " + vmNonEmpty(kvmServer, kvmPlatformWords(vm.Source)) + " in Discovery again")
+			} else {
+				changed, record, err = kvmDisconnectSourceAdaptersRecord(ctx, kvmHost, vm.Source, vm.ID, vm.Name, recordFolder, log)
+			}
+		} else {
+			changed, record, err = vmDisconnectSourceAdaptersRecord(ctx, options, vm.ID, vm.Name, recordFolder, log)
+		}
 		adapterRecord = record
 		switch {
+		case err != nil && strings.Contains(err.Error(), "not powered off"):
+			notes = append(notes, vmSourceRunningAgain)
 		case err != nil:
 			notes = append(notes, "The old VM's network adapters were not disconnected: "+err.Error()+".")
 		case changed > 0:
 			notes = append(notes, fmt.Sprintf("The old VM's %d network adapter(s) were set to not connect.", changed))
 		}
 	}
-	if !keepName && vm.Source != vmSourceHyperV {
+	holdName := ""
+	if !keepName && (vmIsVMwareSource(vm) || isKVM) {
+		// A SQL Server or domain controller keeps its name until its role
+		// checks pass, and any VM until the plan's rollback window ends
+		// (rolecut_windows.go and movebatch_window.go rename it then).
+		if holdName = a.roleChecksHoldSource(vm.Name); holdName != "" {
+			notes = append(notes, holdName)
+		}
+	}
+	if !keepName && (vmIsVMwareSource(vm) || isKVM) && holdName == "" {
 		target := host
 		if target == "" {
 			target = "Hyper-V host " + a.computerName
 		}
-		newName, record, err := vmMarkSourceMigrated(ctx, options, vm.ID, vm.Name, target, recordFolder, log)
+		var (
+			newName string
+			record  string
+			err     error
+		)
+		if isKVM {
+			if kvmHost == nil {
+				err = errors.New("read " + vmNonEmpty(kvmServer, kvmPlatformWords(vm.Source)) + " in Discovery again")
+			} else {
+				newName, record, err = kvmMarkSourceMigrated(ctx, kvmHost, vm.Source, vm.ID, vm.Name, target, recordFolder, log)
+			}
+		} else {
+			newName, record, err = vmMarkSourceMigrated(ctx, options, vm.ID, vm.Name, target, recordFolder, log)
+		}
 		nameRecord = record
-		if err != nil {
+		if err != nil && strings.Contains(err.Error(), "not powered off") {
+			if len(notes) == 0 || notes[len(notes)-1] != vmSourceRunningAgain {
+				notes = append(notes, vmSourceRunningAgain)
+			}
+		} else if err != nil {
 			notes = append(notes, "The old VM was not renamed: "+err.Error()+".")
 		} else {
 			notes = append(notes, "The old VM was renamed "+newName+" and given a note saying it was migrated.")
@@ -274,25 +459,45 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 		log(note)
 	}
 	if !fixUp {
+		go a.cxRunAfter(vm.Name, hyperVID, "off")
+		return notes
+	}
+	if lxIsLinux(vm) {
+		// A Linux guest is fixed up over SSH (linux_fixup_windows.go).
+		a.startLinuxAfterCutover(vm, hyperVID, host, started)
 		return notes
 	}
 	a.mu.Lock()
 	user := a.guestAuto.user
 	a.mu.Unlock()
+	if ok, _ := guestAutoFixWanted(vm, started, user); !ok && started && a.planFixUpOffline(plan, vm.Name) {
+		if err := a.startOfflineFixup(vm, hyperVID, host); err == nil {
+			log("No guest account is held, so " + vm.Name + " is fixed up from the Hyper-V host: it is shut down through Windows once and the fix-up runs at its next start.")
+			return notes
+		} else {
+			log("The fix-up from the Hyper-V host could not start: " + err.Error() + ".")
+		}
+	}
 	if ok, why := guestAutoFixWanted(vm, started, user); !ok {
 		a.fixups.Set(guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: "PowerShell Direct", State: guestFixSkipped, Message: why, Started: time.Now().UTC(), Finished: time.Now().UTC()})
 		log(why)
+		go a.cxRunAfter(vm.Name, hyperVID, guestFixSkipped)
 		return append(notes, why)
 	}
 	if err := a.startAutoFixup(vm, hyperVID, host, false); err != nil {
 		message := "The new VM was not fixed up: " + err.Error() + ". Use Prepare and fix up."
 		a.fixups.Set(guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: "PowerShell Direct", State: guestFixFailed, Message: message, Started: time.Now().UTC(), Finished: time.Now().UTC()})
 		log(message)
+		go a.cxRunAfter(vm.Name, hyperVID, guestFixFailed)
 		return append(notes, message)
 	}
 	// The fix-up's own status (a.fixups, saved) says how it went; a note
 	// here would stay on the plan row after it finished.
-	log("Fixing up " + vm.Name + " once Windows has started (IP settings, hidden adapters, disks, VMware Tools, activation).")
+	if !vmIsVMwareSource(vm) {
+		log("Fixing up " + vm.Name + " once Windows has started (IP settings, hidden adapters, disks, activation).")
+	} else {
+		log("Fixing up " + vm.Name + " once Windows has started (IP settings, hidden adapters, disks, VMware Tools, activation).")
+	}
 	return notes
 }
 
@@ -306,10 +511,11 @@ func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again 
 	if target.User == "" || target.password == "" {
 		return errors.New("enter the guest administrator account first")
 	}
-	plan, err := guestAutoFixPlan(vm, guestAutoFixDefaults())
+	plan, err := guestAutoFixPlanWith(vm, guestAutoFixDefaults(), a.cxGuestExtra(vm, hyperVID))
 	if err != nil {
 		return err
 	}
+	plan = guestAddIdentityCheck(plan, hyperVID)
 	if !a.beginCriticalOperation() {
 		return errors.New("an update is being installed")
 	}
@@ -325,6 +531,10 @@ func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again 
 	a.fixups.Set(guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: via, State: guestFixWaiting, Message: "Waiting for Windows in " + vm.Name + " to start.", Started: now, WaitUntil: now.Add(wait)})
 	go func() {
 		defer a.endCriticalOperation()
+		if again {
+			// Fix up now: a checkpoint first, when none is kept (tcheckpoint.go).
+			a.checkpointBeforeFixup(vm.Name, hyperVID, host)
+		}
 		a.vmwareLogFor(vm.Name, "Fixing up %s through %s once Windows answers.", vm.Name, via)
 		raw, err := a.runGuestRemoteWith(target, "AutoFixup", plan, guestRemoteExtra{WaitSeconds: int(wait / time.Second), VMID: hyperVID, Started: func() {
 			a.fixups.Update(vm.Name, guestFixRunning, "Windows answers; fixing up "+vm.Name+".")
@@ -334,6 +544,9 @@ func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again 
 		state := guestFixFailed
 		if err == nil {
 			report, state, err = guestAutoFixParse(raw)
+		}
+		if err == nil {
+			state = guestFixStaticNotPutBack(vm, report, state)
 		}
 		message := ""
 		if err != nil {
@@ -354,6 +567,7 @@ func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again 
 		if state == guestFixDone || state == guestFixWarning {
 			a.markSourceAfterFixup(vm.Name)
 		}
+		a.cxRunAfter(vm.Name, hyperVID, state)
 		if delay, ok := guestFixActivationCheckAfter(report, state); ok {
 			go a.checkActivationLater(vm, hyperVID, host, status.Finished, delay)
 		}

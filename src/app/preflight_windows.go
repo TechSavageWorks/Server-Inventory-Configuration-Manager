@@ -110,6 +110,7 @@ func (a *application) applySavedPreflight(inventory *vmInventory) {
 		return
 	}
 	applyPreflightResults(inventory, a.loadPreflightStore(inventory.Server), time.Now())
+	a.applySavedRoleScans(inventory)
 }
 
 // handlePreflight runs the checks (/run), stops between servers (/stop) or
@@ -187,7 +188,7 @@ func (a *application) handlePreflight(response http.ResponseWriter, request *htt
 		}
 		inventory := a.vmware.inventory
 		if inventory == nil {
-			fail(http.StatusBadRequest, "Read or open an inventory first.")
+			fail(http.StatusBadRequest, "Read vCenter, ESXi or a Hyper-V host in Discovery first.")
 			return
 		}
 		byID := map[string]vmMachine{}
@@ -199,7 +200,7 @@ func (a *application) handlePreflight(response http.ResponseWriter, request *htt
 		for _, item := range input.Items {
 			vm, ok := byID[item.ID]
 			if !ok {
-				fail(http.StatusBadRequest, "A VM is no longer in the inventory open now. Refresh and try again.")
+				fail(http.StatusBadRequest, "A VM was not found in the server shown in Discovery. Read the server again, then try again.")
 				return
 			}
 			if seen[item.ID] {
@@ -217,7 +218,7 @@ func (a *application) handlePreflight(response http.ResponseWriter, request *htt
 					computer = preflightComputerFor(vm)
 				}
 				if !validPreflightComputer(computer) {
-					fail(http.StatusBadRequest, "Type the computer name or IP address of "+vm.Name+": its DNS name is not known.")
+					fail(http.StatusBadRequest, "Type the DNS name of "+vm.Name+": its name is not known, and reaching a server by its address signs in with NTLM, which endpoint protection reports.")
 					return
 				}
 			case "direct":
@@ -281,6 +282,7 @@ func (a *application) runPreflight(items []preflightItemState, checks []string, 
 			check.Facts = facts
 		}
 		check.Summary = preflightFacts(check)
+		a.noteRoleScan(server, item.ID, "", vmRoleScanFrom(item.Computer, item.Via, facts, err, time.Now()))
 		saved[item.ID] = check
 		summary, state := preflightItemSummary(check), "done"
 		if check.Error != "" {
@@ -396,11 +398,11 @@ func (a *application) runPreflightScript(item preflightItemState, checks []strin
 		return nil, err
 	}
 	resultPath := filepath.Join(directory, "Result.json")
-	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Transport", item.Via, "-ResultPath", resultPath, "-Checks", strings.Join(checks, ",")}
+	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Transport", item.Via, "-ResultPath", resultPath, "-Checks", strings.Join(preflightWithRoles(checks), ",")}
 	if item.Via == "direct" {
 		arguments = append(arguments, "-VMName", item.Computer)
 	} else {
-		arguments = append(arguments, "-ComputerName", item.Computer)
+		arguments = append(arguments, "-ComputerName", kerberosName(item.Computer))
 	}
 	arguments = append(arguments, "-CredentialFromInput")
 	command := exec.Command(a.powerShellPath, arguments...)

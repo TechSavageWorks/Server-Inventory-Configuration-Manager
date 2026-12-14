@@ -578,6 +578,8 @@ type replTrackedVolume struct {
 	track     replVolumeTrack
 	bitmap    []byte
 	locations []uint64      // where each MFT record's data lies (replMFTLocation)
+	hashes    []uint64      // each MFT record's hash (lighter rounds, rule 267)
+	raw       []byte        // the bitmap as the volume holds it, shadow storage included
 	tracked   []vmCopyRange // disk ranges tracking chose, for a check round
 	check     bool
 	disabled  string
@@ -598,6 +600,10 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 	opened.Ranges, opened.Used = map[string][]vmCopyRange{}, nil
 	volumes := []*replTrackedVolume{}
 	now := time.Now()
+	// The first durable checkpoint keeps a new tracking base. Short
+	// incremental rounds that finish normally need no extra location files.
+	opened.Passes = make(map[string]*replPassWriter)
+	var carried = map[string]bool{}
 	for _, number := range numbers {
 		id := strconv.Itoa(number)
 		source, _ := set.Sources[number].(*vmCompositeSource)
@@ -606,6 +612,18 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 		}
 		handled, changed := []vmCopyRange{}, []vmCopyRange{}
 		full := false // read the whole disk: a check or a volume without tracking
+		var pass *replPassRecord
+		if store != nil {
+			pass = store.LoadPass(id)
+		}
+		resume := pass.valid(source.Size())
+		if pass != nil && !resume {
+			full = true
+			log(fmt.Sprintf("Disk %s: the old checkpoint cannot be verified. Comparing the whole disk.", id))
+		}
+		resumeWhy := ""  // why a resume could not follow the pass's base
+		passable := true // every volume can be a pass's base
+		diskVolumes := []*replTrackedVolume{}
 		for _, info := range set.Volumes[number] {
 			device := set.Shadows[info.Name]
 			key := replVolumeKey(info.Name)
@@ -619,7 +637,8 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			shadow, err := replOpenVolume(device)
 			if err != nil {
 				log(fmt.Sprintf("%s: reading it in full (%v).", volume.label, err))
-				full = true
+				full, passable = true, false
+				resumeWhy = err.Error()
 				continue
 			}
 			clusterSize, clusters, err := replNTFSGeometry(shadow)
@@ -633,13 +652,26 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			}
 			if err != nil {
 				log(fmt.Sprintf("%s: reading it in full (%v).", volume.label, err))
-				full = true
+				full, passable = true, false
+				resumeWhy = err.Error()
 				continue
 			}
 			volume.track = replVolumeTrack{ClusterSize: clusterSize, Clusters: clusters}
 			mark, haveMark := marks[info.Name]
 			volume.mark = mark
+			if !haveMark {
+				passable = false
+			}
 			previous, known := state.Volumes[key]
+			// A resumed pass reads what changed since the pass began, so
+			// it compares with the base the pass kept, not the last round.
+			trackKey := key
+			if resume {
+				disabled := previous.Disabled
+				previous, known = pass.Volumes[key]
+				previous.Disabled = disabled
+				trackKey = replPassKey(key)
+			}
 			reason := ""
 			switch {
 			case store == nil:
@@ -648,6 +680,8 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				reason = "the volume has no change journal"
 			case !known:
 				reason = "first round"
+			case resume && (pass.Layout[key].Start != info.Start || pass.Layout[key].Length != info.Length):
+				reason = "a partition moved or changed size"
 			case previous.Disabled != "":
 				reason = "tracking was turned off: " + previous.Disabled
 				volume.disabled = previous.Disabled
@@ -658,15 +692,17 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			// changing (the journal and bitmap miss such moves).
 			var prevLocations []uint64
 			if reason == "" {
-				if prevLocations, err = store.LoadLocations(key); err != nil {
+				if prevLocations, err = store.LoadLocations(trackKey); err != nil {
 					reason, prevLocations = "no record yet of where each file lies", nil
 				}
 			}
-			var locations []uint64
+			var locations, hashes []uint64
 			var scan replMFTScan
+			var mftRuns []replRun
+			var recordSize int64
 			err = nil
 			if store != nil && volume.disabled == "" {
-				locations, scan, err = replScanLocations(ctx, device, prevLocations)
+				locations, scan, hashes, mftRuns, recordSize, err = replScanRecords(ctx, device, prevLocations)
 			}
 			if err != nil {
 				if ctx.Err() != nil {
@@ -675,8 +711,9 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				if reason == "" {
 					reason = "reading where files lie: " + err.Error()
 				}
+				passable = false
 			} else {
-				volume.locations = locations
+				volume.locations, volume.hashes, volume.raw = locations, hashes, bitmap
 				// Shadow copy storage reads as free space: each round's
 				// reuses the last one's clusters unseen, and it means
 				// nothing on the copy.
@@ -686,7 +723,8 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				return &vmFreeZeroReader{Reader: r, Bitmap: bitmap, ClusterSize: clusterSize, Clusters: clusters}
 			}) {
 				log(fmt.Sprintf("%s: reading it in full (its shadow copy is not laid over the disk).", volume.label))
-				full = true
+				full, passable = true, false
+				resumeWhy = "its shadow copy is not laid over the disk"
 				continue
 			}
 			inUse := replRangeBytes(replVolumeToDisk(info.Start, clusterSize, replAllocatedRuns(bitmap, clusters)))
@@ -694,9 +732,11 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			handled = append(handled, vmCopyRange{Start: info.Start, Length: info.Length})
 			var tracked []vmCopyRange
 			if reason == "" {
-				prevBitmap, err := store.LoadBitmap(key, len(bitmap))
+				prevBitmap, err := store.LoadBitmap(trackKey, len(bitmap))
 				if err != nil {
 					reason = err.Error()
+				} else if resume && pass.Layout[key].Digest != replVolumeProof(prevBitmap, prevLocations) {
+					reason = "the saved tracking files changed"
 				} else if live, err := replOpenVolume(strings.TrimSuffix(info.Name, `\`)); err != nil {
 					reason = err.Error()
 				} else {
@@ -706,9 +746,32 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 						reason = err.Error()
 					} else {
 						runs = append(runs, scan.Moved...)
+						if !resume && volume.hashes != nil {
+							// Lighter rounds (rule 267): only what changed in
+							// $MFT, $Bitmap and the journal; without the last
+							// round's record they are read whole, as before.
+							if prevHashes, prevRaw, loadErr := store.LoadRecords(key, len(volume.raw)); loadErr == nil {
+								if light, saved, lightErr := replLightenRuns(device+`\`, clusterSize, runs, mftRuns, recordSize, prevHashes, volume.hashes, prevRaw, volume.raw, previous.Mark); lightErr == nil {
+									runs = light
+									if saved > 0 {
+										log(fmt.Sprintf("%s: %s of NTFS system files not read again (unchanged).", volume.label, vmFormatBytes(saved)))
+									}
+								} else {
+									log(fmt.Sprintf("%s: reading the NTFS system files whole (%v).", volume.label, lightErr))
+								}
+							}
+						}
 						tracked = append(replVolumeToDisk(info.Start, clusterSize, runs), vmCopyRange{Start: info.Start + info.Length - replTrackTail, Length: replTrackTail})
-						volume.track.LastCheck = previous.LastCheck
-						if now.Sub(previous.LastCheck) >= replTrackCheckEvery {
+						volume.track.LastCheck = state.Volumes[key].LastCheck
+						if resume {
+							// A partial pass cannot discharge a periodic full check.
+							// Keep LastCheck until the next full comparison.
+							if pass.Incremental {
+								changed = append(changed, tracked...)
+							} else {
+								changed = append(changed, replResumeRanges(info.Start, info.Length, pass.Offset, tracked)...)
+							}
+						} else if now.Sub(volume.track.LastCheck) >= replTrackCheckEvery {
 							volume.check, volume.tracked = true, tracked
 							full = true
 							log(fmt.Sprintf("%s: reading all %s in use to check change tracking.", volume.label, vmFormatBytes(inUse)))
@@ -724,16 +787,60 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 					return ctx.Err()
 				}
 				volume.check, full = true, true // a full pass: a fresh starting point
-				log(fmt.Sprintf("%s: reading all %s in use (%s).", volume.label, vmFormatBytes(inUse), reason))
+				if resume && resumeWhy == "" {
+					resumeWhy = reason
+				}
+				if !resume {
+					log(fmt.Sprintf("%s: reading all %s in use (%s).", volume.label, vmFormatBytes(inUse), reason))
+				}
 			}
 			volumes = append(volumes, volume)
+			diskVolumes = append(diskVolumes, volume)
+		}
+		if resume && !full {
+			if pass.Volumes != nil {
+				for key := range pass.Volumes {
+					found := false
+					for _, volume := range diskVolumes {
+						found = found || volume.key == key
+					}
+					if !found {
+						full, resumeWhy = true, "a volume of the pass is gone"
+					}
+				}
+			}
+		}
+		if resume && !full {
+			if pass.Incremental {
+				changed = append(changed, pass.pending()...)
+			}
+			opened.Ranges[id] = replMergeRanges(append(changed, replOutside(source.Size(), handled)...))
+			pass.Rounds++
+			carried[id] = true
+			opened.Passes[id] = &replPassWriter{pass: pass, store: store, log: log}
+			continue
 		}
 		if full {
 			opened.Ranges[id] = nil
+			if resume {
+				log(fmt.Sprintf("Disk %s: cannot resume at %s (%s). Comparing the whole disk.", id, vmFormatBytes(pass.Offset), resumeWhy))
+			}
 		} else {
 			opened.Ranges[id] = replMergeRanges(append(changed, replOutside(source.Size(), handled)...))
 		}
+		if store != nil {
+			if pass != nil {
+				store.RemovePass(id)
+			}
+			if passable && len(diskVolumes) > 0 {
+				w := replNewPass(store, id, now, diskVolumes, opened.Ranges[id], !full, source.Size(), log)
+				if w != nil {
+					opened.Passes[id] = w
+				}
+			}
+		}
 	}
+	opened.ResumeDisks = carried
 	opened.Commit = func(results map[string]*vmCopyResult) error {
 		if store == nil {
 			return nil
@@ -779,14 +886,62 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				if err := store.RemoveLocations(volume.key); err != nil {
 					return err
 				}
+				if err := store.RemoveRecords(volume.key); err != nil {
+					return err
+				}
 			} else if err := store.SaveLocations(volume.key, volume.locations); err != nil {
+				return err
+			} else if err := store.SaveRecords(volume.key, volume.hashes, volume.raw); err != nil {
 				return err
 			}
 			state.Volumes[volume.key] = track
 		}
-		return store.Save(state)
+		if err := store.Save(state); err != nil {
+			return err
+		}
+		for disk := range opened.Passes {
+			store.RemovePass(disk)
+		}
+		return nil
 	}
 	return nil
+}
+
+// Keep the same source snapshot and outstanding work until all receivers
+// have committed. No extra disk I/O is needed for a short successful round.
+func replNewPass(store *replTrackStore, disk string, now time.Time, volumes []*replTrackedVolume, owed []vmCopyRange, incremental bool, size int64, log func(string)) *replPassWriter {
+	record := &replPassRecord{Disk: disk, Started: now.UTC(), Volumes: map[string]replVolumeTrack{}, Layout: map[string]replPassVolume{}, Incremental: incremental}
+	for _, r := range owed {
+		if r.Start < 0 || r.Start >= size || r.Length <= 0 {
+			continue
+		}
+		if r.Length > size-r.Start {
+			r.Length = size - r.Start
+		}
+		record.Owed = append(record.Owed, r)
+	}
+	for _, v := range volumes {
+		if v.bitmap == nil || v.locations == nil || !replPassVolumeKey.MatchString(v.key) {
+			return nil
+		}
+		record.Volumes[v.key] = replVolumeTrack{JournalID: v.mark.ID, Mark: v.mark.Next, ClusterSize: v.track.ClusterSize, Clusters: v.track.Clusters}
+		record.Layout[v.key] = replPassVolume{Start: v.start, Length: v.length}
+	}
+	return &replPassWriter{pass: record, store: store, log: log, prepare: func() error {
+		for _, v := range volumes {
+			key := replPassKey(v.key)
+			if err := store.SaveBitmap(key, v.bitmap); err != nil {
+				return err
+			}
+			if err := store.SaveLocations(key, v.locations); err != nil {
+				return err
+			}
+			layout := record.Layout[v.key]
+			layout.Digest = replVolumeProof(v.bitmap, v.locations)
+			record.Layout[v.key] = layout
+		}
+		return nil
+	}}
 }
 
 // vmSkipFreeSpace shows the free clusters of each simple NTFS volume of the

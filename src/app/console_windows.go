@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -125,7 +126,7 @@ func (a *application) handleConsoleOpen(response http.ResponseWriter, request *h
 	switch target.Platform {
 	case "vmware":
 		a.mu.Lock()
-		options := vmConnectOptions{Server: a.vmware.server, User: a.vmware.account, Password: a.vmware.password, Thumbprint: a.vmware.thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion}
+		options := a.vmware.vsphereOptionsForVM(target.ID)
 		a.mu.Unlock()
 		if options.Server == "" || options.Password == "" {
 			writeJSON(response, http.StatusOK, map[string]any{"ok": false, "error": "Sign in to vCenter or ESXi in Discovery first; the console uses that sign-in.", "needSignIn": "vmware"})
@@ -155,11 +156,7 @@ func (a *application) handleConsoleOpen(response http.ResponseWriter, request *h
 			backend = rfb
 		}
 	case "hyperv":
-		var hv *consoleHyperVBackend
-		hv, caps, where, err = a.consoleOpenHyperV(target, frame)
-		if hv != nil {
-			backend = hv
-		}
+		backend, caps, where, err = a.consoleOpenHyperV(target, frame)
 	}
 	if err != nil {
 		var certificate *vmCertificateError
@@ -177,6 +174,9 @@ func (a *application) handleConsoleOpen(response http.ResponseWriter, request *h
 	}
 	if rfb != nil {
 		rfb.bind(s)
+	}
+	if live, ok := backend.(*consoleHVRDPBackend); ok {
+		live.bind(s)
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "session": s.view()})
 }
@@ -300,7 +300,7 @@ func (a *application) consoleStartHyperV(host, vmID, mode, user, password string
 	}
 	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-VMId", vmID, "-Mode", mode}
 	if host != "" {
-		arguments = append(arguments, "-ComputerName", host)
+		arguments = append(arguments, "-ComputerName", kerberosName(host))
 	}
 	first := map[string]string{}
 	for k, v := range extra {
@@ -335,10 +335,87 @@ func (a *application) consoleStartHyperV(host, vmID, mode, user, password string
 	return &consoleHVProcess{command: command, stdin: stdin, out: bufio.NewReaderSize(stdout, 1<<20)}, nil
 }
 
-func (a *application) consoleOpenHyperV(target consoleTarget, frame *consoleFrame) (*consoleHyperVBackend, consoleCaps, string, error) {
-	if !consoleGUIDPattern(strings.Trim(target.ID, "{}")) {
+// consoleHVOwners remembers, by VM ID, the node a clustered VM was last
+// found on, so the next console starts there.
+var consoleHVOwners sync.Map
+
+// consoleOpenHyperV opens the console on the host that runs the VM. A
+// clustered VM may have moved to another node since it was read: when the
+// host has no VM with that ID, the cluster is asked which node owns it and
+// that node, then each other Up node, is tried (read only).
+func (a *application) consoleOpenHyperV(target consoleTarget, frame *consoleFrame) (consoleBackend, consoleCaps, string, error) {
+	id := strings.ToLower(strings.Trim(target.ID, "{}"))
+	if !consoleGUIDPattern(id) {
 		return nil, consoleCaps{}, "", errors.New("the Hyper-V VM ID is not a GUID")
 	}
+	first := target.Host
+	if seen, ok := consoleHVOwners.Load(id); ok {
+		first = seen.(string)
+	}
+	tried := []string{}
+	try := func(host string) (consoleBackend, consoleCaps, string, error) {
+		tried = append(tried, firstNonEmpty(host, a.computerName))
+		next := target
+		next.Host = host
+		backend, caps, where, err := a.consoleOpenHyperVOn(next, frame)
+		if err == nil && !consoleSameHost(host, target.Host) {
+			consoleHVOwners.Store(id, host)
+			where += " (" + firstNonEmpty(target.Name, "the VM") + " runs there now)"
+		}
+		return backend, caps, where, err
+	}
+	backend, caps, where, err := try(first)
+	if err == nil || !consoleVMNotOnHost(err) {
+		return backend, caps, where, err
+	}
+	if !consoleSameHost(first, target.Host) {
+		consoleHVOwners.Delete(id)
+		if backend, caps, where, err = try(target.Host); err == nil || !consoleVMNotOnHost(err) {
+			return backend, caps, where, err
+		}
+	}
+	owner := a.consoleLocateVM(id)
+	nodes := append([]hvRemoteNode{}, a.localCluster().Nodes...)
+	a.mu.Lock()
+	if info := a.hvRemote.info; info != nil {
+		nodes = append(nodes, info.Nodes...)
+	}
+	a.mu.Unlock()
+	for _, host := range consoleOwnerCandidates(tried, owner, nodes) {
+		backend, caps, where, next := try(host)
+		if next == nil {
+			return backend, caps, where, nil
+		}
+		if !consoleVMNotOnHost(next) {
+			err = next
+		}
+	}
+	if consoleVMNotOnHost(err) {
+		name := firstNonEmpty(target.Name, "This VM")
+		return nil, consoleCaps{}, "", fmt.Errorf("%s is not on %s or any other node of its cluster this computer can reach. Read its Hyper-V host again in Discovery, then open the console again", name, firstNonEmpty(target.Host, "this Hyper-V host"))
+	}
+	return nil, consoleCaps{}, "", err
+}
+
+// consoleLocateVM asks this computer's failover cluster which node owns the
+// VM (read only). It answers "" when this computer is not a Hyper-V host or
+// the cluster does not know the VM, and this computer's name when it runs it.
+func (a *application) consoleLocateVM(id string) string {
+	if !vmHyperVHere() {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	lines, _ := a.runHostScript(ctx, "", guestFixLocateScript(id))
+	node, here := consoleOwnerFromLocate(lines)
+	if here {
+		return a.computerName
+	}
+	return node
+}
+
+// consoleOpenHyperVOn opens the console on target.Host only.
+func (a *application) consoleOpenHyperVOn(target consoleTarget, frame *consoleFrame) (consoleBackend, consoleCaps, string, error) {
 	user, password, local := a.consoleHyperVAccount(target.Host)
 	host := target.Host
 	if local {
@@ -351,6 +428,17 @@ func (a *application) consoleOpenHyperV(target consoleTarget, frame *consoleFram
 	backend, info, err := newConsoleHyperVBackend(process, frame)
 	if err != nil {
 		return nil, consoleCaps{}, "", err
+	}
+	where := "Hyper-V host " + firstNonEmpty(info.Host, host, "this computer")
+	if local {
+		where = "this Hyper-V host"
+	}
+	// The host's own console connection streams the screen at full
+	// resolution; the WMI helper above only read the VM's details for it.
+	live, liveErr := a.consoleOpenHyperVLive(target, host, user, password, frame)
+	if liveErr == nil {
+		backend.Close()
+		return live, consoleHVRDPCaps(info, local), where, nil
 	}
 	// A second helper with its own connection carries keys and the pointer,
 	// so input never waits behind a picture. Without it the console still
@@ -379,11 +467,47 @@ func (a *application) consoleOpenHyperV(target consoleTarget, frame *consoleFram
 		return more, nil
 	})
 	// A Hyper-V VM ID is a GUID, so it cannot point at another VM.
-	where := "Hyper-V host " + firstNonEmpty(info.Host, host, "this computer")
-	if local {
-		where = "this Hyper-V host"
+	caps := consoleHyperVCaps(info, local)
+	caps.Fallback = consoleHVSnapshotNote(liveErr)
+	return backend, caps, where, nil
+}
+
+// consoleOpenHyperVLive opens the host's console connection (TCP 2179) for
+// the VM, signed in with SSPI as this Windows account or the connected
+// remote host's account.
+func (a *application) consoleOpenHyperVLive(target consoleTarget, host, user, password string, frame *consoleFrame) (consoleBackend, error) {
+	name := host
+	if name == "" {
+		name = os.Getenv("COMPUTERNAME")
 	}
-	return backend, consoleHyperVCaps(info, local), where, nil
+	address := host
+	if address == "" {
+		address = "localhost"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cfg := rdpConfig{
+		Address: net.JoinHostPort(address, "2179"),
+		Blob:    strings.Trim(target.ID, "{}"),
+		SPN:     "Microsoft Virtual Console Service/" + name,
+		NewAuth: func(spn string) (rdpAuth, error) { return newRDPSSPIAuth(spn, user, password) },
+	}
+	// Windows' own TLS first, as Virtual Machine Connection does; Go's TLS
+	// only if Windows' TLS could not start.
+	cfg.Secure = rdpSchannelTLS
+	client, err := rdpConnect(ctx, cfg, frame)
+	if err != nil && rdpTLSFailed(err) && ctx.Err() == nil {
+		cfg.Secure = nil
+		var second error
+		if client, second = rdpConnect(ctx, cfg, frame); second != nil {
+			return nil, fmt.Errorf("%v; then %v", err, second)
+		}
+		err = nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return newConsoleHVRDPBackend(client), nil
 }
 
 // handleConsoleFile copies one file into or out of the VM in the background.
@@ -421,7 +545,7 @@ func (a *application) handleConsoleFile(response http.ResponseWriter, request *h
 	s.mu.Unlock()
 	s.poke()
 	a.mu.Lock()
-	options := vmConnectOptions{Server: a.vmware.server, User: a.vmware.account, Password: a.vmware.password, Thumbprint: a.vmware.thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion}
+	options := a.vmware.vsphereOptionsForVM(s.Target.ID)
 	connection := a.vmware.target.connection
 	a.mu.Unlock()
 	go func() {
@@ -527,6 +651,13 @@ func (a *application) handleConsoleNative(response http.ResponseWriter, request 
 	if host == "" {
 		host = os.Getenv("COMPUTERNAME")
 	}
+	// A clustered VM may run on another node than the one recorded; the
+	// cluster says which (read only), and the native window opens there.
+	if input.Target.Platform == "hyperv" && (input.Kind == "vmconnect" || input.Kind == "enhanced") {
+		if owner := a.consoleLocateVM(strings.ToLower(strings.Trim(input.Target.ID, "{}"))); owner != "" {
+			host = owner
+		}
+	}
 	var err error
 	note := ""
 	switch input.Kind {
@@ -604,7 +735,7 @@ func (a *application) handleConsoleNative(response http.ResponseWriter, request 
 			key.Close()
 		}
 		a.mu.Lock()
-		options := vmConnectOptions{Server: a.vmware.server, User: a.vmware.account, Password: a.vmware.password, Thumbprint: a.vmware.thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion}
+		options := a.vmware.vsphereOptionsForVM(input.Target.ID)
 		a.mu.Unlock()
 		if options.Password == "" {
 			err = errors.New("sign in to vCenter or ESXi in Discovery first")

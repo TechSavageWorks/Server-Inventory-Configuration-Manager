@@ -25,7 +25,12 @@ import (
 	"time"
 )
 
-type replLinuxPlatform struct{}
+// replLinuxPlatform reads this computer's disks. TrackDir, when set, keeps
+// change tracking state per job (repl_lvm_track.go); empty reads every
+// logical volume in full each round.
+type replLinuxPlatform struct {
+	TrackDir string
+}
 
 func (replLinuxPlatform) Name() string { return "Linux" }
 
@@ -49,6 +54,9 @@ type replLinuxDisk struct {
 	Device     string
 	Size       int64
 	Model      string
+	Serial     string
+	Removable  bool
+	Bus        string
 	Partitions []replLinuxPartition
 }
 
@@ -62,6 +70,14 @@ func replLinuxReadDisk(name string) (replLinuxDisk, error) {
 		return replLinuxDisk{}, fmt.Errorf("disk %s not found", name)
 	}
 	disk := replLinuxDisk{Name: name, Device: replSysRead(filepath.Join(base, "dev")), Size: sectors * 512, Model: replSysRead(filepath.Join(base, "device", "model"))}
+	disk.Serial = replSysRead(filepath.Join(base, "device", "serial"))
+	if disk.Serial == "" {
+		disk.Serial = replSysRead(filepath.Join(base, "device", "wwid"))
+	}
+	if target, err := filepath.EvalSymlinks(base); err == nil {
+		disk.Bus = replLinuxBus(target)
+	}
+	disk.Removable = replSysRead(filepath.Join(base, "removable")) == "1" || replRemovableBus(disk.Bus)
 	entries, _ := os.ReadDir(base)
 	for _, entry := range entries {
 		dir := filepath.Join(base, entry.Name())
@@ -167,6 +183,9 @@ func replLinuxLVs() ([]replLinuxLV, error) {
 	list := []replLinuxLV{}
 	for _, row := range rows {
 		attr := row["lv_attr"]
+		if replLVMOurs(row["lv_name"]) {
+			continue // this agent's own snapshots
+		}
 		if len(attr) < 5 || attr[4] != 'a' {
 			continue // not active
 		}
@@ -234,7 +253,7 @@ func (replLinuxPlatform) ListDisks() ([]replDiskInfo, error) {
 		if err != nil {
 			continue
 		}
-		info := replDiskInfo{ID: name, Size: disk.Size, Model: disk.Model}
+		info := replDiskInfo{ID: name, Size: disk.Size, Model: disk.Model, Serial: disk.Serial, Removable: disk.Removable, Bus: disk.Bus}
 		single := map[string]replLinuxDisk{name: disk}
 		for _, partition := range disk.Partitions {
 			volume := replVolumeInfo{Name: "/dev/" + partition.Name, Length: partition.Size, Kind: "simple"}
@@ -279,7 +298,7 @@ type replFuncCloser func() error
 
 func (f replFuncCloser) Close() error { return f() }
 
-func (replLinuxPlatform) OpenDisks(ctx context.Context, job string, sources []string, allowLive bool, log func(string)) (*replOpenedDisks, error) {
+func (p replLinuxPlatform) OpenDisks(ctx context.Context, job string, sources []string, allowLive bool, log func(string)) (*replOpenedDisks, error) {
 	if !replJobIDPattern.MatchString(job) {
 		return nil, fmt.Errorf("%q is not a job ID", job)
 	}
@@ -305,6 +324,9 @@ func (replLinuxPlatform) OpenDisks(ctx context.Context, job string, sources []st
 	}
 	overlays := map[string][]vmOverlay{}
 	covered := map[string]bool{} // partitions (major:minor) read from a snapshot or LVM
+	var tracker *replLinuxTracker
+	handled := map[string][]vmCopyRange{}  // disk ranges of logical volumes
+	lvRanges := map[string][]vmCopyRange{} // of those, what this round reads
 	notes := map[string][]string{}
 	if replHaveLVM() {
 		// Snapshots left by a round that was cut off.
@@ -321,6 +343,10 @@ func (replLinuxPlatform) OpenDisks(ctx context.Context, job string, sources []st
 		if err != nil {
 			return fail(err)
 		}
+		tracker = newReplLinuxTracker(p.TrackDir, job, log)
+		if tracker != nil {
+			tracker.prepare(lvs)
+		}
 		// Physical volumes: their metadata areas are read now, before
 		// any snapshot is added to the metadata.
 		out, err := replExec("pvs", "--reportformat", "json", "--units", "b", "--nosuffix", "-o", "pv_name,vg_name,pe_start,pv_size,vg_extent_size,pv_pe_count")
@@ -331,23 +357,31 @@ func (replLinuxPlatform) OpenDisks(ctx context.Context, job string, sources []st
 		if err != nil {
 			return fail(err)
 		}
-		for _, row := range rows {
+		type pvRead struct {
+			row          map[string]string
+			disk, device string
+			at           int64
+			areas        []replPVArea
+		}
+		readPV := func(row map[string]string) (pvRead, bool, error) {
 			device := replSysRead(filepath.Join("/sys/class/block", filepath.Base(row["pv_name"]), "dev"))
 			disk, at, ok := replLinuxLocate(disks, device, 0)
 			if !ok {
-				continue
+				return pvRead{}, false, nil
 			}
 			peStart, err1 := replLVMBytes(row["pe_start"])
 			pvSize, err2 := replLVMBytes(row["pv_size"])
 			extent, err3 := replLVMBytes(row["vg_extent_size"])
 			count, err4 := strconv.ParseInt(strings.TrimSpace(row["pv_pe_count"]), 10, 64)
 			if err := errors.Join(err1, err2, err3, err4); err != nil {
-				return fail(err)
+				return pvRead{}, false, err
 			}
 			pv, err := os.Open(row["pv_name"])
 			if err != nil {
-				return fail(err)
+				return pvRead{}, false, err
 			}
+			defer pv.Close()
+			read := pvRead{row: row, disk: disk, device: device, at: at}
 			for _, area := range []vmCopyRange{{Start: 0, Length: peStart}, {Start: peStart + count*extent, Length: pvSize - peStart - count*extent}} {
 				area.Length = area.Length / 512 * 512
 				if area.Length <= 0 {
@@ -355,13 +389,53 @@ func (replLinuxPlatform) OpenDisks(ctx context.Context, job string, sources []st
 				}
 				data := make([]byte, area.Length)
 				if _, err := pv.ReadAt(data, area.Start); err != nil {
-					pv.Close()
-					return fail(fmt.Errorf("reading the LVM metadata of %s: %w", row["pv_name"], err))
+					return pvRead{}, false, fmt.Errorf("reading the LVM metadata of %s: %w", row["pv_name"], err)
 				}
-				overlays[disk] = append(overlays[disk], vmOverlay{Start: at + area.Start, Length: area.Length, Reader: bytes.NewReader(data), Name: row["pv_name"] + " LVM metadata"})
+				read.areas = append(read.areas, replPVArea{Start: area.Start, Data: data})
 			}
-			pv.Close()
-			covered[device] = true
+			return read, true, nil
+		}
+		reads := []pvRead{}
+		for _, row := range rows {
+			read, ok, err := readPV(row)
+			if err != nil {
+				return fail(err)
+			}
+			if ok {
+				reads = append(reads, read)
+			}
+		}
+		if tracker != nil {
+			// The copied metadata must not name the tracking snapshots.
+			// A volume group whose metadata cannot be rewritten loses its
+			// snapshots first and is read again without them.
+			for i := range reads {
+				vg := reads[i].row["vg_name"]
+				bases := tracker.basesOf(vg)
+				if len(bases) == 0 {
+					continue
+				}
+				if err := replLVMRemoveFromMetadata(reads[i].areas, bases); err != nil {
+					tracker.dropVG(vg, err.Error())
+					for j := range reads {
+						if reads[j].row["vg_name"] != vg {
+							continue
+						}
+						again, _, err := readPV(reads[j].row)
+						if err != nil {
+							return fail(err)
+						}
+						reads[j] = again
+					}
+				}
+			}
+			tracker.save()
+		}
+		for _, read := range reads {
+			for _, area := range read.areas {
+				overlays[read.disk] = append(overlays[read.disk], vmOverlay{Start: read.at + area.Start, Length: int64(len(area.Data)), Reader: bytes.NewReader(area.Data), Name: read.row["pv_name"] + " LVM metadata"})
+			}
+			covered[read.device] = true
 		}
 		index := 0
 		for _, lv := range lvs {
@@ -403,10 +477,23 @@ func (replLinuxPlatform) OpenDisks(ctx context.Context, job string, sources []st
 				size = 512 << 20
 			}
 			free, _ := replExec("vgs", "--noheadings", "--units", "b", "--nosuffix", "-o", "vg_free", lv.VG)
-			if available, err := replLVMBytes(free); err == nil && available < size {
+			available, freeErr := replLVMBytes(free)
+			if freeErr == nil && available < 64<<20 && tracker != nil && tracker.freeVG(lv.VG) {
+				// The kept bases hold the space this round needs: drop them
+				// (their volumes are read in full) rather than fail.
+				free, _ = replExec("vgs", "--noheadings", "--units", "b", "--nosuffix", "-o", "vg_free", lv.VG)
+				available, freeErr = replLVMBytes(free)
+			}
+			if freeErr == nil && tracker != nil {
+				// This round's snapshot is kept as the next base, so leave
+				// the next round as much room as it takes now.
+				available /= 2
+			}
+			if freeErr == nil && available < size {
 				size = available / (4 << 20) * (4 << 20)
 			}
 			var reader io.ReaderAt
+			var snapshotFile *os.File
 			if size >= 64<<20 {
 				if _, err := replExec("lvcreate", "-s", "-n", name, "-L", strconv.FormatInt(size, 10)+"b", lv.VG+"/"+lv.LV); err == nil {
 					vg := lv.VG
@@ -416,10 +503,28 @@ func (replLinuxPlatform) OpenDisks(ctx context.Context, job string, sources []st
 						return fail(err)
 					}
 					closers = append(closers, replFileCloser{snapshot})
-					reader = snapshot
+					reader, snapshotFile = snapshot, snapshot
 					log(fmt.Sprintf("Snapshot of %s taken (%s for changes during the round).", label, vmFormatBytes(size)))
 				} else {
 					log(fmt.Sprintf("No snapshot of %s: %v", label, err))
+				}
+			}
+			segs := map[string][]replLVMSegment{}
+			for _, segment := range lv.Segments {
+				disk, at, _ := replLinuxLocate(disks, segment.Device, segment.Offset)
+				segs[disk] = append(segs[disk], replLVMSegment{VolumeStart: segment.Start, DiskStart: at, Length: segment.Length})
+			}
+			var chosen map[string][]vmCopyRange
+			if tracker != nil && reader != nil {
+				chosen = tracker.plan(disks, lv, name, snapshotFile, segs)
+			}
+			for disk, list := range segs {
+				whole := replLVMToDisk([]vmCopyRange{{Start: 0, Length: lv.Size}}, list)
+				handled[disk] = append(handled[disk], whole...)
+				if chosen != nil {
+					lvRanges[disk] = append(lvRanges[disk], chosen[disk]...)
+				} else {
+					lvRanges[disk] = append(lvRanges[disk], whole...)
 				}
 			}
 			if reader == nil {
@@ -480,6 +585,17 @@ func (replLinuxPlatform) OpenDisks(ctx context.Context, job string, sources []st
 		}
 		opened.Notes = append(opened.Notes, note)
 	}
+	if tracker != nil {
+		// Each disk reads what lies outside its logical volumes (partition
+		// tables, /boot, LVM metadata) in full, what tracking chose inside
+		// them, and never the tracking snapshots' own stores.
+		opened.Ranges = map[string][]vmCopyRange{}
+		for _, name := range sources {
+			skip := append(append([]vmCopyRange{}, handled[name]...), tracker.ours[name]...)
+			opened.Ranges[name] = replMergeRanges(append(replOutside(disks[name].Size, skip), lvRanges[name]...))
+		}
+		opened.Commit = tracker.commit
+	}
 	// Flush what the kernel holds, so a partition read as it is is as
 	// current as it can be.
 	replExec("sync")
@@ -492,9 +608,46 @@ func sourcesFor(disks map[string]replLinuxDisk, device string) string {
 	return name
 }
 
+// Read loaded systemd units and the relationships that propagate a stop.
+// Pass fixed arguments directly to systemctl. Do not request execution
+// parameters, credentials or environment properties.
+func (replLinuxPlatform) CutoverServices() ([]replServiceInfo, error) {
+	text, err := replExec("systemctl", "show", "--no-pager", "--all", "--property=Id,Names,Description,ActiveState,UnitFileState,CanStop,RefuseManualStop,RequiredBy,BoundBy,ConsistsOf,PropagatesStopTo", "*.service")
+	if err != nil {
+		return nil, err
+	}
+	return replSystemdServices(text), nil
+}
+
+func (p replLinuxPlatform) stopTrackedService(name string, record func() error, log func(string)) (bool, error) {
+	// systemd can propagate a stop. Recheck that no new active dependent
+	// appeared between planning and this step.
+	rows, err := p.CutoverServices()
+	if err != nil {
+		return false, err
+	}
+	remaining, err := replServicePlan(rows, []string{name}, true)
+	if err != nil || len(remaining) == 0 {
+		return false, err
+	}
+	if len(remaining) != 1 || remaining[0] != name {
+		return false, fmt.Errorf("the dependencies of %s changed. Review them before retrying", name)
+	}
+	if err := record(); err != nil {
+		return false, err
+	}
+	err = p.StopServices([]string{name}, log)
+	if err != nil {
+		// A failed command may already have stopped the unit.
+		state, checkErr := replExec("systemctl", "show", "--property=ActiveState", name)
+		return checkErr != nil || strings.TrimSpace(state) != "ActiveState=active", err
+	}
+	return true, nil
+}
+
 func (replLinuxPlatform) StopServices(names []string, log func(string)) error {
 	for _, name := range names {
-		if !replServiceNamePattern.MatchString(name) || strings.ContainsAny(name, " ") {
+		if !replServiceNamePattern.MatchString(name) || strings.ContainsAny(name, " $") || replServiceBlock(name) != "" {
 			return fmt.Errorf("%q is not a service name", name)
 		}
 		if _, err := replExec("systemctl", "stop", name); err != nil {

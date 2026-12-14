@@ -5,7 +5,8 @@ package main
 // The disk receiver as a Windows service (2026-11-26, owner: replication
 // jobs must survive reboots of the target). The operator turns it on in the
 // window on the receiving computer itself ("Keep receiving after a reboot
-// and while this application is closed"); it is never installed remotely.
+// and while this application is closed"), or Replicate servers starts it
+// from the admin computer through PowerShell remoting (rule 200).
 // While the application is open the window's receiver receives as before
 // (pairing approvals, transfers, failover holds); when the application
 // closes while receiving, the service takes over with the same folder,
@@ -86,12 +87,18 @@ func vmSealMachine(plain []byte) ([]byte, error) {
 // vmReceiverServiceStatus says whether the service is installed and running.
 // It asks only for status, so it works without administrator rights.
 func vmReceiverServiceStatus() (installed, running bool) {
+	return vmServiceStatus(vmReceiverServiceName)
+}
+
+// vmServiceStatus says whether a service of this name is installed and
+// running. It only asks for status.
+func vmServiceStatus(service string) (installed, running bool) {
 	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		return false, false
 	}
 	defer windows.CloseServiceHandle(manager)
-	name, _ := windows.UTF16PtrFromString(vmReceiverServiceName)
+	name, _ := windows.UTF16PtrFromString(service)
 	handle, err := windows.OpenService(manager, name, windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return false, false
@@ -218,6 +225,25 @@ func vmSetReceiverServiceAutomatic(automatic bool) error {
 
 // vmStartReceiverService starts the service (the application is closing
 // while receiving) or stops it (the window takes over).
+// vmStartReceiverServiceNoWait asks Windows to start the receiver service
+// and returns once the request is accepted.
+func vmStartReceiverServiceNoWait() error {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(vmReceiverServiceName)
+	if err != nil {
+		return err
+	}
+	defer service.Close()
+	if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return err
+	}
+	return nil
+}
+
 func vmControlReceiverService(start bool) error {
 	manager, err := mgr.Connect()
 	if err != nil {
@@ -288,7 +314,7 @@ func (vmReceiverServiceHandler) Execute(args []string, requests <-chan svc.Chang
 		mu.Lock()
 		defer mu.Unlock()
 		if logFile != nil {
-			fmt.Fprintln(logFile, time.Now().Format("2006-01-02 15:04:05"), text)
+			fmt.Fprintln(logFile, uiLogStamp(time.Now()), text)
 		}
 	}
 	stop, err := vmRunReceiverService(dir, log)
@@ -332,15 +358,17 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 	if err != nil {
 		return nil, fmt.Errorf("its certificate and pairing code could not be read: %w", err)
 	}
+	host := newTargetServiceHost(dir, nil, log)
 	receiverConfig := vmReceiverConfig{Folder: config.Folder, Identity: identity, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(config.Folder)
 		return free
-	}}
+	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(config.Folder) }, TargetHandler: host.Handler()}
 	if config.Discoverable {
 		receiverConfig.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}
 	r, err := startVMReceiverWith(":"+strconv.Itoa(config.Port), receiverConfig, log)
 	if err != nil {
+		host.Stop()
 		return nil, err
 	}
 	var holds []vmReceiverServiceHold
@@ -352,6 +380,7 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 			log("A copy could not be held: " + err.Error())
 		}
 	}
+	host.AttachReceiver(r)
 	if config.Firewall {
 		if err := vmAddReceiverFirewallRule(config.Port, r.discovery != nil); err != nil {
 			log("The firewall port could not be opened: " + err.Error())
@@ -359,6 +388,7 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 	}
 	log(fmt.Sprintf("Receiving on port %d into %s with the same certificate (fingerprint %s) as the application's receiver.", config.Port, config.Folder, vmFingerprint(identity.Thumbprint)))
 	return func() {
+		host.Stop()
 		r.Stop()
 		if config.Firewall {
 			vmRemoveReceiverFirewallRule()
@@ -377,6 +407,8 @@ func runVMReceiverServiceCommand(args []string) int {
 		}
 		fmt.Fprintln(os.Stderr, "The service manager starts --receiver-service. Turn the service on or off in the application's Receive panel.")
 		return 2
+	case "--receiver-service-install":
+		return runVMReceiverServiceInstall(args[1:])
 	case "--receiver-service-uninstall":
 		vmReceiverConsole()
 		if err := vmRemoveReceiverService(); err != nil {

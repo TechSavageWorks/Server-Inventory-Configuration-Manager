@@ -189,7 +189,9 @@ func openVSphereSession(ctx context.Context, options vmConnectOptions, progress 
 		hostName := u.Hostname()
 		soapClient.DefaultTransport().TLSClientConfig = vmTLSConfig(hostName, vmNormalizeThumbprint(options.Thumbprint), &certificateErr)
 	}
-	soapClient.Timeout = 2 * time.Minute
+	// Each call gets its own limit, longer for task waits (vmware_soap_deadline.go).
+	soapClient.Timeout = 0
+	soapClient.Client.Transport = &vmSOAPDeadline{next: soapClient.Client.Transport, call: vmSOAPCallLimit, wait: vmSOAPWaitLimit}
 	soapClient.UserAgent = options.UserAgent
 	progress("Connecting to " + u.Host + ".")
 	client, err := vim25.NewClient(ctx, soapClient)
@@ -384,6 +386,7 @@ func readVSphereDatacenter(ctx context.Context, views *view.Manager, datacenter 
 	}
 	portgroupNames := map[string]string{}
 	seenNetworks := map[string]bool{}
+	distributed := map[string]vmDistributedPortgroup{}
 	for _, portgroup := range portgroups {
 		portgroupNames[portgroup.Config.Key] = portgroup.Name
 		seenNetworks[portgroup.Reference().Value] = true
@@ -394,7 +397,11 @@ func readVSphereDatacenter(ctx context.Context, views *view.Manager, datacenter 
 		if portgroup.Config.DistributedVirtualSwitch != nil {
 			item.Switch = switchNames[portgroup.Config.DistributedVirtualSwitch.Value]
 		}
+		distributed[portgroup.Config.Key] = vmDistributedPortgroup{Name: portgroup.Name, VLAN: item.VLAN, Switch: item.Switch}
 		inventory.Networks = append(inventory.Networks, item)
+	}
+	for index := firstHost; index < len(inventory.Hosts); index++ {
+		vmResolveDistributedVMkernel(inventory.Hosts[index].Details, distributed)
 	}
 	var networks []mo.Network
 	if err := container.Retrieve(ctx, []string{"Network"}, []string{"name", "vm"}, &networks); err != nil {
@@ -582,6 +589,8 @@ func vmFromManagedObject(machine mo.VirtualMachine, datacenter string, hostNames
 		return vm
 	}
 	vm.InstanceUUID = config.InstanceUuid
+	vm.BIOSUUID = config.Uuid
+	vm.BIOSSerial = vmwareSerialFor(config.Uuid, vmExtraConfigValues(config.ExtraConfig))
 	vm.Template = config.Template
 	vm.GuestID = config.GuestId
 	vm.GuestOS = config.GuestFullName
@@ -685,6 +694,9 @@ func vmFromManagedObject(machine mo.VirtualMachine, datacenter string, hostNames
 		case types.BaseVirtualEthernetCard:
 			card := item.GetVirtualEthernetCard()
 			nic := vmNIC{Label: label(base), AdapterType: vmAdapterType(device), MAC: card.MacAddress, ManualMAC: strings.EqualFold(card.AddressType, string(types.VirtualEthernetCardMacTypeManual)), Connected: connected(base), IPAddresses: []string{}}
+			if c := base.Connectable; c != nil && !c.Connected && !c.StartConnected {
+				nic.NotConnecting = true
+			}
 			switch backing := base.Backing.(type) {
 			case *types.VirtualEthernetCardNetworkBackingInfo:
 				nic.Network = backing.DeviceName

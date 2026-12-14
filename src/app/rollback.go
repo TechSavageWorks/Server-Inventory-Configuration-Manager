@@ -23,8 +23,8 @@ package main
 // The cutover never changed the old VM otherwise (the guest is shut down
 // through VMware Tools or the Hyper-V shutdown component, our snapshot or
 // checkpoint is removed, the IP settings, VMware Tools removal and other
-// fix-ups happen only in the new VM, and no VM is renamed or annotated), so
-// it comes back as it was at the cutover. The rules live here, untagged, so
+// fix-ups happen only in the new VM, and the MIGRATED name and note (rule 62)
+// are put back first), so it comes back as it was at the cutover. The rules live here, untagged, so
 // they are tested on any platform through rbOps fakes.
 
 import (
@@ -69,7 +69,8 @@ var rbGUIDPattern = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
 
 // rbSource is the original machine the rollback brings back.
 type rbSource struct {
-	// Kind is vmware, hyperv or agent.
+	// Kind is vmware, hyperv, agent, or proxmox or kvm for a VM moved from
+	// a Proxmox VE or libvirt host (kvmsource.go).
 	Kind string `json:"kind"`
 	// Server is the vCenter or ESXi server (vmware) or the Hyper-V host the
 	// inventory was read from (hyperv).
@@ -143,14 +144,17 @@ type rbRecord struct {
 	RollingHost string `json:"rollingHost,omitempty"`
 	// Media are CD/DVD image files ejected before the copy; they stay
 	// ejected (a missing image would stop the old VM starting).
-	Media    []string  `json:"media,omitempty"`
-	State    string    `json:"state"`
-	Message  string    `json:"message,omitempty"`
-	Steps    []rbStep  `json:"steps,omitempty"`
-	Manual   []string  `json:"manual,omitempty"`
-	Started  time.Time `json:"started,omitempty"`
-	Finished time.Time `json:"finished,omitempty"`
-	LogPath  string    `json:"logPath,omitempty"`
+	Media []string `json:"media,omitempty"`
+	// DNSRecord is the JSON file saved before the cutover actions moved the
+	// VM's DNS records (cutover_actions.go); Roll back puts them back.
+	DNSRecord string    `json:"dnsRecord,omitempty"`
+	State     string    `json:"state"`
+	Message   string    `json:"message,omitempty"`
+	Steps     []rbStep  `json:"steps,omitempty"`
+	Manual    []string  `json:"manual,omitempty"`
+	Started   time.Time `json:"started,omitempty"`
+	Finished  time.Time `json:"finished,omitempty"`
+	LogPath   string    `json:"logPath,omitempty"`
 }
 
 // rbOptions are the operator's choices for one rollback.
@@ -194,6 +198,12 @@ type rbOps interface {
 
 var errRBAgentUnreachable = errors.New("the agent did not answer")
 
+// rbDNSOps puts back the DNS records a cutover's actions moved (optional:
+// operations that do not have it skip the step).
+type rbDNSOps interface {
+	RestoreDNS(ctx context.Context, rec *rbRecord, log func(string)) (int, error)
+}
+
 // rbNewRecord fills a record's ID, state and domain controller check.
 func rbNewRecord(method string, source rbSource, created rbNew, vm *vmMachine) rbRecord {
 	raw := make([]byte, 8)
@@ -234,7 +244,7 @@ const rbDCWarning = "This is a domain controller. Starting the old copy after th
 
 // rbDataWarning is shown before every rollback.
 func rbDataWarning(rec rbRecord, now time.Time) string {
-	return fmt.Sprintf("Anything written on the new %s since the cutover %s (%s ago) is not on the old one. Users' changes, mail, database rows and files saved there since then are left on the new VM's disks and must be copied back by hand.", vmNonEmpty(rec.New.Name, rec.Name), rec.CutoverAt.UTC().Format("2006-01-02 15:04 UTC"), rbAge(now.Sub(rec.CutoverAt)))
+	return fmt.Sprintf("Anything written on the new %s since the cutover %s (%s ago) is not on the old one. Users' changes, mail, database rows and files saved there since then are left on the new VM's disks and must be copied back by hand.", vmNonEmpty(rec.New.Name, rec.Name), uiWhen(rec.CutoverAt), rbAge(now.Sub(rec.CutoverAt)))
 }
 
 func rbAge(d time.Duration) string {
@@ -260,6 +270,8 @@ func rbWindow(rec rbRecord) string {
 		return text
 	case "hyperv":
 		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "the source Hyper-V host") + ", off and unchanged. It ends when the old VM or its disks are deleted, or the host is rebuilt."
+	case vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
+		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "its host") + ", off and unchanged. It ends when the old VM or its disks are deleted, or the host is rebuilt."
 	case "agent":
 		return "Roll back works as long as the source server is kept: it was only stopped (or shut down) at the cutover. It ends when the server is rebuilt, wiped or retired."
 	}
@@ -289,16 +301,19 @@ func rbPlanSteps(rec rbRecord, options rbOptions) []rbStep {
 	}
 	steps = append(steps, rbStep{Key: "stop", Title: stop}, rbStep{Key: "check", Title: "Check the new VM is off before anything else happens, so its addresses are never used twice"})
 	switch rec.Source.Kind {
-	case "vmware", "hyperv":
-		if (rec.Source.Kind == "vmware" || rec.Source.Kind == "hyperv") && rec.Source.NameRecord != "" && (options.Reconnect || options.Start) {
+	case "vmware", "hyperv", vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
+		if (rec.Source.Kind == "vmware" || rec.Source.Kind == "hyperv" || kvmAgentless(rec.Source.Kind)) && rec.Source.NameRecord != "" && (options.Reconnect || options.Start) {
 			steps = append(steps, rbStep{Key: "name", Title: "Rename the old VM back to " + rec.Source.Name + " and take out the note saying it was migrated"})
 		}
-		if rec.Source.Kind == "vmware" && options.Reconnect {
+		if (rec.Source.Kind == "vmware" || kvmAgentless(rec.Source.Kind)) && options.Reconnect {
 			title := "Put the old VM's network adapters back as they were before the cutover"
 			if rec.Source.AdapterRecord == "" {
 				title = "Check the old VM's network adapters (the cutover did not disconnect them)"
 			}
 			steps = append(steps, rbStep{Key: "network", Title: title})
+		}
+		if rec.DNSRecord != "" && options.Start {
+			steps = append(steps, rbStep{Key: "dns", Title: "Put back the DNS records the cutover moved, so the name points at the old address again"})
 		}
 		if options.Start {
 			steps = append(steps, rbStep{Key: "start", Title: "Start the old VM " + rec.Source.Name + " on " + vmNonEmpty(rec.Source.Server, "its host")})
@@ -332,7 +347,7 @@ func rbCheck(rec rbRecord, options rbOptions) string {
 	if rec.New.Kind == "hyperv" && !rbGUIDPattern.MatchString(rec.New.ID) {
 		return "The new VM's ID is not a Hyper-V VM ID."
 	}
-	if (rec.Source.Kind == "vmware" || rec.Source.Kind == "hyperv") && rec.Source.VMID == "" {
+	if (rec.Source.Kind == "vmware" || rec.Source.Kind == "hyperv" || kvmPlatformSource(rec.Source.Kind)) && rec.Source.VMID == "" {
 		return "The old VM's ID was not recorded. Follow the steps to roll back by hand."
 	}
 	return ""
@@ -372,7 +387,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		log(message)
 		return rec
 	}
-	log(fmt.Sprintf("Rolling %s back (cut over %s).", rec.Name, rec.CutoverAt.UTC().Format("2006-01-02 15:04:05 UTC")))
+	log(fmt.Sprintf("Rolling %s back (cut over %s).", rec.Name, uiWhenSec(rec.CutoverAt)))
 	adapters, err := ops.StopNew(ctx, &rec, options.TurnOff, log)
 	if len(adapters) > 0 {
 		rec.New.Adapters = adapters
@@ -399,13 +414,21 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 	if ctx.Err() != nil {
 		return finish(rbStateFailed, "The rollback was stopped after the new VM was turned off. Roll back again to finish.")
 	}
+	dnsFailed := ""
 	switch rec.Source.Kind {
-	case "vmware", "hyperv":
+	case "vmware", "hyperv", vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
 		if index("name") >= 0 {
 			renamed, err := ops.RenameSource(ctx, &rec, log)
 			if err != nil {
 				mark("name", rbStepFailed, "The old VM was not renamed back: "+err.Error()+".")
-				return finish(rbStatePartial, "The new VM is off, but the old VM still has its MIGRATED name. Rename it back to "+rec.Source.Name+" in vSphere or Hyper-V Manager (the record is "+rec.Source.NameRecord+"), then roll back again.")
+				whereName := "in vSphere or Hyper-V Manager"
+				switch rec.Source.Kind {
+				case vmSourceProxmox:
+					whereName = "in the Proxmox VE web interface"
+				case vmSourceKVM:
+					whereName = "with virsh or Virtual Machine Manager"
+				}
+				return finish(rbStatePartial, "The new VM is off, but the old VM still has its MIGRATED name. Rename it back to "+rec.Source.Name+" "+whereName+" (the record is "+rec.Source.NameRecord+"), then roll back again.")
 			}
 			text := "The old VM is called " + rec.Source.Name + " again."
 			if renamed {
@@ -417,13 +440,35 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 			changed, err := ops.ReconnectSource(ctx, &rec, log)
 			if err != nil {
 				mark("network", rbStepFailed, "The old VM's network adapters were not put back: "+err.Error()+".")
-				return finish(rbStatePartial, "The new VM is off, but the old VM was not started because its network could not be put back. Set its adapters to Connect at power on in vSphere (the record is "+vmNonEmpty(rec.Source.AdapterRecord, "not available")+"), then start it.")
+				fixNet := "Set its adapters to Connect at power on in vSphere"
+				switch rec.Source.Kind {
+				case vmSourceProxmox:
+					fixNet = "Bring its network adapters' links up in the Proxmox VE web interface"
+				case vmSourceKVM:
+					fixNet = "Bring its network adapters' links up with virsh or Virtual Machine Manager"
+				}
+				return finish(rbStatePartial, "The new VM is off, but the old VM was not started because its network could not be put back. "+fixNet+" (the record is "+vmNonEmpty(rec.Source.AdapterRecord, "not available")+"), then start it.")
 			}
 			text := "The old VM's network adapters are as they were before the cutover."
 			if changed > 0 {
 				text = fmt.Sprintf("Put %s of the old VM back as they were before the cutover.", vmPluralWord(changed, "network adapter"))
 			}
 			mark("network", rbStepOK, text)
+		}
+		if index("dns") >= 0 {
+			if dnsOps, ok := ops.(rbDNSOps); ok {
+				changed, err := dnsOps.RestoreDNS(ctx, &rec, log)
+				if err != nil {
+					// The old VM still starts: its own address answers, only
+					// the name points elsewhere until DNS is put back.
+					dnsFailed = "The DNS records were not put back (" + err.Error() + "): the record of what changed is " + rec.DNSRecord + "."
+					mark("dns", rbStepFailed, dnsFailed)
+				} else {
+					mark("dns", rbStepOK, fmt.Sprintf("Put back %s as they were before the cutover.", vmPluralWord(changed, "DNS record change")))
+				}
+			} else {
+				mark("dns", rbStepManual, "Put the DNS records back by hand: the record of what changed is "+rec.DNSRecord+".")
+			}
 		}
 		if index("start") >= 0 {
 			if err := ops.StartSource(ctx, &rec, log); err != nil {
@@ -449,12 +494,15 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 			mark("agent", rbStepOK, rec.Source.Name+" runs its services again; its job is paused.")
 		}
 	}
-	if rec.Source.Kind != "vmware" && rec.Source.Kind != "hyperv" && rec.Source.Kind != "agent" {
+	if rec.Source.Kind != "vmware" && rec.Source.Kind != "hyperv" && !kvmPlatformSource(rec.Source.Kind) && rec.Source.Kind != "agent" {
 		rec.Manual = []string{
 			"Make sure the new VM stays off (it is disconnected and does not start with the host).",
 			"Turn the original server " + rec.Source.Name + " on where it was (its hypervisor, its iLO/iDRAC or its power button) and check it answers on its usual address.",
 		}
 		return finish(rbStatePartial, "The new VM is off. This application does not know where the original server runs: turn it on by hand.")
+	}
+	if dnsFailed != "" {
+		return finish(rbStatePartial, rec.Name+" is back on the old VM, but "+strings.ToLower(dnsFailed[:1])+dnsFailed[1:])
 	}
 	return finish(rbStateDone, rec.Name+" is rolled back: the new VM is off and disconnected, and the old one is back. "+rbAfterHelp(rec))
 }
@@ -483,6 +531,13 @@ func rbStartHelp(rec rbRecord) []string {
 			steps = append([]string{"If " + rec.RollingHost + " was already rebuilt, the old VM no longer exists: see Roll back after a rolling conversion host was rebuilt."}, steps...)
 		}
 		return steps
+	case vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
+		tool := map[string]string{vmSourceProxmox: "the Proxmox VE web interface", vmSourceKVM: "virsh or Virtual Machine Manager", vmSourceNutanix: "Prism", vmSourceHyperCore: "the HyperCore web interface"}[rec.Source.Kind]
+		return []string{
+			"Open " + tool + " for " + vmNonEmpty(rec.Source.Server, "the source host") + " and find " + rec.Source.Name + " (ID " + rec.Source.VMID + ").",
+			"Check its network adapters are on the same bridge and VLAN as before.",
+			"Start it and check it answers on its usual address. The cutover set it to not start with its host: turn that back on if it should.",
+		}
 	case "hyperv":
 		return []string{
 			"Open Hyper-V Manager (or Failover Cluster Manager) for " + vmNonEmpty(rec.Source.Server, "the source host") + ".",
@@ -516,7 +571,20 @@ func rbAfterHelp(rec rbRecord) string {
 	case rbMethodPlatform:
 		return "The new VM stays on " + vmTargetLabel(rec.New.Platform) + " for review; delete it there when you no longer need it."
 	}
+	if rec.Plan != "" {
+		return "The new VM stays off for review. In Migration plans, " + rec.Name + "'s row in the plan " + rec.Plan + " shows it as rolled back and offers Migrate again (the copies are kept, so only what changed is sent) and Delete the new VM."
+	}
 	return "The new VM stays for review; delete it in Hyper-V Manager when you no longer need it. To migrate again, delete it, then copy and cut over again in Move VMs: the copies are kept, so the next copy sends only what changed."
+}
+
+// rbNewIsOff reports whether a rollback got as far as the new VM being off.
+func rbNewIsOff(rec rbRecord) bool {
+	for _, step := range rec.Steps {
+		if step.Key == "check" {
+			return step.State == rbStepOK
+		}
+	}
+	return false
 }
 
 // rbGuide is the rollback for one way of moving, for the Roll back tool's
@@ -539,9 +607,9 @@ func rbGuides() []rbGuide {
 		{ID: "movevms", Title: "Move VMs, Migration plans and New migration (VMware or Hyper-V to Hyper-V)", Automatic: "yes",
 			Covers: "VMware VMs from vCenter Server or ESXi and Hyper-V VMs moved to this Hyper-V host, or to a remote Hyper-V host or cluster from an admin computer.",
 			Steps: []string{
-				"Use Roll back beside the VM below, in the migration plan or in Move VMs. It shuts the new VM down, disconnects it and stops it starting with the host, checks it is off, puts the old VM's network adapters back as they were and starts the old VM.",
+				"Use Roll back beside the VM below, in the migration plan or in Move VMs. It shuts the new VM down, disconnects it and stops it starting with the host, checks it is off, renames the old VM back from MIGRATED - DO NOT POWER ON, puts its network adapters back as they were and starts it.",
 				"By hand: in Hyper-V Manager shut the new VM down, set each network adapter to Not connected and Automatic start action to Nothing.",
-				"In the vSphere Client edit the old VM: tick Connect at power on for each adapter (the cutover saved how they were in LocalAppData\\Server Inventory Configuration Manager\\VMware\\<server>\\Move\\*-adapters.json). Then power it on.",
+				"In the vSphere Client rename the old VM back (the cutover saved its name and note in the -name.json record beside the adapters record), then edit it: tick Connect at power on for each adapter (the cutover saved how they were in LocalAppData\\Server Inventory Configuration Manager\\VMware\\<server>\\Move\\*-adapters.json). Then power it on.",
 				"For a Hyper-V source, start the old VM in Hyper-V Manager on its source host.",
 			}, Warnings: []string{dataLoss, dc}},
 		{ID: "platform", Title: "Move VMs to Scale HyperCore, Nutanix AHV or Proxmox VE", Automatic: "yes",

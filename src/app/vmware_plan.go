@@ -231,7 +231,7 @@ func validateVMPlan(input vmPlan, inventory *vmInventory) (vmPlan, error) {
 	}
 	for _, item := range input.VMs {
 		if !known[item.ID] {
-			return vmPlan{}, errors.New("The plan names a VM that is not in the inventory. Read the inventory again.")
+			return vmPlan{}, errors.New("The plan names a VM that was not found when its server was last read. Read the server again in Discovery, then try again.")
 		}
 		if item.Wave < 0 || item.Wave > vmPlanMaxWaves {
 			return vmPlan{}, fmt.Errorf("Waves are numbered 1 to %d.", vmPlanMaxWaves)
@@ -436,7 +436,7 @@ func vmWaveLabelAndDetail(plan vmPlan, number int) (string, string) {
 		parts := []string{}
 		if info.Window != "" {
 			if when, err := time.ParseInLocation(vmWaveWindowLayout, info.Window, time.Local); err == nil {
-				parts = append(parts, "Planned for "+when.Format("Monday 2 January 2006, 15:04")+".")
+				parts = append(parts, "Planned for "+when.Format("Monday 2 January 2006")+", "+uiClock(when)+".")
 			}
 		}
 		if info.Reason != "" {
@@ -457,6 +457,16 @@ func vmHasFinding(readiness vmReadiness, code string) bool {
 		}
 	}
 	return false
+}
+
+// vmFindingSeverity is the severity of the finding with that code, or "".
+func vmFindingSeverity(readiness vmReadiness, code string) string {
+	for _, finding := range readiness.Findings {
+		if finding.Code == code {
+			return finding.Severity
+		}
+	}
+	return ""
 }
 
 // buildRunbook turns the plan into per-wave, per-VM checklists that reflect
@@ -524,7 +534,7 @@ func buildRunbook(plan vmPlan, inventory *vmInventory) []vmRunbookWave {
 		if vmHasFinding(readiness, "snapshots") || vmHasFinding(readiness, "consolidation") {
 			item.Before = append(item.Before, "Delete or consolidate snapshots in vSphere.")
 		}
-		if vmHasFinding(readiness, "rdm-virtual") || vmHasFinding(readiness, "independent-disk") {
+		if vmFindingSeverity(readiness, "rdm-virtual") == vmSeverityWarning || vmHasFinding(readiness, "independent-disk") {
 			item.Before = append(item.Before, "Convert raw device mappings and independent disks, or plan to copy their data separately.")
 		}
 		if vmHasFinding(readiness, "media") || vmHasFinding(readiness, "media-image") {
@@ -556,7 +566,7 @@ func buildRunbook(plan vmPlan, inventory *vmInventory) []vmRunbookWave {
 		var cutoverMove []string
 		switch {
 		case inApp && plan.Target == vmTargetHyperV:
-			item.Before = append(item.Before, "On the Hyper-V host, run this application as administrator, read the inventory from vCenter or ESXi and choose Copy disks in the VM's details (Move to Hyper-V). Copy as often as needed while the VM runs; each copy after the first sends only changed blocks.")
+			item.Before = append(item.Before, "On the Hyper-V host, run this application as administrator, read vCenter or ESXi in Discovery and choose Copy disks in the VM's details (Move to Hyper-V). Copy as often as needed while the VM runs; each copy after the first sends only changed blocks.")
 			cutoverMove = []string{"On the Hyper-V host, choose Cut over in the VM's details (Move to Hyper-V): the guest shuts down through VMware Tools, the last changes are copied and verified, and the Hyper-V VM is created on the copied disks."}
 		case inApp:
 			steps := vmReceiverRunbookSteps(plan.Target, profile)

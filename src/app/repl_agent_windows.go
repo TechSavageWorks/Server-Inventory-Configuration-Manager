@@ -12,6 +12,7 @@ package main
 //
 //	Server-Inventory-Configuration-Manager.exe --agent-install [--port 44390]
 //	Server-Inventory-Configuration-Manager.exe --agent-uninstall
+//	Server-Inventory-Configuration-Manager.exe --agent-pair (new key for an installed agent, rule 202)
 //	Server-Inventory-Configuration-Manager.exe --agent-service   (run by the service manager)
 //	Server-Inventory-Configuration-Manager.exe --agent           (in a console, for testing)
 
@@ -28,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -38,13 +40,14 @@ import (
 )
 
 const (
-	replServiceName     = "SIMMReplicationAgent"
-	replServiceDisplay  = "Server Inventory and Migration Manager replication agent"
-	replEventSource     = "SIMM Replication Agent"
-	replFirewallRule    = "Server Inventory and Migration Manager replication agent"
-	replAgentFolderName = "Server Inventory and Migration Manager Agent"
-	replAgentExeName    = "SIMM-Agent.exe"
-	replProtectedSDDL   = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+	replServiceName      = "SIMMReplicationAgent"
+	replServiceDisplay   = "Server Inventory and Migration Manager replication agent"
+	replEventSource      = "SIMM Replication Agent"
+	replFirewallRule     = "Server Inventory and Migration Manager replication agent"
+	replFindFirewallRule = "Server Inventory and Migration Manager replication agent discovery"
+	replAgentFolderName  = "Server Inventory and Migration Manager Agent"
+	replAgentExeName     = "SIMM-Agent.exe"
+	replProtectedSDDL    = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 )
 
 func replAgentVersion() string { return appVersion }
@@ -92,7 +95,7 @@ func (replWindowsPlatform) ListDisks() ([]replDiskInfo, error) {
 	}
 	list := []replDiskInfo{}
 	for _, disk := range disks {
-		info := replDiskInfo{ID: strconv.Itoa(disk.Number), Size: disk.Size, System: disk.System}
+		info := replDiskInfo{ID: strconv.Itoa(disk.Number), Size: disk.Size, Model: disk.Model, Serial: disk.Serial, Removable: disk.Removable, Bus: disk.Bus, System: disk.System, Identity: disk.Identity}
 		for _, volume := range disk.Volumes {
 			info.Volumes = append(info.Volumes, replVolumeInfo{Name: volume.Name, Mounts: volume.Mounts, FileSystem: volume.FileSystem, Length: volume.Length, Kind: volume.Kind})
 		}
@@ -152,6 +155,7 @@ func (p replWindowsPlatform) OpenDisks(ctx context.Context, job string, sources 
 	if err := replPlanTrackedRound(ctx, p.TrackDir, job, numbers, set, marks, opened, log); err != nil {
 		log("Change tracking is unavailable this round, so every disk is read in full: " + err.Error())
 		opened.Ranges, opened.Used, opened.Commit = nil, nil, nil
+		opened.Passes, opened.ResumeDisks = nil, nil
 	}
 	return opened, nil
 }
@@ -184,47 +188,134 @@ func replServiceWait(service *mgr.Service, want svc.State, timeout time.Duration
 	}
 }
 
-// StopServices stops each service and the services that depend on it.
-func (replWindowsPlatform) StopServices(names []string, log func(string)) error {
+// CutoverServices uses the local SCM on the paired source only. Request
+// query rights rather than full control for a read-only picker.
+func (replWindowsPlatform) CutoverServices() ([]replServiceInfo, error) {
 	manager, err := mgr.Connect()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer manager.Disconnect()
-	var stop func(name string, depth int) error
-	stop = func(name string, depth int) error {
-		service, err := manager.OpenService(name)
-		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		defer service.Close()
-		if status, err := service.Query(); err == nil && status.State == svc.Stopped {
-			return nil
-		}
-		if depth < 4 {
-			if dependents, err := service.ListDependentServices(svc.Active); err == nil {
-				for _, dependent := range dependents {
-					if err := stop(dependent, depth+1); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		if err := replServiceWait(service, svc.Stopped, 3*time.Minute); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		log("Stopped " + name + ".")
-		return nil
+	names, err := manager.ListServices()
+	if err != nil {
+		return nil, err
 	}
+	rows := make([]replServiceInfo, 0, len(names))
 	for _, name := range names {
-		if err := stop(name, 0); err != nil {
+		row := replServiceInfo{Name: name, State: "Unknown"}
+		n, err := windows.UTF16PtrFromString(name)
+		if err != nil {
+			continue
+		}
+		h, err := windows.OpenService(manager.Handle, n, windows.SERVICE_QUERY_STATUS|windows.SERVICE_QUERY_CONFIG|windows.SERVICE_ENUMERATE_DEPENDENTS)
+		if err != nil {
+			row.Blocked = "The source could not inspect this service."
+		} else {
+			service := &mgr.Service{Name: name, Handle: h}
+			cfg, configErr := service.Config()
+			row.Display = cfg.DisplayName
+			if configErr == nil {
+				row.About = replServiceAbout(cfg.Description)
+				row.StartType = replWindowsStartType(cfg.StartType, cfg.DelayedAutoStart)
+			}
+			status, queryErr := service.Query()
+			switch {
+			case queryErr != nil:
+				row.Blocked = "The service state is unavailable."
+			case status.State == svc.Stopped:
+				row.State = "Stopped"
+			case status.State == svc.Running:
+				row.State = "Running"
+				row.Dependents, err = service.ListDependentServices(svc.Active)
+				switch {
+				case err != nil:
+					row.Blocked = "Could not check dependent services."
+				case status.Accepts&svc.AcceptStop == 0:
+					row.Blocked = "Windows does not allow this service to stop."
+				case configErr != nil || cfg.StartType == mgr.StartDisabled:
+					row.Blocked = "Could not confirm this service can restart."
+				}
+			default:
+				row.State = "Pending or paused"
+				row.Blocked = "Wait for a stable service state."
+			}
+			service.Close()
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+// replWindowsStartType uses the words Services shows in its Startup type
+// column.
+func replWindowsStartType(start uint32, delayed bool) string {
+	switch start {
+	case mgr.StartAutomatic:
+		if delayed {
+			return "Automatic (delayed)"
+		}
+		return "Automatic"
+	case mgr.StartManual:
+		return "Manual"
+	case mgr.StartDisabled:
+		return "Disabled"
+	case windows.SERVICE_BOOT_START, windows.SERVICE_SYSTEM_START:
+		return "Starts with Windows"
+	}
+	return ""
+}
+
+// Query again on the same handle used to stop the service. A service that
+// became inactive since the inventory must not be started by rollback.
+func (p replWindowsPlatform) StopServices(names []string, log func(string)) error {
+	for _, name := range names {
+		if _, err := p.stopTrackedService(name, func() error { return nil }, log); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (replWindowsPlatform) stopTrackedService(name string, record func() error, log func(string)) (bool, error) {
+	if why := replServiceBlock(name); why != "" {
+		return false, errors.New(why)
+	}
+	manager, err := mgr.Connect()
+	if err != nil {
+		return false, err
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(name)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	defer service.Close()
+	status, err := service.Query()
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	if status.State == svc.Stopped {
+		return false, nil
+	}
+	cfg, err := service.Config()
+	if status.State != svc.Running || status.Accepts&svc.AcceptStop == 0 || err != nil || cfg.StartType == mgr.StartDisabled {
+		return false, fmt.Errorf("recheck %s before stopping it. Its state or startup settings changed", name)
+	}
+	if err := record(); err != nil {
+		return false, err
+	}
+	if _, err := service.Control(svc.Stop); err != nil {
+		if errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+			return false, nil
+		}
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	// A timeout after SCM accepted the request still needs recovery.
+	if err := replServiceWait(service, svc.Stopped, 3*time.Minute); err != nil {
+		return true, fmt.Errorf("%s: %w", name, err)
+	}
+	log("Stopped " + name + ".")
+	return true, nil
 }
 
 // StartServices starts the services in reverse order, reporting every
@@ -241,6 +332,19 @@ func (replWindowsPlatform) StartServices(names []string, log func(string)) error
 		if err != nil {
 			failures = append(failures, names[i]+": "+err.Error())
 			continue
+		}
+		if status, queryErr := service.Query(); queryErr == nil {
+			if status.State == svc.Running {
+				service.Close()
+				continue
+			}
+			if status.State == svc.StopPending {
+				if err := replServiceWait(service, svc.Stopped, 3*time.Minute); err != nil {
+					failures = append(failures, names[i]+": "+err.Error())
+					service.Close()
+					continue
+				}
+			}
 		}
 		if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 			failures = append(failures, names[i]+": "+err.Error())
@@ -270,7 +374,30 @@ func (replWindowsPlatform) Shutdown(log func(string)) error {
 
 func replAddFirewallRule(port int) error {
 	_ = vmFirewall("delete", "rule", "name="+replFirewallRule) // only this agent's own rule
+	_ = vmFirewall("delete", "rule", "name="+replFindFirewallRule)
+	// Lets consoles find the agent (rule 202): one fixed UDP rule, removed
+	// with the agent. A failure only means it is not found automatically.
+	_ = vmFirewall("add", "rule", "name="+replFindFirewallRule, "dir=in", "action=allow", "protocol=UDP", "localport="+strconv.Itoa(agentFindPort), "profile=domain,private")
 	return vmFirewall("add", "rule", "name="+replFirewallRule, "dir=in", "action=allow", "protocol=TCP", "localport="+strconv.Itoa(port), "profile=any")
+}
+
+func init() {
+	replAgentDNSName = func() string {
+		if name, err := replComputerNameEx(windows.ComputerNameDnsFullyQualified); err == nil && name != "" {
+			return name
+		}
+		name, _ := os.Hostname()
+		return name
+	}
+}
+
+func replComputerNameEx(format uint32) (string, error) {
+	size := uint32(256)
+	buffer := make([]uint16, size)
+	if err := windows.GetComputerNameEx(format, &buffer[0], &size); err != nil {
+		return "", err
+	}
+	return windows.UTF16ToString(buffer[:size]), nil
 }
 
 // replAgentService is the Windows service handler.
@@ -302,6 +429,9 @@ func (replAgentService) Execute(args []string, requests <-chan svc.ChangeRequest
 			if err != nil {
 				return true, 1
 			}
+			if atomic.SwapInt32(&replSelfUpdateRestart, 0) == 1 {
+				return true, 1
+			}
 			return false, 0
 		case request := <-requests:
 			switch request.Cmd {
@@ -316,6 +446,7 @@ func (replAgentService) Execute(args []string, requests <-chan svc.ChangeRequest
 }
 
 func replRunWindowsAgent(ctx context.Context, events *eventlog.Log, log func(string)) error {
+	replCleanupAfterSelfUpdate()
 	dir := replAgentDataDir()
 	if err := replProtectFolder(dir); err != nil {
 		return fmt.Errorf("the data folder could not be protected: %w", err)
@@ -345,6 +476,7 @@ func replRunWindowsAgent(ctx context.Context, events *eventlog.Log, log func(str
 	if _, statErr := os.Stat(filepath.Join(dir, replUninstallTag)); statErr == nil {
 		// The console is removing the agent: remove what it added here.
 		vmFirewall("delete", "rule", "name="+replFirewallRule)
+		vmFirewall("delete", "rule", "name="+replFindFirewallRule)
 		eventlog.Remove(replEventSource)
 	}
 	return err
@@ -356,9 +488,25 @@ func replInstallLocal(port int, out io.Writer) error {
 	if !isAdministrator() {
 		return errors.New("run the command from an administrator prompt")
 	}
-	self, err := os.Executable()
+	key, thumbprint, err := replInstallHere(port)
 	if err != nil {
 		return err
+	}
+	fmt.Fprintf(out, "The replication agent is installed and running on port %d.\n\nIn the console's Migration and replication tab, Replicate servers, add this server with:\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, vmNormalizeThumbprint(thumbprint))
+	return nil
+}
+
+// replInstallHere installs this executable as the agent service on this
+// computer and returns the new agent key (shown once, only its hash is kept)
+// and the agent's certificate thumbprint. The window's one-click install and
+// --agent-install both use it (AGENTS rule 123).
+func replInstallHere(port int) (string, string, error) {
+	if !isAdministrator() {
+		return "", "", errors.New("administrator rights are needed")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return "", "", err
 	}
 	programFiles := os.Getenv("ProgramFiles")
 	if programFiles == "" {
@@ -366,32 +514,73 @@ func replInstallLocal(port int, out io.Writer) error {
 	}
 	folder := filepath.Join(programFiles, replAgentFolderName)
 	if err := os.MkdirAll(folder, 0755); err != nil {
-		return err
+		return "", "", err
 	}
 	target := filepath.Join(folder, replAgentExeName)
 	if !strings.EqualFold(filepath.Clean(self), filepath.Clean(target)) {
+		replStopAgentService() // a running agent holds its program open
 		if err := replCopyFile(self, target); err != nil {
-			return fmt.Errorf("copying the agent: %w", err)
+			return "", "", fmt.Errorf("copying the agent: %w", err)
 		}
 	}
 	key := replNewAgentKey()
 	dir := replAgentDataDir()
 	if err := replProtectFolder(dir); err != nil {
-		return err
+		return "", "", err
 	}
 	os.Remove(filepath.Join(dir, replUninstallTag))
-	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), Console: "local install"}); err != nil {
-		return err
+	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), KeyHashes: replKeptKeys(dir, replKeyHash(key)), Console: "local install"}); err != nil {
+		return "", "", err
 	}
 	_, thumbprint, err := replAgentCertificate(dir)
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	if err := replCreateService(nil, target); err != nil {
-		return err
+	if err := replCreateService(target); err != nil {
+		return "", "", err
 	}
-	fmt.Fprintf(out, "The replication agent is installed and running on port %d.\n\nIn the console's Migration and replication tab, Replicate servers, add this server with:\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, vmNormalizeThumbprint(thumbprint))
-	return nil
+	return key, vmNormalizeThumbprint(thumbprint), nil
+}
+
+// replStopAgentService stops the agent service when it is installed, so its
+// program can be replaced. It changes nothing else.
+func replStopAgentService() {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(replServiceName)
+	if err != nil {
+		return
+	}
+	defer service.Close()
+	service.Control(svc.Stop)
+	replServiceWait(service, svc.Stopped, time.Minute)
+}
+
+// replAgentHere says whether the agent service is installed and running on
+// this computer, and its port, for the window's "This server" card.
+func replAgentHere() map[string]any {
+	state := map[string]any{"installed": false, "running": false}
+	manager, err := mgr.Connect()
+	if err != nil {
+		return state
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(replServiceName)
+	if err != nil {
+		return state
+	}
+	defer service.Close()
+	state["installed"] = true
+	if status, err := service.Query(); err == nil {
+		state["running"] = status.State == svc.Running
+	}
+	if config, err := loadReplAgentConfig(replAgentDataDir()); err == nil && config.Port > 0 {
+		state["port"] = config.Port
+	}
+	return state
 }
 
 func replCopyFile(from, to string) error {
@@ -431,18 +620,15 @@ func replReplaceFile(temporary, to string) error {
 	return os.Rename(temporary, to)
 }
 
-// replCreateService creates (or updates) and starts the agent service on
-// this computer, or on the computer manager is connected to.
-func replCreateService(manager *mgr.Mgr, binary string) error {
-	if manager == nil {
-		local, err := mgr.Connect()
-		if err != nil {
-			return err
-		}
-		defer local.Disconnect()
-		manager = local
-		eventlog.InstallAsEventCreate(replEventSource, eventlog.Error|eventlog.Warning|eventlog.Info)
+// replCreateService creates (or updates) and starts the agent on this
+// computer only. It cannot receive a remote service-manager connection.
+func replCreateService(binary string) error {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return err
 	}
+	defer manager.Disconnect()
+	eventlog.InstallAsEventCreate(replEventSource, eventlog.Error|eventlog.Warning|eventlog.Info)
 	command := `"` + binary + `" --agent-service`
 	service, err := manager.OpenService(replServiceName)
 	if err == nil {
@@ -538,7 +724,7 @@ func runReplAgentCommand(args []string) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
 		var mu sync.Mutex
-		log := func(text string) { mu.Lock(); fmt.Println(time.Now().Format("15:04:05"), text); mu.Unlock() }
+		log := func(text string) { mu.Lock(); fmt.Println(uiClockSec(time.Now()), text); mu.Unlock() }
 		if err := runReplAgentWith(ctx, replAgentDataDir(), replWindowsPlatform{TrackDir: filepath.Join(replAgentDataDir(), "Tracking")}, replAgentVersion(), log, func(alert replAlert) { log("ALERT: " + alert.Text) }); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -559,6 +745,20 @@ func runReplAgentCommand(args []string) int {
 			return 1
 		}
 		return 0
+	case "--agent-pair":
+		// Gives the installed agent a new key for a console (rule 202). The
+		// service keeps running and reads the key on the next request.
+		if !isAdministrator() {
+			fmt.Fprintln(os.Stderr, "The agent was not paired: run the command from an administrator prompt.")
+			return 1
+		}
+		key, thumbprint, port, err := replPairAgent(replAgentDataDir(), "paired from a console")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "The agent was not paired:", err)
+			return 1
+		}
+		fmt.Printf("The replication agent on this server has a new key. Consoles that used the old key must pair it again.\n\n  Agent port:             %d\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, thumbprint)
+		return 0
 	case "--agent-uninstall":
 		manager, err := mgr.Connect()
 		if err != nil {
@@ -574,6 +774,47 @@ func runReplAgentCommand(args []string) int {
 		fmt.Println("The replication agent was removed. Its program folder can now be deleted.")
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-uninstall or --agent.")
+	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-uninstall or --agent.")
 	return 2
+}
+
+// LeaveMovedServer switches a moved server (rule 259) back to the computer's
+// own Windows: that entry becomes the default and the computer restarts in
+// a minute. The copy and its entry stay, so Prepare can start it again.
+func (replWindowsPlatform) LeaveMovedServer(log func(string)) error {
+	bcd := filepath.Join(os.Getenv("SystemRoot"), "System32", "bcdedit.exe")
+	run := func(args ...string) (string, error) {
+		command := exec.Command(bcd, args...)
+		command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+		out, err := command.CombinedOutput()
+		return string(out), err
+	}
+	all, err := run("/enum", "osloader", "/v")
+	if err != nil {
+		return fmt.Errorf("the boot entries could not be read: %v", err)
+	}
+	cur, err := run("/enum", "{current}", "/v")
+	if err != nil {
+		return fmt.Errorf("the running Windows' boot entry could not be read: %v", err)
+	}
+	current := ""
+	if list := bhParseBcdOsloaderEntries(cur); len(list) == 1 {
+		current = list[0].ID
+	}
+	own, err := lmPickOwnEntry(bhParseBcdOsloaderEntries(all), current)
+	if err != nil {
+		return err
+	}
+	if out, err := run("/default", own); err != nil {
+		return fmt.Errorf("the computer's own Windows could not be made the default: %v (%s)", err, strings.TrimSpace(out))
+	}
+	log("The computer's own Windows (" + own + ") starts by default again; the moved server's entry " + current + " is kept.")
+	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/r", "/t", "60", "/d", "p:4:1", "/c", "Rolling the move back: this computer restarts into its own Windows.")
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	if out, err := command.CombinedOutput(); err != nil {
+		_, _ = run("/default", current)
+		return fmt.Errorf("the restart could not be started (%v: %s); the moved server stays the default", err, strings.TrimSpace(string(out)))
+	}
+	log("Restarting into the computer's own Windows in one minute.")
+	return nil
 }

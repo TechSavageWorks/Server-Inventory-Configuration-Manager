@@ -1,6 +1,6 @@
 """Embed the editable HTML renderer into the self-contained original collector.
-Only the approved HTML function changes; collection and Word/text generation stay
-byte-identical to their archived baseline after normalizing scriptVersion.
+Only the HTML function is replaced here. The baseline verifier separately checks
+the pinned inventory Word presentation changes and all protected source bytes.
 """
 import argparse, hashlib, json, pathlib
 
@@ -22,7 +22,7 @@ def main():
     active=renderer()
     files=['reporting/Write-ConsolidatedHtmlReport.ps1','reporting/report.css','reporting/report.js']
     archived=root/'baseline/v3.0.10/reports/Write-ConsolidatedHtmlReport.ps1'
-    metadata={'schema_version':1,'approved_change':'HTML presentation only; original collectors, Word/text reports and block data preserved',
+    metadata={'schema_version':1,'approved_change':'HTML presentation only; Word presentation verified separately with the collector regions',
       'original_renderer':{'path':str(archived.relative_to(root)).replace('\\','/'),'sha256':hashlib.sha256(archived.read_bytes()).hexdigest()},
       'sources':{p:hashlib.sha256((root/p).read_bytes()).hexdigest() for p in files},'embedded_renderer_sha256':hashlib.sha256(active).hexdigest()}
     manifest=(json.dumps(metadata,indent=2)+'\n').encode()

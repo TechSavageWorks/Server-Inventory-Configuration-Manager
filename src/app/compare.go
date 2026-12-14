@@ -48,6 +48,14 @@ type compareDataset struct {
 	ImportantGone  bool
 	Important      func(before, after map[string]string) bool
 	Normalize      map[string]func(string) string
+	// Read replaces the CSV read for evidence the collector saves as text.
+	Read func(pkg *comparePackage) ([]map[string]string, []string, error)
+	// Incompatible names why an item that is on both servers cannot work
+	// the same way after the move (a smaller volume, another file system).
+	Incompatible func(before, after map[string]string) string
+	// Unverified names why a row's evidence could not be collected, such as
+	// a permission read that failed on that server.
+	Unverified func(row map[string]string) string
 }
 
 type compareField struct {
@@ -64,6 +72,10 @@ type compareChange struct {
 	Fields    []compareField `json:"fields"`
 	Expected  bool           `json:"expected"`
 	Important bool           `json:"important"`
+	// Incompatible says why the item exists on both servers but will not
+	// behave the same; Unverified says which side could not be read.
+	Incompatible string `json:"incompatible,omitempty"`
+	Unverified   string `json:"unverified,omitempty"`
 }
 
 type compareDatasetResult struct {
@@ -77,6 +89,7 @@ type compareDatasetResult struct {
 	Removed     int             `json:"removed"`
 	Changed     int             `json:"changed"`
 	Expected    int             `json:"expected"`
+	Unverified  int             `json:"unverified"`
 	Changes     []compareChange `json:"-"`
 }
 
@@ -103,10 +116,16 @@ type compareResult struct {
 	ExpectedCount  int                    `json:"expectedCount"`
 	ChangeCount    int                    `json:"changeCount"`
 	AttentionCount int                    `json:"attentionCount"`
-	Truncated      bool                   `json:"truncated"`
-	ReportPath     string                 `json:"reportPath"`
-	CSVPath        string                 `json:"csvPath"`
-	ComparedAt     time.Time              `json:"comparedAt"`
+	// IncompatibleCount and UnverifiedCount are part of AttentionCount.
+	// NotCompared lists areas a package did not contain, so a clean result
+	// never hides evidence that was never collected.
+	IncompatibleCount int       `json:"incompatibleCount"`
+	UnverifiedCount   int       `json:"unverifiedCount"`
+	NotCompared       []string  `json:"notCompared"`
+	Truncated         bool      `json:"truncated"`
+	ReportPath        string    `json:"reportPath"`
+	CSVPath           string    `json:"csvPath"`
+	ComparedAt        time.Time `json:"comparedAt"`
 }
 
 func compareLowPort(row map[string]string) bool {
@@ -157,14 +176,26 @@ var compareDatasets = []compareDataset{
 	{Key: "tcp", Label: "Listening TCP ports", File: "04-Network/TCP-Listening-Endpoints.csv", KeyColumns: []string{"LocalPort", "ProcessName"}, Display: []string{"LocalPort", "ProcessName"}, ImportantGone: true, Filter: compareLowPort},
 	{Key: "udp", Label: "Listening UDP ports", File: "04-Network/UDP-Listening-Endpoints.csv", KeyColumns: []string{"LocalPort", "ProcessName"}, Display: []string{"LocalPort", "ProcessName"}, Filter: compareLowPort},
 	{Key: "volumes", Label: "Volumes", File: "03-Storage/Volumes-Readable.csv", KeyColumns: []string{"DriveLetter"}, Display: []string{"DriveLetter", "Label"}, Compare: []string{"Label", "FileSystem", "CapacityBytes"}, ImportantGone: true,
-		Filter:    func(row map[string]string) bool { return strings.TrimSpace(row["DriveLetter"]) != "" },
-		Normalize: map[string]func(string) string{"CapacityBytes": compareGB}},
+		Filter:       func(row map[string]string) bool { return strings.TrimSpace(row["DriveLetter"]) != "" },
+		Normalize:    map[string]func(string) string{"CapacityBytes": compareGB},
+		Incompatible: compareVolumeIncompatible},
+	{Key: "mounts", Label: "Drive letters and mount points", File: "03-Storage/Mount-Points.txt", KeyColumns: []string{"MountPoint"}, Display: []string{"MountPoint"}, ImportantGone: true,
+		Read: compareReadMountPoints},
 	{Key: "disks", Label: "Disks", File: "03-Storage/Disks-Readable.csv", KeyColumns: []string{"Number"}, Display: []string{"Number", "FriendlyName"}, Compare: []string{"PartitionStyle", "CapacityBytes", "Status"}, ImportantGone: true,
 		Normalize: map[string]func(string) string{"CapacityBytes": compareGB},
 		Important: func(before, after map[string]string) bool {
 			return !strings.EqualFold(before["Status"], after["Status"]) && strings.Contains(strings.ToLower(after["Status"]), "offline")
 		}},
-	{Key: "shares", Label: "File shares", File: "07-Shares-Permissions/SMB-Shares.csv", KeyColumns: []string{"Name"}, Display: []string{"Name"}, Compare: []string{"Path"}, ImportantGone: true},
+	{Key: "shares", Label: "File shares", File: "07-Shares-Permissions/SMB-Shares.csv", KeyColumns: []string{"Name"}, Display: []string{"Name"}, Compare: []string{"Path"}, ImportantGone: true,
+		Important: func(before, after map[string]string) bool { return true }},
+	{Key: "shareaccess", Label: "Share permissions", File: "07-Shares-Permissions/SMB-Share-Permissions.csv", KeyColumns: []string{"ShareName", "AccountName", "AccessControlType"}, Display: []string{"ShareName", "AccountName"}, Compare: []string{"AccessRight"}, ImportantGone: true,
+		Important:    func(before, after map[string]string) bool { return true },
+		Incompatible: compareIdentityIncompatible("AccountName"),
+		Unverified:   compareRowError},
+	{Key: "rootacl", Label: "Share folder permissions", File: "07-Shares-Permissions/Share-Root-NTFS-Permissions.csv", KeyColumns: []string{"ShareName", "IdentityReference", "AccessControlType", "IsInherited"}, Display: []string{"ShareName", "IdentityReference"}, Compare: []string{"FileSystemRights", "InheritanceFlags", "Owner"}, ImportantGone: true,
+		Important:    func(before, after map[string]string) bool { return true },
+		Incompatible: compareIdentityIncompatible("IdentityReference"),
+		Unverified:   compareRowError},
 	{Key: "tasks", Label: "Scheduled tasks", File: "05-Software-Services-Tasks/Scheduled-Tasks.csv", KeyColumns: []string{"TaskPath", "TaskName"}, Display: []string{"TaskPath", "TaskName"}, Compare: []string{"State", "PrincipalUser"},
 		Filter: func(row map[string]string) bool {
 			return !strings.HasPrefix(strings.ToLower(row["TaskPath"]), `\microsoft\`)
@@ -179,6 +210,68 @@ var compareDatasets = []compareDataset{
 	{Key: "firewall", Label: "Firewall rules", File: "06-Accounts-Policy-Security/Firewall-Rules.csv", KeyColumns: []string{"Name"}, Display: []string{"DisplayName", "Name"}, Compare: []string{"Enabled", "Action", "Direction"}},
 	{Key: "websites", Label: "IIS websites", File: "08-Role-Specific/IIS/Websites.csv", KeyColumns: []string{"Name"}, Display: []string{"Name"}, Compare: []string{"State", "PhysicalPath"}, ImportantGone: true},
 	{Key: "printers", Label: "Printers", File: "08-Role-Specific/Print-Server/Printers.csv", KeyColumns: []string{"Name"}, Display: []string{"Name"}, Compare: []string{"DriverName", "PortName", "Shared"}, ImportantGone: true},
+}
+
+// compareVolumeIncompatible names a volume that kept its letter but will not
+// hold the same data the same way: less space, or another file system.
+func compareVolumeIncompatible(before, after map[string]string) string {
+	reasons := []string{}
+	if b, a := strings.TrimSpace(before["FileSystem"]), strings.TrimSpace(after["FileSystem"]); b != "" && a != "" && !strings.EqualFold(b, a) {
+		reasons = append(reasons, "the file system changed from "+b+" to "+a)
+	}
+	b, errB := strconv.ParseFloat(strings.TrimSpace(before["CapacityBytes"]), 64)
+	a, errA := strconv.ParseFloat(strings.TrimSpace(after["CapacityBytes"]), 64)
+	if errB == nil && errA == nil && a > 0 && a < b*0.99 {
+		reasons = append(reasons, "it is smaller ("+compareGB(after["CapacityBytes"])+" instead of "+compareGB(before["CapacityBytes"])+")")
+	}
+	return strings.Join(reasons, " and ")
+}
+
+var compareLocalSID = regexp.MustCompile(`(?i)^S-1-5-21-\d+-\d+-\d+-\d+$`)
+
+// compareIdentityIncompatible flags a permission whose account no longer
+// resolves on the new server: the entry is kept as a bare SID, so nobody
+// gets that access until it is mapped to a real account.
+func compareIdentityIncompatible(column string) func(before, after map[string]string) string {
+	return func(before, after map[string]string) string {
+		if id := strings.TrimSpace(after[column]); compareLocalSID.MatchString(id) && !compareLocalSID.MatchString(strings.TrimSpace(before[column])) {
+			if name := strings.TrimSpace(before[column]); name != "" {
+				return "the account " + name + " does not resolve on the new server (shown as a SID)"
+			}
+			return "the account does not resolve on the new server (shown as a SID), so nobody gets this access until it is mapped to a real account"
+		}
+		return ""
+	}
+}
+
+func compareRowError(row map[string]string) string {
+	return strings.TrimSpace(row["Error"])
+}
+
+// compareReadMountPoints reads the mountvol listing the collector saves
+// (Mount-Points.txt) as one row per drive letter or folder mount point.
+// Volume GUIDs differ on a new server, so only the paths are compared.
+func compareReadMountPoints(pkg *comparePackage) ([]map[string]string, []string, error) {
+	data, err := pkg.readFile("03-Storage/Mount-Points.txt")
+	if err != nil {
+		return nil, nil, err
+	}
+	text := strings.ReplaceAll(string(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))), "\r", "")
+	if strings.HasPrefix(text, "\xff\xfe") || strings.Contains(text, "\x00") {
+		text = strings.ReplaceAll(strings.TrimPrefix(text, "\xff\xfe"), "\x00", "")
+	}
+	rows := []map[string]string{}
+	volume := ""
+	for _, line := range strings.Split(text, "\n") {
+		item := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(item, `\\?\Volume{`):
+			volume = item
+		case volume != "" && len(item) >= 3 && item[1] == ':' && item[2] == '\\':
+			rows = append(rows, map[string]string{"MountPoint": item, "Volume": volume})
+		}
+	}
+	return rows, []string{"MountPoint", "Volume"}, nil
 }
 
 // openComparePackage accepts an inventory package folder (the one that
@@ -326,7 +419,11 @@ type compareRows struct {
 }
 
 func (dataset compareDataset) load(pkg *comparePackage) (*compareRows, string) {
-	raw, header, err := pkg.readCSV(dataset.File)
+	read := pkg.readCSV
+	if dataset.Read != nil {
+		read = func(string) ([]map[string]string, []string, error) { return dataset.Read(pkg) }
+	}
+	raw, header, err := read(dataset.File)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, "not collected"
@@ -464,9 +561,26 @@ func compareDatasetRows(dataset compareDataset, before, after *comparePackage) c
 		}
 		return result
 	}
+	if dataset.Unverified != nil {
+		for side, rows := range map[string]*compareRows{"before": beforeRows, "after": afterRows} {
+			for _, key := range rows.order {
+				if reason := dataset.Unverified(rows.rows[key]); reason != "" {
+					result.Unverified++
+					result.Changes = append(result.Changes, compareChange{Dataset: dataset.Key, Label: dataset.Label, Kind: "unverified", Item: dataset.display(rows.rows[key]), Important: true, Unverified: "could not be read on the " + side + " server: " + reason})
+				}
+			}
+		}
+		sort.SliceStable(result.Changes, func(i, j int) bool { return result.Changes[i].Item < result.Changes[j].Item })
+	}
 	for _, key := range beforeRows.order {
 		b := beforeRows.rows[key]
+		if dataset.Unverified != nil && dataset.Unverified(b) != "" {
+			continue
+		}
 		a, ok := afterRows.rows[key]
+		if ok && dataset.Unverified != nil && dataset.Unverified(a) != "" {
+			continue
+		}
 		if !ok {
 			change := compareChange{Dataset: dataset.Key, Label: dataset.Label, Kind: "removed", Item: dataset.display(b), Expected: expectedText(b)}
 			change.Important = dataset.ImportantGone && !change.Expected
@@ -483,8 +597,14 @@ func compareDatasetRows(dataset compareDataset, before, after *comparePackage) c
 				change.Fields = append(change.Fields, compareField{Name: name, Before: dataset.value(b, name), After: dataset.value(a, name)})
 			}
 		}
-		if len(change.Fields) > 0 {
-			change.Important = !change.Expected && dataset.Important != nil && dataset.Important(b, a)
+		if dataset.Incompatible != nil {
+			change.Incompatible = dataset.Incompatible(b, a)
+		}
+		if len(change.Fields) > 0 || change.Incompatible != "" {
+			change.Important = change.Incompatible != "" || (!change.Expected && dataset.Important != nil && dataset.Important(b, a))
+			if change.Incompatible != "" {
+				change.Kind = "incompatible"
+			}
 			result.Changed++
 			if change.Expected {
 				result.Expected++
@@ -497,7 +617,15 @@ func compareDatasetRows(dataset compareDataset, before, after *comparePackage) c
 			continue
 		}
 		a := afterRows.rows[key]
+		if dataset.Unverified != nil && dataset.Unverified(a) != "" {
+			continue
+		}
 		change := compareChange{Dataset: dataset.Key, Label: dataset.Label, Kind: "added", Item: dataset.display(a), Expected: expectedText(a)}
+		if dataset.Incompatible != nil {
+			if change.Incompatible = dataset.Incompatible(map[string]string{}, a); change.Incompatible != "" {
+				change.Kind, change.Important = "incompatible", true
+			}
+		}
 		result.Added++
 		if change.Expected {
 			result.Expected++
@@ -522,12 +650,21 @@ func comparePackages(beforePath, afterPath string) (*compareResult, error) {
 	if filepath.Clean(before.Path) == filepath.Clean(after.Path) {
 		return nil, errors.New("Choose two different packages: one from before the move and one from after.")
 	}
-	result := &compareResult{Before: *before, After: *after, ComparedAt: time.Now(), Attention: []compareChange{}}
+	result := &compareResult{Before: *before, After: *after, ComparedAt: time.Now(), Attention: []compareChange{}, NotCompared: []string{}}
 	result.Before.files, result.After.files = nil, nil
 	result.SameComputer = strings.EqualFold(before.Computer, after.Computer)
 	for _, dataset := range compareDatasets {
 		item := compareDatasetRows(dataset, before, after)
+		if !item.Available {
+			result.NotCompared = append(result.NotCompared, item.Label+": "+strings.TrimSuffix(item.Note, "."))
+		}
 		for _, change := range item.Changes {
+			if change.Incompatible != "" {
+				result.IncompatibleCount++
+			}
+			if change.Unverified != "" {
+				result.UnverifiedCount++
+			}
 			result.ChangeCount++
 			if change.Expected {
 				result.ExpectedCount++
@@ -549,29 +686,36 @@ func comparePackages(beforePath, afterPath string) (*compareResult, error) {
 }
 
 const compareTemplateText = `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Before and after - {{.Result.After.Computer}}</title><style>{{.Style}} .added{background:#e6f6ee;color:#1d6b43}.removed{background:#fde8e8;color:#8c2626}.changed{background:#fff4dc;color:#7a5410}.expected{background:#e8f0fe;color:#245eae}</style></head>
-<body><main>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Before and after - {{.Result.After.Computer}}</title><style>{{.Style}}</style></head>
+<body><main id="start"><header><div class="eyebrow">Inventory comparison</div>
 <h1>Before and after: {{.Result.After.Computer}}</h1>
-<p class="sub">Compared {{date .Result.ComparedAt}} · {{.Generator}}</p>
+<p class="sub">Compared {{date .Result.ComparedAt}} · {{.Generator}}</p></header>
+<nav aria-label="Report navigation"><a href="#attention">Needs attention</a><a href="#areas">By area</a>
+` + reportDensityControl + `<label class="filter"><input id="focus" type="checkbox">Hide expected changes in details</label></nav>
 {{if not .Result.SameComputer}}<div class="note">The packages are from different computers ({{.Result.Before.Computer}} and {{.Result.After.Computer}}). Every difference is listed, but most are expected.</div>{{end}}
-<table><tr><th></th><th>Before</th><th>After</th></tr>
+<div class="cards"><div class="card{{if .Result.AttentionCount}} bad{{end}}"><b>{{.Result.AttentionCount}}</b><span>changes that need attention</span></div><div class="card"><b>{{.Result.ExpectedCount}}</b><span>changes expected after a move</span></div><div class="card"><b>{{.Result.ChangeCount}}</b><span>changes in total</span></div>{{if or .Result.IncompatibleCount .Result.UnverifiedCount}}<div class="card bad"><b>{{.Result.IncompatibleCount}} / {{.Result.UnverifiedCount}}</b><span>incompatible / could not be read</span></div>{{end}}{{if .Result.NotCompared}}<div class="card bad"><b>{{len .Result.NotCompared}}</b><span>areas not compared</span></div>{{end}}</div>
+{{if .Result.NotCompared}}<div class="note">These areas were not compared, so a clean result says nothing about them: {{range $i, $n := .Result.NotCompared}}{{if $i}}; {{end}}{{$n}}{{end}}. Collect both packages with the same collector version and options to include them.</div>{{end}}
+<table class="summary"><tr><th>Field</th><th>Before</th><th>After</th></tr>
 <tr><td>Computer</td><td>{{.Result.Before.Computer}}</td><td>{{.Result.After.Computer}}</td></tr>
 <tr><td>Collected</td><td>{{.Result.Before.CollectedAt}}</td><td>{{.Result.After.CollectedAt}}</td></tr>
 <tr><td>Hardware</td><td>{{.Result.Before.Manufacturer}} {{.Result.Before.Model}}</td><td>{{.Result.After.Manufacturer}} {{.Result.After.Model}}</td></tr>
 <tr><td>Operating system</td><td>{{.Result.Before.OS}}</td><td>{{.Result.After.OS}}</td></tr>
 <tr><td>Package</td><td>{{.Result.Before.Path}}</td><td>{{.Result.After.Path}}</td></tr></table>
-<div class="cards"><div class="card"><b>{{.Result.AttentionCount}}</b><span>changes that need attention</span></div><div class="card"><b>{{.Result.ExpectedCount}}</b><span>changes expected after a move</span></div><div class="card"><b>{{.Result.ChangeCount}}</b><span>changes in total</span></div></div>
-<h2>Needs attention</h2>
-{{if .Result.Attention}}<table><tr><th>Area</th><th>Change</th><th>Item</th><th>Details</th></tr>{{range .Result.Attention}}<tr><td>{{.Label}}</td><td><span class="chip {{.Kind}}">{{.Kind}}</span></td><td>{{.Item}}</td><td>{{range .Fields}}{{.Name}}: {{.Before}} → {{.After}}<br>{{end}}</td></tr>{{end}}</table>{{else}}<p>Nothing needs attention: no running services stopped, and no addresses, shares, volumes, listening ports or applications disappeared.</p>{{end}}
-<h2>By area</h2>
-<table><tr><th>Area</th><th>Before</th><th>After</th><th>Added</th><th>Removed</th><th>Changed</th><th>Expected</th></tr>{{range .Result.Datasets}}<tr><td>{{.Label}}</td>{{if .Available}}<td>{{.BeforeCount}}</td><td>{{.AfterCount}}</td><td>{{.Added}}</td><td>{{.Removed}}</td><td>{{.Changed}}</td><td>{{.Expected}}</td>{{else}}<td colspan="6" class="muted">{{.Note}}</td>{{end}}</tr>{{end}}</table>
-{{range .Result.Datasets}}{{if .Changes}}<h2>{{.Label}}</h2><table><tr><th>Change</th><th>Item</th><th>Details</th></tr>{{range .Changes}}<tr><td><span class="chip {{.Kind}}">{{.Kind}}</span>{{if .Expected}} <span class="chip expected">expected</span>{{end}}</td><td>{{.Item}}</td><td>{{range .Fields}}{{.Name}}: {{.Before}} → {{.After}}<br>{{end}}</td></tr>{{end}}</table>{{end}}{{end}}
+<h2 id="attention">Needs attention</h2>
+{{if .Result.Attention}}<div class="scroll" role="region" tabindex="0" aria-labelledby="attention"><table><thead><tr><th>Area</th><th>Change</th><th>Item</th><th>Details</th></tr></thead><tbody>{{range .Result.Attention}}<tr><td>{{.Label}}</td><td><span class="chip {{.Kind}}">{{.Kind}}</span></td><td>{{.Item}}</td><td>{{if .Incompatible}}Not compatible: {{.Incompatible}}.<br>{{end}}{{if .Unverified}}Not verified: {{.Unverified}}<br>{{end}}{{range .Fields}}{{.Name}}: {{.Before}} → {{.After}}<br>{{end}}</td></tr>{{end}}</tbody></table></div>{{else}}<p>Nothing needs attention: no running services stopped, and no addresses, shares, volumes, listening ports or applications disappeared.</p>{{end}}
+<h2 id="areas">By area</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="areas"><table><thead><tr><th>Area</th><th>Before</th><th>After</th><th>Added</th><th>Removed</th><th>Changed</th><th>Expected</th></tr></thead><tbody>
+{{range $i, $dataset := .Result.Datasets}}<tr><td>{{if .Changes}}<a href="#area-{{$i}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>{{if .Available}}<td>{{.BeforeCount}}</td><td>{{.AfterCount}}</td><td>{{.Added}}</td><td>{{.Removed}}</td><td>{{.Changed}}{{if .Unverified}} ({{.Unverified}} not verified){{end}}</td><td>{{.Expected}}</td>{{else}}<td colspan="6" class="muted">{{.Note}}</td>{{end}}</tr>{{end}}</tbody></table></div>
+{{range $i, $dataset := .Result.Datasets}}{{if .Changes}}<h2 id="area-{{$i}}">{{.Label}}</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="area-{{$i}}"><table><thead><tr><th>Change</th><th>Item</th><th>Details</th></tr></thead><tbody>{{range .Changes}}<tr{{if .Expected}} class="quiet"{{end}}><td><span class="chip {{.Kind}}">{{.Kind}}</span>{{if .Expected}} <span class="chip expected">expected</span>{{end}}</td><td>{{.Item}}</td><td>{{if .Incompatible}}Not compatible: {{.Incompatible}}.<br>{{end}}{{if .Unverified}}Not verified: {{.Unverified}}<br>{{end}}{{range .Fields}}{{.Name}}: {{.Before}} → {{.After}}<br>{{end}}</td></tr>{{end}}</tbody></table>
+<p class="filter-empty">Only expected changes are listed in this area.</p></div>
+<a class="back" href="#areas">Back to areas</a>{{end}}{{end}}
 {{if .Result.Truncated}}<p class="muted">Long lists were shortened to {{.Max}} changes per area. The CSV file lists them all.</p>{{end}}
-</main></body></html>`
+` + reportBackLink + `</main></body></html>`
 
 var compareTemplate = template.Must(template.New("compare").Funcs(vmReportFunctions).Parse(compareTemplateText))
 
-// writeCompareOutputs writes the HTML report and a CSV of every change.
+// writeCompareOutputs writes the report as HTML, Word and PDF and a CSV of every change.
 func writeCompareOutputs(folder string, result *compareResult, beforePath, afterPath string) error {
 	if err := os.MkdirAll(folder, 0700); err != nil {
 		return err
@@ -582,6 +726,12 @@ func writeCompareOutputs(folder string, result *compareResult, beforePath, after
 	}
 	result.ReportPath = filepath.Join(folder, compareReportName)
 	if err := os.WriteFile(result.ReportPath, page.Bytes(), 0600); err != nil {
+		return err
+	}
+	base := strings.TrimSuffix(result.ReportPath, ".html")
+	os.Remove(base + ".docx")
+	os.Remove(base + ".pdf")
+	if err := writeReportDocs(base, compareReportDoc(result), ""); err != nil {
 		return err
 	}
 	// The CSV lists every change, so read the packages again without the
@@ -602,6 +752,12 @@ func writeCompareOutputs(folder string, result *compareResult, beforePath, after
 			details := []string{}
 			for _, field := range change.Fields {
 				details = append(details, field.Name+": "+field.Before+" -> "+field.After)
+			}
+			if change.Incompatible != "" {
+				details = append([]string{"Not compatible: " + change.Incompatible}, details...)
+			}
+			if change.Unverified != "" {
+				details = append([]string{"Not verified: " + change.Unverified}, details...)
 			}
 			rows = append(rows, []string{change.Label, change.Kind, change.Item, strings.Join(details, "; "), strconv.FormatBool(change.Expected), strconv.FormatBool(change.Important)})
 		}

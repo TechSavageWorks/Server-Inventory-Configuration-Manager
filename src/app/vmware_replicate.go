@@ -36,6 +36,10 @@ const vmReplicaSnapshotName = "Server Inventory and Migration Manager replicatio
 
 type vmReplicaOptions struct {
 	Datacenter string
+	// LeavePhysicalRDM leaves physical-mode raw device mappings out of the
+	// copy (their LUN is passed through to the new VM) instead of refusing
+	// the VM.
+	LeavePhysicalRDM bool
 	// Folder receives one VHDX per disk plus its copy record.
 	Folder string
 	// EnableCBT lets the round turn on changed block tracking when it is off.
@@ -73,6 +77,14 @@ type vmReplicaOptions struct {
 	Space        *pgGuard
 	SpaceOwner   string
 	TargetVolume func() (pgVolume, bool)
+	// Points keeps recovery points of the copies in Folder (vmpoints.go);
+	// nil keeps none. pointAt is the round's point time, the same for
+	// every disk.
+	Points  *vmPointOptions
+	pointAt time.Time
+	// FullReadWhy, when set, reads every disk in full instead of trusting
+	// changed block tracking, with this reason (also vmWithFullRead).
+	FullReadWhy string
 }
 
 // vmThrottledSource paces reads through a throttle.
@@ -133,12 +145,24 @@ type vmReplicaDiskResult struct {
 	// Why says why the disk was read in full, or why a changed-block round
 	// still read more than the changes; empty when nothing was lost.
 	Why string `json:"why,omitempty"`
+	// FullRead is true when the disk was read in full because changed
+	// block tracking was not trusted this round (rolecut.go), so the copy
+	// does not depend on it.
+	FullRead        bool      `json:"fullRead,omitempty"`
+	SizeBytes       int64     `json:"sizeBytes,omitempty"`
+	StartedAt       time.Time `json:"startedAt,omitempty"`
+	FinishedAt      time.Time `json:"finishedAt,omitempty"`
+	DurationSeconds float64   `json:"durationSeconds,omitempty"`
+	VerifySeconds   float64   `json:"verifySeconds,omitempty"`
+	Error           string    `json:"error,omitempty"`
 }
 
 type vmReplicaResult struct {
 	VM         string `json:"vm"`
 	PowerState string `json:"powerState"`
 	EnabledCBT bool   `json:"enabledCbt"`
+	// ResetCBT says this round turned change tracking off and on again.
+	ResetCBT bool `json:"resetCbt,omitempty"`
 	// EjectedMedia names the drives set to a client device by this round.
 	EjectedMedia []string              `json:"ejectedMedia,omitempty"`
 	Disks        []vmReplicaDiskResult `json:"disks"`
@@ -203,11 +227,22 @@ type vmReplicaDisk struct {
 	// chain lists the parent files under file, nearest first; empty for a
 	// disk with no snapshot delta.
 	chain []string
+	// rdm is "virtual" for a virtual-mode raw device mapping: the datastore
+	// cannot serve its LUN, so only VDDK or the snapshot export read it.
+	rdm string
 }
 
 // vmReplicaDiskList lists a VM's (or a snapshot's) virtual disks with their
 // delta chains, refusing disks that cannot be copied at all.
 func vmReplicaDiskList(devices []types.BaseVirtualDevice) ([]vmReplicaDisk, error) {
+	return vmReplicaDiskListWith(devices, false)
+}
+
+// vmReplicaDiskListWith is vmReplicaDiskList; leavePhysical leaves
+// physical-mode raw device mappings out instead of refusing the VM (their
+// LUN is passed through to the new VM, rule 112). Virtual-mode mappings are
+// copied like any disk.
+func vmReplicaDiskListWith(devices []types.BaseVirtualDevice, leavePhysical bool) ([]vmReplicaDisk, error) {
 	disks := []vmReplicaDisk{}
 	controllers := map[int32]types.BaseVirtualDevice{}
 	for _, device := range devices {
@@ -224,17 +259,6 @@ func vmReplicaDiskList(devices []types.BaseVirtualDevice) ([]vmReplicaDisk, erro
 		if info := disk.DeviceInfo; info != nil {
 			label = info.GetDescription().Label
 		}
-		backing, ok := disk.Backing.(*types.VirtualDiskFlatVer2BackingInfo)
-		if !ok {
-			return nil, fmt.Errorf("%s is not a flat VMDK (%T); raw device mappings and sparse disks are not copied by this step", label, disk.Backing)
-		}
-		if backing.KeyId != nil {
-			return nil, fmt.Errorf("%s is encrypted; decrypt the VM with Prepare source first", label)
-		}
-		chain := []string{}
-		for parent := backing.Parent; parent != nil && len(chain) < 64; parent = parent.Parent {
-			chain = append(chain, parent.FileName)
-		}
 		capacity := disk.CapacityInBytes
 		if capacity == 0 {
 			capacity = disk.CapacityInKB * 1024
@@ -242,6 +266,31 @@ func vmReplicaDiskList(devices []types.BaseVirtualDevice) ([]vmReplicaDisk, erro
 		slot := ""
 		if controller, ok := controllers[disk.ControllerKey]; ok && disk.UnitNumber != nil {
 			slot = fmt.Sprintf("%s%d:%d", strings.TrimPrefix(fmt.Sprintf("%T", controller), "*types."), controller.(types.BaseVirtualController).GetVirtualController().BusNumber, *disk.UnitNumber)
+		}
+		if rdm, ok := disk.Backing.(*types.VirtualDiskRawDiskMappingVer1BackingInfo); ok {
+			if rdm.CompatibilityMode == string(types.VirtualDiskCompatibilityModePhysicalMode) {
+				if leavePhysical {
+					continue
+				}
+				return nil, fmt.Errorf("%s is a physical-mode raw device mapping. %s", label, vmPhysicalRDMHint)
+			}
+			chain := []string{}
+			for parent := rdm.Parent; parent != nil && len(chain) < 64; parent = parent.Parent {
+				chain = append(chain, parent.FileName)
+			}
+			disks = append(disks, vmReplicaDisk{key: disk.Key, label: label, file: rdm.FileName, changeID: rdm.ChangeId, capacity: capacity, slot: slot, chain: chain, rdm: "virtual"})
+			continue
+		}
+		backing, ok := disk.Backing.(*types.VirtualDiskFlatVer2BackingInfo)
+		if !ok {
+			return nil, fmt.Errorf("%s is not a flat VMDK (%T); sparse disks are not copied by this step", label, disk.Backing)
+		}
+		if backing.KeyId != nil {
+			return nil, fmt.Errorf("%s is encrypted; decrypt the VM with Prepare source first", label)
+		}
+		chain := []string{}
+		for parent := backing.Parent; parent != nil && len(chain) < 64; parent = parent.Parent {
+			chain = append(chain, parent.FileName)
 		}
 		disks = append(disks, vmReplicaDisk{key: disk.Key, label: label, file: backing.FileName, changeID: backing.ChangeId, capacity: capacity, slot: slot, chain: chain})
 	}
@@ -287,12 +336,20 @@ func vmEncryptedHomeError(vddkSet bool, vddkWhy string) error {
 	return errors.New(text + " " + vmEncryptedHomeHint)
 }
 
+// vmPhysicalRDMHint ends the refusal of a physical-mode raw device mapping:
+// its LUN is not a virtual disk vSphere can snapshot or export.
+const vmPhysicalRDMHint = "vSphere cannot snapshot or export its LUN. In New migration, leave it out of the copy and pass the LUN through to the Hyper-V VM, or replicate the server with the agent (Replicate servers), which copies the LUN's data into a virtual disk from inside Windows."
+
 const vmConsolidateHint = "Consolidate the disks with Prepare source (Delete snapshots and consolidate), or Snapshots > Consolidate in vSphere, then copy again."
 
 // vmReplicaDisks lists the VM's current disks and refuses any that runs on
 // a snapshot delta: its base disk would not be the VM's current state.
 func vmReplicaDisks(devices []types.BaseVirtualDevice) ([]vmReplicaDisk, error) {
-	disks, err := vmReplicaDiskList(devices)
+	return vmReplicaDisksWith(devices, false)
+}
+
+func vmReplicaDisksWith(devices []types.BaseVirtualDevice, leavePhysical bool) ([]vmReplicaDisk, error) {
+	disks, err := vmReplicaDiskListWith(devices, leavePhysical)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +373,11 @@ func vmReplicaDisks(devices []types.BaseVirtualDevice) ([]vmReplicaDisk, error) 
 // after it (including the quiesce delta once it is merged back) to the next
 // round. A chain that does not end in the VM's own base disk is refused.
 func vmFrozenReplicaDisks(frozenDevices []types.BaseVirtualDevice, before []vmReplicaDisk, log func(string)) ([]vmReplicaDisk, error) {
-	frozen, err := vmReplicaDiskList(frozenDevices)
+	return vmFrozenReplicaDisksWith(frozenDevices, before, false, log)
+}
+
+func vmFrozenReplicaDisksWith(frozenDevices []types.BaseVirtualDevice, before []vmReplicaDisk, leavePhysical bool, log func(string)) ([]vmReplicaDisk, error) {
+	frozen, err := vmReplicaDiskListWith(frozenDevices, leavePhysical)
 	if err != nil {
 		return nil, err
 	}
@@ -439,22 +500,49 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 	if log == nil {
 		log = func(string) {}
 	}
+	if options.pointAt.IsZero() {
+		options.pointAt = time.Now().UTC()
+	}
 	if options.Folder == "" && options.NewSink == nil {
 		return nil, errors.New("choose a folder for the copied disks")
 	}
 	collector := property.DefaultCollector(client)
 	var machine mo.VirtualMachine
-	if err := collector.RetrieveOne(ctx, ref, []string{"name", "config", "runtime.powerState", "snapshot"}, &machine); err != nil {
+	if err := collector.RetrieveOne(ctx, ref, []string{"name", "config", "runtime.powerState", "runtime.host", "runtime.consolidationNeeded", "snapshot"}, &machine); err != nil {
 		return nil, err
 	}
 	if machine.Config == nil {
 		return nil, errors.New("vSphere did not return this VM's configuration")
 	}
+	// When change tracking cannot be trusted this round, every disk is read
+	// in full (rolecut.go): the cutover of a SQL Server or domain controller,
+	// a round after a failed one, a VM vSphere says needs consolidation, and
+	// a disk whose last copy is older than its host's last start.
+	fullWhy := options.FullReadWhy
+	if fullWhy == "" {
+		fullWhy = vmFullReadFrom(ctx)
+	}
+	if fullWhy == "" && vmResetCBTFrom(ctx) {
+		fullWhy = rcUntrustedReset
+	}
+	if fullWhy == "" && machine.Runtime.ConsolidationNeeded != nil && *machine.Runtime.ConsolidationNeeded {
+		fullWhy = "vSphere says this VM's disks need consolidation, which can leave changed block tracking incomplete, so every block is read"
+	}
+	hostName, hostBoot := "", time.Time{}
+	if machine.Runtime.Host != nil {
+		var host mo.HostSystem
+		if err := collector.RetrieveOne(ctx, *machine.Runtime.Host, []string{"name", "runtime.bootTime"}, &host); err == nil {
+			hostName = host.Name
+			if host.Runtime.BootTime != nil {
+				hostBoot = *host.Runtime.BootTime
+			}
+		}
+	}
 	result := &vmReplicaResult{VM: machine.Name, PowerState: string(machine.Runtime.PowerState), Started: time.Now().UTC()}
 	if machine.Config.Template {
 		return nil, errors.New("templates are not replicated")
 	}
-	if _, err := vmReplicaDiskList(machine.Config.Hardware.Device); err != nil {
+	if _, err := vmReplicaDiskListWith(machine.Config.Hardware.Device, options.LeavePhysicalRDM); err != nil {
 		return nil, err
 	}
 	vmObject := object.NewVirtualMachine(client, ref)
@@ -488,7 +576,7 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 			return nil, err
 		}
 	}
-	if _, err := vmReplicaDisks(machine.Config.Hardware.Device); err != nil {
+	if _, err := vmReplicaDisksWith(machine.Config.Hardware.Device, options.LeavePhysicalRDM); err != nil {
 		return nil, err
 	}
 
@@ -532,6 +620,12 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 		}
 		cbt, result.EnabledCBT = true, true
 	}
+	if cbt && vmResetCBTFrom(ctx) {
+		if err := vmResetChangeTracking(ctx, vmObject, machine, options.RecordFolder, log); err != nil {
+			return nil, err
+		}
+		result.ResetCBT = true
+	}
 
 	// The disks as they are just before the snapshot (with the change IDs
 	// tracking has now): the base each snapshot disk must end in.
@@ -542,7 +636,7 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 	if current.Config == nil {
 		return nil, errors.New("vSphere did not return this VM's configuration")
 	}
-	before, err := vmReplicaDisks(current.Config.Hardware.Device)
+	before, err := vmReplicaDisksWith(current.Config.Hardware.Device, options.LeavePhysicalRDM)
 	if err != nil {
 		return nil, err
 	}
@@ -556,7 +650,7 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 	if err != nil {
 		return nil, err
 	}
-	info, err := task.WaitForResult(ctx)
+	info, err := vmTaskResultProgress(ctx, task, vmStagePercent(stage, "snapshot"))
 	if err != nil {
 		return nil, fmt.Errorf("could not take the replication snapshot: %w", err)
 	}
@@ -571,8 +665,21 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 		defer cancel()
 		stage("cleanup", "")
 		log("Removing the replication snapshot.")
-		if err := vmRemoveReplicaSnapshot(cleanup, client, snapshot); err != nil {
-			log("Could not remove the replication snapshot: " + err.Error() + ". Remove \"" + vmReplicaSnapshotName + "\" in vSphere.")
+		removeErr := vmRemoveReplicaSnapshotProgress(cleanup, client, snapshot, vmStagePercent(stage, "cleanup"))
+		if removeErr != nil {
+			log("Could not remove the replication snapshot: " + removeErr.Error() + ". Remove \"" + vmReplicaSnapshotName + "\" in vSphere.")
+		}
+		// Read the VM again: the snapshot must be gone and no disk may be
+		// left running on a delta (vmware_cleanupcheck.go).
+		problem, checkErr := vmCheckAfterCleanup(cleanup, collector, ref, removeErr)
+		switch {
+		case checkErr != nil:
+			log("Could not read the VM again after removing the replication snapshot: " + checkErr.Error() + ".")
+		case problem != "":
+			log("Needs attention: " + problem)
+		}
+		if report := vmCleanupReportFrom(ctx); report != nil && checkErr == nil {
+			report(problem)
 		}
 	}()
 
@@ -580,7 +687,7 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 	if err := collector.RetrieveOne(ctx, snapshot, []string{"config"}, &frozen); err != nil {
 		return nil, err
 	}
-	disks, err := vmFrozenReplicaDisks(frozen.Config.Hardware.Device, before, log)
+	disks, err := vmFrozenReplicaDisksWith(frozen.Config.Hardware.Device, before, options.LeavePhysicalRDM, log)
 	if err != nil {
 		return nil, err
 	}
@@ -642,15 +749,22 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 			}
 		}
 		if export == nil {
-			source, err := openDatastoreVMDK(ctx, client, options.Datacenter, disk.file)
-			if err == nil {
-				readVia = "datastore"
-				return source, nil
+			var err error
+			if disk.rdm == "" {
+				source, folderErr := openDatastoreVMDK(ctx, client, options.Datacenter, disk.file)
+				if folderErr == nil {
+					readVia = "datastore"
+					return source, nil
+				}
+				if !vmFolderRefused(folderErr) {
+					return nil, folderErr
+				}
+				err = folderErr
+				log(fmt.Sprintf("%s: the datastore would not open %s while the VM runs (%v); reading this round's snapshot through vSphere's export instead. The export streams all of the disk's used data, so only changed chunks are written but every used block is read; a VDDK folder chosen in Help > Settings reads only changed blocks.", disk.label, disk.file, err))
+			} else {
+				err = fmt.Errorf("%s is a virtual-mode raw device mapping, whose LUN the datastore cannot serve", disk.file)
+				log(fmt.Sprintf("%s: %s is a virtual-mode raw device mapping; its LUN is read from this round's snapshot through vSphere's export and written as a VHDX. The export streams all of the disk's used data; a VDDK folder chosen in Help > Settings reads only changed blocks.", disk.label, disk.file))
 			}
-			if !vmFolderRefused(err) {
-				return nil, err
-			}
-			log(fmt.Sprintf("%s: the datastore would not open %s while the VM runs (%v); reading this round's snapshot through vSphere's export instead. The export streams all of the disk's used data, so only changed chunks are written but every used block is read; a VDDK folder chosen in Help > Settings reads only changed blocks.", disk.label, disk.file, err))
 			total := int64(0)
 			for _, item := range disks {
 				total += item.capacity
@@ -673,12 +787,23 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 	}
 	for index, disk := range disks {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return result, err
 		}
 		stage("copy", fmt.Sprintf("%s (%d of %d)", disk.label, index+1, len(disks)))
+		diskStart := time.Now().UTC()
 		target := filepath.Join(options.Folder, vmReplicaFileName(machine.Name, index))
-		item := vmReplicaDiskResult{Label: disk.label, Source: disk.file, Target: target, ChangeID: disk.changeID}
-		copyOptions := vmCopyOptions{Verify: options.Verify, ChangeID: disk.changeID}
+		item := vmReplicaDiskResult{Label: disk.label, Source: disk.file, Target: target, ChangeID: disk.changeID, SizeBytes: disk.capacity, StartedAt: diskStart}
+		failDisk := func(derr error) (*vmReplicaResult, error) {
+			diskEnd := time.Now().UTC()
+			item.FinishedAt = diskEnd
+			if d := diskEnd.Sub(diskStart).Seconds(); d > 0 {
+				item.DurationSeconds = d
+			}
+			item.Error = derr.Error()
+			result.Disks = append(result.Disks, item)
+			return result, fmt.Errorf("%s: %w", disk.label, derr)
+		}
+		copyOptions := vmCopyOptions{Verify: options.Verify, ChangeID: disk.changeID, PointAt: options.pointAt}
 		if options.Progress != nil {
 			label := disk.label
 			copyOptions.Progress = func(p vmCopyProgress) { options.Progress(label, p) }
@@ -690,18 +815,18 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 			// Open the source and the sink first: the sink's record (on the
 			// receiver) says which kind of round this disk needs.
 			if source, err = openSource(disk); err != nil {
-				return nil, fmt.Errorf("%s: %w", disk.label, err)
+				return failDisk(err)
 			}
 			base, label, err := options.NewSink(index, disk.capacity)
 			if err != nil {
 				source.Close()
-				return nil, fmt.Errorf("%s: %w", disk.label, err)
+				return failDisk(err)
 			}
 			state, resumed, err := base.Open(source.Describe(), source.Size(), vmCopyChunkSize)
 			if err != nil {
 				source.Close()
 				base.Close()
-				return nil, fmt.Errorf("%s: %w", disk.label, err)
+				return failDisk(err)
 			}
 			sink, item.Target = &vmOpenedSink{vmCopySink: base, state: state, resumed: resumed}, label
 			previous, stateErr = state, nil
@@ -711,9 +836,19 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 		} else {
 			previous, stateErr = loadVMCopyState(target)
 		}
-		item.Mode, copyOptions.Ranges, copyOptions.ZeroOutside, item.Why = vmReplicaPlanDisk(disk, cbt, previous, stateErr, func(changeID string) ([]vmCopyRange, error) {
-			return vmChangedRanges(ctx, client, ref, snapshot, disk.key, disk.capacity, changeID)
-		}, log)
+		forced := fullWhy
+		if forced == "" && stateErr == nil && previous != nil {
+			forced = vmHostRestartWhy(hostName, hostBoot, previous.Updated)
+		}
+		if forced != "" && stateErr == nil && previous != nil {
+			item.Mode, copyOptions.Ranges, copyOptions.ZeroOutside, item.Why = "full", nil, false, forced
+			item.FullRead = true
+			log(disk.label + ": reading the whole disk because " + forced + ".")
+		} else {
+			item.Mode, copyOptions.Ranges, copyOptions.ZeroOutside, item.Why = vmReplicaPlanDisk(disk, cbt, previous, stateErr, func(changeID string) ([]vmCopyRange, error) {
+				return vmChangedRanges(ctx, client, ref, snapshot, disk.key, disk.capacity, changeID)
+			}, log)
+		}
 		if copyOptions.Ranges != nil {
 			for _, r := range copyOptions.Ranges {
 				item.Tracked += r.Length
@@ -722,9 +857,9 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 		log(fmt.Sprintf("%s: %s copy of %s to %s.", disk.label, item.Mode, disk.file, item.Target))
 		if source == nil {
 			if source, err = openSource(disk); err != nil {
-				return nil, fmt.Errorf("%s: %w", disk.label, err)
+				return failDisk(err)
 			}
-			sink = &vmLocalSink{target: target}
+			sink = &vmLocalSink{target: target, points: options.Points}
 		}
 		item.Read = readVia
 		if readVia == "export" && item.Mode != "full" && item.Why == "" {
@@ -733,13 +868,24 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 		if source.Size() != disk.capacity {
 			source.Close()
 			sink.Close()
-			return nil, fmt.Errorf("%s: the VMDK is %d bytes but vSphere reports %d", disk.label, source.Size(), disk.capacity)
+			return failDisk(fmt.Errorf("the VMDK is %d bytes but vSphere reports %d", source.Size(), disk.capacity))
 		}
 		copied, err := vmCopyTo(ctx, vmThrottleSource(ctx, source, options.Throttle), sink, copyOptions)
 		source.Close()
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", disk.label, err)
+			return failDisk(err)
 		}
+		diskEnd := time.Now().UTC()
+		item.FinishedAt = diskEnd
+		diskDur := diskEnd.Sub(diskStart).Seconds()
+		if diskDur < 0 {
+			diskDur = 0
+		}
+		if diskDur == 0 && copied.DurationSeconds > 0 {
+			diskDur = copied.DurationSeconds
+		}
+		item.DurationSeconds = diskDur
+		item.VerifySeconds = copied.VerifySeconds
 		item.BytesRead, item.BytesWritten, item.Changed, item.Verified = copied.Progress.BytesRead, copied.Progress.BytesWritten, copied.Progress.Changed, copied.State.Verified
 		result.Disks = append(result.Disks, item)
 	}
@@ -749,12 +895,28 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 }
 
 func vmRemoveReplicaSnapshot(ctx context.Context, client *vim25.Client, snapshot types.ManagedObjectReference) error {
+	return vmRemoveReplicaSnapshotProgress(ctx, client, snapshot, nil)
+}
+
+// vmRemoveReplicaSnapshotProgress removes our snapshot and reports
+// vSphere's percentage of the removal (consolidating a large delta can take
+// a long time after a busy round).
+func vmRemoveReplicaSnapshotProgress(ctx context.Context, client *vim25.Client, snapshot types.ManagedObjectReference, report func(int)) error {
 	consolidate := true
 	response, err := methods.RemoveSnapshot_Task(ctx, client, &types.RemoveSnapshot_Task{This: snapshot, RemoveChildren: false, Consolidate: &consolidate})
 	if err != nil {
 		return err
 	}
-	return object.NewTask(client, response.Returnval).Wait(ctx)
+	return vmRunTaskProgress(ctx, object.NewTask(client, response.Returnval), nil, report)
+}
+
+// vmStagePercent turns vSphere's percentage of a round's snapshot task into
+// that stage's detail, so the Move progress panel shows it live.
+func vmStagePercent(stage func(string, string), key string) func(int) {
+	if stage == nil {
+		return nil
+	}
+	return func(percent int) { stage(key, vmStagePercentText(percent)) }
 }
 
 // vmSnapshotVolumes reads the datastores a VM's snapshot grows on (those of
@@ -836,7 +998,7 @@ func vmReplicaPlanDisk(disk vmReplicaDisk, cbt bool, previous *vmCopyState, stat
 			return "full", nil, false, why
 		}
 		return "seed", vmReplicaNonNil(areas), true, ""
-	case previous.Source != disk.file:
+	case previous.Source != disk.file && !vmIsSeedRecord(previous):
 		why = "the copy was made from " + previous.Source + " and the disk is now " + disk.file + " (moved or renamed), so it is read in full once"
 		log(disk.label + ": reading the whole disk because " + why + ".")
 		return "full", nil, false, why
@@ -869,6 +1031,9 @@ func vmReplicaPlanDisk(disk vmReplicaDisk, cbt bool, previous *vmCopyState, stat
 			}
 		}
 		why = "the copy has no change ID yet (its first copy stopped part way, or it was made while tracking was off), so this round reads all used data once; later rounds read only changes"
+		if previous.Seed != nil && previous.Passes == 0 {
+			why = "the copy started from a restored copy (" + filepath.Base(previous.Seed.From) + "), so this round reads all used data once and sends only the chunks that differ; later rounds read only changes"
+		}
 		log(disk.label + ": " + why + ".")
 		return "seed", vmReplicaNonNil(vmMergeRanges(all)), true, why
 	}

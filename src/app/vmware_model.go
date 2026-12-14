@@ -65,13 +65,16 @@ func vmToolsVersionText(version string) string {
 }
 
 type vmInventory struct {
-	Schema      int           `json:"schema"`
-	Server      string        `json:"server"`
-	ServerType  string        `json:"serverType"`
-	Product     string        `json:"product"`
-	APIVersion  string        `json:"apiVersion"`
-	CollectedAt time.Time     `json:"collectedAt"`
-	CollectedBy string        `json:"collectedBy"`
+	Schema      int       `json:"schema"`
+	Server      string    `json:"server"`
+	ServerType  string    `json:"serverType"`
+	Product     string    `json:"product"`
+	APIVersion  string    `json:"apiVersion"`
+	CollectedAt time.Time `json:"collectedAt"`
+	CollectedBy string    `json:"collectedBy"`
+	// Customer is the customer or site label of this server (customers.go),
+	// copied in when the reports are written so they carry it.
+	Customer    string        `json:"customer,omitempty"`
 	Datacenters []string      `json:"datacenters"`
 	Clusters    []vmCluster   `json:"clusters"`
 	Hosts       []vmHost      `json:"hosts"`
@@ -127,7 +130,13 @@ type vmHost struct {
 	// Full discovery (vmware_discovery.go).
 	License *vmLicenseRef  `json:"license,omitempty"`
 	Details *vmHostDetails `json:"details,omitempty"`
-	ref     string
+	// A cluster node that could not be read (Hyper-V): why, and the
+	// addresses the cluster gave for it.
+	ReadError string   `json:"readError,omitempty"`
+	Addresses []string `json:"addresses,omitempty"`
+	// Reach is the name or address a Hyper-V node is opened by.
+	Reach string `json:"reach,omitempty"`
+	ref   string
 }
 
 type vmDatastore struct {
@@ -178,16 +187,24 @@ type vmDisk struct {
 	LocalPath  string `json:"localPath,omitempty"`
 	ParentPath string `json:"parentPath,omitempty"`
 	Format     string `json:"format,omitempty"`
+	// NoSnapshot says why a Proxmox VE or KVM disk cannot be snapshotted,
+	// so its running VM is copied only at its cutover (kvmsource.go).
+	NoSnapshot string `json:"noSnapshot,omitempty"`
 }
 
 type vmNIC struct {
-	Label       string   `json:"label"`
-	AdapterType string   `json:"adapterType"`
-	Network     string   `json:"network"`
-	MAC         string   `json:"mac"`
-	ManualMAC   bool     `json:"manualMac"`
-	Connected   bool     `json:"connected"`
-	IPAddresses []string `json:"ipAddresses"`
+	Label       string `json:"label"`
+	AdapterType string `json:"adapterType"`
+	Network     string `json:"network"`
+	MAC         string `json:"mac"`
+	ManualMAC   bool   `json:"manualMac"`
+	Connected   bool   `json:"connected"`
+	// NotConnecting is true when the adapter is set in VMware neither to
+	// be connected nor to connect at power on (someone turned it off on
+	// purpose). The new VM gets it with no switch, so a move does not put a
+	// spare adapter, and the address it may still hold, back on a network.
+	NotConnecting bool     `json:"notConnecting,omitempty"`
+	IPAddresses   []string `json:"ipAddresses"`
 	// Static is true when VMware Tools reports DHCP off or a manually set
 	// address on this adapter. Unknown (no Tools data) is false.
 	Static     bool `json:"static"`
@@ -218,9 +235,15 @@ type vmGuestDisk struct {
 }
 
 type vmMachine struct {
-	Name            string `json:"name"`
-	ID              string `json:"id"`
-	InstanceUUID    string `json:"instanceUuid"`
+	Name         string `json:"name"`
+	ID           string `json:"id"`
+	InstanceUUID string `json:"instanceUuid"`
+	// BIOSUUID and BIOSSerial are the SMBIOS system UUID and serial number
+	// Windows inside the VM reports (vmidentity.go). A migration can give
+	// the new VM the same values so management agents keyed on them see
+	// the same machine.
+	BIOSUUID        string `json:"biosUuid,omitempty"`
+	BIOSSerial      string `json:"biosSerial,omitempty"`
 	Datacenter      string `json:"datacenter"`
 	Cluster         string `json:"cluster"`
 	Host            string `json:"host"`
@@ -271,9 +294,16 @@ type vmMachine struct {
 	IntegrationServices string `json:"integrationServices,omitempty"`
 	IntegrationVersion  string `json:"integrationVersion,omitempty"`
 	DynamicMemory       bool   `json:"dynamicMemory,omitempty"`
+	// CopyPath is how a HyperCore VM is copied without an agent
+	// ("export" when the cluster was read with an export share,
+	// kvmsource_resthost.go).
+	CopyPath string `json:"copyPath,omitempty"`
 	// Preflight is the last optional domain controller and SQL Server
 	// check (preflight.go); nil when it was never run.
 	Preflight *vmPreflight `json:"preflight,omitempty"`
+	// RoleScan is the last read of the server roles Windows runs
+	// (vmroles.go).
+	RoleScan *vmRoleScan `json:"roleScan,omitempty"`
 }
 
 type vmFinding struct {
@@ -467,7 +497,8 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 		return result
 	}
 	hyperV := vm.Source == vmSourceHyperV
-	if role := vmInfrastructureRole(vm); role != "" && !hyperV {
+	kvm := kvmPlatformSource(vm.Source)
+	if role := vmInfrastructureRole(vm); role != "" && !hyperV && !kvm {
 		add(vmSeverityInfo, "vmware-infrastructure", "This is "+role+", part of the VMware environment itself.", "It is not migrated: it is retired with VMware. Leave it out of the plan and set up the new platform's own management instead.")
 		result.Status = vmStatusSkip
 		return result
@@ -633,7 +664,7 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 		}
 	}
 	if vm.VTPM {
-		message := "The VM has a virtual TPM. BitLocker keys, Windows Hello and credentials sealed to it do not move with the disks."
+		message := "The VM has a virtual TPM. BitLocker keys, Windows Hello, Entra ID (Azure AD) device keys and credentials sealed to it do not move with the disks."
 		if homeOnly {
 			message += " Its own files are encrypted for the virtual TPM (vSphere VM Encryption), but its disks are not, so they copy as they are with nothing to decrypt."
 		}
@@ -641,7 +672,7 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 		if target == vmTargetHyperV && !hyperV && efi {
 			// The cutover gives the generation 2 VM a new virtual TPM, so this
 			// is something to know rather than something to fix.
-			add(vmSeverityInfo, "vtpm", message+" The cutover gives the Hyper-V VM a new virtual TPM.", "If BitLocker is on inside the VM, Windows asks for the recovery key at the first start: save the keys first (Prepare and fix up) or have them from Active Directory or Intune.")
+			add(vmSeverityInfo, "vtpm", message+" The cutover gives the Hyper-V VM a new virtual TPM.", "If BitLocker is on inside the VM, Windows asks for the recovery key at the first start: save the keys first (Prepare and fix up) or have them from Active Directory or Intune. If Windows is joined to Entra ID (Azure AD), its device keys stay in the old virtual TPM: plan to join it to Entra ID again after the cutover (sign in with a password or a local administrator, dsregcmd /leave, then join), because Entra ID accounts and PINs cannot sign in until then.")
 		} else {
 			add(vmSeverityWarning, "vtpm", message, action)
 		}
@@ -668,6 +699,9 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 	}
 	if len(physicalRDM) > 0 {
 		action := "Copy the data to a virtual disk first, or present the LUN to the guest over iSCSI on the target."
+		if target == vmTargetHyperV && !hyperV {
+			action = "In New migration, leave it out of the copy and pass the LUN through to the Hyper-V VM (or present it to Windows over iSCSI), or replicate the server with the agent (Replicate servers), which copies the LUN's data into a virtual disk."
+		}
 		severity := vmSeverityBlocker
 		if profile.Kind == vmKindPhysical {
 			action = "Present the same LUN to the physical server over its HBA or iSCSI after cutover, and keep it out of the disk image."
@@ -682,7 +716,13 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 		}
 	}
 	if len(virtualRDM) > 0 {
-		add(vmSeverityWarning, "rdm-virtual", "Virtual-mode raw device mappings: "+strings.Join(virtualRDM, ", ")+".", "Convert them to virtual disks (a Storage vMotion that changes the disk format does this) before migrating.")
+		if hyperV || profile.Kind == vmKindCloud {
+			add(vmSeverityWarning, "rdm-virtual", "Virtual-mode raw device mappings: "+strings.Join(virtualRDM, ", ")+".", "Convert them to virtual disks (a Storage vMotion that changes the disk format does this) before migrating.")
+		} else {
+			// The copy rounds snapshot a virtual-mode RDM like any disk and
+			// read its LUN through VDDK or the snapshot export (rule 112).
+			add(vmSeverityInfo, "rdm-virtual", "Virtual-mode raw device mappings: "+strings.Join(virtualRDM, ", ")+". They are copied into virtual disks like the others.", "The datastore cannot serve their LUN, so a running VM's mapping is read from its snapshot through VDDK (only changed blocks, when its folder is set in Help > Settings) or vSphere's export (all used data each round).")
+		}
 	}
 	if len(independent) > 0 {
 		add(vmSeverityWarning, "independent-disk", "Independent disks are excluded from snapshots: "+strings.Join(independent, ", ")+".", "Snapshot-based migration and backup tools skip them. Make them dependent, or copy their data separately.")
@@ -713,7 +753,9 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 			age += " Made by backup software: " + strings.Join(backup, ", ") + "."
 			action = "Backup software normally deletes its own snapshot when the job ends; a leftover one means a job failed or is still running. Check the backup job, then delete the snapshot in vSphere before migrating."
 		}
-		if hyperV {
+		if kvm {
+			add(vmSeverityInfo, "snapshots", fmt.Sprintf("%d snapshot(s) on %s.", count, kvmPlatformWords(vm.Source)), "They stay with the old VM and do not move: each copy reads the VM as it is now. Remove old ones on the platform when they are no longer needed.")
+		} else if hyperV {
 			action = "Delete the checkpoints in Hyper-V Manager before migrating, which merges the .avhdx files into the disks. To copy without deleting them, convert the newest .avhdx with Convert disk images: it reads the whole chain."
 			if len(backup) > 0 {
 				action = "Backup software normally removes its own checkpoint when the job ends; a leftover one means a job failed or is still running. Check the backup job, then delete the checkpoint before migrating."
@@ -752,13 +794,15 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 		}
 		add(vmSeverityWarning, "serial", fmt.Sprintf("%d serial and %d parallel port(s).", vm.SerialPorts, vm.ParallelPorts), action)
 	}
-	if vm.Source != "hyperv" {
+	if vm.Source != "hyperv" && !kvm {
 		if idle := vmIdleMediaImages(vm); len(idle) > 0 {
 			add(vmSeverityWarning, "media-image", "A CD/DVD or floppy drive names an image file that is not connected: "+strings.Join(idle, ", ")+". The file may no longer exist, and vSphere's export of a running VM fails when it is missing.", "Tick Eject CD/DVD and floppy images in New migration's Review, the migration plan's settings or Move VMs: the copy then sets the drive to a client device, not connected (the VM's settings are recorded first).")
 		}
 	}
 	if len(vm.ConnectedMedia) > 0 {
-		if hyperV {
+		if kvm {
+			add(vmSeverityInfo, "media", "CD/DVD media: "+strings.Join(vm.ConnectedMedia, ", ")+".", "Only the disks are copied; ISO files on "+kvmPlatformWords(vm.Source)+" do not move with the VM.")
+		} else if hyperV {
 			add(vmSeverityWarning, "media", "Connected DVD media: "+strings.Join(vm.ConnectedMedia, ", ")+".", "Eject the media before migrating. ISO files on the Hyper-V host do not move with the VM.")
 		} else {
 			add(vmSeverityWarning, "media", "Connected CD/DVD media: "+strings.Join(vm.ConnectedMedia, ", ")+".", "Disconnect the media before migrating, or tick Eject CD/DVD and floppy images in New migration's Review, the migration plan's settings or Move VMs. ISO files on VMware datastores do not move with the VM.")
@@ -768,6 +812,10 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 	// VMware Tools and guest networking.
 	powered := strings.EqualFold(vm.PowerState, "poweredOn")
 	switch {
+	case kvm:
+		for _, finding := range kvmFindings(vm, target, os.Family == "windows") {
+			add(finding.Severity, finding.Code, finding.Message, finding.Action)
+		}
 	case hyperV:
 		switch {
 		case !powered:
@@ -799,6 +847,10 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 			// automatic fix-up puts them back on the new adapters
 			// (guest_autofix.go), with the old VM's adapters disconnected.
 			add(vmSeverityInfo, "static-ip", "Static IP configuration on "+vmPlural(len(statics), "adapter", "adapters")+" ("+strings.Join(addresses, "; ")+"). Recorded from vCenter on every copy and put back on the new adapters automatically after the cutover.", "Enter the guest administrator account once in Move VMs or the migration plan. The old VM's adapters are set to not connect first, so the address is never used twice.")
+		} else if target == vmTargetHyperV && hyperV && os.Family == "windows" {
+			// A move from Hyper-V records them from the host's guest data on
+			// every copy and the same fix-up puts them back.
+			add(vmSeverityInfo, "static-ip", "Static IP configuration on "+vmPlural(len(statics), "adapter", "adapters")+" ("+strings.Join(addresses, "; ")+"). Recorded from the Hyper-V host on every copy and put back on the new adapters automatically after the cutover.", "Enter the guest administrator account once in Move VMs or the migration plan. The old VM is shut down at the cutover; keep it off so the address is never used twice.")
 		} else {
 			add(vmSeverityWarning, "static-ip", "Static IP configuration on "+vmPlural(len(statics), "adapter", "adapters")+" ("+strings.Join(addresses, "; ")+"). The new "+map[bool]string{true: "server", false: "VM"}[profile.Kind == vmKindPhysical]+" gets new network adapters, which start without these settings.", "Run the guest pre-flight inside the VM before cutover, then the fix-up after cutover to put the settings back. Disconnect the old VM's adapters so the address is not used twice.")
 		}
@@ -879,6 +931,7 @@ func vmPlural(count int, one, many string) string {
 
 // assessInventory fills every VM's readiness for every target.
 func assessInventory(inventory *vmInventory, now time.Time) {
+	vmFixHostManagementIPs(inventory)
 	for index := range inventory.VMs {
 		inventory.VMs[index].Readiness = nil
 		for _, target := range vmTargets {
@@ -919,7 +972,7 @@ type vmInventorySummary struct {
 func summarizeInventory(inventory *vmInventory) vmInventorySummary {
 	summary := vmInventorySummary{Server: inventory.Server, ServerType: inventory.ServerType, Product: inventory.Product, Hosts: len(inventory.Hosts), Clusters: len(inventory.Clusters), Datastores: len(inventory.Datastores), Networks: len(inventory.Networks)}
 	if !inventory.CollectedAt.IsZero() {
-		summary.CollectedAt = inventory.CollectedAt.Format("2006-01-02 15:04")
+		summary.CollectedAt = uiWhen(inventory.CollectedAt)
 	}
 	counts := map[string]*vmReadinessSummary{}
 	for _, target := range vmTargets {

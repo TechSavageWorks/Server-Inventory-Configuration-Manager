@@ -26,13 +26,16 @@ type replFakePlatform struct {
 	gate     chan struct{} // when set, OpenDisks waits for it
 	panics   bool          // OpenDisks panics, like an internal error would
 	wrap     func(vmCopySource) vmCopySource
+	serials  map[string]string
 }
 
 func (p *replFakePlatform) Name() string { return "test" }
 func (p *replFakePlatform) ListDisks() ([]replDiskInfo, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	list := []replDiskInfo{}
 	for id, data := range p.disks {
-		list = append(list, replDiskInfo{ID: id, Size: int64(len(data))})
+		list = append(list, replDiskInfo{ID: id, Size: int64(len(data)), Serial: p.serials[id]})
 	}
 	return list, nil
 }
@@ -64,6 +67,8 @@ func (p *replFakePlatform) OpenDisks(ctx context.Context, job string, sources []
 	return opened, nil
 }
 func (p *replFakePlatform) StopServices(names []string, log func(string)) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.stopFail {
 		return errors.New("access denied")
 	}
@@ -71,10 +76,17 @@ func (p *replFakePlatform) StopServices(names []string, log func(string)) error 
 	return nil
 }
 func (p *replFakePlatform) StartServices(names []string, log func(string)) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.started = append(p.started, names...)
 	return nil
 }
-func (p *replFakePlatform) Shutdown(log func(string)) error { p.shutdown++; return nil }
+func (p *replFakePlatform) Shutdown(log func(string)) error {
+	p.mu.Lock()
+	p.shutdown++
+	p.mu.Unlock()
+	return nil
+}
 
 type replTestClock struct {
 	mu  sync.Mutex
@@ -267,6 +279,9 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 	if agent.Action(id, "cutover") == nil {
 		t.Fatal("cutover was allowed before the first round")
 	}
+	if agent.Action(id, "shutdown") == nil {
+		t.Fatal("shutdown was allowed before the cutover")
+	}
 	agent.Tick()
 	replWaitIdle(t, agent, id)
 
@@ -316,6 +331,23 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 	if agent.Action(id, "sync") == nil || agent.Action(id, "pause") == nil {
 		t.Fatal("a cut-over job accepted sync or pause")
 	}
+	// A live target's console shuts the server down after its own steps.
+	saved := replShutdownDelay
+	replShutdownDelay = 0
+	defer func() { replShutdownDelay = saved }()
+	if err := agent.Action(id, "shutdown"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200; i++ {
+		platform.mu.Lock()
+		n := platform.shutdown
+		platform.mu.Unlock()
+		if n == 1 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the shutdown action did not shut the server down")
 }
 
 func TestReplicationJobValidation(t *testing.T) {
@@ -409,5 +441,69 @@ func TestReplicationAgentServerNeedsTheKeyAndPinnedCertificate(t *testing.T) {
 	wrongCert, _ := newReplAgentClient(address, other, key)
 	if _, err := wrongCert.Hello(ctx); err == nil || !strings.Contains(err.Error(), "thumbprint") {
 		t.Fatalf("a different certificate was accepted: %v", err)
+	}
+}
+
+func TestPausedFileRoundCannotOverwritePause(t *testing.T) {
+	agent, platform, clock, receiver, _ := replTestSetup(t)
+	spec := replTestSpec(receiver)
+	spec.Disks, spec.FilesOnly = nil, true
+	view, err := agent.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	// Hold ListDisks until the operator has paused the already dispatched
+	// files-only round. The round's no-I/O success used to put it back in Idle.
+	platform.mu.Lock()
+	agent.Tick()
+	err = agent.Action(id, "pause")
+	platform.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	view = replWaitIdle(t, agent, id)
+	if view.Status.State != replStatePaused || view.Status.Rounds != 0 || !view.Status.RecoveryPoint.IsZero() || view.Status.Failures != 0 {
+		t.Fatal("a late completion replaced the pause or advanced the recovery point", view.Status)
+	}
+	clock.Add(30 * time.Minute)
+	agent.Tick()
+	if view = replWaitIdle(t, agent, id); view.Status.State != replStatePaused {
+		t.Fatal("a scheduled round undid pause")
+	}
+	if err = agent.Action(id, "resume"); err != nil {
+		t.Fatal(err)
+	}
+	agent.Tick()
+	if view = replWaitIdle(t, agent, id); view.Status.State != replStateIdle || view.Status.Rounds != 1 {
+		t.Fatal("resume did not schedule a new round", view.Status)
+	}
+}
+
+func TestPausedFileRoundCannotCommitAfterImmediateResume(t *testing.T) {
+	agent, platform, _, receiver, _ := replTestSetup(t)
+	spec := replTestSpec(receiver)
+	spec.Disks, spec.FilesOnly = nil, true
+	view, err := agent.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	platform.mu.Lock()
+	agent.Tick()
+	if err = agent.Action(id, "pause"); err == nil {
+		err = agent.Action(id, "resume")
+	}
+	platform.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	view = replWaitIdle(t, agent, id)
+	if view.Status.State != replStateIdle || view.Status.Rounds != 0 || !view.Status.RecoveryPoint.IsZero() || !view.Status.NextRun.IsZero() || view.Status.Failures != 0 {
+		t.Fatal("a cancelled round committed after an immediate Resume", view.Status)
+	}
+	agent.Tick()
+	if view = replWaitIdle(t, agent, id); view.Status.State != replStateIdle || view.Status.Rounds != 1 {
+		t.Fatal("resume did not start a fresh round", view.Status)
 	}
 }

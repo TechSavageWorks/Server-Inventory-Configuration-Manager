@@ -47,6 +47,9 @@ func (a *application) handleVMwareHyperV(response http.ResponseWriter, request *
 		Host     string `json:"host"`
 		User     string `json:"user"`
 		Password string `json:"password"`
+		// OnlyThisHost reads the host alone, not the other nodes of its
+		// cluster (the tick Read every node of its cluster, on by default).
+		OnlyThisHost bool `json:"onlyThisHost"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -67,14 +70,11 @@ func (a *application) handleVMwareHyperV(response http.ResponseWriter, request *
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Type the password for " + user + ", or choose your current sign-in."})
 		return
 	}
-	// Reading the Hyper-V host already open refreshes it; anything else
-	// replaces the session, which waits while a migration plan copies.
+	// Reading a Hyper-V host already open refreshes its tab; any other
+	// host opens in a tab of its own beside every connection already open
+	// (rule 102), so nothing waits for a migration plan copy.
 	if status, message := a.startVMwareActionWith("hyperv", func() string {
-		current := a.vmware.inventory
-		if current != nil && strings.EqualFold(current.ServerType, hypervServerType) && hypervSameHost(vmNonEmpty(host, a.computerName), current.Server) {
-			return ""
-		}
-		return a.vmSessionSwitchRefusalLocked("Reading Hyper-V host " + vmNonEmpty(host, a.computerName))
+		return a.vmware.roomFor(vmNonEmpty(host, a.computerName), vmConnKindHyperV)
 	}); status != 0 {
 		writeJSON(response, status, map[string]any{"ok": false, "error": message})
 		return
@@ -85,11 +85,11 @@ func (a *application) handleVMwareHyperV(response http.ResponseWriter, request *
 	a.vmware.cancel = cancel
 	a.vmware.status = "connecting"
 	a.vmware.message = "Reading Hyper-V host " + label + "."
-	a.appendVMwareLogLocked(time.Now().Format("2006-01-02 15:04:05") + " " + a.vmware.message)
+	a.appendVMwareLogLocked(uiLogStamp(time.Now()) + " " + a.vmware.message)
 	a.mu.Unlock()
 	go func() {
 		defer cancel()
-		report, err := a.runHyperVRead(ctx, host, user, password)
+		report, err := a.runHyperVRead(ctx, host, user, password, input.OnlyThisHost)
 		password = ""
 		if err != nil {
 			a.mu.Lock()
@@ -109,13 +109,16 @@ func (a *application) handleVMwareHyperV(response http.ResponseWriter, request *
 		}
 		inventory := hypervInventoryFromReport(*report, local, time.Now(), appVersion)
 		a.applySavedPreflight(inventory)
+		a.archiveInventory(inventory)
 		root := a.vmwareOutputRoot()
 		a.mu.Lock()
 		folder := a.vmwareDiscoveryFolderLocked(root, "HyperV", inventory.Server)
 		a.mu.Unlock()
+		inventory.Customer = a.customerForServer(inventory.Server)
 		reportPath, writeErr := writeDiscoveryOutputs(folder, inventory)
 		plan := a.loadVMwarePlan(inventory)
 		a.mu.Lock()
+		a.vmware.bringForward(inventory.Server, vmConnKindHyperV)
 		a.vmware.server, a.vmware.account, a.vmware.password, a.vmware.thumbprint, a.vmware.certificate = inventory.Server, user, "", "", nil
 		a.vmware.inventory = inventory
 		a.vmware.inventorySerial++
@@ -126,7 +129,9 @@ func (a *application) handleVMwareHyperV(response http.ResponseWriter, request *
 		} else {
 			a.vmware.outputFolder, a.vmware.reportPath = "", ""
 		}
+		kept := a.vmware.outputFolder
 		a.mu.Unlock()
+		_ = a.discoveryLastStore().Note(inventory.Server, "", kept, true, time.Now())
 		message := fmt.Sprintf("Read %d VM(s) from Hyper-V host %s.", len(inventory.VMs), inventory.Server)
 		if writeErr != nil {
 			message += " The report files could not be written: " + writeErr.Error()
@@ -139,7 +144,7 @@ func (a *application) handleVMwareHyperV(response http.ResponseWriter, request *
 
 // runHyperVRead runs Read-HyperVHost.ps1. The account, when given, reaches
 // the script only as one JSON line on standard input.
-func (a *application) runHyperVRead(ctx context.Context, host, user, password string) (*hypervReport, error) {
+func (a *application) runHyperVRead(ctx context.Context, host, user, password string, onlyThisHost bool) (*hypervReport, error) {
 	runtimeRoot := filepath.Join(a.update.appDataRoot, "Runtime")
 	if err := os.MkdirAll(runtimeRoot, 0700); err != nil {
 		return nil, err
@@ -156,7 +161,10 @@ func (a *application) runHyperVRead(ctx context.Context, host, user, password st
 	resultPath := filepath.Join(directory, "Result.json")
 	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-ResultPath", resultPath}
 	if host != "" {
-		arguments = append(arguments, "-ComputerName", host)
+		arguments = append(arguments, "-ComputerName", kerberosName(host))
+	}
+	if onlyThisHost {
+		arguments = append(arguments, "-SkipClusterNodes")
 	}
 	command := exec.CommandContext(ctx, a.powerShellPath, arguments...)
 	if user != "" {
@@ -182,15 +190,4 @@ func (a *application) runHyperVRead(ctx context.Context, host, user, password st
 		return nil, errors.New("the Hyper-V host's report is too large")
 	}
 	return parseHypervResult(data)
-}
-
-// hypervSameHost compares two names of a Hyper-V host, full or short.
-func hypervSameHost(a, b string) bool {
-	if strings.EqualFold(a, b) {
-		return true
-	}
-	if strings.Trim(a, "0123456789.") == "" || strings.Trim(b, "0123456789.") == "" {
-		return false
-	}
-	return strings.EqualFold(strings.SplitN(a, ".", 2)[0], strings.SplitN(b, ".", 2)[0])
 }

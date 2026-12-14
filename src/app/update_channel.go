@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -27,13 +29,91 @@ const (
 	// testReleasesURL lists the repository's releases. It is the only
 	// api.github.com request the application makes, and only on the Test
 	// channel; manifests and downloads stay on the allowlisted release hosts.
-	testReleasesURL  = "https://api.github.com/repos/TechSavage1989/Server-Inventory-Configuration-Manager/releases?per_page=30"
+	testReleasesURL  = "https://api.github.com/repos/TechSavageWorks/Server-Inventory-Configuration-Manager/releases?per_page=30"
 	testManifestName = "update-manifest.json"
 	testVersionLabel = "-test."
 )
 
-// repositoryURL is the public source and release repository.
-const repositoryURL = "https://github.com/TechSavage1989/Server-Inventory-Configuration-Manager"
+// repositoryURL is the public source and release repository. It stays on
+// the original owner: after the repository moves to the TechSavageWorks
+// organization GitHub redirects every old address to the new one.
+const repositoryURL = "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager"
+
+// repositoryName is the repository's name under either owner.
+const repositoryName = "Server-Inventory-Configuration-Manager"
+
+// repositoryOwners are the GitHub accounts that may host the repository
+// (2026-12-05, owner: the repository moves from the TechSavage1989 user
+// account to the TechSavageWorks organization). Release and asset URLs in an
+// update manifest, and the releases API redirect, may name either one, so
+// installs keep updating before and after the move. Every other check
+// (HTTPS, hosts, exact paths and versions, size, SHA-256, PE identity) is
+// unchanged; no other owner is accepted.
+var repositoryOwners = []string{"TechSavage1989", "TechSavageWorks"}
+
+// repositoryURLOwner gives the owner when rawURL is exactly
+// https://github.com/<owner>/Server-Inventory-Configuration-Manager followed
+// by suffix for an accepted owner. The comparison is exact, as the single
+// repositoryURL comparison it replaces was.
+func repositoryURLOwner(rawURL, suffix string) (string, bool) {
+	for _, owner := range repositoryOwners {
+		if rawURL == "https://github.com/"+owner+"/"+repositoryName+suffix {
+			return owner, true
+		}
+	}
+	return "", false
+}
+
+// releasesAPIHost serves the Test channel's release listing.
+const releasesAPIHost = "api.github.com"
+
+var releasesAPIRepositoryIDPath = regexp.MustCompile(`^/repositories/[0-9]{1,20}/releases$`)
+
+// isReleasesAPIURL reports whether u is the release listing on
+// api.github.com: /repos/<accepted owner>/Server-Inventory-Configuration-Manager/releases,
+// or /repositories/<numeric id>/releases, where GitHub's API redirects a
+// moved repository's old address. HTTPS on the default port only, with no
+// credentials or fragment. It is allowed only for that listing request and
+// its redirects (newUpdateHTTPClient); manifests and downloads stay on the
+// release host allowlist.
+func isReleasesAPIURL(u *url.URL) bool {
+	if u == nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.Opaque != "" {
+		return false
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		return false
+	}
+	if !strings.EqualFold(u.Hostname(), releasesAPIHost) {
+		return false
+	}
+	path := u.EscapedPath()
+	if releasesAPIRepositoryIDPath.MatchString(path) {
+		return true
+	}
+	for _, owner := range repositoryOwners {
+		if path == "/repos/"+owner+"/"+repositoryName+"/releases" {
+			return true
+		}
+	}
+	return false
+}
+
+// tourURL is the public feature tour (docs/tour, GitHub Pages). Help from
+// an error opens one of its chapters in the default browser, beside the
+// application (2026-11-30, comparison report UX idea 9).
+const tourURL = "https://migrationmanager.techsavage3d.com/tour/"
+
+var tourChapterPattern = regexp.MustCompile(`^tour:([a-z0-9-]{1,40})$`)
+
+// tourChapterURL turns /api/open kind "tour:<chapter>" into the chapter's
+// address; anything else is not a tour kind.
+func tourChapterURL(kind string) (string, bool) {
+	m := tourChapterPattern.FindStringSubmatch(kind)
+	if m == nil {
+		return "", false
+	}
+	return tourURL + "#" + m[1], true
+}
 
 type updateAsset struct {
 	Name   string `json:"name"`
@@ -251,6 +331,15 @@ func updateChannelPath(settingsDir string) string {
 	return filepath.Join(settingsDir, "update-channel.json")
 }
 
+// testChannelOffered is false while the owner offers no test builds
+// (2026-11-28: stable only until further notice; 2026-11-29: an installation
+// that had opted in still showed the option and an old test build). While
+// false the Test option is hidden, a saved Test choice is read as Stable, so
+// only stable releases are checked and offered, and choosing Test is
+// refused. An installed test build is still offered the newest stable
+// release in its place.
+var testChannelOffered = false
+
 func validUpdateChannel(channel string) bool {
 	return channel == updateChannelStable || channel == updateChannelTest
 }
@@ -269,6 +358,9 @@ func loadUpdateChannel(settingsDir string) string {
 	}
 	var saved updateChannelSettings
 	if json.Unmarshal(data, &saved) != nil || saved.Schema != 1 || !validUpdateChannel(saved.Channel) {
+		return updateChannelStable
+	}
+	if !testChannelOffered {
 		return updateChannelStable
 	}
 	return saved.Channel

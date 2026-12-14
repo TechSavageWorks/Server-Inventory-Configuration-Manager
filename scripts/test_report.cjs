@@ -134,6 +134,34 @@ async function newContext(options={}){
   await page.evaluate(()=>{const c=document.querySelector('.report-content'),t=document.querySelector('[data-title="Copy edge cases"]');c.style.scrollBehavior='auto';c.scrollTop+=t.getBoundingClientRect().top-c.getBoundingClientRect().top-8;});
   await page.waitForTimeout(150);assert.equal(await page.locator('.nav-group.active .subsection-nav-button.active').textContent(),'Copy edge cases');
  });
+ await check('Navigation is an expandable tree with counts and a Back button',async()=>{
+  const groups=page.locator('.nav-group.has-tree');assert((await groups.count())>0);
+  const g=groups.first(),tw=g.locator('.nav-twisty');const was=await tw.getAttribute('aria-expanded');await tw.click();assert.notEqual(await tw.getAttribute('aria-expanded'),was);await tw.click();
+  const counted=page.locator('.subsection-nav-button[data-count]');assert((await counted.count())>0);
+  assert(await counted.first().evaluate(e=>getComputedStyle(e,'::after').content.indexOf(e.getAttribute('data-count'))>=0),'the count is CSS text, not page text');
+  const back=page.locator('#report-back');await page.locator('.nav-group').nth(1).locator('.section-main-button').click();await page.waitForTimeout(100);
+  const before=await page.locator('.report-section.active').getAttribute('id');await page.locator('.nav-group').nth(0).locator('.section-main-button').click();await page.waitForTimeout(100);
+  assert(await back.isVisible());await back.click();await page.waitForTimeout(150);assert.equal(await page.locator('.report-section.active').getAttribute('id'),before);
+ });
+ await check('Filtering the tree finds collapsed and empty datasets without changing report rows',async()=>{
+  const input=page.locator('#filter-sections');
+  await input.fill('Routing table');
+  assert.deepStrictEqual(await page.locator('.section-main-button:visible .nav-title').allTextContents(),['Network Configuration']);
+  assert.deepStrictEqual(await page.locator('.subsection-nav-button:visible').allTextContents(),['Routing table']);
+  await input.press('Enter');
+  assert(await page.locator('[data-title="Routing table"][open]').isVisible());
+  assert.equal(await input.inputValue(),'');
+  await input.fill('DFS namespaces');
+  await page.locator('.subsection-nav-button:visible',{hasText:'DFS namespaces'}).click();
+  assert(await page.locator('[data-title="DFS namespaces"] .empty-data').isVisible());
+  await input.fill('no such dataset');
+  assert.equal(await page.locator('.nav-group:visible').count(),0);
+  assert.equal(await page.locator('#filter-status').textContent(),'No matching sections or datasets');
+  await input.press('Escape');
+  assert.equal(await page.locator('.nav-group:visible').count(),await page.locator('.report-section').count());
+  await page.locator('.section-main-button[data-title="Executive Summary"]').click();
+  assert.deepStrictEqual(await models(page),oldModels);
+ });
  await check('Server profile shows activation status and TCP/IP facts, hiding empty extras',async()=>{
   const facts=await page.locator('.profile-card .facts > div').evaluateAll(rows=>rows.map(r=>[r.querySelector('.fact-label').textContent,r.querySelector('.fact-value').textContent]));
   const map=Object.fromEntries(facts);
@@ -172,10 +200,15 @@ async function newContext(options={}){
   await page.locator('[data-title="Routing table"] summary').focus();await page.keyboard.press('Enter');assert.equal(await page.locator('[data-title="Routing table"][open]').count(),0);
  });
  await check('Print includes every section and dataset and restores screen expansion state',async()=>{
+  assert(!(await page.locator('#print-contents').isVisible()));
   const before=await page.locator('details.dataset').evaluateAll(list=>list.map(x=>x.open));
   await page.evaluate(()=>window.SICMReport.preparePrint());await page.emulateMedia({media:'print'});
   assert.equal(await page.locator('.report-section:visible').count(),await page.locator('.report-section').count());assert.equal(await page.locator('details[open]').count(),await page.locator('details').count());
   assert.equal(await page.locator('.dataset-long .table-wrap').first().evaluate(e=>getComputedStyle(e).maxHeight),'none');
+  const targets=await page.locator('#print-contents a:visible').evaluateAll(links=>links.map(a=>a.hash.slice(1)).sort());
+  assert.deepStrictEqual(targets,await page.locator('.report-section').evaluateAll(nodes=>nodes.map(s=>s.id).sort()));
+  assert.equal(await page.locator('.report-section .print-return[href="#print-contents"]:visible').count(),targets.length);
+  assert.equal(await page.locator('.dataset-long .table-sort').first().evaluate(e=>getComputedStyle(e).display),'contents');
   await page.pdf({path:path.join(directory,'report-print.pdf'),format:'A4',landscape:true,printBackground:true,preferCSSPageSize:true});
   await page.evaluate(()=>window.SICMReport.restorePrint());await page.emulateMedia({media:'screen'});
   assert.deepStrictEqual(await page.locator('details.dataset').evaluateAll(list=>list.map(x=>x.open)),before);
@@ -239,6 +272,7 @@ async function newContext(options={}){
   await page.locator('.section-main-button[data-title="Network Configuration"]').click();const before=await page.locator('details.dataset').evaluateAll(list=>list.map(x=>x.open));
   await page.evaluate(()=>{window.print=()=>{}});await page.locator('.report-section.active').getByRole('button',{name:'Print section',exact:true}).click();await page.emulateMedia({media:'print'});
   assert.equal(await page.locator('.report-section:visible').count(),1);assert.equal(await page.locator('.report-section.active h2').textContent(),'Network Configuration');
+  assert.equal(await page.locator('#print-contents:visible,.print-return:visible').count(),0);
   assert.equal(await page.locator('.report-section.active details[open]').count(),await page.locator('.report-section.active details').count());assert.equal(await page.locator('.nav-badge:visible,.back-to-top:visible,.print-action:visible').count(),0);
   await page.evaluate(()=>window.SICMReport.restorePrint());assert.equal(await page.locator('.report-section:visible').count(),await page.locator('.report-section').count());await page.emulateMedia({media:'screen'});
   assert.deepStrictEqual(await page.locator('details.dataset').evaluateAll(list=>list.map(x=>x.open)),before);

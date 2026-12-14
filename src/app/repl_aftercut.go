@@ -1,0 +1,708 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// After a live target cutover (AGENTS.md rule 258) the console checks the
+// moved server by itself, from whatever computer it runs on: the copy starts
+// the old server's own agent at the old address, so the agent answers for
+// the moved server's name, drives and services, and this computer checks
+// what clients use (name resolution, file sharing, its shares, remote
+// desktop and the web site when IIS was one of the services). acEvaluate
+// turns what was read into Pass/Warn/Fail rows with their evidence; it never
+// changes anything.
+
+// acCheck is one row of the after-cutover checks.
+type acCheck struct {
+	ID       string `json:"id"`
+	Area     string `json:"area"` // identity, services, clients
+	Name     string `json:"name"`
+	Result   string `json:"result"` // pass, warn, fail
+	Evidence string `json:"evidence"`
+	// Covers names the post-cutover checklist line a passing row confirms.
+	Covers string `json:"covers,omitempty"`
+	// Fix names the one-button fix the row offers: "rename" (rule 276).
+	Fix string `json:"fix,omitempty"`
+}
+
+// acShare is one shared folder of the moved server as this computer sees it.
+type acShare struct {
+	Name   string `json:"name"`
+	Opened bool   `json:"opened"`
+	Error  string `json:"error,omitempty"`
+}
+
+// acFacts is what the checks read; an empty field was not read.
+type acFacts struct {
+	Answered  bool
+	AnswerErr string
+	Address   string // the address the agent answered at
+	Computer  string // the computer name the agent reports
+	Expected  string // the old server's name
+	Rename    string // the name the cutover plan gives the moved server, "" keeps Expected
+	OS        string
+	Platform  string
+	Letters   []string // drive letters mounted on the moved server
+	Want      []string // drive letters the old server had, when known
+	DisksErr  string
+
+	Services    map[string]string // service name to state, for the services the cutover stopped
+	ServicesErr string
+
+	Resolved   []string // addresses the old name resolves to from here
+	LookedUp   string   // the name looked up, when not Expected (a renamed server)
+	ResolveErr string
+	AgentIPs   []string // addresses the agent's own address resolves to
+	Ports      map[string]bool
+	Shares     []acShare
+	SharesErr  string
+	Web        string // "" not checked, else the HTTP status line or error
+	WebOK      bool
+
+	// SQL is one result per SQL Server instance the cutover stopped,
+	// signed in with this computer's Windows sign-in (rule 268).
+	SQL    []acSQLResult
+	SQLErr string
+	// Trust is the moved server's domain secure channel: "" not checked,
+	// "workgroup", "ok", "broken" or "unknown"; TrustText the evidence.
+	Trust     string
+	TrustText string
+}
+
+type acSQLResult struct {
+	Instance string `json:"instance"`
+	OK       bool   `json:"ok"`
+	Login    bool   `json:"login"` // the sign-in has no SQL login: SQL answered
+	Offline  int    `json:"offline"`
+	Text     string `json:"text"`
+}
+
+// acSQLInstances maps the SQL Server services the cutover stops to the
+// instance names to sign in to on the moved server.
+func acSQLInstances(target string, services []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, s := range services {
+		up := strings.ToUpper(strings.TrimSpace(s))
+		name := ""
+		switch {
+		case up == "MSSQLSERVER":
+			name = target
+		case strings.HasPrefix(up, "MSSQL$") && len(up) > 6:
+			name = target + `\` + strings.TrimSpace(s)[6:]
+		}
+		if name != "" && !seen[strings.ToLower(name)] {
+			seen[strings.ToLower(name)] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func acShort(name string) string {
+	name = strings.TrimSpace(name)
+	if i := strings.IndexByte(name, '.'); i > 0 {
+		name = name[:i]
+	}
+	return strings.ToUpper(name)
+}
+
+// acEvaluate grades the facts. wantServices are the services the cutover
+// stopped, in their saved order.
+func acEvaluate(f acFacts, wantServices []string) []acCheck {
+	var out []acCheck
+	add := func(id, area, name, result, evidence, covers string) {
+		out = append(out, acCheck{ID: id, Area: area, Name: name, Result: result, Evidence: evidence, Covers: covers})
+	}
+	if !f.Answered {
+		why := f.AnswerErr
+		if why == "" {
+			why = "no answer"
+		}
+		add("answers", "identity", "Moved server answers", "fail", "Its agent does not answer yet ("+why+"). It answers once the moved server has started; check again in a minute.", "network")
+		return out
+	}
+	add("answers", "identity", "Moved server answers", "pass", "Its agent answered at "+f.Address+".", "")
+	switch {
+	case f.Rename != "" && f.Computer != "" && acShort(f.Computer) == acShort(f.Rename):
+		add("name", "identity", "Computer name", "pass", f.Computer+", the name chosen in the cutover settings.", "")
+	case f.Rename != "" && f.Computer != "" && f.Expected != "" && acShort(f.Computer) == acShort(f.Expected):
+		add("name", "identity", "Computer name", "warn", f.Computer+" still has the old server's name. The cutover settings rename it to "+f.Rename+"; Rename restarts it once.", "")
+		out[len(out)-1].Fix = "rename"
+	case f.Rename != "" && f.Computer != "":
+		add("name", "identity", "Computer name", "fail", "Reported "+f.Computer+", expected "+f.Rename+" (the name chosen in the cutover settings).", "")
+	case f.Expected == "" || f.Computer == "":
+		add("name", "identity", "Computer name", "warn", "Reported name: "+orText(f.Computer, "none")+".", "")
+	case acShort(f.Computer) == acShort(f.Expected):
+		add("name", "identity", "Computer name", "pass", f.Computer+", the old server's name.", "")
+	default:
+		add("name", "identity", "Computer name", "fail", "Reported "+f.Computer+", expected "+f.Expected+".", "")
+	}
+	if f.OS != "" || f.Platform != "" {
+		add("system", "identity", "Windows and platform", "pass", strings.TrimSpace(f.OS+" on "+orText(f.Platform, "this platform")), "")
+	}
+	switch {
+	case f.DisksErr != "":
+		add("drives", "identity", "Drive letters", "warn", "Could not read the drives: "+f.DisksErr, "")
+	case len(f.Want) > 0:
+		have := map[string]bool{}
+		for _, l := range f.Letters {
+			have[strings.ToUpper(l)] = true
+		}
+		var missing []string
+		for _, l := range f.Want {
+			if !have[strings.ToUpper(l)] {
+				missing = append(missing, strings.ToUpper(l)+":")
+			}
+		}
+		if len(missing) > 0 {
+			add("drives", "identity", "Drive letters", "fail", "Missing "+strings.Join(missing, ", ")+". Mounted: "+acLetters(f.Letters)+".", "")
+		} else {
+			add("drives", "identity", "Drive letters", "pass", "Every drive of the old server is mounted: "+acLetters(f.Letters)+".", "")
+		}
+	default:
+		add("drives", "identity", "Drive letters", "pass", "Mounted: "+acLetters(f.Letters)+".", "")
+	}
+
+	switch {
+	case len(wantServices) == 0:
+	case f.ServicesErr != "":
+		add("services", "services", "Services", "warn", "Could not read services: "+f.ServicesErr, "")
+	default:
+		allRunning := true
+		for _, name := range wantServices {
+			state := f.Services[strings.ToLower(name)]
+			switch {
+			case strings.EqualFold(state, "running"):
+				add("svc:"+name, "services", name, "pass", "Running.", "")
+			case state == "":
+				allRunning = false
+				add("svc:"+name, "services", name, "fail", "Not found on the moved server.", "")
+			default:
+				allRunning = false
+				add("svc:"+name, "services", name, "fail", state+". Start it on the moved server.", "")
+			}
+		}
+		if allRunning {
+			out[len(out)-1].Covers = "services"
+		}
+	}
+
+	lookName := f.Expected
+	if f.LookedUp != "" {
+		lookName = f.LookedUp
+	}
+	agent := map[string]bool{}
+	for _, ip := range f.AgentIPs {
+		agent[ip] = true
+	}
+	switch {
+	case f.ResolveErr != "":
+		add("dns", "clients", "Name resolves", "fail", lookName+" does not resolve from this computer: "+f.ResolveErr, "")
+	case len(f.Resolved) == 0:
+	default:
+		match := false
+		for _, ip := range f.Resolved {
+			if agent[ip] {
+				match = true
+			}
+		}
+		if match || len(agent) == 0 {
+			add("dns", "clients", "Name resolves", "pass", lookName+" resolves to "+strings.Join(f.Resolved, ", ")+".", "dns")
+		} else {
+			add("dns", "clients", "Name resolves", "warn", lookName+" resolves to "+strings.Join(f.Resolved, ", ")+", but the moved server answered at "+strings.Join(f.AgentIPs, ", ")+". Clients may reach the wrong computer until DNS is updated.", "")
+		}
+	}
+	portNames := map[string]string{"445": "File sharing", "3389": "Remote desktop"}
+	var ports []string
+	for p := range f.Ports {
+		ports = append(ports, p)
+	}
+	sort.Strings(ports)
+	for _, p := range ports {
+		name := portNames[p]
+		if name == "" {
+			name = "Port " + p
+		}
+		if f.Ports[p] {
+			add("port:"+p, "clients", name, "pass", "Port "+p+" accepts connections.", "")
+		} else {
+			result := "fail"
+			if p == "3389" {
+				result = "warn"
+			}
+			add("port:"+p, "clients", name, result, "Port "+p+" does not accept connections from this computer.", "")
+		}
+	}
+	switch {
+	case f.SharesErr != "":
+		add("shares", "clients", "Shared folders", "warn", "Could not list the shares: "+f.SharesErr, "")
+	case len(f.Shares) > 0:
+		var bad []string
+		for _, s := range f.Shares {
+			if !s.Opened {
+				bad = append(bad, s.Name+" ("+orText(s.Error, "did not open")+")")
+			}
+		}
+		if len(bad) > 0 {
+			add("shares", "clients", "Shared folders", "fail", fmt.Sprintf("%d of %d did not open: %s.", len(bad), len(f.Shares), strings.Join(bad, ", ")), "")
+		} else {
+			names := make([]string, 0, len(f.Shares))
+			for _, s := range f.Shares {
+				names = append(names, s.Name)
+			}
+			add("shares", "clients", "Shared folders", "pass", fmt.Sprintf("All %d open from this computer: %s.", len(f.Shares), strings.Join(names, ", ")), "apps")
+		}
+	}
+	if f.Web != "" {
+		if f.WebOK {
+			add("web", "clients", "Web site", "pass", "Answered: "+f.Web+".", "apps")
+		} else {
+			add("web", "clients", "Web site", "fail", f.Web+".", "")
+		}
+	}
+	if f.SQLErr != "" {
+		add("sql", "apps", "SQL Server", "warn", "Could not run the sign-in check: "+f.SQLErr, "")
+	}
+	for _, r := range f.SQL {
+		id, name := "sql:"+strings.ToLower(r.Instance), "SQL Server "+r.Instance
+		switch {
+		case r.OK && r.Offline == 0:
+			add(id, "apps", name, "pass", "Signed in with this computer's Windows sign-in: "+r.Text+".", "apps")
+		case r.OK:
+			add(id, "apps", name, "warn", "Signed in, but "+r.Text+".", "")
+		case r.Login:
+			add(id, "apps", name, "warn", "SQL Server answers, but this Windows sign-in has no SQL login, so its databases were not read: "+r.Text, "")
+		default:
+			add(id, "apps", name, "fail", "Could not sign in: "+r.Text, "")
+		}
+	}
+	switch f.Trust {
+	case "ok":
+		add("trust", "identity", "Domain trust", "pass", f.TrustText, "")
+	case "broken":
+		add("trust", "identity", "Domain trust", "fail", f.TrustText+" Reset the computer account (Test-ComputerSecureChannel -Repair on the moved server).", "")
+	case "unknown":
+		add("trust", "identity", "Domain trust", "warn", "Could not check: "+f.TrustText, "")
+	}
+	// Clients can connect when it answers and nothing about reaching it failed.
+	reach := true
+	for _, c := range out {
+		if c.Area == "clients" && c.Result == "fail" || c.ID == "name" && c.Result == "fail" {
+			reach = false
+		}
+	}
+	if reach && len(f.Ports) > 0 {
+		out[0].Covers = "network"
+	}
+	return out
+}
+
+func acLetters(letters []string) string {
+	if len(letters) == 0 {
+		return "none"
+	}
+	out := make([]string, 0, len(letters))
+	for _, l := range letters {
+		out = append(out, strings.ToUpper(l)+":")
+	}
+	sort.Strings(out)
+	return strings.Join(out, ", ")
+}
+
+// acDriveLetters lists the drive letters of a disk list (C, D, ...).
+func acDriveLetters(disks []replDiskInfo) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, d := range disks {
+		for _, v := range d.Volumes {
+			for _, m := range v.Mounts {
+				m = strings.TrimSpace(m)
+				if len(m) >= 2 && m[1] == ':' && (len(m) == 2 || m[2:] == `\`) {
+					l := strings.ToUpper(m[:1])
+					if !seen[l] {
+						seen[l] = true
+						out = append(out, l)
+					}
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func orText(s, fallback string) string {
+	if strings.TrimSpace(s) == "" {
+		return fallback
+	}
+	return s
+}
+
+// The drive letters a server had before its cutover, kept per agent beside
+// the console's agents.json (no key or code): the after-cutover checks
+// compare the moved server's letters with them. They are only written while
+// none of the agent's jobs is cut over, so the moved server's own reading
+// never replaces them.
+var acDrivesMu sync.Mutex
+
+func acDrivesPath(consolePath string) string {
+	return strings.TrimSuffix(consolePath, filepath.Ext(consolePath)) + "-drives.json"
+}
+
+func acLoadDrives(consolePath string) map[string][]string {
+	out := map[string][]string{}
+	raw, err := os.ReadFile(acDrivesPath(consolePath))
+	if err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+func acSaveDrives(consolePath, agent string, letters []string) {
+	if consolePath == "" || agent == "" || len(letters) == 0 {
+		return
+	}
+	acDrivesMu.Lock()
+	defer acDrivesMu.Unlock()
+	all := acLoadDrives(consolePath)
+	if strings.Join(all[agent], ",") == strings.Join(letters, ",") {
+		return
+	}
+	all[agent] = letters
+	if raw, err := json.MarshalIndent(all, "", "  "); err == nil {
+		_ = replWriteFileAtomic(acDrivesPath(consolePath), raw)
+	}
+}
+
+// acServiceMap keys service states by lower-case name and alias.
+func acServiceMap(rows []replServiceInfo) map[string]string {
+	out := map[string]string{}
+	for _, r := range rows {
+		out[strings.ToLower(r.Name)] = r.State
+		for _, alias := range r.Aliases {
+			out[strings.ToLower(alias)] = r.State
+		}
+	}
+	return out
+}
+
+// acAgentCutOver says whether any job of the agent is cut over, as this
+// console last saw it.
+func acAgentCutOver(console *replConsole, agent string) bool {
+	rows, _ := console.Rows()
+	for _, row := range rows {
+		if row.ID != agent {
+			continue
+		}
+		for _, view := range row.Live.Jobs {
+			if view.Status.State == replStateCutDone {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lmPickOwnEntry picks the computer's own Windows from the moved server's
+// boot entries (rule 259): the moved server starts from its copy (a VHD
+// entry, current), and the one other Windows entry that is neither a VHD,
+// Windows PE nor one of the "Moved server" entries is the computer's own.
+// Anything less certain is refused: a wrong default would start the wrong
+// Windows.
+func lmPickOwnEntry(entries []permBootEntry, current string) (string, error) {
+	var cur *permBootEntry
+	for i := range entries {
+		if strings.EqualFold(entries[i].ID, current) {
+			cur = &entries[i]
+		}
+	}
+	if cur == nil {
+		return "", fmt.Errorf("the running Windows was not found among the boot entries")
+	}
+	if !cur.IsVHD {
+		return "", fmt.Errorf("this moved server was swapped in as files, not started from a copy of its disk, so there is no other Windows to switch back to here; follow the steps to roll back by hand")
+	}
+	var own []string
+	for _, e := range entries {
+		if strings.EqualFold(e.ID, current) || e.IsVHD || e.IsWinPE || strings.HasPrefix(strings.ToLower(e.Description), "moved server") {
+			continue
+		}
+		own = append(own, e.ID)
+	}
+	switch len(own) {
+	case 1:
+		return own[0], nil
+	case 0:
+		return "", fmt.Errorf("the computer's own Windows has no boot entry any more (was the move made permanent?)")
+	}
+	return "", fmt.Errorf("there are %d other Windows boot entries (%s), so the computer's own could not be told apart; choose it in the boot menu by hand", len(own), strings.Join(own, ", "))
+}
+
+// lmState is what a live move's rollback sees at the server's address.
+type lmState struct {
+	Review        string            `json:"review,omitempty"`
+	CutoverAt     time.Time         `json:"cutoverAt,omitempty"`
+	Restoring     bool              `json:"restoring,omitempty"`
+	PowerReady    bool              `json:"powerReady,omitempty"`
+	OtherMove     bool              `json:"otherMove,omitempty"`
+	Answering     bool              `json:"answering"`
+	Error         string            `json:"error,omitempty"`
+	Computer      string            `json:"computer,omitempty"`
+	Version       string            `json:"version,omitempty"`
+	Moved         bool              `json:"moved"` // the moved server answers
+	JobState      string            `json:"jobState,omitempty"`
+	JobMessage    string            `json:"jobMessage,omitempty"`
+	Services      []string          `json:"services,omitempty"`
+	ServiceStates map[string]string `json:"serviceStates,omitempty"`
+	Note          string            `json:"note,omitempty"`
+}
+
+// Bind the review to the endpoint, role and cutover observed in this
+// dialog. Polling timestamps and transient error text are not identity.
+func lmRevision(record replAgentRecord, job string, st lmState) string {
+	data, _ := json.Marshal([]any{record.ID, record.Name, record.Address, record.Thumbprint, job, st.Answering,
+		st.Computer, st.Version, st.Moved, st.OtherMove, st.JobState, st.CutoverAt, st.Services, st.PowerReady, st.Restoring})
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+// A failed agent read does not prove that a computer is off. The person
+// reverting the move must account for changes on the replacement and check
+// isolation at the hypervisor or physical console before starting the source.
+func lmReview(action, writes string, isolated bool, st lmState) string {
+	if action == "state" {
+		return ""
+	}
+	if st.OtherMove {
+		return "The responding computer is the replacement for another job. Verify both servers before continuing."
+	}
+	if st.Restoring {
+		return "Wait for the source services to finish starting."
+	}
+	if st.Answering && (st.Error != "" || st.Computer == "") {
+		return "Check the responding server and its job before continuing."
+	}
+	if action == "power" && (!st.PowerReady || st.Answering) {
+		return "Verify the previous cutover and confirm the old server is still off before starting it."
+	}
+	if writes != "none" && writes != "saved" {
+		return "Account for writes on the moved server first. A rollback does not copy them back."
+	}
+	if (action == "power" || action == "rollback") && !isolated {
+		return "Confirm at the console that the moved server is off or isolated. A missing reply is not enough."
+	}
+	if action == "leave" && st.JobState != replStateCutDone {
+		return "The moved server did not confirm this cut-over job. Check both servers."
+	}
+	return ""
+}
+
+// lmLeaveRefusal says why the moved server may not be switched back now.
+func lmLeaveRefusal(st lmState) string {
+	switch {
+	case !st.Answering:
+		return "Nothing answers at the server's address. Check the moved server at its console before continuing."
+	case !st.Moved:
+		return "The computer answering is not the moved server (its agent does not say it was moved), so nothing was switched."
+	}
+	return ""
+}
+
+// lmRollbackRefusal says why the old server's job may not be rolled back
+// now. A moved server's agent must never get it: it would start
+// replicating the moved server.
+func lmRollbackRefusal(st lmState, oldConfirmed bool) string {
+	switch {
+	case !st.Answering:
+		return "The old server does not answer yet. Turn it on, wait for it to start, then choose Check now."
+	case st.Moved:
+		return "The moved server still answers at this address. Switch it back first and wait until it stops answering."
+	case st.JobState != replStateCutDone:
+		return "The job on the old server is not cut over, so there is nothing to roll back."
+	case !oldConfirmed && !lmNewAgent(st.Version):
+		return "Its agent is too old to say whether it is the old server or the moved one. Tick that the old server is the one turned on, then try again."
+	}
+	return ""
+}
+
+// lmNewAgent: agents from 3.5.84 report movedFor in hello, so silence means
+// the old server.
+func lmNewAgent(version string) bool {
+	c, err := compareVersions(strings.TrimPrefix(strings.TrimSpace(version), "v"), "3.5.84")
+	return err == nil && c >= 0
+}
+
+// lmPower is how the console can turn an old server on again during a
+// rollback (rule 259): its network adapters' hardware addresses, read
+// from this computer's neighbour table while the old server answered
+// before its cutover, for Wake-on-LAN.
+type lmPower struct {
+	MACs []string  `json:"macs,omitempty"`
+	IPs  []string  `json:"ips,omitempty"`
+	At   time.Time `json:"at"`
+}
+
+var lmPowerMu sync.Mutex
+
+func lmPowerPath(consolePath string) string {
+	return strings.TrimSuffix(consolePath, filepath.Ext(consolePath)) + "-power.json"
+}
+
+func lmLoadPower(consolePath string) map[string]lmPower {
+	out := map[string]lmPower{}
+	if raw, err := os.ReadFile(lmPowerPath(consolePath)); err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+// lmSavePower keeps the old server's hardware addresses. Only call it while
+// the old server itself answers (never the moved server, which takes over
+// its IP address with other hardware).
+func lmSavePower(consolePath, agent string, ips, macs []string, now time.Time) {
+	if consolePath == "" || agent == "" || len(macs) == 0 {
+		return
+	}
+	sort.Strings(macs)
+	lmPowerMu.Lock()
+	defer lmPowerMu.Unlock()
+	all := lmLoadPower(consolePath)
+	if old, ok := all[agent]; ok && strings.Join(old.MACs, ",") == strings.Join(macs, ",") && now.Sub(old.At) < 24*time.Hour {
+		return
+	}
+	all[agent] = lmPower{MACs: macs, IPs: ips, At: now.UTC()}
+	if raw, err := json.MarshalIndent(all, "", "  "); err == nil {
+		_ = replWriteFileAtomic(lmPowerPath(consolePath), raw)
+	}
+}
+
+// lmMagicPacket is the Wake-on-LAN frame: six 0xFF bytes and the hardware
+// address sixteen times.
+func lmMagicPacket(mac string) ([]byte, error) {
+	hw, err := net.ParseMAC(mac)
+	if err != nil || len(hw) != 6 {
+		return nil, fmt.Errorf("%q is not a network adapter address", mac)
+	}
+	out := make([]byte, 0, 102)
+	for i := 0; i < 6; i++ {
+		out = append(out, 0xFF)
+	}
+	for i := 0; i < 16; i++ {
+		out = append(out, hw...)
+	}
+	return out, nil
+}
+
+// lmPickSourceVM finds the old server among the VMs of the hosts and
+// platforms open in Discovery, by VM name or the name Windows reports
+// inside it. More than one match is refused: starting the wrong VM is worse
+// than asking.
+func lmPickSourceVM(inventories []*vmInventory, computer string) (*vmMachine, string, error) {
+	want := acShort(computer)
+	if want == "" {
+		return nil, "", nil
+	}
+	var found []vmMachine
+	var servers []string
+	for _, inv := range inventories {
+		if inv == nil {
+			continue
+		}
+		for _, vm := range inv.VMs {
+			if vm.Template {
+				continue
+			}
+			if acShort(vm.Name) == want || (vm.GuestHostName != "" && acShort(vm.GuestHostName) == want) {
+				found = append(found, vm)
+				servers = append(servers, inv.Server)
+			}
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, "", nil
+	case 1:
+		return &found[0], servers[0], nil
+	}
+	return nil, "", fmt.Errorf("%d VMs match %s (%s), so none was started; start the right one yourself", len(found), computer, strings.Join(servers, ", "))
+}
+
+// lmSourceKind maps a VM's platform to the rollback engine's source kind.
+func lmSourceKind(vm *vmMachine) string {
+	if vm.Source == "" {
+		return "vmware"
+	}
+	return vm.Source
+}
+
+// acTrustVerdict reads acTrust's output: the domain line, then nltest's.
+func acTrustVerdict(text string) (string, string) {
+	text = strings.ReplaceAll(text, "\r", "")
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) == 0 || lines[0] == "" {
+		return "unknown", "no answer"
+	}
+	first := strings.TrimSpace(lines[0])
+	switch {
+	case first == "WORKGROUP":
+		return "workgroup", ""
+	case strings.HasPrefix(first, "UNKNOWN"):
+		return "unknown", strings.TrimSpace(strings.TrimPrefix(first, "UNKNOWN"))
+	case !strings.HasPrefix(first, "DOMAIN "):
+		return "unknown", first
+	}
+	domain := strings.TrimSpace(strings.TrimPrefix(first, "DOMAIN "))
+	var status, dc string
+	for _, l := range lines[1:] {
+		l = strings.TrimSpace(l)
+		low := strings.ToLower(l)
+		switch {
+		case strings.HasPrefix(low, "trusted dc connection status"):
+			status = l
+		case strings.HasPrefix(low, "trusted dc name"):
+			dc = strings.TrimSpace(l[len("Trusted DC Name"):])
+		}
+	}
+	if status == "" {
+		for _, l := range lines[1:] {
+			if l = strings.TrimSpace(l); strings.Contains(strings.ToUpper(l), "ERROR_") || strings.Contains(strings.ToLower(l), "failed") {
+				if strings.Contains(strings.ToUpper(l), "ACCESS_DENIED") {
+					return "unknown", "this sign-in may not query the moved server (" + l + ")"
+				}
+				return "broken", "The secure channel to " + domain + " does not work: " + l + "."
+			}
+		}
+		return "unknown", "nltest gave no status"
+	}
+	if strings.Contains(status, "= 0 ") || strings.HasSuffix(status, "NERR_Success") {
+		if dc != "" {
+			dc = " (domain controller " + dc + ")"
+		}
+		return "ok", "The secure channel to " + domain + " works" + dc + "."
+	}
+	return "broken", "The secure channel to " + domain + " does not work: " + status + "."
+}
+
+// acAppsReady reports whether the moved server answered and every service
+// the cutover stopped is running again.
+func acAppsReady(f acFacts, services []string) bool {
+	if !f.Answered || f.ServicesErr != "" {
+		return false
+	}
+	for _, name := range services {
+		if !strings.EqualFold(f.Services[strings.ToLower(name)], "running") {
+			return false
+		}
+	}
+	return true
+}

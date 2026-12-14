@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -97,11 +98,19 @@ func (r *vcRemember) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
 		return err
 	}
-	tmp := r.path + ".tmp"
+	tmp := fmt.Sprintf("%s.%d.tmp", r.path, time.Now().UnixNano())
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, r.path)
+	var renameErr error
+	for attempt := 0; attempt < 15; attempt++ {
+		if renameErr = os.Rename(tmp, r.path); renameErr == nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	_ = os.Remove(tmp)
+	return renameErr
 }
 
 // Enabled says whether sign-ins are remembered.
@@ -250,6 +259,17 @@ func (r *vcRemember) View() vcRememberView {
 			item := vcRememberListItem{Server: e.Server, User: e.User, Saved: e.Saved}
 			if vcRememberKey(e.Server) == vcRememberGuestKey {
 				item.Kind = "guest"
+			} else if strings.HasPrefix(vcRememberKey(e.Server), "directory:") {
+				item.Kind = "directory"
+			} else if strings.HasPrefix(vcRememberKey(e.Server), "files:") {
+				item.Kind = "files"
+			} else if strings.HasPrefix(vcRememberKey(e.Server), "repl:") {
+				item.Kind = "agent"
+			} else if strings.HasPrefix(vcRememberKey(e.Server), "volsync:") {
+				item.Kind = "volsync"
+			} else if hvRememberHost(e.Server) != "" {
+				// Server stays the key, so Forget removes this entry.
+				item.Kind = "hyperv"
 			}
 			view.Entries = append(view.Entries, item)
 		}

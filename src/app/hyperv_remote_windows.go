@@ -49,12 +49,26 @@ type hvRemoteStateResponse struct {
 	Message   string        `json:"message"`
 	Failed    bool          `json:"failed"`
 	Serial    uint64        `json:"serial"`
+	// Waiting lists the hosts migration plans wait for, with why, so
+	// Migration plans and All jobs and servers can connect in place.
+	Waiting []hvWaitView `json:"waiting,omitempty"`
+}
+
+// hvWaitView is one Hyper-V host plans wait for.
+type hvWaitView struct {
+	Host string `json:"host"`
+	Text string `json:"text"`
+	// Connecting is true while the application connects to it by itself.
+	Connecting bool `json:"connecting,omitempty"`
+	// User is the account its last connection used ("" is the current
+	// sign-in); never a password.
+	User string `json:"user,omitempty"`
 }
 
 // Caller holds a.mu.
 func (a *application) hvRemoteStateLocked() *hvRemoteStateResponse {
 	r := &a.hvRemote
-	return &hvRemoteStateResponse{Connected: r.info != nil, Host: r.host, User: r.user, Info: r.info, Receiver: r.receiver.Address, Message: r.message, Failed: r.failed, Serial: r.serial}
+	return &hvRemoteStateResponse{Connected: r.info != nil, Host: r.host, User: r.user, Info: r.info, Receiver: r.receiver.Address, Message: r.message, Failed: r.failed, Serial: r.serial, Waiting: a.hvWaitViewsLocked()}
 }
 
 func (a *application) handleHVRemote(response http.ResponseWriter, request *http.Request) {
@@ -103,13 +117,13 @@ func (a *application) runHVRemote(ctx context.Context, host, user, password, mod
 		return err
 	}
 	resultPath := filepath.Join(directory, "Result.json")
-	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-ComputerName", host, "-Mode", mode, "-ResultPath", resultPath}
+	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-ComputerName", kerberosName(host), "-Mode", mode, "-ResultPath", resultPath}
 	if scriptBody != "" {
 		body := filepath.Join(directory, "Create-VM.ps1")
 		if err := os.WriteFile(body, []byte(scriptBody), 0600); err != nil {
 			return err
 		}
-		arguments = append(arguments, "-ScriptPath", body)
+		arguments = append(arguments, "-ScriptPath", body, "-Purpose", hvRemotePurpose(ctx, host, scriptBody))
 	}
 	if user != "" {
 		arguments = append(arguments, "-CredentialFromInput")
@@ -153,6 +167,9 @@ func (a *application) handleHVRemoteConnect(response http.ResponseWriter, reques
 		Host     string `json:"host"`
 		User     string `json:"user"`
 		Password string `json:"password"`
+		// Remember keeps a typed account sealed for this Windows user
+		// (rule 25's opt-in), so plans connect again after a restart.
+		Remember bool `json:"remember"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -172,47 +189,17 @@ func (a *application) handleHVRemoteConnect(response http.ResponseWriter, reques
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Type the password for " + user + ", or choose your current sign-in."})
 		return
 	}
-	if status, message := a.startVMwareAction("hvconnect"); status != 0 {
+	if input.Remember && user != "" {
+		if err := a.vcRememberStore().SetEnabled(true); err != nil {
+			writeJSON(response, http.StatusInternalServerError, map[string]any{"ok": false, "error": "The account could not be remembered: " + err.Error()})
+			return
+		}
+	}
+	if status, message := a.startHVRemoteConnect(host, user, password, ""); status != 0 {
 		writeJSON(response, status, map[string]any{"ok": false, "error": message})
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	idle := a.vmwareIdleStatus()
-	a.mu.Lock()
-	a.vmware.cancel = cancel
-	a.vmware.status = "hvconnecting"
-	a.vmware.message = "Connecting to Hyper-V host " + host + "."
-	a.mu.Unlock()
-	a.vmwareLog("Connecting to Hyper-V host %s through PowerShell remoting.", host)
-	go func() {
-		defer cancel()
-		info, err := a.hvRemoteRead(ctx, host, user, password)
-		a.mu.Lock()
-		if err == nil {
-			a.hvRemote.host, a.hvRemote.user, a.hvRemote.password, a.hvRemote.info = host, user, password, info
-			a.hvRemote.message, a.hvRemote.failed = "Connected to "+info.Computer+".", false
-		} else {
-			if errors.Is(err, context.Canceled) {
-				err = errors.New("Stopped. Nothing was read.")
-			}
-			a.hvRemote.message, a.hvRemote.failed = err.Error(), true
-		}
-		a.hvRemote.serial++
-		a.mu.Unlock()
-		password = ""
-		if err != nil {
-			a.vmwareLog("%s", err.Error())
-			a.finishVMwareAction(idle, "Connecting to Hyper-V host "+host+" failed: "+err.Error())
-			return
-		}
-		where := info.Computer
-		if info.Cluster != "" {
-			where += " in failover cluster " + info.Cluster
-		}
-		message := "Connected to Hyper-V host " + where + ". " + info.Support
-		a.vmwareLog("%s", message)
-		a.finishVMwareAction(idle, message)
-	}()
+	password = ""
 	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
 }
 
@@ -249,6 +236,8 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 		// DisconnectSource and FixUp: as in handleVMwareMove.
 		DisconnectSource bool `json:"disconnectSource"`
 		KeepSourceName   bool `json:"keepSourceName"`
+		NewIdentity      bool `json:"newIdentity"`
+		KeepTimeSync     bool `json:"keepTimeSync"`
 		FixUp            bool `json:"fixUp"`
 		EjectMedia       bool `json:"ejectMedia"`
 		// Path is "share" (write over the node's administrative share) or
@@ -275,7 +264,7 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 	hv := a.hvRemote
 	a.mu.Unlock()
 	if inventory == nil || password == "" || !strings.EqualFold(inventory.Server, server) {
-		fail(http.StatusBadRequest, "Read the inventory from vCenter or ESXi in this session first. A saved inventory cannot copy disks.")
+		fail(http.StatusBadRequest, "Sign in to vCenter or ESXi in Discovery first. A saved read opened from a folder cannot copy disks.")
 		return
 	}
 	if hv.info == nil {
@@ -289,7 +278,7 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 		}
 	}
 	if target == nil {
-		fail(http.StatusBadRequest, "That VM is not in the inventory. Read the inventory again.")
+		fail(http.StatusBadRequest, "That VM was not found when its server was last read. Read the server again in Discovery, then try again.")
 		return
 	}
 	if target.Source == vmSourceHyperV {
@@ -372,7 +361,7 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 			localDisks[index] = strings.TrimRight(copyLocal, `\`) + `\` + vmReplicaFileName(vm.Name, index)
 		}
 	}
-	options := vmHyperVOptions{Folder: vmLocal, Disks: localDisks, Switches: switches, KeepMAC: input.KeepMAC, Start: input.Start, ClusterRole: input.Cluster}
+	options := vmHyperVOptions{Folder: vmLocal, Disks: localDisks, Switches: switches, KeepMAC: input.KeepMAC, Start: input.Start, ClusterRole: input.Cluster, KeepIdentity: !input.NewIdentity, KeepTimeSync: input.KeepTimeSync, Checkpoint: a.checkpointNewVMs()}
 	draft, err := vmHyperVPlanFor(vm, networks, options)
 	if err != nil {
 		fail(http.StatusBadRequest, err.Error())
@@ -419,8 +408,13 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 			err = a.hvRemoteCreate(ctx, hv, vm, node, networks, options, result, log)
 			if err == nil {
 				result.Host = node
-				result.Notes = a.afterCutover(context.Background(), vm, result.HyperVID, node, input.Start, input.DisconnectSource, input.KeepSourceName, input.FixUp, connect,
-					filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(server)), "Move"), "", log)
+				identity := []string{}
+				if result.HyperV != nil {
+					identity = result.HyperV.CreationNotes(result.HyperVID, filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(server)), "Move"))
+					identity = append(identity, a.recordFirstStartCheckpoint(result.HyperV, result.HyperVID, node)...)
+				}
+				result.Notes = append(identity, a.afterCutover(context.Background(), vm, result.HyperVID, node, input.Start, input.DisconnectSource, input.KeepSourceName, input.FixUp, connect,
+					filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(server)), "Move"), "", log)...)
 			}
 		}
 		connect.Password = ""
@@ -494,8 +488,8 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 		}
 		a.mu.Unlock()
 	}
-	request := vmMoveRequest{VMID: vm.ID, Name: vm.Name, Datacenter: vm.Datacenter, Quiesce: quiesce, Cutover: cutover, EjectMedia: eject, RecordFolder: filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(options.Server)), "Move"), Stage: a.moveStage}
-	progress, prefix := a.moveProgress(vm, shown)
+	request := vmMoveRequest{VMID: vm.ID, Name: vm.Name, Datacenter: vm.Datacenter, Quiesce: quiesce, Cutover: cutover, EjectMedia: eject, RecordFolder: filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(options.Server)), "Move"), Stage: vmChainStage(a.moveStage, vmStageFrom(ctx))}
+	progress, prefix := a.moveProgress(ctx, vm, shown)
 	request.Progress = progress
 	if extra != nil {
 		request.Progress = func(disk string, p vmCopyProgress) { progress(disk, p); extra(disk, p) }
@@ -521,8 +515,11 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 			}
 		}
 		request.CopyFolder = copyAdmin
+		if request.Points = vmPointsFrom(ctx); request.Points == nil {
+			request.Points = a.pointOptionsFor(nil, log)
+		}
 	}
-	if !cutover {
+	if !cutover && !kvmPlatformSource(vm.Source) {
 		a.saveVCenterCapture(vm, log)
 	}
 	release, err := a.protectMove(ctx, vm, &request, node, log)
@@ -530,7 +527,24 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 		a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), false)
 		return nil, err
 	}
-	result, err := vmMoveRound(ctx, options, request, log)
+	var result *vmMoveResult
+	if kvmPlatformSource(vm.Source) {
+		// The plan's or the move's own source server names the inventory:
+		// two KVM clusters can both have a VM with this ID.
+		a.mu.Lock()
+		var inventory *vmInventory
+		if options.Server != "" {
+			inventory = a.vmware.inventoryFor(options.Server)
+		}
+		a.mu.Unlock()
+		if inventory == nil {
+			err = fmt.Errorf("%s is not open in Discovery. Read it again in Discovery, then copy again", vmNonEmpty(options.Server, "the VM's platform"))
+		} else {
+			result, err = a.kvmMoveRoundFor(ctx, inventory, vm, request, log)
+		}
+	} else {
+		result, err = vmMoveRound(ctx, options, request, log)
+	}
 	release()
 	a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), err == nil && cutover)
 	if err == nil && result != nil {
@@ -539,7 +553,7 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 		for index, disk := range result.Disks {
 			if useReceiver {
 				if index >= len(receiverNames) {
-					return result, fmt.Errorf("the VM has more disks (%d) than the inventory listed; read the inventory again", len(result.Disks))
+					return result, fmt.Errorf("the VM has more disks (%d) than when its server was last read; read the server again in Discovery", len(result.Disks))
 				}
 				local = append(local, strings.TrimRight(copyLocal, `\`)+`\`+receiverNames[index])
 				continue

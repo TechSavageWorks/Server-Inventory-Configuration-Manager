@@ -22,6 +22,7 @@ func vmFakeADK(t *testing.T) string {
 		`Deployment Tools\amd64\Oscdimg\oscdimg.exe`,
 		`Deployment Tools\amd64\Oscdimg\etfsboot.com`,
 		`Deployment Tools\amd64\Oscdimg\efisys_noprompt.bin`,
+		`Deployment Tools\amd64\Oscdimg\efisys.bin`,
 	} {
 		path := filepath.Join(root, name)
 		os.MkdirAll(filepath.Dir(path), 0700)

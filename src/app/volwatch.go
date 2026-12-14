@@ -1,0 +1,176 @@
+package main
+
+import (
+	"strings"
+	"time"
+)
+
+// The source journal is the durable work list. Never advance its cursor
+// for a partially applied batch. If history wraps, the existing scheduled
+// comparison recovers. Quick updates never move LastOK or LastPass.
+const (
+	vsWatchPaths = 128
+	vsWatchBytes = 64 << 20
+)
+
+type vsWatchStatus struct {
+	// After a deferred change this hint allows subsequent small files to
+	// proceed. It is never used as the scheduled copy's acknowledged USN.
+	Observed int64  `json:"observed,omitempty"`
+	Mode     string `json:"mode"`
+	Pending  int    `json:"pending"` // selected paths at CheckedAt, -1 if unknown
+	// PendingBytes adds up the current sizes of the pending files when the
+	// agent reported them (BytesKnown, rule 278); robocopy sends whole files,
+	// so it is about what the next copy sends before compression.
+	PendingBytes int64     `json:"pendingBytes,omitempty"`
+	BytesKnown   bool      `json:"bytesKnown,omitempty"`
+	CheckedAt    time.Time `json:"checkedAt"`
+	Since        time.Time `json:"since"`
+	SentAt       time.Time `json:"sentAt"`
+	SentBytes    int64     `json:"sentBytes"` // file payload of last successful quick batch
+	Files        int64     `json:"files"`
+	Detail       string    `json:"detail,omitempty"`
+}
+
+// vsWatchOn says whether quick journal copies run for the plan. They are
+// automatic (rule 270): on for every bound job with a regular schedule
+// unless the person turned them off. They only ever add copies between the
+// scheduled passes, which stay the fallback for anything they cannot copy.
+//
+// Since rule 272 they no longer need a regular schedule: Full check every
+// can be Off, because anything a quick copy cannot take starts a catch-up
+// pass by itself (vsCatchUpDue).
+func vsWatchOn(plan *vsPlan) bool {
+	return plan != nil && plan.Agent != "" && plan.Job != "" && (plan.Watch || !plan.WatchOff)
+}
+
+const (
+	// vsCatchUpGap is the least time between two passes a quick check
+	// starts for one drive, so a busy drive is never copied back to back.
+	vsCatchUpGap = 2 * time.Minute
+	// vsRetryEvery is how often a drive with a problem copies again when
+	// Full check every is longer or Off.
+	vsRetryEvery = 15 * time.Minute
+)
+
+// vsCatchUpDue says a drive needs an ordinary journal pass now, ahead of
+// Full check every (rule 272): its quick checks found changes they cannot
+// copy (deletions, renames, folders, large or open files), the journal
+// position must be set again (after a restart, a wrap or 24 hours), or its
+// last pass left files behind. The pass itself copies deletions and renames
+// with a scoped mirror and open files from a shadow copy, and compares
+// everything when the journal cannot be trusted.
+func vsCatchUpDue(plan *vsPlan, p vsPair, now time.Time) (bool, string) {
+	if !vsWatchOn(plan) || plan.Native != nil || plan.Paused || plan.JobUnavailable || p.Dest == "" || p.FinalOK || p.LastFinal ||
+		vsStillFilling(p, now) || p.Full {
+		return false, ""
+	}
+	// A reattached Windows drive is waiting, not done. In live mode its
+	// comparison cannot wait for a daily full check (or one that is off).
+	// The active-drive lock and the source pause check still govern dispatch.
+	if p.System && p.StagePending && p.StageID != "" && plan.SystemMethod == "files" && p.State == "waiting" {
+		return true, "comparing the reconnected Windows files"
+	}
+	if p.State != "done" || p.LastPass.IsZero() {
+		return false, ""
+	}
+	since := now.Sub(p.LastPass)
+	if p.Failed != 0 || p.SnapMissed || p.Resume || p.LastOK.IsZero() || !p.LastPass.Equal(p.LastOK) {
+		if since >= vsRetryEvery {
+			return true, "copying again: the last pass left files behind"
+		}
+		return false, ""
+	}
+	if !strings.EqualFold(p.FileSystem, "NTFS") {
+		// No journal to follow: keep the regular cadence for this drive.
+		if since >= vsRetryEvery && (plan.Every == 0 || time.Duration(plan.Every)*time.Minute > vsRetryEvery) {
+			return true, "copying again: this drive has no change journal"
+		}
+		return false, ""
+	}
+	gap := vsCatchUpGap
+	if len(p.SnapFiles) > 0 {
+		// Files held open (a database) change all the time and each pass
+		// takes a shadow copy for them: never more often than before.
+		gap = vsRetryEvery
+	}
+	if since < gap {
+		return false, ""
+	}
+	if !p.Journal.usable(p.Journal.Scope, now) {
+		return true, "catching up: the journal position must be set again"
+	}
+	if w := p.WatchStatus; w != nil && w.Mode == "deferred" {
+		return true, "catching up: changes the quick copies cannot take"
+	}
+	return false, ""
+}
+
+func vsDisableWatch(plan *vsPlan) {
+	plan.Watch, plan.WatchOff = false, false
+	for i := range plan.Pairs {
+		plan.Pairs[i].WatchStatus = nil
+	}
+}
+
+func vsSetWatch(plan *vsPlan, action, agent, job string, watch *bool) string {
+	same := plan.Job == job && plan.Agent == agent
+	if action == "watch" && (!same || watch == nil) {
+		return "Reopen the current job before changing its quick copy setting."
+	}
+	if watch != nil && *watch && (job == "" || agent == "") {
+		return "Save the job with its drives first."
+	}
+	if !same || (watch != nil && !*watch) {
+		vsDisableWatch(plan)
+	}
+	if action == "bind" {
+		if plan.Job != job {
+			plan.Paused, plan.JobUnavailable = false, false
+		}
+		plan.Agent, plan.Job = agent, job
+	}
+	if watch != nil {
+		plan.Watch, plan.WatchOff = *watch, !*watch
+	}
+	return ""
+}
+
+func vsWatchAfterPass(prev *vsWatchStatus, now time.Time, final bool) *vsWatchStatus {
+	if prev == nil || final {
+		return nil
+	}
+	s := *prev
+	s.Observed = 0
+	s.Mode, s.Pending, s.CheckedAt, s.Since, s.Detail = "waiting", -1, now, time.Time{}, "The scheduled copy finished. Waiting for the next journal check."
+	s.PendingBytes, s.BytesKnown = 0, false
+	return &s
+}
+
+func vsWatchCandidate(plan *vsPlan, p vsPair, now time.Time) bool {
+	if plan == nil || plan.Native != nil || plan.Paused || plan.JobUnavailable || !vsWatchOn(plan) ||
+		p.Dest == "" || p.FinalOK || p.LastFinal || p.State != "done" || p.Resume ||
+		p.Full || p.SnapMissed || p.Failed != 0 || !strings.EqualFold(p.FileSystem, "NTFS") ||
+		!p.LastPass.Equal(p.LastOK) || p.LastOK.IsZero() || vsDue(p, plan.Every, now) {
+		return false
+	}
+	// Do not repeatedly perform an expensive probe on a busy volume.
+	return p.WatchStatus == nil || p.WatchStatus.Mode != "deferred" || p.WatchStatus.Observed > p.Journal.Next
+}
+
+func vsWatchPosition(p vsPair) vsCursor {
+	c := p.Journal
+	if s := p.WatchStatus; s != nil && s.Observed > c.Next {
+		c.Next = s.Observed
+	}
+	return c
+}
+
+func vsWatchJobRunning(jobs replAgentJobs, job string) bool {
+	for _, j := range jobs.Jobs {
+		if j.Spec.ID == job {
+			return (j.Status.State == replStateIdle || j.Status.State == replStateSyncing) && !j.Status.PauseAfterRound
+		}
+	}
+	return false
+}

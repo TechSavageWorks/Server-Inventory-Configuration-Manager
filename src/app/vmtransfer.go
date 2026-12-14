@@ -2,6 +2,7 @@ package main
 
 import (
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -11,12 +12,15 @@ import (
 // throughput, time left and the result. It never holds a pairing code,
 // password or key.
 type vmTransfer struct {
-	ID           string    `json:"id"`
-	Kind         string    `json:"kind"` // send, move, receive
-	Label        string    `json:"label"`
-	Source       string    `json:"source"`
-	Target       string    `json:"target"`
-	Peer         string    `json:"peer,omitempty"`
+	ID     string `json:"id"`
+	Kind   string `json:"kind"` // send, move, receive
+	Label  string `json:"label"`
+	Source string `json:"source"`
+	Target string `json:"target"`
+	Peer   string `json:"peer,omitempty"`
+	// Plan is the migration plan whose round this is; All jobs and servers
+	// lists such a VM under its plan, and deleting the plan forgets it.
+	Plan         string    `json:"plan,omitempty"`
 	Size         int64     `json:"size"`
 	Pass         int       `json:"pass"`
 	Chunks       int       `json:"chunks"`
@@ -30,6 +34,20 @@ type vmTransfer struct {
 	State        string    `json:"state"` // running, done, failed, stopped
 	Verified     bool      `json:"verified"`
 	Error        string    `json:"error,omitempty"`
+	// Verifying is set once the copy is being read back and checked; the
+	// percent, speed and time left then follow the read-back, and
+	// VerifyBytes of VerifyTotalBytes say how much is checked.
+	Verifying        bool  `json:"verifying,omitempty"`
+	VerifyBytes      int64 `json:"verifyBytes,omitempty"`
+	VerifyTotalBytes int64 `json:"verifyTotalBytes,omitempty"`
+	// A receiver's copy: FileSize is the copy file's size on this
+	// computer, Held the data its record holds (chunks that are neither
+	// empty nor not yet copied) and Covered how many chunks the record has
+	// a value for, so the job's disk row can say how much of the old
+	// disk is really in the copy (rule 212).
+	FileSize int64 `json:"fileSize,omitempty"`
+	Held     int64 `json:"held,omitempty"`
+	Covered  int   `json:"covered,omitempty"`
 	// Computed when listed.
 	Percent    float64 `json:"percent"`
 	Rate       float64 `json:"bytesPerSecond"`
@@ -74,6 +92,7 @@ type vmTransferEntry struct {
 	vmTransfer
 	bytes  vmRateMeter
 	chunks vmRateMeter
+	verify vmRateMeter
 }
 
 // vmTransferBoard keeps the transfers of one view: running ones, and
@@ -120,6 +139,13 @@ func (b *vmTransferBoard) Progress(id string, p vmCopyProgress) {
 	e.Pass, e.Chunks, e.Done, e.BytesRead, e.BytesWritten, e.BytesSent, e.Updated = p.Pass, p.Chunks, p.Done, p.BytesRead, p.BytesWritten, p.BytesSent, now
 	e.bytes.Add(now, p.BytesRead)
 	e.chunks.Add(now, int64(p.Done))
+	if p.VerifyTotal > 0 {
+		e.Verifying, e.VerifyBytes, e.VerifyTotalBytes = true, p.VerifyBytes, p.VerifyTotalBytes
+		if e.VerifyTotalBytes <= 0 {
+			e.VerifyBytes, e.VerifyTotalBytes = int64(p.VerifyDone)*vmCopyChunkSize, int64(p.VerifyTotal)*vmCopyChunkSize
+		}
+		e.verify.Add(now, e.VerifyBytes)
+	}
 }
 
 // End records how a transfer finished.
@@ -175,11 +201,27 @@ func (b *vmTransferBoard) List() []vmTransfer {
 	list := make([]vmTransfer, 0, len(b.entries))
 	for _, e := range b.entries {
 		t := e.vmTransfer
-		vmTransferFill(&t, e.bytes.Rate(now), e.chunks.Rate(now))
+		if t.Verifying && t.State == "running" {
+			vmTransferFillVerify(&t, e.verify.Rate(now))
+		} else {
+			vmTransferFill(&t, e.bytes.Rate(now), e.chunks.Rate(now))
+		}
 		list = append(list, t)
 	}
 	vmSortTransfers(list)
 	return list
+}
+
+// vmTransferFillVerify fills percent, speed and time left from the
+// read-back of a finished copy.
+func vmTransferFillVerify(t *vmTransfer, byteRate float64) {
+	if t.VerifyTotalBytes > 0 {
+		t.Percent = float64(t.VerifyBytes) * 100 / float64(t.VerifyTotalBytes)
+	}
+	t.Rate, t.ETASeconds = byteRate, 0
+	if remaining := t.VerifyTotalBytes - t.VerifyBytes; remaining > 0 && byteRate > 0 {
+		t.ETASeconds = int64(float64(remaining)/byteRate + 0.5)
+	}
 }
 
 func vmTransferFill(t *vmTransfer, byteRate, chunkRate float64) {
@@ -223,6 +265,18 @@ func (b *vmTransferBoard) Report(base vmTransfer, p vmCopyProgress) {
 		b.Begin(base)
 	}
 	b.Progress(base.ID, p)
+}
+
+// Forget removes every transfer whose ID starts with prefix that is not
+// running: a deleted plan's finished rounds no longer list its VM.
+func (b *vmTransferBoard) Forget(prefix string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for id, e := range b.entries {
+		if e.State != "running" && strings.HasPrefix(id, prefix) {
+			delete(b.entries, id)
+		}
+	}
 }
 
 // EndRunning ends every running transfer whose ID starts with prefix: a

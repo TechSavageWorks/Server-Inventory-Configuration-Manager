@@ -16,7 +16,7 @@ on('/api/start',function(q){
  var root=(o.outputRoot||S.defaultOutputRoot||'D:\\Reports').replace(/\\+$/,'');
  col={steps:steps,i:0,root:root,dir:root+'\\HV01_'+stampDir,cancel:false};
  Object.assign(S,{running:true,status:'running',phase:'Preparing collection',currentStep:'Preflight validation',progress:2,completedSteps:0,totalSteps:steps.length,warningCount:0,errorCount:0,startedAtUnixMs:now(),endedAtUnixMs:0,runId:X.uuid(),outputRoot:root,message:'Collecting the inventory of HV01. Nothing is changed on this server.',packagePath:col.dir});
- log('[INFO] Server Inventory and Migration Manager 3.3.0 collector started on HV01 as '+X.ACCOUNT+'.');
+ log('[INFO] Server Inventory and Migration Manager 3.4.12 collector started on HV01 as '+X.ACCOUNT+'.');
  log('[INFO] Output folder: '+col.dir);
  return ok();
 });
@@ -46,11 +46,12 @@ tickers.push(function(){
 });
 
 /* ---------- restore ---------- */
-function restoreScan(path,q,noFiles){var r=S.restore,pp=(q&&q.passphrase)||'';if(pp){r.unlocked=pp.length>=12;r.wrong=!r.unlocked;}var ok=!!r.unlocked;var ch=(q&&q.changes)||{};var ip=(ch.ip&&ch.ip['10.0.0.5'])||'192.0.2.21';var drv=(ch.path&&ch.path['E:'])||'D:';
+function restoreScan(path,q,noFiles,targetComputer){var r=S.restore,pp=(q&&q.passphrase)||'';if(pp){r.unlocked=pp.length>=12;r.wrong=!r.unlocked;}var ok=!!r.unlocked;var ch=(q&&q.changes)||{};var ip=(ch.ip&&ch.ip['10.0.0.5'])||'192.0.2.21';var drv=(ch.path&&ch.path['E:'])||'D:';
  function it(id,title,detail,o){return Object.assign({id:id,title:title,detail:detail||'',available:true,blockedReason:'',defaultSelected:true},o||{});}
  function cmp(id,title,desc,impact,items,warn){return {id:id,title:title,description:desc,impact:impact,available:true,blockedReason:'',warnings:warn||[],items:items};}
  var lock=ok?{}:{available:false,blockedReason:'Unlock the migration bundle with its passphrase first.'};
- return {packagePath:path,sourceComputer:'FS-OLD-07',currentComputer:X.COMPUTER,collectedAt:'2026-11-21 09:14',sameComputer:false,isAdministrator:true,manifestVerified:true,manifestMessage:'All 231 export files match the package manifest (SHA-256).',
+ var comp=targetComputer||X.COMPUTER;
+ return {packagePath:path,sourceComputer:'FS-OLD-07',currentComputer:comp,collectedAt:'2026-11-21 09:14',sameComputer:false,isAdministrator:true,manifestVerified:true,manifestMessage:'All 231 export files match the package manifest (SHA-256).',
  bundle:{present:true,usable:ok,passphrase:ok?'ok':(r.wrong?'wrong':'none'),message:ok?'Unlocked: certificates and passwords can be restored.':(r.wrong?'The passphrase is not right.':'Type the bundle passphrase to restore certificates and IIS passwords.'),createdAt:'2026-11-21 09:14',warnings:['Certificate CN=legacy.example.com is not in the bundle: its private key was marked not exportable.']},
  mappings:[{kind:'ip',from:'10.0.0.5',to:ip,suggested:'192.0.2.21',why:'The address on this server in the same network.',options:['*','192.0.2.21','192.0.2.22'],usedBy:['IIS site Intranet','IIS site Shop']},{kind:'path',from:'E:',to:drv,suggested:'D:',why:'E: does not exist here; D: is the largest data drive.',options:['C:','D:'],usedBy:['IIS site Intranet','Share Finance','Share Projects']}],
  notMovable:[{role:'SQL Server',guidance:'Move the databases with Move SQL databases in Migration and replication.'},{role:'Active Directory Certificate Services',guidance:'Back up the CA and restore it with the AD CS tools; the package keeps its reference export.'}],
@@ -71,7 +72,7 @@ var rs=null;
 on(/^\/api\/restore\/(browse|scan|start|cancel)$/,function(q){
  var a=q.match[1],r=S.restore;
  if(a==='browse'){return ok({selected:true,path:'D:\\Restore\\FS-OLD-07_2026-11-21_0914'});}
- if(a==='scan'){r.status='scanning';r.message='Checking the package against its manifest.';r.packagePath=q.data.packagePath;if(q.data.packagePath!==r.lastPath){r.unlocked=false;r.wrong=false;r.lastPath=q.data.packagePath;}var keep=r.scan;if(!keep){r.scan=null;}var d=q.data;X.later(keep?500:1800,function(){r.status='ready';r.message='The package is verified. Choose what to restore.';r.scan=r.live&&S.serverMove.selection?liveScan(S.serverMove.selection,String(S.serverMove.old).split('.')[0].toUpperCase(),r.target,d.packagePath):restoreScan(d.packagePath,d,false);});return ok();}
+ if(a==='scan'){var ts=String((q.data&&q.data.targetServer)||'').trim();r.status='scanning';r.message=ts?('Copying the package to '+ts+' and checking what can be restored there.'):'Checking the package against its manifest.';r.remote=!!ts;r.target=ts?ts.split('.')[0].toUpperCase():(r.live?r.target:'');if(ts){r.live=false;}r.packagePath=q.data.packagePath;if(q.data.packagePath!==r.lastPath){r.unlocked=false;r.wrong=false;r.lastPath=q.data.packagePath;}var keep=r.scan;if(!keep){r.scan=null;}var d=q.data;X.later(keep?500:1800,function(){var staged=ts?('C:\\ProgramData\\Server Inventory and Migration Manager\\Server-Move\\OfflineRestore_'+r.target+'\\Package\\FS-OLD-07_ServerInventory_20261121_091400'):d.packagePath;r.packagePath=staged;r.status='ready';r.message='The package is verified. Choose what to restore.';r.scan=r.live&&S.serverMove.selection?liveScan(S.serverMove.selection,String(S.serverMove.old).split('.')[0].toUpperCase(),r.target,staged):restoreScan(staged,d,false,ts?r.target:'');});return ok();}
  if(a==='start'){var sc=r.scan,items=[];(q.data.selections||q.data.components||[]).forEach(function(sel){var c=(sc.components||[]).filter(function(x){return x.id===sel.id;})[0];if(!c){return;}(sel.items||[]).forEach(function(id){var it=c.items.filter(function(x){return x.id===id;})[0];if(it){items.push({component:c.id,id:id,title:c.title+': '+it.title,status:'waiting',message:''});}});});
   if(!items.length){return bad('Choose at least one item to restore.');}
   Object.assign(r,{status:'running',message:'Restoring '+items.length+' item(s). Each item\'s current configuration is saved first.',items:items,logs:[],startedAtUnixMs:now(),endedAtUnixMs:0,cancelRequested:false,rollbackPath:'C:\\Users\\admin\\AppData\\Local\\Server Inventory Configuration Manager\\Restore-Rollback\\'+stamp().replace(/[: ]/g,'-')});
@@ -182,7 +183,7 @@ on(/^\/api\/migrate\/([a-z-]+)$/,function(q){
 });
 tickers.push(function(){
  var m=S.migrate;if(!mg||!m.running){return;}mg.t++;
- function finish(status,msg){m.running=false;m.status=status;m.message=msg;m.endedAtUnixMs=now();m.cancelRequested=false;mg=null;}
+ function finish(status,msg){m.running=false;m.action='';m.status=status;m.message=msg;m.endedAtUnixMs=now();m.cancelRequested=false;mg=null;}
  if(m.cancelRequested){m.plan.forEach(function(s){if(/copying|checking|sharing/.test(s.status)){s.status='canceled';}});mlog('[WARN] Stopped by the operator.');finish('canceled','Stopped. Run it again to continue where it left off.');return;}
  if(mg.kind==='discover'){if(mg.t<3){return;}var disc=discovery(m.source);m.discovery=disc;disc.shares.forEach(function(s){s._b=s.bytes;});mlog('[INFO] Found '+disc.shares.length+' shares ('+(disc.shares.length-1)+' to move).');finish('discovered','Found '+disc.shares.length+' shares on '+m.source+'.');return;}
  if(mg.kind==='precheck'){if(mg.t<3){return;}var by={};(m.discovery.shares||[]).forEach(function(s){by[s.name]=s;});var need={};
@@ -208,7 +209,7 @@ tickers.push(function(){
 
 /* ---------- disk converter ---------- */
 S.convert={running:false,status:'idle',message:'',source:'',target:'',format:'',info:null,progress:{pass:0,chunks:0,done:0,bytesRead:0,bytesWritten:0,changed:0,zero:0},result:null,cancelRequested:false,serial:0,startedAtUnixMs:0,endedAtUnixMs:0,
- formats:[{id:'vhdx',name:'VHDX (dynamic)',extension:'.vhdx',use:'Hyper-V, Scale HyperCore, Nutanix AHV',limit:70368744177664},{id:'qcow2',name:'qcow2',extension:'.qcow2',use:'Proxmox VE, Nutanix AHV, Scale HyperCore, KVM',limit:4611686018427387904},{id:'vmdk',name:'VMDK (monolithic sparse)',extension:'.vmdk',use:'VMware Workstation, vmkfstools -i on ESXi, Nutanix AHV',limit:2190433320960},{id:'vmdk-flat',name:'VMDK (ESXi flat)',extension:'.vmdk',use:'ESXi datastores (descriptor plus -flat.vmdk)',limit:4611686018427387904},{id:'vhd',name:'VHD (dynamic)',extension:'.vhd',use:'Older Hyper-V, Scale HyperCore, Azure (fixed)',limit:2190433320960},{id:'vhd-fixed',name:'VHD (fixed)',extension:'.vhd',use:'Azure, older Hyper-V',limit:2190433320960},{id:'raw',name:'Raw image',extension:'.img',use:'Any hypervisor, dd, physical disks',limit:4611686018427387904}],
+ formats:[{id:'vhdx',name:'VHDX (dynamic)',extension:'.vhdx',use:'Hyper-V, Scale HyperCore, Nutanix AHV',limit:70368744177664},{id:'vhdx-fixed',name:'VHDX (fixed)',extension:'.vhdx',use:'Hyper-V disks that should never grow, such as busy databases',limit:70368744177664},{id:'qcow2',name:'qcow2',extension:'.qcow2',use:'Proxmox VE, Nutanix AHV, Scale HyperCore, KVM',limit:4611686018427387904},{id:'vmdk',name:'VMDK (monolithic sparse)',extension:'.vmdk',use:'VMware Workstation, vmkfstools -i on ESXi, Nutanix AHV',limit:2190433320960},{id:'vmdk-flat',name:'VMDK (ESXi flat)',extension:'.vmdk',use:'ESXi datastores (descriptor plus -flat.vmdk)',limit:4611686018427387904},{id:'vhd',name:'VHD (dynamic)',extension:'.vhd',use:'Older Hyper-V, Scale HyperCore, Azure (fixed)',limit:2190433320960},{id:'vhd-fixed',name:'VHD (fixed)',extension:'.vhd',use:'Azure, older Hyper-V',limit:2190433320960},{id:'vdi',name:'VDI (dynamic)',extension:'.vdi',use:'Oracle VirtualBox',limit:1125899905794048},{id:'vdi-fixed',name:'VDI (fixed)',extension:'.vdi',use:'Oracle VirtualBox, pre-allocated',limit:1125899905794048},{id:'raw',name:'Raw image',extension:'.img',use:'Any hypervisor, dd, physical disks',limit:4611686018427387904}],
  repairTargets:[{id:'hyperv',label:'Hyper-V',driver:'hyperv',virtio:false},{id:'scale',label:'Scale Computing HyperCore',driver:'kvm',virtio:true},{id:'nutanix',label:'Nutanix AHV',driver:'kvm',virtio:true},{id:'proxmox',label:'Proxmox VE (KVM)',driver:'kvm',virtio:true},{id:'vsphere',label:'VMware ESXi',driver:'vmware',virtio:false},{id:'physical',label:'Physical server',driver:'physical',virtio:false}],task:'convert',repairTarget:'',repair:null,log:[],
  send:{platforms:[{id:'vsphere',name:'VMware ESXi or vCenter',detail:'Imported as a new VM through vSphere (stream-optimized VMDK).'},{id:'hyperv',name:'Hyper-V on this computer',detail:'A VHDX in the folder you choose, attached to a new VM.'},{id:'proxmox',name:'Proxmox VE',detail:'Uploaded to a storage with the Import content type, then imported into a new VM.'},{id:'nutanix',name:'Nutanix AHV',detail:'Uploaded as a disk image in Prism Central, then cloned into a new VM.'},{id:'scale',name:'Scale HyperCore',detail:'Uploaded as a virtual disk (HyperCore 9.2 or later), then attached to a new VM.'}],platform:'',server:'',user:'',connected:false,inventory:null}};
 var cv=null;
@@ -220,7 +221,7 @@ on(/^\/api\/convert\/([a-z]+)$/,function(q){
  var a=q.match[1],c=S.convert,d=q.data||{};
  if(a==='browse'){if(d.kind==='drivers'){return ok({selected:true,path:'D:\\Drivers\\virtio-win-0.1.262'});}if(d.kind==='fixup'){return ok({selected:true,path:'E:\\Converted\\PRINT01.vhdx'});}return ok(d.kind==='folder'?{selected:true,path:'E:\\Converted'}:{selected:true,path:'D:\\Exports\\PRINT01\\PRINT01.vmdk'});}
  if(a==='localdisks'){return ok({computer:X.COMPUTER,disks:[{number:0,size:GB(480),system:true,volumes:[{name:'\\\\?\\Volume{1}\\',mounts:['C:\\'],fileSystem:'NTFS',length:GB(479)}]},{number:1,size:GB(8192),system:false,volumes:[{name:'\\\\?\\Volume{2}\\',mounts:['C:\\ClusterStorage\\Volume1\\'],fileSystem:'CSVFS',length:GB(8192)}]}]});}
- if(a==='inspect'){var ci=cinfo(d.path||'');var base=(d.path||'disk').split('\\').pop().replace(/\.[^.]+$/,'');var ext={vhdx:'.vhdx',qcow2:'.qcow2',raw:'.img',vhd:'.vhd','vhd-fixed':'.vhd',vmdk:'.vmdk','vmdk-flat':'.vmdk'}[d.format]||'.vhdx';
+ if(a==='inspect'){var ci=cinfo(d.path||'');var base=(d.path||'disk').split('\\').pop().replace(/\.[^.]+$/,'');var ext={vhdx:'.vhdx',qcow2:'.qcow2',raw:'.img',vhd:'.vhd','vhd-fixed':'.vhd','vhdx-fixed':'.vhdx',vdi:'.vdi','vdi-fixed':'.vdi',vmdk:'.vmdk','vmdk-flat':'.vmdk'}[d.format]||'.vhdx';
   return ok({info:ci.info,boot:ci.boot,suggested:'E:\\Converted\\'+(/PhysicalDrive/.test(d.path)?X.COMPUTER+'-PhysicalDrive0':base)+ext});}
  if(a==='start'){if(c.running){return bad('A conversion is running.');}var ci2=cinfo(d.source||'');var chunks=Math.ceil(ci2.info.virtualSize/4194304);
   Object.assign(c,{running:true,status:'running',task:'convert',source:d.source,target:d.target,format:d.format,message:'Converting '+String(d.source).split('\\').pop()+'.',startedAtUnixMs:now(),endedAtUnixMs:0,result:null,cancelRequested:false,info:ci2.info,progress:{pass:1,chunks:chunks,done:0,bytesRead:0,bytesWritten:0,changed:0,zero:0},serial:c.serial+1});
@@ -243,5 +244,42 @@ tickers.push(function(){
   if(cv.mode==='check'){lines=['Read a copy of the SYSTEM hive.','Hyper-V storage and network drivers are present and will start at boot.','VMware Tools services are set to start automatically.'];}
   if(cv.t<=lines.length){c.log.push(lines[cv.t-1]);return;}
   c.repair={mode:cv.mode,ok:true,changes:cv.mode==='check'?0:6};end('success',cv.mode==='check'?'Check finished. Nothing was changed.':'Fixed up for '+(c.repairTarget||'the new platform')+'. Undo puts every value back.');}
+});
+/* ---------- Discovery > Other servers (read other Windows servers) ---------- */
+var RD={view:{servers:[
+ {name:'fs01.contoso.example.com',source:'ad',addedAt:'2026-12-01T09:00:00Z',state:'done',percent:100,warnings:2,errors:0,sections:49,readAt:'2026-12-01T09:12:00Z',checkedAt:'2026-12-01T09:01:00Z',package:'D:\\Reports\\FS01_ServerInventory_20261201_0900',
+  facts:{connected:true,computer:'FS01',domain:'contoso.example.com',admin:true,is64:true,psVersion:'5.1',os:'Microsoft Windows Server 2022 Standard',freeBytes:85899345920,account:'CONTOSO\\admin'},
+  checks:[{id:'winrm',state:'ok',title:'PowerShell remoting',say:'FS01 answers on WinRM.'},{id:'admin',state:'ok',title:'Administrator rights',say:'CONTOSO\\admin is an administrator there.'},{id:'ps',state:'ok',title:'Windows PowerShell',say:'5.1, 64-bit.'},{id:'space',state:'ok',title:'Free space',say:'80 GB free on C:.'}],log:['Connected to FS01.','Read 49 sections.','Copied the package (12 MB).']},
+ {name:'legacy-app.contoso.example.com',source:'typed',addedAt:'2026-12-01T09:00:00Z',state:'problem',percent:0,warnings:0,errors:0,sections:0,checkedAt:'2026-12-01T09:02:00Z',message:'legacy-app.contoso.example.com cannot be read yet: fix the checks below.',
+  checks:[{id:'winrm',state:'fail',title:'PowerShell remoting',say:'legacy-app.contoso.example.com did not answer on WinRM.',do:'Turn on PowerShell remoting on the server, then check again.',command:'Enable-PSRemoting -Force',details:'WinRM cannot complete the operation. Verify that the specified computer name is valid.'}]}
+],atOnce:2,account:'',serial:1},directory:{domain:'contoso.example.com',computers:[{name:'FS01',dns:'fs01.contoso.example.com',os:'Windows Server 2022 Standard',lastLogon:'2026-12-01T08:00:00Z'},{name:'APP02',dns:'app02.contoso.example.com',os:'Windows Server 2019 Standard',lastLogon:'2026-12-01T07:00:00Z'},{name:'PRINT01',dns:'print01.contoso.example.com',os:'Windows Server 2016 Standard',lastLogon:'2026-11-30T19:00:00Z'}]}};
+function rdFindRow(n){n=String(n).toLowerCase();for(var i=0;i<RD.view.servers.length;i++){if(RD.view.servers[i].name.toLowerCase()===n){return RD.view.servers[i];}}return null;}
+function rdShortName(n){return String(n).split('.')[0].toUpperCase();}
+function rdOkFacts(r){return {connected:true,computer:rdShortName(r.name),domain:'contoso.example.com',admin:true,is64:true,psVersion:'5.1',os:'Microsoft Windows Server 2019 Standard',freeBytes:64424509440,account:RD.view.account||ACCOUNT};}
+function rdOkChecks(r){return [{id:'winrm',state:'ok',title:'PowerShell remoting',say:rdShortName(r.name)+' answers on WinRM.'},{id:'admin',state:'ok',title:'Administrator rights',say:(RD.view.account||ACCOUNT)+' is an administrator there.'},{id:'ps',state:'ok',title:'Windows PowerShell',say:'5.1, 64-bit.'},{id:'space',state:'ok',title:'Free space',say:'60 GB free on C:.'}];}
+function rdStartRead(r){
+ Object.assign(r,{state:'reading',step:'connect',percent:3,current:'Connecting',sections:0,startedAt:new Date().toISOString(),log:['Connecting to '+r.name+' through PowerShell remoting.']});RD.view.serial++;
+ var steps=['Hardware','Operating system','Storage','Networking','Installed software','Services','Scheduled tasks','Local users and groups','Shares and permissions','Event logs'];
+ steps.forEach(function(s,i){X.later(900*(i+1),function(){if(r.state!=='reading'){return;}r.step='collect';r.current='Collecting '+s;r.sections=(i+1)*5;r.percent=Math.min(92,8+Math.round((i+1)*84/steps.length));r.log.push('Completed: '+s);RD.view.serial++;});});
+ X.later(900*(steps.length+1),function(){if(r.state!=='reading'){return;}r.step='copy';r.current='Copying the package';r.percent=96;r.copyDone=6291456;r.copyTotal=12582912;RD.view.serial++;});
+ X.later(900*(steps.length+2),function(){if(r.state!=='reading'){return;}Object.assign(r,{state:'done',step:'',current:'',percent:100,copyDone:0,copyTotal:0,warnings:1,errors:0,sections:49,readAt:new Date().toISOString(),package:'D:\\Reports\\'+rdShortName(r.name)+'_ServerInventory_20261202_1000',facts:rdOkFacts(r),checks:rdOkChecks(r),message:''});r.log.push('Copied the package (12 MB).');RD.view.serial++;});
+}
+on('/api/remotediscovery',function(q){
+ if(q.method==='GET'){return ok({view:RD.view});}
+ var d=q.data||{},reply={view:RD.view};
+ if(d.action==='add'){reply.added=[];reply.refused=[];(d.servers||[]).forEach(function(x){var n=String(x.name||'').trim();if(!n){return;}if(rdFindRow(n)){reply.refused.push(n+' is already in the list.');return;}RD.view.servers.push({name:n,source:x.source||'typed',addedAt:new Date().toISOString(),state:'idle',percent:0,warnings:0,errors:0,sections:0});reply.added.push(n);});}
+ else if(d.action==='remove'){RD.view.servers=RD.view.servers.filter(function(r){return !(d.names||[]).some(function(n){return n.toLowerCase()===r.name.toLowerCase();});});}
+ else if(d.action==='account'){RD.view.account=d.user||'';}
+ else if(d.action==='atonce'){RD.view.atOnce=d.atOnce;}
+ else if(d.action==='check'||d.action==='read'){reply.queued=[];reply.skipped=[];(d.names||[]).forEach(function(n){var r=rdFindRow(n);if(!r){return;}reply.queued.push(r.name);
+   if(/legacy/i.test(r.name)){Object.assign(r,{state:'checking',step:'check'});X.later(1200,function(){r.state='problem';r.checkedAt=new Date().toISOString();RD.view.serial++;});return;}
+   if(d.action==='check'){Object.assign(r,{state:'checking',step:'check'});X.later(1200,function(){Object.assign(r,{state:'ready',step:'',facts:rdOkFacts(r),checks:rdOkChecks(r),checkedAt:new Date().toISOString(),message:''});RD.view.serial++;});}
+   else{rdStartRead(r);}});}
+ else if(d.action==='stop'){(d.names||[]).forEach(function(n){var r=rdFindRow(n);if(r){r.state='stopped';r.percent=0;r.message='Stopped. Nothing was left on the server.';}});}
+ else if(d.action==='directory'){reply.domain=RD.directory.domain;reply.computers=RD.directory.computers;}
+ else if(d.action==='open'||d.action==='folder'){var r=rdFindRow((d.names||[])[0]||'');if(!r||!r.package){return J(404,{ok:false,error:'That server has not been read yet. Read it first.'});}
+   if(d.action==='open'){S.loadedReportAvailable=true;S.loadedReportSerial++;}}
+ else{return bad('That action is not known.');}
+ RD.view.serial++;return ok(reply);
 });
 })();

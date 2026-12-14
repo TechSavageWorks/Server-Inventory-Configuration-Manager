@@ -3,9 +3,8 @@ package main
 // The replication agent's network interface. The console manages agents
 // over HTTPS: the agent keeps one long-lived self-signed certificate in its
 // protected data folder and the console pins its exact SHA-256 thumbprint
-// (read over the administrative share during push install, or typed by the
-// operator), and every request carries the agent key the console created at
-// install time. The agent stores only the key's SHA-256, never the key.
+// (returned by the agent's own setup during push install, or typed by the
+// operator), and every request carries the agent key that setup created. The agent stores only the key's SHA-256, never the key.
 
 import (
 	"bytes"
@@ -33,6 +32,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -51,6 +51,11 @@ const (
 type replAgentConfig struct {
 	Port    int    `json:"port"`
 	KeyHash string `json:"keyHash"`
+	// KeyHashes are earlier consoles' keys, still accepted, newest first, so
+	// a second console pairing the agent never takes it from the first and
+	// two consoles never pair it back and forth (James, 2026-12-09). Only
+	// --agent-install, a new install, starts the list again.
+	KeyHashes []string `json:"keyHashes,omitempty"`
 	// Console names the console that installed the agent, for the log.
 	Console string `json:"console,omitempty"`
 }
@@ -60,6 +65,52 @@ func replNewAgentKey() string {
 	raw := make([]byte, 20)
 	rand.Read(raw)
 	return strings.ToLower(base32.StdEncoding.EncodeToString(raw))
+}
+
+// replAgentKeepKeys is how many earlier consoles' keys an agent keeps.
+const replAgentKeepKeys = 3
+
+// replKeyMatches says whether a key hash is the agent's current key or one
+// it keeps; every comparison is constant-time.
+func replKeyMatches(hash, current string, earlier []string) bool {
+	ok := subtle.ConstantTimeCompare([]byte(hash), []byte(current)) == 1
+	for _, h := range earlier {
+		if len(h) == 64 && subtle.ConstantTimeCompare([]byte(hash), []byte(h)) == 1 {
+			ok = true
+		}
+	}
+	return ok
+}
+
+// replPairKeys returns the earlier keys after a new pairing: the key it
+// replaces first, then the ones kept before, at most replAgentKeepKeys.
+func replPairKeys(current string, earlier []string, next string) []string {
+	out := []string{}
+	for _, h := range append([]string{current}, earlier...) {
+		if len(h) != 64 || h == next {
+			continue
+		}
+		dup := false
+		for _, o := range out {
+			dup = dup || o == h
+		}
+		if !dup && len(out) < replAgentKeepKeys {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// replKeptKeys keeps the consoles' keys of an agent installed again over
+// itself (an update), so updating the agent from one console never takes
+// it from another. A removed agent's folder is gone, so a fresh install
+// starts with one key.
+func replKeptKeys(dir, next string) []string {
+	old, err := loadReplAgentConfig(dir)
+	if err != nil {
+		return nil
+	}
+	return replPairKeys(old.KeyHash, old.KeyHashes, next)
 }
 
 func replKeyHash(key string) string {
@@ -147,10 +198,24 @@ func replAgentCertificate(dir string) (tls.Certificate, string, error) {
 type replAgentServer struct {
 	agent      *replAgent
 	keyHash    string
+	keyHashes  []string
 	thumbprint string
 	listener   net.Listener
 	server     *http.Server
 	version    string
+	// configDir is the agent's data folder; agent.json is read again at most
+	// every two seconds, so a key set by --agent-pair works, and the old one
+	// stops working, without restarting the agent (rule 202).
+	configDir   string
+	keyMu       sync.Mutex
+	reloaded    time.Time
+	updateMu    sync.Mutex
+	updating    bool
+	requestStop func()
+	vssMu       sync.Mutex
+	vssWait     chan struct{}
+	vssCached   *vssAuditReport
+	vssCachedAt time.Time
 }
 
 func startReplAgentServer(address string, agent *replAgent, config replAgentConfig, certificate tls.Certificate, thumbprint, version string) (*replAgentServer, error) {
@@ -158,7 +223,7 @@ func startReplAgentServer(address string, agent *replAgent, config replAgentConf
 	if err != nil {
 		return nil, err
 	}
-	s := &replAgentServer{agent: agent, keyHash: config.KeyHash, thumbprint: thumbprint, listener: listener, version: version}
+	s := &replAgentServer{agent: agent, keyHash: config.KeyHash, keyHashes: config.KeyHashes, thumbprint: thumbprint, listener: listener, version: version}
 	s.server = &http.Server{
 		Handler:           s,
 		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12},
@@ -182,7 +247,19 @@ func (s *replAgentServer) authorized(request *http.Request) bool {
 	if given == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(replKeyHash(given)), []byte(s.keyHash)) == 1
+	hash := replKeyHash(given)
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	// Read agent.json again at most every two seconds whether or not the
+	// key matches, so a key replaced by --agent-pair stops working at once
+	// for every console that still holds it (rule 202).
+	if s.configDir != "" && time.Since(s.reloaded) >= 2*time.Second {
+		s.reloaded = time.Now()
+		if config, err := loadReplAgentConfig(s.configDir); err == nil && config.KeyHash != "" {
+			s.keyHash, s.keyHashes = config.KeyHash, config.KeyHashes
+		}
+	}
+	return replKeyMatches(hash, s.keyHash, s.keyHashes)
 }
 
 func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request) {
@@ -196,6 +273,9 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		return
 	}
 	action := strings.TrimPrefix(request.URL.Path, replAgentPath)
+	if replServeSnap(w, request, action) {
+		return
+	}
 	decode := func(out interface{}) bool {
 		if request.Method != http.MethodPost || json.NewDecoder(io.LimitReader(request.Body, 1<<20)).Decode(out) != nil {
 			vmReceiverError(w, http.StatusBadRequest, "bad request")
@@ -207,17 +287,46 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 	case "hello":
 		host, _ := os.Hostname()
 		answer := map[string]interface{}{"app": replAgentApp, "version": s.version, "computer": host, "platform": s.agent.platform.Name(), "os": runtime.GOOS}
+		if replSelfUpdateSupportedFn() {
+			answer["directUpdate"] = true
+		}
 		s.agent.mu.Lock()
 		if s.agent.lastStop != "" {
 			answer["lastStop"], answer["lastStopAt"] = s.agent.lastStop, s.agent.lastStopAt
 		}
+		if moved := s.agent.movedJobs(); len(moved) > 0 {
+			answer["movedFor"] = moved
+		}
 		s.agent.mu.Unlock()
 		vmReceiverJSON(w, answer)
+	case "services":
+		if request.Method != http.MethodGet {
+			vmReceiverError(w, http.StatusMethodNotAllowed, "use GET")
+			return
+		}
+		src, ok := s.agent.platform.(replServiceSource)
+		if !ok {
+			vmReceiverError(w, http.StatusNotImplemented, "service listing is unavailable on this source")
+			return
+		}
+		rows, err := replServiceChoices(src)
+		if err != nil {
+			vmReceiverError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]interface{}{"services": rows})
 	case "disks":
 		disks, err := s.agent.platform.ListDisks()
 		if err != nil {
 			vmReceiverError(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		// The job editor only needs disk identities and volume layout. A
+		// slow free-space or VSS provider must not hold up its disk picker.
+		// All existing capacity and copy callers still get both readings.
+		if request.URL.Query().Get("layout") != "1" {
+			replNoteUsed(disks, s.agent.spaceFree)
+			replNoteShadowStorage(disks, s.agent.shadowStorage)
 		}
 		vmReceiverJSON(w, map[string]interface{}{"disks": disks})
 	case "receiver":
@@ -246,16 +355,42 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, view)
+	case "native-pause":
+		var body nativeTransition
+		if !decode(&body) {
+			return
+		}
+		if err := s.agent.nativePause(body); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]string{"id": body.Plan.ID})
+	case "rehearse-services":
+		var body replRehearsal
+		if !decode(&body) {
+			return
+		}
+		if err := s.agent.rehearseServices(body); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]bool{"ok": true})
 	case "action":
 		var body struct {
-			ID     string `json:"id"`
-			Action string `json:"action"`
+			ID          string    `json:"id"`
+			Action      string    `json:"action"`
+			LiveAttempt string    `json:"liveAttempt"`
+			Finished    time.Time `json:"finished"`
 		}
 		if !decode(&body) {
 			return
 		}
-		if err := s.agent.Action(body.ID, body.Action); err != nil {
+		if err := s.agent.actionForAttempt(body.ID, body.Action, body.LiveAttempt, body.Finished); err != nil {
 			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		if body.Action == "cutover" && body.LiveAttempt != "" {
+			vmReceiverJSON(w, map[string]interface{}{"ok": true, "liveAttempt": body.LiveAttempt})
 			return
 		}
 		vmReceiverJSON(w, map[string]bool{"ok": true})
@@ -279,12 +414,123 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, map[string]interface{}{"lines": lines})
+	case "vss":
+		s.serveAgentVSS(w, request)
+	case "vsscap":
+		s.serveAgentVSSCap(w, request)
+	case "rename":
+		s.serveAgentRename(w, request)
+	case "update":
+		s.serveAgentUpdate(w, request)
 	default:
 		vmReceiverError(w, http.StatusNotFound, "not found")
 	}
 }
 
+var errReplAgentNoVSSAudit = errors.New("this replication agent version does not support shadow copy inspection yet")
+
+func (s *replAgentServer) serveAgentVSS(w http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		vmReceiverError(w, http.StatusMethodNotAllowed, "GET is required")
+		return
+	}
+	if replAgentVSSAuditFn == nil {
+		vmReceiverError(w, http.StatusNotFound, "not found")
+		return
+	}
+	fresh := request.URL.Query().Get("fresh") == "1" || request.URL.Query().Get("refresh") == "1"
+	for {
+		s.vssMu.Lock()
+		if !fresh && s.vssCached != nil && time.Since(s.vssCachedAt) < 15*time.Second {
+			cached := s.vssCached
+			s.vssMu.Unlock()
+			vmReceiverJSON(w, cached)
+			return
+		}
+		if wait := s.vssWait; wait != nil {
+			s.vssMu.Unlock()
+			select {
+			case <-wait:
+				fresh = false
+				continue
+			case <-request.Context().Done():
+				return
+			}
+		}
+		wait := make(chan struct{})
+		s.vssWait = wait
+		s.vssMu.Unlock()
+
+		report, err := replAgentVSSAuditFn()
+
+		s.vssMu.Lock()
+		if err == nil && report != nil {
+			s.vssCached = report
+			s.vssCachedAt = time.Now()
+		}
+		s.vssWait = nil
+		close(wait)
+		s.vssMu.Unlock()
+
+		if err != nil {
+			vmReceiverError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		vmReceiverJSON(w, report)
+		return
+	}
+}
+
+func (s *replAgentServer) serveAgentVSSCap(w http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		vmReceiverError(w, http.StatusMethodNotAllowed, "POST is required")
+		return
+	}
+	if replAgentVSSSetCapFn == nil {
+		vmReceiverError(w, http.StatusNotFound, "not found")
+		return
+	}
+	var body struct {
+		Volume      string `json:"volume"`
+		MaxBytes    int64  `json:"maxBytes"`
+		VolumeTotal int64  `json:"volumeTotal"`
+	}
+	if err := json.NewDecoder(io.LimitReader(request.Body, 1<<20)).Decode(&body); err != nil {
+		vmReceiverError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if _, err := vssNormalizeCapBytes(body.MaxBytes, body.VolumeTotal); err != nil {
+		vmReceiverError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := replAgentVSSSetCapFn(body.Volume, body.MaxBytes); err != nil {
+		vmReceiverError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.vssMu.Lock()
+	s.vssCached = nil
+	s.vssCachedAt = time.Time{}
+	s.vssMu.Unlock()
+	if replAgentVSSAuditFn == nil {
+		vmReceiverJSON(w, map[string]interface{}{"ok": true})
+		return
+	}
+	report, err := replAgentVSSAuditFn()
+	if err != nil {
+		vmReceiverJSON(w, map[string]interface{}{"ok": true})
+		return
+	}
+	s.vssMu.Lock()
+	s.vssCached = report
+	s.vssCachedAt = time.Now()
+	s.vssMu.Unlock()
+	vmReceiverJSON(w, map[string]interface{}{"ok": true, "report": report})
+}
+
 // replPinnedClient trusts only the certificate with the given thumbprint.
+// IdleConnTimeout stays well under replAgentServer's 2-minute IdleTimeout so
+// pooled keep-alive sockets are never reused after the agent or a firewall has
+// closed them, and TCP keepalives protect long-running shadow-copy requests.
 func replPinnedClient(thumbprint string, timeout time.Duration) (*http.Client, error) {
 	pinned := vmNormalizeThumbprint(thumbprint)
 	if pinned == "" {
@@ -292,6 +538,13 @@ func replPinnedClient(thumbprint string, timeout time.Duration) (*http.Client, e
 	}
 	transport := &http.Transport{
 		Proxy: nil,
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		IdleConnTimeout:       45 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ExpectContinueTimeout: time.Second,
 		TLSClientConfig: &tls.Config{
 			MinVersion:         tls.VersionTLS12,
 			InsecureSkipVerify: true, // replaced by the exact thumbprint check below
@@ -313,9 +566,11 @@ func replPinnedClient(thumbprint string, timeout time.Duration) (*http.Client, e
 
 // replAgentClient is the console's connection to one agent.
 type replAgentClient struct {
-	address string
-	key     string
-	client  *http.Client
+	address  string
+	key      string
+	client   *http.Client
+	snapOnce sync.Once
+	snapHTTP *http.Client
 }
 
 func newReplAgentClient(address, thumbprint, key string) (*replAgentClient, error) {
@@ -330,6 +585,13 @@ func newReplAgentClient(address, thumbprint, key string) (*replAgentClient, erro
 }
 
 func (c *replAgentClient) call(ctx context.Context, method, action string, query url.Values, body, out interface{}) error {
+	return c.callWith(ctx, c.client, method, action, query, body, out)
+}
+
+func (c *replAgentClient) callWith(ctx context.Context, httpClient *http.Client, method, action string, query url.Values, body, out interface{}) error {
+	if httpClient == nil {
+		httpClient = c.client
+	}
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -344,7 +606,7 @@ func (c *replAgentClient) call(ctx context.Context, method, action string, query
 		return err
 	}
 	request.Header.Set("Authorization", "Bearer "+c.key)
-	response, err := c.client.Do(request)
+	response, err := httpClient.Do(request)
 	if err != nil {
 		return err
 	}
@@ -367,15 +629,19 @@ func (c *replAgentClient) call(ctx context.Context, method, action string, query
 }
 
 type replAgentHello struct {
-	App      string `json:"app"`
-	Version  string `json:"version"`
-	Computer string `json:"computer"`
-	Platform string `json:"platform"`
-	OS       string `json:"os"`
+	App          string `json:"app"`
+	Version      string `json:"version"`
+	Computer     string `json:"computer"`
+	Platform     string `json:"platform"`
+	OS           string `json:"os"`
+	DirectUpdate bool   `json:"directUpdate,omitempty"`
 	// LastStop says how the previous run ended when it did not stop
 	// cleanly (a crash, or ended from outside); empty otherwise.
 	LastStop   string    `json:"lastStop,omitempty"`
 	LastStopAt time.Time `json:"lastStopAt,omitempty"`
+	// MovedFor lists the jobs this computer is the moved server of (rule
+	// 258): the old server's agent running inside its copy.
+	MovedFor []string `json:"movedFor,omitempty"`
 }
 
 func (c *replAgentClient) Hello(ctx context.Context) (replAgentHello, error) {
@@ -388,10 +654,25 @@ func (c *replAgentClient) Hello(ctx context.Context) (replAgentHello, error) {
 }
 
 func (c *replAgentClient) Disks(ctx context.Context) ([]replDiskInfo, error) {
+	return c.readDisks(ctx, c.client, nil)
+}
+
+// DiskLayout lets a slow disk controller (or an older agent which still
+// reads VSS) take longer than the normal 30-second request. Use the same
+// pinned transport with a dedicated deadline, preserving caller cancellation.
+func (c *replAgentClient) DiskLayout(parent context.Context) ([]replDiskInfo, error) {
+	ctx, cancel := context.WithTimeout(parent, replLayoutTimeout)
+	defer cancel()
+	return c.readDisks(ctx, c.snapClient(), url.Values{"layout": {"1"}})
+}
+
+const replLayoutTimeout = 90 * time.Second
+
+func (c *replAgentClient) readDisks(ctx context.Context, client *http.Client, query url.Values) ([]replDiskInfo, error) {
 	var answer struct {
 		Disks []replDiskInfo `json:"disks"`
 	}
-	err := c.call(ctx, http.MethodGet, "disks", nil, nil, &answer)
+	err := c.callWith(ctx, client, http.MethodGet, "disks", query, nil, &answer)
 	return answer.Disks, err
 }
 
@@ -417,6 +698,33 @@ func (c *replAgentClient) Action(ctx context.Context, id, action string) error {
 	return c.call(ctx, http.MethodPost, "action", nil, map[string]string{"id": id, "action": action}, nil)
 }
 
+// Older agents accept the ordinary cutover request but do not echo the
+// attempt. In that case the target must leave recovery to the operator.
+type replLiveServiceClient interface {
+	beginLiveCutover(context.Context, string) (string, error)
+	recoverLiveCutover(context.Context, string, string, time.Time) error
+}
+
+func (c *replAgentClient) beginLiveCutover(ctx context.Context, id string) (string, error) {
+	attempt := replNewID()
+	var reply struct {
+		LiveAttempt string `json:"liveAttempt"`
+	}
+	err := c.call(ctx, http.MethodPost, "action", nil, map[string]string{
+		"id": id, "action": "cutover", "liveAttempt": attempt,
+	}, &reply)
+	if err != nil || reply.LiveAttempt != attempt {
+		return "", err
+	}
+	return attempt, nil
+}
+
+func (c *replAgentClient) recoverLiveCutover(ctx context.Context, id, attempt string, finished time.Time) error {
+	return c.call(ctx, http.MethodPost, "action", nil, map[string]interface{}{
+		"id": id, "action": "recover-final-pass", "liveAttempt": attempt, "finished": finished,
+	}, nil)
+}
+
 func (c *replAgentClient) Schedule(ctx context.Context, id string, at *time.Time) error {
 	return c.call(ctx, http.MethodPost, "schedule", nil, map[string]interface{}{"id": id, "at": at}, nil)
 }
@@ -431,6 +739,49 @@ func (c *replAgentClient) CheckReceiver(ctx context.Context, link replReceiverLi
 		err = errReplAgentNoReceiverCheck
 	}
 	return answer, err
+}
+
+func (c *replAgentClient) VSSAudit(ctx context.Context) (*vssAuditReport, error) {
+	var answer vssAuditReport
+	err := c.callWith(ctx, c.snapClient(), http.MethodGet, "vss", nil, nil, &answer)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return nil, errReplAgentNoVSSAudit
+		}
+		return nil, err
+	}
+	return &answer, nil
+}
+
+func (c *replAgentClient) VSSSetCap(ctx context.Context, volume string, maxBytes int64) (*vssAuditReport, error) {
+	var answer struct {
+		OK     bool            `json:"ok"`
+		Report *vssAuditReport `json:"report,omitempty"`
+	}
+	err := c.callWith(ctx, c.snapClient(), http.MethodPost, "vsscap", nil, map[string]interface{}{
+		"volume":   volume,
+		"maxBytes": maxBytes,
+	}, &answer)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return nil, errReplAgentNoVSSAudit
+		}
+		return nil, err
+	}
+	return answer.Report, nil
+}
+
+// Rename asks a moved server's agent to take another computer name and
+// restart (rule 276). An agent older than this console answers "not found".
+func (c *replAgentClient) Rename(ctx context.Context, req replRenameRequest) error {
+	var answer struct {
+		OK bool `json:"ok"`
+	}
+	err := c.callWith(ctx, c.snapClient(), http.MethodPost, "rename", nil, req, &answer)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "not found") {
+		return errors.New("the moved server's agent is too old to rename it; update the agent from its row, then press Rename again")
+	}
+	return err
 }
 
 func (c *replAgentClient) Log(ctx context.Context, id string) ([]string, error) {
@@ -468,10 +819,68 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		return fmt.Errorf("the agent could not listen on port %d: %w", config.Port, err)
 	}
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
+	server.keyMu.Lock()
+	server.configDir = dir
+	server.requestStop = runCancel
+	server.keyMu.Unlock()
 	log(fmt.Sprintf("Replication agent %s listening on port %d, certificate %s.", version, server.Port(), thumbprint))
-	agent.Run(ctx)
+	finder, err := startAgentFindResponder(fmt.Sprintf(":%d", agentFindPort), func() vmReceiverAnnouncement {
+		return agentAnnouncement(config.Port, thumbprint, version)
+	})
+	if err != nil {
+		log(fmt.Sprintf("Consoles cannot find this agent on the network (UDP port %d is in use: %v); add it by name instead.", agentFindPort, err))
+	}
+	agent.Run(runCtx)
+	if finder != nil {
+		finder.Close()
+	}
 	server.Stop()
+	replSnaps.closeAll()
 	replMarkStopped(dir)
 	log("Replication agent stopped.")
 	return nil
+}
+
+// replRenameRequest is the console's rename request; the account, when
+// given, is used once by Windows and never saved.
+type replRenameRequest struct {
+	Name     string `json:"name"`
+	User     string `json:"user,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
+// replAgentRenameFn renames this computer and schedules a restart; nil
+// where the agent cannot (Linux).
+var replAgentRenameFn func(req replRenameRequest) error
+
+func (s *replAgentServer) serveAgentRename(w http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		vmReceiverError(w, http.StatusMethodNotAllowed, "POST is required")
+		return
+	}
+	if replAgentRenameFn == nil {
+		vmReceiverError(w, http.StatusNotFound, "not found")
+		return
+	}
+	var body replRenameRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, request.Body, 16*1024)).Decode(&body); err != nil {
+		vmReceiverError(w, http.StatusBadRequest, "the rename request could not be read")
+		return
+	}
+	body.Name = strings.ToUpper(strings.TrimSpace(body.Name))
+	if why := cxComputerNameProblem(body.Name); why != "" {
+		vmReceiverError(w, http.StatusBadRequest, why)
+		return
+	}
+	if !s.agent.isMovedServer() {
+		vmReceiverError(w, http.StatusConflict, "this computer is not a moved server, so it is not renamed; rename runs only on the server a live move switched to")
+		return
+	}
+	if err := replAgentRenameFn(body); err != nil {
+		vmReceiverError(w, http.StatusConflict, err.Error())
+		return
+	}
+	vmReceiverJSON(w, map[string]bool{"ok": true})
 }
