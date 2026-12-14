@@ -1128,9 +1128,16 @@ type alSettingsInput struct {
 	OfflineMinutes int              `json:"offlineMinutes"`
 }
 
-// Save replaces the settings. Secrets of a channel that is kept are carried
-// over unless replaced or cleared; changing a channel's server, client or kind
-// drops its OAuth sign-in.
+// Compare normalized settings. Recipients, branding and rules can change
+// independently of the account used to send mail.
+func alSameMailLogin(a, b alChannel) bool {
+	return a.Kind == alKindSMTP && b.Kind == alKindSMTP && a.CloudMail == b.CloudMail &&
+		a.Auth == b.Auth && a.ClientID == b.ClientID && strings.EqualFold(a.Tenant, b.Tenant) &&
+		strings.EqualFold(a.Host, b.Host) && a.Port == b.Port && a.Security == b.Security &&
+		a.User == b.User && (a.User != "" || a.CloudMail || a.From == b.From)
+}
+
+// Save replaces the settings, keeping credentials only for the same login.
 func (m *alManager) Save(in alSettingsInput) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1138,32 +1145,43 @@ func (m *alManager) Save(in alSettingsInput) error {
 	secrets := make([]alSecrets, len(in.Channels))
 	for i, ci := range in.Channels {
 		c := ci.alChannel
-		oldBrand, _ := m.channelLocked(c.ID)
-		if err := alSetBrand(&c, oldBrand, ci.ReloadLogo); err != nil {
+		old, exists := m.channelLocked(c.ID)
+		if err := alSetBrand(&c, old, ci.ReloadLogo); err != nil {
 			return fmt.Errorf("%s: %w", alCleanText(c.Name, 80), err)
 		}
 		if c.CloudMail {
-			if c.Kind != alKindSMTP || alCloudID(c.Auth) == "" {
+			clientID := alCloudID(c.Auth)
+			// Keep saved channels usable in their original build when another
+			// build without direct sign-in edits unrelated alert settings.
+			if clientID == "" && old.CloudMail && old.Auth == c.Auth {
+				clientID = old.ClientID
+			}
+			if c.Kind != alKindSMTP || clientID == "" {
 				return errors.New("Provider sign-in is unavailable in this build. Choose Custom SMTP.")
 			}
-			c.ClientID = alCloudID(c.Auth)
-			c.User, c.From, c.Tenant = "", "", ""
+			// User is only a sign-in hint. The provider determines the sender.
+			c.User = strings.TrimSpace(c.User)
+			if c.User != "" && (!alValidAddress(c.User) || len(c.User) > 254) {
+				return errors.New("Check the sender's email address.")
+			}
+			personal := c.Tenant == "consumers"
+			c.ClientID, c.From, c.Tenant = clientID, "", ""
 			c.Host, c.Security, c.Port = "gmail.googleapis.com", alSecTLS, 443
 			if c.Auth == alAuthMicrosoft {
 				c.Tenant = "organizations"
+				if personal {
+					c.Tenant = "consumers"
+				}
 				c.Host = "graph.microsoft.com"
 			}
 		}
 		c.Sealed = ""
 		var sec alSecrets
-		if old, ok := m.channelLocked(c.ID); ok && c.ID != "" {
+		if exists && c.ID != "" {
 			sec = m.secretsLocked(old)
 			c.OAuthUser, c.OAuthAt = old.OAuthUser, old.OAuthAt
 			if c.Kind == alKindSNMP && old.Kind == alKindSNMP && strings.TrimSpace(c.EngineID) == "" {
 				c.EngineID = old.EngineID
-			}
-			if old.CloudMail != c.CloudMail || old.Kind != c.Kind || old.Auth != c.Auth || old.ClientID != strings.TrimSpace(c.ClientID) || !strings.EqualFold(old.Tenant, strings.TrimSpace(c.Tenant)) {
-				sec.RefreshToken, c.OAuthUser, c.OAuthAt = "", "", time.Time{}
 			}
 		} else {
 			c.OAuthUser, c.OAuthAt = "", time.Time{}
@@ -1201,6 +1219,7 @@ func (m *alManager) Save(in alSettingsInput) error {
 	if err := validateAlSettings(&next); err != nil {
 		return err
 	}
+	keepSignIn := false
 	for i := range next.Channels {
 		c := &next.Channels[i]
 		sec := secrets[i]
@@ -1220,6 +1239,14 @@ func (m *alManager) Save(in alSettingsInput) error {
 				sec.AuthKey, sec.PrivKey = "", ""
 			}
 		} else if c.Kind == alKindSMTP {
+			old, ok := m.channelLocked(c.ID)
+			if !ok || !alSameMailLogin(old, *c) {
+				sec.Password = in.Channels[i].Secrets["password"]
+				sec.ClientSecret = in.Channels[i].Secrets["clientSecret"]
+				sec.RefreshToken, c.OAuthUser, c.OAuthAt = "", "", time.Time{}
+			} else if m.oauth != nil && m.oauth.status.Channel == c.ID {
+				keepSignIn = true
+			}
 			sec.URL, sec.HeaderValue, sec.SigningKey = "", "", ""
 			if c.CloudMail {
 				sec.ClientSecret = ""
@@ -1250,6 +1277,10 @@ func (m *alManager) Save(in alSettingsInput) error {
 	if err := alWriteFile(m.settingsPath(), next); err != nil {
 		return errors.New("The alert settings could not be saved: " + err.Error())
 	}
+	if !keepSignIn && m.oauth != nil {
+		m.oauth.cancel()
+		m.oauth = nil
+	}
 	m.settings = next
 	m.loadErr = ""
 	// Held events of channels that are gone, or no longer quiet, are dropped or
@@ -1272,7 +1303,7 @@ func (m *alManager) SetOAuth(expected alChannel, refresh, user string) error {
 		if c.ID != expected.ID {
 			continue
 		}
-		if c.CloudMail != expected.CloudMail || c.Auth != expected.Auth || c.ClientID != expected.ClientID || c.Tenant != expected.Tenant || c.Host != expected.Host || !c.OAuthAt.Equal(expected.OAuthAt) {
+		if !alSameMailLogin(*c, expected) || !c.OAuthAt.Equal(expected.OAuthAt) {
 			return errors.New("Mail settings changed. Sign in again.")
 		}
 		sec := m.secretsLocked(*c)
@@ -1551,6 +1582,12 @@ func (m *alManager) deliver(d alDelivery) {
 // SendTest sends a test message to one saved channel now, whatever its
 // quiet hours and rules say.
 func (m *alManager) SendTest(channelID string) error {
+	return m.sendTestTo(channelID, nil)
+}
+
+// A wizard test goes to just one saved recipient. Existing channel tests
+// without a selection still reach the entire list.
+func (m *alManager) sendTestTo(channelID string, recipient *string) error {
 	m.mu.Lock()
 	c, ok := m.channelLocked(channelID)
 	if !ok {
@@ -1560,6 +1597,19 @@ func (m *alManager) SendTest(channelID string) error {
 	sec := m.secretsLocked(c)
 	now := m.now()
 	m.mu.Unlock()
+	if recipient != nil {
+		found := false
+		for _, addr := range c.To {
+			if addr == *recipient {
+				found = true
+				break
+			}
+		}
+		if c.Kind != alKindSMTP || !found {
+			return errors.New("Choose a test address from the saved email recipients.")
+		}
+		c.To = []string{*recipient}
+	}
 	if p := alChannelProblem(c, sec); p != "" {
 		return errors.New(p)
 	}

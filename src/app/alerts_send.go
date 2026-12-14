@@ -553,7 +553,7 @@ func alAuthHint(c alChannel) string {
 	host := strings.ToLower(c.Host)
 	switch {
 	case c.Auth == alAuthPassword && strings.Contains(host, "office365"):
-		return ". Microsoft 365 turns password sign-in (SMTP AUTH) off by default; turn it on for this mailbox, or sign in with Microsoft"
+		return ". Choose Microsoft 365 for browser sign-in or ask your administrator about an approved relay"
 	case c.Auth == alAuthPassword && strings.Contains(host, "gmail"):
 		return ". Gmail needs an app password (Google account, Security, App passwords), or sign in with Google"
 	case c.Auth == alAuthMicrosoft:
