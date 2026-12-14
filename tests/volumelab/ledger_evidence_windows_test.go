@@ -36,6 +36,13 @@ func TestLedgerEvidence(t *testing.T) {
 	}
 	if s.Trim != nil {
 		checkDeleteEvidence(t, base, s, bad)
+		if s.Crash != nil {
+			checkInterruptedEvidence(t, base, s, bad)
+		} else {
+			x := s
+			x.Crash = &LedgerCrash{}
+			bad(x)
+		}
 	} else {
 		for _, edit := range []func(*PointSeal){
 			func(p *PointSeal) { p.LedgerLog = "" },

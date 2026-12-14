@@ -15,11 +15,12 @@ import (
 // Independently committed by the SQLite writer on its disposable OS
 // disk. No page data goes to the receiver through this file.
 const (
-	LedgerFirst    = 16
-	LedgerBoundary = 64
-	LedgerNext     = 65
-	LedgerSize     = 3 * 4096
-	ledgerEntry    = 4 + 8 + 32 + 32
+	LedgerFirst       = 16
+	LedgerBoundary    = 64
+	LedgerInterrupted = 48
+	LedgerNext        = 65
+	LedgerSize        = 3 * 4096
+	ledgerEntry       = 4 + 8 + 32 + 32
 )
 
 type LedgerEvent struct {
@@ -98,6 +99,34 @@ type LedgerSidecar struct {
 }
 
 func (j LedgerSidecar) valid(db int) bool {
-	return j.Offset >= 4096 && j.Offset%4096 == 0 && j.Size >= LedgerSize && j.Size <= 128<<10 &&
+	return j.validExtent(db, LedgerSize)
+}
+
+func (j LedgerSidecar) validExtent(db, minimum int) bool {
+	return j.Offset >= 4096 && j.Offset%4096 == 0 && j.Size >= minimum && j.Size <= 128<<10 &&
 		j.Offset <= scratchBytes-j.Size && (j.Offset >= db+LedgerSize || db >= j.Offset+j.Size) && j.Digest != ([32]byte{})
+}
+
+// A diagnostic cut inside the trial, never a proposed recovery point.
+// Only hashes, the physical extent and the durable record position travel
+// with the seal. The peer must extract both files from its own history.
+type LedgerCrash struct {
+	Cursor                     uint64
+	Chain, Database, Committed [32]byte
+	Journal                    LedgerSidecar
+}
+
+func (w LedgerCrash) valid(s PointSeal) bool {
+	return s.Trim != nil && w.Cursor != 0 && w.Cursor < s.Trim.DriverTail && w.Chain != ([32]byte{}) &&
+		w.Database != ([32]byte{}) && w.Committed != ([32]byte{}) && w.Database != w.Committed &&
+		w.Database != s.File && w.Committed != s.File && w.Journal.validExtent(s.Seed.Offset, 4096)
+}
+
+// A recognizable rollback header is necessary, not sufficient. SQLite
+// itself must restore the exact last committed bytes on both machines.
+func (w LedgerCrash) Matches(database, journal []byte) bool {
+	return len(database) == LedgerSize && sha256.Sum256(database) == w.Database &&
+		len(journal) == w.Journal.Size && len(journal) >= 4096 && sha256.Sum256(journal) == w.Journal.Digest &&
+		bytes.Equal(journal[:8], []byte{0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7}) &&
+		binary.BigEndian.Uint32(journal[16:20]) == LedgerSize/4096 && binary.BigEndian.Uint32(journal[24:28]) == 4096
 }

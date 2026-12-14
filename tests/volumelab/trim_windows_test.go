@@ -15,7 +15,7 @@ import (
 // before this step, even a successful driver flush, remain provisional.
 func (in *ntfsInput) finishTrim(t *testing.T, v *volume, end reply, image []byte, s *PointSeal) {
 	t.Helper()
-	if in.Mode != "delete" || in.Tip != s.Tip || in.Tip.Cursor != end.tail || s.Seed.Stream.Volume != "ntfs-delete" {
+	if !s.Seed.deleted() || in.Tip != s.Tip || in.Tip.Cursor != end.tail || s.Seed.Stream.Volume != "ntfs-"+in.Mode {
 		t.Fatal("unbound trim window")
 	}
 	b := lockedTrim(t, v, end)
@@ -85,7 +85,7 @@ func (in *ntfsInput) finishTrim(t *testing.T, v *volume, end reply, image []byte
 // count and digest, and a distinct final marker following the rereads.
 func checkTrimFrames(s PointSeal, records []cr.Record) error {
 	p := s.Trim
-	if p == nil || !p.valid(s.Tip.Cursor) || uint64(len(records)) != s.Tip.Cursor || s.Seed.Stream.Volume != "ntfs-delete" {
+	if p == nil || !p.valid(s.Tip.Cursor) || uint64(len(records)) != s.Tip.Cursor || !s.Seed.deleted() {
 		return cr.ErrReconcile
 	}
 	m := make([]byte, 16+mapBytes)

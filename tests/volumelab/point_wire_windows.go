@@ -32,11 +32,11 @@ type PointResponse struct {
 const PointPacketLimit = 192 << 10
 
 func GroupedTrial(stage string) bool {
-	return stage == "live-group" || stage == "live-groupretry" || stage == "live-groupdelete"
+	return stage == "live-group" || stage == "live-groupretry" || stage == "live-groupdelete" || stage == "live-crash"
 }
 
 func DeleteTrial(stage string) bool {
-	return stage == "live-delete" || stage == "live-groupdelete"
+	return stage == "live-delete" || stage == "live-groupdelete" || stage == "live-crash"
 }
 
 func ReadPointPacket(reader *bufio.Reader, v any) error {

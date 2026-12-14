@@ -25,7 +25,8 @@ import (
 func ledgerActor(t *testing.T, ctx context.Context, step string, read func(<-chan struct{})) {
 	t.Helper()
 	name := os.Getenv("SIMM_LEDGER_WRITER")
-	if !regexp.MustCompile("^simm-volume-[0-9]{3,5}[.]test[.]exe$").MatchString(name) || (step != "update" && step != "final") {
+	crash := os.Getenv("SIMM_POINT_WIRE") == "live-crash"
+	if !regexp.MustCompile("^simm-volume-[0-9]{3,5}[.]test[.]exe$").MatchString(name) || (step != "update" && step != "final" && !(step == "recover" && crash)) {
 		t.Fatal("unexpected ledger process")
 	}
 	path := filepath.Join("C:\\SIMM909", name)
@@ -58,6 +59,13 @@ func ledgerActor(t *testing.T, ctx context.Context, step string, read func(<-cha
 		read(done)
 	}
 	<-done
+	if crash && step == "update" {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 78 || !strings.Contains(log.String(), "interrupted transfer 49 with dirty pages flushed") || c.Err() != nil {
+			t.Fatalf("unexpected writer termination: %v", err)
+		}
+		return
+	}
 	fail(t, err)
 	if !strings.Contains(log.String(), "--- PASS: TestVolumeLedgerWriter ") || strings.Contains(log.String(), "--- SKIP:") {
 		t.Fatal("ledger writer was skipped")
@@ -89,12 +97,27 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 	mode, action := "ledger", uint32(armPoints)
 	if remove {
 		mode, action = "delete", armTrimPoints
+		if os.Getenv("SIMM_POINT_WIRE") == "live-crash" {
+			mode = "crash"
+		}
 	}
 	v, b := monitoredFixture(t, v, path, seed, action)
 	in := beginNTFS(t, epoch, mode, b.at, b.data, b.digest)
 	link := in.connectPoint(t, ctx)
 	start := time.Now()
-	ledgerActor(t, ctx, "update", func(done <-chan struct{}) { in.concurrentPoint(t, ctx, v, link, done, false, LedgerSize) })
+	stream := func(done <-chan struct{}) { in.concurrentPoint(t, ctx, v, link, done, false, LedgerSize) }
+	ledgerActor(t, ctx, "update", stream)
+	var crash *LedgerCrash
+	if mode == "crash" {
+		partial, err := DecodeLedgerLog(epoch, read("writer.log", 4096), LedgerInterrupted)
+		fail(t, err)
+		crash = in.interruption(t, v, path, partial[len(partial)-1].Digest)
+		previous, confirmed, fragments := in.Tip.Cursor, link.confirmed, link.fileFrames
+		ledgerActor(t, ctx, "recover", stream)
+		if in.Tip.Cursor <= previous || link.confirmed <= confirmed || link.fileFrames <= fragments {
+			t.Fatal("capture or application transfer stopped across writer restart")
+		}
+	}
 	events, err := DecodeLedgerLog(epoch, read("writer.log", 4096), LedgerBoundary)
 	fail(t, err)
 	current := inputFiles(t, dir)("live.db", LedgerSize)
@@ -118,6 +141,7 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 	lockForPoint(t, v)
 	end := in.pointEnd(t, v)
 	result := checkPointTrace(t, in, b.data, end, [][]byte{current})
+	result.Crash = crash
 	if remove {
 		in.finishTrim(t, v, end, b.data, &result)
 	} else {
@@ -212,11 +236,22 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 	}
 	var matched int
 	last := LedgerFirst
+	var hot, rollback []byte
 	for _, r := range records {
 		at := int(binary.BigEndian.Uint32(r.Payload))
 		data := r.Payload[4:]
 		if at != scratchBytes {
 			copy(image[at:], data)
+		}
+		if w := s.Crash; w != nil && r.Sequence == w.Cursor {
+			j := w.Journal
+			hot = bytes.Clone(file)
+			rollback = bytes.Clone(image[j.Offset : j.Offset+j.Size])
+			if r.Digest != w.Chain || order[w.Committed] != LedgerInterrupted || order[w.Database] != 0 || !w.Matches(hot, rollback) {
+				t.Fatal("uncommitted database or rollback journal differs at interruption")
+			}
+		}
+		if at != scratchBytes {
 			continue
 		}
 		if (s.Trim != nil && r.Sequence > s.Trim.DriverTail) || binary.BigEndian.Uint64(data)&untrustedFlush != 0 {
@@ -238,7 +273,7 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 		t.Fatal("ledger transaction or full image mismatch")
 	}
 	// This is a regular file on the receiver's disposable OS disk. No
-	// raw write, filesystem mount or application recovery is attempted.
+	// raw write or filesystem mount is attempted.
 	f, err := os.CreateTemp(t.TempDir(), "ledger-image-*.bin")
 	fail(t, err)
 	_, err = f.Write(image)
@@ -259,6 +294,13 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 		t.Fatal("reopened ledger replica changed")
 	}
 	dest := filepath.Join(base+"-target", "recovered.db")
+	if s.Crash != nil {
+		if !s.Crash.Matches(hot, rollback) {
+			t.Fatal("missing interrupted files")
+		}
+		preserveInterrupted(t, base+"-target", hot, rollback)
+		t.Logf("reconstructed interrupted transfer from prefix %d, %d-byte hot journal, prior SHA256=%x", s.Crash.Cursor, len(rollback), s.Crash.Committed)
+	}
 	if s.Trim != nil {
 		noRollbackJournal(t, dest)
 		t.Logf("verified %d locked pages after driver tail %d, no rollback journal", s.Trim.Pages, s.Trim.DriverTail)

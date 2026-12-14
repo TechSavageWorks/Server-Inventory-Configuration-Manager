@@ -34,7 +34,12 @@ func fileOffset(t *testing.T, h windows.Handle, path string) int {
 
 func fixtureOffset(t *testing.T, h windows.Handle, path string, size int) int {
 	t.Helper()
-	if size < LedgerSize || size > fileSize {
+	return fixtureExtent(t, h, path, size, LedgerSize)
+}
+
+func fixtureExtent(t *testing.T, h windows.Handle, path string, size, minimum int) int {
+	t.Helper()
+	if minimum < 4096 || size < minimum || size > fileSize {
 		t.Fatal("unexpected fixture size")
 	}
 	var info [128]byte

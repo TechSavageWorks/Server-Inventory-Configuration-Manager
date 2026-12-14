@@ -29,6 +29,7 @@ type PointSeal struct {
 	LedgerLog          string         `json:",omitempty"`
 	Journal            *LedgerSidecar `json:",omitempty"`
 	Trim               *TrimProof     `json:",omitempty"`
+	Crash              *LedgerCrash   `json:",omitempty"`
 }
 
 const untrustedFlush = uint64(1) << 63
@@ -72,7 +73,11 @@ func readPointBlob(raw []byte, v any) error {
 }
 
 func (p PointSeed) ledger() bool {
-	return p.Stream.Volume == "ntfs-ledger" || p.Stream.Volume == "ntfs-delete"
+	return p.Stream.Volume == "ntfs-ledger" || p.deleted()
+}
+
+func (p PointSeed) deleted() bool {
+	return p.Stream.Volume == "ntfs-delete" || p.Stream.Volume == "ntfs-crash"
 }
 
 func (p PointSeed) size() int {
@@ -109,8 +114,11 @@ func DecodePointSeal(epoch string, raw []byte) (PointSeal, error) {
 		s.Uncertain >= s.Flushes || uint64(s.Flushes) >= s.Tip.Cursor {
 		return PointSeal{}, cr.ErrReconcile
 	}
+	if (s.Crash != nil) != (s.Seed.Stream.Volume == "ntfs-crash") || (s.Crash != nil && !s.Crash.valid(s)) {
+		return PointSeal{}, cr.ErrReconcile
+	}
 	if s.Seed.ledger() {
-		if s.Seed.Stream.Volume == "ntfs-delete" {
+		if s.Seed.deleted() {
 			if s.Journal != nil || s.Trim == nil || !s.Trim.valid(s.Tip.Cursor) {
 				return PointSeal{}, cr.ErrReconcile
 			}

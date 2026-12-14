@@ -23,7 +23,11 @@ func checkPointFrames(s PointSeal, records []cr.Record) error {
 		return cr.ErrReconcile
 	}
 	terminal := s.Tip.Cursor
-	if s.Seed.Stream.Volume == "ntfs-delete" {
+	if (s.Crash != nil) != (s.Seed.Stream.Volume == "ntfs-crash") ||
+		(s.Crash != nil && (!s.Crash.valid(s) || s.Crash.Cursor >= s.Tip.Cursor || records[s.Crash.Cursor-1].Digest != s.Crash.Chain)) {
+		return cr.ErrReconcile
+	}
+	if s.Seed.deleted() {
 		if err := checkTrimFrames(s, records); err != nil {
 			return err
 		}

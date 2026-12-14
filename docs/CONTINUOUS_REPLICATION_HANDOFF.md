@@ -2,6 +2,28 @@
 
 ## Volume capture lab
 
+After [d79bda9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d79bda9987582842a1b7fbbae88c41b925e6db11), the [application crash tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovery-after-writer-termination) kept the driver armed while an independent SQLite writer exited mid-transaction and restarted. This is a controlled two-guest lab, with no production integration. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49195346307) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49195346267) passed on d79bda9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49195346307/job/151339926626) ran all 94 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Application rollback on both guests
+
+The [interrupted writer procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovery-after-writer-termination) deliberately exits only the independent SQLite process. After committing transfer 48, it debits one account, adds an invalid transfer 49, flushes dirty pages and exits with status 78 before credit or COMMIT. Windows, its filesystem cache and the driver stay running. Before reopening SQLite, record the changed database hash, journal extent and hash, and capture position. Neither application file crosses the supervisory channel. A source restart of the child must restore the exact committed bytes at 48 before transferring 49–64 normally, all on the same stream.
+
+| Observation | First run | Fresh repeat |
+| --- | ---: | ---: |
+| Acknowledged / confirmed before writer exit | 339 / 192 | 337 / 311 |
+| Interrupted prefix | 366 | 360 |
+| Acknowledged / confirmed by second exit | 528 / 292 | 529 / 427 |
+| Locked driver tail / distinct TRIM pages | 581 / 80 | 579 / 92 |
+| Outstanding at lock / final cursor | 364 / 662 | 234 / 672 |
+| Uncertain / total flushes | 4 / 169 | 3 / 170 |
+| Final snapshot reservation | 12.46 s | 12.47 s |
+| Final Pause | 73 ms | 60 ms |
+| Age of 64 at sender / receiver | 23.75 / 36.36 s | 20.55 / 29.24 s |
+
+The driver-free receiver reconstructed the dirty database and the 9,728-byte hot rollback journal from its own recorded prefix. The dirty database alone failed the transfer checks. SQLite recovered the exact original bytes, balances and integrity at 48 on a private copy with the journal. Both final images matched the locked volume, all 48 new committed images were observed at uncontested flushes and both databases excluded 65. New negative checks covered missing evidence, wrong cursors and chains, overlapping or undersized extents, stream substitution, altered bytes and journal truncation.
+
+In these two trials the receiver examined the interrupted prefix after the full stream arrived. Next, verify the rollback before restarting the source application and prove that paired Pause and Resume surround a single, unchanged cursor. No application exit proves power-loss recovery.
+
 After [0f12583](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0f1258393d45f6b932417aa12396f1b3eb681724), the isolated sender and receiver gained [grouped delivery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#grouped-delivery). Only the paired lab selects it. No live application job, UI or service uses the package. Keep the draft open and retain all existing replication and Pause semantics. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49191437558) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49191437563) passed on 0f12583. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49191437558/job/151327394865) ran all 86 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,622 top-level passes including seven paired cases and 15 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
 
 ### Grouped receipts across interruptions

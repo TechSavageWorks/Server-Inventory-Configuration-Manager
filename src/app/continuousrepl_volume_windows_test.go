@@ -330,7 +330,9 @@ func liveSeed(t *testing.T, ctx context.Context, dir, name string) (lab.PointSee
 	s, err := lab.DecodePointSeed(*labEpoch, b)
 	trialOK(t, err)
 	want := "ntfs-points"
-	if lab.DeleteTrial(*labStage) {
+	if *labStage == "live-crash" {
+		want = "ntfs-crash"
+	} else if lab.DeleteTrial(*labStage) {
 		want = "ntfs-delete"
 	} else if *labStage == "live-ledger" || lab.GroupedTrial(*labStage) {
 		want = "ntfs-ledger"
@@ -737,8 +739,9 @@ func TestVolumeLedgerWriter(t *testing.T) {
 	}
 	trialOK(t, lab.CheckGuest("SIMM909-SRC"))
 	epoch := os.Getenv("SIMM_VOLUME_TRIAL")
+	crash := os.Getenv("SIMM_POINT_WIRE") == "live-crash"
 	if !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(epoch) || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" ||
-		filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || (step != "seed" && step != "update" && step != "final") ||
+		filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || (step != "seed" && step != "update" && step != "final" && !(crash && step == "recover")) ||
 		ledgerBytes != lab.LedgerSize || ledgerSeed != lab.LedgerFirst || ledgerFinal != lab.LedgerBoundary {
 		t.Fatal("unexpected writer role")
 	}
@@ -758,27 +761,53 @@ func TestVolumeLedgerWriter(t *testing.T) {
 	trialOK(t, err)
 	defer func() { trialOK(t, db.close()) }()
 	persistent := !lab.DeleteTrial(os.Getenv("SIMM_POINT_WIRE"))
+	first, last := ledgerSeed+1, ledgerFinal
+	if step == "recover" {
+		raw, err := os.ReadFile(log)
+		trialOK(t, err)
+		history, err := lab.DecodeLedgerLog(epoch, raw, lab.LedgerInterrupted)
+		trialOK(t, err)
+		// The first SQL read on the new connection must recover the
+		// journal before a single subsequent transfer can run.
+		checkVolumeRollback(t, db, file, epoch, history[len(history)-1].Digest)
+		first = lab.LedgerInterrupted + 1
+	}
 	switch os.Getenv("SIMM_POINT_WIRE") {
 	case "live-ledger", "live-group", "live-groupretry":
 		trialOK(t, db.exec("PRAGMA journal_mode=PERSIST; PRAGMA synchronous=FULL"))
-	case "live-delete", "live-groupdelete":
+	case "live-delete", "live-groupdelete", "live-crash":
 		trialOK(t, db.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL"))
 	default:
 		t.Fatal("unknown journal policy")
 	}
-	if step == "update" {
-		if !bytes.Equal(checkLedgerFile(t, file, epoch, ledgerSeed), checkLedgerFile(t, filepath.Join(evidence, "seed.db"), epoch, ledgerSeed)) {
+	if step == "update" || step == "recover" {
+		if step == "update" && !bytes.Equal(checkLedgerFile(t, file, epoch, ledgerSeed), checkLedgerFile(t, filepath.Join(evidence, "seed.db"), epoch, ledgerSeed)) {
 			t.Fatal("baseline no longer current")
 		}
+		if step == "update" && crash {
+			last = lab.LedgerInterrupted
+		}
 		start := time.Now()
-		for n := ledgerSeed + 1; n <= ledgerFinal; n++ {
+		for n := first; n <= last; n++ {
 			time.Sleep(200 * time.Millisecond)
 			trialOK(t, db.transfer(n))
 			trialOK(t, db.check(epoch, n))
 			data := checkedVolumeLedger(t, file, epoch, n, persistent)
 			ledgerAppend(t, log, epoch, n, data)
 		}
-		t.Logf("independent SQLite transfers %d through %d committed in %s", ledgerSeed+1, ledgerFinal, time.Since(start))
+		if crash && step == "update" {
+			// Exclusive to the disposable child. Flush two dirty pages
+			// without crediting account 2, committing or closing SQLite.
+			flush := ledgerDLL.NewProc("sqlite3_db_cacheflush")
+			trialOK(t, flush.Find())
+			trialOK(t, db.exec("BEGIN IMMEDIATE; UPDATE accounts SET balance=balance-4096 WHERE id=1; INSERT INTO transfers VALUES(49,4096);"))
+			rc, _, _ := flush.Call(uintptr(db))
+			trialOK(t, ledgerResult(rc))
+			_, err := os.Stdout.WriteString("interrupted transfer 49 with dirty pages flushed\n")
+			trialOK(t, err)
+			os.Exit(78)
+		}
+		t.Logf("independent SQLite transfers %d through %d committed in %s", first, last, time.Since(start))
 		return
 	}
 	ledgerFreezePoint(t, db, epoch, dir, evidence, step, ledgerFinal)
@@ -811,11 +840,14 @@ func TestVolumeLedgerReceipt(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(base+"-ntfs-seed", "writer.log"))
 	trialOK(t, err)
 	digest := sha256.Sum256(log)
-	if s.LedgerLog != hex.EncodeToString(digest[:]) || (s.Seed.Stream.Volume != "ntfs-ledger" && s.Seed.Stream.Volume != "ntfs-delete") {
+	if s.LedgerLog != hex.EncodeToString(digest[:]) || (s.Seed.Stream.Volume != "ntfs-ledger" && s.Seed.Stream.Volume != "ntfs-delete" && s.Seed.Stream.Volume != "ntfs-crash") {
 		t.Fatal("wrong ledger evidence")
 	}
 	history, err := lab.DecodeLedgerLog(epoch, log, lab.LedgerNext)
 	trialOK(t, err)
+	if s.Crash != nil {
+		recoverVolumeCopy(t, base+"-target", epoch, *s.Crash, history[lab.LedgerInterrupted-lab.LedgerFirst].Digest)
+	}
 	until := history[len(history)-2]
 	next := history[len(history)-1]
 	path := filepath.Join(base+"-target", "recovered.db")
@@ -842,4 +874,51 @@ func TestVolumeLedgerReceipt(t *testing.T) {
 	}
 	trialOK(t, db.check(epoch, ledgerFinal))
 	t.Logf("SQLite integrity, transfers 1-%d, amounts, balances and epoch verified, transfer %d excluded, witness age %s, database SHA256=%x", ledgerFinal, lab.LedgerNext, time.Since(until.UTC), s.File)
+}
+
+func checkVolumeRollback(t *testing.T, db trialLedger, path, epoch string, committed [32]byte) {
+	t.Helper()
+	trialOK(t, db.check(epoch, lab.LedgerInterrupted))
+	if db.check(epoch, lab.LedgerInterrupted+1) == nil || sha256.Sum256(checkedVolumeLedger(t, path, epoch, lab.LedgerInterrupted, false)) != committed {
+		t.Fatal("SQLite rollback did not reproduce the last committed bytes")
+	}
+	t.Logf("SQLite rolled back transfer 49 to exact committed transfer 48, integrity and balances verified, SHA256=%x", committed)
+}
+
+func recoverVolumeCopy(t *testing.T, dir, epoch string, w lab.LedgerCrash, committed [32]byte) {
+	t.Helper()
+	read := func(name string, size int) []byte {
+		file := filepath.Join(dir, name)
+		info, err := os.Lstat(file)
+		trialOK(t, err)
+		if !info.Mode().IsRegular() || info.Size() != int64(size) {
+			t.Fatal("unexpected interrupted file")
+		}
+		b, err := os.ReadFile(file)
+		trialOK(t, err)
+		return b
+	}
+	data, journal := read("hot.db", lab.LedgerSize), read("hot.db-journal", w.Journal.Size)
+	if committed != w.Committed || !w.Matches(data, journal) {
+		t.Fatal("interrupted state differs from received records")
+	}
+	// Never let SQLite modify the independently extracted files. First
+	// show that the incomplete database alone is not the committed state.
+	path := filepath.Join(t.TempDir(), "copy.db")
+	trialOK(t, os.WriteFile(path, data, 0600))
+	alone, err := openTrialLedger(path, 1)
+	trialOK(t, err)
+	ok := alone.check(epoch, lab.LedgerInterrupted) == nil || alone.check(epoch, lab.LedgerInterrupted+1) == nil
+	trialOK(t, alone.close())
+	if ok {
+		t.Fatal("accepted interrupted database without its rollback journal")
+	}
+	trialOK(t, os.WriteFile(path+"-journal", journal, 0600))
+	db, err := openTrialLedger(path, 2)
+	trialOK(t, err)
+	defer func() { trialOK(t, db.close()) }()
+	checkVolumeRollback(t, db, path, epoch, committed)
+	if !w.Matches(read("hot.db", lab.LedgerSize), read("hot.db-journal", w.Journal.Size)) {
+		t.Fatal("recovery modified preserved evidence")
+	}
 }

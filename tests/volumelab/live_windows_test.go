@@ -144,7 +144,7 @@ func (in *ntfsInput) connectPoint(t *testing.T, ctx context.Context) *pointLink 
 func (l *pointLink) whileWriting(ctx context.Context, q *cr.BufferedSource, offset, length int, done <-chan struct{}, gap bool) error {
 	start := time.Now()
 	stop := errors.New("writer finished")
-	var file uint64
+	file := l.fileFrames
 	sample := func() error {
 		p, err := q.Progress()
 		if err != nil {
