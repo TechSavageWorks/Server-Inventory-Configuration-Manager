@@ -11626,7 +11626,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   let goal=12;
   await p.route('**/api/repl/readiness',async r=>{
     const q=r.request().postDataJSON();calls.push(q);
-    if(q.action==='trends'){await r.fulfill({json:{ok:true,trends:{samples,passes,over:560,observed:3300,unknown:240,access:{goal,seconds:480,detail:'Owner confirmed the production workflow.'}}}});return;}
+    if(q.action==='trends'){await r.fulfill({json:{ok:true,trends:{samples,passes,over:560,observed:3300,unknown:240,periods:[{minutes:15,since:at+44*60,observed:900,unknown:0,over:300}],access:{goal,seconds:480,detail:'Owner confirmed the production workflow.'}}}});return;}
     if(q.verification.action==='plan'){goal=q.verification.rto;}
     await r.fulfill({json:{ok:true,phase:'source',verification:{apps:[{kind:'workflow',target:'Billing'}],rto:goal,sequence:8},readiness:{revision:'D',evaluated:new Date().toISOString(),decision:'review',checks:[]}}});
   });
@@ -11642,7 +11642,21 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await slider.press('ArrowRight');assert.equal(await slider.inputValue(),'1');
   await series.locator('svg').click({position:{x:90,y:32}});assert(Number(await slider.inputValue())>1);
   await slider.press('End');
+  const plot=series.locator('svg'),rect=await plot.boundingBox();
+  await plot.hover({position:{x:rect.width*(14+18*612/59)/640,y:60}});
+  assert.match(await series.locator('.tr-hover.visible').innerText(),/No contact[\s\S]*Unknown/);
+  assert.equal(await slider.inputValue(),'59','a hover must not change the selected point');
   if(process.env.SIMM_VERIFY_PREVIEW){await d.screenshot({path:out+'/trend.png'});}
+  await series.getByRole('button',{name:'15 min',exact:true}).click();
+  assert.equal(await slider.getAttribute('max'),'15');
+  assert.match(await series.innerText(),/5m above goal[\s\S]*15m observed[\s\S]*0s unknown/);
+  await body.getByRole('button',{name:/Transfers/}).click();
+  assert.equal(await slider.getAttribute('max'),'0');
+  assert(await slider.isDisabled());
+  assert.match(await body.locator('.tr-read').innerText(),/Pass 10/);
+  await series.getByRole('button',{name:'All',exact:true}).click();
+  assert.equal(await slider.getAttribute('max'),'9');
+  assert.equal(calls.length,1,'the chart range needs no second agent call');
   await body.getByRole('button',{name:/Backlog/}).click();
   await series.locator('summary').click();await series.locator('tbody tr').first().waitFor();assert.equal(await series.locator('tbody tr').count(),60);
   assert.match(await series.locator('tbody tr').filter({hasText:'No contact'}).innerText(),/Unknown/);
@@ -11658,6 +11672,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await body.getByRole('button',{name:'Save goal'}).click();
   await body.locator('summary').filter({hasText:'20m'}).waitFor();
   assert.equal(goal,20);assert.equal(calls.at(-1).verification.apps[0].target,'Billing');
+  await p.locator('#vrClose').click();
+  await p.setViewportSize({width:1280,height:920});
+  await p.locator('#statusTheme').click();
+  await p.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
+  await viaTask(f,'#rpTrends');
+  await d.locator('.tr-window').waitFor();
+  await p.setViewportSize({width:375,height:720});
+  assert(await body.evaluate(b=>b.scrollWidth<=b.clientWidth+1));
+  const contrast=await d.evaluate(box=>{
+    const light=c=>c.match(/\d+/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+    return ['#vrNav [aria-pressed=true]','.tr-window [aria-pressed=true]','.tr-panel summary','.tr-window button','.tr-choice small'].map(sel=>{
+      const el=box.querySelector(sel),fg=light(getComputedStyle(el).color);
+      let surface=el;
+      while(surface!==box&&getComputedStyle(surface).backgroundColor==='rgba(0, 0, 0, 0)'){surface=surface.parentElement;}
+      const bg=light(getComputedStyle(surface).backgroundColor);
+      return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+    });
+  });
+  assert(contrast.every(v=>v>=4.5),'Dark chart labels and tabs must be legible '+contrast);
+  if(process.env.SIMM_VERIFY_PREVIEW){await d.screenshot({path:out+'/trend-dark.png'});}
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('VMware Before and after optional subfolders use the selected paths only',async()=>{const f=await fixture(browser);try{

@@ -239,18 +239,72 @@ type trendPoint struct {
 	Kind      string `json:"kind,omitempty"`
 	Gap       bool   `json:"gap,omitempty"`
 }
+
+// Return range totals with the same observation snapshot as the chart.
+// A range can begin inside an interval. Clip only after testing the
+// original gap so that zooming never turns missing time into measured time.
+type trendPeriod struct {
+	Minutes  int   `json:"minutes,omitempty"`
+	Since    int64 `json:"since,omitempty"`
+	Observed int64 `json:"observed"`
+	Over     int64 `json:"over"`
+	Unknown  int64 `json:"unknown"`
+}
+
+func (p *trendPeriod) add(prev, s trendSample, known bool) {
+	if s.At <= p.Since {
+		return
+	}
+	start := prev.At
+	if start < p.Since {
+		start = p.Since
+	}
+	dt := s.At - start
+	if !known {
+		p.Unknown += dt
+		return
+	}
+	// A newer complete copy can only improve age. The previous point
+	// bounds time proven within goal, the newer one time proven late.
+	late := func(point int64) int64 {
+		t := s.At - point - s.Goal
+		if t < 0 {
+			return 0
+		}
+		if t > dt {
+			return dt
+		}
+		return t
+	}
+	possible, certain := late(prev.Point), late(s.Point)
+	p.Observed += dt - possible + certain
+	p.Over += certain
+	p.Unknown += possible - certain
+}
+
 type trendSummary struct {
-	Samples  []trendPoint `json:"samples"`
-	Passes   []trendPass  `json:"passes"`
-	Observed int64        `json:"observed"`
-	Over     int64        `json:"over"`
-	Unknown  int64        `json:"unknown"`
-	Access   trendAccess  `json:"access"`
-	Problem  string       `json:"problem,omitempty"`
+	trendPeriod
+	Periods []trendPeriod `json:"periods,omitempty"`
+	Samples []trendPoint  `json:"samples"`
+	Passes  []trendPass   `json:"passes"`
+	Access  trendAccess   `json:"access"`
+	Problem string        `json:"problem,omitempty"`
 }
 
 func trendBuild(log trendLog) trendSummary {
 	out := trendSummary{Passes: log.Passes}
+	if n := len(log.Samples); n > 0 {
+		first, end := log.Samples[0].At, log.Samples[n-1].At
+		if len(log.Passes) > 0 && log.Passes[0].At.Unix() < first {
+			first = log.Passes[0].At.Unix()
+		}
+		for _, minutes := range []int{15, 60, 360} {
+			since := end - int64(minutes*60)
+			if since > first {
+				out.Periods = append(out.Periods, trendPeriod{Since: since, Minutes: minutes})
+			}
+		}
+	}
 	var prev trendSample
 	for _, s := range log.Samples {
 		if s.At <= prev.At {
@@ -269,26 +323,10 @@ func trendBuild(log trendLog) trendSummary {
 				delta := *s.Pending - *prev.Pending
 				row.Delta = &delta
 			}
-			// A newer complete copy can only improve age. The previous
-			// point bounds the time proven within goal. The new point
-			// bounds time proven late. The transition itself is unknown.
-			if continuous && row.Age != nil && prev.Point > 0 && prev.Point <= prev.At && s.Goal > 0 && s.Goal == prev.Goal {
-				late := func(point int64) int64 {
-					t := s.At - point - s.Goal
-					if t < 0 {
-						return 0
-					}
-					if t > dt {
-						return dt
-					}
-					return t
-				}
-				possible, certain := late(prev.Point), late(s.Point)
-				out.Observed += dt - possible + certain
-				out.Over += certain
-				out.Unknown += possible - certain
-			} else {
-				out.Unknown += dt
+			known := continuous && row.Age != nil && prev.Point > 0 && prev.Point <= prev.At && s.Goal > 0 && s.Goal == prev.Goal
+			out.trendPeriod.add(prev, s, known)
+			for i := range out.Periods {
+				out.Periods[i].add(prev, s, known)
 			}
 		}
 		out.Samples = append(out.Samples, row)

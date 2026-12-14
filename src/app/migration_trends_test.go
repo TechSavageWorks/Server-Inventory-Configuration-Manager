@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -378,5 +379,51 @@ func TestMigrationTrendExistingFullHistoryAndLimits(t *testing.T) {
 	}
 	if _, err = s.trendLoad(l.Agent, l.Job); err == nil {
 		t.Fatal("accepted out of order data")
+	}
+}
+
+func TestMigrationTrendPeriodsClipMeasuredAndMissingTime(t *testing.T) {
+	const end int64 = 220000
+	reading := func(offset, age int64) trendSample {
+		return trendSample{At: end + offset, Point: end + offset - age, Goal: 60, Scope: "a"}
+	}
+	// A 15 minute view starts midway through a 60 second interval.
+	// The new copy was already 80 seconds old at the second reading.
+	// Of the 30 seconds inside the view, 20 were late and 10 are unknown.
+	l := trendLog{Samples: []trendSample{
+		reading(-26000, 30), reading(-930, 110), reading(-870, 80), reading(-840, 110), reading(0, 45),
+	}}
+	got := trendBuild(l)
+	if len(got.Periods) != 3 {
+		t.Fatal("missing ranges")
+	}
+	for i, minutes := range []int{15, 60, 360} {
+		p := got.Periods[i]
+		if p.Minutes != minutes || p.Since != end-int64(minutes*60) || p.Observed+p.Unknown != int64(minutes*60) || p.Over > p.Observed {
+			t.Fatal("range has the wrong duration", p)
+		}
+	}
+	if p := got.Periods[0]; p.Over != 50 || p.Observed != 50 || p.Unknown != 850 {
+		t.Fatal("transition crossed the selected range", p)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ui struct {
+		Observed, Over, Unknown int64
+		Periods                 []trendPeriod
+	}
+	if err = json.Unmarshal(raw, &ui); err != nil || ui.Observed != got.Observed || ui.Unknown != got.Unknown || ui.Over != got.Over || len(ui.Periods) != 3 {
+		t.Fatal("whole history totals disappeared")
+	}
+	// A short visible tail of a long gap is still unknown.
+	l.Samples = []trendSample{reading(-1050, 30), reading(-870, 30), reading(0, 30)}
+	if periods := trendBuild(l).Periods; len(periods) != 1 || periods[0].Unknown != 900 || periods[0].Observed != 0 {
+		t.Fatal("zoom filled a gap", periods)
+	}
+	l.Samples = []trendSample{reading(-300, 30), reading(0, 30)}
+	if len(trendBuild(l).Periods) != 0 {
+		t.Fatal("duplicate ranges offered for a short history")
 	}
 }

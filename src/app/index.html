@@ -6467,17 +6467,25 @@ button.rpco-row:hover{background:rgba(70,130,220,.09)}
 .rpco-badge.ok{background:#dcf5e9;color:#126143}.rpco-badge.check{background:#fff0cb;color:#805000}.rpco-badge.auto{background:#e3efff;color:#164b99}.rpco-badge.stop{background:#ffe5e5;color:#972529}
 #vrBody .tr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 #vrBody .tr-choice{border:1px solid var(--border);border-radius:11px;display:grid;gap:4px;min-width:0;align-content:start;text-align:left;white-space:normal;font:inherit;cursor:pointer;color:var(--text);background:var(--panel);padding:12px}
-#vrBody .tr-choice:is([aria-pressed=true],:hover){border-color:var(--accent);background:var(--accent-soft)}
-#vrBody .tr-choice[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--accent)}
+#vrBody .tr-choice:is([aria-pressed=true],:hover){border-color:var(--tr-line);background:var(--accent-soft)}
+#vrBody .tr-choice[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--tr-line)}
 .tr-choice>span{font-size:.94em;font-weight:560}
 .tr-choice>strong{font-size:clamp(16px,2.1vw,22px);letter-spacing:-.025em;font-weight:650;font-variant-numeric:tabular-nums}
 .tr-choice small,.tr-read small,.tr-measure{font-size:.9em;line-height:1.38;color:var(--muted)}
 .tr-canvas{position:relative;min-width:0;margin-top:6px;background:linear-gradient(var(--panel),var(--accent-soft));border-radius:7px}
+.tr-window{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.tr-window>div{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:var(--accent-soft);max-width:100%}
+#vrBody .tr-window button{font:inherit;font-size:.92em;font-weight:560;line-height:1.35;color:var(--muted);border:1px solid transparent;border-radius:7px;background:transparent;cursor:pointer;min-width:0;padding:4px clamp(5px,1.4vw,11px);white-space:nowrap}
+#vrBody .tr-window button:hover{color:var(--text)}
+#vrBody .tr-window button[aria-pressed=true]{color:var(--vr-blue);background:var(--panel);border-color:var(--border);box-shadow:0 1px 3px #0001}
+.tr-hover{display:none;pointer-events:none;position:absolute;top:8px;max-width:min(228px,90%);padding:9px 11px;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 3px 14px #11244220;font-size:.91em;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.tr-hover.visible{display:grid;gap:3px}
+.tr-hover>span{color:var(--muted)}
 .tr-canvas svg{width:100%;height:162px;display:block;overflow:visible;touch-action:pan-y;cursor:crosshair}
 .tr-legend{display:flex;gap:9px 16px;align-items:center;flex-wrap:wrap;font-size:.92em}
 .tr-legend>span:before{display:inline-block;content:"";border-bottom:3px solid var(--series);width:14px;vertical-align:middle;margin-right:6px}
 .tr-legend>span.dashed:before{border-bottom-style:dashed}
-#vrBody .tr-range{width:100%;height:17px;padding:0;margin:0;accent-color:var(--accent);background:transparent;cursor:pointer}
+#vrBody .tr-range{width:100%;height:17px;padding:0;margin:0;accent-color:var(--tr-line);background:transparent;cursor:pointer}
 .tr-end,.tr-scrub{display:flex;flex-wrap:wrap;gap:5px;justify-content:space-between;align-items:center}
 .tr-scrub{padding:5px 0}
 .tr-scrub button{min-width:34px;padding:3px 11px}
@@ -6494,8 +6502,11 @@ button.rpco-row:hover{background:rgba(70,130,220,.09)}
 #vrBody .tr-panel p{margin:0}
 @media(max-width:570px){#vrBody .tr-grid{gap:5px}#vrBody .tr-choice{padding:9px 7px;font-size:.93em}.tr-choice>strong{font-size:15px}.tr-choice small{font-size:.88em}.tr-scrub strong{font-size:.92em}.tr-canvas svg{height:130px}}
 @media(prefers-reduced-motion:no-preference){#vrBody .tr-choice{transition:background .14s,border-color .14s}}
-#vrDialog{--vr-pad:clamp(13px,2vw,21px);width:min(800px,calc(100vw - 22px));max-width:calc(100vw - 22px);max-height:calc(100vh - 22px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.46}
+#vrDialog{--vr-blue:#164fc0;--tr-line:#245edb;--tr-green:#007f72;--tr-amber:#b6610b;--tr-violet:#7951bf;--muted:#495d75;--vr-pad:clamp(13px,2vw,21px);width:min(800px,calc(100vw - 22px));max-width:calc(100vw - 22px);max-height:calc(100vh - 22px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.46}
+/* themeBuild translates hex and RGB values. Keep the explicit dark palette in HSL. */
+html[data-theme="dark"] dialog#vrDialog{--vr-blue:hsl(213,100%,81%);--tr-line:hsl(212,100%,73%);--tr-green:hsl(170,60%,58%);--tr-amber:hsl(36,100%,67%);--tr-violet:hsl(257,100%,82%);--muted:hsl(213,26%,73%)}
 #vrDialog[open]{display:flex;flex-direction:column}
+#vrDialog .nrp-mark,#vrDialog summary,#vrDialog .vr-guide li::before{color:var(--vr-blue)}
 #vrDialog::backdrop{background:rgba(14,29,53,.47)}
 #vrDialog .shortcuts-head{gap:11px;border-bottom:0;flex:none;padding:14px var(--vr-pad) 11px}
 #vrDialog h2{font-size:max(17px,calc(19 * var(--fz)));margin:0;line-height:1.28;letter-spacing:-.02em}
@@ -6505,7 +6516,7 @@ button.rpco-row:hover{background:rgba(70,130,220,.09)}
 #vrNav,.vr-line,.vr-actions,#vrFoot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 #vrNav{padding:0 var(--vr-pad);gap:2px 14px;border-bottom:1px solid var(--border)}
 #vrNav button{font:inherit;min-height:34px;white-space:normal;line-height:1.26;color:var(--muted);border:none;border-bottom:3px solid transparent;background:none;padding:5px 2px 8px;font-weight:600;border-radius:0}
-#vrNav button[aria-pressed="true"],#vrNav button:hover{color:var(--accent);border-bottom-color:var(--accent)}
+#vrNav button[aria-pressed="true"],#vrNav button:hover{color:var(--vr-blue);border-bottom-color:var(--tr-line)}
 #vrBody{font:inherit;max-height:none;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:12px;color:inherit;overflow-wrap:anywhere;padding:16px var(--vr-pad) 20px;flex:1 1 auto;display:grid;align-content:start;gap:13px}
 #vrBody>*{min-width:0}
 #vrDialog p,#vrDialog h3{margin:0}
@@ -6529,7 +6540,7 @@ button.rpco-row:hover{background:rgba(70,130,220,.09)}
 .vr-actions{justify-content:flex-end}
 .vr-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #vrDialog .vr-filters button{display:flex;align-items:center;justify-content:flex-start;gap:9px;height:auto;min-width:0;white-space:normal;background:var(--panel);padding:10px;border-radius:10px;line-height:1.25}
-#vrDialog .vr-filters button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+#vrDialog .vr-filters button[aria-pressed="true"]{border-color:var(--tr-line);color:var(--vr-blue);background:var(--accent-soft)}
 #vrDialog .vr-filters button:disabled{opacity:.78}
 .vr-filters strong{font-size:1.5em;font-variant-numeric:tabular-nums}
 .vr-filters span{font-size:.94em}
@@ -6547,8 +6558,10 @@ button.rpco-row:hover{background:rgba(70,130,220,.09)}
 #vrMessage{flex:1 1 155px;min-width:0;overflow-wrap:anywhere;font-size:.93em;color:var(--muted)}
 #vrMessage.error{color:var(--danger,#aa2330)}
 #vrDialog[aria-busy="true"] #vrBody{opacity:.7;pointer-events:none}
-#vrDialog :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#vrDialog :focus-visible{outline:2px solid var(--tr-line);outline-offset:2px}
 @media(max-width:550px){#vrNav{gap:0 10px;font-size:.95em}#vrBody{gap:10px}.vr-panel,.vr-hero{padding:11px}.vr-actions button{flex:auto}}
+@media(max-width:409px){#vrNav{gap:0 4px;font-size:max(12px,.9em);justify-content:space-between}#vrNav button{padding-inline:0}}
+@media(max-width:359px){#vrNav{gap:0 14px;justify-content:space-evenly}}
 @media(max-height:550px){#vrDialog .shortcuts-head,#vrFoot{padding-block:7px}#vrBody{padding-block:8px}}
 @media(prefers-reduced-motion:no-preference){#vrBody{transition:opacity .15s ease}#vrNav button{transition:color .16s,border-color .16s}}
 #nativeCopy{--nr-pad:clamp(14px,2vw,22px);--nr-good:#06735d;--nr-warn:#925009;width:min(760px,calc(100vw - 22px));max-width:calc(100vw - 22px);max-height:calc(100vh - 22px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.45}
@@ -27001,7 +27014,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     vrNote(panel,'Changing the goal starts a new review. Previous checks remain in the history.');
   }
   function trendSeries(mode){
-    var blue='var(--accent)',teal='#0b9d8e',amber='#db8b24',violet='#9271db';
+    var blue='var(--tr-line)',teal='var(--tr-green)',amber='var(--tr-amber)',violet='var(--tr-violet)';
     if(mode==='age'){return [['Age',blue,function(p){return p.age;}],['RPO goal',amber,function(p){return p.goal;},true]];}
     if(mode==='pending'){return [['Pending files',teal,function(p){return p.kind==='files'?p.pending:null;}],['Disk work left',blue,function(p){return p.kind==='disk'?p.pending:null;}]];}
     return [['Read',blue,function(p){return p.bytes&&p.bytes.read;}],['Transmitted',teal,function(p){return p.bytes&&p.bytes.sent;}],['Written',violet,function(p){return p.bytes&&p.bytes.written;}],['Files copied',amber,function(p){return p.copied;}]];
@@ -27022,14 +27035,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       });
     });
   }
-  function trendPlot(panel,rows,mode){
+  function trendPlot(panel,rows,mode,filtered){
     var series=trendSeries(mode),passes=mode==='passes',format=mode==='age'?trendDuration:trendSize;
     var legend=vrPut(panel,'div','tr-legend'),top=0,known=false;
     series.forEach(function(s){
       vrPut(legend,'span',s[3]?'dashed':'',s[0]).style.setProperty('--series',s[1]);
       rows.forEach(function(p){var n=s[2](p);if(n!=null){top=Math.max(n,top);if(!s[3]){known=true;}}});
     });
-    if(!rows.length){vrNote(panel,'No readings yet. Leave the console open while the job runs.');return;}
+    if(!rows.length){vrNote(panel,filtered?'No '+(passes?'passes':'readings')+' during this time. Choose a longer range or All.':'No readings yet. Leave the console open while the job runs.');return;}
     var w=640,h=162,pad=14,right=w-pad,bottom=h-pad,scale=top||1,n=rows.length,first=rows[0].at,last=rows[n-1].at;
     function x(i){return passes||n===1?pad+(i+.5)*(right-pad)/n:pad+(rows[i].at-first)*(right-pad)/Math.max(1,last-first);}
     function y(val){return bottom-(bottom-pad)*val/scale;}
@@ -27098,20 +27111,56 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       range.setAttribute('aria-valuetext',stamp.textContent+' · '+Array.from(values.children).map(function(el){return el.firstChild.textContent+' '+el.lastChild.textContent;}).join(', '));
     }
     range.addEventListener('input',function(){choose(Number(range.value));});
-    function point(e){
-      var rect=svg.getBoundingClientRect(),pos=(e.clientX-rect.left)*w/rect.width,closest=0;
-      for(var i=1;i<n;i++){if(Math.abs(pos-x(i))<Math.abs(pos-x(closest))){closest=i;}}
-      choose(closest);
-    }
     if(svg){
-      svg.addEventListener('pointerdown',point);
-      svg.addEventListener('pointermove',function(e){if(e.buttons){point(e);}});
+      var tip=vrPut(canvas,'div','tr-hover'),hover=-1;
+      tip.setAttribute('aria-hidden','true');
+      function nearest(e){
+        var rect=svg.getBoundingClientRect(),pos=(e.clientX-rect.left)*w/Math.max(1,rect.width),low=0,high=n-1;
+        while(low<high){
+          var mid=Math.floor((low+high)/2);
+          if(x(mid)<pos){low=mid+1;}else{high=mid;}
+        }
+        return low>0&&pos-x(low-1)<=x(low)-pos?low-1:low;
+      }
+      function hideTip(){hover=-1;tip.classList.remove('visible');}
+      function select(e){hideTip();choose(nearest(e));}
+      svg.addEventListener('pointerdown',select);
+      svg.addEventListener('pointerleave',hideTip);
+      svg.addEventListener('pointercancel',hideTip);
+      svg.addEventListener('pointermove',function(e){
+        if(e.buttons){select(e);return;}
+        if(e.pointerType==='touch'){return;}
+        var i=nearest(e),row=rows[i];
+        if(i===hover){return;}
+        hover=i;tip.textContent='';
+        vrPut(tip,'strong','',trendTime(row));
+        vrPut(tip,'span','',trendLabel(row));
+        var content=[];
+        series.forEach(function(s,j){
+          if(mode==='pending'&&j!==(row.kind==='disk'?1:0)){return;}
+          if(passes&&(row.kind==='files')!==(j===3)){return;}
+          content.push(s[0]+' '+format(s[2](row)));
+        });
+        vrPut(tip,'div','',content.join(' · '));
+        tip.classList.add('visible');
+        var width=canvas.clientWidth,at=x(i)*width/w,tw=tip.offsetWidth;
+        tip.style.left=Math.max(0,Math.min(width-tw,at>width/2?at-tw-12:at+12))+'px';
+      });
+      range.addEventListener('focus',hideTip);
+      range.addEventListener('input',hideTip);
     }
     choose(n-1);
     trendTable(panel,rows,mode,series,format);
   }
   function trendDashboard(v,box,data){
-    var samples=vmArr(data.samples),passes=vmArr(data.passes),last=samples[samples.length-1]||{},access=data.access||{};
+    var samples=vmArr(data.samples),passes=vmArr(data.passes),access=data.access||{},windows=vmArr(data.periods);
+    var period=windows.find(function(p){return p.minutes===v.trendWindow;})||data;
+    if(period!==data){
+      samples=samples.filter(function(p){return p.at>=period.since;});
+      passes=passes.filter(function(p){return (typeof p.at==='number'?p.at:new Date(p.at).getTime()/1000)>=period.since;});
+      if(samples.length){samples[0]=Object.assign({},samples[0],{delta:null});}
+    }
+    var last=samples[samples.length-1]||{};
     box.textContent='';
     if(data.problem){vrHero(box,'History unavailable',data.problem,'warn');}
     var mode=v.trendMode||'age',grid=vrPut(box,'div','tr-grid');
@@ -27127,21 +27176,36 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     choice('passes','Transfers',String(passes.length),passes.length===1?'Recorded pass':'Recorded passes');
     var chart=vrPut(box,'section','vr-panel tr-panel');chart.id='trSeries';
     var line=vrPut(chart,'div','vr-line');
+    if(windows.length){
+      var row=vrPut(chart,'div','tr-window'),options=vrPut(row,'div');
+      options.setAttribute('role','group');options.setAttribute('aria-label','History range');
+      windows.concat([{minutes:0}]).forEach(function(item){
+        var minutes=item.minutes,label=minutes===0?'All':minutes<60?minutes+' min':minutes===60?'1 hour':minutes/60+' hours';
+        var btn=vrBtn(options,label,function(){
+          v.trendWindow=minutes;
+          trendDashboard(v,box,data);
+          box.querySelector('.tr-window [aria-pressed=true]').focus({preventScroll:true});
+        });
+        btn.className='';btn.setAttribute('aria-pressed',String((period.minutes||0)===minutes));btn.setAttribute('aria-controls','trSeries');
+      });
+      var count=mode==='passes'?passes.length:samples.length;
+      vrPut(row,'span','tr-measure',count+(mode==='passes'?(count===1?' pass':' passes'):(count===1?' reading':' readings')));
+    }
     vrPut(line,'h3','',{age:'Recovery point age',pending:'Backlog and growth',passes:'Primary destination · Bytes per pass'}[mode]);
     if(mode==='age'){
-      var over=data.over||0,observed=data.observed||0,unknown=data.unknown||0,span=observed+unknown;
+      var over=period.over||0,observed=period.observed||0,unknown=period.unknown||0,span=observed+unknown;
       vrStatus(line,last.age==null?'unknown':last.age>last.goal?'warn':'pass',last.age==null?'No current reading':last.age>last.goal?'Above goal':'Within goal');
       if(span){
         var meter=vrPut(chart,'div','tr-meter');
-        [[observed-over,'#119678'],[over,'#db8b24'],[unknown,'var(--border)']].forEach(function(item){
+        [[observed-over,'var(--tr-green)'],[over,'var(--tr-amber)'],[unknown,'var(--border)']].forEach(function(item){
           if(item[0]>0){var part=vrPut(meter,'span');part.style.width=(item[0]/span*100)+'%';part.style.background=item[1];}
         });
         vrPut(chart,'div','tr-measure',(observed?trendDuration(over):'Unknown')+' above goal  ·  '+trendDuration(observed)+' observed  ·  '+trendDuration(unknown)+' unknown');
       }
     }
-    trendPlot(chart,mode==='passes'?passes:samples,mode);
+    trendPlot(chart,mode==='passes'?passes:samples,mode,period!==data);
     vrNote(chart,{
-     age:'The oldest disk or drive copy sets the age. Older services without a saved pass record show an estimate. Only readings up to 90 seconds apart with the same goal count. If the copy changes, the chart counts only time known to be within or above goal. Gaps stay unknown.',
+     age:'The oldest complete copy sets the age. Older services show an estimate. Only known time between readings up to 90 seconds apart with the same goal counts. Gaps stay unknown.',
      pending:'For file drives, the journal estimates pending file sizes. For disks, this shows selected work awaiting confirmation during the same pass. A journal reset or a gap starts a new comparison.',
      passes:'Transmitted shows the data sent over the network after compression. Written shows bytes written to the destination disk. File copies report the size of copied files separately. Partial totals are the last measured amounts. Missing values are unknown.'
     }[mode]);
@@ -27152,7 +27216,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       status==='unknown'?'Awaiting evidence':status==='pass'?'Confirmed within goal':'Confirmed after goal');
     if(rpTime(access.confirmed)){vrNote(card,'Owner confirmation · '+rpWhen(access.confirmed));}
     if(!access.goal){vrNote(card,'Set the recovery time goal under Applications before the move.');}
-    vrNote(box,'Stored on this console · Up to 1,440 readings and 100 passes. The console collects readings while it is open. Select a chart or use the arrow keys on its slider.');
+    vrNote(box,'Stored on this console · Up to 1,440 readings and 100 passes. The console collects readings while it is open. Point at a reading to preview it. Click or use the slider to select it.');
   }
   function vrTrends(v,box){
     var token={};v.trendToken=token;
