@@ -10,7 +10,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{64}$')][string]$BuildHash,
     [Parameter(Mandatory)][ValidateSet('14393','17763','20348','26100')][string]$ExpectedBuild,
     [Parameter(Mandatory)][string]$Boot,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{8}$')][string]$Verifier
+    [Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{8}$')][string]$Verifier,
+    [ValidateSet('ledger','reports')][string]$Workload = 'ledger'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -99,6 +100,32 @@ function Get-LedgerDigest([string]$Path) {
     try { (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash } finally { $stream.Dispose() }
 }
 
+# Always hash the same ordered files. SQLite rebuilds the WAL index
+# from durable frames on a private copy in the inspector.
+function Get-ApplicationDigest([string[]]$Drives) {
+    $hash = [Security.Cryptography.SHA256]::Create()
+    $bytes = New-Object 'Collections.Generic.List[byte]'
+    try {
+        foreach ($i in 0,1) {
+            $dir = $Drives[$i]+":\SIMM909-$Epoch-apps"
+            $names = @('catalog.db')
+            if ($Step -eq 'final') { $names += 'catalog.db-shm','catalog.db-wal' }
+            if ($i -eq 1) { $names = @('events.ndjson','inventory.zip') }
+            if ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+                @(Get-ChildItem -Force -LiteralPath $dir).Count -ne $names.Count) { throw 'Unexpected application directory' }
+            foreach ($name in $names) {
+                $file = Get-Item -LiteralPath "$dir\$name" -Force
+                if ($file.PSIsContainer -or $file.Name -cne $name -or $file.Attributes -band [IO.FileAttributes]::ReparsePoint -or
+                    $file.Length -lt 1 -or $file.Length -gt 2MB) { throw 'Unexpected application file' }
+                if ($name -eq 'catalog.db-shm') { continue }
+                $stream = [IO.File]::Open($file.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                try { $bytes.AddRange($hash.ComputeHash($stream)) } finally { $stream.Dispose() }
+            }
+        }
+        return ,$hash.ComputeHash($bytes.ToArray())
+    } finally { $hash.Dispose() }
+}
+
 function Save-ShadowPair {
     Confirm-ClearShadows
     Confirm-DiffAreas 2
@@ -110,6 +137,7 @@ function Save-ShadowPair {
     $before = @(Get-HealthyWriters)
     $member = "\SIMM909-$Epoch\live.db"
     $original = @($letters | ForEach-Object { Get-LedgerDigest ($_+':'+$member) })
+    if ($Workload -eq 'reports') { $apps = Get-ApplicationDigest $letters }
     $script = @('SET CONTEXT PERSISTENT','SET VERBOSE ON',('SET METADATA '+$meta+'.cab'),'BEGIN BACKUP',
         'ADD VOLUME X: ALIAS DEBIT','ADD VOLUME Y: ALIAS CREDIT','CREATE',
         'EXPOSE %DEBIT% R:','EXPOSE %CREDIT% S:','END BACKUP','EXIT')
@@ -141,6 +169,15 @@ function Save-ShadowPair {
                 (Get-LedgerDigest ($letters[$i]+':'+$member)) -ne $original[$i]) { throw 'Shadow or reserved ledger changed' }
             [IO.File]::Copy($copy,$out,$false)
             if ((Get-FileHash -LiteralPath $out).Hash -ne $original[$i]) { throw 'Copy changed' }
+        }
+        if ($Workload -eq 'reports') {
+            foreach ($copy in $mounts,$letters) {
+                if ([Convert]::ToBase64String((Get-ApplicationDigest $copy)) -cne [Convert]::ToBase64String($apps)) {
+                    throw 'Application files changed across the shadow pair'
+                }
+            }
+            $file = [IO.File]::Open("$meta.apps",[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            try { $file.Write($apps,0,$apps.Length); $file.Flush($true) } finally { $file.Dispose() }
         }
         $owned | Select-Object ID,SetID,Count,VolumeName,ExposedName,NoWriters | ConvertTo-Json |
             Set-Content -LiteralPath "$meta.set"
@@ -215,6 +252,8 @@ try {
     $info.EnvironmentVariables['SIMM_SECOND_GUID'] = ([guid]$record.Targets[1].Partition).ToString('B')
     $info.EnvironmentVariables['SIMM_VOLUME_TRIAL'] = $Epoch
     $info.EnvironmentVariables['SIMM_JOINT_STEP'] = $Step
+    $info.EnvironmentVariables.Remove('SIMM_JOINT_WORKLOAD')
+    if ($Workload -eq 'reports') { $info.EnvironmentVariables['SIMM_JOINT_WORKLOAD'] = 'reports' }
     $proc = [Diagnostics.Process]::Start($info)
     $stdout = $proc.StandardOutput.ReadToEndAsync()
     $stderr = $proc.StandardError.ReadToEndAsync()

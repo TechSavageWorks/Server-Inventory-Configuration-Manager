@@ -250,17 +250,21 @@ func TestVolumePairWriter(t *testing.T) {
 		volumeLedgerDir(t, root, step == "seed")
 		f[i] = filepath.Join(root, "live.db")
 	}
+	workload := func() { sourceApps(t, f, dir, epoch, step) }
 	switch step {
 	case "seed":
 		f.create(t, epoch)
 		db := f.open(t)
 		f.transfer(t, db, epoch, dir, 1, lab.JointSeed)
+		workload()
 		f.hold(t, db, epoch, dir, "seed", lab.JointSeed)
 	case "update":
 		f.confirm(t, epoch, dir, lab.JointSeed)
 		db := f.open(t)
 		f.transfer(t, db, epoch, dir, lab.JointSeed+1, lab.JointFinal)
+		workload()
 	case "interrupt":
+		workload()
 		f.confirm(t, epoch, dir, lab.JointSeed)
 		db := f.open(t)
 		f.transfer(t, db, epoch, dir, lab.JointSeed+1, lab.JointLastCommit)
@@ -293,10 +297,13 @@ func TestVolumePairWriter(t *testing.T) {
 		f.confirm(t, epoch, dir, lab.JointLastCommit)
 		t.Log("both interrupted members recovered to commit 16 before replaying transfer 17")
 		f.transfer(t, f.open(t), epoch, dir, lab.JointLastCommit+1, lab.JointFinal)
+		workload()
 	case "final":
+		workload()
 		f.confirm(t, epoch, dir, lab.JointFinal)
 		f.hold(t, f.open(t), epoch, dir, "final", lab.JointFinal)
 	case "inspect":
+		workload()
 		seed, final := snapshotJoint(dir, "seed"), snapshotJoint(dir, "final")
 		seed.confirm(t, epoch, dir, lab.JointSeed)
 		if final.confirm(t, epoch, dir, lab.JointFinal) != f.require(t, epoch, lab.JointFinal) {

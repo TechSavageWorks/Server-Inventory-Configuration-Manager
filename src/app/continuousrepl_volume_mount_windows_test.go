@@ -105,6 +105,25 @@ func TestVolumePairLedgerMounted(t *testing.T) {
 	}
 	staged, proof := jointReference(t, epoch, true)
 	root := filepath.Join(os.TempDir(), "simm909-"+epoch+"-target")
+	switch os.Getenv("SIMM_MOUNT_SEED") {
+	case "applications":
+		if proof.Applications == "" {
+			t.Fatal("expected workload proof")
+		}
+		trialOK(t, proof.CheckReceipts(root))
+		files := mountedJointFiles(t, epoch)
+		if files.require(t, epoch, lab.JointSeed) != jointWitness(proof.Initial) {
+			t.Fatal("initial joined databases differ from source")
+		}
+		verifyJoinedCount(t, files, lab.JointSeed)
+		verifyApps(t, appDirs(t, files, true, false), epoch, lab.JointSeed, proof.Applications[:64], false)
+		trialOK(t, proof.CheckStage(staged))
+		trialOK(t, proof.CheckReceipts(root))
+		return
+	case "":
+	default:
+		t.Fatal("unknown mounted stage")
+	}
 	check := func() jointFiles {
 		t.Helper()
 		trialOK(t, proof.CheckStage(staged))
@@ -117,6 +136,10 @@ func TestVolumePairLedgerMounted(t *testing.T) {
 		return files
 	}
 	files := check()
+	dirs := appDirs(t, files, proof.Applications != "", false)
+	if proof.Applications != "" {
+		verifyApps(t, dirs, epoch, lab.JointFinal, proof.Applications[64:], true)
+	}
 	for _, bad := range []jointFiles{{files[1], files[0]}, {files[0], files[0]}, {files[1], files[1]}} {
 		if _, err := bad.check(epoch, lab.JointFinal); !errors.Is(err, errJointMismatch) {
 			t.Fatal("unexpected duplicate or reversed mounted files")

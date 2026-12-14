@@ -2,6 +2,18 @@
 
 ## Volume capture lab
 
+### Checkpoint 54. Measuring backlog and defining application recovery tests
+
+After [82d7a08](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/82d7a08a1322bbf7f69cfb4c5c52658c8e91dc2b), the [source backlog](../internal/continuousrepl/backlog.go) now reports the capture and delivery rings under one lock. It distinguishes logical payload from stored bytes and counts a record until a durable receipt releases it. It excludes seed data. A failed handoff between the two rings returns an error until the journals can be reconciled. This observation is local to the experimental source. It cannot establish that a target is ready for use.
+
+The shuffled Windows race run passed all 111 ordinary engine tests and 357 subtests without skips. Five more shuffled runs of the selected Pause, lost-reply, handoff and backlog checks passed 45 top-level cases and 50 subtests. These tests use ordinary files.
+
+The new [disposable workload profile](CONTINUOUS_REPLICATION_VOLUME_LAB.md#application-recovery-and-backlog-targets) combines the existing attached ledger databases with a WAL catalog, a synced event log and the SIMM inventory report generated from fictional data. The source deliberately exits with uncommitted pages. At each of the two held boundaries the shadow supervisor must independently verify the application files. The receiver must validate both boundaries from its own partition journals and continue only private copies.
+
+The lab budgets are 90 seconds per change stream for paced catch-up and 180 seconds per local recovery check. They apply to these small fixtures. The two deliberate lost replies on each application change stream are additional to the seed package's separate single retry. Earlier profiles retain their existing retry count. Keep the original 17 histories separate from this profile.
+
+At this checkpoint the guest cases are pending. All four original disk hashes and both VM configurations matched the earlier restoration before provisioning the new disposable disks. The host capacity check deferred the source boot. Resume only on the verified children, use the driver on the source alone and retire it before paired delivery. Keep the engine inactive, the PR in draft and the existing replication methods and Pause unchanged. Windows publication still precedes any release documentation.
+
 ### Checkpoint 53. Interrupted two-volume writers on Server 2025
 
 After [b3c6d20](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b3c6d204ed9d8cc5cc24459b6fac7628a4ef284b), two fresh [Server 2025 histories](CONTINUOUS_REPLICATION_VOLUME_LAB.md#interrupted-writers-on-fresh-server-2025-disks) passed the paired writer exit, recovery and return checks. All four source builds have now passed two exits during transfer 17. The driver ran only in the disposable source. Both guests ran the transfer and receiver replay checks after driver removal. The shipping app still excludes this engine. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49364284519) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49364284505) passed on b3c6d20. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49364284519/job/151919817604) ran all 107 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.

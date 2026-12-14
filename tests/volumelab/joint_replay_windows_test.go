@@ -7,11 +7,13 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +98,12 @@ func checkJointProof(t *testing.T, epoch string, p JointProof) {
 		}
 	}
 	bad := p
+	for _, invalid := range []string{"00", strings.Repeat("ed", 64), strings.Repeat("0", 64) + strings.Repeat("fe", 32),
+		strings.Repeat("FF", 32) + strings.Repeat("12", 32), strings.Repeat("!", 128)} {
+		bad.Applications = invalid
+		reject(bad)
+	}
+	bad = p
 	bad.Members[1] = bad.Members[0]
 	reject(bad)
 	bad = p
@@ -190,6 +198,24 @@ func TestVolumePairLedgerReopen(t *testing.T) {
 	inspected := fmt.Sprintf("%X%X%X%X", proof.Initial[0], proof.Initial[1], proof.Members[0].File, proof.Members[1].File)
 	if !bytes.Equal(marker, recorded) || string(read("inspected.bin", 256)) != inspected {
 		t.Fatal("paired witnesses changed")
+	}
+	switch os.Getenv("SIMM_JOINT_WORKLOAD") {
+	case "reports":
+		for _, name := range []string{"seed.apps", "final.apps"} {
+			pin := read(name, 32)
+			if len(pin) != 32 {
+				t.Fatal("incomplete application digest")
+			}
+			proof.Applications += hex.EncodeToString(pin)
+		}
+	case "":
+		for _, name := range []string{"seed.apps", "final.apps"} {
+			if _, err := os.Lstat(filepath.Join(root, name)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("unclaimed application digest")
+			}
+		}
+	default:
+		t.Fatal("unknown joint workload")
 	}
 	checkJointProof(t, epoch, proof)
 	encoded, err := pointBlob(proof)

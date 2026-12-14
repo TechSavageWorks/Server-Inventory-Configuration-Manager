@@ -5,6 +5,7 @@ package volumelab
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,24 +19,32 @@ import (
 // Attach neither until the complete sealed pair and both files have passed
 // independent verification. No guest scratch disk is used as a target.
 func TestVolumePairLedgerMount(t *testing.T) {
+	begin := time.Now()
 	epoch := trial(t, "SIMM909-DST")
 	if filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" ||
 		os.Getenv("SIMM_LEDGER_MOUNT") != "readonly" || os.Getenv("SIMM_JOINT_INPUTS") != "" ||
-		os.Getenv("SIMM_MOUNT_DEBIT") != "" || os.Getenv("SIMM_MOUNT_CREDIT") != "" || os.Getenv("SIMM_INSPECT_MEMBER") != "" {
+		os.Getenv("SIMM_MOUNT_DEBIT") != "" || os.Getenv("SIMM_MOUNT_CREDIT") != "" || os.Getenv("SIMM_INSPECT_MEMBER") != "" || os.Getenv("SIMM_MOUNT_SEED") != "" {
 		t.Fatal("expected disposable paired mount supervisor")
 	}
 	exe := verifiedLedgerTool(t, os.Getenv("SIMM_LEDGER_INSPECTOR"), os.Getenv("SIMM_LEDGER_HASH"))
 	proof := checkJointSeedReceipt(t, "SIMM909-DST", epoch, 2)
+	if proof.Applications != "" {
+		t.Cleanup(func() {
+			elapsed := time.Since(begin)
+			if elapsed > 180*time.Second {
+				t.Error("local recovery exceeded the 180-second lab budget")
+			}
+			t.Logf("application local recovery elapsed_ns=%d", elapsed.Nanoseconds())
+		})
+	}
 	var disks [2]string
-	var hashes [2][32]byte
 	result := reconstructJointImages(t, epoch, func(i int, s PointSeal, image []byte) {
 		if s.After != proof.Members[i].After || s.File != proof.Members[i].File {
 			t.Fatal("changed recovery point")
 		}
 		disks[i] = fixedDiskFile(t, image, s.After)
-		hashes[i] = diskFileHash(t, disks[i], s.After)
 	})
-	if hashes[0] == hashes[1] || disks[0] == disks[1] || result.proof.Pair() != proof.Pair() {
+	if disks[0] == disks[1] || result.proof.Applications != proof.Applications || result.proof.Pair() != proof.Pair() {
 		t.Fatal("unexpected disk identities")
 	}
 	check := func() {
@@ -45,7 +54,42 @@ func TestVolumePairLedgerMount(t *testing.T) {
 	}
 	check()
 	start := time.Now()
-	for _, first := range []int{0, 1} {
+	if proof.Applications != "" {
+		// Use the actual received journal prefixes, never the supervisor's
+		// transfer input or files copied from the source VSS exposure.
+		var seedDisks [2]string
+		initial := make([]byte, scratchBytes)
+		for i, s := range proof.Members {
+			_, seed := receivedFramesAt(t, filepath.Join(result.root, jointName(i)), s.Tip, 3)
+			_, err := io.ReadFull(seed, initial)
+			fail(t, err)
+			fail(t, seed.Close())
+			seedDisks[i] = fixedDiskFile(t, initial, s.Seed.Before)
+		}
+		inspectJointDisks(t, exe, seedDisks, proof, true, check)
+	}
+	inspectJointDisks(t, exe, disks, proof, false, check)
+	t.Logf("both orders verified, both detached VHD files unchanged, inspection time %s", time.Since(start))
+}
+
+func inspectJointDisks(t *testing.T, exe string, disks [2]string, proof JointProof, seed bool, check func()) {
+	t.Helper()
+	var expected, hashes [2][32]byte
+	for i, path := range disks {
+		expected[i] = proof.Members[i].After
+		if seed {
+			expected[i] = proof.Members[i].Seed.Before
+		}
+		hashes[i] = diskFileHash(t, path, expected[i])
+	}
+	if hashes[0] == hashes[1] || disks[0] == disks[1] {
+		t.Fatal("duplicate VHDs")
+	}
+	orders := []int{0, 1}
+	if seed {
+		orders = orders[:1]
+	}
+	for _, first := range orders {
 		var roots [2]string
 		inspectDisk(t, disks[first], first, func(a string) {
 			roots[first] = a
@@ -60,10 +104,18 @@ func TestVolumePairLedgerMount(t *testing.T) {
 				cmd := exec.CommandContext(ctx, exe, "-test.v", "-test.timeout=50s", "-test.run=^TestVolumePairLedgerMounted$")
 				cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 				cmd.Env = append(os.Environ(), "SIMM_MOUNT_DEBIT="+roots[0], "SIMM_MOUNT_CREDIT="+roots[1])
+				if seed {
+					cmd.Env = append(cmd.Env, "SIMM_MOUNT_SEED=applications")
+				}
 				out, err := cmd.CombinedOutput()
+				passed := bytes.Contains(out, []byte("read-only joined pair at 24")) && bytes.Contains(out, []byte("private pair advanced to 32"))
+				if seed {
+					passed = bytes.Contains(out, []byte("inventory archive verified at 8"))
+				} else if proof.Applications != "" {
+					passed = passed && bytes.Contains(out, []byte("inventory archive verified at 24")) && bytes.Contains(out, []byte("private catalog and report continued to 32"))
+				}
 				if err != nil || !bytes.Contains(out, []byte("--- PASS: TestVolumePairLedgerMounted ")) ||
-					!bytes.Contains(out, []byte("read-only joined pair at 24")) || !bytes.Contains(out, []byte("private pair advanced to 32")) ||
-					bytes.Contains(out, []byte("--- SKIP:")) {
+					!passed || bytes.Contains(out, []byte("--- SKIP:")) {
 					t.Fatalf("paired mounted inspection failed %v, %.1100s", err, out)
 				}
 				t.Logf("first mounted %s, %s", jointName(first), out)
@@ -71,11 +123,10 @@ func TestVolumePairLedgerMount(t *testing.T) {
 			})
 		})
 		for i, path := range disks {
-			if diskFileHash(t, path, proof.Members[i].After) != hashes[i] {
+			if diskFileHash(t, path, expected[i]) != hashes[i] {
 				t.Fatal("VHD or partition changed after read-only inspection")
 			}
 		}
 		check()
 	}
-	t.Logf("both orders verified, both detached VHD files unchanged, inspection time %s", time.Since(start))
 }

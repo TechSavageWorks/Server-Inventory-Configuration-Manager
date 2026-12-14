@@ -4,6 +4,7 @@ package volumelab
 
 import (
 	"bytes"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 
@@ -17,6 +18,8 @@ type JointProof struct {
 	Members [2]PointSeal
 	Initial [2][32]byte
 	Images  [2][32]byte
+	// Optional seed and final SHA-256 witnesses from the shadow pair.
+	Applications string `json:",omitempty"`
 }
 
 func (p JointProof) Pair() cr.FrozenPair {
@@ -33,6 +36,13 @@ func DecodeJointProof(epoch string, raw []byte) (JointProof, error) {
 		p.Members[0].Seed.jointCut() != p.Members[1].Seed.jointCut() ||
 		p.Members[0].File == p.Members[1].File || p.Initial[0] == p.Initial[1] || p.Images[0] == p.Images[1] {
 		return JointProof{}, cr.ErrReconcile
+	}
+	if p.Applications != "" {
+		b, err := hex.DecodeString(p.Applications)
+		if err != nil || len(b) != 64 || hex.EncodeToString(b) != p.Applications ||
+			bytes.Equal(b[:32], b[32:]) || bytes.Equal(b[:32], make([]byte, 32)) || bytes.Equal(b[32:], make([]byte, 32)) {
+			return JointProof{}, cr.ErrReconcile
+		}
 	}
 	for i, s := range p.Members {
 		b, err := pointBlob(s)

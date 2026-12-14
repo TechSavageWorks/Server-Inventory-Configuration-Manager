@@ -239,10 +239,14 @@ func receiveVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 
 func receiveVolumeHistory(t *testing.T, ctx context.Context, dir string, dst *cr.Target, id cr.Stream, count uint64, src, target netip.Addr, code string) *cr.Target {
 	t.Helper()
+	stall := receiptStall{backlogProfile: jointBacklog(t, id, count)}
 	ln, identity := labListen(t, target, code)
 	var firstProof []byte
 	repeated := false
 	after := func(p cr.Progress, proof []byte) (bool, error) {
+		if err := stall.observe(ctx, p, proof); err != nil {
+			return false, err
+		}
 		if p.Applied == 1 {
 			if len(proof) == 0 {
 				return false, errors.New("missing record proof")
@@ -263,6 +267,12 @@ func receiveVolumeHistory(t *testing.T, ctx context.Context, dir string, dst *cr
 	finish := jointReceiverStep(t, "serve")
 	trialOK(t, serveTrial(ctx, ln, src, identity, &streamTestHandler{id: id, target: dst}, after))
 	finish()
+	if stall.rate != 0 {
+		if stall.repeats != 2 || stall.outstanding != nil || stall.last != count || stall.delayed+25*time.Millisecond < stall.hold {
+			t.Fatal("incomplete delay or receipt replay")
+		}
+		t.Logf("application receiver withheld_ns=%d repeated=%d records=%d", stall.delayed.Nanoseconds(), stall.repeats, stall.last)
+	}
 	trialOK(t, dst.Close())
 	finish = jointReceiverStep(t, "reopen")
 	reopened, err := cr.OpenTarget(dir, id)
@@ -280,6 +290,7 @@ func receiveVolumeHistory(t *testing.T, ctx context.Context, dir string, dst *cr
 
 func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.Position, client *replTargetClient, ntfs bool) {
 	id := want.Stream
+	profile := jointBacklog(t, id, want.Cursor)
 	seed := streamTestRequest{Stream: id, Action: "confirm"}
 	if !ntfs {
 		var err error
@@ -296,6 +307,10 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 	trialOK(t, err)
 	if tip != want || !p.Paused || p.PauseGeneration != 1 || p.Applied != 0 {
 		t.Fatal("expected a fresh paused capture")
+	}
+	var initial cr.SourceBacklog
+	if profile.rate != 0 {
+		initial = measuredBacklog(t, q, want, want.Cursor)
 	}
 	attempted := 0
 	send := func(ctx context.Context, r cr.Record) ([]byte, error) {
@@ -319,8 +334,11 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 	trialOK(t, q.ConfirmSeed(proof))
 
 	dropped := errors.New("lab discarded the first peer receipt")
+	var first time.Duration
 	count, err := q.Drain(ctx, func(ctx context.Context, r cr.Record) ([]byte, error) {
+		start := time.Now()
 		proof, err := send(ctx, r)
+		first = time.Since(start)
 		if err != nil {
 			return nil, err
 		}
@@ -345,9 +363,19 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 	if before.Applied != 0 {
 		t.Fatal("receipt lost but sender advanced")
 	}
-	confirmed, err := reopened.Drain(ctx, send)
-	trialOK(t, err)
-	if confirmed != want.Cursor || uint64(attempted) != want.Cursor+1 {
+	var confirmed uint64
+	retries := uint64(1)
+	if profile.rate != 0 {
+		confirmed = profile.catchUp(t, ctx, reopened, dir, want, client, send, initial, first)
+		retries++
+		reopened, err = cr.OpenBufferedSource(dir, id)
+		trialOK(t, err)
+		defer reopened.Close()
+	} else {
+		confirmed, err = reopened.Drain(ctx, send)
+		trialOK(t, err)
+	}
+	if confirmed != want.Cursor || uint64(attempted) != want.Cursor+retries {
 		t.Fatalf("wrong receipt count %d/%d", confirmed, attempted)
 	}
 	trialOK(t, reopened.SetPaused(id, 3, true))
@@ -362,6 +390,9 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 	trialOK(t, err)
 	if head != want || progress.AppliedCursor != want.Cursor || !progress.Paused || progress.PauseGeneration != 3 {
 		t.Fatal("wrong final source cursor or pause state")
+	}
+	if profile.rate != 0 {
+		measuredBacklog(t, final, want, 0)
 	}
 	t.Logf("source reopened paused at %d, attempts=%d confirmed=%d chain=%x", head.Cursor, attempted, confirmed, head.Digest)
 }
