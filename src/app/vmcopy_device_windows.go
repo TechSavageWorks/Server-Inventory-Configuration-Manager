@@ -5,10 +5,30 @@ package main
 import (
 	"encoding/binary"
 	"encoding/hex"
+	"os"
 	"strings"
 
 	"golang.org/x/sys/windows"
 )
+
+// Use the same device inquiry as the receiver. The Windows installation,
+// its agent certificate and the partition table all travel with the copy.
+func (replWindowsPlatform) bootDeviceID() string {
+	numbers, err := vmVolumeDiskNumbers(os.Getenv("SystemRoot"))
+	if err != nil || len(numbers) != 1 {
+		return ""
+	}
+	handle, err := vmOpenDiskHandle(numbers[0], false)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(handle)
+	info, err := vmQueryDiskInfo(handle, numbers[0])
+	if err != nil {
+		return ""
+	}
+	return info.deviceID()
+}
 
 // Hyper-V can supply a unique SCSI device name even when the serial is
 // empty. Keep existing serial pins unchanged. A GPT or MBR identity would

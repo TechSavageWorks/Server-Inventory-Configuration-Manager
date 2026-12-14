@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -60,6 +61,75 @@ func (d *tripDisk) read(t *testing.T) rvInventory {
 	var inv rvInventory
 	returnOK(t, json.Unmarshal(bytes.TrimRight(d.data[5<<20:6<<20], "\x00"), &inv))
 	return inv
+}
+
+// A real system copy contains the agent journal at snapshot time, before
+// the source can mark the round finished. Carry that journal on the disk.
+type tripPlatform struct {
+	*returnTestPlatform
+	disk *tripDisk
+	dir  string
+}
+
+func (p *tripPlatform) bootDeviceID() string { return nativeHash(p.disk.id) }
+
+func TestGuidedReturnIdentifyBootedCopy(t *testing.T) {
+	for _, tc := range []struct {
+		name, target, pin, want string
+		marked, recover         bool
+	}{
+		{"destination", "disk-1", nativeHash("here"), replStatePaused, false, false},
+		{"original", "disk-1", nativeHash("elsewhere"), replStateIdle, false, true},
+		{"legacy", "disk-1", "", replStateIdle, false, true},
+		{"file", "disk-1.vhdx", "", replStateIdle, false, true},
+		{"live-move", "disk-1", nativeHash("here"), replStateCutDone, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			platform := &tripPlatform{&returnTestPlatform{&replFakePlatform{}}, &tripDisk{vmMemoryDevice: vmMemoryDevice{id: "here"}}, dir}
+			job := replSavedJob{
+				Spec: replJobSpec{ID: "test", StopServices: []string{"Orders"}, Disks: []replDiskMap{
+					{Target: "disk-0", TargetDevice: nativeHash("other")},
+					{Target: tc.target, TargetDevice: tc.pin},
+				}},
+				Status:   replJobStatus{State: replStateCutover, CutoverAttempt: 1, Consistent: true},
+				Recovery: &replServiceRecovery{Names: []string{"Orders"}},
+			}
+			raw, err := json.Marshal(replSaved{Jobs: []replSavedJob{job}})
+			returnOK(t, err)
+			returnOK(t, os.WriteFile(filepath.Join(dir, "jobs.json"), raw, 0600))
+			if tc.marked {
+				returnOK(t, os.WriteFile(filepath.Join(dir, "moved-server.json"), []byte(`{"jobs":["test"]}`), 0600))
+			}
+			a, err := newReplAgent(dir, platform)
+			returnOK(t, err)
+			defer a.Stop()
+			j := a.jobs["test"]
+			if j.status.State != tc.want || j.restartServices != tc.recover || j.status.CutoverAt.IsZero() == tc.marked {
+				t.Fatalf("state %s, restart services %v, cutover %v", j.status.State, j.restartServices, j.status.CutoverAt)
+			}
+			if tc.want == replStatePaused {
+				a.Tick()
+				if j.running || j.recovery != nil || j.interrupted || j.status.Consistent || j.status.Message != replOnDestination {
+					t.Fatal("an inherited snapshot was treated as a source recovery")
+				}
+			}
+		})
+	}
+}
+
+func (p *tripPlatform) OpenDisks(ctx context.Context, job string, sources []string, live bool, log func(string)) (*replOpenedDisks, error) {
+	raw, err := os.ReadFile(filepath.Join(p.dir, "jobs.json"))
+	if err != nil {
+		return nil, err
+	}
+	page := p.disk.data[6<<20 : 7<<20]
+	if len(raw) > len(page) {
+		return nil, errors.New("test journal overflow")
+	}
+	copy(page, make([]byte, len(page)))
+	copy(page, raw)
+	return p.returnTestPlatform.OpenDisks(ctx, job, sources, live, log)
 }
 
 func (d *tripDisk) commit(t *testing.T, inv rvInventory, ledger *[]recoveryWrite, id string) {
@@ -119,7 +189,7 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 	var agent *replAgent
 	var client *replAgentClient
 	var server *replAgentServer
-	var platform *returnTestPlatform
+	var platform *tripPlatform
 	var owner string
 	stop := func() {
 		if server != nil {
@@ -134,9 +204,47 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 		if server != nil {
 			t.Fatal("attempted to start a second writer")
 		}
-		platform = &returnTestPlatform{&replFakePlatform{disks: map[string][]byte{number: d.data}, serials: map[string]string{number: d.id}, snapshot: clock.Now}}
+		platform = &tripPlatform{&returnTestPlatform{&replFakePlatform{disks: map[string][]byte{number: d.data}, serials: map[string]string{number: d.id}, snapshot: clock.Now}}, d, dir}
+		file := filepath.Join(dir, "jobs.json")
+		copied := bytes.TrimRight(d.data[6<<20:7<<20], "\x00")
+		_, stat := os.Stat(file)
+		firstBoot := os.IsNotExist(stat) && len(copied) > 0
+		if firstBoot {
+			returnOK(t, os.WriteFile(file, copied, 0600))
+		}
 		agent, err = newReplAgent(dir, platform)
 		returnOK(t, err)
+		if firstBoot {
+			inherited := 0
+			for id, j := range agent.jobs {
+				if !agent.targetsBootDevice(j.spec) {
+					continue
+				}
+				inherited++
+				if j.status.State != replStatePaused || j.status.Consistent || !j.status.CutoverAt.IsZero() || j.restartServices || j.status.Message != replOnDestination {
+					t.Fatal("the copied job was treated as a source restart or completed cutover")
+				}
+				for _, action := range []string{"sync", "resume", "cutover", "shutdown"} {
+					returnRefuse(t, agent.Action(id, action))
+				}
+				later := clock.Now().Add(time.Hour)
+				returnRefuse(t, agent.Schedule(id, &later))
+				if _, err := agent.SaveJob(j.spec); err == nil || err.Error() != replOnDestination {
+					t.Fatalf("edited inherited job on the destination: %v", err)
+				}
+				self := j.spec
+				self.ID, self.ReturnID = "", ""
+				self.Disks = append([]replDiskMap(nil), j.spec.Disks...)
+				self.Disks[0].Target = " disk-0 "
+				self.Disks[0].TargetDevice = strings.ToUpper(self.Disks[0].TargetDevice)
+				if _, err := agent.SaveJob(self); err == nil || err.Error() != replOnDestination {
+					t.Fatalf("new job targeting the Windows disk: %v", err)
+				}
+			}
+			if inherited != 1 {
+				t.Fatalf("expected one inherited job targeting this machine, got %d", inherited)
+			}
+		}
 		agent.now, agent.sourcePin = clock.Now, vmNormalizeThumbprint(pin)
 		agent.shutdownDelay = 0
 		server, err = startReplAgentServer("127.0.0.1:0", agent, replAgentConfig{KeyHash: replKeyHash(key)}, cert, pin, "test")
@@ -225,6 +333,11 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 	// B assumes the same service identity on different hardware.
 	bDir := t.TempDir()
 	start(b, "4", bDir)
+	inherited := agent.Jobs()
+	if len(inherited) != 1 || inherited[0].Spec.ID != saved.Spec.ID || rvRevision(inherited[0].Spec) != rvRevision(saved.Spec) {
+		t.Fatal("lost the reviewed forward mapping at takeover")
+	}
+	saved = inherited[0]
 	list, err := client.Disks(ctx)
 	returnOK(t, err)
 	ids, err := rvCopiedIdentities(saved.Spec, replJobStatus{}, first)
