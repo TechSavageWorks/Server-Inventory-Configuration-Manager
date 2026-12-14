@@ -150,6 +150,25 @@ func TestCalculatorWindowOpensAndShowsTheSums(t *testing.T) {
 	if !pShowVisible(child(201)) {
 		t.Fatal("input did not return")
 	}
+	// Use the real controls after resizing, not merely the layout calculation.
+	pSetPos.Call(h, 0, 0, 0, 1382, 961, 0x16)
+	clientRect := user32.NewProc("GetClientRect")
+	mapPoints := user32.NewProc("MapWindowPoints")
+	var client, left, right rect
+	if ok, _, _ := clientRect.Call(h, uintptr(unsafe.Pointer(&client))); ok == 0 {
+		t.Fatal("could not measure the calculator client area")
+	}
+	for id, b := range map[int]*rect{305: &left, 306: &right} {
+		if ok, _, _ := pWinRc.Call(child(id), uintptr(unsafe.Pointer(b))); ok == 0 {
+			t.Fatalf("could not measure calculator control %d", id)
+		}
+		mapPoints.Call(0, h, uintptr(unsafe.Pointer(b)), 2)
+	}
+	if client.R < 1000 || left.L < 0 || left.L > 25 || client.R-right.R < 0 || client.R-right.R > 25 ||
+		client.B-right.B < 0 || client.B-right.B > 34 {
+		t.Fatalf("calculator did not fill its resized window: client=%+v left=%+v right=%+v", client, left, right)
+	}
+	expect(300, "646 GB")
 	user32.NewProc("PostMessageW").Call(h, 0x0010, 0, 0)
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
