@@ -1,3 +1,26 @@
+## Drive Extender and SIMM 3.5.99
+
+[Stable 3.5.99](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.99) contains 18 assets and points to [031ee9c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/031ee9ca8238086f77307b706268a27aa4c1cc8a). The downloaded files below matched their public checksums and the independently signed build outputs byte for byte. The update manifest names the SIMM executable and its SHA-256.
+
+| Windows x64 download | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [Drive Extender](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.99/Extend-Windows-Drive.exe) | 16,125,176 | `123e5d13008a7a2c4faff6629cc7ffbcaf2773e14457025527159170bdaef105` |
+| [SIMM](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.99/Server-Inventory-Configuration-Manager.exe) | 47,788,336 | `de1d917e6d5869d8515e1af94f5c2b582d26e1c19a8fe59b968ee12bbd7ebc31` |
+
+Times are UTC on December 14, 2026.
+
+| Step | Time | Evidence |
+| --- | --- | --- |
+| [Source CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49210140453) | 04:08:23–04:29:25 | 25 jobs passed on [70d4550](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/70d45509f21623f58b8e7fbd621eb917acc04b70). Windows built Drive Extender in 59 seconds. Edge and Chromium exercised both wizards. |
+| [Batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49212795385) and [publication marker](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49214619171) | 04:30:37–04:36:11 and 04:46:20–04:57:24 | Matching Windows and Linux fingerprints. The marker changed only `release/VERSION`. |
+| [Release queue and build](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49215968520/job/151406655249) | 04:58:13–05:04:02 | Runner selection began after 40 seconds. Windows started at 04:59:14. The workflow signed the embedded scripts first, signed SIMM at 05:01:49–05:01:52 and built and signed Drive Extender at 05:01:52–05:02:33. |
+| [Signed native tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49215968520/job/151408522175) and [preview](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49215968520/job/151408522189) | 05:05:42–05:07:30 | A renamed Drive Extender opened its own window, saved its own settings and closed cleanly. SIMM passed the native install, visible restart and tampered-update checks. |
+| [Publication and verification](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49215968520/job/151409808118) | 05:08:26–05:11:38 | Public at 05:09:28. The Windows verifier accepted the standalone app's identity, timestamped signature and unique hash, the SIMM updater feed and the release downloads by 05:11:34. |
+
+The [disposable NTFS check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49210140453/job/151389264462) expanded a 256 MiB volume to 512 MiB on a scratch VHDX and read back a pre-existing file. The [standalone browser test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49210140453/job/151389264437) used synthetic responses. The [guide screenshot](images/drive-extender.png) uses the same page bytes embedded in the signed app. No live Scale operation, real Windows Recovery registration or production service failover was attempted.
+
+The [published Windows upgrade](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49217656069) and [demo and tour refresh](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49217551307) run separately after verification.
+
 ## SIMM 3.5.97 published verification
 
 [Windows 3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.97) shipped December 14, 2026 at 01:37:58 UTC from [761e7927](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/761e7927052b89481360ba2e98020e6dabfe4f1e). It includes the service rehearsal and rollback changes in [3.5.96](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.96). The published upgrade test passed all 46 checks for [3.5.96](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49183275789) and again for [3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49193042776), including restoring the previous executable and preserving settings after a failed start.
