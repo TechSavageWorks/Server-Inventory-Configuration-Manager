@@ -101,6 +101,11 @@ func vrBuildStartup(spec replJobSpec, rows []replServiceInfo, mode string, secon
 		return nil, errors.New("review the service dependencies. A plan can cover up to 50 affected services")
 	}
 	names, skipped := vrServiceOrder(stops, spec.StopServices)
+	if len(names) == 0 {
+		// Preserve the explicit exclusions, but never retain authority to
+		// start a service when the pre-move inventory found none running.
+		mode = "verify"
+	}
 	if err := checkCutoverServices(append([]string(nil), names...)); err != nil {
 		return nil, err
 	}
@@ -117,7 +122,7 @@ func (p vrStartupPlan) matches(j replJobView) error {
 		return err
 	}
 	names, skipped := vrServiceOrder(st.StopReceipt.Names, j.Spec.StopServices)
-	if len(names) == 0 || len(names) != len(p.Names) || len(skipped) != len(p.Skipped) || checkCutoverServices(names) != nil {
+	if len(names) == 0 && (len(skipped) == 0 || p.Mode != "verify") || len(names) != len(p.Names) || len(skipped) != len(p.Skipped) || checkCutoverServices(names) != nil {
 		return errors.New("no matching services were stopped. Review the actual service list before starting anything")
 	}
 	for i, n := range names {

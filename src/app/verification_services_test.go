@@ -241,3 +241,45 @@ func TestVerificationHybridRequiresCompletedStopOrderAndMarker(t *testing.T) {
 		}
 	}
 }
+
+func TestVerificationAlreadyStoppedServicesRemainExcluded(t *testing.T) {
+	agent, fake, req := vrStartupFixture(t, "start")
+	j := agent.jobs[req.ID]
+	j.spec.StopServices = []string{"Spooler"}
+	j.status.StopReceipt.Names = nil
+	p, err := vrBuildStartup(j.spec, fake.rows, "start", 20, j.status.CutoverAt.Add(-time.Minute))
+	if err != nil || p.Mode != "verify" || len(p.Names) != 0 || !reflect.DeepEqual(p.Skipped, []string{"Spooler"}) {
+		t.Fatal(p, err)
+	}
+	view := agent.Jobs()[0]
+	req.Plan = *p
+	req.Review = vrStartupReview(view, *p)
+	if _, err = agent.runDestination(req); err != nil {
+		t.Fatal(err)
+	}
+	agent.wg.Wait()
+	run := agent.Jobs()[0].Status.Startup
+	if len(fake.calls) != 0 || run.State != rdyPass || len(run.Outcomes) != 1 || run.Outcomes[0].Status != rdyNA {
+		t.Fatal(run, fake.calls)
+	}
+	_, v, s, now := vrCloseFixture(t)
+	v.Job = req.ID
+	v.ServicePlan = p
+	s.Services = p.Scope
+	history := *run
+	history.Cutover = s.Cutover
+	history.Started, history.Ended = s.Cutover.Add(time.Minute), s.Cutover.Add(2*time.Minute)
+	history.Outcomes = []vrServiceOutcome{{Name: "Spooler", Status: rdyNA, At: history.Ended}}
+	v.ServiceRuns = []vrStartupRun{history}
+	if r := vrAssess(v, s, now); r.Pending != "" {
+		t.Fatal(r)
+	}
+	v.ServiceRuns[0].Outcomes = nil
+	if vrAssess(v, s, now).Pending == "" {
+		t.Fatal("missing receipt was treated as an exclusion")
+	}
+	view.Status.StopReceipt.Names = []string{"Spooler"}
+	if p.matches(view) == nil {
+		t.Fatal("changed actual service set permitted")
+	}
+}

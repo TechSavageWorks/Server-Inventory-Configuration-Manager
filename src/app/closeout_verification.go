@@ -29,7 +29,7 @@ func coReview(in coInput, cut *mhCutoverRun) coVerification {
 		c.Archived = true
 	}
 	s := c.Scope
-	if s.Phase == "moved" && (cut == nil || cut.Status != "done" || rdyZero(s.Cutover) || rdyZero(cut.StartedAt) || s.Cutover.Before(cut.StartedAt) || s.Cutover.After(cut.FinishedAt) || cut.FinishedAt.After(in.Now)) ||
+	if in.Migration.State == "rolled-back" || s.Phase == "moved" && (cut == nil || cut.Status != "done" || rdyZero(s.Cutover) || rdyZero(cut.StartedAt) || s.Cutover.Before(cut.StartedAt) || s.Cutover.After(cut.FinishedAt) || cut.FinishedAt.After(in.Now)) ||
 		s.Phase == "source" && cut != nil && cut.Status == "done" {
 		// Retain the audit trail. Do not promote the previous server's
 		// findings and business approvals into a different move.

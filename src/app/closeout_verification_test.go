@@ -104,6 +104,12 @@ func TestCloseoutRequiresExplicitCurrentAcceptance(t *testing.T) {
 	if !r.Verification.Archived || !r.Verification.Review.Accepted {
 		t.Fatal("saved move decision lost")
 	}
+	in.Migration.State = "rolled-back"
+	undone := coBuild(in)
+	if undone.Verification.Review.Accepted || undone.Verification.Access.Seconds != nil || !strings.Contains(srDocText(coClientDoc(undone)), "was rolled back") {
+		t.Fatal("rollback inherited the prior acceptance")
+	}
+	in.Migration.State = "completed"
 	changed := s
 	changed.Revision = "different"
 	in.CurrentScope = &changed

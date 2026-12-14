@@ -292,6 +292,9 @@ func coBuild(in coInput) coReport {
 	if r.Outage.Known && r.Outage.Forecast == nil {
 		r.Unverified = append(r.Unverified, "Forecast: no estimate was frozen when the cutover was approved, so the outage cannot be compared with one.")
 	}
+	if m.State == "rolled-back" {
+		r.Outcome = "rolled-back"
+	}
 	return r
 }
 
@@ -299,6 +302,8 @@ func coOutcomeText(r coReport) (string, string) {
 	switch r.Outcome {
 	case "done":
 		return "Moved", srGood
+	case "rolled-back":
+		return "Rolled back", srWarn
 	case "failed":
 		return "Not completed", srBad
 	case "running":
@@ -436,6 +441,8 @@ func coClientDoc(r coReport) srDoc {
 		lead = "The move did not complete. The old server was kept as the one in service unless your engineer told you otherwise."
 	case "running":
 		lead = "The move is still in progress."
+	case "rolled-back":
+		lead = "The move was rolled back. Verify access on the active server before resuming work."
 	}
 	sections := []srSection{{ID: "summary", Title: "Summary", Level: 1, Lead: lead, Blocks: []srBlock{}}}
 	sections = append(sections, r.Verification.summary())

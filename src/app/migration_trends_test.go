@@ -172,7 +172,7 @@ func TestMigrationTrendRTORequiresMovedOwnerWorkflows(t *testing.T) {
 	a, b := vrApp{Kind: "workflow", Target: "Billing"}, vrApp{Kind: "workflow", Target: "Reporting"}
 	v := vrRecord{RTO: 10, Apps: []vrApp{a, b}}
 	add := func(app vrApp, rev, phase, status string, n int) {
-		v.AppResults = append(v.AppResults, vrAppResult{Check: app, Revision: rev, Phase: phase, Cutover: cut, vrObservation: vrObservation{Owner: "Tester", At: cut.Add(time.Duration(n) * time.Minute), Status: status}})
+		v.AppResults = append(v.AppResults, vrAppResult{Check: app, Origin: "Application owner", Endpoint: "test-server", Revision: rev, Phase: phase, Cutover: cut, vrObservation: vrObservation{Owner: "Tester", At: cut.Add(time.Duration(n) * time.Minute), Status: status}})
 	}
 	check := func() *int64 { return trendAccessResult(v, "r", cut, now, r).Seconds }
 	add(a, "r", "rehearsal", rdyPass, 1)
@@ -187,6 +187,15 @@ func TestMigrationTrendRTORequiresMovedOwnerWorkflows(t *testing.T) {
 	add(a, "r", "moved", rdyPass, 18)
 	if got := check(); got == nil || *got != 480 {
 		t.Fatal("wrong time to first complete confirmation", got)
+	}
+	r.FinishedAt = cut.Add(4 * time.Minute)
+	r.Phases[0].StartedAt = cut.Add(time.Minute)
+	if got := check(); got == nil || *got != 360 {
+		t.Fatal("live shutdown followed the agent's final copy", got)
+	}
+	r.Phases[0].StartedAt = r.FinishedAt.Add(time.Second)
+	if check() != nil {
+		t.Fatal("shutdown outside the same move was used")
 	}
 	r.Phases = nil
 	if check() != nil {

@@ -417,7 +417,7 @@ func trendAccessResult(v vrRecord, rev string, cut, now time.Time, run *mhCutove
 	results := append([]vrAppResult(nil), v.AppResults...)
 	sort.SliceStable(results, func(i, j int) bool { return results[i].At.Before(results[j].At) })
 	for _, r := range results {
-		if _, ok := wanted[r.Check]; !ok || r.Phase != "moved" || r.Revision != rev || !r.Cutover.Equal(cut) || r.At.Before(cut) || r.At.After(now) || strings.TrimSpace(r.Owner) == "" {
+		if _, ok := wanted[r.Check]; !ok || r.Phase != "moved" || r.Revision != rev || !r.Cutover.Equal(cut) || r.At.Before(cut) || r.At.After(now) || strings.TrimSpace(r.Owner) == "" || r.Origin != "Application owner" || strings.TrimSpace(r.Endpoint) == "" {
 			continue
 		}
 		wanted[r.Check] = r.Status == rdyPass
@@ -434,11 +434,13 @@ func trendAccessResult(v vrRecord, rev string, cut, now time.Time, run *mhCutove
 		return a
 	}
 	a.Detail = "The owner confirmed access. The matching production interruption time is unavailable."
-	if run == nil || run.Status != "done" || run.StartedAt.After(cut) || run.FinishedAt.Before(cut) || run.FinishedAt.After(a.Confirmed) {
+	if run == nil || run.Status != "done" || rdyZero(run.StartedAt) || run.StartedAt.After(cut) || run.FinishedAt.Before(cut) || run.FinishedAt.After(a.Confirmed) {
 		return a
 	}
+	// A live file move can finish the agent's final copy before it
+	// shuts down the old server. Both times must belong to this run.
 	start := coPhase(run, mhPhaseTurnOffSource)
-	if start == nil || start.Status != "done" || rdyZero(start.StartedAt) || start.StartedAt.Before(run.StartedAt) || start.StartedAt.After(cut) {
+	if start == nil || start.Status != "done" || rdyZero(start.StartedAt) || start.StartedAt.Before(run.StartedAt) || start.StartedAt.After(run.FinishedAt) || !rdyZero(start.FinishedAt) && (start.FinishedAt.Before(start.StartedAt) || start.FinishedAt.After(run.FinishedAt)) {
 		return a
 	}
 	a.Started = start.StartedAt

@@ -243,11 +243,21 @@ func vrAssess(v vrRecord, s vrScope, now time.Time) vrReview {
 					break
 				}
 				o := run.Outcomes[j]
-				if strings.EqualFold(o.Name, name) && o.Status == rdyPass && !o.At.Before(run.Started) && !o.At.After(now) {
+				if strings.EqualFold(o.Name, name) && o.Status == rdyPass && !o.At.Before(run.Started) && !o.At.After(now) && (rdyZero(run.Ended) || !o.At.After(run.Ended)) {
 					review.Services++
 				}
 			}
-			complete = run.State == rdyPass && !run.Started.Before(s.Cutover) && !run.Ended.Before(run.Started) && !run.Ended.After(now) && len(p.Names) > 0 && review.Services == len(p.Names)
+			complete = run.State == rdyPass && !run.Started.Before(s.Cutover) && !run.Ended.Before(run.Started) && !run.Ended.After(now) &&
+				(len(p.Names) > 0 || len(p.Skipped) > 0 && p.Mode == "verify") && review.Services == len(p.Names) && len(run.Outcomes) == len(p.Names)+len(p.Skipped)
+			if complete {
+				for j, name := range p.Skipped {
+					skipped := run.Outcomes[len(p.Names)+j]
+					if skipped.Status != rdyNA || !strings.EqualFold(name, skipped.Name) || skipped.At.Before(run.Started) || skipped.At.After(run.Ended) {
+						complete = false
+						break
+					}
+				}
+			}
 			break
 		}
 	}

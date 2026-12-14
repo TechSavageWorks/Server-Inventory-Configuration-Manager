@@ -26828,6 +26828,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       vrPut(line,'h3','',plan.mode==='start'?'Start and verify':'Verify only');
       vrStatus(line,d.serviceCurrent?'pending':'stale',d.serviceCurrent?'Saved plan':'Review again');
       vrNote(panel,'Reviewed '+rpWhen(plan.saved)+' · Up to '+plan.timeout+' seconds per service');
+      if(!vmArr(plan.names).length){vrNote(panel,'No selected services were running at review. Verify the exclusions after cutover. No services will be started.');}
       var order=vrPut(panel,'ol','vr-guide');
       vmArr(plan.names).forEach(function(name){vrPut(order,'li','',name);});
       if(vmArr(plan.skipped).length){vrNote(panel,'Already stopped on the source · '+plan.skipped.join(', ')+'. These services will be left alone.');}
@@ -26855,7 +26856,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       }else{
         var confirm=vrPut(box,'section','vr-panel');
         vrPut(confirm,'h3','','Run on '+d.computer);
-        vrNote(confirm,'Moved server · Cut over '+rpWhen(d.cutover)+'. '+(plan.mode==='start'?'This can start the listed services. Windows verifies each one before proceeding.':'This reads service status only.'));
+        vrNote(confirm,'Moved server · Cut over '+rpWhen(d.cutover)+'. '+(plan.mode==='start'?'This can start the listed services. Windows verifies each one before proceeding.':vmArr(plan.names).length?'This reads service status only.':'Only the recorded exclusions will be checked.'));
         var check=vrCheck(confirm,'I confirmed the original server is isolated and this is the active replacement.');
         var host=vrField(confirm,'Type '+d.computer+' to confirm','',null,'Computer name');
         var run=vrBtn(vrPut(confirm,'div','vr-actions'),plan.mode==='start'?'Start and verify services':'Verify services',function(){
@@ -27206,7 +27207,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         paths.textContent='';vrNote(paths,'Technical record · '+data.record);vrNote(paths,'Client summary · '+data.summary);
       });
     });
-    vrNote(close,'The client summary shows counts and next steps. Names, checks and notes stay in the technical record. SIMM saves both reports locally as web pages, Word documents and PDFs.');
+    vrNote(close,'The client summary shows counts and next steps. Names, checks and notes stay in the technical record. Both reports are saved locally as web pages, Word documents and PDFs.');
     var paths=vrPut(close,'div','vr-paths');
   }
   function vrDraw(v){
