@@ -34,10 +34,11 @@ type coEvent struct {
 }
 
 type coOutage struct {
-	Known   bool
-	Start   time.Time
-	End     time.Time
-	Seconds int64
+	UpperBound bool
+	Known      bool
+	Start      time.Time
+	End        time.Time
+	Seconds    int64
 	// Basis says how the start and end were measured.
 	Basis string
 	// Forecast is the estimate frozen when the cutover was approved.
@@ -142,12 +143,14 @@ func coMeasureOutage(c *mhCutoverRun) coOutage {
 	off, prod := coPhase(c, mhPhaseTurnOffSource), coPhase(c, mhPhaseRebootDest)
 	o := coOutage{}
 	switch {
-	case off != nil && !rdyZero(off.StartedAt) && prod != nil && !rdyZero(prod.FinishedAt) && prod.Status == "done":
+	case c.Status == "done" && off != nil && off.Status == "done" && !rdyZero(off.StartedAt) && prod != nil && !rdyZero(prod.FinishedAt) && prod.Status == "done" &&
+		(rdyZero(c.StartedAt) || !off.StartedAt.Before(c.StartedAt)) && (rdyZero(c.FinishedAt) || !prod.FinishedAt.After(c.FinishedAt)):
 		o.Start, o.End = off.StartedAt, prod.FinishedAt
 		o.Basis = "Measured from when the console began turning the old server off to when the new server was back in production."
 	case !rdyZero(c.StartedAt) && !rdyZero(c.FinishedAt) && c.Status == "done":
 		o.Start, o.End = c.StartedAt, c.FinishedAt
-		o.Basis = "The phase times were not recorded, so this is the whole cutover: an upper bound, not the time clients were without the server."
+		o.UpperBound = true
+		o.Basis = "The shutdown and production times could not be confirmed. The whole cutover gives an upper bound for the interruption."
 	case c.Status == "running":
 		return coOutage{Basis: "The cutover is still running."}
 	default:
@@ -266,7 +269,7 @@ func coBuild(in coInput) coReport {
 			}
 			add(p.StartedAt, p.Title+" ("+p.Status+")", p.Detail, false, tone)
 		}
-		if r.Outage.Known {
+		if r.Outage.Known && !r.Outage.UpperBound {
 			add(r.Outage.Start, "Old server stopped serving", "", true, srWarn)
 			add(r.Outage.End, "New server in production", "", true, srGood)
 		}
@@ -316,6 +319,9 @@ func coOutageText(o coOutage) string {
 	if !o.Known {
 		return "Unknown"
 	}
+	if o.UpperBound {
+		return "Up to " + coDuration(o.Seconds)
+	}
 	return coDuration(o.Seconds)
 }
 
@@ -334,7 +340,7 @@ func coForecastText(o coOutage) string {
 // coVersusForecast says how the measured outage compares with the frozen
 // forecast, in words a client can read.
 func coVersusForecast(o coOutage) string {
-	if !o.Known || o.Forecast == nil || o.Forecast.Seconds <= 0 {
+	if !o.Known || o.UpperBound || o.Forecast == nil || o.Forecast.Seconds <= 0 {
 		return ""
 	}
 	f := o.Forecast
@@ -352,7 +358,7 @@ func coTechnicalDoc(r coReport) srDoc {
 	doc := srDoc{Kind: "closeout", Title: "Migration record: " + r.Name, Subtitle: "Technical closeout of " + r.Source + " to " + rdyOr(r.Target, "the new server"),
 		Generated: r.Generated, Generator: vmReportGeneratorLine}
 	doc.Facts = [][2]string{{"Source", r.Source}, {"Target", rdyOr(r.Target, "not recorded")}, {"Method", rdyOr(r.Method, "not recorded")}, {"Outcome", outcome}}
-	doc.Tiles = []srTile{{Value: outcome, Label: "Outcome", Tone: tone}, {Value: coOutageText(r.Outage), Label: "Measured outage", Tone: map[bool]string{true: "", false: srWarn}[r.Outage.Known]},
+	doc.Tiles = []srTile{{Value: outcome, Label: "Outcome", Tone: tone}, {Value: coOutageText(r.Outage), Label: "Outage", Tone: map[bool]string{true: "", false: srWarn}[r.Outage.Known]},
 		{Value: coForecastText(r.Outage), Label: "Approved forecast"}, {Value: fmt.Sprint(len(r.Exceptions)), Label: "Exceptions in force", Tone: map[bool]string{true: srWarn, false: ""}[len(r.Exceptions) > 0]}}
 	outage := [][2]string{{"Started", coWhen(r.Outage.Start)}, {"Ended", coWhen(r.Outage.End)}, {"Measured", coOutageText(r.Outage)}, {"Forecast", coForecastText(r.Outage)}, {"How it was measured", r.Outage.Basis}}
 	if v := coVersusForecast(r.Outage); v != "" {
@@ -425,20 +431,22 @@ func coTechnicalDoc(r coReport) srDoc {
 func coClientDoc(r coReport) srDoc {
 	outcome, tone := coOutcomeText(r)
 	doc := srDoc{Kind: "closeout-client", Title: "Server move summary", Subtitle: "What happened and when", Generated: r.Generated, Generator: vmReportGeneratorLine}
-	doc.Facts = [][2]string{{"Move", outcome}, {"Business acceptance", r.Verification.business()}, {"Finished", coWhen(r.OutcomeAt)}}
+	doc.Facts = [][2]string{{"Status", outcome}, {"Business acceptance", r.Verification.business()}, {"Finished", coWhen(r.OutcomeAt)}}
 	doc.Tiles = []srTile{{Value: outcome, Label: "Outcome", Tone: tone}, {Value: coOutageText(r.Outage), Label: "Time the server was unavailable"}, {Value: coForecastText(r.Outage), Label: "Planned"}}
 	lead := "The server was not moved."
 	switch r.Outcome {
 	case "done":
 		lead = "The server was moved."
-		if r.Outage.Known {
+		if r.Outage.UpperBound {
+			lead = "The move took " + coDuration(r.Outage.Seconds) + ". The exact interruption was not recorded and may have been shorter."
+		} else if r.Outage.Known {
 			lead = "The server was moved. It was unavailable for " + coDuration(r.Outage.Seconds) + ", from " + coWhen(r.Outage.Start) + " to " + coWhen(r.Outage.End) + "."
 			if v := coVersusForecast(r.Outage); v != "" {
 				lead += " " + v
 			}
 		}
 	case "failed":
-		lead = "The move did not complete. The old server was kept as the one in service unless your engineer told you otherwise."
+		lead = "The move did not complete. Confirm which server is active with your engineer."
 	case "running":
 		lead = "The move is still in progress."
 	case "rolled-back":

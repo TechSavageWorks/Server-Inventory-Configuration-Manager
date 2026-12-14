@@ -45,6 +45,15 @@ func TestCloseoutReportsShareOutcomesAndProtectClientCopy(t *testing.T) {
 		t.Fatal(r.Verification)
 	}
 	tech, client := coTechnicalDoc(r), coClientDoc(r)
+	clientText := srDocText(client)
+	if !r.Outage.UpperBound || !strings.Contains(clientText, "exact interruption was not recorded") || strings.Contains(clientText, "New server in production") || strings.Contains(clientText, "unavailable for") {
+		t.Fatal("missing phase times became a measured outage")
+	}
+	partial, _ := coFixture()
+	partial.Cutovers[0].Status = "failed"
+	if coMeasureOutage(&partial.Cutovers[0]).Known {
+		t.Fatal("partial cutover reported as a measured outage")
+	}
 	for _, doc := range []srDoc{tech, client} {
 		body := srDocText(doc)
 		for _, want := range []string{"Resolved: 1", "Accepted exceptions: 1", "Outstanding findings: 1", "Business acceptance: Awaiting a decision", "Time to confirmation: 21 min", "Verify access with the affected users."} {
