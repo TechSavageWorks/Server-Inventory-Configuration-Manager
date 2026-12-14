@@ -140,9 +140,9 @@ function normal(m) {
       {target:'Recovery point ready',point:m.point},fault('point','No complete recovery point',
         'One volume has no matching complete recovery point. Starting a mixed copy is unsafe.',
         'Locate and verify an earlier complete copy of the entire server.'));
-    put('isolate',m.production?'Confirm production startup':m.automatic?'Trigger automatic failover':'Approve one-click failover',
-      'The original is down and isolated in this exercise. The receiver uses the last complete copy. It sends no shutdown or final-copy command to the source.',3,
-      {source:'Offline',owner:'none'},null,m.automatic?null:m.production?'Start production VM':'Fail over now');
+    put('isolate',m.production?'Confirm production startup':'Confirm isolation and approve failover',
+      'Check independently that the original cannot accept writes. Only then can you approve starting the last complete copy on the receiver.',3,
+      {source:'Offline',owner:'none'},null,m.production?'Start production VM':'Fail over now');
   } else if(f==='rehearsal') {
     put('copy','Pause replication',m.copy,3,{point:m.point,target:'Unchanged'});
     put('stop','Stop selected services','Stop active dependents first and record their previous states. Leave already stopped services alone.',9,
@@ -432,7 +432,7 @@ function create(id,scenario){
       {owner:'none',source:'Offline',point:'4 min old',target:'Prepared'});
   }
   // Always stop at the operator's first disruptive action, even on auto-play.
-  // Monitored failover has a separate decision (or an automatic policy).
+  // Monitored failover has its own decision, including saved automatic settings.
   if(m.family!=='monitor'&&m.family!=='permanent'&&!m.native){
     var decision=forward.find(function(p){return ['stop','off','freeze','roles','test','publish','isolate'].includes(p.id)||m.image&&p.id==='copy';});
     if(decision)decision.gate=m.family==='test'?'Start test':m.family==='rehearsal'?'Rehearse recovery':

@@ -18,6 +18,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Replicate whole servers](#replicate-whole-servers-1)
 - [All jobs and servers](#all-jobs-and-servers)
 - [Migration history and cutover time estimates](#migration-history-and-cutover-time-estimates)
+- [Practice a cutover, failover or rollback](#practice-cutover-failover-and-rollback-in-the-browser)
 - [Roll back a cutover](#roll-back-a-cutover)
 - [Alerts by e-mail, Teams, Slack or webhook](#alerts-by-e-mail-teams-slack-or-webhook)
 - [Backups and identity after a cutover](#backups-and-identity-after-a-cutover)
@@ -851,27 +852,44 @@ The report shows the total time copying, the time spent on all drives, the numbe
 
 ## Practice cutover, failover and rollback in the browser
 
-[Open the simulator](https://migrationmanager.techsavage3d.com/demo/?example=cutover) or select **Simulator** in the demo banner. Choose a mode and a scenario. **Next step** advances once. **Run simulation** stops at decisions and failures. Select any step to inspect it without advancing. The source, target and recovery point show what changed. In **Event log**, choose **Copy log** to save the simulated times, outcomes and server states.
+[Start with order #102](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-journal&exercise=back). The customer placed an order on FILE-NEW after the switch. FILE-SRV02 still holds the previous copy. You need to return to FILE-SRV02 without losing the order.
 
-| Practice | What to watch |
+1. Choose **Try client**. Check which server answers and confirm that order #102 is present. Close the result.
+2. Choose **Roll back the move → What if I skip this? → Try return**. The preview shows that a customer would see #101 and miss #102. The replacement still has both orders.
+3. Close the preview. Choose **Go back and protect the order → Save sample order separately**. Select **I saved the new data separately** and switch the replacement back.
+4. Check that FILE-NEW is isolated before turning on FILE-SRV02. Choose **Restore sample order #102** before restoring services. Select the original server and verify the return.
+5. Use **Try client** again. This time FILE-SRV02 should answer and find #102. **Practice history** shows the choices you made.
+
+### Use a saved job in Windows
+
+Open a supported job in **Replicate servers**, **Move VMs**, **Migration plans**, folder replication, SQL migration or domain controller migration. Choose **Practice migration** in the job’s actions. The exercise takes a local copy of selected settings visible at that moment. **Saved settings** shows what it used. A partial job snapshot identifies missing details. Reopen practice to see changes to the saved job.
+
+The practice controls affect only the exercise. Existing schedules and live transfers keep running. Closing the window discards the exercise and its history. Real readiness, recovery points and test records stay unchanged. Use a separate isolated recovery test to check whether your actual server boots and its applications work.
+
+### Try a different move
+
+Open **New migration → Practice with an example** in Windows or [choose an example in the browser](https://migrationmanager.techsavage3d.com/demo/?example=cutover). Select a sample job, choose an exercise and use **What should happen?** to add a failure. Choose **Start practice**. The blue button suggests an action. **Undo last action** lets you try a different choice.
+
+| Exercise | Try this |
 | --- | --- |
-| [Windows final drive copy fails](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-files&scenario=final) | Approve the simulated cutover. The source recovers before shutdown. Choose **Fix and retry** to compare the existing stage again, or **Recover source** to check the original. |
-| [Live changes and locked files](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-journal&scenario=vss) | The quick pass copies two documents. The recovery point waits for the scheduled pass to read the locked database. |
-| [Stop and restart services](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=service-recovery) | Rehearse a failed final copy. Check the original services and the paused file job. Clients stay on the source. |
-| [Storage Replica return interrupted](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-storage&scenario=remount) | Review both original mounts before releasing the paired job. Resuming starts a fresh comparison of the data drive. |
-| [SQL Server setup reply lost](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-sql&scenario=reply) | Check the existing operation before taking another action. The primary keeps serving clients. Finishing monitoring leaves the secondary in the availability group. |
-| [Exchange status unavailable](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-exchange&scenario=validation) | Keep the file job paused until the provider confirms the passive copy. Handoff leaves that copy in Exchange. |
-| [Automatic failover loses the witness](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=automatic&scenario=witness) | A network problem can look like a source outage. The standby waits for another check. |
-| [New data after takeover](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=one-click&scenario=writes) | After failover, start the return. Save the new record, isolate the replacement and reconcile the record before restoring access. |
-| [A rollback stops](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=vmware&scenario=rollback) | Complete the move and choose **Roll back**. A failed isolation check keeps the original offline until you resolve it. |
-| [A test VM will not clean up](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=test-hyperv&scenario=cleanup) | Choose **End test**. The production guest remains online while you resolve the test disk hold. |
-| [A permanent move fails in Windows Recovery](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-permanent&scenario=offlineCopy) | Both sides show WEB01. The server falls back to its VHDX. **Undo preparation** restores the data VHDX and leaves the formatted physical disk intact. After physical startup a return needs manual recovery. |
+| [Physical server to Hyper-V](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=p2v) | Choose a replication method and destination disks. Copy a change and follow a client through the switch. |
+| [Live files and locked files](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-journal&exercise=sync) | Place order #102 in the locked database. Try a quick copy and inspect the replacement. Run a scheduled pass and compare again. |
+| [Failed final Windows copy](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-files&scenario=final) | Check which server can serve clients. Choose **Resolve the copy error** to compare the existing copy again or **Verify restored source** to stay on the original. |
+| [Stop and restart services](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=service-recovery) | Rehearse recovery after a failed final copy. Check the original services and the paused file job. |
+| [An outage and a lost witness](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=automatic&scenario=witness) | Restore the witness connection. Check which recovery point is complete. Verify isolation and approve the takeover even with a saved automatic preference. |
+| [Background alerts](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=background-alerts) | Check how the Target Service records the incident while the replacement stays idle. |
+| [Return from disaster recovery](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=failback) | Reverse the copy direction, preserve newer writes and check that the original has the last order after failback. |
+| [A rollback stalls](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=vmware&scenario=rollback) | A failed isolation check keeps the original offline. Resolve the conflict before retrying. |
+| [A test VM cannot be removed](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=test-hyperv&scenario=cleanup) | Choose **End test** and resolve the cleanup problem. Check that the production guest stayed online. |
+| [Storage Replica handoff](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-storage&scenario=remount) | Review the original mount before releasing the paired job. |
+| [Lost SQL Server setup reply](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-sql&scenario=reply) | Check the existing operation before taking another action. |
+| [Exchange status unavailable](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-exchange&scenario=validation) | Check who holds the copy while the file job is paused. |
+
+In the browser, **Find example** searches the fictional jobs. **Copy link** shares the starting example without your progress. **Demo tool** opens the related tool in a separate fictional console. The write-level example is a concept illustration only.
 
 Try [Make it permanent in the demo console](https://migrationmanager.techsavage3d.com/demo/?example=permanent&scenario=offlineCopy). Choose disk 2 on WEB01 and prepare the move. The first simulated restart fails. Undo the preparation, then try again with disk 3. After the physical boot you can review the old copies before deciding whether to remove them.
 
 To try a lost reply in the [SQL Server demo console](https://migrationmanager.techsavage3d.com/demo/?example=native-replication&mode=native-sql&scenario=reply), choose **Native replication**, pause the fictional job, select SQL Server, and enter **FinanceAG** and **Finance**. After setup, choose **Check again** to find the operation, then **Refresh**. Review the handoff before ending monitoring. Clients keep using DB01 throughout.
-
-**Copy link** shares the starting scenario. **Reset** clears that run. The simulator includes manual steps the operator performs outside SIMM. A successful exercise is training only. Check your actual backups, service plan, network mappings and recovery point separately.
 
 To practice using the console controls directly, open the [Windows cutover](https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover), [folder failover](https://migrationmanager.techsavage3d.com/demo/?example=folder-failover), [test VM](https://migrationmanager.techsavage3d.com/demo/?example=test-copy) or [one-click outage](https://migrationmanager.techsavage3d.com/demo/?example=outage&mode=one-click) example. Each opens a fresh fictional job. Try a [failed final drive pass](https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover&scenario=final) or [folder address conflict](https://migrationmanager.techsavage3d.com/demo/?example=folder-failover&scenario=network) to see the recovery messages in the console. [See the annotated walkthrough](https://migrationmanager.techsavage3d.com/tour/#simulator).
 

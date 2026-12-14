@@ -1106,75 +1106,124 @@ window.TOUR_STEPS = [
  {
   "id": "simulator",
   "group": "Move servers and data",
-  "title": "Practice cutover and recovery",
-  "where": "Cutover & failover simulator",
-  "runs": "your computer (browser demo)",
-  "lede": "Try a migration before you run one. Pick a mode, introduce a failure and watch which server can serve clients as you recover.",
+  "title": "Can you roll back without losing an order?",
+  "where": "Practice migration → A customer just placed order #102",
+  "runs": "your computer, in the browser or the Windows console",
+  "lede": "A customer placed order #102 after the switch. Return to the original server and prove the customer can still find the order. You can try the wrong choice first.",
   "shots": [
    {
     "name": "simulator",
-    "label": "Choose a scenario",
-    "screen": "Cutover & failover simulator",
+    "label": "See which copy is current",
+    "screen": "Practice migration → A customer just placed order #102",
     "pins": [
      [
-      "#ps-search",
-      "Find a mode",
-      "Search for a platform or task. Try Windows files, automatic failover or a SQL test restore."
+      "practice >> [data-action=\"read-original\"]",
+      "Check the original",
+      "FILE-SRV02 has order #101. The server is isolated, so it cannot take new orders."
      ],
      [
-      "#ps-scenario",
-      "Choose what happens",
-      "Each mode offers its own failures. New data after takeover adds a write on the replacement that you must account for before returning."
+      "practice >> [data-action=\"read-copy\"]",
+      "Compare the replacement",
+      "FILE-NEW has #101 and #102. Only this server has the new order."
      ],
      [
-      "#ps-step",
-      "Advance one step",
-      "Use Next step to see the source, target and recovery point change. Select a step in the list to read about it without advancing."
+      "practice >> [data-action=\"try-client\"]",
+      "Look it up as a customer",
+      "Choose Try client. Confirm that #102 is visible on FILE-NEW, then close the result."
      ],
      [
-      "#ps-run",
-      "Run until a decision",
-      "Run simulation moves through the steps and pauses at failures and decisions that require your approval."
+      "practice >> [data-action=\"return\"]",
+      "Start a rollback",
+      "Choose Roll back the move and then What if I skip this? The preview lets you see the effect of leaving a write behind."
+     ]
+    ]
+   },
+   {
+    "name": "simulator-missing",
+    "label": "See the risk",
+    "screen": "Practice migration → Client preview · Early rollback",
+    "pins": [
+     [
+      "practice >> #detail .line:first-child b",
+      "Check the endpoint",
+      "Try return previews a request to FILE-SRV02. The original still has only the earlier order."
+     ],
+     [
+      "practice >> #query",
+      "Look up order #102",
+      "Switch between #101 and #102 to see why a successful connection alone is insufficient."
+     ],
+     [
+      "practice >> #queryResult strong",
+      "Find the missing change",
+      "The customer would lose sight of the order. The replacement still holds it."
+     ],
+     [
+      "practice >> #dismiss",
+      "Make a different choice",
+      "Close the preview. Go back and protect the order. Save the change, isolate FILE-NEW, restore FILE-SRV02 and apply the saved write."
+     ]
+    ]
+   },
+   {
+    "name": "simulator-restored",
+    "label": "Verify the return",
+    "screen": "Practice migration → Order desk · Client request",
+    "pins": [
+     [
+      "practice >> #detail .line:first-child b",
+      "Confirm the original serves clients",
+      "After restoring the order, connect the client to FILE-SRV02 and run Try client again."
+     ],
+     [
+      "practice >> #queryResult strong",
+      "Verify the saved order",
+      "The customer can find #102 on FILE-SRV02. This checks both the route and the data."
+     ],
+     [
+      "#practiceFind",
+      "Try another situation",
+      "Close the client view, then choose Find example. Try moving a physical server to Hyper-V or recovering a failed final copy."
      ]
     ]
    },
    {
     "name": "simulator-recovery",
-    "label": "Recover a failed copy",
-    "screen": "Cutover & failover simulator",
+    "label": "Recover a failed final copy",
+    "screen": "Practice migration → Final copy fails",
     "pins": [
      [
-      "#ps-notes .ps-error",
-      "Find the stopping point",
-      "The last Windows drive pass failed before shutdown. The source services recovered and the previous stage remains available."
+      "practice >> #desk .note.red",
+      "Check what failed",
+      "The final copy failed before the switch. FILE-SRV02 is still responsible for clients."
      ],
      [
-      "#ps-return",
-      "Choose recovery",
-      "Recover source walks you through checking the original. After takeover, a rollback first isolates the replacement."
+      "practice >> #replacement",
+      "Check the saved copy",
+      "The replacement holds the last good copy. It has not taken over."
      ],
      [
-      "#ps-run",
-      "Try again",
-      "Fix and retry simulates a repair and starts a fresh readiness check. It cannot jump directly to the swap."
+      "practice >> [data-action=\"recover\"]",
+      "Stay on the original",
+      "Verify that the original services recovered. The exercise leaves the job paused."
      ],
      [
-      "#ps-log",
-      "Review the sequence",
-      "The event log records failures, corrections and recovery steps in simulated time."
+      "practice >> [data-action=\"correct\"]",
+      "Repair and retry",
+      "Resume and compare the staged files before approving another attempt."
      ]
     ]
    }
   ],
   "say": [
-   "Compare a planned final copy with an outage that leaves only the last complete recovery point.",
-   "Use Copy link to share the same exercise. Each person starts with a fresh run."
+   "Use Try client at each decision to see which server answers and which orders it holds.",
+   "Find example also offers replication, failover, physical-to-virtual migration and failback."
   ],
   "guard": [
-   "The simulator uses fictional machines in the current browser tab. It cannot change a real job, stop a service or switch clients."
+   "The browser uses fictional machines. In Windows, Practice migration reads a copy of selected job settings. Live jobs keep running."
   ],
   "limits": [
-   "Elapsed times and results are illustrative. A run does not qualify a real server for cutover. Some exercises include operator actions outside SIMM."
+   "Practice cannot verify that a real guest will boot, measure downtime or qualify a server for cutover."
   ]
  },
  {

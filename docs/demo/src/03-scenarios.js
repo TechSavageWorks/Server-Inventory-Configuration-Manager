@@ -154,11 +154,11 @@ function monitor(id,name,automatic,live){
     'The source stops responding. Count missed heartbeats and check whether the receiver is still getting data.',
     live?'Use the complete boot VHDX and last complete file passes on D: and E:. Restart into the replacement on this Windows target.':
     'Build and start the replacement VM from the newest complete recovery point on HV01.',
-    live?files:client,{channel:automatic?'Automatic':'One click',automatic:automatic,live:live,point:'4 min old'});
+    live?files:client,{channel:automatic?'Saved preference · Approval required':'Operator approval',automatic:automatic,live:live,point:'4 min old'});
 }
-monitor('automatic','Automatic VM failover',true,false);
+monitor('automatic','VM failover · saved automatic preference',true,false);
 monitor('one-click','One-click VM failover',false,false);
-monitor('automatic-windows','Automatic Windows failover',true,true);
+monitor('automatic-windows','Windows failover · saved automatic preference',true,true);
 monitor('one-click-windows','One-click Windows failover',false,true);
 add(dr,'replicate','monitor','alert-only','Alert only','SQL01','HV01',
   'The monitor runs while the console is open. It can report an outage but cannot start a replacement in this mode.',

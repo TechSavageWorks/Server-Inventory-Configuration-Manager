@@ -1,4 +1,7 @@
+<!doctype html>
+<html lang="en">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SIMM Feature Tour</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap">
@@ -24,7 +27,7 @@
   --ok:#5cc58c; --ok-soft:#15291f; --warn:#e3a94a; --warn-soft:#2c2213; --bad:#f08a80; --bad-soft:#321a19;
   --pin:#f07a4a; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.3); color-scheme:dark}
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.55}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.55}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--panel)}
 a{color:var(--accent)}
 button{font:inherit;color:inherit}
@@ -152,8 +155,8 @@ td b{font-weight:600}
   </main>
 </div>
 
-<script src="steps.js"></script>
-<script src="shots.js"></script>
+<script src="steps.js?guided"></script>
+<script src="shots.js?guided"></script>
 <script>
 (function(){
 'use strict';
@@ -233,12 +236,13 @@ function render(){
   if(c.render){chap.innerHTML=c.render();return after();}
   var h='<div class="eyebrow">'+esc(c.group)+(c.where?' · '+esc(c.where):'')+'</div><h2>'+esc(c.title)+'</h2><p class="lede">'+esc(c.lede)+'</p>';
   h+='<div class="runs">'+(c.runs?'<span class="tag"><b>Runs on</b> '+esc(c.runs)+'</span>':'');
-  if(c.id==='simulator')h+='<a class="tag try-calculator" href="../demo/?example=cutover">Open the simulator ↗</a>';
+  if(c.id==='simulator')h+='<a class="tag try-calculator" href="../demo/?example=cutover&amp;mode=windows-journal&amp;exercise=back">Try this rollback ↗</a><a class="tag try-calculator" href="../demo/?example=cutover&amp;mode=windows-files&amp;scenario=final">Recover a failed copy ↗</a>';
   if(c.id==='disk-calculator')h+='<a class="tag try-calculator" href="../demo/?example=disk-calculator">Try the calculator ↗</a>';
   h+='</div>';
   if(c.id==='safety'){chap.innerHTML=h+illustration('safety');return after();}
   var shots=c.shots||[],s=shots[Math.min(altIdx,Math.max(shots.length-1,0))],pins=s?(s.pins||[]):[];
-  var at=s&&SHOTS.shots[s.name]?SHOTS.shots[s.name].pins:[];
+  var record=s&&SHOTS.shots[s.name],at=record?record.pins:[];
+  var imageQuery=record&&record.sha256?'?v='+encodeURIComponent(record.sha256.slice(0,12)):'';
   var side='';
   if(pins.length){side='<div class="notes" id="notes">'+pins.map(function(p,i){return '<button type="button" class="note" data-pin="'+i+'" aria-pressed="false"><span class="k">'+(i+1)+'</span><span><b>'+esc(p[1])+'</b><span>'+esc(p[2])+'</span></span></button>';}).join('')+'</div>';}
   if(c.points){side=(side?side.replace(/<\/div>$/,''):'<div class="notes">')+c.points.map(function(p,i){return '<div class="note" style="cursor:default"><span class="k" style="background:var(--accent)">'+(i+1)+'</span><span><b>'+esc(p[0])+'</b><span>'+esc(p[1])+'</span></span></div>';}).join('')+'</div>';}
@@ -246,7 +250,7 @@ function render(){
   if(s){
     main='<div class="shot"><div class="shotbar"><span class="dots"><i></i><i></i><i></i></span><span class="what">'+esc(s.screen||c.where||'')+'</span>'+
       (shots.length>1?'<span class="alts" role="group" aria-label="Screens">'+shots.map(function(x,i){return '<button type="button" data-alt="'+i+'" aria-pressed="'+(i===altIdx)+'">'+esc(x.label)+'</button>';}).join('')+'</span>':'')+
-      '</div><div class="frame"><img src="'+IMG+s.name+'.png" alt="'+esc(c.title+': '+s.label)+'" loading="eager">'+
+      '</div><div class="frame"><img src="'+IMG+s.name+'.png'+imageQuery+'" alt="'+esc(c.title+': '+s.label)+'" loading="eager">'+
       pins.map(function(p,i){var q=at[i];return q?'<button type="button" class="pin" data-pin="'+i+'" aria-pressed="false" style="left:'+q[0]+'%;top:'+q[1]+'%" aria-label="'+esc(p[1])+'">'+(i+1)+'</button>':'';}).join('')+
       '</div></div>';
   }
@@ -293,3 +297,4 @@ window.addEventListener('hashchange',function(){var h=location.hash.slice(1);if(
 fromHash();
 })();
 </script>
+</html>

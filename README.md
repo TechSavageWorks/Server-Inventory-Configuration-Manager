@@ -19,7 +19,7 @@
   &nbsp;
   <a href="https://migrationmanager.techsavage3d.com/tour/"><img src="https://img.shields.io/badge/Take%20the%20feature%20tour-every%20tool%2C%20step%20by%20step-0f766e?style=for-the-badge" alt="Take the feature tour" height="40"></a>
   <br>
-  <a href="https://migrationmanager.techsavage3d.com/demo/?example=cutover"><b>Practice cutover, failover and rollback</b></a> · <a href="https://migrationmanager.techsavage3d.com/tour/#simulator">See a failed copy</a><br>
+  <a href="https://migrationmanager.techsavage3d.com/demo/?example=cutover&amp;mode=windows-journal&amp;exercise=back"><b>Try a rollback without losing order #102</b></a> · <a href="https://migrationmanager.techsavage3d.com/demo/?example=cutover&amp;mode=p2v">Move a physical server to a VM</a> · <a href="https://migrationmanager.techsavage3d.com/tour/#simulator">See the walkthrough</a><br>
   <sub>No install needed. The demo runs the real interface on fictional data, and nothing touches a real server.</sub>
 </p>
 
@@ -34,6 +34,8 @@
 ## Features
 
 Server Inventory and Migration Manager is for administrators who document Windows servers and move them, or whole VMware and Hyper-V estates, to new hardware or a new platform. Every feature, screenshot and tool walkthrough is in the **[user guide](docs/USER_GUIDE.md)**.
+
+**Practice a move.** Select a supported job and choose **Tasks → Practice migration** to rehearse on a copy of its displayed settings. Use **Try client** to see which server answers and whether the latest order made it across. Your real job keeps running. You can also choose **New migration → Practice with an example** or [explore 72 fictional jobs in the browser](https://migrationmanager.techsavage3d.com/demo/?example=cutover).
 
 <table>
   <tr>
