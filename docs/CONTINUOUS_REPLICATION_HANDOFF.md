@@ -2,6 +2,28 @@
 
 ## Volume capture lab
 
+After [ab4884c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ab4884cbf751d7ec20bcb6ef60ff99530f625b88), the [file replay diagnostic](CONTINUOUS_REPLICATION_VOLUME_LAB.md#accounting-for-intermediate-file-states) accounted for both disputed observations while retaining the existing checks.
+
+### File states outside clean flushes
+
+The [mixed replay check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#accounting-for-intermediate-file-states) retains the original independent ordered scan and all final hash checks. A second reader follows just the writer file after every overlapping fragment. Its bytes must match the original partition replay at every clean flush. Disputed markers and matches found only between flushes remain diagnostic.
+
+| Driver | Final cursor | Disputed flushes / all | Clean file states | Outside clean flushes |
+| --- | ---: | ---: | ---: | --- |
+| 023 | 335 | 0 / 122 | 108 | None |
+| 023 | 337 | 2 / 122 | 107 | Step 102 at disputed record 283 |
+| 023 paired | 342 | 1 / 124 | 108 | None |
+| 024 | 336 | 3 / 121 | 107 | Step 27 at disputed record 77 |
+| 024 | 341 | 2 / 123 | 108 | None |
+
+All five final 224 MiB images matched the original independent locked hashes. None of these runs had steps seen only between flushes or absent from the admitted stream. The two 107 totals stand. An in-flight write overlapped each disputed flush. Matching bytes in the admitted order cannot establish the completion order or the durability of those intermediate versions.
+
+TestPointObservation passed three times in the driver-free guest. The controls include edge and spanning writes, adjacent nonintersecting ranges, duplicate observations, a step seen first under dispute and later at a clean flush, missing and data-only steps, file divergence and a regression. No capture policy or production code changed.
+
+The later independent cold check included all 14 mixed streams, including ten offline captures. Across 4,734 ordered records it found 1,507 of 1,512 expected file states at clean flushes. The only other five were at disputed records. They include the two in the table and three earlier results. Step 44 appeared at 128 of 334 on a paired stream. Steps 61 and 54 appeared at 170 of 336 and 150 of 333 on two offline streams. None appeared only after a data record or remained absent. All 26 disputed markers stayed excluded.
+
+Next, verify the associated delivery and refusal states on the isolated source. Confirm original disk hashes before removing temporary disks.
+
 After [a9e9b49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a9e9b49676c438500f25116e15cf6bb517b5c226), the [independent NTFS check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#independent-ntfs-and-sqlite-recovery) used only new temporary files inside the driver-free guest.
 
 ### Verifying recovery by NTFS name

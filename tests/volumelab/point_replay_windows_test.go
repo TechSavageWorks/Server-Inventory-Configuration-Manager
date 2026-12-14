@@ -144,8 +144,8 @@ func TestStoredPoint(t *testing.T) {
 	}
 }
 
-// Use an ordinary temporary file on the driver-free guest. Never mount
-// the image, consult the source volume or use a supplied final file.
+// Mixed file replay uses an ordinary temporary file on the driver-free
+// guest. Only the separate ledger trial supports read-only inspection.
 func replayPoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader) {
 	t.Helper()
 	if s.Seed.ledger() {
@@ -177,6 +177,7 @@ func replayPoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader)
 		t.Fatal("wrong initial file")
 	}
 	want, _ := witness(initial, "mixed")
+	survey := newPointSurvey(t, int64(s.Seed.Offset), initial, want)
 	seen := 0
 	last := -1
 	for _, r := range records {
@@ -185,14 +186,17 @@ func replayPoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader)
 		if at != scratchBytes {
 			_, err = f.WriteAt(data, at)
 			fail(t, err)
+			survey.write(r.Sequence, at, data)
 			continue
 		}
 		if binary.BigEndian.Uint64(data)&untrustedFlush != 0 {
+			survey.dispute(r.Sequence)
 			continue
 		}
 		fail(t, f.Sync())
 		_, err = f.ReadAt(file, int64(s.Seed.Offset))
 		fail(t, err)
+		fail(t, survey.observe(r.Sequence, file))
 		for i, w := range want {
 			if bytes.Equal(file, w) {
 				if i < last {
@@ -218,5 +222,10 @@ func replayPoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader)
 	if size != scratchBytes || !bytes.Equal(h.Sum(nil), s.After[:]) || last != len(want)-1 || !bytes.Equal(file, want[last]) || sha256.Sum256(file) != s.File {
 		t.Fatal("point reconstruction, reopened file or independent writer differed")
 	}
+	disputed, dataOnly, missing := survey.gaps()
+	if survey.clean != seen || survey.last != last+1 || seen+len(disputed)+len(dataOnly)+len(missing) != len(want) {
+		t.Fatal("file observation counts disagree")
+	}
+	t.Logf("outside clean flushes (step@record): disputed %v, data only %v, absent %v", disputed, dataOnly, missing)
 	t.Logf("cursor %d, %d/%d ordered file states, %d uncertain of %d flushes, partition SHA256=%x", s.Tip.Cursor, seen, len(want), s.Uncertain, s.Flushes, s.After)
 }

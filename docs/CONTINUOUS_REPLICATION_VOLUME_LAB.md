@@ -313,6 +313,14 @@ Run only in SIMM909-DST with its original test target journal, paused receipt, f
 4. Copy only those named application files into a new temporary folder on the disposable receiver OS disk. Execute the deterministic transfer 65 with the same journal policy, reject an attempted duplicate and roll it back. Close and reopen the private database. Require its SHA256 to match the separately logged source commit at 65. Recheck the read-only original at 64. Never continue the mounted image itself.
 5. Detach the VHD and close its handle even on failure. Require the partition hash and the complete temporary VHD hash to be unchanged. Confirm the original two guest disks remain, with the second still RAW. Retain the original journals and replay checks after an independent guest restart with the source off. This test has no restore, boot or promotion authority.
 
+## Accounting for intermediate file states
+
+For the mixed writer only, run TestPointObservation on SIMM909-DST. Check repeats, a disputed marker followed by a clean one, partition writes crossing either or both file boundaries, adjacent writes, a changed partition image and a regression. The four categories must account for every expected step exactly once.
+
+Repeat TestStoredPoint for the offline mixed streams and TestReceivedPoint for the paired mixed streams. Reconstruct the 128 KiB file in memory from the frozen bytes and the data portion of every intersecting record. Compare it byte for byte with the separately patched partition file at each clean flush. Preserve the original ordered-state count, terminal checks and whole-image hash.
+
+A step outside that count can match at a disputed marker, appear only after a data fragment, or remain absent from the reconstructed stream. Report the one-based step and its first matching record in the strongest observed category. A disputed marker followed by a clean observation of the same step counts only once, in the clean total. Record order is not proof of completion order. None of the additional observations can establish a recovery point or prove the cause of a missing flush.
+
 ## Capture contract
 
 The [filter](../tests/volumelab/driver/filter.c) uses KMDF to scope attachment and manage device lifetime. A [separate control device](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/using-control-device-objects) receives cleanup directly. The caller must have an administrative or system handle with read and write access and the volume management privilege enabled. No control supplies a kernel address, disk selector, arbitrary file or write operation. A conflicting second consumer cannot steal a window.
