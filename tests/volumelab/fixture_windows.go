@@ -21,12 +21,7 @@ const (
 	Operations = 48
 	Records    = Operations + Operations/4
 
-	// A separate stream has enough writes to wrap the input journal
-	// repeatedly. The receiver computes its own history from these calls.
-	SoakWrites  = 2400
-	SoakRecords = SoakWrites + SoakWrites/4
-	SoakHold    = 100
-	SoakHistory = 16 << 20
+	SoakHold = 100
 )
 
 func CheckGuest(guest string) error {
@@ -86,8 +81,51 @@ func windowReference(epoch string, writes int) (cr.Position, []byte, error) {
 	return rawReference(epoch, "locked-window", writes)
 }
 
-func SoakReference(epoch string) (cr.Position, []byte, error) {
-	return rawReference(epoch, "locked-soak", SoakWrites)
+// Only the private paired tests select these fixed profiles. The peer
+// cannot provide a queue size, run duration, path or workload.
+type RawWorkload struct {
+	volume  string
+	writes  int
+	input   int
+	History int
+	wait    bool
+}
+
+func RawProfile(stage string) (RawWorkload, bool) {
+	p := RawWorkload{volume: "locked-soak", writes: 2400, input: 1 << 20, History: 16 << 20, wait: true}
+	switch stage {
+	case "raw-soak":
+		p.wait = false
+	case "raw-batch":
+	case "raw-pressure":
+		p.volume, p.input = "locked-pressure", 320<<10
+	case "raw-hour":
+		p.volume, p.writes, p.History = "locked-hour", 28800, 160<<20
+	default:
+		return RawWorkload{}, false
+	}
+	return p, true
+}
+
+func (p RawWorkload) Reference(epoch string) (cr.Position, []byte, error) {
+	if p.writes <= 0 || p.input <= 0 || p.History <= 0 {
+		return cr.Position{}, nil, cr.ErrReconcile
+	}
+	return rawReference(epoch, p.volume, p.writes)
+}
+
+func (p RawWorkload) records() uint64 {
+	return uint64(p.writes + p.writes/4)
+}
+
+// The immediate and batched schedules have the same evidence layout.
+func savedProfile(volume string) (RawWorkload, bool) {
+	for _, stage := range []string{"raw-soak", "raw-pressure", "raw-hour"} {
+		if p, ok := RawProfile(stage); ok && p.volume == volume {
+			return p, true
+		}
+	}
+	return RawWorkload{}, false
 }
 
 // A separate identity and a different seed keep an abandoned window

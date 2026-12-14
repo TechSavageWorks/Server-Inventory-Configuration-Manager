@@ -45,7 +45,7 @@ func CrashTrial(stage string) bool {
 
 // These streams include another Pause and Resume before the final check.
 func FinalGeneration(id cr.Stream) uint64 {
-	if id.Volume == "ntfs-hold" || id.Volume == "locked-soak" {
+	if _, ok := savedProfile(id.Volume); id.Volume == "ntfs-hold" || ok {
 		return 5
 	}
 	return 3

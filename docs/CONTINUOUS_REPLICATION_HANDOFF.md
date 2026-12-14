@@ -2,6 +2,32 @@
 
 ## Volume capture lab
 
+### Temporary pressure on the input journal
+
+After [9d85ac8](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9d85ac879d36abb06b6e5ed24ac7d98478b0891b), a [320 KiB input journal](CONTINUOUS_REPLICATION_VOLUME_LAB.md#temporary-pressure-and-an-hour-of-intake) forced 48 actual reservation refusals over 1.613 seconds of blocked intake. This count includes retries of the same group. Each refusal occurred before the first callback and left the committed head and next driver record unchanged. On admission the reader checked every original slot again and held all receipts through the group commit. In a separate reader-exit check a full journal rejected both records, neither received a driver acknowledgment and the paused prefix remained at one. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49234227146) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49234227303) passed on 9d85ac8. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49234227146/job/151465607448) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The volume driver ran only on the disposable source under Driver Verifier. The same delayed-reply test now had additional sample limits of 200 unconfirmed records and 128 occupied driver slots. Run 10 met those and the earlier timing and storage limits. Both guests independently reopened the exact image and chain with the final Pause in effect. The delivery queue was still 64 KiB. The receiver used no driver and its scratch disk remained untouched.
+
+| Run | Confirmed records | Sampled peak backlog | Records admitted while paused | Local and paired Pause | Receipt age p95 and max | Drain | Result |
+| --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| 10 | 3,000 | 84 | 25 | 2.3 ms and 4.622 s | 0.912 s and 9.628 s | 450 ms | Pass |
+
+- The writer took 302.927 s. The reader admitted 611 batches and sampled up to 17 of 256 driver slots in use. The receiver committed 597 groups with 12,412,800 history bytes. The exact retry reached record 102. All twenty Pause attempts spanned 4.001 s. There were 66 records over five seconds. The slowest was 98.
+- The source socket sent 18,631,314 bytes and read 130,444 bytes over two connections. Peak private memory was 78.13 MiB on the source and 48.16 MiB on the receiver. In 50 samples the host had at least 1,879 MiB available and 3,794 MiB of commit headroom. Guest minima were 766 and 527 MiB respectively. Shorter peaks between samples may be missed.
+- The counters include OS and other physical disk activity. No virtual storage errors were added. The first 16 KiB write and flush initialized the scratch window. A dash indicates no physical flush measurement.
+
+| Run | Counter | Read bytes | Written bytes | Reads | Writes | Flushes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | Source OS | 5,017,088 | 122,570,752 | 62 | 12,882 | 6,727 |
+| 10 | Source scratch | 41,984 | 12,304,384 | 14 | 2,401 | 601 |
+| 10 | Receiver OS | 481,280 | 38,062,080 | 21 | 4,088 | 1,872 |
+| 10 | Receiver scratch | 0 | 0 | 0 | 0 | 0 |
+| 10 | Source SSD | 6,144 | 166,946,816 | 5 | 20,351 | — |
+| 10 | Source HDD | 13,818,368 | 508,219,392 | 567 | 6,374 | — |
+| 10 | Receiver HDD | 80,244,224 | 59,557,888 | 2,206 | 6,829 | — |
+
+The next profile uses a one-hour workload with the 1 MiB journal, 160 MiB of retained target history and the same individual receipt limits. Require independent checks after startup. Also require refusal of a stale restart command after source power loss even when its count and current epoch match. No qualification of production workloads or activation follows from this small pressure run.
+
 ### Source journal on separate storage
 
 After [3e242c4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3e242c40c16abd576f5491a6989b6491b38241ea), a third physical disk held a new private OS child for the source. Its Windows writes and journals used the SSD. The observed source partition stayed on its original HDD, the receiver wrote to a separate HDD and the parent OS disks still shared storage. The source retained the same filter under one-boot Driver Verifier, and all 15 source files from the five earlier runs matched after startup. Both guests kept their original CPU and memory allocations. The existing build guest stayed up. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49229696107) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49229696148) passed on 3e242c4. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49229696107/job/151450535240) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.

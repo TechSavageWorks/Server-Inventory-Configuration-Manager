@@ -66,6 +66,8 @@ The Hyper-V operator must match the saved source VM ID, attached overlay and scr
 
 After restart check the new boot time, artifact hashes, driver stack and precise partition identity. No other test should open a capture window first. Use the same trial ID with `SIMM_POWER_STAGE=recover` and run only TestPowerRecovery. Require byte-exact source data, a new disarmed driver instance and rejection of the old receipt even with matching epoch and sequence. Input loss requires a fresh locked baseline. A guest power cut does not qualify physical power loss.
 
+After the stale receipt check in TestPowerRecovery, repeat the flushed block until the new ring reports a gap. Sample the eligible counter. Send the new epoch and exact count with only the old instance ID substituted. Require refusal, unchanged evidence, unchanged writer bytes and a final disarmed state. Neither boot may publish that history.
+
 ## Paused capture and independent replay
 
 Before formatting X, set a fresh lowercase hexadecimal trial ID in `SIMM_VOLUME_TRIAL`. Run TestCapturePausedWindow on the source with the other guest settings above. It takes a direct 16 KiB baseline under the volume lock. It then issues 48 writes and 12 flushes without waiting on the ring consumer. A test-only eight-byte trailer in the receiver image holds the last flush sequence. The trailer never touches X and makes no claim about physical flush propagation.
@@ -119,6 +121,15 @@ For a successful trial keep the sender's two journals and capture head and the r
 Use a new epoch for `raw-batch`. It retains the same writer rate, transport, queue sizes and limits. Once the first completed slot is visible to this reader, the reader may wait while fewer than five slots are outstanding. Stop waiting at the final tail, on writer exit or after 400 ms, plus scheduler delay. The wait is outside both the journal and driver locks. The reader still checks each slot before admission and acknowledges it only after the durable batch commit. This trades additional time in volatile memory for fewer small journal writes. The ordinary `raw-soak` reader still admits available records immediately.
 
 Log the first and last sequences over five seconds, the sequence with maximum delay, the total number over five seconds and the actual duration of the twenty Pause checks. Schedule checks at 200 ms intervals from one monotonic start. A blocked attempt may make the next one late. Still issue all twenty attempts, require at least four seconds between the initial and final queue observations and include all waiting time in the record ages. Never waive a failed timing check when the bytes match.
+
+## Temporary pressure and an hour of intake
+
+Keep the [delayed receiver and Pause checks](#sustained-delivery-with-a-delayed-receiver) in both cases. Start each with an empty target, a fresh epoch and the same batched reader. Select only a fixed profile in the paired lab. A peer cannot request arbitrary capacity or runtime.
+
+- Use stage `raw-pressure` and stream `locked-pressure`. The input ring is 320 KiB, with the original 64 KiB delivery queue and 3,000 records. Require at least one actual refusal for lack of input space. The [reader](../tests/volumelab/soak_windows_test.go) may retry only a complete group refused before the first capture callback. Recheck the durable position and first unconsumed slot. Keep the exact group and recheck each member on admission. Leave every driver acknowledgment pending until the batch commits. Any other error or driver gap ends this attempt. After final Pause run TestPressureReopen separately on both guests.
+- Use stage `raw-hour` and stream `locked-hour`. Set the outer test timeout to 86 minutes. The authenticated pair uses 82 minutes and its child reader uses 80. Issue 28,800 writes with 7,200 flushes at the same nominal rate and allow 72 minutes for the writer. Keep a 1 MiB input ring and 64 KiB delivery ring. Allow 160 MiB for receiver history. Require 36,000 confirmed records and all original limits for individual receipt age, Pause and drain. Use TestHourReopen on both guests for independent recovery.
+
+For these two additional trials, require at most 200 admitted records awaiting confirmation and at most 128 occupied driver slots at the sample points. These limits apply to the observed values. Shorter peaks between observations may be missed. Preserve source and target results, the complete chain, retry counts, observed wait, counter deltas and infrastructure errors even on exclusion. Repeat each successful reopen after separate cold starts. Never treat a stalled worker, missed timing limit or missing full-queue observation as a pass.
 
 ## Restart after a locked RAW replacement
 

@@ -46,11 +46,11 @@ func decodeFrames(want cr.Position, page, body []byte, capacity int, target bool
 
 func decodeFramesAt(want cr.Position, page, body []byte, capacity int, target bool, generation uint64) ([]cr.Record, error) {
 	limit := uint64(maxMixedRecords)
-	if want.Stream.Volume == "locked-soak" {
-		if !target || capacity != SoakHistory || generation != 5 || want.Cursor != SoakRecords {
+	if profile, ok := savedProfile(want.Stream.Volume); ok {
+		if !target || capacity != profile.History || generation != 5 || want.Cursor != profile.records() {
 			return nil, cr.ErrReconcile
 		}
-		limit = SoakRecords
+		limit = profile.records()
 	}
 	if len(page) != 4096 || want.Cursor == 0 || want.Cursor > limit ||
 		want.Stream.Seed.Cursor != 0 || len(body) > capacity {

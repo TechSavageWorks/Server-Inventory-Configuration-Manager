@@ -24,7 +24,7 @@ import (
 func soakWriter(ctx context.Context, v *volume, issued []time.Time) error {
 	timer := time.NewTicker(125 * time.Millisecond)
 	defer timer.Stop()
-	for i := 0; i < SoakWrites; i++ {
+	for i := 0; i < len(issued)*4/5; i++ {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -145,7 +145,7 @@ func (s *soakDelivery) sample(q *cr.BufferedSource) error {
 	if err != nil {
 		return err
 	}
-	if p.AppliedCursor != s.last.Cursor || p.AppliedCursor < s.confirmed || p.AppliedCursor > SoakRecords {
+	if p.AppliedCursor != s.last.Cursor || p.AppliedCursor < s.confirmed || p.AppliedCursor > uint64(len(s.confirmedAt)) {
 		return cr.ErrSequence
 	}
 	now := time.Now()
@@ -186,7 +186,7 @@ func (s *soakDelivery) run(ctx context.Context, q *cr.BufferedSource) error {
 		}
 		return proof, nil
 	}
-	for s.confirmed < SoakRecords {
+	for s.confirmed < uint64(len(s.confirmedAt)) {
 		n, err := q.DrainGroups(ctx, send)
 		if errors.Is(err, cr.ErrPaused) && s.held != 0 && s.paired == 0 {
 			if err = s.hold(ctx, q); err != nil {
@@ -208,19 +208,73 @@ func (s *soakDelivery) run(ctx context.Context, q *cr.BufferedSource) error {
 			}
 		}
 	}
-	if s.retry != nil || s.continued == 0 || s.sent != SoakRecords {
+	if s.retry != nil || s.continued == 0 || s.sent != uint64(len(s.confirmedAt)) {
 		return cr.ErrSequence
 	}
 	return nil
 }
 
+// The reader may retry only a reservation refused before the first
+// callback. Keep the original group fixed even as the writer advances.
+// Every slot is checked again during admission. A real ring gap, partial
+// commit or uncertain write still ends the trial.
+type intakePressure struct {
+	retries, peak uint64
+	waited        time.Duration
+}
+
+func (w *intakePressure) capture(t *testing.T, ctx context.Context, v *volume, q *cr.BufferedSource, tip cr.Position, r reply, total uint64, done <-chan struct{}) cr.Position {
+	t.Helper()
+	if n := r.tail - r.ack; n > w.peak {
+		w.peak = n
+	}
+	parts := peekGroup(t, v, r, tip.Cursor, total, active)
+	var blocked time.Time
+	for {
+		next, err := admitGroup(t, v, q, tip, parts, total, active)
+		if !errors.Is(err, cr.ErrInputFull) {
+			fail(t, err)
+			if !blocked.IsZero() {
+				w.waited += time.Since(blocked)
+			}
+			return next
+		}
+		if blocked.IsZero() {
+			blocked = time.Now()
+		}
+		w.retries++
+		head, err := q.InputHead()
+		fail(t, err)
+		if head != tip || next != tip {
+			t.Fatal("full input advanced the journal")
+		}
+		again := v.do(t, peek, 0)
+		first, err := windowPatch(again, tip.Cursor+1, total, active)
+		fail(t, err)
+		if !bytes.Equal(first, parts[0]) {
+			t.Fatal("full input changed the driver head")
+		}
+		if n := again.tail - again.ack; n > w.peak {
+			w.peak = n
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-done:
+			t.Fatal("sender stopped while input was full")
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
 func TestSustainedCapture(t *testing.T) {
 	wire := os.Getenv("SIMM_POINT_WIRE")
-	if wire != "raw-soak" && wire != "raw-batch" {
+	profile, ok := RawProfile(wire)
+	if !ok {
 		t.Skip("requires a private live pair")
 	}
 	epoch := trial(t, "SIMM909-SRC")
-	want, image, err := SoakReference(epoch)
+	want, image, err := profile.Reference(epoch)
 	fail(t, err)
 	id := want.Stream
 	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-source")
@@ -233,11 +287,11 @@ func TestSustainedCapture(t *testing.T) {
 	}
 	v := openRaw(t)
 	lockedSeed(t, v, id)
-	q, err := cr.CreateBufferedSource(dir, id, 64<<10, 1<<20)
+	q, err := cr.CreateBufferedSource(dir, id, 64<<10, int64(profile.input))
 	fail(t, err)
 	defer q.Close()
 	fail(t, q.SetPaused(id, 1, true))
-	s := &soakDelivery{pointLink: &pointLink{id: id, last: id.Boundary(), grouped: true, in: bufio.NewReaderSize(os.Stdin, PointPacketLimit)}, confirmedAt: make([]time.Time, SoakRecords)}
+	s := &soakDelivery{pointLink: &pointLink{id: id, last: id.Boundary(), grouped: true, in: bufio.NewReaderSize(os.Stdin, PointPacketLimit)}, confirmedAt: make([]time.Time, want.Cursor)}
 	s.control(t, "start")
 	s.control(t, "resume")
 	fail(t, q.SetPaused(id, 2, false))
@@ -247,8 +301,9 @@ func TestSustainedCapture(t *testing.T) {
 	fail(t, err)
 	fail(t, q.ConfirmSeed(proof))
 	v.do(t, arm, 0)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	issued := make([]time.Time, SoakRecords)
+	writerLimit := time.Duration(profile.writes) * 150 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), writerLimit+4*time.Minute)
+	issued := make([]time.Time, want.Cursor)
 	wrote, sent := make(chan struct{}), make(chan struct{})
 	var writeErr, sendErr error
 	var stopped time.Time
@@ -264,9 +319,10 @@ func TestSustainedCapture(t *testing.T) {
 	}()
 	defer func() { cancel(); <-wrote; <-sent }()
 	tip := id.Boundary()
-	var ring, queue, batches uint64
+	var pressure intakePressure
+	var queue, batches uint64
 	var waiting time.Time
-	for tip.Cursor < SoakRecords {
+	for tip.Cursor < want.Cursor {
 		fail(t, ctx.Err())
 		select {
 		case <-sent:
@@ -278,20 +334,17 @@ func TestSustainedCapture(t *testing.T) {
 			select {
 			case <-wrote:
 				fail(t, writeErr)
-				if v.require(t, active).tail != SoakRecords {
+				if v.require(t, active).tail != want.Cursor {
 					t.Fatal("incomplete workload")
 				}
 			case <-time.After(5 * time.Millisecond):
 			}
 			continue
 		}
-		if n := r.tail - r.ack; n > ring {
-			ring = n
-		}
 		// Collect up to five pending slots before admission, bounded by
 		// elapsed time. No sleeping under a journal lock and no driver
 		// receipt while data exists only in the volatile ring.
-		if wire == "raw-batch" && r.tail-r.ack < 5 && r.tail < SoakRecords {
+		if profile.wait && r.tail-r.ack < 5 && r.tail < want.Cursor {
 			if waiting.IsZero() {
 				waiting = time.Now()
 			}
@@ -305,7 +358,7 @@ func TestSustainedCapture(t *testing.T) {
 			}
 		}
 		waiting = time.Time{}
-		tip = captureGroup(t, v, q, tip, r, SoakRecords, active)
+		tip = pressure.capture(t, ctx, v, q, tip, r, want.Cursor, sent)
 		batches++
 		p, err := q.Progress()
 		fail(t, err)
@@ -339,8 +392,15 @@ func TestSustainedCapture(t *testing.T) {
 	checkSoakSource(t, dir, want)
 	v.do(t, reset, 0)
 	v.require(t, off)
-	t.Logf("capture writes=%d flushes=%d batches=%d groups=%d largest=%d peakRing=%d/%d peakBacklog=%d sha256=%x chain=%x", SoakWrites, SoakRecords-SoakWrites, batches, s.groups, s.largest, ring, depth, queue, sha256.Sum256(got), want.Digest)
-	s.report(t, start, stopped, issued)
+	t.Logf("capture writes=%d flushes=%d batches=%d groups=%d largest=%d peakRing=%d/%d peakBacklog=%d sha256=%x chain=%x", profile.writes, profile.writes/4, batches, s.groups, s.largest, pressure.peak, depth, queue, sha256.Sum256(got), want.Digest)
+	t.Logf("inputBytes=%d temporaryFull=%d waited=%s", profile.input, pressure.retries, pressure.waited)
+	if wire == "raw-pressure" && pressure.retries == 0 {
+		t.Error("pressure fixture did not encounter full input")
+	}
+	if (wire == "raw-pressure" || wire == "raw-hour") && (queue > 200 || pressure.peak > depth/2) {
+		t.Error("sampled backlog or occupied driver slots exceeded the fixture limit")
+	}
+	s.report(t, start, stopped, issued, writerLimit)
 }
 
 func checkSoakSource(t *testing.T, dir string, want cr.Position) {
@@ -358,7 +418,7 @@ func checkSoakSource(t *testing.T, dir string, want cr.Position) {
 	fail(t, reopened.Close())
 }
 
-func (s *soakDelivery) report(t *testing.T, start, stopped time.Time, issued []time.Time) {
+func (s *soakDelivery) report(t *testing.T, start, stopped time.Time, issued []time.Time, writerLimit time.Duration) {
 	t.Helper()
 	lags := make([]time.Duration, len(issued))
 	var slow int
@@ -389,7 +449,7 @@ func (s *soakDelivery) report(t *testing.T, start, stopped time.Time, issued []t
 	elapsed := stopped.Sub(start)
 	t.Logf("held=%d admittedPaused=%d localPause=%s pairedPause=%s writer=%s p95=%s max=%s drain=%s", s.held, s.continued, s.local, s.paired, elapsed, p95, worst, drain)
 	// Lab regression limits for this fixed input and delay profile only.
-	if s.local > 2*time.Second || s.paired > 10*time.Second || elapsed > 6*time.Minute || p95 > 5*time.Second || worst > 20*time.Second || drain > 30*time.Second {
+	if s.local > 2*time.Second || s.paired > 10*time.Second || elapsed > writerLimit || p95 > 5*time.Second || worst > 20*time.Second || drain > 30*time.Second {
 		t.Error("outside the synthetic latency budget")
 	}
 }
@@ -398,11 +458,28 @@ func (s *soakDelivery) report(t *testing.T, start, stopped time.Time, issued []t
 // the sender's wrapped rings or decode the receiver's linear history in
 // place without opening it for repair. A lost trial never qualifies here.
 func TestSustainedReopen(t *testing.T) {
+	reopenProfile(t, "raw-soak")
+}
+
+func TestPressureReopen(t *testing.T) {
+	reopenProfile(t, "raw-pressure")
+}
+
+func TestHourReopen(t *testing.T) {
+	reopenProfile(t, "raw-hour")
+}
+
+func reopenProfile(t *testing.T, stage string) {
+	t.Helper()
 	role := os.Getenv("SIMM_VOLUME_LAB")
 	epoch := trial(t, role)
-	want, image, err := SoakReference(epoch)
+	profile, ok := RawProfile(stage)
+	if !ok {
+		t.Fatal("unknown profile")
+	}
+	want, image, err := profile.Reference(epoch)
 	fail(t, err)
-	reopenRawWindow(t, role, epoch, want, image, SoakHistory)
+	reopenRawWindow(t, role, epoch, want, image, profile.History)
 }
 
 func TestRearmedReopen(t *testing.T) {
@@ -434,9 +511,13 @@ func reopenRawWindow(t *testing.T, role, epoch string, want cr.Position, image [
 	if role == "SIMM909-SRC" {
 		read := inputFiles(t, base+"-source")
 		head := read("capture.head", 32)
-		ring := read("capture.crq", 4096+1<<20)
+		input := 1 << 20
+		if profile, ok := savedProfile(want.Stream.Volume); ok {
+			input = profile.input
+		}
+		ring := read("capture.crq", int64(4096+input))
 		queue := read("source.crq", 4096+64<<10)
-		if !bytes.Equal(head, want.Digest[:]) || len(ring) != 4096+1<<20 || len(queue) != 4096+64<<10 {
+		if !bytes.Equal(head, want.Digest[:]) || len(ring) != 4096+input || len(queue) != 4096+64<<10 {
 			t.Fatal("wrong saved input")
 		}
 		checkSoakSource(t, copyNTFSQueue(t, head, ring, queue), want)

@@ -277,7 +277,7 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 }
 
 func TestContinuousReplicationLiveVolume(t *testing.T) {
-	soak := *labStage == "raw-soak" || *labStage == "raw-batch"
+	profile, soak := lab.RawProfile(*labStage)
 	if !soak && *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" && *labStage != "live-ledger" && !lab.DeleteTrial(*labStage) && !lab.GroupedTrial(*labStage) {
 		t.Skip("requires a live disposable pair")
 	}
@@ -292,11 +292,15 @@ func TestContinuousReplicationLiveVolume(t *testing.T) {
 	}
 	src, dst, code := labGuestSettings(t)
 	dir := trialDir(t, true)
-	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Minute)
+	timeout := 14 * time.Minute
+	if *labStage == "raw-hour" {
+		timeout = 82 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if *labRole == "target" {
 		if soak {
-			soakTarget(t, ctx, src, dst, dir, code)
+			soakTarget(t, ctx, src, dst, dir, code, profile)
 			return
 		}
 		liveVolumeTarget(t, ctx, src, dst, dir, code)
@@ -354,12 +358,12 @@ func countSoakTraffic(t *testing.T, client *replTargetClient) func() {
 
 // No expected capture bytes, cursors or proofs come from the source.
 // Both guests derive a bounded workload before opening the stream.
-func soakTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, dir, code string) {
+func soakTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, dir, code string, profile lab.RawWorkload) {
 	t.Helper()
-	want, image, err := lab.SoakReference(*labEpoch)
+	want, image, err := profile.Reference(*labEpoch)
 	trialOK(t, err)
 	id := want.Stream
-	q, err := cr.CreateTarget(dir, id, lab.SoakHistory)
+	q, err := cr.CreateTarget(dir, id, int64(profile.History))
 	trialOK(t, err)
 	defer q.Close()
 	_, err = q.InstallSeed(id, bytes.NewReader(lab.Baseline()))
@@ -713,12 +717,16 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 	}
 	// No pairing input is inherited. The helper's standard error is
 	// reserved for framed requests. Its verbose test log goes to stdout.
-	soak := *labStage == "raw-soak" || *labStage == "raw-batch"
+	profile, soak := lab.RawProfile(*labStage)
 	test := "TestLivePointCapture"
 	if soak {
 		test = "TestSustainedCapture"
 	}
-	child := exec.CommandContext(ctx, exe, "-test.v", "-test.timeout=13m", "-test.run=^"+test+"$")
+	timeout := "-test.timeout=13m"
+	if *labStage == "raw-hour" {
+		timeout = "-test.timeout=80m"
+	}
+	child := exec.CommandContext(ctx, exe, "-test.v", timeout, "-test.run=^"+test+"$")
 	child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	child.Dir = os.TempDir()
 	child.Env = append(os.Environ(), "SIMM_POINT_WIRE="+*labStage)
@@ -750,7 +758,7 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 	resumed := false
 	records := uint64(2048)
 	if soak {
-		tip, _, err := lab.SoakReference(*labEpoch)
+		tip, _, err := profile.Reference(*labEpoch)
 		trialOK(t, err)
 		id, records = tip.Stream, tip.Cursor
 	}
