@@ -1,4 +1,10 @@
-## Recovery age and Target Service alerts · development branch
+## Receiver disk file visibility
+
+On `fix/replication-disk-file-visibility` from `release/next` at `526856dc` (3.5.97), **Disk files on the receiver** and its help appear only when a checked disk targets a VHDX. The editor remembers the choice while switching destinations and omits `fixedDisks` from a save when the field is hidden. The method summary uses the same decision.
+
+The files-only check reproduced the issue before the fix. Eight focused `scripts/test_workspace.cjs` checks passed with synthetic data in Chromium 156 on Linux, along with `node scripts/test_replication_details.cjs` and `node scripts/test_replication_preflight.cjs`. The 3.5.98 candidate includes this editor fix. Check Windows CI and the Edge editor cases before advancing `release/VERSION` in a separate publication change.
+
+## Recovery age and Target Service alerts · [#1002](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1002)
 
 **Scope.** The owner approved the first two phases and chose operator confirmation for existing automatic failover preferences. The saved preference survives. No unattended takeover, release preparation, service installation or changes to the continuous replication driver belong to this work.
 
