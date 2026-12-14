@@ -1,3 +1,9 @@
+## Alert email setup · development
+
+Build guided sender setup under Alerts. Suggest a service from the sender address, keep a manual choice for custom domains and customer relays, and offer the provider's supported sign-in or encrypted SMTP settings. Show recipients and the selected sender before a test. Keep existing channels, rules, branding and saved sign-ins intact when unrelated settings change. A change of account or destination must never carry the previous connection's credentials to the new one.
+
+Verify with fictional accounts, the local SMTP and OAuth test servers, and the actual application page with simulated responses. No live mail, tenant changes, provider registration changes or publication are part of this development checkpoint.
+
 ## Windows migration and native replication · 3.5.97 published · [#995](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/995)
 
 [3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.97) shipped from [761e7927](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/761e7927052b89481360ba2e98020e6dabfe4f1e) through [#990](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/990) and [#994](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/994). The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49192114318), public downloads, updater and all 46 [published upgrade and rollback checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49193042776) passed. See [the verification record](docs/VALIDATION.md#simm-3597-published-verification) and [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7684960037). Update the console, source agent and Target Service together.
