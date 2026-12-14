@@ -244,3 +244,139 @@ func TestMigrationTrendMatchesPairedRecoveryAndDriveReceipt(t *testing.T) {
 		}
 	}
 }
+
+func TestMigrationTrendAdvancingCopyBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name                                  string
+		prev, point, goal, at, observed, over int64
+		gap                                   bool
+	}{
+		{"on time throughout", 980, 1010, 60, 1030, 30, 0, false},
+		{"late throughout", 870, 900, 60, 1030, 30, 30, false},
+		{"advanced before it was seen", 955, 1015, 60, 1060, 15, 0, false},
+		{"advance ends late", 955, 980, 60, 1060, 35, 20, false},
+		{"unknown transition", 820, 1020, 60, 1060, 0, 0, false},
+		{"missing previous", 0, 1010, 60, 1030, 0, 0, false},
+		{"future previous", 1010, 1020, 60, 1030, 0, 0, false},
+		{"goal change", 955, 980, 120, 1060, 0, 0, false},
+		{"point went backwards", 955, 900, 60, 1060, 0, 0, true},
+		{"missed polls", 955, 1045, 60, 1091, 0, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := trendBuild(trendLog{Samples: []trendSample{
+				{At: 1000, Point: tc.prev, Goal: 60, Scope: "same"},
+				{At: tc.at, Point: tc.point, Goal: tc.goal, Scope: "same"},
+			}})
+			if got.Observed != tc.observed || got.Over != tc.over || got.Unknown != tc.at-1000-tc.observed || got.Samples[1].Gap != tc.gap {
+				t.Fatalf("counted an uncertain interval: %+v", got)
+			}
+		})
+	}
+}
+
+func TestMigrationTrendWindowRestartAndDamage(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	in := trendFixture(now)
+	s := &rdyStore{path: filepath.Join(t.TempDir(), "ready.json")}
+	path := s.trendPath(in.Agent, in.View.Spec.ID)
+	add := func(i int) error {
+		at := now.Add(time.Duration(i) * trendInterval)
+		p := trendSample{At: at.Unix(), Point: at.Unix() - 10, Scope: "a", Goal: 60}
+		return s.trendWrite(in, p, []trendPass{{At: at, Kind: "files", Drive: "C"}})
+	}
+	check := func(n int) {
+		t.Helper()
+		s = &rdyStore{path: s.path}
+		l, err := s.trendLoad(in.Agent, in.View.Spec.ID)
+		if err != nil || len(l.Samples) != n || len(l.Passes) != n {
+			t.Fatalf("read %d samples, %d passes, expected %d of each: %v", len(l.Samples), len(l.Passes), n, err)
+		}
+		for i, p := range l.Passes {
+			at := now.Add(time.Duration(i) * trendInterval)
+			if !p.At.Equal(at) || l.Samples[i].At != at.Unix() {
+				t.Fatal("missed or duplicated reading", i)
+			}
+		}
+	}
+	for i := 0; i < trendBatch; i++ {
+		if err := add(i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	previous, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = add(trendBatch); err != nil {
+		t.Fatal(err)
+	}
+	check(trendBatch + 1)
+	active, err := s.trendPart(in.Agent, in.View.Spec.ID, "")
+	if err != nil || len(active.Samples) != 1 {
+		t.Fatal("the active window did not rotate", err)
+	}
+	// Simulate an interruption after committing the larger file, just
+	// before the atomic rename of the new active window.
+	if err = os.WriteFile(path, previous, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(trendBatch)
+	for i := trendBatch; i < 2*trendBatch; i++ {
+		if err = add(i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = add(0); err != nil {
+		t.Fatal(err)
+	}
+	check(2 * trendBatch)
+	if err = os.WriteFile(path+".history", []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if add(2*trendBatch) == nil || s.trendRead(in).Problem == "" {
+		t.Fatal("damaged history accepted")
+	}
+	if b, err := os.ReadFile(path + ".history"); err != nil || string(b) != "{" {
+		t.Fatal("damaged history replaced")
+	}
+	if active, err = s.trendPart(in.Agent, in.View.Spec.ID, ""); err != nil || len(active.Samples) != trendBatch {
+		t.Fatal("discarded the recent window")
+	}
+	prev := trendSample{At: 100, State: "recording unavailable"}
+	if trendDue(prev, trendSample{At: 101}) || !trendDue(prev, trendSample{At: 130}) {
+		t.Fatal("incorrect retry delay")
+	}
+}
+
+func TestMigrationTrendExistingFullHistoryAndLimits(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	in := trendFixture(now)
+	s := &rdyStore{path: filepath.Join(t.TempDir(), "ready.json")}
+	l := trendLog{Agent: in.Agent, Job: in.View.Spec.ID}
+	path := s.trendPath(l.Agent, l.Job)
+	for i := 0; i < trendLimit; i++ {
+		at := now.Add(time.Duration(i) * trendInterval)
+		l.Samples = append(l.Samples, trendSample{At: at.Unix()})
+		if i >= trendLimit-100 {
+			l.Passes = append(l.Passes, trendPass{At: at, Kind: "files"})
+		}
+	}
+	if err := trendSave(path, l); err != nil {
+		t.Fatal(err)
+	}
+	at := now.Add(trendLimit * trendInterval)
+	if err := s.trendWrite(in, trendSample{At: at.Unix()}, []trendPass{{At: at, Kind: "files"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.trendLoad(l.Agent, l.Job)
+	if err != nil || len(got.Samples) != trendLimit || len(got.Passes) != 100 || !got.Passes[99].At.Equal(at) || got.Samples[0].At != l.Samples[1].At || got.Samples[trendLimit-1].At != at.Unix() {
+		t.Fatal("failed to retain the newest readings and passes", err)
+	}
+	l.Samples[1].At = l.Samples[0].At
+	if err = trendSave(path, l); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.trendLoad(l.Agent, l.Job); err == nil {
+		t.Fatal("accepted out of order data")
+	}
+}

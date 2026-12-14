@@ -27136,7 +27136,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     }
     trendPlot(chart,mode==='passes'?passes:samples,mode);
     vrNote(chart,{
-     age:'The oldest disk or drive copy sets the age. Older services without a saved pass record show an estimate. Only consecutive readings up to 90 seconds apart with the same point and goal count toward time above goal. Missing periods stay unknown.',
+     age:'The oldest disk or drive copy sets the age. Older services without a saved pass record show an estimate. Only readings up to 90 seconds apart with the same goal count. If the copy changes, the chart counts only time known to be within or above goal. Gaps stay unknown.',
      pending:'For file drives, the journal estimates pending file sizes. For disks, this shows selected work awaiting confirmation during the same pass. A journal reset or a gap starts a new comparison.',
      passes:'Transmitted shows the data sent over the network after compression. Written shows bytes written to the destination disk. File copies report the size of copied files separately. Partial totals are the last measured amounts. Missing values are unknown.'
     }[mode]);

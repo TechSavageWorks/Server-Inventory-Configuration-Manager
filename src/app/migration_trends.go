@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -78,6 +79,7 @@ func trendPasses(st replJobStatus) []trendPass {
 
 const (
 	trendLimit    = 1440
+	trendBatch    = 36
 	trendInterval = 30 * time.Second
 	trendGap      = 90 * time.Second
 )
@@ -261,22 +263,30 @@ func trendBuild(log trendLog) trendSummary {
 		}
 		if prev.At > 0 {
 			dt := s.At - prev.At
-			continuous := dt <= int64(trendGap/time.Second) && prev.Scope != "" && s.Scope == prev.Scope
+			continuous := dt <= int64(trendGap/time.Second) && prev.Scope != "" && s.Scope == prev.Scope && (s.Point == 0 || s.Point >= prev.Point)
 			row.Gap = !continuous
 			if continuous && s.Pending != nil && prev.Pending != nil && s.Kind == prev.Kind && s.Journal != "" && s.Journal == prev.Journal {
 				delta := *s.Pending - *prev.Pending
 				row.Delta = &delta
 			}
-			// Only charge elapsed time we can prove. The instant a newer point
-			// became available between two polls is not its snapshot timestamp.
-			if continuous && row.Age != nil && s.Point == prev.Point && s.Goal > 0 && s.Goal == prev.Goal {
-				out.Observed += dt
-				if late := *row.Age - s.Goal; late > 0 {
-					if late > dt {
-						late = dt
+			// A newer complete copy can only improve age. The previous
+			// point bounds the time proven within goal. The new point
+			// bounds time proven late. The transition itself is unknown.
+			if continuous && row.Age != nil && prev.Point > 0 && prev.Point <= prev.At && s.Goal > 0 && s.Goal == prev.Goal {
+				late := func(point int64) int64 {
+					t := s.At - point - s.Goal
+					if t < 0 {
+						return 0
 					}
-					out.Over += late
+					if t > dt {
+						return dt
+					}
+					return t
 				}
+				possible, certain := late(prev.Point), late(s.Point)
+				out.Observed += dt - possible + certain
+				out.Over += certain
+				out.Unknown += possible - certain
 			} else {
 				out.Unknown += dt
 			}
@@ -288,6 +298,9 @@ func trendBuild(log trendLog) trendSummary {
 }
 
 func trendDue(prev, s trendSample) bool {
+	if prev.State == "recording unavailable" && s.At-prev.At < int64(trendInterval/time.Second) {
+		return false
+	}
 	return prev.At == 0 || s.At > prev.At && (s.At-prev.At >= int64(trendInterval/time.Second) ||
 		s.State != prev.State || s.Point != prev.Point || s.Journal != prev.Journal || s.Scope != prev.Scope || s.Goal != prev.Goal)
 }
@@ -296,7 +309,21 @@ func (l *trendLog) add(s trendSample, files []trendPass, st replJobStatus) {
 	if n := len(l.Samples); n > 0 && s.At <= l.Samples[n-1].At {
 		return
 	}
-	l.Samples = append(l.Samples, s)
+	l.merge([]trendSample{s}, append(files, trendPasses(st)...))
+}
+
+// A restart between the two atomic writes may leave the same window
+// in both files. Replaying that window cannot duplicate a reading or pass.
+func (l *trendLog) merge(samples []trendSample, passes []trendPass) {
+	for _, s := range samples {
+		if n := len(l.Samples); n == 0 || s.At > l.Samples[n-1].At {
+			l.Samples = append(l.Samples, s)
+		}
+	}
+	if len(l.Samples) == 0 {
+		return
+	}
+	through := l.Samples[len(l.Samples)-1].At
 	if n := len(l.Samples); n > trendLimit {
 		l.Samples = l.Samples[n-trendLimit:]
 	}
@@ -313,8 +340,8 @@ func (l *trendLog) add(s trendSample, files []trendPass, st replJobStatus) {
 	for _, p := range l.Passes {
 		seen[id(p)] = true
 	}
-	for _, p := range append(files, trendPasses(st)...) {
-		if p.At.Unix() > s.At || seen[id(p)] {
+	for _, p := range passes {
+		if p.At.Unix() > through || seen[id(p)] {
 			continue
 		}
 		seen[id(p)] = true
@@ -333,49 +360,104 @@ var trendMu sync.Mutex
 func (s *rdyStore) trendPath(agent, job string) string {
 	return filepath.Join(filepath.Dir(s.path), "RecoveryTrends", vrHash([]string{agent, job})+".json")
 }
-func (s *rdyStore) trendLoad(agent, job string) (trendLog, error) {
-	l := trendLog{Agent: agent, Job: job}
+
+// Only the short recent window changes on each poll. Fold it into the
+// bounded history every 36 readings. Never rewrite the whole history on
+// the console poll for every healthy job.
+func (s *rdyStore) trendPart(agent, job, suffix string) (trendLog, error) {
+	var l trendLog
 	if agent == "" || job == "" || s.path == "" {
 		return l, errors.New("the job identity is missing")
 	}
-	raw, err := os.ReadFile(s.trendPath(agent, job))
+	path := s.trendPath(agent, job) + suffix
+	f, err := os.Open(path)
 	if os.IsNotExist(err) {
-		return l, nil
+		return trendLog{Agent: agent, Job: job}, nil
 	}
 	if err != nil {
 		return l, err
 	}
-	if len(raw) > 4<<20 || json.Unmarshal(raw, &l) != nil || l.Agent != agent || l.Job != job || len(l.Samples) > trendLimit || len(l.Passes) > 100 {
+	defer f.Close()
+	const max = 4 << 20
+	raw, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return l, err
+	}
+	if len(raw) > max || json.Unmarshal(raw, &l) != nil || l.Agent != agent || l.Job != job || len(l.Samples) > trendLimit || len(l.Passes) > 100 {
 		return trendLog{}, errors.New("the recovery readings are unavailable")
 	}
+	var previous int64
+	for _, p := range l.Samples {
+		if p.At <= previous {
+			return trendLog{}, errors.New("the saved recovery times are out of order")
+		}
+		previous = p.At
+	}
 	return l, nil
+}
+
+func (s *rdyStore) trendLoad(agent, job string) (trendLog, error) {
+	recent, err := s.trendPart(agent, job, "")
+	if err != nil {
+		return trendLog{}, err
+	}
+	return s.trendHistory(recent)
+}
+
+func (s *rdyStore) trendHistory(recent trendLog) (trendLog, error) {
+	l, err := s.trendPart(recent.Agent, recent.Job, ".history")
+	if err != nil {
+		return trendLog{}, err
+	}
+	l.merge(recent.Samples, recent.Passes)
+	return l, nil
+}
+
+func trendSave(path string, l trendLog) error {
+	b, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	return replWriteFileAtomic(path, b)
 }
 
 func (s *rdyStore) trendWrite(in rdyInput, p trendSample, files []trendPass) error {
 	trendMu.Lock()
 	defer trendMu.Unlock()
 	agent, id := in.Agent, in.View.Spec.ID
-	l, err := s.trendLoad(agent, id)
+	l, err := s.trendPart(agent, id, "")
 	if err != nil {
 		return err
 	}
-	if n := len(l.Samples); n != 0 && !trendDue(l.Samples[n-1], p) {
+	path := s.trendPath(agent, id)
+	n := len(l.Samples)
+	if n != 0 && !trendDue(l.Samples[n-1], p) {
 		return nil
+	}
+	if n == 0 || n >= trendBatch {
+		older, err := s.trendHistory(l)
+		if err != nil {
+			return err
+		}
+		if k := len(older.Samples); k > 0 && !trendDue(older.Samples[k-1], p) {
+			return nil
+		}
+		if n > 0 {
+			if err = trendSave(path+".history", older); err != nil {
+				return err
+			}
+			l = trendLog{Agent: agent, Job: id}
+		}
 	}
 	st := in.View.Status
 	if in.View.Spec.FilesOnly {
 		st.RecentRounds = nil
 	}
 	l.add(p, files, st)
-	b, err := json.Marshal(l)
-	if err != nil {
-		return err
-	}
-	path := s.trendPath(agent, id)
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	return replWriteFileAtomic(path, b)
+	return trendSave(path, l)
 }
 
 func (s *rdyStore) trendRead(in rdyInput) trendSummary {
