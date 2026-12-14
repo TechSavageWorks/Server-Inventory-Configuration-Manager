@@ -30,6 +30,44 @@ func TestMigrationPreflightWriterAndProtectionEvidence(t *testing.T) {
 	}
 }
 
+func TestMigrationPreflightExplainsWriterFailuresConsistently(t *testing.T) {
+	// vsserror.h distinguishes a failure reaching the writer infrastructure
+	// from a missing reply and a timeout during a snapshot.
+	for _, tc := range []struct {
+		code uint32
+		want string
+	}{
+		{0x80042304, "not registered"},
+		{0x8004230D, "already exists"},
+		{0x80042318, "could not contact"},
+		{0x80042319, "did not respond"},
+		{0x80042320, "No shadow copies were imported"},
+		{0x800423F0, "missing volumes"},
+		{0x800423F1, "ran out"},
+		{0x800423F2, "timed out"},
+		{0x800423F3, "temporary"},
+		{0x800423F4, "before retrying"},
+	} {
+		w := pfWriterEvidence("Example", 1, tc.code)
+		got := vssError{step: "Reading status", code: tc.code}.Error()
+		if w.Status != rdyFail || !strings.Contains(w.Detail, tc.want) || !strings.HasSuffix(got, w.Detail) ||
+			strings.Contains(w.Detail, "Stable") || strings.Contains(w.Detail, "timed out") != (tc.code == 0x800423F2) {
+			t.Errorf("0x%08X: %+v, %q", tc.code, w, got)
+		}
+	}
+	failed := pfWriterEvidence("", 9, 0x800423F2)
+	if failed.Status != rdyFail || failed.Name != "Unnamed writer" || !strings.Contains(failed.Detail, "Failed at freeze") || !strings.Contains(failed.Detail, "Writer timed out (0x800423F2)") {
+		t.Errorf("missing writer name hid the failure: %+v", failed)
+	}
+	unknown := pfWriterEvidence("Example", 1, 0x88112233)
+	if unknown.Status != rdyFail || unknown.Detail != "Writer reported an error (0x88112233)" {
+		t.Fatalf("unknown failure appeared healthy: %+v", unknown)
+	}
+	if pfWriterEvidence("", 1, 0).Status != rdyUnknown {
+		t.Fatal("a missing writer identity cannot prove a pass")
+	}
+}
+
 func TestMigrationPreflightRejectsAChangedDestination(t *testing.T) {
 	old := pfDeviceID("SN01", "Sample", "Model", 1000, 512)
 	if old == "" || pfDeviceID("", "Sample", "Model", 1000, 512) != "" {

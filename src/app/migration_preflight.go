@@ -34,23 +34,27 @@ type pfSource struct {
 
 func pfWriterEvidence(name string, state, failure uint32) pfWriter {
 	w := pfWriter{Name: name, Status: rdyUnknown, Detail: "Writer state unavailable"}
+	failedStage := state >= 6 && state <= 15
 	if strings.TrimSpace(name) == "" {
 		w.Name = "Unnamed writer"
-		return w
+		if failure == 0 && !failedStage {
+			return w
+		}
 	}
 	steps := []string{"Unknown", "Stable", "Waiting for freeze", "Waiting for thaw", "Waiting after snapshot", "Waiting for backup completion", "Failed to identify", "Failed preparing backup", "Failed preparing snapshot", "Failed at freeze", "Failed at thaw", "Failed after snapshot", "Failed at backup completion", "Failed before restore", "Failed after restore", "Failed at backup shutdown"}
 	if state < uint32(len(steps)) && state > 0 {
 		w.Detail = steps[state]
 	}
 	switch {
-	case failure != 0 || state >= 6 && state <= 15:
+	case failure != 0:
 		w.Status = rdyFail
-		if failure == 0x800423f2 || failure == 0x80042318 {
-			w.Detail = "Writer timed out"
+		detail := vssProblem(failure, "Writer reported an error")
+		if failedStage {
+			detail = w.Detail + " · " + detail
 		}
-		if failure != 0 {
-			w.Detail += fmt.Sprintf(" (0x%08X)", failure)
-		}
+		w.Detail = detail
+	case failedStage:
+		w.Status = rdyFail
 	case state == 1:
 		w.Status = rdyPass
 	case state >= 2 && state <= 5:

@@ -44,6 +44,8 @@ func (replWindowsPlatform) migrationEvidence(ctx context.Context) pfSource {
 		return err
 	}); err != nil {
 		facts.ProtectionProblem = "BitLocker data unavailable. Check the Windows encryption provider and agent permissions."
+	} else if len(facts.Protection) == 0 {
+		facts.ProtectionProblem = "Windows returned no BitLocker information for volumes with drive letters."
 	}
 	return facts
 }

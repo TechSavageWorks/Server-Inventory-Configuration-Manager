@@ -11784,6 +11784,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     const q=r.request().postDataJSON();
     if(q.action!=='migration-evidence'){await r.fallback();return;}
     reads++;
+    if(reads===2){
+      await r.fulfill({json:{ok:true,agent:q.id,facts:{checked:now,firmware:'uefi',writerProblem:'VSS could not contact its writers (0x80042318)',protectionProblem:'Check the Windows encryption provider and agent permissions.'}}});
+      return;
+    }
     await r.fulfill({json:{ok:true,agent:q.id,facts:{checked:now,firmware:'uefi',writers:[{name:'Registry Writer',status:'pass',detail:'Stable'},{name:'SQL Writer',status:'fail',detail:'Writer timed out (0x800423F2)'}],protection:[{drive:'C:',status:'warn',detail:'Encrypted with protection off'}]}}});
   });
   await goTool(f,'replicate');await page.locator('#rpAgents tr[data-rp-row="ag1|physical"] td:first-child').click();
@@ -11802,6 +11806,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   if(process.env.SIMM_VERIFY_PREVIEW){await card.screenshot({path:out+'/pf.png'});}
   f.repl.bootDisks[0].device=spec.disks[0].targetDevice;
   await p.locator('#rpRecheck').click();await p.waitForFunction(()=>document.querySelector('#pfCard').textContent.includes('Receiver hardware identified'));
+  await card.getByText(/could not contact its writers/).first().waitFor();
+  const refreshed=await card.textContent();
+  assert(refreshed.includes('0x80042318')&&refreshed.includes('Check the Windows encryption provider'),refreshed);
+  assert(!refreshed.includes('Writer timed out')&&!refreshed.includes('Encrypted with protection off'),refreshed);
+  if(process.env.SIMM_VERIFY_PREVIEW){await card.screenshot({path:out+'/pf-missing.png'});}
   assert.equal(reads,2);assert.equal(saves().length,0);
   await p.locator('#rpJobSave').click();await p.waitForFunction(()=>!document.querySelector('#rpEditor').open);
   assert.equal(saves()[0].body.spec.disks[0].targetDevice,'b'.repeat(64));

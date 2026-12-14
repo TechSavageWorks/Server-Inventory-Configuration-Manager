@@ -24510,7 +24510,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function pfAnalyze(edit,disks,pl,add){
     var a=rpAgent(edit.agent)||{},facts=edit.pfData,live=a.live||{},selected=disks.filter(function(d){return d.selected;});
     var fresh=!!(facts&&edit.pfTime&&Math.abs(Date.now()-edit.pfTime)<300000&&live.reachable!==false&&!edit.readFailed);
-    var lines=[],writers=[],rawCount=0,fileCount=0,seenDrives=Object.create(null);
+    var lines=[],writers=[],writerProblem='',protectionProblem='',rawCount=0,fileCount=0,seenDrives=Object.create(null);
     selected.forEach(function(d){
       var src=vmArr(rpDisks).find(function(x){return x.id===d.id;})||{},file=d.mode==='files'||d.mode==='sysfiles'||d.mode==='auto'&&pl&&pl.systemMethod==='files';
       var type=String(src.identity||'').split(':')[0].toUpperCase(),boot=d.system?'Windows · ':'',title=boot+'Disk '+d.id+' · '+formatBytesShort(d.size);
@@ -24550,16 +24550,23 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         var tables=system.map(function(d){var src=vmArr(rpDisks).find(function(x){return x.id===d.id;});return String(src&&src.identity||'').split(':')[0].toUpperCase();}).filter(function(k){return k==='GPT'||k==='MBR';});
         var mismatch=firmware==='UEFI'&&tables.indexOf('MBR')>=0||firmware==='BIOS'&&tables.indexOf('GPT')>=0;
         add(!system.length||!firmware||!tables.length?'unknown':mismatch?'warn':'pass','Boot layout',(firmware||'Firmware unavailable')+' · '+(tables.join(', ')||'System partition style unavailable')+(mismatch?'. Review the boot method for the selected target.':''),'pfRead');
+        protectionProblem=facts.protectionProblem||'';
         var protectedRows=Object.keys(seenDrives).sort().map(function(drive){
           var evidence=vmArr(facts.protection).find(function(x){return x.drive===drive;})||{status:'unknown',detail:'No BitLocker observation'};
-          var detail=evidence.detail;
+          var detail=evidence.status==='unknown'&&protectionProblem||evidence.detail;
           if(evidence.status==='warn'){detail+=seenDrives[drive]==='file'?'. Check that files are readable and the target is protected.':'. Confirm recovery arrangements and boot compatibility before copying.';}
           add(evidence.status==='pass'?'pass':evidence.status==='warn'?'warn':'unknown','BitLocker · '+drive,detail,'pfRead');
           return {title:drive,status:evidence.status,detail:evidence.detail};
         });
-        if(!protectedRows.length){add('unknown','BitLocker',facts.protectionProblem||'No drive letters are available for the selected disks.','pfRead');}
+        if(!protectedRows.length){
+          protectionProblem=protectionProblem||'No drive letters are available for the selected disks.';
+          add('unknown','BitLocker',protectionProblem,'pfRead');
+        }
         writers=vmArr(facts.writers);
-        if(!writers.length||facts.writerProblem){add('unknown','VSS writers',facts.writerProblem||'The agent could not confirm any VSS writers.','pfRead');}
+        if(!writers.length||facts.writerProblem){
+          writerProblem=facts.writerProblem||'The agent could not confirm any VSS writers.';
+          add('unknown','VSS writers',writerProblem,'pfRead');
+        }
         writers.forEach(function(w){add(w.status==='pass'?'pass':w.status==='unknown'?'unknown':'warn','VSS · '+w.name,w.detail+(w.status==='fail'?'. Fix the writer before relying on an application-consistent copy.':''),'pfRead');});
       }
     }
@@ -24567,7 +24574,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var fallback=[];
     if(rawCount&&!rpEditorLinux){fallback.push(byId('rpLive').checked?'Live reads are allowed if VSS fails. The result can be inconsistent.':'Disk snapshots are required. A failed snapshot stops the pass.');}
     if(fileCount){fallback.push('File passes use shadow copies for locked files when available. Check skipped files again before cutover.');}
-    var model={lines:lines,writers:writers,protection:protectedRows||[],fresh:fresh,method:method,fallback:fallback.join(' '),firmware:fresh&&facts.firmware,error:edit.pfError,busy:edit.pfBusy,time:edit.pfTime,linux:rpEditorLinux};
+    var model={lines:lines,writers:writers,writerProblem:writerProblem,protection:protectedRows||[],protectionProblem:protectionProblem,fresh:fresh,method:method,fallback:fallback.join(' '),firmware:fresh&&facts.firmware,error:edit.pfError,busy:edit.pfBusy,time:edit.pfTime,linux:rpEditorLinux};
     rpEvidenceRender(edit,model);
   }
   function rpEvidenceRender(edit,m){
@@ -24585,6 +24592,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       var tags=vrPut(box,'div','vr-line');vrPut(tags,'strong','','BitLocker');
       m.protection.forEach(function(p){vrStatus(tags,p.status,p.title+' '+p.detail);});
     }
+    if(m.protectionProblem){vrNote(box,'BitLocker · '+m.protectionProblem);}
+    if(m.writerProblem){vrNote(box,'VSS writers · '+m.writerProblem);}
     if(m.writers.length){
       var more=vrPut(box,'details','pf-writers'),count=m.writers.filter(function(w){return w.status==='pass';}).length;
       more.open=count<m.writers.length;vrPut(more,'summary','','VSS writers · '+count+' of '+m.writers.length+' stable');
