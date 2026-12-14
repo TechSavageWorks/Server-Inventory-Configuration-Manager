@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -272,7 +273,8 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 }
 
 func TestContinuousReplicationLiveVolume(t *testing.T) {
-	if *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" && *labStage != "live-ledger" && !lab.DeleteTrial(*labStage) && !lab.GroupedTrial(*labStage) {
+	soak := *labStage == "raw-soak"
+	if !soak && *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" && *labStage != "live-ledger" && !lab.DeleteTrial(*labStage) && !lab.GroupedTrial(*labStage) {
 		t.Skip("requires a live disposable pair")
 	}
 	who := "SIMM909-SRC"
@@ -289,13 +291,144 @@ func TestContinuousReplicationLiveVolume(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Minute)
 	defer cancel()
 	if *labRole == "target" {
+		if soak {
+			soakTarget(t, ctx, src, dst, dir, code)
+			return
+		}
 		liveVolumeTarget(t, ctx, src, dst, dir, code)
 		return
 	}
 	client, err := newReplTargetClient(net.JoinHostPort(dst.String(), strconv.Itoa(labPort)), *labPin, code)
 	trialOK(t, err)
 	defer client.client.CloseIdleConnections()
+	if soak {
+		defer countSoakTraffic(t, client)()
+	}
 	liveVolumeSource(t, ctx, client, dir)
+}
+
+// Count bytes at the client socket below TLS, including handshakes,
+// headers and the duplicate. This excludes TCP/IP framing and PS Direct.
+type soakConn struct {
+	net.Conn
+	read, written *atomic.Uint64
+}
+
+func (c *soakConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.read.Add(uint64(n))
+	return n, err
+}
+
+func (c *soakConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.written.Add(uint64(n))
+	return n, err
+}
+
+func countSoakTraffic(t *testing.T, client *replTargetClient) func() {
+	t.Helper()
+	transport := client.client.Transport.(*http.Transport)
+	dial := transport.DialContext
+	var read, written, connections atomic.Uint64
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		c, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		connections.Add(1)
+		return &soakConn{c, &read, &written}, nil
+	}
+	return func() {
+		client.client.CloseIdleConnections()
+		if read.Load() == 0 || written.Load() == 0 || connections.Load() < 2 {
+			t.Error("expected measured TLS traffic and a reconnect")
+		}
+		t.Logf("source socket written=%d read=%d connections=%d", written.Load(), read.Load(), connections.Load())
+	}
+}
+
+// No expected capture bytes, cursors or proofs come from the source.
+// Both guests derive a bounded workload before opening the stream.
+func soakTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, dir, code string) {
+	t.Helper()
+	want, image, err := lab.SoakReference(*labEpoch)
+	trialOK(t, err)
+	id := want.Stream
+	q, err := cr.CreateTarget(dir, id, lab.SoakHistory)
+	trialOK(t, err)
+	defer q.Close()
+	_, err = q.InstallSeed(id, bytes.NewReader(lab.Baseline()))
+	trialOK(t, err)
+	trialOK(t, q.SetPaused(id, 1, true))
+	ln, identity := labListen(t, dst, code)
+	h := &streamTestHandler{id: id, target: q, grouped: true}
+	var last, held, requests, groups uint64
+	var saved []byte
+	var replayed bool
+	after := func(p cr.Progress, proof []byte) (bool, error) {
+		requests++
+		if p.Pending || p.Phase != cr.Streaming || p.Applied != p.Captured || p.Applied > want.Cursor {
+			return false, cr.ErrPhase
+		}
+		switch {
+		case requests <= 3:
+			if p.Applied != 0 || p.Paused != (requests == 1) || (requests == 1 && p.PauseGeneration != 1) || (requests > 1 && p.PauseGeneration != 2) || (requests == 3) != (len(proof) > 0) {
+				return false, cr.ErrPhase
+			}
+		case p.Paused:
+			if len(proof) > 0 || p.Applied != last {
+				return false, cr.ErrSequence
+			}
+			if p.PauseGeneration == 3 && last == held && held > 0 && !replayed {
+				return false, nil
+			}
+			if p.PauseGeneration == 5 && last == want.Cursor && replayed {
+				return true, nil
+			}
+			return false, cr.ErrPhase
+		case len(proof) == 0:
+			if p.PauseGeneration != 4 || held == 0 || held != p.Applied || replayed {
+				return false, cr.ErrPhase
+			}
+		case held != 0 && !replayed:
+			if p.PauseGeneration != 4 || p.Applied != held || !bytes.Equal(saved, proof) {
+				return false, cr.ErrReconcile
+			}
+			replayed = true
+		default:
+			if p.Applied <= last || p.Applied-last > cr.MaxDeliveryGroup || (held == 0 && p.PauseGeneration != 2) || (held > 0 && p.PauseGeneration != 4) {
+				return false, cr.ErrSequence
+			}
+			groups++
+			last = p.Applied
+			delay := 250 * time.Millisecond
+			if held == 0 && last >= lab.SoakHold {
+				saved, held = bytes.Clone(proof), last
+				delay = 5 * time.Second
+			}
+			select {
+			case <-ctx.Done():
+				return false, ctx.Err()
+			case <-time.After(delay):
+			}
+		}
+		return false, nil
+	}
+	trialOK(t, serveTrial(ctx, ln, src, identity, h, after))
+	trialOK(t, q.Close())
+	reopened, err := cr.OpenTarget(dir, id)
+	trialOK(t, err)
+	defer reopened.Close()
+	got, tip, err := reopened.FixtureImage()
+	trialOK(t, err)
+	p, err := reopened.Progress()
+	trialOK(t, err)
+	if tip != want || !bytes.Equal(got, image) || !p.Paused || p.PauseGeneration != lab.FinalGeneration(id) || p.AppliedCursor != want.Cursor || p.Pending || !replayed || requests != groups+7 {
+		t.Fatal("wrong reopened target, retries or independent image")
+	}
+	trialOK(t, reopened.Close())
+	t.Logf("receiver cursor=%d groups=%d repeated=%d historyBytes=%d sha256=%x chain=%x", tip.Cursor, groups, held, p.StoredBytes, sha256.Sum256(got[:lab.WindowSize]), tip.Digest)
 }
 
 // Management stages only the compressed starting image and its small
@@ -576,7 +709,12 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 	}
 	// No pairing input is inherited. The helper's standard error is
 	// reserved for framed requests. Its verbose test log goes to stdout.
-	child := exec.CommandContext(ctx, exe, "-test.v", "-test.timeout=13m", "-test.run=^TestLivePointCapture$")
+	soak := *labStage == "raw-soak"
+	test := "TestLivePointCapture"
+	if soak {
+		test = "TestSustainedCapture"
+	}
+	child := exec.CommandContext(ctx, exe, "-test.v", "-test.timeout=13m", "-test.run=^"+test+"$")
 	child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	child.Dir = os.TempDir()
 	child.Env = append(os.Environ(), "SIMM_POINT_WIRE="+*labStage)
@@ -597,16 +735,22 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 		t.Log(log.String())
 	}()
 	pipe := bufio.NewReaderSize(output, lab.PointPacketLimit)
-	grouped := lab.GroupedTrial(*labStage)
+	grouped := soak || lab.GroupedTrial(*labStage)
 	var groupStart uint64
 	dropped := false
 	var id cr.Stream
 	var last uint64
 	finished := false
-	hold := *labStage == "live-hold"
+	hold := soak || *labStage == "live-hold"
 	var held uint64
 	resumed := false
-	limit := uint64(2054)
+	records := uint64(2048)
+	if soak {
+		tip, _, err := lab.SoakReference(*labEpoch)
+		trialOK(t, err)
+		id, records = tip.Stream, tip.Cursor
+	}
+	limit := records + 6
 	if hold {
 		limit += 2
 	}
@@ -621,7 +765,7 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 			t.Fatal("invalid capture request sequence")
 		}
 		var post streamTestRequest
-		if i == 1 {
+		if i == 1 && !soak {
 			seed, _ := liveSeed(t, ctx, dir, "paired.ready")
 			id = seed.Stream
 		}
@@ -649,7 +793,7 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 			}
 			first := req.Group[0].Sequence
 			end := req.Group[len(req.Group)-1].Sequence
-			if first == 0 || end > 2048 || end-first+1 != uint64(len(req.Group)) || (first != last+1 && (first != groupStart || end != last)) {
+			if first == 0 || end > records || end-first+1 != uint64(len(req.Group)) || (first != last+1 && (first != groupStart || end != last)) {
 				t.Fatal("unexpected capture group boundary")
 			}
 			for k, r := range req.Group {
@@ -701,7 +845,7 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 	result := child.Wait()
 	waited = true
 	trialOK(t, result)
-	if !finished || !strings.Contains(log.String(), "--- PASS: TestLivePointCapture ") || strings.Contains(log.String(), "--- SKIP:") {
+	if !finished || !strings.Contains(log.String(), "--- PASS: "+test+" ") || strings.Contains(log.String(), "--- SKIP:") {
 		t.Fatal("live capture did not complete")
 	}
 	t.Logf("source bridge closed at %d", last)

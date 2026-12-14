@@ -20,6 +20,13 @@ const (
 	WindowSize = 16 << 10
 	Operations = 48
 	Records    = Operations + Operations/4
+
+	// A separate stream has enough writes to wrap the input journal
+	// repeatedly. The receiver computes its own history from these calls.
+	SoakWrites  = 2400
+	SoakRecords = SoakWrites + SoakWrites/4
+	SoakHold    = 100
+	SoakHistory = 16 << 20
 )
 
 func CheckGuest(guest string) error {
@@ -76,6 +83,14 @@ func Reference(epoch string) (cr.Position, []byte, error) {
 }
 
 func windowReference(epoch string, writes int) (cr.Position, []byte, error) {
+	return rawReference(epoch, "locked-window", writes)
+}
+
+func SoakReference(epoch string) (cr.Position, []byte, error) {
+	return rawReference(epoch, "locked-soak", SoakWrites)
+}
+
+func rawReference(epoch, volume string, writes int) (cr.Position, []byte, error) {
 	if _, err := cr.NewCheckpoint(epoch); err != nil {
 		return cr.Position{}, nil, err
 	}
@@ -84,7 +99,7 @@ func windowReference(epoch string, writes int) (cr.Position, []byte, error) {
 	if err != nil {
 		return cr.Position{}, nil, err
 	}
-	id := cr.Stream{Job: "volume-lab", Volume: "locked-window", Epoch: epoch, Seed: seed}
+	id := cr.Stream{Job: "volume-lab", Volume: volume, Epoch: epoch, Seed: seed}
 	tip := id.Boundary()
 	// Build directly from the writer's calls, independently of the
 	// source-side decoder, driver sequence and slot layout.

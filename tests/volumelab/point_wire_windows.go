@@ -43,9 +43,9 @@ func CrashTrial(stage string) bool {
 	return stage == "live-crash" || stage == "live-hold"
 }
 
-// Only this stream has a second Pause and Resume before the final check.
+// These streams include another Pause and Resume before the final check.
 func FinalGeneration(id cr.Stream) uint64 {
-	if id.Volume == "ntfs-hold" {
+	if id.Volume == "ntfs-hold" || id.Volume == "locked-soak" {
 		return 5
 	}
 	return 3

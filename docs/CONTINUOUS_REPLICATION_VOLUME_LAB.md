@@ -94,6 +94,28 @@ Use a fresh trial ID for each of TestCaptureBatchPausedWindow and TestCaptureBat
 
 When comparing elapsed times, keep the writer, partition, journal capacity, storage and verification mode the same. Alternate the order of the runs. Report the sampled queue depth, receipts completed during writing, count of journal commits and largest group. The source disk flushes, driver acknowledgments and receiver receipts stay separate.
 
+## Sustained delivery with a delayed receiver
+
+Use the [tagged source reader](../tests/volumelab/soak_windows_test.go) and [paired trial](../src/app/continuousrepl_volume_windows_test.go) before formatting X. Compile only on the workstation. Stage both test executables on the disposable source and only the paired test on the receiver for live delivery. Use the [private guest setup](#guest-only-execution), the existing PowerShell Direct management path, independent test pairing input and the pinned private TLS connection. Keep the receiver's scratch disk RAW and its driver absent.
+
+1. Give the pair one fresh lowercase 32-digit hexadecimal epoch. Use the established live pair arguments and environment with stage `raw-soak`, `TestContinuousReplicationLiveVolume`, a 16-minute timeout and no NTFS writer or seed transfer. Start the receiver first. The authenticated sender starts only TestSustainedCapture in the reader. Both ends independently generate the fixed seed. The source writes, flushes and rereads it under the exclusive RAW volume lock. The receiver installs it and starts paused. The stream name is `locked-soak`.
+2. Request 2,400 writes at a nominal eight per second across the same 16 KiB range. Flush after every four writes. Use the 256-slot driver ring, 1 MiB input ring, 64 KiB delivery queue and 16 MiB receiver history. The independent writer never waits for intake or a remote reply. All 3,000 records, the final bytes, flush trailer and chain must match. Any missing record, unknown gap, changed proof, unexpected control generation or unresolved receipt fails the trial.
+3. Delay each ordinary data reply by 250 ms. Hold the first committed reply that reaches sequence 100 for five seconds. Request local Pause 500 ms into the exchange. The delayed proof must verify but cannot advance the paused sender. Require the receiver to stop at that group's last record. Make twenty delivery attempts at 200 ms intervals while paused. All must report Pause without sending data while intake advances. Resume the receiver first and replay exactly the retained group on a new connection. Require the original proof, then advance to the final Pause at generation five. Reopen both journals.
+4. Record the elapsed time from the local Pause request until local persistence and until confirmation of the paired Pause. Measure record age on one monotonic clock from write issue until observation of a durable cumulative receipt. Charge a flush to the start of its write. A sample can include a later journal scan. Measure final drain from writer exit to the last observed confirmation. Keep the integrity result separate from any timing failure.
+
+| Synthetic regression check | Upper limit |
+| --- | ---: |
+| Local Pause | 2 s |
+| Paired Pause including the outstanding exchange | 10 s |
+| 95th percentile of observed receipt age | 5 s |
+| Maximum observed receipt age | 20 s |
+| Drain after the writer exits | 30 s |
+| Writer duration | 360 s |
+
+These are acceptance limits for this fixture only. Count encrypted bytes at the sender socket, including TLS setup, HTTP framing and repeat delivery. Exclude TCP/IP framing and management traffic. Sample guest process private bytes and available memory. Compare raw Hyper-V counters for each temporary VHDX and the two host physical disk counters over the same trial. Require no new storage counter errors and no receiver scratch writes. Host totals include unrelated activity. Virtual flush counts cannot prove persistence through power loss.
+
+For a successful trial keep the sender's two journals and capture head and the receiver's target journal. After [separate cold starts](#separate-cold-starts), run TestSustainedReopen in each guest with its own role and the original trial ID. This test only needs the staged test executable and local evidence. It reopens a private copy of the drained sender and checks the receiver's original seed, header, frame digests, every writer offset and payload, every flush sequence and final bytes. Require refusal of in-memory changes to the header, seed and early and late history, a short file and an earlier Pause. Verify original hashes before and after.
+
 ## NTFS file and mapped writes
 
 Finish all RAW cases first. Revalidate the exact empty lab partition identity and both the host and guest scratch identifiers. Only then format this disposable partition as NTFS with 4096-byte clusters and label `SIMM909DRV`. Never format a volume to get past a failed guard. Use the x64 .NET Framework compiler on DESKTOP for [the separate writer](../tests/volumelab/writer/Writer.cs).
