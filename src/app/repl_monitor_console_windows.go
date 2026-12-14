@@ -72,7 +72,10 @@ func rmBackgroundFor(row replAgentRow, v replJobView, t replTargetRow, found boo
 				b.Available, b.Reason = false, "Refresh the source before moving monitoring to the Target Service."
 			case rmTransitionBlock(v) != "":
 				b.Available, b.Reason = false, rmTransitionBlock(v)
-			case v.Spec.FilesOnly && plan == nil || plan != nil && (plan.Native != nil || plan.JobUnavailable) || info.LiveCutRunning || info.BootHereRunning:
+			case (v.Spec.FilesOnly || v.Recovery != nil && v.Recovery.Files) && !recoveryHasDrives(plan),
+				plan == nil && info.VolSyncPlan != nil && info.VolSyncPlan.Job == v.Spec.ID:
+				b.Available, b.Reason = false, "Confirm the source and the complete drive plan on the Target Service before moving alerts."
+			case plan != nil && (plan.Native != nil || plan.JobUnavailable) || info.LiveCutRunning || info.BootHereRunning:
 				b.Available, b.Reason = false, "Check the saved target plan and any active reservations before delegating monitoring."
 			}
 		}
@@ -180,7 +183,9 @@ func (a *application) rmDelegate(ctx context.Context, row replAgentRow, v replJo
 	b := a.rmBackground(row, v, time.Now())
 	enable := input.Action == "enable"
 	sourceStop := input.Action == "stop-at-source"
-	if sourceStop && !b.SourceStop || !sourceStop && !b.Available || input.Expected != b.Expected || !enable && !b.Owned || enable && (input.Revision != b.Revision || input.PlanRevision != b.PlanRevision) {
+	canChange := sourceStop && b.SourceStop || !sourceStop && b.Available
+	planChanged := enable && (input.Revision != b.Revision || input.PlanRevision != b.PlanRevision)
+	if !canChange || input.Expected != b.Expected || !enable && !b.Owned || planChanged {
 		if b.Reason != "" {
 			return errors.New(b.Reason)
 		}
@@ -203,6 +208,10 @@ func (a *application) rmDelegate(ctx context.Context, row replAgentRow, v replJo
 	s := input.Settings
 	s.Agent, s.Job = row.ID, v.Spec.ID
 	if enable {
+		in := a.recoveryInput(row.ID, v, row.Live.Reachable, row.Live.Checked, time.Now())
+		if in.TargetProblem != "" {
+			return errors.New(in.TargetProblem)
+		}
 		if s, err = rmAlertSettings(s); err != nil {
 			return err
 		}

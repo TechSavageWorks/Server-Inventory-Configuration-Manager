@@ -133,9 +133,10 @@ func (s *rmWindowsService) paired(source string) (*replConsole, replAgentRecord,
 	return c, replAgentRecord{}, false
 }
 
-func (s *rmWindowsService) plan(agent, job string) *vsPlan {
+func (s *rmWindowsService) plan(job string) *vsPlan {
 	p := s.app.vsPlanCopy()
-	if p != nil && p.Job == job && p.Agent == agent {
+	// Keep a conflicting plan visible so validation can reject it.
+	if p != nil && p.Job == job {
 		return p
 	}
 	return nil
@@ -162,7 +163,7 @@ func (s *rmWindowsService) read(ctx context.Context, source, job string) rmObser
 		return x
 	}
 	x.row = replAgentRow{ID: rec.ID, Address: rec.Address, Thumbprint: rec.Thumbprint}
-	x.plan = s.plan(rec.ID, job)
+	x.plan = s.plan(job)
 	client, err := c.Client(rec.ID)
 	x.client, ok = client.(rmSourceAPI)
 	if err != nil || !ok {
@@ -206,7 +207,7 @@ func (s *rmWindowsService) validate(r rmServiceRecord, x rmObservation) string {
 		return "The receiver identity changed. Check both roles."
 	}
 	if x.row.ID != r.Settings.Agent || r.DriveRevision != rmDriveRevision(x.plan) ||
-		x.plan != nil && (x.plan.JobUnavailable || x.plan.Native != nil) {
+		x.plan != nil && (x.plan.Agent != r.Settings.Agent || x.plan.JobUnavailable || x.plan.Native != nil) {
 		return "The paired drive plan changed or is reserved. Review both servers before resuming alerts."
 	}
 	if !x.row.Live.Reachable {
@@ -220,7 +221,7 @@ func (s *rmWindowsService) validate(r rmServiceRecord, x rmObservation) string {
 	if why := rmTransitionBlock(v); why != "" {
 		return why
 	}
-	if v.Spec.FilesOnly && x.plan == nil {
+	if v.Spec.FilesOnly && !recoveryHasDrives(x.plan) {
 		return "The paired drive plan is unavailable or reserved for native replication."
 	}
 	return s.targetHold()

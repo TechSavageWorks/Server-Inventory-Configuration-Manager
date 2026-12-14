@@ -173,6 +173,40 @@ func TestRecoveryBoundDriveCopiesOnly(t *testing.T) {
 	}
 }
 
+func TestRecoveryMixedPlanCannotBecomeDiskOnly(t *testing.T) {
+	now := time.Now().UTC()
+	v, req, _ := rmFixture(now)
+	row := replAgentRow{ID: req.Agent, Thumbprint: req.Source, Live: replAgentLive{Checked: now, Observed: now, Reachable: true}}
+	at := now.Add(-time.Minute)
+	v.Status.RecoveryPoint, v.Status.Consistent, v.Status.RoundSeq = at, true, 1
+	v.Status.Checkpoint = &replDiskCheckpoint{Job: req.Job, Source: req.Source, Identity: replCopyIdentity(v.Spec),
+		Received: 1, Durable: 1, Applied: 1, Sequence: 1, Members: 1, Point: at, Finished: at, Verified: at, VerifiedSequence: 1}
+	plan := &vsPlan{Agent: req.Agent, Job: req.Job, Pairs: []vsPair{{Letter: "D", Dest: "E:", State: "done", LastOK: at.Add(-9 * time.Minute), LastPass: at.Add(-9 * time.Minute)}}}
+	info := &replTargetInfo{}
+	target := replTargetRow{Thumbprint: req.Target, Live: replTargetLive{Reachable: true, Checked: now, Info: info}}
+	if r := recoveryAtTarget(row, v, nil, target, true, now); r.AgeSeconds != 60 || !r.VerifiedCurrent {
+		t.Fatal("pure disk job should still show its verified copy", r)
+	}
+	// A matching local plan proves that this is a mixed job. The target
+	// answered, but its copy of that plan is gone.
+	if r := recoveryAtTarget(row, v, plan, target, true, now); r.AgeSeconds >= 0 || r.VerifiedCurrent || !r.CopyAt.IsZero() || !strings.Contains(r.Hold, "drive plan") {
+		t.Fatal("lost a required file drive", r)
+	}
+	info.VolSyncPlan = plan
+	if r := recoveryAtTarget(row, v, nil, target, true, now); r.AgeSeconds != 600 || r.VerifiedCurrent {
+		t.Fatal("matching disk and file plan", r)
+	}
+	target.Live.Reachable = false
+	if r := recoveryAtTarget(row, v, nil, target, true, now); !r.Stale || r.AgeSeconds != 600 || r.VerifiedCurrent {
+		t.Fatal("lost known drive age while offline", r)
+	}
+	target.Live.Reachable = true
+	plan.Agent = "another-console"
+	if r := recoveryAtTarget(row, v, nil, target, true, now); r.AgeSeconds >= 0 || r.VerifiedCurrent || !r.Files {
+		t.Fatal("a different source record was treated as a disk-only job", r)
+	}
+}
+
 func TestRecoveryUncommittedReceipt(t *testing.T) {
 	a, _, clock, receiver, _ := replTestSetup(t)
 	v, err := a.SaveJob(replTestSpec(receiver))

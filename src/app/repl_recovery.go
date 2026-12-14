@@ -162,13 +162,34 @@ type replRecovery struct {
 	Summary            string    `json:"summary"`
 }
 
+func recoveryHasDrives(p *vsPlan) bool {
+	if p != nil {
+		for _, pair := range p.Pairs {
+			if strings.TrimSpace(pair.Dest) != "" || pair.Receipt != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // The target cache keeps the last good plan even after a poll fails. It
 // can still describe history, never the current state of a different host.
 func recoveryAtTarget(row replAgentRow, v replJobView, plan *vsPlan, t replTargetRow, paired bool, now time.Time) replRecovery {
 	mismatch := paired && (vmNormalizeThumbprint(t.Thumbprint) == "" || vmNormalizeThumbprint(t.Thumbprint) != vmNormalizeThumbprint(v.Spec.Receiver.Thumbprint))
+	stale := !t.Live.Reachable || t.Live.Info == nil || t.Live.Checked.IsZero() || now.Sub(t.Live.Checked) > rdyFreshFor
+	// A boot disk remains a valid disk receipt when a drive plan goes
+	// missing. It cannot become proof of the entire mixed job.
+	missingPlan := false
 	if paired && !mismatch && t.Live.Info != nil {
 		p := t.Live.Info.VolSyncPlan
-		if p != nil && p.Agent == row.ID && p.Job == v.Spec.ID {
+		sameJob := p != nil && p.Job != "" && p.Job == v.Spec.ID
+		switch {
+		case sameJob && (p.Agent == "" || p.Agent != row.ID):
+			missingPlan = true
+		case !stale && recoveryHasDrives(plan) && (!sameJob || !recoveryHasDrives(p)):
+			missingPlan = true
+		case sameJob:
 			plan = p
 		}
 	}
@@ -185,7 +206,12 @@ func recoveryAtTarget(row replAgentRow, v replJobView, plan *vsPlan, t replTarge
 			r.CopyAt, r.VerifiedAt, r.CompletedAt = time.Time{}, time.Time{}, time.Time{}
 		}
 		r.AgeSeconds, r.VerifiedAgeSeconds, r.Overdue = -1, -1, false
-	} else if !t.Live.Reachable || t.Live.Info == nil || t.Live.Checked.IsZero() || now.Sub(t.Live.Checked) > rdyFreshFor {
+	} else if missingPlan {
+		r.Files, r.Stale = true, r.Stale || stale
+		r.CopyAt, r.VerifiedAt, r.CompletedAt = time.Time{}, time.Time{}, time.Time{}
+		r.AgeSeconds, r.VerifiedAgeSeconds, r.Overdue = -1, -1, false
+		r.Evidence, r.Hold = "Complete copy", "The destination could not confirm the drive plan for this job. Check the source and all selected drives."
+	} else if stale {
 		r.Stale = true
 		r.Hold = "Last known copy only. Refresh the paired target."
 	} else {

@@ -54,7 +54,7 @@ func (a *application) recoveryInput(agent string, view replJobView, reachable bo
 	}
 	if target, found := a.recoveryTarget(view); found {
 		info := target.Live.Info
-		if view.Spec.FilesOnly || in.Plan != nil || info != nil && volSyncPlanMatchesJob(info.VolSyncPlan, agent, view.Spec.ID) {
+		if view.Spec.FilesOnly || in.Plan != nil || info != nil && info.VolSyncPlan != nil && info.VolSyncPlan.Job == view.Spec.ID {
 			in.useTarget(target)
 		}
 	}
@@ -67,11 +67,15 @@ func (a *application) decorateRecovery(rows []replAgentRow, summary *replSummary
 	if summary != nil {
 		summary.Healthy, summary.Behind = 0, 0
 	}
+	local := a.vsPlanCopy()
 	for _, row := range rows {
 		for i, j := range row.Live.Jobs {
-			in := a.recoveryInput(row.ID, j, row.Live.Reachable, row.Live.Checked, now)
+			var plan *vsPlan
+			if volSyncPlanMatchesJob(local, row.ID, j.Spec.ID) {
+				plan = local
+			}
 			target, paired := a.recoveryTarget(j)
-			r := recoveryAtTarget(row, j, in.Plan, target, paired, now)
+			r := recoveryAtTarget(row, j, plan, target, paired, now)
 			row.Live.Jobs[i].Recovery = &r
 			row.Live.Jobs[i].RPOSecond = r.AgeSeconds
 			if summary == nil || !row.Live.Reachable {

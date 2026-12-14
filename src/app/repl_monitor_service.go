@@ -253,7 +253,7 @@ func rmPrepareChange(prev rmServiceRecord, req rmServiceChange, v replJobView, p
 		if why := rmTransitionBlock(v); why != "" {
 			return prev, errors.New(why)
 		}
-		if v.Spec.FilesOnly && plan == nil || plan != nil && (plan.Agent != req.Agent || plan.Job != req.Job || plan.Native != nil || plan.JobUnavailable) {
+		if v.Spec.FilesOnly && !recoveryHasDrives(plan) || plan != nil && (plan.Agent != req.Agent || plan.Job != req.Job || plan.Native != nil || plan.JobUnavailable) {
 			return prev, errors.New("the service cannot confirm the saved drive plan for this job")
 		}
 		if req.Revision != rmSourceRevision(v.Spec) || req.PlanRevision != rmPlanRevision(v, plan) {

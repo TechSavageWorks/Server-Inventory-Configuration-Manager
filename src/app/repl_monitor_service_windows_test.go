@@ -244,6 +244,40 @@ func TestBackgroundMonitorPairedServiceRestart(t *testing.T) {
 	}
 }
 
+func TestRecoveryMixedJobAcrossConsoleAndService(t *testing.T) {
+	now := time.Now().UTC()
+	job, req, _ := rmFixture(now)
+	job.Status.RecoveryPoint = now.Add(-time.Minute)
+	job.Status.RoundSeq, job.Status.Consistent = 1, true
+	job.Status.Checkpoint = &replDiskCheckpoint{Job: req.Job, Source: req.Source, Identity: replCopyIdentity(job.Spec),
+		Received: 1, Durable: 1, Applied: 1, Sequence: 1, Members: 1, Point: job.Status.RecoveryPoint, Finished: now, Verified: job.Status.RecoveryPoint, VerifiedSequence: 1}
+	local := &vsPlan{Agent: req.Agent, Job: req.Job, Pairs: []vsPair{{Letter: "D", Dest: "E:", State: "done", LastOK: now.Add(-5 * time.Minute), LastPass: now.Add(-5 * time.Minute)}}}
+	app := &application{}
+	app.volsync.loaded, app.volsync.plan = true, local
+	info := &replTargetInfo{MonitorVersion: rmProtocol}
+	app.repl.localTarget = replTargetRow{Thumbprint: req.Target, Live: replTargetLive{Reachable: true, Checked: now, Info: info}}
+	rows := []replAgentRow{{ID: req.Agent, Thumbprint: req.Source, Live: replAgentLive{Reachable: true, Observed: now, Checked: now, Jobs: []replJobView{job}}}}
+	check := func(wantAge int64, available bool) {
+		t.Helper()
+		summary := replSummary{}
+		app.decorateRecovery(rows, &summary, now)
+		v := rows[0].Live.Jobs[0]
+		input := app.recoveryInput(req.Agent, v, true, now, now)
+		bg := app.rmBackground(rows[0], v, now)
+		if v.Recovery == nil || v.Recovery.AgeSeconds != wantAge || v.Recovery.VerifiedCurrent ||
+			(input.TargetProblem == "") != available || bg.Available != available || (summary.Healthy == 1) != available {
+			t.Fatalf("recovery %#v readiness %q alerts %#v summary %#v", v.Recovery, input.TargetProblem, bg, summary)
+		}
+	}
+	check(-1, false)
+	info.VolSyncPlan = local
+	check(300, true)
+	other := *local
+	other.Agent = "other"
+	info.VolSyncPlan = &other
+	check(-1, false)
+}
+
 func TestFailoverStopsWhenSourceReturnsBeforeNextBeat(t *testing.T) {
 	now := time.Now().UTC()
 	job, req, _ := rmFixture(now)
