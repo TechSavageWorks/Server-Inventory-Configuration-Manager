@@ -2,6 +2,20 @@
 
 ## Volume capture lab
 
+After [878426a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/878426a2fb42a1b482e47e4ee2f839bfc736eb76), the [guest-only query tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#read-only-storage-information-query) covered two complete read-only request shapes on the bound disposable volume. Keep the filter out of any product, build runner or host execution. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49202195854) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49202195803) passed on 878426a. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49202195854/job/151362424188) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Guest storage inquiry under capture
+
+The SDK and [Microsoft's control description](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddstor/ni-ntddstor-ioctl_storage_firmware_get_info) identify 0x2d1c00 as IOCTL_STORAGE_FIRMWARE_GET_INFO. This is an information query. Neither the filter nor the [isolated probe](CONTINUOUS_REPLICATION_VOLUME_LAB.md#read-only-storage-information-query) selects a firmware slot or requests a change. The old loss log did not establish the caller or the buffer shape.
+
+- Build 023 stopped on 16/56, 16/88, 20/56 and 16/60 input/output lengths, while Windows returned the same successful 56-byte response armed and disarmed. The test with the full single-slot header checks repeated this result.
+- Build 024 had SHA256 08CA4A3D57F196906A4ED9F890166F76DB401D8CD3B51EF5A3E8E223D667CED5 unsigned and 138127F36FFDCAAF87537AF2E7E80C64791E908885C6F10BE0A1FC2A9523D50A after signing only inside the source guest. The earlier binding and trust were removed. Targeted Driver Verifier flags were 0x001209bb. Only the scratch stack carried the filter.
+- The new check accepts the fixed buffered device information query with no options, a whole number of slots and the matching input fields. The 20/56 and 16/60 probes still lost capture on both repetitions. The out-of-contract four-byte volume-type probe also remained on the loss path twice. None could read or seal a valid point.
+- Both complete output sizes kept their original epoch and replies through two fresh mixed runs. At 336, the receiver checked 215 writes or fragments, 121 flushes, three disputed and 107/108 ordered file states. At 341, there were 218 writes or fragments, 123 flushes, two disputed and 108/108 states. Each whole locked partition matched the independent offline replay. The missing intermediate observation remains unresolved.
+- A live split database recovered at 398 before restarting the source writer. The driver recorded 464 writes or fragments and 173 flushes, five disputed. The locked check reread 69 discarded pages. Provisional delivery confirmed 126 of 133 outstanding records. Both journal-owner exits were observed. The same retained seven records were recovered before final delivery at 707. The receiver matched the full partition and all 48 committed transfers since the seed. Transfer 64 was 27.91 seconds old at the independent check.
+
+Next, independently locate recovered files through Windows NTFS in a temporary read-only guest image, then check the original evidence after cold boots. Keep the destination scratch device RAW. Do not attach either VHD on the host.
+
 After [a07051c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a07051c115694a424bfddde87b6dc99aa251a86b), the [journal owner exit test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#exiting-with-a-retained-delivery-group) exercised both journals while the paired coordinators stayed connected. This and the preceding receipt change share one branch push.
 
 ### Exiting during a journal handoff

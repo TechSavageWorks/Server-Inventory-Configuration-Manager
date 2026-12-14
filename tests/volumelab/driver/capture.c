@@ -55,12 +55,44 @@ LabOnline(LAB_LOG *log, BOOLEAN online, ULONG detail)
     KeReleaseSpinLock(&log->Lock, old);
 }
 
+// The lab accepts only the fixed, device-scoped information query.
+// Inspect a bounded METHOD_BUFFERED input before forwarding. Neither
+// the caller's address nor returned device data is read or retained.
+C_ASSERT((IOCTL_STORAGE_FIRMWARE_GET_INFO & 3) == METHOD_BUFFERED);
+C_ASSERT(sizeof(STORAGE_HW_FIRMWARE_INFO_QUERY) == 16);
+C_ASSERT(sizeof(STORAGE_HW_FIRMWARE_INFO) == 56);
+C_ASSERT(sizeof(STORAGE_HW_FIRMWARE_SLOT_INFO) == 32);
+static BOOLEAN
+IsStorageInfoQuery(PIRP irp, PIO_STACK_LOCATION stack)
+{
+    const STORAGE_HW_FIRMWARE_INFO_QUERY *q = irp->AssociatedIrp.SystemBuffer;
+    ULONG bytes = stack->Parameters.DeviceIoControl.OutputBufferLength;
+    ULONG slots;
+
+    if (stack->MinorFunction || KeGetCurrentIrql() > APC_LEVEL ||
+        stack->Parameters.DeviceIoControl.InputBufferLength != sizeof(*q) ||
+        bytes < sizeof(STORAGE_HW_FIRMWARE_INFO) ||
+        (irp->RequestorMode != KernelMode && !(irp->Flags & IRP_BUFFERED_IO)) ||
+        (ULONG_PTR)q < (ULONG_PTR)MmSystemRangeStart ||
+        (ULONG_PTR)q > MAXULONG_PTR - sizeof(*q) ||
+        (ULONG_PTR)q % __alignof(STORAGE_HW_FIRMWARE_INFO_QUERY)) return FALSE;
+
+    // SlotCount is one byte. Accept space for complete slots only.
+    slots = bytes - FIELD_OFFSET(STORAGE_HW_FIRMWARE_INFO, Slot);
+    if (slots % sizeof(STORAGE_HW_FIRMWARE_SLOT_INFO) ||
+        slots / sizeof(STORAGE_HW_FIRMWARE_SLOT_INFO) > MAXUCHAR) return FALSE;
+    return q->Version == sizeof(*q) && q->Size == sizeof(*q) &&
+           q->Flags == 0 && q->Reserved == 0;
+}
+
 // Only controls known to leave volume contents unchanged are exempt.
 // Pass-through, offload, trim and zeroing can change bytes outside writes.
 static BOOLEAN
-LeavesDataUnchanged(PIO_STACK_LOCATION stack)
+LeavesDataUnchanged(PIRP irp, PIO_STACK_LOCATION stack)
 {
     switch (stack->Parameters.DeviceIoControl.IoControlCode) {
+    case IOCTL_STORAGE_FIRMWARE_GET_INFO:
+        return IsStorageInfoQuery(irp, stack);
     case IOCTL_VOLUME_IS_DYNAMIC:
         // ntddvol.h specifies no input and a BOOLEAN result. Leave
         // other buffer shapes on the ordinary loss path. The query
@@ -388,7 +420,7 @@ LabObserve(WDFDEVICE device, PIRP irp)
     switch (stack->MajorFunction) {
     case IRP_MJ_DEVICE_CONTROL:
         code = stack->Parameters.DeviceIoControl.IoControlCode;
-        if (LeavesDataUnchanged(stack)) break;
+        if (LeavesDataUnchanged(irp, stack)) break;
         goto observe;
     case IRP_MJ_INTERNAL_DEVICE_CONTROL:
         code = stack->Parameters.DeviceIoControl.IoControlCode;

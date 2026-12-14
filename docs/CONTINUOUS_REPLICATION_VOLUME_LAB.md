@@ -293,6 +293,16 @@ Before starting either peer, stage the matching tagged capture test executable a
 
 These are abrupt exits of journal owners in guest processes. The original network coordinators, Windows and its storage cache stay up. Neither helper loads a module or writes to the scratch partition.
 
+## Read-only storage information query
+
+Use only the designated synthetic volume handle on SIMM909-SRC. The [Windows storage information control](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddstor/ni-ntddstor-ioctl_storage_firmware_get_info) uses buffered input and returns slot information. The test sends only that query. It does not select a physical disk or request any firmware change. No firmware contents are recorded.
+
+1. Before replacing build 023, set `SIMM_STORAGE_BASELINE=023` on the source test process only and run TestNTFSStorageInfoBounds. Query with capture off and again after arming. Require identical successful replies with a header and one slot. The previous module must lose the window with detail 0x2d1c00 on all four input/output byte counts of 20/56, 16/60, 16/56 and 16/88. Reject reading, marking, sealing and acknowledgment before resetting each lost window.
+2. Remove the old filter and its guest trust according to the rollback procedure. Install the new build only on the same disposable scratch device under Driver Verifier. Omit the baseline setting. Require the 20/56 and 16/60 requests to continue to invalidate capture even if the lower stack answers them. Only a fixed 16-byte device inquiry with matching version and size, zero flags and reserved field, and room for a header and a whole number of slots representable by the slot count is eligible. Internal controls are still ineligible.
+3. With fresh epochs and `SIMM_NTFS_MODE=mixed` run TestNTFSStorageInfoPoint. Require the same one-slot reply on the 16/56 and 16/88 requests before and after arming, no change of epoch and a complete locked comparison. Export only that trial's four offline files, run TestStoredPoint on the driver-free guest, and retain the record count, disputed flushes and exact intermediate file checks. Repeat on an independent stream. Recheck the paired application and Pause under the new module.
+
+A control number in a loss report cannot identify the caller, request shape, timing or cause of an earlier supervisor failure.
+
 ## Capture contract
 
 The [filter](../tests/volumelab/driver/filter.c) uses KMDF to scope attachment and manage device lifetime. A [separate control device](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/using-control-device-objects) receives cleanup directly. The caller must have an administrative or system handle with read and write access and the volume management privilege enabled. No control supplies a kernel address, disk selector, arbitrary file or write operation. A conflicting second consumer cannot steal a window.
