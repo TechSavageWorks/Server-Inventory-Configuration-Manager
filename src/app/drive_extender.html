@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drive Extender</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root{--fz:1px;--accent:#1a59c7;--accent-soft:#e9f2ff;--panel:#fff;--border:#d7e1ef;--muted:#526783;accent-color:var(--accent)}
+*{box-sizing:border-box}
+body{margin:0;background:#edf2f8;color:#152640;font:14px/1.5 "Segoe UI",sans-serif}
+h2,p{margin:0}
+button,select,input{font:inherit;color:inherit}
+button,summary{cursor:pointer}
+button{font-weight:600;border:1px solid transparent;border-radius:8px;padding:7px 13px}
+.primary-button{background:var(--accent);color:#fff}
+.primary-button:hover:enabled{background:#1448a5}
+.secondary-button{background:#fff;color:#244264;border-color:#becfe3}
+.link-button,.copy-btn{background:none;color:var(--accent)}
+.copy-btn{margin-left:5px;padding:3px 5px}
+.copy-btn:hover,.copy-btn:focus-visible{background:var(--accent-soft)}
+.ui-ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.shortcuts-head{display:flex;align-items:center;border-bottom:1px solid var(--border)}
+.vm-field{display:flex;flex-direction:column}
+.vm-note{color:#506580}
+#growSignIn p,#growSignIn .restore-alert{margin:10px 0}
+.restore-alert{background:#fff4df;color:#783e0a;padding:10px;border-radius:8px}
+.console-only{display:none}
+__DRIVE_STYLES__
+body{display:grid;place-items:center;height:100vh}
+#growDialog{position:static;margin:0;background:var(--panel);color:inherit;width:min(960px,100%);max-width:none;max-height:100%;padding:0;border:none}
+#growBody{flex:auto}
+#growTitle{font-size:20px}
+#growTitle small{font-size:12px;font-weight:500;letter-spacing:0;color:var(--muted);margin-left:9px}
+#growDialog .grow-mark{background:none;width:40px;height:40px}
+.grow-mark svg{display:none}
+#growDialog .grow-pick .vm-field:first-child{display:none}
+#growDialog .grow-pick>.grow-compact{flex:1}
+#growDialog .grow-row.grow-pick{align-items:center}
+#growDialog .grow-pick .grow-compact{flex-direction:row;align-items:center;gap:12px}
+#growDialog #growLetter{width:92px}
+#growContext{font-size:14px}
+#growDialog #growBackupRow{margin-top:8px;gap:6px}
+#growDialog .grow-footer{background:#f7faff}
+@media(min-width:990px) and (min-height:740px){
+ #growDialog{border:1px solid #d4e0ef;border-radius:16px;box-shadow:0 10px 32px #15376714;max-height:calc(100vh - 32px)}
+}
+@media(max-height:580px) and (min-width:730px){
+ #growDialog{--g-gap:7px}
+ #growDialog .grow-mark{height:32px;width:32px}
+ .grow-mark img{width:32px;height:32px}
+ #growDialog .grow-host{margin-top:6px;padding-top:5px}
+ #growDialog:has(#growEditor:not(.hidden)) #growContext{display:none}
+ #growHint,#growScaleNote{margin-top:5px}
+ #growDialog #growSettings{gap:8px 14px}
+ #growDialog .grow-stats{margin:4px 0 6px}
+ #growRange{margin:2px 0}
+}
+@media(max-width:480px){
+ #growTitle small{display:none}
+ #growTitle{font-size:17px}
+ #growDialog .grow-pick .grow-compact{gap:5px}
+ #growDialog #growLetter{width:70px}
+ #growDialog .grow-actions{gap:7px}
+ #growStamp{display:none}
+ button{padding-inline:10px}
+}
+</style>
+</head>
+<body>
+__DRIVE_DIALOG__
+<script>
+(function(){
+  'use strict';
+  var token='__TOKEN__', closing=false;
+  function byId(id){return document.getElementById(id);}
+  function el(tag,cls,text){
+    var n=document.createElement(tag);
+    if(cls){n.className=cls;}
+    if(text!==undefined&&text!==null){n.textContent=text;}
+    return n;
+  }
+  function trimText(s){return String(s||'').trim();}
+  function vmArr(value){return value==null?[]:Array.isArray(value)?value:[value];}
+  function formatCount(n){return Number(n).toLocaleString();}
+  function fmtClock(d){return d.toLocaleTimeString();}
+  function actShow(dialog){if(!dialog.open){dialog.open=true;}}
+  function copyButton(text,what){
+    var b=el('button','copy-btn');
+    b.type='button';b.title='Copy '+what;b.setAttribute('aria-label',b.title);
+    b.appendChild(uiIcon('copy'));
+    b.addEventListener('click',async function(){
+      try{
+        await navigator.clipboard.writeText(String(text));
+        b.replaceChildren(uiIcon('verify'));
+        setTimeout(function(){b.replaceChildren(uiIcon('copy'));},1600);
+      }catch(e){
+        var r=document.createRange();r.selectNodeContents(b.parentNode.firstChild);
+        var s=window.getSelection();s.removeAllRanges();s.addRange(r);
+        growStatus('Press Ctrl+C to copy the selected value.');
+      }
+    });
+    return b;
+  }
+  function request(method,path,body,callback){
+    fetch(path,{method:method,headers:{'Content-Type':'application/json','X-App-Token':token},body:JSON.stringify(body)})
+      .then(async function(response){
+        var d=await response.json();
+        return {error:response.ok&&d.ok?'':d.error||'The request failed.',data:d};
+      })
+      .then(function(result){callback(result.error,result.data);},function(){
+        callback('Drive Extender did not respond. Check the operation log before retrying.',{});
+      });
+  }
+  function closeDrive(){
+    if(closing){return;}
+    closing=true;
+    byId('growPassword').value='';
+    request('POST','/api/shutdown',{},function(err){
+      if(err){closing=false;growStatus(err,true);return;}
+      byId('growDialog').inert=true;
+      growStatus('Closing Drive Extender…');
+    });
+  }
+  __DRIVE_ICONS__
+  __DRIVE_WIZARD__
+  var icon=el('img');icon.src='__DRIVE_ICON__';icon.width=40;icon.height=40;icon.alt='';
+  byId('growDialog').querySelector('.grow-mark').replaceChildren(icon);
+  document.addEventListener('keydown',function(e){
+    if(e.key!=='Escape'||!driveWizard||driveWizard.busy){return;}
+    if(driveWizard.signing){byId('growAdd').click();byId('growAdd').focus();}
+    else if(driveWizard.step==='review'){byId('growBack').click();}
+    else if(driveWizard.step!=='running'){closeDrive();}
+  });
+  growOpen({standalone:true,version:'__DRIVE_VERSION__',close:closeDrive,target:'_local',
+    context:'Choose a local drive and preview its new size. Windows makes no changes until you confirm.'});
+})();
+</script>
+</body>
+</html>

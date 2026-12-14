@@ -184,7 +184,7 @@ func (h *webViewHost) run(address, dataDir, iconPath string) {
 	}
 	instance, _, _ := wvGetModuleHandleW.Call(0)
 	className, _ := syscall.UTF16PtrFromString(webViewClassName)
-	title, _ := syscall.UTF16PtrFromString(displayName)
+	title, _ := syscall.UTF16PtrFromString(windowName)
 	var bigIcon, smallIcon uintptr
 	if iconPtr, err := syscall.UTF16PtrFromString(iconPath); err == nil && iconPath != "" {
 		bigIcon, _, _ = procLoadImageW.Call(0, uintptr(unsafe.Pointer(iconPtr)), imageIcon, 64, 64, lrLoadFromFile)
