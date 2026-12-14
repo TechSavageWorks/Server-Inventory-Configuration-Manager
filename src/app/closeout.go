@@ -63,8 +63,10 @@ type coReport struct {
 	Failed       int
 	Bytes        int64
 	// Unverified lists what neither report can claim from this record.
-	Unverified []string
-	Generated  time.Time
+	Unverified        []string
+	Generated         time.Time
+	Trials            trialHistory
+	TrialsUnavailable bool
 }
 
 type coInput struct {
@@ -419,6 +421,7 @@ func coTechnicalDoc(r coReport) srDoc {
 	}
 	copyFacts := [][2]string{{"Copy rounds", fmt.Sprint(r.Syncs)}, {"Failed rounds", fmt.Sprint(r.Failed)}, {"Data sent", vmFormatBytes(r.Bytes)}}
 	sections = append(sections, srSection{ID: "timeline", Title: "Timeline", Level: 1, Wide: true, Blocks: []srBlock{{Kind: "kv", Pairs: copyFacts}, {Kind: "table", Table: tl}}})
+	sections = append(sections, r.trialSections(false)...)
 	notes := []srBlock{}
 	for _, u := range r.Unverified {
 		notes = append(notes, srBlock{Kind: "note", Text: u})
@@ -495,6 +498,7 @@ func coClientDoc(r coReport) srDoc {
 		text = strings.Replace(text, "Cutover", "Move", 1)
 		tl.Rows = append(tl.Rows, srRow{Cells: []srCell{{Text: coWhen(e.At)}, {Text: text, Tone: e.Tone}}})
 	}
+	sections = append(sections, r.trialSections(true)...)
 	sections = append(sections, srSection{ID: "timeline", Title: "Timeline", Level: 1, Blocks: []srBlock{{Kind: "table", Table: tl}}},
 		srSection{ID: "note", Title: "About these times", Level: 1, Blocks: []srBlock{{Kind: "note", Text: "These times describe the move. Confirm the last transaction on the old server and the first on the new server with the application owner."}}})
 	doc.Sections = sections

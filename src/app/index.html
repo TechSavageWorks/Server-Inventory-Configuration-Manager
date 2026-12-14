@@ -6642,6 +6642,45 @@ html[data-theme="dark"] dialog#vrDialog{--vr-blue:hsl(213,100%,81%);--tr-line:hs
 @media(max-height:560px){#nrpContent{gap:8px}#nrpContent .nrp-stat,#nrpContent .nrp-callout{padding:8px 11px}#nrpBody .nrp-job{margin-block:0 6px}#nativeCopy .shortcuts-head,#nrpFoot{padding-block:8px}.nrp-route{padding-block:8px;margin-bottom:10px}#nrpBody{padding-block:10px}.nrp-choice{min-height:auto}}
 @media(prefers-reduced-motion:reduce){.nrp-choice{transition:none}#nativeCopy[aria-busy="true"] #nrpMessage::before{animation:none}}
 @media(forced-colors:active){.nrp-choice[aria-pressed="true"]{outline:2px solid Highlight}.nrp-choice[aria-pressed="true"]>span::after{content:"✓";width:auto;height:auto}}
+#trialDialog{--nr-good:#06735d;--trial-pad:clamp(14px,2vw,22px);width:min(750px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.5}
+#trialDialog[open]{display:flex;flex-direction:column}
+#trialDialog::backdrop{background:rgba(14,29,53,.47)}
+#trialDialog .shortcuts-head{padding:14px var(--trial-pad);gap:11px;flex:none}
+#trialDialog h2{font-size:1.35em;margin:0;letter-spacing:-.02em;line-height:1.25}
+#trialDialog h3{font-size:1.13em;margin:0;font-weight:650;color:var(--text)}
+#trialDialog .trial-heading{flex:1;min-width:0;overflow-wrap:anywhere}
+#trialDialog svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
+#trialJob,#trialDialog .trial-note{margin:0;color:var(--muted);font-size:.95em;font-weight:400;overflow-wrap:anywhere}
+#trialBody{overflow:auto;overscroll-behavior:contain;scroll-padding:12px;flex:1 1 auto;min-height:0;max-height:none;padding:17px var(--trial-pad);font:inherit;color:inherit;overflow-wrap:anywhere}
+#trialBody,#trialDialog .trial-section{display:flex;flex-direction:column;gap:13px}
+#trialBody>*{flex:none;min-width:0}
+#trialDialog .trial-route{background:var(--accent-soft);color:var(--text);padding:12px 14px;border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:14px}
+#trialDialog .trial-route strong{display:block;overflow-wrap:anywhere}
+#trialDialog .trial-route svg{color:var(--accent)}
+#trialDialog .trial-progress{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.93em}
+#trialDialog progress{accent-color:var(--accent);min-width:70px;flex:1;height:8px}
+#trialDialog .trial-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#trialDialog .trial-wide{grid-column:1/-1}
+#trialDialog .vm-field{display:flex;flex-direction:column;gap:5px;min-width:0;max-width:none;white-space:normal;color:var(--text);font:inherit;font-weight:600;margin:0}
+#trialDialog .vm-field :is(input,select,textarea){width:100%;min-width:0;max-width:none;box-sizing:border-box;min-height:38px;height:auto;padding:8px 10px;background:var(--panel);border:1px solid var(--border);border-radius:7px;font:inherit;font-weight:400;color:var(--text)}
+#trialDialog .vm-field textarea{min-height:70px;resize:vertical;font-family:var(--mono,Consolas,monospace);line-height:1.4}
+#trialDialog .trial-check{display:flex;align-items:flex-start;gap:9px;white-space:normal;font:inherit;color:var(--text);cursor:pointer}
+#trialDialog .trial-check input{accent-color:var(--accent);width:17px;height:17px;margin:2px 0 0;flex:none}
+#trialDialog details{border:1px solid var(--border);border-radius:10px;padding:11px 13px;background:var(--panel)}
+#trialDialog summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+#trialDialog .trial-results{list-style:none;padding:0;margin:8px 0 0}
+#trialDialog .trial-results li{padding:7px 0;display:grid;grid-template-columns:5.8em minmax(0,1fr);align-items:start;gap:8px;border-top:1px solid var(--border)}
+#trialDialog .trial-results small{display:block;color:var(--muted);font-size:.92em}
+#trialDialog .trial-badge{border-radius:6px;text-align:center;padding:2px 4px;color:#166347;background:#def6e9;font-size:.9em;font-weight:650}
+#trialDialog .trial-badge.warn{background:#fff0cc;color:#794905}
+#trialDialog :is(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#trialFoot{display:flex;gap:10px;flex:none;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);padding:12px var(--trial-pad)}
+#trialMessage{min-width:0;flex:1 1 180px;font-size:.93em;color:var(--muted);overflow-wrap:anywhere;max-height:19vh;overflow:auto}
+#trialMessage.error{color:var(--danger,#ae3030)}
+#trialActions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto;justify-content:flex-end}
+#trialDialog button{white-space:normal;max-width:100%}
+@media(max-width:590px){#trialDialog .trial-grid,#trialDialog .trial-route{grid-template-columns:minmax(0,1fr)}#trialDialog .trial-route{gap:6px}#trialDialog .trial-route svg,#trialDialog .nrp-mark{display:none}#trialActions{width:100%}#trialActions button{flex:auto}}
+@media(max-height:540px){#trialFoot,#trialDialog .shortcuts-head{padding-block:8px}#trialDialog .trial-heading p{display:none}}
 .rp-meters{display:grid;gap:9px;margin:10px 0;min-width:0}
 .rp-meter{min-width:0;overflow-wrap:anywhere;padding:12px 14px;background:var(--panel);border:1px solid var(--border);border-radius:11px}
 .rp-meter-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
@@ -9315,6 +9354,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button" id="rpVerify" aria-haspopup="dialog" type="button" data-dp-order="42">Verification…</button><button class="secondary-button" id="rpTrends" aria-haspopup="dialog" type="button" data-dp-order="43">Recovery trends…</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button hidden" id="rpVerifyCopy" type="button" aria-haspopup="dialog">Verify copy…</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <div id="rpSeedBox"></div>
             <dl class="vm-kv hidden" id="rpDetailsFacts"></dl>
+            <div class="migrate-row dp-actions"><button class="secondary-button hidden" id="rpTrialOpen" type="button" data-dp-order="46" aria-haspopup="dialog">Application recovery tests…</button></div>
             <div class="hidden" id="ttSection">
               <div class="rp-subhead">Test failover on the target platform</div>
               <div class="migrate-row dp-actions"><button class="secondary-button" id="ttOpen" data-dp-order="20" type="button" aria-haspopup="dialog">Test failover…</button><button class="secondary-button hidden" id="ttCancel" type="button">Stop</button></div>
@@ -9879,6 +9919,18 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   <div class="progress-track" id="spBar" role="progressbar" aria-label="Support bundle progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill" id="spFill"></div></div>
   <div class="migrate-inline-status sp-step" id="spStatus" role="status" aria-live="polite">&nbsp;</div><div class="vl-path selectable" id="spPath">&nbsp;</div></div>
   <div class="restore-dialog-actions"><button class="secondary-button" id="spClose" type="button">Close</button><button class="secondary-button" id="spFolder" type="button" disabled>Open folder</button><button class="primary-button" id="spStart" type="button">Write bundle</button></div>
+</dialog>
+<dialog class="shortcuts-dialog restore-dialog hidden" id="trialDialog" aria-labelledby="trialTitle">
+  <div class="shortcuts-head">
+    <span class="nrp-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM8 14l3 3 5-6"/></svg></span>
+    <div class="trial-heading"><h2 id="trialTitle">Application recovery tests</h2><p id="trialJob"></p></div>
+    <button type="button" class="secondary-button" id="trialClose">Close</button>
+  </div>
+  <div id="trialBody" class="restore-dialog-body" tabindex="-1"></div>
+  <div id="trialFoot">
+    <div role="status" aria-live="polite" id="trialMessage"></div>
+    <div id="trialActions"></div>
+  </div>
 </dialog>
 <dialog class="shortcuts-dialog restore-dialog hidden" id="nativeCopy" aria-labelledby="nativeTitle">
   <div class="shortcuts-head">
@@ -28893,6 +28945,209 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       return rtGradeLabel(c.grade).text+': '+c.title+(c.expected?' · expected '+c.expected:'')+(c.found?' · found '+c.found:'')+(c.fix?' · '+c.fix:'');
     });
   }
+  // A historical owner report stays separate from readiness and cutover.
+  // Only Begin and Finish read live state. The form never changes a provider.
+  var trialView=null;
+  var trialMethods=[
+    {id:'storage-replica',label:'Storage Replica',help:'Begin while both servers hold a healthy relationship. After the storage owner returns the volumes to file copies, compare the two file manifests. Run a fresh full comparison and pause again before saving.'},
+    {id:'sql',label:'SQL Server availability group',help:'Begin with synchronized copies. The DBA controls the switch and return. Keep the client commit list, the unfinished ID, queue readings and integrity results for each stage.'},
+    {id:'exchange',label:'Exchange mailbox database',help:'Begin with a healthy passive copy. The Exchange owner controls activation and return. Keep a queue report and unique inbound and outbound test tags for all three stages.'},
+    {id:'restore',label:'VSS or clean-stop restore',help:'Use a paused file job without a native copy. Record writer or clean-stop evidence, a rejected failure case, the isolated restore log and a client transaction.'}
+  ];
+  function trialName(method){
+    var item=trialMethods.find(function(m){return m.id===method;});
+    return item?item.label:'Recovery test';
+  }
+  function trialNote(msg,error){
+    var n=byId('trialMessage');n.textContent=msg||'';n.classList.toggle('error',!!error);
+  }
+  function trialButton(id,text,fn,primary){
+    var b=el('button',primary?'primary-button':'secondary-button',text);b.id=id;b.type='button';
+    b.addEventListener('click',fn);byId('trialActions').appendChild(b);return b;
+  }
+  function trialBusy(v,on){
+    v.busy=on;byId('trialBody').inert=on;byId('trialClose').disabled=on;
+    byId('trialDialog').setAttribute('aria-busy',on?'true':'false');
+    byId('trialActions').querySelectorAll('button').forEach(function(b){b.disabled=on;});
+  }
+  function trialRequest(v,action){
+    if(trialView!==v||v.busy){return;}
+    var h=v.history||{},q={agent:v.agent,job:v.job,target:v.target,action:action,sequence:h.sequence||0};
+    if(action==='begin'){q.method=byId('trialMethod').value;}
+    if(h.pending){
+      q.id=h.pending.id;
+      if(action==='end'){q.values={owner:v.values.owner||'',reference:v.values.reference||''};}
+      else if(action==='preview'||action==='finish'){q.values=v.values;}
+      if(action==='finish'){q.digest=v.preview.digest;}
+    }
+    trialBusy(v,true);
+    trialNote(({history:'Opening test history…',begin:'Checking both servers…',preview:'Comparing the report…',finish:'Checking both servers before saving…',end:'Saving the incomplete result…'})[action]);
+    request('POST','/api/repl/recovery-trial',q,function(err,data){
+      if(trialView!==v){return;}
+      trialBusy(v,false);
+      if(err||!data||!data.history){
+        var why=data&&(data.do||data.next)||'';
+        trialNote((err||'The check could not be completed.')+(why?' '+why:''),true);
+        if(!v.history){byId('trialActions').textContent='';trialButton('trialRetry','Try again',function(){trialRequest(v,'history');},true);}
+        return;
+      }
+      v.history=data.history;v.preview=data.preview||null;
+      if(action!=='preview'){v.values={};v.dirty=false;v.step=0;}
+      v.groups=[];
+      vmArr(data.fields).forEach(function(f){
+        var group=v.groups[v.groups.length-1];
+        if(!group||group.name!==f.group){group={name:f.group,fields:[]};v.groups.push(group);}
+        group.fields.push(f);
+      });
+      trialRender(v);
+      if(action==='finish'||action==='end'){trialNote('Result saved in this console’s job history.');}
+    });
+  }
+  function trialRoute(box,run){
+    var row=el('div','trial-route');
+    [run.sourceName,run.targetName].forEach(function(name,i){
+      if(i){row.appendChild(nrpMark('arrow'));}
+      var side=el('div');side.appendChild(el('small','trial-note',i?'Destination':'Source'));
+      side.appendChild(el('strong','selectable',name));row.appendChild(side);
+    });box.appendChild(row);
+  }
+  function trialChecks(box,checks){
+    var list=el('ul','trial-results');
+    checks.slice().sort(function(a,b){return Number(a.ok)-Number(b.ok);}).forEach(function(c){
+      var li=el('li'),text=el('span','',c.label);
+      li.appendChild(el('span','trial-badge'+(c.ok?'':' warn'),c.ok?'Met':'Review'));
+      if(c.detail){text.appendChild(el('small','',c.detail));}li.appendChild(text);list.appendChild(li);
+    });box.appendChild(list);
+  }
+  function trialOutcome(r){return r.outcome==='matched'?'Report matched':r.outcome==='review'?'Needs review':'Incomplete';}
+  function trialHistoryList(box,h){
+    var rows=vmArr(h.results);if(!rows.length){return;}
+    box.appendChild(el('h3','','Recent results'));
+    box.appendChild(el('p','trial-note','Up to 20 historical results from this console. A past test cannot confirm the current copy or approve a takeover.'));
+    rows.slice().reverse().forEach(function(r){
+      var item=el('details','trial-record'),run=r.run;
+      item.appendChild(el('summary','',trialOutcome(r)+' · '+trialName(run.method)+' · '+r.reference+' · '+rpWhen(r.finished)));
+      var content=el('div','trial-section');
+      content.appendChild(el('p','trial-note',r.owner+' · Started '+rpWhen(run.started)+' · Version '+run.version));
+      trialRoute(content,run);
+      content.appendChild(el('div','',run.opening+' '+r.closing));
+      if(r.digest){content.appendChild(el('small','selectable trial-note','Report fingerprint · '+r.digest));}
+      if(vmArr(r.checks).length){trialChecks(content,r.checks);}
+      item.appendChild(content);box.appendChild(item);
+    });
+  }
+  function trialStart(v,box){
+    box.appendChild(el('h3','','Record a recovery test'));
+    box.appendChild(el('p','trial-note','Use a disposable pair with matching versions. Pause the saved job on both Windows servers. The application owner runs the test and keeps the original report.'));
+    var select=nrpField(box,'Test type','trialMethod',trialMethods,v.method);
+    var help=el('div','nrp-callout');box.appendChild(help);
+    function explain(){var m=trialMethods[select.selectedIndex];help.textContent=m.help;v.method=m.id;}
+    select.addEventListener('change',explain);explain();
+    trialNote('Checking status leaves roles, copies and services unchanged.');
+    trialButton('trialBegin','Record starting state',function(){trialRequest(v,'begin');},true);
+    trialHistoryList(box,v.history);
+  }
+  function trialField(v,grid,f,run){
+    var id='trial_'+f.key,input,label,options={
+      host:[{id:run.sourceName,label:run.sourceName},{id:run.targetName,label:run.targetName}],
+      coordination:[{id:'writer',label:'VSS writer'},{id:'stop',label:'Documented clean stop'},{id:'none',label:'Uncoordinated snapshot'}],
+      state:[{id:'stable',label:'Writer stable'},{id:'stopped',label:'Drained and stopped'},{id:'failed',label:'Failed or unknown'}]
+    }[f.kind];
+    if(f.kind==='confirm'){
+      label=el('label','trial-check trial-wide');input=el('input');input.id=id;input.type='checkbox';
+      input.checked=v.values[f.key]==='yes';label.appendChild(input);label.appendChild(el('span','',f.label));grid.appendChild(label);
+    }else if(f.kind==='ids'){
+      label=el('label','vm-field',f.label);input=el('textarea');input.id=id;input.rows=2;input.maxLength=32768;
+      input.value=v.values[f.key]||'';input.spellcheck=false;input.placeholder='One per line or comma-separated';
+      label.appendChild(input);grid.appendChild(label);
+    }else{
+      if(options){options.unshift({id:'',label:'Choose…'});}
+      input=nrpField(grid,f.label,id,options,v.values[f.key]||'',({digest:'64 hexadecimal characters',letters:'D, E',count:'Enter the recorded value'})[f.kind]||'');
+      if(!options){input.maxLength=f.kind==='digest'?64:160;}
+      if(f.kind==='count'){input.inputMode='numeric';}
+      if(f.kind==='digest'||f.kind==='host'){input.parentNode.classList.add('trial-wide');}
+    }
+    function changed(){v.values[f.key]=f.kind==='confirm'?(input.checked?'yes':''):input.value;v.dirty=true;v.preview=null;}
+    input.addEventListener('input',changed);input.addEventListener('change',changed);
+  }
+  function trialOwner(v){
+    if((v.values.owner||'').trim()&&(v.values.reference||'').trim()){return true;}
+    trialNote('Enter the owner and the report or ticket ID.',true);
+    byId((v.values.owner||'').trim()?'trial_reference':'trial_owner').focus();return false;
+  }
+  function trialForm(v,box,run){
+    var group=v.groups[v.step],progress=el('div','trial-progress'),bar=el('progress');
+    if(!group){trialNote('Reopen the test to load the report fields.',true);return;}
+    progress.appendChild(el('span','','Step '+(v.step+1)+' of '+v.groups.length));
+    bar.max=v.groups.length;bar.value=v.step+1;bar.setAttribute('aria-label','Report steps');progress.appendChild(bar);box.appendChild(progress);
+    box.appendChild(el('h3','',group.name));
+    if(!v.step){
+      box.appendChild(el('p','trial-note',run.opening+' Keep the original report with the owner. Enter only short references, with no passwords or customer data.'));
+    }else if(group.fields.some(function(f){return f.kind==='ids';})){
+      box.appendChild(el('p','trial-note',run.method==='sql'?'Include every earlier commit and each new client write. Never include the unfinished transaction.':'Use different test tags for every stage and direction. Leave out mail addresses and message contents.'));
+    }else if(run.method==='restore'){
+      box.appendChild(el('p','trial-note','Mapped source drives · '+vmArr(run.drives).join(', ')+'. A missed writer or volume leaves the recovery unconfirmed.'));
+    }else if(run.method==='storage-replica'){
+      box.appendChild(el('p','trial-note','Complete the authorized return and full file comparison before saving. Storage checks alone cannot establish database consistency.'));
+    }
+    var grid=el('div','trial-grid');group.fields.forEach(function(f){trialField(v,grid,f,run);});box.appendChild(grid);
+    if(v.step===0){
+      trialButton('trialEnd','End incomplete',function(){
+        if(!trialOwner(v)){return;}
+        cfmAsk({force:true,title:'Close this test as incomplete?',text:'Save the owner and reference only. This leaves every replication setting and hold in place.',button:'End incomplete'},function(){trialRequest(v,'end');});
+      });
+      trialHistoryList(box,v.history);
+    }else{trialButton('trialBack','Back',function(){v.step--;trialRender(v);});}
+    var last=v.step===v.groups.length-1;
+    trialButton('trialNext',last?'Compare report':'Next',function(){
+      if(!v.step&&!trialOwner(v)){return;}
+      if(last){trialRequest(v,'preview');}else{v.step++;trialRender(v);}
+    },true);
+    trialNote('The test stays open until you save a result. Unsaved entries stay in this window.');
+  }
+  function trialReview(v,box,run){
+    var r=v.preview,checks=vmArr(r.checks),missing=checks.filter(function(c){return !c.ok;}).length;
+    nrpCallout(box,missing?(missing===1?'One check needs review':missing+' checks need review'):'Owner report matched',r.owner+' · '+r.reference+'. '+(missing?'Return to correct the entries or record the gaps.':'Both servers will be checked again before saving.'),missing?'warn':'good');
+    box.appendChild(el('p','trial-note','This comparison relies on the owner’s report. It cannot confirm application consistency on its own or authorize failover.'));
+    trialChecks(box,checks);
+    trialButton('trialEdit','Edit report',function(){v.preview=null;v.step=0;trialRender(v);});
+    trialButton('trialFinish',missing?'Save for review':'Check servers and save',function(){trialRequest(v,'finish');},true);
+    trialNote('Raw test IDs and message tags stay out of history.');
+  }
+  function trialRender(v){
+    var box=byId('trialBody'),run=v.history.pending;
+    box.textContent='';byId('trialActions').textContent='';trialNote('');
+    if(!run){trialStart(v,box);}
+    else{
+      box.appendChild(el('div','trial-note',trialName(run.method)+' · Started '+rpWhen(run.started)+' · Version '+run.version));
+      trialRoute(box,run);
+      if(v.preview){trialReview(v,box,run);}else{trialForm(v,box,run);}
+    }
+    box.scrollTop=0;box.focus({preventScroll:true});
+  }
+  function trialClose(){
+    var v=trialView;if(!v||v.busy){return;}
+    function close(){
+      if(trialView!==v){return;}trialView=null;
+      actShow(byId('trialDialog'),false);byId('trialBody').textContent='';byId('trialActions').textContent='';trialNote('');
+      if(v.trigger&&v.trigger.isConnected){v.trigger.focus();}
+    }
+    if(v.dirty){cfmAsk({force:true,title:'Discard unsaved report fields?',text:'The test will remain open. You can re-enter the report when you return.',button:'Discard fields'},close);}
+    else{close();}
+  }
+  function trialOpen(sel,trigger){
+    var j=sel&&rpJob(sel.agent,sel.id),info=sel&&growJobInfo(sel.agent,sel.id);
+    if(!j||!j.spec.filesOnly){return;}
+    var held=(j.status||{}).native||(info&&info.plan&&info.plan.native||{}).plan;
+    var v=trialView={agent:sel.agent,job:sel.id,target:info&&info.target!=='_local'?info.target:'',method:held&&held.method||'restore',trigger:trigger,values:{}};
+    byId('trialJob').textContent=j.spec.name||sel.id;
+    actShow(byId('trialDialog'),true,function(){if(v===trialView&&!byId('trialDialog').open){v.dirty=false;trialClose();}});
+    trialRequest(v,'history');
+  }
+  byId('trialDialog').addEventListener('cancel',function(e){e.preventDefault();trialClose();});
+  byId('trialClose').addEventListener('click',trialClose);
+  byId('rpTrialOpen').addEventListener('click',function(){trialOpen(rpDetail,this);});
+
   // One view for a saved file job. Keep the binding fixed for the entire
   // dialog even if the background list changes or a reply arrives late.
   var nrpView=null;
@@ -29166,6 +29421,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var show=!!(spec&&spec.filesOnly&&!vmArr(spec.disks).length&&!done&&!busy);
     b.classList.toggle('hidden',!show);b.disabled=!show||rpBusy;
     b.textContent=held?'Native copy status…':'Native replication…';
+    var trial=byId('rpTrialOpen'),canView=!!(spec&&spec.filesOnly&&!vmArr(spec.disks).length&&!vmArr(spec.also).length);
+    trial.classList.toggle('hidden',!canView);trial.disabled=!canView||rpBusy;
     byId('rpGrow').disabled=rpBusy||!j||held;
     if(!held||!show){return;}
     if(rpEditing&&rpDetail&&rpEditing.agent===rpDetail.agent&&rpEditing.id===rpDetail.id){
