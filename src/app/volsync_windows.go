@@ -913,10 +913,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	text := output.String()
 	judged := text // the pass whose result counts: the retry when one ran
 	var firstAttemptCopiedBytes, firstAttemptCopiedFiles int64
+	firstKnown := true
 	if !vsPassOK(code) && ctx.Err() == nil && vsHasTransient(text) {
 		if firstSummary := vsParseSummary(text); firstSummary.Found {
 			firstAttemptCopiedBytes = firstSummary.Bytes[1]
 			firstAttemptCopiedFiles = firstSummary.Files[1]
+		} else {
+			firstKnown = false
 		}
 		// Windows ran short of resources for some files: copy again, slower
 		// and unbuffered, which sends only what is still missing.
@@ -1118,6 +1121,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			return
 		}
 		q.LastPass, q.LastFinal = passEnded, final
+		q.PassBytes = nil
+		if firstKnown && (summary.Found || incremental) {
+			count := firstAttemptCopiedBytes + summary.Bytes[1] + snap.Bytes
+			if count >= 0 {
+				q.PassBytes = &count
+			}
+		}
 		q.LastDurationSeconds = totalDur
 		q.TotalDurationSeconds += totalDur
 		q.PassCount++

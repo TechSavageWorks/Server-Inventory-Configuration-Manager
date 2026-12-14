@@ -160,7 +160,7 @@ func testNativePairedMigration(t *testing.T, method string) {
 	connect := func() {
 		t.Helper()
 		var err error
-		server, err = startReplAgentServer("127.0.0.1:0", a, replAgentConfig{KeyHash: replKeyHash(key)}, cert, thumb, "test")
+		server, err = startReplAgentServer("127.0.0.1:0", a, replAgentConfig{KeyHash: replKeyHash(key)}, cert, thumb, appVersion)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -195,6 +195,10 @@ func testNativePairedMigration(t *testing.T, method string) {
 		app.vmReceive.receiver = recv
 		handler := newTargetServiceHandler(app, nil)
 		recv.SetTargetHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == vmReceiverAPI+"target/info" && r.Method == http.MethodGet {
+				writeJSON(w, http.StatusOK, replTargetInfo{OK: true, Computer: dstFacts.Computer, Version: appVersion})
+				return
+			}
 			if r.URL.Path != vmReceiverAPI+"target/native-reservation" {
 				http.Error(w, "unexpected route", 404)
 				return
@@ -263,6 +267,7 @@ func testNativePairedMigration(t *testing.T, method string) {
 	}
 	x.providerState = "healthy"
 	x.fail = ""
+	testTrialAfterReconnection(t, console, x, method)
 	x.must(t, "review-return")
 	wantDetach := 0
 	if method == nativeStorage {

@@ -565,8 +565,8 @@ async function fixture(browser,old=false){
    if(action==='failover'&&req.method==='GET'){send(200,Object.assign({ok:true,hyperV:true,folder:rtgt?'D:\\RemoteCopies':'D:\\Migration\\VMware-Copies\\Received',receiving:true},failover,url.searchParams.get('switches')==='1'?{switches:[{name:'Isolated test',type:'Private'},{name:'LAN',type:'External'}]}:{}));return;}
    if(action==='failover'&&data.action==='start'){failover.failovers=[{id:'f1',mode:data.request.mode,name:data.request.name,vmId:'6f1d4c3a-0000-4000-8000-000000000001',copies:data.request.copies,recoveryPoint:'2026-11-25T14:19:23Z',started:'2026-11-25T14:30:00Z'}];failover.copies.forEach(c=>{if(data.request.copies.includes(c.name))c.held='test failover '+data.request.name;});send(200,{ok:true});return;}
    if(action==='targettest'&&req.method==='GET'){const t=(state.vmware&&state.vmware.target)||{};send(200,Object.assign({ok:true,connected:!!t.connected,platform:t.platform||'',server:t.server||'',user:t.user||'',node:t.node||''},targetTest));return;}
-   if(action==='targettest'&&data.action==='start'){Object.assign(targetTest,{running:true,log:['14:30:00  Pausing APP01 when its current round finishes, so the copy is one whole recovery point.']});send(200,{ok:true});return;}
-   if(action==='targettest'&&data.action==='end'){targetTest.tests=[];targetTest.log=['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.'];send(200,{ok:true});return;}
+   if(action==='targettest'&&data.action==='start'){Object.assign(targetTest,{agent:data.agent,job:data.job,operation:'start-1',running:true,log:['14:30:00  Pausing APP01 when its current round finishes, so the copy is one whole recovery point.']});send(200,{ok:true});return;}
+   if(action==='targettest'&&data.action==='end'){targetTest.tests=targetTest.tests.filter(t=>t.id!==data.id);Object.assign(targetTest,{agent:data.reviewed.agent,job:data.reviewed.job,operation:'end-1',log:['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.']});send(200,{ok:true,operation:'end-1'});return;}
    if(action==='failover'&&data.action==='end'){failover.failovers=[];failover.copies.forEach(c=>{delete c.held;});send(200,{ok:true});return;}
    if(action==='receiverpush'){if(!data.computer){send(400,{error:'Type the target computer\'s name.'});return;}repl.targets=repl.targets||[];const id='tgt-'+(repl.targets.length+1),up=data.computer.toUpperCase(),fo=data.folder||'C:\\Received',th='AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899';repl.targets.push({id,name:up,address:'198.51.100.40:44380',thumbprint:th,folder:fo,pushed:true,live:{reachable:true,info:{ok:true,computer:up,isHyperV:false,folder:fo}}});send(200,{ok:true,targetId:id,computer:up,address:'198.51.100.40',addresses:['198.51.100.40'],port:44380,folder:fo,thumbprint:th,code:'ABCDEFGHJKLMNPQRSTUV'});return;}
    if(action==='aftercut'){if(data.action==='rename'){if(!repl.renameOk){send(400,{ok:false,error:'The domain needs an account that may rename computers. Type one and press Rename again.'});return;}send(200,{ok:true,name:'APP-02',note:'Renamed to APP-02. The moved server restarts in about a minute; check again once it answers.'});return;}send(200,{ok:true,checks:repl.aftercut||[],checkedAt:new Date().toISOString()});return;}
@@ -6006,7 +6006,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-tt-end="t1"]').click();await f.page.waitForFunction(()=>document.querySelector('#migrateDialog').open);
   await f.page.locator('#migrateConfirmInput').fill('APP01-TEST');await f.page.locator('#migrateConfirmButton').click();
   await f.page.waitForFunction(()=>document.querySelector('#ttLog').textContent.includes('replica was not touched'));
-  assert.deepEqual(f.replCalls.filter(c=>c.action==='targettest'&&c.body.action==='end').map(c=>c.body),[{action:'end',id:'t1',confirm:'APP01-TEST'}]);
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='targettest'&&c.body.action==='end').map(c=>c.body),[{action:'end',id:'t1',reviewed:{agent:'ag1',job:'a1b2c3d4e5f60718',platform:'proxmox',server:'pve1.example.com',sourceID:'150',vmID:'205'},confirm:'APP01-TEST'}]);
   await f.page.waitForFunction(()=>!document.querySelector('#rpRunbook').disabled);await f.page.locator('#rpRunbook').click();await f.page.waitForFunction(()=>!document.querySelector('#rpRunbookDocx').classList.contains('hidden'));
   assert.equal(f.replCalls.filter(c=>c.action==='runbook').length,1);assert(f.opens.includes('replrunbook'));await f.page.locator('#rpRunbookDocx').click();await f.page.waitForFunction(()=>true);
   await f.page.setViewportSize({width:1440,height:1000});await f.page.evaluate(()=>document.activeElement.blur());await f.page.locator('.rp-body').evaluate(e=>e.scrollTop=0);await f.page.screenshot({path:out+'/replication-1440x1000.png'});await f.page.locator('.rp-body').evaluate(e=>{const h=document.querySelector('#rpAgents');e.scrollTop=h.offsetTop-e.offsetTop-8;});await f.page.screenshot({path:out+'/replication-jobs-1440x1000.png'});
@@ -11550,6 +11550,500 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Job verification records the isolated test and retains its failed result',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const now=new Date().toISOString(),copy={id:'copyA',revision:'A',name:'Test VM',server:target,platform:'HyperCore',sourceVM:'Receiver',vmID:'vm1',sourceID:'vm0',started:now,recoveryPoint:now,cleanup:'removed',updated:now};
+  const unfinished={...copy,id:'copyB',name:'Interrupted test',vmID:'vm2',startUnconfirmed:true,cleanup:'incomplete'};
+  const journal={sequence:1,tests:[unfinished,copy]},checks=[{id:'test-failover',title:'Test failover',status:'unknown',detail:'A test result is due.'}];
+  await p.route('**/api/repl/readiness',async r=>{
+    const q=r.request().postDataJSON();calls.push(q);
+    assert.equal(q.action,'verification');assert.equal(q.agent,'ag1');assert.equal(q.id,'jobA');
+    if(q.verification.action==='test'){
+      assert.equal(q.verification.sequence,1);assert.equal(q.verification.revision,'A');
+      assert.equal(q.verification.id,copy.id);assert(q.verification.confirmed);
+      copy.result={...q.verification,at:now};journal.sequence++;
+      checks[0].status=copy.result.status;checks[0].detail='Test failed. Review the finding.';
+    }
+    await r.fulfill({json:{ok:true,verification:journal,currentTests:{copyA:true,copyB:true},readiness:{decision:'review',revision:'A',evaluated:now,checks}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpVerify');
+  const box=p.locator('#vrBody'),button=box.getByRole('button',{name:'Record result'});
+  await button.waitFor({timeout:6000});assert(await button.isDisabled());
+  assert.equal(await button.count(),1);
+  await box.getByText('Cleanup pending',{exact:true}).waitFor();
+  assert.match(await box.textContent(),/Use End test to finish cleanup/);
+  await box.getByLabel('Checked by').fill('Casey');
+  await box.getByLabel('Result',{exact:true}).selectOption('fail');
+  await box.getByLabel('What did you observe?').fill('Wrong page <img src=x>');
+  assert(await button.isDisabled());await box.getByRole('checkbox').check();
+  if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/test.png'});}
+  await button.click();await box.getByText('Test failed',{exact:true}).waitFor();
+  assert.equal(await box.locator('img').count(),0);assert.equal(await button.count(),0);
+  unfinished.cleanup='removed';
+  await p.locator('#vrClose').click();await viaTask(f,'#rpVerify');
+  await box.getByText('Test failed',{exact:true}).waitFor();
+  await box.getByText('Startup unconfirmed',{exact:true}).waitFor();
+  assert.equal(await button.count(),0);
+  assert.match(await box.textContent(),/Casey/);assert.equal(calls.length,3);
+  await p.setViewportSize({width:400,height:610});
+  assert(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  await p.keyboard.press('Escape');await p.locator('#vrDialog').waitFor({state:'hidden'});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Job verification reconnects to clean up only the reviewed test after remapping a job',async()=>{const f=await fixture(browser);try{
+  const p=f.page,now=new Date().toISOString(),target='pve.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Moved archive',receiver:{address:'new.lab.example:44380'},disks:[{source:'0',target:'Moved.vhdx'}]},status:{state:'idle',rounds:2,disks:[]}};
+  const agent=id=>({id,name:id.toUpperCase(),address:id+'.lab.example:44390',os:'Windows',live:{reachable:true,computer:id.toUpperCase(),platform:'Windows Server 2022',jobs:[job],alerts:[]}});
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},agents:[agent('ag1'),agent('ag2')],targets:[],
+    summary:{agents:2,unreachable:0,jobs:2,healthy:2,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  f.state.vmware=f.state.vmware||{};f.state.vmware.target={platform:'scale',server:'unrelated.lab.example',user:'Casey',connected:true};
+  const identity={agent:'ag1',job:'jobA',platform:'proxmox',server:target,sourceID:'110',vmID:'115'};
+  const old={...identity,id:'copyA',revision:'A',name:'Archive-TEST',sourceVM:'Old receiver',started:now,recoveryPoint:now,cleanup:'incomplete',updated:now,startUnconfirmed:true};
+  const another={...old,id:'copyB',agent:'ag2',name:'Never select me'},ambiguous={...old,id:'copyC',agent:'',name:'Legacy copy'};
+  f.targetTest.tests=[another,ambiguous,old];
+  await p.route('**/api/repl/readiness',async r=>{
+    const q=r.request().postDataJSON();calls.push(q);
+    const ended=!f.targetTest.tests.some(t=>t.id===old.id);
+    const journal={sequence:ended?2:1,tests:[{...old,cleanup:ended?'removed':'incomplete'}]};
+    await r.fulfill({json:{ok:true,verification:journal,currentTests:{copyA:false},readiness:{decision:'review',revision:'B',evaluated:now,checks:[{id:'test-failover',title:'Test failover',status:'warn',detail:'Startup was not confirmed.'}]}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  const list=p.locator('#ttTests');
+  await list.locator('[data-tt-end="copyA"]').waitFor({state:'attached',timeout:6500});
+  assert.equal(await list.locator('[data-tt-end]').count(),1,'same job on a different agent and an ambiguous legacy record must stay hidden');
+  assert(await p.locator('#ttOpen').evaluate(b=>b.classList.contains('hidden')),'the new disk mapping cannot start a VM');
+  await viaTask(f,'#rpVerify');
+  const box=p.locator('#vrBody'),form=p.locator('#ttForm'),manage=box.getByRole('button',{name:'Review cleanup…'});
+  await box.getByText('Historical',{exact:true}).waitFor();
+  assert.equal(await box.getByRole('button',{name:'Record result'}).count(),0);
+  await manage.click();
+  await form.locator('#ttConnectButton').waitFor();
+  assert(await form.locator('#ttCleanupEnd').isDisabled());assert(await form.locator('#ttStart').isHidden());
+  assert(await form.locator('#ttPlatform').isDisabled());assert.equal(await form.locator('#ttPlatform').inputValue(),'proxmox');
+  assert(await form.locator('#ttServer').evaluate(b=>b.readOnly));assert.equal(await form.locator('#ttServer').inputValue(),target);
+  assert.match(await form.innerText(),/Old receiver \(110\)/);
+  assert.match(await form.innerText(),/Archive-TEST \(115\)/);
+  await form.locator('#ttUser').fill('operator@pve!move');await form.locator('#ttPassword').fill('fictional');
+  await form.locator('#ttConnectButton').click();
+  await p.waitForFunction(()=>!document.querySelector('#ttCleanupEnd').disabled);
+  assert.equal(await form.locator('#ttPassword').inputValue(),'');
+  if(process.env.SIMM_VERIFY_PREVIEW){await form.screenshot({path:out+'/cleanup.png'});}
+  await form.locator('#ttCleanupEnd').click();
+  const confirm=p.locator('#migrateDialog');
+  await confirm.waitFor();assert.match(await confirm.innerText(),/Archive-TEST \(115\)/);
+  await p.locator('#migrateConfirmInput').fill('Never select me');assert(await p.locator('#migrateConfirmButton').isDisabled());
+  await p.locator('#migrateDialogCancel').click();assert.equal(f.replCalls.filter(c=>c.action==='targettest'&&c.method==='POST').length,0);
+  await form.locator('#ttFormClose').click();await form.waitFor({state:'hidden'});
+  f.targetTest.tests=[{...old,vmID:'116'}];
+  await manage.click();
+  await form.locator('#ttConnected').getByText(/identity changed/).waitFor();
+  assert(await form.locator('#ttCleanupEnd').isDisabled(),'a changed clone cannot be deleted');
+  await form.locator('#ttFormClose').click();
+  Object.assign(f.targetTest,{tests:[old,another],agent:'ag2',job:'jobA',operation:'unrelated',error:'Error on a different source',log:['Never reveal this log']});
+  let first=true;
+  await p.route('**/api/repl/targettest',async r=>{
+    if(!first||r.request().method()!=='POST'){await r.fallback();return;}
+    const q=r.request().postDataJSON();first=false;
+    assert.deepEqual(q,{action:'end',id:'copyA',reviewed:identity,confirm:'Archive-TEST'});
+    Object.assign(f.targetTest,{running:true,agent:'ag1',operation:'attempt-1',log:['Ending the test…'],error:''});
+    await r.fulfill({json:{ok:true,operation:'attempt-1'}});
+  });
+  await manage.click();await form.locator('#ttCleanupEnd').click();
+  assert.doesNotMatch(await form.innerText(),/Error on a different source/);
+  assert.doesNotMatch(await p.locator('#ttLog').textContent(),/Never reveal this log/);
+  await p.locator('#migrateConfirmInput').fill('Archive-TEST');await p.locator('#migrateConfirmButton').click();
+  await p.waitForFunction(()=>document.querySelector('#ttLog').textContent.includes('Ending the test'));
+  assert(await form.locator('#ttCleanupEnd').isDisabled());
+  Object.assign(f.targetTest,{running:false,error:'Cleanup interrupted. Reconnect to the platform.'});
+  await form.getByText(/Cleanup interrupted/).waitFor({timeout:9000});
+  assert.equal(calls.length,1,'an interrupted cleanup must not appear complete');
+  f.targetTest.error='';
+  await form.locator('#ttCleanupEnd').click();
+  await p.locator('#migrateConfirmInput').fill('Archive-TEST');await p.locator('#migrateConfirmButton').click();
+  await form.waitFor({state:'hidden'});
+  await box.getByText('Startup was not confirmed. Run a new isolated test.',{exact:true}).waitFor();
+  assert.equal(await manage.count(),0);assert.equal(await box.getByRole('button',{name:'Record result'}).count(),0);
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='targettest'&&c.method==='POST').map(c=>c.body),[{action:'end',id:'copyA',reviewed:identity,confirm:'Archive-TEST'}]);
+  assert.deepEqual(f.targetTest.tests,[another]);
+  assert.equal(calls.length,2);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Job verification separates rehearsals from application results and shows retests',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const now=new Date().toISOString(),journal={sequence:0,apps:[],appResults:[]};
+  const checks=[{id:'application',title:'Application validation',status:'unknown',detail:'Choose checks.'}];
+  let tries=0;
+  await p.route('**/api/repl/readiness',async r=>{
+    const q=r.request().postDataJSON().verification;calls.push(q);
+    if(q.action==='plan'){journal.apps=q.apps;journal.sequence++;checks[0].detail='Source · 0 of 1 passed';}
+    if(q.action==='observe'||q.action==='run'){
+      const pass=q.action==='observe'||++tries>1;
+      if(q.action==='run'){checks[0].status=pass?'pass':'fail';checks[0].detail=pass?'Source · 1 of 1 passed.':'Source · 0 of 1 passed · 1 failed.';}
+      journal.appResults.push({check:journal.apps[0],phase:q.phase,revision:'A',origin:q.action==='observe'?'Application owner':'Console web request',at:now,status:pass?'pass':'fail',note:q.note||(pass?'HTTP 200 with the expected text.':'HTTP 200, but the expected text was missing.')});
+      journal.sequence++;
+    }
+    await r.fulfill({json:{ok:true,verification:journal,phase:'source',live:true,readiness:{decision:'review',revision:'A',evaluated:now,checks}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpVerify');
+  const box=p.locator('#vrBody'),btn=name=>box.getByRole('button',{name,exact:true});
+  await p.locator('#vrNav').getByText('Applications').click();
+  await box.getByLabel('Page path').fill('/health');await box.getByLabel('Expected text',{exact:true}).fill('Orders online');
+  await btn('Save check').click();await btn('Run checks').click();
+  await btn('Retest').waitFor();
+  assert.deepEqual(journal.apps,[{kind:'https',target:'/health',expected:'Orders online'}]);
+  assert.equal(tries,1);assert.match(await box.textContent(),/text was missing/);
+  await box.getByLabel('Checking').selectOption('rehearsal');
+  assert.equal(await btn('Run checks').count(),0);await btn('Record outcome').click();
+  await box.getByLabel('Application owner').fill('Casey');await box.getByLabel('Workflow result').selectOption('pass');
+  await box.getByLabel('Observed outcome').fill('Page loaded in console');await box.getByRole('checkbox').check();
+  await btn('Record observation').click();await box.getByText('Page loaded in console',{exact:true}).first().waitFor();
+  assert.equal(tries,1);assert.equal(checks[0].status,'fail');
+  await box.getByLabel('Checking').selectOption('source');await btn('Retest').click();
+  await box.getByText('Source · 1 of 1 passed.').waitFor();
+  assert.equal(journal.appResults.length,3);
+  if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/apps.png'});}
+  await box.getByText('Application history · 3').click();
+  await p.setViewportSize({width:390,height:590});
+  assert(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Job verification reviews dependency order and requires a confirmed moved server',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const now=new Date().toISOString(),verification={serviceRuns:[],sequence:0};
+  const checks=[{id:'services',title:'Service plan',status:'pass',detail:'Stops WebSvc and MailSvc.'}];
+  let moved=false;
+  await p.route('**/api/repl/readiness',async r=>{
+    const q=r.request().postDataJSON().verification;calls.push(q);
+    if(q.action==='service-plan'){
+      assert(!moved);assert.equal(q.mode,'start');assert.equal(q.timeout,45);
+      verification.servicePlan={mode:'start',saved:now,timeout:45,names:['WebSvc','DependentSvc'],skipped:['MailSvc']};verification.sequence++;
+    }
+    if(q.action==='run-services'){
+      assert(moved&&q.confirmed);assert.equal(q.review,'jobA-1');assert.equal(q.computer,'OAK');
+      verification.serviceRuns.push({state:'pass',plan:verification.servicePlan,started:now,cutover:now,outcomes:[{name:'WebSvc',status:'pass',at:now,detail:'Running verified.'}]});
+      verification.sequence++;
+    }
+    await r.fulfill({json:{ok:true,verification,serviceCurrent:true,serviceReview:moved?'jobA-1':'',computer:'OAK',cutover:now,phase:moved?'moved':'source',live:true,stops:['WebSvc','MailSvc'],readiness:{decision:moved?'done':'review',revision:'A',evaluated:now,checks}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpVerify');await p.locator('#vrNav').getByText('Services',{exact:true}).click();
+  const box=p.locator('#vrBody'),btn=name=>box.getByRole('button',{name,exact:true});
+  await box.getByLabel('After the move').selectOption('start');await box.getByLabel('Timeout per service').fill('45');
+  await btn('Read dependencies and save').click();
+  await box.getByText('DependentSvc',{exact:true}).waitFor();
+  assert.deepEqual(await box.locator('ol li').allTextContents(),['WebSvc','DependentSvc']);
+  assert.match(await box.textContent(),/Already stopped on the source · MailSvc/);
+  assert.equal(await btn('Start and verify services').count(),0);
+  moved=true;await p.locator('#vrRefresh').click();
+  const start=btn('Start and verify services');await start.waitFor();
+  assert(await start.isDisabled());await box.getByRole('checkbox').check();
+  await box.getByLabel('Type OAK to confirm').fill('OTHER');assert(await start.isDisabled());
+  await box.getByLabel('Type OAK to confirm').fill('OAK');assert(await start.isEnabled());
+  if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/service.png'});}
+  await start.click();await box.getByText('Running verified.').waitFor();
+  assert.equal(calls.filter(q=>q.action==='run-services').length,1);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Job checks show Windows writers, BitLocker and changes at the same disk number',async()=>{const f=await fixture(browser);try{
+  const page=f.page,p=page,size=107374182400,now=new Date().toISOString();
+  const spec={id:'physical',name:'LAB',receiver:{address:'192.0.2.50:44380',thumbprint:'a'.repeat(64)},disks:[{source:'0',target:'disk-0',targetDevice:'b'.repeat(64),serial:'original',size}]};
+  Object.assign(f.repl,{serial:1,diskList:[{id:'0',system:true,serial:'original',size,identity:'gpt:example',volumes:[{mounts:['C:'],fileSystem:'NTFS'}]}],bootDisks:[{name:'disk-0',size,device:'c'.repeat(64)}],
+   agents:[{id:'ag1',name:'LAB',address:'lab.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,jobs:1,healthy:1}});
+  let reads=0;
+  await p.route('**/api/repl/agent',async r=>{
+    const q=r.request().postDataJSON();
+    if(q.action!=='migration-evidence'){await r.fallback();return;}
+    reads++;
+    if(reads===2){
+      await r.fulfill({json:{ok:true,agent:q.id,facts:{checked:now,firmware:'uefi',writerProblem:'VSS could not contact its writers (0x80042318)',protectionProblem:'Check the Windows encryption provider and agent permissions.'}}});
+      return;
+    }
+    await r.fulfill({json:{ok:true,agent:q.id,facts:{checked:now,firmware:'uefi',writers:[{name:'Registry Writer',status:'pass',detail:'Stable'},{name:'SQL Writer',status:'fail',detail:'Writer timed out (0x800423F2)'}],protection:[{drive:'C:',status:'warn',detail:'Encrypted with protection off'}]}}});
+  });
+  await goTool(f,'replicate');await page.locator('#rpAgents tr[data-rp-row="ag1|physical"] td:first-child').click();
+  await viaTask(f,'#rpEdit');await page.waitForSelector('[data-rp-disk="0"]');
+  const pick=page.locator('#rpJobDisks [data-rp-disk="0"]'),target=page.locator('#rpJobDisks [data-rp-target="0"]');
+  const saves=()=>f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save');
+  await page.locator('#rpRecvCode').fill('K7QMZ-2RT4X-9WBNP-H3VDA');
+  await page.locator('#rpChecks > summary').click();await page.locator('#rpRecheck').click();
+  await page.waitForSelector('#rpJobDisks select[data-rp-target="0"]');
+  await p.locator('#pfRead').click();
+  await p.locator('#pfCard').getByText('SQL Writer',{exact:true}).waitFor();
+  const card=p.locator('#pfCard'),detail=await card.textContent();
+  for(const text of ['Writer timed out','1 of 2 stable','Encrypted with protection off','UEFI','GPT','Destination changed','disk-0']){assert(detail.includes(text),text+' absent from '+detail);}
+  await p.locator('#rpJobSave').click();assert.equal(saves().length,0);
+  assert.match(await p.locator('#rpCheckList').textContent(),/reviewed hardware/);
+  if(process.env.SIMM_VERIFY_PREVIEW){await card.screenshot({path:out+'/pf.png'});}
+  f.repl.bootDisks[0].device=spec.disks[0].targetDevice;
+  await p.locator('#rpRecheck').click();await p.waitForFunction(()=>document.querySelector('#pfCard').textContent.includes('Receiver hardware identified'));
+  await card.getByText(/could not contact its writers/).first().waitFor();
+  const refreshed=await card.textContent();
+  assert(refreshed.includes('0x80042318')&&refreshed.includes('Check the Windows encryption provider'),refreshed);
+  assert(!refreshed.includes('Writer timed out')&&!refreshed.includes('Encrypted with protection off'),refreshed);
+  if(process.env.SIMM_VERIFY_PREVIEW){await card.screenshot({path:out+'/pf-missing.png'});}
+  assert.equal(reads,2);assert.equal(saves().length,0);
+  await p.locator('#rpJobSave').click();await p.waitForFunction(()=>!document.querySelector('#rpEditor').open);
+  assert.equal(saves()[0].body.spec.disks[0].targetDevice,'b'.repeat(64));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Job checks identify incompatible settings and preserve edits while reconnecting',async()=>{const f=await fixture(browser);try{
+  const p=f.page,now=new Date().toISOString(),size=107374182400,pin='A'.repeat(64);
+  const spec={id:'one',name:'LAB',fixedDisks:true,receiver:{address:'birch.lab.example:44380',thumbprint:pin},disks:[{source:'0',target:'os.vhdx',serial:'original',size}]};
+  const fixed={key:'fixed-disks',name:'fixed-size disks',support:'no',minimum:'3.5.90'};
+  const source={id:'ag1',name:'LAB',address:'oak.lab.example:44390',features:[{key:'rounds',name:'schedule and cutover',support:'yes'},{key:'space',name:'free-space reserve',support:'yes'},fixed],
+    live:{version:'3.5.71',lastContact:now,reachable:true,platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}};
+  const target={id:'dst',name:'BIRCH',address:spec.receiver.address,thumbprint:pin,features:[{...fixed}],live:{version:'',reachable:true,lastContact:now,info:{version:'3.5.87',computer:'BIRCH',isHyperV:true}}};
+  Object.assign(f.repl,{serial:1,consoleVersion:'3.5.98',diskList:[{id:'0',system:true,serial:'original',size}],agents:[source],targets:[target],summary:{agents:1,jobs:1,healthy:1}});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|one"] td:first-child').click();
+  await viaTask(f,'#rpEdit');await p.waitForSelector('[data-rp-disk="0"]');
+  const card=p.locator('#mcHealth'),text=()=>card.innerText();
+  await p.locator('#mcSummary').press('Enter');
+  for(const label of ['Source agent','Target Service','Console','3.5.98','Last contact','3.5.71','3.5.87','2 unsupported choices','fixed-size disks','3.5.90 or later']) {assert((await text()).includes(label),label+' missing from '+await text());}
+  await p.locator('#rpJobName').fill('Keep this edit');
+  await p.locator('#rpJobSave').click();
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'),'an incompatible selection reached Save');
+  if(process.env.SIMM_VERIFY_PREVIEW){await card.screenshot({path:out+'/mixed.png'});}
+  source.live.reachable=false;target.features[0].support='yes';target.live.info.version='3.5.91';
+  await p.locator('#mcRefresh').click();await p.locator('#mcMessage').getByText(/not answering/).waitFor();
+  assert(!(await text()).includes('does not support'),'a failed connection was reported as missing support');
+  assert.equal(await p.locator('#rpJobName').inputValue(),'Keep this edit');
+  source.live.reachable=true;source.live.version='3.5.97';fixed.support='yes';
+  await p.locator('#mcRefresh').click();await p.locator('#mcSummary').getByText(/4 of 4/).waitFor();
+  assert.equal(await p.locator('#rpFixed').inputValue(),'fixed');
+  assert.equal(await p.locator('#rpJobName').inputValue(),'Keep this edit');
+  assert.equal(await p.locator('#rpCheckList [data-rp-check="error"]').count(),0);
+  if(process.env.SIMM_VERIFY_PREVIEW){await card.screenshot({path:out+'/ready.png'});}
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Job verification charts distinguish missing readings and recorded transfers',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const at=Math.floor(Date.now()/1000)-3600,Mi=1024*1024;
+  const samples=Array.from({length:60},(_,i)=>({at:at+60*i,age:300+(i%16)*60,state:'idle',pending:(i%14+2)*Mi,delta:Mi,kind:'files',goal:900}));
+  samples[18]={at:at+1080,state:'offline',goal:900};delete samples[19].delta;
+  const passes=Array.from({length:10},(_,i)=>({at:new Date((at+i*300)*1000).toISOString(),seq:i+1,status:'ok',bytes:{read:Mi*(i+10),sent:Mi*(i+2),written:Mi*(i+5)}}));
+  passes[9].status='failed';passes[9].bytes={read:Mi*4,sent:Mi,partial:true};
+  let goal=12;
+  await p.route('**/api/repl/readiness',async r=>{
+    const q=r.request().postDataJSON();calls.push(q);
+    if(q.action==='trends'){await r.fulfill({json:{ok:true,trends:{samples,passes,over:560,observed:3300,unknown:240,periods:[{minutes:15,since:at+44*60,observed:900,unknown:0,over:300}],access:{goal,seconds:480,detail:'Owner confirmed the production workflow.'}}}});return;}
+    if(q.verification.action==='plan'){goal=q.verification.rto;}
+    await r.fulfill({json:{ok:true,phase:'source',verification:{apps:[{kind:'workflow',target:'Billing'}],rto:goal,sequence:8},readiness:{revision:'D',evaluated:new Date().toISOString(),decision:'review',checks:[]}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpTrends');
+  const d=p.locator('#vrDialog'),body=p.locator('#vrBody'),series=p.locator('#trSeries');
+  await series.getByText('Recovery point age',{exact:true}).waitFor();
+  assert.equal(calls.length,1);assert.equal(calls[0].action,'trends');
+  assert((await body.innerText()).includes('4m unknown'));
+  const slider=body.getByRole('slider');
+  await slider.focus();await slider.press('Home');assert.equal(await slider.inputValue(),'0');
+  await slider.press('ArrowRight');assert.equal(await slider.inputValue(),'1');
+  await series.locator('svg').click({position:{x:90,y:32}});assert(Number(await slider.inputValue())>1);
+  await slider.press('End');
+  const plot=series.locator('svg'),rect=await plot.boundingBox();
+  await plot.hover({position:{x:rect.width*(14+18*612/59)/640,y:60}});
+  assert.match(await series.locator('.tr-hover.visible').innerText(),/No contact[\s\S]*Unknown/);
+  assert.equal(await slider.inputValue(),'59','a hover must not change the selected point');
+  if(process.env.SIMM_VERIFY_PREVIEW){await d.screenshot({path:out+'/trend.png'});}
+  await series.getByRole('button',{name:'15 min',exact:true}).click();
+  assert.equal(await slider.getAttribute('max'),'15');
+  assert.match(await series.innerText(),/5m above goal[\s\S]*15m observed[\s\S]*0s unknown/);
+  await body.getByRole('button',{name:/Transfers/}).click();
+  assert.equal(await slider.getAttribute('max'),'0');
+  assert(await slider.isDisabled());
+  assert.match(await body.locator('.tr-read').innerText(),/Pass 10/);
+  await series.getByRole('button',{name:'All',exact:true}).click();
+  assert.equal(await slider.getAttribute('max'),'9');
+  assert.equal(calls.length,1,'the chart range needs no second agent call');
+  await body.getByRole('button',{name:/Backlog/}).click();
+  await series.locator('summary').click();await series.locator('tbody tr').first().waitFor();assert.equal(await series.locator('tbody tr').count(),60);
+  assert.match(await series.locator('tbody tr').filter({hasText:'No contact'}).innerText(),/Unknown/);
+  await body.getByRole('button',{name:/Transfers/}).click();
+  assert.match(await body.locator('.tr-read').innerText(),/Partial totals/);assert.match(await body.locator('.tr-read').innerText(),/Written\s*Unknown/);
+  assert((await body.innerText()).includes('Confirmed within goal'));
+  await p.setViewportSize({width:410,height:740});
+  assert(await body.evaluate(b=>b.scrollWidth<=b.clientWidth+1));
+  if(process.env.SIMM_VERIFY_PREVIEW){await d.screenshot({path:out+'/passes.png'});}
+  await p.locator('#vrNav').getByText('Applications',{exact:true}).click();
+  await body.locator('summary').filter({hasText:'Access goal'}).click();
+  await body.getByLabel('Access goal in minutes').fill('20');
+  await body.getByRole('button',{name:'Save goal'}).click();
+  await body.locator('summary').filter({hasText:'20m'}).waitFor();
+  assert.equal(goal,20);assert.equal(calls.at(-1).verification.apps[0].target,'Billing');
+  await p.locator('#vrClose').click();
+  await p.setViewportSize({width:1280,height:920});
+  await p.locator('#statusTheme').click();
+  await p.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
+  await viaTask(f,'#rpTrends');
+  await d.locator('.tr-window').waitFor();
+  await p.setViewportSize({width:375,height:720});
+  assert(await body.evaluate(b=>b.scrollWidth<=b.clientWidth+1));
+  const contrast=await d.evaluate(box=>{
+    const light=c=>c.match(/\d+/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+    return ['#vrNav [aria-pressed=true]','.tr-window [aria-pressed=true]','.tr-panel summary','.tr-window button','.tr-choice small'].map(sel=>{
+      const el=box.querySelector(sel),fg=light(getComputedStyle(el).color);
+      let surface=el;
+      while(surface!==box&&getComputedStyle(surface).backgroundColor==='rgba(0, 0, 0, 0)'){surface=surface.parentElement;}
+      const bg=light(getComputedStyle(surface).backgroundColor);
+      return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+    });
+  });
+  assert(contrast.every(v=>v>=4.5),'Dark chart labels and tabs must be legible '+contrast);
+  if(process.env.SIMM_VERIFY_PREVIEW){await d.screenshot({path:out+'/trend-dark.png'});}
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('VMware Before and after optional subfolders use the selected paths only',async()=>{const f=await fixture(browser);try{
+
+  const p=f.page,posted=[];f.state.restore.packages.lastCollection='C:\\Reports\\APP01_20261121';
+  await p.route('**/api/vmware/compare',async route=>{
+    const req=route.request();if(req.method()!=='POST'){await route.fallback();return;}
+    const q=req.postDataJSON();posted.push(q);
+    if(q.action==='permission-shares'){await route.fulfill({json:{ok:true,shares:[{name:'Finance',before:true,after:true},{name:'Archive',before:true,after:false}]}});return;}
+    await route.fallback();
+  });
+  await goTool(f,'environment');await goTool(f,'compare');
+  const check=p.locator('#cmpAclUse'),input=p.locator('#cmpAclPath'),run=p.locator('#vmCompareRun');
+  assert(!(await check.isChecked()));await check.check();assert(await p.locator('#cmpAclList').isDisabled());
+  await p.locator('#vmCompareBefore').click();await p.waitForFunction(()=>/Before/.test(document.querySelector('#vmCompareBeforeText').textContent));
+  await p.locator('#vmCompareUseLast').click();await p.locator('#cmpAclList').click();
+  await p.locator('#cmpAclShares').getByRole('button',{name:'Finance'}).click();assert.equal(await input.inputValue(),'Finance\\');
+  assert.match(await p.locator('#cmpAclShares').innerText(),/Before only/);
+  await input.fill('Finance\\..\\Other');assert(await run.isDisabled());assert(await p.locator('#cmpAclAdd').isDisabled());
+  await input.fill('Finance/Invoices');await input.press('Enter');
+  assert(await run.isEnabled());await input.fill('finance\\Invoices\\Bills');
+  assert(await p.locator('#cmpAclAdd').isDisabled());assert.match(await p.locator('#cmpAclHint').innerText(),/overlaps/);
+  await input.fill('Archive\\History');await p.locator('#cmpAclAdd').click();
+  if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#cmpAcl').screenshot({path:out+'/folders.png'});}
+  await p.getByRole('button',{name:'Remove Archive\\History'}).click();
+  await check.uncheck();assert(await run.isEnabled());await check.check();
+  await run.click();await p.waitForFunction(()=>document.querySelector('#vmwareTabBadge').textContent==='Working');
+  assert.equal(posted.length,2);assert.deepEqual(posted[1].subfolders,['Finance\\Invoices']);
+  const result=vmwareCompareFixture();
+  const change={label:'NTFS · Finance\\Invoices',item:'Finance\\Invoices\\Audit',kind:'unverified',important:true,unverified:'The exported folder could not be read.'};
+  result.result.attention=[change];result.result.attentionCount=1;
+  result.datasets.push({key:'subfolder1',label:change.label,available:true,beforeCount:2,afterCount:2,changed:0,added:0,removed:0,expected:0,changes:[change]});
+  f.vm.compare=result;Object.assign(f.state.vmware,{running:false,action:'',compareSerial:1});
+  await p.locator('tr[data-compare="subfolder1"]').press('Enter');
+  assert.match(await p.locator('.vm-changes').innerText(),/Finance\\Invoices\\Audit/);
+  assert.match(await p.locator('#vmCompareAttention').innerText(),/Not verified/);
+  assert(!(await p.locator('.vm-changes').innerText()).includes('No differences.'));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Job verification follows a finding from assignment to business sign-off and export',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const now='2026-12-13T16:00:00Z',cutover='2026-12-13T15:00:00Z',check={kind:'workflow',target:'Create a shipping label'};
+  const journal={sequence:5,apps:[check],appResults:[{check,phase:'moved',revision:'A',cutover,status:'fail',at:now,origin:'Application owner',owner:'Sam Lee',note:'The print preview was blank.'}],findings:[],acceptance:[]};
+  const link={key:'ref-1',category:'application',at:now,label:'After the move · '+check.target};
+  const review={token:'move-1',findings:[],open:0,exceptions:0,resolved:0,accepted:false,pending:'Repeat the failed workflow.'};
+  let reports=0;
+  await p.route('**/api/repl/readiness',async r=>{
+    const body=r.request().postDataJSON();
+    if(body.action==='closeout'){reports++;await r.fulfill({json:{ok:true,record:'Record.html',summary:'Summary.html'}});return;}
+    const q=body.verification;calls.push(q);
+    if(q.action==='finding'||q.action==='decision'){
+      const item={at:now,status:q.status,owner:q.owner,note:q.note,scope:{phase:'moved'}};
+      if(q.action==='finding'){
+        if(!q.id){journal.findings.push({id:'F001',category:q.category,title:q.title,evidence:link,events:[]});}
+        journal.findings[0].events.push(item);
+        const allowed={assign:['correct','assign','exception'],correct:['pass','fail','assign'],pass:['resolve','fail'],resolve:['reopen']};
+        review.findings=[{id:'F001',state:q.status,owner:'Sam Lee',allowed:allowed[q.status]}];
+        review.resolved=q.status==='resolve'?1:0;review.open=1-review.resolved;
+      }else{journal.acceptance.push(item);review.accepted=q.status==='accept';}
+      journal.sequence++;
+    }
+    await r.fulfill({json:{ok:true,verification:journal,review,links:[link],phase:'moved',cutover,live:true,readiness:{decision:'done',revision:'A',evaluated:now,checks:[]}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpVerify');
+  const box=p.locator('#vrBody'),btn=name=>box.getByRole('button',{name,exact:true}),nav=p.locator('#vrNav');
+  await nav.getByText('Applications').click();await btn('Add finding').click();
+  assert.equal(await box.getByLabel('Linked result').inputValue(),link.key);
+  assert(await box.getByLabel('Area',{exact:true}).isDisabled());
+  await box.getByLabel('Finding',{exact:true}).fill('Shipping label has no preview');
+  async function saveStep(button,name,note,confirmation){
+    await box.getByLabel(name,{exact:true}).fill('Sam Lee');
+    await box.getByLabel('Observation',{exact:true}).fill(note);
+    if(confirmation){assert(await btn(button).isDisabled());await box.getByRole('checkbox').check();}
+    await btn(button).click();await box.locator('.vr-edit').waitFor({state:'detached'});
+  }
+  await saveStep('Save finding','Finding owner','Preview missing from shipping screen');
+  assert.equal(calls.at(-1).evidence,link.key);
+  assert.equal(await btn('Review acceptance…').count(),0);
+  await box.locator('[data-filter="open"]').click();
+  assert.equal(await box.locator('[data-filter="open"]').getAttribute('aria-pressed'),'true');
+  await btn('Next step… F001').click();
+  assert.equal(await box.getByLabel('Next step',{exact:true}).locator('option[value="resolve"]').count(),0);
+  await saveStep('Record correction','Corrected by','Updated the printer queue');
+  await btn('Next step… F001').click();
+  await saveStep('Retest passed','Retested by','Preview and print both work',true);
+  await btn('Next step… F001').click();
+  await saveStep('Sign off fix','Approved by','Owner reviewed the label',true);
+  assert.equal(review.accepted,false);assert.equal(await btn('Review acceptance…').count(),0);
+  await box.getByText('History · 4').click();
+  await box.getByText('Updated the printer queue').waitFor();
+  if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/findings.png'});}
+  journal.appResults.push({...journal.appResults[0],status:'pass',note:'Label printed.'});journal.sequence++;review.pending='';
+  await p.locator('#vrRefresh').click();
+  await btn('Review acceptance…').click();
+  await saveStep('Record acceptance','Business owner','Reviewed with the dispatch team',true);
+  assert.equal(review.accepted,true);
+  await btn('Write both reports').click();await box.getByText('Client summary · Summary.html').waitFor();
+  assert.equal(reports,1);assert.equal(calls.filter(x=>x.action==='decision').length,1);
+  assert(calls.filter(x=>x.action!=='get').every(x=>x.review==='move-1'&&x.revision==='A'));
+  await p.setViewportSize({width:390,height:600});
+  await btn('Withdraw acceptance…').click();
+  assert(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  await btn('Cancel').click();assert.equal(journal.acceptance.length,1);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
@@ -11654,6 +12148,79 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   }
   assert.equal(calls.filter(c=>c.action==='apply').length,3);assert.equal(calls.filter(c=>c.action==='return').length,3);
   assert(calls.every(c=>['options','review','apply','refresh','review-return','return'].includes(c.action)));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Application recovery tests retain an open report across retries and require review to save',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Accounts migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'paused',native:{method:'sql'},rounds:2,disks:[]}};
+  const plan={agent:'ag1',job:'jobA',paused:true,source:'OAK',pairs:[{letter:'D',dest:'X:\\'}],native:{plan:job.status.native}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:plan}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:1,cutOver:0,alerts:0}});
+  f.volsync.plan=plan;
+  const history={agent:'ag1',job:'jobA',sequence:0,results:[]};
+  const fields=[
+   ['Owner’s report','owner','Application or storage owner','text'],['Owner’s report','reference','Report or ticket ID','text'],
+   ['Owner’s report','pair','The report names both servers and covers this isolated test.','confirm'],
+   ['On the destination','awayHost','Active server','host'],['On the destination','awayExpected','Cumulative client commit IDs','ids'],
+   ['On the destination','awayActual','IDs read from the active database','ids'],['On the destination','queue','Send queue in bytes','count'],
+   ['On the destination','redo','Redo queue in bytes','count']
+  ].map(([group,key,label,kind])=>({group,key,label,kind}));
+  let offline=true,other=0;
+  await p.route('**/api/repl/native',async r=>{other++;await r.fulfill({status:409,json:{error:'Unexpected native action'}});});
+  await p.route('**/api/repl/recovery-trial',async r=>{
+    const q=r.request().postDataJSON();calls.push(q);
+    assert.deepEqual([q.agent,q.job,q.target,q.sequence],['ag1','jobA','tg1',q.action==='history'?0:history.sequence]);
+    let preview;
+    if(q.action==='begin'){
+      assert.equal(q.method,'sql');history.sequence++;
+      history.pending={id:'test-'+history.sequence,method:q.method,sourceName:source,targetName:target,version:'3.5.99',started:'2026-12-12T11:00:00Z',opening:'SQL Server confirmed the original roles, synchronization and empty send and redo queues.'};
+    }
+    if(q.action==='preview'||q.action==='finish'||q.action==='end'){
+      assert.equal(q.id,history.pending.id);
+      const ok=q.values.awayActual==='TX1 TX2 TX3';
+      const result={run:history.pending,owner:q.values.owner,reference:q.values.reference,outcome:ok?'matched':'review',digest:ok?'reviewed-2':'reviewed-1',
+        checks:[{label:'Active server',ok:true,detail:'Expected '+target},{label:'Committed IDs',ok,detail:ok?'3 expected and 3 observed':'1 missing and 0 unexpected'}]};
+      if(q.action==='preview'){preview=result;}
+      else{
+        if(q.action==='finish'){
+          assert.equal(q.digest,'reviewed-2');assert.equal(q.values.pair,'yes');assert.equal(q.values.queue,'0');
+          if(offline){offline=false;await r.fulfill({status:409,json:{ok:false,error:'The original destination is unavailable.'}});return;}
+        }else{result.outcome='incomplete';assert.deepEqual(Object.keys(q.values).sort(),['owner','reference']);}
+        history.results.push({...result,finished:'2026-12-12T12:00:00Z',closing:'Historical result.'});
+        delete history.pending;history.sequence++;
+      }
+    }
+    await r.fulfill({json:{ok:true,history,fields:history.pending?fields:[],preview}});
+  });
+  const $=id=>p.locator('#'+id),click=id=>$(id).click(),wait=id=>$(id).waitFor({state:'visible',timeout:6000});
+  const snap=async name=>{if(process.env.SIMM_TRIAL_PREVIEW){await $('trialDialog').screenshot({path:out+'/trial-'+name+'.png'});}};
+  const fit=async()=>{assert(await $('trialDialog').evaluate(d=>[d,...d.querySelectorAll('#trialBody,#trialActions,.trial-grid,.trial-route,button')].every(n=>n.scrollWidth<=n.clientWidth+2)&&d.getBoundingClientRect().bottom<=innerHeight+1));};
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpTrialOpen');await wait('trialMethod');
+  assert.equal(await $('trialMethod').inputValue(),'sql');assert.deepEqual(calls.map(q=>q.action),['history']);
+  await snap('start');await click('trialBegin');await wait('trial_owner');await click('trialNext');
+  assert.match(await $('trialMessage').textContent(),/Enter the owner/);
+  await $('trial_owner').fill('M. Rivera');await $('trial_reference').fill('LAB-41');await $('trial_pair').check();
+  await snap('owner');await click('trialNext');await $('trial_awayHost').selectOption(target);
+  await $('trial_awayExpected').fill('TX1 TX2 TX3');await $('trial_awayActual').fill('TX1 TX3');
+  await $('trial_queue').fill('0');await $('trial_redo').fill('0');await snap('destination');
+  for(const [width,height] of [[390,844],[800,600],[1280,800]]){
+    await p.setViewportSize({width,height});await fit();if(width===390){await snap('phone');}
+  }
+  await click('trialNext');await wait('trialEdit');assert.match(await $('trialBody').textContent(),/1 missing/);
+  await snap('review');await click('trialEdit');assert.equal(await $('trial_reference').inputValue(),'LAB-41');
+  await click('trialNext');await $('trial_awayActual').fill('TX1 TX2 TX3');await click('trialNext');await wait('trialFinish');
+  await click('trialFinish');await p.waitForSelector('#trialMessage.error');assert(await $('trialFinish').isEnabled());
+  await click('trialFinish');await wait('trialMethod');await p.locator('.trial-record summary').click();
+  await fit();await snap('result');assert.match(await $('trialBody').textContent(),/Report matched/);
+  await click('trialClose');await viaTask(f,'#rpTrialOpen');await wait('trialMethod');await click('trialBegin');await wait('trial_owner');
+  await $('trial_owner').fill('M. Rivera');await $('trial_reference').fill('LAB-42');
+  await p.keyboard.press('Escape');await wait('cfmDialogCancel');await click('cfmDialogCancel');assert(await $('trial_owner').isVisible());
+  await click('trialEnd');await wait('cfmDialogGo');await click('cfmDialogGo');await wait('trialMethod');
+  assert.match(await $('trialBody').textContent(),/Incomplete/);await click('trialClose');
+  assert.equal(other,0);assert.deepEqual(calls.map(q=>q.action),['history','begin','preview','preview','finish','finish','history','begin','end']);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Live rollback checks writes, isolation, current agent identity and service recovery before resuming',async()=>{const f=await fixture(browser);try{

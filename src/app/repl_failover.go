@@ -223,17 +223,18 @@ func replTestNetworkRiskOn(r replFailoverRequest, name, switchType string) error
 // replFailover records a VM started from copies, so a test can be ended
 // after the application restarts.
 type replFailover struct {
-	ID            string    `json:"id"`
-	Mode          string    `json:"mode"`
-	Name          string    `json:"name"`
-	VMID          string    `json:"vmId"`
-	Copies        []string  `json:"copies"`
-	Children      []string  `json:"children,omitempty"`
-	Folder        string    `json:"folder"`
-	Switch        string    `json:"switch,omitempty"`
-	RecoveryPoint time.Time `json:"recoveryPoint,omitempty"`
-	Started       time.Time `json:"started"`
-	ClusterResult string    `json:"clusterResult,omitempty"`
+	Verification  *replTargetTest `json:"verification,omitempty"`
+	ID            string          `json:"id"`
+	Mode          string          `json:"mode"`
+	Name          string          `json:"name"`
+	VMID          string          `json:"vmId"`
+	Copies        []string        `json:"copies"`
+	Children      []string        `json:"children,omitempty"`
+	Folder        string          `json:"folder"`
+	Switch        string          `json:"switch,omitempty"`
+	RecoveryPoint time.Time       `json:"recoveryPoint,omitempty"`
+	Started       time.Time       `json:"started"`
+	ClusterResult string          `json:"clusterResult,omitempty"`
 }
 
 var replVMNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}$`)

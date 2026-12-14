@@ -678,6 +678,8 @@ The [guided tour](https://migrationmanager.techsavage3d.com/tour/#native-replica
 
 ### Extend a Windows drive
 
+For a local drive on a computer without SIMM, [use standalone Drive Extender](#without-a-migration-job). For a paired destination or a computer managed by the SIMM Target Service, use SIMM so it can check for active transfers and reserve the destination.
+
 For a physical-to-virtual (P2V) live file migration, open **Migration and replication → Manual & specialized tools → Replicate servers**. Select the saved job and choose **Tasks → Extend target drive**. When configuring a job, you can also choose **Extend** beside the mapped drive or from a low-space warning. For example, if the source `D:` maps to `X:`, SIMM opens `X:` on the Windows destination. The source stays unchanged.
 
 ![Live file job with destination X on SCALE-VM01 selected after reading Scale, ready to review a final size of 500 GiB.](images/extend-live-drive.png)
@@ -714,7 +716,17 @@ Follow the [drive extension walkthrough](https://migrationmanager.techsavage3d.c
 
 #### Without a migration job
 
-Open the application menu and choose **Tools → Extend Windows drive**, or run [Extend-Windows-Drive.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe) as administrator in the guest. From an admin computer, select a paired target. The standalone download is signed SIMM under a name that opens this wizard. Keep its file name or launch SIMM with `--extend-drive`. You can also start from **Discovery → Virtualization Platforms** by selecting a Scale VM and choosing **Extend Windows drive**. Select its matching Windows target.
+**Standalone Drive Extender** runs on the Windows x64 computer that owns the volume. For a VM, run it inside the Windows guest. It needs no SIMM installation, agent, pairing or migration job.
+
+1. Make a restorable backup. Download [Extend-Windows-Drive.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe), check the digital signature and [SHA-256 checksum](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe.sha256.txt), then run it as administrator.
+2. Select the local **Drive**. Choose **Windows only** and **Use available space** to use existing unallocated space, or enter a final size in GiB. For a Scale VM that needs a larger disk, choose **Connect to Scale** and verify the VM and disk match. This sign-in lasts only for the current session.
+3. Select **Review changes** and compare the partition layouts. Check the backup before confirming a Windows Recovery move. Choose **Extend** only when ready to make a permanent change. Check **Drive results** when verification finishes.
+
+![Drive Extender previews adding 23 GiB to the local X drive using Windows only.](images/drive-extender.png)
+
+You can rename the executable. Drive Extender saves window settings in `%LOCALAPPDATA%\Drive Extender\Settings` and operation logs in `%LOCALAPPDATA%\Drive Extender\Drive-Expansion`. To update it, close the app and replace the executable. If your copy opens the full SIMM console, replace it with version 3.5.99 or later.
+
+**In SIMM**, choose **Tools → Extend Windows drive** or launch SIMM with `--extend-drive`. You can select a paired target from the admin computer. From **Discovery → Virtualization Platforms**, select a Scale VM, choose **Extend Windows drive** and confirm the matching Windows target.
 
 ### Choose source services and shutdown
 

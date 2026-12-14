@@ -18,6 +18,21 @@ func replSettingsNotKept(sent, kept replJobSpec) []string {
 			out = append(out, name)
 		}
 	}
+	for _, requested := range sent.Disks {
+		if requested.TargetDevice == "" {
+			continue
+		}
+		found := false
+		for _, disk := range kept.Disks {
+			if disk.Source == requested.Source && disk.Target == requested.Target && disk.TargetDevice == requested.TargetDevice {
+				found = true
+			}
+		}
+		if !found {
+			add(true, "the reviewed destination disk identity")
+			break
+		}
+	}
 	add(len(sent.Also) > 0 && len(kept.Also) < len(sent.Also), "the other targets")
 	add(len(sent.Receiver.Alternates) > 0 && len(kept.Receiver.Alternates) == 0, "the receiver's other addresses")
 	add(sent.IntervalMinutes > 0 && kept.IntervalMinutes == 0, "the interval between rounds")
@@ -25,6 +40,7 @@ func replSettingsNotKept(sent, kept replJobSpec) []string {
 	add(sent.Compress && !kept.Compress, "compression")
 	add(sent.CompressLevel != "" && kept.CompressLevel == "", "the compression level")
 	add(sent.AllowLive && !kept.AllowLive, "copying while the server runs")
+	add(sent.NoStopFor != "" && sent.NoStopFor != kept.NoStopFor, "the decision that no services need to stop")
 	add(len(sent.StopServices) > 0 && len(kept.StopServices) < len(sent.StopServices), "the services to stop at cutover")
 	add(sent.ShutdownAfterCutover && !kept.ShutdownAfterCutover, "shutting the server down after cutover")
 	add(sent.FullReadAtCutover && !kept.FullReadAtCutover, "reading every used block at cutover")

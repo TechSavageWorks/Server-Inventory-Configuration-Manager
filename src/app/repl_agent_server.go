@@ -286,7 +286,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 	switch action {
 	case "hello":
 		host, _ := os.Hostname()
-		answer := map[string]interface{}{"app": replAgentApp, "version": s.version, "computer": host, "platform": s.agent.platform.Name(), "os": runtime.GOOS}
+		answer := map[string]interface{}{"app": replAgentApp, "version": s.version, "computer": host, "platform": s.agent.platform.Name(), "os": runtime.GOOS, "capabilities": mcAgentCapabilities()}
 		if replSelfUpdateSupportedFn() {
 			answer["directUpdate"] = true
 		}
@@ -375,6 +375,24 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, map[string]string{"id": body.Plan.ID})
+	case "migration-evidence":
+		provider, ok := s.agent.platform.(pfWindowsSource)
+		if request.Method != http.MethodGet || !ok {
+			vmReceiverError(w, http.StatusNotImplemented, "a Windows agent with migration inventory is required")
+			return
+		}
+		vmReceiverJSON(w, provider.migrationEvidence(request.Context()))
+	case "verify-moved-services":
+		var body vrStartRequest
+		if !decode(&body) {
+			return
+		}
+		run, err := s.agent.runDestination(body)
+		if err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, run)
 	case "rehearse-services":
 		var body replRehearsal
 		if !decode(&body) {
@@ -639,12 +657,13 @@ func (c *replAgentClient) callWith(ctx context.Context, httpClient *http.Client,
 }
 
 type replAgentHello struct {
-	App          string `json:"app"`
-	Version      string `json:"version"`
-	Computer     string `json:"computer"`
-	Platform     string `json:"platform"`
-	OS           string `json:"os"`
-	DirectUpdate bool   `json:"directUpdate,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	App          string   `json:"app"`
+	Version      string   `json:"version"`
+	Computer     string   `json:"computer"`
+	Platform     string   `json:"platform"`
+	OS           string   `json:"os"`
+	DirectUpdate bool     `json:"directUpdate,omitempty"`
 	// LastStop says how the previous run ended when it did not stop
 	// cleanly (a crash, or ended from outside); empty otherwise.
 	LastStop   string    `json:"lastStop,omitempty"`
