@@ -6779,6 +6779,22 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
 .ce-phase-basis, .ce-phase-drives { font-size: max(10.5px, calc(11.5 * var(--fz))); color: #52647c; overflow-wrap: anywhere; }
 .ce-assumptions { margin: 4px 0 0; padding-left: 18px; font-size: max(10.5px, calc(11.5 * var(--fz))); color: #52647c; }
 .theme-switching, .theme-switching * { transition: none !important; }
+#cmpAcl{border-radius:10px;border:1px solid var(--border);background:var(--panel);padding:11px 14px;margin:12px 0;overflow-wrap:anywhere}
+#cmpAcl:has(#cmpAclUse:checked){background:linear-gradient(120deg,var(--accent-soft),var(--panel))}
+#cmpAcl>.vr-line{justify-content:space-between}
+#cmpAcl .vr-check{font-weight:600}
+#cmpAcl p{margin:6px 0}
+#cmpAcl summary{font-weight:570;color:var(--accent);cursor:pointer}
+.ca-edit{display:grid;max-width:800px;align-items:center;grid-template-columns:minmax(110px,1fr) auto auto;gap:6px 10px;margin:9px 0}
+.ca-edit label{grid-column:1/-1;font-weight:560}
+#cmpAclPath{width:100%;max-width:none;min-width:0;font:inherit;background:var(--panel);color:var(--text);padding:8px 10px;border-radius:8px;box-sizing:border-box;border:1px solid var(--border)}
+#cmpAclPath[aria-invalid="true"]{border-color:#c77328}
+#cmpAclShares,#cmpAclPaths{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+#cmpAclShares:not(:empty){margin-bottom:10px}
+#cmpAclShares button{border-radius:18px;white-space:normal;overflow-wrap:anywhere;max-width:100%;font-size:.96em}
+#cmpAclPaths>div{max-width:100%;display:flex;align-items:center;gap:7px;padding:3px 5px 3px 9px;border-radius:8px;border:1px solid var(--border);background:var(--panel)}
+#cmpAclPaths button{min-width:25px;min-height:25px;border:none;border-radius:6px;background:var(--accent-soft);cursor:pointer;font-size:1.1em;color:var(--accent)}
+@media(max-width:700px){.ca-edit{grid-template-columns:minmax(88px,1fr) auto}.ca-edit .link-button{grid-column:1/-1;justify-self:start}}
 #mcHealth{border-radius:11px;border:1px solid var(--border);background:var(--panel);margin:0 0 var(--s2);overflow-wrap:anywhere}
 #mcPeers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(152px,100%),1fr));gap:1px;background:var(--border);border-radius:inherit;overflow:hidden}
 .mc-peer{display:grid;gap:3px;align-content:start;padding:10px 12px;background:linear-gradient(155deg,var(--panel),var(--accent-soft));min-width:0}
@@ -8180,6 +8196,28 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               <div class="migrate-card"><h4>Before the move</h4><div id="vmCompareBeforeText">Not chosen yet.</div><div class="migrate-row"><button class="secondary-button" id="vmCompareBefore" type="button">Choose package&hellip;</button></div></div>
               <div class="migrate-card"><h4>After the move</h4><div id="vmCompareAfterText">Not chosen yet.</div><div class="migrate-row"><button class="secondary-button" id="vmCompareAfter" type="button">Choose package&hellip;</button><button class="secondary-button hidden" id="vmCompareUseLast" type="button">Use the last collection</button></div></div>
             </div>
+            <section id="cmpAcl" aria-label="Selected folder permissions">
+              <div class="vr-line">
+                <label class="vr-check"><input id="cmpAclUse" type="checkbox" aria-controls="cmpAclChoices">Compare permissions below share roots</label>
+                <span class="rp-chip" id="cmpAclCount">Optional</span>
+              </div>
+              <div id="cmpAclChoices" class="hidden">
+                <p class="vr-note">Choose a path within a share. This checks the folder and its contents using saved permissions in both inventories. No server or file permissions are changed.</p>
+                <div class="ca-edit">
+                  <label for="cmpAclPath">Share and subfolder</label>
+                  <input id="cmpAclPath" maxlength="512" autocomplete="off" spellcheck="false" placeholder="Share\Subfolder" aria-describedby="cmpAclHint">
+                  <button class="secondary-button" id="cmpAclAdd" type="button">Add path</button>
+                  <button class="link-button" id="cmpAclList" type="button">List exported shares</button>
+                </div>
+                <div id="cmpAclShares" aria-label="Exported shares"></div>
+                <div id="cmpAclPaths" role="list" aria-label="Included folders"></div>
+                <p class="vr-note" role="status" id="cmpAclHint"></p>
+                <details><summary>What can be checked?</summary>
+                  <p class="vr-note">The comparison shows rule changes, inheritance and ownership when recorded. Account checks use the saved local users and groups. A missing export or unreadable entry remains unverified.</p>
+                  <p class="vr-note">Select up to 8 paths. Each inventory allows up to 16 MiB per share export, 32 MiB total, 75,000 scanned entries, 4,000 selected entries and 32,768 selected rules.</p>
+                </details>
+              </div>
+            </section>
             <div class="migrate-row"><button class="primary-button" id="vmCompareRun" type="button" disabled>Compare</button><button class="secondary-button hidden" id="vmCompareReport" type="button">Open comparison report</button><button class="secondary-button hidden" id="vmCompareWord" type="button">Open in Word</button><button class="secondary-button hidden" id="vmComparePdf" type="button">Open PDF</button><button class="secondary-button hidden" id="vmCompareFolder" type="button">Open folder</button></div>
             <div class="migrate-inline-status" id="vmCompareStatus" role="status" aria-live="polite"></div>
             <div class="hidden" id="vmCompareResult">
@@ -18116,7 +18154,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     syncVmGuestButtons();pfRender();
     syncVmDiskButtons();
     byId('vmCompareBefore').disabled=locked;byId('vmCompareAfter').disabled=locked;byId('vmCompareUseLast').disabled=locked;
-    byId('vmCompareRun').disabled=locked||!vmCompareBeforePath||!vmCompareAfterPath;
+    byId('vmCompareRun').disabled=caSync(locked)||locked||!vmCompareBeforePath||!vmCompareAfterPath;
     byId('vmCompareReport').classList.toggle('hidden',!(vmCompare&&vmCompare.reportPath));byId('vmCompareWord').classList.toggle('hidden',!(vmCompare&&vmCompare.reportPath));byId('vmComparePdf').classList.toggle('hidden',!(vmCompare&&vmCompare.reportPath));byId('vmCompareFolder').classList.toggle('hidden',!vmCompare);
   }
   // Disk copy: this computer receives disks, or sends its own through shadow copies.
@@ -21979,6 +22017,75 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   }
   function runVmGuest(action,message){vmPost('/api/vmware/guest/'+action,{},null,function(err){if(!err){vmMarkRunning('guest-'+action,'',message,true);}});}
   // ---- Before and after ----
+  var caSelected=[],caLoaded='',caToken=0;
+  function caProblem(value){
+    if(!value){return '';}
+    var parts=value.split('\\');
+    if(parts.length<2||parts.some(function(s){return !s||s==='.'||s==='..'||s!==s.trim()||/[.:*?"<>|\x00-\x1f]$|[:*?"<>|\x00-\x1f]/.test(s)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(s);})){
+      return 'Use a share and a relative folder, such as Finance\\Invoices.';
+    }
+    var k=value.toLowerCase();
+    if(caSelected.some(function(old){var s=old.toLowerCase();return k===s||k.indexOf(s+'\\')===0||s.indexOf(k+'\\')===0;})){
+      return 'This path overlaps a selection. Each folder already includes its children.';
+    }
+    return '';
+  }
+  function caValue(){return trimText(byId('cmpAclPath').value).replace(/\//g,'\\');}
+  function caSync(busy){
+    var active=byId('cmpAclUse'),input=byId('cmpAclPath'),hint=byId('cmpAclHint'),on=active.checked;
+    if(!caSelected){return false;}
+    var pkg=JSON.stringify([vmCompareBeforePath,vmCompareAfterPath]);
+    if(caLoaded!==pkg){
+      caLoaded=pkg;caToken++;byId('cmpAclShares').textContent='';
+    }
+    var value=caValue(),why=caProblem(value),full=caSelected.length>=8,empty=!caSelected.length;
+    byId('cmpAclChoices').classList.toggle('hidden',!on);active.disabled=busy;
+    active.setAttribute('aria-expanded',String(on));
+    byId('cmpAclCount').textContent=on?caSelected.length+' of 8 paths':'Optional';
+    input.disabled=busy||full;
+    input.setAttribute('aria-invalid',String(!!why));
+    byId('cmpAclAdd').disabled=busy||full||!!why||!value;
+    byId('cmpAclList').disabled=busy||!vmCompareBeforePath||!vmCompareAfterPath||full;
+    var message=why||(value?'Press Enter or Add path to include it.':empty?'Enter a path or choose both packages to list the exported shares.':full?'All eight paths are selected.':'The selected folders will be included in the comparison.');
+    if(hint.textContent!==message){hint.textContent=message;}
+    byId('cmpAcl').querySelectorAll('#cmpAclPaths button,#cmpAclShares button').forEach(function(b){b.disabled=busy||full&&b.hasAttribute('data-share');});
+    return on&&(empty||!!value);
+  }
+  function caRender(){
+    var box=byId('cmpAclPaths');box.textContent='';
+    caSelected.forEach(function(s,i){
+      var row=el('div'),remove=el('button','','×');
+      row.setAttribute('role','listitem');row.appendChild(el('span','',s));remove.type='button';remove.setAttribute('aria-label','Remove '+s);
+      remove.addEventListener('click',function(){caSelected.splice(i,1);caRender();byId('cmpAclPath').focus();});
+      row.appendChild(remove);box.appendChild(row);
+    });
+    syncVmButtons();
+  }
+  function caAdd(){
+    var value=caValue();if(!value||caSelected.length>=8||caProblem(value)||byId('cmpAclAdd').disabled){return;}
+    caSelected.push(value);byId('cmpAclPath').value='';caRender();
+    byId(caSelected.length===8?'vmCompareRun':'cmpAclPath').focus();
+  }
+  function caList(){
+    var box=byId('cmpAclShares'),token=++caToken;
+    box.textContent='Reading the saved share lists…';
+    vmPost('/api/vmware/compare',{action:'permission-shares',before:vmCompareBeforePath,after:vmCompareAfterPath},'vmCompareStatus',function(err,data){
+      if(caToken!==token){return;}box.textContent='';
+      if(err){box.appendChild(el('span','vr-note','The stored share list could not be read. You can still enter a path.'));return;}
+      var shares=vmArr(data.shares);
+      shares.slice(0,32).forEach(function(s){
+        var text=s.before&&s.after?'':!s.before&&!s.after?' · Incomplete':s.before?' · Before only':' · After only';
+        var b=el('button','secondary-button',s.name+text);b.type='button';b.setAttribute('data-share','');
+        b.addEventListener('click',function(){
+          var input=byId('cmpAclPath'),parts=caValue().split('\\');
+          input.value=s.name+'\\'+(parts.length>1?parts.slice(1).join('\\'):parts[0]);
+          syncVmButtons();input.focus();
+        });box.appendChild(b);
+      });
+      if(shares.length>32){box.appendChild(el('span','vr-note','Showing 32 of '+shares.length+' shares. Type any other share by name.'));}
+      if(!shares.length){box.textContent='No recursive exports were listed.';}
+    });
+  }
   function loadVmCompare(serial){
     vmCompareLoading=true;
     request('GET','/api/vmware/compare',null,function(err,data){
@@ -22006,14 +22113,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     byId('vmCompareAttentionTitle').textContent=r.attentionCount>100?'Check these (first 100 of '+formatCount(r.attentionCount)+', all are in the report)':'Check these';
     var body=byId('vmCompareBody');body.textContent='';
     vmCompareDatasets.forEach(function(d){
-      var tr=el('tr','vm-row');tr.tabIndex=0;tr.setAttribute('data-compare',d.key);
+      var tr=el('tr','vm-row');tr.tabIndex=0;tr.setAttribute('data-compare',d.key);tr.setAttribute('aria-expanded',String(!!vmCompareOpen[d.key]));
       var name=el('td','');name.appendChild(el('strong','',d.label));if(!d.available){name.appendChild(el('span','vm-sub',d.note||'Not in both packages.'));}tr.appendChild(name);
       [d.beforeCount,d.afterCount,d.added,d.removed,d.changed,d.expected].forEach(function(n){tr.appendChild(el('td','',d.available?formatCount(n):''));});
       body.appendChild(tr);
       if(vmCompareOpen[d.key]){
         var more=el('tr',''),cell=el('td','vm-changes');cell.colSpan=7;var ul=el('ul','');
         vmArr(d.changes).forEach(function(c){ul.appendChild(el('li',c.expected?'':'warning',vmChangeText(c)+(c.expected?' (expected)':'')));});
-        if(!ul.childNodes.length){ul.appendChild(el('li','','No differences.'));}
+        if(!ul.childNodes.length){ul.appendChild(el('li','',d.available?'No differences.':'Not compared. '+(d.note||'The saved information is missing.')));}
         if(d.more>0){ul.appendChild(el('li','','And '+formatCount(d.more)+' more in the report.'));}
         cell.appendChild(ul);more.appendChild(cell);body.appendChild(more);
       }
@@ -22241,7 +22348,16 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   byId('vmCompareBefore').addEventListener('click',function(){chooseVmComparePackage('before');});
   byId('vmCompareAfter').addEventListener('click',function(){chooseVmComparePackage('after');});
   byId('vmCompareUseLast').addEventListener('click',function(){var last=latestState&&latestState.restore&&latestState.restore.packages&&latestState.restore.packages.lastCollection;if(!last){return;}vmCompareAfterPath=last;byId('vmCompareAfterText').textContent='The last collection - '+last;syncVmButtons();});
-  byId('vmCompareRun').addEventListener('click',function(){vmPost('/api/vmware/compare',{before:vmCompareBeforePath,after:vmCompareAfterPath},'vmCompareStatus',function(err){if(!err){vmMarkRunning('compare','','Comparing the two packages.');}});});
+  byId('cmpAclUse').addEventListener('change',syncVmButtons);
+  byId('cmpAclAdd').addEventListener('click',caAdd);
+  byId('cmpAclPath').addEventListener('input',syncVmButtons);
+  byId('cmpAclPath').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();e.stopPropagation();caAdd();}});
+  byId('cmpAclList').addEventListener('click',caList);
+  byId('vmCompareRun').addEventListener('click',function(){
+    var body={before:vmCompareBeforePath,after:vmCompareAfterPath};
+    if(byId('cmpAclUse').checked){if(!caSelected.length||caValue()){return;}body.subfolders=caSelected.slice();}
+    vmPost('/api/vmware/compare',body,'vmCompareStatus',function(err){if(!err){vmMarkRunning('compare','','Comparing the two packages.');}});
+  });
   byId('vmCompareReport').addEventListener('click',function(){openKind('comparereport');});
   byId('vmCompareWord').addEventListener('click',function(){openKind('comparereportdocx');});
   byId('vmComparePdf').addEventListener('click',function(){openKind('comparereportpdf');});
@@ -26758,7 +26874,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   function trendDelta(n){return n==null?'Unknown':(n<0?'−':n>0?'+':'')+trendSize(Math.abs(n));}
   function trendTime(p){
     var d=typeof p.at==='number'?new Date(p.at*1000):new Date(p.at);
-    return d.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+    return fmtWhen(d,{seconds:true});
   }
   function trendLabel(p){
     var marks={failed:'Failed',error:'Failed',unconfirmed:'Unconfirmed target',offline:'No contact',held:'On hold',idle:'Waiting',paused:'Paused',syncing:'Copying',new:'Waiting for first copy',ok:'Complete',canceled:'Cancelled',warning:'Incomplete'};

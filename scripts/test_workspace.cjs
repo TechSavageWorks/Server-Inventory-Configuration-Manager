@@ -11571,6 +11571,43 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(goal,20);assert.equal(calls.at(-1).verification.apps[0].target,'Billing');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('VMware Before and after optional subfolders use the selected paths only',async()=>{const f=await fixture(browser);try{
+
+  const p=f.page,posted=[];f.state.restore.packages.lastCollection='C:\\Reports\\APP01_20261121';
+  await p.route('**/api/vmware/compare',async route=>{
+    const req=route.request();if(req.method()!=='POST'){await route.fallback();return;}
+    const q=req.postDataJSON();posted.push(q);
+    if(q.action==='permission-shares'){await route.fulfill({json:{ok:true,shares:[{name:'Finance',before:true,after:true},{name:'Archive',before:true,after:false}]}});return;}
+    await route.fallback();
+  });
+  await goTool(f,'environment');await goTool(f,'compare');
+  const check=p.locator('#cmpAclUse'),input=p.locator('#cmpAclPath'),run=p.locator('#vmCompareRun');
+  assert(!(await check.isChecked()));await check.check();assert(await p.locator('#cmpAclList').isDisabled());
+  await p.locator('#vmCompareBefore').click();await p.waitForFunction(()=>/Before/.test(document.querySelector('#vmCompareBeforeText').textContent));
+  await p.locator('#vmCompareUseLast').click();await p.locator('#cmpAclList').click();
+  await p.locator('#cmpAclShares').getByRole('button',{name:'Finance'}).click();assert.equal(await input.inputValue(),'Finance\\');
+  assert.match(await p.locator('#cmpAclShares').innerText(),/Before only/);
+  await input.fill('Finance\\..\\Other');assert(await run.isDisabled());assert(await p.locator('#cmpAclAdd').isDisabled());
+  await input.fill('Finance/Invoices');await input.press('Enter');
+  assert(await run.isEnabled());await input.fill('finance\\Invoices\\Bills');
+  assert(await p.locator('#cmpAclAdd').isDisabled());assert.match(await p.locator('#cmpAclHint').innerText(),/overlaps/);
+  await input.fill('Archive\\History');await p.locator('#cmpAclAdd').click();
+  if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#cmpAcl').screenshot({path:out+'/folders.png'});}
+  await p.getByRole('button',{name:'Remove Archive\\History'}).click();
+  await check.uncheck();assert(await run.isEnabled());await check.check();
+  await run.click();await p.waitForFunction(()=>document.querySelector('#vmwareTabBadge').textContent==='Working');
+  assert.equal(posted.length,2);assert.deepEqual(posted[1].subfolders,['Finance\\Invoices']);
+  const result=vmwareCompareFixture();
+  const change={label:'NTFS · Finance\\Invoices',item:'Finance\\Invoices\\Audit',kind:'unverified',important:true,unverified:'The exported folder could not be read.'};
+  result.result.attention=[change];result.result.attentionCount=1;
+  result.datasets.push({key:'subfolder1',label:change.label,available:true,beforeCount:2,afterCount:2,changed:0,added:0,removed:0,expected:0,changes:[change]});
+  f.vm.compare=result;Object.assign(f.state.vmware,{running:false,action:'',compareSerial:1});
+  await p.locator('tr[data-compare="subfolder1"]').press('Enter');
+  assert.match(await p.locator('.vm-changes').innerText(),/Finance\\Invoices\\Audit/);
+  assert.match(await p.locator('#vmCompareAttention').innerText(),/Not verified/);
+  assert(!(await p.locator('.vm-changes').innerText()).includes('No differences.'));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
