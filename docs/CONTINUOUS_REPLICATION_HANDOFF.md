@@ -2,6 +2,31 @@
 
 ## Volume capture lab
 
+After [a07051c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a07051c115694a424bfddde87b6dc99aa251a86b), the [journal owner exit test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#exiting-with-a-retained-delivery-group) exercised both journals while the paired coordinators stayed connected. This and the preceding receipt change share one branch push.
+
+### Exiting during a journal handoff
+
+The [journal exit procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#exiting-with-a-retained-delivery-group) transfers ownership of each actual guest queue to a short-lived helper. The helper exits with code 79 while the journal is open. It has neither network nor driver handles. The original TLS coordinators and OS caches remain running. This tests interrupted ownership in addition to loss of the SQLite child.
+
+One attempt stopped at record 391 because the receiver reader was missing at the early handoff. The receiver rejected the unconfirmed prefix. The source held the 9,728-byte journal and 48 committed transfers with no completion marker. The subsequent driver query reported loss, 391 acknowledged and 399 observed with detail 0x2d1c00. It refused further reads, marking, sealing and acknowledgment before reset. That observation does not explain the missing executable. The private supervisor now verifies both application and capture test executables on both guests before starting a new stream.
+
+| Observation | Contiguous database | Split database |
+| --- | ---: | ---: |
+| Early receiver exit and verified recovery at 48 | 358 | 393 |
+| Round trip before source writer restart | 11.01 s | 7.43 s |
+| Writes / flushes / disputed | 415 / 171 / 2 | 467 / 169 / 2 |
+| Discarded pages reread | 72 | 88 |
+| Outstanding at lock / confirmed during reservation | 145 / 143 | 231 / 216 |
+| Provisional receipt / retained group | 657 / 2 | 710 / 15 |
+| Final cursor / Pause 5 | 659 / 68 ms | 725 / 73 ms |
+| Age of 64 at sender / receiver | 15.40 / 24.14 s | 15.99 / 26.65 s |
+
+The paused target rejected a one-bit change to its claimed digest before exiting. The independent reader recovered the same prefix and SQLite rolled back the incomplete debit. After the final driver window closed the source helper exited inside the delivery callback. The head, durable progress and all retained bytes matched before, during and after that exit. Nine invalid final application witnesses failed without publishing a seal or moving the queue. A new check rejects incomplete or inconsistent point descriptors before sending the last group. It rejected six negative controls. Both valid cases repeated the final proof, matched all 48 new committed images, verified the full partition and SQLite through 64, excluded 65 and reopened with no backlog.
+
+The paired mixed file regression broke the connection after record 6, retrieved its same durable receipt and ended at 342. The two paused chains, 108/108 ordered file states and the full partition matched. One of 124 flushes was uncertain.
+
+Next, identify and reproduce the observed read-only inquiry on the synthetic source. Keep all unrecognized controls on the loss path. Keep both successful and failed epochs for driver-free reboot checks.
+
 After [9801962](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9801962892752fed6e69ccb05127e7bce1325533), a [bounded delivery trial](CONTINUOUS_REPLICATION_VOLUME_LAB.md#delivery-during-the-final-snapshot) confirmed provisional groups while the application was still reserved. Only the guarded Windows lab uses this path. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49199866262) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49199866030) passed on 9801962. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49199866262/job/151354986069) ran all 94 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
 
 ### Paused receipts and overlapping final delivery

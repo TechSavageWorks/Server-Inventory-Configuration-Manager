@@ -86,6 +86,10 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 	if pipeline != "" && (pipeline != "1" || os.Getenv("SIMM_POINT_WIRE") != "live-hold" || !remove) {
 		t.Fatal("provisional delivery requires a held-writer trial")
 	}
+	reopen := os.Getenv("SIMM_LEDGER_REOPEN")
+	if reopen != "" && (pipeline != "1" || reopen != "exit") {
+		t.Fatal("expected provisional delivery before owner exit")
+	}
 	checkNTFS(t)
 	v := openSource(t)
 	waitDisarmed(t, v)
@@ -176,17 +180,15 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 	// out across the snapshot. Release it and commit 65 before accepting.
 	var provisional func(<-chan struct{})
 	if pipeline == "1" {
-		provisional = func(done <-chan struct{}) { in.duringSnapshot(t, ctx, link, result, done) }
+		provisional = func(done <-chan struct{}) {
+			in.duringSnapshot(t, ctx, link, result, done)
+			if reopen == "exit" {
+				in.reopenRetained(t)
+			}
+		}
 	}
 	ledgerActor(t, ctx, "final", provisional)
 	raw := read("writer.log", 4096)
-	all, err := DecodeLedgerLog(epoch, raw, LedgerNext)
-	fail(t, err)
-	for i, e := range events {
-		if e != all[i] {
-			t.Fatal("earlier transaction history changed")
-		}
-	}
 	next := inputFiles(t, dir)("live.db", LedgerSize)
 	if remove {
 		noRollbackJournal(t, path)
@@ -194,13 +196,36 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 	} else if !bytes.Equal(journal, read("final.db-journal", 128<<10)) {
 		t.Fatal("shadow rollback journal differs")
 	}
-	if !bytes.Equal(current, read("final.db", LedgerSize)) || bytes.Equal(next, current) ||
-		sha256.Sum256(next) != all[len(all)-1].Digest || result.File != events[len(events)-1].Digest {
-		t.Fatal("frozen, observed and thawed databases disagree")
+	evidence := thawEvidence{events, current, read("final.db", LedgerSize), next, raw}
+	if reopen == "exit" {
+		in.rejectBadThaw(t, result, evidence)
 	}
-	result.LedgerLog = ledgerDigest(raw)
+	result.LedgerLog, err = evidence.verifiedLog(result)
+	fail(t, err)
 	in.deliverPoint(t, ctx, link, result)
 	t.Logf("verified sender after %s, age of transaction %d at confirmation %s, post-thaw %d excluded", time.Since(start), LedgerBoundary, time.Since(events[len(events)-1].UTC), LedgerNext)
+}
+
+// The snapshot, writer history and separately read database must all
+// agree with the locked candidate before its terminal group can leave.
+type thawEvidence struct {
+	events                     []LedgerEvent
+	current, shadow, next, log []byte
+}
+
+func (e thawEvidence) verifiedLog(s PointSeal) (string, error) {
+	all, err := DecodeLedgerLog(s.Seed.Stream.Epoch, e.log, LedgerNext)
+	if err != nil || len(e.events) != len(all)-1 || s.LedgerLog != "" || len(e.current) != LedgerSize || len(e.next) != LedgerSize ||
+		!bytes.Equal(e.current, e.shadow) || bytes.Equal(e.next, e.current) || sha256.Sum256(e.current) != s.File ||
+		s.File != all[len(all)-2].Digest || sha256.Sum256(e.next) != all[len(all)-1].Digest {
+		return "", cr.ErrReconcile
+	}
+	for i, event := range e.events {
+		if event != all[i] {
+			return "", cr.ErrReconcile
+		}
+	}
+	return ledgerDigest(e.log), nil
 }
 
 func noRollbackJournal(t *testing.T, database string) {

@@ -282,9 +282,24 @@ stopped:
 	}
 }
 
+// Reject a missing final witness or malformed descriptor before exposing
+// the terminal group. Still validate the actual seal after publishing.
+func (in *ntfsInput) checkDelivery(s PointSeal) error {
+	if s.Tip != in.Tip || s.Seed != in.pointSeed() {
+		return cr.ErrReconcile
+	}
+	b, err := pointBlob(s)
+	if err != nil {
+		return err
+	}
+	_, err = DecodePointSeal(in.Tip.Stream.Epoch, b)
+	return err
+}
+
 func (in *ntfsInput) deliverPoint(t *testing.T, ctx context.Context, l *pointLink, s PointSeal) {
 	t.Helper()
-	if s.Tip != in.Tip || l.last.Cursor >= s.Tip.Cursor {
+	fail(t, in.checkDelivery(s))
+	if l.id != s.Tip.Stream || l.last.Cursor >= s.Tip.Cursor {
 		t.Fatal("last flush escaped before verification")
 	}
 	before := l.last

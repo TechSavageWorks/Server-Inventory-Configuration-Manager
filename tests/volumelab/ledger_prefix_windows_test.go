@@ -191,6 +191,14 @@ func TestInterruptedPrefix(t *testing.T) {
 	}
 	w := p.Crash
 	tip := cr.Position{Stream: seed.Stream, Cursor: w.Cursor, Digest: w.Chain}
+	switch os.Getenv("SIMM_LEDGER_REOPEN") {
+	case "":
+	case "exit":
+		interruptOwner(t, "target", tip.Digest)
+		noPoint(t, dir)
+	default:
+		t.Fatal("unknown target interruption mode")
+	}
 	records, initial := receivedFramesAt(t, base, tip, 3)
 	image := make([]byte, scratchBytes)
 	_, err = io.ReadFull(initial, image)
