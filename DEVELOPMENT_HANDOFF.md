@@ -6,6 +6,12 @@ The separate Windows entry point, local-only server, shared wizard, resource bui
 
 Local Go 1.20.14 Windows x64 cross-builds succeeded. Chromium passed the local app and six integrated drive scenarios using synthetic inputs, including Scale, recovery confirmation and blocked disks. Layout, original baseline and icon checks passed. Next verify the renamed executable in the Windows native job and the independent signatures on the release. No release marker change here. Follow the ongoing 3.5.98 batch in #1001 before assigning the next version.
 
+## Receiver disk file visibility
+
+On `fix/replication-disk-file-visibility` from `release/next` at `526856dc` (3.5.97), **Disk files on the receiver** and its help appear only when a checked disk targets a VHDX. The editor remembers the choice while switching destinations and omits `fixedDisks` from a save when the field is hidden. The method summary uses the same decision.
+
+The files-only check reproduced the issue before the fix. Eight focused `scripts/test_workspace.cjs` checks passed with synthetic data in Chromium 156 on Linux, along with `node scripts/test_replication_details.cjs` and `node scripts/test_replication_preflight.cjs`. The 3.5.98 candidate includes this editor fix. Check Windows CI and the Edge editor cases before advancing `release/VERSION` in a separate publication change.
+
 ## Windows migration and native replication · 3.5.97 published · [#995](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/995)
 
 [3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.97) shipped from [761e7927](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/761e7927052b89481360ba2e98020e6dabfe4f1e) through [#990](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/990) and [#994](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/994). The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49192114318), public downloads, updater and all 46 [published upgrade and rollback checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49193042776) passed. See [the verification record](docs/VALIDATION.md#simm-3597-published-verification) and [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7684960037). Update the console, source agent and Target Service together.
