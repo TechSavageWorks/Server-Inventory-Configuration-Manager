@@ -6465,45 +6465,6 @@ button.rpco-row{width:100%;cursor:pointer}
 button.rpco-row:hover{background:rgba(70,130,220,.09)}
 .rpco-badge{padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;overflow-wrap:anywhere;background:#e8edf4;color:#34465c}
 .rpco-badge.ok{background:#dcf5e9;color:#126143}.rpco-badge.check{background:#fff0cb;color:#805000}.rpco-badge.auto{background:#e3efff;color:#164b99}.rpco-badge.stop{background:#ffe5e5;color:#972529}
-#trialDialog{--nr-good:#06735d;--trial-pad:clamp(14px,2vw,22px);width:min(750px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.5}
-#trialDialog[open]{display:flex;flex-direction:column}
-#trialDialog::backdrop{background:rgba(14,29,53,.47)}
-#trialDialog .shortcuts-head{padding:14px var(--trial-pad);gap:11px;flex:none}
-#trialDialog h2{font-size:1.35em;margin:0;letter-spacing:-.02em;line-height:1.25}
-#trialDialog h3{font-size:1.13em;margin:0;font-weight:650;color:var(--text)}
-#trialDialog .trial-heading{flex:1;min-width:0;overflow-wrap:anywhere}
-#trialDialog svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
-#trialJob,#trialDialog .trial-note{margin:0;color:var(--muted);font-size:.95em;font-weight:400;overflow-wrap:anywhere}
-#trialBody{overflow:auto;overscroll-behavior:contain;scroll-padding:12px;flex:1 1 auto;min-height:0;max-height:none;padding:17px var(--trial-pad);font:inherit;color:inherit;overflow-wrap:anywhere}
-#trialBody,#trialDialog .trial-section{display:flex;flex-direction:column;gap:13px}
-#trialBody>*{flex:none;min-width:0}
-#trialDialog .trial-route{background:var(--accent-soft);color:var(--text);padding:12px 14px;border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:14px}
-#trialDialog .trial-route strong{display:block;overflow-wrap:anywhere}
-#trialDialog .trial-route svg{color:var(--accent)}
-#trialDialog .trial-progress{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.93em}
-#trialDialog progress{accent-color:var(--accent);min-width:70px;flex:1;height:8px}
-#trialDialog .trial-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-#trialDialog .trial-wide{grid-column:1/-1}
-#trialDialog .vm-field{display:flex;flex-direction:column;gap:5px;min-width:0;max-width:none;white-space:normal;color:var(--text);font:inherit;font-weight:600;margin:0}
-#trialDialog .vm-field :is(input,select,textarea){width:100%;min-width:0;max-width:none;box-sizing:border-box;min-height:38px;height:auto;padding:8px 10px;background:var(--panel);border:1px solid var(--border);border-radius:7px;font:inherit;font-weight:400;color:var(--text)}
-#trialDialog .vm-field textarea{min-height:70px;resize:vertical;font-family:var(--mono,Consolas,monospace);line-height:1.4}
-#trialDialog .trial-check{display:flex;align-items:flex-start;gap:9px;white-space:normal;font:inherit;color:var(--text);cursor:pointer}
-#trialDialog .trial-check input{accent-color:var(--accent);width:17px;height:17px;margin:2px 0 0;flex:none}
-#trialDialog details{border:1px solid var(--border);border-radius:10px;padding:11px 13px;background:var(--panel)}
-#trialDialog summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
-#trialDialog .trial-results{list-style:none;padding:0;margin:8px 0 0}
-#trialDialog .trial-results li{padding:7px 0;display:grid;grid-template-columns:5.8em minmax(0,1fr);align-items:start;gap:8px;border-top:1px solid var(--border)}
-#trialDialog .trial-results small{display:block;color:var(--muted);font-size:.92em}
-#trialDialog .trial-badge{border-radius:6px;text-align:center;padding:2px 4px;color:#166347;background:#def6e9;font-size:.9em;font-weight:650}
-#trialDialog .trial-badge.warn{background:#fff0cc;color:#794905}
-#trialDialog :is(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-#trialFoot{display:flex;gap:10px;flex:none;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);padding:12px var(--trial-pad)}
-#trialMessage{min-width:0;flex:1 1 180px;font-size:.93em;color:var(--muted);overflow-wrap:anywhere;max-height:19vh;overflow:auto}
-#trialMessage.error{color:var(--danger,#ae3030)}
-#trialActions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto;justify-content:flex-end}
-#trialDialog button{white-space:normal;max-width:100%}
-@media(max-width:590px){#trialDialog .trial-grid,#trialDialog .trial-route{grid-template-columns:minmax(0,1fr)}#trialDialog .trial-route{gap:6px}#trialDialog .trial-route svg,#trialDialog .nrp-mark{display:none}#trialActions{width:100%}#trialActions button{flex:auto}}
-@media(max-height:540px){#trialFoot,#trialDialog .shortcuts-head{padding-block:8px}#trialDialog .trial-heading p{display:none}}
 #nativeCopy{--nr-pad:clamp(14px,2vw,22px);--nr-good:#06735d;--nr-warn:#925009;width:min(760px,calc(100vw - 22px));max-width:calc(100vw - 22px);max-height:calc(100vh - 22px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.45}
 #nativeCopy[open]{display:flex;flex-direction:column}
 #nativeCopy::backdrop{background:rgba(14,29,53,.47)}
@@ -6574,6 +6535,45 @@ button.rpco-row:hover{background:rgba(70,130,220,.09)}
 @media(max-height:560px){#nrpContent{gap:8px}#nrpContent .nrp-stat,#nrpContent .nrp-callout{padding:8px 11px}#nrpBody .nrp-job{margin-block:0 6px}#nativeCopy .shortcuts-head,#nrpFoot{padding-block:8px}.nrp-route{padding-block:8px;margin-bottom:10px}#nrpBody{padding-block:10px}.nrp-choice{min-height:auto}}
 @media(prefers-reduced-motion:reduce){.nrp-choice{transition:none}#nativeCopy[aria-busy="true"] #nrpMessage::before{animation:none}}
 @media(forced-colors:active){.nrp-choice[aria-pressed="true"]{outline:2px solid Highlight}.nrp-choice[aria-pressed="true"]>span::after{content:"✓";width:auto;height:auto}}
+#trialDialog{--nr-good:#06735d;--trial-pad:clamp(14px,2vw,22px);width:min(750px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.5}
+#trialDialog[open]{display:flex;flex-direction:column}
+#trialDialog::backdrop{background:rgba(14,29,53,.47)}
+#trialDialog .shortcuts-head{padding:14px var(--trial-pad);gap:11px;flex:none}
+#trialDialog h2{font-size:1.35em;margin:0;letter-spacing:-.02em;line-height:1.25}
+#trialDialog h3{font-size:1.13em;margin:0;font-weight:650;color:var(--text)}
+#trialDialog .trial-heading{flex:1;min-width:0;overflow-wrap:anywhere}
+#trialDialog svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
+#trialJob,#trialDialog .trial-note{margin:0;color:var(--muted);font-size:.95em;font-weight:400;overflow-wrap:anywhere}
+#trialBody{overflow:auto;overscroll-behavior:contain;scroll-padding:12px;flex:1 1 auto;min-height:0;max-height:none;padding:17px var(--trial-pad);font:inherit;color:inherit;overflow-wrap:anywhere}
+#trialBody,#trialDialog .trial-section{display:flex;flex-direction:column;gap:13px}
+#trialBody>*{flex:none;min-width:0}
+#trialDialog .trial-route{background:var(--accent-soft);color:var(--text);padding:12px 14px;border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:14px}
+#trialDialog .trial-route strong{display:block;overflow-wrap:anywhere}
+#trialDialog .trial-route svg{color:var(--accent)}
+#trialDialog .trial-progress{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.93em}
+#trialDialog progress{accent-color:var(--accent);min-width:70px;flex:1;height:8px}
+#trialDialog .trial-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#trialDialog .trial-wide{grid-column:1/-1}
+#trialDialog .vm-field{display:flex;flex-direction:column;gap:5px;min-width:0;max-width:none;white-space:normal;color:var(--text);font:inherit;font-weight:600;margin:0}
+#trialDialog .vm-field :is(input,select,textarea){width:100%;min-width:0;max-width:none;box-sizing:border-box;min-height:38px;height:auto;padding:8px 10px;background:var(--panel);border:1px solid var(--border);border-radius:7px;font:inherit;font-weight:400;color:var(--text)}
+#trialDialog .vm-field textarea{min-height:70px;resize:vertical;font-family:var(--mono,Consolas,monospace);line-height:1.4}
+#trialDialog .trial-check{display:flex;align-items:flex-start;gap:9px;white-space:normal;font:inherit;color:var(--text);cursor:pointer}
+#trialDialog .trial-check input{accent-color:var(--accent);width:17px;height:17px;margin:2px 0 0;flex:none}
+#trialDialog details{border:1px solid var(--border);border-radius:10px;padding:11px 13px;background:var(--panel)}
+#trialDialog summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+#trialDialog .trial-results{list-style:none;padding:0;margin:8px 0 0}
+#trialDialog .trial-results li{padding:7px 0;display:grid;grid-template-columns:5.8em minmax(0,1fr);align-items:start;gap:8px;border-top:1px solid var(--border)}
+#trialDialog .trial-results small{display:block;color:var(--muted);font-size:.92em}
+#trialDialog .trial-badge{border-radius:6px;text-align:center;padding:2px 4px;color:#166347;background:#def6e9;font-size:.9em;font-weight:650}
+#trialDialog .trial-badge.warn{background:#fff0cc;color:#794905}
+#trialDialog :is(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#trialFoot{display:flex;gap:10px;flex:none;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);padding:12px var(--trial-pad)}
+#trialMessage{min-width:0;flex:1 1 180px;font-size:.93em;color:var(--muted);overflow-wrap:anywhere;max-height:19vh;overflow:auto}
+#trialMessage.error{color:var(--danger,#ae3030)}
+#trialActions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto;justify-content:flex-end}
+#trialDialog button{white-space:normal;max-width:100%}
+@media(max-width:590px){#trialDialog .trial-grid,#trialDialog .trial-route{grid-template-columns:minmax(0,1fr)}#trialDialog .trial-route{gap:6px}#trialDialog .trial-route svg,#trialDialog .nrp-mark{display:none}#trialActions{width:100%}#trialActions button{flex:auto}}
+@media(max-height:540px){#trialFoot,#trialDialog .shortcuts-head{padding-block:8px}#trialDialog .trial-heading p{display:none}}
 .rp-meters{display:grid;gap:9px;margin:10px 0;min-width:0}
 .rp-meter{min-width:0;overflow-wrap:anywhere;padding:12px 14px;background:var(--panel);border:1px solid var(--border);border-radius:11px}
 .rp-meter-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
@@ -9139,9 +9139,10 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               </div>
               <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div><div class="vs-seed"><button type="button" class="secondary" id="rdyCloseout" title="Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage.">Write closeout reports</button></div></section>
             </div></div>
-            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpTrialOpen" type="button" data-dp-order="46" aria-haspopup="dialog">Application recovery tests…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button hidden" id="rpVerifyCopy" type="button" aria-haspopup="dialog">Verify copy…</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
+            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button hidden" id="rpVerifyCopy" type="button" aria-haspopup="dialog">Verify copy…</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <div id="rpSeedBox"></div>
             <dl class="vm-kv hidden" id="rpDetailsFacts"></dl>
+            <div class="migrate-row dp-actions"><button class="secondary-button hidden" id="rpTrialOpen" type="button" data-dp-order="46" aria-haspopup="dialog">Application recovery tests…</button></div>
             <div class="hidden" id="ttSection">
               <div class="rp-subhead">Test failover on the target platform</div>
               <div class="migrate-row dp-actions"><button class="secondary-button" id="ttOpen" data-dp-order="20" type="button" aria-haspopup="dialog">Test failover…</button><button class="secondary-button hidden" id="ttCancel" type="button">Stop</button></div>
