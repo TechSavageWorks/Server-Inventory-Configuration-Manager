@@ -1,3 +1,35 @@
+## SIMM 3.6.0 published verification
+
+[Stable 3.6.0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.0) went live on December 14, 2026 at 13:19:53 UTC. [Email setup #998](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/998) and [Windows disk recovery #1025](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1025) shipped in [batch #1026](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1026). [Marker #1031](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1031) changed only `release/VERSION` at [75b0ce84](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/75b0ce8479abc91017be0f0d164b294141c6faf7). The [release notes](release-notes/3.6.0.md) describe both changes.
+
+| Public download | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [Server-Inventory-Configuration-Manager.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.6.0/Server-Inventory-Configuration-Manager.exe) | 49,066,792 | `fc85ef50c7dd6207eab73d63ffe7ae06b45e66f1812286e3527c001f54a9bb95` |
+| [Disk-Size-Calculator.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.6.0/Disk-Size-Calculator.exe) | 2,133,768 | `60e088a607988e86689b412d9d6af1e371c1aed42d377197354c52fb24bd9b8b` |
+| [Extend-Windows-Drive.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.6.0/Extend-Windows-Drive.exe) | 16,150,776 | `bf4503a20db6a2728de379d7ff7f12282c4a07d1f69b166d81d17e5e4083f75b` |
+| [simm-agent-linux-amd64](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.6.0/simm-agent-linux-amd64) | 15,294,464 | `27777bc17e0a11f2d7805db9e85e5a6040de4db133cb2a328afb2e15e185624c` |
+
+All 18 public downloads matched their GitHub digests, and all eight checksum files matched the corresponding assets. Windows verified timestamped signatures on all three executables. The signed console includes the sender wizard and both Microsoft and Google desktop sign-in configurations.
+
+### Release checks
+
+| Check | Result on December 14, 2026 (UTC) |
+| --- | --- |
+| [Combined source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49287921672) | All 25 jobs passed from 12:37:42 to 12:58:05. The four Windows Go groups reported 1,729 distinct top-level tests passed, nine skipped and zero failed. All four Alerts scenarios passed in Edge and Chromium. |
+| Source and marker | The tested tree at [73186a75](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/73186a7532c18d7c4d19c37fe7fa3d241916b491) matched the [batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49291627573) and [main](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49292559662) trees. The [marker](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49292738261) and [main after publication was requested](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49293622925) checks passed. |
+| [Windows publication](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49293622384) | Queued at 13:09:01, first runner at 13:09:04. The build ran from 13:09:31 to 13:15:15. Script signing ran from 13:11:21 to 13:11:40. The console compiled from 13:11:41 to 13:12:27 and was signed by 13:12:31. |
+| Signed checks and distribution | Browser preview passed from 13:15:50 to 13:16:45. Native installation and visible startup passed from 13:17:09 to 13:18:19. Publication started at 13:19:05. Public feed and download checks ran from 13:19:53 to 13:21:13. The workflow completed at 13:21:17. |
+| Update selection | The current and legacy Stable redirects agreed with the tagged manifest after the first redirect refreshed. SIMM's updater verified the public EXE and offered 3.6.0 from 3.5.8, 3.5.101 and 3.6.0-test.1. It kept 3.6.0 current. |
+| [Windows upgrade and rollback](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49295781371) | All 46 checks passed from 13:20:22 to 13:33:04. A disposable Windows runner automatically detected 3.6.0 from 3.5.8, downloaded it on request and reopened it visibly. Settings were byte-identical. The two-minute focus and five-minute automatic checks ran in real time. With startup confirmation withheld, rollback restored and reopened 3.5.8 with the original settings. |
+
+### Email checks and limits
+
+Local Windows checks passed on Go 1.20.14, including the build, executable identity and version, Go vet, 62 Alerts and updater tests and four Alerts scenarios in Edge. Temporary profiles exercised simulated Google, Microsoft work and personal accounts. Each guided test addressed one saved recipient. An isolated SMTP server confirmed STARTTLS, one-recipient delivery and a reload with the protected login and rule intact.
+
+Synthetic profiles saved by 3.5.101 and 3.6.0-test.1 retained their channels, recipients, sign-in state, rule destinations and timers after adding a disabled sender in 3.6.0 and reopening the settings. A work account awaiting approval still required approval. These checks used no customer settings, provider accounts or live relays. Actual consent and inbox delivery require a test with the sending account.
+
+The [documentation follow-up #1033](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1033) uses the [generated demo and tour](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49295966000). In Edge, simulated sends covered Google, both Microsoft account types, a company relay, a Microsoft 365 connector and authenticated SMTP. The wizard tested one saved address and refused an unknown address. The original editor retained full-list testing. Activating a new channel preserved earlier rule destinations. The tour links directly to Alerts and labels simulated delivery inside the dialog.
+
 ## Guided returns and matched recovery trials
 
 [PR #1025](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1025) implements the first Windows disk route and an independent comparison record. These checks belong in an isolated lab. The application does not establish licensing, guarantee physical isolation or run the other product.
