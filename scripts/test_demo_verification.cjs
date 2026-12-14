@@ -3,7 +3,7 @@
 // Arguments after the script name can also select one or more views to test.
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
-const {serve,api}=require('./capture_tour.cjs');
+const {serve,api,migrationTask}=require('./capture_tour.cjs');
 const options=process.argv.slice(2),cases=options.filter(x=>!x.startsWith('--'));
 const read=async(p,url,q)=>JSON.parse(await api(p,url,q));
 const app={agent:'ag5',id:'j-app03'},disk={agent:'ag1',id:'j-sql01'};
@@ -55,6 +55,64 @@ async function main(){
     console.error('FAIL '+view, String(e.stack).slice(0,950),await p.locator('dialog[open]').evaluateAll(ds=>ds.map(d=>d.innerText.slice(-600))));
     failed.push(view);
    }finally{await p.close();}
+  }
+
+  for(const view of ['aligned','live','tools','space']){
+   await test('drive-'+view,async p=>{
+    const $=id=>p.locator('#grow'+id),path='/api/drive-expansion',M=1048576;
+    const job=async()=> (await read(p,'/api/repl/volsync?target=tg-app03')).plan;
+    await p.waitForFunction(()=>document.querySelector('#growServer').value==='hc3.example.com');
+    assert.equal(await $('Target').inputValue(),'tg-app03');assert.equal(await $('Letter').inputValue(),view==='space'?'X':'C');
+    const bound=view==='aligned'||view==='live';
+    assert.equal(await $('Target').isDisabled(),bound);
+    if(bound)assert.match(await $('Context').innerText(),/Live migration · APP03 to APP03-NEW/);
+    assert.equal((await read(p,path,{action:'options'})).activity,null);
+    const source=bound?(await job()).pairs.map(d=>d.totalBytes):[];
+    await $('Match').click();await $('ScaleNote').locator('.grow-link:not(.blocked)').filter({hasText:'virtual disk serial number'}).waitFor();
+    if(view==='aligned'){
+     await has($('ScaleNote'),/401 KiB/);assert.equal(await $('Size').inputValue(),'601.145');
+     await $('Read').click();await has($('ScaleNote'),/Windows reports 401 KiB more/);
+     await $('Free').click();await snap(p,'aligned');
+     await $('ScaleNote').locator('summary').click();
+     await has($('ScaleNote'),/646,000,410,624 bytes/);await has($('ScaleNote'),/646,000,000,000 bytes/);
+     await $('ScaleNote').locator('summary').click();
+    }else if(view==='live'){
+     await $('Size').fill('750');await has($('Hint'),/Scale disk growth required/);await snap(p,'scale-growth');
+    }else{
+     if(view==='tools')await $('Letter').selectOption('X');
+     await has($('ScaleNote'),/401 KiB/);
+     await $('Read').click();await has($('ScaleNote'),/Windows reports 401 KiB more/);
+     await $('Free').click();await $('Server').selectOption('');
+     assert.equal(await $('Size').inputValue(),'700');
+    }
+    await $('Review').click();await $('Apply').waitFor();
+    const steps=await $('Steps').innerText();
+    assert.equal((await read(p,path,{action:'options'})).activity,null);
+    if(view==='aligned'){
+     assert.match(steps,/capacity stays the same/);assert.doesNotMatch(steps,/recovery partition|Grow the virtual disk/i);
+    }else if(view==='live'){
+     assert.match(steps,/Grow the virtual disk/);assert.match(steps,/Register it and verify/);
+     assert(await $('Apply').isDisabled());await $('Backup').check();
+    }else assert.match(steps,/No host changes or Scale snapshot/);
+    await $('Apply').click();await $('Done').waitFor();await has($('Result'),/verified at/);
+    const end=(await read(p,path,{action:'options'})).activity;
+    assert(end.success);
+    assert.equal(!!end.after.recovery,view==='live');
+    assert.equal(end.steps.some(x=>x.includes('Expanded the virtual disk')),view==='live');
+    assert.equal(end.steps.some(x=>x.includes('snapshot')),bound);
+    if(view==='aligned'){
+     assert.equal(end.after.diskBytes,616074*M);assert.equal(end.after.bytes,615572*M);
+    }else if(view==='live'){
+     assert.equal(end.after.bytes,750*1024*M);
+     const last=end.after.parts.at(-1);
+     assert.equal(last.kind,'recovery');assert.equal(last.offset+last.bytes+M,end.after.diskBytes);
+    }else assert.equal(end.after.bytes,700*1024*M);
+    if(bound){
+     const plan=await job();assert.equal(plan.pairs[0].destTotal,end.after.bytes);
+     assert.deepEqual(plan.pairs.map(d=>d.totalBytes),source);
+    }
+    assert(!(await read(p,path,{action:'apply',id:end.id,confirm:true,backup:true})).ok);
+   },'extend-drive&view='+view);
   }
 
   await test('tests',async(p,b)=>{
@@ -156,7 +214,9 @@ async function main(){
   await test('handoff',async p=>{
    await has(p.locator('#vrBody'),'Plan destination startup');
    const state=await get(p),j='/api/repl/job';
-   const planned=await check(p,state,{action:'service-plan',mode:'start',timeout:60});
+   const withTwo=await check(p,state,{action:'plan',rto:15,apps:[...state.verification.apps,
+    {kind:'workflow',target:'Print the order',expected:'Invoice prints'}]});
+   const planned=await check(p,withTwo,{action:'service-plan',mode:'start',timeout:60});
    const req={...app,action:'cutover',typed:'APP03 to APP03-NEW',reviewed:planned.readiness.revision};
    assert((await read(p,j,req)).ok);
    await p.waitForFunction(()=>window.__DEMO_INTERNAL__.liveExamples.find('ag5','j-app03').status.state==='cut-over',null,{timeout:24000});
@@ -164,6 +224,14 @@ async function main(){
    const params={action:'run-services',confirmed:true,computer:'APP03',review:done.serviceReview};
    const verified=await check(p,done,params);
    assert.equal(verified.verification.serviceRuns[0].outcomes[0].status,'pass');
+   const observe=(d,index)=>check(p,d,{action:'observe',phase:'moved',status:'pass',index,confirmed:true,owner:'Taylor Reed',note:'Checked on APP03.'});
+   const access=async()=> (await read(p,'/api/repl/readiness',{...app,action:'trends'})).trends.access;
+   const first=await observe(verified,2);assert(first.ok);
+   assert.equal((await access()).seconds,undefined);
+   const second=await observe(first,3);assert(second.ok);
+   const elapsed=await access();
+   assert(Date.parse(elapsed.started)<Date.parse(done.cutover));
+   assert.equal(elapsed.seconds,Math.ceil((Date.parse(elapsed.confirmed)-Date.parse(elapsed.started))/1000));
    const rollback=(action,reviewed)=>read(p,'/api/repl/livetarget-rollback',
     {action,reviewed,computer:'APP03',agent:app.agent,job:app.id,writes:'none',isolated:true});
    let r=await rollback('state');
@@ -292,6 +360,15 @@ async function main(){
    const begun=(await req({action:'begin',method:'restore',sequence:2})).history;
    const ended=(await req({action:'end',id:begun.pending.id,sequence:3,values:{owner:'Taylor Reed',reference:'LAB-44'}})).history;
    assert.equal(ended.results[1].outcome,'incomplete');assert(!ended.pending);
+   await p.locator('#trialClose').click();
+   await migrationTask(p,'ag5|j-app03','rpVerify');await tab(p,'Findings');
+   const b=p.locator('#vrBody');
+   await btn(b,'Write both reports').click();
+   const previews=b.locator('.vr-paths details');await previews.nth(1).waitFor();
+   const technical=await previews.first().textContent(),client=await previews.last().textContent();
+   assert.match(technical,/Taylor Reed · LAB-42/);assert.match(technical,/LAB-44/);
+   assert.match(client,/Matched 1.*Open or incomplete 1/);
+   assert.doesNotMatch(client,/Taylor|APP03|LAB-|TX42|example\.com/i);
   });
 
   for(const method of ['sql','exchange','storage-replica']){

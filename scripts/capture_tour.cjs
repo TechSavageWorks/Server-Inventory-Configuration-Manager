@@ -157,6 +157,14 @@ R['extend-drive-existing']={go:async p=>{
  await click(p,'#growFree');await click(p,'#growScaleNote summary');
  await p.locator('#growScaleNote .grow-detail[open]').waitFor();
 }};
+R['extend-drive-aligned']={query:'?example=extend-drive&view=aligned',focus:'#growDialog',go:async p=>{
+ await p.waitForFunction(()=>document.querySelector('#growServer').value==='hc3.example.com');
+ await click(p,'#growMatch');
+ await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
+ await click(p,'#growRead');await click(p,'#growFree');
+ await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
+ if(await p.locator('#growSize').inputValue()!=='601.145')throw Error('Expected the aligned MBR example.');
+}};
 R['extend-drive-review']={go:async p=>{
  await quiet(p);
  await R['extend-drive'].go(p);await click(p,'#growReview');await p.locator('#growBackup').waitFor();
@@ -178,6 +186,36 @@ async function migrationTask(p,row,action){
   if(await more.count())await more.first().click();
  }
  await b.click();
+}
+// Link each annotated view to the same in-memory scenario the visitor can try.
+for(const step of readSteps()){
+ for(const shot of step.shots||[]){
+  if(!shot.view)continue;
+  const view=shot.view,query='?example=verification&view='+view;
+  if(view==='checks'||view==='versions'){
+   const focus=view==='checks'?'#pfCard':'#mcHealth';
+   R[shot.name]={query,focus,trim:true,go:async p=>{
+    await p.locator(focus).getByText(view==='checks'?/Writer timed out/:/1 unsupported choice/).first().waitFor();
+    await scrollTo(p,focus);
+   }};
+  }else if(view==='recovery'){
+   R[shot.name]={query,focus:'#trialDialog',go:async p=>{
+    await click(p,'#trialBegin');await p.locator('#trial_owner').waitFor();
+   }};
+  }else if(view==='folders'){
+   R[shot.name]={query,focus:'#vmCompareResult',width:870,trim:true,go:async p=>{
+    await p.locator('#cmpAclPaths [role=listitem]').waitFor();await click(p,'#vmCompareRun');
+    await p.locator('#vmCompareBody [data-compare="subfolder1"]').waitFor();
+    await scrollTo(p,'#vmCompareResult');
+   }};
+  }else{
+   const markers={tests:'SQL01-TEST',apps:'Retest',services:'Plan destination startup',moved:'Run on APP03',trends:'91 readings',findings:'F001'};
+   if(!markers[view])throw Error('Unknown verification view '+view);
+   R[shot.name]={query,focus:'#vrDialog',sub:'#vrNav [aria-pressed=true]',go:async p=>{
+    await p.locator('#vrBody').getByText(markers[view]).first().waitFor();
+   }};
+  }
+ }
 }
 R['transfer-resume']={query:'?example=transfer',focus:'#rpTransferMeters',go:async p=>{
  await migrationTask(p,'ag1|j-sql01','rpFactsOpen');
@@ -221,7 +259,7 @@ async function capture(names,check){
  const record=old&&names.length?old:{version:appVersion(),width:W,height:H,shots:{}};record.version=appVersion();
  try{
  for(const w of list){
-  const r=R[w.shot.name],page=await browser.newPage({viewport:{width:W,height:H},deviceScaleFactor:r.focus?2:1});
+  const r=R[w.shot.name],width=r.width||W,page=await browser.newPage({viewport:{width,height:H},deviceScaleFactor:r.focus?2:1});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+(r.doc||'demo/index.html')+(r.query||''));
   await page.addStyleTag({content:'#demoBadge{display:none!important}*{caret-color:transparent!important}'});
@@ -238,8 +276,8 @@ async function capture(names,check){
   if(r.focus){
    const box=await page.locator(r.focus).boundingBox();
    if(!box)throw new Error(w.shot.name+': missing dialog '+r.focus);
-   const x=Math.max(0,Math.floor(box.x)-22),y=Math.max(0,Math.floor(box.y)-22);
-   area={x,y,width:Math.min(W,Math.ceil(box.x+box.width)+22)-x,height:Math.min(H,Math.ceil(box.y+box.height)+22)-y};
+   const pad=r.trim?0:22,x=Math.max(0,Math.floor(box.x)-pad),y=Math.max(0,Math.floor(box.y)-pad);
+   area={x,y,width:Math.min(width,Math.ceil(box.x+box.width)+pad)-x,height:Math.min(H,Math.ceil(box.y+box.height)+pad)-y};
   }
   const pins=[];
   for(const pin of (w.shot.pins||[])){

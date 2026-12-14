@@ -726,6 +726,7 @@ function tickJobCut(a,j){
  c.step++;
  if(c.step<steps.length){
   var next=steps[c.step];next.state='running';st.phase=next.title;st.message=st.phase;
+  if(c.down&&next.id==='shutdown')c.shutdownAt=iso();
  }else{
   cv.running=false;cv.done=true;
   st.state='cut-over';st.cutoverDone=iso();st.phase='';
@@ -733,7 +734,7 @@ function tickJobCut(a,j){
    showLiveSteps(c.dest,cv);
    c.dest.store.plan.paused=true;
    j._return={review:uuid(),step:c.auto?'moved':c.down?'off':'original',dest:c.dest};
-   if(c.auto&&X.jobEvidence)X.jobEvidence.receipt(j);
+   if(c.auto&&X.jobEvidence)X.jobEvidence.receipt(j,c.shutdownAt);
    st.message=c.auto?'The target restarted into its copy. The original is off.':
     c.down?'The final copy is ready. Restart the target when ready.':'The final copy is ready. Shut down and isolate the source before restarting the target.';
   }else{

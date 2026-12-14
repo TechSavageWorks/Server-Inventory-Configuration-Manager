@@ -129,6 +129,7 @@ function compare(run,v){
 }
 
 const reports=new WeakMap();
+X.recoveryHistory=j=>reports.get(j)?.history;
 const agent='ag5',job='j-app03',target='tg-app03';
 X.on('/api/repl/recovery-trial',q=>{
  const d=q.data,j=R.find(agent,job);

@@ -325,10 +325,22 @@ function production(j){return !!(moved(j)&&j._return?.step==='moved');}
 function trends(j){
  const s=state(j),v=s.v,goal=(j.spec.rpoMinutes||15)*60;
  const access={goal:v.rto};
- const owner=v.appResults.find(r=>r.revision===s.revision&&r.phase==='moved'&&r.cutover===cut(j)&&r.check.kind==='workflow'&&r.status==='pass');
- if(production(j)&&owner&&Date.parse(owner.at)>=Date.parse(cut(j))){
-  access.seconds=Math.floor((Date.parse(owner.at)-Date.parse(cut(j)))/1000);
-  access.confirmed=owner.at;access.detail='Example owner confirmation after cutover.';
+ if(production(j)){
+  const wanted=new Map(v.apps.filter(c=>c.kind==='workflow').map(c=>[JSON.stringify(c),false]));
+  for(const r of v.appResults){
+   const key=JSON.stringify(r.check);
+   if(!wanted.has(key)||r.revision!==s.revision||r.phase!=='moved'||r.cutover!==cut(j)||!r.owner||
+     r.origin!=='Application owner'||!r.endpoint||Date.parse(r.at)<Date.parse(cut(j))||Date.parse(r.at)>now())continue;
+   wanted.set(key,r.status==='pass');
+   if(!Array.from(wanted.values()).every(Boolean))continue;
+   access.confirmed=r.at;
+   if(s.receivedAt===cut(j)&&Date.parse(s.shutdownAt)<=Date.parse(s.receivedAt)){
+    access.started=s.shutdownAt;
+    access.seconds=Math.ceil((Date.parse(r.at)-Date.parse(s.shutdownAt))/1000);
+    access.detail='From the start of source shutdown to the first confirmation of all saved owner workflows.';
+   }else access.detail='The owner confirmed access. The time source shutdown began is unknown.';
+   break;
+  }
  }
  if(!s.sample)return {access,samples:[],passes:[],problem:'This example has no recorded transfers. Open the Recovery trends example to inspect a busy hour and an interruption.'};
  const MiB=1048576,end=Math.floor(s.historyAt/1000);
@@ -379,6 +391,19 @@ function previewReports(j,d){
   v.findings.forEach(f=>technical.push(f.id+' · '+f.title,...f.events.map(row)));
   technical.push(...v.acceptance.map(row));
   const client=[totals,r.accepted?'The business owner confirmed the move.':'Complete the outstanding checks and confirm business acceptance separately.'];
+  const history=X.recoveryHistory(j);
+  if(history&&(history.results.length||history.pending)){
+   const count=status=>history.results.filter(r=>r.outcome===status).length;
+   const open=count('incomplete')+(history.pending?1:0);
+   client.push('Historical recovery tests · Matched '+count('matched')+' · Review '+count('review')+' · Open or incomplete '+open);
+   const describe=(r,status)=>[r.started,r.method,r.sourceName+' to '+r.targetName,status].join(' · ');
+   technical.push('Application recovery tests');
+   if(history.pending)technical.push(describe(history.pending,'Open'));
+   for(const item of history.results){
+    technical.push(describe(item.run,item.outcome),item.owner+' · '+item.reference);
+    for(const c of item.checks||[])if(!c.ok)technical.push(c.label+' · '+c.detail);
+   }
+  }
   const observer=new MutationObserver(()=>{
    if(!host.textContent.includes('Client summary'))return;
    observer.disconnect();
@@ -423,10 +448,10 @@ function reviewed(a,j,token){
  if(!token||token!==state(j).revision)return '';
  return R.readiness()[key(a,j)]?.revision||token;
 }
-function receipt(j){
+function receipt(j,shutdownAt){
  if(!journals.has(j))return;
  const s=state(j);s.receipt=serviceKey(j);
- s.stopped=clone(j.spec.stopServices||[]);s.receivedAt=cut(j);
+ s.stopped=clone(j.spec.stopServices||[]);s.receivedAt=cut(j);s.shutdownAt=shutdownAt;
 }
 X.jobEvidence={decorate,preflight,hyperV,reviewed,receipt};
 for(const id of ['ag1','ag5'])R.agent(id).live.version=X.S.appVersion;
@@ -503,7 +528,7 @@ if(view==='tests'){
   Object.assign(j.status,{state:'cut-over',cutoverDone:iso(now()-8*minute),message:'Practice move complete. Review application access.'});
   const store=R.store('tg-app03');store.plan.paused=true;
   j._return={step:'moved',review:uuid(),dest:{store,tid:'tg-app03'}};
-  state(j);receipt(j);
+  state(j);receipt(j,iso(now()-10*minute));
   if(view==='findings'){
    serviceRun(j,s);
    s.v.appResults=s.v.apps.map((check,i)=>({key:uuid(),check,at:iso(now()-(4-i)*minute),revision:s.revision,
