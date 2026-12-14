@@ -103,7 +103,9 @@ func TestVolumePairLedgerTransport(t *testing.T) {
 		t.Fatal("unexpected receiver journal")
 	}
 	t.Logf("joint target %s compressed seed=%d journal length=%d", name, len(seed), info.Size())
+	finish := jointReceiverStep(t, "pair")
 	err = proof.CheckReceipts(output)
+	finish()
 	if leg == 0 {
 		if !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("unexpected credit data")

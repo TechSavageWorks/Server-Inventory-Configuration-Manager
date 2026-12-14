@@ -46,11 +46,19 @@ func mountedJointFiles(t *testing.T, epoch string) jointFiles {
 	return files
 }
 
-func verifyJoinedRead(t *testing.T, files jointFiles) {
+func openJoinedRead(t *testing.T, files jointFiles) trialLedger {
 	t.Helper()
+	if strings.ContainsAny(files[1], "'\x00") {
+		t.Fatal("invalid private database path")
+	}
 	db, err := openTrialLedger(files[0], 1)
 	trialOK(t, err)
-	defer func() { trialOK(t, db.close()) }()
+	ready := false
+	defer func() {
+		if !ready {
+			trialOK(t, db.close())
+		}
+	}()
 	trialOK(t, db.exec("ATTACH DATABASE '"+files[1]+"' AS peer"))
 	readOnly := ledgerDLL.NewProc("sqlite3_db_readonly")
 	trialOK(t, readOnly.Find())
@@ -62,6 +70,14 @@ func verifyJoinedRead(t *testing.T, files jointFiles) {
 			t.Fatal("SQLite did not identify a read-only database")
 		}
 	}
+	ready = true
+	return db
+}
+
+func verifyJoinedRead(t *testing.T, files jointFiles) {
+	t.Helper()
+	db := openJoinedRead(t, files)
+	defer func() { trialOK(t, db.close()) }()
 	trialOK(t, db.exec("BEGIN"))
 	trialOK(t, db.jointScalar("PRAGMA main.integrity_check", "ok"))
 	trialOK(t, db.jointScalar("PRAGMA peer.integrity_check", "ok"))

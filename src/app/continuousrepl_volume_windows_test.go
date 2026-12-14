@@ -213,12 +213,14 @@ func receiveVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 		trialOK(t, err)
 		defer z.Close()
 		z.Multistream(false)
+		finish := jointReceiverStep(t, "install")
 		_, err = dst.InstallSeed(id, io.MultiReader(z, bytes.NewReader(make([]byte, 8))))
 		trialOK(t, err)
 		if b.Len() != 0 {
 			t.Fatal("extraneous compressed seed data")
 		}
 		trialOK(t, dst.SetPaused(id, 1, true))
+		finish()
 	}
 	reopened := receiveVolumeHistory(t, ctx, dir, dst, id, want.Cursor, src, target, code)
 	if ntfs {
@@ -258,10 +260,14 @@ func receiveVolumeHistory(t *testing.T, ctx context.Context, dir string, dst *cr
 		}
 		return p.Applied == count && p.Paused && p.PauseGeneration == 3, nil
 	}
+	finish := jointReceiverStep(t, "serve")
 	trialOK(t, serveTrial(ctx, ln, src, identity, &streamTestHandler{id: id, target: dst}, after))
+	finish()
 	trialOK(t, dst.Close())
+	finish = jointReceiverStep(t, "reopen")
 	reopened, err := cr.OpenTarget(dir, id)
 	trialOK(t, err)
+	finish()
 	t.Cleanup(func() { _ = reopened.Close() })
 	p, err := reopened.Progress()
 	trialOK(t, err)

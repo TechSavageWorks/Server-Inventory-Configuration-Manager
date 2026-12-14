@@ -16,12 +16,17 @@ import (
 	cr "serverinventory/internal/continuousrepl"
 )
 
+// Only the diagnostic receiver test retains copies of observed pages.
+// Index zero holds the frozen seed. Later indices require a clean flush.
+type jointSeries [JointFinal - JointSeed + 1][]byte
+
 // Match the writer's committed hashes without treating per-volume
 // flushes as SQLite commit markers or as joint recovery points.
 type jointSurvey struct {
 	commits map[[32]byte]int
 	first   [JointFinal + 1]pointHit
 	last    int
+	series  *jointSeries
 }
 
 func newJointSurvey(history []byte, leg int) *jointSurvey {
@@ -34,8 +39,8 @@ func newJointSurvey(history []byte, leg int) *jointSurvey {
 
 // checkPointFrames has already checked every record including all flush
 // sequence numbers. A contested observation can never satisfy a clean one.
-func (s *jointSurvey) observe(r cr.Record, hash [32]byte) error {
-	n, known := s.commits[hash]
+func (s *jointSurvey) observe(r cr.Record, image []byte) error {
+	n, known := s.commits[sha256.Sum256(image)]
 	if !known {
 		return nil
 	}
@@ -57,6 +62,9 @@ func (s *jointSurvey) observe(r cr.Record, hash [32]byte) error {
 	}
 	if h.clean == 0 {
 		h.clean = r.Sequence
+		if s.series != nil && n > JointSeed {
+			s.series[n-JointSeed] = bytes.Clone(image)
+		}
 	}
 	s.last = n
 	return nil
@@ -82,10 +90,18 @@ func TestVolumePairLedgerTimeline(t *testing.T) {
 		t.Skip("requires paired paused journals")
 	}
 	epoch := trial(t, role)
+	checkJointTimeline(t, role, epoch, nil)
+}
+
+func checkJointTimeline(t *testing.T, role, epoch string, series *[2]jointSeries) JointProof {
+	t.Helper()
 	if filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" {
 		t.Fatal("wrong timeline scope")
 	}
 	receiver := role == "SIMM909-DST"
+	if series != nil && !receiver {
+		t.Fatal("only a closed receiver can inspect intermediate files")
+	}
 	root := transferRoot(epoch, "joint")
 	staged := root
 	if receiver {
@@ -129,6 +145,9 @@ func TestVolumePairLedgerTimeline(t *testing.T) {
 			seed = z
 		}
 		survey := newJointSurvey(log, leg)
+		if series != nil {
+			survey.series = &series[leg]
+		}
 		before, after, digest := replayJoint(t, m, records, seed, volume, filepath.Join(root, "cut-"+jointName(leg)), survey)
 		fail(t, seed.Close())
 		if raw != nil && raw.Len() != 0 {
@@ -140,6 +159,14 @@ func TestVolumePairLedgerTimeline(t *testing.T) {
 		marks[leg], err = survey.positions()
 		if err != nil {
 			t.Fatalf("%s incomplete transfer observations %v", jointName(leg), survey.first[JointSeed+1:])
+		}
+		if series != nil {
+			series[leg][0] = before
+			for i, image := range series[leg] {
+				if len(image) != LedgerSize || sha256.Sum256(image) != jointDigest(log, leg, JointSeed+i) {
+					t.Fatal("observed database differs from the independent history")
+				}
+			}
 		}
 		// Neither a missing flush nor an out-of-order or contested
 		// observation may masquerade as one of the 16 matches.
@@ -165,4 +192,5 @@ func TestVolumePairLedgerTimeline(t *testing.T) {
 	}
 	check()
 	t.Log("all 16 transfers observed in order on both volumes, only held endpoints remain recovery candidates")
+	return proof
 }

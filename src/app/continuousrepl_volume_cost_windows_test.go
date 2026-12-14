@@ -20,13 +20,14 @@ type jointCost struct {
 	user, kernel uint64
 }
 
+var jointIOCounters = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessIoCounters")
+
 func sampleJointCost(t *testing.T) jointCost {
 	t.Helper()
 	proc := windows.CurrentProcess()
-	counters := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessIoCounters")
-	trialOK(t, counters.Find())
+	trialOK(t, jointIOCounters.Find())
 	var c jointCost
-	ok, _, err := counters.Call(uintptr(proc), uintptr(unsafe.Pointer(&c.io)))
+	ok, _, err := jointIOCounters.Call(uintptr(proc), uintptr(unsafe.Pointer(&c.io)))
 	if ok == 0 {
 		t.Fatalf("GetProcessIoCounters failed: %v", err)
 	}
@@ -35,6 +36,34 @@ func sampleJointCost(t *testing.T) jointCost {
 	ticks := func(v windows.Filetime) uint64 { return uint64(v.HighDateTime)<<32 | uint64(v.LowDateTime) }
 	c.kernel, c.user = ticks(kernel), ticks(user)
 	return c
+}
+
+// These non-overlapping intervals are subsets of the target process
+// totals. Leave every independent digest and reopen check in place.
+func jointReceiverStep(t *testing.T, name string) func() {
+	if *labRole != "target" || (*labStage != "joint-debit" && *labStage != "joint-credit") {
+		return func() {}
+	}
+	before := sampleJointCost(t).io
+	start := time.Now()
+	return func() {
+		elapsed := time.Since(start)
+		after := sampleJointCost(t).io
+		if after.ReadTransferCount < before.ReadTransferCount || after.WriteTransferCount < before.WriteTransferCount {
+			t.Fatal("receiver counter regressed")
+		}
+		report := func() {
+			t.Logf("joint interval %s %s read_bytes=%d write_bytes=%d wall_ns=%d", *labStage, name,
+				after.ReadTransferCount-before.ReadTransferCount, after.WriteTransferCount-before.WriteTransferCount, elapsed.Nanoseconds())
+		}
+		// The supervisor consumes stdout up to the target-ready message.
+		// Preserve the pre-listen sample and print it after the handshake.
+		if name == "install" {
+			t.Cleanup(report)
+			return
+		}
+		report()
+	}
 }
 
 // Call only after the guarded pair and stage have been selected. Include

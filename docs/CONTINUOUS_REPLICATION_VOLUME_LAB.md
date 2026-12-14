@@ -11,7 +11,7 @@ These results cover two isolated 224 MiB partitions on a disposable x64 Server C
 | 2025 26100.32230 | 1.35 | 96 | 3 | 9 | 3 including 0 exits | 1,954 | Pending |
 | 2022 20348.587 | 1.33 | 96 | 3 | 9 | 4 including 2 exits | 2,700 | Pending |
 | 2019 17763.3650 | 1.27 | 96 | 3 | 9 | 4 including 2 exits | 2,510 | 4 of 4 |
-| 2016 14393.693 | 1.19 | 96 | 3 | 9 | 4 including 2 exits | 2,577 | Pending |
+| 2016 14393.693 | 1.19 | 96 | 3 | 9 | 4 including 2 exits | 2,577 | 4 of 4 |
 
 The prototype targets [KMDF 1.19](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/kmdf-version-history), and [PowerShell Direct](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/manage/manage-windows-virtual-machines-with-powershell-direct) manages the isolated lab. The oldest Windows Server version for that combination is 2016. This driver has no qualification on Server 2012 or 2012 R2. SIMM's existing replication methods and Pause behavior keep their current requirements. Do not offer this path on an unqualified system.
 
@@ -77,6 +77,8 @@ For each of `joint-seeds`, `joint-debit` and `joint-credit` keep the complete ou
 
 The measured interval starts after choosing the role, validating the reference and selecting the journal directory. It includes journal preparation or reopening, the transfer and the checks and closes inside that stage. The receiver also waits for the sender. Sum the three serial intervals for each guest separately. They overlap between guests. Application holds, offline VM time and independent recovery tests are outside this interval. The sender's journal length is the sum of `source.crq`, `capture.crq` and `capture.head`. The receiver's is the closed `target.crq`. Compare the latter with the earlier journal-length observation on each member. Sum logical lengths separately from process I/O or TLS socket bytes. Never interpret any one of these as a recovery objective.
 
+For more detail on each member, collect the four `joint interval` lines in the receiving test. Require one line for each name. The supervisor consumes standard output until it sees the listener, so the installer records its sample before serving and prints it during test cleanup. Use the names instead of the print order. The intervals measure installation including decompression and digest verification, serving the sender including its confirmation request, reopening the closed target, and checking the pair. The first pair check must find the debit journal alone. The second checks both journals. Compare the sum of the four intervals to the target member total. They must fit within that total. Work between intervals, setup and logging account for additional I/O. Reopening calls [journal validation](../internal/continuousrepl/journal.go) and a [fresh seed digest](../internal/continuousrepl/seed.go). Counting these reads does not authorize skipping them.
+
 ### Restart between volume deliveries
 
 Use separate transfer and application epochs for the four-file procedure. Keep only these identifiers with the lab record. Never retain connection secrets. Run TestVolumePairLedgerHalf between the debit and credit connections in fresh processes on both guests with the application epoch in `SIMM_VOLUME_TRIAL` and the transport epoch in `SIMM_JOINT_TRANSFER`. Remove `SIMM_JOINT_REFERENCE` before readback. Keep both guests idle during these observations.
@@ -94,6 +96,29 @@ Run TestVolumePairLedgerMount only on the driver-free disposable receiver after 
 2. Attach the temporary disks using the [read-only and no-drive-letter flags](https://learn.microsoft.com/en-us/windows/win32/api/virtdisk/ne-virtdisk-attach_virtual_disk_flag). Match each handle to the expected file, disk number, read-only partition, NTFS label and volume GUID. Require different GUIDs. In the child TestVolumePairLedgerMounted open `SIMM909-<epoch>\live.db` by name on each mounted volume. Check both hashes, balances, exact histories and SQLite integrity. Join both databases in one transaction. Require [SQLite to report both schemas as read-only](https://www.sqlite.org/c3ref/db_readonly.html), the total to equal 200,000, and all 24 transfers to agree. Reject swapped and repeated accounts.
 3. Copy only the two verified database files into a fresh test directory. Continue the attached copies through transfer 32. Make tentative changes on both copies and attempt a duplicate credit insert. Require a primary key conflict, roll back and recover both transfer 32 hashes. Verify the two original mounts again at transfer 24.
 4. Close both VHD handles, detach and verify the same whole-file and partition hashes. Repeat in the opposite attachment order. Confirm that both receipt sets still match. This is an isolated read-only recovery rehearsal. A successful result grants no right to start a live application or promote a node.
+
+### Checking all observed database pairings
+
+A clean local flush can identify database bytes without establishing a common point for an application. This diagnostic uses a closed, fully delivered pair on SIMM909-DST. It never publishes a flush position, exposes a volume, opens a network role or writes to a target partition.
+
+1. After the two receipts, independent replay and SQL checks, give TestVolumePairLedgerCombinations the original trial ID, the separate baseline transfer ID and `SIMM_JOINT_STATES=inspect`. Use the same private recovery directory and verified inspector executable and hash as the [read-only mount test](#open-both-recovered-ntfs-volumes-by-name). Leave the mount variables and live roles unset.
+2. The [receiver](../tests/volumelab/joint_states_windows_test.go) reopens the baseline receipt, both paused journals and the original digest history. It starts each replay at the frozen seed at transfer 8. For 9 through 24 it copies the three database pages at the first clean local flush that matches that member's independent commit hash after an earlier data observation. It requires strictly increasing positions, the exact final partition and database hashes and any interrupted journal evidence.
+3. Send the 17 reconstructed debit files followed by the 17 credit files through an in-guest pipe to TestVolumePairLedgerStates. The child verifies the exact length and all 34 positions against the separate commit-major hash table before opening any database. It rejects extra or missing bytes and a single changed byte in each position.
+4. The [SQL check](../src/app/continuousrepl_volume_states_windows_test.go) verifies each member and then opens the pair read-only in one attached transaction. It checks roles and epochs, conservation of the total 200,000, equal histories in both directions, contiguous sequence numbers, exact amounts and the debit balance. Require 17 matched and 272 mixed results out of 289 combinations. Also require 17 reversed pairs to fail. A query error always fails the test.
+5. In two private copies swap the amounts of transfers 1 and 2 on **both** sides. The databases still pass SQLite integrity, agree with each other and conserve the total. Require the independent amount rule to reject this change. Verify the unmodified observations and original paused receipts again.
+
+This demonstrates the distinction between matching database states and a common recovery boundary. The receivers still require the held VSS sets. The intermediate database pages alone do not prove filesystem, rollback journal or arbitrary application consistency.
+
+### Rebuild from an intact reference
+
+Use TestVolumePairLedgerRebuild only in the driver-free disposable receiver after the completed application's receipt checks. Supply the same two trial identifiers used by TestVolumePairSeedReceipt, the private recovery directory and at least 4 GiB free there. Close the sender and receiver processes. Keep the checked reference pair read-only throughout this test.
+
+1. The [rebuild test](../tests/volumelab/joint_rebuild_windows_test.go) reopens the baseline and both receipts. It hashes each entire closed journal. It independently parses the delivered records and seeds two new journals in a fresh test directory. For an interrupted trial it stops at the dirty writer position. For a normal trial it omits only the final marker.
+2. Close and reopen the earlier copies. They must each verify against their own exact cursor and digest at Pause generation 3. Check the current pair, then substitute the earlier debit alone, credit alone and both together. Require a sequence error for all three combinations against the original receipt.
+3. Change one byte in the middle of each earlier **temporary** seed and flush it. Both open attempts must require reconciliation for a bad seed. Leave the original files and the two damaged copies alone.
+4. Starting from the intact reference, create two more private journals by installing each seed and applying each record in order. Refuse the incomplete pair after only debit. After closing both, require the two complete receipt checks, byte-exact journal hashes and unchanged reference hashes. Report the rebuild interval separately from the complete fault trial.
+
+This simulates stale and damaged copies in the guest. It relies on a separate intact reference. It cannot recover missing bytes without another copy or establish physical storage independence.
 
 ### New SQLite writes across Windows versions
 

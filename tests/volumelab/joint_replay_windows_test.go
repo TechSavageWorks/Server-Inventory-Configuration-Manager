@@ -52,7 +52,7 @@ func replayJoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader,
 		at := binary.BigEndian.Uint32(r.Payload)
 		copy(volume[at:], r.Payload[4:])
 		if survey != nil && tip.Cursor <= s.Trim.DriverTail {
-			fail(t, survey.observe(r, sha256.Sum256(view.image(image))))
+			fail(t, survey.observe(r, view.image(image)))
 		}
 		if at != scratchBytes {
 			payload += len(r.Payload) - 4
