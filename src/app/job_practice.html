@@ -352,7 +352,8 @@ function setOwner(side,old,next){
   s.owner=side;s.from=old;s.to=next;
 }
 function saveChange(){
-  s.next++;s.changed=true;
+  s.next++;s.changed=true;s.move=false;
+  s.copy='Order #'+(100+s.next)+' is only on the replacement';
   go('inUse','A client saved sample order '+(100+s.next)+' on '+target+'. No copy travelled back to '+source+'.');
 }
 function stopForRecovery(){
@@ -643,7 +644,7 @@ function selectExercise(track){
   if(!choices.includes(s.fault))s.fault='normal';
   if(track==='back'){
     setOwner('new',dc?'Available':'Isolated','Serving clients');
-    s.sourceIsolated=!dc;s.verified=true;s.old=dc?0:1;s.next=dc?1:2;s.changed=!dc;s.copy=dc?'Roles transferred':'One new order has no return path';
+    s.sourceIsolated=!dc;s.verified=true;s.old=dc?0:1;s.next=dc?1:2;s.changed=!dc;s.copy=dc?'Roles transferred':'Order #102 is only on the replacement';
     go(dc?'dcVerify':'inUse',dc?'The new controller holds the roles. The original is still available.':'Practice starts after takeover. Only the replacement has order #102.');return;
   }
   const current=!cold&&!job.done&&(job.initiallyReady||rows.length>0&&rows.every(v=>v.ready));
@@ -1298,7 +1299,8 @@ views.return=()=>{
   if(wrote&&!s.saved){
     const shelf=block(desk,'row');
     primary('preserve','Save sample order separately',()=>{
-      s.saved=s.next;go('return','You kept a separate copy of order #'+(100+s.saved)+'. Restore it manually on the original after isolation.');
+      s.saved=s.next;s.copy='Order #'+(100+s.saved)+' saved separately · restore pending';
+      go('return','You kept a separate copy of order #'+(100+s.saved)+'. Restore it manually on the original after isolation.');
     },shelf);
     btn(shelf,'what-if','What if I skip this?',()=>go('difference','Preview only. The replacement still holds your new order.'));
   }

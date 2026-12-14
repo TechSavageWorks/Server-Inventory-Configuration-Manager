@@ -147,11 +147,15 @@ async function checkPracticePaths(browser){
                 case 'inUse':
                   if(control('write'))click('write');
                   else{
+                    expect($('route').textContent.includes('only on the replacement'),'stale copy status after client write');
                     if(exercise==='outage')expect($('replacement').textContent.includes('#101, #103'),'invented missing order');
                     click('return');
                   }break;
                 case 'return':
-                  if(control('preserve'))click('preserve');
+                  if(control('preserve')){
+                    click('preserve');
+                    expect($('route').textContent.includes('restore pending'),'saving an order must not report a completed return');
+                  }
                   else{pick('writes','saved');click('switch-back');if(job.kind==='windows')click('approve-action');}break;
                 case 'isolateBack':
                   click('power-old');expect(view()==='isolateBack','premature restart');
