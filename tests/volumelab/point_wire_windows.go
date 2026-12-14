@@ -19,6 +19,7 @@ type PointRequest struct {
 	Action string
 	Stream cr.Stream
 	Record *cr.Record
+	Group  []cr.Record `json:",omitempty"`
 }
 
 type PointResponse struct {
@@ -26,7 +27,17 @@ type PointResponse struct {
 	Proof  []byte
 }
 
-const PointPacketLimit = 32 << 10
+// The private group carries at most 64 records and 64 KiB of frames.
+// Leave room for the repeated stream identity and base64 encoding.
+const PointPacketLimit = 192 << 10
+
+func GroupedTrial(stage string) bool {
+	return stage == "live-group" || stage == "live-groupretry" || stage == "live-groupdelete"
+}
+
+func DeleteTrial(stage string) bool {
+	return stage == "live-delete" || stage == "live-groupdelete"
+}
 
 func ReadPointPacket(reader *bufio.Reader, v any) error {
 	raw, err := reader.ReadSlice('\n')

@@ -205,6 +205,10 @@ func (q *sourceQueue) Next() (Record, error) {
 func (q *sourceQueue) Acknowledge(a Receipt) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	return q.acknowledgeLocked(a)
+}
+
+func (q *sourceQueue) acknowledgeLocked(a Receipt) error {
 	if err := q.streaming(a.Stream); err != nil {
 		return err
 	}

@@ -27,11 +27,17 @@ type pointLink struct {
 	last                                  cr.Position
 	peak                                  uint64
 	first                                 time.Duration
+	grouped                               bool
+	groups, largest                       uint64
 }
 
 func (l *pointLink) post(action string, rec *cr.Record) ([]byte, error) {
+	return l.exchange(action, rec, nil)
+}
+
+func (l *pointLink) exchange(action string, rec *cr.Record, group []cr.Record) ([]byte, error) {
 	l.requests++
-	req := PointRequest{Number: l.requests, Action: action, Stream: l.id, Record: rec}
+	req := PointRequest{Number: l.requests, Action: action, Stream: l.id, Record: rec, Group: group}
 	if err := WritePointPacket(os.Stderr, req); err != nil {
 		return nil, err
 	}
@@ -54,22 +60,51 @@ func (l *pointLink) control(t *testing.T, action string) {
 	}
 }
 
-func (l *pointLink) send(ctx context.Context, r cr.Record) ([]byte, error) {
+func (l *pointLink) drain(ctx context.Context, q *cr.BufferedSource, send cr.GroupSender) (uint64, error) {
+	if l.grouped {
+		return q.DrainGroups(ctx, send)
+	}
+	return q.Drain(ctx, func(c context.Context, r cr.Record) ([]byte, error) {
+		return send(c, []cr.Record{r})
+	})
+}
+
+func (l *pointLink) send(ctx context.Context, records []cr.Record) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if r.Stream != l.id || r.Sequence != l.last.Cursor+1 || r.Previous != l.last.Digest {
-		return nil, cr.ErrSequence
+	if len(records) == 0 || len(records) > cr.MaxDeliveryGroup || (!l.grouped && len(records) != 1) {
+		return nil, cr.ErrPayload
 	}
-	l.sent++
-	proof, err := l.post("deliver", &r)
+	pos := l.last
+	for _, r := range records {
+		next, err := pos.Advance(r.Payload)
+		if err != nil || r.Stream != l.id || r.Sequence != next.Cursor || r.Previous != pos.Digest || r.Digest != next.Digest {
+			return nil, cr.ErrSequence
+		}
+		pos = next
+	}
+	size := uint64(len(records))
+	if size > l.largest {
+		l.largest = size
+	}
+	l.groups++
+	l.sent += size
+	r := records[len(records)-1]
+	var proof []byte
+	var err error
+	if l.grouped {
+		proof, err = l.exchange("group", nil, records)
+	} else {
+		proof, err = l.post("deliver", &r)
+	}
 	if err != nil {
 		return nil, err
 	}
 	if _, err = r.VerifyReply(proof); err != nil {
 		return nil, err
 	}
-	l.last = cr.Position{Stream: l.id, Cursor: r.Sequence, Digest: r.Digest}
+	l.last = pos
 	return proof, nil
 }
 
@@ -77,6 +112,7 @@ func (in *ntfsInput) connectPoint(t *testing.T, ctx context.Context) *pointLink 
 	t.Helper()
 	id := in.Tip.Stream
 	l := &pointLink{id: id, last: id.Boundary(), in: bufio.NewReaderSize(os.Stdin, PointPacketLimit)}
+	l.grouped = GroupedTrial(os.Getenv("SIMM_POINT_WIRE"))
 	seed := writePoint(t, in.dir, "point.seed", in.pointSeed())
 	decoded, err := DecodePointSeed(id.Epoch, seed)
 	fail(t, err)
@@ -140,11 +176,13 @@ func (l *pointLink) whileWriting(ctx context.Context, q *cr.BufferedSource, offs
 		return nil
 	}
 	for {
-		n, err := q.Drain(ctx, func(c context.Context, r cr.Record) ([]byte, error) {
+		n, err := l.drain(ctx, q, func(c context.Context, records []cr.Record) ([]byte, error) {
 			if err := sample(); err != nil {
 				return nil, err
 			}
-			probe := os.Getenv("SIMM_POINT_WIRE") == "live-retry" && r.Sequence == 6
+			stage := os.Getenv("SIMM_POINT_WIRE")
+			probe := (stage == "live-retry" && records[0].Sequence == 6) ||
+				(stage == "live-groupretry" && l.offline == 0 && len(records) > 1)
 			var before cr.Position
 			if probe {
 				var err error
@@ -153,7 +191,7 @@ func (l *pointLink) whileWriting(ctx context.Context, q *cr.BufferedSource, offs
 					return nil, err
 				}
 			}
-			proof, err := l.send(c, r)
+			proof, err := l.send(c, records)
 			if err != nil {
 				return nil, err
 			}
@@ -164,9 +202,11 @@ func (l *pointLink) whileWriting(ctx context.Context, q *cr.BufferedSource, offs
 				}
 				l.offline = after.Cursor - before.Cursor
 			}
-			at := int(binary.BigEndian.Uint32(r.Payload))
-			if at < offset+length && at+len(r.Payload)-4 > offset {
-				file++
+			for _, r := range records {
+				at := int(binary.BigEndian.Uint32(r.Payload))
+				if at < offset+length && at+len(r.Payload)-4 > offset {
+					file++
+				}
 			}
 			return proof, nil
 		})
@@ -232,6 +272,12 @@ stopped:
 		t.Fatal("no confirmed file changes during independent writing")
 	}
 	t.Logf("live confirmations %d including %d fixture fragments, first fixture confirmation %s, peak sampled delivery backlog %d", l.confirmed, l.fileFrames, l.first, l.peak)
+	if os.Getenv("SIMM_POINT_WIRE") == "live-groupretry" {
+		if l.offline == 0 {
+			t.Fatal("expected grouped interruption during writing")
+		}
+		t.Logf("%d additional records admitted while waiting for grouped proof", l.offline)
+	}
 }
 
 func (in *ntfsInput) deliverPoint(t *testing.T, ctx context.Context, l *pointLink, s PointSeal) {
@@ -242,24 +288,27 @@ func (in *ntfsInput) deliverPoint(t *testing.T, ctx context.Context, l *pointLin
 	before := l.last
 	lostProof := errors.New("withheld final proof")
 	var missing []byte
-	n, err := in.q.Drain(ctx, func(c context.Context, r cr.Record) ([]byte, error) {
+	var withheld uint64
+	n, err := l.drain(ctx, in.q, func(c context.Context, records []cr.Record) ([]byte, error) {
 		previous := l.last
-		b, err := l.send(c, r)
+		b, err := l.send(c, records)
 		if err != nil {
 			return nil, err
 		}
+		r := records[len(records)-1]
 		if r.Sequence == s.Tip.Cursor {
 			if l.last != s.Tip || len(r.Payload) != 12 || binary.BigEndian.Uint32(r.Payload) != scratchBytes ||
 				binary.BigEndian.Uint64(r.Payload[4:]) != s.Tip.Cursor {
 				return nil, cr.ErrReconcile
 			}
 			missing = bytes.Clone(b)
+			withheld = uint64(len(records))
 			l.last = previous
 			return nil, lostProof
 		}
 		return b, nil
 	})
-	if !errors.Is(err, lostProof) || len(missing) == 0 || n+before.Cursor+1 != s.Tip.Cursor {
+	if !errors.Is(err, lostProof) || len(missing) == 0 || withheld == 0 || n+before.Cursor+withheld != s.Tip.Cursor {
 		t.Fatalf("wrong interrupted tail n=%d: %v", n, err)
 	}
 	fail(t, in.q.Close())
@@ -268,12 +317,12 @@ func (in *ntfsInput) deliverPoint(t *testing.T, ctx context.Context, l *pointLin
 	defer q.Close()
 	p, err := q.Progress()
 	fail(t, err)
-	if p.AppliedCursor+1 != s.Tip.Cursor || p.AppliedCursor != l.last.Cursor || p.Paused ||
+	if p.AppliedCursor+withheld != s.Tip.Cursor || p.AppliedCursor != l.last.Cursor || p.Paused ||
 		q.CheckFrozenSource(s.Tip, 3) == nil {
 		t.Fatal("unconfirmed source advanced")
 	}
-	n, err = q.Drain(ctx, func(c context.Context, r cr.Record) ([]byte, error) {
-		b, err := l.send(c, r)
+	n, err = l.drain(ctx, q, func(c context.Context, records []cr.Record) ([]byte, error) {
+		b, err := l.send(c, records)
 		if err != nil {
 			return nil, err
 		}
@@ -283,8 +332,14 @@ func (in *ntfsInput) deliverPoint(t *testing.T, ctx context.Context, l *pointLin
 		return b, nil
 	})
 	fail(t, err)
-	if n != 1 || l.sent != s.Tip.Cursor+1 || l.last != s.Tip {
+	if n != withheld || l.sent != s.Tip.Cursor+withheld || l.last != s.Tip {
 		t.Fatal("final receipt not recovered exactly once")
+	}
+	if l.grouped {
+		if l.largest < 2 || l.groups >= l.sent {
+			t.Fatal("trial did not exercise grouping")
+		}
+		t.Logf("group exchanges %d, largest %d, repeated final group %d", l.groups, l.largest, withheld)
 	}
 	start := time.Now()
 	fail(t, q.SetPaused(l.id, 3, true))
@@ -366,7 +421,7 @@ func TestLivePointCapture(t *testing.T) {
 		t.Skip("requires private paired process pipes")
 	}
 	gap := stage == "live-gap"
-	ledger := stage == "live-ledger" || stage == "live-delete"
+	ledger := stage == "live-ledger" || stage == "live-delete" || GroupedTrial(stage)
 	want := "mixed"
 	if ledger {
 		want = "ledger"
@@ -384,7 +439,7 @@ func TestLivePointCapture(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 	if ledger {
-		runLedgerPoint(t, ctx, epoch, stage == "live-delete")
+		runLedgerPoint(t, ctx, epoch, DeleteTrial(stage))
 		return
 	}
 	v, b := prepareNTFSMode(t, epoch, armPoints)

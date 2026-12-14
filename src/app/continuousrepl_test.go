@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -26,14 +27,16 @@ type streamTestRequest struct {
 	Image      []byte
 	Record     cr.Record
 	Generation uint64
+	Group      []cr.Record `json:",omitempty"`
 }
 
 // Only the already-paired receiver dispatches here. Its target is fixed before
 // startup. Neither a directory nor a target selector comes from the request.
 type streamTestHandler struct {
-	id     cr.Stream
-	target *cr.Target
-	drop   atomic.Bool
+	id      cr.Stream
+	target  *cr.Target
+	drop    atomic.Bool
+	grouped bool
 }
 
 func (h *streamTestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -41,11 +44,25 @@ func (h *streamTestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<10))
+	limit := int64(32 << 10)
+	if h.grouped {
+		limit = 192 << 10
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	var req streamTestRequest
-	if err != nil || json.Unmarshal(raw, &req) != nil || req.Stream != h.id {
+	if err != nil || json.Unmarshal(raw, &req) != nil || req.Stream != h.id ||
+		(req.Action == "group") != (req.Group != nil) || (req.Action == "group" && !h.grouped) || (h.grouped && req.Action == "deliver") {
 		w.WriteHeader(http.StatusBadRequest)
 		return
+	}
+	if h.grouped {
+		canonical, e := json.Marshal(req)
+		if e != nil || !bytes.Equal(canonical, raw) || req.Action == "seed" || req.Image != nil ||
+			req.Record.Stream != (cr.Stream{}) || req.Record.Sequence != 0 || req.Record.Previous != ([32]byte{}) ||
+			req.Record.Digest != ([32]byte{}) || req.Record.Payload != nil || (req.Action == "group" && req.Generation != 0) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 	}
 	var reply []byte
 	switch req.Action {
@@ -62,6 +79,12 @@ func (h *streamTestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "deliver":
 		var ack cr.Receipt
 		ack, err = h.target.Apply(req.Record)
+		if err == nil {
+			reply, err = ack.MarshalBinary()
+		}
+	case "group":
+		var ack cr.Receipt
+		ack, err = h.target.ApplyGroup(req.Group)
 		if err == nil {
 			reply, err = ack.MarshalBinary()
 		}
@@ -82,6 +105,86 @@ func (h *streamTestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(reply)
+}
+
+func TestContinuousReplicationGroupProtocol(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed, err := cr.MeasureSeed(17, bytes.NewBufferString("baseline"))
+	check(err)
+	id := cr.Stream{Job: "test", Volume: "group", Epoch: "1234567890abcdef1234567890abcdef", Seed: seed}
+	dir := t.TempDir()
+	src, err := cr.CreateBufferedSource(dir, id, 64<<10, 64<<10)
+	check(err)
+	defer src.Close()
+	dst, err := cr.CreateTarget(dir, id, 64<<10)
+	check(err)
+	defer dst.Close()
+	proof, err := dst.InstallSeed(id, bytes.NewBufferString("baseline"))
+	check(err)
+	check(src.ConfirmSeed(proof))
+	lengths := make([]int, cr.MaxDeliveryGroup)
+	for i := range lengths {
+		lengths[i] = 950
+	}
+	tip, err := src.CaptureBatch(id.Boundary(), lengths, func(i int) ([]byte, error) {
+		return bytes.Repeat([]byte{byte(i)}, lengths[i]), nil
+	})
+	check(err)
+	h := streamTestHandler{id: id, target: dst}
+	request := func(data []byte, status int) []byte {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, streamTestPath, bytes.NewReader(data)))
+		if rec.Code != status || (status != http.StatusOK && rec.Body.Len() != 0) {
+			t.Fatalf("status %d, want %d, body length %d", rec.Code, status, rec.Body.Len())
+		}
+		return rec.Body.Bytes()
+	}
+	encode := func(req streamTestRequest) []byte { raw, err := json.Marshal(req); check(err); return raw }
+	n, err := src.DrainGroups(context.Background(), func(_ context.Context, g []cr.Record) ([]byte, error) {
+		if len(g) != len(lengths) {
+			t.Fatal("expected one full group")
+		}
+		req := streamTestRequest{Stream: id, Action: "group", Group: g}
+		raw := encode(req)
+		if len(raw) <= 32<<10 || len(raw) >= 192<<10 {
+			t.Fatalf("unexpected size %d", len(raw))
+		}
+		request(encode(streamTestRequest{Stream: id, Action: "group", Group: g[:1]}), http.StatusBadRequest)
+		request(raw, http.StatusBadRequest)
+		h.grouped = true
+		request(encode(streamTestRequest{Stream: id, Action: "deliver", Record: g[0]}), http.StatusBadRequest)
+		request(encode(streamTestRequest{Stream: id, Action: "group", Record: g[0], Group: g}), http.StatusBadRequest)
+		request(encode(streamTestRequest{Stream: id, Action: "pause", Generation: 1, Group: g}), http.StatusBadRequest)
+		request(append([]byte(" "), raw...), http.StatusBadRequest)
+		request(bytes.Replace(raw, []byte("{"), []byte("{\"Generation\":0,"), 1), http.StatusBadRequest)
+		request(bytes.Repeat([]byte{' '}, (192<<10)+1), http.StatusBadRequest)
+		request(encode(streamTestRequest{Stream: id, Action: "group", Group: g[1:]}), http.StatusConflict)
+		check(dst.SetPaused(id, 1, true))
+		request(raw, http.StatusConflict)
+		check(dst.SetPaused(id, 2, false))
+		p, err := dst.Progress()
+		check(err)
+		if p.Applied != 0 || p.Pending {
+			t.Fatal("invalid messages advanced receiver")
+		}
+		want := request(raw, http.StatusOK)
+		if !bytes.Equal(want, request(raw, http.StatusOK)) {
+			t.Fatal("group proof changed")
+		}
+		return want, nil
+	})
+	check(err)
+	p, err := src.Progress()
+	check(err)
+	if n != cr.MaxDeliveryGroup || p.AppliedCursor != tip.Cursor || p.StoredBytes != 0 {
+		t.Fatal("cumulative response did not retire the group")
+	}
 }
 
 func TestContinuousReplicationPairedLoopback(t *testing.T) {

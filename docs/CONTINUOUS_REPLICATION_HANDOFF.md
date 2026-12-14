@@ -2,6 +2,28 @@
 
 ## Volume capture lab
 
+After [0f12583](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0f1258393d45f6b932417aa12396f1b3eb681724), the isolated sender and receiver gained [grouped delivery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#grouped-delivery). Only the paired lab selects it. No live application job, UI or service uses the package. Keep the draft open and retain all existing replication and Pause semantics. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49191437558) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49191437563) passed on 0f12583. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49191437558/job/151327394865) ran all 86 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,622 top-level passes including seven paired cases and 15 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Grouped receipts across interruptions
+
+The [bounded group procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#grouped-delivery) preserves each record's bytes and checksum. One cumulative receipt covers up to 64 frames that fit an empty delivery ring and the encoded payload limit. A retry keeps the same boundary across new capture and peer restart. The sender checks Pause generation after network I/O. The receiver persists a group intent, checks every record and verifies the synced bytes and checkpoint before answering. The ordinary single-record path is unchanged.
+
+The driver-free guest passed all eight new package tests (55 passes including subtests), the new paired group protocol test and the original paired loopback. Coverage includes 24 journal write, sync or tear faults, eight abrupt process exits, a retained suffix change, byte limits and nonzero seed cursors. An intervening Pause/Resume invalidates an in-flight reply.
+
+| Trial | Admitted while writing | Confirmed / DB fragments | Outstanding at lock | Exchanges / last group repeated | End | Pause ms | Transfer 64 age at sender / receiver |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| PERSIST | 598 | 334 / 26 | 302 | 57 / 20 | 648 | 101 | 22.50 / 45.25 s |
+| PERSIST with disconnect | 588 | 339 / 27 | 289 | 55 / 20 | 642 | 76 | 27.66 / 37.71 s |
+| DELETE | 513 | 264 / 24 | 374 | 64 / 12 | 648 | 103 | 30.07 / 40.92 s |
+| PERSIST repeat | 591 | 441 / 35 | 190 | 57 / 20 | 642 | 76 | 21.34 / 31.75 s |
+| DELETE repeat | 515 | 208 / 19 | 411 | 63 / 12 | 631 | 17 | 22.67 / 34.60 s |
+
+In the disconnect trial, the receiver committed records 1–3 and dropped the connection before returning the receipt. The source admitted 41 additional records during the delay. A new authenticated connection repeated 1–3 after two seconds and obtained the same receipt. In every trial, a separate test withheld the last successful proof and required an identical repeat before either end paused. Both queues reopened with matching chains, generation 3 and no outstanding delivery. The receiver verified all 48 new committed database images at uncontested flushes, transfers 1–64, the correct journal state, exclusion of transfer 65 and the entire 224 MiB volume. The DELETE runs checked 80 and 60 distinct pages under lock.
+
+The first database receipt took 2.43–7.67 seconds. The independent writer took 32.52–38.82 seconds and the final snapshot reservation took 13.21–14.41 seconds. The longest sampled Pause here was 103.38 ms. Independent receiver age includes supervisory and verification overhead. Sequential receiver observations were 172–205 seconds. The load, record counts and timing varied. These runs establish neither a latency bound nor a guarantee of improved writer throughput.
+
+Next, interrupt an uncommitted debit, reconstruct its dirty pages and hot journal on the receiver and require independent SQLite rollback before considering the final state. Keep release and activation gates closed.
+
 After [9e59d36](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9e59d3673e33e053fb7cd0d27dbaf63b7541d043), the [deleted extent trials](CONTINUOUS_REPLICATION_VOLUME_LAB.md#deleted-extents-in-the-sqlite-trial) checked ordinary NTFS deletion and SQLite DELETE mode. Only the disposable source used the driver. Keep the receiver driver-free, the new engine inactive, #911 in draft and existing replication, Pause and Windows-first release rules unchanged. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49187659563) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49187659562) passed on 9e59d36. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49187659563/job/151315148905) ran all 86 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,622 top-level passes including seven paired cases and 15 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI. The Ubuntu UI 2/3 job passed on retry after HTTP 403 during package setup on the first attempt. No workflow changed.
 
 ### Locked rereads after NTFS deletion

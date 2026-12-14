@@ -272,7 +272,7 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 }
 
 func TestContinuousReplicationLiveVolume(t *testing.T) {
-	if *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" && *labStage != "live-ledger" && *labStage != "live-delete" {
+	if *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" && *labStage != "live-ledger" && !lab.DeleteTrial(*labStage) && !lab.GroupedTrial(*labStage) {
 		t.Skip("requires a live disposable pair")
 	}
 	who := "SIMM909-SRC"
@@ -330,10 +330,10 @@ func liveSeed(t *testing.T, ctx context.Context, dir, name string) (lab.PointSee
 	s, err := lab.DecodePointSeed(*labEpoch, b)
 	trialOK(t, err)
 	want := "ntfs-points"
-	if *labStage == "live-ledger" {
-		want = "ntfs-ledger"
-	} else if *labStage == "live-delete" {
+	if lab.DeleteTrial(*labStage) {
 		want = "ntfs-delete"
+	} else if *labStage == "live-ledger" || lab.GroupedTrial(*labStage) {
+		want = "ntfs-ledger"
 	}
 	if s.Stream.Volume != want {
 		t.Fatal("wrong live stream")
@@ -382,7 +382,8 @@ func liveVolumeTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, di
 	requests := 0
 	repeated := false
 	gap := *labStage == "live-gap"
-	retry := *labStage == "live-retry"
+	grouped := lab.GroupedTrial(*labStage)
+	retry := *labStage == "live-retry" || *labStage == "live-groupretry"
 	var interrupted []byte
 	reconnected := false
 	after := func(p cr.Progress, receipt []byte) (bool, error) {
@@ -403,11 +404,11 @@ func liveVolumeTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, di
 			return true, nil
 		case p.PauseGeneration != 2 || repeated || len(receipt) == 0:
 			return false, cr.ErrPhase
-		case p.Applied == last+1:
+		case p.Applied == last+1 || (grouped && p.Applied > last && p.Applied-last <= cr.MaxDeliveryGroup):
 			// Apply has already committed. Abort the actual HTTP exchange
 			// before any status or proof goes out. The next connection must
 			// yield the identical proof before a new sequence is accepted.
-			if retry && p.Applied == 6 {
+			if retry && !reconnected && ((!grouped && p.Applied == 6) || (grouped && p.Applied > last+1)) {
 				if interrupted == nil {
 					interrupted = bytes.Clone(receipt)
 					panic(http.ErrAbortHandler)
@@ -428,7 +429,7 @@ func liveVolumeTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, di
 		}
 		return false, nil
 	}
-	trialOK(t, serveTrial(ctx, ln, src, identity, &streamTestHandler{id: id, target: q}, after))
+	trialOK(t, serveTrial(ctx, ln, src, identity, &streamTestHandler{id: id, target: q, grouped: grouped}, after))
 	trialOK(t, q.Close())
 	reopened, err := cr.OpenTarget(dir, id)
 	trialOK(t, err)
@@ -439,7 +440,9 @@ func liveVolumeTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, di
 		t.Fatal("unexpected live receiver state")
 	}
 	t.Logf("provisional live receiver paused at %d, repeated final receipt %t, no acceptance marker", last, repeated)
-	if retry {
+	if retry && grouped {
+		t.Log("receiver reproduced the committed group proof after connection loss")
+	} else if retry {
 		t.Log("receiver reproduced committed proof 6 after connection loss")
 	}
 }
@@ -485,6 +488,9 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 		t.Log(log.String())
 	}()
 	pipe := bufio.NewReaderSize(output, lab.PointPacketLimit)
+	grouped := lab.GroupedTrial(*labStage)
+	var groupStart uint64
+	dropped := false
 	var id cr.Stream
 	var last uint64
 	finished := false
@@ -503,7 +509,8 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 			seed, _ := liveSeed(t, ctx, dir, "paired.ready")
 			id = seed.Stream
 		}
-		if req.Stream != id || (req.Action == "deliver") != (req.Record != nil) {
+		if req.Stream != id || (req.Action == "deliver") != (req.Record != nil) ||
+			(req.Action == "group") != (req.Group != nil) {
 			t.Fatal("wrong live identity or message shape")
 		}
 		post.Stream = id
@@ -514,7 +521,26 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 			post.Action, post.Generation = "resume", 2
 		case i == 3 && req.Action == "confirm":
 			post.Action = "confirm"
-		case i > 3 && req.Action == "deliver":
+		case i > 3 && grouped && req.Action == "group":
+			if len(req.Group) == 0 || len(req.Group) > cr.MaxDeliveryGroup {
+				t.Fatal("unexpected group size")
+			}
+			first := req.Group[0].Sequence
+			end := req.Group[len(req.Group)-1].Sequence
+			if first == 0 || end > 2048 || end-first+1 != uint64(len(req.Group)) || (first != last+1 && (first != groupStart || end != last)) {
+				t.Fatal("unexpected capture group boundary")
+			}
+			for k, r := range req.Group {
+				if r.Stream != id || r.Sequence != first+uint64(k) {
+					t.Fatal("wrong group identity or sequence")
+				}
+			}
+			if end == last {
+				client.client.CloseIdleConnections()
+			}
+			groupStart, last = first, end
+			post.Action, post.Group = "group", req.Group
+		case i > 3 && !grouped && req.Action == "deliver":
 			if req.Record.Stream != id || req.Record.Sequence == 0 || (req.Record.Sequence != last+1 && req.Record.Sequence != last) {
 				t.Fatal("unexpected capture sequence")
 			}
@@ -530,7 +556,8 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 			t.Fatal("unexpected capture action")
 		}
 		proof, err := trialPost(ctx, client, post)
-		if *labStage == "live-retry" && post.Action == "deliver" && post.Record.Sequence == 6 {
+		if !dropped && ((*labStage == "live-retry" && post.Action == "deliver" && post.Record.Sequence == 6) ||
+			(*labStage == "live-groupretry" && post.Action == "group" && len(post.Group) > 1)) {
 			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, syscall.WSAECONNRESET) {
 				t.Fatalf("expected aborted connection after commit, got %v", err)
 			}
@@ -538,7 +565,12 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 			time.Sleep(2 * time.Second)
 			proof, err = trialPost(ctx, client, post)
 			trialOK(t, err)
-			t.Log("retried record 6 over a fresh connection after two seconds")
+			dropped = true
+			if grouped {
+				t.Logf("retried group %d through %d over a fresh connection after two seconds", groupStart, last)
+			} else {
+				t.Log("retried record 6 over a fresh connection after two seconds")
+			}
 		}
 		trialOK(t, err)
 		trialOK(t, lab.WritePointPacket(input, lab.PointResponse{Number: i, Proof: proof}))
@@ -663,7 +695,7 @@ func ledgerFreezePoint(t *testing.T, db trialLedger, epoch, dir, evidence, stage
 	start := time.Now()
 	freezeLedger(t, db, dir)
 	file := filepath.Join(dir, "live.db")
-	persistent := os.Getenv("SIMM_POINT_WIRE") != "live-delete"
+	persistent := !lab.DeleteTrial(os.Getenv("SIMM_POINT_WIRE"))
 	current := checkedVolumeLedger(t, file, epoch, n, persistent)
 	log, err := os.ReadFile(filepath.Join(evidence, "writer.log"))
 	trialOK(t, err)
@@ -725,11 +757,11 @@ func TestVolumeLedgerWriter(t *testing.T) {
 	db, err := openTrialLedger(file, 2)
 	trialOK(t, err)
 	defer func() { trialOK(t, db.close()) }()
-	persistent := os.Getenv("SIMM_POINT_WIRE") != "live-delete"
+	persistent := !lab.DeleteTrial(os.Getenv("SIMM_POINT_WIRE"))
 	switch os.Getenv("SIMM_POINT_WIRE") {
-	case "live-ledger":
+	case "live-ledger", "live-group", "live-groupretry":
 		trialOK(t, db.exec("PRAGMA journal_mode=PERSIST; PRAGMA synchronous=FULL"))
-	case "live-delete":
+	case "live-delete", "live-groupdelete":
 		trialOK(t, db.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL"))
 	default:
 		t.Fatal("unknown journal policy")
