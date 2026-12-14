@@ -115,6 +115,21 @@ assert.match(JSON.stringify(snap().rows),/Sync now/);
 assert.doesNotMatch(JSON.stringify(snap().rows),/Last disk round/);
 assert.equal(state.rpTransferSnapshot(disk,drives).at,first.lastOk,'Use the oldest completed drive for hybrid moves');
 assert.equal(state.rpTransferSnapshot(disk,null).at,disk.status.recoveryPoint);
+{
+ const point=new Date(Date.now()+120000).toISOString();
+ const unknown={...disk,status:{...disk.status,recoveryPoint:point},recovery:{ageSeconds:-1,verifiedAgeSeconds:-1,copyAt:point,clockError:true}};
+ const view=state.rpTransferSnapshot(unknown,null);
+ assert.equal(view.age,null);
+ assert.equal(view.at,'');
+ assert.match(JSON.stringify(view.rows),/Unknown/);
+ assert.equal(state.rpTransferSnapshot({...unknown,recovery:null},null).age,null);
+ const good={...disk,recovery:{ageSeconds:60,verifiedAgeSeconds:120,copyAt:disk.status.recoveryPoint,verifiedAt:first.lastOk,stale:true,observedAt:first.lastOk}};
+ const older=state.rpTransferSnapshot(good,null);
+ assert.equal(older.age,60);
+ assert.match(JSON.stringify(older.rows),/120 s old/);
+ assert.match(JSON.stringify(older.rows),/last known/);
+ assert.equal(state.rpTransferSnapshot({...files,recovery:unknown.recovery},drives).live,undefined);
+}
 assert.match(JSON.stringify(state.rpTransferSnapshot(disk,null).rows),/64 B sent/);
 first.watchStatus={mode:'unavailable',pending:-1,checkedAt:ago(1)};
 assert.equal(snap().waiting,'At least 4 paths pending');

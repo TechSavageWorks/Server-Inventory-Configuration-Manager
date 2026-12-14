@@ -15,7 +15,7 @@ import (
 // Failover monitoring (AGENTS.md rule 215): after each poll of the agents
 // the console checks each watched job's server on its own heartbeat, and
 // when the server stopped answering it alerts and, as the job's setting
-// says, offers Fail over now or fails over by itself. repl_monitor.go holds
+// says, offers an operator-confirmed failover. repl_monitor.go holds
 // the rules; this file reads the network, the receiver and the copies, and
 // runs the failover through the existing ways of starting a copy: a VM from
 // the copies on this Hyper-V host (Start VMs from copies' own path), or this
@@ -49,7 +49,8 @@ func (a *application) rmKindFor(job replJobView) (string, string) {
 }
 
 // rmViewFor builds one job's monitor for the page.
-func (a *application) rmViewFor(store *rmStore, agent string, job replJobView, now time.Time) rmView {
+func (a *application) rmViewFor(store *rmStore, row replAgentRow, job replJobView, now time.Time) rmView {
+	agent := row.ID
 	s := store.Settings(agent, job.Spec.ID)
 	v := rmView{Settings: s, Status: store.Status(agent, job.Spec.ID)}
 	v.Kind, v.KindWhy = a.rmKindFor(job)
@@ -61,11 +62,49 @@ func (a *application) rmViewFor(store *rmStore, agent string, job replJobView, n
 		v.Ready = true
 	}
 	v.CanFailNow, v.FailNowWhy = rmCanFailNow(v.Status, s, job, v.Kind, v.KindWhy)
+	if v.CanFailNow {
+		window := time.Duration(s.Beat*2)*time.Second + time.Minute
+		if v.Status.LastCheck.IsZero() || now.Before(v.Status.LastCheck) || now.Sub(v.Status.LastCheck) > window || job.Status.RecoveryPoint.After(now) || job.Status.LastEnd.After(now) {
+			v.CanFailNow, v.FailNowWhy = false, "Check the server clocks and refresh the monitor before confirming failover."
+		}
+	}
 	if !v.Status.LastCheck.IsZero() && s.Mode != rmModeOff {
 		v.NextBeat = v.Status.LastCheck.Add(time.Duration(s.Beat) * time.Second)
 	}
 	rmSummarize(&v)
+	if v.Status.ReviewRoles {
+		v.Summary += " " + a.rmRoleEvidence(row.ID, job)
+	}
+	a.rmBackground(row, job, now).present(&v, now)
+	if v.CanFailNow {
+		v.Confirmation = rmConfirmKey(v.Status, s, job, v.Kind)
+	}
 	return v
+}
+
+// A saved VM or cutover record is evidence to review, never proof that
+// a guest is running or that the other server has stopped writing.
+func (a *application) rmRoleEvidence(agent string, job replJobView) string {
+	if live := a.livecut.View(); live != nil && live.Agent == agent && live.Job == job.Spec.ID && (live.Running || live.Done) {
+		return "This computer has a live cutover record. Check its current boot and the original server before clearing the warning."
+	}
+	records, err := a.replFailoverStore().Load()
+	if err != nil {
+		return "The VM start history is unavailable. Check both servers directly."
+	}
+	for _, rec := range records {
+		if rec.Mode != "production" {
+			continue
+		}
+		for _, disk := range job.Spec.Disks {
+			for _, copy := range rec.Copies {
+				if strings.EqualFold(copy, disk.Target) {
+					return "A production start was recorded for " + rec.Name + ". Check that VM and the original server before clearing the warning."
+				}
+			}
+		}
+	}
+	return "No matching start is recorded here. Check both servers directly before clearing the warning."
 }
 
 // rmViews lists every job's monitor, keyed agent|job.
@@ -74,7 +113,7 @@ func (a *application) rmViews(rows []replAgentRow) map[string]rmView {
 	out := map[string]rmView{}
 	for _, row := range rows {
 		for _, job := range row.Live.Jobs {
-			out[rmKey(row.ID, job.Spec.ID)] = a.rmViewFor(store, row.ID, job, now)
+			out[rmKey(row.ID, job.Spec.ID)] = a.rmViewFor(store, row, job, now)
 		}
 	}
 	return out
@@ -104,17 +143,21 @@ func (a *application) rmSending(job replJobView, within time.Duration) bool {
 // rmTick runs after each poll: each watched job whose beat is due is
 // checked once.
 func (a *application) rmTick(console *replConsole) {
-	if console == nil {
+	if console == nil || a.serviceMode {
 		return
 	}
 	store, now := a.rmStoreGet(), time.Now()
 	rows, _ := console.Rows()
+	a.decorateRecovery(rows, nil, now)
 	keep := map[string]bool{}
 	for _, row := range rows {
 		for _, job := range row.Live.Jobs {
 			keep[rmKey(row.ID, job.Spec.ID)] = true
 			s := store.Settings(row.ID, job.Spec.ID)
 			st := store.Status(row.ID, job.Spec.ID)
+			if st.ReviewRoles || a.rmBackground(row, job, now).blocksLocal(s) {
+				continue
+			}
 			if s.Mode == rmModeOff {
 				if st.State != "" && st.State != rmNotWatched && st.State != rmFailedOver && st.State != rmBack {
 					store.Clear(row.ID, job.Spec.ID)
@@ -130,7 +173,9 @@ func (a *application) rmTick(console *replConsole) {
 			beat := a.rmBeatFor(row, rows, job, s)
 			before := st.State
 			next, action := rmStep(st, s, job, beat, now)
-			store.Update(row.ID, job.Spec.ID, func(x *rmStatus) { *x = next })
+			if !store.acceptBeat(s, st, next) {
+				continue
+			}
 			if next.State != before && next.State != rmWatching && next.State != rmNotWatched {
 				a.vmwareLog("Failover monitor, %s (%s): %s", job.Spec.Name, row.Name, next.Detail)
 			}
@@ -194,17 +239,13 @@ func (a *application) rmAct(action rmAction, row replAgentRow, job replJobView, 
 	switch action {
 	case rmDoAlert:
 		detail := st.Detail
-		if s.Mode == rmModeOneClick {
-			detail += " Fail over now is offered in Replicate servers."
+		if s.Mode == rmModeOneClick || s.Mode == rmModeAuto {
+			detail += " Check both servers before approving failover."
 		}
-		a.alertEmit(alEvent{Kind: alSourceDown, Title: job.Spec.Name + " is down", Severity: "error", Key: key, Name: job.Spec.Name, Method: "agent", Detail: detail, Reason: st.Detail})
-	case rmDoFailover:
-		a.alertEmit(alEvent{Kind: alSourceDown, Title: job.Spec.Name + " is down; failing over", Severity: "error", Key: key, Name: job.Spec.Name, Method: "agent", Detail: st.Detail + " It fails over by itself."})
-		go func() {
-			if err := a.rmFailover(row.ID, job.Spec.ID, true); err != nil {
-				a.vmwareLog("Failover monitor, %s: the automatic failover did not start: %v", job.Spec.Name, err)
-			}
-		}()
+		if job.Recovery != nil {
+			detail += " " + job.Recovery.Detail()
+		}
+		a.alertEmit(alEvent{Kind: alSourceDown, Title: job.Spec.Name + " is unreachable", Severity: "error", Key: key, Name: job.Spec.Name, Method: "agent", Detail: detail, Reason: st.Detail})
 	case rmDoBack:
 		// The old server is back while its copy runs as the server: pause its
 		// job so no round writes into the copies, and say so. It is never
@@ -256,7 +297,10 @@ func (a *application) rmJob(agent, jobID string) (replAgentRow, replJobView, err
 
 // rmFailover starts the job's copy as the server, from its newest whole
 // recovery point. It runs in the background and records each step.
-func (a *application) rmFailover(agent, jobID string, auto bool) error {
+func (a *application) rmFailover(agent, jobID string, isolated bool, confirmation string) error {
+	if !isolated || a.serviceMode {
+		return errors.New("confirm that the original server cannot accept writes before starting its copy")
+	}
 	row, job, err := a.rmJob(agent, jobID)
 	if err != nil {
 		return err
@@ -273,15 +317,11 @@ func (a *application) rmFailover(agent, jobID string, auto bool) error {
 	}
 	store := a.rmStoreGet()
 	s := store.Settings(agent, jobID)
-	started := false
-	store.Update(agent, jobID, func(x *rmStatus) {
-		if x.State == rmFailing || x.State == rmFailedOver || x.State == rmBack {
-			return
-		}
-		x.State, x.Step, x.Error, x.Auto, started = rmFailing, "Getting the copies ready", "", auto, true
-	})
-	if !started {
-		return errors.New("a failover of this job already ran or runs now")
+	if v := a.rmViewFor(store, row, job, time.Now()); !v.CanFailNow {
+		return errors.New(v.FailNowWhy)
+	}
+	if err := store.beginConfirmed(s, job, kind, kindWhy, confirmation); err != nil {
+		return err
 	}
 	if !a.beginCriticalOperation() {
 		store.Update(agent, jobID, func(x *rmStatus) { x.State, x.Error = rmFailFailed, "an update is being installed" })
@@ -295,7 +335,7 @@ func (a *application) rmFailover(agent, jobID string, auto bool) error {
 		}
 		to, point, err := a.rmRunFailover(kind, row, job, s, step)
 		if err != nil {
-			store.Update(agent, jobID, func(x *rmStatus) { x.State, x.Error = rmFailFailed, err.Error() })
+			store.Update(agent, jobID, func(x *rmStatus) { x.State, x.Error, x.ReviewRoles = rmFailFailed, err.Error(), true })
 			a.vmwareLog("Failover of %s stopped: %v", job.Spec.Name, err)
 			a.alertEmit(alEvent{Kind: alFailedOver, Title: "Failover of " + job.Spec.Name + " stopped", Severity: "error", Key: rmKey(agent, jobID), Name: job.Spec.Name, Method: "agent", Detail: err.Error()})
 			return
@@ -305,11 +345,7 @@ func (a *application) rmFailover(agent, jobID string, auto bool) error {
 			x.State, x.Step, x.FailedAt, x.FailedTo, x.FailedPoint = rmFailedOver, "", now, to, point
 			x.Detail = "Failed over to " + to + "."
 		})
-		how := "by one click"
-		if auto {
-			how = "by itself"
-		}
-		a.vmwareLog("Failover of %s finished %s: %s runs as the server, from the copy of %s.", job.Spec.Name, how, to, uiWhen(point))
+		a.vmwareLog("Operator-confirmed failover of %s finished. %s runs as the server, from the copy of %s.", job.Spec.Name, to, uiWhen(point))
 		a.alertEmit(alEvent{Kind: alFailedOver, Title: job.Spec.Name + " failed over", Severity: "warning", Key: rmKey(agent, jobID), Name: job.Spec.Name, Method: "agent", Detail: to + " runs as the server, from the copy of " + uiWhen(point) + "."})
 	}()
 	return nil
@@ -328,6 +364,9 @@ func (a *application) rmRunFailover(kind string, row replAgentRow, job replJobVi
 	a.mu.Unlock()
 	if receiver == nil {
 		return "", time.Time{}, errors.New("this computer is not receiving copies now; start receiving in Replicate servers")
+	}
+	if pin := vmNormalizeThumbprint(job.Spec.Receiver.Thumbprint); pin == "" || pin != vmNormalizeThumbprint(receiver.Thumbprint()) {
+		return "", time.Time{}, errors.New("the receiver changed after confirmation, check both roles")
 	}
 	var names []string
 	for _, d := range job.Spec.Disks {
@@ -498,13 +537,7 @@ func (a *application) handleReplMonitor(response http.ResponseWriter, request *h
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "monitors": a.rmViews(rows)})
 		return
 	}
-	var input struct {
-		Action   string     `json:"action"`
-		Agent    string     `json:"agent"`
-		Job      string     `json:"job"`
-		Settings rmSettings `json:"settings"`
-		Confirm  string     `json:"confirm"`
-	}
+	var input rmConsoleChange
 	if !decodeVMwareRequest(response, request, &input) {
 		return
 	}
@@ -514,9 +547,23 @@ func (a *application) handleReplMonitor(response http.ResponseWriter, request *h
 		return
 	}
 	store := a.rmStoreGet()
+	b := a.rmBackground(row, job, time.Now())
+	if input.Action != "enable" && input.Action != "stop" && (b.Owned || b.Expected != input.Expected || b.Record != nil && b.Record.Owner.ID != b.Expected) {
+		writeUserError(response, http.StatusConflict, &userMsg{Say: "Monitoring is managed by the Target Service or has changed. Refresh both servers."})
+		return
+	}
 	switch input.Action {
+	case "enable", "stop":
+		if err := a.rmDelegate(request.Context(), row, job, input); err != nil {
+			writeUserError(response, http.StatusConflict, &userMsg{Say: "Monitoring needs review.", Details: err.Error()})
+			return
+		}
+		if updated, view, err := a.rmJob(row.ID, job.Spec.ID); err == nil {
+			row, job = updated, view
+		}
 	case "save":
 		input.Settings.Agent, input.Settings.Job = row.ID, job.Spec.ID
+		input.Settings.ReviewedOwner = b.Expected
 		s, err := rmCheckSettings(input.Settings)
 		if err != nil {
 			writeUserError(response, http.StatusBadRequest, &userMsg{Say: strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."})
@@ -532,18 +579,22 @@ func (a *application) handleReplMonitor(response http.ResponseWriter, request *h
 			writeUserError(response, http.StatusBadRequest, &userMsg{Say: "Confirm with the job's name, " + job.Spec.Name + "."})
 			return
 		}
-		v := a.rmViewFor(store, row.ID, job, time.Now())
+		v := a.rmViewFor(store, row, job, time.Now())
 		if !v.CanFailNow {
 			writeUserError(response, http.StatusConflict, &userMsg{Say: v.FailNowWhy})
 			return
 		}
-		if err := a.rmFailover(row.ID, job.Spec.ID, false); err != nil {
+		if err := a.rmFailover(row.ID, job.Spec.ID, input.Isolated, input.Confirmation); err != nil {
 			writeUserError(response, http.StatusConflict, &userMsg{Say: strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."})
 			return
 		}
 		a.vmwareLog("Failover of %s started by one click.", job.Spec.Name)
 	case "clear":
 		st := store.Status(row.ID, job.Spec.ID)
+		if st.ReviewRoles && !input.RolesReviewed {
+			writeUserError(response, http.StatusConflict, &userMsg{Say: "Check which server is running before clearing this failover."})
+			return
+		}
 		if st.State == rmFailing {
 			writeUserError(response, http.StatusConflict, &userMsg{Say: "The failover runs now."})
 			return
@@ -553,5 +604,5 @@ func (a *application) handleReplMonitor(response http.ResponseWriter, request *h
 		writeUserError(response, http.StatusBadRequest, &userMsg{Say: "Choose save, failover or clear."})
 		return
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "monitor": a.rmViewFor(store, row.ID, job, time.Now())})
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "monitor": a.rmViewFor(store, row, job, time.Now())})
 }

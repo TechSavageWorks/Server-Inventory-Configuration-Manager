@@ -4,8 +4,8 @@ package main
 // Double-Take's failover monitor as a feature reference only). The console
 // that pairs an agent checks the old server on a heartbeat. When a number
 // of beats in a row go unanswered it alerts, and, as the job's setting
-// says, offers one-click failover or fails over by itself from the newest
-// whole recovery point of the copies. This file holds the settings, the
+// says, offers a confirmed failover. An answered witness does not prove
+// the original stopped accepting writes. This file holds the settings, the
 // saved state and the decision, so they are tested on any platform;
 // repl_monitor_windows.go reads the network and runs the failover.
 
@@ -28,7 +28,7 @@ const (
 	rmModeOff      = "off"      // not watched
 	rmModeAlert    = "alert"    // alert only
 	rmModeOneClick = "oneclick" // alert and offer Fail over now
-	rmModeAuto     = "auto"     // fail over by itself
+	rmModeAuto     = "auto"     // retained preference, requires operator confirmation
 
 	rmDefaultBeat   = 30 // seconds between beats
 	rmMinBeat       = 10
@@ -56,11 +56,14 @@ const (
 
 // rmSettings is one job's monitoring setting. It holds no secret.
 type rmSettings struct {
-	Agent  string `json:"agent"`
-	Job    string `json:"job"`
-	Mode   string `json:"mode"`
-	Beat   int    `json:"beatSeconds"`
-	Missed int    `json:"missed"`
+	// The generation this console most recently acknowledged. A different
+	// generation must be reviewed before local checks can resume.
+	ReviewedOwner string `json:"reviewedOwner,omitempty"`
+	Agent         string `json:"agent"`
+	Job           string `json:"job"`
+	Mode          string `json:"mode"`
+	Beat          int    `json:"beatSeconds"`
+	Missed        int    `json:"missed"`
 	// Witness is a computer that should always answer (a domain controller,
 	// a switch). A missed beat counts only while it, or another paired
 	// server, still answers, so a network problem on this computer is never
@@ -83,6 +86,8 @@ type rmSettings struct {
 
 // rmStatus is what the monitor knows about one job now.
 type rmStatus struct {
+	Decision    string    `json:"decision,omitempty"`
+	ReviewRoles bool      `json:"reviewRoles,omitempty"`
 	Agent       string    `json:"agent"`
 	Job         string    `json:"job"`
 	State       string    `json:"state"`
@@ -103,10 +108,12 @@ type rmStatus struct {
 
 // rmView is one job's monitor for the page.
 type rmView struct {
-	Settings rmSettings `json:"settings"`
-	Status   rmStatus   `json:"status"`
-	Kind     string     `json:"kind,omitempty"`
-	KindWhy  string     `json:"kindWhy,omitempty"`
+	Confirmation string            `json:"confirmation,omitempty"`
+	Background   *rmBackgroundView `json:"background,omitempty"`
+	Settings     rmSettings        `json:"settings"`
+	Status       rmStatus          `json:"status"`
+	Kind         string            `json:"kind,omitempty"`
+	KindWhy      string            `json:"kindWhy,omitempty"`
 	// Ready is false (with Why) while failover cannot run for this job.
 	Ready bool   `json:"ready"`
 	Why   string `json:"why,omitempty"`
@@ -138,10 +145,9 @@ type rmBeat struct {
 type rmAction string
 
 const (
-	rmDoNothing  rmAction = ""
-	rmDoAlert    rmAction = "alert"    // the server is down
-	rmDoFailover rmAction = "failover" // fail over by itself
-	rmDoBack     rmAction = "back"     // the old server answered after a failover
+	rmDoNothing rmAction = ""
+	rmDoAlert   rmAction = "alert" // the server is down
+	rmDoBack    rmAction = "back"  // the old server answered after a failover
 )
 
 var rmWitnessPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.\-]{0,252})(:[0-9]{1,5})?$`)
@@ -221,6 +227,9 @@ func rmJobReady(job replJobView) string {
 
 // rmStep moves one job's state on after a beat and says what to do.
 func rmStep(st rmStatus, s rmSettings, job replJobView, beat rmBeat, now time.Time) (rmStatus, rmAction) {
+	if st.ReviewRoles || job.Status.Monitor != nil && job.Status.Monitor.Active {
+		return st, rmDoNothing
+	}
 	st.Agent, st.Job, st.LastCheck = s.Agent, s.Job, now
 	if s.Mode == rmModeOff {
 		st.State, st.Missed, st.Detail = rmNotWatched, 0, "Not watched."
@@ -283,14 +292,26 @@ func rmStep(st rmStatus, s rmSettings, job replJobView, beat rmBeat, now time.Ti
 	if !beat.Checked {
 		st.Detail += " No second check is set, so this computer's own network was not ruled out."
 	}
-	if s.Mode == rmModeAuto && rmJobReady(job) == "" && beat.Checked {
-		return st, rmDoFailover
+	if s.Mode == rmModeAuto {
+		st.Detail += " Automatic failover is on hold. Confirm that the original cannot accept writes before starting the copy."
 	}
 	return st, rmDoAlert
 }
 
 // rmCanFailNow says whether Fail over now may run.
 func rmCanFailNow(st rmStatus, s rmSettings, job replJobView, kind, kindWhy string) (bool, string) {
+	if st.ReviewRoles {
+		return false, "Check which server is running before clearing the interrupted failover."
+	}
+	if job.Status.Monitor != nil && job.Status.Monitor.Active {
+		return false, "The Target Service is monitoring this job for alerts only."
+	}
+	if s.Mode == rmModeAlert || s.Mode == rmModeOff {
+		return false, "This setting does not offer failover."
+	}
+	if job.Status.Native != nil || job.Status.Rehearsing || job.Status.RestoringServices || job.Status.State == replStateHeld || job.Spec.CutoverAt != nil {
+		return false, "The copy is reserved, held or changing roles."
+	}
 	if kind == "" {
 		return false, kindWhy
 	}
@@ -332,7 +353,7 @@ func rmModeText(mode string) string {
 	case rmModeAlert:
 		return "Alert only"
 	case rmModeAuto:
-		return "Fail over by itself"
+		return "Automatic preference saved. Operator confirmation required"
 	}
 	return "Alert and offer Fail over now"
 }
@@ -360,7 +381,7 @@ func rmSummarize(v *rmView) {
 		v.Short = "Network check"
 		v.Summary = st.Detail
 	case rmDown:
-		v.Short = "Server down"
+		v.Short = "Server unreachable"
 		v.Summary = st.Detail
 		if v.CanFailNow {
 			v.Summary += " Fail over now starts the copy as the server."
@@ -399,6 +420,7 @@ type rmStore struct {
 	loaded   bool
 	settings map[string]rmSettings
 	status   map[string]rmStatus
+	readErr  error
 }
 
 func newRMStore(path string) *rmStore {
@@ -412,10 +434,14 @@ func (s *rmStore) loadLocked() {
 	s.loaded = true
 	raw, err := os.ReadFile(s.path)
 	if err != nil {
+		if !os.IsNotExist(err) {
+			s.readErr = err
+		}
 		return
 	}
 	var file rmFile
-	if json.Unmarshal(raw, &file) != nil {
+	if err := json.Unmarshal(raw, &file); err != nil {
+		s.readErr = err
 		return
 	}
 	for _, x := range file.Settings {
@@ -425,12 +451,16 @@ func (s *rmStore) loadLocked() {
 		if x.State == rmFailing {
 			// The application stopped while a failover ran.
 			x.State, x.Error = rmFailFailed, "the application stopped while the failover ran; check the new server before trying again"
+			x.ReviewRoles = true
 		}
 		s.status[rmKey(x.Agent, x.Job)] = x
 	}
 }
 
 func (s *rmStore) saveLocked() error {
+	if s.readErr != nil {
+		return errors.New("the saved monitor could not be read, check the monitor file before updating it")
+	}
 	file := rmFile{Settings: []rmSettings{}, Status: []rmStatus{}}
 	for _, x := range s.settings {
 		file.Settings = append(file.Settings, x)
@@ -467,14 +497,86 @@ func (s *rmStore) SetSettings(x rmSettings, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
+	key := rmKey(x.Agent, x.Job)
+	before, had := s.settings[key]
+	st, hasStatus := s.status[key]
+	if st.State == rmFailing || st.ReviewRoles {
+		return errors.New("check the roles after the last failover before changing monitoring")
+	}
 	x.Updated = now
-	s.settings[rmKey(x.Agent, x.Job)] = x
+	s.settings[key] = x
 	if x.Mode == rmModeOff {
 		if st, ok := s.status[rmKey(x.Agent, x.Job)]; ok && st.State != rmFailedOver && st.State != rmBack && st.State != rmFailing {
 			delete(s.status, rmKey(x.Agent, x.Job))
 		}
 	}
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		if had {
+			s.settings[key] = before
+		} else {
+			delete(s.settings, key)
+		}
+		if hasStatus {
+			s.status[key] = st
+		}
+		return err
+	}
+	return nil
+}
+
+// Persist the operator's intent before touching a copy. Serialize this
+// decision against changes of owner and concurrent clicks in this console.
+func (s *rmStore) beginConfirmed(expected rmSettings, job replJobView, kind, why, confirmation string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	k := rmKey(expected.Agent, expected.Job)
+	actual, ok := s.settings[k]
+	if !ok {
+		actual = rmDefaults(expected.Agent, expected.Job)
+	}
+	if expected != actual || actual.ReviewedOwner != rmOwnerID(job.Status.Monitor) {
+		return errors.New("the monitoring owner or settings changed, refresh the job")
+	}
+	prev := s.status[k]
+	if confirmation == "" || confirmation != rmConfirmKey(prev, actual, job, kind) {
+		return errors.New("the incident or copy changed, review both servers before confirming again")
+	}
+	if ok, msg := rmCanFailNow(prev, actual, job, kind, why); !ok {
+		return errors.New(msg)
+	}
+	next := prev
+	next.State, next.Step, next.Error, next.Auto, next.Decision = rmFailing, "Getting the copies ready", "", false, confirmation
+	s.status[k] = next
+	if err := s.saveLocked(); err != nil {
+		s.status[k] = prev
+		return errors.New("the failover decision could not be saved, no copy was started")
+	}
+	return nil
+}
+
+// Network checks can overlap a handoff or an operator click. Discard
+// results from the previous policy instead of overwriting the decision.
+func (s *rmStore) acceptBeat(expected rmSettings, before, next rmStatus) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	k := rmKey(expected.Agent, expected.Job)
+	current, ok := s.settings[k]
+	if !ok {
+		current = rmDefaults(expected.Agent, expected.Job)
+	}
+	if current != expected || s.status[k] != before || s.readErr != nil {
+		return false
+	}
+	s.status[k] = next
+	if before.State != next.State {
+		if err := s.saveLocked(); err != nil {
+			s.status[k] = before
+			return false
+		}
+	}
+	return true
 }
 
 // Status returns a job's state.
@@ -519,7 +621,7 @@ func (s *rmStore) Forget(keep map[string]bool) {
 	s.loadLocked()
 	changed := false
 	for key, st := range s.status {
-		if !keep[key] && st.State != rmFailedOver && st.State != rmBack {
+		if !keep[key] && st.State != rmFailedOver && st.State != rmBack && st.State != rmFailing && !st.ReviewRoles {
 			delete(s.status, key)
 			changed = true
 		}

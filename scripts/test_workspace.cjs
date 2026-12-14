@@ -10151,6 +10151,71 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Recovery evidence and background alerts require deliberate operator actions',async()=>{const f=await fixture(browser);try{
+  const p=f.page,now=new Date().toISOString(),calls=[];
+  f.state.computerName='HV01';
+  const job={spec:{id:'copy1',name:'Archive',rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:'Archive.vhdx'}]},
+   status:{state:'idle',rounds:3,initialCopyAt:now,recoveryPoint:now,disks:[{source:'0',target:'Archive.vhdx',passes:3,chunks:8,done:8}]},rpoSeconds:0,recoveryTracking:true,monitorVersion:1,
+   recovery:{ageSeconds:0,copyAt:now,verifiedAgeSeconds:120,verifiedAt:now,observedAt:now,summary:'Primary disk copy age: 0 seconds. Last verified primary disks: 2 minutes old.'}};
+  const background={available:true,owned:false,revision:'source-order',planRevision:'drive-order'};
+  const monitor={kind:'hyperv',background,canFailNow:false,settings:{mode:'auto',beatSeconds:30,missed:10},status:{state:'watching'},summary:'Automatic preference saved. Operator confirmation required.'};
+  Object.assign(f.repl,{serial:1,agents:[{id:'agent1',name:'Archive',address:'archive.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.97',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   monitors:{'agent1|copy1':monitor},summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await p.route('**/api/repl/job',async route=>{
+   const q=route.request().postDataJSON();calls.push(q);
+   await route.fulfill({json:{ok:true}});
+  });
+  await p.route('**/api/repl/monitor',async route=>{
+   const q=route.request().postDataJSON();calls.push(q);
+   const start=q.action==='enable';
+   Object.assign(background,{owned:start,expected:start?'owner-a':'owner-b',record:{history:[{at:now,text:start?'Background alerts started.':'Background monitoring stopped.'}]}});
+   Object.assign(monitor,{settings:{mode:start?'alert':'off',beatSeconds:20,missed:4},summary:start?'Target Service · Alerts only.':'Not watched.'});
+   f.repl.serial++;
+   await route.fulfill({json:{ok:true,monitor}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="agent1|copy1"] td:first-child').click();
+  await p.waitForFunction(()=>document.querySelector('#rpRecoverySummary').textContent.includes('2 minutes old'));
+  const task=async name=>{
+   const btn=p.locator('#rpPane .dp-tasks [data-label="'+name+'"]').first();
+   await btn.waitFor({state:'attached',timeout:5000});
+   if(!await btn.isVisible()){
+    await btn.evaluate(e=>{const d=e.closest('details');if(d){d.open=true;}});
+   }
+   await btn.click({timeout:5000});
+  };
+  await task('Verify copy…');
+  assert.match(await p.locator('#cfmDialogText').innerText(),/Services keep running/);
+  await p.locator('#cfmDialogCancel').click();
+  assert.equal(calls.length,0);
+  await task('Verify copy…');
+  await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rpVerifyCopy').disabled);
+  assert.deepEqual(calls[0],{action:'verify-copy',agent:'agent1',id:'copy1'});
+  await task('Failover monitoring…');
+  assert.match(await p.locator('#rmOwnerHelp').innerText(),/operator confirmation/);
+  assert(await p.locator('#rmMode option[value=auto]').evaluate(option=>option.disabled));
+  await p.locator('#rmMode').selectOption('service');
+  assert.match(await p.locator('#rmOwnerHelp').innerText(),/Windows Application log/);
+  assert(!await p.locator('#rmHvBox').isVisible());
+  await p.locator('#rmBeat').fill('20');await p.locator('#rmMissed').fill('4');
+  await p.locator('#rmSave').click();
+  assert.match(await p.locator('#cfmDialogText').innerText(),/source pairing/);
+  await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rmForm[open]')&&document.querySelector('#rmSummary').textContent.includes('Target Service'));
+  assert.deepEqual(calls[1],{action:'enable',agent:'agent1',job:'copy1',expected:'',revision:'source-order',planRevision:'drive-order',settings:{mode:'alert',beatSeconds:20,missed:4,witness:''}});
+  assert(!await p.locator('#rmFailNow').isVisible());
+  await task('Failover monitoring…');
+  assert.equal(await p.locator('#rmMode').inputValue(),'service');
+  assert(await p.locator('#rmMode option[value=oneclick]').evaluate(option=>option.disabled));
+  await p.locator('#rmHistory summary').click();
+  assert.match(await p.locator('#rmHistoryList').innerText(),/Background alerts started/);
+  await p.locator('#rmMode').selectOption('off');
+  await p.locator('#rmSave').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rmForm[open]'));
+  assert.equal(calls[2].action,'stop');assert.equal(calls[2].expected,'owner-a');
+  assert.equal(calls.length,3);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Tasks panel: limits actions to those relevant to the selected item across Replicate jobs/agents, Plans multi-select, and Replicate folders',async()=>{const f=await fixture(browser);try{
   f.state.computerName='HV01';
   const now=new Date().toISOString();

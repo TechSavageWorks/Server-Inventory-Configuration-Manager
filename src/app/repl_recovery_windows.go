@@ -1,0 +1,91 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"time"
+)
+
+// The Windows service can be the destination even when this console has
+// no remote pairing for it. Keep the local service observation with the
+// other poll results. Rendering a job must never block on a network read.
+func (a *application) refreshLocalTarget(ctx context.Context) {
+	client, ok := a.localTargetServiceClient()
+	if !ok {
+		a.mu.Lock()
+		a.repl.localTarget = replTargetRow{}
+		a.mu.Unlock()
+		return
+	}
+	call, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	info, err := client.Info(call)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t := replTargetRow{Thumbprint: client.thumbprint, Address: client.address}
+	if err == nil {
+		t.Live = replTargetLive{Checked: time.Now().UTC(), Reachable: true, Info: &info}
+	} else if old := a.repl.localTarget; old.Thumbprint == t.Thumbprint {
+		t.Live = old.Live
+		t.Live.Reachable = false
+	}
+	a.repl.localTarget = t
+}
+
+func (a *application) recoveryTarget(view replJobView) (replTargetRow, bool) {
+	rc := view.Spec.Receiver
+	a.mu.Lock()
+	local := a.repl.localTarget
+	a.mu.Unlock()
+	if local.Thumbprint != "" && local.Thumbprint == vmNormalizeThumbprint(rc.Thumbprint) {
+		return local, true
+	}
+	if targets := a.replTargets(); targets != nil {
+		return targets.FindByReceiver(rc.Address, rc.Thumbprint)
+	}
+	return replTargetRow{}, false
+}
+
+func (a *application) recoveryInput(agent string, view replJobView, reachable bool, checked, now time.Time) rdyInput {
+	in := rdyInput{Agent: agent, View: view, Reachable: reachable, Checked: checked, Now: now}
+	if plan := a.vsPlanCopy(); volSyncPlanMatchesJob(plan, agent, view.Spec.ID) {
+		in.Plan = plan
+	}
+	if target, found := a.recoveryTarget(view); found {
+		info := target.Live.Info
+		if view.Spec.FilesOnly || in.Plan != nil || info != nil && volSyncPlanMatchesJob(info.VolSyncPlan, agent, view.Spec.ID) {
+			in.useTarget(target)
+		}
+	}
+	return in
+}
+
+// Rows returns a private slice of views. Do not write console-derived
+// evidence into the agent cache, where it would survive a change of target.
+func (a *application) decorateRecovery(rows []replAgentRow, summary *replSummary, now time.Time) {
+	if summary != nil {
+		summary.Healthy, summary.Behind = 0, 0
+	}
+	for _, row := range rows {
+		for i, j := range row.Live.Jobs {
+			in := a.recoveryInput(row.ID, j, row.Live.Reachable, row.Live.Checked, now)
+			target, paired := a.recoveryTarget(j)
+			r := recoveryAtTarget(row, j, in.Plan, target, paired, now)
+			row.Live.Jobs[i].Recovery = &r
+			row.Live.Jobs[i].RPOSecond = r.AgeSeconds
+			if summary == nil || !row.Live.Reachable {
+				continue
+			}
+			switch j.Status.State {
+			case replStateCutDone, replStatePaused, replStateHeld, replStateError:
+			default:
+				if r.AgeSeconds < 0 || r.Overdue || r.Stale {
+					summary.Behind++
+				} else {
+					summary.Healthy++
+				}
+			}
+		}
+	}
+}
