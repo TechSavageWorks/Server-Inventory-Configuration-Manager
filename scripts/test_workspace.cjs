@@ -374,7 +374,7 @@ async function fixture(browser,old=false){
   if(url.pathname==='/api/rolecheck'){let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};roleCalls.push({method:req.method,body:data});send(200,{ok:true,message:'SQL Server MSSQLSERVER maximum memory changed.'});return;}
   if(url.pathname==='/api/vcperf'){vcperf.calls.push({method:req.method,server:url.searchParams.get('server')});send(200,Object.assign({ok:true,host:url.searchParams.get('server'),account:'readonly@vsphere.local'},vcperf.view||{status:'starting'}));return;}
   if(url.pathname.startsWith('/api/alerts')){let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};alerts.calls.push({method:req.method,path:url.pathname,body:data});
-   const view=()=>({accents:[{id:'blue',name:'Blue'},{id:'purple',name:'Purple'}],mailProviders:{m365:true,gmail:true},settings:{enabled:alerts.settings.enabled,repeatMinutes:alerts.settings.repeatMinutes,offlineMinutes:alerts.settings.offlineMinutes,rules:alerts.settings.rules,channels:alerts.settings.channels.map(c=>{const sec=alerts.secrets[c.id]||{};const has={};for(const k of ['password','clientSecret','refreshToken','url','headerValue','signingKey']){has[k]=!!sec[k];}let problem='';if(c.kind==='smtp'&&c.auth==='password'&&!sec.password){problem='Type the password or app password.';}if(c.kind==='smtp'&&(c.auth==='microsoft'||c.auth==='google')&&!sec.refreshToken){problem='Sign in with '+(c.auth==='microsoft'?'Microsoft':'Google')+' first.';}if(c.kind!=='smtp'&&!sec.url){problem='Paste the webhook address.';}return Object.assign({},c,{has,problem,held:0,quietNow:false,urlHint:sec.url?sec.url.replace(/^(https?:\/\/[^/]+).*$/,'$1/…'):''});})},events:[{id:'jobfailed',title:'Job or copy failed',desc:'',severity:'error'},{id:'rpo',title:'Copy older than its RPO',desc:'',severity:'warning'},{id:'cutoverdone',title:'Cutover done',desc:'',severity:'success'},{id:'cutoverfailed',title:'Cutover failed',desc:'',severity:'error'},{id:'testready',title:'Test ready',desc:'',severity:'info'},{id:'verifyfailed',title:'Verification failed',desc:'',severity:'error'},{id:'agentoffline',title:'Agent offline',desc:'',severity:'error'},{id:'cleared',title:'Problem cleared',desc:'',severity:'success'}],history:alerts.history,queued:0,oauth:alerts.oauth||undefined});
+   const view=()=>({accents:[{id:'blue',name:'Blue'},{id:'purple',name:'Purple'}],mailProviders:alerts.mailProviders||{m365:true,gmail:true},settings:{enabled:alerts.settings.enabled,repeatMinutes:alerts.settings.repeatMinutes,offlineMinutes:alerts.settings.offlineMinutes,rules:alerts.settings.rules,channels:alerts.settings.channels.map(c=>{const sec=alerts.secrets[c.id]||{};const has={};for(const k of ['password','clientSecret','refreshToken','url','headerValue','signingKey']){has[k]=!!sec[k];}let problem='';if(c.kind==='smtp'&&c.auth==='password'&&!sec.password){problem='Type the password or app password.';}if(c.kind==='smtp'&&(c.auth==='microsoft'||c.auth==='google')&&!sec.refreshToken){problem='Sign in with '+(c.auth==='microsoft'?'Microsoft':'Google')+' first.';}if(c.kind!=='smtp'&&!sec.url){problem='Paste the webhook address.';}return Object.assign({},c,{has,problem,held:0,quietNow:false,urlHint:sec.url?sec.url.replace(/^(https?:\/\/[^/]+).*$/,'$1/…'):''});})},events:[{id:'jobfailed',title:'Job or copy failed',desc:'',severity:'error'},{id:'rpo',title:'Copy older than its RPO',desc:'',severity:'warning'},{id:'cutoverdone',title:'Cutover done',desc:'',severity:'success'},{id:'cutoverfailed',title:'Cutover failed',desc:'',severity:'error'},{id:'testready',title:'Test ready',desc:'',severity:'info'},{id:'verifyfailed',title:'Verification failed',desc:'',severity:'error'},{id:'agentoffline',title:'Agent offline',desc:'',severity:'error'},{id:'cleared',title:'Problem cleared',desc:'',severity:'success'}],history:alerts.history,queued:0,oauth:alerts.oauth||undefined});
    const reply=()=>send(200,{ok:true,alerts:view(),plans:alerts.plans,computer:'HV01',redirect:{microsoft:'http://localhost',google:'http://127.0.0.1'}});
    if(req.method==='GET'){reply();return;}
    if(url.pathname==='/api/alerts/save'){if(alerts.saveDelay){await new Promise(r=>setTimeout(r,alerts.saveDelay));}for(const c of data.channels){if(c.kind==='smtp'&&!c.cloudMail&&!/^[^@\s]+@[^@\s]+$/.test(c.from||'')){send(400,{ok:false,error:(c.name||'E-mail')+': type the sender\'s e-mail address, for example alerts@example.com.'});return;}}
@@ -5568,6 +5568,144 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#cvLocal').isDisabled(),'the disk list locks while converting');assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
+ await check('Recovery comparisons keep plans separate, label practice, and save only a reviewed sheet',async()=>{const f=await fixture(browser);try{
+  const job=(id,name,state,cut)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:name+'-disk0.vhdx'}]},rpoSeconds:60,failedOverAt:'0001-01-01T00:00:00Z',status:{state,rounds:3,recoveryPoint:'2026-12-09T08:00:00Z',cutoverAt:cut,disks:[]}});
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','cut-over','2026-12-09T09:00:00Z'),job('jr','APP01 back to original','idle','0001-01-01T00:00:00Z')],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:1,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const p=f.page,body=p.locator('#benchBody'),dialog=p.locator('#benchDialog'),calls=[];
+  const pin='a'.repeat(64),now='2026-12-12T10:00:00Z',h={series:[],revision:0,peerVersion:'8.5.8.108.0',peerSHA256:pin},empty={attempts:0,failed:0,unsupported:0,invalid:0,matchedFailed:0,success:0};
+  const sample={id:'practice',mode:'assisted',setup:{},simm:{version:'3.5.97'},doubletake:{product:'doubletake-migrate',version:h.peerVersion},scenario:'planned',workload:'file-churn'};
+  const overview={matched:0,simm:empty,doubletake:empty,pairs:[]};
+  const result={matched:1,simm:{...empty,attempts:1,success:1,measures:{recoveryMs:{median:400,worst:400}}},doubletake:{...empty,attempts:1,failed:1,matchedFailed:1},pairs:[
+   {id:'pair-1',matched:true,simm:{runID:'run-a',order:1,status:'passed',build:{product:'simm',version:'3.5.101'}},doubletake:{runID:'run-b',order:2,status:'timeout',build:{product:'doubletake-migrate',version:h.peerVersion},reasons:['Client timed out <b>after restart</b>']}}]};
+  await p.route('**/api/repl/recovery-benchmark',async route=>{
+    const q=route.request().postDataJSON();calls.push(q);
+    assert.equal(q.agent,'ag1');assert.equal(q.job,'j1');if(q.action!=='history'){assert.equal(q.revision,h.revision);}
+    const send=json=>route.fulfill({json});
+    if(q.action==='example'){return send({example:true,active:'example',series:[{key:'example',plan:sample}],template:{schema:1,runs:[]},summary:result});}
+    if(q.action==='register'){
+      assert.equal(q.plan.simm.sha256,'b'.repeat(64));assert.equal(q.plan.doubletake.sha256,pin);assert.equal(q.plan.rpoMs,0);assert.equal(q.plan.setup.delayMs,0);
+      h.series=[{key:'plan',plan:q.plan,registered:now}];h.active='plan';h.summary=overview;h.revision++;
+    }
+    if(q.action==='template'){return send({...h,template:{schema:1,runs:[{planKey:q.planKey}]}});}
+    if(q.action==='preview'||q.action==='save'){
+      assert.equal(q.planKey,'plan');
+      if(q.evidence!=='sheet'){return route.fulfill({status:409,json:{ok:false,error:'Check the observer report.'}});}
+      if(q.action==='preview'){return send({...h,digest:'review-digest',proposed:['run-a','run-b'],summary:result});}
+      assert.equal(q.reviewed,'review-digest');h.revision+=2;h.summary=result;
+    }
+    return send(h);
+  });
+  const action=k=>dialog.locator('[data-rc-action="'+k+'"]'),field=k=>dialog.locator('[data-rc-field="'+k+'"]');
+  const wait=page=>body.locator('[data-bench-view="'+page+'"]').waitFor();
+  const snap=async name=>{if(process.env.SIMM_BENCH_PREVIEW){await dialog.screenshot({path:out+'/comparison-'+name+'.png'});}};
+  const fill=async fields=>{for(const [key,value] of Object.entries(fields)){await field(key).fill(value);}};
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  await viaTask(f,'#rpBenchOpen');await wait('home');await action('example').click();await wait('example');
+  assert((await body.textContent()).includes('Fictional example only'));assert.equal(await action('save').count(),0);await action('back').click();
+  await action('new').click();await wait('plan');await action('next').click();
+  assert((await p.locator('#benchMessage').textContent()).includes('Complete every field'));
+  await field('scenario').selectOption('link-loss');await field('allowAsyncTail').check();
+  await field('rpo').fill('1500');await field('scenario').selectOption('planned');assert.equal(await field('allowAsyncTail').count(),0);
+  await fill({id:'orders',owner:'Application owner',approval:'ticket-10',clientTest:'Verify an order',trigger:'5000',rto:'2000',returnRto:'2000'});await snap('plan');
+  await action('next').click();await fill({source:'OAK',target:'BIRCH',client:'Observer',clock:'Clock 1',topology:'Lab',matrix:'lab-1',storage:'3000',network:'100',delay:'0',baseline:'d'.repeat(64),trace:'f'.repeat(64)});
+  await action('next').click();await fill({version:'3.5.101',method:'Disk',package:'b'.repeat(64),peerMethod:'Move'});await action('next').click();
+  await action('register').click();await wait('home');await action('template').click();await wait('import');await snap('import');
+  const raw=body.locator('[data-rc-json]');await raw.fill('incomplete');await action('preview').click();await p.waitForFunction(()=>document.getElementById('benchMessage').classList.contains('error'));
+  assert.equal(await raw.inputValue(),'incomplete');await raw.fill('sheet');await action('preview').click();await wait('preview');await snap('preview');
+  assert((await body.textContent()).includes('400 / 400'));assert((await body.textContent()).includes('Client timed out <b>'));assert.equal(await body.locator('b').count(),0);
+  assert.equal(calls.filter(c=>c.action==='save').length,0);await action('edit').click();assert.equal(await raw.inputValue(),'sheet');assert.equal(await action('save').count(),0);
+  await action('preview').click();await action('save').click();await wait('home');
+  await p.locator('#benchClose').click();await viaTask(f,'#rpBenchOpen');await wait('home');await snap('history');
+  assert((await body.textContent()).includes('1 matched pair'));assert.equal(calls.filter(c=>c.action==='save').length,1);
+  await p.setViewportSize({width:420,height:720});await snap('compact');
+  assert(await body.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'comparison clipped at narrow width');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+
+ await check('Guided return compares both copies, handles missing replies and keeps protection until a fresh point',async()=>{const f=await fixture(browser);try{
+  const job=(id,name,state,cut)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:name+'-disk0.vhdx'}]},rpoSeconds:60,failedOverAt:'0001-01-01T00:00:00Z',status:{state,rounds:3,recoveryPoint:'2026-12-09T08:00:00Z',cutoverAt:cut,disks:[]}});
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','cut-over','2026-12-09T09:00:00Z'),job('jr','APP01 back to original','idle','0001-01-01T00:00:00Z')],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:1,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const p=f.page,now='2026-12-12T10:00:00Z',calls=[],g={version:1,step:'review',writer:'unconfirmed',boundary:{point:now,host:'OAK'},events:[]};
+  f.repl.agents[0].live.jobs.push(job('fresh','New forward protection','idle','0001-01-01T00:00:00Z'));
+  let record,firstMedia=true;
+  await p.route('**/api/repl/reverse',async route=>{
+    const send=json=>route.fulfill({json:{ok:true,...json}});
+    if(route.request().method()==='GET'){return send({records:record?[record]:[]});}
+    const q=route.request().postDataJSON();calls.push(q);
+    if(q.action==='plan'){return send({job:'Orders',server:'APP01',commonPoint:now,takeoverKey:'point-1',reverseName:'Orders back to original',disks:[{label:'Disk 0',system:true,size:104857600}],open:record});}
+    if(q.action==='inventory'){assert.deepEqual(JSON.parse(q.evidence),{objects:[],writes:[]});return send({inventory:{objects:[{id:'ntfs-123'}],writes:[]}});}
+    if(q.action==='takeover'){
+      assert(q.sole&&q.protected);assert.equal(q.reviewed,'point-1');assert.equal(JSON.parse(q.evidence).objects[0].id,'ntfs-123');
+      g.takeover=q.takeover;g.writer='replacement';g.version++;record={id:'rv1',agent:'ag1',job:'j1',name:'Orders',server:'APP01',state:'media',media:'',guided:g};return send({record});
+    }
+    if(q.action==='media'){
+      assert(q.guided);assert.equal(q.id,'rv1');assert.equal(q.revision,g.version);
+      record.media=firstMedia?'partial.iso':'return.iso';record.partialMedia=firstMedia;firstMedia=false;return send({record});
+    }
+    if(q.action==='deletemedia'){
+      assert.equal(q.revision,g.version);assert(record.partialMedia);record.media='';record.partialMedia=false;return send({record});
+    }
+    assert.equal(q.revision,g.version);assert.equal(q.id,'rv1');
+    if(q.action==='template'){return send({template:{stage:g.step,operation:record.id}});}
+    if(q.action==='preview'){
+      return send({preview:{digest:'approval-'+g.version,owner:'Ops',rollback:'receipt-1',report:'test',changes:{new:1,changed:1,deleted:1,renamed:2,permissions:1,shares:1,writes:3},
+        loss:{expected:5,missing:0,altered:0,duplicates:0,unexpected:0},details:['<b>Orders</b>'],problems:q.evidence==='diverged'?['The original changed.']:[]}});
+    }
+    if(q.action==='connect'||q.action==='finish'){assert(q.sole);assert.equal(q.confirm,'APP01');assert.equal(q.reviewed,'approval-'+g.version);assert.equal(q.evidence,'reconciled');}
+    const change=(step,writer)=>{Object.assign(g,{step,writer,version:g.version+1});g.events.push({step,writer,at:now});};
+    switch(q.action){
+      case 'connect':change('seeding','replacement');return route.fulfill({status:409,json:{ok:false,error:'Check the saved job.'}});
+      case 'find-seed':record.reverseJob='jr';record.state='protecting';change('copying','replacement');break;
+      case 'freeze':assert(q.sole&&q.services&&q.reference);g.frozenAt=now;change('copying','frozen');break;
+      case 'finish':change('starting','unknown');return route.fulfill({status:409,json:{ok:false,error:'Inspect both servers.'}});
+      case 'reconcile':assert(q.services&&q.sole&&q.confirm==='OAK');change('client','original');break;
+      case 'client':assert(q.read==='TX1'&&q.write==='TX2'&&q.readBack===q.write);change('protection','original');break;
+      case 'protect':assert(q.forward==='fresh'&&q.sole);change('complete','original');record.state='done';record.media='';break;
+      default:throw new Error('Unexpected return action '+q.action);
+    }
+    return send({record});
+  });
+  const box=p.locator('#rvStep'),action=a=>box.locator('[data-rc-action="'+a+'"]'),field=k=>box.locator('input[data-rc-field="'+k+'"]:visible');
+  const stage=step=>box.locator('[data-rc-step="'+step+'"]').waitFor();
+  const approve=async(host,ref=false)=>{if(ref){await field('reference').fill('ticket');await field('services').check();}await field('sole').check();await field('confirm').fill(host);};
+  const snap=async name=>{if(process.env.SIMM_RETURN_PREVIEW){await p.locator('#rvDialog').screenshot({path:out+'/return-'+name+'.png'});}};
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpReverse');
+  await box.getByText(/Guided return/).waitFor();await snap('takeover');
+  for(const key of ['owner','report','rollback','originalID','replacementID']){await field(key).fill('test-'+key);}
+  await box.getByText('Or build an inventory from a local NTFS snapshot').click();await action('scan').click();
+  await box.getByText(/items read/).waitFor();await field('protected').check();await approve('APP01');
+  await p.locator('#rvNext').click();await box.getByText(/Takeover saved/).waitFor();await p.locator('#rvNext').click();
+  await action('remove-partial').waitFor();assert(await p.locator('#rvNext').isDisabled());assert.equal(await action('connect').count(),0);
+  await action('remove-partial').click();await box.getByText(/Takeover saved/).waitFor();await p.locator('#rvNext').click();
+  await box.getByText(/return.iso/).waitFor();await p.locator('#rvNext').click();await stage('review');
+  await action('template').click();await box.getByText('Owner report template').waitFor();
+  await box.getByText('Prepare the report here').click();await field('owner').fill('operator');await field('report').fill('ticket-1');
+  for(const label of ['Shared inventory saved at takeover','Isolated original','Replacement']){
+    const summary=box.getByText(label,{exact:true});
+    await summary.click();await summary.locator('..').locator('[data-rc-json]:visible').fill('{"objects":[],"writes":[]}');
+  }
+  await box.getByText('Independent transaction log',{exact:true}).locator('../..').locator('[data-rc-json]:visible').last().fill('[]');
+  await action('assemble').click();const raw=box.locator('[data-rc-json]:visible');
+  assert.equal(JSON.parse(await raw.inputValue()).report,'ticket-1');
+  await raw.fill('diverged');await action('preview').click();await box.getByText('The original changed.').waitFor();
+  assert.equal(await action('connect').count(),0);assert.equal(await box.locator('b').count(),0);
+  await action('edit-report').click();await raw.fill('reconciled');await action('preview').click();await action('connect').waitFor();await snap('comparison');
+  await action('edit-report').click();await raw.fill('edited');assert.equal(await action('connect').count(),0);
+  await box.locator('[data-rc-file]:visible').setInputFiles({name:'report.json',mimeType:'application/json',buffer:Buffer.from('reconciled')});
+  await p.waitForFunction(()=>document.querySelector('[data-rc-json]').value==='reconciled');await action('preview').click();await action('connect').waitFor();
+  await approve('APP01');await action('connect').click();await stage('seeding');await action('find-seed').click();await stage('copying');
+  assert.equal(await action('cutover').count(),0);await approve('APP01',true);await action('freeze').click();await action('cutover').waitFor();
+  await raw.fill('reconciled');await action('preview').click();await action('finish').waitFor();await approve('APP01');await action('finish').click();
+  await stage('starting');assert.equal(await action('finish').count(),0);await snap('uncertain');
+  await p.locator('#rvClose').click();await viaTask(f,'#rpReverse');await stage('starting');await approve('OAK',true);await action('reconcile').click();
+  await stage('client');await approve('OAK',true);await snap('client');
+  for(const key of ['expected','read','write','readBack']){await field(key).fill(['expected','read'].includes(key)?'TX1':'TX2');}
+  await action('client').click();await stage('protection');await approve('OAK');await box.locator('select[data-rc-field="forward"]').selectOption('fresh');
+  assert(!(await action('verify-forward').isDisabled()));await action('protect').click();await stage('complete');await snap('complete');
+  assert.equal(calls.filter(q=>q.action==='connect').length,1);assert.equal(calls.filter(q=>q.action==='finish').length,1);
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+
  await check('Protect in reverse: a cut-over job replicates back to the original through failback media, and Fail back opens the reverse job\'s cutover',async()=>{const f=await fixture(browser);try{
   const job=(id,name,state,cut)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:name+'-disk0.vhdx'}]},rpoSeconds:60,failedOverAt:'0001-01-01T00:00:00Z',status:{state,rounds:3,recoveryPoint:'2026-12-09T08:00:00Z',cutoverAt:cut,disks:[]}});
   Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','cut-over','2026-12-09T09:00:00Z'),job('jr','APP01 back to original','idle','0001-01-01T00:00:00Z')],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:1,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
@@ -8532,6 +8670,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await p.locator('#alHistory').textContent(),/Failed/);
   assert.equal(f.alerts.calls.filter(c=>c.method!=='GET').length,1,'viewing status never sends a test or clears history');
  }finally{await f.close();}});
+ await check('Alerts: guided email setup, provider choices and isolated test delivery',()=>require('./test_alert_setup.cjs')({fixture,browser,goTool}));
   await check('Alerts: add an e-mail and a Teams channel, a rule per event and plan, quiet hours that hold without moving anything, secrets never come back, Send test saves first and says what happened, and the OAuth sign-in waits for the browser',async()=>{const f=await fixture(browser);try{
   f.uiPlace.saved={reports:{options:{preparedBy:'Example Services',preparedFor:'Private customer',accent:'purple',logo:'C:\\Brand\\example.png'}}};
   await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));
@@ -8539,6 +8678,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#alChannels .empty-state, #alChannels .nw-empty, #alChannels');
   assert.equal(await f.page.locator('#alEnabled').isChecked(),false,'alerts start off');
   await f.page.locator('[data-al-add="smtp"]').click();
+  await f.page.locator('#alMailManual').click();
   // Channels and rules are one line each; the picked one is edited in the pane under the lists.
   const alRow=async(tb,i)=>{await f.page.locator('#'+tb+' tr[data-dp-id]').nth(i).locator('td').first().click();await f.page.waitForFunction(([t,n])=>{const r=document.querySelectorAll('#'+t+' tr[data-dp-id]')[n];return r&&r.classList.contains('dp-selected');},[tb,i]);};
   const mail=f.page.locator('#alPane [data-al-ch]');assert.equal(await f.page.locator('#alChannels tr[data-dp-id]').count(),1);

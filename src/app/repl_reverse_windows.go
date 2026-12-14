@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -22,10 +23,12 @@ import (
 
 // rvRuntime holds the store and the media builds running now.
 type rvRuntime struct {
-	mu       sync.Mutex
-	store    *rvStore
-	building map[string]bool
-	logs     map[string][]string
+	inventory sync.Mutex
+	operation sync.Mutex // Serialize return decisions, including their slow external calls.
+	mu        sync.Mutex
+	store     *rvStore
+	building  map[string]bool
+	logs      map[string][]string
 }
 
 func (a *application) rvStoreGet() *rvStore {
@@ -55,6 +58,10 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		return
 	}
 	store := a.rvStoreGet()
+	if err := store.health(); err != nil {
+		a.replFail(response, http.StatusConflict, err.Error())
+		return
+	}
 	if request.Method == http.MethodGet {
 		a.reverse.mu.Lock()
 		building := map[string]bool{}
@@ -70,19 +77,75 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		return
 	}
 	var input struct {
-		Action  string   `json:"action"` // plan, media, connect, finish, cancel
-		Agent   string   `json:"agent"`
-		Job     string   `json:"job"`
-		ID      string   `json:"id"`
-		Address string   `json:"address"`
-		Target  string   `json:"target"`  // what the original server is: physical, hyperv, scale, nutanix, proxmox
-		Drivers []string `json:"drivers"` // driver folders for its Windows PE
-		Confirm string   `json:"confirm"` // finish: the new machine's name, confirming it is off
+		rvConfirmation
+		Takeover *rvTakeover `json:"takeover"`
+		Guided   bool        `json:"guided"`
+		Action   string      `json:"action"` // plan, media, connect, finish, cancel
+		Agent    string      `json:"agent"`
+		Job      string      `json:"job"`
+		ID       string      `json:"id"`
+		Address  string      `json:"address"`
+		Target   string      `json:"target"`  // what the original server is: physical, hyperv, scale, nutanix, proxmox
+		Drivers  []string    `json:"drivers"` // driver folders for its Windows PE
 		// StartedOwn is the operator's separate confirmation that the original
 		// already started from its own disks (Finish with its receiver gone).
 		StartedOwn bool `json:"startedOwn"`
 	}
-	if !decodeVMwareRequest(response, request, &input) {
+	if request.Method != http.MethodPost || a.serviceMode {
+		a.replFail(response, http.StatusForbidden, "Use the Windows console for reverse protection.")
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(response, request.Body, 32<<20))
+	if err != nil || recoveryDecode(raw, &input) != nil {
+		a.replFail(response, http.StatusBadRequest, "Check the return request and the size of the evidence file.")
+		return
+	}
+	if input.Action == "inventory" {
+		a.rvInventoryDialog(response, request, input.Evidence)
+		return
+	}
+	if !a.reverse.operation.TryLock() {
+		a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
+		return
+	}
+	defer a.reverse.operation.Unlock()
+	a.reverse.mu.Lock()
+	busy := a.reverse.building[input.ID]
+	a.reverse.mu.Unlock()
+	if busy {
+		a.replFail(response, http.StatusConflict, "Wait for the return media to finish.")
+		return
+	}
+	if input.Action == "preview" || input.Action == "template" {
+		r, ok := store.Get(input.ID)
+		if !ok || r.rvCurrent(input.rvConfirmation) != nil {
+			a.replFail(response, http.StatusConflict, "Reopen the latest return record.")
+			return
+		}
+		// Bind the final report to the post-freeze verified receipt, even
+		// if the operator opened this dialog before the job shut down.
+		if r.Return.Step == rvCopying {
+			console := a.replConsoleFor(response)
+			if console == nil {
+				return
+			}
+			b, err := r.rvReverseProof(console.Seen(r.Agent, r.ReverseJob), time.Now().UTC())
+			if err != nil {
+				a.replFail(response, http.StatusConflict, err.Error())
+				return
+			}
+			r.Return.Reverse = b
+		}
+		if input.Action == "template" {
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "template": rvEvidenceTemplate(r)})
+			return
+		}
+		p, err := rvCompare(r, input.Evidence)
+		if err != nil {
+			a.replFail(response, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "preview": p})
 		return
 	}
 	console := a.replConsoleFor(response)
@@ -92,7 +155,15 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	switch input.Action {
-	case "plan", "media":
+	case "hold", "resolve", "client", "reconcile", "freeze", "find-seed", "retry-review", "protect":
+		record, ok := store.Get(input.ID)
+		if !ok {
+			a.replFail(response, http.StatusConflict, "Reopen the latest return record.")
+			return
+		}
+		err := a.rvContinue(ctx, store, console, &record, input.Action, input.rvConfirmation)
+		a.rvSaved(response, record, err)
+	case "plan", "takeover", "media":
 		client, err := console.Client(input.Agent)
 		if err != nil {
 			a.replFail(response, http.StatusBadRequest, err.Error())
@@ -139,15 +210,35 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			return
 		}
 		open, hasOpen := store.Open(input.Agent, input.Job)
+		if !hasOpen {
+			for _, prev := range store.List() {
+				if prev.Agent == input.Agent && prev.Job == input.Job && prev.Return != nil && prev.State == rvStateDone {
+					a.replFail(response, http.StatusConflict, "This return is complete. Use the newly protected forward job.")
+					return
+				}
+			}
+		}
 		if input.Action == "plan" {
 			answer := map[string]any{"ok": true, "server": hello.Computer, "job": view.Spec.Name, "disks": disks, "reverseName": rvReverseName(view.Spec.Name)}
+			probe := rvRecord{ID: "preview", Agent: input.Agent, Job: input.Job, Server: hello.Computer, Disks: disks}
+			if f, why := rvPlanReturn(console, probe, hello, view.Spec); why == nil && (!hasOpen || open.Return != nil) {
+				answer["commonPoint"] = f.Boundary.Point
+				answer["takeoverKey"] = f.Token
+			} else if why != nil && seen.Boundary != nil && (!hasOpen || open.Return != nil) {
+				a.replFail(response, http.StatusConflict, "Preserve the verified cutover. "+why.Error()+".")
+				return
+			} else if why != nil {
+				answer["guidedWhy"] = why.Error()
+			} else {
+				answer["guidedWhy"] = "This return was started with earlier media"
+			}
 			if hasOpen {
 				answer["open"] = open.view()
 			}
 			writeJSON(response, http.StatusOK, answer)
 			return
 		}
-		if hasOpen && open.State == rvStateProtecting {
+		if hasOpen && (open.State == rvStateProtecting || open.Return != nil && open.Return.Step != rvReview) {
 			a.replFail(response, http.StatusConflict, "This server is already protected in reverse; see its row.")
 			return
 		}
@@ -160,15 +251,53 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			return
 		}
 		record := open
+		if hasOpen && record.PartialMedia {
+			a.replFail(response, http.StatusConflict, "Delete the incomplete failback media before writing a replacement.")
+			return
+		}
 		if !hasOpen {
 			record = rvRecord{ID: rvNewID(), Agent: input.Agent, Job: input.Job, CreatedAt: time.Now()}
 		}
 		record.Name, record.Server, record.Disks, record.State = view.Spec.Name, hello.Computer, disks, rvStateMedia
+		plan, guidedErr := rvPlanReturn(console, record, hello, view.Spec)
+		if input.Action == "takeover" {
+			if hasOpen || input.Takeover == nil || guidedErr != nil || input.Reviewed != nativeHash([]any{"preview", record.Agent, record.Job, record.Server, plan.Boundary}) {
+				a.replFail(response, http.StatusConflict, "Reopen the job and confirm its verified shared point before recording a takeover.")
+				return
+			}
+			record.Return = plan
+			err := record.rvTake(*input.Takeover, input.rvConfirmation, time.Now().UTC())
+			if err == nil {
+				err = store.Put(record)
+			}
+			a.rvSaved(response, record, err)
+			return
+		}
+		if input.Guided || record.Return != nil || !hasOpen && (guidedErr == nil || seen.Boundary != nil) {
+			if guidedErr != nil {
+				a.replFail(response, http.StatusConflict, guidedErr.Error())
+				return
+			}
+			if !hasOpen || record.Return == nil || record.Return.Takeover == nil || record.Return.Token != plan.Token || record.Media != "" || record.ID != input.ID || record.rvCurrent(input.rvConfirmation) != nil {
+				a.replFail(response, http.StatusConflict, "Record the takeover first and keep its original media and approved disk identities.")
+				return
+			}
+		} else if !hasOpen {
+			if !input.Sole || !input.Protected || !trialText(input.Reference) || !strings.EqualFold(strings.TrimSpace(input.Confirm), record.Server) || record.Server == "" {
+				a.replFail(response, http.StatusConflict, "Enter the reconciliation ticket, verify ownership and confirm the protected fallback for this operator-managed return.")
+				return
+			}
+			record.ManualReview = input.Reference
+		}
 		a.rvStartMedia(record, target, input.Drivers, response)
 	case "connect":
 		record, ok := store.Get(input.ID)
-		if !ok || record.State == rvStateDone || record.State == rvStateCancelled {
+		if !ok || record.State != rvStateMedia || record.ReverseJob != "" || record.PartialMedia {
 			a.replFail(response, http.StatusBadRequest, "That reverse protection is not open.")
+			return
+		}
+		if record.Return != nil && (record.Return.Step != rvReview || record.Media == "" || record.rvCurrent(input.rvConfirmation) != nil) {
+			a.replFail(response, http.StatusConflict, "Review the current step or reconcile the existing job. A second job was not sent.")
 			return
 		}
 		if len(record.Sealed) == 0 {
@@ -183,6 +312,10 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		identity, err := vmParseReceiverIdentity(plain, func(b []byte) ([]byte, error) { return b, nil })
 		if err != nil {
 			a.replFail(response, http.StatusConflict, err.Error())
+			return
+		}
+		if identity.Thumbprint != record.Thumbprint {
+			a.replFail(response, http.StatusConflict, "Check the original failback media identity.")
 			return
 		}
 		address, err := a.rvFindReceiver(ctx, identity.Thumbprint, input.Address)
@@ -233,8 +366,40 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			return
 		}
 		spec := rvReverseSpec(*forward, matched, replReceiverLink{Address: address, Thumbprint: identity.Thumbprint, Code: identity.Code})
-		if record.ReverseJob != "" {
-			spec.ID = record.ReverseJob
+		if record.Return != nil {
+			hello, err := client.Hello(ctx)
+			if err != nil {
+				a.replFail(response, http.StatusConflict, "The replacement could not confirm its identity.")
+				return
+			}
+			record.Disks, record.Receiver = matched, address
+			check, err := rvPlanReturn(console, record, hello, *forward)
+			if err != nil || check.Token != record.Return.Token {
+				a.replFail(response, http.StatusConflict, "The job or the paired disks changed since the last review.")
+				return
+			}
+			spec.ReturnID = record.ID
+			for i, d := range matched {
+				if !recoveryDigest(d.Device) {
+					a.replFail(response, http.StatusConflict, "A destination disk has no stable hardware identity. Keep both copies.")
+					return
+				}
+				spec.Disks[i].Size, spec.Disks[i].TargetDevice = d.Size, d.Device
+				spec.Disks[i].ReturnIdentity = d.Identity
+			}
+			if err := pfMatchDevices(spec, offered); err != nil {
+				a.replFail(response, http.StatusConflict, err.Error())
+				return
+			}
+			if forward.NoStopFor == record.Agent {
+				spec.NoStopFor = record.Agent
+			}
+			err = store.rvSeed(&record, input.rvConfirmation, time.Now().UTC(), func() (replJobView, error) { return client.SaveJob(ctx, spec) })
+			if err == nil {
+				console.RefreshOne(ctx, record.Agent)
+			}
+			a.rvSaved(response, record, err)
+			return
 		}
 		saved, err := client.SaveJob(ctx, spec)
 		if err != nil {
@@ -243,7 +408,10 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		}
 		record.Disks, record.Receiver, record.ReverseJob, record.State = matched, address, saved.Spec.ID, rvStateProtecting
 		record.Message = strings.Join(notes, " ")
-		store.Put(record)
+		if err := store.Put(record); err != nil {
+			a.rvSaved(response, record, err)
+			return
+		}
 		for _, note := range notes {
 			a.rvLog(record.ID, note)
 		}
@@ -256,13 +424,41 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			a.replFail(response, http.StatusBadRequest, "That reverse protection was not found.")
 			return
 		}
+		if record.State == rvStateDone || record.State == rvStateCancelled {
+			a.rvSaved(response, record, nil)
+			return
+		}
+		if record.Return != nil {
+			if record.rvCurrent(input.rvConfirmation) != nil || input.StartedOwn ||
+				(input.Action == "cancel" && (record.Return.Step != rvReview || record.Return.Retried || !trialText(input.Reference))) ||
+				(input.Action == "finish" && record.Return.Step != rvCopying) {
+				a.replFail(response, http.StatusConflict, "Keep the fallback and reopen the current return step.")
+				return
+			}
+		}
 		if input.Action == "finish" {
+			if record.State != rvStateProtecting || record.ReverseJob == "" {
+				a.replFail(response, http.StatusConflict, "Finish the reverse job first.")
+				return
+			}
 			// The new machine shuts down after the reverse cutover, and the
 			// original's copied jobs predate its end, so the console's own
 			// record of the cutover counts (rvReverseDone).
 			var live replJobView
 			answers := false
-			if client, err := console.Client(record.Agent); err == nil {
+			client, clientErr := console.Client(record.Agent)
+			if clientErr != nil {
+				a.replFail(response, http.StatusConflict, "Restore the paired agent before checking shutdown.")
+				return
+			}
+			if record.Return != nil {
+				pair, ok := console.Record(record.Agent)
+				if !ok || nativeHash(vmNormalizeThumbprint(pair.Thumbprint)) != record.Return.Boundary.Source {
+					a.replFail(response, http.StatusConflict, "The source pairing changed. Keep both servers isolated.")
+					return
+				}
+			}
+			{
 				helloCtx, helloCancel := context.WithTimeout(ctx, 8*time.Second)
 				if _, err := client.Hello(helloCtx); err == nil {
 					answers = true
@@ -281,6 +477,14 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 				a.replFail(response, http.StatusConflict, why)
 				return
 			}
+			if record.Return != nil {
+				restart, err := rvRestartCheck(ctx, record)
+				if err == nil {
+					err = store.rvSwitch(&record, input.rvConfirmation, console.Seen(record.Agent, record.ReverseJob), time.Now().UTC(), restart)
+				}
+				a.rvSaved(response, record, err)
+				return
+			}
 			if err := a.rvRestartOriginal(ctx, record, input.StartedOwn); err != nil {
 				if errors.Is(err, errRVReceiverGone) {
 					record.ReceiverGone = true
@@ -294,16 +498,24 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			record.State = rvStateDone
 		} else {
 			record.State = rvStateCancelled
+			if record.Return != nil {
+				record.Return.advance(rvStateCancelled, "unconfirmed", input.Reference, time.Now())
+				err := a.rvCloseGuided(store, &record)
+				a.rvSaved(response, record, err)
+				return
+			}
 		}
 		warning := a.rvDeleteMedia(&record)
 		record.Sealed = nil
 		store.Put(record)
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "record": record.view(), "warning": warning})
 	case "deletemedia":
-		// A finished or stopped protection whose media could not be deleted
-		// (still attached to a VM) keeps its path until this succeeds.
+		// An incomplete, unusable file may also need cleanup before retry.
+		// A working copy of the pairing media must stay until closeout.
 		record, ok := store.Get(input.ID)
-		if !ok {
+		incomplete := record.State == rvStateMedia && record.PartialMedia && record.ReverseJob == "" && len(record.Sealed) == 0 &&
+			rvIsOurMedia(record.Media, record.ID) && (record.Return == nil || record.Return.Step == rvReview && !record.Return.Retried && record.rvCurrent(input.rvConfirmation) == nil)
+		if !ok || (!incomplete && record.State != rvStateDone && record.State != rvStateCancelled) {
 			a.replFail(response, http.StatusBadRequest, "That reverse protection was not found.")
 			return
 		}
@@ -312,8 +524,8 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			a.replFail(response, http.StatusConflict, why)
 			return
 		}
-		store.Put(record)
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "record": record.view()})
+		record.PartialMedia, record.Message = false, ""
+		a.rvSaved(response, record, store.Put(record))
 	default:
 		a.replFail(response, http.StatusBadRequest, "Unknown action.")
 	}
@@ -366,7 +578,15 @@ func (a *application) rvStartMedia(record rvRecord, target string, drivers []str
 	}
 	output := filepath.Join(a.vmwareOutputRoot(), "Failback", rvMediaName(record.ID))
 	record.Thumbprint, record.Sealed, record.Media, record.Message = identity.Thumbprint, sealed, "", ""
-	a.rvStoreGet().Put(record)
+	if err := a.rvStoreGet().Put(record); err != nil {
+		os.Remove(plainFile)
+		a.reverse.mu.Lock()
+		delete(a.reverse.building, record.ID)
+		a.reverse.mu.Unlock()
+		a.endCriticalOperation()
+		a.rvSaved(response, record, err)
+		return
+	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "record": record.view()})
 	go func() {
 		defer func() {
@@ -435,7 +655,9 @@ func (a *application) rvMediaDone(record rvRecord, output string, err error) {
 		current.Message = ""
 		a.rvLog(record.ID, "Failback media written to "+output+". Boot the original server from it.")
 	}
-	store.Put(current)
+	if err := store.Put(current); err != nil {
+		a.rvLog(record.ID, "Return media status could not be saved. Check the media before continuing.")
+	}
 }
 
 // rvFindReceiver returns the failback receiver's address: the typed one, or

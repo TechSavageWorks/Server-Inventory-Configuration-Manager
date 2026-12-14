@@ -33,6 +33,7 @@ const (
 
 // rvDisk is one disk of the forward job, as the new machine shows it now.
 type rvDisk struct {
+	Device   string `json:"device,omitempty"`
 	Source   string `json:"source"` // the new machine's disk ID
 	Size     int64  `json:"size"`
 	Identity string `json:"identity"` // partition table identity
@@ -44,24 +45,27 @@ type rvDisk struct {
 // rvRecord is one reverse protection, saved in Replication\reverse.json
 // without its secret in plain text.
 type rvRecord struct {
-	ID         string    `json:"id"`
-	Agent      string    `json:"agent"` // the agent, now on the new machine
-	Job        string    `json:"job"`   // the forward job
-	Name       string    `json:"name"`  // the forward job's name
-	Server     string    `json:"server"`
-	State      string    `json:"state"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
-	Disks      []rvDisk  `json:"disks"`
-	Thumbprint string    `json:"thumbprint"`
+	ManualReview string    `json:"manualReview,omitempty"`
+	Return       *rvReturn `json:"guided,omitempty"`
+	ID           string    `json:"id"`
+	Agent        string    `json:"agent"` // the agent, now on the new machine
+	Job          string    `json:"job"`   // the forward job
+	Name         string    `json:"name"`  // the forward job's name
+	Server       string    `json:"server"`
+	State        string    `json:"state"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+	Disks        []rvDisk  `json:"disks"`
+	Thumbprint   string    `json:"thumbprint"`
 	// Identity is the receiver identity file as the media holds it; Sealed
 	// is the same file sealed for this Windows user, so the code reaches
 	// neither the page nor the store in plain text.
-	Sealed     []byte `json:"sealed,omitempty"`
-	Media      string `json:"media,omitempty"`
-	Receiver   string `json:"receiver,omitempty"`
-	ReverseJob string `json:"reverseJob,omitempty"`
-	Message    string `json:"message,omitempty"`
+	Sealed       []byte `json:"sealed,omitempty"`
+	Media        string `json:"media,omitempty"`
+	PartialMedia bool   `json:"partialMedia,omitempty"`
+	Receiver     string `json:"receiver,omitempty"`
+	ReverseJob   string `json:"reverseJob,omitempty"`
+	Message      string `json:"message,omitempty"`
 	// ReceiverGone is set when Finish could not reach the failback media's
 	// receiver: the page then offers Finish with the operator's confirmation
 	// that the original already started from its own disks.
@@ -87,6 +91,7 @@ type rvStore struct {
 	path    string
 	records []*rvRecord
 	loaded  bool
+	problem error
 }
 
 func (s *rvStore) loadLocked() {
@@ -95,25 +100,58 @@ func (s *rvStore) loadLocked() {
 	}
 	s.loaded = true
 	raw, err := os.ReadFile(s.path)
-	if err != nil {
+	if os.IsNotExist(err) {
 		return
 	}
 	var saved struct {
-		Records []*rvRecord `json:"records"`
+		Records  []*rvRecord `json:"records"`
+		Checksum string      `json:"checksum"`
 	}
-	if json.Unmarshal(raw, &saved) == nil {
-		s.records = saved.Records
+	bad := errors.New("the saved reverse protections could not be verified. Keep both servers isolated and recover the original records")
+	if err != nil || json.Unmarshal(raw, &saved) != nil || saved.Records == nil || (saved.Checksum != "" && saved.Checksum != nativeHash(saved.Records)) {
+		s.problem = bad
+		return
 	}
+	ids := map[string]bool{}
+	for _, r := range saved.Records {
+		if r == nil || r.ID == "" || ids[r.ID] || r.Return != nil && saved.Checksum == "" {
+			s.problem = bad
+			return
+		}
+		ids[r.ID] = true
+	}
+	s.records = saved.Records
 }
 
-func (s *rvStore) saveLocked() error {
-	raw, err := json.MarshalIndent(struct {
-		Records []*rvRecord `json:"records"`
-	}{s.records}, "", "  ")
-	if err != nil {
-		return err
+func (s *rvStore) health() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	return s.problem
+}
+
+// The pointed-to receipts contain only values. Keep readers and uncommitted
+// edits from changing the evidence held in the store.
+func rvCopyReceipt[T any](p *T) *T {
+	if p == nil {
+		return nil
 	}
-	return vmReplaceRecord(s.path, raw)
+	v := *p
+	return &v
+}
+
+func rvClone(r rvRecord) rvRecord {
+	r.Disks = append([]rvDisk(nil), r.Disks...)
+	r.Sealed = append([]byte(nil), r.Sealed...)
+	if r.Return != nil {
+		f := *r.Return
+		f.Takeover = rvCopyReceipt(f.Takeover)
+		f.Initial, f.Final = rvCopyReceipt(f.Initial), rvCopyReceipt(f.Final)
+		f.Reverse, f.Protected = rvCopyReceipt(f.Reverse), rvCopyReceipt(f.Protected)
+		f.Events = append([]rvEvent(nil), f.Events...)
+		r.Return = &f
+	}
+	return r
 }
 
 func (s *rvStore) List() []rvView {
@@ -122,7 +160,7 @@ func (s *rvStore) List() []rvView {
 	s.loadLocked()
 	out := []rvView{}
 	for _, r := range s.records {
-		out = append(out, r.view())
+		out = append(out, rvClone(*r).view())
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out
@@ -134,7 +172,7 @@ func (s *rvStore) Get(id string) (rvRecord, bool) {
 	s.loadLocked()
 	for _, r := range s.records {
 		if r.ID == id {
-			return *r, true
+			return rvClone(*r), true
 		}
 	}
 	return rvRecord{}, false
@@ -147,7 +185,7 @@ func (s *rvStore) Open(agent, job string) (rvRecord, bool) {
 	s.loadLocked()
 	for _, r := range s.records {
 		if r.Agent == agent && r.Job == job && r.State != rvStateDone && r.State != rvStateCancelled {
-			return *r, true
+			return rvClone(*r), true
 		}
 	}
 	return rvRecord{}, false
@@ -157,15 +195,34 @@ func (s *rvStore) Put(record rvRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
-	record.UpdatedAt = time.Now()
-	for i, r := range s.records {
+	if s.problem != nil {
+		return s.problem
+	}
+	if record.ID == "" {
+		return errors.New("missing return operation")
+	}
+	record = rvClone(record)
+	record.UpdatedAt = time.Now().UTC()
+	next := append([]*rvRecord(nil), s.records...)
+	found := false
+	for i, r := range next {
 		if r.ID == record.ID {
-			s.records[i] = &record
-			return s.saveLocked()
+			next[i] = &record
+			found = true
+			break
 		}
 	}
-	s.records = append(s.records, &record)
-	return s.saveLocked()
+	if !found {
+		next = append(next, &record)
+	}
+	if err := recoverySave(s.path, struct {
+		Records  []*rvRecord `json:"records"`
+		Checksum string      `json:"checksum"`
+	}{next, nativeHash(next)}); err != nil {
+		return err
+	}
+	s.records = next
+	return nil
 }
 
 // replSeenJob is what this console saw of a job on its own agent before a
@@ -174,9 +231,11 @@ func (s *rvStore) Put(record rvRecord) error {
 // its copied jobs.json was saved before the final round ended, so this
 // console's own record is what reverse protection trusts.
 type replSeenJob struct {
-	Name       string            `json:"name"`
-	Identities map[string]string `json:"identities"` // source disk ID to identity
-	CutoverAt  time.Time         `json:"cutoverAt,omitempty"`
+	PendingSave bool              `json:"-"`
+	Boundary    *rvBoundary       `json:"boundary,omitempty"`
+	Name        string            `json:"name"`
+	Identities  map[string]string `json:"identities"` // source disk ID to identity
+	CutoverAt   time.Time         `json:"cutoverAt,omitempty"`
 }
 
 // replSeenPath keeps replSeenJob records beside agents.json; no key or code.
@@ -188,6 +247,10 @@ func replSeenPath(path string) string {
 // anything changed. A cutover once seen is never forgotten, and identities
 // are only added or replaced by a newer reading, never cleared.
 func replNoteSeen(seen map[string]*replSeenJob, agent string, jobs []replJobView) bool {
+	return replNoteSeenHost(seen, agent, "", jobs)
+}
+
+func replNoteSeenHost(seen map[string]*replSeenJob, agent, host string, jobs []replJobView) bool {
 	changed := false
 	for _, job := range jobs {
 		key := agent + "|" + job.Spec.ID
@@ -225,6 +288,7 @@ func replNoteSeen(seen map[string]*replSeenJob, agent string, jobs []replJobView
 			}
 		}
 		if record.CutoverAt.IsZero() && !job.Status.CutoverAt.IsZero() {
+			record.Boundary = rvVerifiedBoundary(job, host, true)
 			record.CutoverAt, changed = job.Status.CutoverAt, true
 		}
 	}
@@ -257,6 +321,12 @@ func rvFinishRefusal(done, newAnswers bool, confirm, server string) string {
 }
 
 func rvEligibleWhy(platform string, view replJobView, seen replSeenJob) string {
+	if view.Spec.ReturnID != "" {
+		return "Continue this return from Protect in reverse on the original forward job."
+	}
+	if seen.PendingSave {
+		return "Wait for the console to save its cutover record before continuing."
+	}
 	if !strings.Contains(strings.ToLower(platform), "windows") {
 		return "Protect in reverse works for Windows servers for now; this server runs " + platform + "."
 	}
@@ -357,13 +427,13 @@ func rvResolveAgain(recorded []rvDisk, now []replDiskInfo) ([]rvDisk, error) {
 // protection only, so whatever the build left is removed; when Windows keeps
 // it, its path stays on the record so Delete the failback media can retry.
 func rvMediaFailed(record *rvRecord, output string, err error, remove func(string) error) {
-	record.Media = ""
+	record.Media, record.Sealed, record.PartialMedia = "", nil, false
 	record.Message = "The failback media was not written: " + err.Error()
 	if output == "" || !rvIsOurMedia(output, record.ID) {
 		return
 	}
 	if rmErr := remove(output); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-		record.Media = output
+		record.Media, record.PartialMedia = output, true
 		record.Message += " Its partly written file " + output + " could not be deleted (" + rmErr.Error() + "); delete the failback media to try again."
 	}
 }
@@ -452,6 +522,7 @@ func rvMatchReceiver(disks []rvDisk, receiver []vmReceiverDisk, want int) ([]rvD
 			return nil, nil, fmt.Errorf("the original's %s (%s) is smaller than the new machine's disk %s (%s)", hit.Name, vmFormatBytes(hit.Size), d.Source, vmFormatBytes(d.Size))
 		}
 		d.Target = hit.Name
+		d.Device = hit.Device
 		d.Label = hit.Label
 		out = append(out, d)
 	}

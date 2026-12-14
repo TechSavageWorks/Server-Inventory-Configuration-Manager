@@ -13,6 +13,13 @@ import (
 // Replicate servers, All jobs and the REST API share this path. A successful
 // source action remains in effect even when the target cannot be contacted.
 func (a *application) replCopyAction(ctx context.Context, client replAgentAPI, agent, job, action string) error {
+	if action == asActResume || action == "sync" {
+		for _, r := range a.rvStoreGet().List() {
+			if r.Agent == agent && r.ReverseJob == job && r.Return != nil && r.Return.Hold != "" && r.State == rvStateProtecting {
+				return fmt.Errorf("resolve the recorded hold in Protect in reverse before resuming this job")
+			}
+		}
+	}
 	if err := client.Action(ctx, job, action); err != nil {
 		return err
 	}
