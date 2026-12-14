@@ -2,6 +2,7 @@
 // interface, or standalone write operation.
 #include "lab.h"
 #include "labtarget.h"
+#include <ntdddisk.h>
 #include <initguid.h>
 #include <devpkey.h>
 
@@ -129,12 +130,39 @@ AddVolume(WDFDRIVER driver, PWDFDEVICE_INIT init)
     return LabCreateControl(driver, link);
 }
 
+// Hyper-V can reuse the PnP name at a given offset when a disposable
+// OS disk is restored. Verify the actual GPT identity before accepting
+// control requests. Never fail the local volume because observation is off.
+static BOOLEAN
+CheckPartition(WDFDEVICE device)
+{
+    UNICODE_STRING id = RTL_CONSTANT_STRING(LAB_PARTITION);
+    GUID expected;
+    PARTITION_INFORMATION_EX info;
+    WDF_MEMORY_DESCRIPTOR buffer;
+    WDF_REQUEST_SEND_OPTIONS options;
+    ULONG_PTR size = 0;
+    NTSTATUS status;
+    if (!NT_SUCCESS(RtlGUIDFromString(&id, &expected))) return FALSE;
+    RtlZeroMemory(&info, sizeof(info));
+    WDF_MEMORY_DESCRIPTOR_INIT_BUFFER(&buffer, &info, sizeof(info));
+    WDF_REQUEST_SEND_OPTIONS_INIT(&options, WDF_REQUEST_SEND_OPTION_TIMEOUT);
+    WDF_REQUEST_SEND_OPTIONS_SET_TIMEOUT(&options, WDF_REL_TIMEOUT_IN_SEC(3));
+    status = WdfIoTargetSendIoctlSynchronously(WdfDeviceGetIoTarget(device), NULL,
+        IOCTL_DISK_GET_PARTITION_INFO_EX, NULL, &buffer, &options, &size);
+    return status == STATUS_SUCCESS && size == sizeof(info) &&
+           info.PartitionStyle == PARTITION_STYLE_GPT &&
+           info.StartingOffset.QuadPart == 24LL * 1024 * 1024 &&
+           info.PartitionLength.QuadPart == LAB_VOLUME_BYTES &&
+           IsEqualGUID(&info.Gpt.PartitionId, &expected);
+}
+
 _Use_decl_annotations_
 static NTSTATUS
 PowerUp(WDFDEVICE device, WDF_POWER_DEVICE_STATE previous)
 {
     UNREFERENCED_PARAMETER(previous);
-    LabOnline(LabLink(device)->Log, TRUE, 0);
+    LabOnline(LabLink(device)->Log, CheckPartition(device), 0);
     return STATUS_SUCCESS;
 }
 

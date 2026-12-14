@@ -35,6 +35,9 @@ const (
 	unsupported
 	readDirty
 	armParallelFlushes
+	armPoints
+	markPoint
+	armRawPoints
 )
 const (
 	off = iota
@@ -49,6 +52,7 @@ const (
 	lastFlag
 	pagingFlag
 	throughFlag
+	uncertainFlag
 )
 
 var le = binary.LittleEndian
@@ -137,7 +141,7 @@ func openVolume(t *testing.T, async, rawWriter bool) windows.Handle {
 	fail(t, err)
 	var x [32]byte
 	n, err := volumeCtl(h, extents, x[:], async)
-	if err != nil || n != 32 || le.Uint32(x[:]) != 1 || le.Uint32(x[8:]) != 1 || le.Uint64(x[16:]) != 16<<20 || le.Uint64(x[24:]) != scratchBytes {
+	if err != nil || n != 32 || le.Uint32(x[:]) != 1 || le.Uint32(x[8:]) != 1 || le.Uint64(x[16:]) != 24<<20 || le.Uint64(x[24:]) != scratchBytes {
 		windows.CloseHandle(h)
 		t.Fatalf("unexpected scratch extents %x (%d, %v)", x, n, err)
 	}
@@ -232,7 +236,7 @@ func (v *volume) request(op uint32, seq uint64) (reply, error) {
 			len(r.payload)%4 != 0 || le.Uint32(r.payload) != r.detail)) {
 		return reply{}, fmt.Errorf("inconsistent reply %s", r)
 	}
-	if op == arm || op == armParallelFlushes {
+	if op == arm || op == armParallelFlushes || op == armPoints || op == armRawPoints {
 		if r.mode != active || r.instance != v.key.instance || r.epoch != v.key.epoch+1 || r.tail != 0 {
 			return reply{}, fmt.Errorf("arm %s", r)
 		}
@@ -280,7 +284,7 @@ func TestNTFSLossStatus(t *testing.T) {
 	v := openSource(t)
 	gap := v.require(t, lost)
 	t.Logf("capture failed %s", gap)
-	for _, op := range []uint32{peek, seal, arm, armParallelFlushes, readDirty} {
+	for _, op := range []uint32{peek, seal, arm, armParallelFlushes, armPoints, markPoint, readDirty} {
 		v.reject(t, encode(v.key, op, 0), replyBytes+chunkBytes)
 	}
 	v.reject(t, encode(v.key, ack, gap.ack+1), replyBytes)

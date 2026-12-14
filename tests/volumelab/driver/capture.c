@@ -111,19 +111,42 @@ UnsupportedLocked(LAB_LOG *log, ULONG code)
     log->Unsupported[log->UnsupportedCount++] = code;
 }
 
+// An unfinished flush is still private. Mark it only once even if several
+// writes overlap it. Never change a record that a reader could have seen.
+static VOID
+MarkUncertain(LAB_LOG *log, ULONG *flags)
+{
+    if (!(*flags & LabUncertain)) {
+        *flags |= LabUncertain;
+        if (log->UncertainFlushes != MAXULONG) ++log->UncertainFlushes;
+    }
+}
+
 // Reserve every chunk of one request before exposing any part of it.
-// Order concurrent disjoint writes by admission. Never guess an order for
-// overlapping writes or a flush racing an unfinished write.
+// Disjoint writes commute. Only point mode can retain a flush racing a
+// write, and then only as a diagnostic. Never order overlapping writes.
 static LAB_PENDING *
-ReserveLocked(LAB_LOG *log, ULONGLONG offset, ULONG bytes, ULONG flags, BOOLEAN plainFlush)
+ReserveLocked(LAB_LOG *log, ULONGLONG offset, ULONG bytes, ULONG flags, ULONG flushAttributes)
 {
     ULONGLONG n;
     LAB_SLOT *s;
     LAB_PENDING *p;
     ULONG i, parts;
     BOOLEAN shared = FALSE;
+    BOOLEAN eligibleFlush = (BOOLEAN)((flags & LabFlush) && !flushAttributes);
 
     if (log->Mode != LabActive) return &log->Pass;
+    if (log->PointMode && (flags & LabFlush)) {
+        // The locked RAW fixture on this guest sends exactly stack flag
+        // 0x02. Keep it separate from ordinary NTFS flushes. Never change
+        // the IRP or treat other minor codes, flags or paging I/O as safe.
+        ULONG expected = log->RawPoints ? 0x0200u : 0;
+        if (flushAttributes != expected) {
+            LoseLocked(log, LossFlushType, flushAttributes);
+            return &log->Pass;
+        }
+        eligibleFlush = TRUE;
+    }
     if (!(flags & LabFlush) && (!bytes || bytes > LAB_MAX_WRITE ||
         offset > LAB_VOLUME_BYTES - bytes)) {
         LoseLocked(log, LossRange, bytes);
@@ -137,16 +160,25 @@ ReserveLocked(LAB_LOG *log, ULONGLONG offset, ULONG bytes, ULONG flags, BOOLEAN 
     if (log->InFlight > 1) {
         for (n = log->Ack + 1; n <= log->Tail; ++n) {
             s = Slot(log, n);
-            // Opt in only for two ordinary flushes with no intervening
-            // write. They describe the same byte image. Scan ALL unfinished
-            // slots. Keep distinct reservations, completion checks and
-            // ordered receipts. A write racing either still poisons capture.
-            if (!s->Ready && log->AllowParallelFlushes && plainFlush && s->PlainFlush) {
+            if (s->Ready) continue;
+            if (log->AllowParallelFlushes && eligibleFlush && s->EligibleFlush) {
                 shared = TRUE;
                 continue;
             }
-            if (!s->Ready && (((flags | s->Flags) & LabFlush) ||
-                (s->Offset < offset + bytes && offset < s->Offset + s->Length))) {
+            // Both directions matter. Keep scanning every slot so that a
+            // concurrent flush cannot hide a conflicting data range.
+            if (log->PointMode) {
+                if (eligibleFlush && (s->Flags & LabData)) {
+                    MarkUncertain(log, &flags);
+                    continue;
+                }
+                if ((flags & LabData) && s->EligibleFlush) {
+                    MarkUncertain(log, &s->Flags);
+                    continue;
+                }
+            }
+            if (((flags | s->Flags) & LabFlush) ||
+                (s->Offset < offset + bytes && offset < s->Offset + s->Length)) {
                 // Record both sides of the first conflict without keeping
                 // offset, addresses or any caller's information. Low byte:
                 // new flags. Next byte: unfinished slot flags. Upper half:
@@ -172,7 +204,8 @@ ReserveLocked(LAB_LOG *log, ULONGLONG offset, ULONG bytes, ULONG flags, BOOLEAN 
         s->Flags = flags | (i == 0 ? LabFirst : 0) | (i + 1 == parts ? LabLast : 0);
         s->Ready = FALSE;
         s->Seen = FALSE;
-        s->PlainFlush = plainFlush;
+        s->EligibleFlush = eligibleFlush;
+        s->FlushAttributes = flushAttributes;
         offset += s->Length;
         bytes -= s->Length;
     }
@@ -281,11 +314,11 @@ observe:
         TrackWriteLocked(log, (ULONGLONG)stack->Parameters.Write.ByteOffset.QuadPart,
                          stack->Parameters.Write.Length);
         p = ReserveLocked(log, (ULONGLONG)stack->Parameters.Write.ByteOffset.QuadPart,
-                          stack->Parameters.Write.Length, flags, FALSE);
+                          stack->Parameters.Write.Length, flags, 0);
     } else if (flags & LabFlush) {
         p = ReserveLocked(log, 0, 0, flags,
-                          (BOOLEAN)(stack->MinorFunction == 0 && stack->Flags == 0 &&
-                                    !(irp->Flags & IRP_PAGING_IO)));
+                          (ULONG)stack->MinorFunction | ((ULONG)stack->Flags << 8) |
+                          (irp->Flags & IRP_PAGING_IO ? 0x10000u : 0));
     } else {
         UnsupportedLocked(log, code);
         p = &log->Pass;

@@ -20,16 +20,18 @@ C_ASSERT(LAB_MAP_BYTES + sizeof(ULONGLONG) <= LAB_DATA_BYTES);
 
 enum LAB_ACTION {
     LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset,
-    LabPeekAt, LabUnsupported, LabReadDirty, LabArmParallelFlushes
+    LabPeekAt, LabUnsupported, LabReadDirty, LabArmParallelFlushes,
+    LabArmPoints, LabMarkPoint, LabArmRawPoints
 };
 enum LAB_MODE { LabOff, LabActive, LabSealed, LabLost };
 enum LAB_LOSS {
     LossNone, LossFull, LossRange, LossConcurrent, LossBuffer,
-    LossCompletion, LossControl, LossOwner, LossPower, LossChanged
+    LossCompletion, LossControl, LossOwner, LossPower, LossChanged, LossFlushType
 };
 enum LAB_FLAGS {
     LabData = 1, LabFlush = 2, LabFirst = 4, LabLast = 8,
-    LabPaging = 16, LabWriteThrough = 32
+    LabPaging = 16, LabWriteThrough = 32,
+    LabUncertain = 64 // flush overlapped a write, never a recovery fence
 };
 
 typedef struct {
@@ -53,7 +55,7 @@ typedef struct {
     ULONG Flags;
     ULONG Loss;
     ULONG InFlight;
-    ULONG Detail; // First loss, or count of overlapping plain flushes at seal.
+    ULONG Detail; // First loss, parallel flush count, or uncertain flush count in point mode.
     ULONG Depth;
     // Peek payload, control numbers or write count and bitmap, Length bytes.
 } LAB_REPLY;
@@ -76,7 +78,8 @@ typedef struct {
     ULONG Flags;
     BOOLEAN Ready;
     BOOLEAN Seen;
-    BOOLEAN PlainFlush;
+    BOOLEAN EligibleFlush;
+    ULONG FlushAttributes; // Minor code, stack flags and paging indicator.
     UCHAR Data[LAB_DATA_BYTES];
 } LAB_SLOT;
 
@@ -98,6 +101,10 @@ struct _LAB_LOG {
     ULONG Unsupported[LAB_CONTROL_LIMIT];
     ULONG ParallelFlushes;
     BOOLEAN AllowParallelFlushes;
+    BOOLEAN PointMode;
+    BOOLEAN RawPoints;
+    ULONG UncertainFlushes;
+    ULONGLONG Point;
     BOOLEAN DirtyValid;
     ULONGLONG DirtyWrites;
     UCHAR Dirty[LAB_MAP_BYTES];

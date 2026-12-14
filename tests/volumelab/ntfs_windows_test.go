@@ -339,7 +339,7 @@ func prepareNTFS(t *testing.T, id string) (*volume, ntfsBaseline) {
 
 func prepareNTFSMode(t *testing.T, id string, action uint32) (*volume, ntfsBaseline) {
 	t.Helper()
-	if action != arm && action != armParallelFlushes {
+	if action != arm && action != armParallelFlushes && action != armPoints {
 		t.Fatal("unknown NTFS arm mode")
 	}
 	checkNTFS(t)

@@ -36,8 +36,8 @@ if (@(Get-Disk).Count -ne 2 -or $disk.UniqueId -ne $DiskId -or $disk.Size -ne 25
     $disk.Location -notlike '*LUN 4' -or $disk.FriendlyName -ne 'Msft Virtual Disk' -or
     $disk.PartitionStyle -ne 'GPT' -or $disk.IsBoot -or $disk.IsSystem -or $disk.IsReadOnly -or
     $part.IsBoot -or $part.IsSystem -or $part.IsShadowCopy -or $part.IsHidden -or
-    $part.Offset -ne 16MB -or $part.Size -ne 224MB -or [guid]$part.Guid -ne $PartitionId -or
-    $InstanceId -notmatch '\ASTORAGE\\VOLUME\\\{[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\}#0000000001000000\z') {
+    $part.Offset -ne 24MB -or $part.Size -ne 224MB -or [guid]$part.Guid -ne $PartitionId -or
+    $PartitionId -eq [guid]::Empty -or $InstanceId -notmatch '\ASTORAGE\\VOLUME\\\{[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\}#0000000001800000\z') {
     throw 'Wrong virtual disk or partition'
 }
 foreach ($p in @($base,$PSScriptRoot,$stage)) {
@@ -104,6 +104,12 @@ if ($Action -eq 'Install') {
         (Test-Path -LiteralPath $image) -or (Get-FileHash -LiteralPath $stage).Hash -ne $BuildHash) {
         throw 'Occupied lab resource or unexpected unsigned input'
     }
+    # A restored OS can reuse a PnP name across new disks. Reject stale
+    # builds before creating a certificate or service. The driver performs
+    # its own comparison with the underlying GPT partition on power-up.
+    $compiled = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($stage))
+    if (-not $compiled.Contains($PartitionId.ToString('B').ToUpperInvariant()) -or
+        -not $compiled.Contains($InstanceId.ToUpperInvariant())) { throw 'Wrong compiled lab identity' }
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=SIMM909 disposable $($BuildHash.Substring(0,20))" -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(3)
     $root = [Security.Cryptography.X509Certificates.X509Store]::new('Root','LocalMachine')
     $copied = $created = $trusted = $registered = $false

@@ -116,6 +116,14 @@ func (p *pendingIO) finish(h windows.Handle) error {
 // Issue from one locked handle without waiting for the first request.
 // The disk can complete the two writes serially even on an overlapped file.
 func TestRawConcurrency(t *testing.T) {
+	rawConcurrency(t, arm)
+}
+
+func TestRawPointConcurrency(t *testing.T) {
+	rawConcurrency(t, armRawPoints)
+}
+
+func rawConcurrency(t *testing.T, action uint32) {
 	v := openRawMode(t, true)
 	const block = 128 << 10
 	var conflicts, serialized int
@@ -125,7 +133,7 @@ func TestRawConcurrency(t *testing.T) {
 		if overlap {
 			second = 0
 		}
-		v.do(t, arm, 0)
+		v.do(t, action, 0)
 		a, b := &pendingIO{block: pattern(block, i*2+1)}, &pendingIO{block: pattern(block, i*2+2)}
 		a.begin(v.h, rawBase, true)
 		b.begin(v.h, rawBase+second, true)
@@ -139,20 +147,30 @@ func TestRawConcurrency(t *testing.T) {
 			}
 			conflicts++
 			v.reject(t, encode(v.key, peek, 0), replyBytes+chunkBytes)
+			v.reject(t, encode(v.key, markPoint, state.tail), replyBytes)
+			v.reject(t, encode(v.key, seal, 0), replyBytes)
 			v.do(t, reset, 0)
 			continue
 		}
 		if overlap {
 			serialized++
 		}
-		sealedState := v.do(t, seal, 0)
+		if action == arm {
+			v.do(t, seal, 0)
+		}
 		replay := make([]byte, block+second)
-		for n := uint64(1); n <= sealedState.tail; n++ {
+		for n := uint64(1); n <= state.tail; n++ {
 			r := v.receive(t)
 			if r.flags&dataFlag == 0 || r.offset < rawBase || r.offset > uint64(rawBase+len(replay)-len(r.payload)) {
 				t.Fatalf("unexpected asynchronous fragment %s", r)
 			}
 			copy(replay[r.offset-rawBase:], r.payload)
+		}
+		if action == armRawPoints {
+			v.reject(t, encode(v.key, markPoint, state.tail), replyBytes)
+			v.reject(t, encode(v.key, seal, 0), replyBytes)
+			flushPoint(t, v, state.tail, 0)
+			v.do(t, seal, 0)
 		}
 		disk := &pendingIO{block: aligned(len(replay))}
 		disk.begin(v.h, rawBase, false)

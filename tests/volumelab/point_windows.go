@@ -1,0 +1,81 @@
+//go:build windows && amd64 && simm_volume_lab
+
+package volumelab
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+
+	cr "serverinventory/internal/continuousrepl"
+)
+
+// PointSeed is the only descriptor staged before a live trial. No final
+// cursor, file bytes, delivery proof or writer output are supplied here.
+type PointSeed struct {
+	Stream cr.Stream
+	Before [32]byte
+	Offset int
+}
+
+// PointSeal is local evidence for one candidate. It is never passed to
+// the ordinary NTFS consumer. A digest does not authenticate a peer.
+type PointSeal struct {
+	Seed               PointSeed
+	Tip                cr.Position
+	After, File        [32]byte
+	Uncertain, Flushes uint32
+}
+
+const untrustedFlush = uint64(1) << 63
+
+func pointBlob(v any) ([]byte, error) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(body)
+	return append(sum[:], body...), nil
+}
+
+func readPointBlob(raw []byte, v any) error {
+	if len(raw) <= sha256.Size || len(raw) > 4096 || json.Unmarshal(raw[sha256.Size:], v) != nil {
+		return cr.ErrReconcile
+	}
+	b, err := pointBlob(v)
+	if err != nil || !bytes.Equal(b, raw) {
+		return cr.ErrReconcile
+	}
+	return nil
+}
+
+func (p PointSeed) check(epoch string) error {
+	b, err := hex.DecodeString(epoch)
+	if err != nil || len(b) != 16 || hex.EncodeToString(b) != epoch || p.Stream.Epoch != epoch ||
+		p.Stream.Job != "volume-lab" || (p.Stream.Volume != "ntfs-points" && p.Stream.Volume != "ntfs-ledger") ||
+		p.Stream.Seed.Cursor != 0 || p.Stream.Seed.Bytes != scratchBytes+8 || p.Stream.Seed.Digest == ([32]byte{}) ||
+		p.Before == ([32]byte{}) || p.Offset < 4096 || p.Offset%4096 != 0 || p.Offset > scratchBytes-fileSize {
+		return cr.ErrReconcile
+	}
+	return nil
+}
+
+func DecodePointSeed(epoch string, raw []byte) (PointSeed, error) {
+	var p PointSeed
+	if readPointBlob(raw, &p) != nil || p.check(epoch) != nil {
+		return PointSeed{}, cr.ErrReconcile
+	}
+	return p, nil
+}
+
+func DecodePointSeal(epoch string, raw []byte) (PointSeal, error) {
+	var s PointSeal
+	if readPointBlob(raw, &s) != nil || s.Seed.check(epoch) != nil || s.Tip.Stream != s.Seed.Stream ||
+		s.Tip.Cursor == 0 || s.Tip.Cursor > maxMixedRecords || s.Tip.Digest == ([32]byte{}) ||
+		s.File == ([32]byte{}) || s.After == ([32]byte{}) || s.After == s.Seed.Before ||
+		s.Uncertain >= s.Flushes || uint64(s.Flushes) >= s.Tip.Cursor {
+		return PointSeal{}, cr.ErrReconcile
+	}
+	return s, nil
+}

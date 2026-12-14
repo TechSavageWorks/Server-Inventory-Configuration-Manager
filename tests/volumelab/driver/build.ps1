@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Packages,
     [Parameter(Mandatory)][string]$Output,
     [Parameter(Mandatory)][string]$InstanceId,
+    [Parameter(Mandatory)][guid]$PartitionId,
     [Parameter(Mandatory)][string]$Msvc
 )
 $ErrorActionPreference = 'Stop'
@@ -17,11 +18,15 @@ $sdk = "$Packages\microsoft.windows.sdk.cpp\$kit\c"
 $tools = "$Msvc\bin\Hostx64\x64"
 if (-not [Environment]::Is64BitProcess) { throw 'Use x64 PowerShell' }
 if (Get-ChildItem -LiteralPath $Output -Force) { throw 'Use an empty output directory' }
-if ($InstanceId -notmatch '\ASTORAGE\\VOLUME\\\{[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\}#0000000001000000\z') {
-    throw 'Expected the exact PnP instance of the disposable volume at 16 MiB'
+if ($PartitionId -eq [guid]::Empty -or
+    $InstanceId -notmatch '\ASTORAGE\\VOLUME\\\{[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\}#0000000001800000\z') {
+    throw 'Expected a new GPT partition and its disposable PnP instance at 24 MiB'
 }
 $literal = $InstanceId.ToUpperInvariant().Replace('\', '\\')
-Set-Content -Encoding ASCII -LiteralPath "$Output\labtarget.h" -Value ('#define LAB_INSTANCE L"' + $literal + '"')
+Set-Content -Encoding ASCII -LiteralPath "$Output\labtarget.h" -Value @(
+    ('#define LAB_INSTANCE L"' + $literal + '"')
+    ('#define LAB_PARTITION L"' + $PartitionId.ToString('B').ToUpperInvariant() + '"')
+)
 
 $cc = @(
     '/nologo', '/c', '/TC', '/kernel', '/Zl', '/O2', '/Oi', '/GS', '/guard:cf',

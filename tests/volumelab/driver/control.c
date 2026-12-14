@@ -157,7 +157,8 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
     if (!owner || LabFile(owner)->Closed) return STATUS_FILE_CLOSED;
     if (!log->Online) return STATUS_DEVICE_NOT_READY;
     if (cmd->Version != LAB_VERSION ||
-        (cmd->Action != LabAck && cmd->Action != LabPeekAt && cmd->Sequence)) return STATUS_INVALID_PARAMETER;
+        (cmd->Action != LabAck && cmd->Action != LabPeekAt &&
+         cmd->Action != LabMarkPoint && cmd->Sequence)) return STATUS_INVALID_PARAMETER;
 
     if (cmd->Action != LabQuery) {
         if (!IsEqualGUID(&cmd->Instance, &log->Instance) || cmd->Epoch != log->Epoch) {
@@ -191,12 +192,16 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         break;
     case LabArm:
     case LabArmParallelFlushes:
+    case LabArmPoints:
+    case LabArmRawPoints:
         if (log->Mode != LabOff || log->InFlight || log->Epoch == MAXULONGLONG) {
             return STATUS_DEVICE_BUSY;
         }
         log->Owner = owner;
         ++log->Epoch;
-        log->AllowParallelFlushes = cmd->Action == LabArmParallelFlushes;
+        log->RawPoints = cmd->Action == LabArmRawPoints;
+        log->PointMode = (BOOLEAN)(log->RawPoints || cmd->Action == LabArmPoints);
+        log->AllowParallelFlushes = cmd->Action != LabArm;
         log->DirtyValid = TRUE;
         log->Mode = LabActive;
         break;
@@ -220,8 +225,21 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         RtlSecureZeroMemory(s->Data, s->Length);
         ++log->Ack;
         break;
+    case LabMarkPoint:
+        // A candidate only. The holder must compare the frozen image and
+        // its independent writer evidence before accepting a replica.
+        // The tail's metadata is retained even after the payload is freed.
+        if (!log->PointMode || log->Mode != LabActive || log->InFlight ||
+            !cmd->Sequence || cmd->Sequence != log->Tail ||
+            log->Ack != log->Tail) return STATUS_INVALID_DEVICE_STATE;
+        s = Slot(log, log->Tail);
+        if (!s->Ready || !s->Seen || !s->EligibleFlush ||
+            s->Flags != (LabFirst | LabLast | LabFlush)) return STATUS_INVALID_DEVICE_STATE;
+        log->Point = log->Tail;
+        break;
     case LabSeal:
         if (log->Mode != LabActive || log->InFlight) return STATUS_DEVICE_BUSY;
+        if (log->PointMode && (!log->Point || log->Point != log->Tail)) return STATUS_INVALID_DEVICE_STATE;
         log->Mode = LabSealed;
         break;
     case LabReset:
@@ -235,6 +253,10 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         log->Loss = log->Detail = 0;
         log->AllowParallelFlushes = FALSE;
         log->ParallelFlushes = 0;
+        log->PointMode = FALSE;
+        log->RawPoints = FALSE;
+        log->UncertainFlushes = 0;
+        log->Point = 0;
         log->UnsupportedCount = 0;
         RtlZeroMemory(log->Unsupported, sizeof(log->Unsupported));
         log->DirtyValid = FALSE;
@@ -253,6 +275,12 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
     reply->Tail = log->Tail;
     reply->Loss = log->Loss;
     reply->Detail = log->Mode == LabSealed ? log->ParallelFlushes : log->Detail;
+    if (log->PointMode && (cmd->Action == LabMarkPoint || log->Mode == LabSealed)) {
+        reply->Detail = log->UncertainFlushes;
+    }
+    if (log->PointMode && reply->Sequence && (reply->Flags & LabFlush)) {
+        reply->Detail = Slot(log, reply->Sequence)->FlushAttributes;
+    }
     reply->InFlight = log->InFlight;
     reply->Depth = LAB_DEPTH;
     return STATUS_SUCCESS;

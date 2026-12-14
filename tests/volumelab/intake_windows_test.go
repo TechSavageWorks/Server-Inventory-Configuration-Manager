@@ -49,7 +49,7 @@ func (in *ntfsInput) admit(t *testing.T, v *volume, first reply, mode uint32) er
 				break
 			}
 		}
-		patch, err := ntfsPatch(r, seq, base, first.tail, mode)
+		patch, err := in.patch(r, seq, base, first.tail, mode)
 		fail(t, err)
 		in.appendRecord(t, r)
 		parts = append(parts, patch)
@@ -63,7 +63,7 @@ func (in *ntfsInput) admit(t *testing.T, v *volume, first reply, mode uint32) er
 		if err != nil {
 			return nil, err
 		}
-		again, err := ntfsPatch(r, seq, base, first.tail, mode)
+		again, err := in.patch(r, seq, base, first.tail, mode)
 		if err != nil || r.flags != in.trace[seq-1].flags || !bytes.Equal(again, parts[i]) {
 			return nil, cr.ErrReconcile
 		}
