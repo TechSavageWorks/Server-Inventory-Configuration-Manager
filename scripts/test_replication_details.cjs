@@ -80,6 +80,29 @@ const first={letter:'C',fileSystem:'NTFS',state:'done',lastOk:ago(80),watchStatu
 const second={letter:'D',fileSystem:'NTFS',state:'done',lastOk:ago(60),watchStatus:{mode:'deferred',pending:4,checkedAt:ago(3),since:ago(20)}};
 const drives={pairs:[first,second],plan:{every:15,agent:'source',job:'job'}};
 const snap=()=>state.rpTransferSnapshot(files,drives);
+{
+ const sample={sampledAt:ago(2),planned:2048,confirmed:512,remaining:1024,rateKnown:true,readRate:256,sendRate:64,checkpoint:2048,trackedResume:true};
+ const drive={source:'0',read:1024,sent:252,resumedAt:1024,transfer:sample};
+ const job={spec:{filesOnly:false},status:{state:'syncing',disks:[drive]}};
+ const live=()=>state.rpTransferSnapshot(job,null).meters[0];
+ assert.equal(live().pct,50);assert.equal(live().left,'1024 B');assert.equal(live().eta,'4 s');
+ assert.equal(live().wire,'64 B/s');assert.equal(live().rate,'256 B/s');
+ assert.equal(live().phase,'Resuming changes');assert.match(JSON.stringify(live().facts),/512 B of 2048 B/);
+ assert.equal(state.rpTransferSnapshot(job,null,true).meters.length,1);
+ assert.equal(state.rpTransferSnapshot(job,null,true).meters[0].eta,'');
+ sample.sampledAt=ago(80);assert.equal(live().phase,'Last sample');assert.equal(live().rate,'');assert.equal(live().eta,'');
+ sample.sampledAt=ago(1);sample.readRate=0;assert.equal(live().eta,'');
+ sample.verifyTotal=100;sample.verifyBytes=10;assert.equal(live().pct,10);assert.equal(live().phase,'Verifying');assert.equal(live().eta,'');
+ job.status.state='paused';assert.equal(live().phase,'Paused');assert.equal(live().wire,'');
+ delete drive.transfer;assert.equal(live(),undefined,'Older agents have no measured transfer');
+ const file={letter:'D',state:'running',fileSystem:'NTFS',snapNow:{sampledAt:ago(1),startedAt:ago(5),journal:true,file:1,files:2,fileDone:3072,fileSize:4096,resumedAt:2048,sent:1024,payload:256,name:'data'}};
+ const view=state.rpTransferSnapshot(files,{plan:{},pairs:[file]});
+ assert.equal(view.meters[0].pct,75);assert.equal(view.meters[0].wire,'64 B/s');assert.equal(view.meters[0].left,'1024 B');
+ const stale={...first,watchStatus:{mode:'idle',pending:0,checkedAt:ago(121)}};
+ const backlog=state.rpTransferSnapshot(files,{pairs:[stale],plan:drives.plan});
+ assert.equal(backlog.live,undefined);assert.match(backlog.waiting,/Unknown/);assert.doesNotMatch(JSON.stringify(backlog.rows),/0 paths pending/);
+ console.log('PASS: measured disk and file work, reconnect positions, stale samples and verification');
+}
 assert.equal(snap().at,first.lastOk,'Journal polls do not advance the recovery point');
 assert.equal(snap().waiting,'4 paths pending');
 second.watchStatus.bytesKnown=true;second.watchStatus.pendingBytes=4096;

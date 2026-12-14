@@ -1370,8 +1370,11 @@ type vmRemoteSink struct {
 	// receiver saved, and lost the lowest of them a reopened copy did not
 	// hold (vmResumeFloor); -1 when none.
 	unconfirmed map[int]string
-	lost        int
-	lostSet     bool
+	// After a receiver restart keep its actual hash list separate from
+	// the sender's expectations until any gaps have been repaired.
+	expected, held *vmCopyState
+	lost           int
+	lostSet        bool
 
 	sentMu sync.Mutex
 	sent   int64
@@ -1656,6 +1659,7 @@ func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState,
 		}
 		opened.State = state
 	}
+	s.expected, s.held = opened.State, nil
 	return opened.State, opened.Resumed, nil
 }
 
@@ -1729,6 +1733,9 @@ func (s *vmRemoteSink) Write(index int, data []byte, hash string) (int64, error)
 			s.unconfirmed = map[int]string{}
 		}
 		s.unconfirmed[index] = hash
+		if s.held != nil {
+			s.held.Hashes[index] = hash
+		}
 	}
 	return answer.Written, err
 }
@@ -1773,10 +1780,8 @@ func (s *vmRemoteSink) Checkpoint(state *vmCopyState) error {
 }
 
 // reopen opens the copy again after the receiver dropped its session (it
-// restarted for an update or a reboot). The sender's own record of what it
-// wrote stays the record of this round: chunks are written again only when
-// asked, and finish sends the sender's record, so nothing already sent is
-// lost and nothing is rescanned.
+// restarted for an update or a reboot). Keep the receiver's record to
+// identify chunks missing from the interrupted session before finishing.
 func (s *vmRemoteSink) reopen() error {
 	if s.openSource == "" || s.reopens >= vmRemoteMaxReopens {
 		return errVMReceiverNotOpen
@@ -1787,11 +1792,21 @@ func (s *vmRemoteSink) reopen() error {
 	if err := s.call(http.MethodPost, "open", nil, raw, &opened); err != nil {
 		return err
 	}
-	if opened.State == nil || opened.State.Size != s.size {
+	if opened.State == nil || opened.State.Size != s.size || opened.State.ChunkSize != s.openChunk || opened.State.Source != s.openSource || int64(len(opened.State.Hashes)) != (s.size-1)/s.openChunk+1 {
 		return errors.New("the receiver returned a copy record that does not match this disk")
 	}
-	s.session = opened.Session
+	s.session, s.held = opened.Session, opened.State
 	s.noteLost(opened.State)
+	if s.expected != nil {
+		for index, hash := range s.expected.Hashes {
+			if hash != "" && hash != s.held.Hashes[index] {
+				if !s.lostSet || index < s.lost {
+					s.lost, s.lostSet = index, true
+				}
+				break
+			}
+		}
+	}
 	if s.Reopened != nil {
 		s.Reopened()
 	}
