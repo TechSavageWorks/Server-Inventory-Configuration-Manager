@@ -10,17 +10,17 @@ function step(id, title, text, seconds, changes, problem, gate) {
   return {id:id,title:title,text:text,seconds:seconds,changes:changes||{},problem:problem,gate:gate};
 }
 var refusal=fault('isolation','Source shutdown unconfirmed',
-  'A shutdown request was sent, but the original may still be online. The target cannot take the same identity.',
+  'The source may still be online after the shutdown request. The target cannot take the same identity.',
   'Verify power and network isolation separately before continuing.',{source:'Power unknown',owner:'unknown'});
 var clientFail=fault('validation','Client validation fails',
-  'The target started, but the client check failed. Keep the original isolated until the replacement is fenced or repaired.',
+  'The client check failed after startup. Keep the source isolated until the target workload is isolated or repaired.',
   'Correct the application or permissions and repeat the client test.');
 var finalFail=fault('final','Final copy fails',
   'The last transfer failed before takeover. The previous complete copy is retained. No destination has been activated.',
   'Fix the copy error and retry this step, or recover the source.');
 var rollbackFail=fault('rollback','Rollback cannot isolate target',
-  'The replacement is still active or its status is unknown. Restoring the original now could leave two writers.',
-  'Verify the replacement has stopped serving clients. Retry isolation before restoring the original.');
+  'The target workload is still active or its status is unknown. Restoring the source now could leave two writers.',
+  'Verify that the target workload has stopped serving clients. Retry isolation before restoring the source.');
 var transferFail=fault('transfer','Transfer interrupted',
   'The receiver stopped responding before verification. The incomplete copy cannot be used.',
   'Reconnect the same receiver and verify the selected data again.');
@@ -28,7 +28,7 @@ var readinessFail=fault('preflight','Readiness check fails',
   'The destination or recovery evidence does not match the reviewed plan. No change is authorized.',
   'Recheck the source, destination and recovery evidence, then review the corrected plan.');
 var dnsFail=fault('network','Network handoff fails',
-  'The replacement is isolated because a client still resolves the old endpoint. The original remains unavailable.',
+  'A client still resolves the old endpoint. The target stays isolated and the source remains unavailable.',
   'Correct the approved network mapping and repeat the lookup from a client.');
 function normal(m) {
   var f=m.family, s=[], test=f==='test', monitor=f==='monitor', folder=f==='folder',
@@ -151,7 +151,7 @@ function normal(m) {
     if(m.multiple)put('secondary','Check the secondary','The secondary has caught up. Compare each destination independently before choosing the primary.',8,{},
       fault('lag','Secondary falls behind','The DR site is one round behind. The primary is current. This exercise waits for both copies.','Let the secondary catch up and verify its recovery time.'));
     if(!media && !m.cold) {
-      put('stop',database?'Disconnect writers':share?'Stop client writes':vm?'Shut down the VM':f==='rolling'?'Check evacuation':'Quiesce the source',
+      put('stop',database?'Disconnect writers':share?'Stop client writes':vm?'Shut down the VM':f==='rolling'?'Check evacuation':f==='reverse'?'Quiesce '+m.source:'Quiesce the source',
         database?'Drain database sessions and hold the original SQL Agent jobs. Only the selected database moves.':
         share?'Disconnect users and prevent further writes to the old shares. Check open files before the last pass.':
         vm?'Shut the original guest down before reading the last changed blocks. Keep the original VM for rollback.':
@@ -167,7 +167,7 @@ function normal(m) {
         windows?'Finish each mapped drive, including files that were locked. Keep the last good stage until every drive verifies.':
         f==='lab'?'Model draining the ordered queue to the last acknowledged sequence.':
         share?'Copy remaining changes and verify file counts, share definitions and permissions.':
-        'Send the final changes and verify a single consistent point before enabling the replacement.'),m.cold?180:18,
+        'Send the final changes and verify a single consistent point before enabling the target workload.'),m.cold?180:18,
         {point:'Final pass verified',target:'Final copy ready'},windows?fault('final','Final drive copy fails',
           'The final drive pass failed before shutdown. The receiver requests service recovery for this attempt. The previous stage is retained.',
           'Review the affected drive and run a fresh pass. The source must stay active until recovery is verified.',
@@ -180,7 +180,8 @@ function normal(m) {
       database?'Keep the old database restoring or read-only and its jobs disabled. Other databases remain online.':
       share?'Check that nobody can write through the original path. Confirm the original address is clear before reusing it.':
       role?'Keep the old endpoint out of service while redirecting clients. Preserve its original configuration.':
-      'Confirm the original is off or disconnected before reusing its identity. A shutdown request alone is insufficient.',
+      f==='reverse'?'Confirm '+m.source+' is offline or disconnected before restarting '+m.target+'. The DR server was the active writer.':
+      'Confirm the source is off or disconnected before reusing its identity. A shutdown request alone is insufficient.',
       10,{source:database?'Read-only':share?'Writes blocked':'Isolated',owner:'none'},
       (database||share||role)?fault('isolation','Old endpoint still writable',
         'An old client connection is still writable. The new endpoint cannot accept writes.','Drain the remaining sessions and verify isolation.'):refusal);
@@ -188,10 +189,10 @@ function normal(m) {
   if(windows||m.live)put('prepare','Prepare the restart','Review the boot entry, driver support, original installation and mapped data drives. Do not assign an identity until the original is isolated.',8,{target:'Restart prepared',prepared:true},
     fault('prepare','Boot preparation fails','The new boot entry is incomplete. Both machines remain isolated.','Repair the boot configuration or begin recovery.'));
   put('start',share?'Publish the shares':database?'Bring the database online':role?'Apply selected roles':
-    m.swap?'Restart and swap Windows':m.wave?'Start the database wave':'Start the replacement',m.start,32,
+    m.swap?'Restart and swap Windows':m.wave?'Start the database wave':f==='reverse'?'Start '+m.target:'Start the replacement',m.start,32,
     {target:share?'Shared · isolated':database?'Online · isolated':'Started · isolated'},fault('boot',share?'Share creation fails':database?'Database will not open':
-      role?'Role activation fails':'Replacement fails to boot',
-    'The replacement did not start correctly. Keep client access blocked and the original isolated.',
+      role?'Role activation fails':'Target fails to boot',
+    'The target did not start correctly. Keep client access blocked and the source isolated.',
     'Repair the target configuration and repeat startup, or start rollback.',{target:'Startup failed'}));
   if(m.manualPower)s[s.length-1].gate='Restart target';
   if(m.mediaBoot)s[s.length-1].gate='Boot from disk';
@@ -246,7 +247,7 @@ function rollback(r) {
   }
   if(t.writes){
     put('preserve','Preserve new writes',
-      'A client saved a new record only on the replacement. Disconnect writers and save the record separately. The operator must reconcile it before reopening access.',25,
+      'A client saved a new record only on the target. Disconnect writers and save the record separately. The operator must reconcile it before reopening access.',25,
       {preserved:true,target:'Writes preserved',owner:'none'},null,'Save test write');
   }
   if(f==='dc'){
@@ -258,7 +259,8 @@ function rollback(r) {
     put('restore','Return the roles','Transfer roles back to the original. Restore the saved time source, DHCP and DNS settings.',16,{source:'Owns roles',target:'Secondary DC',owner:'source'});
   } else {
     if(t.activated || t.owner==='target' || t.owner==='none'|| t.owner==='unknown'){
-      put('fence','Verify replacement isolation',
+      put('fence',f==='reverse'?'Isolate '+m.target:'Verify replacement isolation',
+        f==='reverse'?'Take '+m.target+' out of service and verify isolation. Preserve its data before allowing '+m.source+' to resume writes.':
         f==='sql'?'Take the replacement database offline and disable its jobs. Keep its files for recovery.':
         f==='folder'?'Block new client writes on FS02 and confirm isolation before returning any settings. Preserve the copied folders.':
         f==='share'?'Disable the new shares and check that the new server has released the old name and address. Retain its copied folders.':
@@ -272,6 +274,7 @@ function rollback(r) {
     }
     if(m.manual||t.retired||f==='monitor'||f==='reverse'){
       put('manual','Review the manual return',
+        f==='reverse'?'Check the last consistent point on '+m.source+' and review any writes on '+m.target+'. The operator must return service to DR.':
         f==='monitor'?'The original may be damaged or stale. Confirm it is safe to return and reconcile data from the active copy. A source returning online alone is insufficient.':
         f==='rolling'?'Rebuild the original hypervisor and recover guests from the independent backup. A rebuilt host cannot be restored by powering it on.':
         f==='role'||f==='restore'?'Restore the saved role or system configuration and verify the old endpoint separately. There is no general automatic undo for a configuration package.':
@@ -279,7 +282,7 @@ function rollback(r) {
         24,{source:'Return reviewed'},null,'Confirm manual recovery');
     }
     if(t.writes){
-      put('reconcile','Reconcile the saved write','With the replacement isolated, apply the saved record to the original and verify it there before reopening access. This is an operator step.',18,
+      put('reconcile','Reconcile the saved write','With the target isolated, apply the saved record to the source and verify it there before reopening access. This is an operator step.',18,
         {writes:false,reconciled:true},null,'Verify reconciliation');
     }
     if(t.activated){
@@ -287,7 +290,7 @@ function rollback(r) {
         f==='sql'?'Return the prior database alias and job schedule. Verify the replacement is still offline.':
         f==='folder'?'Reverse only the name and address changes recorded for this job. Verify that FS02 released them.':
         f==='share'?'Reverse the recorded address, alias and sharing changes in reverse order. Check the original permissions.':
-        'Restore the original adapter settings, client route and approved DNS records. Keep the replacement disconnected.',9);
+        'Restore the saved adapter settings, client route and approved DNS records. Keep the target workload disconnected.',9);
     }
     if(f==='folder'&&t.shared){
       put('unshare','Remove the new shares','Remove only the shares created on FS02 for this job. The files stay in their copied folders.',5,
@@ -297,7 +300,8 @@ function rollback(r) {
       put('power','Recover the old server manually','Undo cannot power the original back on. Check isolation and any missing changes before restarting FS01 and opening the shares.',36,
         {source:'Online · isolated'},null,'Confirm manual recovery');
     }
-    put('restore',f==='sql'?'Reopen the old database':f==='windows'?'Recover source services':'Restore the original',
+    put('restore',f==='sql'?'Reopen the old database':f==='windows'?'Recover source services':f==='reverse'?'Restart '+m.source:'Restore the original',
+      f==='reverse'?'Restore services on '+m.source+' and check client access to the DR copy. Keep '+m.target+' offline.':
       f==='windows'?'Verify the original server and restart only the services recorded by this attempt, in reverse stop order. Keep replication paused.':
       f==='sql'?'Recover the original database and re-enable the reviewed SQL jobs. The replacement database stays offline.':
       f==='agent'?'Verify the replacement is off. Bring the original back if necessary. Ask the agent to restore stopped services and pause replication.':
@@ -336,10 +340,10 @@ function create(id,scenario){
   if(m.family!=='monitor'){
     var decision=forward.find(function(p){return ['stop','off','freeze','roles','test','publish','isolate'].includes(p.id)||m.image&&p.id==='copy';});
     if(decision)decision.gate=m.family==='test'?'Start test':m.family==='rehearsal'?'Rehearse recovery':
-      m.family==='dc'?'Transfer roles':m.family==='folder'?'Approve failover':m.cold?'Approve shutdown':'Approve cutover';
+      m.family==='dc'?'Transfer roles':m.family==='folder'?'Approve failover':m.cold?'Approve shutdown':m.family==='reverse'?'Approve failback':'Approve cutover';
   }
   if(selected.id==='writes')forward.splice(forward.findIndex(function(p){return p.id==='verify';}),0,
-    step('write','Record a client write','A client added a record after the switch. It exists only on the replacement. Account for it before rollback.',6,{writes:true}));
+    step('write','Record a client write','A client added a record after the switch. It exists only on the target. Account for it before rollback.',6,{writes:true}));
   return {mode:m,scenario:selected.id,steps:forward,index:0,phase:'forward',status:'ready',elapsed:0,
     machine:{source:selected.id==='offline'||m.image?'Offline':m.production?'Power unconfirmed':m.family==='dc'?'Owns roles':m.family==='reverse'?'Serving from DR':'Serving clients',
       target:m.family==='monitor'?'Replica available':'Standby',owner:selected.id==='offline'||m.image?'none':m.production?'unknown':'source',

@@ -27,6 +27,10 @@ function exerciseModel(){
       const r=P.create(m.id,option.id);
       const mark=m.id+' / '+option.id;
       assert.equal(r.mode,m);assert.equal(r.scenario,option.id);
+      if(m.family==='reverse'){
+        assert(r.steps.find(p=>p.id==='isolate').text.includes(m.source),'Isolate DR first');
+        assert(r.steps.find(p=>p.id==='start').title.includes(m.target),'Start the recovered server');
+      }
       assert(!P.beginReturn(r),mark);
       const fresh=P.create(m.id,option.id);
       function drive(state){
@@ -98,6 +102,10 @@ function exerciseModel(){
           drive(before);
         }
         assert(P.beginReturn(r),mark);assert(!P.beginReturn(r),mark);
+        if(m.family==='reverse'){
+          assert(r.steps.find(p=>p.id==='fence').title.includes(m.target),'Isolate the recovered server');
+          assert(r.steps.find(p=>p.id==='restore').title.includes(m.source),'Restore DR');
+        }
         if(m.family==='dc')assert.equal(P.current(r).id,'promote');
         if(option.id==='writes')assert.equal(P.current(r).id,'preserve');
         drive(r);backs++;

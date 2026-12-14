@@ -126,7 +126,7 @@ function mount(){
     var m=run.mode,back=run.phase==='rollback';
     if(run.failed)return run.failed.label;
     if(run.status==='paused'||run.status==='returned'&&m.family==='rehearsal')return 'Services restored · job paused';
-    if(run.status==='returned')return m.family==='test'?'Test ended':'Original restored';
+    if(run.status==='returned')return m.family==='test'?'Test ended':m.family==='reverse'?'DR service restored':'Original restored';
     if(run.status==='complete'&&m.observe)return m.observe==='off'?'Standby unchanged':'Alert raised';
     if(run.status==='complete')return ({test:'Test running',monitor:'Failed over',reverse:'Failed back',dc:'Old DC retired',
       folder:'Failed over',lab:'Illustration complete'})[m.family]||'Cut over';
@@ -173,7 +173,7 @@ function mount(){
     if(!current){
       if(m.family==='rehearsal')note('Rehearsal complete','No takeover occurred',m.check,'ps-good');
       else if(run.status==='returned')note('Recovery complete',describe(),m.family==='test'?'Only test resources were removed. Production continued throughout the test.':
-        'The original is serving clients again.'+(run.machine.reconciled?' The new record was reconciled before return.':' The replacement is no longer serving the workload.'),'ps-good');
+        (m.family==='reverse'?m.source:'The original')+' is serving clients again.'+(run.machine.reconciled?' The new record was reconciled before return.':' The target is no longer serving the workload.'),'ps-good');
       else if(m.family==='test')note('Isolated test','Production stayed online',
         run.scenario==='cleanup'?'Choose End test to practice an interrupted cleanup. Production stays online.':
         m.sqlTest?'End the test to remove the temporary database. Log shipping continues.':
@@ -182,11 +182,12 @@ function mount(){
       else {
         note('Checks passed',describe(),m.check,'ps-good');
         var advice=run.scenario==='rollback'?'Start the return to practice a failed safety check and its recovery.':
-          run.machine.writes?'One new record exists only on the replacement. Review it before restoring access.':
+          run.machine.writes?'One new record exists only on the target. Review it before restoring access.':
+          m.family==='reverse'?'Clients now use '+m.target+'. Practice the operator checks to return service to '+m.source+'.':
           m.family==='dc'?'The original DC is demoted. A return requires manual rebuilding and promotion.':
           m.manual?'This method needs manual recovery. The walkthrough shows the operator steps.':
           'Try rollback to see how access returns to the original. New writes do not automatically follow.';
-        note('Next exercise','Return to the original',advice);
+        note('Next exercise',m.family==='reverse'?'Return to '+m.source:'Return to the original',advice);
       }
       return;
     }
@@ -257,7 +258,7 @@ function mount(){
       marked.scrollIntoView({block:'nearest'});
     }
     showNotes();
-    var rollbackLabel=m.family==='test'?'End test':t.retired?'Manual return':
+    var rollbackLabel=m.family==='test'?'End test':m.family==='reverse'?'Return to DR':t.retired?'Manual return':
         !t.activated&&t.owner!=='target'?'Recover source':m.family==='folder'?'Undo failover':m.manual?'Manual rollback':'Roll back';
     control('return',model.canReturn(run)&&!playing?rollbackLabel:'','back');
     control('step',!done&&!gate&&!playing&&!run.failed?'Next step':'','next');
