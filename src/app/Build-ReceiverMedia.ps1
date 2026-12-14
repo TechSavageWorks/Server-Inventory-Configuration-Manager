@@ -18,10 +18,17 @@ param(
     [Parameter(Mandatory = $true)][string]$ReceiverExe,
     # Driver folders separated by | (a character Windows paths cannot hold).
     [string]$DriverFolders = '',
+    # A virtio-win ISO the application downloaded for a KVM target with no
+    # driver folders (AGENTS.md rule 203). Opened read only; only the VirtIO
+    # storage and network packages whose catalog Windows verifies are added.
+    [string]$DriverIso = '',
     [ValidateSet('hyperv', 'scale', 'nutanix', 'proxmox', 'physical')][string]$Target = 'proxmox',
     [ValidateRange(1, 65535)][int]$Port = 8443,
     [string]$Disks = 'blank',
     [string]$AdkRoot = '',
+    # Failback media (AGENTS.md rule 215): the receiver identity the console
+    # made for this failback, copied to X:\Receiver and used by the receiver.
+    [string]$IdentityFile = '',
     [switch]$Plan
 )
 
@@ -49,6 +56,8 @@ function Find-AdkRoot([string]$Override) {
 
 function Test-SafeDisks([string]$Value) {
     if ($Value -eq 'blank') { return $true }
+    $id = '(gpt:[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}|mbr:[0-9A-F]{8})'
+    if ($Value -cmatch ('^match:' + $id + '(,' + $id + ')*$')) { return $true }
     return ($Value -match '^[0-9]{1,2}(,[0-9]{1,2})*$')
 }
 
@@ -60,13 +69,17 @@ $media = Join-Path $peRoot 'Media'
 $oscdimg = Join-Path $adk 'Deployment Tools\amd64\Oscdimg\oscdimg.exe'
 $etfsboot = Join-Path $adk 'Deployment Tools\amd64\Oscdimg\etfsboot.com'
 $efisys = Join-Path $adk 'Deployment Tools\amd64\Oscdimg\efisys_noprompt.bin'
+# Failback media asks for a key before it starts from the disc, so the
+# restart at the end of the failback starts the computer's own Windows.
+if ($IdentityFile) { $efisys = Join-Path $adk 'Deployment Tools\amd64\Oscdimg\efisys.bin' }
 $dism = Join-Path $adk 'Deployment Tools\amd64\DISM\dism.exe'
 if (-not (Test-Path -LiteralPath $dism)) { $dism = Join-Path $env:SystemRoot 'System32\dism.exe' }
 
 if (-not (Test-Path -LiteralPath $oscdimg)) { [void]$problems.Add("The Windows ADK Deployment Tools were not found under $adk. Install the Windows ADK (Deployment Tools).") }
 if (-not (Test-Path -LiteralPath $wim)) { [void]$problems.Add("The Windows PE add-on was not found under $peRoot. Install the Windows PE add-on for the ADK.") }
 if (-not (Test-Path -LiteralPath $ReceiverExe -PathType Leaf)) { [void]$problems.Add("The receiver program $ReceiverExe was not found.") }
-if (-not (Test-SafeDisks $Disks)) { [void]$problems.Add("Disks must be 'blank' or a list of disk numbers such as 1,2.") }
+if (-not (Test-SafeDisks $Disks)) { [void]$problems.Add("Disks must be 'blank', a list of disk numbers such as 1,2, or match: with disk identities.") }
+if ($IdentityFile -and -not (Test-Path -LiteralPath $IdentityFile -PathType Leaf)) { [void]$problems.Add("The failback identity file $IdentityFile was not found.") }
 if ([IO.Path]::GetExtension($OutputIso) -ne '.iso') { [void]$problems.Add('The output file must end in .iso.') }
 if (Test-Path -LiteralPath $OutputIso) { [void]$problems.Add("$OutputIso already exists; choose a new file name so nothing is overwritten.") }
 if ((Test-Path -LiteralPath $WorkFolder) -and @(Get-ChildItem -LiteralPath $WorkFolder -Force).Count -gt 0) { [void]$problems.Add("The work folder $WorkFolder is not empty; choose an empty or new folder.") }
@@ -74,7 +87,8 @@ foreach ($folder in $DriverFolder) {
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) { [void]$problems.Add("The driver folder $folder was not found.") }
     elseif (@(Get-ChildItem -LiteralPath $folder -Filter *.inf -Recurse -ErrorAction SilentlyContinue).Count -eq 0) { [void]$problems.Add("The driver folder $folder holds no .inf drivers.") }
 }
-if ($Target -in @('scale', 'nutanix', 'proxmox') -and $DriverFolder.Count -eq 0) {
+if ($DriverIso -and ($DriverIso -notmatch '(?i)\.iso$' -or -not (Test-Path -LiteralPath $DriverIso -PathType Leaf))) { [void]$problems.Add("The driver disc image $DriverIso was not found.") }
+if ($Target -in @('scale', 'nutanix', 'proxmox') -and $DriverFolder.Count -eq 0 -and -not $DriverIso) {
     Write-Step 'No driver folder was given. KVM targets usually need the VirtIO storage (viostor or vioscsi) and network (NetKVM) drivers, unless the VM uses SATA/IDE disks and an e1000 network adapter.'
 }
 if ($Target -eq 'physical' -and $DriverFolder.Count -eq 0) {
@@ -82,6 +96,7 @@ if ($Target -eq 'physical' -and $DriverFolder.Count -eq 0) {
 }
 
 $arguments = "--receiver --disks $Disks --port $Port"
+if ($IdentityFile) { $arguments += ' --identity-file X:\Receiver\failback-identity.json' }
 $summary = @{
     adk = $adk; winpe = $wim; oscdimg = $oscdimg; dism = $dism; output = $OutputIso; work = $WorkFolder
     drivers = @($DriverFolder); target = $Target; receiverArguments = $arguments; problems = @($problems)
@@ -96,6 +111,7 @@ if ($Plan -or $problems.Count -gt 0) {
 $mount = Join-Path $WorkFolder 'mount'
 $isoRoot = Join-Path $WorkFolder 'media'
 $mounted = $false
+$isoMounted = $false
 try {
     Write-Step 'Copying the Windows PE files.'
     New-Item -ItemType Directory -Path $mount -Force | Out-Null
@@ -117,11 +133,42 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "DISM could not add the drivers in $folder (exit $LASTEXITCODE)." }
     }
 
+    if ($DriverIso) {
+        Write-Step "Opening the VirtIO drivers in $DriverIso read only."
+        Mount-DiskImage -ImagePath $DriverIso -StorageType ISO -Access ReadOnly -ErrorAction Stop | Out-Null
+        $isoMounted = $true
+        $letter = ''
+        for ($i = 0; $i -lt 20 -and -not $letter; $i++) { $letter = [string](Get-DiskImage -ImagePath $DriverIso | Get-Volume).DriveLetter; if (-not $letter) { Start-Sleep -Milliseconds 500 } }
+        if (-not $letter) { throw "Windows gave the driver disc image $DriverIso no drive letter." }
+        $added = 0
+        foreach ($driver in @('viostor', 'vioscsi', 'NetKVM')) {
+            foreach ($tag in @('2k25', '2k22', '2k19', '2k16')) {
+                $folder = $letter + ':\' + $driver + '\' + $tag + '\amd64'
+                if (-not (Test-Path -LiteralPath $folder -PathType Container)) { continue }
+                $signed = $false
+                foreach ($cat in @(Get-ChildItem -LiteralPath $folder -Filter *.cat -ErrorAction SilentlyContinue)) {
+                    $sig = Get-AuthenticodeSignature -LiteralPath $cat.FullName
+                    if ([string]$sig.Status -eq 'Valid' -and $sig.SignerCertificate -and [string]$sig.SignerCertificate.Subject -match 'Microsoft Windows Hardware Compatibility Publisher|O=Microsoft Corporation|Red Hat, Inc') { $signed = $true }
+                }
+                if (-not $signed) { Write-Step "Not used, its signature is not one Windows trusts from a driver vendor: $folder"; continue }
+                Write-Step "Adding the $driver driver from $folder."
+                & $dism /English "/Image:$mount" /Add-Driver "/Driver:$folder" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "DISM could not add the drivers in $folder (exit $LASTEXITCODE)." }
+                $added++
+                break
+            }
+        }
+        Dismount-DiskImage -ImagePath $DriverIso -ErrorAction SilentlyContinue | Out-Null
+        $isoMounted = $false
+        if ($added -eq 0) { throw "No signed VirtIO storage or network driver was found in $DriverIso." }
+    }
+
     Write-Step 'Adding the receiver.'
     $receiverFolder = Join-Path $mount 'Receiver'
     New-Item -ItemType Directory -Path $receiverFolder -Force | Out-Null
     $exeName = [IO.Path]::GetFileName($ReceiverExe)
     Copy-Item -LiteralPath $ReceiverExe -Destination (Join-Path $receiverFolder $exeName) -Force
+    if ($IdentityFile) { Copy-Item -LiteralPath $IdentityFile -Destination (Join-Path $receiverFolder 'failback-identity.json') -Force }
     $exe = 'X:\Receiver\' + $exeName
     $startnet = @(
         '@echo off',
@@ -158,6 +205,7 @@ try {
     Write-Result @{ ok = $true; output = $OutputIso; sha256 = $hash; size = (Get-Item -LiteralPath $OutputIso).Length; target = $Target; receiverArguments = $arguments; drivers = @($DriverFolder) }
 }
 catch {
+    if ($isoMounted) { Dismount-DiskImage -ImagePath $DriverIso -ErrorAction SilentlyContinue | Out-Null }
     if ($mounted) {
         & $dism /English /Unmount-Image "/MountDir:$mount" /Discard | Out-Null
     }

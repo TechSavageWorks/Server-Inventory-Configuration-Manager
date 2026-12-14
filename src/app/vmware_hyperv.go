@@ -22,27 +22,49 @@ type vmHyperVAdapter struct {
 }
 
 type vmHyperVPlan struct {
-	Name               string            `json:"name"`
-	Generation         int               `json:"generation"`
-	CPUs               int               `json:"cpus"`
-	MemoryBytes        int64             `json:"memoryBytes"`
-	SecureBoot         bool              `json:"secureBoot"`
-	SecureBootTemplate string            `json:"secureBootTemplate,omitempty"`
-	TPM                bool              `json:"tpm"`
-	Path               string            `json:"path"`
-	Disks              []string          `json:"disks"`
-	Adapters           []vmHyperVAdapter `json:"adapters"`
-	Start              bool              `json:"start"`
-	Notes              string            `json:"notes,omitempty"`
+	Name        string `json:"name"`
+	Generation  int    `json:"generation"`
+	CPUs        int    `json:"cpus"`
+	MemoryBytes int64  `json:"memoryBytes"`
+	// DynamicMinBytes and DynamicMaxBytes are set when dynamic memory is
+	// on (MemoryBytes is then the startup memory).
+	DynamicMinBytes    int64    `json:"dynamicMinBytes,omitempty"`
+	DynamicMaxBytes    int64    `json:"dynamicMaxBytes,omitempty"`
+	SecureBoot         bool     `json:"secureBoot"`
+	SecureBootTemplate string   `json:"secureBootTemplate,omitempty"`
+	TPM                bool     `json:"tpm"`
+	Path               string   `json:"path"`
+	Disks              []string `json:"disks"`
+	// PassThrough are host disks (the LUNs of physical-mode RDMs left out
+	// of the copy) attached to the VM after its VHDX files (vmrdm.go).
+	PassThrough []vmHyperVPassThrough `json:"passThrough,omitempty"`
+	Adapters    []vmHyperVAdapter     `json:"adapters"`
+	Start       bool                  `json:"start"`
+	Notes       string                `json:"notes,omitempty"`
 	// ClusterRole adds the new VM to its failover cluster as a highly
 	// available role; ClusterResult is the script's report of that step.
-	ClusterRole   bool     `json:"clusterRole,omitempty"`
-	ClusterResult string   `json:"clusterResult,omitempty"`
-	Warnings      []string `json:"warnings"`
+	ClusterRole   bool   `json:"clusterRole,omitempty"`
+	ClusterResult string `json:"clusterResult,omitempty"`
+	// BIOSGUID and BIOSSerial give the new VM the old VM's SMBIOS identity
+	// (vmidentity.go); IdentityResults are the script's reports of them.
+	BIOSGUID        string   `json:"biosGuid,omitempty"`
+	BIOSSerial      string   `json:"biosSerial,omitempty"`
+	IdentityResults []string `json:"identityResults,omitempty"`
+	// TimeSyncOff turns Hyper-V's Time Synchronization integration service
+	// off for a domain controller (vmtimesync.go); TimeSyncWhy says how it
+	// was recognised and TimeSyncResults are the script's reports.
+	TimeSyncOff     bool     `json:"timeSyncOff,omitempty"`
+	TimeSyncWhy     string   `json:"timeSyncWhy,omitempty"`
+	TimeSyncResults []string `json:"timeSyncResults,omitempty"`
+	Warnings        []string `json:"warnings"`
 	// Remote writes the script's reports as pipeline output, so they come
 	// back through PowerShell remoting (Invoke-Command) to the admin
 	// computer; [Console]::Out on a remote host reaches nobody.
 	Remote bool `json:"remote,omitempty"`
+	// Checkpoint takes a checkpoint of the new VM just before its first
+	// start (tcheckpoint.go); CheckpointResult is the script's report.
+	Checkpoint       bool   `json:"checkpoint,omitempty"`
+	CheckpointResult string `json:"checkpointResult,omitempty"`
 }
 
 type vmHyperVOptions struct {
@@ -58,6 +80,24 @@ type vmHyperVOptions struct {
 	Start   bool
 	// ClusterRole makes the new VM highly available in this host's cluster.
 	ClusterRole bool
+	// KeepIdentity gives the new VM the old VM's BIOS UUID and serial
+	// number, so RMM, monitoring and remote access agents see the same
+	// machine. Only for a production VM made at cutover, never a test VM.
+	KeepIdentity bool
+	// KeepTimeSync leaves Hyper-V's Time Synchronization service on even
+	// for a domain controller.
+	KeepTimeSync bool
+	// LeavePhysicalRDM: the copies leave physical-mode RDMs out, so Disks
+	// match the other disks; PassThrough maps such an RDM's label to the
+	// host disk number of its LUN (vmrdm.go).
+	LeavePhysicalRDM bool
+	PassThrough      map[string]int
+	// Checkpoint takes a checkpoint before the VM's first start
+	// (tcheckpoint.go), only when Start is set.
+	Checkpoint bool
+	// Dynamic turns on dynamic memory with this range (movebatch_size.go);
+	// nil gives the VM a fixed amount.
+	Dynamic *vmDynamicMemory
 }
 
 // The script reports the cluster step on a line of its own, so a VM that was
@@ -77,10 +117,11 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 	if len(options.Disks) == 0 {
 		return nil, errors.New("there are no copied disks to attach")
 	}
-	if len(vm.Disks) > 0 && len(options.Disks) != len(vm.Disks) {
-		return nil, fmt.Errorf("the VM has %d disks but %d copies were given", len(vm.Disks), len(options.Disks))
+	copied := vmCopiedDisks(vm, options.LeavePhysicalRDM)
+	if len(vm.Disks) > 0 && len(options.Disks) != len(copied) {
+		return nil, fmt.Errorf("the VM has %d disks to copy but %d copies were given", len(copied), len(options.Disks))
 	}
-	plan := &vmHyperVPlan{Name: vm.Name, Generation: 1, CPUs: vm.CPUs, Path: options.Folder, Start: options.Start, ClusterRole: options.ClusterRole}
+	plan := &vmHyperVPlan{Name: vm.Name, Generation: 1, CPUs: vm.CPUs, Path: options.Folder, Start: options.Start, ClusterRole: options.ClusterRole, Checkpoint: options.Checkpoint && options.Start}
 	if strings.EqualFold(vm.Firmware, "efi") {
 		plan.Generation = 2
 		plan.SecureBoot = vm.SecureBoot
@@ -106,10 +147,13 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 	}
 	memoryMB += memoryMB % 2 // Hyper-V needs a multiple of 2 MB
 	plan.MemoryBytes = memoryMB << 20
+	if d := options.Dynamic; d != nil && d.MinMB > 0 && d.MaxMB >= memoryMB && d.MinMB <= memoryMB {
+		plan.DynamicMinBytes, plan.DynamicMaxBytes = d.MinMB<<20, d.MaxMB<<20
+	}
 
 	// The boot disk goes first: the VMware boot candidate, else disk order.
 	disks := append([]string(nil), options.Disks...)
-	for index, disk := range vm.Disks {
+	for index, disk := range copied {
 		if disk.BootCandidate && index > 0 && index < len(disks) {
 			boot := disks[index]
 			copy(disks[1:index+1], disks[:index])
@@ -137,13 +181,34 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 	}
 	for _, nic := range vm.NICs {
 		adapter := vmHyperVAdapter{Label: nic.Label, Switch: options.Switches[nic.Network], VLAN: vlans[nic.Network]}
-		if adapter.Switch == "" {
+		if nic.NotConnecting {
+			if adapter.Switch != "" {
+				plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s (%s) is set not to connect in VMware, so it is added disconnected; connect it to %s on Hyper-V if it is needed.", nic.Label, nic.Network, adapter.Switch))
+			}
+			adapter.Switch = ""
+		} else if adapter.Switch == "" {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s (%s) has no Hyper-V switch chosen; it is added disconnected.", nic.Label, nic.Network))
 		}
 		if options.KeepMAC && vmMACPattern.MatchString(nic.MAC) {
 			adapter.MAC = strings.ToUpper(strings.NewReplacer(":", "", "-", "").Replace(nic.MAC))
 		}
 		plan.Adapters = append(plan.Adapters, adapter)
+	}
+	if dc, why := rbDomainController(vm); dc && !options.KeepTimeSync {
+		plan.TimeSyncOff, plan.TimeSyncWhy = true, why
+	}
+	if options.KeepIdentity {
+		// Only a whole identity is kept (vmIdentityFitWhy): never a UUID
+		// alone and never a shortened serial number.
+		if why := vmIdentityFitWhy(vm); why != "" {
+			plan.Warnings = append(plan.Warnings, vmUpperFirst(why)+". The new VM gets its own BIOS UUID and serial number; RMM, monitoring and backup agents may list it as a new machine.")
+		} else {
+			plan.BIOSGUID = vmIdentityGUIDFor(vm)
+			plan.BIOSSerial = vmCleanBIOSSerial(vm.BIOSSerial)
+		}
+	}
+	if err := vmRDMPlan(plan, vm, options); err != nil {
+		return nil, err
 	}
 	return plan, nil
 }
@@ -201,6 +266,10 @@ func vmPSQuote(value string) string {
 	return b.String()
 }
 
+// vmGuestServiceInterfaceID is the Hyper-V Guest Service Interface
+// integration service, the one integration service Hyper-V leaves off.
+const vmGuestServiceInterfaceID = "6C09BB55-D683-4DA0-8931-C9BF705F6480"
+
 // Script returns the PowerShell that creates the VM.
 func (p *vmHyperVPlan) Script() string {
 	var s strings.Builder
@@ -215,6 +284,7 @@ func (p *vmHyperVPlan) Script() string {
 	}
 	line("$disks = @(%s)", strings.Join(disks, ", "))
 	line("foreach ($disk in $disks) { if (-not (Test-Path -LiteralPath $disk -PathType Leaf)) { throw ('The copied disk ' + $disk + ' is missing.') } }")
+	s.WriteString(p.passThroughCheckScript())
 	if p.Path != "" {
 		line("$vm = Hyper-V\\New-VM -Name $name -Generation %d -MemoryStartupBytes %d -Path %s -NoVHD", p.Generation, p.MemoryBytes, vmPSQuote(p.Path))
 	} else {
@@ -222,7 +292,11 @@ func (p *vmHyperVPlan) Script() string {
 	}
 	line("try {")
 	line("  Hyper-V\\Set-VMProcessor -VM $vm -Count %d", p.CPUs)
-	line("  Hyper-V\\Set-VMMemory -VM $vm -DynamicMemoryEnabled $false")
+	if p.DynamicMinBytes > 0 {
+		line("  Hyper-V\\Set-VMMemory -VM $vm -DynamicMemoryEnabled $true -MinimumBytes %d -StartupBytes %d -MaximumBytes %d", p.DynamicMinBytes, p.MemoryBytes, p.DynamicMaxBytes)
+	} else {
+		line("  Hyper-V\\Set-VMMemory -VM $vm -DynamicMemoryEnabled $false")
+	}
 	line("  Hyper-V\\Get-VMNetworkAdapter -VM $vm | Hyper-V\\Remove-VMNetworkAdapter")
 	if p.Generation == 1 {
 		line("  Hyper-V\\Add-VMHardDiskDrive -VM $vm -ControllerType IDE -ControllerNumber 0 -ControllerLocation 0 -Path $disks[0]")
@@ -242,6 +316,7 @@ func (p *vmHyperVPlan) Script() string {
 			line("  Hyper-V\\Enable-VMTPM -VM $vm")
 		}
 	}
+	s.WriteString(p.passThroughAddScript())
 	for index, adapter := range p.Adapters {
 		name := fmt.Sprintf("Network Adapter %d", index+1)
 		if adapter.Switch != "" {
@@ -261,6 +336,11 @@ func (p *vmHyperVPlan) Script() string {
 		notes = "Moved from VMware by Server Inventory and Migration Manager."
 	}
 	line("  Hyper-V\\Set-VM -VM $vm -Notes %s", vmPSQuote(notes))
+	// Guest Service Interface is off by default on Hyper-V; it lets
+	// Copy-VMFile and the console's file transfer reach the guest. Found by
+	// its ID (names are localized); a host that refuses leaves it off
+	// without failing the move.
+	line("  try { Hyper-V\\Get-VMIntegrationService -VM $vm | Where-Object { [string]$_.Id -like '*%s*' -and -not $_.Enabled } | Hyper-V\\Enable-VMIntegrationService } catch { }", vmGuestServiceInterfaceID)
 	line("} catch {")
 	line("  $problem = $_")
 	line("  # The new VM is left in place, without its disks deleted, so the cause can be checked.")
@@ -270,10 +350,15 @@ func (p *vmHyperVPlan) Script() string {
 	if p.Remote {
 		report, final = "Write-Output (%s)", "Write-Output $vm.Id.ToString()"
 	}
+	s.WriteString(p.identityScript(report))
+	s.WriteString(p.timeSyncScript(report))
 	if p.ClusterRole {
 		line("try { Import-Module FailoverClusters; Add-ClusterVirtualMachineRole -VMName $name -ErrorAction Stop | Out-Null; "+report+" } catch { "+report+" }", "'"+vmClusterRoleAdded+"'", "'"+vmClusterRoleFailed+" ' + $_.Exception.Message")
 	}
 	if p.Start {
+		if p.Checkpoint {
+			s.WriteString(tcCheckpointScript(report))
+		}
 		line("Hyper-V\\Start-VM -VM $vm")
 	}
 	line(final)

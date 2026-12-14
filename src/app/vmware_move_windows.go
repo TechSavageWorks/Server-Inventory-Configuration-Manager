@@ -60,9 +60,7 @@ func vmCreateHyperVVM(plan *vmHyperVPlan) (string, error) {
 	}
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, vmClusterRoleAdded) || strings.HasPrefix(line, vmClusterRoleFailed) {
-			plan.ClusterResult = line
-		}
+		plan.noteReport(line)
 	}
 	id := strings.TrimSpace(out[strings.LastIndexAny(out, "\r\n")+1:])
 	if !vmHyperVIDPattern.MatchString(id) {
@@ -92,7 +90,13 @@ func (a *application) handleVMwareMove(response http.ResponseWriter, request *ht
 		// KeepSourceName leaves the old VM's name and note unchanged
 		// (otherwise it is renamed MIGRATED - DO NOT POWER ON).
 		KeepSourceName bool `json:"keepSourceName"`
-		FixUp          bool `json:"fixUp"`
+		// NewIdentity lets Hyper-V choose the new VM's BIOS UUID and serial
+		// number instead of keeping the old VM's (vmidentity.go).
+		NewIdentity bool `json:"newIdentity"`
+		// KeepTimeSync leaves Hyper-V's Time Synchronization service on
+		// for a new VM that is a domain controller.
+		KeepTimeSync bool `json:"keepTimeSync"`
+		FixUp        bool `json:"fixUp"`
 		// EjectMedia: see vmReplicaOptions.EjectMedia.
 		EjectMedia bool `json:"ejectMedia"`
 	}
@@ -118,12 +122,19 @@ func (a *application) handleVMwareMove(response http.ResponseWriter, request *ht
 	// A Hyper-V VM is copied through checkpoints on its host, with this
 	// computer's account; a VMware VM needs the live vSphere session.
 	hyperVSource := target != nil && target.Source == vmSourceHyperV && strings.EqualFold(inventory.ServerType, hypervServerType)
-	if inventory == nil || (!hyperVSource && (password == "" || !strings.EqualFold(inventory.Server, server))) {
-		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Read the inventory from vCenter or ESXi (or a Hyper-V host) in this session first. A saved inventory cannot copy disks."})
+	// A Proxmox VE or KVM VM is copied over SSH with the account Discovery
+	// holds for its host (kvmsource.go).
+	kvmSource := target != nil && kvmPlatformSource(target.Source) && a.kvm.Get(inventory.Server) != nil
+	if target != nil && kvmPlatformSource(target.Source) && !kvmAgentlessVM(*target) {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": target.Name + " is on HyperCore read without an export share: read the cluster again in Discovery with Export share filled in, or move it with the agent inside the VM (Replicate servers)."})
+		return
+	}
+	if inventory == nil || (!hyperVSource && !kvmSource && (password == "" || !strings.EqualFold(inventory.Server, server))) {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Sign in to vCenter, ESXi or a Hyper-V host in Discovery first. A saved read opened from a folder cannot copy disks."})
 		return
 	}
 	if target == nil {
-		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "That VM is not in the inventory. Read the inventory again."})
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "That VM was not found when its server was last read. Read the server again in Discovery, then try again."})
 		return
 	}
 	if !strings.EqualFold(strings.TrimSpace(input.Confirm), target.Name) {
@@ -198,7 +209,7 @@ func (a *application) handleVMwareMove(response http.ResponseWriter, request *ht
 			}
 		}
 		records := filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(server)), "Move")
-		progress, prefix := a.moveProgress(vm, copyFolder)
+		progress, prefix := a.moveProgress(ctx, vm, copyFolder)
 		connect := vmConnectOptions{Server: server, User: user, Password: password, Thumbprint: thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion}
 		result, err := a.runMoveRound(ctx, inventory, vm, connect,
 			vmMoveRequest{VMID: vm.ID, Name: vm.Name, Datacenter: vm.Datacenter, CopyFolder: copyFolder, Quiesce: input.Quiesce, Cutover: input.Action == "cutover", EjectMedia: input.EjectMedia, RecordFolder: records, Progress: progress, Stage: a.moveStage}, log)
@@ -206,7 +217,7 @@ func (a *application) handleVMwareMove(response http.ResponseWriter, request *ht
 		password = ""
 		if err == nil && input.Action == "cutover" {
 			var hyperV *vmHyperVPlan
-			hyperV, err = vmHyperVPlanFor(vm, networks, vmHyperVOptions{Folder: vmFolder, Disks: result.Disks, Switches: switches, KeepMAC: input.KeepMAC, Start: input.Start, ClusterRole: input.Cluster})
+			hyperV, err = vmHyperVPlanFor(vm, networks, vmHyperVOptions{Folder: vmFolder, Disks: result.Disks, Switches: switches, KeepMAC: input.KeepMAC, Start: input.Start, ClusterRole: input.Cluster, KeepIdentity: !input.NewIdentity, KeepTimeSync: input.KeepTimeSync, Checkpoint: a.checkpointNewVMs()})
 			if err == nil {
 				result.HyperV = hyperV
 				for _, warning := range hyperV.Warnings {
@@ -219,7 +230,7 @@ func (a *application) handleVMwareMove(response http.ResponseWriter, request *ht
 			if err != nil {
 				err = errors.New("the disks are copied and the source VM is shut down, but the Hyper-V VM was not created: " + err.Error() + ". Start the source VM again to go back, or fix the cause and cut over again")
 			} else {
-				result.Notes = a.afterCutover(context.Background(), vm, result.HyperVID, "", input.Start, input.DisconnectSource, input.KeepSourceName, input.FixUp, connect, records, "", log)
+				result.Notes = append(append(hyperV.CreationNotes(result.HyperVID, records), a.recordFirstStartCheckpoint(hyperV, result.HyperVID, "")...), a.afterCutover(context.Background(), vm, result.HyperVID, "", input.Start, input.DisconnectSource, input.KeepSourceName, input.FixUp, connect, records, "", log)...)
 			}
 		}
 		connect.Password = ""

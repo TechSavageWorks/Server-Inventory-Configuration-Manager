@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -30,21 +31,12 @@ const (
 )
 
 type vmwareRuntime struct {
-	action          string
-	status          string
-	message         string
-	server          string
-	account         string
-	password        string
-	thumbprint      string
-	certificate     *vmCertificateError
-	inventory       *vmInventory
-	inventorySerial uint64
-	outputFolder    string
-	reportPath      string
-	runbookPath     string
-	planCSVPath     string
-	plan            *vmPlan
+	action  string
+	status  string
+	message string
+	// vmConnFields holds the Discovery connection being reviewed and
+	// the one of the other kind waiting beside it (rule 91, vmconn.go).
+	vmConnFields
 	guestResult     json.RawMessage
 	guestSerial     uint64
 	guestMessage    string
@@ -74,12 +66,15 @@ type vmwareRuntime struct {
 }
 
 type vmwareStateResponse struct {
-	Running         bool                `json:"running"`
-	Action          string              `json:"action"`
-	Status          string              `json:"status"`
-	Message         string              `json:"message"`
-	Server          string              `json:"server"`
-	Account         string              `json:"account"`
+	Running bool   `json:"running"`
+	Action  string `json:"action"`
+	Status  string `json:"status"`
+	Message string `json:"message"`
+	Server  string `json:"server"`
+	Account string `json:"account"`
+	// Connections are the open Discovery connections, the one shown
+	// first (rule 91; no password).
+	Connections     []vmConnectionState `json:"connections"`
 	Certificate     *vmCertificateError `json:"certificate"`
 	Summary         *vmInventorySummary `json:"summary"`
 	InventorySerial uint64              `json:"inventorySerial"`
@@ -100,6 +95,11 @@ type vmwareStateResponse struct {
 	// and Fixups each VM's latest automatic fix-up.
 	GuestAuto guestAutoState   `json:"guestAuto"`
 	Fixups    []guestFixStatus `json:"fixups"`
+	// RoleChecks is each cut-over SQL Server or domain controller's latest
+	// role checks (rolecut.go), without the raw facts.
+	RoleChecks []rcStatus `json:"roleChecks"`
+	// LinuxFix is the Linux guest fix-up over SSH (user names only).
+	LinuxFix lxStateResponse `json:"linuxFix"`
 	// Preflight is the optional domain controller and SQL Server checks
 	// (user name only, never the password).
 	Preflight *preflightStateResponse `json:"preflight"`
@@ -112,13 +112,20 @@ type vmwareStateResponse struct {
 	PrepareError  string               `json:"prepareError"`
 	PrepareBatch  []vmPrepareBatchItem `json:"prepareBatch"`
 	CanPrepare    bool                 `json:"canPrepare"`
-	HyperVHere    bool                 `json:"hyperVHere"`
-	Move          *vmMoveResult        `json:"move"`
-	MoveSerial    uint64               `json:"moveSerial"`
-	MoveError     string               `json:"moveError"`
-	MoveStatus    *vmMoveStatus        `json:"moveStatus"`
-	MoveCopyRoot  string               `json:"moveCopyRoot"`
-	HostStorage   *vmHostStorage       `json:"hostStorage"`
+	CanCopy       bool                 `json:"canCopy"`
+	// LastServer and LastUser are the server Discovery read last and its
+	// user name (kept across restarts, never a password); Remember is the
+	// remembered sign-ins as the page may see them (servers and users).
+	LastServer   string         `json:"lastServer"`
+	LastUser     string         `json:"lastUser"`
+	Remember     vcRememberView `json:"remember"`
+	HyperVHere   bool           `json:"hyperVHere"`
+	Move         *vmMoveResult  `json:"move"`
+	MoveSerial   uint64         `json:"moveSerial"`
+	MoveError    string         `json:"moveError"`
+	MoveStatus   *vmMoveStatus  `json:"moveStatus"`
+	MoveCopyRoot string         `json:"moveCopyRoot"`
+	HostStorage  *vmHostStorage `json:"hostStorage"`
 	// HVRemote is the remote Hyper-V host or cluster Move VMs is connected
 	// to from this computer (never its password).
 	HVRemote *hvRemoteStateResponse `json:"hvRemote"`
@@ -175,7 +182,7 @@ func (a *application) vmwareBusyTextLocked() string {
 // computer, so it runs beside collections, restores, file migrations,
 // conversions and migration plan copies.
 func vmDiscoveryRead(action string) bool {
-	return action == "connect" || action == "hyperv" || action == "open"
+	return action == "connect" || action == "hyperv" || action == "open" || action == "kvmread"
 }
 
 // vmPlanSaveRefusalLocked says why the migration plan (network map, waves,
@@ -225,14 +232,22 @@ func vmPluralText(n int, word string) string {
 }
 
 // vmSessionSwitchRefusalLocked says why a Discovery step may not replace
-// the vSphere or Hyper-V session now, or "". While a migration plan copies,
-// its rounds use the open inventory and the vSphere sign-in, so only a read
-// of the same server (which refreshes them) may run. Caller holds a.mu.
-func (a *application) vmSessionSwitchRefusalLocked(what string) string {
-	if a.plans.copying == nil {
+// or close server's connection now, or "". Every connection has its own
+// tab (rule 102), so reading or opening another server never touches the
+// session a migration plan copies with; only closing that server's tab, or
+// opening a saved inventory over it, waits until the copy round ends.
+// Caller holds a.mu.
+func (a *application) vmSessionSwitchRefusalLocked(what, server string) string {
+	claim := a.plans.copying
+	if claim == nil || server == "" {
 		return ""
 	}
-	return vmPlanCopyText(a.plans.copying) + " and uses the session open here. " + what + " would replace that session, so it is available again when this copy round ends (Migration plans shows its progress). You can still read " + vmNonEmpty(a.vmware.server, "the same server") + " again to refresh it, and use This server."
+	for _, s := range claim.Servers {
+		if strings.EqualFold(s, server) {
+			return vmPlanCopyText(claim) + " and uses the session to " + s + ". " + what + " would end that session, so it is available again when this copy round ends (Migration plans shows its progress). Every other tab, and reading or opening any other server, stays available."
+		}
+	}
+	return ""
 }
 
 // planCopyRefusalLocked says why a migration plan sweep cannot start now,
@@ -276,12 +291,19 @@ func (a *application) vmwareSnapshotLocked() vmwareStateResponse {
 	if status == "" {
 		status = "idle"
 	}
+	connections := a.vmware.connections()
+	for i := range connections {
+		// A KVM platform's account lives in a.kvm, not in the connection.
+		if kvmSourceOfServerType(connections[i].ServerType) != "" && a.kvm.Get(connections[i].Server) != nil {
+			connections[i].SignedIn = true
+		}
+	}
 	response := vmwareStateResponse{
 		Running: a.vmware.action != "", Action: a.vmware.action, Status: status, Message: a.vmware.message,
-		Server: a.vmware.server, Account: a.vmware.account, Certificate: a.vmware.certificate,
+		Server: a.vmware.server, Account: a.vmware.account, Connections: connections, Certificate: a.vmware.certificate,
 		InventorySerial: a.vmware.inventorySerial, OutputFolder: a.vmware.outputFolder, ReportPath: a.vmware.reportPath,
 		RunbookPath: a.vmware.runbookPath, RunbookDocxPath: vmRunbookDocxFor(a.vmware.runbookPath), DiscoveryPath: vmDiscoveryReportFor(a.vmware.reportPath), ReportDocxPath: vmReportBeside(a.vmware.reportPath, vmReportDocx), ReportPDFPath: vmReportBeside(a.vmware.reportPath, vmReportPDF), PlanCSVPath: a.vmware.planCSVPath,
-		GuestSerial: a.vmware.guestSerial, GuestMessage: a.vmware.guestMessage, GuestError: a.vmware.guestError, GuestWorkPath: a.guestWorkPath(), GuestTarget: a.guestTargetStateLocked(), GuestAuto: a.guestAutoStateLocked(), Fixups: a.fixups.List(), Preflight: a.preflightStateLocked(), Rollback: a.rbStateLocked(),
+		GuestSerial: a.vmware.guestSerial, GuestMessage: a.vmware.guestMessage, GuestError: a.vmware.guestError, GuestWorkPath: a.guestWorkPath(), GuestTarget: a.guestTargetStateLocked(), GuestAuto: a.guestAutoStateLocked(), Fixups: a.fixups.List(), RoleChecks: a.roleChecks.List(), LinuxFix: a.lxStateLocked(), Preflight: a.preflightStateLocked(), Rollback: a.rbStateLocked(),
 		CompareSerial: a.vmware.compareSerial, CompareError: a.vmware.compareError,
 		Prepare: a.vmware.prepare, PrepareSerial: a.vmware.prepareSerial, PrepareError: a.vmware.prepareError, PrepareBatch: append([]vmPrepareBatchItem{}, a.vmware.prepareBatch...),
 		Move: a.vmware.move, MoveSerial: a.vmware.moveSerial, MoveError: a.vmware.moveError, MoveStatus: a.vmware.moveStatus, MoveCopyRoot: a.vmwareCopyRootLocked(),
@@ -292,12 +314,15 @@ func (a *application) vmwareSnapshotLocked() vmwareStateResponse {
 		HVBuild:         a.hvBuildStateLocked(),
 		Transfers:       []vmTransfer{},
 		CanPrepare:      a.vmware.inventory != nil && a.vmware.password != "" && strings.EqualFold(a.vmware.inventory.Server, a.vmware.server),
+		CanCopy:         a.liveSourceLocked(),
 		CancelRequested: a.vmware.cancelRequested && a.vmware.action != "",
 		PlanCopy:        a.plans.copying,
 		Target:          a.vmTargetStateLocked(),
 		Logs:            append([]logEntry{}, a.vmware.logs...),
 		StartedAtUnixMs: millis(a.vmware.startedAt), EndedAtUnixMs: millis(a.vmware.endedAt),
 	}
+	response.LastServer, response.LastUser = a.discoveryLastServer()
+	response.Remember = a.vcRememberStore().View()
 	if a.transfers != nil {
 		// The board has its own lock; it never takes a.mu.
 		response.Transfers = a.transfers.List()
@@ -311,7 +336,7 @@ func (a *application) vmwareSnapshotLocked() vmwareStateResponse {
 
 // Caller holds a.mu.
 func (a *application) appendVMwareLogLocked(text string) {
-	text = strings.TrimRight(text, "\r\n")
+	text = vmLogLocalStamp(strings.TrimRight(text, "\r\n"))
 	if text == "" {
 		return
 	}
@@ -341,18 +366,28 @@ func (a *application) vmLogFiles() *vmLogFiles {
 
 // vmwareLogFor writes a line to the VMware log and to one VM's own log.
 func (a *application) vmwareLogFor(vm, format string, values ...any) {
-	line := time.Now().Format("2006-01-02 15:04:05") + " " + fmt.Sprintf(format, values...)
+	msg := fmt.Sprintf(format, values...)
+	line := uiLogStamp(time.Now()) + " " + msg
 	a.mu.Lock()
 	a.appendVMwareLogLocked(line)
 	logs := a.vmLogFilesLocked()
+	svcLog := a.serviceLog
 	a.mu.Unlock()
 	logs.Write(vm, line)
+	if svcLog != nil {
+		svcLog(msg)
+	}
 }
 
 func (a *application) vmwareLog(format string, values ...any) {
+	msg := fmt.Sprintf(format, values...)
 	a.mu.Lock()
-	a.appendVMwareLogLocked(time.Now().Format("2006-01-02 15:04:05") + " " + fmt.Sprintf(format, values...))
+	a.appendVMwareLogLocked(uiLogStamp(time.Now()) + " " + msg)
+	svcLog := a.serviceLog
 	a.mu.Unlock()
+	if svcLog != nil {
+		svcLog(msg)
+	}
 }
 
 // startVMwareAction claims the VMware tab for one action. Caller must not
@@ -380,7 +415,7 @@ func (a *application) startVMwareActionWith(action string, check func() string) 
 		refusal = "A file migration step is running. Wait for it to finish first."
 	case a.vmware.action != "":
 		refusal = "Another VMware step is running (" + vmActionName(a.vmware.action) + "). Wait for it to finish first."
-	case a.plans.copying != nil && !readOnly && !a.vmGuestBesidePlanLocked(action):
+	case a.plans.copying != nil && !readOnly && !a.vmGuestBesidePlanLocked(action) && !(action == "hvconnect" && a.hvRemote.info == nil):
 		refusal = vmPlanCopyText(a.plans.copying) + ". This step can run when that copy round ends (Migration plans shows its progress)."
 	case !read && a.convertBusyLocked():
 		refusal = "A disk conversion is running. Wait for it to finish first."
@@ -406,12 +441,12 @@ func (a *application) startVMwareActionWith(action string, check func() string) 
 // vmActionName names a running VMware step for people.
 func vmActionName(action string) string {
 	names := map[string]string{
-		"connect": "reading vCenter or ESXi", "hyperv": "reading a Hyper-V host", "open": "opening a saved inventory",
+		"connect": "reading vCenter or ESXi", "hyperv": "reading a Hyper-V host", "kvmread": "reading a Proxmox, KVM, Nutanix or HyperCore source", "open": "opening a saved inventory",
 		"export": "writing the runbook", "compare": "comparing packages", "prepare": "Prepare on VMware",
 		"move": "Move VMs", "hvmove": "Move VMs to another Hyper-V host", "hvconnect": "connecting to a Hyper-V host",
 		"send": "sending disks", "target-connect": "connecting to the target platform", "media": "building receiver media",
 		"upload": "uploading receiver media", "target-create": "creating the target VM", "hvbuild": "Build Hyper-V hosts",
-		"guest-load": "loading a guest recording",
+		"guest-load": "loading a guest recording", "tidy": "moving earlier output into the output folder",
 	}
 	if name, ok := names[action]; ok {
 		return name
@@ -489,11 +524,16 @@ func (a *application) vmwareOutputRoot() string {
 // (vmDiscoveryFolder): the folder already open for that server, else
 // <output folder>\<prefix>_<server>.
 func (a *application) vmwareDiscoveryFolderLocked(root, prefix, server string) string {
-	current := ""
+	current, folder := "", a.vmware.outputFolder
 	if a.vmware.inventory != nil {
 		current = a.vmware.inventory.Server
 	}
-	return vmDiscoveryFolder(root, prefix+"_"+safeName(server), server, current, a.vmware.outputFolder)
+	for _, w := range a.vmware.waiting() {
+		if w.inventory != nil && strings.EqualFold(w.inventory.Server, server) {
+			current, folder = w.inventory.Server, w.outputFolder
+		}
+	}
+	return vmDiscoveryFolder(root, prefix+"_"+safeName(server), server, current, folder)
 }
 
 // writeDiscoveryOutputs writes an inventory's reports into its one folder,
@@ -547,6 +587,7 @@ func (a *application) handleOutputRoot(response http.ResponseWriter, request *ht
 		return
 	}
 	a.mu.Lock()
+	previous := a.defaultOutputRoot
 	a.defaultOutputRoot = folder
 	saved := true
 	if a.collectionPreferences != nil {
@@ -556,6 +597,9 @@ func (a *application) handleOutputRoot(response http.ResponseWriter, request *ht
 	}
 	a.mu.Unlock()
 	a.saveApplicationSettings(folder)
+	if !outputTidySame(previous, folder) {
+		a.noteOutputMovedFrom(previous)
+	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "outputRoot": folder, "saved": saved})
 }
 
@@ -623,19 +667,27 @@ func (a *application) handleVMwareConnect(response http.ResponseWriter, request 
 			return
 		}
 	}
+	// An empty password field uses the session's password, else the
+	// remembered sign-in of the same user; an empty thumbprint uses the one
+	// the operator trusted for this server earlier.
+	rememberedUser, rememberedPassword, rememberedThumbprint, _ := a.vcRememberStore().Get(endpoint.Host)
+	trusted := a.discoveryLastStore().Trusted(endpoint.Host)
 	a.mu.Lock()
-	password := input.Password
-	input.Password = ""
-	if password == "" && strings.EqualFold(a.vmware.server, endpoint.Host) && strings.EqualFold(a.vmware.account, user) {
-		password = a.vmware.password
-	}
-	if thumbprint == "" && strings.EqualFold(a.vmware.server, endpoint.Host) {
-		thumbprint = a.vmware.thumbprint
+	sessionUser, sessionPassword, sessionThumbprint := "", "", ""
+	if session, ok := a.vmware.vsphereConnFor(endpoint.Host); ok {
+		sessionUser, sessionPassword, sessionThumbprint = session.account, session.password, session.thumbprint
 	}
 	a.mu.Unlock()
+	fromRemembered := input.Password == "" && !(sessionPassword != "" && strings.EqualFold(sessionUser, user))
+	password := discoveryPassword(input.Password, user, sessionUser, sessionPassword, rememberedUser, rememberedPassword)
+	input.Password, rememberedPassword = "", ""
+	thumbprint = discoveryThumbprint(thumbprint, sessionThumbprint, trusted, rememberedThumbprint)
 	if password == "" {
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Type the password for " + user + "."})
 		return
+	}
+	if fromRemembered {
+		a.vmwareLog("Using the remembered sign-in of %s for %s.", user, endpoint.Host)
 	}
 	if input.Remember {
 		if err := a.vcRememberStore().SetEnabled(true); err != nil {
@@ -654,19 +706,26 @@ func (a *application) handleVMwareConnect(response http.ResponseWriter, request 
 // the background. auto is a sign-in from a remembered password: one the
 // server refuses is forgotten at once.
 func (a *application) startVMwareConnect(endpoint *url.URL, user, password, thumbprint string, auto bool) (int, string) {
-	// Reading the server already open refreshes its session; reading
-	// another one replaces it, which waits while a migration plan copies.
+	// Reading a server already open refreshes its session; another one
+	// opens in a tab of its own and every connection open stays open, so a
+	// migration plan keeps the session it copies with (rule 102).
 	if status, message := a.startVMwareActionWith("connect", func() string {
-		if strings.EqualFold(a.vmware.server, endpoint.Host) && (a.vmware.inventory == nil || !strings.EqualFold(a.vmware.inventory.ServerType, hypervServerType)) {
-			return ""
-		}
-		return a.vmSessionSwitchRefusalLocked("Reading " + endpoint.Host)
+		return a.vmware.roomFor(endpoint.Host, vmConnKindVSphere)
 	}); status != 0 {
 		return status, message
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.mu.Lock()
-	same := strings.EqualFold(a.vmware.server, endpoint.Host)
+	// A sign-in the application makes by itself while the operator reviews
+	// another connection reads into a waiting tab and leaves the page as it
+	// is. Otherwise the server's tab is shown: its open tab comes forward,
+	// or a new tab opens and the one shown waits beside it.
+	active := a.vmware.activeConn()
+	intoWaiting := auto && !active.empty() && !vmConnMatches(active, endpoint.Host, vmConnKindVSphere)
+	if !intoWaiting {
+		a.vmware.bringForward(endpoint.Host, vmConnKindVSphere)
+	}
+	same := intoWaiting || strings.EqualFold(a.vmware.server, endpoint.Host)
 	if !same {
 		a.vmware.inventory, a.vmware.plan, a.vmware.reportPath, a.vmware.outputFolder, a.vmware.runbookPath, a.vmware.planCSVPath = nil, nil, "", "", "", ""
 		a.vmware.thumbprint = ""
@@ -679,9 +738,9 @@ func (a *application) startVMwareConnect(endpoint *url.URL, user, password, thum
 	a.vmware.status = "connecting"
 	a.vmware.message = "Connecting to " + endpoint.Host + " as " + user + "."
 	if auto {
-		a.vmware.message = "Signing in to " + endpoint.Host + " as " + user + " with the remembered sign-in, so migration plans can carry on."
+		a.vmware.message = "Signing in to " + endpoint.Host + " as " + user + " with the remembered sign-in."
 	}
-	a.appendVMwareLogLocked(time.Now().Format("2006-01-02 15:04:05") + " " + a.vmware.message)
+	a.appendVMwareLogLocked(uiLogStamp(time.Now()) + " " + a.vmware.message)
 	a.mu.Unlock()
 	go func() {
 		defer cancel()
@@ -691,8 +750,13 @@ func (a *application) startVMwareConnect(endpoint *url.URL, user, password, thum
 		if err != nil {
 			var certificate *vmCertificateError
 			a.mu.Lock()
-			if errors.As(err, &certificate) {
-				a.vmware.certificate = certificate
+			if !intoWaiting {
+				// A first sign-in that fails shows the Hyper-V host that
+				// moved aside for it again (the certificate question stays).
+				a.vmware.restoreWaitingIfEmpty()
+				if errors.As(err, &certificate) {
+					a.vmware.certificate = certificate
+				}
 			}
 			canceled := a.vmware.cancelRequested
 			a.mu.Unlock()
@@ -714,6 +778,7 @@ func (a *application) startVMwareConnect(endpoint *url.URL, user, password, thum
 			}
 		}
 		a.applySavedPreflight(inventory)
+		a.archiveInventory(inventory)
 		root := a.vmwareOutputRoot()
 		a.mu.Lock()
 		folder := a.vmwareDiscoveryFolderLocked(root, "VMware", inventory.Server)
@@ -728,22 +793,56 @@ func (a *application) startVMwareConnect(endpoint *url.URL, user, password, thum
 				folder = ""
 			}
 		} else {
+			inventory.Customer = a.customerForServer(inventory.Server)
 			report, writeErr = writeDiscoveryOutputs(folder, inventory)
 		}
 		plan := a.loadVMwarePlan(inventory)
 		a.mu.Lock()
-		a.vmware.server, a.vmware.account, a.vmware.password = endpoint.Host, user, signIn
-		a.vmware.inventory = inventory
-		a.vmware.inventorySerial++
-		a.vmware.plan = &plan
-		a.vmware.thumbprint = thumbprint
-		a.vmware.runbookPath, a.vmware.planCSVPath = "", ""
+		kept := ""
 		if writeErr == nil {
-			a.vmware.outputFolder, a.vmware.reportPath = folder, report
+			kept = folder
+		}
+		placedWaiting := intoWaiting && !vmConnMatches(a.vmware.activeConn(), endpoint.Host, vmConnKindVSphere)
+		if placedWaiting {
+			// The connection shown stays shown; this one waits in its own
+			// tab with its sign-in, so plans carry on (rule 102).
+			waiting := vmConnection{server: endpoint.Host, account: user, password: signIn, thumbprint: thumbprint, inventory: inventory, plan: &plan, outputFolder: kept, reportPath: report}
+			if writeErr != nil {
+				waiting.reportPath = ""
+			}
+			if i := a.vmware.waitingIndex(endpoint.Host, vmConnKindVSphere); i >= 0 && waiting.outputFolder == "" {
+				// An automatic sign-in writes no folder: keep the tab's own.
+				old := a.vmware.others[i]
+				waiting.outputFolder, waiting.reportPath, waiting.runbookPath, waiting.planCSVPath = old.outputFolder, old.reportPath, old.runbookPath, old.planCSVPath
+			}
+			a.vmware.keepWaiting(waiting)
+			// The tree shows the waiting connection: let the page redraw.
+			a.vmware.inventorySerial++
 		} else {
-			a.vmware.outputFolder, a.vmware.reportPath = "", ""
+			a.vmware.server, a.vmware.account, a.vmware.password = endpoint.Host, user, signIn
+			a.vmware.inventory = inventory
+			a.vmware.inventorySerial++
+			a.vmware.plan = &plan
+			a.vmware.thumbprint = thumbprint
+			a.vmware.runbookPath, a.vmware.planCSVPath = "", ""
+			if writeErr == nil {
+				a.vmware.outputFolder, a.vmware.reportPath = folder, report
+			} else {
+				a.vmware.outputFolder, a.vmware.reportPath = "", ""
+			}
 		}
 		a.mu.Unlock()
+		// The next start opens this inventory again, fills the server and
+		// user, and trusts the same certificate (never a password here).
+		last := a.discoveryLastStore()
+		if placedWaiting {
+			// The order stays: the Hyper-V host opens first next time.
+		} else if err := last.Note(endpoint.Host, user, kept, false, time.Now()); err != nil {
+			a.vmwareLog("The last server could not be saved for the next start: %s", err.Error())
+		}
+		if thumbprint != "" {
+			_ = last.Trust(endpoint.Host, thumbprint)
+		}
 		summary := summarizeInventory(inventory)
 		message := fmt.Sprintf("Read %d VM(s) on %d host(s) from %s.", summary.VMs, summary.Hosts, inventory.Server)
 		if writeErr != nil {
@@ -775,17 +874,27 @@ func (a *application) handleVMwareCancel(response http.ResponseWriter, request *
 
 // handleVMwareOpenInventory loads a saved VMware-Inventory.json so a plan can
 // be made away from the customer's network.
+// With folder (a saved source the source list offered, rule 138) it opens
+// that folder without asking.
 func (a *application) handleVMwareOpenInventory(response http.ResponseWriter, request *http.Request) {
-	if !a.requireAuthorization(response, request) || !decodeVMwareRequest(response, request, nil) {
+	var input struct {
+		Folder string `json:"folder"`
+	}
+	if !a.requireAuthorization(response, request) || !decodeVMwareRequest(response, request, &input) {
 		return
 	}
-	if status, message := a.startVMwareActionWith("open", func() string {
-		return a.vmSessionSwitchRefusalLocked("Opening a saved inventory")
-	}); status != 0 {
+	if input.Folder != "" && !vmSourceFolderAllowed(input.Folder, a.savedInventories()) {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "That saved inventory is no longer in the discovery folders. Choose the source again."})
+		return
+	}
+	if status, message := a.startVMwareActionWith("open", func() string { return "" }); status != 0 {
 		writeJSON(response, status, map[string]any{"ok": false, "error": message})
 		return
 	}
-	selected, ok, err := chooseFolder("Choose a VMware inventory folder (the one that contains " + vmInventoryFile + ").")
+	selected, ok, err := input.Folder, true, error(nil)
+	if input.Folder == "" {
+		selected, ok, err = chooseFolder("Choose a VMware inventory folder (the one that contains " + vmInventoryFile + ").")
+	}
 	if err != nil || !ok {
 		a.finishVMwareAction(a.vmwareIdleStatus(), "")
 		if err != nil {
@@ -802,8 +911,26 @@ func (a *application) handleVMwareOpenInventory(response http.ResponseWriter, re
 		return
 	}
 	a.applySavedPreflight(inventory)
+	a.archiveInventory(inventory)
 	plan := a.loadVMwarePlan(inventory)
+	kind := vmConnKindVSphere
+	if strings.EqualFold(inventory.ServerType, hypervServerType) {
+		kind = vmConnKindHyperV
+	}
 	a.mu.Lock()
+	// A saved inventory opens in its own tab, or replaces the tab of the
+	// same server; every other connection stays open (rule 102).
+	why := a.vmware.roomFor(inventory.Server, kind)
+	if why == "" && a.vmware.isOpen(inventory.Server, kind) {
+		why = a.vmSessionSwitchRefusalLocked("Opening a saved inventory of "+inventory.Server, inventory.Server)
+	}
+	if why != "" {
+		a.mu.Unlock()
+		a.finishVMwareAction(a.vmwareIdleStatus(), "")
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": why})
+		return
+	}
+	a.vmware.bringForward(inventory.Server, kind)
 	a.vmware.server, a.vmware.account, a.vmware.password, a.vmware.thumbprint, a.vmware.certificate = inventory.Server, "", "", "", nil
 	a.vmware.inventory = inventory
 	a.vmware.inventorySerial++
@@ -813,7 +940,8 @@ func (a *application) handleVMwareOpenInventory(response http.ResponseWriter, re
 	a.vmware.runbookPath = existingFile(filepath.Join(selected, vmRunbookReport))
 	a.vmware.planCSVPath = existingFile(filepath.Join(selected, vmPlanCSV))
 	a.mu.Unlock()
-	message := fmt.Sprintf("Opened the inventory of %s read on %s.", inventory.Server, inventory.CollectedAt.Local().Format("2006-01-02 15:04"))
+	_ = a.discoveryLastStore().Note(inventory.Server, "", filepath.Clean(selected), strings.EqualFold(inventory.ServerType, hypervServerType), time.Now())
+	message := fmt.Sprintf("Opened the inventory of %s read on %s.", inventory.Server, uiWhen(inventory.CollectedAt))
 	a.vmwareLog("%s", message)
 	a.finishVMwareAction("connected", message)
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "selected": true})
@@ -845,6 +973,7 @@ func readVMwareInventoryFolder(folder string) (*vmInventory, error) {
 	if err := json.Unmarshal(stripUTF8BOM(data), &inventory); err != nil || inventory.Schema != 1 || inventory.Server == "" {
 		return nil, errors.New("The inventory file could not be read.")
 	}
+	hypervUpdateOldWarnings(&inventory)
 	// Readiness rules may have improved since the file was written.
 	assessInventory(&inventory, time.Now())
 	return &inventory, nil
@@ -939,7 +1068,7 @@ func (a *application) handleVMwareExportPlan(response http.ResponseWriter, reque
 	if folder == "" {
 		folder = filepath.Join(a.vmwareOutputRoot(), "VMware_"+safeName(inventory.Server))
 	}
-	runbook, planCSV, err := writeVMwarePlanOutputs(folder, inventory, *plan)
+	runbook, planCSV, err := writeVMwarePlanOutputs(folder, inventory, *plan, a.hvCheckRunbookVerification()...)
 	if err != nil {
 		a.finishVMwareAction("connected", "")
 		writeJSON(response, http.StatusInternalServerError, map[string]any{"ok": false, "error": "The runbook could not be written: " + err.Error()})
@@ -953,14 +1082,47 @@ func (a *application) handleVMwareExportPlan(response http.ResponseWriter, reque
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "runbookPath": runbook, "planCsvPath": planCSV})
 }
 
+// handleVMwareReset closes a Discovery connection: the one shown (Forget,
+// or its tab's close button), or with server the tab of a connection that
+// waits. Closing a tab keeps the trust in the server's certificate; Forget
+// drops it too.
 func (a *application) handleVMwareReset(response http.ResponseWriter, request *http.Request) {
-	if !a.requireAuthorization(response, request) || !decodeVMwareRequest(response, request, nil) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	var input struct {
+		Server string `json:"server"`
+		Tab    bool   `json:"tab"`
+	}
+	if !decodeVMwareRequest(response, request, &input) {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if why := a.vmSessionSwitchRefusalLocked("Forget"); why != "" {
+	target := strings.TrimSpace(input.Server)
+	activeServer := vmConnServer(a.vmware.activeConn())
+	if target == "" {
+		target = activeServer
+	}
+	what := "Forget"
+	if input.Tab {
+		what = "Closing the tab of " + target
+	}
+	if why := a.vmSessionSwitchRefusalLocked(what, target); why != "" {
 		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": why})
+		return
+	}
+	if !strings.EqualFold(target, activeServer) {
+		// A waiting tab closes without touching the connection shown or
+		// any step running on it.
+		if !a.vmware.closeWaiting(target) {
+			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": target + " is not open in Discovery."})
+			return
+		}
+		a.vmware.inventorySerial++
+		a.kvm.Forget(target)
+		_ = a.discoveryLastStore().Close(target, !input.Tab)
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "serial": a.vmware.inventorySerial})
 		return
 	}
 	if a.vmwareBusyLocked() {
@@ -969,8 +1131,61 @@ func (a *application) handleVMwareReset(response http.ResponseWriter, request *h
 	}
 	logs, next, guest, guestSerial, guestMessage, compare, compareSerial, compareFolder := a.vmware.logs, a.vmware.nextLog, a.vmware.guestResult, a.vmware.guestSerial, a.vmware.guestMessage, a.vmware.compare, a.vmware.compareSerial, a.vmware.compareFolder
 	serial := a.vmware.inventorySerial + 1
-	a.vmware = vmwareRuntime{logs: logs, nextLog: next, guestResult: guest, guestSerial: guestSerial, guestMessage: guestMessage, compare: compare, compareSerial: compareSerial, compareFolder: compareFolder, inventorySerial: serial}
-	writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	forgotten := vmConnServer(a.vmware.activeConn())
+	// Forget forgets the connection being reviewed; the tab beside it, if
+	// any, is shown instead (rule 102). Logs and results stay.
+	conns := a.vmware.vmConnFields
+	conns.forgetActive()
+	a.vmware = vmwareRuntime{logs: logs, nextLog: next, guestResult: guest, guestSerial: guestSerial, guestMessage: guestMessage, compare: compare, compareSerial: compareSerial, compareFolder: compareFolder, vmConnFields: conns}
+	if a.vmware.inventorySerial < serial {
+		a.vmware.inventorySerial = serial
+	}
+	if a.vmware.inventory != nil {
+		a.vmware.status = "connected"
+	}
+	// Forget also drops what the next start would open and the trust in
+	// this server's certificate. A remembered password is removed in
+	// Help > Settings, which lists it.
+	a.kvm.Forget(forgotten)
+	_ = a.discoveryLastStore().Close(forgotten, !input.Tab)
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "serial": a.vmware.inventorySerial})
+}
+
+// handleVMwareSwitch shows the other open Discovery connection (rule 91):
+// the vCenter or ESXi connection and the Hyper-V host swap places without a
+// new read, and every sign-in stays held. Migration plans find their
+// inventory and sign-in in either place, so this runs beside a plan copy;
+// it waits only for a VMware step, which works on the connection shown.
+func (a *application) handleVMwareSwitch(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	var input struct {
+		Server string `json:"server"`
+	}
+	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.vmware.action != "" {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "Wait for the current step (" + vmActionName(a.vmware.action) + ") to finish: it works on the inventory shown."})
+		return
+	}
+	if !a.vmware.switchTo(strings.TrimSpace(input.Server)) {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": strings.TrimSpace(input.Server) + " is not open in Discovery. Read it first."})
+		return
+	}
+	a.vmware.status = "connected"
+	a.vmware.message = "Showing " + vmConnServer(a.vmware.activeConn()) + "."
+	// The tab shown is the one that opens shown after a restart, so a source
+	// picked in New migration or Build Hyper-V hosts is remembered (rule 138).
+	if shown := a.vmware.activeConn(); vmConnServer(shown) != "" {
+		server, hyperV := vmConnServer(shown), shown.kind() == vmConnKindHyperV
+		go func() { _ = a.discoveryLastStore().Note(server, "", "", hyperV, time.Now()) }()
+	}
+	a.appendVMwareLogLocked(uiLogStamp(time.Now()) + " " + a.vmware.message)
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "serial": a.vmware.inventorySerial})
 }
 
 // ---- Guest pre-flight and fix-up -----------------------------------------
@@ -1130,6 +1345,9 @@ func guestDoneMessage(action string, result json.RawMessage) string {
 		}
 		_ = json.Unmarshal(result, &data)
 		if data.Disabled && data.Message != "" {
+			if strings.Contains(data.Message, "Restart the VM to finish") {
+				return data.Message
+			}
 			return data.Message + " Restart the VM to finish."
 		}
 		if data.AlreadyRemoved {
@@ -1230,7 +1448,8 @@ func (a *application) runGuestEngine(mode string, plan []byte) (json.RawMessage,
 	target := a.guestRemote
 	a.mu.Unlock()
 	if target.Mode != "" && target.Mode != "local" {
-		return a.runGuestRemote(target, mode, plan)
+		result, err := a.runGuestRemote(target, mode, plan)
+		return result, guestNotOnHostError(target, a.computerName, err)
 	}
 	runtimeDir, script, err := a.prepareRestoreEngineNamed("Guest-", guestEngineName)
 	if err != nil {
@@ -1479,6 +1698,48 @@ func (a *application) handleVMwareCompare(response http.ResponseWriter, request 
 
 // vmwareOpenTarget resolves an /api/open kind owned by the VMware tab.
 func (a *application) vmwareOpenTarget(kind string) (target string, folder bool, known bool) {
+	for _, ext := range []string{"docx", "pdf"} {
+		if strings.HasPrefix(kind, "planverify"+ext+":") {
+			target, _, _ := a.vmwareOpenTarget("planverify:" + strings.TrimPrefix(kind, "planverify"+ext+":"))
+			if target == "" {
+				return "", false, true
+			}
+			return strings.TrimSuffix(target, ".html") + "." + ext, false, true
+		}
+	}
+	for _, ext := range []string{"", "docx", "pdf"} {
+		prefix := "replicacheck" + ext + ":"
+		if strings.HasPrefix(kind, prefix) {
+			// A replica check's report, by the run's ID.
+			a.mu.Lock()
+			runner := a.replicaChecks
+			a.mu.Unlock()
+			if runner == nil {
+				return "", false, true
+			}
+			run, ok := runner.Run(strings.TrimPrefix(kind, prefix))
+			if !ok || run.Report == "" {
+				return "", false, true
+			}
+			if ext == "" {
+				return run.Report, false, true
+			}
+			return strings.TrimSuffix(run.Report, ".html") + "." + ext, false, true
+		}
+	}
+	if strings.HasPrefix(kind, "planverify:") {
+		// A plan VM's last verification report, by plan and VM ID (the
+		// kind arrives in lower case). Asked before a.mu is taken, because
+		// the runner's lock comes first.
+		parts := strings.SplitN(strings.TrimPrefix(kind, "planverify:"), "|", 2)
+		a.mu.Lock()
+		runner := a.plans.runner
+		a.mu.Unlock()
+		if len(parts) == 2 && runner != nil {
+			return runner.VerifyReport(parts[0], parts[1]), false, true
+		}
+		return "", false, true
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if strings.HasPrefix(kind, "vmlog:") {
@@ -1500,6 +1761,17 @@ func (a *application) vmwareOpenTarget(kind string) (target string, folder bool,
 		}
 		_ = os.MkdirAll(logs.Folder(), 0700)
 		return logs.Folder(), true, true
+	}
+	if strings.HasPrefix(kind, discoveryReportKind) {
+		return a.discoveryReportPaths[kind], strings.HasSuffix(kind, ":folder"), true
+	}
+	if strings.HasPrefix(kind, "statusreport:") {
+		// One file of the last Write status report, by its place in that
+		// list only (never a path from the page).
+		if n, err := strconv.Atoi(strings.TrimPrefix(kind, "statusreport:")); err == nil && n >= 0 && n < len(a.servers.reports) {
+			return a.servers.reports[n], false, true
+		}
+		return "", false, true
 	}
 	if strings.HasPrefix(kind, "rollbacklog:") {
 		// A rollback's own log, by its record's ID only (never a path from
@@ -1534,8 +1806,39 @@ func (a *application) vmwareOpenTarget(kind string) (target string, folder bool,
 		return a.vmware.runbookPath, false, true
 	case "hvbuildreport":
 		return a.hvBuild.report, false, true
+	case "hvcheckreport":
+		return a.hvBuild.verifyReport, false, true
+	case "asreport":
+		return a.servers.report, false, true
+	case "supportbundle":
+		if a.support.path == "" {
+			return "", true, true
+		}
+		return filepath.Dir(a.support.path), true, true
+	case "asreportfolder":
+		if a.servers.report == "" {
+			return "", true, true
+		}
+		return filepath.Dir(a.servers.report), true, true
+	case "hvcheckreportdocx":
+		if a.hvBuild.verifyReport == "" {
+			return "", false, true
+		}
+		return strings.TrimSuffix(a.hvBuild.verifyReport, ".html") + ".docx", false, true
+	case "hvcheckreportpdf":
+		if a.hvBuild.verifyReport == "" {
+			return "", false, true
+		}
+		return strings.TrimSuffix(a.hvBuild.verifyReport, ".html") + ".pdf", false, true
+	case "hvbuildstoragereport":
+		return a.hvBuild.storageReport, false, true
 	case "hvbuildfolder":
 		return a.hvBuild.folder, true, true
+	case "hvbuildfirstboot":
+		if a.hvBuild.firstBoot.lastBuilt == "" {
+			return "", true, true
+		}
+		return filepath.Dir(a.hvBuild.firstBoot.lastBuilt), true, true
 	case "replrunbook":
 		return a.repl.runbook, false, true
 	case "replrunbookdocx":
@@ -1550,6 +1853,13 @@ func (a *application) vmwareOpenTarget(kind string) (target string, folder bool,
 		return filepath.Dir(a.repl.runbook), true, true
 	case "vmwarerunbookdocx":
 		return vmRunbookDocxFor(a.vmware.runbookPath), false, true
+	case "vmwarerunbookpdf":
+		return vmRunbookPDFFor(vmRunbookDocxFor(a.vmware.runbookPath)), false, true
+	case "replrunbookpdf":
+		if a.repl.runbook == "" {
+			return "", false, true
+		}
+		return filepath.Join(filepath.Dir(a.repl.runbook), vmRunbookPDFFor(replRunbookDocx)), false, true
 	case "vmwareplancsv":
 		return a.vmware.planCSVPath, false, true
 	case "guestfolder":
@@ -1557,6 +1867,11 @@ func (a *application) vmwareOpenTarget(kind string) (target string, folder bool,
 	case "comparereport":
 		if a.vmware.compare != nil {
 			return a.vmware.compare.ReportPath, false, true
+		}
+		return "", false, true
+	case "comparereportdocx", "comparereportpdf":
+		if a.vmware.compare != nil && a.vmware.compare.ReportPath != "" {
+			return strings.TrimSuffix(a.vmware.compare.ReportPath, ".html") + "." + strings.TrimPrefix(kind, "comparereport"), false, true
 		}
 		return "", false, true
 	case "comparefolder":
@@ -1604,7 +1919,7 @@ func (a *application) handleVMwarePrepare(response http.ResponseWriter, request 
 	inventory, server, user, password, thumbprint := a.vmware.inventory, a.vmware.server, a.vmware.account, a.vmware.password, a.vmware.thumbprint
 	a.mu.Unlock()
 	if inventory == nil || password == "" || !strings.EqualFold(inventory.Server, server) {
-		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Read the inventory from vCenter or ESXi in this session first. A saved inventory cannot change anything."})
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Sign in to vCenter or ESXi in Discovery first. A saved read opened from a folder cannot change anything."})
 		return
 	}
 	var target *vmMachine
@@ -1614,7 +1929,7 @@ func (a *application) handleVMwarePrepare(response http.ResponseWriter, request 
 		}
 	}
 	if target == nil {
-		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "That VM is not in the inventory. Read the inventory again."})
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "That VM was not found when its server was last read. Read the server again in Discovery, then try again."})
 		return
 	}
 	if !strings.EqualFold(strings.TrimSpace(input.Confirm), target.Name) {
@@ -1630,14 +1945,38 @@ func (a *application) handleVMwarePrepare(response http.ResponseWriter, request 
 	a.vmware.status = "preparing"
 	a.vmware.message = "Preparing " + name + "."
 	a.vmware.prepareError = ""
-	a.vmware.prepareBatch = nil
+	// One item, so the VM's page and the VM list show its live progress.
+	started := time.Now()
+	a.vmware.prepareBatch = []vmPrepareBatchItem{{ID: id, VM: name, Steps: input.Steps, State: "running", Percent: -1, StartedAt: &started, Done: []string{}, Skipped: []string{}}}
 	a.mu.Unlock()
 	a.vmwareLog("Preparing %s: %s.", name, strings.Join(vmPrepareStepNames(input.Steps), ", "))
 	go func() {
 		folder := filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(server)), "Prepare")
-		result, err := prepareVSphereVM(context.Background(), vmConnectOptions{Server: server, User: user, Password: password, Thumbprint: thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion}, id, name, input.Steps, folder, func(text string) { a.vmwareLog("%s", text) })
+		live := func(change func(*vmPrepareBatchItem)) {
+			a.mu.Lock()
+			for index := range a.vmware.prepareBatch {
+				if a.vmware.prepareBatch[index].ID == id && a.vmware.prepareBatch[index].State == "running" {
+					change(&a.vmware.prepareBatch[index])
+				}
+			}
+			a.mu.Unlock()
+		}
+		step, percent := a.prepareLiveReports(name, live)
+		result, err := prepareVSphereVMWith(context.Background(), vmConnectOptions{Server: server, User: user, Password: password, Thumbprint: thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion}, id, name, input.Steps, folder, step, percent)
 		password = ""
+		ended := time.Now()
 		a.mu.Lock()
+		for index := range a.vmware.prepareBatch {
+			if entry := &a.vmware.prepareBatch[index]; entry.ID == id {
+				entry.EndedAt, entry.Step, entry.Percent, entry.Task = &ended, "", -1, ""
+				entry.Done, entry.Skipped = append([]string{}, result.Done...), append([]string{}, result.Skipped...)
+				if err != nil {
+					entry.State, entry.Error = "failed", err.Error()
+				} else {
+					entry.State = "done"
+				}
+			}
+		}
 		a.vmware.prepare = &result
 		a.vmware.prepareSerial++
 		if err != nil {
@@ -1658,6 +1997,25 @@ func (a *application) handleVMwarePrepare(response http.ResponseWriter, request 
 	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
 }
 
+// prepareLiveReports gives a prepare's step and percent callbacks: each
+// logs and updates the running item through live. Percentages are logged
+// once per tenth so a long task leaves a trail without flooding the log.
+func (a *application) prepareLiveReports(vm string, live func(func(*vmPrepareBatchItem))) (func(string), func(string, int)) {
+	lastTask, lastLogged := "", -1
+	step := func(text string) {
+		a.vmwareLog("%s", text)
+		live(func(entry *vmPrepareBatchItem) { vmPrepareItemStep(entry, text) })
+	}
+	percent := func(task string, percent int) {
+		live(func(entry *vmPrepareBatchItem) { vmPrepareItemPercent(entry, task, percent) })
+		if task != lastTask || percent/10 != lastLogged/10 {
+			lastTask, lastLogged = task, percent
+			a.vmwareLog("%s: %s, %d%% done.", vm, strings.ToLower(task[:1])+task[1:], percent)
+		}
+	}
+	return step, percent
+}
+
 // applyPrepareResultLocked reflects what a prepare changed in the inventory
 // so readiness is checked again. Caller holds a.mu.
 func (a *application) applyPrepareResultLocked(id string, result vmPrepareResult) {
@@ -1673,7 +2031,7 @@ func (a *application) prepareVMwareBatch(response http.ResponseWriter, requests 
 	inventory, server, user, password, thumbprint := a.vmware.inventory, a.vmware.server, a.vmware.account, a.vmware.password, a.vmware.thumbprint
 	a.mu.Unlock()
 	if inventory == nil || password == "" || !strings.EqualFold(inventory.Server, server) {
-		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Read the inventory from vCenter or ESXi in this session first. A saved inventory cannot change anything."})
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Sign in to vCenter or ESXi in Discovery first. A saved read opened from a folder cannot change anything."})
 		return
 	}
 	items, err := vmPlanPrepareBatch(inventory, requests, confirm)
@@ -1711,17 +2069,8 @@ func (a *application) prepareVMwareBatch(response http.ResponseWriter, requests 
 				}
 				a.mu.Unlock()
 			}
-			lastLogged := -1
-			result, err := prepareVSphereVMWith(context.Background(), options, item.ID, item.VM, item.Steps, folder, func(text string) {
-				a.vmwareLog("%s", text)
-				live(func(entry *vmPrepareBatchItem) { entry.Step = text })
-			}, func(percent int) {
-				live(func(entry *vmPrepareBatchItem) { entry.Percent = percent })
-				if percent/10 != lastLogged/10 {
-					lastLogged = percent
-					a.vmwareLog("%s: decrypting, %d%% done.", item.VM, percent)
-				}
-			})
+			step, percent := a.prepareLiveReports(item.VM, live)
+			result, err := prepareVSphereVMWith(context.Background(), options, item.ID, item.VM, item.Steps, folder, step, percent)
 			for _, line := range append(append([]string{}, result.Done...), result.Skipped...) {
 				a.vmwareLog("%s: %s", item.VM, line)
 			}
@@ -1765,11 +2114,129 @@ func (a *application) copyTransfers() *vmTransferBoard {
 	return a.transfers
 }
 
+// forgetMoveTransfers drops the finished copies of VMs taken out of a
+// plan or of a deleted plan, so All jobs and servers lists them again only
+// as what they are now (Not configured, or in a new plan).
+func (a *application) forgetMoveTransfers(vmIDs []string) {
+	board := a.copyTransfers()
+	for _, id := range vmIDs {
+		if id != "" {
+			board.Forget("move-" + id + "|")
+		}
+	}
+}
+
 // moveProgress reports a move round's disks to the live list. Every disk
 // of the round shares the returned prefix, so the round ends them together.
-func (a *application) moveProgress(vm vmMachine, target string) (func(string, vmCopyProgress), string) {
-	board, prefix := a.copyTransfers(), "move-"+vm.ID+"|"
+func (a *application) moveProgress(ctx context.Context, vm vmMachine, target string) (func(string, vmCopyProgress), string) {
+	board, prefix, plan := a.copyTransfers(), "move-"+vm.ID+"|", vmPlanFrom(ctx)
 	return func(disk string, p vmCopyProgress) {
-		board.Report(vmTransfer{ID: prefix + disk, Kind: "move", Label: vm.Name + ": " + disk, Source: vm.Name + " (" + disk + ")", Target: target}, p)
+		board.Report(vmTransfer{ID: prefix + disk, Kind: "move", Label: vm.Name + ": " + disk, Source: vm.Name + " (" + disk + ")", Target: target, Plan: plan}, p)
 	}, prefix
+}
+
+// discoveryLastStore is what Discovery opens with after a restart: the last
+// server, its user and inventory folder, and trusted thumbprints.
+func (a *application) discoveryLastStore() *discoveryLast {
+	vcRememberInit.Lock()
+	defer vcRememberInit.Unlock()
+	if a.discoveryLast == nil {
+		a.discoveryLast = newDiscoveryLast(filepath.Join(a.update.settingsDir, "discovery-last.json"))
+	}
+	return a.discoveryLast
+}
+
+// reopenLastDiscovery opens the inventory Discovery read last, and every
+// tab that was open beside it (rule 102), once, when the application starts
+// and nothing else is open. It only reads the saved files: signing in again
+// is the remembered sign-in's job.
+func (a *application) reopenLastDiscovery() {
+	last := a.discoveryLastStore().Last()
+	if last.Server == "" || last.Folder == "" {
+		return
+	}
+	inventory, err := readVMwareInventoryFolder(last.Folder)
+	if err != nil || !strings.EqualFold(inventory.Server, last.Server) {
+		return
+	}
+	a.applySavedPreflight(inventory)
+	a.archiveInventory(inventory)
+	plan := a.loadVMwarePlan(inventory)
+	// The tabs open beside it, in the order they were opened.
+	waiting := []vmConnection{}
+	for _, also := range last.Open {
+		if also.Folder == "" {
+			continue
+		}
+		other, err := readVMwareInventoryFolder(also.Folder)
+		if err != nil || !strings.EqualFold(other.Server, also.Server) || strings.EqualFold(other.ServerType, hypervServerType) != also.HyperV {
+			continue
+		}
+		a.applySavedPreflight(other)
+		otherPlan := a.loadVMwarePlan(other)
+		waiting = append(waiting, vmConnection{server: other.Server, inventory: other, plan: &otherPlan, outputFolder: filepath.Clean(also.Folder),
+			reportPath: existingFile(filepath.Join(also.Folder, vmReadinessReport)), runbookPath: existingFile(filepath.Join(also.Folder, vmRunbookReport)), planCSVPath: existingFile(filepath.Join(also.Folder, vmPlanCSV))})
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.vmware.inventory != nil || a.vmware.server != "" || len(a.vmware.others) > 0 || a.vmware.action != "" || a.plans.copying != nil || a.closing || a.installing {
+		return
+	}
+	for _, c := range waiting {
+		if len(a.vmware.others)+1 < vmMaxConnections {
+			a.vmware.keepWaiting(c)
+		}
+	}
+	a.vmware.server, a.vmware.account, a.vmware.password, a.vmware.thumbprint, a.vmware.certificate = inventory.Server, "", "", "", nil
+	a.vmware.inventory = inventory
+	a.vmware.inventorySerial++
+	a.vmware.plan = &plan
+	a.vmware.outputFolder = filepath.Clean(last.Folder)
+	a.vmware.reportPath = existingFile(filepath.Join(last.Folder, vmReadinessReport))
+	a.vmware.runbookPath = existingFile(filepath.Join(last.Folder, vmRunbookReport))
+	a.vmware.planCSVPath = existingFile(filepath.Join(last.Folder, vmPlanCSV))
+	a.vmware.status = "connected"
+	a.vmware.message = fmt.Sprintf("Opened the inventory of %s read on %s, the one open when the application last ran.", inventory.Server, uiWhen(inventory.CollectedAt))
+	if len(a.vmware.others) > 0 {
+		a.vmware.message += fmt.Sprintf(" %d other tab(s) opened beside it.", len(a.vmware.others))
+	}
+	a.appendVMwareLogLocked(uiLogStamp(time.Now()) + " " + a.vmware.message)
+}
+
+// savedInventories is every discovery folder's inventory on this computer:
+// the output folder's VMware_ and HyperV_ folders, the folders Discovery
+// last opened and the folders of the open tabs.
+func (a *application) savedInventories() []vmSavedInventory {
+	folders := hostArchiveScanFolders(a.vmwareOutputRoot())
+	last := a.discoveryLastStore().Last()
+	if last.Folder != "" {
+		folders = append(folders, last.Folder)
+	}
+	for _, open := range last.Open {
+		if open.Folder != "" {
+			folders = append(folders, open.Folder)
+		}
+	}
+	a.mu.Lock()
+	folders = append(folders, a.vmware.outputFolders()...)
+	a.mu.Unlock()
+	return vmSavedInventoriesIn(folders)
+}
+
+// handleVMwareSources lists where VMs can be moved from (rule 138): the
+// open Discovery tabs, saved inventories and servers of recorded hosts. It
+// only reads.
+func (a *application) handleVMwareSources(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	if request.Method != http.MethodGet {
+		writeJSON(response, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "Use GET."})
+		return
+	}
+	saved := a.savedInventories()
+	a.mu.Lock()
+	open := a.vmware.connections()
+	a.mu.Unlock()
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "sources": vmBuildSources(open, saved, a.hostArchiveStore().List())})
 }

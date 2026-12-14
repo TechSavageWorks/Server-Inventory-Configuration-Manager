@@ -55,7 +55,7 @@ func (h *hypervScriptHost) run(ctx context.Context, mode, vmID string, extra []s
 	resultPath := filepath.Join(directory, "Result.json")
 	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Mode", mode, "-VMId", vmID, "-ResultPath", resultPath}
 	if h.host != "" {
-		arguments = append(arguments, "-ComputerName", h.host)
+		arguments = append(arguments, "-ComputerName", kerberosName(h.host))
 	}
 	arguments = append(arguments, extra...)
 	command := exec.CommandContext(ctx, h.app.powerShellPath, arguments...)
@@ -180,6 +180,14 @@ func (a *application) runMoveRound(ctx context.Context, inventory *vmInventory, 
 		return nil, err
 	}
 	defer release()
+	if request.Points == nil && request.NewSink == nil {
+		if request.Points = vmPointsFrom(ctx); request.Points == nil {
+			request.Points = a.pointOptionsFor(nil, log)
+		}
+	}
+	if kvmPlatformSource(vm.Source) {
+		return a.kvmMoveRoundFor(ctx, inventory, vm, request, log)
+	}
 	if vm.Source != vmSourceHyperV {
 		if !request.Cutover {
 			// While VMware Tools still answers, keep the guest's network
@@ -188,6 +196,11 @@ func (a *application) runMoveRound(ctx context.Context, inventory *vmInventory, 
 		}
 		return vmMoveRound(ctx, options, request, log)
 	}
+	if !request.Cutover {
+		// The same for a Hyper-V VM, from what its integration services
+		// report to the host.
+		a.saveVCenterCapture(vm, log)
+	}
 	order := []string{}
 	for _, disk := range vm.Disks {
 		if disk.RDM != "" {
@@ -195,9 +208,9 @@ func (a *application) runMoveRound(ctx context.Context, inventory *vmInventory, 
 		}
 		order = append(order, disk.File)
 	}
-	return hypervMoveRound(ctx, a.hypervHostFor(inventory.Server, log), hypervMoveRequest{
+	return hypervMoveRound(ctx, a.hypervHostFor(hypervHostOf(inventory, vm), log), hypervMoveRequest{
 		VMID: vm.ID, Name: vm.Name, CopyFolder: request.CopyFolder, Cutover: request.Cutover, DiskOrder: order, NewSink: request.NewSink, Progress: request.Progress, Throttle: request.Throttle,
 		Space: request.Space, SpaceOwner: request.SpaceOwner, TargetVolume: request.TargetVolume, Volumes: pgLocalPathVolumes,
-		TrackFolder: request.RecordFolder,
+		TrackFolder: request.RecordFolder, Points: request.Points,
 	}, log)
 }

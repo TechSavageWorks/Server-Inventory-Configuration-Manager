@@ -44,7 +44,7 @@ func vmMoveRoles(target string) []vmMoveRole {
 		}
 		receiver := vmMoveRole{
 			Where: "The new VM on " + short + ", while it boots the receiver media",
-			Does:  "Nothing to install or type: it starts from the receiver ISO, shows its address, pairing code and certificate thumbprint on its console and writes each disk onto its own blank disk.",
+			Does:  "Nothing to install or type: it starts from the receiver ISO, reads its own pairing disc, pairs with your admin computer by itself and writes each disk onto its own blank disk. The pairing disc is deleted at the cutover.",
 			Needs: "Disks at least as large as the VMware disks (created for you) and a network that reaches your admin computer.",
 		}
 		if target == vmTargetPhysical {

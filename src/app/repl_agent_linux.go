@@ -128,7 +128,7 @@ func replInstallLinux(port int, out io.Writer) error {
 		return err
 	}
 	key := replNewAgentKey()
-	if err := saveReplAgentConfig(replLinuxDataDir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), Console: "local install"}); err != nil {
+	if err := saveReplAgentConfig(replLinuxDataDir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), KeyHashes: replKeptKeys(replLinuxDataDir, replKeyHash(key)), Console: "local install"}); err != nil {
 		return err
 	}
 	_, thumbprint, err := replAgentCertificate(replLinuxDataDir)
@@ -166,6 +166,7 @@ func replUninstallLinux() error {
 	if record, err := os.ReadFile(filepath.Join(replLinuxDataDir, replLinuxFirewall)); err == nil {
 		replLinuxCloseFirewall(string(record))
 	}
+	replRemoveLinuxBases("") // change tracking snapshots of every job
 	if err := os.RemoveAll(replLinuxDataDir); err != nil {
 		return err
 	}
@@ -191,7 +192,7 @@ func runReplAgentLinuxCommand(args []string) int {
 			if service {
 				fmt.Println(text) // journald adds the time
 			} else {
-				fmt.Println(time.Now().Format("15:04:05"), text)
+				fmt.Println(uiClockSec(time.Now()), text)
 			}
 		}
 		notify := func(alert replAlert) {
@@ -204,7 +205,7 @@ func runReplAgentLinuxCommand(args []string) int {
 			}
 			log(prefix + label + alert.Kind + ": " + alert.Text)
 		}
-		if err := runReplAgentWith(ctx, replLinuxDataDir, replLinuxPlatform{}, replAgentVersion(), log, notify); err != nil {
+		if err := runReplAgentWith(ctx, replLinuxDataDir, replLinuxPlatform{TrackDir: filepath.Join(replLinuxDataDir, "Tracking")}, replAgentVersion(), log, notify); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
@@ -224,6 +225,20 @@ func runReplAgentLinuxCommand(args []string) int {
 			return 1
 		}
 		return 0
+	case "--agent-pair":
+		// A new key for an installed agent (rule 202); the service keeps
+		// running and reads it on the next request.
+		if os.Geteuid() != 0 {
+			fmt.Fprintln(os.Stderr, "The agent was not paired: run it as root (sudo).")
+			return 1
+		}
+		key, thumbprint, port, err := replPairAgent(replLinuxDataDir, "paired from a console")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "The agent was not paired:", err)
+			return 1
+		}
+		fmt.Printf("The replication agent on this server has a new key. Consoles that used the old key must pair it again.\n\n  Agent port:             %d\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, thumbprint)
+		return 0
 	case "--agent-uninstall":
 		if err := replUninstallLinux(); err != nil {
 			fmt.Fprintln(os.Stderr, "The agent was not removed:", err)
@@ -235,6 +250,6 @@ func runReplAgentLinuxCommand(args []string) int {
 		fmt.Println(replAgentVersion())
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "Server Inventory and Migration Manager replication agent for Linux.\nUse --agent-install [--port N] (as root), --agent-uninstall or --agent.")
+	fmt.Fprintln(os.Stderr, "Server Inventory and Migration Manager replication agent for Linux.\nUse --agent-install [--port N] (as root), --agent-pair, --agent-uninstall or --agent.")
 	return 2
 }

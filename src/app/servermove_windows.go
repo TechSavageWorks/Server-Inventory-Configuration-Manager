@@ -82,6 +82,8 @@ type smRestoreTarget struct {
 	Account     smAccount
 	WorkName    string
 	PackageName string
+	Offline     bool
+	SourcePath  string
 }
 
 // Caller holds a.mu.
@@ -102,11 +104,11 @@ func (a *application) serverMoveSnapshotLocked() smStateResponse {
 	}
 	readAt := ""
 	if !m.readAt.IsZero() {
-		readAt = m.readAt.Format("2006-01-02 15:04:05")
+		readAt = uiWhenSec(m.readAt)
 	}
 	discoveredAt := ""
 	if !m.discoveredAt.IsZero() {
-		discoveredAt = m.discoveredAt.Format("2006-01-02 15:04:05")
+		discoveredAt = uiWhenSec(m.discoveredAt)
 	}
 	sites := []string{}
 	if m.read != nil {
@@ -136,7 +138,7 @@ func (a *application) serverMoveLogLocked(text string) {
 
 func (a *application) serverMoveLog(format string, values ...any) {
 	a.mu.Lock()
-	a.serverMoveLogLocked(time.Now().Format("2006-01-02 15:04:05") + " [GUI] " + fmt.Sprintf(format, values...))
+	a.serverMoveLogLocked(uiLogStamp(time.Now()) + " [GUI] " + fmt.Sprintf(format, values...))
 	a.mu.Unlock()
 }
 
@@ -344,7 +346,7 @@ func (a *application) serverMoveFail(message string) {
 	a.mu.Lock()
 	a.serverMove.status = "failed"
 	a.serverMove.message = message
-	a.serverMoveLogLocked(time.Now().Format("2006-01-02 15:04:05") + " [ERROR] " + message)
+	a.serverMoveLogLocked(uiLogStamp(time.Now()) + " [ERROR] " + message)
 	a.mu.Unlock()
 }
 
@@ -534,7 +536,10 @@ func (a *application) runRemoteRestoreScan(target *smRestoreTarget, passphrase s
 		return nil, fmt.Errorf("The package could not be checked on %s: %v", target.Server, err)
 	}
 	if reply.ExitCode != 0 || strings.TrimSpace(reply.Result) == "" {
-		return nil, fmt.Errorf("The package could not be checked on %s. See the log.", target.Server)
+		a.mu.Lock()
+		why := migrateWhyFrom(fmt.Sprintf("The package could not be checked on %s.", target.Server), "", a.restore.logs)
+		a.mu.Unlock()
+		return nil, errors.New(why)
 	}
 	return parseRestoreScan([]byte(reply.Result))
 }
@@ -563,6 +568,68 @@ func (a *application) runRemoteRestore(target *smRestoreTarget, plan map[string]
 		}
 	}
 	return reply.ExitCode, rollback, nil
+}
+
+// prepareOfflineRemoteRestore prepares the staging folder on targetServer over
+// PowerShell remoting and mirrors the local offline package via Robocopy so scan
+// and restore run inside targetServer.
+func (a *application) prepareOfflineRemoteRestore(packagePath, targetServer, user, password string) (*smRestoreTarget, string, error) {
+	workName := restoreRemoteWorkName(a.computerName, targetServer)
+	pkgName := restoreRemotePackageName(packagePath)
+	acct := smAccount{User: strings.TrimSpace(user), Password: password}
+	apply := func(line string) {
+		a.mu.Lock()
+		a.applyRestoreLineLocked(line)
+		a.mu.Unlock()
+	}
+	a.restoreLog("Preparing %s for remote restore from %s.", targetServer, packagePath)
+	prepared, err := a.runServerMoveRunner(targetServer, acct, "Prepare", workName, "", "", nil, nil, smRunnerInput(acct, "", nil), "", apply)
+	if err != nil {
+		return nil, "", fmt.Errorf("Preparing %s failed: %v", targetServer, err)
+	}
+	if strings.TrimSpace(prepared.Package) == "" {
+		return nil, "", fmt.Errorf("Preparing %s did not return a staging folder.", targetServer)
+	}
+	destination := strings.TrimRight(prepared.Package, `\`) + `\` + pkgName
+	destinationAdmin, err := smAdminPath(targetServer, destination)
+	if err != nil {
+		return nil, "", fmt.Errorf("The staging folder on %s is not usable: %v", targetServer, err)
+	}
+	closeTarget, err := replConnectIPC(targetServer, acct.User, acct.Password)
+	if err != nil {
+		return nil, "", err
+	}
+	defer closeTarget()
+
+	robocopy := filepath.Join(os.Getenv("SystemRoot"), "System32", "robocopy.exe")
+	a.restoreLog("Copying %s to %s on %s.", packagePath, destination, targetServer)
+	command := exec.Command(robocopy, smRobocopyArgs(packagePath, destinationAdmin)...)
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	output, runErr := command.CombinedOutput()
+	code := 0
+	if runErr != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(runErr, &exitErr) {
+			return nil, "", runErr
+		}
+		code = exitErr.ExitCode()
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			a.restoreLog("%s", trimmed)
+		}
+	}
+	if !smRobocopyOK(code) {
+		return nil, "", fmt.Errorf("Copying the package to %s failed (Robocopy exit code %d).", targetServer, code)
+	}
+	return &smRestoreTarget{
+		Server:      targetServer,
+		Account:     acct,
+		WorkName:    workName,
+		PackageName: pkgName,
+		Offline:     true,
+		SourcePath:  packagePath,
+	}, destination, nil
 }
 
 func (a *application) handleServerMoveSites(response http.ResponseWriter, request *http.Request) {
@@ -659,7 +726,7 @@ func (a *application) handleServerMoveSites(response http.ResponseWriter, reques
 		}
 		if err != nil {
 			a.serverMove.message = err.Error()
-			a.serverMoveLogLocked(time.Now().Format("2006-01-02 15:04:05") + " [ERROR] " + err.Error())
+			a.serverMoveLogLocked(uiLogStamp(time.Now()) + " [ERROR] " + err.Error())
 			return
 		}
 		if input.Action == "stop" {

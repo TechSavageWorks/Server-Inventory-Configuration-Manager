@@ -52,9 +52,14 @@ type guestTargetState struct {
 func (a *application) guestTargetsRoot() string { return filepath.Join(a.guestWorkPath(), "Targets") }
 
 // guestKeptCapture finds the console's own recording for a target name: a
-// full one (recorded inside Windows) first, else one built from vCenter.
+// full one (recorded inside Windows) first, else one built from vCenter. A
+// full one recorded on another platform than VMware is passed over when a
+// vCenter one exists: it was made after the move (EPICHyperspaceLocal,
+// 2026-11-28, Record settings on Hyper-V after the cutover) and holds the
+// new hardware's settings, not the ones to put back.
 func (a *application) guestKeptCapture(names ...string) (string, string, string) {
-	for _, file := range []string{"Guest-Capture.json", "Guest-Capture-vCenter.json"} {
+	var found []guestKeptFile
+	for _, file := range []string{"Guest-Capture.json", "Guest-Capture-vCenter.json", "Guest-Capture-HyperV.json"} {
 		for _, name := range names {
 			if strings.TrimSpace(name) == "" {
 				continue
@@ -67,14 +72,18 @@ func (a *application) guestKeptCapture(names ...string) (string, string, string)
 			var head struct {
 				Source     string `json:"Source"`
 				CapturedAt string `json:"CapturedAt"`
+				State      struct {
+					Platform map[string]string `json:"Platform"`
+				} `json:"State"`
 			}
 			if json.Unmarshal(stripUTF8BOM(data), &head) != nil {
 				continue
 			}
-			return path, vmNonEmpty(head.Source, "Windows"), head.CapturedAt
+			found = append(found, guestKeptFile{Path: path, Source: vmNonEmpty(head.Source, "Windows"), At: head.CapturedAt, Platform: head.State.Platform["Name"]})
 		}
 	}
-	return "", "", ""
+	kept := guestPickKept(found)
+	return kept.Path, kept.Source, kept.At
 }
 
 // Caller holds a.mu.
@@ -90,22 +99,23 @@ func (a *application) guestTargetStateLocked() *guestTargetState {
 	return state
 }
 
-// saveVCenterCapture keeps a recording of a VMware VM's network settings,
-// built from the inventory, for the fix-up after the cutover. It runs before
-// every copy round of Move VMs, while VMware Tools still answers; a failure
-// is only logged.
+// saveVCenterCapture keeps a recording of a VM's network settings, built
+// from the inventory (vCenter for a VMware VM, the Hyper-V host for a
+// Hyper-V VM), for the fix-up after the cutover. It runs before every copy
+// round, while the old VM still runs; a failure is only logged.
 func (a *application) saveVCenterCapture(vm vmMachine, log func(string)) {
+	from := "vCenter"
 	if vm.Source == vmSourceHyperV {
-		return
+		from = "the Hyper-V host"
 	}
 	capture, err := vmGuestCaptureFromInventory(vm, time.Now())
 	if err != nil {
 		if log != nil {
-			log("The VM's network settings were not recorded from vCenter: " + err.Error() + ".")
+			log("The VM's network settings were not recorded from " + from + ": " + err.Error() + ".")
 		}
 		return
 	}
-	path, err := a.writeGuestCapture(capture, "Guest-Capture-vCenter.json", vm.Name, capture.State.ComputerName)
+	path, err := a.writeGuestCapture(capture, guestCaptureFileFor(vm), vm.Name, capture.State.ComputerName)
 	if err != nil {
 		if log != nil {
 			log("The VM's network settings could not be saved: " + err.Error() + ".")
@@ -113,7 +123,7 @@ func (a *application) saveVCenterCapture(vm vmMachine, log func(string)) {
 		return
 	}
 	if log != nil {
-		log(fmt.Sprintf("Recorded %s's network settings from vCenter (%d adapter(s)) in %s, to put back after the cutover.", vm.Name, len(capture.State.Adapters), path))
+		log(fmt.Sprintf("Recorded %s's network settings from "+from+" (%d adapter(s)) in %s, to put back after the cutover.", vm.Name, len(capture.State.Adapters), path))
 	}
 }
 
@@ -282,7 +292,7 @@ func (a *application) handleGuestTarget(response http.ResponseWriter, request *h
 		}
 		capture, err := vmGuestCaptureFromInventory(*vm, time.Now())
 		if err == nil {
-			_, err = a.writeGuestCapture(capture, "Guest-Capture-vCenter.json", vm.Name, capture.State.ComputerName)
+			_, err = a.writeGuestCapture(capture, guestCaptureFileFor(*vm), vm.Name, capture.State.ComputerName)
 		}
 		if err != nil {
 			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
@@ -308,6 +318,11 @@ func (a *application) handleGuestTarget(response http.ResponseWriter, request *h
 // Caller holds a.mu. The host must be the connected remote Hyper-V host, or
 // a node of its cluster, so its account is the one Move VMs already holds.
 func (a *application) guestCheckHostLocked(host string) error {
+	// A node of this computer's own cluster is reached with this
+	// computer's Windows account (local_cluster_windows.go).
+	if localClusterHas(localClusterKnown(), host) {
+		return nil
+	}
 	info := a.hvRemote.info
 	if info == nil {
 		return errors.New("Connect to the Hyper-V host or cluster first: Move VMs, select the VM, Another Hyper-V host or cluster.")
@@ -349,6 +364,11 @@ func (a *application) runGuestRemoteOptions(target guestTarget, mode string, pla
 	if _, err := writeEmbeddedFile(guestEngineName, engine); err != nil {
 		return nil, err
 	}
+	// PowerShell Direct runs on the node that holds the VM now, never only
+	// the one recorded for it (AGENTS rule 151).
+	if target, err = a.guestTargetOnOwner(target, extra.VMID, extra.LogVM); err != nil {
+		return nil, err
+	}
 	resultPath := filepath.Join(directory, "Result.json")
 	label := guestTargetLabel(target, a.computerName)
 	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Transport", target.Mode, "-Mode", mode, "-EnginePath", engine, "-ResultPath", resultPath}
@@ -362,7 +382,7 @@ func (a *application) runGuestRemoteOptions(target guestTarget, mode string, pla
 			arguments = append(arguments, "-VMId", extra.VMID)
 		}
 	case "winrm":
-		arguments = append(arguments, "-ComputerName", target.Computer)
+		arguments = append(arguments, "-ComputerName", kerberosName(target.Computer))
 	}
 	if plan != nil {
 		planPath := filepath.Join(directory, "Plan.json")
@@ -385,7 +405,7 @@ func (a *application) runGuestRemoteOptions(target guestTarget, mode string, pla
 	hostUser, hostPassword := "", ""
 	if target.Mode == "hostdirect" {
 		a.mu.Lock()
-		hostUser, hostPassword = a.hvRemote.user, a.hvRemote.password
+		hostUser, hostPassword = a.hostAccountLocked(target.Host)
 		a.mu.Unlock()
 	}
 	if extra.WaitSeconds > 0 {

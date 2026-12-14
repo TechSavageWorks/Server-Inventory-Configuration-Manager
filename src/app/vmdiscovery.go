@@ -46,6 +46,12 @@ type vmReceiverAnnouncement struct {
 	Pairing     bool     `json:"pairing"`
 	Addresses   []string `json:"addresses,omitempty"`
 	Fingerprint string   `json:"fingerprint,omitempty"`
+	// Kind is "agent" for a replication agent's answer (agentFindQuery),
+	// empty for a receiver. DNS is the agent computer's full DNS name.
+	Kind string `json:"kind,omitempty"`
+	DNS  string `json:"dns,omitempty"`
+	// OS is the agent's operating system ("windows" or "linux").
+	OS string `json:"os,omitempty"`
 	// Seen is filled by the finder: the address the answer came from.
 	Seen []string `json:"seen,omitempty"`
 }
@@ -85,6 +91,7 @@ func vmFingerprint(thumbprint string) string {
 // vmDiscoveryResponder answers find requests for one receiver.
 type vmDiscoveryResponder struct {
 	conn    net.PacketConn
+	query   string
 	info    func() vmReceiverAnnouncement
 	mu      sync.Mutex
 	window  time.Time
@@ -96,11 +103,18 @@ type vmDiscoveryResponder struct {
 // in use (another receiver on this computer) is not an error for the
 // receiver: it simply is not found automatically.
 func startVMDiscoveryResponder(address string, info func() vmReceiverAnnouncement) (*vmDiscoveryResponder, error) {
+	return startDiscoveryResponderFor(address, vmDiscoveryQuery, info)
+}
+
+// startDiscoveryResponderFor answers only requests that start with query, so
+// receivers (vmDiscoveryQuery) and replication agents (agentFindQuery) never
+// answer each other's searches.
+func startDiscoveryResponderFor(address, query string, info func() vmReceiverAnnouncement) (*vmDiscoveryResponder, error) {
 	conn, err := net.ListenPacket("udp4", address)
 	if err != nil {
 		return nil, err
 	}
-	r := &vmDiscoveryResponder{conn: conn, info: info, done: make(chan struct{})}
+	r := &vmDiscoveryResponder{conn: conn, query: query, info: info, done: make(chan struct{})}
 	go r.serve()
 	return r, nil
 }
@@ -140,10 +154,10 @@ func (r *vmDiscoveryResponder) serve() {
 			continue
 		}
 		text := string(buffer[:n])
-		if !strings.HasPrefix(text, vmDiscoveryQuery) {
+		if !strings.HasPrefix(text, r.query) {
 			continue
 		}
-		nonce := strings.TrimSpace(strings.TrimPrefix(text, vmDiscoveryQuery))
+		nonce := strings.TrimSpace(strings.TrimPrefix(text, r.query))
 		if len(nonce) != 32 {
 			continue
 		}
@@ -205,6 +219,10 @@ func vmBroadcastTargets(port int) []string {
 // answers that arrive within wait. Answers are merged by thumbprint, with
 // every address each was heard from.
 func vmFindReceivers(ctx context.Context, targets []string, wait time.Duration) ([]vmReceiverAnnouncement, error) {
+	return findDiscovered(ctx, targets, wait, vmDiscoveryQuery)
+}
+
+func findDiscovered(ctx context.Context, targets []string, wait time.Duration, prefix string) ([]vmReceiverAnnouncement, error) {
 	conn, err := net.ListenPacket("udp4", ":0")
 	if err != nil {
 		return nil, err
@@ -215,7 +233,7 @@ func vmFindReceivers(ctx context.Context, targets []string, wait time.Duration) 
 		return nil, err
 	}
 	nonce := hex.EncodeToString(nonceBytes)
-	query := []byte(vmDiscoveryQuery + nonce)
+	query := []byte(prefix + nonce)
 	sent := 0
 	for _, target := range targets {
 		address, err := net.ResolveUDPAddr("udp4", target)
@@ -251,6 +269,7 @@ func vmFindReceivers(ctx context.Context, targets []string, wait time.Duration) 
 		}
 		answer.Thumbprint, answer.Name, answer.Fingerprint = thumbprint, vmCleanLabel(answer.Name, 64), vmFingerprint(thumbprint)
 		answer.Version = vmCleanLabel(answer.Version, 32)
+		answer.Kind, answer.DNS, answer.OS = vmCleanLabel(answer.Kind, 16), vmCleanLabel(answer.DNS, 253), vmCleanLabel(answer.OS, 16)
 		host, _, _ := net.SplitHostPort(from.String())
 		seen := net.JoinHostPort(host, strconv.Itoa(answer.Port))
 		// The address we heard it from is the one used; the addresses it

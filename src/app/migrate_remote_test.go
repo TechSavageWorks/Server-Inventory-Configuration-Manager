@@ -53,12 +53,13 @@ func TestMigrateWorkFoldersKeepOldMigrationsAndSeparateTargets(t *testing.T) {
 }
 
 func TestMigrateRemoteFoldersRefuseWindowsLocations(t *testing.T) {
-	for _, bad := range []string{`D:`, `D:\`, `C:\Windows\Shares`, `c:\program files\x`, `C:\Program Files (x86)\x`, `C:\ProgramData\Shares`, `C:\Users\Public\x`, `D:\Shares\..\Windows`, `\\server\share\x`, `Shares\x`} {
+	for _, bad := range []string{`D:`, `D:\`, `C:\Windows\Shares`, `c:\program files\x`, `C:\Program Files (x86)\x`, `C:\ProgramData\Shares`, `C:\Users\Public\x`, `D:\Shares\..\Windows`, `\\server\share\x`, `Shares\x`,
+		`C:\Windows.\System32`, `C:\Windows \System32`, `C:\PROGRA~1\App`, `C:\ProgramData.\x`, `D:\Shares\\x`, `D:\Shares\a:b`, `D:\Shares\*`} {
 		if migrateRemoteFolderProblem(bad) == "" {
 			t.Fatalf("%s was accepted", bad)
 		}
 	}
-	for _, good := range []string{`D:\Shares\Finance`, `C:\Data\Finance`, `E:\Program Files Old\Finance`, `C:\Users2\x`} {
+	for _, good := range []string{`D:\Shares\Finance`, `C:\Data\Finance`, `E:\Program Files Old\Finance`, `C:\Users2\x`, `D:\Shares\v1.2 data`} {
 		if reason := migrateRemoteFolderProblem(good); reason != "" {
 			t.Fatalf("%s was refused: %s", good, reason)
 		}

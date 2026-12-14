@@ -116,22 +116,22 @@ func TestSSHInstallTrustsOnlyTheHostKeyAndKeepsThePasswordOffCommandLines(t *tes
 	var logged []string
 	log := func(s string) { logged = append(logged, s) }
 
-	_, _, err := replSSHInstallAgent(context.Background(), target, agent, 44390, log)
+	_, _, _, err := replSSHInstallAgent(context.Background(), target, agent, nil, "", 44390, log)
 	var untrusted *replUntrustedHostKey
 	if !errors.As(err, &untrusted) || untrusted.Fingerprint != fingerprint || untrusted.Changed {
 		t.Fatalf("an unknown host key must be refused with its fingerprint: %v", err)
 	}
 	target.HostKey = "SHA256:somethingelse"
-	if _, _, err := replSSHInstallAgent(context.Background(), target, agent, 44390, log); !errors.As(err, &untrusted) || !untrusted.Changed {
+	if _, _, _, err := replSSHInstallAgent(context.Background(), target, agent, nil, "", 44390, log); !errors.As(err, &untrusted) || !untrusted.Changed {
 		t.Fatalf("a different host key must be refused as changed: %v", err)
 	}
 	target.HostKey = fingerprint
 	wrong := target
 	wrong.Password = "nope"
-	if _, _, err := replSSHInstallAgent(context.Background(), wrong, agent, 44390, log); err == nil || !strings.Contains(err.Error(), "refused") {
+	if _, _, _, err := replSSHInstallAgent(context.Background(), wrong, agent, nil, "", 44390, log); err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("a wrong password: %v", err)
 	}
-	key, thumbprint, err := replSSHInstallAgent(context.Background(), target, agent, 44390, log)
+	key, thumbprint, _, err := replSSHInstallAgent(context.Background(), target, agent, nil, "", 44390, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,8 +157,29 @@ func TestSSHInstallTrustsOnlyTheHostKeyAndKeepsThePasswordOffCommandLines(t *tes
 	}
 	// A failing install reports the agent's output, without the password.
 	failing := []byte("#!/bin/sh\necho 'disk full " + password + "' >&2\nexit 1\n")
-	if _, _, err := replSSHInstallAgent(context.Background(), target, failing, 44390, log); err == nil || strings.Contains(err.Error(), password) || !strings.Contains(err.Error(), "disk full") {
+	if _, _, _, err := replSSHInstallAgent(context.Background(), target, failing, nil, "", 44390, log); err == nil || strings.Contains(err.Error(), password) || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("a failing install: %v", err)
+	}
+	// An agent of this version that runs is paired with its own
+	// --agent-pair: nothing is copied and it keeps its port (rule 202).
+	installed := filepath.Join(t.TempDir(), "simm-agent")
+	os.WriteFile(installed, []byte("#!/bin/sh\ncase \"$1\" in --version) echo 9.8.7;; --agent-pair) echo 'Agent port:             44555'; echo 'Agent key:              zyxwvutsrqponmlkjihgfedcba765432'; echo 'Certificate thumbprint: "+thumb+"';; *) exit 3;; esac\n"), 0755)
+	oldPath, oldCheck := replLinuxAgentPath, replSSHServiceCheck
+	replLinuxAgentPath, replSSHServiceCheck = installed, "true"
+	defer func() { replLinuxAgentPath, replSSHServiceCheck = oldPath, oldCheck }()
+	before := len(commands())
+	key, _, gotPort, err := replSSHInstallAgent(context.Background(), target, nil, errors.New("no installer"), "9.8.7", 44390, log)
+	if err != nil || key != "zyxwvutsrqponmlkjihgfedcba765432" || gotPort != 44555 {
+		t.Fatalf("pairing a current agent: %q %d %v", key, gotPort, err)
+	}
+	for _, command := range commands()[before:] {
+		if strings.Contains(command, "--agent-install") || strings.Contains(command, "mktemp") {
+			t.Fatalf("pairing a current agent copied or installed it: %s", command)
+		}
+	}
+	// An older agent without the installer beside the console says so.
+	if _, _, _, err := replSSHInstallAgent(context.Background(), target, nil, errors.New("the installer is missing"), "9.8.8", 44390, log); err == nil || !strings.Contains(err.Error(), "the installer is missing") {
+		t.Fatalf("an older agent without the installer: %v", err)
 	}
 	if _, err := replLoadLinuxAgent(filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Fatal("a missing agent file was accepted")

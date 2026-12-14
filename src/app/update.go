@@ -27,15 +27,22 @@ import (
 const (
 	applicationID              = "Server-Inventory-Configuration-Manager"
 	stableExecutableName       = "Server-Inventory-Configuration-Manager.exe"
-	updateFeedURL              = "https://github.com/TechSavage1989/Server-Inventory-Configuration-Manager/releases/latest/download/update-manifest.json"
+	updateFeedURL              = "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/update-manifest.json"
 	updateCheckInterval        = 5 * time.Minute
 	updateFocusInterval        = 2 * time.Minute
 	manualUpdateCooldown       = 30 * time.Second
+	updateParentExitWait       = 3 * time.Minute
 	maximumUpdateBytes   int64 = 64 * 1024 * 1024
 	binaryIdentityPrefix       = "SICM_BINARY_ID|Server-Inventory-Configuration-Manager|"
 )
 
 var binaryIdentityMarker = binaryIdentityPrefix + appVersion + "|"
+
+func init() {
+	// Only a downloaded prerelease exposes Test. Checking for Test builds
+	// still requires an explicit choice saved in update-channel.json.
+	testChannelOffered = isTestVersion(appVersion)
+}
 
 var (
 	kernel32                     = syscall.NewLazyDLL("kernel32.dll")
@@ -88,10 +95,13 @@ type updateStateResponse struct {
 	LastCheckUnixMs  int64    `json:"lastCheckUnixMs"`
 	Notice           string   `json:"notice,omitempty"`
 	InstallFailed    bool     `json:"installFailed,omitempty"`
-	Channel          string   `json:"channel"`               // stable or test
-	TestVersion      string   `json:"testVersion,omitempty"` // newest test build seen (Test channel)
-	StableVersion    string   `json:"stableVersion,omitempty"`
-	ToStable         bool     `json:"toStable,omitempty"` // the offer returns a test build to stable
+	Channel          string   `json:"channel"` // stable or test
+	// TestChannelOffered is false while no test builds are offered: the
+	// page then hides the Test option.
+	TestChannelOffered bool   `json:"testChannelOffered"`
+	TestVersion        string `json:"testVersion,omitempty"` // newest test build seen (Test channel)
+	StableVersion      string `json:"stableVersion,omitempty"`
+	ToStable           bool   `json:"toStable,omitempty"` // the offer returns a test build to stable
 }
 
 type updateRuntime struct {
@@ -228,11 +238,12 @@ func (a *application) updateSnapshot() updateStateResponse {
 	defer a.update.mu.Unlock()
 	state := a.update.state
 	state.Notes = append([]string(nil), state.Notes...)
+	state.TestChannelOffered = testChannelOffered
 	return state
 }
 
 func (a *application) logUpdate(format string, args ...any) {
-	line := time.Now().Format("2006-01-02 15:04:05.000") + "  " + fmt.Sprintf(format, args...) + "\r\n"
+	line := uiLogStamp(time.Now()) + "  " + fmt.Sprintf(format, args...) + "\r\n"
 	_ = os.MkdirAll(a.update.logsDir, 0o755)
 	file, err := os.OpenFile(a.update.updateLogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err == nil {
@@ -368,7 +379,8 @@ func validateManifest(manifest *updateManifest) error {
 	if strings.TrimSpace(manifest.ReleaseURL) == "" {
 		return errors.New("update manifest release URL is missing")
 	}
-	if manifest.ReleaseURL != repositoryURL+"/releases/tag/v"+manifest.Version {
+	releaseOwner, ok := repositoryURLOwner(manifest.ReleaseURL, "/releases/tag/v"+manifest.Version)
+	if !ok {
 		return errors.New("release URL does not match the expected repository/version")
 	}
 	if err := validateHTTPSURL(manifest.ReleaseURL); err != nil {
@@ -377,7 +389,9 @@ func validateManifest(manifest *updateManifest) error {
 	if manifest.Asset.Name != stableExecutableName {
 		return fmt.Errorf("unexpected update asset %q", manifest.Asset.Name)
 	}
-	if manifest.Asset.URL != repositoryURL+"/releases/download/v"+manifest.Version+"/"+stableExecutableName {
+	// Either accepted owner (repositoryOwners), but the same one as the
+	// release URL: one manifest describes one release.
+	if assetOwner, ok := repositoryURLOwner(manifest.Asset.URL, "/releases/download/v"+manifest.Version+"/"+stableExecutableName); !ok || assetOwner != releaseOwner {
 		return errors.New("asset URL does not match the expected repository/version")
 	}
 	if err := validateHTTPSURL(manifest.Asset.URL); err != nil {
@@ -402,6 +416,14 @@ func newUpdateHTTPClient() *http.Client {
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 8 {
 				return errors.New("too many update redirects")
+			}
+			// The Test channel's release listing (api.github.com) may be
+			// redirected only to the listing again: after the repository
+			// moves, GitHub answers the old owner's address with a 301 to
+			// /repositories/<id>/releases. api.github.com is never allowed
+			// for any other request or path.
+			if len(via) > 0 && isReleasesAPIURL(via[0].URL) && isReleasesAPIURL(req.URL) {
+				return nil
 			}
 			if validateHTTPSURL(req.URL.String()) != nil {
 				return fmt.Errorf("redirected to untrusted update URL %q", req.URL.String())
@@ -456,7 +478,7 @@ func (a *application) beginUpdateCheck(manual bool, focus bool) error {
 		if until, err := time.Parse(time.RFC3339, cache.BackoffUntilUTC); err == nil && now.Before(until) {
 			a.update.state.Status = "cooldown"
 			a.update.state.Title = "Update checks paused"
-			a.update.state.Message = fmt.Sprintf("Installed %s. Check unavailable; retry after %s.", appVersion, until.Local().Format("15:04:05"))
+			a.update.state.Message = fmt.Sprintf("Installed %s. Check unavailable; retry after %s.", appVersion, uiClockSec(until))
 			return nil
 		}
 	}
@@ -660,7 +682,7 @@ func (a *application) applyManifestState(stable, test *updateManifest, logResult
 	a.update.state.ReleaseURL = manifest.ReleaseURL
 	a.update.state.Available = offer
 	if offer {
-		a.update.state.Notes = append([]string(nil), manifest.Notes...)
+		a.update.state.Notes = updatePlainNotes(manifest.Notes)
 		a.update.state.ReadMore = manifest.ReadMore
 	} else {
 		a.update.state.Notes = nil
@@ -797,6 +819,9 @@ func (a *application) fetchTestManifest(cache *updateCache) (*updateManifest, ti
 func (a *application) setUpdateChannel(channel string) error {
 	if !validUpdateChannel(channel) {
 		return errors.New("Choose the Stable or Test update channel.")
+	}
+	if channel == updateChannelTest && !testChannelOffered {
+		return errors.New("Test builds are not offered at this time. Only stable releases are checked and offered.")
 	}
 	a.mu.Lock()
 	installing := a.installing
@@ -1031,15 +1056,113 @@ func randomToken(bytesCount int) (string, error) {
 	return hex.EncodeToString(data), nil
 }
 
-func (a *application) installReadyUpdate() error {
+// installCopiesError says only migration plan copy rounds keep an update
+// from installing: the page offers Stop copies and install.
+type installCopiesError struct{ names []string }
+
+func (e installCopiesError) Error() string {
+	return mbStopCopiesText(e.names)
+}
+
+// installStopCopiesWait is how long Stop copies and install waits for the
+// rounds to stop (each removes its own snapshot or checkpoint first).
+const installStopCopiesWait = 10 * time.Minute
+
+// installBlockReason says what keeps an update from installing now, or "".
+// Caller holds a.mu.
+func (a *application) installBlockReasonLocked() string {
+	switch {
+	case a.installing:
+		return "An update is already being installed."
+	case a.state.Running:
+		return "A collection is running; finish or cancel it before installing an update."
+	case a.criticalOperations > 0:
+		if a.plans.copying != nil {
+			return vmPlanCopyText(a.plans.copying) + "; install when it ends."
+		}
+		return "A migration, restore or other step is running; install when it ends."
+	}
+	return ""
+}
+
+// stopPlanCopiesForInstall stops the running copy rounds of migration plans
+// and waits until they have stopped. It refuses while a cutover runs or
+// anything other than plan copies keeps the update from installing; with
+// stop false it only says so (installCopiesError). The runner is held so no
+// new round starts until the install begins or this fails.
+func (a *application) stopPlanCopiesForInstall(stop bool) (func(), error) {
+	none := func() {}
+	runner := a.plans.runner
 	a.mu.Lock()
-	running := a.state.Running || a.installing || a.criticalOperations > 0
-	if !running {
+	copying := a.plans.copying != nil
+	only := copying && !a.state.Running && !a.installing && a.criticalOperations == 1
+	reason := a.installBlockReasonLocked()
+	a.mu.Unlock()
+	if reason == "" {
+		return none, nil
+	}
+	if !only || runner == nil {
+		return none, errors.New(reason)
+	}
+	rounds, cutovers := runner.CopyActivity()
+	if cutovers > 0 {
+		return none, errors.New("A cutover is running; install the update when it has finished.")
+	}
+	if rounds == 0 {
+		return none, errors.New(reason)
+	}
+	if !stop {
+		names := []string{}
+		for _, v := range runner.ActiveNames() {
+			names = append(names, v)
+		}
+		return none, installCopiesError{names: names}
+	}
+	runner.Hold("Copies are stopped while an update is installed.")
+	release := func() { runner.Unhold() }
+	stopped, cutting := runner.StopCopyRounds()
+	if len(cutting) > 0 {
+		release()
+		return none, errors.New("A cutover is running; install the update when it has finished.")
+	}
+	a.vmwareLog("Stopping copy rounds of %s to install the update; they carry on after the restart.", strings.Join(stopped, ", "))
+	deadline := time.Now().Add(installStopCopiesWait)
+	for {
+		a.mu.Lock()
+		busy := a.plans.copying != nil || a.criticalOperations > 0 || a.state.Running
+		a.mu.Unlock()
+		if !busy {
+			return release, nil
+		}
+		if time.Now().After(deadline) {
+			release()
+			return none, errors.New("The copy rounds did not stop in time; try again in a few minutes.")
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+func (a *application) installReadyUpdate() error {
+	return a.installReadyUpdateWith(false)
+}
+
+// installReadyUpdateWith installs the ready update; with stopCopies it
+// first stops running migration plan copy rounds (they resume after the
+// restart, rule 132).
+func (a *application) installReadyUpdateWith(stopCopies bool) error {
+	release, err := a.stopPlanCopiesForInstall(stopCopies)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	reason := a.installBlockReasonLocked()
+	if reason == "" {
 		a.installing = true
 	}
 	a.mu.Unlock()
-	if running {
-		return errors.New("a collection is running; finish or cancel it before installing an update")
+	if reason != "" {
+		release()
+		return errors.New(reason)
 	}
 	started := false
 	defer func() {
@@ -1047,6 +1170,7 @@ func (a *application) installReadyUpdate() error {
 			a.mu.Lock()
 			a.installing = false
 			a.mu.Unlock()
+			release()
 		}
 	}()
 	a.update.mu.Lock()
@@ -1154,7 +1278,7 @@ func unsafePointer(value *uint32) uintptr {
 }
 
 func helperLog(path, format string, args ...any) {
-	line := time.Now().Format("2006-01-02 15:04:05.000") + "  " + fmt.Sprintf(format, args...) + "\r\n"
+	line := uiLogStamp(time.Now()) + "  " + fmt.Sprintf(format, args...) + "\r\n"
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err == nil {
@@ -1200,16 +1324,19 @@ func restoreRollbackExecutable(rollbackPath, target string) error {
 	if err != nil || !strings.EqualFold(hash, meta.SHA256) {
 		return errors.New("rollback executable checksum mismatch")
 	}
-	temp := filepath.Join(filepath.Dir(target), fmt.Sprintf(".%s.rollback-%d.tmp.exe", strings.TrimSuffix(filepath.Base(target), filepath.Ext(target)), os.Getpid()))
+	temp := updateTempName(target, "rollback", os.Getpid())
 	_ = os.Remove(temp)
 	if err := copyFile(rollbackPath, temp); err != nil {
+		_ = os.Remove(temp)
+		notifyShellReplaced(temp, target)
 		return err
 	}
 	if err := atomicReplaceFile(temp, target); err != nil {
 		_ = os.Remove(temp)
+		notifyShellReplaced(temp, target)
 		return err
 	}
-	notifyShellIcon(target)
+	notifyShellReplaced(temp, target)
 	return nil
 }
 
@@ -1265,12 +1392,20 @@ func runUpdateHelper(args []string) int {
 			helperLog(logPath, "Previous app browser session closed")
 		}
 	}
-	deadline := time.Now().Add(45 * time.Second)
+	// The old copy saves its work and hands receiving to the service as it
+	// closes, which took longer than the earlier 45-second wait on a busy
+	// receiver (3.5.33 to 3.5.34: the update restarted the old version).
+	deadline := time.Now().Add(updateParentExitWait)
+	nextNote := time.Now().Add(30 * time.Second)
 	for parentPID > 0 && processStillRunning(parentPID) && time.Now().Before(deadline) {
 		time.Sleep(250 * time.Millisecond)
+		if time.Now().After(nextNote) {
+			helperLog(logPath, "Waiting for the previous copy (PID %d) to close", parentPID)
+			nextNote = time.Now().Add(30 * time.Second)
+		}
 	}
 	if parentPID > 0 && processStillRunning(parentPID) {
-		return fail(4, oldVersion, "", "Parent process did not exit before timeout.")
+		return fail(4, oldVersion, "", "The previous copy did not close within 3 minutes.")
 	}
 	// From here the old copy has exited, so every early return starts it
 	// again: the person is never left with no application.
@@ -1293,9 +1428,14 @@ func runUpdateHelper(args []string) int {
 		return fail(6, oldVersion, "", "Staged update hash validation failed. actual=%s err=%v", actualHash, err)
 	}
 	targetDir := filepath.Dir(target)
-	tempTarget := filepath.Join(targetDir, fmt.Sprintf(".%s.update-%d.tmp.exe", strings.TrimSuffix(filepath.Base(target), filepath.Ext(target)), os.Getpid()))
+	tempTarget := updateTempName(target, "update", os.Getpid())
 	_ = os.Remove(tempTarget)
-	defer os.Remove(tempTarget)
+	// Whether the replace succeeds or fails, the transient file is gone when
+	// the helper ends: tell Explorer so no ghost icon of it stays behind.
+	defer func() {
+		_ = os.Remove(tempTarget)
+		notifyShellReplaced(tempTarget, target)
+	}()
 	sleep := func(d time.Duration) { time.Sleep(d) }
 	if tries, err := retryFileOperation(func() error { return copyFile(stagedPath, tempTarget) }, fileLockBudget, sleep); err != nil {
 		_ = os.Remove(tempTarget)
@@ -1363,7 +1503,7 @@ func runUpdateHelper(args []string) int {
 		return fail(14, oldVersion, "", "Installed file mismatch; previous version restored")
 	}
 	helperLog(logPath, "Installed file verified as %s (SHA-256 %s)", expectedVersion, expectedHash)
-	notifyShellIcon(target)
+	notifyShellReplaced(tempTarget, target)
 	launchArgs := []string{"--health-token", healthToken}
 
 	restartOriginal = false

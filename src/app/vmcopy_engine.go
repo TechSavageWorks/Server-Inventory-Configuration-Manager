@@ -43,20 +43,41 @@ type vmCopyState struct {
 	// come from the same moment before a VM is started from them.
 	Round string `json:"round,omitempty"`
 	// Machine describes the computer the copy came from (replication).
-	Machine  *vmSourceMachine `json:"machine,omitempty"`
-	Complete bool             `json:"complete"`
-	Verified bool             `json:"verified"`
-	Updated  time.Time        `json:"updated"`
+	Machine *vmSourceMachine `json:"machine,omitempty"`
+	// PointAt is when the round that made the finished copy began (its
+	// snapshot), the same for every disk of the round: the recovery point
+	// the copy holds (vmpoints.go).
+	PointAt time.Time `json:"pointAt,omitempty"`
+	// Writer names the sender (a replication job's ID) whose rounds last
+	// wrote the copy through a receiver, so the receiver can trust its own
+	// record when that sender asks to compare again (vmReceiverTrustsRecord).
+	Writer string `json:"writer,omitempty"`
+	// Seed says the copy started from a restored copy already on this side
+	// (vmseed.go): its hashes are what that file holds, and the first round
+	// that opens it adopts its source and sends only chunks that differ.
+	Seed     *vmSeedOrigin `json:"seed,omitempty"`
+	Complete bool          `json:"complete"`
+	Verified bool          `json:"verified"`
+	Updated  time.Time     `json:"updated"`
 }
 
 type vmCopyProgress struct {
-	Pass         int   `json:"pass"`
-	Chunks       int   `json:"chunks"`
-	Done         int   `json:"done"`
-	BytesRead    int64 `json:"bytesRead"`
-	BytesWritten int64 `json:"bytesWritten"`
-	Changed      int   `json:"changed"`
-	Zero         int   `json:"zero"`
+	// PlannedRead counts selected chunk bytes, including any missing hashes.
+	// SavedRead counts only selected bytes confirmed in disk order.
+	ExtraRead     int64 `json:"extraRead,omitempty"`
+	PlannedRead   int64 `json:"plannedRead,omitempty"`
+	SavedRead     int64 `json:"savedRead,omitempty"`
+	ResumeAt      int64 `json:"resumeAt,omitempty"`
+	ResumeSaved   bool  `json:"resumeSaved,omitempty"`
+	ResumeFailed  bool  `json:"resumeFailed,omitempty"`
+	TrackedResume bool  `json:"trackedResume,omitempty"`
+	Pass          int   `json:"pass"`
+	Chunks        int   `json:"chunks"`
+	Done          int   `json:"done"`
+	BytesRead     int64 `json:"bytesRead"`
+	BytesWritten  int64 `json:"bytesWritten"`
+	Changed       int   `json:"changed"`
+	Zero          int   `json:"zero"`
 	// BytesSent is what crossed the network after compression, when the
 	// sink sends over a network.
 	BytesSent int64 `json:"bytesSent,omitempty"`
@@ -64,6 +85,43 @@ type vmCopyProgress struct {
 	// finished copy is verified; VerifyTotal is 0 until verify starts.
 	VerifyDone  int `json:"verifyDone,omitempty"`
 	VerifyTotal int `json:"verifyTotal,omitempty"`
+	// VerifyBytes and VerifyTotalBytes are the same in bytes, and
+	// VerifyStarted is when the read-back began, so a verify shows the
+	// same bar, speed and time left as the copy before it.
+	VerifyBytes      int64     `json:"verifyBytes,omitempty"`
+	VerifyTotalBytes int64     `json:"verifyTotalBytes,omitempty"`
+	VerifyStarted    time.Time `json:"verifyStarted,omitempty"`
+	// WorkTotal is how many bytes of this pass hold data in use (the
+	// chunks it reads that overlap Work, or every chunk it reads when Work
+	// is nil), and WorkDone how many of those are done, so a progress bar
+	// of a large, mostly empty disk moves with the data, not its size.
+	WorkTotal int64 `json:"workTotal,omitempty"`
+	WorkDone  int64 `json:"workDone,omitempty"`
+	// Saved is how many chunks from the start of the disk the target had
+	// saved at the last checkpoint, so an interrupted pass can resume
+	// there (rule 213). It never counts a chunk the target may have lost.
+	Saved      int   `json:"saved,omitempty"`
+	SavedBytes int64 `json:"savedBytes,omitempty"`
+}
+
+// vmResumeFloor is a sink that can lose chunks it acknowledged (a receiver
+// that restarted before saving them): ResumeFloor is the lowest chunk it
+// may have lost in this pass, or -1.
+type vmResumeFloor interface {
+	ResumeFloor() int
+}
+
+// vmVerifyBytesOf is how many bytes of a copy of size bytes in chunks of
+// chunk bytes the first done chunks hold.
+func vmVerifyBytesOf(done int, chunk, size int64) int64 {
+	n := int64(done) * chunk
+	if n > size {
+		n = size
+	}
+	if n < 0 {
+		n = 0
+	}
+	return n
 }
 
 type vmVerifyProgressKey struct{}
@@ -80,7 +138,10 @@ type vmSentCounter interface {
 }
 
 type vmCopyOptions struct {
-	ChunkSize int64
+	// resume is used only by a replication source with a tracking base.
+	resume       *replPassWriter
+	keepFinished bool
+	ChunkSize    int64
 	// Verify reads the finished VHDX back and compares every chunk hash.
 	Verify   bool
 	Progress func(vmCopyProgress)
@@ -90,18 +151,27 @@ type vmCopyOptions struct {
 	// ZeroOutside says that, on a first pass with Ranges, everything outside
 	// the ranges is known to be unallocated (zero) on the source.
 	ZeroOutside bool
+	// Work, when set, names the areas that hold data in use; it only
+	// shapes WorkTotal and WorkDone in the progress, never what is read.
+	Work []vmCopyRange
 	// ChangeID is recorded when the pass completes.
 	ChangeID string
 	// Round is recorded when the pass completes (see vmCopyState.Round).
 	Round string
 	// Machine is recorded with the round (see vmCopyState.Machine).
 	Machine *vmSourceMachine
+	// PointAt is recorded when the pass completes (vmCopyState.PointAt);
+	// zero is when this pass began.
+	PointAt time.Time
 	// Activity, when set, is called after every chunk ("copying") and
 	// before the receiver finishes the copy ("finishing"), so a watchdog
 	// can tell a stalled pass from a slow one.
 	Activity func(phase string)
 	// retryDelay is shortened by tests.
 	retryDelay time.Duration
+	// Tests interrupt at a deterministic chunk boundary. Windows may return
+	// the same clock reading for multiple writes, even one nanosecond apart.
+	checkpointEachChunk bool
 }
 
 type vmCopyRange struct {
@@ -115,13 +185,17 @@ type vmCopyResult struct {
 	Resumed  bool           `json:"resumed"`
 	// ChangedChunks lists the chunks whose content changed in this pass
 	// (not those copied for the first time).
-	ChangedChunks []int `json:"-"`
+	ChangedChunks   []int     `json:"-"`
+	StartedAt       time.Time `json:"startedAt,omitempty"`
+	FinishedAt      time.Time `json:"finishedAt,omitempty"`
+	DurationSeconds float64   `json:"durationSeconds,omitempty"`
+	VerifySeconds   float64   `json:"verifySeconds,omitempty"`
 }
 
 func vmCopyStatePath(target string) string { return target + ".copy.json" }
 
 func loadVMCopyState(target string) (*vmCopyState, error) {
-	raw, err := os.ReadFile(vmCopyStatePath(target))
+	raw, err := vmReadRecordFile(vmCopyStatePath(target))
 	if err != nil {
 		return nil, err
 	}
@@ -142,11 +216,8 @@ func saveVMCopyState(state *vmCopyState) error {
 		return err
 	}
 	name := vmCopyStatePath(state.Target)
-	temporary := name + ".tmp"
-	if err := os.WriteFile(temporary, raw, 0600); err != nil {
-		return err
-	}
-	return os.Rename(temporary, name)
+	vmRemoveStaleRecordTemps(name)
+	return vmReplaceRecord(name, raw)
 }
 
 // vmCopySink is where copied chunks go: a VHDX on this computer, or one on
@@ -168,8 +239,134 @@ type vmCopySink interface {
 // vmLocalSink writes a VHDX file and its copy record on this computer.
 type vmLocalSink struct {
 	target string
-	disk   *vhdxFile
-	state  *vmCopyState
+	// fixed makes a new target a fixed VHDX (every block allocated up front)
+	// instead of a dynamic one (rule 277). An existing target keeps its type.
+	fixed bool
+	disk  *vhdxFile
+	state *vmCopyState
+	// points keeps recovery points (vmpoints.go); nil or Keep 0 keeps none
+	// and removes any left from earlier rounds, which a round without its
+	// journal would make wrong.
+	points *vmPointOptions
+	// pointAt replaces the finished copy's PointAt (going back to a point).
+	pointAt time.Time
+	// keepAtLeast journals survive pruning (going back keeps its own).
+	keepAtLeast int
+	journal     *vmUndoJournal
+	// prior is the whole copy this round started from, the point the
+	// round's journal restores; nil when there is none to keep.
+	prior     *vmPointMark
+	noPoints  bool
+	sinceFree int64
+}
+
+// startPoints decides, once a copy is open, whether this round keeps the
+// point it starts from.
+func (s *vmLocalSink) startPoints(state *vmCopyState) error {
+	if !s.points.enabled() {
+		return vmDropCopyPoints(s.target)
+	}
+	open := filepath.Join(vmPointsDir(s.target), vmPointsOpenName)
+	if state.Complete {
+		os.Remove(open) // a leftover of a round whose record was saved after
+		at := state.PointAt
+		if at.IsZero() {
+			at = state.Updated
+		}
+		s.prior = &vmPointMark{At: at, Round: state.Round, Verified: state.Verified}
+		return nil
+	}
+	if _, err := os.Stat(open); err == nil {
+		journal, err := vmOpenUndoJournal(open, true)
+		if err != nil {
+			// Without it the earlier points no longer match the copy.
+			s.points.log(fmt.Sprintf("%s: the recovery points were removed because the open journal could not be read: %v", filepath.Base(s.target), err))
+			return vmDropCopyPoints(s.target)
+		}
+		s.journal = journal
+		mark := journal.header.Restores
+		s.prior = &mark
+		return nil
+	}
+	// Part way through a round that kept nothing: older points no longer
+	// match what the copy will hold.
+	return vmDropCopyPoints(s.target)
+}
+
+// keepOriginal saves a chunk's content before Write replaces it.
+func (s *vmLocalSink) keepOriginal(index int, offset int64, length int64, hash string) error {
+	if s.prior == nil || s.noPoints {
+		return nil
+	}
+	previous := s.state.Hashes[index]
+	if previous == "" || previous == hash {
+		return nil
+	}
+	if s.journal == nil {
+		journal, err := vmCreateUndoJournal(s.target, vmPointHeader{Source: s.state.Source, Size: s.state.Size, ChunkSize: s.state.ChunkSize, Restores: *s.prior, Created: s.points.clock().UTC()})
+		if err != nil {
+			return fmt.Errorf("keeping the recovery point: %w", err)
+		}
+		s.journal = journal
+	}
+	if _, saved := s.journal.records[index]; saved {
+		return nil
+	}
+	s.sinceFree += length
+	if s.sinceFree >= vmPointsCheckFree {
+		s.sinceFree = 0
+		folder := filepath.Dir(s.target)
+		if s.points.short(folder) {
+			vmPruneCopyPoints(s.target, &vmPointOptions{Policy: vmPointPolicy{Keep: 0, MinFreePercent: s.points.Policy.MinFreePercent, MinFreeGB: s.points.Policy.MinFreeGB}, Free: s.points.Free, Log: s.points.Log, now: s.points.now}, 0)
+			if s.points.short(folder) {
+				// No room even without the older points: stop keeping
+				// points rather than fill the volume. The copy goes on.
+				s.journal.Close()
+				s.journal, s.noPoints = nil, true
+				vmDropCopyPoints(s.target)
+				s.points.log(fmt.Sprintf("%s: recovery points were turned off for this round and removed, because the volume of %s is short of free space.", filepath.Base(s.target), folder))
+				return nil
+			}
+		}
+	}
+	data := make([]byte, length)
+	actual := vmCopyZeroHash
+	if previous != vmCopyZeroHash {
+		if _, err := s.disk.ReadAt(data, offset); err != nil && err != io.EOF {
+			return fmt.Errorf("reading %s to keep its recovery point: %w", s.target, err)
+		}
+		if !vmIsZero(data) {
+			sum := sha256.Sum256(data)
+			actual = hex.EncodeToString(sum[:])
+		}
+	}
+	if err := s.journal.save(index, data, actual); err != nil {
+		return fmt.Errorf("keeping the recovery point: %w", err)
+	}
+	return nil
+}
+
+// finishPoints seals the round's journal (an empty one when nothing
+// changed, so every disk of the VM has the point) and prunes.
+func (s *vmLocalSink) finishPoints() {
+	if s.prior == nil || s.noPoints {
+		return
+	}
+	if s.journal == nil {
+		journal, err := vmCreateUndoJournal(s.target, vmPointHeader{Source: s.state.Source, Size: s.state.Size, ChunkSize: s.state.ChunkSize, Restores: *s.prior, Created: s.points.clock().UTC()})
+		if err != nil {
+			s.points.log(fmt.Sprintf("%s: the recovery point before this round was not kept: %v", filepath.Base(s.target), err))
+			vmDropCopyPoints(s.target)
+			return
+		}
+		s.journal = journal
+	}
+	if err := s.journal.seal(); err != nil {
+		s.points.log(fmt.Sprintf("%s: the recovery point before this round was not kept: %v", filepath.Base(s.target), err))
+		vmDropCopyPoints(s.target)
+	}
+	s.journal = nil
+	vmPruneCopyPoints(s.target, s.points, s.keepAtLeast)
 }
 
 func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, bool, error) {
@@ -182,6 +379,12 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 	_, targetErr := os.Stat(target)
 	switch {
 	case targetErr == nil && stateErr == nil:
+		rehash := false
+		if vmIsSeedRecord(state) {
+			if rehash, err = vmSeedAdoptSource(state, source, size, chunkSize); err != nil {
+				return nil, false, err
+			}
+		}
 		if state.Size != size || state.ChunkSize != chunkSize {
 			return nil, false, fmt.Errorf("%s was copied from a %s disk; this source is %s. Choose a new target file", target, vmFormatBytes(state.Size), vmFormatBytes(size))
 		}
@@ -196,7 +399,24 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 			disk.Close()
 			return nil, false, fmt.Errorf("%s does not match its copy record", target)
 		}
+		if rehash {
+			if err := vmRescanHashes(context.Background(), disk, state, nil); err != nil {
+				disk.Close()
+				return nil, false, err
+			}
+		}
+		if state.Seed != nil && state.Passes == 0 {
+			if err := saveVMCopyState(state); err != nil {
+				disk.Close()
+				return nil, false, err
+			}
+		}
 		s.disk, s.state = disk, state
+		if err := s.startPoints(state); err != nil {
+			disk.Close()
+			s.disk = nil
+			return nil, false, err
+		}
 		return vmCopyStateClone(state), true, nil
 	case targetErr == nil:
 		return nil, false, fmt.Errorf("%s already exists and was not created by this copy; choose a new file name so nothing is overwritten", target)
@@ -206,7 +426,12 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		return nil, false, err
 	}
-	disk, err := createVHDX(target, size)
+	if s.fixed {
+		if why := vmFixedSpaceProblem(filepath.Dir(target), size); why != "" {
+			return nil, false, errors.New(why)
+		}
+	}
+	disk, err := createVHDXWithBlockSize(target, size, vhdxBlockSizeForChunk(chunkSize), s.fixed)
 	if err != nil {
 		return nil, false, err
 	}
@@ -218,6 +443,7 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 		return nil, false, err
 	}
 	s.disk, s.state = disk, state
+	vmDropCopyPoints(target) // never left by a copy of another disk
 	return vmCopyStateClone(state), false, nil
 }
 
@@ -238,6 +464,9 @@ func (s *vmLocalSink) Write(index int, data []byte, hash string) (int64, error) 
 	}
 	if int64(len(data)) != want {
 		return 0, fmt.Errorf("chunk %d is %d bytes, not %d", index, len(data), want)
+	}
+	if err := s.keepOriginal(index, offset, want, hash); err != nil {
+		return 0, err
 	}
 	written := int64(0)
 	if hash != vmCopyZeroHash || s.disk.blockOffset(offset/s.disk.blockSize) != 0 {
@@ -270,6 +499,13 @@ func (s *vmLocalSink) Finish(ctx context.Context, state *vmCopyState, verify boo
 	}
 	s.state.Passes, s.state.ChangeID, s.state.Round, s.state.Complete, s.state.Verified = state.Passes, state.ChangeID, state.Round, true, false
 	s.state.Machine = state.Machine
+	s.state.PointAt = state.PointAt
+	if !s.pointAt.IsZero() {
+		s.state.PointAt = s.pointAt
+	}
+	if s.state.PointAt.IsZero() {
+		s.state.PointAt = time.Now().UTC()
+	}
 	if verify {
 		if err := vmVerifyCopy(ctx, s.disk, s.state); err != nil {
 			saveVMCopyState(s.state)
@@ -285,6 +521,7 @@ func (s *vmLocalSink) Finish(ctx context.Context, state *vmCopyState, verify boo
 	if err := saveVMCopyState(s.state); err != nil {
 		return nil, err
 	}
+	s.finishPoints()
 	return vmCopyStateClone(s.state), nil
 }
 
@@ -295,6 +532,8 @@ func (s *vmLocalSink) Close() error {
 	if s.state != nil {
 		saveVMCopyState(s.state)
 	}
+	s.journal.Close()
+	s.journal = nil
 	err := s.disk.Close()
 	s.disk = nil
 	return err
@@ -324,6 +563,7 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 	if size%vhdxLogicalSector != 0 {
 		return nil, fmt.Errorf("the source is %d bytes, not a whole number of 512-byte sectors", size)
 	}
+	passStarted := time.Now().UTC()
 	state, resumed, err := sink.Open(source.Describe(), size, options.ChunkSize)
 	if err != nil {
 		return nil, err
@@ -331,9 +571,17 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 	defer sink.Close()
 	result := &vmCopyResult{Resumed: resumed}
 
+	progress := vmCopyProgress{Pass: state.Passes + 1, Chunks: len(state.Hashes)}
+	if !options.resume.check(state, resumed) {
+		options.Ranges = nil
+		options.ZeroOutside = false
+		progress.ResumeFailed = true
+	} else if options.resume != nil && options.resume.pass.Offset > 0 {
+		progress.ResumeAt = options.resume.pass.Offset
+		progress.TrackedResume = options.resume.pass.Incremental
+	}
 	state.Passes++
 	state.Complete, state.Verified = false, false
-	progress := vmCopyProgress{Pass: state.Passes, Chunks: len(state.Hashes)}
 	selected := vmCopySelected(state, options.Ranges)
 	if options.ZeroOutside && options.Ranges != nil {
 		inRanges := vmCopyInRanges(state, options.Ranges)
@@ -349,6 +597,29 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		}
 		selected = vmCopySelected(state, options.Ranges)
 	}
+	for index, read := range selected {
+		if read {
+			progress.PlannedRead += vmChunkLength(state, index)
+		}
+	}
+	work := selected
+	if options.Work != nil {
+		inWork := vmCopyInRanges(state, options.Work)
+		work = make([]bool, len(selected))
+		for index := range selected {
+			work[index] = selected[index] && inWork[index]
+		}
+	}
+	// Only a pass told what is in use reports it: without Work the total
+	// would be the whole disk, which the job row showed as "2.2 TB in use"
+	// for a disk with 250 GB of data (James, 2026-12-09).
+	if options.Work != nil {
+		for index, w := range work {
+			if w {
+				progress.WorkTotal += vmChunkLength(state, index)
+			}
+		}
+	}
 	lastSave := time.Now()
 	sentBase := int64(0)
 	counter, counts := sink.(vmSentCounter)
@@ -362,6 +633,37 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		if options.Progress != nil {
 			options.Progress(progress)
 		}
+	}
+	lastProgress := time.Now()
+	confirmed := 0
+	checkpoint := func() error {
+		if err := sink.Checkpoint(state); err != nil {
+			return err
+		}
+		lastSave = time.Now()
+		lastProgress = lastSave
+		progress.Saved = progress.Done
+		if floor, ok := sink.(vmResumeFloor); ok {
+			if lost := floor.ResumeFloor(); lost >= 0 && lost < progress.Saved {
+				progress.Saved = lost
+			}
+		}
+		if progress.Saved < confirmed {
+			confirmed = 0
+			progress.SavedRead = 0
+		}
+		for ; confirmed < progress.Saved; confirmed++ {
+			if selected[confirmed] {
+				progress.SavedRead += vmChunkLength(state, confirmed)
+			}
+		}
+		progress.SavedBytes = replPassOffset(progress.Saved, state.ChunkSize, state.Size)
+		if w := options.resume; w != nil {
+			progress.ResumeSaved = w.save(state, progress.SavedBytes)
+			progress.ResumeFailed = w.failed
+		}
+		report()
+		return nil
 	}
 	// Report the size of the pass before any chunk, so a progress bar
 	// starts at zero with its total known.
@@ -378,26 +680,25 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			sink.Checkpoint(state)
+			_ = checkpoint()
 			return nil, err
 		}
 		var item vmCopyChunk
 		select {
 		case item = <-chunks:
 		case <-ctx.Done():
-			sink.Checkpoint(state)
+			_ = checkpoint()
 			return nil, ctx.Err()
 		}
 		if item.err != nil {
-			sink.Checkpoint(state)
+			_ = checkpoint()
 			return nil, item.err
 		}
 		if item.index != index {
-			sink.Checkpoint(state)
+			_ = checkpoint()
 			return nil, fmt.Errorf("internal error: chunk %d arrived for %d", item.index, index)
 		}
 		chunk, hash := item.data, item.hash
-		progress.BytesRead += int64(len(chunk))
 		if hash == vmCopyZeroHash {
 			progress.Zero++
 		}
@@ -406,7 +707,7 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			written, err := sink.Write(index, chunk, hash)
 			if err != nil {
 				item.release()
-				sink.Checkpoint(state)
+				_ = checkpoint()
 				return nil, err
 			}
 			progress.BytesWritten += written
@@ -416,27 +717,64 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			}
 			state.Hashes[index] = hash
 		}
+		progress.BytesRead += int64(len(chunk))
 		item.release()
 		progress.Done++
+		if work[index] {
+			progress.WorkDone += vmChunkLength(state, index)
+		}
 		if options.Activity != nil {
 			options.Activity("copying")
 		}
-		if time.Since(lastSave) > 5*time.Second {
-			if err := sink.Checkpoint(state); err != nil {
+		if options.checkpointEachChunk || time.Since(lastSave) >= 5*time.Second {
+			if err := checkpoint(); err != nil {
 				return nil, err
 			}
-			lastSave = time.Now()
+		} else if time.Since(lastProgress) >= time.Second {
 			report()
+			lastProgress = time.Now()
+		}
+	}
+	// Reopening can reveal writes the receiver acknowledged but did not
+	// save. Repair just those chunks from this same snapshot. Never publish
+	// a new point with gaps, even on a round without read-back verification.
+	if remote, ok := sink.(*vmRemoteSink); ok && remote.held != nil {
+		for remote.held != nil {
+			session := remote.session
+			if err := vmRepairDropped(ctx, source, state, remote.held, sink, &progress, options); err != nil {
+				_ = checkpoint()
+				return nil, err
+			}
+			if session != remote.session {
+				continue
+			}
+			remote.lostSet = false
+			if err := checkpoint(); err != nil {
+				return nil, err
+			}
+			if session == remote.session {
+				remote.held = nil
+			}
 		}
 	}
 	for _, hash := range state.Hashes {
 		if hash == "" {
-			sink.Checkpoint(state)
+			_ = checkpoint()
 			return nil, errors.New("some chunks were never copied; run a full pass without changed-block ranges first")
 		}
 	}
+	// The final write or its checkpoint can trigger Pause. There may be
+	// no more selected chunks on which to observe it before finishing.
+	if err := ctx.Err(); err != nil {
+		_ = checkpoint()
+		return nil, err
+	}
 	state.Complete = true
 	state.ChangeID, state.Round = options.ChangeID, options.Round
+	state.PointAt = options.PointAt
+	if state.PointAt.IsZero() {
+		state.PointAt = passStarted
+	}
 	if options.Machine != nil {
 		state.Machine = options.Machine
 	}
@@ -455,16 +793,90 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 				return
 			}
 			lastReport = time.Now()
+			if progress.VerifyStarted.IsZero() {
+				progress.VerifyStarted = lastReport
+			}
 			progress.VerifyDone, progress.VerifyTotal = done, total
+			progress.VerifyBytes = vmVerifyBytesOf(done, state.ChunkSize, state.Size)
+			progress.VerifyTotalBytes = state.Size
 			report()
 		})
 	}
+	finishStarted := time.Now().UTC()
 	final, err := sink.Finish(finishCtx, state, options.Verify)
 	if err != nil {
 		return nil, err
 	}
+	finished := time.Now().UTC()
+	progress.Saved, progress.SavedBytes, progress.SavedRead = progress.Chunks, state.Size, progress.PlannedRead
+	// On a multi-disk job a later disk can still fail. Retain the last
+	// confirmed position for this disk until the job commits all disks.
+	if w := options.resume; w != nil && (progress.ResumeSaved || options.keepFinished) {
+		progress.ResumeSaved = w.save(final, state.Size)
+		progress.ResumeFailed = w.failed
+	}
 	result.State, result.Progress = *final, progress
+	result.StartedAt, result.FinishedAt = passStarted, finished
+	if d := finished.Sub(passStarted).Seconds(); d > 0 {
+		result.DurationSeconds = d
+	}
+	if options.Verify {
+		vStart := progress.VerifyStarted
+		if vStart.IsZero() {
+			vStart = finishStarted
+		}
+		if vd := finished.Sub(vStart).Seconds(); vd > 0 {
+			result.VerifySeconds = vd
+		}
+	}
 	return result, nil
+}
+
+// Read the missing chunks only. A changed source is unsafe to mix into
+// an existing snapshot, so stop and let the next round compare it.
+func vmRepairDropped(ctx context.Context, source vmCopySource, expected, held *vmCopyState, sink vmCopySink, progress *vmCopyProgress, options vmCopyOptions) error {
+	if held == nil || expected == nil || len(held.Hashes) != len(expected.Hashes) || held.Source != expected.Source || held.Size != expected.Size || held.ChunkSize != expected.ChunkSize {
+		return errors.New("the reopened receiver does not match this disk")
+	}
+	var buf []byte
+	for index, want := range expected.Hashes {
+		if held.Hashes[index] == want {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if want == "" {
+			return errors.New("a source chunk is unconfirmed")
+		}
+		offset := int64(index) * expected.ChunkSize
+		length := vmChunkLength(expected, index)
+		if int64(cap(buf)) < length {
+			buf = make([]byte, length)
+		}
+		chunk := buf[:length]
+		if err := vmReadFull(ctx, source, chunk, offset, options.retryDelay); err != nil {
+			return fmt.Errorf("rechecking a missing chunk at %s: %w", vmFormatBytes(offset), err)
+		}
+		progress.ExtraRead += length
+		got := vmCopyZeroHash
+		if !vmIsZero(chunk) {
+			sum := sha256.Sum256(chunk)
+			got = hex.EncodeToString(sum[:])
+		}
+		if got != want {
+			return fmt.Errorf("the source changed at %s while reconnecting. Run another comparison", vmFormatBytes(offset))
+		}
+		written, err := sink.Write(index, chunk, got)
+		if err != nil {
+			return err
+		}
+		progress.BytesWritten += written
+		if options.Activity != nil {
+			options.Activity("restoring missing chunks")
+		}
+	}
+	return nil
 }
 
 // vmCopyReadAhead is how many chunks are read and hashed ahead of the one
@@ -595,7 +1007,9 @@ func vmReadFull(ctx context.Context, source io.ReaderAt, p []byte, offset int64,
 }
 
 // vmVerifyCopy reads the copy (a VHDX or a raw disk) back and checks every
-// chunk against the hash recorded when it was copied.
+// chunk against the hash recorded when it was copied. A chunk that differs
+// loses its hash and the record is marked unfinished, so the next pass reads
+// it from the source again even when change tracking reports no change.
 func vmVerifyCopy(ctx context.Context, disk io.ReaderAt, state *vmCopyState) error {
 	buffer := make([]byte, state.ChunkSize)
 	report, _ := ctx.Value(vmVerifyProgressKey{}).(func(done, total int))
@@ -603,6 +1017,7 @@ func vmVerifyCopy(ctx context.Context, disk io.ReaderAt, state *vmCopyState) err
 	if report != nil {
 		report(0, total)
 	}
+	bad, first := 0, int64(0)
 	for index, want := range state.Hashes {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -625,8 +1040,20 @@ func vmVerifyCopy(ctx context.Context, disk io.ReaderAt, state *vmCopyState) err
 			got = hex.EncodeToString(sum[:])
 		}
 		if got != want {
-			return fmt.Errorf("verification failed at %s: the copy does not match the source", vmFormatBytes(offset))
+			// Forget what the record says this chunk holds, so the next pass
+			// reads it from the source again whatever changed-block tracking
+			// reports (something wrote to the copy outside this application,
+			// and the source has not changed there).
+			state.Hashes[index] = ""
+			if bad == 0 {
+				first = offset
+			}
+			bad++
 		}
+	}
+	if bad > 0 {
+		state.Complete, state.Verified = false, false
+		return fmt.Errorf("verification failed at %s: the copy does not match the source (%d of %d chunks differ; the next copy reads them again)", vmFormatBytes(first), bad, total)
 	}
 	if report != nil {
 		report(total, total)
@@ -674,5 +1101,28 @@ func (s *vmLocalSink) Rescan(ctx context.Context, progress func(done, total int)
 	if err := vmRescanHashes(ctx, s.disk, s.state, progress); err != nil {
 		return err
 	}
+	// The record now comes from the disk, not from rounds: older points
+	// may not match it.
+	s.journal.Close()
+	s.journal, s.prior = nil, nil
+	vmDropCopyPoints(s.target)
 	return saveVMCopyState(s.state)
+}
+
+// vmFixedSpaceProblem says why a fixed VHDX of size bytes does not fit in
+// dir: it takes its whole size at once, so the drive must hold it and keep
+// 10 GB (or 5 %, the smaller) free. "" when it fits or the space is unknown.
+func vmFixedSpaceProblem(dir string, size int64) string {
+	free, total, ok := pgMountFree(dir)
+	if !ok || total == 0 {
+		return ""
+	}
+	keep := uint64(10 << 30)
+	if total/20 < keep {
+		keep = total / 20
+	}
+	if uint64(size)+keep <= free {
+		return ""
+	}
+	return fmt.Sprintf("a fixed-size disk takes its whole %s at once, but the receiving drive has %s free; choose Grow as data is written (dynamic) in the job's disk settings, or make room", vmFormatBytes(size), vmFormatBytes(int64(free)))
 }

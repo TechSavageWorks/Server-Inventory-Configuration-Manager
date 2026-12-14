@@ -47,6 +47,13 @@ func TestCutoverShowsItsPhaseAfterTheCopy(t *testing.T) {
 	if v := live.view(now); v.Phase != "verify" || v.VerifyPercent != 12 || v.SecondsLeft != 0 {
 		t.Fatalf("verifying: %+v", v)
 	}
+	// The read-back has its own bytes, speed and time left: disk0 checked
+	// 100 MB of 400 MB in 10 s, and disk1 (400 MB) has not started.
+	live.Disks["disk0"] = vmCopyProgress{Chunks: 100, Done: 100, VerifyTotal: 100, VerifyDone: 25, VerifyBytes: 100 << 20, VerifyTotalBytes: 400 << 20, VerifyStarted: now.Add(-10 * time.Second)}
+	live.Disks["disk1"] = vmCopyProgress{Chunks: 100, Done: 100}
+	if v := live.view(now); v.VerifyBytes != 100<<20 || v.VerifyTotalBytes != 100<<20*4+100*vmCopyChunkSize || v.VerifyBytesPerSecond != 10<<20 || v.VerifySecondsLeft <= 0 {
+		t.Fatalf("verify figures: %+v", v)
+	}
 	live.Creating = true
 	if v := live.view(now); v.Phase != "create" {
 		t.Fatalf("creating: %+v", v)
@@ -57,6 +64,40 @@ func TestCutoverShowsItsPhaseAfterTheCopy(t *testing.T) {
 	sync := &mbLive{Started: now, Disks: map[string]vmCopyProgress{"d": {Chunks: 10, Done: 10}}}
 	if v := sync.view(now); v.Phase != "copy" {
 		t.Fatalf("a sync without verify stays copy: %+v", v)
+	}
+}
+
+// Taking and removing a round's snapshot show vSphere's percentage instead
+// of a copy frozen at 0% or 100% (owner 2026-11-29: long snapshot tasks
+// showed no progress).
+func TestRoundShowsSnapshotTasksLive(t *testing.T) {
+	now := time.Now()
+	live := &mbLive{Started: now, Disks: map[string]vmCopyProgress{}}
+	live.Stage, live.StagePercent = "snapshot", vmStagePercentOf("")
+	if v := live.view(now); v.Phase != "snapshot" || v.StagePercent != -1 {
+		t.Fatalf("before vSphere reports: %+v", v)
+	}
+	live.Stage, live.StagePercent = "copy", -1
+	live.Disks["d"] = vmCopyProgress{Chunks: 10, Done: 10}
+	if v := live.view(now); v.Phase != "copy" || v.StagePercent != -1 {
+		t.Fatalf("copying: %+v", v)
+	}
+	live.Stage, live.StagePercent = "cleanup", vmStagePercentOf(vmStagePercentText(42))
+	v := live.view(now)
+	if v.Phase != "cleanup" || v.StagePercent != 42 {
+		t.Fatalf("removing the snapshot: %+v", v)
+	}
+	if got := asCutoverReason(&v); !strings.Contains(got, "removing") || !strings.Contains(got, "42%") {
+		t.Fatal(got)
+	}
+	if vmStagePercentOf("disk0 (1 of 2)") != -1 || vmStagePercentOf(vmStagePercentText(100)) != 100 {
+		t.Fatal("only a vSphere percentage is read back")
+	}
+	var seen []string
+	ctx := vmWithStage(context.Background(), func(stage, detail string) { seen = append(seen, stage+":"+detail) })
+	vmChainStage(nil, vmStageFrom(ctx))("cleanup", vmStagePercentText(5))
+	if len(seen) != 1 || seen[0] != "cleanup:vSphere reports 5%" || vmStageFrom(context.Background()) != nil {
+		t.Fatalf("%v", seen)
 	}
 }
 

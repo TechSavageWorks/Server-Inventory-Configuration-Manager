@@ -83,6 +83,11 @@ func vmLoadReceiverIdentity(path string, unseal func([]byte) ([]byte, error)) (*
 	if err != nil {
 		return nil, err
 	}
+	return vmParseReceiverIdentity(data, unseal)
+}
+
+// vmParseReceiverIdentity reads an identity file's bytes.
+func vmParseReceiverIdentity(data []byte, unseal func([]byte) ([]byte, error)) (*vmReceiverIdentity, error) {
 	var file vmReceiverIdentityFile
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, err

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -131,6 +132,30 @@ func TestFailoverPlansTestDisksAndRemovesOnlyThem(t *testing.T) {
 	production.Adapters = 3
 	if plan, _, _ := replFailoverPlan(production, folder, tests); len(plan.Adapters) != 3 || plan.Adapters[2].Label != "Network Adapter 3" {
 		t.Fatalf("adapters %+v", plan.Adapters)
+	}
+	// Each adapter can have its own switch and VLAN.
+	production.Networks = []replAdapterNetwork{{Switch: "LAN", VLAN: 20}, {Switch: "Backup", VLAN: 0}, {Switch: "", VLAN: 30}}
+	plan, _, err = replFailoverPlan(production, folder, tests)
+	if err != nil || plan.Adapters[0].Switch != "LAN" || plan.Adapters[0].VLAN != 20 || plan.Adapters[1].Switch != "Backup" || plan.Adapters[2].Switch != "" || plan.Adapters[2].VLAN != 30 {
+		t.Fatalf("per-adapter networks %+v %v", plan.Adapters, err)
+	}
+	if got := replTestSwitches(production); strings.Join(got, ",") != "LAN,Backup" {
+		t.Fatalf("switches %v", got)
+	}
+	production.Networks = production.Networks[:2]
+	if _, _, err := replFailoverPlan(production, folder, tests); err == nil {
+		t.Fatal("two networks for three adapters were accepted")
+	}
+	production.Networks = []replAdapterNetwork{{Switch: "LAN", VLAN: 5000}, {}, {}}
+	if _, _, err := replFailoverPlan(production, folder, tests); err == nil {
+		t.Fatal("VLAN 5000 was accepted")
+	}
+	production.Networks = nil
+	test := request
+	test.Networks = []replAdapterNetwork{{Switch: ""}, {Switch: "LAN"}}
+	test.Adapters = 2
+	if replTestNetworkRiskOn(test, "LAN", "External") == nil {
+		t.Fatal("a test VM's second adapter on an external switch was not refused")
 	}
 	production.Adapters = 9
 	if _, _, err := replFailoverPlan(production, folder, tests); err == nil {
@@ -275,5 +300,51 @@ func TestReplicationPausesAtAWholeRecoveryPoint(t *testing.T) {
 	view = replWaitIdle(t, agent, id)
 	if view.Status.State != replStatePaused || !view.Status.Consistent || view.Status.Rounds != 3 {
 		t.Fatalf("pause after the retried round: %+v", view.Status)
+	}
+}
+
+func TestUnfinishedVHDXOwnedByJobIsReclaimableAndLosesToCompleteCopy(t *testing.T) {
+	dir := t.TempDir()
+	// Simulate an interrupted first-pass VHDX: Round is empty, only Writer
+	// recorded the owning job when the receiver opened the copy.
+	partial := filepath.Join(dir, "PCRODBROCNEW-disk0.vhdx")
+	if err := os.WriteFile(partial, make([]byte, 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveVMCopyState(&vmCopyState{
+		Version:   vmCopyStateVersion,
+		Target:    partial,
+		Size:      4096,
+		ChunkSize: 4096,
+		Hashes:    []string{""},
+		Writer:    "job-pcrod",
+		Passes:    1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	copies, err := replListCopies(dir, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(copies) != 1 {
+		t.Fatalf("copies = %d, want 1", len(copies))
+	}
+	if copies[0].Job != "job-pcrod" || copies[0].Complete {
+		t.Fatalf("unfinished copy metadata wrong: %+v", copies[0])
+	}
+	reclaim := vsReclaimCopies(copies, "job-pcrod")
+	if len(reclaim) != 1 || reclaim[0].Name != "PCRODBROCNEW-disk0.vhdx" {
+		t.Fatalf("vsReclaimCopies = %+v, want PCRODBROCNEW-disk0.vhdx", reclaim)
+	}
+	// bhJobCopy still prefers a complete copy over a newer unfinished copy.
+	complete := replCopyInfo{Name: "older-complete.vhdx", Job: "job-pcrod", Complete: true, Round: "job-pcrod@2026-12-09T10:00:00Z"}
+	newerPartial := replCopyInfo{Name: "newer-partial.vhdx", Job: "job-pcrod", Complete: false, Round: "job-pcrod@2026-12-09T12:00:00Z"}
+	got, msg := bhJobCopy([]replCopyInfo{newerPartial, complete}, "job-pcrod")
+	if msg != nil || got != complete.Name {
+		t.Fatalf("bhJobCopy = %q (%+v), want complete copy", got, msg)
+	}
+	gotOnly, msg := bhJobCopy([]replCopyInfo{newerPartial}, "job-pcrod")
+	if msg != nil || gotOnly != newerPartial.Name {
+		t.Fatalf("bhJobCopy partial fallback = %q (%+v), want partial copy", gotOnly, msg)
 	}
 }

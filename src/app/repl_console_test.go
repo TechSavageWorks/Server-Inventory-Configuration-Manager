@@ -72,6 +72,14 @@ func TestConsoleAddsPollsAndManagesAgentsWithoutStoringKeys(t *testing.T) {
 	if _, err := again.Client(record.ID); err != nil {
 		t.Fatal(err)
 	}
+	// A restart (an update) still shows the last known jobs until the
+	// agent answers again, never "No replication jobs yet".
+	if rows, _ := again.Rows(); len(rows) != 1 || rows[0].Live.Reachable || len(rows[0].Live.Jobs) != 1 {
+		t.Fatalf("the last known jobs were lost on restart: %+v", rows)
+	}
+	if cached, _ := os.ReadFile(replLiveCachePath(path)); bytes.Contains(cached, []byte(key)) {
+		t.Fatal("the agent key reached the last known jobs file")
+	}
 	server.Stop()
 	console.Refresh(ctx)
 	rows, summary = console.Rows()

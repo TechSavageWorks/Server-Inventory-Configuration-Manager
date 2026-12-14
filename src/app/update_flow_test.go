@@ -402,7 +402,7 @@ func TestManifestHostPathAndSizeRestrictions(t *testing.T) {
 		case "wrong-host":
 			m.Asset.URL = strings.Replace(m.Asset.URL, "github.com", "evil.example", 1)
 		case "wrong-repository":
-			m.Asset.URL = strings.Replace(m.Asset.URL, "TechSavage1989", "someone-else", 1)
+			m.Asset.URL = strings.Replace(m.Asset.URL, "TechSavageWorks", "someone-else", 1)
 		case "oversize":
 			m.Asset.Size = maximumUpdateBytes + 1
 		case "credentials":
@@ -496,6 +496,15 @@ func TestNativeRollbackRestorationAndTampering(t *testing.T) {
 // choosing Stable again offers the stable build.
 func TestTestChannelOffersTestBuildsOnlyAfterOptIn(t *testing.T) {
 	a := testApp(t)
+	if state := a.updateSnapshot(); state.TestChannelOffered != isTestVersion(appVersion) || state.Channel != updateChannelStable {
+		t.Fatal("only prereleases should offer the opt-in and all builds should default to Stable")
+	}
+	// A stable installation still refuses Test, including a previous opt-in.
+	setTestChannelAvailability(t, false)
+	if err := a.setUpdateChannel(updateChannelTest); err == nil || a.updateSnapshot().Channel != updateChannelStable || a.updateSnapshot().TestChannelOffered {
+		t.Fatalf("the Test channel could be chosen while no test builds are offered: %v", err)
+	}
+	setTestChannelAvailability(t, true)
 	stableVersion := feedVersion()
 	stable, _ := json.Marshal(testManifest(stableVersion))
 	// A test build on the Stable channel is offered the stable build even
@@ -550,5 +559,100 @@ func TestTestChannelOffersTestBuildsOnlyAfterOptIn(t *testing.T) {
 	}
 	if err := a.setUpdateChannel("beta"); err == nil {
 		t.Fatal("an unknown channel was accepted")
+	}
+}
+
+// movedManifest is testManifest as GitHub reports it after the repository
+// moved to the TechSavageWorks organization.
+func movedManifest(version string) updateManifest {
+	m := testManifest(version)
+	m.ReleaseURL = strings.Replace(m.ReleaseURL, "/TechSavage1989/", "/TechSavageWorks/", 1)
+	m.Asset.URL = strings.Replace(m.Asset.URL, "/TechSavage1989/", "/TechSavageWorks/", 1)
+	return m
+}
+
+// Redirects after the move: the releases API request may follow GitHub's
+// 301 to /repositories/<id>/releases; no other request may reach
+// api.github.com, and other hosts stay on the allowlist.
+func TestUpdateRedirectsAfterTheRepositoryMove(t *testing.T) {
+	check := newUpdateHTTPClient().CheckRedirect
+	get := func(raw string) *http.Request {
+		req, err := http.NewRequest(http.MethodGet, raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	listing := []*http.Request{get(testReleasesURL)}
+	feed := []*http.Request{get(updateFeedURL)}
+	for _, c := range []struct {
+		via  []*http.Request
+		to   string
+		want bool
+	}{
+		{listing, "https://api.github.com/repositories/123456789/releases?per_page=30", true},
+		{listing, "https://api.github.com/repos/TechSavageWorks/Server-Inventory-Configuration-Manager/releases?per_page=30", true},
+		{listing, "https://api.github.com/repos/evil/Server-Inventory-Configuration-Manager/releases?per_page=30", false},
+		{listing, "https://api.github.com/repositories/123456789/releases/assets/1", false},
+		{listing, "http://api.github.com/repositories/123456789/releases", false},
+		{listing, "https://evil.example/repositories/123456789/releases", false},
+		{feed, "https://api.github.com/repositories/123456789/releases", false},
+		{feed, "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/update-manifest.json", true},
+		{feed, "https://release-assets.githubusercontent.com/github-production-release-asset/1/update-manifest.json", true},
+		{feed, "https://evil.example/update-manifest.json", false},
+		{nil, "https://api.github.com/repositories/123456789/releases", false},
+	} {
+		err := check(get(c.to), c.via)
+		if (err == nil) != c.want {
+			t.Fatalf("redirect to %s: %v, want allowed=%v", c.to, err, c.want)
+		}
+	}
+}
+
+// After the move the feed, the release listing and the manifests name
+// TechSavageWorks; the releases API may still answer the listing with a
+// redirect to /repositories/<id>. The stable feed and the Test channel
+// offer the update.
+func TestUpdatesKeepWorkingAfterTheRepositoryMove(t *testing.T) {
+	setTestChannelAvailability(t, true)
+	a := testApp(t)
+	const movedListing = "https://api.github.com/repositories/123456789/releases?per_page=30"
+	if !strings.Contains(updateFeedURL, "/TechSavageWorks/") || !strings.Contains(testReleasesURL, "/TechSavageWorks/") {
+		t.Fatalf("the feed addresses still name the old owner: %s %s", updateFeedURL, testReleasesURL)
+	}
+	newer := "99.0.0-test.4"
+	stable, _ := json.Marshal(movedManifest("99.0.0"))
+	test, _ := json.Marshal(movedManifest(newer))
+	listing := []byte(`[{"tag_name":"v` + newer + `","draft":false,"prerelease":true,"assets":[{"name":"update-manifest.json"}]}]`)
+	redirect := func(to string) *http.Response {
+		return response(http.StatusMovedPermanently, nil, http.Header{"Location": []string{to}})
+	}
+	var listed int32
+	setTransport(a, func(r *http.Request) (*http.Response, error) {
+		switch r.URL.String() {
+		case updateFeedURL:
+			return response(200, stable, nil), nil
+		case testReleasesURL:
+			return redirect(movedListing), nil
+		case movedListing:
+			atomic.AddInt32(&listed, 1)
+			return response(200, listing, nil), nil
+		case testManifestURL("v" + newer):
+			return response(200, test, nil), nil
+		}
+		t.Errorf("unexpected request %s", r.URL)
+		return response(404, nil, nil), nil
+	})
+	_ = a.beginUpdateCheck(true, false)
+	waitCheck(t, a)
+	if state := a.updateSnapshot(); !state.Available || state.LatestVersion != "99.0.0" || !strings.Contains(state.ReleaseURL, "/TechSavageWorks/") {
+		t.Fatalf("the moved stable feed was not offered: %+v", state)
+	}
+	if err := a.setUpdateChannel(updateChannelTest); err != nil {
+		t.Fatal(err)
+	}
+	waitCheck(t, a)
+	if state := a.updateSnapshot(); !state.Available || state.TestVersion != newer || atomic.LoadInt32(&listed) == 0 {
+		t.Fatalf("the moved release listing was not followed: %+v", state)
 	}
 }

@@ -1,23 +1,61 @@
 package main
 
-// A minimal Word (.docx) writer for the migration runbook: headings,
-// paragraphs, checklist items and simple tables, in plain WordprocessingML
-// with no external template. No Windows dependency.
+// Keep the runbooks and host checks on the same Word layout, bookmarks,
+// contents, tables and page furniture as the discovery and status reports.
+// Their checklist steps remain native Word check box controls.
 
 import (
-	"archive/zip"
 	"bytes"
 	"encoding/xml"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const vmRunbookDocx = "Migration-Runbook.docx"
 
 type docxBuilder struct {
-	body bytes.Buffer
+	report     *vmDocx
+	cover      strings.Builder
+	hasChapter bool
+	// pdf follows what is written, so savePDF draws the same document
+	// through the status report PDF writer (2026-12-06, owner: every report
+	// as an interactive web page, Word and PDF).
+	pdf srDoc
+}
+
+func (d *docxBuilder) word() *vmDocx {
+	if d.report == nil {
+		d.report = newVMDocx()
+	}
+	return d.report
+}
+
+// pdfSection is the section new blocks go into.
+func (d *docxBuilder) pdfSection() *srSection {
+	if len(d.pdf.Sections) == 0 {
+		d.pdf.Sections = append(d.pdf.Sections, srSection{ID: "s1", Title: "Overview", Level: 1})
+	}
+	return &d.pdf.Sections[len(d.pdf.Sections)-1]
+}
+
+func (d *docxBuilder) pdfBlock(b srBlock) {
+	s := d.pdfSection()
+	s.Blocks = append(s.Blocks, b)
+}
+
+// savePDF writes what was written so far as a PDF with contents, bookmarks
+// and the report colours.
+func (d *docxBuilder) savePDF(path, title, version string, at time.Time) error {
+	doc := d.pdf
+	if doc.Title == "" {
+		doc.Title = title
+	}
+	doc.Generated, doc.Generator = at, vmReportGeneratorLine
+	doc.Facts = [][2]string{{"Report", doc.Title}, {"Written", uiWhen(at)}}
+	return writeStatusReportPDF(path, doc, version)
 }
 
 func docxEscape(text string) string {
@@ -33,20 +71,36 @@ func docxEscape(text string) string {
 	return buffer.String()
 }
 
-func docxRun(text string, bold bool) string {
-	properties := ""
-	if bold {
-		properties = "<w:rPr><w:b/></w:rPr>"
-	}
-	return `<w:r>` + properties + `<w:t xml:space="preserve">` + docxEscape(text) + `</w:t></w:r>`
-}
-
 func (d *docxBuilder) paragraph(style, text string) {
-	d.body.WriteString(`<w:p>`)
-	if style != "" {
-		d.body.WriteString(`<w:pPr><w:pStyle w:val="` + style + `"/></w:pPr>`)
+	switch {
+	case style == "Title" && d.pdf.Title == "":
+		d.pdf.Title = text
+		return
+	case style == "Subtitle" && d.pdf.Subtitle == "":
+		d.pdf.Subtitle = text
+		return
+	case strings.HasPrefix(style, "Heading"):
+		level := 2
+		if style == "Heading1" || (style == "Heading2" && !d.hasChapter) {
+			level = 1
+		}
+		d.pdf.Sections = append(d.pdf.Sections, srSection{ID: fmt.Sprintf("s%d", len(d.pdf.Sections)+1), Title: text, Level: level})
+		wordLevel, _ := strconv.Atoi(strings.TrimPrefix(style, "Heading"))
+		d.hasChapter = d.hasChapter || wordLevel == 1
+		d.word().heading(wordLevel, "", text)
+		return
+	case strings.TrimSpace(text) != "":
+		kind := "para"
+		if style == "Note" {
+			kind = "note"
+		}
+		d.pdfBlock(srBlock{Kind: kind, Text: text})
 	}
-	d.body.WriteString(docxRun(text, false) + `</w:p>`)
+	if len(d.word().toc) == 0 {
+		d.cover.WriteString(dxPara(style, dxText(text)))
+	} else {
+		d.word().para(style, dxText(text))
+	}
 }
 
 func (d *docxBuilder) heading(level int, text string) {
@@ -61,83 +115,87 @@ const docxCheckbox = `<w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="0"/><w
 // (box) or on paper.
 func (d *docxBuilder) checklist(items []string, box bool) {
 	for index, item := range items {
-		d.body.WriteString(`<w:p><w:pPr><w:pStyle w:val="ListStep"/></w:pPr>` + docxRun(fmt.Sprintf("%d. ", index+1), false))
+		mark := ""
 		if box {
-			d.body.WriteString(docxCheckbox + docxRun(" ", false))
+			mark = "[ ] "
 		}
-		d.body.WriteString(docxRun(item, false) + `</w:p>`)
+		d.pdfBlock(srBlock{Kind: "para", Text: fmt.Sprintf("%s%d. %s", mark, index+1, item)})
+	}
+	for index, item := range items {
+		label := dxStyled(fmt.Sprintf("%d. ", index+1), true, "08796F", 0)
+		if box {
+			label += docxCheckbox + dxText(" ")
+		}
+		d.word().para("ListStep", label+dxText(item))
 	}
 }
 
 func (d *docxBuilder) bullets(items []string) {
 	for _, item := range items {
-		d.body.WriteString(`<w:p><w:pPr><w:pStyle w:val="ListStep"/></w:pPr>` + docxRun("• "+item, false) + `</w:p>`)
+		d.pdfBlock(srBlock{Kind: "para", Text: "• " + item})
+		d.word().para("ListStep", dxStyled("• ", true, "08796F", 0)+dxText(item))
 	}
 }
 
 func (d *docxBuilder) table(header []string, rows [][]string) {
-	d.body.WriteString(`<w:tbl><w:tblPr><w:tblStyle w:val="RunbookTable"/><w:tblW w:w="5000" w:type="pct"/></w:tblPr>`)
-	write := func(cells []string, bold bool) {
-		d.body.WriteString(`<w:tr>`)
-		if bold {
-			d.body.WriteString(`<w:trPr><w:tblHeader/></w:trPr>`)
-		}
-		for _, cell := range cells {
-			d.body.WriteString(`<w:tc><w:p>` + docxRun(cell, bold) + `</w:p></w:tc>`)
-		}
-		d.body.WriteString(`</w:tr>`)
-	}
-	write(header, true)
+	t := &srTable{ID: fmt.Sprintf("t%d", len(d.pdf.Sections)*100+len(d.pdfSection().Blocks)), Columns: append([]string(nil), header...)}
 	for _, row := range rows {
-		write(row, false)
+		cells := make([]srCell, len(row))
+		for i, c := range row {
+			cells[i] = srCell{Text: c}
+		}
+		t.Rows = append(t.Rows, srRow{Cells: cells})
 	}
-	d.body.WriteString(`</w:tbl><w:p/>`)
+	if len(header) > 5 {
+		d.pdfSection().Wide = true
+	}
+	d.pdfBlock(srBlock{Kind: "table", Table: t})
+	weights := make([]int, len(header))
+	for i := range weights {
+		weights[i] = 1
+	}
+	facts := len(header) == 2 && header[0] == "" && header[1] == ""
+	if facts {
+		// Replication job facts have labels in the first column, not a
+		// header row. Leave more space for the values.
+		weights = []int{1, 3}
+		header = nil
+	}
+	checks := len(header) == 5 && header[0] == "Result"
+	if checks {
+		weights = []int{13, 21, 19, 19, 28}
+	}
+	cells := make([][]vmDocxCell, len(rows))
+	for i, row := range rows {
+		for j, text := range row {
+			c := vmDocxCell{XML: dxText(text)}
+			if j == 0 && facts {
+				c = vmDocxLabel(text)
+			} else if j == 0 && checks {
+				tone := vmStatusSkip
+				switch text {
+				case hvCheckStatusText[hvCheckPass]:
+					tone = vmStatusReady
+				case hvCheckStatusText[hvCheckWarn]:
+					tone = vmStatusReview
+				case hvCheckStatusText[hvCheckFail]:
+					tone = vmStatusBlocked
+				}
+				colors := vmDocxStatus[tone]
+				c = vmDocxCell{XML: dxStyled(text, true, colors[1], 17), Fill: colors[0]}
+			}
+			cells[i] = append(cells[i], c)
+		}
+	}
+	d.word().table(weights, header, cells)
 }
 
-const docxStyles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI" w:cs="Segoe UI" w:eastAsia="Segoe UI"/><w:sz w:val="20"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="80"/></w:pPr></w:pPrDefault></w:docDefaults>
-<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="40"/><w:color w:val="172033"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:rPr><w:color w:val="52647C"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:pageBreakBefore/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/><w:color w:val="1F3A68"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="26"/><w:color w:val="1F3A68"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="60"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:sz w:val="22"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="ListStep"><w:name w:val="List Step"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="40"/><w:ind w:left="360" w:hanging="360"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="Note"><w:name w:val="Note"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="6" w:color="2563EB"/></w:pBdr><w:ind w:left="180"/></w:pPr></w:style>
-<w:style w:type="table" w:styleId="RunbookTable"><w:name w:val="Runbook Table"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="C7D0DD"/><w:left w:val="single" w:sz="4" w:color="C7D0DD"/><w:bottom w:val="single" w:sz="4" w:color="C7D0DD"/><w:right w:val="single" w:sz="4" w:color="C7D0DD"/><w:insideH w:val="single" w:sz="4" w:color="C7D0DD"/><w:insideV w:val="single" w:sz="4" w:color="C7D0DD"/></w:tblBorders><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:rPr><w:sz w:val="18"/></w:rPr></w:style>
-</w:styles>`
-
-// save writes the document as a .docx package.
 func (d *docxBuilder) save(path, title string) error {
-	var archive bytes.Buffer
-	zipWriter := zip.NewWriter(&archive)
-	files := []struct{ name, content string }{
-		{"[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`},
-		{"_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`},
-		{"docProps/core.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>` + docxEscape(title) + `</dc:title><dc:creator>` + docxEscape(strings.TrimPrefix(vmReportGeneratorLine, "Generated by ")) + `</dc:creator></cp:coreProperties>`},
-		{"word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
-		{"word/styles.xml", docxStyles},
-		{"word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"><w:body>` + d.body.String() + `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`},
-	}
-	for _, file := range files {
-		writer, err := zipWriter.Create(file.name)
-		if err != nil {
-			return err
-		}
-		if _, err := writer.Write([]byte(file.content)); err != nil {
-			return err
-		}
-	}
-	if err := zipWriter.Close(); err != nil {
-		return err
-	}
-	return os.WriteFile(path, archive.Bytes(), 0600)
+	w := d.word()
+	w.header = title
+	w.footer = srFooterLine("")
+	w.lead = "Select a section to open it. Use the Navigation Pane in Word to move between headings."
+	return w.save(path, title, vmDocxBanner(vmNonEmpty(d.pdf.Title, title), d.pdf.Subtitle)+d.cover.String())
 }
 
 // vmRunbookDocxFor returns the Word runbook written beside an HTML runbook,
@@ -154,7 +212,7 @@ func vmRunbookDocxFor(runbookHTML string) string {
 }
 
 // writeRunbookDocx writes the same runbook as the HTML version, as Word.
-func writeRunbookDocx(path string, inventory *vmInventory, plan vmPlan, waves []vmRunbookWave, sizing vmSizing, rolling *vmRollingReport) error {
+func writeRunbookDocx(path string, inventory *vmInventory, plan vmPlan, waves []vmRunbookWave, sizing vmSizing, rolling *vmRollingReport, verification ...string) error {
 	profile, _ := vmTargetProfileFor(plan.Target)
 	d := &docxBuilder{}
 	title := "Migration runbook: VMware to " + vmTargetLabel(plan.Target)
@@ -169,6 +227,12 @@ func writeRunbookDocx(path string, inventory *vmInventory, plan vmPlan, waves []
 		roleRows = append(roleRows, []string{role.Where, role.Does, role.Needs})
 	}
 	d.table([]string{"Computer", "What runs there", "What it needs"}, roleRows)
+
+	if len(verification) > 0 {
+		d.heading(2, "Hyper-V host verification")
+		d.paragraph("Note", "The latest built-in checks of the target hosts. They only read the hosts.")
+		d.bullets(verification)
+	}
 
 	d.heading(2, "Capacity check")
 	d.table([]string{"VMs to move", "vCPUs", "Memory", "Storage used"}, [][]string{{strconv.Itoa(sizing.VMs), strconv.Itoa(sizing.VCPUs), vmFormatBytes(sizing.MemoryBytes), vmFormatBytes(sizing.UsedBytes)}})
@@ -252,5 +316,16 @@ func writeRunbookDocx(path string, inventory *vmInventory, plan vmPlan, waves []
 			}
 		}
 	}
-	return d.save(path, title)
+	if err := d.save(path, title); err != nil {
+		return err
+	}
+	return d.savePDF(vmRunbookPDFFor(path), title, "", time.Now())
+}
+
+// vmRunbookPDFFor is the PDF written beside a Word runbook.
+func vmRunbookPDFFor(docx string) string {
+	if docx == "" {
+		return ""
+	}
+	return strings.TrimSuffix(docx, ".docx") + ".pdf"
 }

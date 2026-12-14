@@ -23,15 +23,30 @@ func TestPlanCopyKeepsDiscoveryReadsAndCollectionsAvailable(t *testing.T) {
 		t.Fatal("a read of the same server was refused:", text)
 	}
 	a.finishVMwareAction("connected", "")
-	switchAway := func() string { return a.vmSessionSwitchRefusalLocked("Reading vc02.example.com") }
-	if code, text := a.startVMwareActionWith("connect", switchAway); code == 0 || !strings.Contains(text, "Wave 1") || !strings.Contains(text, "read vc01.example.com again") {
-		t.Fatal("a read of another server was not refused with the reason:", code, text)
+	// Another server opens in its own tab (rule 102): only closing the tab
+	// of the server the plan copies with waits.
+	if why := a.vmSessionSwitchRefusalLocked("Reading vc02.example.com", "vc02.example.com"); why != "" {
+		t.Fatal("a read of another server was refused:", why)
 	}
-	for _, action := range []string{"move", "prepare", "hvconnect"} {
+	if why := a.vmSessionSwitchRefusalLocked("Closing the tab of vc01.example.com", "VC01.example.com"); !strings.Contains(why, "Wave 1") || !strings.Contains(why, "Every other tab") {
+		t.Fatal("closing the plan's tab was not refused with the reason:", why)
+	}
+	for _, action := range []string{"move", "prepare"} {
 		if code, text := a.startVMwareAction(action); code == 0 || !strings.Contains(text, "Migration plan \"Wave 1\" is copying 4 VMs") {
 			t.Fatal(action+" ran during a plan copy:", code, text)
 		}
 	}
+	// A plan waiting for its Hyper-V host may connect it during another
+	// plan's copy (rule 96), but never replace a connection already held.
+	if code, text := a.startVMwareAction("hvconnect"); code != 0 {
+		t.Fatal("connecting a Hyper-V host no plan holds was refused during a plan copy:", text)
+	}
+	a.finishVMwareAction("connected", "")
+	a.hvRemote.info = &hvRemoteInfo{}
+	if code, text := a.startVMwareAction("hvconnect"); code == 0 || !strings.Contains(text, "Migration plan \"Wave 1\" is copying 4 VMs") {
+		t.Fatal("hvconnect replaced a held Hyper-V connection during a plan copy:", code, text)
+	}
+	a.hvRemote.info = nil
 	if a.vmwareBlocksCollectionLocked() {
 		t.Fatal("a plan copy blocks a collection")
 	}

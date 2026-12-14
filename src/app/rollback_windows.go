@@ -119,15 +119,19 @@ func (a *application) recordCutover(rec rbRecord, log func(string)) {
 // recordVMCutover records a cutover to Hyper-V (this host when node is "").
 func (a *application) recordVMCutover(vm vmMachine, hyperVID, node, plan, adapterRecord, nameRecord string, keepName bool) {
 	a.mu.Lock()
-	server := ""
-	if a.vmware.inventory != nil {
+	server, migration := "", a.vmware.plan
+	if inventory := a.vmware.inventoryHolding(vm.ID); inventory != nil {
+		server, migration = inventory.Server, a.vmware.planFor(inventory.Server)
+	} else if a.vmware.inventory != nil {
 		server = a.vmware.inventory.Server
 	}
-	rolling := rbRollingHostFor(a.vmware.plan, vm)
+	rolling := rbRollingHostFor(migration, vm)
 	a.mu.Unlock()
 	kind := "vmware"
 	if vm.Source == vmSourceHyperV {
 		kind = "hyperv"
+	} else if kvmPlatformSource(vm.Source) {
+		kind = vm.Source
 	}
 	method := rbMethodMove
 	if node != "" && !strings.EqualFold(node, a.computerName) {
@@ -223,16 +227,37 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			log := func(text string) {
 				a.vmwareLog("Roll back %s: %s", started.Name, text)
 				if file != nil {
-					fmt.Fprintf(file, "%s %s\r\n", time.Now().Format("2006-01-02 15:04:05"), text)
+					fmt.Fprintf(file, "%s %s\r\n", uiLogStamp(time.Now()), text)
 				}
 			}
 			log(fmt.Sprintf("Options: turn off if it does not shut down %v, put the network back %v, start the old machine %v, domain controller warning confirmed %v.", options.TurnOff, options.Reconnect, options.Start, options.DCConfirmed))
 			ended := rbRun(ctx, started, options, &rbWindowsOps{a: a}, log)
+			if ended.State == rbStateDone && ended.New.Kind == "hyperv" && ended.New.ID != "" {
+				// The new VM is off: its first-start checkpoint is applied,
+				// then removed, so nothing is left behind on it.
+				a.tcAfterRollback(ended.New.ID, log)
+			}
 			ended.LogPath = logPath
 			if file != nil {
 				file.Close()
 			}
 			store.Update(ended.ID, func(r *rbRecord) error { *r = ended; return nil })
+			if mbRollbackMarks(ended) {
+				if runner, _ := a.mbRunner(); runner != nil && runner.MarkRolledBack(ended.Plan, ended.New.ID, ended.New.Name, ended.New.Host, ended.Message, ended.State != rbStateDone, time.Now()) {
+					log("The migration plan " + ended.Plan + " shows " + ended.Name + " as rolled back; Migrate again on its row syncs it again.")
+					if ended.State == rbStateDone {
+						go runner.CheckSourceAfterRollback(ended.Plan, ended.New.ID, func(d time.Duration) bool { time.Sleep(d); return true })
+					}
+				}
+			}
+			outcome := vmActionFailed
+			if ended.State == rbStateDone {
+				outcome = vmActionDone
+			}
+			a.mu.Lock()
+			by := a.signedInAccount
+			a.mu.Unlock()
+			a.vmLogFiles().Act(vmAction{VM: ended.Name, Action: "Roll back", By: by, Result: outcome, Text: ended.Message})
 			a.mu.Lock()
 			a.rollback.running, a.rollback.cancel = "", nil
 			if ended.State == rbStateDone && a.vmware.inventory != nil && ended.Source.Kind != "agent" {
@@ -254,6 +279,9 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 
 // rbReady says what must be connected first, or "".
 func (a *application) rbReady(rec rbRecord, options rbOptions) string {
+	if rec.New.Kind == "hyperv" && rec.New.Host != "" {
+		a.localCluster()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if rec.New.Kind == "hyperv" && rec.New.Host != "" {
@@ -271,8 +299,21 @@ func (a *application) rbReady(rec rbRecord, options rbOptions) string {
 			return "On " + vmTargetLabel(rec.New.Platform) + " the new VM is turned off, not shut down from inside: tick Turn it off, or shut it down from inside first."
 		}
 	}
+	// The old KVM-platform VM is started with the account Discovery
+	// holds; without it nothing may change, or both machines end up off.
+	if kvmPlatformSource(rec.Source.Kind) {
+		if !kvmAgentless(rec.Source.Kind) {
+			if options.Start {
+				return "Start " + rec.Source.Name + " again on " + kvmPlatformWords(rec.Source.Kind) + " yourself, or untick Start the old VM: this application does not start VMs there."
+			}
+		} else if options.Start || (options.Reconnect && (rec.Source.AdapterRecord != "" || rec.Source.NameRecord != "")) {
+			if a.kvm.Get(rec.Source.Server) == nil {
+				return "Read " + rec.Source.Server + " in Discovery again first (its account is kept only while this application runs), so the old VM can be started."
+			}
+		}
+	}
 	if rec.Source.Kind == "vmware" && (options.Reconnect && rec.Source.AdapterRecord != "" || options.Start || rec.Source.NameRecord != "" && (options.Reconnect || options.Start)) {
-		if !strings.EqualFold(a.vmware.server, rec.Source.Server) || a.vmware.password == "" {
+		if _, signedIn := a.vmware.vsphereSignIn(rec.Source.Server); !signedIn {
 			return "Sign in to " + rec.Source.Server + " again (the password is kept only while this application runs), so the old VM can be started."
 		}
 	}
@@ -283,6 +324,15 @@ type rbWindowsOps struct{ a *application }
 
 func (o *rbWindowsOps) runHyperV(ctx context.Context, rec *rbRecord, script string, log func(string)) ([]string, error) {
 	a := o.a
+	// The new VM may have moved to another node since it was created
+	// (AGENTS rule 151): ask where it runs now, every time.
+	if rec.New.ID != "" {
+		node, err := a.vmOwnerNode(ctx, rec.New.ID, rec.New.Name, rec.New.Host, log)
+		if err != nil {
+			return nil, err
+		}
+		rec.New.Host = node
+	}
 	if rec.New.Host == "" {
 		out, err := vmRunPowerShell(script)
 		lines := strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
@@ -294,7 +344,7 @@ func (o *rbWindowsOps) runHyperV(ctx context.Context, rec *rbRecord, script stri
 		return lines, err
 	}
 	a.mu.Lock()
-	user, password := a.hvRemote.user, a.hvRemote.password
+	user, password := a.hostAccountLocked(rec.New.Host)
 	a.mu.Unlock()
 	var result struct {
 		Lines []string `json:"lines"`
@@ -378,13 +428,23 @@ func (o *rbWindowsOps) vsphere(rec *rbRecord) (vmConnectOptions, error) {
 	a := o.a
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !strings.EqualFold(a.vmware.server, rec.Source.Server) || a.vmware.password == "" {
+	options, ok := a.vmware.signInFor(rec.Source.Server)
+	if !ok {
 		return vmConnectOptions{}, errors.New("sign in to " + rec.Source.Server + " again first")
 	}
-	return vmConnectOptions{Server: a.vmware.server, User: a.vmware.account, Password: a.vmware.password, Thumbprint: a.vmware.thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion}, nil
+	return options, nil
 }
 
 func (o *rbWindowsOps) ReconnectSource(ctx context.Context, rec *rbRecord, log func(string)) (int, error) {
+	if kvmAgentless(rec.Source.Kind) && rec.Source.AdapterRecord != "" {
+		session := o.a.kvm.Get(rec.Source.Server)
+		if session == nil {
+			return 0, errors.New("read " + rec.Source.Server + " in Discovery again first: its account is kept only while the application runs")
+		}
+		host := newKVMSSHHost(session)
+		defer host.Close()
+		return kvmReconnectSourceAdapters(ctx, host, rec.Source.Kind, rec.Source.VMID, rec.Source.Name, rec.Source.AdapterRecord, filepath.Join(o.a.vmwareRoot(), safeName(strings.ToLower(rec.Source.Server)), "Move"), log)
+	}
 	if rec.Source.Kind != "vmware" || rec.Source.AdapterRecord == "" {
 		return 0, nil
 	}
@@ -397,6 +457,15 @@ func (o *rbWindowsOps) ReconnectSource(ctx context.Context, rec *rbRecord, log f
 }
 
 func (o *rbWindowsOps) RenameSource(ctx context.Context, rec *rbRecord, log func(string)) (bool, error) {
+	if kvmAgentless(rec.Source.Kind) && rec.Source.NameRecord != "" {
+		session := o.a.kvm.Get(rec.Source.Server)
+		if session == nil {
+			return false, errors.New("read " + rec.Source.Server + " in Discovery again first: its account is kept only while the application runs")
+		}
+		host := newKVMSSHHost(session)
+		defer host.Close()
+		return kvmUnmarkSource(ctx, host, rec.Source.Kind, rec.Source.VMID, rec.Source.NameRecord, log)
+	}
 	if rec.Source.Kind == "hyperv" && rec.Source.NameRecord != "" {
 		return o.a.hypervUnmarkSource(ctx, rec, log)
 	}
@@ -421,7 +490,35 @@ func (o *rbWindowsOps) StartSource(ctx context.Context, rec *rbRecord, log func(
 		defer func() { options.Password = "" }()
 		return vmPowerOnSource(ctx, options, rec.Source.VMID, rec.Source.Name, log)
 	case "hyperv":
-		return o.a.hypervHostFor(rec.Source.Server, log).run(ctx, "Start", rec.Source.VMID, []string{"-VMName", rec.Source.Name}, nil)
+		return o.a.hypervSourceHostNow(ctx, rec, log).run(ctx, "Start", rec.Source.VMID, []string{"-VMName", rec.Source.Name}, nil)
+	case vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
+		session := o.a.kvm.Get(rec.Source.Server)
+		if session == nil {
+			return errors.New("read " + rec.Source.Server + " in Discovery again first: its account is kept only while the application runs")
+		}
+		host, closeHost, err := o.a.kvmHostFor(session, "")
+		if err != nil {
+			return err
+		}
+		defer closeHost()
+		node := rec.Source.Host
+		if sshHost, ok := host.(*kvmSSHHost); ok && kvmAgentless(rec.Source.Kind) {
+			live, _, readErr := kvmReadSourceVM(ctx, sshHost, rec.Source.Kind, rec.Source.VMID)
+			if readErr != nil {
+				return readErr
+			}
+			if live.Missing {
+				return fmt.Errorf("%s is no longer on %s", rec.Source.Name, vmNonEmpty(rec.Source.Server, kvmPlatformWords(rec.Source.Kind)))
+			}
+			if live.Name != rec.Source.Name {
+				return &vmRenamedError{Now: live.Name, Want: rec.Source.Name}
+			}
+			if live.Node != "" {
+				node = live.Node
+			}
+		}
+		log("Starting " + rec.Source.Name + " on " + rec.Source.Server + ".")
+		return host.Start(ctx, vmMachine{ID: rec.Source.VMID, Name: rec.Source.Name, Host: node, Source: rec.Source.Kind})
 	}
 	return errors.New("this kind of old machine is not known")
 }
@@ -496,22 +593,31 @@ func (a *application) recordCopiesCutover(failover replFailover, job string) {
 	}
 	rec := rbNewRecord(rbMethodCopies, source, rbNew{Kind: "hyperv", ID: failover.VMID, Name: failover.Name}, nil)
 	a.recordCutover(rec, func(text string) { a.vmwareLog("%s", text) })
+	if source.Agent != "" && job != "" {
+		// The job's DNS changes (rule 222), after the rollback record
+		// exists so Roll back puts the records back too.
+		go a.jdAtCutover(source.Agent, job, failover.VMID)
+	}
 }
 
 // recordPlatformCutover records a cutover to HyperCore, Nutanix AHV or
 // Proxmox VE.
 func (a *application) recordPlatformCutover(vm vmMachine, created vmTargetRecord) {
 	a.mu.Lock()
-	server := ""
-	if a.vmware.inventory != nil {
+	server, migration := "", a.vmware.plan
+	if inventory := a.vmware.inventoryHolding(vm.ID); inventory != nil {
+		server, migration = inventory.Server, a.vmware.planFor(inventory.Server)
+	} else if a.vmware.inventory != nil {
 		server = a.vmware.inventory.Server
 	}
 	host := a.vmware.target.connection.Server
-	rolling := rbRollingHostFor(a.vmware.plan, vm)
+	rolling := rbRollingHostFor(migration, vm)
 	a.mu.Unlock()
 	kind := "vmware"
 	if vm.Source == vmSourceHyperV {
 		kind = "hyperv"
+	} else if kvmPlatformSource(vm.Source) {
+		kind = vm.Source
 	}
 	rec := rbNewRecord(rbMethodPlatform, rbSource{Kind: kind, Server: server, VMID: vm.ID, Name: vm.Name, Host: vm.Host, Datacenter: vm.Datacenter}, rbNew{Kind: "platform", ID: created.VM.ID, Name: vmNonEmpty(created.VM.Name, vm.Name), Platform: created.Platform, PlatformHost: vmNonEmpty(created.Server, host)}, &vm)
 	rec.RollingHost = rolling
@@ -524,15 +630,32 @@ func (a *application) recordPlatformCutover(vm vmMachine, created vmTargetRecord
 // result is a step on the VM's fix-up status.
 func (a *application) markSourceAfterFixup(name string) {
 	name = strings.TrimSpace(name)
+	if why := a.roleChecksHoldSource(name); why != "" {
+		a.fixups.NoteStep(name, guestAutoFixStep{Step: fxRenameStep, Status: "skipped", Message: why})
+		return
+	}
 	a.mu.Lock()
 	store := a.rbStoreLocked()
-	server, user, password, thumbprint := a.vmware.server, a.vmware.account, a.vmware.password, a.vmware.thumbprint
 	a.mu.Unlock()
 	list, err := store.List()
 	if err != nil {
 		return
 	}
 	rec, why := fxRenameCandidate(list, name)
+	// The sign-in of the old VM's own server, whichever tab holds it.
+	server, user, password, thumbprint := "", "", "", ""
+	var kvmSession *kvmSession
+	if rec != nil {
+		if kvmAgentless(rec.Source.Kind) {
+			kvmSession = a.kvm.Get(rec.Source.Server)
+		} else {
+			a.mu.Lock()
+			if signIn, ok := a.vmware.vsphereSignIn(rec.Source.Server); ok {
+				server, user, password, thumbprint = signIn.server, signIn.account, signIn.password, signIn.thumbprint
+			}
+			a.mu.Unlock()
+		}
+	}
 	note := func(status, message string) {
 		a.fixups.NoteStep(name, guestAutoFixStep{Step: fxRenameStep, Status: status, Message: message})
 		a.vmwareLogFor(name, "%s", message)
@@ -547,6 +670,10 @@ func (a *application) markSourceAfterFixup(name string) {
 		note("warning", "The old VM was not renamed MIGRATED - DO NOT POWER ON yet: sign in to "+rec.Source.Server+" in Discovery, then use Rename the old VM.")
 		return
 	}
+	if kvmAgentless(rec.Source.Kind) && kvmSession == nil {
+		note("warning", "The old VM was not renamed "+kvmMigratedLabel(rec.Source.Kind)+" yet: read "+rec.Source.Server+" in Discovery, then use Rename the old VM.")
+		return
+	}
 	if !a.beginCriticalOperation() {
 		return
 	}
@@ -558,9 +685,14 @@ func (a *application) markSourceAfterFixup(name string) {
 	records := filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(rec.Source.Server)), "Move")
 	log := func(text string) { a.vmwareLogFor(name, "%s", text) }
 	var newName, file string
-	if rec.Source.Kind == "hyperv" {
+	switch {
+	case rec.Source.Kind == "hyperv":
 		newName, file, err = a.hypervMarkSource(context.Background(), rec, target, records, log)
-	} else {
+	case kvmAgentless(rec.Source.Kind):
+		host := newKVMSSHHost(kvmSession)
+		newName, file, err = kvmMarkSourceMigrated(context.Background(), host, rec.Source.Kind, rec.Source.VMID, rec.Source.Name, target, records, log)
+		host.Close()
+	default:
 		connect := vmConnectOptions{Server: server, User: user, Password: password, Thumbprint: thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion}
 		newName, file, err = vmMarkSourceMigrated(context.Background(), connect, rec.Source.VMID, rec.Source.Name, target, records, log)
 		connect.Password = ""
@@ -568,10 +700,10 @@ func (a *application) markSourceAfterFixup(name string) {
 	password = ""
 	var renamed *vmRenamedError
 	switch {
-	case errors.As(err, &renamed) && (strings.HasPrefix(renamed.Now, vmMigratedPrefix) || vmAlreadyMovedPattern.MatchString(strings.ToLower(renamed.Now))):
+	case errors.As(err, &renamed) && vmOldVMRenamed(renamed.Now):
 		note("done", "The old VM is already called "+renamed.Now+".")
 	case err != nil:
-		note("warning", "The old VM was not renamed MIGRATED - DO NOT POWER ON: "+err.Error()+". Turn it off if it is on, then use Rename the old VM.")
+		note("warning", "The old VM was not renamed "+kvmMigratedLabel(rec.Source.Kind)+": "+err.Error()+". Turn it off if it is on, then use Rename the old VM.")
 	default:
 		if _, updateErr := store.Update(rec.ID, func(r *rbRecord) error { r.Source.NameRecord = file; return nil }); updateErr != nil {
 			a.vmwareLogFor(name, "The rollback record was not updated with the rename (%v); rename the old VM back by hand if you roll back.", updateErr)
@@ -579,13 +711,17 @@ func (a *application) markSourceAfterFixup(name string) {
 		a.rbRefresh()
 		note("done", "The old VM was renamed "+newName+" and given a note saying it was migrated. Roll back renames it back.")
 	}
+	if rec.Source.Kind == "vmware" || kvmAgentless(rec.Source.Kind) {
+		// The plan row shows the old VM as it is now (movebatch_oldvm.go).
+		go a.recheckOldVMs(true)
+	}
 }
 
 // hypervMarkSource gives an old Hyper-V VM the MIGRATED name and note
 // (Move-HyperVVM.ps1 Rename) under the same rules as a VMware VM: powered
 // off, still its own name, the record saved first.
 func (a *application) hypervMarkSource(ctx context.Context, rec *rbRecord, target, records string, log func(string)) (string, string, error) {
-	host := a.hypervHostFor(rec.Source.Server, log)
+	host := a.hypervSourceHostNow(ctx, rec, log)
 	var state struct {
 		Name       string `json:"name"`
 		PowerState string `json:"powerState"`
@@ -623,7 +759,7 @@ func (a *application) hypervUnmarkSource(ctx context.Context, rec *rbRecord, log
 	var result struct {
 		Renamed bool `json:"renamed"`
 	}
-	err = a.hypervHostFor(rec.Source.Server, log).run(ctx, "RestoreName", rec.Source.VMID, []string{"-VMName", record.VM, "-NewName", record.NewName,
+	err = a.hypervSourceHostNow(ctx, rec, log).run(ctx, "RestoreName", rec.Source.VMID, []string{"-VMName", record.VM, "-NewName", record.NewName,
 		"-NoteBase64", base64.StdEncoding.EncodeToString([]byte(record.Annotation)), "-ExpectNoteBase64", base64.StdEncoding.EncodeToString([]byte(record.NewAnnotation))}, &result)
 	return result.Renamed, err
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -96,9 +97,13 @@ type vmHostVMkernel struct {
 	MTU       int      `json:"mtu"`
 	Stack     string   `json:"stack"`
 	Services  []string `json:"services"`
-	// VLAN is the port group's VLAN ID on a standard switch (empty when
-	// untagged or on a distributed switch).
+	// VLAN is the port group's VLAN ID (empty when untagged or trunked).
 	VLAN string `json:"vlan,omitempty"`
+	// dvPortgroup is the distributed port group key of a port on a
+	// distributed switch, resolved to its name and VLAN once the
+	// datacenter's distributed port groups are read
+	// (vmResolveDistributedVMkernel).
+	dvPortgroup string
 }
 
 type vmHostAdapter struct {
@@ -177,6 +182,18 @@ type vmHostDetails struct {
 	Packages          []vmHostPackage  `json:"packages"`
 	Alarms            []string         `json:"alarms"`
 	ConfigIssues      []string         `json:"configIssues"`
+	// Hyper-V hosts only (hyperv_source.go).
+	HyperV *vmHostHyperV `json:"hyperV,omitempty"`
+}
+
+// vmHostHyperV is a Hyper-V host's own settings, read only.
+type vmHostHyperV struct {
+	VMPath           string `json:"vmPath,omitempty"`
+	VHDPath          string `json:"vhdPath,omitempty"`
+	EnhancedSession  string `json:"enhancedSession,omitempty"`
+	NUMASpanning     string `json:"numaSpanning,omitempty"`
+	LiveMigration    string `json:"liveMigration,omitempty"`
+	LiveMigrationMax int    `json:"liveMigrationMax,omitempty"`
 }
 
 // vmHostProperties are the HostSystem properties the inventory reads.
@@ -283,7 +300,7 @@ func vmDurationText(t *time.Time) string {
 	if t == nil || t.IsZero() {
 		return ""
 	}
-	return t.UTC().Format("2006-01-02 15:04 UTC")
+	return uiWhen(*t)
 }
 
 func vmPercent(part, whole int64) int {
@@ -293,11 +310,44 @@ func vmPercent(part, whole int64) int {
 	return int(part * 100 / whole)
 }
 
+// vmHostManagementIP is the host's own management address: the first
+// VMkernel port tagged for management, else vmk0.
+func vmHostManagementIP(details *vmHostDetails) string {
+	for _, port := range details.VMkernel {
+		if port.IP != "" && vmContains(port.Services, "management") {
+			return port.IP
+		}
+	}
+	for _, port := range details.VMkernel {
+		if port.IP != "" && port.Device == "vmk0" {
+			return port.IP
+		}
+	}
+	return ""
+}
+
+// vmFixHostManagementIPs corrects inventories read by 3.3.7 and earlier,
+// which saved the vCenter Server's address as each host's management
+// address. Hosts whose VMkernel ports were read get the address of their
+// management port; an inventory without VMkernel ports keeps its value.
+func vmFixHostManagementIPs(inventory *vmInventory) {
+	for index := range inventory.Hosts {
+		details := inventory.Hosts[index].Details
+		if details == nil || len(details.VMkernel) == 0 {
+			continue
+		}
+		details.ManagementIP = vmHostManagementIP(details)
+	}
+}
+
 // vmHostDetailsFrom turns what vSphere reports about one host into the
 // discovery record. It has no network access, so it is unit tested directly.
 func vmHostDetailsFrom(host mo.HostSystem) *vmHostDetails {
 	details := &vmHostDetails{OverallStatus: string(host.Summary.OverallStatus), DNSServers: []string{}, SearchDomains: []string{}, NTPServers: []string{}, PhysicalNICs: []vmHostNIC{}, Switches: []vmHostSwitch{}, VMkernel: []vmHostVMkernel{}, StorageAdapters: []vmHostAdapter{}, LUNs: []vmHostLUN{}, Services: []vmHostService{}, Packages: []vmHostPackage{}, Alarms: []string{}, ConfigIssues: []string{}}
-	details.ManagementIP = host.Summary.ManagementServerIp
+	// Summary.ManagementServerIp is the vCenter Server that manages the
+	// host, not the host's own address (3.3.7 showed vCenter's address as
+	// every host's management address): the address comes from the
+	// management VMkernel port below.
 	if hardware := host.Hardware; hardware != nil {
 		info := hardware.SystemInfo
 		details.UUID, details.SerialNumber = info.Uuid, info.SerialNumber
@@ -447,16 +497,15 @@ func vmHostDetailsFrom(host mo.HostSystem) *vmHostDetails {
 				item.Services = []string{}
 			}
 			if item.Portgroup == "" && vnic.Spec.DistributedVirtualPort != nil {
+				item.dvPortgroup = vnic.Spec.DistributedVirtualPort.PortgroupKey
 				item.Portgroup = "Distributed port " + vnic.Spec.DistributedVirtualPort.PortKey
 			}
 			if ip := vnic.Spec.Ip; ip != nil {
 				item.IP, item.Mask, item.DHCP = ip.IpAddress, ip.SubnetMask, ip.Dhcp
 			}
-			if details.ManagementIP == "" && vmContains(item.Services, "management") {
-				details.ManagementIP = item.IP
-			}
 			details.VMkernel = append(details.VMkernel, item)
 		}
+		details.ManagementIP = vmHostManagementIP(details)
 	}
 	if storage := config.StorageDevice; storage != nil {
 		for _, base := range storage.HostBusAdapter {
@@ -510,6 +559,51 @@ func vmHostDetailsFrom(host mo.HostSystem) *vmHostDetails {
 		}
 	}
 	return details
+}
+
+// vmDistributedPortgroup is what a host needs to know about one distributed
+// port group: its name, VLAN and switch.
+type vmDistributedPortgroup struct {
+	Name, VLAN, Switch string
+}
+
+// vmResolveDistributedVMkernel names the distributed port groups of VMkernel
+// ports and gives them their VLAN, and lists each distributed switch's port
+// groups on the host, because ESXi reports a VMkernel port on a distributed
+// switch only by port and port group key. Without this a vMotion, management
+// or iSCSI port on a distributed switch showed as "Distributed port N" with no
+// VLAN, so Build Hyper-V hosts could not match it to its switch, VLAN or
+// iSCSI by name.
+func vmResolveDistributedVMkernel(details *vmHostDetails, portgroups map[string]vmDistributedPortgroup) {
+	if details == nil {
+		return
+	}
+	for index := range details.VMkernel {
+		port := &details.VMkernel[index]
+		group, ok := portgroups[port.dvPortgroup]
+		if port.dvPortgroup == "" || !ok || group.Name == "" {
+			continue
+		}
+		port.Portgroup = group.Name
+		if _, err := strconv.Atoi(group.VLAN); err == nil && group.VLAN != "0" {
+			port.VLAN = group.VLAN
+		}
+	}
+	for index := range details.Switches {
+		item := &details.Switches[index]
+		if !strings.EqualFold(item.Kind, "Distributed") {
+			continue
+		}
+		names := []string{}
+		for _, group := range portgroups {
+			if group.Switch == item.Name && group.Name != "" && !vmContains(names, group.Name) {
+				names = append(names, group.Name)
+			}
+		}
+		sort.Strings(names)
+		item.Portgroups = names
+	}
+	details.ManagementIP = vmHostManagementIP(details)
 }
 
 func vmPnicDevice(pnics []types.PhysicalNic, key string) string {

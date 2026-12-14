@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,6 +38,7 @@ const (
 	asTesting       = "testing" // a test VM runs from the copies
 	asCuttingOver   = "cuttingover"
 	asCutOver       = "cutover"
+	asRolledBack    = "rolledback" // the cutover was rolled back; the old machine runs again
 	asFailed        = "failed"
 	asRunning       = "running"  // a one-off task (conversion, restore, file shares) runs
 	asFinished      = "finished" // a one-off task finished
@@ -64,6 +66,9 @@ const (
 	asActWave      = "wave"
 	asActCutover   = "cutover"
 	asActCancelCut = "cancelcutover"
+	// asActResumeCut resumes one plan VM whose scheduled cutover is overdue
+	// (paused) so it cuts over now; the rest of its plan stays as it is.
+	asActResumeCut = "resumecutover"
 )
 
 var asStateText = map[string]string{
@@ -72,13 +77,14 @@ var asStateText = map[string]string{
 	asUnreachable:   "Agent not answering",
 	asSeeding:       "Initial copy",
 	asAtCutover:     "Copies at cutover",
-	asInSync:        "In sync, ready to cut over",
+	asInSync:        "In sync",
 	asSyncing:       "Syncing",
 	asBehind:        "Behind",
 	asPaused:        "Paused",
 	asTesting:       "Testing",
 	asCuttingOver:   "Cutting over",
 	asCutOver:       "Cut over",
+	asRolledBack:    "Rolled back",
 	asFailed:        "Failed",
 	asRunning:       "Running",
 	asFinished:      "Finished",
@@ -93,32 +99,88 @@ var asMethodText = map[string]string{
 }
 
 type asRow struct {
-	Key       string `json:"key"`
-	Kind      string `json:"kind"`
-	Method    string `json:"method"`
-	Name      string `json:"name"`
-	Detail    string `json:"detail,omitempty"`
-	State     string `json:"state"`
-	StateText string `json:"stateText"`
+	Key    string `json:"key"`
+	Kind   string `json:"kind"`
+	Method string `json:"method"`
+	Name   string `json:"name"`
+	Detail string `json:"detail,omitempty"`
+	// Roles are the server's SQL Server and domain controller roles
+	// (rcRolesFor: set by hand, found by the SQL Server and DC check, else
+	// its name), shown beside its name; RoleWhy says how they were found.
+	Roles   []string `json:"roles,omitempty"`
+	RoleWhy string   `json:"roleWhy,omitempty"`
+	// Found are the server roles shown beside the name (vmRoleBadges).
+	Found     []vmRoleHit `json:"found,omitempty"`
+	State     string      `json:"state"`
+	StateText string      `json:"stateText"`
 	// Reason says why the row is in its state and what to do next.
 	Reason string `json:"reason,omitempty"`
+	// Leftover is a VM an earlier cutover left under a plan VM's new name
+	// (movebatch_leftover.go); the row offers Clean up and cut over again.
+	Leftover *mbLeftover `json:"leftover,omitempty"`
+	// Placement is a plan VM's last reading of where it can start, sent
+	// when a cutover stopped because no Hyper-V host had room
+	// (movebatch_place.go); the row offers Start on <node> instead.
+	Placement *mbPlacement `json:"placement,omitempty"`
+	// Rebalance is a Make room run on that VM (movebatch_rebalance.go).
+	Rebalance *mbRebalanceRun `json:"rebalance,omitempty"`
+	// Plan name, for the Start on confirmation.
+	PlanName string `json:"planName,omitempty"`
+	// Failover is an agent job's failover monitoring when it needs to be
+	// seen (rmView.Short: server down, failing over, failed over), with
+	// FailoverWhy the whole sentence.
+	Failover    string `json:"failover,omitempty"`
+	FailoverWhy string `json:"failoverWhy,omitempty"`
+	// Live is a plan VM's running round with its phase (shutdown,
+	// snapshot, copy, verify, create), and Seeded whether a whole copy
+	// exists, so the row says the same step as the plan's own row.
+	Live *mbLiveView `json:"live,omitempty"`
+	// DiagStep is Diagnose start problem's running step (movebatch_diagnose.go),
+	// shown in the row like any other running step.
+	DiagStep string `json:"diagStep,omitempty"`
+	Seeded   bool   `json:"seeded,omitempty"`
+	// RolledBack is a plan VM's rollback while it is held (rule 128): what
+	// was rolled back and the step running now (deleting the new VM,
+	// checking the copies) with its progress.
+	RolledBack *mbRollback `json:"rolledBack,omitempty"`
 	// Percent is the running copy's progress, -1 when nothing runs.
 	Percent int `json:"percent"`
 	// BytesRead lets the page measure speed when BytesPerSecond is 0.
-	BytesRead      int64     `json:"bytesRead,omitempty"`
-	BytesPerSecond int64     `json:"bytesPerSecond,omitempty"`
-	SecondsLeft    int64     `json:"secondsLeft,omitempty"`
-	LastSync       time.Time `json:"lastSync,omitempty"`
-	NextSync       time.Time `json:"nextSync,omitempty"`
+	BytesRead      int64 `json:"bytesRead,omitempty"`
+	BytesPerSecond int64 `json:"bytesPerSecond,omitempty"`
+	SecondsLeft    int64 `json:"secondsLeft,omitempty"`
+	// Phase is "verify" while the progress shown is a read-back of the new
+	// copies (a cutover's verify, or Verify copy), not a copy; BytesTotal
+	// is then the size being checked.
+	Phase      string `json:"phase,omitempty"`
+	BytesTotal int64  `json:"bytesTotal,omitempty"`
+	// JobStatus is a replication job's own status (rounds, recovery point,
+	// each disk's progress and error), so the details pane shows the same
+	// figures as the job's own view in Replicate servers. It never holds a
+	// pairing code: the code is in the job's spec, which is not sent here.
+	JobStatus *replJobStatus `json:"jobStatus,omitempty"`
+	JobIdle   int64          `json:"jobIdle,omitempty"`
+	LastSync  time.Time      `json:"lastSync,omitempty"`
+	NextSync  time.Time      `json:"nextSync,omitempty"`
 	// LastRound says how a plan VM's last round read its disks (the
 	// method, what change tracking reported, and why it read more).
 	LastRound *asLastRound `json:"lastRound,omitempty"`
 	// LagSeconds is the age of the newest whole copy (-1 when none).
-	LagSeconds int64     `json:"lagSeconds"`
-	LimitMins  int       `json:"limitMinutes,omitempty"`
-	Overdue    bool      `json:"overdue,omitempty"` // the last whole copy is older than its limit
-	Wave       int       `json:"wave"`
-	CutoverAt  time.Time `json:"cutoverAt,omitempty"`
+	LagSeconds int64        `json:"lagSeconds"`
+	LimitMins  int          `json:"limitMinutes,omitempty"`
+	Overdue    bool         `json:"overdue,omitempty"` // the last whole copy is older than its limit
+	Wave       int          `json:"wave"`
+	CutoverAt  time.Time    `json:"cutoverAt,omitempty"`
+	Readiness  *asReadiness `json:"readiness,omitempty"`
+	// CutOver is when a plan VM was cut over (zero until then), shown in
+	// the Cutover column as Migration plans shows it.
+	CutOver time.Time `json:"cutOver,omitempty"`
+	// CutoverBlocked says why a cutover whose time has passed has not
+	// started (a paused plan or VM, a lost connection).
+	CutoverBlocked string `json:"cutoverBlocked,omitempty"`
+	// Attention is what a plan VM's last copy round left on its source VM
+	// to clean up (mbVM.Attention).
+	Attention string `json:"attention,omitempty"`
 	// Host is the name or address an agent would be installed on.
 	Host    string   `json:"host,omitempty"`
 	OS      string   `json:"os,omitempty"`
@@ -132,6 +194,20 @@ type asRow struct {
 	// Consoles are the VMs of this row whose console can be opened in the
 	// application (rule 68): the source VM, and the new or test Hyper-V VM.
 	Consoles []asConsole `json:"consoles,omitempty"`
+	// Customer is the row's customer or site (customers.go): its plan's,
+	// its agent's or its Discovery server's label. CustomerTag names the
+	// owner that label belongs to, so the page can change it.
+	Customer    string `json:"customer,omitempty"`
+	CustomerTag string `json:"customerTag,omitempty"`
+	// UsableAt is the newest whole, consistent copy that a test or cutover
+	// can start from; EarlierPoints counts the older points kept beside it.
+	UsableAt      time.Time `json:"usableAt,omitempty"`
+	EarlierPoints int       `json:"earlierPoints,omitempty"`
+	// Group is the plan the row belongs to (a migration plan's VMs, or an
+	// agent job added to a migration or replication plan, plangroups.go);
+	// GroupName is its name. Empty for rows in no plan.
+	Group     string `json:"group,omitempty"`
+	GroupName string `json:"groupName,omitempty"`
 }
 
 type asSummary struct {
@@ -139,6 +215,12 @@ type asSummary struct {
 	States    map[string]int `json:"states"`
 	Scheduled int            `json:"scheduled"`
 	Methods   map[string]int `json:"methods"`
+	// Customers is each customer's count and worst state (none when no row
+	// has a customer).
+	Customers []asCustomerSummary `json:"customers,omitempty"`
+	// Plans is every plan with its rows' count and worst state, in the
+	// order the Plans list groups them.
+	Plans []asPlanGroup `json:"plans"`
 }
 
 // asInput is everything the list is built from.
@@ -156,7 +238,32 @@ type asInput struct {
 	// Tasks are this computer's one-off tasks, already as rows (kind task,
 	// with Method set).
 	Tasks []asRow
-	Now   time.Time
+	// Customers are the customer and site labels (customers.go).
+	Customers customerTags
+	// Groups is which plan each agent job joined (plangroups.go).
+	Groups planGroupFile
+	// Monitors are the jobs' failover monitoring (repl_monitor.go), keyed
+	// agent|job.
+	Monitors map[string]rmView
+	// VolSync is this computer's local drive-copy plan (volsync.go), so
+	// FilesOnly and hybrid live-target jobs reflect each drive's real copy
+	// state rather than the agent's 0-disk heartbeat.
+	VolSync  *vsPlan
+	VolSyncs []*vsPlan
+	// Readiness is each agent job's shared cutover readiness
+	// (readiness.go), keyed agent/job.
+	Readiness map[string]rdyResult
+	Now       time.Time
+}
+
+// asReadiness is the part of a job's shared readiness its row shows, so
+// the list, the job's page and bulk Cut over say the same (rule 260).
+type asReadiness struct {
+	Decision string `json:"decision"`
+	Summary  string `json:"summary"`
+	Fix      string `json:"fix,omitempty"`
+	Blockers int    `json:"blockers"`
+	Open     int    `json:"open"`
 }
 
 // asTaskRow is a one-off task of this computer: running, or finished or
@@ -197,10 +304,304 @@ func asHostOf(address string) string {
 
 func asShortName(name string) string {
 	name = strings.ToLower(strings.TrimSpace(name))
+	if net.ParseIP(name) != nil {
+		// An address has no short name: "10.0.0.5" is not "10".
+		return name
+	}
 	if index := strings.Index(name, "."); index > 0 {
 		name = name[:index]
 	}
 	return name
+}
+
+type asDriveSummary struct {
+	count            int
+	used             int64
+	copied           int64
+	rate             int64
+	pct              int
+	runningCount     int
+	waitingCount     int
+	failedCount      int
+	inUseDriveCount  int
+	issueCount       int
+	fullCount        int
+	snapMissedCount  int
+	snapRunningCount int
+	snapRunningFile  int
+	snapRunningFiles int
+	snapRunningName  string
+	finalRunning     bool
+	failedFilesTotal int64
+	seeded           bool
+	oldestPass       time.Time
+	latestPass       time.Time
+	firstError       string
+}
+
+func asVolSyncForJobList(local *vsPlan, remote []*vsPlan, agent replAgentRow, job replJobView, allAgents []replAgentRow) *vsPlan {
+	if matched := asVolSyncForJob(local, agent, job, allAgents); matched != nil {
+		return matched
+	}
+	for _, p := range remote {
+		if matched := asVolSyncForJob(p, agent, job, allAgents); matched != nil {
+			return matched
+		}
+	}
+	return nil
+}
+
+func asVolSyncForJob(plan *vsPlan, agent replAgentRow, job replJobView, allAgents []replAgentRow) *vsPlan {
+	if plan == nil || agent.ID == "" || job.Spec.ID == "" {
+		return nil
+	}
+	if plan.Job != "" && plan.Job == job.Spec.ID && (plan.Agent == "" || plan.Agent == agent.ID) {
+		return plan
+	}
+	if len(plan.Pairs) == 0 {
+		return nil
+	}
+	if plan.Agent != "" && plan.Job != "" {
+		for _, a := range allAgents {
+			if a.ID != plan.Agent {
+				continue
+			}
+			for _, j := range a.Live.Jobs {
+				if j.Spec.ID == plan.Job {
+					return nil
+				}
+			}
+		}
+	}
+	src := strings.TrimSpace(plan.Source)
+	if src == "" {
+		return nil
+	}
+	matched := false
+	for _, candidate := range []string{agent.Name, asHostOf(agent.Address), agent.Live.Computer} {
+		if candidate != "" && ffSameServer(src, candidate) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return nil
+	}
+	if plan.Job != job.Spec.ID && len(agent.Live.Jobs) != 1 {
+		return nil
+	}
+	return plan
+}
+
+func asPairFileErrorAllInUse(p vsPair) bool {
+	if len(p.FailedDetails) > 0 {
+		for _, d := range p.FailedDetails {
+			code := strings.TrimSpace(d.Code)
+			if code != "32" && code != "33" {
+				return false
+			}
+		}
+		return true
+	}
+	if len(p.FailedFiles) > 0 {
+		for _, f := range p.FailedFiles {
+			low := strings.ToLower(strings.TrimSpace(f))
+			if !strings.HasSuffix(low, "(error 32)") && !strings.HasSuffix(low, "(error 33)") {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func asVolSyncSummary(plan *vsPlan, now time.Time) asDriveSummary {
+	var out asDriveSummary
+	if plan == nil {
+		return out
+	}
+	allClean := true
+	for _, p := range plan.Pairs {
+		if strings.TrimSpace(p.Dest) == "" {
+			continue
+		}
+		out.count++
+		u := p.SourceBytes
+		if u <= 0 {
+			u = p.UsedBytes
+		}
+		if u < 0 {
+			u = 0
+		}
+		there := p.DestUsed
+		if there < 0 {
+			there = 0
+		}
+		if u > 0 && there > u {
+			there = u
+		}
+		live := p.State == "running" || (p.State != "failed" && p.Rate > 1<<20 && !p.SampledAt.IsZero() && now.Sub(p.SampledAt) < 2*time.Minute)
+		failNum := p.Failed
+		if int64(len(p.FailedDetails)) > failNum {
+			failNum = int64(len(p.FailedDetails))
+		}
+		if int64(len(p.FailedFiles)) > failNum {
+			failNum = int64(len(p.FailedFiles))
+		}
+		inUseOnly := failNum > 0 && asPairFileErrorAllInUse(p) && !p.SnapMissed && !p.Full && p.Error == "" && p.SnapError == "" && p.State != "failed"
+		isFull := !live && p.State == "waiting" && p.Full
+		isHardFailed := !live && (p.State == "failed" || isFull || p.SnapMissed || (failNum > 0 && !inUseOnly))
+		isInUsePending := !live && !isHardFailed && failNum > 0
+		cleanDone := p.FinalOK || (p.State == "done" && !isHardFailed && !isInUsePending)
+		okAt := p.LastOK
+		if okAt.IsZero() && cleanDone {
+			okAt = p.LastPass
+		}
+		hasClean := cleanDone || (live && !p.LastOK.IsZero() && failNum == 0 && !p.SnapMissed)
+		hasVerified := !isHardFailed && !isInUsePending && (cleanDone || !p.LastOK.IsZero())
+		out.used += u
+		if hasVerified {
+			verified := p.SyncedBytes
+			if verified <= 0 {
+				verified = u
+			}
+			if u > 0 && verified > u {
+				verified = u
+			}
+			out.copied += verified
+		} else {
+			out.copied += there
+		}
+		if !p.LastPass.IsZero() && p.LastPass.After(out.latestPass) {
+			out.latestPass = p.LastPass
+		}
+		if !okAt.IsZero() && okAt.After(out.latestPass) {
+			out.latestPass = okAt
+		}
+		if live {
+			out.runningCount++
+			if p.Rate > 0 {
+				out.rate += p.Rate
+			}
+			if p.Step == "final copy" {
+				out.finalRunning = true
+			}
+			if p.SnapNow != nil && p.SnapNow.Files > 0 {
+				out.snapRunningCount++
+				if out.snapRunningName == "" && p.SnapNow.Name != "" {
+					out.snapRunningFile = p.SnapNow.File
+					out.snapRunningFiles = p.SnapNow.Files
+					out.snapRunningName = p.SnapNow.Name
+				}
+			}
+		} else if p.State == "waiting" && !p.Full {
+			out.waitingCount++
+		}
+		if isHardFailed {
+			out.failedCount++
+			out.issueCount++
+			out.failedFilesTotal += failNum
+			if isFull {
+				out.fullCount++
+			}
+			if p.SnapMissed {
+				out.snapMissedCount++
+			}
+			if out.firstError == "" {
+				switch {
+				case p.Error != "":
+					out.firstError = p.Letter + ": " + p.Error
+				case p.SnapError != "":
+					out.firstError = p.Letter + ": " + p.SnapError
+				case isFull:
+					out.firstError = firstNonEmpty(p.Note, "Destination drive for "+p.Letter+": is almost full.")
+				case p.SnapMissed:
+					out.firstError = p.Letter + ": shadow copy could not read open files or Windows links."
+				case failNum > 0:
+					out.firstError = fmt.Sprintf("%s: %s not copied.", p.Letter+":", vmPlural(int(failNum), "file", "files"))
+				default:
+					out.firstError = p.Letter + ": drive copy failed."
+				}
+			}
+		} else if isInUsePending {
+			out.inUseDriveCount++
+			out.issueCount++
+			out.failedFilesTotal += failNum
+			if out.firstError == "" {
+				out.firstError = fmt.Sprintf("%s: %s held open on the old server.", p.Letter+":", vmPlural(int(failNum), "file", "files"))
+			}
+		}
+		if !hasClean {
+			allClean = false
+		} else if !okAt.IsZero() && (out.oldestPass.IsZero() || okAt.Before(out.oldestPass)) {
+			out.oldestPass = okAt
+		}
+	}
+	out.seeded = out.count > 0 && allClean && out.issueCount == 0
+	if out.used > 0 {
+		pct := int(out.copied * 100 / out.used)
+		if out.seeded {
+			if pct > 100 {
+				pct = 100
+			}
+		} else if pct > 99 {
+			pct = 99
+		}
+		out.pct = pct
+	} else if out.seeded {
+		out.pct = 100
+	}
+	return out
+}
+
+func asDriveSyncingReason(vs asDriveSummary) string {
+	switch {
+	case vs.snapRunningCount > 0:
+		if vs.snapRunningCount == 1 && vs.snapRunningFile > 0 && vs.snapRunningFiles > 0 && vs.snapRunningName != "" {
+			base := vs.snapRunningName
+			if idx := strings.LastIndexAny(base, `\/`); idx >= 0 && idx+1 < len(base) {
+				base = base[idx+1:]
+			}
+			return fmt.Sprintf("Copying open files from a shadow copy (file %d of %d: %s). A whole copy already exists.", vs.snapRunningFile, vs.snapRunningFiles, base)
+		}
+		return "Copying open files from a shadow copy to bring the copies up to date. A whole copy already exists."
+	case vs.finalRunning:
+		return "Running the final copy of drives as files."
+	case vs.rate > 0:
+		return "Copying changes to keep the drive copies up to date. A whole copy already exists."
+	default:
+		return "Checking drives for changes to keep the copies up to date. A whole copy already exists."
+	}
+}
+
+func asDriveIssueReason(vs asDriveSummary) string {
+	base := strings.TrimSpace(vs.firstError)
+	if base == "" {
+		if vs.fullCount > 0 {
+			base = "A destination drive is almost full."
+		} else if vs.snapMissedCount > 0 {
+			base = "Shadow copy could not read open files or Windows links on one or more drives."
+		} else if vs.failedFilesTotal > 0 {
+			base = fmt.Sprintf("%s not copied across %s.", vmPlural(int(vs.failedFilesTotal), "file", "files"), vmPlural(vs.issueCount, "drive", "drives"))
+		} else {
+			base = "One or more drives did not finish copying."
+		}
+	}
+	base = strings.TrimSuffix(base, ".") + "."
+	if vs.runningCount > 0 {
+		return base + " " + vmPlural(vs.runningCount, "other drive is", "other drives are") + " still copying."
+	}
+	return base + " Open the job to inspect the drives."
+}
+
+func asRemoveAction(actions []string, target string) []string {
+	out := actions[:0]
+	for _, a := range actions {
+		if a != target {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // asJobRow is one agent replication job.
@@ -210,28 +611,64 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		name = agent.Address
 	}
 	st := job.Status
+	filesOnly := job.Spec.FilesOnly && len(job.Spec.Disks) == 0
+	vsPlan := asVolSyncForJobList(in.VolSync, in.VolSyncs, agent, job, in.Agents)
+	vs := asVolSyncSummary(vsPlan, in.Now)
+	hasDrives := filesOnly || vs.count > 0
+
 	row := asRow{Key: asKey(asKindJob, agent.ID, job.Spec.ID), Kind: asKindJob, Name: name, Detail: "Job " + job.Spec.Name + " on " + agent.Address,
 		Agent: agent.ID, Job: job.Spec.ID, Host: asHostOf(agent.Address), OS: agent.Live.Platform, Percent: -1, LagSeconds: -1,
-		LimitMins: job.Spec.RPOMinutes, Wave: in.JobWaves[agent.ID+"|"+job.Spec.ID], NextSync: st.NextRun, LastSync: st.RecoveryPoint}
+		LimitMins: job.Spec.RPOMinutes, Wave: in.JobWaves[agent.ID+"|"+job.Spec.ID], NextSync: st.NextRun, LastSync: st.RecoveryPoint,
+		UsableAt: st.RecoveryPoint}
 	if job.Spec.CutoverAt != nil {
 		row.CutoverAt = *job.Spec.CutoverAt
 	}
 	seeded := asSeeded(st)
-	if !st.RecoveryPoint.IsZero() {
-		row.LagSeconds = job.RPOSecond
-	}
-	if st.State == replStateSyncing || st.State == replStateCutover {
-		chunks, done := 0, 0
-		for _, d := range st.Disks {
-			chunks += d.Chunks
-			done += d.Done
-			row.BytesRead += d.Read
+	if filesOnly {
+		seeded = vs.seeded
+		row.LastSync, row.LagSeconds, row.UsableAt = time.Time{}, -1, time.Time{}
+		if vs.seeded && !vs.oldestPass.IsZero() {
+			row.LastSync = vs.oldestPass
+			lag := int64(in.Now.Sub(vs.oldestPass).Seconds())
+			if lag < 0 {
+				lag = 0
+			}
+			row.LagSeconds = lag
+			if st.State != replStateCutDone && vs.issueCount == 0 {
+				row.UsableAt = vs.oldestPass
+			}
+		} else if !vs.latestPass.IsZero() {
+			row.LastSync = vs.latestPass
 		}
-		row.Percent = 0
-		if chunks > 0 {
-			row.Percent = done * 100 / chunks
+		if vs.runningCount > 0 {
+			row.Percent = vs.pct
+			row.BytesRead = vs.copied
+			row.BytesTotal = vs.used
+			row.BytesPerSecond = vs.rate
+		}
+	} else {
+		if st.State == replStateCutDone {
+			row.UsableAt = time.Time{}
+		}
+		if !st.RecoveryPoint.IsZero() {
+			row.LagSeconds = job.RPOSecond
+		}
+		if st.State == replStateSyncing || st.State == replStateCutover {
+			chunks, done := 0, 0
+			for _, d := range st.Disks {
+				chunks += d.Chunks
+				done += d.Done
+				row.BytesRead += d.Read
+				row.BytesTotal += d.Size
+			}
+			row.Percent = 0
+			if chunks > 0 {
+				row.Percent = done * 100 / chunks
+			}
 		}
 	}
+	status := st
+	row.JobStatus, row.JobIdle = &status, job.IdleSeconds
 	limit := job.Spec.RPOMinutes
 	if limit <= 0 {
 		limit = 15
@@ -245,15 +682,41 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		row.State, row.Reason = asUnreachable, "The agent on "+name+" does not answer, so no rounds run. "+agent.Live.Hint
 	case in.Testing[job.Spec.ID] || st.State == replStateHeld:
 		row.State, row.Reason = asTesting, "A test VM runs from the copies, so rounds are held. End the test to carry on replicating."
+	case st.State == replStatePaused && strings.HasPrefix(st.Message, "Rolled back"):
+		// Roll back (rollback.go) paused the job; Resume is Migrate again:
+		// its first round rescans the copies, so only what differs is sent.
+		row.State, row.Reason, row.UsableAt = asRolledBack, st.Message, time.Time{}
 	case st.State == replStatePaused:
 		row.State, row.Reason = asPaused, "Paused by an operator. Resume to carry on."
+		if vsPlan != nil && !vsPlan.Paused {
+			row.Reason = "Source paused. Waiting for the target to confirm that file copies have stopped."
+		} else if vs.runningCount > 0 {
+			row.Reason = "Source paused. File copies are stopping on the target."
+		}
 	case st.State == replStateError:
-		row.State = asFailed
+		row.State, row.UsableAt = asFailed, time.Time{}
 		row.Reason = "The last round failed"
 		if st.LastError != "" {
 			row.Reason += ": " + st.LastError
 		}
 		row.Reason += ". It retries on its own; check that the receiver is running and reachable from " + name + "."
+	case filesOnly && vs.issueCount > 0:
+		row.State, row.UsableAt, row.Reason = asFailed, time.Time{}, asDriveIssueReason(vs)
+	case filesOnly && (vs.runningCount > 0 || vs.waitingCount > 0):
+		if !seeded {
+			row.State, row.Reason = asSeeding, "Drives are copying as files. It cannot be cut over until every drive finishes a clean first copy."
+		} else {
+			row.State, row.Reason = asSyncing, asDriveSyncingReason(vs)
+			if row.LagSeconds > int64(limit)*60 {
+				row.Overdue = true
+			}
+		}
+	case filesOnly && !seeded:
+		row.State, row.Reason = asSeeding, "Waiting for the first file copy of the drives to finish."
+	case filesOnly && row.LagSeconds > int64(limit)*60:
+		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The oldest copied drive is older than the %d-minute RPO. Sync now to bring it up to date.", limit), true
+	case filesOnly:
+		row.State, row.Reason = asInSync, "Every drive finished copying cleanly and stays current. Cut over when ready."
 	case !seeded:
 		row.State, row.Reason = asSeeding, "The first full copy is running. It cannot be tested or cut over until it finishes."
 		if st.State == replStateNeverRun || (st.State == replStateIdle && st.Rounds == 0) {
@@ -270,14 +733,52 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	default:
 		row.State, row.Reason = asInSync, "A whole copy exists and stays current. Test it, then cut over."
 	}
+	if !filesOnly && hasDrives {
+		switch row.State {
+		case asCutOver, asCuttingOver, asUnreachable, asTesting, asRolledBack, asPaused:
+		default:
+			switch {
+			case vs.issueCount > 0:
+				row.State, row.UsableAt, row.Reason = asFailed, time.Time{}, asDriveIssueReason(vs)
+			case !vs.seeded:
+				if row.State != asFailed {
+					row.State, row.UsableAt, row.Reason = asSeeding, time.Time{}, "Drives are copying as files. It cannot be cut over until every drive finishes a clean first copy."
+					if vs.runningCount > 0 && row.Percent < 0 {
+						row.Percent, row.BytesRead, row.BytesTotal, row.BytesPerSecond = vs.pct, vs.copied, vs.used, vs.rate
+					}
+				}
+			case vs.runningCount > 0 || vs.waitingCount > 0:
+				if row.State == asInSync || row.State == asBehind {
+					row.State, row.Reason = asSyncing, asDriveSyncingReason(vs)
+					if row.Percent < 0 {
+						row.Percent, row.BytesRead, row.BytesTotal, row.BytesPerSecond = vs.pct, vs.copied, vs.used, vs.rate
+					}
+				}
+			case !vs.oldestPass.IsZero():
+				if !row.UsableAt.IsZero() && vs.oldestPass.Before(row.UsableAt) {
+					row.UsableAt = vs.oldestPass
+				}
+				vsLag := int64(in.Now.Sub(vs.oldestPass).Seconds())
+				if vsLag > row.LagSeconds {
+					row.LagSeconds = vsLag
+				}
+				if row.State == asInSync && row.LagSeconds > int64(limit)*60 {
+					row.State, row.Overdue = asBehind, true
+					row.Reason = fmt.Sprintf("The oldest copied drive is older than the %d-minute RPO. Sync now to bring it up to date.", limit)
+				}
+			}
+		}
+	}
 	row.StateText = asStateText[row.State]
 	acts := []string{}
 	switch row.State {
 	case asCutOver, asCuttingOver:
+	case asRolledBack:
+		acts = append(acts, asActResume)
 	case asUnreachable:
 		acts = append(acts, asActWave)
 	default:
-		if row.State != asTesting && row.State != asAtCutover {
+		if row.State != asTesting && row.State != asAtCutover && st.State != replStatePaused {
 			acts = append(acts, asActSync)
 		}
 		if st.State == replStatePaused {
@@ -286,17 +787,52 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 			acts = append(acts, asActPause)
 		}
 		if seeded && row.State != asTesting {
-			acts = append(acts, asActTest, asActCutover)
+			if !filesOnly {
+				acts = append(acts, asActTest)
+			}
+			if !hasDrives || (vs.seeded && vs.issueCount == 0 && row.State != asFailed) {
+				acts = append(acts, asActCutover)
+			}
 		}
 		if in.Testing[job.Spec.ID] {
 			acts = append(acts, asActEndTest)
 		}
 		acts = append(acts, asActWave)
 	}
+	if hasDrives && (vs.issueCount > 0 || !vs.seeded) {
+		acts = asRemoveAction(acts, asActCutover)
+	}
 	if !row.CutoverAt.IsZero() && row.State != asCutOver {
 		acts = append(acts, asActCancelCut)
 	}
 	row.Actions = acts
+	if res, ok := in.Readiness[agent.ID+"/"+job.Spec.ID]; ok {
+		row.Readiness = &asReadiness{Decision: res.Decision, Summary: res.Summary, Blockers: res.Blockers, Open: res.Open}
+		failed := false
+		for _, c := range res.Checks {
+			if c.Status == rdyPass || c.Status == rdyNA || c.Status == rdyPending || c.Status == rdyException {
+				continue
+			}
+			if row.Readiness.Fix == "" && c.Fix != "" && (c.Required || res.Decision != rdyBlocked) {
+				row.Readiness.Fix = c.Fix
+			}
+			if c.Required && c.Status == rdyFail {
+				failed = true
+			}
+		}
+		// A required check that failed takes Cut over off the row; one that
+		// is only stale or unknown leaves it, because bulk Cut over reads
+		// the agent again and refuses it then.
+		if failed {
+			row.Actions = asRemoveAction(row.Actions, asActCutover)
+		}
+	}
+	if m, ok := in.Monitors[rmKey(agent.ID, job.Spec.ID)]; ok && m.Short != "" {
+		row.Failover, row.FailoverWhy = m.Short, m.Summary
+		if m.Status.State == rmDown || m.Status.State == rmFailFailed {
+			row.Reason = m.Summary
+		}
+	}
 	return row
 }
 
@@ -314,26 +850,77 @@ type asLastRound struct {
 // asPlanRow is one VM of a Migration plan.
 func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	row := asRow{Key: asKey(asKindPlan, plan.ID, vm.ID), Kind: asKindPlan, Name: vm.Name, Detail: "Plan " + plan.Name, Plan: plan.ID, VM: vm.ID, Tested: !vm.TestedAt.IsZero(),
-		Percent: -1, LagSeconds: -1, Wave: vm.Wave, CutoverAt: vm.CutoverAt, NextSync: vm.NextSync, LastSync: vm.LastSync, LimitMins: plan.Settings.SyncMinutes}
+		Percent: -1, LagSeconds: -1, Wave: vm.Wave, CutoverAt: vm.CutoverAt, CutOver: vm.CutOver, NextSync: vm.NextSync, LastSync: vm.LastSync, LimitMins: mbSettingsFor(plan.Settings, &vm.mbVM).SyncMinutes}
+	row.Roles, row.RoleWhy, row.Found = vm.Roles, vm.RoleWhy, vm.Found
+	row.UsableAt = vm.UsableAt
+	if len(vm.Points) > 1 {
+		row.EarlierPoints = len(vm.Points) - 1
+	}
+	if row.UsableAt.IsZero() && vm.Seeded && vm.State != mbFailed && vm.State != mbDone && !mbOffline(&vm.mbVM) {
+		// A target that keeps no points: the last finished round.
+		row.UsableAt = vm.LastSync
+	}
+	if vm.State == mbDone {
+		row.UsableAt, row.EarlierPoints = time.Time{}, 0
+	}
 	if vm.LastMode != "" {
 		row.LastRound = &asLastRound{Mode: vm.LastMode, Via: vm.LastVia, Tracked: vm.LastTracked, Read: vm.LastRead, Written: vm.LastWritten, Seconds: vm.LastSeconds, Why: vm.LastWhy}
 	}
 	if vm.Seeded && !vm.LastSync.IsZero() {
 		row.LagSeconds = int64(now.Sub(vm.LastSync).Seconds())
 	}
+	row.Live, row.Seeded = vm.Live, vm.Seeded
+	if mbDiagBusy(&vm.mbVM) {
+		row.DiagStep = vm.Diag.Step
+	}
 	if vm.Live != nil {
 		row.Percent, row.BytesRead, row.BytesPerSecond, row.SecondsLeft = vm.Live.Percent, vm.Live.BytesRead, vm.Live.BytesPerSecond, vm.Live.SecondsLeft
+		if vm.Live.Phase == "verify" {
+			row.Phase, row.Percent, row.BytesRead, row.BytesTotal = "verify", vm.Live.VerifyPercent, vm.Live.VerifyBytes, vm.Live.VerifyTotalBytes
+			row.BytesPerSecond, row.SecondsLeft = vm.Live.VerifyBytesPerSecond, vm.Live.VerifySecondsLeft
+		}
+	} else if f := vm.Verify; f != nil && f.Running {
+		row.Phase, row.Percent, row.BytesRead, row.BytesTotal = "verify", f.Percent, f.Bytes, f.TotalBytes
+		row.BytesPerSecond, row.SecondsLeft = f.BytesPerSecond, f.SecondsLeft
 	}
-	behind := plan.Settings.SyncMinutes > 0 && row.LagSeconds > int64(plan.Settings.SyncMinutes)*60*2+600
+	behind := row.LimitMins > 0 && row.LagSeconds > int64(row.LimitMins)*60*2+600
 	switch {
+	case mbRolledBackHeld(&vm.mbVM):
+		row.State, row.Reason, row.UsableAt, row.EarlierPoints = asRolledBack, mbRollbackText(vm.RolledBack), time.Time{}, 0
+		rb := *vm.RolledBack
+		row.RolledBack = &rb
+		if rb.Step != "" {
+			// Deleting the new VM or checking the copies: the progress
+			// column shows the step (a moving bar until it reports how far).
+			row.Percent = rb.Percent
+		}
 	case vm.State == mbDone:
 		row.State, row.Reason = asCutOver, "Cut over: the Hyper-V VM was created from the final copy."
 	case vm.State == mbCutting:
 		row.State, row.Reason = asCuttingOver, asCutoverReason(vm.Live)
 	case vm.State == mbTesting || vm.Test != nil:
 		row.State, row.Reason = asTesting, "A test VM runs on differencing disks; syncs wait until the test ends."
+	case mbLeftoverBusy(&vm.mbVM):
+		row.State, row.Reason, row.Leftover = asCuttingOver, mbLeftoverText(vm.Leftover), vm.Leftover
+		if vm.Leftover.Step == mbLOStepCopies {
+			row.Percent = vm.Leftover.Percent
+		}
+	case vm.Leftover != nil:
+		row.State, row.Reason, row.Leftover = asFailed, mbLeftoverText(vm.Leftover), vm.Leftover
+	case vm.State == mbFailed && vm.Placement != nil && vm.Placement.Chosen == "" && vm.Placement.Why != "":
+		row.State, row.Reason, row.Placement, row.PlanName = asFailed, vm.Placement.Why, vm.Placement, plan.Name
+		row.Rebalance = vm.Rebalance
 	case plan.Paused:
-		row.State, row.Reason = asPaused, "The plan "+plan.Name+" is paused. Resume it to carry on."
+		row.State, row.Reason = asPaused, "Paused with the whole plan "+plan.Name+" (every VM in it). Resume carries on with this VM only."
+	case vm.Paused:
+		row.State, row.Reason = asPaused, "This VM is paused by itself; the rest of the plan "+plan.Name+" carries on. Resume to carry on."
+	case vm.State == mbFailed && (!vm.CutoverFailed.IsZero() || mbNameTakenError(vm.Error)):
+		row.State = asFailed
+		row.Reason = "The cutover failed"
+		if vm.Error != "" {
+			row.Reason += ": " + strings.TrimSuffix(vm.Error, ".")
+		}
+		row.Reason += ". It is not tried again by itself; syncs carry on until you cut over again."
 	case vm.State == mbFailed:
 		row.State = asFailed
 		row.Reason = "The last round failed"
@@ -364,11 +951,11 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	}
 	row.StateText = asStateText[row.State]
 	acts := []string{}
-	if row.State != asCutOver && row.State != asCuttingOver {
+	if row.State != asCutOver && row.State != asCuttingOver && row.State != asRolledBack {
 		if row.State != asTesting && row.State != asAtCutover {
 			acts = append(acts, asActSync)
 		}
-		if plan.Paused {
+		if plan.Paused || vm.Paused {
 			acts = append(acts, asActResume)
 		} else {
 			acts = append(acts, asActPause)
@@ -387,6 +974,21 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	if !vm.CutoverAt.IsZero() && vm.State != mbDone {
 		acts = append(acts, asActCancelCut)
 	}
+	if vm.CutoverBlocked != "" {
+		row.CutoverBlocked = vm.CutoverBlocked
+		if row.State != asFailed {
+			row.Reason = vm.CutoverBlocked + " " + row.Reason
+		}
+		if plan.Paused || vm.Paused {
+			acts = append(acts, asActResumeCut)
+		}
+	}
+	if vm.Attention != "" && vm.State != mbDone {
+		row.Attention = vm.Attention
+		if row.State != asFailed {
+			row.Reason = strings.TrimSpace("Needs attention: " + vm.Attention + " " + row.Reason)
+		}
+	}
 	row.Actions = acts
 	return row
 }
@@ -398,6 +1000,27 @@ func asVMSkipped(vm vmMachine) bool {
 	}
 	for _, r := range vm.Readiness {
 		if r.Status == vmStatusSkip {
+			return true
+		}
+	}
+	return false
+}
+
+// asKnownAddress reports whether any of the VM's guest addresses is already
+// listed. VMware Tools' primary address is only one of them: an agent added
+// by a server's second adapter (a backup or storage network) left the VM
+// listed again as Not configured.
+func asKnownAddress(known map[string]bool, vm vmMachine) bool {
+	addresses := []string{vm.IPAddress}
+	for _, nic := range vm.NICs {
+		addresses = append(addresses, nic.IPAddresses...)
+	}
+	for _, address := range addresses {
+		address = strings.ToLower(strings.TrimSpace(address))
+		if slash := strings.Index(address, "/"); slash > 0 {
+			address = address[:slash]
+		}
+		if address != "" && known[address] {
 			return true
 		}
 	}
@@ -433,11 +1056,14 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 				row.State, row.Reason = asUnreachable, "The agent does not answer. "+agent.Live.Hint
 			}
 			row.StateText = asStateText[row.State]
+			row.Customer, row.CustomerTag = in.Customers.ForAgent(agent.ID), customerTagKey(customerKindAgent, agent.ID)
 			rows = append(rows, row)
 			continue
 		}
 		for _, job := range agent.Live.Jobs {
-			rows = append(rows, asJobRow(agent, job, in))
+			row := asJobRow(agent, job, in)
+			row.Customer, row.CustomerTag = in.Customers.ForAgent(agent.ID), customerTagKey(customerKindAgent, agent.ID)
+			rows = append(rows, row)
 		}
 	}
 	inPlan := map[string]bool{}
@@ -445,7 +1071,9 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		for _, vm := range plan.VMs {
 			inPlan[vm.ID] = true
 			note(vm.Name)
-			rows = append(rows, asPlanRow(plan, vm, in.Now))
+			row := asPlanRow(plan, vm, in.Now)
+			row.Customer, row.CustomerTag = in.Customers.ForPlan(plan.ID, plan.Server), customerTagKey(customerKindPlan, plan.ID)
+			rows = append(rows, row)
 		}
 	}
 	// Move VMs copies, one row per VM (a transfer per disk).
@@ -457,7 +1085,9 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 	moves := map[string]*moveAgg{}
 	order := []string{}
 	for _, t := range in.Transfers {
-		if t.Kind != "move" || !strings.HasPrefix(t.ID, "move-") {
+		// A plan's rounds are listed under the plan; once the plan is
+		// deleted they must not bring the VM back as a Move VMs copy.
+		if t.Kind != "move" || !strings.HasPrefix(t.ID, "move-") || t.Plan != "" {
 			continue
 		}
 		id := strings.TrimPrefix(t.ID, "move-")
@@ -501,6 +1131,9 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		agg := moves[id]
 		row := agg.row
 		note(row.Name)
+		if in.Inventory != nil {
+			row.Customer, row.CustomerTag = in.Customers.ForServer(in.Inventory.Server), customerTagKey(customerKindServer, in.Inventory.Server)
+		}
 		switch {
 		case agg.running > 0:
 			row.State, row.StateText = asSeeding, "Copying"
@@ -530,7 +1163,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 			if inPlan[vm.ID] || moves[vm.ID] != nil || asVMSkipped(vm) || vmAlreadyMoved(vm) {
 				continue
 			}
-			if known[strings.ToLower(vm.Name)] || known[asShortName(vm.Name)] || (vm.GuestHostName != "" && (known[strings.ToLower(vm.GuestHostName)] || known[asShortName(vm.GuestHostName)])) || (vm.IPAddress != "" && known[strings.ToLower(vm.IPAddress)]) {
+			if known[strings.ToLower(vm.Name)] || known[asShortName(vm.Name)] || (vm.GuestHostName != "" && (known[strings.ToLower(vm.GuestHostName)] || known[asShortName(vm.GuestHostName)])) || asKnownAddress(known, vm) {
 				continue
 			}
 			host := vm.GuestHostName
@@ -539,6 +1172,11 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 			}
 			row := asRow{Key: asKey(asKindVM, vm.ID), Kind: asKindVM, Name: vm.Name, Detail: in.Inventory.Server, VM: vm.ID, Host: host, OS: vm.GuestOS,
 				State: asNotConfigured, StateText: asStateText[asNotConfigured], Percent: -1, LagSeconds: -1, Wave: in.VMWaves[vm.ID], Actions: []string{}}
+			row.Customer, row.CustomerTag = in.Customers.ForServer(in.Inventory.Server), customerTagKey(customerKindServer, in.Inventory.Server)
+			if !lxIsLinux(vm) {
+				row.Roles, row.RoleWhy = rcRolesFor(vm, "")
+				row.Found = vmRoleBadges(vm, "")
+			}
 			row.Reason = "Nothing moves this VM yet. Add it to a Migration plan (nothing installed in it), or install the agent to replicate it."
 			if host != "" && strings.EqualFold(vm.PowerState, "poweredOn") {
 				row.Actions = append(row.Actions, asActInstall)
@@ -551,13 +1189,14 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 	for i := range rows {
 		// Once cut over, nothing syncs again: the last copy's age is not
 		// a warning (it showed "8 h 44 min old (limit 5 min)").
-		if rows[i].State == asCutOver {
+		if rows[i].State == asCutOver || rows[i].State == asRolledBack {
 			rows[i].LagSeconds, rows[i].LimitMins, rows[i].Overdue = -1, 0, false
 		}
 		rows[i].Method = asMethodText[rows[i].Kind]
 		rows[i].Consoles = asConsolesFor(rows[i], in)
 	}
 	rows = append(rows, in.Tasks...)
+	rows = append(rows, asPlannedTaskStubs(rows, in.Groups)...)
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Wave != rows[j].Wave {
 			if rows[i].Wave == 0 || rows[j].Wave == 0 {
@@ -579,6 +1218,8 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 			summary.Scheduled++
 		}
 	}
+	summary.Customers = asCustomerSummaries(rows)
+	summary.Plans = asApplyGroups(rows, in.Plans, in.Groups)
 	return rows, summary
 }
 
@@ -635,17 +1276,19 @@ func (s *asWaveStore) Set(keys []string, wave int) error {
 type asJobTemplate struct {
 	// Local sends every job to this computer's receiver (started and
 	// paired here, in Folder); otherwise to Receiver.
-	Local                bool               `json:"local"`
-	Folder               string             `json:"folder"`
-	Receiver             replReceiverLink   `json:"receiver"`
-	IntervalMinutes      int                `json:"intervalMinutes"`
-	RPOMinutes           int                `json:"rpoMinutes"`
-	Throttle             vmThrottleSchedule `json:"throttle"`
-	Compress             bool               `json:"compress"`
-	AllowLive            bool               `json:"allowLive"`
-	StopServices         []string           `json:"stopServices"`
-	ShutdownAfterCutover bool               `json:"shutdownAfterCutover"`
-	FullReadAtCutover    bool               `json:"fullReadAtCutover"`
+	Local                bool                `json:"local"`
+	Folder               string              `json:"folder"`
+	Receiver             replReceiverLink    `json:"receiver"`
+	IntervalMinutes      int                 `json:"intervalMinutes"`
+	RPOMinutes           int                 `json:"rpoMinutes"`
+	Throttle             vmThrottleSchedule  `json:"throttle"`
+	Compress             bool                `json:"compress"`
+	CompressLevel        string              `json:"compressLevel,omitempty"`
+	AllowLive            bool                `json:"allowLive"`
+	StopServices         []string            `json:"stopServices"`
+	ServicesByAgent      map[string][]string `json:"servicesByAgent,omitempty"`
+	ShutdownAfterCutover bool                `json:"shutdownAfterCutover"`
+	FullReadAtCutover    bool                `json:"fullReadAtCutover"`
 }
 
 type asBulkRequest struct {
@@ -657,6 +1300,10 @@ type asBulkRequest struct {
 	Template       asJobTemplate `json:"template"`
 	TestSwitch     string        `json:"testSwitch"`
 	Confirm        string        `json:"confirm"`
+	// Plan and Name are for the plan actions (joinplan, newplan,
+	// deleteplan): the plan's ID, and a new replication plan's name.
+	Plan string `json:"plan"`
+	Name string `json:"name"`
 }
 
 type asBulkResult struct {
@@ -682,6 +1329,8 @@ func asSyncText(answer mbSyncAnswer) string {
 // asPlans is what bulk actions call on Migration plans (mbRunner).
 type asPlans interface {
 	SetPaused(id string, paused bool) error
+	SetVMPaused(id string, ids []string, paused bool) ([]string, error)
+	ResumeCutover(id, vmID string) error
 	SyncRequest(id string, ids []string) (mbSyncAnswer, error)
 	ScheduleCutover(id string, ids []string, at time.Time) error
 	StartTest(ctx context.Context, id, vmID string) error
@@ -695,9 +1344,10 @@ type asJobs interface {
 }
 
 type asRunner struct {
-	jobs  asJobs
-	plans asPlans
-	waves *asWaveStore
+	copyAction func(context.Context, replAgentAPI, string, string, string) error
+	jobs       asJobs
+	plans      asPlans
+	waves      *asWaveStore
 	// checkReceiver answers whether the receiver saves VHDX files in a
 	// folder (Create replication jobs needs one).
 	checkReceiver func(ctx context.Context, link replReceiverLink) (bool, error)
@@ -709,12 +1359,17 @@ type asRunner struct {
 	testJob       func(ctx context.Context, row asRow, testSwitch string) error
 	endTestJob    func(ctx context.Context, row asRow) error
 	now           func() time.Time
+	// cutoverGate, when set, refuses a job's cutover whose readiness is
+	// blocked (AGENTS rule 260): the same check Cut over and Schedule
+	// cutover make on the job's own page.
+	cutoverGate func(ctx context.Context, c replAgentAPI, row asRow) error
 }
 
 // asActionLabels name each bulk action in results and refusals.
 var asActionLabels = map[string]string{
 	asActInstall: "Install agents", asActCreateJob: "Create replication jobs", asActSync: "Sync now", asActPause: "Pause", asActResume: "Resume",
 	asActTest: "Test failover", asActEndTest: "End test", asActWave: "Set wave", asActCutover: "Cut over", asActCancelCut: "Cancel scheduled cutover",
+	asActResumeCut: "Resume and cut over now",
 }
 
 // asApplicable returns the rows of keys that accept action, in list order.
@@ -761,7 +1416,7 @@ func asJobSpec(name string, disks []replDiskInfo, t asJobTemplate) (replJobSpec,
 	if len(disks) == 0 {
 		return replJobSpec{}, errors.New("the agent listed no disks")
 	}
-	spec := replJobSpec{Name: name, Receiver: t.Receiver, IntervalMinutes: t.IntervalMinutes, Throttle: t.Throttle, Compress: t.Compress, AllowLive: t.AllowLive,
+	spec := replJobSpec{Name: name, Receiver: t.Receiver, IntervalMinutes: t.IntervalMinutes, Throttle: t.Throttle, Compress: t.Compress, CompressLevel: t.CompressLevel, AllowLive: t.AllowLive,
 		RPOMinutes: t.RPOMinutes, StopServices: t.StopServices, ShutdownAfterCutover: t.ShutdownAfterCutover, FullReadAtCutover: t.FullReadAtCutover}
 	if spec.RPOMinutes <= 0 {
 		spec.RPOMinutes = 15
@@ -859,8 +1514,6 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 			return results
 		}
 	}
-	// Pause and resume act on a whole plan once.
-	planDone := map[string]bool{}
 	waveDone := false
 	for _, row := range chosen {
 		if ctx.Err() != nil {
@@ -875,7 +1528,11 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 			if row.Kind == asKindJob {
 				var c replAgentAPI
 				if c, err = client(row); err == nil {
-					err = c.Action(callCtx, row.Job, req.Action)
+					if r.copyAction != nil {
+						err = r.copyAction(callCtx, c, row.Agent, row.Job, req.Action)
+					} else {
+						err = c.Action(callCtx, row.Job, req.Action)
+					}
 				}
 				text = map[string]string{asActSync: "A round starts now.", asActPause: "Paused.", asActResume: "Resumed."}[req.Action]
 			} else if err = plans(); err == nil {
@@ -883,12 +1540,18 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					var answer mbSyncAnswer
 					answer, err = r.plans.SyncRequest(row.Plan, []string{row.VM})
 					text = asSyncText(answer)
-				} else if planDone[row.Plan] {
-					text = "Its plan was already " + map[bool]string{true: "paused", false: "resumed"}[req.Action == asActPause] + "."
 				} else {
-					planDone[row.Plan] = true
-					err = r.plans.SetPaused(row.Plan, req.Action == asActPause)
-					text = "Its plan (" + strings.TrimPrefix(row.Detail, "Plan ") + ") is " + map[bool]string{true: "paused", false: "resumed"}[req.Action == asActPause] + ", with every VM in it."
+					// This VM only; the rest of its plan is left as it is.
+					var changed []string
+					changed, err = r.plans.SetVMPaused(row.Plan, []string{row.VM}, req.Action == asActPause)
+					switch {
+					case len(changed) == 0:
+						text = "It was already " + map[bool]string{true: "paused", false: "running"}[req.Action == asActPause] + "."
+					case req.Action == asActPause:
+						text = "Paused. The rest of its plan carries on."
+					default:
+						text = "Resumed. The rest of its plan is left as it was."
+					}
 				}
 			}
 		case asActCutover:
@@ -896,11 +1559,14 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 			immediate := base.IsZero() && !at.After(now().Add(30*time.Second))
 			if row.Kind == asKindJob {
 				var c replAgentAPI
-				if c, err = client(row); err == nil {
+				if c, err = client(row); err == nil && r.cutoverGate != nil {
+					err = r.cutoverGate(callCtx, c, row)
+				}
+				if err == nil {
 					if immediate {
 						err, text = c.Action(callCtx, row.Job, "cutover"), "Cutting over now."
 					} else {
-						err, text = c.Schedule(callCtx, row.Job, &at), "Cuts over at "+at.Local().Format("2006-01-02 15:04")+"."
+						err, text = c.Schedule(callCtx, row.Job, &at), "Cuts over at "+uiWhen(at)+"."
 					}
 				}
 			} else if err = plans(); err == nil {
@@ -908,12 +1574,17 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					at = now()
 					text = "Cutting over now."
 				} else {
-					text = "Cuts over at " + at.Local().Format("2006-01-02 15:04") + "."
+					text = "Cuts over at " + uiWhen(at) + "."
 				}
 				err = r.plans.ScheduleCutover(row.Plan, []string{row.VM}, at)
 			}
 			if row.Wave > 0 && err == nil {
 				text = fmt.Sprintf("Wave %d: %s", row.Wave, text)
+			}
+		case asActResumeCut:
+			if err = plans(); err == nil {
+				err = r.plans.ResumeCutover(row.Plan, row.VM)
+				text = "Resumed; it cuts over now."
 			}
 		case asActCancelCut:
 			if row.Kind == asKindJob {
@@ -976,7 +1647,19 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 				var disks []replDiskInfo
 				if disks, err = c.Disks(callCtx); err == nil {
 					var spec replJobSpec
-					if spec, err = asJobSpec(row.Name, disks, req.Template); err == nil && req.Template.Local {
+					tmpl := req.Template
+					if tmpl.ServicesByAgent != nil {
+						services, present := tmpl.ServicesByAgent[row.Agent]
+						if !present {
+							err = errors.New("review service choices for this source before creating its job")
+							break
+						}
+						tmpl.StopServices = append([]string(nil), services...)
+					}
+					if err = checkCutoverServices(tmpl.StopServices); err != nil {
+						break
+					}
+					if spec, err = asJobSpec(row.Name, disks, tmpl); err == nil && req.Template.Local {
 						if r.localReceiver == nil {
 							err = errors.New("this computer cannot receive the copies")
 						} else {
@@ -1003,7 +1686,7 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 // number of servers it applies to.
 func asCheckConfirm(action, typed string, count int) error {
 	switch action {
-	case asActCutover, asActTest, asActEndTest:
+	case asActCutover, asActTest, asActEndTest, asActResumeCut:
 	default:
 		return nil
 	}
@@ -1062,6 +1745,11 @@ func asFailoverRequest(row asRow, job replJobView, copies []replCopyInfo, testSw
 type asConsole struct {
 	Label  string        `json:"label"`
 	Target consoleTarget `json:"target"`
+	// FindPlan and FindVM mark a plan's test VM: the page reads it through
+	// the plan first (its ID may not be recorded yet, or it may be off).
+	FindPlan string `json:"findPlan,omitempty"`
+	FindVM   string `json:"findVm,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // asConsolesFor lists the consoles of a row: the source VM from the open
@@ -1097,8 +1785,9 @@ func asConsolesFor(row asRow, in asInput) []asConsole {
 				if vm.HyperVID != "" {
 					list = append(list, asConsole{Label: "New VM", Target: consoleTarget{Platform: "hyperv", ID: vm.HyperVID, Name: vm.Name, Host: host}})
 				}
-				if vm.Test != nil && vm.Test.VMID != "" {
-					list = append(list, asConsole{Label: "Test VM", Target: consoleTarget{Platform: "hyperv", ID: vm.Test.VMID, Name: vm.Test.Name, Host: host}})
+				if vm.Test != nil {
+					list = append(list, asConsole{Label: "Test VM", Target: consoleTarget{Platform: "hyperv", ID: vm.Test.VMID, Name: vm.Test.Name, Host: host},
+						FindPlan: plan.ID, FindVM: vm.ID, Error: vm.Test.Error})
 				}
 			}
 		}
@@ -1116,6 +1805,15 @@ func asCutoverReason(live *mbLiveView) string {
 			return fmt.Sprintf("The final copy is done; the new disks are being read back and checked (%d%%).", live.VerifyPercent)
 		case "create":
 			return "The final copy is verified; the new VM is being created."
+		case "snapshot", "cleanup":
+			what := "vSphere is taking the round's snapshot"
+			if live.Phase == "cleanup" {
+				what = "vSphere is removing the round's snapshot"
+			}
+			if live.StagePercent >= 0 {
+				return fmt.Sprintf("%s (%d%%).", what, live.StagePercent)
+			}
+			return what + "."
 		}
 	}
 	return "The guest is shut down and the final copy is running."

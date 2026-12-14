@@ -60,6 +60,14 @@ func (p *asFakePlans) SetPaused(id string, paused bool) error {
 	p.calls = append(p.calls, "paused "+id+" "+map[bool]string{true: "yes", false: "no"}[paused])
 	return nil
 }
+func (p *asFakePlans) SetVMPaused(id string, ids []string, paused bool) ([]string, error) {
+	p.calls = append(p.calls, "vmpaused "+id+" "+strings.Join(ids, ",")+" "+map[bool]string{true: "yes", false: "no"}[paused])
+	return ids, nil
+}
+func (p *asFakePlans) ResumeCutover(id, vmID string) error {
+	p.calls = append(p.calls, "resumecutover "+id+" "+vmID)
+	return nil
+}
 func (p *asFakePlans) SyncRequest(id string, ids []string) (mbSyncAnswer, error) {
 	p.calls = append(p.calls, "sync "+id+" "+strings.Join(ids, ","))
 	return mbSyncAnswer{Queued: len(ids)}, nil
@@ -240,11 +248,16 @@ func TestAllServersBulkActionsUseEachMethodAndSkipWhatDoesNotApply(t *testing.T)
 		t.Fatalf("sync: %+v %v %v", results, agents["a3"].calls, plans.calls)
 	}
 
-	// Pause a plan once, however many of its VMs are chosen.
+	// Pause each chosen plan VM by itself, never its whole plan.
 	plans.calls = nil
 	results = runner.Run(context.Background(), asBulkRequest{Action: asActPause, Keys: keys("DC01", "PRINT01", "APP01")}, rows, nil)
-	if len(plans.calls) != 1 || plans.calls[0] != "paused p1 yes" || agents["a1"].calls[0] != "pause j1" || len(results) != 3 {
+	if agents["a1"].calls[0] != "pause j1" || len(results) != 3 || len(plans.calls) == 0 {
 		t.Fatalf("pause: %+v %v", results, plans.calls)
+	}
+	for _, c := range plans.calls {
+		if !strings.HasPrefix(c, "vmpaused p1 ") || !strings.HasSuffix(c, " yes") {
+			t.Fatalf("a row's pause must pause only its VM: %v", plans.calls)
+		}
 	}
 
 	// Cutover in waves: DC01 is wave 1, SQL01 is wave 3, APP01 has none
@@ -400,6 +413,13 @@ func TestAllServersRowsOfferTheSourceNewAndTestVMConsoles(t *testing.T) {
 	if len(consoles) != 1 || consoles[0].Target.Platform != "hyperv" || consoles[0].Target.Host != "vc1" {
 		t.Fatalf("Hyper-V source console %+v", consoles)
 	}
+	// A test VM whose ID was not recorded (its creation stopped part way)
+	// still gets its console button: the page reads it through the plan.
+	plans[0].VMs[0].Test = &mbTest{Name: "APP01-TEST", Error: "the test VM was not made"}
+	consoles = asConsolesFor(asRow{Kind: asKindPlan, Plan: "p1", VM: "vm-1", State: asTesting}, asInput{Inventory: inventory, Plans: plans})
+	if len(consoles) != 3 || consoles[2].FindPlan != "p1" || consoles[2].FindVM != "vm-1" || consoles[2].Target.Host != "node2" || consoles[2].Error == "" {
+		t.Fatalf("test VM without an ID %+v", consoles)
+	}
 }
 
 // A seeded VM whose round is running shows Syncing with its progress,
@@ -431,5 +451,388 @@ func TestAPlanVMMidSyncShowsSyncingWhetherOrNotItIsOverdue(t *testing.T) {
 	}
 	if idle := row(now.Add(-10*time.Minute), mbReady); idle.State != asInSync || idle.Overdue {
 		t.Fatalf("idle current row = %+v", idle)
+	}
+}
+
+// An agent added by a server's second address matches its VM: the VM is not
+// listed again as Not configured.
+func TestAllServersMatchesAnAgentByAnyOfTheVMsAddresses(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	in := asTestInput(now)
+	in.Agents = append(in.Agents, replAgentRow{ID: "a6", Name: "192.0.2.77", Address: "192.0.2.77:44390", Live: replAgentLive{Reachable: true}})
+	in.Inventory.VMs = append(in.Inventory.VMs,
+		vmMachine{ID: "vm-40", Name: "BACKUP01", IPAddress: "198.51.100.40", PowerState: "poweredOn", NICs: []vmNIC{{IPAddresses: []string{"198.51.100.40/24"}}, {IPAddresses: []string{"192.0.2.77/24"}}}},
+		vmMachine{ID: "vm-41", Name: "192", PowerState: "poweredOn"})
+	rows, _ := asBuild(in)
+	byName := asByName(rows)
+	if _, listed := byName["BACKUP01"]; listed {
+		t.Fatalf("BACKUP01 is the agent at its second address: %+v", byName["BACKUP01"])
+	}
+	if _, listed := byName["192"]; !listed {
+		t.Fatal("an address has no short name, so a VM named 192 is not taken for the agent at 192.0.2.77")
+	}
+}
+
+// A cutover reading its new disks back, and Verify copy, fill the Progress
+// column with the read-back (owner 2026-12-01: the bar stayed at the copy's
+// 100% while only the reason text said how far verification had got).
+func TestAPlanVMVerifyingShowsTheReadBackInProgress(t *testing.T) {
+	now := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+	plan := mbPlanView{ID: "p1", Name: "Wave 1", Settings: mbSettings{SyncMinutes: 30}}
+	cut := mbVMView{mbVM: mbVM{ID: "vm-1", Name: "APP01", State: mbCutting, Seeded: true},
+		Live: &mbLiveView{Cutover: true, Phase: "verify", Percent: 100, BytesRead: 90 << 30, VerifyPercent: 42, VerifyBytes: 42 << 30, VerifyTotalBytes: 100 << 30, VerifyBytesPerSecond: 300 << 20, VerifySecondsLeft: 198}}
+	r := asPlanRow(plan, cut, now)
+	if r.Phase != "verify" || r.Percent != 42 || r.BytesRead != 42<<30 || r.BytesTotal != 100<<30 || r.BytesPerSecond != 300<<20 || r.SecondsLeft != 198 {
+		t.Fatalf("cutover verify row = %+v", r)
+	}
+	check := mbVMView{mbVM: mbVM{ID: "vm-2", Name: "APP02", State: mbReady, Seeded: true, LastSync: now.Add(-time.Minute),
+		Verify: &mbVerify{Running: true, Percent: 10, Bytes: 5 << 30, TotalBytes: 50 << 30, BytesPerSecond: 100 << 20, SecondsLeft: 460}}}
+	r = asPlanRow(plan, check, now)
+	if r.Phase != "verify" || r.Percent != 10 || r.BytesTotal != 50<<30 || r.SecondsLeft != 460 {
+		t.Fatalf("verify copy row = %+v", r)
+	}
+}
+
+// A deleted plan's rounds stay on the transfer board for an hour; they
+// must not bring its VM back as a Move VMs copy (owner, 2026-12-02: "i
+// deleted the plan containing this vm so i can start over, but it still
+// shows in all jobs").
+func TestAllServersForgetsADeletedPlansCopies(t *testing.T) {
+	now := time.Date(2026, 12, 2, 5, 0, 0, 0, time.UTC)
+	inv := &vmInventory{Server: "vc.example.com", VMs: []vmMachine{{ID: "vm-7", Name: "APP07", PowerState: "poweredOn"}}}
+	planRound := vmTransfer{ID: "move-vm-7|disk1", Kind: "move", Source: "APP07 (disk1)", Target: "D:\\Copies", State: "done", Finished: now.Add(-time.Minute), Plan: "plan-1"}
+	rows, _ := asBuild(asInput{Now: now, Inventory: inv, Transfers: []vmTransfer{planRound}})
+	if len(rows) != 1 || rows[0].Kind != asKindVM || rows[0].State != asNotConfigured {
+		t.Fatalf("a deleted plan's VM should be listed once as not configured, got %+v", rows)
+	}
+	board := newVMTransferBoard()
+	board.Begin(vmTransfer{ID: "move-vm-7|disk1", Kind: "move"})
+	board.End("move-vm-7|disk1", nil, false, true)
+	board.Begin(vmTransfer{ID: "move-vm-8|disk1", Kind: "move"})
+	board.Forget("move-vm-7|")
+	board.Forget("move-vm-8|")
+	list := board.List()
+	if len(list) != 1 || list[0].ID != "move-vm-8|disk1" {
+		t.Fatalf("Forget should drop finished copies of the VM only, got %+v", list)
+	}
+}
+
+// Rows carry the roles shown beside a server's name: a plan VM's from the
+// plan (rcRolesFor through decoratePlanRoles), an inventory VM's worked out
+// the same way, and none for a Linux VM.
+func TestAllServersRowsCarryDetectedRoles(t *testing.T) {
+	now := time.Now()
+	in := asInput{Now: now,
+		Plans: []mbPlanView{{ID: "p1", Name: "Wave 1", VMs: []mbVMView{
+			{mbVM: mbVM{ID: "vm-1", Name: "SQL01", State: mbReady}, Roles: []string{rcRoleSQL}, RoleWhy: "Found by the SQL Server and DC check."},
+		}}},
+		Inventory: &vmInventory{Server: "vc1", VMs: []vmMachine{
+			{ID: "vm-2", Name: "DC02", GuestOS: "Microsoft Windows Server 2022 (64-bit)", PowerState: "poweredOn"},
+			{ID: "vm-3", Name: "db-linux", GuestOS: "Ubuntu Linux (64-bit)", PowerState: "poweredOn"},
+			{ID: "vm-4", Name: "APP04", GuestOS: "Microsoft Windows Server 2022 (64-bit)", PowerState: "poweredOn"},
+		}},
+	}
+	rows, _ := asBuild(in)
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.Name] = strings.Join(r.Roles, ",")
+		if len(r.Roles) > 0 && r.RoleWhy == "" {
+			t.Fatalf("%s has roles without saying how they were found", r.Name)
+		}
+	}
+	want := map[string]string{"SQL01": "sql", "DC02": "dc", "db-linux": "", "APP04": ""}
+	for name, roles := range want {
+		if got[name] != roles {
+			t.Fatalf("%s: roles %q, want %q (all: %v)", name, got[name], roles, got)
+		}
+	}
+}
+
+func TestAllServersGroupsAgentsMovesTasksAndInheritedJobs(t *testing.T) {
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	in := asInput{
+		Now: now,
+		Agents: []replAgentRow{
+			{ID: "ag1", Name: "APP01", Address: "app01.example.com:44390", Live: replAgentLive{Reachable: true}},
+			{ID: "ag2", Name: "SQL02", Address: "sql02.example.com:44390", Live: replAgentLive{Reachable: true, Jobs: []replJobView{{
+				Spec:   replJobSpec{ID: "j2", Name: "SQL02", RPOMinutes: 15},
+				Status: replJobStatus{State: replStateIdle, Rounds: 1, InitialCopyAt: now.Add(-time.Hour), RecoveryPoint: now.Add(-time.Minute)},
+			}}}},
+		},
+		Transfers: []vmTransfer{
+			{ID: "move-vm-5|disk0", Kind: "move", Source: "FILE05 (Hard disk 1)", Target: "Proxmox", State: "done", Finished: now.Add(-5 * time.Minute)},
+		},
+		Tasks: []asRow{
+			{Key: "task:shares", Kind: asKindTask, Method: "Move file shares", Name: "FS01", State: asRunning, StateText: asStateText[asRunning]},
+		},
+		Groups: planGroupFile{
+			Groups: []planGroup{{ID: "rp-1", Name: "Cutover weekend", Created: now}},
+			Members: map[string]string{
+				"agent:ag1":   "rp-1",
+				"agent:ag2":   "rp-1",
+				"move:vm-5":   "rp-1",
+				"task:shares": "rp-1",
+			},
+		},
+	}
+	rows, summary := asBuild(in)
+	if len(summary.Plans) != 1 || summary.Plans[0].Count != 4 {
+		t.Fatalf("summary.Plans = %+v", summary.Plans)
+	}
+	byName := asByName(rows)
+	for _, name := range []string{"APP01", "SQL02", "FILE05", "FS01"} {
+		if byName[name].Group != "rp-1" || byName[name].GroupName != "Cutover weekend" {
+			t.Fatalf("%s group = %q (%q), want rp-1", name, byName[name].Group, byName[name].GroupName)
+		}
+	}
+}
+
+func TestAllServersFilesOnlyAndHybridVolSyncHonestState(t *testing.T) {
+	now := time.Date(2026, 12, 10, 18, 45, 0, 0, time.UTC)
+	passAt := now.Add(-6 * time.Minute)
+	filesOnlyAgent := func() replAgentRow {
+		return replAgentRow{
+			ID:      "ag1",
+			Name:    "PCRODBROCNEW",
+			Address: "pcrodbrocnew.example.com:44390",
+			Live: replAgentLive{
+				Reachable: true,
+				Computer:  "PCRODBROCNEW",
+				Platform:  "Windows",
+				Jobs: []replJobView{{
+					Spec:      replJobSpec{ID: "job-files", Name: "PCRODBROCNEW", FilesOnly: true, RPOMinutes: 15},
+					RPOSecond: 10,
+					Status: replJobStatus{
+						State:         replStateIdle,
+						Rounds:        682,
+						InitialCopyAt: now.Add(-48 * time.Hour),
+						RecoveryPoint: passAt,
+					},
+				}},
+			},
+		}
+	}
+
+	// 1. Field report scenario: C: failed (4 access-denied error 5) + D: shadow-copying,
+	// both with LastPass from an earlier failed pass and no LastOK.
+	in := asInput{
+		Now:    now,
+		Agents: []replAgentRow{filesOnlyAgent()},
+		VolSync: &vsPlan{
+			Source:       "PCRODBROCNEW",
+			Agent:        "ag1",
+			Job:          "job-files",
+			SystemMethod: "files",
+			Pairs: []vsPair{
+				{
+					Letter: "C", System: true, Dest: `C:\Moved server\C\`,
+					UsedBytes: 422 << 30, DestUsed: 398 << 30,
+					State: "failed", LastPass: passAt, Failed: 4,
+					Error: "4 file(s) not copied, for example C:\\Windows\\file (error 5).",
+					FailedDetails: []vsFailedFile{
+						{Path: `C:\Windows\file1`, Reason: "access denied: the account cannot read it", Code: "5"},
+					},
+				},
+				{
+					Letter: "D", Label: "Data", Dest: `D:\`,
+					UsedBytes: 3000 << 30, DestUsed: 2700 << 30,
+					State: "running", LastPass: passAt, Rate: 111 << 20, SampledAt: now,
+					SnapNow: &vsSnapNow{File: 19, Files: 20, Name: "P_ROD.mdf", Sent: 78 << 30, StartedAt: now.Add(-10 * time.Minute)},
+				},
+			},
+		},
+	}
+	rows, summary := asBuild(in)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	r := rows[0]
+	if r.State != asFailed {
+		t.Fatalf("failed+running FilesOnly state = %q (%q), want %q", r.State, r.StateText, asFailed)
+	}
+	if summary.States[asFailed] != 1 || summary.States[asInSync] != 0 {
+		t.Fatalf("summary = %+v, want failed=1 insync=0", summary.States)
+	}
+	if !r.UsableAt.IsZero() {
+		t.Fatalf("failed FilesOnly must not expose UsableAt, got %v", r.UsableAt)
+	}
+	if asHas(r, asActCutover) || asHas(r, asActTest) {
+		t.Fatalf("failed FilesOnly must not offer cutover or test: %v", r.Actions)
+	}
+	if !strings.Contains(r.Reason, "still copying") {
+		t.Fatalf("reason should note other drive still copying: %q", r.Reason)
+	}
+
+	// 2. C: cleanly done, D: running its first pass (no LastOK, even with old LastPass).
+	in.VolSync.Pairs = []vsPair{
+		{Letter: "C", System: true, Dest: `C:\Moved server\C\`, UsedBytes: 100 << 30, DestUsed: 100 << 30, State: "done", LastPass: passAt, LastOK: passAt},
+		{Letter: "D", Dest: `D:\`, UsedBytes: 500 << 30, DestUsed: 150 << 30, State: "running", LastPass: passAt, Rate: 100 << 20, SampledAt: now},
+	}
+	rows, summary = asBuild(in)
+	if rows[0].State != asSeeding || summary.States[asSeeding] != 1 || summary.States[asInSync] != 0 {
+		t.Fatalf("initial copy running: state=%q summary=%+v", rows[0].State, summary.States)
+	}
+	if !rows[0].UsableAt.IsZero() || asHas(rows[0], asActCutover) {
+		t.Fatalf("initial copy running must not be usable or cutover-ready: %+v", rows[0])
+	}
+
+	// 3. Both drives have LastOK, D: is running a delta pass -> Syncing (Active), not In sync (Ready).
+	in.VolSync.Pairs[1].LastOK = passAt
+	rows, summary = asBuild(in)
+	if rows[0].State != asSyncing || summary.States[asSyncing] != 1 || summary.States[asInSync] != 0 {
+		t.Fatalf("delta copy running: state=%q summary=%+v", rows[0].State, summary.States)
+	}
+
+	// 4. SnapMissed == true or Failed > 0 on a "done" drive -> Failed / Needs attention, not In sync.
+	in.VolSync.Pairs = []vsPair{
+		{Letter: "C", System: true, Dest: `C:\Moved server\C\`, UsedBytes: 100 << 30, DestUsed: 100 << 30, State: "done", LastPass: passAt, LastOK: passAt},
+		{Letter: "D", Dest: `D:\`, UsedBytes: 500 << 30, DestUsed: 500 << 30, State: "done", LastPass: passAt, SnapMissed: true},
+	}
+	rows, summary = asBuild(in)
+	if rows[0].State != asFailed || summary.States[asInSync] != 0 || !rows[0].UsableAt.IsZero() {
+		t.Fatalf("snapMissed drive must be failed and not usable: %+v %+v", rows[0], summary.States)
+	}
+
+	in.VolSync.Pairs[1].SnapMissed = false
+	in.VolSync.Pairs[1].Failed = 7
+	in.VolSync.Pairs[1].FailedDetails = []vsFailedFile{{Path: `D:\SQL\db.mdf`, Code: "32"}}
+	rows, summary = asBuild(in)
+	if rows[0].State != asFailed || summary.States[asInSync] != 0 || !rows[0].UsableAt.IsZero() {
+		t.Fatalf("drive with Failed>0 must not report In sync: %+v %+v", rows[0], summary.States)
+	}
+
+	// 5. FilesOnly with no volsync plan at all -> Seeding, never In sync.
+	inNoPlan := asInput{Now: now, Agents: []replAgentRow{filesOnlyAgent()}}
+	rows, summary = asBuild(inNoPlan)
+	if rows[0].State != asSeeding || summary.States[asInSync] != 0 || !rows[0].UsableAt.IsZero() {
+		t.Fatalf("FilesOnly without volsync plan must not be In sync: %+v %+v", rows[0], summary.States)
+	}
+
+	// 6. All drives cleanly done within RPO -> In sync, UsableAt = oldest LastOK, Cutover offered (no Test).
+	olderOK := now.Add(-10 * time.Minute)
+	in.VolSync.Pairs = []vsPair{
+		{Letter: "C", System: true, Dest: `C:\Moved server\C\`, UsedBytes: 100 << 30, DestUsed: 100 << 30, State: "done", LastPass: passAt, LastOK: passAt},
+		{Letter: "D", Dest: `D:\`, UsedBytes: 500 << 30, DestUsed: 500 << 30, State: "done", LastPass: olderOK, LastOK: olderOK},
+	}
+	rows, summary = asBuild(in)
+	if rows[0].State != asInSync || summary.States[asInSync] != 1 {
+		t.Fatalf("clean FilesOnly: state=%q summary=%+v", rows[0].State, summary.States)
+	}
+	if !rows[0].UsableAt.Equal(olderOK) || !asHas(rows[0], asActCutover) || asHas(rows[0], asActTest) {
+		t.Fatalf("clean FilesOnly actions/usable: usable=%v actions=%v", rows[0].UsableAt, rows[0].Actions)
+	}
+
+	// 7. Hybrid job (block disk idle + local volsync data drive failed) -> Failed, not In sync.
+	hybrid := asInput{
+		Now: now,
+		Agents: []replAgentRow{{
+			ID: "ag2", Name: "SQLHYBRID", Address: "sqlhybrid.example.com:44390",
+			Live: replAgentLive{Reachable: true, Computer: "SQLHYBRID", Jobs: []replJobView{{
+				Spec:      replJobSpec{ID: "j-hyb", Name: "SQLHYBRID", RPOMinutes: 15, Disks: []replDiskMap{{Source: "0", Target: "SQLHYBRID-disk0.vhdx"}}},
+				RPOSecond: 60,
+				Status:    replJobStatus{State: replStateIdle, Rounds: 5, InitialCopyAt: now.Add(-2 * time.Hour), RecoveryPoint: passAt},
+			}}},
+		}},
+		VolSync: &vsPlan{
+			Source: "SQLHYBRID", Agent: "ag2", Job: "j-hyb",
+			Pairs: []vsPair{{Letter: "D", Dest: `D:\`, UsedBytes: 400 << 30, DestUsed: 380 << 30, State: "failed", LastPass: passAt, Failed: 2, Error: "access denied"}},
+		},
+	}
+	rows, summary = asBuild(hybrid)
+	if rows[0].State != asFailed || summary.States[asInSync] != 0 || !rows[0].UsableAt.IsZero() || asHas(rows[0], asActCutover) {
+		t.Fatalf("hybrid with failed drive must be failed: %+v %+v", rows[0], summary.States)
+	}
+}
+
+func TestAllServersVolSyncDeltaPassKeepsVerifiedProgressAndHonestStatus(t *testing.T) {
+	now := time.Date(2026, 12, 11, 1, 0, 0, 0, time.UTC)
+	passAt := now.Add(-4 * time.Minute)
+	agent := replAgentRow{
+		ID:      "ag1",
+		Name:    "PCRODBROCNEW",
+		Address: "pcrodbrocnew.example.com:44390",
+		Live: replAgentLive{
+			Reachable: true,
+			Computer:  "PCRODBROCNEW",
+			Platform:  "Windows",
+			Jobs: []replJobView{{
+				Spec:      replJobSpec{ID: "job-files", Name: "PCRODBROCNEW", FilesOnly: true, RPOMinutes: 15},
+				RPOSecond: 240,
+				Status:    replJobStatus{State: replStateIdle, Rounds: 400, InitialCopyAt: now.Add(-48 * time.Hour), RecoveryPoint: passAt},
+			}},
+		},
+	}
+
+	// 1. Field report: C:/D:/E: all already synced (LastOK set), D: starts a scheduled delta check.
+	// Source volume usage is inflated by excluded VSS/system space, while SourceBytes/SyncedBytes reflect real files.
+	plan := &vsPlan{
+		Source:       "PCRODBROCNEW",
+		Agent:        "ag1",
+		Job:          "job-files",
+		SystemMethod: "files",
+		Pairs: []vsPair{
+			{
+				Letter: "C", System: true, Dest: `C:\Moved server\C\`,
+				UsedBytes: 422 << 30, SourceBytes: 350 << 30, DestUsed: 350 << 30, SyncedBytes: 350 << 30,
+				State: "done", LastPass: passAt, LastOK: passAt,
+			},
+			{
+				Letter: "D", Label: "Data", Dest: `D:\`,
+				UsedBytes: 369 << 30, SourceBytes: 100 << 30, DestUsed: 100 << 30, SyncedBytes: 100 << 30,
+				State: "running", Step: "copy", LastPass: passAt, LastOK: passAt, Rate: 0, SampledAt: now,
+			},
+			{
+				Letter: "E", Label: "Images", Dest: `E:\`,
+				UsedBytes: 3163 << 30, SourceBytes: 3000 << 30, DestUsed: 3000 << 30, SyncedBytes: 3000 << 30,
+				State: "done", LastPass: passAt, LastOK: passAt,
+			},
+		},
+	}
+	rows, _ := asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: plan})
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	wantTotal := int64(3450) << 30
+	if rows[0].State != asSyncing || rows[0].Percent != 100 || rows[0].BytesRead != wantTotal || rows[0].BytesTotal != wantTotal {
+		t.Fatalf("delta check must keep 100%% verified progress on copyable totals: %+v", rows[0])
+	}
+	if !strings.Contains(rows[0].Reason, "Checking drives for changes") {
+		t.Fatalf("delta check reason = %q, want plain-English checking summary", rows[0].Reason)
+	}
+
+	// 2. Active delta write (Rate > 0) reports copying changes without reverting progress.
+	plan.Pairs[1].Rate = 60 << 20
+	rows, _ = asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: plan})
+	if rows[0].State != asSyncing || rows[0].Percent != 100 || !strings.Contains(rows[0].Reason, "Copying changes") {
+		t.Fatalf("active delta copy = %+v", rows[0])
+	}
+
+	// 3. Shadow-copy phase on D: reports file X of Y in plain English and keeps verified progress.
+	plan.Pairs[1].SnapNow = &vsSnapNow{
+		File: 19, Files: 20, Name: `SQL\P_ROD.mdf`,
+		Sent: 78 << 30, FileDone: 78 << 30, FileSize: 90 << 30, StartedAt: now.Add(-10 * time.Minute),
+	}
+	rows, _ = asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: plan})
+	if rows[0].State != asSyncing || rows[0].Percent != 100 || !strings.Contains(rows[0].Reason, "file 19 of 20: P_ROD.mdf") {
+		t.Fatalf("shadow-copy delta = %+v", rows[0])
+	}
+
+	// 4. Legacy volsync.json (SourceBytes=0, SyncedBytes=0) with LastOK set still stays at 100% during delta pass.
+	legacyPlan := &vsPlan{
+		Source: "PCRODBROCNEW", Agent: "ag1", Job: "job-files",
+		Pairs: []vsPair{
+			{Letter: "D", Dest: `D:\`, UsedBytes: 369 << 30, DestUsed: 100 << 30, State: "running", LastPass: passAt, LastOK: passAt},
+		},
+	}
+	rows, _ = asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: legacyPlan})
+	if rows[0].State != asSyncing || rows[0].Percent != 100 {
+		t.Fatalf("legacy delta pass reverted progress: %+v", rows[0])
+	}
+
+	// 5. Initial copy (no LastOK) still reports actual DestUsed / effectiveTotal progress (27%).
+	legacyPlan.Pairs[0].LastOK = time.Time{}
+	rows, _ = asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: legacyPlan})
+	if rows[0].State != asSeeding || rows[0].Percent != 27 {
+		t.Fatalf("initial copy progress = %+v, want seeding at 27%%", rows[0])
 	}
 }

@@ -19,7 +19,11 @@ func (a *application) vcRememberStore() *vcRemember {
 	vcRememberInit.Lock()
 	defer vcRememberInit.Unlock()
 	if a.vcRemember == nil {
-		a.vcRemember = newVCRemember(filepath.Join(a.update.settingsDir, "vcenter-signins.json"), replSeal, replUnseal)
+		seal := replSeal
+		if a.serviceMode {
+			seal = vmSealMachine
+		}
+		a.vcRemember = newVCRemember(filepath.Join(a.update.settingsDir, "vcenter-signins.json"), seal, replUnseal)
 	}
 	return a.vcRemember
 }
@@ -74,6 +78,9 @@ const vcAutoSignInEvery = 5 * time.Minute
 func (a *application) runVCAutoSignIn() {
 	tried := map[string]time.Time{}
 	a.loadRememberedGuest()
+	a.reopenLastDiscovery()
+	go a.fillHostArchive()
+	go a.runRoleDetection()
 	time.Sleep(5 * time.Second)
 	for {
 		a.mu.Lock()
@@ -83,7 +90,8 @@ func (a *application) runVCAutoSignIn() {
 			return
 		}
 		a.tryVCAutoSignIn(tried, time.Now())
-		time.Sleep(20 * time.Second)
+		a.connectWaitingPlanHosts()
+		a.kicks.Wait(waitKickKey("signin", ""), 20*time.Second)
 	}
 }
 
@@ -94,18 +102,41 @@ func (a *application) tryVCAutoSignIn(tried map[string]time.Time, now time.Time)
 	}
 	a.mu.Lock()
 	runner := a.plans.runner
-	busy := a.vmware.action != "" || a.vmware.password != ""
-	open := ""
-	if a.vmware.inventory != nil {
-		open = a.vmware.inventory.Server
+	// Every server signs in in its own tab (rule 102): a server whose
+	// sign-in is held is skipped, and a sign-in for a server not shown
+	// reads into a waiting tab, leaving the page as it is.
+	busy := a.vmware.action != ""
+	held := map[string]bool{}
+	for _, c := range a.vmware.all() {
+		if c.kind() == vmConnKindVSphere && c.password != "" {
+			held[strings.ToLower(vmConnServer(c))] = true
+		}
+	}
+	openTabs := []string{}
+	for _, c := range a.vmware.connections() {
+		if c.Kind == vmConnKindVSphere && !c.SignedIn {
+			openTabs = append(openTabs, c.Server)
+		}
 	}
 	a.mu.Unlock()
 	if runner == nil || busy {
 		return
 	}
-	for _, server := range runner.WaitingServers() {
-		if open != "" && !strings.EqualFold(open, server) {
-			return
+	// Plans that wait come first; then the server Discovery read last and
+	// every other vCenter or ESXi tab open, once each per start, so their
+	// tools work without typing the password again.
+	lastServer, _ := a.discoveryLastServer()
+	_, lastTried := tried["last:"+strings.ToLower(lastServer)]
+	waiting := runner.WaitingServers()
+	candidates := discoveryAutoServers(waiting, lastServer, lastTried)
+	for _, server := range openTabs {
+		if _, done := tried["last:"+strings.ToLower(server)]; !done {
+			candidates = append(candidates, server)
+		}
+	}
+	for _, server := range candidates {
+		if held[strings.ToLower(server)] {
+			continue
 		}
 		if !store.Has(server) || now.Sub(tried[strings.ToLower(server)]) < vcAutoSignInEvery {
 			continue
@@ -120,8 +151,9 @@ func (a *application) tryVCAutoSignIn(tried map[string]time.Time, now time.Time)
 			continue
 		}
 		tried[strings.ToLower(server)] = now
+		thumbprint = discoveryThumbprint("", "", a.discoveryLastStore().Trusted(server), thumbprint)
 		if status, _ := a.startVMwareConnect(endpoint, user, password, thumbprint, true); status == 0 {
-			a.vmwareLog("Signing in to %s with the remembered sign-in, so migration plans can carry on.", server)
+			tried["last:"+strings.ToLower(server)] = now
 		}
 		return
 	}
@@ -138,4 +170,29 @@ func (a *application) vcRememberHint(server string) string {
 		return " The remembered sign-in is used as soon as " + server + " answers."
 	}
 	return ""
+}
+
+// discoveryLastServer is the vCenter or ESXi host Discovery fills in and
+// signs in to again: the one read last, or, for an installation that was
+// updated from a version without that record, the only remembered one.
+func (a *application) discoveryLastServer() (server, user string) {
+	if last := a.discoveryLastStore().Last(); last.Server != "" {
+		if last.HyperV {
+			if last.Also != nil && !last.Also.HyperV {
+				return last.Also.Server, last.Also.User
+			}
+			return "", ""
+		}
+		return last.Server, last.User
+	}
+	only := []vcRememberListItem{}
+	for _, entry := range a.vcRememberStore().View().Entries {
+		if entry.Kind == "" {
+			only = append(only, entry)
+		}
+	}
+	if len(only) == 1 {
+		return only[0].Server, only[0].User
+	}
+	return "", ""
 }

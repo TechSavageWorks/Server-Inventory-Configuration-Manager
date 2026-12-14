@@ -56,6 +56,10 @@ type guestAutoFixOptions struct {
 	Tools    bool `json:"tools"`
 	Activate bool `json:"activate"`
 	Restart  bool `json:"restart"`
+	// OldPlatform names the platform the VM came from when it is not
+	// VMware ("Hyper-V"), so the engine removes that platform's hidden
+	// adapters.
+	OldPlatform string `json:"oldPlatform,omitempty"`
 }
 
 func guestAutoFixDefaults() guestAutoFixOptions {
@@ -75,6 +79,15 @@ type guestAutoFixAdapter struct {
 // Adapter N" (vmHyperVPlan.Script), so the Nth VMware adapter's guest MAC
 // belongs to "Network Adapter N".
 func guestAutoFixPlan(vm vmMachine, options guestAutoFixOptions) ([]byte, error) {
+	if vm.Source == vmSourceHyperV {
+		// Nothing of VMware's is in a VM that came from Hyper-V; its old
+		// adapters are hidden Hyper-V ones.
+		options.Tools, options.OldPlatform = false, "Hyper-V"
+	} else if kvmPlatformSource(vm.Source) {
+		// A VM from a KVM platform has no VMware Tools; its old VirtIO
+		// adapters' static settings are read from Windows' own registry.
+		options.Tools, options.OldPlatform = false, "Other"
+	}
 	adapters := []guestAutoFixAdapter{}
 	for index, nic := range vm.NICs {
 		mac := guestMACFromVMware(vmNonEmpty(nic.MACInGuest, nic.MAC))
@@ -155,6 +168,39 @@ type guestFixBoard struct {
 	items  map[string]*guestFixStatus
 	path   string
 	saveMu sync.Mutex
+	// act, when set, gets each fix-up that has just finished (done,
+	// warning or failed) for the VM's recent actions (vmactions.go).
+	act func(guestFixStatus)
+}
+
+// OnEnded sets what gets each finished fix-up.
+func (b *guestFixBoard) OnEnded(act func(guestFixStatus)) {
+	b.mu.Lock()
+	b.act = act
+	b.mu.Unlock()
+}
+
+func guestFixEnded(state string) bool {
+	return state == guestFixDone || state == guestFixWarning || state == guestFixFailed
+}
+
+// noteEnded calls act when a fix-up has just ended.
+func (b *guestFixBoard) noteEnded(before string, after guestFixStatus) {
+	b.mu.Lock()
+	act := b.act
+	b.mu.Unlock()
+	if act != nil && guestFixEnded(after.State) && before != after.State {
+		act(after)
+	}
+}
+
+func (b *guestFixBoard) stateOf(name string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if item := b.items[b.key(name)]; item != nil {
+		return item.State
+	}
+	return ""
 }
 
 // guestFixInterrupted is the message for a fix-up that was still waiting or
@@ -251,8 +297,10 @@ func (b *guestFixBoard) save() {
 func (b *guestFixBoard) key(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
 func (b *guestFixBoard) Set(status guestFixStatus) {
+	before := b.stateOf(status.VM)
 	b.set(status)
 	b.save()
+	b.noteEnded(before, status)
 }
 
 func (b *guestFixBoard) set(status guestFixStatus) {
@@ -276,19 +324,38 @@ func (b *guestFixBoard) set(status guestFixStatus) {
 	}
 }
 
+// Forget drops one VM's fix-up (a rolled-back VM that migrates again: its
+// result was for the VM that was deleted). A running fix-up is kept.
+func (b *guestFixBoard) Forget(name string) {
+	b.mu.Lock()
+	item := b.items[b.key(name)]
+	if item == nil || item.State == guestFixWaiting || item.State == guestFixRunning {
+		b.mu.Unlock()
+		return
+	}
+	delete(b.items, b.key(name))
+	b.mu.Unlock()
+	b.save()
+}
+
 // Update changes one VM's state and message, keeping the rest.
 func (b *guestFixBoard) Update(name, state, message string) {
 	b.mu.Lock()
 	item := b.items[b.key(name)]
+	before := ""
+	var after guestFixStatus
 	if item != nil {
+		before = item.State
 		item.State, item.Message = state, message
 		if state != guestFixWaiting && state != guestFixRunning {
 			item.Finished = time.Now().UTC()
 		}
+		after = *item
 	}
 	b.mu.Unlock()
 	if item != nil {
 		b.save()
+		b.noteEnded(before, after)
 	}
 }
 
@@ -359,16 +426,23 @@ func (b *guestFixBoard) List() []guestFixStatus {
 func guestFixSummary(name, state string, report *guestAutoFixReport) string {
 	switch state {
 	case guestFixDone:
+		tools := report == nil || guestFixHasStep(report.Steps, "VMware Tools")
 		message := name + " is fixed up: IP settings, adapters, disks, VMware Tools and activation are done."
+		if !tools {
+			message = name + " is fixed up: IP settings, adapters, disks and activation are done."
+		}
 		if report != nil && guestFixActivationPending(report.Steps) {
 			message = name + " is fixed up: IP settings, adapters, disks and VMware Tools are done. Windows is not activated yet; see Activation."
+			if !tools {
+				message = name + " is fixed up: IP settings, adapters and disks are done. Windows is not activated yet; see Activation."
+			}
 		}
 		if report != nil && report.Restarting {
 			message += " Windows restarts in one minute to finish removing VMware Tools."
 		}
 		return message
 	case guestFixWarning:
-		return name + " is fixed up; check the steps marked below."
+		return name + " finished fixing up with steps to check; see the steps marked below."
 	}
 	reason := "the fix-up failed"
 	if report != nil {
@@ -386,10 +460,8 @@ func guestFixSummary(name, state string, report *guestAutoFixReport) string {
 // and why not otherwise.
 func guestAutoFixWanted(vm vmMachine, started bool, user string) (bool, string) {
 	switch {
-	case vm.Source == vmSourceHyperV:
-		return false, "The VM came from Hyper-V, so its adapters keep their settings; use Prepare and fix up if anything needs changing."
 	case !started:
-		return false, "The new VM was left off, so it was not fixed up. Start it, then use Prepare and fix up."
+		return false, "The new VM was not running when the cutover finished, so it was not fixed up. Start it, then use Fix up now or Fix up without an account on this row."
 	case strings.TrimSpace(user) == "":
 		return false, "No guest administrator account was entered, so the new VM was not fixed up. Enter one in Move VMs and use Fix up now, or use Prepare and fix up."
 	}
@@ -482,7 +554,7 @@ func (b *guestFixBoard) MarkByHand(vm, hyperVID, host string, now time.Time) err
 	}
 	status.State, status.Via, status.Finished = guestFixDone, "by hand", now.UTC()
 	status.WaitUntil, status.LastTry, status.LastTryAt = time.Time{}, "", time.Time{}
-	status.Message = "Marked as fixed up by hand on " + now.Local().Format("2006-01-02 15:04") + "."
+	status.Message = "Marked as fixed up by hand on " + uiWhen(now) + "."
 	b.Set(status)
 	return nil
 }
@@ -614,4 +686,59 @@ func (b *guestFixBoard) WithActivation(vm string, finished time.Time, step guest
 	updated := guestFixRecompute(*status)
 	b.Set(updated)
 	return true
+}
+
+// guestFixStaticNotPutBack keeps a fix-up from saying Fixed up when vCenter
+// recorded static addresses for the VM but the IP settings step put none
+// back (2026-11-28, EPICHyperspaceLocal: the fix-up read a recording made on
+// Hyper-V after the move, said "Every recorded adapter used DHCP" and showed
+// Fixed up and Done). The IP settings step becomes a warning naming the
+// recorded addresses, and a done fix-up becomes a warning; a failed one
+// stays failed.
+func guestFixStaticNotPutBack(vm vmMachine, report *guestAutoFixReport, state string) string {
+	if report == nil {
+		return state
+	}
+	recorded := []string{}
+	for _, nic := range vm.NICs {
+		for _, address := range nic.StaticAddresses {
+			recorded = append(recorded, ipMaskText(address))
+		}
+	}
+	if len(recorded) == 0 {
+		return state
+	}
+	index := -1
+	for i, step := range report.Steps {
+		if step.Step == "IP settings" {
+			index = i
+		}
+	}
+	if index >= 0 && (report.Steps[index].Status == "done" || report.Steps[index].Status == "failed") {
+		return state
+	}
+	message := "vCenter recorded static " + strings.Join(recorded, ", ") + " for " + vm.Name + ", but none was put back"
+	if index >= 0 && strings.TrimSpace(report.Steps[index].Message) != "" {
+		message += " (" + strings.TrimRight(strings.TrimSpace(report.Steps[index].Message), ".") + ")"
+	}
+	message += ". Check the new VM's IP settings, then use Put back IP settings in Prepare and fix up or set them by hand."
+	if index >= 0 {
+		report.Steps[index].Status, report.Steps[index].Message = "warning", message
+	} else {
+		report.Steps = append(report.Steps, guestAutoFixStep{Step: "IP settings", Status: "warning", Message: message})
+	}
+	if state == guestFixDone {
+		return guestFixWarning
+	}
+	return state
+}
+
+// guestFixHasStep says whether a fix-up's report holds a step of that name.
+func guestFixHasStep(steps []guestAutoFixStep, name string) bool {
+	for _, step := range steps {
+		if step.Step == name {
+			return true
+		}
+	}
+	return false
 }

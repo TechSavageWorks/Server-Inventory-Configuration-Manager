@@ -83,6 +83,8 @@ type vmPreflightFacts struct {
 	Domain    string          `json:"domain"`
 	DC        *vmPreflightDC  `json:"dc,omitempty"`
 	SQL       *vmPreflightSQL `json:"sql,omitempty"`
+	// Roles is the roles check (vmroles.go).
+	Roles *vmPreflightRoleFacts `json:"roles,omitempty"`
 }
 
 type vmPreflightDC struct {
@@ -98,6 +100,9 @@ type vmPreflightDC struct {
 	DFSRState        *int             `json:"dfsrState,omitempty"`
 	DsaNotWritable   int              `json:"dsaNotWritable,omitempty"`
 	USNRollbackEvent bool             `json:"usnRollbackEvent,omitempty"`
+	// HighestUSN is the directory's highest committed USN when it was
+	// checked, so the role checks after a cutover can tell an older copy.
+	HighestUSN       string           `json:"highestUSN,omitempty"`
 	ReplLinks        int              `json:"replLinks,omitempty"`
 	ReplPartners     int              `json:"replPartners,omitempty"`
 	ReplFailing      preflightStrings `json:"replFailing,omitempty"`
@@ -208,8 +213,13 @@ func preflightComputerFor(vm vmMachine) string {
 	if name := strings.TrimSpace(vm.GuestHostName); validPreflightComputer(name) {
 		return name
 	}
+	// Never the IP address (rule 185): Windows signs in to an address with
+	// NTLM, which endpoint protection reports as pass the hash. A VM whose DNS
+	// name is not known is reached by the name its address resolves to.
 	if address := strings.TrimSpace(vm.IPAddress); validPreflightComputer(address) {
-		return address
+		if name := kerberosName(address); !kerberosIsAddress(name) {
+			return name
+		}
 	}
 	return ""
 }
@@ -271,7 +281,7 @@ func preflightFindings(p *vmPreflight) []vmFinding {
 		return nil
 	}
 	findings := []vmFinding{}
-	when := p.CheckedAt.Local().Format("2006-01-02 15:04")
+	when := uiWhen(p.CheckedAt)
 	if p.Error != "" || p.Facts == nil {
 		findings = append(findings, vmFinding{Severity: vmSeverityWarning, Code: "preflight-failed", Message: "SQL and DC checks: " + preflightErrorSummary(p.Computer, p.Via, p.Error) + " (" + when + ")", Action: "Check the computer name, that PowerShell remoting answers on it (Enable-PSRemoting, TCP 5985) and that the account is an administrator there, then run the checks again. Nothing is installed on the server.", Detail: strings.TrimSpace(p.Error)})
 		return findings
@@ -476,7 +486,7 @@ func preflightFacts(p *vmPreflight) [][2]string {
 	if p == nil {
 		return nil
 	}
-	rows := [][2]string{{"Checked", p.CheckedAt.Local().Format("2006-01-02 15:04") + " through " + map[string]string{"direct": "PowerShell Direct", "winrm": "PowerShell remoting"}[p.Via] + " to " + p.Computer}}
+	rows := [][2]string{{"Checked", uiWhen(p.CheckedAt) + " through " + map[string]string{"direct": "PowerShell Direct", "winrm": "PowerShell remoting"}[p.Via] + " to " + p.Computer}}
 	if p.Error != "" || p.Facts == nil {
 		return append(rows, [2]string{"Result", "Not reached: " + preflightErrorSummary(p.Computer, p.Via, p.Error)})
 	}

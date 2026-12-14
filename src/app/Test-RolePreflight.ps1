@@ -8,7 +8,7 @@ param(
 )
 
 # Optional domain controller and SQL Server checks for readiness
-# (preflight.go). Everything here only reads: nothing is installed, copied,
+# (preflight.go), and the server roles Windows runs (vmroles.go). Everything here only reads: nothing is installed, copied,
 # started as a service or task, or changed on the server being checked.
 #   winrm   the server over the network (Invoke-Command -ComputerName)
 #   direct  a VM on this Hyper-V host through PowerShell Direct
@@ -27,6 +27,23 @@ param(
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
 
+
+# Kerberos only (AGENTS rule 185, 2026-12-06): a server reached by its IP
+# address, or with Negotiate falling back, signs in with NTLM, which endpoint
+# protection reports as pass the hash. On a domain-joined computer the server
+# is reached by its DNS name with Kerberos only; an address is refused.
+function Get-KerberosRemoting([string]$Computer) {
+    $joined = $false
+    try { $joined = [bool](Get-WmiObject -Class Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
+    $bare = $Computer.Trim().Trim('[', ']')
+    if (-not $joined -or $bare -eq 'localhost' -or $bare -eq $env:COMPUTERNAME) { return @{} }
+    $parsed = $null
+    if ([System.Net.IPAddress]::TryParse($bare, [ref]$parsed)) {
+        throw ('Type the DNS name of ' + $Computer + ' instead of its address: Windows signs in to an address with NTLM, which endpoint protection reports as lateral movement.')
+    }
+    return @{ Authentication = 'Kerberos' }
+}
+
 function Write-Line { param([string]$Text) [Console]::Out.WriteLine($Text); [Console]::Out.Flush() }
 function Write-Log { param([string]$Message) Write-Line ('{0} [INFO] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message) }
 function Write-Result {
@@ -37,7 +54,7 @@ function Write-Result {
 
 # Runs inside the server being checked. Returns the facts as JSON text.
 $insideServer = {
-    param([bool]$WantDC, [bool]$WantSQL)
+    param([bool]$WantDC, [bool]$WantSQL, [bool]$WantRoles)
     $ErrorActionPreference = 'Stop'
     function Get-RegValue {
         param([string]$Path, [string]$Name)
@@ -103,6 +120,9 @@ $insideServer = {
                 $dc.roles = @($roles)
             }
             catch { [void]$errors.Add('The directory could not be read over LDAP: ' + $_.Exception.Message) }
+            # The highest committed USN, so the check after the cutover can
+            # tell a copy whose directory is older than the old server's.
+            try { $dc.highestUSN = [string]([ADSI]'LDAP://localhost/RootDSE').highestCommittedUSN } catch { }
             # SYSVOL replication: DFSR, or the older FRS.
             try {
                 $folder = @(Get-WmiObject -Namespace 'root\MicrosoftDFS' -Class DfsrReplicatedFolderInfo -Filter "ReplicatedFolderName='SYSVOL Share'" -ErrorAction Stop)
@@ -253,6 +273,33 @@ $insideServer = {
         $sql.errors = @($errors)
         $out.sql = $sql
     }
+    if ($WantRoles) {
+        # Server roles (vmroles.go): only reads which role services are
+        # installed, the domain role, shared folders and printers and the
+        # Remote Desktop mode.
+        $roles = @{ checked = $true; domainRole = [int]$computerSystem.DomainRole; rdsMode = -1 }
+        $roleErrors = New-Object System.Collections.ArrayList
+        $names = @('MSSQLSERVER', 'NTDS', 'DNS', 'DHCPServer', 'W3SVC', 'vmms', 'MSExchangeIS', 'MSExchangeTransport', 'MSExchangeFrontEndTransport', 'Tssdis', 'TermServLicensing', 'TSGateway', 'CertSvc')
+        try {
+            $roles.services = @(Get-WmiObject -Class Win32_Service -ErrorAction Stop | Where-Object { ($names -contains [string]$_.Name) -or ([string]$_.Name -like 'MSSQL$*') } | ForEach-Object { @{ name = [string]$_.Name; state = [string]$_.State; startMode = [string]$_.StartMode } })
+        }
+        catch { [void]$roleErrors.Add('Services could not be read: ' + $_.Exception.Message) }
+        try {
+            $roles.shares = @(Get-WmiObject -Class Win32_Share -Filter 'Type = 0' -ErrorAction Stop | Where-Object { -not ([string]$_.Name).EndsWith('$') } | ForEach-Object { [string]$_.Name })
+        }
+        catch { [void]$roleErrors.Add('Shares could not be read: ' + $_.Exception.Message) }
+        try {
+            $roles.sharedPrinters = @(Get-WmiObject -Class Win32_Printer -Filter 'Shared = TRUE' -ErrorAction Stop | ForEach-Object { [string]$_.Name })
+        }
+        catch { [void]$roleErrors.Add('Printers could not be read: ' + $_.Exception.Message) }
+        try {
+            $terminal = Get-WmiObject -Namespace 'root\cimv2\TerminalServices' -Class Win32_TerminalServiceSetting -ErrorAction Stop | Select-Object -First 1
+            if ($terminal) { $roles.rdsMode = [int]$terminal.TerminalServerMode }
+        }
+        catch { }
+        $roles.errors = @($roleErrors)
+        $out.roles = $roles
+    }
     return (ConvertTo-Json -InputObject $out -Depth 8 -Compress)
 }
 
@@ -275,8 +322,9 @@ if ($CredentialFromInput) {
 $wanted = @($Checks.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() })
 $wantDC = $wanted -contains 'dc'
 $wantSQL = $wanted -contains 'sql'
+$wantRoles = $wanted -contains 'roles'
 try {
-    $parameters = @{ ScriptBlock = $insideServer; ArgumentList = @($wantDC, $wantSQL); ErrorAction = 'Stop' }
+    $parameters = @{ ScriptBlock = $insideServer; ArgumentList = @($wantDC, $wantSQL, $wantRoles); ErrorAction = 'Stop' }
     if ($credential) { $parameters.Credential = $credential }
     if ($Transport -eq 'direct') {
         if (-not $VMName) { throw 'No VM name was given.' }
@@ -291,6 +339,8 @@ try {
     else {
         if (-not $ComputerName) { throw 'No computer name was given.' }
         $parameters.ComputerName = $ComputerName
+        $kerberos = Get-KerberosRemoting $ComputerName
+        foreach ($key in $kerberos.Keys) { $parameters[$key] = $kerberos[$key] }
         $label = $ComputerName
     }
     Write-Log ('Checking ' + $label + ' (read only).')

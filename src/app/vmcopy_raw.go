@@ -69,7 +69,7 @@ func vmRawRecordPath(folder, identity string) string {
 }
 
 func loadVMRawRecord(path string) (*vmRawRecord, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := vmReadRecordFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -93,11 +93,7 @@ func saveVMRawRecord(path string, record *vmRawRecord) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, raw, 0600); err != nil {
-		return err
-	}
-	return os.Rename(temporary, path)
+	return vmReplaceRecord(path, raw)
 }
 
 // vmDeviceIsBlank reads the first and last megabyte of a device. A disk with
