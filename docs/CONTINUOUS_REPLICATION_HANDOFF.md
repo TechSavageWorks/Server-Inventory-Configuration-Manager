@@ -2,6 +2,42 @@
 
 ## Volume capture lab
 
+### Direct transfer after a gap and SQLite recovery
+
+After [28b68c9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/28b68c9607f7ddd087b66548a00c5e249c8c83bb), four new NTFS replacements reached the isolated receiver through the [paired Windows test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#direct-transfer-of-ntfs-recovery-files). Only the disposable source ran build 027 under targeted Verifier. The driver stayed off the receiver, DESKTOP and CI. All four capture gaps were deliberate. Each old journal remained unsealed and unusable. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49254291322) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49254291252) passed on 28b68c9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49254291322/job/151532003983) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+#### Recovery after a lost transport receipt
+
+The supervisor shared the expected lengths and SHA-256 values. The source sent the four files themselves over the private authenticated connection. Both sides refused movement while paused. The sender discarded the first verified receipt, forced a reconnect and reopened with zero records applied. Each receiver recognized exactly one retry. Both sides reopened at final Pause generation three with matching order and content. A transport receipt confirms only the file transfer.
+
+| Source exercise | Old cursor | Pages reread | File bytes | Records | Attempts | Socket bytes sent | Socket bytes read | Sender seconds | Receiver seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Withheld intake | 6 | 53 | 3,372,053 | 206 | 207 | 4,764,409 | 46,496 | 24.229 | 24.847 |
+| Interrupted admission | 3 | 54 | 3,479,924 | 213 | 214 | 4,919,016 | 47,994 | 27.134 | 27.840 |
+| Forced saturation | 3 | 51 | 3,493,131 | 214 | 215 | 4,938,689 | 48,207 | 24.798 | 25.527 |
+| Stopped consumer | 3 | 53 | 3,568,105 | 218 | 219 | 5,042,485 | 49,063 | 26.525 | 27.051 |
+
+The four trials delivered 13,913,213 bytes in 851 records over eight connections. No scratch disk I/O or virtual storage errors occurred during file transport. Each guest refused 27 malformed identities or input descriptions, a reversed chain that produced the same bytes, each of 160 individual header edits, changes to each file and two wrong sizes. After the first two trials the [size check](../tests/volumelab/transfer_windows_test.go) gained a minimum of two records so the reconnect must precede the final delivery. Both guests passed the added boundary cases and repeated the paired test with the final code for the last two rows.
+
+The receiver independently rebuilt each 234,881,024-byte partition and its marked file. All four digests matched the locked source. Eight altered reconstruction inputs failed per trial. Omitting the last marker produced no receipt even after reopen. Only then did the supervisor return the 36-byte volume proof by PowerShell Direct. It matched only the fresh seed. The new journals stayed paused at zero.
+
+#### Application recovery on the same build
+
+A separate [SQLite exercise](CONTINUOUS_REPLICATION_VOLUME_LAB.md#exiting-with-a-retained-delivery-group) used contiguous and fragmented files on the source. An application write reservation and VSS established both the seed at 16 and the frozen state at 64. All four snapshots reported nine stable writers. In both trials a dirty transfer 49 was interrupted. The paused receiver recovered exactly 48 before the writer could restart. Both queue owners exited with code 79 at their respective interruptions. The witness was checked before repeating the complete withheld group. All nine invalid final witnesses failed.
+
+| File layout | Paused prefix | Pause | Receiver verified before restart | Held records | Final cursor | Clean database states observed | Disputed flushes excluded | Age of 64 at confirmation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Contiguous | 355 | 383 ms | 3.520 s | 14 | 697 | 48/48 | 2 | 13.406 s |
+| Fragmented | 385 | 363 ms | 3.020 s | 16 | 745 | 48/48 | 1 | 13.439 s |
+
+Both sides resumed at generation four and reopened paused at five. Each recovered database matched the frozen image at 64. The original source continued through 65 after thaw. Delivery excluded 65. The database comparisons do not certify the disputed flushes. Both fresh application runs kept the receiver scratch disk unwritten. The two snapshots per trial and the temporary guest shadow storage association were removed.
+
+#### Evidence before shutdown
+
+The four transfers and reconstructions retained 84 files. All corresponding inputs and proofs matched across both guests. The two application trials retained 57 files. The independent [source inventory](CONTINUOUS_REPLICATION_VOLUME_LAB.md#final-writer-inventory) compared all 38 marked files, 4,980,736 bytes, including excluded writers. No excluded attempt becomes a success because its local data survived.
+
+Next remove the guest driver, temporary trust, test signing and Verifier settings. Check all retained evidence on separate cold starts. Complete the offline SQLite rehearsal on copies only, then verify both original VM configurations and all four original disks. These are opt-in lab results. Production activation, real cutover, release, independent hardware and general application recovery remain unqualified. Existing methods and Pause are unchanged. Follow Windows release verification before any tour, README, screenshot or demo work.
+
 ### Disk attribute reads and rejected capture windows
 
 After [b7e7bd9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b7e7bd9f459c8506e497d8c272efee31c5b839fc), a mixed NTFS recovery run on lab driver 026 stopped on a disk attribute read after 51 acknowledged records. The writer finished locally. No final image, replacement or receipt was published. The [new query check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#disk-attribute-query-during-ntfs-capture) reproduced the loss on 026 and verified a narrower rule on 027 in the disposable source. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49248919975) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49248919927) passed on b7e7bd9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49248919975/job/151513852175) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.

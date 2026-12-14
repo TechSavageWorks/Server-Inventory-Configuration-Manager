@@ -18,23 +18,6 @@ import (
 	cr "serverinventory/internal/continuousrepl"
 )
 
-const (
-	pageBytes  = 4096
-	mapBytes   = scratchBytes / pageBytes / 8
-	maxChanged = 16 << 20
-)
-
-// No ordered event after a gap can be inferred from these pages. A
-// replacement is a new stream at cursor zero, independently verified
-// against a full read under the source lock.
-type replacement struct {
-	Previous                     cr.Position
-	Next                         cr.Stream
-	FileOffset                   int
-	Original, MapHash, PagesHash [32]byte
-	OldJournal                   [32]byte
-}
-
 func pageChanged(bitmap []byte, page int) bool {
 	return bitmap[page/8]&(1<<(page%8)) != 0
 }

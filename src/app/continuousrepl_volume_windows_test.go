@@ -154,6 +154,22 @@ func receiveVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 		}
 		trialOK(t, dst.SetPaused(id, 1, true))
 	}
+	reopened := receiveVolumeHistory(t, ctx, dir, dst, id, want.Cursor, src, target, code)
+	if ntfs {
+		// TestReceivedNTFS replays this closed target journal independently.
+		t.Logf("NTFS receiver reopened paused at %d, exact retry", want.Cursor)
+		return
+	}
+	got, tip, err := reopened.FixtureImage()
+	trialOK(t, err)
+	if !bytes.Equal(got, image) || tip != want {
+		t.Fatal("target did not reconstruct the independent writer and flush chain")
+	}
+	t.Logf("receiver reopened paused at %d, exact retry, chain=%x, volume SHA256=%x", tip.Cursor, tip.Digest, sha256.Sum256(got[:lab.WindowSize]))
+}
+
+func receiveVolumeHistory(t *testing.T, ctx context.Context, dir string, dst *cr.Target, id cr.Stream, count uint64, src, target netip.Addr, code string) *cr.Target {
+	t.Helper()
 	ln, identity := labListen(t, target, code)
 	var firstProof []byte
 	repeated := false
@@ -173,30 +189,20 @@ func receiveVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 		if p.Applied > 1 && !repeated {
 			return false, errors.New("missing redelivery")
 		}
-		return p.Applied == want.Cursor && p.Paused && p.PauseGeneration == 3, nil
+		return p.Applied == count && p.Paused && p.PauseGeneration == 3, nil
 	}
 	trialOK(t, serveTrial(ctx, ln, src, identity, &streamTestHandler{id: id, target: dst}, after))
 	trialOK(t, dst.Close())
 	reopened, err := cr.OpenTarget(dir, id)
 	trialOK(t, err)
-	defer reopened.Close()
+	t.Cleanup(func() { _ = reopened.Close() })
 	p, err := reopened.Progress()
 	trialOK(t, err)
-	if !repeated || !p.Paused || p.PauseGeneration != 3 || p.AppliedCursor != want.Cursor ||
-		p.CapturedCursor != want.Cursor || p.Pending || p.Phase != cr.Streaming {
+	if !repeated || !p.Paused || p.PauseGeneration != 3 || p.AppliedCursor != count ||
+		p.CapturedCursor != count || p.Pending || p.Phase != cr.Streaming {
 		t.Fatal("receiver pause, retry or boundary mismatch")
 	}
-	if ntfs {
-		// TestReceivedNTFS replays this closed target journal independently.
-		t.Logf("NTFS receiver reopened paused at %d, exact retry", p.AppliedCursor)
-		return
-	}
-	got, tip, err := reopened.FixtureImage()
-	trialOK(t, err)
-	if !bytes.Equal(got, image) || tip != want {
-		t.Fatal("target did not reconstruct the independent writer and flush chain")
-	}
-	t.Logf("receiver reopened paused at %d, exact retry, chain=%x, volume SHA256=%x", tip.Cursor, tip.Digest, sha256.Sum256(got[:lab.WindowSize]))
+	return reopened
 }
 
 func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.Position, client *replTargetClient, ntfs bool) {
@@ -241,8 +247,15 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 
 	dropped := errors.New("lab discarded the first peer receipt")
 	count, err := q.Drain(ctx, func(ctx context.Context, r cr.Record) ([]byte, error) {
-		if _, err := send(ctx, r); err != nil {
+		proof, err := send(ctx, r)
+		if err != nil {
 			return nil, err
+		}
+		if *labStage == "rebuild-input" {
+			if _, err = r.VerifyReply(proof); err != nil {
+				return nil, err
+			}
+			client.client.CloseIdleConnections()
 		}
 		return nil, dropped
 	})
@@ -277,6 +290,55 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 		t.Fatal("wrong final source cursor or pause state")
 	}
 	t.Logf("source reopened paused at %d, attempts=%d confirmed=%d chain=%x", head.Cursor, attempted, confirmed, head.Digest)
+}
+
+// This trial carries only the four inputs to an independent reconstruction.
+// The transport uses its own epoch, paused queues and receipt namespace.
+// It cannot install a replacement, open a disk or resume an old stream.
+func TestVolumeRebuildTransfer(t *testing.T) {
+	if *labStage != "rebuild-input" {
+		t.Skip("requires an explicitly paired rebuild transfer")
+	}
+	guest := "SIMM909-SRC"
+	if *labRole == "target" {
+		guest = "SIMM909-DST"
+	}
+	trialOK(t, lab.CheckGuest(guest))
+	if filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || os.Getenv("SIMM_VOLUME_TRIAL") != *labEpoch {
+		t.Fatal("unexpected transfer scope")
+	}
+	plan, err := lab.PlanRebuildTransfer(*labEpoch, os.Getenv("SIMM_REBUILD_PIN"))
+	trialOK(t, err)
+	src, dst, code := labGuestSettings(t)
+	dir := trialDir(t, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+	id := plan.Stream()
+	if *labRole == "target" {
+		target, err := cr.CreateTarget(dir, id, lab.RebuildQueueBytes)
+		trialOK(t, err)
+		defer target.Close()
+		_, err = target.InstallSeed(id, bytes.NewReader(plan.Seed()))
+		trialOK(t, err)
+		trialOK(t, target.SetPaused(id, 1, true))
+		history := receiveVolumeHistory(t, ctx, dir, target, id, plan.Count(), src, dst, code)
+		tip, err := plan.Extract(history)
+		trialOK(t, err)
+		trialOK(t, history.Close())
+		t.Logf("four inputs staged, paused at %d, exact retry, chain=%x, no replacement receipt", tip.Cursor, tip.Digest)
+		return
+	}
+	q, err := cr.CreateBufferedSource(dir, id, 64<<10, lab.RebuildQueueBytes)
+	trialOK(t, err)
+	defer q.Close()
+	trialOK(t, q.SetPaused(id, 1, true))
+	tip, err := plan.Prepare(q)
+	trialOK(t, err)
+	trialOK(t, q.Close())
+	client, err := newReplTargetClient(net.JoinHostPort(dst.String(), strconv.Itoa(labPort)), *labPin, code)
+	trialOK(t, err)
+	defer countSoakTraffic(t, client)()
+	deliverVolumeTrial(t, ctx, dir, tip, client, true)
 }
 
 func TestContinuousReplicationLiveVolume(t *testing.T) {

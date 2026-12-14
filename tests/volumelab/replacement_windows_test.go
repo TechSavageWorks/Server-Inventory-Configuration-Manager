@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,40 +16,6 @@ import (
 
 	cr "serverinventory/internal/continuousrepl"
 )
-
-// Verify a replacement separately from any publishable event stream.
-func readReplacement(epoch string, marker, changed, pages []byte) (replacement, error) {
-	if len(marker) <= sha256.Size || len(marker) > 4096 || len(changed) != 8+mapBytes ||
-		le.Uint64(changed) == 0 || len(pages) == 0 || len(pages) > maxChanged {
-		return replacement{}, cr.ErrReconcile
-	}
-	body := marker[sha256.Size:]
-	sum := sha256.Sum256(body)
-	var m replacement
-	if !bytes.Equal(marker[:sha256.Size], sum[:]) || json.Unmarshal(body, &m) != nil ||
-		m.Previous.Stream.Job != "volume-lab" || m.Previous.Stream.Volume != "ntfs-mixed" ||
-		m.Previous.Stream.Epoch != epoch || m.Previous.Stream.Seed.Bytes != scratchBytes+8 ||
-		m.Previous.Stream.Seed.Cursor != 0 || m.Previous.Cursor == 0 || m.Previous.Cursor > maxMixedRecords ||
-		m.Previous.Digest == ([32]byte{}) || m.OldJournal == ([32]byte{}) ||
-		m.Next.Job != "volume-lab" || m.Next.Volume != "ntfs-rebuilt" || m.Next.Epoch == epoch ||
-		m.Next.Seed.Bytes != scratchBytes || m.Next.Seed.Cursor != 0 || m.Next.Seed.Digest == m.Original ||
-		m.FileOffset < pageBytes || m.FileOffset%pageBytes != 0 || m.FileOffset > scratchBytes-fileSize ||
-		sha256.Sum256(changed) != m.MapHash || sha256.Sum256(pages) != m.PagesHash {
-		return replacement{}, cr.ErrReconcile
-	}
-	id, err := hex.DecodeString(m.Next.Epoch)
-	if err != nil || len(id) != 16 || hex.EncodeToString(id) != m.Next.Epoch {
-		return replacement{}, cr.ErrReconcile
-	}
-	count := 0
-	for _, b := range changed[8:] {
-		count += bits.OnesCount8(b)
-	}
-	if count*pageBytes != len(pages) {
-		return replacement{}, cr.ErrReconcile
-	}
-	return m, nil
-}
 
 // A matching page count and checksums do not prove that a change map
 // was complete. Simulate a missed page by preserving its original bytes.

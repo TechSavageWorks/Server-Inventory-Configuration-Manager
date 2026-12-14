@@ -231,6 +231,31 @@ Use TestNTFSLaggingReseed as a separate live case with a fresh ID and the same m
 
 This is a supervised point-in-time reconstruction on a small, exclusively lockable scratch volume. The independent full comparison is mandatory. Staging four inputs by PowerShell Direct does not test online transfer, application consistency, automatic handover or continuity after the replacement.
 
+## Direct transfer of NTFS recovery files
+
+This [paired trial](../src/app/continuousrepl_volume_windows_test.go) carries the four inputs to [independent reconstruction](#replacement-after-a-capture-gap). Use the same two guarded guests, add no host adapter and open only the existing test port on the private receiver for the selected process and source. Compile with the same opt-in tags. Verify hashes of the app and reader in both guests. Keep SQLite work, VSS and all other transfers stopped. Do not use a previously staged or delivered recovery trial.
+
+1. Run TestRebuildTransferLimits in each disposable guest. On the source prepare a new failed stream and a checked replacement as above. Stop before exporting any files. Preserve the failed stream unsealed and the replacement paused at zero. Use a distinct random ID for transport. Both transport directories and the destination reconstruction directory must be absent.
+2. Measure the four regular files inside the source and retain only their lengths and SHA-256 digests on the supervisor. Set `SIMM_REBUILD_PIN` in both guests to the lowercase hexadecimal encoding of the [160-byte descriptor](../tests/volumelab/transfer_windows.go). The first 16 bytes are the abandoned trial ID. Append the length as an unsigned four-byte big-endian integer and the 32 digest bytes for each file in this order.
+
+   | Input | Required size |
+   | --- | --- |
+   | reseed.seal | 33 to 4,096 bytes |
+   | dirty.bin | 7,176 bytes |
+   | pages.bin | A positive multiple of 4,096 bytes |
+   | frozen.gz | Positive and within the combined bound |
+
+   Require more than one 16 KiB record and at most 8 MiB including the descriptor. The staging seed contains only that descriptor and zeros. The old capture, the new volume and the file transfer use three distinct IDs. No filename, volume selector or destination path comes from the connection.
+3. Set `SIMM_VOLUME_TRIAL` to the transport ID. Run TestRebuildTransferPin in both guests. Require 27 malformed descriptors or identities to fail and save the source's expected record count and chain. Use TestVolumeRebuildTransfer on both sides with `-lab-stage rebuild-input`, the transport ID as `-lab-epoch`, the existing private addresses, disposable recovery setting and a fresh pairing. Start the receiver first. Use the normal pinned connection and pipe the pairing code separately. Measure traffic and the four virtual storage counters.
+4. Capture the inputs in groups of at most 64 records with 16 KiB of data per record, except for a shorter last record. Use a 9 MiB input journal, 64 KiB delivery queue and 9 MiB receiver history. Require refusal while paused, receiver-first Resume, one discarded verified receipt, a new connection, a reopened sender with no advance, exact retry and final Pause at generation three. Require the independent chain and complete staging image after reopen. Save only the four checked files in the receiver's new reconstruction directory, with the descriptor file last. Close the temporary listener and remove the matching guest rule even on failure.
+5. Before reconstructing anything, run TestRebuildTransferStaged with the transport ID and the same pin on both guests. Require unchanged closed queues and no replacement receipt. Reject a valid chain for reverse order even though it reconstructs the same bytes. Reject every individual header-byte edit, changes to each file, truncation and extension. Never treat confirmation of file transport as acceptance of a volume.
+6. Use the **abandoned** ID for TestRebuiltNTFS in the receiver. Require every independent reconstruction and refusal check above. Return only the verified 36-byte receipt using PowerShell Direct. Run TestPausedReseedReceipt in the source. Do not advance either replacement. Inventory the transport journals separately from the files, old inputs, replacement journals and receipt.
+7. After separate cold starts with the driver removed and peer off, run TestRebuildTransferReopen on each side using the transport ID and pin. Check the copied journals at final Pause. Verify the receipt against the new volume and refuse it for both other streams. Repeat TestPausedRebuiltTarget or TestPausedReseedReceipt with the abandoned ID as appropriate and recheck all hashes.
+
+## Final writer inventory
+
+Before uninstalling the filter, supply the known original file IDs and expected outcomes to [TestNTFSRetainedFiles](../tests/volumelab/retained_windows_test.go) in SIMM909-SRC. Use `SIMM_RETAINED_FILES` with a comma-separated list of `id=outcome` entries. Use `original` for an untouched baseline, `burst` for saturated map fixtures, `short` for the final state of a short writer, `marked` for a completed mixed writer with only the first recovery marker and `rebuilt` for a complete two-marker recovery. Only the internally generated second file of a map reset can instead use `page=number` with its independently recorded test page. Keep IDs and page numbers local. Check all marked files with the same list after the driver-free cold boot. Matching local data cannot certify an abandoned capture.
+
 ## Limits of a locked NTFS restart
 
 For TestNTFSMapInvalidation, TestNTFSMapOwnerExit and TestNTFSMapReset, submit the old restart command as well as a request for the change map. Even the exact sampled count must fail after the hint becomes invalid. Never accept a command from a prior epoch at a later sampled count.
