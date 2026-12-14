@@ -31,6 +31,7 @@ type benchAttempt struct {
 	Digest        string        `json:"digest"`
 	SetupHash     string        `json:"setupHash"`
 	TraceHash     string        `json:"traceHash,omitempty"`
+	ReturnTrace   string        `json:"returnTraceHash,omitempty"`
 	SustainedSpan int64         `json:"observedSpanMs"`
 	Status        string        `json:"status"`
 	Started       time.Time     `json:"started"`
@@ -127,7 +128,7 @@ func (a *benchAttempt) measure(leg *benchLeg, label, endpoint string, until, lim
 // The return must carry the recovery client's write as well as every
 // earlier recovered commit. Two independently clean snapshots alone do
 // not prove this. Missing async writes cannot silently reappear either.
-func benchContinuity(out, back *benchLeg) bool {
+func benchReturnWork(out, back *benchLeg) (string, bool) {
 	seen := map[string]bool{}
 	for _, w := range out.Recovered {
 		seen[w.ID] = true
@@ -140,11 +141,11 @@ func benchContinuity(out, back *benchLeg) bool {
 			continue
 		}
 		if index >= len(back.Acknowledged) {
-			return false
+			return "", false
 		}
 		saved := back.Acknowledged[index]
 		if saved.At != w.At || benchHashWrite(saved.recoveryWrite) != benchHashWrite(w.recoveryWrite) {
-			return false
+			return "", false
 		}
 		index++
 	}
@@ -153,35 +154,41 @@ func benchContinuity(out, back *benchLeg) bool {
 	}
 	issued := benchHashWrite(out.Write)
 	if index >= len(back.Acknowledged) {
-		return false
+		return "", false
 	}
 	client := back.Acknowledged[index]
 	if !client.At.valid(out.Times.Handoff.N, out.Times.Verified.N) || benchHashWrite(client.recoveryWrite) != issued {
-		return false
+		return "", false
 	}
 	for _, w := range back.Acknowledged[index+1:] {
 		if prior[w.ID] || w.At.N < out.Times.Verified.N {
-			return false
+			return "", false
 		}
 	}
 	for _, w := range back.Pending {
 		if prior[w.ID] {
-			return false
+			return "", false
 		}
 	}
-	return !prior[back.Write.ID] && back.Write.ID != issued.ID
+	if prior[back.Write.ID] || back.Write.ID == issued.ID {
+		return "", false
+	}
+	// The recovered prefix is an outcome, and the independent client's
+	// probe may have a different ID on each host. Compare all work after
+	// that probe, including writes in flight at the return freeze.
+	return benchTrace(back.Acknowledged[index+1:], back.Pending), true
 }
 
 // Different acknowledgement latencies are measurements, not workload
 // differences. Compare the ordered commit IDs and results, and compare
 // pending writes as a set. Never substitute these hashes for per-run times.
-func benchTrace(leg *benchLeg) string {
-	work := make([]recoveryWrite, len(leg.Acknowledged))
-	for i, w := range leg.Acknowledged {
+func benchTrace(commits []benchCommit, inFlight []recoveryWrite) string {
+	work := make([]recoveryWrite, len(commits))
+	for i, w := range commits {
 		work[i] = benchHashWrite(w.recoveryWrite)
 	}
-	pending := make([]recoveryWrite, len(leg.Pending))
-	for i, w := range leg.Pending {
+	pending := make([]recoveryWrite, len(inFlight))
+	for i, w := range inFlight {
 		pending[i] = benchHashWrite(w)
 	}
 	sort.Slice(pending, func(i, j int) bool { return pending[i].ID < pending[j].ID })
@@ -285,10 +292,12 @@ func benchAssess(series benchSeries, r benchRun, now time.Time) (benchAttempt, e
 	if a.Out.Times.Trigger.N != p.Trigger {
 		a.exclude("Trigger timing differs from the agreement.")
 	}
-	a.TraceHash = benchTrace(r.Out)
+	a.TraceHash = benchTrace(r.Out.Acknowledged, r.Out.Pending)
 	ack := r.Out.Acknowledged
 	a.SustainedSpan = ack[len(ack)-1].At.N - ack[0].At.N
-	if !benchContinuity(r.Out, r.Back) {
+	if hash, ok := benchReturnWork(r.Out, r.Back); ok {
+		a.ReturnTrace = hash
+	} else {
 		a.fail("The return ledger does not preserve the recovered data and the replacement client’s write.")
 	}
 	if !r.Rearmed.valid(a.Back.Times.Verified.N+1, elapsed) {

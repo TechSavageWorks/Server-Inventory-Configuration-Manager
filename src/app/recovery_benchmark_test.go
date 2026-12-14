@@ -135,6 +135,11 @@ func TestRecoveryBenchmarkAsyncBudget(t *testing.T) {
 	if !a.Out.Tail || a.Out.Loss.Missing != 1 || a.Out.Loss.Contiguous != 1 || a.Out.DataAge.N != 3000 {
 		t.Fatal("did not record the agreed missing suffix")
 	}
+	peer := d.Runs[1]
+	peer.Build = s.Plan.Peer
+	if v := benchSummarize(s, []benchAttempt{a, benchPass(t, s, peer)}); v.Matched != 1 {
+		t.Fatal("different recovery outcomes were treated as different return workloads")
+	}
 	s.Plan.RPO = benchNum(2999)
 	a, err := benchAssess(s, r, r.Finished)
 	returnOK(t, err)
@@ -200,6 +205,55 @@ func TestRecoveryBenchmarkDifferentCommitLatencies(t *testing.T) {
 	returnOK(t, err)
 	if a.Status != "failed" {
 		t.Fatal("rewritten observer time accepted during return")
+	}
+}
+
+func TestRecoveryBenchmarkReturnWorkload(t *testing.T) {
+	// Both legs can be individually clean and still have done different
+	// amounts of work after takeover. Compare the workload, not the time
+	// it took to acknowledge it or the unique ID of a client probe.
+	extra := func(r *benchRun, id string, at int64) {
+		w := returnWrite(id)
+		r.Back.Acknowledged = append(r.Back.Acknowledged, benchCommit{w, benchNum(at)})
+		r.Back.Recovered = append(r.Back.Recovered, w)
+	}
+	for _, name := range []string{"one extra commit", "changed result", "different order", "different pending", "same work"} {
+		t.Run(name, func(t *testing.T) {
+			s, doc := benchSample()
+			a, b := &doc.Runs[0], &doc.Runs[1]
+			extra(a, "order-a", 7000)
+			extra(a, "order-b", 8000)
+			extra(b, "order-a", 7100)
+			if name != "one extra commit" {
+				extra(b, "order-b", 8200)
+			}
+			a.Back.Pending = []recoveryWrite{returnWrite("in-1"), returnWrite("in-2")}
+			b.Back.Pending = []recoveryWrite{returnWrite("in-2"), returnWrite("in-1")}
+			switch name {
+			case "changed result":
+				b.Back.Acknowledged[3].SHA, b.Back.Recovered[3].SHA = nativeHash("other"), nativeHash("other")
+			case "different order":
+				rows := b.Back.Acknowledged
+				rows[3].recoveryWrite, rows[4].recoveryWrite = rows[4].recoveryWrite, rows[3].recoveryWrite
+			case "different pending":
+				b.Back.Pending = b.Back.Pending[:1]
+			case "same work":
+				probe := returnWrite("unique-probe")
+				b.Out.Write, b.Out.ReadBack = probe, probe
+				b.Back.Acknowledged[2].recoveryWrite, b.Back.Recovered[2] = probe, probe
+				b.Back.Expected, b.Back.Read = probe, probe
+			}
+			left, right := benchPass(t, s, *a), benchPass(t, s, *b)
+			v := benchSummarize(s, []benchAttempt{left, right})
+			if name == "same work" {
+				if v.Matched != 1 || v.SIMM.Success != 1 || v.Peer.Success != 1 {
+					t.Fatal("equivalent work excluded")
+				}
+			} else if v.Matched != 0 || len(v.Pairs[0].Problems) == 0 || len(v.SIMM.Measures)+len(v.Peer.Measures) != 0 ||
+				v.SIMM.Attempts != 1 || v.Peer.Attempts != 1 {
+				t.Fatal("different return workloads entered paired timings or lost their attempt records")
+			}
+		})
 	}
 }
 

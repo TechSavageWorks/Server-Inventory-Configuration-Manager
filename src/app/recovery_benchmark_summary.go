@@ -97,6 +97,9 @@ func (p *benchPair) check(overlaps map[string]bool) {
 	if a.TraceHash != "" && b.TraceHash != "" && a.TraceHash != b.TraceHash {
 		p.Problems = append(p.Problems, "The acknowledged or in-flight transaction trace differs.")
 	}
+	if a.ReturnTrace != "" && b.ReturnTrace != "" && a.ReturnTrace != b.ReturnTrace {
+		p.Problems = append(p.Problems, "The acknowledged writes or in-flight writes after the replacement client check differ. Repeat the same workload before comparing return times.")
+	}
 	p.Matched = len(p.Problems) == 0
 }
 
