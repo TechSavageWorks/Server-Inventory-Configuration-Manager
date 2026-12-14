@@ -544,7 +544,7 @@ function outageView(v,j){
  v.status.state=blocked?(blocked.id==='agent'?'agentonly':blocked.id==='witness'?'cutoff':'failfailed'):
   sim.completed(r)?'back':wait?'down':r.machine.owner==='target'?'failedover':r.index>=3?'failing':r.index>1?'missed':'watching';
  v.short=blocked?'Failover held':sim.completed(r)?'Source back':wait?'Source down':r.index<3?'Watching':'Failing over';
- v.summary=blocked?blocked.reason:sim.completed(r)?j.status.message:wait?'SQL01 is down. The last complete copy is available.':
+ v.summary=blocked?blocked.reason:sim.completed(r)?j.status.message:wait?'SQL01 stopped answering. Check independently that it cannot accept writes before using the last complete copy.':
   (r.history.length?r.history[r.history.length-1].text:'Monitoring SQL01 in the fictional outage exercise.');
  v.status.detail=v.summary;v.failNowWhy=safe?'':v.summary;v.why='';return v;
 }
@@ -552,12 +552,13 @@ var RMSET={};
 function rmDemoView(a,j){var k=a.id+'|'+j.spec.id,s=RMSET[k]||{agent:a.id,job:j.spec.id,mode:'oneclick',beatSeconds:30,missed:10};var st=j.status||{},seeded=!!(st.initialCopyAt&&st.initialCopyAt!==X.ZERO&&st.rounds),cut=st.state==='cut-over';
  var v={settings:s,status:{agent:a.id,job:j.spec.id,state:s.mode==='off'||cut?'off':'watching',lastBeat:iso(),lastCheck:iso(),detail:'The server answers.'},kind:'hyperv',ready:seeded&&!cut,why:cut?'The job is cut over; nothing is watched after a cutover.':(seeded?'':'The first copy has not finished yet, so there is nothing to fail over to.'),canFailNow:false,failNowWhy:'The server answers, so a failover now would give two servers one name and address.'};
  if(j._outage)return outageView(v,j);
- v.short=v.status.state==='off'?'':(s.mode==='auto'?'Watched, fails over by itself':'Watched');v.summary=v.status.state==='off'?'Not watched.':'Checked every '+s.beatSeconds+' s; down after '+s.missed+' missed checks. The server answers.';return v;}
+ v.short=v.status.state==='off'?'':(s.mode==='auto'?'Watched · approval required':'Watched');v.summary=v.status.state==='off'?'Not watched.':'Checked every '+s.beatSeconds+' s; down after '+s.missed+' missed checks. The server answers.';return v;}
 function rmDemoViews(){var m={};REPL.agents.forEach(function(a){(a.live&&a.live.jobs||[]).forEach(function(j){m[a.id+'|'+j.spec.id]=rmDemoView(a,j);});});return m;}
 on('/api/repl/monitor',function(q){var d=q.data||{};if(q.method==='GET'){return ok({monitors:rmDemoViews()});}var a=agentById(d.agent),j=a&&(a.live.jobs||[]).filter(function(x){return x.spec.id===d.job;})[0];if(!j){return bad('That job is not in the console.');}
  if(j.status.native)return bad('Finish the native copy handoff before changing failover settings.');
  if(d.action==='failover'){
   if(!j._outage||!rmDemoView(a,j).canFailNow)return bad('Failover is blocked until an outage and a complete recovery point are confirmed.');
+  if(d.isolated!==true)return bad('Confirm independently that the original cannot accept writes.');
   if(d.confirm!==j.spec.name)return bad('Confirm the selected job.');
   X.practice.advance(j._outage,true);REPL.serial++;
  }
