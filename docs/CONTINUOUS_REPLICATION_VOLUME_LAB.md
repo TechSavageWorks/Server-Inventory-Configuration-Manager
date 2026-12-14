@@ -321,6 +321,32 @@ Repeat TestStoredPoint for the offline mixed streams and TestReceivedPoint for t
 
 A step outside that count can match at a disputed marker, appear only after a data fragment, or remain absent from the reconstructed stream. Report the one-based step and its first matching record in the strongest observed category. A disputed marker followed by a clean observation of the same step counts only once, in the clean total. Record order is not proof of completion order. None of the additional observations can establish a recovery point or prove the cause of a missing flush.
 
+## Separate cold starts
+
+Retain an external inventory of trial IDs and expected outcomes before shutdown. No reuse of a stopped trial is permitted. Keep guest credentials, keys, logs, internal IDs and disk paths out of the repository.
+
+1. Finish the live runs. Require no active writer, inspector, shadow, exposed drive or listener. Record each guest's boot time. Inventory each regular evidence file by guest, stream, path, size and SHA256. Include the input journals, independent head, sender and target journals, frozen seeds, seals, application data, sidecars, private commit logs and interruption evidence. Record the absence of the final marker for each refused case. Verify the exact guest tools before running them.
+2. Follow [rollback](#rollback) through guest driver removal. Check the source stacks, temporary trust and any remaining snapshot storage association. Disable guest test signing. Shut both guests down cleanly. Do not remove the temporary OS or data disks until all checks finish.
+3. Start SIMM909-DST with SIMM909-SRC off. Check its fresh boot time, absence of the driver and any active transfer, both disk identities, the RAW scratch disk, Secure Boot, verifier status and unchanged evidence hashes. Run the destination column below using only the retained guest files. Repeat the hashes and shut the guest down.
+4. Start SIMM909-SRC with SIMM909-DST off. Require a fresh boot, test signing and targeted verifier off, no remaining driver, the same scratch identity and unchanged evidence. Run the source column on temporary copies of the queues. Recheck the hashes. Compare the two independent reports before [restoring the original guest disks](#rollback).
+
+| Expected stream | SIMM909-DST | SIMM909-SRC |
+| --- | --- | --- |
+| Mixed offline capture | TestStoredPoint | TestStoredSourcePoint |
+| Mixed paired delivery | TestReceivedPoint | TestDeliveredPoint |
+| Paired SQLite delivery | TestLedgerEvidence, TestReceivedPoint with [read-only inspection](#independent-ntfs-and-sqlite-recovery), then TestVolumeLedgerReceipt in ordinary check mode | TestDeliveredPoint |
+| Lost reader | TestReceivedPointGap | TestUnsealedSourcePoint |
+| Incomplete ledger without a final seal | TestUnsealedLedger | TestUnsealedSourcePoint |
+| Held writer without early confirmation | TestUnconfirmedPrefix | TestUnsealedSourcePoint |
+
+Match every paired final cursor and record-chain digest. For each database compare the recovered file with the source's shadow at transfer 64 and the continued private copy with the independently retained database after transfer 65. Compare persistent rollback journals exactly. Require no missing or skipped case.
+
+For offline streams require a valid sealed input, zero delivery, the original generation-one Pause and refusal of a changed head. An offline descriptor cannot satisfy a final receipt check. For unsealed streams distinguish a missing input commitment, the retained reader-loss backlog, a provisional queue and a held application prefix. An invalidated input head must require reconciliation. A held receipt may pass at generation three, but it must fail the final generation-five check. Never contact the receiver, resume a sender or create missing evidence during this inspection.
+
+For any provisional ledger, compare the reports for the same epoch and seed. TestUnsealedLedger remeasures the receiver seed and verifies its entire committed frame chain. TestUnsealedSourcePoint checks the checksum, phase and committed range of each ring, their common boundary and any deferred position against the remaining input. A zero input head in this stopped fixture must coincide with the stored reconciliation state. Require the target cursor to be within the sender's retained range, beginning at its last acknowledged position. Require the target digest at that cursor to equal the corresponding logged sender digest. Log both counters separately. A receiver can have stored a record before the source persists its reply. The observation cannot acknowledge that record, repair a broken capture or establish a recovery point.
+
+Verify the offline sender in seeding phase with zero applied and queued records. Its deferred cursor and digest must match the entire sealed input. The seed has no peer confirmation. A drain must report Pause and final delivery validation must report the wrong phase.
+
 ## Capture contract
 
 The [filter](../tests/volumelab/driver/filter.c) uses KMDF to scope attachment and manage device lifetime. A [separate control device](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/using-control-device-objects) receives cleanup directly. The caller must have an administrative or system handle with read and write access and the volume management privilege enabled. No control supplies a kernel address, disk selector, arbitrary file or write operation. A conflicting second consumer cannot steal a window.

@@ -540,18 +540,28 @@ func TestDeliveredPoint(t *testing.T) {
 	epoch := trial(t, "SIMM909-SRC")
 	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-ntfs")
 	read := inputFiles(t, dir)
-	s, err := DecodePointSeal(epoch, read("point.seal", 4096))
-	fail(t, err)
+	marker := read("point.seal", 4096)
 	seed, err := DecodePointSeed(epoch, read("point.seed", 4096))
 	fail(t, err)
-	if seed != s.Seed {
-		t.Fatal("live source changed")
-	}
 	tmp := copyNTFSQueue(t, read("capture.head", 32), read("capture.crq", 4096+NTFSHistory), read("source.crq", 4096+64<<10))
-	q, err := cr.OpenBufferedSource(tmp, s.Tip.Stream)
+	q, err := cr.OpenBufferedSource(tmp, seed.Stream)
 	fail(t, err)
-	defer q.Close()
-	fail(t, q.CheckFrozenSource(s.Tip, FinalGeneration(s.Tip.Stream)))
+	defer func() { fail(t, q.Close()) }()
+	s, err := deliveredPoint(q, seed, marker)
+	fail(t, err)
+	other := seed
+	other.Before[0] ^= 1
+	if _, err := deliveredPoint(q, other, marker); !errors.Is(err, cr.ErrReconcile) {
+		t.Fatal("accepted changed source baseline")
+	}
+	wrong := s
+	wrong.Tip.Digest[0] ^= 1
+	bad, err := pointBlob(wrong)
+	fail(t, err)
+	if _, err := deliveredPoint(q, seed, bad); !errors.Is(err, cr.ErrSequence) {
+		t.Fatal("accepted changed final receipt")
+	}
+	requireLocalPause(t, q, FinalGeneration(seed.Stream))
 	if s.Seed.Stream.Volume == "ntfs-hold" {
 		checkPriorRecovery(t, dir, s)
 		if q.CheckFrozenSource(s.Tip, 3) == nil {
@@ -563,6 +573,9 @@ func TestDeliveredPoint(t *testing.T) {
 		return nil, nil
 	}); n != 0 || !errors.Is(err, cr.ErrPaused) {
 		t.Fatal("sender lost Pause")
+	}
+	if _, err := deliveredPoint(q, seed, marker); err != nil {
+		t.Fatal("final receipt changed during inspection")
 	}
 	t.Logf("exact paused live sender at %d, no backlog, chain=%x", s.Tip.Cursor, s.Tip.Digest)
 }

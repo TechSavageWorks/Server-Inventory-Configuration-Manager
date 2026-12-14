@@ -3,10 +3,9 @@
 package volumelab
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -141,25 +140,21 @@ func TestUnsealedLedger(t *testing.T) {
 	page := make([]byte, 4096)
 	_, err = f.ReadAt(page, 0)
 	fail(t, err)
-	var state struct {
-		ID                                 cr.Stream
-		Role, Phase                        string
-		Paused                             bool
-		PauseGeneration, Applied, Captured uint64
-		Used                               int64
-		Tail                               [32]byte
-	}
-	hash := sha256.Sum256(page[32:])
-	if !bytes.Equal(hash[:], page[:32]) || json.Unmarshal(bytes.TrimRight(page[32:], "\x00"), &state) != nil ||
-		state.ID != id.Stream || state.Role != "target" || state.Phase != "streaming" || state.Paused || state.PauseGeneration != 2 ||
-		state.Applied > maxMixedRecords || state.Captured != state.Applied || state.Used != st.Size()-start ||
-		(state.Applied == 0) != (state.Used == 0) || (state.Applied == 0 && state.Tail != id.Stream.Boundary().Digest) {
+	state := readRetainedHeader(t, page, id.Stream, "target", NTFSHistory, cr.Streaming)
+	if state.Paused || state.PauseGeneration != 2 || int64(state.Used) != st.Size()-start ||
+		(state.Applied == 0) != (state.Used == 0) {
 		t.Fatal("unexpected provisional state")
+	}
+	baseline, err := cr.MeasureSeed(0, io.NewSectionReader(f, 4096, start-4096))
+	fail(t, err)
+	if baseline != id.Stream.Seed {
+		t.Fatal("provisional seed changed")
 	}
 	tip := cr.Position{Stream: id.Stream, Cursor: state.Applied, Digest: state.Tail}
 	body := make([]byte, st.Size()-start)
 	_, err = f.ReadAt(body, start)
 	fail(t, err)
+	chain := checkRetainedChain(t, state, body)
 	if _, err = decodeFrames(tip, page, body, NTFSHistory, true); !errors.Is(err, cr.ErrReconcile) {
 		t.Fatal("provisional receiver accepted")
 	}
@@ -168,5 +163,5 @@ func TestUnsealedLedger(t *testing.T) {
 			t.Fatal("unsealed ledger accepted")
 		}
 	}
-	t.Logf("provisional receiver at %d, no seal, no extracted database, check refused", state.Applied)
+	t.Logf("provisional receiver at %d, no seal, no extracted database, check refused, chain=%x", state.Applied, chain[state.Applied])
 }

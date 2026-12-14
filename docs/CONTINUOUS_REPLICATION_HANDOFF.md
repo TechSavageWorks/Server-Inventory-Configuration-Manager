@@ -2,6 +2,66 @@
 
 ## Volume capture lab
 
+After [042b9e4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/042b9e4973a434d874fd152461b2c1580581e27e), the [restart checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#separate-cold-starts) distinguished local capture, confirmed delivery and interruption with only one guest running at a time. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205689707) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205689684) passed on 042b9e4. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205689707/job/151374964480) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Delivery and refusal after separate restarts
+
+The [separate cold starts](CONTINUOUS_REPLICATION_VOLUME_LAB.md#separate-cold-starts) used ordinary shutdowns on DESKTOP. After the live trials, the signed filter was detached from the source scratch stack and removed. The disposable certificate, service, binary and temporary snapshot storage association were removed in the source guest. Targeted Driver Verifier on the last build recorded nine loads, nine unloads, 18 successful pool allocations and no allocation failures. Each independent restart ran without test signing or a driver. There were no new bugcheck events or dumps.
+
+The destination booted independently at 03:00:01 UTC on December 14. The source was off, test signing was disabled and Driver Verifier reported no active drivers. No receiver driver was installed. The original scratch device remained RAW throughout.
+
+| Receiver evidence | Cold result |
+| --- | --- |
+| 25 SQLite streams | 16,811 total records. All 1,200 live committed database images matched at uncontested markers. An additional 98 disputed flushes were excluded. |
+| 8 PERSIST and 17 DELETE images | All 25 recovered database files matched the source snapshot at 64. All eight persistent journals matched. The mounted file by NTFS name stayed at 64. The continued private file matched the source's retained file at 65. |
+| 13 interrupted writers | Transfer 49 rolled back to the independently recorded transfer 48. The later locked image matched 64. Eleven streams also had confirmation before source restart. |
+| 5 unsealed streams | The receiver refused reader loss at 2, provisional receipts at 30 and 0 and unconfirmed generation-three receipts at 361 and 391. None had a final seal or a recovered database. |
+
+The 25 read-only checks with TestReceivedPoint took 6.53–12.60 s, median 7.39 s. The supervised case including process setup, evidence controls, independent SQLite recheck and teardown took 13.32–22.98 s, median 14.79 s. The guest was already running and journals and compressed seeds were local. These figures exclude boot and live transfer and do not establish a recovery objective.
+
+The mixed streams cover four paired and ten offline runs. Together with the 25 application streams they account for 39 full partition comparisons and 21,545 records. The [disputed markers](#file-states-outside-clean-flushes) stay outside the count of clean recovery points.
+
+With the receiver shut down, the source booted independently at 03:27:22 UTC. Its six volume stacks had no test driver, the expected NTFS scratch binding matched and no disposable trust remained. The source cases opened only private copies and had no peer.
+
+| Source evidence | Observed result |
+| --- | --- |
+| 29 live deliveries | All 18,168 records accounted for at the same final cursors and chain digests as the paused target. No backlog or outgoing calls. Both ordinary and grouped drains stayed paused. Every altered seed and re-encoded wrong final digest failed. |
+| 10 offline captures | 3,377 records remained in the input journals. Every delivery queue was paused in seeding phase at generation one with no records sent. Each deferred position matched the entire sealed input. The changed head required reconciliation. |
+| Reader loss | Input stopped at 22, the sender queued through 4 and both peers retained the receipt at 2. The paused prefix and the interruption marker could not certify a final image. |
+| Two unconfirmed early stops | The paused source and target matched at 361 and 391. Each passed the earlier generation-three transport check only. Neither could satisfy generation five, restart confirmation or final publication. |
+| Two provisional ledgers | One had three queued records and no acknowledged changes. The other had input through 173, a zero independent head and a capture header requiring reconciliation. Both the input decoder and journal refused that invalidated stream. |
+
+Two assertions in the new audit were wrong. The offline sender never confirmed the seed. Its final receipt check must reject the phase, even though a drain reports Pause. A previous interrupted sender had persisted the receipt through 29 and queued through 35. The provisional receiver had stored 30. Never advance the sender just because a target leads it. Check the committed range and any deferred position instead. The source tests recomputed the chains, rejected changed digests and checked every nonempty buffered range again with a split frame header.
+
+The receiver booted again at 03:41:45 UTC with the source off. TestUnsealedLedger remeasured both provisional seeds and recalculated each chain from its start. The receiver digest at 30 matched the exact source position between the acknowledged 29 and buffered 35. The other receiver stayed at the original boundary and matched the sender there. Neither received a seal or exposed an application file. The discrepancy establishes what each side retained. It cannot identify why the reply was missing or justify a retry after capture loss.
+
+The pre-shutdown, reboot and first replay inventories agreed on lengths and SHA256 for all 900 files. There were 550 source case files, 36 additional source artifacts and 314 receiver files. Across 254 matched pairs, each file agreed with its counterpart, including the 25 final database images and eight PERSIST journals. The source was checked again after the corrected test run. The second receiver boot started with the same 314 files. The revised Windows amd64 test binary on both guests had SHA256 35763B9C00B03A8B2427E7551831568D05ADEB9365C9B1E78A4A69E59358B5DC. Neither the test binaries nor the filter ran on the host.
+
+### Live timings for the reopened SQLite trials
+
+Each of the 25 retained source reports has a successful receiver report, a repeated final receipt and the same cursor and digest as the independent restart. These observations come from the original live runs. The boot checks measured separate local replays.
+
+| Delivery in the live run | Trials | Records | First confirmed file fragment, median s | Outstanding after locking, median records | Age of transfer 64 at sender verification, median s | Range of ages, s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Individual records | 4 | 2,571 | 8.72 | 607 | 164.70 | 153.65–182.29 |
+| Groups without an early verification stop | 10 | 6,562 | 2.75 | 295.5 | 21.92 | 15.17–30.07 |
+| Groups with an early verification stop | 11 | 7,678 | 2.08 | 213 | 17.20 | 13.61–21.69 |
+
+The outstanding count subtracts the last confirmed cursor from the final local position after the lock and any page rereads. In all cases the receiver confirmed at least three file fragments during the writer run. The highest sampled occupancy was 86 of 256 driver slots. The 25 final Pause handshakes after delivery took 14.44–133.96 ms, median 73.21 ms. The 11 earlier Pause handshakes took 349.31–577.10 ms. Completing the interrupted prefix check through Resume took 2.71–13.68 s, median 8.73 s.
+
+Age runs from the writer's committed transfer 64 to the sender's final check, including the separate snapshot, post-thaw controls, acknowledgment retry and local reopen. All 25 ages ranged from 13.61 to 182.29 s with a median of 20.55 s. The builds, external load, scenarios and delivery schedules differed. Do not attribute a causal speedup, infer a maximum interruption duration or set a recovery objective from these observations.
+
+The original paired journals also give a logical byte count. Each source allocated 5,316,640 bytes for the two fixed journal files and the independent head. Subtract the 4,096-byte target header and 234,881,032-byte baseline from each target file for its record bytes. Each record adds 36 bytes to its payload.
+
+| Reopened delivery | Records | Compressed seeds, bytes | Target record bytes | Payload bytes | Median record bytes per stream |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 25 SQLite streams | 16,811 | 45,886,792 | 85,291,448 | 84,686,252 | 3,542,040 |
+| 4 mixed streams | 1,357 | 5,523,591 | 4,150,104 | 4,101,252 | 1,038,452 |
+
+The payload includes control records and final page corrections. The compressed seed was staged separately. These file lengths exclude protocol overhead, retries, filesystem allocation, repeated reads and writes, temporary disks and verification work. Collect device and transport counters separately before sizing a deployment.
+
+Next, check each committed application image on an independent copy. Recheck the receiver's original evidence before restoring guest firmware and disks. Keep the new engine inactive and the draft outside the release queue.
+
 After [ab4884c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ab4884cbf751d7ec20bcb6ef60ff99530f625b88), the [file replay diagnostic](CONTINUOUS_REPLICATION_VOLUME_LAB.md#accounting-for-intermediate-file-states) accounted for both disputed observations while retaining the existing checks.
 
 ### File states outside clean flushes
