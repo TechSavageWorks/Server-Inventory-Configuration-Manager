@@ -1994,6 +1994,73 @@ window.TOUR_STEPS = [
   ]
  },
  {
+  "id": "alert-email",
+  "group": "Watch and recover",
+  "title": "Test an email sender",
+  "where": "Add an email sender",
+  "runs": "the console that sends the alerts",
+  "lede": "Open the Alerts bell and choose Add e-mail. Try one address before sending alerts to everyone on a channel.",
+  "shots": [
+   {
+    "name": "alert-sender",
+    "label": "Sender",
+    "screen": "Add an email sender",
+    "pins": [
+     [
+      "#alMailAddress",
+      "Sending mailbox",
+      "Enter the address that sends notifications. Add the people who will receive them on the next screen."
+     ],
+     [
+      "#alMailService",
+      "Mail service",
+      "Check the suggested service. A company address can use Google Workspace, Microsoft 365, an SMTP service or an approved relay."
+     ],
+     [
+      "#alMailName",
+      "Channel name",
+      "Give each customer or sender a distinct name so you can recognize it when you choose rules."
+     ]
+    ]
+   },
+   {
+    "name": "alert-delivery",
+    "label": "Test and finish",
+    "screen": "Add an email sender",
+    "pins": [
+     [
+      "#alMailTestTo",
+      "One recipient",
+      "Pick a saved address. Send test uses only this address. Check the matching inbox and sender before enabling delivery."
+     ],
+     [
+      "#alMailFields .vm-check input",
+      "Routing rules",
+      "Choose the events that should use this channel. Existing channels keep their destinations."
+     ],
+     [
+      "#alMailClose",
+      "Keep off",
+      "Leave the channel saved with live notifications disabled. You can finish setup later."
+     ],
+     [
+      "#alMailEnable",
+      "Turn on",
+      "Enable delivery for the selected rules. If there are no rules yet, SIMM creates the first rule and enables alerts."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "Use alerts@example.com with Google Workspace or Gmail. Add two fictional recipients and choose Save and continue.",
+   "Complete the simulated sign-in. Select the second address, send one test and choose Keep off."
+  ],
+  "guard": [
+   "The browser demo uses fictional mailboxes. Never enter real passwords or sign-in codes.",
+   "In the Windows app, the test in Full settings goes to every saved recipient. The guided test goes to just one."
+  ]
+ },
+ {
   "id": "closeout",
   "group": "Watch and recover",
   "title": "Resolve findings and sign off",

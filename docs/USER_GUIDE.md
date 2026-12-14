@@ -1044,21 +1044,32 @@ Select the **Alerts** bell on the top bar. Keep SIMM open on the computer runnin
 
 ### Set up an e-mail channel
 
-In the [browser demo](https://migrationmanager.techsavage3d.com/demo/), use fictional addresses. The demo simulates sign-in and delivery on the page.
+Open the **Alerts** bell and choose **Add e-mail**. To test delivery from Gmail to a work inbox, for example, enter your Gmail address as the sender and the work address as a recipient. Recipients do not need to sign in to SIMM.
 
-1. Select **Add e-mail** and give the channel a name. Under **Mail service**, choose **Microsoft 365** or **Google Workspace or Gmail**.
-2. Enter the recipients under **To**, separated by commas. Each recipient gets a separate message and sees only their own address.
-3. Select **Sign in with Microsoft** or **Sign in with Google**. In the browser, choose the mailbox that should send these alerts. Each channel uses its own signed-in mailbox. You can use a different sender for each customer.
-4. To add a logo and company name side by side, expand **Company branding**. Choose **Use report branding** or enter a company name, select an **Accent colour** and choose a PNG or JPEG up to 1 MB. Saving copies the branding to this channel. Later edits to Reports leave that copy unchanged.
-5. Check the recipients, then select **Send test**. This saves the channel and sends a message immediately. **Sent recently** shows deliveries, held messages, retries and failures. Review the default rule or select **Add rule** to choose which events go to the channel. Enable **Send alerts** and select **Save**.
+1. Enter the **Sender email** and confirm **Mail service**. SIMM suggests a service for familiar domains. For a company address, choose the service that hosts the sending mailbox. Use a separate channel name for each customer or sender.
+2. Select **Next**. For SMTP or a relay, fill in the connection details below. Enter up to 20 recipients, separated by commas. Select **Save and continue**. The new channel stays off. Saving also applies any other pending changes in Alerts.
+3. If prompted, sign in through the provider's window. Use the Gmail or Google Workspace address you entered. With Microsoft, the account you choose in the browser sends the message.
+4. Under **Send one test to**, select one saved address and choose **Send test**. Check the inbox, junk folder and sender. Acceptance by the mail service does not confirm delivery. Choose **Keep off** to finish testing without routing alerts.
+5. To start live delivery, select the active rules for this channel and choose **Turn on**. If no rules exist, this creates **Failures, cutovers and tests** and enables alerts. If you already have rules, check **Send alerts** and the rule destinations before enabling global delivery. Each recipient receives a separate message.
 
-<img src="images/alert-email.png" alt="Google Workspace or Gmail channel with recipient addresses and Company branding settings" width="900">
+<img src="images/alert-email.png" alt="Test and finish with one saved recipient selected, a successful test and the alert rule still unchecked" width="650">
 
-While Google sign-in is in testing, only approved test accounts can sign in. Your Microsoft 365 organization may require administrator approval.
+| Sending account or service | Choice in SIMM |
+| --- | --- |
+| Gmail or a Google-hosted company mailbox | **Google Workspace or Gmail**. If the Google application is in testing, only approved test accounts can sign in. |
+| Microsoft work or school account | **Microsoft 365 (work or school)**. If the organization requires approval, follow its approval process or use an approved relay. |
+| Personal Microsoft account | **Outlook.com or Hotmail (personal)**. The registered application must allow personal accounts. |
+| Authenticated SMTP | Choose a provider preset or **Other SMTP service**. Use the host, port, encryption and login details supplied by the provider. Some providers require an app password. |
+| Company relay | Choose **Client relay (approved computer)** for a server that already accepts mail from this computer without a password. If the relay requires a login, choose **Other SMTP service**. |
+| Microsoft 365 connector | Choose **Microsoft 365 relay connector** and enter the organization's MX endpoint. SIMM uses port 25 with STARTTLS. The connector must already accept mail from this site's public IP address. |
 
-For a mail server or internal relay, select **Custom SMTP**. Enter the server, port, encryption method and sender. Choose the sign-in method your server accepts. The options include a password or app password, Microsoft or Google OAuth with your own app registration, and a relay that accepts this computer without sign-in. The SMTP OAuth form shows the redirect address for the registration.
+**Full settings** opens the original editor. Its **Send test** saves the channel and sends to **every saved recipient**. Use that editor for custom SMTP sign-in with your own Microsoft or Google app registration and its displayed redirect address. After changing the server or account, you may need to sign in again.
 
-Passwords, OAuth tokens, client secrets and webhook addresses are encrypted with Windows (DPAPI) for your account in `Settings\alerts.json`; the page only shows which are set. The replication agents still write their own alerts to the Windows Application event log on each server.
+To add a logo and company name, expand **Company branding** on the saved channel. Choose **Use report branding** or enter the name, select an **Accent colour** and choose a PNG or JPEG up to 1 MB. Saving copies that branding to the channel. Later changes to Reports leave the copy intact.
+
+Windows protects stored passwords, OAuth tokens, client secrets and webhook addresses for your account in `Settings\alerts.json` using DPAPI. The page shows which are set. Replication agents also write alerts to the Windows Application event log on each server.
+
+Follow the [email walkthrough](https://migrationmanager.techsavage3d.com/tour/#alert-email) or [open Alerts in the browser demo](https://migrationmanager.techsavage3d.com/demo/?example=alert-email). Use fictional addresses and dummy values. Sign-in and delivery in the demo are simulated.
 
 ## Backups and identity after a cutover
 

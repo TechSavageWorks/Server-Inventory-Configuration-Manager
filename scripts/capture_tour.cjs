@@ -64,6 +64,33 @@ function appScreen(){
 // go(page) leaves the page on the screen; sub (optional) is a selector whose
 // text is added to the recorded screen, for a sub-screen such as a step or tab.
 const R={};
+// Use the simulated provider in the demo. No real mailbox or provider page is involved.
+R['alert-sender']={focus:'#alMailSetup',trim:true,go:async p=>{
+ await click(p,'#alertsBell');
+ await p.locator('[data-al-add="smtp"]').click();
+ await p.fill('#alMailAddress','alerts@example.com');
+ await p.selectOption('#alMailService','google');
+ await p.fill('#alMailName','Operations');
+}};
+R['alert-delivery']={focus:'#alMailSetup',trim:true,go:async p=>{
+ await R['alert-sender'].go(p);
+ await click(p,'#alMailNext');
+ await p.fill('#alMailTo','operations@example.com, oncall@example.com');
+ await click(p,'#alMailSave');
+ await click(p,'#alMailSignIn');
+ await p.locator('#alMailTest').waitFor({state:'visible'});
+ await p.selectOption('#alMailTestTo','oncall@example.com');
+ await click(p,'#alMailTest');
+ await p.locator('#alMailEnable').waitFor({state:'visible'});
+ const alerts=JSON.parse(await api(p,'/api/alerts')).alerts;
+ const channel=alerts.settings.channels.find(c=>c.name==='Operations');
+ const notice=await p.locator('#demoToast').textContent();
+ if(!channel||channel.enabled||channel.oauthUser!=='alerts@example.com'||
+    !notice.includes('oncall@example.com')||notice.includes('operations@example.com')){
+  throw Error('Expected the new sender to stay off after testing only the second recipient.');
+ }
+ await p.locator('#alMailFields .vm-check input').first().check();
+}};
 R['this-server']={go:async p=>{await tool(p,'server');}};
 R['server-report']={doc:'demo/report.html',screen:'Server report (HTML, also Word and text)',go:async p=>{}};
 R['restore-package']={go:async p=>{await tool(p,'restore');await quiet(p);await click(p,'#restoreUseLatest');await sleep(2500);
