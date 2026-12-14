@@ -7,6 +7,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -171,6 +172,13 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 		}
 		v := round(id)
 		if v.Status.State != replStateCutDone {
+			t.Fatal(v.Status.Message)
+		}
+		next := "Confirm this source is off"
+		if approval != nil {
+			next = "Confirm the replacement is off"
+		}
+		if !strings.Contains(v.Status.Message, next) || strings.Contains(v.Status.Message, "Start the new server now") {
 			t.Fatal(v.Status.Message)
 		}
 		openConsole().RefreshOne(ctx, owner)
