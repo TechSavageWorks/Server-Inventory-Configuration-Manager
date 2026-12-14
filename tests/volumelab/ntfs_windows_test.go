@@ -372,12 +372,19 @@ func prepareNTFSMode(t *testing.T, id string, action uint32) (*volume, ntfsBasel
 	// The monitored pair below must still pass on its first attempt.
 	prime := scanNTFS(t, v.h, baseline, false)
 	quiet := 0
-	for attempt := 1; attempt <= 5; attempt++ {
+	required := 2
+	if action == armPoints {
+		// A delayed 4 KiB write arrived after two quiet intervals on the
+		// live pair. Extend only the disarmed preflight. A first change
+		// after arming must still reject the entire trial.
+		required = 3
+	}
+	for attempt := 1; attempt <= required+3; attempt++ {
 		time.Sleep(2 * time.Second)
 		next := scanNTFS(t, v.h, baseline, false)
 		if next == prime {
 			quiet++
-			if quiet == 2 {
+			if quiet == required {
 				break
 			}
 		} else {
@@ -386,7 +393,7 @@ func prepareNTFSMode(t *testing.T, id string, action uint32) (*volume, ntfsBasel
 		}
 		prime = next
 	}
-	if quiet != 2 {
+	if quiet != required {
 		t.Fatal("disarmed NTFS preflight never stabilized")
 	}
 	waitDisarmed(t, v)

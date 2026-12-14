@@ -44,7 +44,13 @@ func writePoint(t *testing.T, dir, name string, value any) []byte {
 	t.Helper()
 	b, err := pointBlob(value)
 	fail(t, err)
-	saveNew(t, filepath.Join(dir, name), b)
+	tmp := name + ".pending"
+	saveNew(t, filepath.Join(dir, tmp), b)
+	if !bytes.Equal(b, inputFiles(t, dir)(tmp, 4096)) {
+		t.Fatal("changed point before publication")
+	}
+	fail(t, windows.MoveFileEx(windows.StringToUTF16Ptr(filepath.Join(dir, tmp)),
+		windows.StringToUTF16Ptr(filepath.Join(dir, name)), windows.MOVEFILE_WRITE_THROUGH))
 	return inputFiles(t, dir)(name, 4096)
 }
 

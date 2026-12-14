@@ -2,20 +2,28 @@
 
 package main
 
-// This is a test-only consumer of a completed, explicitly sealed trial.
-// The driver and its control handle never enter the application process.
+// Test-only consumers for the disposable pair. The driver control
+// handle stays with the separate capture process, including during live
+// delivery. No volume request or path is accepted over the connection.
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -259,4 +267,280 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 		t.Fatal("wrong final source cursor or pause state")
 	}
 	t.Logf("source reopened paused at %d, attempts=%d confirmed=%d chain=%x", head.Cursor, attempted, confirmed, head.Digest)
+}
+
+func TestContinuousReplicationLiveVolume(t *testing.T) {
+	if *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" {
+		t.Skip("requires a live disposable pair")
+	}
+	who := "SIMM909-SRC"
+	if *labRole == "target" {
+		who = "SIMM909-DST"
+	}
+	trialOK(t, lab.CheckGuest(who))
+	if filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || os.Getenv("SIMM_VOLUME_TRIAL") != *labEpoch ||
+		!regexp.MustCompile("^[0-9a-f]{32}$").MatchString(*labEpoch) {
+		t.Fatal("unexpected live trial")
+	}
+	src, dst, code := labGuestSettings(t)
+	dir := trialDir(t, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Minute)
+	defer cancel()
+	if *labRole == "target" {
+		liveVolumeTarget(t, ctx, src, dst, dir, code)
+		return
+	}
+	client, err := newReplTargetClient(net.JoinHostPort(dst.String(), strconv.Itoa(labPort)), *labPin, code)
+	trialOK(t, err)
+	defer client.client.CloseIdleConnections()
+	liveVolumeSource(t, ctx, client, dir)
+}
+
+// Management stages only the compressed starting image and its small
+// descriptor. There is no final cursor or expected file at this point.
+func liveSeed(t *testing.T, ctx context.Context, dir, name string) (lab.PointSeed, []byte) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	for {
+		_, err := os.Lstat(path)
+		if !os.IsNotExist(err) {
+			trialOK(t, err)
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for seed")
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	st, err := os.Lstat(dir)
+	trialOK(t, err)
+	if !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+		t.Fatal("unexpected seed directory")
+	}
+	entry, err := os.Lstat(path)
+	trialOK(t, err)
+	if !entry.Mode().IsRegular() || entry.Size() <= 0 || entry.Size() > 4096 {
+		t.Fatal("bad point descriptor")
+	}
+	b, err := os.ReadFile(path)
+	trialOK(t, err)
+	s, err := lab.DecodePointSeed(*labEpoch, b)
+	trialOK(t, err)
+	if s.Stream.Volume != "ntfs-points" {
+		t.Fatal("wrong live stream")
+	}
+	return s, b
+}
+
+func liveVolumeTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, dir, code string) {
+	t.Helper()
+	ln, identity := labListen(t, dst, code)
+	staged := filepath.Join(os.TempDir(), "simm909-"+*labEpoch+"-ntfs-seed")
+	seed, marker := liveSeed(t, ctx, staged, "point.seed")
+	entries, err := os.ReadDir(staged)
+	trialOK(t, err)
+	path := filepath.Join(staged, "frozen.gz")
+	info, err := os.Lstat(path)
+	trialOK(t, err)
+	if len(entries) != 2 || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 32<<20 {
+		t.Fatal("expected only the compressed seed and descriptor")
+	}
+	b, err := os.ReadFile(path)
+	trialOK(t, err)
+	data := bytes.NewReader(b)
+	z, err := gzip.NewReader(data)
+	trialOK(t, err)
+	defer z.Close()
+	z.Multistream(false)
+	id := seed.Stream
+	q, err := cr.CreateTarget(dir, id, lab.NTFSHistory)
+	trialOK(t, err)
+	defer q.Close()
+	h := sha256.New()
+	_, err = q.InstallSeed(id, io.MultiReader(io.TeeReader(z, h), bytes.NewReader(make([]byte, 8))))
+	trialOK(t, err)
+	trialOK(t, z.Close())
+	if data.Len() != 0 || !bytes.Equal(h.Sum(nil), seed.Before[:]) {
+		t.Fatal("extraneous or incorrect initial image")
+	}
+	trialOK(t, q.SetPaused(id, 1, true))
+	// Write this only after the destination has installed and checked
+	// the starting bytes. The operator returns it through PowerShell Direct.
+	trialOK(t, os.WriteFile(filepath.Join(dir, "paired.ready"), marker, 0600))
+
+	var last uint64
+	var proof []byte
+	requests := 0
+	repeated := false
+	gap := *labStage == "live-gap"
+	retry := *labStage == "live-retry"
+	var interrupted []byte
+	reconnected := false
+	after := func(p cr.Progress, receipt []byte) (bool, error) {
+		requests++
+		switch {
+		case requests <= 3:
+			generation := uint64(2)
+			if requests == 1 {
+				generation = 1
+			}
+			if p.Applied != 0 || p.Paused != (requests == 1) || p.PauseGeneration != generation || (len(receipt) != 0) != (requests == 3) {
+				return false, cr.ErrPhase
+			}
+		case p.Paused:
+			if p.PauseGeneration != 3 || p.Applied != last || last == 0 || repeated == gap || len(receipt) != 0 || retry != reconnected {
+				return false, cr.ErrSequence
+			}
+			return true, nil
+		case p.PauseGeneration != 2 || repeated || len(receipt) == 0:
+			return false, cr.ErrPhase
+		case p.Applied == last+1:
+			// Apply has already committed. Abort the actual HTTP exchange
+			// before any status or proof goes out. The next connection must
+			// yield the identical proof before a new sequence is accepted.
+			if retry && p.Applied == 6 {
+				if interrupted == nil {
+					interrupted = bytes.Clone(receipt)
+					panic(http.ErrAbortHandler)
+				}
+				if !bytes.Equal(receipt, interrupted) {
+					return false, cr.ErrReconcile
+				}
+				reconnected = true
+			}
+			last = p.Applied
+			proof = bytes.Clone(receipt)
+		case !gap && p.Applied == last && bytes.Equal(receipt, proof):
+			// A retry is only valid at the very end. There must be no
+			// further data before the final Pause.
+			repeated = true
+		default:
+			return false, cr.ErrSequence
+		}
+		return false, nil
+	}
+	trialOK(t, serveTrial(ctx, ln, src, identity, &streamTestHandler{id: id, target: q}, after))
+	trialOK(t, q.Close())
+	reopened, err := cr.OpenTarget(dir, id)
+	trialOK(t, err)
+	defer reopened.Close()
+	p, err := reopened.Progress()
+	trialOK(t, err)
+	if !p.Paused || p.PauseGeneration != 3 || p.AppliedCursor != last || p.CapturedCursor != last || p.Pending || p.Phase != cr.Streaming {
+		t.Fatal("unexpected live receiver state")
+	}
+	t.Logf("provisional live receiver paused at %d, repeated final receipt %t, no acceptance marker", last, repeated)
+	if retry {
+		t.Log("receiver reproduced committed proof 6 after connection loss")
+	}
+}
+
+func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClient, dir string) {
+	t.Helper()
+	name := os.Getenv("SIMM_VOLUME_READER")
+	if !regexp.MustCompile("^volume[0-9]{3,5}[.]test[.]exe$").MatchString(name) {
+		t.Fatal("unexpected capture executable")
+	}
+	exe := filepath.Join(os.TempDir(), name)
+	info, err := os.Lstat(exe)
+	trialOK(t, err)
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 32<<20 {
+		t.Fatal("invalid reader file")
+	}
+	b, err := os.ReadFile(exe)
+	trialOK(t, err)
+	sum := sha256.Sum256(b)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), os.Getenv("SIMM_VOLUME_READER_HASH")) {
+		t.Fatal("reader hash mismatch")
+	}
+	// No pairing input is inherited. The helper's standard error is
+	// reserved for framed requests. Its verbose test log goes to stdout.
+	child := exec.CommandContext(ctx, exe, "-test.v", "-test.timeout=13m", "-test.run=^TestLivePointCapture$")
+	child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	child.Dir = os.TempDir()
+	child.Env = append(os.Environ(), "SIMM_POINT_WIRE="+*labStage)
+	input, err := child.StdinPipe()
+	trialOK(t, err)
+	output, err := child.StderrPipe()
+	trialOK(t, err)
+	var log bytes.Buffer
+	child.Stdout = &log
+	trialOK(t, child.Start())
+	waited := false
+	defer func() {
+		input.Close()
+		if !waited {
+			output.Close()
+			_ = child.Wait()
+		}
+		t.Log(log.String())
+	}()
+	pipe := bufio.NewReaderSize(output, lab.PointPacketLimit)
+	var id cr.Stream
+	var last uint64
+	finished := false
+	for i := uint64(1); ; i++ {
+		var req lab.PointRequest
+		err := lab.ReadPointPacket(pipe, &req)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		trialOK(t, err)
+		if finished || req.Number != i || i > 2054 {
+			t.Fatal("invalid capture request sequence")
+		}
+		var post streamTestRequest
+		if i == 1 {
+			seed, _ := liveSeed(t, ctx, dir, "paired.ready")
+			id = seed.Stream
+		}
+		if req.Stream != id || (req.Action == "deliver") != (req.Record != nil) {
+			t.Fatal("wrong live identity or message shape")
+		}
+		post.Stream = id
+		switch {
+		case i == 1 && req.Action == "start":
+			post.Action, post.Generation = "pause", 1
+		case i == 2 && req.Action == "resume":
+			post.Action, post.Generation = "resume", 2
+		case i == 3 && req.Action == "confirm":
+			post.Action = "confirm"
+		case i > 3 && req.Action == "deliver":
+			if req.Record.Stream != id || req.Record.Sequence == 0 || (req.Record.Sequence != last+1 && req.Record.Sequence != last) {
+				t.Fatal("unexpected capture sequence")
+			}
+			if req.Record.Sequence == last {
+				client.client.CloseIdleConnections()
+			}
+			last = req.Record.Sequence
+			post.Action, post.Record = "deliver", *req.Record
+		case i > 4 && req.Action == "finish":
+			post.Action, post.Generation = "pause", 3
+			finished = true
+		default:
+			t.Fatal("unexpected capture action")
+		}
+		proof, err := trialPost(ctx, client, post)
+		if *labStage == "live-retry" && post.Action == "deliver" && post.Record.Sequence == 6 {
+			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, syscall.WSAECONNRESET) {
+				t.Fatalf("expected aborted connection after commit, got %v", err)
+			}
+			client.client.CloseIdleConnections()
+			time.Sleep(2 * time.Second)
+			proof, err = trialPost(ctx, client, post)
+			trialOK(t, err)
+			t.Log("retried record 6 over a fresh connection after two seconds")
+		}
+		trialOK(t, err)
+		trialOK(t, lab.WritePointPacket(input, lab.PointResponse{Number: i, Proof: proof}))
+	}
+	input.Close()
+	result := child.Wait()
+	waited = true
+	trialOK(t, result)
+	if !finished || !strings.Contains(log.String(), "--- PASS: TestLivePointCapture ") || strings.Contains(log.String(), "--- SKIP:") {
+		t.Fatal("live capture did not complete")
+	}
+	t.Logf("source bridge closed at %d", last)
 }

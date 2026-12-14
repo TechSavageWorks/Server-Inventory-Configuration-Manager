@@ -240,6 +240,12 @@ func TestReceivedNTFS(t *testing.T) {
 	read := inputFiles(t, base+"-ntfs-seed")
 	s, err := DecodeNTFSSeal(epoch, read("image.seal", 4096))
 	fail(t, err)
+	records, seed := receivedFrames(t, base, s.Tip)
+	replayImage(t, epoch, s, records, seed)
+}
+
+func receivedFrames(t *testing.T, base string, tip cr.Position) ([]cr.Record, io.Reader) {
+	t.Helper()
 	path := filepath.Join(base+"-target", "target.crq")
 	info, err := os.Lstat(path)
 	fail(t, err)
@@ -249,7 +255,7 @@ func TestReceivedNTFS(t *testing.T) {
 	}
 	f, err := os.Open(path)
 	fail(t, err)
-	defer f.Close()
+	t.Cleanup(func() { f.Close() })
 	page := make([]byte, 4096)
 	_, err = f.ReadAt(page, 0)
 	fail(t, err)
@@ -263,7 +269,7 @@ func TestReceivedNTFS(t *testing.T) {
 	_, err = f.ReadAt(body, start)
 	fail(t, err)
 	decode := func(b []byte) ([]cr.Record, error) {
-		return decodeFrames(s.Tip, page, b, NTFSHistory, true)
+		return decodeFrames(tip, page, b, NTFSHistory, true)
 	}
 	records, err := decode(body)
 	fail(t, err)
@@ -278,8 +284,8 @@ func TestReceivedNTFS(t *testing.T) {
 	if _, err := decode(body[:len(body)-1]); !errors.Is(err, cr.ErrReconcile) {
 		t.Fatal("accepted truncated receiver journal")
 	}
-	t.Logf("target reopened paused at generation 3, rejected four journal changes, chain=%x", s.Tip.Digest)
-	replayImage(t, epoch, s, records, io.NewSectionReader(f, 4096, scratchBytes))
+	t.Logf("target reopened paused at generation 3, rejected four journal changes, chain=%x", tip.Digest)
+	return records, io.NewSectionReader(f, 4096, scratchBytes)
 }
 
 func replayImage(t *testing.T, epoch string, s NTFSSeal, records []cr.Record, seed io.Reader) {
