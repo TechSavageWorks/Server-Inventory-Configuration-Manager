@@ -9091,6 +9091,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               <div class="helper">A round waits, instead of taking its shadow copies, while a volume it reads has less free space than this, and checks again every 5 minutes. Waiting is not a failure.</div>
               <div class="rp-subhead">Cutover</div>
               <div class="svc-field" id="rpServicesField"><label class="vm-field"><span id="rpServicesLabel">Services to stop at cutover</span><input id="rpServices" type="text" autocomplete="off" spellcheck="false" placeholder="Service names, separated by commas"></label></div>
+              <label class="vr-check"><input type="checkbox" id="rpServicesNone">No services need to stop on this source</label>
               <label class="vm-check"><input id="rpShutdown" type="checkbox" checked><span id="rpShutdownLabel">Shut down the source server after the final copy succeeds</span></label>
               <div id="rpShutdownHint" class="vm-note"></div>
               <label class="vm-check"><input id="rpRescanFirst" type="checkbox"> The receiver's disks already hold an older copy of this server (a failback): compare them first and send only what differs</label>
@@ -23478,7 +23479,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   var rpFolderOpen={};
   // Service choices belong to paired sources. Never query this computer as
   // a fallback, or apply one source's service names to a different source.
-  var svcDialogState=null,asServiceMap=Object.create(null);
+  var svcDialogState=null,asServiceMap=Object.create(null),asNoStops=Object.create(null);
   function svcNames(raw){
     return Array.from(new Set(String(raw||'').split(',').map(trimText).filter(Boolean)));
   }
@@ -23499,12 +23500,15 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       return {reviewed:reviewed,text:svcSourceName(r)+' ('+(names.length?names.join(', '):reviewed?'no stops required':'no services selected')+')'};
     });
   }
-  function svcJobSettings(tmpl,rows,choices){
+  function svcJobSettings(tmpl,rows,choices,decisions){
     var map=svcMapFor(rows,choices);
     tmpl.stopServices=rows.length===1?map[svcSourceID(rows[0])]:[];
     if(rows.length>1){tmpl.servicesByAgent=map;}
+    rows.forEach(function(r){var id=svcSourceID(r);if(id&&decisions&&decisions[id]&&!map[id].length){
+      tmpl.noStopsByAgent=tmpl.noStopsByAgent||Object.create(null);tmpl.noStopsByAgent[id]=true;
+    }});
   }
-  function svcField(id,rows,choices){
+  function svcField(id,rows,choices,decisions){
     var input=byId(id),field=input.closest('.svc-field'),label=byId(id+'Label');
     field.querySelectorAll('select,button').forEach(function(n){n.remove();});
     var button=el('button','secondary-button svc-open','Select services...'),source=rows[0];
@@ -23515,14 +23519,22 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       select.addEventListener('change',function(){source=rows[select.selectedIndex];showSource();});
       field.insertBefore(select,field.firstChild);
     }
+    var none=byId(id+'None');
+    function syncNone(){
+      if(!none||!source){return;}
+      var key=svcSourceID(source);none.disabled=!key||!!svcNames(input.value).length;
+      if(none.disabled){delete decisions[key];}
+      none.checked=!none.disabled&&!!decisions[key];
+    }
+    if(none){none.onchange=function(){if(source){decisions[svcSourceID(source)]=none.checked;}if(id==='rpServices'){rpJobChecks();}};}
     function showSource(){
       var name=source?svcSourceName(source):'source server';
       label.textContent='Services to stop on '+name+' at cutover';
       input.value=source?choices[svcSourceID(source)]||'':'';
       input.disabled=button.disabled=!source||!svcSourceID(source);
-      button.title='Read services from '+name;
+      button.title='Read services from '+name;syncNone();
     }
-    input.oninput=function(){if(source){choices[svcSourceID(source)]=input.value;}};
+    input.oninput=function(){if(source){choices[svcSourceID(source)]=input.value;}syncNone();};
     button.addEventListener('click',function(){if(source){svcOpen(source,input,button);}});
     field.appendChild(button);showSource();
   }
@@ -23742,7 +23754,8 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     byId('rpRpo').value=String(spec.rpoMinutes||15);byId('rpCompress').checked=spec.compress!==false;byId('rpCompressLevel').value=spec.compressLevel||'';compressLevelSync();
     var t=spec.throttle||{};byId('rpLimit').value=String(t.limitMbps||0);byId('rpBusinessLimit').value=String(t.businessMbps||0);byId('rpBusinessStart').value=String(t.businessStart||0);byId('rpBusinessEnd').value=String(t.businessEnd||0);
     var choices=Object.create(null);choices[agentId]=vmArr(spec.stopServices).join(', ');
-    svcField('rpServices',[{agent:agentId,name:svcSourceName(a)}],choices);
+    var noStops=Object.create(null);noStops[agentId]=spec.noStopFor===agentId;
+    svcField('rpServices',[{agent:agentId,name:svcSourceName(a)}],choices,noStops);
     byId('rpShutdownLabel').textContent=svcShutdownLabel([a]);
     rpEditorLinux=/linux/i.test(String((a.live||{}).platform||'')+' '+String(a.platform||'')+' '+String(a.os||''));
     byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;byId('rpFixed').value=spec.fixedDisks?'fixed':'';
@@ -24173,7 +24186,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(byId('rpLive').checked){add('warn','Snapshot fallback','A live read can produce an inconsistent copy if a snapshot fails.','rpLive');}
     if(!byId('rpShutdown').checked){add('warn','Server identity','Isolate the old server before reusing its name or IP address.','rpShutdown');}
     var services=trimText(byId('rpServices').value);
-    add(services?'pass':'unknown','Services at cutover',services?'Stop before the final copy: '+services:'No services selected. Check whether applications must stop for the final copy.','rpServices');
+    add(services||byId('rpServicesNone').checked?'pass':'unknown','Services at cutover',services?'Stop before the final copy: '+services:byId('rpServicesNone').checked?'Reviewed. No stops required on this source.':'No services selected. Check whether applications must stop for the final copy.','rpServices');
     var interval=Number(byId('rpInterval').value),rpo=Number(byId('rpRpo').value);
     if(!(rpo>=1&&rpo<=10080&&Number.isInteger(rpo))){add('error','Recovery point alert','Set an alert threshold of 1 to 10080 minutes.','rpRpo');}
     else if(interval>rpo&&disks.some(function(d){return d.selected&&!['files','sysfiles'].includes(d.mode)&&!(d.mode==='auto'&&pl&&pl.systemMethod==='files');})){
@@ -24252,6 +24265,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         stopServices:svcNames(byId('rpServices').value),shutdownAfterCutover:byId('rpShutdown').checked,fullReadAtCutover:byId('rpFullRead').checked,rescanFirst:byId('rpRescanFirst').checked,allowLive:byId('rpLive').checked,
         space:{reservePercent:rpNumber('rpSpacePct',0,50,'Keep 0 to 50% of each volume free.'),reserveGB:rpNumber('rpSpaceGB',0,100000,'Keep 0 to 100000 GB of each volume free.')}};
       if(byId('rpFixed').value==='fixed'){spec.fixedDisks=true;} // sent only when chosen; dynamic is the default
+      if(!spec.stopServices.length&&byId('rpServicesNone').checked){spec.noStopFor=rpEditing.agent;}
       rpFanSpec(spec);
     }catch(e){vmSetStatus('rpJobStatus',e.message,true);return;}
     var useLocal=byId('rpTargetLocal').checked,tid=!useLocal?rpEditorTargetId():'',body={agent:rpEditing.agent,action:'save',spec:spec};
@@ -26342,8 +26356,78 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       runs.forEach(function(r){vrPut(past,'strong','',vrAppName(r.check));vrAppResult(past,r,r.revision!==v.data.readiness.revision||r.phase==='moved'&&r.cutover!==v.data.cutover);});
     }
   }
+  function vrServices(v,box){
+    var d=v.data,journal=d.verification,plan=journal.servicePlan,after=d.phase==='moved';
+    var runs=vmArr(journal.serviceRuns).slice().reverse(),latest=runs[0],running=latest&&latest.state==='running'&&latest.cutover===d.cutover;
+    vrSummary(v,box,'services');
+    if(!d.live||!vmArr(d.stops).length){
+      var intro=vrPut(box,'section','vr-panel');
+      vrPut(intro,'h3','','Destination startup');
+      vrNote(intro,d.live?'Choose the services to stop in Change before saving a startup plan. If none need to stop, record that decision in Change.':'Destination startup is available on a live Windows file job. The service selection on a disk job applies to the source.');
+    }
+    if(plan){
+      var panel=vrPut(box,'section','vr-panel'),line=vrPut(panel,'div','vr-line');
+      vrPut(line,'h3','',plan.mode==='start'?'Start and verify':'Verify only');
+      vrStatus(line,d.serviceCurrent?'pending':'stale',d.serviceCurrent?'Saved plan':'Review again');
+      vrNote(panel,'Reviewed '+rpWhen(plan.saved)+' · Up to '+plan.timeout+' seconds per service');
+      var order=vrPut(panel,'ol','vr-guide');
+      vmArr(plan.names).forEach(function(name){vrPut(order,'li','',name);});
+      if(vmArr(plan.skipped).length){vrNote(panel,'Already stopped on the source · '+plan.skipped.join(', ')+'. These services will be left alone.');}
+      if(!after){vrNote(panel,'SIMM checks the actual stop list after the move. A changed dependency order requires review.');}
+    }
+    if(d.live&&vmArr(d.stops).length&&!after){
+      var config=vrPut(box,'section','vr-panel');
+      vrPut(config,'h3','',plan?'Change the plan':'Plan destination startup');
+      vrNote(config,'The source stops '+d.stops.join(', ')+'. SIMM reads its active dependents and reverses the stop order for the moved server.');
+      var grid=vrPut(config,'div','vr-fields');
+      var mode=vrField(grid,'After the move',plan?plan.mode:'verify',[['verify','Verify only'],['start','Start and verify']]);
+      var seconds=vrField(grid,'Timeout per service (seconds)',String(plan?plan.timeout:60));
+      seconds.type='number';seconds.min='5';seconds.max='180';seconds.step='1';
+      vrNote(config,'Saving a plan does not start services. After cutover, confirm the moved server and run the plan here. A rehearsal never starts destination services.');
+      var controls=vrPut(config,'div','vr-actions');
+      if(plan){vrBtn(controls,'Remove plan',function(){vrSend(v,{action:'service-plan',mode:'remove'},'Destination plan removed.');});}
+      vrBtn(controls,'Read dependencies and save',function(){
+        if(!seconds.checkValidity()||!seconds.value){seconds.focus();vrMessage('Choose a timeout of 5 to 180 seconds.',true);return;}
+        vrSend(v,{action:'service-plan',mode:mode.value,timeout:Number(seconds.value)},'Service order saved. Check the list before cutover.');
+      },true);
+    }
+    if(after&&plan&&!running){
+      if(d.serviceProblem||!d.serviceReview||!d.computer){
+        vrHero(box,'Check destination ownership',d.serviceProblem||'Refresh to verify the moved server and its stop list.','warn');
+      }else{
+        var confirm=vrPut(box,'section','vr-panel');
+        vrPut(confirm,'h3','','Run on '+d.computer);
+        vrNote(confirm,'Moved server · Cut over '+rpWhen(d.cutover)+'. '+(plan.mode==='start'?'This can start the listed services. Windows verifies each one before proceeding.':'This reads service status only.'));
+        var check=vrCheck(confirm,'I confirmed the original server is isolated and this is the active replacement.');
+        var host=vrField(confirm,'Type '+d.computer+' to confirm','',null,'Computer name');
+        var run=vrBtn(vrPut(confirm,'div','vr-actions'),plan.mode==='start'?'Start and verify services':'Verify services',function(){
+          vrSend(v,{action:'run-services',confirmed:check.checked,computer:host.value,review:d.serviceReview},'Request recorded. Waiting for the moved server.');
+        },true);
+        function ready(){run.disabled=!check.checked||trimText(host.value).toLowerCase()!==d.computer.toLowerCase();}
+        host.addEventListener('input',ready);check.addEventListener('change',ready);ready();
+      }
+    }
+    runs.forEach(function(item){
+      var card=vrPut(box,'section','vr-panel'),head=vrPut(card,'div','vr-line');
+      vrPut(head,'h3','',(item.plan.mode==='start'?'Startup':'Verification')+' · '+rpWhen(item.started));
+      if(item.state==='running'){vrStatus(head,'pending','In progress');}
+      else if(item.state==='interrupted'){vrStatus(head,'warn','Interrupted');}
+      else{vrStatus(head,item.state);}
+      vmArr(item.outcomes).forEach(function(o){
+        var row=vrPut(card,'div','vr-entry'),name=vrPut(row,'div','vr-line');
+        vrStatus(name,o.status);vrPut(name,'strong','',o.name);vrNote(name,rpWhen(o.at));
+        vrNote(row,o.detail);
+      });
+      if(item.state==='interrupted'){vrNote(card,'Check the current state before requesting another run. No start was replayed.');}
+    });
+    if(running){
+      vrMessage('Checking service status…');clearTimeout(v.timer);
+      v.timer=setTimeout(function(){if(vrView===v&&v.tab==='services'&&!v.busy){vrSend(v,{action:'get'});}},3000);
+    }
+  }
   function vrDraw(v){
-    var nav=byId('vrNav'),box=byId('vrBody'),tabs=[['tests','Test failover',vrTests],['apps','Applications',vrApps]];
+    clearTimeout(v.timer);
+    var nav=byId('vrNav'),box=byId('vrBody'),tabs=[['tests','Test failover',vrTests],['apps','Applications',vrApps],['services','Services',vrServices]];
     box.textContent='';nav.textContent='';
     tabs.forEach(function(t){
       var b=vrBtn(nav,t[1],function(){if(v.tab===t[0]||v.busy){return;}v.tab=t[0];vrDraw(v);byId('vrNav').querySelector('[aria-pressed="true"]').focus();vrMessage('');});
@@ -26356,7 +26440,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(!sel||!sel.agent||!sel.id){return;}
     var v=vrView={agent:sel.agent,id:sel.id,tab:tab||'tests',trigger:trigger},d=byId('vrDialog'),j=rpJob(v.agent,v.id);
     byId('vrBody').textContent='';byId('vrNav').textContent='';byId('vrJob').textContent=j&&j.spec?j.spec.name:'Saved migration';
-    actShow(d,true,function(){if(!d.open&&v===vrView){vrView=null;if(v.trigger&&v.trigger.isConnected){v.trigger.focus();}}});
+    actShow(d,true,function(){if(!d.open&&v===vrView){clearTimeout(v.timer);vrView=null;if(v.trigger&&v.trigger.isConnected){v.trigger.focus();}}});
     vrSend(v,{action:'get'});
   }
   byId('vrClose').addEventListener('click',function(){actShow(byId('vrDialog'),false);});
@@ -31348,7 +31432,12 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(action==='cutover'){cfmClear(byId('asCutConfirm'));}
     if(action==='createjob'){
       asServiceMap=Object.create(null);
-      svcField('asJobServices',list,asServiceMap);byId('asJobShutdownLabel').textContent=svcShutdownLabel(list);
+      asNoStops=Object.create(null);
+      if(!byId('asJobServicesNone')){
+        var f=byId('asJobServices').closest('.svc-field'),line=el('label','vr-check'),cb=el('input');
+        cb.type='checkbox';cb.id='asJobServicesNone';line.append(cb,document.createTextNode('No services need to stop on this source'));f.insertAdjacentElement('afterend',line);
+      }
+      svcField('asJobServices',list,asServiceMap,asNoStops);byId('asJobShutdownLabel').textContent=svcShutdownLabel(list);
       var l=asState&&asState.local;asJobSetTarget(l&&l.hyperV?'local':'remote');}
     if(action==='test'||action==='endtest'){
       cfmClear(byId('asTestConfirm'));var test=action==='test';
@@ -32245,7 +32334,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     catch(err){vmSetStatus('asStatus',err.message,true);return;}
     if(byId('asJobTargetLocal').checked){tmpl.local=true;tmpl.folder=trimText(byId('asJobFolder').value);tmpl.receiver={address:'',thumbprint:'',code:''};}
     else if(tmpl.receiver.code.replace(/[\s-]/g,'').length!==20){vmSetStatus('asStatus','Type the 20-character pairing code the receiver shows.',true);return;}
-    svcJobSettings(tmpl,asApplies('createjob'),asServiceMap);
+    svcJobSettings(tmpl,asApplies('createjob'),asServiceMap,asNoStops);
     asRun('createjob',{template:tmpl});byId('asJobCode').value='';
   });
   byId('asWaveRun').addEventListener('click',function(){asRun('wave',{wave:Number(trimText(byId('asWaveNumber').value))});});
@@ -35033,7 +35122,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var tmpl={local:local,folder:local?(l.running?'':trimText(s.folder)):'',receiver:local?{address:'',thumbprint:'',code:''}:{address:trimText(s.receiver.address),thumbprint:vmThumbHex(s.receiver.thumbprint),code:trimText(s.receiver.code)},intervalMinutes:s.interval,rpoMinutes:Number(s.rpo),compress:s.compress,compressLevel:s.compress?(s.level||''):'',
       throttle:{limitMbps:Number(s.limit)||0,businessMbps:Number(s.biz)||0,businessStart:s.bizStart,businessEnd:s.bizEnd},
       shutdownAfterCutover:s.shutdown,fullReadAtCutover:s.fullRead,allowLive:s.live};
-    svcJobSettings(tmpl,picked,s.serviceMap);
+    svcJobSettings(tmpl,picked,s.serviceMap,s.noStops);
     nw.busy=true;nw.error='';renderNwNav();
     var finish=function(jobErr){
       if(jobErr){nw.busy=false;nw.error=jobErr;renderNw();return;}
@@ -35069,6 +35158,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var spec={name:picked[0].name,disks:plan.rows,receiver:{address:trimText(s.receiver.address),alternates:vmArr(s.recvAlt),thumbprint:vmThumbHex(s.receiver.thumbprint),code:trimText(s.receiver.code)},
       intervalMinutes:s.interval,rpoMinutes:Number(s.rpo),compress:s.compress,compressLevel:s.compress?(s.level||''):'',
       throttle:tmpl.throttle,stopServices:tmpl.stopServices,shutdownAfterCutover:s.shutdown,fullReadAtCutover:s.fullRead,allowLive:s.live,space:{reservePercent:10,reserveGB:20}};
+    if(tmpl.noStopsByAgent&&tmpl.noStopsByAgent[picked[0].agent]){spec.noStopFor=picked[0].agent;}
     request('POST','/api/repl/job',{agent:picked[0].agent,action:'save',spec:spec},function(err,data){if(!err&&data&&data.notKept){notice(data.notKept,true);}finish(err);});
   }
   // Status: the servers this flow started, with the console's own actions.

@@ -172,6 +172,7 @@ type replJobSpec struct {
 	// RPOMinutes raises an alert when the recovery point is older.
 	RPOMinutes int `json:"rpoMinutes"`
 	// Cutover settings.
+	NoStopFor            string   `json:"noStopFor,omitempty"` // Explicit decision for one console source ID. Empty on legacy jobs.
 	StopServices         []string `json:"stopServices,omitempty"`
 	ShutdownAfterCutover bool     `json:"shutdownAfterCutover"`
 	// FullReadAtCutover reads every used block in the final round instead
@@ -340,13 +341,16 @@ type replRoundRecord struct {
 }
 
 type replJobStatus struct {
-	Native            *nativePlan `json:"native,omitempty"`
-	Rehearsing        bool        `json:"rehearsing,omitempty"`
-	RestoringServices bool        `json:"restoringServices,omitempty"`
-	RehearsedAt       time.Time   `json:"rehearsedAt,omitempty"`
-	State             string      `json:"state"`
-	Message           string      `json:"message"`
-	Rounds            int         `json:"rounds"`
+	StopReceipt       *vrStopReceipt `json:"stopReceipt,omitempty"`
+	Startup           *vrStartupRun  `json:"startup,omitempty"`
+	LeavingMoved      bool           `json:"leavingMoved,omitempty"`
+	Native            *nativePlan    `json:"native,omitempty"`
+	Rehearsing        bool           `json:"rehearsing,omitempty"`
+	RestoringServices bool           `json:"restoringServices,omitempty"`
+	RehearsedAt       time.Time      `json:"rehearsedAt,omitempty"`
+	State             string         `json:"state"`
+	Message           string         `json:"message"`
+	Rounds            int            `json:"rounds"`
 	// RecoveryPoint is the snapshot time of the last finished round.
 	RecoveryPoint time.Time `json:"recoveryPoint"`
 	// InitialCopyAt is when the first full copy finished: from then on the
@@ -722,6 +726,19 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		a.moved = moved
 		for _, item := range saved.Jobs {
 			job := &replJob{spec: item.Spec, status: item.Status, recovery: item.Recovery, throttle: newVMThrottle(item.Spec.Throttle)}
+			if moved[item.Spec.ID] {
+				// Capture only the durable stop record of this completed live cutover,
+				// never a rehearsal, an inferred selection or a pending rollback.
+				if job.status.StopReceipt == nil && !job.status.Rehearsing && job.recovery != nil && !job.recovery.RestartPending &&
+					(job.status.State == replStateCutDone && !rdyZero(job.status.CutoverAt) || job.status.State == replStateCutover && job.status.CutoverAttempt > 0) {
+					job.status.StopReceipt = &vrStopReceipt{Mark: movedAt, Names: append([]string(nil), job.recovery.Names...)}
+				}
+				job.recovery = nil
+				if run := job.status.Startup; run != nil && run.State == "running" {
+					run.State = "interrupted"
+					run.Ended = a.now().UTC()
+				}
+			}
 			if moved[item.Spec.ID] && job.status.State != replStateCutDone {
 				// This agent runs in the moved server: the live target
 				// cutover copied it in the middle of its cutover and marked
@@ -977,6 +994,12 @@ func validateReplSpec(spec *replJobSpec, existing *replJobSpec) error {
 	}
 	if err := spec.Throttle.Validate(); err != nil {
 		return err
+	}
+	if len(spec.StopServices) > 0 {
+		spec.NoStopFor = ""
+	}
+	if spec.NoStopFor != "" && !vrValidText(spec.NoStopFor, 1, 128) {
+		return errors.New("the service decision does not identify a valid source")
 	}
 	return checkCutoverServices(spec.StopServices)
 }
@@ -1526,6 +1549,7 @@ func (a *replAgent) actionForAttempt(id, action, attempt string, finished time.T
 		if err != nil {
 			return err
 		}
+		job.status.LeavingMoved = true
 		job.status.Message = "Switching back: this computer restarts into its own Windows. The moved server's copy is kept."
 		a.logLocked(job, "Rolling the move back: this computer restarts into its own Windows.")
 	case "recover-final-pass":
@@ -2508,6 +2532,15 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		}
 		a.mu.Lock()
 		job.status.CutoverAttempt = attempt
+		// The live disk-plus-files path copies Windows during this round.
+		// Persist completion of the entire stop order before its snapshot.
+		if attempt == 1 && job.liveAttempt != "" && job.recovery != nil && len(job.recovery.Names) > 0 && len(spec.Disks) > 0 {
+			if err := a.saveLocked(); err != nil {
+				a.mu.Unlock()
+				fail("the source service list could not be saved before the final copy: " + err.Error())
+				return
+			}
+		}
 		job.status.Message = "Cutting over: sending the last changes and verifying every disk."
 		if attempt > 1 {
 			job.status.Message += fmt.Sprintf(" Attempt %d of %d.", attempt, replCutoverAttempts)

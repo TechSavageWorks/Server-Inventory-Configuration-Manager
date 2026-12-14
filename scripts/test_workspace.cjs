@@ -11380,6 +11380,52 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Job verification reviews dependency order and requires a confirmed moved server',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const now=new Date().toISOString(),verification={serviceRuns:[],sequence:0};
+  const checks=[{id:'services',title:'Service plan',status:'pass',detail:'Stops WebSvc and MailSvc.'}];
+  let moved=false;
+  await p.route('**/api/repl/readiness',async r=>{
+    const q=r.request().postDataJSON().verification;calls.push(q);
+    if(q.action==='service-plan'){
+      assert(!moved);assert.equal(q.mode,'start');assert.equal(q.timeout,45);
+      verification.servicePlan={mode:'start',saved:now,timeout:45,names:['WebSvc','DependentSvc'],skipped:['MailSvc']};verification.sequence++;
+    }
+    if(q.action==='run-services'){
+      assert(moved&&q.confirmed);assert.equal(q.review,'jobA-1');assert.equal(q.computer,'OAK');
+      verification.serviceRuns.push({state:'pass',plan:verification.servicePlan,started:now,cutover:now,outcomes:[{name:'WebSvc',status:'pass',at:now,detail:'Running verified.'}]});
+      verification.sequence++;
+    }
+    await r.fulfill({json:{ok:true,verification,serviceCurrent:true,serviceReview:moved?'jobA-1':'',computer:'OAK',cutover:now,phase:moved?'moved':'source',live:true,stops:['WebSvc','MailSvc'],readiness:{decision:moved?'done':'review',revision:'A',evaluated:now,checks}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpVerify');await p.locator('#vrNav').getByText('Services',{exact:true}).click();
+  const box=p.locator('#vrBody'),btn=name=>box.getByRole('button',{name,exact:true});
+  await box.getByLabel('After the move').selectOption('start');await box.getByLabel('Timeout per service').fill('45');
+  await btn('Read dependencies and save').click();
+  await box.getByText('DependentSvc',{exact:true}).waitFor();
+  assert.deepEqual(await box.locator('ol li').allTextContents(),['WebSvc','DependentSvc']);
+  assert.match(await box.textContent(),/Already stopped on the source · MailSvc/);
+  assert.equal(await btn('Start and verify services').count(),0);
+  moved=true;await p.locator('#vrRefresh').click();
+  const start=btn('Start and verify services');await start.waitFor();
+  assert(await start.isDisabled());await box.getByRole('checkbox').check();
+  await box.getByLabel('Type OAK to confirm').fill('OTHER');assert(await start.isDisabled());
+  await box.getByLabel('Type OAK to confirm').fill('OAK');assert(await start.isEnabled());
+  if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/service.png'});}
+  await start.click();await box.getByText('Running verified.').waitFor();
+  assert.equal(calls.filter(q=>q.action==='run-services').length,1);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};

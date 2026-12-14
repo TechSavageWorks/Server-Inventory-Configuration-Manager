@@ -37,6 +37,10 @@ func (a *application) vrHyperV(f replFailover, job, thumb string) *replTargetTes
 }
 
 type vrRequest struct {
+	Mode      string  `json:"mode"`
+	Timeout   int     `json:"timeout"`
+	Computer  string  `json:"computer"`
+	Review    string  `json:"review"`
 	Apps      []vrApp `json:"apps"`
 	Index     int     `json:"index"`
 	Phase     string  `json:"phase"`
@@ -65,6 +69,8 @@ func (a *application) vrHandle(w http.ResponseWriter, r *http.Request, console *
 	var err error
 	switch q.Action {
 	case "", "get":
+	case "service-plan", "run-services":
+		err = a.vrServiceAction(r.Context(), client, in, q)
 	case "plan":
 		err = store.vrChange(agent, job, &q.Sequence, func(v *vrRecord) error { return v.saveApps(q.Apps, q.RTO) })
 	case "run", "observe":
@@ -82,6 +88,7 @@ func (a *application) vrHandle(w http.ResponseWriter, r *http.Request, console *
 	}
 	now := time.Now().UTC()
 	in = a.rdyInputFor(agent, in.View, true, now, now)
+	a.vrImportStartup(&in)
 	if in.VerificationError {
 		a.replFail(w, http.StatusInternalServerError, "Verification could not be read back.")
 		return
@@ -91,5 +98,6 @@ func (a *application) vrHandle(w http.ResponseWriter, r *http.Request, console *
 	for _, t := range in.Verification.Tests {
 		current[t.ID] = vrSameCopy(t, in, res.Revision)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "readiness": res, "verification": in.Verification, "currentTests": current, "live": in.View.Spec.FilesOnly, "phase": vrAppPhase(in), "cutover": in.View.Status.CutoverAt})
+	review, computer, why := vrServiceReview(r.Context(), client, in)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "readiness": res, "serviceReview": review, "computer": computer, "serviceProblem": why, "stops": in.View.Spec.StopServices, "serviceCurrent": in.Verification.ServicePlan != nil && in.Verification.ServicePlan.Scope == vrStartupScope(in.View.Spec), "verification": in.Verification, "currentTests": current, "live": vrLiveJob(in), "phase": vrAppPhase(in), "cutover": in.View.Status.CutoverAt})
 }

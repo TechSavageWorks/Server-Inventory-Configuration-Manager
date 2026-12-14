@@ -365,6 +365,17 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, map[string]string{"id": body.Plan.ID})
+	case "verify-moved-services":
+		var body vrStartRequest
+		if !decode(&body) {
+			return
+		}
+		run, err := s.agent.runDestination(body)
+		if err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, run)
 	case "rehearse-services":
 		var body replRehearsal
 		if !decode(&body) {

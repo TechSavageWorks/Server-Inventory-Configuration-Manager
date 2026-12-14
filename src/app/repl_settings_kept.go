@@ -25,6 +25,7 @@ func replSettingsNotKept(sent, kept replJobSpec) []string {
 	add(sent.Compress && !kept.Compress, "compression")
 	add(sent.CompressLevel != "" && kept.CompressLevel == "", "the compression level")
 	add(sent.AllowLive && !kept.AllowLive, "copying while the server runs")
+	add(sent.NoStopFor != "" && sent.NoStopFor != kept.NoStopFor, "the decision that no services need to stop")
 	add(len(sent.StopServices) > 0 && len(kept.StopServices) < len(sent.StopServices), "the services to stop at cutover")
 	add(sent.ShutdownAfterCutover && !kept.ShutdownAfterCutover, "shutting the server down after cutover")
 	add(sent.FullReadAtCutover && !kept.FullReadAtCutover, "reading every used block at cutover")

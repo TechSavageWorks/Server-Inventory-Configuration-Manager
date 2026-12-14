@@ -1286,6 +1286,7 @@ type asJobTemplate struct {
 	CompressLevel        string              `json:"compressLevel,omitempty"`
 	AllowLive            bool                `json:"allowLive"`
 	StopServices         []string            `json:"stopServices"`
+	NoStopsByAgent       map[string]bool     `json:"noStopsByAgent,omitempty"`
 	ServicesByAgent      map[string][]string `json:"servicesByAgent,omitempty"`
 	ShutdownAfterCutover bool                `json:"shutdownAfterCutover"`
 	FullReadAtCutover    bool                `json:"fullReadAtCutover"`
@@ -1667,7 +1668,15 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 						}
 					}
 					if err == nil {
-						if _, err = c.SaveJob(callCtx, spec); err == nil {
+						if tmpl.NoStopsByAgent[row.Agent] && len(spec.StopServices) == 0 {
+							spec.NoStopFor = row.Agent
+						}
+						var kept replJobView
+						if kept, err = c.SaveJob(callCtx, spec); err == nil {
+							if spec.NoStopFor != "" && kept.Spec.NoStopFor != spec.NoStopFor {
+								text = replNotKeptText([]string{"the decision that no services need to stop"}, "")
+								break
+							}
 							text = fmt.Sprintf("Job saved: %s to the receiver. The first round starts within a few seconds.", vmPlural(len(spec.Disks), "disk", "disks"))
 						}
 					}

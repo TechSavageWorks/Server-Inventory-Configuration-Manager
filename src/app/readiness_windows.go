@@ -31,10 +31,12 @@ func (a *application) rdyInputFor(agent string, view replJobView, reachable bool
 	if plan := a.vsPlanCopy(); volSyncPlanMatchesJob(plan, agent, view.Spec.ID) {
 		in.Plan = plan
 	}
-	if view.Spec.FilesOnly {
-		if targets := a.replTargets(); targets != nil {
-			rc := view.Spec.Receiver
-			if row, found := targets.FindByReceiver(rc.Address, rc.Thumbprint); found {
+	if targets := a.replTargets(); targets != nil {
+		rc := view.Spec.Receiver
+		if row, found := targets.FindByReceiver(rc.Address, rc.Thumbprint); found {
+			// A live job can use the block path for Windows and file passes
+			// for data. Do not attach an unrelated file plan to a disk-only job.
+			if view.Spec.FilesOnly || row.Live.Info != nil && row.Live.Info.VolSyncPlan != nil && row.Live.Info.VolSyncPlan.Agent == agent && row.Live.Info.VolSyncPlan.Job == view.Spec.ID {
 				in.useTarget(row)
 			}
 		}
@@ -81,7 +83,11 @@ func (a *application) rdyForRows(rows []replAgentRow) map[string]rdyResult {
 	now := time.Now().UTC()
 	for _, row := range rows {
 		for _, job := range row.Live.Jobs {
-			out[row.ID+"/"+job.Spec.ID] = rdyEvaluate(a.rdyInputFor(row.ID, job, row.Live.Reachable, row.Live.Checked, now))
+			in := a.rdyInputFor(row.ID, job, row.Live.Reachable, row.Live.Checked, now)
+			if job.Status.Startup != nil && row.Live.Reachable {
+				a.vrImportStartup(&in)
+			}
+			out[row.ID+"/"+job.Spec.ID] = rdyEvaluate(in)
 		}
 	}
 	return out

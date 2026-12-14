@@ -205,7 +205,7 @@ func vrAppCheck(in rdyInput, revision string) rdyCheck {
 
 func vrAppRole(in rdyInput, h replAgentHello, phase string) error {
 	st := in.View.Status
-	if strings.TrimSpace(h.Computer) == "" || st.Rehearsing || st.RestoringServices || st.State == replStateCutover || st.Native != nil {
+	if strings.TrimSpace(h.Computer) == "" || st.Rehearsing || st.RestoringServices || st.LeavingMoved || st.State == replStateCutover || st.Native != nil {
 		return errors.New("wait for the current operation to finish and verify the paired computer")
 	}
 	if phase == "rehearsal" && st.State != replStateCutDone && len(h.MovedFor) == 0 {
@@ -216,7 +216,7 @@ func vrAppRole(in rdyInput, h replAgentHello, phase string) error {
 	}
 	if phase == "moved" && st.State == replStateCutDone && !rdyZero(st.CutoverAt) && !st.CutoverAt.After(in.Now) {
 		for _, id := range h.MovedFor {
-			if id == in.View.Spec.ID && in.View.Spec.FilesOnly {
+			if id == in.View.Spec.ID {
 				return nil
 			}
 		}

@@ -1219,6 +1219,10 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			a.replFail(response, http.StatusBadRequest, "The job is missing.")
 			return
 		}
+		if input.Spec.NoStopFor != "" && (input.Spec.NoStopFor != input.Agent || len(input.Spec.StopServices) > 0) {
+			a.replFail(response, http.StatusBadRequest, "Review which services to stop on this source.")
+			return
+		}
 		if err := checkCutoverServices(input.Spec.StopServices); err != nil {
 			a.replFail(response, http.StatusBadRequest, err.Error())
 			return

@@ -218,6 +218,9 @@ func rdyRevision(in rdyInput) string {
 	if v := in.Verification; v.AppEpoch != 0 || len(v.Apps) > 0 || v.RTO > 0 {
 		fp.Additional = append(fp.Additional, "apps:"+vrHash([]any{v.Apps, v.AppEpoch, v.RTO}))
 	}
+	if p := in.Verification.ServicePlan; p != nil {
+		fp.Additional = append(fp.Additional, "destination:"+vrHash(p))
+	}
 	sort.Strings(fp.Additional)
 	for _, d := range spec.Disks {
 		fp.Disks = append(fp.Disks, disk{d.Source, d.Target, d.Serial, d.Size})
@@ -227,6 +230,9 @@ func rdyRevision(in rdyInput) string {
 		fp.Stop = append(fp.Stop, strings.ToLower(s))
 	}
 	sort.Strings(fp.Stop)
+	if spec.NoStopFor != "" && len(fp.Stop) == 0 {
+		fp.Additional = append(fp.Additional, "no-stops:"+spec.NoStopFor)
+	}
 	if p := in.Plan; p != nil {
 		for _, pr := range p.Pairs {
 			fp.Pairs = append(fp.Pairs, pair{strings.ToUpper(pr.Letter), strings.ToLower(pr.Dest), p.SystemMethod})
@@ -463,8 +469,17 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	c = rdyCheck{ID: "services", Title: "Service plan", Source: "The saved job", ObservedAt: observed}
 	if names := replServiceNames(spec.StopServices); len(names) > 0 {
 		c.Status, c.Detail = rdyPass, "Stops "+strings.Join(names, ", ")+" before the final copy."
+	} else if spec.NoStopFor != "" && spec.NoStopFor == in.Agent {
+		c.Status, c.Detail = rdyPass, "Reviewed for this source. No services need to stop."
 	} else {
-		c.Status, c.Detail, c.Fix = rdyUnknown, "No services are chosen to stop. A saved empty list does not show that someone decided nothing needs stopping.", "Choose the services to stop, or record an exception saying none need stopping."
+		c.Status, c.Detail, c.Fix = rdyUnknown, "No stop decision is recorded for this source.", "Open Change to choose services or confirm that none need to stop."
+	}
+	if p := in.Verification.ServicePlan; p != nil {
+		if p.Scope != vrStartupScope(spec) {
+			c.Status, c.Detail, c.Fix = rdyStale, "The reviewed destination startup plan belongs to different job settings.", "Review Services in Verification for the current job."
+		} else {
+			c.Detail += " Destination " + map[string]string{"verify": "checks only", "start": "startup and checks"}[p.Mode] + " · " + rdyItoa(len(p.Names)) + " affected, " + rdyItoa(len(p.Skipped)) + " already stopped."
+		}
 	}
 	add(c)
 
