@@ -42,6 +42,19 @@ The [paired check](../internal/continuousrepl/frozen_pair.go) compares the two d
 
 Before detaching a pair, stop both readers, verify both recorded identities and remove only those device bindings. Restart the guest before removing the stopped service and guest trust entry. Check that test signing is off and no verifier setting, driver service, guest listener or shadow-copy association remains. Shut down the guest, restore the original attachment and firmware configuration, compare the original disk hashes and retire only verified disposable files.
 
+### Checking larger groups of journals
+
+The [ordinary engine](../internal/continuousrepl/frozen_group.go) can inspect an ordered group of two or more synthetic volumes. The driver fixture still binds at most two volume stacks on disposable virtual disks. Do not infer wider kernel or VSS coverage from a software group.
+
+- The cooperative writer supplies the entire ordered list of expected members while frozen. Give `NewFrozenGroup` an independently measured position and image digest for each member. Use distinct volume IDs and one job, epoch and nonzero Pause generation. Keep the writer frozen until the last confirmation check. The group copies its membership. It cannot discover a missing volume if the writer supplied an incomplete list at the outset.
+- With both sides local, call `Inspect` with every source and target in that exact order. Across guests, use the same witness to call `CheckSources` before and after `InspectTargets`. Check both the bytes and an independent application invariant. A receiver receipt alone cannot prove the sender confirmed delivery.
+- For four open journals, the order of checks is 1, 2, 3, 4, 3, 2, 1. A resumed generation, new write, missing confirmation or handle closed during validation invalidates the observation. The application callback runs without locks. It must finish using the images before returning. The final checks reject changed image contents or replacement of a nonempty view.
+- Synthetic reconstruction retains the previous pair's maximum memory budget of 8 MiB per image and 16 MiB combined. Larger receipts can be checked separately without materializing an image. The 224 MiB partitions still use the separate full replay and locked reread procedure. The existing [two-member interface](../internal/continuousrepl/frozen_pair.go) uses the same group checks and keeps its fixed order and callback.
+
+Run [the ordinary membership tests](../internal/continuousrepl/frozen_group_test.go) without either lab tag. Exercise two, three, four and eight independent journals. Close and reopen before repeating the inspection. Drop the last acknowledgment of each member in a four-volume run in turn. Require exact retry and a fresh common generation. Check that overlapping inspectors all reject an intervening source write or receiver Resume. These tests use temporary ordinary files. They do not load a filter, start a network listener or grant a recovery point.
+
+In `TestFrozenGroupRestart/mixed_histories`, build two four-member histories with different earlier transactions. Both end with the same stream identities, cursors, generation, balances and image bytes. Reopen all the journals. Select each of the four sources and four targets independently from either history. For each writer witness, require exactly one of the 256 combinations to reach application validation. This includes rejecting a complete alternate history even when its source and target agree with each other.
+
 ## Two databases in one shadow set
 
 Use a fresh two-volume session as above. On the disposable source only, verify the two identities again, then format only those empty scratch partitions as NTFS with 4 KiB clusters. Label X `SIMM909DRV` and Y `SIMM909PAIR`. Keep the tagged test executables outside the repository. Do not run either executable on the host or a runner. Use a new trial ID for **each** NTFS test that creates a file.
