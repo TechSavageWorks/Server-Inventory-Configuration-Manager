@@ -80,7 +80,7 @@ func (a *application) rehearseLive(ctx context.Context, client replAgentAPI, age
 }
 
 func replRehearsalPlan(plan *vsPlan, agent, job string, busy bool) error {
-	if busy || plan == nil || agent == "" || job == "" || plan.Agent != agent || plan.Job != job || plan.JobUnavailable || strings.TrimSpace(plan.Source) == "" {
+	if busy || plan == nil || plan.Native != nil || agent == "" || job == "" || plan.Agent != agent || plan.Job != job || plan.JobUnavailable || strings.TrimSpace(plan.Source) == "" {
 		return errors.New("verify the paired drive plan and wait for any transfer to finish before rehearsing")
 	}
 	data := false

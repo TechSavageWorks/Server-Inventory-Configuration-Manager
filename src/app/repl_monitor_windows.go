@@ -318,6 +318,11 @@ func (a *application) rmFailover(agent, jobID string, auto bool) error {
 // rmRunFailover does the failover's steps and returns what runs now and
 // the point it started from.
 func (a *application) rmRunFailover(kind string, row replAgentRow, job replJobView, s rmSettings, step func(string)) (string, time.Time, error) {
+	a.volsync.nativeGate.RLock()
+	defer a.volsync.nativeGate.RUnlock()
+	if a.nativeTargetHeld() {
+		return "", time.Time{}, errors.New(nativeHeld)
+	}
 	a.mu.Lock()
 	folder, receiver := a.replFailoverFolderLocked(), a.vmReceive.receiver
 	a.mu.Unlock()

@@ -159,10 +159,11 @@ func vsSample(q *vsPair, used, total int64, now time.Time) {
 
 // vsPlan is the old server and its drives, saved without a password.
 type vsPlan struct {
-	Paused         bool          `json:"paused,omitempty"`         // last confirmed pause of the bound replication job
-	JobUnavailable bool          `json:"jobUnavailable,omitempty"` // cannot verify the bound job before a new pass
-	Network        []liveNICPair `json:"network,omitempty"`
-	Watch          bool          `json:"watch,omitempty"` // quick NTFS batches between the regular copies
+	Native         *nativeReservation `json:"native,omitempty"`
+	Paused         bool               `json:"paused,omitempty"`         // last confirmed pause of the bound replication job
+	JobUnavailable bool               `json:"jobUnavailable,omitempty"` // cannot verify the bound job before a new pass
+	Network        []liveNICPair      `json:"network,omitempty"`
+	Watch          bool               `json:"watch,omitempty"` // quick NTFS batches between the regular copies
 	// WatchOff is the person's explicit Off. Without it a bound job with a
 	// schedule follows the journal automatically (vsWatchOn, rule 270).
 	WatchOff bool   `json:"watchOff,omitempty"`
@@ -1265,6 +1266,9 @@ func vsPassOK(code int) bool { return code >= 0 && code < 8 }
 
 // vsReadyForPrepare says why the drives are not ready for the switch, or "".
 func vsReadyForPrepare(plan *vsPlan) string {
+	if plan != nil && plan.Native != nil {
+		return nativeHeld
+	}
 	if plan == nil {
 		return ""
 	}

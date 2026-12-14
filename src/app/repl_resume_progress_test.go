@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"testing"
@@ -246,4 +248,113 @@ func TestIncompleteCheckpointCannotClaimResume(t *testing.T) {
 	if w.save(st, 1024) || w.pass.Offset != 0 || !w.failed {
 		t.Fatal("unwritten progress was trusted")
 	}
+}
+
+// Vary the chunk size, partial tail, writes around the cursor and whether
+// this is an initial or incremental pass. Each case uses an isolated VHDX.
+// Eight cases cover all combinations and the longer run varies positions.
+func TestInterruptedCopyRestartMatrix(t *testing.T) {
+	const block int64 = 1 << 20
+	ctx := context.Background()
+	var total, finalRead int64
+	var fallbacks, stops int
+	cases := 64
+	if testing.Short() {
+		cases = 8
+	}
+	for i := 0; i < cases; i++ {
+		i := i
+		t.Run(fmt.Sprintf("seed-%d", i+6001), func(t *testing.T) {
+			r := rand.New(rand.NewSource(int64(i + 6001)))
+			chunk := block >> uint(i%3)
+			size := int64(9+r.Intn(12)) * chunk
+			if i%4 != 0 {
+				size += int64(1+r.Intn(63)) * 512
+			}
+			data := make([]byte, size)
+			r.Read(data[:chunk+80])
+			r.Read(data[4*chunk-21 : 6*chunk])
+			r.Read(data[size-1536:])
+			source := &vmBytesSource{data: data, name: "temp-vhdx-test"}
+			target := filepath.Join(t.TempDir(), "sim.vhdx")
+			inc := i%2 == 0
+			var owed []vmCopyRange
+			if inc {
+				if _, err := vmCopyDisk(ctx, source, target, vmCopyOptions{ChunkSize: chunk, Verify: true}); err != nil {
+					t.Fatal(err)
+				}
+				// Short unaligned ranges spanning chunk boundaries and the partial tail.
+				for _, position := range []int64{30, 2*chunk - 7, chunk*5 - 201, 7*chunk + 20, size - 300} {
+					rng := vmCopyRange{Start: position, Length: 300}
+					owed = append(owed, rng)
+					r.Read(data[position : position+300])
+				}
+			}
+			w := transferFixture(t, size, owed)
+			var newer []vmCopyRange
+			getRanges := func() []vmCopyRange {
+				if inc {
+					return replMergeRanges(append(w.pass.pending(), newer...))
+				}
+				if w.pass.Offset == 0 {
+					return nil
+				}
+				return replResumeRanges(0, size, w.pass.Offset, append([]vmCopyRange{}, newer...))
+			}
+			for pause := 0; pause < 2; pause++ {
+				stop := int64(1+pause*4+r.Intn(2)) * chunk
+				wave, cancel := context.WithCancel(ctx)
+				_, err := vmCopyDisk(wave, source, target, vmCopyOptions{ChunkSize: chunk, resume: w, Ranges: getRanges(), checkpointEachChunk: true, Progress: func(p vmCopyProgress) {
+					if p.SavedBytes >= stop {
+						cancel()
+					}
+				}})
+				cancel()
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("interruption %d: %v", pause, err)
+				}
+				stops++
+				rec := w.store.LoadPass("0")
+				if !rec.valid(size) || rec.Offset < stop || rec.Incremental != inc {
+					t.Fatal("not durable", rec)
+				}
+				w = &replPassWriter{store: w.store, pass: rec, identity: w.identity, log: w.log}
+				// Simultaneous changes behind and in front of the durable cursor.
+				behind := r.Int63n(rec.Offset - 4096)
+				ahead := size - 4096 - r.Int63n(2*chunk)
+				for _, start := range []int64{behind, ahead, rec.Offset - 2048} {
+					if start+4096 > size {
+						continue
+					}
+					r.Read(data[start : start+4096])
+					newer = append(newer, vmCopyRange{start, 4096})
+				}
+			}
+			// A different verified target record forces a fresh comparison even
+			// if the job, receiver, source and saved cursor themselves still match.
+			broken := i%8 == 0 || i%8 == 1
+			if broken {
+				other := append([]byte(nil), data...)
+				other[15] ^= 0x77
+				other[size-20] ^= 0x39
+				if _, err := vmCopyDisk(ctx, &vmBytesSource{data: other, name: source.name}, target, vmCopyOptions{ChunkSize: chunk, Verify: true}); err != nil {
+					t.Fatal(err)
+				}
+				fallbacks++
+			}
+			out, err := vmCopyDisk(ctx, source, target, vmCopyOptions{ChunkSize: chunk, resume: w, Ranges: getRanges(), Verify: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if broken != out.Progress.ResumeFailed || broken && out.Progress.BytesRead != size {
+				t.Fatal("unexpected reuse", broken, out.Progress)
+			}
+			if !out.State.Verified || !bytes.Equal(data, vmReadVHDX(t, target)) {
+				t.Fatal("finished disk differs from source")
+			}
+			total += size
+			finalRead += out.Progress.BytesRead
+		})
+	}
+	t.Logf("verified disks=%d disconnects=%d target replacements=%d size=%d final read=%d", cases, stops, fallbacks, total, finalRead)
 }

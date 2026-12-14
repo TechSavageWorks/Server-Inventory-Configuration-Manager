@@ -628,6 +628,11 @@ func (a *application) lcBoundPlan(agent, job string) *vsPlan {
 // startLiveCutover runs the whole cutover in the background. It is a
 // critical operation: closing and update install wait for it.
 func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan, rehearse bool) error {
+	a.volsync.nativeGate.RLock()
+	defer a.volsync.nativeGate.RUnlock()
+	if a.nativeTargetHeld() {
+		return errors.New(nativeHeld)
+	}
 	if !isAdministrator() {
 		return errors.New("the cutover switches this computer to the copy, which needs administrator rights; start the application as an administrator")
 	}
