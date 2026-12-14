@@ -20,8 +20,7 @@ NTSTATUS
 LabCreateControl(WDFDRIVER driver, LAB_LINK *volume)
 {
     DECLARE_CONST_UNICODE_STRING(acl, L"D:P(A;;GA;;;SY)(A;;GA;;;BA)");
-    DECLARE_CONST_UNICODE_STRING(name, L"\\Device\\Simm909VolumeLab");
-    DECLARE_CONST_UNICODE_STRING(path, L"\\DosDevices\\Global\\Simm909VolumeLab");
+    UNICODE_STRING name, path;
     WDF_OBJECT_ATTRIBUTES attr;
     WDF_FILEOBJECT_CONFIG files;
     WDF_IO_QUEUE_CONFIG queue;
@@ -29,6 +28,9 @@ LabCreateControl(WDFDRIVER driver, LAB_LINK *volume)
     PWDFDEVICE_INIT init;
     NTSTATUS status;
 
+    RtlInitUnicodeString(&name, volume->Second ? L"\\Device\\Simm909VolumeLabY" : L"\\Device\\Simm909VolumeLab");
+    RtlInitUnicodeString(&path, volume->Second ? L"\\DosDevices\\Global\\Simm909VolumeLabY" :
+                                                L"\\DosDevices\\Global\\Simm909VolumeLab");
     init = WdfControlDeviceInitAllocate(driver, &acl);
     if (!init) return STATUS_INSUFFICIENT_RESOURCES;
     WdfDeviceInitSetDeviceType(init, 0x9090);

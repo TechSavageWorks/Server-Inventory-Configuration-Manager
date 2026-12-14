@@ -1,6 +1,7 @@
 // Private test protocol. Only an elevated caller in the selected guest can
 // consume a record. All fields are fixed width, little endian and pointer free.
 #pragma once
+#define POOL_ZERO_DOWN_LEVEL_SUPPORT
 #include <ntddk.h>
 #include <wdf.h>
 
@@ -155,6 +156,8 @@ Slot(LAB_LOG *log, ULONGLONG sequence)
 typedef struct {
     LAB_LOG *Log;
     WDFDEVICE Control;
+    PCWSTR Partition;
+    BOOLEAN Second;
 } LAB_LINK;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(LAB_LINK, LabLink)
 

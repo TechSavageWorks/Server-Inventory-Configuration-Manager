@@ -34,6 +34,71 @@ import (
 	lab "serverinventory/tests/volumelab"
 )
 
+// Separate sessions deliberately leave a durable half-transfer between
+// guest processes. Neither the first receipt nor a matching cursor can
+// authorize a paired recovery point.
+func TestVolumePairTransport(t *testing.T) {
+	leg := 0
+	switch *labStage {
+	case "pair-debit":
+	case "pair-credit":
+		leg = 1
+	default:
+		t.Skip("requires the disposable two-volume fixture")
+	}
+	receiver := *labRole == "target"
+	guest := "SIMM909-SRC"
+	if receiver {
+		guest = "SIMM909-DST"
+	}
+	trialOK(t, lab.CheckGuest(guest))
+	if filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || os.Getenv("SIMM_VOLUME_TRIAL") != *labEpoch {
+		t.Fatal("unexpected transfer trial")
+	}
+	src, dst, code := labGuestSettings(t)
+	root := trialDir(t, receiver && leg == 0)
+	pair, err := lab.TransferReference(*labEpoch)
+	trialOK(t, err)
+	tip := pair[leg].Tip
+	dir := filepath.Join(root, tip.Stream.Volume)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+	if !receiver {
+		trialOK(t, lab.CheckTransferInput(root, *labEpoch, leg))
+		client, err := newReplTargetClient(net.JoinHostPort(dst.String(), strconv.Itoa(labPort)), *labPin, code)
+		trialOK(t, err)
+		defer client.client.CloseIdleConnections()
+		deliverVolumeTrial(t, ctx, dir, tip, client, false)
+		trialOK(t, lab.CheckTransferInput(root, *labEpoch, leg+1))
+		if leg == 0 && lab.CheckTransferInput(root, *labEpoch, 2) == nil {
+			t.Fatal("partial delivery passed the source gate")
+		}
+		t.Logf("paired source %s confirmed at %d", tip.Stream.Volume, tip.Cursor)
+		return
+	}
+	trialOK(t, os.Mkdir(dir, 0700))
+	target, err := cr.CreateTarget(dir, tip.Stream, 1<<20)
+	trialOK(t, err)
+	defer target.Close()
+	reopened := receiveVolumeHistory(t, ctx, dir, target, tip.Stream, tip.Cursor, src, dst, code)
+	image, got, err := reopened.FixtureImage()
+	trialOK(t, err)
+	if got != tip || sha256.Sum256(image) != pair[leg].ImageDigest {
+		t.Fatal("receiver differs from independent account history")
+	}
+	trialOK(t, reopened.Close())
+	err = lab.InspectTransfer(root, *labEpoch)
+	if leg == 0 {
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("missing credit must block pair validation: %v", err)
+		}
+		t.Log("paired receiver withheld incomplete transfer")
+		return
+	}
+	trialOK(t, err)
+	t.Log("paired receiver verified both closed histories and the transaction invariant")
+}
+
 func TestContinuousReplicationVolumeLab(t *testing.T) {
 	ntfs := *labStage == "ntfs-volume"
 	if *labStage != "volume" && *labStage != "rearm-volume" && *labStage != "recovered-volume" && !ntfs {

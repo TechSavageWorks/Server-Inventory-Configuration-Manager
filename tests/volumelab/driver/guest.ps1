@@ -6,7 +6,11 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{32}$')][string]$DiskId,
     [Parameter(Mandatory)][guid]$PartitionId,
     [Parameter(Mandatory)][string]$InstanceId,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{64}$')][string]$BuildHash
+    [Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{64}$')][string]$BuildHash,
+    [ValidateSet('14393','17763','20348','26100')][string]$ExpectedBuild = '26100',
+    [ValidatePattern('^[0-9A-F]{32}$')][string]$SecondDiskId,
+    [guid]$SecondPartitionId,
+    [string]$SecondInstanceId
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -26,19 +30,36 @@ $cs = Get-CimInstance Win32_ComputerSystem
 $os = Get-CimInstance Win32_OperatingSystem
 if ($kvp.VirtualMachineName -ne $env:COMPUTERNAME -or $kvp.PhysicalHostName -ne 'DESKTOP' -or
     $cs.Model -ne 'Virtual Machine' -or $cs.Manufacturer -ne 'Microsoft Corporation' -or
-    $os.BuildNumber -ne '26100' -or $os.ProductType -ne 3 -or (Confirm-SecureBootUEFI) -or
+    $os.BuildNumber -ne $ExpectedBuild -or $os.ProductType -ne 3 -or (Confirm-SecureBootUEFI) -or
     -not ((& bcdedit.exe /enum '{current}') -match '^testsigning\s+Yes\s*$')) {
     throw 'Requires the disposable test-signing guest'
 }
-$part = Get-Partition -DriveLetter X
-$disk = Get-Disk -Number $part.DiskNumber
-if (@(Get-Disk).Count -ne 2 -or $disk.UniqueId -ne $DiskId -or $disk.Size -ne 256MB -or
-    $disk.Location -notlike '*LUN 4' -or $disk.FriendlyName -ne 'Msft Virtual Disk' -or
-    $disk.PartitionStyle -ne 'GPT' -or $disk.IsBoot -or $disk.IsSystem -or $disk.IsReadOnly -or
-    $part.IsBoot -or $part.IsSystem -or $part.IsShadowCopy -or $part.IsHidden -or
-    $part.Offset -ne 24MB -or $part.Size -ne 224MB -or [guid]$part.Guid -ne $PartitionId -or
-    $PartitionId -eq [guid]::Empty -or $InstanceId -notmatch '\ASTORAGE\\VOLUME\\\{[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\}#0000000001800000\z') {
-    throw 'Wrong virtual disk or partition'
+$targets = @([pscustomobject]@{
+    Letter = 'X'; Lun = 4; Disk = $DiskId; Partition = $PartitionId; Instance = $InstanceId
+})
+if ($PSBoundParameters.ContainsKey('SecondDiskId') -or $PSBoundParameters.ContainsKey('SecondPartitionId') -or
+    $PSBoundParameters.ContainsKey('SecondInstanceId')) {
+    if (-not $SecondDiskId -or -not $SecondPartitionId -or -not $SecondInstanceId -or
+        $SecondDiskId -eq $DiskId -or $SecondPartitionId -eq $PartitionId -or $SecondInstanceId -eq $InstanceId) {
+        throw 'Expected two complete, distinct scratch identities'
+    }
+    $targets += [pscustomobject]@{
+        Letter = 'Y'; Lun = 5; Disk = $SecondDiskId; Partition = $SecondPartitionId; Instance = $SecondInstanceId
+    }
+}
+if (@(Get-Disk).Count -ne (1 + $targets.Count)) { throw 'Unexpected disk count' }
+function Confirm-ScratchDisk($Target) {
+    $part = Get-Partition -DriveLetter $Target.Letter
+    $disk = Get-Disk -Number $part.DiskNumber
+    if ($disk.UniqueId -ne $Target.Disk -or $disk.Size -ne 256MB -or
+        $disk.Location -notlike "*LUN $($Target.Lun)" -or $disk.FriendlyName -ne 'Msft Virtual Disk' -or
+        $disk.PartitionStyle -ne 'GPT' -or $disk.IsBoot -or $disk.IsSystem -or $disk.IsReadOnly -or
+        $part.IsBoot -or $part.IsSystem -or $part.IsShadowCopy -or $part.IsHidden -or
+        $part.Offset -ne 24MB -or $part.Size -ne 224MB -or [guid]$part.Guid -ne $Target.Partition -or
+        $Target.Partition -eq [guid]::Empty -or
+        $Target.Instance -notmatch '\ASTORAGE\\VOLUME\\\{[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\}#0000000001800000\z') {
+        throw 'Wrong virtual disk or partition'
+    }
 }
 foreach ($p in @($base,$PSScriptRoot,$stage)) {
     if ((Get-Item -LiteralPath $p).Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -58,9 +79,10 @@ public static class LabVolume {
     [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)]
     static extern uint CM_Set_DevNode_Registry_PropertyW(uint node, uint property,
         byte[] data, uint count, uint flags);
-    public static string Target() {
+    public static string Target(string letter) {
+        if (letter != "X" && letter != "Y") throw new Exception("Unexpected drive");
         var b = new StringBuilder(512);
-        if (QueryDosDevice("X:", b, b.Capacity) == 0) throw new Exception("Missing X:");
+        if (QueryDosDevice(letter + ":", b, b.Capacity) == 0) throw new Exception("Missing scratch drive");
         return b.ToString();
     }
     public static void Bind(string id, bool add) {
@@ -75,32 +97,34 @@ public static class LabVolume {
 }
 "@
 }
-function Confirm-ScratchNode {
-    $node = @(Get-PnpDevice -Class Volume -PresentOnly | Where-Object InstanceId -eq $InstanceId)
+function Confirm-ScratchNode($Target) {
+    Confirm-ScratchDisk $Target
+    $node = @(Get-PnpDevice -Class Volume -PresentOnly | Where-Object InstanceId -eq $Target.Instance)
     if ($node.Count -ne 1) { throw 'Expected one present volume' }
-    $pdo = Get-PnpDeviceProperty -InstanceId $InstanceId -KeyName DEVPKEY_Device_PDOName
-    if ($pdo.Data -ne [LabVolume]::Target()) { throw 'X: and PnP instance disagree' }
-    $upper = Get-PnpDeviceProperty -InstanceId $InstanceId -KeyName DEVPKEY_Device_UpperFilters
+    $pdo = Get-PnpDeviceProperty -InstanceId $Target.Instance -KeyName DEVPKEY_Device_PDOName
+    if ($pdo.Data -ne [LabVolume]::Target($Target.Letter)) { throw 'Scratch volume and PnP instance disagree' }
+    $upper = Get-PnpDeviceProperty -InstanceId $Target.Instance -KeyName DEVPKEY_Device_UpperFilters
     if ($upper.Type -eq 'Empty') { return $false }
     if (@($upper.Data).Count -ne 1 -or $upper.Data[0] -ne $name) { throw 'Unexpected device filters' }
     return $true
 }
-$bound = Confirm-ScratchNode
+$bound = @($targets | Where-Object { Confirm-ScratchNode $_ })
 if ($Action -eq 'Inspect') {
-    $node = Get-PnpDevice -InstanceId $InstanceId
     $driver = Get-Service -Name $name -ErrorAction SilentlyContinue
-    [pscustomobject]@{
-        Guest = $env:COMPUTERNAME
-        Drive = 'X'
-        Volume = $node.Status
-        Bound = $bound
-        Driver = if ($driver) { $driver.Status } else { 'Absent' }
+    foreach ($target in $targets) {
+        [pscustomobject]@{
+            Guest = $env:COMPUTERNAME
+            Drive = $target.Letter
+            Volume = (Get-PnpDevice -InstanceId $target.Instance).Status
+            Bound = $bound -contains $target
+            Driver = if ($driver) { $driver.Status } else { 'Absent' }
+        }
     }
     return
 }
 
 if ($Action -eq 'Install') {
-    if ($bound -or (Test-Path -LiteralPath $service) -or (Test-Path -LiteralPath $receipt) -or
+    if ($bound.Count -or (Test-Path -LiteralPath $service) -or (Test-Path -LiteralPath $receipt) -or
         (Test-Path -LiteralPath $image) -or (Get-FileHash -LiteralPath $stage).Hash -ne $BuildHash) {
         throw 'Occupied lab resource or unexpected unsigned input'
     }
@@ -108,11 +132,18 @@ if ($Action -eq 'Install') {
     # builds before creating a certificate or service. The driver performs
     # its own comparison with the underlying GPT partition on power-up.
     $compiled = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($stage))
-    if (-not $compiled.Contains($PartitionId.ToString('B').ToUpperInvariant()) -or
-        -not $compiled.Contains($InstanceId.ToUpperInvariant())) { throw 'Wrong compiled lab identity' }
+    foreach ($target in $targets) {
+        $binding = $target.Letter + [char]0 + $target.Instance.ToUpperInvariant() + [char]0 +
+            $target.Partition.ToString('B').ToUpperInvariant() + [char]0
+        if (-not $compiled.Contains($binding)) { throw 'Wrong compiled lab identity' }
+    }
+    if ($targets.Count -eq 1 -and $compiled.Contains(('Y' + [char]0 + 'STORAGE\VOLUME\'))) {
+        throw 'Unexpected second compiled identity'
+    }
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=SIMM909 disposable $($BuildHash.Substring(0,20))" -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(3)
     $root = [Security.Cryptography.X509Certificates.X509Store]::new('Root','LocalMachine')
-    $copied = $created = $trusted = $registered = $false
+    $copied = $created = $trusted = $false
+    $registered = @()
     try {
         $root.Open('ReadWrite')
         $root.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new($cert.RawData))
@@ -133,20 +164,28 @@ if ($Action -eq 'Install') {
             Signed = $hash
             Thumbprint = $cert.Thumbprint
             Device = $InstanceId
-        } | ConvertTo-Json | Set-Content -LiteralPath $receipt -Encoding ASCII
-        if (Confirm-ScratchNode) { throw 'Unexpected filter change' }
-        [LabVolume]::Bind($InstanceId, $true)
-        $registered = $true
-        if (-not (Confirm-ScratchNode)) { throw 'Binding did not persist' }
-        Write-Output "Bound the guest-signed driver to X: only. Signed SHA256 $hash"
+            BuildNumber = $ExpectedBuild
+            Targets = $targets
+        } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $receipt -Encoding ASCII
+        foreach ($target in $targets) {
+            if (Confirm-ScratchNode $target) { throw 'Unexpected filter change' }
+            [LabVolume]::Bind($target.Instance, $true)
+            $registered += $target
+            if (-not (Confirm-ScratchNode $target)) { throw 'Binding did not persist' }
+        }
+        Write-Output "Bound the guest-signed driver to $($targets.Letter -join ', ') only. Signed SHA256 $hash"
     } catch {
         # Never remove a service that a device could still depend on.
-        if (-not $registered -and -not (Confirm-ScratchNode)) {
+        foreach ($target in $registered) {
+            if (Confirm-ScratchNode $target) { [LabVolume]::Bind($target.Instance, $false) }
+        }
+        if (-not @($targets | Where-Object { Confirm-ScratchNode $_ }).Count) {
             if ($created) { & sc.exe delete $name }
             if ($copied -and (Get-FileHash -LiteralPath $image).Hash -eq $hash) {
                 Remove-Item -LiteralPath $image
             }
             if ($trusted) { $root.Remove($cert) }
+            if ($created -and (Test-Path -LiteralPath $receipt)) { Remove-Item -LiteralPath $receipt }
         }
         throw
     } finally {
@@ -158,21 +197,32 @@ if ($Action -eq 'Install') {
 
 $r = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
 $settings = Get-ItemProperty -LiteralPath $service
-if ($r.Build -ne $BuildHash -or $r.Device -ne $InstanceId -or
+if ($r.Build -ne $BuildHash -or $r.Device -ne $InstanceId -or $r.BuildNumber -ne $ExpectedBuild -or
+    @($r.Targets).Count -ne $targets.Count -or
     $settings.ImagePath -ne $binary -or $settings.Type -ne 1 -or $settings.Start -ne 3 -or
     $r.Thumbprint -notmatch '^[0-9A-F]{40}$' -or
     (Get-FileHash -LiteralPath $image).Hash -ne $r.Signed -or
     (Get-AuthenticodeSignature -FilePath $image).SignerCertificate.Thumbprint -ne $r.Thumbprint) {
     throw 'Installed artifacts no longer match the guest receipt'
 }
+foreach ($target in $targets) {
+    $matchesTarget = @($r.Targets | Where-Object {
+        $_.Letter -eq $target.Letter -and $_.Lun -eq $target.Lun -and $_.Disk -eq $target.Disk -and
+        [guid]$_.Partition -eq $target.Partition -and $_.Instance -eq $target.Instance
+    })
+    if ($matchesTarget.Count -ne 1) { throw 'Installed scratch identity mismatch' }
+}
 if ($Action -eq 'Detach') {
-    if (-not $bound) { throw 'No binding to remove' }
-    [LabVolume]::Bind($InstanceId, $false)
-    if (Confirm-ScratchNode) { throw 'Still bound' }
+    if (-not $bound.Count) { throw 'No binding to remove' }
+    foreach ($target in $bound) {
+        if (-not (Confirm-ScratchNode $target)) { throw 'Binding changed' }
+        [LabVolume]::Bind($target.Instance, $false)
+        if (Confirm-ScratchNode $target) { throw 'Still bound' }
+    }
     Write-Output 'Removed the device binding. Restart the scratch device or the guest before cleanup.'
     return
 }
-if ($bound -or (Get-Service -Name $name).Status -ne 'Stopped') { throw 'Driver still in use' }
+if ($bound.Count -or (Get-Service -Name $name).Status -ne 'Stopped') { throw 'Driver still in use' }
 $ca = Get-Item -LiteralPath "Cert:\LocalMachine\Root\$($r.Thumbprint)"
 if ($ca.Subject -ne "CN=SIMM909 disposable $($BuildHash.Substring(0,20))") { throw 'Unexpected trust entry' }
 & sc.exe delete $name

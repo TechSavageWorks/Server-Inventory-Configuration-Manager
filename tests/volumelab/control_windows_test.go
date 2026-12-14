@@ -123,13 +123,28 @@ func ctl(h windows.Handle, code uint32, in, out []byte) (uint32, error) {
 
 func openVolume(t *testing.T, async, rawWriter bool) windows.Handle {
 	t.Helper()
+	return openScratch(t, async, rawWriter, false)
+}
+
+// Both slots are fixed. Neither the volume path nor the control name can
+// be supplied by the operator. Opening Y also requires its own fresh GUID.
+func openScratch(t *testing.T, async, rawWriter, second bool) windows.Handle {
+	t.Helper()
 	assertGuest(t, "SIMM909-SRC")
+	drive, disk := "X:", uint32(1)
 	id := os.Getenv("SIMM_SCRATCH_GUID")
+	if second {
+		drive, disk = "Y:", 2
+		id = os.Getenv("SIMM_SECOND_GUID")
+		if strings.EqualFold(id, os.Getenv("SIMM_SCRATCH_GUID")) {
+			t.Fatal("second partition must be distinct")
+		}
+	}
 	if len(id) != 38 || id[0] != '{' || id[37] != '}' {
 		t.Fatal("expected disposable partition GUID")
 	}
 	var path [128]uint16
-	fail(t, windows.GetVolumeNameForVolumeMountPoint(windows.StringToUTF16Ptr("X:\\"), &path[0], uint32(len(path))))
+	fail(t, windows.GetVolumeNameForVolumeMountPoint(windows.StringToUTF16Ptr(drive+"\\"), &path[0], uint32(len(path))))
 	if !strings.EqualFold(windows.UTF16ToString(path[:]), "\\\\?\\Volume"+id+"\\") {
 		t.Fatal("scratch volume changed")
 	}
@@ -142,11 +157,11 @@ func openVolume(t *testing.T, async, rawWriter bool) windows.Handle {
 	if rawWriter {
 		access |= windows.GENERIC_WRITE
 	}
-	h, err := windows.CreateFile(windows.StringToUTF16Ptr("\\\\.\\X:"), access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, flags, 0)
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr("\\\\.\\"+drive), access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, flags, 0)
 	fail(t, err)
 	var x [32]byte
 	n, err := volumeCtl(h, extents, x[:], async)
-	if err != nil || n != 32 || le.Uint32(x[:]) != 1 || le.Uint32(x[8:]) != 1 || le.Uint64(x[16:]) != 24<<20 || le.Uint64(x[24:]) != scratchBytes {
+	if err != nil || n != 32 || le.Uint32(x[:]) != 1 || le.Uint32(x[8:]) != disk || le.Uint64(x[16:]) != 24<<20 || le.Uint64(x[24:]) != scratchBytes {
 		windows.CloseHandle(h)
 		t.Fatalf("unexpected scratch extents %x (%d, %v)", x, n, err)
 	}
@@ -156,6 +171,7 @@ func openVolume(t *testing.T, async, rawWriter bool) windows.Handle {
 type volume struct {
 	h, ctrl windows.Handle
 	key     identity
+	second  bool
 }
 
 func (v *volume) close() {
@@ -176,7 +192,12 @@ func openSource(t *testing.T) *volume {
 
 func openSourceMode(t *testing.T, async, rawWriter bool) *volume {
 	t.Helper()
-	v := &volume{h: openVolume(t, async, rawWriter), ctrl: windows.InvalidHandle}
+	return openMember(t, async, rawWriter, false)
+}
+
+func openMember(t *testing.T, async, rawWriter, second bool) *volume {
+	t.Helper()
+	v := &volume{h: openScratch(t, async, rawWriter, second), ctrl: windows.InvalidHandle, second: second}
 	t.Cleanup(v.close)
 	v.openReader(t)
 	return v
@@ -186,7 +207,11 @@ func (v *volume) openReader(t *testing.T) {
 	t.Helper()
 	assertGuest(t, "SIMM909-SRC")
 	var err error
-	v.ctrl, err = windows.CreateFile(windows.StringToUTF16Ptr("\\\\.\\Simm909VolumeLab"), windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+	name := "\\\\.\\Simm909VolumeLab"
+	if v.second {
+		name += "Y"
+	}
+	v.ctrl, err = windows.CreateFile(windows.StringToUTF16Ptr(name), windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
 	fail(t, err)
 	r := v.do(t, query, 0)
 	v.key = r.identity

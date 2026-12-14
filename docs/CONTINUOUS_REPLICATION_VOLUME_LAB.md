@@ -1,6 +1,25 @@
 # Windows volume capture lab
 
-This is a private Windows Server 2025 x64 experiment for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7676932287). The app does not import, package or start it. Neither CI nor the host may install or run it. Code and tests are under [tests/volumelab](../tests/volumelab).
+This is a private Windows Server x64 experiment for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7676932287). The app does not import, package or start it. Neither CI nor the host may install or run it. Code and tests are under [tests/volumelab](../tests/volumelab).
+
+## Two isolated volumes
+
+The original single-volume procedure below still uses X alone. For the paired test use a new source OS child, keep its original data disk detached and attach two new 256 MiB dynamic disks on SCSI 0 at LUNs 4 and 5. Verify both VHD identifiers against the virtual disks in the guest. Use a separate 224 MiB GPT partition starting at 24 MiB on each, numbered 1 and 2 by disk and assigned X and Y respectively. Require both disks to be nonboot, nonsystem, writable and unformatted. Never use a real data volume. Keep the destination on a separate disposable child with Secure Boot on, no observer and no write target except its local test journals.
+
+On DESKTOP the [build script](../tests/volumelab/driver/build.ps1) accepts the original X parameters and an optional pair of `-SecondInstanceId` and `-SecondPartitionId` for Y. Supply both or neither. Compile into a new external folder for each identity. The [KMDF version table](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/kmdf-version-history) and [down-level allocation guidance](https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/updating-deprecated-exallocatepool-calls) guided the target of KMDF 1.19 and the zero-initialized nonpaged NX allocation wrapper. The filter initializes the runtime before allocating either buffer. The Windows build choice limits the trial and does not establish OS support.
+
+Inside SIMM909-SRC only, add `SecondDiskId`, `SecondPartitionId` and `SecondInstanceId` to the original guest parameter set. Set `ExpectedBuild` to exactly the observed server build. The allowed values are 26100, 20348, 17763 and 14393, with 26100 the default. Match the Hyper-V identities, PnP instance, device object, GPT partition, LUN, offset and size before changing either binding. The pre-signing check matches each complete compiled binding including its role. The two registered device instances must use the same signed binary. A failed second registration must undo the first and leave any still-referenced service intact.
+
+Use the one-boot standard Driver Verifier settings for this driver only. Restart the disposable source, then verify the receipt, signature, running service, both PnP nodes and the exact Verifier scope. Check every present volume for an unexpected binding. Include the live stack listing where Windows provides it. Set `SIMM_VOLUME_LAB=SIMM909-SRC`, `SIMM_SCRATCH_GUID` and `SIMM_SECOND_GUID` for the guest test process. Set `SIMM_VOLUME_TRIAL` to a fresh lowercase 32-digit hexadecimal epoch for each capture. Never reuse an interrupted input.
+
+- TestVolumePairIsolation alternates write order on both locked RAW volumes, rejects commands with the peer identity and checks the untouched reader after each first write. Different cursor values are expected.
+- TestVolumePairLoss fills each 256-slot ring in turn. The partner must continue recording and the most recent local bytes must remain readable. Abandon both windows before a new seed.
+- TestVolumePairCapture holds both locks, records 12 transfers and an extra opening statement on the credit side, and checks every write and flush against two independently generated chains. Acknowledge a driver record only after durable admission. Require clean terminal marks, independent readbacks, the same epoch and transaction on every page, correct balances and 60 and 65 records respectively. Reopen both paused journals before writing the common marker. Withhold delivery on a missing or inconsistent member.
+- TestVolumePairTransport runs separately for `pair-debit` and `pair-credit` using the tagged guest application test binary, fresh pairing and the existing pinned channel for each leg. A dropped first reply requires an exact retry after the sender reopens. The first receiver must decline the incomplete transfer. The second receiver must reopen both histories and validate both accounts. TestVolumePairSent and TestVolumePairReceived recheck the closed inputs and targets separately. Bracket target inspection with the source check while holding the same writer witness.
+
+The [paired check](../internal/continuousrepl/frozen_pair.go) compares the two durable positions for the same job, seed epoch and Pause generation. It rejects a missing member, unexpected seed, unconfirmed receipt, deferred input or changed generation. The application validator runs without journal locks. Both images are hashed again and the receipts are rechecked before returning. This observes a frozen synthetic writer. Pause alone cannot freeze a writer or publish either volume.
+
+Before detaching a pair, stop both readers, verify both recorded identities and remove only those device bindings. Restart the guest before removing the stopped service and guest trust entry. Check that test signing is off and no verifier setting, driver service, guest listener or shadow-copy association remains. Shut down the guest, restore the original attachment and firmware configuration, compare the original disk hashes and retire only verified disposable files.
 
 ## Isolation
 
@@ -12,7 +31,7 @@ Only the source overlay may use [Windows test signing](https://learn.microsoft.c
 
 ## Build on DESKTOP
 
-Set `$out` to a separate empty output directory outside the repository for each build. Set `$packages` to a dedicated NuGet package folder, `$obj` to an external restore directory, `$msvc` to the x64 VS 2022 MSVC toolset directory to build for x64, `$instance` to the exact volume instance verified inside the source and `$partitionGuid` to its fresh GPT partition ID. The kit uses version 10.0.26100.6584, KMDF 1.31 and MSVC 14.44. The test executable uses Go 1.20.14 for Windows amd64.
+Set `$out` to a separate empty output directory outside the repository for each build. Set `$packages` to a dedicated NuGet package folder, `$obj` to an external restore directory, `$msvc` to the x64 VS 2022 MSVC toolset directory to build for x64, `$instance` to the exact volume instance verified inside the source and `$partitionGuid` to its fresh GPT partition ID. The kit uses version 10.0.26100.6584, KMDF 1.19 and MSVC 14.44. The test executable uses Go 1.20.14 for Windows amd64.
 
 ```powershell
 $driver = 'tests\volumelab\driver'
