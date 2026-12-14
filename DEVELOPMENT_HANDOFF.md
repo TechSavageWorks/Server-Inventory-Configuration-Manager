@@ -26,6 +26,14 @@ In the failover preview the checkbox used to reset before it could fill in the o
 
 The new default-checkbox check failed on 7c373fc. Both Replicate folders checks passed with Edge and Chrome after the fix. Edge also passed the four confirmation styles. Run `scripts/test_workspace.cjs` with `SIMM_CHECK=Replicate folders:`. All jobs were fictional. Include the change in the next verified Windows batch.
 
+## Browser cutover and failover exercises · [#996](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/996)
+
+Open [Simulator](https://migrationmanager.techsavage3d.com/demo/?example=cutover) in the demo banner, or use the [tour](https://migrationmanager.techsavage3d.com/tour/#simulator). The 71 isolated exercises cover the 13 methods in `migrationModes`. The catalog, transitions, controls and styles are in `docs/demo/src/03-scenarios.js`, `03-simulation.js`, `06-simulator.js` and `docs/demo/simulator.css`. The write-level illustration remains a concept. No driver, network or storage operations run in these exercises.
+
+Keep the console examples in `04-files.js` and `04-migrate.js` aligned with the application. Check the offline folder preview, partial Undo, Windows service rehearsal, return to the target’s own Windows, disk holds and failover policy. For lost replies, provider identity changes or an interrupted Storage Replica return, see `04-exercise-native.js` and the [paired SQL example](https://migrationmanager.techsavage3d.com/demo/?example=native-replication&mode=native-sql&scenario=reply). The [Windows preview fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/992) went through the release queue separately. A simulation cannot establish production readiness.
+
+After building the demo, run `node scripts/test_demo_simulator.cjs` for transitions and `node scripts/test_demo_simulator.cjs --browser --all` with Playwright for all scenarios, direct console examples and unexpected requests. The browser checks serve local files only. Capture and check the simulator and recovery screens with the normal tour commands.
+
 ## Windows resume and progress | 3.5.97 | [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7682313121)
 
 A Windows disk update now binds its saved position to the job, target, source disk, layout and journal state. A changed disk or receiver forces comparison. Scheduled journal copies can use the interrupted-file cache on large files. The job shows measured reads, sends, writes, saved work and remaining work separately from verification. Update the console, agents and Target Service together.
