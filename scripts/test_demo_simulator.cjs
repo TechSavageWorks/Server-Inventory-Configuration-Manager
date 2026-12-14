@@ -1,0 +1,381 @@
+'use strict';
+// Browser-only simulator checks. These use no installed service or real server.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const demo = path.join(__dirname,'../docs/demo');
+function exerciseModel(){
+  const X={};
+  const context=vm.createContext({window:{__DEMO_INTERNAL__:X}});
+  const read=name=>fs.readFileSync(path.join(demo,name),'utf8');
+  for(const name of ['03-scenarios.js','03-simulation.js']){
+    vm.runInContext(read('src/'+name),context,{filename:name});
+  }
+  const P=X.practice;
+  const keys=read('index.html').match(/var migrationModes=\[([\s\S]*?)\n\s*\];/)[1];
+  const methods=[...keys.matchAll(/\bid:'([^']+)'/g)].map(m=>m[1]);
+  assert(methods.length>=13);
+  for(const id of methods)assert(P.modes.some(m=>m.method===id),'No exercise for '+id);
+  assert.equal(new Set(P.modes.map(m=>m.id)).size,P.modes.length);
+  let combinations=0,failures=0,backs=0;
+  for(const m of P.modes){
+    const options=P.scenarios(m);
+    assert.equal(options.length,new Set(options.map(o=>o.id)).size,m.id);
+    assert(options.some(o=>o.id==='validation')||m.family==='rehearsal');
+    for(const option of options){
+      const r=P.create(m.id,option.id);
+      const mark=m.id+' / '+option.id;
+      assert.equal(r.mode,m);assert.equal(r.scenario,option.id);
+      assert(!P.beginReturn(r),mark);
+      const fresh=P.create(m.id,option.id);
+      let ticks=0;
+      function drive(state){
+        while(!P.completed(state)){
+          assert(++ticks<100,'Loop in '+mark);
+          const p=P.current(state);
+          assert(p.title&&p.text&&p.seconds>0,mark);
+          if(state.failed){
+            const frozen=JSON.stringify(state);
+            assert(!P.advance(state,true),mark);
+            assert.equal(JSON.stringify(state),frozen,mark);
+            if(state.failed.id==='rollback')assert.notEqual(state.machine.owner,'source',mark);
+            if(state.failed.id==='final'&&m.family==='windows'){
+              assert.equal(state.machine.owner,'source');assert.equal(state.machine.target,'Stage retained');
+            }
+            if(state.phase==='forward'&&P.canReturn(state)){
+              const recovery=structuredClone(state);
+              assert(P.beginReturn(recovery));
+              drive(recovery);assert.equal(recovery.machine.owner,'source',mark);
+            }
+            assert(P.retry(state),mark);
+            failures++;
+            continue;
+          }
+          if(p.gate){
+            const snapshot=JSON.stringify(state);
+            assert(!P.advance(state),mark);assert.equal(snapshot,JSON.stringify(state));
+          }
+          if(p.id==='start'||p.id==='network')assert.equal(state.machine.owner,'none',mark+' requires isolation');
+          if(p.id==='reconcile'){
+            assert(state.machine.preserved,mark+' save replacement changes first');
+            assert(['Isolated','Own Windows'].includes(state.machine.target),mark+' fence before replay');
+          }
+          if(p.id==='restore')assert(!state.machine.writes,mark+' must settle new writes');
+          if(p.id==='test')assert.equal(state.machine.owner,'source',mark);
+          assert(P.advance(state,true),mark);
+          if(m.family==='test')assert.equal(state.machine.owner,'source',mark);
+          if(m.family==='rehearsal')assert.notEqual(state.machine.owner,'target',mark);
+          if(m.family==='monitor'||option.id==='offline')assert(!['stop','final'].includes(p.id),mark);
+        }
+        assert(!P.advance(state,true));assert(!P.retry(state));
+      }
+      drive(r);
+      assert.equal(r.machine.owner,m.observe?'none':['test','rehearsal'].includes(m.family)?'source':'target',mark);
+      if(m.observe)assert(!r.machine.activated);
+      assert.equal(fresh.elapsed,0);assert.equal(fresh.history.length,0);
+      if(m.family==='rehearsal'){
+        assert.equal(r.status,'paused');assert(!P.canReturn(r));assert(r.history.some(e=>e.kind==='warning'));
+      }else{
+        if(m.family==='dc'){
+          assert(r.machine.retired);assert.equal(r.machine.owner,'target');
+          const before=P.create(m.id);
+          while(P.current(before).id!=='retire')assert(P.advance(before,true));
+          assert(P.beginReturn(before));assert(!before.steps.some(p=>p.id==='promote'));
+          drive(before);
+        }
+        assert(P.beginReturn(r),mark);assert(!P.beginReturn(r),mark);
+        if(m.family==='dc')assert.equal(P.current(r).id,'promote');
+        if(option.id==='writes')assert.equal(P.current(r).id,'preserve');
+        drive(r);backs++;
+        assert.equal(r.status,'returned',mark);assert.equal(r.machine.owner,'source',mark);
+        assert(!P.canReturn(r),mark);
+      }
+      if(!['normal','writes','offline'].includes(option.id))assert(r.triggered,'Fault did not fire: '+mark);
+      if(option.id==='writes')assert(r.machine.reconciled,mark);
+      assert.deepEqual(P.create(m.id,option.id),fresh,mark+' reset');
+      combinations++;
+    }
+  }
+  console.log('PASS',methods.length,'app methods,',P.modes.length,'exercises,',combinations,'scenarios,',failures,'failures retried,',backs,'returns');
+}
+exerciseModel();
+
+// Run with --browser after building the demo. Set PLAYWRIGHT_EXECUTABLE_PATH
+// for a local Edge/Chrome installation. All requests are routed to local files.
+async function exerciseBrowser(){
+  const {chromium}=require('playwright');
+  const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH||undefined});
+  const origin='http://simm-demo.test', failures=[];
+  const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.ico':'image/x-icon','.svg':'image/svg+xml','.png':'image/png'};
+  const serve=async route=>{
+    const url=new URL(route.request().url()),name=url.pathname.slice(6)||'index.html';
+    const file=path.resolve(demo,name), mime=types[path.extname(file)];
+    if(url.origin!==origin||!url.pathname.startsWith('/demo/')||!file.startsWith(demo+path.sep)||
+        route.request().method()!=='GET'||!mime||!fs.existsSync(file)){
+      failures.push('Unexpected request '+url.href);
+      return route.abort();
+    }
+    return route.fulfill({path:file,contentType:mime});
+  };
+  async function run(example,exercise){
+    const page=await browser.newPage({viewport:{width:1520,height:940},serviceWorkers:'block',acceptDownloads:false});
+    page.setDefaultTimeout(13500);
+    page.on('pageerror',e=>failures.push(example+' '+e.message));
+    page.on('console',m=>{
+      if(m.type()==='error'||(m.type()==='warning'&&/\[demo\]/i.test(m.text())))failures.push(example+' '+m.text());
+    });
+    await page.route('**/*',serve);
+    try{
+      await page.goto(origin+'/demo/?example='+example);
+      const el=s=>page.locator(s).first(), click=s=>el(s).click();
+      const confirm=async()=>click('#cfmDialogGo');
+      const api=(u,body)=>page.evaluate(([url,data])=>new Promise(resolve=>{
+        const x=new XMLHttpRequest();
+        x.open(data?'POST':'GET',url);x.setRequestHeader('Content-Type','application/json');
+        x.onload=()=>resolve({status:x.status,...JSON.parse(x.responseText)});
+        x.send(data?JSON.stringify(data):null);
+      }),[u,body]);
+      await exercise({page,el,click,api,confirm});
+      console.log('PASS browser',example);
+    }catch(e){e.message=example+' · '+e.message;throw e;}
+    finally{await page.close();}
+  }
+  async function simulator({page,el,click}){
+    const room=el('#practiceRoom[open]'),state=()=>room.getAttribute('data-state');
+    await room.waitFor();
+    assert.equal(await room.getAttribute('data-mode'),'windows-files');
+    assert.equal(await el('#ps-scenario').inputValue(),'final');
+    for(const [width,height] of [[1440,900],[1024,700],[784,522],[390,800]]){
+      await page.setViewportSize({width,height});
+      const errors=await room.evaluate(d=>Array.from(d.querySelectorAll('header, footer, button, .ps-map, .ps-strip')).concat(d)
+        .filter(n=>n.offsetWidth&&n.scrollWidth>n.clientWidth+2).map(n=>n.id||n.className));
+      assert.deepEqual(errors,[],width+' px layout');
+      const button=await el('#ps-run').boundingBox();
+      assert(button.x>=0&&button.y+button.height<=height);
+    }
+    await page.setViewportSize({width:1440,height:900});
+    await click('#ps-run');await click('#ps-run');
+    assert.equal(await el('#ps-state').innerText(),'Paused');
+    await click('#ps-reset');
+    for(let i=0;i<4;i++)await click('#ps-step');
+    assert.equal(await state(),'failed');
+    assert.match(await el('#ps-from').innerText(),/Services restored/);
+    assert.match(await el('#ps-to').innerText(),/Stage retained/);
+    await click('#ps-log');assert.match(await el('#ps-events li').innerText(),/Final drive copy fails/);
+    await click('#ps-run');
+    assert.equal(await el('#ps-count').innerText(),'1 / 9','retry begins with a fresh review');
+    await el('#ps-search').fill('witness-no-match');
+    await el('#ps-modes p').waitFor();
+    await el('#ps-search').fill('auto');
+    await click('#ps-modes [data-mode="automatic"]');
+    await el('#ps-scenario').selectOption('witness');
+    await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+    await click('#ps-run');await click('#ps-log');
+    await page.waitForSelector('#practiceRoom[data-state=failed]');
+    assert.match(await el('#ps-notes').innerText(),/Witness also unreachable/);
+    assert(await el('#ps-step').isHidden());
+    await click('#ps-reset');await click('#ps-run');await page.keyboard.press('Escape');
+    await room.waitFor({state:'hidden'});
+    await click('#practiceOpen');await room.waitFor();
+    assert.equal(await room.evaluate(r=>r.classList.contains('ps-playing')),false);
+    await click('#ps-close');await click('#tabButtonMigration');await click('#practiceNav');
+    await room.waitFor();
+    await page.setViewportSize({width:784,height:522});
+    await el('#ps-choose').selectOption('one-click');
+    for(let i=0;i<4;i++)await click('#ps-step');
+    assert.equal(await el('#ps-state').innerText(),'Decision needed');
+    assert(await el('#ps-step').isHidden());
+    await click('#ps-run');assert.equal(await el('#ps-owner').innerText(),'Writes on hold');
+    // Drive the actual controls for every mode. --all includes every fault as well.
+    const count=await page.evaluate(all=>{
+      const q=s=>document.querySelector('#ps-'+s);
+      const change=(id,value)=>{q(id).value=value;q(id).dispatchEvent(new Event('change'));};
+      const press=id=>{
+        const b=q(id);
+        if(b.hidden||b.disabled)throw Error('Hidden '+id+' on '+q('choose').value+' / '+q('scenario').value);
+        b.click();
+      };
+      const room=document.querySelector('#practiceRoom');
+      const finish=()=>{
+        for(let n=0;n<36;n++){
+          if(['complete','returned','paused'].includes(room.dataset.state))return;
+          press(q('step').hidden?'run':'step');
+        }
+        throw Error('Unfinished '+q('choose').value);
+      };
+      let tried=0;
+      for(const mode of Array.from(q('choose').options,o=>o.value)){
+        change('choose',mode);
+        if(room.dataset.mode!==mode)throw Error('Mode mismatch '+mode);
+        for(const option of Array.from(q('scenario').options,o=>o.value)){
+          if(!all&&option!=='normal')continue;
+          change('scenario',option);
+          finish();
+          if(room.dataset.state!=='paused'){
+            press('return');finish();
+            if(room.dataset.state!=='returned')throw Error('Failed return '+mode);
+          }
+          press('reset');
+          if(q('clock').textContent!=='0:00')throw Error('Clock not reset');
+          tried++;
+        }
+      }
+      return tried;
+    },process.argv.includes('--all'));
+    console.log('PASS browser controls for',count,'combinations');
+    await el('#ps-choose').selectOption('sql-log');
+    await el('#ps-scenario').selectOption('writes');
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
+    await click('#ps-link');
+    assert.equal(await el('#ps-notes input').inputValue(),origin+'/demo/?example=cutover&mode=sql-log&scenario=writes');
+  }
+  async function folders({page,el,click,api}){
+    await click('#ffPane .dp-tasks [data-label^="Fail over"]');
+    await click('#ffFoPreview');
+    const tick=el('#ffFoConfirmTick');
+    await tick.check();assert(await el('#ffFoGo').isEnabled());
+    await el('#ffFoDown').check();
+    assert(await el('#ffFoGo').isDisabled());
+    await click('#ffFoPreview');await tick.waitFor();
+    assert(!await tick.isChecked(),'offline choice needs another confirmation');
+    assert.doesNotMatch(await el('#ffFoPlan').innerText(),/Last copy from FS01|Shut FS01 down/);
+    await tick.check();await click('#ffFoGo');
+    await click('#ffPane .dp-tasks [data-label^="Undo"]');
+    await el('#migrateConfirmTick').check();await click('#migrateConfirmButton');
+    await page.waitForSelector('tr[data-ff-state="insync"]');
+    const j=(await api('/api/filejobs')).jobs[0];
+    assert.equal(j.stepsKind,'undo');
+    assert(!j.steps.some(s=>s.id==='shutdown'||s.id==='final'));
+    const preview=async down=>(await api('/api/filejobs',{action:'failoverPreview',id:j.id,sourceDown:down})).preview;
+    const old=await preview(false);await preview(true);
+    assert((await api('/api/filejobs',{action:'failover',id:j.id,hash:old.hash,confirm:old.confirm})).status>=400);
+  }
+  async function testVM({page,el,click,api}){
+    const url='/api/repl/failover';
+    await page.waitForFunction(()=>document.querySelector('#fvName').value==='SQL01-TEST'&&document.querySelector('#fvModeProd').disabled);
+    assert(await el('#fvModeProd').isDisabled(),'production refused before cutover');
+    await click('#fvStartButton');
+    await el('#fvList [data-fv-end]').waitFor();
+    const f=(await api(url)).failovers[0];
+    assert.equal(f.mode,'test');
+    // Complete a second synthetic job to test ownership across two holds.
+    const disks=await page.evaluate(()=>{
+      const j=window.__DEMO_INTERNAL__.REPL.agents[1].live.jobs[0];
+      j.status.state='paused';j.status.rounds=1;j.status.initialCopyAt=j.status.recoveryPoint=new Date().toISOString();
+      return j.status.disks.map(d=>d.target);
+    });
+    const extra=await api(url,{action:'start',confirm:'VM2',request:{mode:'test',name:'VM2',copies:disks}});
+    assert.equal(extra.status,200);
+    await click('#fvList [data-fv-end="'+f.id+'"]');
+    await el('#migrateConfirmTick').check();await click('#migrateConfirmButton');
+    await el('#fvList [data-fv-end="'+f.id+'"]').waitFor({state:'hidden'});
+    const state=await api(url);
+    assert.equal(state.failovers.length,1);
+    assert(state.copies.filter(d=>disks.includes(d.name)).every(d=>d.held));
+    const end=await api(url,{action:'end',confirm:'VM2',id:extra.failover.id});
+    assert.equal(end.status,200);
+    assert.equal(await page.evaluate(()=>window.__DEMO_INTERNAL__.REPL.agents[1].live.jobs[0].status.state),'paused');
+  }
+  async function windows({page,el,click,confirm,api},rehearse){
+    const row='#rpAgents tr[data-rp-row="ag4|j-filesrv02"]';
+    const button=el(row+' button:has-text("Cut over")');
+    await button.waitFor();
+    await page.waitForFunction(()=>document.querySelector('#rpPane').innerText.includes('FILE-SRV02'));
+    const records=()=>page.evaluate(()=>window.__DEMO_INTERNAL__.S.vmware.rollback.records.length);
+    const n=await records();
+    await button.click();
+    if(rehearse){
+      await click('.rp-rehearse summary');await el('#rpCutRehearse').check();
+    }else await el('#rpCutRestart').check();
+    await el('#rpCutoverTypedTick').check();await click('#rpCutover');
+    if(rehearse){
+      await confirm();
+      await page.waitForFunction(()=>/Rehearsal complete/.test(window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0].status.message));
+      const st=await page.evaluate(()=>window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0].status);
+      assert.equal(st.state,'paused');assert(!st.cutoverDone);assert(!st.rehearsing);
+      assert.match(st.message,/Source services were restored/);
+      assert.equal(n,await records());
+      return;
+    }
+    await el('#rpcoClose').waitFor({timeout:30000});
+    await click('#rpcoClose');
+    assert.equal(await records(),n,'A Windows move is not a VM rollback record');
+    const vol=await api('/api/repl/volsync?target=tg-hv01');
+    assert(vol.cutover.done&&vol.cutover.steps.every(s=>s.state==='done'));
+    const buttonBack=el('#rpPane .dp-tasks [data-label^="Roll back the move"]');
+    if(!await buttonBack.isVisible()){
+      const more=el('#rpPane .dp-tasks details.dp-task-more:not([open])>summary');
+      if(await more.isVisible())await more.click();
+    }
+    await buttonBack.click();
+    await el('#lmLeave').waitFor();
+    assert(await el('#lmLeave').isDisabled());
+    await el('#lmWrites').selectOption('saved');
+    for(const key of ['lmLeave','lmPower','lmRollback']){
+      const b=el('#'+key);await b.waitFor();
+      if(key!=='lmLeave'){
+        assert(await b.isDisabled(),'review isolation before '+key);
+        await el('#lmIsolated').check();
+      }
+      await b.click();await confirm();
+    }
+    await page.waitForFunction(()=>document.querySelector('#lmSteps').innerText.includes('W3SVC running'));
+    assert.match(await el('#lmSteps').innerText(),/Paused/);
+  }
+  async function outage({page,el,click,api},mode){
+    const m='/api/repl/monitor';
+    if(mode==='one-click'){
+      await click('#rpPane .dp-tasks [data-label^="Fail over now"]');
+      await el('#migrateConfirmTick').check();await click('#migrateConfirmButton');
+    }
+    if(mode==='witness'||mode==='agent'){
+      await page.waitForFunction(()=>window.__DEMO_INTERNAL__.REPL.agents[0].live.jobs[0]._outage.failed);
+      const v=(await api(m)).monitors['ag1|j-sql01'];
+      assert.equal(v.status.state,mode==='witness'?'cutoff':'agentonly');
+      assert(!v.canFailNow);
+      const denied=await api(m,{agent:'ag1',job:'j-sql01',action:'failover',confirm:'SQL01 to HV01'});
+      assert(denied.status>=400);
+      assert.equal((await api('/api/repl/failover')).failovers.length,0);
+      return;
+    }
+    await page.waitForFunction(()=>document.querySelector('#rmSummary').textContent.includes('original returned'),null,{timeout:25000});
+    const active=await api('/api/repl/failover');
+    assert.equal(active.failovers.length,1);
+    assert.equal(active.failovers[0].mode,'production');
+    const record=await page.evaluate(()=>window.__DEMO_INTERNAL__.S.vmware.rollback.records[0]);
+    assert.equal(record.source.kind,'agent');
+    assert(record.planned.every(s=>s.key!=='network'&&s.key!=='name'));
+    const job=await page.evaluate(()=>window.__DEMO_INTERNAL__.REPL.agents[0].live.jobs[0].status);
+    assert.equal(job.state,'paused');
+    if(mode==='automatic'){
+      await click('#migrationNav [data-tool=rollback]');
+      await click('[data-rb-open="'+record.id+'"]');
+      await el('#rbStart').check();await el('#rbConfirmTick').check();await click('#rbDialogGo');
+      await page.waitForFunction(()=>window.__DEMO_INTERNAL__.S.vmware.rollback.records[0].state==='done');
+      assert.equal((await api('/api/repl/failover')).failovers.length,0);
+      const restored=await page.evaluate(()=>window.__DEMO_INTERNAL__.REPL.agents[0].live.jobs[0].status);
+      assert(!restored.cutoverDone);assert.equal(restored.state,'paused');
+    }
+  }
+  const tasks=[
+    ['cutover&mode=windows-files&scenario=final',simulator],['folder-failover',folders],['test-copy',testVM],
+    ['windows-cutover',ctx=>windows(ctx,false)],['windows-cutover&rehearse=1',ctx=>windows(ctx,true)],
+    ['outage&mode=one-click',ctx=>outage(ctx,'one-click')],['outage&mode=automatic',ctx=>outage(ctx,'automatic')],
+    ['outage&mode=automatic&scenario=witness',ctx=>outage(ctx,'witness')],['outage&mode=automatic&scenario=agent',ctx=>outage(ctx,'agent')]
+  ];
+  try{
+    const queue=tasks.filter(([example])=>!process.env.SIMM_CHECK||example.includes(process.env.SIMM_CHECK));
+    assert(queue.length,'No matching examples');
+    await Promise.all([0,1,2].map(async()=>{
+      while(queue.length){
+        const [example,exercise]=queue.shift();
+        try{await run(example,exercise);}catch(e){failures.push(e.stack||e.message);}
+      }
+    }));
+    assert.deepEqual(failures,[]);
+  }finally{await browser.close();}
+}
+if(process.argv.includes('--browser')){
+  exerciseBrowser().catch(e=>{console.error(e);process.exitCode=1;});
+}

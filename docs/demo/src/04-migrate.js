@@ -280,6 +280,12 @@ X.recordCutover=function(o){var id='r'+(RB.records.length+1);var dc=/^DC/i.test(
   source:{kind:o.method==='copies'?'agent':'vmware',server:'vcenter.example.com',vmId:o.vmId||'',name:o.name,adapterRecord:'C:\\Users\\admin\\AppData\\Local\\Server Inventory Configuration Manager\\VMware\\vcenter.example.com\\Move\\'+o.name+'-adapters.json',nameRecord:o.method==='copies'?'':'C:\\Users\\admin\\AppData\\Local\\Server Inventory Configuration Manager\\VMware\\vcenter.example.com\\Move\\'+o.name+'-name.json'},new:{kind:'hyperv',id:o.hyperVId,name:o.name,host:o.host||'HV01'},
   planned:[{key:'stop',title:'Shut the new VM down'},{key:'check',title:'Check the new VM is off before anything else happens, so its addresses are never used twice'},o.method==='copies'?null:{key:'name',title:'Rename the old VM back to '+o.name+' and take out the note saying it was migrated'},{key:'network',title:'Put the old VM\'s network adapters back'},{key:'start',title:'Start the old VM'}].filter(Boolean),
   window:'Roll back works as long as the old VM stays in vcenter.example.com with its disks. Nothing deletes it.',dataWarning:'Anything written on the new VM since the cutover '+stamp(o.at||now()).slice(0,16)+' is not on the old one.'});
+ if(o.method==='copies'){
+  var row=RB.records[0],agent=agentById(o.agent),job=agent&&agent.live.jobs.find(function(j){return j.spec.id===o.job;});
+  row.source={kind:'agent',name:agent?agent.name:o.name,agent:o.agent,job:o.job,services:job?(job.spec.stopServices||[]).slice():[]};
+  row.planned=row.planned.slice(0,2).concat([{key:'start',title:'Restore the original services and pause replication'}]);
+  row.window='Keep the original machine and its source agent available for recovery.';
+ }
  RB.serial++;return id;};
 X.afterCutover=function(vm,o){
  vlog('[INFO] Set every adapter of the old VM '+vm.name+' to not connect (saved first, so Roll back can put them back).');
@@ -317,13 +323,50 @@ on(/^\/api\/rollback\/(run|stop)$/,function(q){var a=q.match[1];
  var r=RB.records.filter(function(x){return x.id===q.data.id;})[0];if(!r){return bad('That record no longer exists.');}
  if(r.dc&&!q.data.dcConfirmed){return bad('Tick the box to confirm you understand the domain controller warning.');}
  if(RB.running){return bad('Another rollback is running.');}
- r.state='running';r.started=iso();r.steps=r.planned.map(function(s){return {key:s.key,title:s.title,state:''};});RB.running=r.id;RB.serial++;rbRun={r:r,i:0,t:0};return J(202,{ok:true});
+ if(q.data.confirm!==r.name||r.state==='done')return bad('Review this record and confirm the replacement name.');
+ r.state='running';r.started=iso();
+ r.steps=r.planned.filter(function(s){
+  return (s.key!=='network'||q.data.reconnect)&&(s.key!=='start'||q.data.start);
+ }).map(function(s){return {key:s.key,title:s.title,state:''};});
+ RB.running=r.id;RB.serial++;rbRun={r:r,i:0,t:0,start:q.data.start,reconnect:q.data.reconnect};
+ return J(202,{ok:true});
 });
 tickers.push(function(){if(!rbRun){return;}var r=rbRun.r;rbRun.t++;if(rbRun.t%2){return;}var s=r.steps[rbRun.i];
- if(!s){r.state='done';r.finished=iso();r.message=r.name+' is rolled back: the old VM runs again and the new one is off (not deleted).';r.logPath='C:\\Users\\admin\\AppData\\Local\\Server Inventory Configuration Manager\\Rollback\\'+r.id+'.log';RB.running='';RB.serial++;
-  var vm=X.findVMByName(r.name);if(vm){vm.powerState='poweredOn';(vm.nics||[]).forEach(function(n){n.connected=true;});}
-  PLANS.forEach(function(p){p.vms.forEach(function(v){if(v.name===r.name&&v.state==='done'){v.state='ready';delete v.hyperVId;delete v.cutOver;v.notes=['Rolled back '+stamp().slice(0,16)+': the old VM runs again.'];}});});rbRun=null;return;}
- s.state='ok';s.at=iso();s.message={name:'Renamed the old VM back to '+r.name+' and took out the migrated note.',stop:'Shut down through the integration services.',check:'The new VM is off.',network:'Put 1 adapter back as recorded.',start:'Started the old VM in vSphere.'}[s.key]||'Done.';RB.serial++;rbRun.i++;});
+ if(s&&rbRun.stop){
+  r.state='partial';r.finished=iso();r.message='Rollback stopped before the next step. Review both machines before retrying.';
+  RB.running='';RB.serial++;rbRun=null;return;
+ }
+ if(!s){
+  var restart=rbRun.start;
+  r.state='done';r.finished=iso();r.message=r.name+': the new VM is off and retained.';
+  r.logPath='C:\\Users\\admin\\AppData\\Local\\Server Inventory Configuration Manager\\Rollback\\'+r.id+'.log';RB.running='';RB.serial++;
+  if(r.source.kind==='agent'){
+   var ag=agentById(r.source.agent),owner=ag&&ag.live.jobs.find(function(j){return j.spec.id===r.source.job;});
+   var replacement=FAIL.failovers.find(function(f){return f.vmId===r.new.id&&f.mode==='production';});
+   if(replacement)releaseCopies(replacement);
+   if(owner&&restart){
+    delete owner._outage;delete owner.status.cutoverDone;
+    ag.live.reachable=true;demoJobPause(ag.id,owner,true);
+    owner.status.message='The original services are restored. Replication is paused.';
+    r.message+=' '+owner.status.message;
+   }else r.message+=' Verify the original server and its services separately.';
+  }else{
+   var vm=X.findVMByName(r.source.name);
+   if(vm&&restart){vm.powerState='poweredOn';r.message+=' The original VM is running.';}
+   if(vm&&rbRun.reconnect)(vm.nics||[]).forEach(function(n){n.connected=true;});
+   PLANS.forEach(function(p){p.vms.forEach(function(v){
+    if(v.name===r.name&&v.state==='done'&&(!r.plan||r.plan===p.name)){
+     v.state='ready';delete v.hyperVId;delete v.cutOver;v.notes=[r.message];
+    }
+   });});
+  }
+  rbRun=null;return;
+ }
+ s.state='ok';s.at=iso();
+ s.message={name:'Restored the original VM name.',stop:'Shut down the replacement and disconnected it.',check:'The new VM is off.',
+  network:'Restored the recorded adapters.',start:r.source.kind==='agent'?'Restored services and paused replication.':'Started the original VM.'}[s.key]||'Done.';
+ RB.serial++;rbRun.i++;
+});
 
 /* ---------- Replicate servers (agents and jobs) ---------- */
 var REPL={ok:true,pushing:false,pushLog:[],pushResults:null,serial:1,isAdministrator:true,defaultPort:44390,computer:"ADMIN01.example.com",here:{installed:false,running:false},agents:[],targets:[]};X.REPL=REPL;
@@ -336,6 +379,12 @@ function seedRepl(){var t=now();
  var a1={id:'ag1',name:'SQL01',address:'sql01.example.com:44390',thumbprint:'51AC...E9',os:'windows',pushed:true,live:{reachable:true,checked:iso(),version:'3.5.79',computer:'SQL01',platform:'Windows Server 2016 Standard',jobs:[],alerts:[]}};
  var j1=job('j-sql01','SQL01 to HV01',[GB(80),GB(400)]);j1.spec.stopServices=['MSSQLSERVER','SQLSERVERAGENT'];j1.status.state='idle';j1.status.rounds=212;j1.status.recoveryPoint=iso(t-4*MIN);j1.status.initialCopyAt=iso(t-2*86400000);j1.status.lastStart=iso(t-5*MIN);j1.status.lastEnd=iso(t-4*MIN);j1.status.lastDurationSeconds=48;j1.status.lastSent=GB(0.7);j1.status.totalSent=GB(390);j1.status.nextRun=iso(t+40000);j1.status.consistent=true;j1.status.disks.forEach(function(d){d.passes=212;d.done=d.chunks;});j1.rpoSeconds=240;j1.status.message='Up to date as of '+hhmmss(t-4*MIN)+'.';
  a1.live.jobs.push(j1);
+ var example=new URL(location.href).searchParams;
+ if(example.get('example')==='outage'){
+  var mode=example.get('mode'),auto=mode==='automatic',observe=mode==='alert-only'||mode==='unwatched';
+  RMSET['ag1|j-sql01']={agent:a1.id,job:j1.spec.id,mode:observe?(mode==='unwatched'?'off':'alert'):auto?'auto':'oneclick',beatSeconds:30,missed:3,witness:'HV02'};
+  j1._outage=X.practice.create(observe?mode:auto?'automatic':'one-click',example.get('scenario'));
+ }
  var a2={id:'ag2',name:'LEGACY-ERP',address:'192.0.2.90:44390',thumbprint:'77B2...1C',os:'windows',pushed:true,live:{reachable:true,checked:iso(),version:'3.3.0',computer:'LEGACY-ERP',platform:'Windows Server 2003 R2 (Enterprise)',jobs:[],alerts:[]}};
  a2.live.platform='Windows Server 2008 R2 Enterprise';
  var j2=job('j-erp','LEGACY-ERP to HV01',[GB(60),GB(250)]);j2.status.state='syncing';j2.status.rounds=0;j2.status.lastStart=iso(t-3*MIN);j2.status.message='First full copy.';j2._seedLeft=true;a2.live.jobs.push(j2);
@@ -359,9 +408,9 @@ function seedRepl(){var t=now();
  fileTarget.plan.systemWhy=demoWindowsSpace(fileTarget.plan);
  // The linked recovery exercise starts after a previous Windows file pass.
  // Leave the default failed-file and VSS exercise intact for other visitors.
- if(new URL(location.href).searchParams.get('example')==='reconnect'){
+ if(['reconnect','windows-cutover'].includes(example.get('example'))){
   var pl=fileTarget.plan,c=pl.pairs[0],data=pl.pairs[1],target=targetById('tg-hv01');
-  a4.live.version=target.live.info.version='3.5.94';a4.live.alerts=[];
+  a4.live.version=target.live.info.version='3.5.96';a4.live.alerts=[];
   j4.spec.filesOnly=true;
   Object.assign(j4.status,{state:'paused',lastError:'',message:'Paused by an operator.'});
   fileTarget.stage={agent:a4.id,job:j4.spec.id,source:pl.source,path:c.dest,bytes:116*G};
@@ -370,21 +419,134 @@ function seedRepl(){var t=now();
    failed:0,failedDetails:[],failedFiles:[],snapError:'',error:''});
   Object.assign(data,{lastOk:data.lastPass,syncedBytes:data.destUsed,sourceBytes:data.usedBytes,files:4800,syncedFiles:4800,
    failed:0,failedDetails:[],failedFiles:[],snapError:'',error:''});
+  if(example.get('example')==='windows-cutover'){
+   Object.assign(pl,{paused:false,systemMethod:'files',restart:true,shutdown:true});
+   Object.assign(j4.status,{state:'idle',message:'All drives verified. Review the services before cutover.'});
+   pl.pairs.forEach(function(pair){
+    pair.state='done';pair.lastOk=pair.lastPass=iso(t-4*MIN);pair.syncedFiles=pair.files;
+    if(pair.system){pair.dest=fileTarget.stage.path;pair.destUsed=pair.copiedBytes=pair.syncedBytes=pair.sourceBytes;}
+   });
+   pl.systemWhy=demoWindowsSpace(pl);
+  }
  }
  REPL.targets.find(function(t){return t.id==='tg-hv01';}).live.info.volSyncPlan=fileTarget.plan;
 }
 function replSummary(){var s={agents:REPL.agents.length,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};REPL.agents.forEach(function(a){if(!a.live.reachable){s.unreachable++;}a.live.jobs.forEach(function(j){s.jobs++;var st=j.status.state;if(st==='paused'){s.paused++;}else if(st==='error'){s.failing++;}else if(st==='cut-over'){s.cutOver++;}else if(j.rpoSeconds>j.spec.rpoMinutes*60){s.behind++;}else{s.healthy++;}});s.alerts+=a.live.alerts.filter(function(x){return !x.cleared;}).length;});return s;}
 function stripJob(j){var o={};for(var k in j){if(k[0]!=='_'){o[k]=j[k];}}return o;}
-function replView(){var v={};for(var k in REPL){v[k]=REPL[k];}v.agents=REPL.agents.map(function(a){var o=clone({id:a.id,name:a.name,address:a.address,thumbprint:a.thumbprint,os:a.os,pushed:a.pushed});o.live=Object.assign({},a.live,{jobs:a.live.jobs.map(stripJob)});return o;});v.targets=clone(REPL.targets||[]);v.summary=replSummary();v.monitors=rmDemoViews();return v;}
+function replView(){var v={};for(var k in REPL){v[k]=REPL[k];}v.agents=REPL.agents.map(function(a){var o=clone({id:a.id,name:a.name,address:a.address,thumbprint:a.thumbprint,os:a.os,pushed:a.pushed});o.live=Object.assign({},a.live,{jobs:a.live.jobs.map(stripJob)});return o;});v.targets=clone(REPL.targets||[]);v.summary=replSummary();v.readiness=driveReadiness();v.monitors=rmDemoViews();return v;}
 function agentById(id){return REPL.agents.filter(function(a){return a.id===id;})[0];}
 function targetById(id){return (REPL.targets||[]).filter(function(t){return t.id===id;})[0];}
+// Give the real Windows rehearsal form a stable review for this exact
+// source, destination and clean drive set. A new pass invalidates the review.
+function driveReview(a,j,tid,store){
+ var p=store&&store.plan,st=j.status;
+ if(!p||p.agent!==a.id||p.job!==j.spec.id)return null;
+ var clean=!store.running&&p.pairs.length>0&&p.pairs.every(function(d){
+  return d.dest&&d.state==='done'&&!d.failed&&!d.stagePending&&d.lastOk;
+ });
+ var sig=JSON.stringify([tid,j.spec,st.rehearsedAt,st.rounds,p.pairs.map(function(d){
+  return [d.letter,d.dest,d.lastPass,d.lastOk,d.state,d.failed];
+ })]);
+ if(j._fingerprint!==sig){j._fingerprint=sig;j._revision=X.uuid();}
+ return {revision:j._revision,decision:st.cutoverDone?'done':clean?'ready':'blocked',
+  copy:{text:clean?'In sync':'Waiting for a complete pass'},
+  summary:st.rehearsedAt?st.message:'Review the fictional drive mappings and source services.',
+  checks:[{title:'Drive copies',required:true,status:clean?'pass':'fail',
+    detail:clean?'Every drive has a completed pass.':'Complete each drive before switching.'}]};
+}
+function driveReadiness(){
+ var out={};
+ function visit(tid,store){
+  var pl=store.plan,a=pl&&agentById(pl.agent),j=a&&a.live.jobs.find(function(job){return job.spec.id===pl.job;});
+  if(j)out[a.id+'/'+j.spec.id]=driveReview(a,j,tid,store);
+ }
+ visit('',VS);Object.keys(VS_REMOTE).forEach(function(tid){visit(tid,VS_REMOTE[tid]);});
+ REPL.agents.forEach(function(a){a.live.jobs.forEach(function(j){
+  if(!j._outage&&!j._held)return;
+  var msg=j._outage?rmDemoView(a,j).summary:'The copies are in use by '+j._held+'.';
+  out[a.id+'/'+j.spec.id]={decision:'blocked',copy:{text:'Copy protected'},summary:msg,
+   checks:[{title:'Copy protected',required:true,status:'fail',detail:msg}]};
+ });});
+ return out;
+}
+function rehearseRecovery(a,j,d){
+ var store=vsStore(d.target),review=driveReview(a,j,d.target,store),st=j.status;
+ if(!review||review.decision!=='ready'||review.revision!==d.reviewed||
+     !['idle','paused'].includes(st.state)||!j.spec.stopServices.length||j.spec.cutoverAt||j._cut){
+  return bad('Review the completed drive copy and selected services again before rehearsing.');
+ }
+ // This is intentionally separate from _cut, including on cancellation.
+ demoJobPause(a.id,j,true);
+ j._rehearsal=X.practice.create('service-recovery');
+ st.rehearsedAt=iso();st.rehearsing=true;st.message='Rehearsing service recovery. The job is paused.';
+ return ok();
+}
+function tickRehearsal(j){
+ var r=j._rehearsal,st=j.status,p=X.practice.current(r);
+ X.practice.advance(r);st.message=p.text;
+ if(X.practice.completed(r)){
+  delete j._rehearsal;st.rehearsing=false;
+  st.message='Rehearsal complete. The simulated final copy failed. Source services were restored and the job is paused. The target is unchanged.';
+  X.demoToast(st.message);
+ }
+ REPL.serial++;
+}
+// Only the explicit outage example changes reachability. In normal demos an
+// answering source must still block failover.
+function tickOutage(a,j){
+ var run=j._outage,sim=X.practice;
+ if(run.failed||sim.completed(run)||sim.needsDecision(run))return;
+ var next=sim.current(run);
+ if(next.id==='point'&&(!j.status.rounds||j._held))return;
+ sim.advance(run);REPL.serial++;
+ if(next.id==='missed'||next.id==='client'){
+  a.live.reachable=false;
+  if(!run.mode.observe){
+   j.status.state='paused';
+   j.status.message='This outage exercise holds the copies at the last complete point.';
+  }
+ }
+ if(next.id==='network'&&!run.failed){
+  takeCopies(a,j,'production',a.name,j.status.disks.map(function(d){return d.target;}));
+  j.status.message='The replica is serving clients from the last complete recovery point.';
+ }
+ if(next.id==='return'){
+  a.live.reachable=true;j.status.state='paused';
+  j.status.message='The original returned. Its job is paused to protect the active copies.';
+ }
+}
+function outageView(v,j){
+ var r=j._outage,sim=X.practice,wait=sim.needsDecision(r);
+ var blocked=r.failed,safe=wait&&j.status.rounds>0&&!j._held;
+ if(r.mode.observe&&sim.completed(r)){
+  v.status.state=r.mode.observe==='off'?'off':'down';v.short=r.mode.observe==='off'?'Monitoring off':'Alert only';
+  v.summary=r.mode.start;v.status.detail=v.summary;v.failNowWhy=v.summary;return v;
+ }
+ v.canFailNow=!!safe;
+ v.status.state=blocked?(blocked.id==='agent'?'agentonly':blocked.id==='witness'?'cutoff':'failfailed'):
+  sim.completed(r)?'back':wait?'down':r.machine.owner==='target'?'failedover':r.index>=3?'failing':r.index>1?'missed':'watching';
+ v.short=blocked?'Failover held':sim.completed(r)?'Source back':wait?'Source down':r.index<3?'Watching':'Failing over';
+ v.summary=blocked?blocked.reason:sim.completed(r)?j.status.message:wait?'SQL01 is down. The last complete copy is available.':
+  (r.history.length?r.history[r.history.length-1].text:'Monitoring SQL01 in the fictional outage exercise.');
+ v.status.detail=v.summary;v.failNowWhy=safe?'':v.summary;v.why='';return v;
+}
 var RMSET={};
-function rmDemoView(a,j){var k=a.id+'|'+j.spec.id,s=RMSET[k]||{agent:a.id,job:j.spec.id,mode:'oneclick',beatSeconds:30,missed:10};var st=j.status||{},seeded=!!(st.initialCopyAt||st.recoveryPoint),cut=st.state==='cut-over';
+function rmDemoView(a,j){var k=a.id+'|'+j.spec.id,s=RMSET[k]||{agent:a.id,job:j.spec.id,mode:'oneclick',beatSeconds:30,missed:10};var st=j.status||{},seeded=!!(st.initialCopyAt&&st.initialCopyAt!==X.ZERO&&st.rounds),cut=st.state==='cut-over';
  var v={settings:s,status:{agent:a.id,job:j.spec.id,state:s.mode==='off'||cut?'off':'watching',lastBeat:iso(),lastCheck:iso(),detail:'The server answers.'},kind:'hyperv',ready:seeded&&!cut,why:cut?'The job is cut over; nothing is watched after a cutover.':(seeded?'':'The first copy has not finished yet, so there is nothing to fail over to.'),canFailNow:false,failNowWhy:'The server answers, so a failover now would give two servers one name and address.'};
+ if(j._outage)return outageView(v,j);
  v.short=v.status.state==='off'?'':(s.mode==='auto'?'Watched, fails over by itself':'Watched');v.summary=v.status.state==='off'?'Not watched.':'Checked every '+s.beatSeconds+' s; down after '+s.missed+' missed checks. The server answers.';return v;}
 function rmDemoViews(){var m={};REPL.agents.forEach(function(a){(a.live&&a.live.jobs||[]).forEach(function(j){m[a.id+'|'+j.spec.id]=rmDemoView(a,j);});});return m;}
 on('/api/repl/monitor',function(q){var d=q.data||{};if(q.method==='GET'){return ok({monitors:rmDemoViews()});}var a=agentById(d.agent),j=a&&(a.live.jobs||[]).filter(function(x){return x.spec.id===d.job;})[0];if(!j){return bad('That job is not in the console.');}
- if(d.action==='failover'){return bad('The server answers, so a failover now would give two servers one name and address.');}
+ if(d.action==='failover'){
+  if(!j._outage||!rmDemoView(a,j).canFailNow)return bad('Failover is blocked until an outage and a complete recovery point are confirmed.');
+  if(d.confirm!==j.spec.name)return bad('Confirm the selected job.');
+  X.practice.advance(j._outage,true);REPL.serial++;
+ }
+ if(d.action==='clear'&&j._outage){
+  if(j.status.cutoverDone||!a.live.reachable)return bad('Keep this copy protected. Reset the demo for a fresh outage.');
+  delete j._outage;
+ }
+ if(d.action==='save'&&j._outage)return bad('Reset the demo to leave the scripted outage before changing monitoring.');
  if(d.action==='save'){var s=d.settings||{};RMSET[a.id+'|'+j.spec.id]={agent:a.id,job:j.spec.id,mode:s.mode||'oneclick',beatSeconds:+s.beatSeconds||30,missed:+s.missed||10,witness:s.witness||'',vmName:s.vmName||'',switch:s.switch||'',vlan:+s.vlan||0,cluster:!!s.cluster,noStart:!!s.noStart,restart:!!s.restart};}
  return ok({monitor:rmDemoView(a,j)});});
 on('/api/repl/targets',function(q){var d=q.data||{};
@@ -461,9 +623,107 @@ function demoFanout(j){var sp=j.spec,hide=function(r){if(!r||!r.address){return 
  var done=function(r){return r&&r.then?{to:r.then.address,state:'done',at:iso(now()-60000)}:undefined;};
  (j.status.disks||[]).forEach(function(x){x.forward=done(sp.receiver);});
  j.status.also=sp.also.map(function(t){return {id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:j.status.recoveryPoint||iso(),lastSent:52428800,disks:(sp.disks||[]).map(function(x){return {target:x.target,forward:done(t.receiver)};})};});}
+// The Windows job prepares the receiving installation. A disk-only job
+// leaves a complete point for Start VMs from copies. Its VM does not exist yet.
+function cutDestination(a,j){
+ var ids=[''].concat(Object.keys(VS_REMOTE));
+ for(var i=0;i<ids.length;i++){
+  var tid=ids[i],store=vsStore(tid),p=store.plan;
+  if(p&&p.agent===a.id&&p.job===j.spec.id)return {tid:tid,store:store};
+ }
+ return null;
+}
+function showLiveSteps(dest,cv){
+ if(!dest)return;
+ dest.store.cutover=cv;
+ var t=dest.tid&&targetById(dest.tid);
+ if(t&&t.live&&t.live.info)t.live.info.liveCut=cv;
+}
+function startJobCut(a,j,review){
+ var dest=cutDestination(a,j),st=j.status,pl=dest&&dest.store.plan;
+ if(j._held||j._outage||j._rehearsal||j._cut||!a.live.reachable||
+    !['idle','paused'].includes(st.state)||(!pl&&(!availableJob(j)||!st.disks.length))){
+  return 'Wait for a complete idle copy and an answering source.';
+ }
+ if(pl){
+  var check=driveReview(a,j,dest.tid,dest.store);
+  if(check.decision!=='ready'||(review&&check.revision!==review))return 'Review the completed drives and try again.';
+ }
+ delete j.spec.cutoverAt;
+ var down=pl?pl.shutdown!==false:j.spec.shutdownAfterCutover;
+ var steps=[
+  {id:'stop',title:'Stop the selected services',detail:(j.spec.stopServices||[]).join(', ')||'None selected'},
+  {id:'final',title:pl?'Finish and verify all mapped drives':'Verify the final disk round'},
+  {id:'shutdown',title:down?'Shut down the source':'Leave shutdown to the operator'}
+ ];
+ if(pl){
+  steps.push({id:'prepare',title:'Prepare the target to start from the copy'});
+  if(pl.restart&&down)steps.push({id:'restart',title:'Restart the isolated target into its copy'});
+ }
+ var cv={agent:a.id,job:j.spec.id,steps:steps,running:true,done:false};
+ j._cut={dest:dest,cv:cv,step:0,ticks:0,down:down,auto:!!(pl&&pl.restart&&down)};
+ st.state='cutting-over';st.phase=steps[0].title;st.message=st.phase;
+ steps[0].state='running';showLiveSteps(dest,cv);REPL.serial++;
+ return '';
+}
+function tickJobCut(a,j){
+ var c=j._cut,cv=c.cv,st=j.status,steps=cv.steps,p=steps[c.step];
+ if(++c.ticks%2)return;
+ p.state='done';
+ if(p.id==='final'){
+  st.recoveryPoint=iso();st.lastEnd=iso();st.rounds++;j.rpoSeconds=0;
+  if(c.dest)c.dest.store.plan.pairs.forEach(function(pair){
+   if(pair.dest){pair.lastPass=pair.lastOk=pair.finalAt=st.recoveryPoint;}
+  });
+ }
+ c.step++;
+ if(c.step<steps.length){
+  var next=steps[c.step];next.state='running';st.phase=next.title;st.message=st.phase;
+ }else{
+  cv.running=false;cv.done=true;
+  st.state='cut-over';st.cutoverDone=iso();st.phase='';
+  if(c.dest){
+   c.dest.store.plan.paused=true;
+   j._return={review:uuid(),step:c.auto?'moved':c.down?'off':'original',dest:c.dest};
+   st.message=c.auto?'The target restarted into its copy. The original is off.':
+    c.down?'The final copy is ready. Restart the target when ready.':'The final copy is ready. Shut down and isolate the source before restarting the target.';
+  }else{
+   j._return={review:uuid(),step:c.down?'off':'original'};
+   st.message='The final disk round is complete. '+(c.down?'The source was shut down.':'Confirm the original is off before starting a replacement.');
+  }
+  delete j._cut;
+ }
+ REPL.serial++;
+}
+// Exercise all three steps in the real live-move rollback dialog using only
+// the reviewed fictional job. Never inspect or save power-controller inputs.
+on('/api/repl/livetarget-rollback',function(q){
+ var d=q.data||{},a=agentById(d.agent),j=a&&a.live.jobs.find(function(x){return x.spec.id===d.job;});
+ var r=j&&j._return;
+ if(!r||d.computer!==a.name||j._held)return bad('Check the original job and its replacement before rolling back.');
+ if(d.action!=='state'){
+  if(d.reviewed!==r.review||!['none','saved'].includes(d.writes))return bad('Review the move and account for any new writes first.');
+  if(d.action==='leave'&&r.step==='moved'){
+   r.step='off';r.note='The replacement is back in its own Windows. Confirm isolation before powering on the original.';
+  }else if(d.action==='power'&&r.step==='off'&&d.isolated){
+   r.step='original';r.note='The original answers. Confirm its services and restore only what the cutover stopped.';
+  }else if(d.action==='rollback'&&r.step==='original'&&d.isolated){
+   r.step='paused';r.note='Services restored on the original. Replication stays paused. The staged copy is retained.';
+   showLiveSteps(r.dest,null);demoJobPause(a.id,j,true);
+   delete j.status.cutoverDone;j.status.message=r.note;
+  }else return bad('Check which server answers and verify replacement isolation first.');
+  r.review=uuid();REPL.serial++;
+ }
+ var services=j.spec.stopServices||[],states={};
+ services.forEach(function(s){states[s]=r.step==='paused'?'running':'stopped';});
+ return ok({state:{review:r.review,computer:a.name,answering:r.step!=='off',moved:r.step==='moved',powerReady:r.step==='off',
+  jobState:j.status.state,jobMessage:j.status.message,services:services,serviceStates:states,version:a.live.version,
+  note:r.note||'Review any data written since the cutover. Use fictional details only.'}});
+});
 on('/api/repl/job',function(q){var d=q.data,a=agentById(d.agent);if(!a){return bad('That agent is not in the console.');}
  var id=d.action==='save'&&d.spec?d.spec.id:d.id;
  var j=a.live.jobs.filter(function(x){return x.spec.id===id;})[0];
+ if(j&&(j._rehearsal||j._outage||j._held||j._cut&&d.action!=='cancel-cutover')&&d.action!=='log')return bad('This exercise owns the selected copy. Finish the exercise or reset the demo.');
  if(d.action==='save'){var spec=d.spec||{};
   if(id&&!j){return bad('That job no longer exists.');}
   if(j){Object.assign(j.spec,spec);demoFanout(j);REPL.serial++;return ok({job:stripJob(j)});}
@@ -473,20 +733,47 @@ on('/api/repl/job',function(q){var d=q.data,a=agentById(d.agent);if(!a){return b
   demoFanout(nj);nj.status.state='syncing';nj.status.lastStart=iso();nj._seedLeft=true;a.live.jobs.push(nj);REPL.serial++;return ok({job:stripJob(nj)});}
  if(!j){return bad('That job no longer exists.');}
  if(d.action==='log'){return ok({lines:[stamp(now()-2*86400000)+'  Round 1 (first full copy) finished in 41 minutes.',stamp(Date.parse(j.status.lastEnd)||now())+'  Round '+j.status.rounds+' finished in '+j.status.lastDurationSeconds+' seconds; recovery point '+stamp(Date.parse(j.status.recoveryPoint)||now())+'. Change tracking read 1.9 GB of NTFS changes.']});}
- if(['cutover','delete','finish-by-hand'].indexOf(d.action)>=0&&String(d.typed||'').toLowerCase()!==j.spec.name.toLowerCase()){return bad('Confirm with the job\'s name, '+j.spec.name+'.');}
+ if(['cutover','rehearse','delete','finish-by-hand'].indexOf(d.action)>=0&&String(d.typed||'').toLowerCase()!==j.spec.name.toLowerCase()){return bad('Confirm with the job\'s name, '+j.spec.name+'.');}
+ if(d.action==='rehearse'||d.rehearseFailFinal)return rehearseRecovery(a,j,d);
  if(d.action==='schedule'){j.spec.cutoverAt=d.at||undefined;return ok();}
  if(d.action==='pause'||d.action==='resume'){demoJobPause(a.id,j,d.action==='pause');return ok();}
  if(d.action==='sync'||d.action==='rescan'){if(j.status.state==='idle'||j.status.state==='error'){j.status.nextRun=iso(now()+1000);}return ok();}
  if(d.action==='clear'){a.live.alerts.forEach(function(x){x.cleared=true;});return ok();}
- if(d.action==='cutover'){j.status.state='cutting-over';j.status.phase='stopping services';j._cut={t:0};j.status.message='Stopping '+(j.spec.stopServices.length?j.spec.stopServices.join(', '):'nothing')+', then the final round.';return ok();}
- if(d.action==='cancel-cutover'){j.status.state='idle';delete j._cut;j.status.message='Cutover canceled; the services were started again.';return ok();}
- if(d.action==='finish-by-hand'){j.status.state='cut-over';j.status.cutoverDone=true;return ok();}
+ if(d.action==='cutover'){var refusal=startJobCut(a,j,d.reviewed);return refusal?bad(refusal):ok();}
+ if(d.action==='cancel-cutover'){
+  if(j._cut&&j._cut.step>1)return bad('The final pass has finished. Review the target before rollback.');
+  delete j.spec.cutoverAt;
+  if(j._cut){
+   showLiveSteps(j._cut.dest,null);delete j._cut;
+   j.status.phase='';demoJobPause(a.id,j,true);
+   j.status.message='Cutover canceled. Services are restored and the job is paused.';
+  }
+  return ok();
+ }
+ if(d.action==='finish-by-hand'){j.status.state='cut-over';j.status.cutoverDone=iso();j._return={review:uuid(),step:'off'};return ok();}
  if(d.action==='delete'){a.live.jobs.splice(a.live.jobs.indexOf(j),1);return ok();}
  return ok();});
 tickers.push(function(){var t=now();REPL.agents.forEach(function(a){a.live.checked=iso();a.live.jobs.forEach(function(j){var st=j.status;
+ if(j._rehearsal){tickRehearsal(j);return;}
+ if(j._outage){tickOutage(a,j);return;}
  if(st.recoveryPoint&&st.recoveryPoint!==X.ZERO){j.rpoSeconds=Math.round((t-Date.parse(st.recoveryPoint))/1000);}
- if(j._cut){j._cut.t++;if(j._cut.t===3){st.phase='final round';}if(j._cut.t>=9){st.state='cut-over';st.cutoverDone=true;st.phase='';st.recoveryPoint=iso();st.message='The final round finished. '+(j.spec.shutdownAfterCutover?'The server was shut down.':'');delete j._cut;X.recordCutover({name:a.name,hyperVId:'',host:'HV01',method:'copies'});}return;}
+ if(j._cut){tickJobCut(a,j);return;}
+ if(j.spec.cutoverAt&&j.spec.cutoverAt!==X.ZERO&&Date.parse(j.spec.cutoverAt)<=t&&st.state==='idle'){
+  var problem=startJobCut(a,j);
+  if(!problem)return;
+  st.message=problem;
+ }
  if(st.state==='paused'||st.state==='cut-over'||st.state==='held'){return;}
+ if(j.spec.filesOnly&&st.disks.length===0){
+  // File passes are timed by the target. An empty disk round must never
+  // count as another recovery point or invalidate an open review.
+  if(st.state==='idle'&&Date.parse(st.nextRun)<=t){
+   var destination=cutDestination(a,j);
+   if(destination&&!destination.store.running)demoStartFiles(destination.store,false);
+   st.nextRun=iso(t+Math.max(1,destination&&destination.store.plan.every||5)*MIN);
+  }
+  return;
+ }
  if(st.state==='idle'&&Date.parse(st.nextRun)<=t){st.state='syncing';st.lastStart=iso();st.disks.forEach(function(d){d.done=0;d.read=0;d.sent=0;});j._round={need:j._seedLeft?null:GB(rnd(0.3,2))};}
  if(st.state==='syncing'){var seed=!!j._seedLeft,allDone=true;st.disks.forEach(function(d,i){var used=j._used[i];var step=seed?Math.max(GB(3),used/30):d.size/6;d.done=Math.min(d.chunks,d.done+Math.ceil(step/4194304));d.read=Math.round(Math.min(seed?used:d.size,d.done*4194304));d.sent=seed?Math.round(d.read*0.55):Math.round((j._round&&j._round.need||GB(1))*d.done/d.chunks/st.disks.length);if(d.done<d.chunks){allDone=false;}});
   if(allDone){st.rounds++;st.lastEnd=iso();st.lastDurationSeconds=Math.round((t-Date.parse(st.lastStart))/1000);st.recoveryPoint=iso(Date.parse(st.lastStart));st.lastSent=st.disks.reduce(function(s,d){return s+d.sent;},0);st.totalSent+=st.lastSent;st.state='idle';st.nextRun=iso(t+45000);st.consistent=true;st.disks.forEach(function(d){d.passes++;});
@@ -496,6 +783,48 @@ tickers.push(function(){var t=now();REPL.agents.forEach(function(a){a.live.check
 
 /* ---------- Start VMs from copies (agent replicas on this host) ---------- */
 var FAIL={failovers:[]};
+// A held replica belongs to one test or production VM. Ending that VM's
+// test must leave all other holds, completed points and paused jobs alone.
+function takeCopies(a,j,mode,name,disks){
+ var st=j.status;
+ var f={id:'f-'+uuid(),mode:mode,name:name,vmId:uuid(),copies:disks.slice(),recoveryPoint:st.recoveryPoint,started:iso()};
+ FAIL.failovers.push(f);
+ j._holdId=f.id;j._held=mode+' failover '+name;
+ if(mode==='test'){
+  j._priorState=st.state;st.state='held';
+ }else{
+  st.state='cut-over';st.cutoverDone=iso();delete j._return;
+  X.recordCutover({name:name,hyperVId:f.vmId,host:'HV01',method:'copies',agent:a.id,job:j.spec.id});
+ }
+ REPL.serial++;
+ return f;
+}
+function releaseCopies(f){
+ FAIL.failovers=FAIL.failovers.filter(function(x){return x!==f;});
+ REPL.agents.forEach(function(a){a.live.jobs.forEach(function(j){
+  if(j._holdId!==f.id)return;
+  delete j._holdId;delete j._held;
+  if(f.mode==='test'&&j.status.state==='held'){
+   j.status.state=j._priorState||'idle';
+   if(j.status.state==='idle'){j.status.nextRun=iso(now()+5000);}
+  }
+  delete j._priorState;
+ });});
+ REPL.serial++;
+}
+function findCopyJob(disks){
+ if(!Array.isArray(disks)||!disks.length||new Set(disks).size!==disks.length)return null;
+ var found=[];
+ REPL.agents.forEach(function(a){a.live.jobs.forEach(function(j){
+  if(disks.every(function(d){return j.status.disks.some(function(x){return x.target===d;});}))found.push({a:a,j:j});
+ });});
+ return found.length===1?found[0]:null;
+}
+function availableJob(j){
+ var st=j.status;
+ return !!(st.initialCopyAt&&st.initialCopyAt!==X.ZERO&&st.recoveryPoint&&st.recoveryPoint!==X.ZERO&&st.rounds&&
+   !j._held&&!j._cut&&!j._outage&&!j._rehearsal&&['idle','paused','cut-over'].includes(st.state));
+}
 function copies(){var list=[];REPL.agents.forEach(function(a){a.live.jobs.forEach(function(j){j.status.disks.forEach(function(d,i){var seeded=j.status.initialCopyAt&&j.status.initialCopyAt!==X.ZERO;list.push({name:d.target,size:d.size,complete:!!seeded&&j.status.state!=='syncing',verified:false,round:j.spec.id+'@'+j.status.recoveryPoint,job:j.spec.id,recoveryPoint:j.status.recoveryPoint,updated:iso(),busy:j.status.state==='syncing',generation:i===0?2:1,held:j._held||undefined,machine:i===0?{name:a.name,cpus:8,memoryMB:65536,firmware:'uefi',adapters:1,addresses:['192.0.2.40']}:undefined});});});});return list;}
 /* Make this computer the moved server: the demo is a Hyper-V host, so the card checks a copy and stops at its findings. */
 var BH={record:null,last:null,permanent:{}};
@@ -603,6 +932,18 @@ function demoStartFiles(store,fin,letters){
    p.watchStatus=activePlan.watch&&!fin?{mode:'idle',pending:0,checkedAt:iso()}:null;
    if(fin){p.finalOk=true;p.finalAt=iso();}
    store.running=activePlan.pairs.some(function(pair){return pair.state==='running';});
+   if(!store.running&&activePlan.agent&&activePlan.job){
+    var source=agentById(activePlan.agent);
+    var j=source&&source.live.jobs.find(function(x){return x.spec.id===activePlan.job;});
+    var mapped=activePlan.pairs.filter(function(pair){return pair.dest;});
+    if(j&&j.spec.filesOnly&&mapped.length&&mapped.every(function(pair){return pair.lastOk&&pair.state==='done';})){
+     j.status.rounds++;j.status.lastEnd=iso();
+     j.status.recoveryPoint=iso(Math.min.apply(null,mapped.map(function(pair){return Date.parse(pair.lastOk);})));
+     j.status.nextRun=iso(now()+Math.max(1,activePlan.every||5)*MIN);
+     if(!j.status.initialCopyAt||j.status.initialCopyAt===X.ZERO)j.status.initialCopyAt=iso();
+     j.status.state='idle';j.status.message='All drives verified.';
+    }
+   }
    REPL.serial++;
   },5000);
   if(!store.timers){store.timers={};}
@@ -618,6 +959,7 @@ function demoJobPause(agent,j,paused){
   if(!plan||plan.job!==j.spec.id||plan.agent!==agent){return;}
   plan.paused=paused;
   if(!paused){
+   if(j.spec.filesOnly)j.status.nextRun=iso(now()+Math.max(1,plan.every||5)*MIN);
    demoStartFiles(store,false,plan.pairs.filter(function(p){return p.resume||(plan.watch&&p.stagePending);}).map(function(p){return p.letter;}));
    return;
   }
@@ -631,7 +973,7 @@ function demoJobPause(agent,j,paused){
  REPL.serial++;
 }
 on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'',store=vsStore(tid);
- if(q.method==='GET'){var o={ok:true,running:store.running,error:store.error,hasPassword:false};if(store.plan){o.plan=store.plan;}if(q.query.get('dests')==='1'){o.dests=X.demoDestinations(tid);o.blankDisks=[{number:3,size:1024*G,vendor:'Virtual',product:'Disk',blank:true}];}return J(200,o);}
+ if(q.method==='GET'){var o={ok:true,running:store.running,error:store.error,hasPassword:false};if(store.plan){o.plan=store.plan;o.cutover=store.cutover||null;}if(q.query.get('dests')==='1'){o.dests=X.demoDestinations(tid);o.blankDisks=[{number:3,size:1024*G,vendor:'Virtual',product:'Disk',blank:true}];}return J(200,o);}
  if(d.action==='read'){
   var source=String(d.source||'FS01').toUpperCase(),old=store.plan;
   if(old&&old.source===source&&old.agent===(d.agent||'')){old.readAt=iso();return ok({plan:old});}
@@ -715,9 +1057,21 @@ on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'
  return ok();});
 on('/api/repl/failover',function(q){var d=q.data,tid=q.query.get('target')||'',tg=tid?targetById(tid):null,hv=tg?!!(tg.live&&tg.live.info&&tg.live.info.isHyperV):true,fld=(tg&&tg.folder)||'D:\\Migration\\Received';
  if(q.method==='GET'){var o={ok:true,hyperV:hv,folder:fld,receiving:true,failovers:FAIL.failovers,copies:copies()};if(q.query.get('switches')==='1'){o.switches=[{name:'SET-vSwitch0',type:'External'},{name:'Isolated test',type:'Private'}];}return J(200,o);}
- if(d.action==='start'){var r=d.request||{};var f={id:'f'+(FAIL.failovers.length+1),mode:r.mode||'test',name:r.name,vmId:uuid(),copies:r.copies||[],recoveryPoint:iso(),started:iso()};FAIL.failovers.push(f);REPL.agents.forEach(function(a){a.live.jobs.forEach(function(j){if(j.status.disks.some(function(x){return (r.copies||[]).indexOf(x.target)>=0;})){j._held='test failover '+r.name;if(f.mode==='test'){j.status.state='held';}}});});
-  if(f.mode==='production'){X.recordCutover({name:String(r.name||'VM'),hyperVId:f.vmId,host:'HV01',method:'copies'});}return ok();}
- if(d.action==='end'){FAIL.failovers=FAIL.failovers.filter(function(x){return x.id!==d.id;});REPL.agents.forEach(function(a){a.live.jobs.forEach(function(j){if(j._held){delete j._held;if(j.status.state==='held'){j.status.state='idle';}}});});return ok();}
+ if(d.action==='start'){
+  var r=d.request||{},item=findCopyJob(r.copies);
+  if(!hv||!item||!availableJob(item.j))return bad('Select available disks from one complete recovery point on Hyper-V.');
+  if(!r.name||d.confirm!==r.name||!['test','production'].includes(r.mode))return bad('Confirm the name and choose a test or production VM.');
+  if(FAIL.failovers.some(function(f){return f.name.toLowerCase()===r.name.toLowerCase();}))return bad('That VM name is already in use.');
+  if(r.mode==='production'&&item.j.status.state!=='cut-over'&&item.a.live.reachable){
+   return bad('Keep the production VM off while the original is still running.');
+  }
+  return ok({failover:takeCopies(item.a,item.j,r.mode,r.name,r.copies)});
+ }
+ if(d.action==='end'){
+  var f=FAIL.failovers.find(function(x){return x.id===d.id;});
+  if(!f||d.confirm!==f.name)return bad('Select the active copy and confirm its VM name.');
+  releaseCopies(f);return ok();
+ }
  return ok();});
 var TT={running:false,log:[],error:'',tests:[]};
 on('/api/repl/targettest',function(q){var t=V.target;if(q.method==='GET'){return J(200,Object.assign({ok:true,connected:!!t.connected,platform:t.platform||'',server:t.server||'',user:t.user||'',node:t.node||''},TT));}
@@ -922,9 +1276,25 @@ function bulkOne(d,row){var a=d.action;if(a!=='wave'&&a!=='createjob'&&row.actio
   if(a==='cancelcutover'){delete v.cutoverAt;return {ok:true,text:'Cutover canceled.'};}
   if(a==='wave'){v.wave=d.wave;var pv=VM.plan.vms.filter(function(x){return x.id===v.id;})[0];if(pv){pv.wave=d.wave;pv.manual=true;}return {ok:true,text:'Wave '+d.wave+'.'};}}
  if(row.kind==='job'){var ag=agentById(row.agent),j=ag&&ag.live.jobs.filter(function(x){return x.spec.id===row.job;})[0];if(!j){return {ok:false,text:'Not found.'};}
+  if(j._rehearsal||j._outage||j._held&&a!=='endtest')return {ok:false,text:'Wait for the active exercise or reset the demo.'};
   if(a==='sync'){j.status.nextRun=iso();return {ok:true,text:'Round started.'};}if(a==='pause'||a==='resume'){demoJobPause(ag.id,j,a==='pause');return {ok:true,text:a==='pause'?'Paused.':'Resumed.'};}
-  if(a==='cutover'){j.status.state='cutting-over';j._cut={t:0};return {ok:true,text:'Cutting over.'};}if(a==='wave'){j._wave=d.wave;return {ok:true,text:'Wave '+d.wave+'.'};}
-  if(a==='test'){j.status.state='held';j._held='test';return {ok:true,text:'Test VM started from the copies.'};}if(a==='endtest'){j.status.state='idle';delete j._held;return {ok:true,text:'Test ended.'};}}
+  if(a==='cutover'){
+   if(d.at&&d.at!==X.ZERO){j.spec.cutoverAt=d.at;return {ok:true,text:'Cutover scheduled.'};}
+   var reason=startJobCut(ag,j);return {ok:!reason,text:reason||'Cutting over.'};
+  }
+  if(a==='cancelcutover'){delete j.spec.cutoverAt;return {ok:true,text:'Schedule canceled.'};}
+  if(a==='wave'){j._wave=d.wave;return {ok:true,text:'Wave '+d.wave+'.'};}
+  if(a==='test'){
+   if(!availableJob(j)||!j.status.disks.length)return {ok:false,text:'No complete test copy is available.'};
+   takeCopies(ag,j,'test',ag.name+'-TEST',j.status.disks.map(function(d){return d.target;}));
+   return {ok:true,text:'Test VM started from the copies.'};
+  }
+  if(a==='endtest'){
+   var test=FAIL.failovers.find(function(f){return f.id===j._holdId&&f.mode==='test';});
+   if(!test)return {ok:false,text:'No test VM is running for this job.'};
+   releaseCopies(test);return {ok:true,text:'Test ended.'};
+  }
+ }
  if(row.kind==='agent'&&a==='createjob'){var ag2=agentById(row.agent);var nj=job('j-'+Math.random().toString(16).slice(2,10),ag2.name+' to HV01',[GB(80),GB(200)]);var tmpl=d.template||{};nj.spec.stopServices=(tmpl.servicesByAgent?tmpl.servicesByAgent[row.agent]:tmpl.stopServices)||[];nj.spec.shutdownAfterCutover=!!tmpl.shutdownAfterCutover;nj.status.state='syncing';nj.status.lastStart=iso();nj._seedLeft=true;ag2.live.jobs.push(nj);if(GROUPS.member['agent:'+ag2.id]){GROUPS.member['job:'+ag2.id+'|'+nj.spec.id]=GROUPS.member['agent:'+ag2.id];delete GROUPS.member['agent:'+ag2.id];}return {ok:true,text:'Job created; the first copy started.'};}
  if(row.kind==='vm'&&a==='wave'){var pv2=VM.plan.vms.filter(function(x){return x.id===row.vm;})[0];if(pv2){pv2.wave=d.wave;pv2.manual=true;}return {ok:true,text:'Wave '+d.wave+'.'};}
  return {ok:false,text:'Skipped.'};}

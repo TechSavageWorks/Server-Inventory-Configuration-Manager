@@ -32,6 +32,7 @@ def build():
     i = h.index('<script>\n')
     h = h[:i] + tags + h[i:]
     h = h.replace('<title>', '<title>Demo · ', 1)
+    h = h.replace('</head>', '<link rel="stylesheet" href="simulator.css">\n</head>', 1)
     return h
 
 
