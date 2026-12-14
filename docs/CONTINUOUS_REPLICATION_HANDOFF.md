@@ -2,6 +2,58 @@
 
 ## Volume capture lab
 
+### Disk attribute reads and rejected capture windows
+
+After [b7e7bd9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b7e7bd9f459c8506e497d8c272efee31c5b839fc), a mixed NTFS recovery run on lab driver 026 stopped on a disk attribute read after 51 acknowledged records. The writer finished locally. No final image, replacement or receipt was published. The [new query check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#disk-attribute-query-during-ntfs-capture) reproduced the loss on 026 and verified a narrower rule on 027 in the disposable source. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49248919975) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49248919927) passed on b7e7bd9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49248919975/job/151513852175) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+#### What stopped the original run
+
+The ordinary file check reported a mismatch. An independent comparison found one 4 KiB page at offset 4,096. The recovery writer deliberately sets this page before the mixed workload. The [recovery-specific check](../tests/volumelab/marked_loss_windows_test.go) located the unique marked fixture in the measured seed. Replaying the 51 records recovered that first marker. All 131,072 final file bytes matched the interrupted workload. Neither the ordinary file nor a completed recovery file matched. The paused input refused publication and all five files kept their hashes. This trial remains excluded.
+
+On 026, Windows returned the expected 16 bytes with version 16 and the filter reported unsupported control 0x700f0. Build 027 forwards the [documented read](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-ioctl_disk_get_disk_attributes) without affecting capture only for minor function zero, no input and one SDK result buffer of exactly 16 bytes. It never inspects returned data. The test did not issue a setter. Only the disposable source's marked volume had the test filter. Driver Verifier targeted that driver alone.
+
+- All 32 exact queries left the log unchanged across four modes. All seven unexpected requests stopped capture, including five accepted by Windows.
+- In three fresh full-ring trials, 273 file writes produced 294 observed volume writes each. The exact query preserved the map under lock. An oversized result buffer made it unusable at the same count. The original loss remained visible.
+- Two complete sets of cached, mapped and overwrite writers passed the query check. Each run reproduced all six intended states at flushes, the entire 224 MiB partition under lock and the reopened file. No transient overwrite value appeared in the block trace.
+
+#### Two excluded cached trials
+
+One monitored seed saw a delayed 4 KiB paging write after two quiet intervals. The reader exited before the writer started. Its file was unchanged and it had no journal, receipt or seal. All file modes now wait for three consecutive quiet intervals while disarmed. Both monitored scans still have to pass on the first attempt.
+
+Another cached run passed that preflight and the query but a paging write arrived during one unfinished flush. The filter stopped after 15 reserved slots with zero acknowledged. The [independent check](../tests/volumelab/ntfs_windows_test.go) matched all 131,072 final file bytes and verified no journal or seal. Reads, acknowledgment, marking, sealing and restart failed. The original conflict remained until reset. A fresh trial used a new file and seed.
+
+#### Change maps and remounts
+
+Both builds passed the independent invalidation, owner exit and reset checks. The stale command failed even when both epochs recorded the same number of attempted writes. A real remount after [locked recovery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#limits-of-a-locked-ntfs-restart) still invalidated capture. Each case compared all 234,881,024 bytes under lock, refused further consumption after remount and required a fresh monitored baseline before starting the short writer. No old history could be published. The two builds gave the same counts in these six successful trials.
+
+| Build and writer | Changed pages | Unrecognized controls on remount | Writes after new seed | Paging writes | Payload bytes | Volume flushes | Matched file states | Transient overwrites |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 026 and 027 cached | 29 | 4 | 35 | 28 | 217,088 | 16 | 6/6 | 0 |
+| 026 and 027 mapped | 29 | 4 | 27 | 20 | 180,224 | 16 | 6/6 | 0 |
+| 026 and 027 overwrite | 29 | 4 | 35 | 28 | 217,088 | 16 | 6/6 | 0 |
+
+No Hyper-V storage error counter increased during the six repeat map and remount checks. These totals cover both OS layers and both virtual scratch disks.
+
+#### Replacement after loss on the mixed writer
+
+A strict live run on 027 acknowledged 302 records before the writer exited. It never encountered the required fault. The reader exited unsealed. [Owner loss](CONTINUOUS_REPLICATION_VOLUME_LAB.md#inspect-an-excluded-live-reseed) prevented receipt, restart and publication. The 302 records and all file bytes were verified separately. This attempt does not count as recovery.
+
+The separate [delayed reader](../tests/volumelab/resync_windows_test.go) waited for the first writer page at offset 16,384 to reach durable input. It then stopped consuming at five acknowledgments. Outstanding records rose from one to 256. The driver refused the next read before the independent writer exited. All 108 writer updates finished locally. A separate live trial permitting concurrent ordinary flushes stopped on a paging write during a flush after 276 acknowledgments.
+
+| Driver build | Source workload | Loss | Last slot consumed | Last durable input | Observed writes | Changed pages | Reread bytes |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 026 | Filled ring | Full | 3 | 3 | 487 | 53 | 217,088 |
+| 026 | Interrupted journal | Full | 3 | 3 | 489 | 51 | 208,896 |
+| 027 | Filled ring | Full | 3 | 3 | 487 | 53 | 217,088 |
+| 027 | Interrupted journal | Full | 3 | 3 | 492 | 55 | 225,280 |
+| 027 | Live with parallel flushes | Conflict | 276 | 276 | 213 | 53 | 217,088 |
+| 027 | Stopped reader | Conflict | 3 | 3 | 213 | 53 | 217,088 |
+| 027 | Live, consumer held | Full | 5 | 5 | 213 | 51 | 208,896 |
+
+Each of the seven [replacements](CONTINUOUS_REPLICATION_VOLUME_LAB.md#replacement-after-a-capture-gap) reconstructed all 224 MiB. The source reread 369 pages in total and compared every byte to an independent full read under lock. PowerShell Direct relayed four checked inputs for each trial. The driver-free receiver independently matched each partition and file, rejected eight invalid inputs per trial and refused a receipt for a missing marker before and after reopening. Only the 36-byte seed receipt returned. The old stream could not use it and the new one stayed paused at zero. The two interrupted inputs remained unrecoverable. The host recorded 119 files before the cold checks. No virtual storage error count rose during the repeat recovery series.
+
+Next, test a paired transfer of the reconstruction inputs without using the host to relay volume bytes. Exercise a real SQLite freeze with a terminated writer, preserve the interrupted receiver group and check the application history. Require independent cold checks of all evidence, removal of the driver and temporary trust, and restoration of the original guests. The engine stays inactive and existing methods and Pause remain unchanged.
+
 ### Recovered bytes after three power interruptions
 
 After [67852fd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/67852fd5f396788cc8f643dd7260cc2f308cb7af), the three [interruption cases](CONTINUOUS_REPLICATION_VOLUME_LAB.md#partial-receipts-and-interrupted-admission) all reached verified local recovery within ten minutes. The receiver stayed off. Each restarted source had a fresh, empty driver instance. It refused the previous receipt even with the current sequence and epoch. The first case also refused the previous instance at a matching dirty-write count. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49245537064) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49245536733) passed on 67852fd. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49245537064/job/151502504803) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.

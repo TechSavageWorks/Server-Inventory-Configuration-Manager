@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 	cr "serverinventory/internal/continuousrepl"
@@ -155,6 +156,10 @@ func TestNTFSLiveReseed(t *testing.T) {
 	runReseed(t, liveReader)
 }
 
+func TestNTFSLaggingReseed(t *testing.T) {
+	runReseed(t, laggingReader)
+}
+
 func TestNTFSParallelReseed(t *testing.T) {
 	runReseed(t, parallelReader)
 }
@@ -171,7 +176,73 @@ const (
 	liveReader
 	parallelReader
 	interruptedReader
+	laggingReader
 )
+
+// Stop consuming only after the first independent file update has
+// reached the durable journal. Leave the writer and driver untouched.
+// Do not inject a control failure or acknowledge anything during the hold.
+func (in *ntfsInput) lagBehindWriter(t *testing.T, v *volume, done <-chan struct{}) error {
+	t.Helper()
+	const at = 16384
+	states, _ := witness(make([]byte, fileSize), "cached")
+	want := states[0][at : at+pageBytes]
+	start := uint64(in.Offset + at)
+	var held, tail uint64
+	for {
+		select {
+		case <-done:
+			t.Fatal("writer finished before a live refusal")
+		default:
+		}
+		if held != 0 {
+			r := v.do(t, query, 0)
+			if r.identity != v.key || r.ack != held || r.tail < tail || r.tail > maxMixedRecords {
+				t.Fatalf("unexpected change during held intake %s", r)
+			}
+			if r.mode == lost {
+				if r.tail == tail {
+					t.Fatal("no intake growth after the hold")
+				}
+				_, err := v.request(peek, 0)
+				select {
+				case <-done:
+					t.Fatal("writer exited before the refused read completed")
+				default:
+				}
+				t.Logf("held at %d, outstanding slots grew from %d to %d before writer exit",
+					held, tail-held, r.tail-held)
+				return err
+			}
+			if r.mode != active {
+				t.Fatalf("unexpected held mode %s", r)
+			}
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		first := v.do(t, peek, 0)
+		if first.mode != active || first.ack != in.Tip.Cursor || first.tail > maxMixedRecords {
+			t.Fatalf("unexpected first writer input %s", first)
+		}
+		if first.seq == 0 {
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		from := len(in.trace)
+		fail(t, in.admit(t, v, first, active))
+		for _, r := range in.trace[from:] {
+			if r.offset <= start && r.offset+uint64(len(r.payload)) >= start+pageBytes &&
+				bytes.Equal(r.payload[start-r.offset:start-r.offset+pageBytes], want) {
+				begin := v.do(t, query, 0)
+				if begin.identity != v.key || begin.mode != active || begin.ack != in.Tip.Cursor {
+					t.Fatalf("cannot hold active input %s", begin)
+				}
+				held, tail = begin.ack, begin.tail
+				break
+			}
+		}
+	}
+}
 
 // Cause real ring loss after CaptureBatch flushes its intent, before
 // the first recheck. Do not fake a driver error or edit a journal.
@@ -199,7 +270,7 @@ func runReseed(t *testing.T, kind gapTrial) {
 	if os.Getenv("SIMM_NTFS_MODE") != "mixed" {
 		t.Skip("requires the separate mixed workload")
 	}
-	live := kind == liveReader || kind == parallelReader
+	live := kind == liveReader || kind == parallelReader || kind == laggingReader
 	action := uint32(arm)
 	if kind == parallelReader {
 		action = armParallelFlushes
@@ -224,7 +295,11 @@ func runReseed(t *testing.T, kind gapTrial) {
 	if live {
 		var stopped error
 		runWriter(t, "mixed", func(done <-chan struct{}) {
-			stopped = in.consume(t, v, done)
+			if kind == laggingReader {
+				stopped = in.lagBehindWriter(t, v, done)
+			} else {
+				stopped = in.consume(t, v, done)
+			}
 		})
 		if !errors.Is(stopped, windows.ERROR_NOT_READY) {
 			t.Fatalf("expected driver refusal during live intake, got %v", stopped)
@@ -241,6 +316,11 @@ func runReseed(t *testing.T, kind gapTrial) {
 		runWriter(t, "mixed", nil)
 	}
 	gap := v.require(t, lost)
+	const maxWriteSlots = (1 << 20) / chunkBytes
+	if kind == laggingReader && (gap.ack != in.Tip.Cursor ||
+		(gap.loss == 1 && (gap.detail == 0 || gap.detail > maxWriteSlots || gap.tail-gap.ack+uint64(gap.detail) <= depth))) {
+		t.Fatalf("inconsistent refusal during held intake %s", gap)
+	}
 	if kind == parallelReader && (gap.loss != 3 || (gap.detail|(gap.detail>>8))&dataFlag == 0) {
 		t.Fatalf("expected a real write conflict with parallel flushes enabled, got %s", gap)
 	}

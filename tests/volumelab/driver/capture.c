@@ -85,6 +85,9 @@ IsStorageInfoQuery(PIRP irp, PIO_STACK_LOCATION stack)
            q->Flags == 0 && q->Reserved == 0;
 }
 
+C_ASSERT((IOCTL_DISK_GET_DISK_ATTRIBUTES & 3) == METHOD_BUFFERED);
+C_ASSERT(sizeof(GET_DISK_ATTRIBUTES) == 16);
+
 // Only controls known to leave volume contents unchanged are exempt.
 // Pass-through, offload, trim and zeroing can change bytes outside writes.
 static BOOLEAN
@@ -93,6 +96,12 @@ LeavesDataUnchanged(PIRP irp, PIO_STACK_LOCATION stack)
     switch (stack->Parameters.DeviceIoControl.IoControlCode) {
     case IOCTL_STORAGE_FIRMWARE_GET_INFO:
         return IsStorageInfoQuery(irp, stack);
+    case IOCTL_DISK_GET_DISK_ATTRIBUTES:
+        // Only the observed ntdddisk.h query. Forward it without reading
+        // the output. Other sizes and SET remain on the loss path.
+        return stack->MinorFunction == 0 &&
+               stack->Parameters.DeviceIoControl.InputBufferLength == 0 &&
+               stack->Parameters.DeviceIoControl.OutputBufferLength == sizeof(GET_DISK_ATTRIBUTES);
     case IOCTL_VOLUME_IS_DYNAMIC:
         // ntddvol.h specifies no input and a BOOLEAN result. Leave
         // other buffer shapes on the ordinary loss path. The query

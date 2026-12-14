@@ -132,7 +132,7 @@ func rejectInterruptedInput(t *testing.T, tip cr.Position, head, ring, queue []b
 // A loss may race an in-progress commit. It is possible for the paused
 // journal to lead the driver's last receipt by up to one complete group.
 // Inspect it read-only. A valid prefix must never become a final image.
-func inspectPrefix(t *testing.T, epoch string, gap reply) {
+func readFailedPrefix(t *testing.T, epoch string, gap *reply) (cr.Position, []cr.Record) {
 	t.Helper()
 	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-ntfs")
 	if _, err := os.Lstat(filepath.Join(dir, "image.seal")); !errors.Is(err, os.ErrNotExist) {
@@ -150,23 +150,34 @@ func inspectPrefix(t *testing.T, epoch string, gap reply) {
 	}
 	fail(t, json.Unmarshal(bytes.TrimRight(ring[32:4096], "\x00"), &h))
 	if h.ID.Job != "volume-lab" || h.ID.Epoch != epoch || h.ID.Volume != "ntfs-mixed" ||
-		h.Captured < gap.ack || h.Captured > gap.tail || h.Captured-gap.ack > cr.MaxCaptureBatch {
+		h.Captured > maxMixedRecords || (gap != nil &&
+		(h.Captured < gap.ack || h.Captured > gap.tail || h.Captured-gap.ack > cr.MaxCaptureBatch)) {
 		t.Fatal("unexpected prefix identity or length")
 	}
 	tip := cr.Position{Stream: h.ID, Cursor: h.Captured, Digest: h.Tail}
+	var records []cr.Record
 	if bytes.Equal(head, make([]byte, sha256.Size)) {
 		rejectInterruptedGroup(t, tip, head, ring, read("source.crq", 4096+64<<10))
 		t.Logf("no seal, interrupted group after %d, both decoder and journal refused recovery", h.Captured)
 	} else {
-		records, err := decodeInput(tip, head, ring, NTFSHistory)
+		var err error
+		records, err = decodeInput(tip, head, ring, NTFSHistory)
 		fail(t, err)
-		t.Logf("no seal, %d verified prefix records, %d committed beyond driver receipt", len(records), h.Captured-gap.ack)
+		if gap != nil {
+			t.Logf("no seal, %d verified prefix records, %d committed beyond driver receipt", len(records), h.Captured-gap.ack)
+		}
 	}
 	for _, marker := range [][]byte{nil, head} {
 		if _, _, err := sealedImage(epoch, marker, head, ring); !errors.Is(err, cr.ErrReconcile) {
 			t.Fatal("receiver accepted an unsealed prefix")
 		}
 	}
+	return tip, records
+}
+
+func inspectPrefix(t *testing.T, epoch string, gap reply) {
+	t.Helper()
+	readFailedPrefix(t, epoch, &gap)
 	initial := pattern(fileSize, 911)
 	copy(initial, epoch)
 	states, _ := witness(initial, "mixed")
