@@ -75,7 +75,7 @@ function practiceExamples(){
   add('alert-only','Alert only','SQL01','HV01',disk,{policy:'alert',track:'outage'});
   add('unwatched','Monitoring off','SQL01','HV01',disk,{policy:'off',track:'outage'});
   add('production','Production from copies','SQL01','HV01',disk,{task:'production',tool:'Start VMs from copies'});
-  add('failback','Reverse protection and failback','DR-SQL01','SQL01',disk,{task:'reverse'});
+  add('failback','Reverse protection and failback','SQL01','DR-SQL01',disk,{task:'reverse',name:'Return SQL01 from recovery',done:true});
   group='Data and roles';
   add('folders','Continuous folders','FS01','FS02',{kind:'folder',shutdown:true,interval:5,network:'alias',
     setup:'Keep the team share up to date. Try an outage or a planned handoff to a standby.',

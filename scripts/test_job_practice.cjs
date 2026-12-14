@@ -17,6 +17,7 @@ async function checkPracticePaths(browser){
   const block={kind:'disk',hasDisks:true,policy:'oneclick',services:['Inventory'],monitorStart:false,
     volumes:[{from:'0',to:'Orders.vhdx',size:'25 GB'}],confirmation:'typed'};
   const fixtures=[
+    {...files,confirmation:'prompt'},{...files,confirmation:'none'},
     files,{...files,services:[],quick:false,network:'later',shutdown:false,restart:false,sample:true,setup:'Select a target.'},
     {...files,paused:false,initiallyReady:true,point:'2026-05-02 10:30 AM'},
     {...files,method:'vhdx',volumes:[{from:'0',to:'Original.vhdx'},files.volumes[1]],policy:'auto',hasDisks:true,monitorRestart:true,dark:true,done:true},
@@ -77,7 +78,21 @@ async function checkPracticePaths(browser){
                 case 'labUsed':click('lab-return');break;
                 case 'labBack':pick('back-pick','first');click('run-return');break;
                 case 'production':pick('set-pick','first');click('use-set');break;
-                case 'reverse':pick('reverse-from','first');click('reverse-copy');break;
+                case 'reverse':click('protect');break;
+                case 'reverseCheck':
+                  pick('reverse-from','second');click('reverse-copy');expect(view()==='reverseCheck','accepted wrong direction');
+                  pick('reverse-from','first');click('reverse-copy');break;
+                case 'reverseMedia':
+                  if(control('create-media')){pick('reverse-platform','physical');click('create-media');}else click('to-receiver');break;
+                case 'reverseReceiver':
+                  pick('original-disks','second');click('connect-reverse');expect(view()==='reverseReceiver','wrong disk accepted');
+                  pick('original-disks','first');click('connect-reverse');break;
+                case 'reverseActive':
+                  click('too-soon');expect(view()==='reverseActive','premature failback');
+                  click('write-dr');click('fb-cut');break;
+                case 'reverseCut':tick('stop-dr');click('fb-confirm');break;
+                case 'reverseFinish':
+                  click('check-dr');if(view()==='reverseFinish')click('finish-dr');break;
                 case 'newMove':click('route-'+({windows:'live',folder:'folders',vm:'vms',sql:'sqldbs',disk:'servers',dc:'dcs'})[job.kind]);break;
                 case 'setup':pick('source','old');pick('target','new');click('create');break;
                 case 'method':pick('method',({vm:job.direct?'move':'plans',disk:'replicate',sql:'sqlmove',dc:'dcmove'})[job.kind]);click('choose-method');break;
@@ -117,7 +132,11 @@ async function checkPracticePaths(browser){
                 case 'launch':click('open-cut');break;
                 case 'confirm':
                   if(control('preview'))click('preview');
-                  else{if($('typed'))$('typed').value=job.name;tick('confirm');if($('shutdown')&&!$('shutdown').checked)tick('isolate');click('cut');}
+                  else{
+                    if($('typed'))$('typed').value=job.kind==='folder'?job.source.split('.')[0]:job.name;
+                    tick('confirm');if($('shutdown')&&!$('shutdown').checked)tick('isolate');click('cut');
+                    if(job.confirmation==='prompt')click('approve-action');
+                  }
                   break;
                 case 'final':click('check-final');break;
                 case 'manual':click('shutdown-source');break;
@@ -133,11 +152,13 @@ async function checkPracticePaths(browser){
                   }break;
                 case 'return':
                   if(control('preserve'))click('preserve');
-                  else{pick('writes','saved');click('switch-back');}break;
+                  else{pick('writes','saved');click('switch-back');if(job.kind==='windows')click('approve-action');}break;
                 case 'isolateBack':
                   click('power-old');expect(view()==='isolateBack','premature restart');
-                  click('check-back');tick('isolated');click('power-old');break;
-                case 'original':if(control('reconcile'))click('reconcile');else click('restore');break;
+                  click('check-back');tick('isolated');click('power-old');if(job.kind==='windows')click('approve-action');break;
+                case 'original':
+                  if(control('reconcile'))click('reconcile');
+                  else{click('restore');if(job.kind==='windows')click('approve-action');}break;
                 case 'checkOriginal':pick('backTo','old');click('verify-rollback');break;
                 case 'policy':click('lose');break;
                 case 'outage':click('witness');break;
@@ -161,6 +182,7 @@ async function checkPracticePaths(browser){
             expect(failures===(fault==='normal'?0:1),'unexpected failure count '+failures);
             if(exercise==='move'||exercise==='back'||exercise==='handoff')expect(desk.innerText.includes('Original restored'),'original not restored');
             if(exercise==='test')expect(desk.innerText.includes('Test ended'),'test not ended');
+            if(exercise==='reverse')expect($('original').classList.contains('active')&&$('original').textContent.includes('#103'),'return lost final write');
             expect(desk.innerText.includes('Unchanged'),'summary missing boundary');
             click('again');runs++;
           }

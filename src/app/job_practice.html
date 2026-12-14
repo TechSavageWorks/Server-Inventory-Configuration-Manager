@@ -250,8 +250,29 @@ function table(box,rows){
 }
 function modal(title,fill){
   $('detailTitle').textContent=title;
+  $('dismiss').textContent='Close';
   const pane=$('detail');pane.replaceChildren();fill(pane);
   $('dialog').showModal();$('dialog').scrollTop=0;
+}
+function confirmPractice(title,detail,label,accept){
+  modal(title,p=>{
+    $('dismiss').textContent='Cancel';
+    note(p,detail,'amber','Practice only');
+    const line=block(p,'actions');
+    btn(line,'decline-action','Cancel',()=>$('dialog').close());
+    primary('approve-action',label,()=>{$('dialog').close();accept();},line);
+  });
+}
+// The live Windows rollback dialog requires a separate prompt before
+// each action, even if ordinary cutover confirmations have been disabled.
+function askReturn(action,accepted){
+  if(!win){accepted();return;}
+  const messages={
+    leave:['Switch the replacement back?',target+' restarts into its previous Windows installation. Changes on the replacement will not be copied back.','Switch back'],
+    power:['Start the original server?','Keep '+target+' isolated. Windows may start applications automatically when '+source+' starts.','Turn on'],
+    services:['Restore the old server’s services?','Keep the replacement isolated. The job stays paused until you resume it. Check your saved data first.','Restore services']
+  };
+  confirmPractice(...messages[action],accepted);
 }
 $('dismiss').onclick=()=>$('dialog').close();
 document.addEventListener('keydown',e=>{
@@ -374,7 +395,7 @@ function endpoint(isOld){
   const head=block(node,'node-title');
   block(head,'device').append(icon(isOld?'server':vm||disk?'vm':'server'));
   const label=block(head);
-  block(label,'tag',isOld?(task==='reverse'?'Current DR server':'Original'):(task==='reverse'?'Return destination':'Replacement'));add(label,'h3','',isOld?source:target);
+  block(label,'tag',isOld?'Original':s.track==='reverse'?'Recovery site':'Replacement');add(label,'h3','',isOld?source:target);
   add(node,'span','pill '+(active?'green':/stopped|offline|held|failed|unreachable|paused|suspended|unknown/i.test(value)?'amber':''),value);
   const data=block(node,'sample');data.append(icon('file'));add(data,'span','',clientRecord);
   const record=versions(isOld?s.old:s.next,!isOld);
@@ -427,7 +448,7 @@ function networkMap(){
   endpoint(false);
   if(s.copy){
     const rail=block($('route'),'transfer',s.copy);rail.style.gridColumn='1/-1';
-    const arrow=()=>block(null,'stream'+(s.move?' running':'')+(s.reconciled?' back':''));
+    const arrow=()=>block(null,'stream'+(s.move?' running':'')+(s.reconciled||s.track==='reverse'?' back':''));
     rail.prepend(arrow());rail.append(arrow());
   }
 }
@@ -545,6 +566,9 @@ function render(){
 
 
 const problems={
+  reverseFinal:['Final reverse copy fails','The latest order could not be returned. The replacement is still serving clients.','Keep the recovery site active','Do not start the original from stale disks.','Reconnect the reverse job'],
+  reverseIsolation:['Recovery server still running','The last copy is complete but the replacement is still connected.','Hold the original on its media','Starting the original could leave two writers.','Isolate the replacement'],
+  reverseBoot:['Failback media not answering','The original has not confirmed the restart.','Check the original console','Confirm whether it is still waiting on failback media before you request another start.','Verify the waiting receiver'],
   restoreService:['Service restart fails','The original is still waiting for the database service.','Restore the dependency','Bring up the database before reopening the application.','Start database service'],
   preflight:['Readiness check fails','The target does not have enough free space for the remaining copy.','Review the destination','Compare free space with the remaining data and reserve.','Use a larger simulated volume'],
   transfer:['Transfer interrupted','A connection dropped during the last pass. The old complete point has not moved.','Inspect the incomplete copy','A partial copy is unsafe to start. Keep the staged files.','Reconnect and compare'],
@@ -582,6 +606,9 @@ function exerciseChoices(){
   if(server&&!job.media||folder)list.push(['outage',folder?'Old server unavailable':'The source goes offline',
     folder?'Work from the last complete folder copy.':(policy==='off'?'See what happens without monitoring.':'See how the saved monitoring policy responds to an outage.'),'outage']);
   if(job.media!=='Physical hardware'&&(disk||vm&&!job.offline||sql))list.push(['test','Test a copy','Start a separate test, check it and remove it. Users stay on the original.','test']);
+  if(server&&job.hasDisks&&!job.partial&&!/linux/i.test(job.os||'')&&(job.done||job.sample)){
+    list.push(['reverse','Protect in reverse','Practice sending disk changes back after a Windows takeover, then fail back.','back']);
+  }
   list.push(['back','Practice rollback','Start just after a switch. A new order exists only on the replacement.','back']);
   return list;
 }
@@ -592,6 +619,7 @@ function faults(track){
     return ['preflight','transfer','isolation'].concat(imageLab||task==='permanent'?['boot']:[],['validation','rollback']);
   }
   if(track==='production')return ['point','isolation','boot','network','validation','rollback'];
+  if(track==='reverse')return ['preflight','transfer','reverseFinal','reverseIsolation','reverseBoot'];
   if(track==='native')return ['reply','validation'].concat(job.native==='storage-replica'?['remount']:[]);
   if(track==='back')return dc?['validation']:['rollback'];
   if(track==='test')return ['preflight',sql?'transfer':'boot','validation','cleanup'];
@@ -625,7 +653,11 @@ function selectExercise(track){
   if(native){go('native');return;}
   if(special){go('design');return;}
   if(track==='production'){s.next=1;s.to='Copy available';go('production');return;}
-  if(track==='reverse'){s.to='Former primary · isolated';go('reverse');return;}
+  if(track==='reverse'){
+    s.next=2;s.old=1;s.sourceIsolated=true;setOwner('new','Isolated','Serving clients');
+    s.copy='Recovery site has the newest order';
+    go('reverse','The exercise starts after a Windows disk cutover. Order #102 exists only on the recovery server.');return;
+  }
   if(track==='handoff'){
     s.old=2;s.next=2;s.to='Copy available';s.copied=true;s.verified=true;s.copy='Practicing from the last complete copy';
     go('review','Practice assumes the files match at the recorded point'+(job.point?' ('+job.point+')':'')+'. No new sync or verification was run.');return;
@@ -1039,6 +1071,11 @@ views.launch=()=>{
   btn(tools,'sync-again',folder?'Copy now':'Sync now',()=>feedback('A sync would compare the copies again and leave clients on '+source+'. Choose '+activationLabel+' to start the handoff.'));
 };
 function confirmation(box,expected,summary,forceTick){
+  if(!forceTick&&(job.confirmation==='none'||job.confirmation==='prompt')){
+    note(box,job.confirmation==='prompt'?'The console will ask for confirmation in a prompt.':
+      'Your console has optional confirmations turned off. The next action starts the simulated switch immediately.','amber');
+    return ()=>true;
+  }
   if(job.confirmation==='typed'&&!forceTick){
     const l=add(box,'label','field','Type '+expected+' to confirm this simulated operation');
     const inp=add(l,'input');inp.type='text';inp.autocomplete='off';inp.id='typed';
@@ -1049,7 +1086,7 @@ function confirmation(box,expected,summary,forceTick){
 }
 views.confirm=()=>{
   const outage=s.track==='outage',off=folder&&outage;
-  const verb=folder?'Fail over now':'Cut over now',dialogName=folder?source:vm||sql?title:title;
+  const verb=folder?'Fail over now':'Cut over now',dialogName=folder?source.split('.')[0]:title;
   lesson(folder?'Failover':'Cutover',folder?'Check the failover plan':'Confirm the final copy',
     folder?'Preview the steps, then review the old server’s state before confirming.':
     'Check the power choices. Confirm the practice action, then choose '+verb+'. Watch the client connection.',
@@ -1086,12 +1123,18 @@ views.confirm=()=>{
       s.draft.shutdown=$('shutdown').checked;s.draft.restart=$('restart').checked;
     }
     if(!ready()){feedback('Check the confirmation for this practice job. The original is still serving clients.');return;}
+    if(job.confirmation==='prompt'){
+      confirmPractice(verb+'?',source+' → '+target+'. '+(off?'No final copy is available.':'Client writes will pause during the final copy.'),verb,apply);return;
+    }
+    apply();
+  });
+  function apply(){
     if(off){go('isolate','No final copy can run. Verify the original cannot serve users.');return;}
     if(fail('services','confirm'))return;
     s.stopped=true;setOwner('none',sql?'Writes on hold':vm?'Shut down':services?'Services stopped':'Writes stopped','Waiting for final copy');
     s.copy='Client writes paused';s.move=false;
     go('final','Sample clients can no longer write. '+(services?'Stopped on '+source+' · '+services+'.':'The application is quiet.'));
-  });
+  }
 };
 views.final=()=>{
   lesson('Last copy','Check the final result','Look at the job progress and compare the source and target before allowing a takeover.',
@@ -1264,10 +1307,12 @@ views.return=()=>{
     if(!answer.value){feedback('Choose the statement that matches the two copies above.');return;}
     if(wrote&&!s.saved){feedback('Order #'+(100+s.next)+' is still only on '+target+'. Save it separately first.');return;}
     if(answer.value!==(wrote?'saved':'none')){feedback(wrote?'There is a saved order. Select “I saved the new data separately”.':'No new order was added on this replacement. Choose the matching option.');return;}
-    if(fail('rollback','return'))return;
-    s.to='Disconnect requested';
-    go('isolateBack',win?'In this example the target returned to its previous Windows installation. Verify that it no longer serves clients.':
-      'The replacement was asked to release the workload. Verify it before starting the original.');
+    askReturn('leave',()=>{
+      if(fail('rollback','return'))return;
+      s.to='Disconnect requested';
+      go('isolateBack',win?'In this example the target returned to its previous Windows installation. Verify that it no longer serves clients.':
+        'The replacement was asked to release the workload. Verify it before starting the original.');
+    });
   });
 };
 views.difference=()=>{
@@ -1293,10 +1338,13 @@ views.isolateBack=()=>{
   },'main','check');
   const checked=tick(desk,'isolated','I checked at the console that the replacement is off or isolated from clients and the original server.',false);
   checked.disabled=true;
+  if(win)note(desk,'This example assumes SIMM can power on the original. If Turn on original server is unavailable, use its console only after verifying isolation.');
   primary('power-old',win?'Turn on original server':vm?'Start original VM':'Bring original online',()=>{
     if(!s.targetIsolated||!checked.checked){feedback('Check the replacement now and confirm isolation. The original is still held.');return;}
-    s.from='Online · access held';s.sourceIsolated=false;
-    go('original','The original is online. Client access stays on hold until the data is reconciled.');
+    askReturn('power',()=>{
+      s.from='Online · access held';s.sourceIsolated=false;
+      go('original','The original is online. Client access stays on hold until the data is reconciled.');
+    });
   });
 };
 views.original=()=>{
@@ -1316,8 +1364,10 @@ views.original=()=>{
   btn(bar,'restore',win?'Restore services':folder?'Restore original share':sql?'Restore original database':'Resume service',()=>{
     if(pending){feedback('The original is still missing your saved order. Reconcile it before reopening client access.');return;}
     if(!s.targetIsolated){feedback('Verify replacement isolation first.');return;}
-    setOwner('old','Serving clients',s.to);s.stopped=false;s.paused=true;s.returned=true;
-    go('checkOriginal','The client route now points to '+source+'. Check the last order there.');
+    askReturn('services',()=>{
+      setOwner('old','Serving clients',s.to);s.stopped=false;s.paused=true;s.returned=true;
+      go('checkOriginal','The client route now points to '+source+'. Check the last order there.');
+    });
   },pending?'':'main');
 };
 views.checkOriginal=()=>{
@@ -1352,7 +1402,7 @@ views.failure=()=>{
     s.returned=true;s.targetIsolated=true;s.to='Standby';s.copy='Previous copy kept';
     go('summary','Original services are back. The practice job stays paused. No takeover occurred.');
   });
-  else if(!original&&s.track!=='test'&&!dc&&!native&&!special&&id!=='rollback'&&s.owner!=='unknown'&&s.retry!=='point')
+  else if(!original&&s.track!=='test'&&s.track!=='reverse'&&!dc&&!native&&!special&&id!=='rollback'&&s.owner!=='unknown'&&s.retry!=='point')
     btn(bar,'recover','Return to original',stopForRecovery);
   else if(original&&id!=='rollback')btn(bar,'stay','Keep original active',()=>{
     s.paused=true;s.kept=true;go('summary','The original is still serving clients. No handoff occurred.');
@@ -1376,7 +1426,7 @@ views.summary=()=>{
   if(gaps.length)note(desk,gaps.join(' '),'amber','Still to review on the real plan');
   const bar=actions();
   if(s.synced)primary('continue-move','Continue to the handoff',()=>{s.track='move';go('review','The original still serves clients. Plan how access will move.');},bar);
-  if(s.owner==='new'&&!dc&&!special)primary('return',backLabel,stopForRecovery,bar);
+  if(s.owner==='new'&&!dc&&!special&&s.track!=='reverse')primary('return',backLabel,stopForRecovery,bar);
   if(s.owner==='new'&&dc)primary('return','Roll back…',()=>go('dcBack'),bar);
   btn(bar,'again','Choose another exercise',start,s.owner==='new'&&!special||s.synced?'':'main','sync');btn(bar,'recap','View practice history',showHistory);
 };
@@ -1820,16 +1870,102 @@ views.production=()=>{
   });
 };
 views.reverse=()=>{
-  lesson('Reverse protection','Which server holds the newest data?',
-    'Users have been writing to '+source+' during the outage. Choose a direction that protects those changes.',
-    'Starting the former primary with its old copy would discard the writes made during the outage.','Reverse direction');
-  heading('Prepare failback','Keep the former primary isolated while it catches up.');
-  deviceChoice(desk,'reverse-from','Copy direction',source+' → '+target,target+' → '+source);
-  primary('reverse-copy','Compare existing disks',()=>{
-    if($('reverse-from').value!=='first'){feedback('That would overwrite the active DR copy with older data. Start from '+source+'.');return;}
-    if(fail('preflight','reverse'))return;
-    s.copy='Compare with the former primary';go('replicate','Clients remain at the DR site while the former primary is brought up to date.');
+  lesson('After takeover','Where is order #102?',
+    'Use Try client to see the latest order. Under Tasks, choose Protect in reverse to copy changes from the active replacement back to the original disks.',
+    'Restarting the former primary from its old data would leave behind new orders. Reverse protection is a separate disk job.','Jobs');
+  heading('Return to '+source,'Use this exercise after a Windows disk job has cut over.');
+  const [main,tools]=taskPanel(desk);
+  table(main,[['Serving users',clientTarget],['Offline original',source],['Last order on original',versions(s.old)]]);
+  primary('protect','Protect in reverse…',()=>go('reverseCheck'),tools);
+  btn(tools,'start-stale','Start original',()=>feedback('It is missing order #102. Keep the original isolated and bring its disks up to date first.'));
+};
+views.reverseCheck=()=>{
+  lesson('Protect in reverse','Which server holds the newest data?',
+    'Choose the direction that preserves the orders written on '+clientTarget+'.',
+    'Only the disks from the forward job are eligible. Extra disks and separate file copies need their own recovery plan.','Check');
+  heading('Protect in reverse · '+title,'This exercise assumes the agent has followed the workload onto the new machine.');
+  deviceChoice(desk,'reverse-from','Copy direction',clientTarget+' → '+source,source+' → '+clientTarget);
+  if(win)note(desk,'Only the disk portion of the job is included. The file mappings stay outside this comparison.','amber');
+  const disks=rows.filter(r=>!r.file);
+  table(desk,disks.map(r=>[r.to||'Copied disk','Return to '+r.from+(r.size?' · '+r.size:'')]));
+  primary('reverse-copy','Next',()=>{
+    if($('reverse-from').value!=='first'){feedback('That direction would use stale disks. Start with the active copy on '+clientTarget+'.');return;}
+    if(fail('preflight','reverseCheck'))return;
+    go('reverseMedia','Only the original disks may receive these changes. The original operating system stays off.');
   });
+};
+views.reverseMedia=()=>{
+  lesson('Protect in reverse','Boot the original as a receiver',
+    'Choose a destination type for the original. Write failback media in practice. This exercise does not create a disc.',
+    'The original needs to receive changes without starting a second instance of the application.','Failback media');
+  heading('Failback media for '+source);
+  if(s.mediaReady){
+    note(desk,'Practice media ready. The original is still offline.','green');
+    primary('to-receiver','Next',()=>go('reverseReceiver'));return;
+  }
+  choose(desk,'reverse-platform','Original machine',[['','Choose…'],['physical','A physical server or VMware VM'],['hyperv','A Hyper-V VM'],['scale','A Scale HyperCore VM'],['nutanix','A Nutanix AHV VM'],['proxmox','A Proxmox VE VM']],'');
+  primary('create-media','Write failback media',()=>{
+    if(!$('reverse-platform').value){feedback('Select the original machine type. In this example you can use a physical server.');return;}
+    s.mediaReady=true;s.originalPlatform=$('reverse-platform').selectedOptions[0].textContent;
+    go('reverseMedia','Failback media prepared for '+s.originalPlatform+'. No real media was written.');
+  });
+};
+views.reverseReceiver=()=>{
+  lesson('Protect in reverse','Match the original disks',
+    'Start the original from failback media. Connect only the receiver with the matching original disk identities.',
+    'Disk numbers can change. A volume of the same size could belong to a different machine.','Connect the original');
+  heading(source,'The receiver is waiting on the failback media. Clients still use '+clientTarget+'.');
+  deviceChoice(desk,'original-disks','Simulated receiver',source+' · original identities match','Other server · same size, different identities');
+  primary('connect-reverse','Connect and protect',()=>{
+    if($('original-disks').value!=='first'){feedback('No verified match. Do not write to disks based on size alone.');return;}
+    if(fail('transfer','reverseReceiver'))return;
+    s.old=s.next;s.from='Receiver · Windows off';s.copy='Differences copied back to '+source;s.move=true;
+    go('reverseActive','The reverse comparison copied order #102 back to the original. Clients still use the replacement.');
+  });
+};
+views.reverseActive=()=>{
+  lesson('Reverse protection','When can you finish?',
+    'Try Finish before failing back. Then choose Fail back to cut over the reverse job.',
+    'Protection keeps the original disks current. The workload still runs on the replacement until a final pass completes.','Protecting');
+  heading('Protecting · '+clientTarget+' → '+source);
+  table(desk,[['Original disks',versions(s.old)],['Active server',versions(s.next,true)],['Boot source','Failback media']]);
+  const b=actions();
+  primary('fb-cut','Fail back…',()=>{s.move=false;go('reverseCut','The reverse job is selected. Its cutover sends the last changes.');},b);
+  btn(b,'too-soon','Finish',()=>feedback('The replacement is still serving clients. Fail back first, then verify it is off before choosing Finish.'));
+  if(s.next===2)btn(b,'write-dr','Place order #103 on the active server',()=>{
+    s.next=3;s.copy='Final change pending';s.move=false;
+    go('reverseActive','The last comparison only had #102. The final pass must include order #103.');
+  });
+};
+views.reverseCut=()=>{
+  lesson('Fail back','Cut over the reverse job','Pause new writes, run the last comparison and shut down the current machine.',
+    'The reverse cutover protects changes written while the original was catching up.','Cut over');
+  heading(clientTarget+' → '+source,'Client access will pause during the switch.');
+  const stopped=tick(desk,'stop-dr','Shut down the active replacement after the final copy succeeds',false);
+  primary('fb-confirm','Cut over now',()=>{
+    if(!stopped.checked){feedback('Keep a single writer. Shut down the replacement before returning the original to service.');return;}
+    if(fail('reverseFinal','reverseCut'))return;
+    s.old=s.next;s.copy='Final reverse copy complete';setOwner('none','Waiting on media','Shutdown requested');
+    go('reverseFinish','Order #'+(100+s.old)+' is on both sides. Confirm that the replacement can no longer accept changes.');
+  });
+};
+views.reverseFinish=()=>{
+  lesson('Fail back','Finish from the original disks',
+    'Check the replacement at its console, then choose Finish. This step starts the original from its own disks.',
+    'If the receiver stops answering, check where the machine booted before you repeat the request.','Protecting');
+  heading('Verify '+target,source+' is waiting to restart from its own disks.');
+  const b=actions();
+  btn(b,'check-dr','Check power and network',()=>{
+    if(fail('reverseIsolation','reverseFinish'))return;
+    s.targetIsolated=true;s.to='Isolated';networkMap();feedback('The replacement is off and disconnected. You can finish the failback.',true);
+  });
+  primary('finish-dr','Finish',()=>{
+    if(!s.targetIsolated){feedback('Verify the replacement is off before you restart the original.');return;}
+    if(fail('reverseBoot','reverseFinish'))return;
+    s.mediaReady=false;s.sourceIsolated=false;s.returned=true;s.copy='Reverse cutover finished';
+    setOwner('old','Serving clients','Isolated');
+    go('checkOriginal','The original restarted from its own disks. The simulated failback media has been removed. Check the last order.');
+  },b);
 };
 start();
 // A local example can link directly to the first decision after a takeover.
