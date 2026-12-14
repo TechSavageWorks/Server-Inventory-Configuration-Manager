@@ -794,6 +794,9 @@ func alMentionsCutover(reason string) bool {
 func alEventFromRow(kind string, row asRow, now time.Time) alEvent {
 	info := alEventInfoFor(kind)
 	ev := alEvent{ID: alNewID(), Kind: kind, Title: info.Title, Severity: info.Severity, Key: row.Key, Name: row.Name, Method: row.Method, State: row.StateText, Detail: row.Detail, Reason: row.Reason, Plan: row.Plan, Time: now}
+	if row.Recovery != nil {
+		ev.Reason = strings.TrimSpace(ev.Reason + " " + row.Recovery.Detail())
+	}
 	if row.Kind == asKindPlan {
 		ev.PlanName = strings.TrimPrefix(row.Detail, "Plan ")
 	}

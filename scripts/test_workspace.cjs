@@ -7195,7 +7195,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const virtual=()=>({vm:scenario.vm||'SCALE-VM01',vmId:'vm-id',id:'specific-disk-id',match:'virtual disk serial number',
    capacity:facts.diskBytes+(scenario.delta||0)});
   const readout=()=>({ok:true,facts,available,recoveryBytes:facts.recovery?GiB:0});
-  const options=()=>({ok:true,targets,servers:[cluster],inline,activity});
+  const options=()=>({ok:true,targets:scenario.standalone?targets.slice(0,1):targets,servers:scenario.standalone&&!inline?[]:[cluster],inline,activity});
   await f.page.route('**/api/drive-expansion',async r=>{
    const data=r.request().postDataJSON();calls.push(data);
    const send=(x,status=200)=>r.fulfill({status,contentType:'application/json',body:JSON.stringify(x)});
@@ -10181,6 +10181,88 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Recovery evidence and background alerts require deliberate operator actions',async()=>{const f=await fixture(browser);try{
+  const p=f.page,now=new Date().toISOString(),calls=[];
+  f.state.computerName='HV01';
+  const job={spec:{id:'copy1',name:'Archive',rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:'Archive.vhdx'}]},
+   status:{state:'idle',rounds:3,initialCopyAt:now,recoveryPoint:now,disks:[{source:'0',target:'Archive.vhdx',passes:3,chunks:8,done:8}]},rpoSeconds:0,recoveryTracking:true,monitorVersion:1,
+   recovery:{ageSeconds:0,copyAt:now,verifiedAgeSeconds:120,verifiedAt:now,observedAt:now,summary:'Primary disk copy age: 0 seconds. Last verified primary disks: 2 minutes old.'}};
+  const background={available:true,owned:false,revision:'source-order',planRevision:'drive-order'};
+  const monitor={kind:'hyperv',background,canFailNow:false,settings:{mode:'auto',beatSeconds:30,missed:10},status:{state:'watching'},summary:'Automatic preference saved. Operator confirmation required.'};
+  Object.assign(f.repl,{serial:1,agents:[{id:'agent1',name:'Archive',address:'archive.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.97',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   monitors:{'agent1|copy1':monitor},summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await p.route('**/api/repl/job',async route=>{
+   const q=route.request().postDataJSON();calls.push(q);
+   await route.fulfill({json:{ok:true}});
+  });
+  await p.route('**/api/repl/monitor',async route=>{
+   const q=route.request().postDataJSON();calls.push(q);
+   const start=q.action==='enable';
+   Object.assign(background,{owned:start,expected:start?'owner-a':'owner-b',record:{history:[{at:now,text:start?'Background alerts started.':'Background monitoring stopped.'}]}});
+   if(start&&q.expected==='owner-b'){Object.assign(background,{available:false,sourceStop:true,expected:'owner-c',reason:'The paired Target Service is unavailable.'});}
+   if(q.action==='stop-at-source'){Object.assign(background,{sourceStop:false,expected:'owner-d'});}
+   Object.assign(monitor,{settings:{mode:start?'alert':'off',beatSeconds:20,missed:4},summary:start?'Target Service · Alerts only.':'Not watched.'});
+   f.repl.serial++;
+   await route.fulfill({json:{ok:true,monitor}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="agent1|copy1"] td:first-child').click();
+  await p.waitForFunction(()=>document.querySelector('#rpRecoverySummary').textContent.includes('2 minutes old'));
+  const task=async name=>{
+   const btn=p.locator('#rpPane .dp-tasks [data-label="'+name+'"]').first();
+   await btn.waitFor({state:'attached',timeout:5000});
+   if(!await btn.isVisible()){
+    await btn.evaluate(e=>{const d=e.closest('details');if(d){d.open=true;}});
+   }
+   await btn.click({timeout:5000});
+  };
+  await task('Verify copy…');
+  assert.match(await p.locator('#cfmDialogText').innerText(),/Services keep running/);
+  await p.locator('#cfmDialogCancel').click();
+  assert.equal(calls.length,0);
+  await task('Verify copy…');
+  await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rpVerifyCopy').disabled);
+  assert.deepEqual(calls[0],{action:'verify-copy',agent:'agent1',id:'copy1'});
+  await task('Failover monitoring…');
+  assert.match(await p.locator('#rmOwnerHelp').innerText(),/operator confirmation/);
+  assert(await p.locator('#rmMode option[value=auto]').evaluate(option=>option.disabled));
+  await p.locator('#rmMode').selectOption('service');
+  assert.match(await p.locator('#rmOwnerHelp').innerText(),/Windows Application log/);
+  assert(!await p.locator('#rmHvBox').isVisible());
+  await p.locator('#rmBeat').fill('20');await p.locator('#rmMissed').fill('4');
+  await p.locator('#rmSave').click();
+  assert.match(await p.locator('#cfmDialogText').innerText(),/source pairing/);
+  await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rmForm[open]')&&document.querySelector('#rmSummary').textContent.includes('Target Service'));
+  assert.deepEqual(calls[1],{action:'enable',agent:'agent1',job:'copy1',expected:'',revision:'source-order',planRevision:'drive-order',settings:{mode:'alert',beatSeconds:20,missed:4,witness:''}});
+  assert(!await p.locator('#rmFailNow').isVisible());
+  await task('Failover monitoring…');
+  assert.equal(await p.locator('#rmMode').inputValue(),'service');
+  assert(await p.locator('#rmMode option[value=oneclick]').evaluate(option=>option.disabled));
+  await p.locator('#rmHistory summary').click();
+  assert.match(await p.locator('#rmHistoryList').innerText(),/Background alerts started/);
+  await p.locator('#rmMode').selectOption('off');
+  await p.locator('#rmSave').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rmForm[open]'));
+  assert.equal(calls[2].action,'stop');assert.equal(calls[2].expected,'owner-a');
+  await task('Failover monitoring…');
+  await p.locator('#rmMode').selectOption('service');
+  await p.locator('#rmSave').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rmForm[open]')&&document.querySelector('#rmSummary').textContent.includes('Target Service'));
+  await task('Failover monitoring…');
+  assert(await p.locator('#rmSave').isDisabled());
+  await p.locator('#rmMode').selectOption('off');
+  assert.match(await p.locator('#rmOwnerHelp').innerText(),/revokes/);
+  await p.locator('#rmSave').click();
+  assert.match(await p.locator('#cfmDialogText').innerText(),/old service may still log alerts/);
+  await p.locator('#cfmDialogCancel').click();
+  assert.equal(calls.length,4);
+  await p.locator('#rmSave').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rmForm[open]'));
+  assert.equal(calls[4].action,'stop-at-source');assert.equal(calls[4].expected,'owner-c');
+  assert.equal(calls.length,5);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Tasks panel: limits actions to those relevant to the selected item across Replicate jobs/agents, Plans multi-select, and Replicate folders',async()=>{const f=await fixture(browser);try{
   f.state.computerName='HV01';
   const now=new Date().toISOString();
@@ -11877,5 +11959,85 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!f.replCalls.some(c=>c.action==='job'&&c.method==='POST'));
   assert.deepEqual(f.errors,[]);
  }finally{if(release){release();}await f.close();}});
+ await check('Standalone Drive Extender only opens the local wizard, verifies Windows and closes independently',async()=>{
+  const p=await browser.newPage(),errors=[],paths=[],token='standalone-test';
+  try{
+   const python=process.platform==='win32'?'python':'python3';
+   require('child_process').execFileSync(python,['scripts/build_drive_extender.py','--page-only']);
+   const html=fs.readFileSync('build/drive_page.html','utf8').replaceAll('__TOKEN__',token);
+   assert(!html.includes('__DRIVE_')&&!html.includes('__OPEN_DRIVE__'));
+   p.on('pageerror',e=>errors.push(String(e)));
+   p.on('request',req=>{
+    const url=new URL(req.url());
+    if(url.origin!=='http://127.0.0.1:31234'){errors.push(req.url());}
+    if(url.pathname.startsWith('/api/')){
+     paths.push(url.pathname);
+     if(req.headers()['x-app-token']!==token){errors.push('missing application token');}
+    }
+   });
+   await p.route('**/*',async r=>{
+    const path=new URL(r.request().url()).pathname;
+    if(path==='/'){return r.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':policy+"; frame-ancestors 'none'"},body:html});}
+    if(path==='/favicon.ico'){return r.fulfill({contentType:'image/svg+xml',path:'src/app/assets/icons/drive-extender.svg'});}
+    if(path==='/api/shutdown'){return r.fulfill({json:{ok:true}});}
+    errors.push('unexpected request '+path);return r.abort();
+   });
+   const calls=await driveFixture({page:p},{standalone:true});
+   await p.emulateMedia({reducedMotion:'reduce'});
+   await p.goto('http://127.0.0.1:31234/?token='+token);
+   await p.waitForSelector('#growLayout:not(.hidden)',{timeout:5000});
+   assert.equal(await p.title(),'Drive Extender');
+   assert(await p.locator('.grow-mark img').evaluate(async img=>{await img.decode();return img.naturalWidth>0;}));
+   assert.equal(await p.locator('dialog').count(),1);
+   assert(await p.locator('#growTarget').isHidden());
+   assert.deepEqual(calls.map(c=>c.action),['options','read']);
+   assert.equal(await p.locator('#growServer option').count(),1);
+   assert.equal(await p.locator('#growServer').inputValue(),'');
+   await p.locator('#growLetter').selectOption('Z');
+   await p.waitForFunction(()=>document.querySelector('#growStatus').textContent.includes('encrypted'));
+   assert(await p.locator('#growReview').isDisabled());
+   await p.locator('#growLetter').selectOption('X');
+   await p.waitForFunction(()=>document.querySelector('#growSize').value==='119');
+   const dlg=p.locator('#growDialog');
+   for(const [width,height] of [[1080,800],[784,522],[390,670],[320,560]]){
+    await p.setViewportSize({width,height});
+    assert(await dlg.evaluate(d=>[d,...d.querySelectorAll('#growBody,#growLayout,#growEditor,.grow-footer')].every(x=>x.scrollWidth<=x.clientWidth+1)),'standalone width '+width);
+    const pos=await p.locator('#growReview').boundingBox();
+    assert(pos&&pos.y+pos.height<=height+1,'standalone footer '+width);
+    if(width===1080){assert(await p.locator('#growBody').evaluate(d=>d.scrollHeight<=d.clientHeight+1));}
+    if(width!==320){await p.screenshot({path:out+'/drive-extender-'+width+'.png'});}
+   }
+   await p.setViewportSize({width:1008,height:690});
+   await p.locator('#growReview').press('Enter');await p.waitForSelector('#growApply:visible');
+   await p.keyboard.press('Escape');assert(await p.locator('#growSize').isVisible());
+   assert(!calls.some(c=>c.action==='apply'||c.server));
+   await p.locator('#growReview').click();await p.locator('#growApply').click();
+   await p.waitForSelector('#growResult .grow-working');
+   assert(await p.locator('#growClose').isDisabled());
+   await p.keyboard.press('Escape');
+   await p.waitForSelector('#growDone:visible');
+   assert.match(await p.locator('#growResult').innerText(),/X: verified at 119 GiB/);
+   assert(!paths.includes('/api/shutdown'));
+   await p.locator('#growBack').click();
+   await p.waitForFunction(()=>document.querySelector('#growLetter').value==='X');
+   await p.locator('#growLetter').selectOption('C');
+   await p.locator('#growSize').fill('500');
+   await p.locator('#growAdd').click();
+   assert(!/Discovery|paired Windows/.test(await dlg.innerText()));
+   await p.locator('#growHost').fill('hc3.example.com');await p.locator('#growUser').fill('sample');await p.locator('#growPassword').fill('synthetic');
+   await p.locator('#growConnect').click();await p.waitForSelector('#growCert:visible');await p.locator('#growConnect').click();
+   await p.waitForSelector('#growScaleNote .grow-link');
+   assert.equal(await p.locator('#growPassword').inputValue(),'');
+   await p.locator('#growReview').click();await p.waitForSelector('#growApply:visible');
+   assert(await p.locator('#growApply').isDisabled());
+   assert.match(await p.locator('#growSteps').innerText(),/snapshot[\s\S]+Windows Recovery/);
+   assert(calls.every(c=>(!c.target||c.target==='_local')&&!c.job&&!c.vmId));
+   assert.deepEqual(calls.filter(c=>c.action==='apply'),[{action:'apply',id:'review-1',confirm:true,backup:false}]);
+   await p.locator('#growClose').click();
+   await p.waitForFunction(()=>document.querySelector('#growDialog').inert);
+   assert.deepEqual(paths.filter(x=>x!=='/api/drive-expansion'),['/api/shutdown']);
+   assert.deepEqual(errors,[]);
+  }finally{await p.close();}
+ });
  report.status='passed';
  }finally{await browser.close();}})().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1;}).finally(()=>fs.writeFileSync(out+'/results.json',JSON.stringify(report,null,2)));

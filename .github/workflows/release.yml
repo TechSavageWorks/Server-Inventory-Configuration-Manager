@@ -270,6 +270,20 @@ jobs:
           if(-not $signature.TimeStamperCertificate){throw 'Executable signature has no timestamp'}
           Write-Output "Signed by: $($signature.SignerCertificate.Subject)"
           Write-Output "Timestamped by: $($signature.TimeStamperCertificate.Subject)"
+      - name: Build and sign standalone Drive Extender with the same verified Windows engine
+        shell: powershell
+        run: |
+          python .\scripts\build_drive_extender.py --tests
+          if($LASTEXITCODE -ne 0){throw 'Drive Extender build failed'}
+          $exe=(Resolve-Path .\build\Extend-Windows-Drive.exe).Path
+          $signing='${{ steps.signing.outputs.enabled }}' -eq 'true'
+          if($signing){
+            sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Drive Extender' --description-url 'https://github.com/${{ github.repository }}' $exe
+            if($LASTEXITCODE -ne 0){throw 'Drive Extender signing failed'}
+          }
+          .\scripts\Test-DriveExtender.ps1 -ExecutablePath $exe -ExpectedVersion '${{ steps.version.outputs.version }}' -RequireSignature:$signing
+          $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$exe.sha256.txt","$hash  Extend-Windows-Drive.exe`n",(New-Object Text.UTF8Encoding($false)))
       - name: Restore the disk size calculator signed by an earlier release
         id: calccache
         if: steps.signing.outputs.enabled == 'true'
@@ -344,6 +358,9 @@ jobs:
           path: |
             build/Server-Inventory-Configuration-Manager.exe
             build/app.test.exe
+            build/Extend-Windows-Drive.exe
+            build/drive.test.exe
+            build/Extend-Windows-Drive.exe.sha256.txt
             build/report-validation/
             build/simm-agent-linux-amd64
             build/simm-agent-linux-amd64.sha256.txt
@@ -418,14 +435,7 @@ jobs:
         run: |
           .\scripts\Build-ReleaseManifest.ps1 -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ needs.build.outputs.version }}' -OutputDirectory .\dist
           Copy-Item .\build\simm-agent-linux-amd64,.\build\simm-agent-linux-amd64.sha256.txt,.\build\Disk-Size-Calculator.exe,.\build\Disk-Size-Calculator.exe.sha256.txt .\dist\
-          # One signed executable and one implementation of every disk safety check.
-          $tool='Extend-Windows-Drive.exe'
-          $app=Join-Path (Resolve-Path .\dist) 'Server-Inventory-Configuration-Manager.exe'
-          $drive=Join-Path (Resolve-Path .\dist) $tool
-          Copy-Item -LiteralPath $app -Destination $drive
-          $hash=(Get-FileHash -LiteralPath $drive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if($hash -ne (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash){throw 'Drive tool differs from signed SIMM.'}
-          [IO.File]::WriteAllText("$drive.sha256.txt","$hash  $tool`n",(New-Object Text.UTF8Encoding($false)))
+          Copy-Item .\build\Extend-Windows-Drive.exe,.\build\Extend-Windows-Drive.exe.sha256.txt .\dist\
       - name: Publish complete new release
         if: needs.build.outputs.dryrun != 'true'
         shell: powershell

@@ -159,6 +159,20 @@ type growGate struct {
 }
 
 func (a *application) growCheckJobLocked(job string) error {
+	if driveOnly {
+		// Never bypass a managed target's copy, cutover or boot locks.
+		// Check for ownership without opening any saved jobs or sign-ins.
+		const managed = "This computer has a SIMM target or migration. Use Tools > Extend Windows drive in SIMM so it can check the job and reserve the target"
+		if installed, _ := vmReceiverServiceStatus(); installed || job != "" {
+			return errors.New(managed)
+		}
+		for _, name := range []string{"volsync.json", "boothere.json", "systemfiles.json"} {
+			if _, err := os.Stat(filepath.Join(os.Getenv("LOCALAPPDATA"), appName, "Replication", name)); !os.IsNotExist(err) {
+				return errors.New(managed)
+			}
+		}
+		return nil
+	}
 	if job != "" {
 		p := a.vsLoadLocked()
 		if p == nil || p.Job != job {
@@ -201,6 +215,13 @@ func (a *application) holdGrowth(job string) (func(), error) {
 	}
 	if err != nil {
 		return nil, errors.New("Another copy of the application is expanding a drive or the system lock is unavailable")
+	}
+	if driveOnly {
+		if err := a.growCheckJobLocked(job); err != nil {
+			return nil, err
+		}
+		ok = true
+		return release, nil
 	}
 	a.mu.Lock()
 	r := a.vmReceive.receiver
@@ -353,7 +374,7 @@ func (a *application) runGrowTarget(in growTargetInput, engine func(growTargetIn
 			if err := growVerify(h.plan, result.Facts); err != nil {
 				result.OK = false
 				result.Error = err.Error()
-			} else {
+			} else if !driveOnly {
 				a.refreshGrowthDestinations()
 			}
 		}
