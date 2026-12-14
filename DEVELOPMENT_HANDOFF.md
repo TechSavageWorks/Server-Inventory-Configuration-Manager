@@ -1,3 +1,17 @@
+## Continuous folder replication | Next Windows release
+
+In the failover preview the checkbox used to reset before it could fill in the old server name. Listen for input on the confirmation field, where the shared helper sends the change. A fresh preview clears confirmation and a reply for another job or source state cannot enable failover. The server still checks the name and preview hash.
+
+The new default-checkbox check failed on 7c373fc. Both Replicate folders checks passed with Edge and Chrome after the fix. Edge also passed the four confirmation styles. Run `scripts/test_workspace.cjs` with `SIMM_CHECK=Replicate folders:`. All jobs were fictional. Include the change in the next verified Windows batch.
+
+## Windows resume and progress | 3.5.97 | [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7682313121)
+
+A Windows disk update now binds its saved position to the job, target, source disk, layout and journal state. A changed disk or receiver forces comparison. Scheduled journal copies can use the interrupted-file cache on large files. The job shows measured reads, sends, writes, saved work and remaining work separately from verification. Update the console, agents and Target Service together.
+
+[Resume and progress #988](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/988) includes the [cutover settings change #989](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/989). Use [the shared 3.5.97 batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/990). Check the final merged tree after the native replication UI and simulations. Windows [3.5.96](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.96) and its [updater](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.96/update-manifest.json) matched the published hashes, versions and signatures.
+
+[First checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6757dd9cba0395e2dcb3d65aad5de29a6de43681) on `feat/replication-resume-progress`. A temporary 14 MiB disk matched the source after two stops and a new write before the saved position. The scheduled-file test resumed a 64 MiB file. Edge and Chromium checked live progress, lost contact and verification. A repeat run found a test interruption that depended on Windows timer resolution. The fixture now saves after each chunk. A separate test pauses on the last write. Verify the full checks and the published updater before any tour changes. No live migration, SQL, Exchange, cluster or driver work was run.
+
 ## P2V rehearsal and rollback | 3.5.96 | [#985](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/985)
 
 The older rehearsal option could progress to a real takeover when its injected failure was skipped. Update the console, agent and Target Service together. Only the source now receives the separate rehearsal request. The job stays paused and recovery preserves the previous copy. Treat an unverified power state as unknown. Rollback does not return writes from the replacement.

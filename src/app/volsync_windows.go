@@ -991,11 +991,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 						q.SnapNow = &vsSnapNow{Listing: listing, Files: len(want), StartedAt: started}
 					})
 					a.vmwareLog("Data drives: %s: copying %d locked or restricted file(s) from a shadow copy on the old server.", p.Letter+":", len(want))
-					snap = vsSnapCopyWithID(ctx, reader, id, p.Dest, filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), want, func(line string) {
+					snap = vsSnapCopyWithID(ctx, reader, id, p.Dest, a.vsCopyHashRoot(a.vsPlanCopy(), source, p, links, final), want, func(line string) {
 						a.vmwareLog("Data drives: %s: %s", p.Letter+":", line)
 					}, func(at vsSnapProgress) {
 						a.vsSetPair(p.Letter, func(q *vsPair) {
-							q.SnapNow = &vsSnapNow{Listing: listing, File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, FileDone: at.FileDone, FileSize: at.FileSize, StartedAt: started}
+							q.SnapNow = &vsSnapNow{Listing: listing, File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, Payload: at.Payload, ResumedAt: at.ResumedAt, SampledAt: time.Now().UTC(), FileDone: at.FileDone, FileSize: at.FileSize, StartedAt: started}
 						})
 					})
 					if d := time.Since(snapCopyStart).Seconds(); d > 0 {

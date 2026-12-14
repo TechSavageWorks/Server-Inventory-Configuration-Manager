@@ -8675,6 +8675,28 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await layoutAt(f,'Backups and identity');
  }finally{await f.close();}});
 
+ await check('Replicate folders: the default confirmation follows only the current failover preview',async()=>{const f=await fixture(browser);try{
+  const p=f.page;
+  f.state.ui={schema:1,confirmStyle:'tick'};
+  f.filejobs.jobs=[{id:'fj1',name:'FS01 to FS02',source:'FS01.corp.example.com',target:'FS02',state:'insync',minutes:15,items:[{name:'Data',path:'D:\\Data',destPath:'E:\\Shares\\Data',synced:true,status:'done'}]}];
+  await goTool(f,'files');
+  await p.waitForSelector('tr[data-ff-job="fj1"]');
+  await viaTask(f,'#ffPane [data-ff-act="failover"]');
+  const preview=p.locator('#ffFoPreview'),tick=p.locator('#ffFoConfirmTick'),go=p.locator('#ffFoGo');
+  await preview.click();await tick.waitFor();
+  assert(await go.isDisabled());
+  await tick.click();
+  assert(await tick.isChecked()&&await go.isEnabled(),'the checkbox must stay selected');
+  await tick.uncheck();assert(await go.isDisabled(),'unticking disables failover');
+  await tick.check();await p.locator('#ffFoDown').check();
+  assert(await go.isDisabled()&&await tick.isHidden(),'a change requires another preview');
+  await preview.click();await tick.waitFor();
+  assert(!await tick.isChecked()&&await go.isDisabled(),'a new preview needs its own confirmation');
+  await tick.focus();await p.keyboard.press('Space');await go.click();
+  await p.waitForSelector('tr[data-ff-state="failedover"]');
+  const calls=f.filejobs.calls.filter(c=>c.body&&c.body.action==='failover');
+  assert.equal(calls.length,1);assert.equal(calls[0].body.confirm,'FS01');assert.equal(calls[0].body.hash,'h-fo');
+ }finally{await f.close();}});
  await check('Replicate folders: a job is set up in the wizard with nothing ticked, shown on one line, failed over after a preview and undone',async()=>{const f=await fixture(browser);try{
   const p=f.page;
   await goTool(f,'files');
@@ -10597,6 +10619,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.state.vmware.receiver=Object.assign({},f.state.vmware.receiver,{agentInstalled:true,running:true,serviceRunning:true});
   await f.page.waitForFunction(()=>document.querySelector('#roleChip').classList.contains('is-both'));
   assert.match(await f.page.locator('#roleChipText').textContent(),/Source & target/);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Live transfer meter separates saved data, work left, network speed and verification',async()=>{const f=await fixture(browser);try{
+  const p=f.page,MiB=1048576,now=new Date().toISOString();
+  const transfer={sampledAt:now,planned:800*MiB,confirmed:300*MiB,remaining:400*MiB,written:230*MiB,readRate:20*MiB,sendRate:7*MiB,rateKnown:true,checkpoint:2048*MiB,trackedResume:true};
+  const status={state:'syncing',phase:'copying',rounds:5,lastStart:now,lastEnd:new Date(Date.now()-120000).toISOString(),recoveryPoint:new Date(Date.now()-140000).toISOString(),lastRead:256*MiB,lastSent:92*MiB,disks:[{source:'0',target:'FILES-disk0.vhdx',diskSize:8*1024*MiB,size:8*1024*MiB,done:650,chunks:2048,resumedAt:1536*MiB,read:400*MiB,sent:133*MiB,transfer}]};
+  Object.assign(f.repl,{serial:1,agents:[{id:'ag1',name:'FILES',address:'files.example.test:44390',live:{reachable:true,platform:'Windows',jobs:[{spec:{id:'j1',name:'FILES',rpoMinutes:15,receiver:{address:'target.example.test:44380'},disks:[{source:'0',target:'FILES-disk0.vhdx'}]},status}],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  assert.equal(await p.locator('#rpAgents [role="progressbar"]').first().getAttribute('aria-valuenow'),'50');
+  assert.match(await p.locator('#rpAgents .rp-progress-text').first().textContent(),/Resuming changes/);
+  await viaTask(f,'#rpFactsOpen');await p.waitForSelector('#ivDialog[open] #rpTransferMeters progress');
+  const box=p.locator('#rpTransferCard'),meter=p.locator('#rpTransferMeters'),details=meter.locator('details');
+  assert.equal(await meter.locator('progress').getAttribute('value'),'50');
+  assert.match(await meter.textContent(),/Resuming changes/);
+  await meter.locator('summary').focus();await p.keyboard.press('Enter');
+  assert.equal(await details.evaluate(d=>d.open),true);
+  assert.match(await meter.textContent(),/Saved by receiver/);assert.match(await meter.textContent(),/Sent over network/);
+  assert.equal(await box.evaluate(x=>x.scrollWidth<=x.clientWidth+1),true);
+  if(process.env.SIMM_TRANSFER_PREVIEW){await box.screenshot({path:process.env.SIMM_TRANSFER_PREVIEW});}
+  Object.assign(transfer,{sampledAt:new Date().toISOString(),remaining:0,verifyTotal:800*MiB,verifyBytes:200*MiB});f.repl.serial++;
+  await p.waitForFunction(()=>document.querySelector('#rpTransferMeters progress')?.value===25,null,{timeout:16000});
+  assert.match(await meter.textContent(),/Verifying/);
+  assert.equal(await details.evaluate(d=>d.open),true);
+  assert.equal(await meter.locator('.rp-meter-grid strong').last().textContent(),'—');
+  Object.assign(transfer,{sampledAt:new Date(Date.now()-90000).toISOString(),remaining:200*MiB,verifyTotal:0,verifyBytes:0});f.repl.serial++;
+  await p.waitForFunction(()=>document.querySelector('#rpTransferMeters').textContent.includes('Last sample'),null,{timeout:16000});
+  assert.equal(await meter.locator('.rp-meter-grid strong').nth(1).textContent(),'—');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Admin console pairs a running Windows Target Service, configures a remote live-target move with cutover, and switches Failover/Boot here to the paired target',async()=>{const f=await fixture(browser);try{
