@@ -301,7 +301,9 @@ func (in *ntfsInput) deliverPoint(t *testing.T, ctx context.Context, l *pointLin
 	b := writePoint(t, in.dir, "point.seal", s)
 	got, err := DecodePointSeal(l.id.Epoch, b)
 	fail(t, err)
-	if got != s {
+	want, err := pointBlob(s)
+	fail(t, err)
+	if got.Tip != s.Tip || !bytes.Equal(want, b) {
 		t.Fatal("published point differs")
 	}
 	t.Logf("verified paused source at %d, attempts %d, final proof replayed, Pause wait %s, chain=%x", s.Tip.Cursor, l.sent, wait, s.Tip.Digest)
@@ -364,7 +366,12 @@ func TestLivePointCapture(t *testing.T) {
 		t.Skip("requires private paired process pipes")
 	}
 	gap := stage == "live-gap"
-	if (!gap && stage != "live-point" && stage != "live-retry") || os.Getenv("SIMM_NTFS_MODE") != "mixed" || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" {
+	ledger := stage == "live-ledger"
+	want := "mixed"
+	if ledger {
+		want = "ledger"
+	}
+	if (!gap && !ledger && stage != "live-point" && stage != "live-retry") || os.Getenv("SIMM_NTFS_MODE") != want || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" {
 		t.Fatal("unexpected live trial")
 	}
 	for _, f := range []*os.File{os.Stdin, os.Stderr} {
@@ -376,6 +383,10 @@ func TestLivePointCapture(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
+	if ledger {
+		runLedgerPoint(t, ctx, epoch)
+		return
+	}
 	v, b := prepareNTFSMode(t, epoch, armPoints)
 	in := beginNTFS(t, epoch, "points", b.at, b.data, b.digest)
 	l := in.connectPoint(t, ctx)

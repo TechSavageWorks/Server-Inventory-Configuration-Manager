@@ -26,6 +26,8 @@ type PointSeal struct {
 	Tip                cr.Position
 	After, File        [32]byte
 	Uncertain, Flushes uint32
+	LedgerLog          string         `json:",omitempty"`
+	Journal            *LedgerSidecar `json:",omitempty"`
 }
 
 const untrustedFlush = uint64(1) << 63
@@ -50,12 +52,19 @@ func readPointBlob(raw []byte, v any) error {
 	return nil
 }
 
+func (p PointSeed) size() int {
+	if p.Stream.Volume == "ntfs-ledger" {
+		return LedgerSize
+	}
+	return fileSize
+}
+
 func (p PointSeed) check(epoch string) error {
 	b, err := hex.DecodeString(epoch)
 	if err != nil || len(b) != 16 || hex.EncodeToString(b) != epoch || p.Stream.Epoch != epoch ||
 		p.Stream.Job != "volume-lab" || (p.Stream.Volume != "ntfs-points" && p.Stream.Volume != "ntfs-ledger") ||
 		p.Stream.Seed.Cursor != 0 || p.Stream.Seed.Bytes != scratchBytes+8 || p.Stream.Seed.Digest == ([32]byte{}) ||
-		p.Before == ([32]byte{}) || p.Offset < 4096 || p.Offset%4096 != 0 || p.Offset > scratchBytes-fileSize {
+		p.Before == ([32]byte{}) || p.Offset < 4096 || p.Offset%4096 != 0 || p.Offset > scratchBytes-p.size() {
 		return cr.ErrReconcile
 	}
 	return nil
@@ -75,6 +84,17 @@ func DecodePointSeal(epoch string, raw []byte) (PointSeal, error) {
 		s.Tip.Cursor == 0 || s.Tip.Cursor > maxMixedRecords || s.Tip.Digest == ([32]byte{}) ||
 		s.File == ([32]byte{}) || s.After == ([32]byte{}) || s.After == s.Seed.Before ||
 		s.Uncertain >= s.Flushes || uint64(s.Flushes) >= s.Tip.Cursor {
+		return PointSeal{}, cr.ErrReconcile
+	}
+	if s.Seed.Stream.Volume == "ntfs-ledger" {
+		if s.Journal == nil || !s.Journal.valid(s.Seed.Offset) {
+			return PointSeal{}, cr.ErrReconcile
+		}
+		log, err := hex.DecodeString(s.LedgerLog)
+		if err != nil || len(log) != sha256.Size || hex.EncodeToString(log) != s.LedgerLog || bytes.Equal(log, make([]byte, sha256.Size)) {
+			return PointSeal{}, cr.ErrReconcile
+		}
+	} else if s.LedgerLog != "" || s.Journal != nil {
 		return PointSeal{}, cr.ErrReconcile
 	}
 	return s, nil

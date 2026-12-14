@@ -27,6 +27,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	cr "serverinventory/internal/continuousrepl"
 	lab "serverinventory/tests/volumelab"
 )
@@ -270,7 +272,7 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 }
 
 func TestContinuousReplicationLiveVolume(t *testing.T) {
-	if *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" {
+	if *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" && *labStage != "live-ledger" {
 		t.Skip("requires a live disposable pair")
 	}
 	who := "SIMM909-SRC"
@@ -327,7 +329,11 @@ func liveSeed(t *testing.T, ctx context.Context, dir, name string) (lab.PointSee
 	trialOK(t, err)
 	s, err := lab.DecodePointSeed(*labEpoch, b)
 	trialOK(t, err)
-	if s.Stream.Volume != "ntfs-points" {
+	want := "ntfs-points"
+	if *labStage == "live-ledger" {
+		want = "ntfs-ledger"
+	}
+	if s.Stream.Volume != want {
 		t.Fatal("wrong live stream")
 	}
 	return s, b
@@ -543,4 +549,242 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 		t.Fatal("live capture did not complete")
 	}
 	t.Logf("source bridge closed at %d", last)
+}
+
+// The transaction log lives on the source's disposable OS child. The
+// observed volume gets only SQLite's own file and its normal journal.
+// Starting, writing and freezing are separate processes. No process on
+// a receiver can invoke the writer or choose a source disk.
+func volumeLedgerRoot(t *testing.T, epoch string) string {
+	t.Helper()
+	id := os.Getenv("SIMM_SCRATCH_GUID")
+	if !regexp.MustCompile("(?i)^[{][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[}]$").MatchString(id) {
+		t.Fatal("expected scratch GUID")
+	}
+	var guid, label, fs [128]uint16
+	root := windows.StringToUTF16Ptr("X:\\")
+	trialOK(t, windows.GetVolumeNameForVolumeMountPoint(root, &guid[0], 128))
+	trialOK(t, windows.GetVolumeInformation(root, &label[0], 128, nil, nil, nil, &fs[0], 128))
+	if !strings.EqualFold(windows.UTF16ToString(guid[:]), "\\\\?\\Volume"+id+"\\") || windows.UTF16ToString(label[:]) != "SIMM909DRV" || windows.UTF16ToString(fs[:]) != "NTFS" {
+		t.Fatal("scratch identity mismatch")
+	}
+	return filepath.Join("X:\\", "SIMM909-"+epoch)
+}
+
+func volumeLedgerDir(t *testing.T, dir string, create bool) {
+	t.Helper()
+	if create {
+		trialOK(t, os.Mkdir(dir, 0700))
+	}
+	info, err := os.Lstat(dir)
+	trialOK(t, err)
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatal("expected private ledger folder")
+	}
+}
+
+func ledgerAppend(t *testing.T, path, epoch string, n int, data []byte) {
+	t.Helper()
+	flags := os.O_WRONLY | os.O_APPEND
+	var prev []byte
+	if n == ledgerSeed {
+		flags |= os.O_CREATE | os.O_EXCL
+	} else {
+		var err error
+		prev, err = os.ReadFile(path)
+		trialOK(t, err)
+	}
+	next, err := lab.LedgerSuffix(epoch, prev, n, data, time.Now().UTC())
+	trialOK(t, err)
+	f, err := os.OpenFile(path, flags, 0600)
+	trialOK(t, err)
+	_, err = f.Write(next)
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	trialOK(t, err)
+	trialOK(t, closeErr)
+	got, err := os.ReadFile(path)
+	trialOK(t, err)
+	if !bytes.Equal(got, append(prev, next...)) {
+		t.Fatal("writer history changed")
+	}
+}
+
+// For the persistent-journal workload, require a complete cold sidecar.
+// The original DELETE-mode fixture retains its no-sidecar checks.
+func checkedVolumeLedger(t *testing.T, path, epoch string, n int) []byte {
+	t.Helper()
+	if n == ledgerSeed {
+		return checkLedgerFile(t, path, epoch, n)
+	}
+	for _, ext := range []string{"-wal", "-shm"} {
+		if _, err := os.Lstat(path + ext); !os.IsNotExist(err) {
+			t.Fatal("unexpected SQLite sidecar")
+		}
+	}
+	read := func(p string, max int64) []byte {
+		info, err := os.Lstat(p)
+		trialOK(t, err)
+		if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > max {
+			t.Fatal("invalid SQLite file")
+		}
+		b, err := os.ReadFile(p)
+		trialOK(t, err)
+		return b
+	}
+	journal := read(path+"-journal", 128<<10)
+	if !lab.ColdLedgerJournal(journal) {
+		t.Fatal("active or incomplete SQLite rollback journal")
+	}
+	image := read(path, ledgerBytes)
+	db, err := openTrialLedger(path, 1)
+	trialOK(t, err)
+	err = db.check(epoch, n)
+	trialOK(t, errors.Join(err, db.close()))
+	if len(image) != ledgerBytes || !bytes.Equal(journal, read(path+"-journal", 128<<10)) ||
+		!bytes.Equal(image, read(path, ledgerBytes)) {
+		t.Fatal("database changed under read-only check")
+	}
+	return image
+}
+
+func ledgerFreezePoint(t *testing.T, db trialLedger, epoch, dir, evidence, stage string, n int) {
+	t.Helper()
+	start := time.Now()
+	freezeLedger(t, db, dir)
+	file := filepath.Join(dir, "live.db")
+	current := checkedVolumeLedger(t, file, epoch, n)
+	log, err := os.ReadFile(filepath.Join(evidence, "writer.log"))
+	trialOK(t, err)
+	proof, err := lab.DecodeLedgerLog(epoch, log, n)
+	trialOK(t, err)
+	sum := sha256.Sum256(current)
+	if proof[len(proof)-1].Digest != sum {
+		t.Fatal("held database differs from last committed witness")
+	}
+	base := filepath.Join(evidence, stage)
+	trialOK(t, os.WriteFile(base+".ready", sum[:], 0600))
+	// The private supervisor returns the snapshot bytes on a different
+	// volume. An ordinary writer pause cannot satisfy this check.
+	for {
+		_, err = os.Lstat(base + ".done")
+		if !os.IsNotExist(err) {
+			trialOK(t, err)
+			break
+		}
+		if time.Since(start) > 3*time.Minute {
+			t.Fatal("snapshot timed out")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	token, err := os.ReadFile(base + ".done")
+	trialOK(t, err)
+	image := checkedVolumeLedger(t, base+".db", epoch, n)
+	if !bytes.Equal(token, sum[:]) || !bytes.Equal(image, current) || !bytes.Equal(checkedVolumeLedger(t, file, epoch, n), current) {
+		t.Fatal("snapshot or frozen transaction changed")
+	}
+	trialOK(t, db.exec("ROLLBACK"))
+	t.Logf("writer reservation at %d held %s, SQLITE_BUSY verified, snapshot SHA256=%x", n, time.Since(start), sum)
+}
+
+func TestVolumeLedgerWriter(t *testing.T) {
+	step := os.Getenv("SIMM_LEDGER_STEP")
+	if step == "" {
+		t.Skip("requires the guarded guest ledger")
+	}
+	trialOK(t, lab.CheckGuest("SIMM909-SRC"))
+	epoch := os.Getenv("SIMM_VOLUME_TRIAL")
+	if !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(epoch) || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" ||
+		filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || (step != "seed" && step != "update" && step != "final") ||
+		ledgerBytes != lab.LedgerSize || ledgerSeed != lab.LedgerFirst || ledgerFinal != lab.LedgerBoundary {
+		t.Fatal("unexpected writer role")
+	}
+	evidence := filepath.Join(os.TempDir(), "simm909-"+epoch+"-ledger")
+	dir := volumeLedgerRoot(t, epoch)
+	volumeLedgerDir(t, evidence, step == "seed")
+	volumeLedgerDir(t, dir, step == "seed")
+	file := filepath.Join(dir, "live.db")
+	log := filepath.Join(evidence, "writer.log")
+	if step == "seed" {
+		db := newTrialLedger(t, dir, epoch)
+		ledgerAppend(t, log, epoch, ledgerSeed, checkLedgerFile(t, file, epoch, ledgerSeed))
+		ledgerFreezePoint(t, db, epoch, dir, evidence, step, ledgerSeed)
+		return
+	}
+	db, err := openTrialLedger(file, 2)
+	trialOK(t, err)
+	defer func() { trialOK(t, db.close()) }()
+	trialOK(t, db.exec("PRAGMA journal_mode=PERSIST; PRAGMA synchronous=FULL"))
+	if step == "update" {
+		if !bytes.Equal(checkLedgerFile(t, file, epoch, ledgerSeed), checkLedgerFile(t, filepath.Join(evidence, "seed.db"), epoch, ledgerSeed)) {
+			t.Fatal("baseline no longer current")
+		}
+		start := time.Now()
+		for n := ledgerSeed + 1; n <= ledgerFinal; n++ {
+			time.Sleep(200 * time.Millisecond)
+			trialOK(t, db.transfer(n))
+			trialOK(t, db.check(epoch, n))
+			data := checkedVolumeLedger(t, file, epoch, n)
+			ledgerAppend(t, log, epoch, n, data)
+		}
+		t.Logf("independent SQLite transfers %d through %d committed in %s", ledgerSeed+1, ledgerFinal, time.Since(start))
+		return
+	}
+	ledgerFreezePoint(t, db, epoch, dir, evidence, step, ledgerFinal)
+	trialOK(t, db.transfer(lab.LedgerNext))
+	next := checkedVolumeLedger(t, file, epoch, lab.LedgerNext)
+	before := checkedVolumeLedger(t, filepath.Join(evidence, "final.db"), epoch, ledgerFinal)
+	if bytes.Equal(before, next) || db.check(epoch, ledgerFinal) == nil {
+		t.Fatal("post-thaw transfer missing from live database")
+	}
+	ledgerAppend(t, log, epoch, lab.LedgerNext, next)
+	t.Logf("thawed writer committed transfer %d, shadow retained exactly %d", lab.LedgerNext, ledgerFinal)
+}
+
+func TestVolumeLedgerReceipt(t *testing.T) {
+	if os.Getenv("SIMM_LEDGER_STEP") != "check" {
+		t.Skip("requires a reconstructed guest ledger")
+	}
+	trialOK(t, lab.CheckGuest("SIMM909-DST"))
+	epoch := os.Getenv("SIMM_VOLUME_TRIAL")
+	if !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(epoch) || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" || filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" {
+		t.Fatal("unexpected receiver environment")
+	}
+	base := filepath.Join(os.TempDir(), "simm909-"+epoch)
+	volumeLedgerDir(t, base+"-ntfs-seed", false)
+	volumeLedgerDir(t, base+"-target", false)
+	raw, err := os.ReadFile(filepath.Join(base+"-ntfs-seed", "point.seal"))
+	trialOK(t, err)
+	s, err := lab.DecodePointSeal(epoch, raw)
+	trialOK(t, err)
+	log, err := os.ReadFile(filepath.Join(base+"-ntfs-seed", "writer.log"))
+	trialOK(t, err)
+	digest := sha256.Sum256(log)
+	if s.LedgerLog != hex.EncodeToString(digest[:]) || s.Seed.Stream.Volume != "ntfs-ledger" {
+		t.Fatal("wrong ledger evidence")
+	}
+	history, err := lab.DecodeLedgerLog(epoch, log, lab.LedgerNext)
+	trialOK(t, err)
+	until := history[len(history)-2]
+	next := history[len(history)-1]
+	path := filepath.Join(base+"-target", "recovered.db")
+	image := checkedVolumeLedger(t, path, epoch, ledgerFinal)
+	cold, err := os.ReadFile(path + "-journal")
+	trialOK(t, err)
+	if len(cold) != s.Journal.Size || sha256.Sum256(cold) != s.Journal.Digest {
+		t.Fatal("wrong recovered rollback journal")
+	}
+	if sha256.Sum256(image) != s.File || s.File != until.Digest || s.File == next.Digest {
+		t.Fatal("wrong frozen database")
+	}
+	db, err := openTrialLedger(path, 1)
+	trialOK(t, err)
+	defer db.close()
+	if db.check(epoch, ledgerFinal-1) == nil || db.check(epoch, lab.LedgerNext) == nil || db.check("wrong", ledgerFinal) == nil {
+		t.Fatal("unexpected transaction history accepted")
+	}
+	trialOK(t, db.check(epoch, ledgerFinal))
+	t.Logf("SQLite integrity, transfers 1-%d, amounts, balances and epoch verified, transfer %d excluded, witness age %s, database SHA256=%x", ledgerFinal, lab.LedgerNext, time.Since(until.UTC), s.File)
 }

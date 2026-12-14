@@ -1,0 +1,260 @@
+//go:build windows && amd64 && simm_volume_lab
+
+package volumelab
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	cr "serverinventory/internal/continuousrepl"
+)
+
+func ledgerActor(t *testing.T, ctx context.Context, step string, read func(<-chan struct{})) {
+	t.Helper()
+	name := os.Getenv("SIMM_LEDGER_WRITER")
+	if !regexp.MustCompile("^simm-volume-[0-9]{3,5}[.]test[.]exe$").MatchString(name) || (step != "update" && step != "final") {
+		t.Fatal("unexpected ledger process")
+	}
+	path := filepath.Join("C:\\SIMM909", name)
+	info, err := os.Lstat(path)
+	fail(t, err)
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 128<<20 {
+		t.Fatal("unexpected ledger test image")
+	}
+	f, err := os.Open(path)
+	fail(t, err)
+	sum := sha256.New()
+	_, err = io.Copy(sum, f)
+	fail(t, errors.Join(err, f.Close()))
+	if !strings.EqualFold(hex.EncodeToString(sum.Sum(nil)), os.Getenv("SIMM_LEDGER_HASH")) {
+		t.Fatal("ledger writer hash mismatch")
+	}
+	c, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(c, path, "-test.v", "-test.timeout=4m", "-test.run=^TestVolumeLedgerWriter$")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd.Dir = filepath.Dir(path)
+	cmd.Env = append(os.Environ(), "SIMM_LEDGER_STEP="+step)
+	var log bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &log, &log
+	fail(t, cmd.Start())
+	done := make(chan struct{})
+	go func() { err = cmd.Wait(); close(done) }()
+	defer func() { <-done; t.Logf("SQLite %s: %s", step, log.String()) }()
+	if read != nil {
+		read(done)
+	}
+	<-done
+	fail(t, err)
+	if !strings.Contains(log.String(), "--- PASS: TestVolumeLedgerWriter ") || strings.Contains(log.String(), "--- SKIP:") {
+		t.Fatal("ledger writer was skipped")
+	}
+}
+
+func ledgerDigest(b []byte) string {
+	digest := sha256.Sum256(b)
+	return hex.EncodeToString(digest[:])
+}
+
+// The two VSS observations bracket the capture. Do not pass through a
+// snapshot transition while armed. Check exact database bytes on both
+// sides of each interval and require an independent final volume read.
+func runLedgerPoint(t *testing.T, ctx context.Context, epoch string) {
+	t.Helper()
+	checkNTFS(t)
+	v := openSource(t)
+	waitDisarmed(t, v)
+	dir := filepath.Join("X:\\", "SIMM909-"+epoch)
+	path := filepath.Join(dir, "live.db")
+	read := inputFiles(t, filepath.Join(os.TempDir(), "simm909-"+epoch+"-ledger"))
+	seed := read("seed.db", LedgerSize)
+	first, err := DecodeLedgerLog(epoch, read("writer.log", 4096), LedgerFirst)
+	fail(t, err)
+	if len(seed) != LedgerSize || sha256.Sum256(seed) != first[0].Digest || !bytes.Equal(seed, inputFiles(t, dir)("live.db", LedgerSize)) {
+		t.Fatal("seed differs from held transaction")
+	}
+	v, b := monitoredFixture(t, v, path, seed, armPoints)
+	in := beginNTFS(t, epoch, "ledger", b.at, b.data, b.digest)
+	link := in.connectPoint(t, ctx)
+	start := time.Now()
+	ledgerActor(t, ctx, "update", func(done <-chan struct{}) { in.concurrentPoint(t, ctx, v, link, done, false, LedgerSize) })
+	events, err := DecodeLedgerLog(epoch, read("writer.log", 4096), LedgerBoundary)
+	fail(t, err)
+	current := inputFiles(t, dir)("live.db", LedgerSize)
+	journal := inputFiles(t, dir)("live.db-journal", 128<<10)
+	if !ColdLedgerJournal(journal) {
+		t.Fatal("expected a complete invalidated persistent rollback journal")
+	}
+	rollback := LedgerSidecar{Offset: fixtureOffset(t, v.h, path+"-journal", len(journal)), Size: len(journal), Digest: sha256.Sum256(journal)}
+	if !rollback.valid(b.at) {
+		t.Fatal("wrong rollback extent")
+	}
+	if len(current) != LedgerSize || events[0] != first[0] || sha256.Sum256(current) != events[len(events)-1].Digest || fixtureOffset(t, v.h, path, LedgerSize) != b.at {
+		t.Fatal("ledger extent or committed image changed")
+	}
+	lockForPoint(t, v)
+	end := in.pointEnd(t, v)
+	result := checkPointTrace(t, in, b.data, end, [][]byte{current})
+	if !bytes.Equal(b.data[rollback.Offset:rollback.Offset+rollback.Size], journal) {
+		t.Fatal("rollback bytes differ from locked image")
+	}
+	result.Journal = &rollback
+	result.After = scanNTFS(t, v.h, b.data, true)
+	v.do(t, reset, 0)
+	unlockNTFS(t, v.h)
+	v.close()
+	t.Logf("locked ledger after %s, %d input commits, peak sampled ring %d, outstanding %d, SHA256=%x", time.Since(start), in.commits, in.peak, result.Tip.Cursor-link.last.Cursor, result.After)
+
+	// Reopen the same database at 64 and hold a real competing writer
+	// out across the snapshot. Release it and commit 65 before accepting.
+	ledgerActor(t, ctx, "final", nil)
+	raw := read("writer.log", 4096)
+	all, err := DecodeLedgerLog(epoch, raw, LedgerNext)
+	fail(t, err)
+	for i, e := range events {
+		if e != all[i] {
+			t.Fatal("earlier transaction history changed")
+		}
+	}
+	next := inputFiles(t, dir)("live.db", LedgerSize)
+	if !bytes.Equal(current, read("final.db", LedgerSize)) || !bytes.Equal(journal, read("final.db-journal", 128<<10)) || bytes.Equal(next, current) ||
+		sha256.Sum256(next) != all[len(all)-1].Digest || result.File != events[len(events)-1].Digest {
+		t.Fatal("frozen, observed and thawed databases disagree")
+	}
+	result.LedgerLog = ledgerDigest(raw)
+	in.deliverPoint(t, ctx, link, result)
+	t.Logf("verified sender after %s, age of transaction %d at confirmation %s, post-thaw %d excluded", time.Since(start), LedgerBoundary, time.Since(events[len(events)-1].UTC), LedgerNext)
+}
+
+// Verify the receiver's own history against hashes supplied separately
+// after both peers paused. Neither snapshot database goes to the receiver.
+func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader) {
+	t.Helper()
+	epoch := s.Tip.Stream.Epoch
+	base := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch)
+	raw := inputFiles(t, base+"-ntfs-seed")("writer.log", 4096)
+	if ledgerDigest(raw) != s.LedgerLog {
+		t.Fatal("unbound writer log")
+	}
+	events, err := DecodeLedgerLog(epoch, raw, LedgerNext)
+	fail(t, err)
+	for _, part := range [][]byte{raw, raw[32:], raw[len(raw)/2:], raw[len(raw)-1:]} {
+		part[0] ^= 1
+		_, err := DecodeLedgerLog(epoch, raw, LedgerNext)
+		part[0] ^= 1
+		if !errors.Is(err, cr.ErrReconcile) {
+			t.Fatal("changed ledger history accepted")
+		}
+	}
+	if _, err = DecodeLedgerLog(epoch, raw[:len(raw)-ledgerEntry], LedgerNext); !errors.Is(err, cr.ErrReconcile) {
+		t.Fatal("missing post-thaw witness")
+	}
+	order := map[[32]byte]int{}
+	for _, e := range events {
+		order[e.Digest] = e.Sequence
+	}
+	image := make([]byte, scratchBytes)
+	_, err = io.ReadFull(seed, image)
+	fail(t, err)
+	var extra [1]byte
+	if n, err := seed.Read(extra[:]); n != 0 || err != io.EOF || sha256.Sum256(image) != s.Seed.Before {
+		t.Fatal("ledger seed size or digest changed")
+	}
+	h := sha256.New()
+	_, _ = h.Write(image)
+	_, _ = h.Write(make([]byte, 8))
+	if !bytes.Equal(h.Sum(nil), s.Tip.Stream.Seed.Digest[:]) {
+		t.Fatal("ledger seed not bound to journal")
+	}
+	file := image[s.Seed.Offset : s.Seed.Offset+LedgerSize]
+	if order[sha256.Sum256(file)] != LedgerFirst {
+		t.Fatal("wrong seed transaction")
+	}
+	var matched int
+	last := LedgerFirst
+	for _, r := range records {
+		at := int(binary.BigEndian.Uint32(r.Payload))
+		data := r.Payload[4:]
+		if at != scratchBytes {
+			copy(image[at:], data)
+			continue
+		}
+		if binary.BigEndian.Uint64(data)&untrustedFlush != 0 {
+			continue
+		}
+		n := order[sha256.Sum256(file)]
+		if n == 0 {
+			continue
+		}
+		if n < last || n >= LedgerNext {
+			t.Fatal("inverted or post-thaw transaction in recovery")
+		}
+		if n > last {
+			matched++
+			last = n
+		}
+	}
+	if last != LedgerBoundary || sha256.Sum256(file) != s.File || sha256.Sum256(image) != s.After {
+		t.Fatal("ledger transaction or full image mismatch")
+	}
+	// This is a regular file on the receiver's disposable OS disk. No
+	// raw write, filesystem mount or application recovery is attempted.
+	f, err := os.CreateTemp(t.TempDir(), "ledger-image-*.bin")
+	fail(t, err)
+	_, err = f.Write(image)
+	if err == nil {
+		err = f.Sync()
+	}
+	fail(t, errors.Join(err, f.Close()))
+	check, err := os.Open(f.Name())
+	fail(t, err)
+	defer check.Close()
+	h.Reset()
+	size, err := io.Copy(h, check)
+	fail(t, err)
+	recovered := make([]byte, LedgerSize)
+	_, err = check.ReadAt(recovered, int64(s.Seed.Offset))
+	fail(t, err)
+	if size != scratchBytes || !bytes.Equal(h.Sum(nil), s.After[:]) || !bytes.Equal(recovered, file) {
+		t.Fatal("reopened ledger replica changed")
+	}
+	dest := filepath.Join(base+"-target", "recovered.db")
+	j := s.Journal
+	rollback := make([]byte, j.Size)
+	_, err = check.ReadAt(rollback, int64(j.Offset))
+	fail(t, err)
+	if !ColdLedgerJournal(rollback) || sha256.Sum256(rollback) != j.Digest {
+		t.Fatal("incorrect or active SQLite rollback journal")
+	}
+	if _, err := os.Lstat(dest + "-journal"); os.IsNotExist(err) {
+		saveNew(t, dest+"-journal", rollback)
+	} else {
+		fail(t, err)
+	}
+	if !bytes.Equal(inputFiles(t, base+"-target")("recovered.db-journal", 128<<10), rollback) {
+		t.Fatal("recovered rollback journal differs")
+	}
+	t.Logf("reconstructed cold SQLite rollback journal of %d bytes, SHA256=%x", j.Size, j.Digest)
+	if _, err := os.Lstat(dest); os.IsNotExist(err) {
+		saveNew(t, dest, recovered)
+	} else {
+		fail(t, err)
+	}
+	if !bytes.Equal(inputFiles(t, base+"-target")("recovered.db", LedgerSize), recovered) {
+		t.Fatal("recovered database differs")
+	}
+	t.Logf("cursor %d, observed %d/%d transaction images at clean flushes, locked transaction %d, %d disputed flushes, partition SHA256=%x", s.Tip.Cursor, matched, LedgerBoundary-LedgerFirst, last, s.Uncertain, s.After)
+}

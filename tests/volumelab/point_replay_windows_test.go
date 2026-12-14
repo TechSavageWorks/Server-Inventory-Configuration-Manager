@@ -134,6 +134,10 @@ func TestStoredPoint(t *testing.T) {
 // the image, consult the source volume or use a supplied final file.
 func replayPoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader) {
 	t.Helper()
+	if s.Tip.Stream.Volume == "ntfs-ledger" {
+		replayLedger(t, s, records, seed)
+		return
+	}
 	if s.Tip.Stream.Volume != "ntfs-points" {
 		t.Fatal("unexpected fixture")
 	}

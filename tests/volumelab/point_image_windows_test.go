@@ -115,7 +115,7 @@ func (in *ntfsInput) pointEnd(t *testing.T, v *volume) reply {
 func checkPointTrace(t *testing.T, in *ntfsInput, image []byte, end reply, states [][]byte) PointSeal {
 	t.Helper()
 	tip := in.Tip.Stream.Boundary()
-	file := image[in.Offset : in.Offset+fileSize]
+	file := image[in.Offset : in.Offset+in.pointSeed().size()]
 	var flushes, uncertain uint32
 	seen := make(map[int]bool)
 	for i, r := range in.trace {

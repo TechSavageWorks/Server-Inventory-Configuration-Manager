@@ -29,6 +29,14 @@ const (
 // volume-relative byte offset. Refuse sparse, split or relocated data.
 func fileOffset(t *testing.T, h windows.Handle, path string) int {
 	t.Helper()
+	return fixtureOffset(t, h, path, fileSize)
+}
+
+func fixtureOffset(t *testing.T, h windows.Handle, path string, size int) int {
+	t.Helper()
+	if size < LedgerSize || size > fileSize {
+		t.Fatal("unexpected fixture size")
+	}
 	var info [128]byte
 	n, err := ctl(h, ntfsVolumeData, nil, info[:])
 	fail(t, err)
@@ -48,8 +56,9 @@ func fileOffset(t *testing.T, h windows.Handle, path string) int {
 	var runs [512]byte
 	n, err = ctl(windows.Handle(f.Fd()), retrievalPointers, start[:], runs[:])
 	fail(t, err)
+	clusters := uint64((size + 4095) / 4096)
 	if n < 32 || le.Uint32(runs[:]) != 1 || le.Uint64(runs[8:]) != 0 ||
-		le.Uint64(runs[16:]) != fileSize/4096 || le.Uint64(runs[24:]) > (scratchBytes-fileSize)/4096 {
+		le.Uint64(runs[16:]) != clusters || le.Uint64(runs[24:]) > uint64((scratchBytes-size)/4096) {
 		t.Fatal("expected a single allocated fixture extent")
 	}
 	return int(le.Uint64(runs[24:]) * 4096)
@@ -349,11 +358,16 @@ func prepareNTFSMode(t *testing.T, id string, action uint32) (*volume, ntfsBasel
 	initial := pattern(fileSize, 911)
 	copy(initial, id)
 	saveNew(t, path, initial)
-	at := fileOffset(t, v.h, path)
+	return monitoredFixture(t, v, path, initial, action)
+}
+
+func monitoredFixture(t *testing.T, v *volume, path string, initial []byte, action uint32) (*volume, ntfsBaseline) {
+	t.Helper()
+	at := fixtureOffset(t, v.h, path, len(initial))
 	baseline := make([]byte, scratchBytes)
 	lockNTFS(t, v.h)
 	preflight := scanNTFS(t, v.h, baseline, false)
-	file := baseline[at : at+fileSize]
+	file := baseline[at : at+len(initial)]
 	if !bytes.Equal(file, initial) {
 		t.Fatal("file and locked baseline disagree")
 	}
@@ -363,7 +377,7 @@ func prepareNTFSMode(t *testing.T, id string, action uint32) (*volume, ntfsBasel
 	unlockNTFS(t, v.h)
 	v.close()
 	v = openSource(t)
-	if fileOffset(t, v.h, path) != at {
+	if fixtureOffset(t, v.h, path, len(initial)) != at {
 		t.Fatal("fixture moved during remount")
 	}
 	// Direct reads can flush metadata dirtied by mounting. These bounded
