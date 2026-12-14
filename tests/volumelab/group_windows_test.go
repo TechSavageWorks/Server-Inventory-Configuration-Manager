@@ -49,6 +49,24 @@ func captureGroup(t *testing.T, v *volume, q *cr.BufferedSource, tip cr.Position
 
 func admitGroup(t *testing.T, v *volume, q *cr.BufferedSource, tip cr.Position, parts [][]byte, limit uint64, mode uint32) (cr.Position, error) {
 	t.Helper()
+	next, err := persistGroup(t, v, q, tip, parts, limit, mode)
+	if err != nil {
+		return tip, err
+	}
+	// No cumulative skip. The existing one-record receipt contract still
+	// applies even after the journal has committed the entire batch.
+	for seq := tip.Cursor + 1; seq <= next.Cursor; seq++ {
+		if r := v.do(t, ack, seq); r.ack != seq || r.mode != mode {
+			t.Fatal("driver receipt mismatch after group commit")
+		}
+	}
+	return next, nil
+}
+
+// Leave receipts to the caller. The power test interrupts the same path
+// after durable admission but before the last kernel acknowledgment.
+func persistGroup(t *testing.T, v *volume, q *cr.BufferedSource, tip cr.Position, parts [][]byte, limit uint64, mode uint32) (cr.Position, error) {
+	t.Helper()
 	base := tip.Cursor
 	var entered bool
 	next, err := q.CaptureBatch(tip, groupSizes(parts), func(i int) ([]byte, error) {
@@ -68,13 +86,6 @@ func admitGroup(t *testing.T, v *volume, q *cr.BufferedSource, tip cr.Position, 
 	}
 	if next.Cursor != base+uint64(len(parts)) {
 		t.Fatal("incomplete batch commit")
-	}
-	// No cumulative skip. The existing one-record receipt contract still
-	// applies even after the journal has committed the entire batch.
-	for seq := base + 1; seq <= next.Cursor; seq++ {
-		if r := v.do(t, ack, seq); r.ack != seq || r.mode != mode {
-			t.Fatal("driver receipt mismatch after group commit")
-		}
 	}
 	return next, nil
 }

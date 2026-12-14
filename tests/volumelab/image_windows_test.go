@@ -111,7 +111,12 @@ func copyNTFSQueue(t *testing.T, head, ring, queue []byte) string {
 
 func rejectInterruptedGroup(t *testing.T, tip cr.Position, head, ring, queue []byte) {
 	t.Helper()
-	if _, err := decodeInput(tip, head, ring, NTFSHistory); !errors.Is(err, cr.ErrReconcile) {
+	rejectInterruptedInput(t, tip, head, ring, queue, NTFSHistory)
+}
+
+func rejectInterruptedInput(t *testing.T, tip cr.Position, head, ring, queue []byte, capacity int) {
+	t.Helper()
+	if _, err := decodeInput(tip, head, ring, capacity); !errors.Is(err, cr.ErrReconcile) {
 		t.Fatal("decoder accepted an interrupted group")
 	}
 	q, err := cr.OpenBufferedSource(copyNTFSQueue(t, head, ring, queue), tip.Stream)
