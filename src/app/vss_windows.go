@@ -115,6 +115,10 @@ func vssReleaseObject(object unsafe.Pointer) {
 
 // vssWait waits for an IVssAsync operation and releases it.
 func vssWait(step string, async unsafe.Pointer, err error) error {
+	return vssWaitLimit(step, async, err, vssAsyncTimeout)
+}
+
+func vssWaitLimit(step string, async unsafe.Pointer, err error, limit time.Duration) error {
 	if err != nil {
 		return err
 	}
@@ -122,7 +126,7 @@ func vssWait(step string, async unsafe.Pointer, err error) error {
 		return vssError{step: step, code: 0x80042302}
 	}
 	defer vssReleaseObject(async)
-	if err := vssCall(async, step, vssAsyncWait, uintptr(vssAsyncTimeout/time.Millisecond)); err != nil {
+	if err := vssCall(async, step, vssAsyncWait, uintptr(limit/time.Millisecond)); err != nil {
 		return err
 	}
 	var status, reserved int32
@@ -134,7 +138,7 @@ func vssWait(step string, async unsafe.Pointer, err error) error {
 		return vssError{step: step, code: uint32(status)}
 	case uint32(status) == vssAsyncPending:
 		vssCall(async, step, vssAsyncCancel)
-		return fmt.Errorf("%s did not finish within %s", step, vssAsyncTimeout)
+		return fmt.Errorf("%s did not finish within %s", step, limit)
 	case uint32(status) != vssAsyncFinished:
 		return fmt.Errorf("%s ended with status 0x%08X", step, uint32(status))
 	}

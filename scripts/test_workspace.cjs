@@ -11426,6 +11426,40 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(calls.filter(q=>q.action==='run-services').length,1);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Job checks show Windows writers, BitLocker and changes at the same disk number',async()=>{const f=await fixture(browser);try{
+  const page=f.page,p=page,size=107374182400,now=new Date().toISOString();
+  const spec={id:'physical',name:'LAB',receiver:{address:'192.0.2.50:44380',thumbprint:'a'.repeat(64)},disks:[{source:'0',target:'disk-0',targetDevice:'b'.repeat(64),serial:'original',size}]};
+  Object.assign(f.repl,{serial:1,diskList:[{id:'0',system:true,serial:'original',size,identity:'gpt:example',volumes:[{mounts:['C:'],fileSystem:'NTFS'}]}],bootDisks:[{name:'disk-0',size,device:'c'.repeat(64)}],
+   agents:[{id:'ag1',name:'LAB',address:'lab.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,jobs:1,healthy:1}});
+  let reads=0;
+  await p.route('**/api/repl/agent',async r=>{
+    const q=r.request().postDataJSON();
+    if(q.action!=='migration-evidence'){await r.fallback();return;}
+    reads++;
+    await r.fulfill({json:{ok:true,agent:q.id,facts:{checked:now,firmware:'uefi',writers:[{name:'Registry Writer',status:'pass',detail:'Stable'},{name:'SQL Writer',status:'fail',detail:'Writer timed out (0x800423F2)'}],protection:[{drive:'C:',status:'warn',detail:'Encrypted with protection off'}]}}});
+  });
+  await goTool(f,'replicate');await page.locator('#rpAgents tr[data-rp-row="ag1|physical"] td:first-child').click();
+  await viaTask(f,'#rpEdit');await page.waitForSelector('[data-rp-disk="0"]');
+  const pick=page.locator('#rpJobDisks [data-rp-disk="0"]'),target=page.locator('#rpJobDisks [data-rp-target="0"]');
+  const saves=()=>f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save');
+  await page.locator('#rpRecvCode').fill('K7QMZ-2RT4X-9WBNP-H3VDA');
+  await page.locator('#rpChecks > summary').click();await page.locator('#rpRecheck').click();
+  await page.waitForSelector('#rpJobDisks select[data-rp-target="0"]');
+  await p.locator('#pfRead').click();
+  await p.locator('#pfCard').getByText('SQL Writer',{exact:true}).waitFor();
+  const card=p.locator('#pfCard'),detail=await card.textContent();
+  for(const text of ['Writer timed out','1 of 2 stable','Encrypted with protection off','UEFI','GPT','Destination changed','disk-0']){assert(detail.includes(text),text+' absent from '+detail);}
+  await p.locator('#rpJobSave').click();assert.equal(saves().length,0);
+  assert.match(await p.locator('#rpCheckList').textContent(),/reviewed hardware/);
+  if(process.env.SIMM_VERIFY_PREVIEW){await card.screenshot({path:out+'/pf.png'});}
+  f.repl.bootDisks[0].device=spec.disks[0].targetDevice;
+  await p.locator('#rpRecheck').click();await p.waitForFunction(()=>document.querySelector('#pfCard').textContent.includes('Receiver hardware identified'));
+  assert.equal(reads,2);assert.equal(saves().length,0);
+  await p.locator('#rpJobSave').click();await p.waitForFunction(()=>!document.querySelector('#rpEditor').open);
+  assert.equal(saves()[0].body.spec.disks[0].targetDevice,'b'.repeat(64));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};

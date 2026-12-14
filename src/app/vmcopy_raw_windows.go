@@ -251,6 +251,10 @@ type vmWindowsDisk struct {
 // openVMPhysicalDisk opens disk number for writing after checking it is not
 // protected, and takes it offline (not persistently) and writable.
 func openVMPhysicalDisk(number int, records string) (*vmWindowsDisk, error) {
+	return vmOpenReviewedDisk(number, records, "")
+}
+
+func vmOpenReviewedDisk(number int, records, want string) (*vmWindowsDisk, error) {
 	if reason, protected := vmProtectedDisks(records)[number]; protected {
 		return nil, fmt.Errorf("disk %d cannot be a copy target because %s", number, reason)
 	}
@@ -265,6 +269,10 @@ func openVMPhysicalDisk(number int, records string) (*vmWindowsDisk, error) {
 	if err != nil {
 		windows.CloseHandle(handle)
 		return nil, err
+	}
+	if want != "" && want != pfDeviceID(info.Serial, info.Vendor, info.Product, info.Size, info.SectorSize) {
+		windows.CloseHandle(handle)
+		return nil, fmt.Errorf("the hardware at disk %d changed since receiver startup. Review the destination again", number)
 	}
 	// SET_DISK_ATTRIBUTES: Version 40, Persist false, Attributes 0 (online
 	// cleared to offline below), mask offline and read-only.
@@ -317,9 +325,10 @@ func vmReceiverPhysicalDisks(numbers []int, overwrite map[int]bool, records stri
 			return nil, fmt.Errorf("disk %d cannot be a copy target because %s", number, info.Protected)
 		}
 		number := number
+		device := pfDeviceID(info.Serial, info.Vendor, info.Product, info.Size, info.SectorSize)
 		disks = append(disks, vmReceiverDisk{
-			Name: fmt.Sprintf("disk-%d", number), Label: info.Label(), Size: info.Size, SectorSize: info.SectorSize, Overwrite: overwrite[number], Identity: info.TableID,
-			open: func() (vmBlockDevice, error) { return openVMPhysicalDisk(number, records) },
+			Device: device, Name: fmt.Sprintf("disk-%d", number), Label: info.Label(), Size: info.Size, SectorSize: info.SectorSize, Overwrite: overwrite[number], Identity: info.TableID,
+			open: func() (vmBlockDevice, error) { return vmOpenReviewedDisk(number, records, device) },
 		})
 	}
 	return disks, nil

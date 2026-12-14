@@ -135,8 +135,9 @@ func replCleanAlternates(primary string, list []string) ([]string, error) {
 // replDiskMap sends one source disk ("0" or "/dev/sda") to a receiver
 // target (a .vhdx name or disk-N).
 type replDiskMap struct {
-	Source string `json:"source"`
-	Target string `json:"target"`
+	TargetDevice string `json:"targetDevice,omitempty"`
+	Source       string `json:"source"`
+	Target       string `json:"target"`
 	// Size and Serial are the disk the job was saved with (filled by the
 	// agent from its own list). A round leaves a disk out when the number
 	// or name now belongs to a different disk (replDiskPresence).
@@ -950,6 +951,11 @@ func validateReplSpec(spec *replJobSpec, existing *replJobSpec) error {
 		if !vmReceiverName.MatchString(disk.Target) && !vmReceiverDiskName.MatchString(disk.Target) {
 			return fmt.Errorf("choose where disk %s goes on the receiver (a .vhdx name or disk-N)", disk.Source)
 		}
+		if disk.TargetDevice != "" {
+			if _, err := hex.DecodeString(disk.TargetDevice); err != nil || len(disk.TargetDevice) != 64 || !vmReceiverDiskName.MatchString(disk.Target) {
+				return errors.New("invalid destination hardware reference. Check the receiver again")
+			}
+		}
 		if sources[disk.Source] {
 			return fmt.Errorf("disk %s is listed twice", disk.Source)
 		}
@@ -970,6 +976,19 @@ func validateReplSpec(spec *replJobSpec, existing *replJobSpec) error {
 	spec.Receiver.Thumbprint = vmNormalizeThumbprint(spec.Receiver.Thumbprint)
 	if spec.Receiver.Thumbprint == "" {
 		return errors.New("enter the receiver's certificate thumbprint (64 characters)")
+	}
+	if existing != nil && existing.Receiver.Thumbprint == spec.Receiver.Thumbprint {
+		for i, d := range spec.Disks {
+			for _, old := range existing.Disks {
+				if old.TargetDevice == "" || !strings.EqualFold(old.Target, d.Target) {
+					continue
+				}
+				if d.TargetDevice != "" && d.TargetDevice != old.TargetDevice {
+					return errors.New("a reviewed destination disk changed. Select a different target before saving")
+				}
+				spec.Disks[i].TargetDevice = old.TargetDevice
+			}
+		}
 	}
 	if spec.Receiver.Code == "" && existing != nil && existing.Receiver.Thumbprint == spec.Receiver.Thumbprint && replLinkHasAddress(existing.Receiver, spec.Receiver.Address) {
 		spec.Receiver.Code = existing.Receiver.Code // unchanged receiver: keep its code
@@ -1224,7 +1243,7 @@ func replSameDisks(a, b []replDiskMap) bool {
 		return false
 	}
 	key := func(d replDiskMap) string {
-		return strings.ToLower(strings.TrimSpace(d.Source)) + "\x00" + strings.ToLower(strings.TrimSpace(d.Target))
+		return strings.ToLower(strings.TrimSpace(d.Source)) + "\x00" + strings.ToLower(strings.TrimSpace(d.Target)) + "\x00" + d.TargetDevice
 	}
 	seen := make(map[string]int, len(a))
 	for _, d := range a {
@@ -1966,6 +1985,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 		}
 		spec.Receiver = a.reachReceiver(roundCtx, job, spec.Receiver, log)
+		if err := a.pfVerifyDevices(roundCtx, spec); err != nil {
+			return err
+		}
 		if listed, err := a.platform.ListDisks(); err == nil {
 			identities := map[string]string{}
 			for _, d := range listed {

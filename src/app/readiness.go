@@ -224,7 +224,11 @@ func rdyRevision(in rdyInput) string {
 	sort.Strings(fp.Additional)
 	for _, d := range spec.Disks {
 		fp.Disks = append(fp.Disks, disk{d.Source, d.Target, d.Serial, d.Size})
+		if d.TargetDevice != "" {
+			fp.Additional = append(fp.Additional, "device:"+d.Source+"|"+d.TargetDevice)
+		}
 	}
+	sort.Strings(fp.Additional)
 	sort.Slice(fp.Disks, func(i, j int) bool { return fp.Disks[i].S < fp.Disks[j].S })
 	for _, s := range replServiceNames(spec.StopServices) {
 		fp.Stop = append(fp.Stop, strings.ToLower(s))

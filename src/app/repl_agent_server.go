@@ -365,6 +365,13 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, map[string]string{"id": body.Plan.ID})
+	case "migration-evidence":
+		provider, ok := s.agent.platform.(pfWindowsSource)
+		if request.Method != http.MethodGet || !ok {
+			vmReceiverError(w, http.StatusNotImplemented, "a Windows agent with migration inventory is required")
+			return
+		}
+		vmReceiverJSON(w, provider.migrationEvidence(request.Context()))
 	case "verify-moved-services":
 		var body vrStartRequest
 		if !decode(&body) {

@@ -1028,7 +1028,7 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 		return
 	}
 	parent, timeout := context.Background(), 45*time.Second
-	if input.Action == "disks" && input.LayoutOnly {
+	if input.Action == "disks" && input.LayoutOnly || input.Action == "migration-evidence" {
 		parent, timeout = request.Context(), replLayoutTimeout
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
@@ -1130,6 +1130,21 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "folder": folder, "disks": disks, "address": address, "from": "console"})
+	case "migration-evidence":
+		raw, err := console.Client(input.ID)
+		if err == nil {
+			reader, ok := raw.(interface {
+				migrationEvidence(context.Context) (pfSource, error)
+			})
+			if ok {
+				facts, readErr := reader.migrationEvidence(ctx)
+				if readErr == nil {
+					writeJSON(response, http.StatusOK, map[string]any{"ok": true, "agent": input.ID, "facts": facts, "received": time.Now().UTC()})
+					return
+				}
+			}
+		}
+		a.replFail(response, http.StatusBadGateway, "Windows preflight is unavailable. Check the paired source and update its agent before trying again.")
 	case "services":
 		raw, err := console.Client(input.ID)
 		if err == nil {

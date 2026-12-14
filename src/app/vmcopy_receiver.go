@@ -67,6 +67,7 @@ func (s *vmLocalSink) State() *vmCopyState { return s.state }
 
 // vmReceiverDisk is a raw disk the receiver may write, named disk-N.
 type vmReceiverDisk struct {
+	Device     string `json:"device,omitempty"` // Stable receiver hardware, independent of the table overwritten by a copy.
 	Name       string `json:"name"`
 	Label      string `json:"label"`
 	Size       int64  `json:"size"`

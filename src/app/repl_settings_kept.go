@@ -18,6 +18,21 @@ func replSettingsNotKept(sent, kept replJobSpec) []string {
 			out = append(out, name)
 		}
 	}
+	for _, requested := range sent.Disks {
+		if requested.TargetDevice == "" {
+			continue
+		}
+		found := false
+		for _, disk := range kept.Disks {
+			if disk.Source == requested.Source && disk.Target == requested.Target && disk.TargetDevice == requested.TargetDevice {
+				found = true
+			}
+		}
+		if !found {
+			add(true, "the reviewed destination disk identity")
+			break
+		}
+	}
 	add(len(sent.Also) > 0 && len(kept.Also) < len(sent.Also), "the other targets")
 	add(len(sent.Receiver.Alternates) > 0 && len(kept.Receiver.Alternates) == 0, "the receiver's other addresses")
 	add(sent.IntervalMinutes > 0 && kept.IntervalMinutes == 0, "the interval between rounds")

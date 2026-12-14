@@ -6750,6 +6750,18 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
 .ce-phase-basis, .ce-phase-drives { font-size: max(10.5px, calc(11.5 * var(--fz))); color: #52647c; overflow-wrap: anywhere; }
 .ce-assumptions { margin: 4px 0 0; padding-left: 18px; font-size: max(10.5px, calc(11.5 * var(--fz))); color: #52647c; }
 .theme-switching, .theme-switching * { transition: none !important; }
+#pfCard{display:grid;gap:9px;margin:9px 0;padding:12px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(125deg,var(--accent-soft),var(--panel));overflow-wrap:anywhere}
+#pfCard>.vr-line,#pfResults .vr-line{justify-content:space-between}
+#pfCard strong{font-weight:620}
+#pfCard p{margin:0}
+#pfResults{display:grid;gap:9px;min-width:0}
+.pf-map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);align-items:center;gap:7px;border-top:1px solid var(--border);padding-top:7px}
+.pf-map>span:not(.rpco-badge)::before{content:"→ ";font-weight:700;color:var(--accent)}
+.pf-map .rpco-badge{justify-self:end}
+.pf-writers{padding-top:7px;border-top:1px solid var(--border)}
+.pf-writers>summary{color:var(--accent);font-weight:600;cursor:pointer}
+.pf-writers .vr-line{padding:6px 0}
+@media(max-width:600px){.pf-map{grid-template-columns:minmax(0,1fr)}.pf-map .rpco-badge{justify-self:start}}
 #rpReview{margin-top:var(--s3);padding-top:var(--s2);border-top:1px solid #ccd6e3;min-width:0}
 #rpReviewRows{max-height:14em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;padding:var(--s2);border:1px solid #ccd6e3}
 #rpReviewStatus{overflow-wrap:anywhere;margin-top:var(--s2)}
@@ -8975,6 +8987,11 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
                   <button class="secondary-button" id="rpRecheck" type="button">Recheck</button></div>
                 </div>
                 <div class="vm-note" id="rpCheckedAt"></div>
+                <section id="pfCard" aria-label="Disk and snapshot preflight">
+                  <div class="vr-line"><div><strong>Disk and snapshot preflight</strong><p class="vr-note" id="pfSummary"></p></div>
+                    <button type="button" class="secondary-button" id="pfRead">Read Windows</button></div>
+                  <div id="pfResults" aria-live="polite"></div>
+                </section>
                 <div id="rpCheckList"></div>
                 <section class="hidden" id="rpReview" aria-labelledby="rpReviewTitle">
                   <div class="rp-subhead" id="rpReviewTitle">Verify replication</div>
@@ -23526,7 +23543,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       if(none.disabled){delete decisions[key];}
       none.checked=!none.disabled&&!!decisions[key];
     }
-    if(none){none.onchange=function(){if(source){decisions[svcSourceID(source)]=none.checked;}if(id==='rpServices'){rpJobChecks();}};}
+    if(none){none.onchange=function(){if(source){decisions[svcSourceID(source)]=none.checked;}if(id==='rpServices'){rpRenderChecks();}};}
     function showSource(){
       var name=source?svcSourceName(source):'source server';
       label.textContent='Services to stop on '+name+' at cutover';
@@ -24145,6 +24162,110 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       else{add('pass',label+' volume size',size,field);}
     });
   }
+  function pfDiskRef(id,target){
+    var saved=vmArr(rpEditing.spec&&rpEditing.spec.disks).find(function(d){return d.source===id&&d.target.toLowerCase()===target.toLowerCase();});
+    var same=saved&&!byId('rpTargetLocal').checked&&vmThumbHex((rpEditing.spec.receiver||{}).thumbprint||'')===vmThumbHex(byId('rpRecvThumbprint').value);
+    var receiver=rpReceiver&&rpReceiver.checked&&!rpEditing.receiverFailed?rpReceiver:null;
+    var raw=vmArr(receiver&&receiver.disks).find(function(d){return d.name.toLowerCase()===target.toLowerCase();});
+    return {previous:same?saved.targetDevice||'':'',current:raw&&raw.device||'',raw:raw,read:!!receiver};
+  }
+  function pfRead(){
+    var edit=rpEditing;if(!edit||edit.pfBusy||rpEditorLinux){return;}
+    edit.pfBusy=true;edit.pfError='';edit.pfData=null;edit.pfTime=0;rpRenderChecks();
+    request('POST','/api/repl/agent',{action:'migration-evidence',id:edit.agent},function(err,d){
+      if(edit!==rpEditing){return;}
+      edit.pfBusy=false;
+      if(err||!d||!d.facts||d.agent!==edit.agent){edit.pfError=err||'No Windows evidence was returned. Check the paired source agent.';}
+      else{edit.pfData=d.facts;edit.pfTime=Date.parse(d.facts.checked)||0;}
+      rpRenderChecks();
+    });
+  }
+  function pfAnalyze(edit,disks,pl,add){
+    var a=rpAgent(edit.agent)||{},facts=edit.pfData,live=a.live||{},selected=disks.filter(function(d){return d.selected;});
+    var fresh=!!(facts&&edit.pfTime&&Math.abs(Date.now()-edit.pfTime)<300000&&live.reachable!==false&&!edit.readFailed);
+    var lines=[],writers=[],rawCount=0,fileCount=0,seenDrives=Object.create(null);
+    selected.forEach(function(d){
+      var src=vmArr(rpDisks).find(function(x){return x.id===d.id;})||{},file=d.mode==='files'||d.mode==='sysfiles'||d.mode==='auto'&&pl&&pl.systemMethod==='files';
+      var type=String(src.identity||'').split(':')[0].toUpperCase(),boot=d.system?'Windows · ':'',title=boot+'Disk '+d.id+' · '+formatBytesShort(d.size);
+      if(type==='GPT'||type==='MBR'){title+=' · '+type;}
+      var dest=d.target||'Choose a destination',status=d.changed?'fail':'pending',detail=d.changed?'Source disk changed':'';
+      if(file){
+        fileCount++;
+        var pairs=vmArr(pl&&pl.pairs).filter(function(p){return d.letters.indexOf(String(p.letter||'').slice(0,1).toUpperCase())>=0||p.system&&d.system;});
+        dest=pairs.map(function(p){return String(p.letter||'?').slice(0,1)+': → '+(p.dest||'Unassigned');}).join(' · ')||'Read the drive plan';
+        if(status!=='fail'){status=pairs.length&&pairs.every(function(p){return !!p.dest;})?'pending':'unknown';}
+        detail=detail||'File copy';
+      }else{
+        rawCount++;
+        if(/^disk-\d+$/i.test(d.target)){
+          var identity=pfDiskRef(d.id,d.target);
+          if(identity.raw){dest+=' · '+formatBytesShort(identity.raw.size);}
+          if(identity.read&&identity.previous&&identity.previous!==identity.current){
+            status='fail';detail='Destination changed or no longer identifiable';
+            add('error','Destination disk identity','The reviewed hardware at '+d.target+' changed or its identity is unavailable. Recheck the receiver and select the intended disk.',d.field);
+          }else if(identity.current){
+            detail=detail||'Receiver hardware identified';if(!d.changed){status='pass';}
+          }else{
+            if(!d.changed){status='unknown';}
+            detail=detail||'Hardware identity unverified';
+            add('unknown','Destination disk identity','The receiver has no current hardware identity for '+d.target+'. Confirm the disk on the destination.',d.field);
+          }
+        }else{detail=detail||'Virtual disk file';}
+      }
+      lines.push({status:status,title:title,dest:dest,detail:detail});
+      d.letters.forEach(function(letter){seenDrives[letter+':']=file?'file':'disk';});
+    });
+    if(!rpEditorLinux){
+      if(!fresh){
+        add('unknown','Windows preflight',edit.pfError||(edit.pfBusy?'Reading source evidence…':facts?'Windows evidence is stale or the source stopped answering. Refresh before relying on the results.':'Read current VSS writer, boot and BitLocker information from the source.'),'pfRead','Check');
+      }else{
+        var firmware=String(facts.firmware||'').toUpperCase(),system=selected.filter(function(d){return d.system;});
+        var tables=system.map(function(d){var src=vmArr(rpDisks).find(function(x){return x.id===d.id;});return String(src&&src.identity||'').split(':')[0].toUpperCase();}).filter(function(k){return k==='GPT'||k==='MBR';});
+        var mismatch=firmware==='UEFI'&&tables.indexOf('MBR')>=0||firmware==='BIOS'&&tables.indexOf('GPT')>=0;
+        add(!system.length||!firmware||!tables.length?'unknown':mismatch?'warn':'pass','Boot layout',(firmware||'Firmware unavailable')+' · '+(tables.join(', ')||'System partition style unavailable')+(mismatch?'. Review the boot method for the selected target.':''),'pfRead');
+        var protectedRows=Object.keys(seenDrives).sort().map(function(drive){
+          var evidence=vmArr(facts.protection).find(function(x){return x.drive===drive;})||{status:'unknown',detail:'No BitLocker observation'};
+          var detail=evidence.detail;
+          if(evidence.status==='warn'){detail+=seenDrives[drive]==='file'?'. Check that files are readable and the target is protected.':'. Confirm recovery arrangements and boot compatibility before copying.';}
+          add(evidence.status==='pass'?'pass':evidence.status==='warn'?'warn':'unknown','BitLocker · '+drive,detail,'pfRead');
+          return {title:drive,status:evidence.status,detail:evidence.detail};
+        });
+        if(!protectedRows.length){add('unknown','BitLocker',facts.protectionProblem||'No drive letters are available for the selected disks.','pfRead');}
+        writers=vmArr(facts.writers);
+        if(!writers.length||facts.writerProblem){add('unknown','VSS writers',facts.writerProblem||'The agent could not confirm any VSS writers.','pfRead');}
+        writers.forEach(function(w){add(w.status==='pass'?'pass':w.status==='unknown'?'unknown':'warn','VSS · '+w.name,w.detail+(w.status==='fail'?'. Fix the writer before relying on an application-consistent copy.':''),'pfRead');});
+      }
+    }
+    var method=fileCount&&rawCount?'Disk and file copy':fileCount?'File copy':rawCount?'Disk copy':'Select disks';
+    var fallback=[];
+    if(rawCount&&!rpEditorLinux){fallback.push(byId('rpLive').checked?'Live reads are allowed if VSS fails. The result can be inconsistent.':'Disk snapshots are required. A failed snapshot stops the pass.');}
+    if(fileCount){fallback.push('File passes use shadow copies for locked files when available. Check skipped files again before cutover.');}
+    var model={lines:lines,writers:writers,protection:protectedRows||[],fresh:fresh,method:method,fallback:fallback.join(' '),firmware:fresh&&facts.firmware,error:edit.pfError,busy:edit.pfBusy,time:edit.pfTime,linux:rpEditorLinux};
+    rpEvidenceRender(edit,model);
+  }
+  function rpEvidenceRender(edit,m){
+    var sig=JSON.stringify(m);
+    if(sig===edit.pfSignature){return;}edit.pfSignature=sig;
+    var box=byId('pfResults'),button=byId('pfRead');box.textContent='';
+    button.classList.toggle('hidden',!!m.linux);button.disabled=!!m.busy;button.textContent=m.busy?'Reading Windows…':m.time?'Refresh Windows':'Read Windows';
+    byId('pfSummary').textContent=[m.method,m.firmware&&m.firmware.toUpperCase(),m.fresh?'Checked '+fmtClock(new Date(m.time)):m.time?'Refresh evidence':''].filter(Boolean).join(' · ');
+    if(m.fallback){vrNote(box,m.fallback);}
+    m.lines.forEach(function(row){
+      var line=vrPut(box,'div','pf-map');vrPut(line,'strong','',row.title);vrPut(line,'span','',row.dest);vrStatus(line,row.status,row.detail);
+    });
+    if(m.error){vrNote(box,m.error);}
+    if(m.protection.length){
+      var tags=vrPut(box,'div','vr-line');vrPut(tags,'strong','','BitLocker');
+      m.protection.forEach(function(p){vrStatus(tags,p.status,p.title+' '+p.detail);});
+    }
+    if(m.writers.length){
+      var more=vrPut(box,'details','pf-writers'),count=m.writers.filter(function(w){return w.status==='pass';}).length;
+      more.open=count<m.writers.length;vrPut(more,'summary','','VSS writers · '+count+' of '+m.writers.length+' stable');
+      m.writers.slice().sort(function(a,b){return Number(a.status==='pass')-Number(b.status==='pass');}).forEach(function(w){
+        var line=vrPut(more,'div','vr-line');vrPut(line,'strong','',w.name);vrStatus(line,w.status,w.detail);
+      });
+    }
+  }
   function rpJobChecks(){
     var edit=rpEditing,a=rpAgent(edit.agent)||{},live=a.live||{},local=byId('rpTargetLocal').checked;
     var address=trimText(byId('rpRecvAddress').value),thumb=vmThumbHex(byId('rpRecvThumbprint').value),target=rpEditorTargetObj();
@@ -24174,6 +24295,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     });
     rpAgents().forEach(function(other){vmArr(other.live&&other.live.jobs).forEach(function(j){if(j.spec){jobs.push({agent:other.id,job:j});}});});
     var pl=files?s.plan:null;
+    pfAnalyze(edit,disks,pl,add);
     rpCheckMappings({editor:edit,source:a.name||a.address,local:local,port:(rpLocalInfo()||{}).port||44380,address:address,thumb:local?'':thumb,receiver:edit.receiverFailed?null:rpReceiver,
                      plan:pl,matched:!!rpEditPlan(),bound:pl&&pl.agent&&pl.job&&rpJob(pl.agent,pl.job),volumes:vmArr(s.dests),
                      jobs:jobs,disks:disks,read:!!rpDisks,first:disks.length?'pick:0':'rpDisksRefresh'},add);
@@ -24278,7 +24400,11 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var vsSt=rpEditorVsState(),vplan=vsSt&&vsSt.plan,sysAsFiles=false,sysPending=false;
     Array.prototype.forEach.call(document.querySelectorAll('[data-rp-disk]:checked'),function(i){var id=i.getAttribute('data-rp-disk'),how=byId('rpJobDisks').querySelector('[data-rp-how="'+id+'"]');if(rpSupportsFilesMode()&&how&&how.value==='files'){return;}
       if(rpSupportsFilesMode()&&how&&(how.value==='sysfiles'||how.value==='auto')){if(!vplan||!vplan.systemMethod){sysPending=true;return;}if(rpSysFiles(how.value)){sysAsFiles=true;return;}}
-      spec.disks.push({source:id,target:trimText(byId('rpJobDisks').querySelector('[data-rp-target="'+id+'"]').value),size:Number(i.getAttribute('data-rp-size'))||0,serial:i.getAttribute('data-rp-serial')||''});});
+      var entry={source:id,target:trimText(byId('rpJobDisks').querySelector('[data-rp-target="'+id+'"]').value),size:Number(i.getAttribute('data-rp-size'))||0,serial:i.getAttribute('data-rp-serial')||''};
+      if(/^disk-\d+$/i.test(entry.target)){
+        var device=pfDiskRef(id,entry.target);if(device.previous||device.current){entry.targetDevice=device.previous||device.current;}
+      }
+      spec.disks.push(entry);});
     if(sysPending){vmSetStatus('rpJobStatus','Read the old server\'s drives below first, so the application can choose how its Windows drive comes over.',true);byId('vsRead').focus();return;}
     if(sysAsFiles&&!spec.disks.length){spec.filesOnly=true;}
     if(!spec.disks.length&&!sysAsFiles){vmSetStatus('rpJobStatus',files?'Choose how the disk Windows starts from comes over: its files, or a copy of the disk.':'Choose at least one disk to replicate.',true);return;}
@@ -26373,12 +26499,12 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       var order=vrPut(panel,'ol','vr-guide');
       vmArr(plan.names).forEach(function(name){vrPut(order,'li','',name);});
       if(vmArr(plan.skipped).length){vrNote(panel,'Already stopped on the source · '+plan.skipped.join(', ')+'. These services will be left alone.');}
-      if(!after){vrNote(panel,'SIMM checks the actual stop list after the move. A changed dependency order requires review.');}
+      if(!after){vrNote(panel,'The agent checks which services actually stopped during the move. A changed dependency order requires review.');}
     }
     if(d.live&&vmArr(d.stops).length&&!after){
       var config=vrPut(box,'section','vr-panel');
       vrPut(config,'h3','',plan?'Change the plan':'Plan destination startup');
-      vrNote(config,'The source stops '+d.stops.join(', ')+'. SIMM reads its active dependents and reverses the stop order for the moved server.');
+      vrNote(config,'The source stops '+d.stops.join(', ')+'. The agent checks which services depend on it and reverses the stop order for the moved server.');
       var grid=vrPut(config,'div','vr-fields');
       var mode=vrField(grid,'After the move',plan?plan.mode:'verify',[['verify','Verify only'],['start','Start and verify']]);
       var seconds=vrField(grid,'Timeout per service (seconds)',String(plan?plan.timeout:60));
@@ -27253,7 +27379,8 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       vmSetStatus('rpJobStatus',err||'Checklist saved to '+(data&&data.path||'the file you chose')+'.',!!err);
     });
   });
-  byId('rpRecheck').addEventListener('click',function(){rpReadDisks(true);});
+  byId('pfRead').addEventListener('click',pfRead);
+  byId('rpRecheck').addEventListener('click',function(){rpReadDisks(true);if(rpEditing&&(rpEditing.pfTime||rpEditing.pfError)){pfRead();}});
   byId('rpJobSave').addEventListener('click',saveRpJob);
   byId('rpTargetLocal').addEventListener('change',function(){rpSetTarget('local');});
   byId('rpEditor')&&byId('rpEditor').addEventListener('change',rpRenderMethodOptions);byId('rpTargetRemote').addEventListener('change',function(){rpSetTarget('remote');});
