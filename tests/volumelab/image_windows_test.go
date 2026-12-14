@@ -270,7 +270,24 @@ func receivedFrames(t *testing.T, base string, tip cr.Position) ([]cr.Record, io
 	return receivedFramesAt(t, base, tip, FinalGeneration(tip.Stream))
 }
 
-func receivedFramesAt(t *testing.T, base string, tip cr.Position, generation uint64) ([]cr.Record, io.Reader) {
+// A receipt check reopens the journal with exclusive access. Paired
+// replays close the section immediately after the last seed byte.
+// Cleanup still covers a failed assertion or a caller using only frames.
+type receiverSeed struct {
+	io.Reader
+	file *os.File
+}
+
+func (s *receiverSeed) Close() error {
+	if s.file == nil {
+		return nil
+	}
+	err := s.file.Close()
+	s.file = nil
+	return err
+}
+
+func receivedFramesAt(t *testing.T, base string, tip cr.Position, generation uint64) ([]cr.Record, io.ReadCloser) {
 	t.Helper()
 	path := filepath.Join(base+"-target", "target.crq")
 	info, err := os.Lstat(path)
@@ -281,7 +298,12 @@ func receivedFramesAt(t *testing.T, base string, tip cr.Position, generation uin
 	}
 	f, err := os.Open(path)
 	fail(t, err)
-	t.Cleanup(func() { f.Close() })
+	seed := &receiverSeed{io.NewSectionReader(f, 4096, scratchBytes), f}
+	t.Cleanup(func() {
+		if err := seed.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	page := make([]byte, 4096)
 	_, err = f.ReadAt(page, 0)
 	fail(t, err)
@@ -316,7 +338,7 @@ func receivedFramesAt(t *testing.T, base string, tip cr.Position, generation uin
 		}
 	}
 	t.Logf("target reopened paused at generation %d, rejected four journal changes, chain=%x", generation, tip.Digest)
-	return records, io.NewSectionReader(f, 4096, scratchBytes)
+	return records, seed
 }
 
 func replayImage(t *testing.T, epoch string, s NTFSSeal, records []cr.Record, seed io.Reader) {

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	cr "serverinventory/internal/continuousrepl"
 	lab "serverinventory/tests/volumelab"
 )
 
@@ -48,21 +49,12 @@ func jointReference(t *testing.T, epoch string, receiver bool) (string, lab.Join
 	root := filepath.Join(os.TempDir(), "simm909-"+epoch+"-joint")
 	if receiver {
 		root += "-seed"
-		volumeLedgerDir(t, root, false)
-		files, err := os.ReadDir(root)
-		trialOK(t, err)
-		names := []string{"credit.gz", "debit.gz", "joint.proof"}
-		if len(files) != len(names) {
-			t.Fatal("only the two frozen baselines and witness may be staged")
-		}
-		for i, f := range files {
-			if f.Name() != names[i] || !f.Type().IsRegular() {
-				t.Fatal("unexpected receiver staging")
-			}
-		}
 	}
 	proof, err := lab.DecodeJointProof(epoch, jointArtifact(t, root, "joint.proof", lab.JointProofLimit))
 	trialOK(t, err)
+	if receiver {
+		trialOK(t, proof.CheckStage(root))
+	}
 	return root, proof
 }
 
@@ -169,6 +161,39 @@ func TestVolumePairLedgerRecovery(t *testing.T) {
 		root = filepath.Join(os.TempDir(), "simm909-"+epoch+"-target")
 		trialOK(t, proof.CheckReceipts(root))
 	}
+	withRecoveredJoint(t, epoch, root, proof, func(copies jointFiles, dir string) {
+		copies.transfer(t, copies.open(t), epoch, dir, lab.JointLastCommit+1, lab.JointFinal)
+		if copies.require(t, epoch, lab.JointFinal) != (jointWitness{proof.Members[0].File, proof.Members[1].File}) {
+			if receiver {
+				for leg, path := range snapshotJoint(filepath.Join(root, "verified"), "final") {
+					expected, err := readLedger(path)
+					trialOK(t, err)
+					actual, err := readLedger(copies[leg])
+					trialOK(t, err)
+					var offsets []int
+					count := 0
+					for i := range expected {
+						if expected[i] != actual[i] {
+							count++
+							if len(offsets) < 12 {
+								offsets = append(offsets, i)
+							}
+						}
+					}
+					t.Logf("resumed member %d differs at %d bytes, first offsets %v", leg, count, offsets)
+				}
+			}
+			t.Fatal("resumed pair diverged from the final snapshot")
+		}
+	})
+	if receiver {
+		trialOK(t, proof.CheckReceipts(root))
+	}
+	t.Log("both rollback orders recovered commit 16 and reproduced the final database pair at 24")
+}
+
+func withRecoveredJoint(t *testing.T, epoch, root string, proof lab.JointProof, verify func(jointFiles, string)) {
+	t.Helper()
 	var dirty, journals [2][]byte
 	var committed jointWitness
 	for i, s := range proof.Members {
@@ -204,12 +229,7 @@ func TestVolumePairLedgerRecovery(t *testing.T) {
 		if copies.require(t, epoch, lab.JointLastCommit) != committed {
 			t.Fatal("wrong recovered pair")
 		}
-		// Advance the private pair again. Every subsequent commit must
-		// reproduce the exact final bytes from both VSS members.
-		copies.transfer(t, copies.open(t), epoch, dir, lab.JointLastCommit+1, lab.JointFinal)
-		if copies.require(t, epoch, lab.JointFinal) != (jointWitness{proof.Members[0].File, proof.Members[1].File}) {
-			t.Fatal("resumed pair diverged from the final snapshot")
-		}
+		verify(copies, dir)
 	}
 	for i, s := range proof.Members {
 		dir := filepath.Join(root, [2]string{"cut-debit", "cut-credit"}[i])
@@ -217,8 +237,78 @@ func TestVolumePairLedgerRecovery(t *testing.T) {
 			t.Fatal("diagnostic evidence changed")
 		}
 	}
-	if receiver {
-		trialOK(t, proof.CheckReceipts(root))
+}
+
+// A separate epoch carries both partition baselines and the application
+// witness before either paused change stream may resume. Only the four
+// lengths and digests and the original trial ID come from the supervisor.
+func TestVolumePairSeedTransfer(t *testing.T) {
+	if *labStage != "joint-seeds" {
+		t.Skip("requires a separate baseline transfer")
 	}
-	t.Log("both rollback orders recovered commit 16 and reproduced the final database pair at 24")
+	dstRole := *labRole == "target"
+	name := "SIMM909-SRC"
+	if dstRole {
+		name = "SIMM909-DST"
+	}
+	trialOK(t, lab.CheckGuest(name))
+	ref := os.Getenv("SIMM_JOINT_REFERENCE")
+	if filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || os.Getenv("SIMM_VOLUME_TRIAL") != *labEpoch ||
+		os.Getenv("SIMM_LAB_RECOVERY") != "disposable" || os.Getenv("SIMM_REBUILD_PIN") != "" || os.Getenv("SIMM_JOINT_INPUTS") != "" {
+		t.Fatal("wrong transfer context")
+	}
+	plan, err := lab.PlanJointTransfer(*labEpoch, ref)
+	trialOK(t, err)
+	for _, bad := range []string{ref[:len(ref)-1], ref + "00", *labEpoch + ref[32:], ref[:32] + "ffffffff" + ref[40:]} {
+		if _, err = lab.PlanJointTransfer(*labEpoch, bad); !errors.Is(err, cr.ErrReconcile) {
+			t.Fatal("accepted invalid baseline reference")
+		}
+	}
+	src, dst, code := labGuestSettings(t)
+	dir := trialDir(t, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+	id := plan.Stream()
+	if dstRole {
+		target, err := cr.CreateTarget(dir, id, lab.RebuildQueueBytes)
+		trialOK(t, err)
+		defer target.Close()
+		_, err = target.InstallSeed(id, bytes.NewReader(plan.Seed()))
+		trialOK(t, err)
+		trialOK(t, target.SetPaused(id, 1, true))
+		if _, err = plan.Extract(target); !errors.Is(err, cr.ErrReconcile) {
+			t.Fatal("accepted an empty baseline journal")
+		}
+		history := receiveVolumeHistory(t, ctx, dir, target, id, plan.Count(), src, dst, code)
+		tip, err := plan.Extract(history)
+		trialOK(t, err)
+		trialOK(t, history.Close())
+		reopened, err := cr.OpenTarget(dir, id)
+		trialOK(t, err)
+		defer reopened.Close()
+		trialOK(t, plan.ConfirmDestination(reopened))
+		if _, err = plan.Extract(reopened); !errors.Is(err, cr.ErrReconcile) {
+			t.Fatal("replaced a published baseline")
+		}
+		trialOK(t, plan.ConfirmDestination(reopened))
+		t.Logf("joint receiver staged two verified seeds and proof at %d without an application receipt", tip.Cursor)
+		return
+	}
+	q, err := cr.CreateBufferedSource(dir, id, 64<<10, lab.RebuildQueueBytes)
+	trialOK(t, err)
+	defer q.Close()
+	trialOK(t, q.SetPaused(id, 1, true))
+	tip, err := plan.Prepare(q)
+	trialOK(t, err)
+	trialOK(t, q.Close())
+	client, err := newReplTargetClient(net.JoinHostPort(dst.String(), strconv.Itoa(labPort)), *labPin, code)
+	trialOK(t, err)
+	defer countSoakTraffic(t, client)()
+	start := time.Now()
+	deliverVolumeTrial(t, ctx, dir, tip, client, true)
+	reopened, err := cr.OpenBufferedSource(dir, id)
+	trialOK(t, err)
+	defer reopened.Close()
+	trialOK(t, plan.ConfirmSource(reopened))
+	t.Logf("joint source seeds confirmed at %d, package=%d in %s", tip.Cursor, id.Seed.Bytes, time.Since(start))
 }

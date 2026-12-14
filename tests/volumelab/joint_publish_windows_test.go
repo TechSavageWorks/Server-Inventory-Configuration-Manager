@@ -59,8 +59,11 @@ func (o *jointOutput) current() error {
 		return err
 	}
 	epoch := o.proof.Members[0].Tip.Stream.Epoch
-	path := filepath.Join(transferRoot(epoch, "joint-seed"), "joint.proof")
-	raw, err := os.ReadFile(path)
+	dir := transferRoot(epoch, "joint-seed")
+	if err := o.proof.CheckStage(dir); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "joint.proof"))
 	if err != nil || !bytes.Equal(raw, o.files[len(o.files)-1]) {
 		return cr.ErrReconcile
 	}

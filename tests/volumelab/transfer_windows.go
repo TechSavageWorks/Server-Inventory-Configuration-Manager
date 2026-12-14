@@ -109,31 +109,38 @@ func (p *RebuildTransfer) validate(image []byte) error {
 	return nil
 }
 
-func (p *RebuildTransfer) read(dir string) ([]byte, error) {
+func readFixedFile(dir, name string, b []byte) error {
 	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, cr.ErrReconcile
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || name != filepath.Base(name) || len(b) == 0 {
+		return cr.ErrReconcile
 	}
+	path := filepath.Join(dir, name)
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() != int64(len(b)) {
+		return cr.ErrReconcile
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	current, statErr := f.Stat()
+	_, readErr := io.ReadFull(f, b)
+	var more [1]byte
+	count, endErr := f.Read(more[:])
+	closeErr := f.Close()
+	if statErr != nil || !os.SameFile(st, current) || readErr != nil || count != 0 || endErr != io.EOF || closeErr != nil {
+		return cr.ErrReconcile
+	}
+	return nil
+}
+
+func (p *RebuildTransfer) read(dir string) ([]byte, error) {
 	image := p.Seed()
 	at := rebuildHeader
 	for i, name := range rebuildFiles {
-		path := filepath.Join(dir, name)
 		n := p.lengths[i]
-		st, err := os.Lstat(path)
-		if err != nil || !st.Mode().IsRegular() || st.Size() != int64(n) {
-			return nil, cr.ErrReconcile
-		}
-		f, err := os.Open(path)
-		if err != nil {
+		if err := readFixedFile(dir, name, image[at:at+n]); err != nil {
 			return nil, err
-		}
-		current, statErr := f.Stat()
-		_, readErr := io.ReadFull(f, image[at:at+n])
-		var more [1]byte
-		count, endErr := f.Read(more[:])
-		closeErr := f.Close()
-		if statErr != nil || !os.SameFile(st, current) || readErr != nil || count != 0 || endErr != io.EOF || closeErr != nil {
-			return nil, cr.ErrReconcile
 		}
 		at += n
 	}
@@ -141,6 +148,44 @@ func (p *RebuildTransfer) read(dir string) ([]byte, error) {
 		return nil, err
 	}
 	return image, nil
+}
+
+// These two laboratory transports both write their fixed reference last.
+// The caller validates content and publishes by a no-replacement rename.
+func writeFixedFiles(dir string, names []string, lengths []int, data []byte, afterFile func(int)) error {
+	if len(names) == 0 || len(names) != len(lengths) {
+		return cr.ErrReconcile
+	}
+	at := len(data)
+	for i := len(names) - 1; i >= 0; i-- {
+		n := lengths[i]
+		if n <= 0 || n > at || names[i] != filepath.Base(names[i]) {
+			return cr.ErrReconcile
+		}
+		f, err := os.OpenFile(filepath.Join(dir, names[i]), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(data[at-n : at])
+		if err == nil {
+			err = f.Sync()
+		}
+		closeErr := f.Close()
+		if err != nil {
+			return err
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		at -= n
+		if afterFile != nil {
+			afterFile(len(names) - i)
+		}
+	}
+	if at != 0 {
+		return cr.ErrReconcile
+	}
+	return nil
 }
 
 func (p *RebuildTransfer) source() string {
@@ -156,8 +201,16 @@ func (p *RebuildTransfer) trace(image []byte, q *cr.BufferedSource) (cr.Position
 	if err := p.validate(image); err != nil {
 		return cr.Position{}, err
 	}
-	pos := p.stream.Boundary()
-	for at := rebuildHeader; at < len(image); {
+	return traceTransfer(p.stream, rebuildHeader, image, p.Count(), q)
+}
+
+// Both endpoints recompute the same stream of bounded offset patches.
+func traceTransfer(stream cr.Stream, header int, image []byte, count uint64, q *cr.BufferedSource) (cr.Position, error) {
+	if header <= 0 || header >= len(image) || len(image) > rebuildLimit {
+		return cr.Position{}, cr.ErrReconcile
+	}
+	pos := stream.Boundary()
+	for at := header; at < len(image); {
 		var patches [][]byte
 		var sizes []int
 		after := pos
@@ -189,7 +242,7 @@ func (p *RebuildTransfer) trace(image []byte, q *cr.BufferedSource) (cr.Position
 		}
 		pos = after
 	}
-	if pos.Cursor != p.Count() {
+	if pos.Cursor != count {
 		return cr.Position{}, cr.ErrReconcile
 	}
 	return pos, nil
@@ -262,28 +315,8 @@ func (p *RebuildTransfer) extract(t *cr.Target, final string, afterFile func(int
 	if err != nil {
 		return cr.Position{}, err
 	}
-	at := len(image)
-	for i := len(rebuildFiles) - 1; i >= 0; i-- {
-		n := p.lengths[i]
-		f, err := os.OpenFile(filepath.Join(dir, rebuildFiles[i]), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			return cr.Position{}, err
-		}
-		_, err = f.Write(image[at-n : at])
-		if err == nil {
-			err = f.Sync()
-		}
-		closeErr := f.Close()
-		if err != nil {
-			return cr.Position{}, err
-		}
-		if closeErr != nil {
-			return cr.Position{}, closeErr
-		}
-		at -= n
-		if afterFile != nil {
-			afterFile(len(rebuildFiles) - i)
-		}
+	if err = writeFixedFiles(dir, rebuildFiles[:], p.lengths[:], image[rebuildHeader:], afterFile); err != nil {
+		return cr.Position{}, err
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != len(rebuildFiles) {

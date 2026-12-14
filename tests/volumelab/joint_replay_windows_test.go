@@ -20,7 +20,7 @@ import (
 
 // Reconstruct one 224 MiB partition at a time, plus its logical trailer.
 // The ordinary small fixture reader retains its 8 MiB safety limit.
-func replayJoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader, volume []byte, diagnostic string) ([]byte, []byte, [32]byte) {
+func replayJoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader, volume []byte, diagnostic string, survey *jointSurvey) ([]byte, []byte, [32]byte) {
 	t.Helper()
 	fail(t, checkPointFrames(s, records))
 	start := time.Now()
@@ -51,6 +51,9 @@ func replayJoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader,
 		}
 		at := binary.BigEndian.Uint32(r.Payload)
 		copy(volume[at:], r.Payload[4:])
+		if survey != nil && tip.Cursor <= s.Trim.DriverTail {
+			fail(t, survey.observe(r, sha256.Sum256(view.image(image))))
+		}
 		if at != scratchBytes {
 			payload += len(r.Payload) - 4
 		}
@@ -163,7 +166,7 @@ func TestVolumePairLedgerReopen(t *testing.T) {
 		z, err := gzip.NewReader(compressed)
 		fail(t, err)
 		z.Multistream(false)
-		initial, final, digest := replayJoint(t, s, records, z, volume, filepath.Join(root, "cut-"+jointName(i)))
+		initial, final, digest := replayJoint(t, s, records, z, volume, filepath.Join(root, "cut-"+jointName(i)), nil)
 		if s.Crash != nil && !bytes.Equal(s.Crash.Committed[:], jointCommit(t, root, JointLastCommit)[i*32:(i+1)*32]) {
 			t.Fatal("dirty prefix has the wrong committed witness")
 		}
@@ -231,13 +234,15 @@ func reconstructJoint(t *testing.T, epoch string) jointOutput {
 	raw := staged("joint.proof", JointProofLimit)
 	proof, err := DecodeJointProof(epoch, raw)
 	fail(t, err)
+	fail(t, proof.CheckStage(transferRoot(epoch, "joint-seed")))
 	fail(t, proof.CheckReceipts(root))
 	checkJointProof(t, epoch, proof)
 	volume := make([]byte, scratchBytes+8)
 	var files [2][2][]byte
 	for i, s := range proof.Members {
 		records, seed := receivedFramesAt(t, filepath.Join(root, jointName(i)), s.Tip, 3)
-		before, after, digest := replayJoint(t, s, records, seed, volume, filepath.Join(root, "cut-"+jointName(i)))
+		before, after, digest := replayJoint(t, s, records, seed, volume, filepath.Join(root, "cut-"+jointName(i)), nil)
+		fail(t, seed.Close())
 		if proof.Images[i] != digest || sha256.Sum256(before) != proof.Initial[i] || sha256.Sum256(after) != s.File {
 			t.Fatal("receiver image or transaction mismatch")
 		}
