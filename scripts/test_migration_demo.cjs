@@ -13,7 +13,11 @@ async function main(){
   const path=process.env.PLAYWRIGHT_EXECUTABLE_PATH;
   browser=await chromium.launch(process.argv.includes('--edge')?{channel:'msedge'}:path?{executablePath:path}:{});
   async function open(example){
-   const p=await browser.newPage({viewport:{width:1440,height:900},serviceWorkers:'block'});
+   // Playwright's serviceWorkers: 'block' script reads navigator.serviceWorker
+   // even inside the demo's sandboxed reports. Keep the reports isolated and
+   // fail the check if the demo ever starts a worker.
+   const p=await browser.newPage({viewport:{width:1440,height:900}});
+   p.context().on('serviceworker',w=>outside.push(w.url()));
    p.setDefaultTimeout(15000);
    p.on('pageerror',e=>errors.push(example+' '+e.message));
    p.on('console',m=>{if(m.type()==='error'&&m.text().includes('[demo]'))errors.push(m.text());});
@@ -138,7 +142,11 @@ async function main(){
    await p.locator('#ffFoForm').waitFor({state:'hidden'});
    const after=(await read(p,'/api/filejobs')).jobs.find(j=>j.id===id);
    assert.equal(after.state,'failedover');
-   assert.deepEqual(after.steps.map(s=>s.id),['shares','address']);
+   // ffFailoverSteps uses "copy" for both variants. Offline, that step
+   // publishes the last complete copy without trying to read the old host.
+   assert.deepEqual(after.steps.map(s=>s.id),['copy','address']);
+   assert.match(after.steps[0].title,/last complete copy/i);
+   assert.doesNotMatch(after.steps[0].title,/final copy/i);
    console.log('PASS folder preview refresh, stale review, wrong name and checkbox confirmation');
    await p.close();
   }
