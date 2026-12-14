@@ -627,6 +627,9 @@ func windowClass(hwnd uintptr) string {
 // version is still recognised.
 func isApplicationTitle(title string) bool {
 	title = strings.ToLower(title)
+	if driveOnly {
+		return strings.Contains(title, strings.ToLower(windowName))
+	}
 	return strings.Contains(title, strings.ToLower(displayName)) || strings.Contains(title, strings.ToLower(appName))
 }
 
@@ -2212,6 +2215,15 @@ func (a *application) handleShutdown(response http.ResponseWriter, request *http
 // closeRefusal says why the application cannot close now, or "" when it
 // can. Closing and Restart as administrator both ask it.
 func (a *application) closeRefusal() string {
+	a.growUI.mu.Lock()
+	growing := a.growUI.activity.Running
+	a.growUI.mu.Unlock()
+	if growing {
+		return "Wait for the drive extension and verification to finish before closing."
+	}
+	if driveOnly {
+		return ""
+	}
 	a.mu.Lock()
 	running := a.state.Running
 	restoring := a.restore.status == "running"
@@ -2561,14 +2573,17 @@ func (a *application) stopServer() {
 		a.mu.Lock()
 		a.closing = true
 		a.mu.Unlock()
-		// A restore is never cut off part way through an item. If the window
-		// closes during one, ask it to stop after the current item and wait.
-		a.stopRestListener()
-		a.stopRestoreAndWait()
-		a.stopMigrateAndWait()
-		a.consoleMgr().closeAll()
-		a.handOffVMReceiverToService()
-		a.stopVMReceiver("")
+		// A native close can bypass the page's Close button. Keep the
+		// reservation, verification and log alive until the write finishes.
+		a.growUI.stopAndWait()
+		if !driveOnly {
+			a.stopRestListener()
+			a.stopRestoreAndWait()
+			a.stopMigrateAndWait()
+			a.consoleMgr().closeAll()
+			a.handOffVMReceiverToService()
+			a.stopVMReceiver("")
+		}
 		a.stopWindowPersistence()
 		// Keep the local backend alive until its owned browser windows are gone.
 		// A modal page dialog must not leave an orphaned old app window.
@@ -2874,7 +2889,7 @@ func (a *application) serve(listener net.Listener) error {
 	return nil
 }
 
-func main() {
+func runManager() {
 	if len(os.Args) > 1 && os.Args[1] == "--swap-system" {
 		os.Exit(runSwapSystem(os.Args[2:]))
 	}
@@ -2946,6 +2961,17 @@ func main() {
 	if iconData, iconErr := embeddedPayloads.ReadFile("favicon.ico"); iconErr == nil {
 		_ = os.WriteFile(windowIconPath, iconData, 0600)
 	}
+	if app.openWindow(url, runtimeDir, windowIconPath) {
+		go app.confirmHealthyWindowAndMark(healthToken)
+		// The authenticated UI-ready event starts the scheduler after the first paint.
+		<-app.shutdown
+	}
+	removeCLIEndpoint(cliFile, app.cliToken)
+	_ = os.Remove(urlFile)
+	_ = os.Remove(windowIconPath)
+}
+
+func (app *application) openWindow(url, runtimeDir, windowIconPath string) bool {
 	browserCmd, browserProfileDirectory, openErr := openInterfaceURL(url, filepath.Join(runtimeDir, "Browser-"+app.token))
 	if openErr != nil {
 		// Managed PCs often turn off guest browsing. Show the same interface in
@@ -2970,11 +2996,14 @@ func main() {
 		}
 		if hostErr != nil {
 			if !cancelled {
-				messageBox(webViewNoWindowText(openErr.Error(), hostErr.Error()), displayName, mbOK|mbIconError)
+				if driveOnly {
+					messageBox("Drive Extender needs Microsoft Edge, Google Chrome or the Microsoft WebView2 Runtime.\r\n\r\n"+hostErr.Error(), windowName, mbOK|mbIconError)
+				} else {
+					messageBox(webViewNoWindowText(openErr.Error(), hostErr.Error()), windowName, mbOK|mbIconError)
+				}
 			}
 			app.stopServer()
-			_ = os.Remove(urlFile)
-			return
+			return false
 		}
 		app.mu.Lock()
 		app.webView = host
@@ -2990,11 +3019,5 @@ func main() {
 	if app.builtInWindow() == nil {
 		go applyBrowserWindowIcon(windowIconPath)
 	}
-	go app.confirmHealthyWindowAndMark(healthToken)
-	// The authenticated UI-ready event starts the scheduler after the first paint.
-
-	<-app.shutdown
-	removeCLIEndpoint(cliFile, app.cliToken)
-	_ = os.Remove(urlFile)
-	_ = os.Remove(windowIconPath)
+	return true
 }
