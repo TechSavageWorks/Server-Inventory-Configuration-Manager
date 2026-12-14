@@ -957,6 +957,80 @@ window.TOUR_STEPS = [
   ]
  },
  {
+  "id": "simulator",
+  "group": "Move servers and data",
+  "title": "Practice cutover and recovery",
+  "where": "Cutover & failover simulator",
+  "runs": "in the browser demo",
+  "lede": "Try a migration before you run one. Pick a mode, introduce a failure and watch which server can serve clients as you recover.",
+  "shots": [
+   {
+    "name": "simulator",
+    "label": "Choose a scenario",
+    "screen": "Cutover & failover simulator",
+    "pins": [
+     [
+      "#ps-search",
+      "Find a mode",
+      "Search for a platform or task. Try Windows files, automatic failover or a SQL test restore."
+     ],
+     [
+      "#ps-scenario",
+      "Choose what happens",
+      "Each mode offers its own failures. New data after takeover adds a write on the replacement that you must account for before returning."
+     ],
+     [
+      "#ps-step",
+      "Advance one step",
+      "Use Next step to see the source, target and recovery point change. Select a step in the list to read about it without advancing."
+     ],
+     [
+      "#ps-run",
+      "Run until a decision",
+      "Run simulation moves through the steps and pauses at failures and decisions that require your approval."
+     ]
+    ]
+   },
+   {
+    "name": "simulator-recovery",
+    "label": "Recover a failed copy",
+    "screen": "Cutover & failover simulator",
+    "pins": [
+     [
+      "#ps-notes .ps-error",
+      "Find the stopping point",
+      "The last Windows drive pass failed before shutdown. The source services recovered and the previous stage remains available."
+     ],
+     [
+      "#ps-return",
+      "Choose recovery",
+      "Recover source walks you through checking the original. After takeover, a rollback first isolates the replacement."
+     ],
+     [
+      "#ps-run",
+      "Try again",
+      "Fix and retry simulates a repair and starts a fresh readiness check. It cannot jump directly to the swap."
+     ],
+     [
+      "#ps-log",
+      "Review the sequence",
+      "The event log records failures, corrections and recovery steps in simulated time."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "Compare a planned final copy with an outage that leaves only the last complete recovery point.",
+   "Use Copy link to share the same exercise. Each person starts with a fresh run."
+  ],
+  "guard": [
+   "The simulator uses fictional machines in the current browser tab. It cannot change a real job, stop a service or switch clients."
+  ],
+  "limits": [
+   "Elapsed times and results are illustrative. A run does not qualify a real server for cutover. Some exercises include operator actions outside SIMM."
+  ]
+ },
+ {
   "id": "disk-calculator",
   "group": "Move servers and data",
   "title": "Size a disk for Windows",

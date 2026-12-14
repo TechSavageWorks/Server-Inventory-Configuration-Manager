@@ -46,7 +46,12 @@ function exerciseModel(){
             if(state.phase==='forward'&&P.canReturn(state)){
               const recovery=structuredClone(state);
               assert(P.beginReturn(recovery));
+              if(state.machine.prepared&&!m.manual){
+                assert(recovery.steps.some(p=>p.id==='switchback'),mark+' return to original Windows');
+              }
+              if(!state.machine.activated)assert(!recovery.steps.some(p=>p.id==='undo'),mark+' no route to undo');
               drive(recovery);assert.equal(recovery.machine.owner,'source',mark);
+              if(!m.manual)assert(!recovery.machine.prepared,mark);
             }
             assert(P.retry(state),mark);
             failures++;
@@ -158,7 +163,10 @@ async function exerciseBrowser(){
     await click('#ps-run');await click('#ps-run');
     assert.equal(await el('#ps-state').innerText(),'Paused');
     await click('#ps-reset');
-    for(let i=0;i<4;i++)await click('#ps-step');
+    await click('#ps-step');await click('#ps-step');
+    assert.equal(await el('#ps-run').innerText(),'Approve cutover');
+    assert(await el('#ps-step').isHidden(),'cannot skip cutover review');
+    await click('#ps-run');await click('#ps-step');
     assert.equal(await state(),'failed');
     assert.match(await el('#ps-from').innerText(),/Services restored/);
     assert.match(await el('#ps-to').innerText(),/Stage retained/);
@@ -229,6 +237,12 @@ async function exerciseBrowser(){
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
     await click('#ps-link');
     assert.equal(await el('#ps-notes input').inputValue(),origin+'/demo/?example=cutover&mode=sql-log&scenario=writes');
+    await click('#ps-step');await click('#ps-log');await click('#ps-export');
+    const copy=await el('#ps-events textarea').inputValue();
+    assert.match(copy,/Training only/);assert.match(copy,/SQL log shipping/);
+    assert.match(copy,/Review readiness/);assert.match(copy,/SQL12 .*Serving clients/);
+    await click('#ps-reset');await click('#ps-log');assert(await el('#ps-export').isHidden());
+    assert(!await el('#ps-events textarea').count(),'reset discards the previous report');
   }
   async function folders({page,el,click,api}){
     await click('#ffPane .dp-tasks [data-label^="Fail over"]');
@@ -250,6 +264,41 @@ async function exerciseBrowser(){
     const preview=async down=>(await api('/api/filejobs',{action:'failoverPreview',id:j.id,sourceDown:down})).preview;
     const old=await preview(false);await preview(true);
     assert((await api('/api/filejobs',{action:'failover',id:j.id,hash:old.hash,confirm:old.confirm})).status>=400);
+  }
+  async function folderProblem({page,el,click,api},problem){
+    const jobs='/api/filejobs';
+    const current=async()=> (await api(jobs)).jobs[0];
+    const undo=async()=>{
+      await click('#ffPane .dp-tasks [data-label^="Undo"]');
+      await el('#migrateConfirmTick').check();await click('#migrateConfirmButton');
+    };
+    await click('#ffPane .dp-tasks [data-label^="Fail over"]');
+    await click('#ffFoPreview');
+    await el('#ffFoConfirmTick').check();
+    await click('#ffFoGo');
+    const state=problem==='network'?'failoverfailed':'failedover';
+    await el('tr[data-ff-state="'+state+'"]').waitFor();
+    const first=await current();
+    assert.equal(first.state,state);
+    assert(first.undo);
+    assert.equal(first.steps.find(s=>s.id==='shutdown').state,'done');
+    assert.equal(first.steps.find(s=>s.id==='address').state,problem==='network'?'failed':'done');
+    await undo();
+    if(problem==='rollback'){
+      await el('tr[data-ff-state="undofailed"]').waitFor();
+      const partial=await current();
+      assert(partial.undo);
+      assert.equal(partial.steps.find(s=>s.id==='address').state,'failed');
+      assert(!partial.steps.some(s=>s.id==='resume'));
+      await undo();
+    }
+    await el('tr[data-ff-state="insync"]').waitFor();
+    const back=await current();
+    assert(!back.undo);assert.equal(back.stepsKind,'undo');
+    assert.deepEqual(back.steps.map(s=>s.id),[problem==='network'?'unshare':'address','resume']);
+    assert.match(back.steps.at(-1).message,/manually/);
+    assert.equal(first.totalFiles,back.totalFiles);
+    assert((await api(jobs,{action:'undo',id:back.id,confirm:'FS01'})).status>=400);
   }
   async function testVM({page,el,click,api}){
     const url='/api/repl/failover';
@@ -323,16 +372,68 @@ async function exerciseBrowser(){
     await page.waitForFunction(()=>document.querySelector('#lmSteps').innerText.includes('W3SVC running'));
     assert.match(await el('#lmSteps').innerText(),/Paused/);
   }
+  async function windowsControls({page,api}){
+    const job='/api/repl/job',vol='/api/repl/volsync?target=tg-hv01';
+    const body={id:'j-filesrv02',agent:'ag4',target:'tg-hv01',typed:'FILE-SRV02 to HV01'};
+    const action=(action,more)=>api(job,{...body,action,...more});
+    const readiness=async()=> (await api('/api/repl/state')).readiness['ag4/j-filesrv02'];
+    const get=()=>page.evaluate(()=>window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0].status);
+    const before=await get(),review=await readiness();
+    assert.equal(review.decision,'ready');
+    assert.equal((await api(vol,{action:'sync',letters:['D']})).status,200);
+    assert.equal((await readiness()).decision,'blocked');
+    assert((await action('rehearse',{reviewed:review.revision})).status>=400);
+    assert.equal((await api(vol,{action:'stop'})).status,200);
+    await page.waitForTimeout(5200); // Outlive the stopped copy's five-second timer.
+    assert.equal((await get()).rounds,before.rounds,'stopped pass did not complete in the background');
+    assert.equal((await readiness()).decision,'blocked');
+    assert.equal((await api(vol,{action:'sync',letters:['D']})).status,200);
+    await page.waitForFunction(n=>window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0].status.rounds>n,before.rounds);
+    const fresh=await readiness();
+    assert.equal(fresh.decision,'ready');assert.notEqual(fresh.revision,review.revision);
+    assert((await action('cutover',{reviewed:review.revision})).status>=400,'old approval blocked');
+    const at=new Date(Date.now()+1200).toISOString();
+    assert.equal((await action('schedule',{at})).status,200);
+    await page.waitForFunction(()=>!!window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0]._cut);
+    assert((await api(vol,{action:'sync'})).status>=400,'cannot change drives during cutover');
+    assert.equal((await action('cancel-cutover')).status,200);
+    const canceled=await get();
+    assert.equal(canceled.state,'paused');assert.match(canceled.message,/Services are restored/);
+    assert(!canceled.cutoverDone);assert(!(await api(vol)).cutover);
+    // A mixed job needs its disk recovery point and all selected file mappings.
+    assert.equal((await api(vol,{action:'system',method:'vhdx'})).status,200);
+    assert.equal((await readiness()).decision,'blocked');
+    await page.evaluate(()=>{
+      const j=window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0];
+      j.spec.filesOnly=false;
+      const system={source:'0',target:'FILE-SRV02-disk0.vhdx',size:250*1073741824};
+      j.spec.disks=[system];j.status.disks=[{...system,done:64000,passes:1}];
+    });
+    assert.equal((await readiness()).decision,'ready');
+    await page.evaluate(()=>window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0].status.rounds=0);
+    assert.equal((await readiness()).decision,'blocked');
+  }
   async function outage({page,el,click,api},mode){
     const m='/api/repl/monitor';
     if(mode==='one-click'){
       await click('#rpPane .dp-tasks [data-label^="Fail over now"]');
       await el('#migrateConfirmTick').check();await click('#migrateConfirmButton');
     }
-    if(mode==='witness'||mode==='agent'){
+    if(mode==='alert-only'||mode==='unwatched'){
+      await page.waitForFunction(()=>{
+        const d=window.__DEMO_INTERNAL__;
+        return d.practice.completed(d.REPL.agents[0].live.jobs[0]._outage);
+      });
+      const v=(await api(m)).monitors['ag1|j-sql01'];
+      assert.equal(v.status.state,mode==='alert-only'?'down':'off');
+      assert(!v.canFailNow);
+      assert.equal((await api('/api/repl/failover')).failovers.length,0);
+      return;
+    }
+    if(['witness','agent','point'].includes(mode)){
       await page.waitForFunction(()=>window.__DEMO_INTERNAL__.REPL.agents[0].live.jobs[0]._outage.failed);
       const v=(await api(m)).monitors['ag1|j-sql01'];
-      assert.equal(v.status.state,mode==='witness'?'cutoff':'agentonly');
+      assert.equal(v.status.state,mode==='witness'?'cutoff':mode==='agent'?'agentonly':'failfailed');
       assert(!v.canFailNow);
       const denied=await api(m,{agent:'ag1',job:'j-sql01',action:'failover',confirm:'SQL01 to HV01'});
       assert(denied.status>=400);
@@ -360,7 +461,12 @@ async function exerciseBrowser(){
   }
   const tasks=[
     ['cutover&mode=windows-files&scenario=final',simulator],['folder-failover',folders],['test-copy',testVM],
+    ['folder-failover&scenario=network',ctx=>folderProblem(ctx,'network')],
+    ['folder-failover&scenario=rollback',ctx=>folderProblem(ctx,'rollback')],
     ['windows-cutover',ctx=>windows(ctx,false)],['windows-cutover&rehearse=1',ctx=>windows(ctx,true)],
+    ['windows-cutover&controls=1',windowsControls],
+    ['outage&mode=automatic&scenario=point',ctx=>outage(ctx,'point')],
+    ['outage&mode=unwatched',ctx=>outage(ctx,'unwatched')],['outage&mode=alert-only',ctx=>outage(ctx,'alert-only')],
     ['outage&mode=one-click',ctx=>outage(ctx,'one-click')],['outage&mode=automatic',ctx=>outage(ctx,'automatic')],
     ['outage&mode=automatic&scenario=witness',ctx=>outage(ctx,'witness')],['outage&mode=automatic&scenario=agent',ctx=>outage(ctx,'agent')]
   ];

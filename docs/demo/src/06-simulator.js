@@ -21,6 +21,7 @@ var shapes={
   check:'<path d="m5 12 4.4 4.4L19 7"/>',
   alert:'<path d="M12 6v7m0 4v.5" stroke-width="2.6"/>',
   log:'<path d="M5 4h14v16H5zM9 8h6m-6 4h6m-6 4h4"/>',
+  copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
 };
 function icon(k){
@@ -48,7 +49,7 @@ function layout(){
     '<div class="ps-strip"><div><i></i><b id="ps-state"></b></div><span id="ps-owner"></span><span class="ps-clock">'+icon('clock')+'Simulated <b id="ps-clock"></b></span></div>'+
     '<div class="ps-content"><section class="ps-route"><div class="ps-caption"><h4 id="ps-phase">Run steps</h4><span id="ps-count"></span></div>'+
     '<progress id="ps-progress" aria-label="Completed steps" value="0" max="1"></progress><ol id="ps-steps"></ol></section>'+
-    '<section class="ps-inspect"><div class="ps-tabs">'+button('detail','Step details')+button('log','Event log')+'</div>'+
+    '<section class="ps-inspect"><div class="ps-tabs">'+button('detail','Step details')+button('log','Event log')+button('export','Copy log','copy')+'</div>'+
     '<div id="ps-notes" tabindex="0"></div><ol id="ps-events" tabindex="0" hidden></ol></section></div></div></div>'+
     '<footer>'+button('reset','Reset','reset')+button('return','Roll back','back')+
     '<div class="ps-space"></div>'+button('step','Next step','next')+button('run','Run','run')+'</footer>'+
@@ -62,6 +63,7 @@ function mount(){
   document.body.appendChild(dialog);
   function el(id){return dialog.querySelector('#ps-'+id);}
   el('link').setAttribute('aria-label','Copy scenario link');
+  el('export').setAttribute('aria-label','Copy event log');
   function set(id,text){el(id).textContent=text;}
   function append(parent,tag,txt,cls){
     var n=document.createElement(tag);n.textContent=txt;if(cls)n.className=cls;parent.appendChild(n);return n;
@@ -93,7 +95,7 @@ function mount(){
   function filter(){
     var word=el('search').value.trim().toLowerCase(),any=false;
     modes.forEach(function(m){
-      var visible=[m.group,m.name,m.id,tools[m.method],m.channel,m.source,m.target].join(' ').toLowerCase().includes(word);
+      var visible=[m.group,m.name,m.id,tools[m.method],m.channel,m.source,m.target,m.copy].join(' ').toLowerCase().includes(word);
       links[m.id].hidden=!visible;any=any||visible;
     });
     el('modes').querySelectorAll('section').forEach(function(g){g.hidden=!g.querySelector('button:not([hidden])');});
@@ -108,7 +110,7 @@ function mount(){
     model.scenarios(m).forEach(function(o){el('scenario').appendChild(new Option(o.label,o.id));});
     el('scenario').value=run.scenario;
     modes.forEach(function(mode){links[mode.id].setAttribute('aria-pressed',String(mode===m));});
-    set('name',m.name);set('tool',tools[m.method]);set('channel',m.channel);
+    set('name',m.name);set('tool',tools[m.method]);
     selected=-1;log=false;draw();
     if(dialog.open&&!links[m.id].hidden)links[m.id].scrollIntoView({block:'nearest'});
   }
@@ -135,12 +137,14 @@ function mount(){
     el('notes').hidden=log;el('events').hidden=!log;
     el('log').querySelector('span').textContent='Event log'+(run.history.length?' ('+run.history.length+')':'');
     var h=run.history, m=run.mode, d=el('notes'), current=model.current(run), back=run.phase==='rollback';
+    el('export').hidden=!log||!h.length;
     if(log){
       var events=el('events');events.textContent='';
       if(!h.length)append(events,'li','Run a step to record the first event. Times are simulated.');
       h.slice().reverse().forEach(function(e){
         var li=append(events,'li','');li.dataset.kind=e.kind;
         append(li,'time',time(e.at));append(li,'strong',e.title);append(li,'p',e.text);
+        append(li,'small',e.source+' → '+e.target+' · '+e.point);
       });events.scrollTop=0;return;
     }
     d.textContent='';d.scrollTop=0;
@@ -163,6 +167,7 @@ function mount(){
         'The original is serving clients again.'+(run.machine.reconciled?' The new record was reconciled before return.':' The replacement is no longer serving the workload.'),'ps-good');
       else if(run.status==='paused')note('Rehearsal complete','No takeover occurred',m.check,'ps-good');
       else if(m.family==='test')note('Isolated test','Production stayed online',
+        run.scenario==='cleanup'?'Choose End test to practice an interrupted cleanup. Production stays online.':
         m.sqlTest?'End the test to remove the temporary database. Log shipping continues.':
         m.platform?'Replication has resumed. End the test to remove the independent clone.':'End the test to release the held copies and let replication catch up.','ps-good');
       else if(m.observe)note('No takeover',describe(),m.check+' Choose Recover source to practice restoring service.','ps-warn');
@@ -190,13 +195,16 @@ function mount(){
       if(['one-click','automatic','alert-only','unwatched'].includes(m.id)&&
          ['normal','witness','agent','point'].includes(run.scenario)){
         example='outage&mode='+m.id+'&scenario='+run.scenario;
+      }else if(m.family==='folder'&&['network','rollback'].includes(run.scenario)){
+        example='folder-failover&scenario='+run.scenario;
       }else if(run.scenario==='normal'){
         example={'windows-files':'windows-cutover','service-recovery':'windows-cutover',
           'test-hyperv':'test-copy',folders:'folder-failover'}[m.id];
       }
       if(example){
-        var launch=append(d,'a','Open this example in the demo console ↗');
+        var launch=append(d,'a','Open the demo console in a new tab ↗');
         launch.href='?example='+example;launch.rel='noopener';launch.target='_blank';
+        if(m.family==='rehearsal')append(d,'p','Choose Cut over → Rehearsal options → Rehearse service recovery only.','ps-directions');
       }
     }
   }
@@ -206,6 +214,8 @@ function mount(){
         done=model.completed(run),playing=timer!==null,gate=current&&current.gate;
     dialog.dataset.phase=run.phase;dialog.dataset.state=run.status;dialog.dataset.mode=m.id;
     dialog.classList.toggle('ps-playing',playing);
+    dialog.classList.toggle('ps-return-next',!back&&done&&['rollback','cleanup','writes'].includes(run.scenario));
+    set('channel',!back?m.channel:m.family==='test'?'End test':m.manual?'Manual return':'Recovery');
     endpoint('from',m.source,t.source,t.owner==='source');
     endpoint('to',m.target,t.target,t.owner==='target');
     set('point',t.point);set('state',describe());set('clock',time(run.elapsed));
@@ -234,8 +244,8 @@ function mount(){
       marked.scrollIntoView({block:'nearest'});
     }
     showNotes();
-    var rollbackLabel=m.family==='test'?'End test':t.retired?'Manual return':m.family==='folder'?'Undo failover':
-        m.manual?'Manual rollback':!t.activated&&t.owner!=='target'?'Recover source':'Roll back';
+    var rollbackLabel=m.family==='test'?'End test':t.retired?'Manual return':
+        !t.activated&&t.owner!=='target'?'Recover source':m.family==='folder'?'Undo failover':m.manual?'Manual rollback':'Roll back';
     control('return',model.canReturn(run)&&!playing?rollbackLabel:'','back');
     control('step',!done&&!gate&&!playing&&!run.failed?'Next step':'','next');
     control('run',playing?'Pause':run.failed?'Fix and retry':gate||(done?'Run again':back?'Run recovery':run.index?'Continue':'Run simulation'),
@@ -247,6 +257,7 @@ function mount(){
     model.advance(run,approved);
     if(model.completed(run)||model.needsDecision(run)||run.failed){stop();log=false;}
     draw();
+    if(dialog.classList.contains('ps-return-next')&&document.activeElement===el('run'))el('return').focus();
   }
   el('run').addEventListener('click',function(){
     selected=-1;
@@ -259,7 +270,8 @@ function mount(){
     advance(false);
   });
   el('step').addEventListener('click',function(){
-    stop();log=false;advance(false);if(el('step').hidden)el('run').focus();
+    stop();log=false;advance(false);
+    if(el('step').hidden)el(dialog.classList.contains('ps-return-next')?'return':'run').focus();
   });
   el('return').addEventListener('click',function(){
     stop();if(!model.beginReturn(run))return;selected=-1;log=false;draw();el('run').focus();
@@ -282,6 +294,29 @@ function mount(){
   });
   // Keep the console's Alt shortcuts and command menu out of a running practice session.
   dialog.addEventListener('keydown',function(e){e.stopPropagation();});
+  el('export').addEventListener('click',async function(){
+    stop();draw();
+    var exercise=run;
+    var rows=['SIMM · Training only · Fictional servers',run.mode.name+' · '+el('scenario').selectedOptions[0].text,
+      run.mode.source+' → '+run.mode.target,describe()+' · '+time(run.elapsed)+' simulated',''];
+    run.history.forEach(function(e){
+      rows.push(time(e.at)+'  '+(e.phase==='rollback'?'Recovery':'Exercise')+' · '+e.kind+' · '+e.title,
+        e.text,run.mode.source+' · '+e.source+'   |   '+run.mode.target+' · '+e.target+'   |   '+e.point,'');
+    });
+    var report=rows.join('\n');
+    try{
+      await navigator.clipboard.writeText(report);
+      if(exercise!==run)return;
+      control('export','Copied','check');set('announce','Event log copied.');
+      setTimeout(function(){control('export','Copy log','copy');},1800);
+    }catch(err){
+      if(exercise!==run||!log)return;
+      var entry=document.createElement('li');
+      var label=append(entry,'label','Select and copy the simulated log');
+      var area=append(label,'textarea','');area.value=report;area.readOnly=true;area.rows=5;
+      el('events').prepend(entry);area.focus();area.select();
+    }
+  });
   el('link').addEventListener('click',async function(){
     var u=new URL(location.href);u.hash='';u.search='';
     u.searchParams.set('example','cutover');u.searchParams.set('mode',run.mode.id);u.searchParams.set('scenario',run.scenario);

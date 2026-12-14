@@ -129,6 +129,7 @@ html[data-theme="dark"] :is(.practice-open,#practiceRoom) {
 #practiceRoom #ps-notes p {font-size:14px;line-height:1.5}
 #practiceRoom #ps-notes button {margin-top:12px}
 #practiceRoom #ps-notes a {display:inline-block;margin-top:12px;color:var(--ps-blue);font-size:13px;text-underline-offset:3px}
+#practiceRoom #ps-notes .ps-directions {font-size:12px;margin-top:6px;color:var(--ps-note)}
 #practiceRoom #ps-notes .ps-prior,#practiceRoom #ps-notes .ps-prior small {color:var(--ps-note)}
 #practiceRoom #ps-notes .ps-prior h4 {font-size:14px}
 #practiceRoom #ps-notes .ps-prior p {font-size:13px}
@@ -138,11 +139,22 @@ html[data-theme="dark"] :is(.practice-open,#practiceRoom) {
 #practiceRoom #ps-events li {padding-bottom:12px;font-size:13px}
 #practiceRoom #ps-events time {font-variant-numeric:tabular-nums;margin-right:8px;color:var(--ps-note)}
 #practiceRoom #ps-events p {margin-top:4px;color:var(--ps-note)}
+#practiceRoom #ps-events small {display:block;margin-top:5px;font-size:12px;color:var(--ps-note);letter-spacing:normal;text-transform:none}
+#practiceRoom #ps-events textarea {width:100%;min-height:80px;margin-top:5px;user-select:text}
+#practiceRoom #ps-export {margin-left:auto;gap:5px;color:var(--ps-blue)}
+#practiceRoom #ps-export svg {width:15px;height:15px}
+@media (max-width:420px), (min-width:691px) and (max-width:840px) {
+  #practiceRoom #ps-export span {display:none}
+}
 #practiceRoom footer button {min-height:39px}
 #practiceRoom #ps-run {background:#185adb;color:#fff;border-color:#185adb;padding-inline:17px}
 #practiceRoom #ps-run:hover {background:#1044aa}
 #practiceRoom #ps-run:focus-visible {outline:2px solid #fff;outline-offset:-4px}
 #practiceRoom #ps-return {color:var(--ps-blue)}
+#practiceRoom.ps-return-next #ps-return {background:#185adb;color:white;border-color:#185adb}
+#practiceRoom.ps-return-next #ps-run {color:var(--ps-note);background:var(--ps-paper);border-color:var(--ps-line)}
+#practiceRoom.ps-return-next #ps-run:focus-visible {outline-color:var(--ps-blue)}
+#practiceRoom.ps-return-next #ps-return:focus-visible {outline-color:white;outline-offset:-4px}
 #practiceRoom #ps-reset {border-color:transparent}
 @media (max-width:1180px),(max-height:740px) {
   #practiceRoom {height:97vh;width:98vw}

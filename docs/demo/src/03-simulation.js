@@ -50,13 +50,13 @@ function normal(m) {
     }else if(m.production){
       put('power','Verify source power',m.copy,12,{source:'Offline',owner:'none'},refusal);
     }else{
-    put('missed','Detect lost heartbeats',m.copy+' Three checks are missed over 90 simulated seconds.',90,
-      {source:'Unreachable',owner:'unknown'},fault('agent','Only the agent stops',
-        'The machine still answers. An agent outage alone cannot trigger takeover.',
-        'Restore the agent. The exercise then repeats with a genuine source outage.',{source:'Agent unavailable',owner:'source'}));
-    put('witness','Check the witness','A second server answers from the receiver. This distinguishes a source outage from lost connectivity at the receiver.',5,
-      {},fault('witness','Witness also unreachable','The receiver may have lost its network. Missed checks do not establish a source outage. Hold failover.',
-        'Restore the witness connection and reassess reachability.'));
+      put('missed','Detect lost heartbeats',m.copy+' Three checks are missed over 90 simulated seconds.',90,
+        {source:'Unreachable',owner:'unknown'},fault('agent','Only the agent stops',
+          'The machine still answers. An agent outage alone cannot trigger takeover.',
+          'Restore the agent. The exercise then repeats with a genuine source outage.',{source:'Agent unavailable',owner:'source'}));
+      put('witness','Check the witness','A second server answers from the receiver. This distinguishes a source outage from lost connectivity at the receiver.',5,
+        {},fault('witness','Witness also unreachable','The receiver may have lost its network. Missed checks do not establish a source outage. Hold failover.',
+          'Restore the witness connection and reassess reachability.'));
     }
     if(m.observe){
       put('observe',m.observe==='off'?'Check the standby':'Receive the alert',m.check,6,
@@ -85,10 +85,10 @@ function normal(m) {
     return s;
   } else {
     if(m.wave)put('schedule','Wait for the window','The scheduled wave opens. Verify both copies and the dependency order before disconnecting clients.',30);
-    if(media)put('freeze','Freeze writes','Take the workload offline or stop changes before this one-time transfer. Capture any outstanding writes separately.',10,
+    if(media&&!m.image)put('freeze','Freeze writes','Take the workload offline or stop changes before this one-time transfer. Capture any outstanding writes separately.',10,
       {source:'Writes stopped',owner:'none'});
     put('copy',m.sqlTest?'Restore a test copy':test?'Hold the replica':dc?'Promote the new DC':m.cold?'Plan offline copy':database?'Prepare the database':
-      f==='reverse'?'Compare original disks':f==='rolling'?'Evacuate guests':role?'Review configuration':windows?'Compare staged drives':'Verify the copy',
+      m.image?'Import the offline disk':m.restored?'Match restored disks':f==='reverse'?'Compare original disks':f==='rolling'?'Evacuate guests':role?'Review configuration':windows?'Compare staged drives':'Verify the copy',
       m.copy,m.cold?5:32,{target:test?'Test storage ready':dc?'Replicating':m.cold?'Waiting for copy':'Prepared',
         point:m.cold?'No seed':m.point},f==='reverse'?fault('identity','Original disk identity changed',
           'A disk does not match the recorded original. The failback receiver refuses it. The DR system remains active.',
@@ -97,6 +97,11 @@ function normal(m) {
       test?fault('hold','Replica is busy','Another task is using the disks. No test copy can start.','Wait for a complete idle point and retry.'):
       role?fault('package','Prerequisite missing','A required Windows component or package dependency is missing.','Correct the prerequisite and repeat the review.'):
       m.cold?null:transferFail);
+    if(m.restored)put('catchup','Catch up since backup',
+      'Compare the restored disks with the new source snapshot. Replace changed blocks and verify a common recovery point.',45,
+      {point:'Changes verified'},fault('seed','Restored disk does not match',
+        'One restored disk has a different identity. The recovered set is incomplete. Keep the source serving.',
+        'Select and check the matching disk, then repeat the comparison.'));
     if(test) {
       put('test',m.sqlTest?'Open the test database':m.wave?'Start isolated guests':'Start the isolated VM',m.start,25,
         {target:m.sqlTest?'Test DB online':m.wave?'Test guests running':'Isolated VM running',point:m.platform?'Copying again':m.point},
@@ -105,6 +110,23 @@ function normal(m) {
         'The test VM failed. Production is still online and the parent copy is intact.','Review the test boot disk and try again.'));
       put('verify','Validate the test',m.check,12,{},fault('validation','Test application fails',
         'The test is isolated. No production writes were redirected.','Fix the test configuration and repeat the check.'));
+      return s;
+    }
+    if(folder){
+      put('stop','Stop client writes','Disconnect active writers on the old paths. Verify the current list of shares before the last pass.',8,
+        {source:'Writes stopped',owner:'none'},fault('stop','A file is still in use',
+          'One user is still writing. The original remains active.','Close the remaining file and repeat the check.'));
+      put('final','Run the final copy','Copy the last changes and check file counts before recreating any share.',16,
+        {point:'Final pass verified',target:'Copy ready'},finalFail);
+      put('publish','Recreate the shares',m.start,10,{target:'Shares created',shared:true},
+        fault('share','Share creation fails','The share name already exists on FS02. Client access has not moved.','Resolve the name conflict and review the permissions again.'));
+      put('isolate','Confirm the old server is off','Verify that FS01 is shut down and isolated. The old address must be free before assigning it to FS02.',12,
+        {source:'Offline',owner:'none',stopped:true},refusal);
+      put('network','Move the client address','Move the old address and apply the reviewed name or DNS change. Check that clients reach only FS02.',8,
+        {target:'Serving clients',owner:'target',activated:true},fault('network','Address already in use',
+          'The old address could not be assigned. FS02 has the shares but client access has not moved.',
+          'Check which endpoint owns the address and retry, or undo just the completed steps.'));
+      put('verify','Test the share paths',m.check,9,{},clientFail);
       return s;
     }
     if(m.journal){
@@ -151,7 +173,10 @@ function normal(m) {
           'Review the affected drive and run a fresh pass. The source must stay active until recovery is verified.',
           {source:'Services restored',owner:'source',target:'Stage retained'}):finalFail);
     }
-    if(!m.cold)put('isolate',database?'Fence the old database':share?'Protect the old shares':role?'Drain the old endpoint':'Confirm isolation',
+    if(m.manualPower)put('isolate','Verify manual shutdown',
+      'The final pass has finished. The operator must shut the original down and confirm its power and network state before starting the replacement.',
+      18,{source:'Off · verified',owner:'none'},refusal,'Confirm isolation');
+    else if(!m.cold)put('isolate',database?'Fence the old database':share?'Protect the old shares':role?'Drain the old endpoint':'Confirm isolation',
       database?'Keep the old database restoring or read-only and its jobs disabled. Other databases remain online.':
       share?'Check that nobody can write through the original path. Confirm the original address is clear before reusing it.':
       role?'Keep the old endpoint out of service while redirecting clients. Preserve its original configuration.':
@@ -160,7 +185,7 @@ function normal(m) {
       (database||share||role)?fault('isolation','Old endpoint still writable',
         'An old client connection is still writable. The new endpoint cannot accept writes.','Drain the remaining sessions and verify isolation.'):refusal);
   }
-  if(windows||m.live)put('prepare','Prepare the restart','Review the boot entry, driver support, original installation and mapped data drives. Do not assign an identity until the original is isolated.',8,{target:'Restart prepared'},
+  if(windows||m.live)put('prepare','Prepare the restart','Review the boot entry, driver support, original installation and mapped data drives. Do not assign an identity until the original is isolated.',8,{target:'Restart prepared',prepared:true},
     fault('prepare','Boot preparation fails','The new boot entry is incomplete. Both machines remain isolated.','Repair the boot configuration or begin recovery.'));
   put('start',share?'Publish the shares':database?'Bring the database online':role?'Apply selected roles':
     m.swap?'Restart and swap Windows':m.wave?'Start the database wave':'Start the replacement',m.start,32,
@@ -168,6 +193,7 @@ function normal(m) {
       role?'Role activation fails':'Replacement fails to boot',
     'The replacement did not start correctly. Keep client access blocked and the original isolated.',
     'Repair the target configuration and repeat startup, or start rollback.',{target:'Startup failed'}));
+  if(m.manualPower)s[s.length-1].gate='Restart target';
   if(m.wave)put('wave','Start the application wave','DB02 accepts the dependency check. Start APP02 and confirm its connection string before releasing users.',20,
     {target:'Both waves started'},fault('dependency','First wave fails validation','APP02 stays blocked until DB02 is healthy.','Check database access and retry the dependency check.'));
   put('network',database?'Switch the SQL endpoint':share?'Redirect share clients':'Switch client access',
@@ -223,14 +249,15 @@ function rollback(r) {
     if(t.activated || t.owner==='target' || t.owner==='none'|| t.owner==='unknown'){
       put('fence','Verify replacement isolation',
         f==='sql'?'Take the replacement database offline and disable its jobs. Keep its files for recovery.':
-        f==='share'||f==='folder'?'Disable the new shares and check that the new server has released the old name and address. Retain its copied folders.':
+        f==='folder'?'Block new client writes on FS02 and confirm isolation before returning any settings. Preserve the copied folders.':
+        f==='share'?'Disable the new shares and check that the new server has released the old name and address. Retain its copied folders.':
         'Stop serving clients on the replacement. Read back its power and network state. Keep all replacement data for recovery.',10,
         {target:'Isolated',owner:'none'},rollbackFail);
     }
-    if((f==='windows'||m.live)&&!m.manual&&t.activated){
+    if((f==='windows'||m.live)&&!m.manual&&t.prepared){
       put('switchback','Switch back the target',
-        'Restart the target into its own Windows installation, keeping the moved copy offline. Verify the original server can return without a name or address conflict.',
-        30,{target:'Own Windows'});
+        'Confirm or restore the original boot choice and restart the target into its own Windows installation. Keep the moved copy offline. Check for name and address conflicts before returning the source.',
+        30,{target:'Own Windows',prepared:false});
     }
     if(m.manual||t.retired||f==='monitor'||f==='reverse'){
       put('manual','Review the manual return',
@@ -244,14 +271,19 @@ function rollback(r) {
       put('reconcile','Reconcile the saved write','With the replacement isolated, apply the saved record to the original and verify it there before reopening access. This is an operator step.',18,
         {writes:false,reconciled:true},null,'Verify reconciliation');
     }
-    if(t.activated||t.owner!=='source'){
+    if(t.activated){
       put('undo','Reverse the routing changes',
         f==='sql'?'Return the prior database alias and job schedule. Verify the replacement is still offline.':
-        f==='folder'||f==='share'?'Reverse the recorded address, alias and sharing changes in reverse order. Check the original permissions.':
-        'Restore the original adapter settings, client route and approved DNS records. Keep the replacement disconnected.',9,{target:'Copy retained'});
+        f==='folder'?'Reverse only the name and address changes recorded for this job. Verify that FS02 released them.':
+        f==='share'?'Reverse the recorded address, alias and sharing changes in reverse order. Check the original permissions.':
+        'Restore the original adapter settings, client route and approved DNS records. Keep the replacement disconnected.',9);
     }
-    if(f==='folder'&&r.scenario==='offline'){
-      put('power','Recover the old server manually','It was already offline. Undo cannot power it on. Verify independent recovery and check for missing data before opening the shares.',36,
+    if(f==='folder'&&t.shared){
+      put('unshare','Remove the new shares','Remove only the shares created on FS02 for this job. The files stay in their copied folders.',5,
+        {target:'Files retained',shared:false});
+    }
+    if(f==='folder'&&(t.stopped||r.scenario==='offline'||t.source==='Power unknown')){
+      put('power','Recover the old server manually','Undo cannot power the original back on. Check isolation and any missing changes before restarting FS01 and opening the shares.',36,
         {source:'Online · isolated'},null,'Confirm manual recovery');
     }
     put('restore',f==='sql'?'Reopen the old database':f==='windows'||f==='rehearsal'?'Recover source services':'Restore the original',
@@ -282,18 +314,29 @@ function create(id,scenario){
   var forward=normal(m);
   if(selected.id==='offline'){
     forward=forward.filter(function(p){return p.id!=='stop'&&p.id!=='final';});
+    var verify=forward.find(function(p){return p.id==='isolate';});
+    verify.text='The original is already down. Skip the shutdown command. Verify its isolation and check that its address can be reused.';
+    verify.problem=fault('isolation','Isolation unconfirmed','The old server may still be reachable. Hold the address change.','Confirm the source state independently.');
     forward[1]=step('copy','Check the last complete pass','The old file server is already down. Skip the final copy and shutdown. Changes since the last pass may be missing.',6,
       {owner:'none',source:'Offline',point:'4 min old',target:'Prepared'});
+  }
+  // Always stop at the operator's first disruptive action, even on auto-play.
+  // Monitored failover has a separate decision (or an automatic policy).
+  if(m.family!=='monitor'){
+    var decision=forward.find(function(p){return ['stop','off','freeze','roles','test','publish','isolate'].includes(p.id)||m.image&&p.id==='copy';});
+    if(decision)decision.gate=m.family==='test'?'Start test':m.family==='rehearsal'?'Rehearse recovery':
+      m.family==='dc'?'Transfer roles':m.family==='folder'?'Approve failover':m.cold?'Approve shutdown':'Approve cutover';
   }
   if(selected.id==='writes')forward.splice(forward.findIndex(function(p){return p.id==='verify';}),0,
     step('write','Record a client write','A client added a record after the switch. It exists only on the replacement. Account for it before rollback.',6,{writes:true}));
   return {mode:m,scenario:selected.id,steps:forward,index:0,phase:'forward',status:'ready',elapsed:0,
-    machine:{source:selected.id==='offline'?'Offline':m.production?'Power unconfirmed':m.family==='dc'?'Owns roles':m.family==='reverse'?'Serving from DR':'Serving clients',
-      target:m.family==='monitor'?'Replica available':'Standby',owner:selected.id==='offline'?'none':m.production?'unknown':'source',
+    machine:{source:selected.id==='offline'||m.image?'Offline':m.production?'Power unconfirmed':m.family==='dc'?'Owns roles':m.family==='reverse'?'Serving from DR':'Serving clients',
+      target:m.family==='monitor'?'Replica available':'Standby',owner:selected.id==='offline'||m.image?'none':m.production?'unknown':'source',
       point:m.family==='monitor'?m.point:'Pending check'},history:[],failed:null,triggered:false};
 }
 function record(r,title,text,kind){
-  r.history.push({title:title,text:text,kind:kind,at:r.elapsed,phase:r.phase,owner:r.machine.owner});
+  r.history.push({title:title,text:text,kind:kind,at:r.elapsed,phase:r.phase,owner:r.machine.owner,
+    source:r.machine.source,target:r.machine.target,point:r.machine.point});
 }
 function current(r){return r.steps[r.index]||null;}
 function completed(r){return r.index===r.steps.length;}

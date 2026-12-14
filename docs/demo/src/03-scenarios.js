@@ -34,6 +34,10 @@ add(win,'livetarget','windows','windows-permanent','Permanent Windows move','WEB
   'Check that the staged Windows installation, drivers and recovery plan are ready. Preserve a separate recovery copy of the target.',
   'Install the moved Windows system on the target volume and restart. This exercise requires a separate recovery copy to restore the previous target.',client,
   {channel:'Windows files',point:'Recovery saved',manual:true});
+add(win,'livetarget','windows','windows-manual','Manual shutdown and restart','APP03','APP03-NEW',
+  'Verify the existing C: stage and D: file pass. Automatic shutdown and automatic restart are both off. The operator controls the two power changes.',
+  'Start the prepared target manually after independently verifying that the old server is isolated. Check that the moved Windows system actually booted.',client,
+  {channel:'Manual restart',point:'2 drives verified',swap:true,manualPower:true});
 add(win,'livetarget','rehearsal','service-recovery','Service recovery rehearsal','FILE-SRV02','FILE-NEW',
   'Verify the last complete file pass and the selected service list. Pause this job before stopping anything.',
   'Force a copy error on the source. Do not copy data, switch identities, restart the target or shut the source down.',
@@ -65,6 +69,10 @@ agent('chain','Chained replication','HQ01','HV01 → DR02',
 agent('offline-seed','Offline seed and catch-up','BRANCH02','DR-HV',
   'Import a fictional offline seed, compare receiver blocks and send changes made while the seed was in transit.',
   'Create the VM from the updated seed only after the final comparison.',{channel:'Seed + delta'});
+agent('restored','Start from a restored copy','ACCT02','HV02',
+  'Pause before the first round. Pair each restored VHDX with its original disk. Verify the disk sizes, import the restored copies and compare them with the source.',
+  'Use the completed and verified changes since the backup to start ACCT02. Keep the original and a separate verified backup available.',
+  {channel:'Backup + delta',point:'Backup compared',restored:true});
 function virtual(method,id,name,source,target,copy,start,options) {
   add(vm,method,'vm',id,name,source,target,copy,start,boot,
     Object.assign({channel:'VM disks',point:'Replica verified'},options));
@@ -156,7 +164,7 @@ add(jobs,'shares','share','shares','One-time file shares','FS01','FS02',
   'Use a client account to read and write through the share name and verify permissions.',{channel:'Share copy',point:'Shares copied'});
 add(jobs,'files','folder','folders','Continuous folders','FS01','FS02',
   'Compare Projects, Finance and Scans. Preview the final copy, share names, permissions and address change.',
-  'Recreate shares on FS02 and apply the approved address and DNS changes in the reviewed order.',
+  'Recreate the selected shares on FS02 with their original permissions. Hold the address and name changes until FS01 is isolated.',
   'Check the old paths and access rights from a client. The copies on FS02 are retained after Undo.',{channel:'Folder sync',point:'4 min old'});
 add(jobs,'sqlmove','test','test-sql','SQL test restore','SQL12','SQL22',
   'Check the most recent Finance log backup. Restore a separate database under the test name while log shipping continues.',
@@ -187,10 +195,18 @@ add(jobs,'restorepkg','restore','restore','Configuration restore','APP05','APP05
 add(disks,'sendbyhand','media','manual','Send disks by hand','KIOSK01','HV01',
   'Send a snapshot to the receiver once. This method has no background replication to catch later writes.',
   'Start a VM from the received disks after the source is confirmed offline.',boot,{channel:'One-time copy',point:'Transfer checked',manual:true});
-add(disks,'convert','media','convert','Convert and send disk images','VM export','ESXI-02',
-  'Validate the offline disk and its parent chain. Convert to the destination format, preserving the original export.',
-  'Import the disk on the destination, check storage drivers and boot order and attach the mapped network.',boot,
-  {channel:'Disk image',point:'Image checked',manual:true});
+[
+  ['convert','VMware','ESXI-02','Import a stream-optimized VMDK through vSphere. Check the datastore, controller and port group.'],
+  ['image-hyperv','Hyper-V','HV01','Create the VHDX locally. Match the VM generation to the boot layout and choose the virtual switch.'],
+  ['image-proxmox','Proxmox VE','PVE-01','Check the import storage and disk format. Import the image to the chosen VM storage and set the boot device.'],
+  ['image-nutanix','Nutanix AHV','AHV-01','Register the image in Prism Central. Create a VM with a disk cloned from the uploaded image.'],
+  ['image-scale','Scale HyperCore','HC3-01','Upload the virtual disk to the cluster. Attach the disk to a new VM and verify its boot order.']
+].forEach(function(dest){
+  add(disks,'convert','media',dest[0],'Disk image to '+dest[1],'EXPORT01',dest[2],
+    'Validate the offline disk and its parent chain. Preserve the original export. '+dest[3],
+    'Start the imported VM on '+dest[1]+' with an isolated adapter. Check the storage driver and boot device before connecting clients.',boot,
+    {channel:'Disk image',point:'Image checked',manual:true,image:true});
+});
 add(disks,'convert','media','capture','Capture this computer · P2V','PRINT01','HV01',
   'Select all boot and data volumes for a one-time capture. Verify the captured virtual disks and destination capacity.',
   'Create the replacement VM from the captured disks and check the boot generation.',boot,

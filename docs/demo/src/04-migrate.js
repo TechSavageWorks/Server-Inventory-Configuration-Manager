@@ -441,10 +441,15 @@ function targetById(id){return (REPL.targets||[]).filter(function(t){return t.id
 function driveReview(a,j,tid,store){
  var p=store&&store.plan,st=j.status;
  if(!p||p.agent!==a.id||p.job!==j.spec.id)return null;
- var clean=!store.running&&p.pairs.length>0&&p.pairs.every(function(d){
-  return d.dest&&d.state==='done'&&!d.failed&&!d.stagePending&&d.lastOk;
+ // A mixed VHDX/file job has no C: file destination. Check its system
+ // disk separately, and require a completed pass on every mapped drive.
+ var mapped=p.pairs.filter(function(d){return d.dest;});
+ var system=j.spec.filesOnly?mapped.some(function(d){return d.system;}):
+   st.disks.length>0&&availableJob(j);
+ var clean=!!system&&!store.running&&mapped.every(function(d){
+  return d.state==='done'&&!d.failed&&!d.stagePending&&d.lastOk&&d.lastOk!==X.ZERO&&Number.isFinite(Date.parse(d.lastOk));
  });
- var sig=JSON.stringify([tid,j.spec,st.rehearsedAt,st.rounds,p.pairs.map(function(d){
+ var sig=JSON.stringify([tid,j.spec,st.rehearsedAt,st.rounds,p.systemMethod,p.network,p.pairs.map(function(d){
   return [d.letter,d.dest,d.lastPass,d.lastOk,d.state,d.failed];
  })]);
  if(j._fingerprint!==sig){j._fingerprint=sig;j._revision=X.uuid();}
@@ -483,7 +488,8 @@ function rehearseRecovery(a,j,d){
 }
 function tickRehearsal(j){
  var r=j._rehearsal,st=j.status,p=X.practice.current(r);
- X.practice.advance(r);st.message=p.text;
+ // The regular console already confirmed this service stop for the reviewed job.
+ X.practice.advance(r,p.id==='stop');st.message=p.text;
  if(X.practice.completed(r)){
   delete j._rehearsal;st.rehearsing=false;
   st.message='Rehearsal complete. The simulated final copy failed. Source services were restored and the job is paused. The target is unchanged.';
@@ -641,7 +647,7 @@ function showLiveSteps(dest,cv){
 }
 function startJobCut(a,j,review){
  var dest=cutDestination(a,j),st=j.status,pl=dest&&dest.store.plan;
- if(j._held||j._outage||j._rehearsal||j._cut||!a.live.reachable||
+ if(j._held||j._outage||j._rehearsal||j._cut||!a.live.reachable||st.cutoverDone&&st.cutoverDone!==X.ZERO||
     !['idle','paused'].includes(st.state)||(!pl&&(!availableJob(j)||!st.disks.length))){
   return 'Wait for a complete idle copy and an answering source.';
  }
@@ -735,8 +741,14 @@ on('/api/repl/job',function(q){var d=q.data,a=agentById(d.agent);if(!a){return b
  if(d.action==='log'){return ok({lines:[stamp(now()-2*86400000)+'  Round 1 (first full copy) finished in 41 minutes.',stamp(Date.parse(j.status.lastEnd)||now())+'  Round '+j.status.rounds+' finished in '+j.status.lastDurationSeconds+' seconds; recovery point '+stamp(Date.parse(j.status.recoveryPoint)||now())+'. Change tracking read 1.9 GB of NTFS changes.']});}
  if(['cutover','rehearse','delete','finish-by-hand'].indexOf(d.action)>=0&&String(d.typed||'').toLowerCase()!==j.spec.name.toLowerCase()){return bad('Confirm with the job\'s name, '+j.spec.name+'.');}
  if(d.action==='rehearse'||d.rehearseFailFinal)return rehearseRecovery(a,j,d);
- if(d.action==='schedule'){j.spec.cutoverAt=d.at||undefined;return ok();}
- if(d.action==='pause'||d.action==='resume'){demoJobPause(a.id,j,d.action==='pause');return ok();}
+ if(d.action==='schedule'){
+  if(!Number.isFinite(Date.parse(d.at))||!['idle','paused'].includes(j.status.state))return bad('Choose a valid cutover time on an idle job.');
+  j.spec.cutoverAt=d.at;REPL.serial++;return ok();
+ }
+ if(d.action==='pause'||d.action==='resume'){
+  if(j.status.state==='cut-over')return bad('Review rollback before resuming this job.');
+  demoJobPause(a.id,j,d.action==='pause');return ok();
+ }
  if(d.action==='sync'||d.action==='rescan'){if(j.status.state==='idle'||j.status.state==='error'){j.status.nextRun=iso(now()+1000);}return ok();}
  if(d.action==='clear'){a.live.alerts.forEach(function(x){x.cleared=true;});return ok();}
  if(d.action==='cutover'){var refusal=startJobCut(a,j,d.reviewed);return refusal?bad(refusal):ok();}
@@ -936,7 +948,9 @@ function demoStartFiles(store,fin,letters){
     var source=agentById(activePlan.agent);
     var j=source&&source.live.jobs.find(function(x){return x.spec.id===activePlan.job;});
     var mapped=activePlan.pairs.filter(function(pair){return pair.dest;});
-    if(j&&j.spec.filesOnly&&mapped.length&&mapped.every(function(pair){return pair.lastOk&&pair.state==='done';})){
+    if(j&&j.spec.filesOnly&&!activePlan.paused&&mapped.length&&mapped.every(function(pair){
+     return pair.lastOk&&pair.lastOk!==X.ZERO&&Number.isFinite(Date.parse(pair.lastOk))&&pair.state==='done';
+    })){
      j.status.rounds++;j.status.lastEnd=iso();
      j.status.recoveryPoint=iso(Math.min.apply(null,mapped.map(function(pair){return Date.parse(pair.lastOk);})));
      j.status.nextRun=iso(now()+Math.max(1,activePlan.every||5)*MIN);
@@ -949,6 +963,15 @@ function demoStartFiles(store,fin,letters){
   if(!store.timers){store.timers={};}
   store.timers[p.letter]=timer;
  });
+}
+function stopPasses(store,includeFinal){
+ store.plan.pairs.forEach(function(p){
+  if(p.state!=='running'||!includeFinal&&p.step==='Final copy')return;
+  if(store.timers){clearTimeout(store.timers[p.letter]);delete store.timers[p.letter];}
+  p.state='waiting';p.resume=true;p.rate=0;p.snapNow=null;p.step='';
+ });
+ store.running=store.plan.pairs.some(function(p){return p.state==='running';});
+ REPL.serial++;
 }
 function demoJobPause(agent,j,paused){
  j.status.state=paused?'paused':'idle';
@@ -963,17 +986,18 @@ function demoJobPause(agent,j,paused){
    demoStartFiles(store,false,plan.pairs.filter(function(p){return p.resume||(plan.watch&&p.stagePending);}).map(function(p){return p.letter;}));
    return;
   }
-  plan.pairs.forEach(function(p){
-   if(p.state!=='running'||p.step==='Final copy'){return;}
-   if(store.timers){clearTimeout(store.timers[p.letter]);delete store.timers[p.letter];}
-   p.state='waiting';p.resume=true;p.rate=0;p.snapNow=null;p.step='';
-  });
-  store.running=plan.pairs.some(function(p){return p.state==='running';});
+  stopPasses(store,false);
  });
  REPL.serial++;
 }
 on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'',store=vsStore(tid);
  if(q.method==='GET'){var o={ok:true,running:store.running,error:store.error,hasPassword:false};if(store.plan){o.plan=store.plan;o.cutover=store.cutover||null;}if(q.query.get('dests')==='1'){o.dests=X.demoDestinations(tid);o.blankDisks=[{number:3,size:1024*G,vendor:'Virtual',product:'Disk',blank:true}];}return J(200,o);}
+ var current=store.plan,linked=current&&agentById(current.agent);
+ var owner=linked&&linked.live.jobs.find(function(j){return j.spec.id===current.job;});
+ if(owner&&(owner._cut||owner._rehearsal))return bad('Wait for the current cutover or rehearsal to finish.');
+ if(store.running&&['read','forget','system','set','create'].includes(d.action)){
+  return bad('Stop the running pass before changing the drive plan.');
+ }
  if(d.action==='read'){
   var source=String(d.source||'FS01').toUpperCase(),old=store.plan;
   if(old&&old.source===source&&old.agent===(d.agent||'')){old.readAt=iso();return ok({plan:old});}
@@ -1041,19 +1065,25 @@ on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'
   if(d.watch&&(!d.agent||!d.job||!store.plan.every)){return bad('Choose a regular copy schedule first.');}
   if(!same){store.plan.watch=false;store.plan.paused=false;if(store.plan.agent!==d.agent||store.plan.job){store.plan.network=[];}}
   store.plan.agent=d.agent||'';store.plan.job=d.job||'';
+  var receiver=targetById(tid);
+  if(receiver&&receiver.live&&receiver.live.info)receiver.live.info.volSyncPlan=store.plan;
   if(typeof d.watch==='boolean'){store.plan.watch=d.watch;}
   return ok({plan:store.plan,watch:store.plan.watch});
  }
  if(d.action==='options'){if(typeof d.shutdown==='boolean'){store.plan.shutdown=d.shutdown;}if(typeof d.restart==='boolean'){store.plan.restart=d.restart;}return J(200,{ok:true,plan:store.plan});}
  if(d.action==='create'){store.plan.pairs.forEach(function(p){if(p.letter===d.letter){p.dest='C:\\ProgramData\\Server Inventory and Migration Manager\\Volumes\\'+p.letter;}});return ok();}
- if(d.action==='forget'){store.plan=null;return ok();}
+ if(d.action==='forget'){
+  var target=targetById(tid);
+  if(target&&target.live&&target.live.info)delete target.live.info.volSyncPlan;
+  store.plan=null;return ok();
+ }
  if(d.action==='sync'||d.action==='final'){
   if(store.plan.paused){return bad('The job is paused. Choose Resume before starting a file copy.');}
   var letters=Array.isArray(d.letters)&&d.letters.length?d.letters:null;
   demoStartFiles(store,d.action==='final',letters);
   return ok();
  }
- if(d.action==='stop'){store.running=false;return ok();}
+ if(d.action==='stop'){stopPasses(store,true);return ok();}
  return ok();});
 on('/api/repl/failover',function(q){var d=q.data,tid=q.query.get('target')||'',tg=tid?targetById(tid):null,hv=tg?!!(tg.live&&tg.live.info&&tg.live.info.isHyperV):true,fld=(tg&&tg.folder)||'D:\\Migration\\Received';
  if(q.method==='GET'){var o={ok:true,hyperV:hv,folder:fld,receiving:true,failovers:FAIL.failovers,copies:copies()};if(q.query.get('switches')==='1'){o.switches=[{name:'SET-vSwitch0',type:'External'},{name:'Isolated test',type:'Private'}];}return J(200,o);}
