@@ -213,6 +213,9 @@ func rmDownAfter(s rmSettings) time.Duration {
 // rmJobReady says whether a job's copies can be failed over to: the first
 // copy finished, and the job is not cut over or cutting over.
 func rmJobReady(job replJobView) string {
+	if !job.FailedOverAt.IsZero() {
+		return "This copy already took over. Check the current roles before proceeding."
+	}
 	switch job.Status.State {
 	case replStateCutDone:
 		return "The job is cut over; nothing is watched after a cutover."
@@ -526,7 +529,7 @@ func (s *rmStore) SetSettings(x rmSettings, now time.Time) error {
 
 // Persist the operator's intent before touching a copy. Serialize this
 // decision against changes of owner and concurrent clicks in this console.
-func (s *rmStore) beginConfirmed(expected rmSettings, job replJobView, kind, why, confirmation string) error {
+func (s *rmStore) beginConfirmed(expected rmSettings, job replJobView, prompt rmConfirmation, why, confirmation string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
@@ -539,10 +542,10 @@ func (s *rmStore) beginConfirmed(expected rmSettings, job replJobView, kind, why
 		return errors.New("the monitoring owner or settings changed, refresh the job")
 	}
 	prev := s.status[k]
-	if confirmation == "" || confirmation != rmConfirmKey(prev, actual, job, kind) {
+	if confirmation == "" || confirmation != rmConfirmKey(prev, actual, job, prompt) {
 		return errors.New("the incident or copy changed, review both servers before confirming again")
 	}
-	if ok, msg := rmCanFailNow(prev, actual, job, kind, why); !ok {
+	if ok, msg := rmCanFailNow(prev, actual, job, prompt.Kind, why); !ok {
 		return errors.New(msg)
 	}
 	next := prev

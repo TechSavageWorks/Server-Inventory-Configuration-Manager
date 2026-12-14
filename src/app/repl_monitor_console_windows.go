@@ -20,6 +20,8 @@ func rmBackgroundFor(row replAgentRow, v replJobView, t replTargetRow, found boo
 	b := rmBackgroundView{Owned: owner != nil && owner.Active, Expected: rmOwnerID(owner), Revision: rmSourceRevision(v.Spec)}
 	pin := vmNormalizeThumbprint(row.Thumbprint)
 	target := vmNormalizeThumbprint(v.Spec.Receiver.Thumbprint)
+	b.SourceStop = b.Owned && owner.valid() && owner.Source == pin && owner.Target == target && owner.Job == v.Spec.ID &&
+		v.MonitorVersion == rmProtocol && row.Live.Reachable && !row.Live.Checked.IsZero() && !row.Live.Checked.After(now) && now.Sub(row.Live.Checked) <= rdyFreshFor
 	info := t.Live.Info
 	if !found || pin == "" || target == "" || vmNormalizeThumbprint(t.Thumbprint) != target {
 		b.Reason = "Pair the job's exact destination in Target Services to enable background alerts."
@@ -39,8 +41,10 @@ func rmBackgroundFor(row replAgentRow, v replJobView, t replTargetRow, found boo
 	if b.Record != nil {
 		previous = *b.Record
 	}
-	if rmReleasedElsewhere(owner, previous, pin, target) {
+	released := rmReleasedAfter(owner, previous, pin, v.Spec.ID)
+	if released {
 		b.Record = nil
+		b.Owned = false
 	}
 	switch {
 	case !t.Live.Reachable || t.Live.Checked.IsZero() || t.Live.Checked.After(now) || now.Sub(t.Live.Checked) > rdyFreshFor || info == nil:
@@ -51,7 +55,9 @@ func rmBackgroundFor(row replAgentRow, v replJobView, t replTargetRow, found boo
 		b.Reason = info.MonitorProblem
 	case b.Record != nil && b.Record.Pending:
 		b.Reason = "The Target Service is waiting for the agent to confirm the monitoring change."
-	case b.Record != nil && (owner == nil || b.Record.Owner != *owner) || b.Record == nil && owner != nil && !rmReleasedElsewhere(owner, previous, pin, target):
+	case released && previous.watching():
+		b.Reason = "The source stopped monitoring. Wait for the Target Service to acknowledge it before enrolling again."
+	case b.Record != nil && (owner == nil || b.Record.Owner != *owner) || b.Record == nil && owner != nil && !released:
 		b.Reason = "The source and target report different monitoring generations. Refresh both before making a change."
 	default:
 		var plan *vsPlan
@@ -71,6 +77,7 @@ func rmBackgroundFor(row replAgentRow, v replJobView, t replTargetRow, found boo
 			}
 		}
 	}
+	b.SourceStop = b.SourceStop && !b.Available
 	return b
 }
 
@@ -150,13 +157,30 @@ type rmConsoleChange struct {
 	PlanRevision  string     `json:"planRevision"`
 }
 
+// Revoke only the exact active generation displayed to the operator. The
+// source decides the comparison atomically and retains a release marker.
+func rmStopAtSource(ctx context.Context, client rmSourceAPI, v replJobView, expected string) (rmOwner, error) {
+	prev := v.Status.Monitor
+	if prev == nil || !prev.Active || !prev.valid() || prev.ID != expected || prev.Job != v.Spec.ID ||
+		prev.Target != vmNormalizeThumbprint(v.Spec.Receiver.Thumbprint) {
+		return rmOwner{}, errRMChanged
+	}
+	next := *prev
+	next.Active, next.ID, next.Generation = false, replNewID(), prev.Generation+1
+	if err := client.changeMonitorOwner(ctx, rmOwnerChange{Expected: expected, Owner: next}); err != nil {
+		return rmOwner{}, errors.New("the source did not confirm the stop. Console monitoring stays off. Refresh the job to check the owner")
+	}
+	return next, nil
+}
+
 func (a *application) rmDelegate(ctx context.Context, row replAgentRow, v replJobView, input rmConsoleChange) error {
 	if a.serviceMode {
 		return errors.New("select monitoring from an operator console")
 	}
 	b := a.rmBackground(row, v, time.Now())
 	enable := input.Action == "enable"
-	if !b.Available || input.Expected != b.Expected || !enable && !b.Owned || enable && (input.Revision != b.Revision || input.PlanRevision != b.PlanRevision) {
+	sourceStop := input.Action == "stop-at-source"
+	if sourceStop && !b.SourceStop || !sourceStop && !b.Available || input.Expected != b.Expected || !enable && !b.Owned || enable && (input.Revision != b.Revision || input.PlanRevision != b.PlanRevision) {
 		if b.Reason != "" {
 			return errors.New(b.Reason)
 		}
@@ -167,9 +191,14 @@ func (a *application) rmDelegate(ctx context.Context, row replAgentRow, v replJo
 	if st.State == rmFailing || st.State == rmFailedOver || st.State == rmBack || st.ReviewRoles {
 		return errors.New("check the current roles before changing the monitor")
 	}
-	c, id, err := a.rmDestination(v)
-	if err != nil {
-		return err
+	var c replTargetAPI
+	var id string
+	var err error
+	if !sourceStop {
+		c, id, err = a.rmDestination(v)
+		if err != nil {
+			return err
+		}
 	}
 	s := input.Settings
 	s.Agent, s.Job = row.ID, v.Spec.ID
@@ -184,6 +213,28 @@ func (a *application) rmDelegate(ctx context.Context, row replAgentRow, v replJo
 	local.Mode, local.ReviewedOwner = rmModeOff, b.Expected
 	if err := store.SetSettings(local, time.Now()); err != nil {
 		return err
+	}
+	if sourceStop {
+		client, err := a.rmClient(row.ID)
+		source, ok := client.(rmSourceAPI)
+		if err != nil || !ok {
+			return errors.New("refresh the paired source before stopping background checks")
+		}
+		call, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		release, err := rmStopAtSource(call, source, v, b.Expected)
+		if err != nil {
+			return err
+		}
+		local.ReviewedOwner = release.ID
+		if err = store.SetSettings(local, time.Now()); err != nil {
+			return err
+		}
+		if console := a.replConsole(); console != nil {
+			console.RefreshOne(call, row.ID)
+		}
+		a.vmwareLog("Background alerts for %s stopped at the source. The old service will see the stop when it reconnects.", v.Spec.Name)
+		return nil
 	}
 	change := rmServiceChange{Action: input.Action, Agent: row.ID, Job: v.Spec.ID, Source: vmNormalizeThumbprint(row.Thumbprint), Target: vmNormalizeThumbprint(v.Spec.Receiver.Thumbprint), Expected: b.Expected, Revision: b.Revision, PlanRevision: b.PlanRevision, Settings: s}
 	body, err := json.Marshal(change)
@@ -213,8 +264,9 @@ func (a *application) rmDelegate(ctx context.Context, row replAgentRow, v replJo
 			if !ok || vmNormalizeThumbprint(link.Thumbprint) != change.Source {
 				return errRMChanged
 			}
+			link.AddOnly = true
 			if err = c.UpsertSourceLink(call, link); err != nil {
-				return errors.New("the service could not save the existing source pairing")
+				return errors.New("the service could not add this pairing. Check for a different source at the same address. Console monitoring stays off")
 			}
 			continue
 		}

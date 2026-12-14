@@ -314,7 +314,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "The agent store on this target could not be opened."})
 				return
 			}
-			if err := console.UpsertLink(link.ID, link.Name, link.Address, link.Thumbprint, link.Key); err != nil {
+			if err := console.saveSourceLink(link.ID, link.Name, link.Address, link.Thumbprint, link.Key, link.AddOnly); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 				return
 			}

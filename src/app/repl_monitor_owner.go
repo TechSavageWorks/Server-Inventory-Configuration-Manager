@@ -57,11 +57,18 @@ func rmPlanRevision(view replJobView, p *vsPlan) string {
 	return rdyRevision(rdyInput{View: view, Plan: p})
 }
 
+// A source can answer one console poll and disappear again between two
+// monitor beats. Preserve that observation in the prompt as well.
+type rmConfirmation struct {
+	Kind, Source, Plan string
+	Observed           time.Time
+}
+
 // Bind an operator prompt to one incident, destination, source revision,
 // chosen policy and copy. New successful beats and later outages invalidate
 // an old prompt. Consecutive missed beats within an incident do not.
-func rmConfirmKey(st rmStatus, s rmSettings, v replJobView, kind string) string {
-	data, _ := json.Marshal([]any{s, kind, st.State, st.LastBeat, st.DownSince, st.Decision,
+func rmConfirmKey(st rmStatus, s rmSettings, v replJobView, prompt rmConfirmation) string {
+	data, _ := json.Marshal([]any{s, prompt, st.State, st.LastBeat, st.DownSince, st.Decision,
 		rmSourceRevision(v.Spec), v.Status.Monitor, v.Status.RoundSeq, v.Status.RecoveryPoint, v.Status.Checkpoint})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }

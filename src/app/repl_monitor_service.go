@@ -24,6 +24,7 @@ const (
 type rmBackgroundView struct {
 	Available    bool             `json:"available"`
 	Owned        bool             `json:"owned"`
+	SourceStop   bool             `json:"sourceStop,omitempty"`
 	Reason       string           `json:"reason,omitempty"`
 	Expected     string           `json:"expected,omitempty"`
 	Revision     string           `json:"revision,omitempty"`
@@ -53,19 +54,20 @@ type rmNotice struct {
 	Text string    `json:"text"`
 }
 type rmServiceRecord struct {
-	Disks        []string      `json:"disks,omitempty"`
-	Owner        rmOwner       `json:"owner"`
-	Expected     string        `json:"expected,omitempty"`
-	Pending      bool          `json:"pending,omitempty"`
-	Serial       uint64        `json:"serial"`
-	Settings     rmSettings    `json:"settings"`
-	PlanRevision string        `json:"planRevision"`
-	Status       rmStatus      `json:"status"`
-	Recovery     *replRecovery `json:"recovery,omitempty"`
-	Hold         string        `json:"hold,omitempty"`
-	Outage       bool          `json:"outage,omitempty"`
-	Overdue      bool          `json:"overdue,omitempty"`
-	History      []rmNotice    `json:"history,omitempty"`
+	Disks         []string      `json:"disks,omitempty"`
+	Owner         rmOwner       `json:"owner"`
+	Expected      string        `json:"expected,omitempty"`
+	Pending       bool          `json:"pending,omitempty"`
+	Serial        uint64        `json:"serial"`
+	Settings      rmSettings    `json:"settings"`
+	PlanRevision  string        `json:"planRevision"`
+	DriveRevision string        `json:"driveRevision,omitempty"`
+	Status        rmStatus      `json:"status"`
+	Recovery      *replRecovery `json:"recovery,omitempty"`
+	Hold          string        `json:"hold,omitempty"`
+	Outage        bool          `json:"outage,omitempty"`
+	Overdue       bool          `json:"overdue,omitempty"`
+	History       []rmNotice    `json:"history,omitempty"`
 }
 
 func (r rmServiceRecord) key() string    { return rmKey(r.Owner.Source, r.Owner.Job) }
@@ -222,15 +224,25 @@ func (r rmServiceRecord) due(now time.Time) bool {
 
 // A different receiver can inherit an explicitly released source job.
 // This also covers a return to a previously used, now inactive receiver.
-func rmReleasedElsewhere(o *rmOwner, prev rmServiceRecord, source, target string) bool {
-	return o != nil && !o.Active && o.valid() && o.Source == source && o.Target != target && !prev.watching() && prev.Owner.Generation < o.Generation
+// The source records an explicit stop even if the previous receiver is lost.
+// A replacement with no journal can enroll only against that exact release.
+func rmReleasedAfter(o *rmOwner, prev rmServiceRecord, source, job string) bool {
+	return o != nil && !o.Active && o.valid() && o.Source == source && o.Job == job &&
+		(prev.Owner.Generation < o.Generation || prev.Pending && prev.Owner.Generation == o.Generation && prev.Owner.ID != o.ID)
+}
+
+func rmDriveRevision(p *vsPlan) string {
+	if p == nil {
+		return ""
+	}
+	return rmPlanRevision(replJobView{}, p)
 }
 
 // Build a write-ahead record. An existing generation must be explicitly
 // acknowledged on both ends, even when the previous owner was turned off.
 func rmPrepareChange(prev rmServiceRecord, req rmServiceChange, v replJobView, plan *vsPlan, now time.Time) (rmServiceRecord, error) {
 	current := v.Status.Monitor
-	moved := req.Enable && rmReleasedElsewhere(current, prev, req.Source, req.Target)
+	moved := req.Enable && !prev.watching() && rmReleasedAfter(current, prev, req.Source, req.Job)
 	if prev.Pending || req.Expected != rmOwnerID(current) || !moved && (req.Expected != prev.Owner.ID || current != nil && *current != prev.Owner) {
 		return prev, errRMChanged
 	}
@@ -267,6 +279,7 @@ func rmPrepareChange(prev rmServiceRecord, req rmServiceChange, v replJobView, p
 		return prev, errRMChanged
 	}
 	r := rmServiceRecord{Owner: o, Expected: req.Expected, Pending: true, Settings: s, PlanRevision: rmPlanRevision(v, plan), Serial: prev.Serial, History: prev.History}
+	r.DriveRevision = rmDriveRevision(plan)
 	for _, d := range v.Spec.Disks {
 		r.Disks = append(r.Disks, rmTransferID(d.Target))
 	}

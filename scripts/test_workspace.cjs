@@ -10169,6 +10169,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const q=route.request().postDataJSON();calls.push(q);
    const start=q.action==='enable';
    Object.assign(background,{owned:start,expected:start?'owner-a':'owner-b',record:{history:[{at:now,text:start?'Background alerts started.':'Background monitoring stopped.'}]}});
+   if(start&&q.expected==='owner-b'){Object.assign(background,{available:false,sourceStop:true,expected:'owner-c',reason:'The paired Target Service is unavailable.'});}
+   if(q.action==='stop-at-source'){Object.assign(background,{sourceStop:false,expected:'owner-d'});}
    Object.assign(monitor,{settings:{mode:start?'alert':'off',beatSeconds:20,missed:4},summary:start?'Target Service · Alerts only.':'Not watched.'});
    f.repl.serial++;
    await route.fulfill({json:{ok:true,monitor}});
@@ -10214,7 +10216,22 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.locator('#rmSave').click();await p.locator('#cfmDialogGo').click();
   await p.waitForFunction(()=>!document.querySelector('#rmForm[open]'));
   assert.equal(calls[2].action,'stop');assert.equal(calls[2].expected,'owner-a');
-  assert.equal(calls.length,3);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+  await task('Failover monitoring…');
+  await p.locator('#rmMode').selectOption('service');
+  await p.locator('#rmSave').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rmForm[open]')&&document.querySelector('#rmSummary').textContent.includes('Target Service'));
+  await task('Failover monitoring…');
+  assert(await p.locator('#rmSave').isDisabled());
+  await p.locator('#rmMode').selectOption('off');
+  assert.match(await p.locator('#rmOwnerHelp').innerText(),/revokes/);
+  await p.locator('#rmSave').click();
+  assert.match(await p.locator('#cfmDialogText').innerText(),/old service may still log alerts/);
+  await p.locator('#cfmDialogCancel').click();
+  assert.equal(calls.length,4);
+  await p.locator('#rmSave').click();await p.locator('#cfmDialogGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#rmForm[open]'));
+  assert.equal(calls[4].action,'stop-at-source');assert.equal(calls[4].expected,'owner-c');
+  assert.equal(calls.length,5);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Tasks panel: limits actions to those relevant to the selected item across Replicate jobs/agents, Plans multi-select, and Replicate folders',async()=>{const f=await fixture(browser);try{
   f.state.computerName='HV01';

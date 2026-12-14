@@ -205,18 +205,22 @@ func (s *rmWindowsService) validate(r rmServiceRecord, x rmObservation) string {
 	if r.Owner.Target != s.receiver() {
 		return "The receiver identity changed. Check both roles."
 	}
+	if x.row.ID != r.Settings.Agent || r.DriveRevision != rmDriveRevision(x.plan) ||
+		x.plan != nil && (x.plan.JobUnavailable || x.plan.Native != nil) {
+		return "The paired drive plan changed or is reserved. Review both servers before resuming alerts."
+	}
 	if !x.row.Live.Reachable {
 		return ""
 	}
 	v := x.view
-	if vmNormalizeThumbprint(v.Spec.Receiver.Thumbprint) != r.Owner.Target || x.row.ID != r.Settings.Agent ||
+	if vmNormalizeThumbprint(v.Spec.Receiver.Thumbprint) != r.Owner.Target ||
 		r.Owner.Revision != rmSourceRevision(v.Spec) || r.PlanRevision != rmPlanRevision(v, x.plan) {
 		return "The source job or target plan changed. Review the plan and save monitoring again."
 	}
 	if why := rmTransitionBlock(v); why != "" {
 		return why
 	}
-	if v.Spec.FilesOnly && x.plan == nil || x.plan != nil && (x.plan.JobUnavailable || x.plan.Native != nil) {
+	if v.Spec.FilesOnly && x.plan == nil {
 		return "The paired drive plan is unavailable or reserved for native replication."
 	}
 	return s.targetHold()
@@ -321,6 +325,13 @@ func (s *rmWindowsService) check(r rmServiceRecord) {
 			return
 		}
 		switch {
+		case x.row.Live.Reachable && x.problem == "" && rmReleasedAfter(x.view.Status.Monitor, r, r.Owner.Source, r.Owner.Job):
+			// An operator revoked the assignment while this service was
+			// unavailable. A stale worker cannot reacquire it on reconnect.
+			r.Owner, r.Pending, r.Expected, r.Hold = *x.view.Status.Monitor, false, "", ""
+			now := time.Now().UTC()
+			r.Status = rmStatus{Agent: r.Settings.Agent, Job: r.Owner.Job, LastCheck: now, State: rmNotWatched, Detail: "Background alerts were stopped at the source."}
+			r.notice(now, "stopped", r.Status.Detail)
 		case r.Pending:
 			r = s.reconcile(ctx, r, x)
 		case x.row.Live.Reachable && x.problem == "" && (x.view.Status.Monitor == nil || *x.view.Status.Monitor != r.Owner):

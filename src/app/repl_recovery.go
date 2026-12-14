@@ -437,7 +437,7 @@ func (r replRecovery) Detail() string {
 		at   time.Time
 	}{{"Source point", r.CopyAt}, {"Completed", r.CompletedAt}, {"Verified disks", r.VerifiedAt}, {"Observed", r.ObservedAt}} {
 		if !item.at.IsZero() {
-			s += " " + item.name + " " + item.at.UTC().Format("2006-01-02 15:04:05 UTC") + "."
+			s += " " + item.name + " " + uiWhenSec(item.at) + " " + uiZone(item.at) + "."
 		}
 	}
 	if r.QueueBytes != nil {

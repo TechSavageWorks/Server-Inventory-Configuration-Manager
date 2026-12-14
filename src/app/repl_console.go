@@ -456,6 +456,10 @@ func (c *replConsole) SetSSH(id string, port int, hostKey string) error {
 // key in agents.json without synchronously polling Hello (used when an Admin
 // Console pushes a Source Agent's link to a Target Service over pinned TLS).
 func (c *replConsole) UpsertLink(id, name, address, thumbprint, key string) error {
+	return c.saveSourceLink(id, name, address, thumbprint, key, false)
+}
+
+func (c *replConsole) saveSourceLink(id, name, address, thumbprint, key string, addOnly bool) error {
 	addr, err := replAgentAddress(address)
 	if err != nil {
 		return err
@@ -495,6 +499,12 @@ func (c *replConsole) UpsertLink(id, name, address, thumbprint, key string) erro
 	defer c.mu.Unlock()
 	for i, existing := range c.agents {
 		if (id != "" && existing.ID == id) || existing.Thumbprint == pinned || strings.EqualFold(existing.Address, addr) {
+			if addOnly {
+				if existing.Thumbprint == pinned {
+					return nil
+				}
+				return errors.New("another source is already paired under this address or ID")
+			}
 			oldID := existing.ID
 			if id == "" {
 				record.ID = oldID
@@ -516,7 +526,11 @@ func (c *replConsole) UpsertLink(id, name, address, thumbprint, key string) erro
 		}
 	}
 	c.agents = append(c.agents, record)
-	return c.saveLocked()
+	if err := c.saveLocked(); err != nil {
+		c.agents = c.agents[:len(c.agents)-1]
+		return err
+	}
+	return nil
 }
 
 func (c *replConsole) Record(id string) (replAgentRecord, bool) {

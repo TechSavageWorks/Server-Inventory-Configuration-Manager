@@ -214,16 +214,27 @@ func TestFailoverDecisionNeedsExplicitReview(t *testing.T) {
 		t.Fatal("missed threshold")
 	}
 	policy = store.Settings("a", "job")
-	token := rmConfirmKey(st, policy, v, rmKindHyperV)
+	prompt := rmConfirmation{Kind: rmKindHyperV, Observed: now.Add(-time.Minute)}
+	token := rmConfirmKey(st, policy, v, prompt)
+	reconnected := prompt
+	reconnected.Observed = now
+	if err := store.beginConfirmed(policy, v, reconnected, "", token); err == nil {
+		t.Fatal("accepted a confirmation after the source answered again")
+	}
+	newPlan := prompt
+	newPlan.Plan = "different"
+	if err := store.beginConfirmed(policy, v, newPlan, "", token); err == nil {
+		t.Fatal("accepted a confirmation for a different target plan")
+	}
 	changed := v
 	changed.Status.RoundSeq++
-	if err := store.beginConfirmed(policy, changed, rmKindHyperV, "", token); err == nil {
+	if err := store.beginConfirmed(policy, changed, prompt, "", token); err == nil {
 		t.Fatal("accepted a changed copy")
 	}
-	if err := store.beginConfirmed(policy, v, rmKindHyperV, "", token); err != nil {
+	if err := store.beginConfirmed(policy, v, prompt, "", token); err != nil {
 		t.Fatal(err)
 	}
-	if store.acceptBeat(policy, st, rmStatus{State: rmWatching}) || store.beginConfirmed(policy, v, rmKindHyperV, "", token) == nil {
+	if store.acceptBeat(policy, st, rmStatus{State: rmWatching}) || store.beginConfirmed(policy, v, prompt, "", token) == nil {
 		t.Fatal("duplicate decision")
 	}
 	restarted := newRMStore(path)
@@ -231,7 +242,7 @@ func TestFailoverDecisionNeedsExplicitReview(t *testing.T) {
 	if saved.Decision == "" || !saved.ReviewRoles || saved.State != rmFailFailed {
 		t.Fatal("lost decision", saved)
 	}
-	if restarted.beginConfirmed(policy, v, rmKindHyperV, "", token) == nil {
+	if restarted.beginConfirmed(policy, v, prompt, "", token) == nil {
 		t.Fatal("replayed after restart")
 	}
 	if got, act := rmStep(saved, policy, v, rmBeat{Answered: true}, now); got != saved || act != rmDoNothing {

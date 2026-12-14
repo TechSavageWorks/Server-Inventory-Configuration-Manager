@@ -25873,8 +25873,8 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var bg=rmEditing&&rmEditing.background||{},service=mode==='service',kind=rmEditing&&rmEditing.kind,ask=mode==='oneclick'||mode==='auto';
     byId('rmHvBox').classList.toggle('hidden',!ask||kind!=='hyperv');
     byId('rmHereBox').classList.toggle('hidden',!ask||kind!=='here');
-    byId('rmOwnerHelp').textContent=service?'The Target Service records alerts in the Windows Application log, the receiver log and this job’s history. It cannot start the copy. Email and webhook settings stay with the console.':bg.owned?'Saving Off stops the background checks. Choose a console setting afterward to resume local checks.':mode==='auto'?'Your automatic preference is saved. Starting the copy requires operator confirmation that the original cannot accept writes.':bg.reason||'';
-    byId('rmSave').disabled=!!(bg.owned&&!bg.available||service&&!bg.available||rmEditing&&rmEditing.saving);
+    byId('rmOwnerHelp').textContent=service?'The Target Service records alerts in the Windows Application log, the receiver log and this job’s history. It cannot start the copy. Email and webhook settings stay with the console.':bg.sourceStop?'Saving Off revokes this assignment at the source. The old service can still log alerts until it reconnects.':bg.owned?'Saving Off stops the background checks. Choose a console setting afterward to resume local checks.':mode==='auto'?'Your automatic preference is saved. Starting the copy requires operator confirmation that the original cannot accept writes.':bg.reason||'';
+    byId('rmSave').disabled=!!((bg.owned||service)&&!bg.available&&!(off&&bg.sourceStop)||rmEditing&&rmEditing.saving);
     byId('rmDownText').textContent=off?'':(beat&&missed?'Alert after about '+rmDur(beat*missed)+' without an answer.':'');
   }
   function rmDur(sec){return sec<120?sec+' seconds':(sec<7200?Math.round(sec/60)+' minutes':Math.round(sec/3600)+' hours');}
@@ -25913,7 +25913,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(!rpDetail||!rmEditing||rmEditing.saving||rpDetail.agent!==rmEditing.agent||rpDetail.id!==rmEditing.job){return;}
     var editor=rmEditing,bg=editor.background||{},b=byId('rmSave');
     var settings={mode:byId('rmMode').value,beatSeconds:parseInt(byId('rmBeat').value,10)||0,missed:parseInt(byId('rmMissed').value,10)||0,witness:trimText(byId('rmWitness').value),vmName:trimText(byId('rmVMName').value),switch:trimText(byId('rmSwitch').value),vlan:parseInt(byId('rmVLAN').value,10)||0,noStart:!byId('rmStart').checked,cluster:byId('rmCluster').checked,restart:byId('rmRestart').checked};
-    var action=settings.mode==='service'?'enable':bg.owned&&settings.mode==='off'?'stop':'save';
+    var action=settings.mode==='service'?'enable':bg.owned&&settings.mode==='off'?(bg.sourceStop?'stop-at-source':'stop'):'save';
     if(action==='enable'){settings={mode:'alert',beatSeconds:settings.beatSeconds,missed:settings.missed,witness:settings.witness};}
     var apply=function(){
       if(editor!==rmEditing||editor.saving){return;}
@@ -25929,6 +25929,8 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     };
     if(action==='enable'&&!bg.owned){
       cfmAsk({force:true,title:'Move alerts to the Target Service?',text:['The paired service will use the existing source pairing to check this job even when the console is closed. It saves the pairing on the target if needed.','Console monitoring for this job will stop. The service records alerts only. It will never start a replacement server.'],button:'Move alerts'},apply);
+    }else if(action==='stop-at-source'){
+      cfmAsk({force:true,title:'Stop alerts at the source?',text:['The Target Service cannot confirm this change. The source will revoke its monitoring assignment. The old service may still log alerts until it checks in again.','Console monitoring stays off until you select a setting. No server will start or stop.'],button:'Stop at source'},apply);
     }else if(action==='stop'){
       cfmAsk({force:true,title:'Stop background alerts?',text:['Monitoring stays off until you choose a new setting. If the source is unavailable, the target will confirm the change when the source returns.'],button:'Stop alerts'},apply);
     }else{apply();}
@@ -28166,7 +28168,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var agent=rpDetail.agent,id=rpDetail.id,job=rpJob(agent,id);
     if(!job){return;}
     cfmAsk({force:true,title:'Verify the primary disks of '+job.spec.name+'?',text:[
-      'SIMM takes a new snapshot, compares every selected disk, copies differences and reads the primary copy back. This can take as long as a full copy.',
+      'This check takes a new snapshot, compares every selected disk, copies differences and reads the primary copy back. It can take as long as a full copy.',
       'Services keep running. This check covers primary disks only. File drives, other targets and application recovery need separate checks.'
     ],button:'Verify copy'},function(){
       if(rpDetail&&rpDetail.agent===agent&&rpDetail.id===id&&!byId('rpVerifyCopy').disabled){rpJobAction('verify-copy');}

@@ -81,8 +81,21 @@ func TestBackgroundMonitorPairedServiceRestart(t *testing.T) {
 	if code, raw := post(target, req); code != http.StatusConflict || !bytes.Contains(raw, []byte("needsSource")) {
 		t.Fatalf("missing link %d %s", code, raw)
 	}
+	link.AddOnly = true
 	if err = target.UpsertSourceLink(ctx, link); err != nil {
 		t.Fatal(err)
+	}
+	conflict := link
+	conflict.ID, conflict.Thumbprint = "another-console", strings.Repeat("F", 64)
+	if err = target.UpsertSourceLink(ctx, conflict); err == nil {
+		t.Fatal("monitor replaced another pairing at the same address")
+	}
+	conflict.Thumbprint = link.Thumbprint
+	if err = target.UpsertSourceLink(ctx, conflict); err != nil {
+		t.Fatal(err)
+	}
+	if _, rec, found := h.app.repl.service.paired(req.Source); !found || rec.ID != link.ID {
+		t.Fatal("another console replaced the original pairing")
 	}
 	unsafe := req
 	unsafe.Settings.Mode = rmModeAuto
@@ -147,7 +160,7 @@ func TestBackgroundMonitorPairedServiceRestart(t *testing.T) {
 	if err = a.setMonitorOwner(rmOwnerChange{Expected: req.Expected, Owner: next.Owner}); err != nil {
 		t.Fatal(err)
 	}
-	h2, _, client := start()
+	h2, receiver2, client := start()
 	j2 := h2.app.repl.service.journal
 	var restored rmServiceRecord
 	deadline := time.Now().Add(12 * time.Second)
@@ -175,12 +188,90 @@ func TestBackgroundMonitorPairedServiceRestart(t *testing.T) {
 	if err = a.setMonitorOwner(rmOwnerChange{Expected: marker.ID, Owner: next.Owner}); err == nil {
 		t.Fatal("old generation reactivated")
 	}
+	// Losing the receiver must not leave a permanent lock on the source.
+	// Revoke its assignment through the paired agent, then bring it back.
+	req.Action, req.Expected = "enable", stopped.Owner.ID
+	if code, raw := post(client, req); code != http.StatusOK {
+		t.Fatalf("re-enroll %d %s", code, raw)
+	}
+	active := j2.get(req.Source, req.Job)
+	sourceView := a.Jobs()[0]
+	if active.Pending || !active.Owner.Active || active.Owner.Generation != 4 {
+		t.Fatal("missing second assignment", active)
+	}
+	offline := rmObservation{row: replAgentRow{ID: active.Settings.Agent}, plan: &vsPlan{Job: req.Job, Agent: active.Settings.Agent, Pairs: []vsPair{{Letter: "C", Dest: "D:"}}}}
+	if h2.app.repl.service.validate(active, offline) == "" {
+		t.Fatal("a changed target plan was ignored while the source was unavailable")
+	}
+	h2.Stop()
+	receiver2.Stop()
+	unavailable := rmBackgroundFor(row, sourceView, replTargetRow{}, false, time.Now())
+	if !unavailable.SourceStop || unavailable.Available {
+		t.Fatal("lost service cannot be stopped at source", unavailable)
+	}
+	agentClient, err := newReplAgentClient(link.Address, pin, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = rmStopAtSource(ctx, agentClient, sourceView, marker.ID); err == nil {
+		t.Fatal("accepted stale release")
+	}
+	release, err := rmStopAtSource(ctx, agentClient, sourceView, active.Owner.ID)
+	if err != nil || release.Generation != 5 || release.Active || *a.Jobs()[0].Status.Monitor != release {
+		t.Fatal("source release", release, err)
+	}
+	if _, err = rmStopAtSource(ctx, agentClient, sourceView, active.Owner.ID); err == nil {
+		t.Fatal("replayed assignment release")
+	}
+	h3, _, _ := start()
+	service := h3.app.repl.service
+	service.check(service.journal.get(req.Source, req.Job))
+	retired := service.journal.get(req.Source, req.Job)
+	if retired.watching() || retired.Owner != release || retired.Status.State != rmNotWatched ||
+		retired.History[len(retired.History)-1].Kind != "stopped" {
+		t.Fatal("old service resumed after offline release", retired)
+	}
+	req.Expected, req.Enable = release.ID, true
+	if rebuilt, err := rmPrepareChange(rmServiceRecord{}, req, a.Jobs()[0], nil, time.Now()); err != nil || rebuilt.Owner.Generation != 6 {
+		t.Fatal("unable to enroll a replacement service after release", err, rebuilt)
+	}
 	if len(platform.stopped) != 0 || platform.shutdown != 0 || a.Jobs()[0].Status.Rounds != 0 {
 		t.Fatal("monitor changed the workload")
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "Replication", "service-monitors.json"))
 	if err != nil || bytes.Contains(raw, []byte(key)) || bytes.Contains(raw, []byte(id.Code)) || bytes.Contains(raw, []byte("APP01-disk")) {
 		t.Fatal("monitor file included private data", err)
+	}
+}
+
+func TestFailoverStopsWhenSourceReturnsBeforeNextBeat(t *testing.T) {
+	now := time.Now().UTC()
+	job, req, _ := rmFixture(now)
+	s := rmDefaults(req.Agent, req.Job)
+	row := replAgentRow{ID: req.Agent, Thumbprint: req.Source, Live: replAgentLive{Observed: now.Add(-time.Hour)}}
+	st := rmStatus{State: rmDown, LastCheck: now.Add(-2 * time.Second)}
+	app := &application{}
+	if hold := app.rmConfirmHold(row, job, st, s, now); hold != "" {
+		t.Fatal(hold)
+	}
+	if ok, _ := rmCanFailNow(st, s, job, rmKindHyperV, ""); !ok {
+		t.Fatal("a confirmed manual recovery should still be possible")
+	}
+	row.Live.Reachable = true
+	if hold := app.rmConfirmHold(row, job, st, s, now); hold == "" {
+		t.Fatal("kept the button active on a reachable source")
+	}
+	row.Live.Observed, row.Live.Reachable = now.Add(-time.Second), false
+	if hold := app.rmConfirmHold(row, job, st, s, now); hold == "" {
+		t.Fatal("lost a short reconnection between checks")
+	}
+	row.Live.Observed = now.Add(-time.Hour)
+	if hold := app.rmConfirmHold(row, job, st, s, now.Add(10*time.Minute)); hold == "" {
+		t.Fatal("accepted a stale check")
+	}
+	job.FailedOverAt = now
+	if ok, _ := rmCanFailNow(st, s, job, rmKindHyperV, ""); ok {
+		t.Fatal("accepted another activation after the console recorded a takeover")
 	}
 }
 
@@ -191,7 +282,7 @@ func TestBackgroundMonitorNoConsoleAutoAndStaleOwner(t *testing.T) {
 	row := replAgentRow{ID: "other", Thumbprint: c.Source}
 	trow := replTargetRow{Thumbprint: c.Target, Live: replTargetLive{Checked: now, Reachable: false, Info: &replTargetInfo{MonitorVersion: rmProtocol, Monitors: []rmServiceRecord{r}}}}
 	b := rmBackgroundFor(row, v, trow, true, now)
-	if !b.Owned || b.Available || !b.blocksLocal(rmDefaults(row.ID, c.Job)) {
+	if !b.Owned || b.Available || b.SourceStop || !b.blocksLocal(rmDefaults(row.ID, c.Job)) {
 		t.Fatal("lost service re-enabled local monitoring", b)
 	}
 	app := &application{}
