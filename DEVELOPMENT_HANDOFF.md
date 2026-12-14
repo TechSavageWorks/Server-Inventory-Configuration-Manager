@@ -16,6 +16,14 @@ On `fix/replication-disk-file-visibility` from `release/next` at `526856dc` (3.5
 
 The files-only check reproduced the issue before the fix. Eight focused `scripts/test_workspace.cjs` checks passed with synthetic data in Chromium 156 on Linux, along with `node scripts/test_replication_details.cjs` and `node scripts/test_replication_preflight.cjs`. The 3.5.98 candidate includes this editor fix. Check Windows CI and the Edge editor cases before advancing `release/VERSION` in a separate publication change.
 
+## Application recovery tests for saved Windows file jobs
+
+In **Replicate servers**, select a saved file job and open **Application recovery tests** in its actions. Only **Record starting state** and the final check read the paired servers. These actions run in the signed-in administrator console. The separate Native replication workflow controls setup and return. A failed check leaves the test open. **End incomplete** keeps an incomplete record even if the pair is unavailable.
+
+- `src/app/recovery_trial*.go` binds the job, both server identities, versions, drive map and native reservation. A preview compares the owner’s entries. Final save checks the same inputs, rereads the provider and requires the original roles. Storage return needs clear mounts and a new full comparison. Tests never approve a cutover.
+- The console stores references, findings and a comparison fingerprint in `Replication/RecoveryTrials` under its data folder. Keep original reports separately. The latest 20 results appear in the dialog. All results appear in the technical closeout. The client copy includes only counts.
+- Run `go test ./src/app -run 'Test(RecoveryTrial|NativePairedMigration|Closeout)' -count=1`, `scripts/Test-NativeReplication.ps1` and the **Application recovery tests** and **Native replication reviews** cases in `scripts/test_workspace.cjs`. Local tests use loopback services, synthetic inventories, provider fixtures and generated owner evidence. Follow the [field procedure](docs/VALIDATION.md#recording-an-application-recovery-test) before qualifying real providers. Driver work stays in the isolated #909 branch.
+
 ## Recovery age and Target Service alerts · [#1002](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1002)
 
 **Scope.** The owner approved the first two phases and chose operator confirmation for existing automatic failover preferences. The saved preference survives. No unattended takeover, release preparation, service installation or changes to the continuous replication driver belong to this work.

@@ -11400,6 +11400,79 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Application recovery tests retain an open report across retries and require review to save',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Accounts migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'paused',native:{method:'sql'},rounds:2,disks:[]}};
+  const plan={agent:'ag1',job:'jobA',paused:true,source:'OAK',pairs:[{letter:'D',dest:'X:\\'}],native:{plan:job.status.native}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:plan}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:1,cutOver:0,alerts:0}});
+  f.volsync.plan=plan;
+  const history={agent:'ag1',job:'jobA',sequence:0,results:[]};
+  const fields=[
+   ['Owner’s report','owner','Application or storage owner','text'],['Owner’s report','reference','Report or ticket ID','text'],
+   ['Owner’s report','pair','The report names both servers and covers this isolated test.','confirm'],
+   ['On the destination','awayHost','Active server','host'],['On the destination','awayExpected','Cumulative client commit IDs','ids'],
+   ['On the destination','awayActual','IDs read from the active database','ids'],['On the destination','queue','Send queue in bytes','count'],
+   ['On the destination','redo','Redo queue in bytes','count']
+  ].map(([group,key,label,kind])=>({group,key,label,kind}));
+  let offline=true,other=0;
+  await p.route('**/api/repl/native',async r=>{other++;await r.fulfill({status:409,json:{error:'Unexpected native action'}});});
+  await p.route('**/api/repl/recovery-trial',async r=>{
+    const q=r.request().postDataJSON();calls.push(q);
+    assert.deepEqual([q.agent,q.job,q.target,q.sequence],['ag1','jobA','tg1',q.action==='history'?0:history.sequence]);
+    let preview;
+    if(q.action==='begin'){
+      assert.equal(q.method,'sql');history.sequence++;
+      history.pending={id:'test-'+history.sequence,method:q.method,sourceName:source,targetName:target,version:'3.5.99',started:'2026-12-12T11:00:00Z',opening:'SQL Server confirmed the original roles, synchronization and empty send and redo queues.'};
+    }
+    if(q.action==='preview'||q.action==='finish'||q.action==='end'){
+      assert.equal(q.id,history.pending.id);
+      const ok=q.values.awayActual==='TX1 TX2 TX3';
+      const result={run:history.pending,owner:q.values.owner,reference:q.values.reference,outcome:ok?'matched':'review',digest:ok?'reviewed-2':'reviewed-1',
+        checks:[{label:'Active server',ok:true,detail:'Expected '+target},{label:'Committed IDs',ok,detail:ok?'3 expected and 3 observed':'1 missing and 0 unexpected'}]};
+      if(q.action==='preview'){preview=result;}
+      else{
+        if(q.action==='finish'){
+          assert.equal(q.digest,'reviewed-2');assert.equal(q.values.pair,'yes');assert.equal(q.values.queue,'0');
+          if(offline){offline=false;await r.fulfill({status:409,json:{ok:false,error:'The original destination is unavailable.'}});return;}
+        }else{result.outcome='incomplete';assert.deepEqual(Object.keys(q.values).sort(),['owner','reference']);}
+        history.results.push({...result,finished:'2026-12-12T12:00:00Z',closing:'Historical result.'});
+        delete history.pending;history.sequence++;
+      }
+    }
+    await r.fulfill({json:{ok:true,history,fields:history.pending?fields:[],preview}});
+  });
+  const $=id=>p.locator('#'+id),click=id=>$(id).click(),wait=id=>$(id).waitFor({state:'visible',timeout:6000});
+  const snap=async name=>{if(process.env.SIMM_TRIAL_PREVIEW){await $('trialDialog').screenshot({path:out+'/trial-'+name+'.png'});}};
+  const fit=async()=>{assert(await $('trialDialog').evaluate(d=>[d,...d.querySelectorAll('#trialBody,#trialActions,.trial-grid,.trial-route,button')].every(n=>n.scrollWidth<=n.clientWidth+2)&&d.getBoundingClientRect().bottom<=innerHeight+1));};
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpTrialOpen');await wait('trialMethod');
+  assert.equal(await $('trialMethod').inputValue(),'sql');assert.deepEqual(calls.map(q=>q.action),['history']);
+  await snap('start');await click('trialBegin');await wait('trial_owner');await click('trialNext');
+  assert.match(await $('trialMessage').textContent(),/Enter the owner/);
+  await $('trial_owner').fill('M. Rivera');await $('trial_reference').fill('LAB-41');await $('trial_pair').check();
+  await snap('owner');await click('trialNext');await $('trial_awayHost').selectOption(target);
+  await $('trial_awayExpected').fill('TX1 TX2 TX3');await $('trial_awayActual').fill('TX1 TX3');
+  await $('trial_queue').fill('0');await $('trial_redo').fill('0');await snap('destination');
+  for(const [width,height] of [[390,844],[800,600],[1280,800]]){
+    await p.setViewportSize({width,height});await fit();if(width===390){await snap('phone');}
+  }
+  await click('trialNext');await wait('trialEdit');assert.match(await $('trialBody').textContent(),/1 missing/);
+  await snap('review');await click('trialEdit');assert.equal(await $('trial_reference').inputValue(),'LAB-41');
+  await click('trialNext');await $('trial_awayActual').fill('TX1 TX2 TX3');await click('trialNext');await wait('trialFinish');
+  await click('trialFinish');await p.waitForSelector('#trialMessage.error');assert(await $('trialFinish').isEnabled());
+  await click('trialFinish');await wait('trialMethod');await p.locator('.trial-record summary').click();
+  await fit();await snap('result');assert.match(await $('trialBody').textContent(),/Report matched/);
+  await click('trialClose');await viaTask(f,'#rpTrialOpen');await wait('trialMethod');await click('trialBegin');await wait('trial_owner');
+  await $('trial_owner').fill('M. Rivera');await $('trial_reference').fill('LAB-42');
+  await p.keyboard.press('Escape');await wait('cfmDialogCancel');await click('cfmDialogCancel');assert(await $('trial_owner').isVisible());
+  await click('trialEnd');await wait('cfmDialogGo');await click('cfmDialogGo');await wait('trialMethod');
+  assert.match(await $('trialBody').textContent(),/Incomplete/);await click('trialClose');
+  assert.equal(other,0);assert.deepEqual(calls.map(q=>q.action),['history','begin','preview','preview','finish','finish','history','begin','end']);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
