@@ -23,13 +23,14 @@ func (in *ntfsInput) interruption(t *testing.T, v *volume, path string, committe
 	}
 	read := inputFiles(t, filepath.Dir(path))
 	database, journal := read("live.db", LedgerSize), read("live.db-journal", 128<<10)
-	if len(database) != LedgerSize || fixtureOffset(t, v.h, path, len(database)) != in.Offset {
+	layout := in.pointSeed().extentMap
+	if len(database) != LedgerSize || fixtureExtent(t, v.h, path, len(database), LedgerSize) != layout {
 		t.Fatal("database moved during interruption")
 	}
 	offset := fixtureExtent(t, v.h, path+"-journal", len(journal), 4096)
 	w := &LedgerCrash{Database: sha256.Sum256(database), Committed: committed,
-		Journal: LedgerSidecar{Offset: offset, Size: len(journal), Digest: sha256.Sum256(journal)}}
-	if w.Database == w.Committed || !w.Journal.validExtent(in.Offset, 4096) || !w.Matches(database, journal) {
+		Journal: LedgerSidecar{extentMap: offset, Size: len(journal), Digest: sha256.Sum256(journal)}}
+	if w.Database == w.Committed || !w.Journal.validExtent(layout, 4096) || !w.Matches(database, journal) {
 		t.Fatalf("missing dirty pages or active journal after exit, journal length %d, database changed %t", len(journal), w.Database != w.Committed)
 	}
 	// Push out any pending filesystem cache writes. The new handles
@@ -55,7 +56,7 @@ func (in *ntfsInput) interruption(t *testing.T, v *volume, path string, committe
 		time.Sleep(5 * time.Millisecond)
 	}
 	if !w.Matches(read("live.db", LedgerSize), read("live.db-journal", 128<<10)) ||
-		fixtureExtent(t, v.h, path+"-journal", len(journal), 4096) != offset || fixtureOffset(t, v.h, path, len(database)) != in.Offset {
+		fixtureExtent(t, v.h, path+"-journal", len(journal), 4096) != offset || fixtureExtent(t, v.h, path, len(database), LedgerSize) != layout {
 		t.Fatal("interrupted files changed before SQL restart")
 	}
 	w.Cursor, w.Chain = in.Tip.Cursor, in.Tip.Digest

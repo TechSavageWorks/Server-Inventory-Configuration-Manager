@@ -37,7 +37,7 @@ func (in *ntfsInput) patch(r reply, seq, base, tail uint64, mode uint32) ([]byte
 }
 
 func (in *ntfsInput) pointSeed() PointSeed {
-	return PointSeed{Stream: in.Tip.Stream, Before: in.Before, Offset: in.Offset}
+	return PointSeed{Stream: in.Tip.Stream, Before: in.Before, extentMap: extentMap{Offset: in.Offset, Continuation: in.continuation}}
 }
 
 func writePoint(t *testing.T, dir, name string, value any) []byte {
@@ -115,7 +115,9 @@ func (in *ntfsInput) pointEnd(t *testing.T, v *volume) reply {
 func checkPointTrace(t *testing.T, in *ntfsInput, image []byte, end reply, states [][]byte) PointSeal {
 	t.Helper()
 	tip := in.Tip.Stream.Boundary()
-	file := image[in.Offset : in.Offset+in.pointSeed().size()]
+	seed := in.pointSeed()
+	view, err := seed.view(seed.size())
+	fail(t, err)
 	var flushes, uncertain uint32
 	seen := make(map[int]bool)
 	for i, r := range in.trace {
@@ -135,6 +137,7 @@ func checkPointTrace(t *testing.T, in *ntfsInput, image []byte, end reply, state
 				}
 				continue
 			}
+			file := view.image(image)
 			for n, want := range states {
 				if bytes.Equal(file, want) {
 					seen[n] = true
@@ -148,6 +151,7 @@ func checkPointTrace(t *testing.T, in *ntfsInput, image []byte, end reply, state
 	if uncertain != end.detail || uncertain >= flushes || tip != in.Tip || tip.Cursor != end.tail {
 		t.Fatalf("wrong trace %d uncertain of %d, end %s", uncertain, flushes, end)
 	}
+	file := view.image(image)
 	if len(states) > 0 && !bytes.Equal(file, states[len(states)-1]) {
 		t.Fatal("last writer state missing")
 	}

@@ -141,7 +141,7 @@ func (in *ntfsInput) connectPoint(t *testing.T, ctx context.Context) *pointLink 
 // A successful prefix need not include an application write. Require
 // confirmation of bytes in the actual fixture extent before writer exit.
 // Inspect only the synchronized queue, never the reader's mutable trace.
-func (l *pointLink) whileWriting(ctx context.Context, q *cr.BufferedSource, offset, length int, done <-chan struct{}, gap bool) error {
+func (l *pointLink) whileWriting(ctx context.Context, q *cr.BufferedSource, view fileView, done <-chan struct{}, gap bool) error {
 	start := time.Now()
 	stop := errors.New("writer finished")
 	file := l.fileFrames
@@ -204,7 +204,7 @@ func (l *pointLink) whileWriting(ctx context.Context, q *cr.BufferedSource, offs
 			}
 			for _, r := range records {
 				at := int(binary.BigEndian.Uint32(r.Payload))
-				if at < offset+length && at+len(r.Payload)-4 > offset {
+				if view.overlaps(at, len(r.Payload)-4) {
 					file++
 				}
 			}
@@ -235,7 +235,9 @@ func (in *ntfsInput) concurrentPoint(t *testing.T, ctx context.Context, v *volum
 	t.Helper()
 	c, cancel := context.WithCancel(ctx)
 	worker := make(chan error, 1)
-	go func() { worker <- l.whileWriting(c, in.q, in.Offset, length, done, gap); close(worker) }()
+	view, err := in.pointSeed().view(length)
+	fail(t, err)
+	go func() { worker <- l.whileWriting(c, in.q, view, done, gap); close(worker) }()
 	defer func() { cancel(); <-worker }()
 	if !gap {
 		in.live(t, v, done)

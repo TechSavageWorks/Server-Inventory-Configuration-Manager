@@ -38,6 +38,7 @@ type ntfsInput struct {
 	dir string
 	q   *cr.BufferedSource
 	NTFSSeal
+	continuation           string
 	trace                  []reply
 	commits, largest, peak uint64
 }

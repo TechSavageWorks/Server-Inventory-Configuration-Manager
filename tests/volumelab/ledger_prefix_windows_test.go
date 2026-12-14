@@ -216,7 +216,12 @@ func TestInterruptedPrefix(t *testing.T) {
 		copy(image[at:], data)
 	}
 	j := w.Journal
-	db, journal := image[seed.Offset:seed.Offset+LedgerSize], image[j.Offset:j.Offset+j.Size]
+	dv, err := seed.view(LedgerSize)
+	fail(t, err)
+	jv, err := j.view(j.Size)
+	fail(t, err)
+	db, journal := dv.image(image), jv.image(image)
+	t.Logf("interrupted ledger pages %v, rollback pages %v", dv.starts, jv.starts)
 	if !w.Matches(db, journal) {
 		t.Fatal("early receiver lacks the interrupted database or its hot journal")
 	}

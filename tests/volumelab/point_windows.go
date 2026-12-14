@@ -16,7 +16,7 @@ import (
 type PointSeed struct {
 	Stream cr.Stream
 	Before [32]byte
-	Offset int
+	extentMap
 }
 
 // PointSeal is local evidence for one candidate. It is never passed to
@@ -93,10 +93,11 @@ func (p PointSeed) size() int {
 
 func (p PointSeed) check(epoch string) error {
 	b, err := hex.DecodeString(epoch)
+	_, mapErr := p.view(p.size())
 	if err != nil || len(b) != 16 || hex.EncodeToString(b) != epoch || p.Stream.Epoch != epoch ||
 		p.Stream.Job != "volume-lab" || (p.Stream.Volume != "ntfs-points" && !p.ledger()) ||
 		p.Stream.Seed.Cursor != 0 || p.Stream.Seed.Bytes != scratchBytes+8 || p.Stream.Seed.Digest == ([32]byte{}) ||
-		p.Before == ([32]byte{}) || p.Offset < 4096 || p.Offset%4096 != 0 || p.Offset > scratchBytes-p.size() {
+		p.Before == ([32]byte{}) || mapErr != nil || (!p.ledger() && p.Continuation != "") {
 		return cr.ErrReconcile
 	}
 	return nil
@@ -126,7 +127,7 @@ func DecodePointSeal(epoch string, raw []byte) (PointSeal, error) {
 			if s.Journal != nil || s.Trim == nil || !s.Trim.valid(s.Tip.Cursor) {
 				return PointSeal{}, cr.ErrReconcile
 			}
-		} else if s.Trim != nil || s.Journal == nil || !s.Journal.valid(s.Seed.Offset) {
+		} else if s.Trim != nil || s.Journal == nil || !s.Journal.valid(s.Seed.extentMap) {
 			return PointSeal{}, cr.ErrReconcile
 		}
 		log, err := hex.DecodeString(s.LedgerLog)

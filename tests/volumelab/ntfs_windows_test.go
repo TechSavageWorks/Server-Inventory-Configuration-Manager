@@ -34,10 +34,14 @@ func fileOffset(t *testing.T, h windows.Handle, path string) int {
 
 func fixtureOffset(t *testing.T, h windows.Handle, path string, size int) int {
 	t.Helper()
-	return fixtureExtent(t, h, path, size, LedgerSize)
+	layout := fixtureExtent(t, h, path, size, LedgerSize)
+	if layout.Continuation != "" {
+		t.Fatal("expected a contiguous non-ledger fixture")
+	}
+	return layout.Offset
 }
 
-func fixtureExtent(t *testing.T, h windows.Handle, path string, size, minimum int) int {
+func fixtureExtent(t *testing.T, h windows.Handle, path string, size, minimum int) extentMap {
 	t.Helper()
 	if minimum < 4096 || size < minimum || size > fileSize {
 		t.Fatal("unexpected fixture size")
@@ -57,16 +61,23 @@ func fixtureExtent(t *testing.T, h windows.Handle, path string, size, minimum in
 	f, err := os.Open(path)
 	fail(t, err)
 	defer f.Close()
+	meta, err := f.Stat()
+	fail(t, err)
+	if !meta.Mode().IsRegular() || meta.Size() != int64(size) {
+		t.Fatal("fixture type or length changed")
+	}
 	var start [8]byte
-	var runs [512]byte
+	var runs [16 + 16*(fileSize/fixtureCluster)]byte
 	n, err = ctl(windows.Handle(f.Fd()), retrievalPointers, start[:], runs[:])
 	fail(t, err)
-	clusters := uint64((size + 4095) / 4096)
-	if n < 32 || le.Uint32(runs[:]) != 1 || le.Uint64(runs[8:]) != 0 ||
-		le.Uint64(runs[16:]) != clusters || le.Uint64(runs[24:]) > uint64((scratchBytes-size)/4096) {
-		t.Fatal("expected a single allocated fixture extent")
+	if n > uint32(len(runs)) {
+		t.Fatal("oversized retrieval response")
 	}
-	return int(le.Uint64(runs[24:]) * 4096)
+	layout, err := decodeExtents(runs[:n], size)
+	if err != nil {
+		t.Fatalf("invalid NTFS extents for %d bytes, returned %d bytes, %d runs: %v", size, n, le.Uint32(runs[:]), err)
+	}
+	return layout
 }
 
 func lockNTFS(t *testing.T, h windows.Handle) {
@@ -344,6 +355,7 @@ type ntfsBaseline struct {
 	at     int
 	data   []byte
 	digest [32]byte
+	layout extentMap
 }
 
 func prepareNTFS(t *testing.T, id string) (*volume, ntfsBaseline) {
@@ -368,12 +380,28 @@ func prepareNTFSMode(t *testing.T, id string, action uint32) (*volume, ntfsBasel
 
 func monitoredFixture(t *testing.T, v *volume, path string, initial []byte, action uint32) (*volume, ntfsBaseline) {
 	t.Helper()
-	at := fixtureOffset(t, v.h, path, len(initial))
+	locations := func() extentMap { return fixtureExtent(t, v.h, path, len(initial), LedgerSize) }
+	layout := locations()
+	if len(initial) == LedgerSize {
+		switch os.Getenv("SIMM_LEDGER_LAYOUT") {
+		case "":
+		case "split":
+			if layout.Continuation == "" {
+				t.Fatal("requested split ledger is contiguous, capture not started")
+			}
+		default:
+			t.Fatal("unknown ledger layout")
+		}
+	}
+	if len(initial) != LedgerSize && layout.Continuation != "" {
+		t.Fatal("split non-ledger fixture")
+	}
+	view, err := layout.view(len(initial))
+	fail(t, err)
 	baseline := make([]byte, scratchBytes)
 	lockNTFS(t, v.h)
 	preflight := scanNTFS(t, v.h, baseline, false)
-	file := baseline[at : at+len(initial)]
-	if !bytes.Equal(file, initial) {
+	if !bytes.Equal(view.image(baseline), initial) {
 		t.Fatal("file and locked baseline disagree")
 	}
 	// Reopening NTFS can issue private controls and change metadata.
@@ -382,7 +410,7 @@ func monitoredFixture(t *testing.T, v *volume, path string, initial []byte, acti
 	unlockNTFS(t, v.h)
 	v.close()
 	v = openSource(t)
-	if fixtureOffset(t, v.h, path, len(initial)) != at {
+	if locations() != layout {
 		t.Fatal("fixture moved during remount")
 	}
 	// Direct reads can flush metadata dirtied by mounting. These bounded
@@ -418,7 +446,7 @@ func monitoredFixture(t *testing.T, v *volume, path string, initial []byte, acti
 	waitDisarmed(t, v)
 	v.do(t, action, 0)
 	seed := scanNTFS(t, v.h, baseline, false)
-	if !bytes.Equal(file, initial) || scanNTFS(t, v.h, baseline, true) != seed {
+	if !bytes.Equal(view.image(baseline), initial) || scanNTFS(t, v.h, baseline, true) != seed {
 		t.Fatal("mounted seed did not repeat")
 	}
 	observed := v.require(t, active)
@@ -440,7 +468,7 @@ func monitoredFixture(t *testing.T, v *volume, path string, initial []byte, acti
 		v.reject(t, encode(v.key, beginTrim, 0), replyBytes)
 	}
 	t.Logf("discarded preflight %x, repeated mounted seed %x, no writes, %d initial flushes retained", preflight, seed, observed.tail)
-	return v, ntfsBaseline{path, at, baseline, seed}
+	return v, ntfsBaseline{path, layout.Offset, baseline, seed, layout}
 }
 
 func runNTFS(t *testing.T, archive bool, action uint32) {

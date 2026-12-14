@@ -26,13 +26,15 @@ func (in *ntfsInput) finishTrim(t *testing.T, v *volume, end reply, image []byte
 		t.Fatal("out-of-range trim proof")
 	}
 	var positions []int
+	view, err := s.Seed.view(LedgerSize)
+	fail(t, err)
 	h := sha256.New()
 	for page := 0; page < len(m)*8; page++ {
 		if !pageChanged(m, page) {
 			continue
 		}
 		at := page * pageBytes
-		if at >= in.Offset && at < in.Offset+LedgerSize {
+		if view.overlaps(at, pageBytes) {
 			t.Fatal("trim intersects live ledger")
 		}
 		positions = append(positions, at)
@@ -88,6 +90,10 @@ func checkTrimFrames(s PointSeal, records []cr.Record) error {
 	if p == nil || !p.valid(s.Tip.Cursor) || uint64(len(records)) != s.Tip.Cursor || !s.Seed.deleted() {
 		return cr.ErrReconcile
 	}
+	view, err := s.Seed.view(LedgerSize)
+	if err != nil {
+		return cr.ErrReconcile
+	}
 	m := make([]byte, 16+mapBytes)
 	le.PutUint64(m, p.After)
 	le.PutUint32(m[8:], p.Requests)
@@ -106,7 +112,7 @@ func checkTrimFrames(s PointSeal, records []cr.Record) error {
 			break
 		}
 		if len(r.Payload) != 4+pageBytes || at%pageBytes != 0 || at <= prev || at > scratchBytes-pageBytes ||
-			(at >= s.Seed.Offset && at < s.Seed.Offset+LedgerSize) {
+			view.overlaps(at, pageBytes) {
 			return cr.ErrReconcile
 		}
 		page := at / pageBytes

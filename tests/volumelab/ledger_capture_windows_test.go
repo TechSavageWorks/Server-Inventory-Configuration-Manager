@@ -106,6 +106,10 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 	}
 	v, b := monitoredFixture(t, v, path, seed, action)
 	in := beginNTFS(t, epoch, mode, b.at, b.data, b.digest)
+	in.continuation = b.layout.Continuation
+	view, err := b.layout.view(LedgerSize)
+	fail(t, err)
+	t.Logf("ledger pages in file order (byte offsets) %v", view.starts)
 	link := in.connectPoint(t, ctx)
 	start := time.Now()
 	stream := func(done <-chan struct{}) { in.concurrentPoint(t, ctx, v, link, done, false, LedgerSize) }
@@ -136,12 +140,12 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 		if !ColdLedgerJournal(journal) {
 			t.Fatal("expected a complete invalidated persistent rollback journal")
 		}
-		rollback = LedgerSidecar{Offset: fixtureOffset(t, v.h, path+"-journal", len(journal)), Size: len(journal), Digest: sha256.Sum256(journal)}
-		if !rollback.valid(b.at) {
+		rollback = LedgerSidecar{extentMap: fixtureExtent(t, v.h, path+"-journal", len(journal), LedgerSize), Size: len(journal), Digest: sha256.Sum256(journal)}
+		if !rollback.valid(b.layout) {
 			t.Fatal("wrong rollback extent")
 		}
 	}
-	if len(current) != LedgerSize || events[0] != first[0] || sha256.Sum256(current) != events[len(events)-1].Digest || fixtureOffset(t, v.h, path, LedgerSize) != b.at {
+	if len(current) != LedgerSize || events[0] != first[0] || sha256.Sum256(current) != events[len(events)-1].Digest || fixtureExtent(t, v.h, path, LedgerSize, LedgerSize) != b.layout {
 		t.Fatal("ledger extent or committed image changed")
 	}
 	lockForPoint(t, v)
@@ -151,7 +155,9 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 	if remove {
 		in.finishTrim(t, v, end, b.data, &result)
 	} else {
-		if !bytes.Equal(b.data[rollback.Offset:rollback.Offset+rollback.Size], journal) {
+		mapping, err := rollback.view(rollback.Size)
+		fail(t, err)
+		if !bytes.Equal(mapping.image(b.data), journal) {
 			t.Fatal("rollback bytes differ from locked image")
 		}
 		result.Journal = &rollback
@@ -236,8 +242,10 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 	if !bytes.Equal(h.Sum(nil), s.Tip.Stream.Seed.Digest[:]) {
 		t.Fatal("ledger seed not bound to journal")
 	}
-	file := image[s.Seed.Offset : s.Seed.Offset+LedgerSize]
-	if order[sha256.Sum256(file)] != LedgerFirst {
+	view, err := s.Seed.view(LedgerSize)
+	fail(t, err)
+	t.Logf("receiver ledger pages in file order (byte offsets) %v", view.starts)
+	if order[sha256.Sum256(view.image(image))] != LedgerFirst {
 		t.Fatal("wrong seed transaction")
 	}
 	var matched int
@@ -251,8 +259,10 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 		}
 		if w := s.Crash; w != nil && r.Sequence == w.Cursor {
 			j := w.Journal
-			hot = bytes.Clone(file)
-			rollback = bytes.Clone(image[j.Offset : j.Offset+j.Size])
+			hot = view.image(image)
+			mapping, err := j.view(j.Size)
+			fail(t, err)
+			rollback = mapping.image(image)
 			if r.Digest != w.Chain || order[w.Committed] != LedgerInterrupted || order[w.Database] != 0 || !w.Matches(hot, rollback) {
 				t.Fatal("uncommitted database or rollback journal differs at interruption")
 			}
@@ -263,7 +273,7 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 		if (s.Trim != nil && r.Sequence > s.Trim.DriverTail) || binary.BigEndian.Uint64(data)&untrustedFlush != 0 {
 			continue
 		}
-		n := order[sha256.Sum256(file)]
+		n := order[sha256.Sum256(view.image(image))]
 		if n == 0 {
 			continue
 		}
@@ -275,6 +285,7 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 			last = n
 		}
 	}
+	file := view.image(image)
 	if last != LedgerBoundary || sha256.Sum256(file) != s.File || sha256.Sum256(image) != s.After {
 		t.Fatal("ledger transaction or full image mismatch")
 	}
@@ -293,8 +304,7 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 	h.Reset()
 	size, err := io.Copy(h, check)
 	fail(t, err)
-	recovered := make([]byte, LedgerSize)
-	_, err = check.ReadAt(recovered, int64(s.Seed.Offset))
+	recovered, err := view.read(check)
 	fail(t, err)
 	if size != scratchBytes || !bytes.Equal(h.Sum(nil), s.After[:]) || !bytes.Equal(recovered, file) {
 		t.Fatal("reopened ledger replica changed")
@@ -319,8 +329,9 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 		t.Logf("verified %d locked pages after driver tail %d, no rollback journal", s.Trim.Pages, s.Trim.DriverTail)
 	} else {
 		j := s.Journal
-		rollback := make([]byte, j.Size)
-		_, err = check.ReadAt(rollback, int64(j.Offset))
+		mapping, err := j.view(j.Size)
+		fail(t, err)
+		rollback, err := mapping.read(check)
 		fail(t, err)
 		if !ColdLedgerJournal(rollback) || sha256.Sum256(rollback) != j.Digest {
 			t.Fatal("incorrect or active SQLite rollback journal")

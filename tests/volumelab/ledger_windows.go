@@ -93,18 +93,27 @@ func ColdLedgerJournal(b []byte) bool {
 }
 
 type LedgerSidecar struct {
-	Offset int
+	extentMap
 	Size   int
 	Digest [32]byte
 }
 
-func (j LedgerSidecar) valid(db int) bool {
+func (j LedgerSidecar) valid(db extentMap) bool {
 	return j.validExtent(db, LedgerSize)
 }
 
-func (j LedgerSidecar) validExtent(db, minimum int) bool {
-	return j.Offset >= 4096 && j.Offset%4096 == 0 && j.Size >= minimum && j.Size <= 128<<10 &&
-		j.Offset <= scratchBytes-j.Size && (j.Offset >= db+LedgerSize || db >= j.Offset+j.Size) && j.Digest != ([32]byte{})
+func (j LedgerSidecar) validExtent(db extentMap, minimum int) bool {
+	file, err := db.view(LedgerSize)
+	journal, e := j.view(j.Size)
+	if err != nil || e != nil || j.Size < minimum || j.Digest == ([32]byte{}) {
+		return false
+	}
+	for _, at := range journal.starts {
+		if file.overlaps(at, fixtureCluster) {
+			return false
+		}
+	}
+	return true
 }
 
 // A diagnostic cut inside the trial, never a proposed recovery point.
@@ -117,14 +126,14 @@ type LedgerCrash struct {
 }
 
 func (w LedgerCrash) valid(s PointSeal) bool {
-	return s.Trim != nil && w.Cursor < s.Trim.DriverTail && w.validAt(s.Seed.Offset) &&
+	return s.Trim != nil && w.Cursor < s.Trim.DriverTail && w.validAt(s.Seed.extentMap) &&
 		w.Database != s.File && w.Committed != s.File
 }
 
-func (w LedgerCrash) validAt(offset int) bool {
+func (w LedgerCrash) validAt(layout extentMap) bool {
 	return w.Cursor != 0 && w.Cursor < maxMixedRecords && w.Chain != ([32]byte{}) &&
 		w.Database != ([32]byte{}) && w.Committed != ([32]byte{}) && w.Database != w.Committed &&
-		w.Journal.validExtent(offset, 4096)
+		w.Journal.validExtent(layout, 4096)
 }
 
 // LedgerPrefix identifies only what can be inspected before restarting
@@ -137,7 +146,7 @@ type LedgerPrefix struct {
 func DecodeLedgerPrefix(epoch string, raw []byte) (LedgerPrefix, error) {
 	var p LedgerPrefix
 	if readPointBlob(raw, &p) != nil || p.Seed.check(epoch) != nil || p.Seed.Stream.Volume != "ntfs-hold" ||
-		!p.Crash.validAt(p.Seed.Offset) {
+		!p.Crash.validAt(p.Seed.extentMap) {
 		return LedgerPrefix{}, cr.ErrReconcile
 	}
 	return p, nil

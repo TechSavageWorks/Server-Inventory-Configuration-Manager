@@ -704,7 +704,8 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 }
 
 // The transaction log lives on the source's disposable OS child. The
-// observed volume gets only SQLite's own file and its normal journal.
+// observed volume gets only SQLite's own file and its normal journal
+// during capture. An optional allocation fixture is sealed in the seed.
 // Starting, writing and freezing are separate processes. No process on
 // a receiver can invoke the writer or choose a source disk.
 func volumeLedgerRoot(t *testing.T, epoch string) string {
@@ -848,6 +849,48 @@ func ledgerFreezePoint(t *testing.T, db trialLedger, epoch, dir, evidence, stage
 	t.Logf("writer reservation at %d held %s, SQLITE_BUSY verified, snapshot SHA256=%x", n, time.Since(start), sum)
 }
 
+// Interleave ordinary file allocations before the first snapshot. NTFS
+// chooses the location. Never specify a physical address or move a run.
+// Only the capture process can verify that this produced a split file.
+func splitVolumeLedger(t *testing.T, dir, epoch string) trialLedger {
+	t.Helper()
+	tmp := t.TempDir()
+	newTrialLedger(t, tmp, epoch)
+	seed := checkLedgerFile(t, filepath.Join(tmp, "live.db"), epoch, ledgerSeed)
+	create := func(name string) *os.File {
+		f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		trialOK(t, err)
+		t.Cleanup(func() { _ = f.Close() })
+		return f
+	}
+	write := func(f *os.File, part []byte) {
+		_, err := f.Write(part)
+		trialOK(t, err)
+		trialOK(t, f.Sync())
+	}
+	data := create("live.db")
+	gap := create("allocation.bin")
+	const page = 4096
+	for i := 0; i < len(seed); i += page {
+		if i > 0 {
+			write(gap, bytes.Repeat([]byte{byte(i / page)}, 8*page))
+		}
+		write(data, seed[i:i+page])
+	}
+	trialOK(t, data.Close())
+	trialOK(t, gap.Close())
+	path := filepath.Join(dir, "live.db")
+	if !bytes.Equal(checkLedgerFile(t, path, epoch, ledgerSeed), seed) {
+		t.Fatal("interleaved seed changed")
+	}
+	db, err := openTrialLedger(path, 2)
+	trialOK(t, err)
+	t.Cleanup(func() { trialOK(t, db.close()) })
+	trialOK(t, db.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL"))
+	trialOK(t, db.check(epoch, ledgerSeed))
+	return db
+}
+
 func TestVolumeLedgerWriter(t *testing.T) {
 	step := os.Getenv("SIMM_LEDGER_STEP")
 	if step == "" {
@@ -868,7 +911,15 @@ func TestVolumeLedgerWriter(t *testing.T) {
 	file := filepath.Join(dir, "live.db")
 	log := filepath.Join(evidence, "writer.log")
 	if step == "seed" {
-		db := newTrialLedger(t, dir, epoch)
+		create := newTrialLedger
+		switch os.Getenv("SIMM_LEDGER_LAYOUT") {
+		case "":
+		case "split":
+			create = splitVolumeLedger
+		default:
+			t.Fatal("unknown ledger layout")
+		}
+		db := create(t, dir, epoch)
 		ledgerAppend(t, log, epoch, ledgerSeed, checkLedgerFile(t, file, epoch, ledgerSeed))
 		ledgerFreezePoint(t, db, epoch, dir, evidence, step, ledgerSeed)
 		return

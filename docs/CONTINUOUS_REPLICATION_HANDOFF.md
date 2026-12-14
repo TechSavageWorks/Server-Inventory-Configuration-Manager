@@ -2,6 +2,25 @@
 
 ## Volume capture lab
 
+After [f3b2e6f](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f3b2e6fd196c2f215c4920e7cf60cb12b114d104), the [SQLite mapping tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#fragmented-sqlite-files) cover databases and journals split across NTFS allocation runs. This checkpoint shares a branch push and CI with the preceding volume-type change.
+
+### Recovery with fragmented SQLite files
+
+The [file mapping procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#fragmented-sqlite-files) bounds each SQLite database or journal to 32 allocated 4 KiB clusters. Reconstruct in virtual cluster order, including the partial last journal page. The receiver checks exact coverage, canonical encodings and overlap on every page. It protects every live database page from a TRIM reread. Original contiguous descriptors stay unchanged. Mixed binary fixtures still require a single extent.
+
+On build 023 the two stopped 12 KiB seeds were readable from the locked partition at physical byte positions in logical file order of 10174464, 10063872, 10067968 and 10035200, 10039296, 10096640 respectively. Each assembled database matched its independent frozen SHA256 and reopened layout. A single contiguous read failed both comparisons. The first diagnostic had to reopen the volume handle before asking NTFS for the post-lock mapping. Neither epoch was armed or retried. The receiver rejected malformed retrieval data and persisted maps, short reads, overlaps and TRIM on later pages, and accepted valid nonmonotonic runs and a partially filled final page.
+
+| Fresh ledger | Physical byte positions in file order | Early recovery at 48 | Live images | Uncertain / flushes | Final cursor | Age of 64 at receiver |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Contiguous control | 10072064, 10076160, 10080256 | 375 | 48/48 | 3/173 | 692 | 31.29 s |
+| Split PERSIST | 10084352, 10088448, 10121216 | No exit | 48/48 | 4/211 | 737 | 24.67 s |
+| Split with writer exit | 10113024, 10117120, 10125312 | 396 | 48/48 | 2/170 | 728 | 27.75 s |
+| Separate split with writer exit | 10141696, 10145792, 10932224 | 388 | 48/48 | 4/173 | 718 | 27.55 s |
+
+During the three writer exits the receiver independently reconstructed the interrupted files, rolled back transfer 49 to the exact balance and bytes at 48 and reported success before the writer restarted. The three locked checks reread 87, 88 and 80 distinct discarded pages respectively. The PERSIST receiver verified the fragmented 12,824-byte cold journal at byte positions 10092544, 10100736, 10104832 and 10108928. The final 536 bytes occupy a partial page. All four full partitions matched, SQLite accepted 1–64 and excluded the independent post-thaw transfer 65, and the reopened sender matched the receiver with no backlog. Disputed flushes remain excluded. A separate requested split yielded one contiguous run. It stopped before arming with the seed intact and does not count as a pass.
+
+The split attempts used ordinary allocations. They cannot force a particular NTFS layout. Fresh paired runs covered split databases. The reversed ordering also passed a locked seed read. A live split cold journal and synthetic split sidecars passed. The two 9,728-byte hot journals in the required split runs were contiguous. These observations do not establish all Windows layouts, application types or power-loss behavior. Next, bind the recovered pause receipt under the reopened target lock and measure provisional delivery during the final writer reservation.
+
 After [1b67a6f](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1b67a6f78004087e280a307286e2504a54957337), the [volume-type checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#basic-volume-query-during-capture) narrow the source failure on a read-only control. Only the disposable Windows source has the module. The application and the receiver remain driver-free. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49197899690) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49197899770) passed on 1b67a6f. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49197899690/job/151348268533) ran all 94 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
 
 ### Read-only volume-type query
