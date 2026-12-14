@@ -8,6 +8,8 @@ On the 3.5.97 baseline, local Go 1.20.14 Windows x64 cross-builds and vet succee
 
 The [first Windows run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205244284) verified the executable metadata. PowerShell split the Go test flag, so the native job stopped before the launch check. Quoted `'-test.v'` as in the SIMM test runner and brought in `fa786bd` (the same release tree).
 
+On [b2debb6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49206459621), Windows verified the Drive Extender identity, local-only routes and a renamed launch and clean close. The shared engine grew a disposable NTFS volume from 256 to 512 MiB and preserved its test file. Edge, Chromium and simulated recovery passed. The 3.5.98 marker and approved #1002 arrived on `release/next` during this run. Merged that branch through `6b3653e`, updated the 3.5.99 release notes and verified that the standalone page stayed byte-identical. Validate this combined tree for batch #1008. The release marker stays at 3.5.98 until the source passes on the batch. Verify both signed Windows downloads before refreshing the guide.
+
 ## Receiver disk file visibility
 
 On `fix/replication-disk-file-visibility` from `release/next` at `526856dc` (3.5.97), **Disk files on the receiver** and its help appear only when a checked disk targets a VHDX. The editor remembers the choice while switching destinations and omits `fixedDisks` from a save when the field is hidden. The method summary uses the same decision.
