@@ -109,6 +109,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 				groups.PromoteAgent(agent.ID, jobIDs)
 			}
 		}
+		a.decorateRecovery(in.Agents, nil, in.Now)
 		in.Monitors = a.rmViews(in.Agents)
 		in.Readiness = a.rdyForRows(in.Agents)
 	}

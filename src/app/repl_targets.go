@@ -42,6 +42,9 @@ type replTargetRecord struct {
 }
 
 type replTargetInfo struct {
+	MonitorVersion  int                `json:"monitorVersion,omitempty"`
+	Monitors        []rmServiceRecord  `json:"monitors,omitempty"`
+	MonitorProblem  string             `json:"monitorProblem,omitempty"`
 	OK              bool               `json:"ok"`
 	Computer        string             `json:"computer"`
 	OS              string             `json:"os,omitempty"`

@@ -9081,6 +9081,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
                 <div class="iv-card-head"><span class="iv-card-title">Status &amp; progress</span><span class="rp-chip" id="rpHeroState"></span></div>
                 <div class="iv-card-sub hidden" id="rpDetailsMessage"></div>
                 <div class="rp-tiles" id="rpHeroTiles"></div>
+                <p class="vm-note hidden" id="rpRecoverySummary"></p>
                 <div class="rp-hero-next hidden" id="rpDetailsAdvice" role="status"></div>
                 <p class="vm-note hidden" id="rpButtonsReason"></p>
               </div>
@@ -9097,7 +9098,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               </div>
               <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div><div class="vs-seed"><button type="button" class="secondary" id="rdyCloseout" title="Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage.">Write closeout reports</button></div></section>
             </div></div>
-            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
+            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button hidden" id="rpVerifyCopy" type="button" aria-haspopup="dialog">Verify copy…</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <div id="rpSeedBox"></div>
             <dl class="vm-kv hidden" id="rpDetailsFacts"></dl>
             <div class="hidden" id="ttSection">
@@ -9305,8 +9306,10 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
           </dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="rmForm" aria-labelledby="rmFormTitle">
             <div class="shortcuts-head"><h2 id="rmFormTitle">Failover monitoring</h2><button class="secondary-button" id="rmFormClose" type="button">Close</button></div><div class="about-body">
-            <p class="migrate-help">This computer checks the server on a steady beat while the application is open. When it stops answering for long enough, and this computer still reaches the rest of the network, the server counts as down.</p>
-            <label class="vm-field">When the server is down<select id="rmMode"><option value="off">Do nothing (not watched)</option><option value="alert">Alert me only</option><option value="oneclick">Alert me and offer Fail over now</option><option value="auto">Fail over by itself</option></select></label>
+            <p class="migrate-help">The console watches while it is open. The Target Service can keep checking after you sign out. A missed check does not prove the original server stopped accepting changes.</p>
+            <label class="vm-field">Monitoring<select id="rmMode"><option value="off">Off</option><option value="alert">Console · Alert only</option><option value="oneclick">Console · Alert and offer Fail over now</option><option value="auto" disabled>Automatic preference saved · Approval required</option><option value="service">Target Service · Background alerts only</option></select></label>
+            <p class="vm-note" id="rmOwnerHelp"></p>
+            <details class="hidden" id="rmHistory"><summary>Recent service alerts and changes</summary><ol id="rmHistoryList"></ol></details>
             <div class="set-grid set-grid-3">
               <label class="vm-field">Check every (seconds)<input id="rmBeat" type="text" inputmode="numeric" maxlength="3"></label>
               <label class="vm-field">Down after this many missed checks<input id="rmMissed" type="text" inputmode="numeric" maxlength="3"></label>
@@ -22647,7 +22650,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       else if(okAt){var ms=Date.parse(okAt);if(!isNaN(ms)&&ms<oldestMs){oldestMs=ms;out.oldestPass=okAt;}}
     });
     out.seeded=allClean&&out.issueCount===0;
-    if(isFinite(oldestMs)){out.oldestSec=Math.max(0,Math.round((Date.now()-oldestMs)/1000));}
+    if(isFinite(oldestMs)&&oldestMs<=Date.now()){out.oldestSec=Math.floor((Date.now()-oldestMs)/1000);}
     out.pct=out.used>0?Math.min(out.seeded?100:99,Math.floor(out.copied*100/out.used)):(out.seeded?100:0);
     if(st.state==='cut-over'||st.state==='cutting-over'||st.state==='paused'||st.state==='held'){out.state=st.state;}
     else if(out.issueCount>0){out.state='error';}
@@ -22670,6 +22673,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   function rpBehind(j){
     var st=j.status||{};
     if(st.state==='cut-over'||st.state==='paused'||st.state==='held'){return false;}
+    if(j.recovery){return j.recovery.ageSeconds<0||j.recovery.overdue||j.recovery.stale;}
     var fs=rpFilesSummary(j),limit=(Number(j.spec&&j.spec.rpoMinutes)||15)*60;
     if(fs){if(!fs.seeded){return true;}return fs.oldestSec>=0&&fs.oldestSec>limit;}
     var ds=rpHybridDriveSummary(j);
@@ -22708,6 +22712,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var hold=rpFileHold(j,fs||rpHybridDriveSummary(j));
     if(hold){return hold.label;}
     if(st.state==='error'){return 'Failed';}
+    if(j.recovery&&st.state==='idle'&&(j.recovery.stale||j.recovery.clockError)){return j.recovery.clockError?'Check clocks':'Last known';}
     if(fs&&st.state!=='cut-over'&&st.state!=='cutting-over'&&st.state!=='paused'&&st.state!=='held'){
       if(fs.state==='error'){return fs.failedCount>0?(fs.runningCount>0?'Failed \u00b7 copying':'Failed'):(fs.runningCount>0?'Files in use \u00b7 copying':'Files in use');}
       if(fs.state==='syncing'){return 'Copying';}
@@ -23088,7 +23093,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
           var stateCell=el('td','dp-state');var cell=el('div','dp-cell');cell.appendChild(rpJobTrack(j,stale));stateCell.appendChild(cell);tr.appendChild(stateCell);
           var advice=rpJobAdvice(a,j);if(advice){stateCell.title=advice;}
           tr.appendChild(rpProgressCell(j,true));
-          tr.appendChild(el('td','',fs?(fs.seeded&&fs.oldestPass?rpAge(fs.oldestSec)+' old':'None yet'):(st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpAge(j.rpoSeconds)+' old':'None yet')));
+          if(j.recovery){
+            var rec=j.recovery,ageCell=el('td','',rec.ageSeconds>=0?rpAge(rec.ageSeconds)+' old':'Unknown');
+            ageCell.title=rec.summary||'';
+            if(rec.stale||rec.clockError||rec.verifiedAgeSeconds>=0){ageCell.appendChild(el('div','dp-hint'+(rec.stale||rec.clockError?' warn':''),rec.clockError?'Check clocks':rec.stale?'Last known':(rec.verifiedCurrent?'Verified ':'Last verified ')+rpAge(rec.verifiedAgeSeconds)+' ago'));}
+            tr.appendChild(ageCell);
+          }else{
+            tr.appendChild(el('td','',fs?(fs.seeded&&fs.oldestPass&&fs.oldestSec>=0?rpAge(fs.oldestSec)+' old':'None yet'):(j.rpoSeconds>=0&&st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpAge(j.rpoSeconds)+' old':'None yet')));
+          }
           tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':st.state==='paused'?'On resume':fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':'When you choose')):(j.spec.cutoverAt?'Cutover '+rpWhen(j.spec.cutoverAt):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon'))))));
           var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
           if(rmv&&rmv.canFailNow&&rmv.status&&rmv.status.state==='down'){var fb=rpButton('Fail over now…','data-rm-fail',key,true);fb.classList.add('dp-fix');fb.setAttribute('aria-haspopup','dialog');oc.appendChild(fb);}
@@ -24416,7 +24428,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       out.rows.push(['Last complete comparison',compared?rpWhen(compared)+(st.failures?' · '+vmPlural(st.failures,'round')+' failed since':''):(st.rounds?'Not known from this agent':'None yet')]);
     }
     if(ds){
-      if(!pairs.length){times.push('');out.rows.push(['File copies','Waiting for drive details']);return out;}
+      if(!pairs.length){times.push('');out.rows.push(['File copies','Waiting for drive details']);if(!j.recovery){return out;}}
       out.rows.push(['File copies',watch?'Changes copied within seconds'+(plan&&plan.every?', full check every '+plan.every+' minutes':', full checks only when needed'):(plan&&plan.every?'Every '+plan.every+' minutes':'Manual')]);
       pairs.forEach(function(p){
         var ok=rpTime(p.lastOk)||(p.finalOk?rpTime(p.finalAt):'')||(p.state==='done'&&!p.failed&&!p.snapMissed&&!p.full&&!p.error?rpTime(p.lastPass):'');
@@ -24445,10 +24457,21 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     }
     if(times.length&&times.every(function(t){return rpTime(t)&&isFinite(Date.parse(t));})){
       out.at=times.reduce(function(a,b){return Date.parse(a)<Date.parse(b)?a:b;});
-      out.age=Math.max(0,Math.round((Date.now()-Date.parse(out.at))/1000));
+      var delta=Date.now()-Date.parse(out.at);
+      if(delta>=0&&times.every(function(t){return Date.parse(t)<=Date.now();})){out.age=Math.floor(delta/1000);}else{out.at='';out.unknown=true;}
     }
-    if(times.length){var missing=times.filter(function(t){return !rpTime(t);}).length;out.rows.push(['Recovery age',out.at?rpAge(out.age)+' (the oldest complete copy, '+rpWhen(out.at)+')':(missing<times.length?'Unknown: '+vmPlural(missing,'drive')+' without a complete copy':'None yet')]);}
-    if(!offline&&watch&&pairs.length){
+    var receipt=j.recovery;
+    if(receipt){
+      out.age=receipt.ageSeconds>=0?receipt.ageSeconds:null;
+      out.at=out.age!==null?rpTime(receipt.copyAt):'';
+      out.rows.push(['Last complete copy',out.at?rpAge(out.age)+' old · '+rpWhen(out.at):'Unknown'+(rpTime(receipt.copyAt)?' · reported '+rpWhen(receipt.copyAt):'')]);
+      if(rpTime(receipt.completedAt)){out.rows.push(['Copy finished',rpWhen(receipt.completedAt)]);}
+      out.rows.push([receipt.verifiedCurrent?'Verified primary disks':'Last verified primary disks',receipt.verifiedAgeSeconds>=0?rpAge(receipt.verifiedAgeSeconds)+' old · '+rpWhen(receipt.verifiedAt):'Unknown']);
+      if(rpTime(receipt.observedAt)){out.rows.push(['Source observed',rpWhen(receipt.observedAt)+(receipt.stale?' · last known':'')]);}
+      if(receipt.queueBytes!=null){out.rows.push(['Remaining read',formatBytesShort(receipt.queueBytes)]);}
+      if(receipt.rate!=null){out.rows.push([receipt.files?'File copy rate':'Read rate',formatBytesShort(receipt.rate)+'/s']);}
+    }else if(times.length){var missing=times.filter(function(t){return !rpTime(t);}).length;out.rows.push(['Recovery age',out.at?rpAge(out.age)+' (the oldest complete copy, '+rpWhen(out.at)+')':(missing<times.length?'Unknown: '+vmPlural(missing,'drive')+' without a complete copy':'None yet')]);}
+    if(!offline&&watch&&pairs.length&&(!receipt||!receipt.clockError&&!receipt.stale)){
       // Live only while every NTFS drive reported "caught up" in the last
       // two minutes; the recovery age above stays the last complete copy.
       var caught=pairs.filter(function(p){return !p.finalOk&&/^NTFS$/i.test(p.fileSystem||'');}).map(function(p){
@@ -25722,7 +25745,10 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     else if(effState==='syncing'){initVal='Running';initTone='active';}
     else{initVal='Not finished';initTone='';}
     tiles.appendChild(rpTile('Initial copy',initVal,initTone,seeded?'All selected drives have a copy. Review current replication before cutover.':''));
-    tiles.appendChild(rpTile('Recovery point',hasRP?rpAge(rpSec)+' old':'None yet',hasRP?(late||offline?'warning':'good'):'',hasRP?(ds?'Oldest successful copy ':'')+rpWhen(rpAt)+', alert after '+(spec.rpoMinutes||15)+' minutes':''));
+    var rec=j.recovery,recNote=byId('rpRecoverySummary');
+    recNote.textContent=rec?rec.summary||'':'';
+    recNote.classList.toggle('hidden',!recNote.textContent||st.state==='cut-over');
+    tiles.appendChild(rpTile(rec?'Last complete copy':'Recovery point',hasRP?rpAge(rpSec)+' old':rec?'Unknown':'None yet',hasRP?(late||offline||rec&&rec.stale?'warning':'good'):'',hasRP?(ds?'Oldest successful copy ':'')+rpWhen(rpAt)+', alert after '+(spec.rpoMinutes||15)+' minutes':''));
     var copyTile=rpTile(fs?('Copied \u00b7 '+vmPlural(fs.count,'drive')):('Rounds \u00b7 '+formatCount(st.rounds||0)),fs?(fs.used?formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used):'0 B'):(st.totalSent?formatBytesShort(st.totalSent):formatCount(st.rounds||0)),'',st.lastDurationSeconds?'Last took '+rpAge(st.lastDurationSeconds):'');
     if(fs&&fs.comparing){copyTile=rpTile('Windows files',fs.comparing.state==='running'?'Comparing files':'Comparison pending','','Verified totals appear after the comparison.');}
     if(fs&&!fs.comparing&&fs.excludedBytes>=1073741824&&fs.rawUsed>fs.used){
@@ -25836,46 +25862,96 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var j=rpJob(rpDetail.agent,rpDetail.id),spec=(j&&j.spec)||{},jst=(j&&j.status)||{},hasBlock=vmArr(spec.disks).length>0;
     var v=rmViewOf(rpDetail.agent,rpDetail.id)||{},st=v.status||{},s=v.settings||{};
     var done=jst.state==='cut-over',busy=jst.state==='cutting-over',again=/^(failedover|back|failfailed)$/.test(st.state||'');
-    var rmApplicable=!!j&&hasBlock&&(!done||again||st.state==='failing');
+    var bg=v.background||{},rmApplicable=!!j&&(hasBlock||bg.available||bg.owned)&&(!done||again||st.state==='failing'||bg.owned);
     var sec=byId('rmSection');if(sec){sec.classList.toggle('hidden',!rmApplicable);}
     var sum=byId('rmSummary');sum.textContent=v.summary||'Not watched.';
+    if(bg.owned&&bg.record){
+      var hist=vmArr(bg.record.history),latest=hist[hist.length-1];
+      if(rpTime(st.lastCheck)){sum.appendChild(el('span','',' Last checked '+rpWhen(st.lastCheck)+'.'));}
+      if(latest){sum.appendChild(el('span','',' Latest event · '+rpWhen(latest.at)+' · '+latest.text));}
+    }
     if(st.state==='failing'){var pb=document.createElement('progress');pb.className='rm-bar';pb.setAttribute('aria-label','Failing over');sum.appendChild(document.createElement('br'));sum.appendChild(pb);}
     if(v.why&&s.mode&&s.mode!=='off'){sum.appendChild(el('span','',' '+v.why));}
     var fn=byId('rmFailNow');fn.disabled=rpBusy||!v.canFailNow;offWhy(fn,v.canFailNow?'':(v.failNowWhy||'The server answers, so there is nothing to fail over.'));fn.classList.toggle('hidden',!rmApplicable||!v.canFailNow);
-    byId('rmOpen').disabled=rpBusy;byId('rmOpen').classList.toggle('hidden',!rmApplicable||done||busy);
+    byId('rmOpen').disabled=rpBusy;byId('rmOpen').classList.toggle('hidden',!rmApplicable||(done||busy)&&!bg.owned);
     byId('rmWatchAgain').classList.toggle('hidden',!rmApplicable||!again);byId('rmWatchAgain').disabled=rpBusy;
   }
+  var rmEditing=null;
   function rmSync(){
     var mode=byId('rmMode').value,beat=parseInt(byId('rmBeat').value,10)||0,missed=parseInt(byId('rmMissed').value,10)||0;
     var off=mode==='off';['rmBeat','rmMissed','rmWitness','rmVMName','rmSwitch','rmVLAN','rmStart','rmCluster','rmRestart'].forEach(function(id){byId(id).disabled=off;});
-    byId('rmDownText').textContent=off?'':(beat&&missed?'Counted as down after about '+rmDur(beat*missed)+' without an answer.':'');
+    var bg=rmEditing&&rmEditing.background||{},service=mode==='service',kind=rmEditing&&rmEditing.kind,ask=mode==='oneclick'||mode==='auto';
+    byId('rmHvBox').classList.toggle('hidden',!ask||kind!=='hyperv');
+    byId('rmHereBox').classList.toggle('hidden',!ask||kind!=='here');
+    byId('rmOwnerHelp').textContent=service?'The Target Service records alerts in the Windows Application log, the receiver log and this job’s history. It cannot start the copy. Email and webhook settings stay with the console.':bg.sourceStop?'Saving Off revokes this assignment at the source. The old service can still log alerts until it reconnects.':bg.owned?'Saving Off stops the background checks. Choose a console setting afterward to resume local checks.':mode==='auto'?'Your automatic preference is saved. Starting the copy requires operator confirmation that the original cannot accept writes.':bg.reason||'';
+    byId('rmSave').disabled=!!((bg.owned||service)&&!bg.available&&!(off&&bg.sourceStop)||rmEditing&&rmEditing.saving);
+    byId('rmDownText').textContent=off?'':(beat&&missed?'Alert after about '+rmDur(beat*missed)+' without an answer.':'');
   }
   function rmDur(sec){return sec<120?sec+' seconds':(sec<7200?Math.round(sec/60)+' minutes':Math.round(sec/3600)+' hours');}
   function rmOpenForm(){
     if(!rpDetail){return;}
     var j=rpJob(rpDetail.agent,rpDetail.id),v=rmViewOf(rpDetail.agent,rpDetail.id)||{},s=v.settings||{};
     byId('rmFormTitle').textContent='Failover monitoring of '+((j&&j.spec.name)||'');
-    byId('rmMode').value=s.mode||'oneclick';byId('rmBeat').value=s.beatSeconds||30;byId('rmMissed').value=s.missed||10;byId('rmWitness').value=s.witness||'';
+    var bg=v.background||{},mode=byId('rmMode'),record=bg.record||{};
+    rmEditing={agent:rpDetail.agent,job:rpDetail.id,background:bg,kind:v.kind};
+    Array.prototype.forEach.call(mode.options,function(opt){
+      opt.disabled=opt.value==='service'?!bg.available:opt.value==='auto'||(bg.owned&&opt.value!=='off')||(!vmArr(j&&j.spec.disks).length&&opt.value==='oneclick');
+      if(opt.value==='auto'){opt.hidden=s.mode!=='auto';}
+    });
+    var history=byId('rmHistoryList');history.textContent='';
+    vmArr(record.history).slice().reverse().forEach(function(n){history.appendChild(el('li','',rpWhen(n.at)+' · '+n.text));});
+    byId('rmHistory').classList.toggle('hidden',!history.childNodes.length);
+    byId('rmHistory').open=false;
+    mode.value=bg.owned?'service':!vmArr(j&&j.spec.disks).length&&s.mode==='oneclick'?'alert':(s.mode||'oneclick');byId('rmBeat').value=s.beatSeconds||30;byId('rmMissed').value=s.missed||10;byId('rmWitness').value=s.witness||'';
     byId('rmVMName').value=s.vmName||((j&&j.spec.name)||'');byId('rmSwitch').value=s.switch||'';byId('rmVLAN').value=s.vlan||0;byId('rmStart').checked=!s.noStart;byId('rmCluster').checked=!!s.cluster;byId('rmRestart').checked=!!s.restart;
     byId('rmHvBox').classList.toggle('hidden',v.kind!=='hyperv');byId('rmHereBox').classList.toggle('hidden',v.kind!=='here');
-    byId('rmKindText').textContent=v.kindWhy||'';vmSetStatus('rmFormStatus','',false);rmSync();actShow(byId('rmForm'),true);
+    byId('rmKindText').textContent=bg.owned?(bg.reason||'The Target Service owns these checks.'):v.kindWhy||'';vmSetStatus('rmFormStatus','',false);rmSync();actShow(byId('rmForm'),true);
   }
   function rmPost(body,done){request('POST','/api/repl/monitor',body,function(err,data){if(err){done(err);return;}if(rpState&&data&&data.monitor){rpState.monitors=rpState.monitors||{};rpState.monitors[body.agent+'|'+body.job]=data.monitor;}done(null);renderRp();});}
   function rmFailAsk(agent,jobId){
     var j=rpJob(agent,jobId),v=rmViewOf(agent,jobId)||{};if(!j||!v.canFailNow){return;}
     var where=v.kind==='hyperv'?'A VM is made from the newest whole copy on this Hyper-V host and started.':'This computer is prepared to start as the old server from its copy'+((v.settings&&v.settings.restart)?' and restarts into it.':'; restart it afterwards.');
-    openMigrateDialog({title:'Fail over '+j.spec.name,paragraphs:[v.summary||'',where,'The old server is not changed. If it answers again, its job is paused so nothing writes into the copies.'],understand:'I understand '+j.spec.name+' now runs from its copy',path:'/api/repl/monitor',field:'confirm',body:{action:'failover',agent:agent,job:jobId},expected:j.spec.name,label:'Type the job name',button:'Fail over now',after:function(){vmSetStatus('rpDetailsStatus','Failing over. Each step shows here.',false);rpRefresh();}});
+    var key=v.background&&v.background.expected||'';
+    cfmAsk({force:true,title:'Is the original server isolated?',text:['Check the original server independently. It must be powered off or unable to accept writes. A failed heartbeat or a responding witness cannot confirm that.','If both servers accept changes, their data can diverge.'],button:'I confirmed it cannot accept writes'},function(){
+      openMigrateDialog({title:'Fail over '+j.spec.name,paragraphs:[v.summary||'',where,'Keep the original isolated until you have checked both roles.'],understand:'I confirm the original cannot accept writes',path:'/api/repl/monitor',field:'confirm',body:{action:'failover',agent:agent,job:jobId,isolated:true,confirmation:v.confirmation,expected:key},expected:j.spec.name,label:'Type the job name',button:'Fail over now',after:function(){vmSetStatus('rpDetailsStatus','Failing over. Each step shows here.',false);rpRefresh();}});
+    });
   }
   byId('rmOpen').addEventListener('click',rmOpenForm);
   byId('rmFormClose').addEventListener('click',function(){actShow(byId('rmForm'),false);});byId('rmFormCancel').addEventListener('click',function(){actShow(byId('rmForm'),false);});
   ['rmMode','rmBeat','rmMissed'].forEach(function(id){byId(id).addEventListener(id==='rmMode'?'change':'input',rmSync);});
   byId('rmSave').addEventListener('click',function(){
-    if(!rpDetail){return;}var b=byId('rmSave');b.disabled=true;vmSetStatus('rmFormStatus','Saving.',false);
+    if(!rpDetail||!rmEditing||rmEditing.saving||rpDetail.agent!==rmEditing.agent||rpDetail.id!==rmEditing.job){return;}
+    var editor=rmEditing,bg=editor.background||{},b=byId('rmSave');
     var settings={mode:byId('rmMode').value,beatSeconds:parseInt(byId('rmBeat').value,10)||0,missed:parseInt(byId('rmMissed').value,10)||0,witness:trimText(byId('rmWitness').value),vmName:trimText(byId('rmVMName').value),switch:trimText(byId('rmSwitch').value),vlan:parseInt(byId('rmVLAN').value,10)||0,noStart:!byId('rmStart').checked,cluster:byId('rmCluster').checked,restart:byId('rmRestart').checked};
-    rmPost({action:'save',agent:rpDetail.agent,job:rpDetail.id,settings:settings},function(err){b.disabled=false;if(err){vmSetStatus('rmFormStatus',err,true);return;}actShow(byId('rmForm'),false);});
+    var action=settings.mode==='service'?'enable':bg.owned&&settings.mode==='off'?(bg.sourceStop?'stop-at-source':'stop'):'save';
+    if(action==='enable'){settings={mode:'alert',beatSeconds:settings.beatSeconds,missed:settings.missed,witness:settings.witness};}
+    var apply=function(){
+      if(editor!==rmEditing||editor.saving){return;}
+      editor.saving=true;b.disabled=true;vmSetStatus('rmFormStatus','Saving.',false);
+      rmPost({action:action,agent:editor.agent,job:editor.job,settings:settings,expected:bg.expected||'',revision:bg.revision||'',planRevision:bg.planRevision||''},function(err){
+        editor.saving=false;
+        if(editor===rmEditing){
+          rmSync();
+          if(err){vmSetStatus('rmFormStatus',err,true);}else{actShow(byId('rmForm'),false);}
+        }
+        rpRefresh();
+      });
+    };
+    if(action==='enable'&&!bg.owned){
+      cfmAsk({force:true,title:'Move alerts to the Target Service?',text:['The paired service will use the existing source pairing to check this job even when the console is closed. It saves the pairing on the target if needed.','Console monitoring for this job will stop. The service records alerts only. It will never start a replacement server.'],button:'Move alerts'},apply);
+    }else if(action==='stop-at-source'){
+      cfmAsk({force:true,title:'Stop alerts at the source?',text:['The Target Service cannot confirm this change. The source will revoke its monitoring assignment. The old service may still log alerts until it checks in again.','Console monitoring stays off until you select a setting. No server will start or stop.'],button:'Stop at source'},apply);
+    }else if(action==='stop'){
+      cfmAsk({force:true,title:'Stop background alerts?',text:['Monitoring stays off until you choose a new setting. If the source is unavailable, the target will confirm the change when the source returns.'],button:'Stop alerts'},apply);
+    }else{apply();}
   });
   byId('rmFailNow').addEventListener('click',function(){if(rpDetail){rmFailAsk(rpDetail.agent,rpDetail.id);}});
-  byId('rmWatchAgain').addEventListener('click',function(){if(!rpDetail){return;}rmPost({action:'clear',agent:rpDetail.agent,job:rpDetail.id},function(err){if(err){vmSetStatus('rpDetailsStatus',err,true);}});});
+  byId('rmWatchAgain').addEventListener('click',function(){
+    if(!rpDetail){return;}
+    var agent=rpDetail.agent,job=rpDetail.id,v=rmViewOf(agent,job)||{},review=!!(v.status&&v.status.reviewRoles);
+    var resume=function(){rmPost({action:'clear',agent:agent,job:job,expected:v.background&&v.background.expected||'',rolesReviewed:review},function(err){if(err){vmSetStatus('rpDetailsStatus',err,true);}});};
+    if(review){cfmAsk({force:true,title:'Have you checked both roles?',text:['Confirm which server is running and that only one server can accept writes. Clearing this warning will not start, stop or roll back either server.'],button:'I checked both roles'},resume);}else{resume();}
+  });
   document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-rm-fail]');if(!b||b.disabled){return;}e.stopPropagation();var k=b.getAttribute('data-rm-fail').split('|');rmFailAsk(k[0],k[1]);},true);
   // Test failover on HyperCore, Nutanix and Proxmox (receiver media jobs).
   var ttState=null,ttLoaded=0,ttBusy=false,ttJobKey='';
@@ -25962,6 +26038,10 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     byId('rpEdit').disabled=rpBusy||!j||done||busy;byId('rpEdit').classList.toggle('hidden',!j||done||busy);
     var seedWhy=rpSeedAllowed(j),seedShow=!!j&&hasBlock&&!seeded&&!done&&!busy&&rpIsLocalAddress(spec.receiver&&spec.receiver.address)&&!seedWhy;byId('rpSeedOpen').classList.toggle('hidden',!seedShow);byId('rpSeedOpen').disabled=rpBusy||!!seedWhy;offWhy(byId('rpSeedOpen'),seedWhy);
     byId('rpRescan').disabled=rpBusy||!j||done||busy;byId('rpRescan').classList.toggle('hidden',!j||!hasBlock||!seeded||done||busy);
+    var verify=byId('rpVerifyCopy'),eligible=!!(j&&j.recoveryTracking&&hasBlock&&!spec.filesOnly&&!spec.allowLive&&seeded&&!done);
+    verify.classList.toggle('hidden',!eligible);
+    verify.disabled=!eligible||rpBusy||!alive.reachable||st.state!=='idle'||!!(st.native||st.rehearsing||st.restoringServices||st.pauseAfterRound||rpTime(spec.cutoverAt));
+    verify.title=verify.disabled?'Wait for the job to be idle with no scheduled cutover.':'Compare and verify the primary disks while the original server runs.';
     byId('rpSync').disabled=rpBusy||!j||done||busy||paused;byId('rpSync').classList.toggle('hidden',!j||done||busy||paused);
     if(j&&done){reasons.push('This job has been cut over, so it no longer replicates. Create a new job to replicate again.');}
     else if(j&&busy){reasons.push('Change, Sync now, Rescan, Pause and Delete are off while the job cuts over. Cancel cutover stops the final round and starts the stopped services again; this server keeps running. They also come back if the cutover fails and is rolled back.');}
@@ -28093,6 +28173,17 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   byId('rpMore').addEventListener('click',function(e){if(e.target.closest('.dp-task-menu button')){byId('rpMore').open=false;}});
   document.addEventListener('click',function(e){var m=byId('rpMore');if(m&&m.open&&!m.contains(e.target)){m.open=false;}},true);
   byId('rpRescan').addEventListener('click',function(){rpJobAction('rescan');});
+  byId('rpVerifyCopy').addEventListener('click',function(){
+    if(!rpDetail||this.disabled){return;}
+    var agent=rpDetail.agent,id=rpDetail.id,job=rpJob(agent,id);
+    if(!job){return;}
+    cfmAsk({force:true,title:'Verify the primary disks of '+job.spec.name+'?',text:[
+      'This check takes a new snapshot, compares every selected disk, copies differences and reads the primary copy back. It can take as long as a full copy.',
+      'Services keep running. This check covers primary disks only. File drives, other targets and application recovery need separate checks.'
+    ],button:'Verify copy'},function(){
+      if(rpDetail&&rpDetail.agent===agent&&rpDetail.id===id&&!byId('rpVerifyCopy').disabled){rpJobAction('verify-copy');}
+    });
+  });
   byId('rpClear').addEventListener('click',function(){rpJobAction('clear');});
   byId('rpLogButton').addEventListener('click',openRpLogDrawer);
   byId('rpSeedOpen').addEventListener('click',function(){sdOpenJob(rpDetail.agent,rpDetail.id);});
@@ -30341,9 +30432,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var name=el('td'),nl=el('div','dp-namecell'),nm=el('span','as-name dp-name',r.name);nm.title=r.name+(r.method?'\n'+r.method:'')+(r.detail?'\n'+r.detail:'');nl.appendChild(nm);roleAfter(nm,r);nl.appendChild(el('span','as-method',r.method));if(r.customer){var ct=el('span','as-cust-tag',r.customer);ct.title='Customer or site';nl.appendChild(ct);}if(r.failover){var fo=el('span','rp-chip '+(/down|failed$/i.test(r.failover)?'error':'warning'),r.failover);fo.title=r.failoverWhy||'';fo.setAttribute('data-as-failover',r.key);nl.appendChild(fo);}name.appendChild(nl);tr.appendChild(name);
     var wv=el('td','',r.wave?String(r.wave):'');wv.setAttribute('data-col','wave');tr.appendChild(wv);
     tr.appendChild(asRowState(r));
-    var last=el('td');last.setAttribute('data-col','last');if(rpTime(r.lastSync)){last.appendChild(el('span','',mpTime(r.lastSync)));}else if(r.kind==='plan'||r.kind==='job'){last.appendChild(el('span','','Never'));}
+    var last=el('td');last.setAttribute('data-col','last');if(rpTime(r.lastSync)){last.appendChild(el('span','',mpTime(r.lastSync)));}else if(r.kind==='plan'||r.kind==='job'){last.appendChild(el('span','',r.recovery?'Unknown':'Never'));}
     if(r.lastRound){var how=mpViaText(r.lastRound.lastVia,r.lastRound.lastMode);if(how.kind){var g=el('span','dp-read '+how.kind,how.kind==='good'?'✓':'!');g.title=how.text;g.setAttribute('aria-label',how.text);last.appendChild(g);}}
     if(r.state!=='cutover'&&r.lagSeconds>=0&&r.limitMinutes&&r.lagSeconds>r.limitMinutes*60){last.appendChild(el('span','dp-hint warn',' '+asAge(r.lagSeconds)+' old'));}
+    if(r.recovery&&r.state!=='cutover'){
+      var rec=r.recovery;
+      last.title=rec.summary||'';
+      last.appendChild(el('div','dp-hint'+(rec.clockError||rec.stale?' warn':''),rec.clockError?'Check clocks':rec.stale?'Last known':rec.verifiedAgeSeconds>=0?(rec.verifiedCurrent?'Verified ':'Last verified ')+rpAge(rec.verifiedAgeSeconds)+' ago':'Verification unknown'));
+    }
     tr.appendChild(last);
     var nx=el('td','',asNextText(r));nx.setAttribute('data-col','next');tr.appendChild(nx);
     var cut=el('td');cut.setAttribute('data-col','cutover');if(r.state==='cutover'&&rpTime(r.cutOver)){cut.appendChild(el('span','',mpTime(r.cutOver)));}else if(asScheduled(r)){cut.appendChild(el('span','mp-chip warning','At '+mpTime(r.cutoverAt)));}tr.appendChild(cut);
@@ -30523,7 +30619,12 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         // Wave and Moved by are columns of the list above, so the strip
         // carries only what the list does not show (3.5.57).
         addMeta('Rounds',formatCount(st.rounds||0)+(st.lastDurationSeconds?' ('+rpAge(st.lastDurationSeconds)+')':''));
-        if(st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)){addMeta('Recovery point',rpWhen(st.recoveryPoint));}
+        if(r.recovery){
+          addMeta('Copy status',r.recovery.summary);
+          if(rpTime(r.recovery.observedAt)){addMeta('Observed',rpWhen(r.recovery.observedAt));}
+          if(r.recovery.queueBytes!=null){addMeta('Remaining read',formatBytesShort(r.recovery.queueBytes));}
+          if(r.recovery.rate!=null){addMeta('Rate',formatBytesShort(r.recovery.rate)+'/s');}
+        }else if(st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)){addMeta('Recovery point',rpWhen(st.recoveryPoint));}
         if(st.totalSent){addMeta('Sent',formatBytesShort(st.totalSent));}
         else if(st.lastSent!=null&&st.rounds){addMeta('Last round',formatBytesShort(st.lastSent));}
         var rdh=asReadyHint(r);if(rdh){addMeta('Readiness',rdh.text);}
