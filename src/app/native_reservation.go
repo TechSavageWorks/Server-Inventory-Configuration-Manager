@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	nativeStorage  = "storage-replica"
-	nativeSQL      = "sql"
-	nativeExchange = "exchange"
-	nativeHeld     = "Review native replication before resuming file copies or changing this job."
+	nativeStorage    = "storage-replica"
+	nativeSQL        = "sql"
+	nativeExchange   = "exchange"
+	nativeHoldWindow = 30 * time.Minute
+	nativeHeld       = "Review native replication before resuming file copies or changing this job."
 )
 
 type nativeChoice struct {
@@ -67,15 +68,17 @@ type nativeTargetState struct {
 }
 
 type nativeReservation struct {
-	Plan    nativePlan `json:"plan"`
-	Phase   string     `json:"phase"`
-	Changed time.Time  `json:"changed"`
+	Plan     nativePlan `json:"plan"`
+	Phase    string     `json:"phase"`
+	Revision uint64     `json:"revision"`
+	Changed  time.Time  `json:"changed"`
 }
 
 type nativeTransition struct {
-	Plan nativePlan `json:"plan"`
-	From string     `json:"from"`
-	To   string     `json:"to"`
+	Plan     nativePlan `json:"plan"`
+	From     string     `json:"from"`
+	Revision uint64     `json:"revision"`
+	To       string     `json:"to"`
 }
 
 func nativeHash(v any) string {
@@ -191,21 +194,23 @@ func (p nativePlan) valid() bool {
 		return p.ObjectID != ""
 	}
 	return nativeLetter(p.Destination) && p.Destination != p.TargetLog && p.Size > 0 && p.Sector > 0 &&
-		p.SourceLogID != "" && p.TargetLogID != "" && p.SourceLogID != p.SourceID && p.TargetLogID != p.TargetID && p.SourceLogID != p.TargetLogID
+		p.SourceLogID != "" && p.TargetLogID != "" && p.SourceLogID != p.SourceID && p.TargetLogID != p.TargetID &&
+		p.SourceLogID != p.TargetLogID && p.SourceLogID != p.TargetID && p.TargetLogID != p.SourceID
 }
 
-// Compare the full selection and phase. Only one console can move a review
-// into setup or removal. A lost console leaves the persisted pause in place.
+// Match the complete selection, phase and revision. Even if an abandoned
+// removal is reclaimed in the same phase, a late reply from the previous
+// console can no longer release the new owner's pause.
 func nativePersistTarget(p *vsPlan, c nativeTransition, now time.Time, save func() error) error {
 	if p == nil || !p.Paused || p.JobUnavailable || !c.Plan.valid() || p.Agent != c.Plan.Agent || p.Job != c.Plan.Job || nativeMapping(p) != c.Plan.MapRevision {
 		return errors.New("the drive plan changed. Review both servers again")
 	}
 	if c.From == "" {
-		if p.Native != nil || c.To != "setting-up" {
+		if p.Native != nil || c.Revision != 0 || c.To != "setting-up" {
 			return errors.New(nativeHeld)
 		}
 	} else {
-		if p.Native == nil || p.Native.Plan != c.Plan || p.Native.Phase != c.From {
+		if p.Native == nil || p.Native.Plan != c.Plan || p.Native.Phase != c.From || p.Native.Revision != c.Revision {
 			return errors.New("the saved copy changed. Refresh its status")
 		}
 		ok := false
@@ -215,14 +220,14 @@ func nativePersistTarget(p *vsPlan, c nativeTransition, now time.Time, save func
 		case "active", "attention":
 			ok = c.To == "returning"
 		case "returning":
-			ok = c.To == "" || c.To == "attention"
+			ok = c.To == "" || c.To == "attention" || c.To == "returning" && !now.Before(p.Native.Changed.Add(nativeHoldWindow))
 		}
 		if !ok {
 			return errors.New("check the current native replication step")
 		}
 	}
 	old := *p
-	p.Native = &nativeReservation{Plan: c.Plan, Phase: c.To, Changed: now}
+	p.Native = &nativeReservation{Plan: c.Plan, Phase: c.To, Revision: c.Revision + 1, Changed: now}
 	if c.To == "" {
 		p.Native = nil
 		if c.Plan.Method == nativeStorage {

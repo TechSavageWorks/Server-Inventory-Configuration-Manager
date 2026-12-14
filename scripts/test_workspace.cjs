@@ -11246,15 +11246,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
    targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
    summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
   const menu={source,target,drives:[{drive:'C',reason:'Windows stays on scheduled copies.'},{drive:'D',destination:'X',sourceLogs:['L'],targetLogs:['K'],size:500*2**30}],sql:['MSSQLSERVER','Sales'],targetSQL:['MSSQLSERVER'],exchange:true,paused:false};
   let plan,state='options',offline=false,held=false;
-  await p.route('**/api/repl/job',async r=>{const q=r.request().postDataJSON();assert.deepEqual(q,{agent:'ag1',id:'jobA',action:'pause'});job.status.state='paused';menu.paused=true;await r.fulfill({json:{ok:true}});});
+  await p.route('**/api/repl/job',async r=>{const q=r.request().postDataJSON();assert.deepEqual(q,{agent:'ag1',id:'jobA',action:'pause'});job.status.state='paused';saved.paused=menu.paused=true;await r.fulfill({json:{ok:true}});});
   await p.route('**/api/repl/native',async r=>{
    const q=r.request().postDataJSON();calls.push(q);const action=q.action;
    if(offline){await r.fulfill({status:409,json:{error:'The source could not be reached.'}});return;}
    if(action==='review'){plan={...q.choice,source,target,destination:'X',size:500*2**30,id:'paired-reference'};}
-   if(action==='apply'){state='copying';held=true;}
-   if(action==='return'){state='files';held=false;}
+   if(action==='apply'){state='copying';held=true;job.status.native=plan;saved.native={plan,phase:'active'};f.repl.serial++;}
+   if(action==='return'){state='files';held=false;delete job.status.native;delete saved.native;f.repl.serial++;}
    const review=action==='review'||action==='review-return';
    await r.fulfill({json:{ok:true,menu,held,plan,token:review?'one-use':'',state:review?'review':state,checked:new Date().toISOString(),
     detail:state==='files'?'Compare all files again before cutover.':'The copy is being checked on both servers.',
@@ -11291,6 +11294,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await $('nrpNext').focus();await p.keyboard.press('Enter');await wait('.nrp-copy-progress');await fit();
   assert.equal(calls.filter(c=>c.action==='apply').length,1);assert.equal(calls.at(-1).token,'one-use');assert(!calls.at(-1).choice);
   await p.setViewportSize({width:1080,height:760});await snap('copying');await click('nrpClose');
+  await p.waitForFunction(()=>document.querySelector('#rpNative').textContent==='Native copy status…');
+  for(const action of ['rpPause','rpEdit','rpDelete','rpGrow','rpSync','rpCutOpen']){assert(await $(action).isDisabled(),action+' while reserved');}
   await viaTask(f,'#rpNative');await wait('.nrp-copy-progress');
   offline=true;await click('nrpNext');await wait('.nrp-callout.warn');assert.equal(await p.locator('.nrp-copy-progress').count(),0);
   offline=false;state='healthy';await click('nrpNext');await wait('.nrp-callout.good');
@@ -11299,10 +11304,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await $('nrpConfirm').fill(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
   assert.equal(calls.filter(c=>c.action==='return').length,1);assert(calls.every(c=>c.job==='jobA'&&c.target==='tg1'&&c.agent==='ag1'));
   assert(!JSON.stringify(calls).includes('password'));await click('nrpNext');
+  await p.waitForFunction(()=>!document.querySelector('#rpGrow').disabled&&!document.querySelector('#rpEdit').disabled);
+  assert.equal(await $('rpNative').textContent(),'Native replication…');
   state='options';menu.exchange=false;menu.drives[1].reason='A log volume is missing.';
   await viaTask(f,'#rpNative');await wait('.nrp-choice');await p.locator('[data-method="storage-replica"].nrp-choice').click();
   assert.match(await $('nrpContent').textContent(),/Keep using file copies/);
   await p.setViewportSize({width:448,height:590});await fit();await p.keyboard.press('Escape');await p.waitForSelector('#nativeCopy',{state:'hidden'});
+  await p.setViewportSize({width:1180,height:820});await viaTask(f,'#rpEdit');
+  await wait('[data-rp-how="0"]');
+  if(process.env.SIMM_NATIVE_PREVIEW){await p.screenshot({path:out+'/editor.png'});}
+  await wait('#vsRealtime');await p.locator('#vsRealtime > summary').click();await click('vsNative');await wait('.nrp-choice');
+  assert.equal(calls.at(-1).target,'tg1');assert.equal(calls.at(-1).job,'jobA');
+  await click('nrpClose');assert(await $('rpEditor').isVisible());await click('rpJobCancel');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Live rollback checks writes, isolation, current agent identity and service recovery before resuming',async()=>{const f=await fixture(browser);try{

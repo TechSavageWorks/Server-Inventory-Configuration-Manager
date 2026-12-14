@@ -262,3 +262,97 @@ Assert-NativeTest ((Invoke-NativeExchange $ex 'status').state -eq 'healthy') 'he
 Assert-NativeRefusal { Invoke-NativeExchange $ex 'detach' } 'Exchange removal forbidden'
 Assert-NativeTest ($script:sessionsClosed -eq 12 -and ($script:writes -join ',') -eq 'start,unlink,target,source,sql,exchange') 'sessions closed and only deliberate writes made'
 Write-Host 'PASS: Exchange group, quorum, active owner, passive seeding and queue verification'
+
+# Exercise the original remoting script block with synthetic disks. Scoped
+# functions intercept all storage operations. A remote call fails this test.
+& {
+    $names = 'Get-NativeStorageSide','Get-NativeStorageReport'
+    $defs = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in $names},$false))
+    Assert-NativeTest ($defs.Count -eq $names.Count) 'inventory functions present'
+    foreach ($fn in $defs) { . ([scriptblock]::Create($fn.Extent.Text)) }
+    function Invoke-Command { throw 'Unexpected remote inventory' }
+    function Get-Partition {
+        param($DriveLetter)
+        if ($DriveLetter) { return $partsByLetter[$DriveLetter] }
+        return $partsByLetter.Values
+    }
+    function Get-Disk { param($Number) return $diskTable[$Number] }
+    function Get-Volume { param($DriveLetter) return $volumeTable[$DriveLetter] }
+    function Test-Path { param($LiteralPath,$PathType) return $LiteralPath -in 'X:\','L:\' }
+    function Get-SmbShare { return $shares }
+    function Get-ChildItem {
+        param($LiteralPath, [switch]$Force, [switch]$File, $Filter, $ErrorAction)
+        if ($File) {
+            if ($Filter -ne '*.html') { throw 'Unexpected report type' }
+            return [IO.FileInfo]::new($reportPath)
+        }
+        return $entries[$LiteralPath]
+    }
+    function Test-SRTopology {
+        param($SourceComputerName,$DestinationComputerName,$DurationInMinutes,[switch]$IgnorePerfTests,$ResultPath)
+        Assert-NativeTest ($SourceComputerName -eq 'oak.lab.test' -and $DestinationComputerName -eq 'birch.lab.test' -and $IgnorePerfTests) 'non-performance topology probe'
+    }
+    $local = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
+    $name = $local.HostName + '.' + $local.DomainName
+    $partsByLetter = @{}
+    $diskTable = @{}
+    $volumeTable = @{}
+    $entries = @{}
+    $shares = @()
+    foreach ($letter in 'X','L') {
+        $idx = $diskTable.Count + 1
+        $partsByLetter[$letter] = @{DiskNumber=$idx; Guid=([guid]::NewGuid()).ToString('B'); IsBoot=$false; IsSystem=$false;
+            AccessPaths=@($letter+':\'); IsReadOnly=$false; IsOffline=$false; IsHidden=$false; Size=128GB
+            GptType='ebd0a0a2-b9e5-4433-87c0-68b6b72699c7'}
+        $diskTable[$idx] = @{Guid=([guid]::NewGuid()).ToString('B'); PartitionStyle='GPT'; IsBoot=$false; IsSystem=$false;
+            IsClustered=$false; IsOffline=$false; IsReadOnly=$false; HealthStatus='Healthy'; LogicalSectorSize=512; PhysicalSectorSize=4096}
+        $volumeTable[$letter] = @{FileSystem='NTFS';HealthStatus='Healthy';SizeRemaining=90GB}
+        $entries[$letter+':\'] = @(@{Name='System Volume Information';PSIsContainer=$true;Attributes=[IO.FileAttributes]::Directory})
+    }
+    function Read-TestVolumes { Get-NativeStorageSide $name 'X' 'L' '' $true $true $true }
+    function Test-StorageRefusal($Case) {
+        $refused = $false
+        try { Read-TestVolumes | Out-Null } catch {
+            if ($_.Exception.Message -notmatch '^(Check |Use separate disks)') { throw }
+            $refused = $true
+        }
+        Assert-NativeTest $refused $Case
+    }
+    $first = Read-TestVolumes
+    Assert-NativeTest ($first.Data.Size -eq 128GB -and $first.Log.Logical -eq 512 -and $first.Data.Id -ne $first.Log.Id) 'empty dedicated disks'
+    $partsByLetter.X.GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
+    $diskTable[1].IsBoot=$true
+    Test-StorageRefusal 'boot disk'
+    $diskTable[1].IsBoot=$false
+    $partsByLetter.X.DiskNumber=2
+    Test-StorageRefusal 'same physical disk as log'
+    $partsByLetter.X.DiskNumber=1
+    $partsByLetter.X.AccessPaths+=@('C:\Mount\')
+    Test-StorageRefusal 'another mount'
+    $partsByLetter.X.AccessPaths=@('X:\')
+    $shares=@(@{Special=$false;Path='X:\Team'})
+    Test-StorageRefusal 'share on target'
+    $shares=@()
+    $entries['X:\']+=@(@{Name='Important';PSIsContainer=$true})
+    Test-StorageRefusal 'nonempty target'
+    $entries['X:\']=@(@{Name='$RECYCLE.BIN';PSIsContainer=$true;Attributes=[IO.FileAttributes]::ReparsePoint})
+    Test-StorageRefusal 'unexpected redirection'
+    $entries['X:\']=@()
+    $volumeTable.L.SizeRemaining=7GB
+    Test-StorageRefusal 'undersized log'
+    $volumeTable.L.SizeRemaining=90GB
+    $volumeTable.Remove('X')
+    $partsByLetter.X.AccessPaths=@()
+    $hidden=Get-NativeStorageSide $name 'X' 'L' $first.Data.Id $false $false $false
+    Assert-NativeTest ($hidden.Data.Id -eq $first.Data.Id) 'locate a dismounted target by partition identity'
+    $plan=@{source='oak.lab.test';target='birch.lab.test'}
+    $reportPath=[IO.Path]::GetTempFileName()
+    try {
+        [IO.File]::WriteAllText($reportPath,'<style>error</style><script>warning</script><b>Both servers passed all Storage Replica requirements</b> &amp; 0 errors, 0 warnings')
+        $plain=Get-NativeStorageReport $plan @{}
+        Assert-NativeTest ($plain -match 'Both servers' -and $plain -notmatch '[<>]' -and $plain.Contains('& 0 errors')) 'text-only report'
+        [IO.File]::WriteAllText($reportPath,'<p>The Storage Replica topology check failed on the target server.</p>')
+        Assert-NativeRefusal { Get-NativeStorageReport $plan @{} } 'topology failure'
+    } finally { Remove-Item -LiteralPath $reportPath -Force }
+}
+Write-Output 'PASS: dedicated data and log disks, hidden destination identity, topology text and refusal paths'

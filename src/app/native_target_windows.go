@@ -28,6 +28,12 @@ func (a *application) nativeOtherWork() bool {
 	return boot || v != nil && v.Running
 }
 
+// Caller holds volsync.mu. An asynchronous permission repair can keep
+// touching the target after its HTTP request has returned.
+func (s *vsState) nativeBusyLocked() bool {
+	return s.running || len(s.active) > 0 || s.verifying || s.expanding || s.review != nil && s.review.snapshot().Running
+}
+
 func (a *application) nativeState() nativeTargetState {
 	f := nativeTargetState{Facts: rtReadFacts(), Busy: a.nativeOtherWork()}
 	a.mu.Lock()
@@ -38,7 +44,7 @@ func (a *application) nativeState() nativeTargetState {
 	}
 	f.Plan = a.vsPlanCopy()
 	a.volsync.mu.Lock()
-	f.Busy = f.Busy || a.volsync.running || len(a.volsync.active) > 0 || a.volsync.verifying || a.volsync.expanding
+	f.Busy = f.Busy || a.volsync.nativeBusyLocked()
 	a.volsync.mu.Unlock()
 	return f
 }
@@ -55,7 +61,7 @@ func (a *application) nativeTargetChange(c nativeTransition) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := a.vsLoadLocked()
-	if p == nil || s.running || s.verifying || s.expanding || len(s.active) != 0 || !p.Paused || p.JobUnavailable {
+	if p == nil || s.nativeBusyLocked() || !p.Paused || p.JobUnavailable {
 		return errors.New("check the paused job and wait for all target drives to be idle")
 	}
 	return nativePersistTarget(p, c, time.Now().UTC(), func() error {
@@ -67,7 +73,11 @@ func (a *application) nativeTargetChange(c nativeTransition) error {
 // Only the paired Target Service endpoint receives these changes. There is
 // no equivalent browser route for clearing a reservation on demand.
 func (a *application) nativeTargetHandler(w http.ResponseWriter, r *http.Request) {
-	if !a.serviceMode || !a.requireAuthorization(w, r) {
+	if !a.serviceMode || r.Context().Value(targetServiceAuthKey{}) != true {
+		http.Error(w, "Use the paired Target Service.", http.StatusForbidden)
+		return
+	}
+	if !a.requireAuthorization(w, r) {
 		return
 	}
 	if r.Method == http.MethodGet {

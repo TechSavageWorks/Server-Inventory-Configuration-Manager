@@ -22733,6 +22733,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   }
   function rpJobMatches(j){if(rpFilter==='alerts'){return !!rpAlertJobs[j.spec&&j.spec.id];}return !rpFilter||rpFilter==='agents'||rpFilter==='jobs'||rpFilter==='unreachable'||rpJobBucket(j)===rpFilter;}
   function rpJobAdvice(a,j){var st=j.status||{},b=rpJobBucket(j),live=a.live||{},fs=rpFilesSummary(j),ds=fs||rpHybridDriveSummary(j);
+    if(st.native){return 'Open Native copy status to check the provider before resuming this job.';}
     if(fs){
       if(b==='failing'){
         if(fs.failedCount>0){return (fs.firstError?'Error: '+fs.firstError+(fs.firstError.slice(-1)==='.'?' ':'. '):'')+'One or more drives did not finish copying.'+(fs.runningCount>0?' Another drive is still copying.':'')+' Open the job to see which drive needs attention.';}
@@ -23648,6 +23649,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     byId('rpcoEditorLine').classList.toggle('hidden',!!job);
     byId('rpcoEditorNote').textContent='Optional. Review the network and shadow copies now or at cutover.';
     rpEditing={agent:agentId,id:job?job.spec.id:'',spec:job?job.spec:null};rpDisks=null;rpDisksSeen=null;rpDisksAt=0;rpReceiver=null;
+    byId('vsNative').classList.toggle('hidden',!(job&&job.spec.filesOnly&&!vmArr(job.spec.disks).length));
     byId('rpChecks').open=false;byId('rpIssuesOnly').checked=false;
     actShow(byId('rpEditor'),true,rpEditorClosed);
     byId('rpEditorTitle').textContent=job?'Change '+job.spec.name:'New replication job on '+(a.name||a.address);
@@ -27612,8 +27614,12 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var show=!!(spec&&spec.filesOnly&&!vmArr(spec.disks).length&&!done&&!busy);
     b.classList.toggle('hidden',!show);b.disabled=!show||rpBusy;
     b.textContent=held?'Native copy status…':'Native replication…';
+    byId('rpGrow').disabled=rpBusy||!j||held;
     if(!held||!show){return;}
-    ['rpPause','rpEdit','rpDelete','rpGrow','rpCutOpen','rpCutover','rpSchedule','rpFinishByHand','rpSync'].forEach(function(id){byId(id).disabled=true;});
+    if(rpEditing&&rpDetail&&rpEditing.agent===rpDetail.agent&&rpEditing.id===rpDetail.id){
+      byId('rpJobSave').disabled=true;byId('rpcoChangeOpen').disabled=true;
+    }
+    ['rpPause','rpEdit','rpDelete','rpCutOpen','rpCutover','rpSchedule','rpFinishByHand','rpSync'].forEach(function(id){byId(id).disabled=true;});
     var reason=byId('rpButtonsReason');reason.textContent='Native replication is holding the file plan. Open Native copy status to review it.';reason.classList.remove('hidden');
     var msg=byId('rpDetailsMessage');msg.textContent=reason.textContent;msg.classList.remove('hidden');
   }
@@ -27832,10 +27838,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     vsRenderKeep(plan);
     ev.disabled=!plan;
     vsRenderWatch(plan,tid);
-    byId('vsRead').disabled=running;byId('vsForget').disabled=running||!plan;
+    var nativeHold=!!(plan&&plan.native);
+    body.inert=nativeHold;
+    byId('vsNative').textContent=nativeHold?'Native copy status…':'Native replication…';
+    byId('vsRead').disabled=running||nativeHold;byId('vsForget').disabled=running||!plan||nativeHold;
     byId('vsFinal').disabled=running||!ready||!!(plan&&plan.paused);byId('vsStop').disabled=!running;
     var why='';
-    if(running){why='Copying the old server\'s drives…';}
+    if(nativeHold){why='File copies are paused for native replication. Check the copy before making changes.';}
+    else if(running){why='Copying the old server\'s drives…';}
     else if(st.error){why=st.error;}
     else if(plan&&!ready){why='Pick a volume of '+tName+', or an empty disk to format, for each drive you want.';}
     else if(plan&&pairs.some(function(p){return p.dest&&!p.finalOk;})){why='The job\'s Cut over makes the last copy of every drive for you, after it stops the old server\'s services.';}
@@ -27877,7 +27887,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     return (live?'live:':'sched:')+String(plan&&plan.every||0);
   }
   function vsRenderKeep(plan){
-    var k=byId('vsKeep');k.disabled=!plan;
+    var k=byId('vsKeep');k.disabled=!plan||!!plan.native;
     if(document.activeElement!==k){k.value=vsKeepValue(plan);}
   }
   byId('vsKeep').addEventListener('change',function(){

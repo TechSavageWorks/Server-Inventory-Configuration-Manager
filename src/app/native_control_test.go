@@ -471,3 +471,45 @@ func TestNativeApprovalOnlyOnceAndNoPartialTargetSave(t *testing.T) {
 		t.Fatal("changed on refusal")
 	}
 }
+
+func TestNativeAbandonedReturnHasOneOwner(t *testing.T) {
+	x := newNativeLab()
+	x.must(t, "review")
+	x.must(t, "apply")
+	x.providerState = "healthy"
+	ctx := context.Background()
+	stale, err := x.c.move(ctx, *x.s.Target.Plan.Native, "returning")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = x.c.move(ctx, stale, "returning"); err == nil {
+		t.Fatal("claimed an in-progress return")
+	}
+	if _, err = x.act("review-return"); err == nil {
+		t.Fatal("reviewed an in-progress return")
+	}
+	x.now = x.now.Add(nativeHoldWindow + time.Second)
+	x.must(t, "review-return")
+	// A second console recovers the same phase while the first review
+	// dialog is open. The first console must not be able to complete it.
+	current, err := x.c.move(ctx, stale, "returning")
+	if err != nil || current.Revision == stale.Revision {
+		t.Fatal("missing recovery revision", err)
+	}
+	if _, err = x.act("return"); err == nil || x.detaches != 0 {
+		t.Fatal("stale approval detached the copy")
+	}
+	if _, err = x.c.move(ctx, stale, "attention"); err == nil {
+		t.Fatal("late error changed the new reservation")
+	}
+	if _, err = x.c.finish(ctx, x.r, stale, "late success"); err == nil || x.s.Job.Status.Native == nil || x.s.Target.Plan.Native == nil {
+		t.Fatal("late completion released a newer pause")
+	}
+	if _, err = x.c.attention(ctx, current, errors.New("provider unavailable")); err != nil {
+		t.Fatal(err)
+	}
+	x.must(t, "review-return")
+	if v := x.must(t, "return"); v.Held || v.State != "files" || x.detaches != 1 {
+		t.Fatal("failed to recover the current reservation", v)
+	}
+}

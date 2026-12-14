@@ -56,7 +56,7 @@ function Get-NativeStorageSide {
             if ($disk.PartitionStyle -ne 'GPT' -or $disk.IsBoot -or $disk.IsSystem -or $disk.IsClustered -or
                 $disk.IsOffline -or $disk.IsReadOnly -or $disk.HealthStatus -ne 'Healthy' -or
                 $part.IsBoot -or $part.IsSystem -or -not $part.Guid -or -not $disk.Guid -or
-                $part.GptType -ne '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' -or
+                -not $part.GptType -or [guid]$part.GptType -ne [guid]'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' -or
                 [int64]$disk.LogicalSectorSize -le 0 -or [int64]$disk.PhysicalSectorSize -le 0) { throw 'Check the data and log disks' }
             $mounts = @($part.AccessPaths | Where-Object { $_ -and $_ -ine $root -and -not $_.StartsWith('\\?\Volume{') })
             if ($mounts.Count -gt 0) { throw 'Check other mounts' }
@@ -154,7 +154,8 @@ function Invoke-NativeStorage {
     Assert-NativeCondition ($a.Data.Size -eq $Plan.size -and $b.Data.Size -eq $Plan.size -and
         $a.Data.Logical -eq $Plan.sector -and $b.Data.Logical -eq $Plan.sector -and
         $a.Data.Physical -eq $b.Data.Physical -and $a.Log.Physical -eq $b.Log.Physical -and
-        $a.Log.Logical -eq $b.Log.Logical -and $a.Data.Id -ne $b.Data.Id -and $a.Log.Id -ne $b.Log.Id) 'Check the partition lengths, disk identities and physical and logical sector sizes.'
+        $a.Log.Logical -eq $b.Log.Logical -and $a.Data.Id -ne $b.Data.Id -and $a.Log.Id -ne $b.Log.Id -and
+        $a.Data.Id -ne $b.Log.Id -and $b.Data.Id -ne $a.Log.Id) 'Check the partition lengths, disk identities and physical and logical sector sizes.'
     if ($setup) {
         if ($Operation -eq 'check') {
             $e.topology = Get-NativeStorageReport $Plan $volumes

@@ -92,6 +92,7 @@ type nativeReview struct {
 	Agent, Job, Target, Action string
 	Plan                       nativePlan
 	Phase, State               string
+	Revision                   uint64
 	Until                      time.Time
 }
 type nativeReviews struct {
@@ -109,7 +110,7 @@ func nativeID() (string, error) {
 
 // Review tokens are kept only in the originating console. Consume the
 // approval even on a refusal, so retry always means fresh evidence.
-func (m *nativeReviews) issue(r nativeRequest, p nativePlan, phase, state string, now time.Time) (nativeResponse, error) {
+func (m *nativeReviews) issue(r nativeRequest, p nativePlan, phase, state string, revision uint64, now time.Time) (nativeResponse, error) {
 	token, err := nativeID()
 	if err != nil {
 		return nativeResponse{}, err
@@ -128,7 +129,7 @@ func (m *nativeReviews) issue(r nativeRequest, p nativePlan, phase, state string
 		return nativeResponse{}, errors.New("wait for earlier reviews to expire")
 	}
 	until := now.Add(5 * time.Minute)
-	m.items[token] = nativeReview{r.Agent, r.Job, r.Target, r.Action, p, phase, state, until}
+	m.items[token] = nativeReview{r.Agent, r.Job, r.Target, r.Action, p, phase, state, revision, until}
 	return nativeResponse{OK: true, State: "review", Plan: &p, Token: token, Expires: until, Checked: now, Held: phase != ""}, nil
 }
 
@@ -217,7 +218,7 @@ func (c nativeControl) canReturn(h *nativeReservation, e nativeObservation) bool
 	}
 	// A console which lost a reply must not race an operation on another
 	// console. A stopped process leaves a recoverable, time-bounded hold.
-	if (h.Phase == "setting-up" || h.Phase == "returning") && c.now().Before(h.Changed.Add(30*time.Minute)) {
+	if (h.Phase == "setting-up" || h.Phase == "returning") && c.now().Before(h.Changed.Add(nativeHoldWindow)) {
 		return false
 	}
 	return e.State == "clear" || e.State == "healthy" || h.Plan.Method == nativeStorage && e.State == "partial"
@@ -267,7 +268,7 @@ func (c nativeControl) run(ctx context.Context, r nativeRequest) (nativeResponse
 		if !c.canReturn(h, e) {
 			return zero, errors.New("wait for setup, synchronization or recovery to finish and refresh the copy")
 		}
-		v, err := c.reviews.issue(r, h.Plan, h.Phase, e.State, c.now())
+		v, err := c.reviews.issue(r, h.Plan, h.Phase, e.State, h.Revision, c.now())
 		v.Evidence = &e
 		return v, err
 	case "review":
@@ -287,27 +288,32 @@ func (c nativeControl) run(ctx context.Context, r nativeRequest) (nativeResponse
 			return zero, fmt.Errorf("the file plan is unchanged. %w", err)
 		}
 		p.nativeIdentity = e.nativeIdentity
-		v, err := c.reviews.issue(r, p, "", e.State, c.now())
+		v, err := c.reviews.issue(r, p, "", e.State, 0, c.now())
 		v.Evidence = &e
 		return v, err
 	}
 	return zero, errors.New("choose a native copy action")
 }
 
-func (c nativeControl) move(ctx context.Context, p nativePlan, from, to string) error {
-	return c.target(ctx, nativeTransition{Plan: p, From: from, To: to})
+func (c nativeControl) move(ctx context.Context, held nativeReservation, to string) (nativeReservation, error) {
+	err := c.target(ctx, nativeTransition{Plan: held.Plan, From: held.Phase, Revision: held.Revision, To: to})
+	if err != nil {
+		return nativeReservation{}, err
+	}
+	return nativeReservation{Plan: held.Plan, Phase: to, Revision: held.Revision + 1, Changed: c.now()}, nil
 }
 
 // A release is safe only after a positive provider check. Keep the target
 // reserved while releasing the agent. A retry can finish a one-sided save.
-func (c nativeControl) finish(ctx context.Context, r nativeRequest, p nativePlan, reason string) (nativeResponse, error) {
+func (c nativeControl) finish(ctx context.Context, r nativeRequest, claim nativeReservation, reason string) (nativeResponse, error) {
+	p := claim.Plan
 	var zero nativeResponse
 	s, err := c.fetch(ctx, r)
 	if err != nil {
 		return zero, err
 	}
 	h := s.Target.Plan.Native
-	if h == nil || h.Plan != p || h.Phase != "returning" {
+	if h == nil || h.Plan != p || h.Phase != "returning" || h.Revision != claim.Revision {
 		return zero, errors.New(nativeHeld)
 	}
 	if s.Job.Status.Native != nil {
@@ -315,17 +321,16 @@ func (c nativeControl) finish(ctx context.Context, r nativeRequest, p nativePlan
 			return zero, fmt.Errorf("the destination is still reserved. Confirm the paused source: %w", err)
 		}
 	}
-	if err := c.move(ctx, p, "returning", ""); err != nil {
+	if _, err := c.move(ctx, claim, ""); err != nil {
 		return zero, err
 	}
 	return nativeResponse{OK: true, State: "files", Detail: reason + " The job is paused. Review the file plan before resuming.", Checked: c.now()}, nil
 }
 
-func (c nativeControl) attention(ctx context.Context, p nativePlan, phase string, why error) (nativeResponse, error) {
-	if phase != "attention" {
-		if err := c.move(ctx, p, phase, "attention"); err != nil {
-			return nativeResponse{}, fmt.Errorf("confirm the saved target pause. %v. %w", why, err)
-		}
+func (c nativeControl) attention(ctx context.Context, claim nativeReservation, why error) (nativeResponse, error) {
+	p := claim.Plan
+	if _, err := c.move(ctx, claim, "attention"); err != nil {
+		return nativeResponse{}, fmt.Errorf("confirm the saved target pause. %v. %w", why, err)
 	}
 	return nativeResponse{OK: true, State: "attention", Held: true, Plan: &p, Detail: "The job stays paused. " + why.Error(), Checked: c.now()}, nil
 }
@@ -340,7 +345,7 @@ func (c nativeControl) commit(ctx context.Context, r nativeRequest, review nativ
 	plan := s.Target.Plan
 	if r.Action == "return" {
 		h := plan.Native
-		if h == nil || h.Plan != p || review.Phase != h.Phase {
+		if h == nil || h.Plan != p || review.Phase != h.Phase || review.Revision != h.Revision {
 			return zero, errors.New("the reserved operation changed. Refresh it first")
 		}
 		e, err := c.check(ctx, p, plan, false)
@@ -350,40 +355,34 @@ func (c nativeControl) commit(ctx context.Context, r nativeRequest, review nativ
 		if !c.canReturn(h, e) || e.State != review.State {
 			return zero, errors.New("the replication state changed. Check the current copy and review again")
 		}
-		phase := h.Phase
-		if phase == "returning" {
-			if err := c.move(ctx, p, phase, "attention"); err != nil {
-				return zero, err
-			}
-			phase = "attention"
-		}
-		if err := c.move(ctx, p, phase, "returning"); err != nil {
+		claim, err := c.move(ctx, *h, "returning")
+		if err != nil {
 			return zero, err
 		}
 		reason := "The provider confirmed the copy is no longer configured."
 		if p.Method == nativeStorage {
 			if e.State != "clear" {
 				if s.Job.Status.Native == nil {
-					return c.attention(ctx, p, "returning", errors.New("confirm the source reservation before removing a partnership"))
+					return c.attention(ctx, claim, errors.New("confirm the source reservation before removing a partnership"))
 				}
 				// Verify the original direction and all four stable IDs in the
 				// provider again before removing only this job's named groups.
 				if _, err := c.provider(ctx, "detach", p); err != nil {
-					return c.attention(ctx, p, "returning", err)
+					return c.attention(ctx, claim, err)
 				}
 			}
 			after, err := c.check(ctx, p, plan, false)
 			if err != nil {
-				return c.attention(ctx, p, "returning", err)
+				return c.attention(ctx, claim, err)
 			}
 			if after.State != "clear" {
-				return c.attention(ctx, p, "returning", errors.New("verify the original volumes are accessible and the partnership and its groups are gone"))
+				return c.attention(ctx, claim, errors.New("verify the original volumes are accessible and the partnership and its groups are gone"))
 			}
 			reason = "Windows confirmed both original drives are available. The next copy will compare all files."
 		} else if e.State == "healthy" {
 			reason = "The application keeps managing its healthy copy. No database was removed or activated. Keep its drives outside the file plan."
 		}
-		return c.finish(ctx, r, p, reason)
+		return c.finish(ctx, r, claim, reason)
 	}
 	now, err := nativeCandidate(p.nativeChoice, p.ID, s.Source, s.Target.Facts, s.Job, plan)
 	if err != nil {
@@ -396,43 +395,46 @@ func (c nativeControl) commit(ctx context.Context, r nativeRequest, review nativ
 	if _, err = c.check(ctx, p, plan, true); err != nil {
 		return zero, err
 	}
-	if err = c.move(ctx, p, "", "setting-up"); err != nil {
+	claim, err := c.move(ctx, nativeReservation{Plan: p}, "setting-up")
+	if err != nil {
 		return zero, err
 	}
 	if err = c.source(ctx, nativeTransition{Plan: p, To: "held"}); err != nil {
 		// The reply may have been lost. No provider operation has run.
-		return c.attention(ctx, p, "setting-up", fmt.Errorf("verify the source reservation and refresh before returning to file copies: %w", err))
+		return c.attention(ctx, claim, fmt.Errorf("verify the source reservation and refresh before returning to file copies: %w", err))
 	}
 	s, err = c.fetch(ctx, r)
 	if err != nil {
-		return c.attention(ctx, p, "setting-up", err)
+		return c.attention(ctx, claim, err)
 	}
-	if h := s.Target.Plan.Native; h == nil || h.Plan != p || h.Phase != "setting-up" || s.Job.Status.Native == nil || *s.Job.Status.Native != p {
-		return c.attention(ctx, p, "setting-up", errors.New("both servers must confirm the same saved pause"))
+	if h := s.Target.Plan.Native; h == nil || h.Plan != p || h.Phase != "setting-up" || h.Revision != claim.Revision || s.Job.Status.Native == nil || *s.Job.Status.Native != p {
+		return c.attention(ctx, claim, errors.New("both servers must confirm the same saved pause"))
 	}
 	// A provider may commit a change and then lose the response. Never
 	// repeat a start to find out. Query the actual relationship instead.
 	_, startErr := c.provider(ctx, "start", p)
 	e, checkErr := c.check(ctx, p, s.Target.Plan, false)
 	if checkErr != nil {
-		return c.attention(ctx, p, "setting-up", checkErr)
+		return c.attention(ctx, claim, checkErr)
 	}
 	if e.State == "clear" && startErr != nil && errors.Is(startErr, errNativeNotStarted) {
-		if err = c.move(ctx, p, "setting-up", "returning"); err != nil {
+		claim, err = c.move(ctx, claim, "returning")
+		if err != nil {
 			return zero, err
 		}
-		return c.finish(ctx, r, p, "Setup stopped before any change. "+startErr.Error())
+		return c.finish(ctx, r, claim, "Setup stopped before any change. "+startErr.Error())
 	}
 	if e.State != "healthy" && e.State != "copying" {
 		if startErr == nil {
 			startErr = errors.New(vmNonEmpty(e.Detail, "check the provider before returning to file copies"))
 		}
-		return c.attention(ctx, p, "setting-up", startErr)
+		return c.attention(ctx, claim, startErr)
 	}
-	if err = c.move(ctx, p, "setting-up", "active"); err != nil {
+	claim, err = c.move(ctx, claim, "active")
+	if err != nil {
 		return zero, err
 	}
-	return c.show(&nativeReservation{Plan: p, Phase: "active"}, e, ""), nil
+	return c.show(&claim, e, ""), nil
 }
 
 // Only a positively identified pre-mutation refusal can trigger automatic
