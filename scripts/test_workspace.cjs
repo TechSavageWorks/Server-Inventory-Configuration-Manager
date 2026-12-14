@@ -8675,6 +8675,28 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await layoutAt(f,'Backups and identity');
  }finally{await f.close();}});
 
+ await check('Replicate folders: the default confirmation follows only the current failover preview',async()=>{const f=await fixture(browser);try{
+  const p=f.page;
+  f.state.ui={schema:1,confirmStyle:'tick'};
+  f.filejobs.jobs=[{id:'fj1',name:'FS01 to FS02',source:'FS01.corp.example.com',target:'FS02',state:'insync',minutes:15,items:[{name:'Data',path:'D:\\Data',destPath:'E:\\Shares\\Data',synced:true,status:'done'}]}];
+  await goTool(f,'files');
+  await p.waitForSelector('tr[data-ff-job="fj1"]');
+  await viaTask(f,'#ffPane [data-ff-act="failover"]');
+  const preview=p.locator('#ffFoPreview'),tick=p.locator('#ffFoConfirmTick'),go=p.locator('#ffFoGo');
+  await preview.click();await tick.waitFor();
+  assert(await go.isDisabled());
+  await tick.click();
+  assert(await tick.isChecked()&&await go.isEnabled(),'the checkbox must stay selected');
+  await tick.uncheck();assert(await go.isDisabled(),'unticking disables failover');
+  await tick.check();await p.locator('#ffFoDown').check();
+  assert(await go.isDisabled()&&await tick.isHidden(),'a change requires another preview');
+  await preview.click();await tick.waitFor();
+  assert(!await tick.isChecked()&&await go.isDisabled(),'a new preview needs its own confirmation');
+  await tick.focus();await p.keyboard.press('Space');await go.click();
+  await p.waitForSelector('tr[data-ff-state="failedover"]');
+  const calls=f.filejobs.calls.filter(c=>c.body&&c.body.action==='failover');
+  assert.equal(calls.length,1);assert.equal(calls[0].body.confirm,'FS01');assert.equal(calls[0].body.hash,'h-fo');
+ }finally{await f.close();}});
  await check('Replicate folders: a job is set up in the wizard with nothing ticked, shown on one line, failed over after a preview and undone',async()=>{const f=await fixture(browser);try{
   const p=f.page;
   await goTool(f,'files');

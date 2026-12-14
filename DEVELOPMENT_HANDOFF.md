@@ -1,3 +1,9 @@
+## Continuous folder replication | Next Windows release
+
+In the failover preview the checkbox used to reset before it could fill in the old server name. Listen for input on the confirmation field, where the shared helper sends the change. A fresh preview clears confirmation and a reply for another job or source state cannot enable failover. The server still checks the name and preview hash.
+
+The new default-checkbox check failed on 7c373fc. Both Replicate folders checks passed with Edge and Chrome after the fix. Edge also passed the four confirmation styles. Run `scripts/test_workspace.cjs` with `SIMM_CHECK=Replicate folders:`. All jobs were fictional. Include the change in the next verified Windows batch.
+
 ## Windows resume and progress | 3.5.97 | [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7682313121)
 
 A Windows disk update now binds its saved position to the job, target, source disk, layout and journal state. A changed disk or receiver forces comparison. Scheduled journal copies can use the interrupted-file cache on large files. The job shows measured reads, sends, writes, saved work and remaining work separately from verification. Update the console, agents and Target Service together.
