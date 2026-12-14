@@ -13,13 +13,8 @@ const palette=[...new Set([...text.matchAll(/(?:fill|stroke)="(#[0-9A-Fa-f]{6})"
 assert(!/<\s*(image|script|filter|linearGradient|radialGradient|foreignObject)\b/i.test(text),'Icon must contain only editable flat vectors');
 assert(!/<!DOCTYPE|<!ENTITY|\b(?:href|style|opacity|on[a-z]+)\s*=/i.test(text),'Icon must not embed external/raster content or shading');
 assert.equal(palette.length,4,'Keep the icon to four solid colors');
-const sizes=[16,20,24,32,40,48,64,96,128,256];
-const frames=sizes.map(size=>new Resvg(svg,{fitTo:{mode:'width',value:size},font:{loadSystemFonts:false}}).render().asPng());
+const {sizes,frames,ico}=require('./windows_icon.cjs')(svg);
 sizes.forEach((size,i)=>{const reference=new Resvg(prepared.reference,{fitTo:{mode:'width',value:size},font:{loadSystemFonts:false}}).render().asPng();assert(frames[i].equals(reference),'Safe runtime SVG changed Illustrator pixels at '+size+'px');});
-const header=Buffer.alloc(6+sizes.length*16);header.writeUInt16LE(1,2);header.writeUInt16LE(sizes.length,4);
-let offset=header.length;
-sizes.forEach((size,i)=>{const at=6+i*16;header[at]=size===256?0:size;header[at+1]=size===256?0:size;header.writeUInt16LE(1,at+4);header.writeUInt16LE(32,at+6);header.writeUInt32LE(frames[i].length,at+8);header.writeUInt32LE(offset,at+12);offset+=frames[i].length;});
-const ico=Buffer.concat([header,...frames]);
 const outputs={'favicon.ico':ico,'server_inventory.ico':ico,'app-icon.png':frames[frames.length-1]};
 const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
 const manifest={schema_version:2,source,source_sha256:hash(svg),editable_source:prepared.editable_source,editable_source_sha256:prepared.editable_source_sha256,palette,ico_sizes:sizes,renderer:'@resvg/resvg-js@2.6.2',assets:Object.fromEntries(Object.entries(outputs).map(([name,data])=>[name,{sha256:hash(data),size:data.length}]))};

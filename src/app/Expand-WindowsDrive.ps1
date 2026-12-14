@@ -74,7 +74,7 @@ function Confirm-GrowthUnencrypted([string]$Letter) {
     if (Get-Command -Name Get-BitLockerVolume -ErrorAction SilentlyContinue) {
         $bl = Get-BitLockerVolume -MountPoint ($Letter + ':') -ErrorAction Stop
         if (-not $bl -or [string]$bl.VolumeStatus -ne 'FullyDecrypted' -or [int]$bl.ProtectionStatus -ne 0 -or [int]$bl.LockStatus -ne 0) {
-            throw 'BitLocker is protecting, converting or locking this drive. SIMM will not change it.'
+            throw 'BitLocker is protecting, converting or locking this drive. The drive cannot be extended.'
         }
     } elseif (Test-Path -LiteralPath (Join-Path $env:SystemRoot 'System32\manage-bde.exe')) {
         $query = "DriveLetter='" + $Letter + ":'"
@@ -176,7 +176,7 @@ function Use-GrowthMount($Part,[scriptblock]$Body) {
 function Confirm-GrowthFolder([string]$Path,[string[]]$Allowed) {
     foreach ($file in @(Get-ChildItem -LiteralPath $Path -Force)) {
         if ($Allowed -notcontains $file.Name -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            throw 'The recovery partition also contains custom files or links. SIMM will not remove it.'
+            throw 'The recovery partition also contains custom files or links. It cannot be removed safely.'
         }
     }
 }

@@ -1,4 +1,4 @@
-## Practice migration in the Windows console · 3.5.99
+## Practice migration in the Windows console · 3.5.100
 
 Choose **New migration → Practice with an example** for 72 fictional jobs, or use **Practice migration** in a supported job's Tasks. The exercise uses a static selection of the settings already displayed in the console. A partial selection explains what is unavailable. Reopen the exercise to pick up later changes. Practice never changes readiness, test evidence, a schedule or the job.
 
@@ -7,6 +7,18 @@ The isolated frame in `src/app/job_practice.html` is embedded in the application
 Try looking up the newest order before and after a file copy, an interrupted transfer or a return to the original. Disk failback can copy writes in reverse. A Windows file rollback requires a separate save and restore. A responding witness is insufficient to promote a server. Even a saved automatic preference needs an independent isolation check and operator confirmation. Background alerts only record an incident.
 
 Run the workspace checks containing `Practice migration:` and `Recovery evidence and background alerts`. They cover the production page, saved settings, client behavior, approval and a matrix of simulated failures. `TestApplicationPageEmbedsOnlyInertPracticeTemplate` also checks the actual page handler. These tests use fictional records and do not validate a live cutover, application consistency or physical infrastructure. Publish and verify the signed Windows release before updating public examples and screenshots.
+
+## Drive Extender for projects without SIMM · 3.5.99 candidate
+
+Work on [#1004](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1004), `feat/standalone-drive-extender`, starts at `f7c2270` on `release/next` after SIMM 3.5.97. The owner confirmed the duplicate console download can go. Replace it at the existing `Extend-Windows-Drive.exe` URL with a portable Drive Extender for a local administrator. Keep the integrated Tools, Discovery, paired job and command-line paths. Share the Windows engine, Scale checks and review flow.
+
+The separate Windows entry point, local-only server, shared wizard, resource builder and independent signature and checksum checks are in this branch. Build with `npm ci --prefix scripts/icon-tools` and `python scripts/build_drive_extender.py --tests`. Use `SIMM_CHECK="Standalone Drive Extender"` with `scripts/test_workspace.cjs`. The standalone user folder is `%LOCALAPPDATA%\Drive Extender`. Run the Windows app as administrator on the computer that owns the volume. For a managed SIMM copy or paired target, use the integrated wizard.
+
+On the 3.5.97 baseline, local Go 1.20.14 Windows x64 cross-builds and vet succeeded. Chromium passed the local app and six integrated drive scenarios using synthetic inputs, including Scale, recovery confirmation and blocked disks. Layout, original baseline and icon checks passed. Next verify the renamed executable in the Windows native job and the independent signatures on the release. No release marker change here. Merged the 3.5.98 source at 1b1fbee. Keep its release batch #1005 separate and verify its publication before releasing 3.5.99.
+
+The [first Windows run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205244284) verified the executable metadata. PowerShell split the Go test flag, so the native job stopped before the launch check. Quoted `'-test.v'` as in the SIMM test runner and brought in `fa786bd` (the same release tree).
+
+On [b2debb6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49206459621), Windows verified the Drive Extender identity, local-only routes and a renamed launch and clean close. The shared engine grew a disposable NTFS volume from 256 to 512 MiB and preserved its test file. Edge, Chromium and simulated recovery passed. The 3.5.98 marker and approved #1002 arrived on `release/next` during this run. Merged that branch through `6b3653e`, updated the 3.5.99 release notes and verified that the standalone page stayed byte-identical. Validate this combined tree for batch #1008. The release marker stays at 3.5.98 until the source passes on the batch. Verify both signed Windows downloads before refreshing the guide.
 
 ## Receiver disk file visibility
 
