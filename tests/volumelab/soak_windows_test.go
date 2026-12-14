@@ -44,12 +44,12 @@ func soakWriter(ctx context.Context, v *volume, issued []time.Time) error {
 
 type soakDelivery struct {
 	*pointLink
-	confirmedAt     []time.Time
-	pauseAt         time.Time
-	local, paired   time.Duration
-	held, continued uint64
-	retry           []cr.Record
-	proof           []byte
+	confirmedAt            []time.Time
+	pauseAt                time.Time
+	local, paired, probing time.Duration
+	held, continued        uint64
+	retry                  []cr.Record
+	proof                  []byte
 }
 
 // Pause locally while the target holds a committed receipt. The response
@@ -99,11 +99,15 @@ func (s *soakDelivery) hold(ctx context.Context, q *cr.BufferedSource) error {
 	if err != nil {
 		return err
 	}
-	for i := 0; i < 20; i++ {
+	// Schedule all twenty attempts against a single clock. A disk stall
+	// delays the current probe, not the deadline for every later probe.
+	probeStart := time.Now()
+	for i := 1; i <= 20; i++ {
+		due := probeStart.Add(time.Duration(i) * 200 * time.Millisecond)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(time.Until(due)):
 		}
 		if n, e := q.DrainGroups(ctx, func(context.Context, []cr.Record) ([]byte, error) {
 			return nil, errors.New("delivery during Pause")
@@ -123,6 +127,10 @@ func (s *soakDelivery) hold(ctx context.Context, q *cr.BufferedSource) error {
 		return errors.New("expected only intake to advance during Pause")
 	}
 	s.continued = end.Cursor - start.Cursor
+	s.probing = time.Since(probeStart)
+	if s.probing < 4*time.Second {
+		return errors.New("short Pause observation")
+	}
 	if reply, err := s.post("continue", nil); err != nil || len(reply) != 0 {
 		return errors.Join(cr.ErrPhase, err)
 	}
@@ -207,7 +215,8 @@ func (s *soakDelivery) run(ctx context.Context, q *cr.BufferedSource) error {
 }
 
 func TestSustainedCapture(t *testing.T) {
-	if os.Getenv("SIMM_POINT_WIRE") != "raw-soak" {
+	wire := os.Getenv("SIMM_POINT_WIRE")
+	if wire != "raw-soak" && wire != "raw-batch" {
 		t.Skip("requires a private live pair")
 	}
 	epoch := trial(t, "SIMM909-SRC")
@@ -256,6 +265,7 @@ func TestSustainedCapture(t *testing.T) {
 	defer func() { cancel(); <-wrote; <-sent }()
 	tip := id.Boundary()
 	var ring, queue, batches uint64
+	var waiting time.Time
 	for tip.Cursor < SoakRecords {
 		fail(t, ctx.Err())
 		select {
@@ -278,6 +288,23 @@ func TestSustainedCapture(t *testing.T) {
 		if n := r.tail - r.ack; n > ring {
 			ring = n
 		}
+		// Collect up to five pending slots before admission, bounded by
+		// elapsed time. No sleeping under a journal lock and no driver
+		// receipt while data exists only in the volatile ring.
+		if wire == "raw-batch" && r.tail-r.ack < 5 && r.tail < SoakRecords {
+			if waiting.IsZero() {
+				waiting = time.Now()
+			}
+			if time.Since(waiting) < 400*time.Millisecond {
+				select {
+				case <-wrote:
+					fail(t, writeErr)
+				case <-time.After(5 * time.Millisecond):
+					continue
+				}
+			}
+		}
+		waiting = time.Time{}
 		tip = captureGroup(t, v, q, tip, r, SoakRecords, active)
 		batches++
 		p, err := q.Progress()
@@ -334,12 +361,25 @@ func checkSoakSource(t *testing.T, dir string, want cr.Position) {
 func (s *soakDelivery) report(t *testing.T, start, stopped time.Time, issued []time.Time) {
 	t.Helper()
 	lags := make([]time.Duration, len(issued))
+	var slow int
+	var longest, first, last int
 	for i, at := range issued {
 		if at.IsZero() || s.confirmedAt[i].Before(at) {
 			t.Fatal("invalid receipt time")
 		}
 		lags[i] = s.confirmedAt[i].Sub(at)
+		if lags[i] > lags[longest] {
+			longest = i
+		}
+		if lags[i] > 5*time.Second {
+			if slow == 0 {
+				first = i + 1
+			}
+			last = i + 1
+			slow++
+		}
 	}
+	t.Logf("slow=%d firstSlow=%d lastSlow=%d worstAt=%d probes=%s", slow, first, last, longest+1, s.probing)
 	sort.Slice(lags, func(i, j int) bool { return lags[i] < lags[j] })
 	p95, worst := lags[(len(lags)*95+99)/100-1], lags[len(lags)-1]
 	drain := s.confirmedAt[len(lags)-1].Sub(stopped)

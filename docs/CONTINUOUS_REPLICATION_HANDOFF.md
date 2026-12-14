@@ -2,6 +2,32 @@
 
 ## Volume capture lab
 
+### Bounded intake on two hard disks
+
+After [8b41f5b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8b41f5bd2969048e5810bbb2c6d8fd99c0c8d8fe), the lab reader tried [bounded admission](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sustained-delivery-with-a-delayed-receiver) on the same two HDDs. Each of three fresh epochs delivered all 3,000 records with an exact retry of the delayed group. Both guests independently reopened at the same final digest and Pause. The receiver scratch disk still saw no writes and there were no new virtual disk errors in these three runs. All three missed the receipt age limit. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49226687621) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49226687641) passed on 8b41f5b. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49226687621/job/151440743796) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+Run 3 waited a fresh 200 ms before each Pause check. The twenty checks took 10.570 s including time spent waiting on the queue. Runs 4 and 5 scheduled the same checks from one start time. Both still required at least four seconds of Pause. The grouping rules, timing limits, writer and independent checks were unchanged. A late record below means its sender observed the committed receipt more than five seconds after issue.
+
+| Run | Confirmed records | Sampled peak backlog | Records admitted while paused | Local and paired Pause | Receipt age p95 and max | Drain | Result |
+| --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| 3 | 3,000 | 196 | 103 | 151.4 ms and 4.938 s | 15.777 s and 20.964 s | 3723 ms | Excluded |
+| 4 | 3,000 | 130 | 43 | 714.1 ms and 4.976 s | 9.633 s and 14.372 s | 1693 ms | Excluded |
+| 5 | 3,000 | 128 | 46 | 255.6 ms and 5.213 s | 10.788 s and 14.112 s | 5139 ms | Excluded |
+
+| Run | Intake batches | Delivery groups | Socket bytes sent / received | Peak private MiB, source / receiver | OS VHDX write bytes, source / receiver | Physical disk write bytes, source host drive / receiver host drive |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 355 | 277 | 18,398,006 / 61,966 | 80.79 / 45.69 | 538,733,288 / 78,412,336 | 866,077,184 / 218,528,256 |
+| 4 | 388 | 317 | 18,419,421 / 70,524 | 74.66 / 48.13 | 533,743,736 / 33,478,656 | 681,613,312 / 86,194,176 |
+| 5 | 364 | 289 | 18,360,392 / 64,533 | 72.58 / 48.63 | 702,175,624 / 25,802,752 | 1,464,600,576 / 139,094,016 |
+
+| Run | Held receipt through | Pause observation | Records over 5 s | First and last late sequences | Slowest sequence | Ring occupancy at busiest sample | Writer time |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| 3 | 113 | 10.570 s | 664 | 97 and 2991 | 97 | 18/256 | 303.310 s |
+| 4 | 105 | 4.489 s | 298 | 92 and 1741 | 92 | 16/256 | 300.838 s |
+| 5 | 102 | 4.243 s | 569 | 30 and 3000 | 103 | 22/256 | 303.756 s |
+
+These columns include guest and host OS activity. The source journal and observed scratch disk shared one physical disk. To separate those writes, the next comparison will put only new source OS writes on a third drive, an SSD, with a private differencing disk. Keep the workload and the thresholds fixed and recheck the original journals after startup. Native application jobs and existing Pause behavior remain unchanged.
+
 ### Delayed receiver and in-flight Pause
 
 After [a8462be](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a8462be1ceb7fc5b40ef10065f1a92a90859aede), both Windows Server 2025 guests started a new [slow receiver trial](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sustained-delivery-with-a-delayed-receiver) on DESKTOP. The four original disk hashes matched before the run. Separate physical host disks hold each guest's new OS writes and scratch disk. Reads of both OS parents still share a disk. Only the temporary source uses test signing, with one-boot Driver Verifier limited to its X filter. Windows reused the earlier device instance, so the fresh partition GUID check matters. Two partial identities failed cleanly. Both series of nine direct checks passed. A separate 100 repetitions preserved all 1,600 disjoint pairs and flagged all 1,600 overlapping pairs as gaps. An ambiguous order still requires a new baseline. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49212872582) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49212872560) passed on a8462be. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49212872582/job/151397201298) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.

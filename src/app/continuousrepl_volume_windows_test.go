@@ -273,7 +273,7 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 }
 
 func TestContinuousReplicationLiveVolume(t *testing.T) {
-	soak := *labStage == "raw-soak"
+	soak := *labStage == "raw-soak" || *labStage == "raw-batch"
 	if !soak && *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" && *labStage != "live-ledger" && !lab.DeleteTrial(*labStage) && !lab.GroupedTrial(*labStage) {
 		t.Skip("requires a live disposable pair")
 	}
@@ -709,7 +709,7 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 	}
 	// No pairing input is inherited. The helper's standard error is
 	// reserved for framed requests. Its verbose test log goes to stdout.
-	soak := *labStage == "raw-soak"
+	soak := *labStage == "raw-soak" || *labStage == "raw-batch"
 	test := "TestLivePointCapture"
 	if soak {
 		test = "TestSustainedCapture"
