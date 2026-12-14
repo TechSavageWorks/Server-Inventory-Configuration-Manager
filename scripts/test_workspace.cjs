@@ -11331,6 +11331,55 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.keyboard.press('Escape');await p.locator('#vrDialog').waitFor({state:'hidden'});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Job verification separates rehearsals from application results and shows retests',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const now=new Date().toISOString(),journal={sequence:0,apps:[],appResults:[]};
+  const checks=[{id:'application',title:'Application validation',status:'unknown',detail:'Choose checks.'}];
+  let tries=0;
+  await p.route('**/api/repl/readiness',async r=>{
+    const q=r.request().postDataJSON().verification;calls.push(q);
+    if(q.action==='plan'){journal.apps=q.apps;journal.sequence++;checks[0].detail='Source · 0 of 1 passed';}
+    if(q.action==='observe'||q.action==='run'){
+      const pass=q.action==='observe'||++tries>1;
+      if(q.action==='run'){checks[0].status=pass?'pass':'fail';checks[0].detail=pass?'Source · 1 of 1 passed.':'Source · 0 of 1 passed · 1 failed.';}
+      journal.appResults.push({check:journal.apps[0],phase:q.phase,revision:'A',origin:q.action==='observe'?'Application owner':'Console web request',at:now,status:pass?'pass':'fail',note:q.note||(pass?'HTTP 200 with the expected text.':'HTTP 200, but the expected text was missing.')});
+      journal.sequence++;
+    }
+    await r.fulfill({json:{ok:true,verification:journal,phase:'source',live:true,readiness:{decision:'review',revision:'A',evaluated:now,checks}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpVerify');
+  const box=p.locator('#vrBody'),btn=name=>box.getByRole('button',{name,exact:true});
+  await p.locator('#vrNav').getByText('Applications').click();
+  await box.getByLabel('Page path').fill('/health');await box.getByLabel('Expected text',{exact:true}).fill('Orders online');
+  await btn('Save check').click();await btn('Run checks').click();
+  await btn('Retest').waitFor();
+  assert.deepEqual(journal.apps,[{kind:'https',target:'/health',expected:'Orders online'}]);
+  assert.equal(tries,1);assert.match(await box.textContent(),/text was missing/);
+  await box.getByLabel('Checking').selectOption('rehearsal');
+  assert.equal(await btn('Run checks').count(),0);await btn('Record outcome').click();
+  await box.getByLabel('Application owner').fill('Casey');await box.getByLabel('Workflow result').selectOption('pass');
+  await box.getByLabel('Observed outcome').fill('Page loaded in console');await box.getByRole('checkbox').check();
+  await btn('Record observation').click();await box.getByText('Page loaded in console',{exact:true}).first().waitFor();
+  assert.equal(tries,1);assert.equal(checks[0].status,'fail');
+  await box.getByLabel('Checking').selectOption('source');await btn('Retest').click();
+  await box.getByText('Source · 1 of 1 passed.').waitFor();
+  assert.equal(journal.appResults.length,3);
+  if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/apps.png'});}
+  await box.getByText('Application history · 3').click();
+  await p.setViewportSize({width:390,height:590});
+  assert(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};

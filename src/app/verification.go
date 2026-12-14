@@ -18,10 +18,14 @@ import (
 )
 
 type vrRecord struct {
-	Agent    string   `json:"agent"`
-	Job      string   `json:"job"`
-	Sequence uint64   `json:"sequence"`
-	Tests    []vrTest `json:"tests,omitempty"`
+	Apps       []vrApp       `json:"apps,omitempty"`
+	RTO        int           `json:"rto,omitempty"`
+	AppEpoch   uint64        `json:"appEpoch,omitempty"`
+	AppResults []vrAppResult `json:"appResults,omitempty"`
+	Agent      string        `json:"agent"`
+	Job        string        `json:"job"`
+	Sequence   uint64        `json:"sequence"`
+	Tests      []vrTest      `json:"tests,omitempty"`
 }
 
 type vrTest struct {

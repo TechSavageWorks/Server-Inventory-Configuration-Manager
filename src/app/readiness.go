@@ -215,6 +215,9 @@ func rdyRevision(in rdyInput) string {
 	if next := spec.Receiver.Then; next != nil {
 		fp.Additional = append(fp.Additional, "next:"+strings.ToLower(next.Address+"|"+next.Thumbprint))
 	}
+	if v := in.Verification; v.AppEpoch != 0 || len(v.Apps) > 0 || v.RTO > 0 {
+		fp.Additional = append(fp.Additional, "apps:"+vrHash([]any{v.Apps, v.AppEpoch, v.RTO}))
+	}
 	sort.Strings(fp.Additional)
 	for _, d := range spec.Disks {
 		fp.Disks = append(fp.Disks, disk{d.Source, d.Target, d.Serial, d.Size})
@@ -470,7 +473,7 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	add(vrTestCheck(in, out.Revision))
 
 	// 8. Application validation (advisory).
-	add(rdyCheck{ID: "application", Title: "Application validation", Status: rdyUnknown, Source: "Not recorded", Detail: "No success test for the applications on this server is recorded.", Fix: "Write down how you will check the applications from a client after the cutover, then record it as an exception."})
+	add(vrAppCheck(in, out.Revision))
 
 	// 9. Rollback plan (advisory).
 	c = rdyCheck{ID: "rollback", Title: "Rollback plan", Source: agentSource, ObservedAt: observed}

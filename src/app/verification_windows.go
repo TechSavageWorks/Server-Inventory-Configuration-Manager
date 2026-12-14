@@ -37,14 +37,18 @@ func (a *application) vrHyperV(f replFailover, job, thumb string) *replTargetTes
 }
 
 type vrRequest struct {
-	Action    string `json:"action"`
-	Revision  string `json:"revision"`
-	Sequence  uint64 `json:"sequence"`
-	ID        string `json:"id"`
-	Owner     string `json:"owner"`
-	Status    string `json:"status"`
-	Note      string `json:"note"`
-	Confirmed bool   `json:"confirmed"`
+	Apps      []vrApp `json:"apps"`
+	Index     int     `json:"index"`
+	Phase     string  `json:"phase"`
+	RTO       int     `json:"rto"`
+	Action    string  `json:"action"`
+	Revision  string  `json:"revision"`
+	Sequence  uint64  `json:"sequence"`
+	ID        string  `json:"id"`
+	Owner     string  `json:"owner"`
+	Status    string  `json:"status"`
+	Note      string  `json:"note"`
+	Confirmed bool    `json:"confirmed"`
 }
 
 func (a *application) vrHandle(w http.ResponseWriter, r *http.Request, console *replConsole, client replAgentAPI, in rdyInput, q vrRequest) {
@@ -61,6 +65,10 @@ func (a *application) vrHandle(w http.ResponseWriter, r *http.Request, console *
 	var err error
 	switch q.Action {
 	case "", "get":
+	case "plan":
+		err = store.vrChange(agent, job, &q.Sequence, func(v *vrRecord) error { return v.saveApps(q.Apps, q.RTO) })
+	case "run", "observe":
+		err = a.vrRunApps(r.Context(), console, client, in, q)
 	case "test":
 		err = store.vrChange(agent, job, &q.Sequence, func(v *vrRecord) error {
 			return v.recordTest(q.ID, q.Owner, q.Status, q.Note, q.Confirmed, in.Now)
@@ -83,5 +91,5 @@ func (a *application) vrHandle(w http.ResponseWriter, r *http.Request, console *
 	for _, t := range in.Verification.Tests {
 		current[t.ID] = vrSameCopy(t, in, res.Revision)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "readiness": res, "verification": in.Verification, "currentTests": current, "live": in.View.Spec.FilesOnly})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "readiness": res, "verification": in.Verification, "currentTests": current, "live": in.View.Spec.FilesOnly, "phase": vrAppPhase(in), "cutover": in.View.Status.CutoverAt})
 }
