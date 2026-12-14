@@ -210,6 +210,16 @@ function normal(m) {
 function rollback(r) {
   var m=r.mode, f=m.family, s=[], t=r.machine;
   function put(){s.push(step.apply(null,arguments));}
+  if(f==='rehearsal'){
+    put('review','Review stopped services',r.failed?
+      'Resolve the failed start on the source and check which services still need attention. Leave the replacement alone.':
+      'Check which source services the rehearsal stopped. The replacement has stayed unchanged throughout.',6,{},
+      null,r.failed?'Confirm repair':null);
+    put('restore','Recover source services','Restore only the recorded services in reverse stop order. Leave replication paused.',12,
+      {source:'Serving · job paused',owner:'source'});
+    put('recheck','Verify service recovery',m.check,6);
+    return s;
+  }
   if(m.observe){
     put('check','Check standby isolation','Verify the standby never started and confirm the original can return safely.',9,{},
       fault('rollback','Standby status unknown','The standby state could not be verified. Keep the source isolated.','Confirm that the standby is off independently.'));
@@ -287,12 +297,12 @@ function rollback(r) {
       put('power','Recover the old server manually','Undo cannot power the original back on. Check isolation and any missing changes before restarting FS01 and opening the shares.',36,
         {source:'Online · isolated'},null,'Confirm manual recovery');
     }
-    put('restore',f==='sql'?'Reopen the old database':f==='windows'||f==='rehearsal'?'Recover source services':'Restore the original',
-      f==='windows'||f==='rehearsal'?'Verify the original server and restart only the services recorded by this attempt, in reverse stop order. Keep replication paused.':
+    put('restore',f==='sql'?'Reopen the old database':f==='windows'?'Recover source services':'Restore the original',
+      f==='windows'?'Verify the original server and restart only the services recorded by this attempt, in reverse stop order. Keep replication paused.':
       f==='sql'?'Recover the original database and re-enable the reviewed SQL jobs. The replacement database stays offline.':
       f==='agent'?'Verify the replacement is off. Bring the original back if necessary. Ask the agent to restore stopped services and pause replication.':
       'Verify the original workload, start only what was stopped and confirm the old endpoint is serving again.',16,
-      {source:f==='windows'||f==='rehearsal'?'Serving · job paused':'Serving clients',owner:'source'});
+      {source:f==='windows'?'Serving · job paused':'Serving clients',owner:'source'});
   }
   put('recheck','Verify the return','Check application access from a client, review the last writes and retain the recovery record.',9,{point:'Return verified'});
   return s;

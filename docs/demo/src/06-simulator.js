@@ -125,8 +125,8 @@ function mount(){
   function describe(){
     var m=run.mode,back=run.phase==='rollback';
     if(run.failed)return run.failed.label;
+    if(run.status==='paused'||run.status==='returned'&&m.family==='rehearsal')return 'Services restored · job paused';
     if(run.status==='returned')return m.family==='test'?'Test ended':'Original restored';
-    if(run.status==='paused')return 'Services restored · job paused';
     if(run.status==='complete'&&m.observe)return m.observe==='off'?'Standby unchanged':'Alert raised';
     if(run.status==='complete')return ({test:'Test running',monitor:'Failed over',reverse:'Failed back',dc:'Old DC retired',
       folder:'Failed over',lab:'Illustration complete'})[m.family]||'Cut over';
@@ -171,9 +171,9 @@ function mount(){
       return;
     }
     if(!current){
-      if(run.status==='returned')note('Recovery complete',describe(),m.family==='test'?'Only test resources were removed. Production continued throughout the test.':
+      if(m.family==='rehearsal')note('Rehearsal complete','No takeover occurred',m.check,'ps-good');
+      else if(run.status==='returned')note('Recovery complete',describe(),m.family==='test'?'Only test resources were removed. Production continued throughout the test.':
         'The original is serving clients again.'+(run.machine.reconciled?' The new record was reconciled before return.':' The replacement is no longer serving the workload.'),'ps-good');
-      else if(run.status==='paused')note('Rehearsal complete','No takeover occurred',m.check,'ps-good');
       else if(m.family==='test')note('Isolated test','Production stayed online',
         run.scenario==='cleanup'?'Choose End test to practice an interrupted cleanup. Production stays online.':
         m.sqlTest?'End the test to remove the temporary database. Log shipping continues.':

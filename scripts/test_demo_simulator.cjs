@@ -18,7 +18,7 @@ function exerciseModel(){
   assert(methods.length>=13);
   for(const id of methods)assert(P.modes.some(m=>m.method===id),'No exercise for '+id);
   assert.equal(new Set(P.modes.map(m=>m.id)).size,P.modes.length);
-  let combinations=0,failures=0,backs=0;
+  let combinations=0,failures=0,backs=0,early=0;
   for(const m of P.modes){
     const options=P.scenarios(m);
     assert.equal(options.length,new Set(options.map(o=>o.id)).size,m.id);
@@ -29,12 +29,27 @@ function exerciseModel(){
       assert.equal(r.mode,m);assert.equal(r.scenario,option.id);
       assert(!P.beginReturn(r),mark);
       const fresh=P.create(m.id,option.id);
-      let ticks=0;
       function drive(state){
+        let ticks=0;
         while(!P.completed(state)){
           assert(++ticks<100,'Loop in '+mark);
           const p=P.current(state);
           assert(p.title&&p.text&&p.seconds>0,mark);
+          // Operators may choose recovery at any pause, including before
+          // startup, after a failure or while reviewing a client write.
+          if(state.phase==='forward'&&P.canReturn(state)){
+            const recovery=structuredClone(state);
+            assert(P.beginReturn(recovery));
+            if(state.machine.prepared&&!m.manual){
+              assert(recovery.steps.some(p=>p.id==='switchback'),mark+' return to original Windows');
+            }
+            if(!state.machine.activated)assert(!recovery.steps.some(p=>p.id==='undo'),mark+' no route to undo');
+            if(state.machine.writes)assert.equal(P.current(recovery).id,'preserve',mark);
+            drive(recovery);assert.equal(recovery.machine.owner,'source',mark);
+            assert.equal(recovery.status,'returned',mark);
+            if(!m.manual)assert(!recovery.machine.prepared,mark);
+            early++;
+          }
           if(state.failed){
             const frozen=JSON.stringify(state);
             assert(!P.advance(state,true),mark);
@@ -43,18 +58,8 @@ function exerciseModel(){
             if(state.failed.id==='final'&&m.family==='windows'){
               assert.equal(state.machine.owner,'source');assert.equal(state.machine.target,'Stage retained');
             }
-            if(state.phase==='forward'&&P.canReturn(state)){
-              const recovery=structuredClone(state);
-              assert(P.beginReturn(recovery));
-              if(state.machine.prepared&&!m.manual){
-                assert(recovery.steps.some(p=>p.id==='switchback'),mark+' return to original Windows');
-              }
-              if(!state.machine.activated)assert(!recovery.steps.some(p=>p.id==='undo'),mark+' no route to undo');
-              drive(recovery);assert.equal(recovery.machine.owner,'source',mark);
-              if(!m.manual)assert(!recovery.machine.prepared,mark);
-            }
             assert(P.retry(state),mark);
-            failures++;
+            if(state===r)failures++;
             continue;
           }
           if(p.gate){
@@ -70,7 +75,10 @@ function exerciseModel(){
           if(p.id==='test')assert.equal(state.machine.owner,'source',mark);
           assert(P.advance(state,true),mark);
           if(m.family==='test')assert.equal(state.machine.owner,'source',mark);
-          if(m.family==='rehearsal')assert.notEqual(state.machine.owner,'target',mark);
+          if(m.family==='rehearsal'){
+            assert.notEqual(state.machine.owner,'target',mark);
+            if(state.index>=2||state.phase==='rollback')assert.equal(state.machine.target,'Unchanged',mark);
+          }
           if(m.family==='monitor'||option.id==='offline')assert(!['stop','final'].includes(p.id),mark);
         }
         assert(!P.advance(state,true));assert(!P.retry(state));
@@ -102,7 +110,7 @@ function exerciseModel(){
       combinations++;
     }
   }
-  console.log('PASS',methods.length,'app methods,',P.modes.length,'exercises,',combinations,'scenarios,',failures,'failures retried,',backs,'returns');
+  console.log('PASS',methods.length,'app methods,',P.modes.length,'exercises,',combinations,'scenarios,',failures,'failures retried,',backs,'returns,',early,'mid-run recovery paths');
 }
 exerciseModel();
 
@@ -235,6 +243,17 @@ async function exerciseBrowser(){
       return tried;
     },process.argv.includes('--all'));
     console.log('PASS browser controls for',count,'combinations');
+    await el('#ps-choose').selectOption('service-recovery');
+    await el('#ps-scenario').selectOption('restart');
+    await click('#ps-step');await click('#ps-step');await click('#ps-run');
+    await click('#ps-step');await click('#ps-step');
+    assert.equal(await state(),'failed');
+    await click('#ps-return');
+    assert.equal(await el('#ps-run').innerText(),'Confirm repair');
+    await click('#ps-run');await click('#ps-step');await click('#ps-step');
+    assert.equal(await state(),'returned');
+    assert.match(await el('#ps-to').innerText(),/Unchanged/);
+    assert.match(await el('#ps-notes').innerText(),/No takeover occurred/);
     await el('#ps-choose').selectOption('sql-log');
     await el('#ps-scenario').selectOption('writes');
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
