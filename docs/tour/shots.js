@@ -6,7 +6,7 @@ window.TOUR_SHOTS = {
  "shots": {
   "this-server": {
    "screen": "Discovery → Servers",
-   "sha256": "74528f78b7fd49aedf349262da0e0336c07481852260882af191f5a5e439687d",
+   "sha256": "b6cd464d122914135aa02057824ce8c577099ddc65d7889993fe03783b1ef5dd",
    "selectors": [
     "#discoveryNav [data-tool=\"server\"]",
     "#outputPath",
@@ -25,11 +25,11 @@ window.TOUR_SHOTS = {
      20.2
     ],
     [
-     72.6,
+     72,
      28.1
     ],
     [
-     44.3,
+     44.2,
      36.5
     ],
     [
@@ -37,14 +37,14 @@ window.TOUR_SHOTS = {
      47.8
     ],
     [
-     93.4,
+     93.7,
      93.8
     ]
    ]
   },
   "server-report": {
    "screen": "Server report (HTML, also Word and text)",
-   "sha256": "75fa8a720e3fbea63b29ea44e3ac3176ab09efc029b33f2c1290293b1f4a43f6",
+   "sha256": "7454ac520b67341377202a86cd0d2106463bbf8acc3967adbad73400ba3ff16d",
    "selectors": [
     ".profile-card",
     ".health-card",
@@ -63,21 +63,21 @@ window.TOUR_SHOTS = {
     ],
     [
      23.3,
-     78.5
+     76.4
     ],
     [
      23.3,
-     89.2
+     87
     ],
     [
-     75.9,
+     76.2,
      5.6
     ]
    ]
   },
   "restore-package": {
    "screen": "Migration and replication → Restore & move roles",
-   "sha256": "f81675bbc4bdc325cf7ddbb3519f4050183ecc0da651ea2916bf4247841b5b17",
+   "sha256": "62a4a66adbc059367dc03ba5ebc416c229047b7883987c257d5d656326f8068c",
    "selectors": [
     "#restoreWhat",
     "#restoreMismatch",
@@ -92,25 +92,25 @@ window.TOUR_SHOTS = {
     ],
     [
      21.2,
-     49.5
+     47.5
     ],
     [
      21.2,
-     53.9
+     51.9
     ],
     [
      21.8,
-     68
+     66
     ],
     [
-     93.4,
+     93.8,
      93.8
     ]
    ]
   },
   "restore-live": {
    "screen": "Migration and replication → Restore & move roles",
-   "sha256": "07ff043a409bedad42283f4d5f723da9602a8bb8ec23b1448baa1bfa90b16b8b",
+   "sha256": "8b6ddb14cb4a0b15537e0fbe61f40e971095360cfc72505461a3acc5a65b14b6",
    "selectors": [
     "#rlOld",
     "#rlLook",
@@ -123,7 +123,7 @@ window.TOUR_SHOTS = {
      20.2
     ],
     [
-     21.2,
+     21.1,
      28.1
     ],
     [
@@ -138,7 +138,7 @@ window.TOUR_SHOTS = {
   },
   "vmware-host": {
    "screen": "Discovery → Virtualization Platforms",
-   "sha256": "c6cc926f8e0a1d2e5f83e91ea556832821f998718bb6cd3f3605fec80f4a5a94",
+   "sha256": "453bb7fc9fc21beda92c705c27e875559d274dc63ba0ee957a2df1b3dc01cbb3",
    "selectors": [
     "#vmInvTree",
     "#vmObjTabs",
@@ -148,25 +148,25 @@ window.TOUR_SHOTS = {
    "pins": [
     [
      21.2,
-     61.9
+     62.2
     ],
     [
      40.4,
-     57.5
+     57.8
     ],
     [
      39.6,
-     61.8
+     62.1
     ],
     [
-     42,
-     7.5
+     42.2,
+     7.6
     ]
    ]
   },
   "vmware-vm": {
    "screen": "Discovery → Virtualization Platforms",
-   "sha256": "5b6c5e6a4d08758212140795edc58ae95aa2870d90f285a56be4eaa49adc09ee",
+   "sha256": "604f6ded5359ee614166aa004a39edf78247e7597a1bcb1c112b9e713e7abe47",
    "selectors": [
     "#vmDrawerTitle",
     "#vmObjTabs",
@@ -175,21 +175,21 @@ window.TOUR_SHOTS = {
    "pins": [
     [
      41.1,
-     51.6
+     51.9
     ],
     [
      40.4,
-     57.5
+     57.8
     ],
     [
      84.3,
-     64.3
+     64.6
     ]
    ]
   },
   "vmware-utilization": {
    "screen": "Discovery → Virtualization Platforms",
-   "sha256": "3432ff16190ca6e8fd66c6f9447f64326e61a6ecf413b90ff6e16af9b7eb6be5",
+   "sha256": "bd6d939db959aafe1eb95b36b369cef42f5275412f292f177c0f9d4d7fbb9ab9",
    "selectors": [
     "#hvuData [data-hvu-tile=\"cpu\"]",
     "#hvuHosts",
@@ -198,21 +198,21 @@ window.TOUR_SHOTS = {
    "pins": [
     [
      40.4,
-     27.5
+     27.6
     ],
     [
      40.4,
-     63.5
+     63.7
     ],
     [
      40.4,
-     23.4
+     23.5
     ]
    ]
   },
   "hyperv-utilization": {
    "screen": "Discovery → Virtualization Platforms",
-   "sha256": "178e8aea224ab386a80026fc9bc32365011e4a245f2ed5707f9da87a21b1d314",
+   "sha256": "c9c4e860c7686d581ebdfd51a40bd4632f7ee5dce6c15a8304a9aabc04306837",
    "selectors": [
     "#vmConnTabs [data-conn-server]:not([aria-selected=\"true\"])",
     "#hvuData [data-hvu-tile=\"cpu\"]",
@@ -221,21 +221,21 @@ window.TOUR_SHOTS = {
    "pins": [
     [
      26.4,
-     11.9
+     12
     ],
     [
      40.4,
-     63.4
+     63.7
     ],
     [
      40.4,
-     87.5
+     87.9
     ]
    ]
   },
   "recorded-hosts": {
    "screen": "Discovery → Discovered systems",
-   "sha256": "a9aaa4bd4a5dba45ce4f9f87a42c6b33d9bb45d96aea29768719a088ac63ad47",
+   "sha256": "91d3cda88ee54e493241abeed3e0124dc4240050864b7a60670f12318c2d5851",
    "selectors": [
     "#haTiles [data-ha-filter=\"removed\"]",
     "#haSearch",
@@ -258,7 +258,7 @@ window.TOUR_SHOTS = {
   },
   "directory": {
    "screen": "Discovery → Directory and Exchange",
-   "sha256": "ee87cea64d54f5a1e501b71a29c8399aa3bd9f28851419a1b32e3afc852d0e32",
+   "sha256": "fe0cf822b3034fb1718f99ddcf02d4f0bc37f96de1c3f16fd15ddcb79290680c",
    "selectors": [
     "#dxAddAD",
     "#dxTiles",
@@ -281,7 +281,7 @@ window.TOUR_SHOTS = {
   },
   "vmware-readiness": {
    "screen": "Discovery → Virtualization Platforms",
-   "sha256": "747f065b66560d3382ebff334fc9bea76ae89415eee719a49fc6eb9b99311a1a",
+   "sha256": "5eb416f4176fd13b7be763061602e8aa67f8893eace0c35bdb4713a88dd71fe2",
    "selectors": [
     "#vmCountBlocked",
     "#vmObjTasks .dp-task[data-label^=\"Migrate \"]",
@@ -291,30 +291,30 @@ window.TOUR_SHOTS = {
    ],
    "pins": [
     [
-     37.7,
-     14.4
+     37.4,
+     14.5
     ],
     [
      84.3,
-     36.7
+     36.9
     ],
     [
      84.3,
-     50.4
+     50.6
     ],
     [
      40.4,
-     43.9
+     44.1
     ],
     [
-     69.7,
-     65
+     69.3,
+     65.2
     ]
    ]
   },
   "vmware-report": {
    "screen": "Readiness report (HTML, also Word and PDF)",
-   "sha256": "e07d453c5538f3e5b126e72d5cd5ece9515454eac795c28f915b4f5f7822d972",
+   "sha256": "9ae3c57d2ffb506703741ef07fbeed40f8b42daa08f6aa744ae20a3a9e45fa27",
    "selectors": [
     "nav.side",
     ".tile",
@@ -331,13 +331,13 @@ window.TOUR_SHOTS = {
     ],
     [
      27.1,
-     54.8
+     52.8
     ]
    ]
   },
   "new-migration": {
    "screen": "Migration and replication → + New migration",
-   "sha256": "eaf5ea547d5722f8835d553e68ca7f9e1ec5b37714e1021bc2957d8a209eea8b",
+   "sha256": "7a40aedd9337318855933a50536eab8938cbf23680180fae20bc10df173091a6",
    "selectors": [
     "#nwStepper",
     "#nwHere",
@@ -375,7 +375,7 @@ window.TOUR_SHOTS = {
   },
   "new-migration-how": {
    "screen": "Migration and replication → + New migration",
-   "sha256": "c76f928979ac8b2b7c77aeb88748c3dacb4891aa94183827251516939b7a2df1",
+   "sha256": "1592a6c70b9188ffe6adb04f575853c286a3374cfd39d61aed8176429c01574f",
    "selectors": [
     "#nwStepper",
     "[data-nw-method]",
@@ -398,17 +398,17 @@ window.TOUR_SHOTS = {
     ],
     [
      18.9,
-     64.1
+     64.4
     ],
     [
      21.2,
-     83.7
+     84.1
     ]
    ]
   },
   "new-migration-review": {
    "screen": "Migration and replication → + New migration",
-   "sha256": "f321db3e5b0a120ad9b8bcd8ec2622d5334c41a7196bc8ab6e317c30dd783e87",
+   "sha256": "fdedf9214440ccd4a8312a1ef57342b6c32d3147571a0b9384d213968465a91b",
    "selectors": [
     "#nwStep h3, #nwStep h2",
     "#nwStep *@@Checks",
@@ -436,7 +436,7 @@ window.TOUR_SHOTS = {
   },
   "new-migration-status": {
    "screen": "Migration and replication → + New migration",
-   "sha256": "b89ef1889505f84c7e3815c9b612a6b344319c5b20f109f15b69af1e9c24f4f3",
+   "sha256": "0bbfa14ec4cef3bd5cd76fb34dec440226a439f7d447c6379adea36c90a521c9",
    "selectors": [
     "#nwStepper",
     "#nwStep .vm-tile, #nwStep [data-nw-filter]",
@@ -463,18 +463,18 @@ window.TOUR_SHOTS = {
      34
     ],
     [
-     77.3,
+     78.4,
      17.3
     ],
     [
-     31.3,
+     30.9,
      69
     ]
    ]
   },
   "migration-plans": {
    "screen": "Migration and replication → Plans",
-   "sha256": "16b6bbe6c78d8a43237b053c065b81f0f899bc47b4d3cf9ce9613e25474c2939",
+   "sha256": "fb07f4de60a07621ea55d0faf9265ede69968598e70056f78b2f3da8b0613483",
    "selectors": [
     "#mpDetailSettings",
     "#mpSummary",
@@ -493,11 +493,11 @@ window.TOUR_SHOTS = {
      32.9
     ],
     [
-     38.2,
+     38,
      48.9
     ],
     [
-     80.1,
+     79.8,
      48.9
     ],
     [
@@ -512,7 +512,7 @@ window.TOUR_SHOTS = {
   },
   "migration-plans-waves": {
    "screen": "Migration and replication → Plans",
-   "sha256": "7a85436d810190c438cee79272a24f20bdf1895fd4510a9f3f3596352841e634",
+   "sha256": "14ac9090a57174ae877de646cf2ea76b8b72c90650bda0502bfd99cd3bf546d8",
    "selectors": [
     "#mpGoTitle",
     "#mpGoPills [data-mp-gopill]",
@@ -520,11 +520,11 @@ window.TOUR_SHOTS = {
    ],
    "pins": [
     [
-     75.8,
+     76,
      34.1
     ],
     [
-     82.4,
+     82.2,
      34.1
     ],
     [
@@ -535,7 +535,7 @@ window.TOUR_SHOTS = {
   },
   "plan-rolling": {
    "screen": "Migration and replication → Plan and runbook",
-   "sha256": "de158cda23be3ec64784126d2c8c264293fb08a0b8d8d9741fd75860f6355e5d",
+   "sha256": "64b33b51b47e5c0e5144b6ac7990c75fd7d93b6ecb14b2e6452eebea933e6f9b",
    "selectors": [
     "#vmCapAuto",
     "#vmSuggestStages",
@@ -546,11 +546,11 @@ window.TOUR_SHOTS = {
    "pins": [
     [
      19.7,
-     20.6
+     20.7
     ],
     [
      21.9,
-     42.4
+     42.6
     ],
     [
      36.6,
@@ -558,17 +558,17 @@ window.TOUR_SHOTS = {
     ],
     [
      22.9,
-     53.2
+     53.4
     ],
     [
      61.5,
-     53.2
+     53.4
     ]
    ]
   },
   "hvbuild": {
    "screen": "Migration and replication → Build Hyper-V hosts",
-   "sha256": "f4de8ff5fc0da1749e8be9d94983f8786313af5a77c93b542d53d333bbcf7273",
+   "sha256": "009833418a31a1974ca7b7d122b3be55045338a2798c30df41db0eab2a5dce76",
    "selectors": [
     "#hbModeNew",
     "#hbModeCluster",
@@ -589,14 +589,14 @@ window.TOUR_SHOTS = {
      30
     ],
     [
-     93.5,
+     93.8,
      93.3
     ]
    ]
   },
   "move-vms": {
    "screen": "Migration and replication → Move VMs",
-   "sha256": "5abfb16002b17a27730d45ad5855cbc2889c08e1e2db6216ba3293bc8d793ab6",
+   "sha256": "abfb4e4c4030d29a0e904c9a780894b88abf22debaf9bb4b38f139d7d6b6d57b",
    "selectors": [
     "#vmObjTasks .dp-task[data-label=\"Prepare VM…\"]",
     "#vmMove button@@This computer is the Hyper-V host",
@@ -611,10 +611,10 @@ window.TOUR_SHOTS = {
     ],
     [
      40.4,
-     50.5
+     50.6
     ],
     [
-     48.6,
+     48.5,
      58.5
     ],
     [
@@ -623,13 +623,13 @@ window.TOUR_SHOTS = {
     ],
     [
      40.4,
-     85.6
+     85.7
     ]
    ]
   },
   "replicate": {
    "screen": "Migration and replication → Replicate servers",
-   "sha256": "87a7f6cbb33778849d09cfac1448da6e3b9bce2e641672c3e0dbf52d34d7d7d3",
+   "sha256": "7353a7f9d9d94b4e5f63214b8729fd010fec8d7d5940a4a7eef3432835a5d590",
    "selectors": [
     "#rpSummary",
     "#rpAddServer",
@@ -644,11 +644,11 @@ window.TOUR_SHOTS = {
      14.4
     ],
     [
-     38.6,
+     38.1,
      19.4
     ],
     [
-     81.2,
+     81.7,
      3.4
     ],
     [
@@ -656,18 +656,18 @@ window.TOUR_SHOTS = {
      14.4
     ],
     [
-     45.8,
+     45.1,
      19.4
     ],
     [
-     77,
+     75.3,
      27.7
     ]
    ]
   },
   "reconnect-windows": {
    "screen": "Migration and replication → Replicate servers",
-   "sha256": "b7b39afb974ccca4b61d4da6fdd7462e9be587347d8053d81dfe7b8e9106c694",
+   "sha256": "febb302ae381ab920d244d2f489ea1578b323a82d76e9b2344d4c3af8f24bd1f",
    "selectors": [
     "#rpAgents tr[data-rp-row=\"ag4|j-filesrv02\"] td:first-child",
     "#rpLiveDrives [data-drive-key=\"file:C\"] .rp-card-badge@@Pick destination",
@@ -679,7 +679,7 @@ window.TOUR_SHOTS = {
      33.9
     ],
     [
-     34.8,
+     35.1,
      65.4
     ],
     [
@@ -688,515 +688,9 @@ window.TOUR_SHOTS = {
     ]
    ]
   },
-  "disk-calculator": {
-   "screen": "Disk size calculator",
-   "sha256": "86bf4ac0e42395b9bd767c3db473b0d05f7de738b7409869387c3d7fea9a3662",
-   "selectors": [
-    "#dsValueUnit",
-    "#dsPlatformField",
-    "#dsCopy .ui-ico",
-    "#dsCompareToggle .ui-ico"
-   ],
-   "pins": [
-    [
-     26.4,
-     45.8
-    ],
-    [
-     70.3,
-     41.3
-    ],
-    [
-     76.7,
-     68.8
-    ],
-    [
-     7.8,
-     88.9
-    ]
-   ],
-   "clip": {
-    "x": 368,
-    "y": 217,
-    "width": 704,
-    "height": 466
-   }
-  },
-  "disk-calculator-reverse": {
-   "screen": "Disk size calculator",
-   "sha256": "f2fcb87122b59e8a157cc0e4375130796e768a3d080872fd7c7a2f523d328026",
-   "selectors": [
-    "#dsModes [data-ds-mode=\"plat\"]",
-    "#dsValueUnit",
-    "#dsRows .ds-pick td:first-child",
-    "#dsRows tr:nth-child(2) .ui-ico"
-   ],
-   "pins": [
-    [
-     41.5,
-     17.1
-    ],
-    [
-     26.6,
-     28.6
-    ],
-    [
-     12.2,
-     67.5
-    ],
-    [
-     62.7,
-     73.7
-    ]
-   ],
-   "clip": {
-    "x": 368,
-    "y": 78,
-    "width": 704,
-    "height": 744
-   }
-  },
-  "disk-calculator-live": {
-   "screen": "Disk size calculator",
-   "sha256": "e3dc800d0cf58b32b9798cd68bf421c32f8fa48b6fe28d7bd819ddaeeffa137a",
-   "selectors": [
-    "#dsFields [data-ds=\"used\"] + span",
-    "#dsFields [data-ds=\"os\"] + span",
-    "#dsCopy .ui-ico",
-    "#dsDetailsToggle .ui-ico"
-   ],
-   "pins": [
-    [
-     23.7,
-     32.1
-    ],
-    [
-     43.4,
-     32.1
-    ],
-    [
-     76.7,
-     48.3
-    ],
-    [
-     76.8,
-     62.4
-    ]
-   ],
-   "clip": {
-    "x": 368,
-    "y": 118,
-    "width": 704,
-    "height": 664
-   }
-  },
-  "extend-drive": {
-   "screen": "Extend Windows drive",
-   "sha256": "d328cc3983b3146302cf8f79dba0f6c4cbef94e224add0d090674dcced9f41da",
-   "selectors": [
-    "#growTarget",
-    "#growLayout .grow-partitions",
-    "#growSize",
-    "#growMatch"
-   ],
-   "pins": [
-    [
-     26.3,
-     26.6
-    ],
-    [
-     27.6,
-     41.8
-    ],
-    [
-     26.3,
-     57.8
-    ],
-    [
-     57.3,
-     72
-    ]
-   ]
-  },
-  "extend-drive-review": {
-   "screen": "Review drive extension",
-   "sha256": "0d407356d7878bd5751e61fedaecb2cb2a6ce1155da171a514af37593b3e5a9b",
-   "selectors": [
-    "#growChange",
-    "#growSteps",
-    "#growBackup"
-   ],
-   "pins": [
-    [
-     26.3,
-     28
-    ],
-    [
-     26.3,
-     55.4
-    ],
-    [
-     24.9,
-     76.2
-    ]
-   ]
-  },
-  "extend-drive-existing": {
-   "screen": "Extend Windows drive",
-   "sha256": "d050e725f338f4015467bffb770a39ed9fc89c024e100a1469d7ac0213ce9d30",
-   "selectors": [
-    "#growRead",
-    "#growLayout .grow-legend",
-    "#growFree",
-    "#growScaleNote summary"
-   ],
-   "pins": [
-    [
-     72.9,
-     20.3
-    ],
-    [
-     27.4,
-     39.9
-    ],
-    [
-     68,
-     48.3
-    ],
-    [
-     27.2,
-     70.3
-    ]
-   ]
-  },
-  "sql": {
-   "screen": "Migration and replication → Move SQL databases",
-   "sha256": "7dcc7d62cedebb6388d14fcfe13d2334886594713df458f2acc024c899603414",
-   "selectors": [
-    "#sqPlans *@@Finance SQL to SQL22",
-    "#sqPlans *@@Log shipping",
-    "#sqPane .dp-tasks .dp-task[data-label=\"Test\"]",
-    "#sqPlans button@@Move the alias now",
-    "#sqPlans *@@Created 14 logins",
-    "#sqPane .dp-tasks .dp-task[data-label=\"Roll back…\"]"
-   ],
-   "pins": [
-    [
-     21.9,
-     13.4
-    ],
-    [
-     29.8,
-     25.9
-    ],
-    [
-     86.3,
-     77.7
-    ],
-    [
-     52.5,
-     37.8
-    ],
-    [
-     21.9,
-     40.5
-    ],
-    [
-     86.3,
-     92
-    ]
-   ]
-  },
-  "dc": {
-   "screen": "Migration and replication → Move a domain controller",
-   "sha256": "6fa8b9187880f91af756bcc0bcadeef09db453df0fd3f7909bad05732fba31be",
-   "selectors": [
-    "#dcPlans *@@Build the new DC",
-    "#dcPlans *@@Move the roles",
-    "#dcPlans *@@Retire the old DC",
-    "#dcPlans button@@Check the domain",
-    "#dcPlans select",
-    "#dcPlans button@@Roll back"
-   ],
-   "pins": [
-    [
-     22.4,
-     15.8
-    ],
-    [
-     48.3,
-     15.8
-    ],
-    [
-     74.6,
-     15.8
-    ],
-    [
-     21.9,
-     41.7
-    ],
-    [
-     21.9,
-     46.2
-    ],
-    [
-     44.5,
-     51.6
-    ]
-   ]
-  },
-  "shares": {
-   "screen": "Migration and replication → Files & shares",
-   "sha256": "9f436e7eae37d4d672c2b810803fe660c39189edd931f6aa7602e17fd96eb3f9",
-   "selectors": [
-    "#migrateParent",
-    "#migrateShares input[type=text]",
-    "#migrateShares *@@Allow overwrite",
-    "#migrateShares *@@Permissions name local accounts",
-    "#migrateShares *@@3,821 files"
-   ],
-   "pins": [
-    [
-     21.9,
-     29.2
-    ],
-    [
-     23.8,
-     40.3
-    ],
-    [
-     25.2,
-     43.2
-    ],
-    [
-     24.6,
-     79.8
-    ],
-    [
-     58.2,
-     84.1
-    ]
-   ]
-  },
-  "convert": {
-   "screen": "Migration and replication → Convert disk images",
-   "sha256": "a433b9b77a29b6c46a478fb09dab12377c3e8d7e52248adadbc4b73b4f4f0d52",
-   "selectors": [
-    "#cvLocal",
-    "#cvInfo",
-    "#cvFormats",
-    "#cvVerify",
-    "#cvFixSummary",
-    "#cvSendSummary"
-   ],
-   "pins": [
-    [
-     86.7,
-     15
-    ],
-    [
-     21.2,
-     20.6
-    ],
-    [
-     21.2,
-     29.5
-    ],
-    [
-     19.1,
-     49.6
-    ],
-    [
-     38.4,
-     55.7
-    ],
-    [
-     34.5,
-     60.4
-    ]
-   ]
-  },
-  "all-servers": {
-   "screen": "Migration and replication → Plans",
-   "sha256": "e8aa601d27c86e61b927dc2a722657b1f4b544dbba03269a8bf8628edea57886",
-   "selectors": [
-    "#asSummary",
-    "#asMethod",
-    "#asActions",
-    "#asRows *@@One step needs you",
-    ".as-table [data-tsort-button]@@State",
-    "#asPane"
-   ],
-   "pins": [
-    [
-     21.2,
-     19.4
-    ],
-    [
-     74.3,
-     29.2
-    ],
-    [
-     29.4,
-     94.3
-    ],
-    [
-     57.2,
-     42
-    ],
-    [
-     39.1,
-     38.9
-    ],
-    [
-     21.2,
-     58.8
-    ]
-   ]
-  },
-  "rollback": {
-   "screen": "Migration and replication → Roll back",
-   "sha256": "bd89dbff0c697504183570088f075e09150afdb5ab7e9d8e43f2fe011cfdbafa",
-   "selectors": [
-    "#rbList *@@Can be rolled back",
-    "#rbList button@@Roll back",
-    "#rbMethod"
-   ],
-   "pins": [
-    [
-     29.2,
-     20.3
-    ],
-    [
-     36.7,
-     20.3
-    ],
-    [
-     28.6,
-     26.8
-    ]
-   ]
-  },
-  "rollback-dialog": {
-   "screen": "Roll back PRINT01",
-   "sha256": "128c527b9d70042fd029d583c2974fdd1d9d91c202b348287c018f71fdb3e08a",
-   "selectors": [
-    "#rbDialogData",
-    "#rbDialogSteps",
-    "#rbTurnOff",
-    "#rbConfirmTick"
-   ],
-   "pins": [
-    [
-     31.5,
-     39.5
-    ],
-    [
-     31.5,
-     49.3
-    ],
-    [
-     29.2,
-     60.6
-    ],
-    [
-     29.2,
-     68.2
-    ]
-   ]
-  },
-  "console": {
-   "screen": "VM consoles",
-   "sha256": "d2bc0ca98dcdb07dc90f48463812514ee3a8a8d7bbee756c3b3e2342797e6e6d",
-   "selectors": [
-    "#consoleDialog button@@Ctrl+Alt+Del",
-    "#cnPasteButton",
-    "#cnClipButton",
-    "#cnFilesButton",
-    "#cnNative",
-    "#cnInfoButton"
-   ],
-   "pins": [
-    [
-     3.1,
-     6.5
-    ],
-    [
-     20.1,
-     6.5
-    ],
-    [
-     25.6,
-     6.5
-    ],
-    [
-     29.1,
-     6.5
-    ],
-    [
-     44.5,
-     6.5
-    ],
-    [
-     55.4,
-     6.5
-    ]
-   ]
-  },
-  "settings-production": {
-   "screen": "Help → Settings",
-   "sha256": "71453269d27f2761527bb45f0415723f02834df2232cb0ad5b7b356663500d4b",
-   "selectors": [
-    "#pgReservePct",
-    "#pgStopPct",
-    "#pgMaxCopies",
-    "#pgBizMbps"
-   ],
-   "pins": [
-    [
-     37.6,
-     35.1
-    ],
-    [
-     52.8,
-     41.2
-    ],
-    [
-     37.6,
-     47.3
-    ],
-    [
-     37.6,
-     67.8
-    ]
-   ]
-  },
-  "about": {
-   "screen": "Help → About and updates",
-   "sha256": "7d6dd5243e47de651c66d3bb43943919ca6c16d66376b2914a24aed951a0c530",
-   "selectors": [
-    "#aboutUpdate",
-    "#updateCheckButton",
-    "#aboutChannel"
-   ],
-   "pins": [
-    [
-     35.7,
-     49.5
-    ],
-    [
-     35.7,
-     54.9
-    ],
-    [
-     35.7,
-     58.5
-    ]
-   ]
-  },
   "transfer-resume": {
    "screen": "SQL01 to HV01 details",
-   "sha256": "0cc43c4eec57f5c7c0882d319be9b9c917890834ba60cde2cd4c02b6e4118e36",
+   "sha256": "128498df51da228d521e55e88f4684bd7debed6840e2bb87045ccb4bc30915ea",
    "selectors": [
     "#rpTransferMeters progress",
     "#rpTransferMeters .rp-meter-grid span@@Network",
@@ -1230,7 +724,7 @@ window.TOUR_SHOTS = {
   },
   "service-rehearsal": {
    "screen": "Cut over APP03 to APP03-NEW",
-   "sha256": "202dd61fc4060d4ea0aedba02cff9304355cfb54ba16d09bc0a5eb91c82ba16d",
+   "sha256": "323739b40d47b55e7064fe12f8ab7bbcaa9b78ff11a7fc89ec269a3bfbfe18ff",
    "selectors": [
     "#rpCutLiveText",
     "#rpCutShutdown",
@@ -1259,7 +753,7 @@ window.TOUR_SHOTS = {
   },
   "native-setup": {
    "screen": "Native replication",
-   "sha256": "5bb599d5f9c6f21292f220535a77f598f4467b36bddacf0645bfad14c8fb93e0",
+   "sha256": "9165fe041387c96903f00e097702401bb6f614b4aad36f74d2c81d95c5382498",
    "selectors": [
     "#nrpDrive",
     "#nrpSourceLog",
@@ -1293,7 +787,7 @@ window.TOUR_SHOTS = {
   },
   "native-review": {
    "screen": "Native replication",
-   "sha256": "a31d9384dadb697d739108459f3b98bf9d4bde4a2909a69aaa26db663588b82b",
+   "sha256": "7b9ca0141e8cb77230028abe58d8b1e34c11a1ad9e7b76478849c93521eb9d6d",
    "selectors": [
     "#nrpContent summary",
     "#nrpConfirm",
@@ -1324,6 +818,580 @@ window.TOUR_SHOTS = {
     "width": 804,
     "height": 606
    }
+  },
+  "simulator": {
+   "screen": "Cutover & failover simulator",
+   "sha256": "962ed0c99c68e8a7b9b6dcdff0dd86d6be2ee9703609c0e40a9f14988ebfad22",
+   "selectors": [
+    "#ps-search",
+    "#ps-scenario",
+    "#ps-step",
+    "#ps-run"
+   ],
+   "pins": [
+    [
+     6.3,
+     15.5
+    ],
+    [
+     72.2,
+     18.3
+    ],
+    [
+     77.6,
+     93.2
+    ],
+    [
+     87.3,
+     93.2
+    ]
+   ],
+   "clip": {
+    "x": 118,
+    "y": 36,
+    "width": 1204,
+    "height": 828
+   }
+  },
+  "simulator-recovery": {
+   "screen": "Cutover & failover simulator",
+   "sha256": "488586fbce4e90863658e41bfc29ea188d2394a33b993465d3b4798ed585a822",
+   "selectors": [
+    "#ps-notes .ps-error",
+    "#ps-return",
+    "#ps-run",
+    "#ps-log"
+   ],
+   "pins": [
+    [
+     67.3,
+     50.4
+    ],
+    [
+     14.6,
+     93.2
+    ],
+    [
+     88.5,
+     93.2
+    ],
+    [
+     74.1,
+     43.1
+    ]
+   ],
+   "clip": {
+    "x": 118,
+    "y": 36,
+    "width": 1204,
+    "height": 828
+   }
+  },
+  "disk-calculator": {
+   "screen": "Disk size calculator",
+   "sha256": "29a52a09e6b0cb89cbf4a2d5a0099217d088effc5d64ca3eca333dd3529d50a1",
+   "selectors": [
+    "#dsValueUnit",
+    "#dsPlatformField",
+    "#dsCopy .ui-ico",
+    "#dsCompareToggle .ui-ico"
+   ],
+   "pins": [
+    [
+     26.5,
+     45.8
+    ],
+    [
+     70.3,
+     41.3
+    ],
+    [
+     77.1,
+     68.8
+    ],
+    [
+     7.8,
+     88.9
+    ]
+   ],
+   "clip": {
+    "x": 368,
+    "y": 217,
+    "width": 704,
+    "height": 466
+   }
+  },
+  "disk-calculator-reverse": {
+   "screen": "Disk size calculator",
+   "sha256": "df9018d22a46f30d749beab741914923fab7a45bbff1a6adc50ab564c6a7f99f",
+   "selectors": [
+    "#dsModes [data-ds-mode=\"plat\"]",
+    "#dsValueUnit",
+    "#dsRows .ds-pick td:first-child",
+    "#dsRows tr:nth-child(2) .ui-ico"
+   ],
+   "pins": [
+    [
+     41.5,
+     17.1
+    ],
+    [
+     26.7,
+     28.6
+    ],
+    [
+     12.2,
+     67.5
+    ],
+    [
+     62.7,
+     73.7
+    ]
+   ],
+   "clip": {
+    "x": 368,
+    "y": 78,
+    "width": 704,
+    "height": 744
+   }
+  },
+  "disk-calculator-live": {
+   "screen": "Disk size calculator",
+   "sha256": "ea5b9410a8b2b46c2526bd245201638954cae7b481c237c580aed18b0c2d5fd6",
+   "selectors": [
+    "#dsFields [data-ds=\"used\"] + span",
+    "#dsFields [data-ds=\"os\"] + span",
+    "#dsCopy .ui-ico",
+    "#dsDetailsToggle .ui-ico"
+   ],
+   "pins": [
+    [
+     23.8,
+     32.1
+    ],
+    [
+     43.5,
+     32.1
+    ],
+    [
+     77.1,
+     48.3
+    ],
+    [
+     77.2,
+     62.4
+    ]
+   ],
+   "clip": {
+    "x": 368,
+    "y": 118,
+    "width": 704,
+    "height": 664
+   }
+  },
+  "extend-drive": {
+   "screen": "Extend Windows drive",
+   "sha256": "0022ef379ae54fc2d01b1d51f98f926062a00c464bae92cfd1c3e674658fd9ee",
+   "selectors": [
+    "#growTarget",
+    "#growLayout .grow-partitions",
+    "#growSize",
+    "#growMatch"
+   ],
+   "pins": [
+    [
+     26.3,
+     26.6
+    ],
+    [
+     27.6,
+     41.8
+    ],
+    [
+     26.3,
+     57.8
+    ],
+    [
+     58.7,
+     72
+    ]
+   ]
+  },
+  "extend-drive-review": {
+   "screen": "Review drive extension",
+   "sha256": "fbb73753b94c9276986280eb8f0e4a805bff3fe19dfbc71801343a330a0dbd92",
+   "selectors": [
+    "#growChange",
+    "#growSteps",
+    "#growBackup"
+   ],
+   "pins": [
+    [
+     26.3,
+     28
+    ],
+    [
+     26.3,
+     55.4
+    ],
+    [
+     24.9,
+     76.2
+    ]
+   ]
+  },
+  "extend-drive-existing": {
+   "screen": "Extend Windows drive",
+   "sha256": "42ac97188fe94b4fdb9d84082d6f8d745678505e7ceb777de11a765377a0210c",
+   "selectors": [
+    "#growRead",
+    "#growLayout .grow-legend",
+    "#growFree",
+    "#growScaleNote summary"
+   ],
+   "pins": [
+    [
+     73.3,
+     20.3
+    ],
+    [
+     27.4,
+     39.9
+    ],
+    [
+     68.3,
+     48.3
+    ],
+    [
+     27.2,
+     70.3
+    ]
+   ]
+  },
+  "sql": {
+   "screen": "Migration and replication → Move SQL databases",
+   "sha256": "905d8a8527a8d23fa8066010c8fc31c0c063ba5ac39dec1218bd6a562217e44a",
+   "selectors": [
+    "#sqPlans *@@Finance SQL to SQL22",
+    "#sqPlans *@@Log shipping",
+    "#sqPane .dp-tasks .dp-task[data-label=\"Test\"]",
+    "#sqPlans button@@Move the alias now",
+    "#sqPlans *@@Created 14 logins",
+    "#sqPane .dp-tasks .dp-task[data-label=\"Roll back…\"]"
+   ],
+   "pins": [
+    [
+     21.9,
+     13.4
+    ],
+    [
+     29.7,
+     25.9
+    ],
+    [
+     86.3,
+     77.7
+    ],
+    [
+     52.2,
+     37.8
+    ],
+    [
+     21.9,
+     40.5
+    ],
+    [
+     86.3,
+     92
+    ]
+   ]
+  },
+  "dc": {
+   "screen": "Migration and replication → Move a domain controller",
+   "sha256": "c23666b683656f69c966cc3ad9dbbd6da82f60a8e690e75f41bc0eace9952241",
+   "selectors": [
+    "#dcPlans *@@Build the new DC",
+    "#dcPlans *@@Move the roles",
+    "#dcPlans *@@Retire the old DC",
+    "#dcPlans button@@Check the domain",
+    "#dcPlans select",
+    "#dcPlans button@@Roll back"
+   ],
+   "pins": [
+    [
+     22.4,
+     15.8
+    ],
+    [
+     48.3,
+     15.8
+    ],
+    [
+     74.6,
+     15.8
+    ],
+    [
+     21.9,
+     40
+    ],
+    [
+     21.9,
+     44.5
+    ],
+    [
+     44.2,
+     49.9
+    ]
+   ]
+  },
+  "shares": {
+   "screen": "Migration and replication → Files & shares",
+   "sha256": "ade26a983df12141c940e0325823b9092aa808ae346383a27b26171ae1961aa0",
+   "selectors": [
+    "#migrateParent",
+    "#migrateShares input[type=text]",
+    "#migrateShares *@@Allow overwrite",
+    "#migrateShares *@@Permissions name local accounts",
+    "#migrateShares *@@3,821 files"
+   ],
+   "pins": [
+    [
+     21.9,
+     29.2
+    ],
+    [
+     23.8,
+     40.3
+    ],
+    [
+     25.2,
+     43.2
+    ],
+    [
+     24.6,
+     79.8
+    ],
+    [
+     58.4,
+     84.1
+    ]
+   ]
+  },
+  "convert": {
+   "screen": "Migration and replication → Convert disk images",
+   "sha256": "34c8a37deae9db32c2ed4403fbae633ee580d3bbae4011c91401fc39c9f40fa4",
+   "selectors": [
+    "#cvLocal",
+    "#cvInfo",
+    "#cvFormats",
+    "#cvVerify",
+    "#cvFixSummary",
+    "#cvSendSummary"
+   ],
+   "pins": [
+    [
+     87.6,
+     15
+    ],
+    [
+     21.2,
+     20.6
+    ],
+    [
+     21.2,
+     29.5
+    ],
+    [
+     19.1,
+     49.6
+    ],
+    [
+     38.3,
+     55.8
+    ],
+    [
+     34.4,
+     60.6
+    ]
+   ]
+  },
+  "all-servers": {
+   "screen": "Migration and replication → Plans",
+   "sha256": "1e95cb10bf38f28f5d04d31b8f2b08ed6c3a62a1e653c01d3e78122d6e0e6fae",
+   "selectors": [
+    "#asSummary",
+    "#asMethod",
+    "#asActions",
+    "#asRows *@@One step needs you",
+    ".as-table [data-tsort-button]@@State",
+    "#asPane"
+   ],
+   "pins": [
+    [
+     21.2,
+     19.4
+    ],
+    [
+     74.2,
+     29.2
+    ],
+    [
+     29.4,
+     94.3
+    ],
+    [
+     56.4,
+     42
+    ],
+    [
+     38.6,
+     38.9
+    ],
+    [
+     21.2,
+     58.8
+    ]
+   ]
+  },
+  "rollback": {
+   "screen": "Migration and replication → Roll back",
+   "sha256": "0788a29363d6f05d298ac303da8d9041158da9e0b33a0f4aaa62e48d90b0f78a",
+   "selectors": [
+    "#rbList *@@Can be rolled back",
+    "#rbList button@@Roll back",
+    "#rbMethod"
+   ],
+   "pins": [
+    [
+     29.2,
+     20.5
+    ],
+    [
+     36.7,
+     20.5
+    ],
+    [
+     28.5,
+     27.2
+    ]
+   ]
+  },
+  "rollback-dialog": {
+   "screen": "Roll back PRINT01",
+   "sha256": "790dadb852a2a63d318f7ce682288de4735bdfaabc580e2c1f34e474a798453c",
+   "selectors": [
+    "#rbDialogData",
+    "#rbDialogSteps",
+    "#rbTurnOff",
+    "#rbConfirmTick"
+   ],
+   "pins": [
+    [
+     31.5,
+     39.5
+    ],
+    [
+     31.5,
+     49.3
+    ],
+    [
+     29.2,
+     60.6
+    ],
+    [
+     29.2,
+     68.2
+    ]
+   ]
+  },
+  "console": {
+   "screen": "VM consoles",
+   "sha256": "fb0c94bc0d90c47540152004835b423ff353a3bd4d8c2940f52569e925631917",
+   "selectors": [
+    "#consoleDialog button@@Ctrl+Alt+Del",
+    "#cnPasteButton",
+    "#cnClipButton",
+    "#cnFilesButton",
+    "#cnNative",
+    "#cnInfoButton"
+   ],
+   "pins": [
+    [
+     3.1,
+     6.5
+    ],
+    [
+     20.2,
+     6.5
+    ],
+    [
+     25.5,
+     6.5
+    ],
+    [
+     29,
+     6.5
+    ],
+    [
+     44.3,
+     6.5
+    ],
+    [
+     55.2,
+     6.5
+    ]
+   ]
+  },
+  "settings-production": {
+   "screen": "Help → Settings",
+   "sha256": "f00570765c6c75014051691f40116fcd7506c05bbccda8a74d97bd90b785315a",
+   "selectors": [
+    "#pgReservePct",
+    "#pgStopPct",
+    "#pgMaxCopies",
+    "#pgBizMbps"
+   ],
+   "pins": [
+    [
+     37.6,
+     35.1
+    ],
+    [
+     52.8,
+     41.2
+    ],
+    [
+     37.6,
+     47.3
+    ],
+    [
+     37.6,
+     67.8
+    ]
+   ]
+  },
+  "about": {
+   "screen": "Help → About and updates",
+   "sha256": "567a5776ea94766a65fe1c20bf66fa6d9aa10ed8ec6c0570f0809be839c8b02d",
+   "selectors": [
+    "#aboutUpdate",
+    "#updateCheckButton",
+    "#aboutChannel"
+   ],
+   "pins": [
+    [
+     35.7,
+     49.5
+    ],
+    [
+     35.7,
+     54.9
+    ],
+    [
+     35.7,
+     58.5
+    ]
+   ]
   }
  }
 };

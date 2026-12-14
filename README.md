@@ -19,6 +19,7 @@
   &nbsp;
   <a href="https://migrationmanager.techsavage3d.com/tour/"><img src="https://img.shields.io/badge/Take%20the%20feature%20tour-every%20tool%2C%20step%20by%20step-0f766e?style=for-the-badge" alt="Take the feature tour" height="40"></a>
   <br>
+  <a href="https://migrationmanager.techsavage3d.com/demo/?example=cutover"><b>Practice cutover, failover and rollback</b></a> · <a href="https://migrationmanager.techsavage3d.com/tour/#simulator">See a failed copy</a><br>
   <sub>No install needed. The demo runs the real interface on fictional data, and nothing touches a real server.</sub>
 </p>
 
@@ -244,6 +245,8 @@ Protect production, confirmations, times, the update channel, faster VMware copi
 Read [AGENTS.md](AGENTS.md) and [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md) first. [docs/VALIDATION.md](docs/VALIDATION.md) records provenance, hosted test evidence, and field-testing limits. The maintained application preserves the original executable's collectors and behavior; `legacy` is historical material, not the build source.
 
 The browser demo in `docs/demo` is the real `src/app/index.html` with a simulated backend in `docs/demo/src` (fictional data only). After interface changes, run `python scripts/build_demo.py` to refresh it; `--check` fails when it is out of date. The feature tour is `docs/tour/index.html` with its own screenshots in `docs/tour/shots`.
+
+Run `node scripts/test_demo_simulator.cjs` to check all simulated transitions, or add `--browser --all` with Playwright to run every scenario through the controls and test the demo console. The browser tests serve local demo files and fail on unexpected requests.
 
 Requires Go 1.20.14, Python 3, Node.js 22 for build-only icon rendering, and Windows PowerShell for validation.
 

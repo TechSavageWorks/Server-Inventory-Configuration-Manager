@@ -93,6 +93,14 @@ R['move-vms']={go:async p=>{await tool(p,'movevms');await openTree(p,'APP02');aw
 R['sql']={go:async p=>{await tool(p,'sqlmove');}};
 R['dc']={go:async p=>{await tool(p,'dcmove');}};
 R['all-servers']={go:async p=>{await tool(p,'servers');}};
+R.simulator={query:'?example=cutover',focus:'#practiceRoom',go:async p=>{
+ await p.locator('#practiceRoom[open]').waitFor();
+}};
+R['simulator-recovery']={query:'?example=cutover&mode=windows-files&scenario=final',focus:'#practiceRoom',go:async p=>{
+ await p.locator('#ps-step').click();await p.locator('#ps-step').click();
+ await p.locator('#ps-run').click();await p.locator('#ps-step').click();
+ await p.locator('#practiceRoom[data-state="failed"]').waitFor();
+}};
 R['disk-calculator']={focus:'#dsDialog',go:async p=>{
  await click(p,'#helpMenuButton');await click(p,'#mbDiskSize');
  await p.locator('#dsNumber').filter({hasText:/^646$/}).waitFor();
