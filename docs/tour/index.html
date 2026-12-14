@@ -233,6 +233,7 @@ function render(){
   if(c.render){chap.innerHTML=c.render();return after();}
   var h='<div class="eyebrow">'+esc(c.group)+(c.where?' · '+esc(c.where):'')+'</div><h2>'+esc(c.title)+'</h2><p class="lede">'+esc(c.lede)+'</p>';
   h+='<div class="runs">'+(c.runs?'<span class="tag"><b>Runs on</b> '+esc(c.runs)+'</span>':'');
+  if(c.id==='simulator')h+='<a class="tag try-calculator" href="../demo/?example=cutover">Open the simulator ↗</a>';
   if(c.id==='disk-calculator')h+='<a class="tag try-calculator" href="../demo/?example=disk-calculator">Try the calculator ↗</a>';
   h+='</div>';
   if(c.id==='safety'){chap.innerHTML=h+illustration('safety');return after();}
