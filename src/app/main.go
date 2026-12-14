@@ -70,6 +70,12 @@ const (
 //go:embed Export-ServerInventory.ps1 Run-Inventory.ps1 Restore-ServerConfiguration.ps1 Export-MigrationBundle.ps1 Invoke-ServerMoveRemote.ps1 Invoke-RemoteDiscovery.ps1 Install-ReplicationAgent.ps1 Read-Directory.ps1 Set-Directory.ps1 Migrate-FileShares.ps1 Invoke-ShareMigrationRemote.ps1 Migrate-VmGuest.ps1 Build-ReceiverMedia.ps1 index.html favicon.ico app-icon.png assets/icons/server-inventory.svg
 var embeddedPayloads embed.FS
 
+// A local, self-contained practice surface. Inject only after substituting
+// the console's credentials, so the child never receives the session token.
+//
+//go:embed job_practice.html
+var jobPracticePage string
+
 var (
 	user32                   = syscall.NewLazyDLL("user32.dll")
 	shell32                  = syscall.NewLazyDLL("shell32.dll")
@@ -1591,6 +1597,7 @@ func (a *application) handleIndex(response http.ResponseWriter, request *http.Re
 	}
 	html = strings.ReplaceAll(html, "__APP_VERSION__", appVersion)
 	html = strings.ReplaceAll(html, "__COLLECTOR_VERSION__", collectorVersion)
+	html = strings.Replace(html, "<!--job-practice-page-->", jobPracticePage, 1)
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.Header().Set("X-Content-Type-Options", "nosniff")

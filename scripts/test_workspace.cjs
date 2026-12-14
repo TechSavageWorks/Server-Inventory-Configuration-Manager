@@ -170,7 +170,8 @@ async function fixture(browser,old=false){
  const targetTest={running:false,log:[],error:'',tests:[]};
  const netuse={calls:[],targetsView:null,byTarget:{},local:null};
  const repl={ok:true,pushing:false,pushLog:[],pushResults:null,serial:0,isAdministrator:true,defaultPort:44390,agents:[],targets:[],summary:{agents:0,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}};
- const html=fs.readFileSync(old?'tests/fixtures/index-v3.2.9.html':'src/app/index.html','utf8').replaceAll('__TOKEN__','workspace-test').replaceAll('__APP_VERSION__','3.2.10').replaceAll('__COLLECTOR_VERSION__','3.2.10');
+ const html=fs.readFileSync(old?'tests/fixtures/index-v3.2.9.html':'src/app/index.html','utf8').replaceAll('__TOKEN__','workspace-test').replaceAll('__APP_VERSION__','3.2.10').replaceAll('__COLLECTOR_VERSION__','3.2.10')
+   .replace('<!--job-practice-page-->',()=>fs.readFileSync('src/app/job_practice.html','utf8'));
  const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(url.pathname==='/'){res.writeHead(200,{'Content-Type':'text/html','Content-Security-Policy':policy});res.end(html);return;}
@@ -10150,6 +10151,94 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await goTool(f,'replicate');
   }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Practice migration: every offered failure has a recovery path',()=>require('./test_job_practice.cjs').checkPracticePaths(browser));
+ await check('Practice migration: each tool reads its own selected job and limits the data carried into practice',async()=>{const f=await fixture(browser);try{
+  const p=f.page,now=new Date().toISOString();
+  async function inspect(tool,pane,include,exclude){
+   await goTool(f,tool);
+   const entry=p.locator(pane?('#'+pane+'Pane .dp-tasks [data-label^="Practice migration"]'):'[data-practice-job]:visible').first();
+   await entry.click({timeout:5000});
+   const practice=p.frameLocator('#jobPracticeSlot iframe');
+   await practice.locator('[data-action="settings"]').click({timeout:4500});
+   const text=await practice.locator('#detail').innerText();
+   for(const part of include)assert(text.includes(part),tool+' snapshot lacks '+part+' in '+text);
+   for(const part of exclude||[])assert(!text.includes(part),'unrelated value in '+text);
+   await practice.locator('#dismiss').click();
+   await p.locator('#jobPracticeClose').click();
+   assert.equal(await p.locator('#jobPracticeSlot iframe').count(),0);
+  }
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{node:'hv01',testSwitch:'Staging switch',copyRoot:'D:\\Staging',startVms:true},throttle:'no limit',
+   summary:{total:2,waiting:0,copying:0,ready:2,testing:0,scheduled:0,done:0,failed:0},
+   vms:[{id:'vm-app01',name:'APP01',disks:['APP01.vmdk'],wave:1,state:'ready',seeded:true,lastSync:now,nextSync:now,method:'online'},
+        {id:'vm-app02',name:'APP02',disks:['APP02.vmdk'],wave:2,state:'ready',seeded:true,lastSync:now,nextSync:now,method:'online'}]}];
+  await inspect('plans','mp',['Wave 1','APP01','APP01.vmdk','Staging switch','D:\\Staging','hv01'],['APP02','undefined']);
+  f.servers.rows=[{key:'plan:p1|vm-app02',kind:'plan',plan:'p1',vm:'vm-app02',name:'APP02',method:'Migration plan',state:'ready',stateText:'Ready',percent:-1,lagSeconds:-1,actions:['cutover','test','sync','pause']}];
+  f.servers.summary={total:1,states:{ready:1},scheduled:0,methods:{}};
+  await inspect('servers','as',['APP02','Wave 1','APP02.vmdk'],['APP01']);
+  f.filejobs.jobs=[{id:'f1',name:'North team share',source:'FS01',target:'FS02',sourceUser:'not-in-snapshot',targetUser:'',paused:false,state:'insync',minutes:15,
+    items:[{name:'Data',path:'D:\\Data',destPath:'E:\\Team',share:'Data',destName:'Team',synced:true,status:'done',files:10,bytes:1024}],activity:null}];
+  await inspect('files','ff',['FS01','FS02','E:\\Team','Every 15 min'],['not-in-snapshot']);
+  f.sqlFix.plans[0].databases=[sqlDbFixture('Payroll','logship','ready'),sqlDbFixture('Warehouse','backup','done')];
+  await inspect('sqlmove','sq',['Payroll','Log shipping'],['Warehouse']);
+  await inspect('dcmove','',['DC01','DC03','HQ DC refresh'],['CORP\\admin']);
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Practice migration: hands-on Windows exercise uses an isolated frozen snapshot and sends no commands',async()=>{const f=await fixture(browser);try{
+  const page=f.page,now=new Date().toISOString(),name='Orders <West> & East',marker='internal-detail-that-must-stay-in-the-parent';
+  f.state.ui.confirmStyle='tick';
+  const job={spec:{id:'practice-files',name,filesOnly:true,local:true,rpoMinutes:15,receiver:{address:'newsrv.example.com:44380',thumbprint:marker},
+   stopServices:['OrderSvc'],shutdownAfterCutover:true,disks:[]},rpoSeconds:0,status:{state:'idle',rounds:2,initialCopyAt:now,recoveryPoint:now,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.97',computer:'OLDSRV',platform:'Windows Server 2019',jobs:[job],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  Object.assign(f.volsync,{running:false,plan:{source:'OLDSRV',agent:'ag1',job:'practice-files',every:5,watch:true,shutdown:true,restart:true,pairs:[
+   {letter:'C',system:true,usedBytes:120*1073741824,dest:'C:\\Moved server\\C\\',state:'done',lastPass:now,lastOk:now,syncedBytes:78500000000,failed:0,shadowStorageBytes:90*1073741824,snapFiles:[marker,'Orders.db']},
+   {letter:'D',label:'Data',dest:'D:\\',usedBytes:90000000000,state:'done',lastPass:now,lastOk:now,failed:0}]}});
+  await goTool(f,'replicate');
+  await page.locator('#rpAgents tr[data-rp-row="ag1|practice-files"] td:first-child').click();
+  const entry=page.locator('#rpPane .dp-tasks [data-label^="Practice migration"]');
+  await entry.waitFor({state:'visible',timeout:5000});
+  await page.waitForFunction(()=>document.querySelector('#rpPane').innerText.includes('Moved server'),null,{timeout:6000});
+  const unexpected=[];
+  page.on('request',req=>{
+   if(req.frame()!==page.mainFrame()||req.method()==='POST'&&/\/api\/(repl|volsync|filejobs|move|dc|sql|rollback)/.test(req.url()))unexpected.push(req.method()+' '+req.url());
+  });
+  const f0=JSON.stringify([job,f.volsync.plan]);
+  await entry.click();
+  const frame=page.frameLocator('#jobPracticeSlot iframe'),act=id=>frame.locator('[data-action="'+id+'"]').click();
+  const shot=async name=>{if(process.env.SIMM_PRACTICE_SHOTS)await page.screenshot({path:out+'/'+name+'.png'});};
+  await frame.locator('#desk[data-view="start"]').waitFor({timeout:6000});
+  assert.equal(await frame.locator('#job').textContent(),name);
+  assert.equal(await page.locator('#jobPracticeSlot iframe').getAttribute('sandbox'),'allow-scripts');
+  assert(!((await page.locator('#jobPracticeSlot iframe').getAttribute('srcdoc')).includes(marker)));
+  await shot('start');
+  await act('settings');
+  const text=await frame.locator('#detail').innerText();
+  for(const part of ['OrderSvc','OLDSRV','NEWSRV','2 locked','shadow storage excluded','Moved server','D: Data','Every 5 min'])assert(text.includes(part),part+' absent in '+text);
+  await frame.locator('#dismiss').click();
+  await act('begin');await act('change');await shot('map');
+  await frame.locator('#dest0').selectOption('skip');await act('save-map');
+  assert.match(await frame.locator('#feedback').innerText(),/left out/);
+  await frame.locator('#dest0').selectOption('saved');await act('save-map');await act('sync');await act('edit');
+  assert.match(await frame.locator('#original').innerText(),/102/);
+  assert(!/102/.test(await frame.locator('#replacement').innerText()));
+  await shot('lag');await act('premature');await act('sync');await act('settings-open');
+  await frame.locator('#network').selectOption('change');await frame.locator('#address').fill('192.0.2.77');
+  await frame.locator('#ackServices').check();await act('settings-save');await act('open-cut');await shot('handoff');
+  await frame.locator('#confirm').check();await act('cut');await act('check-final');await act('verify-source');await act('start-target');
+  await frame.locator('#routeTo').selectOption('new');await act('connect');await act('open-app');await act('write');await shot('target');
+  await act('return');await act('preserve');await frame.locator('#writes').selectOption('saved');await act('switch-back');
+  await act('check-back');await frame.locator('#isolated').check();await act('power-old');await act('reconcile');await act('restore');
+  await frame.locator('#backTo').selectOption('old');await act('verify-rollback');await shot('returned');
+  assert.match(await frame.locator('#desk').innerText(),/Original restored/);
+  assert.match(await frame.locator('#original').innerText(),/103/);
+  assert.equal(JSON.stringify([job,f.volsync.plan]),f0);
+  await page.locator('#jobPracticeClose').click();assert.equal(await page.locator('#jobPracticeSlot iframe').count(),0);
+  await entry.click();await frame.locator('#desk[data-view="start"]').waitFor();
+  assert.equal(await frame.locator('[data-action="history"]').textContent(),'Practice history (0)');
+  await frame.locator('[data-action="begin"]').press('Escape');await page.locator('#jobPractice').waitFor({state:'hidden'});
+  assert.deepEqual(unexpected,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Tasks panel: limits actions to those relevant to the selected item across Replicate jobs/agents, Plans multi-select, and Replicate folders',async()=>{const f=await fixture(browser);try{
   f.state.computerName='HV01';
