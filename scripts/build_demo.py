@@ -7,12 +7,20 @@ before the page's own script. Run it after interface changes:
     python scripts/build_demo.py          # rewrite docs/demo/index.html
     python scripts/build_demo.py --check  # fail when it is out of date
 """
+from hashlib import sha256
 from pathlib import Path
 import re, sys
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'src' / 'app'
 DEMO = ROOT / 'docs' / 'demo'
+
+
+def asset(name):
+    # Keep a cached backend or style from a previous visit from being used
+    # with a new demo. Read as text so Windows and CI agree on line endings.
+    content = (DEMO / name).read_text(encoding='utf-8')
+    return name + '?v=' + sha256(content.encode('utf-8')).hexdigest()[:12]
 
 
 def build():
@@ -28,11 +36,11 @@ def build():
     h = h.replace(old.group(0), "function reportFrameUrl(serial){ return 'report.html'; }")
     h = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', '', h)
     scripts = ['demo-data.js'] + ['src/' + p.name for p in sorted((DEMO / 'src').glob('*.js'))]
-    tags = ''.join('<script src="%s"></script>\n' % s for s in scripts)
+    tags = ''.join('<script src="%s"></script>\n' % asset(s) for s in scripts)
     i = h.index('<script>\n')
     h = h[:i] + tags + h[i:]
     h = h.replace('<title>', '<title>Demo · ', 1)
-    h = h.replace('</head>', '<link rel="stylesheet" href="simulator.css">\n</head>', 1)
+    h = h.replace('</head>', '<link rel="stylesheet" href="%s">\n</head>' % asset('simulator.css'), 1)
     return h
 
 

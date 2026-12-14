@@ -421,6 +421,8 @@ function seedRepl(){var t=now();
    failed:0,failedDetails:[],failedFiles:[],snapError:'',error:''});
   if(example.get('example')==='windows-cutover'){
    Object.assign(pl,{paused:false,systemMethod:'files',restart:true,shutdown:true});
+   // Only this deep link interrupts the first attempt in the console.
+   if(example.get('scenario')==='final')j4._stopAtFinal=true;
    Object.assign(j4.status,{state:'idle',message:'All drives verified. Review the services before cutover.'});
    pl.pairs.forEach(function(pair){
     pair.state='done';pair.lastOk=pair.lastPass=iso(t-4*MIN);pair.syncedFiles=pair.files;
@@ -643,7 +645,9 @@ function showLiveSteps(dest,cv){
  if(!dest)return;
  dest.store.cutover=cv;
  var t=dest.tid&&targetById(dest.tid);
- if(t&&t.live&&t.live.info)t.live.info.liveCut=cv;
+ if(t&&t.live&&t.live.info){
+  t.live.info.liveCut=cv;t.live.info.liveCutRunning=!!(cv&&cv.running);
+ }
 }
 function startJobCut(a,j,review){
  var dest=cutDestination(a,j),st=j.status,pl=dest&&dest.store.plan;
@@ -675,6 +679,16 @@ function startJobCut(a,j,review){
 function tickJobCut(a,j){
  var c=j._cut,cv=c.cv,st=j.status,steps=cv.steps,p=steps[c.step];
  if(++c.ticks%2)return;
+ if(c.dest&&p.id==='final'&&j._stopAtFinal){
+  delete j._stopAtFinal;delete j._cut;delete j._fingerprint;
+  p.state='failed';p.detail='Simulated read error on D: before source shutdown.';
+  cv.running=false;cv.error='Final copy failed. Source services restored. The job is paused and the previous stage is retained.';
+  steps.splice(c.step+1);
+  steps.push({id:'restore',title:'Verify the source services',state:'done',
+    detail:(j.spec.stopServices||[]).map(function(s){return s+' running';}).join(', ')});
+  showLiveSteps(c.dest,cv);demoJobPause(a.id,j,true);
+  st.phase='';st.message=cv.error;X.demoToast(cv.error);return;
+ }
  p.state='done';
  if(p.id==='final'){
   st.recoveryPoint=iso();st.lastEnd=iso();st.rounds++;j.rpoSeconds=0;
@@ -689,6 +703,7 @@ function tickJobCut(a,j){
   cv.running=false;cv.done=true;
   st.state='cut-over';st.cutoverDone=iso();st.phase='';
   if(c.dest){
+   showLiveSteps(c.dest,cv);
    c.dest.store.plan.paused=true;
    j._return={review:uuid(),step:c.auto?'moved':c.down?'off':'original',dest:c.dest};
    st.message=c.auto?'The target restarted into its copy. The original is off.':

@@ -6,6 +6,14 @@ var tools={livetarget:'Windows target',replicate:'Replicate servers',movevms:'Mo
   onevmhv:'Move VMs',sendbyhand:'Receive and send disks',convert:'Convert disk images',
   shares:'Files & shares',files:'Continuous folder replication',sqlmove:'Move SQL databases',dcmove:'Move a domain controller',
   servermove:'Restore & move roles',restorepkg:'Restore & move roles',concept:'Lab illustration · unavailable in SIMM'};
+function relatedTool(m){
+  if(!m||m.family==='lab')return '';
+  if(m.id==='production'||m.id==='test-hyperv')return 'failover';
+  if(m.id==='rolling')return 'plan';
+  return ({movevms:'movevms',plans:'servers',onevmhv:'movevms',replicate:'replicate',
+    livetarget:'replicate',sendbyhand:'diskcopy',convert:'convert',files:'shares',shares:'shares',
+    servermove:'restore',restorepkg:'restore',sqlmove:'sqlmove',dcmove:'dcmove'})[m.method];
+}
 var shapes={
   logo:'<path d="M4 7h15l-4-4m5 14H5l4 4M4 7v4m16 6v-4"/>',
   run:'<path d="M7 4l12 8-12 8z" fill="currentColor"/>',
@@ -195,15 +203,20 @@ function mount(){
       if(['one-click','automatic','alert-only','unwatched'].includes(m.id)&&
          ['normal','witness','agent','point'].includes(run.scenario)){
         example='outage&mode='+m.id+'&scenario='+run.scenario;
+      }else if(m.id==='windows-files'&&run.scenario==='final'){
+        example='windows-cutover&scenario=final';
       }else if(m.family==='folder'&&['network','rollback'].includes(run.scenario)){
         example='folder-failover&scenario='+run.scenario;
       }else if(run.scenario==='normal'){
         example={'windows-files':'windows-cutover','service-recovery':'windows-cutover',
           'test-hyperv':'test-copy',folders:'folder-failover'}[m.id];
       }
+      var named=!!example;
+      if(!named&&relatedTool(m))example='tool&mode='+m.id;
       if(example){
-        var launch=append(d,'a','Open the demo console in a new tab ↗');
+        var launch=append(d,'a',named?'Open the demo console in a new tab ↗':'Explore the related tool in a fresh demo ↗');
         launch.href='?example='+example;launch.rel='noopener';launch.target='_blank';
+        if(m.id==='windows-files'&&run.scenario==='final')append(d,'p','Choose Cut over. The first final pass fails before shutdown. Review recovery and try again.','ps-directions');
         if(m.family==='rehearsal')append(d,'p','Choose Cut over → Rehearsal options → Rehearse service recovery only.','ps-directions');
       }
     }
@@ -349,6 +362,21 @@ function mount(){
   if(bar)bar.insertBefore(launch('practiceOpen','Simulator'),bar.querySelector('button'));
   var example=q.get('example');
   if(example==='cutover')show();
+  if(example==='tool'){
+    // Resolve only known catalog entries. Opening the real tool never
+    // applies the fictional steps or changes an existing demo job.
+    var related=model.find(q.get('mode')),target=relatedTool(related);
+    if(!target)return;
+    document.getElementById('tabButtonMigration').click();
+    var item=document.querySelector('#migrationNav [data-tool="'+target+'"]');
+    if(!item)return;
+    var parent=item.closest('details');if(parent)parent.open=true;
+    item.click();
+    if(target==='servers')document.querySelector('.tool-pane.active [data-plans-mode="plans"]').click();
+    if(target==='shares')document.querySelector('.tool-pane.active [data-fs-mode="'+related.method+'"]').click();
+    if(target==='restore')document.getElementById(related.method==='servermove'?'restoreFromLive':'restoreFromPackage').click();
+    return;
+  }
   if(['outage','windows-cutover','test-copy','folder-failover'].includes(example)){
     var tab=document.getElementById('tabButtonMigration'),more=document.getElementById('migMoreTools');
     tab.click();

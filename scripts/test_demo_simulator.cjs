@@ -216,6 +216,9 @@ async function exerciseBrowser(){
       for(const mode of Array.from(q('choose').options,o=>o.value)){
         change('choose',mode);
         if(room.dataset.mode!==mode)throw Error('Mode mismatch '+mode);
+        const dest=q('notes').querySelector('a');
+        if(mode==='write-level'&&dest)throw Error('Concept linked to a real console control');
+        if(mode!=='write-level'&&(!dest||dest.target!=='_blank'||dest.origin!==location.origin))throw Error('Bad console link '+mode);
         for(const option of Array.from(q('scenario').options,o=>o.value)){
           if(!all&&option!=='normal')continue;
           change('scenario',option);
@@ -372,6 +375,31 @@ async function exerciseBrowser(){
     await page.waitForFunction(()=>document.querySelector('#lmSteps').innerText.includes('W3SVC running'));
     assert.match(await el('#lmSteps').innerText(),/Paused/);
   }
+  async function interruptedWindows({page,el,click,api}){
+    const job=()=>page.evaluate(()=>window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0].status);
+    const vol=()=>api('/api/repl/volsync?target=tg-hv01');
+    const before=await job();
+    await click('#rpAgents tr[data-rp-row="ag4|j-filesrv02"] button:has-text("Cut over")');
+    await el('#rpCutRestart').check();await el('#rpCutoverTypedTick').check();await click('#rpCutover');
+    await page.waitForFunction(()=>/Final copy failed/.test(window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0].status.message));
+    const stopped=await job(),cv=(await vol()).cutover;
+    assert.equal(stopped.state,'paused');assert(!stopped.cutoverDone);
+    assert.equal(stopped.recoveryPoint,before.recoveryPoint);
+    assert.equal(stopped.rounds,before.rounds);assert(!cv.running&&!cv.done);
+    assert.deepEqual(cv.steps.map(p=>p.id),['stop','final','restore']);
+    assert.equal(cv.steps[1].state,'failed');
+    assert.match(cv.steps[2].detail,/W3SVC running/);
+    await el('#rpLiveSteps [data-lc-step="restore"]').waitFor();
+    assert.match(await el('#rpLiveSteps').innerText(),/Source services restored/);
+    // Re-read the changed job before confirming the next cutover.
+    const review=(await api('/api/repl/state')).readiness['ag4/j-filesrv02'];
+    assert.equal(review.decision,'ready');
+    await click('#rpPane .dp-tasks [data-label^="Cut over"]');
+    await el('#rpCutRestart').check();await el('#rpCutoverTypedTick').check();await click('#rpCutover');
+    await page.waitForFunction(()=>!!window.__DEMO_INTERNAL__.REPL.agents[3].live.jobs[0].status.cutoverDone,null,{timeout:22000});
+    const finished=await vol();
+    assert(finished.cutover.done&&finished.cutover.steps.every(s=>s.state==='done'));
+  }
   async function windowsControls({page,api}){
     const job='/api/repl/job',vol='/api/repl/volsync?target=tg-hv01';
     const body={id:'j-filesrv02',agent:'ag4',target:'tg-hv01',typed:'FILE-SRV02 to HV01'};
@@ -464,12 +492,27 @@ async function exerciseBrowser(){
     ['folder-failover&scenario=network',ctx=>folderProblem(ctx,'network')],
     ['folder-failover&scenario=rollback',ctx=>folderProblem(ctx,'rollback')],
     ['windows-cutover',ctx=>windows(ctx,false)],['windows-cutover&rehearse=1',ctx=>windows(ctx,true)],
-    ['windows-cutover&controls=1',windowsControls],
+    ['windows-cutover&scenario=final',interruptedWindows],['windows-cutover&controls=1',windowsControls],
     ['outage&mode=automatic&scenario=point',ctx=>outage(ctx,'point')],
     ['outage&mode=unwatched',ctx=>outage(ctx,'unwatched')],['outage&mode=alert-only',ctx=>outage(ctx,'alert-only')],
     ['outage&mode=one-click',ctx=>outage(ctx,'one-click')],['outage&mode=automatic',ctx=>outage(ctx,'automatic')],
     ['outage&mode=automatic&scenario=witness',ctx=>outage(ctx,'witness')],['outage&mode=automatic&scenario=agent',ctx=>outage(ctx,'agent')]
   ];
+  // Clicking these links selects an application tool without starting work.
+  const tools={
+    vmware:['movevms','Vmware'],remote:['movevms','Vmware'],rolling:['plan','Vmware'],waves:['servers','Plans'],
+    manual:['diskcopy','Vmware'],production:['failover','Vmware'],linux:['replicate','Replication'],
+    'windows-mixed':['replicate','Replication'],folders:['shares','Files'],shares:['shares','Migrate'],
+    roles:['restore','Restore','restoreFromLive'],restore:['restore','Restore','restoreFromPackage'],
+    dc:['dcmove','Dc'],'sql-log':['sqlmove','Sql'],convert:['convert','Convert']
+  };
+  if(process.argv.includes('--all'))for(const [mode,[tool,pane,radio]] of Object.entries(tools)){
+    tasks.push(['tool&mode='+mode,async({el})=>{
+      await el('#tab'+pane+'.active').waitFor();
+      assert.equal(await el('#migrationNav [aria-pressed=true]').getAttribute('data-tool'),tool);
+      if(radio)assert(await el('#'+radio).isChecked());
+    }]);
+  }
   try{
     const queue=tasks.filter(([example])=>!process.env.SIMM_CHECK||example.includes(process.env.SIMM_CHECK));
     assert(queue.length,'No matching examples');
