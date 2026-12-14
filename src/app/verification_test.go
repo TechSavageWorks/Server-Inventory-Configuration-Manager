@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,5 +148,118 @@ func TestVerificationHyperVOnlyMatchesOneWholeLocalCopy(t *testing.T) {
 	rows[0].Live.Checked = in.Now.Add(-time.Hour)
 	if match(pin, rows, disks...) != "" {
 		t.Fatal("stale inventory")
+	}
+}
+
+func vrWithReceipt(j replJobView) replJobView {
+	st := &j.Status
+	j.RecoveryTracking = true
+	st.RoundSeq, st.Consistent = 1, true
+	st.Checkpoint = &replDiskCheckpoint{Job: j.Spec.ID, Identity: replCopyIdentity(j.Spec), Point: st.RecoveryPoint, Finished: st.LastEnd, Members: len(j.Spec.Disks), Sequence: 1, Received: 1, Durable: 1, Applied: 1}
+	return j
+}
+
+func TestVerificationRequiresMatchingCopyReceipt(t *testing.T) {
+	_, in, run := vrFixture(t)
+	pin := strings.Repeat("AF", 32)
+	in.View.Spec.Receiver.Thumbprint = pin
+	in.View = vrWithReceipt(in.View)
+	test := vrTest{replTargetTest: run}
+	test.Revision = rdyRevision(in)
+	verify := func(previous, canStart bool) {
+		t.Helper()
+		if got := vrSameCopy(test, in, rdyRevision(in)); got != previous {
+			t.Fatalf("previous test matched=%v, want %v", got, previous)
+		}
+		row := replAgentRow{ID: in.Agent, Live: replAgentLive{Reachable: true, Checked: in.Now, Jobs: []replJobView{in.View}}}
+		id, _ := vrMatchCopies(run.Job, run.RecoveryPoint, []string{in.View.Spec.Disks[0].Target}, pin, []replAgentRow{row}, in.Now)
+		if (id != "") != canStart {
+			t.Fatalf("current copy matched=%q, want %v", id, canStart)
+		}
+	}
+	verify(true, true)
+	in.View.Status.Consistent = false
+	verify(true, false)
+	in.View.Status.Consistent = true
+	in.View.Status.Checkpoint.Applied = 0
+	verify(false, false)
+	in.View.Status.Checkpoint = nil
+	verify(false, false)
+	in.View = vrWithReceipt(in.View)
+	in.View.Status.Checkpoint.Point = run.RecoveryPoint.Add(-time.Minute)
+	verify(false, false)
+	in.View = vrWithReceipt(in.View)
+	in.View.Spec.AllowLive = true
+	verify(false, false)
+	in.View.Spec.AllowLive = false
+	in.View.Status.Checkpoint.Point = in.Now.Add(time.Second)
+	verify(false, false)
+}
+
+func TestVerificationRemappedJobCannotReviveAnOldTest(t *testing.T) {
+	_, in, run := vrFixture(t)
+	in.View = vrWithReceipt(in.View)
+	job := &replJob{spec: in.View.Spec, status: in.View.Status}
+	test := vrTest{replTargetTest: run}
+	schedule := job.spec
+	schedule.IntervalMinutes++
+	next := replStagedJob(job, schedule)
+	in.View.Spec, in.View.Status = next.spec, next.status
+	if !vrSameCopy(test, in, rdyRevision(in)) {
+		t.Fatal("schedule change lost the recorded rehearsal")
+	}
+	remap := next.spec
+	remap.Disks = append([]replDiskMap(nil), remap.Disks...)
+	remap.Disks[0].Target = "replacement.vhdx"
+	next.pending = &remap
+	preview := (&replAgent{}).viewLocked(next, in.Now)
+	if !preview.Status.InitialCopyAt.IsZero() || !preview.Status.RecoveryPoint.IsZero() || preview.Status.Checkpoint != nil || preview.Status.Consistent {
+		t.Fatal("pending target displayed the old copy milestones")
+	}
+	if next.status.Checkpoint == nil || next.status.InitialCopyAt.IsZero() {
+		t.Fatal("a preview mutated the running job")
+	}
+	back := replStagedJob(replStagedJob(next, remap), job.spec)
+	if !back.status.InitialCopyAt.IsZero() || !back.status.RecoveryPoint.IsZero() || back.status.Checkpoint != nil || back.status.Consistent || back.status.Rounds != job.status.Rounds {
+		t.Fatal("old copy attributed to remapped job or historical rounds discarded")
+	}
+	back.status.InitialCopyAt = in.Now
+	back.status.RecoveryPoint = in.Now.Add(-time.Minute)
+	back.status.LastEnd = in.Now
+	in.View.Spec, in.View.Status = back.spec, back.status
+	in.View = vrWithReceipt(in.View)
+	if vrSameCopy(test, in, rdyRevision(in)) {
+		t.Fatal("the replacement disk inherited an old rehearsal")
+	}
+}
+
+type vrPausedTestAgent struct {
+	replAgentAPI
+	view replJobView
+}
+
+func (a vrPausedTestAgent) Jobs(context.Context) (replAgentJobs, error) {
+	return replAgentJobs{Jobs: []replJobView{a.view}}, nil
+}
+
+func TestVerificationRefusesUnconfirmedTargetBeforeClone(t *testing.T) {
+	_, in, _ := vrFixture(t)
+	job := in.View
+	job.Status.State, job.Status.Consistent = replStatePaused, true
+	job.Spec.Disks[0].Target = "disk-1"
+	job.RecoveryTracking = true
+	platform := &vmMemoryTarget{vms: map[string]*vmTargetVM{"r1": {ID: "r1", Name: "APP01", State: "running"}}}
+	conn := vmTargetConnection{Platform: vmTargetProxmox, Server: "pve.example.com"}
+	test := func() error {
+		_, err := replRunTargetTest(context.Background(), vrPausedTestAgent{view: job}, platform, conn, replTargetTestOptions{Agent: in.Agent, Job: job.Spec.ID, SourceVM: "APP01", Name: "APP01-TEST"})
+		return err
+	}
+	if err := test(); err == nil || !strings.Contains(err.Error(), "complete copy") || len(platform.changes) > 0 {
+		t.Fatal("missing receipt reached the platform", err)
+	}
+	job.Spec.FilesOnly = true
+	job.Spec.Disks = nil
+	if err := test(); err == nil || len(platform.changes) > 0 {
+		t.Fatal("a job with no disk mapping reached the platform", err)
 	}
 }

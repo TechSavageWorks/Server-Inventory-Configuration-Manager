@@ -215,6 +215,9 @@ func rdyRevision(in rdyInput) string {
 	if next := spec.Receiver.Then; next != nil {
 		fp.Additional = append(fp.Additional, "next:"+strings.ToLower(next.Address+"|"+next.Thumbprint))
 	}
+	if spec.AllowLive {
+		fp.Additional = append(fp.Additional, "allow-live")
+	}
 	if v := in.Verification; v.AppEpoch != 0 || len(v.Apps) > 0 || v.RTO > 0 {
 		fp.Additional = append(fp.Additional, "apps:"+vrHash([]any{v.Apps, v.AppEpoch, v.RTO}))
 	}

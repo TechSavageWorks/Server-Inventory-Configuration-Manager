@@ -1082,9 +1082,8 @@ func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
 		spec = *job.pending
 	}
 	view := replJobView{Spec: spec, Status: job.status, HasCode: spec.Receiver.Code != "", RecoveryTracking: true, MonitorVersion: rmProtocol}
-	if p := view.Status.Checkpoint; p != nil && p.Source != a.sourcePin {
-		view.Status.Checkpoint = nil
-		view.Status.Consistent = false
+	if p := view.Status.Checkpoint; p != nil && p.Source != a.sourcePin || job.pending != nil && replCopyIdentity(job.spec) != replCopyIdentity(spec) {
+		view.Status.clearCopyMilestones()
 	}
 	view.Status.RestoringServices = job.recovering || job.restartServices
 	replHideCodes(&view.Spec)
@@ -1363,6 +1362,16 @@ func replSameExtraTargets(a, b []replExtraTarget) bool {
 	return true
 }
 
+// Copy times are specific to the mapped disks. Returning to an earlier
+// mapping must not revive a rehearsal of a copy that was replaced. Keep
+// the round log and totals as historical evidence.
+func (s *replJobStatus) clearCopyMilestones() {
+	s.InitialCopyAt = time.Time{}
+	s.RecoveryPoint = time.Time{}
+	s.Checkpoint = nil
+	s.Consistent = false
+}
+
 // replStagedJob makes the settings and derived status to persist, without
 // mutating the current pass or writing a success message before commit.
 // replDiskStatuses and replTargetStatuses each allocate a new slice.
@@ -1376,8 +1385,7 @@ func replStagedJob(existing *replJob, spec replJobSpec) *replJob {
 			job.status.RescanNext = spec.RescanFirst
 		}
 		if replCopyIdentity(existing.spec) != replCopyIdentity(spec) {
-			job.status.Checkpoint = nil
-			job.status.Consistent = false
+			job.status.clearCopyMilestones()
 		}
 	}
 	job.spec, job.pending = spec, nil

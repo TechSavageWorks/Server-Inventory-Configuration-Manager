@@ -176,12 +176,25 @@ func (v *vrRecord) recordTest(id, owner, status, note string, confirmed bool, no
 	return errors.New("choose a recorded test copy for this job")
 }
 
+// Starting a test requires a whole copy. A previously completed test can
+// still be relevant during a later sync, but a stale receipt cannot identify
+// the disks being cloned now.
+func vrWholeCopy(v replJobView) time.Time {
+	point := replDiskCopyAt(v)
+	if v.RecoveryTracking && (!v.Status.Consistent || !point.Equal(v.Status.RecoveryPoint) || rdyZero(v.Status.InitialCopyAt)) {
+		return time.Time{}
+	}
+	return point
+}
+
 // Normal progress moves the latest point forward. Reset or replaced copies
 // must be retested even when the disk names were reused.
 func vrSameCopy(t vrTest, in rdyInput, rev string) bool {
 	st := in.View.Status
+	point := replDiskCopyAt(in.View)
 	return t.Agent == in.Agent && t.Job == in.View.Spec.ID && t.Revision == rev && rev != "" && t.SourceID != "" && t.VMID != "" && t.Name != "" &&
-		!rdyZero(t.RecoveryPoint) && !st.RecoveryPoint.Before(t.RecoveryPoint) && t.Seeded.Equal(st.InitialCopyAt) && !t.Started.After(in.Now)
+		!rdyZero(t.RecoveryPoint) && !t.RecoveryPoint.After(t.Started) && !point.Before(t.RecoveryPoint) && !point.After(in.Now) &&
+		t.Seeded.Equal(st.InitialCopyAt) && !t.Started.After(in.Now)
 }
 
 func vrTestCheck(in rdyInput, rev string) rdyCheck {
@@ -251,7 +264,7 @@ func vrMatchCopies(job string, point time.Time, copies []string, thumb string, r
 		}
 		for _, j := range row.Live.Jobs {
 			if j.Spec.ID != job || job == "" || j.Spec.FilesOnly || len(copies) == 0 || len(copies) != len(j.Spec.Disks) || rdyZero(point) ||
-				!point.Truncate(time.Second).Equal(j.Status.RecoveryPoint.Truncate(time.Second)) || vmNormalizeThumbprint(thumb) == "" || !strings.EqualFold(vmNormalizeThumbprint(j.Spec.Receiver.Thumbprint), vmNormalizeThumbprint(thumb)) {
+				point.After(now) || !point.Truncate(time.Second).Equal(vrWholeCopy(j).Truncate(time.Second)) || vmNormalizeThumbprint(thumb) == "" || !strings.EqualFold(vmNormalizeThumbprint(j.Spec.Receiver.Thumbprint), vmNormalizeThumbprint(thumb)) {
 				continue
 			}
 			want := map[string]bool{}

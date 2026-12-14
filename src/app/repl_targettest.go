@@ -78,6 +78,9 @@ func replTargetTestJob(jobs replAgentJobs, id string) (*replJobView, error) {
 		if job.Status.State == replStateCutDone {
 			return nil, errors.New("the job has been cut over")
 		}
+		if job.Spec.FilesOnly || len(job.Spec.Disks) == 0 {
+			return nil, errors.New("this test needs a job that copies disks to the receiver VM")
+		}
 		for _, disk := range job.Spec.Disks {
 			if !strings.HasPrefix(strings.ToLower(disk.Target), "disk-") {
 				return nil, fmt.Errorf("the job sends %s, a VHDX file, so test it from Start VMs from copies on the Hyper-V host instead", disk.Target)
@@ -164,7 +167,10 @@ func replRunTargetTest(ctx context.Context, client replAgentAPI, platform vmTarg
 				return nil, err
 			}
 			if current.Status.State == replStatePaused && current.Status.Consistent {
-				point = current.Status.RecoveryPoint
+				point = vrWholeCopy(*current)
+				if rdyZero(point) {
+					return nil, errors.New("the agent could not confirm a complete copy for these disks. Finish a full round before testing again")
+				}
 				seed = current.Status.InitialCopyAt
 				if o.Revision != nil {
 					if rdyRevision(rdyInput{View: *job}) != rdyRevision(rdyInput{View: *current}) {
