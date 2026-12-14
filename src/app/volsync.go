@@ -123,6 +123,10 @@ type vsFailedFile struct {
 
 // vsSnapNow is a running shadow copy of a drive's in-use files.
 type vsSnapNow struct {
+	Payload   int64     `json:"payload"`
+	SampledAt time.Time `json:"sampledAt,omitempty"`
+	ResumedAt int64     `json:"resumedAt,omitempty"`
+	Journal   bool      `json:"journal,omitempty"`
 	// Listing belongs to this pass only. It expires with SnapNow and is
 	// never a verification result, a recovery point or a cutover check.
 	Listing   *vsPassListing `json:"listing,omitempty"`
