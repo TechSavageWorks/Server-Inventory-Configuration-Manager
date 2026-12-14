@@ -127,6 +127,11 @@ function mount(){
   function describe(){
     var m=run.mode,back=run.phase==='rollback';
     if(run.failed)return run.failed.label;
+    if(m.native){
+      if(run.status==='returned')return 'File job paused';
+      if(run.status==='complete')return 'Copy healthy';
+      if(back&&!model.needsDecision(run))return timer!==null?'Checking handoff':'Handoff ready';
+    }
     if(run.status==='paused'||run.status==='returned'&&m.family==='rehearsal')return 'Services restored · job paused';
     if(run.status==='returned')return m.family==='test'?'Test ended':m.family==='reverse'?'DR service restored':m.family==='permanent'?'Back on VHDX':'Original restored';
     if(run.status==='complete'&&m.observe)return m.observe==='off'?'Standby unchanged':'Alert raised';
@@ -169,11 +174,23 @@ function mount(){
     }
     if(run.failed){
       note('Stopped at step '+(run.index+1),run.failed.label,run.failed.reason,'ps-error');
-      note('How to continue','Resolve and retry',run.failed.repair);
+      note('How to continue',run.failed.id==='reply'?'Check status without repeating setup':'Resolve and retry',run.failed.repair);
       return;
     }
     if(!current){
-      if(m.family==='rehearsal')note('Rehearsal complete','No takeover occurred',m.check,'ps-good');
+      if(m.native){
+        var sr=m.native==='storage-replica';
+        if(run.status==='returned')note('File job paused',sr?'Full comparison required':'Monitoring ended',
+          sr?'Both original volumes are available. Review the file job before resuming. The next copy will compare all files.':
+          'The provider keeps its database copy. It was never activated or removed. Review the file job before resuming it.','ps-good');
+        else{
+          note('Copy healthy','Clients stay on '+m.source,m.check,'ps-good');
+          note('Next step',sr?'Return to files':'Finish monitoring',run.scenario==='rollback'||run.scenario==='remount'?
+            'Start the handoff to practice a failed check. The job stays paused until both servers can verify the result.':
+            'The file job cannot cut over while the provider holds it. Review the handoff to release it. No client traffic moves in this exercise.');
+        }
+      }
+      else if(m.family==='rehearsal')note('Rehearsal complete','No takeover occurred',m.check,'ps-good');
       else if(m.family==='permanent'&&run.status==='returned')note('Recovery complete',describe(),
         'WEB01 is serving from its VHDX. The physical installation is inactive.'+(run.machine.reconciled?' The saved record was reconciled.':''),'ps-good');
       else if(run.status==='returned')note('Recovery complete',describe(),m.family==='test'?'Only test resources were removed. Production continued throughout the test.':
@@ -197,7 +214,7 @@ function mount(){
       return;
     }
     var prev=h[h.length-1];
-    note(current.gate?'Decision required':(back?'Recovery step ':'Step ')+(run.index+1)+' of '+run.steps.length,
+    note(current.gate?'Decision required':(back?(m.native?'Handoff step ':'Recovery step '):'Step ')+(run.index+1)+' of '+run.steps.length,
       current.title,current.text,current.gate?'ps-warn':'');
     if(prev)note('Last event · '+time(prev.at),prev.title,prev.text,prev.kind==='warning'?'ps-warn':'ps-prior');
     else if(m.family==='lab')note('Concept only','No driver is installed',m.copy,'ps-warn');
@@ -206,7 +223,9 @@ function mount(){
       // These links open a fresh demo with the regular console controls.
       // A walkthrough never changes the underlying jobs in this tab.
       var example='';
-      if(m.family==='permanent'&&['normal','offlineCopy'].includes(run.scenario)){
+      if(m.native){
+        example='native-replication&mode='+m.id+'&scenario='+run.scenario;
+      }else if(m.family==='permanent'&&['normal','offlineCopy'].includes(run.scenario)){
         example='permanent&scenario='+run.scenario;
       }else if(['one-click','automatic','alert-only','unwatched'].includes(m.id)&&
          ['normal','witness','agent','point'].includes(run.scenario)){
@@ -227,6 +246,7 @@ function mount(){
         if(m.id==='windows-files'&&run.scenario==='final')append(d,'p','Choose Cut over. The first final pass fails before shutdown. Review recovery and try again.','ps-directions');
         if(m.family==='rehearsal')append(d,'p','Choose Cut over → Rehearsal options → Rehearse service recovery only.','ps-directions');
         if(m.family==='permanent'&&named)append(d,'p','Choose Make it permanent on WEB01. Disk 2 fits. You can undo preparation until the simulated physical boot succeeds.','ps-directions');
+        if(m.native)append(d,'p','Choose Native replication. '+(m.native==='sql'?'Use FinanceAG and Finance.':m.native==='exchange'?'Choose Exchange and enter Staff.':'Review D: to X: and both log drives.'),'ps-directions');
       }
     }
   }
@@ -234,15 +254,15 @@ function mount(){
   function draw(){
     var m=run.mode,t=run.machine,back=run.phase==='rollback',current=model.current(run),
         done=model.completed(run),playing=timer!==null,gate=current&&current.gate;
-    dialog.dataset.phase=run.phase;dialog.dataset.state=run.status;dialog.dataset.mode=m.id;
+    dialog.dataset.phase=run.phase;dialog.dataset.state=run.status;dialog.dataset.mode=m.id;dialog.dataset.family=m.family;
     dialog.classList.toggle('ps-playing',playing);
-    dialog.classList.toggle('ps-return-next',!back&&done&&['rollback','cleanup','writes'].includes(run.scenario));
-    set('channel',!back?m.channel:m.family==='test'?'End test':m.manual?'Manual return':'Recovery');
+    dialog.classList.toggle('ps-return-next',!back&&done&&(!!m.native||['rollback','cleanup','writes'].includes(run.scenario)));
+    set('channel',!back?m.channel:m.native?'Handoff':m.family==='test'?'End test':m.manual?'Manual return':'Recovery');
     endpoint('from',m.source,t.source,t.owner==='source');
     endpoint('to',m.target,t.target,t.owner==='target');
     set('point',t.point);set('state',describe());set('clock',time(run.elapsed));
     set('owner',({source:'Source active',target:'Target active',none:'Writes on hold',unknown:'Source unconfirmed'})[t.owner]);
-    set('phase',back?(m.family==='test'?'End test':'Recovery steps'):(m.family==='test'?'Test failover':m.family==='monitor'?'Failover steps':'Run steps'));
+    set('phase',m.native?(back?'Handoff steps':'Setup steps'):back?(m.family==='test'?'End test':'Recovery steps'):(m.family==='test'?'Test failover':m.family==='monitor'?'Failover steps':'Run steps'));
     set('count',run.index+' / '+run.steps.length);
     el('progress').max=run.steps.length;el('progress').value=run.index;
     var list=el('steps'), focused=list.contains(document.activeElement);
@@ -266,12 +286,13 @@ function mount(){
       marked.scrollIntoView({block:'nearest'});
     }
     showNotes();
-    var rollbackLabel=m.family==='test'?'End test':m.family==='reverse'?'Return to DR':t.retired?'Manual return':
+    var rollbackLabel=m.native?(m.native==='storage-replica'?'Return to files':'Finish monitoring'):
+        m.family==='test'?'End test':m.family==='reverse'?'Return to DR':t.retired?'Manual return':
         m.family==='permanent'?(t.physical?'Manual return':t.permReady?'Undo preparation':'Resume on VHDX'):
         !t.activated&&t.owner!=='target'?'Recover source':m.family==='folder'?'Undo failover':m.manual?'Manual rollback':'Roll back';
     control('return',model.canReturn(run)&&!playing?rollbackLabel:'','back');
     control('step',!done&&!gate&&!playing&&!run.failed?'Next step':'','next');
-    control('run',playing?'Pause':run.failed?'Fix and retry':gate||(done?'Run again':back?'Run recovery':run.index?'Continue':'Run simulation'),
+    control('run',playing?'Pause':run.failed?(run.failed.id==='reply'?'Check status':'Fix and retry'):gate||(done?'Run again':back?(m.native?'Run handoff':'Run recovery'):run.index?'Continue':'Run simulation'),
         playing?'pause':run.failed||done?'reset':gate?'next':'run');
     set('announce',describe()+'. '+(current?current.title+'. ':'')+el('owner').textContent);
   }
@@ -323,7 +344,7 @@ function mount(){
     var rows=['SIMM · Training only · Fictional servers',run.mode.name+' · '+el('scenario').selectedOptions[0].text,
       run.mode.source+' → '+run.mode.target,describe()+' · '+time(run.elapsed)+' simulated',''];
     run.history.forEach(function(e){
-      rows.push(time(e.at)+'  '+(e.phase==='rollback'?'Recovery':'Exercise')+' · '+e.kind+' · '+e.title,
+      rows.push(time(e.at)+'  '+(e.phase==='rollback'?(run.mode.native?'Handoff':'Recovery'):'Exercise')+' · '+e.kind+' · '+e.title,
         e.text,run.mode.source+' · '+e.source+'   |   '+run.mode.target+' · '+e.target+'   |   '+e.point,'');
     });
     var report=rows.join('\n');
@@ -390,7 +411,7 @@ function mount(){
     if(target==='restore')document.getElementById(related.method==='servermove'?'restoreFromLive':'restoreFromPackage').click();
     return;
   }
-  if(['outage','windows-cutover','test-copy','folder-failover','permanent'].includes(example)){
+  if(['outage','windows-cutover','test-copy','folder-failover','permanent','native-replication'].includes(example)){
     var tab=document.getElementById('tabButtonMigration'),more=document.getElementById('migMoreTools');
     tab.click();
     if(more)more.open=true;
@@ -408,7 +429,7 @@ function mount(){
     }
     if(tool==='shares')document.querySelector('.tool-pane.active [data-fs-mode="files"]').click();
     if(tool==='replicate'){
-      var wanted=example==='outage'?'ag1|j-sql01':'ag4|j-filesrv02';
+      var wanted=example==='outage'?'ag1|j-sql01':example==='native-replication'?'ag-native|j-native':'ag4|j-filesrv02';
       var attempts=0,select=setInterval(function(){
         var cell=document.querySelector('#rpAgents tr[data-rp-row="'+wanted+'"] td:first-child');
         if(cell){clearInterval(select);cell.click();}

@@ -45,6 +45,25 @@ add(win,'livetarget','rehearsal','service-recovery','Service recovery rehearsal'
   'Check that only the previously running services restarted. The same recovery point is available and replication stays paused.',
   {channel:'Source only',point:'Copy unchanged'});
 
+// These providers keep serving the original. Finishing a native monitoring
+// session is a handoff, never an application failover.
+var nativeGroup='Windows native replication';
+add(nativeGroup,'livetarget','native','native-storage','Storage Replica','FILE01','FILE02',
+  'Protect D: on FILE01 with a dedicated empty X: on FILE02. Use separate empty log drives L: and K:. Windows stays on file copies.',
+  'Windows replaces the destination contents and hides X: during replication. Track the initial copy and check the original direction.',
+  'Review the original servers, volume identities and direction before disconnecting this partnership. FILE01 keeps serving clients.',
+  {channel:'Storage Replica',native:'storage-replica'});
+add(nativeGroup,'livetarget','native','native-sql','SQL Server Always On','DB01','DB02',
+  'Add Finance to the existing FinanceAG group. Check two synchronous members, automatic seeding, backups and permissions. Leave the database and log drives out of the file job.',
+  'SQL Server seeds the secondary. Check both replicas and the send and redo queues. Keep DB01 as primary.',
+  'Finish monitoring to leave the secondary in SQL Server. A database administrator handles activation or removal separately.',
+  {channel:'Always On',native:'sql'});
+add(nativeGroup,'livetarget','native','native-exchange','Exchange passive copy','MAIL01','MAIL02',
+  'Seed the Staff mailbox database to a passive copy in the existing database availability group. Check both members and empty destination folders outside the file job.',
+  'Exchange seeds MAIL02. Watch the copy and replay queues. MAIL01 keeps the active mailbox database.',
+  'Finish monitoring to leave the passive copy in Exchange. An Exchange administrator handles activation or removal separately.',
+  {channel:'Exchange DAG',native:'exchange'});
+
 function agent(id,name,source,target,copy,start,options) {
   add(repl,'replicate','agent',id,name,source,target,copy,start,boot,
     Object.assign({channel:'Changed blocks',point:'Complete round'},options));

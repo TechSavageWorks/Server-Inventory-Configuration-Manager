@@ -30,7 +30,55 @@ var readinessFail=fault('preflight','Readiness check fails',
 var dnsFail=fault('network','Network handoff fails',
   'A client still resolves the old endpoint. The target stays isolated and the source remains unavailable.',
   'Correct the approved network mapping and repeat the lookup from a client.');
+function nativeSteps(m,back){
+  var sr=m.native==='storage-replica',sql=m.native==='sql',s=[];
+  function put(){s.push(step.apply(null,arguments));}
+  if(back){
+    put('handoff','Recheck the saved copy',sr?
+      'Check the original direction, both data volumes, both log drives and the groups recorded for this job.':
+      'Verify the same healthy application copy is still present on both servers. The application retains control of it.',9,{},
+      fault('rollback',sr?'Partnership direction changed':'Copy ownership changed',
+        'The saved copy no longer matches the live check. Leave the file job paused. No handoff has occurred.',
+        'Have the administrator verify and restore the original identities and direction. Review both servers again.'));
+    put('release',sr?'Disconnect the partnership':'Finish monitoring',sr?
+      'Confirm '+m.target+' again. Disconnect only this job’s partnership and its recorded groups. Verify the mount points before releasing the file plan.':
+      'Confirm '+m.target+' again. End monitoring without activating or removing the database. Leave its working folders outside the file job.',14,
+      {target:sr?'Checking mounts':sql?'Secondary kept':'Passive copy kept',point:'Job paused'},null,'Confirm '+m.target);
+    if(sr)put('remount','Verify the original mounts','Check that the partnership and both groups are gone and both original drives are accessible. Clear the old file comparison.',12,
+      {target:'X: available',point:'Compare again'},fault('remount','Destination stays hidden',
+        'Windows has not confirmed the original mount. Keep the reservation and the file job paused.',
+        'Verify the original volume identity and mount with Windows. Check status again before completing the return.'));
+    put('files','Leave the file job paused',sr?'The next file pass compares all files again. Review the plan before resuming.':
+      'Check that the database and log drives remain excluded. Review the job before resuming scheduled file copies.',6,
+      {reserved:false,retained:!sr,compareAgain:sr});
+    return s;
+  }
+  put('check','Check the saved pair','Use a saved Windows file job with one paired target. Verify access, both server names and the backup. Client traffic stays on '+m.source+'.',7,
+    {point:'Pair checked'},readinessFail);
+  put('pause','Pause file copies','Pause scheduled and quick file passes. Keep the application running on the source. The file job stays paused until you resume it separately.',5,
+    {point:'Job paused'},null,'Pause file job');
+  put('review','Review provider requirements',m.copy,12,{},fault('requirements',
+    sr?'Destination contains data':sql?'Group cannot seed':'Passive copy path in use',
+    sr?'The proposed destination is occupied. The existing data must stay intact.':
+    sql?'The existing group does not meet the synchronous seeding requirements. No database was added.':
+    'A mailbox or log folder is already in use. No passive copy was added.',
+    sr?'Choose a verified empty destination. Check the mapping and topology again.':
+    sql?'Have the database administrator verify both group members and seeding permissions, then repeat the review.':
+    'Have the Exchange administrator verify empty folders outside the file plan and check the group again.'));
+  put('reserve','Confirm the destination','Review the plan and confirm '+m.target+' by name. Both servers reserve this file job. File copies and cutover stay blocked during native replication.',8,
+    {reserved:true,target:'Reserved',point:'Setup requested'},fault('identity','Review expired',
+      'The one-use review is no longer valid. Nothing was started.','Check both server identities and create a fresh review before confirming again.'),'Confirm '+m.target);
+  put('status','Read both servers',m.start,19,{target:sr?'X: hidden':'Seeding',point:'Copying'},
+    fault('reply','Setup reply lost','The requester did not receive the result. Setup may already have started. Do not send another setup request.',
+      'Open Native copy status. Check the saved operation on both servers and continue monitoring the same copy.',{target:'Unconfirmed',point:'Job held'}));
+  put('verify','Verify the native copy',m.check,26,
+    {target:sr?'X: protected':sql?'Secondary ready':'Passive copy ready',point:'Healthy',healthy:true},
+    fault('validation','Provider status uncertain','The latest check does not confirm a healthy copy. Keep the file job paused and wait before the handoff.',
+      'Confirm the saved provider identities and check synchronization on both servers.'));
+  return s;
+}
 function normal(m) {
+  if(m.native)return nativeSteps(m,false);
   var f=m.family, s=[], test=f==='test', monitor=f==='monitor', folder=f==='folder',
       windows=f==='windows', database=f==='sql', dc=f==='dc', media=f==='media',
       vm=f==='vm', role=f==='role'||f==='restore', share=f==='share'||folder;
@@ -233,6 +281,7 @@ function normal(m) {
 
 function rollback(r) {
   var m=r.mode, f=m.family, s=[], t=r.machine;
+  if(m.native)return nativeSteps(m,true);
   function put(){s.push(step.apply(null,arguments));}
   if(f==='rehearsal'){
     put('review','Review stopped services',r.failed?
@@ -355,6 +404,11 @@ function rollback(r) {
 }
 function find(id){return modes.find(function(m){return m.id===id;});}
 function scenarios(m){
+  if(m.native){
+    var nativeOptions=[{id:'normal',label:'Set up and monitor'}];
+    nativeSteps(m,false).concat(nativeSteps(m,true)).forEach(function(p){if(p.problem)nativeOptions.push(p.problem);});
+    return nativeOptions;
+  }
   var items=[{id:'normal',label:m.family==='permanent'?'Move onto physical disks':m.family==='test'?'Successful test':m.production?'Source already shut down':m.family==='monitor'?'Source goes offline':
     m.family==='rehearsal'?'Simulated copy failure':m.family==='reverse'?'Planned failback':m.family==='folder'?'Planned folder failover':'Successful cutover'}];
   normal(m).forEach(function(p){if(p.problem)items.push(p.problem);});
@@ -379,7 +433,7 @@ function create(id,scenario){
   }
   // Always stop at the operator's first disruptive action, even on auto-play.
   // Monitored failover has a separate decision (or an automatic policy).
-  if(m.family!=='monitor'&&m.family!=='permanent'){
+  if(m.family!=='monitor'&&m.family!=='permanent'&&!m.native){
     var decision=forward.find(function(p){return ['stop','off','freeze','roles','test','publish','isolate'].includes(p.id)||m.image&&p.id==='copy';});
     if(decision)decision.gate=m.family==='test'?'Start test':m.family==='rehearsal'?'Rehearse recovery':
       m.family==='dc'?'Transfer roles':m.family==='folder'?'Approve failover':m.cold?'Approve shutdown':m.family==='reverse'?'Approve failback':'Approve cutover';
@@ -427,6 +481,7 @@ function retry(r){
 }
 function canReturn(r){
   if(r.phase!=='forward'||r.index===0||r.status==='paused')return false;
+  if(r.mode.native)return !!r.machine.healthy&&!!r.machine.reserved;
   if(r.mode.family==='test')return r.index>=2;
   if(r.mode.family==='dc')return !!r.machine.retired||r.machine.owner==='target';
   return r.machine.owner!=='source'||!!r.machine.activated||!!(r.failed&&r.failed.id==='final')||r.status==='complete';
@@ -434,7 +489,8 @@ function canReturn(r){
 function beginReturn(r){
   if(!canReturn(r))return false;
   r.steps=rollback(r);r.index=0;r.phase='rollback';r.status='active';r.failed=null;
-  record(r,r.mode.family==='test'?'Ending test':'Recovery requested','Review the return sequence before restoring access.','repair');
+  if(r.mode.native)record(r,'Handoff requested','Verify the saved copy. Clients stay on the original server.','repair');
+  else record(r,r.mode.family==='test'?'Ending test':'Recovery requested','Review the return sequence before restoring access.','repair');
   return true;
 }
 X.practice={modes:modes,find:find,scenarios:scenarios,create:create,current:current,completed:completed,

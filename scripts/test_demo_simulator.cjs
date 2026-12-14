@@ -63,7 +63,11 @@ function exerciseModel(){
             const frozen=JSON.stringify(state);
             assert(!P.advance(state,true),mark);
             assert.equal(JSON.stringify(state),frozen,mark);
-            if(state.failed.id==='rollback')assert.notEqual(state.machine.owner,'source',mark);
+            if(state.failed.id==='rollback'&&!m.native)assert.notEqual(state.machine.owner,'source',mark);
+            if(m.native&&['reply','validation','rollback','remount'].includes(state.failed.id)){
+              assert(state.machine.reserved,mark);
+              assert(!P.canReturn(state),mark);
+            }
             if(state.failed.id==='final'&&m.family==='windows'){
               assert.equal(state.machine.owner,'source');assert.equal(state.machine.target,'Stage retained');
             }
@@ -83,7 +87,7 @@ function exerciseModel(){
           if(p.id==='restore')assert(!state.machine.writes,mark+' must settle new writes');
           if(p.id==='test')assert.equal(state.machine.owner,'source',mark);
           assert(P.advance(state,true),mark);
-          if(m.family==='test')assert.equal(state.machine.owner,'source',mark);
+          if(m.family==='test'||m.native)assert.equal(state.machine.owner,'source',mark);
           if(m.family==='rehearsal'){
             assert.notEqual(state.machine.owner,'target',mark);
             if(state.index>=2||state.phase==='rollback')assert.equal(state.machine.target,'Unchanged',mark);
@@ -93,7 +97,11 @@ function exerciseModel(){
         assert(!P.advance(state,true));assert(!P.retry(state));
       }
       drive(r);
-      assert.equal(r.machine.owner,m.observe?'none':['test','rehearsal'].includes(m.family)?'source':'target',mark);
+      assert.equal(r.machine.owner,m.observe?'none':['test','rehearsal','native'].includes(m.family)?'source':'target',mark);
+      if(m.native){
+        assert(!r.machine.activated&&r.machine.healthy&&r.machine.reserved,mark);
+        assert.equal(r.history.filter(e=>e.title==='Confirm the destination').length,1,'one reviewed setup');
+      }
       if(m.observe)assert(!r.machine.activated);
       if(m.family==='permanent')assert(r.machine.physical&&r.steps.find(p=>p.id==='map').gate,mark);
       assert.equal(fresh.elapsed,0);assert.equal(fresh.history.length,0);
@@ -116,6 +124,11 @@ function exerciseModel(){
         if(option.id==='writes')assert.equal(P.current(r).id,'preserve');
         drive(r);backs++;
         assert.equal(r.status,'returned',mark);assert.equal(r.machine.owner,'source',mark);
+        if(m.native){
+          assert(!r.machine.reserved,mark);
+          assert.equal(r.machine.compareAgain,m.native==='storage-replica',mark);
+          assert.equal(r.machine.retained,m.native!=='storage-replica',mark);
+        }
         assert(!P.canReturn(r),mark);
       }
       if(!['normal','writes','offline'].includes(option.id))assert(r.triggered,'Fault did not fire: '+mark);
@@ -286,6 +299,89 @@ async function exerciseBrowser(){
     assert.match(copy,/Review readiness/);assert.match(copy,/SQL12 .*Serving clients/);
     await click('#ps-reset');await click('#ps-log');assert(await el('#ps-export').isHidden());
     assert(!await el('#ps-events textarea').count(),'reset discards the previous report');
+  }
+  async function native({page,el,click,api},method,problem){
+    const sr=method==='storage',sql=method==='sql',next=()=>click('#nrpNext');
+    const target=(sr?'file02':sql?'db02':'mail02')+'.example.com';
+    const url='/api/repl/volsync?target=tg-native',plan=async()=>(await api(url)).plan;
+    const label=expected=>page.waitForFunction(text=>{
+      const b=document.querySelector('#nrpNext');
+      return b.textContent===text&&!b.disabled&&document.querySelector('#nativeCopy').getAttribute('aria-busy')!=='true';
+    },expected);
+    const accept=async()=>{
+      await el('#nrpConfirm').fill('wrong.example.com');await el('#nrpAccept').check();
+      assert(await el('#nrpNext').isDisabled());
+      await el('#nrpConfirm').fill(target);await next();
+    };
+    await click('.dp-tasks [data-label^="Native replication"]');
+    if(problem==='preflight'){await label('Check again');await next();}
+    await label('Pause job');await next();
+    await page.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Check setup');
+    assert((await plan()).paused);
+    if(sr){
+      assert.equal(await el('#nrpSourceLog').inputValue(),'L');
+      assert.equal(await el('#nrpTargetLog').inputValue(),'K');
+    }else{
+      await click('.nrp-choice[data-method="'+method+'"]');
+      if(sql)await el('#nrpGroup').fill('FinanceAG');
+      await el('#nrpDatabase').fill(sql?'Finance':'Staff');
+    }
+    await next();
+    if(problem==='requirements'){await el('#nrpMessage.error').waitFor();await next();}
+    await accept();
+    if(problem==='identity'){
+      await label('Check again');assert(!(await plan()).native);
+      await next();await label('Check setup');await next();await accept();
+    }
+    if(problem==='reply'){
+      await label('Check again');assert.match(await el('#nrpBody').innerText(),/lost setup reply/i);
+      const before=await plan();assert(before.native);
+      await next();await label('Refresh');
+      assert.equal((await plan()).native.plan.id,before.native.plan.id);
+    }
+    await label('Refresh');
+    const held=await plan();assert(held.native);
+    const readiness=async()=>(await api('/api/repl/state')).readiness[held.agent+'/'+held.job];
+    assert.equal((await readiness()).decision,'blocked');
+    assert((await api('/api/repl/monitor',{action:'save',agent:held.agent,job:held.job})).status>=400);
+    assert((await api('/api/repl/agent',{action:'forget',id:held.agent})).status>=400);
+    assert((await api('/api/repl/agent',{action:'uninstall',id:held.agent})).status>=400);
+    assert((await api('/api/repl/job',{action:'resume',agent:held.agent,id:held.job})).status>=400);
+    assert((await api(url,{action:'forget'})).status>=400);
+    assert((await api('/api/repl/targets',{action:'remove',id:'tg-native'})).status>=400);
+    await next();
+    if(problem==='validation'){
+      await el('#nrpBody .nrp-callout.warn').waitFor();await label('Refresh');await next();
+    }
+    const handoff=sr?'Review return to files':'Review handoff';
+    await label(handoff);await next();
+    if(problem==='rollback'){
+      await label('Check again');assert((await plan()).native);await next();await label(handoff);await next();
+    }
+    await el('#nrpConfirm').waitFor();
+    if(!sr)assert.match(await el('#nrpBody').innerText(),/Leave the healthy copy/);
+    await accept();
+    if(problem==='remount'){
+      await label(handoff);assert((await plan()).native);
+      assert.match(await el('#nrpBody').innerText(),/Cleanup incomplete/);await next();await accept();
+    }
+    await label('Done');
+    const end=await plan();assert(end.paused&&!end.native);
+    assert.equal(end.pairs[0].state,'done','Windows file comparison retained');
+    if(sr){
+      assert(end.pairs[1].resume&&!end.pairs[1].lastOk);
+      assert.match(await el('#nrpBody').innerText(),/compare/i);
+    }else assert.match(await el('#nrpBody').innerText(),/No copy was activated or removed/);
+    await next();await el('#nativeCopy').waitFor({state:'hidden'});
+    assert.equal((await readiness()).decision,sr?'blocked':'ready');
+    if(sr&&problem==='remount'){
+      assert((await api('/api/repl/job',{action:'resume',agent:held.agent,id:held.job})).ok);
+      assert.equal((await plan()).pairs[1].state,'running');
+      await page.waitForFunction(()=>window.__DEMO_INTERNAL__.REPL.targets.find(t=>t.id==='tg-native')
+        .live.info.volSyncPlan.pairs[1].state==='done');
+      assert.equal((await readiness()).decision,'ready');
+      assert.equal((await plan()).pairs[0].lastOk,end.pairs[0].lastOk);
+    }
   }
   async function permanent({page,el,click,api},failed){
     const url='/api/repl/boothere?target=tg-permanent';
@@ -577,6 +673,14 @@ async function exerciseBrowser(){
     ['outage&mode=one-click',ctx=>outage(ctx,'one-click')],['outage&mode=automatic',ctx=>outage(ctx,'automatic')],
     ['outage&mode=automatic&scenario=witness',ctx=>outage(ctx,'witness')],['outage&mode=automatic&scenario=agent',ctx=>outage(ctx,'agent')]
   ];
+  for(const method of ['storage','sql','exchange']){
+    const cases=['normal','reply'];
+    if(process.argv.includes('--all'))cases.push('preflight','requirements','identity','validation','rollback');
+    if(process.argv.includes('--all')&&method==='storage')cases.push('remount');
+    for(const problem of cases){
+      tasks.push(['native-replication&mode=native-'+method+'&scenario='+problem,ctx=>native(ctx,method,problem)]);
+    }
+  }
   // Clicking these links selects an application tool without starting work.
   const tools={
     vmware:['movevms','Vmware'],remote:['movevms','Vmware'],rolling:['plan','Vmware'],waves:['servers','Plans'],

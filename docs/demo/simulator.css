@@ -82,7 +82,8 @@ html[data-theme="dark"] :is(.practice-open,#practiceRoom) {
 #practiceRoom .ps-wire {height:2px;position:relative;background:repeating-linear-gradient(90deg,#75a0cb 0 5px,transparent 5px 9px);margin:11px 0}
 #practiceRoom .ps-wire:before {content:'';position:absolute;left:0;top:-2px;width:6px;height:6px;border-radius:50%;background:#acd4ff}
 #practiceRoom .ps-wire:after {content:'';position:absolute;right:0;top:-3px;width:8px;height:8px;border:solid #acd4ff;border-width:2px 2px 0 0;transform:rotate(45deg)}
-#practiceRoom[data-phase=rollback] .ps-wire {transform:rotate(180deg)}
+#practiceRoom[data-phase=rollback]:not([data-family=native]) .ps-wire {transform:rotate(180deg)}
+#practiceRoom[data-phase=rollback][data-family=native] .ps-wire i {display:none}
 #practiceRoom.ps-playing .ps-wire i {position:absolute;top:-2px;height:6px;width:12px;border-radius:5px;background:#83f0d6;box-shadow:0 0 9px #64ffe0;animation:ps-packet 1.4s ease-in-out infinite}
 @keyframes ps-packet {from{left:0}to{left:calc(100% - 12px)}}
 @media(prefers-reduced-motion:reduce){#practiceRoom.ps-playing .ps-wire i{animation:none;left:50%}}

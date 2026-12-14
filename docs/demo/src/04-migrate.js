@@ -436,6 +436,7 @@ function seedRepl(){var t=now();
   }
  }
  REPL.targets.find(function(t){return t.id==='tg-hv01';}).live.info.volSyncPlan=fileTarget.plan;
+ if(X.seedNativeExercise)X.seedNativeExercise(REPL,job,vsStore);
 }
 function replSummary(){var s={agents:REPL.agents.length,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};REPL.agents.forEach(function(a){if(!a.live.reachable){s.unreachable++;}a.live.jobs.forEach(function(j){s.jobs++;var st=j.status.state;if(st==='paused'){s.paused++;}else if(st==='error'){s.failing++;}else if(st==='cut-over'){s.cutOver++;}else if(j.rpoSeconds>j.spec.rpoMinutes*60){s.behind++;}else{s.healthy++;}});s.alerts+=a.live.alerts.filter(function(x){return !x.cleared;}).length;});return s;}
 function stripJob(j){var o={};for(var k in j){if(k[0]!=='_'){o[k]=j[k];}}return o;}
@@ -452,18 +453,19 @@ function driveReview(a,j,tid,store){
  var mapped=p.pairs.filter(function(d){return d.dest;});
  var system=j.spec.filesOnly?mapped.some(function(d){return d.system;}):
    st.disks.length>0&&availableJob(j);
- var clean=!!system&&!store.running&&mapped.every(function(d){
+ var held=!!(st.native||p.native);
+ var clean=!held&&!!system&&!store.running&&mapped.every(function(d){
   return d.state==='done'&&!d.failed&&!d.stagePending&&d.lastOk&&d.lastOk!==X.ZERO&&Number.isFinite(Date.parse(d.lastOk));
  });
- var sig=JSON.stringify([tid,j.spec,st.rehearsedAt,st.rounds,p.systemMethod,p.network,p.pairs.map(function(d){
+ var sig=JSON.stringify([tid,j.spec,held,st.rehearsedAt,st.rounds,p.systemMethod,p.network,p.pairs.map(function(d){
   return [d.letter,d.dest,d.lastPass,d.lastOk,d.state,d.failed];
  })]);
  if(j._fingerprint!==sig){j._fingerprint=sig;j._revision=X.uuid();}
  return {revision:j._revision,decision:st.cutoverDone?'done':clean?'ready':'blocked',
-  copy:{text:clean?'In sync':'Waiting for a complete pass'},
+  copy:{text:held?'Native copy in progress':clean?'In sync':'Waiting for a complete pass'},
   summary:st.rehearsedAt?st.message:'Review the fictional drive mappings and source services.',
   checks:[{title:'Drive copies',required:true,status:clean?'pass':'fail',
-    detail:clean?'Every drive has a completed pass.':'Complete each drive before switching.'}]};
+    detail:held?'Finish the native copy handoff before switching.':clean?'Every drive has a completed pass.':'Complete each drive before switching.'}]};
 }
 function driveReadiness(){
  var out={};
@@ -549,6 +551,7 @@ function rmDemoView(a,j){var k=a.id+'|'+j.spec.id,s=RMSET[k]||{agent:a.id,job:j.
  v.short=v.status.state==='off'?'':(s.mode==='auto'?'Watched, fails over by itself':'Watched');v.summary=v.status.state==='off'?'Not watched.':'Checked every '+s.beatSeconds+' s; down after '+s.missed+' missed checks. The server answers.';return v;}
 function rmDemoViews(){var m={};REPL.agents.forEach(function(a){(a.live&&a.live.jobs||[]).forEach(function(j){m[a.id+'|'+j.spec.id]=rmDemoView(a,j);});});return m;}
 on('/api/repl/monitor',function(q){var d=q.data||{};if(q.method==='GET'){return ok({monitors:rmDemoViews()});}var a=agentById(d.agent),j=a&&(a.live.jobs||[]).filter(function(x){return x.spec.id===d.job;})[0];if(!j){return bad('That job is not in the console.');}
+ if(j.status.native)return bad('Finish the native copy handoff before changing failover settings.');
  if(d.action==='failover'){
   if(!j._outage||!rmDemoView(a,j).canFailNow)return bad('Failover is blocked until an outage and a complete recovery point are confirmed.');
   if(d.confirm!==j.spec.name)return bad('Confirm the selected job.');
@@ -564,7 +567,10 @@ on('/api/repl/monitor',function(q){var d=q.data||{};if(q.method==='GET'){return 
 on('/api/repl/targets',function(q){var d=q.data||{};
  if(q.method==='GET'){return ok({targets:clone(REPL.targets)});}
  if(d.action==='add'){var addr=String(d.address||'').trim(),th=String(d.thumbprint||'').trim(),code=String(d.code||'').trim();if(!addr||!th||!code){return bad('Enter the target address, certificate thumbprint, and pairing code.');}var tid='tg-'+(REPL.targets.length+1),nm=String(d.name||'').trim()||addr.split(':')[0].split('.')[0].toUpperCase();REPL.targets.push({id:tid,name:nm,address:addr.indexOf(':')>0?addr:(addr+':44380'),thumbprint:th,folder:'C:\\Received',pushed:false,live:{reachable:true,checked:iso(),info:{ok:true,computer:nm,os:'Windows Server 2022 Standard',version:'3.5.79',isHyperV:false,runningFromVhd:false,folder:'C:\\Received',capabilities:['volsync','boothere','livecut','permanent','netuse']}}});return ok({id:tid,targets:clone(REPL.targets)});}
- if(d.action==='remove'){REPL.targets=REPL.targets.filter(function(t){return t.id!==d.id;});return ok({targets:clone(REPL.targets)});}
+ if(d.action==='remove'){
+  if(VS_REMOTE[d.id]&&VS_REMOTE[d.id].plan&&VS_REMOTE[d.id].plan.native)return bad('Review Native copy status before removing the paired target.');
+  REPL.targets=REPL.targets.filter(function(t){return t.id!==d.id;});return ok({targets:clone(REPL.targets)});
+ }
  return ok({targets:clone(REPL.targets)});});
 on('/api/repl/state',function(){return J(200,replView());});
 function demoJob(aid,jid){var a=agentById(aid);return a&&a.live.jobs.filter(function(j){return j.spec.id===jid;})[0];}
@@ -618,6 +624,9 @@ on('/api/repl/agent',function(q){var d=q.data,a=agentById(d.id||d.agent);
   return ok({disks:[{id:'0',size:GB(systemSize),system:true,serial:'DEMO-0001',bus:'SAS',volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:GB(systemSize-0.1)}]},{id:'1',size:GB(400),system:false,serial:'DEMO-0002',bus:'SAS',volumes:[{name:'v3',mounts:['D:\\'],fileSystem:'NTFS',length:GB(399.9)}]},{id:'2',size:GB(1000),system:false,serial:'DEMO-USB1',bus:'USB',removable:true,model:'Example Backup Drive',volumes:[{name:'v4',mounts:['F:\\'],fileSystem:'NTFS',length:GB(999.9)}]}]});
  }
  if(d.action==='receiverdisks'){var tg=d.target?targetById(d.target):null;return ok({from:'agent',address:tg?tg.address:d.address,folder:true,disks:[]});}
+ if(['forget','uninstall'].includes(d.action)&&a&&a.live.jobs.some(function(j){return j.status.native;})){
+  return bad('Review Native copy status before removing the paired source.');
+ }
  if(d.action==='forget'){REPL.agents=REPL.agents.filter(function(x){return x!==a;});REPL.serial++;return ok();}
  if(d.action==='uninstall'){if(!a){return bad('That agent is no longer listed. Refresh the list.');}var nm=a.name,u={id:a.id,name:nm,target:nm,running:true,started:iso(),log:[]};REPL.uninstall=u;
   var steps=[nm+': connecting through PowerShell remoting as this Windows account.',nm+': removing the agent.',nm+': the agent was removed and taken off the list.'],k=0;
@@ -748,6 +757,7 @@ on('/api/repl/livetarget-rollback',function(q){
 on('/api/repl/job',function(q){var d=q.data,a=agentById(d.agent);if(!a){return bad('That agent is not in the console.');}
  var id=d.action==='save'&&d.spec?d.spec.id:d.id;
  var j=a.live.jobs.filter(function(x){return x.spec.id===id;})[0];
+ if(j&&j.status.native&&d.action!=='log')return bad('Open Native copy status and verify the handoff before changing this job.');
  if(j&&(j._rehearsal||j._outage||j._held||j._cut&&d.action!=='cancel-cutover')&&d.action!=='log')return bad('This exercise owns the selected copy. Finish the exercise or reset the demo.');
  if(d.action==='save'){var spec=d.spec||{};
   if(id&&!j){return bad('That job no longer exists.');}
@@ -973,7 +983,7 @@ function demoWindowsSpace(plan){
   (staged?gb(staged)+' already staged. ':'')+'The remaining files and reserve need '+gb(need)+' of the '+gb(free)+' free on the Windows drive.';
 }
 function demoDriveStores(t){return t==='tg-app03'?[vsStore(t)]:[VS,vsStore('tg-hv01')];}
-X.demoCopyActive=function(t){return demoDriveStores(t).some(function(s){return s.running;});};
+X.demoCopyActive=function(t){return demoDriveStores(t).some(function(s){return s.running||!!(s.plan&&s.plan.native);});};
 X.demoDriveUpdated=function(t,letter,bytes){
  demoDriveStores(t).forEach(function(s){
   if(!s.plan){return;}
@@ -987,6 +997,7 @@ X.demoDriveUpdated=function(t,letter,bytes){
 // cannot report a new recovery point after a quick Resume.
 function demoStartFiles(store,fin,letters){
  var activePlan=store.plan;
+ if(activePlan.native)return;
  activePlan.pairs.forEach(function(p){
   if(!p.dest||(letters&&letters.indexOf(p.letter)<0)||p.state==='running'){return;}
   store.running=true;
@@ -1036,6 +1047,7 @@ function stopPasses(store,includeFinal){
  REPL.serial++;
 }
 function demoJobPause(agent,j,paused){
+ if(j.status.native)return;
  j.status.state=paused?'paused':'idle';
  j.status.message=paused?'Paused by an operator.':'Resumed.';
  if(!paused){j.status.nextRun=iso(now()+5000);}
@@ -1055,6 +1067,7 @@ function demoJobPause(agent,j,paused){
 on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'',store=vsStore(tid);
  if(q.method==='GET'){var o={ok:true,running:store.running,error:store.error,hasPassword:false};if(store.plan){o.plan=store.plan;o.cutover=store.cutover||null;}if(q.query.get('dests')==='1'){o.dests=X.demoDestinations(tid);o.blankDisks=[{number:3,size:1024*G,vendor:'Virtual',product:'Disk',blank:true}];}return J(200,o);}
  var current=store.plan,linked=current&&agentById(current.agent);
+ if(current&&current.native)return bad('The file plan is held for native replication. Review Native copy status first.');
  var owner=linked&&linked.live.jobs.find(function(j){return j.spec.id===current.job;});
  if(owner&&(owner._cut||owner._rehearsal))return bad('Wait for the current cutover or rehearsal to finish.');
  if(store.running&&['read','forget','system','set','create'].includes(d.action)){
@@ -1261,6 +1274,10 @@ function jobRow(a,j){var st=j.status;var row={key:'job:'+a.id+'|'+j.spec.id,kind
  if(st.state==='syncing'||st.state==='cutting-over'){var c=0,dn=0,rd=0;st.disks.forEach(function(d){c+=d.chunks;dn+=d.done;rd+=d.read;});row.percent=c?Math.floor(dn*100/c):0;row.bytesRead=rd;}
  var tot=0;st.disks.forEach(function(d){tot+=d.size||0;});if(tot){row.bytesTotal=tot;}row.jobStatus=st;
  if(j.spec.cutoverAt){row.cutoverAt=j.spec.cutoverAt;}
+ if(st.native){
+  row.state='paused';row.reason='Review Native copy status before resuming the file job.';
+  row.actions=[];row.consoles=[];return row;
+ }
  if(st.state==='cut-over'){row.state='cutover';row.reason='The final round finished. The new machine can take over; nothing more runs for this job.';}
  else if(st.state==='cutting-over'){row.state='cuttingover';row.reason='Services are stopped and the final round is running.';}
  else if(st.state==='held'){row.state='testing';row.reason='A test VM runs from the copies, so rounds are held. End the test to carry on replicating.';}
@@ -1368,7 +1385,7 @@ function bulkOne(d,row){var a=d.action;if(a!=='wave'&&a!=='createjob'&&row.actio
   if(a==='cancelcutover'){delete v.cutoverAt;return {ok:true,text:'Cutover canceled.'};}
   if(a==='wave'){v.wave=d.wave;var pv=VM.plan.vms.filter(function(x){return x.id===v.id;})[0];if(pv){pv.wave=d.wave;pv.manual=true;}return {ok:true,text:'Wave '+d.wave+'.'};}}
  if(row.kind==='job'){var ag=agentById(row.agent),j=ag&&ag.live.jobs.filter(function(x){return x.spec.id===row.job;})[0];if(!j){return {ok:false,text:'Not found.'};}
-  if(j._rehearsal||j._outage||j._held&&a!=='endtest')return {ok:false,text:'Wait for the active exercise or reset the demo.'};
+  if(j.status.native||j._rehearsal||j._outage||j._held&&a!=='endtest')return {ok:false,text:'Wait for the active exercise or reset the demo.'};
   if(a==='sync'){j.status.nextRun=iso();return {ok:true,text:'Round started.'};}if(a==='pause'||a==='resume'){demoJobPause(ag.id,j,a==='pause');return {ok:true,text:a==='pause'?'Paused.':'Resumed.'};}
   if(a==='cutover'){
    if(d.at&&d.at!==X.ZERO){j.spec.cutoverAt=d.at;return {ok:true,text:'Cutover scheduled.'};}
