@@ -37,7 +37,7 @@ func offerWebViewSetup(a *application, reason string) (installed, cancelled bool
 	workDir := filepath.Join(a.update.appDataRoot, "Runtime", "WebView2-Setup")
 	for {
 		found := webViewInstallerBesideApp()
-		answer := messageBox(webViewSetupPrompt(reason, found), displayName, mbYesNoCancel|mbIconQuestion)
+		answer := messageBox(webViewSetupPrompt(reason, found), windowName, mbYesNoCancel|mbIconQuestion)
 		var installer string
 		var step string
 		var err error
@@ -76,7 +76,7 @@ func offerWebViewSetup(a *application, reason string) (installed, cancelled bool
 			return true, false
 		}
 		a.logUpdate("WebView2 Runtime not installed: %s: %v", step, err)
-		if messageBox(webViewSetupFailedText(step, err), displayName, mbRetryCancel|mbIconWarning) != idRetry {
+		if messageBox(webViewSetupFailedText(step, err), windowName, mbRetryCancel|mbIconWarning) != idRetry {
 			return false, true
 		}
 	}

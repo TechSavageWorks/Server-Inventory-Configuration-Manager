@@ -198,6 +198,15 @@ jobs:
       - name: Compile active icon and Windows metadata resources
         shell: powershell
         run: python .\scripts\build_resources.py --version '${{ steps.version.outputs.version }}'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build standalone Windows Drive Extender and its native tests
+        shell: powershell
+        run: |
+          npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          python .\scripts\build_drive_extender.py --tests
       - name: Build portable Windows executable and the Go test binary
         shell: powershell
         run: |
@@ -212,6 +221,8 @@ jobs:
           path: |
             build/Server-Inventory-Configuration-Manager.exe
             build/app.test.exe
+            build/Extend-Windows-Drive.exe
+            build/drive.test.exe
             build/report-validation/
           retention-days: 3
   windows-tests:

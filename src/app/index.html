@@ -6846,6 +6846,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
 #rpReview{margin-top:var(--s3);padding-top:var(--s2);border-top:1px solid #ccd6e3;min-width:0}
 #rpReviewRows{max-height:14em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;padding:var(--s2);border:1px solid #ccd6e3}
 #rpReviewStatus{overflow-wrap:anywhere;margin-top:var(--s2)}
+/* drive-extender:styles */
 #growDialog{width:max(808px,calc(865 * var(--fz)));max-width:calc(100vw - 20px);max-height:calc(100vh - 20px);overflow:hidden;font-size:max(13px,calc(14 * var(--fz)));line-height:1.42;--g-pad:clamp(12px,1.6vw,22px);--g-gap:clamp(10px,1.5vh,15px);--g-text:max(12px,calc(13 * var(--fz)));--g-green:#087561;--g-faint:#f4f8fd}
 #growDialog[open]{display:flex;flex-direction:column}
 #growDialog::backdrop{background:rgba(14,29,53,.46)}
@@ -7020,6 +7021,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
  #growDialog .grow-actions{gap:6px}
  #growDialog .grow-actions .primary-button{padding-inline:9px}
 }
+/* /drive-extender:styles */
 #vsBody .grow-pair{display:block;margin-top:3px}
 /* The calculator always leads with the selected result. Keep the five-way
    comparison and the sizing assumptions available without crowding the inputs. */
@@ -9860,6 +9862,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   <div class="restore-dialog-body" id="vrBody" tabindex="-1"></div>
   <div id="vrFoot"><div id="vrMessage" role="status" aria-live="polite"></div><button type="button" class="secondary-button" id="vrRefresh">Refresh</button></div>
 </dialog>
+<!-- drive-extender:dialog -->
 <dialog class="shortcuts-dialog restore-dialog" id="growDialog" aria-labelledby="growTitle">
   <div class="shortcuts-head">
     <span class="grow-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h7M5 4l-3 10v5a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-5l-1-3M2 14h20M6 17h.5M10 17h.5M17 10V2m-3.5 3.5L17 2l3.5 3.5"/></svg></span>
@@ -9904,7 +9907,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
           <label class="vm-field">Account<input type="text" id="growUser" autocomplete="off" spellcheck="false"></label>
           <label class="vm-field">Password<input type="password" id="growPassword" autocomplete="off"></label>
         </div>
-        <p class="vm-note">This connection stays in memory until you disconnect, replace it or close the application. Your Discovery selection stays open.</p>
+        <p class="vm-note">This connection stays in memory until you disconnect, replace it or close the application.<span class="console-only"> Your Discovery selection stays open.</span></p>
         <div class="restore-alert hidden" id="growCert" role="alert"></div>
         <button class="secondary-button" id="growConnect" type="button">Connect</button>
       </div>
@@ -9931,6 +9934,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     </div>
   </div>
 </dialog>
+<!-- /drive-extender:dialog -->
 <dialog class="shortcuts-dialog restore-dialog" id="dsDialog" aria-labelledby="dsDialogTitle">
   <div class="shortcuts-head">
     <span id="dsMark" aria-hidden="true"></span>
@@ -30493,6 +30497,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   }
   function spPoll(){request('GET','/api/support/bundle',null,function(err,data){if(err){vmSetStatus('spStatus',err,true);return;}spDraw(data);});}
 
+  // drive-extender:wizard
   // One drive wizard for Tools, Discovery, and a live file copy's Windows target.
   // Store exact bytes separately from the three-decimal display. In particular
   // the top of the slider must not accidentally request another MiB on Scale.
@@ -30554,8 +30559,13 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     growShow('growReview',edit);growShow('growApply',review);growShow('growBack',review||end);
     growShow('growLast',edit&&w.last&&w.last.id);growShow('growDone',end);growShow('growRetry',false);
     byId('growBack').textContent=end?'Read drives again':'Back';
-    byId('growClose').textContent=step==='running'?'Hide':'Close';
+    byId('growClose').textContent=step==='running'&&!w.opt.standalone?'Hide':'Close';
+    byId('growClose').disabled=!!w.opt.standalone&&step==='running';
     byId('growTitle').textContent=review?'Review drive extension':end?'Drive results':'Extend Windows drive';
+    if(w.opt.standalone&&edit){
+      byId('growTitle').textContent='Drive Extender';
+      byId('growTitle').appendChild(el('small','','v'+w.opt.version));
+    }
     growShow('growStamp',edit);
     byId('growBody').scrollTop=0;growBusy(w,false);
   }
@@ -31013,20 +31023,13 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       growPage(w,'review');byId('growBack').focus({preventScroll:true});
     });
   }
-  function growRefreshJob(w,a){
-    if(w.refreshed||!a.success||!a.target||(!a.job&&!w.opt.live&&!w.opt.boot)){return;}
-    w.refreshed=true;var tid=a.target==='_local'?'':a.target;
-    if(w.opt.boot&&tid===fvTargetId){bhLoad();}
-    if(w.opt.live||a.job){
-      vsLoad(tid);rpRefresh();if(activeTool.migration==='servers'){asLoad();}
-      if(rpEditing){rpEditing.checkSignature='';rpRenderChecks();}
-    }
-  }
   function growTrack(w,a){
     w.last=a;w.op=a.id;
     var box=byId('growResult'),list=el('ol','grow-progress');
     growPage(w,a.running?'running':'result');
-    byId('growContext').textContent=a.running?'Drive extension in progress. Keep the application running. You can hide this window and reopen the tool to check progress.':'Drive operation · '+(a.success?'Passed':'Needs attention');
+    var progress='Drive extension in progress. Keep the application running.';
+    if(!w.opt.standalone){progress+=' You can hide this window and reopen the tool to check progress.';}
+    byId('growContext').textContent=a.running?progress:'Drive operation · '+(a.success?'Passed':'Needs attention');
     box.textContent='';
     if(a.after&&a.success){
       var f=a.after;
@@ -31040,7 +31043,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(a.backup){box.appendChild(el('p','','Windows backup on the target · '+a.backup));}
     if(a.log){box.appendChild(el('p','vm-note','Operation log · '+a.log));}
     growStatus(a.running?'Working…':a.success?'Windows confirmed the new size.':a.error||'The operation could not be verified.',!a.running&&!a.success);
-    if(a.running){w.timer=setTimeout(function(){growPoll(w);},1600);}else{growRefreshJob(w,a);}
+    if(a.running){w.timer=setTimeout(function(){growPoll(w);},1600);}else if(!w.opt.standalone){growRefreshJob(w,a);}
   }
   function growPoll(w){
     if(w!==driveWizard||w.busy){return;}
@@ -31062,17 +31065,12 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       growPoll(w);
     });
   }
-  function growHiddenStatus(w){
-    if(driveWizard&&driveWizard.op===w.op){return;}
-    request('POST','/api/drive-expansion',{action:'status',id:w.op},function(err,d){
-      if(err||!d.activity||d.activity.id!==w.op||(driveWizard&&driveWizard.op===w.op)){return;}
-      if(d.activity.running){setTimeout(function(){growHiddenStatus(w);},3000);return;}
-      growRefreshJob(w,d.activity);
-      notice(d.activity.success?'Windows verified the drive extension.':'Drive extension needs attention. '+(d.activity.error||'Open Extend Windows drive to see the result.'),!d.activity.success);
-    });
-  }
   function growClose(){
     var w=driveWizard;
+    if(w&&w.opt.standalone){
+      if(w.step!=='running'){w.opt.close();}
+      return;
+    }
     if(w){clearTimeout(w.timer);if(w.step==='running'&&w.op){setTimeout(function(){growHiddenStatus(w);},3000);}}
     driveWizard=null;byId('growPassword').value='';byId('growUser').value='';growResetCert();
     actShow(byId('growDialog'),false);
@@ -31107,18 +31105,40 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   ['growHost','growUser','growPassword'].forEach(function(id){byId(id).addEventListener('input',growResetCert);});
   byId('growServer').addEventListener('change',function(){growSelected(driveWizard);growStatus('');});
   byId('growForget').addEventListener('click',function(){
-    var w=driveWizard;growPost(w,{action:'forget'},'Disconnecting…',function(err,d){if(!err){growServers(w,d,'');growSignIn(w,false);growStatus('Disconnected from this tool. Other open Scale connections stay available.');}});
+    var w=driveWizard;growPost(w,{action:'forget'},'Disconnecting…',function(err,d){if(!err){growServers(w,d,'');growSignIn(w,false);growStatus(w.opt.standalone?'Disconnected from Scale.':'Disconnected from this tool. Other open Scale connections stay available.');}});
   });
   byId('growBackup').addEventListener('change',function(){growBusy(driveWizard,false);});
   byId('growReview').addEventListener('click',growReview);
   byId('growApply').addEventListener('click',growApply);
   byId('growBack').addEventListener('click',function(){
     var w=driveWizard;
-    if(w.step==='result'){growOpen(w.opt);return;}
+    if(w.step==='result'){
+      if(w.opt.standalone&&w.facts){w.opt.letter=w.facts.letter;}
+      growOpen(w.opt);return;
+    }
     w.plan=null;growPage(w,'edit');growStatus('');byId('growSize').focus();
   });
   byId('growLast').addEventListener('click',function(){growSignIn(driveWizard,false);growTrack(driveWizard,driveWizard.last);});
   byId('growRetry').addEventListener('click',function(){var w=driveWizard;if(w.op){growPoll(w);}else{growOpen(w.opt);}});
+  // /drive-extender:wizard
+  function growRefreshJob(w,a){
+    if(w.refreshed||!a.success||!a.target||(!a.job&&!w.opt.live&&!w.opt.boot)){return;}
+    w.refreshed=true;var tid=a.target==='_local'?'':a.target;
+    if(w.opt.boot&&tid===fvTargetId){bhLoad();}
+    if(w.opt.live||a.job){
+      vsLoad(tid);rpRefresh();if(activeTool.migration==='servers'){asLoad();}
+      if(rpEditing){rpEditing.checkSignature='';rpRenderChecks();}
+    }
+  }
+  function growHiddenStatus(w){
+    if(driveWizard&&driveWizard.op===w.op){return;}
+    request('POST','/api/drive-expansion',{action:'status',id:w.op},function(err,d){
+      if(err||!d.activity||d.activity.id!==w.op||(driveWizard&&driveWizard.op===w.op)){return;}
+      if(d.activity.running){setTimeout(function(){growHiddenStatus(w);},3000);return;}
+      growRefreshJob(w,d.activity);
+      notice(d.activity.success?'Windows verified the drive extension.':'Drive extension needs attention. '+(d.activity.error||'Open Extend Windows drive to see the result.'),!d.activity.success);
+    });
+  }
   // Use the destination, never the old server's letter. A folder mount
   // could be on another disk, so only infer a letter for a drive root or
   // SIMM's system staging folder.
@@ -39600,6 +39620,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   document.addEventListener('fullscreenchange',function(){byId('cnFull').textContent=document.fullscreenElement?'Leave full screen':'Full screen';});
   // ---- Icons for the menu bar, toolbars, list actions and right-click menus.
   // Plain line drawings on a 16-unit grid, drawn in the text colour.
+  // drive-extender:icons
   var uiIconPaths={
     replicacheck:['M2 2.5h8v6.5h-8z','M4.5 11.5h3','M6 9v2.5','M10 10.5l1.5 1.5 3-3.5'],
     remoteread:['M1.5 3.5h6v9h-6z','M3 6h3','M3 8.5h3','M9.5 8h5','M12.5 6l2 2-2 2'],
@@ -39721,6 +39742,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 16 16');svg.setAttribute('class','ui-ico'+(cls?' '+cls:''));svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
     (uiIconPaths[name]||[]).forEach(function(d){var p=document.createElementNS(ns,'path');p.setAttribute('d',d);svg.appendChild(p);});return svg;
   }
+  // /drive-extender:icons
   // The icon an action's words call for; '' when none fits.
   // One icon per meaning (owner 2026-12-02: "no two app icons for different
   // features should be the same"). Each icon name is the target of one rule

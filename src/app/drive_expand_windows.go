@@ -14,8 +14,8 @@ import (
 	"time"
 )
 
-// The separately downloadable tool is the signed application under a
-// second name. Startup only opens the wizard. No argument approves a plan.
+// Preserve the console shortcut and copies of SIMM renamed by older
+// releases. The dedicated Drive Extender has its own entry point.
 func growStartup(exe string, args []string) bool {
 	return strings.EqualFold(filepath.Base(exe), "Extend-Windows-Drive.exe") ||
 		(len(args) > 0 && args[0] == "--extend-drive")
@@ -45,7 +45,17 @@ type growConsole struct {
 	inline   vmTargetConnection
 	review   *growPreview
 	activity growActivity
+	stopping bool
+	writes   sync.WaitGroup
 }
+
+func (ui *growConsole) stopAndWait() {
+	ui.mu.Lock()
+	ui.stopping = true
+	ui.mu.Unlock()
+	ui.writes.Wait()
+}
+
 type growInput struct {
 	Action     string `json:"action"`
 	Target     string `json:"target"`
@@ -92,6 +102,14 @@ func (a *application) growEndpoint(target string) (growCall, error) {
 	if target == "" || target != strings.TrimSpace(target) || a.serviceMode {
 		return nil, errors.New("Choose the Windows target explicitly")
 	}
+	if driveOnly {
+		if target != "_local" {
+			return nil, errors.New("Drive Extender only works on this computer")
+		}
+		return func(_ context.Context, in growTargetInput) growTargetResult {
+			return a.runGrowTarget(in, a.growScript)
+		}, nil
+	}
 	if target == "_local" {
 		target = ""
 	}
@@ -115,6 +133,19 @@ func (a *application) growEndpoint(target string) (growCall, error) {
 // selected VM. A sign-in made inside the wizard is kept only in memory.
 func (a *application) growConnections() map[string]vmTargetConnection {
 	all := make(map[string]vmTargetConnection)
+	if !driveOnly {
+		a.growAddConsoleConnections(all)
+	}
+	a.growUI.mu.Lock()
+	inline := a.growUI.inline
+	a.growUI.mu.Unlock()
+	if inline.Password != "" {
+		all[strings.ToLower(inline.Server)] = inline
+	}
+	return all
+}
+
+func (a *application) growAddConsoleConnections(all map[string]vmTargetConnection) {
 	a.kvm.mu.Lock()
 	for _, session := range a.kvm.list {
 		if session.Source == vmSourceHyperCore && session.API.Password != "" {
@@ -128,13 +159,6 @@ func (a *application) growConnections() map[string]vmTargetConnection {
 	if c.Platform == vmTargetScale && c.Password != "" {
 		all[strings.ToLower(c.Server)] = c
 	}
-	a.growUI.mu.Lock()
-	inline := a.growUI.inline
-	a.growUI.mu.Unlock()
-	if inline.Password != "" {
-		all[strings.ToLower(inline.Server)] = inline
-	}
-	return all
 }
 
 func growCluster(c vmTargetConnection) (*vmHyperCore, error) {
@@ -165,9 +189,11 @@ func (a *application) growOptions() map[string]any {
 		Name string `json:"name"`
 	}
 	targets := []choice{{"_local", a.computerName + " (this computer)"}}
-	if t := a.replTargets(); t != nil {
-		for _, row := range t.List() {
-			targets = append(targets, choice{row.ID, vmNonEmpty(row.Name, row.Address)})
+	if !driveOnly {
+		if t := a.replTargets(); t != nil {
+			for _, row := range t.List() {
+				targets = append(targets, choice{row.ID, vmNonEmpty(row.Name, row.Address)})
+			}
 		}
 	}
 	a.growUI.mu.Lock()
@@ -181,6 +207,10 @@ func (a *application) handleGrowth(w http.ResponseWriter, r *http.Request) {
 	}
 	var in growInput
 	if !decodeVMwareRequest(w, r, &in) {
+		return
+	}
+	if driveOnly && (in.Job != "" || in.VMID != "" || (in.Target != "" && in.Target != "_local")) {
+		vmTargetFail(w, http.StatusBadRequest, "Drive Extender only works on this computer.")
 		return
 	}
 	ui := &a.growUI
@@ -327,15 +357,17 @@ func (a *application) startGrowth(in growInput) error {
 	ui := &a.growUI
 	ui.mu.Lock()
 	p := ui.review
-	if !in.Confirm || ui.activity.Running || p == nil || p.id != in.ID || time.Now().After(p.until) || (p.plan.RecoveryBytes > 0 && !in.Backup) {
+	if ui.stopping || !in.Confirm || ui.activity.Running || p == nil || p.id != in.ID || time.Now().After(p.until) || (p.plan.RecoveryBytes > 0 && !in.Backup) {
 		ui.mu.Unlock()
 		a.endCriticalOperation()
 		return errors.New("Review the current disk and confirm the operation and any required backup")
 	}
 	ui.review = nil
 	ui.activity = growActivity{ID: p.id, Running: true, Target: p.target, Job: p.plan.Job}
+	ui.writes.Add(1)
 	ui.mu.Unlock()
 	go func() {
+		defer ui.writes.Done()
 		defer a.endCriticalOperation()
 		a.runGrowth(*p, in.Backup)
 	}()
@@ -351,7 +383,9 @@ func (a *application) runGrowth(p growPreview, backup bool) {
 		ui.mu.Lock()
 		ui.activity.Steps = append(ui.activity.Steps, line)
 		ui.mu.Unlock()
-		a.replLog("Drive expansion: " + message)
+		if !driveOnly {
+			a.replLog("Drive expansion: " + message)
+		}
 		if file != nil {
 			fmt.Fprintln(file, line)
 			file.Sync()

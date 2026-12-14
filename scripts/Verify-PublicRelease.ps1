@@ -23,8 +23,10 @@ try{
     $drive=Join-Path $temp 'Extend-Windows-Drive.exe'
     Invoke-WebRequest -UseBasicParsing -Uri "$base/Extend-Windows-Drive.exe" -OutFile $drive
     Invoke-WebRequest -UseBasicParsing -Uri "$base/Extend-Windows-Drive.exe.sha256.txt" -OutFile "$drive.sha256.txt"
-    if((Get-FileHash -LiteralPath $drive -Algorithm SHA256).Hash -ne $hash -or
-       (Get-Content -LiteralPath "$drive.sha256.txt" -Raw).Trim() -ne "$hash  Extend-Windows-Drive.exe"){throw 'Public drive tool does not match signed SIMM.'}
+    $driveHash=(Get-FileHash -LiteralPath $drive -Algorithm SHA256).Hash.ToLowerInvariant()
+    if($driveHash -eq $hash -or $driveHash -ne (Get-FileHash .\dist\Extend-Windows-Drive.exe -Algorithm SHA256).Hash -or
+       (Get-Content -LiteralPath "$drive.sha256.txt" -Raw).Trim() -ne "$driveHash  Extend-Windows-Drive.exe"){throw 'Public Drive Extender differs from its verified build or duplicates the console.'}
+    & (Join-Path $PSScriptRoot 'Test-DriveExtender.ps1') -ExecutablePath $drive -ExpectedVersion $ExpectedVersion -RequireSignature
     & (Join-Path $PSScriptRoot 'Test-Binary.ps1') -ExecutablePath $exe -ExpectedVersion $ExpectedVersion
     $svg=Join-Path $temp 'Server-Inventory-Configuration-Manager.svg'
     Invoke-WebRequest -UseBasicParsing -Uri "$base/Server-Inventory-Configuration-Manager.svg" -OutFile $svg

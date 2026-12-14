@@ -7195,7 +7195,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const virtual=()=>({vm:scenario.vm||'SCALE-VM01',vmId:'vm-id',id:'specific-disk-id',match:'virtual disk serial number',
    capacity:facts.diskBytes+(scenario.delta||0)});
   const readout=()=>({ok:true,facts,available,recoveryBytes:facts.recovery?GiB:0});
-  const options=()=>({ok:true,targets,servers:[cluster],inline,activity});
+  const options=()=>({ok:true,targets:scenario.standalone?targets.slice(0,1):targets,servers:scenario.standalone&&!inline?[]:[cluster],inline,activity});
   await f.page.route('**/api/drive-expansion',async r=>{
    const data=r.request().postDataJSON();calls.push(data);
    const send=(x,status=200)=>r.fulfill({status,contentType:'application/json',body:JSON.stringify(x)});
@@ -12332,5 +12332,85 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!f.replCalls.some(c=>c.action==='job'&&c.method==='POST'));
   assert.deepEqual(f.errors,[]);
  }finally{if(release){release();}await f.close();}});
+ await check('Standalone Drive Extender only opens the local wizard, verifies Windows and closes independently',async()=>{
+  const p=await browser.newPage(),errors=[],paths=[],token='standalone-test';
+  try{
+   const python=process.platform==='win32'?'python':'python3';
+   require('child_process').execFileSync(python,['scripts/build_drive_extender.py','--page-only']);
+   const html=fs.readFileSync('build/drive_page.html','utf8').replaceAll('__TOKEN__',token);
+   assert(!html.includes('__DRIVE_')&&!html.includes('__OPEN_DRIVE__'));
+   p.on('pageerror',e=>errors.push(String(e)));
+   p.on('request',req=>{
+    const url=new URL(req.url());
+    if(url.origin!=='http://127.0.0.1:31234'){errors.push(req.url());}
+    if(url.pathname.startsWith('/api/')){
+     paths.push(url.pathname);
+     if(req.headers()['x-app-token']!==token){errors.push('missing application token');}
+    }
+   });
+   await p.route('**/*',async r=>{
+    const path=new URL(r.request().url()).pathname;
+    if(path==='/'){return r.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':policy+"; frame-ancestors 'none'"},body:html});}
+    if(path==='/favicon.ico'){return r.fulfill({contentType:'image/svg+xml',path:'src/app/assets/icons/drive-extender.svg'});}
+    if(path==='/api/shutdown'){return r.fulfill({json:{ok:true}});}
+    errors.push('unexpected request '+path);return r.abort();
+   });
+   const calls=await driveFixture({page:p},{standalone:true});
+   await p.emulateMedia({reducedMotion:'reduce'});
+   await p.goto('http://127.0.0.1:31234/?token='+token);
+   await p.waitForSelector('#growLayout:not(.hidden)',{timeout:5000});
+   assert.equal(await p.title(),'Drive Extender');
+   assert(await p.locator('.grow-mark img').evaluate(async img=>{await img.decode();return img.naturalWidth>0;}));
+   assert.equal(await p.locator('dialog').count(),1);
+   assert(await p.locator('#growTarget').isHidden());
+   assert.deepEqual(calls.map(c=>c.action),['options','read']);
+   assert.equal(await p.locator('#growServer option').count(),1);
+   assert.equal(await p.locator('#growServer').inputValue(),'');
+   await p.locator('#growLetter').selectOption('Z');
+   await p.waitForFunction(()=>document.querySelector('#growStatus').textContent.includes('encrypted'));
+   assert(await p.locator('#growReview').isDisabled());
+   await p.locator('#growLetter').selectOption('X');
+   await p.waitForFunction(()=>document.querySelector('#growSize').value==='119');
+   const dlg=p.locator('#growDialog');
+   for(const [width,height] of [[1080,800],[784,522],[390,670],[320,560]]){
+    await p.setViewportSize({width,height});
+    assert(await dlg.evaluate(d=>[d,...d.querySelectorAll('#growBody,#growLayout,#growEditor,.grow-footer')].every(x=>x.scrollWidth<=x.clientWidth+1)),'standalone width '+width);
+    const pos=await p.locator('#growReview').boundingBox();
+    assert(pos&&pos.y+pos.height<=height+1,'standalone footer '+width);
+    if(width===1080){assert(await p.locator('#growBody').evaluate(d=>d.scrollHeight<=d.clientHeight+1));}
+    if(width!==320){await p.screenshot({path:out+'/drive-extender-'+width+'.png'});}
+   }
+   await p.setViewportSize({width:1008,height:690});
+   await p.locator('#growReview').press('Enter');await p.waitForSelector('#growApply:visible');
+   await p.keyboard.press('Escape');assert(await p.locator('#growSize').isVisible());
+   assert(!calls.some(c=>c.action==='apply'||c.server));
+   await p.locator('#growReview').click();await p.locator('#growApply').click();
+   await p.waitForSelector('#growResult .grow-working');
+   assert(await p.locator('#growClose').isDisabled());
+   await p.keyboard.press('Escape');
+   await p.waitForSelector('#growDone:visible');
+   assert.match(await p.locator('#growResult').innerText(),/X: verified at 119 GiB/);
+   assert(!paths.includes('/api/shutdown'));
+   await p.locator('#growBack').click();
+   await p.waitForFunction(()=>document.querySelector('#growLetter').value==='X');
+   await p.locator('#growLetter').selectOption('C');
+   await p.locator('#growSize').fill('500');
+   await p.locator('#growAdd').click();
+   assert(!/Discovery|paired Windows/.test(await dlg.innerText()));
+   await p.locator('#growHost').fill('hc3.example.com');await p.locator('#growUser').fill('sample');await p.locator('#growPassword').fill('synthetic');
+   await p.locator('#growConnect').click();await p.waitForSelector('#growCert:visible');await p.locator('#growConnect').click();
+   await p.waitForSelector('#growScaleNote .grow-link');
+   assert.equal(await p.locator('#growPassword').inputValue(),'');
+   await p.locator('#growReview').click();await p.waitForSelector('#growApply:visible');
+   assert(await p.locator('#growApply').isDisabled());
+   assert.match(await p.locator('#growSteps').innerText(),/snapshot[\s\S]+Windows Recovery/);
+   assert(calls.every(c=>(!c.target||c.target==='_local')&&!c.job&&!c.vmId));
+   assert.deepEqual(calls.filter(c=>c.action==='apply'),[{action:'apply',id:'review-1',confirm:true,backup:false}]);
+   await p.locator('#growClose').click();
+   await p.waitForFunction(()=>document.querySelector('#growDialog').inert);
+   assert.deepEqual(paths.filter(x=>x!=='/api/drive-expansion'),['/api/shutdown']);
+   assert.deepEqual(errors,[]);
+  }finally{await p.close();}
+ });
  report.status='passed';
  }finally{await browser.close();}})().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1;}).finally(()=>fs.writeFileSync(out+'/results.json',JSON.stringify(report,null,2)));
