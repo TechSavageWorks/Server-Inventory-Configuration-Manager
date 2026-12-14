@@ -23,6 +23,14 @@ def asset(name):
     return name + '?v=' + sha256(content.encode('utf-8')).hexdigest()[:12]
 
 
+def without_field_notes(page):
+    # The Windows source has troubleshooting notes above these functions.
+    # Leave those examples out of the public demo while preserving line numbers.
+    notes = (r'(?m)^(?:[ \t]*//[^\n]*\n)+'
+             r'(?=[ \t]*function[ \t]+(?:hbNameKey|ipMaskOf|hvuAlias|vmIpList|rpHostOf|fvIPv4Number)\()')
+    return re.sub(notes, lambda m: '\n' * m[0].count('\n'), page)
+
+
 def build():
     h = (APP / 'index.html').read_text(encoding='utf-8')
     version = re.search(r'appVersion\s*=\s*"([^"]+)"', (APP / 'main.go').read_text(encoding='utf-8')).group(1)
@@ -55,7 +63,7 @@ def build():
         h = h.replace(marker, text, 1)
     h = h.replace('<title>', '<title>Demo · ', 1)
     h = h.replace('</head>', '<link rel="stylesheet" href="%s">\n</head>' % asset('simulator.css'), 1)
-    return h
+    return without_field_notes(h)
 
 
 def main():

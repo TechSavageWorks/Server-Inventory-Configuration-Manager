@@ -15357,7 +15357,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   // hbTeamWarning: ports of one team that do not look like the same network.
   function hbTeamWarning(f,names){var kinds={real:[],apipa:[]};vmArr(f&&f.adapters).forEach(function(a){if(names.indexOf(a.name)<0){return;}var k=hbPortIPv4(a).kind;if(k==='dhcp'||k==='static'){kinds.real.push(a.name);}else if(k==='apipa'){kinds.apipa.push(a.name);}});
     if(kinds.real.length&&kinds.apipa.length){return 'These ports don\'t appear to be on the same network ('+kinds.real.join(', ')+' has an address, '+kinds.apipa.join(', ')+' only a 169.254 address). One may be on a switch port with a different VLAN setup (for example tagged-only, or a different native VLAN). Teaming them as they are can cause intermittent failures. Compare the switch ports first: look up each adapter\'s MAC address in the switch\'s MAC address table or LLDP neighbours (many NICs advertise a chassis ID close to their own MAC).';}return '';}
-  // A node's label once read: "HV-HOST02 (was VMHOST002, 192.168.120.33)".
+
   function hbNameKey(n){n=trimText(n);return /^\d+\.\d+\.\d+\.\d+$/.test(n)?n:migrateShortName(n).toLowerCase();}
   function hbNodeLabel(node,index){if(!node||!trimText(node.name)){return 'Node '+((index||0)+1);}var f=hbReadOf(node),comp=(f&&f.computer)||node.computer||'',base=node.name,extra=[];if(comp&&hbNameKey(comp)!==hbNameKey(node.name)){base=comp;}if(node.esxi&&!node.later&&hbNameKey(node.esxi)!==hbNameKey(base)){extra.push('was '+node.esxi);}if(base!==node.name){extra.push(node.name);}return base+(extra.length?' ('+extra.join(', ')+')':'');}
   function hbLabelFor(name){if(!hbPlan||!name){return name;}var n=vmArr(hbPlan.nodes).filter(function(x){return x.name&&x.name.toLowerCase()===String(name).toLowerCase();})[0];return n?hbNodeLabel(n,hbPlan.nodes.indexOf(n)):name;}
@@ -18412,10 +18412,10 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   // A package folder.
   function restoreScanOther(){var r=restoreState();return !!(restoreScan()&&!!(r&&r.live)!==restoreLiveChosen());}
   function restoreLocked(){var r=restoreState();return restoreBusy||restoreIsRunning(r)||!!(r&&r.status==='scanning')||!!(latestState&&latestState.running)||migrateIsRunning()||vmwareIsRunning()||convertIsRunning();}
-  // Subnet masks are shown in full everywhere (owner, 2026-11-28; AGENTS rule
-  // 78): ipMaskText shows 192.168.120.11/23 as 192.168.120.11 / 255.255.254.0
-  // (/23), and ipMaskParse reads an address with its mask typed either way.
-  // netmask.go has the same rules for reports, runbooks and logs.
+
+
+
+
   function ipMaskOf(p){p=+p;if(!(p>=0&&p<=32)||Math.floor(p)!==p){return '';}var out=[];for(var i=0;i<4;i++){var b=Math.min(8,Math.max(0,p-i*8));out.push(256-Math.pow(2,8-b));}return out.join('.');}
   function ipPrefixOf(text){var t=String(text==null?'':text).replace(/^\s+|\s+$/g,'').replace(/^\/\s*/,'');if(!t){return -1;}if(t.indexOf('.')<0){return /^\d{1,2}$/.test(t)&&+t<=32?+t:-1;}var m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(t);if(!m){return -1;}var bits='';for(var i=1;i<5;i++){if(+m[i]>255){return -1;}bits+=('00000000'+(+m[i]).toString(2)).slice(-8);}if(/01/.test(bits)){return -1;}return bits.indexOf('0')<0?32:bits.indexOf('0');}
   function ipMaskParse(text){var m=/^(\d{1,3}(?:\.\d{1,3}){3})\s*(?:\/\s*|\s+(?:mask\s+)?)(\d{1,3}(?:\.\d{1,3}){3}|\/?\d{1,2})(?:\s*\(\s*(\/?\d{1,2})\s*\))?$/.exec(String(text==null?'':text).replace(/^\s+|\s+$/g,'').toLowerCase());if(!m){return null;}var octets=m[1].split('.').map(Number);if(octets.some(function(o){return o>255;})){return null;}var p=ipPrefixOf(m[2]);if(p<0||(m[3]&&m[2].indexOf('.')>=0&&ipPrefixOf(m[3])!==p)){return null;}var ip=octets.join('.');return {ip:ip,prefix:p,mask:ipMaskOf(p),cidr:ip+'/'+p,text:ip+' / '+ipMaskOf(p)};}
@@ -21277,8 +21277,8 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   function hvuServerKey(){return vmInventory?(hvuVC()?'vc:':'hv:')+vmInventory.server:'';}
   function hvuHostKey(name){return 'host:'+String(name||'').toUpperCase()+':';}
   function hvuSameHost(a,b){a=hvuAlias(a);b=hvuAlias(b);return a===b||(!hvuVC()&&hvuShort(a)===hvuShort(b));}
-  // A host read by address (192.168.120.45) is listed in the live read under
-  // its own computer name; the read says which name that is.
+
+
   function hvuAlias(n){n=String(n||'').toUpperCase();var v=hvu.view;if(v&&!hvuVC()&&v.entryHost&&v.host){var e=String(v.host).toUpperCase();if(n===e||hvuShort(n)===hvuShort(e)){return String(v.entryHost).toUpperCase();}}return n;}
   function hvuGHz(mhz){return ((Number(mhz)||0)/1000).toFixed(1)+' GHz';}
   function hvuPct(n){return Math.max(0,Math.min(100,Math.round(Number(n)||0)));}
@@ -21523,9 +21523,9 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     hvuTile(tiles,{id:'state',label:'State',value:vmPowerWord(vm.state),sub:on?'Up for '+hvuUptime(vm.uptimeSeconds):' '});
     hvuTile(tiles,{id:'host',label:'Host',value:vc?vm.host:hvuShort(vm.host),sub:on?(vc?'VMware Tools: ':'Heartbeat: ')+(vmHeartbeatWord(vm.heartbeat)||'unknown'):' ',title:'Show the host',go:hvuInvHost(vm.host)?function(){var h=hvuInvHost(vm.host),rel=vmRelations(),n=rel.hostBy[vmKey(h.datacenter,h.name)]||rel.hostBy['*'+h.name];if(n){vmOpenDrawer({kind:'host',key:n.key},{focus:true,tab:'utilization'});}}:null});
   }
-  // vmIpList lists a VM's addresses once each: the guest's primary address
-  // (no prefix) is replaced by the adapter's address/prefix for the same
-  // address, so 192.168.120.11 and 192.168.120.11/23 show as one line.
+
+
+
   function vmIpList(vm){var seen={},out=[],key=function(ip){return String(ip).split('/')[0].toLowerCase();};vmArr(vm.nics).forEach(function(n){vmArr(n.ipAddresses).forEach(function(ip){var k=key(ip);if(!seen.hasOwnProperty(k)){seen[k]=out.length;out.push(ip);}});});if(vm.ipAddress){var k=key(vm.ipAddress);if(seen.hasOwnProperty(k)){out.unshift(out.splice(seen[k],1)[0]);}else{out.unshift(vm.ipAddress);}}return out;}
   function vmToolsText(vm){
     if(vm.source==='hyperv'){return vmJoin([{ok:'responding',noContact:'not answering',lostCommunication:'lost contact',disabled:'turned off',degraded:'degraded'}[vm.integrationServices]||vm.integrationServices,vm.integrationVersion?'version '+vm.integrationVersion:''],', ')||'Unknown';}
@@ -24578,12 +24578,12 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   var rpStateLabels={'new':'Waiting for the first round',idle:'Up to date',syncing:'Sending changes',paused:'Paused',error:'Failing, will retry',held:'Paused for a test failover','cutting-over':'Cutting over','cut-over':'Cut over'};
   function rpAgents(){return vmArr(rpState&&rpState.agents);}
   function rpAgent(id){var found=null;rpAgents().forEach(function(a){if(a.id===id){found=a;}});return found;}
-  // rpRecvFlow is what this computer's receiver sees arriving from an
-  // agent: running copies whose sender is the agent's address and whose
-  // last data came in the last two minutes. The agent's status page can
-  // fail to answer this console while its round keeps sending (3.5.37 on
-  // PCRODBROCNEW said Not answering while C: arrived at 22 MB/s), so the
-  // receiver's own figures win over a stale status.
+
+
+
+
+
+
   function rpHostOf(x){x=String(x||'').trim().toLowerCase();var m=/^\[([^\]]+)\]/.exec(x);if(m){return m[1];}return x.split(':').length===2?x.split(':')[0]:x;}
   function rpRecvFlow(a){
     var r=(vmwareState()||{}).receiver;if(!a||!r||!r.running){return null;}
@@ -24702,10 +24702,10 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     var found=null;vmArr(vmInventory.vms).forEach(function(vm){var n=String(vm.name||'').toLowerCase();if(!found&&names.some(function(x){return x&&(n===x||n.split('.')[0]===x);})){found=vm;}});return found;
   }
   function fvVlanNumber(v){var t=trimText(v);return /^[0-9]{1,4}$/.test(t)&&Number(t)>=1&&Number(t)<=4094?Number(t):0;}
-  // fvSameSubnet says whether an IPv4 address is in the subnet of an
-  // inventory address ("192.168.120.11/23"; VMware Tools gives the prefix,
-  // a plain address counts as /24). Inventory addresses always carry their
-  // prefix, so the old /24-only text match never found a port group.
+
+
+
+
   function fvIPv4Number(ip){var m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(ip||'').replace(/^\s+|\s+$/g,''));if(!m||[m[1],m[2],m[3],m[4]].some(function(o){return +o>255;})){return -1;}return ((+m[1])*16777216)+((+m[2])*65536)+((+m[3])*256)+(+m[4]);}
   function fvSameSubnet(ip,cidr){var parts=String(cidr||'').split('/'),a=fvIPv4Number(ip),b=fvIPv4Number(parts[0]);if(a<0||b<0){return false;}var p=parts.length>1?parseInt(parts[1],10):24;if(!(p>=8&&p<=32)){return false;}var size=Math.pow(2,32-p);return Math.floor(a/size)===Math.floor(b/size);}
   // fvNetworkOf finds where each adapter of a production VM goes: the
