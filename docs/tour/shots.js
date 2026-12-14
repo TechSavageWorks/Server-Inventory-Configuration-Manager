@@ -1794,6 +1794,69 @@ window.TOUR_SHOTS = {
      58.5
     ]
    ]
+  },
+  "alert-sender": {
+   "screen": "Add an email sender",
+   "sha256": "7f80a167207da9b3ed637806d921ce6825acb91ab025363142b7b3c2fd1200b9",
+   "selectors": [
+    "#alMailAddress",
+    "#alMailService",
+    "#alMailName"
+   ],
+   "pins": [
+    [
+     9.4,
+     43
+    ],
+    [
+     9.4,
+     55.9
+    ],
+    [
+     9.4,
+     75.3
+    ]
+   ],
+   "clip": {
+    "x": 395,
+    "y": 228,
+    "width": 650,
+    "height": 444
+   }
+  },
+  "alert-delivery": {
+   "screen": "Add an email sender",
+   "sha256": "5356c15a5a2c9ca6d1215102ee5ef0828dc2fbe66e607d0b1344426d73e29ad1",
+   "selectors": [
+    "#alMailTestTo",
+    "#alMailFields .vm-check input",
+    "#alMailClose",
+    "#alMailEnable"
+   ],
+   "pins": [
+    [
+     9.4,
+     60.6
+    ],
+    [
+     4.4,
+     77.7
+    ],
+    [
+     92.9,
+     5.9
+    ],
+    [
+     92,
+     93.7
+    ]
+   ],
+   "clip": {
+    "x": 395,
+    "y": 211,
+    "width": 650,
+    "height": 478
+   }
   }
  }
 };

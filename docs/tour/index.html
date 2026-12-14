@@ -318,6 +318,7 @@ function render(){
   if(s&&s.drive)h+='<a class="tag try-calculator" href="../demo/?example=extend-drive&amp;view='+encodeURIComponent(s.drive)+'">Try '+esc(s.label)+' ↗</a>';
   if(s&&s.view)h+='<a class="tag try-calculator" href="../demo/?example=verification&amp;view='+encodeURIComponent(s.view)+'">Try '+esc(s.label)+' ↗</a>';
   if(c.id==='disk-calculator')h+='<a class="tag try-calculator" href="../demo/?example=disk-calculator">Try the calculator ↗</a>';
+  if(c.id==='alert-email')h+='<a class="tag try-calculator" href="../demo/?example=alert-email">Open Alerts in the demo ↗</a>';
   h+='</div>';
   if(c.id==='safety'){chap.innerHTML=h+illustration('safety');return after();}
   var record=s&&SHOTS.shots[s.name],at=record?record.pins:[];
