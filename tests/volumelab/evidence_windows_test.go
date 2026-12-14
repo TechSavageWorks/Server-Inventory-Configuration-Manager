@@ -27,7 +27,7 @@ func decodeEvidence(want cr.Position, seed, seal, head, ring []byte) ([]cr.Recor
 func decodeInput(want cr.Position, head, ring []byte, capacity int) ([]cr.Record, error) {
 	const page = 4096
 	limit := uint64(depth)
-	if capacity == NTFSHistory && (want.Stream.Volume == "ntfs-mixed" || want.Stream.Volume == "ntfs-points" || want.Stream.Volume == "ntfs-ledger") {
+	if capacity == NTFSHistory && (want.Stream.Volume == "ntfs-mixed" || want.Stream.Volume == "ntfs-points" || (PointSeed{Stream: want.Stream}).ledger()) {
 		limit = maxMixedRecords
 	}
 	if want.Stream.Seed.Cursor != 0 || want.Cursor == 0 || want.Cursor > limit ||

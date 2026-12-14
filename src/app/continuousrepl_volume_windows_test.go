@@ -272,7 +272,7 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 }
 
 func TestContinuousReplicationLiveVolume(t *testing.T) {
-	if *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" && *labStage != "live-ledger" {
+	if *labStage != "live-point" && *labStage != "live-gap" && *labStage != "live-retry" && *labStage != "live-ledger" && *labStage != "live-delete" {
 		t.Skip("requires a live disposable pair")
 	}
 	who := "SIMM909-SRC"
@@ -332,6 +332,8 @@ func liveSeed(t *testing.T, ctx context.Context, dir, name string) (lab.PointSee
 	want := "ntfs-points"
 	if *labStage == "live-ledger" {
 		want = "ntfs-ledger"
+	} else if *labStage == "live-delete" {
+		want = "ntfs-delete"
 	}
 	if s.Stream.Volume != want {
 		t.Fatal("wrong live stream")
@@ -614,10 +616,16 @@ func ledgerAppend(t *testing.T, path, epoch string, n int, data []byte) {
 
 // For the persistent-journal workload, require a complete cold sidecar.
 // The original DELETE-mode fixture retains its no-sidecar checks.
-func checkedVolumeLedger(t *testing.T, path, epoch string, n int) []byte {
+func checkedVolumeLedger(t *testing.T, path, epoch string, n int, persistent bool) []byte {
 	t.Helper()
-	if n == ledgerSeed {
-		return checkLedgerFile(t, path, epoch, n)
+	if n == ledgerSeed || !persistent {
+		image := checkLedgerFile(t, path, epoch, n)
+		again, err := readLedger(path)
+		trialOK(t, err)
+		if !bytes.Equal(again, image) {
+			t.Fatal("database changed during read-only verification")
+		}
+		return image
 	}
 	for _, ext := range []string{"-wal", "-shm"} {
 		if _, err := os.Lstat(path + ext); !os.IsNotExist(err) {
@@ -655,7 +663,8 @@ func ledgerFreezePoint(t *testing.T, db trialLedger, epoch, dir, evidence, stage
 	start := time.Now()
 	freezeLedger(t, db, dir)
 	file := filepath.Join(dir, "live.db")
-	current := checkedVolumeLedger(t, file, epoch, n)
+	persistent := os.Getenv("SIMM_POINT_WIRE") != "live-delete"
+	current := checkedVolumeLedger(t, file, epoch, n, persistent)
 	log, err := os.ReadFile(filepath.Join(evidence, "writer.log"))
 	trialOK(t, err)
 	proof, err := lab.DecodeLedgerLog(epoch, log, n)
@@ -681,8 +690,8 @@ func ledgerFreezePoint(t *testing.T, db trialLedger, epoch, dir, evidence, stage
 	}
 	token, err := os.ReadFile(base + ".done")
 	trialOK(t, err)
-	image := checkedVolumeLedger(t, base+".db", epoch, n)
-	if !bytes.Equal(token, sum[:]) || !bytes.Equal(image, current) || !bytes.Equal(checkedVolumeLedger(t, file, epoch, n), current) {
+	image := checkedVolumeLedger(t, base+".db", epoch, n, persistent)
+	if !bytes.Equal(token, sum[:]) || !bytes.Equal(image, current) || !bytes.Equal(checkedVolumeLedger(t, file, epoch, n, persistent), current) {
 		t.Fatal("snapshot or frozen transaction changed")
 	}
 	trialOK(t, db.exec("ROLLBACK"))
@@ -716,7 +725,15 @@ func TestVolumeLedgerWriter(t *testing.T) {
 	db, err := openTrialLedger(file, 2)
 	trialOK(t, err)
 	defer func() { trialOK(t, db.close()) }()
-	trialOK(t, db.exec("PRAGMA journal_mode=PERSIST; PRAGMA synchronous=FULL"))
+	persistent := os.Getenv("SIMM_POINT_WIRE") != "live-delete"
+	switch os.Getenv("SIMM_POINT_WIRE") {
+	case "live-ledger":
+		trialOK(t, db.exec("PRAGMA journal_mode=PERSIST; PRAGMA synchronous=FULL"))
+	case "live-delete":
+		trialOK(t, db.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL"))
+	default:
+		t.Fatal("unknown journal policy")
+	}
 	if step == "update" {
 		if !bytes.Equal(checkLedgerFile(t, file, epoch, ledgerSeed), checkLedgerFile(t, filepath.Join(evidence, "seed.db"), epoch, ledgerSeed)) {
 			t.Fatal("baseline no longer current")
@@ -726,7 +743,7 @@ func TestVolumeLedgerWriter(t *testing.T) {
 			time.Sleep(200 * time.Millisecond)
 			trialOK(t, db.transfer(n))
 			trialOK(t, db.check(epoch, n))
-			data := checkedVolumeLedger(t, file, epoch, n)
+			data := checkedVolumeLedger(t, file, epoch, n, persistent)
 			ledgerAppend(t, log, epoch, n, data)
 		}
 		t.Logf("independent SQLite transfers %d through %d committed in %s", ledgerSeed+1, ledgerFinal, time.Since(start))
@@ -734,8 +751,8 @@ func TestVolumeLedgerWriter(t *testing.T) {
 	}
 	ledgerFreezePoint(t, db, epoch, dir, evidence, step, ledgerFinal)
 	trialOK(t, db.transfer(lab.LedgerNext))
-	next := checkedVolumeLedger(t, file, epoch, lab.LedgerNext)
-	before := checkedVolumeLedger(t, filepath.Join(evidence, "final.db"), epoch, ledgerFinal)
+	next := checkedVolumeLedger(t, file, epoch, lab.LedgerNext, persistent)
+	before := checkedVolumeLedger(t, filepath.Join(evidence, "final.db"), epoch, ledgerFinal, persistent)
 	if bytes.Equal(before, next) || db.check(epoch, ledgerFinal) == nil {
 		t.Fatal("post-thaw transfer missing from live database")
 	}
@@ -762,7 +779,7 @@ func TestVolumeLedgerReceipt(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(base+"-ntfs-seed", "writer.log"))
 	trialOK(t, err)
 	digest := sha256.Sum256(log)
-	if s.LedgerLog != hex.EncodeToString(digest[:]) || s.Seed.Stream.Volume != "ntfs-ledger" {
+	if s.LedgerLog != hex.EncodeToString(digest[:]) || (s.Seed.Stream.Volume != "ntfs-ledger" && s.Seed.Stream.Volume != "ntfs-delete") {
 		t.Fatal("wrong ledger evidence")
 	}
 	history, err := lab.DecodeLedgerLog(epoch, log, lab.LedgerNext)
@@ -770,11 +787,17 @@ func TestVolumeLedgerReceipt(t *testing.T) {
 	until := history[len(history)-2]
 	next := history[len(history)-1]
 	path := filepath.Join(base+"-target", "recovered.db")
-	image := checkedVolumeLedger(t, path, epoch, ledgerFinal)
-	cold, err := os.ReadFile(path + "-journal")
-	trialOK(t, err)
-	if len(cold) != s.Journal.Size || sha256.Sum256(cold) != s.Journal.Digest {
-		t.Fatal("wrong recovered rollback journal")
+	image := checkedVolumeLedger(t, path, epoch, ledgerFinal, s.Trim == nil)
+	if s.Trim != nil {
+		if _, err := os.Lstat(path + "-journal"); !os.IsNotExist(err) {
+			t.Fatal("unexpected rollback journal after delete")
+		}
+	} else {
+		cold, err := os.ReadFile(path + "-journal")
+		trialOK(t, err)
+		if len(cold) != s.Journal.Size || sha256.Sum256(cold) != s.Journal.Digest {
+			t.Fatal("wrong recovered rollback journal")
+		}
 	}
 	if sha256.Sum256(image) != s.File || s.File != until.Digest || s.File == next.Digest {
 		t.Fatal("wrong frozen database")

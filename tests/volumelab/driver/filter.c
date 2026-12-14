@@ -123,6 +123,7 @@ AddVolume(WDFDRIVER driver, PWDFDEVICE_INIT init)
     link->Log = log;
     log->Device = device;
     log->Pass.Log = log;
+    log->TrimCompletion.Log = log;
     status = ExUuidCreate(&log->Instance);
     if (!NT_SUCCESS(status)) return status;
     log->Slots = ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(LAB_SLOT) * LAB_DEPTH, LAB_TAG);

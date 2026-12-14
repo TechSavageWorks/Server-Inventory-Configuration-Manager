@@ -72,7 +72,7 @@ func ledgerDigest(b []byte) string {
 // The two VSS observations bracket the capture. Do not pass through a
 // snapshot transition while armed. Check exact database bytes on both
 // sides of each interval and require an independent final volume read.
-func runLedgerPoint(t *testing.T, ctx context.Context, epoch string) {
+func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool) {
 	t.Helper()
 	checkNTFS(t)
 	v := openSource(t)
@@ -86,21 +86,31 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string) {
 	if len(seed) != LedgerSize || sha256.Sum256(seed) != first[0].Digest || !bytes.Equal(seed, inputFiles(t, dir)("live.db", LedgerSize)) {
 		t.Fatal("seed differs from held transaction")
 	}
-	v, b := monitoredFixture(t, v, path, seed, armPoints)
-	in := beginNTFS(t, epoch, "ledger", b.at, b.data, b.digest)
+	mode, action := "ledger", uint32(armPoints)
+	if remove {
+		mode, action = "delete", armTrimPoints
+	}
+	v, b := monitoredFixture(t, v, path, seed, action)
+	in := beginNTFS(t, epoch, mode, b.at, b.data, b.digest)
 	link := in.connectPoint(t, ctx)
 	start := time.Now()
 	ledgerActor(t, ctx, "update", func(done <-chan struct{}) { in.concurrentPoint(t, ctx, v, link, done, false, LedgerSize) })
 	events, err := DecodeLedgerLog(epoch, read("writer.log", 4096), LedgerBoundary)
 	fail(t, err)
 	current := inputFiles(t, dir)("live.db", LedgerSize)
-	journal := inputFiles(t, dir)("live.db-journal", 128<<10)
-	if !ColdLedgerJournal(journal) {
-		t.Fatal("expected a complete invalidated persistent rollback journal")
-	}
-	rollback := LedgerSidecar{Offset: fixtureOffset(t, v.h, path+"-journal", len(journal)), Size: len(journal), Digest: sha256.Sum256(journal)}
-	if !rollback.valid(b.at) {
-		t.Fatal("wrong rollback extent")
+	var journal []byte
+	var rollback LedgerSidecar
+	if remove {
+		noRollbackJournal(t, path)
+	} else {
+		journal = inputFiles(t, dir)("live.db-journal", 128<<10)
+		if !ColdLedgerJournal(journal) {
+			t.Fatal("expected a complete invalidated persistent rollback journal")
+		}
+		rollback = LedgerSidecar{Offset: fixtureOffset(t, v.h, path+"-journal", len(journal)), Size: len(journal), Digest: sha256.Sum256(journal)}
+		if !rollback.valid(b.at) {
+			t.Fatal("wrong rollback extent")
+		}
 	}
 	if len(current) != LedgerSize || events[0] != first[0] || sha256.Sum256(current) != events[len(events)-1].Digest || fixtureOffset(t, v.h, path, LedgerSize) != b.at {
 		t.Fatal("ledger extent or committed image changed")
@@ -108,11 +118,15 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string) {
 	lockForPoint(t, v)
 	end := in.pointEnd(t, v)
 	result := checkPointTrace(t, in, b.data, end, [][]byte{current})
-	if !bytes.Equal(b.data[rollback.Offset:rollback.Offset+rollback.Size], journal) {
-		t.Fatal("rollback bytes differ from locked image")
+	if remove {
+		in.finishTrim(t, v, end, b.data, &result)
+	} else {
+		if !bytes.Equal(b.data[rollback.Offset:rollback.Offset+rollback.Size], journal) {
+			t.Fatal("rollback bytes differ from locked image")
+		}
+		result.Journal = &rollback
+		result.After = scanNTFS(t, v.h, b.data, true)
 	}
-	result.Journal = &rollback
-	result.After = scanNTFS(t, v.h, b.data, true)
 	v.do(t, reset, 0)
 	unlockNTFS(t, v.h)
 	v.close()
@@ -130,13 +144,26 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string) {
 		}
 	}
 	next := inputFiles(t, dir)("live.db", LedgerSize)
-	if !bytes.Equal(current, read("final.db", LedgerSize)) || !bytes.Equal(journal, read("final.db-journal", 128<<10)) || bytes.Equal(next, current) ||
+	if remove {
+		noRollbackJournal(t, path)
+		noRollbackJournal(t, filepath.Join(os.TempDir(), "simm909-"+epoch+"-ledger", "final.db"))
+	} else if !bytes.Equal(journal, read("final.db-journal", 128<<10)) {
+		t.Fatal("shadow rollback journal differs")
+	}
+	if !bytes.Equal(current, read("final.db", LedgerSize)) || bytes.Equal(next, current) ||
 		sha256.Sum256(next) != all[len(all)-1].Digest || result.File != events[len(events)-1].Digest {
 		t.Fatal("frozen, observed and thawed databases disagree")
 	}
 	result.LedgerLog = ledgerDigest(raw)
 	in.deliverPoint(t, ctx, link, result)
 	t.Logf("verified sender after %s, age of transaction %d at confirmation %s, post-thaw %d excluded", time.Since(start), LedgerBoundary, time.Since(events[len(events)-1].UTC), LedgerNext)
+}
+
+func noRollbackJournal(t *testing.T, database string) {
+	t.Helper()
+	if _, err := os.Lstat(database + "-journal"); !os.IsNotExist(err) {
+		t.Fatal("unexpected rollback journal")
+	}
 }
 
 // Verify the receiver's own history against hashes supplied separately
@@ -192,7 +219,7 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 			copy(image[at:], data)
 			continue
 		}
-		if binary.BigEndian.Uint64(data)&untrustedFlush != 0 {
+		if (s.Trim != nil && r.Sequence > s.Trim.DriverTail) || binary.BigEndian.Uint64(data)&untrustedFlush != 0 {
 			continue
 		}
 		n := order[sha256.Sum256(file)]
@@ -232,22 +259,27 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 		t.Fatal("reopened ledger replica changed")
 	}
 	dest := filepath.Join(base+"-target", "recovered.db")
-	j := s.Journal
-	rollback := make([]byte, j.Size)
-	_, err = check.ReadAt(rollback, int64(j.Offset))
-	fail(t, err)
-	if !ColdLedgerJournal(rollback) || sha256.Sum256(rollback) != j.Digest {
-		t.Fatal("incorrect or active SQLite rollback journal")
-	}
-	if _, err := os.Lstat(dest + "-journal"); os.IsNotExist(err) {
-		saveNew(t, dest+"-journal", rollback)
+	if s.Trim != nil {
+		noRollbackJournal(t, dest)
+		t.Logf("verified %d locked pages after driver tail %d, no rollback journal", s.Trim.Pages, s.Trim.DriverTail)
 	} else {
+		j := s.Journal
+		rollback := make([]byte, j.Size)
+		_, err = check.ReadAt(rollback, int64(j.Offset))
 		fail(t, err)
+		if !ColdLedgerJournal(rollback) || sha256.Sum256(rollback) != j.Digest {
+			t.Fatal("incorrect or active SQLite rollback journal")
+		}
+		if _, err := os.Lstat(dest + "-journal"); os.IsNotExist(err) {
+			saveNew(t, dest+"-journal", rollback)
+		} else {
+			fail(t, err)
+		}
+		if !bytes.Equal(inputFiles(t, base+"-target")("recovered.db-journal", 128<<10), rollback) {
+			t.Fatal("recovered rollback journal differs")
+		}
+		t.Logf("reconstructed cold SQLite rollback journal of %d bytes, SHA256=%x", j.Size, j.Digest)
 	}
-	if !bytes.Equal(inputFiles(t, base+"-target")("recovered.db-journal", 128<<10), rollback) {
-		t.Fatal("recovered rollback journal differs")
-	}
-	t.Logf("reconstructed cold SQLite rollback journal of %d bytes, SHA256=%x", j.Size, j.Digest)
 	if _, err := os.Lstat(dest); os.IsNotExist(err) {
 		saveNew(t, dest, recovered)
 	} else {

@@ -366,7 +366,7 @@ func TestLivePointCapture(t *testing.T) {
 		t.Skip("requires private paired process pipes")
 	}
 	gap := stage == "live-gap"
-	ledger := stage == "live-ledger"
+	ledger := stage == "live-ledger" || stage == "live-delete"
 	want := "mixed"
 	if ledger {
 		want = "ledger"
@@ -384,7 +384,7 @@ func TestLivePointCapture(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 	if ledger {
-		runLedgerPoint(t, ctx, epoch)
+		runLedgerPoint(t, ctx, epoch, stage == "live-delete")
 		return
 	}
 	v, b := prepareNTFSMode(t, epoch, armPoints)

@@ -21,7 +21,8 @@ C_ASSERT(LAB_MAP_BYTES + sizeof(ULONGLONG) <= LAB_DATA_BYTES);
 enum LAB_ACTION {
     LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset,
     LabPeekAt, LabUnsupported, LabReadDirty, LabArmParallelFlushes,
-    LabArmPoints, LabMarkPoint, LabArmRawPoints
+    LabArmPoints, LabMarkPoint, LabArmRawPoints, LabDsmSummary,
+    LabArmTrimPoints, LabReadTrim, LabBeginTrim
 };
 enum LAB_MODE { LabOff, LabActive, LabSealed, LabLost };
 enum LAB_LOSS {
@@ -63,6 +64,31 @@ typedef struct {
 C_ASSERT(sizeof(LAB_COMMAND) == 40);
 C_ASSERT(sizeof(LAB_REPLY) == 88);
 
+// Metadata about only the first failing data set management request.
+// Never export caller buffers, range addresses or data after loss.
+typedef struct {
+    ULONG InputBytes;
+    ULONG OutputBytes;
+    ULONG Action;
+    ULONG Flags;
+    ULONG Shape; // 0 unavailable, 1 header, 2 bounded sector ranges, 3 whole pages
+    ULONG Ranges;
+    ULONGLONG Bytes;
+} LAB_DSM_INFO;
+C_ASSERT(sizeof(LAB_DSM_INFO) == 32);
+
+// A set of pages to reread under lock, never an ordered stream of zeroes.
+// RequestPages counts repeated submissions against the same fixed budget.
+#define LAB_MAX_TRIM_PAGES 512u
+typedef struct {
+    ULONGLONG After; // highest sequence submitted before a trim completed
+    ULONG Requests;
+    ULONG RequestPages;
+    UCHAR Pages[LAB_MAP_BYTES];
+} LAB_TRIM_MAP;
+C_ASSERT(sizeof(LAB_TRIM_MAP) == 16 + LAB_MAP_BYTES);
+C_ASSERT(sizeof(LAB_TRIM_MAP) <= LAB_DATA_BYTES);
+
 typedef struct _LAB_LOG LAB_LOG;
 typedef struct {
     LAB_LOG *Log;
@@ -99,6 +125,12 @@ struct _LAB_LOG {
     ULONG InFlight;
     ULONG UnsupportedCount;
     ULONG Unsupported[LAB_CONTROL_LIMIT];
+    BOOLEAN DsmSeen;
+    LAB_DSM_INFO Dsm;
+    BOOLEAN TrimPoints;
+    BOOLEAN TrimStarted;
+    LAB_TRIM_MAP Trim;
+    LAB_PENDING TrimCompletion;
     ULONG ParallelFlushes;
     BOOLEAN AllowParallelFlushes;
     BOOLEAN PointMode;

@@ -38,6 +38,10 @@ const (
 	armPoints
 	markPoint
 	armRawPoints
+	dsmSummary
+	armTrimPoints
+	readTrim
+	beginTrim
 )
 const (
 	off = iota
@@ -229,14 +233,16 @@ func (v *volume) request(op uint32, seq uint64) (reply, error) {
 	}
 	if r.instance == ([16]byte{}) || r.mode > lost || (r.mode == lost) != (r.loss != 0) || r.ack > r.tail || r.tail-r.ack > depth ||
 		(r.seq != 0 && ((op != peek && op != peekAt) || r.seq != want || r.seq <= r.ack || r.seq-r.ack > 64 || r.seq > r.tail)) ||
-		(r.seq == 0 && ((op != unsupported && op != readDirty && len(r.payload) != 0) || r.flags != 0 || r.offset != 0)) ||
+		(r.seq == 0 && ((op != unsupported && op != readDirty && op != dsmSummary && op != readTrim && len(r.payload) != 0) || r.flags != 0 || r.offset != 0)) ||
+		(op == readTrim && !validTrimMap(r)) ||
+		(op == dsmSummary && (r.mode != lost || r.loss != 6 || r.detail != storageDSM || !validDsmInfo(r.payload))) ||
 		(op == readDirty && (r.mode != lost || (r.loss != 1 && r.loss != 3) || r.pending != 0 ||
 			len(r.payload) != 8+mapBytes || le.Uint64(r.payload) == 0)) ||
 		(op == unsupported && (r.mode != lost || r.loss != 6 || len(r.payload) < 4 || len(r.payload) > 16*4 ||
 			len(r.payload)%4 != 0 || le.Uint32(r.payload) != r.detail)) {
 		return reply{}, fmt.Errorf("inconsistent reply %s", r)
 	}
-	if op == arm || op == armParallelFlushes || op == armPoints || op == armRawPoints {
+	if op == arm || op == armParallelFlushes || op == armPoints || op == armRawPoints || op == armTrimPoints {
 		if r.mode != active || r.instance != v.key.instance || r.epoch != v.key.epoch+1 || r.tail != 0 {
 			return reply{}, fmt.Errorf("arm %s", r)
 		}

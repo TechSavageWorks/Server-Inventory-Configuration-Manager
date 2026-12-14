@@ -22,6 +22,16 @@ func checkPointFrames(s PointSeal, records []cr.Record) error {
 	if len(records) == 0 || uint64(len(records)) != s.Tip.Cursor {
 		return cr.ErrReconcile
 	}
+	terminal := s.Tip.Cursor
+	if s.Seed.Stream.Volume == "ntfs-delete" {
+		if err := checkTrimFrames(s, records); err != nil {
+			return err
+		}
+		terminal = s.Trim.DriverTail
+		records = records[:terminal]
+	} else if s.Trim != nil {
+		return cr.ErrReconcile
+	}
 	var ordinary, uncertain uint32
 	for i, r := range records {
 		if r.Sequence != uint64(i+1) || r.Stream != s.Seed.Stream || len(r.Payload) <= 4 {
@@ -37,14 +47,14 @@ func checkPointFrames(s PointSeal, records []cr.Record) error {
 			case r.Sequence:
 				ordinary++
 			case r.Sequence | untrustedFlush:
-				if r.Sequence == s.Tip.Cursor {
+				if r.Sequence == terminal {
 					return cr.ErrReconcile
 				}
 				uncertain++
 			default:
 				return cr.ErrReconcile
 			}
-		} else if r.Sequence == s.Tip.Cursor || at%sector != 0 || len(data) > chunkBytes || len(data)%sector != 0 || at > scratchBytes-len(data) {
+		} else if r.Sequence == terminal || at%sector != 0 || len(data) > chunkBytes || len(data)%sector != 0 || at > scratchBytes-len(data) {
 			return cr.ErrReconcile
 		}
 	}
@@ -134,7 +144,7 @@ func TestStoredPoint(t *testing.T) {
 // the image, consult the source volume or use a supplied final file.
 func replayPoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader) {
 	t.Helper()
-	if s.Tip.Stream.Volume == "ntfs-ledger" {
+	if s.Seed.ledger() {
 		replayLedger(t, s, records, seed)
 		return
 	}

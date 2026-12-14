@@ -95,9 +95,97 @@ LeavesDataUnchanged(PIO_STACK_LOCATION stack)
     }
 }
 
-// Preserve the original reason. While the same reader still owns a failed
-// window, retain a small set of control numbers for diagnosis. Never keep
-// control input, output, caller addresses or any post-loss write payload.
+// The same control code carries many different actions. Inspect only a
+// bounded METHOD_BUFFERED request, at its original IRQL, before forwarding.
+// The summary never authorizes a replay or a successful completion.
+C_ASSERT((IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES & 3) == METHOD_BUFFERED);
+// Keep this small on the kernel stack. Larger requests may be diagnosed
+// but are ineligible for the isolated reread experiment.
+#define LAB_TRIM_RANGES 16u
+typedef struct {
+    ULONG First[LAB_TRIM_RANGES];
+    ULONG Count[LAB_TRIM_RANGES];
+} LAB_TRIM_SPANS;
+
+static VOID
+DescribeDsm(PIRP irp, PIO_STACK_LOCATION stack, LAB_DSM_INFO *info, LAB_TRIM_SPANS *spans)
+{
+    DEVICE_DSM_DEFINITION trim = DeviceDsmDefinition_Trim;
+    PDEVICE_DSM_INPUT input = irp->AssociatedIrp.SystemBuffer;
+    ULONG i, start, count, size = stack->Parameters.DeviceIoControl.InputBufferLength;
+    ULONGLONG sum = 0;
+    BOOLEAN pages = TRUE;
+
+    RtlZeroMemory(info, sizeof(*info));
+    info->InputBytes = size;
+    info->OutputBytes = stack->Parameters.DeviceIoControl.OutputBufferLength;
+    // For this IOCTL the transfer method specifies SystemBuffer. A
+    // kernel-originated request need not set the filesystem's buffer flag.
+    // Never inspect a user address or guess at any other buffer format.
+    if (KeGetCurrentIrql() >= DISPATCH_LEVEL || irp->RequestorMode != KernelMode ||
+        size < sizeof(*input) || size > LAB_PAGE_BYTES ||
+        (ULONG_PTR)input < (ULONG_PTR)MmSystemRangeStart ||
+        (ULONG_PTR)input > MAXULONG_PTR - size ||
+        (ULONG_PTR)input % __alignof(DEVICE_DSM_INPUT) ||
+        input->Size != sizeof(*input)) return;
+    info->Action = input->Action;
+    info->Flags = input->Flags;
+    info->Shape = 1;
+    if (input->Action != DeviceDsmAction_Trim ||
+        (input->Flags & DEVICE_DSM_FLAG_ENTIRE_DATA_SET_RANGE) ||
+        !DeviceDsmValidateInput(&trim, input, size)) return;
+    start = input->DataSetRangesOffset;
+    count = input->DataSetRangesLength / sizeof(DEVICE_DSM_RANGE);
+    if (!count || count > 64 || start != 32 || start > size ||
+        count * sizeof(DEVICE_DSM_RANGE) != size - start) return;
+    for (i = 0; i < count; ++i) {
+        DEVICE_DSM_RANGE r;
+        ULONGLONG at;
+        RtlCopyMemory(&r, (PUCHAR)input + start + i * sizeof(r), sizeof(r));
+        at = (ULONGLONG)r.StartingOffset;
+        if (!r.LengthInBytes || r.LengthInBytes > LAB_VOLUME_BYTES - sum ||
+            at > LAB_VOLUME_BYTES - r.LengthInBytes ||
+            (at | r.LengthInBytes) % 512) return;
+        if ((at | r.LengthInBytes) % LAB_PAGE_BYTES) pages = FALSE;
+        if (i < LAB_TRIM_RANGES) {
+            spans->First[i] = (ULONG)(at / LAB_PAGE_BYTES);
+            spans->Count[i] = (ULONG)(r.LengthInBytes / LAB_PAGE_BYTES);
+        }
+        sum += r.LengthInBytes;
+    }
+    info->Ranges = count;
+    info->Bytes = sum;
+    info->Shape = pages ? 3u : 2u;
+}
+
+// All prior points become unusable. Only a fresh flush submitted after
+// completion and a separate, locked reread can finish this experiment.
+static BOOLEAN
+RememberTrimLocked(LAB_LOG *log, const LAB_DSM_INFO *info, const LAB_TRIM_SPANS *spans)
+{
+    ULONG i, j;
+    if (log->Mode != LabActive || !log->TrimPoints || !log->TrimStarted ||
+        info->Action != DeviceDsmAction_Trim || info->Shape != 3 ||
+        info->Flags != DEVICE_DSM_FLAG_TRIM_NOT_FS_ALLOCATED ||
+        info->OutputBytes || !info->Ranges || info->Ranges > LAB_TRIM_RANGES ||
+        info->Bytes / LAB_PAGE_BYTES > LAB_MAX_TRIM_PAGES - log->Trim.RequestPages) {
+        return FALSE;
+    }
+    log->DirtyValid = FALSE;
+    log->Point = 0;
+    ++log->Trim.Requests;
+    log->Trim.RequestPages += (ULONG)(info->Bytes / LAB_PAGE_BYTES);
+    for (i = 0; i < info->Ranges; ++i) {
+        for (j = 0; j < spans->Count[i]; ++j) {
+            ULONG page = spans->First[i] + j;
+            log->Trim.Pages[page / 8] |= (UCHAR)(1u << (page % 8));
+        }
+    }
+    return TRUE;
+}
+
+// Preserve the first loss. While the same reader owns a failed window,
+// retain a small set of control numbers. Never save caller buffers.
 static VOID
 UnsupportedLocked(LAB_LOG *log, ULONG code)
 {
@@ -261,6 +349,12 @@ CompleteObservation(PDEVICE_OBJECT device, PIRP irp, PVOID context)
         }
     }
     KeAcquireSpinLock(&log->Lock, &old);
+    if (p == &log->TrimCompletion) {
+        if (irp->IoStatus.Status != STATUS_SUCCESS || irp->IoStatus.Information) {
+            failure = LossCompletion;
+        }
+        log->Trim.After = log->Tail;
+    }
     if (failure) {
         LoseLocked(log, failure, (ULONG)irp->IoStatus.Status);
     } else {
@@ -319,6 +413,25 @@ observe:
         p = ReserveLocked(log, 0, 0, flags,
                           (ULONG)stack->MinorFunction | ((ULONG)stack->Flags << 8) |
                           (irp->Flags & IRP_PAGING_IO ? 0x10000u : 0));
+    } else if (log->Mode == LabActive &&
+               stack->MajorFunction == IRP_MJ_DEVICE_CONTROL &&
+               code == IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES) {
+        // InFlight prevents reset, seal and marking while inspecting.
+        LAB_DSM_INFO summary;
+        LAB_TRIM_SPANS spans;
+        KeReleaseSpinLock(&log->Lock, old);
+        DescribeDsm(irp, stack, &summary, &spans);
+        KeAcquireSpinLock(&log->Lock, &old);
+        if (RememberTrimLocked(log, &summary, &spans)) {
+            p = &log->TrimCompletion;
+        } else {
+            if (log->Mode == LabActive) {
+                log->Dsm = summary;
+                log->DsmSeen = TRUE;
+            }
+            UnsupportedLocked(log, code);
+            p = &log->Pass;
+        }
     } else {
         UnsupportedLocked(log, code);
         p = &log->Pass;

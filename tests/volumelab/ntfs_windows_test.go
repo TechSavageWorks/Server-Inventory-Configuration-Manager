@@ -348,7 +348,7 @@ func prepareNTFS(t *testing.T, id string) (*volume, ntfsBaseline) {
 
 func prepareNTFSMode(t *testing.T, id string, action uint32) (*volume, ntfsBaseline) {
 	t.Helper()
-	if action != arm && action != armParallelFlushes && action != armPoints {
+	if action != arm && action != armParallelFlushes && action != armPoints && action != armTrimPoints {
 		t.Fatal("unknown NTFS arm mode")
 	}
 	checkNTFS(t)
@@ -387,7 +387,7 @@ func monitoredFixture(t *testing.T, v *volume, path string, initial []byte, acti
 	prime := scanNTFS(t, v.h, baseline, false)
 	quiet := 0
 	required := 2
-	if action == armPoints {
+	if action == armPoints || action == armTrimPoints {
 		// A delayed 4 KiB write arrived after two quiet intervals on the
 		// live pair. Extend only the disarmed preflight. A first change
 		// after arming must still reject the entire trial.
@@ -425,6 +425,14 @@ func monitoredFixture(t *testing.T, v *volume, path string, initial []byte, acti
 		if r.seq != seq || r.flags != flushFlag|firstFlag|lastFlag || r.offset != 0 || len(r.payload) != 0 || r.ack != 0 {
 			t.Fatalf("baseline changed under observation %s", r)
 		}
+	}
+	if action == armTrimPoints {
+		v.reject(t, encode(v.key, readTrim, 0), replyBytes+chunkBytes)
+		ready := v.do(t, beginTrim, 0)
+		if ready.mode != active || ready.pending != 0 || ready.tail != observed.tail {
+			t.Fatal("baseline changed before enabling trim")
+		}
+		v.reject(t, encode(v.key, beginTrim, 0), replyBytes)
 	}
 	t.Logf("discarded preflight %x, repeated mounted seed %x, no writes, %d initial flushes retained", preflight, seed, observed.tail)
 	return v, ntfsBaseline{path, at, baseline, seed}

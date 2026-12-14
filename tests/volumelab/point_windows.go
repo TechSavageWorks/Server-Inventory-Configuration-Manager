@@ -28,9 +28,28 @@ type PointSeal struct {
 	Uncertain, Flushes uint32
 	LedgerLog          string         `json:",omitempty"`
 	Journal            *LedgerSidecar `json:",omitempty"`
+	Trim               *TrimProof     `json:",omitempty"`
 }
 
 const untrustedFlush = uint64(1) << 63
+
+const maxTrimPages = 512
+
+// TrimProof binds the exact pages read under the final lock to the
+// original driver tail. The additional records carry observed bytes,
+// with a separate logical end marker. They are not driver flushes.
+type TrimProof struct {
+	DriverTail, After          uint64
+	Requests, Submitted, Pages uint32
+	MapHash                    [32]byte
+}
+
+func (p TrimProof) valid(tip uint64) bool {
+	return p.DriverTail > p.After && p.DriverTail < tip && tip <= maxMixedRecords &&
+		p.Requests > 0 && p.Requests <= p.Submitted && p.Submitted <= maxTrimPages &&
+		p.Pages > 0 && p.Pages <= p.Submitted && tip-p.DriverTail == uint64(p.Pages)+1 &&
+		p.MapHash != ([32]byte{})
+}
 
 func pointBlob(v any) ([]byte, error) {
 	body, err := json.Marshal(v)
@@ -52,8 +71,12 @@ func readPointBlob(raw []byte, v any) error {
 	return nil
 }
 
+func (p PointSeed) ledger() bool {
+	return p.Stream.Volume == "ntfs-ledger" || p.Stream.Volume == "ntfs-delete"
+}
+
 func (p PointSeed) size() int {
-	if p.Stream.Volume == "ntfs-ledger" {
+	if p.ledger() {
 		return LedgerSize
 	}
 	return fileSize
@@ -62,7 +85,7 @@ func (p PointSeed) size() int {
 func (p PointSeed) check(epoch string) error {
 	b, err := hex.DecodeString(epoch)
 	if err != nil || len(b) != 16 || hex.EncodeToString(b) != epoch || p.Stream.Epoch != epoch ||
-		p.Stream.Job != "volume-lab" || (p.Stream.Volume != "ntfs-points" && p.Stream.Volume != "ntfs-ledger") ||
+		p.Stream.Job != "volume-lab" || (p.Stream.Volume != "ntfs-points" && !p.ledger()) ||
 		p.Stream.Seed.Cursor != 0 || p.Stream.Seed.Bytes != scratchBytes+8 || p.Stream.Seed.Digest == ([32]byte{}) ||
 		p.Before == ([32]byte{}) || p.Offset < 4096 || p.Offset%4096 != 0 || p.Offset > scratchBytes-p.size() {
 		return cr.ErrReconcile
@@ -86,15 +109,19 @@ func DecodePointSeal(epoch string, raw []byte) (PointSeal, error) {
 		s.Uncertain >= s.Flushes || uint64(s.Flushes) >= s.Tip.Cursor {
 		return PointSeal{}, cr.ErrReconcile
 	}
-	if s.Seed.Stream.Volume == "ntfs-ledger" {
-		if s.Journal == nil || !s.Journal.valid(s.Seed.Offset) {
+	if s.Seed.ledger() {
+		if s.Seed.Stream.Volume == "ntfs-delete" {
+			if s.Journal != nil || s.Trim == nil || !s.Trim.valid(s.Tip.Cursor) {
+				return PointSeal{}, cr.ErrReconcile
+			}
+		} else if s.Trim != nil || s.Journal == nil || !s.Journal.valid(s.Seed.Offset) {
 			return PointSeal{}, cr.ErrReconcile
 		}
 		log, err := hex.DecodeString(s.LedgerLog)
 		if err != nil || len(log) != sha256.Size || hex.EncodeToString(log) != s.LedgerLog || bytes.Equal(log, make([]byte, sha256.Size)) {
 			return PointSeal{}, cr.ErrReconcile
 		}
-	} else if s.LedgerLog != "" || s.Journal != nil {
+	} else if s.LedgerLog != "" || s.Journal != nil || s.Trim != nil {
 		return PointSeal{}, cr.ErrReconcile
 	}
 	return s, nil

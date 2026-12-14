@@ -23,7 +23,7 @@ func TestLedgerEvidence(t *testing.T) {
 	raw := read("point.seal", 4096)
 	s, err := DecodePointSeal(epoch, raw)
 	fail(t, err)
-	if s.Journal == nil || s.LedgerLog == "" {
+	if !s.Seed.ledger() || s.LedgerLog == "" {
 		t.Fatal("requires ledger evidence")
 	}
 	bad := func(point PointSeal) {
@@ -34,20 +34,24 @@ func TestLedgerEvidence(t *testing.T) {
 			t.Fatal("unusable ledger evidence accepted")
 		}
 	}
-	for _, edit := range []func(*PointSeal){
-		func(p *PointSeal) { p.LedgerLog = "" },
-		func(p *PointSeal) { p.Journal = nil },
-		func(p *PointSeal) { p.Journal.Offset = p.Seed.Offset },
-		func(p *PointSeal) { p.Journal.Offset++ },
-		func(p *PointSeal) { p.Journal.Size = 27 },
-		func(p *PointSeal) { p.Journal.Size = scratchBytes },
-		func(p *PointSeal) { p.Journal.Digest = [32]byte{} },
-	} {
-		copy := s
-		j := *s.Journal
-		copy.Journal = &j
-		edit(&copy)
-		bad(copy)
+	if s.Trim != nil {
+		checkDeleteEvidence(t, base, s, bad)
+	} else {
+		for _, edit := range []func(*PointSeal){
+			func(p *PointSeal) { p.LedgerLog = "" },
+			func(p *PointSeal) { p.Journal = nil },
+			func(p *PointSeal) { p.Journal.Offset = p.Seed.Offset },
+			func(p *PointSeal) { p.Journal.Offset++ },
+			func(p *PointSeal) { p.Journal.Size = 27 },
+			func(p *PointSeal) { p.Journal.Size = scratchBytes },
+			func(p *PointSeal) { p.Journal.Digest = [32]byte{} },
+		} {
+			copy := s
+			j := *s.Journal
+			copy.Journal = &j
+			edit(&copy)
+			bad(copy)
+		}
 	}
 	log := read("writer.log", 4096)
 	events, err := DecodeLedgerLog(epoch, log, LedgerNext)
@@ -77,6 +81,11 @@ func TestLedgerEvidence(t *testing.T) {
 	if _, err := LedgerSuffix(epoch, prev, LedgerNext, db, events[len(events)-2].UTC); !errors.Is(err, cr.ErrReconcile) {
 		t.Fatal("nonadvancing commit time accepted")
 	}
+	if s.Trim != nil {
+		noRollbackJournal(t, filepath.Join(base+"-target", "recovered.db"))
+		t.Logf("rejected %d changed transfers, incomplete, repeated and reversed history, wrong trim map and invalid page suffixes", len(events))
+		return
+	}
 	journal := target("recovered.db-journal", 128<<10)
 	if !ColdLedgerJournal(journal) || sha256.Sum256(journal) != s.Journal.Digest {
 		t.Fatal("wrong initial sidecar")
@@ -104,7 +113,7 @@ func TestUnsealedLedger(t *testing.T) {
 	seed := inputFiles(t, dir)("point.seed", 4096)
 	id, err := DecodePointSeed(epoch, seed)
 	fail(t, err)
-	if id.Stream.Volume != "ntfs-ledger" {
+	if !id.ledger() {
 		t.Fatal("unexpected partial trial")
 	}
 	target := base + "-target"
@@ -119,7 +128,7 @@ func TestUnsealedLedger(t *testing.T) {
 	st, err := f.Stat()
 	fail(t, err)
 	const start = 4096 + scratchBytes + 8
-	if !st.Mode().IsRegular() || st.Size() <= start || st.Size() > start+NTFSHistory {
+	if !st.Mode().IsRegular() || st.Size() < start || st.Size() > start+NTFSHistory {
 		t.Fatal("missing provisional journal")
 	}
 	page := make([]byte, 4096)
@@ -130,12 +139,14 @@ func TestUnsealedLedger(t *testing.T) {
 		Role, Phase                        string
 		Paused                             bool
 		PauseGeneration, Applied, Captured uint64
+		Used                               int64
 		Tail                               [32]byte
 	}
 	hash := sha256.Sum256(page[32:])
 	if !bytes.Equal(hash[:], page[:32]) || json.Unmarshal(bytes.TrimRight(page[32:], "\x00"), &state) != nil ||
 		state.ID != id.Stream || state.Role != "target" || state.Phase != "streaming" || state.Paused || state.PauseGeneration != 2 ||
-		state.Applied == 0 || state.Applied > maxMixedRecords || state.Captured != state.Applied {
+		state.Applied > maxMixedRecords || state.Captured != state.Applied || state.Used != st.Size()-start ||
+		(state.Applied == 0) != (state.Used == 0) || (state.Applied == 0 && state.Tail != id.Stream.Boundary().Digest) {
 		t.Fatal("unexpected provisional state")
 	}
 	tip := cr.Position{Stream: id.Stream, Cursor: state.Applied, Digest: state.Tail}

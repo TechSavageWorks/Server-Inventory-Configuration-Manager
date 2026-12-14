@@ -24,7 +24,7 @@ func (in *ntfsInput) patch(r reply, seq, base, tail uint64, mode uint32) ([]byte
 	if r.flags&uncertainFlag == 0 {
 		return ntfsPatch(r, seq, base, tail, mode)
 	}
-	if (in.Mode != "points" && in.Mode != "ledger") || r.flags != flushFlag|firstFlag|lastFlag|uncertainFlag {
+	if (in.Mode != "points" && in.Mode != "ledger" && in.Mode != "delete") || r.flags != flushFlag|firstFlag|lastFlag|uncertainFlag {
 		return nil, cr.ErrReconcile
 	}
 	r.flags &^= uncertainFlag

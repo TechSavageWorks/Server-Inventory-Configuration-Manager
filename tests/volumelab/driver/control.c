@@ -169,6 +169,22 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
     switch (cmd->Action) {
     case LabQuery:
         break;
+    case LabBeginTrim:
+        // Trims during either monitored baseline read are fatal. Permit
+        // the opt-in transition once, only after an idle mounted seed.
+        if (!log->TrimPoints || log->TrimStarted || log->Owner != owner ||
+            log->Mode != LabActive || log->InFlight || log->Ack ||
+            !log->DirtyValid || log->DirtyWrites) return STATUS_INVALID_DEVICE_STATE;
+        log->TrimStarted = TRUE;
+        break;
+    case LabReadTrim:
+        if (!log->TrimPoints || log->Owner != owner || log->Mode != LabSealed ||
+            log->InFlight || !log->Trim.Requests || log->Trim.After >= log->Tail ||
+            log->Ack != log->Tail || log->Point != log->Tail) return STATUS_INVALID_DEVICE_STATE;
+        reply->Length = sizeof(log->Trim);
+        if (capacity < sizeof(*reply) + reply->Length) return STATUS_BUFFER_TOO_SMALL;
+        RtlCopyMemory(reply + 1, &log->Trim, sizeof(log->Trim));
+        break;
     case LabReadDirty:
         // Only the same live reader may inspect its own failed window.
         // A non-consuming sample. Require an external volume lock and
@@ -182,6 +198,13 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         RtlCopyMemory((PUCHAR)(reply + 1) + sizeof(log->DirtyWrites),
                       log->Dirty, sizeof(log->Dirty));
         break;
+    case LabDsmSummary:
+        if (log->Mode != LabLost || log->Loss != LossControl || log->Owner != owner ||
+            !log->DsmSeen) return STATUS_INVALID_DEVICE_STATE;
+        reply->Length = sizeof(log->Dsm);
+        if (capacity < sizeof(*reply) + reply->Length) return STATUS_BUFFER_TOO_SMALL;
+        RtlCopyMemory(reply + 1, &log->Dsm, sizeof(log->Dsm));
+        break;
     case LabUnsupported:
         if (log->Mode != LabLost || log->Loss != LossControl || log->Owner != owner) {
             return STATUS_INVALID_DEVICE_STATE;
@@ -194,13 +217,15 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
     case LabArmParallelFlushes:
     case LabArmPoints:
     case LabArmRawPoints:
+    case LabArmTrimPoints:
         if (log->Mode != LabOff || log->InFlight || log->Epoch == MAXULONGLONG) {
             return STATUS_DEVICE_BUSY;
         }
         log->Owner = owner;
         ++log->Epoch;
         log->RawPoints = cmd->Action == LabArmRawPoints;
-        log->PointMode = (BOOLEAN)(log->RawPoints || cmd->Action == LabArmPoints);
+        log->TrimPoints = cmd->Action == LabArmTrimPoints;
+        log->PointMode = (BOOLEAN)(log->RawPoints || log->TrimPoints || cmd->Action == LabArmPoints);
         log->AllowParallelFlushes = cmd->Action != LabArm;
         log->DirtyValid = TRUE;
         log->Mode = LabActive;
@@ -230,6 +255,7 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         // its independent writer evidence before accepting a replica.
         // The tail's metadata is retained even after the payload is freed.
         if (!log->PointMode || log->Mode != LabActive || log->InFlight ||
+            (log->TrimPoints && (!log->Trim.Requests || log->Trim.After >= log->Tail)) ||
             !cmd->Sequence || cmd->Sequence != log->Tail ||
             log->Ack != log->Tail) return STATUS_INVALID_DEVICE_STATE;
         s = Slot(log, log->Tail);
@@ -255,10 +281,15 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         log->ParallelFlushes = 0;
         log->PointMode = FALSE;
         log->RawPoints = FALSE;
+        log->TrimPoints = FALSE;
+        log->TrimStarted = FALSE;
+        RtlZeroMemory(&log->Trim, sizeof(log->Trim));
         log->UncertainFlushes = 0;
         log->Point = 0;
         log->UnsupportedCount = 0;
         RtlZeroMemory(log->Unsupported, sizeof(log->Unsupported));
+        log->DsmSeen = FALSE;
+        RtlZeroMemory(&log->Dsm, sizeof(log->Dsm));
         log->DirtyValid = FALSE;
         log->DirtyWrites = 0;
         RtlZeroMemory(log->Dirty, sizeof(log->Dirty));
