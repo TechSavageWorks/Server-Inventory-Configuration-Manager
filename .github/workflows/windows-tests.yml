@@ -168,7 +168,7 @@ jobs:
         shell: powershell
         run: |
           .\scripts\Test-DriveExtender.ps1 -ExecutablePath .\build\Extend-Windows-Drive.exe -ExpectedVersion '${{ inputs.version }}'
-          & .\build\drive.test.exe -test.v
+          & .\build\drive.test.exe '-test.v'
           if($LASTEXITCODE -ne 0){throw 'Drive Extender checks failed'}
       - name: Test native install and visible healthy start
         shell: powershell

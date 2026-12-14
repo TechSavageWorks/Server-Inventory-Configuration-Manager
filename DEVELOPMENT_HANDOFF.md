@@ -6,6 +6,8 @@ The separate Windows entry point, local-only server, shared wizard, resource bui
 
 On the 3.5.97 baseline, local Go 1.20.14 Windows x64 cross-builds and vet succeeded. Chromium passed the local app and six integrated drive scenarios using synthetic inputs, including Scale, recovery confirmation and blocked disks. Layout, original baseline and icon checks passed. Next verify the renamed executable in the Windows native job and the independent signatures on the release. No release marker change here. Merged the 3.5.98 source at 1b1fbee. Keep its release batch #1005 separate and verify its publication before releasing 3.5.99.
 
+The [first Windows run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205244284) verified the executable metadata. PowerShell split the Go test flag, so the native job stopped before the launch check. Quoted `'-test.v'` as in the SIMM test runner and brought in `fa786bd` (the same release tree).
+
 ## Receiver disk file visibility
 
 On `fix/replication-disk-file-visibility` from `release/next` at `526856dc` (3.5.97), **Disk files on the receiver** and its help appear only when a checked disk targets a VHDX. The editor remembers the choice while switching destinations and omits `fixedDisks` from a save when the field is hidden. The method summary uses the same decision.
