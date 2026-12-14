@@ -85,14 +85,15 @@ const (
 // Keep a separate bounded record. Sampling must not invalidate an editor
 // that has a verification record or a cutover confirmation open.
 type trendSample struct {
-	At      int64  `json:"at"`
-	State   string `json:"state"`
-	Goal    int64  `json:"goal"`
-	Point   int64  `json:"point,omitempty"`
-	Scope   string `json:"scope,omitempty"`
-	Journal string `json:"journal,omitempty"`
-	Pending *int64 `json:"pending,omitempty"`
-	Kind    string `json:"kind,omitempty"`
+	Estimated bool   `json:"estimated,omitempty"`
+	At        int64  `json:"at"`
+	State     string `json:"state"`
+	Goal      int64  `json:"goal"`
+	Point     int64  `json:"point,omitempty"`
+	Scope     string `json:"scope,omitempty"`
+	Journal   string `json:"journal,omitempty"`
+	Pending   *int64 `json:"pending,omitempty"`
+	Kind      string `json:"kind,omitempty"`
 }
 
 func trendObservation(in rdyInput) (trendSample, []trendPass) {
@@ -112,18 +113,25 @@ func trendObservation(in rdyInput) (trendSample, []trendPass) {
 	case st.State == replStatePaused || in.Plan != nil && in.Plan.Paused:
 		s.State = "paused"
 		return s, nil
-	case st.State == replStateHeld || st.State == replStateCutDone || st.State == replStateCutover || st.Native != nil || in.Plan != nil && in.Plan.Native != nil:
+	case !in.View.FailedOverAt.IsZero() || strings.HasPrefix(st.Message, "Rolled back") || st.RestoringServices || st.Rehearsing || st.State == replStateHeld || st.State == replStateCutDone || st.State == replStateCutover || st.Native != nil || in.Plan != nil && in.Plan.Native != nil:
 		s.State = "held"
 		return s, nil
 	}
-	// Only the copy mapping identifies a measurement series. A changed RPO
-	// is captured per sample. Never connect across a remap or service outage.
-	scope := []any{spec.Receiver.Thumbprint, spec.Receiver.Address, spec.Disks, spec.FilesOnly}
-	point := st.RecoveryPoint
-	if spec.FilesOnly {
-		point = time.Time{}
+	// Use the same paired observation and pass receipts as the job card.
+	// A valid boot disk alone never establishes the age of a mixed job.
+	r := in.View.Recovery
+	if r == nil {
+		observed := recoveryForJob(replAgentRow{ID: in.Agent, Live: replAgentLive{Reachable: in.Reachable, Checked: in.Checked}}, in.View, in.Plan, now)
+		r = &observed
 	}
-	valid := spec.FilesOnly || !rdyZero(point) && !point.After(now)
+	if r.Stale || r.ClockError || r.Files && !recoveryHasDrives(in.Plan) {
+		s.State = "unconfirmed"
+		return s, nil
+	}
+	point := r.CopyAt
+	valid := r.AgeSeconds >= 0 && !rdyZero(point) && !point.After(now)
+	s.Estimated = valid && !spec.FilesOnly && !in.View.RecoveryTracking
+	scope := []any{replCopyIdentity(spec), spec.Receiver.Thumbprint, spec.Receiver.Address, st.InitialCopyAt}
 	if st.Failures > 0 || rdyDiskErrors(st) > 0 {
 		s.State = "failed"
 	}
@@ -142,18 +150,14 @@ func trendObservation(in rdyInput) (trendSample, []trendPass) {
 				continue
 			}
 			mapped++
-			scope = append(scope, p.Letter, p.Dest)
-			if rdyZero(p.LastOK) || p.LastOK.After(now) {
-				valid = false
-			} else if rdyZero(point) || p.LastOK.Before(point) {
-				point = p.LastOK
-			}
+			scope = append(scope, vsPassScope(in.Plan, p))
+			s.Estimated = s.Estimated || valid && p.Receipt == nil
 			if p.State == "failed" || p.Failed > 0 {
 				s.State = "failed"
 			}
 			if !rdyZero(p.LastPass) && !p.LastPass.After(now) && (p.State == "done" || p.State == "failed") {
 				pass := trendPass{Kind: "files", Drive: p.Letter, At: p.LastPass.UTC(), Status: "failed"}
-				if p.State == "done" && p.LastPass.Equal(p.LastOK) && p.Failed == 0 {
+				if p.State == "done" && p.LastPass.Equal(p.LastOK) && p.Failed == 0 && !p.StagePending && !p.Resume && !p.Full && !p.SnapMissed && p.Error == "" && len(p.FailedFiles)+len(p.FailedDetails) == 0 && (p.Receipt == nil || p.Receipt.matches(in.Plan, p)) {
 					pass.Status = "ok"
 					// p.Bytes can be cumulative across incremental journal
 					// passes. Only use an explicitly measured per-pass count.
@@ -181,7 +185,7 @@ func trendObservation(in rdyInput) (trendSample, []trendPass) {
 		}
 		if mapped > 0 {
 			s.Kind = "files"
-			if complete {
+			if complete && valid && r.PendingBytes != nil && *r.PendingBytes == pending {
 				s.Pending = &pending
 				s.Journal = vrHash(journal)[:16]
 			}
@@ -208,8 +212,8 @@ func trendObservation(in rdyInput) (trendSample, []trendPass) {
 			}
 		}
 	}
-	s.Scope = vrHash(scope)[:16]
-	if valid && !rdyZero(point) && !point.After(now) {
+	s.Scope = vrHash(append(scope, s.Estimated))[:16]
+	if valid {
 		s.Point = point.Unix()
 	}
 	return s, filePasses
@@ -223,14 +227,15 @@ type trendLog struct {
 }
 
 type trendPoint struct {
-	At      int64  `json:"at"`
-	State   string `json:"state"`
-	Goal    int64  `json:"goal"`
-	Age     *int64 `json:"age,omitempty"`
-	Pending *int64 `json:"pending,omitempty"`
-	Delta   *int64 `json:"delta,omitempty"`
-	Kind    string `json:"kind,omitempty"`
-	Gap     bool   `json:"gap,omitempty"`
+	Estimated bool   `json:"estimated,omitempty"`
+	At        int64  `json:"at"`
+	State     string `json:"state"`
+	Goal      int64  `json:"goal"`
+	Age       *int64 `json:"age,omitempty"`
+	Pending   *int64 `json:"pending,omitempty"`
+	Delta     *int64 `json:"delta,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Gap       bool   `json:"gap,omitempty"`
 }
 type trendSummary struct {
 	Samples  []trendPoint `json:"samples"`
@@ -249,7 +254,7 @@ func trendBuild(log trendLog) trendSummary {
 		if s.At <= prev.At {
 			continue
 		}
-		row := trendPoint{At: s.At, State: s.State, Goal: s.Goal, Pending: s.Pending, Kind: s.Kind}
+		row := trendPoint{Estimated: s.Estimated, At: s.At, State: s.State, Goal: s.Goal, Pending: s.Pending, Kind: s.Kind}
 		if s.Point > 0 && s.Point <= s.At {
 			age := s.At - s.Point
 			row.Age = &age

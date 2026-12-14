@@ -11,7 +11,7 @@ import (
 func trendFixture(now time.Time) rdyInput {
 	last := now.Add(-50 * time.Second)
 	count := int64(840)
-	p := vsPair{Letter: "C", Dest: "X", State: "done", LastPass: last, LastOK: last, PassBytes: &count, Bytes: 18000, Journal: vsCursor{ID: "original", Next: 100}, WatchStatus: &vsWatchStatus{Mode: "pending", Pending: 3, PendingBytes: 900, BytesKnown: true, CheckedAt: now}}
+	p := vsPair{Letter: "C", Dest: "X", FileSystem: "NTFS", State: "done", LastPass: last, LastOK: last, PassBytes: &count, Bytes: 18000, Journal: vsCursor{ID: "original", Next: 100}, WatchStatus: &vsWatchStatus{Mode: "pending", Pending: 3, PendingBytes: 900, BytesKnown: true, CheckedAt: now}}
 	return rdyInput{Now: now, Checked: now, Reachable: true, Agent: "A", View: replJobView{Spec: replJobSpec{ID: "J", RPOMinutes: 1, FilesOnly: true}, Status: replJobStatus{State: replStateIdle, RecoveryPoint: now}},
 		Plan: &vsPlan{Agent: "A", Job: "J", Pairs: []vsPair{p}}}
 }
@@ -96,6 +96,11 @@ func TestMigrationTrendHybridOldestPointAndUnknowns(t *testing.T) {
 	}
 	in.Plan.Pairs[0].LastOK = time.Time{}
 	s, _ = trendObservation(in)
+	if s.Point != in.View.Status.RecoveryPoint.Unix() || !s.Estimated {
+		t.Fatal("legacy completed pass was not labeled as an estimate")
+	}
+	in.Plan.Pairs[0].LastPass = time.Time{}
+	s, _ = trendObservation(in)
 	if s.Point != 0 || s.Pending != nil {
 		t.Fatal("missing drive evidence became a pass")
 	}
@@ -152,7 +157,7 @@ func TestMigrationTrendCancelledAndPartialDoNotAdvance(t *testing.T) {
 	p.disks["1"] = vmTestDiskBytes(36 << 20)
 	cancelled, stop := context.WithCancel(context.Background())
 	stop()
-	if a.runRound(cancelled, job, job.spec, false, false) || !job.status.RecoveryPoint.Equal(first) {
+	if a.runRound(cancelled, job, job.spec, false, false, false) || !job.status.RecoveryPoint.Equal(first) {
 		t.Fatal("cancelled pass changed the point")
 	}
 	if job.status.Disks[0].Transfer != nil {
@@ -200,5 +205,42 @@ func TestMigrationTrendRTORequiresMovedOwnerWorkflows(t *testing.T) {
 	r.Phases = nil
 	if check() != nil {
 		t.Fatal("cutover start alone proved the interruption time")
+	}
+}
+
+func TestMigrationTrendMatchesPairedRecoveryAndDriveReceipt(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	in := trendFixture(now)
+	p := &in.Plan.Pairs[0]
+	p.PassCount = 2
+	start := now.Add(-23 * time.Minute)
+	p.Receipt = vsNewPassReceipt(vsPassScope(in.Plan, *p), *p, start, p.LastOK, false, p.Journal)
+	row := replAgentRow{ID: in.Agent, Live: replAgentLive{Reachable: true, Checked: now}}
+	rec := recoveryForJob(row, in.View, in.Plan, now)
+	in.View.Recovery = &rec
+	sample, _ := trendObservation(in)
+	if sample.Estimated || sample.Point != start.Unix() || sample.At-sample.Point != rec.AgeSeconds {
+		t.Fatal("chart used the end of a long copy", sample, rec)
+	}
+	p.Dest = "another"
+	rec = recoveryForJob(row, in.View, in.Plan, now)
+	sample, _ = trendObservation(in)
+	if sample.Point != 0 || sample.Pending != nil {
+		t.Fatal("remapped drive reused stale point", sample)
+	}
+	in.View.Spec.FilesOnly = false
+	in.View.Status.RecoveryPoint = now.Add(-time.Minute)
+	in.Plan = nil
+	rec = replRecovery{Files: true, AgeSeconds: -1}
+	sample, _ = trendObservation(in)
+	if sample.Point != 0 || sample.State != "unconfirmed" {
+		t.Fatal("missing mixed job plan appeared healthy", sample)
+	}
+	for _, ev := range []replRecovery{{AgeSeconds: 60, CopyAt: in.View.Status.RecoveryPoint, Stale: true}, {AgeSeconds: 60, CopyAt: in.View.Status.RecoveryPoint, ClockError: true}} {
+		in.View.Recovery = &ev
+		sample, _ = trendObservation(in)
+		if sample.Point != 0 {
+			t.Fatal("used an unconfirmed paired reading")
+		}
 	}
 }

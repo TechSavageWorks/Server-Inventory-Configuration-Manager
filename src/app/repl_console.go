@@ -50,6 +50,8 @@ type replAgentLive struct {
 	LastStop     string        `json:"lastStop,omitempty"`
 	LastStopAt   time.Time     `json:"lastStopAt,omitempty"`
 	Checked      time.Time     `json:"checked"`
+	Observed     time.Time     `json:"observed,omitempty"` // last successful job report, not the last attempt
+	AgentTime    time.Time     `json:"agentTime,omitempty"`
 	Version      string        `json:"version,omitempty"`
 	Computer     string        `json:"computer,omitempty"`
 	Platform     string        `json:"platform,omitempty"`
@@ -458,6 +460,10 @@ func (c *replConsole) SetSSH(id string, port int, hostKey string) error {
 // key in agents.json without synchronously polling Hello (used when an Admin
 // Console pushes a Source Agent's link to a Target Service over pinned TLS).
 func (c *replConsole) UpsertLink(id, name, address, thumbprint, key string) error {
+	return c.saveSourceLink(id, name, address, thumbprint, key, false)
+}
+
+func (c *replConsole) saveSourceLink(id, name, address, thumbprint, key string, addOnly bool) error {
 	addr, err := replAgentAddress(address)
 	if err != nil {
 		return err
@@ -497,6 +503,12 @@ func (c *replConsole) UpsertLink(id, name, address, thumbprint, key string) erro
 	defer c.mu.Unlock()
 	for i, existing := range c.agents {
 		if (id != "" && existing.ID == id) || existing.Thumbprint == pinned || strings.EqualFold(existing.Address, addr) {
+			if addOnly {
+				if existing.Thumbprint == pinned {
+					return nil
+				}
+				return errors.New("another source is already paired under this address or ID")
+			}
 			oldID := existing.ID
 			if id == "" {
 				record.ID = oldID
@@ -518,7 +530,11 @@ func (c *replConsole) UpsertLink(id, name, address, thumbprint, key string) erro
 		}
 	}
 	c.agents = append(c.agents, record)
-	return c.saveLocked()
+	if err := c.saveLocked(); err != nil {
+		c.agents = c.agents[:len(c.agents)-1]
+		return err
+	}
+	return nil
 }
 
 func (c *replConsole) Record(id string) (replAgentRecord, bool) {
@@ -607,6 +623,8 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 				live.Reachable, live.Version, live.Computer, live.Platform, live.DirectUpdate = true, hello.Version, hello.Computer, hello.Platform, hello.DirectUpdate
 				live.LastStop, live.LastStopAt = hello.LastStop, hello.LastStopAt
 				live.Jobs, live.Alerts = jobs.Jobs, jobs.Alerts
+				live.Observed, live.AgentTime = time.Now().UTC(), jobs.Time
+				live.Checked = live.Observed
 			}
 		}
 		cancel()
@@ -617,6 +635,10 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 		c.mu.Lock()
 		if previous := c.live[id]; previous != nil {
 			// Keep the last known jobs so the page still shows them.
+			live.Observed, live.AgentTime = previous.Observed, previous.AgentTime
+			if live.Observed.IsZero() && previous.Reachable {
+				live.Observed = previous.Checked
+			}
 			live.Jobs, live.Alerts, live.Version, live.Computer, live.Platform, live.DirectUpdate = previous.Jobs, previous.Alerts, previous.Version, previous.Computer, previous.Platform, previous.DirectUpdate
 			if live.LastContact.IsZero() {
 				live.LastContact, live.Capabilities = previous.LastContact, previous.Capabilities
@@ -673,6 +695,8 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 		jobs := make([]replJobView, len(row.Live.Jobs))
 		copy(jobs, row.Live.Jobs)
 		for i := range jobs {
+			jobs[i].Recovery = nil
+			jobs[i].RPOSecond = recoveryAge(time.Now(), replDiskCopyAt(jobs[i]))
 			if seen := c.seen[record.ID+"|"+jobs[i].Spec.ID]; seen != nil && jobs[i].Status.CutoverAt.IsZero() && !seen.CutoverAt.IsZero() {
 				jobs[i].FailedOverAt = seen.CutoverAt
 			}
@@ -694,7 +718,7 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 				summary.Paused++
 			case job.Status.State == replStateError:
 				summary.Failing++
-			case job.Status.RecoveryPoint.IsZero() || job.RPOSecond > int64(job.Spec.RPOMinutes)*60:
+			case job.RPOSecond < 0 || job.RPOSecond > int64(job.Spec.RPOMinutes)*60:
 				summary.Behind++
 			default:
 				summary.Healthy++

@@ -24,30 +24,10 @@ func (a *application) readiness() *rdyStore {
 	return rdyStoreAll
 }
 
-// Lightweight copy inputs for the console poll. No additional network
-// requests, verification store loads or readiness decisions are needed.
-func (a *application) rdyCopyFor(agent string, view replJobView, reachable bool, checked, now time.Time) rdyInput {
-	in := rdyInput{Agent: agent, View: view, Reachable: reachable, Checked: checked, Now: now}
-	if plan := a.vsPlanCopy(); volSyncPlanMatchesJob(plan, agent, view.Spec.ID) {
-		in.Plan = plan
-	}
-	if targets := a.replTargets(); targets != nil {
-		rc := view.Spec.Receiver
-		if row, found := targets.FindByReceiver(rc.Address, rc.Thumbprint); found {
-			// A live job can use the block path for Windows and file passes
-			// for data. Do not attach an unrelated file plan to a disk-only job.
-			if view.Spec.FilesOnly || row.Live.Info != nil && row.Live.Info.VolSyncPlan != nil && row.Live.Info.VolSyncPlan.Agent == agent && row.Live.Info.VolSyncPlan.Job == view.Spec.ID {
-				in.useTarget(row)
-			}
-		}
-	}
-	return in
-}
-
 // rdyInputFor gathers what this console knows of one job. It reads only
 // saved records and never mutates the live target plan.
 func (a *application) rdyInputFor(agent string, view replJobView, reachable bool, checked, now time.Time) rdyInput {
-	in := a.rdyCopyFor(agent, view, reachable, checked, now)
+	in := a.recoveryInput(agent, view, reachable, checked, now)
 	if entry := a.jobDNS().Get(agent, view.Spec.ID); entry != nil {
 		if entry.Settings.Enabled {
 			settings := entry.Settings
@@ -210,6 +190,7 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 	}
 	if input.Action == "trends" {
 		rows, _ := console.Rows()
+		a.decorateRecovery(rows, nil, time.Now().UTC())
 		for _, row := range rows {
 			if row.ID != input.Agent {
 				continue
@@ -291,10 +272,11 @@ func (a *application) trendPoll(console *replConsole, previous map[string]trendS
 	current := map[string]trendSample{}
 	rows, _ := console.Rows()
 	now := time.Now().UTC()
+	a.decorateRecovery(rows, nil, now)
 	for _, r := range rows {
 		for _, j := range r.Live.Jobs {
 			key := r.ID + "|" + j.Spec.ID
-			in := a.rdyCopyFor(r.ID, j, r.Live.Reachable, r.Live.Checked, now)
+			in := a.recoveryInput(r.ID, j, r.Live.Reachable, r.Live.Checked, now)
 			sample, files := trendObservation(in)
 			last := previous[key]
 			if !trendDue(last, sample) {

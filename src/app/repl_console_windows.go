@@ -68,7 +68,9 @@ type replRuntime struct {
 	// update is what automatic agent updates did this run.
 	update replAgentUpdateState
 	// monitor is failover monitoring of the jobs (repl_monitor.go).
-	monitor *rmStore
+	monitor     *rmStore
+	service     *rmWindowsService
+	localTarget replTargetRow
 	// targets holds paired target services (repl_targets_windows.go).
 	targets        *replTargetConsole
 	targetsLoadErr string
@@ -151,6 +153,7 @@ func (a *application) replPoll() {
 			targets.Refresh(tCtx)
 			tCancel()
 		}
+		a.refreshLocalTarget(context.Background())
 		a.replKeepLocalReceiver(console)
 		a.replAutoUpdateAgents(console)
 		a.rmTick(console)
@@ -593,7 +596,9 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	if remembered := replRememberedPushAccountsForRows(a.vcRememberStore(), rows, os.Getenv("COMPUTERNAME"), appVersion); len(remembered) > 0 {
 		state["rememberedAccounts"] = remembered
 	}
-	state["agents"], state["summary"], state["now"] = rows, summary, time.Now().UTC()
+	now := time.Now().UTC()
+	a.decorateRecovery(rows, &summary, now)
+	state["agents"], state["summary"], state["now"] = rows, summary, now
 	state["consoleVersion"] = appVersion
 	state["monitors"] = a.rmViews(rows)
 	state["readiness"] = a.rdyForRows(rows)
@@ -637,7 +642,9 @@ func (a *application) handleReplRunbook(response http.ResponseWriter, request *h
 	if local != nil {
 		plans = append(plans, local)
 	}
-	htmlPath, docxPath, err := writeReplRunbookWithVSS(folder, rows, a.vssProfiles().AllByServer(), time.Now(), appVersion, plans...)
+	now := time.Now()
+	a.decorateRecovery(rows, nil, now)
+	htmlPath, docxPath, err := writeReplRunbookWithVSS(folder, rows, a.vssProfiles().AllByServer(), now, appVersion, plans...)
 	if err != nil {
 		a.replFail(response, http.StatusBadRequest, "The runbook could not be written: "+err.Error()+".")
 		return
@@ -1499,7 +1506,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
-	case "pause", "resume", "sync", "rescan", "clear", "cancel-cutover":
+	case "pause", "resume", "sync", "rescan", "verify-copy", "clear", "cancel-cutover":
 		if err := a.replCopyAction(ctx, client, input.Agent, input.ID, input.Action); err != nil {
 			a.replFail(response, http.StatusConflict, err.Error())
 			return

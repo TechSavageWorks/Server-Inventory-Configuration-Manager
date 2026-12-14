@@ -355,6 +355,16 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, view)
+	case "monitor-owner":
+		var change rmOwnerChange
+		if !decode(&change) {
+			return
+		}
+		if err := s.agent.setMonitorOwner(change); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, change.Owner)
 	case "native-pause":
 		var body nativeTransition
 		if !decode(&body) {
@@ -713,6 +723,17 @@ func (c *replAgentClient) SaveJob(ctx context.Context, spec replJobSpec) (replJo
 	return view, err
 }
 
+func (c *replAgentClient) changeMonitorOwner(ctx context.Context, change rmOwnerChange) error {
+	var ack rmOwner
+	if err := c.call(ctx, http.MethodPost, "monitor-owner", nil, change, &ack); err != nil {
+		return err
+	}
+	if ack != change.Owner {
+		return errors.New("the agent did not confirm this monitor change")
+	}
+	return nil
+}
+
 func (c *replAgentClient) Action(ctx context.Context, id, action string) error {
 	return c.call(ctx, http.MethodPost, "action", nil, map[string]string{"id": id, "action": action}, nil)
 }
@@ -827,6 +848,7 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 		return err
 	}
 	agent.notify = notify
+	agent.sourcePin = vmNormalizeThumbprint(thumbprint)
 	if reason, _ := replCheckPreviousStop(dir); reason != "" {
 		log("The previous run of the agent did not stop cleanly. " + reason)
 		agent.noteUncleanStop(reason)
