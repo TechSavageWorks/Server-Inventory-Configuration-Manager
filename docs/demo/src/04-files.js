@@ -22,6 +22,9 @@ function inject(j,step){
  return true;
 }
 function short(name){return String(name||'ADMIN01').split('.')[0];}
+function confirmed(value,expected){
+ return !!expected&&String(value||'').trim().toLowerCase()===expected.toLowerCase();
+}
 function plan(j,down){
  var from=short(j.source),to=short(j.target),opt=j.failover||{},steps=[];
  var shares=j.items.map(function(i){return i.destName;}).filter(Boolean);
@@ -90,12 +93,13 @@ on('/api/filejobs',function(q){
    return bad('Finish a first copy of every selected folder before failing over.');
   }
   var preview=plan(j,!!d.sourceDown);
-  previews.set(j.id,{job:JSON.stringify(j),preview:preview});
+  previews.set(j.id,{job:JSON.stringify(j),preview:preview,at:now()});
   return ok({preview:preview,jobs:all()});
  }
  if(d.action==='failover'){
   var review=previews.get(j.id);
-  if(!review||review.job!==JSON.stringify(j)||d.hash!==review.preview.hash||d.confirm!==review.preview.confirm){
+  if(!review||now()-review.at>30*60000||review.job!==JSON.stringify(j)||d.hash!==review.preview.hash||
+     !confirmed(d.confirm,review.preview.confirm)){
    return bad('Preview the steps again and confirm the old server name.');
   }
   previews.delete(j.id);
@@ -103,7 +107,7 @@ on('/api/filejobs',function(q){
   return ok({jobs:all()});
  }
  if(d.action==='undo'){
-  if(!j.undo||d.confirm!==short(j.source))return bad('Review this job and confirm the old server name.');
+  if(!j.undo||!confirmed(d.confirm,short(j.source)))return bad('Review this job and confirm the old server name.');
   previews.delete(j.id);undoPlan(j);
   return ok({jobs:all()});
  }

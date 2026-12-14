@@ -377,8 +377,32 @@ function mount(){
       var input=append(label,'input','');input.readOnly=true;input.value=u.href;input.focus();input.select();
     }
   });
+  // Use only the selected tool or method as a hint on first open. Never
+  // import a console job, server name or form values into a rehearsal.
+  function startingMode(){
+    var id=q.get('mode');
+    if(model.find(id))return id;
+    var exampleMode={'folder-failover':'folders','test-copy':'test-hyperv',permanent:'windows-permanent',
+      'windows-cutover':q.get('rehearse')==='1'?'service-recovery':'windows-files',
+      native:'native-storage','native-replication':'native-storage',rehearsal:'service-recovery'};
+    if(Object.hasOwn(exampleMode,q.get('example')))return exampleMode[q.get('example')];
+    if(!document.querySelector('#tabButtonMigration[aria-selected="true"]'))return;
+    var active=document.querySelector('#migrationNav [data-tool][aria-pressed="true"]');
+    if(!active)return;
+    var tool=active.dataset.tool;
+    if(tool==='wizard'){
+      var method=document.querySelector('#migrationHost [data-nw-method][aria-pressed="true"]');
+      if(!method)return;
+      var pick=modes.find(function(m){return m.method===method.dataset.nwMethod&&m.family!=='test';});
+      return pick&&pick.id;
+    }
+    if(tool==='shares')return document.querySelector('#tabFiles.active')?'folders':'shares';
+    if(tool==='restore')return document.querySelector('#restoreFromLive:checked')?'roles':'restore';
+    return {movevms:'vmware',servers:'waves',plan:'rolling',diskcopy:'manual',failover:'test-hyperv',
+      dcmove:'dc',sqlmove:'sql-log',convert:'convert',rollback:'one-click'}[tool];
+  }
   function show(){
-    if(!run)choose(q.get('mode'),q.get('scenario'));
+    if(!run)choose(startingMode(),q.get('scenario'));
     if(!dialog.open)dialog.showModal();
     draw();links[run.mode.id].scrollIntoView({block:'nearest'});
     el('run').focus({preventScroll:true});

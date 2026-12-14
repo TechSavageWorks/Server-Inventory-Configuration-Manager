@@ -18,6 +18,15 @@ function exerciseModel(){
   assert(methods.length>=13);
   for(const id of methods)assert(P.modes.some(m=>m.method===id),'No exercise for '+id);
   assert.equal(new Set(P.modes.map(m=>m.id)).size,P.modes.length);
+  // The UI deliberately falls back to the first exercise for an unknown
+  // bookmark. A typo in a published tutorial must instead fail the test.
+  for(const [,query] of read('../USER_GUIDE.md').matchAll(/\/demo\/\?([^\s)"]+)/g)){
+    const q=new URLSearchParams(query.replaceAll('&amp;','&'));
+    if(!['cutover','native-replication'].includes(q.get('example'))||!q.has('mode'))continue;
+    const m=P.find(q.get('mode'));
+    assert(m,'Unknown mode in '+query);
+    if(q.has('scenario'))assert(P.scenarios(m).some(s=>s.id===q.get('scenario')),'Unknown scenario in '+query);
+  }
   let combinations=0,failures=0,backs=0,early=0;
   for(const m of P.modes){
     const options=P.scenarios(m);
@@ -439,8 +448,22 @@ async function exerciseBrowser(){
     assert.equal(j.stepsKind,'undo');
     assert(!j.steps.some(s=>s.id==='shutdown'||s.id==='final'));
     const preview=async down=>(await api('/api/filejobs',{action:'failoverPreview',id:j.id,sourceDown:down})).preview;
-    const old=await preview(false);await preview(true);
+    const old=await preview(false),expired=await preview(true);
     assert((await api('/api/filejobs',{action:'failover',id:j.id,hash:old.hash,confirm:old.confirm})).status>=400);
+    const send=(p,name)=>api('/api/filejobs',{action:'failover',id:j.id,hash:p.hash,confirm:name});
+    // Advance just the demo page. A global browser clock would also inject
+    // its scripts into the intentionally script-free report frames.
+    await page.evaluate(()=>{window._realNow=Date.now;Date.now=()=>window._realNow()+31*60000;});
+    try{
+      assert((await send(expired,expired.confirm)).status>=400,'expire the preview after 30 minutes');
+    }finally{
+      await page.evaluate(()=>{Date.now=window._realNow;delete window._realNow;});
+    }
+    const fresh=await preview(true),name='  '+fresh.confirm.toLowerCase()+' ';
+    assert((await send(fresh,'WRONG')).status>=400);
+    assert((await send(fresh,name)).ok,'accept the confirmed source name independent of case');
+    assert((await send(fresh,name)).status>=400,'one use per preview');
+    assert((await api('/api/filejobs',{action:'undo',id:j.id,confirm:name})).ok);
   }
   async function folderProblem({page,el,click,api},problem){
     const jobs='/api/filejobs';
@@ -662,6 +685,19 @@ async function exerciseBrowser(){
     }
   }
   const tasks=[
+    ['from-sql',async({click,el})=>{
+      await click('#tabButtonMigration');
+      if(!await el('#migrationNav [data-tool="sqlmove"]').isVisible())await click('#migMoreTools summary');
+      await click('#migrationNav [data-tool="sqlmove"]');
+      await click('#practiceNav');
+      const mode=()=>el('#practiceRoom[open]').getAttribute('data-mode');
+      assert.equal(await mode(),'sql-log');
+      await click('#ps-step');await click('#ps-close');
+      await click('#migrationNav [data-tool="shares"]');
+      await click('#practiceOpen');
+      assert.equal(await mode(),'sql-log','Changing tools must not discard a run.');
+      assert.equal(await el('#practiceRoom').getAttribute('data-state'),'active');
+    }],
     ['cutover&mode=windows-files&scenario=final',simulator],['folder-failover',folders],['test-copy',testVM],
     ['folder-failover&scenario=network',ctx=>folderProblem(ctx,'network')],
     ['folder-failover&scenario=rollback',ctx=>folderProblem(ctx,'rollback')],
@@ -690,10 +726,12 @@ async function exerciseBrowser(){
     dc:['dcmove','Dc'],'sql-log':['sqlmove','Sql'],convert:['convert','Convert']
   };
   if(process.argv.includes('--all'))for(const [mode,[tool,pane,radio]] of Object.entries(tools)){
-    tasks.push(['tool&mode='+mode,async({el})=>{
+    tasks.push(['tool&mode='+mode,async({el,click})=>{
       await el('#tab'+pane+'.active').waitFor();
       assert.equal(await el('#migrationNav [aria-pressed=true]').getAttribute('data-tool'),tool);
       if(radio)assert(await el('#'+radio).isChecked());
+      await click('#practiceOpen');
+      assert.equal(await el('#practiceRoom[open]').getAttribute('data-mode'),mode);
     }]);
   }
   try{
