@@ -1,3 +1,26 @@
+## SIMM 3.6.0-test.1 email verification
+
+GitHub published [v3.6.0-test.1](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.0-test.1) from [24226cd70c963ed65a2a0b6d234d53bd58bd9235](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/24226cd70c963ed65a2a0b6d234d53bd58bd9235) as a Test prerelease on December 14, 2026 at 04:06:25 UTC. [#1003](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1003) prepared the app on the 3.5.97 base. [#1007](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1007) changed only `release/VERSION`. Stable remained on 3.5.98 during publication.
+
+| Download | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [Server-Inventory-Configuration-Manager.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.6.0-test.1/Server-Inventory-Configuration-Manager.exe) | 47,585,584 | `ff6b836f7b048e8ade3187e586804f5a2dec6c9a40fb30773114fd988b86059e` |
+| [Extend-Windows-Drive.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.6.0-test.1/Extend-Windows-Drive.exe) | 47,585,584 | `ff6b836f7b048e8ade3187e586804f5a2dec6c9a40fb30773114fd988b86059e` |
+| [Disk-Size-Calculator.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.6.0-test.1/Disk-Size-Calculator.exe) | 2,133,768 | `15bdfb116fa54afdd4e9339ae673443b46a2a3a6685dc7164f3ee78832adfe1c` |
+| [simm-agent-linux-amd64](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.6.0-test.1/simm-agent-linux-amd64) | 15,196,160 | `8bed520334124905e1cda3548feda3ec8bd40ebdd1eec2e402e4e0e24c6380c8` |
+
+### Build and publication on December 14, 2026 (UTC)
+
+- All 25 [source jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49204101120) passed for [fe0f5d6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/fe0f5d6d6b2bc113ac76713ff849faf68f503400) between 03:15:51 and 03:52:44. The [merged source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49208400768), [marker check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49208458699) and [Test push](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49208969891) passed.
+- [Publish Release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49208969557) queued at 03:58:14 and the first runner started at 03:58:54. The build ran from 03:59:27 to 04:04:03. SIMM compiled from 04:01:27 to 04:02:11 and signing finished at 04:02:15. Native installation and a visible healthy start passed from 04:04:27 to 04:05:09. Browser preview passed by 04:05:08. The workflow skipped duplicate Go tests and the Stable-only published upgrade check.
+- The publish job ran from 04:05:43 to 04:08:06. Verification of the public feed and downloads passed from 04:06:26 to 04:08:02. All 18 assets were present. The eight public checksum files matched the corresponding GitHub digests.
+
+### Download and email checks
+
+- Downloaded the Windows app through the public manifest. Its version, identity, timestamped Authenticode signature, byte count and SHA-256 passed. The manifest, checksum file and GitHub digest agreed. The binary contained both configured public desktop sign-in IDs and the guided provider choices. SIMM's updater selected 3.6.0-test.1 on Test and 3.5.98 on Stable. Switching back selected Stable.
+- Exercised **Alerts → Add e-mail** in Edge with temporary Windows-protected settings. The loopback SMTP test negotiated STARTTLS and reached only the chosen recipient. Both addresses, the chosen rule and the protected login survived reload. Simulated Google, Microsoft work and Microsoft personal sign-ins tested delivery to one selected recipient and **Keep off**.
+- No real provider login, tenant approval, customer relay or mailbox was used. Live sender identity, consent and inbox delivery still need confirmation with each provider. The [testing steps](release-notes/3.6.0-test.1.md) cover the guided setup.
+
 ## SIMM 3.5.97 published verification
 
 [Windows 3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.97) shipped December 14, 2026 at 01:37:58 UTC from [761e7927](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/761e7927052b89481360ba2e98020e6dabfe4f1e). It includes the service rehearsal and rollback changes in [3.5.96](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.96). The published upgrade test passed all 46 checks for [3.5.96](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49183275789) and again for [3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49193042776), including restoring the previous executable and preserving settings after a failed start.
