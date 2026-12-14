@@ -6,7 +6,15 @@
 
 The combined Windows build passed 148 focused Go tests. Two loopback connections cover service restarts and lost provider replies. All 64 temporary VHDX cases matched after 128 interruptions and 16 destination replacements. Provider fixtures checked disk identity, topology, ownership reversal, interrupted cleanup, seeding and queue readings. Edge and Chromium checked the wizard, Tasks, live measurements, destination selection and rollback. Source, Go vet, release note, baseline and standalone replication checks passed. [Initial CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49186656129) caught a number formatting rule. The counters now use the shared formatters. The Windows modal test retries cleanup of its own temporary profile after Edge releases its files.
 
+The [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bb2ea283708115f7db43daa0e4afaeb53245a903) also passed a local console to PowerShell test with simulated providers. It checked large counters, setup refusals, identity changes and all three status responses. The Go race detector passed 26 recovery and provider tests in each of five shuffled runs. The release queue also includes [#992](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/992) at [afa20aa](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/afa20aae88126d9e608621869d833a4fb4bea158). Rechecked the current preview, checkbox and typed confirmations with the migration screens in Edge and Chromium.
+
 Next verify the combined source and release batch, then the Windows publication and updater before refreshing the guide and tour. No live provider, customer service, disk, database, cluster or migration was changed. A disposable Windows domain with the real roles is still needed to qualify provider behavior. Keep the continuous driver, lab and pull requests with their own thread.
+
+## Continuous folder replication | Next Windows release
+
+In the failover preview the checkbox used to reset before it could fill in the old server name. Listen for input on the confirmation field, where the shared helper sends the change. A fresh preview clears confirmation and a reply for another job or source state cannot enable failover. The server still checks the name and preview hash.
+
+The new default-checkbox check failed on 7c373fc. Both Replicate folders checks passed with Edge and Chrome after the fix. Edge also passed the four confirmation styles. Run `scripts/test_workspace.cjs` with `SIMM_CHECK=Replicate folders:`. All jobs were fictional. Include the change in the next verified Windows batch.
 
 ## Windows resume and progress | 3.5.97 | [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7682313121)
 

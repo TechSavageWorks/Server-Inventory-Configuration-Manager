@@ -15408,7 +15408,10 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   function ffFoSync(){var p=ff.fo&&ff.fo.preview,ok=!!p&&!vmArr(p.steps).some(function(s){return s.state==='failed';})&&cfmOk(byId('ffFoConfirm'),p.confirm,ff.fo.id);var go=byId('ffFoGo');go.disabled=!ok;offWhy(go,!p?'Preview the steps first.':'Confirm first.');}
   function ffFoPreview(){
     var fo=ff.fo;if(!fo){return;}var b=byId('ffFoPreview');b.disabled=true;byId('ffFoWhy').textContent='Reading both servers\u2026';
-    ffPost({action:'failoverPreview',id:fo.id,sourceDown:byId('ffFoDown').checked},function(err,data){b.disabled=false;
+    var down=byId('ffFoDown').checked;
+    fo.preview=null;cfmClear(byId('ffFoConfirm'));byId('ffFoConfirmBox').classList.add('hidden');ffFoSync();
+    ffPost({action:'failoverPreview',id:fo.id,sourceDown:down},function(err,data){b.disabled=false;
+      if(fo!==ff.fo||down!==byId('ffFoDown').checked){byId('ffFoWhy').textContent='Preview the steps again.';return;}
       if(err){byId('ffFoWhy').textContent='';var e=byId('ffFoError');e.textContent='';e.appendChild(msgLine(data||{error:err},{key:'fffo'}));e.classList.remove('hidden');return;}
       byId('ffFoError').classList.add('hidden');byId('ffFoWhy').textContent='Read '+fmtClock(new Date())+'.';
       var p=data.preview;fo.preview=p;var box=byId('ffFoPlan');box.textContent='';
@@ -15588,7 +15591,9 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     byId('ffFoClose').addEventListener('click',function(){actShow(byId('ffFoForm'),false);});byId('ffFoCancel').addEventListener('click',function(){actShow(byId('ffFoForm'),false);});
     byId('ffFoDown').addEventListener('change',function(){if(ff.fo){ff.fo.preview=null;}byId('ffFoPlan').textContent='';byId('ffFoConfirmBox').classList.add('hidden');ffFoSync();});
     byId('ffFoPreview').addEventListener('click',ffFoPreview);byId('ffFoGo').addEventListener('click',ffFoGo);
-    byId('ffFoForm').addEventListener('input',ffFoSync);byId('ffFoForm').addEventListener('change',function(e){if(e.target.id!=='ffFoDown'){ffFoSync();}});
+    // cfmBox writes the name on checkbox change, then fires input on the field.
+    // The checkbox's own earlier input still has the old name.
+    byId('ffFoConfirm').addEventListener('input',ffFoSync);
     function passClose(){byId('ffPassSrc').value='';byId('ffPassTgt').value='';actShow(byId('ffPassForm'),false);}
     byId('ffPassClose').addEventListener('click',passClose);byId('ffPassCancel').addEventListener('click',passClose);
     byId('ffPassGo').addEventListener('click',function(){var id=ff.pass;ffPost({action:'passwords',id:id,sourcePassword:byId('ffPassSrc').value,targetPassword:byId('ffPassTgt').value},function(err,data){if(err){var e=byId('ffPassError');e.textContent='';e.appendChild(msgLine(data||{error:err},{key:'ffpass'}));e.classList.remove('hidden');return;}passClose();});});
