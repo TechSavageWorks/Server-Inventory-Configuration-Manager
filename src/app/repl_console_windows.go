@@ -44,6 +44,13 @@ var (
 )
 
 type replRuntime struct {
+	// The console and a Target Service can use different data roots. A
+	// process-wide store would bind every profile to the first one read.
+	readinessOnce sync.Once
+	readiness     *rdyStore
+	dnsOnce       sync.Once
+	dns           *jdStore
+
 	console *replConsole
 	loadErr string
 	pushing bool

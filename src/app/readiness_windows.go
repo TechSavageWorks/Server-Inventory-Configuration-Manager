@@ -6,22 +6,16 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
-)
-
-var (
-	rdyStoreOnce sync.Once
-	rdyStoreAll  *rdyStore
 )
 
 // readiness keeps exceptions and approvals beside the other replication
 // records (AGENTS rule 260).
 func (a *application) readiness() *rdyStore {
-	rdyStoreOnce.Do(func() {
-		rdyStoreAll = &rdyStore{path: filepath.Join(a.update.appDataRoot, "Replication", "readiness.json")}
+	a.repl.readinessOnce.Do(func() {
+		a.repl.readiness = &rdyStore{path: filepath.Join(a.update.appDataRoot, "Replication", "readiness.json")}
 	})
-	return rdyStoreAll
+	return a.repl.readiness
 }
 
 // rdyInputFor gathers what this console knows of one job. It reads only
