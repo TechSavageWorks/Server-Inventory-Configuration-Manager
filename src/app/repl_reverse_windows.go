@@ -24,7 +24,8 @@ import (
 // rvRuntime holds the store and the media builds running now.
 type rvRuntime struct {
 	inventory sync.Mutex
-	operation sync.Mutex // Serialize return decisions, including their slow external calls.
+	operation sync.RWMutex // Serialize return decisions, including their slow external calls.
+	access    accessProvider
 	mu        sync.Mutex
 	store     *rvStore
 	building  map[string]bool
@@ -73,11 +74,21 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			logs[k] = append([]string(nil), v...)
 		}
 		a.reverse.mu.Unlock()
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "records": store.List(), "building": building, "logs": logs})
+		records, isolations := []rvView{}, []rvView{}
+		for _, v := range store.List() {
+			if v.Access.active() {
+				isolations = append(isolations, v)
+			}
+			if v.Access == nil || v.Return != nil {
+				records = append(records, v)
+			}
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "records": records, "isolation": isolations, "building": building, "logs": logs})
 		return
 	}
 	var input struct {
 		rvConfirmation
+		accessInput
 		Takeover *rvTakeover `json:"takeover"`
 		Guided   bool        `json:"guided"`
 		Action   string      `json:"action"` // plan, media, connect, finish, cancel
@@ -152,8 +163,13 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 	if console == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	if strings.HasPrefix(input.Action, "access-") {
+		out, err := a.rvManageAccess(ctx, store, console, input.Agent, input.Job, input.ID, input.Action, input.accessInput, input.rvConfirmation)
+		a.rvAccessReply(response, out, err)
+		return
+	}
 	switch input.Action {
 	case "hold", "resolve", "client", "reconcile", "freeze", "find-seed", "retry-review", "protect":
 		record, ok := store.Get(input.ID)
@@ -210,6 +226,17 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			return
 		}
 		open, hasOpen := store.Open(input.Agent, input.Job)
+		enrolled, managed := store.accessFor(input.Agent, input.Job)
+		if managed && !hasOpen {
+			if enrolled.State != rvStateAccess || enrolled.Job != input.Job || input.Action == "media" || !enrolled.accessReceipt(seen) || !enrolled.Access.at(accessReplacement) {
+				a.replFail(response, http.StatusConflict, "Check Client isolation. Verify the final cutover, test the replacement and open its ports before a guided takeover.")
+				return
+			}
+			if _, err := enrolled.accessServing(ctx, console, a.accessDriver(), accessReplacement, accessReplacement); err != nil {
+				a.replFail(response, http.StatusConflict, err.Error())
+				return
+			}
+		}
 		if !hasOpen {
 			for _, prev := range store.List() {
 				if prev.Agent == input.Agent && prev.Job == input.Job && prev.Return != nil && prev.State == rvStateDone {
@@ -256,7 +283,11 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			return
 		}
 		if !hasOpen {
-			record = rvRecord{ID: rvNewID(), Agent: input.Agent, Job: input.Job, CreatedAt: time.Now()}
+			if managed {
+				record = enrolled
+			} else {
+				record = rvRecord{ID: rvNewID(), Agent: input.Agent, Job: input.Job, CreatedAt: time.Now()}
+			}
 		}
 		record.Name, record.Server, record.Disks, record.State = view.Spec.Name, hello.Computer, disks, rvStateMedia
 		plan, guidedErr := rvPlanReturn(console, record, hello, view.Spec)
@@ -379,6 +410,9 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 				return
 			}
 			spec, err := record.rvGuidedSpec(*forward, link, offered)
+			if err == nil && record.Access != nil {
+				err = record.accessSeed(ctx, a.accessDriver(), client, link, spec)
+			}
 			if err != nil {
 				a.replFail(response, http.StatusConflict, err.Error())
 				return
@@ -410,7 +444,7 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "record": record.view(), "notes": notes})
 	case "finish", "cancel":
 		record, ok := store.Get(input.ID)
-		if !ok {
+		if !ok || record.State == rvStateAccess {
 			a.replFail(response, http.StatusBadRequest, "That reverse protection was not found.")
 			return
 		}
@@ -469,6 +503,29 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			}
 			if record.Return != nil {
 				restart, err := rvRestartCheck(ctx, record)
+				if err == nil && record.Access != nil {
+					verify := func() error {
+						if e := record.requireAccess(accessClosed); e != nil {
+							return e
+						}
+						p, e := record.Access.inspect(ctx, a.accessDriver(), record.ID)
+						if e != nil {
+							return e
+						}
+						if !p.permits(accessOriginal) {
+							return errAccessPower
+						}
+						return nil
+					}
+					err = verify()
+					start := restart
+					restart = func() error {
+						if e := verify(); e != nil {
+							return e
+						}
+						return start()
+					}
+				}
 				if err == nil {
 					err = store.rvSwitch(&record, input.rvConfirmation, console.Seen(record.Agent, record.ReverseJob), time.Now().UTC(), restart)
 				}

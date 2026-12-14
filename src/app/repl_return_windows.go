@@ -32,7 +32,7 @@ func rvPlanReturn(c *replConsole, r rvRecord, h replAgentHello, spec replJobSpec
 
 func (r rvRecord) rvCanCutover(agent string, v replJobView, action string) bool {
 	f := r.Return
-	return action == "cutover" && agent == r.Agent && f != nil && r.State == rvStateProtecting && f.Step == rvCopying &&
+	return action == "cutover" && agent == r.Agent && f != nil && r.State == rvStateProtecting && f.Step == rvCopying && r.requireAccess(accessClosed) == nil &&
 		f.Hold == "" && !f.FrozenAt.IsZero() && v.Spec.ID == r.ReverseJob && rvMatchesJob(r, v.Spec) && rvRevision(v.Spec) == f.ReverseRevision
 }
 
@@ -57,6 +57,11 @@ func (a *application) rvReviewedCutover(ctx context.Context, client replAgentAPI
 	h, err := client.Hello(ctx)
 	if err != nil || !rvAgentMatches(h, r.Server) {
 		return errors.New("verify the replacement’s identity and agent version before cutover")
+	}
+	if r.Access != nil {
+		if _, err := r.accessCopy(ctx, a.accessDriver(), client, v.Spec, accessReplacement); err != nil {
+			return err
+		}
 	}
 	return c.returnCutover(ctx, v.Spec.ID, rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt})
 }
@@ -88,12 +93,34 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 		}
 		return nil
 	case "freeze":
-		_, job, err := rvActiveCopy(ctx, c, *r)
+		client, job, err := rvActiveCopy(ctx, c, *r)
 		if err != nil || job.Status.State != replStateIdle || !job.Status.Consistent || job.Status.Failures != 0 || job.Status.RecoveryPoint.IsZero() {
 			return errors.New("wait for this reverse job to finish a consistent copy and confirm the replacement before recording a freeze")
 		}
+		if r.Access != nil {
+			if !r.rvFreezeConfirmed(q) || !r.Access.at(accessReplacement) && !r.Access.at(accessClosed) {
+				return errors.New("confirm the current replacement, stop application writes and check Client isolation")
+			}
+			driver := a.accessDriver()
+			p, err := r.accessCopy(ctx, driver, client, job.Spec, accessReplacement)
+			if err != nil {
+				return err
+			}
+			if err = store.accessChange(ctx, driver, r, p, accessClosed, q.Reference); err != nil {
+				return err
+			}
+		}
 		return store.rvRecordDecision(r, action, q, time.Now().UTC())
 	case "resolve", "reconcile", "client":
+		if r.Access != nil && action != "resolve" {
+			state := accessTestOriginal
+			if action == "reconcile" {
+				state = accessClosed
+			}
+			if _, err := r.accessServing(ctx, c, a.accessDriver(), accessOriginal, state); err != nil {
+				return err
+			}
+		}
 		return store.rvRecordDecision(r, action, q, now)
 	case "find-seed", "retry-review", "protect":
 		link, ok := c.Record(r.Agent)
@@ -128,6 +155,14 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 			}
 			if !q.Sole || !strings.EqualFold(strings.TrimSpace(q.Confirm), host) {
 				return errors.New("confirm the original alone still owns client writes")
+			}
+			if r.Access != nil {
+				if err := r.requireAccess(accessOriginal); err != nil {
+					return err
+				}
+				if _, err := r.accessCopy(ctx, a.accessDriver(), client, v.Spec, accessOriginal); err != nil {
+					return err
+				}
 			}
 			if err := r.rvReprotected(v, h.Computer, time.Now().UTC()); err != nil {
 				return err

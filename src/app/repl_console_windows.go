@@ -1246,9 +1246,28 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		a.replFail(response, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	defer console.RefreshOne(context.Background(), input.Agent)
+	// Serialize plan changes with enrollment. The guided reverse cutover
+	// takes this lock again itself when it re-reads the approved record.
+	if input.Action == "save" || input.Action == "delete" || input.Action == "finish-by-hand" || input.Action == "schedule" {
+		id := input.ID
+		if input.Action == "save" && input.Spec != nil {
+			id = input.Spec.ID
+		}
+		if id != "" {
+			if !a.reverse.operation.TryLock() {
+				a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
+				return
+			}
+			defer a.reverse.operation.Unlock()
+			if _, ok := a.rvStoreGet().accessFor(input.Agent, id); ok && !(input.Action == "schedule" && input.At == nil) {
+				a.replFail(response, http.StatusConflict, "This job is bound to a client isolation plan. Use Cut over now or review Client isolation.")
+				return
+			}
+		}
+	}
 	switch input.Action {
 	case "save":
 		if input.Spec == nil {
@@ -1386,6 +1405,19 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		if input.Action == "cutover" {
 			if matchedJob.Spec.ReturnID != "" {
 				if err := a.rvReviewedCutover(ctx, client, input.Agent, matchedJob); err != nil {
+					a.replFail(response, http.StatusConflict, err.Error())
+					return
+				}
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+				return
+			}
+			if !a.reverse.operation.TryLock() {
+				a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
+				return
+			}
+			defer a.reverse.operation.Unlock()
+			if r, ok := a.rvStoreGet().accessFor(input.Agent, input.ID); ok {
+				if err := a.accessForward(ctx, console, client, r, matchedJob); err != nil {
 					a.replFail(response, http.StatusConflict, err.Error())
 					return
 				}

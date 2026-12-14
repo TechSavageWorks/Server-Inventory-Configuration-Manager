@@ -123,6 +123,9 @@ func (s *rvStore) rvRetryReview(r *rvRecord, q rvConfirmation, jobs []replJobVie
 // All existing cutover and shutdown checks have to pass first. Once a
 // restart might have been sent there is no transition back to issuing it.
 func (s *rvStore) rvSwitch(r *rvRecord, q rvConfirmation, seen replSeenJob, now time.Time, restart func() error) error {
+	if err := r.requireAccess(accessClosed); err != nil {
+		return err
+	}
 	b, err := r.rvReverseProof(seen, now)
 	if err != nil {
 		return err
@@ -144,6 +147,11 @@ func (s *rvStore) rvSwitch(r *rvRecord, q rvConfirmation, seen replSeenJob, now 
 	return s.Put(*r)
 }
 
+func (r rvRecord) rvFreezeConfirmed(q rvConfirmation) bool {
+	f := r.Return
+	return f != nil && f.Step == rvCopying && q.Sole && q.Services && trialText(q.Reference) && strings.EqualFold(strings.TrimSpace(q.Confirm), r.Server) && f.Hold == "" && f.FrozenAt.IsZero()
+}
+
 func (s *rvStore) rvRecordDecision(r *rvRecord, action string, q rvConfirmation, now time.Time) error {
 	if err := r.rvCurrent(q); err != nil {
 		return err
@@ -154,7 +162,7 @@ func (s *rvStore) rvRecordDecision(r *rvRecord, action string, q rvConfirmation,
 	}
 	switch action {
 	case "freeze":
-		if f.Step != rvCopying || !q.Sole || !q.Services || !strings.EqualFold(strings.TrimSpace(q.Confirm), r.Server) || f.Hold != "" || !f.FrozenAt.IsZero() {
+		if !r.rvFreezeConfirmed(q) || r.requireAccess(accessClosed) != nil {
 			return errors.New("verify only the replacement was serving clients and drain its writers before the final copy")
 		}
 		f.FrozenAt = now.UTC()
@@ -176,12 +184,18 @@ func (s *rvStore) rvRecordDecision(r *rvRecord, action string, q rvConfirmation,
 		f.Hold = q.Reference
 		f.advance(f.Step, "unconfirmed", q.Reference, now)
 	case "reconcile":
+		if err := r.requireAccess(accessClosed); err != nil {
+			return err
+		}
 		// A manual recovery after an uncertain reply never sends a command.
 		if f.Step != rvStarting || !q.Sole || !q.Services || !strings.EqualFold(strings.TrimSpace(q.Confirm), f.Boundary.Host) {
 			return errors.New("verify the original is running from its own disks and the replacement is isolated")
 		}
 		f.advance(rvClient, "original", q.Reference, now)
 	case "client":
+		if err := r.requireAccess(accessTestOriginal); err != nil {
+			return err
+		}
 		if f.Step != rvClient || !q.Sole || !q.Services || !strings.EqualFold(strings.TrimSpace(q.Confirm), f.Boundary.Host) ||
 			f.Final == nil || f.Final.LastCommit != "" && nativeHash(q.Read) != f.Final.LastCommit ||
 			!trialTag.MatchString(q.Read) || q.Expected != q.Read || !trialTag.MatchString(q.Write) || q.Read == q.Write || q.Write != q.ReadBack {
