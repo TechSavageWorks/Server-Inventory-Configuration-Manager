@@ -132,13 +132,21 @@ func capturePaused(t *testing.T, grouped bool) {
 func completePaused(t *testing.T, grouped bool, dir string, v *volume, q *cr.BufferedSource, want cr.Position, image []byte) {
 	t.Helper()
 	id := want.Stream
+	writes := Operations
+	if id.Volume == recoveredVolume {
+		writes = recoveredWrites
+	}
+	records := uint64(writes + writes/4)
+	if want.Cursor != records {
+		t.Fatal("unexpected paused fixture length")
+	}
 	start := time.Now()
-	for i := 0; i < Operations; i++ {
+	for i := 0; i < writes; i++ {
 		fail(t, writeBlock(v.h, i))
 	}
 	elapsed := time.Since(start)
 	state := v.require(t, active)
-	if state.tail != Records || state.ack != 0 {
+	if state.tail != records || state.ack != 0 {
 		t.Fatalf("invalid capture window %s", state)
 	}
 	v.do(t, seal, 0)
@@ -150,12 +158,12 @@ func completePaused(t *testing.T, grouped bool, dir string, v *volume, q *cr.Buf
 	tip := id.Boundary()
 	queued := time.Now()
 	calls := 0
-	for tip.Cursor < Records {
+	for tip.Cursor < records {
 		first := v.do(t, peek, 0)
 		if grouped {
-			tip = captureGroup(t, v, q, tip, first, Records, sealed)
+			tip = captureGroup(t, v, q, tip, first, records, sealed)
 		} else {
-			tip = captureRecord(t, v, q, tip, first, Records, sealed)
+			tip = captureRecord(t, v, q, tip, first, records, sealed)
 		}
 		calls++
 	}
@@ -172,11 +180,11 @@ func completePaused(t *testing.T, grouped bool, dir string, v *volume, q *cr.Buf
 	}
 	fail(t, q.Close())
 	pausedPrefix(t, dir, tip)
-	if end := v.require(t, sealed); end.ack != Records || end.tail != Records {
+	if end := v.require(t, sealed); end.ack != records || end.tail != records {
 		t.Fatalf("incomplete final state %s", end)
 	}
 	v.do(t, reset, 0)
 	saveNew(t, filepath.Join(dir, "sealed.bin"), tip.Digest[:])
 	t.Logf("locked seed %x, %d writes, %d flushes, writer=%s durable=%s, paused head=%d chain=%x, volume SHA256=%x",
-		id.Seed.Digest, Operations, Records-Operations, elapsed, durable, tip.Cursor, tip.Digest, sha256.Sum256(final))
+		id.Seed.Digest, writes, records-uint64(writes), elapsed, durable, tip.Cursor, tip.Digest, sha256.Sum256(final))
 }

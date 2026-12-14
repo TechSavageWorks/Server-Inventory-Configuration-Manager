@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"os"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -109,9 +110,13 @@ func TestNTFSMapReset(t *testing.T) {
 			t.Fatal("missing current page or leaked prior page")
 		}
 		t.Logf("epoch %d, %d observed writes, page %d", v.key.epoch, writes, page)
+		if i != 0 {
+			v.reject(t, encode(prior, rearmDirty, writes), replyBytes)
+		}
 		prior, oldPage = v.key, page
 		v.do(t, reset, 0)
 		v.reject(t, encode(prior, readDirty, 0), replyBytes+chunkBytes)
+		v.reject(t, encode(prior, rearmDirty, writes), replyBytes)
 		unlockNTFS(t, v.h)
 		v.close()
 	}
@@ -149,6 +154,9 @@ func testInvalidMap(t *testing.T, remount bool) {
 		v.reject(t, req, replyBytes+chunkBytes)
 		t.Log("owner exit invalidated the previously readable map")
 	}
+	// Even an exact count just returned to the owner cannot start an
+	// epoch once an unsupported remount or handle close invalidated it.
+	v.reject(t, encode(sample.identity, rearmDirty, le.Uint64(sample.payload)), replyBytes)
 	gap := v.require(t, lost)
 	if gap.loss != 1 || gap.detail != sample.detail || gap.ack != sample.ack || gap.tail != sample.tail {
 		t.Fatalf("later event hid the original loss %s", gap)
@@ -158,4 +166,99 @@ func testInvalidMap(t *testing.T, remount bool) {
 	if !remount {
 		unlockNTFS(t, v.h)
 	}
+}
+
+// An atomic counter check does not keep a locked NTFS image current
+// through a remount. Prove the refusal, then take a new monitored seed
+// before allowing the independent file writer to run.
+func TestNTFSRearmRemount(t *testing.T) {
+	epoch := trial(t, "SIMM909-SRC")
+	mode := os.Getenv("SIMM_NTFS_MODE")
+	if mode != "cached" && mode != "mapped" && mode != "overwrite" {
+		t.Skip("requires the separate short writer")
+	}
+	expected := pattern(fileSize, 911)
+	copy(expected, epoch)
+	page := make([]byte, pageBytes)
+	le.PutUint64(page, depth+17)
+	copy(expected[16384:], page)
+	failed := lockedRearmRemount(t, epoch, expected)
+
+	v := openSource(t)
+	waitDisarmed(t, v)
+	v, b := monitoredFixture(t, v, "X:\\SIMM909-"+epoch+".bin", expected, arm)
+	if v.key.instance != failed.instance || v.key.epoch != failed.epoch+1 {
+		t.Fatal("wrong post-remount identity")
+	}
+	v.reject(t, encode(failed, ack, 1), replyBytes)
+	// All earlier windows were discarded. There is no delivery or
+	// journal here. Verify the fresh trace against a separate process.
+	checkNTFSWriter(t, epoch, mode, v, b, false, arm)
+}
+
+func lockedRearmRemount(t *testing.T, epoch string, expected []byte) identity {
+	t.Helper()
+	v, b := prepareNTFS(t, epoch)
+	forceFull(t, v, b, epoch)
+	lockNTFS(t, v.h)
+	first := v.do(t, readDirty, 0)
+	count := le.Uint64(first.payload)
+	if first.loss != 1 || count < depth+17 || !pageChanged(first.payload[8:], (b.at+16384)/pageBytes) {
+		t.Fatal("pressure did not produce the expected loss and writes")
+	}
+	pages := readChanged(t, v.h, first.payload[8:], b.data)
+	if !bytes.Equal(b.data[b.at:b.at+fileSize], expected) {
+		t.Fatal("lost local update during replacement")
+	}
+	digest := scanNTFS(t, v.h, b.data, true)
+	last := v.do(t, readDirty, 0)
+	if last.identity != first.identity || last.tail != first.tail || last.ack != first.ack || !bytes.Equal(last.payload, first.payload) {
+		t.Fatal("changed replacement under lock")
+	}
+	fresh := v.do(t, rearmDirty, count)
+	v.reject(t, encode(first.identity, rearmDirty, count), replyBytes)
+	v.reject(t, encode(first.identity, ack, 1), replyBytes)
+	if fresh.pending != 0 || fresh.ack != 0 || fresh.tail != 0 {
+		t.Fatal("restart carried lost data")
+	}
+	t.Logf("compared all %d bytes, %d changed pages, locked seed %x, epoch %d", len(b.data), len(pages)/pageBytes, digest, fresh.epoch)
+
+	unlockNTFS(t, v.h)
+	fail(t, windows.CloseHandle(v.h))
+	v.h = windows.InvalidHandle
+	file, err := os.ReadFile(b.path)
+	fail(t, err)
+	if !bytes.Equal(file, expected) {
+		t.Fatal("remounted file changed")
+	}
+	// A remount may return before its background operations finish. It
+	// must have already invalidated the window. Wait only for the
+	// outstanding completions, never for a loss to appear.
+	observed := v.do(t, query, 0)
+	if observed.identity != fresh.identity || observed.mode != lost || observed.ack != 0 || observed.loss != 6 || observed.detail == 0 {
+		t.Fatalf("expected an unsupported control during remount, got %s", observed)
+	}
+	end := time.Now().Add(10 * time.Second)
+	for observed.pending != 0 && time.Now().Before(end) {
+		time.Sleep(50 * time.Millisecond)
+		next := v.do(t, query, 0)
+		if next.identity != observed.identity || next.mode != lost || next.loss != observed.loss || next.detail != observed.detail || next.ack != 0 || next.tail != observed.tail {
+			t.Fatal("changed loss before quiescence")
+		}
+		observed = next
+	}
+	gap := v.require(t, lost)
+	if gap.loss != observed.loss || gap.detail != observed.detail || gap.ack != 0 || gap.tail != observed.tail {
+		t.Fatal("changed loss at quiescence")
+	}
+	v.logControls(t)
+	v.reject(t, encode(v.key, ack, 1), replyBytes)
+	v.reject(t, encode(v.key, seal, 0), replyBytes)
+	v.reject(t, encode(v.key, peek, 0), replyBytes+chunkBytes)
+	v.reject(t, encode(v.key, readDirty, 0), replyBytes+chunkBytes)
+	v.reject(t, encode(v.key, rearmDirty, count), replyBytes)
+	v.do(t, reset, 0)
+	v.require(t, off)
+	v.close()
+	return gap.identity
 }

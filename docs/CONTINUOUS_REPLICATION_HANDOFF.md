@@ -2,6 +2,56 @@
 
 ## Volume capture lab
 
+### One hour of delayed receipts and repeated pressure
+
+After [111c40e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/111c40e60b9662cc003974cfad779f918dde3c74), the one-hour workload delivered 36,000 records in the disposable pair. Receipt age was 0.971 s at p95 and 9.641 s at worst. The writer took 3,610.169 s. Final drain took 734 ms. The sampled peaks were 92 unconfirmed records and 6 occupied driver slots. Both [pressure runs](CONTINUOUS_REPLICATION_VOLUME_LAB.md#temporary-pressure-and-an-hour-of-intake) and the hour run met the published lab limits and reopened at final Pause on both guests. This covers 42,000 records including the previously reported run 10. Cold checks remain separate. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49241015479) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49241015447) passed on 111c40e. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49241015479/job/151487352361) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+Run 11 used a 1 MiB input journal and retained a full hour on the receiver. Run 12 repeated run 10 with the shared group commit code. Its 320 KiB journal refused 40 attempts before the callback. Each delivery used two connections, with the held receipt discarded and an exact retry after Resume. All twenty delivery attempts during paired Pause were refused in each trial.
+
+| Run | Confirmed records | Sampled peak backlog | Records admitted while paused | Local and paired Pause | Receipt age p95 and max | Drain | Result |
+| --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| 10 | 3,000 | 84 | 25 | 2.3 ms and 4.622 s | 0.912 s and 9.628 s | 450 ms | Pass |
+| 11 | 36,000 | 92 | 37 | 1.6 ms and 4.665 s | 0.971 s and 9.641 s | 734 ms | Pass |
+| 12 | 3,000 | 92 | 25 | 1.1 ms and 4.618 s | 0.899 s and 9.560 s | 585 ms | Pass |
+
+| Run | Intake batches | Delivery groups | Socket bytes sent and received | OS VHDX write bytes, source and receiver | Pending driver slots at busiest sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | 611 | 597 | 18,631,314 and 130,444 | 122,570,752 and 38,062,080 | 17/256 |
+| 11 | 7,266 | 7,186 | 223,146,248 and 1,540,492 | 1,146,657,840 and 3,867,884,448 | 6/256 |
+| 12 | 602 | 587 | 18,627,604 and 128,302 | 129,894,400 and 36,481,024 | 17/256 |
+
+| Run | Physical bytes written on source SSD | Source HDD | Receiver HDD | Peak test private MiB, source and receiver | Virtual storage errors |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | 166,946,816 | 508,219,392 | 59,557,888 | 78.13 and 48.16 | 0 |
+| 11 | 1,636,886,528 | 1,696,894,976 | 6,750,564,864 | 80.31 and 47.08 | 0 |
+| 12 | 167,598,080 | 18,067,456 | 58,939,392 | 73.89 and 47.39 | 0 |
+
+| Run | Records over 5 s | Held through | Observation of paired Pause | Refused attempts | Blocked intake time | Writer time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 66 | 102 | 4.001 s | 48 | 1.613 s | 302.927 s |
+| 11 | 65 | 102 | 4.012 s | 0 | 0 s | 3,610.169 s |
+| 12 | 62 | 103 | 4.010 s | 40 | 1.233 s | 300.033 s |
+
+| Run | Samples | Lowest free MiB on host and commit reserve | Lowest free guest MiB, source and receiver | Confirmed history bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 10 | 50 | 1879 and 3794 | 766 and 527 | 12,412,800 |
+| 11 | 323 | 1482 and 3507 | 794 and 465 | 148,953,600 |
+| 12 | 50 | 5813 and 7963 | 745 and 503 | 12,412,800 |
+
+The p95 and maximum measure from the writer call through observation of the committed receipt on the same guest. Scanning and scheduling time are included. The hour run's slowest record was 98. Its first and last records above five seconds were 98 and 162.
+
+The source scratch accepted exactly 28,800 writes and 7,200 flushes plus the initial seed and flush during the hour. The target scratch had zero writes. The source and receiver OS disks read 7,542,272 and 3,804,078,080 bytes. The receiver's OS disk wrote 3.87 GB while retaining 149 MB of history. These guest disk totals include Windows background I/O. They do not isolate the cost of replication. Physical disk totals include other activity on DESKTOP.
+
+Samples during the hour averaged 11.223 s apart. The largest interval was 13.016 s. Over 3,602.744 s of active source samples the test processes used 176.78 CPU seconds. The receiver used 17.56 CPU seconds over 3,602.744 s of active samples. These process counters exclude the kernel filter's work in other contexts. Sampling can miss short peaks. These results apply to the single, locked 16 KiB fixture with a cooperative writer.
+
+#### Next recovery checks
+
+The reader and paired tests for [fresh delivery from the recovered range](CONTINUOUS_REPLICATION_VOLUME_LAB.md#replacing-the-interrupted-range) and [NTFS remount](CONTINUOUS_REPLICATION_VOLUME_LAB.md#limits-of-a-locked-ntfs-restart) compiled and passed static checks. Neither recovery path has a runtime result at this checkpoint.
+
+- With the receiver off, interrupt the source at the single outstanding receipt and both group boundaries. The original histories must stay unsealed. Compare local bytes before and after the stale-receipt control under the same lock. Measure and save new paused seeds, then deliver both as fresh streams. Include the new paused source in local recovery time and report delivery time separately.
+- Do not format the marked scratch partition until the RAW trials are finished. Remount can invalidate a strict NTFS window even after the locked comparison succeeded. Require the old acknowledgment, seal and restart to fail. Verify the independent writer only after a new monitored baseline. Then exercise the full recovery and SQLite cases.
+- Keep the filter confined to the disposable source, preserve the existing Pause controls and leave the engine inactive.
+
 ### Preparing the source interruption tests
 
 After [2f615f7](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2f615f7d6b717e89afa56b959b6484864d9b1947), the [additional power trials](CONTINUOUS_REPLICATION_VOLUME_LAB.md#partial-receipts-and-interrupted-admission) compiled for Windows x64 and passed static analysis with Go 1.20.14. This checkpoint prepares the tests. At that point the paired hour workload was still running on the preceding build. The new tests had no runtime result yet. The ordinary Windows app suite skipped its striped dynamic-volume shadow-copy case. This qualification covers a single synthetic partition. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49238046827) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49238046768) passed on 2f615f7. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49238046827/job/151477646073) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.

@@ -478,6 +478,11 @@ func runNTFS(t *testing.T, archive bool, action uint32) {
 		t.Skip("requires a specific guest writer")
 	}
 	v, b := prepareNTFSMode(t, id, action)
+	checkNTFSWriter(t, id, mode, v, b, archive, action)
+}
+
+func checkNTFSWriter(t *testing.T, id, mode string, v *volume, b ntfsBaseline, archive bool, action uint32) {
+	t.Helper()
 	path, at, baseline, seed := b.path, b.at, b.data, b.digest
 	file := baseline[at : at+fileSize]
 	expected, transient := witness(file, mode)

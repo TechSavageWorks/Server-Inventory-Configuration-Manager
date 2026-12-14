@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -55,13 +56,14 @@ func batchTrial(t *testing.T, stage string) batchCut {
 	}
 }
 
-func (b batchCut) checkLocal(t *testing.T, v *volume) {
+func (b batchCut) checkLocal(t *testing.T, v *volume) []byte {
 	t.Helper()
 	got := aligned(WindowSize)
 	fail(t, rawIO(v.h, rawBase, got, false))
 	if !bytes.Equal(got, b.latest[:WindowSize]) {
 		t.Fatal("expected local changes beyond the saved journal")
 	}
+	return got
 }
 
 // The open journals have exclusive Windows handles until power loss.
@@ -288,7 +290,7 @@ func TestPowerBatchRecovery(t *testing.T) {
 	}
 	v.reject(t, cmd, replyBytes)
 	v.reject(t, encode(v.key, peek, 0), replyBytes+chunkBytes)
-	b.checkLocal(t, v)
+	recovered := b.checkLocal(t, v)
 
 	// Restore the deterministic seed only after comparing the entire
 	// post-interruption image. This control run publishes nothing. Use
@@ -329,6 +331,77 @@ func TestPowerBatchRecovery(t *testing.T) {
 	v.do(t, reset, 0)
 	v.require(t, off)
 	t.Logf("flushed local image at 10 survived, stale receipt %d refused at matching epoch and sequence", b.pending)
+	if next := os.Getenv("SIMM_VOLUME_REPLACEMENT"); next != "" {
+		b.replace(t, v, recovered, next)
+	}
+}
+
+// Keep the exclusive lock from the very first read after power loss.
+// The stale-command control reproduced the original ten records. Compare
+// every byte again before arming an unrelated, strictly ordered window.
+func (b batchCut) replace(t *testing.T, v *volume, recovered []byte, epoch string) {
+	t.Helper()
+	raw, err := hex.DecodeString(epoch)
+	if err != nil || len(raw) != 16 || hex.EncodeToString(raw) != epoch || epoch == b.live.Stream.Epoch {
+		t.Fatal("expected a separate replacement trial")
+	}
+	want, image, err := RecoveredReference(epoch)
+	fail(t, err)
+	if !bytes.Equal(b.checkLocal(t, v), recovered) {
+		t.Fatal("control changed the recovered bytes")
+	}
+	seed := append(bytes.Clone(recovered), make([]byte, 8)...)
+	measured, err := cr.MeasureSeed(0, bytes.NewReader(seed))
+	fail(t, err)
+	if measured == b.live.Stream.Seed || measured != want.Stream.Seed || !bytes.Equal(seed, rawSeed(recoveredVolume)) {
+		t.Fatal("wrong replacement seed")
+	}
+	// Prove these particular writes cannot mask the missing second
+	// group. In either stale image some old bytes would be visible.
+	for _, old := range [][]byte{Baseline(), bytes.Clone(b.image)} {
+		for i := 0; i < recoveredWrites; i++ {
+			at, block := WriterBlock(i)
+			copy(old[at:], block)
+		}
+		if bytes.Equal(old[:WindowSize], image[:WindowSize]) {
+			t.Fatal("new writes concealed the lost group")
+		}
+	}
+	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-source")
+	fail(t, os.Mkdir(dir, 0700))
+	saveNew(t, filepath.Join(dir, "seed.bin"), seed)
+	q, err := cr.CreateBufferedSource(dir, want.Stream, 64<<10, 1<<20)
+	fail(t, err)
+	defer q.Close()
+	fail(t, q.SetPaused(want.Stream, 1, true))
+	if _, err = SealedSeed(dir, want); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("premature replacement publication")
+	}
+	v.do(t, arm, 0)
+	completePaused(t, true, dir, v, q, want, image)
+	checked, err := SealedSeed(dir, want)
+	fail(t, err)
+	if !bytes.Equal(checked, seed) {
+		t.Fatal("replacement readback mismatch")
+	}
+	if _, err = SealedSeed(dir, b.prefix); !errors.Is(err, cr.ErrReconcile) {
+		t.Fatal("stale journal accepted as replacement")
+	}
+	b.inspect(t)
+	t.Log("replacement sealed from recovered bytes at 10, old stream remains unsealed")
+}
+
+func TestPowerReplacementReopen(t *testing.T) {
+	role := os.Getenv("SIMM_VOLUME_LAB")
+	epoch := trial(t, role)
+	want, image, err := RecoveredReference(epoch)
+	fail(t, err)
+	if role == "SIMM909-SRC" {
+		dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-source")
+		_, err = SealedSeed(dir, want)
+		fail(t, err)
+	}
+	reopenRawWindow(t, role, epoch, want, image, 1<<20)
 }
 
 func TestPowerBatchReopen(t *testing.T) {

@@ -134,11 +134,27 @@ func RearmReference(epoch string) (cr.Position, []byte, error) {
 	return rawReference(epoch, "locked-rearmed", Operations)
 }
 
+// The previous device saw eight writes and two flushes. Restart from
+// those bytes in a new stream, with its own flush counter. Four further
+// writes leave part of the second, unjournaled group intact.
+const recoveredVolume = "locked-recovered"
+const recoveredWrites = 4
+
+func RecoveredReference(epoch string) (cr.Position, []byte, error) {
+	return rawReference(epoch, recoveredVolume, recoveredWrites)
+}
+
 func rawSeed(volume string) []byte {
 	seed := Baseline()
 	if volume == "locked-rearmed" {
 		_, last := WriterBlock(1)
 		copy(seed, last)
+	}
+	if volume == recoveredVolume {
+		for i := 0; i < 8; i++ {
+			at, block := WriterBlock(i)
+			copy(seed[at:], block)
+		}
 	}
 	return seed
 }

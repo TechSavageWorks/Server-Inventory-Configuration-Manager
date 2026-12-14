@@ -81,6 +81,16 @@ As the first driver test after startup run TestPowerBatchRecovery with `SIMM_POW
 
 Verify the original delivery queue header and chain separately. It must still be waiting for seed confirmation, paused at generation one with no queued or delivered record. Require each earlier prefix to remain unsealed, reject a damaged frame and never deliver or fill in the missing suffix. After recording file hashes, repeat TestPowerBatchReopen with `SIMM_POWER_STAGE=batch-reopen` on a separate boot. That readback uses no device, opens only disposable copies of the journals and must preserve all original hashes. A real gap still requires a new seed.
 
+## Replacing the interrupted range
+
+For the two group interruption cases supply a second, fresh 32-character lowercase hexadecimal ID in `SIMM_VOLUME_REPLACEMENT` for the recovery step only. Leave it unset to reproduce the original refusal checks alone. Never reuse either ID. Keep the receiver off and hold the original volume lock. The [source recovery check](../tests/volumelab/power_batch_windows_test.go) reads the whole 16 KiB before a control write, reproduces the old ten records to test the stale device command and compares every byte again.
+
+Use the saved local bytes and a fresh zero flush counter as the new seed. Independently derive the expected seed, apply four new writes and one flush and compare the full range. Repeating just these writes on the stale original or its journaled prefix must yield a different image. Create a separate journal, keep it paused and require one group commit through five. Check the old journal again. Only the replacement may have a seal. Include this step in the ten minutes allowed for verified local recovery. Save its seed, chain and final volume digest outside the interrupted guest.
+
+After both interruption tests, use paired stage `recovered-volume` with each replacement ID. Recheck the signed source driver and both staged executables. Require authenticated seed transfer and the same first-receipt loss and retry as the [paused capture](#paused-capture-and-independent-replay) trial. Require five confirmations in six attempts, final Pause at generation three and the same chain and final bytes. Report delivery separately from local recovery. Run TestPowerReplacementReopen on both guests and again after independent cold starts with the peer off. Compare the five original source files and single target file across the restarts. Keep the older interrupted files for the separate refusal checks.
+
+The recovered range is a complete new baseline for this fixture. The old driver slots and unjournaled history are gone. This procedure cannot recover a write that the underlying storage lost.
+
 ## Paused capture and independent replay
 
 Before formatting X, set a fresh lowercase hexadecimal trial ID in `SIMM_VOLUME_TRIAL`. Run TestCapturePausedWindow on the source with the other guest settings above. It takes a direct 16 KiB baseline under the volume lock. It then issues 48 writes and 12 flushes without waiting on the ring consumer. A test-only eight-byte trailer in the receiver image holds the last flush sequence. The trailer never touches X and makes no claim about physical flush propagation.
@@ -218,6 +228,14 @@ Use fresh IDs and run one case per session. A failed monitored baseline disquali
 6. Gracefully shut down and restart the guests. Run TestPausedRebuiltTarget in the destination and TestPausedReseedReceipt in the source with the original trial ID. Do not recopy files, install a seed or issue another proof. Compare boot times, reopened boundaries and hashes.
 
 This is a supervised point-in-time reconstruction on a small, exclusively lockable scratch volume. The independent full comparison is mandatory. Staging four inputs by PowerShell Direct does not test online transfer, application consistency, automatic handover or continuity after the replacement.
+
+## Limits of a locked NTFS restart
+
+For TestNTFSMapInvalidation, TestNTFSMapOwnerExit and TestNTFSMapReset, submit the old restart command as well as a request for the change map. Even the exact sampled count must fail after the hint becomes invalid. Never accept a command from a prior epoch at a later sampled count.
+
+For TestNTFSRearmRemount run the three short writer modes independently with fresh IDs. First force 273 synchronous writes into a single marked file page. Rebuild the entire volume while locked using the map, check every byte against a separate read and require a stable sample. Start a new strict epoch without releasing the lock in between. Close only the volume handle after unlocking. Keep the reader open while reopening the file through NTFS.
+
+Require a real unsupported control on remount, exact local file data, no acknowledged record and refusal to read, seal, sample or restart that window. Require this loss at the first observation. Allow up to ten seconds only for outstanding completions to settle with that same loss. A trial without the expected refusal does not prove this scenario. Discard both previous windows. Take a new monitored baseline after the filesystem mounts, refuse the stale acknowledgment and run the separate writer. Require each intended state at a flush, whole-partition comparison and file readback. Do not publish any of these three windows.
 
 ## Concurrent ordinary flushes
 
