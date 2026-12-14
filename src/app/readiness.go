@@ -162,6 +162,10 @@ type rdyInput struct {
 	Checked   time.Time
 	// Plan is the live target plan bound to the job, if any.
 	Plan *vsPlan
+	// TargetChecked and TargetProblem describe a paired file destination.
+	// A successful agent round alone says nothing about its file drives.
+	TargetChecked time.Time
+	TargetProblem string
 	// DNS is the job's DNS change, if one is set up, and NetPlan the
 	// cutover plan's network decision saved with it.
 	DNS     *jdSettings
@@ -247,6 +251,36 @@ func replServiceNames(list []string) []string {
 
 func rdyZero(t time.Time) bool { return t.IsZero() || t.Year() < 2000 }
 
+// useTarget reads only an already paired target's last observation.
+// Never substitute another plan on this console when the destination is
+// unreachable, its identity changed or it lost the saved job.
+func (in *rdyInput) useTarget(row replTargetRow) {
+	live := row.Live
+	in.Plan = nil
+	in.TargetChecked = live.Checked
+	expected := vmNormalizeThumbprint(in.View.Spec.Receiver.Thumbprint)
+	switch {
+	case expected == "" || vmNormalizeThumbprint(row.Thumbprint) != expected:
+		in.TargetProblem = "The paired destination no longer matches the receiver saved in the job."
+	case !live.Reachable || live.Info == nil || rdyZero(live.Checked) || in.Now.Sub(live.Checked) > rdyFreshFor || live.Checked.After(in.Now.Add(rdyFreshFor)):
+		in.TargetProblem = "A current drive plan from the paired target is unavailable."
+	case live.Info.VolSyncPlan == nil || live.Info.VolSyncPlan.Job != in.View.Spec.ID || live.Info.VolSyncPlan.Agent != in.Agent:
+		in.TargetProblem = "The paired target could not confirm the drive plan for this job."
+	default:
+		in.Plan = live.Info.VolSyncPlan
+		mapped := false
+		for _, pair := range in.Plan.Pairs {
+			if strings.TrimSpace(pair.Dest) != "" {
+				mapped = true
+				break
+			}
+		}
+		if !mapped || in.Plan.JobUnavailable {
+			in.TargetProblem = "The paired target has no confirmed drives for this job."
+		}
+	}
+}
+
 // rdyEvaluate builds the decision. It reads nothing and changes nothing.
 func rdyEvaluate(in rdyInput) rdyResult {
 	now := in.Now
@@ -286,6 +320,7 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	if rdyZero(st.RecoveryPoint) {
 		age = -1
 	}
+	native := st.Native != nil || in.Plan != nil && in.Plan.Native != nil
 	failing := st.Failures > 0 || st.State == replStateError || driveErrors > 0 || rdyDiskErrors(st) > 0
 	switch {
 	case st.State == replStateCutDone:
@@ -294,6 +329,10 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		out.Copy = rdyCopy{replStateCutover, "Cutting over now."}
 	case !in.Reachable && !rdyZero(observed):
 		out.Copy = rdyCopy{"unknown", "The source agent is not answering; the copy's state is not known now."}
+	case native:
+		out.Copy = rdyCopy{replStatePaused, "File copies are paused for native replication."}
+	case in.TargetProblem != "":
+		out.Copy = rdyCopy{"unknown", in.TargetProblem}
 	case st.State == replStatePaused:
 		out.Copy = rdyCopy{replStatePaused, "Paused."}
 	case st.State == replStateHeld:
@@ -312,7 +351,14 @@ func rdyEvaluate(in rdyInput) rdyResult {
 
 	// 1. Initial copy (required).
 	c := rdyCheck{ID: "initial-copy", Title: "Initial copy", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
+	if !rdyZero(in.TargetChecked) {
+		c.Source = "The paired target's drive plan"
+		c.ObservedAt = in.TargetChecked.UTC()
+		c.ExpiresAt = c.ObservedAt.Add(rdyFreshFor)
+	}
 	switch {
+	case in.TargetProblem != "":
+		c.Status, c.Detail, c.Fix = rdyUnknown, in.TargetProblem, "Refresh the paired target and confirm this job's drives."
 	case seeded:
 		c.Status, c.Detail = rdyPass, "Every included disk and drive has a usable recovery point."
 		if drivesTotal > 0 {
@@ -356,7 +402,17 @@ func rdyEvaluate(in rdyInput) rdyResult {
 
 	// 4. Destination storage (required).
 	c = rdyCheck{ID: "destination", Title: "Destination storage", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
+	if !rdyZero(in.TargetChecked) {
+		c.Source = "The paired target's drive plan"
+		c.ObservedAt = in.TargetChecked.UTC()
+		c.ExpiresAt = c.ObservedAt.Add(rdyFreshFor)
+	}
 	switch {
+	case native:
+		c.Source = "The saved native replication pause"
+		c.Status, c.Detail, c.Fix = rdyFail, "The file job is reserved for native replication.", "Open Native copy status, complete the handoff and check the file copy before cutover."
+	case in.TargetProblem != "":
+		c.Status, c.Detail, c.Fix = rdyUnknown, in.TargetProblem, "Refresh the paired target and confirm this job's drives."
 	case strings.TrimSpace(spec.Receiver.Address) == "" && !spec.FilesOnly:
 		c.Status, c.Detail, c.Fix = rdyFail, "The job has no target.", "Edit the job and choose its target."
 	case rdyTargetError(st) != "":

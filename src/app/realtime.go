@@ -313,13 +313,13 @@ func rtJournal(plan *vsPlan, p vsPair) rtMethod {
 func rtApplications(src rtFacts) []rtMethod {
 	var out []rtMethod
 	if len(src.SQL) > 0 {
-		out = append(out, rtMethod{ID: "sql", Name: "SQL Server's own replication (Always On or log shipping)", Grade: rtWarn,
-			Summary: "Found " + strings.Join(src.SQL, ", ") + ". The app asks before changing SQL Server; until then its files follow the drive's method.",
+		out = append(out, rtMethod{ID: "sql", Name: "SQL Server Always On", Grade: rtWarn,
+			Summary: "Found " + strings.Join(src.SQL, ", ") + ". Use Native replication to check an existing availability group. Keep database and log files out of the file copy.",
 			Checks:  []rtCheck{{Title: "SQL Server", Grade: rtWarn, Expected: "Asked first", Found: strings.Join(src.SQL, ", ")}}})
 	}
 	if src.Exchange {
 		out = append(out, rtMethod{ID: "exchange", Name: "Exchange database copies", Grade: rtWarn,
-			Summary: "Exchange found. The app asks before adding database copies; until then its files follow the drive's method.",
+			Summary: "Use Native replication to check a passive copy in an existing database availability group. Keep database and log files out of the file copy.",
 			Checks:  []rtCheck{{Title: "Exchange", Grade: rtWarn, Expected: "Asked first", Found: "Information store present"}}})
 	}
 	return out
@@ -347,8 +347,10 @@ func rtEvaluate(plan *vsPlan, src, dst rtFacts, now time.Time) rtReport {
 		default:
 			d.Chosen, d.Summary = "schedule", "Scheduled copies only."
 		}
-		if sr.Automatic {
-			d.Summary += " Storage Replica is ready for this drive."
+		if plan.Native != nil {
+			d.Chosen, d.Summary = "paused", "File copies are paused. Open Native copy status to review this job."
+		} else if sr.Automatic {
+			d.Summary += " Check Storage Replica setup before switching methods."
 		}
 		r.Drives = append(r.Drives, d)
 	}
