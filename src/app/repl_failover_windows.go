@@ -76,6 +76,14 @@ func (a *application) handleReplFailover(response http.ResponseWriter, request *
 	if a.proxyToTarget(response, request, "failover") {
 		return
 	}
+	if request.Method == http.MethodPost {
+		a.volsync.nativeGate.RLock()
+		defer a.volsync.nativeGate.RUnlock()
+		if a.nativeTargetHeld() {
+			writeUserError(response, http.StatusConflict, &userMsg{Say: nativeHeld})
+			return
+		}
+	}
 	a.mu.Lock()
 	folder, receiver := a.replFailoverFolderLocked(), a.vmReceive.receiver
 	a.mu.Unlock()

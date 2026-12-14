@@ -50,6 +50,9 @@ func (a *replAgent) rehearseServices(req replRehearsal) error {
 	if _, ok := a.platform.(replServiceSource); !ok || a.platform.Name() == "Linux" {
 		return errors.New("a Windows source agent with service recovery is required")
 	}
+	if a.nativeHeldLocked() {
+		return errors.New(nativeHeld)
+	}
 	if a.stopping || job.running || job.recovering || job.restartServices || job.pending != nil || job.cutover ||
 		job.spec.CutoverAt != nil || a.moved[req.ID] || job.status.State != replStateIdle && job.status.State != replStatePaused ||
 		job.status.RecoveryPoint.IsZero() || job.status.Rounds == 0 || !job.status.Consistent || job.status.PauseAfterRound {

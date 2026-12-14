@@ -110,6 +110,14 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 	if a.proxyToTarget(response, request, "boothere") {
 		return
 	}
+	if request.Method == http.MethodPost {
+		a.volsync.nativeGate.RLock()
+		defer a.volsync.nativeGate.RUnlock()
+		if a.nativeTargetHeld() {
+			writeUserError(response, http.StatusConflict, &userMsg{Say: nativeHeld})
+			return
+		}
+	}
 	folder, copies, receiver, err := a.bhCopies()
 	runningFromVHD := permIsNativeVHDBoot()
 	if request.Method == http.MethodGet {

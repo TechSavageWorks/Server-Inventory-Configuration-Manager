@@ -54,7 +54,8 @@ func (c *replAgentClient) realtimeFacts(ctx context.Context) (rtFacts, error) {
 }
 
 func rtReadFacts() rtFacts {
-	f := rtFacts{ReadAt: time.Now().UTC()}
+	f := rtFacts{ReadAt: time.Now().UTC(), NativeVersion: 1}
+	f.DNSName, _ = replComputerNameEx(windows.ComputerNameDnsFullyQualified)
 	if name, err := os.Hostname(); err == nil {
 		f.Computer = vmCleanMachineName(name)
 	}

@@ -27,21 +27,22 @@ import (
 // vsState is the data drives' plan and the pass that runs. The password of a
 // different account stays here in memory only.
 type vsState struct {
-	expanding bool // Drive expansion reserves an idle interval, without changing Pause.
-	review    *vsReview
-	mu        sync.Mutex
-	plan      *vsPlan
-	loaded    bool
-	password  string
-	verifying bool                               // a live cutover owns the file trees during the security pass
-	running   bool                               // any drive copies now
-	active    map[string]context.CancelFunc      // drives copying now, by letter
-	ordinary  map[string]context.CancelCauseFunc // only the passes Pause can stop
-	jobEpoch  uint64                             // invalidate queued passes and stale source replies
-	links     int                                // 0 unknown, 1 robocopy copies links, 2 it does not
-	linksAt   time.Time
-	linksWhy  string
-	lastErr   string
+	nativeGate sync.RWMutex // exclude a native reservation while a plan edit is in flight
+	expanding  bool         // Drive expansion reserves an idle interval, without changing Pause.
+	review     *vsReview
+	mu         sync.Mutex
+	plan       *vsPlan
+	loaded     bool
+	password   string
+	verifying  bool                               // a live cutover owns the file trees during the security pass
+	running    bool                               // any drive copies now
+	active     map[string]context.CancelFunc      // drives copying now, by letter
+	ordinary   map[string]context.CancelCauseFunc // only the passes Pause can stop
+	jobEpoch   uint64                             // invalidate queued passes and stale source replies
+	links      int                                // 0 unknown, 1 robocopy copies links, 2 it does not
+	linksAt    time.Time
+	linksWhy   string
+	lastErr    string
 }
 
 var (
@@ -527,7 +528,7 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 	}
 	a.volsync.mu.Lock()
 	plan := a.vsLoadLocked()
-	if plan == nil || a.volsync.expanding || a.volsync.verifying || (check == nil && !final) || (check != nil && !check.allowedLocked(&a.volsync)) {
+	if plan == nil || plan.Native != nil || a.volsync.expanding || a.volsync.verifying || (check == nil && !final) || (check != nil && !check.allowedLocked(&a.volsync)) {
 		a.volsync.mu.Unlock()
 		return
 	}
@@ -709,7 +710,7 @@ func (a *application) vsRebindToJob() {
 	}
 	a.volsync.mu.Lock()
 	defer a.volsync.mu.Unlock()
-	if p := a.vsLoadLocked(); p != nil && p.Job == plan.Job && p.Agent != agent {
+	if p := a.vsLoadLocked(); p != nil && p.Native == nil && p.Job == plan.Job && p.Agent != agent {
 		p.Agent = agent
 		a.vsSaveLocked()
 	}
@@ -1411,6 +1412,12 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, report)
+		return
+	}
+	a.volsync.nativeGate.RLock()
+	defer a.volsync.nativeGate.RUnlock()
+	if a.nativeTargetHeld() {
+		fail(http.StatusConflict, &userMsg{Say: nativeHeld})
 		return
 	}
 	if strings.HasPrefix(input.Action, "review") {

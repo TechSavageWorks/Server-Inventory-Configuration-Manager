@@ -26,19 +26,21 @@ type rtVolume struct {
 // rtFacts is what one server says about itself. Every value is left empty
 // when it cannot be read, never guessed.
 type rtFacts struct {
-	Computer     string     `json:"computer,omitempty"`
-	Domain       string     `json:"domain,omitempty"`
-	PartOfDomain bool       `json:"partOfDomain"`
-	Build        int        `json:"build,omitempty"`
-	Server       bool       `json:"server"`
-	Edition      string     `json:"edition,omitempty"` // EditionID, e.g. ServerDatacenter
-	Product      string     `json:"product,omitempty"`
-	SRInstalled  bool       `json:"srInstalled"`
-	SQL          []string   `json:"sql,omitempty"`      // running SQL Server instances
-	Exchange     bool       `json:"exchange,omitempty"` // Exchange information store present
-	Volumes      []rtVolume `json:"volumes,omitempty"`
-	ReadAt       time.Time  `json:"readAt"`
-	Error        string     `json:"error,omitempty"`
+	DNSName       string     `json:"dnsName,omitempty"`
+	NativeVersion int        `json:"nativeVersion,omitempty"`
+	Computer      string     `json:"computer,omitempty"`
+	Domain        string     `json:"domain,omitempty"`
+	PartOfDomain  bool       `json:"partOfDomain"`
+	Build         int        `json:"build,omitempty"`
+	Server        bool       `json:"server"`
+	Edition       string     `json:"edition,omitempty"` // EditionID, e.g. ServerDatacenter
+	Product       string     `json:"product,omitempty"`
+	SRInstalled   bool       `json:"srInstalled"`
+	SQL           []string   `json:"sql,omitempty"`      // running SQL Server instances
+	Exchange      bool       `json:"exchange,omitempty"` // Exchange information store present
+	Volumes       []rtVolume `json:"volumes,omitempty"`
+	ReadAt        time.Time  `json:"readAt"`
+	Error         string     `json:"error,omitempty"`
 }
 
 const (
