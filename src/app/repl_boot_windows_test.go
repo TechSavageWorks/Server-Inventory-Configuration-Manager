@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,56 @@ func bootConsolePlan(t *testing.T) (*application, *replConsole, *accessFixture, 
 	r.Access.Startup.Grant.Issued = earlier
 	returnOK(t, s.Put(r))
 	return a, c, x, w, r
+}
+
+func TestBootHandoffPriorityReadSurvivesRestart(t *testing.T) {
+	a, c, x, w, r := bootConsolePlan(t)
+	c.path = filepath.Join(t.TempDir(), "agents.json")
+	c.live = map[string]*replAgentLive{}
+	if list := w.store.bootOperations(); len(list) != 1 || !list[0].needsBootReceipt(c) {
+		t.Fatal("missing priority observation")
+	}
+	// A normal refresh can be waiting for an unrelated server. Observing
+	// the single approved job must not depend on that refresh finishing.
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	c.refreshBootSource(r.Agent)
+	if !r.needsBootReceipt(c) || r.bootBoundary(c) {
+		t.Fatal("ordinary round treated as final")
+	}
+	pin := c.agents[0].Thumbprint
+	c.agents[0].Thumbprint = returnPin("F")
+	if r.needsBootReceipt(c) {
+		t.Fatal("priority observation followed a changed pairing")
+	}
+	c.agents[0].Thumbprint = pin
+	x.jobs[0] = returnView(x.jobs[0].Spec, time.Now().UTC().Add(-5*time.Second), true)
+	c.refreshBootSource(r.Agent)
+	reopened := &replConsole{path: c.path}
+	reopened.loadSeen()
+	if r.needsBootReceipt(c) || !r.bootBoundary(reopened) || w.sent != 0 || x.approvals != 1 {
+		t.Fatal("verified copy was lost or the action repeated")
+	}
+	c.seenDirty = true
+	if !r.needsBootReceipt(c) || r.bootBoundary(c) {
+		t.Fatal("unwritten copy receipt")
+	}
+	c.refreshBootSource(r.Agent)
+	if r.needsBootReceipt(c) || !r.bootBoundary(c) {
+		t.Fatal("save was not recovered")
+	}
+	// The copy boots with the same agent name and an inherited, paused
+	// source job. Later observations must preserve the original boundary.
+	x.jobs[0] = returnView(x.jobs[0].Spec, time.Now().UTC(), false)
+	x.jobs[0].Status.State, x.jobs[0].Status.Message = replStatePaused, replOnDestination
+	c.refreshBootSource(r.Agent)
+	if !r.bootBoundary(c) || !r.bootStarted(c, time.Now().UTC().Add(-time.Second)) {
+		t.Fatal("startup lost the saved final copy")
+	}
+	returnOK(t, w.store.bootNote(&r, bootAttention, bootHelp))
+	if len(a.rvStoreGet().bootOperations()) != 0 {
+		t.Fatal("still checking after explicit stop")
+	}
 }
 
 func TestBootHandoffConsoleRecoversLostAnswer(t *testing.T) {
@@ -297,7 +348,16 @@ func TestBootHandoffReturnWaitsForNewBoot(t *testing.T) {
 			returnOK(t, s.Put(r))
 			g := r.Access.Startup.Grant
 			final := returnView(reverse, now.Add(10*time.Second), true)
-			replNoteSeenHost(c.seen, r.Agent, r.Server, []replJobView{final})
+			c.path = filepath.Join(t.TempDir(), "agents.json")
+			c.live = map[string]*replAgentLive{}
+			if !r.needsBootReceipt(c) {
+				t.Fatal("missed the return copy")
+			}
+			x.jobs[0] = final
+			c.refreshBootSource(r.Agent)
+			if r.needsBootReceipt(c) {
+				t.Fatal("still requesting the same return receipt")
+			}
 			proof := c.Seen(r.Agent, r.ReverseJob)
 			e.Stage, e.Report, e.Frozen = rvCopying, "final-report", true
 			e.Original = e.Replacement

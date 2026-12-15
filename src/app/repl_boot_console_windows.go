@@ -294,6 +294,84 @@ func (a *application) bootManualCheck(ctx context.Context, s *rvStore, c *replCo
 	return s.bootNote(r, bootManual, "Startup and network settings checked by the operator.")
 }
 
+// A source can shut down shortly after its last verified round. The normal
+// refresh also waits for unrelated servers, receiver media and updates. Give
+// just the approved source its own read of the final receipt during that
+// window. Nothing here starts a copy or resends an uncertain request.
+func (s *rvStore) bootOperations() []rvRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	if s.problem != nil {
+		return nil
+	}
+	var out []rvRecord
+	for _, r := range s.records {
+		a := r.Access
+		if !a.at(accessClosed) || !a.Choice.Restore || a.Startup == nil {
+			continue
+		}
+		switch a.Startup.State {
+		case bootWaiting, bootChallenge, bootVerifying:
+			out = append(out, rvClone(*r))
+		}
+	}
+	return out
+}
+
+func (r rvRecord) needsBootReceipt(c *replConsole) bool {
+	b := r.Access.Startup
+	g := b.Grant
+	if b.State != bootWaiting || !g.valid() || !g.fresh(time.Now()) || g.Operation != r.ID || g.Source != r.Access.Source {
+		return false
+	}
+	job := r.Job
+	if g.Original {
+		f := r.Return
+		if f == nil || r.State != rvStateProtecting || f.Step != rvCopying || g.Revision != f.ReverseRevision {
+			return false
+		}
+		job = r.ReverseJob
+	} else if r.Return != nil || r.State != rvStateAccess || r.Access.Dispatched.IsZero() || g.Revision != r.Access.JobRevision {
+		return false
+	}
+	seen := c.Seen(r.Agent, job)
+	rec, ok := c.Record(r.Agent)
+	return ok && job != "" && (seen.CutoverAt.IsZero() || seen.PendingSave) && nativeHash(vmNormalizeThumbprint(rec.Thumbprint)) == g.Source
+}
+
+func (c *replConsole) refreshBootSource(agent string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	c.RefreshOne(ctx, agent)
+}
+
+func (a *application) watchBoots(c *replConsole) {
+	ticker := time.NewTicker(replPollInterval)
+	defer ticker.Stop()
+	for {
+		a.mu.Lock()
+		done := a.closing || a.repl.console != c
+		a.mu.Unlock()
+		if done || a.serviceMode {
+			return
+		}
+		pending := a.rvStoreGet().bootOperations()
+		if len(pending) != 0 {
+			go a.bootTick(c)
+			// A slow agent must not consume another pair's shutdown window.
+			seen := map[string]bool{}
+			for _, r := range pending {
+				if !seen[r.Agent] && r.needsBootReceipt(c) {
+					seen[r.Agent] = true
+					go c.refreshBootSource(r.Agent)
+				}
+			}
+		}
+		<-ticker.C
+	}
+}
+
 // Only the foreground console checks the operations it previously approved.
 // Refreshing the UI and reading a record are strictly read-only operations.
 func (a *application) bootTick(c *replConsole) {
@@ -301,11 +379,8 @@ func (a *application) bootTick(c *replConsole) {
 		return
 	}
 	s := a.rvStoreGet()
-	if s.health() != nil {
-		return
-	}
-	for _, v := range s.List() {
-		if v.Access == nil || v.Access.Startup == nil || v.Access.Startup.State == bootAttention || v.Access.Startup.State == bootConfirmed || v.Access.Startup.State == bootManual || !v.bootBoundary(c) {
+	for _, v := range s.bootOperations() {
+		if !v.bootBoundary(c) {
 			continue
 		}
 		if !a.reverse.operation.TryLock() {

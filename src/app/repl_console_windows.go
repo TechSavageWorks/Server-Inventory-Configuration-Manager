@@ -140,6 +140,7 @@ func (a *application) replConsoleLocked() *replConsole {
 		a.repl.console = console
 		if !a.serviceMode {
 			go a.replPoll()
+			go a.watchBoots(console)
 		}
 	}
 	return a.repl.console
@@ -158,7 +159,6 @@ func (a *application) replPoll() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		console.Refresh(ctx)
 		cancel()
-		go a.bootTick(console)
 		if targets := a.replTargets(); targets != nil {
 			tCtx, tCancel := context.WithTimeout(context.Background(), 45*time.Second)
 			targets.Refresh(tCtx)
