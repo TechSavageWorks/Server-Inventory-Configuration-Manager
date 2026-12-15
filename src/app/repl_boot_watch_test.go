@@ -86,6 +86,9 @@ func TestBootWatchReopensOnlyReviewedReceipt(t *testing.T) {
 			pair.Address = "192.0.2.20:44390"
 			returnRefuse(t, c.acceptBootReceipt(w))
 			pair.Address = "192.0.2.10:44390"
+			c.seen[r.Agent+"|"+w.job()] = &replSeenJob{Identities: map[string]string{"0": "conflicting disk"}}
+			returnRefuse(t, c.acceptBootReceipt(w))
+			delete(c.seen, r.Agent+"|"+w.job())
 			returnOK(t, c.acceptBootReceipt(w))
 			returnOK(t, c.acceptBootReceipt(w))
 			fresh := &replConsole{path: c.path}
@@ -257,5 +260,62 @@ func TestBootWatchExpiredAccess(t *testing.T) {
 	a.Choice.Applications = false
 	if r.view().RecoveryHold != "" {
 		t.Fatal("manual plan was changed")
+	}
+}
+
+func TestBootWatchReportsFailedFinalCopy(t *testing.T) {
+	r, pair, job := bootWatchFixture(t, false)
+	g := r.Access.Startup.Grant
+	w := bootWatch{Plan: bootWatchPlan(r), Pair: bootPairID(pair), Startup: *r.Access.Startup}
+	now := time.Now().UTC()
+	job.Status.CutoverAt = time.Time{}
+	job.Status.BootReceipt = ""
+	observe := func() error { return w.observe(r.Server, []replJobView{job}, now) }
+	for _, status := range []string{"failed", "canceled"} {
+		job.Status.RecentRounds = []replRoundRecord{{Kind: "cutover", Final: true, StartedAt: g.Issued, FinishedAt: now, Status: status}}
+		job.Status.State = replStateCutover
+		if observe() != errBootPending {
+			t.Fatal("treated active copy as failed")
+		}
+		job.Status.State = replStateError
+		if observe() != errBootFinal || w.Receipt != nil {
+			t.Fatal("did not report failed final copy")
+		}
+		job.Status.RecentRounds[0].StartedAt = g.Issued.Add(-time.Hour)
+		if observe() != errBootPending {
+			t.Fatal("used earlier failure")
+		}
+	}
+}
+
+func TestBootWatchMissingRestartDecision(t *testing.T) {
+	r, pair, job := bootWatchFixture(t, true)
+	dir := t.TempDir()
+	path := bootWatchPath(dir, r.Access.Startup.Grant)
+	returnOK(t, queueBootWatch(dir, r, pair))
+	w, err := openBootWatch(path)
+	returnOK(t, err)
+	returnOK(t, w.observe(r.Server, []replJobView{job}, time.Now()))
+	q := watchRestartReview(t, r, *w.Receipt)
+	s := &rvStore{path: filepath.Join(dir, "reverse.json")}
+	dead := func() error { return errBootIntent }
+	if s.rvSwitch(&r, q, *w.Receipt, time.Now(), dead) != errBootIntent {
+		t.Fatal("suppressed missing approval")
+	}
+	got, ok := (&rvStore{path: s.path}).Get(r.ID)
+	if !ok || got.Return.Step != rvStarting {
+		t.Fatal("missing saved restart intent")
+	}
+	returnRefuse(t, s.rvSwitch(&got, q, *w.Receipt, time.Now(), func() error { t.Fatal("repeated restart"); return nil }))
+	if w.readReview(path, time.Now()) != errBootPending {
+		t.Fatal("assumed restart approval")
+	}
+	review, err := w.approval(got, time.Now())
+	returnOK(t, err)
+	file := bootReviewFile{review, nativeHash(review)}
+	file.Review.Report = nativeHash("altered")
+	returnOK(t, recoveryCreate(path+".restart", file))
+	if w.readReview(path, time.Now()) != errBootIntent || w.Review != nil {
+		t.Fatal("damaged restart decision accepted")
 	}
 }

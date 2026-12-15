@@ -13,7 +13,7 @@ func (a *application) backgroundPair(c *replConsole, r rvRecord) (replAgentRecor
 	if c == nil || r.Access == nil {
 		return replAgentRecord{}, errBootService
 	}
-	pair, ok := c.bootPair(r.Agent)
+	pair, ok := c.bootPairs()[r.Agent]
 	if !ok || nativeHash(vmNormalizeThumbprint(pair.Thumbprint)) != r.Access.Source || a.bootServiceReady(pair) != nil {
 		return replAgentRecord{}, errBootService
 	}
@@ -41,7 +41,7 @@ func (a *application) matchedWatch(c *replConsole, r rvRecord) (string, bootWatc
 	}
 	path := bootWatchPath(a.bootWatchDir(), r.Access.Startup.Grant)
 	w, err := openBootWatch(path)
-	pair, ok := c.bootPair(r.Agent)
+	pair, ok := c.bootPairs()[r.Agent]
 	if err != nil || !ok || !w.matches(r, pair) || w.checkClaim(path) != nil {
 		return "", bootWatch{}, errBootWatch
 	}
@@ -81,7 +81,7 @@ func (a *application) syncBootWatch(s *rvStore, c *replConsole, r *rvRecord) err
 		!r.Access.Choice.Background || r.Access.Startup.State != bootWaiting {
 		return errBootWatch
 	}
-	_, w, err := a.matchedWatch(c, *r)
+	path, w, err := a.matchedWatch(c, *r)
 	if err != nil {
 		return err
 	}
@@ -100,8 +100,19 @@ func (a *application) syncBootWatch(s *rvStore, c *replConsole, r *rvRecord) err
 		}
 		return s.bootNote(r, bootAttention, b.Message)
 	}
-	if !b.Grant.fresh(time.Now()) {
+	now := time.Now().UTC()
+	if !b.Grant.fresh(now) {
+		if b.State == bootConfirmed && b.Permit == "" {
+			return s.bootNote(r, bootAttention, errBootExpired.Error())
+		}
 		return errBootExpired
+	}
+	if b.Grant.Original && r.Return.Step == rvStarting {
+		expected, e := w.approval(*r, now)
+		saved, readErr := w.savedReview(path, now)
+		if e != nil || readErr != nil || saved != expected {
+			return errBootIntent
+		}
 	}
 	if b.State != bootConfirmed {
 		if _, err = a.backgroundPair(c, *r); err != nil {
@@ -119,9 +130,8 @@ func (a *application) syncBootWatch(s *rvStore, c *replConsole, r *rvRecord) err
 	}
 	next := rvClone(*r)
 	if b.Grant.Original {
-		review, err := w.approval(*r, time.Now())
-		if err != nil || w.Review == nil || review != *w.Review {
-			return errBootWatch
+		if r.Return.Step != rvStarting || w.Review == nil {
+			return errBootIntent
 		}
 		next.Return.advance(rvClient, "unconfirmed", "", time.Now().UTC())
 	}

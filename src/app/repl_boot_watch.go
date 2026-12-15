@@ -30,6 +30,8 @@ type bootReview struct {
 }
 
 var (
+	errBootFinal   = errors.New("the paired source reported an unsuccessful final copy. Keep both servers isolated and review the cutover")
+	errBootIntent  = errors.New("the saved restart decision could not be verified. Keep clients blocked and inspect both servers. Do not repeat the restart")
 	errBootWatch   = errors.New("the Target Service record is missing, damaged or does not match this approval. Keep clients blocked and reconcile both servers")
 	errBootReceipt = errors.New("the verified final copy does not match this handoff. Check the paired job and keep clients blocked")
 	errBootExpired = errors.New("the startup approval expired or the clock changed. Keep clients blocked and reconcile both servers before a new handoff")
@@ -42,17 +44,20 @@ func bootPairID(agent replAgentRecord) string {
 
 // Reject duplicate records as well as missing keys. A read by ID and a
 // connection by ID must always resolve to the same paired endpoint.
-func (c *replConsole) bootPair(id string) (replAgentRecord, bool) {
-	var pair replAgentRecord
+func (c *replConsole) bootPairs() map[string]replAgentRecord {
+	pairs := map[string]replAgentRecord{}
+	seen := map[string]bool{}
 	for _, p := range c.Records() {
-		if p.ID == id {
-			if pair.ID != "" {
-				return replAgentRecord{}, false
-			}
-			pair = p
+		if seen[p.ID] {
+			delete(pairs, p.ID)
+			continue
+		}
+		seen[p.ID] = true
+		if p.ID != "" && p.key != "" && p.Address != "" && rmValidPin(vmNormalizeThumbprint(p.Thumbprint)) {
+			pairs[p.ID] = p
 		}
 	}
-	return pair, pair.ID != "" && pair.key != "" && pair.Address != "" && rmValidPin(vmNormalizeThumbprint(pair.Thumbprint))
+	return pairs
 }
 
 func bootWatchPath(dir string, g bootGrant) string {
@@ -143,6 +148,16 @@ func (w *bootWatch) observe(host string, jobs []replJobView, now time.Time) erro
 		return errBootReceipt
 	}
 	if found.Status.CutoverAt.IsZero() {
+		// A transient round failure during an active cutover is not a
+		// final decision. Only a finished failure for this handoff counts.
+		rounds := found.Status.RecentRounds
+		if found.Status.State != replStateCutover && len(rounds) != 0 {
+			last := rounds[len(rounds)-1]
+			if (last.Final || last.Kind == "cutover") && (last.Status == "failed" || last.Status == "canceled") &&
+				!last.StartedAt.Before(g.Issued) && !last.FinishedAt.Before(last.StartedAt) && !last.FinishedAt.After(now) {
+				return errBootFinal
+			}
+		}
 		return errBootPending
 	}
 	if found.Status.BootReceipt != g.receipt() {
@@ -181,11 +196,16 @@ func (c *replConsole) acceptBootReceipt(w bootWatch) error {
 		return errBootReceipt
 	}
 	key := w.Plan.Agent + "|" + w.job()
-	if old := c.seen[key]; old != nil && (!old.CutoverAt.IsZero() || old.Boundary != nil) {
-		if nativeHash(old) != nativeHash(w.Receipt) {
+	if old := c.seen[key]; old != nil {
+		if old.PendingSave || len(old.Identities) != 0 && nativeHash(old.Identities) != nativeHash(w.Receipt.Identities) {
 			return errBootReceipt
 		}
-		return nil
+		if !old.CutoverAt.IsZero() || old.Boundary != nil {
+			if nativeHash(old) != nativeHash(w.Receipt) {
+				return errBootReceipt
+			}
+			return nil
+		}
 	}
 	next := make(map[string]*replSeenJob, len(c.seen)+1)
 	for k, v := range c.seen {
@@ -325,22 +345,36 @@ func (w *bootWatch) message(path, state, message string) error {
 
 // Only the console creates this file, after saving the reviewed restart
 // intent. It does not contain the pairing media or any restart command.
+type bootReviewFile struct {
+	Review   bootReview `json:"review"`
+	Checksum string     `json:"checksum"`
+}
+
 func (w bootWatch) recordReview(path string, r rvRecord) error {
 	review, err := w.approval(r, time.Now())
-	if err != nil || !w.validReview(review, time.Now()) || recoveryCreate(path+".restart", review) != nil {
+	if err != nil || !w.validReview(review, time.Now()) || recoveryCreate(path+".restart", bootReviewFile{review, nativeHash(review)}) != nil {
 		return errBootWatch
 	}
 	return nil
 }
 
-func (w *bootWatch) readReview(path string, now time.Time) error {
+func (w bootWatch) savedReview(path string, now time.Time) (bootReview, error) {
 	data, err := os.ReadFile(path + ".restart")
 	if os.IsNotExist(err) && w.Review == nil {
-		return errBootPending
+		return bootReview{}, errBootPending
 	}
-	var v bootReview
-	if err != nil || json.Unmarshal(data, &v) != nil || !w.validReview(v, now) || w.Review != nil && *w.Review != v {
-		return errBootWatch
+	var file bootReviewFile
+	if err != nil || json.Unmarshal(data, &file) != nil || file.Checksum != nativeHash(file.Review) ||
+		!w.validReview(file.Review, now) || w.Review != nil && *w.Review != file.Review {
+		return bootReview{}, errBootIntent
+	}
+	return file.Review, nil
+}
+
+func (w *bootWatch) readReview(path string, now time.Time) error {
+	v, err := w.savedReview(path, now)
+	if err != nil {
+		return err
 	}
 	if w.Review == nil {
 		w.Review = &v

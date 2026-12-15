@@ -180,9 +180,24 @@ func scanApplications(ctx context.Context, dir string, check func(string, rvReco
 	}
 }
 
+func (a *clientAccess) applicationCurrent(now time.Time) bool {
+	if a == nil || a.Startup == nil || len(a.Events) == 0 || !a.Startup.Grant.fresh(now) {
+		return false
+	}
+	last := a.Events[len(a.Events)-1]
+	return last.State == a.State && !now.Before(last.At) && now.Sub(last.At) <= applicationWindow
+}
+
 func savedApplication(path string, r rvRecord) applicationProof {
 	proof := readApplication(path)
 	if !proof.Passed {
+		if proof.At.IsZero() && r.Access.applicationCurrent(time.Now()) && applicationUnchanged(path, r) {
+			_, claimErr := os.Stat(path + ".claim")
+			_, resultErr := os.Stat(path + ".result")
+			if os.IsNotExist(claimErr) && os.IsNotExist(resultErr) {
+				return applicationProof{Message: "Waiting for the Target Service to begin the approved checks. Keep ordinary clients blocked."}
+			}
+		}
 		return proof
 	}
 	claim, claimErr := os.ReadFile(path + ".claim")

@@ -57,10 +57,8 @@ func (a *application) bootServiceReady(pair replAgentRecord) error {
 
 func (s *rmWindowsService) publishBootStatus(dir string, c *replConsole) error {
 	status := bootServiceStatus{Version: appVersion, At: time.Now().UTC()}
-	for _, p := range c.Records() {
-		if _, ok := c.bootPair(p.ID); ok {
-			status.Pairs = append(status.Pairs, bootPairID(p))
-		}
+	for _, p := range c.bootPairs() {
+		status.Pairs = append(status.Pairs, bootPairID(p))
 	}
 	return recoverySave(filepath.Join(dir, "ready.json"), status)
 }
@@ -74,6 +72,8 @@ func (s *rmWindowsService) bootWatchLoop(dir string) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	var active sync.Map
+	workers := make(chan struct{}, 8)
+	finished := map[string]bool{}
 	var published time.Time
 	for s.ctx.Err() == nil {
 		c := s.app.replConsole()
@@ -84,17 +84,26 @@ func (s *rmWindowsService) bootWatchLoop(dir string) {
 		}
 		paths, _ := filepath.Glob(filepath.Join(dir, "*.watch"))
 		for _, path := range paths {
-			if _, ok := active.Load(path); ok {
+			if len(workers) == cap(workers) || s.ctx.Err() != nil {
+				break
+			}
+			if _, ok := active.Load(path); ok || finished[path] {
 				continue
 			}
 			w, err := openBootWatch(path)
-			if err != nil || w.Startup.State == bootConfirmed || w.Startup.State == bootAttention {
+			if err != nil {
 				continue
 			}
+			if w.Startup.State == bootConfirmed || w.Startup.State == bootAttention {
+				finished[path] = true
+				continue
+			}
+			workers <- struct{}{}
 			active.Store(path, true)
 			wg.Add(1)
 			go func(path string, w bootWatch) {
 				defer wg.Done()
+				defer func() { <-workers }()
 				defer active.Delete(path)
 				ctx, cancel := context.WithTimeout(s.ctx, 80*time.Second)
 				defer cancel()
@@ -130,7 +139,7 @@ func (s *rmWindowsService) checkBootWatch(ctx context.Context, c *replConsole, p
 	if c == nil {
 		return w.message(path, w.Startup.State, errBootService.Error())
 	}
-	pair, ok := c.bootPair(w.Plan.Agent)
+	pair, ok := c.bootPairs()[w.Plan.Agent]
 	if !ok || bootPairID(pair) != w.Pair || nativeHash(vmNormalizeThumbprint(pair.Thumbprint)) != g.Source {
 		return w.message(path, w.Startup.State, errBootService.Error())
 	}
@@ -160,7 +169,7 @@ func (s *rmWindowsService) checkBootWatch(ctx context.Context, c *replConsole, p
 			return w.message(path, bootWaiting, "Target Service is checking the final copy. Both servers must remain isolated.")
 		}
 		if err != nil {
-			return w.message(path, bootAttention, errBootReceipt.Error())
+			return w.message(path, bootAttention, err.Error())
 		}
 		if err = recoverySave(path, w.file()); err != nil {
 			return err
@@ -178,7 +187,9 @@ func (s *rmWindowsService) checkBootWatch(ctx context.Context, c *replConsole, p
 			return w.message(path, bootWaiting, "Final return copy verified. Review the report and approve the original server’s restart in the console.")
 		}
 		if err != nil {
-			return w.message(path, bootAttention, errBootWatch.Error())
+			// The console may still be syncing the exclusive decision file.
+			// Re-read it on a later pass without issuing any command.
+			return w.message(path, w.Startup.State, errBootIntent.Error())
 		}
 		r.Return.Step, r.Return.Reverse = rvStarting, w.Receipt.Boundary
 		r.Return.Final = &rvReviewResult{At: w.Review.At}

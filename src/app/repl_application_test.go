@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -238,4 +239,88 @@ func TestApplicationDamagedRequestAndResult(t *testing.T) {
 		t.Fatal("accepted damaged result")
 	}
 	scanApplications(context.Background(), dir, func(string, rvRecord) { t.Fatal("replayed damaged result") })
+}
+
+// The service pass replaces only the disposable read/write check. A last
+// acknowledged transaction in the final report still needs a matching read.
+func TestApplicationGuidedClientReport(t *testing.T) {
+	dir := t.TempDir()
+	base, _, _ := bootWatchFixture(t, true)
+	a := base.Access
+	a.Choice.Applications, a.Choice.TCP, a.ForwardProbe = true, "445,1433", nativeHash("move")
+	g := a.Startup.Grant
+	a.Startup.State, a.Startup.At = bootConfirmed, time.Now().UTC()
+	a.Startup.Evidence = &bootEvidence{Tag: g.Tag, Started: a.Startup.At.Add(-time.Second), Profile: g.Profile, Result: bootIntact}
+	a.State = accessTestOriginal
+	a.record(a.State, "case-123")
+	base.Return.Step = rvClient
+	base.Return.Final = &rvReviewResult{LastCommit: nativeHash("ack-10")}
+	path := applicationPath(dir, base)
+	returnOK(t, queueApplication(dir, base))
+	if !strings.Contains(savedApplication(path, base).Message, "Waiting for the Target Service") {
+		t.Fatal("queued result missing")
+	}
+	last := a.Events[len(a.Events)-1].At
+	if a.applicationCurrent(last.Add(-time.Second)) || a.applicationCurrent(last.Add(applicationWindow+time.Second)) {
+		t.Fatal("stale or future admission")
+	}
+	returnOK(t, runApplication(path, nativeHash(applicationRequest(base)), func() error { return nil }, func(string) error { return nil }))
+	proof := savedApplication(path, base)
+	if !proof.Passed {
+		t.Fatal(proof.Message)
+	}
+	s := &rvStore{path: filepath.Join(dir, "return.json")}
+	approve := func(q rvConfirmation, now time.Time) error {
+		r := rvClone(base)
+		return s.rvRecordDecision(&r, "client", q, now)
+	}
+	q := rvConfirmation{Revision: base.Return.Version, Sole: true, Services: true, Confirm: base.Return.Boundary.Host, Reference: "ops-123", Expected: "ack-10", Read: "ack-10", Write: "manual", ReadBack: "manual"}
+	now := time.Now().UTC()
+	returnRefuse(t, approve(q, now))
+	q.application = &proof
+	returnRefuse(t, approve(q, now))
+	q.Write, q.ReadBack = "", ""
+	returnOK(t, approve(q, now))
+	returnRefuse(t, approve(q, now.Add(applicationWindow+time.Second)))
+	if strings.Contains(returnJSON(q), proof.Binding) {
+		t.Fatal("service proof is a request field")
+	}
+	q.Expected, q.Read = "ack-9", "ack-9"
+	returnRefuse(t, approve(q, now))
+	q.Expected, q.Read = "", ""
+	returnRefuse(t, approve(q, now))
+	base.Return.Final.LastCommit = ""
+	returnOK(t, approve(q, now))
+	base.Access.Version++
+	returnRefuse(t, approve(q, now))
+}
+
+func TestApplicationConcurrentClaim(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "probe")
+	const contenders = 12
+	start := make(chan struct{})
+	done := make(chan error, contenders)
+	var writes atomic.Int32
+	for i := 0; i < contenders; i++ {
+		go func() {
+			<-start
+			done <- runApplication(path, nativeHash("same-admission"), func() error { return nil }, func(step string) error {
+				if step == appWriteShare {
+					writes.Add(1)
+					return errors.New("reply lost")
+				}
+				return nil
+			})
+		}()
+	}
+	close(start)
+	successes := 0
+	for i := 0; i < contenders; i++ {
+		if <-done == nil {
+			successes++
+		}
+	}
+	if writes.Load() != 1 || successes != 1 || readApplication(path).Passed {
+		t.Fatal("competing workers repeated or assumed an uncertain write")
+	}
 }

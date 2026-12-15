@@ -134,17 +134,20 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 			if r.Access.Choice.Restore && !r.Access.startupOK(accessOriginal) {
 				return errBootPending
 			}
-			if action == "client" && r.Access.Choice.Applications {
-				if proof := applicationResult(*r); !proof.Passed {
-					return errors.New(proof.Message)
-				}
-			}
 			state := accessTestOriginal
 			if action == "reconcile" {
 				state = accessClosed
 			}
 			if _, err := r.accessServing(ctx, c, a.accessDriver(), accessOriginal, state); err != nil {
 				return err
+			}
+			if action == "client" && r.Access.Choice.Applications {
+				proof := applicationResult(*r)
+				if !proof.Passed {
+					return errors.New(proof.Message)
+				}
+				q.application = &proof
+				now = time.Now().UTC()
 			}
 		}
 		return store.rvRecordDecision(r, action, q, now)

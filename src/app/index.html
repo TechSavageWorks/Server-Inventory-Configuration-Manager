@@ -29301,12 +29301,23 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       if(r.access&&r.access.startup){isoStartup(box,r.access);}
       if(r.access&&(r.access.pending||r.access.state!=='test-original')){help('Use Client isolation to allow only the test client on the original. Keep the replacement off.');return;}
       if(r.recoveryHold){rcProblem(box,r.recoveryHold);return;}
-      if(r.access&&r.access.choice&&r.access.choice.applications&&(!r.application||!r.application.passed)){
-        help((r.application?r.application.message:'Waiting for application checks.')+' Review the result in Client isolation.');return;
+      var automated=r.access&&r.access.choice&&r.access.choice.applications;
+      var clientFields=[['expected','Expected ID'],['read','ID read from the original']];
+      if(automated){
+        if(!r.application||!r.application.passed){
+          help((r.application?r.application.message:'Waiting for application checks.')+' Review the result in Client isolation.');return;
+        }
+        help('The Target Service verified the share and database writes. Keep the replacement off. Confirm the endpoint and review the saved results.');
+        if(g.final&&g.final.lastCommit){help('Read the last acknowledged ID from the original and confirm it matches the report.');}
+        else{clientFields=[];}
+      }else{
+        help('Verify the replacement is off and the original is serving from its own disks. Allow only the test client. Confirm the endpoint, read the last acknowledged ID, then write and read back a new ID. For files, read a known value. Use short non-sensitive IDs.');
+        clientFields.push(['write','New ID written'],['readBack','New ID read back']);
       }
-      help('Verify the replacement is off and the original is serving from its own disks. Allow only the test client. Confirm the endpoint, read the last acknowledged ID, then write and read back a new ID. For files, read a known value. Use short non-sensitive IDs.');
-      var checks=rcAdd(box,'div','rc-grid');
-      [['expected','Expected ID'],['read','ID read from the original'],['write','New ID written'],['readBack','New ID read back']].forEach(function(pair){rcField(checks,fields,pair[0],pair[1]);});
+      if(clientFields.length){
+        var checks=rcAdd(box,'div','rc-grid');
+        clientFields.forEach(function(pair){rcField(checks,fields,pair[0],pair[1]);});
+      }
       reference();confirm(host,'The original alone accepts writes. The replacement is isolated.','I checked the network name, application services and client endpoint.');
       button('Verify the client report','client',true);
     }else if(step==='protection'){

@@ -542,6 +542,9 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 					start := restart
 					restart = func() error {
 						if e := verify(); e != nil {
+							if record.Access.Choice.Background {
+								return errors.Join(errBootIntent, e)
+							}
 							return e
 						}
 						if e := a.reviewBackgroundRestart(console, record, true); e != nil {

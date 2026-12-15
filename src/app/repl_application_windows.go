@@ -18,7 +18,7 @@ import (
 // Only the dedicated lab host can act as the client. Use the reviewed
 // literal address for both transports, never a browser-supplied endpoint.
 func applicationEndpoint(c *replConsole, r rvRecord) (string, error) {
-	rec, ok := c.bootPair(r.Agent)
+	rec, ok := c.bootPairs()[r.Agent]
 	if !ok || nativeHash(vmNormalizeThumbprint(rec.Thumbprint)) != r.Access.Source {
 		return "", errAccessPeer
 	}
@@ -106,19 +106,24 @@ func (w applicationWorker) run(ctx context.Context, path string, r rvRecord) err
 	c, a := w.console, r.Access
 	role := accessRole(r)
 	var host string
-	verify := func() error {
-		if ctx.Err() != nil || c == nil || !a.at("test-"+role) || !a.startupOK(role) || a.Startup == nil || a.Startup.State != bootConfirmed || len(a.Events) == 0 {
+	current := func() error {
+		if ctx.Err() != nil || c == nil || !a.at("test-"+role) || !a.startupOK(role) || a.Startup == nil || a.Startup.State != bootConfirmed {
 			return errAccessPeer
 		}
 		if !a.Choice.Applications || a.Choice.normalize() != nil || !applicationUnchanged(path, r) {
 			return errors.New("the approved application request changed")
 		}
-		last := a.Events[len(a.Events)-1]
-		if last.State != a.State || time.Since(last.At) < 0 || time.Since(last.At) > applicationWindow || !a.Startup.Grant.fresh(time.Now()) {
+		if !a.applicationCurrent(time.Now()) {
 			return errors.New("test client approval expired")
 		}
 		if !a.validPriorProbe() {
 			return errors.New("the original test values cannot be identified")
+		}
+		return nil
+	}
+	verify := func() error {
+		if err := current(); err != nil {
+			return err
 		}
 		var err error
 		host, err = w.endpoint(c, r)
@@ -128,7 +133,11 @@ func (w applicationWorker) run(ctx context.Context, path string, r rvRecord) err
 		if _, err = r.accessServing(ctx, c, w.access, role, a.State); err != nil {
 			return err
 		}
-		return checkApplicationServices(ctx, c, r.Agent)
+		if err = checkApplicationServices(ctx, c, r.Agent); err != nil {
+			return err
+		}
+		// Slow inventory must not carry a write past its authorization.
+		return current()
 	}
 	probe := func(step string) error {
 		return w.probe(ctx, host, nativeHash(a.Startup.Grant), a.ForwardProbe, step)
