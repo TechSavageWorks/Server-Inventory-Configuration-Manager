@@ -13,6 +13,12 @@
 - Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
 - The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
 
+## Portable recovery checks for #909 (development only)
+
+[89b94a0a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/89b94a0a48a83d1330408d791e277abd17bee16f) bounds the test-only JSON route before input is read. [Admission and repeated outages](docs/CONTINUOUS_REPLICATION_HANDOFF.md#transport-admission-and-repeated-outages) cover escaped identifiers, one-byte overflow, lost replies and eight interruptions with continuing intake. Go 1.20.14 passed the focused ordinary and race checks in Cloud. Existing replication, services and Pause are unchanged.
+
+The starting head e1141052 passed all 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49567148159) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49567147753). See [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for the new checks. Next, expand the isolated application consistency tests and assess the remaining integration gates. Keep the engine inactive and checkpoint 61 paused before stage 17. Only the owner can resume local guest testing. No merge, promotion or release. Keep Windows first.
+
 ## Grouped delivery for #909 (development only)
 
 [2d36155](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2d36155575cddb56ef9f464f17a0fbb1f7c938b6) adds a [receipt routing test](docs/CONTINUOUS_REPLICATION_HANDOFF.md#receipts-delivered-to-the-wrong-volume). Two volumes with identical writes refused each other's valid replies. Each kept its full backlog across reopen and confirmed only its own retry. Linux Go 1.20.14 passed 121 tests and 386 subtests both normally and under race detection. [Separate Cloud fixtures](docs/CONTINUOUS_REPLICATION_HANDOFF.md#interrupted-catalogs-and-uneven-streams) checked divergent SQLite histories, 24 sender exits, 144 delayed receipts, six interrupted two-volume replacements and the test route's 192 KiB encoded request limit.
