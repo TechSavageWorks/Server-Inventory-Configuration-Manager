@@ -145,7 +145,11 @@ func (a *clientAccess) startupOK(role string) bool {
 	}
 	b := a.Startup
 	return b != nil && b.Permit == "" && b.Grant.valid() && a.Profile != nil && b.Grant.Source == a.Source && b.Grant.Profile == nativeHash(a.Profile) &&
-		b.Grant.role() == role && (b.State == bootManual && !a.Choice.Background || b.State == bootConfirmed && b.verifies(b.Evidence, b.At))
+		b.Grant.role() == role && (b.State == bootManual && !a.Choice.Background && !a.Choice.Applications || b.State == bootConfirmed && b.verifies(b.Evidence, b.At))
+}
+
+func (a *clientAccess) expiredApproval(now time.Time) bool {
+	return a != nil && (a.Choice.Background || a.Choice.Applications) && (a.Startup == nil || !a.Startup.Grant.fresh(now))
 }
 
 func (a *clientAccess) bootBlocked() bool {

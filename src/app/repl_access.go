@@ -86,6 +86,7 @@ type clientAccess struct {
 	ReplacementDisk string        `json:"replacementDisk"`
 	State           string        `json:"state"`
 	Pending         string        `json:"pending,omitempty"`
+	ForwardProbe    string        `json:"forwardProbe,omitempty"`
 	Dispatched      time.Time     `json:"dispatched,omitempty"`
 	Version         int           `json:"version"`
 	Events          []accessEvent `json:"events"`

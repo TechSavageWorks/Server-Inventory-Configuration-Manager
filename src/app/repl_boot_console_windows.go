@@ -46,6 +46,14 @@ func (a *application) stageBoot(ctx context.Context, c replAgentAPI, r *rvRecord
 	if !g.matches(v.Spec) {
 		return errBootChanged
 	}
+	// Preserve only the synthetic fixture ID from the verified move.
+	// A plan first enabled on return has no earlier application values.
+	if g.Original && ac.Choice.Applications && !ac.Dispatched.IsZero() {
+		if ac.Startup == nil || ac.Startup.State != bootConfirmed || !ac.startupOK(accessReplacement) {
+			return errBootChanged
+		}
+		ac.ForwardProbe = nativeHash(ac.Startup.Grant)
+	}
 	ac.Startup = &bootAttempt{Grant: g, State: bootWaiting, At: now}
 	ac.record("startup-waiting", "")
 	approval.Startup = &g
@@ -272,7 +280,7 @@ func (a *application) checkBoot(ctx context.Context, save bootSave, c *replConso
 // off. The normal client transaction and release approvals remain separate.
 func (a *application) bootManualCheck(ctx context.Context, s *rvStore, c *replConsole, r *rvRecord, q rvConfirmation) error {
 	ac := r.Access
-	if ac == nil || ac.Startup == nil || ac.Choice.Background || !ac.Choice.Restore || !accessConfirm(q, r.Name) || !r.bootBoundary(c) {
+	if ac == nil || ac.Startup == nil || ac.Choice.Background || ac.Choice.Applications || !ac.Choice.Restore || !accessConfirm(q, r.Name) || !r.bootBoundary(c) {
 		return errBootPending
 	}
 	b := ac.Startup

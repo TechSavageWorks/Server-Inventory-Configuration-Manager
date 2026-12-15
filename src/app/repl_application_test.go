@@ -11,7 +11,7 @@ import (
 )
 
 func TestApplicationClaimAndEvidence(t *testing.T) {
-	for _, stop := range []string{"", "ownership", "Read known data and check permissions", "Write and verify share value", "Write and verify database value"} {
+	for _, stop := range []string{"", "ownership", appReadShare, appReadDatabase, appWriteShare, appWriteDatabase} {
 		t.Run("stop-"+stop, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "attempt")
 			binding := nativeHash("approved")
@@ -37,7 +37,7 @@ func TestApplicationClaimAndEvidence(t *testing.T) {
 				t.Fatal(p)
 			}
 			before := calls
-			if runApplication(path, binding, verify, probe) == nil || before != calls || calls != map[string]int{"": 3, "ownership": 0, "Read known data and check permissions": 1, "Write and verify share value": 2, "Write and verify database value": 3}[stop] {
+			if runApplication(path, binding, verify, probe) == nil || before != calls || calls != map[string]int{"": 4, "ownership": 0, appReadShare: 1, appReadDatabase: 2, appWriteShare: 3, appWriteDatabase: 4}[stop] {
 				t.Fatal(calls)
 			}
 		})
@@ -164,7 +164,7 @@ func TestApplicationOwnershipLostBeforeDatabase(t *testing.T) {
 	checks, writes := 0, 0
 	err := runApplication(path, nativeHash("job"), func() error {
 		checks++
-		if checks == 3 {
+		if checks == 4 {
 			return errors.New("owner changed")
 		}
 		return nil
@@ -178,4 +178,64 @@ func TestApplicationOwnershipLostBeforeDatabase(t *testing.T) {
 	if err != nil || p.Passed || writes != 1 || !strings.Contains(p.Message, "owner changed") {
 		t.Fatal(err, p, writes)
 	}
+}
+
+func TestApplicationReturnRequiresForwardValues(t *testing.T) {
+	r, _, _ := bootWatchFixture(t, true)
+	a := r.Access
+	if a.validPriorProbe() {
+		t.Fatal("lost move values")
+	}
+	for _, v := range []string{"other", nativeHash(a.Startup.Grant)} {
+		a.ForwardProbe = v
+		if a.validPriorProbe() {
+			t.Fatal("incorrect previous test identifier")
+		}
+	}
+	a.ForwardProbe = nativeHash("move")
+	if !a.validPriorProbe() {
+		t.Fatal("lost forward ID")
+	}
+	a.Dispatched = time.Time{}
+	if a.validPriorProbe() {
+		t.Fatal("previous attempt accepted on return-only plan")
+	}
+	a.ForwardProbe = ""
+	if !a.validPriorProbe() {
+		t.Fatal("rejected return-only plan")
+	}
+}
+
+func TestApplicationDamagedRequestAndResult(t *testing.T) {
+	dir := t.TempDir()
+	r, _, _ := bootWatchFixture(t, false)
+	r.Access.Choice.Applications = true
+	r.Access.State = accessTestReplacement
+	r.Access.record(accessTestReplacement, "private")
+	path := applicationPath(dir, r)
+	returnOK(t, queueApplication(dir, r))
+	data, err := os.ReadFile(path + ".job")
+	returnOK(t, err)
+	corrupt := strings.Replace(string(data), r.Access.Choice.TestIP, "192.0.2.41", 1)
+	returnOK(t, os.WriteFile(path+".job", []byte(corrupt), 0600))
+	if applicationUnchanged(path, r) {
+		t.Fatal("changed test address")
+	}
+	scanApplications(context.Background(), dir, func(string, rvRecord) { t.Fatal("ran a damaged job") })
+	returnOK(t, os.WriteFile(path+".job", data, 0600))
+	if !applicationUnchanged(path, r) {
+		t.Fatal("expected approved request")
+	}
+	returnOK(t, runApplication(path, nativeHash(applicationRequest(r)), func() error { return nil }, func(string) error { return nil }))
+	if !savedApplication(path, r).Passed {
+		t.Fatal("missing saved success")
+	}
+	data, err = os.ReadFile(path + ".result")
+	returnOK(t, err)
+	corrupt = strings.Replace(string(data), appPassed, "unknown", 1)
+	returnOK(t, os.WriteFile(path+".result", []byte(corrupt), 0600))
+	if savedApplication(path, r).Passed {
+		t.Fatal("accepted damaged result")
+	}
+	scanApplications(context.Background(), dir, func(string, rvRecord) { t.Fatal("replayed damaged result") })
 }

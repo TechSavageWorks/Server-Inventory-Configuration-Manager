@@ -75,7 +75,8 @@ type rvRecord struct {
 
 // rvView is what the page sees: no secret.
 type rvView struct {
-	Application *applicationProof `json:"application,omitempty"`
+	Application  *applicationProof `json:"application,omitempty"`
+	RecoveryHold string            `json:"recoveryHold,omitempty"`
 	rvRecord
 	Sealed      bool   `json:"sealed"`
 	ReverseName string `json:"reverseName"`
@@ -85,6 +86,10 @@ func (r rvRecord) view() rvView {
 	v := rvView{rvRecord: rvClone(r), Sealed: len(r.Sealed) > 0, ReverseName: rvReverseName(r.Name)}
 	v.rvRecord.Sealed = nil
 	if a := v.Access; a != nil && a.Startup != nil {
+		if (a.at(accessClosed) || a.at(accessTestReplacement) || a.at(accessTestOriginal)) && a.Startup.State == bootConfirmed &&
+			a.Startup.Grant.Original == (r.Return != nil) && a.expiredApproval(time.Now()) {
+			v.RecoveryHold = errBootExpired.Error()
+		}
 		a.Startup.Permit, a.Startup.Grant.Tag = "", ""
 		if e := a.Startup.Evidence; e != nil {
 			e.Tag = ""

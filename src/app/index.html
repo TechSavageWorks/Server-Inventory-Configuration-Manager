@@ -28862,7 +28862,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function isoClose(){
     var v=isoView;if(!v){return;}clearTimeout(v.timer);
     isoView=null;actShow(byId('isoDialog'),false);
-    if(v.changed){rpRefresh();if(v.guide&&rv.open&&v.session===rv.session){rv.guide=null;rvLoad();}}
+    if(v.changed||v.guide&&v.record&&v.record.access.choice.applications){rpRefresh();if(v.guide&&rv.open&&v.session===rv.session){rv.guide=null;rvLoad();}}
   }
   function isoOpen(ref,guide){
     var v=isoView={ref:ref,guide:guide,session:rv.session,fields:{restore:true},name:guide&&guide.name};
@@ -28961,7 +28961,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         if(v!==isoView||v.busy||v.editing||v.record!==r){return;}
         var fresh=vmArr(data&&data.isolation).find(function(x){return x.id===r.id;});
         if(err||!fresh){vmSetStatus('isoMessage',err||'Reopen the current job.',true);return;}
-        if(JSON.stringify(r.access.startup)!==JSON.stringify(fresh.access.startup)||JSON.stringify(r.application)!==JSON.stringify(fresh.application)||r.access.version!==fresh.access.version){
+        if(r.recoveryHold!==fresh.recoveryHold||JSON.stringify(r.access.startup)!==JSON.stringify(fresh.access.startup)||JSON.stringify(r.application)!==JSON.stringify(fresh.application)||r.access.version!==fresh.access.version){
           v.changed=true;isoStatus(v,fresh);
         }else{isoWatch(v,r);}
       });
@@ -28970,7 +28970,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function isoFacts(box,a){
     var c=a.choice;
     box.appendChild(dpFacts([['Hyper-V host',a.host],['Switch',a.network],['Original',c.original],['Replacement',c.replacement],['TCP',c.tcp||'None'],['UDP',c.udp||'None'],['Test client',c.testIP]]));
-    if(c.applications){rcAdd(box,'p','migrate-help','Admitting the test client authorizes the local Target Service to check LanmanServer and MSSQLSERVER, check file permissions and write synthetic values to SIMMRecovery$ and the SIMMRecovery database. Reload to see results.');}
+    if(c.applications){rcAdd(box,'p','migrate-help','Admitting the test client authorizes the local Target Service to check LanmanServer and MSSQLSERVER, check file permissions and write synthetic values to SIMMRecovery$ and the SIMMRecovery database. Review the saved result before opening access.');}
     isoStartup(box,a);
   }
   function isoStatus(v,r,check){
@@ -28991,9 +28991,11 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     });
     if(a.choice.applications&&a.state.indexOf('test-')===0){rcButton(bar,'Reload application checks','results',function(){isoLoad(v);});}
     var needBoot=a.choice.restore&&(!a.startup||['confirmed','manual'].indexOf(a.startup.state)<0);
-    if(!a.pending&&a.state==='blocked'&&needBoot){
+    if(r.recoveryHold){
+      rcProblem(box,r.recoveryHold);
+    }else if(!a.pending&&a.state==='blocked'&&needBoot){
       if(!g){rcAdd(box,'p','migrate-help','After the final copy is verified, shut down the original and start the replacement from its copied disk. Startup checks never request another restart.');}
-      if(!a.choice.background&&a.startup&&(!g||g.step==='starting')){option('manual','Record a manual startup check');}
+      if(!a.choice.background&&!a.choice.applications&&a.startup&&(!g||g.step==='starting')){option('manual','Record a manual startup check');}
     }else if(!a.pending&&a.state==='blocked'&&(!g||g.step==='client')){
       rcAdd(box,'p','migrate-help',g?'Keep the replacement off. Test the original from the dedicated client, then verify the report in Protect in reverse.':a.choice.restore?'Keep the original off. Admit only the test client and check the application before opening access.':'After the verified final copy, shut down the original and start the replacement. Only the dedicated client may test it.');
       option('test','Allow test client',true);
@@ -29287,7 +29289,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     }else if(step==='starting'){
       if(r.access&&r.access.choice&&r.access.choice.restore){
         isoStartup(box,r.access);
-        help('Keep the replacement off and client access blocked. A lost reply does not trigger a second restart.'+(r.access.choice.background?' Review saved results in Client isolation.':' Open Client isolation if a manual check is needed.'));
+        help('Keep the replacement off and client access blocked. A lost reply does not trigger a second restart.'+((r.access.choice.background||r.access.choice.applications)?' Review saved results in Client isolation.':' Open Client isolation if a manual check is needed.'));
         clearTimeout(rv.timer);
         if(isoWaiting(r.access)){var session=rv.session;rv.timer=setTimeout(function(){if(rv.open&&rv.session===session&&!rv.busy&&rv.record===r){rvLoad();}},5000);}
         return;
@@ -29298,6 +29300,10 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     }else if(step==='client'){
       if(r.access&&r.access.startup){isoStartup(box,r.access);}
       if(r.access&&(r.access.pending||r.access.state!=='test-original')){help('Use Client isolation to allow only the test client on the original. Keep the replacement off.');return;}
+      if(r.recoveryHold){rcProblem(box,r.recoveryHold);return;}
+      if(r.access&&r.access.choice&&r.access.choice.applications&&(!r.application||!r.application.passed)){
+        help((r.application?r.application.message:'Waiting for application checks.')+' Review the result in Client isolation.');return;
+      }
       help('Verify the replacement is off and the original is serving from its own disks. Allow only the test client. Confirm the endpoint, read the last acknowledged ID, then write and read back a new ID. For files, read a known value. Use short non-sensitive IDs.');
       var checks=rcAdd(box,'div','rc-grid');
       [['expected','Expected ID'],['read','ID read from the original'],['write','New ID written'],['readBack','New ID read back']].forEach(function(pair){rcField(checks,fields,pair[0],pair[1]);});

@@ -236,3 +236,26 @@ func watchRestartReview(t *testing.T, r rvRecord, receipt replSeenJob) rvConfirm
 	e.Boundary = rvEvidenceTemplate(review).Boundary
 	return returnReview(t, review, e)
 }
+
+func TestBootWatchExpiredAccess(t *testing.T) {
+	r, _, _ := bootWatchFixture(t, false)
+	a := r.Access
+	b := a.Startup
+	b.State = bootConfirmed
+	if a.expiredApproval(b.Grant.Issued) || !a.expiredApproval(b.Grant.Issued.Add(bootWindow)) || !a.expiredApproval(b.Grant.Issued.Add(-time.Second)) {
+		t.Fatal("stale startup approval")
+	}
+	b.Grant.Issued = time.Now().Add(-2 * bootWindow)
+	if r.view().RecoveryHold == "" {
+		t.Fatal("no reason shown")
+	}
+	a.Choice.Background = false
+	a.Choice.Applications = true
+	if r.view().RecoveryHold == "" {
+		t.Fatal("expired application approval")
+	}
+	a.Choice.Applications = false
+	if r.view().RecoveryHold != "" {
+		t.Fatal("manual plan was changed")
+	}
+}

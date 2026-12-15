@@ -20,7 +20,20 @@ type applicationProof struct {
 	Passed  bool      `json:"passed"`
 }
 
-const applicationWindow = 10 * time.Minute
+const (
+	applicationWindow = 10 * time.Minute
+	appReadShare      = "Read known share data and check permissions"
+	appReadDatabase   = "Read known database data"
+	appWriteShare     = "Write and verify share value"
+	appWriteDatabase  = "Write and verify database value"
+	appOwnership      = "Confirm ownership and services"
+	appPassed         = "Services, permissions, known data and both synthetic readbacks passed. Administrator approval required."
+)
+
+type applicationResultFile struct {
+	Proof    applicationProof `json:"proof"`
+	Checksum string           `json:"checksum"`
+}
 
 func (p applicationProof) ready(binding string, now time.Time) bool {
 	return p.Passed && recoveryDigest(binding) && p.Binding == binding && !p.At.IsZero() && !now.Before(p.At) && now.Sub(p.At) <= applicationWindow
@@ -61,12 +74,12 @@ func claimApplication(path string) error {
 }
 
 func readApplication(path string) applicationProof {
-	var p applicationProof
+	var file applicationResultFile
 	data, err := os.ReadFile(path + ".result")
-	if err != nil || json.Unmarshal(data, &p) != nil || p.Message == "" {
+	if err != nil || json.Unmarshal(data, &file) != nil || file.Checksum != nativeHash(file.Proof) || file.Proof.Message == "" || file.Proof.Passed && file.Proof.Message != appPassed {
 		return applicationProof{Message: "No confirmed result. Check the Target Service and reconcile any interrupted writes. Keep clients blocked."}
 	}
-	return p
+	return file.Proof
 }
 
 // Persist the current step before calling the provider. A missing reply,
@@ -76,26 +89,23 @@ func runApplication(path, binding string, verify func() error, probe func(string
 		return err
 	}
 	save := func(message string, passed bool) error {
-		data, err := json.Marshal(applicationProof{binding, time.Now().UTC(), message, passed})
-		if err != nil {
-			return err
-		}
-		return replWriteFileAtomic(path+".result", data)
+		proof := applicationProof{binding, time.Now().UTC(), message, passed}
+		return recoverySave(path+".result", applicationResultFile{proof, nativeHash(proof)})
 	}
-	for _, step := range []string{"Read known data and check permissions", "Write and verify share value", "Write and verify database value", "Confirm ownership and services"} {
+	for _, step := range []string{appReadShare, appReadDatabase, appWriteShare, appWriteDatabase, appOwnership} {
 		if err := save(step+" pending. If interrupted, reconcile writes before proceeding.", false); err != nil {
 			return err
 		}
 		if err := verify(); err != nil {
 			return save(err.Error()+". Keep clients blocked and reconcile any writes.", false)
 		}
-		if step != "Confirm ownership and services" {
+		if step != appOwnership {
 			if err := probe(step); err != nil {
 				return save(step+" failed or unconfirmed. Keep clients blocked and reconcile any writes.", false)
 			}
 		}
 	}
-	return save("Services, permissions, known data and both synthetic readbacks passed. Administrator approval required.", true)
+	return save(appPassed, true)
 }
 
 func applicationPath(dir string, r rvRecord) string {
@@ -120,9 +130,27 @@ func applicationRequest(r rvRecord) rvRecord {
 	return request
 }
 
+// Hash the complete admission (including the operation, direction, version
+// and test client). A torn or changed queue file must not start a probe.
+type applicationJob struct {
+	Plan     rvRecord `json:"plan"`
+	Checksum string   `json:"checksum"`
+}
+
+func applicationJobFor(r rvRecord) applicationJob {
+	req := applicationRequest(r)
+	return applicationJob{req, nativeHash(req)}
+}
+
+func applicationUnchanged(path string, r rvRecord) bool {
+	encoded, err := json.Marshal(applicationJobFor(r))
+	data, readErr := os.ReadFile(path + ".job")
+	return err == nil && readErr == nil && bytes.Equal(data, encoded)
+}
+
 func queueApplication(dir string, r rvRecord) error {
 	path := applicationPath(dir, r)
-	return recoveryCreate(path+".job", applicationRequest(r))
+	return recoveryCreate(path+".job", applicationJobFor(r))
 }
 
 func scanApplications(ctx context.Context, dir string, check func(string, rvRecord)) {
@@ -139,9 +167,13 @@ func scanApplications(ctx context.Context, dir string, check func(string, rvReco
 		if _, err := os.Stat(path + ".result"); !os.IsNotExist(err) {
 			continue
 		}
-		var r rvRecord
+		var job applicationJob
 		data, err := os.ReadFile(file)
-		if err != nil || json.Unmarshal(data, &r) != nil || r.Access == nil || !r.Access.Choice.Applications || r.Access.Startup == nil || path != applicationPath(dir, r) {
+		if err != nil || json.Unmarshal(data, &job) != nil || job.Checksum != nativeHash(job.Plan) {
+			continue
+		}
+		r := job.Plan
+		if r.Access == nil || !r.Access.Choice.Applications || r.Access.Startup == nil || path != applicationPath(dir, r) {
 			continue
 		}
 		check(path, r)
@@ -153,12 +185,23 @@ func savedApplication(path string, r rvRecord) applicationProof {
 	if !proof.Passed {
 		return proof
 	}
-	request := applicationRequest(r)
-	encoded, err := json.Marshal(request)
-	job, readErr := os.ReadFile(path + ".job")
 	claim, claimErr := os.ReadFile(path + ".claim")
-	if err != nil || readErr != nil || claimErr != nil || string(claim) != "claimed" || !bytes.Equal(job, encoded) || !proof.ready(nativeHash(request), time.Now()) {
+	now := time.Now()
+	if claimErr != nil || string(claim) != "claimed" || !applicationUnchanged(path, r) || !proof.ready(nativeHash(applicationRequest(r)), now) || !r.Access.Startup.Grant.fresh(now) {
 		return applicationProof{Message: "The application result is stale, incomplete or belongs to a different approval. Keep clients blocked."}
 	}
 	return proof
+}
+
+// A plan installed only for the return starts with the known seeds. When
+// both legs are covered, require the actual forward values before creating
+// any new ones. A changed or missing identifier must not weaken this test.
+func (a *clientAccess) validPriorProbe() bool {
+	if a == nil || a.Startup == nil {
+		return false
+	}
+	if !a.Startup.Grant.Original || a.Dispatched.IsZero() {
+		return a.ForwardProbe == ""
+	}
+	return recoveryDigest(a.ForwardProbe) && a.ForwardProbe != nativeHash(a.Startup.Grant)
 }

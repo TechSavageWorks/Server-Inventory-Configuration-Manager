@@ -101,7 +101,7 @@ func (a *application) syncBootWatch(s *rvStore, c *replConsole, r *rvRecord) err
 		return s.bootNote(r, bootAttention, b.Message)
 	}
 	if !b.Grant.fresh(time.Now()) {
-		return errBootWatch
+		return errBootExpired
 	}
 	if b.State != bootConfirmed {
 		if _, err = a.backgroundPair(c, *r); err != nil {

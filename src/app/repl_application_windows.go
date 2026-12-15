@@ -18,7 +18,7 @@ import (
 // Only the dedicated lab host can act as the client. Use the reviewed
 // literal address for both transports, never a browser-supplied endpoint.
 func applicationEndpoint(c *replConsole, r rvRecord) (string, error) {
-	rec, ok := c.Record(r.Agent)
+	rec, ok := c.bootPair(r.Agent)
 	if !ok || nativeHash(vmNormalizeThumbprint(rec.Thumbprint)) != r.Access.Source {
 		return "", errAccessPeer
 	}
@@ -61,6 +61,9 @@ func applicationAvailable(r rvRecord) error {
 }
 
 func applicationResult(r rvRecord) applicationProof {
+	if r.Access == nil || r.Access.Startup == nil || !r.Access.validPriorProbe() {
+		return applicationProof{Message: "The application approval is incomplete. Keep clients blocked."}
+	}
 	path := applicationPath(applicationDir(vmReceiverServiceDataDir()), r)
 	return savedApplication(path, r)
 }
@@ -81,34 +84,56 @@ func (s *rmWindowsService) applicationLoop(dir string) {
 func (s *rmWindowsService) checkApplication(path string, r rvRecord) {
 	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Minute)
 	defer cancel()
-	c := s.app.replConsole()
-	a := r.Access
+	if !s.app.serviceMode {
+		return
+	}
+	w := applicationWorker{s.app.replConsole(), s.app.accessDriver(), applicationEndpoint, applicationProbe}
+	if err := w.run(ctx, path, r); err != nil {
+		s.app.serviceLog("Application checks could not save progress. Keep clients blocked.")
+	}
+}
+
+// All checks use the same paired agent and the same approved client.
+// Recheck the live owner and isolation immediately before each probe.
+type applicationWorker struct {
+	console  *replConsole
+	access   accessProvider
+	endpoint func(*replConsole, rvRecord) (string, error)
+	probe    func(context.Context, string, string, string, string) error
+}
+
+func (w applicationWorker) run(ctx context.Context, path string, r rvRecord) error {
+	c, a := w.console, r.Access
 	role := accessRole(r)
 	var host string
 	verify := func() error {
-		if c == nil || !a.at("test-"+role) || !a.startupOK(role) || a.Startup.State != bootConfirmed || len(a.Events) == 0 || a.Choice.normalize() != nil {
+		if ctx.Err() != nil || c == nil || !a.at("test-"+role) || !a.startupOK(role) || a.Startup == nil || a.Startup.State != bootConfirmed || len(a.Events) == 0 {
 			return errAccessPeer
 		}
+		if !a.Choice.Applications || a.Choice.normalize() != nil || !applicationUnchanged(path, r) {
+			return errors.New("the approved application request changed")
+		}
 		last := a.Events[len(a.Events)-1]
-		if last.State != a.State || time.Since(last.At) < 0 || time.Since(last.At) > applicationWindow {
+		if last.State != a.State || time.Since(last.At) < 0 || time.Since(last.At) > applicationWindow || !a.Startup.Grant.fresh(time.Now()) {
 			return errors.New("test client approval expired")
 		}
+		if !a.validPriorProbe() {
+			return errors.New("the original test values cannot be identified")
+		}
 		var err error
-		host, err = applicationEndpoint(c, r)
+		host, err = w.endpoint(c, r)
 		if err != nil {
 			return err
 		}
-		if _, err = r.accessServing(ctx, c, hyperVClientAccess, role, a.State); err != nil {
+		if _, err = r.accessServing(ctx, c, w.access, role, a.State); err != nil {
 			return err
 		}
 		return checkApplicationServices(ctx, c, r.Agent)
 	}
 	probe := func(step string) error {
-		return applicationProbe(ctx, host, nativeHash(a.Startup.Grant), step)
+		return w.probe(ctx, host, nativeHash(a.Startup.Grant), a.ForwardProbe, step)
 	}
-	if err := runApplication(path, nativeHash(r), verify, probe); err != nil {
-		s.app.serviceLog("Application checks could not save progress. Keep clients blocked.")
-	}
+	return runApplication(path, nativeHash(r), verify, probe)
 }
 
 func checkApplicationServices(ctx context.Context, c *replConsole, id string) error {
@@ -126,8 +151,8 @@ func checkApplicationServices(ctx context.Context, c *replConsole, id string) er
 	return applicationServices(rows)
 }
 
-func applicationProbe(ctx context.Context, host, id, step string) error {
-	data, err := json.Marshal(map[string]string{"server": host, "id": id, "step": step})
+func applicationProbe(ctx context.Context, host, id, previous, step string) error {
+	data, err := json.Marshal(map[string]string{"server": host, "id": id, "previous": previous, "step": step})
 	if err != nil {
 		return err
 	}
@@ -144,43 +169,56 @@ func applicationProbe(ctx context.Context, host, id, step string) error {
 // Fixed disposable fixtures. No free-form queries, paths or credentials.
 // The known file must be readable but not writable. Only create new files
 // and insert unique rows. Never replace or clean up an uncertain value.
-const applicationScript = `
-$ErrorActionPreference='Stop'
-$q=[Console]::In.ReadToEnd() | ConvertFrom-Json
-$root='\\'+$q.server+'\SIMMRecovery$\'
-$known=$root+'known.txt'
-$path=$root+$q.id+'.txt'
-$share='share-'+$q.id
-$db='database-'+$q.id
-if($q.step -eq 'Write and verify share value'){
- $f=[IO.File]::Open($path,'CreateNew','Write','None')
- try { $b=[Text.Encoding]::ASCII.GetBytes($share); $f.Write($b,0,$b.Length); $f.Flush($true) } finally { $f.Dispose() }
- if([IO.File]::ReadAllText($path) -cne $share){throw 'readback'}
-} else {
+const applicationSQL = `
+function Confirm-SimmProbeRow($server, $id, $expected, [bool]$create) {
  $cn=New-Object System.Data.SqlClient.SqlConnection
- $cn.ConnectionString="Server=tcp,$($q.server),1433;Database=SIMMRecovery;Integrated Security=True;Encrypt=True;TrustServerCertificate=False;ConnectRetryCount=0;Pooling=False;Connect Timeout=8"
- $cn.Open()
+ $cn.ConnectionString="Server=tcp,$server,1433;Database=SIMMRecovery;Integrated Security=True;Encrypt=True;TrustServerCertificate=False;ConnectRetryCount=0;Pooling=False;Connect Timeout=8"
  try {
+  $cn.Open()
   $cmd=$cn.CreateCommand()
   $cmd.CommandTimeout=8
-  if($q.step -eq 'Read known data and check permissions'){
-   if([IO.File]::ReadAllText($known) -cne 'SIMM-share-known'){throw 'known'}
-   try { $f=[IO.File]::Open($known,'Open','Write','None'); $f.Dispose(); throw 'writable' } catch [UnauthorizedAccessException] {}
-   $id='known'
-   $expected='SIMM-database-known'
-  } elseif($q.step -eq 'Write and verify database value'){
-   $id=$q.id
-   $expected=$db
+  [void]$cmd.Parameters.AddWithValue('@id',$id)
+  if($create){
    $cmd.CommandText='INSERT INTO dbo.Probes (ProbeID, ProbeValue) VALUES (@id, @value)'
-   [void]$cmd.Parameters.AddWithValue('@id',$id)
    [void]$cmd.Parameters.AddWithValue('@value',$expected)
    if($cmd.ExecuteNonQuery() -ne 1){throw 'insert'}
-   $cmd.Parameters.Clear()
-  } else {throw 'operation'}
+   $cmd.Parameters.RemoveAt('@value')
+  }
   $cmd.CommandText='SELECT ProbeValue FROM dbo.Probes WHERE ProbeID=@id'
-  [void]$cmd.Parameters.AddWithValue('@id',$id)
-  if($cmd.ExecuteScalar() -cne $expected){throw 'readback'}
+  $reader=$cmd.ExecuteReader()
+  try {
+   if(!$reader.Read() -or $reader.GetString(0) -cne $expected -or $reader.Read()){throw 'readback'}
+  } finally { $reader.Dispose() }
  } finally { $cn.Dispose() }
 }
+`
+
+const applicationFixtures = `
+function Confirm-SimmFixtures($root, $q) {
+ if($q.id -cnotmatch '^[a-f0-9]{64}$' -or ($q.previous -and ($q.previous -ceq $q.id -or $q.previous -cnotmatch '^[a-f0-9]{64}$'))){throw 'identity'}
+ if($q.step -ceq '` + appReadShare + `'){
+  $known=$root+'known.txt'
+  if([IO.File]::ReadAllText($known) -cne 'SIMM-share-known'){throw 'known'}
+  try { $f=[IO.File]::Open($known,'Open','Write','None'); $f.Dispose(); throw 'writable' } catch [UnauthorizedAccessException] {}
+  if($q.previous -and [IO.File]::ReadAllText($root+$q.previous+'.txt') -cne ('share-'+$q.previous)){throw 'previous file'}
+ } elseif($q.step -ceq '` + appReadDatabase + `'){
+  Confirm-SimmProbeRow $q.server 'known' 'SIMM-database-known' $false
+  if($q.previous){Confirm-SimmProbeRow $q.server $q.previous ('database-'+$q.previous) $false}
+ } elseif($q.step -ceq '` + appWriteShare + `'){
+  $path=$root+$q.id+'.txt'
+  $share='share-'+$q.id
+  $f=[IO.File]::Open($path,'CreateNew','Write','None')
+  try { $b=[Text.Encoding]::ASCII.GetBytes($share); $f.Write($b,0,$b.Length); $f.Flush($true) } finally { $f.Dispose() }
+  if([IO.File]::ReadAllText($path) -cne $share){throw 'readback'}
+ } elseif($q.step -ceq '` + appWriteDatabase + `'){
+  Confirm-SimmProbeRow $q.server $q.id ('database-'+$q.id) $true
+ } else {throw 'operation'}
+}
+`
+
+const applicationScript = `$ErrorActionPreference='Stop'
+` + applicationSQL + applicationFixtures + `
+$q=[Console]::In.ReadToEnd() | ConvertFrom-Json
+Confirm-SimmFixtures ('\\'+$q.server+'\SIMMRecovery$\') $q
 'verified'
 `

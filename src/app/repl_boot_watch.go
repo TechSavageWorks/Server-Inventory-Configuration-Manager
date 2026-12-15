@@ -32,6 +32,7 @@ type bootReview struct {
 var (
 	errBootWatch   = errors.New("the Target Service record is missing, damaged or does not match this approval. Keep clients blocked and reconcile both servers")
 	errBootReceipt = errors.New("the verified final copy does not match this handoff. Check the paired job and keep clients blocked")
+	errBootExpired = errors.New("the startup approval expired or the clock changed. Keep clients blocked and reconcile both servers before a new handoff")
 	errBootService = errors.New("check the matching local Target Service and its agent pairing. Keep clients blocked. No restart or network change will be repeated")
 )
 

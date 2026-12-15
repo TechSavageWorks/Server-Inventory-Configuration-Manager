@@ -258,7 +258,7 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 		if err != nil {
 			return nil, err
 		}
-		if r.Access.Choice.Background {
+		if r.Access.Choice.Background || r.Access.Choice.Applications {
 			if _, err = a.backgroundPair(c, r); err != nil {
 				return nil, err
 			}
@@ -337,8 +337,8 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 				return nil, errors.New("read the known value from the test client, then write and read back a different value before opening access")
 			}
 		}
-		if policy.Choice.Background && (policy.Startup == nil || !policy.Startup.Grant.fresh(time.Now())) {
-			return nil, errBootWatch
+		if policy.expiredApproval(time.Now()) {
+			return nil, errBootExpired
 		}
 		if policy.Choice.Applications {
 			if policy.Startup == nil || policy.Startup.State != bootConfirmed {
@@ -348,6 +348,9 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 				return nil, err
 			}
 			if action == "access-test" {
+				if _, err := a.backgroundPair(c, r); err != nil {
+					return nil, err
+				}
 				if err := applicationAvailable(r); err != nil {
 					return nil, err
 				}
