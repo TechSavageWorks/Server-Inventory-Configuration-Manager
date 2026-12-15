@@ -1,3 +1,7 @@
+## Agent rules moved out of AGENTS.md · 2026-12-15
+
+`AGENTS.md` was about 816 KB, too long for Claude or Codex to load whole. It is now a 10 KB summary of the rules every change needs. All 285 numbered rules moved word for word into `docs/agents/rules/` (ten per file, anchors `#rule-N`, the second use of a duplicated number is `#rule-N-2`), with an index in `docs/agents/README.md`. Unnumbered notes went to `docs/agents/working-notes.md`, and the 3.4.7–3.5.45 release preparation paragraphs went to `docs/agents/release-preparation-history.md`. Rule numbers did not change. Add new rules to `docs/agents/rules/` and the index (286 is next), not to `AGENTS.md`. `docs/agents` is left out of the Windows CI fingerprint because no Windows test reads it.
+
 ## Windows server migration and return · [PR #1029](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1029)
 
 Phase 7 starts with the full Windows system disk route for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). See [what passed, what failed and how to repeat it](docs/VALIDATION.md#phase-7-full-windows-migration-and-return) and the [operator procedure](docs/USER_GUIDE.md#return-a-windows-system-disk-to-the-original-server).
