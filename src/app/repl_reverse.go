@@ -75,6 +75,7 @@ type rvRecord struct {
 
 // rvView is what the page sees: no secret.
 type rvView struct {
+	Application *applicationProof `json:"application,omitempty"`
 	rvRecord
 	Sealed      bool   `json:"sealed"`
 	ReverseName string `json:"reverseName"`

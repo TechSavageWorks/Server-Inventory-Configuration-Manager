@@ -121,6 +121,11 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 			if r.Access.Choice.Restore && !r.Access.startupOK(accessOriginal) {
 				return errBootPending
 			}
+			if action == "client" && r.Access.Choice.Applications {
+				if proof := applicationResult(*r); !proof.Passed {
+					return errors.New(proof.Message)
+				}
+			}
 			state := accessTestOriginal
 			if action == "reconcile" {
 				state = accessClosed

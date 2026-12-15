@@ -51,3 +51,35 @@ func TestApplicationExpectedServices(t *testing.T) {
 		t.Fatal("stopped service")
 	}
 }
+
+func TestApplicationScopeAndInterruptedClaim(t *testing.T) {
+	_, r, _ := isolationFixture()
+	c := r.Access.Choice
+	if c.normalize() != nil {
+		t.Fatal("manual plan changed")
+	}
+	c.Applications = true
+	for _, ports := range []string{"445", "1433", "1445,1433", "445,14330"} {
+		c.TCP = ports
+		c.Restore = true
+		if c.normalize() == nil {
+			t.Fatal(ports)
+		}
+	}
+	c.TCP = "1433,445"
+	c.Restore = false
+	if c.normalize() == nil {
+		t.Fatal("manual startup accepted")
+	}
+	c.Restore = true
+	if err := c.normalize(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "interrupted")
+	if err := claimApplication(path + ".claim"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runApplication(path, nativeHash("test"), nil, nil); err == nil || readApplication(path).Passed {
+		t.Fatal("replayed an interrupted check")
+	}
+}

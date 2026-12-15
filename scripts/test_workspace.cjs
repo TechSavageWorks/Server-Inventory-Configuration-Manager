@@ -5677,7 +5677,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.locator('#rvDialog [data-rc-action="isolation"]').click();
   await action('test').waitFor();await p.setViewportSize({width:390,height:740});
   assert(await box.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'startup status clipped');
-  await snap('compact');assert.deepEqual(calls,['access-preview','access-enable']);assert.deepEqual(f.dialogs,[]);
+  await snap('compact');
+  await p.locator('#isoClose').click();
+  record.access.choice.applications=true;record.access.state='test-original';record.guided.step='protection';
+  record.application={at:now,passed:false,message:'Database readback unconfirmed. Keep clients blocked.'};
+  await p.locator('#rvDialog [data-rc-action="isolation"]').click();
+  await box.getByText(/Database readback unconfirmed/).waitFor();
+  assert.equal(await action('open').count(),0);
+  record.application={at:now,passed:true,message:'Synthetic readbacks passed.'};
+  await action('results').click();await action('open').waitFor();
+  assert.match(await box.innerText(),/Synthetic readbacks passed/);
+  assert.deepEqual(calls,['access-preview','access-enable']);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
  await check('Guided return compares both copies, handles missing replies and keeps protection until a fresh point',async()=>{const f=await fixture(browser);try{

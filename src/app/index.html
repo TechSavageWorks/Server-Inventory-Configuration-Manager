@@ -28907,12 +28907,15 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var grid=rcAdd(box,'div','rc-grid');
     [['original','Original VM name'],['replacement','Replacement VM name'],['tcp','TCP ports'],['udp','UDP ports'],['testIP','Test client IPv4 address']].forEach(function(item){rcField(grid,f,item[0],item[1]);});
     rcAdd(box,'p','migrate-help','List every incoming application port, separated by commas. Leave an unused protocol blank. Other ports stay unchanged. Use one dedicated client with a fixed, unshared address.');
+    rcField(box,f,'applications','Run disposable share and SQL Server checks in the local Target Service after test admission',true);
+    rcAdd(box,'p','migrate-help','Lab only. Use this Hyper-V host as the dedicated test client, automatic startup, TCP 445 and 1433, and the SIMMRecovery fixtures.');
     rcField(box,f,'restore','Confirm Windows startup and restore fixed network addresses automatically',true);
     rcAdd(box,'p','migrate-help','Keep Hyper-V Data Exchange enabled. For DHCP or custom routes, clear this option and handle the network settings manually.');
     var bar=rcAdd(box,'div','migrate-row');
     rcButton(bar,'Review isolation','preview',function(){
       var g=v.guide;
       v.plan={agent:v.ref.agent,job:g?g.reverseJob:v.ref.id,id:g?g.id:'',revision:g?g.guided.version:0,access:{original:f.original||'',replacement:f.replacement||'',tcp:f.tcp||'',udp:f.udp||'',testIP:f.testIP||'',restore:!!f.restore}};
+      if(f.applications){v.plan.access.applications=true;}
       isoSend(v,Object.assign({action:'access-preview'},v.plan),function(p){v.preview=p;isoConfirm(v,'enable',p.serving==='original'?'Block the replacement':'Block the original');});
     },true);
   }
@@ -28961,6 +28964,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function isoFacts(box,a){
     var c=a.choice;
     box.appendChild(dpFacts([['Hyper-V host',a.host],['Switch',a.network],['Original',c.original],['Replacement',c.replacement],['TCP',c.tcp||'None'],['UDP',c.udp||'None'],['Test client',c.testIP]]));
+    if(c.applications){rcAdd(box,'p','migrate-help','Admitting the test client authorizes the local Target Service to check LanmanServer and MSSQLSERVER, check file permissions and write synthetic values to SIMMRecovery$ and the SIMMRecovery database. Reload to see results.');}
     isoStartup(box,a);
   }
   function isoStatus(v,r,check){
@@ -28970,11 +28974,16 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(check){rcAdd(box,'p','migrate-help','Original '+check.originalPower+' · Replacement '+check.replacementPower+' · '+fmtWhen(check.checked));}
     if(a.pending){rcProblem(box,'Check the adapters and block both again. No access will be opened automatically.');}
     isoFacts(box,a);
+    if(a.choice.applications&&a.state.indexOf('test-')===0){
+      var result=r.application;
+      rcAdd(box,'p','migrate-help',result?((result.at&&result.at.indexOf('0001')!==0?fmtWhen(result.at)+' · ':'')+result.message):'Ordinary clients remain blocked. Reload to check Target Service progress.');
+    }
     var bar=rcAdd(box,'div','migrate-row');
     function option(key,label,primary){rcButton(bar,label,key,function(){isoConfirm(v,key,label);},primary);}
     rcButton(bar,'Check both adapters','check',function(){
       isoSend(v,{action:'access-check',id:r.id,accessVersion:a.version},function(p){isoStatus(v,p.record,p);});
     });
+    if(a.choice.applications&&a.state.indexOf('test-')===0){rcButton(bar,'Reload application checks','results',function(){isoLoad(v);});}
     var needBoot=a.choice.restore&&(!a.startup||['confirmed','manual'].indexOf(a.startup.state)<0);
     if(!a.pending&&a.state==='blocked'&&needBoot){
       if(!g){rcAdd(box,'p','migrate-help','After the final copy is verified, shut down the original and start the replacement from its copied disk. The console checks startup without requesting another restart.');}
@@ -28983,7 +28992,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       rcAdd(box,'p','migrate-help',g?'Keep the replacement off. Test the original from the dedicated client, then verify the report in Protect in reverse.':a.choice.restore?'Keep the original off. Admit only the test client and check the application before opening access.':'After the verified final copy, shut down the original and start the replacement. Only the dedicated client may test it.');
       option('test','Allow test client',true);
     }else if(!a.pending&&(a.state==='test-replacement'||a.state==='test-original'&&g&&g.step==='protection')){
-      option('open',g?'Open original to clients':'Open replacement to clients',true);
+      if(!a.choice.applications||(r.application&&r.application.passed)){option('open',g?'Open original to clients':'Open replacement to clients',true);}
     }else if(!a.pending&&a.state==='original'&&!g){
       rcAdd(box,'p','migrate-help','Use Cut over now on this job. The console blocks both servers before requesting the final copy.');
     }else if(!a.pending&&a.state==='replacement'&&!g){
@@ -29004,7 +29013,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var warning={enable:'The serving VM stays available. The console blocks the listed ports on the standby now and on both VMs at cutover. Use Cut over now for this job.',block:'This interrupts client access to both VMs, including the test client. Recovery may require shutting both down.',test:'Only the dedicated IPv4 client may reach the listed ports. The other server must be off.',open:'Ordinary clients will reach the verified server. The other server must stay off until it starts as a receiver.',remove:'This removes the rules created for this job. Both VMs must be off. Control access independently before starting either VM.'};
     warning.manual='Use only after checking the startup disk and repairing the network independently. The console checks the paired agent, both adapters and whether the previous VM is off. Client traffic stays blocked.';
     rcAdd(box,'p','migrate-help',warning[action]);isoFacts(box,a);
-    if(action==='open'&&!g){
+    if(action==='open'&&!g&&!a.choice.applications){
       rcAdd(box,'p','migrate-help','Use the test client to read a known value, then write a new value and read it back. Enter non-sensitive IDs only.');
       var grid=rcAdd(box,'div','rc-grid');
       [['expected','Expected ID'],['read','ID read'],['write','New ID written'],['readBack','New ID read back']].forEach(function(item){rcField(grid,f,item[0],item[1]);});

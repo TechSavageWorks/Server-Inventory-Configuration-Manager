@@ -29,12 +29,13 @@ const (
 )
 
 type accessChoice struct {
-	Original    string `json:"original"`
-	Replacement string `json:"replacement"`
-	TCP         string `json:"tcp"`
-	UDP         string `json:"udp"`
-	TestIP      string `json:"testIP"`
-	Restore     bool   `json:"restore,omitempty"`
+	Applications bool   `json:"applications,omitempty"`
+	Original     string `json:"original"`
+	Replacement  string `json:"replacement"`
+	TCP          string `json:"tcp"`
+	UDP          string `json:"udp"`
+	TestIP       string `json:"testIP"`
+	Restore      bool   `json:"restore,omitempty"`
 }
 
 type accessNode struct {
@@ -158,6 +159,10 @@ func (c *accessChoice) normalize(links ...string) error {
 			fields[i] = strconv.Itoa(n)
 		}
 		*list = strings.Join(fields, ",")
+	}
+	ports := "," + c.TCP + ","
+	if c.Applications && (!c.Restore || !strings.Contains(ports, ",445,") || !strings.Contains(ports, ",1433,")) {
+		return errors.New("automatic application checks require automatic startup and isolated TCP ports 445 and 1433")
 	}
 	if count == 0 || count > 16 {
 		return errors.New("choose 1 to 16 application ports, including every way clients reach this workload")

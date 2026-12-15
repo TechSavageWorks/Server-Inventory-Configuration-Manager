@@ -78,6 +78,12 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		records, isolations := []rvView{}, []rvView{}
 		for _, v := range store.List() {
 			if v.Access.active() {
+				if v.Access.Choice.Applications && (v.Access.State == accessTestOriginal || v.Access.State == accessTestReplacement) {
+					if current, ok := store.Get(v.ID); ok && current.Access != nil && current.Access.Startup != nil && current.Access.Version == v.Access.Version {
+						result := applicationResult(current)
+						v.Application = &result
+					}
+				}
 				isolations = append(isolations, v)
 			}
 			if v.Access == nil || v.Return != nil {
