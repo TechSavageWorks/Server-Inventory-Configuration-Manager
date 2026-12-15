@@ -115,6 +115,9 @@ func (r rvRecord) canOpenAccess(state string) bool {
 	if !a.active() || a.Pending != "" {
 		return false
 	}
+	if !a.startupOK(strings.TrimPrefix(state, "test-")) {
+		return false
+	}
 	switch state {
 	case accessTestReplacement:
 		return a.State == accessClosed && f == nil && r.State == rvStateAccess

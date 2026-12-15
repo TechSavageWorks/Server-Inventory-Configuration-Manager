@@ -58,7 +58,7 @@ func hyperVClientAccess(ctx context.Context, q accessRequest) (accessPair, error
 	return empty, errors.New("Hyper-V could not verify the requested adapter rules. Inspect both VMs")
 }
 
-const accessHyperVScript = `
+const accessHyperVPrelude = `
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
@@ -102,6 +102,8 @@ function Confirm-AccessPair($actual,$want) {
   if(($x.rules -join ',') -cne ($y.rules -join ',')){throw 'changed'}
  }
 }
+`
+const accessHyperVScript = accessHyperVPrelude + `
 function Set-AccessRule($which,$key,$remove) {
  $node=$seen.$which
  $link=@(Hyper-V\Get-VMNetworkAdapter -VM (Hyper-V\Get-VM -Id ([guid]$node.vm)))

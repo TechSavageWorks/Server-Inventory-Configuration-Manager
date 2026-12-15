@@ -110,10 +110,12 @@ const (
 // Only the direct, reviewed console cutover may move a guided reverse job.
 // Older bulk, scheduled, by-hand and generic job actions have no approval.
 type rvCutoverApproval struct {
-	Forward   bool      `json:"forward,omitempty"`
-	Operation string    `json:"operation"`
-	Revision  string    `json:"revision"`
-	Frozen    time.Time `json:"frozen"`
+	Forward   bool       `json:"forward,omitempty"`
+	Operation string     `json:"operation"`
+	Revision  string     `json:"revision"`
+	Frozen    time.Time  `json:"frozen"`
+	Startup   *bootGrant `json:"startup,omitempty"`
+	parcel    *bootParcel
 }
 
 func (p *rvCutoverApproval) matches(spec replJobSpec, now time.Time) bool {

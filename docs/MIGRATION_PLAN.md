@@ -20,6 +20,8 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 
 ## Resume here
 
+- [Phase 7 · #1041](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1041) automates confirmation of a fresh Windows start and restores missing fixed addresses, gateways and DNS server settings on the isolated Hyper-V pair. Existing plans keep manual setup. Client testing and release remain separate decisions. See [startup validation](VALIDATION.md#verify-automatic-startup-and-network-restoration).
+
 - [Phase 7 · #1035](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1035) adds optional [client isolation](USER_GUIDE.md#control-client-access-during-a-hyper-v-migration) on a single Hyper-V host. The host blocks the standby, then both VMs, before admitting one test client and finally ordinary clients on the verified owner. Preserve the independent recovery copy and new forward point. See the [qualification procedure](VALIDATION.md#verify-client-isolation-on-hyper-v).
 
 - [Phase 7 · #1029](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1029) exercises the [full Windows migration and return](VALIDATION.md#windows-lab-record-for-december-14-2026) for #847. On the tested single-disk Hyper-V route, two operator-led runs returned four of four and six of six orders. B accepted an order during a real receiver outage. After each return A took another order, and the forward job had to verify a fresh point before closure. Hold clients independently through startup. Unattended recovery and other migration routes need separate validation.

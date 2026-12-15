@@ -582,6 +582,7 @@ func replNoteShadowStorage(disks []replDiskInfo, query func([]string) map[string
 }
 
 type replJob struct {
+	boot     *bootParcel
 	spec     replJobSpec
 	status   replJobStatus
 	running  bool
@@ -707,6 +708,7 @@ type replSaved struct {
 }
 
 type replSavedJob struct {
+	Boot     *bootParcel          `json:"boot,omitempty"`
 	Recovery *replServiceRecovery `json:"serviceRecovery,omitempty"`
 	Spec     replJobSpec          `json:"spec"`
 	Status   replJobStatus        `json:"status"`
@@ -791,6 +793,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			// Keep the reviewed mapping for return, but never infer success,
 			// restart source services or retry the inherited job here.
 			if job.status.State != replStateCutDone && a.targetsBootDevice(job.spec) {
+				job.boot = inheritBoot(item, a.bootDevice)
 				job.status.State, job.status.Message = replStatePaused, replOnDestination
 				job.status.Consistent, job.status.Rehearsing = false, false
 				job.status.CutoverAttempt, job.status.Phase = 0, ""
@@ -848,7 +851,7 @@ func (a *replAgent) saveLocked() error {
 		if job.pending != nil && job.status.State != replStateCutDone {
 			job = replStagedJob(job, *job.pending)
 		}
-		saved.Jobs = append(saved.Jobs, replSavedJob{Spec: job.spec, Status: job.status, Recovery: job.recovery})
+		saved.Jobs = append(saved.Jobs, replSavedJob{Spec: job.spec, Status: job.status, Recovery: job.recovery, Boot: job.savedBoot()})
 	}
 	sort.Slice(saved.Jobs, func(i, j int) bool { return saved.Jobs[i].Spec.Name < saved.Jobs[j].Spec.Name })
 	raw, err := json.MarshalIndent(saved, "", "  ")
@@ -1628,9 +1631,17 @@ func (a *replAgent) reviewedAction(id, action, attempt string, finished time.Tim
 		if job.status.Rounds == 0 || job.status.RecoveryPoint.IsZero() {
 			return errors.New("the job has not finished a round yet; let the first copy finish before cutting over")
 		}
+		var startup *bootParcel
+		if approval != nil && approval.Startup != nil {
+			if !approval.checkedBoot(job.spec, a.bootDevice, a.sourcePin, a.now()) {
+				return errBootChanged
+			}
+			startup = approval.parcel
+		}
 		if job.cancel != nil {
 			job.cancel()
 		}
+		job.boot = startup
 		job.cutover = true
 		job.liveAttempt = attempt
 		a.logLocked(job, "Cutover was asked for.")
@@ -2762,10 +2773,10 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		job.status.CutoverAttempt = attempt
 		// The live disk-plus-files path copies Windows during this round.
 		// Persist completion of the entire stop order before its snapshot.
-		if attempt == 1 && job.liveAttempt != "" && job.recovery != nil && len(job.recovery.Names) > 0 && len(spec.Disks) > 0 {
+		if job.boot != nil || attempt == 1 && job.liveAttempt != "" && job.recovery != nil && len(job.recovery.Names) > 0 && len(spec.Disks) > 0 {
 			if err := a.saveLocked(); err != nil {
 				a.mu.Unlock()
-				fail("the source service list could not be saved before the final copy: " + err.Error())
+				fail("the source recovery settings could not be saved before the final copy: " + err.Error())
 				return
 			}
 		}

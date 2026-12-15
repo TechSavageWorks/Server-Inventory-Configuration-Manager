@@ -425,6 +425,12 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		if !decode(&body) {
 			return
 		}
+		if p := body.ReturnApproval; p != nil && p.Startup != nil {
+			if body.Action != "cutover" || body.LiveAttempt != "" || s.agent.prepareBoot(request.Context(), body.ID, accessLocalMAC(request.Context()), p) != nil {
+				vmReceiverError(w, http.StatusConflict, errBootChanged.Error())
+				return
+			}
+		}
 		if err := s.agent.reviewedAction(body.ID, body.Action, body.LiveAttempt, body.Finished, body.ReturnApproval); err != nil {
 			vmReceiverError(w, http.StatusConflict, err.Error())
 			return
@@ -889,6 +895,7 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		log(fmt.Sprintf("Consoles cannot find this agent on the network (UDP port %d is in use: %v); add it by name instead.", agentFindPort, err))
 	}
+	agent.watchCopiedBoot(runCtx)
 	agent.Run(runCtx)
 	if finder != nil {
 		finder.Close()

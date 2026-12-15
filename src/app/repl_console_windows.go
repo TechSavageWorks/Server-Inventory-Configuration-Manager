@@ -140,6 +140,7 @@ func (a *application) replConsoleLocked() *replConsole {
 		a.repl.console = console
 		if !a.serviceMode {
 			go a.replPoll()
+			go a.watchBoots(console)
 		}
 	}
 	return a.repl.console

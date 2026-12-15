@@ -26,6 +26,7 @@ type rvRuntime struct {
 	inventory sync.Mutex
 	operation sync.RWMutex // Serialize return decisions, including their slow external calls.
 	access    accessProvider
+	boot      bootBridge
 	mu        sync.Mutex
 	store     *rvStore
 	building  map[string]bool
@@ -521,6 +522,9 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 						}
 						if !p.permits(accessOriginal) {
 							return errAccessPower
+						}
+						if record.Access.Choice.Restore && !record.bootBound(p) {
+							return errBootChanged
 						}
 						return nil
 					}
