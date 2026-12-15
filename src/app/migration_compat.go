@@ -29,7 +29,7 @@ type mcFeature struct {
 func mcAgentCapabilities() []string {
 	features := []string{"rounds", "alternates", "space", "compression-level", "files-only", "fan-out", "fixed-disks", "no-stop", "disk-identity"}
 	if runtime.GOOS == "windows" {
-		features = append(features, "migration-evidence", "verify-moved-services", "guided-return")
+		features = append(features, "migration-evidence", "verify-moved-services", "guided-return", "background-startup")
 	}
 	return features
 }

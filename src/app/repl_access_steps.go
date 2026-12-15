@@ -115,7 +115,7 @@ func (r rvRecord) canOpenAccess(state string) bool {
 	if !a.active() || a.Pending != "" {
 		return false
 	}
-	if !a.startupOK(strings.TrimPrefix(state, "test-")) {
+	if a.expiredApproval(time.Now()) || !a.startupOK(strings.TrimPrefix(state, "test-")) {
 		return false
 	}
 	switch state {
@@ -230,4 +230,12 @@ func (r rvRecord) requireAccess(state string) error {
 		return errors.New("open Client isolation and check the current access step before continuing")
 	}
 	return nil
+}
+
+func (r rvRecord) accessReceipt(seen replSeenJob) bool {
+	a, b := r.Access, seen.Boundary
+	return a != nil && !a.Dispatched.IsZero() && b != nil && b.Operation == "" && b.Job == r.Job &&
+		b.Source == a.Source && b.Revision == a.JobRevision && strings.EqualFold(b.Host, r.Server) &&
+		!b.Completed.Before(a.Dispatched) && !b.Completed.After(time.Now().UTC()) && b.Completed.Equal(seen.CutoverAt) &&
+		b.Disks != "" && b.Destinations != ""
 }

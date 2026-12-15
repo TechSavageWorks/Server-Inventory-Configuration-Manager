@@ -64,6 +64,14 @@ func (a *application) accessForward(ctx context.Context, c *replConsole, client 
 	if err != nil || !rvAgentMatches(hello, r.Server) {
 		return errAccessPeer
 	}
+	if policy.Choice.Background {
+		if !bootSupports(hello) {
+			return errBootService
+		}
+		if _, err = a.backgroundPair(c, r); err != nil {
+			return err
+		}
+	}
 	driver := a.accessDriver()
 	p, err := r.accessCopy(ctx, driver, client, v.Spec, accessOriginal)
 	if err != nil {
@@ -85,6 +93,9 @@ func (a *application) accessForward(ctx context.Context, c *replConsole, client 
 	policy.record("forward-request", "")
 	if err = s.Put(r); err != nil {
 		return errors.New("the cutover request could not be saved. Both machines were blocked. Check Client isolation")
+	}
+	if err = a.handoffBoot(s, c, &r); err != nil {
+		return err
 	}
 	if err = dispatch.returnCutover(ctx, v.Spec.ID, approval); err != nil {
 		return errors.New("cutover was not confirmed. Both machines were blocked. Check the source job and both adapters before proceeding")

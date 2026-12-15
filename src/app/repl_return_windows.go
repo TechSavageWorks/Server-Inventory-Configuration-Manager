@@ -55,6 +55,9 @@ func (a *application) rvReviewedCutover(ctx context.Context, client replAgentAPI
 		return errors.New("verify the replacement’s identity and agent version before cutover")
 	}
 	if r.Access != nil {
+		if r.Access.Choice.Background && !bootSupports(h) {
+			return errBootService
+		}
 		if _, err := r.accessCopy(ctx, a.accessDriver(), client, v.Spec, accessReplacement); err != nil {
 			return err
 		}
@@ -66,6 +69,11 @@ func (a *application) rvReviewedCutover(ctx context.Context, client replAgentAPI
 	if approval.Startup != nil {
 		if err = a.rvStoreGet().Put(r); err != nil {
 			return err
+		}
+		if r.Access.Choice.Background {
+			if err = a.handoffBoot(a.rvStoreGet(), a.replConsole(), &r); err != nil {
+				return err
+			}
 		}
 	}
 	return c.returnCutover(ctx, v.Spec.ID, approval)
@@ -106,6 +114,11 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 			if !r.rvFreezeConfirmed(q) || !r.Access.at(accessReplacement) && !r.Access.at(accessClosed) {
 				return errors.New("confirm the current replacement, stop application writes and check Client isolation")
 			}
+			if r.Access.Choice.Background {
+				if _, err = a.backgroundPair(c, *r); err != nil {
+					return err
+				}
+			}
 			driver := a.accessDriver()
 			p, err := r.accessCopy(ctx, driver, client, job.Spec, accessReplacement)
 			if err != nil {
@@ -127,6 +140,14 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 			}
 			if _, err := r.accessServing(ctx, c, a.accessDriver(), accessOriginal, state); err != nil {
 				return err
+			}
+			if action == "client" && r.Access.Choice.Applications {
+				proof := applicationResult(*r)
+				if !proof.Passed {
+					return errors.New(proof.Message)
+				}
+				q.application = &proof
+				now = time.Now().UTC()
 			}
 		}
 		return store.rvRecordDecision(r, action, q, now)

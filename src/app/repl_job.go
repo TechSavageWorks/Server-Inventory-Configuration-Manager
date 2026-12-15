@@ -383,6 +383,8 @@ type replJobStatus struct {
 	// failover on a platform clones them).
 	PauseAfterRound bool      `json:"pauseAfterRound,omitempty"`
 	CutoverAt       time.Time `json:"cutoverDone,omitempty"`
+	// Public digest, never the private grant carried on the copied disk.
+	BootReceipt string `json:"bootReceipt,omitempty"`
 	// CutoverSetAt is when the scheduled cutover was set. A round that
 	// fails after it holds the schedule (AGENTS rule 260): the cutover is
 	// not started on a copy whose latest attempt failed.
@@ -1642,6 +1644,7 @@ func (a *replAgent) reviewedAction(id, action, attempt string, finished time.Tim
 			job.cancel()
 		}
 		job.boot = startup
+		job.status.BootReceipt = ""
 		job.cutover = true
 		job.liveAttempt = attempt
 		a.logLocked(job, "Cutover was asked for.")
@@ -2835,6 +2838,9 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	job.status.CutoverAttempt = 0
 	job.status.State = replStateCutDone
 	job.status.CutoverAt = a.now().UTC()
+	if job.boot != nil && job.boot.Grant.matches(spec) {
+		job.status.BootReceipt = job.boot.Grant.receipt()
+	}
 	job.status.NextRun = time.Time{}
 	job.status.Message = "Every disk matches the source as of " + job.status.RecoveryPoint.UTC().Format("2006-01-02 15:04:05") + " UTC. "
 	a.clearAlertsLocked(job, "rpo")
@@ -2849,7 +2855,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	// Never hand off a source if a restart would still read "cutting over"
 	// from disk and restart its services. Return to the recovery path first.
 	if err := a.saveLocked(); err != nil {
-		job.status.State, job.status.CutoverAt = replStateCutover, time.Time{}
+		job.status.State, job.status.CutoverAt, job.status.BootReceipt = replStateCutover, time.Time{}, ""
 		job.status.Message = "Could not save the cutover. Restoring source services."
 		job.running = true
 		a.mu.Unlock()

@@ -221,6 +221,9 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 					continue
 				}
 				inherited++
+				if interrupted && (j.boot == nil || j.boot.Grant.To != agent.bootDevice || j.status.BootReceipt != "") {
+					t.Fatal("copied snapshot missing private grant or carrying unearned receipt")
+				}
 				if j.status.State != replStatePaused || j.status.Consistent || !j.status.CutoverAt.IsZero() || j.restartServices || j.status.Message != replOnDestination {
 					t.Fatal("the copied job was treated as a source restart or completed cutover")
 				}
@@ -273,7 +276,25 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 	cut := func(id string, approval *rvCutoverApproval) replSeenJob {
 		t.Helper()
 		advance()
-		if approval == nil {
+		var receipt, tag string
+		if interrupted {
+			// Simulate the private profile captured on the source. Exercise
+			// the actual final transfer, journal and authenticated jobs read.
+			spec := agent.jobs[id].spec
+			g, err := bootNonce()
+			returnOK(t, err)
+			if approval == nil {
+				approval = &rvCutoverApproval{Forward: true, Operation: rvNewID(), Revision: rvRevision(spec), Frozen: clock.Now()}
+			}
+			profile := sampleBootNetwork()
+			grant := bootGrant{Tag: g, Original: !approval.Forward, Operation: approval.Operation, Revision: approval.Revision,
+				Source: nativeHash(agent.sourcePin), From: agent.bootDevice, To: spec.Disks[0].TargetDevice, Profile: nativeHash(profile),
+				Adapter: nativeHash("source"), Receiver: nativeHash("receiver"), Issued: clock.Now()}
+			approval.Startup = &grant
+			approval.parcel = &bootParcel{Grant: grant, Profile: profile, State: bootReady}
+			receipt, tag = grant.receipt(), grant.Tag
+			returnOK(t, agent.reviewedAction(id, "cutover", "", time.Time{}, approval))
+		} else if approval == nil {
 			returnOK(t, client.Action(ctx, id, "cutover"))
 		} else {
 			returnOK(t, client.returnCutover(ctx, id, *approval))
@@ -282,8 +303,22 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 		if v.Status.State != replStateCutDone {
 			t.Fatal(v.Status.Message)
 		}
+		jobs, err := client.Jobs(ctx)
+		returnOK(t, err)
+		found := false
+		for _, row := range jobs.Jobs {
+			if row.Spec.ID == id {
+				found = true
+				if row.Status.BootReceipt != receipt || tag != "" && strings.Contains(returnJSON(row), tag) {
+					t.Fatal("missing or incorrect startup receipt, or exposed private grant")
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing final job")
+		}
 		next := "Confirm this source is off"
-		if approval != nil {
+		if approval != nil && !approval.Forward {
 			next = "Confirm the replacement is off"
 		}
 		if !strings.Contains(v.Status.Message, next) || strings.Contains(v.Status.Message, "Start the new server now") {

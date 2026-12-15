@@ -7,6 +7,9 @@ import (
 )
 
 type rvConfirmation struct {
+	// Populated only by the console from the protected service record.
+	application *applicationProof
+
 	Protected bool   `json:"protected"`
 	Expected  string `json:"expected"`
 	Evidence  string `json:"evidence"`
@@ -184,6 +187,9 @@ func (s *rvStore) rvSwitch(r *rvRecord, q rvConfirmation, seen replSeenJob, now 
 		return err
 	}
 	err = restart()
+	if errors.Is(err, errBootWatch) || errors.Is(err, errBootReceipt) || errors.Is(err, errBootService) || errors.Is(err, errBootIntent) {
+		return err
+	}
 	if r.Access != nil && r.Access.Choice.Restore {
 		// The receiver can exit before its reply arrives. Both paths wait
 		// for independent boot evidence and never send another request.
@@ -245,10 +251,22 @@ func (s *rvStore) rvRecordDecision(r *rvRecord, action string, q rvConfirmation,
 		if err := r.requireAccess(accessTestOriginal); err != nil {
 			return err
 		}
-		if f.Step != rvClient || !q.Sole || !q.Services || !strings.EqualFold(strings.TrimSpace(q.Confirm), f.Boundary.Host) ||
-			f.Final == nil || f.Final.LastCommit != "" && nativeHash(q.Read) != f.Final.LastCommit ||
-			!trialTag.MatchString(q.Read) || q.Expected != q.Read || !trialTag.MatchString(q.Write) || q.Read == q.Write || q.Write != q.ReadBack {
-			return errors.New("check sole ownership, names and services. Read the final acknowledged ID or the expected file value, then read back a distinct new write")
+		if f.Step != rvClient || !q.Sole || !q.Services || !strings.EqualFold(strings.TrimSpace(q.Confirm), f.Boundary.Host) || f.Final == nil {
+			return errors.New("check sole ownership, names and services before confirming the client report")
+		}
+		readOK := trialTag.MatchString(q.Read) && q.Expected == q.Read
+		if f.Final.LastCommit != "" && (!readOK || nativeHash(q.Read) != f.Final.LastCommit) {
+			return errors.New("read and confirm the last acknowledged ID on the original")
+		}
+		if a := r.Access; a != nil && a.Choice.Applications {
+			// The service already performed and verified the new writes.
+			// Operator-entered IDs cannot replace or repeat those checks.
+			if q.Write != "" || q.ReadBack != "" || q.application == nil || !a.startupOK(accessOriginal) || a.expiredApproval(now) ||
+				!q.application.ready(nativeHash(applicationRequest(*r)), now) {
+				return errors.New("review the verified share and database results for this test admission. Keep clients blocked")
+			}
+		} else if !readOK || !trialTag.MatchString(q.Write) || q.Read == q.Write || q.Write != q.ReadBack {
+			return errors.New("read the expected value, then verify a distinct new write and readback")
 		}
 		f.ClientAt = now.UTC()
 		f.advance(rvProtect, "original", q.Reference, now)

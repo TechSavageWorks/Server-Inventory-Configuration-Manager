@@ -29,12 +29,14 @@ const (
 )
 
 type accessChoice struct {
-	Original    string `json:"original"`
-	Replacement string `json:"replacement"`
-	TCP         string `json:"tcp"`
-	UDP         string `json:"udp"`
-	TestIP      string `json:"testIP"`
-	Restore     bool   `json:"restore,omitempty"`
+	Background   bool   `json:"background,omitempty"`
+	Applications bool   `json:"applications,omitempty"`
+	Original     string `json:"original"`
+	Replacement  string `json:"replacement"`
+	TCP          string `json:"tcp"`
+	UDP          string `json:"udp"`
+	TestIP       string `json:"testIP"`
+	Restore      bool   `json:"restore,omitempty"`
 }
 
 type accessNode struct {
@@ -84,6 +86,7 @@ type clientAccess struct {
 	ReplacementDisk string        `json:"replacementDisk"`
 	State           string        `json:"state"`
 	Pending         string        `json:"pending,omitempty"`
+	ForwardProbe    string        `json:"forwardProbe,omitempty"`
 	Dispatched      time.Time     `json:"dispatched,omitempty"`
 	Version         int           `json:"version"`
 	Events          []accessEvent `json:"events"`
@@ -158,6 +161,13 @@ func (c *accessChoice) normalize(links ...string) error {
 			fields[i] = strconv.Itoa(n)
 		}
 		*list = strings.Join(fields, ",")
+	}
+	if c.Background && !c.Restore {
+		return errors.New("background startup checks need automatic startup and a reviewed fixed network configuration")
+	}
+	ports := "," + c.TCP + ","
+	if c.Applications && (!c.Restore || !strings.Contains(ports, ",445,") || !strings.Contains(ports, ",1433,")) {
+		return errors.New("automatic application checks require automatic startup and isolated TCP ports 445 and 1433")
 	}
 	if count == 0 || count > 16 {
 		return errors.New("choose 1 to 16 application ports, including every way clients reach this workload")

@@ -41,6 +41,20 @@ Run `go test -count=1 -run '^Test(BootHandoff|ClientIsolation|GuidedReturn|Rever
 4. Stall the general server refresh during each final copy. Verify that the console records the result directly from the paired source before shutdown and still has it after reopening. Exercise a delayed reply, an interrupted console, an expired approval, a conflicting address and an unavailable agent. Check that an in-flight network change is never issued twice. If the destination powers off, check the current Hyper-V configuration. Only the matching startup reply may be removed. Cleanup must leave the VM off and both policies closed. A manual check requires independent verification. No case may reopen client access or repeat a restart.
 5. Repeat the process for the verified return. A restart acknowledgement alone must leave the original unconfirmed. Continue automatically to the client test only after verifying both startup and the network. Require the normal read, different write, readback and separate release approval. Verify renewed protection and inspect the final copy independently.
 
+#### Verify background recovery and application checks
+
+[PR #1043](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1043) adds software tests. Run `go test -count=1 -run '^Test(Application|BootWatch|BootHandoff|ClientIsolation|GuidedReturn)' ./src/app` on Windows. The tests use synthetic disks, temporary files, simulated SQL rows, agent and Hyper-V responses. A browser test reopens the job and checks which decisions are offered. None of these establishes live lab results.
+
+**Live qualification pending.** Follow the [isolated fixture setup](MIGRATION_PLAN.md#application-check-lab-setup). Save an independent fallback before starting. Record the build, job, UTC times, approved identities, expected and observed results, and both clients’ observations. Keep records outside the migrating disks. Never include pairing secrets.
+
+| Exercise | Required observation |
+| --- | --- |
+| Move and return | Close the console after each approved cutover begins. Confirm the service saved the matching verified final copy before source shutdown. A failed or missing receipt must hold the operation. |
+| Startup | Authorize one restart per leg. On return, first reopen the console and review the final report. Close it during startup. Independently count restart requests and network changes. Interrupt the service after intent is saved and simulate a lost reply. Verify no replay and no grant to a different boot. |
+| Test client | Confirm both guests block application ports before admission. Separately admit the host and close the console. Observe service and permission checks, known reads, one new file and one new row with different values, and both readbacks. Verify the first pair survives the return. Check that the ordinary client is denied throughout. |
+| Failures | In separate fresh exercises stop a required service, make the seed file writable, remove a known row, change ownership, expire the evidence or interrupt a write. Reopen the console. Verify a specific hold, no repeated write and no general access. Reconcile any uncertain result independently. |
+| Release and protection | Confirm that a pass alone leaves ordinary traffic blocked. Review the result and separately approve opening access. After return require a fresh verified forward point before closure. |
+
 #### Automatic startup results on Windows Server 2025
 
 [PR #1041](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1041) used two disposable servers and two clients on one private Hyper-V switch. Each server had one 40 GiB system disk and one network adapter. The Windows agent and receiver used the development executable. A lab controller called SIMM’s console functions through a test connection to the host. Browser checks ran separately.

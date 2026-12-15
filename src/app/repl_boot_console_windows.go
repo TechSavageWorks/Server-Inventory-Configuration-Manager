@@ -46,6 +46,14 @@ func (a *application) stageBoot(ctx context.Context, c replAgentAPI, r *rvRecord
 	if !g.matches(v.Spec) {
 		return errBootChanged
 	}
+	// Preserve only the synthetic fixture ID from the verified move.
+	// A plan first enabled on return has no earlier application values.
+	if g.Original && ac.Choice.Applications && !ac.Dispatched.IsZero() {
+		if ac.Startup == nil || ac.Startup.State != bootConfirmed || !ac.startupOK(accessReplacement) {
+			return errBootChanged
+		}
+		ac.ForwardProbe = nativeHash(ac.Startup.Grant)
+	}
 	ac.Startup = &bootAttempt{Grant: g, State: bootWaiting, At: now}
 	ac.record("startup-waiting", "")
 	approval.Startup = &g
@@ -101,7 +109,15 @@ func (r rvRecord) bootStarted(c *replConsole, at time.Time) bool {
 	return b != nil && at.After(b.Completed)
 }
 
+// Both observers use the same state machine. Each has its own durable
+// writer. A service watch never writes the signed-in user's return store.
+type bootSave func(rvRecord) error
+
 func (s *rvStore) bootNote(r *rvRecord, state, message string) error {
+	return bootSave(s.Put).note(r, state, message)
+}
+
+func (save bootSave) note(r *rvRecord, state, message string) error {
 	b := r.Access.Startup
 	if b.State == state && b.Message == message {
 		return nil
@@ -110,7 +126,7 @@ func (s *rvStore) bootNote(r *rvRecord, state, message string) error {
 		r.Access.record("startup-"+state, "")
 	}
 	b.State, b.Message, b.At = state, message, time.Now().UTC()
-	return s.Put(*r)
+	return save(*r)
 }
 
 func (r rvRecord) bootProof(ctx context.Context, c *replConsole, p accessPair) (*bootEvidence, error) {
@@ -144,7 +160,7 @@ func (r rvRecord) bootProof(ctx context.Context, c *replConsole, p accessPair) (
 	return info.Started, nil
 }
 
-func (a *application) bootRetire(ctx context.Context, store *rvStore, r *rvRecord, p accessPair) error {
+func (a *application) bootRetire(ctx context.Context, save bootSave, r *rvRecord, p accessPair) error {
 	b := r.Access.Startup
 	if b.Permit == "" {
 		return nil
@@ -154,19 +170,19 @@ func (a *application) bootRetire(ctx context.Context, store *rvStore, r *rvRecor
 		return errBootExchange
 	}
 	b.Permit = ""
-	return store.Put(*r)
+	return save(*r)
 }
 
 const bootHelp = "Keep both servers isolated. Check the Windows startup and adapter settings. No restart or network change will be repeated."
 const bootListening = "The previous server is off. Waiting for Windows and its paired agent on the copied disk."
-const bootDelayed = "No startup confirmation yet. Check the copied disk, Hyper-V Data Exchange and the Windows agent. Keep clients blocked while the console continues checking."
+const bootDelayed = "No startup confirmation yet. Check the copied disk, Hyper-V Data Exchange and the Windows agent. Keep clients blocked while checks continue."
 
 // This is also the crash recovery path. No call here issues a restart,
 // grants test access, or admits ordinary clients. Only verified boot and
 // network evidence can advance a pending automatic return to client testing.
-func (a *application) checkBoot(ctx context.Context, store *rvStore, c *replConsole, r *rvRecord) error {
+func (a *application) checkBoot(ctx context.Context, save bootSave, c *replConsole, r *rvRecord) error {
 	ac := r.Access
-	if !ac.active() || ac.Startup == nil || !ac.Choice.Restore {
+	if !ac.active() || ac.Startup == nil || !ac.Choice.Restore || ac.Choice.Background != a.serviceMode {
 		return errBootPending
 	}
 	b := ac.Startup
@@ -183,13 +199,13 @@ func (a *application) checkBoot(ctx context.Context, store *rvStore, c *replCons
 	}
 	if !p.permits(g.role()) || !g.fresh(time.Now().UTC()) {
 		if b.Permit != "" {
-			if err = a.bootRetire(ctx, store, r, p); err != nil {
+			if err = a.bootRetire(ctx, save, r, p); err != nil {
 				return err
 			}
-			return store.bootNote(r, bootAttention, bootHelp)
+			return save.note(r, bootAttention, bootHelp)
 		}
 		if !g.fresh(time.Now().UTC()) {
-			return store.bootNote(r, bootAttention, bootHelp)
+			return save.note(r, bootAttention, bootHelp)
 		}
 		return errAccessPower
 	}
@@ -201,16 +217,16 @@ func (a *application) checkBoot(ctx context.Context, store *rvStore, c *replCons
 			return errBootExchange
 		}
 		if bus.Answer != "" {
-			return store.bootNote(r, bootAttention, bootHelp)
+			return save.note(r, bootAttention, bootHelp)
 		}
 		if bus.Ready != "" {
 			started := g.requestStart(bus.Ready)
 			if !r.bootStarted(c, started) || b.RequestedBootMS != 0 || b.Permit != "" {
-				return store.bootNote(r, bootAttention, bootHelp)
+				return save.note(r, bootAttention, bootHelp)
 			}
 			b.RequestedBootMS = started.UnixMilli()
 			b.Permit = g.answer(bus.Ready, time.Now().UTC())
-			if err = store.bootNote(r, bootChallenge, "Waiting for the copied Windows system to verify its network settings."); err != nil {
+			if err = save.note(r, bootChallenge, "Waiting for the copied Windows system to verify its network settings."); err != nil {
 				return err
 			}
 			// Even when the reply is lost the saved state forbids replay.
@@ -220,31 +236,31 @@ func (a *application) checkBoot(ctx context.Context, store *rvStore, c *replCons
 			return nil
 		}
 		if b.Message != bootListening && b.Message != bootDelayed {
-			if err = store.bootNote(r, bootWaiting, bootListening); err != nil {
+			if err = save.note(r, bootWaiting, bootListening); err != nil {
 				return err
 			}
 		} else if b.Message == bootListening && time.Since(b.At) > 5*time.Minute {
-			if err = store.bootNote(r, bootWaiting, bootDelayed); err != nil {
+			if err = save.note(r, bootWaiting, bootDelayed); err != nil {
 				return err
 			}
 		}
 	}
 	if b.State == bootChallenge && time.Now().After(bootDeadline(b.Permit)) {
-		if err = a.bootRetire(ctx, store, r, p); err != nil {
+		if err = a.bootRetire(ctx, save, r, p); err != nil {
 			return err
 		}
-		if err = store.bootNote(r, bootVerifying, "Checking the paired Windows agent after startup."); err != nil {
+		if err = save.note(r, bootVerifying, "Checking the paired Windows agent after startup."); err != nil {
 			return err
 		}
 	}
 	evidence, err := r.bootProof(ctx, c, p)
 	if err != nil {
 		if b.State == bootVerifying && time.Since(b.At) > 3*time.Minute {
-			return store.bootNote(r, bootAttention, bootHelp)
+			return save.note(r, bootAttention, bootHelp)
 		}
 		return err
 	}
-	if err = a.bootRetire(ctx, store, r, p); err != nil {
+	if err = a.bootRetire(ctx, save, r, p); err != nil {
 		return err
 	}
 	p, err = ac.inspect(ctx, a.accessDriver(), r.ID)
@@ -255,7 +271,7 @@ func (a *application) checkBoot(ctx context.Context, store *rvStore, c *replCons
 	if g.Original {
 		r.Return.advance(rvClient, "unconfirmed", "", time.Now().UTC())
 	}
-	return store.bootNote(r, bootConfirmed, "")
+	return save.note(r, bootConfirmed, "")
 }
 
 // If integration services are unavailable, a human can have Windows
@@ -264,7 +280,7 @@ func (a *application) checkBoot(ctx context.Context, store *rvStore, c *replCons
 // off. The normal client transaction and release approvals remain separate.
 func (a *application) bootManualCheck(ctx context.Context, s *rvStore, c *replConsole, r *rvRecord, q rvConfirmation) error {
 	ac := r.Access
-	if ac == nil || ac.Startup == nil || !ac.Choice.Restore || !accessConfirm(q, r.Name) || !r.bootBoundary(c) {
+	if ac == nil || ac.Startup == nil || ac.Choice.Background || ac.Choice.Applications || !ac.Choice.Restore || !accessConfirm(q, r.Name) || !r.bootBoundary(c) {
 		return errBootPending
 	}
 	b := ac.Startup
@@ -281,7 +297,7 @@ func (a *application) bootManualCheck(ctx context.Context, s *rvStore, c *replCo
 	if !r.bootBound(p) {
 		return errAccessDrift
 	}
-	if err = a.bootRetire(ctx, s, r, p); err != nil {
+	if err = a.bootRetire(ctx, s.Put, r, p); err != nil {
 		return err
 	}
 	if b.Grant.Original {
@@ -362,7 +378,7 @@ func (a *application) watchBoots(c *replConsole) {
 			// A slow agent must not consume another pair's shutdown window.
 			seen := map[string]bool{}
 			for _, r := range pending {
-				if !seen[r.Agent] && r.needsBootReceipt(c) {
+				if !r.Access.Choice.Background && !seen[r.Agent] && r.needsBootReceipt(c) {
 					seen[r.Agent] = true
 					go c.refreshBootSource(r.Agent)
 				}
@@ -372,7 +388,8 @@ func (a *application) watchBoots(c *replConsole) {
 	}
 }
 
-// Only the foreground console checks the operations it previously approved.
+// The service owns background grants exclusively. The signed-in console
+// imports their saved evidence but can never issue a second network reply.
 // Refreshing the UI and reading a record are strictly read-only operations.
 func (a *application) bootTick(c *replConsole) {
 	if a.serviceMode {
@@ -380,16 +397,24 @@ func (a *application) bootTick(c *replConsole) {
 	}
 	s := a.rvStoreGet()
 	for _, v := range s.bootOperations() {
-		if !v.bootBoundary(c) {
+		if !v.Access.Choice.Background && !v.bootBoundary(c) {
 			continue
 		}
 		if !a.reverse.operation.TryLock() {
 			return
 		}
 		r, ok := s.Get(v.ID)
-		if ok && r.bootBoundary(c) && a.beginCriticalOperation() {
+		if ok && r.Access != nil && r.Access.Choice.Background {
+			if r.Access.at(accessClosed) && r.Access.Startup != nil && r.Access.Startup.State == bootWaiting {
+				if err := a.syncBootWatch(s, c, &r); err != nil {
+					// Keep polling for a recovered service, but never assume the console
+					// can take over an unconfirmed network change.
+					_ = s.bootNote(&r, bootWaiting, err.Error())
+				}
+			}
+		} else if ok && r.bootBoundary(c) && a.beginCriticalOperation() {
 			ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
-			err := a.checkBoot(ctx, s, c, &r)
+			err := a.checkBoot(ctx, s.Put, c, &r)
 			cancel()
 			a.endCriticalOperation()
 			if err == errAccessPower || err == errAccessDrift || err == errBootExchange {

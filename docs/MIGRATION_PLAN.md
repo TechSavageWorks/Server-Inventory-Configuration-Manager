@@ -20,7 +20,7 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 
 ## Phase 7 recovery runbook
 
-**Planned work for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Start with steps 1 and 2.** The [Windows Server 2025 lab](VALIDATION.md#automatic-startup-results-on-windows-server-2025) verified startup and fixed addresses in both directions with one system disk and one adapter per VM on one Hyper-V host. The current development build requires the console to stay open during the final copy and startup checks. An administrator still approves each restart, admits the test client and decides when to [open access to other clients](USER_GUIDE.md#control-client-access-during-a-hyper-v-migration).
+**Lab work for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Start with steps 1 and 2.** The [Windows Server 2025 lab](VALIDATION.md#automatic-startup-results-on-windows-server-2025) verified startup and fixed addresses in both directions with one system disk and one adapter per VM on one Hyper-V host. The [development changes in #1043](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1043) add optional checks in the local Target Service. Their [live qualification](VALIDATION.md#verify-background-recovery-and-application-checks) remains open. An administrator still approves each restart, admits the test client and decides when to [open access to other clients](USER_GUIDE.md#control-client-access-during-a-hyper-v-migration).
 
 | Order | Work | Evidence required to pass |
 | --- | --- | --- |
@@ -33,6 +33,16 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 **First lab exercise.** Use an isolated Windows pair, a disposable file share and a test database. Save an independent recovery copy. Use synthetic data. Run steps 1 and 2 together in both directions, then repeat with an unavailable service or a missing record. Record the expected and actual results, timestamps and client observations for each attempt.
 
 **Stop conditions.** If an application check fails, evidence is stale or ownership is unclear, keep ordinary clients blocked and show the reason for review. Background checks must never authorize a restart, repeat an uncertain write or open general access. Require separate administrator approval after a successful test. Verify a fresh recovery copy after the return.
+
+### Application check lab setup
+
+Use a disposable pair, independent recovery media and one dedicated Hyper-V host. For this exercise the host is the test client. Use an isolated internal switch so the host has a direct route to the guests. Keep external connections and forwarding disabled. Use a separate guest as the ordinary client to observe denial. Use only synthetic data.
+
+- Run matching console, local Target Service and paired Windows agent builds. Verify that the service has the same agent ID, address and pairing. Use one fixed private IPv4 address on the serving adapter and pair by that literal address. Reserve the host’s separate private IPv4 address for testing. Disable alternate routes to the fixtures. Include every application port in isolation, including TCP 445 and 1433.
+- Prepare a disposable SMB share named `SIMMRecovery$`. The host machine account must be able to create files and read them back. Give it read access to `known.txt` containing exactly `SIMM-share-known` without a newline. Deny writing that file. The check opens it for write without truncation and expects permission denial.
+- Use the default SQL Server instance with a trusted certificate valid for the paired IP. Create a disposable `SIMMRecovery` database with `dbo.Probes(ProbeID nvarchar(64) PRIMARY KEY, ProbeValue nvarchar(100) NOT NULL)`. Seed the row `known` with `SIMM-database-known`. Provide integrated read and insert access to this table for the host machine account. SIMM provisions no accounts, grants or fixtures.
+- Verify that LanmanServer and MSSQLSERVER are running. Enable both [background startup](USER_GUIDE.md#optional-background-checks) and [application checks](USER_GUIDE.md#optional-application-checks-in-the-isolated-lab). Close the console during the approved copy, during startup and after test admission on each leg. Reopen it for the separate administrator decisions. Compare the service’s saved UTC progress with observations from both clients. For each direction, verify one new file named for the attempt plus `.txt` and one matching database key. The values start with `share-` and `database-` and use a new attempt identifier per direction. Confirm the forward data survived return and was checked before the new writes.
+- Repeat with the service stopped, a missing seed, incorrect permissions, ambiguous ownership and an interrupted write in separate fresh exercises. Confirm that no ordinary client connects, no uncertain write repeats and the console explains the hold. Count restart requests and network changes independently. Verify fresh forward protection after return.
 
 ## Resume here
 

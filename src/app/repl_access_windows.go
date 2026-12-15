@@ -70,14 +70,6 @@ func accessRole(r rvRecord) string {
 	return accessOriginal
 }
 
-func (r rvRecord) accessReceipt(seen replSeenJob) bool {
-	a, b := r.Access, seen.Boundary
-	return a != nil && !a.Dispatched.IsZero() && b != nil && b.Operation == "" && b.Job == r.Job &&
-		b.Source == a.Source && b.Revision == a.JobRevision && strings.EqualFold(b.Host, r.Server) &&
-		!b.Completed.Before(a.Dispatched) && !b.Completed.After(time.Now().UTC()) && b.Completed.Equal(seen.CutoverAt) &&
-		b.Disks != "" && b.Destinations != ""
-}
-
 // A copied certificate, Windows name and IP can appear on either server.
 // Check the actual agent connection, the hardware boot disk, the other
 // machine's power and the full policy before granting any access.
@@ -190,6 +182,9 @@ func (s *rvStore) accessReview(ctx context.Context, c *replConsole, driver acces
 	if !accessJob(spec) || v.Status.Native != nil || v.Status.State == replStateCutDone || v.Status.State == replStateCutover || !v.Status.CutoverAt.IsZero() {
 		return r, empty, "", errors.New("use a current, unscheduled Windows job with one system disk and one paired raw disk receiver")
 	}
+	if choice.Background && !bootSupports(h) {
+		return r, empty, "", errors.New("use a matching agent with background startup checks")
+	}
 	if err = choice.normalize(source.Address, spec.Receiver.Address); err != nil {
 		return r, empty, "", err
 	}
@@ -234,6 +229,11 @@ func (s *rvStore) accessReview(ctx context.Context, c *replConsole, driver acces
 	}
 	a.Host, a.Network, a.Hardware = p.Host, p.Original.Network, p.pin()
 	r.Access = a
+	if choice.Applications {
+		if _, err := applicationEndpoint(c, r); err != nil {
+			return r, empty, "", err
+		}
+	}
 	if !a.owner(p, role, info, true) {
 		return r, empty, "", errAccessPeer
 	}
@@ -257,6 +257,11 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 		r, p, token, err := s.accessReview(ctx, c, driver, agent, job, id, *input.Choice, q)
 		if err != nil {
 			return nil, err
+		}
+		if r.Access.Choice.Background || r.Access.Choice.Applications {
+			if _, err = a.backgroundPair(c, r); err != nil {
+				return nil, err
+			}
 		}
 		if r.Access.Choice.Restore {
 			check, e := a.bootBridge()(ctx, bootRequest(p, "probe", nil, ""))
@@ -306,7 +311,7 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 	case "access-block", "access-remove":
 		next = accessClosed
 		if action == "access-remove" {
-			if policy.bootBlocked() {
+			if policy.bootBlocked() || policy.Choice.Background && policy.Startup != nil && policy.Startup.State == bootWaiting {
 				return nil, errors.New("wait for the current startup check to finish before removing isolation")
 			}
 			if r.Return != nil && r.State != rvStateCancelled && r.State != rvStateDone {
@@ -328,8 +333,35 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 			if !r.accessReceipt(c.Seen(r.Agent, r.Job)) {
 				return nil, errors.New("wait for the verified final cutover and check the original is off before testing the replacement")
 			}
-			if action == "access-open" && (!trialTag.MatchString(q.Read) || q.Read != q.Expected || !trialTag.MatchString(q.Write) || q.Write != q.ReadBack || q.Write == q.Read) {
+			if action == "access-open" && !policy.Choice.Applications && (!trialTag.MatchString(q.Read) || q.Read != q.Expected || !trialTag.MatchString(q.Write) || q.Write != q.ReadBack || q.Write == q.Read) {
 				return nil, errors.New("read the known value from the test client, then write and read back a different value before opening access")
+			}
+		}
+		if policy.expiredApproval(time.Now()) {
+			return nil, errBootExpired
+		}
+		if policy.Choice.Applications {
+			if policy.Startup == nil || policy.Startup.State != bootConfirmed {
+				return nil, errors.New("automatic application checks require a verified automatic startup")
+			}
+			if _, err := applicationEndpoint(c, r); err != nil {
+				return nil, err
+			}
+			if action == "access-test" {
+				if _, err := a.backgroundPair(c, r); err != nil {
+					return nil, err
+				}
+				if err := applicationAvailable(r); err != nil {
+					return nil, err
+				}
+			}
+			if action == "access-open" {
+				if result := applicationResult(r); !result.Passed {
+					return nil, errors.New(result.Message)
+				}
+				if err := checkApplicationServices(ctx, c, r.Agent); err != nil {
+					return nil, err
+				}
 			}
 		}
 		p, err = r.accessServing(ctx, c, driver, role, policy.State)
@@ -339,8 +371,18 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 	if err != nil {
 		return nil, err
 	}
+	if action == "access-open" && policy.Choice.Applications {
+		if result := applicationResult(r); !result.Passed {
+			return nil, errors.New(result.Message)
+		}
+	}
 	if err = s.accessChange(ctx, driver, &r, p, next, q.Reference); err != nil {
 		return nil, err
+	}
+	if action == "access-test" && policy.Choice.Applications {
+		if err := queueApplication(applicationDir(vmReceiverServiceDataDir()), r); err != nil {
+			return nil, errors.New("only the test client was admitted. Could not queue a new check. Inspect the local Target Service and reconcile previous attempts. Keep ordinary clients blocked")
+		}
 	}
 	return map[string]any{"ok": true, "record": r.view()}, nil
 }
