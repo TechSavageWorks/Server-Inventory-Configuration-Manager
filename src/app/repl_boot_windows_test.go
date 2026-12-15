@@ -173,6 +173,11 @@ func TestBootHandoffConsoleRecoversLostAnswer(t *testing.T) {
 	if w.removed != 0 || w.sent != 1 {
 		t.Fatal("accepted boot before final receipt or repeated answer")
 	}
+	x.peer.Started.Started = start.Add(-time.Second)
+	a.bootTick(c)
+	if w.removed != 0 || w.sent != 1 {
+		t.Fatal("another boot used the same network approval")
+	}
 	x.peer.Started.Started = start
 	a.bootTick(c)
 	a.bootTick(c)
@@ -182,6 +187,14 @@ func TestBootHandoffConsoleRecoversLostAnswer(t *testing.T) {
 	}
 	if strings.Contains(returnJSON(r.view()), g.Tag) {
 		t.Fatal("private confirmation in view")
+	}
+	if r.view().canOpenAccess(accessTestReplacement) {
+		t.Fatal("a public view cannot authorize traffic")
+	}
+	unsafe := rvClone(r)
+	unsafe.Access.Startup.Permit = "not retired"
+	if unsafe.canOpenAccess(accessTestReplacement) {
+		t.Fatal("pending answer cannot authorize traffic")
 	}
 	q["accessVersion"] = r.Access.Version
 	x.peer.Started.Profile = nativeHash("new profile")
@@ -205,7 +218,7 @@ func TestBootHandoffConsoleRecoversLostAnswer(t *testing.T) {
 }
 
 func TestBootHandoffConsoleConflictOrStale(t *testing.T) {
-	for _, mode := range []string{"foreign", "stale", "wrong", "expired", "already correct", "manual"} {
+	for _, mode := range []string{"foreign", "stale", "wrong", "expired", "unrequested change", "already correct", "manual"} {
 		t.Run(mode, func(t *testing.T) {
 			a, c, x, w, r := bootConsolePlan(t)
 			s := w.store
@@ -225,6 +238,9 @@ func TestBootHandoffConsoleConflictOrStale(t *testing.T) {
 			case "expired":
 				r.Access.Startup.Grant.Issued = now.Add(-bootWindow)
 				returnOK(t, s.Put(r))
+			case "unrequested change":
+				expected = bootWaiting
+				x.peer.Started = &bootEvidence{Tag: g.Tag, Started: now.Add(-time.Second), Result: bootApplied, Profile: g.Profile}
 			case "already correct":
 				expected = bootConfirmed
 				x.peer.Started = &bootEvidence{Tag: g.Tag, Started: now.Add(-time.Second), Result: bootIntact, Profile: g.Profile}

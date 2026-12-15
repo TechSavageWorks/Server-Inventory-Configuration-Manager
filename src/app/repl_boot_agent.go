@@ -166,7 +166,11 @@ func (a *replAgent) runCopiedBoot(ctx context.Context, w bootPlatform, p bootPar
 			}
 			continue
 		}
-		if ctx.Err() != nil || !a.now().Before(until) || !save(bootApplying, start) {
+		if !a.now().Before(until) {
+			save(bootRefused, start)
+			return
+		}
+		if ctx.Err() != nil || !save(bootApplying, start) {
 			return
 		}
 		if w.bootApply(ctx, g.Receiver, reading, delta, until) != nil {

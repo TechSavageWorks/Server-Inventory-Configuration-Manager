@@ -121,7 +121,8 @@ func (r rvRecord) accessServing(ctx context.Context, c *replConsole, driver acce
 	if !a.owner(p, role, info, false) {
 		return empty, errAccessPeer
 	}
-	if query.Startup != "" && (!r.bootBound(p) || !a.Startup.Grant.accepts(info.Started, time.Now()) || a.Startup.Evidence == nil || !info.Started.Started.Equal(a.Startup.Evidence.Started)) {
+	if query.Startup != "" && (!r.bootBound(p) || !a.Startup.verifies(info.Started, time.Now()) || a.Startup.Evidence == nil ||
+		info.Started.Result != a.Startup.Evidence.Result || !info.Started.Started.Equal(a.Startup.Evidence.Started)) {
 		return empty, errBootChanged
 	}
 	return p, nil

@@ -138,7 +138,7 @@ func (r rvRecord) bootProof(ctx context.Context, c *replConsole, p accessPair) (
 		return nil, errBootPending
 	}
 	info, err := accessReadPeer(ctx, client, accessQuery{Startup: g.Tag})
-	if err != nil || !a.owner(p, g.role(), info, false) || !g.accepts(info.Started, time.Now().UTC()) || !r.bootStarted(c, info.Started.Started) {
+	if err != nil || !a.owner(p, g.role(), info, false) || !a.Startup.verifies(info.Started, time.Now().UTC()) || !r.bootStarted(c, info.Started.Started) {
 		return nil, errBootPending
 	}
 	return info.Started, nil
@@ -204,9 +204,11 @@ func (a *application) checkBoot(ctx context.Context, store *rvStore, c *replCons
 			return store.bootNote(r, bootAttention, bootHelp)
 		}
 		if bus.Ready != "" {
-			if !r.bootStarted(c, g.requestStart(bus.Ready)) {
+			started := g.requestStart(bus.Ready)
+			if !r.bootStarted(c, started) || b.RequestedBootMS != 0 || b.Permit != "" {
 				return store.bootNote(r, bootAttention, bootHelp)
 			}
+			b.RequestedBootMS = started.UnixMilli()
 			b.Permit = g.answer(bus.Ready, time.Now().UTC())
 			if err = store.bootNote(r, bootChallenge, "Waiting for the copied Windows system to verify its network settings."); err != nil {
 				return err

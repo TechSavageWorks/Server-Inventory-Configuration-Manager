@@ -64,6 +64,8 @@ func TestBootHandoffAddresses(t *testing.T) {
 		func(v *bootNetwork) { v.Addresses[0].Prefix = 33 },
 		func(v *bootNetwork) { v.Addresses[0].Prefix = 0 },
 		func(v *bootNetwork) { v.Routes[0].Gateway = "198.51.100.1" },
+		func(v *bootNetwork) { v.Routes[0].Gateway = "192.0.2.0" },
+		func(v *bootNetwork) { v.Routes[0].Gateway = "192.0.2.255" },
 		func(v *bootNetwork) { v.Routes[0].Metric = -1 },
 		func(v *bootNetwork) { v.Routes = append(v.Routes, v.Routes[0]) },
 		func(v *bootNetwork) { v.DNS = append(v.DNS, v.DNS[0]) },
@@ -212,7 +214,7 @@ func TestBootHandoffGuestWaitsAndVerifies(t *testing.T) {
 		last           string
 	}{
 		{"restore", 1, 1, bootApplied}, {"correct", 0, 0, bootIntact}, {"old-boot", 0, 0, bootRefused}, {"conflict", 0, 0, bootRefused}, {"changed-boot", 1, 0, bootRefused},
-		{"lost-host", 1, 0, bootRefused}, {"expired", 1, 0, ""}, {"no-journal", 1, 0, bootApplying}, {"wrong-result", 1, 1, bootRefused}, {"wrong-disk", 0, 0, ""}, {"already-sent", 0, 0, ""},
+		{"lost-host", 1, 0, bootRefused}, {"expired", 1, 0, bootRefused}, {"no-journal", 1, 0, bootApplying}, {"wrong-result", 1, 1, bootRefused}, {"wrong-disk", 0, 0, ""}, {"already-sent", 0, 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, spec, now := bootExample(t)

@@ -44,6 +44,21 @@ func bootIP(raw string) (netip.Addr, bool) {
 	return ip, err == nil && ip.Zone() == "" && !ip.Is4In6() && ip.IsGlobalUnicast() && (!ip.Is4() || ip.As4()[0] > 0 && ip.As4()[0] < 224)
 }
 
+// An on-link IPv4 network or broadcast address cannot identify a host.
+// A point-to-point /31 can use either end.
+func bootHost(ip netip.Addr, prefix netip.Prefix) bool {
+	if !prefix.Contains(ip) {
+		return false
+	}
+	if !ip.Is4() || prefix.Bits() >= 31 {
+		return true
+	}
+	v := ip.As4()
+	host := uint32(v[0])<<24 | uint32(v[1])<<16 | uint32(v[2])<<8 | uint32(v[3])
+	mask := uint32(0xffffffff) >> prefix.Bits()
+	return host&mask != 0 && host&mask != mask
+}
+
 // Reject leases, scoped literals, conflicting prefixes, duplicate routes and
 // gateways outside the approved subnets. DNS order within a family matters.
 func (n *bootNetwork) normalize() error {
@@ -56,16 +71,8 @@ func (n *bootNetwork) normalize() error {
 	for i, a := range n.Addresses {
 		ip, ok := bootIP(a.IP)
 		prefix, e := ip.Prefix(a.Prefix)
-		if !ok || e != nil || a.Prefix < 1 || seen[ip] {
+		if !ok || e != nil || a.Prefix < 1 || seen[ip] || !bootHost(ip, prefix) {
 			return errBootNetwork
-		}
-		if ip.Is4() && a.Prefix < 31 {
-			v := ip.As4()
-			host := uint32(v[0])<<24 | uint32(v[1])<<16 | uint32(v[2])<<8 | uint32(v[3])
-			mask := uint32(0xffffffff) >> a.Prefix
-			if host&mask == 0 || host&mask == mask {
-				return errBootNetwork
-			}
 		}
 		usable = usable || !a.Skip
 		n.Addresses[i].IP = ip.String()
@@ -83,7 +90,7 @@ func (n *bootNetwork) normalize() error {
 		}
 		onLink := false
 		for _, sub := range subnets {
-			onLink = onLink || sub.Contains(ip)
+			onLink = onLink || bootHost(ip, sub)
 		}
 		if !onLink {
 			return errBootNetwork

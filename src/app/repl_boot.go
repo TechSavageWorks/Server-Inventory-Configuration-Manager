@@ -47,12 +47,13 @@ type bootGrant struct {
 // Saved on the host. The in-flight permit is durable before any external
 // change. Never create a second one after an ambiguous response.
 type bootAttempt struct {
-	Grant    bootGrant     `json:"grant"`
-	State    string        `json:"state"`
-	Permit   string        `json:"permit,omitempty"`
-	Evidence *bootEvidence `json:"evidence,omitempty"`
-	Message  string        `json:"message,omitempty"`
-	At       time.Time     `json:"at"`
+	Grant           bootGrant     `json:"grant"`
+	State           string        `json:"state"`
+	Permit          string        `json:"permit,omitempty"`
+	RequestedBootMS int64         `json:"requestedBootMs,omitempty"`
+	Evidence        *bootEvidence `json:"evidence,omitempty"`
+	Message         string        `json:"message,omitempty"`
+	At              time.Time     `json:"at"`
 }
 
 type bootEvidence struct {
@@ -119,6 +120,18 @@ func (p *bootParcel) valid() bool {
 	return n.normalize() == nil && nativeHash(n) == p.Grant.Profile && nativeHash(p.Profile) == p.Grant.Profile
 }
 
+// A write must correspond to this console's saved request on the same
+// Windows boot. An intact adapter may report without requesting a write.
+func (b *bootAttempt) verifies(e *bootEvidence, now time.Time) bool {
+	if b == nil || !b.Grant.accepts(e, now) {
+		return false
+	}
+	if b.RequestedBootMS == 0 {
+		return e.Result == bootIntact
+	}
+	return b.RequestedBootMS == e.Started.UnixMilli()
+}
+
 func (a *clientAccess) startupOK(role string) bool {
 	if a == nil {
 		return false
@@ -127,7 +140,8 @@ func (a *clientAccess) startupOK(role string) bool {
 		return a.Startup == nil && a.Profile == nil
 	}
 	b := a.Startup
-	return b != nil && b.Grant.role() == role && (b.State == bootManual || b.State == bootConfirmed && b.Grant.accepts(b.Evidence, b.At))
+	return b != nil && b.Permit == "" && b.Grant.valid() && a.Profile != nil && b.Grant.Source == a.Source && b.Grant.Profile == nativeHash(a.Profile) &&
+		b.Grant.role() == role && (b.State == bootManual || b.State == bootConfirmed && b.verifies(b.Evidence, b.At))
 }
 
 func (a *clientAccess) bootBlocked() bool {

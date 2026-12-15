@@ -30974,7 +30974,9 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       var who=b.grant&&b.grant.original?'Original':'Replacement';
       if(b.state==='confirmed'){
         rcAdd(box,'h3','',who+' · Windows startup confirmed');
-        rcAdd(box,'p','migrate-help',((b.evidence||{}).result==='restored'?'Missing addresses restored and verified.':'Existing addresses verified. No change needed.')+' '+fmtWhen(b.at));
+        var proof=b.evidence||{};
+        rcAdd(box,'p','migrate-help',proof.result==='restored'?'Missing addresses restored and verified.':'Existing addresses verified. No change needed.');
+        if(proof.started){box.appendChild(dpFacts([['Windows started',fmtWhen(proof.started)],['Network verified',fmtWhen(b.at)]]));}
       }else if(b.state==='manual'){
         rcAdd(box,'p','migrate-help',b.message);
       }else{
@@ -30984,7 +30986,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     }
     var details=rcAdd(box,'details','rc-detail');
     details.open=!b;
-    rcAdd(details,'summary','','Network settings to verify');
+    rcAdd(details,'summary','',b&&b.state==='confirmed'?'Verified network settings':'Network settings to verify');
     var ips=vmArr(n.addresses).map(function(v){return v.ip+'/'+v.prefix+(v.skip?' (secondary)':'');});
     details.appendChild(dpFacts([['Fixed addresses',ips.join(', ')||'Unavailable'],['Gateways',vmArr(n.routes).map(function(v){return v.gateway;}).join(', ')||'None'],['DNS servers',vmArr(n.dns).join(', ')||'None']]));
     rcAdd(details,'p','migrate-help','Only missing settings are restored, and only after the other VM shuts down. A different address, gateway or DNS setting stops the change.');
@@ -31056,7 +31058,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       [['expected','Expected ID'],['read','ID read'],['write','New ID written'],['readBack','New ID read back']].forEach(function(item){rcField(grid,f,item[0],item[1]);});
     }
     rcField(box,f,'sole',action==='block'?'I authorize interrupting both servers.':action==='remove'?'I verified both VMs are off.':'I verified which server alone owns writes.',true);
-    rcField(box,f,'services',action==='manual'?'I verified the Windows start, the copied disk, both network settings and client isolation.':action==='open'?'The application, endpoint and client test passed.':'I checked both VMs, the listed ports and the test client.',true);
+    rcField(box,f,'services',action==='manual'?'I verified Windows startup, the copied disk, the network settings and client isolation.':action==='open'?'The application, endpoint and client test passed.':'I checked both VMs, the listed ports and the test client.',true);
     var fields=rcAdd(box,'div','rc-grid');rcField(fields,f,'reference','Ticket or report reference');rcField(fields,f,'confirm','Type '+name+' to confirm');
     var bar=rcAdd(box,'div','migrate-row');
     rcButton(bar,'Back','back',function(){if(r){isoStatus(v,r);}else{isoSetup(v);}});
