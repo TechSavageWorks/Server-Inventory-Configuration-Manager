@@ -143,7 +143,16 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 			return store.rvFindSeed(r, q, jobs.Jobs, now)
 		}
 		if action == "retry-review" {
-			return store.rvRetryReview(r, q, jobs.Jobs, now)
+			return store.rvRetryReview(r, q, jobs.Jobs, now, func() error {
+				if !r.accessReceipt(c.Seen(r.Agent, r.Job)) {
+					return errAccessPeer
+				}
+				_, err := r.accessServing(ctx, c, a.accessDriver(), accessReplacement, accessReplacement)
+				if err != nil {
+					return errors.New("the paused forward job reserved that address. Verify no reverse job exists, the original is off and the replacement alone serves clients before reopening review")
+				}
+				return nil
+			})
 		}
 		for _, v := range jobs.Jobs {
 			if v.Spec.ID != q.Forward {

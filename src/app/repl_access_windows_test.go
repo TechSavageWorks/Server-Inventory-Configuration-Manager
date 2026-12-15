@@ -175,6 +175,68 @@ func TestClientIsolationConsoleForward(t *testing.T) {
 	accessPost(t, a, q, 409)
 }
 
+// A single-address lab can hand the old receiver address to the original
+// VM. Its paused forward job still reserves that name on the replacement.
+func TestClientIsolationInheritedReceiver(t *testing.T) {
+	ctx := context.Background()
+	p, policy, info := isolationFixture()
+	r, spec, e, _ := returnFixture(t)
+	now := time.Now().UTC()
+	r.Server = policy.Server
+	r.Access = policy.Access
+	r.Access.State = accessReplacement
+	r.Access.Dispatched = now.Add(-time.Hour)
+	spec.Disks[0].Target, spec.Disks[0].TargetDevice = "disk-0", info.Target
+	r.Access.JobRevision = rvRevision(spec)
+	r.Receiver = strings.ToUpper(spec.Receiver.Address) + ":44380"
+	old := replJobView{Spec: spec, Status: replJobStatus{State: replStatePaused}}
+	x := &accessFixture{host: r.Server, peer: accessPeer{Adapter: info.Receiver, Boot: info.Target}}
+	x.jobs = []replJobView{old}
+	a, c, s := isolationApp(t, p, x)
+	final := returnView(spec, now.Add(-time.Minute), true)
+	replNoteSeenHost(c.seen, r.Agent, r.Server, []replJobView{final})
+	r.Return.Boundary = *c.Seen(r.Agent, r.Job).Boundary
+	p.actual = r.Access.desired(p.actual, r.ID, accessReplacement)
+	// New connections must refuse the reservation before declaring intent.
+	returnRefuse(t, r.rvCheckReceiverJobs(x.jobs, nil))
+	// Simulate the saved intent from a previous build.
+	q := returnReview(t, r, e)
+	returnRefuse(t, s.rvSeed(&r, q, now, func() (replJobView, error) { return replJobView{}, errAccessPeer }))
+	q.Revision, q.Reference = r.Return.Version, "checked-previous-job"
+	retry := func() error { return a.rvContinue(ctx, s, c, &r, "retry-review", q) }
+	returnRefuse(t, retry()) // both VMs on
+	p.actual.Original.Power = "Off"
+	x.peer.Boot = info.Boot
+	returnRefuse(t, retry())
+	x.peer.Boot = info.Target
+	for _, change := range []func(*replJobView){
+		func(v *replJobView) { v.Status.State = replStateIdle },
+		func(v *replJobView) { v.Spec.ID = "another-job" },
+		func(v *replJobView) { v.Spec.Name = "changed" },
+		func(v *replJobView) { v.Spec.Receiver.Thumbprint = r.Thumbprint },
+		func(v *replJobView) { v.Spec.ReturnID = r.ID },
+	} {
+		bad := old
+		change(&bad)
+		x.jobs = []replJobView{bad}
+		returnRefuse(t, retry())
+	}
+	x.jobs = []replJobView{old, old}
+	returnRefuse(t, retry())
+	if r.Return.Retried || r.Return.Step != rvSeeding {
+		t.Fatal("consumed review while uncertain")
+	}
+	x.jobs = []replJobView{old}
+	returnOK(t, retry())
+	if r.Return.Step != rvReview || !r.Return.Retried || r.ReverseJob != "" || p.writes != 0 || !r.Access.exact(p.actual, r.ID, accessReplacement) {
+		t.Fatal("review must leave jobs and client access alone")
+	}
+	returnRefuse(t, retry())
+	returnRefuse(t, r.rvCheckReceiverJobs(x.jobs, nil))
+	r.Receiver = "unused:44380"
+	returnOK(t, r.rvCheckReceiverJobs(x.jobs, nil))
+}
+
 func TestClientIsolationGuidedReturn(t *testing.T) {
 	ctx := context.Background()
 	p, policy, info := isolationFixture()

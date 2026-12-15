@@ -414,6 +414,9 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 				return
 			}
 			spec, err := record.rvGuidedSpec(*forward, link, offered)
+			if err == nil {
+				err = record.rvCheckReceiverJobs(jobs.Jobs, nil)
+			}
 			if err == nil && record.Access != nil {
 				err = record.accessSeed(ctx, a.accessDriver(), client, link, spec)
 			}

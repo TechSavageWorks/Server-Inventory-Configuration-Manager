@@ -98,10 +98,45 @@ func (s *rvStore) rvFindSeed(r *rvRecord, q rvConfirmation, jobs []replJobView, 
 	return s.Put(*r)
 }
 
+// Check the agent's reservations before recording a copy request. A cloned
+// job can still reserve its receiver address even while it is paused.
+func (r rvRecord) rvCheckReceiverJobs(jobs []replJobView, confirmOwner func() error) error {
+	address, err := vmReceiverAddress(r.Receiver)
+	if err != nil || !rmValidPin(r.Thumbprint) || r.ID == "" {
+		return errors.New("check the failback receiver address and pairing")
+	}
+	inherited := false
+	for _, v := range jobs {
+		spec := v.Spec
+		pin := vmNormalizeThumbprint(spec.Receiver.Thumbprint)
+		if spec.ReturnID == r.ID || pin == r.Thumbprint {
+			return errors.New("a job already uses this operation or receiver. Check the saved reverse job instead")
+		}
+		other, err := vmReceiverAddress(spec.Receiver.Address)
+		if err != nil || !strings.EqualFold(other, address) {
+			continue
+		}
+		// Older consoles could record intent before the agent refused a
+		// reused address. Only the exact paused forward job on its own
+		// destination can allow a new review. Never reuse its address.
+		if confirmOwner == nil || inherited || r.Return == nil || r.Access == nil || !r.Access.at(accessReplacement) ||
+			!accessJob(spec) || spec.ID != r.Job || spec.ReturnID != "" || v.Status.State != replStatePaused ||
+			rvRevision(spec) != r.Return.Boundary.Revision || r.Access.JobRevision != r.Return.Boundary.Revision ||
+			r.Return.Boundary.Target != nativeHash(pin) || spec.Disks[0].TargetDevice != r.Access.ReplacementDisk {
+			return errors.New("a saved job uses this receiver address. Keep that job and choose a different address for the failback receiver")
+		}
+		inherited = true
+	}
+	if inherited {
+		return confirmOwner()
+	}
+	return nil
+}
+
 // Only a fresh, authenticated job list with no matching operation or media
 // can reopen review. The operation ID stays fixed. A late first request and
 // the one operator-approved retry cannot create two jobs on the agent.
-func (s *rvStore) rvRetryReview(r *rvRecord, q rvConfirmation, jobs []replJobView, now time.Time) error {
+func (s *rvStore) rvRetryReview(r *rvRecord, q rvConfirmation, jobs []replJobView, now time.Time, confirmOwner func() error) error {
 	if err := r.rvCurrent(q); err != nil {
 		return err
 	}
@@ -110,10 +145,8 @@ func (s *rvStore) rvRetryReview(r *rvRecord, q rvConfirmation, jobs []replJobVie
 		!strings.EqualFold(strings.TrimSpace(q.Confirm), r.Server) || q.Reference == f.Initial.Report {
 		return errors.New("verify ownership and record the investigation before reopening a copy request once")
 	}
-	for _, v := range jobs {
-		if v.Spec.ReturnID == r.ID || vmNormalizeThumbprint(v.Spec.Receiver.Thumbprint) == r.Thumbprint || strings.EqualFold(v.Spec.Receiver.Address, r.Receiver) {
-			return errors.New("a job already uses this operation or receiver. Check the saved reverse job instead")
-		}
+	if err := r.rvCheckReceiverJobs(jobs, confirmOwner); err != nil {
+		return err
 	}
 	f.Retried = true
 	f.advance(rvReview, "replacement", q.Reference, now)
