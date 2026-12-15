@@ -29,6 +29,7 @@ const (
 )
 
 type accessChoice struct {
+	Background   bool   `json:"background,omitempty"`
 	Applications bool   `json:"applications,omitempty"`
 	Original     string `json:"original"`
 	Replacement  string `json:"replacement"`
@@ -159,6 +160,9 @@ func (c *accessChoice) normalize(links ...string) error {
 			fields[i] = strconv.Itoa(n)
 		}
 		*list = strings.Join(fields, ",")
+	}
+	if c.Background && !c.Restore {
+		return errors.New("background startup checks need automatic startup and a reviewed fixed network configuration")
 	}
 	ports := "," + c.TCP + ","
 	if c.Applications && (!c.Restore || !strings.Contains(ports, ",445,") || !strings.Contains(ports, ",1433,")) {

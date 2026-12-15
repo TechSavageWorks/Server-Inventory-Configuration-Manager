@@ -122,25 +122,7 @@ func applicationRequest(r rvRecord) rvRecord {
 
 func queueApplication(dir string, r rvRecord) error {
 	path := applicationPath(dir, r)
-	request := applicationRequest(r)
-	data, err := json.Marshal(request)
-	if err != nil {
-		return err
-	}
-	// Publish once. An incomplete file is never processed.
-	f, err := os.OpenFile(path+".job", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	return closeErr
+	return recoveryCreate(path+".job", applicationRequest(r))
 }
 
 func scanApplications(ctx context.Context, dir string, check func(string, rvRecord)) {

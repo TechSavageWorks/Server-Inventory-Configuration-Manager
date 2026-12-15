@@ -1,0 +1,164 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func bootWatchFixture(t *testing.T, original bool) (rvRecord, replAgentRecord, replJobView) {
+	t.Helper()
+	_, r, _ := isolationFixture()
+	p, spec, now := bootExample(t)
+	g := p.Grant
+	ac := r.Access
+	ac.Choice.Restore, ac.Choice.Background = true, true
+	ac.State, ac.Profile, ac.JobRevision, ac.Dispatched = accessClosed, &p.Profile, g.Revision, g.Issued
+	ac.record("forward-request", "private-ticket")
+	if original {
+		base, forward, _, _ := returnFixture(t)
+		r = base
+		d := r.Disks[0]
+		var err error
+		spec, err = r.rvGuidedSpec(forward, replReceiverLink{Address: r.Receiver, Thumbprint: r.Thumbprint}, []vmReceiverDisk{{Name: d.Target, Device: d.Device, Identity: d.Identity, Size: d.Size, Overwrite: true}})
+		returnOK(t, err)
+		spec.ID = "return-job"
+		r.Access, r.State, r.ReverseJob = ac, rvStateProtecting, spec.ID
+		g.Operation, g.Original, g.From, g.To, g.Adapter, g.Receiver, g.Revision = r.ID, true, g.To, g.From, g.Receiver, g.Adapter, rvRevision(spec)
+		f := r.Return
+		f.Step, f.FrozenAt, f.ReverseRevision = rvCopying, g.Issued, g.Revision
+		f.Initial = &rvReviewResult{At: g.Issued.Add(-time.Hour), Report: "private-report"}
+	}
+	r.Sealed = []byte("private-sealed")
+	r.Media = "private-media"
+	ac.Startup = &bootAttempt{Grant: g, State: bootWaiting, At: g.Issued}
+	pair := replAgentRecord{ID: r.Agent, Address: "192.0.2.10:44390", Thumbprint: returnPin("A"), key: "private-pair"}
+	view := returnView(spec, now.Add(-10*time.Second), true)
+	view.Status.BootReceipt = g.receipt()
+	return r, pair, view
+}
+
+func TestBootWatchReopensOnlyReviewedReceipt(t *testing.T) {
+	for _, original := range []bool{false, true} {
+		t.Run(map[bool]string{false: "move", true: "return"}[original], func(t *testing.T) {
+			dir := t.TempDir()
+			r, pair, v := bootWatchFixture(t, original)
+			returnOK(t, queueBootWatch(dir, r, pair))
+			returnRefuse(t, queueBootWatch(dir, r, pair))
+			path := bootWatchPath(dir, r.Access.Startup.Grant)
+			raw, err := os.ReadFile(path)
+			returnOK(t, err)
+			if strings.Contains(string(raw), "private-") || strings.Contains(returnJSON(r.view()), r.Access.Startup.Grant.Tag) {
+				t.Fatal("private fields escaped")
+			}
+			w, err := openBootWatch(path)
+			returnOK(t, err)
+			if !w.matches(r, pair) {
+				t.Fatal("lost scope")
+			}
+			for _, mutate := range []func(*rvRecord){
+				func(q *rvRecord) { q.Agent = "different" },
+				func(q *rvRecord) { q.Access.Choice.TestIP = "192.0.2.31" },
+				func(q *rvRecord) { q.Access.Hardware = nativeHash("changed") },
+				func(q *rvRecord) { q.Access.Pending = accessRemoved },
+				func(q *rvRecord) { q.Access.Startup.Grant.Tag = nativeHash("changed") },
+			} {
+				q := rvClone(r)
+				mutate(&q)
+				if w.matches(q, pair) {
+					t.Fatal("accepted changed plan")
+				}
+			}
+			returnOK(t, w.observe(r.Server, []replJobView{v}, time.Now()))
+			returnRefuse(t, w.observe(r.Server, []replJobView{v}, time.Now()))
+			returnOK(t, recoverySave(path, w.file()))
+			w, err = openBootWatch(path)
+			returnOK(t, err)
+			other := &replSeenJob{Name: "unrelated"}
+			c := &replConsole{path: filepath.Join(dir, "agents.json"), agents: []*replAgentRecord{&pair}, seen: map[string]*replSeenJob{"other|job": other}}
+			c.seenDirty = true
+			returnRefuse(t, c.acceptBootReceipt(w))
+			c.seenDirty = false
+			pair.Address = "192.0.2.20:44390"
+			returnRefuse(t, c.acceptBootReceipt(w))
+			pair.Address = "192.0.2.10:44390"
+			returnOK(t, c.acceptBootReceipt(w))
+			returnOK(t, c.acceptBootReceipt(w))
+			fresh := &replConsole{path: c.path}
+			fresh.loadSeen()
+			if fresh.Seen("other", "job").Name != other.Name || nativeHash(fresh.Seen(r.Agent, w.job())) != nativeHash(w.Receipt) {
+				t.Fatal("incorrect receipt handback")
+			}
+			c.seen[r.Agent+"|"+w.job()].Boundary.Revision = nativeHash("conflict")
+			returnRefuse(t, c.acceptBootReceipt(w))
+			if original {
+				_, err = w.approval(r, time.Now())
+				returnRefuse(t, err)
+				r.Return.Reverse = w.Receipt.Boundary
+				r.Return.Step = rvStarting
+				r.Return.Final = &rvReviewResult{At: time.Now().UTC(), Report: "reviewed"}
+				review, err := w.approval(r, time.Now())
+				returnOK(t, err)
+				if !w.validReview(review, time.Now()) {
+					t.Fatal("missing restart approval")
+				}
+				review.Watch = nativeHash("old")
+				if w.validReview(review, time.Now()) {
+					t.Fatal("wrong startup attempt")
+				}
+			}
+			returnOK(t, os.WriteFile(path, raw[:len(raw)/2], 0600))
+			_, err = openBootWatch(path)
+			returnRefuse(t, err)
+			returnRefuse(t, queueBootWatch(dir, r, pair))
+		})
+	}
+}
+
+func TestBootWatchRejectsStaleAndAmbiguousCopy(t *testing.T) {
+	r, pair, v := bootWatchFixture(t, false)
+	w := bootWatch{Plan: bootWatchPlan(r), Pair: bootPairID(pair), Startup: *r.Access.Startup}
+	now := time.Now()
+	for _, bad := range []struct {
+		host string
+		jobs []replJobView
+		now  time.Time
+	}{
+		{r.Server, nil, now}, {r.Server, []replJobView{v, v}, now}, {"other", []replJobView{v}, now}, {r.Server, []replJobView{v}, now.Add(bootWindow)},
+	} {
+		returnRefuse(t, w.observe(bad.host, bad.jobs, bad.now))
+	}
+	for _, mutate := range []func(*replJobView){
+		func(v *replJobView) { v.Status.Consistent = false },
+		func(v *replJobView) { v.Spec.Name = "changed" },
+		func(v *replJobView) { v.Status.BootReceipt = nativeHash("another grant") },
+		func(v *replJobView) { v.Status.CutoverAt = time.Now().Add(time.Hour) },
+		func(v *replJobView) { v.Status.Checkpoint = nil },
+		func(v *replJobView) { v.Status.CutoverAt = time.Time{} },
+	} {
+		bad := v
+		mutate(&bad)
+		returnRefuse(t, w.observe(r.Server, []replJobView{bad}, now))
+	}
+	if w.Receipt != nil {
+		t.Fatal("unverified copy escaped")
+	}
+	returnOK(t, w.observe(r.Server, []replJobView{v}, now))
+	dir := t.TempDir()
+	c := &replConsole{path: filepath.Join(dir, "agents.json"), agents: []*replAgentRecord{&pair}}
+	returnOK(t, os.Mkdir(replSeenPath(c.path), 0700))
+	returnRefuse(t, c.acceptBootReceipt(w))
+	if c.Seen(r.Agent, r.Job).Boundary != nil {
+		t.Fatal("failed save granted authority")
+	}
+	ac := r.Access
+	ac.Choice.Restore = false
+	returnRefuse(t, ac.Choice.normalize())
+	ac.Choice.Restore = true
+	ac.Startup.State = bootManual
+	if ac.startupOK(accessReplacement) {
+		t.Fatal("manual override of the service")
+	}
+}

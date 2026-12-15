@@ -79,6 +79,10 @@ func bootNonce() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
+func (g bootGrant) receipt() string {
+	return nativeHash([]any{"verified-final-copy", g})
+}
+
 func (g bootGrant) role() string {
 	if g.Original {
 		return accessOriginal
@@ -141,7 +145,7 @@ func (a *clientAccess) startupOK(role string) bool {
 	}
 	b := a.Startup
 	return b != nil && b.Permit == "" && b.Grant.valid() && a.Profile != nil && b.Grant.Source == a.Source && b.Grant.Profile == nativeHash(a.Profile) &&
-		b.Grant.role() == role && (b.State == bootManual || b.State == bootConfirmed && b.verifies(b.Evidence, b.At))
+		b.Grant.role() == role && (b.State == bootManual && !a.Choice.Background || b.State == bootConfirmed && b.verifies(b.Evidence, b.At))
 }
 
 func (a *clientAccess) bootBlocked() bool {

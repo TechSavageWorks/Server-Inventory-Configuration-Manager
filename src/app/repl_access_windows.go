@@ -70,14 +70,6 @@ func accessRole(r rvRecord) string {
 	return accessOriginal
 }
 
-func (r rvRecord) accessReceipt(seen replSeenJob) bool {
-	a, b := r.Access, seen.Boundary
-	return a != nil && !a.Dispatched.IsZero() && b != nil && b.Operation == "" && b.Job == r.Job &&
-		b.Source == a.Source && b.Revision == a.JobRevision && strings.EqualFold(b.Host, r.Server) &&
-		!b.Completed.Before(a.Dispatched) && !b.Completed.After(time.Now().UTC()) && b.Completed.Equal(seen.CutoverAt) &&
-		b.Disks != "" && b.Destinations != ""
-}
-
 // A copied certificate, Windows name and IP can appear on either server.
 // Check the actual agent connection, the hardware boot disk, the other
 // machine's power and the full policy before granting any access.
