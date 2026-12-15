@@ -165,11 +165,21 @@ func (a jointReturnAudit) trace(t *testing.T, data []byte, q *cr.BufferedSource)
 	if !a.matches(data) {
 		t.Fatal("incomplete return set")
 	}
-	pos := a.id.Boundary()
+	var files [returnFiles][]byte
 	for i := 0; i < returnFiles; i++ {
-		payload := make([]byte, 4+ledgerBytes)
-		binary.BigEndian.PutUint32(payload, uint32(len(a.seed)-returnSize+i*ledgerBytes))
-		copy(payload[4:], data[i*ledgerBytes:(i+1)*ledgerBytes])
+		files[i] = data[i*ledgerBytes : (i+1)*ledgerBytes]
+	}
+	return traceReturn(t, a.id, len(a.seed)-returnSize, files[:], q)
+}
+
+func traceReturn(t *testing.T, id cr.Stream, offset int, files [][]byte, q *cr.BufferedSource) cr.Position {
+	t.Helper()
+	pos := id.Boundary()
+	for _, file := range files {
+		payload := make([]byte, 4+len(file))
+		binary.BigEndian.PutUint32(payload, uint32(offset))
+		copy(payload[4:], file)
+		offset += len(file)
 		after, err := pos.Advance(payload)
 		trialOK(t, err)
 		if q != nil {
@@ -180,6 +190,9 @@ func (a jointReturnAudit) trace(t *testing.T, data []byte, q *cr.BufferedSource)
 			}
 		}
 		pos = after
+	}
+	if int64(offset) != id.Seed.Bytes {
+		t.Fatal("return records do not cover the expected image")
 	}
 	return pos
 }
@@ -235,7 +248,155 @@ func (a jointReturnAudit) inspect(t *testing.T, target *cr.Target) {
 	t.Log("return receiver verified 16 exact files and eight joined histories, refused 32 substitutions and an incomplete pair")
 }
 
+// The two read-only mount orders must produce the same three files.
+// The key is the fresh return transfer, never a caller-provided path.
+func appReturnDir(t *testing.T, epoch, transfer string) string {
+	t.Helper()
+	if !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(transfer) || transfer == epoch {
+		t.Fatal("invalid application return epoch")
+	}
+	return filepath.Join(os.TempDir(), "simm909-"+transfer+"-applications")
+}
+
+func (a appImage) closedFiles() [][]byte {
+	return [][]byte{a.main, a.events, a.report}
+}
+
+var appReturnNames = []string{"catalog.db", "events.ndjson", "inventory.zip"}
+
+// Keep each offset and chunk comfortably inside the 32 KiB JSON request
+// limit, including base64 expansion and both copies of the stream ID.
+// The seed commits to whole files. No record straddles a file boundary.
+const appReturnChunk = 16 << 10
+
+func appReturnParts(files [][]byte) [][]byte {
+	var parts [][]byte
+	for _, data := range files {
+		for len(data) > 0 {
+			n := len(data)
+			if n > appReturnChunk {
+				n = appReturnChunk
+			}
+			parts = append(parts, data[:n:n])
+			data = data[n:]
+		}
+	}
+	return parts
+}
+
+func readAppReturn(t *testing.T, dir string) appImage {
+	t.Helper()
+	checkAppFolder(t, dir, appReturnNames)
+	return appImage{
+		main:   jointArtifact(t, dir, "catalog.db", 1<<20),
+		events: jointArtifact(t, dir, "events.ndjson", 1<<16),
+		report: jointArtifact(t, dir, "inventory.zip", 2<<20),
+	}
+}
+
+func keepAppReturn(t *testing.T, epoch, transfer string, a appImage) {
+	t.Helper()
+	dir := appReturnDir(t, epoch, transfer)
+	if _, err := os.Lstat(dir); os.IsNotExist(err) {
+		volumeLedgerDir(t, dir, true)
+		for i, file := range a.closedFiles() {
+			writeLedgerFile(t, dir, appReturnNames[i], file)
+		}
+		t.Log("first private workload return saved")
+	} else {
+		trialOK(t, err)
+		t.Log("second private workload return compared")
+	}
+	if len(a.wal) != 0 || readAppReturn(t, dir).digest() != a.digest() {
+		t.Fatal("mount orders disagree on continued applications")
+	}
+}
+
+// Only the originating guest builds the expected continuation here. The
+// sending guest has to use the files it retained from its actual mounts.
+// A distinct stream binds both the archived ledgers and all file boundaries.
+func (a jointReturnAudit) applicationTrial(t *testing.T, sending bool) returnTrial {
+	t.Helper()
+	_, proof := jointReference(t, a.epoch, sending)
+	if len(proof.Applications) != 128 || a.writers.source != a.writers.local {
+		t.Fatal("expected same-writer workload pair")
+	}
+	var apps appImage
+	if sending {
+		a.sent(t)
+		apps = readAppReturn(t, appReturnDir(t, a.epoch, *labEpoch))
+	} else {
+		var dirs [2]string
+		for i := range dirs {
+			dirs[i] = volumeMemberRoot(t, a.epoch, i == 1) + "-apps"
+		}
+		apps = verifyApps(t, dirs, a.epoch, lab.JointFinal, proof.Applications[64:], true)
+	}
+	files := apps.closedFiles()
+	meta := append([]byte("SIMM909 private workload return v2\x00"), a.seed[:len(a.seed)-returnSize]...)
+	total := 0
+	for _, file := range files {
+		if len(file) == 0 || len(file) > returnLimit/2-total {
+			t.Fatal("unexpected application file set")
+		}
+		total += len(file)
+		sum := sha256.Sum256(file)
+		meta = binary.BigEndian.AppendUint32(meta, uint32(len(file)))
+		meta = append(meta, sum[:]...)
+	}
+	image := append(meta, make([]byte, total)...)
+	seed, err := cr.MeasureSeed(0, bytes.NewReader(image))
+	trialOK(t, err)
+	id := cr.Stream{Job: a.id.Job, Volume: "private-applications", Epoch: *labEpoch, Seed: seed}
+	parts := appReturnParts(files)
+	trace := func(q *cr.BufferedSource) cr.Position { return traceReturn(t, id, len(meta), parts, q) }
+	inspect := func(target *cr.Target) {
+		data, tip, err := target.FixtureImage()
+		trialOK(t, err)
+		if tip != trace(nil) || len(data) != len(image) || !bytes.Equal(data[:len(meta)], meta) {
+			t.Fatal("wrong application stream or boundary")
+		}
+		trialOK(t, target.CheckFrozenTarget(tip, 3))
+		dir := t.TempDir()
+		payload := data[len(meta):]
+		var returned [][]byte
+		for i, expected := range files {
+			if !bytes.Equal(payload[:len(expected)], expected) {
+				t.Fatal("application differs from independent continuation")
+			}
+			returned = append(returned, payload[:len(expected):len(expected)])
+			writeLedgerFile(t, dir, appReturnNames[i], payload[:len(expected)])
+			payload = payload[len(expected):]
+		}
+		checkReturnedApps(t, a.epoch, dir)
+		if *labStage == "joint-return-reopen" {
+			if !t.Run("return-backlog", func(t *testing.T) {
+				checkReturnBacklog(t, id, image, data, len(meta), returned)
+			}) {
+				t.FailNow()
+			}
+		}
+		trialOK(t, target.CheckFrozenTarget(tip, 3))
+		t.Log("return receiver verified 3 exact application files at 32 and continued private copies to 33")
+	}
+	t.Logf("application return bytes=%d catalog=%d events=%d report=%d", total, len(apps.main), len(apps.events), len(apps.report))
+	t.Logf("application return records=%d max_chunk=%d", len(parts), appReturnChunk)
+	return returnTrial{id: id, seed: image, count: uint64(len(parts)), trace: trace, inspect: inspect}
+}
+
 func TestVolumePairLedgerReturnAudit(t *testing.T) {
+	runReturnTrial(t, false)
+}
+
+func TestVolumePairApplicationReturn(t *testing.T) {
+	if os.Getenv("SIMM_APPLICATION_RETURN") == "" {
+		t.Skip("requires the mounted workload continuation")
+	}
+	runReturnTrial(t, true)
+}
+
+func runReturnTrial(t *testing.T, applications bool) {
+	t.Helper()
 	reopen := *labStage == "joint-return-reopen"
 	if !reopen && *labStage != "joint-return" {
 		t.Skip("requires an independent two-guest history audit after the offline rehearsal")
@@ -245,19 +406,54 @@ func TestVolumePairLedgerReturnAudit(t *testing.T) {
 		t.Fatal("unexpected return role or address")
 	}
 	a := newReturnAudit(t, sending)
+	var plan returnTrial
+	if applications {
+		if *labEpoch != os.Getenv("SIMM_APPLICATION_RETURN") {
+			t.Fatal("wrong application transfer")
+		}
+		plan = a.applicationTrial(t, sending)
+	} else {
+		if os.Getenv("SIMM_APPLICATION_RETURN") != "" {
+			t.Fatal("unexpected workload continuation")
+		}
+		plan = returnTrial{
+			id: a.id, seed: a.seed, count: returnFiles,
+			trace:   func(q *cr.BufferedSource) cr.Position { return a.trace(t, a.sent(t), q) },
+			inspect: func(target *cr.Target) { a.inspect(t, target) },
+		}
+	}
+	plan.transfer(t, sending, reopen)
+	again := newReturnAudit(t, sending)
+	if again.id != a.id || !bytes.Equal(again.reference, a.reference) {
+		t.Fatal("original evidence changed during return audit")
+	}
+	if applications && again.applicationTrial(t, sending).id != plan.id {
+		t.Fatal("application evidence changed during return")
+	}
+	t.Logf("separate return journal complete, reopened=%t, writer %d, original %d", reopen, a.writers.local, a.writers.source)
+}
+
+type returnTrial struct {
+	id      cr.Stream
+	seed    []byte
+	count   uint64
+	trace   func(*cr.BufferedSource) cr.Position
+	inspect func(*cr.Target)
+}
+
+func (a returnTrial) transfer(t *testing.T, sending, reopen bool) {
+	t.Helper()
 	dir := trialDir(t, !reopen)
 	if !reopen {
 		src, dst, code := labGuestSettings(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 		defer cancel()
 		if sending {
-			// First confirm the original sealed files are still intact.
-			data := a.sent(t)
 			q, err := cr.CreateBufferedSource(dir, a.id, returnLimit, returnLimit)
 			trialOK(t, err)
 			defer q.Close()
 			trialOK(t, q.SetPaused(a.id, 1, true))
-			tip := a.trace(t, data, q)
+			tip := a.trace(q)
 			trialOK(t, q.Close())
 			client, err := newReplTargetClient(net.JoinHostPort(dst.String(), strconv.Itoa(labPort)), *labPin, code)
 			trialOK(t, err)
@@ -270,7 +466,7 @@ func TestVolumePairLedgerReturnAudit(t *testing.T) {
 			_, err = target.InstallSeed(a.id, bytes.NewReader(a.seed))
 			trialOK(t, err)
 			trialOK(t, target.SetPaused(a.id, 1, true))
-			history := receiveVolumeHistory(t, ctx, dir, target, a.id, returnFiles, src, dst, code)
+			history := receiveVolumeHistory(t, ctx, dir, target, a.id, a.count, src, dst, code)
 			trialOK(t, history.Close())
 		}
 	}
@@ -278,19 +474,14 @@ func TestVolumePairLedgerReturnAudit(t *testing.T) {
 		q, err := cr.OpenBufferedSource(dir, a.id)
 		trialOK(t, err)
 		defer q.Close()
-		trialOK(t, q.CheckFrozenSource(a.trace(t, a.sent(t), nil), 3))
+		trialOK(t, q.CheckFrozenSource(a.trace(nil), 3))
 		trialOK(t, q.Close())
-		t.Log("return sender verified all 16 closed receipts")
+		t.Logf("return sender verified all %d closed receipts", a.count)
 	} else {
 		target, err := cr.OpenTarget(dir, a.id)
 		trialOK(t, err)
 		defer target.Close()
-		a.inspect(t, target)
+		a.inspect(target)
 		trialOK(t, target.Close())
 	}
-	again := newReturnAudit(t, sending)
-	if again.id != a.id || !bytes.Equal(again.reference, a.reference) {
-		t.Fatal("original evidence changed during return audit")
-	}
-	t.Logf("separate return journal complete, reopened=%t, writer %d, original %d", reopen, a.writers.local, a.writers.source)
 }

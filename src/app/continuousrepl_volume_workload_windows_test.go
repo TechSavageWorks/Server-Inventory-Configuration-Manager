@@ -66,16 +66,7 @@ func writeReport(t *testing.T, dir, epoch string, n int, events []byte, replace 
 	trialOK(t, err)
 	html, err := vmReportHTML(vmReportBuild(inventory, vmTestNow), "")
 	trialOK(t, err)
-	var buf bytes.Buffer
-	archive := zip.NewWriter(&buf)
-	for i, name := range reportEntries {
-		dst, err := archive.Create(name)
-		trialOK(t, err)
-		_, err = dst.Write([3][]byte{data, html, events}[i])
-		trialOK(t, err)
-	}
-	trialOK(t, archive.Close())
-	pending := writeLedgerFile(t, dir, "inventory.pending", buf.Bytes())
+	pending := writeLedgerFile(t, dir, "inventory.pending", reportArchive(t, data, html, events))
 	final := filepath.Join(dir, "inventory.zip")
 	flags := uint32(windows.MOVEFILE_WRITE_THROUGH)
 	if replace {
@@ -87,11 +78,27 @@ func writeReport(t *testing.T, dir, epoch string, n int, events []byte, replace 
 
 var reportEntries = [3]string{"inventory.json", "inventory.html", "events.ndjson"}
 
+func reportArchive(t *testing.T, data, html, events []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	archive := zip.NewWriter(&buf)
+	for i, name := range reportEntries {
+		dst, err := archive.Create(name)
+		trialOK(t, err)
+		_, err = dst.Write([3][]byte{data, html, events}[i])
+		trialOK(t, err)
+	}
+	trialOK(t, archive.Close())
+	return buf.Bytes()
+}
+
 func checkReport(raw []byte, epoch string, n int, events []byte) error {
 	archive, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil || len(archive.File) != len(reportEntries) {
 		return errJointMismatch
 	}
+	expected := vmReportDemoInventory()
+	expected.Server = reportServer(epoch, n)
 	for i, file := range archive.File {
 		const max = 4 << 20
 		if file.Name != reportEntries[i] || !file.Mode().IsRegular() || file.UncompressedSize64 == 0 || file.UncompressedSize64 > max {
@@ -108,14 +115,15 @@ func checkReport(raw []byte, epoch string, n int, events []byte) error {
 		switch i {
 		case 0:
 			var inventory vmInventory
-			expected := vmReportDemoInventory()
-			expected.Server = reportServer(epoch, n)
 			fixture, err := json.Marshal(expected)
 			if err != nil || json.Unmarshal(b, &inventory) != nil || inventory.Server != expected.Server || !bytes.Equal(b, fixture) {
 				return errJointMismatch
 			}
 		case 1:
-			if !bytes.Contains(b, []byte(reportServer(epoch, n))) || !bytes.Contains(b, []byte("</html>")) {
+			// A valid archive can carry an unrelated page with the right
+			// server name. This fixture has a pinned clock and renderer.
+			want, err := vmReportHTML(vmReportBuild(expected, vmTestNow), "")
+			if err != nil || !bytes.Equal(b, want) || !bytes.Contains(b, []byte(expected.Server)) || !bytes.Contains(b, []byte("</html>")) {
 				return errJointMismatch
 			}
 		case 2:
@@ -156,7 +164,7 @@ func appendAndPublish(t *testing.T, dir, epoch string, first, last int, partial 
 	}
 }
 
-func verifyReport(t *testing.T, epoch string, n int, log, report []byte, extend bool) {
+func verifyReport(t *testing.T, epoch string, n int, log, report []byte, extend bool) ([]byte, []byte) {
 	t.Helper()
 	partial := n == lab.JointFinal
 	complete, err := checkEvents(log, epoch, n, partial)
@@ -180,12 +188,15 @@ func verifyReport(t *testing.T, epoch string, n int, log, report []byte, extend 
 		dir := t.TempDir()
 		writeLedgerFile(t, dir, "events.ndjson", complete)
 		writeLedgerFile(t, dir, "inventory.zip", report)
-		appendAndPublish(t, dir, epoch, n+1, n+8, false)
+		appendAndPublish(t, dir, epoch, n+1, pairAdvance, false)
 		log := jointArtifact(t, dir, "events.ndjson", 1<<16)
-		_, err := checkEvents(log, epoch, n+8, false)
+		_, err := checkEvents(log, epoch, pairAdvance, false)
 		trialOK(t, err)
-		trialOK(t, checkReport(jointArtifact(t, dir, "inventory.zip", 2<<20), epoch, n+8, log))
+		report := jointArtifact(t, dir, "inventory.zip", 2<<20)
+		trialOK(t, checkReport(report, epoch, pairAdvance, log))
+		return log, report
 	}
+	return nil, nil
 }
 
 func checkAppFolder(t *testing.T, dir string, names []string) {
@@ -258,14 +269,15 @@ func (a appImage) digest() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func verifyApps(t *testing.T, dirs [2]string, epoch string, n int, expected string, extend bool) {
+func verifyApps(t *testing.T, dirs [2]string, epoch string, n int, expected string, extend bool) appImage {
 	t.Helper()
 	a := readApps(t, dirs, n)
 	if a.digest() != expected {
 		t.Fatal("recovered application set differs from shadow pair")
 	}
-	verifyReport(t, epoch, n, a.events, a.report, extend)
-	recoverCatalog(t, epoch, a.main, a.wal, n, extend)
+	var next appImage
+	next.events, next.report = verifyReport(t, epoch, n, a.events, a.report, extend)
+	next.main = recoverCatalog(t, epoch, a.main, a.wal, n, extend)
 	if readApps(t, dirs, n).digest() != expected {
 		t.Fatal("verification changed application files")
 	}
@@ -273,6 +285,60 @@ func verifyApps(t *testing.T, dirs [2]string, epoch string, n int, expected stri
 	if extend {
 		t.Log("private catalog and report continued to 32")
 	}
+	return next
+}
+
+// Reopen the transferred files, not the reference. A balanced edit in the
+// database and an internally consistent but reordered archive must both fail.
+func checkReturnedApps(t *testing.T, epoch, dir string) {
+	t.Helper()
+	a := readAppReturn(t, dir)
+	verifyReport(t, epoch, pairAdvance, a.events, a.report, false)
+	// Rebuild the entire ZIP, including its checksums. Keep the inventory,
+	// original events, server identity and closing HTML tag intact.
+	inventory := vmReportDemoInventory()
+	inventory.Server = reportServer(epoch, pairAdvance)
+	data, err := json.Marshal(inventory)
+	trialOK(t, err)
+	page, err := vmReportHTML(vmReportBuild(inventory, vmTestNow), "")
+	trialOK(t, err)
+	trialOK(t, checkReport(reportArchive(t, data, page, a.events), epoch, pairAdvance, a.events))
+	changed := bytes.Replace(page, []byte("</body>"), []byte("<p>Unrecorded host</p></body>"), 1)
+	if bytes.Equal(page, changed) || !bytes.Contains(changed, []byte(inventory.Server)) || !bytes.Contains(changed, []byte("</html>")) ||
+		!errors.Is(checkReport(reportArchive(t, data, changed, a.events), epoch, pairAdvance, a.events), errJointMismatch) {
+		t.Fatal("failed to distinguish changed report content")
+	}
+	t.Log("changed HTML refused with valid ZIP checksums, inventory and events")
+	first := len(eventBytes(epoch, 1))
+	reordered := bytes.Clone(a.events)
+	copy(reordered[:first], a.events[first:2*first])
+	copy(reordered[first:2*first], a.events[:first])
+	bad := t.TempDir()
+	writeReport(t, bad, epoch, pairAdvance, reordered, false)
+	archive := jointArtifact(t, bad, "inventory.zip", 2<<20)
+	trialOK(t, checkReport(archive, epoch, pairAdvance, reordered))
+	if _, err := checkEvents(reordered, epoch, pairAdvance, false); err == nil || checkReport(archive, epoch, pairAdvance, a.events) == nil {
+		t.Fatal("accepted reordered application history")
+	}
+	if !t.Run("continued-catalog", func(t *testing.T) {
+		db := catalogDB(t, dir, false)
+		trialOK(t, checkCatalog(db, epoch, pairAdvance))
+		trialOK(t, db.exec("BEGIN IMMEDIATE; UPDATE inventory SET units=units+CASE seq WHEN 31 THEN 1 ELSE -1 END WHERE seq IN (31,32)"))
+		trialOK(t, db.jointScalar("SELECT changes()", "2"))
+		if !errors.Is(checkCatalog(db, epoch, pairAdvance), errJointMismatch) {
+			t.Fatal("accepted a balanced catalog substitution")
+		}
+		trialOK(t, db.exec("ROLLBACK"))
+		trialOK(t, checkCatalog(db, epoch, pairAdvance))
+		commitCatalog(t, db, epoch, pairReturn, pairReturn)
+	}) {
+		t.FailNow()
+	}
+	t.Log("balanced catalog edit and matching reordered archive refused")
+	appendAndPublish(t, dir, epoch, pairReturn, pairReturn, false)
+	final := readAppReturn(t, dir)
+	verifyReport(t, epoch, pairReturn, final.events, final.report, false)
+	trialOK(t, checkCatalog(catalogDB(t, dir, false), epoch, pairReturn))
 }
 
 func sourceApps(t *testing.T, files jointFiles, dir, epoch, step string) {

@@ -144,7 +144,7 @@ func spillCatalog(t *testing.T) {
 
 // Rebuild the WAL index locally. Never open the dirty original with
 // SQLite, even for a read, since doing so may recover or checkpoint it.
-func recoverCatalog(t *testing.T, epoch string, main, wal []byte, n int, extend bool) {
+func recoverCatalog(t *testing.T, epoch string, main, wal []byte, n int, extend bool) []byte {
 	t.Helper()
 	base := t.TempDir()
 	writeLedgerFile(t, base, "catalog.db", main)
@@ -154,7 +154,7 @@ func recoverCatalog(t *testing.T, epoch string, main, wal []byte, n int, extend 
 		if len(wal) != 0 || extend {
 			t.Fatal("unexpected seed suffix")
 		}
-		return
+		return nil
 	}
 	if !errors.Is(checkCatalog(db, epoch, n), errJointMismatch) {
 		t.Fatal("main database alone accepted")
@@ -180,6 +180,7 @@ func recoverCatalog(t *testing.T, epoch string, main, wal []byte, n int, extend 
 	if !errors.Is(checkCatalog(fallback, epoch, n), errJointMismatch) {
 		t.Fatal("corrupt WAL retained a later commit")
 	}
+	var continued []byte
 	if !t.Run("rebuild-index", func(t *testing.T) {
 		dir := t.TempDir()
 		path := writeLedgerFile(t, dir, "catalog.db", main)
@@ -198,15 +199,22 @@ func recoverCatalog(t *testing.T, epoch string, main, wal []byte, n int, extend 
 		expected := n
 		if extend {
 			trialOK(t, copyDB.exec("PRAGMA synchronous=FULL"))
-			commitCatalog(t, copyDB, epoch, n+1, n+8)
-			expected += 8
+			commitCatalog(t, copyDB, epoch, n+1, pairAdvance)
+			expected = pairAdvance
 		}
 		trialOK(t, copyDB.close())
 		copyDB = 0
+		if extend {
+			// The private last close must leave a standalone database.
+			// Do not ship the transient index or an outstanding WAL.
+			checkAppFolder(t, dir, []string{"catalog.db"})
+			continued = jointArtifact(t, dir, "catalog.db", 1<<20)
+		}
 		reopened := catalogDB(t, dir, false)
 		trialOK(t, checkCatalog(reopened, epoch, expected))
 	}) {
 		t.FailNow()
 	}
 	t.Logf("isolated catalog recovered 24 from 8 with %d uncommitted WAL frames excluded", tail)
+	return continued
 }

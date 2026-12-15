@@ -95,6 +95,57 @@ func verifyJoinedCount(t *testing.T, files jointFiles, n int) {
 	trialOK(t, db.exec("ROLLBACK"))
 }
 
+func verifyMountedSeed(t *testing.T, epoch string, proof lab.JointProof) {
+	t.Helper()
+	files := mountedJointFiles(t, epoch)
+	if files.require(t, epoch, lab.JointSeed) != jointWitness(proof.Initial) {
+		t.Fatal("initial joined databases differ from source")
+	}
+	verifyJoinedCount(t, files, lab.JointSeed)
+	verifyApps(t, appDirs(t, files, true, false), epoch, lab.JointSeed, proof.Applications[:64], false)
+}
+
+// A diagnostic read of the prior point must never substitute for successful
+// final receipts. Require the supervisor to hold the complete inputs closed
+// to other readers. No files are retained or extended in this mode.
+func TestVolumePairEarlierSeed(t *testing.T) {
+	if os.Getenv("SIMM_MOUNT_SEED") != "earlier" || os.Getenv("SIMM_LEDGER_MOUNT") != "readonly" {
+		t.Skip("requires isolated read-only recovery of the earlier application set")
+	}
+	epoch, tx := os.Getenv("SIMM_VOLUME_TRIAL"), os.Getenv("SIMM_JOINT_TRANSFER")
+	if *labRole != "" || *labStage != "" || *labEpoch != "" || os.Getenv("SIMM_JOINT_INPUTS") != "" ||
+		os.Getenv("SIMM_APPLICATION_RETURN") != "" || !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(tx) || tx == epoch {
+		t.Fatal("unexpected earlier recovery scope")
+	}
+	stage, proof := jointReference(t, epoch, true)
+	if proof.Applications == "" {
+		t.Fatal("earlier recovery requires both workload witnesses")
+	}
+	check := func() {
+		t.Helper()
+		trialOK(t, proof.CheckStage(stage))
+		base := filepath.Join(os.TempDir(), "simm909-"+epoch+"-target")
+		for _, path := range []string{
+			filepath.Join(base, "debit-target", "target.crq"),
+			filepath.Join(base, "credit-target", "target.crq"),
+			filepath.Join(os.TempDir(), "simm909-"+tx+"-target", "target.crq"),
+			filepath.Join(stage, "debit.gz"), filepath.Join(stage, "credit.gz"),
+		} {
+			f, err := os.Open(path)
+			if err == nil {
+				_ = f.Close()
+			}
+			if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+				t.Fatal("complete input was not exclusively held")
+			}
+		}
+	}
+	check()
+	verifyMountedSeed(t, epoch, proof)
+	check()
+	t.Log("earlier boundary at 8 verified with five transfer inputs unavailable")
+}
+
 func TestVolumePairLedgerMounted(t *testing.T) {
 	epoch := os.Getenv("SIMM_VOLUME_TRIAL")
 	if os.Getenv("SIMM_LEDGER_MOUNT") != "readonly" || epoch == "" {
@@ -111,12 +162,7 @@ func TestVolumePairLedgerMounted(t *testing.T) {
 			t.Fatal("expected workload proof")
 		}
 		trialOK(t, proof.CheckReceipts(root))
-		files := mountedJointFiles(t, epoch)
-		if files.require(t, epoch, lab.JointSeed) != jointWitness(proof.Initial) {
-			t.Fatal("initial joined databases differ from source")
-		}
-		verifyJoinedCount(t, files, lab.JointSeed)
-		verifyApps(t, appDirs(t, files, true, false), epoch, lab.JointSeed, proof.Applications[:64], false)
+		verifyMountedSeed(t, epoch, proof)
 		trialOK(t, proof.CheckStage(staged))
 		trialOK(t, proof.CheckReceipts(root))
 		return
@@ -137,8 +183,9 @@ func TestVolumePairLedgerMounted(t *testing.T) {
 	}
 	files := check()
 	dirs := appDirs(t, files, proof.Applications != "", false)
+	var next appImage
 	if proof.Applications != "" {
-		verifyApps(t, dirs, epoch, lab.JointFinal, proof.Applications[64:], true)
+		next = verifyApps(t, dirs, epoch, lab.JointFinal, proof.Applications[64:], true)
 	}
 	for _, bad := range []jointFiles{{files[1], files[0]}, {files[0], files[0]}, {files[1], files[1]}} {
 		if _, err := bad.check(epoch, lab.JointFinal); !errors.Is(err, errJointMismatch) {
@@ -178,4 +225,10 @@ func TestVolumePairLedgerMounted(t *testing.T) {
 		t.Fatal("duplicate changed a private or mounted account")
 	}
 	t.Log("private pair advanced to 32 and refused a duplicate, mounted pair retained at 24")
+	if transfer := os.Getenv("SIMM_APPLICATION_RETURN"); transfer != "" {
+		if proof.Applications == "" || transfer == os.Getenv("SIMM_JOINT_TRANSFER") {
+			t.Fatal("expected separate application return")
+		}
+		keepAppReturn(t, epoch, transfer, next)
+	}
 }

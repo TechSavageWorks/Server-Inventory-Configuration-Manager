@@ -2,6 +2,26 @@
 
 ## Volume capture lab
 
+### Checkpoint 57. Paired application delivery, recovery and return
+
+After [273ef50](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/273ef504e8c523258e34fdced15c4929679e8397), the clean Server 2025 guests completed [paired delivery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#paired-delivery-and-restart-results) for all four application histories and all three RAW pairs. The 3,835 application records took 3,855 attempts. Twenty deliberate lost replies accounted for the difference. Both boot orders passed with only the first volume present. The eight paced catch-ups took 8.609–19.801 seconds. The five offline sessions confirmed the stopped ledger at 24 and private copies at 32 and 33.
+
+The [initial cold recovery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#read-only-inspection-after-a-failed-exit) passed three cases and stopped on a failed inspection process in the fourth. The logs cannot determine why it exited. The revised helper verifies the two attachments in a single Windows storage session and rejects incomplete output or an unsuccessful exit. Both time limits remain unchanged.
+
+The [receiver traces](CONTINUOUS_REPLICATION_VOLUME_LAB.md#storage-observations) reproduced unsuccessful copy commands during creation of a blank Windows VHD and failed cache synchronizations on the read-only attachment without SIMM. All recorded data reads and writes succeeded. Do not treat these observations as proof of physical durability.
+
+On a fresh boot all four cold histories passed in 43.22–55.06 seconds. The original source [verified 64 returned ledger files](CONTINUOUS_REPLICATION_VOLUME_LAB.md#earlier-recovery-and-archive-results-on-server-2025) and refused 128 substitutions and four incomplete sets. With five transfer inputs unavailable, the receiver recovered all applications at 8 and rejected 24 from each partial history in both mount orders.
+
+The [first application return](CONTINUOUS_REPLICATION_VOLUME_LAB.md#bounded-application-return) stopped at an oversized 50,180-byte report. The receiver returned HTTP 400 and the transfer never completed. The sender now splits files at 16 KiB, keeps the 32 KiB request limit and checks complete files against an independent replay.
+
+The 12 returned files arrived in 28 attempts for 24 records. The largest encoded record measured 22,739 bytes. Both guests reopened all four transfers after separate restarts with the peer off. The original source also withheld every record acknowledgment once in private replays. All 24 retries matched exactly. Four whole-report controls still returned HTTP 400 with the target unchanged.
+
+Across both clean guests the [three-member replacement and Pause trials](CONTINUOUS_REPLICATION_VOLUME_LAB.md#interrupted-replacement-and-pause-results-on-server-2025) rejected 24 mixed groups and confirmed 1,632 changes in 1,656 attempts. A blocked read delayed local Pause. After release the longest additional wait was 92.736 milliseconds. The longest replay took 7.010 seconds. All 111 ordinary engine tests with 357 subtests passed on both guests without skips.
+
+The new [backlog assertions](CONTINUOUS_REPLICATION_VOLUME_LAB.md#backlog-during-grouped-delivery) cover eight interrupted group transfers and 24 simulated I/O failures. The Windows race run passed all 111 tests and 357 subtests. Five additional focused runs passed 55 tests and 235 subtests. No case skipped. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49440159204) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49440159183) passed on 273ef50. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49440159204/job/152187361552) ran all 111 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,737 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+The four original disk hashes and both configurations matched after restoration. Both guests are off. Extend these application and recovery checks to fresh Server 2022, 2019 and 2016 sources with a clean Server 2025 receiver. Check private writes across SQLite versions and test a downstream database consumer after process exits. Retain the separate signing, failure-domain, operator recovery and Windows-first release gates. Keep #911 in draft and the engine inactive.
+
 ### Checkpoint 56. Recovering uneven volume backlogs after sender exit
 
 After [570aa5d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/570aa5dd3aa3476ab6303415740051f9805c15a4), the [uneven backlog test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#uneven-volume-backlogs-after-a-sender-exit) passed 24 sender process exits in the disposable Server 2025 receiver with its peer off. The test uses ordinary files. One member had both source journals full, a second carried a single digest and the third remained idle. In four cases the target already had complete images. A lost receipt still blocked joint recovery until the retry returned the original receipt. The longest measured local recovery was 2.199 seconds.
@@ -22,7 +42,7 @@ The new ordinary assertions check backlog after a real process exit, a missing r
 
 The source passed its final Verifier and volume stack checks. After removal and restart, cleanup confirmed that the service, test certificate, test signing and active Verifier entry were gone. There were no dumps or disk health issues. The source shut down and its original attachments and firmware were restored. The original pair was off before the next phase.
 
-Continue with the verified, driver-free temporary disks on the private switch. Deliver the three RAW pairs and four application histories independently. [Stop between the volume deliveries](CONTINUOUS_REPLICATION_VOLUME_LAB.md#restart-between-volume-deliveries) in two histories and verify both boot orders. Measure the paced catch-up and the receiver validation separately. Recheck both boundaries with the source off before accepting a result. Keep the prototype inactive and the draft open. Existing replication and Pause remain unchanged. Follow the Windows-first release order.
+Continue with the verified, driver-free temporary disks on the private switch. Deliver the three RAW pairs and four application histories independently. [Stop between the volume deliveries](CONTINUOUS_REPLICATION_VOLUME_LAB.md#restart-between-application-volume-deliveries) in two histories and verify both boot orders. Measure the paced catch-up and the receiver validation separately. Recheck both boundaries with the source off before accepting a result. Keep the prototype inactive and the draft open. Existing replication and Pause remain unchanged. Follow the Windows-first release order.
 
 ### Checkpoint 54. Measuring backlog and defining application recovery tests
 

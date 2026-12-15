@@ -116,7 +116,7 @@ Follow [the paired SQLite procedure](#two-databases-in-one-shadow-set) with a fr
 
 Application bytes travel only in the partition histories. The agreed endpoints say nothing about the consistency of arbitrary intermediate positions. A correct ledger prefix alone cannot certify the other applications.
 
-### Restart between volume deliveries
+### Restart between application volume deliveries
 
 Run [TestVolumePairLedgerHalf](../tests/volumelab/joint_half_windows_test.go) on both clean guests after the debit stream completes and before starting the credit stream. Supply the same independently delivered seed package. Require a frozen debit journal, a paused credit queue with no confirmed changes and no credit receipt or published application files. The receiver must reconstruct the debit image and still reject the pair.
 
@@ -158,6 +158,161 @@ On the clean Server 2025 receiver, every retry reproduced the expected receipt w
 Each row includes four digest-first and four digest-last runs. Timing starts after the child exits and includes reopening the journals, checking the incomplete group, draining pages at 256 KiB/s, sending any pending digest, reopening again and validating all three images. Exclude child launch, outage duration, physical disk recovery, VM startup and network transmission from these figures. An earlier development pass used sparse page changes and did not compare receipt fingerprints. It is excluded from the table.
 
 The separate 12-cycle outage test confirmed 2,755,200 payload bytes in 672 records from 2,804,400 attempted bytes. It retained the 96 records added during catch-up for subsequent drains. Its longest observed interval from admission through completion of the associated replay batch was 2.039 seconds. This is an upper bound for the fixture, separate from the measurement above.
+
+The clean Server 2025 source repeated both cases separately with the receiver off. Its local recovery range was 2.178–2.239 seconds for 64 outstanding pages, 1.152–1.214 seconds for 33 and 0.098–0.159 seconds for one. The respective medians were 2.227, 1.165 and 0.124 seconds. The second 12-cycle run retained the same 96 additional writes. The longest interval through the replay batch was 2.450 seconds. These are separate observations of the same workloads.
+
+### Backlog during grouped delivery
+
+The [group delivery tests](../internal/continuousrepl/group_test.go) check both source rings before delivery, while waiting for a cumulative receipt and after reopen. Each record contains five payload bytes plus its header. A lost response must retain the original group even when two later changes arrive. A Pause followed by a resume still invalidates the older reply.
+
+| Exit after a sync | Capture records on reopen | Delivery records on reopen |
+| --- | ---: | ---: |
+| Transfer intent or queue data | 5 | 0 |
+| Queue checkpoint or release of capture space | 0 | 5 |
+| Receiver intent, data or checkpoint | 0 | 5 |
+| Source receipt | 0 | 0 |
+
+Each of the eight exits then adds two new changes. A completed source receipt allows only those two to travel. Otherwise require all seven, with the original group preserved if the receiver recorded its intent. Check the reconstructed image and an empty backlog afterward. In the 24 write, sync and partial-write cases, a failed source or input journal must return an error without reporting a backlog. A failed receiver must leave all six outstanding records on the sender.
+
+The shuffled Windows race run passed 111 tests and 357 subtests in 118.816 seconds. Five additional runs of the backlog and grouped delivery tests passed 55 tests and 235 subtests in 13.076 seconds. Neither run skipped a case. These were ordinary file tests with no volume driver dependency.
+
+### Recovery when one member fills its target history
+
+Run [TestLabGroupHistoryExhaustion](../internal/continuousrepl/group_exhaustion_test.go) with the same file-only lab build, in a clean disposable guest with its peer off. Use new temporary directories for each case. The three members hold six 4 KiB pages, their SHA-256 digest and the page count. Begin with zeroed pages and their correct digest. Keep the writer stopped throughout the change of epoch.
+
+1. Admit six distinct page changes. Fill the target with the first two. Require a refusal without a receipt on the third page. Four records must remain outstanding across the two full source rings. An additional capture must stop before reading its input. Apply the new digest separately and lose its receipt. Leave the count unchanged.
+2. Pause each member and require refusal to stage a new seed. Resume the target before the source. Separately stage all three replacement seeds at their own captured positions using the same new epoch and an exact two-slot budget. Each selector must still point to its old history.
+3. Exercise all six orders for selecting the three replacements. Exit the child after the first selection, then repeat from fresh fixtures after the second. Reopen each selector and require exactly the selected prefix. Reject mixed epochs. Check that the old journals still contain the same histories and four, one and zero outstanding records respectively.
+4. Replay the entire selection plan, including any already completed steps. Reject the old records and receipts. Pause, reopen through the selectors and validate the new pages, digest and count together. Resume, change the first page, update the digest and leave the count idle. Pause and reopen again. The original three histories must remain readable and unchanged.
+
+The supervisor supplies the frozen snapshots, common epoch and intended membership. Selecting one member does not atomically change the others. Recovery depends on replaying the same plan before allowing new writes. These file checks cannot establish disk failure recovery or automatic group switching.
+
+### Pause during a batch read
+
+Run [TestLabPauseDuringAdmission](../internal/continuousrepl/admission_pause_test.go) from the file-only lab build inside a clean disposable guest with its peer off. The writer and two journals are local test fixtures. This measures the experimental queue only. Existing SIMM Pause controls stay unchanged.
+
+1. Use a 64 KiB image and overlapping 4 KiB writes. Each change contains a four-byte offset. Fill the four-slot delivery queue. Commit the first record at the receiver but hold back its reply.
+2. Admit a batch of 63 changes. Hold the first or last read open for 50, 250 or 1,000 milliseconds. Submit Pause while the read owns the lock. Require the batch to finish intact before the command can complete. Pause the receiver and add one more change during Pause, filling the 64-slot input ring. The next read must be refused before consuming input. The source must reject a request to declare recovery complete.
+3. Release the old reply with both sides paused, then repeat from a fresh fixture with both sides resumed first. Neither path may free any of the 68 changes. Reopen both sides. Recheck the exact byte counts, cursor and Pause generation. Verify delivery remains blocked on the paused path. Resume the receiver first. Reject earlier commands at both ends.
+4. Pace the retry at 512 KiB/s. Require the same first receipt, all 68 payloads in order and an empty backlog. Pause and reopen both sides again. Check the entire image, its independent SHA-256 and both committed positions together.
+
+Record the local Pause delay from the request, the portion after releasing the read, the time through receiver Pause, the paced replay and total time from first admission through confirmation. For this fixture, allow 10 seconds after releasing the read for local Pause and 45 seconds for replay. A stalled producer can delay Pause indefinitely. These limits apply only after releasing the hold or starting replay, respectively.
+
+### Paired delivery and restart results
+
+The four [application histories](#server-2025-application-capture-results) crossed the private switch after the source driver, test certificate and test signing were removed. Both Server 2025 guests ran with Secure Boot enabled. The receiver confirmed 458 seed records and 3,377 change records. The 3,855 attempts included one deliberate duplicate per seed package and two per change stream. Each lost receipt left the corresponding data outstanding until acknowledged. The eight change queues all drained to zero.
+
+| History | Guest started first between deliveries | Seed records | Change payload (bytes) | Rate (KiB/s) | Debit catch-up (s) | Credit catch-up (s) | First local recovery (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | No restart | 109 | 3,887,840 | 768 | 11.289 | 8.675 | 45.30 |
+| 2 | Receiver | 113 | 4,056,064 | 192 | 19.064 | 16.453 | 43.28 |
+| 3 | Source | 116 | 3,851,084 | 768 | 10.971 | 8.609 | 44.14 |
+| 4 | No restart | 120 | 4,048,000 | 192 | 19.801 | 16.497 | 50.87 |
+
+The receiver held the first reply of each stream for 2.001–5.015 seconds. Catch-up starts after that loss, with the first retry, and includes the second lost reply and journal reopen. The median across the eight measured streams was 13.871 seconds. Total change payload was 15,842,988 bytes. The initial packages added 7,465,765 bytes before transport framing. Across the four packages and eight streams the sender wrote 35,695,011 socket bytes and read 857,711 in 32 connections. These counts include retries and protocol overhead. The [90-second and 180-second targets](#application-recovery-and-backlog-targets) apply to separate operations.
+
+In every partial pair the receiver verified the debit image and withheld the application files. Histories 2 and 3 also passed [after both guests shut down](#restart-between-application-volume-deliveries). The first guest to restart checked the pause state or incomplete receiver independently while the other was still off. Both kept the original seed and first delivery. Neither reused a stale receipt to complete the second delivery.
+
+The comparison of the two ledger histories accepted 68 aligned positions. It rejected 1,088 mixed positions, 68 reversed pairs and four balanced history substitutions. Only the held points at 8 and 24 carried evidence for the entire application set. All four publication tests rejected incomplete results and conflicts. Each exact rebuild succeeded after three stale receipt combinations and two damaged seeds were refused. The three separate RAW pairs confirmed 375 records in 381 attempts.
+
+Across all 12 forward stages, the two roles recorded the following [process counters](#accounting-for-a-paired-transfer). The times overlap. Reads and writes include verification, cached access and network activity. The 1,910,011,178 journal bytes on the receiver are the measured logical file lengths after delivery. None of these values measures physical disk wear.
+
+| Role | Read operations | Bytes read | Write operations | Bytes written | Journal bytes | User CPU (s) | Kernel CPU (s) | Sum of elapsed times (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 268,415 | 817,052,538 | 16,250 | 80,054,013 | 80,576,896 | 12.625 | 3.906 | 159.505 |
+| Receiver | 293,557 | 8,701,196,396 | 69,235 | 1,949,098,099 | 1,910,011,178 | 31.453 | 4.609 | 188.447 |
+
+The [offline rehearsal](#offline-continuation-of-a-paired-transaction-history) ran in five distinct boots. Hyper-V confirmed the other guest was off at each of the 20 checks. The first and last confirmations were 737.545 seconds apart across all four histories. The longest interval between confirmations in any one history was 226.273 seconds, including startup and supervision of the other cases. The stopped ledgers stayed at 24. Receiver copies reopened at 32 and the source copies reopened at 33.
+
+### Read-only inspection after a failed exit
+
+The first receiver restart with the source off produced three passes in 128.76, 122.91 and 127.72 seconds. In history 4 the seed at 8 verified, then the Windows inspection process returned status 1 after printing a volume path. The test stopped at 114.17 seconds. The old diagnostic did not record the process deadline, so the cause of that exit is unknown. No recovery at 24 was credited for that attempt.
+
+The [inspection helper](../tests/volumelab/mount_windows_test.go) now checks both attachments in one Windows storage session. It resolves the file and disk number from each owned handle, validates the original scratch partitions and checks both read-only disks, their partitions, labels and distinct volume paths before the application can read either one. The three inspections per history replace six independent process starts. Each still has a 45-second limit. A nonzero exit, cancellation, diagnostic output, missing or additional path or repeated identity prevents inspection. Failure logs record elapsed time, process status, context and a bounded stage name. The [regression cases](../tests/volumelab/joint_mount_windows_test.go) include a failed exit after valid output.
+
+A separate diagnostic replay of history 4 passed in 43.33 seconds with the source still off. Its three identity checks took 3.669, 3.002 and 5.556 seconds. Keep this replay separate from the cold measurements.
+
+After a clean shutdown and a fresh receiver boot, with the source still off, all four histories passed. Each verified the original receipts, rejected failed inspection output, checked the application set at 8, read the final pair in both orders at 24 and continued private copies through 32. Each detached partition and whole disk matched its original hash. The times below exclude guest startup.
+
+| History | First cold attempt (s) | New cold run (s) | Longest identity check in new run (s) |
+| --- | ---: | ---: | ---: |
+| 1 | 128.76 | 55.06 | 11.278 |
+| 2 | 122.91 | 51.25 | 8.493 |
+| 3 | 127.72 | 47.62 | 7.112 |
+| 4 | Failed at 114.17 | 43.22 | 5.474 |
+
+The median for the new cold run was 49.435 seconds. The 12 identity checks ranged from 3.082 to 11.278 seconds. These are separate runs on a shared host. Differences in timing cannot be attributed solely to the helper change.
+
+#### Storage observations
+
+In the clean receiver, Windows logged storage errors during read-only inspections. To separate the OS disk from the temporary attachments, trace the guest Storport provider at informational level with the IO_Performance keyword. Read event 201 by port, target, LUN, command, SRB and SCSI status. Check the mapping to the guest disks and correlate with the Hyper-V virtual disk counters on the host. The clean source stayed off. The volume filter was absent. The traces ran only inside the receiver.
+
+| Diagnostic trial | Guest events | Successful data reads | Successful data writes | Increase on OS disk | Unsuccessful 0x83 / 0x84 on OS disk | Unsuccessful cache syncs on read-only attachments |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 MiB file, synced and read back | 7,719 | 6,478 | 603 | 0 | 0 / 0 | 0 |
+| History 4 replay | 55,585 | 46,621 | 4,761 | 11 | 6 / 5 | 30 across six attachments |
+| History 1 earlier point | 42,038 | 27,013 | 7,458 | 12 | 6 / 6 | 20 across four attachments |
+| Blank Windows VHD | 7,042 | 5,902 | 297 | 20 | 10 / 10 | 5 on one attachment |
+
+The Windows-only control used a new, fixed 256 MiB blank VHD in the private guest directory. The 20 unsuccessful [copy offload](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/offloaded-data-transfer) commands occurred during file creation, before attachment. Windows then [mounted the file read-only without a letter](https://learn.microsoft.com/en-us/powershell/module/storage/mount-diskimage?view=windowsserver2025-ps). The five unsuccessful cache synchronizations occurred in the same second that Windows attached the disk. The disk had no partitions. Eleven seconds later Windows detached it and recorded a surprise-removal notification. The SHA-256 of the file matched before removal.
+
+The traces include other guest activity and device probes. Opcode names follow the Windows development kit storage headers. No recorded data read or write failed. No data write targeted a read-only attachment. All recorded OS disk cache synchronizations succeeded. These samples reproduce the command errors without SIMM. They do not establish the cause of the earlier process exit, account for untraced intervals or prove physical storage durability.
+
+### Earlier recovery and archive results on Server 2025
+
+After the [offline rehearsal](#offline-sqlite-handoff-rehearsal), each guest reopened its own archive in a fresh boot while the other was off. The receiver returned 64 closed ledger files over eight connections. Four deliberately lost replies raised the attempt count to 68. The sender wrote 1,212,154 socket bytes and read 23,344. Across the four transfers the measured sender and receiver processes took 8.755 and 9.869 seconds respectively. The originating guest validated 32 joined ledger pairs and rejected 128 switched or mixed pairs and four incomplete sets, both during receipt and at independent reopen.
+
+On another boot, with the source still off, the receiver performed the [earlier recovery](#recovering-the-earlier-application-boundary) from the retained prefixes. In each trial the two positions matched the prior independent rebuild checks. The original inputs remained intact. Five transfer inputs were unavailable during each of the eight application inspections. Both mount orders accepted commit 8. Requesting commit 24 from those prefixes failed.
+
+| History | Debit cursor | Credit cursor | Isolated recovery (s) | Whole earlier-point test (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 443 | 361 | 63.439 | 76.19 |
+| 2 | 144 | 97 | 55.058 | 65.86 |
+| 3 | 460 | 373 | 42.933 | 56.02 |
+| 4 | 152 | 108 | 30.014 | 40.97 |
+
+A cursor counts changes on its own volume. The shared application point comes from the snapshot and both receipts. Equality of the two cursors is neither required nor sufficient.
+
+### Bounded application return
+
+The receiver then exported the [closed application files](#returning-the-private-catalog-and-report) at 32. Both mount orders produced the same file set. The four test durations were 107.88, 122.92, 55.80 and 42.72 seconds. The 32 identity checks across the complete cold rerun, earlier recovery and export took 1.194–36.409 seconds each.
+
+The [initial return](#returning-the-private-catalog-and-report) of history 1 failed. The catalog contained 8,192 bytes, the event log 2,067 bytes and the ZIP 50,180 bytes. Sending the entire ZIP in a single record exceeded the 32 KiB limit even before JSON encoding. The guest returned HTTP 400. The sender exited unsuccessfully and no completed transfer receipt was recorded. Keep this result separate from subsequent runs.
+
+The revised [sender](../src/app/continuousrepl_volume_return_windows_test.go) keeps the original receiver limit, file lengths, hashes and file order. The catalog and event log each use a single record. The ZIP uses four. A new seed identifies the changed framing. The [private replay](../src/app/continuousrepl_volume_replay_windows_test.go) validates the prefix and rejects release of a partial application set or a set missing its final acknowledgment.
+
+Both guests were healthy after the rejected request. After both shut down, the receiver started alone and repeated the exports with four fresh transfer identities. The following results came from this second set of exports. The original source started only after both mount orders agreed for every pair.
+
+| History | Local validation in seconds | ZIP bytes | All three files in bytes | Sender seconds | Receiver seconds | Largest encoded record in bytes | Rejected whole report request in bytes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 94.07 | 50,180 | 60,439 | 2.000 | 2.455 | 22,736 | 67,790 |
+| 2 | 99.65 | 50,179 | 60,438 | 1.848 | 2.229 | 22,739 | 67,785 |
+| 3 | 69.98 | 50,176 | 60,435 | 1.849 | 2.397 | 22,720 | 67,774 |
+| 4 | 41.27 | 50,183 | 60,442 | 1.875 | 2.563 | 22,731 | 67,796 |
+
+The sender and receiver times are respective guest process intervals for the reverse transfer. They overlap. The original receiver sent 241,754 application bytes in 24 records. One lost reply per history raised the attempt count to 28. The sender wrote 416,700 bytes and read 14,788 bytes across eight connections. The original source verified all 12 files, continued private copies to 33 and rejected a balanced catalog edit, a reordered event archive with fresh checksums and changed HTML with otherwise correct contents.
+
+After a cold restart with its peer off, the original source repeated the comparisons in 0.83–0.90 seconds per history. The last two columns are measurements from its local replay. Each unbounded report request returned HTTP 400 without altering the prior image or cursor. The bounded replay withheld all 24 replies once each and reopened both journals 28 times in total. Each replay refused to certify recovery before its last confirmation.
+
+The original receiver then reopened the four sender journals with the source off. It verified all 24 receipts in 1.64–1.75 seconds per history. Each role had a different boot time from the network exchange. Neither guest had a loaded driver, test signing, active Verifier settings, a crash dump or unresolved disk health issues at the final check.
+
+### Interrupted replacement and Pause results on Server 2025
+
+These measurements came from file-backed workloads with the peer powered off, after guest driver removal. Each guest passed all 111 ordinary engine tests and 357 subtests, with no skips. The source took 73.363 seconds and the receiver took 85.003 seconds.
+
+Each guest ran the [three-member replacement](#recovery-when-one-member-fills-its-target-history) in all six orders with exits after the first and second changes. All 24 interrupted replacements rejected the mixed group. All 48 valid reopens succeeded, first after replaying the plan and then after another update. The 12 cases took 8.097 seconds on the source and 9.817 seconds on the receiver.
+
+The [admission trials](#pause-during-a-batch-read) covered the first and last read, releasing the old acknowledgment during Pause and after Resume, and both guests. Each row below covers eight observations. Durations include the time the read held the queue lock.
+
+| Requested hold in milliseconds | Minimum local Pause in milliseconds | Median | Maximum |
+| --- | --- | --- | --- |
+| 50 | 57.569 | 63.971 | 68.287 |
+| 250 | 255.920 | 261.192 | 269.967 |
+| 1,000 | 1,003.275 | 1,017.393 | 1,105.627 |
+
+After releasing the read, the median additional wait was 7.635 milliseconds and the maximum was 92.736 milliseconds. The longest time through receiver Pause was 1,106.997 milliseconds from the request. All 1,632 changes and 6,691,200 payload bytes were confirmed in 1,656 attempts. One stale reply per case required another attempt. Paced replay took 1.404–7.010 seconds. From first admission through confirmation the median was 1.895 seconds and the maximum was 8.549 seconds. The tests cannot bound Pause while an input read remains blocked.
+
+After both guests were off, the original four disks were reattached without booting them. Their hashes and the saved configuration for each VM matched the previous baseline and the checks before this series. The six detached scratch and OS disks and 27 temporary build files were removed after a separate ownership check. The private lab reports remain outside this repository.
 
 ## Two isolated volumes
 
@@ -275,6 +430,17 @@ Use TestVolumePairLedgerRebuild only in the driver-free disposable receiver afte
 
 This simulates stale and damaged copies in the guest. It relies on a separate intact reference. It cannot recover missing bytes without another copy or establish physical storage independence.
 
+### Recovering the earlier application boundary
+
+In the clean disposable receiver, shut down the source and close all transfer and application processes. Check the original guest and media identities, private switch, Secure Boot, absence of the lab driver and at least 4 GiB free on the disposable OS disk. Use [TestVolumePairPriorPoint](../tests/volumelab/joint_prior_windows_test.go) with the same identifiers, inspector hash and read-only settings as TestVolumePairLedgerMount. Leave `SIMM_APPLICATION_RETURN` unset.
+
+1. Verify the complete receiver histories. Install the two seeds in temporary journals. Reapply the actual records up to the interrupted writer or immediately before the final marker. Close the copies, check their size bounds and require their hashes to differ from those of the complete journals.
+2. Hold read-only, non-sharing handles to the original change journals, the original transfer journal and both compressed seeds. Do not rename or delete any of them. Require the earlier journals to pass at their own paused positions and to fail the final paired receipt check.
+3. Read the seed of each earlier journal, check it against the held partition hash and build two temporary fixed disks. Invoke [TestVolumePairEarlierSeed](../src/app/continuousrepl_volume_mount_windows_test.go) from the supervisor in both attachment orders. The child must observe a sharing violation on all five original inputs before and after the read. The proof and hash history remain available. Require both read-only databases, the catalog, events and SIMM report to agree at 8. Never continue or publish these earlier copies.
+4. Detach and rehash the temporary disks, recheck the closed earlier journals, release all five handles and require the original delivery evidence to verify again. The isolated interval covers the earlier journal checks through the detached disk and journal comparisons. Creating the artificial backlog and rechecking the restored references are outside that interval.
+
+This measures the last verified application boundary in a controlled interruption. With the complete point at 24 unavailable, 16 later operations per application lie beyond point 8. This exercise cannot establish when an arbitrary application can restart or guarantee a time-based recovery point.
+
 ### Offline continuation of a paired transaction history
 
 Use [TestVolumePairLedgerHandoff](../src/app/continuousrepl_volume_handoff_windows_test.go) only on the clean disposable source and Server 2025 receiver. Complete both incoming histories and the read-only volume inspections first. Keep the stopped source files on X and Y and both published receiver files at transfer 24. Keep all new work in private OS directories. This rehearsal tests an application with a known set of operations. It never writes a recovered partition or promotes a replica.
@@ -291,11 +457,23 @@ Retain separate boot times, confirmation of the offline peer and the time throug
 After all five offline steps succeed, run [TestVolumePairLedgerReturnAudit](../src/app/continuousrepl_volume_return_windows_test.go) as a separate, read-only application comparison. Both guests must be driver-free, with Secure Boot on. Check both guest identities, private addresses, disk bindings, inactive writers and the absence of any existing listener. The handoff must already be closed. Do not run either application writer during this check.
 
 1. Keep the handoff's original trial in `SIMM_VOLUME_TRIAL`. Supply the same proof, order bytes and receipt, but leave `SIMM_JOINT_HANDOFF` and `SIMM_SWITCH_OFF` unset. On SIMM909-DST independently hash the 16 unchanged private files in transfer order, debit before credit. Supply that digest as `SIMM_RETURN_HASH` and the observed SQLite library number as `SIMM_RETURN_WRITER` on both machines. No database file crosses the management session.
-2. Use a new epoch with the `joint-return` stage. For this test only, SIMM909-DST sends and SIMM909-SRC receives. Use the usual private pairing, with a new code, pinned listener certificate and a temporary guest firewall rule for this executable and peer only. Both sides form the same seed from the original proof digest, return receipt, hash of all the files, amounts and writer version with blank space for the files. Measure the seed. Queue 16 records while paused, one per file. Refuse a drain before Resume. Discard the first valid reply, close the connection, reopen the queue and require an exact retry. Close the journals paused at generation 3. Remove the temporary rule and check that no listener remains.
+2. Use a new epoch with the `joint-return` stage. In both return trials, SIMM909-DST sends and SIMM909-SRC receives. Use the usual private pairing, with a new code, pinned listener certificate and a temporary guest firewall rule for this executable and peer only. Both sides form the same seed from the original proof digest, return receipt, hash of all the files, amounts and writer version with blank space for the files. Measure the seed. Queue 16 records while paused, one per file. Refuse a drain before Resume. Discard the first valid reply, close the connection, reopen the queue and require an exact retry. Close the journals paused at generation 3. Remove the temporary rule and check that no listener remains.
 3. Reconstruct all 196,608 file bytes and check the measured hash, all 16 ordered member comparisons and the complete record chain against the paused receipt. The receiving guest must already have reproduced those transfers locally. Reject a missing final member. Substitute each member's peer and then the same role from the next pair, wrapping at the end. Require all 32 rejections even after recalculating the outer hash. Inspect the eight accepted pairs on private copies through read-only joined SQLite queries. Require exact original file bytes after inspection.
 4. Close both roles and shut down both guests. Boot one at a time. Repeat the same test with `joint-return-reopen`, that guest's previous audit role and epoch and no network parameters. Check the frozen sender before checking the closed receiver again. Require clean restarts and the original, unchanged evidence on both sides. Keep the original data volumes untouched.
 
 This is a small application archive. A successful check gives evidence for receiving the exact Server 2025 files on the named Windows build. It does not validate continuous reverse capture, writable target volumes, live role switching or unattended recovery.
+
+### Returning the private catalog and report
+
+Use this additional trial only after the [ledger archive](#return-of-the-archived-database-files) has passed its two independent reopens. Both guests must have the same SQLite runtime for this experiment. Keep Secure Boot on, the driver absent, the original data stopped at 24 and each guest on its original private adapter. All continuation writes go to temporary directories on disposable OS disks.
+
+1. With the source off, choose a fresh 32-character lowercase hexadecimal epoch for the return. It must differ from the capture, seed and ledger transfer epochs. Confirm the corresponding applications folder under the private guest temporary directory is absent. Set `SIMM_APPLICATION_RETURN` to that epoch on the receiver. Repeat TestVolumePairLedgerMount with the original trial, seed transfer and inspector. Require the initial history at 8 and the final pair at 24. The first final mount order retains its private catalog, complete event log and SIMM report at 32. The other order independently recreates all three files and must match them exactly. Refuse extra files or a remaining WAL. Recheck the detached images.
+2. Revalidate the closed ledger files against the prior return. Use [TestVolumePairApplicationReturn](../src/app/continuousrepl_volume_return_windows_test.go) with that ledger evidence, its original workload trial and the new epoch in both `SIMM_APPLICATION_RETURN` and `-lab-epoch`. Use the same two stages, private pairing rules and reversed network roles as the ledger audit. Leave the export variable unset for all ordinary ledger trials.
+3. The original source independently recovers its frozen applications and repeats the eight known operations on local copies. The former receiver reads the private files retained from its mounts. Each forms its own seed from the ledger evidence, lengths and hashes in catalog, event log and report order. No application files or expected application hashes travel through the management session. [Split each file](../src/app/continuousrepl_volume_return_windows_test.go) into chunks of at most 16 KiB. Start a new record at every file boundary. Keep the four-byte offset and the complete JSON request inside the [32 KiB single-record limit](../src/app/continuousrepl_test.go). Discard the first reply, reconnect, require an exact retry and close both journals paused at generation 3. Remove the temporary private rule and check that no listener remains.
+4. Verify the complete record history and every returned byte before opening a copy. Read the actual received database and compare the inventory, events and report at 32. Change two rows without changing the total, and separately rebuild a matching report over reordered events. Compare the complete HTML with the expected page rendered at the fixed fixture time. Rebuild a ZIP with a changed page but the same server identity, closing tag, JSON and events. Require rejection even with valid ZIP checksums. All three changes must be detected. Roll back the catalog edit. Continue the private copies to 33, close and reopen the catalog and recheck the archive. The journal must still verify at its original boundary.
+5. Shut both guests down. Reopen each journal in a fresh boot with the other guest off and no network parameters. Repeat the file checks, reject the same edits and reconfirm the stopped inputs. This deterministic trial exercises an archive exchange between two matching guests. It establishes no live reverse replication, general writer coordination or automatic promotion.
+
+In the original source guest, use [a fresh pair of local journals](../src/app/continuousrepl_volume_replay_windows_test.go) to replay the actual three files received. Use their original order and a new epoch. Test lengths immediately below, at and above a chunk boundary, exact multiples and a single trailing byte. At the first report record, submit the valid unsplit report to the private handler. Require HTTP 400, no reply bytes and no change in the target cursor or image. After applying each bounded record, withhold its receipt, pause and reopen both sides. Verify that the target contains exactly the received prefix and the seed bytes beyond it. Confirm that Pause refuses both a duplicate and its acknowledgment. Even when all three files are present locally, joint verification must wait for the missing reply. Resume the receiver first, require the identical retry and receipt and check the pending payload bytes. After the final confirmation, pause at the next odd generation, reopen and verify the complete image against the original return. This check uses no additional network transfers.
 
 ### New SQLite writes across Windows versions
 
