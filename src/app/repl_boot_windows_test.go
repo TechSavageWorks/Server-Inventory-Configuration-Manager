@@ -39,7 +39,7 @@ func (w *bootWire) call(_ context.Context, q bootExchange) (bootReply, error) {
 		w.t.Fatal("no durable closed pair")
 	}
 	b := current.Access.Startup
-	if q.Tag != b.Grant.Tag || q.Role != b.Grant.role() || !q.Pair.permits(q.Role) {
+	if q.Tag != b.Grant.Tag || q.Role != b.Grant.role() || q.Action != "retire" && !q.Pair.permits(q.Role) {
 		w.t.Fatal("wrong guest")
 	}
 	switch q.Action {
@@ -168,6 +168,32 @@ func TestBootHandoffPriorityReadSurvivesRestart(t *testing.T) {
 	returnOK(t, w.store.bootNote(&r, bootAttention, bootHelp))
 	if len(a.rvStoreGet().bootOperations()) != 0 {
 		t.Fatal("still checking after explicit stop")
+	}
+}
+
+func TestBootHandoffRetiresPendingReplyAfterShutdown(t *testing.T) {
+	a, c, x, w, r := bootConsolePlan(t)
+	start := time.Now().UTC().Add(-time.Second).Truncate(time.Millisecond)
+	w.ready = r.Access.Startup.Grant.request(start, nativeHash("shutdown"))
+	w.host.actual.Original.Power = "Off"
+	replNoteSeenHost(c.seen, r.Agent, r.Server, []replJobView{returnView(x.jobs[0].Spec, start.Add(-5*time.Second), true)})
+	a.bootTick(c)
+	if w.sent != 1 || w.answer == "" {
+		t.Fatal("expected one in-flight approval")
+	}
+	w.host.actual.Replacement.Power = "Off"
+	pending, _ := w.store.Get(r.ID)
+	if _, err := hyperVBootExchange(context.Background(), bootRequest(w.host.actual, "answer", pending.Access.Startup, w.ready)); err != errAccessPower {
+		t.Fatal("accepted an answer for a stopped machine")
+	}
+	a.bootTick(c)
+	a.bootTick(c)
+	current, _ := w.store.Get(r.ID)
+	if w.removed != 1 || w.answer != "" || w.sent != 1 || w.read != 1 || current.Access.bootBlocked() || current.Access.Startup.State != bootAttention {
+		t.Fatal("left the response on the stopped machine or retried it")
+	}
+	if !current.Access.at(accessClosed) || current.canOpenAccess(accessTestReplacement) || current.Access.Startup.Evidence != nil || x.approvals != 1 {
+		t.Fatal("power off treated as a successful startup")
 	}
 }
 

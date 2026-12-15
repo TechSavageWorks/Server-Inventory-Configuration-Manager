@@ -101,6 +101,19 @@ function Read-StartupItem($list){
 function Read-StartupLink {
  $vm=@(Get-WmiObject -Namespace $ns -Class Msvm_ComputerSystem -Filter ("Name='"+$id+"'"))
  if($vm.Count -ne 1){throw 'machine'}
+ # A stopped VM has no live guest channel. Its current host settings
+ # can still contain our outstanding reply. Never read a challenge from
+ # a saved configuration and never authorize a write while powered off.
+ if($pair.($q.role).power -eq 'Off'){
+  if($q.action -notin 'read','retire'){throw 'power'}
+  $cfg=@($vm[0].GetRelated('Msvm_VirtualSystemSettingData')|Where-Object {
+   $_.VirtualSystemType -ceq 'Microsoft:Hyper-V:System:Realized' -and $_.VirtualSystemIdentifier -eq $id
+  })
+  if($cfg.Count -ne 1){throw 'configuration'}
+  $stored=@($cfg[0].GetRelated('Msvm_KvpExchangeComponentSettingData'))
+  if($stored.Count -ne 1){throw 'settings'}
+  return @{vm=$vm[0];ready='';answer=Read-StartupItem $stored[0].HostExchangeItems}
+ }
  $component=@($vm[0].GetRelated('Msvm_KvpExchangeComponent'))
  if($component.Count -ne 1){throw 'component'}
  $settings=@($component[0].GetRelated('Msvm_KvpExchangeComponentSettingData'))

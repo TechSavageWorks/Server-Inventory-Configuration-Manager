@@ -1178,17 +1178,17 @@ async function treeLines(f){return f.page.locator('#vmInvTree li.vm-inv-item').e
 // A details pane's action rows (.dp-actions) live in its Tasks column; viaTask
 // clicks the Tasks entry of the hidden button sel names.
 const viaTask=async(f,sel)=>{
- const b=f.page.locator(sel).first();
- // Polls may redraw a VM pane between selecting a button and reading its owner.
- // Read both in one DOM evaluation. Resolve a missing node again before any click.
- let entry;
- for(let i=0;i<3&&!entry;i++){
-  await b.waitFor({state:'attached'});
-  entry=await b.evaluateAll(nodes=>{
-   const x=nodes[0];if(!x){return null;}
-   const bar=x.closest('.dock-bar'),p=x.closest('.dp-pane,#vmDrawer')||(bar&&bar.parentElement&&bar.parentElement.querySelector(':scope > .dp-pane'))||(x.closest('.dock-list')&&x.closest('.dock-list').querySelector('.dp-pane'))||null;return [(x.getAttribute('data-label')||x.textContent||'').replace(/\s+/g,' ').trim().replace(/\s*\(\d+\)$/,''),(p&&p.id)||'',!!x.closest('.dp-sel-src')];
-  });
- }
+ // A redraw can attach an action before its Tasks pane exists. Wait for
+ // the complete pairing in a single read, then click the task only once.
+ const owner=await f.page.waitForFunction(sel=>{
+  const x=document.querySelector(sel);if(!x){return null;}
+  const bar=x.closest('.dock-bar'),list=x.closest('.dock-list');
+  const p=x.closest('.dp-pane,#vmDrawer')||(bar&&bar.parentElement&&bar.parentElement.querySelector(':scope > .dp-pane'))||(list&&list.querySelector('.dp-pane'));
+  const label=(x.getAttribute('data-label')||x.textContent||'').replace(/\s+/g,' ').trim().replace(/\s*\(\d+\)$/,'');
+  return p&&p.id&&label?[label,p.id,!!x.closest('.dp-sel-src')]:null;
+ },sel,{timeout:5000});
+ const entry=await owner.jsonValue();
+ await owner.dispose();
  assert(entry&&entry[1],'Missing Tasks pane for '+sel);
  const [l,pane,inSel]=entry;
  const suffix=inSel?'[data-dp-sel]':':not([data-dp-sel])';let t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]'+suffix).first();if(!(await t.count())){t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]').first();}if(!(await t.isVisible())){const more=f.page.locator('#'+pane+' .dp-tasks details.dp-task-more:not([open])>summary');if(await more.count()){await more.click();}}await t.click();};
