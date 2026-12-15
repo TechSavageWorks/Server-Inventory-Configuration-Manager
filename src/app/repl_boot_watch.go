@@ -39,6 +39,21 @@ func bootPairID(agent replAgentRecord) string {
 	return nativeHash([]string{agent.ID, agent.Address, vmNormalizeThumbprint(agent.Thumbprint)})
 }
 
+// Reject duplicate records as well as missing keys. A read by ID and a
+// connection by ID must always resolve to the same paired endpoint.
+func (c *replConsole) bootPair(id string) (replAgentRecord, bool) {
+	var pair replAgentRecord
+	for _, p := range c.Records() {
+		if p.ID == id {
+			if pair.ID != "" {
+				return replAgentRecord{}, false
+			}
+			pair = p
+		}
+	}
+	return pair, pair.ID != "" && pair.key != "" && pair.Address != "" && rmValidPin(vmNormalizeThumbprint(pair.Thumbprint))
+}
+
 func bootWatchPath(dir string, g bootGrant) string {
 	return filepath.Join(dir, g.receipt()+".watch")
 }
@@ -254,4 +269,83 @@ func recoveryCreate(path string, value any) error {
 		err = f.Sync()
 	}
 	return errors.Join(err, f.Close())
+}
+
+// Each attempt has a write-once network marker in addition to the
+// replaceable progress record. Rolling the latter back to "waiting" must
+// not make a second answer possible.
+func (w bootWatch) networkClaim() string {
+	return nativeHash([]any{w.Startup.Grant.receipt(), w.Startup.RequestedBootMS})
+}
+
+func (w bootWatch) checkClaim(path string) error {
+	data, err := os.ReadFile(path + ".network")
+	if w.Startup.RequestedBootMS == 0 {
+		if os.IsNotExist(err) && w.Startup.Permit == "" {
+			return nil
+		}
+		return errBootWatch
+	}
+	var id string
+	if err != nil || json.Unmarshal(data, &id) != nil || id != w.networkClaim() {
+		return errBootWatch
+	}
+	return nil
+}
+
+func (w *bootWatch) saveStartup(path string, r rvRecord) error {
+	b := r.Access.Startup
+	if b == nil || b.Grant != w.Startup.Grant || w.Receipt == nil {
+		return errBootWatch
+	}
+	next := *w
+	next.Startup = *b
+	if w.Startup.RequestedBootMS == 0 && b.RequestedBootMS != 0 {
+		if b.State != bootChallenge || b.Permit == "" || recoveryCreate(path+".network", next.networkClaim()) != nil {
+			return errBootWatch
+		}
+	} else if b.RequestedBootMS != w.Startup.RequestedBootMS {
+		return errBootWatch
+	}
+	if next.checkClaim(path) != nil || recoverySave(path, next.file()) != nil {
+		return errBootWatch
+	}
+	*w = next
+	return nil
+}
+
+func (w *bootWatch) message(path, state, message string) error {
+	if w.Startup.Message == message && w.Startup.State == state {
+		return nil
+	}
+	w.Startup.State, w.Startup.Message, w.Startup.At = state, message, time.Now().UTC()
+	return recoverySave(path, w.file())
+}
+
+// Only the console creates this file, after saving the reviewed restart
+// intent. It does not contain the pairing media or any restart command.
+func (w bootWatch) recordReview(path string, r rvRecord) error {
+	review, err := w.approval(r, time.Now())
+	if err != nil || !w.validReview(review, time.Now()) || recoveryCreate(path+".restart", review) != nil {
+		return errBootWatch
+	}
+	return nil
+}
+
+func (w *bootWatch) readReview(path string, now time.Time) error {
+	data, err := os.ReadFile(path + ".restart")
+	if os.IsNotExist(err) && w.Review == nil {
+		return errBootPending
+	}
+	var v bootReview
+	if err != nil || json.Unmarshal(data, &v) != nil || !w.validReview(v, now) || w.Review != nil && *w.Review != v {
+		return errBootWatch
+	}
+	if w.Review == nil {
+		w.Review = &v
+		if recoverySave(path, w.file()) != nil {
+			return errBootWatch
+		}
+	}
+	return nil
 }

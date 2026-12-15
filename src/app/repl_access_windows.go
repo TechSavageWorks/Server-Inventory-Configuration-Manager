@@ -182,6 +182,9 @@ func (s *rvStore) accessReview(ctx context.Context, c *replConsole, driver acces
 	if !accessJob(spec) || v.Status.Native != nil || v.Status.State == replStateCutDone || v.Status.State == replStateCutover || !v.Status.CutoverAt.IsZero() {
 		return r, empty, "", errors.New("use a current, unscheduled Windows job with one system disk and one paired raw disk receiver")
 	}
+	if choice.Background && !bootSupports(h) {
+		return r, empty, "", errors.New("use a matching agent with background startup checks")
+	}
 	if err = choice.normalize(source.Address, spec.Receiver.Address); err != nil {
 		return r, empty, "", err
 	}
@@ -255,6 +258,11 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 		if err != nil {
 			return nil, err
 		}
+		if r.Access.Choice.Background {
+			if _, err = a.backgroundPair(c, r); err != nil {
+				return nil, err
+			}
+		}
 		if r.Access.Choice.Restore {
 			check, e := a.bootBridge()(ctx, bootRequest(p, "probe", nil, ""))
 			if e != nil || !check.OK {
@@ -303,7 +311,7 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 	case "access-block", "access-remove":
 		next = accessClosed
 		if action == "access-remove" {
-			if policy.bootBlocked() {
+			if policy.bootBlocked() || policy.Choice.Background && policy.Startup != nil && policy.Startup.State == bootWaiting {
 				return nil, errors.New("wait for the current startup check to finish before removing isolation")
 			}
 			if r.Return != nil && r.State != rvStateCancelled && r.State != rvStateDone {
@@ -328,6 +336,9 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 			if action == "access-open" && !policy.Choice.Applications && (!trialTag.MatchString(q.Read) || q.Read != q.Expected || !trialTag.MatchString(q.Write) || q.Write != q.ReadBack || q.Write == q.Read) {
 				return nil, errors.New("read the known value from the test client, then write and read back a different value before opening access")
 			}
+		}
+		if policy.Choice.Background && (policy.Startup == nil || !policy.Startup.Grant.fresh(time.Now())) {
+			return nil, errBootWatch
 		}
 		if policy.Choice.Applications {
 			if policy.Startup == nil || policy.Startup.State != bootConfirmed {

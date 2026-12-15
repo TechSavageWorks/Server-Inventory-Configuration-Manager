@@ -28911,11 +28911,15 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     rcAdd(box,'p','migrate-help','Lab only. Use this Hyper-V host as the dedicated test client, automatic startup, TCP 445 and 1433, and the SIMMRecovery fixtures.');
     rcField(box,f,'restore','Confirm Windows startup and restore fixed network addresses automatically',true);
     rcAdd(box,'p','migrate-help','Keep Hyper-V Data Exchange enabled. For DHCP or custom routes, clear this option and handle the network settings manually.');
+    rcField(box,f,'background','Continue final copy and startup checks in the local Target Service when this console closes',true);
+    rcAdd(box,'p','migrate-help','Requires automatic startup and the same paired agent in the service. Approve each restart and each change to client access separately.');
     var bar=rcAdd(box,'div','migrate-row');
     rcButton(bar,'Review isolation','preview',function(){
       var g=v.guide;
       v.plan={agent:v.ref.agent,job:g?g.reverseJob:v.ref.id,id:g?g.id:'',revision:g?g.guided.version:0,access:{original:f.original||'',replacement:f.replacement||'',tcp:f.tcp||'',udp:f.udp||'',testIP:f.testIP||'',restore:!!f.restore}};
       if(f.applications){v.plan.access.applications=true;}
+      if(f.background){v.plan.access.background=true;}
+      if((f.background||f.applications)&&!f.restore){vmSetStatus('isoMessage','Enable automatic startup for Target Service checks.',true);return;}
       isoSend(v,Object.assign({action:'access-preview'},v.plan),function(p){v.preview=p;isoConfirm(v,'enable',p.serving==='original'?'Block the replacement':'Block the original');});
     },true);
   }
@@ -28925,6 +28929,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function isoStartup(box,a){
     if(!a||!a.choice||!a.choice.restore){return;}
     var b=a.startup,n=a.profile||{};
+    if(a.choice.background){rcAdd(box,'p','migrate-help','The local Target Service checks the approved final copy and Windows startup while the console is closed. Reopen this job to review results and approve each next step.');}
     if(b){
       var who=b.grant&&b.grant.original?'Original':'Replacement';
       if(b.state==='confirmed'){
@@ -28936,7 +28941,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         rcAdd(box,'p','migrate-help',b.message);
       }else{
         rcAdd(box,'h3','',who+' · '+(b.state==='attention'?'Startup needs attention':'Checking Windows startup…'));
-        rcAdd(box,'p','migrate-help',b.message||'Waiting for the verified final copy, the previous server to be off and the copied Windows system to start. Keep this console running.');
+        rcAdd(box,'p','migrate-help',b.message||'Waiting for the verified final copy, the previous server to be off and the copied Windows system to start.'+(a.choice.background?'':' Keep this console running.'));
       }
     }
     var details=rcAdd(box,'details','rc-detail');
@@ -28948,14 +28953,15 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   }
   function isoWatch(v,r){
     clearTimeout(v.timer);
-    if(v!==isoView||v.busy||v.editing||!isoWaiting(r.access)){return;}
+    var checks=r.access.choice.applications&&r.access.state.indexOf('test-')===0;
+    if(v!==isoView||v.busy||v.editing||(!isoWaiting(r.access)&&!checks)){return;}
     v.timer=setTimeout(function(){
       if(v!==isoView||v.busy||v.editing||v.record!==r){return;}
       request('GET','/api/repl/reverse',null,function(err,data){
         if(v!==isoView||v.busy||v.editing||v.record!==r){return;}
         var fresh=vmArr(data&&data.isolation).find(function(x){return x.id===r.id;});
         if(err||!fresh){vmSetStatus('isoMessage',err||'Reopen the current job.',true);return;}
-        if(JSON.stringify(r.access.startup)!==JSON.stringify(fresh.access.startup)||r.access.version!==fresh.access.version){
+        if(JSON.stringify(r.access.startup)!==JSON.stringify(fresh.access.startup)||JSON.stringify(r.application)!==JSON.stringify(fresh.application)||r.access.version!==fresh.access.version){
           v.changed=true;isoStatus(v,fresh);
         }else{isoWatch(v,r);}
       });
@@ -28986,8 +28992,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(a.choice.applications&&a.state.indexOf('test-')===0){rcButton(bar,'Reload application checks','results',function(){isoLoad(v);});}
     var needBoot=a.choice.restore&&(!a.startup||['confirmed','manual'].indexOf(a.startup.state)<0);
     if(!a.pending&&a.state==='blocked'&&needBoot){
-      if(!g){rcAdd(box,'p','migrate-help','After the final copy is verified, shut down the original and start the replacement from its copied disk. The console checks startup without requesting another restart.');}
-      if(a.startup&&(!g||g.step==='starting')){option('manual','Record a manual startup check');}
+      if(!g){rcAdd(box,'p','migrate-help','After the final copy is verified, shut down the original and start the replacement from its copied disk. Startup checks never request another restart.');}
+      if(!a.choice.background&&a.startup&&(!g||g.step==='starting')){option('manual','Record a manual startup check');}
     }else if(!a.pending&&a.state==='blocked'&&(!g||g.step==='client')){
       rcAdd(box,'p','migrate-help',g?'Keep the replacement off. Test the original from the dedicated client, then verify the report in Protect in reverse.':a.choice.restore?'Keep the original off. Admit only the test client and check the application before opening access.':'After the verified final copy, shut down the original and start the replacement. Only the dedicated client may test it.');
       option('test','Allow test client',true);
@@ -29281,7 +29287,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     }else if(step==='starting'){
       if(r.access&&r.access.choice&&r.access.choice.restore){
         isoStartup(box,r.access);
-        help('Keep the replacement off and client access blocked. A lost reply does not trigger a second restart. Open Client isolation if a manual check is needed.');
+        help('Keep the replacement off and client access blocked. A lost reply does not trigger a second restart.'+(r.access.choice.background?' Review saved results in Client isolation.':' Open Client isolation if a manual check is needed.'));
         clearTimeout(rv.timer);
         if(isoWaiting(r.access)){var session=rv.session;rv.timer=setTimeout(function(){if(rv.open&&rv.session===session&&!rv.busy&&rv.record===r){rvLoad();}},5000);}
         return;

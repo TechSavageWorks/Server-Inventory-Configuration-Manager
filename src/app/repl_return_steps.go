@@ -184,6 +184,9 @@ func (s *rvStore) rvSwitch(r *rvRecord, q rvConfirmation, seen replSeenJob, now 
 		return err
 	}
 	err = restart()
+	if errors.Is(err, errBootWatch) || errors.Is(err, errBootReceipt) || errors.Is(err, errBootService) {
+		return err
+	}
 	if r.Access != nil && r.Access.Choice.Restore {
 		// The receiver can exit before its reply arrives. Both paths wait
 		// for independent boot evidence and never send another request.

@@ -18,8 +18,8 @@ func bootWatchFixture(t *testing.T, original bool) (rvRecord, replAgentRecord, r
 	ac.State, ac.Profile, ac.JobRevision, ac.Dispatched = accessClosed, &p.Profile, g.Revision, g.Issued
 	ac.record("forward-request", "private-ticket")
 	if original {
-		base, forward, _, _ := returnFixture(t)
-		r = base
+		base, forward, initial, _ := returnFixture(t)
+		r = rvClone(base)
 		d := r.Disks[0]
 		var err error
 		spec, err = r.rvGuidedSpec(forward, replReceiverLink{Address: r.Receiver, Thumbprint: r.Thumbprint}, []vmReceiverDisk{{Name: d.Target, Device: d.Device, Identity: d.Identity, Size: d.Size, Overwrite: true}})
@@ -29,7 +29,9 @@ func bootWatchFixture(t *testing.T, original bool) (rvRecord, replAgentRecord, r
 		g.Operation, g.Original, g.From, g.To, g.Adapter, g.Receiver, g.Revision = r.ID, true, g.To, g.From, g.Receiver, g.Adapter, rvRevision(spec)
 		f := r.Return
 		f.Step, f.FrozenAt, f.ReverseRevision = rvCopying, g.Issued, g.Revision
-		f.Initial = &rvReviewResult{At: g.Issued.Add(-time.Hour), Report: "private-report"}
+		q := returnReview(t, base, initial)
+		f.Initial, err = rvApproved(base, q.Evidence, q.Reviewed, q.Confirm, "", g.Issued.Add(-time.Hour))
+		returnOK(t, err)
 	}
 	r.Sealed = []byte("private-sealed")
 	r.Media = "private-media"
@@ -161,4 +163,76 @@ func TestBootWatchRejectsStaleAndAmbiguousCopy(t *testing.T) {
 	if ac.startupOK(accessReplacement) {
 		t.Fatal("manual override of the service")
 	}
+}
+
+func TestBootWatchSingleNetworkAnswer(t *testing.T) {
+	dir := t.TempDir()
+	r, pair, job := bootWatchFixture(t, false)
+	returnOK(t, queueBootWatch(dir, r, pair))
+	b := r.Access.Startup
+	path := bootWatchPath(dir, b.Grant)
+	w, err := openBootWatch(path)
+	returnOK(t, err)
+	returnOK(t, w.observe(r.Server, []replJobView{job}, time.Now()))
+	waiting := w
+	b.State, b.Permit, b.RequestedBootMS = bootChallenge, "pending", time.Now().UTC().UnixMilli()
+	returnOK(t, w.saveStartup(path, r))
+	returnRefuse(t, waiting.saveStartup(path, r))
+	returnRefuse(t, waiting.checkClaim(path))
+	reloaded, err := openBootWatch(path)
+	returnOK(t, err)
+	returnOK(t, reloaded.checkClaim(path))
+	b.RequestedBootMS++
+	returnRefuse(t, reloaded.saveStartup(path, r))
+	b.RequestedBootMS--
+	b.Permit, b.State = "", bootVerifying
+	returnOK(t, reloaded.saveStartup(path, r))
+	returnOK(t, os.WriteFile(path+".network", []byte("damaged"), 0600))
+	returnRefuse(t, reloaded.checkClaim(path))
+}
+
+func TestBootWatchRestartReviewOnce(t *testing.T) {
+	dir := t.TempDir()
+	r, pair, job := bootWatchFixture(t, true)
+	returnOK(t, queueBootWatch(dir, r, pair))
+	path := bootWatchPath(dir, r.Access.Startup.Grant)
+	w, err := openBootWatch(path)
+	returnOK(t, err)
+	returnOK(t, w.observe(r.Server, []replJobView{job}, time.Now()))
+	returnRefuse(t, w.recordReview(path, r))
+	if w.readReview(path, time.Now()) != errBootPending {
+		t.Fatal("copy alone authorized restart")
+	}
+	q := watchRestartReview(t, r, *w.Receipt)
+	s := &rvStore{path: filepath.Join(dir, "reverse.json")}
+	calls := 0
+	restart := func() error {
+		saved, _ := (&rvStore{path: s.path}).Get(r.ID)
+		returnOK(t, w.recordReview(path, saved))
+		calls++
+		return errBootPending // outcome unknown
+	}
+	returnOK(t, s.rvSwitch(&r, q, *w.Receipt, time.Now(), restart))
+	returnRefuse(t, s.rvSwitch(&r, q, *w.Receipt, time.Now(), restart))
+	returnRefuse(t, w.recordReview(path, r))
+	returnOK(t, w.readReview(path, time.Now()))
+	reopened, err := openBootWatch(path)
+	returnOK(t, err)
+	returnOK(t, reopened.readReview(path, time.Now()))
+	if calls != 1 || reopened.Review == nil || !reopened.matches(r, pair) {
+		t.Fatal("incorrect return review or restart count")
+	}
+	returnOK(t, os.WriteFile(path+".restart", []byte("{}"), 0600))
+	returnRefuse(t, reopened.readReview(path, time.Now()))
+}
+
+func watchRestartReview(t *testing.T, r rvRecord, receipt replSeenJob) rvConfirmation {
+	t.Helper()
+	_, _, e, _ := returnFixture(t)
+	review := rvClone(r)
+	review.Return.Reverse = receipt.Boundary
+	e.Stage, e.Report, e.Frozen = rvCopying, "private-final", true
+	e.Original = e.Replacement
+	e.Boundary = rvEvidenceTemplate(review).Boundary
+	return returnReview(t, review, e)
 }

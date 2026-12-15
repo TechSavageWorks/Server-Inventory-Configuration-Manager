@@ -68,6 +68,13 @@ func (s *rmWindowsService) stop() {
 func (s *rmWindowsService) run() {
 	defer close(s.done)
 	if s.journal.loadError == nil && s.app != nil && s.app.serviceMode && s.app.update.appDataRoot == vmReceiverServiceDataDir() {
+		if dir := s.app.bootWatchDir(); replProtectFolder(dir) == nil {
+			done := make(chan struct{})
+			go func() { defer close(done); s.bootWatchLoop(dir) }()
+			defer func() { <-done }()
+		} else {
+			s.app.serviceLog("The Target Service could not protect its startup checks directory. Background handoffs are unavailable.")
+		}
 		dir := applicationDir(s.app.update.appDataRoot)
 		if replProtectFolder(dir) == nil {
 			done := make(chan struct{})

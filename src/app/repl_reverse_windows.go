@@ -27,6 +27,7 @@ type rvRuntime struct {
 	operation sync.RWMutex // Serialize return decisions, including their slow external calls.
 	access    accessProvider
 	boot      bootBridge
+	watchDir  string // override in synthetic service tests only
 	mu        sync.Mutex
 	store     *rvStore
 	building  map[string]bool
@@ -535,9 +536,15 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 						return nil
 					}
 					err = verify()
+					if err == nil {
+						err = a.reviewBackgroundRestart(console, record, false)
+					}
 					start := restart
 					restart = func() error {
 						if e := verify(); e != nil {
+							return e
+						}
+						if e := a.reviewBackgroundRestart(console, record, true); e != nil {
 							return e
 						}
 						return start()

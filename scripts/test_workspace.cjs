@@ -5630,7 +5630,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.repl,{agents:[{id:'ag1',name:'APPS',address:'apps.example.com:44390',live}],summary:{agents:1,jobs:1,healthy:1}});
   const fields={original:'Original',replacement:'Standby',tcp:'443',udp:'5001',testIP:'192.0.2.30'};
   const profile={addresses:[{ip:'192.0.2.10',prefix:24},{ip:'2001:db8:7::10',prefix:64}],routes:[{gateway:'192.0.2.1',metric:10}],dns:['192.0.2.53']};
-  const preview={choice:{...fields,restore:true},host:'Host',network:'Private',profile};
+  const preview={choice:{...fields,restore:true,background:true},host:'Host',network:'Private',profile};
   const calls=[];let record;
   await p.route('**/api/repl/reverse',async route=>{
     const reply=json=>route.fulfill({json:{ok:true,...json}});
@@ -5648,12 +5648,23 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const snap=async name=>{if(process.env.SIMM_RETURN_PREVIEW){await p.locator('#isoDialog').screenshot({path:out+'/startup-'+name+'.png'});}};
   await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpIsolation');
   assert(await field('restore').isChecked());
+  assert(!await field('background').isChecked());
+  await field('background').check();await field('restore').uncheck();
+  await action('preview').click();
+  assert.match(await p.locator('#isoMessage').innerText(),/Enable automatic startup/);assert.deepEqual(calls,[]);
+  await field('restore').check();
   for(const [k,v] of Object.entries(fields)){await field(k).fill(v);}
   await action('preview').click();await action('apply').waitFor();
   const summary=await box.innerText();for(const text of ['192.0.2.10/24','2001:db8:7::10/64','192.0.2.1','192.0.2.53']){assert(summary.includes(text),text);}
   await snap('review');
   await field('sole').check();await field('services').check();await field('reference').fill('change-11');await field('confirm').fill('Orders');await action('apply').click();
-  await action('manual').waitFor();assert.equal(await action('test').count(),0);assert.equal(await action('open').count(),0);
+  await box.getByText(/Checking Windows startup/).waitFor();
+  assert.match(await box.innerText(),/while the console is closed/);
+  assert(!/Keep this console running/.test(await box.innerText()));
+  for(const k of ['manual','test','open']){assert.equal(await action(k).count(),0);}
+  await p.locator('#isoClose').click();
+  record.access.startup.message='Waiting for the paired source to report the verified final copy. Keep clients blocked.';
+  await viaTask(f,'#rpIsolation');await box.getByText(/Waiting for the paired source/).waitFor();
   await snap('waiting');
   record.access.startup={grant:{},state:'confirmed',at:now,evidence:{started:'2026-12-12T09:58:04Z',result:'restored'}};record.access.version++;
   await action('test').waitFor({timeout:15000});assert.match(await box.innerText(),/Missing addresses restored/);
@@ -5685,7 +5696,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await box.getByText(/Database readback unconfirmed/).waitFor();
   assert.equal(await action('open').count(),0);
   record.application={at:now,passed:true,message:'Synthetic readbacks passed.'};
-  await action('results').click();await action('open').waitFor();
+  await action('results').waitFor();await action('open').waitFor({timeout:15000});
   assert.match(await box.innerText(),/Synthetic readbacks passed/);
   assert.deepEqual(calls,['access-preview','access-enable']);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
