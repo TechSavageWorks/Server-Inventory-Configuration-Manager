@@ -1,3 +1,11 @@
+## Host-controlled client access · [PR #1035](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1035)
+
+Phase 7 continues [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). [Client isolation](docs/USER_GUIDE.md#control-client-access-during-a-hyper-v-migration) is optional for two Windows VMs on one Hyper-V host. It covers selected incoming application ports during cutover and guided return. The operator identifies the ports, drains writers, checks ownership and runs the client transaction. See [the test procedure and limits](docs/VALIDATION.md#verify-client-isolation-on-hyper-v).
+
+On a private Hyper-V switch, the [Windows disk exercise](docs/VALIDATION.md#windows-full-disk-transfer-with-client-isolation) returned all five orders and preserved a sixth on the new verified recovery copy. Both restarts needed independent confirmation. Keep the paused forward job and give the failback receiver a distinct address. During testing the order service answered its health check before the replication agent started. The host blocked the client ports throughout that interval.
+
+Keep the console focused on inventory, migration, replication and recovery. The unrelated trial screen and its API, sample data and exports were removed. Existing saved records are untouched.
+
 ## Windows server migration and return · [PR #1029](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1029)
 
 Phase 7 starts with the full Windows system disk route for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). See [what passed, what failed and how to repeat it](docs/VALIDATION.md#phase-7-full-windows-migration-and-return) and the [operator procedure](docs/USER_GUIDE.md#return-a-windows-system-disk-to-the-original-server).
@@ -646,7 +654,7 @@ Live Scale move: every manual agent update restarted C:'s full read from 0%. Rou
 
 ## Replicate folders (next release)
 
-Gap item 4 of the parity review: files-and-folders jobs (rule 216, `filejobs.go`, `Invoke-FileFailover.ps1`, tool `files`). Copies use the file share engine unchanged; failover (shares, shutdown, address, alternate name or DNS) is previewed, approved by the old server's name, recorded and undone. Covered by `filejobs_test.go` and the workspace check "Replicate folders". Not field-validated on two real servers.
+Gap item 4 of the migration review: files-and-folders jobs (rule 216, `filejobs.go`, `Invoke-FileFailover.ps1`, tool `files`). Copies use the file share engine unchanged; failover (shares, shutdown, address, alternate name or DNS) is previewed, approved by the old server's name, recorded and undone. Covered by `filejobs_test.go` and the workspace check "Replicate folders". Not field-validated on two real servers.
 
 ## Release preparation for 3.5.40
 

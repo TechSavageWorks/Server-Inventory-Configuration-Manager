@@ -9,13 +9,53 @@ This rehearsal follows the [guided return procedure](#return-to-the-original-ser
 | Return to A | Confirm A is isolated and compare it with the shared inventory and B. Stop on unexplained divergence. Seed the approved return, commit another order on B, freeze writes and verify the final copy. Confirm B is off before starting A. |
 | Check A and protect again | Confirm A booted its own updated disk. Reconnect from the client. Compare all receipts in order and the final files, permissions and share settings. Write and read a new order. Require a fresh verified forward point from A before closing. |
 
-Repeat with an interrupted copy and a lost acknowledgement. Retain the failed attempts. Check that a retry neither starts a second copy nor repeats an uncertain restart. Stop with clients blocked if ownership cannot be established. Keep the driver experiment, automatic failover, production services and comparative product trials separate.
+Repeat with an interrupted copy and a lost acknowledgement. Retain the failed attempts. Check that a retry neither starts a second copy nor repeats an uncertain restart. Stop with clients blocked if ownership cannot be established. Keep the driver experiment, automatic failover and production services separate.
 
 ### Repeat the software test
 
 Run `go test -count=1 -v -run '^TestGuidedReturnFullServerRoundTrip$' ./src/app`. Both cases start the real console client, agents and raw disk receivers on loopback. Each uses two 20 MiB memory disks, a simulated Windows service and an independent list of client receipts. The disk number changes on B while the partition table ID stays the same. The test reads data back from each received image, including a marker in a separate block. Both paths require exactly one restart request and a new verified recovery point.
 
 The interrupted case loses the response after the agent saves the return job, reopens the console, fails the destination after a partial write and restarts the agent. The incomplete disk must have no usable recovery point. A lost reply to the later start request requires ownership reconciliation. Neither request may run twice. The test cannot establish a Windows boot, an actual power state or network availability.
+
+### Verify client isolation on Hyper-V
+
+Exercise [Client isolation](USER_GUIDE.md#control-client-access-during-a-hyper-v-migration) with two disposable Windows VMs, one dedicated test client and a second, ordinary client. Keep the clients independent of both server images. Use a private switch and an application that listens on TCP and UDP on IPv4 and IPv6. Include a separate health port outside the selected set. A failed application request alone cannot establish that a rule worked.
+
+| Step | Expected result |
+| --- | --- |
+| Check the baseline | Both clients get replies from both servers on all test ports. Drain active sessions as part of the cutover plan. Keep the health port reachable. |
+| Review and enable | Review reads both adapters without changing them. Enable blocks only the standby on the selected ports. Confirm the agent and paired receiver remain reachable. |
+| Recheck a changed plan | Refuse another pairing for the same disks, unexpected rules, switched adapters, a different receiver or an old confirmation. Preserve an independently added test rule. |
+| Block both servers | Verify zero application replies with a healthy control port. Include requests on established connections. Verify both adapters again after reopening the console. |
+| Restart the candidate | With the previous server off, start observing before boot. Keep observing through the first successful health replies. Record any application reply before authorization as a failure. |
+| Admit one test client | Check that only the designated IPv4 address gets application replies. Both clients must still be blocked on IPv6. Require a known read, a distinct new write and a matching readback. |
+| Open and return | Verify both clients on the new owner and keep the standby blocked. Repeat the freeze, boot and client checks in reverse. Require new verified protection before closing the return. Remove the rules only with both guests off. |
+
+Run `go test -count=1 -run '^Test(ClientIsolation|GuidedReturn|ReverseProtection|ReverseStore)' ./src/app` on Windows. The software tests cover stale approvals, failed saves, missing replies, changed rules and the separate guided return. Run the browser checks for **Client isolation** and **Guided return**. These tests cannot establish what packets actually reached a running VM.
+
+#### Windows client isolation results
+
+[PR #1035](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1035) used two disposable Windows Server 2025 VMs and two independent Windows clients on a private Hyper-V switch. The application listened on TCP 18451 and UDP 18452. The same service answered on a separate health port. The host enforced the selected ports before either guest could report ready.
+
+- In the first exercise the controller supplied the migration stages and exercised real adapter changes, power cycles and client traffic. After the baseline, all 64 checks matched the expected TCP, UDP and health responses on IPv4 and IPv6. Four established TCP sessions stopped receiving replies. A separate rule caused a refusal and remained intact.
+- The two completed restart cycles had 599 client samples, including 260 with both health replies after the new service started. None received an application reply while blocked. Only the tester’s IPv4 address could read, change and read back a value during testing. Both clients connected on both IP versions after opening each owner. The final check found no rules on either powered-off VM.
+- Cold baseline timeouts required a successful repeat. One management connection ended before a shutdown. Eight pre-restart samples from that attempt are separate from the completed cycles. The return startup waited for host memory with both guests off. Monitoring resumed before power-on.
+
+#### Windows full-disk transfer with client isolation
+
+A second exercise used the same two clients and application ports with real system disk copies. A Windows service recorded each order and flushed its file before answering the client. A separate observer checked the file contents and Windows permissions. A test program inside the private switch called SIMM’s console functions. Only requests for the two lab VMs crossed a management connection to the Hyper-V provider. The browser checks ran separately.
+
+1. The original server took one order before the initial copy and a second after it. SIMM blocked both VMs, stopped the service and verified the final copy of the 40 GiB system disk. The original shut down. An independent rollback copy contained both orders.
+2. The replacement booted without acknowledging the restart. The operator checked the VM, disk, Windows startup and service, then restored the lab addresses on the new adapter while client access remained blocked. No restart was repeated. The tester verified both orders, added the third and read it back before general access opened.
+3. The first return request used the address and disk name reserved by the inherited paused job. The paired agent had no reverse job. The operator kept the old job intact, stopped the unused receiver, verified the three orders and permissions again and reopened review once. The operator then used the same paired media at a new address. The console now checks for the reservation before saving the request.
+4. The replacement took a fourth order during the return copy and a fifth after it caught up. Six checks confirmed that both clients were blocked with working health checks before the final transfer. SIMM stopped the service and verified the final return. The replacement shut down.
+5. An offline inspection of the returned disk matched all five receipts and file permissions. The original started once. Windows still had the correct addresses. Its order service was listening before the replication agent. Both clients could reach the health port but could not reach the protected ports. The restart reply was again missing. The operator confirmed the actual boot and reconciled ownership in SIMM before testing.
+6. Only the designated test address could read the five orders, add a sixth and read it back. Both clients reached the application after approval. The replacement stayed blocked.
+7. The old jobs stayed paused. A new forward job copied the original to the same replacement disk at a distinct receiver address. After verification SIMM accepted the new recovery point and closed the return. A separate offline check of the new copy matched all six orders in sequence and the file’s Windows permissions. With both VMs off, SIMM removed its rules. A final host inspection found no rules on either adapter.
+
+All 62 client checks after the disk exercise baseline passed. Across the two copied-disk startups, none of 579 client samples received a protected reply. In 82 of those samples the same service answered both health checks. The 579 include time offline and time before the new adapter had its addresses. Two cold health checks during setup required a successful repeat.
+
+The first receiver connection timed out before copying. The disposable Windows PE session needed the network startup step from SIMM’s receiver media. The lab used the same Windows agent and paired receivers throughout. The console added the address check during the exercise. This exercise covers one disk and one connected adapter per VM on one Hyper-V host. It does not qualify other hosts, databases, background writers, unattended recovery or traffic outside the chosen ports.
 
 ### Windows lab record for December 14, 2026
 
@@ -36,7 +76,7 @@ At 15:16:51 UTC the last progress sample before disconnecting A's receiver showe
 
 **Stopped disks.** After shutdown we read all four final system disks through separate read-only views. For each run both disks held the complete order history, including the last order written on A. All six files, the directory and the share matched, including their access rules. We did not start the new standby again.
 
-**Client availability.** The client attempted a read about every three seconds. Of 992 samples in the first exercise, 510 succeeded. The intervals between successful reads across the two switches were 12m 18s and 8m 54s, with a further 3m 03s hold after the early read. In the repeat, 797 of 1,410 reads succeeded. The intervals were 15m 57s and 14m 48s. All samples during the isolated receiver outage succeeded. These intervals include deliberate holds, backups and manual checks. They are observations from the lab. They do not establish a recovery guarantee. This exercise leaves separate hosts, multiple disks, databases, unattended promotion, production media, the capture experiment and comparative product trials open.
+**Client availability.** The client attempted a read about every three seconds. Of 992 samples in the first exercise, 510 succeeded. The intervals between successful reads across the two switches were 12m 18s and 8m 54s, with a further 3m 03s hold after the early read. In the repeat, 797 of 1,410 reads succeeded. The intervals were 15m 57s and 14m 48s. All samples during the isolated receiver outage succeeded. These intervals include deliberate holds, backups and manual checks. They are observations from the lab. They do not establish a recovery guarantee. This exercise leaves separate hosts, multiple disks, databases, unattended promotion, production media and the capture experiment open.
 
 [Hosted checks on the repeat build](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49314163131) include the disposable Windows case. The [diagnostic follow-up](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6f89c8241a13ccd3240760618ff416d8f7796822) removes transfer parameters from saved request errors and keeps the cause and retry behavior. The follow-up passed 33 local Windows race tests (66 including subtests) and [its hosted checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49322382908). The independent transfer matrix covered 64 disk cases, 128 simulated disconnects and 16 destination changes. The HTTPS restart tests counted one POST in each of six cases. Keep these software tests separate from the VM measurements.
 
