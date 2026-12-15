@@ -2,6 +2,40 @@
 
 ## Volume capture lab
 
+### Checkpoint 60. Server 2019 application recovery and backlog checks
+
+After [b599ed5](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b599ed5b81dbd93554dbfde59a90224e88ed8f15), the Windows SQLite writer on Server 2019 reported version 3023002.
+
+The disposable Server 2019 (17763.3650) source passed 96 RAW and control cases, three paired RAW captures and nine NTFS checks under Verifier. Only the two scratch volumes had active lab filters. The sender rejected ten overloaded captures and recovered 360 records across 18 full-queue cycles with 54 journal reopens. The driver was removed before private delivery.
+
+The four histories had 2,487 driver entries, 698 trimmed pages reread under lock and eight final markers. The highest sampled backlog on a member was 34 records. The eight holds took 16.310–18.916 seconds with 9 stable writers. Both interrupted transactions rolled back to commit 16. Both member orders advanced to 24. Each catalog excluded 9 unfinished frames.
+
+The clean guests passed all three paired RAW transfers. The Server 2025 receiver confirmed all 3,571 seed and application records in 3,591 attempts. The eight change streams caught up in 9.277–20.530 seconds after the holds. Both restart orders refused partial histories. Each guest checked 192 continued SQLite images. New receiver writes differed only in the independently validated SQLite writer value. The original files and both rollback orders matched exactly.
+
+Five offline sessions advanced private copies from 24 to 32 and 33. The guests verified 64 returned ledger files and rejected 128 substitutions. The original transaction histories stayed unchanged.
+
+With five transfer inputs unavailable the receiver recovered 8 and refused 24. All four full histories recovered at 24. Four catalogs, event logs and reports returned in 24 records with four lost replies. All eight independent reopens and four oversized request controls passed. The 12 application files totaled 241,758 bytes. The largest encoded request was 22,741 bytes.
+
+A separate Windows race check repeated eight untagged user-mode backlog, admission and concurrent observation tests 12 times with shuffle seed 90960. All 96 invocations and 108 subtests passed without skips. The check excluded both the application and the volume lab.
+
+The first native transfer setup used the report directory in a VM identity lookup. The guard stopped it before a guest worker ran. The empty report directory was retained. Separate variables, new stream identities and a new source boot were used for the measured trial. No VM identity checks changed.
+
+During recovery from Server 2019, four [receiver traces](CONTINUOUS_REPLICATION_VOLUME_LAB.md#storage-observations) showed 45 OS disk counter increments, 45 unsuccessful copy offload commands and 80 unsuccessful cache syncs on the read-only attachments. No recorded data read, write or OS disk cache sync failed. The traces covered 145,730 data operations and 6,484 OS disk cache syncs. The separate 32 MiB write, flush and readback control recorded 0 OS counter increments.
+
+Each of the eight independent Windows ESE replays verified 32 returned events. The 64 deliberate worker exits left no extra rows. Replay took 2.334–3.283 seconds. Both clean guests passed 114 ordinary engine tests and 364 subtests each. The observers refused 48 mixed samples and gave an explicit busy result in 24 blocked reads. The longest observed wait for Pause after release was 8.118 ms. An input that never returns can still delay Pause indefinitely.
+
+The driver-free Server 2025 receiver also [recovered all four ESE databases with the original paths unavailable](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovering-an-ese-database-without-the-writer-paths). The test renamed only its private input folder and checked the original files again before removing its temporary directory. The checks refused 184 altered file sets and eight mixed checkpoints. The seed at 8 and the interrupted database at 24 reopened correctly. Private copies advanced to 32. Each pair of recoveries and associated checks took 0.5480–0.6243 seconds. This was a single-volume rehearsal.
+
+The Server 2019 guest also [sent the original ESE database and log files](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovering-older-windows-ese-files-on-server-2025) for four histories. Server 2025 recovered all four twice with the writer offline. Each clean copy held eight events. Each interrupted copy kept 24, discarded unfinished event 25 and continued to 32. The four private transfers delivered 163,093 compressed bytes in 12 records and 16 attempts. Recovery and verification took 0.9667–1.0797 seconds on the first boot and 0.8952–1.0775 seconds on the next. These were private application files on one disk in each guest.
+
+The four original disk hashes and both VM configurations matched after restoration.
+
+See the [application measurements](CONTINUOUS_REPLICATION_VOLUME_LAB.md#cross-version-application-results) and [backlog observations](CONTINUOUS_REPLICATION_VOLUME_LAB.md#backlog-observations-on-clean-guests).
+
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49498360914) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49498360990) passed on b599ed5. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49498360914/job/152382246123) ran all 114 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,747 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+Repeat this qualification with the separate Server 2016 writer. Existing methods and Pause stay unchanged. Keep the engine inactive, #911 in draft and the driver inside disposable VMs. Follow the Windows-first release rule.
+
 ### Checkpoint 59. Observing backlogs across busy and recovering volumes
 
 After [63cf7d4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/63cf7d47fbcf569940787123c541db42ae795b6a), the experimental engine can [observe several source queues](CONTINUOUS_REPLICATION_VOLUME_LAB.md#observing-several-backlogs-during-a-blocked-read) without waiting for a blocked producer. TryBacklogs rechecks the same journal handles in reverse order. A busy or changing journal returns ErrBacklogBusy and no partial sample. The observer preserves the individual Pause states. It does not change admission, acknowledgments or Pause and cannot authorize a recovery point.

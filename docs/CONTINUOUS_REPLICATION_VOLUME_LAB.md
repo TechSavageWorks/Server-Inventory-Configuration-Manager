@@ -340,6 +340,7 @@ Each source passed 96 RAW and control cases, three paired RAW transfers and nine
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2025 initial | 26100.32230 | 9 | 486.697 | 13.505–31.316 | 2,730 | 639 | 41 | 3,377 |
 | 2022 | 20348.587 | 9 | 516.516 | 17.017–18.520 | 2,753 | 639 | 40 | 3,400 |
+| 2019 | 17763.3650 | 9 | 537.232 | 16.310–18.916 | 2,487 | 698 | 34 | 3,193 |
 
 The totals include the compressed seeds, their proof and all changes. Each source made 20 extra attempts after intentionally discarding replies. For four ordinary streams the receiver withheld the first reply for two seconds and the sender resumed at 768 KiB/s. The four streams from the interrupted histories used a five-second hold and 192 KiB/s. The catch-up columns start when paced delivery resumes and exclude the initial hold. Each stream must finish within 90 seconds.
 
@@ -347,6 +348,7 @@ The totals include the compressed seeds, their proof and all changes. Each sourc
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2025 initial | 458 | 3,835 | 3,855 | 15,842,988 | 8.609–11.289 | 16.453–19.801 | 13.871 |
 | 2022 | 458 | 3,858 | 3,878 | 15,949,616 | 8.491–10.514 | 16.128–20.183 | 13.321 |
+| 2019 | 378 | 3,571 | 3,591 | 16,139,652 | 9.277–12.055 | 16.375–20.530 | 14.215 |
 
 The [process counters](#accounting-for-a-paired-transfer) cover four initial transfers and eight change streams per row. Socket bytes include retries and framing in each direction. Process I/O includes local staging, checks and journal activity. Journal sizes are the sum of the final logical file lengths. Physical storage traffic, driver capture and application recovery are outside these counters. All quantities in this table are bytes.
 
@@ -354,6 +356,7 @@ The [process counters](#accounting-for-a-paired-transfer) cover four initial tra
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2025 initial | 35,695,011 | 857,711 | 817,052,538 | 80,054,013 | 8,701,196,396 | 1,949,098,099 | 1,910,011,178 |
 | 2022 | 35,857,345 | 862,627 | 823,131,488 | 80,451,574 | 8,701,733,241 | 1,949,392,903 | 1,910,117,922 |
+| 2019 | 34,061,661 | 801,204 | 773,102,143 | 74,414,684 | 8,672,902,575 | 1,943,339,026 | 1,907,709,206 |
 
 All times below are seconds. First and cold cover complete local mount tests with a 180-second limit, including the detached image checks. The earlier point at 8 was recovered with five inputs unavailable. Export includes both mount orders and the saved private copy. The longest gap measures successive confirmations for one history across five offline sessions, including guest switches. Return reopens and [downstream ESE trials](#recovering-a-windows-event-index) cover both roles after separate restarts. The [first failed inspection](#read-only-inspection-after-a-failed-exit) remains recorded separately.
 
@@ -361,6 +364,7 @@ All times below are seconds. First and cold cover complete local mount tests wit
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2025 initial | 43.28–50.87 | 43.22–55.06 | 30.014–63.439 | 41.269–99.653 | 226.273 | 0.83–1.75 | Not run |
 | 2022 | 41.69–59.21 | 37.43–42.17 | 18.601–20.770 | 38.521–42.021 | 149.658 | 0.70–1.61 | 2.282–2.738 |
+| 2019 | 41.81–63.49 | 40.25–45.80 | 19.282–22.734 | 39.599–40.648 | 156.449 | 0.66–1.65 | 2.334–3.283 |
 
 Every source checked 64 returned ledger files plus four catalogs, event logs and reports. Application bytes count the latter 12 files. Compare the largest encoded request with the smallest whole-report control. All whole-report controls exceeded 32 KiB and left the target unchanged. Pause measures only the longest wait **after** releasing the blocked input. A stalled input can still delay Pause indefinitely. The replay column measures the longest paced retry in the same 24 trials.
 
@@ -368,6 +372,7 @@ Every source checked 64 returned ledger files plus four catalogs, event logs and
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2025 initial | 3051001 | 9 | 241,754 | 22,739 | 67,774 | 92.736 | 7.010 |
 | 2022 | 3029000 | 9 | 241,751 | 22,738 | 67,785 | 32.199 | 1.603 |
+| 2019 | 3023002 | 9 | 241,758 | 22,741 | 67,781 | 8.118 | 1.796 |
 
 ## Two isolated volumes
 
@@ -413,6 +418,7 @@ Each row includes a source and its Server 2025 receiver, tested one at a time. B
 | Source | Shortest probe (ms) | Median probe (ms) | Longest probe (ms) | Longest post-release wait (ms) | Longest replay (s) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 2022 | 0.0075 | 0.0193 | 0.0367 | 8.059 | 1.574 |
+| 2019 | 0.0088 | 0.0227 | 0.1038 | 8.118 | 1.796 |
 
 On Server 2022, all 12 initial observations correctly returned busy, but the elapsed times were zero. The timing audit rejected that series. The timed rerun records the difference between two [Windows performance counter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps) readings and the guest frequency. It uses the same five-second deadline. Only the tagged timing code changed. Each Pause series confirmed 1,632 changes in 1,656 attempts and preserved all earlier receipt and restart checks. The separate Server 2022 trial used a fresh boot of each clean guest after the Windows event index qualification.
 
@@ -588,6 +594,24 @@ Each row covers four histories from the indicated source. The same clean Server 
 | Event source | Files at 8 / 24 | Altered sets refused | Mixed pairs refused | Minimum (s) | Median (s) | Maximum (s) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2022 | 7 / 7 | 184 | 8 | 0.5515 | 0.5743 | 0.6066 |
+| 2019 | 7 / 7 | 184 | 8 | 0.5480 | 0.5698 | 0.6243 |
+
+#### Recovering older Windows ESE files on Server 2025
+
+The previous rehearsal changes the paths on one machine. This test transfers the database and its matching log files between Windows versions. It runs after both independent event replays and the path rehearsal. Both guests must be clean, driver-free and restored to Secure Boot. Use the two disposable guests on the private switch. Keep the peer off for every step except delivery. Check both boot identities and guest health before and after each session. Never mount the scratch volumes for this exercise.
+
+Keep the original application trial, archive return, writer, hash and handoff receipts. Use the same return ID in SIMM_APPLICATION_RETURN and SIMM_INDEX_RETURN. Use a fresh SIMM_NATIVE_STREAM per history, the source build number in SIMM_NATIVE_BUILD and the stopped guest name in SIMM_NATIVE_PEER. For delivery alone, use paired in SIMM_NATIVE_PEER. Leave all worker flags unset. The [three guest tests](../src/app/continuousrepl_volume_native_windows_test.go) use these values for SIMM_NATIVE_ACTION.
+
+1. With export, run TestVolumeNativeIndexExport on the older source as the original return target at native-export. Read the 32 returned events. Save the native files at eight clean commits, then exit the writer at 85 after committing 24 and starting 25. Confirm dirty shutdown before exporting. Keep the byte count, archive SHA-256 and final chain digest as the period-separated SIMM_NATIVE_PROOF for every later step.
+2. With send, run TestVolumeNativeIndexTransfer on both guests at joint-return with the new stream. Start the Server 2025 receiver first. The older source sends the [bounded file archive](../src/app/continuousrepl_volume_native_files_windows_test.go) in at least two records of up to 16 KiB. Withhold the first reply. Require one extra attempt, all receipts and a paused target at generation three. The supervisor relays the proof and trial settings. The archive itself crosses the private switch.
+3. With sender, repeat TestVolumeNativeIndexTransfer on a new boot of the older guest at joint-return-reopen. Recheck its original interrupted files and closed receipts.
+4. With receiver and then repeat on separate boots, run TestVolumeNativeIndexImport on Server 2025 as the original return source at native-restore. Check that the original writer paths are absent before and after recovery. Read the frozen journal, then restore private copies of both checkpoints. Verify the clean eight and the interrupted 24 against the independently returned event history. Continue only the interrupted copy to 32. Recheck the unchanged journal, chain and bytes.
+
+Each row covers four distinct exports and eight private recoveries of both checkpoints. The two logical members are directories on one disposable system disk per guest. The archive accepts at most 24 files and 16 MiB per checkpoint, 8 MiB per file, 32 MiB plus 4 KiB of framing before compression and 512 KiB after compression. The table counts both sets of files, includes framing in the raw bytes and excludes transport overhead from the compressed bytes. Archive refusals count six inspections per export including malformed compressed input. File refusals count changed private sets during both receiver sessions. Each row also refused 48 mixed database and log pairs. Times cover the journal check, decoding, negative controls, both private recoveries, continuation and final verification. They exclude boot, transport and the preceding event read. These measurements cover only the tested builds, direction and small application histories.
+
+| Source | Files | Raw bytes | Compressed bytes | Records / attempts | Archive refusals | File refusals | First boot (s) | Repeat (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2019 (17763.3650) | 56 | 25,363,712 | 163,093 | 12 / 16 | 2,232 | 368 | 0.9667–1.0797 | 0.8952–1.0775 |
 
 ### New SQLite writes across Windows versions
 

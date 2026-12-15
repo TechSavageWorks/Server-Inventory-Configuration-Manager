@@ -388,6 +388,11 @@ func TestVolumeApplicationIndex(t *testing.T) {
 		os.Getenv("SIMM_INDEX_COUNT") != "" {
 		t.Fatal("expected an isolated application return reopen")
 	}
+	withReturnedEvents(t, epoch, tx, sending, func(events []byte) { replayIndex(t, epoch, events) })
+}
+
+func withReturnedEvents(t *testing.T, epoch, tx string, sending bool, consume func([]byte)) {
+	t.Helper()
 	a := newReturnAudit(t, sending)
 	plan := a.applicationTrial(t, sending)
 	plan.transfer(t, sending, true)
@@ -409,7 +414,7 @@ func TestVolumeApplicationIndex(t *testing.T) {
 		}
 		events = data[plan.eventStart:plan.eventEnd:plan.eventEnd]
 	}
-	replayIndex(t, epoch, events)
+	consume(events)
 	again := newReturnAudit(t, sending)
 	if again.id != a.id || !bytes.Equal(again.reference, a.reference) || again.applicationTrial(t, sending).id != plan.id {
 		t.Fatal("return evidence changed during ESE replay")
