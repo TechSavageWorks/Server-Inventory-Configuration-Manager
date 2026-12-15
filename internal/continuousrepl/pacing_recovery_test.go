@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 )
 
 // Three independently paced members hold a debit, a credit and an audit
@@ -173,4 +175,92 @@ func checkPacedRecovery(t *testing.T, mask, last int) {
 	requireError(t, before.CheckSources(f.sources), ErrPaused)
 	requireError(t, before.CheckTargets(f.targets), ErrPaused)
 	requireOK(t, after.Inspect(f.sources, f.targets, checkPacedTransfer))
+}
+
+// Both members start with the same seed and absolute cursor and receive
+// the same two writes. Even the reconstructed images agree. Deliver each
+// valid cumulative reply to the other source while both drains are live.
+func TestPacedGroupSwappedReplies(t *testing.T) {
+	const rate = 1 << 20
+	var f frozenAccounts
+	for _, name := range []string{"left", "right"} {
+		id := measured(t, 90, []byte("0000"))
+		id.Volume = name
+		dir := filepath.Join(t.TempDir(), name)
+		q, dst := stagedPair(t, dir, id, "0000")
+		tip := groupChanges(t, q, id.Boundary(), 2)
+		f.dirs = append(f.dirs, dir)
+		f.sources = append(f.sources, q)
+		f.targets = append(f.targets, dst)
+		f.refs = append(f.refs, FrozenFixture{Tip: tip})
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	replies := [2]chan []byte{make(chan []byte, 1), make(chan []byte, 1)}
+	var results [2]struct {
+		proof []byte
+		stats DrainStats
+		err   error
+	}
+	var wg sync.WaitGroup
+	for i := range f.sources {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			r := &results[i]
+			r.stats, r.err = f.sources[i].DrainGroupsPaced(ctx, rate, func(ctx context.Context, group []Record) ([]byte, error) {
+				if len(group) != 2 || r.proof != nil {
+					return nil, ErrSequence
+				}
+				raw, err := groupPost(f.targets[i])(ctx, group)
+				if err != nil {
+					return nil, err
+				}
+				r.proof = bytes.Clone(raw)
+				replies[i] <- raw
+				select {
+				case other := <-replies[1-i]:
+					return other, nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			})
+		}(i)
+	}
+	wg.Wait()
+	if bytes.Equal(results[0].proof, results[1].proof) {
+		t.Fatal("different volumes produced identical receipts")
+	}
+	f.reopen(t)
+	ids := backlogIDs(f)
+	for i, r := range results {
+		requireError(t, r.err, ErrPayload)
+		if r.stats.AttemptedBytes != 10 || r.stats.ConfirmedBytes != 0 || r.stats.ConfirmedRecords != 0 || r.stats.FinalBacklog != 2 {
+			t.Fatal(r.stats)
+		}
+		verifyGroupImage(t, f.targets[i], f.refs[i].Tip)
+		checkGroupBacklog(t, f.sources[i], f.refs[i].Tip, 0, 2, 0)
+	}
+	// The history is exactly full. A correctly routed duplicate must
+	// return the original proof without consuming another frame.
+	for i, q := range f.sources {
+		stats, err := q.DrainGroupsPaced(ctx, rate, func(ctx context.Context, group []Record) ([]byte, error) {
+			raw, err := groupPost(f.targets[i])(ctx, group)
+			requireOK(t, err)
+			if !bytes.Equal(raw, results[i].proof) {
+				t.Fatal("changed proof after restart")
+			}
+			return raw, nil
+		})
+		requireOK(t, err)
+		if stats.AttemptedBytes != 10 || stats.ConfirmedBytes != 10 || stats.ConfirmedRecords != 2 || stats.FinalBacklog != 0 {
+			t.Fatal(stats)
+		}
+		samples, err := TryBacklogs(ids, f.sources)
+		requireOK(t, err)
+		if len(samples) != 2 || samples[0].Records() != 0 || samples[1].Records() != uint64(2*(1-i)) {
+			t.Fatal("receipt released the wrong backlog")
+		}
+	}
 }
