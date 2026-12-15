@@ -212,6 +212,21 @@ if ($env:SIMM_INSPECT_MEMBER -ceq '-1') {
       $volume.Count -ne 1 -or $volume[0].FileSystem) {throw 'wrong paired scratch layout'}
  }
 }
+# Collect the temporary disks before the inspector starts reading.
+# The later idle check requires nonzero activity on every member.
+$phase='counters'
+$discovery=[Diagnostics.Stopwatch]::StartNew()
+do {
+ $rows=@(Get-CimInstance -ClassName Win32_PerfRawData_PerfDisk_PhysicalDisk)
+ $ready=$true
+ foreach ($number in $numbers) {
+  $match=@($rows|Where-Object {($_.Name -split ' ',2)[0] -ceq [string]$number})
+  if ($match.Count -gt 1) {throw 'ambiguous disk counter'}
+  if (!$match.Count -or !$match[0].Timestamp_PerfTime -or !$match[0].Frequency_PerfTime) {$ready=$false}
+ }
+ if (!$ready) {Start-Sleep -Milliseconds 200}
+} while (!$ready -and $discovery.Elapsed.TotalSeconds -lt 6)
+if (!$ready) {throw 'missing disk counter'}
 $roots=@()
 for($i=0;$i -lt $paths.Count;$i++){
  $number=$numbers[$i]
@@ -280,7 +295,7 @@ func mountedRoots(t *testing.T, disks []mountedDisk) []string {
 		phase := diagnostic.String()
 		if phase == "" {
 			phase = "none"
-		} else if !regexp.MustCompile(`^(identity|scratch|(image|disk|partition|volume)-[01]|output)$`).MatchString(phase) {
+		} else if !regexp.MustCompile(`^(identity|scratch|counters|(image|disk|partition|volume)-[01]|output)$`).MatchString(phase) {
 			phase = "unknown"
 		}
 		t.Fatalf("read-only inspection failed, members=%d valid=%d elapsed=%s status=%d context=%v phase=%s", len(disks), valid, elapsed, cmd.ProcessState.ExitCode(), contextErr, phase)
@@ -358,6 +373,7 @@ func verifyMountedLedger(t *testing.T, s PointSeal, image []byte) {
 			t.Fatalf("mounted application verification failed: %v: %.1200s", err, out)
 		}
 		t.Logf("read-only guest check: %s", out)
+		awaitMountedIdle(t, d)
 	})
 	if diskFileHash(t, path, s.After) != before {
 		t.Fatal("virtual disk file changed during inspection")

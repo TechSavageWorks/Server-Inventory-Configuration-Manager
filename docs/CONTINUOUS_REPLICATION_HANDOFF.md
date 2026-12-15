@@ -2,6 +2,30 @@
 
 ## Volume capture lab
 
+### Checkpoint 61. Server 2016 application recovery with an isolated SQLite writer
+
+After [42e7955](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/42e7955f29b7e127537fcbc0b435109b3d0fcd2e), Server 2016 used only the [pinned private SQLite library](CONTINUOUS_REPLICATION_VOLUME_LAB.md#server-2016-fixture) for the lab writer. Both its runtime and its files reported 3055000.
+
+The disposable Server 2016 (14393.693) source passed 96 RAW and control cases, three paired RAW captures and nine NTFS checks under Verifier. Only the two scratch volumes had active lab filters. The sender rejected ten overloaded captures and recovered 360 records across 18 full-queue cycles with 54 journal reopens. The driver was removed before private delivery.
+
+The four histories had 2,552 driver entries, 714 trimmed pages reread under lock and eight final markers. The highest sampled backlog on a member was 27 records. The eight holds took 14.821–17.216 seconds with 9 stable writers. Both interrupted transactions rolled back to commit 16. Both member orders advanced to 24. Each catalog excluded 9 unfinished frames.
+
+The boot audit initially expected the later Windows Verifier flags. The [Server 2016 fixture](CONTINUOUS_REPLICATION_VOLUME_LAB.md#server-2016-fixture) and an independent earlier run on 14393.693 both recorded 0x000209bb. The audit now requires that exact value on this build. It rechecked the original binding and the signed, RAW, NTFS and application records, including both active stacks and the single test driver. No Verifier setting changed to satisfy the audit.
+
+The initial Server 2016 run stopped at the receiver health check. The third export had two [disk 51 warnings](https://learn.microsoft.com/en-us/troubleshoot/windows-server/backup-and-storage/event-id-51-information) outside the earlier-point trace window. The System and ClassPnP records agree on two failed 512-byte reads with status `0xc000000e`. They addressed the first and last sectors of the read-only ledger partition, 4.076 ms after VHDMP logged removal of disk 3. The hashes matched after detachment. The logs do not identify the reader. Neither guest had the lab driver installed during export. Keep that attempt out of the passing results.
+
+The repeat uses fresh disks, new identifiers and a bounded check for stable read counts and empty queues before each pair is detached. Both the earlier-point and export sessions now collect receiver storage traces. All original deadlines and the guest health gate remain in force.
+
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49519347002) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49519347301) passed on 42e7955. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49519347002/job/152454489233) ran all 114 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,747 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+One read-only inspection on the repeat reached the 12-second idle limit. The cause remains unknown. Its log and the two diagnostic passes are separate from qualification. The revised check discovers the disk counters before inspection, then requires three or more fresh samples spanning at least one second with stable, nonzero reads, empty queues and no writes on either member. The first three histories passed nine paired observations. A quiet interval cannot prevent later I/O.
+
+All four histories reached the receiver. Each guest verified 192 continued SQLite images. The original files and both rollback orders matched exactly. Only the independently checked SQLite writer version differed after new receiver writes. In the fourth history the receiver withheld the incomplete pair and passed the publication checks, including competing publishers and interrupted writes.
+
+**Checkpoint 61 is paused.** Both disposable guests are off with no lab driver installed. Leave them off while work continues in the cloud. Preserve all local evidence, including the rejected run. After the owner authorizes local testing again, verify the two saved shutdown records, the private switch, both guest configurations and disk identities. Resume the fourth history at its final receipt check. Continue with read-only inspection, combination and rebuild tests, independent reboots, application recovery and backlog checks. Verify both original configurations and all four original disk hashes before removing any test media.
+
+Isolated development and portable tests can continue in the cloud. Existing methods and Pause stay unchanged. Keep the engine inactive, #911 in draft and the driver inside disposable VMs. Follow the Windows-first release rule.
+
 ### Checkpoint 60. Server 2019 application recovery and backlog checks
 
 After [b599ed5](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b599ed5b81dbd93554dbfde59a90224e88ed8f15), the Windows SQLite writer on Server 2019 reported version 3023002.

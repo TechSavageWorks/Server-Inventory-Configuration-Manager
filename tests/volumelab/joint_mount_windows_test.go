@@ -78,6 +78,7 @@ func TestVolumePairLedgerMount(t *testing.T) {
 // Model the observed failure after output independently of guest load.
 // These identities are synthetic, never passed to a file operation.
 func checkInspectionFailures(t *testing.T) {
+	checkIdleResults(t)
 	const prefix = `\\?\Volume{00000000-0000-4000-8000-`
 	a := prefix + strings.Repeat("a", 12) + `}\`
 	b := prefix + strings.Repeat("b", 12) + `}\`
@@ -168,6 +169,7 @@ func inspectJointDisks(t *testing.T, exe string, disks [2]string, proof JointPro
 				}
 				t.Logf("first mounted %s, %s", jointName(first), out)
 				check()
+				awaitMountedIdle(t, attached[:]...)
 			})
 		})
 		for i, path := range disks {
