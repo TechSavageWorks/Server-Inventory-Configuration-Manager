@@ -2,6 +2,14 @@
 
 ## Volume capture lab
 
+### Checkpoint 56. Recovering uneven volume backlogs after sender exit
+
+After [570aa5d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/570aa5dd3aa3476ab6303415740051f9805c15a4), the [uneven backlog test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#uneven-volume-backlogs-after-a-sender-exit) passed 24 sender process exits in the disposable Server 2025 receiver with its peer off. The test uses ordinary files. One member had both source journals full, a second carried a single digest and the third remained idle. In four cases the target already had complete images. A lost receipt still blocked joint recovery until the retry returned the original receipt. The longest measured local recovery was 2.199 seconds.
+
+The companion 12-cycle outage test retained 96 writes added during catch-up. The clean receiver separately ran all 111 untagged engine tests and 357 subtests in 75.645 seconds with no skips. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49432581545) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49432581561) passed on 570aa5d. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49432581545/job/152161393810) ran all 111 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,737 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+The new application histories from checkpoint 55 still require two clean guests on the private switch. The receiver is ready. Resume the source only on the verified temporary disks when DESKTOP has capacity. Recheck the boot order at partial delivery, recover the two application boundaries and verify the offline continuation, cold return and original disk hashes. The driver has been removed. Preserve existing replication and Pause, keep the new engine inactive and leave the PR in draft.
+
 ### Checkpoint 55. Backlog recovery and application capture on Server 2025
 
 After [17f6f63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/17f6f63cf18af57d5b40aa942441c74b6ef719a3), the disposable Server 2025 source passed [four application captures](CONTINUOUS_REPLICATION_VOLUME_LAB.md#server-2025-application-capture-results) with the catalog, event log and SIMM report profile. These results cover the source. Keep them separate from the 17 earlier ledger histories and verify delivery independently.

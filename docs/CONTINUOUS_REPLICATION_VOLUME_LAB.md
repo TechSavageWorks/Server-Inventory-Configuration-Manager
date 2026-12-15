@@ -141,6 +141,24 @@ Each source replay matched the complete locked partition and both shadow boundar
 
 The inventory, event log and catalog finish their changes before the coordinated shadow. The trials exercise agreement at the two held boundaries. They provide no atomic commit across independent applications between those boundaries.
 
+### Uneven volume backlogs after a sender exit
+
+Run [TestLabUnevenVolumeRecovery](../internal/continuousrepl/uneven_outage_test.go) with the `simm_repl_lab` test build in the clean disposable guest. Keep its peer off. This is a file-backed three-member fixture. It requires neither an installed driver nor a network connection. Use a fresh guest-local temporary directory and the same executable for child processes. Run [TestLabPacedOutageCycles](../internal/continuousrepl/outage_test.go) separately in the same suite to check new input arriving during catch-up.
+
+Each of 24 batches replaces 64 pages of 4 KiB each in a different order. During Pause the first member holds eight frames in delivery and 56 in capture. The second member carries one SHA-256 digest of the completed page image. The third keeps its one-byte page count unchanged. Alternate sending the digest before or after the pages. Stop the sender process immediately after the receiver durably applies the first, 32nd or 64th page record and before the sender receives the reply. Only the test supervisor retains a fingerprint of the missing receipt.
+
+On the clean Server 2025 receiver, every retry reproduced the expected receipt without moving the target twice. In four batches the digest and all pages had already arrived. Target-only validation could read the correct images, yet joint inspection refused to call the application until the source confirmed the missing receipt. All 24 groups passed only after catch-up, another Pause and a fresh reopen. The final profile covered 1,536 page updates, 24 digest updates and 24 duplicate deliveries. The page-count member stayed idle.
+
+| Page records applied before exit | Page records outstanding | Minimum (s) | Median (s) | Maximum (s) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 64 | 2.093 | 2.175 | 2.199 |
+| 32 | 33 | 1.106 | 1.190 | 1.235 |
+| 64 | 1 | 0.096 | 0.118 | 0.147 |
+
+Each row includes four digest-first and four digest-last runs. Timing starts after the child exits and includes reopening the journals, checking the incomplete group, draining pages at 256 KiB/s, sending any pending digest, reopening again and validating all three images. Exclude child launch, outage duration, physical disk recovery, VM startup and network transmission from these figures. An earlier development pass used sparse page changes and did not compare receipt fingerprints. It is excluded from the table.
+
+The separate 12-cycle outage test confirmed 2,755,200 payload bytes in 672 records from 2,804,400 attempted bytes. It retained the 96 records added during catch-up for subsequent drains. Its longest observed interval from admission through completion of the associated replay batch was 2.039 seconds. This is an upper bound for the fixture, separate from the measurement above.
+
 ## Two isolated volumes
 
 The original single-volume procedure below still uses X alone. For the paired test use a new source OS child, keep its original data disk detached and attach two new 256 MiB dynamic disks on SCSI 0 at LUNs 4 and 5. Verify both VHD identifiers against the virtual disks in the guest. Use a separate 224 MiB GPT partition starting at 24 MiB on each, numbered 1 and 2 by disk and assigned X and Y respectively. Require both disks to be nonboot, nonsystem, writable and unformatted. Never use a real data volume. Keep the destination on a separate disposable child with Secure Boot on, no observer and no write target except its local test journals.
