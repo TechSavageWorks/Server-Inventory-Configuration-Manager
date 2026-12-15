@@ -290,9 +290,10 @@ func verifyApps(t *testing.T, dirs [2]string, epoch string, n int, expected stri
 
 // Reopen the transferred files, not the reference. A balanced edit in the
 // database and an internally consistent but reordered archive must both fail.
-func checkReturnedApps(t *testing.T, epoch, dir string) {
+func checkReturnedApps(t *testing.T, epoch, dir string, writers jointWriters) {
 	t.Helper()
 	a := readAppReturn(t, dir)
+	checkCatalogExpectation(t, a.main, writers.local)
 	verifyReport(t, epoch, pairAdvance, a.events, a.report, false)
 	// Rebuild the entire ZIP, including its checksums. Keep the inventory,
 	// original events, server identity and closing HTML tag intact.
@@ -337,6 +338,9 @@ func checkReturnedApps(t *testing.T, epoch, dir string) {
 	t.Log("balanced catalog edit and matching reordered archive refused")
 	appendAndPublish(t, dir, epoch, pairReturn, pairReturn, false)
 	final := readAppReturn(t, dir)
+	_, err = catalogExpectation(final.main, writers.source, writers.source, pairReturn)
+	trialOK(t, err)
+	t.Logf("private catalog verified writer %d at 32, local writer %d at 33", writers.local, writers.source)
 	verifyReport(t, epoch, pairReturn, final.events, final.report, false)
 	trialOK(t, checkCatalog(catalogDB(t, dir, false), epoch, pairReturn))
 }

@@ -19,9 +19,86 @@ import (
 	lab "serverinventory/tests/volumelab"
 )
 
+// Require a new page-one write only for the closed private continuations.
+// A WAL transaction inserting a row into an existing page can otherwise
+// leave the old header (including its version) untouched.
+// https://www.sqlite.org/pragma.html#pragma_user_version
+func catalogGeneration(n int) int {
+	if n == pairAdvance || n == pairReturn {
+		return n
+	}
+	return 0
+}
+
+// The independent expected bytes may be constructed only from a private
+// continuation. The actual returned database is never normalized.
+// https://www.sqlite.org/fileformat.html#write_library_version_number_and_version_valid_for_number
+func catalogExpectation(data []byte, from, to uint32, n int) ([]byte, error) {
+	const page = 4096
+	get := binary.BigEndian.Uint32
+	if catalogGeneration(n) == 0 || len(data) != 2*page || string(data[:16]) != "SQLite format 3\x00" ||
+		binary.BigEndian.Uint16(data[16:18]) != page || data[18] != 2 || data[19] != 2 ||
+		get(data[24:]) == 0 || get(data[24:]) != get(data[92:]) || get(data[28:]) != uint32(len(data)/page) ||
+		get(data[60:]) != uint32(n) || from < 3000000 || from >= 4000000 || get(data[96:]) != from ||
+		to < 3000000 || to >= 4000000 {
+		return nil, errJointMismatch
+	}
+	if from == to {
+		return data, nil
+	}
+	want := bytes.Clone(data)
+	binary.BigEndian.PutUint32(want[96:100], to)
+	return want, nil
+}
+
+// Exercise the same checks on a real closed file even on matching builds.
+// Compare every other byte. Never write a synthetic version to a file.
+func checkCatalogExpectation(t *testing.T, data []byte, local uint32) {
+	t.Helper()
+	before := bytes.Clone(data)
+	other := local ^ 1
+	projected, err := catalogExpectation(data, local, other, pairAdvance)
+	trialOK(t, err)
+	if !bytes.Equal(data, before) || bytes.Equal(projected, before) ||
+		!bytes.Equal(before[:96], projected[:96]) || !bytes.Equal(before[100:], projected[100:]) ||
+		binary.BigEndian.Uint32(projected[96:100]) != other {
+		t.Fatal("catalog comparison changed unrelated bytes")
+	}
+	restored, err := catalogExpectation(projected, other, local, pairAdvance)
+	trialOK(t, err)
+	if !bytes.Equal(restored, before) {
+		t.Fatal("writer comparison did not round trip")
+	}
+	refuse := func(b []byte, from, to uint32, n int) {
+		t.Helper()
+		if _, err := catalogExpectation(b, from, to, n); !errors.Is(err, errJointMismatch) {
+			t.Fatal("accepted altered catalog writer, size or generation")
+		}
+	}
+	for _, i := range []int{0, 16, 18, 19, 24, 28, 60, 92, 96} {
+		bad := bytes.Clone(data)
+		bad[i] ^= 1
+		refuse(bad, local, other, pairAdvance)
+	}
+	refuse(data[:len(data)-1], local, other, pairAdvance)
+	refuse(data, other, local, pairAdvance)
+	refuse(data, local, 0, pairAdvance)
+	refuse(data, local, other, lab.JointFinal)
+	refuse(data, local, other, pairReturn)
+	bad := bytes.Clone(data)
+	bad[len(bad)-1] ^= 1
+	changed, err := catalogExpectation(bad, local, other, pairAdvance)
+	trialOK(t, err)
+	if bytes.Equal(changed, projected) || !bytes.Equal(data, before) {
+		t.Fatal("catalog payload edit lost during writer comparison")
+	}
+	t.Log("closed catalog writer, size, generation and independent payload checks passed")
+}
+
 func checkCatalog(db trialLedger, epoch string, n int) error {
 	q := fmt.Sprintf("SELECT count(*)=%d AND count(DISTINCT seq)=%d AND min(seq)=1 AND max(seq)=%d AND sum(epoch='%s' AND units=1+(seq*17)%%53 AND payload IS NULL)=%d FROM inventory", n, n, n, epoch, n)
-	return errors.Join(db.jointScalar("PRAGMA integrity_check", "ok"), db.jointScalar(q, "1"))
+	return errors.Join(db.jointScalar("PRAGMA integrity_check", "ok"), db.jointScalar(q, "1"),
+		db.jointScalar("PRAGMA user_version", fmt.Sprint(catalogGeneration(n))))
 }
 
 func catalogDB(t *testing.T, dir string, create bool) trialLedger {
@@ -51,7 +128,11 @@ func catalogDB(t *testing.T, dir string, create bool) trialLedger {
 func commitCatalog(t *testing.T, db trialLedger, epoch string, first, last int) {
 	t.Helper()
 	for i := first; i <= last; i++ {
-		trialOK(t, db.exec(fmt.Sprintf("BEGIN IMMEDIATE; INSERT INTO inventory VALUES(%d,'%s',%d,NULL); COMMIT", i, epoch, 1+i*17%53)))
+		mark := ""
+		if generation := catalogGeneration(i); generation != 0 {
+			mark = fmt.Sprintf("PRAGMA user_version=%d; ", generation)
+		}
+		trialOK(t, db.exec(fmt.Sprintf("BEGIN IMMEDIATE; INSERT INTO inventory VALUES(%d,'%s',%d,NULL); %sCOMMIT", i, epoch, 1+i*17%53, mark)))
 	}
 	trialOK(t, checkCatalog(db, epoch, last))
 }

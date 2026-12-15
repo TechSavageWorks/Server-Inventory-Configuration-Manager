@@ -318,8 +318,8 @@ func keepAppReturn(t *testing.T, epoch, transfer string, a appImage) {
 func (a jointReturnAudit) applicationTrial(t *testing.T, sending bool) returnTrial {
 	t.Helper()
 	_, proof := jointReference(t, a.epoch, sending)
-	if len(proof.Applications) != 128 || a.writers.source != a.writers.local {
-		t.Fatal("expected same-writer workload pair")
+	if len(proof.Applications) != 128 {
+		t.Fatal("expected both application checkpoints")
 	}
 	var apps appImage
 	if sending {
@@ -332,8 +332,17 @@ func (a jointReturnAudit) applicationTrial(t *testing.T, sending bool) returnTri
 		}
 		apps = verifyApps(t, dirs, a.epoch, lab.JointFinal, proof.Applications[64:], true)
 	}
+	// Bind the sender to the actual retained file. Only the original
+	// guest constructs an expectation from its independent continuation.
+	from := a.writers.source
+	if sending {
+		from = a.writers.local
+	}
+	var err error
+	apps.main, err = catalogExpectation(apps.main, from, a.writers.local, pairAdvance)
+	trialOK(t, err)
 	files := apps.closedFiles()
-	meta := append([]byte("SIMM909 private workload return v2\x00"), a.seed[:len(a.seed)-returnSize]...)
+	meta := append([]byte("SIMM909 private workload return v3\x00"), a.seed[:len(a.seed)-returnSize]...)
 	total := 0
 	for _, file := range files {
 		if len(file) == 0 || len(file) > returnLimit/2-total {
@@ -368,7 +377,7 @@ func (a jointReturnAudit) applicationTrial(t *testing.T, sending bool) returnTri
 			writeLedgerFile(t, dir, appReturnNames[i], payload[:len(expected)])
 			payload = payload[len(expected):]
 		}
-		checkReturnedApps(t, a.epoch, dir)
+		checkReturnedApps(t, a.epoch, dir, a.writers)
 		if *labStage == "joint-return-reopen" {
 			if !t.Run("return-backlog", func(t *testing.T) {
 				checkReturnBacklog(t, id, image, data, len(meta), returned)
@@ -381,7 +390,9 @@ func (a jointReturnAudit) applicationTrial(t *testing.T, sending bool) returnTri
 	}
 	t.Logf("application return bytes=%d catalog=%d events=%d report=%d", total, len(apps.main), len(apps.events), len(apps.report))
 	t.Logf("application return records=%d max_chunk=%d", len(parts), appReturnChunk)
-	return returnTrial{id: id, seed: image, count: uint64(len(parts)), trace: trace, inspect: inspect}
+	start := len(meta) + len(apps.main)
+	return returnTrial{id: id, seed: image, count: uint64(len(parts)), trace: trace, inspect: inspect,
+		eventStart: start, eventEnd: start + len(apps.events)}
 }
 
 func TestVolumePairLedgerReturnAudit(t *testing.T) {
@@ -434,11 +445,12 @@ func runReturnTrial(t *testing.T, applications bool) {
 }
 
 type returnTrial struct {
-	id      cr.Stream
-	seed    []byte
-	count   uint64
-	trace   func(*cr.BufferedSource) cr.Position
-	inspect func(*cr.Target)
+	id                   cr.Stream
+	seed                 []byte
+	count                uint64
+	trace                func(*cr.BufferedSource) cr.Position
+	inspect              func(*cr.Target)
+	eventStart, eventEnd int // Only an application return carries a verified event range.
 }
 
 func (a returnTrial) transfer(t *testing.T, sending, reopen bool) {
