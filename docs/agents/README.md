@@ -10,7 +10,7 @@ Numbers are not continuous: there is no rule 154–159, 217 or 229–231. Some n
 
 ## Adding a rule
 
-Give a new rule the next free number (one above the highest below), add it to the matching file in `rules/` (create the next ten-rule file when needed), and add its line here. Change `AGENTS.md` only for a rule every contributor must know before any change; keep it under 12,000 characters.
+Give a new rule the next free number (one above the highest below), add it to the matching file in `rules/` (create the next ten-rule file when needed), and add its line here. Change `AGENTS.md` only for a rule every contributor must know before any change; keep it under 16,000 characters (`scripts/check_layout.py` enforces it).
 
 ## Rules 1–10
 
