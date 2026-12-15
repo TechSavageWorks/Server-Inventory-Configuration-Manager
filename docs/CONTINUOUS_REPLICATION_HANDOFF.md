@@ -1,5 +1,32 @@
 # Continuous replication development handoff
 
+## Portable grouped delivery
+
+[5121997](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/51219978417e5d56447023c54f7ab6d72c6c01d9) adds `BufferedSource.DrainGroupsPaced` to the isolated [pacing code](../internal/continuousrepl/pacing.go). Use one delivery owner and one protocol per epoch. A rate is positive logical payload bytes per second for one drain. It includes the synthetic offsets and excludes journal headers, framing and network overhead. Concurrent streams have separate budgets. There is no initial burst or accumulated credit.
+
+Each group waits for its entire charge before the send. The wait and sender run outside the journal lock. Use a cancellable context for long waits. Pause changes the generation and invalidates outstanding confirmation, but does not itself wake the timer. Each fresh attempt pays again. Only a durable source receipt counts toward confirmed bytes. If storage fails, discard incomplete statistics and reopen to establish the actual backlog.
+
+### Portable checks on Linux
+
+Go 1.20.14 on amd64 ran without build tags. The results directory was private and outside Git.
+
+- `go test -count=1 -shuffle=6117 -cpu=1 ./internal/continuousrepl` and `go test -count=1 -race -cpu=2 -shuffle=911 -coverprofile="$results/final.cover" ./internal/continuousrepl` each passed 120 tests and 386 subtests without skips. Race-instrumented statement coverage was 90.8%. Linux and Windows amd64 vet of the package, formatting, layout and baseline verification passed.
+- The focused race run with one and four CPUs passed eight invocations and 38 subtests. The separate application race run passed 12 tests and nine subtests across paired loopback, sender restart, group protocol, switch and Pause regressions. The application and the existing delivery protocols are unchanged.
+- [Pacing tests](../internal/continuousrepl/pacing_test.go) held both 64-record rings full during a wait and during a delayed reply. After Pause, Resume and reopen, each case confirmed 128 records and 640 payload bytes at 3,200 bytes per second. The measured waits were 201.47 and 201.13 ms in the ordinary run. These are synthetic timer observations. A prefix receipt freed nothing. A failed checkpoint write left the group queued, a failed sync left a complete page that reopen verified and flushed, and a torn page required reconciliation.
+- The [four-member fixture](../internal/continuousrepl/pacing_recovery_test.go) rejected all six partial combinations of a debit, credit and audit update with matching individual witnesses and zero backlog. The fourth member retained the opening balance. In each of three late-reply cases the target alone passed inspection, but the missing confirmation blocked joint inspection. Completing the omitted writes or retrying the exact group and freezing again passed after reopen. The old Pause generation was refused.
+
+### Separate SQLite rehearsal
+
+A temporary Cloud harness outside Git used SQLite 3.53.1 with two attached synthetic databases, 64 accounts per file, full synchronization, DELETE rollback journals and a three-page cache. A child exited during transfer 5 after both files had spilled dirty pages. The harness compared the stopped files with fixed-size seeds and supplied changed 4 KiB chunks as synthetic records. Each journal started from a zero-filled image of its observed length. This models file contents after writer exit, without live capture or filesystem metadata.
+
+The two databases and two hot journals accounted for 152 records, 22 confirmed groups and 616,048 payload bytes. Each member lost its first seven-record reply after apply, reopened both endpoints and charged 28,700 bytes again at 4 MiB/s. The receipt check rejected missing and exchanged journal members. All four reconstructed files matched the stopped originals. In each opening order SQLite recovered byte-identical copies of commit 4. Private copies passed integrity, balance and event checks, continued to 5, rejected a duplicate and passed after reopening.
+
+### Scope and next checks
+
+The prior pause commit [9a4368b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9a4368b5fabdcbafbb31c1a9487f22cb1b56413b) passed all 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49555282183) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49555282164). Its [Windows source job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49555282183/job/152580209723) passed 114 ordinary engine tests and 364 subtests without skips. See [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for checks on the grouped change.
+
+Continue with uneven streams across repeated outages and interrupted application replay using temporary files. These results confer no Windows guest qualification. [Checkpoint 61](#volume-capture-lab) remains paused after publication at stage 16. Preserve the rejected attempt and inspection timeout. Stage 17, the fourth history’s final receipt, requires an explicit local restart request from the owner. No driver, VM, tagged volume tests or raw storage in Cloud. Keep the engine disconnected, preserve existing methods and Pause, and keep #911 in draft. No merge, release or promotion. Windows publication and verification precede related guide or demo changes.
+
 ## Volume capture lab
 
 ### Checkpoint 61. Server 2016 application recovery with an isolated SQLite writer
