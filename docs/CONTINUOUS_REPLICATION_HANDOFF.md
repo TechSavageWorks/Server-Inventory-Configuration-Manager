@@ -2,6 +2,20 @@
 
 ## Volume capture lab
 
+### Checkpoint 55. Backlog recovery and application capture on Server 2025
+
+After [17f6f63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/17f6f63cf18af57d5b40aa942441c74b6ef719a3), the disposable Server 2025 source passed [four application captures](CONTINUOUS_REPLICATION_VOLUME_LAB.md#server-2025-application-capture-results) with the catalog, event log and SIMM report profile. These results cover the source. Keep them separate from the 17 earlier ledger histories and verify delivery independently.
+
+All 96 RAW controls, three paired RAW captures and nine NTFS cases passed. The [live backlog runs](CONTINUOUS_REPLICATION_VOLUME_LAB.md#measured-backlog-after-a-lost-receipt) recovered 360 records across 18 full-queue cycles and 54 paired journal reopenings. Each run held 40 more records in the driver during Pause. The ten loss cases invalidated the window as required. The in-guest receiver used for pressure testing was a local file journal.
+
+The eight locked replays matched the full partitions and both VSS boundaries. Each needed the reread of trimmed pages. The 3,377 records comprised 2,730 driver records, 639 page rereads and eight final markers. The four catalog exits left nine uncommitted frames each. All recovered at 24 with the correct report and log. For both interrupted ledger writers, either rollback order recovered 16 before continuing to 24.
+
+The new ordinary assertions check backlog after a real process exit, a missing receipt on one of four members and a lost seed confirmation on an idle member. The shuffled race run passed all 111 engine tests and 357 subtests. Five additional focused runs passed 30 tests and 45 subtests. Neither run skipped a case. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49422047820) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49422047742) passed on 17f6f63. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49422047820/job/152124808543) ran all 111 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,737 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+The source passed its final Verifier and volume stack checks. After removal and restart, cleanup confirmed that the service, test certificate, test signing and active Verifier entry were gone. There were no dumps or disk health issues. The source shut down and its original attachments and firmware were restored. The original pair was off before the next phase.
+
+Continue with the verified, driver-free temporary disks on the private switch. Deliver the three RAW pairs and four application histories independently. [Stop between the volume deliveries](CONTINUOUS_REPLICATION_VOLUME_LAB.md#restart-between-volume-deliveries) in two histories and verify both boot orders. Measure the paced catch-up and the receiver validation separately. Recheck both boundaries with the source off before accepting a result. Keep the prototype inactive and the draft open. Existing replication and Pause remain unchanged. Follow the Windows-first release order.
+
 ### Checkpoint 54. Measuring backlog and defining application recovery tests
 
 After [82d7a08](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/82d7a08a1322bbf7f69cfb4c5c52658c8e91dc2b), the [source backlog](../internal/continuousrepl/backlog.go) now reports the capture and delivery rings under one lock. It distinguishes logical payload from stored bytes and counts a record until a durable receipt releases it. It excludes seed data. A failed handoff between the two rings returns an error until the journals can be reconciled. This observation is local to the experimental source. It cannot establish that a target is ready for use.

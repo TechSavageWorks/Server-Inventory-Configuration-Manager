@@ -90,6 +90,20 @@ Use the private in-guest target journal for three cycles of 20 records. Lose a r
 
 The [source measurement](../internal/continuousrepl/backlog.go) counts the capture and delivery rings under one lock. It excludes the seed and rejects ambiguous journal state. [TestBacklogCapacityAndReceipts, TestBacklogUncertainHandoff and TestBacklogConcurrentCapture](../internal/continuousrepl/backlog_test.go) use ordinary files and require no driver.
 
+#### Measured backlog after a lost receipt
+
+On Server 2025 build 26100.32230, six fresh runs reconstructed all 360 records and 1,476,576 payload bytes. Each run held 40 records in the driver while both journals were full. Each journal occupied exactly 41,376 bytes, including ten headers. All 18 cycles finished with zero records outstanding. The source and target reopened together 54 times. Ten additional single-record and batch overload cases correctly invalidated the affected capture.
+
+The table measures the paced drain after reopening the two journals. The sender retries the first pending record and gets the same durable receipt. These are six observations per row at 512 KiB/s with a local journal in the source guest. They exclude the restart and network transport.
+
+| Lost reply in batch of 20 | Records still pending | Payload bytes | Minimum (ms) | Median (ms) | Maximum (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 20 | 82,032 | 474.50 | 481.83 | 486.70 |
+| 10 | 11 | 41,028 | 261.30 | 270.14 | 276.66 |
+| 19 | 2 | 6,160 | 31.64 | 43.01 | 48.25 |
+
+In the ordinary [process exit test](../internal/continuousrepl/buffered_test.go), a crash before queuing leaves the frame in capture. A crash before trimming leaves a single delivery record after reconciliation. The [group tests](../internal/continuousrepl/frozen_group_test.go) check that only the member missing an acknowledgment reports pending work. An idle member with an unconfirmed seed still blocks the group even when every source reports zero pending records.
+
 ### Catalog and report profile
 
 Follow [the paired SQLite procedure](#two-databases-in-one-shadow-set) with a fresh ID for each history. Append the optional argument `reports` to every [joint supervisor](../tests/volumelab/driver/joint.ps1) invocation. Set `SIMM_JOINT_WORKLOAD=reports` for the capture or crash test and source reopen. Leave it unset for the original ledger-only profile. The supervised writers use separate trial directories beside each ledger. No supplied path, report data or SQL reaches the writers.
@@ -101,6 +115,31 @@ Follow [the paired SQLite procedure](#two-databases-in-one-shadow-set) with a fr
 5. On the receiver, [construct the seed and final VHDs](../tests/volumelab/joint_mount_windows_test.go) from the received journals. Inspect the seed once and both attachment orders of the final pair. Require the same frozen database hashes and application digests as the source. Only temporary copies may be written. The main catalog alone must still show 8. With the WAL, require database integrity, every expected row through 24 and no 25th row. Check the ZIP directory, entry sizes, CRC, inventory, HTML identity and complete event prefix. Reject damaged, missing, reordered or duplicated events, incorrect tails, truncated WALs, incomplete archives and mismatched report versions. Continue copies to 32 and verify the originals again.
 
 Application bytes travel only in the partition histories. The agreed endpoints say nothing about the consistency of arbitrary intermediate positions. A correct ledger prefix alone cannot certify the other applications.
+
+### Restart between volume deliveries
+
+Run [TestVolumePairLedgerHalf](../tests/volumelab/joint_half_windows_test.go) on both clean guests after the debit stream completes and before starting the credit stream. Supply the same independently delivered seed package. Require a frozen debit journal, a paused credit queue with no confirmed changes and no credit receipt or published application files. The receiver must reconstruct the debit image and still reject the pair.
+
+Use two fresh histories to exercise both power-up orders. With the interrupted writer, shut down the source first and then the receiver. Start the receiver alone and repeat the partial check. With the ordinary writer, reverse the order and check the isolated source. In each case start the second guest only after the first passes. Verify that both boot times changed, check the remaining guest and then send the credit stream. Retain the first delivery across both boots. Do not deliver a replacement seed or infer readiness from an empty queue.
+
+These are orderly shutdowns of disposable VMs. Abrupt writer exits and lost application receipts are different faults. A shared Hyper-V host cannot establish independent storage failure or physical power loss behavior.
+
+### Server 2025 application capture results
+
+These four new histories are separate from the 17 ledger histories in the Windows Server table. The source ran Server 2025 build 26100.32230. The driver was present on two of eight volume stacks under one-boot Driver Verifier. All 96 RAW controls, three paired RAW captures and nine NTFS cases passed before the application trials. The [full-queue measurements](#measured-backlog-after-a-lost-receipt) used a local target journal.
+
+| History | Ledger writer exit during 17 | Hold at 8 (s) | Hold at 24 (s) | Debit records | Credit records | Locked page rereads |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | No | 31.316 | 16.706 | 444 | 362 | 157 |
+| 2 | Yes | 13.505 | 14.111 | 471 | 381 | 166 |
+| 3 | No | 13.818 | 14.516 | 461 | 374 | 153 |
+| 4 | Yes | 15.045 | 23.890 | 486 | 398 | 163 |
+
+All eight shadow sets had nine stable writers before and after each hold. Both competing ledger connections reported busy during each hold. The median hold was 14.780 seconds. Each partition needed a locked reread of trimmed pages. The replay using writes alone differed in all eight cases. Together 2,730 driver records, 639 rereads and eight final markers accounted for 3,377 journal records. The largest observed backlog on either driver queue was 41 records. It is a sample, so it can miss brief peaks.
+
+Each source replay matched the complete locked partition and both shadow boundaries. All four catalog processes exited after flushing uncommitted work. In each case SQLite recovered the 16 new commits to reach transaction 24, excluding nine uncommitted log frames. The event log and inventory archive agreed at 24. Both rollback orders recovered transaction 16 for each interrupted ledger writer and reproduced the final ledger pair at 24. Reversing roles or mixing versions failed validation.
+
+The inventory, event log and catalog finish their changes before the coordinated shadow. The trials exercise agreement at the two held boundaries. They provide no atomic commit across independent applications between those boundaries.
 
 ## Two isolated volumes
 

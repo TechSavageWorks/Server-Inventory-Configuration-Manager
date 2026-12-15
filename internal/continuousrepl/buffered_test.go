@@ -340,13 +340,33 @@ func TestBufferedProcessExit(t *testing.T) {
 			if stage == "before-queue" && (s.Captured != 0 || s.DeferredThrough != 1) || stage == "before-trim" && (s.Captured != 1 || b.input.state.Used != 0) {
 				t.Fatal(s)
 			}
+			// A crash before trimming can leave the same frame in both files.
+			// Reopen must account for it once, in the correct ring.
+			tip, err := testID.Boundary().Advance(data)
+			requireOK(t, err)
+			check := func(in, out uint64) {
+				t.Helper()
+				pending, err := b.Backlog()
+				requireOK(t, err)
+				if pending.Head != tip || pending.Capture.Records != in || pending.Delivery.Records != out ||
+					pending.PayloadBytes() != int64(in+out)*int64(len(data)) {
+					t.Fatalf("wrong recovered backlog %+v", pending)
+				}
+			}
+			if stage == "before-queue" {
+				check(1, 0)
+			} else {
+				check(0, 1)
+			}
 			requireOK(t, b.CatchUp())
+			check(0, 1)
 			r, err := b.Next()
 			requireOK(t, err)
 			if r.Sequence != 1 || !bytes.Equal(r.Payload, data) {
 				t.Fatal("incorrect recovered input")
 			}
 			requireOK(t, b.Acknowledge(apply(t, dst, r)))
+			check(0, 0)
 			_, err = b.Next()
 			requireError(t, err, io.EOF)
 		})

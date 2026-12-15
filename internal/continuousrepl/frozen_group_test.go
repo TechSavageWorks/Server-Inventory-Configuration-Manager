@@ -188,11 +188,30 @@ func checkMixedAccountHistories(t *testing.T) {
 	}
 }
 
+// All members have reached their own tips. Only the member with a lost
+// reply should report an outstanding five-byte account update.
+func (f frozenAccounts) checkBacklog(t *testing.T, missing int) {
+	t.Helper()
+	for i, ref := range f.refs {
+		pending, err := f.sources[i].Backlog()
+		requireOK(t, err)
+		var want uint64
+		if i == missing {
+			want = 1
+		}
+		if pending.Head != ref.Tip || !pending.Paused || pending.PauseGeneration != ref.PauseGeneration ||
+			pending.Capture.Records != 0 || pending.Delivery.Records != want || pending.PayloadBytes() != int64(want)*5 {
+			t.Fatalf("member %d has unexpected backlog %+v", i, pending)
+		}
+	}
+}
+
 func TestFrozenGroupMissingConfirmation(t *testing.T) {
 	for missing := 0; missing < 4; missing++ {
 		t.Run(fmt.Sprint(missing), func(t *testing.T) {
 			f := makeFrozenAccounts(t, 4, missing)
 			f.reopen(t)
+			f.checkBacklog(t, missing)
 			g, err := NewFrozenGroup(f.refs)
 			requireOK(t, err)
 			requireOK(t, g.InspectTargets(f.targets, inspectAccounts))
@@ -215,6 +234,7 @@ func TestFrozenGroupMissingConfirmation(t *testing.T) {
 				f.refs[i].PauseGeneration = 3
 			}
 			f.reopen(t)
+			f.checkBacklog(t, -1)
 			requireError(t, g.CheckSources(f.sources), ErrPaused)
 			requireError(t, g.CheckTargets(f.targets), ErrPaused)
 			g, err = NewFrozenGroup(f.refs)
@@ -264,6 +284,8 @@ func TestFrozenGroupIdleVolume(t *testing.T) {
 	first, err := NewFrozenGroup(f.refs)
 	requireOK(t, err)
 	f.reopen(t)
+	// No data frames are pending. The lost seed receipt still blocks the group.
+	f.checkBacklog(t, -1)
 	requireOK(t, first.InspectTargets(f.targets, check))
 	requireError(t, first.Inspect(f.sources, f.targets, unexpected), ErrPhase)
 
@@ -300,6 +322,7 @@ func TestFrozenGroupIdleVolume(t *testing.T) {
 	requireError(t, next.Inspect(f.sources, f.targets, unexpected), ErrPaused)
 	requireOK(t, f.targets[idle].SetPaused(id, 3, true))
 	f.reopen(t)
+	f.checkBacklog(t, -1)
 	requireOK(t, f.targets[idle].SetPaused(id, 3, true))
 	requireError(t, f.targets[idle].SetPaused(id, 2, false), ErrSequence)
 	requireError(t, f.sources[idle].SetPaused(id, 2, false), ErrSequence)
