@@ -1,3 +1,7 @@
+## Historical file points in the isolated replication lab
+
+The #909 experiment in `internal/continuousrepl/filepoint.go` reconstructs an explicitly chosen flush from retained receiver history. A later partial transaction or interrupted write can be left behind. Reopen each point against an independent witness and ledger. See [the developer test procedure](docs/CONTINUOUS_REPLICATION_HANDOFF.md#staging-a-historical-file-point). This work belongs on the #911 development branch. It makes no change to a released job, Pause, the driver or installed software.
+
 ## Pause follows file copies to the target (3.5.79 candidate)
 
 - #900. A paused source could leave the target scheduler and retries running. The target now checks the bound source job before a pass, remembers Pause across restarts and holds new copies when it cannot confirm the job. Pause cancels ordinary drive and quick NTFS workers only. Preserve the final cutover pass, schedule, last good copy and journal position.

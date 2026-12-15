@@ -143,6 +143,8 @@ Keep root limited to README, AGENTS, DEVELOPMENT_HANDOFF, go.mod, go.sum and rep
 
 The internal/continuousrepl directory is reserved for the isolated Go replication package and its tests (#909). The layout guard accepts only Go files directly in that package. Keep it disconnected from application jobs, services and Pause until the integration and reliability gates in docs/CONTINUOUS_REPLICATION_HANDOFF.md pass. Exercise storage with synthetic temporary files only.
 
+For historical file points, use a separate writer witness, a receiver directory decoder and a client ledger. Validate the exact prefix and stage a new private directory. Never treat a directory name, a disputed flush or a final hash alone as proof. The optional SQLite test uses only generated data. Keep native volumes and the driver out of this test path.
+
 ## Repository standards (all contributors and AI tools)
 
 This repository follows the shared TechSavage1989 standard in [`docs/REPOSITORY_STANDARDS.md`](docs/REPOSITORY_STANDARDS.md), the same file in every app repository. Read it before changing anything. In short:
