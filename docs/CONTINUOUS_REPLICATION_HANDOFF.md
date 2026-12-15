@@ -2,6 +2,18 @@
 
 ## Volume capture lab
 
+### Checkpoint 59. Observing backlogs across busy and recovering volumes
+
+After [63cf7d4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/63cf7d47fbcf569940787123c541db42ae795b6a), the experimental engine can [observe several source queues](CONTINUOUS_REPLICATION_VOLUME_LAB.md#observing-several-backlogs-during-a-blocked-read) without waiting for a blocked producer. TryBacklogs rechecks the same journal handles in reverse order. A busy or changing journal returns ErrBacklogBusy and no partial sample. The observer preserves the individual Pause states. It does not change admission, acknowledgments or Pause and cannot authorize a recovery point.
+
+The [two clean guests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#backlog-observations-on-clean-guests) refused all 48 mixed requests across 24 interrupted replacements. They verified 96 complete observations, including a pending page, a pending digest and empty groups on separate reopens. All 24 probes during a held callback reported busy. The longest took 0.0367 ms, including the observing goroutine. The longest wait for Pause after releasing the read was 8.059 ms. A blocked input can still delay Pause indefinitely.
+
+On Server 2022, all 12 initial observations correctly returned busy, but the elapsed times were zero. The timing audit rejected that series. The timed rerun records the difference between two [Windows performance counter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps) readings and the guest frequency. It uses the same five-second deadline. Only the tagged timing code changed.
+
+The Windows race run and both ordinary guest runs passed 114 tests and 364 subtests each, with no skips. Five focused race runs passed 30 tests and 35 subtests. The Windows Server 2022 and 2025 lab runs used the same engine sources as this commit. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49495100120) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49495100139) passed on 63cf7d4. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49495100120/job/152371105730) ran all 111 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,747 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+Next, qualify the additional applications and backlog checks on Server 2019 and 2016. Keep the driver inside disposable VMs, the experimental engine inactive and #911 in draft. Existing replication methods and Pause stay unchanged.
+
 ### Checkpoint 58. Cross-version catalog and Windows event index recovery
 
 After [dcc038c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/dcc038c4cf2793cf8835a9a7491c9c6f9697e686), the lab now checks a closed [catalog continued on another Windows build](CONTINUOUS_REPLICATION_VOLUME_LAB.md#comparing-a-catalog-continued-on-another-windows-version) using each guest's independently verified SQLite writer. It changes only the in-memory expected last-writer value on the originating guest. The captured and returned files retain full byte comparisons. A new [Windows ESE consumer](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovering-a-windows-event-index) reads the actual returned events and the original export separately. It exercises unfinished inserts, missing confirmations and a full input ring. This additional database is built downstream of capture.

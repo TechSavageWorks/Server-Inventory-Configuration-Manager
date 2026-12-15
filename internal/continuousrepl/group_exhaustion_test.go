@@ -209,6 +209,9 @@ func runExhaustedGroup(t *testing.T, n int, members [3]exhaustedMember) {
 	order, cut := switchOrders[n/2], 1+n%2
 	var mixed, expected [3]FrozenFixture
 	var selectors [3]*EpochSelector
+	var opened [3]*BufferedSource
+	var targets [3]*Target
+	var active, intended [3]Stream
 	for k, i := range order {
 		m := members[i]
 		dir := filepath.Join(root, m.old.Volume)
@@ -225,8 +228,21 @@ func runExhaustedGroup(t *testing.T, n int, members [3]exhaustedMember) {
 		if id != mixed[i].Tip.Stream {
 			t.Fatal("wrong member active after exit")
 		}
-		requireOK(t, q.Close())
-		requireOK(t, d.Close())
+		opened[i], targets[i], active[i], intended[i] = q, d, id, m.next
+		keep(t, q)
+		keep(t, d)
+	}
+	// Neither the mixed selection nor a request for the intended
+	// selection may report a partial or misleadingly empty backlog.
+	for _, ids := range [][]Stream{active[:], intended[:]} {
+		s, err := TryBacklogs(ids, opened[:])
+		if s != nil || !errors.Is(err, ErrEpoch) {
+			t.Fatalf("published mixed epoch: %+v, %v", s, err)
+		}
+	}
+	for i := range opened {
+		requireOK(t, opened[i].Close())
+		requireOK(t, targets[i].Close())
 	}
 	_, err = NewFrozenGroup(mixed[:])
 	requireError(t, err, ErrEpoch)
@@ -258,6 +274,27 @@ func runExhaustedGroup(t *testing.T, n int, members [3]exhaustedMember) {
 		group.sources = append(group.sources, q)
 		group.targets = append(group.targets, d)
 	}
+	observe := func(pending int) {
+		t.Helper()
+		views, err := TryBacklogs(intended[:], group.sources)
+		requireOK(t, err)
+		if len(views) != len(group.refs) {
+			t.Fatal("incomplete group")
+		}
+		for i, v := range views {
+			ref := group.refs[i]
+			var count uint64
+			var payload int64
+			gen := ref.PauseGeneration
+			if i == pending {
+				count, payload, gen = 1, []int64{4 + exhaustedPage, 4 + sha256.Size}[i], 2
+			}
+			if v.Head != ref.Tip || v.Paused != (i != pending) || v.PauseGeneration != gen ||
+				v.Capture.Records != 0 || v.Delivery.Records != count || v.PayloadBytes() != payload {
+				t.Fatalf("unexpected observation for member %d: %+v", i, v)
+			}
+		}
+	}
 	inspect := func() {
 		t.Helper()
 		for i, s := range selectors {
@@ -276,6 +313,7 @@ func runExhaustedGroup(t *testing.T, n int, members [3]exhaustedMember) {
 			}
 			group.sources[i], group.targets[i] = q, d
 		}
+		observe(-1)
 		g, err := NewFrozenGroup(group.refs)
 		requireOK(t, err)
 		requireOK(t, g.Inspect(group.sources, group.targets, func(views [][]byte) error {
@@ -304,6 +342,7 @@ func runExhaustedGroup(t *testing.T, n int, members [3]exhaustedMember) {
 			}
 			group.refs[i].Tip = produce(t, q, ref.Tip, append(make([]byte, 4), value...))
 			requireOK(t, q.CatchUp())
+			observe(i)
 			r, err := q.Next()
 			requireOK(t, err)
 			requireOK(t, q.Acknowledge(apply(t, d, r)))
@@ -316,5 +355,6 @@ func runExhaustedGroup(t *testing.T, n int, members [3]exhaustedMember) {
 	for i, m := range members {
 		m.checkPrevious(t, root, tips[i])
 	}
+	t.Log("group observations mixed_refused=2 pending=2 empty=2")
 	t.Logf("history full, remaining=4/1/0 order=%v cut=%d, mixed set refused, fresh group and next update verified", order, cut)
 }

@@ -392,6 +392,30 @@ The [paired check](../internal/continuousrepl/frozen_pair.go) compares the two d
 
 Before detaching a pair, stop both readers, verify both recorded identities and remove only those device bindings. Restart the guest before removing the stopped service and guest trust entry. Check that test signing is off and no verifier setting, driver service, guest listener or shadow-copy association remains. Shut down the guest, restore the original attachment and firmware configuration, compare the original disk hashes and retire only verified disposable files.
 
+### Observing several backlogs during a blocked read
+
+[TryBacklogs](../internal/continuousrepl/backlog_group.go) accepts the ordered stream identities and matching local source handles. Use one job and one epoch, with a distinct volume per member. A caller can ask about one volume. For a group, require every expected member. Keep the handles and the order fixed while sampling.
+
+The observer tries each journal lock once per visit. It releases the first before attempting the next. After the final member it visits the preceding members in reverse. The committed head advances on a new capture. If that stays fixed, a handoff reduces the capture count and a receipt reduces the delivery count. Pause and Resume advance the generation even when the final Pause state matches the initial state. An unchanged second sample therefore brackets the last forward read on the same open handle.
+
+If any journal is busy or changes during the check, the caller gets `ErrBacklogBusy` and no samples. Skip that observation. A missing sample cannot lower the last observed high-water mark, release space or justify a reseed. Propagate a known storage, identity or closed-handle error. An unavailable journal can conceal a later error until the caller tries again. A busy job can stay unobservable. The original [blocking single-volume check](../internal/continuousrepl/backlog.go) remains available.
+
+A partially applied Pause is a valid observation. Keep each member's state and generation separate. A zero count proves neither seed installation nor a usable recovery point. The [frozen group checks](../internal/continuousrepl/frozen_group.go), independent application evidence and existing Pause rules still apply.
+
+1. Run TestTryBacklogs, TestBacklogObservationDuringCapture and TestBacklogObservationBracket with the ordinary engine suite. Check the exact subset and order, stale seed, partial resume, a held callback, an uncertain handoff with a simulated out-of-space error and a reopen. Between observations apply a capture, a handoff, a receipt, a Pause and Resume cycle, a close or a busy result. Reject a partial answer in every case.
+2. In a clean disposable guest with the peer off, run TestLabGroupHistoryExhaustion. After the selection process exits, try the mixed identities and then the intended identities against the actual open handles. Both reads must refuse the mixed epoch. After a complete replacement, observe the empty group, the page update, the digest update and the empty group again. The idle layout member must agree each time.
+3. Run TestLabPauseDuringAdmission. Before starting the Pause timer, query the source held inside the producer callback. Require an explicit busy result before releasing it. Fail the test after five seconds if the observer waits for the callback. After release, compare each full-ring sample to the single-source result across Pause, reopen and Resume. Keep the original Pause and replay time limits. On Windows, record the two readings on the caller and log the difference in ticks and the frequency in hertz. Multiply the difference by 1,000 and divide by the frequency to obtain milliseconds. Reject a missing, reversed or unresolved interval.
+
+#### Backlog observations on clean guests
+
+Each row includes a source and its Server 2025 receiver, tested one at a time. Both passed the 114 ordinary engine tests and 364 subtests without skips. In 24 interrupted replacements per row the observers refused 48 mixed requests and verified 96 complete group samples. Another 24 probes per row reported a busy queue while a read was held. The probe time includes scheduling the observing goroutine. Measure the post-release wait separately from both the probe and the intentional 50, 250 or 1,000 millisecond hold.
+
+| Source | Shortest probe (ms) | Median probe (ms) | Longest probe (ms) | Longest post-release wait (ms) | Longest replay (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2022 | 0.0075 | 0.0193 | 0.0367 | 8.059 | 1.574 |
+
+On Server 2022, all 12 initial observations correctly returned busy, but the elapsed times were zero. The timing audit rejected that series. The timed rerun records the difference between two [Windows performance counter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps) readings and the guest frequency. It uses the same five-second deadline. Only the tagged timing code changed. Each Pause series confirmed 1,632 changes in 1,656 attempts and preserved all earlier receipt and restart checks. The separate Server 2022 trial used a fresh boot of each clean guest after the Windows event index qualification.
+
 ### Checking larger groups of journals
 
 The [ordinary engine](../internal/continuousrepl/frozen_group.go) can inspect an ordered group of two or more synthetic volumes. The driver fixture still binds at most two volume stacks on disposable virtual disks. Do not infer wider kernel or VSS coverage from a software group.

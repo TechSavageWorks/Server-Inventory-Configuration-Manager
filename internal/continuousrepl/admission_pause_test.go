@@ -17,6 +17,7 @@ import (
 // of guessing when a writer or a network operation is about to run.
 func pauseDuringAdmission(t *testing.T, q *BufferedSource, tip Position, records [][]byte, index int, delay time.Duration) (Position, time.Time, time.Duration, time.Duration) {
 	t.Helper()
+	clock, hz := admissionClock(t)
 	want := tip
 	sizes := make([]int, len(records))
 	for i, payload := range records {
@@ -50,6 +51,41 @@ func pauseDuringAdmission(t *testing.T, q *BufferedSource, tip Position, records
 	case <-reading:
 	case r := <-captured:
 		t.Fatalf("batch ended before hold: %v", r.err)
+	}
+	// The writer is held inside the read callback. Observe it before
+	// starting the Pause timer so the observer cannot skew that measure.
+	probe := make(chan error, 1)
+	before, ok := clock()
+	if !ok {
+		close(release)
+		<-captured
+		t.Fatal("missing observation start tick")
+	}
+	go func() {
+		v, err := TryBacklogs([]Stream{tip.Stream}, []*BufferedSource{q})
+		if v != nil {
+			err = ErrCheckpoint
+		}
+		probe <- err
+	}()
+	select {
+	case err := <-probe:
+		after, success := clock()
+		if err != ErrBacklogBusy {
+			close(release)
+			<-captured
+			t.Fatalf("expected an unavailable sample during admission: %v", err)
+		}
+		if !success || after <= before {
+			close(release)
+			<-captured
+			t.Fatal("missing or unresolved busy observation interval")
+		}
+		t.Logf("busy observation before Pause ticks=%d frequency_hz=%d", after-before, hz)
+	case <-time.After(5 * time.Second):
+		close(release)
+		<-captured
+		t.Fatal("backlog observation waited for a blocked read")
 	}
 	requested := make(chan time.Time)
 	paused := make(chan pauseResult, 1)
@@ -126,6 +162,11 @@ func admissionTrial(t *testing.T, delay time.Duration, index int, resume bool) {
 		t.Helper()
 		b, err := q.Backlog()
 		requireOK(t, err)
+		view, err := TryBacklogs([]Stream{id}, []*BufferedSource{q})
+		requireOK(t, err)
+		if len(view) != 1 || view[0] != b {
+			t.Fatal("full backlog observation changed")
+		}
 		if b.Head != tip || b.Paused != paused || b.PauseGeneration != gen ||
 			b.Capture != (RingBacklog{input, input * payload, input * frame, input * frame}) ||
 			b.Delivery != (RingBacklog{queue, queue * payload, queue * frame, queue * frame}) {

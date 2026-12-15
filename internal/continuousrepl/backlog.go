@@ -37,6 +37,10 @@ func ringBacklog(s diskState) (RingBacklog, error) {
 func (b *BufferedSource) Backlog() (SourceBacklog, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.backlogLocked()
+}
+
+func (b *BufferedSource) backlogLocked() (SourceBacklog, error) {
 	if err := b.check(b.state.ID); err != nil {
 		return SourceBacklog{}, err
 	}
