@@ -1,6 +1,8 @@
-## Phase 7 recovery priorities · [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847)
+## Phase 7 application checks · [Draft #1043](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1043)
 
-Follow the [Phase 7 recovery runbook](docs/MIGRATION_PLAN.md#phase-7-recovery-runbook). Start with automatic application checks and background verification while the console is closed. Test both together on the isolated Windows pair before testing outages, additional server configurations and sustained load. These checks are planned. The current development build requires the console to stay open. Keep administrator approval for restarts and client access.
+Branch `codex/phase7-application-recovery` starts from `release/next` at `20336477`. Version 3.6.0 remains unchanged. [Issue #847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) steps 1 and 2 now have an opt-in lab path. The existing Target Service on the Hyper-V host consumes an approved job after test admission. Its protected Replication/ApplicationChecks directory holds the request, one-use claim and last result. Never delete a claim to retry. The console alone handles final copy, startup and client approvals. Existing manual plans stay manual.
+
+Linux Go 1.20.14 tests, the two Chromium isolation fixtures and baseline verification passed during development. Windows amd64 cross-compilation succeeded. These are synthetic and build checks. See the PR for current CI. Next run [the isolated lab exercise](docs/MIGRATION_PLAN.md#application-check-lab-setup) in both directions, including failure trials. Live Windows service identity, share and database access, console closure, one restart, network change counts and independent client denial remain unverified. No signing or publication.
 
 ## Automatic Windows startup checks and network restoration · [PR #1041](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1041)
 

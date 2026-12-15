@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -93,4 +96,87 @@ func runApplication(path, binding string, verify func() error, probe func(string
 		}
 	}
 	return save("Services, permissions, known data and both synthetic readbacks passed. Administrator approval required.", true)
+}
+
+func applicationPath(dir string, r rvRecord) string {
+	return filepath.Join(dir, nativeHash(r.Access.Startup.Grant))
+}
+
+// Freeze only what accessServing needs. Exclude media, operator notes,
+// credentials and mutable return workflow steps from the service request.
+func applicationRequest(r rvRecord) rvRecord {
+	a := *r.Access
+	if n := len(a.Events); n > 0 {
+		last := a.Events[n-1]
+		last.Reference = ""
+		a.Events = []accessEvent{last}
+	}
+	request := rvRecord{ID: r.ID, Agent: r.Agent, Job: r.Job, Server: r.Server, Access: &a}
+	if r.Return != nil {
+		request.ReverseJob = r.ReverseJob
+		request.Return = &rvReturn{ReverseRevision: r.Return.ReverseRevision}
+		request.Return.Boundary.Host = r.Return.Boundary.Host
+	}
+	return request
+}
+
+func queueApplication(dir string, r rvRecord) error {
+	path := applicationPath(dir, r)
+	request := applicationRequest(r)
+	data, err := json.Marshal(request)
+	if err != nil {
+		return err
+	}
+	// Publish once. An incomplete file is never processed.
+	f, err := os.OpenFile(path+".job", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
+}
+
+func scanApplications(ctx context.Context, dir string, check func(string, rvRecord)) {
+	paths, _ := filepath.Glob(filepath.Join(dir, "*.job"))
+	for _, file := range paths {
+		if ctx.Err() != nil {
+			return
+		}
+		path := strings.TrimSuffix(file, ".job")
+		if _, err := os.Stat(path + ".claim"); !os.IsNotExist(err) {
+			continue
+		}
+		// A surviving result is also evidence of an attempt if the claim was lost.
+		if _, err := os.Stat(path + ".result"); !os.IsNotExist(err) {
+			continue
+		}
+		var r rvRecord
+		data, err := os.ReadFile(file)
+		if err != nil || json.Unmarshal(data, &r) != nil || r.Access == nil || !r.Access.Choice.Applications || r.Access.Startup == nil || path != applicationPath(dir, r) {
+			continue
+		}
+		check(path, r)
+	}
+}
+
+func savedApplication(path string, r rvRecord) applicationProof {
+	proof := readApplication(path)
+	if !proof.Passed {
+		return proof
+	}
+	request := applicationRequest(r)
+	encoded, err := json.Marshal(request)
+	job, readErr := os.ReadFile(path + ".job")
+	claim, claimErr := os.ReadFile(path + ".claim")
+	if err != nil || readErr != nil || claimErr != nil || string(claim) != "claimed" || !bytes.Equal(job, encoded) || !proof.ready(nativeHash(request), time.Now()) {
+		return applicationProof{Message: "The application result is stale, incomplete or belongs to a different approval. Keep clients blocked."}
+	}
+	return proof
 }

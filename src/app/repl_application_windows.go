@@ -43,22 +43,6 @@ func applicationDir(root string) string {
 	return filepath.Join(root, "Replication", "ApplicationChecks")
 }
 
-func applicationPath(dir string, r rvRecord) string {
-	return filepath.Join(dir, nativeHash(r.Access.Startup.Grant))
-}
-
-// Freeze only what accessServing needs. Exclude media, operator notes,
-// credentials and mutable return workflow steps from the service request.
-func applicationRequest(r rvRecord) rvRecord {
-	request := rvRecord{ID: r.ID, Agent: r.Agent, Job: r.Job, Server: r.Server, Access: r.Access}
-	if r.Return != nil {
-		request.ReverseJob = r.ReverseJob
-		request.Return = &rvReturn{ReverseRevision: r.Return.ReverseRevision}
-		request.Return.Boundary.Host = r.Return.Boundary.Host
-	}
-	return request
-}
-
 func applicationAvailable(r rvRecord) error {
 	dir := applicationDir(vmReceiverServiceDataDir())
 	if _, running := vmReceiverServiceStatus(); !running {
@@ -78,34 +62,7 @@ func applicationAvailable(r rvRecord) error {
 
 func applicationResult(r rvRecord) applicationProof {
 	path := applicationPath(applicationDir(vmReceiverServiceDataDir()), r)
-	p := readApplication(path)
-	if p.Passed && !p.ready(nativeHash(applicationRequest(r)), time.Now()) {
-		return applicationProof{Message: "The application result is stale or belongs to a different approval. Keep clients blocked."}
-	}
-	return p
-}
-
-func queueApplication(dir string, r rvRecord) error {
-	path := applicationPath(dir, r)
-	request := applicationRequest(r)
-	data, err := json.Marshal(request)
-	if err != nil {
-		return err
-	}
-	// Publish once. An incomplete file is never processed.
-	f, err := os.OpenFile(path+".job", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	return closeErr
+	return savedApplication(path, r)
 }
 
 func (s *rmWindowsService) applicationLoop(dir string) {
@@ -118,25 +75,6 @@ func (s *rmWindowsService) applicationLoop(dir string) {
 		case <-ticker.C:
 			scanApplications(s.ctx, dir, s.checkApplication)
 		}
-	}
-}
-
-func scanApplications(ctx context.Context, dir string, check func(string, rvRecord)) {
-	paths, _ := filepath.Glob(filepath.Join(dir, "*.job"))
-	for _, file := range paths {
-		if ctx.Err() != nil {
-			return
-		}
-		path := strings.TrimSuffix(file, ".job")
-		if _, err := os.Stat(path + ".claim"); !os.IsNotExist(err) {
-			continue
-		}
-		var r rvRecord
-		data, err := os.ReadFile(file)
-		if err != nil || json.Unmarshal(data, &r) != nil || r.Access == nil || !r.Access.Choice.Applications || r.Access.Startup == nil || path != applicationPath(dir, r) {
-			continue
-		}
-		check(path, r)
 	}
 }
 
