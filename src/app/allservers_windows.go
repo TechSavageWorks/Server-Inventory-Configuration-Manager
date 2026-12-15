@@ -297,7 +297,8 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 		jobsArg = console
 	}
 	bulk := &asRunner{jobs: jobsArg, plans: runnerArg, waves: waves,
-		copyAction: a.replCopyAction,
+		cutoverLock: &a.reverse.operation,
+		copyAction:  a.replCopyAction,
 		cutoverGate: func(ctx context.Context, c replAgentAPI, row asRow) error {
 			jobs, err := c.Jobs(ctx)
 			if err != nil {

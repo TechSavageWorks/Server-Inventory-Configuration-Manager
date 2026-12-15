@@ -1,7 +1,6 @@
 package main
 
-// Failover monitoring for replication jobs (AGENTS.md rule 215, gap item 5,
-// Double-Take's failover monitor as a feature reference only). The console
+// Failover monitoring for replication jobs (AGENTS.md rule 218). The console
 // that pairs an agent checks the old server on a heartbeat. When a number
 // of beats in a row go unanswered it alerts, and, as the job's setting
 // says, offers a confirmed failover. An answered witness does not prove

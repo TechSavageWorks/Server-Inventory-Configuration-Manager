@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// Compression levels for chunks sent to a receiver (2026-11-30, the
-// comparison with Double-Take's none, minimum, medium and maximum). The
+// Compression levels for chunks sent to a receiver. The
 // level only changes how hard the sender works: the receiver inflates any
 // deflate stream and still checks each chunk against its SHA-256, so an
 // older receiver works with every level. "" is fast, what every job used

@@ -16,8 +16,7 @@ import (
 	"time"
 )
 
-// Verify on demand (2026-11-30, from the comparison with Double-Take's
-// report-only verification): read a finished copy back and compare every
+// Verify on demand. Read a finished copy back and compare every
 // 4 MB chunk with the SHA-256 the copy record holds for it, then write a
 // pass or fail report a customer can be given. It only reads: the copy,
 // its record and the source are never changed, and the record's Verified

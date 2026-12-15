@@ -45,18 +45,19 @@ type rvDisk struct {
 // rvRecord is one reverse protection, saved in Replication\reverse.json
 // without its secret in plain text.
 type rvRecord struct {
-	ManualReview string    `json:"manualReview,omitempty"`
-	Return       *rvReturn `json:"guided,omitempty"`
-	ID           string    `json:"id"`
-	Agent        string    `json:"agent"` // the agent, now on the new machine
-	Job          string    `json:"job"`   // the forward job
-	Name         string    `json:"name"`  // the forward job's name
-	Server       string    `json:"server"`
-	State        string    `json:"state"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
-	Disks        []rvDisk  `json:"disks"`
-	Thumbprint   string    `json:"thumbprint"`
+	Access       *clientAccess `json:"access,omitempty"`
+	ManualReview string        `json:"manualReview,omitempty"`
+	Return       *rvReturn     `json:"guided,omitempty"`
+	ID           string        `json:"id"`
+	Agent        string        `json:"agent"` // the agent, now on the new machine
+	Job          string        `json:"job"`   // the forward job
+	Name         string        `json:"name"`  // the forward job's name
+	Server       string        `json:"server"`
+	State        string        `json:"state"`
+	CreatedAt    time.Time     `json:"createdAt"`
+	UpdatedAt    time.Time     `json:"updatedAt"`
+	Disks        []rvDisk      `json:"disks"`
+	Thumbprint   string        `json:"thumbprint"`
 	// Identity is the receiver identity file as the media holds it; Sealed
 	// is the same file sealed for this Windows user, so the code reaches
 	// neither the page nor the store in plain text.
@@ -114,7 +115,8 @@ func (s *rvStore) loadLocked() {
 	}
 	ids := map[string]bool{}
 	for _, r := range saved.Records {
-		if r == nil || r.ID == "" || ids[r.ID] || r.Return != nil && saved.Checksum == "" {
+		if r == nil || r.ID == "" || ids[r.ID] || (r.Access != nil || r.Return != nil) && saved.Checksum == "" ||
+			r.State == rvStateAccess && r.Access == nil {
 			s.problem = bad
 			return
 		}
@@ -141,6 +143,11 @@ func rvCopyReceipt[T any](p *T) *T {
 }
 
 func rvClone(r rvRecord) rvRecord {
+	if r.Access != nil {
+		a := *r.Access
+		a.Events = append([]accessEvent(nil), a.Events...)
+		r.Access = &a
+	}
 	r.Disks = append([]rvDisk(nil), r.Disks...)
 	r.Sealed = append([]byte(nil), r.Sealed...)
 	if r.Return != nil {
@@ -184,7 +191,7 @@ func (s *rvStore) Open(agent, job string) (rvRecord, bool) {
 	defer s.mu.Unlock()
 	s.loadLocked()
 	for _, r := range s.records {
-		if r.Agent == agent && r.Job == job && r.State != rvStateDone && r.State != rvStateCancelled {
+		if r.Agent == agent && r.Job == job && r.State != rvStateDone && r.State != rvStateCancelled && r.State != rvStateAccess {
 			return rvClone(*r), true
 		}
 	}

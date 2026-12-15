@@ -8,8 +8,7 @@ import (
 	"time"
 )
 
-// One-to-many and cascading replication (rule 221, owner 2026-12-09: parity
-// with Double-Take's one-to-many and chained targets).
+// One-to-many and cascading replication (rule 221).
 //
 // One to many: a job keeps one main receiver (the one Cut over and test
 // failover use) and up to replMaxExtraTargets more. Every round reads the

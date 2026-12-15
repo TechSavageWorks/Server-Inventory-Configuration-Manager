@@ -12,8 +12,8 @@ import (
 )
 
 // Cascading replication (rule 221): a receiver that keeps its copies as VHDX
-// files may pass each finished copy on to another receiver (A to B to C,
-// like Double-Take's chained targets). The sender (A's agent) names the next
+// files may pass each finished copy on to another receiver (A to B to C).
+// The sender (A's agent) names the next
 // receiver in its open request; this receiver (B) notes every chunk written
 // into the copy, and once the sender has finished and closed the copy it
 // holds the copy, sends only those chunks to the next receiver (C) through

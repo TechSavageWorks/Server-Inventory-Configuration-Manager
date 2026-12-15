@@ -91,6 +91,9 @@ func (a *application) rdyForRows(rows []replAgentRow) map[string]rdyResult {
 // settings that changed since they were reviewed. A cutover that already
 // started (a resume) is not gated again.
 func (a *application) rdyGateCutover(agent string, job replJobView, action, reviewed string) error {
+	if err := a.rvStoreGet().accessCutover(agent, job.Spec, action); err != nil {
+		return err
+	}
 	if job.Spec.ReturnID != "" {
 		r, ok := a.rvStoreGet().Get(job.Spec.ReturnID)
 		if !ok || !r.rvCanCutover(agent, job, action) {

@@ -1,7 +1,7 @@
 package main
 
 // Boot order (AGENTS rule 220): a migration plan's VMs cut over, or start as
-// test VMs, in groups, one group after another, like a Veeam failover plan.
+// test VMs, in groups, one group after another.
 // Each group starts all its VMs at once and the next group waits until every
 // VM of this one is ready: started, fixed up, or with its role checks passed
 // (the group's Wait), plus an optional delay. A group that fails or takes

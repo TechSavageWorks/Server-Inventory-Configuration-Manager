@@ -1523,7 +1523,7 @@ func (a *replAgent) reviewedAction(id, action, attempt string, finished time.Tim
 	if a.targetsBootDevice(job.spec) && !a.moved[id] && action != "clear" && action != "delete" {
 		return errors.New(replOnDestination)
 	}
-	if approval != nil && (action != "cutover" || attempt != "" || !approval.matches(job.spec, a.now())) ||
+	if approval != nil && (action != "cutover" || attempt != "" || job.pending != nil || !approval.matches(job.spec, a.now())) ||
 		job.spec.ReturnID != "" && (action == "cutover" && approval == nil || action == "finish-by-hand" || action == "delete" && job.status.State != replStateCutDone) {
 		return errors.New("open Protect in reverse on the forward job and review the current return before switching")
 	}

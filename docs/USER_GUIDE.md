@@ -630,6 +630,30 @@ Before the first round, add the agent's exclusions to the servers' endpoint prot
 
 **Estimate before it starts.** In the job editor, **Estimate time, bandwidth and space…** asks the server for its disks and the data their volumes use, then shows how long the first copy takes, how much a day of changes sends, how long the cutover keeps the services stopped and the room the copies need on the receiver, from the compression, schedule and bandwidth limits you set and what your other jobs measured. It copies nothing, and lists everything it had to assume.
 
+### Control client access during a Hyper-V migration
+
+A copied application can start answering requests before its Windows agent starts. **Client isolation** keeps the selected application ports blocked on the Hyper-V switch even while the guests or console restart. You decide when to admit a tester and when to let everyone else back in.
+
+Use this option from the Windows console on the Hyper-V host that manages **both** VMs. Use a matching Windows agent and disk receiver. Each VM needs one connected adapter on the same switch and one independent VHDX, with no existing adapter access rules, checkpoints, clustering, teaming, spoofing or SR-IOV. Use an unscheduled whole-system disk job with one paired raw destination. Other migrations keep their normal operator-managed isolation.
+
+1. Open the job in **Replicate servers** and choose **Client isolation**. Keep the standby on the paired receiver media. Enter the two exact VM names, the incoming TCP and UDP ports used by clients, and one dedicated test client’s fixed IPv4 address.
+2. Choose **Review isolation**. Verify the host, switch, VM roles and ports. Record a ticket reference and confirm the job name. **Block the replacement** protects the standby immediately. The original stays available.
+3. Drain sessions and stop application writes as planned. Choose **Cut over now** on this job. The console blocks both VMs and checks the rules before asking the agent for the final copy. Scheduled and bulk cutover are unavailable for this job.
+4. Wait for verified completion. Shut down the original and start the replacement from its copied disk. Check its services, address, agent and ownership. Open **Client isolation** and choose **Allow test client**. Check that an ordinary client still cannot connect.
+5. From the test client, read a known ID or value, write a different one and read it back. Use **Open replacement to clients** only after those checks pass. Enter the test results with non-sensitive IDs. The original remains blocked.
+6. To return, use **Protect in reverse** on the forward job. Keep a separate rollback copy. Give the original’s temporary receiver an address and port combination that no saved job uses. If isolation was not set up before the move, you can enable it while the reverse job catches up, before freezing writes. This time the original is the standby.
+7. Drain the replacement and choose **Block both and record the freeze**. Complete the reverse copy and verify the replacement is off. Confirm the final report and restart the original once. Admit only the test client, verify the client report, then **Open original to clients**. Establish a fresh verified forward copy before closing the return. Keep the former owner on receiver media and its application ports blocked.
+
+**What the rules cover.** List one to sixteen individual ports across both protocols, separated by commas. The block covers incoming IPv4 and IPv6 traffic on those ports. The test exception covers the selected IPv4 address only. Avoid shared addresses, translated connections and proxies that would also admit other clients. Keep the agent, receiver and DHCP ports available. Independently control other routes, other ports, background writers and local sessions. These rules do not change DNS, move addresses or decide ownership.
+
+**If a check fails.** Open **Isolated jobs** in **Replicate servers**, even if the job's agent is offline. The recorded state is the last confirmed result. Use **Check both adapters** to read the current rules and power states. Treat any missing reply as unknown. Maintain a separate traffic block, investigate changes and use **Block both** to recover. This interrupts both VMs. Do not repeat a restart because its reply was lost. Resolve unfamiliar rules with the host administrator.
+
+**If a receiver address is in use.** A copied Windows disk may include the paused forward job. Leave that job intact. Use a different receiver address for the return and for any new protection job that conflicts with a saved job. Keep the same paired media and recheck the destination disk. This setting is separate from the address clients use.
+
+If a return request was already recorded, use **Find the saved job** first. If the only conflict is the inherited paused job, verify on the replacement that no reverse job was created and that the replacement alone accepts writes. With the original off, record the investigation and choose **Reopen review once**. This action sends no copy request. Start the original on its existing receiver media with the unused address, check the data again and submit a new report.
+
+**Retirement.** Keep the rule on the former owner until you have a safe independent way to isolate it. To remove the managed rules, shut down both VMs, finish the guided return or cancel before the reverse copy begins, and choose **Remove isolation**. Check the access plan before starting either VM. A new migration needs a fresh review.
+
 ### Verify a migration
 
 In **Migration and replication → Manual & specialized tools → Replicate servers**, select a saved job. Open **Tasks → Verification** on the console and Windows profile that manage the move. The record belongs to this job. Keep using the same console for the final review and reports.

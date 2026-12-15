@@ -611,6 +611,11 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	state["agents"], state["summary"], state["now"] = rows, summary, now
 	state["consoleVersion"] = appVersion
 	state["monitors"] = a.rmViews(rows)
+	if !a.serviceMode {
+		if current := a.rvStoreGet().accessIndex(); len(current) > 0 {
+			state["isolation"] = current
+		}
+	}
 	state["readiness"] = a.rdyForRows(rows)
 	if targets := a.replTargets(); targets != nil {
 		state["targets"] = targets.List()
@@ -1053,6 +1058,17 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
+	if input.Action == "forget" || input.Action == "uninstall" {
+		if !a.reverse.operation.TryLock() {
+			a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
+			return
+		}
+		defer a.reverse.operation.Unlock()
+		if _, active := a.rvStoreGet().accessFor(input.ID, ""); active {
+			a.replFail(response, http.StatusConflict, "Keep the paired agent until its client isolation plan is retired. Review Isolated jobs.")
+			return
+		}
+	}
 	switch input.Action {
 	case "add":
 		record, err := console.Add(ctx, input.Address, input.Thumbprint, input.Key, false)
@@ -1232,7 +1248,9 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		DriveFiles bool   `json:"driveFiles"`
 		// Reviewed is the readiness revision the page showed when the
 		// operator confirmed a cutover (AGENTS rule 260).
-		Reviewed string `json:"reviewed"`
+		Reviewed      string `json:"reviewed"`
+		Isolation     string `json:"isolation"`
+		AccessVersion int    `json:"accessVersion"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -1246,9 +1264,27 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		a.replFail(response, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	defer console.RefreshOne(context.Background(), input.Agent)
+	// Serialize plan changes with enrollment.
+	if input.Action == "save" || input.Action == "delete" || input.Action == "finish-by-hand" || input.Action == "schedule" {
+		id := input.ID
+		if input.Action == "save" && input.Spec != nil {
+			id = input.Spec.ID
+		}
+		if id != "" {
+			if !a.reverse.operation.TryLock() {
+				a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
+				return
+			}
+			defer a.reverse.operation.Unlock()
+			if _, ok := a.rvStoreGet().accessFor(input.Agent, id); ok && !(input.Action == "schedule" && input.At == nil) {
+				a.replFail(response, http.StatusConflict, "This job is bound to a client isolation plan. Use Cut over now or review Client isolation.")
+				return
+			}
+		}
+	}
 	switch input.Action {
 	case "save":
 		if input.Spec == nil {
@@ -1384,8 +1420,30 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			}
 		}
 		if input.Action == "cutover" {
+			if !a.reverse.operation.TryLock() {
+				a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
+				return
+			}
+			defer a.reverse.operation.Unlock()
+			if err := a.rvStoreGet().accessCutover(input.Agent, matchedJob.Spec, input.Action); err != nil {
+				a.replFail(response, http.StatusConflict, err.Error())
+				return
+			}
+			enrolled, managed := a.rvStoreGet().accessFor(input.Agent, input.ID)
+			if managed && (enrolled.ID != input.Isolation || enrolled.accessCurrent(input.AccessVersion) != nil) || !managed && input.Isolation != "" {
+				a.replFail(response, http.StatusConflict, "Client isolation changed. Reopen Cut over to review the current plan.")
+				return
+			}
 			if matchedJob.Spec.ReturnID != "" {
 				if err := a.rvReviewedCutover(ctx, client, input.Agent, matchedJob); err != nil {
+					a.replFail(response, http.StatusConflict, err.Error())
+					return
+				}
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+				return
+			}
+			if managed {
+				if err := a.accessForward(ctx, console, client, enrolled, matchedJob); err != nil {
 					a.replFail(response, http.StatusConflict, err.Error())
 					return
 				}

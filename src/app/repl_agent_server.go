@@ -355,6 +355,17 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, view)
+	case "client-adapter":
+		var q accessQuery
+		if !decode(&q) {
+			return
+		}
+		report, err := s.agent.accessPeer(request.Context(), q, accessLocalMAC(request.Context()))
+		if err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, report)
 	case "monitor-owner":
 		var change rmOwnerChange
 		if !decode(&change) {
