@@ -25,6 +25,15 @@ func (b *BufferedSource) DrainPaced(ctx context.Context, bytesPerSecond int64, s
 	return b.drainPaced(ctx, bytesPerSecond, send, waitPayload)
 }
 
+// DrainGroupsPaced charges the entire payload before each group attempt,
+// including retransmissions. The rate applies to the bytes in the records,
+// excluding framing and transport. A slow rate can hold a full group for
+// a long time. Use a cancellable context to interrupt the wait. As with
+// DrainGroups, use one delivery owner and one protocol throughout an epoch.
+func (b *BufferedSource) DrainGroupsPaced(ctx context.Context, bytesPerSecond int64, send GroupSender) (DrainStats, error) {
+	return b.drainGroupsPaced(ctx, bytesPerSecond, send, waitPayload)
+}
+
 func waitPayload(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
@@ -51,11 +60,39 @@ func (b *BufferedSource) backlog() (uint64, uint64, error) {
 	return b.input.state.Captured - b.state.Applied, b.state.PauseGeneration, nil
 }
 
-func (b *BufferedSource) drainPaced(ctx context.Context, rate int64, send Sender, wait func(context.Context, time.Duration) error) (stats DrainStats, err error) {
+type paceCharge func(records, size int) error
+
+func (b *BufferedSource) drainPaced(ctx context.Context, rate int64, send Sender, wait func(context.Context, time.Duration) error) (DrainStats, error) {
+	return b.paceDelivery(ctx, rate, send != nil, wait, func(charge paceCharge) (uint64, error) {
+		return b.Drain(ctx, func(ctx context.Context, r Record) ([]byte, error) {
+			if err := charge(1, len(r.Payload)); err != nil {
+				return nil, err
+			}
+			return send(ctx, r)
+		})
+	})
+}
+
+func (b *BufferedSource) drainGroupsPaced(ctx context.Context, rate int64, send GroupSender, wait func(context.Context, time.Duration) error) (DrainStats, error) {
+	return b.paceDelivery(ctx, rate, send != nil, wait, func(charge paceCharge) (uint64, error) {
+		return b.DrainGroups(ctx, func(ctx context.Context, group []Record) ([]byte, error) {
+			size := 0
+			for _, r := range group {
+				size += len(r.Payload)
+			}
+			if err := charge(len(group), size); err != nil {
+				return nil, err
+			}
+			return send(ctx, group)
+		})
+	})
+}
+
+func (b *BufferedSource) paceDelivery(ctx context.Context, rate int64, hasSender bool, wait func(context.Context, time.Duration) error, drain func(paceCharge) (uint64, error)) (stats DrainStats, err error) {
 	if rate <= 0 {
 		return stats, ErrRate
 	}
-	if send == nil {
+	if !hasSender {
 		return stats, ErrStream
 	}
 	start := time.Now()
@@ -64,38 +101,42 @@ func (b *BufferedSource) drainPaced(ctx context.Context, rate int64, send Sender
 		return stats, err
 	}
 	stats.InitialBacklog = backlog
-	var attempts, last uint64
-	stats.ConfirmedRecords, err = b.Drain(ctx, func(ctx context.Context, r Record) ([]byte, error) {
-		// Payload length is at most 4 MiB. Round up without adding
-		// rate-1, which could overflow when rate approaches MaxInt64.
-		ns := int64(len(r.Payload)) * int64(time.Second)
+	var attemptedRecords, lastBytes uint64
+	stats.ConfirmedRecords, err = drain(func(records, size int) error {
+		// Both delivery paths bound the request to at most 4 MiB of
+		// payload. Round up without adding rate-1 near MaxInt64.
+		ns := int64(size) * int64(time.Second)
 		delay := time.Duration(1 + (ns-1)/rate)
 		begin := time.Now()
 		e := wait(ctx, delay)
 		stats.Waiting += time.Since(begin)
 		if e != nil {
-			return nil, e
+			return e
 		}
 		if e = ctx.Err(); e != nil {
-			return nil, e
+			return e
 		}
 		_, current, e := b.backlog()
 		if e != nil {
-			return nil, e
+			return e
 		}
 		if current != generation {
-			return nil, ErrPaused
+			return ErrPaused
 		}
-		attempts++
-		last = uint64(len(r.Payload))
-		stats.AttemptedBytes += last
-		return send(ctx, r)
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		attemptedRecords += uint64(records)
+		lastBytes = uint64(size)
+		stats.AttemptedBytes += lastBytes
+		return nil
 	})
 	stats.ConfirmedBytes = stats.AttemptedBytes
-	if attempts > stats.ConfirmedRecords {
-		// Drain stops at the first failure. A cancelled wait issued no
-		// attempt, while a lost reply leaves exactly one unconfirmed send.
-		stats.ConfirmedBytes -= last
+	if attemptedRecords > stats.ConfirmedRecords {
+		// Both protocols stop on the first error. An interrupted wait
+		// issues no attempt. A lost receipt leaves exactly one request
+		// unconfirmed, even when it covered multiple records.
+		stats.ConfirmedBytes -= lastBytes
 	}
 	stats.Elapsed = time.Since(start)
 	var e error
