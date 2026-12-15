@@ -188,21 +188,13 @@ var (
 	saved                                               settings
 )
 
-// Only the selected result is visible on launch. An expanded comparison
-// or explanation uses the extra height below the two disclosure buttons.
-const (
-	minW, minH = 660, 464
-	moreH      = 190
-	resultH    = 124
-	rowH       = 28
-)
-
 var (
-	winW, winH                         = 700, minH
-	cardW, cardX, top, resultY, panelY int
-	panel                              uintptr
-	compact                            bool
-	beforeExpand                       int
+	winW, winH                    = 700, minH
+	layout                        calculatorLayout
+	cardW, cardX, resultY, panelY int
+	panel                         uintptr
+	compact                       bool
+	beforeExpand                  int
 )
 
 func px(v int) int32 { return int32(v * dpi / 96) }
@@ -476,8 +468,8 @@ func layoutFields() {
 		plats.hide()
 		return
 	}
-	modes.place(cardX, top+63, cardW, 42)
-	y := top + 124
+	modes.place(cardX, 63, cardW, 42)
+	y := 124
 	field := func(l, e uintptr, x, w int) {
 		place(l, x, y, w, 19)
 		show(l, true)
@@ -513,38 +505,19 @@ func layoutFields() {
 }
 
 func relayout() {
-	cardW = winW - 44
-	if cardW > 840 {
-		cardW = 840
-	}
-	cardX = (winW - cardW) / 2
-	compact = panel != 0 && winH < minH+moreH
-	height := minH
-	if panel != 0 {
-		height += moreH
-	}
-	if compact {
-		height -= 215
-	}
-	top = (winH - height) / 2
-	if top < 0 {
-		top = 0
-	}
-	resultY = top + 278
-	if compact {
-		resultY -= 215
-	}
-	panelY = resultY + resultH + 48
-	place(themeBtn, cardX+cardW-36, top+14, 36, 35)
-	place(resetBtn, cardX+cardW-114, top+14, 70, 35)
+	layout = fitCalculator(winW, winH, panel != 0)
+	cardX, cardW, resultY, panelY = layout.left, layout.width, layout.resultTop, layout.panelTop
+	compact = layout.compact
+	place(themeBtn, cardX+cardW-36, 14, 36, 35)
+	place(resetBtn, cardX+cardW-114, 14, 70, 35)
 	layoutFields()
-	place(lHead, cardX+19, resultY+15, cardW-169, 20)
-	place(lHero, cardX+19, resultY+34, cardW-176, 50)
-	place(lSummary, cardX+19, resultY+87, cardW-235, 23)
-	place(copyBtn, cardX+cardW-145, resultY+41, 125, 41)
-	place(lStatus, cardX+cardW-215, resultY+88, 195, 22)
-	place(compareBtn, cardX, resultY+resultH+9, 185, 34)
-	place(detailsBtn, cardX+cardW-151, resultY+resultH+9, 151, 34)
+	place(lHead, cardX+19, layout.readoutTop()+15, cardW-169, 20)
+	place(lHero, cardX+19, layout.readoutTop()+34, cardW-176, 50)
+	place(lSummary, cardX+19, layout.readoutTop()+87, cardW-235, 23)
+	place(copyBtn, cardX+cardW-145, layout.readoutTop()+41, 125, 41)
+	place(lStatus, cardX+cardW-215, layout.readoutTop()+88, 195, 22)
+	place(compareBtn, cardX, layout.actionTop(), 185, 34)
+	place(detailsBtn, cardX+cardW-151, layout.actionTop(), 151, 34)
 	compare, details := "Compare platforms", "How it works"
 	if panel == compareBtn {
 		compare = "Hide comparison"
@@ -575,7 +548,7 @@ func relayout() {
 			show(rows[i][c], panel == compareBtn)
 		}
 	}
-	place(lNote, cardX+16, panelY+12, cardW-32, moreH-18)
+	place(lNote, cardX+16, panelY+12, cardW-32, moreH-24)
 	show(lNote, panel == detailsBtn)
 	compute()
 	pRedraw.Call(win, 0, 0, 0x1|0x4|0x80)
@@ -619,9 +592,9 @@ func compute() {
 		setText(rows[i][2], r.rows[i][1])
 	}
 	if r.size == "" {
-		place(lHead, cardX+19, resultY+48, cardW-38, 30)
+		place(lHead, cardX+19, layout.readoutTop()+48, cardW-38, 30)
 	} else {
-		place(lHead, cardX+19, resultY+15, cardW-169, 20)
+		place(lHead, cardX+19, layout.readoutTop()+15, cardW-169, 20)
 	}
 }
 
@@ -756,10 +729,10 @@ func paint(dc uintptr) {
 	pFill.Call(dc, uintptr(unsafe.Pointer(&full)), bgBr)
 	x := cardX
 	if icon != 0 {
-		pDrawIcon.Call(dc, uintptr(px(x)), uintptr(px(top+16)), icon, uintptr(px(31)), uintptr(px(31)), 0, 0, 3)
+		pDrawIcon.Call(dc, uintptr(px(x)), uintptr(px(16)), icon, uintptr(px(31)), uintptr(px(31)), 0, 0, 3)
 		x += 42
 	}
-	text(dc, "Disk size calculator", dr(x, top+15, cardW-186, 32), titleF, th.text, dtSingle|dtVCenter)
+	text(dc, "Disk size calculator", dr(x, 15, cardW-186, 32), titleF, th.text, dtSingle|dtVCenter)
 	for _, s := range []*segment{&modes, &disks, &plats} {
 		if s.box[2] > 0 {
 			rr(dc, dr(s.box[0], s.box[1], s.box[2], s.box[3]), px(18), th.seg, 0, 0)
@@ -772,7 +745,7 @@ func paint(dc uintptr) {
 		}
 		rr(dc, dr(b[0], b[1], b[2], b[3]), px(16), th.input, col, int(px(w)))
 	}
-	rr(dc, dr(cardX, resultY, cardW, resultH), px(24), th.soft, th.border, 1)
+	rr(dc, dr(cardX, resultY, cardW, layout.resultHeight), px(24), th.soft, th.border, 1)
 	if panel != 0 {
 		rr(dc, dr(cardX, panelY, cardW, 1), 0, th.border, 0, 0)
 		if panel == compareBtn {

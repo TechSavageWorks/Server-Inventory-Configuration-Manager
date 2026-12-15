@@ -201,6 +201,35 @@ func TestGuidedReturnMissingJobReviewOnce(t *testing.T) {
 	returnRefuse(t, s.rvRetryReview(&r, q, nil, now))
 }
 
+func TestGuidedReturnBindReceiver(t *testing.T) {
+	r, forward, _, _ := returnFixture(t)
+	link := replReceiverLink{Address: r.Receiver, Thumbprint: r.Thumbprint}
+	d := r.Disks[0]
+	receiver := vmReceiverDisk{Name: d.Target, Device: d.Device, Identity: d.Identity, Size: d.Size, Overwrite: true}
+	bind := func(r rvRecord, plan replJobSpec, link replReceiverLink, offered vmReceiverDisk) error {
+		_, err := r.rvGuidedSpec(plan, link, []vmReceiverDisk{offered})
+		return err
+	}
+	returnOK(t, bind(r, forward, link, receiver))
+	bad := link
+	bad.Thumbprint = returnPin("D")
+	returnRefuse(t, bind(r, forward, bad, receiver))
+	bad = link
+	bad.Address = "another-receiver"
+	returnRefuse(t, bind(r, forward, bad, receiver))
+	other := receiver
+	other.Device = nativeHash("other hardware")
+	returnRefuse(t, bind(r, forward, link, other))
+	changed := rvClone(r)
+	changed.Disks[0].Identity = "mbr:12345678"
+	returnRefuse(t, bind(changed, forward, link, receiver))
+	changed = rvClone(r)
+	changed.Disks[0].Device = ""
+	returnRefuse(t, bind(changed, forward, link, receiver))
+	forward.StopServices = []string{"changed"}
+	returnRefuse(t, bind(r, forward, link, receiver))
+}
+
 func TestGuidedReturnLostRepliesAndSingleSwitch(t *testing.T) {
 	for _, lost := range []bool{true, false} {
 		t.Run(map[bool]string{true: "lost", false: "received"}[lost], func(t *testing.T) {
@@ -216,10 +245,11 @@ func TestGuidedReturnLostRepliesAndSingleSwitch(t *testing.T) {
 				}
 			}
 			q := returnReview(t, r, e)
-			reverse := rvReverseSpec(forward, r.Disks, replReceiverLink{Address: r.Receiver, Thumbprint: r.Thumbprint})
-			reverse.ID, reverse.ReturnID = "reverse", r.ID
-			reverse.Disks[0].Size, reverse.Disks[0].TargetDevice = 4096, r.Disks[0].Device
-			reverse.Disks[0].ReturnIdentity = r.Disks[0].Identity
+			d := r.Disks[0]
+			reverse, bindErr := r.rvGuidedSpec(forward, replReceiverLink{Address: r.Receiver, Thumbprint: r.Thumbprint},
+				[]vmReceiverDisk{{Name: d.Target, Device: d.Device, Identity: d.Identity, Size: d.Size, Overwrite: true}})
+			returnOK(t, bindErr)
+			reverse.ID = "reverse"
 			job := replJobView{Spec: reverse}
 			calls := 0
 			save := func() (replJobView, error) {

@@ -142,11 +142,12 @@ type vmReceiver struct {
 	listener   net.Listener
 	log        func(string)
 
-	mu        sync.Mutex
-	sessions  map[string]*vmReceiverSession
-	expanding bool // drive layout reserved by the paired Windows target
-	restart   func() error
-	names     map[string]string
+	mu         sync.Mutex
+	sessions   map[string]*vmReceiverSession
+	expanding  bool // drive layout reserved by the paired Windows target
+	restart    func() error
+	restarting bool // reserved until a failed start or the receiver exits
+	names      map[string]string
 	// holds are disk names a VM was started from (a test failover or the
 	// production VM); they are refused until released.
 	holds map[string]string
@@ -901,6 +902,11 @@ func (r *vmReceiver) open(w http.ResponseWriter, request *http.Request) {
 	trustOwn := false
 retry:
 	r.mu.Lock()
+	if r.restarting {
+		r.mu.Unlock()
+		vmReceiverError(w, http.StatusConflict, "this receiver is restarting")
+		return
+	}
 	if r.expanding {
 		r.mu.Unlock()
 		vmReceiverError(w, http.StatusLocked, "The target is expanding a drive. Retry once the disk is verified.")
@@ -1455,7 +1461,20 @@ func vmReceiverRestart(ctx context.Context, address, thumbprint, code string) er
 	if err != nil {
 		return err
 	}
-	return client.call(http.MethodPost, "restart", nil, []byte("{}"), nil)
+	// Unlike a copy request, a restart cannot be replayed. The network
+	// can disappear while Windows PE is sending the acknowledgement.
+	client.retries = 1
+	client.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	if err := client.call(http.MethodPost, "restart", nil, []byte("{}"), &result); err != nil {
+		return err
+	}
+	if !result.OK {
+		return errors.New("the receiver did not confirm the restart")
+	}
+	return nil
 }
 
 // vmReceiverTransport connects only to a receiver whose certificate has
@@ -1550,6 +1569,14 @@ func (s *vmRemoteSink) call(method, action string, query url.Values, body []byte
 		response, err := s.client.Do(request)
 		if err != nil {
 			cancel()
+			// A failed round can save this message in the job history.
+			// Keep the endpoint and transport cause, without the transfer
+			// parameters that net/http includes in the request URL.
+			if call, ok := err.(*url.Error); ok && u.RawQuery != "" {
+				clean := *call
+				clean.URL, _, _ = strings.Cut(call.URL, "?")
+				err = &clean
+			}
 			last = err
 			if s.ctx.Err() != nil {
 				return s.ctx.Err()
@@ -1887,16 +1914,28 @@ func (r *vmReceiver) restartRequest(w http.ResponseWriter, request *http.Request
 		vmReceiverError(w, http.StatusNotFound, "this receiver does not restart the computer")
 		return
 	}
-	if r.ActiveSessions() > 0 {
-		vmReceiverError(w, http.StatusConflict, "a copy is still open on this receiver")
+	// Claim the same lock as open. A disk name is reserved before a
+	// session exists, while the disk is being opened.
+	r.mu.Lock()
+	if r.restarting {
+		r.mu.Unlock()
+		vmReceiverError(w, http.StatusConflict, "a restart was already requested. Check which server is running")
 		return
 	}
+	if len(r.names) != 0 || len(r.sessions) != 0 || r.expanding {
+		r.mu.Unlock()
+		vmReceiverError(w, http.StatusConflict, "a copy or disk operation is still open on this receiver")
+		return
+	}
+	r.restarting = true
+	r.mu.Unlock()
 	// Start the restart before answering (Codex on PR 729): the console
 	// closes the failback record only on an ok, so a restart that cannot
 	// start answers an error and the record stays to try again.
-	// wpeutil reboot returns once Windows PE has begun to restart, so the
-	// answer still reaches the console.
 	if err := r.restart(); err != nil {
+		r.mu.Lock()
+		r.restarting = false
+		r.mu.Unlock()
 		r.log("This computer could not restart: " + err.Error())
 		vmReceiverError(w, http.StatusInternalServerError, "this computer could not restart: "+err.Error())
 		return
