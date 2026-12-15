@@ -78,6 +78,17 @@ def prepare():
         (seed / (db + "-journal")).touch(exist_ok=False)
 
 
+def rollback_digests(directory, order):
+    for db in order:
+        con = sqlite3.connect(directory / db)
+        try:
+            if con.execute("pragma integrity_check").fetchall() != [("ok",)]:
+                raise sqlite3.DatabaseError("integrity check failed")
+        finally:
+            con.close()
+    return b"".join(hashlib.sha256((directory / db).read_bytes()).digest() for db in FILES)
+
+
 def recover():
     for order in (FILES, FILES[::-1]):
         with tempfile.TemporaryDirectory() as name:
@@ -85,14 +96,10 @@ def recover():
             for db in FILES:
                 for item in (db, db + "-journal"):
                     shutil.copyfile(item, directory / item)
-            for db in order:
-                con = sqlite3.connect(directory / db)
-                assert con.execute("pragma integrity_check").fetchall() == [("ok",)]
-                con.close()
-                assert not (directory / (db + "-journal")).exists()
             # Go compares these digests with independent pre-crash files.
+            sys.stdout.buffer.write(rollback_digests(directory, order))
             for db in FILES:
-                sys.stdout.buffer.write(hashlib.sha256((directory / db).read_bytes()).digest())
+                assert not (directory / (db + "-journal")).exists()
             con = connect(directory)
             verify(con, 4)
             transfer(con, 5)
@@ -119,6 +126,8 @@ if __name__ == "__main__":
         connection = connect(Path.cwd())
         transfer(connection, 5)
         os._exit(42)
+    elif action == "probe":
+        sys.stdout.buffer.write(rollback_digests(Path.cwd(), FILES))
     elif action == "recover":
         recover()
     else:
