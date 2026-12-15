@@ -1,3 +1,7 @@
+## Phase 7 recovery priorities · [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847)
+
+Follow the [Phase 7 recovery runbook](docs/MIGRATION_PLAN.md#phase-7-recovery-runbook). Start with automatic application checks and background verification while the console is closed. Test both together on the isolated Windows pair before testing outages, additional server configurations and sustained load. These checks are planned. The current development build requires the console to stay open. Keep administrator approval for restarts and client access.
+
 ## Automatic Windows startup checks and network restoration · [PR #1041](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1041)
 
 Phase 7 of [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) continues the isolated Windows disk route in #1035. In [Client isolation](docs/USER_GUIDE.md#control-client-access-during-a-hyper-v-migration), new plans offer automatic restart confirmation and restoration of missing fixed network settings. Previously saved plans retain manual setup. Use a matching Windows console, agent and paired receiver, two single-disk guests on one Hyper-V switch and Data Exchange on both.
@@ -21,7 +25,7 @@ Phase 7 starts with the full Windows system disk route for [#847](https://github
 
 Two private Server 2025 exercises returned all four and all six acknowledged orders respectively. The second included an order during an actual receiver link outage and one during the resumed copy. Both accepted another write after the return and verified fresh forward protection. The first run exposed early reads and inherited job retries. Keep application access blocked independently through ownership checks. Network setup and traffic control remain operator steps.
 
-The interrupted run used [d59f3d9d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d59f3d9d82f9a42eed946ca428002d82396b16bc). [6f89c824](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6f89c8241a13ccd3240760618ff416d8f7796822) removes transport parameters from the error report and preserves the cause. The next qualification work is independent client isolation across a restart with no operator present. Require a separate opt-in exercise before claiming unattended recovery. No driver, production or release change belongs to this result.
+The interrupted run used [d59f3d9d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d59f3d9d82f9a42eed946ca428002d82396b16bc). [6f89c824](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6f89c8241a13ccd3240760618ff416d8f7796822) removes transport parameters from the error report and preserves the cause. The follow-up exercises in #1035 and #1041 covered client isolation and startup checks. Unattended recovery still needs a separate opt-in exercise. No driver, production or release change belongs to this result.
 
 ## Guided email setup · [3.6.0 Stable](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.0) · [#998](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/998)
 

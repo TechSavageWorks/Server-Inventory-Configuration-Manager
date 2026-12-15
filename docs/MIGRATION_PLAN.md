@@ -18,6 +18,22 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 | 8. Closeout reports | Shipped in [3.5.85](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.85) | Generate a technical record and separate client summary from the same timeline, approvals, exceptions and actual outage. |
 | 9. Continuous replication research | Open | Benchmark source reads, transfer bytes and target writes independently. Preserve full reconciliation. Require independent driver feasibility, signing and reliability evidence before any driver rollout. |
 
+## Phase 7 recovery runbook
+
+**Planned work for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Start with steps 1 and 2.** The [Windows Server 2025 lab](VALIDATION.md#automatic-startup-results-on-windows-server-2025) verified startup and fixed addresses in both directions with one system disk and one adapter per VM on one Hyper-V host. The current development build requires the console to stay open during the final copy and startup checks. An administrator still approves each restart, admits the test client and decides when to [open access to other clients](USER_GUIDE.md#control-client-access-during-a-hyper-v-migration).
+
+| Order | Work | Evidence required to pass |
+| --- | --- | --- |
+| 1 | **Automate application verification** | Verify expected service states and file permissions. From the approved test client, read known data on a file share and in a database. Write a distinct test value to each and read both back after the move and on return. |
+| 2 | **Continue recovery checks unattended** | Close the console during an approved handoff. Verify that the Windows service records checks for the same job while the console is closed. Reopen it and confirm the saved result, one restart request and no repeated network changes. |
+| 3 | Test failures | Disconnect the network, interrupt a copy and shut down a server unexpectedly in separate trials. Restore connectivity and prove that only one server can accept writes. Reconcile every acknowledged write before resuming. |
+| 4 | Test multiple servers and configurations | Add servers, disks, network adapters and a second Hyper-V host one variable at a time. Verify disk mappings, addresses, permissions and client isolation on each configuration in both directions. Record unsupported cases. |
+| 5 | Measure sustained performance | Under sustained writes, record the workload, duration, replication speed and backlog. Measure downtime from the last successful client transaction to the first success on the new owner. Report lost, duplicate or altered writes by test ID. Mark missing measurements as unknown. |
+
+**First lab exercise.** Use an isolated Windows pair, a disposable file share and a test database. Save an independent recovery copy. Use synthetic data. Run steps 1 and 2 together in both directions, then repeat with an unavailable service or a missing record. Record the expected and actual results, timestamps and client observations for each attempt.
+
+**Stop conditions.** If an application check fails, evidence is stale or ownership is unclear, keep ordinary clients blocked and show the reason for review. Background checks must never authorize a restart, repeat an uncertain write or open general access. Require separate administrator approval after a successful test. Verify a fresh recovery copy after the return.
+
 ## Resume here
 
 - [Phase 7 · #1041](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1041) automates confirmation of a fresh Windows start and restores missing fixed addresses, gateways and DNS server settings on the isolated Hyper-V pair. Existing plans keep manual setup. Client testing and release remain separate decisions. See [startup validation](VALIDATION.md#verify-automatic-startup-and-network-restoration).
@@ -61,7 +77,7 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 - Priority 1 originally kept the no-stop decision only in the wizard. As of 3.5.101, saved jobs retain an explicit decision for each reviewed source. An empty service list on its own still means the decision needs review. See [source service selection](USER_GUIDE.md#choose-source-services-and-shutdown).
 - Local Playwright passed the service review and single server submission checks against synthetic data. Use SIMM_CHECK with "per-source service review" and "Windows and Linux servers replicate" in scripts/test_workspace.cjs. See the PR for the exact commit tested by Windows CI.
 - For priority 2 start with rpSeededLine, canCut, the job action handler and the scheduled and bulk paths. Preserve stronger role checks. For priority 3 inspect repl_job.go, livecut.go and livecut_windows.go. A shutdown acknowledgment alone does not prove isolation.
-- No paired Windows rehearsal or production cutover has been run for this review. Start the [disposable-host rehearsal](MIGRATION_REVIEW_3.5.77.md#isolated-windows-rehearsal) alongside priorities 2 and 3. Keep service tests synthetic outside disposable hosted Windows runners.
+- The [original review](MIGRATION_REVIEW_3.5.77.md#isolated-windows-rehearsal) preceded the paired Windows lab runs. See the [Phase 7 recovery runbook](#phase-7-recovery-runbook) for the tested configuration and remaining checks. The lab results do not establish production readiness. Keep service tests synthetic outside disposable hosted Windows runners.
 
 ## Checkpoint protocol
 
