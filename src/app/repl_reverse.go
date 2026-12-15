@@ -81,8 +81,14 @@ type rvView struct {
 }
 
 func (r rvRecord) view() rvView {
-	v := rvView{rvRecord: r, Sealed: len(r.Sealed) > 0, ReverseName: rvReverseName(r.Name)}
+	v := rvView{rvRecord: rvClone(r), Sealed: len(r.Sealed) > 0, ReverseName: rvReverseName(r.Name)}
 	v.rvRecord.Sealed = nil
+	if a := v.Access; a != nil && a.Startup != nil {
+		a.Startup.Permit, a.Startup.Grant.Tag = "", ""
+		if e := a.Startup.Evidence; e != nil {
+			e.Tag = ""
+		}
+	}
 	return v
 }
 
@@ -146,6 +152,14 @@ func rvClone(r rvRecord) rvRecord {
 	if r.Access != nil {
 		a := *r.Access
 		a.Events = append([]accessEvent(nil), a.Events...)
+		if a.Profile != nil {
+			profile := a.Profile.clone()
+			a.Profile = &profile
+		}
+		a.Startup = rvCopyReceipt(a.Startup)
+		if a.Startup != nil {
+			a.Startup.Evidence = rvCopyReceipt(a.Startup.Evidence)
+		}
 		r.Access = &a
 	}
 	r.Disks = append([]rvDisk(nil), r.Disks...)
@@ -167,7 +181,7 @@ func (s *rvStore) List() []rvView {
 	s.loadLocked()
 	out := []rvView{}
 	for _, r := range s.records {
-		out = append(out, rvClone(*r).view())
+		out = append(out, r.view())
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out

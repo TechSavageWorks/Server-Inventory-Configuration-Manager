@@ -27,6 +27,13 @@ func (s *rvStore) accessIndex() []map[string]any {
 			continue
 		}
 		item := map[string]any{"id": r.ID, "agent": r.Agent, "job": r.Job, "reverseJob": r.ReverseJob, "state": r.Access.State, "pending": r.Access.Pending, "version": r.Access.Version}
+		if b := r.Access.Startup; b != nil && r.Access.Choice.Restore {
+			item["startupState"] = b.State
+			item["startupJob"] = r.Job
+			if b.Grant.Original {
+				item["startupJob"] = r.ReverseJob
+			}
+		}
 		if r.Return != nil && r.Return.Protected != nil {
 			item["forward"] = r.Return.Protected.Job
 		}
@@ -96,7 +103,11 @@ func (r rvRecord) accessServing(ctx context.Context, c *replConsole, driver acce
 	if err != nil || !rvAgentMatches(h, host) {
 		return empty, errAccessPeer
 	}
-	info, err := accessReadPeer(ctx, client, accessQuery{})
+	query := accessQuery{}
+	if a.Startup != nil && a.Startup.Grant.role() == role && a.Startup.State == bootConfirmed {
+		query.Startup = a.Startup.Grant.Tag
+	}
+	info, err := accessReadPeer(ctx, client, query)
 	if err != nil {
 		return empty, err
 	}
@@ -109,6 +120,9 @@ func (r rvRecord) accessServing(ctx context.Context, c *replConsole, driver acce
 	}
 	if !a.owner(p, role, info, false) {
 		return empty, errAccessPeer
+	}
+	if query.Startup != "" && (!r.bootBound(p) || !a.Startup.Grant.accepts(info.Started, time.Now()) || a.Startup.Evidence == nil || !info.Started.Started.Equal(a.Startup.Evidence.Started)) {
+		return empty, errBootChanged
 	}
 	return p, nil
 }
@@ -123,9 +137,15 @@ func (r rvRecord) accessCopy(ctx context.Context, driver accessProvider, client 
 	if err := choice.normalize(spec.Receiver.Address); err != nil {
 		return empty, err
 	}
-	info, err := accessReadPeer(ctx, client, accessQuery{Job: spec.ID, Revision: rvRevision(spec)})
+	// While clients are still connected, detect drift before interrupting
+	// them. The final approval repeats this after both adapters are closed.
+	review := a.Choice.Restore && !a.at(accessClosed)
+	info, err := accessReadPeer(ctx, client, accessQuery{Job: spec.ID, Revision: rvRevision(spec), Profile: review})
 	if err != nil {
 		return empty, err
+	}
+	if review && (info.Profile == nil || info.Profile.normalize() != nil || nativeHash(info.Profile) != nativeHash(a.Profile)) {
+		return empty, errBootChanged
 	}
 	p, err := a.inspect(ctx, driver, r.ID)
 	if err != nil {
@@ -189,11 +209,21 @@ func (s *rvStore) accessReview(ctx context.Context, c *replConsole, driver acces
 		}
 		r = rvRecord{ID: rvNewID(), State: rvStateAccess, Agent: agent, Job: job, Server: h.Computer, Name: spec.Name, CreatedAt: time.Now().UTC()}
 	}
-	info, err := accessReadPeer(ctx, client, accessQuery{Job: job, Revision: revision})
+	info, err := accessReadPeer(ctx, client, accessQuery{Job: job, Revision: revision, Profile: choice.Restore})
 	if err != nil {
+		if choice.Restore {
+			return r, empty, "", errBootNetwork
+		}
 		return r, empty, "", err
 	}
 	a := &clientAccess{Choice: choice, JobRevision: revision, Source: pin, State: accessRemoved, OriginalDisk: info.Boot, ReplacementDisk: info.Target}
+	if choice.Restore {
+		if info.Profile == nil || info.Profile.normalize() != nil || info.Profile.contains(choice.TestIP) {
+			return r, empty, "", errBootNetwork
+		}
+		profile := info.Profile.clone()
+		a.Profile = &profile
+	}
 	if role == accessReplacement {
 		a.OriginalDisk, a.ReplacementDisk = info.Target, info.Boot
 	}
@@ -226,6 +256,12 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 		r, p, token, err := s.accessReview(ctx, c, driver, agent, job, id, *input.Choice, q)
 		if err != nil {
 			return nil, err
+		}
+		if r.Access.Choice.Restore {
+			check, e := a.bootBridge()(ctx, bootRequest(p, "probe", nil, ""))
+			if e != nil || !check.OK {
+				return nil, errBootExchange
+			}
 		}
 		state := accessOriginal
 		if r.Return != nil {
@@ -261,9 +297,17 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 	var err error
 	var next string
 	switch action {
+	case "access-manual":
+		if err = a.bootManualCheck(ctx, s, c, &r, q); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "record": r.view()}, nil
 	case "access-block", "access-remove":
 		next = accessClosed
 		if action == "access-remove" {
+			if policy.bootBlocked() {
+				return nil, errors.New("wait for the current startup check to finish before removing isolation")
+			}
 			if r.Return != nil && r.State != rvStateCancelled && r.State != rvStateDone {
 				return nil, errors.New("finish the guided return or cancel before the reverse copy starts. Preserve isolation until then")
 			}

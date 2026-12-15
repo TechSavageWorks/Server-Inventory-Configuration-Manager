@@ -163,6 +163,16 @@ func (s *rvStore) rvSwitch(r *rvRecord, q rvConfirmation, seen replSeenJob, now 
 	if err != nil {
 		return err
 	}
+	if ac := r.Access; ac != nil && ac.Choice.Restore {
+		if ac.Startup == nil || ac.Startup.State != bootWaiting || ac.bootBlocked() || ac.Profile == nil {
+			return errBootChanged
+		}
+		g := ac.Startup.Grant
+		if !g.valid() || !g.Original || g.Operation != r.ID || g.Revision != b.Revision || g.Source != b.Source ||
+			g.Profile != nativeHash(ac.Profile) || g.From != ac.ReplacementDisk || g.To != ac.OriginalDisk || b.Point.Before(g.Issued) {
+			return errBootChanged
+		}
+	}
 	review := rvClone(*r)
 	review.Return.Reverse = b
 	if err = review.rvApprove(q, rvCopying, now); err != nil {
@@ -173,7 +183,13 @@ func (s *rvStore) rvSwitch(r *rvRecord, q rvConfirmation, seen replSeenJob, now 
 	if err = s.Put(*r); err != nil {
 		return err
 	}
-	if err = restart(); err != nil {
+	err = restart()
+	if r.Access != nil && r.Access.Choice.Restore {
+		// The receiver can exit before its reply arrives. Both paths wait
+		// for independent boot evidence and never send another request.
+		return nil
+	}
+	if err != nil {
 		return errors.New("the start of the original is unconfirmed. Keep client access blocked, inspect both servers and reconcile ownership. No restart will be repeated")
 	}
 	f.advance(rvClient, "unconfirmed", "", now)

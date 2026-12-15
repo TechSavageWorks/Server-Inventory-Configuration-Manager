@@ -59,7 +59,16 @@ func (a *application) rvReviewedCutover(ctx context.Context, client replAgentAPI
 			return err
 		}
 	}
-	return c.returnCutover(ctx, v.Spec.ID, rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt})
+	approval := rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt}
+	if err = a.stageBoot(ctx, client, &r, v, accessReplacement, &approval); err != nil {
+		return err
+	}
+	if approval.Startup != nil {
+		if err = a.rvStoreGet().Put(r); err != nil {
+			return err
+		}
+	}
+	return c.returnCutover(ctx, v.Spec.ID, approval)
 }
 
 func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replConsole, r *rvRecord, action string, q rvConfirmation) error {
@@ -109,6 +118,9 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 		return store.rvRecordDecision(r, action, q, time.Now().UTC())
 	case "resolve", "reconcile", "client":
 		if r.Access != nil && action != "resolve" {
+			if r.Access.Choice.Restore && !r.Access.startupOK(accessOriginal) {
+				return errBootPending
+			}
 			state := accessTestOriginal
 			if action == "reconcile" {
 				state = accessClosed

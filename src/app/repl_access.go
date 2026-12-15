@@ -34,6 +34,7 @@ type accessChoice struct {
 	TCP         string `json:"tcp"`
 	UDP         string `json:"udp"`
 	TestIP      string `json:"testIP"`
+	Restore     bool   `json:"restore,omitempty"`
 }
 
 type accessNode struct {
@@ -86,6 +87,8 @@ type clientAccess struct {
 	Dispatched      time.Time     `json:"dispatched,omitempty"`
 	Version         int           `json:"version"`
 	Events          []accessEvent `json:"events"`
+	Profile         *bootNetwork  `json:"profile,omitempty"`
+	Startup         *bootAttempt  `json:"startup,omitempty"`
 }
 
 func (p accessPair) pin() string {

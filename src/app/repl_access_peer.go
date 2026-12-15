@@ -54,15 +54,19 @@ func accessLocalMAC(ctx context.Context) string {
 }
 
 type accessPeer struct {
-	Adapter  string `json:"adapter"`
-	Boot     string `json:"boot"`
-	Receiver string `json:"receiver,omitempty"`
-	Target   string `json:"target,omitempty"`
+	Adapter  string        `json:"adapter"`
+	Boot     string        `json:"boot"`
+	Receiver string        `json:"receiver,omitempty"`
+	Target   string        `json:"target,omitempty"`
+	Profile  *bootNetwork  `json:"profile,omitempty"`
+	Started  *bootEvidence `json:"started,omitempty"`
 }
 
 type accessQuery struct {
 	Job      string `json:"job"`
 	Revision string `json:"revision"`
+	Profile  bool   `json:"profile,omitempty"`
+	Startup  string `json:"startup,omitempty"`
 }
 
 type accessReceiver struct {
@@ -85,7 +89,21 @@ func (a *replAgent) accessPeer(ctx context.Context, query accessQuery, local str
 		return accessPeer{}, errAccessPeer
 	}
 	info := accessPeer{Adapter: local, Boot: a.bootDevice}
+	if query.Startup != "" {
+		if query.Job != "" || query.Revision != "" || query.Profile {
+			return accessPeer{}, errAccessPeer
+		}
+		evidence, err := a.bootProof(ctx, query.Startup, local)
+		if err != nil {
+			return accessPeer{}, err
+		}
+		info.Started = evidence
+		return info, nil
+	}
 	if query.Job == "" && query.Revision == "" {
+		if query.Profile {
+			return accessPeer{}, errBootNetwork
+		}
 		return info, nil
 	}
 	a.mu.Lock()
@@ -112,6 +130,13 @@ func (a *replAgent) accessPeer(ctx context.Context, query accessQuery, local str
 	}
 	info.Receiver = r.Adapter
 	info.Target = spec.Disks[0].TargetDevice
+	if query.Profile {
+		profile, err := a.bootCapture(ctx, local)
+		if err != nil {
+			return accessPeer{}, err
+		}
+		info.Profile = &profile
+	}
 	return info, nil
 }
 

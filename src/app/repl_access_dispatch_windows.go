@@ -77,12 +77,16 @@ func (a *application) accessForward(ctx context.Context, c *replConsole, client 
 		return err
 	}
 	now := time.Now().UTC()
+	approval := rvCutoverApproval{Forward: true, Operation: r.ID, Revision: policy.JobRevision, Frozen: now}
+	if err = a.stageBoot(ctx, client, &r, v, accessOriginal, &approval); err != nil {
+		return err
+	}
 	policy.Dispatched = now
 	policy.record("forward-request", "")
 	if err = s.Put(r); err != nil {
 		return errors.New("the cutover request could not be saved. Both machines were blocked. Check Client isolation")
 	}
-	if err = dispatch.returnCutover(ctx, v.Spec.ID, rvCutoverApproval{Forward: true, Operation: r.ID, Revision: policy.JobRevision, Frozen: now}); err != nil {
+	if err = dispatch.returnCutover(ctx, v.Spec.ID, approval); err != nil {
 		return errors.New("cutover was not confirmed. Both machines were blocked. Check the source job and both adapters before proceeding")
 	}
 	return nil
