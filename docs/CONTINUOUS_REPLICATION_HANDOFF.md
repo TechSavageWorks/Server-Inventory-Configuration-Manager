@@ -6,11 +6,17 @@
 
 ### Application checks
 
-[9786b531](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9786b531bbf60ace99c2cf9d7523dcc6aeb3d3e4) adds [two standalone tests](../tests/continuousrepl). Run `go test -count=1 -v ./tests/continuousrepl` and `go test -race -count=1 -cpu=1,4 ./tests/continuousrepl`. They use Python 3 with standard `sqlite3` and skip if the interpreter is missing. Check for both named passes. The engine has no Python dependency.
+[9786b531](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9786b531bbf60ace99c2cf9d7523dcc6aeb3d3e4) adds [two standalone tests](../tests/continuousrepl). Run `go test -count=1 -v ./tests/continuousrepl` and `go test -race -count=1 -cpu=1,4 ./tests/continuousrepl`. They use Python 3 with standard `sqlite3` and skip if the interpreter is missing. Check for all three test passes after the journal-loss follow-up. The engine has no Python dependency.
 
-- **Catalog.** A reader stayed at transaction 8. Two writers on separate copies differed only in transaction 14 and each exited during 25. All eight combinations of the two write-ahead logs, event streams and seals passed SQLite integrity through 24. Comparing events and seals refused the six mixed sets. The original writer's independent ordered record also refused the coherent alternate history. SQLite recovered the expected transaction at each of 16 commit boundaries and the preceding transaction when one byte short. Ten uncommitted frames did not advance the result. A copy continued to 32 and rejected a duplicate.
+- **Catalog.** A reader stayed at transaction 8. Two writers on separate copies differed only in transaction 14 and each exited during 25. All eight combinations of the two write-ahead logs, event streams and seals passed SQLite integrity through 24. Comparing events and seals refused the six mixed sets. The original writer's independently retained record also ruled out the coherent alternate history. SQLite recovered the expected transaction at each of 16 commit boundaries and the preceding transaction when one byte short. Ten uncommitted frames did not advance the result. A copy continued to 32 and rejected a duplicate.
 - **Attached ledgers.** A writer stopped during transfer 5 with changes on both databases and two hot rollback journals. The sender lost the last reply for each journal. Reopening all four pairs at Pause generations 1, 3 and 5 blocked inspection until both replies were confirmed. Each retry repeated the same proof for two records and 4,624 payload bytes without growing the target. Opening the databases in either order recovered the byte digests from commit 4. Private copies then committed 5 exactly once and verified both ledgers after reopening.
 - The tests passed with race detection on Linux amd64 using SQLite 3.53.1 and 3.46.1. A separate Cloud run wrote with each version and recovered with the other in both directions.
+
+[eaaa2848](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/eaaa28489470332499ea70ee8e624e2ffd5391f4) adds [a third test](../tests/continuousrepl/ledgers_test.go) for loss **before** capture. Each journal is intact, missing or has a damaged signature. All nine pairs have zero outstanding records. The original writer record rejects the eight incomplete combinations before inspection. When the test derives new records from the available files, SQLite integrity succeeds for all nine but only the intact pair recovers both expected database digests. Require all nine subtests of `TestPacedSQLiteIncompleteRollback` to pass.
+
+A wider Cloud check outside Git tested ten variants of each replayed journal. It included omission, partial writes, changed bytes and exchanged journals. SQLite 3.53.1 and 3.46.1 each reported clean integrity in all 100 combinations in both opening orders. Only nine recovered the exact committed contents. In a separate comparison the trusted writer record blocked all 255 mismatched combinations of four source and target journal handles at unchanged cursors.
+
+A private Linux race run sent all three fixtures through the paired loopback handler at 192 KiB/s per drain. The 82 group requests included two connection drops after journal apply. After reopen, the exact retries returned the same receipts without growing either history. The catalog, both ledger opening orders and the nine journal combinations passed their respective checks. This combined test used generated SQLite files and a temporary loopback server.
 
 ### Long target histories
 
@@ -28,6 +34,26 @@ Cloud race trials outside Git used ordinary temporary files and the test-only lo
 
 Three more four-file histories ended with identical stream identities, cursors, Pause generations and file contents. Only an earlier transaction differed. Of 19,683 source, target and writer combinations, the three exact matches passed. All 19,680 mismatches stopped before inspection. As a control, choosing verification records from the selected copies themselves admitted all 81 combinations, including 78 mixed histories.
 
+Additional Go 1.20.14 race measurements in Cloud, outside Git, gave the following results.
+
+- After the read change the 512-interruption test repeated the same totals and Pause generation. Mean time to close and reopen both ends over 513 samples fell from 94.56 to 53.58 ms. Twelve different frame distributions up to 4 MiB used 784 reads instead of 3,022. Both versions rejected all 252 injected faults and stopped exactly at 36 requested prefixes.
+- The 192-round concurrent rerun repeated the same 576 proofs, with 18,277 complete backlog observations and 1,006 busy results. Elapsed time was 544 seconds versus 523 previously. The reopen measurement gives no general throughput guarantee. The 48-round authenticated loopback rerun matched the prior payload and request totals.
+- With 12 identifiers including JSON escapes and Unicode, every width from 1 through 64 filled the delivery ring. The in-memory test handler accepted 864 requests including 96 exact retries. The largest used 193,885 bytes. All 24,960 records reached the expected images. Oversized input stopped before 768 reads. At the last representable cursor, all 24 single and batch attempts to advance again were refused before reading.
+
+### Continuing writes during catch-up
+
+The private Linux race fixture held a reply for two seconds across Pause and reopened both ends with eight records awaiting confirmation and 64 more captured. Each record carried 4,096 data bytes and a four-byte offset. Seven runs per row used a logical limit of 64 KiB/s. The two active writers each offered 64 additional records in batches of four and waited when the ring filled. Every run confirmed the full history and reopened with the exact expected image.
+
+| Offered records/s | Left after confirming the first 72 | Intake retries after Resume | Median time from Resume to empty |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 4.65 s |
+| 8 | 36 | 0–1 | 8.77 s |
+| 32 | 64 | 132–140 | 8.74 s |
+
+These rates describe the requested pace. Waiting for space reduces the actual intake rate. Both active workloads ended after a fixed count. The fastest producer left the entire additional workload queued at the first pass. The greatest observed age of an outstanding record at send was 6.73 seconds, including the outage. These figures cannot establish an application recovery point.
+
+With the writer stopped, 295,200 payload bytes required 328,000 attempted bytes. After seeding and excluding open and final inspection, the journal interfaces reported 2,906,456 source bytes read, 726,784 written and 47 sync calls. The target read 412,800 bytes, wrote 379,712 and made 29 sync calls. These counts include verification reads and checkpoint traffic. No physical storage was measured.
+
 ### Integration decision
 
 | Area | Evidence and remaining work |
@@ -41,9 +67,13 @@ Three more four-file histories ended with identical stream identities, cursors, 
 
 At 0d502260, Linux amd64 Go 1.20.14 passed all 123 tests and 386 subtests in `./internal/continuousrepl` both with `-count=1 -cpu=1 -shuffle=90966` and with `-race -count=1 -cpu=4 -shuffle=91166` and a coverage profile (90.9% of statements). The separate application race selection `-cpu=4 -shuffle=61176 -run '^(TestContinuousReplication.*|Test.*Pause.*)$' ./src/app` passed 18 tests and nine subtests. No build tags or skips. Formatting, Linux and Windows amd64 vet of all three packages, repository layout and baseline checks passed.
 
+At eaaa2848, `go test -count=1 -cpu=1 -shuffle=613 ./tests/continuousrepl` passed three tests and nine subtests. The race runs used `-count=1 -cpu=1,4 -shuffle=716`. Each of the four writer and reader combinations on SQLite 3.53.1 and 3.46.1 passed six invocations and 18 subtests without skips. The cross-version runs used private Go test overlays. Linux and Windows amd64 vet, formatting, layout and baseline checks passed again.
+
 All 25 [CI jobs on 397eb508](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49575532401) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49575532268) passed. [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49575532401/job/152652561063) passed 124 untagged engine tests and 386 subtests without skips. The four Go shards passed 1,749 top-level application tests including 17 Pause tests. Nine others skipped.
 
-Follow [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7739775337) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for head-specific CI. Next in Cloud, repeat the longer outages after the read change and measure how journal damage affects the application checks. Keep [checkpoint 61](#volume-capture-lab) partial after stage 16. Preserve the rejected run, the separate inspection timeout and both shutdown records. Final receipt stage 17 requires explicit owner resumption on the original disposable guests. No driver or tagged volume tests in Cloud. No merge, promotion or release. Windows ships first.
+All 25 [CI jobs on aaa4e259](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49581970142) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49581970036) passed. [Windows source on aaa4e259](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49581970142/job/152675714278) passed all 125 ordinary engine tests and 386 subtests. The four Go shards passed 1,749 application tests, including 17 Pause tests. Nine others skipped. The [Linux job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49581970142/job/152675561677) passed the engine, application and separate SQLite package.
+
+Follow [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7739775337) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for head-specific CI. Before integrating a provider, define acceptable producer delay, backlog age and time to confirmed recovery for each workload. Preserve the pre-crash application evidence independently of the captured files. Keep [checkpoint 61](#volume-capture-lab) partial after stage 16. Preserve the rejected run, the separate inspection timeout and both shutdown records. Final receipt stage 17 requires explicit owner resumption on the original disposable guests. No driver or tagged volume tests in Cloud. No merge, promotion or release. Windows ships first.
 
 ## Transport admission and repeated outages
 
