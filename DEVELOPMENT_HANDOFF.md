@@ -13,6 +13,12 @@
 - Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
 - The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
 
+## Continuous recovery under interruption for #909 (development only)
+
+[55fbfa23](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/55fbfa230e6b2df0a96201672701b787b71cea61) checks a writer pin against a separately stored commitment. Both the primary record and the complete matching history were rolled back in the test. Only the additional witness detected it. Reserve before permitting writes and publish the next complete writer record while frozen. A pending reservation rules out either copy, even after restart. A private Cloud file cannot qualify independent storage or authenticate a writer.
+
+[Protocol and test scope](docs/CONTINUOUS_REPLICATION_HANDOFF.md#writer-witness-input-retention-and-recovery-planning) · [issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7782315618) · [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911). Keep the engine inactive and existing methods and Pause unchanged. Checkpoint 61 remains partial after stage 16. Preserve the rejected run, inspection timeout and both shutdown records. No local testing without explicit owner resumption. No merge, promotion or release. Windows ships first.
+
 ## Independent recovery checks for #909 (development only)
 
 [ca840938](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ca8409382f690064254a95338ec724c4ae550058) checks a frozen group against an independent current writer record before and after inspection. All three reopened histories agreed with their own records. The older copy and a fork with the same final balances both failed the independent check. The separate test file models an authority. A production authority must survive rollback of all the candidate files.

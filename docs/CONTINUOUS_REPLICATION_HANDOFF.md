@@ -1,5 +1,26 @@
 # Continuous replication development handoff
 
+## Writer witness, input retention and recovery planning
+
+**Isolated development only.** [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7782315618) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) track the current head and CI. The application, existing replication paths and Pause stay unchanged. No production capture or activation. All storage in these tests uses ordinary files in private temporary directories.
+
+### Corroborating a writer record
+
+[55fbfa23](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/55fbfa230e6b2df0a96201672701b787b71cea61) adds [WriterWitness](../internal/continuousrepl/witness.go) to [the original writer pin check](#current-writer-record). The earlier experiment restored an old recovery set together with its pin. That pair was internally consistent. Hold an additional commitment in a separate failure domain so rolling back the pair cannot make it current.
+
+1. Start from the trusted frozen writer and bootstrap one witness in an empty private directory for this ordered group and epoch. Use the writer's own complete trace and file digests. Never initialize from the proposed recovery set or reinitialize after an open error.
+2. Persist a unique nonzero 16-byte operation ID independently. Call `Reserve` against the previous frozen group before allowing any writer to resume. Only an acknowledged reservation permits release. During an uncertain update stop the writer, retain the ID and trace, and resolve the original reservation. Never let a delayed response start a second writer.
+3. Freeze the same writer again. Independently derive and durably publish its new primary pin. Call `Commit` with the previous group, the new group and the original ID. The membership, order, seeds and epoch must match. The Pause generation must advance to a later paused state. No cursor may regress or silently change the image or chain at a fixed position. A higher cursor still needs the writer's verified trace to establish ancestry.
+4. While frozen, supply `InspectCurrent` with a callback that calls `witness.ReadPin(primary)` on every read. Neither the old nor the new primary is usable while the witness is pending. Fail closed on missing evidence or disagreement. Recover an uncertain sync by reopening and rechecking the complete state. An unknown reservation or lost trace requires independent reconciliation.
+
+The 64-byte test record holds a commitment and its checksum. It covers either the committed primary pin or the pending operation and previous pin. The private file exercises exclusive access, ordered sync, readback and restart. If the witness itself can roll back with the other copies, the protection is lost. Production requires authenticated writers and a durable authority that cannot revert. A process exit test does not establish power-loss durability.
+
+[Witness tests](../internal/continuousrepl/witness_test.go) let one of 16 writers reserve, reject stale publication, restore an older primary with matching journals, interrupt both transitions at write and sync, exit after each sync and start another update inside application validation. Only the current group passed. Go 1.20.14 on Linux passed seven writer tests and 15 subtests normally. The writer and frozen group selection passed 15 tests and 41 subtests per CPU setting with `-race -count=1 -cpu=1,4 -shuffle=161903`. The expanded transition cases passed on both settings with seed 161904. Linux and Windows amd64 vet of the untagged engine and the layout check passed.
+
+### Continuing the work
+
+Next exercise separately retained input across full queues, compare capacity estimates with measured demand, and combine these checks with SQLite recovery through interruptions. Keep [checkpoint 61](#volume-capture-lab) paused after stage 16 of the fourth Server 2016 to 2025 history. Preserve the rejected run, the separate inspection timeout and both shutdown records. The final receipt at stage 17 requires explicit local resumption by the owner on the two original disposable guests. No PC, VM, driver, tagged volume tests or raw storage in Cloud. Cloud evidence supplies no guest qualification. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+
 ## Independent writer verification and cooperative intake
 
 **Keep the engine inactive.** These checks use synthetic files and one cooperative writer. No service, existing replication method, Pause command, storage format or release input changed. The application dependency list on both Linux and Windows amd64 excludes the engine except in tests.
