@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.1" lang="en">
+<html data-demo-version="3.6.2" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -7272,7 +7272,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.6.1. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.2. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -9748,7 +9748,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.6.1</strong> · Collector <strong>v3.6.1</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.6.2</strong> · Collector <strong>v3.6.2</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -10735,8 +10735,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.1 · Collector v3.6.1</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.1.</div></div>
+    <div class="about-versions">Interface v3.6.2 · Collector v3.6.2</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.2.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -25884,11 +25884,12 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       if(!agents.length){box.appendChild(el('div','vm-empty','Nothing matches. Show all to see every server.'));rpPaneRender();return;}
     }
     if(!agents.length){box.appendChild(el('div','vm-empty','No servers yet. New job installs the agent on the server you are moving.'));rpPaneRender();return;}
-    var agentState=function(a){var live=a.live||{},flow=!live.reachable&&rpRecvFlow(a);if(live.reachable){return {cls:'good',text:'Agent OK',flow:false};}if(flow){return {cls:'good',text:'Sending data',flow:true};}if(/agent key/i.test(live.error||'')){return {cls:'warning',text:'Needs pairing',pair:true,flow:false};}return {cls:'warning',text:'Not answering',flow:false};};
+    var agentState=function(a){var live=a.live||{},flow=!live.reachable&&rpRecvFlow(a);if(live.reachable){return {cls:'good',text:'Agent OK',flow:false};}if(flow){return {cls:'good',text:'Sending data',flow:true};}if(/agent key/i.test(live.error||'')){return {cls:'warning',text:'Needs pairing',pair:true,flow:false};}if(rpAgentStopped(a)){return {cls:'warning',text:'Agent stopped',start:true,flow:false};}return {cls:'warning',text:'Not answering',flow:false};};
     var agentBadge=function(a,c){var live=a.live||{},st=agentState(a),chip=el('span','rp-chip rp-agent-badge '+st.cls,st.text);if(!live.reachable&&live.error){chip.title=(st.flow?'Its data arrives at this receiver, but its status did not answer this console: ':'')+live.error;}chip.setAttribute('data-rp-flow',st.flow?'1':'0');c.appendChild(chip);
       var up=(rpState&&rpState.agentUpdates)||{},upRun=!!(rpState&&rpState.pushing)&&up.running===a.id,upWait=!!((up.waiting||{})[a.id]);
       if(st.pair){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}if(!upRun){var pb=rpRepairButton(a);pb.classList.add('dp-fix');c.appendChild(pb);}}
-      if(upRun){var uc=el('span','rp-chip info',live.reachable?'Updating agent\u2026':'Pairing agent\u2026');uc.setAttribute('data-rp-updating',a.id);uc.title='Installing or pairing the agent on '+(a.name||a.address)+'. Each server takes about a minute.';c.appendChild(uc);}
+      if(st.start&&!upRun){var sb=rpStartButton(a);sb.classList.add('dp-fix');c.appendChild(sb);}
+      if(upRun){var uc=el('span','rp-chip info',live.reachable?'Updating agent\u2026':(st.start?'Starting agent\u2026':'Pairing agent\u2026'));uc.setAttribute('data-rp-updating',a.id);uc.title='Installing or pairing the agent on '+(a.name||a.address)+'. Each server takes about a minute.';c.appendChild(uc);}
       else if(upWait){var wc=el('span','rp-chip info','Update queued');wc.setAttribute('data-rp-waiting',a.id);wc.title='Waits until the current copy round finishes, then updates by itself.';c.appendChild(wc);}
       else if(rpNeedsUpdate(a)){var oc=el('span','rp-chip warning','Out of date');oc.title='Agent '+live.version+'; this console is '+((latestState&&latestState.appVersion)||'')+'.';c.appendChild(oc);var ub=rpUpdateButton(a);ub.classList.add('dp-fix');c.appendChild(ub);}};
     var table=el('table','vm-table rp-jobs dp-table'),thead=el('thead'),hr=el('tr'),tbody=el('tbody');tbody.id='rpRows';
@@ -26094,6 +26095,11 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   function rpUpdateButton(a){var b=rpRepairButton(a);b.textContent='Update agent';b.setAttribute('data-rp-update','1');var direct=rpCanDirectUpdate(a);if(direct){b.setAttribute('data-rp-direct','1');}b.title='Installs this console\'s version ('+((latestState&&latestState.appVersion)||'')+') on '+(String(a.address||'').replace(/:\d+$/,''))+(direct?' over its paired connection (no Windows password needed)':'')+'. Its port, key and jobs are kept, and replication carries on after.';return b;}
   function rpNeedsUpdate(a){var live=a.live||{};return !!live.reachable&&rpOlder(live.version)&&!/linux/i.test(String(live.platform||'')+' '+String(a.os||''));}
   function rpRepairButton(a){var live=a.live||{},found=rpFoundFor(a),addr=String(a.address||''),pb=rpButton('Pair again','data-rp-repair',a.id,true);pb.setAttribute('data-host',addr.replace(/:\d+$/,''));pb.setAttribute('data-port',(addr.match(/:(\d+)$/)||[])[1]||'');pb.setAttribute('data-os',(found&&found.os)||(live.platform?(/linux/i.test(live.platform)?'linux':'windows'):(/linux/i.test(String(a.os||''))?'linux':'windows')));return pb;}
+  // A Windows agent whose port refuses connections: its service stopped
+  // (rule 288). Start agent starts it remotely without reinstalling it; the
+  // console also does that by itself after a few minutes.
+  function rpAgentStopped(a){var live=(a&&a.live)||{};if(live.reachable){return false;}if(/linux/i.test(String(live.platform||'')+' '+String(a.os||''))){return false;}return /actively refused|connection refused/i.test(String(live.error||''));}
+  function rpStartButton(a){var pb=rpRepairButton(a);pb.textContent='Start agent';pb.setAttribute('data-rp-start','');pb.title='Starts the agent service on '+(a.name||a.address)+' remotely. Nothing is installed and its jobs carry on where they stopped.';return pb;}
   function rpFoundFor(a){var h=String(a.address||'').replace(/:\d+$/,'').toLowerCase(),t=String(a.thumbprint||'').toLowerCase();return rpFound.filter(function(f){var fh=String(f.host||'').toLowerCase();return (t&&String(f.thumbprint||'').toLowerCase()===t)||(h&&(fh===h||fh.split('.')[0]===h.split('.')[0]));})[0]||null;}
   // Pair again re-keys an agent this console added (rule 202): the ordinary
   // install pairs a current agent without installing it, with the account
@@ -26103,7 +26109,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   document.addEventListener('click',function(e){
     var b=e.target&&e.target.closest?e.target.closest('[data-rp-repair]'):null;if(!b||b.disabled){return;}
     var host=b.getAttribute('data-host'),port=b.getAttribute('data-port'),os=b.getAttribute('data-os')==='linux'?'linux':'windows';if(!host){return;}
-    var mode=b.hasAttribute('data-rp-update')?'update':'pair',agentId=b.getAttribute('data-rp-repair')||'';
+    var mode=b.hasAttribute('data-rp-update')?'update':(b.hasAttribute('data-rp-start')?'start':'pair'),agentId=b.getAttribute('data-rp-repair')||'';
     if(os!=='linux'){
       if(mode==='update'&&(b.hasAttribute('data-rp-direct')||rpDirectUpdateFor(agentId,host))){
         rpPairPushDirect(host,port,agentId);return;
@@ -26191,7 +26197,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     mode=mode||'pair';
     var fromDrive=!!rpMatchAccount(rpState&&rpState.heldAccount,host);
     var why=fromDrive?'the account its drive copies use':'the remembered account';
-    var startMsg=(mode==='update'?'Updating the agent on ':'Pairing ')+host+' with '+user+', '+why+'\u2026';
+    var startMsg=(mode==='update'?'Updating the agent on ':(mode==='start'?'Starting the agent on ':'Pairing '))+host+' with '+user+', '+why+'\u2026';
     vmSetStatus('rpPushStatus',startMsg,false);
     rpPost('/api/repl/push',rpPairBody(host,port,'','',false,true),'rpPushStatus',function(err,data){
       if(err){
@@ -26205,9 +26211,10 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     mode=mode||'pair';
     rpPairFor={host:host,port:port,mode:mode,agentId:agentId||''};
     var d=byId('rpPairDialog'),isUpdate=mode==='update';
-    byId('rpPairTitle').textContent=(isUpdate?'Update agent on ':'Pair again with ')+host;
-    byId('rpPairHelp').textContent=isUpdate?'Installs this console\'s version on '+host+'. Its port, key and jobs are kept; if a copy round is running, the update waits until it finishes.':'The agent is paired with this computer again. It keeps running and is not installed again, so a copy round carries on.';
-    byId('rpPairGo').textContent=isUpdate?'Update agent':'Pair again';
+    var isStart=mode==='start';
+    byId('rpPairTitle').textContent=(isUpdate?'Update agent on ':(isStart?'Start the agent on ':'Pair again with '))+host;
+    byId('rpPairHelp').textContent=isUpdate?'Installs this console\'s version on '+host+'. Its port, key and jobs are kept; if a copy round is running, the update waits until it finishes.':(isStart?'The agent service on '+host+' is not running. It is started there through PowerShell remoting; nothing is installed and its jobs carry on where they stopped.':'The agent is paired with this computer again. It keeps running and is not installed again, so a copy round carries on.');
+    byId('rpPairGo').textContent=isUpdate?'Update agent':(isStart?'Start agent':'Pair again');
     byId('rpPairUser').value=user||'';byId('rpPairPass').value='';
     vmSetStatus('rpPairStatus',user?'Type the password for '+user+'.':'Type a domain administrator of '+host+'. This computer\'s own account cannot reach it.',false);
     actShow(d,true,function(){byId('rpPairPass').value='';rpPairFor=null;});
@@ -30910,7 +30917,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   function isoClose(){
     var v=isoView;if(!v){return;}clearTimeout(v.timer);
     isoView=null;actShow(byId('isoDialog'),false);
-    if(v.changed){rpRefresh();if(v.guide&&rv.open&&v.session===rv.session){rv.guide=null;rvLoad();}}
+    if(v.changed||v.guide&&v.record&&v.record.access.choice.applications){rpRefresh();if(v.guide&&rv.open&&v.session===rv.session){rv.guide=null;rvLoad();}}
   }
   function isoOpen(ref,guide){
     var v=isoView={ref:ref,guide:guide,session:rv.session,fields:{restore:true},name:guide&&guide.name};
@@ -30955,12 +30962,19 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     var grid=rcAdd(box,'div','rc-grid');
     [['original','Original VM name'],['replacement','Replacement VM name'],['tcp','TCP ports'],['udp','UDP ports'],['testIP','Test client IPv4 address']].forEach(function(item){rcField(grid,f,item[0],item[1]);});
     rcAdd(box,'p','migrate-help','List every incoming application port, separated by commas. Leave an unused protocol blank. Other ports stay unchanged. Use one dedicated client with a fixed, unshared address.');
+    rcField(box,f,'applications','Run disposable share and SQL Server checks in the local Target Service after test admission',true);
+    rcAdd(box,'p','migrate-help','Lab only. Use this Hyper-V host as the dedicated test client, automatic startup, TCP 445 and 1433, and the SIMMRecovery fixtures.');
     rcField(box,f,'restore','Confirm Windows startup and restore fixed network addresses automatically',true);
     rcAdd(box,'p','migrate-help','Keep Hyper-V Data Exchange enabled. For DHCP or custom routes, clear this option and handle the network settings manually.');
+    rcField(box,f,'background','Continue final copy and startup checks in the local Target Service when this console closes',true);
+    rcAdd(box,'p','migrate-help','Requires automatic startup and the same paired agent in the service. Approve each restart and each change to client access separately.');
     var bar=rcAdd(box,'div','migrate-row');
     rcButton(bar,'Review isolation','preview',function(){
       var g=v.guide;
       v.plan={agent:v.ref.agent,job:g?g.reverseJob:v.ref.id,id:g?g.id:'',revision:g?g.guided.version:0,access:{original:f.original||'',replacement:f.replacement||'',tcp:f.tcp||'',udp:f.udp||'',testIP:f.testIP||'',restore:!!f.restore}};
+      if(f.applications){v.plan.access.applications=true;}
+      if(f.background){v.plan.access.background=true;}
+      if((f.background||f.applications)&&!f.restore){vmSetStatus('isoMessage','Enable automatic startup for Target Service checks.',true);return;}
       isoSend(v,Object.assign({action:'access-preview'},v.plan),function(p){v.preview=p;isoConfirm(v,'enable',p.serving==='original'?'Block the replacement':'Block the original');});
     },true);
   }
@@ -30970,6 +30984,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   function isoStartup(box,a){
     if(!a||!a.choice||!a.choice.restore){return;}
     var b=a.startup,n=a.profile||{};
+    if(a.choice.background){rcAdd(box,'p','migrate-help','The local Target Service checks the approved final copy and Windows startup while the console is closed. Reopen this job to review results and approve each next step.');}
     if(b){
       var who=b.grant&&b.grant.original?'Original':'Replacement';
       if(b.state==='confirmed'){
@@ -30981,7 +30996,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
         rcAdd(box,'p','migrate-help',b.message);
       }else{
         rcAdd(box,'h3','',who+' · '+(b.state==='attention'?'Startup needs attention':'Checking Windows startup…'));
-        rcAdd(box,'p','migrate-help',b.message||'Waiting for the verified final copy, the previous server to be off and the copied Windows system to start. Keep this console running.');
+        rcAdd(box,'p','migrate-help',b.message||'Waiting for the verified final copy, the previous server to be off and the copied Windows system to start.'+(a.choice.background?'':' Keep this console running.'));
       }
     }
     var details=rcAdd(box,'details','rc-detail');
@@ -30993,14 +31008,15 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   }
   function isoWatch(v,r){
     clearTimeout(v.timer);
-    if(v!==isoView||v.busy||v.editing||!isoWaiting(r.access)){return;}
+    var checks=r.access.choice.applications&&r.access.state.indexOf('test-')===0;
+    if(v!==isoView||v.busy||v.editing||(!isoWaiting(r.access)&&!checks)){return;}
     v.timer=setTimeout(function(){
       if(v!==isoView||v.busy||v.editing||v.record!==r){return;}
       request('GET','/api/repl/reverse',null,function(err,data){
         if(v!==isoView||v.busy||v.editing||v.record!==r){return;}
         var fresh=vmArr(data&&data.isolation).find(function(x){return x.id===r.id;});
         if(err||!fresh){vmSetStatus('isoMessage',err||'Reopen the current job.',true);return;}
-        if(JSON.stringify(r.access.startup)!==JSON.stringify(fresh.access.startup)||r.access.version!==fresh.access.version){
+        if(r.recoveryHold!==fresh.recoveryHold||JSON.stringify(r.access.startup)!==JSON.stringify(fresh.access.startup)||JSON.stringify(r.application)!==JSON.stringify(fresh.application)||r.access.version!==fresh.access.version){
           v.changed=true;isoStatus(v,fresh);
         }else{isoWatch(v,r);}
       });
@@ -31009,6 +31025,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   function isoFacts(box,a){
     var c=a.choice;
     box.appendChild(dpFacts([['Hyper-V host',a.host],['Switch',a.network],['Original',c.original],['Replacement',c.replacement],['TCP',c.tcp||'None'],['UDP',c.udp||'None'],['Test client',c.testIP]]));
+    if(c.applications){rcAdd(box,'p','migrate-help','Admitting the test client authorizes the local Target Service to check LanmanServer and MSSQLSERVER, check file permissions and write synthetic values to SIMMRecovery$ and the SIMMRecovery database. Review the saved result before opening access.');}
     isoStartup(box,a);
   }
   function isoStatus(v,r,check){
@@ -31018,20 +31035,27 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     if(check){rcAdd(box,'p','migrate-help','Original '+check.originalPower+' · Replacement '+check.replacementPower+' · '+fmtWhen(check.checked));}
     if(a.pending){rcProblem(box,'Check the adapters and block both again. No access will be opened automatically.');}
     isoFacts(box,a);
+    if(a.choice.applications&&a.state.indexOf('test-')===0){
+      var result=r.application;
+      rcAdd(box,'p','migrate-help',result?((result.at&&result.at.indexOf('0001')!==0?fmtWhen(result.at)+' · ':'')+result.message):'Ordinary clients remain blocked. Reload to check Target Service progress.');
+    }
     var bar=rcAdd(box,'div','migrate-row');
     function option(key,label,primary){rcButton(bar,label,key,function(){isoConfirm(v,key,label);},primary);}
     rcButton(bar,'Check both adapters','check',function(){
       isoSend(v,{action:'access-check',id:r.id,accessVersion:a.version},function(p){isoStatus(v,p.record,p);});
     });
+    if(a.choice.applications&&a.state.indexOf('test-')===0){rcButton(bar,'Reload application checks','results',function(){isoLoad(v);});}
     var needBoot=a.choice.restore&&(!a.startup||['confirmed','manual'].indexOf(a.startup.state)<0);
-    if(!a.pending&&a.state==='blocked'&&needBoot){
-      if(!g){rcAdd(box,'p','migrate-help','After the final copy is verified, shut down the original and start the replacement from its copied disk. The console checks startup without requesting another restart.');}
-      if(a.startup&&(!g||g.step==='starting')){option('manual','Record a manual startup check');}
+    if(r.recoveryHold){
+      rcProblem(box,r.recoveryHold);
+    }else if(!a.pending&&a.state==='blocked'&&needBoot){
+      if(!g){rcAdd(box,'p','migrate-help','After the final copy is verified, shut down the original and start the replacement from its copied disk. Startup checks never request another restart.');}
+      if(!a.choice.background&&!a.choice.applications&&a.startup&&(!g||g.step==='starting')){option('manual','Record a manual startup check');}
     }else if(!a.pending&&a.state==='blocked'&&(!g||g.step==='client')){
       rcAdd(box,'p','migrate-help',g?'Keep the replacement off. Test the original from the dedicated client, then verify the report in Protect in reverse.':a.choice.restore?'Keep the original off. Admit only the test client and check the application before opening access.':'After the verified final copy, shut down the original and start the replacement. Only the dedicated client may test it.');
       option('test','Allow test client',true);
     }else if(!a.pending&&(a.state==='test-replacement'||a.state==='test-original'&&g&&g.step==='protection')){
-      option('open',g?'Open original to clients':'Open replacement to clients',true);
+      if(!a.choice.applications||(r.application&&r.application.passed)){option('open',g?'Open original to clients':'Open replacement to clients',true);}
     }else if(!a.pending&&a.state==='original'&&!g){
       rcAdd(box,'p','migrate-help','Use Cut over now on this job. The console blocks both servers before requesting the final copy.');
     }else if(!a.pending&&a.state==='replacement'&&!g){
@@ -31052,7 +31076,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     var warning={enable:'The serving VM stays available. The console blocks the listed ports on the standby now and on both VMs at cutover. Use Cut over now for this job.',block:'This interrupts client access to both VMs, including the test client. Recovery may require shutting both down.',test:'Only the dedicated IPv4 client may reach the listed ports. The other server must be off.',open:'Ordinary clients will reach the verified server. The other server must stay off until it starts as a receiver.',remove:'This removes the rules created for this job. Both VMs must be off. Control access independently before starting either VM.'};
     warning.manual='Use only after checking the startup disk and repairing the network independently. The console checks the paired agent, both adapters and whether the previous VM is off. Client traffic stays blocked.';
     rcAdd(box,'p','migrate-help',warning[action]);isoFacts(box,a);
-    if(action==='open'&&!g){
+    if(action==='open'&&!g&&!a.choice.applications){
       rcAdd(box,'p','migrate-help','Use the test client to read a known value, then write a new value and read it back. Enter non-sensitive IDs only.');
       var grid=rcAdd(box,'div','rc-grid');
       [['expected','Expected ID'],['read','ID read'],['write','New ID written'],['readBack','New ID read back']].forEach(function(item){rcField(grid,f,item[0],item[1]);});
@@ -31320,7 +31344,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     }else if(step==='starting'){
       if(r.access&&r.access.choice&&r.access.choice.restore){
         isoStartup(box,r.access);
-        help('Keep the replacement off and client access blocked. A lost reply does not trigger a second restart. Open Client isolation if a manual check is needed.');
+        help('Keep the replacement off and client access blocked. A lost reply does not trigger a second restart.'+((r.access.choice.background||r.access.choice.applications)?' Review saved results in Client isolation.':' Open Client isolation if a manual check is needed.'));
         clearTimeout(rv.timer);
         if(isoWaiting(r.access)){var session=rv.session;rv.timer=setTimeout(function(){if(rv.open&&rv.session===session&&!rv.busy&&rv.record===r){rvLoad();}},5000);}
         return;
@@ -31331,9 +31355,24 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     }else if(step==='client'){
       if(r.access&&r.access.startup){isoStartup(box,r.access);}
       if(r.access&&(r.access.pending||r.access.state!=='test-original')){help('Use Client isolation to allow only the test client on the original. Keep the replacement off.');return;}
-      help('Verify the replacement is off and the original is serving from its own disks. Allow only the test client. Confirm the endpoint, read the last acknowledged ID, then write and read back a new ID. For files, read a known value. Use short non-sensitive IDs.');
-      var checks=rcAdd(box,'div','rc-grid');
-      [['expected','Expected ID'],['read','ID read from the original'],['write','New ID written'],['readBack','New ID read back']].forEach(function(pair){rcField(checks,fields,pair[0],pair[1]);});
+      if(r.recoveryHold){rcProblem(box,r.recoveryHold);return;}
+      var automated=r.access&&r.access.choice&&r.access.choice.applications;
+      var clientFields=[['expected','Expected ID'],['read','ID read from the original']];
+      if(automated){
+        if(!r.application||!r.application.passed){
+          help((r.application?r.application.message:'Waiting for application checks.')+' Review the result in Client isolation.');return;
+        }
+        help('The Target Service verified the share and database writes. Keep the replacement off. Confirm the endpoint and review the saved results.');
+        if(g.final&&g.final.lastCommit){help('Read the last acknowledged ID from the original and confirm it matches the report.');}
+        else{clientFields=[];}
+      }else{
+        help('Verify the replacement is off and the original is serving from its own disks. Allow only the test client. Confirm the endpoint, read the last acknowledged ID, then write and read back a new ID. For files, read a known value. Use short non-sensitive IDs.');
+        clientFields.push(['write','New ID written'],['readBack','New ID read back']);
+      }
+      if(clientFields.length){
+        var checks=rcAdd(box,'div','rc-grid');
+        clientFields.forEach(function(pair){rcField(checks,fields,pair[0],pair[1]);});
+      }
       reference();confirm(host,'The original alone accepts writes. The replacement is isolated.','I checked the network name, application services and client endpoint.');
       button('Verify the client report','client',true);
     }else if(step==='protection'){
