@@ -21,6 +21,7 @@ type tripDisk struct {
 	media     *vmReceiverIdentity
 	records   string
 	interrupt bool
+	extra     *tripDataDisk
 }
 
 func (d *tripDisk) WriteAt(p []byte, off int64) (int, error) {
@@ -41,11 +42,19 @@ func (d *tripDisk) listen(t *testing.T, overwrite bool) (replReceiverLink, func(
 	return d.listenAt(t, overwrite, "127.0.0.1:0")
 }
 
+func (d *tripDisk) offer(name string, overwrite bool) vmReceiverDisk {
+	return vmReceiverDisk{Name: name, Device: nativeHash(d.id), Identity: vmReadDiskIdentity(bytes.NewReader(d.data)), Size: d.Size(), SectorSize: d.SectorSize(), Overwrite: overwrite,
+		open: func() (vmBlockDevice, error) { d.closed = false; return d, nil }}
+}
+
 func (d *tripDisk) listenAt(t *testing.T, overwrite bool, address string) (replReceiverLink, func()) {
 	t.Helper()
-	disk := vmReceiverDisk{Name: "disk-0", Device: nativeHash(d.id), Identity: vmReadDiskIdentity(bytes.NewReader(d.data)), Size: d.Size(), SectorSize: d.SectorSize(), Overwrite: overwrite,
-		open: func() (vmBlockDevice, error) { d.closed = false; return d, nil }}
-	receiver, err := startVMReceiverWith(address, vmReceiverConfig{Disks: []vmReceiverDisk{disk}, Records: d.records, Identity: d.media}, nil)
+	var disks []vmReceiverDisk
+	if d.extra != nil {
+		disks = append(disks, d.extra.offer(d.extra.target, overwrite))
+	}
+	disks = append(disks, d.offer("disk-0", overwrite))
+	receiver, err := startVMReceiverWith(address, vmReceiverConfig{Disks: disks, Records: d.records, Identity: d.media}, nil)
 	returnOK(t, err)
 	closed := false
 	stop := func() {
@@ -63,7 +72,7 @@ func (d *tripDisk) listenAt(t *testing.T, overwrite bool, address string) (replR
 func (d *tripDisk) read(t *testing.T) rvInventory {
 	t.Helper()
 	var inv rvInventory
-	returnOK(t, json.Unmarshal(bytes.TrimRight(d.data[5<<20:6<<20], "\x00"), &inv))
+	returnOK(t, json.Unmarshal(bytes.TrimRight(d.workload(), "\x00"), &inv))
 	return inv
 }
 
@@ -145,7 +154,7 @@ func (d *tripDisk) commit(t *testing.T, inv rvInventory, ledger *[]recoveryWrite
 	inv.Writes = append(inv.Writes, w)
 	raw, err := json.Marshal(inv)
 	returnOK(t, err)
-	page := d.data[5<<20 : 6<<20]
+	page := d.workload()
 	copy(page, make([]byte, len(page)))
 	copy(page, raw)
 	// Change a separate chunk too, including on the final frozen pass.
@@ -163,6 +172,10 @@ func TestGuidedReturnFullServerRoundTrip(t *testing.T) {
 }
 
 func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTrial) {
+	runServerConfiguration(t, interrupted, trial, false)
+}
+
+func runServerConfiguration(t *testing.T, interrupted bool, trial *returnFailureTrial, multiple bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	clock := &replTestClock{now: time.Now().UTC().Truncate(time.Second)}
@@ -181,6 +194,9 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 	copy(a.data[512:], "EFI PART")
 	copy(a.data[512+56:], "example-disk-id1")
 	a.data[len(a.data)-1] = 0x5a
+	if multiple {
+		attachTripData(t, a, b)
+	}
 	ledger := []recoveryWrite{}
 	doc := rvObject{"file", "f1", "orders/draft", nativeHash("draft"), nativeHash("owner")}
 	old := rvObject{"file", "f2", "orders/expired", nativeHash("old"), doc.Access}
@@ -216,6 +232,9 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 			t.Fatal("attempted to start a second writer")
 		}
 		platform = &tripPlatform{&returnTestPlatform{&replFakePlatform{disks: map[string][]byte{number: d.data}, serials: map[string]string{number: d.id}, snapshot: clock.Now}}, d, dir}
+		if x := d.extra; x != nil {
+			platform.disks[x.number], platform.serials[x.number] = x.data, x.id
+		}
 		file := filepath.Join(dir, "jobs.json")
 		copied := bytes.TrimRight(d.data[6<<20:7<<20], "\x00")
 		_, stat := os.Stat(file)
@@ -366,6 +385,9 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 	start(a, "0", t.TempDir())
 	toB, stopB := b.listen(t, false)
 	forward := replJobSpec{Name: "Orders", Receiver: toB, Disks: []replDiskMap{{Source: "0", Target: "disk-0", Size: b.Size(), TargetDevice: nativeHash(b.id)}}, StopServices: []string{"Orders"}, Compress: true, IntervalMinutes: 15, FullReadAtCutover: true, ShutdownAfterCutover: true}
+	if multiple {
+		forward.Disks = append(forward.Disks, replDiskMap{Source: a.extra.number, Target: b.extra.target, Size: b.extra.Size(), TargetDevice: nativeHash(b.extra.id)})
+	}
 	saved, err := client.SaveJob(ctx, forward)
 	returnOK(t, err)
 	round(saved.Spec.ID)
@@ -374,7 +396,7 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 	common := a.read(t)
 	first := cut(saved.Spec.ID, nil)
 	stopB()
-	if !bytes.Equal(a.data, b.data) {
+	if !a.sameImages(b) {
 		t.Fatal("forward copy missed a write")
 	}
 	fallback := bytes.Clone(a.data)
@@ -416,6 +438,9 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 	r.Receiver, r.Thumbprint = toA.Address, toA.Thumbprint
 	reverse, err := r.rvGuidedSpec(saved.Spec, toA, offered)
 	returnOK(t, err)
+	if multiple {
+		checkTripMappings(t, a, b, saved.Spec, reverse, r.Disks)
+	}
 	review := func(record rvRecord, report string) rvConfirmation {
 		t.Helper()
 		e := rvEvidenceTemplate(record)
@@ -527,10 +552,16 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 		returnOK(t, client.Action(ctx, r.ReverseJob, "sync"))
 	}
 	round(r.ReverseJob)
-	if !bytes.Equal(a.data, b.data) || a.written <= 0 || a.written >= a.Size() {
+	if !a.sameImages(b) || a.written <= 0 || a.written >= a.Size() {
 		t.Fatal("reverse seed did not transfer just the differences")
 	}
-	seed := a.written
+	seed, size := a.written, a.Size()
+	if x := a.extra; x != nil {
+		if x.written <= 0 || x.written >= x.Size() {
+			t.Fatal("data disk did not transfer just the differences")
+		}
+		seed, size = seed+x.written, size+x.Size()
+	}
 	advance()
 	if trial == nil {
 		b.commit(t, b.read(t), &ledger, "order-004")
@@ -549,7 +580,7 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 	}
 	last := cut(r.ReverseJob, &approval)
 	stopA()
-	if !bytes.Equal(a.data, b.data) || bytes.Equal(fallback, a.data) {
+	if !a.sameImages(b) || bytes.Equal(fallback, a.data) {
 		t.Fatal("final return missed a write")
 	}
 	reopen()
@@ -590,6 +621,9 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 	}
 	advance()
 	restored := a.read(t)
+	if multiple && nativeHash(restored.Objects) != nativeHash(inv.Objects) {
+		t.Fatal("file or share permissions changed on return")
+	}
 	if returnJSON(restored.Writes) != returnJSON(ledger) {
 		t.Fatal("missing or reordered receipt")
 	}
@@ -624,8 +658,8 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 	returnOK(t, store.Put(r))
 	reopen()
 	stopB()
-	if r.State != rvStateDone || r.Return.Step != rvComplete || r.Return.Protected.Job != fresh.Spec.ID || !bytes.Equal(a.data, b.data) || returnJSON(b.read(t).Writes) != returnJSON(ledger) {
+	if r.State != rvStateDone || r.Return.Step != rvComplete || r.Return.Protected.Job != fresh.Spec.ID || !a.sameImages(b) || returnJSON(b.read(t).Writes) != returnJSON(ledger) {
 		t.Fatal("missing fresh protection")
 	}
-	t.Logf("%d ordered receipts, %d of %d bytes sent in reverse seed, %d restart, verified new forward round %d", len(ledger), seed, a.Size(), restarts, r.Return.Protected.Round)
+	t.Logf("%d ordered receipts, %d of %d bytes sent in reverse seed, %d restart, verified new forward round %d", len(ledger), seed, size, restarts, r.Return.Protected.Round)
 }
