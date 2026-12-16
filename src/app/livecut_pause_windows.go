@@ -192,6 +192,17 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, plan *vsPlan, p vsPai
 	} else {
 		why = "the cutover compares every item during the downtime"
 	}
+	if !whole && vsVerifyMode(o.verify) != vsVerifyDowntime {
+		// Rule 306: say in the timeline whether the comparison of every
+		// item made ahead is reused.
+		r := ahSweepReuse(p, "")
+		if !usable {
+			r.Reused, r.Why = false, strings.TrimSuffix(why, ".")+", so every item is compared"
+		} else if !r.Reused {
+			r.Reused, r.At = true, p.SecSweep.At
+		}
+		o.noteReuse(r)
+	}
 	var err error
 	if usable {
 		o.a.vsLog("Permissions on %s: checking every folder and the %d items changed or still different since every item was compared.", L+":", len(set))

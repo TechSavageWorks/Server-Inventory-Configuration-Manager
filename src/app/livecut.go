@@ -47,6 +47,10 @@ type lcStep struct {
 	Stages   []lcStageItem `json:"stages,omitempty"`
 	Stage    *lcStage      `json:"stage,omitempty"`
 	Warnings *lcWarnings   `json:"warnings,omitempty"`
+	// Reused lists the checks made ahead of the cutover that this step
+	// reused ("Checked at 11:42, still valid") or made again with why
+	// (rule 306).
+	Reused []ahReuse `json:"reused,omitempty"`
 }
 
 // lcView is the state of the job's cutover.
@@ -799,6 +803,10 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 				id := step.ID
 				g.SetStage(func(st lcStage) { r.setStage(id, st, now()) })
 				g.SetWarn(func(text string) { r.warn(id, text) })
+			}
+			if u, ok := ops.(lcReuser); ok {
+				id := step.ID
+				u.SetReuse(func(x ahReuse) { r.reuse(id, x) })
 			}
 		}
 		if !failover && (step.ID == "prepare" || step.ID == "restart" || step.ID == "dns") {

@@ -54,6 +54,9 @@ type bhFacts struct {
 	Disks          []bhDisk        `json:"disks,omitempty"`
 	Blocks         []string        `json:"blocks"`
 	Notes          []string        `json:"notes"`
+	// BootStorage and WinRE are read by CheckFiles (rule 306).
+	BootStorage []sfBootStorage `json:"bootStorage,omitempty"`
+	WinRE       *sfWinRE        `json:"winre,omitempty"`
 }
 
 // bhResult is the script's answer for any mode.

@@ -345,7 +345,7 @@ function Read-CopyDisks {
 }
 
 function Get-CheckFacts {
-    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; image = $ImagePath; imageBytes = [int64]0; virtualBytes = [int64]0; volume = ''; fileSystem = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; disks = @(); memoryBytes = [int64]0; runningFromVhd = $false; attached = $false; guestDrivers = $null; blocks = @(); notes = @() }
+    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; image = $ImagePath; imageBytes = [int64]0; virtualBytes = [int64]0; volume = ''; fileSystem = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; disks = @(); memoryBytes = [int64]0; runningFromVhd = $false; attached = $false; guestDrivers = $null; bootStorage = @(); winre = $null; blocks = @(); notes = @() }
     $blocks = New-Object System.Collections.ArrayList
     $notes = New-Object System.Collections.ArrayList
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
@@ -837,6 +837,70 @@ function Find-RecoveryImage([string]$Work) {
     return [pscustomobject]@{ Path = $wim; Cleanup = { & $cleanup $folder $diskNo $partNo }.GetNewClosure() }
 }
 
+# The boot disk controllers of this computer (rule 306): storage controllers
+# (SCSIAdapter, HDC) whose driver starts at boot, with the driver file, its
+# INF and whether the package ships with Windows. Read only.
+function Get-BootStorage {
+    $out = New-Object System.Collections.ArrayList
+    $classes = @('{4d36e97b-e325-11ce-bfc1-08002be10318}', '{4d36e96a-e325-11ce-bfc1-08002be10318}')
+    $seen = @{}
+    foreach ($d in @(Get-CimInstance -ClassName Win32_PnPEntity -ErrorAction SilentlyContinue)) {
+        $cls = ([string]$d.ClassGuid).ToLower()
+        if ($classes -notcontains $cls -or -not $d.Service -or [int]$d.ConfigManagerErrorCode -ne 0) { continue }
+        $svc = [string]$d.Service
+        $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $svc
+        $s = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+        if (-not $s -or [int]$s.Start -ne 0) { continue }
+        $file = $svc.ToLower() + '.sys'
+        if ($s.ImagePath) { $file = (Split-Path -Leaf ([string]$s.ImagePath)).ToLower() }
+        $inf = ''; $provider = ''
+        $enum = Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Enum\' + [string]$d.PNPDeviceID) -ErrorAction SilentlyContinue
+        if ($enum -and $enum.Driver) {
+            $cl = Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Control\Class\' + [string]$enum.Driver) -ErrorAction SilentlyContinue
+            if ($cl) { $inf = [string]$cl.InfPath; $provider = [string]$cl.ProviderName }
+        }
+        $inbox = -not ($inf -match '^(?i)oem\d+\.inf$')
+        if (-not $inf) { $inbox = $false }
+        $inStore = $false
+        if ($inf) { $inStore = Test-Path -LiteralPath (Join-Path $env:SystemRoot ('INF\' + $inf)) }
+        if ($seen[$svc]) { continue }
+        $seen[$svc] = $true
+        [void]$out.Add([ordered]@{ name = [string]$d.Name; service = $svc; file = $file; inf = $inf; provider = $provider; inbox = [bool]$inbox; inStore = [bool]$inStore })
+    }
+    return @($out)
+}
+
+# What a recovery image holds, listed without mounting it (DISM
+# /List-Image): its driver files and whether it ships its own winpeshl.ini
+# (rule 306). The listing is kept per image size and time, so a later check
+# reads it from the cache.
+function Get-WinreListing([string]$Wim) {
+    $tools = (Test-Path -LiteralPath "$env:SystemRoot\System32\takeown.exe") -and (Test-Path -LiteralPath "$env:SystemRoot\System32\icacls.exe")
+    $info = Get-Item -LiteralPath $Wim -ErrorAction SilentlyContinue
+    if (-not $info) { return [ordered]@{ path = $Wim; listed = $false; error = 'The recovery image could not be read.'; drivers = @(); winpeshl = $false; tools = [bool]$tools } }
+    $key = $Wim + '|' + $info.Length + '|' + $info.LastWriteTimeUtc.Ticks
+    $cache = Join-Path $WorkPath 'winre-listing.json'
+    try {
+        $c = Get-Content -LiteralPath $cache -Raw -ErrorAction Stop | ConvertFrom-Json
+        if ([string]$c.key -eq $key) { return [ordered]@{ path = $Wim; listed = $true; error = ''; drivers = @($c.drivers); winpeshl = [bool]$c.winpeshl; tools = [bool]$tools } }
+    } catch { }
+    $r = Invoke-Native (Join-Path $env:SystemRoot 'System32\Dism.exe') @('/English', '/List-Image', ('/ImageFile:' + $Wim), '/Index:1')
+    if ($r.Code -ne 0) { return [ordered]@{ path = $Wim; listed = $false; error = ('DISM could not list it: ' + ([string]$r.Text).Trim()); drivers = @(); winpeshl = $false; tools = [bool]$tools } }
+    $drivers = @{}; $winpeshl = $false
+    foreach ($line in ([string]$r.Text -split "`r?`n")) {
+        $l = $line.Trim()
+        if ($l -match '(?i)\\Windows\\System32\\drivers\\([^\\]+\.sys)$') { $drivers[$Matches[1].ToLower()] = $true }
+        elseif ($l -match '(?i)\\Windows\\System32\\DriverStore\\FileRepository\\[^\\]+\\([^\\]+\.sys)$') { $drivers[$Matches[1].ToLower()] = $true }
+        elseif ($l -match '(?i)\\Windows\\System32\\winpeshl\.ini$') { $winpeshl = $true }
+    }
+    $list = @($drivers.Keys | Sort-Object)
+    try {
+        New-Item -ItemType Directory -Path $WorkPath -Force | Out-Null
+        [IO.File]::WriteAllText($cache, ([ordered]@{ key = $key; drivers = $list; winpeshl = $winpeshl } | ConvertTo-Json -Depth 3), (New-Object Text.UTF8Encoding($false)))
+    } catch { }
+    return [ordered]@{ path = $Wim; listed = $true; error = ''; drivers = $list; winpeshl = $winpeshl; tools = [bool]$tools }
+}
+
 function Get-FilesFacts {
     $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; stage = $ImagePath; volume = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; runningFromVhd = $false; recovery = $false; stagedWindows = ''; guestDrivers = $null; blocks = @(); notes = @() }
     $blocks = New-Object System.Collections.ArrayList
@@ -861,7 +925,12 @@ function Get-FilesFacts {
     $facts.guestDrivers = Get-GuestDriverFacts
     foreach ($n in (Get-GuestDriverNotes $facts.guestDrivers)) { [void]$notes.Add($n) }
     $rec = Find-RecoveryImage $WorkPath
-    if ($rec) { $facts.recovery = $true; if ($rec.Cleanup) { & $rec.Cleanup } } else { [void]$blocks.Add('This computer has no Windows Recovery image (Winre.wim), which swaps the files at the restart. Copy the system drive as a virtual disk instead.') }
+    try { $facts.bootStorage = @(Get-BootStorage) } catch { $facts.bootStorage = @() }
+    if ($rec) {
+        $facts.recovery = $true
+        try { $facts.winre = Get-WinreListing ([string]$rec.Path) } catch { $facts.winre = [ordered]@{ listed = $false; error = $_.Exception.Message; drivers = @(); winpeshl = $false; tools = $true } }
+        if ($rec.Cleanup) { & $rec.Cleanup }
+    } else { [void]$blocks.Add('This computer has no Windows Recovery image (Winre.wim), which swaps the files at the restart. Copy the system drive as a virtual disk instead.') }
     $kernel = Join-Path $ImagePath 'Windows\System32\ntoskrnl.exe'
     if (-not (Test-Path -LiteralPath (Join-Path $ImagePath 'Windows\System32\config\SYSTEM')) -or -not (Test-Path -LiteralPath $kernel)) { [void]$blocks.Add('The old server''s Windows is not in ' + $ImagePath + ' yet. Let the system drive''s copy finish first.') }
     else {

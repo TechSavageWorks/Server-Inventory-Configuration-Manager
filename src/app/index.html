@@ -1170,6 +1170,8 @@ html[data-theme="dark"] .nw-check.unknown{background:#1b293b;color:#c7d5e7}
 html[data-theme="dark"] .nw-check.ok{background:#103329;color:#a8eccb}
 html[data-theme="dark"] .nw-check.warn{background:#392d1d;color:#ffda99}
 html[data-theme="dark"] .nw-check.block{background:#43272d;color:#ffbec3}
+.ah-box{margin-top:calc(10*var(--sp));display:flex;flex-direction:column;gap:calc(7*var(--sp))}.ah-head{display:flex;flex-wrap:wrap;align-items:center;gap:calc(6*var(--sp)) calc(10*var(--sp))}.ah-head strong{flex:1 1 220px;color:#1b2942;font-size:max(10.5px,calc(13*var(--fz)))}.ah-total{font-size:max(10.5px,calc(15*var(--fz)));font-weight:650;color:#1b2942}.ah-bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:#e6ebf2}.ah-seg{display:block;height:100%;min-width:3px;border-right:1px solid #fff}.ah-seg:last-child{border-right:0}.ah-seg.s0{background:#7b8aa0}.ah-seg.s1{background:#2563eb}.ah-seg.s2{background:#0f7f74}.ah-seg.s3{background:#b4690e}.ah-seg.s4{background:#6d4bd1}.ah-seg.s5{background:#1d8a52}.ah-seg.long{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.35) 0 4px,transparent 4px 8px)}.ah-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:calc(3*var(--sp)) calc(9*var(--sp));font-size:max(10.5px,calc(12*var(--fz)));color:#334156;align-items:baseline}.ah-steps li{display:contents}.ah-dot{display:inline-block;width:10px;height:10px;border-radius:3px}.ah-step-label{min-width:0;overflow-wrap:anywhere}.ah-step-time{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}.ah-step-src{grid-column:2/4;color:#52647c;font-size:max(10.5px,calc(11*var(--fz)))}.ah-step.long .ah-step-time{color:#8a5610}.ah-flags{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:calc(5*var(--sp))}.ah-flag .ah-bmc{display:flex;flex-wrap:wrap;gap:calc(6*var(--sp));align-items:center}.ah-flag .ah-bmc input{flex:1 1 180px;min-width:0}.ah-items .nw-check-text{flex-basis:240px}.lc-reused{list-style:none;margin:calc(6*var(--sp)) 0 0;padding:0;display:flex;flex-direction:column;gap:calc(3*var(--sp));font-size:max(10.5px,calc(11.5*var(--fz)));color:#334156}.lc-reused li.again{color:#8a5610}
+html[data-theme="dark"] .ah-head strong,html[data-theme="dark"] .ah-total{color:#dce8fa}html[data-theme="dark"] .ah-steps,html[data-theme="dark"] .lc-reused{color:#c7d5e7}html[data-theme="dark"] .ah-step-src{color:#9fb0c6}html[data-theme="dark"] .ah-bar{background:#26364a}html[data-theme="dark"] .ah-seg{border-right-color:#152131}html[data-theme="dark"] .ah-step.long .ah-step-time,html[data-theme="dark"] .lc-reused li.again{color:#ffda99}
 #vsNetGrid table{table-layout:fixed;min-width:0;width:100%}
 #vsNetGrid th,#vsNetGrid td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
 #vsNetGrid select{width:100%;min-width:0;max-width:100%}
@@ -28043,7 +28045,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   var RDY_STATUS={pass:['ok','Pass'],warn:['warn','Review'],fail:['block','Fail'],unknown:['unknown','Unknown'],stale:['warn','Stale'],na:['ok','Not needed'],exception:['warn','Accepted'],pending:['unknown','At cutover']};
   var RDY_DECISION={ready:'Ready to cut over',review:'Ready after review',blocked:'Cutover blocked',done:'Cut over'};
   var rdyEx=null;
-  var RDY_ACTIONS={swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
+  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
   function rdyFor(agent,id){var m=rpState&&rpState.readiness;return m?(m[agent+'/'+id]||null):null;}
   function rdyBlockText(res){var n=vmArr(res&&res.checks).filter(function(c){return c.required&&(c.status==='fail'||c.status==='unknown'||c.status==='stale');}).map(function(c){return c.title.toLowerCase();});return n.length?'these required checks have not passed: '+n.join(', ')+'.':'its readiness is blocked.';}
   function rdyDraw(box,res,opts){
@@ -28071,7 +28073,74 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     });
     box.appendChild(ul);
     if(res.approval&&res.approval.at&&!opts.cut){box.appendChild(el('p','vm-note','Last confirmed '+rpWhen(res.approval.at)+(res.approval.current?' on these settings.':' on settings that have since changed.')));}
+    if(res.ahead&&opts.cut){ahCutShow(res.ahead);}else if(res.ahead){box.appendChild(ahRender(res.ahead,opts));}
   }
+  // In the Cut over dialog the expected downtime takes the estimate's
+  // place (one figure, from what was checked ahead), with its flags.
+  function ahCutShow(ah){var eb=byId('rpCutEstBox');if(!eb||!ah||!ah.downtime){return;}eb.textContent='';eb.appendChild(ahDowntimeBox(ah.downtime,{cut:true}));eb.classList.remove('hidden');}
+  function ahCutFor(){var r=rpDetail?rdyFor(rpDetail.agent,rpDetail.id):null;return r&&r.ahead&&r.ahead.downtime?r.ahead:null;}
+  // Rule 306: what was checked ahead of the cutover, and the expected
+  // downtime by step with what would make it long, each with one fix.
+  var AH_STATE={valid:['ok','Valid'],stale:['warn','Out of date'],missing:['unknown','Not yet'],failed:['block','Fail'],running:['unknown','Checking'],na:['ok','Not needed']};
+  var AH_SRC={measured:'measured',rehearsal:'from the rehearsal',estimate:'estimated from the last passes','default':'typical time'};
+  var AH_CONF={high:'High confidence',medium:'Medium confidence',low:'Low confidence',baseline:'Low confidence'};
+  function ahDowntimeBox(dt,opts){
+    var box=el('div','ah-downtime');box.setAttribute('data-ah-downtime','');
+    var head=el('div','ah-head');head.appendChild(el('strong','','Expected downtime'));
+    var tot=el('span','ah-total',(dt.unknown?'At least ':'About ')+mhDur(dt.total));tot.setAttribute('data-ah-total','');head.appendChild(tot);
+    head.appendChild(el('span','mp-chip'+(dt.confidence==='high'?' good':dt.confidence==='low'?' warning':''),AH_CONF[dt.confidence]||'Low confidence'));
+    if(dt.max>dt.total){head.appendChild(el('span','vm-note',mhDur(dt.min)+' to '+mhDur(dt.max)));}
+    box.appendChild(head);
+    var steps=vmArr(dt.steps),bar=el('div','ah-bar');bar.setAttribute('role','img');
+    bar.setAttribute('aria-label','Expected downtime by step: '+steps.map(function(s){return s.label+' '+(s.unknown?'not known yet':mhDur(s.seconds));}).join(', '));
+    steps.forEach(function(s,i){if(s.seconds>0&&dt.total>0){var seg=el('span','ah-seg s'+(i%6)+(s.long?' long':''));seg.style.width=Math.max(1,s.seconds/dt.total*100)+'%';seg.title=s.label+': '+mhDur(s.seconds);bar.appendChild(seg);}});
+    box.appendChild(bar);
+    var ul=el('ul','ah-steps');
+    steps.forEach(function(s,i){var li=el('li','ah-step'+(s.long?' long':''));li.setAttribute('data-ah-step',s.id);
+      var dot=el('span','ah-dot ah-seg s'+(i%6));li.appendChild(dot);li.appendChild(el('span','ah-step-label',s.label));
+      li.appendChild(el('span','ah-step-time',s.unknown?'Not enough data yet':mhDur(s.seconds)));
+      if(!opts.cut||s.long){li.appendChild(el('span','ah-step-src',(AH_SRC[s.source]||s.source||'')+(s.basis?': '+s.basis:'')));}
+      ul.appendChild(li);});
+    box.appendChild(ul);
+    var flags=vmArr(dt.flags);
+    if(flags.length){
+      var fl=el('ul','nw-checks ah-flags');
+      flags.forEach(function(f){var li=el('li','nw-check ah-flag '+(f.severity==='block'?'block':f.severity==='long'?'warn':'unknown'));li.setAttribute('data-ah-flag',f.id);
+        li.appendChild(el('strong','',f.severity==='block'?'Stops the restart':f.severity==='long'?(f.addsSec>0?'Adds about '+mhDur(f.addsSec):'Long'):'Note'));
+        li.appendChild(el('span','nw-check-text',f.text));
+        if(f.action==='bmc'){var row=el('span','ah-bmc'),inp=document.createElement('input');inp.type='text';inp.spellcheck=false;inp.autocomplete='off';inp.placeholder='iDRAC or iLO address, such as 192.0.2.10';inp.setAttribute('aria-label','Controller address of the old server');inp.setAttribute('data-ah-bmc-address','');
+          var b=el('button','secondary-button',f.label||'Record its controller');b.type='button';b.setAttribute('data-ah-bmc','');row.appendChild(inp);row.appendChild(b);li.appendChild(row);}
+        else if(f.action&&RDY_ACTIONS[f.action]){var fx=el('button','secondary-button',f.label||RDY_ACTIONS[f.action]);fx.type='button';fx.setAttribute('data-rdy-act',f.action);li.appendChild(fx);}
+        fl.appendChild(li);});
+      box.appendChild(fl);
+    }else{box.appendChild(el('p','vm-note','Nothing found that would make the downtime long.'));}
+    return box;
+  }
+  function ahRender(ah,opts){
+    opts=opts||{};var box=el('div','ah-box');box.setAttribute('data-ah','');
+    if(!opts.cut){
+      var head=el('div','ah-head');head.appendChild(el('strong','','Checked ahead of the cutover'));
+      var go=el('button','secondary-button',ah.running?'Checking…':'Check before cutover');go.type='button';go.setAttribute('data-rdy-act','ahead');go.disabled=!!ah.running;
+      go.title='Runs now, one at a time in the background, every check older than an hour: Windows swap, server roles, journal checkpoints and the permissions sweep (when older than 12 hours). It never runs during a cutover.';head.appendChild(go);box.appendChild(head);
+      var ul=el('ul','nw-checks ah-items');
+      vmArr(ah.items).forEach(function(it){var s=AH_STATE[it.state]||['unknown',it.state],li=el('li','nw-check '+s[0]);li.setAttribute('data-ah-item',it.id);
+        li.appendChild(el('strong','',s[1]));li.appendChild(el('span','nw-check-text',it.title+': '+(it.detail||'')));
+        if(rpTime(it.at)){li.appendChild(el('span','nw-check-more vm-note','Checked '+rpWhen(it.at)));}
+        if(it.action&&RDY_ACTIONS[it.action]){var fx=el('button','secondary-button',it.label||RDY_ACTIONS[it.action]);fx.type='button';fx.setAttribute('data-rdy-act',it.action);li.appendChild(fx);}
+        ul.appendChild(li);});
+      box.appendChild(ul);
+      if(rpTime(ah.pressed)){box.appendChild(el('p','vm-note','Check before cutover last pressed '+rpWhen(ah.pressed)+'.'));}
+    }
+    box.appendChild(ahDowntimeBox(ah.downtime||{},opts));
+    return box;
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('[data-ah-bmc]');if(!b||!rpDetail){return;}
+    var inp=b.parentNode.querySelector('[data-ah-bmc-address]'),addr=trimText(inp?inp.value:'');
+    if(!addr){vmSetStatus('rpDetailsStatus','Type the controller\'s address first.',true);if(inp){inp.focus();}return;}
+    b.disabled=true;vmSetStatus('rpDetailsStatus','Recording the controller.',false);
+    rdyPost({agent:rpDetail.agent,id:rpDetail.id,action:'bmc',address:addr},function(err){b.disabled=false;vmSetStatus('rpDetailsStatus',err||'Recorded. Force power off can use it if the old server does not shut down; its account is asked for then.',!!err);});
+  });
   document.addEventListener('click',function(e){
     var b=e.target.closest&&e.target.closest('#rdyCloseout');if(!b||!rpDetail){return;}
     b.disabled=true;vmSetStatus('rpDetailsStatus','Writing the closeout reports...',false);
@@ -28099,7 +28168,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   document.addEventListener('click',function(e){
     var b=e.target.closest&&e.target.closest('[data-rdy-act]');if(!b||!rpDetail){return;}
     var act=b.getAttribute('data-rdy-act'),agent=rpDetail.agent,id=rpDetail.id;b.disabled=true;
-    vmSetStatus('rpDetailsStatus',{swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
+    vmSetStatus('rpDetailsStatus',{ahead:'Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.',secsweep:'Comparing every item\'s permissions with the old server in the background. This can take a while; the result shows here.',refreshpass:'Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.',swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
     rdyPost({agent:agent,id:id,action:act},function(err){b.disabled=false;if(err){vmSetStatus('rpDetailsStatus',err,true);}});
   });
   function rdyExHide(){rdyEx=null;actShow(byId('rdyExForm'),false);}
@@ -28407,6 +28476,14 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(parts.length){var pl=el('ul','lc-sub lc-stage-items');pl.setAttribute('aria-label',st.label||'Parts');parts.slice(0,30).forEach(function(it){var s=it.state||'pending',li=el('li','lc-sub-item '+s);li.setAttribute('data-lc-item',it.name||'');li.appendChild(el('span','lc-sub-dot',s==='done'?'✓':s==='failed'?'!':s==='running'?'…':'·'));li.appendChild(el('span','lc-sub-label',it.label||it.name));li.title=(it.label||it.name)+': '+({done:'stopped',running:'stopping now',failed:'did not stop'}[s]||'waiting');pl.appendChild(li);});box.appendChild(pl);}
     return box;
   }
+  // Rule 306: the checks made ahead that the cutover reused or made again.
+  function lcReusedList(steps){
+    var all=[];vmArr(steps).forEach(function(st){vmArr(st.reused).forEach(function(r){all.push(r);});});
+    if(!all.length){return null;}
+    var ul=el('ul','lc-reused');ul.setAttribute('data-lc-reused','');ul.setAttribute('aria-label','Checks made ahead of the cutover');
+    all.forEach(function(r){var li=el('li',r.reused?'reused':'again',(r.reused?'✓ ':'↻ ')+r.label+(r.reused?': checked at '+fmtClock(r.at)+', still valid.':': checked again'+(r.why?': '+r.why:'')+'.'));li.setAttribute('data-lc-reuse',r.check);ul.appendChild(li);});
+    return ul;
+  }
   function lcTimeline(cv,o){
     o=o||{};var box=el('div','lc-tl'+(o.compact?' compact':'')),steps=vmArr(cv.steps),pr=lcProgress(cv);box.setAttribute('data-lc-timeline','');
     var waits=!!(cv.paused&&!cv.running&&!cv.done&&!rpTime(cv.rolledBack));
@@ -28440,6 +28517,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       var ds=vmArr(run.drives);
       if(ds.length&&!o.compact){var grid=el('div','lc-drives');ds.forEach(function(d){grid.appendChild(lcDriveCard(d));});now.appendChild(grid);}
       var cks=vmArr(run.checks);if(cks.length&&!o.compact){now.appendChild(lcChecksList(cks));}
+      var ru=lcReusedList(steps);if(ru&&!o.compact){now.appendChild(ru);}
       if(run.state==='needs-you'&&waits){
         // Rule 299: the paused part's findings and answers, on the step.
         now.appendChild(cfPauseCard(cv.paused,{readOnly:!!(o.noFix||!o.agent),agent:o.agent,job:cv.job,post:o.agent?lcPost(o.agent,cv.job):null}));
@@ -45841,6 +45919,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function rpCutLoadEstimate() {
     var box = byId('rpCutEstBox');
     if (!box || !rpDetail) { return; }
+    // Rule 306: a live-target job shows its expected downtime instead.
+    if (ahCutFor()) { ahCutShow(ahCutFor()); return; }
     var body = { agent: rpDetail.agent, job: rpDetail.id };
     var liveBox = byId('rpCutLive');
     if (liveBox && !liveBox.classList.contains('hidden')) {
@@ -45855,6 +45935,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     }
     request('POST', '/api/history/cutover-estimate', body, function (err, data) {
       if (seq !== mhState.rpCutSeq) { return; }
+      if (ahCutFor()) { ahCutShow(ahCutFor()); return; }
       if (err || !data || !data.estimate) {
         var fb = ceRenderBreakdown(rpCutEstFor(rpDetail.agent, rpDetail.id, rpJob(rpDetail.agent, rpDetail.id), null), { compact: true });
         box.textContent = '';

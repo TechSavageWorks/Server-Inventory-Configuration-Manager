@@ -27,6 +27,14 @@ type sfCheck struct {
 	Fix string `json:"fix,omitempty"`
 	// Error is set when the check itself could not run.
 	Error string `json:"error,omitempty"`
+	// Basis fingerprints what the check rests on (this computer's recovery
+	// image, drivers, boot settings, pending restart) so the cutover can
+	// reuse it while nothing changed (rule 306, ahSwapReuse).
+	Basis string `json:"basis,omitempty"`
+	// Storage and WinRE: the boot disk controllers and what the recovery
+	// image holds (rule 306, sfStorageCheck).
+	Storage []sfBootStorage `json:"storage,omitempty"`
+	WinRE   *sfWinRE        `json:"winre,omitempty"`
 }
 
 // sfCheckFresh is how long a passed check counts; sfCheckEvery is how often
@@ -49,6 +57,14 @@ func sfCheckFrom(facts *bhFacts, err error, job, stage string, driversReady bool
 	}
 	c.Blocks = append(c.Blocks, facts.Blocks...)
 	c.Notes = append(c.Notes, facts.Notes...)
+	c.Storage = append([]sfBootStorage(nil), facts.BootStorage...)
+	if facts.BootStorage != nil && c.Storage == nil {
+		c.Storage = []sfBootStorage{}
+	}
+	if facts.WinRE != nil {
+		w := *facts.WinRE
+		c.WinRE = &w
+	}
 	if bhWantsVirtIODownload(facts) && !driversReady {
 		name := "a KVM platform"
 		if facts.GuestDrivers != nil && facts.GuestDrivers.PlatformName != "" {

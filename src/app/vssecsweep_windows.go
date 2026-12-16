@@ -384,15 +384,24 @@ var vsSecSweepRunning = struct {
 // on a drive when one is due, the drive copies are idle between passes and
 // no cutover runs (rule 301). It reads and fixes only this computer's copy.
 func (a *application) vsSecSweepKick(letter string) {
+	go a.vsSecSweepRun(letter, false)
+}
+
+// vsSecSweepRun is the background comparison itself; it returns when it is
+// done (false when it did not run). force runs it even when the last one
+// is not yet a day old (Check before cutover, rule 306); it still needs a
+// complete pass and no cutover.
+func (a *application) vsSecSweepRun(letter string, force bool) bool {
 	L := strings.ToUpper(letter)
 	vsSecSweepRunning.Lock()
 	if vsSecSweepRunning.m[L] {
 		vsSecSweepRunning.Unlock()
-		return
+		return false
 	}
 	vsSecSweepRunning.m[L] = true
 	vsSecSweepRunning.Unlock()
-	go func() {
+	ran := false
+	func() {
 		defer func() {
 			vsSecSweepRunning.Lock()
 			delete(vsSecSweepRunning.m, L)
@@ -403,9 +412,13 @@ func (a *application) vsSecSweepKick(letter string) {
 		}
 		plan := a.vsPlanCopy()
 		p, ok := vsPairOf(plan, L)
-		if plan == nil || !ok || p.Dest == "" || !vsSecSweepDue(p, time.Now()) {
+		if plan == nil || !ok || p.Dest == "" || !strings.EqualFold(p.FileSystem, "NTFS") || p.LastOK.IsZero() || p.StagePending {
 			return
 		}
+		if !force && !vsSecSweepDue(p, time.Now()) {
+			return
+		}
+		ran = true
 		a.volsync.mu.Lock()
 		password := a.volsync.password
 		a.volsync.mu.Unlock()
@@ -431,6 +444,7 @@ func (a *application) vsSecSweepKick(letter string) {
 			return nil
 		})
 	}()
+	return ran
 }
 
 // vsSecCutoverSet works out what the cutover's permission check of one

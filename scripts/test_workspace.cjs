@@ -6929,6 +6929,104 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await f.page.locator('#lmTitle').textContent(),/Roll back the move/);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers: checks made ahead of the cutover and the expected downtime by step, with flags and one fix each, in the readiness card and the Cut over dialog, and reused checks in the timeline (rule 306)',async()=>{const f=await fixture(browser);try{
+  const now=Date.now(),iso=ms=>new Date(ms).toISOString(),gb=1073741824,calls=[];
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'DC-OLD-01',address:'dc-old-01.example.com:44390',os:'Windows',live:{reachable:true,version:'3.6.6',computer:'DC-OLD-01',platform:'Windows',jobs:[{spec:{id:'job-files',name:'DC-OLD-01',filesOnly:true,rpoMinutes:15,disks:[],stopServices:['NTDS','DNS']},rpoSeconds:60,status:{state:'idle',rounds:12,lastSent:0,totalSent:0,recoveryPoint:iso(now-60000),initialCopyAt:iso(now-86400000),disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  f.volsync.plan={source:'DC-OLD-01',agent:'ag1',job:'job-files',systemMethod:'files',shutdown:true,restart:true,pairs:[
+   {letter:'C',system:true,dest:'C:\\Moved server\\C\\',usedBytes:60*gb,destUsed:60*gb,state:'done',lastPass:iso(now-600000),lastOk:iso(now-600000)},
+   {letter:'E',dest:'E:\\',usedBytes:3000*gb,destUsed:3000*gb,state:'done',lastPass:iso(now-600000),lastOk:iso(now-600000)}]};
+  const steps=[{id:'stop',label:"Stop the old server's services",seconds:60,source:'default',basis:'The agent stops the listed services and ends replication. The Windows swap check made ahead is reused.'},
+   {id:'final',label:'Final copy of the changes',seconds:7300,source:'estimate',long:true,basis:'C: about 2.0 GB changed, from the change journal; E: Rechecks the drive as its last full pass did (2.0 h), then copies about 2.0 GB changed'},
+   {id:'verify',label:'Quick re-check of what changed',seconds:1560,source:'estimate',long:true,basis:'The files the final copy changed are compared again; E: permissions of every folder and what changed (about 3,000,000 items).'},
+   {id:'shutdown',label:'Shut down the old server',seconds:900,source:'default',long:true,basis:'A domain controller often takes long to shut down.'},
+   {id:'prepare',label:'Prepare the target server',seconds:180,source:'default',basis:'A typical Prepare.'},
+   {id:'restart',label:'Restart as the moved server',seconds:360,source:'measured',basis:"Measured at this job's last restart."}];
+  const flags=[{id:'winre-storage',severity:'block',text:'WinRE storage driver missing: Windows Recovery here lacks the driver of the boot disk controller Red Hat VirtIO SCSI controller (viostor.sys), so it could not see the disk to swap the old server in at the restart. The restart would not swap the old server in.',action:'swapcheck',label:'Check again'},
+   {id:'journal-E',severity:'long',addsSec:6900,text:'Journal checkpoint missing on E: the final copy would walk every file (about 2.0 h).',action:'refreshpass',label:'Run a refresh pass now'},
+   {id:'perms-E',severity:'long',addsSec:2400,text:'Permissions sweep of E: is 3 days old: if the change journal no longer reaches back that far, about 40 min would be added during the downtime.',action:'secsweep',label:'Run it now'},
+   {id:'dc-shutdown',severity:'long',text:'The old server is a domain controller, which can take a long time to shut down. Record its iDRAC or iLO now, so Force power off is ready if it hangs.',action:'bmc',label:'Record its controller'}];
+  const items=[{id:'swap',title:'Windows swap at the restart',state:'valid',at:iso(now-1200000),detail:'Valid until this computer\'s Windows Recovery, drivers or boot settings change: the cutover reuses it.'},
+   {id:'winre-storage',title:'Windows Recovery sees the boot disk',state:'failed',at:iso(now-1200000),detail:'Windows Recovery here lacks the driver of the boot disk controller Red Hat VirtIO SCSI controller (viostor.sys).',action:'swapcheck',label:'Check again'},
+   {id:'winpeshl',title:'Windows Recovery start file',state:'valid',at:iso(now-1200000),detail:'The recovery image ships its own winpeshl.ini, owned by TrustedInstaller; the swap image step takes it over in its copy of the image (3.6.6).'},
+   {id:'rehearsal',title:'Rehearsal of Prepare',state:'na',detail:'Not available in this version.'},
+   {id:'journal-E',title:'Journal checkpoint of E:',state:'missing',detail:'The final copy would walk every file: no journal checkpoint was recorded by a complete pass yet.',action:'refreshpass',label:'Run a refresh pass now'},
+   {id:'perms-E',title:'Permissions of E:',state:'stale',at:iso(now-3*86400000),detail:'Every item was compared; the cutover checks only what the change journal lists since.',action:'secsweep',label:'Run it now'}];
+  const ahead={items,downtime:{steps,total:10360,min:7252,max:13986,confidence:'medium',flags}};
+  const rdy={revision:'r1',decision:'blocked',summary:'Not ready to cut over: 1 required check not passed.',checks:[{id:'winre-storage',title:'Windows Recovery sees the boot disk',required:true,status:'fail',detail:'Windows Recovery here lacks the driver of the boot disk controller.',action:'swapcheck'}],ahead};
+  f.repl.readiness={'ag1/job-files':rdy};
+  await f.page.route('**/api/repl/readiness',async r=>{const q=r.request().postDataJSON();calls.push(q);await r.fulfill({json:{ok:true,readiness:rdy}});});
+  await f.page.setViewportSize({width:1024,height:768});
+  await goTool(f,'replicate');
+  const row='[data-rp-row="ag1|job-files"]';
+  await f.page.waitForSelector('#rpAgents tr'+row,{timeout:15000});
+  await f.page.locator('#rpAgents tr'+row+' td:first-child').click();
+  await viaTask(f,'#rpFactsOpen');
+  await f.page.waitForSelector('#ivDialog[open] #rdyBox [data-ah]',{timeout:15000});
+  // The card lists each check made ahead with its state and one fix.
+  const ids=await f.page.locator('#rdyBox [data-ah-item]').evaluateAll(l=>l.map(x=>x.getAttribute('data-ah-item')));
+  assert.deepEqual(ids,['swap','winre-storage','winpeshl','rehearsal','journal-E','perms-E']);
+  assert.match(await f.page.locator('#rdyBox [data-ah-item="swap"]').textContent(),/Valid.*Checked/);
+  assert.match(await f.page.locator('#rdyBox [data-ah-item="winpeshl"]').textContent(),/takes it over/);
+  // The expected downtime: total, confidence, six steps drawn as a bar.
+  const dt='#rdyBox [data-ah-downtime]';
+  assert.match(await f.page.locator(dt+' [data-ah-total]').textContent(),/About 2 h 53 min/);
+  assert.match(await f.page.locator(dt).textContent(),/Medium confidence/);
+  assert.equal(await f.page.locator(dt+' [data-ah-step]').count(),6);
+  assert.match(await f.page.locator(dt+' .ah-bar').getAttribute('aria-label'),/Final copy of the changes 2 h 2 min/);
+  assert.match(await f.page.locator(dt+' [data-ah-step="shutdown"]').textContent(),/15 min.*typical time: A domain controller/);
+  // Flags: the blocking one first, each with one fix.
+  const fl=await f.page.locator(dt+' [data-ah-flag]').evaluateAll(l=>l.map(x=>x.getAttribute('data-ah-flag')));
+  assert.deepEqual(fl,['winre-storage','journal-E','perms-E','dc-shutdown']);
+  assert.match(await f.page.locator(dt+' [data-ah-flag="winre-storage"]').textContent(),/Stops the restart.*WinRE storage driver missing/);
+  assert.match(await f.page.locator(dt+' [data-ah-flag="perms-E"]').textContent(),/Adds about 40 min.*3 days old/);
+  for(const [id,act] of [['journal-E','refreshpass'],['perms-E','secsweep'],['winre-storage','swapcheck']]){assert.equal(await f.page.locator(dt+' [data-ah-flag="'+id+'"] [data-rdy-act]').getAttribute('data-rdy-act'),act);}
+  const fits=async(sel,label)=>{const bad=await f.page.evaluate(s=>{const p=document.querySelector(s).getBoundingClientRect(),out=[];document.querySelectorAll(s+' button, '+s+' input, '+s+' .ah-bar').forEach(e=>{const r=e.getBoundingClientRect();if(r.width&&(r.left<p.left-1||r.right>p.right+1)){out.push((e.textContent||e.className).trim().slice(0,30));}});return out;},sel);assert.deepEqual(bad,[],label+': inside');};
+  await fits('#rdyBox','card at 1024x768');
+  if(process.env.SIMM_AHEAD_PREVIEW){await f.page.locator('#ivDialog #rdyBox').screenshot({path:out+'/ahead-card.png'});}
+  // Run a refresh pass now and Check before cutover send their actions.
+  await f.page.locator(dt+' [data-ah-flag="journal-E"] [data-rdy-act]').click();
+  for(let i=0;i<60&&!calls.length;i++){await f.page.waitForTimeout(50);}
+  assert.deepEqual([calls[0].action,calls[0].agent,calls[0].id],['refreshpass','ag1','job-files']);
+  await f.page.locator('#rdyBox .ah-head [data-rdy-act="ahead"]').click();
+  for(let i=0;i<60&&calls.length<2;i++){await f.page.waitForTimeout(50);}
+  assert.equal(calls[1].action,'ahead');
+  // Record the DC's iDRAC: needs an address, then sends it.
+  await f.page.locator(dt+' [data-ah-flag="dc-shutdown"] [data-ah-bmc]').click();
+  assert.equal(calls.length,2,'no address, nothing sent');
+  await f.page.locator(dt+' [data-ah-flag="dc-shutdown"] [data-ah-bmc-address]').fill('192.0.2.10');
+  await f.page.locator(dt+' [data-ah-flag="dc-shutdown"] [data-ah-bmc]').click();
+  for(let i=0;i<60&&calls.length<3;i++){await f.page.waitForTimeout(50);}
+  assert.deepEqual([calls[2].action,calls[2].address],['bmc','192.0.2.10']);
+  // The Cut over dialog shows the downtime and its flags, not the list.
+  await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>!document.querySelector('#ivDialog[open]'));
+  // (The blocked check is cleared here only so the dialog opens; its flag stays.)
+  Object.assign(rdy,{decision:'ready',summary:'Ready to cut over.',checks:[]});
+  await f.page.waitForFunction(()=>!(document.querySelector('#rpCutOpen')||{}).disabled,null,{timeout:15000});
+  await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
+  await f.page.waitForSelector('#rpCutEstBox [data-ah-downtime]',{timeout:8000});assert.equal(await f.page.locator('#rpCutForm [data-ah-downtime]').count(),1,'one estimate in the dialog');assert.equal(await f.page.locator('#rpCutEstBox .ce-head').count(),0,'it replaces the history estimate');
+  assert.equal(await f.page.locator('#rpCutForm [data-ah-item]').count(),0);
+  assert.equal(await f.page.locator('#rpCutEstBox [data-ah-step]').count(),6);
+  assert.equal(await f.page.locator('#rpCutEstBox [data-ah-flag]').count(),4);
+  assert(await f.page.locator('#rpCutForm .about-body').evaluate(e=>e.scrollWidth<=e.clientWidth+1),'dialog fits at 1024x768');
+  await fits('#rpCutEstBox','dialog');
+  if(process.env.SIMM_AHEAD_PREVIEW){await f.page.locator('#rpCutForm').screenshot({path:out+'/ahead-cut.png'});}
+  await f.page.locator('#rpCutCancel').click();
+  // The timeline says which checks made ahead were reused or made again.
+  f.repl.agents[0].live.jobs[0].status.state='cut-over';
+  f.volsync.cutover={agent:'ag1',job:'job-files',running:true,done:false,started:iso(now-120000),
+   steps:[{id:'cutover',title:"Stop the old server's services and end its replication",state:'done',durationSeconds:42,reused:[{check:'swap',label:'Windows swap at the restart',reused:true,at:iso(now-1200000)}]},
+    {id:'drives',title:'Make the final copy of C:, E: to the target server',state:'running',startedAt:iso(now-60000),reused:[{check:'permissions:E',label:'Permissions of E:',reused:false,why:'no comparison of every item\'s permissions was made before the cutover, so every item is compared'}],stage:{name:'copying',label:'Copying',detail:'Copying what changed.'}},
+    {id:'shutdown',title:'Shut down the old server',state:'pending'},{id:'prepare',title:"Prepare the target server with the old server's Windows",state:'pending'},{id:'restart',title:'Restart the target server as the moved server',state:'pending'}]};
+  await f.page.waitForSelector('#rpLiveSteps [data-lc-reused]',{timeout:15000});
+  const lines=await f.page.locator('#rpLiveSteps [data-lc-reuse]').evaluateAll(l=>l.map(x=>x.textContent));
+  assert.equal(lines.length,2);assert.match(lines[0],/^✓ Windows swap at the restart: checked at \d{1,2}:\d\d( (AM|PM))?, still valid\.$/);
+  assert.match(lines[1],/^↻ Permissions of E:: checked again: no comparison/);
+  // Dark mode.
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#themeSelect').selectOption('dark');await f.page.locator('#settingsClose').click();
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('New migration: one sequence of screens picks VMs, fills the target, maps networks, recommends the way, sets waves and timed cutovers, checks, and starts a migration plan with one tick box (the default confirmation)',async()=>{const f=await fixture(browser);try{f.state.ui={schema:1,confirmStyle:'tick'};
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();f.vm.inventory.vms[1].snapshots=[{name:'before patch',created:'2026-10-06T00:00:00Z'}];
   f.vm.inventory.vms.find(v=>v.id==='vm-app01').mediaImages=['[DS-SSD-01] ISO Files/en_windows_server_2022.iso'];

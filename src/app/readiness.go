@@ -109,6 +109,9 @@ type rdyResult struct {
 	// Approval is the last typed authorization the console recorded for
 	// this job; Current says whether it was for this revision.
 	Approval *rdyApproval `json:"approval,omitempty"`
+	// Ahead lists the checks made ahead of the cutover and the expected
+	// downtime with what would make it long (rule 306).
+	Ahead *ahView `json:"ahead,omitempty"`
 }
 
 // rdyExcept closes one advisory check for one revision.
@@ -183,6 +186,9 @@ type rdyInput struct {
 	// Roles is the source server's role reading and what this console
 	// added to the stop list for them (rule 298); nil adds no role checks.
 	Roles *lrInput
+	// Ahead is what was checked ahead of the cutover for a live-target job
+	// (rule 306); nil shows no expected downtime.
+	Ahead *ahInput
 }
 
 // rdyRevision fingerprints what a cutover approval rests on: the target,
@@ -472,6 +478,11 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	if sc, ok := rdySwapCheck(in, now); ok {
 		add(sc)
 	}
+	// 4b2. Windows Recovery must see the boot disk for the swap (rule 306).
+	injects := in.Ahead != nil && in.Ahead.Rehearsal != nil && in.Ahead.Rehearsal.InjectsStorage
+	if wc, ok := rdyWinreStorageCheck(in, injects); ok {
+		add(wc)
+	}
 
 	// 4c. Server roles (rule 298): what each detected role needs before
 	// the cutover; the failures that would damage it are required.
@@ -593,6 +604,9 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		out.Decision, out.Summary = rdyReview, "Copy checks passed; "+rdyCount(out.Open, "item")+" to review before the cutover."
 	default:
 		out.Decision, out.Summary = rdyReady, "Ready to cut over."
+	}
+	if st.State != replStateCutDone && st.State != replStateCutover {
+		out.Ahead = ahEvaluate(in, now)
 	}
 	return out
 }

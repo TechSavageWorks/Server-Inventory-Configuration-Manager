@@ -77,6 +77,9 @@ type lcWindowsOps struct {
 	// warnings (rule 303).
 	stageFn func(lcStage)
 	warnFn  func(string)
+	// reuseFn records a check made ahead that the cutover reused or made
+	// again (rule 306).
+	reuseFn func(ahReuse)
 	// passWait is what the final copy waits on before it starts (a
 	// scheduled pass that still runs), under marksMu.
 	passWait string
@@ -201,7 +204,9 @@ func (o *lcWindowsOps) Cutover() error {
 			o.progress("Checking that Windows here can swap the old server in at the restart.")
 		}
 		o.stageName("swap", "")
-		if err := o.a.sfGateBefore(o.job, false); err != nil {
+		reuse, err := o.a.sfGateBefore(o.job, false)
+		o.noteReuse(reuse)
+		if err != nil {
 			return err
 		}
 	}
@@ -720,7 +725,9 @@ func (o *lcWindowsOps) Shutdown() error {
 			o.progress("Checking that Windows here can swap the old server in at the restart.")
 		}
 		o.stageName("swap", "")
-		if err := o.a.sfGateBefore(o.job, true); err != nil {
+		reuse, err := o.a.sfGateBefore(o.job, true)
+		o.noteReuse(reuse)
+		if err != nil {
 			return lcGatePause("swap", "Windows here cannot swap the old server in yet", err)
 		}
 	}
@@ -1080,6 +1087,8 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 // folder and shows a cutover the last run left unfinished (rule 293).
 func (a *application) lcAttach() {
 	a.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+	// Rule 306: the checks made ahead of a cutover run where the plan is.
+	a.ahStart()
 }
 
 // lcCuttingAgents lists the agents whose server is in a live cutover now,

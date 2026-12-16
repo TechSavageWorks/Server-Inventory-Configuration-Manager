@@ -97,6 +97,7 @@ func (a *application) sfCheckNow(ctx context.Context, drivers bool) (*sfCheck, e
 		facts = result.Facts
 	}
 	c := sfCheckFrom(facts, err, plan.Job, stage, a.sfVirtIOReady(), time.Now())
+	c.Basis = sfSwapBasis()
 	a.sfCheckSave(c)
 	if why := sfCheckProblem(&c, plan.Job, time.Now()); why != "" {
 		a.vsLog("Windows swap check: %s", why)
@@ -128,10 +129,20 @@ func (a *application) sfCheckKick() {
 }
 
 // sfGateBefore is the cutover's own swap check before the old server's
-// services stop (step 1) and before it is shut down: a fresh check, with
-// the VirtIO drivers downloaded first when they are needed and missing,
-// so the outage never starts for a swap that cannot run.
-func (a *application) sfGateBefore(job string, beforeShutdown bool) error {
+// services stop (step 1) and before it is shut down. A check made ahead of
+// the cutover that passed for this job and rests on the same recovery
+// image, drivers and boot settings is reused (rule 306, ahSwapReuse);
+// otherwise a fresh check runs, with the VirtIO drivers downloaded first
+// when they are needed and missing, so the outage never starts for a swap
+// that cannot run. The returned decision goes to the cutover's timeline.
+func (a *application) sfGateBefore(job string, beforeShutdown bool) (ahReuse, error) {
+	reuse := ahSwapReuse(a.sfCheckLoad(), job, sfSwapBasis(), time.Now())
+	if reuse.Reused {
+		if v := sfStorageCheck(a.sfCheckLoad().Storage, a.sfCheckLoad().WinRE, ahRehearsalInjects(job)); v.Status != rdyFail {
+			return reuse, nil
+		}
+		reuse.Reused, reuse.Why = false, "Windows Recovery lacked the boot disk's driver"
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 	defer cancel()
 	// A background check that is running now finishes first.
@@ -150,12 +161,15 @@ func (a *application) sfGateBefore(job string, beforeShutdown bool) error {
 	}
 	if err != nil {
 		if c == nil {
-			return sfCheckGateError(nil, err.Error(), beforeShutdown)
+			return reuse, sfCheckGateError(nil, err.Error(), beforeShutdown)
 		}
 		// Another check or Prepare ran: judge the last result.
 	}
 	if why := sfCheckProblem(c, job, time.Now()); why != "" {
-		return sfCheckGateError(c, why, beforeShutdown)
+		return reuse, sfCheckGateError(c, why, beforeShutdown)
 	}
-	return nil
+	if v := sfStorageCheck(c.Storage, c.WinRE, ahRehearsalInjects(job)); v.Status == rdyFail {
+		return reuse, sfCheckGateError(c, v.Detail, beforeShutdown)
+	}
+	return reuse, nil
 }

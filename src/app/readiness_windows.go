@@ -68,6 +68,7 @@ func (a *application) rdyInputFor(agent string, view replJobView, reachable bool
 	in.Exceptions, in.Approval = a.readiness().For(agent, view.Spec.ID, now)
 	a.rdySwapInput(&in)
 	in.Roles = a.lrInputFor(agent, view)
+	in.Ahead = a.ahInputFor(agent, view, in)
 	return in
 }
 
@@ -335,6 +336,7 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		Owner        string    `json:"owner"`
 		Reason       string    `json:"reason"`
 		Days         int       `json:"days"`
+		Address      string    `json:"address"`
 		Verification vrRequest `json:"verification"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
@@ -428,6 +430,36 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 			return
 		}
 		a.replLog("Windows swap check started for " + view.Spec.Name + ".")
+	case "ahead", "secsweep", "refreshpass":
+		// Rule 306: Check before cutover runs every check made ahead that
+		// is due or older than an hour (permissions older than 12 hours),
+		// one at a time in the background; Run it now and Run a refresh
+		// pass now are the same press. They run where the drive plan is.
+		if !volSyncPlanMatchesJob(a.vsPlanCopy(), input.Agent, view.Spec.ID) {
+			a.replFail(response, http.StatusConflict, "The drive copies of "+view.Spec.Name+" are made on the target server, so these checks run there. Open the application on the target server and choose Check before cutover in this job's readiness.")
+			return
+		}
+		if a.ahCutoverHere(view.Spec.ID) {
+			a.replFail(response, http.StatusConflict, "A cutover of "+view.Spec.Name+" is running or waiting, so nothing more is checked ahead of it. Continue or roll back the cutover first.")
+			return
+		}
+		if input.Action == "refreshpass" {
+			a.ahStore().Update(input.Agent, view.Spec.ID, func(j *ahJob) {
+				r := j.Runs[ahKindJournal]
+				r.Started = time.Time{}
+				j.Runs[ahKindJournal] = r
+			})
+		}
+		a.ahPress(input.Agent, view.Spec.ID)
+		a.replLog("Checks ahead of the cutover started for " + view.Spec.Name + ".")
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	case "bmc":
+		if err := a.ahRecordBMC(input.Agent, input.Address); err != nil {
+			a.replFail(response, http.StatusBadRequest, "The controller was not recorded: "+err.Error()+".")
+			return
+		}
+		a.replLog("Recorded the controller " + strings.TrimSpace(input.Address) + " of " + view.Spec.Name + "'s old server for Force power off.")
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
 	case "rolecheck":
 		// Read the server's roles again (rule 298), in the background.
 		a.lrKick(input.Agent, view.Spec.ID, true)

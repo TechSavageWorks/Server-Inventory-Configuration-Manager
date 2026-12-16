@@ -354,9 +354,45 @@ func (r *lcRunner) warn(id, text string) {
 	}
 }
 
+// lcReuser is an optional part of lcOps: a step reports the checks made
+// ahead of the cutover it reused or made again (rule 306).
+type lcReuser interface {
+	SetReuse(func(ahReuse))
+}
+
+// reuse records one reuse decision on a step; the same check decided again
+// replaces its line.
+func (r *lcRunner) reuse(id string, x ahReuse) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view == nil {
+		return
+	}
+	for i := range r.view.Steps {
+		s := &r.view.Steps[i]
+		if s.ID != id {
+			continue
+		}
+		lcAddReuse(s, x)
+		r.saveLocked()
+	}
+}
+
+// lcAddReuse adds or replaces a step's line for x.Check.
+func lcAddReuse(s *lcStep, x ahReuse) {
+	for i := range s.Reused {
+		if s.Reused[i].Check == x.Check {
+			s.Reused[i] = x
+			return
+		}
+	}
+	s.Reused = append(s.Reused, x)
+}
+
 // lcCopyStageView deep-copies a step's progress for View.
 func lcCopyStageView(s *lcStep) {
 	s.Stages = append([]lcStageItem(nil), s.Stages...)
+	s.Reused = append([]ahReuse(nil), s.Reused...)
 	if s.Stage != nil {
 		st := *s.Stage
 		st.Items = append([]lcStageItem(nil), st.Items...)

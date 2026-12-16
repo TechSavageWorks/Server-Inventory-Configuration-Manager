@@ -33,6 +33,23 @@ func (o *lcWindowsOps) stageName(name, detail string) {
 	o.stage(lcStage{Name: name, Detail: detail})
 }
 
+// SetReuse wires the timeline's reuse lines (rule 306).
+func (o *lcWindowsOps) SetReuse(fn func(ahReuse)) { o.reuseFn = fn }
+
+// noteReuse records whether a check made ahead was reused or made again,
+// in the step's timeline and the job's log.
+func (o *lcWindowsOps) noteReuse(r ahReuse) {
+	if r.Label == "" {
+		return
+	}
+	if o.progress != nil {
+		o.progress(ahReuseText(r))
+	}
+	if o.reuseFn != nil {
+		o.reuseFn(r)
+	}
+}
+
 // warn counts a warning that does not stop the step.
 func (o *lcWindowsOps) warn(text string) {
 	if o.warnFn != nil {
