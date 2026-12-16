@@ -13073,6 +13073,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await p.locator('#lmSteps').textContent(),/Writer running/);assert(await disabled('lmRollback'));
   await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Finish the move: the warning and tick box come first, the timed finish is a setting, and the result shows each row with evidence',async()=>{const f=await fixture(browser);try{
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const calls=[],state={answering:true,version:'3.6.8',computer:'OLDSRV',moved:true,jobState:'cut-over'};let finish=null;
+  await f.page.route('**/api/repl/finish-move',async r=>{
+    const body=r.request().postDataJSON();calls.push(body);
+    if(body.action==='after'){finish=Object.assign({},finish,{afterDays:body.days,waiting:body.days?'Finishes by itself Dec 23 at 3:00 PM once the after-move checks pass.':''});}
+    if(body.action==='finish'){finish={result:'pass',finishedAt:new Date().toISOString(),rows:[{name:'Swap boot entry',result:'pass',evidence:'Removed {1}.'},{name:'Old Windows of this computer',result:'pass',evidence:'Removed C:\\Before move 2026-12-16 1404 (120 items).'},{name:'Moved server folder',result:'review',evidence:'Kept C:\\Moved server, because it still holds files the swap did not make: data.mdf.'}]};}
+    await r.fulfill({json:{ok:true,state,finish}});
+  });
+  await goTool(f,'replicate');
+  const p=f.page,disabled=id=>p.locator('#'+id).isDisabled();
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await viaTask(f,'[data-rp-fm="ag1|j-files"]');await p.waitForSelector('#fmDialog[open] #fmCheck:enabled');
+  assert.match(await p.locator('#fmWarn').textContent(),/removes the way back/);
+  assert(await disabled('fmGo'),'Finish waits for the tick box');
+  await p.locator('#fmAfter').selectOption('7');await p.waitForFunction(()=>/Finishes by itself/.test(document.querySelector('#fmStatus').textContent));
+  assert.equal(await p.locator('#fmAfter').inputValue(),'7');
+  await p.locator('#fmTick').check();assert(!await disabled('fmGo'));
+  if(process.env.SIMM_FINISH_PREVIEW){await p.locator('#fmDialog').screenshot({path:process.env.SIMM_FINISH_PREVIEW});}
+  await p.locator('#fmGo').click();await p.waitForFunction(()=>/Old Windows of this computer/.test(document.querySelector('#fmRows').textContent));
+  assert.match(await p.locator('#fmRows').textContent(),/Review · Kept C:\\Moved server/);
+  assert(await disabled('fmGo'),'a finished move cannot be finished again');
+  assert.deepEqual(calls.filter(c=>c.action!=='state').map(c=>[c.action,c.days,c.confirmed]),[['after',7,false],['finish',7,true]]);
+  await p.locator('#fmClose').click();assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Live move: the cutover settings choose the moved server\'s computer name, and the moved server checks offer Rename with an account only when the domain asks',async()=>{const f=await fixture(browser);try{
   f.state.ui.confirmStyle='tick';
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},

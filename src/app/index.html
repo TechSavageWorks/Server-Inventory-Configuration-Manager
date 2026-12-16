@@ -9668,6 +9668,17 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
             </div>
             <div class="restore-dialog-actions"><button class="secondary-button" id="lmCheck" type="button">Check now</button><button class="secondary-button danger-button" id="lmLeave" type="button">Switch replacement back</button><button class="secondary-button" id="lmPower" type="button">Turn on original server</button><button class="primary-button danger-primary" id="lmRollback" type="button">Restore services</button></div>
           </dialog>
+          <dialog class="shortcuts-dialog act-dialog hidden" id="fmDialog" aria-labelledby="fmTitle">
+            <div class="shortcuts-head"><h2 id="fmTitle">Finish the move</h2><button class="secondary-button" id="fmClose" type="button">Close</button></div><div class="about-body">
+            <div class="restore-alert danger" id="fmWarn">This removes the way back. On the moved server (the target) it deletes the target's own old Windows in C:\Before move, the swap's recovery files in C:\SIMMSwap and its boot entry, and the empty C:\Moved server folder, then closes the job. Switch replacement back and Roll back the move no longer work afterwards.</div>
+            <label class="vm-check" id="fmTickBox"><input type="checkbox" id="fmTick"> I checked the moved server and understand that the way back is removed.</label>
+            <label class="vm-field">Finish the move by itself<select id="fmAfter"><option value="0">Off</option><option value="7">7 days after the cutover</option><option value="14">14 days after the cutover</option><option value="30">30 days after the cutover</option></select></label>
+            <p class="migrate-help">When on, the moved server finishes the move by itself once the time has passed and its after-move checks pass. It never runs again by itself after a finish that left something to look at.</p>
+            <div id="fmRows" aria-live="polite"></div>
+            <div class="vm-note" id="fmStatus" role="status"></div>
+            </div>
+            <div class="restore-dialog-actions"><button class="secondary-button" id="fmCheck" type="button">Check now</button><button class="primary-button danger-primary" id="fmGo" type="button">Finish the move</button></div>
+          </dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="ttForm" aria-labelledby="ttFormTitle">
             <div class="shortcuts-head"><h2 id="ttFormTitle">Test failover on the target platform</h2><button class="secondary-button" id="ttFormClose" type="button">Close</button></div><div class="about-body" id="ttFormBody"></div>
           </dialog>
@@ -23517,6 +23528,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var hold=rpFileHold(j,fs||rpHybridDriveSummary(j));
     if(hold){return hold.label;}
     if(st.state==='error'){return 'Failed';}
+    if(st.state==='cut-over'&&st.moveFinish){var mf=st.moveFinish;if(mf.running){return 'Finishing the move';}if(mf.result==='pass'){return 'Move finished';}}
     if(j.recovery&&st.state==='idle'&&(j.recovery.stale||j.recovery.clockError)){return j.recovery.clockError?'Check clocks':'Last known';}
     if(fs&&st.state!=='cut-over'&&st.state!=='cutting-over'&&st.state!=='paused'&&st.state!=='held'){
       if(fs.state==='error'){return fs.failedCount>0?(fs.runningCount>0?'Failed \u00b7 copying':'Failed'):(fs.runningCount>0?'Files in use \u00b7 copying':'Files in use');}
@@ -24034,7 +24046,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       practiceButton(practice,function(){return practiceServer(p[0],p[1]);});f.appendChild(practice);
       f.appendChild(det);
       if(rpSeeded(j)&&!rpIsFilesOnly(j)&&alive.reachable&&j.status&&j.status.state!=='cut-over'&&j.status.state!=='cutting-over'){var tr0=el('div','dp-actions');tr0.appendChild(rpButton('Test failover','data-rp-test',want));f.insertBefore(tr0,det);}
-      if(j.status&&j.status.state==='cut-over'&&!rbFor(j.spec.name)){var tr1=el('div','dp-actions'),lb=rpButton('Roll back the move\u2026','data-rp-lm',want);lb.classList.add('danger-button');lb.title='Switch the moved server back and bring the old server\'s services back';tr1.appendChild(lb);f.insertBefore(tr1,det);}
+      if(j.status&&j.status.state==='cut-over'&&!rbFor(j.spec.name)){var tr1=el('div','dp-actions'),lb=rpButton('Roll back the move\u2026','data-rp-lm',want);lb.classList.add('danger-button');lb.title='Switch the moved server back and bring the old server\'s services back';tr1.appendChild(lb);var fb=rpButton(j.status.moveFinish&&j.status.moveFinish.result==='pass'?'Move finished':'Finish the move\u2026','data-rp-fm',want);fb.title='Remove the way back on the moved server and close the job';tr1.appendChild(fb);f.insertBefore(tr1,det);}
     });
     renderRpDetails();
   }
@@ -28799,6 +28811,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var id;
     if((id=b.getAttribute('data-rp-filter'))){setRpFilter(id);return;}
     if((id=b.getAttribute('data-rp-lm'))){var lp=id.split('|');lmOpen(lp[0],lp[1]);return;}
+    if((id=b.getAttribute('data-rp-fm'))){var fp=id.split('|');fmOpen(fp[0],fp[1]);return;}
     if((id=b.getAttribute('data-rp-test')||b.getAttribute('data-rp-goto-cutover'))){rpOpenJob(id);var cut=b.hasAttribute('data-rp-goto-cutover'),target=cut?byId('rpCutOpen'):byId('ttSection');
       if(cut){rpCutOpenForm();return;}
       if(!cut&&target.classList.contains('hidden')){showTool('failover');return;}
@@ -32299,6 +32312,47 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   lmConfirm('lmLeave','leave','Switch the replacement back?','The replacement restarts into its original Windows in about a minute. When its C: drive was swapped in as files, Windows Recovery first puts the original files back and keeps the moved server\u2019s files in C:\\Moved server. Verify isolation before turning on the old server.','Switch back');
   lmConfirm('lmRollback','rollback','Restore the old server’s services?','Keep the replacement isolated. The job stays paused until you resume it. Check applications and reconcile saved data first.','Restore services');
   lmConfirm('lmPower','power','Start the original server?','Keep the replacement isolated. Windows may start applications automatically.','Turn on');
+  // Finish the move (rule 310): on the moved server, remove the way back
+  // (the target's old Windows, the swap's recovery files and boot entry)
+  // and close the job, by a person's tick or by itself after N days.
+  var fm={timer:0};
+  function fmOpen(agent,job){
+    var dialog=byId('fmDialog');if(dialog.parentNode!==document.body){document.body.appendChild(dialog);}
+    clearTimeout(fm.timer);var j=rpJob(agent,job);fm={timer:0,agent:agent,job:job,name:(j&&j.spec&&j.spec.name)||''};
+    byId('fmTick').checked=false;byId('fmTitle').textContent='Finish the move of '+fm.name;
+    actShow(dialog,true,function(){if(!dialog.open){clearTimeout(fm.timer);}});fmCall('state');
+  }
+  function fmCall(action){
+    if(fm.busy||!fm.agent){return;}
+    var who=fm,body={agent:fm.agent,job:fm.job,action:action,confirmed:byId('fmTick').checked,days:Number(byId('fmAfter').value)||0};
+    clearTimeout(fm.timer);fm.busy=true;fm.err='';fmDraw();
+    request('POST','/api/repl/finish-move',body,function(err,data){
+      if(who!==fm||!byId('fmDialog').open){return;}
+      fm.busy=false;fm.err=err||'';if(data&&data.state){fm.st=data.state;fm.f=data.finish||null;fm.at=new Date();}
+      if(action!=='state'&&!err){rpRefresh();}
+      fmDraw();
+      fm.timer=setTimeout(function(){if(fm===who&&byId('fmDialog').open){fmCall('state');}},15000);
+    });
+  }
+  function fmDraw(){
+    var st=fm.st||{},f=fm.f||{},box=byId('fmRows');box.textContent='';
+    var ready=!!(st.answering&&st.moved&&st.jobState==='cut-over'),done=!!(f.result==='pass'&&!f.running);
+    if(f.running){rpcoRow(box,'Finish the move','Running since '+fmtClock(new Date(rpTime(f.startedAt)||Date.now())),'auto');}
+    vmArr(f.rows).forEach(function(r){rpcoRow(box,r.name,(r.result==='pass'?'Pass':r.result==='review'?'Review':'Fail')+' · '+r.evidence,r.result==='pass'?'ok':r.result==='review'?'check':'stop');});
+    {byId('fmAfter').value=String([0,7,14,30].indexOf(f.afterDays||0)>=0?(f.afterDays||0):0);}
+    byId('fmAfter').disabled=fm.busy||!ready||done;
+    byId('fmTick').disabled=fm.busy||!ready||done||!!f.running;
+    byId('fmGo').disabled=fm.busy||!ready||done||!!f.running||!byId('fmTick').checked;
+    byId('fmCheck').disabled=fm.busy;
+    var issue=fm.err||(st.error)||(st.answering===false?'Nothing answers at the moved server\'s address. Check the target at its console, then Check now.':'')||(st.answering&&!st.moved?'The computer answering is not the moved server, so there is nothing to finish there.':'');
+    var stat=byId('fmStatus');stat.className='vm-note'+(issue?' error':'');
+    stat.textContent=fm.busy?'Checking the moved server…':issue||(done?'The move is finished.':f.waiting||'')+(fm.at&&!issue&&!fm.busy?(f.waiting||done?' ':'')+'Last checked '+fmtWhen(fm.at.toISOString(),{today:true})+'.':'');
+  }
+  byId('fmClose').addEventListener('click',function(){clearTimeout(fm.timer);actShow(byId('fmDialog'),false);});
+  byId('fmCheck').addEventListener('click',function(){fmCall('state');});
+  byId('fmTick').addEventListener('change',fmDraw);
+  byId('fmAfter').addEventListener('change',function(){fmCall('after');});
+  byId('fmGo').addEventListener('click',function(){if(!byId('fmGo').disabled){fmCall('finish');}});
   function rpcoOpen(editor,post){
     var ref=editor?rpEditing:rpDetail;if(!ref){return;}
     var c=rpcoCurrent={agent:ref.agent,id:ref.id,editor:editor,post:post};

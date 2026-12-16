@@ -357,6 +357,8 @@ type replJobStatus struct {
 	StopReceipt  *vrStopReceipt `json:"stopReceipt,omitempty"`
 	Startup      *vrStartupRun  `json:"startup,omitempty"`
 	LeavingMoved bool           `json:"leavingMoved,omitempty"`
+	// MoveFinish is Finish the move on the moved server (rule 310).
+	MoveFinish *fmStatus `json:"moveFinish,omitempty"`
 	// Monitor records only ownership of alerting. It never authorizes a takeover.
 	Monitor *rmOwner `json:"monitor,omitempty"`
 	// Checkpoint is the last complete primary disk set. Unlike RecoveryPoint,
@@ -1649,6 +1651,9 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 	if a.rehearsingLocked() && (action == "cutover" || action == "shutdown" || action == "rollback" || action == "leave-moved-server" || action == "finish-by-hand") {
 		return errors.New("wait for service rehearsal on this server to finish")
 	}
+	if action == fmActFinish || strings.HasPrefix(action, fmActAfterPref) {
+		return a.finishActionLocked(job, action)
+	}
 	switch action {
 	case "pause", "pause-anyway":
 		// Pause anyway is the confirmed form (rule 289): a plain Pause never
@@ -2018,6 +2023,9 @@ func (a *replAgent) Tick() {
 	changed := false
 	for _, job := range a.jobs {
 		state := job.status.State
+		if state == replStateCutDone && a.moved[job.spec.ID] && a.tickFinishLocked(job, now) {
+			changed = true
+		}
 		if state == replStateCutDone || a.targetsBootDevice(job.spec) {
 			continue
 		}

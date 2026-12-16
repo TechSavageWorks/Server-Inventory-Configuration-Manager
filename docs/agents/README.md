@@ -474,3 +474,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [307](rules/301-310.md#rule-307) | Prepare's writes are rehearsed before the old server stops, and every write takes over what Windows refuses |
 | [308](rules/301-310.md#rule-308) | The moved server's first start fixes its drive letters, clock and replication by itself |
 | [309](rules/301-310.md#rule-309) | Every migration ends with automatic checks and fixes on the moved server |
+| [310](rules/301-310.md#rule-310) | Finish the move removes the way back only when asked, or by itself after N days with passing checks |

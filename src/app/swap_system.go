@@ -370,6 +370,8 @@ func swapUndoReady(root string) (*swapJournal, string) {
 	case "done":
 	case "undone":
 		return &j, "The swap was already undone."
+	case "finishing":
+		return &j, "The move was finished (Finish the move), so the way back was removed."
 	default:
 		return &j, "The swap did not finish (" + j.Phase + "), so there is nothing to undo."
 	}

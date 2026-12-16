@@ -2839,6 +2839,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/jobdns", a.handleReplJobDNS)
 	mux.HandleFunc("/api/repl/aftercut", a.handleReplAfterCut)
 	mux.HandleFunc("/api/repl/livetarget-rollback", a.handleReplLiveRollback)
+	mux.HandleFunc("/api/repl/finish-move", a.handleReplFinishMove)
 	mux.HandleFunc("/api/repl/dryrun", a.handleReplDryRun)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
 	mux.HandleFunc("/api/repl/monitor", a.handleReplMonitor)
