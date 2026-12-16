@@ -17,6 +17,62 @@ Run `go test -count=1 -v -run '^TestGuidedReturnFullServerRoundTrip$' ./src/app`
 
 The interrupted case loses the response after the agent saves the return job, reopens the console, fails the destination after a partial write and restarts the agent. The incomplete disk must have no usable recovery point. A lost reply to the later start request requires ownership reconciliation. Neither request may run twice. The test cannot establish a Windows boot, an actual power state or network availability.
 
+### Phase 7 sustained write trials
+
+[PR #1071](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1071) covers step 5 of the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook). Use Go 1.20.14 from the repository root.
+
+```sh
+go test -count=1 -v -run '^TestRecovery(Measure|Sustained)' ./src/app
+SIMM_RECOVERY_SECONDS=120 SIMM_RECOVERY_CAPTURE=1 go test -count=1 -v -run '^TestRecoverySustainedRoundTrip$' ./src/app
+```
+
+The short test runs at least three seconds per direction. The optional duration is 3–120 seconds per direction. Capture saves two synthetic input files, `move.json` and `return.json`, under a new `build/work/recovery-*` directory. Without capture the test only logs the reports.
+
+#### Cloud simulation
+
+An independent writer targets one 1 KiB record every 50 ms on a 20 MiB memory disk. Each record has a trial, direction and sequence number. The client checks the bytes before acknowledging the write and keeps its receipts outside the images. The agents copy snapshots over loopback HTTPS while writes continue. The observer scans the receiving disk after each incremental copy and again after the final copy. A separate transaction on the new owner must succeed and read back. The return also needs a new verified forward copy.
+
+On 16 December 2026, the 120-second Linux cloud trial on `98172ec6` produced the following observations. Each direction included 40 incremental rounds. Each old-owner write count excludes one additional successful probe on the new owner.
+
+| Direction | Workload (s) | Writes | Writes/s | Copy time (s) | Payload (MiB/s) | Disk writes (MiB/s) | Peak queue | At freeze | Client gap (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A to B | 120.186 | 2403 | 19.99 | 7.390 | 6.57 | 43.84 | 61 | 3 | 0.393 |
+| B to A | 120.230 | 2403 | 19.99 | 9.219 | 5.68 | 35.14 | 61 | 4 | 0.699 |
+
+All 4,808 test IDs including both probes matched in order. There were no missing, duplicate, altered, unexpected or uncertain writes. An independent calculation reproduced every record checksum, all replica prefix hashes, the rates, backlog and client gaps. The separate fault test removed `w2`, duplicated `w3` and altered `w5`. The report identified all three IDs.
+
+The sender counts compressed payload bytes. The receiver counts logical disk writes, including the copied journal and whole changed chunks. Each rate divides total bytes by the sum of measured round times from sync request to observed completion. Seed, idle intervals and final cutover are excluded. These rates describe the fixture. They cannot predict link capacity, physical disk speed or a Windows outage.
+
+Backlog counts acknowledged writes beyond the replica’s verified sequence of IDs and checksums. Sample at each round's start and finish and at freeze. The peak is the largest sample. The gap spans the last confirmed client write before freeze through the first confirmed write on the next owner, using a single elapsed clock. Neither boot time nor service startup establishes client success.
+
+#### Check one direction offline
+
+Use one UTF-8 JSON object per direction, up to 16 MiB. Use only synthetic identifiers and checksums. Omit data values and credentials. The captured files are working examples. In Windows PowerShell, set `$path` to one input file and use the matching built executable.
+
+```powershell
+$result = Get-Content -Raw -Encoding UTF8 $path | & .\build\Server-Inventory-Configuration-Manager.exe --cli recovery-measure
+$LASTEXITCODE
+($result | ConvertFrom-Json).report
+```
+
+| Input | Required evidence |
+| --- | --- |
+| `kind`, `trial`, `direction`, `job`, `from`, `to` | Label the source `simulation` or `lab`. Use `move` or `return`, the correct job and distinct owners. The label records the observer's claim. It does not certify provenance. |
+| `workload`, `bytesPerWrite`, `started`, `frozen` | Identify the workload, its fixed record size and the interval. Use RFC 3339 timestamps from one independent observer throughout. Use short synthetic labels and IDs, beginning with a letter or digit and containing only ASCII letters, digits, dots, underscores, colons or hyphens, up to 96 characters. |
+| `acknowledged`, `firstSuccess` | Ordered old-owner receipts, then a separate new-owner success. Each has a unique `id`, the `sha256` of the verified bytes, `owner` and `at`. The first success counts in reconciliation, separate from the old-owner workload rate. |
+| `emptyAtStart`, `rounds` | Verify the replica's test namespace starts empty. Include every completed incremental round in order, at most 4,096. Record `job`, consecutive `sequence`, `started`, `finished`, `payloadBytes`, `writtenBytes`, `applied` and `prefixSHA256`. At least two rounds must overlap acknowledged writes. |
+| `completeHistory`, `unconfirmed`, `recovered` | Confirm completeness only with an independent history and a full new-owner scan. Supply both arrays of `id` and `sha256`, including the successful probe in the recovered order. Keep duplicates. Use `[]` for a measured empty list. Allow up to 49,999 old-owner and uncertain receipts combined and 50,000 recovered rows. |
+
+For each replica sample, count all observed test records as `applied`. Hash their observed order with SHA-256. For each record append its exact ID, one tab, the lowercase hexadecimal checksum and one line feed in UTF-8. For zero records hash the empty byte string. Never construct this digest from the client's expected list.
+
+Exit 0 means the supplied observations agree. Exit 5 flags differences or incomplete evidence. Inspect `report.problems` and `report.differences` by ID. An absent measurement is `null`, a measured zero is `0`. Exit 1 rejects malformed input or conflicting client identities and exit 2 rejects extra arguments. The command runs offline and cannot authorize any action.
+
+#### Isolated Hyper-V lab still required
+
+Complete steps 1–4 first. Use the approved isolated test client, disposable share and test database, independent fallback and a fresh trial ID per workload. Record the exact configuration, write pattern and duration. During each handoff, stop the workload and verify the previous owner is off before starting the new owner. Preserve the client history outside both guests. Keep ordinary clients blocked. Verify sole ownership and obtain separate administrator approval for each restart and test admission. Never expose the replica to collect a sample. Use an independently verified read-only copy or leave the measurement unknown.
+
+Repeat in both directions. Stop on failed checks, stale evidence or ambiguous ownership. Keep the reason and affected IDs, reconcile every uncertain result without repeating the write and require separate administrator approval before ordinary access. Verify fresh protection after return. Live application, network and Hyper-V timings remain unknown.
+
 ### Phase 7 configuration trials
 
 [PR #1068](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1068) covers step 4 of the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook). Run `go test -count=1 -v -run '^TestRecoveryConfiguration' ./src/app` with Go 1.20.14. Windows also exercises the Hyper-V provider script with in-memory commands. The tests use synthetic data and loopback connections. They do not operate a real switch, boot a VM or connect to a Windows share or SQL instance.
