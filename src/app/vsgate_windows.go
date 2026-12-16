@@ -181,7 +181,7 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 			if p.Dest == "" || !sel.permOf(p.Letter) {
 				continue
 			}
-			n := 0
+			n, changed := 0, 0
 			L := strings.ToUpper(p.Letter)
 			sel.say("permissions", L, "running", "")
 			source := `\\` + plan.Source + `\` + p.Letter + `$\`
@@ -209,7 +209,7 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 				if rels, ok := scope(p.Letter); ok {
 					o.a.vmwareLog("Checking ownership, access and auditing of the %d changed paths on %s:.", len(rels), p.Letter)
 					for _, rel := range rels {
-						if err := vsCheckTree(ctx, p, source, rel, &n); err != nil {
+						if err := vsCheckTreeSince(ctx, p, source, rel, &n, vsPassStart(p), &changed); err != nil {
 							sel.say("permissions", L, "failed", err.Error())
 							return err
 						}
@@ -220,11 +220,14 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 				}
 			}
 			o.a.vmwareLog("Checking ownership, access and auditing on %s:.", p.Letter)
-			if err := vsCheckTree(ctx, p, source, "", &n); err != nil {
+			if err := vsCheckTreeSince(ctx, p, source, "", &n, vsPassStart(p), &changed); err != nil {
 				sel.say("permissions", L, "failed", err.Error())
 				return err
 			}
 			o.a.vmwareLog("Verified permissions on %d items on %s:.", n, p.Letter)
+			if changed > 0 {
+				o.a.vmwareLog("%s: %d items changed on the old server after its last copy started (logs and other files still being written there), so they were not compared.", p.Letter, changed)
+			}
 			sel.say("permissions", L, "passed", fmt.Sprintf("%d items checked, the whole drive", n))
 		}
 		if live := o.a.vsPlanCopy(); !vsSameTargets(plan, live) || (final && vsReadyForPrepare(live) != "") {
@@ -243,4 +246,17 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 		}
 		return nil
 	})
+}
+
+// vsPassStart is when the drive's last final copy started, or zero when it
+// is not known (then every item must match).
+func vsPassStart(p vsPair) time.Time {
+	if !p.FinalOK || p.FinalAt.IsZero() {
+		return time.Time{}
+	}
+	if p.Receipt != nil && !p.Receipt.Started.IsZero() && !p.Receipt.Started.After(p.FinalAt) {
+		return p.Receipt.Started
+	}
+	// No record of the start: a final pass takes well under this.
+	return p.FinalAt.Add(-3 * time.Hour)
 }

@@ -199,10 +199,28 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, p vsPair, source stri
 	}
 	stopped, running := o.lcServiceFacts()
 	var out []cutFinding
+	cutoff, settled := vsPassStart(p), 0
+	if !cutoff.IsZero() {
+		cutoff = cutoff.Add(-vsChangedSlack)
+	}
 	for _, pr := range problems {
 		path := L + `:\` + pr.Rel
-		f := cfFinding(part, pr.Kind, path, pr.Err.Error(), vsFacts(filepath.Join(source, pr.Rel)), vsFacts(filepath.Join(p.Dest, pr.Rel)), stopped, running)
+		src := vsFacts(filepath.Join(source, pr.Rel))
+		f := cfFinding(part, pr.Kind, path, pr.Err.Error(), src, vsFacts(filepath.Join(p.Dest, pr.Rel)), stopped, running)
+		// 3.6.4 (rule 299): a minor difference on an item the old server
+		// changed after this copy began (a rotating log) is expected while
+		// processes outside the stop list run; it is logged, not paused on.
+		if f.Severity == cfMinor && !cutoff.IsZero() && pr.Rel != "" && (pr.Kind == "vanished" || (src != nil && src.Exists && src.Modified.After(cutoff))) {
+			settled++
+			continue
+		}
 		out = append(out, f)
+	}
+	if settled > 0 {
+		o.a.vmwareLog("%s: %d items changed on the old server after its last copy started (logs and other files still being written there), so they were not compared.", L, settled)
+	}
+	if len(out) == 0 && !tooMany {
+		return nil, nil
 	}
 	if tooMany {
 		out = append(out, cfBlockingFinding(part, "many", fmt.Sprintf("More than %d differences on %s:", cfMaxFindings, L), "Too many differences to accept one by one. Find what still writes to the old server, stop it, then retry this part."))
