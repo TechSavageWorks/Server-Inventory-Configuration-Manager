@@ -4,9 +4,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
@@ -339,7 +342,10 @@ func (o *lcWindowsOps) waitServicesBack() (bool, string) {
 // brought across, as with any change after the final copy.
 const lcReuseFinal = 4 * time.Hour
 
-func (o *lcWindowsOps) reusableFinal() bool {
+func (o *lcWindowsOps) reusableFinal() bool { return o.finalWithin(lcReuseFinal) }
+
+// finalWithin reports whether every drive finished its final copy within d.
+func (o *lcWindowsOps) finalWithin(d time.Duration) bool {
 	plan := o.a.vsPlanCopy()
 	if plan == nil || lcBinding(plan) != lcBinding(o.plan) || vsReadyForPrepare(plan) != "" {
 		return false
@@ -349,7 +355,7 @@ func (o *lcWindowsOps) reusableFinal() bool {
 		if p.Dest == "" {
 			continue
 		}
-		if !p.FinalOK || p.FinalAt.IsZero() || time.Since(p.FinalAt) > lcReuseFinal || time.Since(p.FinalAt) < 0 {
+		if !p.FinalOK || p.FinalAt.IsZero() || time.Since(p.FinalAt) > d || time.Since(p.FinalAt) < 0 {
 			return false
 		}
 		any = true
@@ -696,6 +702,8 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	if a.growGate.hold != nil {
 		return errors.New("the target is expanding a drive. Wait for verification before cutting over")
 	}
+	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan}
+	a.lcResume(ops)
 	if err := a.livecut.Begin(agent, job, plan, time.Now()); err != nil {
 		return err
 	}
@@ -705,10 +713,71 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		a.livecut.mu.Unlock()
 		return errors.New("an update is being installed; try again after it finishes")
 	}
-	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan}
 	go func() {
 		defer a.endCriticalOperation()
 		a.livecut.Run(ops, func(line string) { a.vmwareLog("Live cutover of %s: %s", plan.Source, line) }, time.Now)
+		a.lcSave()
 	}()
 	return nil
+}
+
+func (a *application) lcSavedPath() string {
+	return filepath.Join(a.update.appDataRoot, "Replication", "Live-Cutover.json")
+}
+
+// lcSave keeps a stopped cutover on disk, or removes the record once the
+// cutover finished, so an update between its steps carries on (lcSaved).
+func (a *application) lcSave() {
+	path := a.lcSavedPath()
+	saved := a.livecut.Saved(time.Now())
+	if saved == nil {
+		_ = os.Remove(path)
+		return
+	}
+	data, err := json.MarshalIndent(saved, "", "  ")
+	if err == nil {
+		_ = os.MkdirAll(filepath.Dir(path), 0700)
+		err = os.WriteFile(path, data, 0600)
+	}
+	if err != nil {
+		a.vmwareLog("Live cutover: the record of the steps done could not be saved: %v", err)
+	}
+}
+
+// lcResume gives a cutover started after an update or restart the steps an
+// earlier run of the application finished: from the saved record, or, when
+// an older version kept none, from what can be seen now (the old server
+// answers nothing and every drive's final copy is recent).
+func (a *application) lcResume(o *lcWindowsOps) {
+	if o.plan == nil || a.livecut.View() != nil {
+		return
+	}
+	now := time.Now()
+	if data, err := os.ReadFile(a.lcSavedPath()); err == nil {
+		var saved lcSaved
+		if json.Unmarshal(data, &saved) == nil && saved.View.Agent == o.agent && saved.View.Job == o.job && a.livecut.Restore(&saved, now) {
+			a.vmwareLog("Live cutover: carrying on from the steps an earlier run finished (saved %s).", uiWhen(saved.Saved))
+			return
+		}
+	}
+	// The old server is off, so nothing changed there after its final
+	// copy: allow the same age as a saved record.
+	if !o.plan.Shutdown || !o.finalWithin(lcSavedMaxAge) {
+		return
+	}
+	probe := o.sourceProbe()
+	if probe == nil {
+		return
+	}
+	for i := 0; i < lcOffChecks; i++ {
+		if i > 0 {
+			time.Sleep(lcOffEvery)
+		}
+		if what := probe(); what != "" {
+			return
+		}
+	}
+	if a.livecut.Restore(lcOffAlready(o.agent, o.job, o.plan, lcBinding(o.plan), now), now) {
+		a.vmwareLog("Live cutover: the old server answers nothing and every drive finished its final copy within the last %s, so the cutover carries on at Prepare.", lcSavedMaxAge)
+	}
 }
