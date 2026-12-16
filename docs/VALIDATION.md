@@ -17,6 +17,28 @@ Run `go test -count=1 -v -run '^TestGuidedReturnFullServerRoundTrip$' ./src/app`
 
 The interrupted case loses the response after the agent saves the return job, reopens the console, fails the destination after a partial write and restarts the agent. The incomplete disk must have no usable recovery point. A lost reply to the later start request requires ownership reconciliation. Neither request may run twice. The test cannot establish a Windows boot, an actual power state or network availability.
 
+### Phase 7 configuration trials
+
+[PR #1068](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1068) covers step 4 of the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook). Run `go test -count=1 -v -run '^TestRecoveryConfiguration' ./src/app` with Go 1.20.14. Windows also exercises the Hyper-V provider script with in-memory commands. The tests use synthetic data and loopback connections. They do not operate a real switch, boot a VM or connect to a Windows share or SQL instance.
+
+| One change per trial | Software observation in both directions | Limit |
+| --- | --- | --- |
+| Second server pair | Two jobs shared a local job ID, a tester, a console journal and a service queue. Receipts arrived in the opposite order. Reopening kept each pair’s startup proof, fixed address, synthetic values and admission separate. Changed file permissions on one pair stopped its writes and left the other pair able to finish. | The queue, persistence and decision checks ran in Go. Boot, service, permission and client observations were simulated. |
+| Second disk | HTTPS agents and receivers copied a system disk and an equal-sized data disk in memory. Windows disk numbers and receiver order differed. The workload and permission digests traveled on the data disk. Both images matched after cutover, return and renewed protection. The reverse seed sent 12 MiB across 40 MiB of images. Five ordered receipts survived one simulated return restart. | This route uses independent isolation and manual startup checks. Automatic isolation requires one system disk per VM. |
+| Second adapter | Adding a connected or disconnected adapter on either guest blocked tester admission and ordinary access. A late adapter change during a rule update also prevented relaxation. | Automatic isolation requires exactly one connected, supported adapter per VM on the same switch. A spare counts as an additional adapter. |
+| Second host | Both local-host fixtures applied and read back the approved rules. A missing local guest or a changed management host blocked access changes, even with matching guest names. | Each pair must be on one local, non-clustered Hyper-V host. Split-host enforcement and continuing on a moved pair are unsupported. |
+
+The negative controls also reject shared server, disk, adapter and fixed address reservations, changed hardware, missing or ambiguous partition identities, swapped receipts and an altered saved destination. A test client may serve both pairs. An address reserved for a server on that switch cannot also be its peer’s tester. Existing plans retain their recorded hardware checks. Only new enrollments record the individual VM, disk, adapter and MAC digests.
+
+**Pending isolated Windows lab.** Complete [application and background checks](#verify-background-recovery-and-application-checks) and the [interruption trials](#phase-7-interruption-trials) first. Start each row above with a fresh independent recovery image and external isolation. Keep all ordinary clients blocked through a refusal. Do not test a rejected configuration by overriding the guard.
+
+1. Use two disposable pairs with distinct disk identities and addresses. Finish their handoffs in opposite orders. Close and reopen the console, fail one permission check and verify the other pair’s progress independently.
+2. Return to one pair. Add an equal-size data disk, change enumeration order and verify each partition identity against its intended device before copying. Check files, share permissions and synthetic receipts on the data disk after each handoff. Use independent controls for client isolation.
+3. Restore one disk. Add a second adapter to one guest at a time. Repeat with the adapter disconnected. Observe both clients on every path and verify no exception opens.
+4. Restore one adapter. Check a complete local pair on the second host with its own management service. Then test the split-host refusal under independent isolation. Keep both copies until the actual owner and every client path have been verified.
+
+For each direction keep an external record of build, UTC times, host and guest identities, job, disk map, adapters, addresses, routes, DNS, service state, permission digests and expected and observed synthetic receipts. Record who approved each restart, tester admission and general release separately. Count restarts and network changes. Check the approved client and an ordinary client independently. A stale result, uncertain write, conflicting owner or unexpected connection stops the trial. Reconcile the evidence before continuing. Never retry an uncertain write or repeat a restart or network change.
+
 ### Verify client isolation on Hyper-V
 
 Exercise [Client isolation](USER_GUIDE.md#control-client-access-during-a-hyper-v-migration) with two disposable Windows VMs, one dedicated test client and a second, ordinary client. Keep the clients independent of both server images. Use a private switch and an application that listens on TCP and UDP on IPv4 and IPv6. Include a separate health port outside the selected set. A failed application request alone cannot establish that a rule worked.

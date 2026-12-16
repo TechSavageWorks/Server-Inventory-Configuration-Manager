@@ -122,7 +122,7 @@ func (w bootWatch) validReceipt(now time.Time) bool {
 		return false
 	}
 	if w.Startup.Grant.Original {
-		_, err := w.Plan.rvReverseProof(*s, now)
+		_, err := w.Plan.rvReverseReceipt(*s, now)
 		return err == nil
 	}
 	return !s.CutoverAt.After(now) && w.Plan.accessReceipt(*s)

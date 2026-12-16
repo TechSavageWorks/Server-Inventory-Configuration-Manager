@@ -157,6 +157,7 @@ func rvCopyReceipt[T any](p *T) *T {
 func rvClone(r rvRecord) rvRecord {
 	if r.Access != nil {
 		a := *r.Access
+		a.Resources = append([]string(nil), a.Resources...)
 		a.Events = append([]accessEvent(nil), a.Events...)
 		if a.Profile != nil {
 			profile := a.Profile.clone()
@@ -198,6 +199,10 @@ func (s *rvStore) Get(id string) (rvRecord, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
+	return s.getLocked(id)
+}
+
+func (s *rvStore) getLocked(id string) (rvRecord, bool) {
 	for _, r := range s.records {
 		if r.ID == id {
 			return rvClone(*r), true
@@ -223,6 +228,10 @@ func (s *rvStore) Put(record rvRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
+	return s.putLocked(record)
+}
+
+func (s *rvStore) putLocked(record rvRecord) error {
 	if s.problem != nil {
 		return s.problem
 	}
