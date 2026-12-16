@@ -246,3 +246,31 @@ func TestSwapUndoRefusesWithoutTheOwnWindows(t *testing.T) {
 		t.Fatal("moved server must stay")
 	}
 }
+
+// The Prepare rehearsal (rule 307) the cutover reads comes from the last
+// swap check: only that job's, only when it ran, and failing on any write
+// the rehearsal could not fix.
+func TestPrepareRehearsalFromSwapCheck(t *testing.T) {
+	now := time.Now()
+	if _, err := sfRehearsalFrom(nil, "j"); err == nil {
+		t.Fatal("no check must mean no rehearsal")
+	}
+	if _, err := sfRehearsalFrom(&sfCheck{At: now, Job: "j"}, "j"); err == nil {
+		t.Fatal("a check that did not rehearse must not count")
+	}
+	if _, err := sfRehearsalFrom(&sfCheck{At: now, Job: "other", Rehearsed: true}, "j"); err == nil {
+		t.Fatal("another job's rehearsal must not count")
+	}
+	r, err := sfRehearsalFrom(&sfCheck{At: now, Job: "j", Rehearsed: true, RehearsalSeconds: 3, Blocks: []string{"Windows Update waits."}}, "j")
+	if err != nil || !r.OK || !r.InjectsStorage || r.Seconds != 3 {
+		t.Fatalf("clean rehearsal: %+v %v", r, err)
+	}
+	r, err = sfRehearsalFrom(&sfCheck{At: now, Job: "j", Rehearsed: true, Blocks: []string{sfRehearsalPrefix + "the swap folder: denied"}}, "j")
+	if err != nil || r.OK || !strings.Contains(r.Detail, "swap folder") {
+		t.Fatalf("failed write: %+v %v", r, err)
+	}
+	f := &bhFacts{Rehearsed: true, RehearsalSeconds: 4}
+	if c := sfCheckFrom(f, nil, "j", `C:\Moved server\C`, true, now); !c.Rehearsed || c.RehearsalSeconds != 4 {
+		t.Fatalf("sfCheckFrom lost the rehearsal: %+v", c)
+	}
+}

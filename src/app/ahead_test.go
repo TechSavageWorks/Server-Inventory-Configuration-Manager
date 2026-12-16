@@ -408,7 +408,7 @@ func TestReadinessShowsTheAheadViewAndDowntime(t *testing.T) {
 }
 
 func TestPrepareRehearsalHookIsAStub(t *testing.T) {
-	if _, err := lcPrepRehearse.prepareRehearsal("job1"); err != errLcNoRehearsal {
+	if _, err := (lcNoRehearsal{}).prepareRehearsal("job1"); err != errLcNoRehearsal {
 		t.Fatalf("stub: %v", err)
 	}
 }

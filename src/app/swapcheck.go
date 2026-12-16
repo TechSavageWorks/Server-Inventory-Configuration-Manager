@@ -35,6 +35,40 @@ type sfCheck struct {
 	// image holds (rule 306, sfStorageCheck).
 	Storage []sfBootStorage `json:"storage,omitempty"`
 	WinRE   *sfWinRE        `json:"winre,omitempty"`
+	// Rehearsed: the check also rehearsed every write Prepare makes
+	// (rule 307); its unfixable writes are among Blocks.
+	Rehearsed        bool    `json:"rehearsed,omitempty"`
+	RehearsalSeconds float64 `json:"rehearsalSeconds,omitempty"`
+}
+
+// sfRehearsalPrefix starts every block the Prepare rehearsal reports.
+const sfRehearsalPrefix = "Prepare could not write "
+
+// sfRehearsalFrom turns the last swap check into the cutover's Prepare
+// rehearsal (rule 307), or says why there is none for job.
+func sfRehearsalFrom(c *sfCheck, job string) (lcPrepRehearsal, error) {
+	switch {
+	case c == nil || c.At.IsZero():
+		return lcPrepRehearsal{}, errors.New("Prepare was not rehearsed yet")
+	case c.Job != "" && job != "" && c.Job != job:
+		return lcPrepRehearsal{}, errors.New("the last Prepare rehearsal was for another job")
+	case c.Error != "":
+		return lcPrepRehearsal{}, errors.New("the Prepare rehearsal could not run: " + c.Error)
+	case !c.Rehearsed:
+		return lcPrepRehearsal{}, errors.New("Prepare was not rehearsed yet")
+	}
+	r := lcPrepRehearsal{At: c.At, OK: true, Seconds: c.RehearsalSeconds, InjectsStorage: true}
+	var bad []string
+	for _, b := range c.Blocks {
+		if strings.HasPrefix(b, sfRehearsalPrefix) {
+			bad = append(bad, b)
+		}
+	}
+	if len(bad) > 0 {
+		r.OK = false
+		r.Detail = strings.Join(bad, " ")
+	}
+	return r, nil
 }
 
 // sfCheckFresh is how long a passed check counts; sfCheckEvery is how often
@@ -55,6 +89,7 @@ func sfCheckFrom(facts *bhFacts, err error, job, stage string, driversReady bool
 		c.Error = err.Error()
 		return c
 	}
+	c.Rehearsed, c.RehearsalSeconds = facts.Rehearsed, facts.RehearsalSeconds
 	c.Blocks = append(c.Blocks, facts.Blocks...)
 	c.Notes = append(c.Notes, facts.Notes...)
 	c.Storage = append([]sfBootStorage(nil), facts.BootStorage...)

@@ -617,7 +617,7 @@ function Test-PrepareWrites([string]$Root, [bool]$Deep) {
         @('the fix-up folder in the moved server', { & $probe (Join-Path $Root $script:OfflineFolder) }),
         @('the moved server''s startup scripts', { & $probe (Join-Path $Root 'Windows\System32\GroupPolicy\Machine\Scripts\Startup'); & $openForWrite (Join-Path $Root 'Windows\System32\GroupPolicy\Machine\Scripts\scripts.ini'); & $openForWrite (Join-Path $Root 'Windows\System32\GroupPolicy\gpt.ini') }),
         @('the moved server''s agent folder', { & $probe (Join-Path $Root 'ProgramData\Server Inventory and Migration Manager Agent') }),
-        @('the swap folder', { & $probe (Join-Path $moved 'Swap'); & $probe $moved }),
+        @('the swap folder', { & $probe ($moved.Substring(0, 2) + '\SIMMSwap'); & $probe $moved }),
         @('the work folder', { & $probe $WorkPath }),
         @('the moved server''s driver store', { [void](Get-WindowsDriver -Path ($Root + '\') -ErrorAction Stop) }),
         @('the moved server''s registry', {
@@ -651,7 +651,7 @@ function Test-PrepareWrites([string]$Root, [bool]$Deep) {
             $rec = Find-RecoveryImage $WorkPath
             if (-not $rec) { throw 'this computer has no Windows Recovery image' }
             try {
-                $folder = Join-Path $moved 'Swap'
+                $folder = $moved.Substring(0, 2) + '\SIMMSwap'
                 New-Item -ItemType Directory -Path $folder -Force | Out-Null
                 [void](New-SwapImage $rec.Path ([string](Get-Process -Id $PID).Path) $folder ('0' * 32) 'rehearsal.wim')
                 Remove-Item -LiteralPath (Join-Path $folder 'rehearsal.wim') -Force -ErrorAction SilentlyContinue
@@ -1009,7 +1009,7 @@ function Get-WinreListing([string]$Wim) {
 }
 
 function Get-FilesFacts {
-    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; stage = $ImagePath; volume = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; runningFromVhd = $false; recovery = $false; stagedWindows = ''; guestDrivers = $null; rehearsed = $false; blocks = @(); notes = @() }
+    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; stage = $ImagePath; volume = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; runningFromVhd = $false; recovery = $false; stagedWindows = ''; guestDrivers = $null; rehearsed = $false; rehearsalSeconds = 0; blocks = @(); notes = @() }
     $blocks = New-Object System.Collections.ArrayList
     $notes = New-Object System.Collections.ArrayList
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
@@ -1057,7 +1057,9 @@ function Get-FilesFacts {
         $mark = Join-Path $WorkPath 'swap-rehearsal.json'
         $deep = $true
         if (Test-Path -LiteralPath $mark) { $deep = ((Get-Date) - (Get-Item -LiteralPath $mark).LastWriteTime).TotalHours -gt 6 }
+        $rehearsalStart = Get-Date
         $problems = @(Test-PrepareWrites $ImagePath.TrimEnd('\') $deep)
+        $facts.rehearsalSeconds = [Math]::Round(((Get-Date) - $rehearsalStart).TotalSeconds, 1)
         foreach ($p in $problems) { [void]$blocks.Add($p) }
         $facts.rehearsed = $true
         if ($deep -and $problems.Count -eq 0) { [IO.File]::WriteAllText($mark, ('{"at":"' + (Get-Date).ToUniversalTime().ToString('o') + '"}'), (New-Object Text.UTF8Encoding($false))) }
