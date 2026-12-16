@@ -345,6 +345,7 @@ type replRoundRecord struct {
 type replJobStatus struct {
 	// Identifies this pause only. A reviewed resume cannot cross an agent restart.
 	ReturnPause  string         `json:"returnPause,omitempty"`
+	ReturnReview string         `json:"returnReview,omitempty"`
 	StopReceipt  *vrStopReceipt `json:"stopReceipt,omitempty"`
 	Startup      *vrStartupRun  `json:"startup,omitempty"`
 	LeavingMoved bool           `json:"leavingMoved,omitempty"`
@@ -1553,8 +1554,11 @@ func (a *replAgent) reviewedAction(id, action, attempt string, finished time.Tim
 		if job.status.State == replStatePaused && action != "clear" && action != "pause" {
 			return errReturnPaused
 		}
-		if action == "cutover" && (job.running || job.status.State != replStateIdle || !job.status.Consistent || job.status.RescanNext) {
-			return errors.New("wait for a complete reverse copy before approving cutover")
+		if action == "cutover" && (job.running || approval == nil || !job.status.returnReady(approval.Recovery)) {
+			return errors.New("wait for a complete reverse copy and review cutover after the latest interruption")
+		}
+		if action == "shutdown" || action == "rollback" {
+			return errors.New("use Protect in reverse to verify ownership. The reviewed final copy handles its own shutdown")
 		}
 	}
 	if job.status.Native != nil {

@@ -110,6 +110,7 @@ const (
 // Only the direct, reviewed console cutover may move a guided reverse job.
 // Older bulk, scheduled, by-hand and generic job actions have no approval.
 type rvCutoverApproval struct {
+	Recovery  string     `json:"recovery,omitempty"`
 	Forward   bool       `json:"forward,omitempty"`
 	Operation string     `json:"operation"`
 	Revision  string     `json:"revision"`
@@ -163,6 +164,13 @@ func (f *rvReturn) advance(step, writer, ref string, now time.Time) {
 	f.Step, f.Writer = step, writer
 	f.Version++
 	f.Events = append(f.Events, rvEvent{Step: step, Writer: writer, Reference: ref, At: now.UTC()})
+}
+
+func (f *rvReturn) recoveryDigest() string {
+	if f.Recovered == nil {
+		return ""
+	}
+	return f.Recovered.Digest
 }
 
 func rvStartReturn(r rvRecord, seen replSeenJob, spec replJobSpec, pin string, now time.Time) (*rvReturn, error) {

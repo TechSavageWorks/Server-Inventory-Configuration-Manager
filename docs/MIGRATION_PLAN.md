@@ -20,7 +20,7 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 
 ## Phase 7 recovery runbook
 
-**Lab work for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Start with steps 1 and 2.** The [Windows Server 2025 lab](VALIDATION.md#automatic-startup-results-on-windows-server-2025) verified startup and fixed addresses in both directions with one system disk and one adapter per VM on one Hyper-V host. The [development changes in #1043](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1043) add optional checks in the local Target Service. Their [live qualification](VALIDATION.md#verify-background-recovery-and-application-checks) remains open. An administrator still approves each restart, admits the test client and decides when to [open access to other clients](USER_GUIDE.md#control-client-access-during-a-hyper-v-migration).
+**Lab work for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Start with steps 1 and 2.** The [Windows Server 2025 lab](VALIDATION.md#automatic-startup-results-on-windows-server-2025) verified startup and fixed addresses in both directions with one system disk and one adapter per VM on one Hyper-V host. [PR #1043](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1043) adds optional checks in the local Target Service. Their [live qualification](VALIDATION.md#verify-background-recovery-and-application-checks) remains open. [PR #1044](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1044) exercises step 3 in the cloud. Repeat the [three failure trials](VALIDATION.md#phase-7-interruption-trials) on the isolated pair after qualifying steps 1 and 2. An administrator still approves each restart, admits the test client and decides when to [open access to other clients](USER_GUIDE.md#control-client-access-during-a-hyper-v-migration).
 
 | Order | Work | Evidence required to pass |
 | --- | --- | --- |
@@ -45,6 +45,8 @@ Use a disposable pair, independent recovery media and one dedicated Hyper-V host
 - Repeat with the service stopped, a missing seed, incorrect permissions, ambiguous ownership and an interrupted write in separate fresh exercises. Confirm that no ordinary client connects, no uncertain write repeats and the console explains the hold. Count restart requests and network changes independently. Verify fresh forward protection after return.
 
 ## Resume here
+
+- [Phase 7 · #1044](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1044) adds [recovery after a copy interruption](USER_GUIDE.md#recover-an-interrupted-reverse-copy) to new guided reverse jobs created with application checks enabled. The three separate software trials each reconciled four independent receipts before resume and preserved six after return and renewed protection. Real power loss, application traffic, durable storage and recovery under Windows remain lab work. Keep the existing manual route and do not infer ownership from a reconnect.
 
 - [Phase 7 · #1041](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1041) automates confirmation of a fresh Windows start and restores missing fixed addresses, gateways and DNS server settings on the isolated Hyper-V pair. Existing plans keep manual setup. Client testing and release remain separate decisions. See [startup validation](VALIDATION.md#verify-automatic-startup-and-network-restoration).
 

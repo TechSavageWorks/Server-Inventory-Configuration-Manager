@@ -32,6 +32,8 @@ func TestGuidedReturnPause(t *testing.T) {
 			a.Tick()
 			v := a.Jobs()[0]
 			if state == replStateCutDone {
+				returnRefuse(t, a.Action(v.Spec.ID, "shutdown"))
+				returnRefuse(t, a.Action(v.Spec.ID, "rollback"))
 				if v.Status.State != state || v.Status.BootReceipt != "old" {
 					t.Fatal("changed a completed handoff")
 				}
@@ -45,13 +47,14 @@ func TestGuidedReturnPause(t *testing.T) {
 				returnRefuse(t, a.Action(id, action))
 			}
 			returnRefuse(t, a.reviewedAction(id, "cutover", "", time.Time{}, &rvCutoverApproval{Operation: v.Spec.ReturnID, Revision: rvRevision(v.Spec), Frozen: time.Now()}))
-			q := rvResumeApproval{Job: id, Operation: v.Spec.ReturnID, Revision: rvRevision(v.Spec), Pause: v.Status.ReturnPause, Approved: time.Now().UTC()}
+			q := rvResumeApproval{Job: id, Operation: v.Spec.ReturnID, Revision: rvRevision(v.Spec), Pause: v.Status.ReturnPause, Review: nativeHash("review"), Approved: time.Now().UTC()}
 			for _, change := range []func(*rvResumeApproval){
 				func(p *rvResumeApproval) { p.Operation = "rv-other" },
 				func(p *rvResumeApproval) { p.Job = "other" },
 				func(p *rvResumeApproval) { p.Revision = nativeHash("other") },
 				func(p *rvResumeApproval) { p.Pause = saved.Status.ReturnPause },
 				func(p *rvResumeApproval) { p.Pause = "" },
+				func(p *rvResumeApproval) { p.Review = "" },
 				func(p *rvResumeApproval) { p.Approved = p.Approved.Add(-2 * time.Minute) },
 				func(p *rvResumeApproval) { p.Approved = p.Approved.Add(time.Minute) },
 			} {
@@ -96,7 +99,7 @@ func TestGuidedReturnResumeOnce(t *testing.T) {
 	jobs, err := c.Jobs(ctx)
 	returnOK(t, err)
 	v := jobs.Jobs[0]
-	q := rvResumeApproval{Job: v.Spec.ID, Operation: v.Spec.ReturnID, Revision: rvRevision(v.Spec), Pause: v.Status.ReturnPause, Approved: time.Now().UTC()}
+	q := rvResumeApproval{Job: v.Spec.ID, Operation: v.Spec.ReturnID, Revision: rvRevision(v.Spec), Pause: v.Status.ReturnPause, Review: nativeHash("review"), Approved: time.Now().UTC()}
 	var wg sync.WaitGroup
 	replies := make(chan error, 2)
 	for i := 0; i < 2; i++ {

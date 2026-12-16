@@ -31,7 +31,7 @@ type returnFailureTrial struct {
 }
 
 // Interpret each simulated adapter's highest matching rule independently
-// of clientAccess.exact. This checks the generated policy, not live traffic.
+// of clientAccess.exact. Live traffic needs separate lab validation.
 func (x *returnFailureTrial) checkClients(t *testing.T, testIP, tester, ordinary string) {
 	t.Helper()
 	for client, want := range map[string]string{testIP: tester, "192.0.2.31": ordinary} {
@@ -141,7 +141,11 @@ func (x *returnFailureTrial) recover(t *testing.T, ctx context.Context, s *rvSto
 	returnRefuse(t, client.Action(ctx, r.ReverseJob, "sync"))
 	clock.Add(time.Since(clock.Now()))
 	returnOK(t, s.rvRecordDecision(r, "hold", rvConfirmation{Revision: r.Return.Version, Reference: x.fault}, clock.Now()))
+	previous := x.pair.writes
 	returnOK(t, s.accessChange(ctx, x.pair.apply, r, x.pair.actual, accessClosed, "isolate both"))
+	if x.pair.writes != previous {
+		t.Fatal("repeated an existing block")
+	}
 	x.checkClients(t, r.Access.Choice.TestIP, "", "")
 	for _, role := range []string{accessTestOriginal, accessOriginal, accessTestReplacement, accessReplacement} {
 		returnRefuse(t, s.accessChange(ctx, x.pair.apply, r, x.pair.actual, role, "premature"))

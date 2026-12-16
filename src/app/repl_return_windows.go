@@ -33,7 +33,8 @@ func rvPlanReturn(c *replConsole, r rvRecord, h replAgentHello, spec replJobSpec
 func (r rvRecord) rvCanCutover(agent string, v replJobView, action string) bool {
 	f := r.Return
 	return action == "cutover" && agent == r.Agent && f != nil && r.State == rvStateProtecting && f.Step == rvCopying && r.requireAccess(accessClosed) == nil &&
-		f.Hold == "" && !f.FrozenAt.IsZero() && v.Spec.ID == r.ReverseJob && rvMatchesJob(r, v.Spec) && rvRevision(v.Spec) == f.ReverseRevision
+		f.Hold == "" && !f.FrozenAt.IsZero() && v.Spec.ID == r.ReverseJob && rvMatchesJob(r, v.Spec) && rvRevision(v.Spec) == f.ReverseRevision &&
+		(!f.ReviewOnInterrupt || v.Status.returnReady(f.recoveryDigest()))
 }
 
 // Caller holds the same operation lock as hold, freeze and restart. The
@@ -62,7 +63,7 @@ func (a *application) rvReviewedCutover(ctx context.Context, client replAgentAPI
 			return err
 		}
 	}
-	approval := rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt}
+	approval := rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt, Recovery: r.Return.recoveryDigest()}
 	if err = a.stageBoot(ctx, client, &r, v, accessReplacement, &approval); err != nil {
 		return err
 	}
@@ -115,7 +116,8 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 		})
 	case "freeze":
 		client, job, err := rvActiveCopy(ctx, c, *r)
-		if err != nil || job.Status.State != replStateIdle || !job.Status.Consistent || job.Status.Failures != 0 || job.Status.RecoveryPoint.IsZero() {
+		if err != nil || job.Status.State != replStateIdle || !job.Status.Consistent || job.Status.Failures != 0 || job.Status.RecoveryPoint.IsZero() ||
+			f.ReviewOnInterrupt && !job.Status.returnReady(f.recoveryDigest()) {
 			return errors.New("wait for this reverse job to finish a consistent copy and confirm the replacement before recording a freeze")
 		}
 		if r.Access != nil {

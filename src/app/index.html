@@ -29306,6 +29306,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         reference();confirm(r.server,frozen?'I verified that both servers are still isolated and writes remain frozen.':'I verified the replacement alone serves clients and the original is isolated.');
         help('After the issue is resolved, resume the paused reverse job separately. Verify that only the approved copy is running.');
         button('Record resolution','resolve',true);
+      }else if(g.recovered&&!frozen&&(!reverse||!reverse.status||reverse.status.returnReview!==g.recovered.digest)){
+        help('Check the reverse job on the replacement. Reopen this return when the new disk comparison finishes. If the agent still shows the earlier pause, record a new hold and review fresh evidence.');
       }else if(paused){
         rcProblem(box,'The reverse copy was paused. Record a hold, block both machines in Client isolation and reconcile the independent client log before resuming.');
       }else if(!frozen){

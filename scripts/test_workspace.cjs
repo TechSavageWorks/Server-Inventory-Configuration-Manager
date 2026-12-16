@@ -5731,7 +5731,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     }
     assert.equal(q.action,'resume-return');assert.equal(q.reviewed,'reviewed');assert.equal(q.evidence,'reconciled');
     assert(q.sole&&q.services&&q.confirm==='APP01');
-    g.hold='';g.writer='frozen';g.recovered={report:'recovery-1',at:now,loss:{expected:3}};g.version++;
+    g.hold='';g.writer='frozen';g.recovered={report:'recovery-1',at:now,digest:q.reviewed,loss:{expected:3}};g.version++;
     jobs[1].status.state='idle';return send({record});
   });
   const box=p.locator('#rvStep'),action=a=>box.locator('[data-rc-action="'+a+'"]'),field=k=>box.locator('input[data-rc-field="'+k+'"]:visible');
@@ -5745,6 +5745,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await action('edit-report').click();await report.fill('reconciled');await action('preview').click();
   await field('sole').check();await field('services').check();await field('confirm').fill('APP01');
   await action('resume-return').click();await box.getByText('Last recovery review').waitFor();
+  assert.match(await box.innerText(),/Reopen this return when the new disk comparison finishes/);
+  assert.equal(await action('freeze').count(),0);
   assert.equal(await action('cutover').count(),0);assert.equal(await action('finish').count(),0);
   assert.deepEqual(calls.map(q=>q.action),['hold','template','preview','preview','resume-return']);
   assert.deepEqual(f.dialogs,[]);

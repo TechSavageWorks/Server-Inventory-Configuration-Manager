@@ -7,7 +7,15 @@ import (
 	"time"
 )
 
-var errReturnPaused = errors.New("open Protect in reverse on the forward job. Record a hold, block both machines and reconcile all acknowledged writes before resuming")
+var errReturnPaused = errors.New("Open Protect in reverse on the forward job. Record a hold, block both machines and reconcile all acknowledged writes before resuming")
+
+// The job revision does not change on a pause. Match the most recently
+// consumed review as well so delayed pre-interruption cutovers cannot run.
+func (s replJobStatus) returnReady(review string) bool {
+	return s.ReturnPause == "" && s.ReturnReview == review && (review == "" || recoveryDigest(review)) &&
+		s.State == replStateIdle && s.Consistent && !s.RescanNext && !s.PauseAfterRound && !s.RestoringServices &&
+		!s.Rehearsing && s.LastError == "" && s.Failures == 0 && !s.RecoveryPoint.IsZero()
+}
 
 // Only new guided jobs with application checks opt in. A new challenge
 // invalidates any approval from before another stop or source restart.
@@ -31,6 +39,7 @@ type rvResumeApproval struct {
 	Operation string    `json:"operation"`
 	Revision  string    `json:"revision"`
 	Pause     string    `json:"pause"`
+	Review    string    `json:"review"`
 	Approved  time.Time `json:"approved"`
 }
 
@@ -46,11 +55,13 @@ func (a *replAgent) resumeReturn(q rvResumeApproval) error {
 	if j == nil || a.stopping || j.running || j.cutover || j.recovering || j.restartServices || j.pending != nil ||
 		!j.spec.ReviewOnInterrupt || q.Operation == "" || q.Operation != j.spec.ReturnID || q.Revision != rvRevision(j.spec) ||
 		j.status.State != replStatePaused || !recoveryDigest(q.Pause) || q.Pause != j.status.ReturnPause ||
+		!recoveryDigest(q.Review) || q.Review == j.status.ReturnReview ||
 		j.status.Native != nil || a.targetsBootDevice(j.spec) || a.moved[q.Job] || q.Approved.After(now) || now.Sub(q.Approved) > time.Minute {
 		return errReturnPaused
 	}
 	before := j.status
 	j.status.State, j.status.ReturnPause, j.status.NextRun = replStateIdle, "", time.Time{}
+	j.status.ReturnReview = q.Review
 	j.status.RescanNext, j.status.Consistent = true, false
 	j.status.Message = "Recovery reviewed. Comparing both disks before continuing the reverse copy."
 	if err := a.saveLocked(); err != nil {

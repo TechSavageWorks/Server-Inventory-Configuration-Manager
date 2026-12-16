@@ -90,4 +90,18 @@ func TestGuidedReturnRecoveryConsole(t *testing.T) {
 		current.Return.Recovered == nil || current.Return.Hold != "" || !current.Access.at(accessClosed) || current.canOpenAccess(accessOriginal) || current.canOpenAccess(accessTestOriginal) {
 		t.Fatal("resume changed client access, sent cutover or failed to persist the review")
 	}
+	// A new copy must acknowledge this exact review before another freeze.
+	x.jobs[0].Status = replJobStatus{State: replStateIdle, Consistent: true, RecoveryPoint: time.Now().UTC()}
+	q = map[string]any{"action": "freeze", "id": r.ID, "revision": current.Return.Version, "reference": "new freeze", "confirm": r.Server, "sole": true, "services": true}
+	accessPost(t, a, q, 409)
+	x.jobs[0].Status.ReturnReview = x.resumes[0].Review
+	accessPost(t, a, q, 200)
+	frozen, _ := s.Get(r.ID)
+	if !frozen.rvCanCutover(r.Agent, x.jobs[0], "cutover") {
+		t.Fatal("matching recovery blocked")
+	}
+	x.jobs[0].Status.ReturnReview = nativeHash("earlier review")
+	if frozen.rvCanCutover(r.Agent, x.jobs[0], "cutover") {
+		t.Fatal("stale review accepted")
+	}
 }

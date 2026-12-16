@@ -460,6 +460,8 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 	if trial != nil {
 		// The observer has one more receipt than the last approved report.
 		b.commit(t, b.read(t), &ledger, "order-004")
+		returnOK(t, store.accessChange(ctx, trial.pair.apply, &r, trial.pair.actual, accessClosed, "block before lab interruption"))
+		trial.checkClients(t, r.Access.Choice.TestIP, "", "")
 		normalSink := agent.newSink
 		switch trial.fault {
 		case "network-loss":
@@ -538,7 +540,14 @@ func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTria
 	returnRefuse(t, client.Action(ctx, r.ReverseJob, "cutover"))
 	freeze := rvConfirmation{Revision: r.Return.Version, Confirm: r.Server, Sole: true, Services: true, Reference: "drained"}
 	returnOK(t, store.rvRecordDecision(&r, "freeze", freeze, clock.Now()))
-	last := cut(r.ReverseJob, &rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt})
+	approval := rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt}
+	if trial != nil {
+		// An earlier approval still names the exact same operation and
+		// disks, but predates the last reviewed recovery.
+		returnRefuse(t, client.returnCutover(ctx, r.ReverseJob, approval))
+		approval.Recovery = r.Return.recoveryDigest()
+	}
+	last := cut(r.ReverseJob, &approval)
 	stopA()
 	if !bytes.Equal(a.data, b.data) || bytes.Equal(fallback, a.data) {
 		t.Fatal("final return missed a write")

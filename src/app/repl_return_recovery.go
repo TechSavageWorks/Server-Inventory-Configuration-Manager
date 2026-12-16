@@ -141,7 +141,7 @@ func (s *rvStore) rvResume(r *rvRecord, q rvConfirmation, pause string, now time
 		return err
 	}
 	*r = next
-	if err := send(rvResumeApproval{Job: r.ReverseJob, Operation: r.ID, Revision: f.ReverseRevision, Pause: pause, Approved: now.UTC()}); err != nil {
+	if err := send(rvResumeApproval{Job: r.ReverseJob, Operation: r.ID, Revision: f.ReverseRevision, Pause: pause, Review: p.Digest, Approved: now.UTC()}); err != nil {
 		return errors.New("the resume reply is unconfirmed. Keep clients blocked and check this reverse job. If still paused, record a new hold and review fresh evidence")
 	}
 	return nil
