@@ -177,10 +177,10 @@ func TestFilesOnlySystemDriveCutoverRestartsAndSwaps(t *testing.T) {
 	steps := lcSteps(plan)
 	var titles []string
 	for _, s := range steps {
-		titles = append(titles, s.Title)
+		titles = append(titles, s.Title+": "+s.About)
 	}
 	all := strings.Join(titles, " | ")
-	if !strings.Contains(all, "end its replication") || !strings.Contains(all, "swap") || !strings.Contains(all, "Restart") {
+	if !strings.Contains(all, "end its replication") || !strings.Contains(all, "swap") || !strings.Contains(all, "Restart the target server as the moved server") {
 		t.Fatalf("steps: %s", all)
 	}
 	plan.SystemMethod = "vhdx"

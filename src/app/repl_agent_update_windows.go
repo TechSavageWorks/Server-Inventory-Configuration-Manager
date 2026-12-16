@@ -19,6 +19,10 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 			vsBusy[r.ID] = true
 		}
 	}
+	// Never update the agent of a server in a live cutover (rule 293).
+	for id := range a.lcCuttingAgents() {
+		vsBusy[id] = true
+	}
 	a.mu.Lock()
 	if a.repl.pushing || a.closing {
 		a.mu.Unlock()

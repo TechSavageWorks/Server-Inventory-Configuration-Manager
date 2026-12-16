@@ -27,6 +27,14 @@ type vsJournalReply struct {
 	// read, so the pending bytes can be added up; older agents never set it.
 	Sizes map[string]int64 `json:",omitempty"`
 	Sized bool             `json:",omitempty"`
+	// Final answers a final-copy request (rule 294): every change since the
+	// checkpoint, with no small limit, folders gone since named from the
+	// journal and every name of a hard-linked file. Older agents never set
+	// it. Why says why a final answer is not incremental (wrapped, limit,
+	// read, resolve, id, missing, ahead); Error why the journal was not read.
+	Final bool   `json:"final,omitempty"`
+	Why   string `json:"why,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 func (p vsPair) canUseJournal(scope string, now time.Time) bool {

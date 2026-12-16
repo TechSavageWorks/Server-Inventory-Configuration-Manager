@@ -46,16 +46,16 @@ func TestVSShareCoverage(t *testing.T) {
 }
 
 func TestVSAccessComparison(t *testing.T) {
-	key := func(s string) [4]string {
+	key := func(s string) string {
 		sd, err := windows.SecurityDescriptorFromString(s)
 		if err != nil {
 			t.Fatal(err)
 		}
-		k, err := vsDescriptorKey(sd)
+		m, err := vsSDFromWindows(sd)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return k
+		return vsSDKey(m)
 	}
 	base := key("O:SYG:BAD:(A;;FA;;;SY)")
 	for _, s := range []string{"O:BAG:BAD:(A;;FA;;;SY)", "O:SYG:SYD:(A;;FA;;;SY)", "O:SYG:BAD:P(A;;FA;;;SY)", "O:SYG:BAD:(D;;FA;;;SY)", "O:SYG:BAD:(A;;FA;;;SY)S:(AU;SA;FA;;;SY)"} {
@@ -187,6 +187,66 @@ func TestVSStagedSharesRoundTrip(t *testing.T) {
 			if got.Permissions["HIDDEN$"] != "fixture" || len(got.Definitions["Hidden$"]) != 2 {
 				return fmt.Errorf("incomplete share information")
 			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The old server still runs during the final check: a file written there
+// after the copy started is counted as changed, not a failure (2026-12-16).
+func TestVSCheckTreeToleratesFilesNewSinceTheCopy(t *testing.T) {
+	if !isAdministrator() {
+		t.Skip("requires Windows audit rights")
+	}
+	src, dst := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "rotated.log.gz"), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := vsSecuritySession(func() error {
+		n, changed := 0, 0
+		if vsCheckTree(context.Background(), vsPair{Dest: dst}, src, "", &n) == nil {
+			t.Error("a file missing from the copy passed the strict check")
+		}
+		n = 0
+		if err := vsCheckTreeSince(context.Background(), vsPair{Dest: dst}, src, "", &n, time.Now().Add(-time.Minute), &changed); err != nil {
+			return err
+		}
+		if changed != 1 {
+			t.Errorf("changed = %d", changed)
+		}
+		n, changed = 0, 0
+		if vsCheckTreeSince(context.Background(), vsPair{Dest: dst}, src, "", &n, time.Now().Add(time.Hour), &changed) == nil {
+			t.Error("an old file missing from the copy passed")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The cutover's check compares folders only: a file missing from the copy
+// is not opened on the old server (42 million files took hours).
+func TestVSCheckTreeComparesFoldersOnly(t *testing.T) {
+	if !isAdministrator() {
+		t.Skip("requires Windows audit rights")
+	}
+	src, dst := t.TempDir(), t.TempDir()
+	os.MkdirAll(filepath.Join(src, "sub"), 0700)
+	os.MkdirAll(filepath.Join(dst, "sub"), 0700)
+	if err := os.WriteFile(filepath.Join(src, "sub", "only-here.txt"), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := vsSecuritySession(func() error {
+		n := 0
+		if err := vsCheckTree(vsWithFoldersOnly(context.Background()), vsPair{Dest: dst}, src, "", &n); err != nil {
+			return err
+		}
+		if n != 2 {
+			t.Errorf("checked %d items, want the two folders", n)
 		}
 		return nil
 	})

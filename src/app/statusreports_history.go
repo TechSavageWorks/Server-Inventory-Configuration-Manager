@@ -277,9 +277,11 @@ func srBuildHistory(doc *srDoc, s *srScope) {
 		bytes += m.TotalBytesTransferred
 		syncs += m.SyncCount
 		errs += m.ErrorCount
-		cutMin += est.MinSeconds
-		cutBest += est.TotalSeconds
-		cutMax += est.MaxSeconds
+		if !est.Insufficient {
+			cutMin += est.MinSeconds
+			cutBest += est.TotalSeconds
+			cutMax += est.MaxSeconds
+		}
 		if !m.FirstSyncAt.IsZero() && (first.IsZero() || m.FirstSyncAt.Before(first)) {
 			first = m.FirstSyncAt
 		}
@@ -292,7 +294,7 @@ func srBuildHistory(doc *srDoc, s *srScope) {
 		}
 		sec := srSection{ID: srAnchor("mig-", m.ID+"-"+name), Part: "migration", Title: name, Level: 2}
 		estText := ""
-		if est.TotalSeconds > 0 {
+		if est.TotalSeconds > 0 && !est.Insufficient {
 			estText = srHistDur(float64(est.TotalSeconds))
 			cutChart.Bars = append(cutChart.Bars, srBar{Label: name, Value: math.Round(float64(est.TotalSeconds) / 60), Text: fmt.Sprintf("%s (%s to %s)", estText, srHistDur(float64(est.MinSeconds)), srHistDur(float64(est.MaxSeconds)))})
 		}
@@ -339,7 +341,9 @@ func srBuildHistory(doc *srDoc, s *srScope) {
 		}
 		sec.Blocks = []srBlock{{Kind: "kv", Pairs: pairs}}
 
-		if len(est.Phases) > 0 {
+		if len(est.Phases) > 0 && est.Insufficient {
+			sec.Blocks = append(sec.Blocks, srBlock{Kind: "para", Text: "Estimated cutover: not enough data yet. The estimate appears once a complete pass of every drive has been measured."})
+		} else if len(est.Phases) > 0 {
 			sec.Blocks = append(sec.Blocks, srBlock{Kind: "para", Text: fmt.Sprintf("Estimated cutover: about %s, likely between %s and %s. %s, based on %d measured %s.", srHistDur(float64(est.TotalSeconds)), srHistDur(float64(est.MinSeconds)), srHistDur(float64(est.MaxSeconds)), srHistConfidence(est.Confidence), est.MeasuredFrom, map[bool]string{true: "sync", false: "syncs"}[est.MeasuredFrom == 1])})
 			pc := &srChart{ID: srAnchor("phases-", m.ID), Title: "Cutover phases of " + name, Unit: "min"}
 			pt := &srTable{ID: srAnchor("phase-", m.ID), Columns: []string{"Phase", "Best guess", "Range", "How it was worked out", "Based on"}, Weights: []int{24, 12, 18, 14, 32}}

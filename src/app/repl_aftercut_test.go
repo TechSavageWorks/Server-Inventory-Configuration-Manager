@@ -335,3 +335,169 @@ func TestBackupCoverageListsLiveTargetMoves(t *testing.T) {
 		t.Fatalf("coverage %+v %v", row.Check, row.Problems)
 	}
 }
+
+// Rule 295: the after-cutover checks prove the replacement answered. A job
+// flagged cut over by the source agent alone, with the old server still on,
+// must fail every moved-server check instead of passing them against it.
+func TestAfterCutoverChecksFailWhenTheOldServerAnswers(t *testing.T) {
+	if got := acIdentity("j1", []string{"j1"}, "3.6.2"); got != "moved" {
+		t.Fatalf("marker for the job: %s", got)
+	}
+	if got := acIdentity("j1", nil, "3.6.2"); got != "old" {
+		t.Fatalf("new agent without the marker: %s", got)
+	}
+	if got := acIdentity("j1", []string{"j9"}, "3.6.2"); got != "other" {
+		t.Fatalf("another job's moved server: %s", got)
+	}
+	if got := acIdentity("j1", nil, "3.5.80"); got != "unknown" {
+		t.Fatalf("an agent too old to say: %s", got)
+	}
+	healthy := acFacts{Answered: true, Address: "10.0.0.5:44390", Computer: "REH-SRC", Expected: "reh-src.example.com",
+		OS: "Windows Server 2019", Platform: "Scale HyperCore", Letters: []string{"C", "D"}, Want: []string{"C", "D"},
+		Services: map[string]string{"w3svc": "Running"}, Resolved: []string{"10.0.0.5"}, AgentIPs: []string{"10.0.0.5"},
+		Ports: map[string]bool{"445": true, "3389": true}, Shares: []acShare{{Name: "Data", Opened: true}}}
+
+	old := healthy
+	old.Identity = "old"
+	checks := acEvaluate(old, []string{"W3SVC"})
+	if len(checks) < 6 {
+		t.Fatalf("every check is listed: %+v", checks)
+	}
+	for _, c := range checks {
+		if c.Result != "fail" || c.Covers != "" || c.Fix != "cutover" || !strings.HasPrefix(c.Evidence, acOldAnswered) {
+			t.Fatalf("%s passed against the old server: %+v", c.ID, c)
+		}
+	}
+	if acFind(checks, "oldoff").ID == "" || acFind(checks, "svc:W3SVC").ID == "" {
+		t.Fatalf("old server off and service rows: %+v", checks)
+	}
+	if acAppsReady(old, []string{"W3SVC"}) {
+		t.Fatal("the old server's running services measured the moved server's application start")
+	}
+
+	other := healthy
+	other.Identity = "other"
+	if c := acEvaluate(other, nil)[0]; c.Result != "fail" || !strings.Contains(c.Evidence, "Another job's moved server") {
+		t.Fatalf("another job's moved server: %+v", c)
+	}
+
+	unknown := healthy
+	unknown.Identity = "unknown"
+	checks = acEvaluate(unknown, []string{"W3SVC"})
+	if c := acFind(checks, "answers"); c.Result != "warn" || !strings.Contains(c.Evidence, "too old") {
+		t.Fatalf("unknown identity: %+v", c)
+	}
+	for _, c := range checks {
+		if c.Covers != "" {
+			t.Fatalf("an unconfirmed computer ticks the checklist: %+v", c)
+		}
+	}
+
+	moved := healthy
+	moved.Identity, moved.OldOff = "moved", "Confirmed off: nothing answered on 3 checks in a row (2 minutes after the request)"
+	checks = acEvaluate(moved, []string{"W3SVC"})
+	for _, c := range checks {
+		if c.Result != "pass" {
+			t.Fatalf("%s is %s on the moved server: %s", c.ID, c.Result, c.Evidence)
+		}
+	}
+	if c := acFind(checks, "oldoff"); !strings.Contains(c.Evidence, "Confirmed off") || !strings.Contains(acFind(checks, "answers").Evidence, "moved server of this job") {
+		t.Fatalf("moved evidence: %+v", checks)
+	}
+	if acFind(checks, "answers").Covers != "network" {
+		t.Fatalf("the moved server still confirms the network line: %+v", acFind(checks, "answers"))
+	}
+}
+
+func TestLiveCutoverOldOffNoteComesFromThisConsolesShutdown(t *testing.T) {
+	v := &lcView{Agent: "a1", Job: "j1", Steps: []lcStep{{ID: "shutdown", State: "done", Detail: "Confirmed off: nothing answered on 3 checks in a row (40 seconds after the request)"}}}
+	if lcOldOffNote(v, "a1", "j1") == "" {
+		t.Fatal("the shutdown step's confirmation is the evidence")
+	}
+	if lcOldOffNote(v, "a1", "j2") != "" || lcOldOffNote(nil, "a1", "j1") != "" {
+		t.Fatal("another job's cutover is no evidence")
+	}
+	v.Steps[0].State = "failed"
+	if lcOldOffNote(v, "a1", "j1") != "" {
+		t.Fatal("a failed shutdown is no evidence")
+	}
+	// The drives field travels with the step (rule 295, shared with the final
+	// drive pass) and a View copy does not share it.
+	r := &lcRunner{view: &lcView{Job: "j1", Steps: []lcStep{{ID: "drives", Drives: []lcDrive{{Letter: "D", Method: "journal", State: "running"}}}}}}
+	got := r.View()
+	got.Steps[0].Drives[0].State = "done"
+	if r.view.Steps[0].Drives[0].State != "running" {
+		t.Fatal("View shares the drives slice")
+	}
+}
+
+// Rule 296: the after-cutover checks start the moved server's read of every
+// copied file when the cutover chose "after", and show it as a row in plain
+// words with Check again.
+func TestAfterCutoverChecksShowTheReadSweep(t *testing.T) {
+	v := &lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter, Steps: []lcStep{{ID: "drives", Marks: []lcDriveMark{{Letter: "e", State: "kept"}}, Drives: []lcDrive{{Letter: "D"}, {Letter: "E"}}}}}
+	if got := strings.Join(acSweepDrives(v, nil, "a1", "j1"), ","); got != "E,D" {
+		t.Fatalf("drives %s", got)
+	}
+	for _, mode := range []string{vsVerifyChanged, vsVerifyBefore, vsVerifyDowntime, ""} {
+		w := *v
+		w.FinalVerify = mode
+		if d := acSweepDrives(&w, nil, "a1", "j1"); d != nil {
+			t.Fatalf("%q started a read sweep: %v", mode, d)
+		}
+	}
+	if acSweepDrives(v, nil, "a1", "other") != nil {
+		t.Fatal("another job's cutover started a sweep")
+	}
+	rolled := *v
+	rolled.RolledBack = time.Now()
+	if acSweepDrives(&rolled, nil, "a1", "j1") != nil {
+		t.Fatal("a rolled-back cutover started a sweep")
+	}
+	plan := &vsPlan{Job: "j1", Pairs: []vsPair{{Letter: "C", Dest: `C:\Moved server\C\`}, {Letter: "F"}}}
+	if got := strings.Join(acSweepDrives(&lcView{Agent: "a1", Job: "j1", FinalVerify: vsVerifyAfter}, plan, "a1", "j1"), ","); got != "C" {
+		t.Fatalf("plan drives %s", got)
+	}
+	if !acSweepStart(vsSweepStatus{State: "idle"}, false) || acSweepStart(vsSweepStatus{State: "done"}, false) || !acSweepStart(vsSweepStatus{State: "done"}, true) || acSweepStart(vsSweepStatus{State: "running"}, true) {
+		t.Fatal("start rules")
+	}
+	f := acFacts{Answered: true, Address: "10.0.0.5:44390", Identity: "moved", SweepDrives: []string{"D", "E"}}
+	row := func(f acFacts) acCheck {
+		for _, c := range acEvaluate(f, nil) {
+			if c.ID == "readsweep" {
+				return c
+			}
+		}
+		t.Fatalf("no read sweep row in %+v", acEvaluate(f, nil))
+		return acCheck{}
+	}
+	cases := []struct {
+		st     vsSweepStatus
+		result string
+		want   string
+	}{
+		{vsSweepStatus{State: "running", Drives: []string{"D", "E"}, Files: 1200, Bytes: 1 << 30}, "running", "Reading every copied file on D:, E:: 1200 files"},
+		{vsSweepStatus{State: "done", Drives: []string{"D", "E"}, Files: 5000, Bytes: 2 << 30}, "pass", "Every copied file on D:, E: was read: 5000 files"},
+		{vsSweepStatus{State: "done", Drives: []string{"D"}, Unreadable: 2, Samples: []string{`D:\a.mdf: Access is denied.`}}, "fail", `2 of the copied files could not be read on this server (D:\a.mdf`},
+		{vsSweepStatus{State: "failed", Error: "the drive went offline"}, "fail", "The read of every copied file stopped: the drive went offline"},
+	}
+	for _, c := range cases {
+		st := c.st
+		f.Sweep, f.SweepErr = &st, ""
+		r := row(f)
+		if r.Result != c.result || !strings.Contains(r.Evidence, c.want) || r.Fix != "readsweep" {
+			t.Errorf("%s: %+v", c.st.State, r)
+		}
+	}
+	f.Sweep, f.SweepErr = nil, "not found"
+	if r := row(f); r.Result != "warn" || !strings.Contains(r.Evidence, "could not start reading the copied files of D:, E: (not found)") {
+		t.Fatalf("older agent %+v", r)
+	}
+	// The old server answering never shows a read of its own files.
+	f.Identity, f.Sweep, f.SweepErr = "old", &vsSweepStatus{State: "done"}, ""
+	for _, c := range acEvaluate(f, nil) {
+		if c.ID == "readsweep" {
+			t.Fatal("read sweep shown for the old server")
+		}
+	}
+}

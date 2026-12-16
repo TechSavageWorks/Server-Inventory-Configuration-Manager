@@ -443,3 +443,36 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [286](rules/281-290.md#rule-286) | Client isolation |
 | [287](rules/281-290.md#rule-287) | Automatic startup for isolated Windows migrations |
 | [288](rules/281-290.md#rule-288) | Stopped agents heal themselves |
+| [289](rules/281-290.md#rule-289) | Truthful cutovers, Pause guard rails and one console per cutover |
+| [290](rules/281-290.md#rule-290) | Cutover estimates from what was measured |
+
+## Rules 291–300
+
+| Rule | Title |
+|---|---|
+| [291](rules/291-300.md#rule-291) | Services stopped by hand before a cutover |
+| [292](rules/291-300.md#rule-292) | The C: swap is checked before the old server stops and can be undone |
+| [293](rules/291-300.md#rule-293) | A live cutover survives interruptions |
+| [294](rules/291-300.md#rule-294) | The live cutover's final drive copy comes from the change journal |
+| [295](rules/291-300.md#rule-295) | The post-cutover checklist tells the truth and the live cutover is drawn as a timeline |
+| [296](rules/291-300.md#rule-296) | The live cutover's drives step resumes in parts and the after-restart read is wired |
+| [297](rules/291-300.md#rule-297) | Network now reads every adapter and scales every graph the same way |
+| [298](rules/291-300.md#rule-298) | Every kind of server cuts over correctly |
+| [299](rules/291-300.md#rule-299) | A cutover that finds a problem waits for you instead of failing |
+| [300](rules/291-300.md#rule-300) | Show log has both sides of a cutover and the permission check counts as it goes |
+
+## Rules 301–310
+
+| Rule | Title |
+|---|---|
+| [301](rules/301-310.md#rule-301) | Every file and folder keeps exactly the old server's permissions |
+| [302](rules/301-310.md#rule-302) | A moved domain controller starts as a restored DC and gets its SYSVOL back |
+| [303](rules/301-310.md#rule-303) | Every live cutover step shows what it does now |
+| [304](rules/301-310.md#rule-304) | A manual Check for updates asks for a fresh answer |
+| [305](rules/301-310.md#rule-305) | A shutdown that takes long waits for you instead of failing |
+| [306](rules/301-310.md#rule-306) | Slow and failure-prone checks run ahead of the cutover and are reused in the downtime |
+| [307](rules/301-310.md#rule-307) | Prepare's writes are rehearsed before the old server stops, and every write takes over what Windows refuses |
+| [308](rules/301-310.md#rule-308) | The moved server's first start fixes its drive letters, clock and replication by itself |
+| [309](rules/301-310.md#rule-309) | Every migration ends with automatic checks and fixes on the moved server |
+| [310](rules/301-310.md#rule-310) | Finish the move removes the way back only when asked, or by itself after N days with passing checks |
+| [311](rules/311-320.md#rule-311) | Dynamic-disk and folder-mounted drives, the old CD letter and the last good backup are part of the moved server's first start |

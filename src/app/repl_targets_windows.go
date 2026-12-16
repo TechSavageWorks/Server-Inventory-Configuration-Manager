@@ -179,6 +179,12 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 			var fields map[string]any
 			if json.Unmarshal(body, &fields) == nil && fields != nil && !strings.HasPrefix(fmt.Sprint(fields["action"]), "review") {
 				modified := false
+				if lcActionKnown(fmt.Sprint(fields["action"])) {
+					// Rule 299: the Target Service records who answered a
+					// paused cutover, from this console.
+					fields["by"], fields["console"] = signedInAccountName(), a.computerName
+					modified = true
+				}
 				if agentVal, ok := fields["agent"].(string); ok && strings.TrimSpace(agentVal) != "" {
 					if link, ok := a.sourceLinkForAgent(agentVal); ok {
 						fields["sourceLink"] = link

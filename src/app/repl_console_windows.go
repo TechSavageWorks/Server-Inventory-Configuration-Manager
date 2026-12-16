@@ -1241,8 +1241,9 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 				return
 			}
 			var rows []replServiceInfo
-			if rows, err = client.CutoverServices(ctx); err == nil {
-				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "agent": input.ID, "services": rows})
+			var restores bool
+			if rows, restores, err = replServicesFull(ctx, client); err == nil {
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "agent": input.ID, "services": rows, "restoresStopped": restores})
 				return
 			}
 		}
@@ -1287,6 +1288,8 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		Typed  string       `json:"typed"`
 		// Refuse the old option even when a stale page submits it with cutover.
 		RehearseFailFinal bool `json:"rehearseFailFinal"`
+		// FinalVerify is the live cutover's verification choice (rule 294).
+		FinalVerify string `json:"finalVerify"`
 		// Local sends the job to this computer's receiver (started when
 		// needed) in Folder; the pairing code never reaches the page.
 		Local  bool   `json:"local"`
@@ -1419,12 +1422,18 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		}
 		writeJSON(response, http.StatusOK, answer)
 	case "log":
-		lines, err := client.Log(ctx, input.ID)
-		if err != nil {
+		// Rule 300: the old server's lines merged with the target side's
+		// cutover and drive-copy lines; the target side still shows while
+		// the old server is off.
+		lctx, lcancel := context.WithTimeout(ctx, 20*time.Second)
+		lines, err := client.Log(lctx, input.ID)
+		lcancel()
+		answer := a.jlJobLog(ctx, input.ID, lines, err)
+		if err != nil && len(answer["lines"].([]string)) == 0 {
 			a.replFail(response, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "lines": lines})
+		writeJSON(response, http.StatusOK, answer)
 	case "schedule", "cutover", "rehearse", "delete", "finish-by-hand":
 		if input.RehearseFailFinal {
 			a.replFail(response, http.StatusConflict, "Reopen the job and use Rehearse service recovery. No cutover was requested.")
@@ -1433,8 +1442,25 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		// Changing steps need the job's name typed, as elsewhere.
 		jobs, err := client.Jobs(ctx)
 		if err != nil {
-			a.replFail(response, http.StatusBadRequest, err.Error())
-			return
+			// A live target move whose old server is already off: its agent
+			// cannot answer, so Finish the cutover uses the job as last
+			// reported, but only for a job reported cut over with a live plan
+			// bound on this computer (PCRODBROCNEW, 2026-12-16).
+			cached := console.CachedJobs(input.Agent)
+			usable := false
+			if input.Action == "cutover" && a.lcBoundPlan(input.Agent, input.ID) != nil {
+				for _, job := range cached {
+					if job.Spec.ID == input.ID && job.Status.State == replStateCutDone {
+						usable = true
+					}
+				}
+			}
+			if !usable {
+				a.replFail(response, http.StatusBadRequest, err.Error())
+				return
+			}
+			a.vmwareLog("Live cutover: the old server's agent does not answer (%v); finishing the cutover from the job as last reported, cut over.", err)
+			jobs.Jobs = cached
 		}
 		name := ""
 		var matchedJob replJobView
@@ -1470,6 +1496,13 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// One readiness decision for immediate, scheduled and bulk
 			// cutovers, read from the agent's answer just now.
 			if err := a.rdyGateCutover(input.Agent, matchedJob, input.Action, strings.TrimSpace(input.Reviewed)); err != nil {
+				var refusal *rdyGateError
+				if errors.As(err, &refusal) {
+					// The page draws the readiness read just now and what
+					// changed (rule 292).
+					writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The cutover was not started: " + err.Error() + ".", "readiness": refusal.Result, "changed": refusal.Changed})
+					return
+				}
 				a.replFail(response, http.StatusConflict, "The cutover was not started: "+err.Error()+".")
 				return
 			}
@@ -1547,7 +1580,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 						}
 					}
 					if ownsPlan || matchedJob.Spec.FilesOnly {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID}
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify}
 						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
 							req.SourceLink = &link
 						}
@@ -1584,7 +1617,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			if targetID == "" {
 				if loc, ok := a.localTargetServiceClient(); ok {
 					if liveInfo, iErr := loc.Info(ctx); iErr == nil && volSyncPlanMatchesJob(liveInfo.VolSyncPlan, input.Agent, input.ID) {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID}
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify}
 						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
 							req.SourceLink = &link
 						}
@@ -1619,11 +1652,19 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// A live target move: the whole cutover runs on this computer
 			// (livecut_windows.go), the job's final round first.
 			if plan := a.lcBoundPlan(input.Agent, input.ID); plan != nil {
-				if err := a.startLiveCutover(client, input.Agent, input.ID, plan, false); err != nil {
+				if err := a.startLiveCutover(client, input.Agent, input.ID, plan, false, input.FinalVerify); err != nil {
 					a.replFail(response, http.StatusConflict, err.Error())
 					return
 				}
 				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "live": true})
+				return
+			}
+		}
+		if (input.Action == "cutover" || input.Action == "schedule" && input.At != nil) && matchedJob.Status.State != replStateCutover && matchedJob.Status.State != replStateCutDone {
+			// The server's roles (rule 298): checked, and the services a
+			// role needs stopped added, before the agent cuts over.
+			if err := a.lrGateBefore(client, input.Agent, input.ID, nil, false, nil); err != nil {
+				a.replFail(response, http.StatusConflict, err.Error())
 				return
 			}
 		}
@@ -1637,8 +1678,13 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
-	case "pause", "resume", "sync", "rescan", "verify-copy", "clear", "cancel-cutover":
+	case "pause", "pause-anyway", "resume", "sync", "rescan", "verify-copy", "clear", "cancel-cutover", "take-over-cutover", cfActRetry, cfActRollBack:
 		if err := a.replCopyAction(ctx, client, input.Agent, input.ID, input.Action); err != nil {
+			var msg *userMsg
+			if errors.As(err, &msg) {
+				writeUserError(response, http.StatusConflict, msg)
+				return
+			}
 			a.replFail(response, http.StatusConflict, err.Error())
 			return
 		}

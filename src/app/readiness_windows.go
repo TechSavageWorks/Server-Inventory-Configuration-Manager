@@ -66,7 +66,131 @@ func (a *application) rdyInputFor(agent string, view replJobView, reachable bool
 	in.Verification, vErr = a.readiness().verification(agent, view.Spec.ID)
 	in.VerificationError = vErr != nil
 	in.Exceptions, in.Approval = a.readiness().For(agent, view.Spec.ID, now)
+	a.rdySwapInput(&in)
+	in.Roles = a.lrInputFor(agent, view)
+	in.Ahead = a.ahInputFor(agent, view, in)
 	return in
+}
+
+// rdySwapInput adds the Windows swap check (rule 292) of the computer that
+// holds the job's files-method stage: a paired target's from its last
+// report, this computer's from its own record (a stale one is checked again
+// in the background).
+func (a *application) rdySwapInput(in *rdyInput) {
+	if !vsFilesSystem(in.Plan) {
+		return
+	}
+	if !rdyZero(in.TargetChecked) {
+		if row, ok := a.recoveryTarget(in.View); ok && row.Live.Info != nil {
+			in.SwapRemote = true
+			for _, c := range row.Live.Info.Capabilities {
+				if c == "swap-precheck" {
+					in.SwapSupported = true
+				}
+			}
+			in.SwapCheck = row.Live.Info.SwapCheck
+		}
+		return
+	}
+	in.SwapSupported = true
+	a.sfCheckKick()
+	in.SwapCheck = a.sfCheckLoad()
+}
+
+// rdySwapRun checks the job's target for the Windows swap again (with the
+// VirtIO drivers downloaded first when drivers is set), on this computer or
+// through the paired target's service. wait blocks until it is done.
+func (a *application) rdySwapRun(agent string, view replJobView, drivers, wait bool) error {
+	now := time.Now().UTC()
+	in := a.recoveryInput(agent, view, true, now, now)
+	if !vsFilesSystem(in.Plan) {
+		return errors.New("this job does not swap Windows files in at the restart")
+	}
+	limit := 2 * time.Hour
+	if wait && !drivers {
+		limit = 10 * time.Minute
+	}
+	run := func() {}
+	if !rdyZero(in.TargetChecked) {
+		row, ok := a.recoveryTarget(view)
+		if !ok {
+			return errors.New("the paired target is not listed")
+		}
+		var client replTargetAPI
+		local := false
+		a.mu.Lock()
+		localRow := a.repl.localTarget
+		a.mu.Unlock()
+		if localRow.Thumbprint != "" && localRow.Thumbprint == row.Thumbprint {
+			c, found := a.localTargetServiceClient()
+			if !found {
+				return errors.New("the target service on this computer is not running")
+			}
+			client, local = c, true
+		} else if targets := a.replTargets(); targets != nil {
+			c, err := targets.Client(row.ID)
+			if err != nil {
+				return err
+			}
+			client = c
+		} else {
+			return errors.New("the paired target is not listed")
+		}
+		body := []byte(`{"drivers":false}`)
+		if drivers {
+			body = []byte(`{"drivers":true}`)
+		}
+		run = func() {
+			ctx, cancel := context.WithTimeout(context.Background(), limit)
+			defer cancel()
+			if status, _, raw, err := client.Proxy(ctx, http.MethodPost, "swapcheck", "", body); err != nil || status != http.StatusOK {
+				a.replLog("The target's Windows swap check did not answer: " + strings.TrimSpace(errText(err)+" "+string(raw)))
+			}
+			if local {
+				a.refreshLocalTarget(ctx)
+			} else if targets := a.replTargets(); targets != nil {
+				targets.RefreshOne(ctx, row.ID)
+			}
+		}
+	} else {
+		run = func() {
+			ctx, cancel := context.WithTimeout(context.Background(), limit)
+			defer cancel()
+			if _, err := a.sfCheckNow(ctx, drivers); err != nil {
+				a.replLog("Windows swap check: " + err.Error())
+			}
+		}
+	}
+	if wait {
+		run()
+	} else {
+		go run()
+	}
+	return nil
+}
+
+// rdyReread reads again what a blocked readiness rests on (rule 292): the
+// paired target's report and the Windows swap check, so a stale snapshot
+// heals itself instead of refusing the cutover.
+func (a *application) rdyReread(agent string, view replJobView, res rdyResult) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	if row, ok := a.recoveryTarget(view); ok {
+		a.mu.Lock()
+		localRow := a.repl.localTarget
+		a.mu.Unlock()
+		if localRow.Thumbprint != "" && localRow.Thumbprint == row.Thumbprint {
+			a.refreshLocalTarget(ctx)
+		} else if targets := a.replTargets(); targets != nil && row.ID != "" {
+			targets.RefreshOne(ctx, row.ID)
+		}
+	}
+	cancel()
+	for _, c := range res.Checks {
+		if c.ID == "swap" && c.Status != rdyPass && c.Status != rdyNA {
+			_ = a.rdySwapRun(agent, view, false, true)
+			break
+		}
+	}
 }
 
 // rdyForRows evaluates every job the console sees, keyed agent/job, for the
@@ -80,7 +204,9 @@ func (a *application) rdyForRows(rows []replAgentRow) map[string]rdyResult {
 			if job.Status.Startup != nil && row.Live.Reachable {
 				a.vrImportStartup(&in)
 			}
-			out[row.ID+"/"+job.Spec.ID] = rdyEvaluate(in)
+			res := rdyEvaluate(in)
+			a.readiness().remember(res.Revision, rdyRevisionParts(in))
+			out[row.ID+"/"+job.Spec.ID] = res
 		}
 	}
 	return out
@@ -104,10 +230,31 @@ func (a *application) rdyGateCutover(agent string, job replJobView, action, revi
 		return nil
 	}
 	now := time.Now().UTC()
-	res := rdyEvaluate(a.rdyInputFor(agent, job, true, now, now))
+	in := a.rdyInputFor(agent, job, true, now, now)
+	res := rdyEvaluate(in)
 	if err := rdyGate(res, reviewed); err != nil {
-		a.replLog("Cutover of " + job.Spec.Name + " refused by its readiness: " + err.Error())
-		return err
+		// Read again what may be stale before refusing (rule 292), and say
+		// what changed when the page showed other settings.
+		if res.Decision == rdyBlocked && rdyRereadWorth(res) {
+			a.replLog("Cutover of " + job.Spec.Name + ": reading its readiness again before deciding.")
+			a.rdyReread(agent, job, res)
+			now = time.Now().UTC()
+			in = a.rdyInputFor(agent, job, true, now, now)
+			res = rdyEvaluate(in)
+			err = rdyGate(res, reviewed)
+		}
+		parts := rdyRevisionParts(in)
+		a.readiness().remember(res.Revision, parts)
+		if err != nil {
+			var changed []string
+			if reviewed != "" && reviewed != res.Revision {
+				changed = rdyChanged(a.readiness().partsOf(reviewed), parts)
+			}
+			refusal := rdyRefusal(err, res, reviewed, changed)
+			a.replLog("Cutover of " + job.Spec.Name + " refused by its readiness: " + refusal.Error())
+			return refusal
+		}
+		a.replLog("Cutover of " + job.Spec.Name + ": its readiness passed when read again.")
 	}
 	if err := a.readiness().Approve(res, action, now, a.rdyForecastFor(agent, job, now)...); err != nil {
 		a.replLog("The cutover approval of " + job.Spec.Name + " could not be recorded: " + err.Error())
@@ -124,7 +271,8 @@ func (a *application) rdyForecastFor(agent string, job replJobView, now time.Tim
 		return nil
 	}
 	est := ceEstimateMigration(*m, mhLoadEstimateContext(a.historyDataRoot(), *m), ceOptions{}, now)
-	if est.TotalSeconds <= 0 {
+	if est.TotalSeconds <= 0 || est.Insufficient {
+		// Never freeze a figure the estimate itself calls incomplete (rule 290).
 		return nil
 	}
 	return []rdyForecast{{Seconds: est.TotalSeconds, MinSeconds: est.MinSeconds, MaxSeconds: est.MaxSeconds, Confidence: est.Confidence}}
@@ -188,6 +336,7 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		Owner        string    `json:"owner"`
 		Reason       string    `json:"reason"`
 		Days         int       `json:"days"`
+		Address      string    `json:"address"`
 		Verification vrRequest `json:"verification"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
@@ -273,6 +422,78 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		}
 		a.replLog("Readiness exception recorded for " + view.Spec.Name + " (" + input.Check + ") by " + strings.TrimSpace(input.Owner) + ".")
 		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	case "swapcheck", "swapdrivers":
+		// The Windows swap check's fix button (rule 292): runs in the
+		// background; the page sees the result on its next read.
+		if err := a.rdySwapRun(input.Agent, *view, input.Action == "swapdrivers", false); err != nil {
+			a.replFail(response, http.StatusBadRequest, "The Windows swap was not checked: "+err.Error()+".")
+			return
+		}
+		a.replLog("Windows swap check started for " + view.Spec.Name + ".")
+	case "ahead", "secsweep", "refreshpass":
+		// Rule 306: Check before cutover runs every check made ahead that
+		// is due or older than an hour (permissions older than 12 hours),
+		// one at a time in the background; Run it now and Run a refresh
+		// pass now are the same press. They run where the drive plan is.
+		if !volSyncPlanMatchesJob(a.vsPlanCopy(), input.Agent, view.Spec.ID) {
+			a.replFail(response, http.StatusConflict, "The drive copies of "+view.Spec.Name+" are made on the target server, so these checks run there. Open the application on the target server and choose Check before cutover in this job's readiness.")
+			return
+		}
+		if a.ahCutoverHere(view.Spec.ID) {
+			a.replFail(response, http.StatusConflict, "A cutover of "+view.Spec.Name+" is running or waiting, so nothing more is checked ahead of it. Continue or roll back the cutover first.")
+			return
+		}
+		if input.Action == "refreshpass" {
+			a.ahStore().Update(input.Agent, view.Spec.ID, func(j *ahJob) {
+				r := j.Runs[ahKindJournal]
+				r.Started = time.Time{}
+				j.Runs[ahKindJournal] = r
+			})
+		}
+		a.ahPress(input.Agent, view.Spec.ID)
+		a.replLog("Checks ahead of the cutover started for " + view.Spec.Name + ".")
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	case "bmc":
+		if err := a.ahRecordBMC(input.Agent, input.Address); err != nil {
+			a.replFail(response, http.StatusBadRequest, "The controller was not recorded: "+err.Error()+".")
+			return
+		}
+		a.replLog("Recorded the controller " + strings.TrimSpace(input.Address) + " of " + view.Spec.Name + "'s old server for Force power off.")
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	case "rolecheck":
+		// Read the server's roles again (rule 298), in the background.
+		a.lrKick(input.Agent, view.Spec.ID, true)
+		a.replLog("Server role check started for " + view.Spec.Name + ".")
+	case "dcsysvolon", "dcsysvoloff":
+		// Rule 302: the only-DC SYSVOL step's choice, kept per job.
+		off := input.Action == "dcsysvoloff"
+		a.lrStore().Update(input.Agent, view.Spec.ID, func(e *lrEntry) { e.SysvolAuthOff = off })
+		a.replLog("Make SYSVOL authoritative on the moved server (only DC) turned " + map[bool]string{true: "off", false: "on"}[off] + " for " + view.Spec.Name + ".")
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	case "rolestops":
+		// Add the services the roles need stopped, including any taken
+		// off before (rule 298).
+		facts := a.lrStore().Get(input.Agent, view.Spec.ID).Facts
+		if facts == nil {
+			a.replFail(response, http.StatusConflict, "The server's roles have not been read yet. Choose Check again first.")
+			return
+		}
+		added, err := a.lrApplyStops(ctx, client, input.Agent, view.Spec.ID, facts, true)
+		if err != nil {
+			a.replFail(response, http.StatusBadGateway, "The stop list was not changed: "+err.Error()+".")
+			return
+		}
+		if len(added) > 0 {
+			a.replLog("Added " + strings.Join(added, ", ") + " to the stop list of " + view.Spec.Name + " for its server roles.")
+		}
+		if jobs, jerr := client.Jobs(ctx); jerr == nil {
+			for i := range jobs.Jobs {
+				if jobs.Jobs[i].Spec.ID == view.Spec.ID {
+					view = &jobs.Jobs[i]
+				}
+			}
+		}
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
 	case "unexcept":
 		if err := a.readiness().RemoveException(input.Agent, input.ID, input.Check); err != nil {
 			a.replFail(response, http.StatusInternalServerError, "The exception was not removed: "+err.Error()+".")
@@ -283,6 +504,7 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		a.replFail(response, http.StatusBadRequest, "Unknown action.")
 		return
 	}
+	a.readiness().remember(res.Revision, rdyRevisionParts(in))
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "readiness": res})
 }
 

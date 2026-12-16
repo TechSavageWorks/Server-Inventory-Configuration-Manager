@@ -7,7 +7,69 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 )
+
+// replSvcProgress is a cutover's stop of the job's services as the agent
+// does it (rule 303): each service with its state (waiting, stopping,
+// stopped, failed), how many stopped and the one it stops now.
+type replSvcProgress struct {
+	Total     int              `json:"total"`
+	Done      int              `json:"done"`
+	Current   string           `json:"current,omitempty"`
+	Failed    string           `json:"failed,omitempty"`
+	Items     []replSvcStopRow `json:"items,omitempty"`
+	StartedAt time.Time        `json:"startedAt,omitempty"`
+	UpdatedAt time.Time        `json:"updatedAt,omitempty"`
+}
+
+type replSvcStopRow struct {
+	Name    string `json:"name"`
+	Display string `json:"display,omitempty"`
+	State   string `json:"state"`
+}
+
+// replSvcProgressStart lists the services in the order they stop.
+func replSvcProgressStart(names []string, display map[string]string, now time.Time) *replSvcProgress {
+	p := &replSvcProgress{Total: len(names), StartedAt: now, UpdatedAt: now}
+	for _, n := range names {
+		p.Items = append(p.Items, replSvcStopRow{Name: n, Display: display[strings.ToLower(n)], State: "waiting"})
+	}
+	return p
+}
+
+// replSvcProgressStep returns a copy with name in state; the views copied
+// under the agent's lock keep the old one.
+func replSvcProgressStep(p *replSvcProgress, name, state string, now time.Time) *replSvcProgress {
+	if p == nil {
+		return nil
+	}
+	q := *p
+	q.Items = append([]replSvcStopRow(nil), p.Items...)
+	q.UpdatedAt = now
+	q.Done, q.Current = 0, ""
+	for i := range q.Items {
+		if strings.EqualFold(q.Items[i].Name, name) {
+			q.Items[i].State = state
+		}
+		switch q.Items[i].State {
+		case "stopped":
+			q.Done++
+		case "stopping":
+			q.Current = vmNonEmpty(q.Items[i].Display, q.Items[i].Name)
+		case "failed":
+			q.Failed = vmNonEmpty(q.Items[i].Display, q.Items[i].Name)
+		}
+	}
+	return &q
+}
+
+// noteSvcStop records a service's stop state on the job's status.
+func (a *replAgent) noteSvcStop(job *replJob, name, state string) {
+	a.mu.Lock()
+	job.status.ServiceStop = replSvcProgressStep(job.status.ServiceStop, name, state, a.now().UTC())
+	a.mu.Unlock()
+}
 
 // The picker reads only the paired source. Never include service accounts,
 // arguments, binary paths or other configuration in the response.
@@ -19,7 +81,10 @@ type replServiceInfo struct {
 	State      string   `json:"state"`
 	Dependents []string `json:"dependents,omitempty"`
 	Blocked    string   `json:"blocked,omitempty"`
-	Aliases    []string `json:"-"`
+	// Usual is the startup type a service the job stops had when last seen
+	// running, set only when someone changed it since (rule 291).
+	Usual   string   `json:"usual,omitempty"`
+	Aliases []string `json:"-"`
 }
 
 type replServiceSource interface {
@@ -47,15 +112,54 @@ func replServiceBlock(name string) string {
 	return ""
 }
 
+// replRoleStops are a domain controller's directory services. They stay
+// out of every other service list (replServiceBlock), but a cutover may
+// stop them before its final copy so the moved DC starts from the old
+// DC's last state, never an older copy of it (rule 298).
+var replRoleStops = map[string]bool{"ntds": true, "kdc": true, "dfsr": true, "ntfrs": true, "ismserv": true}
+
+// replCutoverBlock is replServiceBlock for a cutover's stop list.
+func replCutoverBlock(name string) string {
+	if replRoleStops[strings.ToLower(strings.TrimSpace(name))] {
+		return ""
+	}
+	return replServiceBlock(name)
+}
+
 func (c *replAgentClient) CutoverServices(ctx context.Context) ([]replServiceInfo, error) {
+	rows, _, err := c.CutoverServicesFull(ctx)
+	return rows, err
+}
+
+// CutoverServicesFull also says whether the agent starts the services
+// someone stopped before a cutover on every recovery (rule 291).
+func (c *replAgentClient) CutoverServicesFull(ctx context.Context) ([]replServiceInfo, bool, error) {
 	var reply struct {
-		Services []replServiceInfo `json:"services"`
+		Services        []replServiceInfo `json:"services"`
+		RestoresStopped bool              `json:"restoresStopped"`
 	}
 	err := c.call(ctx, http.MethodGet, "services", nil, nil, &reply)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "not found") {
-		return nil, errors.New("update the source agent to list services")
+		return nil, false, errors.New("update the source agent to list services")
 	}
-	return reply.Services, err
+	return reply.Services, reply.RestoresStopped, err
+}
+
+// replServicesFull reads an agent's services and whether it restores the
+// ones someone stopped; false for agents and fakes without the method.
+func replServicesFull(ctx context.Context, client interface{}) ([]replServiceInfo, bool, error) {
+	if full, ok := client.(interface {
+		CutoverServicesFull(context.Context) ([]replServiceInfo, bool, error)
+	}); ok {
+		return full.CutoverServicesFull(ctx)
+	}
+	if lister, ok := client.(interface {
+		CutoverServices(context.Context) ([]replServiceInfo, error)
+	}); ok {
+		rows, err := lister.CutoverServices(ctx)
+		return rows, false, err
+	}
+	return nil, false, errors.New("update the source agent to list services")
 }
 
 // Resolve the entire active dependency tree before issuing the first stop.
@@ -90,7 +194,7 @@ func replServicePlan(rows []replServiceInfo, names []string, linux bool) ([]stri
 		if linux && (strings.HasPrefix(row.Name, "-") || strings.ContainsAny(row.Name, " *?[]$")) {
 			return fmt.Errorf("unsupported service unit %s", row.Name)
 		}
-		if msg := replServiceBlock(row.Name); msg != "" {
+		if msg := replCutoverBlock(row.Name); msg != "" {
 			return fmt.Errorf("%s: %s", row.Name, msg)
 		}
 		if row.Blocked != "" {
@@ -130,7 +234,7 @@ func replServiceChoices(src replServiceSource) ([]replServiceInfo, error) {
 	}
 	for i := range rows {
 		row := &rows[i]
-		if reason := replServiceBlock(row.Name); reason != "" {
+		if reason := replCutoverBlock(row.Name); reason != "" {
 			row.Blocked = reason
 		}
 		if row.Blocked == "" && !replServiceNamePattern.MatchString(row.Name) {
@@ -147,6 +251,10 @@ func replServiceChoices(src replServiceSource) ([]replServiceInfo, error) {
 type replServiceRecovery struct {
 	Names          []string `json:"names"`
 	RestartPending bool     `json:"restartPending,omitempty"`
+	// Prestopped are services the job stops that someone had already
+	// stopped when the cutover started (rule 291): every recovery starts
+	// them again too, after the services the cutover stopped.
+	Prestopped []string `json:"prestopped,omitempty"`
 }
 
 // Platforms without source inventory retain their existing rollback contract.
@@ -160,7 +268,20 @@ func (a *replAgent) newServiceRecovery() *replServiceRecovery {
 
 func (j *replJob) restoreNames() []string {
 	if j.recovery != nil {
-		return append([]string(nil), j.recovery.Names...)
+		// Services are started in reverse order, so the ones someone had
+		// stopped go first in the list and start last.
+		var out []string
+		have := map[string]bool{}
+		for _, n := range j.recovery.Names {
+			have[strings.ToLower(n)] = true
+		}
+		for _, n := range j.recovery.Prestopped {
+			if !have[strings.ToLower(n)] {
+				have[strings.ToLower(n)] = true
+				out = append(out, n)
+			}
+		}
+		return append(out, j.recovery.Names...)
 	}
 	return append([]string(nil), j.spec.StopServices...)
 }
@@ -173,21 +294,53 @@ type replTrackedServiceStopper interface {
 func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []string, log func(string)) error {
 	source, ok := a.platform.(replServiceSource)
 	if !ok {
-		return a.platform.StopServices(names, log)
+		a.mu.Lock()
+		job.status.ServiceStop = replSvcProgressStart(names, nil, a.now().UTC())
+		a.mu.Unlock()
+		for _, n := range names {
+			a.noteSvcStop(job, n, "stopping")
+		}
+		err := a.platform.StopServices(names, log)
+		state := "stopped"
+		if err != nil {
+			state = "failed"
+		}
+		for _, n := range names {
+			a.noteSvcStop(job, n, state)
+		}
+		return err
 	}
 	rows, err := source.CutoverServices()
 	if err != nil {
 		return err
+	}
+	a.mu.Lock()
+	rehearsal := job.status.Rehearsing
+	a.mu.Unlock()
+	// A rehearsal leaves services someone stopped, and their startup
+	// types, as they are (rule 291 covers real cutovers only).
+	if !rehearsal {
+		if rows, err = a.cutSvcBeforeStop(job, source, rows, names, log); err != nil {
+			return err
+		}
 	}
 	linux := a.platform.Name() == "Linux"
 	plan, err := replServicePlan(rows, names, linux)
 	if err != nil {
 		return err
 	}
+	display := map[string]string{}
+	for _, r := range rows {
+		display[strings.ToLower(r.Name)] = r.Display
+	}
+	a.mu.Lock()
+	job.status.ServiceStop = replSvcProgressStart(plan, display, a.now().UTC())
+	a.mu.Unlock()
 	for _, name := range plan {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		a.noteSvcStop(job, name, "stopping")
 		recorded := false
 		record := func() error {
 			a.mu.Lock()
@@ -221,8 +374,10 @@ func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []st
 			}
 		}
 		if err != nil {
+			a.noteSvcStop(job, name, "failed")
 			return err
 		}
+		a.noteSvcStop(job, name, "stopped")
 	}
 	return nil
 }

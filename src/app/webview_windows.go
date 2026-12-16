@@ -367,6 +367,14 @@ func webViewWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			}
 			return 0
 		case wmClose:
+			// The window's own close button during a live cutover asks
+			// first (rule 293); a close the application asks for itself
+			// (Close, an update) has already checked closeRefusal.
+			if h.app != nil && !h.app.isClosing() {
+				if text := h.app.lcCloseText(); text != "" && messageBox(text+"\n\nClose anyway?", displayName, lcMBYesNo|mbIconWarning|lcMBDefButton2) != idYes {
+					return 0
+				}
+			}
 			wvDestroyWindow.Call(hwnd)
 			return 0
 		case wvWMDestroy:

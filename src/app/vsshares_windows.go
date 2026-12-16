@@ -187,12 +187,84 @@ func vsVerifyShares(plan *vsPlan) (int, error) {
 		return 0, err
 	}
 	for _, path := range paths {
-		if err := vsCheckPlainPath(path); err != nil {
+		real, err := vsStagedReal(plan, path)
+		if err != nil {
 			return 0, err
 		}
-		if fi, e := os.Stat(path); e != nil || !fi.IsDir() {
+		if err := vsCheckPlainPath(real); err != nil {
+			return 0, err
+		}
+		if fi, e := os.Stat(real); e != nil || !fi.IsDir() {
 			return 0, fmt.Errorf("missing shared folder %s", path)
 		}
 	}
 	return len(paths), nil
+}
+
+// vsStagedReal follows the links in a copied path the way they will
+// resolve after the switch. A domain controller's SCRIPTS share sits under
+// SYSVOL\sysvol\<domain>, a junction to C:\Windows\SYSVOL\domain: in the
+// copy that junction still names C:\, so it is read and mapped into the
+// copy instead of followed on this computer (PCRODBROCNEW, 2026-12-16).
+// A link that leaves the copied drives, or any other kind of reparse
+// point, is refused as before.
+func vsStagedReal(plan *vsPlan, path string) (string, error) {
+	for hops := 0; hops < 16; hops++ {
+		var pair *vsPair
+		for i := range plan.Pairs {
+			d := plan.Pairs[i].Dest
+			if d != "" && (strings.EqualFold(path, d) || len(path) > len(d) && strings.EqualFold(path[:len(d)], d) && (path[len(d)] == '\\' || strings.HasSuffix(d, `\`))) {
+				pair = &plan.Pairs[i]
+				break
+			}
+		}
+		if pair == nil {
+			return "", fmt.Errorf("cannot verify %s: it is outside the drives being copied", path)
+		}
+		parts := strings.Split(strings.Trim(path[len(pair.Dest):], `\`), `\`)
+		cur, next := pair.Dest, ""
+		for i, part := range parts {
+			if part == "" {
+				continue
+			}
+			cur = filepath.Join(cur, part)
+			ptr, err := windows.UTF16PtrFromString(cur)
+			if err != nil {
+				return "", err
+			}
+			attrs, err := windows.GetFileAttributes(ptr)
+			if err != nil {
+				return "", fmt.Errorf("%s: %w", cur, err)
+			}
+			if attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+				continue
+			}
+			target, err := os.Readlink(cur)
+			if err != nil || target == "" {
+				return "", fmt.Errorf("cannot verify a redirected folder at %s", cur)
+			}
+			target = strings.TrimPrefix(target, `\??\`)
+			var mapped string
+			switch {
+			case !filepath.IsAbs(target) && filepath.VolumeName(target) == "":
+				mapped = filepath.Join(filepath.Dir(cur), target)
+			case len(target) >= 3 && target[1:3] == `:\`:
+				for _, p := range plan.Pairs {
+					if p.Dest != "" && strings.EqualFold(p.Letter, target[:1]) {
+						mapped = filepath.Join(p.Dest, target[3:])
+					}
+				}
+			}
+			if mapped == "" {
+				return "", fmt.Errorf("cannot verify a redirected folder at %s: it points outside the drives being copied (%s)", cur, target)
+			}
+			next = filepath.Join(append([]string{mapped}, parts[i+1:]...)...)
+			break
+		}
+		if next == "" {
+			return cur, nil
+		}
+		path = next
+	}
+	return "", fmt.Errorf("too many links under %s", path)
 }
