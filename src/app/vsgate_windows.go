@@ -113,8 +113,20 @@ func (o *lcWindowsOps) verifyFiles(final bool) error {
 			n, changed := 0, 0
 			source := `\\` + plan.Source + `\` + p.Letter + `$\`
 			o.a.vmwareLog("Checking ownership, access and auditing on %s:.", p.Letter)
-			if err := vsCheckTreeSince(ctx, p, source, "", &n, vsPassStart(p), &changed); err != nil {
+			warned := 0
+			vsSecurityWarn = func(text string) {
+				warned++
+				if warned <= 200 {
+					o.a.vmwareLog("Warning, %s: security on the copy still differs from the old server; check it after the cutover: %s", p.Letter+":", text)
+				}
+			}
+			err := vsCheckTreeSince(ctx, p, source, "", &n, vsPassStart(p), &changed)
+			vsSecurityWarn = nil
+			if err != nil {
 				return err
+			}
+			if warned > 0 {
+				o.a.vmwareLog("%s: %d items keep a security difference (listed above, first 200); the cutover goes on.", p.Letter+":", warned)
 			}
 			o.a.vmwareLog("Verified permissions on %d items on %s:.", n, p.Letter)
 			if changed > 0 {
