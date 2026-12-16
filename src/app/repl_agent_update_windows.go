@@ -28,6 +28,12 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		a.repl.update.Tried = map[string]time.Time{}
 		a.repl.update.Errors = map[string]string{}
 	}
+	for _, r := range rows {
+		if !replAgentNotRunning(r) && a.repl.update.Errors[r.ID] == replStartNeedsAccountText {
+			delete(a.repl.update.Errors, r.ID)
+			a.repl.serial++
+		}
+	}
 	// An update asked for by hand while a round copied runs first, with
 	// the account given then (or directly over TLS when supported), once
 	// the agent no longer copies.
@@ -57,6 +63,36 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 	}
 	computer := os.Getenv("COMPUTERNAME")
 	store := a.vcRememberStore()
+	// An agent whose service stopped (its port refuses this console) is
+	// started remotely by itself, with the same accounts as the key repair
+	// (rule 288, James 2026-12-16: a stopped source agent must never need a
+	// reinstall by hand). Only the service is started; nothing is installed.
+	if row, ok := replAgentStartNext(rows, &a.repl.update, time.Now()); ok {
+		local := replSignInIsLocal(os.Getenv("USERDOMAIN"), computer)
+		user, password, remKey := "", "", ""
+		if vsHeldMatch(heldAgent, heldUser, heldSource, replAgentHost(row.Address), row.ID, replAgentComputer(row)) {
+			user, password = heldUser, heldPassword
+		} else if ru, rp, rk, found := replFindRememberedPushAccount(store, replAgentHost(row.Address), replAgentComputer(row), computer); found {
+			user, password, remKey = ru, rp, rk
+		}
+		a.repl.update.Tried[row.ID+"|start"] = time.Now()
+		if !(local && user == "") {
+			a.repl.serial++
+			a.mu.Unlock()
+			who := "your sign-in"
+			if remKey != "" {
+				who = user + ", the remembered account"
+			} else if user != "" {
+				who = user + ", the account its drive copies use"
+			}
+			a.replRunPushOpt("Start", row.ID, replAgentHost(row.Address), user, password, replRegisterPortFrom(row.Address), false, false, replAgentComputer(row), remKey, fmt.Sprintf("its agent has refused connections since %s, so its service is not running; starting it with %s, without reinstalling it", uiClock(row.Live.LastContact), who))
+			return
+		}
+		if a.repl.update.Errors[row.ID] != replStartNeedsAccountText {
+			a.repl.update.Errors[row.ID] = replStartNeedsAccountText
+			a.repl.serial++
+		}
+	}
 	if row, ok := replAgentRepairNext(rows, repairAgent, &a.repl.update, time.Now()); ok {
 		local := replSignInIsLocal(os.Getenv("USERDOMAIN"), computer)
 		user, password, remKey := "", "", ""
@@ -211,7 +247,7 @@ func (a *application) replRunPushOpt(mode, id, host, user, password string, port
 	a.repl.update.Running = id
 	a.repl.serial++
 	a.mu.Unlock()
-	if mode == "Pair" {
+	if mode == "Pair" || mode == "Start" {
 		a.replLog(fmt.Sprintf("%s: %s. Its jobs carry on.", host, why))
 	} else {
 		a.replLog(fmt.Sprintf("%s: %s. Its jobs carry on after the update.", host, why))
@@ -260,10 +296,14 @@ func (a *application) replRunPushOpt(mode, id, host, user, password string, port
 		}
 		a.repl.serial++
 		a.mu.Unlock()
-		if err != nil && mode == "Pair" {
+		if err != nil && mode == "Start" {
+			a.replLog(fmt.Sprintf("%s: the agent service was not started: %v. Press Start agent in its row to use another account.", host, err))
+		} else if err != nil && mode == "Pair" {
 			a.replLog(fmt.Sprintf("%s: the agent was not paired again: %v. Press Pair again in its row to use another account.", host, err))
 		} else if err != nil {
 			a.replLog(fmt.Sprintf("%s: the agent was not updated: %v. Press Update agent in its row to use another account.", host, err))
+		} else if mode == "Start" {
+			// replWaitAgentPort said it.
 		} else if mode == "Pair" {
 			a.replLog(fmt.Sprintf("%s: the agent takes this console's key again.", host))
 		} else {
