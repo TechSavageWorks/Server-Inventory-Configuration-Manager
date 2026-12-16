@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,15 +24,10 @@ import (
 )
 
 const (
-	applicationID              = "Server-Inventory-Configuration-Manager"
-	stableExecutableName       = "Server-Inventory-Configuration-Manager.exe"
-	updateFeedURL              = "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/update-manifest.json"
-	updateCheckInterval        = 5 * time.Minute
-	updateFocusInterval        = 2 * time.Minute
-	manualUpdateCooldown       = 30 * time.Second
-	updateParentExitWait       = 3 * time.Minute
-	maximumUpdateBytes   int64 = 64 * 1024 * 1024
-	binaryIdentityPrefix       = "SICM_BINARY_ID|Server-Inventory-Configuration-Manager|"
+	updateCheckInterval  = 5 * time.Minute
+	updateFocusInterval  = 2 * time.Minute
+	updateParentExitWait = 3 * time.Minute
+	binaryIdentityPrefix = "SICM_BINARY_ID|Server-Inventory-Configuration-Manager|"
 )
 
 var binaryIdentityMarker = binaryIdentityPrefix + appVersion + "|"
@@ -67,6 +61,12 @@ type updateCache struct {
 	TestETag     string          `json:"test_etag,omitempty"`
 	TestTag      string          `json:"test_tag,omitempty"`
 	TestManifest *updateManifest `json:"test_manifest,omitempty"`
+	// Manual checks (rule 304): a newer stable release the releases API
+	// confirmed while the feed still named an older one, when, and how long
+	// the releases API asked to be left alone. Older versions ignore these.
+	ReleaseManifest           *updateManifest `json:"release_manifest,omitempty"`
+	ReleaseConfirmedUTC       string          `json:"release_confirmed_utc,omitempty"`
+	ReleaseAPIBackoffUntilUTC string          `json:"release_api_backoff_until_utc,omitempty"`
 }
 
 type updateStateResponse struct {
@@ -192,7 +192,8 @@ func (a *application) initializeUpdater() error {
 		if when, err := time.Parse(time.RFC3339, cache.LastCheckedUTC); err == nil {
 			a.update.lastAttempt = when
 		}
-		a.applyManifestState(cache.Manifest, cachedTestManifest(cache), false)
+		saved, _ := preferConfirmedRelease(cache.Manifest, cache.ReleaseManifest, cache.ReleaseConfirmedUTC, time.Now().UTC())
+		a.applyManifestState(saved, cachedTestManifest(cache), false)
 		a.update.mu.Lock()
 		offer := a.update.currentManifest
 		offered := a.update.offered
@@ -333,117 +334,6 @@ func (a *application) writeUpdateCache(cache *updateCache) {
 	}
 }
 
-func isAllowedUpdateHost(host string) bool {
-	host = strings.ToLower(strings.TrimSpace(host))
-	allowed := []string{"github.com", "release-assets.githubusercontent.com", "github-releases.githubusercontent.com", "objects.githubusercontent.com"}
-	for _, item := range allowed {
-		if host == item {
-			return true
-		}
-	}
-	return false
-}
-
-func validateHTTPSURL(rawURL string) error {
-	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
-	if err != nil {
-		return fmt.Errorf("invalid URL: %w", err)
-	}
-	if req.URL.Scheme != "https" || req.URL.User != nil || (req.URL.Port() != "" && req.URL.Port() != "443") || req.URL.Fragment != "" {
-		return errors.New("update URLs must use HTTPS")
-	}
-	if !isAllowedUpdateHost(req.URL.Hostname()) {
-		return fmt.Errorf("update host %q is not allowlisted", req.URL.Hostname())
-	}
-	return nil
-}
-
-func validateManifest(manifest *updateManifest) error {
-	if manifest == nil {
-		return errors.New("update manifest is empty")
-	}
-	if manifest.SchemaVersion != 1 {
-		return fmt.Errorf("unsupported update manifest schema %d", manifest.SchemaVersion)
-	}
-	if manifest.AppID != applicationID {
-		return fmt.Errorf("update manifest application identity %q does not match %q", manifest.AppID, applicationID)
-	}
-	if _, err := parseVersion(manifest.Version); err != nil {
-		return err
-	}
-	if strings.TrimSpace(manifest.ReleaseURL) == "" {
-		return errors.New("update manifest release URL is missing")
-	}
-	releaseOwner, ok := repositoryURLOwner(manifest.ReleaseURL, "/releases/tag/v"+manifest.Version)
-	if !ok {
-		return errors.New("release URL does not match the expected repository/version")
-	}
-	if err := validateHTTPSURL(manifest.ReleaseURL); err != nil {
-		return fmt.Errorf("release URL validation failed: %w", err)
-	}
-	if manifest.Asset.Name != stableExecutableName {
-		return fmt.Errorf("unexpected update asset %q", manifest.Asset.Name)
-	}
-	// Either accepted owner (repositoryOwners), but the same one as the
-	// release URL: one manifest describes one release.
-	if assetOwner, ok := repositoryURLOwner(manifest.Asset.URL, "/releases/download/v"+manifest.Version+"/"+stableExecutableName); !ok || assetOwner != releaseOwner {
-		return errors.New("asset URL does not match the expected repository/version")
-	}
-	if err := validateHTTPSURL(manifest.Asset.URL); err != nil {
-		return fmt.Errorf("asset URL validation failed: %w", err)
-	}
-	hash := strings.ToLower(strings.TrimSpace(manifest.Asset.SHA256))
-	if len(hash) != 64 {
-		return errors.New("update asset SHA-256 is invalid")
-	}
-	if _, err := hex.DecodeString(hash); err != nil {
-		return errors.New("update asset SHA-256 is invalid")
-	}
-	if manifest.Asset.Size <= 0 || manifest.Asset.Size > maximumUpdateBytes {
-		return fmt.Errorf("update asset size %d is outside the allowed range", manifest.Asset.Size)
-	}
-	return nil
-}
-
-func newUpdateHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: 20 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 8 {
-				return errors.New("too many update redirects")
-			}
-			// The Test channel's release listing (api.github.com) may be
-			// redirected only to the listing again: after the repository
-			// moves, GitHub answers the old owner's address with a 301 to
-			// /repositories/<id>/releases. api.github.com is never allowed
-			// for any other request or path.
-			if len(via) > 0 && isReleasesAPIURL(via[0].URL) && isReleasesAPIURL(req.URL) {
-				return nil
-			}
-			if validateHTTPSURL(req.URL.String()) != nil {
-				return fmt.Errorf("redirected to untrusted update URL %q", req.URL.String())
-			}
-			return nil
-		},
-	}
-}
-
-func parseRetryAfter(header string) time.Duration {
-	header = strings.TrimSpace(header)
-	if header == "" {
-		return 0
-	}
-	if seconds, err := strconv.ParseInt(header, 10, 64); err == nil && seconds > 0 && seconds < int64((1<<63-1)/time.Second) {
-		return time.Duration(seconds) * time.Second
-	}
-	if when, err := http.ParseTime(header); err == nil {
-		if duration := time.Until(when); duration > 0 {
-			return duration
-		}
-	}
-	return 0
-}
-
 func (a *application) updateClient() *http.Client {
 	if a.update.httpClient != nil {
 		return a.update.httpClient
@@ -464,7 +354,9 @@ func (a *application) beginUpdateCheck(manual bool, focus bool) error {
 	if a.update.checkInFlight || a.update.downloadInFlight {
 		return nil
 	}
-	if manual && !a.update.lastManual.IsZero() && now.Sub(a.update.lastManual) < manualUpdateCooldown {
+	// A manual press always checks again (rule 304); only a double click
+	// within manualUpdateDebounce is absorbed.
+	if manual && !a.update.lastManual.IsZero() && now.Sub(a.update.lastManual) < manualUpdateDebounce {
 		return nil
 	}
 	cache, _ := a.readUpdateCache()
@@ -487,7 +379,8 @@ func (a *application) beginUpdateCheck(manual bool, focus bool) error {
 		}
 	}
 	etag := ""
-	if cache != nil && validateManifest(cache.Manifest) == nil {
+	// A manual press sends no ETag: it asks for a fresh answer (rule 304).
+	if !manual && cache != nil && validateManifest(cache.Manifest) == nil {
 		etag = cache.ETag
 	}
 	a.update.checkInFlight = true
@@ -500,40 +393,13 @@ func (a *application) beginUpdateCheck(manual bool, focus bool) error {
 	a.update.state.Title = "Checking for updates"
 	a.update.state.Message = "Installed " + appVersion
 	a.update.state.CanCheck = false
-	go a.performUpdateCheck(etag)
+	go a.performUpdateCheck(etag, manual)
 	return nil
 }
 
-func decodeUpdateManifest(data []byte) (*updateManifest, error) {
-	// v3.2.0's published manifest uses a UTF-8 BOM. Accept it without weakening JSON validation.
-	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
-	var parsed updateManifest
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return nil, err
-	}
-	if err := validateManifest(&parsed); err != nil {
-		return nil, err
-	}
-	return &parsed, nil
-}
-
-func serverRetryDelay(response *http.Response) time.Duration {
-	retry := parseRetryAfter(response.Header.Get("Retry-After"))
-	if response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusForbidden {
-		if seconds, err := strconv.ParseInt(response.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
-			if reset := time.Until(time.Unix(seconds, 0)); reset > retry {
-				retry = reset
-			}
-		}
-	}
-	return retry
-}
-
-func (a *application) performUpdateCheck(etag string) {
-	resultCache, _ := a.readUpdateCache()
-	if resultCache == nil {
-		resultCache = &updateCache{}
-	}
+// automaticFeedCheck is the scheduled check's feed request: conditional on
+// the saved ETag (rule 6). It updates resultCache's manifest and ETag.
+func (a *application) automaticFeedCheck(etag string, resultCache *updateCache) (*updateManifest, time.Duration, error) {
 	request, err := http.NewRequest(http.MethodGet, updateFeedURL, nil)
 	if err == nil {
 		request.Header.Set("Accept", "application/json")
@@ -574,6 +440,63 @@ func (a *application) performUpdateCheck(etag string) {
 			default:
 				err = fmt.Errorf("update feed returned HTTP %d", response.StatusCode)
 			}
+		}
+	}
+	return manifest, retryAfter, err
+}
+
+func (a *application) performUpdateCheck(etag string, manual bool) {
+	resultCache, _ := a.readUpdateCache()
+	if resultCache == nil {
+		resultCache = &updateCache{}
+	}
+	var manifest *updateManifest
+	var retryAfter time.Duration
+	var err error
+	var fresh manualCheckResult
+	if manual {
+		// Rule 304: no ETag, no-cache, and the releases API when the feed
+		// names nothing newer.
+		apiUntil, _ := time.Parse(time.RFC3339, resultCache.ReleaseAPIBackoffUntilUTC)
+		start := time.Now().UTC()
+		fresh, err = manualStableCheck(a.updateClient(), appVersion, resultCache.Manifest, apiUntil, start)
+		retryAfter = fresh.Retry
+		if fresh.APIRetry > 0 {
+			resultCache.ReleaseAPIBackoffUntilUTC = start.Add(fresh.APIRetry).Format(time.RFC3339)
+		} else if fresh.APIAsked {
+			resultCache.ReleaseAPIBackoffUntilUTC = ""
+		}
+		if err == nil && !fresh.confirmed() {
+			// A cache answered for the feed and the API could not be
+			// asked: a cached answer never means up to date (rule 6).
+			err = fmt.Errorf("no fresh answer: the update feed answered from a cache and %v", fresh.APIErr)
+			if fresh.APIRetry > retryAfter {
+				retryAfter = fresh.APIRetry
+			}
+		}
+		if err == nil {
+			if !fresh.FeedCached {
+				resultCache.Manifest, resultCache.ETag = fresh.Feed, fresh.FeedETag
+			}
+			manifest = fresh.Manifest
+			if fresh.FromRelease {
+				resultCache.ReleaseManifest, resultCache.ReleaseConfirmedUTC = fresh.Manifest, start.Format(time.RFC3339)
+				a.logUpdate("Manual check: the download feed named %s but GitHub's latest release is %s; using that release's own manifest", fresh.Feed.Version, fresh.Manifest.Version)
+			} else if fresh.APIAsked {
+				resultCache.ReleaseManifest, resultCache.ReleaseConfirmedUTC = nil, ""
+			}
+			if fresh.APIErr != nil {
+				a.logUpdate("Manual check: GitHub's release list not used: %v", fresh.APIErr)
+			}
+		}
+	} else {
+		manifest, retryAfter, err = a.automaticFeedCheck(etag, resultCache)
+		if err == nil {
+			use, keep := preferConfirmedRelease(manifest, resultCache.ReleaseManifest, resultCache.ReleaseConfirmedUTC, time.Now().UTC())
+			if !keep {
+				resultCache.ReleaseManifest, resultCache.ReleaseConfirmedUTC = nil, ""
+			}
+			manifest = use
 		}
 	}
 	if err == nil && isTestVersion(manifest.Version) {
@@ -628,6 +551,11 @@ func (a *application) performUpdateCheck(etag string) {
 	a.update.state.Checking = false
 	a.update.state.CanCheck = true
 	a.update.state.LastCheckUnixMs = now.UnixMilli()
+	// A manual check that offers nothing says what is newest and whether
+	// GitHub's release list agreed (rule 304); the page adds the time.
+	if manual && a.update.state.Status == "current" && fresh.Manifest != nil && a.update.currentManifest == fresh.Manifest {
+		a.update.state.Message = manualCheckMessage(appVersion, fresh)
+	}
 	a.update.mu.Unlock()
 }
 
