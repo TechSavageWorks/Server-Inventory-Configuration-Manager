@@ -98,6 +98,16 @@ def prepare():
     interrupt(source, 4)
 
 
+def advance(last):
+    # One writer step per reservation. Leave both journals hot until the
+    # caller has read the stopped files. The next step first recovers and
+    # verifies the original databases in commit_transfers.
+    assert 2 <= last <= 248 and last % 2 == 0
+    source = initialize() if last == 2 else Path("source")
+    commit_transfers(source, last - 2, last)
+    sys.stdout.buffer.write(interrupt(source, last))
+
+
 def series(end):
     # Reuse both databases after each real writer exit. Only copy stopped
     # files. Recover the originals before continuing the next eight transfers.
@@ -162,6 +172,8 @@ if __name__ == "__main__":
         prepare()
     elif action == "series":
         series(int(value))
+    elif action == "advance":
+        advance(int(value))
     elif action == "write":
         connection = connect(Path.cwd())
         transfer(connection, int(value or 5))
