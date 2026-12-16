@@ -180,3 +180,19 @@ func TestSwapImageAddsStorageDriversAndTakesOverRefusedWrites(t *testing.T) {
 		}
 	}
 }
+
+// The swap's ramdisk files live in a root folder without a space, which the
+// swap leaves at the root.
+func TestSwapRamdiskPathHasNoSpace(t *testing.T) {
+	data, err := os.ReadFile("Switch-ToCopy.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if !strings.Contains(text, "$rel = '\\SIMMSwap'") || strings.Contains(text, "$moved.Substring(2) + '\\Swap'") {
+		t.Fatal("the swap's ramdisk path must be \\SIMMSwap")
+	}
+	if !swapKept("SIMMSwap") {
+		t.Fatal("the swap must leave SIMMSwap at the root")
+	}
+}

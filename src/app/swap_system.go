@@ -59,6 +59,7 @@ type swapResult struct {
 var swapKeep = map[string]bool{
 	"system volume information": true, "$recycle.bin": true, "recovery": true,
 	"bootmgr": true, "bootnxt": true, "boot": true, "efi": true,
+	"simmswap": true,
 }
 
 var swapStagePattern = regexp.MustCompile(`^[A-Za-z]$`)
