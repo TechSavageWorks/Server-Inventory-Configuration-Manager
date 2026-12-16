@@ -1204,6 +1204,12 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		if a.targetsBootDevice(existing.spec) {
 			return replJobView{}, errors.New(replOnDestination)
 		}
+		if existing.spec.ReviewOnInterrupt {
+			if existing.status.State == replStatePaused {
+				return replJobView{}, errReturnPaused
+			}
+			return replJobView{}, errors.New("this job keeps its approved settings. Open Protect in reverse on the forward job")
+		}
 		if existing.spec.ReturnID != "" || spec.ReturnID != "" {
 			return replJobView{}, errors.New("a guided reverse job keeps its approved settings. Use Pause or Resume in the job instead")
 		}

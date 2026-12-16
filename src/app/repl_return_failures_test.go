@@ -137,6 +137,18 @@ func (x *returnFailureTrial) recover(t *testing.T, ctx context.Context, s *rvSto
 	if v.Status.State != replStatePaused || v.Status.Consistent || a.written != before || v.Status.ReturnPause == "" {
 		t.Fatal("copy retried automatically")
 	}
+	// An ordinary live cutover can change its shutdown setting, request
+	// cutover and then resume a paused job. None of those steps may take
+	// a guided return out of the recovery review.
+	edited := v.Spec
+	edited.ShutdownAfterCutover = false
+	if _, err := client.SaveJob(ctx, edited); err == nil || !strings.Contains(err.Error(), "Protect in reverse") {
+		t.Fatalf("editing the paused return did not direct the operator to recovery: %v", err)
+	}
+	returnRefuse(t, client.Action(ctx, r.ReverseJob, "cutover"))
+	if _, err := client.beginLiveCutover(ctx, r.ReverseJob); err == nil {
+		t.Fatal("live cutover accepted a paused return")
+	}
 	returnRefuse(t, client.Action(ctx, r.ReverseJob, "resume"))
 	returnRefuse(t, client.Action(ctx, r.ReverseJob, "sync"))
 	clock.Add(time.Since(clock.Now()))
@@ -157,6 +169,9 @@ func (x *returnFailureTrial) recover(t *testing.T, ctx context.Context, s *rvSto
 		if job.Spec.ID == r.ReverseJob && job.Status.State == replStatePaused && rvMatchesJob(*r, job.Spec) && rvRevision(job.Spec) == r.Return.ReverseRevision {
 			pause = job.Status.ReturnPause
 		}
+	}
+	if pause != v.Status.ReturnPause {
+		t.Fatal("ordinary job commands changed the pending recovery")
 	}
 	_, offered, err := vmReceiverDescribe(ctx, v.Spec.Receiver.Address, v.Spec.Receiver.Thumbprint, agent.jobs[r.ReverseJob].spec.Receiver.Code)
 	returnOK(t, err)
