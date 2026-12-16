@@ -38,10 +38,14 @@ func newTripDisk(t *testing.T, id string) *tripDisk {
 }
 
 func (d *tripDisk) listen(t *testing.T, overwrite bool) (replReceiverLink, func()) {
+	return d.listenAt(t, overwrite, "127.0.0.1:0")
+}
+
+func (d *tripDisk) listenAt(t *testing.T, overwrite bool, address string) (replReceiverLink, func()) {
 	t.Helper()
 	disk := vmReceiverDisk{Name: "disk-0", Device: nativeHash(d.id), Identity: vmReadDiskIdentity(bytes.NewReader(d.data)), Size: d.Size(), SectorSize: d.SectorSize(), Overwrite: overwrite,
 		open: func() (vmBlockDevice, error) { d.closed = false; return d, nil }}
-	receiver, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Disks: []vmReceiverDisk{disk}, Records: d.records, Identity: d.media}, nil)
+	receiver, err := startVMReceiverWith(address, vmReceiverConfig{Disks: []vmReceiverDisk{disk}, Records: d.records, Identity: d.media}, nil)
 	returnOK(t, err)
 	closed := false
 	stop := func() {
@@ -154,15 +158,22 @@ func (d *tripDisk) commit(t *testing.T, inv rvInventory, ledger *[]recoveryWrite
 
 func TestGuidedReturnFullServerRoundTrip(t *testing.T) {
 	for _, mode := range []string{"planned", "interrupted"} {
-		t.Run(mode, func(t *testing.T) { runServerRoundTrip(t, mode == "interrupted") })
+		t.Run(mode, func(t *testing.T) { runServerRoundTrip(t, mode == "interrupted", nil) })
 	}
 }
 
-func runServerRoundTrip(t *testing.T, interrupted bool) {
+func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTrial) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	clock := &replTestClock{now: time.Now().UTC().Truncate(time.Second)}
-	advance := func() { clock.Add(time.Minute) }
+	advance := func() {
+		if trial != nil {
+			// The access journal and the probe use the wall clock.
+			clock.Add(time.Since(clock.Now()) + time.Millisecond)
+			return
+		}
+		clock.Add(time.Minute)
+	}
 	a, b := newTripDisk(t, "original"), newTripDisk(t, "replacement")
 	// A protective MBR and GPT disk GUID travel with the image. The
 	// underlying device, disk number and receiver pairing stay independent.
@@ -236,7 +247,7 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 					t.Fatalf("edited inherited job on the destination: %v", err)
 				}
 				self := j.spec
-				self.ID, self.ReturnID = "", ""
+				self.ID, self.ReturnID, self.ReviewOnInterrupt = "", "", false
 				self.Disks = append([]replDiskMap(nil), j.spec.Disks...)
 				self.Disks[0].Target = " disk-0 "
 				self.Disks[0].TargetDevice = strings.ToUpper(self.Disks[0].TargetDevice)
@@ -277,7 +288,7 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 		t.Helper()
 		advance()
 		var receipt, tag string
-		if interrupted {
+		if interrupted || trial != nil {
 			// Simulate the private profile captured on the source. Exercise
 			// the actual final transfer, journal and authenticated jobs read.
 			spec := agent.jobs[id].spec
@@ -290,6 +301,9 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 			grant := bootGrant{Tag: g, Original: !approval.Forward, Operation: approval.Operation, Revision: approval.Revision,
 				Source: nativeHash(agent.sourcePin), From: agent.bootDevice, To: spec.Disks[0].TargetDevice, Profile: nativeHash(profile),
 				Adapter: nativeHash("source"), Receiver: nativeHash("receiver"), Issued: clock.Now()}
+			if trial != nil {
+				trial.bind(&grant)
+			}
 			approval.Startup = &grant
 			approval.parcel = &bootParcel{Grant: grant, Profile: profile, State: bootReady}
 			receipt, tag = grant.receipt(), grant.Tag
@@ -380,6 +394,9 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 	disks, err := rvDisksFor(ids, list)
 	returnOK(t, err)
 	r := rvRecord{ID: rvNewID(), Agent: owner, Job: saved.Spec.ID, Server: first.Boundary.Host, State: rvStateMedia, Disks: disks}
+	if trial != nil {
+		trial.takeover(t, &r, a, b)
+	}
 	r.Return, err = rvStartReturn(r, first, saved.Spec, pin, clock.Now())
 	returnOK(t, err)
 	take := rvTakeover{Owner: "test owner", Report: "takeover", Rollback: "offline-copy", OriginalID: a.id, ReplacementID: b.id}
@@ -440,6 +457,59 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 	}
 	reopen()
 	advance()
+	if trial != nil {
+		// The observer has one more receipt than the last approved report.
+		b.commit(t, b.read(t), &ledger, "order-004")
+		returnOK(t, store.accessChange(ctx, trial.pair.apply, &r, trial.pair.actual, accessClosed, "block before lab interruption"))
+		trial.checkClients(t, r.Access.Choice.TestIP, "", "")
+		normalSink := agent.newSink
+		switch trial.fault {
+		case "network-loss":
+			stopA()
+			// A refused TCP connection on Windows can consume the full
+			// receiver probe budget. Bound this deliberate outage only.
+			agent.probeReceiver = func(ctx context.Context, address, pin, code string) (bool, []vmReceiverDisk, error) {
+				ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+				defer cancel()
+				return vmReceiverDescribe(ctx, address, pin, code)
+			}
+		case "partial-copy":
+			a.interrupt = true
+			agent.newSink = trial.sink
+		case "replacement-shutdown":
+			// tripPlatform captures jobs.json from inside the active
+			// snapshot. Discard all later state, including clean shutdown.
+			platform.openFail = errors.New("simulated source power loss")
+		}
+		agent.Tick()
+		failed := replWaitIdle(t, agent, r.ReverseJob)
+		trial.checkFailure(t, failed, a, b)
+		switch trial.fault {
+		case "network-loss":
+			agent.probeReceiver = vmReceiverDescribe
+			var restored replReceiverLink
+			restored, stopA = a.listenAt(t, true, toA.Address)
+			if restored.Thumbprint != toA.Thumbprint || restored.Code != toA.Code {
+				t.Fatal("reconnection changed the receiver")
+			}
+		case "partial-copy":
+			a.interrupt = false
+			agent.newSink = normalSink
+		case "replacement-shutdown":
+			stop()
+			trial.powerOff(t, b, r.ReverseJob)
+			start(b, "4", t.TempDir())
+			if !agent.jobs[r.ReverseJob].interrupted {
+				t.Fatal("the source did not recover its in-flight journal")
+			}
+			agent.noteUncleanStop("simulated power loss")
+			trial.pair.actual.Replacement.Power = "Running"
+		}
+		reopen()
+		trial.recover(t, ctx, store, &r, agent, client, clock, a, b, ledger)
+		reopen()
+		advance()
+	}
 	if interrupted {
 		// Fail after a real partial write. A half-updated disk cannot
 		// become a recovery point, even after the agent is restarted.
@@ -462,16 +532,30 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 	}
 	seed := a.written
 	advance()
-	b.commit(t, b.read(t), &ledger, "order-004")
+	if trial == nil {
+		b.commit(t, b.read(t), &ledger, "order-004")
+	} else {
+		trial.checkResumed(t, r, a, b, ledger)
+	}
 	returnRefuse(t, client.Action(ctx, r.ReverseJob, "cutover"))
 	freeze := rvConfirmation{Revision: r.Return.Version, Confirm: r.Server, Sole: true, Services: true, Reference: "drained"}
 	returnOK(t, store.rvRecordDecision(&r, "freeze", freeze, clock.Now()))
-	last := cut(r.ReverseJob, &rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt})
+	approval := rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt}
+	if trial != nil {
+		// An earlier approval still names the exact same operation and
+		// disks, but predates the last reviewed recovery.
+		returnRefuse(t, client.returnCutover(ctx, r.ReverseJob, approval))
+		approval.Recovery = r.Return.recoveryDigest()
+	}
+	last := cut(r.ReverseJob, &approval)
 	stopA()
 	if !bytes.Equal(a.data, b.data) || bytes.Equal(fallback, a.data) {
 		t.Fatal("final return missed a write")
 	}
 	reopen()
+	if trial != nil {
+		trial.prepareStart(t, store, &r)
+	}
 	final := rvClone(r)
 	final.Return.Reverse = last.Boundary
 	q = review(final, "frozen")
@@ -500,6 +584,10 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 		returnOK(t, store.rvRecordDecision(&r, "reconcile", check, clock.Now()))
 		check.Revision = r.Return.Version
 	}
+	if trial != nil {
+		trial.admitTest(t, store, &r, clock)
+		check.Revision = r.Return.Version
+	}
 	advance()
 	restored := a.read(t)
 	if returnJSON(restored.Writes) != returnJSON(ledger) {
@@ -507,10 +595,19 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 	}
 	check.Read = restored.Writes[len(restored.Writes)-1].ID
 	check.Expected, check.Write = "order-004", "order-005"
-	a.commit(t, restored, &ledger, check.Write)
-	check.ReadBack = a.read(t).Writes[len(ledger)-1].ID
+	if trial == nil {
+		a.commit(t, restored, &ledger, check.Write)
+		check.ReadBack = a.read(t).Writes[len(ledger)-1].ID
+	} else {
+		check.Write = ""
+		check.application = trial.applicationCheck(t, r, a, &ledger)
+		advance()
+	}
 	check.Reference = "client-verified"
 	returnOK(t, store.rvRecordDecision(&r, "client", check, clock.Now()))
+	if trial != nil {
+		trial.release(t, store, &r)
+	}
 
 	// Only a new verified forward point after that write can close the return.
 	advance()

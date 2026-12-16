@@ -64,6 +64,8 @@ func (s *rvStore) rvSeed(r *rvRecord, q rvConfirmation, now time.Time, save func
 	if err := r.rvApprove(q, rvReview, now); err != nil {
 		return err
 	}
+	// Persist the expected agent behavior before a possibly lost reply.
+	r.Return.ReviewOnInterrupt = r.Access != nil && r.Access.Choice.Applications
 	if err := s.Put(*r); err != nil {
 		return err
 	}
@@ -223,6 +225,9 @@ func (s *rvStore) rvRecordDecision(r *rvRecord, action string, q rvConfirmation,
 		f.FrozenAt = now.UTC()
 		f.advance(rvCopying, "frozen", q.Reference, now)
 	case "resolve":
+		if f.ReviewOnInterrupt {
+			return errReturnPaused
+		}
 		if f.Step != rvCopying || f.Hold == "" || f.Hold == q.Reference || !q.Sole || !strings.EqualFold(strings.TrimSpace(q.Confirm), r.Server) {
 			return errors.New("record an independent resolution and verify replacement ownership before resuming")
 		}

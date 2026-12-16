@@ -662,6 +662,20 @@ Reopen **Client isolation** to see the saved step or result. **Reload applicatio
 
 If a check fails, expires or stops unexpectedly, keep ordinary clients blocked. Use **Block both** to withdraw test access. Inspect the service, both machines and the test values independently. Preserve the queue and claim files. Never repeat a write with an unknown outcome. A new attempt requires reconciliation and a new reviewed handoff.
 
+#### Recover an interrupted reverse copy
+
+This procedure applies to **new guided reverse jobs created with application checks already enabled**. Use matching builds. Earlier jobs, manual plans and jobs where you add isolation later keep their existing resume procedure.
+
+If a round fails or the replacement agent restarts, the agent pauses the reverse copy. Restoring the connection leaves it paused. **A pause stops copying. It does not close a port that was already open.** Keep the original on its approved receiver media. Preserve both disks, the independent client log and the separate rollback copy.
+
+1. Drain application sessions. In **Client isolation**, choose **Block both** and check the result on both adapters and from an ordinary client. Cover other paths separately. Keep only the management and replication paths available. If the host is unreachable, maintain an independent block and verify both machines directly.
+2. On the forward job, open **Protect in reverse → Record a problem or stop here**. Enter the incident reference and choose **Hold and pause the reverse copy**. If the agent was unavailable, inspect the saved job on the replacement when it answers. Confirm that it is paused. Never start a second job.
+3. Choose **Get recovery template**. SIMM checks the current pairing, both VMs, the system disks, the receiver and both sets of rules. Use the [recovery report format](VALIDATION.md#recovery-report-for-an-interruption) to compare every independent receipt with a fresh read-only export from the replacement. The incomplete original cannot establish which writes survived.
+4. Choose **Compare acknowledged writes**. Resolve every finding independently. Never retry an uncertain write. If the pair changes or the report expires, obtain fresh evidence. Confirm the sole owner and stopped writers, then choose **Resume reverse copy**. A missing reply requires checking that exact job. If it is still paused, record a new hold and review a fresh report.
+5. Reopen **Protect in reverse** to see the previous report reference, time and receipt count. Wait for a complete disk comparison. Keep clients blocked. Record a fresh write freeze, review cutover and verify the final report includes the reconciled history. Each restart, test admission and general opening still needs separate approval.
+
+If a return startup has already been requested, stop here. Keep both machines isolated and investigate the verified final copy, actual power and startup result. Never repeat a restart or network change to resolve a missing reply.
+
 #### Startup settings and troubleshooting
 
 **How automatic startup works.** The paired agent reads the serving adapter again at cutover. The host checks the verified final copy, the previous VM’s power, the disk, the adapter and both sets of port rules. The new agent can request permission through [Hyper-V Data Exchange](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/integration-services-data-exchange) before it has an IP address. Only missing settings are added. Existing matching settings are left alone. The console checks the new Windows start time and reads the settings back through the paired agent. A missing restart reply never triggers a second restart.
