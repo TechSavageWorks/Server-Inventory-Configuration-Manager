@@ -112,7 +112,7 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 		capture, _ = os.ReadFile(path)
 	}
 	run := guestOfflineNewRun()
-	input := guestOfflineInput{VMID: hyperVID, VMName: vm.Name, Run: run, Engine: engine, Plan: plan, Capture: capture, ShutdownMinutes: 10, Report: a.guestOfflineReport(host)}
+	input := guestOfflineInput{VMID: hyperVID, VMName: vm.Name, Run: run, Engine: engine, Plan: plan, Capture: capture, ShutdownMinutes: 10, Report: a.guestOfflineReport(host), Move: mfFiles(mfScript, "", nil, vm.Name, nil)}
 	if err := guestOfflineCheck(input); err != nil {
 		return err
 	}

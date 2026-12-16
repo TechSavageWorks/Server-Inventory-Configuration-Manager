@@ -33,7 +33,7 @@ $healthPath = Join-Path $folder 'move-health.json'
 $logPath = Join-Path $folder 'Move.log'
 $donePath = Join-Path $folder 'done'
 $triesPath = Join-Path $folder 'tries'
-$script:Health = [ordered]@{ at = ''; clock = [ordered]@{ state = ''; offsetSeconds = $null; reference = ''; message = '' }; letters = @(); lettersChanged = $false; services = @(); done = $false; message = '' }
+$script:Health = [ordered]@{ at = ''; result = ''; checks = @(); fixed = @(); clock = [ordered]@{ state = ''; offsetSeconds = $null; reference = ''; message = '' }; letters = @(); lettersChanged = $false; services = @(); done = $false; message = '' }
 
 function Write-MoveLog([string]$Text) {
     try {
@@ -215,6 +215,283 @@ function Restart-Dependents($Plan) {
     $script:Health.services = $rows
 }
 
+# The checks every move ends with (rule 309): each one is a row with Pass,
+# Warn or Fail, the evidence, and what was fixed by itself. Anything that
+# can be fixed safely is fixed here, never offered as a button.
+function Add-Check([string]$Id, [string]$Area, [string]$Name, [string]$Result, [string]$Evidence, [string]$Fixed = '') {
+    $script:Health.checks += [ordered]@{ id = $Id; area = $Area; name = $Name; result = $Result; evidence = $Evidence; fixed = $Fixed }
+    if ($Fixed) { $script:Health.fixed += ($Name + ': ' + $Fixed) }
+}
+
+function Get-LocalIPv4 {
+    $out = @()
+    foreach ($c in @(Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=TRUE' -ErrorAction SilentlyContinue)) {
+        foreach ($ip in @($c.IPAddress)) { if ([string]$ip -match '^\d+\.\d+\.\d+\.\d+$') { $out += [string]$ip } }
+    }
+    return , @($out)
+}
+
+function Test-PartOfDomain { try { return [bool](Get-CimInstance -ClassName Win32_ComputerSystem).PartOfDomain } catch { return $false } }
+
+function Test-Identity($Plan) {
+    $short = $env:COMPUTERNAME
+    if ($Plan -and $Plan.sourceName) {
+        $want = (([string]$Plan.sourceName) -split '\.')[0]
+        if ($want -ieq $short) { Add-Check 'name' 'identity' 'Computer name' 'pass' ($short + ', the old server''s name.') }
+        else { Add-Check 'name' 'identity' 'Computer name' 'warn' ('This server is ' + $short + '; the old server was ' + $want + '. Fine when the cutover renamed it.') }
+    } else { Add-Check 'name' 'identity' 'Computer name' 'pass' ($short + '.') }
+    $local = Get-LocalIPv4
+    $apipa = @($local | Where-Object { $_ -like '169.254.*' })
+    if ($Plan -and @($Plan.sourceIPs).Count -gt 0) {
+        $missing = @(@($Plan.sourceIPs) | Where-Object { $local -notcontains [string]$_ })
+        if ($missing.Count -eq 0) { Add-Check 'ip' 'identity' 'IP address' 'pass' ('Has the old server''s address ' + (@($Plan.sourceIPs) -join ', ') + '.') }
+        else { Add-Check 'ip' 'identity' 'IP address' 'fail' ('Does not have the old server''s address ' + ($missing -join ', ') + '. Its addresses: ' + ($local -join ', ') + '. Clients and DNS still point at the old address.') }
+    } else { Add-Check 'ip' 'identity' 'IP address' 'pass' ('Addresses: ' + ($local -join ', ') + '.') }
+    if ($apipa.Count -gt 0) { Add-Check 'apipa' 'network' 'No self-assigned address' 'warn' ('An adapter has the self-assigned address ' + ($apipa -join ', ') + ' (169.254), which Windows also registers in DNS. Give that adapter an address or disable it.') }
+}
+
+function Test-Network {
+    $dhcp = @()
+    foreach ($c in @(Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=TRUE' -ErrorAction SilentlyContinue)) {
+        if ($c.DHCPEnabled -and @($c.IPAddress | Where-Object { [string]$_ -match '^\d+\.' -and [string]$_ -notlike '169.254.*' }).Count -gt 0) { $dhcp += [string]$c.Description }
+    }
+    if ($dhcp.Count -gt 0) { Add-Check 'static' 'network' 'Static address' 'warn' ('These adapters get their address from DHCP: ' + ($dhcp -join ', ') + '. A server usually keeps a static address.') }
+    else { Add-Check 'static' 'network' 'Static address' 'pass' 'Every adapter with an address has a static one.' }
+    if (-not (Get-Command Get-NetConnectionProfile -ErrorAction SilentlyContinue)) { return }
+    $want = 'Private'
+    if (Test-PartOfDomain) { $want = 'DomainAuthenticated' }
+    $bad = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $want -eq 'DomainAuthenticated' -and [string]$_.NetworkCategory -ne 'DomainAuthenticated' })
+    if ($bad.Count -eq 0) { Add-Check 'profile' 'network' 'Network profile' 'pass' ('Every network is ' + $(if ($want -eq 'DomainAuthenticated') { 'the domain network' } else { 'as Windows set it' }) + '.'); return }
+    $before = ($bad | ForEach-Object { [string]$_.InterfaceAlias + ' is ' + [string]$_.NetworkCategory }) -join '; '
+    try {
+        Restart-Service -Name NlaSvc -Force
+        Start-Sleep -Seconds 30
+    } catch { Write-MoveLog ('Network Location Awareness could not be restarted: ' + $_.Exception.Message) }
+    $still = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { [string]$_.NetworkCategory -ne 'DomainAuthenticated' })
+    if ($still.Count -eq 0) { Add-Check 'profile' 'network' 'Network profile' 'pass' 'Every network is the domain network.' ('Restarted Network Location Awareness: ' + $before + ' before.') }
+    else { Add-Check 'profile' 'network' 'Network profile' 'fail' ((($still | ForEach-Object { [string]$_.InterfaceAlias + ' is ' + [string]$_.NetworkCategory }) -join '; ') + ' after restarting Network Location Awareness, so the domain firewall profile is off. Check that a domain controller answers from this server.') }
+}
+
+function Test-Letters {
+    $rows = @($script:Health.letters)
+    if ($rows.Count -eq 0) { return }
+    $fixed = @($rows | Where-Object { $_.state -eq 'fixed' } | ForEach-Object { $_.message }) -join ' '
+    $bad = @($rows | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'missing' -or $_.state -eq 'wrong' })
+    $all = ($rows | ForEach-Object { $_.letter + ':' }) -join ', '
+    if ($bad.Count -eq 0) { Add-Check 'letters' 'drives' 'Drive letters' 'pass' ('Every drive of the old server has its letter: ' + $all + '.') $fixed }
+    else { Add-Check 'letters' 'drives' 'Drive letters' 'fail' ((($bad | ForEach-Object { $_.message }) -join ' ') + ' Disk Management on this server shows where the drive is.') $fixed }
+}
+
+function Test-Shares {
+    $missing = @(); $count = 0
+    foreach ($s in @(Get-CimInstance -ClassName Win32_Share -Filter 'Type=0' -ErrorAction SilentlyContinue)) {
+        $count++
+        if (-not (Test-Path -LiteralPath ([string]$s.Path))) { $missing += ([string]$s.Name + ' (' + [string]$s.Path + ')') }
+    }
+    if ($missing.Count -gt 0 -and $script:Health.lettersChanged) {
+        try { Restart-Service -Name LanmanServer -Force } catch { }
+    }
+    if ($missing.Count -eq 0) { Add-Check 'shares' 'data' 'Shares' 'pass' ($count.ToString() + ' shares, each on a folder that exists.') }
+    else { Add-Check 'shares' 'data' 'Shares' 'fail' ($missing.Count.ToString() + ' of ' + $count + ' shares point at a folder that does not exist: ' + (($missing | Select-Object -First 20) -join ', ') + '. Check that every drive has its old letter.') }
+}
+
+# Automatic services that are not running, leaving out the ones Windows
+# starts and stops on demand (trigger start) and the delayed ones in the
+# first five minutes.
+function Get-StoppedAutomatic {
+    $uptime = 0
+    try { $os = Get-CimInstance -ClassName Win32_OperatingSystem; $uptime = ((Get-Date) - $os.LastBootUpTime).TotalMinutes } catch { }
+    $out = @()
+    foreach ($s in @(Get-CimInstance -ClassName Win32_Service -Filter "StartMode='Auto' AND State<>'Running'" -ErrorAction SilentlyContinue)) {
+        $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + [string]$s.Name
+        if (Test-Path -LiteralPath ($key + '\TriggerInfo')) { continue }
+        $delayed = (Get-ItemProperty -LiteralPath $key -Name DelayedAutostart -ErrorAction SilentlyContinue).DelayedAutostart
+        if ($delayed -eq 1 -and $uptime -lt 5) { continue }
+        if (@('sppsvc', 'gupdate', 'gupdatem', 'edgeupdate', 'edgeupdatem', 'MapsBroker', 'RemoteRegistry', 'tiledatamodelsvc', 'CDPSvc', 'ShellHWDetection', 'WbioSrvc') -contains [string]$s.Name) { continue }
+        $out += $s
+    }
+    return , @($out)
+}
+
+function Test-Services($Plan) {
+    $started = @(); $failed = @()
+    for ($round = 0; $round -lt 2; $round++) {
+        $todo = @(Get-StoppedAutomatic)
+        if ($Plan -and $Plan.services) {
+            foreach ($n in @($Plan.services)) {
+                $s = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + (([string]$n) -replace "'", "''") + "'") -ErrorAction SilentlyContinue
+                if ($s -and $s.State -ne 'Running' -and $s.StartMode -ne 'Disabled' -and -not (@($todo | Where-Object { $_.Name -eq $s.Name }))) { $todo += $s }
+            }
+        }
+        if ($todo.Count -eq 0) { break }
+        $failed = @()
+        foreach ($s in $todo) {
+            try {
+                Start-Service -Name ([string]$s.Name) -ErrorAction Stop
+                $started += [string]$s.Name
+                Write-MoveLog ('Started ' + [string]$s.Name + '.')
+            } catch { $failed += ([string]$s.Name + ' (' + $_.Exception.Message + ')') }
+        }
+        if ($failed.Count -eq 0) { break }
+        # One retry a minute later: a service often waits for another.
+        Start-Sleep -Seconds 60
+    }
+    $fixed = ''
+    if ($started.Count -gt 0) { $fixed = 'Started ' + ((@($started | Select-Object -Unique)) -join ', ') + '.' }
+    if ($failed.Count -eq 0) { Add-Check 'services' 'services' 'Automatic services' 'pass' 'Every automatic service runs.' $fixed }
+    else { Add-Check 'services' 'services' 'Automatic services' 'fail' ('Not running after two tries: ' + ($failed -join '; ') + '. Its event log in Event Viewer (System) says why.') $fixed }
+}
+
+function Test-Clock {
+    $c = $script:Health.clock
+    switch ($c.state) {
+        'ok' { Add-Check 'clock' 'time' 'Clock' 'pass' $c.message }
+        'fixed' { Add-Check 'clock' 'time' 'Clock' 'pass' ('Within 2 minutes of ' + $c.reference + ' now.') $c.message }
+        'skipped' { Add-Check 'clock' 'time' 'Clock' 'pass' $c.message }
+        default { Add-Check 'clock' 'time' 'Clock' 'warn' (($c.message) + ' Kerberos refuses sign-ins when the clock is more than 5 minutes off.') }
+    }
+}
+
+# This server's own A records from a DNS server of the domain: a
+# self-assigned 169.254 address there is never right (PCRODBROCNEW listed
+# 169.254.206.120). On a DNS server they are removed; everywhere the
+# server registers its records again.
+function Test-Dns {
+    $domain = ''
+    try { $domain = [string](Get-CimInstance -ClassName Win32_ComputerSystem).Domain } catch { }
+    if (-not (Test-PartOfDomain) -or -not $domain) { return }
+    [void](Invoke-Tool 'ipconfig.exe' @('/registerdns'))
+    if (-not (Get-Command Resolve-DnsName -ErrorAction SilentlyContinue)) { Add-Check 'dns' 'network' 'DNS records' 'pass' 'Registered this server''s DNS records again (ipconfig /registerdns).'; return }
+    $fqdn = $env:COMPUTERNAME + '.' + $domain
+    $stale = @()
+    $names = @(@($fqdn, 'A'), @($domain, 'A'))
+    foreach ($n in $names) {
+        try { foreach ($r in @(Resolve-DnsName -Name $n[0] -Type A -DnsOnly -NoHostsFile -ErrorAction Stop)) { if ([string]$r.IPAddress -like '169.254.*') { $stale += [pscustomobject]@{ name = $n[0]; ip = [string]$r.IPAddress } } } } catch { }
+    }
+    $removed = @()
+    if ($stale.Count -gt 0 -and (Get-Command Remove-DnsServerResourceRecord -ErrorAction SilentlyContinue) -and (Get-Service -Name DNS -ErrorAction SilentlyContinue)) {
+        foreach ($s in $stale) {
+            $node = '@'
+            if ($s.name -ieq $fqdn) { $node = $env:COMPUTERNAME }
+            try {
+                Remove-DnsServerResourceRecord -ZoneName $domain -Name $node -RRType A -RecordData $s.ip -Force -ErrorAction Stop
+                $removed += ($s.name + ' ' + $s.ip)
+            } catch { Write-MoveLog ('The DNS record ' + $s.name + ' ' + $s.ip + ' could not be removed: ' + $_.Exception.Message) }
+        }
+        try {
+            $forest = ([DirectoryServices.ActiveDirectory.Forest]::GetCurrentForest()).Name
+            foreach ($s in $stale) { Remove-DnsServerResourceRecord -ZoneName ('_msdcs.' + $forest) -Name 'gc' -RRType A -RecordData $s.ip -Force -ErrorAction SilentlyContinue }
+        } catch { }
+    }
+    $fixed = 'Registered this server''s DNS records again.'
+    if ($removed.Count -gt 0) { $fixed += ' Removed the self-assigned records ' + ($removed -join ', ') + '.' }
+    $left = @($stale | Where-Object { $removed -notcontains ($_.name + ' ' + $_.ip) })
+    if ($left.Count -eq 0) { Add-Check 'dns' 'network' 'DNS records' 'pass' ('No self-assigned (169.254) address for ' + $fqdn + ' or ' + $domain + '.') $fixed }
+    else { Add-Check 'dns' 'network' 'DNS records' 'fail' ('DNS still lists ' + (($left | ForEach-Object { $_.name + ' ' + $_.ip }) -join ', ') + ', so computers may try that address. Delete those A records in DNS Manager on a domain controller.') $fixed }
+}
+
+function Test-IsDomainController { try { return ([int](Get-CimInstance -ClassName Win32_ComputerSystem).DomainRole -ge 4) } catch { return $false } }
+
+function Get-BootTime { $os = Get-CimInstance -ClassName Win32_OperatingSystem; return $os.LastBootUpTime }
+
+function Get-EventsSince([string]$Log, [int[]]$Ids, [datetime]$Since) {
+    try { return @(Get-WinEvent -FilterHashtable @{ LogName = $Log; Id = $Ids; StartTime = $Since } -ErrorAction Stop) } catch { return @() }
+}
+
+# Replication rows of repadmin /showrepl * /csv that involve this DC.
+function Get-ReplFailures {
+    $csv = Invoke-Tool 'repadmin.exe' @('/showrepl', '*', '/csv')
+    if (-not $csv) { return $null }
+    $rows = @()
+    try { $rows = @($csv -split "`r?`n" | Where-Object { $_ -match '^(showrepl_COLUMNS|showrepl_INFO)' } | ConvertFrom-Csv) } catch { return $null }
+    $me = $env:COMPUTERNAME
+    $in = @($rows | Where-Object { [string]$_.'Destination DSA' -ieq $me -and [int]$_.'Number of Failures' -gt 0 })
+    $out = @($rows | Where-Object { [string]$_.'Source DSA' -ieq $me -and [int]$_.'Number of Failures' -gt 0 })
+    $total = @($rows | Where-Object { [string]$_.'Destination DSA' -ieq $me -or [string]$_.'Source DSA' -ieq $me }).Count
+    return [pscustomobject]@{ inbound = $in; outbound = $out; total = $total }
+}
+
+function Test-DomainController {
+    if (-not (Test-IsDomainController)) { return }
+    $boot = Get-BootTime
+    # The DC locator CNAME <DSA GUID>._msdcs.<forest>.
+    try {
+        $root = [ADSI]'LDAP://RootDSE'
+        $dsa = [ADSI]('LDAP://' + [string]$root.dsServiceName)
+        $guid = (New-Object Guid (, [byte[]]$dsa.objectGUID.Value)).ToString()
+        $forest = ([DirectoryServices.ActiveDirectory.Forest]::GetCurrentForest()).Name
+        $cname = $guid + '._msdcs.' + $forest
+        $ok = $false
+        for ($i = 0; $i -lt 2 -and -not $ok; $i++) {
+            try { $ok = @(Resolve-DnsName -Name $cname -Type CNAME -DnsOnly -NoHostsFile -ErrorAction Stop).Count -gt 0 } catch { }
+            if (-not $ok -and $i -eq 0) { [void](Invoke-Tool 'nltest.exe' @('/dsregdns')); try { Restart-Service -Name Netlogon -Force } catch { }; Start-Sleep -Seconds 20 }
+        }
+        if ($ok) { Add-Check 'dc-cname' 'dc' 'DC locator record' 'pass' ($cname + ' resolves.') }
+        else { Add-Check 'dc-cname' 'dc' 'DC locator record' 'fail' ($cname + ' does not resolve after registering the DC''s records again (nltest /dsregdns), so other DCs cannot replicate with this one.') 'Registered the DC''s records again.' }
+    } catch { Add-Check 'dc-cname' 'dc' 'DC locator record' 'warn' ('Could not be read: ' + $_.Exception.Message) }
+    # Replication both ways; a pull and a push fix most failures after a move.
+    $r = Get-ReplFailures
+    $fixed = ''
+    if ($r -and ($r.inbound.Count + $r.outbound.Count) -gt 0) {
+        [void](Invoke-Tool 'repadmin.exe' @('/syncall', $env:COMPUTERNAME, '/A', '/e', '/d'))
+        [void](Invoke-Tool 'repadmin.exe' @('/syncall', $env:COMPUTERNAME, '/A', '/e', '/d', '/P'))
+        $fixed = 'Pulled from and pushed to every replication partner (repadmin /syncall).'
+        Start-Sleep -Seconds 30
+        $r = Get-ReplFailures
+    }
+    if ($null -eq $r) { Add-Check 'dc-repl' 'dc' 'Replication' 'warn' 'repadmin could not be run on this DC.' }
+    elseif (($r.inbound.Count + $r.outbound.Count) -eq 0) { Add-Check 'dc-repl' 'dc' 'Replication' 'pass' ('0 failures in ' + $r.total + ' inbound and outbound links.') $fixed }
+    else {
+        $what = @($r.inbound | ForEach-Object { 'from ' + $_.'Source DSA' + ' (' + $_.'Naming Context' + '): ' + $_.'Last Failure Status' }) + @($r.outbound | ForEach-Object { 'to ' + $_.'Destination DSA' + ' (' + $_.'Naming Context' + '): ' + $_.'Last Failure Status' })
+        Add-Check 'dc-repl' 'dc' 'Replication' 'fail' ('Failing ' + (($what | Select-Object -First 8) -join '; ') + '. 8524 is a DNS lookup failure: the partner cannot find this DC''s records yet.') $fixed
+    }
+    # SYSVOL (DFS Replication) since this start.
+    $dfsr = Get-EventsSince 'DFS Replication' @(4602, 4604, 4614, 4012) $boot
+    if (@($dfsr | Where-Object { $_.Id -eq 4604 -or $_.Id -eq 4602 }).Count -gt 0) { Add-Check 'dc-sysvol' 'dc' 'SYSVOL' 'pass' ('DFS Replication logged ' + (@($dfsr | Where-Object { $_.Id -eq 4604 -or $_.Id -eq 4602 } | Select-Object -First 1).Id) + ' after the start: SYSVOL is initialized and shared.') }
+    elseif (@($dfsr | Where-Object { $_.Id -eq 4012 }).Count -gt 0) { Add-Check 'dc-sysvol' 'dc' 'SYSVOL' 'fail' 'DFS Replication logged 4012: SYSVOL stopped replicating because it was disconnected too long. The DC step (DC-Move) reports the fix.' }
+    else { Add-Check 'dc-sysvol' 'dc' 'SYSVOL' 'warn' 'DFS Replication has not logged 4604 since the start yet (SYSVOL initialized from a partner). It can take several minutes.' }
+    # USN rollback: 1109 after a restored start is expected; 2095 or 1113 is not.
+    $ds = Get-EventsSince 'Directory Service' @(1109, 2095, 1113, 2103) $boot
+    $bad = @($ds | Where-Object { $_.Id -ne 1109 })
+    if ($bad.Count -gt 0) { Add-Check 'dc-usn' 'dc' 'Directory database (USN)' 'fail' ('Directory Service logged ' + ((@($bad | ForEach-Object { $_.Id }) | Select-Object -Unique) -join ', ') + ' after the start: replication is paused to protect the domain (USN rollback). Do not put the old DC back; remove this DC from the domain and promote it again.') }
+    elseif (@($ds | Where-Object { $_.Id -eq 1109 }).Count -gt 0) { Add-Check 'dc-usn' 'dc' 'Directory database (USN)' 'pass' 'Directory Service logged 1109: the DC started as a restored DC with a new invocation ID, and no 2095 or 1113.' }
+    else { Add-Check 'dc-usn' 'dc' 'Directory database (USN)' 'pass' 'No 2095 or 1113 (USN rollback) since the start.' }
+    # dcdiag, leaving out the tests that read old events or are known to
+    # fail without harm (NCSecDesc), then this start's errors only.
+    $d = Invoke-Tool 'dcdiag.exe' @('/q', '/skip:NCSecDesc', '/skip:SystemLog', '/skip:DFSREvent', '/skip:KccEvent', '/skip:FrsEvent')
+    if ($null -ne $d) {
+        $failedTests = @([regex]::Matches($d, '(?i)failed test (\S+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+        if ($failedTests.Count -eq 0) { Add-Check 'dc-dcdiag' 'dc' 'dcdiag' 'pass' 'Every dcdiag test passed (NCSecDesc and the event log tests left out; errors since the start are checked below).' }
+        else { Add-Check 'dc-dcdiag' 'dc' 'dcdiag' 'fail' ('Failed: ' + ($failedTests -join ', ') + '. ' + (($d -replace '\s+', ' ').Trim() | ForEach-Object { if ($_.Length -gt 600) { $_.Substring(0, 600) + '...' } else { $_ } })) }
+        if ($failedTests -contains 'RidManager') { } else { Add-Check 'dc-rid' 'dc' 'RID manager' 'pass' 'dcdiag RidManager passed.' }
+    }
+    $errs = @()
+    foreach ($log in @('System', 'Directory Service', 'DFS Replication', 'DNS Server')) {
+        try { $errs += @(Get-WinEvent -FilterHashtable @{ LogName = $log; Level = 1, 2; StartTime = $boot } -ErrorAction Stop | Where-Object { $_.Id -ne 10016 }) } catch { }
+    }
+    $sum = @($errs | Group-Object -Property ProviderName, Id | Sort-Object Count -Descending | Select-Object -First 6 | ForEach-Object { $_.Name + ' x' + $_.Count })
+    if ($errs.Count -eq 0) { Add-Check 'dc-events' 'dc' 'Errors since the start' 'pass' 'No errors in System, Directory Service, DFS Replication or DNS Server since the start (DCOM 10016 left out).' }
+    else { Add-Check 'dc-events' 'dc' 'Errors since the start' 'warn' ($errs.Count.ToString() + ' errors since the start (DCOM 10016 left out): ' + ($sum -join '; ') + '. Event Viewer on this DC has the detail.') }
+}
+
+function Invoke-Checks($Plan) {
+    $script:Health.checks = @(); $script:Health.fixed = @()
+    foreach ($step in @(
+            { Test-Clock },
+            { Test-Letters },
+            { Test-Identity $Plan },
+            { Test-Network },
+            { Test-Dns },
+            { Test-Shares },
+            { Test-Services $Plan },
+            { Test-DomainController })) {
+        try { & $step } catch { Write-MoveLog ('A check could not run: ' + $_.Exception.Message) }
+    }
+    $script:Health.result = 'pass'
+    if (@($script:Health.checks | Where-Object { $_.result -eq 'warn' }).Count -gt 0) { $script:Health.result = 'warn' }
+    if (@($script:Health.checks | Where-Object { $_.result -eq 'fail' }).Count -gt 0) { $script:Health.result = 'fail' }
+}
+
 function Write-Health {
     $script:Health.at = (Get-Date).ToUniversalTime().ToString('o')
     $script:Health.done = (Test-Path -LiteralPath $donePath)
@@ -248,7 +525,7 @@ function Invoke-Worker {
         if (Test-Path -LiteralPath $triesPath) { try { $tries = [int]([IO.File]::ReadAllText($triesPath)) } catch { } }
         $tries++
         [IO.File]::WriteAllText($triesPath, [string]$tries)
-        Write-MoveLog ('First-start step, start ' + $tries + '.')
+        Write-MoveLog ('After-move checks, start ' + $tries + '.')
         try { Repair-Clock $plan } catch { $script:Health.clock.state = 'failed'; $script:Health.clock.message = $_.Exception.Message; Write-MoveLog ('The clock could not be checked: ' + $_.Exception.Message) }
         if ($plan -and @($plan.letters).Count -gt 0) {
             # Disks can still be arriving early in the start.
@@ -259,12 +536,21 @@ function Invoke-Worker {
             }
         }
         if ($script:Health.lettersChanged) { Restart-Dependents $plan }
-        $failed = @($script:Health.letters | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'missing' }).Count
-        if ($failed -eq 0 -or $tries -ge 3) {
+        # Every 5 minutes for up to 2 hours, until everything passes: a DC's
+        # replication and SYSVOL settle a while after the start.
+        $until = (Get-Date).AddHours(2)
+        do {
+            Invoke-Checks $plan
+            Write-Health
+            Write-MoveLog ('Checks: ' + $script:Health.result + '. ' + (@($script:Health.checks | Where-Object { $_.result -ne 'pass' } | ForEach-Object { $_.name + ' ' + $_.result }) -join ', '))
+            if ($script:Health.result -eq 'pass') { break }
+            Start-Sleep -Seconds 300
+        } while ((Get-Date) -lt $until)
+        if ($script:Health.result -eq 'pass' -or $tries -ge 3) {
             [IO.File]::WriteAllText($donePath, (Get-Date).ToString('o'))
             $script:Health.message = 'Done.'
-            if ($failed -gt 0) { $script:Health.message = 'Stopped after 3 starts with ' + $failed + ' drive(s) not on their old letter.' }
-        } else { $script:Health.message = 'Tries again at the next start.' }
+            if ($script:Health.result -ne 'pass') { $script:Health.message = 'Stopped after 3 starts; what is left needs a look.' }
+        } else { $script:Health.message = 'Checks again at the next start.' }
         Write-Health
         Write-MoveLog $script:Health.message
     } finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
@@ -280,7 +566,7 @@ try {
             exit 0
         }
         'Worker' { Invoke-Worker }
-        'Health' { Write-Health; $result.message = 'Report written.' }
+        'Health' { Invoke-Checks (Read-Plan); Write-Health; $result.message = 'Report written.' }
     }
 } catch {
     $result.ok = $false; $result.message = $_.Exception.Message

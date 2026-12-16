@@ -10,9 +10,11 @@ package main
 // directory, SQL Server or WMI, and changes nothing.
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/xml"
 	"net"
 	"os"
@@ -161,7 +163,27 @@ func lrReadHere(ctx context.Context) (*lrFacts, error) {
 	}
 	lrReadSQL(f)
 	lrReadIIS(f)
+	f.Move = mfReadHealth()
 	return f, nil
+}
+
+// mfReadHealth reads the moved server's own checks (rule 309), written by
+// its first-start step; the agent only reads the file.
+func mfReadHealth() *mfHealth {
+	path := filepath.Join(os.Getenv("ProgramData"), `Server Inventory and Migration Manager\Move\move-health.json`)
+	st, err := os.Stat(path)
+	if err != nil || st.Size() > 4<<20 {
+		return nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var h mfHealth
+	if json.Unmarshal(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")), &h) != nil {
+		return nil
+	}
+	return &h
 }
 
 func lrReadServices(f *lrFacts) error {

@@ -12,7 +12,7 @@ import (
 // D: and the guest tools disc E:, so SQL and every E: share failed; the
 // clock came up 5 hours off; inbound replication showed 8524.
 func TestMoveFirstStartFiles(t *testing.T) {
-	files := mfFiles([]byte("script"), "job1", []string{"MSSQLSERVER", " mssqlserver ", "", "SQLSERVERAGENT"})
+	files := mfFiles([]byte("script"), "job1", []string{"MSSQLSERVER", " mssqlserver ", "", "SQLSERVERAGENT"}, "SRV1", []string{"192.0.2.10"})
 	for _, name := range []string{"Complete-Move.ps1", "Complete-Move.cmd", "move-drives.json"} {
 		if files[name] == "" {
 			t.Fatalf("no %s", name)
@@ -20,7 +20,7 @@ func TestMoveFirstStartFiles(t *testing.T) {
 	}
 	raw, _ := base64.StdEncoding.DecodeString(files["move-drives.json"])
 	var plan mfPlan
-	if err := json.Unmarshal(raw, &plan); err != nil || plan.Job != "job1" || strings.Join(plan.Services, ",") != "MSSQLSERVER,SQLSERVERAGENT" {
+	if err := json.Unmarshal(raw, &plan); err != nil || plan.Job != "job1" || plan.SourceName != "SRV1" || len(plan.SourceIPs) != 1 || strings.Join(plan.Services, ",") != "MSSQLSERVER,SQLSERVERAGENT" {
 		t.Fatalf("%s %v", raw, err)
 	}
 	cmd, _ := base64.StdEncoding.DecodeString(files["Complete-Move.cmd"])
@@ -71,6 +71,46 @@ func TestMoveFirstStartScripts(t *testing.T) {
 	for _, want := range []string{"'/syncall', $env:COMPUTERNAME, '/A', '/e', '/d')", "'/syncall', $env:COMPUTERNAME, '/A', '/e', '/d', '/P')", "nltest.exe' @('/dsregdns')", "terminated with no errors"} {
 		if !strings.Contains(d, want) {
 			t.Errorf("Complete-DcMove.ps1 lacks %s", want)
+		}
+	}
+}
+
+// Rule 309: the moved server's own checks become after-cutover rows, with
+// what it fixed by itself, and every migration type installs them.
+func TestMoveChecksRowsAndInstall(t *testing.T) {
+	h := &mfHealth{At: "2026-12-16T20:00:00Z", Checks: []mfCheck{
+		{ID: "letters", Name: "Drive letters", Result: "pass", Evidence: "Every drive has its letter.", Fixed: "Moved the CD from D: to Z:."},
+		{ID: "dc-repl", Name: "Replication", Result: "fail", Evidence: "Failing from DC2: 8524."},
+		{ID: "odd", Name: "Odd", Result: "maybe"},
+	}}
+	rows := mfAfter(h)
+	if len(rows) != 3 || rows[0].ID != "move:letters" || rows[0].Result != "pass" || !strings.Contains(rows[0].Evidence, "Fixed by itself: Moved the CD") {
+		t.Fatalf("%+v", rows)
+	}
+	if rows[1].Result != "fail" || rows[2].Result != "warn" || !strings.HasPrefix(rows[1].Name, "Moved server: ") {
+		t.Fatalf("%+v", rows)
+	}
+	if mfAfter(nil) != nil {
+		t.Fatal("rows without a report")
+	}
+	if got := lrAfter(nil, &lrFacts{Move: h}, nil); len(got) < 3 || got[0].ID != "move:letters" {
+		t.Fatalf("lrAfter %+v", got)
+	}
+	stage := guestOfflineStageScript(guestOfflineInput{VMID: "x", VMName: "v", Run: "r", Move: mfFiles([]byte("s"), "", nil, "v", nil)})
+	for _, want := range []string{"$ofMove['Complete-Move.ps1']", "Complete-Move\\.cmd", "foreach ($ofCommand in $ofCommands)"} {
+		if !strings.Contains(stage, want) {
+			t.Errorf("stage script lacks %s", want)
+		}
+	}
+	runner := guestOfflineRunnerScript("r")
+	if i, j := strings.Index(runner, "    Restore-Policy\n    Add-KeptStartup"), strings.Index(runner, "function Add-KeptStartup"); i < 0 || j < 0 {
+		t.Error("the one-time runner does not keep the after-move checks' startup line")
+	}
+	cm, _ := os.ReadFile("Complete-Move.ps1")
+	c := string(cm)
+	for _, want := range []string{"function Test-Identity", "Restart-Service -Name NlaSvc", "DomainAuthenticated", "Remove-DnsServerResourceRecord", "169.254", "Win32_Share", "TriggerInfo", "Start-Sleep -Seconds 60", "._msdcs.", "'/showrepl', '*', '/csv'", "4604", "2095", "1113", "/skip:NCSecDesc", "10016", "RidManager", "AddHours(2)"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("Complete-Move.ps1 lacks %s", want)
 		}
 	}
 }

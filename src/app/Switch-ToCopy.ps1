@@ -579,12 +579,11 @@ function Add-MoveFirstFiles([string]$Root, [object]$MoveFiles, [object[]]$MoveLe
         if (-not $l -or -not $l.letter) { continue }
         try { $letters += (Get-VolumeKey ([string]$l.letter) ([string]$l.path)) } catch { Write-Log ('The first-start step will not check ' + $l.letter + ': (' + $_.Exception.Message + ').') }
     }
-    $out = [ordered]@{ job = ''; services = @(); timeServer = ''; preparedAt = (Get-Date).ToUniversalTime().ToString('o'); letters = $letters }
-    if ($plan) {
-        if ($plan.job) { $out.job = [string]$plan.job }
-        if ($plan.services) { $out.services = @($plan.services) }
-        if ($plan.timeServer) { $out.timeServer = [string]$plan.timeServer }
-    }
+    # The console's plan (job, services, the old server's name and
+    # addresses) with each old drive's partition added.
+    $out = [ordered]@{ preparedAt = (Get-Date).ToUniversalTime().ToString('o') }
+    if ($plan) { foreach ($p in $plan.PSObject.Properties) { $out[$p.Name] = $p.Value } }
+    $out['letters'] = $letters
     [IO.File]::WriteAllText((Join-Path $folder 'move-drives.json'), (ConvertTo-Json -InputObject $out -Depth 4), (New-Object Text.UTF8Encoding($false)))
     foreach ($name in @('done', 'tries', 'move-health.json')) { Remove-Item -LiteralPath (Join-Path $folder $name) -Force -ErrorAction SilentlyContinue }
     $command = '%ProgramData%\Server Inventory and Migration Manager\Move\Complete-Move.cmd'

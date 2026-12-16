@@ -150,6 +150,8 @@ type lrFacts struct {
 	SQL        []lrSQL     `json:"sql,omitempty"`
 	IIS        []lrBinding `json:"iis,omitempty"`
 	Errors     []string    `json:"errors,omitempty"`
+	// Move is the moved server's own after-move checks (rule 309).
+	Move *mfHealth `json:"move,omitempty"`
 }
 
 // lrRoleServices maps each role to the services whose presence shows it.
@@ -746,7 +748,8 @@ func lrAfter(before, after *lrFacts, ports map[string]bool) []acCheck {
 	if after == nil {
 		return nil
 	}
-	var out []acCheck
+	// Rule 309: the moved server's own checks and what it fixed by itself.
+	out := mfAfter(after.Move)
 	add := func(id, name, result, evidence string) {
 		out = append(out, acCheck{ID: "role:" + id, Area: "roles", Name: name, Result: result, Evidence: evidence})
 	}
