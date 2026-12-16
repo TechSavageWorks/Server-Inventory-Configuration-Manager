@@ -467,3 +467,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 |---|---|
 | [301](rules/301-310.md#rule-301) | Every file and folder keeps exactly the old server's permissions |
 | [302](rules/301-310.md#rule-302) | A moved domain controller starts as a restored DC and gets its SYSVOL back |
+| [303](rules/301-310.md#rule-303) | Every live cutover step shows what it does now |

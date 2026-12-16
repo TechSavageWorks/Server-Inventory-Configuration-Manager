@@ -31,6 +31,9 @@ type bhState struct {
 	permCheck *bhPermCheckResult
 	permLines []string
 	permErr   string
+	// stage is the preparation script's current sub-stage (Write-Stage,
+	// rule 303), shown on the live cutover's Prepare step.
+	stage string
 }
 
 func (a *application) bhBusy() bool {
@@ -203,7 +206,7 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 			fail(http.StatusConflict, &userMsg{Say: "A check of the copy is running now.", Do: "Wait for it to finish."})
 			return
 		}
-		a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr = "check", picks[0].Name, nil, nil, ""
+		a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr, a.boothere.stage = "check", picks[0].Name, nil, nil, "", ""
 		a.boothere.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 		go a.bhRun("check", folder, picks, receiver)
@@ -321,7 +324,7 @@ func (a *application) bhStartPrepare(copyName string) (int, *userMsg) {
 		a.boothere.mu.Unlock()
 		return http.StatusConflict, &userMsg{Say: "A check of the copy is running now.", Do: "Wait for it to finish."}
 	}
-	a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr = "prepare", picks[0].Name, nil, nil, ""
+	a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr, a.boothere.stage = "prepare", picks[0].Name, nil, nil, "", ""
 	a.boothere.mu.Unlock()
 	if !a.beginCriticalOperation() {
 		a.bhFinish(nil, "An update is being installed.")
@@ -374,6 +377,13 @@ func (a *application) bhFinish(result *bhResult, message string) {
 }
 
 func (a *application) bhLine(line string) {
+	if st := lcStageOfLine(line); st != "" {
+		// A sub-stage mark of the script, not a line for the log.
+		a.boothere.mu.Lock()
+		a.boothere.stage = st
+		a.boothere.mu.Unlock()
+		return
+	}
 	a.vmwareLog("Start from copy: %s", line)
 	a.boothere.mu.Lock()
 	a.boothere.lines = append(a.boothere.lines, line)

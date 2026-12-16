@@ -416,6 +416,11 @@ type replJobStatus struct {
 	// StallAfterSeconds is how long the watchdog waits before it stops a
 	// round that is not moving and tries again.
 	StallAfterSeconds int64 `json:"stallAfterSeconds,omitempty"`
+	// ServiceStop is the cutover's stop of the job's services, one by one
+	// (rule 303): the console shows which runs now and how many stopped.
+	// Replaced, never changed in place, so a view copied under the lock
+	// stays as it was.
+	ServiceStop *replSvcProgress `json:"serviceStop,omitempty"`
 	// CutoverAttempt is the attempt of the final round while cutting over.
 	CutoverAttempt int `json:"cutoverAttempt,omitempty"`
 	// LogFolder is where the agent keeps this job's log on its computer.

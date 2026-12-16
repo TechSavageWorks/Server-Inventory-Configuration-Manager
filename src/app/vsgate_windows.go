@@ -199,6 +199,7 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 					return fmt.Errorf("permissions on %s: could not be compared: %v", L+":", err)
 				}
 				for i, pr := range problems {
+					o.warn(L + `:\` + pr.Rel + ": still differs after the automatic fix; checked again at the cutover")
 					if i >= 50 {
 						o.a.vsLog("Permissions on %s: %d more items still differ; the cutover checks them again.", L+":", len(problems)-50)
 						break
@@ -312,6 +313,7 @@ func (o *lcWindowsOps) permMeter(p vsPair, whole bool, sel *lcCheckSel) *vsCheck
 		if o.progress != nil {
 			o.progress(vsMeterLine(L, detail))
 		}
+		o.stage(lcMeterStage(m, m.now()))
 	}
 	if whole {
 		m.TotalFolders, m.TotalItems = vsMeterTotals(p)

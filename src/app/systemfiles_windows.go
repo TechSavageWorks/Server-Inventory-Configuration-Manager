@@ -221,7 +221,7 @@ func (a *application) sfPrepare(job string) error {
 		a.boothere.mu.Unlock()
 		return errors.New("a check of the copy is running now")
 	}
-	a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr = "prepare", p.Letter+": (files)", nil, nil, ""
+	a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr, a.boothere.stage = "prepare", p.Letter+": (files)", nil, nil, "", "check"
 	a.boothere.mu.Unlock()
 	if !a.beginCriticalOperation() {
 		a.bhFinish(nil, "An update is being installed.")
@@ -266,6 +266,9 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 		return check, errors.New(strings.Join(check.Facts.Blocks, " "))
 	}
 	if bhWantsVirtIODownload(check.Facts) {
+		a.boothere.mu.Lock()
+		a.boothere.stage = "download"
+		a.boothere.mu.Unlock()
 		iso, downloadErr := a.virtioWinISO(context.Background(), a.bhLine)
 		if downloadErr != nil {
 			return check, errors.New("This computer runs on " + check.Facts.GuestDrivers.PlatformName + " and its VirtIO drivers could not be downloaded (" + downloadErr.Error() + "). Attach the platform's guest tools disc (or the virtio-win ISO) to this computer and run Cut over again. Nothing was changed.")

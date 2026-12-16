@@ -73,6 +73,13 @@ type lcWindowsOps struct {
 	// the drives' progress.
 	marksMu sync.Mutex
 	marks   []lcDriveMark
+	// stageFn and warnFn report the running step's sub-stage and its
+	// warnings (rule 303).
+	stageFn func(lcStage)
+	warnFn  func(string)
+	// passWait is what the final copy waits on before it starts (a
+	// scheduled pass that still runs), under marksMu.
+	passWait string
 }
 
 func (o *lcWindowsOps) SetCheckpoint(cp lcCheckpoint) { o.checkpoint = cp }
@@ -124,6 +131,9 @@ func (o *lcWindowsOps) status(ctx context.Context) (replJobView, error) {
 }
 
 func (o *lcWindowsOps) JobCutDone() (bool, error) {
+	if vsFilesSystem(o.plan) {
+		o.stageName("preflight", "")
+	}
 	if err := o.verifyFiles(false); err != nil {
 		return false, err
 	}
@@ -190,16 +200,19 @@ func (o *lcWindowsOps) Cutover() error {
 		if o.progress != nil {
 			o.progress("Checking that Windows here can swap the old server in at the restart.")
 		}
+		o.stageName("swap", "")
 		if err := o.a.sfGateBefore(o.job, false); err != nil {
 			return err
 		}
 	}
 	// The server's roles (rule 298): checked before any service stops; the
 	// services a role needs stopped are added to the stop list here.
+	o.stageName("roles", "")
 	if err := o.a.lrGateBefore(o.client, o.agent, o.job, o.plan, false, o.progress); err != nil {
 		return err
 	}
 	if o.plan != nil && len(o.plan.Network) != 0 {
+		o.stageName("network", "")
 		from, to, err := liveNICRead(context.Background(), o.client, o.plan.Source)
 		if err != nil {
 			return err
@@ -212,6 +225,7 @@ func (o *lcWindowsOps) Cutover() error {
 		// Verify everything first (rule 294): every file is compared while
 		// the old server still runs, which also records a fresh journal
 		// checkpoint, so the final copy after the stop is only the changes.
+		o.stageName("verify-first", "")
 		if err := o.verifyEverything(); err != nil {
 			return err
 		}
@@ -222,6 +236,7 @@ func (o *lcWindowsOps) Cutover() error {
 	for _, letter := range o.letters() {
 		o.a.vsSetPair(letter, func(q *vsPair) { q.FinalOK = false })
 	}
+	o.stageName("request", "")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	j, err := o.status(ctx)
 	if err == nil && j.Spec.ShutdownAfterCutover {
@@ -262,6 +277,8 @@ func (o *lcWindowsOps) Cutover() error {
 	settle := time.Now().Add(lcCutoverSettle)
 	deadline := time.Now().Add(lcCutoverWait)
 	var lostSince time.Time
+	var roundDone int64
+	var roundAt time.Time
 	for time.Now().Before(deadline) {
 		time.Sleep(lcPoll)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -282,6 +299,7 @@ func (o *lcWindowsOps) Cutover() error {
 			if o.progress != nil && time.Since(lostSince) >= time.Minute {
 				o.progress(fmt.Sprintf("The old server's agent has not answered since %s (%v). Still trying.", uiClock(lostSince), err))
 			}
+			o.stage(lcStage{Name: lcCutoverStageName(o.plan), Detail: fmt.Sprintf("The old server's agent has not answered since %s; it may be busy with its final round. Still asking every %d seconds, for up to %s.", uiClock(lostSince), int(lcPoll.Seconds()), vsSpanText(lcAgentLostWait-time.Since(lostSince)))})
 			continue
 		}
 		if !lostSince.IsZero() && o.progress != nil {
@@ -296,11 +314,13 @@ func (o *lcWindowsOps) Cutover() error {
 			}
 			return nil
 		case replStateCutover:
+			roundDone, roundAt = o.cutoverStage(j, roundDone, roundAt)
 			continue
 		case replStateIdle, replStateSyncing:
 			// The agent ends the running round before it starts the
 			// cutover round: give it a moment.
 			if startedHere && time.Now().Before(settle) {
+				o.stage(lcStage{Name: "request", Detail: "The old server ends the round it is running before it stops the services (up to " + vsSpanText(time.Until(settle)) + " more)."})
 				continue
 			}
 			fallthrough
@@ -366,6 +386,7 @@ func (o *lcWindowsOps) FinalPass() error {
 				if o.progress != nil {
 					o.progress("Checking that nothing changed on " + strings.ToUpper(l) + ": since its final copy.")
 				}
+				o.stageName("keep", "Reading the old server's change journal of "+strings.ToUpper(l)+": to see whether its final copy of an earlier attempt still counts.")
 				return o.a.vsFinalQuiet(ctx, p, c)
 			})
 			if keep {
@@ -494,6 +515,14 @@ func (o *lcWindowsOps) FinalPass() error {
 		perm:   func(l string) bool { return lcCheckNeeded(checks, "permissions", l) },
 		shares: lcCheckNeeded(checks, "shares", ""),
 		report: func(id, letter, state, detail string) {
+			if state == "running" && detail == "" {
+				switch id {
+				case "shares":
+					o.stageName("shares", "")
+				case "permissions":
+					o.stageName("permissions", "Starting the check of ownership, access and auditing on "+letter+":.")
+				}
+			}
 			checks = lcCheckSet(checks, id, letter, state, detail, time.Now())
 			save()
 			o.sendDriveChecks(started, marks, checks)
@@ -645,7 +674,13 @@ func (o *lcWindowsOps) copyFinalDrives(letters []string) error {
 			}
 		}
 		// A scheduled pass is running; wait for it, then copy once more.
+		o.marksMu.Lock()
+		o.passWait = fmt.Sprintf("A scheduled pass of the drives is still running; the final copy starts as soon as it ends (checked every 30 seconds, %s so far).", vsSpanText(time.Duration(attempt+1)*30*time.Second))
+		o.marksMu.Unlock()
 		time.Sleep(30 * time.Second)
+		o.marksMu.Lock()
+		o.passWait = ""
+		o.marksMu.Unlock()
 	}
 	return errors.New("another copy of the drives kept running for an hour")
 }
@@ -671,6 +706,7 @@ func (o *lcWindowsOps) Shutdown() error {
 	if !r.ShutdownAccepted() {
 		// Every role service is still stopped, so the final copy is the
 		// old server's last state (rule 298).
+		o.stageName("roles", "")
 		if err := o.a.lrGateBefore(o.client, o.agent, o.job, o.plan, true, o.progress); err != nil {
 			// Rule 299: the cutover waits with the old server's services
 			// stopped; a role check is never overridable.
@@ -683,6 +719,7 @@ func (o *lcWindowsOps) Shutdown() error {
 		if o.progress != nil {
 			o.progress("Checking that Windows here can swap the old server in at the restart.")
 		}
+		o.stageName("swap", "")
 		if err := o.a.sfGateBefore(o.job, true); err != nil {
 			return lcGatePause("swap", "Windows here cannot swap the old server in yet", err)
 		}
@@ -695,7 +732,10 @@ func (o *lcWindowsOps) Shutdown() error {
 				if o.progress != nil {
 					o.progress(fmt.Sprintf("The old server did not answer the shutdown request (%v). Sending it again in %d seconds.", actionErr, int(d.Seconds())))
 				}
+				o.stage(lcStage{Name: "request-off", Done: int64(n), Total: lcShutdownTries, Unit: "attempts", EtaSec: int64(d.Seconds()), Detail: fmt.Sprintf("The old server did not answer the shutdown request (%v). Sending it again in %d seconds, attempt %d of %d.", actionErr, int(d.Seconds()), n+1, lcShutdownTries)})
 				time.Sleep(d)
+			} else {
+				o.stage(lcStage{Name: "request-off", Done: 0, Total: lcShutdownTries, Unit: "attempts", Detail: fmt.Sprintf("Asking the old server's agent to shut it down (attempt 1 of %d).", lcShutdownTries)})
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			actionErr = o.client.Action(ctx, o.job, "shutdown")
@@ -713,7 +753,7 @@ func (o *lcWindowsOps) Shutdown() error {
 				if o.progress != nil {
 					o.progress("The old server does not take requests. Checking that it is off.")
 				}
-				note, err := lcWaitOff(probe, o.progress, lcOffWait, lcOffEvery, time.Sleep, time.Now)
+				note, err := lcWaitOffStaged(probe, o.progress, o.stageFn, "wait-off", lcOffWait, lcOffEvery, time.Sleep, time.Now)
 				if err != nil {
 					return err
 				}
@@ -725,7 +765,7 @@ func (o *lcWindowsOps) Shutdown() error {
 		}
 		r.AcceptShutdown()
 	}
-	note, err := lcWaitOff(probe, o.progress, lcOffWait, lcOffEvery, time.Sleep, time.Now)
+	note, err := lcWaitOffStaged(probe, o.progress, o.stageFn, "wait-off", lcOffWait, lcOffEvery, time.Sleep, time.Now)
 	if err != nil {
 		return err
 	}
@@ -875,9 +915,10 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 		if o.progress != nil {
 			o.progress("Waiting for the original server to be turned off.")
 		}
-		_, err := lcWaitOff(o.originalSource, o.progress, lcOffWait, lcOffEvery, time.Sleep, time.Now)
+		_, err := lcWaitOffStaged(o.originalSource, o.progress, o.stageFn, "guard", lcOffWait, lcOffEvery, time.Sleep, time.Now)
 		return err
 	}
+	o.stageName("guard", "Checking once more that nothing of the old server answers before this server takes its place.")
 	if what := o.originalSource(); what != "" {
 		return fmt.Errorf("the old server's address answers again (%s). Turn the old server off or disconnect it from the network so only one of the two servers is on it, then continue", what)
 	}
@@ -899,6 +940,9 @@ func (o *lcWindowsOps) Prepare() error {
 		return err
 	}
 	if vsFilesSystem(o.plan) {
+		o.stage(lcPrepareStage("check", ""))
+		stop := lcTicker(o.prepareStage)
+		defer stop()
 		return o.a.sfPrepare(o.job)
 	}
 	_, copies, _, err := o.a.bhCopies()
@@ -916,6 +960,7 @@ func (o *lcWindowsOps) Prepare() error {
 	deadline := time.Now().Add(lcPrepareWait)
 	for time.Now().Before(deadline) {
 		time.Sleep(2 * time.Second)
+		o.prepareStage()
 		o.a.boothere.mu.Lock()
 		running, lastErr := o.a.boothere.running, o.a.boothere.lastErr
 		o.a.boothere.mu.Unlock()
@@ -934,11 +979,13 @@ func (o *lcWindowsOps) Prepare() error {
 
 func (o *lcWindowsOps) Restart() error {
 	if vsFilesSystem(o.plan) {
+		o.stageName("restart", "Asking Windows to restart in 30 seconds. Windows Recovery then swaps the old server in and the moved server starts; the after-cutover checks confirm it.")
 		if m := o.a.sfRestart(); m != nil {
 			return errors.New(m.Text())
 		}
 		return nil
 	}
+	o.stageName("restart", "Asking Windows to restart from the copy of the old server's system disk; the after-cutover checks confirm the moved server.")
 	if m := o.a.bhRestart(); m != nil {
 		return errors.New(m.Text())
 	}
@@ -1101,7 +1148,16 @@ func (o *lcWindowsOps) reportDrives(since time.Time) func() {
 			o.marksMu.Lock()
 			marks := append([]lcDriveMark(nil), o.marks...)
 			o.marksMu.Unlock()
-			o.drives(lcDrivesWithMarks(lcDrivesFor(plan, since, time.Now().UTC()), marks))
+			drives := lcDrivesWithMarks(lcDrivesFor(plan, since, time.Now().UTC()), marks)
+			o.drives(drives)
+			o.marksMu.Lock()
+			wait := o.passWait
+			o.marksMu.Unlock()
+			if wait != "" {
+				o.stage(lcStage{Name: "copying", Detail: wait})
+			} else if st, ok := lcDrivesStage(drives); ok {
+				o.stage(st)
+			}
 		}
 	}
 	done := make(chan struct{})
@@ -1170,6 +1226,7 @@ func (o *lcWindowsOps) verifyEverything() error {
 		if o.progress != nil {
 			o.progress(fmt.Sprintf("Comparing every file of %s while the old server still runs (Verify everything first). Nothing is stopped yet.", strings.Join(lcUpperLetters(left), ", ")))
 		}
+		o.stage(lcStage{Name: "verify-first", Done: int64(len(letters) - len(left)), Total: int64(len(letters)), Unit: "drives", StartedAt: start, Detail: fmt.Sprintf("Comparing every file of %s while the old server still runs; nothing is stopped yet.", strings.Join(lcUpperLetters(left), ", "))})
 		o.a.volsync.mu.Lock()
 		busy := o.a.volsync.running
 		if o.a.volsync.walkNext == nil {
@@ -1222,4 +1279,36 @@ func (o *lcWindowsOps) sendDriveChecks(since time.Time, marks []lcDriveMark, che
 		return
 	}
 	o.drives(lcDrivesWithChecks(lcDrivesWithMarks(lcDrivesFor(plan, since, time.Now().UTC()), marks), checks))
+}
+
+// lcCutoverStageName is the last sub-stage of the first step: a files
+// job's agent only ends its replication; a disk job sends its last changes.
+func lcCutoverStageName(plan *vsPlan) string {
+	if vsFilesSystem(plan) {
+		return "end"
+	}
+	return "round"
+}
+
+// cutoverStage shows what the old server's agent does in its cutover: the
+// services it stops one by one, then the final round (a disk job's bytes,
+// rate and time left) or the end of a files job's replication.
+func (o *lcWindowsOps) cutoverStage(j replJobView, prevDone int64, prevAt time.Time) (int64, time.Time) {
+	now := time.Now()
+	if st, ok := lcServicesStage(j.Status.ServiceStop); ok && st.Done < st.Total && j.Status.ServiceStop.Failed == "" {
+		o.stage(st)
+		return prevDone, prevAt
+	}
+	if j.Status.ServiceStop == nil && len(j.Spec.StopServices) > 0 && j.Status.CutoverAttempt == 0 {
+		// An agent older than this console says only its message.
+		o.stage(lcStage{Name: "services", Detail: vmNonEmpty(j.Status.Message, "Waiting for the old server's agent to stop "+strings.Join(j.Spec.StopServices, ", ")+".")})
+		return prevDone, prevAt
+	}
+	if vsFilesSystem(o.plan) {
+		o.stage(lcStage{Name: "end", Detail: vmNonEmpty(j.Status.Message, lcStageWait("end"))})
+		return prevDone, prevAt
+	}
+	st := lcRoundStage(j, prevDone, prevAt, now)
+	o.stage(st)
+	return st.Done, now
 }

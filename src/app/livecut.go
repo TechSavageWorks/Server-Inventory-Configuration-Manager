@@ -41,6 +41,12 @@ type lcStep struct {
 	// drive's final copy and each check after it, kept across attempts.
 	Marks  []lcDriveMark `json:"marks,omitempty"`
 	Checks []lcCheck     `json:"checks,omitempty"`
+	// Stages lists the step's sub-stages, Stage is the one that runs now
+	// with its counts, rate and time left, and Warnings what it noticed
+	// that does not stop it (rule 303, livecut_stage.go).
+	Stages   []lcStageItem `json:"stages,omitempty"`
+	Stage    *lcStage      `json:"stage,omitempty"`
+	Warnings *lcWarnings   `json:"warnings,omitempty"`
 }
 
 // lcView is the state of the job's cutover.
@@ -118,6 +124,14 @@ type lcHistoryOps interface {
 const lcRehearsalFailure = "Rehearsal: the final drive copy was failed on purpose and nothing was copied"
 
 func lcSteps(plan *vsPlan) []lcStep {
+	steps := lcStepsBare(plan)
+	for i := range steps {
+		steps[i].Stages = lcStageDefs(steps[i].ID, plan)
+	}
+	return steps
+}
+
+func lcStepsBare(plan *vsPlan) []lcStep {
 	files := vsFilesSystem(plan)
 	// Each title names the machine the step acts on: the old server (the
 	// source) or the target server (this computer, which becomes the
@@ -197,6 +211,8 @@ type lcRunner struct {
 	// cutConfirmed is when this run saw the job's cutover done (its
 	// services stopped); a final drive copy counts only after it.
 	cutConfirmed time.Time
+	// stageSaved is when a sub-stage's counts were last written to disk.
+	stageSaved time.Time
 }
 
 // lcSaved is the runner's record on disk.
@@ -258,6 +274,7 @@ func lcRecover(v *lcView, shutdownAccepted bool, now time.Time) {
 		}
 		s.State, s.Detail = "failed", lcInterrupted(s.ID, shutdownAccepted)
 		s.FinishedAt = now.UTC()
+		lcFinishStages(s, "failed")
 		if at == "" {
 			at = s.Title
 		}
@@ -473,10 +490,26 @@ const (
 // answers after wait: then nothing on this computer has changed, so it is
 // safe to turn the old server off and choose Cut over again.
 func lcWaitOff(probe func() string, progress func(string), wait, every time.Duration, sleep func(time.Duration), now func() time.Time) (string, error) {
+	return lcWaitOffStaged(probe, progress, nil, "wait-off", wait, every, sleep, now)
+}
+
+// lcWaitOffStaged is lcWaitOff that also reports its sub-stage (rule 303):
+// quiet checks in a row, checks so far, what still answered and the time
+// left of the limit.
+func lcWaitOffStaged(probe func() string, progress func(string), stage func(lcStage), name string, wait, every time.Duration, sleep func(time.Duration), now func() time.Time) (string, error) {
 	start := now()
-	quiet, last := 0, ""
+	quiet, last, checks := 0, "", 0
 	for {
-		if what := probe(); what != "" {
+		what := probe()
+		checks++
+		if stage != nil {
+			q := quiet + 1
+			if what != "" {
+				q = 0
+			}
+			stage(lcOffStage(name, checks, q, what, start, wait, every, now()))
+		}
+		if what != "" {
 			quiet, last = 0, what
 			if progress != nil {
 				progress("Waiting for it to turn off. Still answering: " + what + ".")
@@ -535,6 +568,7 @@ func (r *lcRunner) View() *lcView {
 		v.Steps[i].Drives = append([]lcDrive(nil), v.Steps[i].Drives...)
 		v.Steps[i].Marks = append([]lcDriveMark(nil), v.Steps[i].Marks...)
 		v.Steps[i].Checks = append([]lcCheck(nil), v.Steps[i].Checks...)
+		lcCopyStageView(&v.Steps[i])
 	}
 	return &v
 }
@@ -642,6 +676,9 @@ func (r *lcRunner) BeginFailover(agent, job string, restart bool, now time.Time)
 	if restart {
 		steps = append(steps, lcStep{ID: "restart", Title: "Restart the target server as the moved server", About: "It starts from the last copy of the old server's system disk."})
 	}
+	for i := range steps {
+		steps[i].Stages = lcStageDefs(steps[i].ID, nil)
+	}
 	r.cutConfirmed = time.Time{}
 	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: steps, Started: now}
 	r.saveLocked()
@@ -654,6 +691,9 @@ func (r *lcRunner) set(id, state, detail string) {
 	for i := range r.view.Steps {
 		if r.view.Steps[i].ID == id {
 			r.view.Steps[i].State, r.view.Steps[i].Detail = state, detail
+			if state != "running" {
+				lcFinishStages(&r.view.Steps[i], state)
+			}
 		}
 	}
 	r.saveLocked()
@@ -670,6 +710,7 @@ func (r *lcRunner) startStep(id string, at time.Time) {
 			r.view.Steps[i].StartedAt = at.UTC()
 			r.view.Steps[i].FinishedAt = time.Time{}
 			r.view.Steps[i].DurationSeconds = 0
+			lcResetStages(&r.view.Steps[i], at)
 		}
 	}
 	r.saveLocked()
@@ -683,6 +724,7 @@ func (r *lcRunner) endStep(id, state, detail string, at time.Time) {
 		if r.view.Steps[i].ID == id {
 			s := &r.view.Steps[i]
 			s.State, s.Detail, s.FinishedAt = state, detail, at
+			lcFinishStages(s, state)
 			if !s.StartedAt.IsZero() && at.After(s.StartedAt) {
 				s.DurationSeconds = at.Sub(s.StartedAt).Seconds()
 			}
@@ -754,6 +796,11 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 				id := step.ID
 				d.SetDrives(func(drives []lcDrive) { r.setDrives(id, drives) })
 			}
+			if g, ok := ops.(lcStager); ok {
+				id := step.ID
+				g.SetStage(func(st lcStage) { r.setStage(id, st, now()) })
+				g.SetWarn(func(text string) { r.warn(id, text) })
+			}
 		}
 		if !failover && (step.ID == "prepare" || step.ID == "restart" || step.ID == "dns") {
 			if guard, ok := ops.(lcTakeoverGuard); ok {
@@ -824,6 +871,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			state, detail := d.DNS()
 			if state == cxWaiting || state == cxFailed {
 				log(step.Title + ": " + detail)
+				r.warn(step.ID, detail)
 			}
 			shown := map[string]string{cxDone: "done", cxFailed: "failed"}[state]
 			if shown == "" {
