@@ -124,7 +124,9 @@ func TestCutoverServicesRecoverOnlyRunningOnFailure(t *testing.T) {
 	if v.Status.State != replStateError || !strings.Contains(v.Status.Message, "rolled back") {
 		t.Fatal(v.Status.Message)
 	}
-	if strings.Join(base.stopped, ",") != "Writer,SQLAgent$REPORTS,MSSQL$REPORTS" || strings.Join(base.started, ",") != "MSSQL$REPORTS,SQLAgent$REPORTS,Writer" {
+	// Spooler was already stopped by someone: it is not stopped again but
+	// is started last by the rollback (rule 291).
+	if strings.Join(base.stopped, ",") != "Writer,SQLAgent$REPORTS,MSSQL$REPORTS" || strings.Join(base.started, ",") != "MSSQL$REPORTS,SQLAgent$REPORTS,Writer,Spooler" {
 		t.Fatalf("stop %v, restore %v", base.stopped, base.started)
 	}
 	// Revisit the saved record as if the agent lost power before the final pass.
@@ -142,7 +144,7 @@ func TestCutoverServicesRecoverOnlyRunningOnFailure(t *testing.T) {
 	base.started = nil
 	reboot.restartInterruptedServices()
 	reboot.restartInterruptedServices()
-	if strings.Join(base.started, ",") != "MSSQL$REPORTS,SQLAgent$REPORTS,Writer" {
+	if strings.Join(base.started, ",") != "MSSQL$REPORTS,SQLAgent$REPORTS,Writer,Spooler" {
 		t.Fatalf("restart after interruption: %v", base.started)
 	}
 }
@@ -219,7 +221,10 @@ func TestCutoverServicesSystemd(t *testing.T) {
 	}
 }
 
-func TestCutoverServicesAlreadyStoppedStayStopped(t *testing.T) {
+// A listed service someone stopped before the cutover is never stopped by
+// the agent, but every rollback starts it again (rule 291, 2026-12-16
+// incident 5: the old rule left it stopped and unchecked).
+func TestCutoverServicesAlreadyStoppedStartAgainOnRollback(t *testing.T) {
 	a, base, _, recv, _ := replTestSetup(t)
 	p := replPickerExample(base)
 	a.platform = p
@@ -238,9 +243,10 @@ func TestCutoverServicesAlreadyStoppedStayStopped(t *testing.T) {
 	}
 	a.Tick()
 	replWaitIdle(t, a, id)
-	if len(base.stopped)+len(base.started) != 0 {
-		t.Fatalf("touched stopped services: %v %v", base.stopped, base.started)
+	if len(base.stopped) != 0 || strings.Join(base.started, ",") != "Spooler" {
+		t.Fatalf("stopped %v, started %v", base.stopped, base.started)
 	}
+	base.started = nil
 	a.mu.Lock()
 	a.jobs[id].status.State = replStateCutover
 	err = a.saveLocked()
@@ -253,8 +259,8 @@ func TestCutoverServicesAlreadyStoppedStayStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloaded.restartInterruptedServices()
-	if len(base.started) > 0 {
-		t.Fatal("agent restart started a disabled/stopped service")
+	if strings.Join(base.started, ",") != "Spooler" {
+		t.Fatalf("agent restart did not start the service someone stopped: %v", base.started)
 	}
 }
 
@@ -398,7 +404,7 @@ func TestCutoverServicesScopedRequest(t *testing.T) {
 	if err := client.recoverLiveCutover(ctx, id, attempt, at); err == nil {
 		t.Fatal("duplicate recovery")
 	}
-	if strings.Join(base.started, ",") != "MSSQL$REPORTS,SQLAgent$REPORTS,Writer" || base.shutdown != 0 {
+	if strings.Join(base.started, ",") != "MSSQL$REPORTS,SQLAgent$REPORTS,Writer,Spooler" || base.shutdown != 0 {
 		t.Fatal(base.started, base.shutdown)
 	}
 	v = a.Jobs()[0]
@@ -410,7 +416,7 @@ func TestCutoverServicesScopedRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloaded.restartInterruptedServices()
-	if len(base.started) != 3 {
+	if len(base.started) != 4 {
 		t.Fatal("replayed a completed recovery")
 	}
 }

@@ -51,9 +51,17 @@ type bhFacts struct {
 	RunningFromVHD bool            `json:"runningFromVhd"`
 	Attached       bool            `json:"attached"`
 	GuestDrivers   *bhGuestDrivers `json:"guestDrivers"`
-	Disks          []bhDisk        `json:"disks,omitempty"`
-	Blocks         []string        `json:"blocks"`
-	Notes          []string        `json:"notes"`
+	// Rehearsed: CheckFiles tried every write Prepare makes (rule 307,
+	// Test-PrepareWrites); a write it could not fix is one of Blocks,
+	// starting "Prepare could not write".
+	Rehearsed        bool     `json:"rehearsed,omitempty"`
+	RehearsalSeconds float64  `json:"rehearsalSeconds,omitempty"`
+	Disks            []bhDisk `json:"disks,omitempty"`
+	Blocks           []string `json:"blocks"`
+	Notes            []string `json:"notes"`
+	// BootStorage and WinRE are read by CheckFiles (rule 306).
+	BootStorage []sfBootStorage `json:"bootStorage,omitempty"`
+	WinRE       *sfWinRE        `json:"winre,omitempty"`
 }
 
 // bhResult is the script's answer for any mode.
@@ -226,10 +234,10 @@ func bhSplitRecord(picks []replCopyInfo, windowsImage string) (replCopyInfo, []s
 func bhJudge(f bhFacts, copy replCopyInfo) []string {
 	blocks := append([]string{}, f.Blocks...)
 	if copy.Generation == 2 && !f.UEFI {
-		blocks = append(blocks, "The copy is of a server that starts with UEFI, but this computer starts with BIOS. Make the target a UEFI (generation 2) VM.")
+		blocks = append(blocks, "The copy is of a server that starts with UEFI, but this computer starts with BIOS. Set this VM to start with UEFI (on Hyper-V, create it as a generation 2 VM), then choose Prepare again.")
 	}
 	if copy.Generation == 1 && f.UEFI {
-		blocks = append(blocks, "The copy is of a server that starts with BIOS, but this computer starts with UEFI. Make the target a BIOS VM.")
+		blocks = append(blocks, "The copy is of a server that starts with BIOS, but this computer starts with UEFI. Set this VM to start with BIOS (on Hyper-V, create it as a generation 1 VM), then choose Prepare again.")
 	}
 	return blocks
 }

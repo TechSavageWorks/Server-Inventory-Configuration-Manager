@@ -51,13 +51,22 @@ func TestVolSyncParsesRobocopySummaryByPosition(t *testing.T) {
 
 func TestVolSyncRobocopyArgumentsKeepSecurity(t *testing.T) {
 	live := strings.Join(vsRobocopyArgs(`\\SRV\D$\`, `X:\`, false, true, 0), " ")
-	for _, want := range []string{"/MIR", "/B", "/COPY:DATS", "/DCOPY:DAT", "/SJ", "/SL", "/R:1", "/W:1", "/MT:16", "System Volume Information", "pagefile.sys"} {
+	for _, want := range []string{"/MIR", "/B", "/COPY:DATSOU", "/DCOPY:DAT", "/SJ", "/SL", "/R:1", "/W:1", "/MT:16", "System Volume Information", "pagefile.sys"} {
 		if !strings.Contains(live, want) {
 			t.Fatalf("live pass lacks %s: %s", want, live)
 		}
 	}
-	if strings.Contains(live, "/COPYALL") || strings.Contains(live, "COPY:DATSOU") {
-		t.Fatalf("the owner and auditing records must not be copied: %s", live)
+	// Rule 301: owner, access and auditing travel with every file; only
+	// an account that may not copy auditing (error 1314) drops it.
+	if strings.Contains(live, "/COPYALL") {
+		t.Fatalf("unexpected /COPYALL: %s", live)
+	}
+	plain := strings.Join(vsNoAuditArgs(vsRobocopyArgs(`\\SRV\D$\`, `X:\`, false, true, 0)), " ")
+	if !strings.Contains(plain, "/COPY:DATSO ") || strings.Contains(plain, "DATSOU") {
+		t.Fatalf("without auditing: %s", plain)
+	}
+	if !vsAuditPrivilegeMissing("2026/12/16 10:00:01 ERROR 1314 (0x00000522) Copying NTFS Security to Destination File X:\\a.txt\r\nA required privilege is not held by the client.") || vsAuditPrivilegeMissing("2026/12/16 10:00:01 ERROR 5 (0x00000005) Copying File X:\\a.txt") {
+		t.Fatal("error 1314 detection")
 	}
 	final := strings.Join(vsRobocopyArgs(`\\SRV\D$\`, `X:\`, true, false, 8), " ")
 	if !strings.Contains(final, "/R:3") || !strings.Contains(final, "/XJ") || strings.Contains(final, "/SJ") || !strings.Contains(final, "/MT:8") {

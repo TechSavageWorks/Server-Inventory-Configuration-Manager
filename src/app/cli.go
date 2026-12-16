@@ -21,6 +21,7 @@ import (
 // as it checks the window's. It never runs a migration step itself and
 // never holds a password: --password-stdin reads the vCenter password from
 // standard input for one sign-in, and it goes only to the application.
+// The offline recovery measurement only reads supplied observations.
 // Every command prints one JSON object and exits with cliExit*.
 
 const (
@@ -68,9 +69,9 @@ const cliUsage = `Server Inventory and Migration Manager command line
 
   Server-Inventory-Configuration-Manager.exe --cli <command> [options]
 
-The application must be open for this Windows user; the command line asks it
-to do what its buttons do, with the same checks. Every command prints one
-JSON object.
+Keep the application open for this Windows user. Commands use the same
+checks as the window and print one JSON object. Only recovery-measure
+runs offline.
 
 Commands
   status   [--plan NAME]                         plans, their VMs and states
@@ -86,11 +87,12 @@ Commands
                                                  cut over now or at a time
   verify   --plan NAME --vm NAME [--wait]        read the copies back
   report   --plan NAME --vm NAME                 the last verification report
+  recovery-measure                               check one synthetic trial from JSON on stdin, offline
 
 --confirm takes the plan's name, as the window asks for it. --strict refuses
 a list with any row skipped. Exit codes: 0 done, 1 refused or failed, 2 wrong
 command line, 3 the application is not open, 4 no such plan or VM, 5 the
-verification found differences.
+verification found differences or incomplete evidence.
 `
 
 // cliArgs reads --name value pairs and lone switches.
@@ -173,6 +175,12 @@ func (c cliRun) Run(args []string) int {
 }
 
 func (c cliRun) dispatch(command string, rest []string) cliOutcome {
+	if command == "recovery-measure" {
+		if len(rest) != 0 {
+			return cliFail(cliExitUsage, command, "supply one JSON trial on standard input without flags")
+		}
+		return cliMeasureRecovery(command, c.stdin)
+	}
 	args, err := parseCLIArgs(rest)
 	if err != nil {
 		return cliFail(cliExitUsage, command, err.Error())

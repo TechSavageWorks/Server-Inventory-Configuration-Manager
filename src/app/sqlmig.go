@@ -523,7 +523,7 @@ func sqlDAGUnavailable(src, dst *sqlInstance, db *sqlDatabase) string {
 		return "Its availability group could not be read."
 	}
 	if ag.Role != "PRIMARY" {
-		return "This server holds a secondary replica of " + ag.Name + ". Connect to the primary replica (or the listener " + ag.Listener + ") as the old server."
+		return "The old server holds a secondary replica of " + ag.Name + ". Choose the primary replica (or the listener " + ag.Listener + ") as the old server instead."
 	}
 	if dst.Major < 14 && dst.ClusterTypeNeeded() {
 		return "The new server is SQL Server 2016 without a failover cluster; its availability group needs a cluster (SQL Server 2017 and later can do without one)."

@@ -32,7 +32,12 @@ func (s *rvStore) accessCutover(agent string, spec replJobSpec, action string) e
 		if !r.Access.active() {
 			continue
 		}
-		if agent == r.Agent && spec.ID != "" && (r.Job == spec.ID || r.ReverseJob == spec.ID) {
+		if agent == r.Agent {
+			// Another job could shut down this same writer even when
+			// none of its destination disks are part of the pair.
+			if spec.ID == "" || r.Job != spec.ID && r.ReverseJob != spec.ID || !s.accessAvailableLocked(*r) {
+				return errAccessReserved
+			}
 			if action != "cutover" {
 				return errors.New("open the isolated job and use Cut over now so both adapters can be checked")
 			}
@@ -47,27 +52,75 @@ func (s *rvStore) accessCutover(agent string, spec replJobSpec, action string) e
 	return nil
 }
 
-// An active adapter belongs to one operation even when a different job
-// or operator would like to protect the same Windows installation.
+var errAccessReserved = errors.New("another isolation plan uses this server, disk, adapter or address. Check Isolated jobs and confirm ownership before continuing")
+
+// A job ID is local to its agent. Names and a hash of the whole pair
+// alone cannot detect a single disk or adapter shared by two jobs.
 func (s *rvStore) accessAvailable(r rvRecord) bool {
-	a := r.Access
-	for _, item := range s.List() {
-		b := item.Access
-		if item.ID == r.ID || !b.active() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	return s.accessAvailableLocked(r)
+}
+
+func (s *rvStore) accessAvailableLocked(r rvRecord) bool {
+	if s.problem != nil || r.Access == nil {
+		return false
+	}
+	for _, item := range s.records {
+		if item.ID == r.ID {
+			if item.Agent != r.Agent || item.Job != r.Job || r.Access.Version == 0 && item.Access.active() {
+				return false
+			}
 			continue
 		}
-		if item.Agent == r.Agent && item.Job == r.Job || b.Hardware == a.Hardware {
-			return false
+		if !item.Access.active() {
+			continue
 		}
-		if strings.EqualFold(a.Host, b.Host) {
-			for _, name := range []string{a.Choice.Original, a.Choice.Replacement} {
-				if strings.EqualFold(name, b.Choice.Original) || strings.EqualFold(name, b.Choice.Replacement) {
-					return false
-				}
-			}
+		if item.Agent == r.Agent || r.Access.overlaps(item.Access) {
+			return false
 		}
 	}
 	return true
+}
+
+func (a *clientAccess) overlaps(b *clientAccess) bool {
+	if a.Source == b.Source || a.Hardware == b.Hardware {
+		return true
+	}
+	for _, disk := range []string{a.OriginalDisk, a.ReplacementDisk} {
+		if disk != "" && (disk == b.OriginalDisk || disk == b.ReplacementDisk) {
+			return true
+		}
+	}
+	for _, id := range a.Resources {
+		for _, other := range b.Resources {
+			if id == other {
+				return true
+			}
+		}
+	}
+	if !strings.EqualFold(a.Host, b.Host) {
+		return false
+	}
+	for _, name := range []string{a.Choice.Original, a.Choice.Replacement} {
+		if strings.EqualFold(name, b.Choice.Original) || strings.EqualFold(name, b.Choice.Replacement) {
+			return true
+		}
+	}
+	if !strings.EqualFold(a.Network, b.Network) {
+		return false
+	}
+	// The same test client can check several servers. Its exception
+	// must never admit one of those servers as the test client.
+	if a.Profile != nil {
+		for _, addr := range a.Profile.Addresses {
+			if addr.IP == b.Choice.TestIP || b.Profile != nil && b.Profile.contains(addr.IP) {
+				return true
+			}
+		}
+	}
+	return b.Profile != nil && b.Profile.contains(a.Choice.TestIP)
 }
 
 func (r rvRecord) accessCurrent(version int) error {
@@ -155,24 +208,28 @@ func (s *rvStore) accessPublish(r *rvRecord, next, ref string) error {
 	return nil
 }
 
-// The same operation lock covers store reads, each external change and
-// the related agent action. Never open a port from a recorded state alone.
-// The provider re-reads the exact two adapters and powers before applying
-// its diff, then returns a new read of both. Persist intent first so that
-// a console restart cannot mistake a partial change for a confirmed one.
-func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rvRecord, p accessPair, next, ref string) error {
+// Reserve the complete pair and save intent under one journal lock.
+// A competing job must see the pending operation before either provider
+// can change an adapter. Never hold this lock during a provider call.
+func (s *rvStore) stageAccess(r *rvRecord, p accessPair, next, ref string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
 	a := r.Access
 	if a == nil || !a.matches(p) {
 		return errAccessDrift
 	}
 	first := a.Version == 0 && a.State == accessRemoved && a.Pending == ""
 	if first {
-		if next != accessOriginal && next != accessReplacement || p.Original.Power != "Running" || p.Replacement.Power != "Running" || !a.exact(p, r.ID, accessRemoved) || !s.accessAvailable(*r) {
+		if next != accessOriginal && next != accessReplacement || p.Original.Power != "Running" || p.Replacement.Power != "Running" || !a.exact(p, r.ID, accessRemoved) {
 			return errors.New("use two unreserved Hyper-V adapters without existing network rules")
 		}
+		if !s.accessAvailableLocked(*r) {
+			return errAccessReserved
+		}
 	} else {
-		current, ok := s.Get(r.ID)
-		if !ok || current.accessCurrent(a.Version) != nil || nativeHash(current.Access) != nativeHash(a) {
+		current, ok := s.getLocked(r.ID)
+		if !ok || current.Agent != r.Agent || current.Job != r.Job || current.accessCurrent(a.Version) != nil || nativeHash(current.Access) != nativeHash(a) {
 			return errAccessDrift
 		}
 		if next == accessClosed || next == accessRemoved {
@@ -181,6 +238,8 @@ func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rv
 			}
 		} else if !r.canOpenAccess(next) || !a.exact(p, r.ID, a.State) {
 			return errAccessDrift
+		} else if !s.accessAvailableLocked(*r) {
+			return errAccessReserved
 		}
 		if !p.permits(next) {
 			return errAccessPower
@@ -197,10 +256,24 @@ func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rv
 	}
 	a.Pending = next
 	a.record("pending-"+next, ref)
-	if err := s.Put(*r); err != nil {
+	if err := s.putLocked(*r); err != nil {
 		*r = before
 		return errors.New("client isolation could not be recorded. Hyper-V was not changed")
 	}
+	return nil
+}
+
+// The console operation lock still covers the provider call and the
+// related agent action. Recheck both adapters and powers at the host.
+func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rvRecord, p accessPair, next, ref string) error {
+	if err := s.stageAccess(r, p, next, ref); err != nil {
+		return err
+	}
+	a := r.Access
+	if a.Pending == "" {
+		return nil
+	} // Both adapters were already blocked.
+	first := a.Version == 1 && a.State == accessRemoved // Only enrollment starts at version zero.
 	target := a.desired(p, r.ID, next)
 	q := a.request()
 	q.Before, q.After = &p, &target

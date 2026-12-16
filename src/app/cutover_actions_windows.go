@@ -47,7 +47,7 @@ func (h *cxPlanHooks) BeforeCutover(ctx context.Context, plan *mbPlan, vm *mbVM,
 		return nil
 	}
 	old, new := a.cxAddresses(vm.Name, m)
-	log("Running the script before cutover: " + s.PreScript + ".")
+	log("Running the script before cutover on this computer: " + s.PreScript + ".")
 	output, err := a.cxRunScript(ctx, s.PreScript, cxScriptLimit(s), cxScriptEnv("before", plan.Name, vm.Name, old, new, "", plan.Settings.Node, ""), vm.Name)
 	if err != nil {
 		message := filepath.Base(s.PreScript) + " " + err.Error() + ", so the cutover did not start."
@@ -173,7 +173,7 @@ func (a *application) cxRunPost(name, fixup string) {
 	}
 	s := entry.Settings
 	a.cutovers.SetStep(name, cxStepPost, cxRunning, "Running "+filepath.Base(s.PostScript)+".", "")
-	a.vmwareLogFor(name, "Running the script after cutover: %s.", s.PostScript)
+	a.vmwareLogFor(name, "Running the script after cutover on this computer: %s.", s.PostScript)
 	output, err := a.cxRunScript(context.Background(), s.PostScript, cxScriptLimit(&s), cxScriptEnv("after", entry.Plan, name, entry.OldAddress, vmNonEmpty(entry.NewAddress, entry.OldAddress), entry.HyperVID, entry.Host, fixup), name)
 	if err != nil {
 		a.cutovers.SetStep(name, cxStepPost, cxFailed, filepath.Base(s.PostScript)+" "+err.Error()+".", output)

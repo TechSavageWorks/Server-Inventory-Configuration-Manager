@@ -40,6 +40,12 @@ func (l recoveryLoss) clean() bool {
 }
 
 func recoveryLedger(ack, pending, recovered []recoveryWrite) (recoveryLoss, error) {
+	return recoveryCompareLedger(ack, pending, recovered, nil)
+}
+
+// Offline measurements need each affected test ID. The saved migration
+// reviews continue to keep counts only, with no raw transaction IDs.
+func recoveryCompareLedger(ack, pending, recovered []recoveryWrite, note func(string, string)) (recoveryLoss, error) {
 	l := recoveryLoss{Expected: len(ack), Observed: len(recovered)}
 	if ack == nil || recovered == nil || len(ack)+len(pending) > recoveryMaxWrites || len(recovered) > recoveryMaxWrites {
 		return l, errors.New("supply bounded lists of acknowledged and recovered writes")
@@ -64,6 +70,9 @@ func recoveryLedger(ack, pending, recovered []recoveryWrite) (recoveryLoss, erro
 			}
 			if seen[r.ID] != "" {
 				l.Duplicate++
+				if note != nil {
+					note("duplicate", r.ID)
+				}
 			}
 			expected := committed[r.ID]
 			if expected == "" {
@@ -71,10 +80,16 @@ func recoveryLedger(ack, pending, recovered []recoveryWrite) (recoveryLoss, erro
 					l.InFlight++
 				} else {
 					l.Unexpected++
+					if note != nil {
+						note("unexpected", r.ID)
+					}
 				}
 			}
 			if expected != "" && hash != expected {
 				l.Altered++
+				if note != nil {
+					note("altered", r.ID)
+				}
 			}
 			if seen[r.ID] == "" {
 				seen[r.ID] = hash
@@ -86,6 +101,9 @@ func recoveryLedger(ack, pending, recovered []recoveryWrite) (recoveryLoss, erro
 	for i, w := range ack {
 		if seen[w.ID] == "" {
 			l.Missing++
+			if note != nil {
+				note("missing", w.ID)
+			}
 			continue
 		}
 		last = i

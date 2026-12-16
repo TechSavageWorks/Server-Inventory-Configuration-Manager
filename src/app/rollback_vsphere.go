@@ -193,6 +193,39 @@ func vmPowerOnSource(parent context.Context, options vmConnectOptions, vmID, nam
 	}
 }
 
+// vmPowerOffSource turns the old VM off at once (rule 305: Force power off
+// of a live target move whose old server did not finish shutting down; only
+// when the person asks). A VM already off is left as it is.
+func vmPowerOffSource(parent context.Context, options vmConnectOptions, vmID, name string, log func(string)) error {
+	if log == nil {
+		log = func(string) {}
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
+	defer cancel()
+	vsphere, err := openVSphereSession(ctx, options, log)
+	if err != nil {
+		return err
+	}
+	defer vsphere.logout()
+	machine, err := vmReadSourceVM(ctx, vsphere, vmID, name, nil)
+	if err != nil {
+		return err
+	}
+	if machine.Runtime.PowerState == types.VirtualMachinePowerStatePoweredOff {
+		log("The VM " + name + " is already off.")
+		return nil
+	}
+	log("Turning the VM " + name + " off.")
+	task, err := object.NewVirtualMachine(vsphere.client, machine.Reference()).PowerOff(ctx)
+	if err != nil {
+		return fmt.Errorf("vSphere refused to turn it off: %w", err)
+	}
+	if err := task.Wait(ctx); err != nil {
+		return fmt.Errorf("vSphere did not turn it off: %w", err)
+	}
+	return nil
+}
+
 // vmIsNotFound says whether vSphere answered that the object does not exist.
 func vmIsNotFound(err error) bool {
 	var fault types.HasFault

@@ -116,7 +116,7 @@ type alEventInfo struct {
 // alEventCatalog is the list the page offers, in this order.
 var alEventCatalog = []alEventInfo{
 	{alJobFailed, "Job or copy failed", "A replication job, a migration plan's round, a Move VMs copy, a conversion, a restore or a file share step failed.", "error"},
-	{alRPO, "Copy older than its RPO", "The newest whole copy is older than the job's RPO, or a plan VM's last sync is older than twice its interval.", "warning"},
+	{alRPO, "Copy older than its recovery point limit", "The newest whole copy is older than the job's recovery point limit, or a plan VM's last sync is older than twice its interval.", "warning"},
 	{alCutoverDone, "Cutover done", "A server or VM was cut over.", "success"},
 	{alCutoverFailed, "Cutover failed", "A cutover stopped with an error. The old server is started again where the method does that.", "error"},
 	{alCutoverBlocked, "Cutover overdue", "A scheduled cutover's time has passed and it has not started: its plan or VM is paused, or the plan waits for a sign-in or host connection.", "warning"},

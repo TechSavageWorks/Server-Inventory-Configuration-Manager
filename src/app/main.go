@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.7"
-	collectorVersion   = "3.6.7"
+	appVersion         = "3.6.8"
+	collectorVersion   = "3.6.8"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -2283,6 +2283,12 @@ func (a *application) closeRefusal() string {
 	if a.bhBusy() {
 		return "The application cannot close while switching this computer to or from a copy. Wait for it to finish."
 	}
+	if running, _ := a.livecut.Running(); running {
+		return "The application cannot close while the live cutover runs. Wait for it to finish; if it stops at a step, it says why and offers Continue the cutover."
+	}
+	if a.mbCuttingOver() {
+		return "The application cannot close while a migration plan cuts a VM over. Wait for the cutover to finish."
+	}
 	return ""
 }
 
@@ -2833,6 +2839,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/jobdns", a.handleReplJobDNS)
 	mux.HandleFunc("/api/repl/aftercut", a.handleReplAfterCut)
 	mux.HandleFunc("/api/repl/livetarget-rollback", a.handleReplLiveRollback)
+	mux.HandleFunc("/api/repl/finish-move", a.handleReplFinishMove)
 	mux.HandleFunc("/api/repl/dryrun", a.handleReplDryRun)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
 	mux.HandleFunc("/api/repl/monitor", a.handleReplMonitor)

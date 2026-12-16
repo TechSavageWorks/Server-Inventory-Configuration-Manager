@@ -46,16 +46,16 @@ func TestVSShareCoverage(t *testing.T) {
 }
 
 func TestVSAccessComparison(t *testing.T) {
-	key := func(s string) [4]string {
+	key := func(s string) string {
 		sd, err := windows.SecurityDescriptorFromString(s)
 		if err != nil {
 			t.Fatal(err)
 		}
-		k, err := vsDescriptorKey(sd)
+		m, err := vsSDFromWindows(sd)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return k
+		return vsSDKey(m)
 	}
 	base := key("O:SYG:BAD:(A;;FA;;;SY)")
 	for _, s := range []string{"O:BAG:BAD:(A;;FA;;;SY)", "O:SYG:SYD:(A;;FA;;;SY)", "O:SYG:BAD:P(A;;FA;;;SY)", "O:SYG:BAD:(D;;FA;;;SY)", "O:SYG:BAD:(A;;FA;;;SY)S:(AU;SA;FA;;;SY)"} {
@@ -66,8 +66,6 @@ func TestVSAccessComparison(t *testing.T) {
 }
 
 func TestVSLastPassOnSyntheticFiles(t *testing.T) {
-	vsFoldersOnly = false
-	defer func() { vsFoldersOnly = true }()
 	if !isAdministrator() {
 		t.Skip("requires Windows audit rights")
 	}
@@ -200,8 +198,6 @@ func TestVSStagedSharesRoundTrip(t *testing.T) {
 // The old server still runs during the final check: a file written there
 // after the copy started is counted as changed, not a failure (2026-12-16).
 func TestVSCheckTreeToleratesFilesNewSinceTheCopy(t *testing.T) {
-	vsFoldersOnly = false
-	defer func() { vsFoldersOnly = true }()
 	if !isAdministrator() {
 		t.Skip("requires Windows audit rights")
 	}
@@ -246,7 +242,7 @@ func TestVSCheckTreeComparesFoldersOnly(t *testing.T) {
 	}
 	err := vsSecuritySession(func() error {
 		n := 0
-		if err := vsCheckTree(context.Background(), vsPair{Dest: dst}, src, "", &n); err != nil {
+		if err := vsCheckTree(vsWithFoldersOnly(context.Background()), vsPair{Dest: dst}, src, "", &n); err != nil {
 			return err
 		}
 		if n != 2 {

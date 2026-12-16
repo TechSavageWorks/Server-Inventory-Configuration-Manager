@@ -80,7 +80,7 @@ var dcStepNames = map[string]string{
 	dcStepRoles:   "Move the FSMO roles",
 	dcStepRepoint: "Repoint DNS and DHCP",
 	dcStepDemote:  "Demote the old DC",
-	dcStepIP:      "Move the old DC's IP address",
+	dcStepIP:      "Give the new DC the old DC's IP address",
 }
 
 // Phases group the steps that run together from one button or schedule.
@@ -663,7 +663,7 @@ func dcCheckPlan(p *dcPlan) []vmFinding {
 		add(vmSeverityWarning, "dc-new-older", "The new server runs an older Windows ("+dcOSLabel(nb)+") than the old DC ("+dcOSLabel(ob)+").", "That works, but you would normally replace a DC with a newer version.")
 	}
 	if dcModeLevel(old.DomainMode) > 0 && dcModeLevel(old.DomainMode) < 3 {
-		add(vmSeverityBlocker, "dc-level-old", old.Domain+" is at functional level "+old.DomainMode+".", "Windows Server 2016 and later need at least Windows Server 2008; raise the level first.")
+		add(vmSeverityBlocker, "dc-level-old", old.Domain+" is at functional level "+old.DomainMode+".", "A new domain controller on Windows Server 2016 or later needs the domain functional level Windows Server 2008 or higher; raise the level first.")
 	}
 	if tgt.PendingReboot {
 		add(vmSeverityBlocker, "dc-new-reboot", tgt.Name+" is waiting for a restart.", "Restart it, then read both servers again.")

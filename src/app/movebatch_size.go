@@ -195,10 +195,10 @@ func mbSizeWarnings(m vmMachine, s *mbSize) []string {
 		out = append(out, fmt.Sprintf("Dynamic memory may take it down to %s when idle, below the %s %s needs.", vmMemText(dyn.MinMB), vmMemText(min), what))
 	}
 	if m.MemoryMB > 0 && sized.MemoryMB < m.MemoryMB {
-		out = append(out, fmt.Sprintf("It had %s on VMware; programs that used that memory will page to disk.", vmMemText(m.MemoryMB)))
+		out = append(out, fmt.Sprintf("The old VM had %s; programs that used that memory will page to disk.", vmMemText(m.MemoryMB)))
 	}
 	if m.CPUs > 0 && sized.CPUs < m.CPUs {
-		out = append(out, fmt.Sprintf("It had %d processors on VMware; busy times will be slower with %d.", m.CPUs, sized.CPUs))
+		out = append(out, fmt.Sprintf("The old VM had %d processors; busy times will be slower with %d.", m.CPUs, sized.CPUs))
 	}
 	if dyn != nil && mbKeepsOwnMemory(m) {
 		out = append(out, "SQL Server and Exchange keep their own memory: give them a fixed amount rather than dynamic memory.")
@@ -250,7 +250,7 @@ func (r *mbRunner) SetSize(id string, vmIDs []string, size mbSize) ([]string, er
 	for _, vm := range chosen {
 		if size.empty() {
 			vm.Size = nil
-			r.logFor(vm.Name, "Size on Hyper-V: the same as on VMware (chosen in the plan).")
+			r.logFor(vm.Name, "Size on Hyper-V: the same as the old VM (chosen in the plan).")
 		} else {
 			copySize := size
 			vm.Size = &copySize
@@ -264,7 +264,7 @@ func (r *mbRunner) SetSize(id string, vmIDs []string, size mbSize) ([]string, er
 			if size.CPUs > 0 {
 				parts = append(parts, fmt.Sprintf("%d processors", size.CPUs))
 			}
-			r.logFor(vm.Name, "Size on Hyper-V: "+strings.Join(parts, ", ")+" (chosen in the plan; the VMware VM is not changed).")
+			r.logFor(vm.Name, "Size on Hyper-V: "+strings.Join(parts, ", ")+" (chosen in the plan; the old VM is not changed).")
 		}
 		// A reading made for the old size no longer says whether it fits.
 		vm.Placement = nil
@@ -308,7 +308,7 @@ func mbHyperVPlanFor(m vmMachine, vm *mbVM, networks []vmNetwork, options vmHype
 	options.Dynamic = dyn
 	plan, err := vmHyperVPlanFor(sized, networks, options)
 	if err == nil && !vm.Size.empty() {
-		plan.Warnings = append(plan.Warnings, "Size on Hyper-V: "+mbSizeText(m, vm.Size)+" (VMware: "+mbSizeText(m, nil)+").")
+		plan.Warnings = append(plan.Warnings, "Size on Hyper-V: "+mbSizeText(m, vm.Size)+" (old VM: "+mbSizeText(m, nil)+").")
 	}
 	return plan, err
 }
