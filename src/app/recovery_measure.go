@@ -69,6 +69,7 @@ type loadEvidence struct {
 	loadScope
 	Started      time.Time       `json:"started"`
 	Frozen       time.Time       `json:"frozen"`
+	EmptyAtStart bool            `json:"emptyAtStart"`
 	Acknowledged []loadSuccess   `json:"acknowledged"`
 	Rounds       []loadRound     `json:"rounds"`
 	First        *loadSuccess    `json:"firstSuccess"`
@@ -84,6 +85,7 @@ type loadSample struct {
 	Payload  *int64    `json:"payloadBytes"`
 	Written  *int64    `json:"writtenBytes"`
 	Applied  *int      `json:"applied"`
+	Before   *int      `json:"backlogWritesAtStart"`
 	Backlog  *int      `json:"backlogWrites"`
 }
 
@@ -96,6 +98,8 @@ type loadDifference struct {
 // no-change pass. The transfer counters include only the measured rounds.
 type loadReport struct {
 	loadScope
+	Started     *time.Time       `json:"started"`
+	Frozen      *time.Time       `json:"frozen"`
 	Seconds     *float64         `json:"workloadSeconds"`
 	Writes      *int             `json:"acknowledgedWrites"`
 	WriteRate   *float64         `json:"writesPerSecond"`
@@ -202,6 +206,7 @@ func (e loadEvidence) measure() (loadReport, error) {
 	}
 	seconds := interval.Seconds()
 	rate := float64(n) / seconds
+	r.Started, r.Frozen = &e.Started, &e.Frozen
 	r.Seconds, r.WriteRate = &seconds, &rate
 	last := e.Acknowledged[n-1].At
 	r.Last = &last
@@ -228,7 +233,7 @@ func (r *loadReport) measureRounds(e loadEvidence, prefix []string) {
 	committed, applied, peak := 0, 0, 0
 	active := 0
 	previous := e.Started
-	known := true
+	known := e.EmptyAtStart
 	for i, x := range e.Rounds {
 		if x.Job != e.Job || x.Sequence < 1 || i > 0 && x.Sequence != e.Rounds[i-1].Sequence+1 || x.Started.Before(previous) || !x.Finished.After(x.Started) || x.Finished.After(e.Frozen) {
 			r.problem("Check for missing, overlapping or unrelated replication rounds inside the workload interval.")
@@ -237,13 +242,26 @@ func (r *loadReport) measureRounds(e loadEvidence, prefix []string) {
 		previous = x.Finished
 		seconds += x.Finished.Sub(x.Started).Seconds()
 		sent, written = loadAdd(sent, x.Payload), loadAdd(written, x.Written)
+		sample := loadSample{Sequence: x.Sequence, Started: x.Started, At: x.Finished}
+		// Sampling only after each copy hides the queue accumulated
+		// between rounds. Use only the last verified replica prefix.
+		for committed < len(e.Acknowledged) && !e.Acknowledged[committed].At.After(x.Started) {
+			committed++
+		}
+		if known {
+			q := committed - applied
+			sample.Before = &q
+			if q > peak {
+				peak = q
+			}
+		}
+		atStart := committed
 		for committed < len(e.Acknowledged) && !e.Acknowledged[committed].At.After(x.Finished) {
 			committed++
 		}
-		if committed > 0 && e.Acknowledged[committed-1].At.After(x.Started) {
+		if committed > atStart {
 			active++
 		}
-		sample := loadSample{Sequence: x.Sequence, Started: x.Started, At: x.Finished}
 		if x.Payload != nil && *x.Payload >= 0 {
 			sample.Payload = x.Payload
 		}
@@ -287,6 +305,6 @@ func (r *loadReport) measureRounds(e loadEvidence, prefix []string) {
 		}
 		r.Peak = &peak
 	} else {
-		r.problem("The replica history is missing, changed or out of order. Check the applied receipts before reporting backlog.")
+		r.problem("Confirm an empty starting inventory for this trial and check every replica receipt in order before reporting backlog.")
 	}
 }

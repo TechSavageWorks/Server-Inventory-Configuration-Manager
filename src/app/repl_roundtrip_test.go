@@ -589,10 +589,10 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	} else {
 		trial.checkResumed(t, r, a, b, ledger)
 	}
+	returnRefuse(t, client.Action(ctx, r.ReverseJob, "cutover"))
 	if load != nil {
 		load.exercise(t, ctx, "return", platform, a, &ledger, client, r.ReverseJob, advance, round)
 	}
-	returnRefuse(t, client.Action(ctx, r.ReverseJob, "cutover"))
 	freeze := rvConfirmation{Revision: r.Return.Version, Confirm: r.Server, Sole: true, Services: true, Reference: "drained"}
 	returnOK(t, store.rvRecordDecision(&r, "freeze", freeze, clock.Now()))
 	approval := rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt}
@@ -654,13 +654,14 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	if returnJSON(restored.Writes) != returnJSON(ledger) {
 		t.Fatal("missing or reordered receipt")
 	}
+	// Confirm the last pre-freeze transaction before writing on A.
 	check.Read = restored.Writes[len(restored.Writes)-1].ID
-	check.Expected, check.Write = "order-004", "order-005"
 	if load != nil {
-		check.Expected = ledger[len(ledger)-1].ID
-		check.Write = load.arrive(t, a, &ledger)
-		check.ReadBack = a.read(t).Writes[len(ledger)-1].ID
-	} else if trial == nil {
+		load.arrive(t, a, &ledger)
+		restored = a.read(t)
+	}
+	check.Expected, check.Write = "order-004", "order-005"
+	if trial == nil {
 		a.commit(t, restored, &ledger, check.Write)
 		check.ReadBack = a.read(t).Writes[len(ledger)-1].ID
 	} else {
@@ -669,6 +670,11 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 		advance()
 	}
 	check.Reference = "client-verified"
+	if load != nil {
+		// The independent client kept writing after order-004.
+		ack := load.evidence.Acknowledged
+		check.Expected = ack[len(ack)-1].ID
+	}
 	returnOK(t, store.rvRecordDecision(&r, "client", check, clock.Now()))
 	if trial != nil {
 		trial.release(t, store, &r)

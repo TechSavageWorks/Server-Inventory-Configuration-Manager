@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -26,6 +27,14 @@ func TestRecoverySustainedRoundTrip(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute+2*duration)
 	defer cancel()
 	load := &tripLoad{duration: duration, origin: time.Now(), trial: rvNewID()}
+	if os.Getenv("SIMM_RECOVERY_CAPTURE") == "1" {
+		dir := filepath.Join("..", "..", "build", "work")
+		returnOK(t, os.MkdirAll(dir, 0700))
+		var err error
+		load.capture, err = os.MkdirTemp(dir, "recovery-"+load.trial+"-")
+		returnOK(t, err)
+		t.Log("Synthetic observations in", load.capture)
+	}
 	runServerConfiguration(t, ctx, false, nil, false, load)
 	if load.reports != 2 {
 		t.Fatal("expected both handoff reports")
@@ -38,6 +47,7 @@ type tripLoad struct {
 	duration time.Duration
 	origin   time.Time
 	trial    string
+	capture  string
 	evidence loadEvidence
 	reports  int
 }
@@ -106,7 +116,7 @@ func (l *tripLoad) produce(ctx context.Context, p *tripPlatform) error {
 	e := &l.evidence
 	page := loadPage(p.disk, e.Direction)
 	for i := 0; ; i++ {
-		id := fmt.Sprintf("%s-%05d", e.Direction, i+1)
+		id := fmt.Sprintf("%s-%s-%05d", e.Trial, e.Direction, i+1)
 		p.mu.Lock()
 		w, err := loadWrite(page, i, id)
 		at := l.now()
@@ -137,6 +147,7 @@ func (l *tripLoad) exercise(t *testing.T, ctx context.Context, direction string,
 	if len(rows) != 0 {
 		t.Fatal("the trial needs an empty test page")
 	}
+	e.EmptyAtStart = true
 	writer, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	var writeErr error
@@ -210,23 +221,30 @@ func (l *tripLoad) checkCopy(t *testing.T, d *tripDisk) {
 	}
 }
 
-func (l *tripLoad) arrive(t *testing.T, d *tripDisk, ledger *[]recoveryWrite) string {
+func (l *tripLoad) arrive(t *testing.T, d *tripDisk, ledger *[]recoveryWrite) {
 	t.Helper()
 	e := &l.evidence
 	if d.id != e.To || e.First != nil {
 		t.Fatal("wrong owner or repeated arrival")
 	}
-	id := e.Direction + "-probe"
+	inv := d.read(t)
+	if returnJSON(inv.Writes) != returnJSON(*ledger) {
+		t.Fatal("the receiving inventory differs before the probe")
+	}
+	id := e.Trial + "-" + e.Direction + "-probe"
 	w, err := loadWrite(loadPage(d, e.Direction), len(e.Acknowledged), id)
 	returnOK(t, err)
 	e.First = &loadSuccess{w, d.id, l.now()}
 	e.Recovered, _ = loadRead(d, e.Direction)
-	report := loadCommand(t, returnJSON(e), cliExitOK)
+	data := returnJSON(e)
+	if l.capture != "" {
+		returnOK(t, os.WriteFile(filepath.Join(l.capture, e.Direction+".json"), []byte(data), 0600))
+	}
+	report := loadCommand(t, data, cliExitOK)
 	t.Logf("Synthetic recovery measurement %s", returnJSON(report))
 	if report.Kind != "simulation" || !report.Loss.clean() || *report.Downtime <= 0 || *report.Peak == 0 || *report.Payload <= 0 || *report.Written <= 0 {
 		t.Fatal("expected real copy counters, concurrent writes and a client gap")
 	}
-	inv := d.read(t)
 	inv.Writes = append(inv.Writes, e.Recovered[len(e.Recovered)-1])
 	*ledger = append(*ledger, w)
 	if returnJSON(inv.Writes) != returnJSON(*ledger) {
@@ -234,7 +252,6 @@ func (l *tripLoad) arrive(t *testing.T, d *tripDisk, ledger *[]recoveryWrite) st
 	}
 	d.saveInventory(t, inv)
 	l.reports++
-	return id
 }
 
 // Mutate actual disposable records so both the scanner and the report

@@ -15,7 +15,7 @@ func loadFixture() loadEvidence {
 	size := int64(1024)
 	e := loadEvidence{
 		loadScope: loadScope{"simulation", "batch", "move", "j1", "a", "b", "fixed", &size},
-		Started:   start, Frozen: at(10), Complete: true, Unconfirmed: []recoveryWrite{},
+		Started:   start, Frozen: at(10), EmptyAtStart: true, Complete: true, Unconfirmed: []recoveryWrite{},
 	}
 	for i, id := range []string{"w1", "w2", "w3", "w4", "w5"} {
 		w := returnWrite(id)
@@ -59,7 +59,7 @@ func TestRecoveryMeasure(t *testing.T) {
 	}
 	r := loadCommand(t, returnJSON(e), cliExitOK)
 	if r.Kind != "simulation" || *r.Writes != 5 || *r.Seconds != 10 || *r.WriteRate != 0.5 || *r.CopySeconds != 5 || *r.Payload != 200 || *r.Written != 1000 || *r.PayloadRate != 40 || *r.WrittenRate != 200 ||
-		*r.Peak != 2 || *r.AtFreeze != 2 || *r.Samples[0].Backlog != 1 || *r.Samples[1].Backlog != 1 || *r.Downtime != 3 || len(r.Differences) != 0 || !r.Loss.clean() {
+		*r.Peak != 2 || *r.AtFreeze != 2 || *r.Samples[0].Before != 1 || *r.Samples[1].Before != 2 || *r.Samples[0].Backlog != 1 || *r.Samples[1].Backlog != 1 || *r.Downtime != 3 || len(r.Differences) != 0 || !r.Loss.clean() {
 		t.Fatal("incorrect measured values", returnJSON(r))
 	}
 	// An observed zero and a missing reading must remain distinct.
@@ -74,6 +74,20 @@ func TestRecoveryMeasure(t *testing.T) {
 	r = loadCommand(t, returnJSON(e), cliExitVerifyFail)
 	if r.PayloadRate != nil || *r.WrittenRate != 200 || *r.Downtime != 3 {
 		t.Fatal("unrelated measurements were lost")
+	}
+}
+
+func TestRecoveryMeasureBacklogBetweenRounds(t *testing.T) {
+	e := loadFixture()
+	// Three acknowledged writes wait at the second round's start. The
+	// receiver has all five at completion and nothing waits at freeze.
+	x := &e.Rounds[1]
+	x.Finished, x.Started = e.Frozen, e.Frozen.Add(-2*time.Second)
+	*x.Applied = 5
+	x.Prefix = loadPrefixes(e.Recovered)[5]
+	r := loadCommand(t, returnJSON(e), cliExitOK)
+	if *r.Peak != 3 || *r.Samples[1].Before != 3 || *r.Samples[1].Backlog != 0 || *r.AtFreeze != 0 {
+		t.Fatal("missed backlog before replication", returnJSON(r))
 	}
 }
 
@@ -124,16 +138,17 @@ func TestRecoveryMeasureUnknown(t *testing.T) {
 		})
 	}
 	for name, edit := range map[string]func(*loadEvidence){
-		"no-rounds":      func(e *loadEvidence) { e.Rounds = nil },
-		"idle-round":     func(e *loadEvidence) { e.Rounds[1].Started = e.Rounds[1].Finished.Add(-time.Millisecond) },
-		"other-job":      func(e *loadEvidence) { e.Rounds[0].Job = "j2" },
-		"round-gap":      func(e *loadEvidence) { e.Rounds[1].Sequence++ },
-		"overlap":        func(e *loadEvidence) { e.Rounds[1].Started = e.Started },
-		"missing-prefix": func(e *loadEvidence) { e.Rounds[1].Applied = nil },
-		"wrong-digest":   func(e *loadEvidence) { e.Rounds[1].Prefix = nativeHash("other") },
-		"negative":       func(e *loadEvidence) { *e.Rounds[1].Applied = -1 },
-		"future":         func(e *loadEvidence) { *e.Rounds[0].Applied = 5 },
-		"regressed":      func(e *loadEvidence) { *e.Rounds[1].Applied = 0; e.Rounds[1].Prefix = loadPrefixes(nil)[0] },
+		"no-rounds":        func(e *loadEvidence) { e.Rounds = nil },
+		"unverified-start": func(e *loadEvidence) { e.EmptyAtStart = false },
+		"idle-round":       func(e *loadEvidence) { e.Rounds[1].Started = e.Rounds[1].Finished.Add(-time.Millisecond) },
+		"other-job":        func(e *loadEvidence) { e.Rounds[0].Job = "j2" },
+		"round-gap":        func(e *loadEvidence) { e.Rounds[1].Sequence++ },
+		"overlap":          func(e *loadEvidence) { e.Rounds[1].Started = e.Started },
+		"missing-prefix":   func(e *loadEvidence) { e.Rounds[1].Applied = nil },
+		"wrong-digest":     func(e *loadEvidence) { e.Rounds[1].Prefix = nativeHash("other") },
+		"negative":         func(e *loadEvidence) { *e.Rounds[1].Applied = -1 },
+		"future":           func(e *loadEvidence) { *e.Rounds[0].Applied = 5 },
+		"regressed":        func(e *loadEvidence) { *e.Rounds[1].Applied = 0; e.Rounds[1].Prefix = loadPrefixes(nil)[0] },
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := loadFixture()
