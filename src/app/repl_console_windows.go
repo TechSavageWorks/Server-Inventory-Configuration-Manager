@@ -1422,12 +1422,18 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		}
 		writeJSON(response, http.StatusOK, answer)
 	case "log":
-		lines, err := client.Log(ctx, input.ID)
-		if err != nil {
+		// Rule 300: the old server's lines merged with the target side's
+		// cutover and drive-copy lines; the target side still shows while
+		// the old server is off.
+		lctx, lcancel := context.WithTimeout(ctx, 20*time.Second)
+		lines, err := client.Log(lctx, input.ID)
+		lcancel()
+		answer := a.jlJobLog(ctx, input.ID, lines, err)
+		if err != nil && len(answer["lines"].([]string)) == 0 {
 			a.replFail(response, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "lines": lines})
+		writeJSON(response, http.StatusOK, answer)
 	case "schedule", "cutover", "rehearse", "delete", "finish-by-hand":
 		if input.RehearseFailFinal {
 			a.replFail(response, http.StatusConflict, "Reopen the job and use Rehearse service recovery. No cutover was requested.")

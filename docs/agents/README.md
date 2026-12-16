@@ -459,3 +459,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [297](rules/291-300.md#rule-297) | Network now reads every adapter and scales every graph the same way |
 | [298](rules/291-300.md#rule-298) | Every kind of server cuts over correctly |
 | [299](rules/291-300.md#rule-299) | A cutover that finds a problem waits for you instead of failing |
+| [300](rules/291-300.md#rule-300) | Show log has both sides of a cutover and the permission check counts as it goes |

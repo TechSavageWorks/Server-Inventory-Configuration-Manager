@@ -299,6 +299,20 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			}
 			writeJSON(w, http.StatusOK, info)
 
+		case "joblog":
+			// Rule 300: this target's lines of one job for the console's
+			// Show log.
+			if req.Method != http.MethodGet {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET is required."})
+				return
+			}
+			job := strings.TrimSpace(req.URL.Query().Get("job"))
+			if job == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The job is missing."})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "lines": app.jobLogs().Tail(job, jlMaxLines)})
+
 		case "source-link":
 			if req.Method != http.MethodPost {
 				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})

@@ -337,7 +337,7 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 	}
 	reply, err := reader.fileJournal(ctx, req)
 	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next <= 0 {
-		a.vmwareLog("Data drives: %s: journal unavailable, comparing all files.", p.Letter)
+		a.vsLog("Data drives: %s: journal unavailable, comparing all files.", p.Letter)
 		return vsCursor{}, false
 	}
 	mark := reply.Cursor
@@ -386,7 +386,7 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 		})
 		if copyErr == nil && ctx.Err() == nil {
 			mark.Checked = req.Since.Checked
-			a.vmwareLog("Data drives: %s: NTFS journal, %d paths, %d files copied, %d bytes transferred.", p.Letter, len(reply.Changes), counts.files, counts.wire)
+			a.vsLog("Data drives: %s: NTFS journal, %d paths, %d files copied, %d bytes transferred.", p.Letter, len(reply.Changes), counts.files, counts.wire)
 			a.vsSetPair(p.Letter, func(q *vsPair) {
 				q.Copied, q.Bytes, q.SnapBytes = counts.files, counts.wire, 0
 				q.SkippedFiles, q.SkippedBytes = 0, 0
@@ -395,6 +395,6 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 			return mark, true
 		}
 	}
-	a.vmwareLog("Data drives: %s: journal selection could not be completed, comparing all files.", p.Letter)
+	a.vsLog("Data drives: %s: journal selection could not be completed, comparing all files.", p.Letter)
 	return mark, false
 }

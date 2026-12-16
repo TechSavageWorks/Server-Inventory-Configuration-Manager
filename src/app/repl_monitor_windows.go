@@ -574,7 +574,7 @@ func (a *application) rmFailoverHere(row replAgentRow, job replJobView, s rmSett
 	}
 	step("Preparing this computer to start as the old server")
 	ops := &lcWindowsOps{a: a, agent: row.ID, job: job.Spec.ID, plan: plan}
-	a.livecut.Run(ops, func(line string) { a.vmwareLog("Failover of %s: %s", job.Spec.Name, line) }, time.Now)
+	a.livecut.Run(ops, func(line string) { a.jobLog(job.Spec.ID, "Failover of %s: %s", job.Spec.Name, line) }, time.Now)
 	if v := a.livecut.View(); v != nil && v.Error != "" {
 		return "", at, errors.New(v.Error)
 	}

@@ -353,3 +353,17 @@ func vsPairOf(plan *vsPlan, letter string) (vsPair, bool) {
 	}
 	return vsPair{}, false
 }
+
+// lcDrivesWithChecks puts each drive's permission check (rule 300) on its
+// card: its state and what it says (the live count while it runs).
+func lcDrivesWithChecks(drives []lcDrive, checks []lcCheck) []lcDrive {
+	out := append([]lcDrive(nil), drives...)
+	for i := range out {
+		for _, c := range checks {
+			if c.ID == "permissions" && strings.EqualFold(c.Letter, out[i].Letter) {
+				out[i].PermissionsState, out[i].Permissions = c.State, c.Detail
+			}
+		}
+	}
+	return out
+}

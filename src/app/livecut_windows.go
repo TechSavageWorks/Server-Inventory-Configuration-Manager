@@ -371,11 +371,11 @@ func (o *lcWindowsOps) FinalPass() error {
 			if keep {
 				prev.State, prev.Reason = "kept", why
 				marks = lcMarkSet(marks, prev)
-				o.a.vmwareLog("Data drives: %s: %s.", strings.ToUpper(l)+":", why)
+				o.a.vsLog("Data drives: %s: %s.", strings.ToUpper(l)+":", why)
 				continue
 			}
 			marks = lcMarkSet(marks, lcDriveMark{Letter: l, State: "again", Reason: why})
-			o.a.vmwareLog("Data drives: %s: copying again: %s.", strings.ToUpper(l)+":", why)
+			o.a.vsLog("Data drives: %s: copying again: %s.", strings.ToUpper(l)+":", why)
 		} else if had && prev.State == "failed" {
 			_, why := lcKeepFinalCopy(prev, p, o.cutAt, running, nil)
 			marks = lcMarkSet(marks, lcDriveMark{Letter: l, State: "again", Reason: why})
@@ -496,6 +496,7 @@ func (o *lcWindowsOps) FinalPass() error {
 		report: func(id, letter, state, detail string) {
 			checks = lcCheckSet(checks, id, letter, state, detail, time.Now())
 			save()
+			o.sendDriveChecks(started, marks, checks)
 		},
 		pause:    true,
 		accepted: cp.Accepted,
@@ -1020,7 +1021,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, verify: mode}
 	go func() {
 		defer a.endCriticalOperation()
-		a.livecut.Run(ops, func(line string) { a.vmwareLog("Live cutover of %s: %s", plan.Source, line) }, time.Now)
+		a.livecut.Run(ops, func(line string) { a.jobLog(job, "Live cutover of %s: %s", plan.Source, line) }, time.Now)
 	}()
 	return nil
 }
@@ -1205,4 +1206,17 @@ func lcAnyPassSince(plan *vsPlan, letters []string, start time.Time) bool {
 		}
 	}
 	return false
+}
+
+// sendDriveChecks shows each drive's permission check on its card while
+// the checks after the final copy run (rule 300).
+func (o *lcWindowsOps) sendDriveChecks(since time.Time, marks []lcDriveMark, checks []lcCheck) {
+	if o.drives == nil {
+		return
+	}
+	plan := o.a.vsPlanCopy()
+	if plan == nil || lcBinding(plan) != lcBinding(o.plan) {
+		return
+	}
+	o.drives(lcDrivesWithChecks(lcDrivesWithMarks(lcDrivesFor(plan, since, time.Now().UTC()), marks), checks))
 }

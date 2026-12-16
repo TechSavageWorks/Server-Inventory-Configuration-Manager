@@ -50,6 +50,7 @@ type vsPair struct {
 	FinalAt            time.Time      `json:"finalAt,omitempty"`
 	FinalOK            bool           `json:"finalOk,omitempty"`
 	Files              int64          `json:"files"`
+	Dirs               int64          `json:"dirs,omitempty"` // last pass's folder count, for the permission check's estimate (rule 300)
 	Copied             int64          `json:"copied"`
 	Bytes              int64          `json:"bytes"`
 	SourceBytes        int64          `json:"sourceBytes,omitempty"`
@@ -1115,6 +1116,7 @@ func vsApplyPassCounts(q *vsPair, summary vsRobocopySummary, snap vsSnapResult, 
 		return
 	}
 	q.Files = summary.Files[0]
+	q.Dirs = summary.Dirs[0]
 	q.Copied = summary.Files[1]
 	q.Bytes = summary.Bytes[1]
 	q.SourceBytes = summary.Bytes[0]

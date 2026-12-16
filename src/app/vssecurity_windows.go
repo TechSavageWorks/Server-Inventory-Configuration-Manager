@@ -256,7 +256,9 @@ func vsCheckTreeIn(ctx context.Context, p vsPair, source, rel string, count *int
 		return fmt.Errorf("%s: %w", to, err)
 	}
 	*count++
-	if si.FileAttributes&kind != windows.FILE_ATTRIBUTE_DIRECTORY {
+	isDir := si.FileAttributes&kind == windows.FILE_ATTRIBUTE_DIRECTORY
+	vsMeterOf(ctx).Tick(isDir)
+	if !isDir {
 		return nil
 	}
 	entries, err := os.ReadDir(from)

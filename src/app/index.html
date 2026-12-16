@@ -27274,10 +27274,13 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         return;
       }
       var lines=vmArr(data&&data.lines),sig=lines.length+'\n'+lines.join('\n');
+      // Rule 300: the old server's, the target server's and this computer's
+      // lines in time order, each marked with its machine.
+      rpLogState.notes=vmArr(data&&data.notes);rpLogState.merged=!!(data&&data.merged);rpLogState.targetHere=!!(data&&data.targetHere);
       var changed=sig!==rpLogState.sig||!rpLogState.sig;
       rpLogState.lines=lines;rpLogState.sig=sig;
       if(changed||forceBottom){renderRpLogText(!!forceBottom);}
-      byId('rpLogFootNote').textContent='Updated '+fmtClock(new Date())+' \u00b7 refreshes every 3 seconds';
+      byId('rpLogFootNote').textContent=(rpLogState.notes.length?rpLogState.notes.join(' ')+' \u00b7 ':'')+(rpLogState.merged?(rpLogState.targetHere?'[old server] and [target server] (this computer) lines in time order':'[old server], [target server] and [this computer] lines in time order')+' \u00b7 ':'')+'Updated '+fmtClock(new Date())+' \u00b7 refreshes every 3 seconds';
       if(!quiet){rpLogStatusText('',false);}
     });
   }
@@ -28189,6 +28192,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var busy=d.state==='running'||d.state==='copying'||d.state==='reading'||d.state==='verifying';
     add('Speed',busy&&d.rateBps>=1024?formatBytesShort(d.rateBps)+'/s':'');
     add('Time left',d.state!=='done'&&d.etaSec>0?xferDuration(d.etaSec):'');
+    // Rule 300: the permission check after the final copy, live while it runs.
+    if(d.permissionsState){add('Permissions',({passed:'Passed',failed:'Failed',running:'Checking',pending:'Not run yet'}[d.permissionsState]||'Waiting for you')+(d.permissions?': '+d.permissions:''));var pd=facts.lastChild;if(pd){pd.setAttribute('data-lc-perm',d.permissionsState);}}
     card.appendChild(facts);
     if(walk&&d.reason){card.appendChild(el('div','vm-note','Full check: '+d.reason));}
     if(d.state==='failed'&&d.error){card.appendChild(el('div','vm-note',d.error));}

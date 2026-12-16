@@ -596,7 +596,7 @@ async function fixture(browser,old=false){
     if(existing>=0){job.spec.id=data.spec.id;jobs[existing]=job;}
     else{jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;}
     send(200,{ok:true,job});return;}
-   if(action==='job'&&data.action==='log'){send(200,{ok:true,lines:repl.logLines||['2026-11-25 14:18:00  Round 1 finished in 41 minutes; recovery point 2026-11-25 13:37:00.','2026-11-25 14:20:05  Round 2 finished in 42 seconds; recovery point 2026-11-25 14:19:23.']});return;}
+   if(action==='job'&&data.action==='log'){send(200,{ok:true,lines:repl.logLines||['2026-11-25 14:18:00  Round 1 finished in 41 minutes; recovery point 2026-11-25 13:37:00.','2026-11-25 14:20:05  Round 2 finished in 42 seconds; recovery point 2026-11-25 14:19:23.'],merged:!!repl.logMerged,targetHere:!!repl.logTargetHere,notes:repl.logNotes});return;}
    if(action==='vss'){
     const tgtName=req.method==='GET'?(url.searchParams.get('target')||''):(data.target||'');
     if(req.method==='POST'&&data.action==='open-ui'){vss.openUiCalls++;send(200,{ok:true});return;}
@@ -6262,6 +6262,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#rpLogStatus').textContent.startsWith('Saved to'));
   assert.equal(f.saveTextCalls.length,1);assert(f.saveTextCalls[0].text.includes('Round 2 finished'));assert(f.saveTextCalls[0].name.startsWith('Log of'),f.saveTextCalls[0].name);
   await f.page.locator('#rpLogClose').click();await f.page.waitForFunction(()=>!document.querySelector('#rpLogDrawer').open);
+  // Rule 300: Show log merges the old server's lines with the target side's cutover lines, each marked with its machine; Copy and Save keep the marks.
+  Object.assign(f.repl,{logMerged:true,logTargetHere:true,logNotes:['The old server\'s lines could not be read: connection refused. The lines below come from this side only.'],logLines:['2026-11-25 02:20:05 PM [old server] Services stopped for the cutover.','2026-11-25 02:20:09 PM [target server] Live cutover of APP01: Copying the drives.','2026-11-25 02:21:11 PM [target server] Permissions on E: 1,234,567 folders checked, 2,300 a second, 9 minutes so far.']});
+  await viaTask(f,'#rpLogButton');await f.page.waitForFunction(()=>!!document.querySelector('#rpLogDrawer[open]')&&document.querySelector('#rpLog').textContent.includes('Permissions on E:'));
+  {const t=await f.page.locator('#rpLog').textContent();assert(t.indexOf('[old server] Services stopped')<t.indexOf('[target server] Live cutover'),'lines stay in time order with their machine');}
+  await f.page.waitForFunction(()=>document.querySelector('#rpLogFootNote').textContent.includes('[target server] (this computer)'));
+  assert((await f.page.locator('#rpLogFootNote').textContent()).includes('could not be read'),'a side that could not be read says so');
+  await f.page.locator('#rpLogSave').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpLogStatus').textContent.startsWith('Saved to'));
+  assert(f.saveTextCalls[f.saveTextCalls.length-1].text.includes('[target server] Permissions on E:'),'Save keeps the machine marks');
+  await f.page.locator('#rpLogClose').click();await f.page.waitForFunction(()=>!document.querySelector('#rpLogDrawer').open);
+  Object.assign(f.repl,{logMerged:false,logTargetHere:false,logNotes:undefined,logLines:undefined});
   // Receiver-media jobs offer the platform test failover.
   await f.page.waitForFunction(()=>!document.querySelector('#ttSection').classList.contains('hidden'));
   await viaTask(f,'#ttOpen');await f.page.waitForFunction(()=>document.querySelector('#ttForm').open);
@@ -6544,7 +6555,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const steps=()=>[
    {id:'cutover',title:"Stop the old server's services and end its replication",state:'done',detail:'Services stopped for the cutover.',startedAt:iso(now-130000),finishedAt:iso(now-88000),durationSeconds:42},
    {id:'drives',title:'Make the final copy of C:, D: to the target server and check shares, ownership, access and auditing',about:"The target server copies what changed on the old server's drives since the last pass.",state:'running',startedAt:iso(now-88000),drives:[
-    {letter:'C',method:'journal',filesChecked:3120,filesTotal:3120,filesChanged:3120,bytesDone:2*gb,bytesTotal:2*gb,rateBps:0,etaSec:0,state:'done'},
+    {letter:'C',method:'journal',filesChecked:3120,filesTotal:3120,filesChanged:3120,bytesDone:2*gb,bytesTotal:2*gb,rateBps:0,etaSec:0,state:'done',permissionsState:'running',permissions:'1,234,567 of about 3,000,000 folders checked, 2,300 a second, 9 minutes so far, about 13 minutes left'},
     {letter:'D',method:'walk',reason:'The change journal was reset since the last pass',filesChecked:40000,filesTotal:100000,filesChanged:12,bytesDone:1*gb,bytesTotal:4*gb,rateBps:52428800,etaSec:600,state:'running'}]},
    {id:'shutdown',title:'Shut down the old server',state:'pending'},
    {id:'prepare',title:"Prepare the target server with the old server's Windows",about:'Drivers, IP settings, drive letters and the swap of Windows at the restart.',state:'pending'},
@@ -6566,6 +6577,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await f.page.locator(tl+' [data-lc-step="drives"]').textContent(),/Final copy\s*Running · 1:\d\d/,'the running step counts up');
   assert.match(await f.page.locator(tl+' .lc-tl-eta').textContent(),/Final copy about 10 min left/,'the overall time left comes from the drives');
   const d=await f.page.locator(tl+' [data-lc-drive="D"]').textContent(),c=await f.page.locator(tl+' [data-lc-drive="C"]').textContent();
+  // Rule 300: the drive's permission check shows its live count on the card.
+  assert.match(await f.page.locator(tl+' [data-lc-drive="C"] [data-lc-perm="running"]').textContent(),/^Checking: 1,234,567 of about 3,000,000 folders checked, 2,300 a second/);
   assert(d.includes('Full check')&&d.includes('40,000 of 100,000')&&d.includes('change journal was reset')&&d.includes('50.0 MB/s')&&d.includes('about 10 min'),d);
   assert(c.includes('Change journal')&&c.includes('Done'),c);
   assert.equal(await f.page.locator(tl+' [data-lc-fix]').count(),0,'no fix while it runs');

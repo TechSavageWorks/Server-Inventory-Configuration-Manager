@@ -82,6 +82,7 @@ func vsCheckTreeCollect(ctx context.Context, p vsPair, source, rel string, count
 		return nil
 	}
 	*count++
+	vsMeterOf(ctx).Tick(dir)
 	if !dir {
 		return nil
 	}
@@ -189,7 +190,7 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, p vsPair, source stri
 		for _, pr := range problems {
 			n := 0
 			var again []vsTreeProblem
-			_ = vsCheckTreeCollect(ctx, p, source, pr.Rel, &n, func(q vsTreeProblem) bool { again = append(again, q); return len(again) <= cfMaxFindings })
+			_ = vsCheckTreeCollect(vsWithoutMeter(ctx), p, source, pr.Rel, &n, func(q vsTreeProblem) bool { again = append(again, q); return len(again) <= cfMaxFindings })
 			left = append(left, again...)
 		}
 		problems = left
@@ -217,7 +218,7 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, p vsPair, source stri
 		out = append(out, f)
 	}
 	if settled > 0 {
-		o.a.vmwareLog("%s: %d items changed on the old server after its last copy started (logs and other files still being written there), so they were not compared.", L, settled)
+		o.a.vsLog("%s: %d items changed on the old server after its last copy started (logs and other files still being written there), so they were not compared.", L, settled)
 	}
 	if len(out) == 0 && !tooMany {
 		return nil, nil
@@ -348,7 +349,7 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 	}
 	switch req.Action {
 	case cfActRetry:
-		a.vmwareLog("Live cutover of %s: %s chose Retry this part (%s).", vmNonEmpty(view.Agent, req.Job), who, lcPartTitle(pause.Part))
+		a.jobLog(req.Job, "Live cutover of %s: %s chose Retry this part (%s).", vmNonEmpty(view.Agent, req.Job), who, lcPartTitle(pause.Part))
 		if m := carryOn(); m != nil {
 			return nil, m
 		}
@@ -357,15 +358,15 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 		if err != nil {
 			return nil, &userMsg{Say: err.Error()}
 		}
-		a.vmwareLog("Live cutover: %s", cfOverrideText(o))
+		a.vsLog("Live cutover: %s", cfOverrideText(o))
 		for _, acc := range o.Accepted {
-			a.vmwareLog("Live cutover: accepted: %s", acc.Title)
+			a.vsLog("Live cutover: accepted: %s", acc.Title)
 		}
 		if m := carryOn(); m != nil {
 			return nil, m
 		}
 	case cfActStopService:
-		a.vmwareLog("Live cutover: %s chose Stop %s and retry.", who, req.Service)
+		a.vsLog("Live cutover: %s chose Stop %s and retry.", who, req.Service)
 		actx, acancel := context.WithTimeout(context.Background(), time.Minute)
 		err := client.Action(actx, req.Job, replStopServiceAction(req.Service))
 		acancel()
@@ -396,7 +397,7 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 		if a.livecut.ShutdownAccepted() || a.livecut.ShutdownTried() {
 			return nil, &userMsg{Say: "The old server was already asked to shut down.", Do: "Use Roll back the move, which starts the old server again."}
 		}
-		a.vmwareLog("Live cutover: %s chose Roll back.", who)
+		a.vsLog("Live cutover: %s chose Roll back.", who)
 		actx, acancel := context.WithTimeout(context.Background(), time.Minute)
 		err := client.Action(actx, req.Job, "rollback")
 		acancel()

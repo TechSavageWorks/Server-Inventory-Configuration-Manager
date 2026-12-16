@@ -190,15 +190,17 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 				if scope != nil {
 					rels, scoped = scope(p.Letter)
 				}
-				o.a.vmwareLog("Checking ownership, access and auditing on %s:.", p.Letter)
-				findings, err := o.lcPermFindings(ctx, p, source, rels, !scoped, &n)
+				o.a.vsLog("Checking ownership, access and auditing on %s:.", p.Letter)
+				meter := o.permMeter(p, !scoped, sel)
+				findings, err := o.lcPermFindings(vsWithMeter(ctx, meter), p, source, rels, !scoped, &n)
 				if err != nil {
 					sel.say("permissions", L, "failed", err.Error())
 					return err
 				}
-				what := fmt.Sprintf("%d items checked, the whole drive", n)
+				o.a.vsLog("%s.", vsMeterLine(L, meter.Summary(time.Now())))
+				what := meter.Summary(time.Now()) + ", the whole drive"
 				if scoped {
-					what = fmt.Sprintf("%d items checked, those the final copy changed (%d paths)", n, len(rels))
+					what = fmt.Sprintf("%s, those the final copy changed (%d paths)", meter.Summary(time.Now()), len(rels))
 				}
 				if err := sel.settle("permissions", L, "permissions:"+L, what, findings); err != nil {
 					return err
@@ -207,42 +209,44 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 			}
 			if scope != nil {
 				if rels, ok := scope(p.Letter); ok {
-					o.a.vmwareLog("Checking ownership, access and auditing of the %d changed paths on %s:.", len(rels), p.Letter)
+					o.a.vsLog("Checking ownership, access and auditing of the %d changed paths on %s:.", len(rels), p.Letter)
+					meter := o.permMeter(p, false, sel)
 					for _, rel := range rels {
-						if err := vsCheckTreeSince(ctx, p, source, rel, &n, vsPassStart(p), &changed); err != nil {
+						if err := vsCheckTreeSince(vsWithMeter(ctx, meter), p, source, rel, &n, vsPassStart(p), &changed); err != nil {
 							sel.say("permissions", L, "failed", err.Error())
 							return err
 						}
 					}
-					o.a.vmwareLog("Verified permissions on %d changed items on %s:.", n, p.Letter)
-					sel.say("permissions", L, "passed", fmt.Sprintf("%d items checked, those the final copy changed (%d paths)", n, len(rels)))
+					o.a.vsLog("Verified permissions on %d changed items on %s: (%s).", n, p.Letter, meter.Summary(time.Now()))
+					sel.say("permissions", L, "passed", fmt.Sprintf("%s, those the final copy changed (%d paths)", meter.Summary(time.Now()), len(rels)))
 					continue
 				}
 			}
-			o.a.vmwareLog("Checking ownership, access and auditing on %s:.", p.Letter)
-			if err := vsCheckTreeSince(ctx, p, source, "", &n, vsPassStart(p), &changed); err != nil {
+			o.a.vsLog("Checking ownership, access and auditing on %s:.", p.Letter)
+			meter := o.permMeter(p, true, sel)
+			if err := vsCheckTreeSince(vsWithMeter(ctx, meter), p, source, "", &n, vsPassStart(p), &changed); err != nil {
 				sel.say("permissions", L, "failed", err.Error())
 				return err
 			}
-			o.a.vmwareLog("Verified permissions on %d items on %s:.", n, p.Letter)
+			o.a.vsLog("Verified permissions on %d items on %s: (%s).", n, p.Letter, meter.Summary(time.Now()))
 			if changed > 0 {
-				o.a.vmwareLog("%s: %d items changed on the old server after its last copy started (logs and other files still being written there), so they were not compared.", p.Letter, changed)
+				o.a.vsLog("%s: %d items changed on the old server after its last copy started (logs and other files still being written there), so they were not compared.", p.Letter, changed)
 			}
-			sel.say("permissions", L, "passed", fmt.Sprintf("%d items checked, the whole drive", n))
+			sel.say("permissions", L, "passed", meter.Summary(time.Now())+", the whole drive")
 		}
 		if live := o.a.vsPlanCopy(); !vsSameTargets(plan, live) || (final && vsReadyForPrepare(live) != "") {
 			return errors.New("drive mappings changed during verification")
 		}
 		if sel.sharesOn() && sel != nil && sel.pause {
 			// The shares were checked above with their findings.
-			o.a.vmwareLog("Verified %d persistent shares and their permissions before switching.", total)
+			o.a.vsLog("Verified %d persistent shares and their permissions before switching.", total)
 		} else if sel.sharesOn() {
 			if _, err := vsVerifyShares(plan); err != nil {
 				sel.say("shares", "", "failed", err.Error())
 				return err
 			}
 			sel.say("shares", "", "passed", fmt.Sprintf("%d shares and their permissions match", total))
-			o.a.vmwareLog("Verified %d persistent shares and their permissions before switching.", total)
+			o.a.vsLog("Verified %d persistent shares and their permissions before switching.", total)
 		}
 		return nil
 	})
@@ -259,4 +263,23 @@ func vsPassStart(p vsPair) time.Time {
 	}
 	// No record of the start: a final pass takes well under this.
 	return p.FinalAt.Add(-3 * time.Hour)
+}
+
+// permMeter counts one drive's permission check for the screen (rule 300):
+// the check's card and the step say the count, rate, time so far and, for a
+// whole drive whose last copy counted its items, the time left.
+func (o *lcWindowsOps) permMeter(p vsPair, whole bool, sel *lcCheckSel) *vsCheckMeter {
+	L := strings.ToUpper(p.Letter)
+	m := &vsCheckMeter{Letter: L, Log: func(line string) { o.a.vsLog("%s", line) }}
+	m.Report = func(detail string) {
+		sel.say("permissions", L, "running", detail)
+		if o.progress != nil {
+			o.progress(vsMeterLine(L, detail))
+		}
+	}
+	if whole {
+		m.TotalFolders, m.TotalItems = vsMeterTotals(p)
+	}
+	m.Start()
+	return m
 }

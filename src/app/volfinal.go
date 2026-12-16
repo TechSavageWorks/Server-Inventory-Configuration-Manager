@@ -583,6 +583,10 @@ type lcDrive struct {
 	Kept     bool      `json:"kept,omitempty"`
 	CopiedAt time.Time `json:"copiedAt,omitempty"`
 	Again    string    `json:"again,omitempty"`
+	// Permissions is the drive's permission check after the final copy
+	// (rule 300): its state and the live count while it runs.
+	Permissions      string `json:"permissions,omitempty"`
+	PermissionsState string `json:"permissionsState,omitempty"`
 }
 
 // lcDriveOf reads one drive's final copy from its pair; since is when the

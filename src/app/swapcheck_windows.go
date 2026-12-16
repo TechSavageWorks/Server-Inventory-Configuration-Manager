@@ -86,7 +86,7 @@ func (a *application) sfCheckNow(ctx context.Context, drivers bool) (*sfCheck, e
 		return a.sfCheckLoad(), errors.New("preparing a start from a copy is running now")
 	}
 	if drivers {
-		if _, err := a.virtioWinISO(ctx, func(line string) { a.vmwareLog("Windows swap check: %s", line) }); err != nil {
+		if _, err := a.virtioWinISO(ctx, func(line string) { a.vsLog("Windows swap check: %s", line) }); err != nil {
 			return a.sfCheckLoad(), errors.New("the VirtIO drivers could not be downloaded: " + err.Error() + ". Attach the platform's guest tools disc to this computer instead and check again")
 		}
 	}
@@ -99,7 +99,7 @@ func (a *application) sfCheckNow(ctx context.Context, drivers bool) (*sfCheck, e
 	c := sfCheckFrom(facts, err, plan.Job, stage, a.sfVirtIOReady(), time.Now())
 	a.sfCheckSave(c)
 	if why := sfCheckProblem(&c, plan.Job, time.Now()); why != "" {
-		a.vmwareLog("Windows swap check: %s", why)
+		a.vsLog("Windows swap check: %s", why)
 	}
 	return &c, nil
 }
