@@ -113,3 +113,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.5.44 release preparation (2026-12-09). An agent that refuses the key is paired again by itself with the drive copies' domain account, and Pair again and Update agent use it without asking on a local sign-in (rule 209). The published upgrade starts from v3.5.8.
 
 3.5.45 release preparation (2026-12-09). An agent keeps earlier consoles' keys so two consoles never pair it back and forth, Pair again never restarts it, and its password reaches the drive copies (#761); Codex follow-ups to 3.5.44 (#759). The published upgrade starts from v3.5.8.
+
+3.6.9 release preparation (2026-12-16). Discovery's VM list keeps the selection's actions in its Tasks column and opens Prepare, Networks and SQL and DC checks of the selection in their own window (#1074, rule 207). Release/next was fast-forwarded to main after 3.6.8 first.
