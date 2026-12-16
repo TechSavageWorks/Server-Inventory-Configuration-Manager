@@ -260,9 +260,9 @@ function Get-GuestDriverNotes([object]$G) {
     if ($virtio.Count -gt 0) {
         $where = 'from the virtio-win drivers the application downloads (signed by Microsoft)'
         if (@($G.discs).Count -gt 0) { $where = 'from the guest tools disc in ' + (@($G.discs) -join ', ') }
-        $notes += ('This is ' + $G.platformName + '. ' + $virtio.Count + ' of its devices have no driver here (' + $kinds + '). Prepare adds signed drivers for them to the copy, ' + $where + '. This computer is left as it is.')
+        $notes += ('This computer runs on ' + $G.platformName + '. ' + $virtio.Count + ' of its devices have no driver in its Windows (' + $kinds + '). Prepare adds signed drivers for them to the copy, ' + $where + '. This computer is left as it is.')
     } elseif ($G.kvm) {
-        $notes += ('This is ' + $G.platformName + '. Its devices all have drivers here, and the copy gets them.')
+        $notes += ('This computer runs on ' + $G.platformName + '. All its devices have drivers in its Windows, and the copy gets them.')
     }
     $other = @(@($G.missing) | Where-Object { -not $_.virtio })
     if ($other.Count -gt 0) { $notes += ('Windows has no driver for ' + (@($other | ForEach-Object { $_.name }) -join ', ') + ' on this computer, and the application has none for it either. If the moved server needs it, install its driver on this computer before Prepare.') }

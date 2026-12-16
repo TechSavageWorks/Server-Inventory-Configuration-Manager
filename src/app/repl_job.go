@@ -838,7 +838,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 				}
 				job.status.CutoverAttempt, job.status.Phase, job.status.NextRun = 0, "", time.Time{}
 				job.status.LastError = ""
-				job.status.Message = "Cut over: this computer is the moved server. Replication of the old server has ended."
+				job.status.Message = "Cut over: the new server now runs as the moved server. Replication of the old server has ended."
 				job.recovery = nil
 			}
 			// A raw system image includes jobs.json from inside the final
@@ -1123,7 +1123,7 @@ func validateReplSpec(spec *replJobSpec, existing *replJobSpec) error {
 		spec.RPOMinutes = replDefaultRPO
 	}
 	if spec.RPOMinutes < 1 || spec.RPOMinutes > 7*24*60 {
-		return errors.New("the RPO alert must be from 1 minute to 7 days")
+		return errors.New("the recovery point alert must be from 1 minute to 7 days")
 	}
 	if err := spec.Space.validate(); err != nil {
 		return err
@@ -1556,7 +1556,7 @@ func replDescribeSpec(spec replJobSpec) string {
 	if spec.IntervalMinutes > 0 {
 		every = fmt.Sprintf("every %d minutes", spec.IntervalMinutes)
 	}
-	return fmt.Sprintf("%s on %s, %s, RPO alert after %d minutes, bandwidth %s, compression %s", strings.Join(parts, ", "), spec.Receiver.Address, every, spec.RPOMinutes, spec.Throttle.Describe(), replCompressText(spec))
+	return fmt.Sprintf("%s on %s, %s, recovery point alert after %d minutes, bandwidth %s, compression %s", strings.Join(parts, ", "), spec.Receiver.Address, every, spec.RPOMinutes, spec.Throttle.Describe(), replCompressText(spec))
 }
 
 func replDiskStatuses(spec replJobSpec, previous []replDiskStatus) []replDiskStatus {
@@ -1801,11 +1801,11 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		job.status.State, job.status.CutoverAt, job.status.NextRun = replStateCutDone, a.now().UTC(), time.Time{}
 		job.liveAttempt = ""
 		job.recovery = a.newServiceRecovery() // no services stopped by the agent in a manual finish
-		job.status.Message = "Cutover finished by hand: replication stopped at the recovery point of " + job.status.RecoveryPoint.UTC().Format("2006-01-02 15:04:05") + " UTC. Changes made here after it are not on the copy."
+		job.status.Message = "Cutover finished by hand: replication stopped at the recovery point of " + job.status.RecoveryPoint.UTC().Format("2006-01-02 15:04:05") + " UTC. Changes made on the source server after it are not on the copy."
 		for _, kind := range []string{"rpo", "cutover", "failing"} {
 			a.clearAlertsLocked(job, kind)
 		}
-		a.logLocked(job, "The operator marked the cutover as finished by hand; replication stopped. Nothing on this server was changed.")
+		a.logLocked(job, "The operator marked the cutover as finished by hand; replication stopped. Nothing on the source server was changed.")
 		a.releaseTrackingLocked(job)
 	case "shutdown":
 		if a.moved[id] {
@@ -1827,7 +1827,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			job.status.Message, job.liveAttempt = previous, previousAttempt
 			return err
 		}
-		a.logLocked(job, "The console asked to shut this server down after its cutover.")
+		a.logLocked(job, "The console asked to shut the source server down after its cutover.")
 		a.queueShutdownLocked(job)
 		return nil
 	case "stop-service":
@@ -1854,8 +1854,8 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			return err
 		}
 		job.status.LeavingMoved = true
-		job.status.Message = "Switching back: this computer restarts into its own Windows. The moved server's copy is kept."
-		a.logLocked(job, "Rolling the move back: this computer restarts into its own Windows.")
+		job.status.Message = "Switching back: the new server restarts into its own Windows. The moved server's copy is kept."
+		a.logLocked(job, "Rolling the move back: the new server restarts into its own Windows.")
 	case "recover-final-pass":
 		if !done || attempt == "" || job.liveAttempt != attempt || finished.IsZero() ||
 			!job.status.CutoverAt.Equal(finished) || job.spec.ShutdownAfterCutover || job.recovery == nil {
@@ -2915,7 +2915,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		} else if job.cancelCutover {
 			job.cancelCutover = false
 			job.status.State = replStateIdle
-			job.status.Message = "The cutover was cancelled and rolled back; this server keeps running and replication carries on. Cut over again when ready."
+			job.status.Message = "The cutover was cancelled and rolled back; the source server keeps running and replication carries on. Cut over again when ready."
 			job.status.NextRun = a.now().Add(time.Minute).UTC()
 			a.logLocked(job, "The cutover was cancelled and rolled back.")
 		} else {
@@ -3056,7 +3056,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	} else if byTarget {
 		job.status.Message += "Leave this server running until the target has finished the final copy; the cutover on the target shuts it down."
 	} else {
-		job.status.Message += "Shut down or isolate this source before starting the destination."
+		job.status.Message += "Shut down or isolate the source server before starting its copy."
 	}
 	// Never hand off a source if a restart would still read "cutting over"
 	// from disk and restart its services. Return to the recovery path first.
@@ -3096,7 +3096,7 @@ func replCutoverDoneMessage(byTarget, live bool, point time.Time) string {
 }
 
 func replShutdownNotice(returning bool) string {
-	next := "Confirm this source is off before starting the destination."
+	next := "Confirm the source server is off before starting its copy."
 	if returning {
 		next = "Confirm the replacement is off, then review the final comparison before starting the original."
 	}
@@ -3126,8 +3126,8 @@ func (a *replAgent) queueShutdownLocked(job *replJob) {
 				return
 			}
 			job.shutdownRequested = false
-			job.status.Message = "Shutdown failed after the final copy. Keep the other server offline until you confirm this server is off."
-			a.logLocked(job, "This server could not be shut down: %s", err)
+			job.status.Message = "Shutdown failed after the final copy. Keep the copy offline until you confirm the source server is off."
+			a.logLocked(job, "The source server could not be shut down: %s", err)
 			if err := a.saveLocked(); err != nil {
 				a.logLocked(job, "Could not save the shutdown failure: %s", err)
 			}

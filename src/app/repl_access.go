@@ -80,6 +80,7 @@ type clientAccess struct {
 	Host            string        `json:"host"`
 	Network         string        `json:"network"`
 	Hardware        string        `json:"hardware"`
+	Resources       []string      `json:"resources,omitempty"`
 	Source          string        `json:"source"`
 	JobRevision     string        `json:"jobRevision"`
 	OriginalDisk    string        `json:"originalDisk,omitempty"`
@@ -98,6 +99,21 @@ func (p accessPair) pin() string {
 	p.Original.Power, p.Replacement.Power = "", ""
 	p.Original.Rules, p.Replacement.Rules = nil, nil
 	return nativeHash(p)
+}
+
+// The complete pin detects drift of this pair. Individual reservations
+// also catch a renamed VM or a single reused device in a different pair.
+// Only digests enter the journal. Older plans retain their existing pin.
+func (p accessPair) resources() []string {
+	var ids []string
+	for _, n := range []accessNode{p.Original, p.Replacement} {
+		ids = append(ids,
+			nativeHash([]string{"vm", strings.ToUpper(n.VM)}),
+			nativeHash([]string{"adapter", strings.ToUpper(n.Adapter)}),
+			nativeHash([]string{"vhdx", strings.ToUpper(n.Disk)}),
+			nativeHash([]string{"mac", strings.ToUpper(p.Host), strings.ToUpper(n.Switch), accessMAC(n.MAC)}))
+	}
+	return ids
 }
 
 func (n accessNode) valid() bool {
@@ -176,7 +192,8 @@ func (c *accessChoice) normalize(links ...string) error {
 }
 
 func (a *clientAccess) matches(p accessPair) bool {
-	return a != nil && p.valid(a.Choice) && p.pin() == a.Hardware
+	return a != nil && p.valid(a.Choice) && p.pin() == a.Hardware &&
+		(len(a.Resources) == 0 || nativeHash(a.Resources) == nativeHash(p.resources()))
 }
 
 func (a *clientAccess) request() accessRequest {

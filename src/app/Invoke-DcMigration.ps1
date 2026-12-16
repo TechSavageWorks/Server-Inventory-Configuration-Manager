@@ -267,7 +267,7 @@ try {
                         $ErrorActionPreference = 'Stop'
                         $cs = Get-WmiObject -Class Win32_ComputerSystem
                         if ($cs.PartOfDomain -and [string]$cs.Domain -eq $Domain) { return }
-                        if ($cs.PartOfDomain) { throw ('This server is joined to ' + [string]$cs.Domain + '.') }
+                        if ($cs.PartOfDomain) { throw ('The new server is already joined to another domain, ' + [string]$cs.Domain + '. Remove it from that domain first.') }
                         $secure = New-Object System.Security.SecureString
                         foreach ($c in $Password.ToCharArray()) { $secure.AppendChar($c) }
                         Add-Computer -DomainName $Domain -Credential (New-Object System.Management.Automation.PSCredential($User, $secure)) -ErrorAction Stop
@@ -391,7 +391,7 @@ try {
                 'repoint' {
                     $from = [string]$request.oldAddress
                     $to = [string]$request.newAddress
-                    if (-not $from -or -not $to) { throw 'Both DCs addresses are needed to repoint.' }
+                    if (-not $from -or -not $to) { throw 'The old and new DC addresses are both needed to point DNS and DHCP at the new DC.' }
                     foreach ($server in @($request.dhcpServers)) {
                         $server = [string]$server
                         try {
@@ -437,7 +437,7 @@ try {
                                     $new = @(); $seen = @{}
                                     foreach ($v in $list) { if ($v -eq $From) { $v = $To }; if ($v -and -not $seen[$v]) { $seen[$v] = $true; $new += $v } }
                                     $r = $a.SetDNSServerSearchOrder($new)
-                                    if ([int]$r.ReturnValue -ne 0) { throw ('SetDNSServerSearchOrder returned ' + [int]$r.ReturnValue) }
+                                    if ([int]$r.ReturnValue -ne 0) { throw ('Windows refused the new DNS server list (error ' + [int]$r.ReturnValue + ').') }
                                     [void]$out.Add(@{ key = [string]$a.InterfaceIndex; before = $list; after = $new })
                                 }
                                 return (ConvertTo-Json -InputObject @($out) -Depth 4 -Compress)
@@ -591,7 +591,7 @@ try {
                         default { throw ('Roll back does not undo ' + [string]$c.kind + ' changes.') }
                     }
                     [void]$restored.Add($i)
-                    Write-Log ('Put back ' + [string]$c.kind + ' on ' + [string]$c.server + '.')
+                    Write-Log ('Put back ' + $(switch ([string]$c.kind) { 'dhcp-server' { 'the DNS servers that DHCP hands out' } 'dhcp-scope' { 'the DNS servers of DHCP scope ' + [string]$c.key } 'dns-client' { 'the DNS server list of an adapter' } 'time' { 'the time source' } default { [string]$c.kind } }) + ' on ' + [string]$c.server + '.')
                 }
                 catch { [void]$notes.Add('Not put back on ' + [string]$c.server + ': ' + $_.Exception.Message) }
             }

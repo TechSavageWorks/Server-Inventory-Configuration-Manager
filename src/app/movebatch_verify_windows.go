@@ -73,7 +73,7 @@ func (a *application) startPlanVerify(runner *mbRunner, id, vmID string) error {
 			planVerifyStops.Unlock()
 			cancel()
 		}()
-		where := "this computer"
+		where := vmNonEmpty(a.computerName, "this computer")
 		if job.Remote {
 			where = node
 			closeIPC, err := replConnectIPCShared(node, user, password)

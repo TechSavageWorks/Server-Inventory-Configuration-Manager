@@ -485,7 +485,7 @@ func (a *application) resumeVMReceiver() {
 						}
 					}
 					go a.syncLocalServiceLinksAndCreds(client, info.VolSyncPlan)
-					a.vmwareLog("The receiver service keeps running because target replication or cutover state is active on this computer; this window manages it through the service.")
+					a.vmwareLog("The receiver service keeps running because this computer is receiving a replication or has a cutover under way; this window shows and controls it through the service.")
 					return
 				}
 			}

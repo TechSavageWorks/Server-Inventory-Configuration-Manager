@@ -328,7 +328,7 @@ func TestSwapRefusesAStageWithoutWindows(t *testing.T) {
 func TestFilesFitOnceTheVirtualDiskCopyCanGo(t *testing.T) {
 	used := int64(396) * vsGiB
 	f := vsSystemFacts{Used: used, Free: 46 * vsGiB, Reclaim: 414 * vsGiB, WinRE: true}
-	if m, why := vsChooseSystemMethod(f); m != "vhdx" || !strings.Contains(why, "Choose its files") {
+	if m, why := vsChooseSystemMethod(f); m != "vhdx" || !strings.Contains(why, `Choose "Its files"`) {
 		t.Fatalf("auto must keep the copy and say files fit: %q %q", m, why)
 	}
 	plan := &vsPlan{}

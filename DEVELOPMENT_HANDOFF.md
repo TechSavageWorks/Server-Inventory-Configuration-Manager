@@ -21,6 +21,14 @@ Branch `codex/phase7-application-recovery` starts from `release/next` at `203364
 
 Linux Go 1.20.14 tests, the two Chromium isolation fixtures and baseline verification passed during development. Windows amd64 cross-compilation succeeded. These are synthetic and build checks. The planned and interrupted in-memory round trips each preserved five ordered receipts, one restart and a fresh forward point. See the PR for current CI. Next run [the isolated lab exercise](docs/MIGRATION_PLAN.md#application-check-lab-setup) in both directions, including failure trials. Live Windows service identity, share and database access, console closure, one restart, network change counts and independent client denial remain unverified. No signing or publication.
 
+## Phase 7 configuration trials · [PR #1068](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1068)
+
+Branch `feat/phase7-configuration-trials` started at `release/next` commit `85b70afa` for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) step 4. See the [configuration trials](docs/VALIDATION.md#phase-7-configuration-trials) and [recovery runbook](docs/MIGRATION_PLAN.md#phase-7-recovery-runbook).
+
+New isolation plans reserve each VM, disk, adapter and server address before contacting the provider. A conflicting plan cannot cut over or admit clients. Blocking both adapters remains available. Older plans retain their original hardware checks. A guided return checks each partition identity against its reviewed receiver hardware and rechecks the saved destinations before restart.
+
+The cloud trials used two simulated pairs, two equal-size memory disks and synthetic Hyper-V commands in separate exercises. Keep multi-disk startup and isolation independent. Automatic isolation requires a single disk and adapter per VM and both guests on the local host. Run the outstanding steps 1–4 in the isolated lab with separate approvals, independent receipts and synthetic data before relying on any live result.
+
 ## Automatic Windows startup checks and network restoration · [PR #1041](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1041)
 
 Phase 7 of [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) continues the isolated Windows disk route in #1035. In [Client isolation](docs/USER_GUIDE.md#control-client-access-during-a-hyper-v-migration), new plans offer automatic restart confirmation and restoration of missing fixed network settings. Previously saved plans retain manual setup. Use a matching Windows console, agent and paired receiver, two single-disk guests on one Hyper-V switch and Data Exchange on both.
@@ -45,6 +53,10 @@ Phase 7 starts with the full Windows system disk route for [#847](https://github
 Two private Server 2025 exercises returned all four and all six acknowledged orders respectively. The second included an order during an actual receiver link outage and one during the resumed copy. Both accepted another write after the return and verified fresh forward protection. The first run exposed early reads and inherited job retries. Keep application access blocked independently through ownership checks. Network setup and traffic control remain operator steps.
 
 The interrupted run used [d59f3d9d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d59f3d9d82f9a42eed946ca428002d82396b16bc). [6f89c824](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6f89c8241a13ccd3240760618ff416d8f7796822) removes transport parameters from the error report and preserves the cause. The follow-up exercises in #1035 and #1041 covered client isolation and startup checks. Unattended recovery still needs a separate opt-in exercise. No driver, production or release change belongs to this result.
+
+## Agent rules moved out of AGENTS.md · 2026-12-15
+
+`AGENTS.md` was about 816 KB, too long for Claude or Codex to load whole. It is now a 10 KB summary of the rules every change needs. All 288 numbered rules moved word for word into `docs/agents/rules/` (ten per file, anchors `#rule-N`, the second use of a duplicated number is `#rule-N-2`), with an index in `docs/agents/README.md`. Unnumbered notes went to `docs/agents/working-notes.md`, and the 3.4.7–3.5.45 release preparation paragraphs went to `docs/agents/release-preparation-history.md`. Rule numbers did not change. Add new rules to `docs/agents/rules/` and the index (289 is next), not to `AGENTS.md`. `docs/agents` is left out of the Windows CI fingerprint because no Windows test reads it.
 
 ## Guided email setup · [3.6.0 Stable](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.0) · [#998](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/998)
 

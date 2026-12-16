@@ -704,7 +704,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	case filesOnly && !seeded:
 		row.State, row.Reason = asSeeding, "Waiting for the first file copy of the drives to finish."
 	case filesOnly && row.LagSeconds > int64(limit)*60:
-		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The oldest copied drive is older than the %d-minute RPO. Sync now to bring it up to date.", limit), true
+		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The oldest copied drive is older than the %d-minute recovery point limit. Sync now to bring it up to date.", limit), true
 	case filesOnly:
 		row.State, row.Reason = asInSync, "Every mapped drive finished a clean file pass."
 	case !seeded:
@@ -716,10 +716,10 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		row.State, row.Reason = asSyncing, "A round is copying changes since the last complete copy."
 		if row.LagSeconds > int64(limit)*60 {
 			row.Overdue = true
-			row.Reason += fmt.Sprintf(" The recovery point is older than the %d-minute RPO; this round brings it up to date.", limit)
+			row.Reason += fmt.Sprintf(" The recovery point is older than the %d-minute recovery point limit; this round brings it up to date.", limit)
 		}
 	case row.LagSeconds > int64(limit)*60:
-		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The newest copy is older than the %d-minute RPO. Rounds may be too slow for the changes: raise the bandwidth limit or Sync now.", limit), true
+		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The newest copy is older than the %d-minute recovery point limit. Rounds may be too slow for the changes: raise the bandwidth limit or Sync now.", limit), true
 	default:
 		row.State, row.Reason = asInSync, "The last complete copy is within the configured age limit."
 	}

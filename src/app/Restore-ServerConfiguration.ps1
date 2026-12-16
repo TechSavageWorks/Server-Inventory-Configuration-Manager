@@ -1217,7 +1217,7 @@ function Restore-DhcpServerLevel {
         $section = @(Get-XmlChildren $IPv4 $name)
         if ($section.Count -and $section[0].SelectNodes(('.//*[local-name()="{0}"]' -f $sections[$name])).Count) { $notApplied += $name }
     }
-    if ($notApplied.Count) { Write-Log 'WARN' ('Not restored on this Windows version, review and re-create them: server-level DHCP ' + ($notApplied -join ', ') + '.') }
+    if ($notApplied.Count) { Write-Log 'WARN' ('These server-level DHCP settings are not restored on this Windows version; re-create them in the DHCP console: ' + (@($notApplied | ForEach-Object { @{ Policies = 'policies'; Filters = 'filters'; FailoverRelationships = 'failover relationships'; SuperScopes = 'superscopes'; MulticastScopes = 'multicast scopes' }[$_] }) -join ', ') + '.') }
 }
 
 function Restore-Dhcp {
