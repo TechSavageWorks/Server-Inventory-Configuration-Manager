@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -18,13 +19,16 @@ import (
 // Never use a host volume, service, real pairing or network interface here.
 type tripDisk struct {
 	vmMemoryDevice
-	media     *vmReceiverIdentity
-	records   string
-	interrupt bool
-	extra     *tripDataDisk
+	receiverMu sync.Mutex // coordinate receipt sampling with receiver writes
+	media      *vmReceiverIdentity
+	records    string
+	interrupt  bool
+	extra      *tripDataDisk
 }
 
 func (d *tripDisk) WriteAt(p []byte, off int64) (int, error) {
+	d.receiverMu.Lock()
+	defer d.receiverMu.Unlock()
 	if d.interrupt && d.writes > 0 {
 		return 0, errors.New("test disk offline after first write")
 	}
@@ -152,17 +156,25 @@ func (d *tripDisk) commit(t *testing.T, inv rvInventory, ledger *[]recoveryWrite
 	}
 	w := returnWrite(id)
 	inv.Writes = append(inv.Writes, w)
-	raw, err := json.Marshal(inv)
-	returnOK(t, err)
-	page := d.workload()
-	copy(page, make([]byte, len(page)))
-	copy(page, raw)
+	d.saveInventory(t, inv)
 	// Change a separate chunk too, including on the final frozen pass.
 	d.data[16<<20] = byte(len(inv.Writes))
 	*ledger = append(*ledger, w)
 	if returnJSON(d.read(t).Writes) != returnJSON(*ledger) {
 		t.Fatal("read-back failed for " + id)
 	}
+}
+
+func (d *tripDisk) saveInventory(t *testing.T, inv rvInventory) {
+	t.Helper()
+	raw, err := json.Marshal(inv)
+	returnOK(t, err)
+	page := d.workload()
+	if len(raw) > len(page) {
+		t.Fatal("test inventory overflow")
+	}
+	copy(page, make([]byte, len(page)))
+	copy(page, raw)
 }
 
 func TestGuidedReturnFullServerRoundTrip(t *testing.T) {
@@ -174,10 +186,10 @@ func TestGuidedReturnFullServerRoundTrip(t *testing.T) {
 func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTrial) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	runServerConfiguration(t, ctx, interrupted, trial, false)
+	runServerConfiguration(t, ctx, interrupted, trial, false, nil)
 }
 
-func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool, trial *returnFailureTrial, multiple bool) {
+func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool, trial *returnFailureTrial, multiple bool, load *tripLoad) {
 	clock := &replTestClock{now: time.Now().UTC().Truncate(time.Second)}
 	advance := func() {
 		if trial != nil {
@@ -393,9 +405,15 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	round(saved.Spec.ID)
 	advance()
 	a.commit(t, a.read(t), &ledger, "order-002")
+	if load != nil {
+		load.exercise(t, ctx, "move", platform, b, &ledger, client, saved.Spec.ID, advance, round)
+	}
 	common := a.read(t)
 	first := cut(saved.Spec.ID, nil)
 	stopB()
+	if load != nil {
+		load.checkCopy(t, b)
+	}
 	if !a.sameImages(b) {
 		t.Fatal("forward copy missed a write")
 	}
@@ -423,6 +441,9 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	returnOK(t, err)
 	take := rvTakeover{Owner: "test owner", Report: "takeover", Rollback: "offline-copy", OriginalID: a.id, ReplacementID: b.id}
 	returnOK(t, r.rvTake(take, rvConfirmation{Confirm: r.Server, Sole: true, Protected: true, Evidence: returnJSON(common)}, clock.Now()))
+	if load != nil {
+		load.arrive(t, b, &ledger)
+	}
 	inv := b.read(t)
 	doc.Name, doc.Content, doc.Access = "orders/accepted", nativeHash("accepted"), nativeHash("clerk")
 	share.Access = doc.Access
@@ -568,6 +589,9 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	} else {
 		trial.checkResumed(t, r, a, b, ledger)
 	}
+	if load != nil {
+		load.exercise(t, ctx, "return", platform, a, &ledger, client, r.ReverseJob, advance, round)
+	}
 	returnRefuse(t, client.Action(ctx, r.ReverseJob, "cutover"))
 	freeze := rvConfirmation{Revision: r.Return.Version, Confirm: r.Server, Sole: true, Services: true, Reference: "drained"}
 	returnOK(t, store.rvRecordDecision(&r, "freeze", freeze, clock.Now()))
@@ -580,6 +604,9 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	}
 	last := cut(r.ReverseJob, &approval)
 	stopA()
+	if load != nil {
+		load.checkCopy(t, a)
+	}
 	if !a.sameImages(b) || bytes.Equal(fallback, a.data) {
 		t.Fatal("final return missed a write")
 	}
@@ -629,7 +656,11 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	}
 	check.Read = restored.Writes[len(restored.Writes)-1].ID
 	check.Expected, check.Write = "order-004", "order-005"
-	if trial == nil {
+	if load != nil {
+		check.Expected = ledger[len(ledger)-1].ID
+		check.Write = load.arrive(t, a, &ledger)
+		check.ReadBack = a.read(t).Writes[len(ledger)-1].ID
+	} else if trial == nil {
 		a.commit(t, restored, &ledger, check.Write)
 		check.ReadBack = a.read(t).Writes[len(ledger)-1].ID
 	} else {
