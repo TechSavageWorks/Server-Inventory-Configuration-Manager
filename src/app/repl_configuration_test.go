@@ -117,3 +117,46 @@ func TestRecoveryConfigurationExistingPlans(t *testing.T) {
 		t.Fatal("manual plan changed")
 	}
 }
+
+func TestRecoveryConfigurationCompetingJobs(t *testing.T) {
+	ctx := context.Background()
+	x, r := configurationPair(false)
+	s := &rvStore{path: filepath.Join(t.TempDir(), "reverse.json")}
+	returnOK(t, s.accessChange(ctx, x.apply, &r, x.actual, accessOriginal, "first"))
+	alias := replJobSpec{ID: "another", Disks: []replDiskMap{{TargetDevice: nativeHash("unrelated disk")}}}
+	for _, action := range []string{"cutover", "bulk-cutover", "schedule"} {
+		t.Run(action, func(t *testing.T) {
+			returnOK(t, s.accessCutover("independent", alias, action))
+			returnRefuse(t, s.accessCutover(r.Agent, alias, action))
+		})
+	}
+	t.Run("reused-operation", func(t *testing.T) {
+		y, other := configurationPair(true)
+		other.ID = r.ID
+		returnRefuse(t, s.accessChange(ctx, y.apply, &other, y.actual, accessOriginal, "stale"))
+		saved, ok := s.Get(r.ID)
+		if y.writes != 0 || !ok || saved.Agent != r.Agent {
+			t.Fatal("active operation overwritten")
+		}
+	})
+}
+
+func TestRecoveryConfigurationConcurrentReservation(t *testing.T) {
+	s := &rvStore{path: filepath.Join(t.TempDir(), "reverse.json")}
+	one, a := configurationPair(false)
+	two, b := configurationPair(true)
+	b.Access.ReplacementDisk = a.Access.ReplacementDisk
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	enrol := func(pair *isolatedPair, record rvRecord) {
+		<-start
+		results <- s.accessChange(context.Background(), pair.apply, &record, pair.actual, accessOriginal, "test")
+	}
+	go enrol(one, a)
+	go enrol(two, b)
+	close(start)
+	x, y := <-results, <-results
+	if !(x == nil && y == errAccessReserved || y == nil && x == errAccessReserved) || one.writes+two.writes != 1 || len(s.List()) != 1 {
+		t.Fatal("one disk must have a single owner", x, y)
+	}
+}

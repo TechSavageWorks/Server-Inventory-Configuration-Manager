@@ -32,8 +32,10 @@ func (s *rvStore) accessCutover(agent string, spec replJobSpec, action string) e
 		if !r.Access.active() {
 			continue
 		}
-		if agent == r.Agent && spec.ID != "" && (r.Job == spec.ID || r.ReverseJob == spec.ID) {
-			if !s.accessAvailableLocked(*r) {
+		if agent == r.Agent {
+			// Another job could shut down this same writer even when
+			// none of its destination disks are part of the pair.
+			if spec.ID == "" || r.Job != spec.ID && r.ReverseJob != spec.ID || !s.accessAvailableLocked(*r) {
 				return errAccessReserved
 			}
 			if action != "cutover" {
@@ -66,7 +68,13 @@ func (s *rvStore) accessAvailableLocked(r rvRecord) bool {
 		return false
 	}
 	for _, item := range s.records {
-		if item.ID == r.ID || !item.Access.active() {
+		if item.ID == r.ID {
+			if item.Agent != r.Agent || item.Job != r.Job || r.Access.Version == 0 && item.Access.active() {
+				return false
+			}
+			continue
+		}
+		if !item.Access.active() {
 			continue
 		}
 		if item.Agent == r.Agent || r.Access.overlaps(item.Access) {
@@ -200,12 +208,13 @@ func (s *rvStore) accessPublish(r *rvRecord, next, ref string) error {
 	return nil
 }
 
-// The same operation lock covers store reads, each external change and
-// the related agent action. Never open a port from a recorded state alone.
-// The provider re-reads the exact two adapters and powers before applying
-// its diff, then returns a new read of both. Persist intent first so that
-// a console restart cannot mistake a partial change for a confirmed one.
-func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rvRecord, p accessPair, next, ref string) error {
+// Reserve the complete pair and save intent under one journal lock.
+// A competing job must see the pending operation before either provider
+// can change an adapter. Never hold this lock during a provider call.
+func (s *rvStore) stageAccess(r *rvRecord, p accessPair, next, ref string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
 	a := r.Access
 	if a == nil || !a.matches(p) {
 		return errAccessDrift
@@ -215,11 +224,11 @@ func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rv
 		if next != accessOriginal && next != accessReplacement || p.Original.Power != "Running" || p.Replacement.Power != "Running" || !a.exact(p, r.ID, accessRemoved) {
 			return errors.New("use two unreserved Hyper-V adapters without existing network rules")
 		}
-		if !s.accessAvailable(*r) {
+		if !s.accessAvailableLocked(*r) {
 			return errAccessReserved
 		}
 	} else {
-		current, ok := s.Get(r.ID)
+		current, ok := s.getLocked(r.ID)
 		if !ok || current.Agent != r.Agent || current.Job != r.Job || current.accessCurrent(a.Version) != nil || nativeHash(current.Access) != nativeHash(a) {
 			return errAccessDrift
 		}
@@ -229,7 +238,7 @@ func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rv
 			}
 		} else if !r.canOpenAccess(next) || !a.exact(p, r.ID, a.State) {
 			return errAccessDrift
-		} else if !s.accessAvailable(*r) {
+		} else if !s.accessAvailableLocked(*r) {
 			return errAccessReserved
 		}
 		if !p.permits(next) {
@@ -247,10 +256,24 @@ func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rv
 	}
 	a.Pending = next
 	a.record("pending-"+next, ref)
-	if err := s.Put(*r); err != nil {
+	if err := s.putLocked(*r); err != nil {
 		*r = before
 		return errors.New("client isolation could not be recorded. Hyper-V was not changed")
 	}
+	return nil
+}
+
+// The console operation lock still covers the provider call and the
+// related agent action. Recheck both adapters and powers at the host.
+func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rvRecord, p accessPair, next, ref string) error {
+	if err := s.stageAccess(r, p, next, ref); err != nil {
+		return err
+	}
+	a := r.Access
+	if a.Pending == "" {
+		return nil
+	} // Both adapters were already blocked.
+	first := a.Version == 1 && a.State == accessRemoved // Only enrollment starts at version zero.
 	target := a.desired(p, r.ID, next)
 	q := a.request()
 	q.Before, q.After = &p, &target
