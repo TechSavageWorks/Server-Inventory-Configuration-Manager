@@ -194,3 +194,36 @@ func TestVSStagedSharesRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The old server still runs during the final check: a file written there
+// after the copy started is counted as changed, not a failure (2026-12-16).
+func TestVSCheckTreeToleratesFilesNewSinceTheCopy(t *testing.T) {
+	if !isAdministrator() {
+		t.Skip("requires Windows audit rights")
+	}
+	src, dst := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "rotated.log.gz"), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := vsSecuritySession(func() error {
+		n, changed := 0, 0
+		if vsCheckTree(context.Background(), vsPair{Dest: dst}, src, "", &n) == nil {
+			t.Error("a file missing from the copy passed the strict check")
+		}
+		n = 0
+		if err := vsCheckTreeSince(context.Background(), vsPair{Dest: dst}, src, "", &n, time.Now().Add(-time.Minute), &changed); err != nil {
+			return err
+		}
+		if changed != 1 {
+			t.Errorf("changed = %d", changed)
+		}
+		n, changed = 0, 0
+		if vsCheckTreeSince(context.Background(), vsPair{Dest: dst}, src, "", &n, time.Now().Add(time.Hour), &changed) == nil {
+			t.Error("an old file missing from the copy passed")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

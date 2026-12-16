@@ -332,7 +332,36 @@ func (o *lcWindowsOps) waitServicesBack() (bool, string) {
 	}
 }
 
+// lcReuseFinal: a cutover retried after its share or permission check
+// failed reuses a final copy this recent instead of walking every file
+// again (PCRODBROCNEW, 2026-12-16: each walk took 45 minutes while
+// production was down). Changes on the old server after that copy are not
+// brought across, as with any change after the final copy.
+const lcReuseFinal = 2 * time.Hour
+
+func (o *lcWindowsOps) reusableFinal() bool {
+	plan := o.a.vsPlanCopy()
+	if plan == nil || lcBinding(plan) != lcBinding(o.plan) || vsReadyForPrepare(plan) != "" {
+		return false
+	}
+	any := false
+	for _, p := range plan.Pairs {
+		if p.Dest == "" {
+			continue
+		}
+		if !p.FinalOK || p.FinalAt.IsZero() || time.Since(p.FinalAt) > lcReuseFinal || time.Since(p.FinalAt) < 0 {
+			return false
+		}
+		any = true
+	}
+	return any
+}
+
 func (o *lcWindowsOps) copyFinalDrives() error {
+	if o.reusableFinal() {
+		o.a.vmwareLog("Live cutover: every drive finished its final copy within the last %s, so it is checked again without copying it again.", lcReuseFinal)
+		return o.verifyFiles(true)
+	}
 	for attempt := 0; attempt < 120; attempt++ {
 		if o.plan == nil || lcBinding(o.a.vsPlanCopy()) != lcBinding(o.plan) {
 			return errors.New("the drive plan changed before the final copy. Verify the job and target before continuing")

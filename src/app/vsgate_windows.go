@@ -110,13 +110,16 @@ func (o *lcWindowsOps) verifyFiles(final bool) error {
 			if p.Dest == "" {
 				continue
 			}
-			n := 0
+			n, changed := 0, 0
 			source := `\\` + plan.Source + `\` + p.Letter + `$\`
 			o.a.vmwareLog("Checking ownership, access and auditing on %s:.", p.Letter)
-			if err := vsCheckTree(ctx, p, source, "", &n); err != nil {
+			if err := vsCheckTreeSince(ctx, p, source, "", &n, vsPassStart(p), &changed); err != nil {
 				return err
 			}
 			o.a.vmwareLog("Verified permissions on %d items on %s:.", n, p.Letter)
+			if changed > 0 {
+				o.a.vmwareLog("%s: %d items changed on the old server after its last copy started (logs and other files still being written there), so they were not compared.", p.Letter, changed)
+			}
 		}
 		if live := o.a.vsPlanCopy(); !vsSameTargets(plan, live) || vsReadyForPrepare(live) != "" {
 			return errors.New("drive mappings changed during verification")
@@ -127,4 +130,17 @@ func (o *lcWindowsOps) verifyFiles(final bool) error {
 		o.a.vmwareLog("Verified %d persistent shares and their permissions before switching.", total)
 		return nil
 	})
+}
+
+// vsPassStart is when the drive's last final copy started, or zero when it
+// is not known (then every item must match).
+func vsPassStart(p vsPair) time.Time {
+	if !p.FinalOK || p.FinalAt.IsZero() {
+		return time.Time{}
+	}
+	if p.Receipt != nil && !p.Receipt.Started.IsZero() && !p.Receipt.Started.After(p.FinalAt) {
+		return p.Receipt.Started
+	}
+	// No record of the start: a final pass takes well under this.
+	return p.FinalAt.Add(-3 * time.Hour)
 }

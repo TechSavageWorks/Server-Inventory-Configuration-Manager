@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -192,17 +193,54 @@ func vsCheckObject(src, dst windows.Handle, repair bool) error {
 }
 
 func vsCheckTree(ctx context.Context, p vsPair, source, rel string, count *int) error {
+	return vsCheckTreeSince(ctx, p, source, rel, count, time.Time{}, nil)
+}
+
+// vsChangedSlack allows for the two servers' clocks when an item is judged
+// changed after the copy started.
+const vsChangedSlack = 10 * time.Minute
+
+// vsGone: the item is no longer there.
+func vsGone(err error) bool {
+	return errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) || errors.Is(err, os.ErrNotExist)
+}
+
+func vsFileTime(t windows.Filetime) time.Time {
+	return time.Unix(0, t.Nanoseconds())
+}
+
+// vsCheckTreeSince checks ownership, access and auditing of every item. The
+// old server still runs during this check (PCRODBROCNEW, 2026-12-16: a
+// rotating Acronis log failed it), so with since set, an item that vanished
+// from the old server, or that is missing from the copy while it or its
+// folder changed after the copy started, is counted in changed and not
+// treated as a failure. Anything else still fails.
+func vsCheckTreeSince(ctx context.Context, p vsPair, source, rel string, count *int, since time.Time, changed *int) error {
+	return vsCheckTreeIn(ctx, p, source, rel, count, since, changed, time.Time{})
+}
+
+func vsCheckTreeIn(ctx context.Context, p vsPair, source, rel string, count *int, since time.Time, changed *int, parentWrite time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	tolerant := !since.IsZero() && changed != nil && rel != ""
+	cutoff := since.Add(-vsChangedSlack)
 	from, to := filepath.Join(source, rel), filepath.Join(p.Dest, rel)
 	s, si, err := vsOpenSecurity(from, false)
 	if err != nil {
+		if tolerant && vsGone(err) {
+			*changed++
+			return nil
+		}
 		return fmt.Errorf("read original %s: %w", from, err)
 	}
 	defer windows.CloseHandle(s)
 	d, di, err := vsOpenSecurity(to, true)
 	if err != nil {
+		if tolerant && vsGone(err) && (vsFileTime(si.CreationTime).After(cutoff) || vsFileTime(si.LastWriteTime).After(cutoff) || parentWrite.After(cutoff)) {
+			*changed++
+			return nil
+		}
 		return fmt.Errorf("open copy %s: %w", to, err)
 	}
 	defer windows.CloseHandle(d)
@@ -211,6 +249,10 @@ func vsCheckTree(ctx context.Context, p vsPair, source, rel string, count *int) 
 		return fmt.Errorf("different file or link type at %s", to)
 	}
 	if err = vsCheckObject(s, d, di.NumberOfLinks <= 1 || di.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0); err != nil {
+		if tolerant && (vsFileTime(si.LastWriteTime).After(cutoff) || vsFileTime(si.CreationTime).After(cutoff)) {
+			*changed++
+			return nil
+		}
 		return fmt.Errorf("%s: %w", to, err)
 	}
 	*count++
@@ -219,8 +261,13 @@ func vsCheckTree(ctx context.Context, p vsPair, source, rel string, count *int) 
 	}
 	entries, err := os.ReadDir(from)
 	if err != nil {
+		if tolerant && vsGone(err) {
+			*changed++
+			return nil
+		}
 		return err
 	}
+	write := vsFileTime(si.LastWriteTime)
 	for _, e := range entries {
 		child := filepath.Join(rel, e.Name())
 		switch strings.ToLower(e.Name()) {
@@ -230,7 +277,7 @@ func vsCheckTree(ctx context.Context, p vsPair, source, rel string, count *int) 
 		if p.System && vsIsSystemExcludedPath(child) {
 			continue
 		}
-		if err := vsCheckTree(ctx, p, source, child, count); err != nil {
+		if err := vsCheckTreeIn(ctx, p, source, child, count, since, changed, write); err != nil {
 			return err
 		}
 	}
