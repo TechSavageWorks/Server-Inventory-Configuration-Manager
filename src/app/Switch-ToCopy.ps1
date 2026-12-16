@@ -52,6 +52,7 @@ $script:OfflineFolder = 'ProgramData\Server Inventory and Migration Manager\Gues
 $script:AttachFolder = 'ProgramData\Server Inventory and Migration Manager\Attach-Disks'
 $script:PermProgramFolder = 'ProgramData\Server Inventory and Migration Manager\Permanent'
 $script:CopyDisks = $null
+$script:SourceCdLetters = @()
 $script:DiskBlocks = @()
 $script:DiskNotes = @()
 $script:Bcd = Join-Path $env:SystemRoot 'System32\bcdedit.exe'
@@ -577,13 +578,21 @@ function Add-MoveFirstFiles([string]$Root, [object]$MoveFiles, [object[]]$MoveLe
     $letters = @()
     foreach ($l in @($MoveLetters)) {
         if (-not $l -or -not $l.letter) { continue }
-        try { $letters += (Get-VolumeKey ([string]$l.letter) ([string]$l.path)) } catch { Write-Log ('The first-start step will not check ' + $l.letter + ': (' + $_.Exception.Message + ').') }
+        try {
+            $k = Get-VolumeKey ([string]$l.letter) ([string]$l.path)
+            # A drive the old server had mounted in a folder keeps that folder.
+            if (([string]$l.letter).Length -gt 1) { $k.mounts = @([string]$l.letter); $k.letter = '' }
+            foreach ($m in @($l.mounts)) { if ($m) { $k.mounts += [string]$m } }
+            $letters += $k
+        } catch { Write-Log ('The first-start step will not check ' + $l.letter + ': (' + $_.Exception.Message + ').') }
     }
     # The console's plan (job, services, the old server's name and
     # addresses) with each old drive's partition added.
     $out = [ordered]@{ preparedAt = (Get-Date).ToUniversalTime().ToString('o') }
     if ($plan) { foreach ($p in $plan.PSObject.Properties) { $out[$p.Name] = $p.Value } }
+    foreach ($f in @(Get-FolderOnlyVolumes)) { if (-not @($letters | Where-Object { $_.volumeId -and $_.volumeId -eq $f.volumeId })) { $letters += $f } }
     $out['letters'] = $letters
+    if (@($script:SourceCdLetters).Count -gt 0) { $out['cdLetters'] = @($script:SourceCdLetters) }
     [IO.File]::WriteAllText((Join-Path $folder 'move-drives.json'), (ConvertTo-Json -InputObject $out -Depth 4), (New-Object Text.UTF8Encoding($false)))
     foreach ($name in @('done', 'tries', 'move-health.json')) { Remove-Item -LiteralPath (Join-Path $folder $name) -Force -ErrorAction SilentlyContinue }
     $command = '%ProgramData%\Server Inventory and Migration Manager\Move\Complete-Move.cmd'
@@ -605,11 +614,57 @@ function Get-VolumeKey([string]$Letter, [string]$Path) {
         $want = $Path.TrimEnd('\') + '\'
         foreach ($p in @(Get-Partition)) { foreach ($a in @($p.AccessPaths)) { if ([string]$a -ieq $want) { $part = $p } } }
     }
-    if (-not $part) { throw ('no volume of this computer is at ' + $Path) }
-    $disk = Get-Disk -Number $part.DiskNumber
-    $k = [ordered]@{ letter = $Letter.ToUpper(); partGuid = ''; signature = 0; offset = [int64]$part.Offset }
-    if ([string]$disk.PartitionStyle -eq 'GPT') { $k.partGuid = ([guid][string]$part.Guid).ToString() } else { $k.signature = [uint32]$disk.Signature }
+    # The volume itself, also for a dynamic disk's volume, which has no
+    # partition: its GUID, file system serial number and size (rule 311).
+    $vol = Get-VolumeOf $Path
+    if (-not $part -and -not $vol) { throw ('no volume of this computer is at ' + $Path) }
+    $k = [ordered]@{ letter = $Letter.ToUpper(); partGuid = ''; signature = 0; offset = 0; volumeId = ''; serial = 0; capacity = 0; dynamic = (-not $part); mounts = @() }
+    if ($part) {
+        $k.offset = [int64]$part.Offset
+        $disk = Get-Disk -Number $part.DiskNumber
+        if ([string]$disk.PartitionStyle -eq 'GPT') { $k.partGuid = ([guid][string]$part.Guid).ToString() } else { $k.signature = [uint32]$disk.Signature }
+    }
+    if ($vol) {
+        if (([string]$vol.DeviceID) -match '\{([0-9a-fA-F-]{36})\}') { $k.volumeId = ([guid]$Matches[1]).ToString() }
+        if ($vol.SerialNumber) { $k.serial = [uint32]$vol.SerialNumber }
+        if ($vol.Capacity) { $k.capacity = [int64]$vol.Capacity }
+        $k.mounts = @(Get-MountFolders $vol)
+    }
     return $k
+}
+
+# The folders a volume is mounted in (not drive roots, not this
+# application's own short-lived mounts under TEMP).
+function Get-MountFolders($Vol) {
+    $out = @()
+    foreach ($m in @(Get-CimInstance -ClassName Win32_MountPoint -ErrorAction SilentlyContinue)) {
+        if (-not $m.Volume -or [string]$m.Volume.DeviceID -ne [string]$Vol.DeviceID) { continue }
+        $dir = ([string]$m.Directory.Name).TrimEnd('\')
+        if ($dir.Length -le 2 -or $dir -match '\\SIMM-' -or ($env:TEMP -and $dir.StartsWith($env:TEMP.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase))) { continue }
+        $out += $dir
+    }
+    return $out
+}
+
+# Volumes mounted only in a folder, with no letter: the first start mounts
+# them in the same folders again (rule 311).
+function Get-FolderOnlyVolumes {
+    $out = @()
+    foreach ($v in @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=3' -ErrorAction SilentlyContinue)) {
+        if ($v.DriveLetter -or $v.BootVolume -or $v.SystemVolume) { continue }
+        $mounts = @(Get-MountFolders $v)
+        if ($mounts.Count -eq 0) { continue }
+        try { $k = Get-VolumeKey '' $mounts[0]; $k.letter = ''; $k.mounts = $mounts; $out += $k } catch { }
+    }
+    return $out
+}
+
+# The Win32_Volume at Path: a drive root or a folder the volume is mounted in.
+function Get-VolumeOf([string]$Path) {
+    $name = $Path.TrimEnd('\') + '\'
+    if ($name -match '^([A-Za-z]):\\$') { $name = $Matches[1].ToUpper() + ':\' }
+    foreach ($v in @(Get-CimInstance -ClassName Win32_Volume -ErrorAction SilentlyContinue)) { if ([string]$v.Name -ieq $name) { return $v } }
+    return $null
 }
 
 # This computer's CD, DVD and floppy drives keep their device and so their
@@ -623,7 +678,20 @@ function Set-CopyRemovableLetters($Key, [object[]]$Letters, [ref]$Changed) {
     try {
         $reserved = @($Letters | ForEach-Object { ([string]$_.letter).ToUpper() }) + @('A', 'B', 'C')
         $taken = @{}
-        foreach ($n in @($Key.GetValueNames())) { if ($n -match '^\\DosDevices\\([A-Z]):$') { $taken[$Matches[1]] = $true } }
+        # The old server's own CD and DVD letters (rule 311): a CD of this
+        # computer takes one of them first, when no drive of the old server
+        # needs it, and the first start gives it back if it is still free.
+        $sourceCd = @()
+        foreach ($n in @($Key.GetValueNames())) {
+            if ($n -notmatch '^\\DosDevices\\([A-Z]):$') { continue }
+            $taken[$Matches[1]] = $true
+            $ov = $Key.GetValue($n)
+            $ot = ''
+            if ($ov -is [byte[]]) { try { $ot = [Text.Encoding]::Unicode.GetString($ov) } catch { } }
+            if ($ot -match '(?i)#cdrom') { $sourceCd += $n.Substring(12, 1) }
+        }
+        $script:SourceCdLetters = @($sourceCd | Where-Object { $reserved -notcontains $_ })
+        $freeCd = @($script:SourceCdLetters)
         foreach ($n in @($live.GetValueNames())) {
             if ($n -notmatch '^\\DosDevices\\([A-Z]):$') { continue }
             $v = $live.GetValue($n)
@@ -638,6 +706,16 @@ function Set-CopyRemovableLetters($Key, [object[]]$Letters, [ref]$Changed) {
                 if ($other -match '^\\DosDevices\\' -and $ov -is [byte[]] -and [Convert]::ToBase64String($ov) -eq [Convert]::ToBase64String($v)) { $Key.DeleteValue($other); $taken.Remove(($other -replace '^\\DosDevices\\', '').Substring(0, 1)) }
             }
             $letter = $want
+            if ($text -match '(?i)#cdrom' -and $freeCd.Count -gt 0 -and $freeCd -notcontains $want) {
+                # The old server's CD letter: its stale entry (the old CD
+                # drive) gives way.
+                $letter = $freeCd[0]
+                $freeCd = @($freeCd | Select-Object -Skip 1)
+                $stale = '\DosDevices\' + $letter + ':'
+                $sv = $Key.GetValue($stale)
+                if ($sv -is [byte[]]) { $Changed.Value += [pscustomobject]@{ service = 'MountedDevices'; value = $stale; before = [Convert]::ToBase64String($sv) }; $Key.DeleteValue($stale) }
+                $taken.Remove($letter)
+            } elseif ($freeCd -contains $want) { $freeCd = @($freeCd | Where-Object { $_ -ne $want }); $taken.Remove($want) }
             if ($reserved -contains $letter -or $taken[$letter]) {
                 $letter = $null
                 foreach ($l in @('Z', 'Y', 'X', 'W', 'V', 'U', 'T', 'S', 'R', 'Q', 'P', 'O', 'N', 'M', 'L', 'K', 'J', 'I', 'H')) { if ($reserved -notcontains $l -and -not $taken[$l]) { $letter = $l; break } }
@@ -806,6 +884,20 @@ function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [
             Set-ItemProperty -LiteralPath $fs -Name VirtualDiskExpandOnMount -Value 4 -Type DWord
             $changed += [pscustomobject]@{ service = 'FsDepends\Parameters'; value = 'VirtualDiskExpandOnMount'; before = $expand }
         }
+        # The copy has never seen this computer's data disks. With the default
+        # SAN policy (offline shared) Windows can bring them up offline and
+        # read-only at first start, so the drive letters can't come back
+        # (lab, rule 311). Policy 1 (online all) brings them online.
+        if (@($Letters).Count -gt 0) {
+            $pm = 'HKLM:\' + $hiveName + '\ControlSet' + $select.ToString('000') + '\Services\partmgr\Parameters'
+            if (-not (Test-Path -LiteralPath $pm)) { New-Item -Path $pm -Force | Out-Null }
+            $san = (Get-ItemProperty -LiteralPath $pm -Name SanPolicy -ErrorAction SilentlyContinue).SanPolicy
+            if ($null -eq $san -or [int]$san -ne 1) {
+                Set-ItemProperty -LiteralPath $pm -Name SanPolicy -Value 1 -Type DWord
+                $changed += [pscustomobject]@{ service = 'partmgr\Parameters'; value = 'SanPolicy'; before = $san }
+                Write-Log 'The copy brings every disk online at start (SAN policy online all).'
+            }
+        }
         # The old server's other drives were copied as files into volumes of
         # this computer: the copy gives each one its old letter.
         if (@($Letters).Count -gt 0) {
@@ -853,7 +945,20 @@ function Get-VolumeId([string]$Path, [bool]$AllowSystem = $false) {
         $want = $Path.TrimEnd('\') + '\'
         foreach ($p in @(Get-Partition)) { foreach ($a in @($p.AccessPaths)) { if ([string]$a -ieq $want) { $part = $p } } }
     }
-    if (-not $part) { throw ('No volume of this computer is at ' + $Path + '. Nothing was changed.') }
+    if (-not $part) {
+        # A dynamic disk's volume has no partition: the mount manager's own
+        # name for it (\??\Volume{GUID} in MountedDevices) is used (rule 311).
+        $vol = Get-VolumeOf $Path
+        if ($vol -and ([string]$vol.DeviceID) -match '(\{[0-9a-fA-F-]{36}\})') {
+            if (-not $AllowSystem -and ($vol.BootVolume -or $vol.SystemVolume)) { throw ($Path + ' is on this computer''s Windows disk, which the moved server does not keep. Nothing was changed.') }
+            $md = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\MountedDevices', $false)
+            $name = '\??\Volume' + $Matches[1]
+            $id = $null
+            if ($md) { try { $id = $md.GetValue($name) } finally { $md.Close() } }
+            if ($id -is [byte[]]) { return [byte[]]$id }
+        }
+        throw ('No volume of this computer is at ' + $Path + '. Nothing was changed.')
+    }
     $disk = Get-Disk -Number $part.DiskNumber
     if (-not $AllowSystem -and ($disk.IsBoot -or $disk.IsSystem)) { throw ($Path + ' is on this computer''s Windows disk, which the moved server does not keep. Nothing was changed.') }
     if ([string]$disk.PartitionStyle -eq 'GPT') {

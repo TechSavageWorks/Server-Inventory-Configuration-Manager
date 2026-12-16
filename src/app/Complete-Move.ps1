@@ -33,7 +33,7 @@ $healthPath = Join-Path $folder 'move-health.json'
 $logPath = Join-Path $folder 'Move.log'
 $donePath = Join-Path $folder 'done'
 $triesPath = Join-Path $folder 'tries'
-$script:Health = [ordered]@{ at = ''; result = ''; checks = @(); fixed = @(); clock = [ordered]@{ state = ''; offsetSeconds = $null; reference = ''; message = '' }; letters = @(); lettersChanged = $false; services = @(); done = $false; message = '' }
+$script:Health = [ordered]@{ at = ''; result = ''; checks = @(); fixed = @(); clock = [ordered]@{ state = ''; offsetSeconds = $null; reference = ''; message = '' }; letters = @(); lettersChanged = $false; cdLetters = @(); services = @(); done = $false; message = '' }
 
 function Write-MoveLog([string]$Text) {
     try {
@@ -119,6 +119,22 @@ function Repair-Clock($Plan) {
 
 # The partition of one planned drive: by its GPT partition GUID, or by its
 # MBR disk signature and offset.
+# A disk this Windows has never seen can come up offline and read-only (SAN
+# policy), and then no letter can be set on it (lab run 4, rule 311).
+function Enable-PlannedDisk($Part) {
+    $disk = Get-Disk -Number $Part.DiskNumber -ErrorAction SilentlyContinue
+    if (-not $disk) { return }
+    if ($disk.IsOffline) {
+        Set-Disk -Number $Part.DiskNumber -IsOffline $false -ErrorAction Stop
+        Write-MoveLog ('Brought disk ' + $Part.DiskNumber + ' online (it was offline: ' + [string]$disk.OfflineReason + ').')
+    }
+    $disk = Get-Disk -Number $Part.DiskNumber -ErrorAction SilentlyContinue
+    if ($disk -and $disk.IsReadOnly) {
+        Set-Disk -Number $Part.DiskNumber -IsReadOnly $false -ErrorAction Stop
+        Write-MoveLog ('Made disk ' + $Part.DiskNumber + ' writable.')
+    }
+}
+
 function Find-PlannedPartition($Want) {
     foreach ($p in @(Get-Partition -ErrorAction SilentlyContinue)) {
         if ($Want.partGuid -and $p.Guid -and ([guid][string]$p.Guid) -eq ([guid][string]$Want.partGuid)) { return $p }
@@ -126,6 +142,23 @@ function Find-PlannedPartition($Want) {
             $disk = Get-Disk -Number $p.DiskNumber -ErrorAction SilentlyContinue
             if ($disk -and [uint32]$disk.Signature -eq [uint32]$Want.signature -and [int64]$p.Offset -eq [int64]$Want.offset) { return $p }
         }
+    }
+    return $null
+}
+
+# A volume with no partition behind it (a dynamic disk's simple, spanned,
+# striped or mirrored volume): by its volume GUID, or by its file system
+# serial number and size, which stay the same when Windows names the
+# volume afresh after the move (rule 311).
+function Find-PlannedVolume($Want) {
+    $vols = @(Get-CimInstance -ClassName Win32_Volume -ErrorAction SilentlyContinue)
+    if ($Want.volumeId) {
+        foreach ($v in $vols) { if (([string]$v.DeviceID) -match '\{([0-9a-fA-F-]{36})\}' -and ([guid]$Matches[1]) -eq ([guid][string]$Want.volumeId)) { return $v } }
+    }
+    if ($Want.serial) {
+        $hits = @($vols | Where-Object { [uint32]$_.SerialNumber -eq [uint32]$Want.serial })
+        if ($hits.Count -gt 1 -and $Want.capacity) { $hits = @($hits | Where-Object { [int64]$_.Capacity -eq [int64]$Want.capacity }) }
+        if ($hits.Count -eq 1) { return $hits[0] }
     }
     return $null
 }
@@ -157,7 +190,7 @@ function Move-VolumeOff([string]$Letter, [string[]]$Reserved) {
 }
 
 function Repair-Letters($Plan) {
-    $wanted = @($Plan.letters)
+    $wanted = @($Plan.letters | Where-Object { ([string]$_.letter) -match '^[A-Za-z]$' })
     $reserved = @($wanted | ForEach-Object { ([string]$_.letter).ToUpper() })
     $rows = @()
     foreach ($w in $wanted) {
@@ -165,7 +198,22 @@ function Repair-Letters($Plan) {
         $row = [ordered]@{ letter = $letter; state = ''; message = '' }
         try {
             $part = Find-PlannedPartition $w
-            if (-not $part) { $row.state = 'missing'; $row.message = 'The drive for ' + $letter + ': was not found on this computer.'; Write-MoveLog $row.message; $rows += $row; continue }
+            if (-not $part) {
+                $vol = Find-PlannedVolume $w
+                if (-not $vol) { $row.state = 'missing'; $row.message = 'The drive for ' + $letter + ': was not found on this computer.'; Write-MoveLog $row.message; $rows += $row; continue }
+                $now = ([string]$vol.DriveLetter).Trim().TrimEnd(':')
+                if ($now -and $now.ToUpper() -eq $letter) { $row.state = 'ok'; $row.message = $letter + ': is the old server''s drive.'; $rows += $row; continue }
+                $held = Get-CimInstance -ClassName Win32_Volume -Filter ("DriveLetter='" + $letter + ":'") -ErrorAction SilentlyContinue
+                if ($held) { Move-VolumeOff $letter $reserved }
+                Set-CimInstance -InputObject $vol -Property @{ DriveLetter = ($letter + ':') } | Out-Null
+                $row.state = 'fixed'; $row.message = 'Gave the old server''s ' + $letter + ': drive (a dynamic disk volume) its letter back.'
+                $script:Health.lettersChanged = $true
+                Write-MoveLog $row.message
+                $rows += $row
+                continue
+            }
+            Enable-PlannedDisk $part
+            $part = Get-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber
             $now = ([string]$part.DriveLetter).Trim()
             if ($now -and $now.ToUpper() -eq $letter) { $row.state = 'ok'; $row.message = $letter + ': is the old server''s drive.'; $rows += $row; continue }
             $held = Get-CimInstance -ClassName Win32_Volume -Filter ("DriveLetter='" + $letter + ":'") -ErrorAction SilentlyContinue
@@ -186,7 +234,71 @@ function Repair-Letters($Plan) {
         }
         $rows += $row
     }
+    $rows += @(Repair-MountFolders $Plan)
     $script:Health.letters = $rows
+    Restore-CdLetters $Plan
+}
+
+# Volumes the old server had mounted in a folder (D:\SQLData and so on)
+# are mounted there again; the folder is made when it is missing and only
+# an empty folder is ever used (rule 311).
+function Repair-MountFolders($Plan) {
+    $rows = @()
+    foreach ($w in @($Plan.letters)) {
+        foreach ($m in @($w.mounts) + @(@($w.letter) | Where-Object { ([string]$_).Length -gt 3 })) {
+            $mount = ([string]$m).TrimEnd('\') + '\'
+            if ($mount.Length -lt 4) { continue }
+            $row = [ordered]@{ letter = $mount.TrimEnd('\'); state = ''; message = '' }
+            try {
+                $part = Find-PlannedPartition $w
+                $vol = $null
+                if (-not $part) { $vol = Find-PlannedVolume $w }
+                if (-not $part -and -not $vol) { $row.state = 'missing'; $row.message = 'The drive mounted at ' + $row.letter + ' was not found on this computer.'; Write-MoveLog $row.message; $rows += $row; continue }
+                $paths = @()
+                if ($part) { $paths = @($part.AccessPaths) } else { $paths = @(Get-CimInstance -ClassName Win32_MountPoint -ErrorAction SilentlyContinue | Where-Object { $_.Volume -and [string]$_.Volume.DeviceID -eq [string]$vol.DeviceID } | ForEach-Object { [string]$_.Directory.Name }) }
+                if (@($paths | Where-Object { ([string]$_).TrimEnd('\') -ieq $row.letter }).Count -gt 0) { $row.state = 'ok'; $row.message = $row.letter + ' has the old server''s drive.'; $rows += $row; continue }
+                $parent = Split-Path -Path $row.letter -Parent
+                if (-not (Test-Path -LiteralPath $parent)) { $row.state = 'missing'; $row.message = 'The folder ' + $parent + ' for the drive mounted at ' + $row.letter + ' is not on this computer.'; Write-MoveLog $row.message; $rows += $row; continue }
+                if (Test-Path -LiteralPath $row.letter) {
+                    if (@(Get-ChildItem -LiteralPath $row.letter -Force -ErrorAction SilentlyContinue).Count -gt 0) { $row.state = 'failed'; $row.message = $row.letter + ' is a folder with files in it, so the old server''s drive was not mounted over it.'; Write-MoveLog $row.message; $rows += $row; continue }
+                } else { New-Item -ItemType Directory -Path $row.letter -Force | Out-Null }
+                if ($part) { Add-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath $mount }
+                else {
+                    $out = Invoke-Tool 'mountvol.exe' @($mount, [string]$vol.DeviceID)
+                    if ($LASTEXITCODE -ne 0) { throw ('mountvol said: ' + $out) }
+                }
+                $row.state = 'fixed'; $row.message = 'Mounted the old server''s drive at ' + $row.letter + ' again.'
+                $script:Health.lettersChanged = $true
+                Write-MoveLog $row.message
+            } catch { $row.state = 'failed'; $row.message = 'The drive could not be mounted at ' + $row.letter + ': ' + $_.Exception.Message; Write-MoveLog $row.message }
+            $rows += $row
+        }
+    }
+    return $rows
+}
+
+# A CD or DVD drive gets the old server's CD letter back when that letter
+# is free once the old server's drives have theirs (rule 311).
+function Restore-CdLetters($Plan) {
+    $want = @(@($Plan.cdLetters) | ForEach-Object { ([string]$_).Trim().TrimEnd(':').ToUpper() } | Where-Object { $_ -match '^[D-Z]$' })
+    if ($want.Count -eq 0) { return }
+    $reserved = @(@($Plan.letters) | ForEach-Object { ([string]$_.letter).ToUpper() })
+    $cds = @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=5' -ErrorAction SilentlyContinue | Sort-Object DriveLetter)
+    foreach ($letter in $want) {
+        if ($reserved -contains $letter) { continue }
+        if (@($cds | Where-Object { ([string]$_.DriveLetter).TrimEnd(':').ToUpper() -eq $letter }).Count -gt 0) { continue }
+        $used = Get-UsedLetters
+        if ($used[$letter]) { continue }
+        $cd = @($cds | Where-Object { $want -notcontains ([string]$_.DriveLetter).TrimEnd(':').ToUpper() }) | Select-Object -First 1
+        if (-not $cd) { return }
+        $from = ([string]$cd.DriveLetter).TrimEnd(':')
+        try {
+            Set-CimInstance -InputObject $cd -Property @{ DriveLetter = ($letter + ':') } | Out-Null
+            $script:Health.cdLetters += ('Gave the CD or DVD drive ' + $from + ': the old server''s CD letter ' + $letter + ':.')
+            Write-MoveLog ('Gave the CD or DVD drive ' + $from + ': the old server''s CD letter ' + $letter + ':.')
+            $cds = @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=5' -ErrorAction SilentlyContinue | Sort-Object DriveLetter)
+        } catch { Write-MoveLog ('The CD or DVD drive could not take ' + $letter + ': ' + $_.Exception.Message) }
+    }
 }
 
 # After a letter changed: shares are read again and the services that
@@ -242,11 +354,14 @@ function Test-Identity($Plan) {
     } else { Add-Check 'name' 'identity' 'Computer name' 'pass' ($short + '.') }
     $local = Get-LocalIPv4
     $apipa = @($local | Where-Object { $_ -like '169.254.*' })
-    if ($Plan -and @($Plan.sourceIPs).Count -gt 0) {
-        $missing = @(@($Plan.sourceIPs) | Where-Object { $local -notcontains [string]$_ })
-        if ($missing.Count -eq 0) { Add-Check 'ip' 'identity' 'IP address' 'pass' ('Has the old server''s address ' + (@($Plan.sourceIPs) -join ', ') + '.') }
+    $wantIPs = @()
+    if ($Plan) { $wantIPs = @(@($Plan.sourceIPs) | Where-Object { ([string]$_).Trim() } | ForEach-Object { ([string]$_).Trim() }) }
+    if ($wantIPs.Count -gt 0) {
+        $missing = @($wantIPs | Where-Object { $local -notcontains [string]$_ })
+        if ($missing.Count -eq 0) { Add-Check 'ip' 'identity' 'IP address' 'pass' ('Has the old server''s address ' + ($wantIPs -join ', ') + '.') }
         else { Add-Check 'ip' 'identity' 'IP address' 'fail' ('Does not have the old server''s address ' + ($missing -join ', ') + '. Its addresses: ' + ($local -join ', ') + '. Clients and DNS still point at the old address.') }
-    } else { Add-Check 'ip' 'identity' 'IP address' 'pass' ('Addresses: ' + ($local -join ', ') + '.') }
+    } elseif (@($local).Count -eq 0) { Add-Check 'ip' 'identity' 'IP address' 'warn' 'No network adapter has an address yet.' }
+    else { Add-Check 'ip' 'identity' 'IP address' 'pass' ('Addresses: ' + ($local -join ', ') + '.') }
     if ($apipa.Count -gt 0) { Add-Check 'apipa' 'network' 'No self-assigned address' 'warn' ('An adapter has the self-assigned address ' + ($apipa -join ', ') + ' (169.254), which Windows also registers in DNS. Give that adapter an address or disable it.') }
 }
 
@@ -277,7 +392,8 @@ function Test-Letters {
     if ($rows.Count -eq 0) { return }
     $fixed = @($rows | Where-Object { $_.state -eq 'fixed' } | ForEach-Object { $_.message }) -join ' '
     $bad = @($rows | Where-Object { $_.state -eq 'failed' -or $_.state -eq 'missing' -or $_.state -eq 'wrong' })
-    $all = ($rows | ForEach-Object { $_.letter + ':' }) -join ', '
+    $all = ($rows | ForEach-Object { if (([string]$_.letter).Length -eq 1) { $_.letter + ':' } else { $_.letter } }) -join ', '
+    if (@($script:Health.cdLetters).Count -gt 0) { $fixed = ($fixed + ' ' + (@($script:Health.cdLetters) -join ' ')).Trim() }
     if ($bad.Count -eq 0) { Add-Check 'letters' 'drives' 'Drive letters' 'pass' ('Every drive of the old server has its letter: ' + $all + '.') $fixed }
     else { Add-Check 'letters' 'drives' 'Drive letters' 'fail' ((($bad | ForEach-Object { $_.message }) -join ' ') + ' Disk Management on this server shows where the drive is.') $fixed }
 }
@@ -310,15 +426,15 @@ function Get-StoppedAutomatic {
         if (@('sppsvc', 'gupdate', 'gupdatem', 'edgeupdate', 'edgeupdatem', 'MapsBroker', 'RemoteRegistry', 'tiledatamodelsvc', 'CDPSvc', 'ShellHWDetection', 'WbioSrvc') -contains [string]$s.Name) { continue }
         $out += $s
     }
-    return , @($out)
+    return $out
 }
 
 function Test-Services($Plan) {
     $started = @(); $failed = @()
     for ($round = 0; $round -lt 2; $round++) {
-        $todo = @(Get-StoppedAutomatic)
+        $todo = @(Get-StoppedAutomatic | Where-Object { $_ -and ([string]$_.Name).Trim() })
         if ($Plan -and $Plan.services) {
-            foreach ($n in @($Plan.services)) {
+            foreach ($n in @(@($Plan.services) | Where-Object { ([string]$_).Trim() })) {
                 $s = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + (([string]$n) -replace "'", "''") + "'") -ErrorAction SilentlyContinue
                 if ($s -and $s.State -ne 'Running' -and $s.StartMode -ne 'Disabled' -and -not (@($todo | Where-Object { $_.Name -eq $s.Name }))) { $todo += $s }
             }
@@ -490,6 +606,61 @@ function Test-Activation {
     Add-Check 'activation' 'windows' 'Windows activation' 'warn' ('Windows is ' + $before + ' and activating with its own key did not work from here. Activate it in Settings (or with the KMS or volume key the old server used); the server keeps running meanwhile.')
 }
 
+# The last good backup (rule 311): Windows Server Backup, Veeam Agent or
+# Acronis, read where each one shows it. A backup product with no good
+# backup in the 24 hours before the move (or since) is a warning; no backup
+# is ever started from here. With no backup product the row is left out.
+function Get-LastBackups {
+    $found = @()
+    $wsb = $false
+    if (Get-Service -Name wbengine -ErrorAction SilentlyContinue) {
+        try {
+            Import-Module WindowsServerBackup -ErrorAction Stop
+            if (Get-WBPolicy -ErrorAction SilentlyContinue) { $wsb = $true }
+            $sum = Get-WBSummary -ErrorAction Stop
+            if ($sum -and $sum.LastSuccessfulBackupTime -and $sum.LastSuccessfulBackupTime.Year -gt 2000) { $wsb = $true; $found += [ordered]@{ product = 'Windows Server Backup'; at = [datetime]$sum.LastSuccessfulBackupTime } }
+        } catch { }
+        if (-not @($found | Where-Object { $_.product -eq 'Windows Server Backup' })) {
+            $e = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Backup'; Id = 4 } -MaxEvents 1 -ErrorAction SilentlyContinue)
+            if ($e.Count -gt 0) { $wsb = $true; $found += [ordered]@{ product = 'Windows Server Backup'; at = $e[0].TimeCreated } }
+        }
+        if ($wsb -and -not @($found | Where-Object { $_.product -eq 'Windows Server Backup' })) { $found += [ordered]@{ product = 'Windows Server Backup'; at = $null } }
+    }
+    if (Get-Service -Name VeeamEndpointBackupSvc, VeeamBackupSvc -ErrorAction SilentlyContinue) {
+        $at = $null
+        foreach ($log in @('Veeam Agent', 'Veeam Backup')) {
+            $e = @(Get-WinEvent -FilterHashtable @{ LogName = $log; Id = 190; Level = 4 } -MaxEvents 1 -ErrorAction SilentlyContinue)
+            if ($e.Count -gt 0 -and (-not $at -or $e[0].TimeCreated -gt $at)) { $at = $e[0].TimeCreated }
+        }
+        $found += [ordered]@{ product = 'Veeam'; at = $at }
+    }
+    if (Get-Service -Name MMS, AcronisAgent, 'AcrSch2Svc', 'Acronis Scheduler2 Service' -ErrorAction SilentlyContinue) {
+        $at = $null
+        $providers = @(Get-WinEvent -ListProvider 'Acronis*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        if ($providers.Count -gt 0) {
+            $e = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = $providers; Level = 4 } -MaxEvents 200 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match '(?i)succe|completed' } | Select-Object -First 1)
+            if ($e.Count -gt 0) { $at = $e[0].TimeCreated }
+        }
+        $found += [ordered]@{ product = 'Acronis'; at = $at }
+    }
+    return $found
+}
+
+function Test-Backup($Plan) {
+    $backups = @(Get-LastBackups)
+    if ($backups.Count -eq 0) { return }
+    $moved = Get-Date
+    if ($Plan -and $Plan.preparedAt) { try { $moved = ([datetime]::Parse([string]$Plan.preparedAt)).ToLocalTime() } catch { } }
+    $since = $moved.AddHours(-24)
+    $good = @($backups | Where-Object { $_.at -and $_.at -ge $since } | Sort-Object { $_.at } -Descending)
+    $names = (@($backups | ForEach-Object { $_.product } | Select-Object -Unique) -join ', ')
+    if ($good.Count -gt 0) { Add-Check 'backup' 'backup' 'Last good backup' 'pass' ($good[0].product + ' last backed up this server successfully at ' + $good[0].at.ToString('yyyy-MM-dd h:mm tt') + '.'); return }
+    $last = @($backups | Where-Object { $_.at } | Sort-Object { $_.at } -Descending) | Select-Object -First 1
+    $was = 'No successful backup was found'
+    if ($last) { $was = 'The last successful backup (' + $last.product + ') was at ' + $last.at.ToString('yyyy-MM-dd h:mm tt') }
+    Add-Check 'backup' 'backup' 'Last good backup' 'warn' ($was + ', more than 24 hours before the move at ' + $moved.ToString('yyyy-MM-dd h:mm tt') + ' (' + $names + ' is installed). Run a backup of this server in ' + $names + ' soon; nothing was started from here.')
+}
+
 function Invoke-Checks($Plan) {
     $script:Health.checks = @(); $script:Health.fixed = @()
     foreach ($step in @(
@@ -501,6 +672,7 @@ function Invoke-Checks($Plan) {
             { Test-Shares },
             { Test-Services $Plan },
             { Test-Activation },
+            { Test-Backup $Plan },
             { Test-DomainController })) {
         try { & $step } catch { Write-MoveLog ('A check could not run: ' + $_.Exception.Message) }
     }
@@ -518,9 +690,12 @@ function Write-Health {
             $rows = @()
             foreach ($w in @($plan.letters)) {
                 $letter = ([string]$w.letter).ToUpper()
+                if ($letter -notmatch '^[A-Z]$') { continue }
                 $part = Find-PlannedPartition $w
+                $now = ''
+                if ($part) { $now = [string]$part.DriveLetter } else { $vol = Find-PlannedVolume $w; if ($vol) { $part = $vol; $now = ([string]$vol.DriveLetter).TrimEnd(':') } }
                 $state = 'missing'
-                if ($part -and ([string]$part.DriveLetter).ToUpper() -eq $letter) { $state = 'ok' } elseif ($part) { $state = 'wrong' }
+                if ($part -and $now.ToUpper() -eq $letter) { $state = 'ok' } elseif ($part) { $state = 'wrong' }
                 $rows += [ordered]@{ letter = $letter; state = $state; message = '' }
             }
             $script:Health.letters = $rows

@@ -475,3 +475,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [308](rules/301-310.md#rule-308) | The moved server's first start fixes its drive letters, clock and replication by itself |
 | [309](rules/301-310.md#rule-309) | Every migration ends with automatic checks and fixes on the moved server |
 | [310](rules/301-310.md#rule-310) | Finish the move removes the way back only when asked, or by itself after N days with passing checks |
+| [311](rules/311-320.md#rule-311) | Dynamic-disk and folder-mounted drives, the old CD letter and the last good backup are part of the moved server's first start |
