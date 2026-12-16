@@ -42,20 +42,20 @@ func (d *tripDisk) listen(t *testing.T, overwrite bool) (replReceiverLink, func(
 	return d.listenAt(t, overwrite, "127.0.0.1:0")
 }
 
-func (d *tripDisk) offer(name string, overwrite bool) vmReceiverDisk {
-	return vmReceiverDisk{Name: name, Device: nativeHash(d.id), Identity: vmReadDiskIdentity(bytes.NewReader(d.data)), Size: d.Size(), SectorSize: d.SectorSize(), Overwrite: overwrite,
-		open: func() (vmBlockDevice, error) { d.closed = false; return d, nil }}
-}
-
 func (d *tripDisk) listenAt(t *testing.T, overwrite bool, address string) (replReceiverLink, func()) {
 	t.Helper()
-	var disks []vmReceiverDisk
 	if d.extra != nil {
-		disks = append(disks, d.extra.offer(d.extra.target, overwrite))
+		return d.listenWithData(t, overwrite, address)
 	}
-	disks = append(disks, d.offer("disk-0", overwrite))
-	receiver, err := startVMReceiverWith(address, vmReceiverConfig{Disks: disks, Records: d.records, Identity: d.media}, nil)
+	disk := vmReceiverDisk{Name: "disk-0", Device: nativeHash(d.id), Identity: vmReadDiskIdentity(bytes.NewReader(d.data)), Size: d.Size(), SectorSize: d.SectorSize(), Overwrite: overwrite,
+		open: func() (vmBlockDevice, error) { d.closed = false; return d, nil }}
+	receiver, err := startVMReceiverWith(address, vmReceiverConfig{Disks: []vmReceiverDisk{disk}, Records: d.records, Identity: d.media}, nil)
 	returnOK(t, err)
+	return trackTripReceiver(t, receiver)
+}
+
+func trackTripReceiver(t *testing.T, receiver *vmReceiver) (replReceiverLink, func()) {
+	t.Helper()
 	closed := false
 	stop := func() {
 		if !closed {
@@ -172,12 +172,12 @@ func TestGuidedReturnFullServerRoundTrip(t *testing.T) {
 }
 
 func runServerRoundTrip(t *testing.T, interrupted bool, trial *returnFailureTrial) {
-	runServerConfiguration(t, interrupted, trial, false)
-}
-
-func runServerConfiguration(t *testing.T, interrupted bool, trial *returnFailureTrial, multiple bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	runServerConfiguration(t, ctx, interrupted, trial, false)
+}
+
+func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool, trial *returnFailureTrial, multiple bool) {
 	clock := &replTestClock{now: time.Now().UTC().Truncate(time.Second)}
 	advance := func() {
 		if trial != nil {
