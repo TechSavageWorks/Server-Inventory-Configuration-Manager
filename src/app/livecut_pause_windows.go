@@ -35,36 +35,38 @@ func vsMissing(err error) bool {
 
 // vsCheckItem checks one item's type and security, without its children.
 // It reports whether the item is a folder to walk into.
-func vsCheckItem(p vsPair, source, rel string) (dir bool, kind string, err error) {
+// fixed says its security was put right (rule 301).
+func vsCheckItem(p vsPair, source, rel string) (dir, fixed bool, kind string, err error) {
 	from, to := filepath.Join(source, rel), filepath.Join(p.Dest, rel)
 	s, si, err := vsOpenSecurity(from, false)
 	if err != nil {
 		if vsMissing(err) {
-			return false, "vanished", fmt.Errorf("read original %s: %w", from, err)
+			return false, false, "vanished", fmt.Errorf("read original %s: %w", from, err)
 		}
-		return false, "read", fmt.Errorf("read original %s: %w", from, err)
+		return false, false, "read", fmt.Errorf("read original %s: %w", from, err)
 	}
 	defer windows.CloseHandle(s)
 	d, di, err := vsOpenSecurity(to, true)
 	if err != nil {
 		if vsMissing(err) {
-			return false, "new", fmt.Errorf("open copy %s: %w", to, err)
+			return false, false, "new", fmt.Errorf("open copy %s: %w", to, err)
 		}
-		return false, "read", fmt.Errorf("open copy %s: %w", to, err)
+		return false, false, "read", fmt.Errorf("open copy %s: %w", to, err)
 	}
 	defer windows.CloseHandle(d)
 	const kindMask = windows.FILE_ATTRIBUTE_DIRECTORY | windows.FILE_ATTRIBUTE_REPARSE_POINT
 	if si.FileAttributes&kindMask != di.FileAttributes&kindMask {
-		return false, "type", fmt.Errorf("different file or link type at %s", to)
+		return false, false, "type", fmt.Errorf("different file or link type at %s", to)
 	}
-	if err = vsCheckObject(s, d, di.NumberOfLinks <= 1 || di.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0); err != nil {
+	fixed, err = vsCheckObject(s, d, di.NumberOfLinks <= 1 || di.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0)
+	if err != nil {
 		k := "acl"
 		if rel == "" {
 			k = "rootacl"
 		}
-		return false, k, fmt.Errorf("%s: %w", to, err)
+		return false, false, k, fmt.Errorf("%s: %w", to, err)
 	}
-	return si.FileAttributes&kindMask == windows.FILE_ATTRIBUTE_DIRECTORY, "", nil
+	return si.FileAttributes&kindMask == windows.FILE_ATTRIBUTE_DIRECTORY, fixed, "", nil
 }
 
 // vsCheckTreeCollect is vsCheckTree that goes on past a difference:
@@ -74,7 +76,10 @@ func vsCheckTreeCollect(ctx context.Context, p vsPair, source, rel string, count
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	dir, kind, err := vsCheckItem(p, source, rel)
+	dir, fixed, kind, err := vsCheckItem(p, source, rel)
+	if fixed {
+		vsMeterOf(ctx).Fixed()
+	}
 	if err != nil {
 		if !found(vsTreeProblem{Rel: rel, Kind: kind, Err: err}) {
 			return errLcTooMany
@@ -106,8 +111,8 @@ func vsCheckTreeCollect(ctx context.Context, p vsPair, source, rel string, count
 		if p.System && vsIsSystemExcludedPath(child) {
 			continue
 		}
-		if vsFoldersOnly && !e.IsDir() {
-			continue // 3.6.5: folders only (files carry Robocopy's own copy of their security)
+		if vsFoldersOnlyOf(ctx) && !e.IsDir() {
+			continue // rule 301: files are covered by the sweep and the journal
 		}
 		if err := vsCheckTreeCollect(ctx, p, source, child, count, found); err != nil {
 			return err
@@ -157,7 +162,7 @@ func (o *lcWindowsOps) lcServiceFacts() ([]string, map[string]bool) {
 // lcPermFindings checks a drive's permissions over rels (nil: the whole
 // drive), collecting differences, checks each once more after
 // lcRecheckDelay, and returns the classified findings left.
-func (o *lcWindowsOps) lcPermFindings(ctx context.Context, p vsPair, source string, rels []string, whole bool, count *int) ([]cutFinding, error) {
+func (o *lcWindowsOps) lcPermFindings(ctx context.Context, plan *vsPlan, p vsPair, source string, rels []string, whole bool, count *int) ([]cutFinding, error) {
 	L := strings.ToUpper(p.Letter)
 	part := "permissions:" + L
 	var problems []vsTreeProblem
@@ -165,32 +170,77 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, p vsPair, source stri
 		problems = append(problems, pr)
 		return len(problems) <= cfMaxFindings
 	}
-	roots := rels
-	if whole {
-		roots = []string{""}
-	}
 	tooMany := false
-	for _, rel := range roots {
-		if err := vsCheckTreeCollect(ctx, p, source, rel, count, found); err != nil {
-			if errors.Is(err, errLcTooMany) {
-				tooMany = true
-				break
+	walk := func(c context.Context, roots []string) error {
+		for _, rel := range roots {
+			if err := vsCheckTreeCollect(c, p, source, rel, count, found); err != nil {
+				return err
 			}
+		}
+		return nil
+	}
+	// Rule 301: what this check covers. With a comparison of every item
+	// made before (and the journal readable from it): every folder, every
+	// path the journal names since, what that comparison left different and
+	// the final copy's changed set. Without one (or for the downtime
+	// choice, whole): every item again, in bulk from the agent when it can.
+	set, usable, why := []string(nil), false, ""
+	if !whole {
+		set, usable, _, why = o.a.vsSecCutoverSet(ctx, plan, p, source, rels)
+	} else if vsVerifyMode(o.verify) != vsVerifyDowntime {
+		set, usable, _, why = o.a.vsSecCutoverSet(ctx, plan, p, source, nil)
+	} else {
+		why = "the cutover compares every item during the downtime"
+	}
+	var err error
+	if usable {
+		o.a.vsLog("Permissions on %s: checking every folder and the %d items changed or still different since every item was compared.", L+":", len(set))
+		if err = walk(vsWithFoldersOnly(ctx), []string{""}); err == nil {
+			err = walk(ctx, set)
+		}
+	} else {
+		o.a.vsLog("Permissions on %s: comparing every item: %s.", L+":", why)
+		var rec vsSecSweep
+		var swept []vsTreeProblem
+		rec, swept, err = o.a.secSweep(ctx, p, source)
+		problems = append(problems, swept...)
+		*count += int(rec.Folders + rec.Files)
+		if err == nil && !whole {
+			// The final copy's changed set: compared again (it changed
+			// after the comparison of every item began).
+			err = walk(ctx, rels)
+		}
+	}
+	if err != nil {
+		if !errors.Is(err, errLcTooMany) {
 			return nil, err
 		}
+		tooMany = true
 	}
 	if len(problems) == 0 {
 		return nil, nil
 	}
 	if !tooMany {
 		// Check each difference once more after a short wait: a log that
-		// rotated or a temporary file removed mid-check settles.
+		// rotated or a temporary file removed mid-check settles. A
+		// permission difference is checked as one item (it was already
+		// applied again once).
 		if o.progress != nil {
 			o.progress(fmt.Sprintf("%d differences on %s:. Checking them once more in %d seconds.", len(problems), L, int(lcRecheckDelay.Seconds())))
 		}
 		time.Sleep(lcRecheckDelay)
 		var left []vsTreeProblem
 		for _, pr := range problems {
+			if pr.Kind == "acl" || pr.Kind == "rootacl" {
+				_, fixed, kind, e := vsCheckItem(p, source, pr.Rel)
+				if fixed {
+					vsMeterOf(ctx).Fixed()
+				}
+				if e != nil && kind != "vanished" {
+					left = append(left, vsTreeProblem{Rel: pr.Rel, Kind: kind, Err: e})
+				}
+				continue
+			}
 			n := 0
 			var again []vsTreeProblem
 			_ = vsCheckTreeCollect(vsWithoutMeter(ctx), p, source, pr.Rel, &n, func(q vsTreeProblem) bool { again = append(again, q); return len(again) <= cfMaxFindings })
@@ -201,7 +251,12 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, p vsPair, source stri
 	if len(problems) == 0 {
 		return nil, nil
 	}
+	shareRoots := vsShareRootsFor(plan)
 	stopped, running := o.lcServiceFacts()
+	var svcFolders map[string]string
+	if plan != nil {
+		svcFolders = vsServiceFolders(plan.Source, stopped)
+	}
 	var out []cutFinding
 	cutoff, settled := vsPassStart(p), 0
 	if !cutoff.IsZero() {
@@ -211,6 +266,7 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, p vsPair, source stri
 		path := L + `:\` + pr.Rel
 		src := vsFacts(filepath.Join(source, pr.Rel))
 		f := cfFinding(part, pr.Kind, path, pr.Err.Error(), src, vsFacts(filepath.Join(p.Dest, pr.Rel)), stopped, running)
+		vsSecClassify(&f, shareRoots, svcFolders)
 		// 3.6.4 (rule 299): a minor difference on an item the old server
 		// changed after this copy began (a rotating log) is expected while
 		// processes outside the stop list run; it is logged, not paused on.
@@ -226,6 +282,7 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, p vsPair, source stri
 	if len(out) == 0 && !tooMany {
 		return nil, nil
 	}
+	vsMeterOf(ctx).SetLeft(len(out))
 	if tooMany {
 		out = append(out, cfBlockingFinding(part, "many", fmt.Sprintf("More than %d differences on %s:", cfMaxFindings, L), "Too many differences to accept one by one. Find what still writes to the old server, stop it, then retry this part."))
 	}
@@ -410,4 +467,26 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 		a.livecut.rolledBack(req.Agent, req.Job, time.Now())
 	}
 	return map[string]any{"ok": true, "cutover": a.livecut.View()}, nil
+}
+
+// vsShareRootsFor reads the old server's shared folders ("d:\data\" to the
+// share name) for the classification of permission findings (rule 301);
+// empty when they cannot be read.
+func vsShareRootsFor(plan *vsPlan) map[string]string {
+	out := map[string]string{}
+	if plan == nil {
+		return out
+	}
+	shares, err := vsSourceShares(plan.Source)
+	if err != nil {
+		return out
+	}
+	for name, values := range shares.Definitions {
+		for _, v := range values {
+			if len(v) > 5 && strings.EqualFold(v[:5], "Path=") {
+				out[strings.ToLower(strings.TrimSuffix(v[5:], `\`))+`\`] = name
+			}
+		}
+	}
+	return out
 }

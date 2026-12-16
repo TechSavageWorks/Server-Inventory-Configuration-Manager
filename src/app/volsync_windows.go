@@ -359,6 +359,11 @@ func (a *application) vsListDests() []vsDest {
 // vsCopyRootSecurity gives the new volume's root the old drive's root
 // permissions and owner, with SetFileSecurity, which does not walk the tree.
 func vsCopyRootSecurity(source, dest string) error {
+	// Rule 301: owner, group, access and auditing with their inheritance
+	// flags, exactly; the older owner-and-access copy only when that fails.
+	if _, err := vsApplySourceSecurity(source, dest); err == nil {
+		return nil
+	}
 	info := uint32(windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION)
 	src, _ := windows.UTF16PtrFromString(source)
 	var need uint32
@@ -893,6 +898,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	// Source and destination are passed as robocopy arguments, never through a shell.
 	copyStart := time.Now()
 	args := vsRobocopyArgsFor(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, vsThreadsFor(p), p.System)
+	if p.NoAudit {
+		args = vsNoAuditArgs(args)
+	}
 	command := exec.CommandContext(ctx, robocopyPath(), args...)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	var output bytes.Buffer
@@ -937,11 +945,33 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		code = command.ProcessState.ExitCode()
 	}
 	text := output.String()
+	judgedFirst := ""
+	if !incremental && !p.NoAudit && !vsPassOK(code) && ctx.Err() == nil && vsAuditPrivilegeMissing(text) {
+		// Rule 301: this account may not copy auditing lists here. Copy
+		// owner and access, and let the permission check write auditing.
+		a.vsLog("Data drives: %s: auditing lists could not be copied (error 1314); copying owner and access now, the permission check copies auditing.", p.Letter+":")
+		a.vsSetPair(p.Letter, func(q *vsPair) { q.NoAudit, q.SecSweep = true, nil })
+		p.NoAudit = true
+		plain := exec.CommandContext(ctx, robocopyPath(), vsNoAuditArgs(args)...)
+		plain.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+		var again bytes.Buffer
+		plain.Stdout, plain.Stderr = &again, &again
+		err = plain.Run()
+		code = -1
+		if plain.ProcessState != nil {
+			code = plain.ProcessState.ExitCode()
+		}
+		text = text + "\r\n--- Copied again without auditing lists (error 1314) ---\r\n" + again.String()
+		judgedFirst = again.String()
+	}
 	judged := text // the pass whose result counts: the retry when one ran
+	if judgedFirst != "" {
+		judged = judgedFirst
+	}
 	var firstAttemptCopiedBytes, firstAttemptCopiedFiles int64
 	firstKnown := true
-	if !vsPassOK(code) && ctx.Err() == nil && vsHasTransient(text) {
-		if firstSummary := vsParseSummary(text); firstSummary.Found {
+	if !vsPassOK(code) && ctx.Err() == nil && vsHasTransient(judged) {
+		if firstSummary := vsParseSummary(judged); firstSummary.Found {
 			firstAttemptCopiedBytes = firstSummary.Bytes[1]
 			firstAttemptCopiedFiles = firstSummary.Files[1]
 		} else {
@@ -950,7 +980,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		// Windows ran short of resources for some files: copy again, slower
 		// and unbuffered, which sends only what is still missing.
 		a.vsLog("Data drives: %s: some files failed for lack of system resources (error 1450); copying them again more slowly.", p.Letter+":")
-		retry := exec.CommandContext(ctx, robocopyPath(), vsRetryArgsFor(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, p.System)...)
+		retryArgs := vsRetryArgsFor(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, p.System)
+		if p.NoAudit {
+			retryArgs = vsNoAuditArgs(retryArgs)
+		}
+		retry := exec.CommandContext(ctx, robocopyPath(), retryArgs...)
 		retry.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 		var again bytes.Buffer
 		retry.Stdout, retry.Stderr = &again, &again
@@ -1044,6 +1078,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 							q.SnapNow = &vsSnapNow{Listing: listing, File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, Payload: at.Payload, ResumedAt: at.ResumedAt, SampledAt: time.Now().UTC(), FileDone: at.FileDone, FileSize: at.FileSize, StartedAt: started}
 						})
 					})
+					if n, serr := vsSnapSecurity(source, p, snap.Copied); serr != nil {
+						a.vsLog("Data drives: %s: permissions of a file copied from the shadow copy could not be set (the permission check sets them): %v", p.Letter+":", serr)
+					} else if n > 0 {
+						a.vsLog("Data drives: %s: gave %d file(s) copied from the shadow copy the old server's permissions.", p.Letter+":", n)
+					}
 					if d := time.Since(snapCopyStart).Seconds(); d > 0 {
 						shadowSeconds += d
 					}
@@ -1142,6 +1181,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		totalDur = 0
 	}
 	var usedBytes, shadowStorageBytes int64
+	secSweepDue := false
 	paused := false
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
@@ -1237,7 +1277,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 		usedBytes = q.UsedBytes
 		shadowStorageBytes = q.ShadowStorageBytes
+		secSweepDue = !final && ctx.Err() == nil && q.State == "done" && vsSecSweepDue(*q, time.Now())
 	})
+	if secSweepDue {
+		// Rule 301: compare every item's security in the background now
+		// and then, so the cutover checks only what changed after.
+		a.vsSecSweepKick(p.Letter)
+	}
 	// Record drive sync history outside a.volsync.mu (leaf-lock discipline).
 	driveStatus := "ok"
 	switch {

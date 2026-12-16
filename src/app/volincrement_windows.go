@@ -101,7 +101,7 @@ func vsDeltaEligible(path string) bool {
 func vsSelectedArgs(src, dst string, names []string, links bool) []string {
 	args := []string{src, dst}
 	args = append(args, names...)
-	args = append(args, "/B", "/COPY:DATS", "/IS", "/IT", "/SECFIX", "/R:1", "/W:1", "/NP", "/NDL", "/NFL", "/BYTES")
+	args = append(args, "/B", "/COPY:DATSOU", "/IS", "/IT", "/SECFIX", "/R:1", "/W:1", "/NP", "/NDL", "/NFL", "/BYTES")
 	if links {
 		args = append(args, "/SL", "/SJ")
 	} else {
@@ -228,12 +228,18 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 			if e != nil {
 				return counts, e
 			}
+			if _, e := vsSnapSecurity(source, p, []string{rel}); e != nil {
+				return counts, e // rule 301: a full pass copies it with its security
+			}
 			counts.files++
 			counts.bytes += size
 			counts.wire += sent
 		}
 	}
 	run := func(args []string, expected int) error {
+		if p.NoAudit {
+			args = vsNoAuditArgs(args) // rule 301: auditing is written by the check
+		}
 		summary, err := copyPaths(ctx, args)
 		if err != nil {
 			return err

@@ -71,6 +71,10 @@ type lcCheckSel struct {
 	// unless every one was accepted before.
 	pause    bool
 	accepted map[string]bool
+	// sweep (rule 301): compare every item's security and fix it, while
+	// the old server runs, recording the result for the cutover
+	// (vsPair.SecSweep); what still differs is checked again at the cutover.
+	sweep bool
 }
 
 // lcSelPaused turns a check's findings into its outcome: nil when there
@@ -185,6 +189,26 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 			L := strings.ToUpper(p.Letter)
 			sel.say("permissions", L, "running", "")
 			source := `\\` + plan.Source + `\` + p.Letter + `$\`
+			if sel != nil && sel.sweep {
+				o.a.vsLog("Comparing ownership, access and auditing of every item on %s: with the old server.", p.Letter)
+				meter := o.permMeter(p, true, sel)
+				rec, problems, err := o.a.secSweep(vsWithMeter(ctx, meter), p, source)
+				meter.SetLeft(len(problems))
+				if err != nil && !errors.Is(err, errLcTooMany) {
+					sel.say("permissions", L, "failed", err.Error())
+					return fmt.Errorf("permissions on %s: could not be compared: %v", L+":", err)
+				}
+				for i, pr := range problems {
+					if i >= 50 {
+						o.a.vsLog("Permissions on %s: %d more items still differ; the cutover checks them again.", L+":", len(problems)-50)
+						break
+					}
+					o.a.vsLog("Permissions on %s: still differs after the automatic fix, checked again at the cutover: %s: %v", L+":", pr.Rel, pr.Err)
+				}
+				o.a.vsLog("Permissions on %s: %s (%s).", L+":", meter.Summary(time.Now()), rec.Method)
+				sel.say("permissions", L, "passed", meter.Summary(time.Now())+", the whole drive")
+				continue
+			}
 			if sel != nil && sel.pause {
 				rels, scoped := []string(nil), false
 				if scope != nil {
@@ -192,7 +216,7 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 				}
 				o.a.vsLog("Checking ownership, access and auditing on %s:.", p.Letter)
 				meter := o.permMeter(p, !scoped, sel)
-				findings, err := o.lcPermFindings(vsWithMeter(ctx, meter), p, source, rels, !scoped, &n)
+				findings, err := o.lcPermFindings(vsWithMeter(ctx, meter), plan, p, source, rels, !scoped, &n)
 				if err != nil {
 					sel.say("permissions", L, "failed", err.Error())
 					return err

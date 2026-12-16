@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -54,46 +55,135 @@ func vsSecuritySession(run func() error) error {
 	return run()
 }
 
-// Compare the ordered entries (including inherited/audit flags) independently
-// of self-relative descriptor offsets, padding and unused capacity.
-func vsDescriptorKey(sd *windows.SECURITY_DESCRIPTOR) (key [4]string, err error) {
+// vsSDFromWindows reads a descriptor into the comparison model (rule 301):
+// owner, group, control bits and both lists, each entry's type, flags and
+// raw body, independent of self-relative offsets, padding and spare space.
+func vsSDFromWindows(sd *windows.SECURITY_DESCRIPTOR) (vsSD, error) {
+	var out vsSD
 	if sd == nil || !sd.IsValid() {
-		return key, errors.New("invalid security information")
+		return out, errors.New("invalid security information")
 	}
 	owner, _, err := sd.Owner()
 	if err != nil || owner == nil {
-		return key, errors.New("missing owner")
+		return out, errors.New("missing owner")
 	}
 	group, _, err := sd.Group()
 	if err != nil || group == nil {
-		return key, errors.New("missing group")
+		return out, errors.New("missing group")
 	}
 	ctrl, _, err := sd.Control()
 	if err != nil {
-		return key, err
+		return out, err
 	}
-	key[0], key[1] = owner.String(), group.String()
-	key[2], key[3] = fmt.Sprintf("%x/", ctrl&0x1404), fmt.Sprintf("%x/", ctrl&0x2810)
+	out.Owner, out.Group, out.Control = owner.String(), group.String(), uint16(ctrl)
 	for part, get := range []func() (*windows.ACL, bool, error){sd.DACL, sd.SACL} {
 		acl, _, err := get()
 		if err != nil && !errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) {
-			return key, err
+			return out, err
 		}
 		if acl == nil {
-			key[2+part] += "nil/"
 			continue
 		}
-		key[2+part] += fmt.Sprintf("%d:", acl.AceCount)
+		list := &vsACL{}
 		for i := uint32(0); i < uint32(acl.AceCount); i++ {
 			var ace *windows.ACCESS_ALLOWED_ACE
 			if err := windows.GetAce(acl, i, &ace); err != nil {
-				return key, err
+				return out, err
 			}
-			key[2+part] += string(unsafe.Slice((*byte)(unsafe.Pointer(ace)), ace.Header.AceSize))
+			raw := unsafe.Slice((*byte)(unsafe.Pointer(ace)), ace.Header.AceSize)
+			list.Entries = append(list.Entries, vsACE{Type: ace.Header.AceType, Flags: ace.Header.AceFlags, Body: hex.EncodeToString(raw[4:])})
+		}
+		if part == 0 {
+			out.DACL = list
+		} else {
+			out.SACL = list
 		}
 	}
 	runtime.KeepAlive(sd)
-	return key, nil
+	return out, nil
+}
+
+// vsHandleFixer is vsFixSecurity's backend on two open handles: the old
+// server's item (read) and the copy (read and written).
+type vsHandleFixer struct {
+	src, dst windows.Handle
+	raw      *windows.SECURITY_DESCRIPTOR
+}
+
+func vsReadHandleSD(h windows.Handle) (*windows.SECURITY_DESCRIPTOR, vsSD, error) {
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, vsSecurityMask)
+	if err != nil {
+		return nil, vsSD{}, err
+	}
+	m, err := vsSDFromWindows(sd)
+	return sd, m, err
+}
+
+func (f *vsHandleFixer) ReadSource() (vsSD, error) {
+	raw, m, err := vsReadHandleSD(f.src)
+	f.raw = raw
+	return m, err
+}
+
+func (f *vsHandleFixer) ReadCopy() (vsSD, error) {
+	_, m, err := vsReadHandleSD(f.dst)
+	return m, err
+}
+
+// Apply writes the chosen parts of the old server's descriptor onto the
+// copy's handle with SetKernelObjectSecurity, which never walks the tree.
+// The protected bits travel in the descriptor's control (honoured by this
+// write, as by SetFileSecurity); merge sets SE_*_AUTO_INHERIT_REQ for the
+// lists in parts, a plain write clears them so the entries are stored as
+// given.
+func (f *vsHandleFixer) Apply(_ vsSD, parts vsSDParts, merge bool) error {
+	if f.raw == nil {
+		return errors.New("the old server's permissions were not read")
+	}
+	var request windows.SECURITY_DESCRIPTOR_CONTROL
+	if merge {
+		if parts&vsPartDACL != 0 {
+			request |= windows.SE_DACL_AUTO_INHERIT_REQ
+		}
+		if parts&vsPartSACL != 0 {
+			request |= windows.SE_SACL_AUTO_INHERIT_REQ
+		}
+	}
+	if err := f.raw.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ|windows.SE_SACL_AUTO_INHERIT_REQ, request); err != nil {
+		return err
+	}
+	var mask uint32
+	if parts&vsPartOwner != 0 {
+		mask |= windows.OWNER_SECURITY_INFORMATION
+	}
+	if parts&vsPartGroup != 0 {
+		mask |= windows.GROUP_SECURITY_INFORMATION
+	}
+	if parts&vsPartDACL != 0 {
+		mask |= windows.DACL_SECURITY_INFORMATION
+	}
+	if parts&vsPartSACL != 0 {
+		mask |= windows.SACL_SECURITY_INFORMATION
+	}
+	if mask == 0 {
+		return nil
+	}
+	ok, _, err := vsSetObjectSecurity.Call(uintptr(f.dst), uintptr(mask), uintptr(unsafe.Pointer(f.raw)))
+	runtime.KeepAlive(f.raw)
+	if ok == 0 {
+		return fmt.Errorf("permissions could not be written: %w", err)
+	}
+	return nil
+}
+
+// vsSDHashOfHandle is an open item's comparison hash (rule 301), or a
+// marker that never matches when its security cannot be read.
+func vsSDHashOfHandle(h windows.Handle) string {
+	_, m, err := vsReadHandleSD(h)
+	if err != nil {
+		return "!" + err.Error()
+	}
+	return vsSDHash(m)
 }
 
 func vsOpenSecurity(path string, write bool) (windows.Handle, windows.ByHandleFileInformation, error) {
@@ -120,76 +210,32 @@ func vsOpenWithSharing(path string, write bool, sharing uint32) (windows.Handle,
 	return h, info, nil
 }
 
-func vsCheckObject(src, dst windows.Handle, repair bool) error {
-	want, err := windows.GetSecurityInfo(src, windows.SE_FILE_OBJECT, vsSecurityMask)
-	if err != nil {
-		return err
-	}
-	key, err := vsDescriptorKey(want)
-	if err != nil {
-		return err
-	}
-	read := func() ([4]string, error) {
-		got, err := windows.GetSecurityInfo(dst, windows.SE_FILE_OBJECT, vsSecurityMask)
+// vsCheckObject compares one item's security with the old server's and,
+// when repair is allowed, gives the copy exactly the old server's security
+// and reads it back (vsFixSecurity, rule 301). fixed says it was put right.
+func vsCheckObject(src, dst windows.Handle, repair bool) (fixed bool, err error) {
+	return vsFixSecurity(&vsHandleFixer{src: src, dst: dst}, repair)
+}
+
+// vsApplySourceSecurity gives one copied item the old server's security
+// (files written from a shadow copy, a drive's top folder).
+func vsApplySourceSecurity(from, to string) (bool, error) {
+	var fixed bool
+	err := vsSecuritySession(func() error {
+		s, _, err := vsOpenSecurity(from, false)
 		if err != nil {
-			return [4]string{}, err
+			return err
 		}
-		return vsDescriptorKey(got)
-	}
-	before, err := read()
-	if err != nil || before == key {
-		return err
-	}
-	if !repair {
-		return errors.New("permissions differ on the receiving drive; no change was made to this protected location")
-	}
-	ctrl, _, err := want.Control()
-	if err != nil {
-		return err
-	}
-	// Windows drops the AUTO_INHERITED state on a raw write unless the
-	// matching request bit accompanies it. Keep protected and inherited
-	// descriptors distinct and still compare the resulting flags on disk.
-	var request windows.SECURITY_DESCRIPTOR_CONTROL
-	if ctrl&windows.SE_DACL_AUTO_INHERITED != 0 {
-		request |= windows.SE_DACL_AUTO_INHERIT_REQ
-	}
-	if ctrl&windows.SE_SACL_AUTO_INHERITED != 0 {
-		request |= windows.SE_SACL_AUTO_INHERIT_REQ
-	}
-	if err := want.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ|windows.SE_SACL_AUTO_INHERIT_REQ, request); err != nil {
-		return err
-	}
-	// Do not turn an absent audit list into a present, empty one when
-	// the only difference is in file access. Write only changed components.
-	var mask uint32
-	if before[0] != key[0] {
-		mask |= windows.OWNER_SECURITY_INFORMATION
-	}
-	if before[1] != key[1] {
-		mask |= windows.GROUP_SECURITY_INFORMATION
-	}
-	if before[2] != key[2] {
-		mask |= windows.DACL_SECURITY_INFORMATION
-	}
-	if before[3] != key[3] {
-		mask |= windows.SACL_SECURITY_INFORMATION
-	}
-	ok, _, err := vsSetObjectSecurity.Call(uintptr(dst), uintptr(mask), uintptr(unsafe.Pointer(want)))
-	runtime.KeepAlive(want)
-	if ok == 0 {
-		return err
-	}
-	after, err := read()
-	if err != nil {
-		return err
-	}
-	for i, label := range []string{"owner", "group", "access or inheritance", "auditing or inheritance"} {
-		if after[i] != key[i] {
-			return fmt.Errorf("%s still differs after applying permissions", label)
+		defer windows.CloseHandle(s)
+		d, di, err := vsOpenSecurity(to, true)
+		if err != nil {
+			return err
 		}
-	}
-	return nil
+		defer windows.CloseHandle(d)
+		fixed, err = vsCheckObject(s, d, di.NumberOfLinks <= 1 || di.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0)
+		return err
+	})
+	return fixed, err
 }
 
 func vsCheckTree(ctx context.Context, p vsPair, source, rel string, count *int) error {
@@ -197,13 +243,23 @@ func vsCheckTree(ctx context.Context, p vsPair, source, rel string, count *int) 
 }
 
 // vsSecurityWarn, when set, takes a security difference the check could not
-// put right instead of failing on it. The live cutover sets it and logs
-// every one; anything else still fails.
+// put right instead of failing on it. Only callers outside the live
+// cutover may set it (the live cutover pauses on what is left, rule 301).
 var vsSecurityWarn func(string)
 
-// vsFoldersOnly: the final check compares the security of every folder,
-// not of each file. Tests that check files clear it.
-var vsFoldersOnly = true
+type vsFoldersKey struct{}
+
+// vsWithFoldersOnly makes a walk compare folders only: the live cutover
+// with a usable comparison of every item from before (rule 301) checks
+// every folder and, separately, the files the journal names after it.
+func vsWithFoldersOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, vsFoldersKey{}, true)
+}
+
+func vsFoldersOnlyOf(ctx context.Context) bool {
+	v, _ := ctx.Value(vsFoldersKey{}).(bool)
+	return v
+}
 
 // vsChangedSlack allows for the two servers' clocks when an item is judged
 // changed after the copy started.
@@ -257,7 +313,11 @@ func vsCheckTreeIn(ctx context.Context, p vsPair, source, rel string, count *int
 	if si.FileAttributes&kind != di.FileAttributes&kind {
 		return fmt.Errorf("different file or link type at %s", to)
 	}
-	if err = vsCheckObject(s, d, di.NumberOfLinks <= 1 || di.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0); err != nil {
+	fixed, err := vsCheckObject(s, d, di.NumberOfLinks <= 1 || di.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0)
+	if fixed {
+		vsMeterOf(ctx).Fixed()
+	}
+	if err != nil {
 		if tolerant && (vsFileTime(si.LastWriteTime).After(cutoff) || vsFileTime(si.CreationTime).After(cutoff)) {
 			*changed++
 			return nil
@@ -294,16 +354,48 @@ func vsCheckTreeIn(ctx context.Context, p vsPair, source, rel string, count *int
 		if p.System && vsIsSystemExcludedPath(child) {
 			continue
 		}
-		if vsFoldersOnly && !e.IsDir() {
-			// Files take their permissions from their folder in nearly
-			// every tree, and Robocopy copied each file's own security.
-			// Opening every file on the old server took hours on a drive
-			// of 42 million files (PCRODBROCNEW, 2026-12-16).
-			continue
+		if vsFoldersOnlyOf(ctx) && !e.IsDir() {
+			continue // rule 301: files are covered by the sweep and the journal
 		}
 		if err := vsCheckTreeIn(ctx, p, source, child, count, since, changed, write); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// vsDescriptorKey is the comparison key in four parts (owner, group,
+// access, auditing) for the review list; the same exact comparison as
+// vsSDKey (rule 301).
+func vsDescriptorKey(sd *windows.SECURITY_DESCRIPTOR) ([4]string, error) {
+	m, err := vsSDFromWindows(sd)
+	if err != nil {
+		return [4]string{}, err
+	}
+	c := vsSDCanonOf(m)
+	return [4]string{c.Owner, c.Group, c.DACL.key(), c.SACL.key()}, nil
+}
+
+// vsSnapSecurity gives files written from a shadow copy (which carries
+// their contents only) the old server's security exactly (rule 301). The
+// security is read from the live item: opening only to read its security
+// is allowed even while a program holds the file open. A failure is
+// returned for the first item; the permission check finds any left.
+func vsSnapSecurity(source string, p vsPair, rels []string) (fixed int, err error) {
+	for _, rel := range rels {
+		ok, e := vsApplySourceSecurity(filepath.Join(source, rel), filepath.Join(p.Dest, rel))
+		if e != nil {
+			if vsGone(e) {
+				continue
+			}
+			if err == nil {
+				err = fmt.Errorf("%s: %w", rel, e)
+			}
+			continue
+		}
+		if ok {
+			fixed++
+		}
+	}
+	return fixed, err
 }

@@ -165,6 +165,7 @@ func cfExt(exts ...string) func(string) bool {
 var cfOwners = []cfOwner{
 	{match: cfHas(`\windows\ntds\`), service: "NTDS", label: "the Active Directory database", critical: true},
 	{match: cfHas(`\windows\sysvol\`), service: "DFSR", label: "SYSVOL", critical: true},
+	{match: cfHas(`\windows\sysvol_dfsr\`), service: "DFSR", label: "SYSVOL", critical: true},
 	{match: cfExt(".mdf", ".ndf", ".ldf"), service: "MSSQLSERVER", label: "a SQL Server database", critical: true},
 	{match: func(p string) bool { return strings.HasSuffix(p, ".edb") && strings.Contains(p, `exchange`) }, service: "MSExchangeIS", label: "an Exchange database", critical: true},
 	{match: cfHas(`\system32\dhcp\`), service: "DHCPServer", label: "the DHCP database", critical: true},

@@ -460,3 +460,9 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [298](rules/291-300.md#rule-298) | Every kind of server cuts over correctly |
 | [299](rules/291-300.md#rule-299) | A cutover that finds a problem waits for you instead of failing |
 | [300](rules/291-300.md#rule-300) | Show log has both sides of a cutover and the permission check counts as it goes |
+
+## Rules 301–310
+
+| Rule | Title |
+|---|---|
+| [301](rules/301-310.md#rule-301) | Every file and folder keeps exactly the old server's permissions |

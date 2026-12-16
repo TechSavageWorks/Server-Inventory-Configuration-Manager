@@ -617,7 +617,7 @@ func vsFinalMirrorArgs(source, dest, rel string, links, system bool) []string {
 func vsFinalNamedArgs(src, dst string, names []string, links bool) []string {
 	args := []string{src, dst}
 	args = append(args, names...)
-	args = append(args, "/B", "/COPY:DATS", "/IS", "/IT", "/SECFIX", "/R:3", "/W:5", "/NP", "/NDL", "/NFL", "/BYTES")
+	args = append(args, "/B", "/COPY:DATSOU", "/IS", "/IT", "/SECFIX", "/R:3", "/W:5", "/NP", "/NDL", "/NFL", "/BYTES")
 	if links {
 		args = append(args, "/SL", "/SJ")
 	} else {
@@ -674,6 +674,9 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 	var inUse []string
 	var transient sync.Mutex // a 1450 retry runs alone
 	runCopy := func(args []string, expected int) error {
+		if p.NoAudit {
+			args = vsNoAuditArgs(args) // rule 301: auditing is written by the check
+		}
 		summary, text, code := vsFinalRobocopy(ctx, args)
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -803,6 +806,9 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 		}
 		if len(snap.Gone) > 0 {
 			return res, fmt.Errorf("%s was gone from the shadow copy", snap.Gone[0])
+		}
+		if _, err := vsSnapSecurity(source, p, snap.Copied); err != nil {
+			return res, fmt.Errorf("permissions of a file copied from the shadow copy: %v", err)
 		}
 		res.snapped = snap.Copied
 		res.snapBytes = snap.Bytes

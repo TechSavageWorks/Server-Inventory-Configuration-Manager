@@ -120,6 +120,14 @@ type vsPair struct {
 	FinalFrom vsCursor `json:"finalFrom,omitempty"`
 	// FinalRun is what the last final copy did, or is doing.
 	FinalRun *vsFinalRun `json:"finalRun,omitempty"`
+	// SecSweep is the last comparison of every item's security made while
+	// the old server runs (rule 301); the cutover checks only what the
+	// journal names after it, every folder, and what it left different.
+	SecSweep *vsSecSweep `json:"secSweep,omitempty"`
+	// NoAudit: robocopy could not copy auditing lists (error 1314, the
+	// privilege to manage auditing is missing); passes copy owner and
+	// access only and the permission check writes auditing (rule 301).
+	NoAudit bool `json:"noAudit,omitempty"`
 }
 
 // vsFailedFile is one file robocopy could not copy, with its reason and size when known.
@@ -454,7 +462,7 @@ func vsRobocopyArgsFor(source, dest string, final, links bool, threads int, syst
 	if threads < 1 || threads > 64 {
 		threads = 16
 	}
-	args := []string{source, dest, "/MIR", "/B", "/COPY:DATS", "/DCOPY:DAT"}
+	args := []string{source, dest, "/MIR", "/B", "/COPY:DATSOU", "/DCOPY:DAT"}
 	if links {
 		args = append(args, "/SJ", "/SL")
 	} else {
@@ -1168,6 +1176,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.Receipt = nil
 	q.Journal = vsCursor{}
 	q.FinalFrom, q.FinalRun = vsCursor{}, nil
+	q.SecSweep, q.NoAudit = nil, false
 	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0
 	q.State, q.Step, q.FinalOK, q.RootACL, q.Error, q.Note = "", "", false, false, "", ""
@@ -1953,4 +1962,27 @@ func vsApplyAgentVolumes(plan *vsPlan, disks []replDiskInfo) bool {
 		}
 	}
 	return changed
+}
+
+// vsAuditPrivilegeMissing: robocopy could not copy auditing lists because
+// the account lacks the right to manage auditing (error 1314, rule 301).
+func vsAuditPrivilegeMissing(text string) bool {
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		if m := vsErrorLine.FindStringSubmatch(line); m != nil && m[1] == "1314" {
+			return true
+		}
+	}
+	return false
+}
+
+// vsNoAuditArgs copies owner and access only (the permission check then
+// writes the auditing lists itself, rule 301).
+func vsNoAuditArgs(args []string) []string {
+	out := append([]string(nil), args...)
+	for i, a := range out {
+		if strings.EqualFold(a, "/COPY:DATSOU") {
+			out[i] = "/COPY:DATSO"
+		}
+	}
+	return out
 }

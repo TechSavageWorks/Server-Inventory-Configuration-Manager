@@ -1195,7 +1195,10 @@ func (o *lcWindowsOps) verifyEverything() error {
 	if o.progress != nil {
 		o.progress("Every file matches. Checking ownership, access and auditing of every item while the old server still runs.")
 	}
-	return o.verifyFilesWith(false, true, nil)
+	// Rule 301: every item's security is compared (in bulk from the old
+	// server's agent when it can) and fixed; what still differs is checked
+	// again at the cutover, where it can pause, never only logged.
+	return o.verifyFilesSel(false, true, nil, &lcCheckSel{shares: true, sweep: true})
 }
 
 // lcAnyPassSince says whether any of the letters ran a pass since start.

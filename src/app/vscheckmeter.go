@@ -25,6 +25,7 @@ type vsCheckMeter struct {
 	Log                      func(line string)
 
 	items, folders       int64
+	fixed, left          int64
 	start, last, lastLog time.Time
 	everStarted          bool
 }
@@ -105,6 +106,49 @@ func (m *vsCheckMeter) Tick(dir bool) {
 	}
 }
 
+// Fixed counts an item whose security differed and was put right
+// automatically (rule 301).
+func (m *vsCheckMeter) Fixed() {
+	if m != nil {
+		m.fixed++
+	}
+}
+
+// SetLeft records how many items still differ after the automatic fix and
+// the second look (rule 301).
+func (m *vsCheckMeter) SetLeft(n int) {
+	if m != nil {
+		m.left = int64(n)
+	}
+}
+
+// FixedCount and LeftCount are those counts.
+func (m *vsCheckMeter) FixedCount() int64 {
+	if m == nil {
+		return 0
+	}
+	return m.fixed
+}
+
+func (m *vsCheckMeter) LeftCount() int64 {
+	if m == nil {
+		return 0
+	}
+	return m.left
+}
+
+// fixText says the automatic fixes and what is still different.
+func (m *vsCheckMeter) fixText() string {
+	text := ""
+	if m.fixed > 0 {
+		text += ", " + vsGroupDigits(m.fixed) + " fixed automatically"
+	}
+	if m.left > 0 {
+		text += ", " + vsGroupDigits(m.left) + " still different"
+	}
+	return text
+}
+
 // Count is the number of items compared so far.
 func (m *vsCheckMeter) Count() int64 {
 	if m == nil {
@@ -156,7 +200,7 @@ func (m *vsCheckMeter) Detail(now time.Time) string {
 		left := time.Duration(float64(total-m.items) / rate * float64(time.Second))
 		text += ", about " + vsSpanText(left) + " left"
 	}
-	return text
+	return text + m.fixText()
 }
 
 // vsGroupDigits writes 1234567 as 1,234,567.
@@ -236,7 +280,7 @@ func (m *vsCheckMeter) Summary(now time.Time) string {
 	if m.everStarted && now.After(m.start) {
 		elapsed = now.Sub(m.start)
 	}
-	return vsGroupDigits(m.items) + " " + m.Unit() + " checked in " + vsSpanText(elapsed)
+	return vsGroupDigits(m.items) + " " + m.Unit() + " checked in " + vsSpanText(elapsed) + m.fixText()
 }
 
 // vsMeterLine is the step's and the log's line for a running check.
