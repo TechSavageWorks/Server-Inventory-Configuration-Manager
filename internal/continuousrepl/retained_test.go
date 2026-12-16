@@ -3,9 +3,11 @@ package continuousrepl
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"math"
 	"os"
+	"os/exec"
 	"testing"
 	"time"
 )
@@ -321,6 +323,87 @@ func TestRetainedPublication(t *testing.T) {
 				_, err = OpenBufferedSource(dir, id)
 				requireError(t, err, ErrReconcile)
 			}
+		})
+	}
+}
+
+// A reader exit during staging must leave the original head replayable.
+// After fence invalidation the usual reconciliation rules apply, even
+// when the writer still has a complete, independent copy of the input.
+func TestRetainedProcessExit(t *testing.T) {
+	const key = "SIMM_TEST_RETAINED_EXIT"
+	capture := func(t *testing.T, q *BufferedSource, log *fixtureLog, phase string) (Position, error) {
+		start := log.Tip.Stream.Boundary()
+		return q.CaptureRetained(context.Background(), start, log.Tip, []int{5, 5, 5}, func(_ context.Context, cursor uint64) ([]byte, error) {
+			if phase == "read" && cursor == start.Cursor+2 {
+				os.Exit(42)
+			}
+			if phase == "duplicate" {
+				t.Fatal("already committed input read twice")
+			}
+			return log.Change(cursor)
+		})
+	}
+	if phase := os.Getenv(key); phase != "" {
+		log := loadLog(t, ".")
+		q := resumeBuffered(t, ".", log.Tip.Stream)
+		switch phase {
+		case "invalidate":
+			q.fence.file = &crashAfterSync{q.fence.file, 1}
+		case "data":
+			q.input.file = &crashAfterSync{q.input.file, 1}
+		case "checkpoint":
+			q.input.file = &crashAfterSync{q.input.file, 2}
+		case "published":
+			q.fence.file = &crashAfterSync{q.fence.file, 2}
+		}
+		_, err := capture(t, q, log, phase)
+		t.Fatalf("missed exit during %s: %v", phase, err)
+	}
+	for _, phase := range []string{"read", "invalidate", "data", "checkpoint", "published"} {
+		t.Run(phase, func(t *testing.T) {
+			dir, id, q, dst := groupPair(t, 82, 8192)
+			log := newLog(id)
+			for i := byte(1); i <= 3; i++ {
+				log.add(t, []byte{0, 0, 0, 0, i})
+			}
+			log.persist(t, dir)
+			requireOK(t, q.Close())
+			exe, err := os.Executable()
+			requireOK(t, err)
+			cmd := exec.Command(exe, "-test.run=^TestRetainedProcessExit$")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), key+"="+phase)
+			out, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 42 {
+				t.Fatalf("child %v: %s", err, out)
+			}
+			q, err = OpenBufferedSource(dir, id)
+			if phase != "read" && phase != "published" {
+				requireError(t, err, ErrReconcile)
+				return
+			}
+			requireOK(t, err)
+			keep(t, q)
+			if phase == "read" {
+				checkGroupBacklog(t, q, id.Boundary(), 0, 0, 0)
+				got, err := capture(t, q, loadLog(t, dir), "")
+				requireOK(t, err)
+				if got != log.Tip {
+					t.Fatal("wrong replay position")
+				}
+			} else {
+				_, err = capture(t, q, loadLog(t, dir), "duplicate")
+				requireError(t, err, ErrSequence)
+			}
+			checkGroupBacklog(t, q, log.Tip, 3, 0, 0)
+			n, err := q.DrainGroups(context.Background(), groupPost(dst))
+			requireOK(t, err)
+			if n != 3 {
+				t.Fatal("lost or duplicate input")
+			}
+			verifyGroupImage(t, dst, log.Tip)
 		})
 	}
 }
