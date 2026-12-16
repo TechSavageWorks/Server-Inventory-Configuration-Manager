@@ -474,6 +474,22 @@ function Test-DomainController {
     else { Add-Check 'dc-events' 'dc' 'Errors since the start' 'warn' ($errs.Count.ToString() + ' errors since the start (DCOM 10016 left out): ' + ($sum -join '; ') + '. Event Viewer on this DC has the detail.') }
 }
 
+# Windows activation: a moved server sees new hardware and may need to
+# activate again. An activation with its own key (KMS, Active Directory or
+# online) is tried by itself once; a key is never changed.
+function Test-Activation {
+    $filter = "PartialProductKey IS NOT NULL AND ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f'"
+    $p = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter $filter -ErrorAction SilentlyContinue) | Select-Object -First 1
+    if (-not $p) { Add-Check 'activation' 'windows' 'Windows activation' 'warn' 'The activation state could not be read.'; return }
+    $states = @{ 0 = 'unlicensed'; 1 = 'activated'; 2 = 'in its grace period'; 3 = 'in its grace period (hardware changed)'; 4 = 'in its grace period'; 5 = 'not genuine'; 6 = 'in its extended grace period' }
+    if ([int]$p.LicenseStatus -eq 1) { Add-Check 'activation' 'windows' 'Windows activation' 'pass' ('Windows is activated (' + [string]$p.Name + ').'); return }
+    $before = $states[[int]$p.LicenseStatus]
+    try { Invoke-CimMethod -InputObject $p -MethodName Activate -ErrorAction Stop | Out-Null } catch { Write-MoveLog ('Activation was tried and refused: ' + $_.Exception.Message) }
+    $p = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter $filter -ErrorAction SilentlyContinue) | Select-Object -First 1
+    if ($p -and [int]$p.LicenseStatus -eq 1) { Add-Check 'activation' 'windows' 'Windows activation' 'pass' 'Windows is activated.' ('Activated Windows with its own key (it was ' + $before + ').'); return }
+    Add-Check 'activation' 'windows' 'Windows activation' 'warn' ('Windows is ' + $before + ' and activating with its own key did not work from here. Activate it in Settings (or with the KMS or volume key the old server used); the server keeps running meanwhile.')
+}
+
 function Invoke-Checks($Plan) {
     $script:Health.checks = @(); $script:Health.fixed = @()
     foreach ($step in @(
@@ -484,6 +500,7 @@ function Invoke-Checks($Plan) {
             { Test-Dns },
             { Test-Shares },
             { Test-Services $Plan },
+            { Test-Activation },
             { Test-DomainController })) {
         try { & $step } catch { Write-MoveLog ('A check could not run: ' + $_.Exception.Message) }
     }
