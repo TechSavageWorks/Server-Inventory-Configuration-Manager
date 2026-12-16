@@ -51,6 +51,11 @@ type bhFacts struct {
 	RunningFromVHD bool            `json:"runningFromVhd"`
 	Attached       bool            `json:"attached"`
 	GuestDrivers   *bhGuestDrivers `json:"guestDrivers"`
+	// Rehearsed: CheckFiles tried every write Prepare makes (rule 307,
+	// Test-PrepareWrites); a write it could not fix is one of Blocks,
+	// starting "Prepare could not write".
+	Rehearsed        bool    `json:"rehearsed,omitempty"`
+	RehearsalSeconds float64 `json:"rehearsalSeconds,omitempty"`
 	Disks          []bhDisk        `json:"disks,omitempty"`
 	Blocks         []string        `json:"blocks"`
 	Notes          []string        `json:"notes"`

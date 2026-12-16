@@ -30,6 +30,7 @@ var (
 )
 
 func (a *application) ahStore() *ahStore {
+	a.sfUseRehearser()
 	path := ahStorePath(a.update.appDataRoot)
 	s, _ := ahStores.LoadOrStore(path, &ahStore{path: path})
 	return s.(*ahStore)

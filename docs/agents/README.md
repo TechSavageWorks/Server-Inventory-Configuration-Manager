@@ -471,3 +471,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [304](rules/301-310.md#rule-304) | A manual Check for updates asks for a fresh answer |
 | [305](rules/301-310.md#rule-305) | A shutdown that takes long waits for you instead of failing |
 | [306](rules/301-310.md#rule-306) | Slow and failure-prone checks run ahead of the cutover and are reused in the downtime |
+| [307](rules/301-310.md#rule-307) | Prepare's writes are rehearsed before the old server stops, and every write takes over what Windows refuses |

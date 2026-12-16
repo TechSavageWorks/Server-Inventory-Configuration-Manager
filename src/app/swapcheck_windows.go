@@ -173,3 +173,20 @@ func (a *application) sfGateBefore(job string, beforeShutdown bool) (ahReuse, er
 	}
 	return reuse, nil
 }
+
+// sfRehearser is the Prepare rehearsal (rule 307) the cutover's ahead
+// checks read: the rehearsal runs inside every swap check (CheckFiles,
+// Test-PrepareWrites), so this only reads the last check; it never runs
+// anything.
+type sfRehearser struct{ a *application }
+
+func (r sfRehearser) prepareRehearsal(job string) (lcPrepRehearsal, error) {
+	return sfRehearsalFrom(r.a.sfCheckLoad(), job)
+}
+
+var sfRehearserOnce sync.Once
+
+// sfUseRehearser plugs the rehearsal into the ahead hook once.
+func (a *application) sfUseRehearser() {
+	sfRehearserOnce.Do(func() { lcPrepRehearse = sfRehearser{a} })
+}
