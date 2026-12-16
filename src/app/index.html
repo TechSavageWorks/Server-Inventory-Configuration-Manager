@@ -29186,11 +29186,12 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function rvGuideCall(r,v,action){
     if(rv.busy||v!==rv.guide||r!==rv.record){return;}
     var body={id:r.id,action:action,revision:r.guided.version};
-    if(action==='connect'||action==='finish'||action==='preview'){body.evidence=v.raw||'';}
+    var reviewed=action==='connect'||action==='finish'||action==='resume-return';
+    if(reviewed||action==='preview'){body.evidence=v.raw||'';}
     if(action==='connect'){body.address=rv.address;}
     if(action!=='preview'&&action!=='template'){
       Object.keys(v.fields).forEach(function(key){body[key]=v.fields[key];});
-      if(action==='connect'||action==='finish'){
+      if(reviewed){
         if(!v.preview||vmArr(v.preview.problems).length){return;}
         body.reviewed=v.preview.digest;
       }
@@ -29219,7 +29220,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     return !problems.length;
   }
   function rvGuideRender(parent,r){
-    var g=r.guided,step=g.step,key=r.id+'|'+g.version,host=g.boundary.host,done=step==='complete'||step==='cancelled';
+    var g=r.guided,step=g.step,key=r.id+'|'+g.version+'|'+(r.access&&r.access.version||0),host=g.boundary.host,done=step==='complete'||step==='cancelled';
+    var reverse=g.reviewOnInterrupt&&rpJob(r.agent,r.reverseJob),paused=reverse&&reverse.status&&reverse.status.state==='paused';
     var v=rv.guide&&rv.guide.key===key?rv.guide:(rv.guide={key:key,fields:{}}),fields=v.fields;
     var stage={review:0,seeding:1,copying:1,starting:2,client:2,protection:3,complete:3,cancelled:0}[step];
     var frozen=!!rpTime(g.frozenAt),owners={unconfirmed:'Verify both servers',unknown:'Unknown. Keep clients blocked.',replacement:'Replacement · '+r.server,frozen:'Writes frozen',original:'Original · '+host};
@@ -29238,6 +29240,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     }
     function pause(){
       var options=rcAdd(box,'details','rc-detail');rcAdd(options,'summary','','Record a problem or stop here');
+      if(paused){options.open=true;}
       rcAdd(options,'p','migrate-help','Keep both copies. A hold blocks the return and asks the replacement to pause its reverse job. Verify that copying has stopped and check isolation separately.');
       var hold={};rcField(options,hold,'reference','Incident reference');
       function incident(title,action){rcButton(options,title,action,function(){v.fields={reference:hold.reference||''};rvGuideCall(r,v,action);});}
@@ -29246,6 +29249,31 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         rcAdd(options,'p','migrate-help','Cancelling before a copy removes only this operation’s failback media.');
         incident('Cancel this return and delete media','cancel');
       }
+    }
+    function recover(){
+      if(!r.access||r.access.pending||r.access.state!=='blocked'){
+        rcProblem(box,'Open Client isolation and choose Block both. Confirm that writers have stopped on every other path before reviewing the interruption.');
+        return;
+      }
+      rcAdd(box,'h3','','Reconcile the replacement’s writes');
+      if(!v.preview){
+        help('Keep both machines blocked. Check the replacement and its paired receiver. Use a fresh read-only export from the replacement and the independent client log. Never repeat a write with an uncertain result.');
+        button('Get recovery template','template');
+        if(v.template){
+          rcDocument(box,v.template,'Recovery report template','SIMM-return-recovery.json');
+          help('Set observedAt to the UTC observation time after the hold and block. Use a new report reference. List IDs and SHA-256 results in commit order under acknowledged and recovered. Verify every outcome before leaving unconfirmed empty. Evidence expires after ten minutes.');
+        }
+        rcReport(box,v,'Choose the recovery report',24,function(){v.fields={};});
+        button('Compare acknowledged writes','preview',true);
+        return;
+      }
+      var p=v.preview,l=p.loss||{};
+      box.appendChild(dpFacts([['Report',p.report],['Owner',p.owner],['Protected fallback',p.rollback],['Acknowledged',String(l.expected)],['On replacement',String(l.observed)],['Differences',l.missing+' missing · '+l.altered+' altered · '+l.duplicates+' repeated · '+l.unexpected+' unexpected']]));
+      rcButton(row(),'Change report','edit-report',function(){v.preview=null;v.fields={};rv.error='';rvRender();});
+      if(vmArr(p.problems).length){p.problems.forEach(function(line){rcProblem(box,line);});return;}
+      confirm(r.server,'The replacement alone owns the data. The original is isolated on the approved receiver media.','All writers are stopped and I accounted for every acknowledgement.');
+      help('Resume compares both disks again. Both machines stay blocked. Cutover, startup and each change in client access need separate approval.');
+      button('Resume reverse copy','resume-return',true);
     }
     function report(final){
       if(!v.preview){
@@ -29273,6 +29301,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     }
     rcAdd(box,'h3','',rvStageNames[step]||'Check the current return');
     box.appendChild(dpFacts([['Last recorded writer',owners[g.writer]||'Check ownership'],['Shared point',fmtWhen(g.boundary.point)],['Operation',r.id,true],['Fallback',g.initial&&g.initial.rollback]]));
+    if(g.recovered){box.appendChild(dpFacts([['Last recovery review',g.recovered.report],['Reviewed',fmtWhen(g.recovered.at)],['Acknowledged writes',String(g.recovered.loss.expected)]]));}
     if((r.access&&r.access.state!=='removed')||step==='copying'&&!frozen&&!g.hold){
       var opt=row();
       if(r.access){rcAdd(opt,'span','migrate-help','Client access · '+isoSummary(r.access)+' (last recorded)');}
@@ -29295,10 +29324,16 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       var bar=row();
       function openJob(cut){actShow(byId('rvDialog'),false);rpOpenJob(r.agent+'|'+r.reverseJob);if(cut){rpCutOpenForm();}}
       rcButton(bar,'Open the reverse job','job',function(){openJob(false);});
-      if(g.hold){
+      if(g.hold&&g.reviewOnInterrupt){
+        recover();
+      }else if(g.hold){
         reference();confirm(r.server,frozen?'I verified that both servers are still isolated and writes remain frozen.':'I verified the replacement alone serves clients and the original is isolated.');
         help('After the issue is resolved, resume the paused reverse job separately. Verify that only the approved copy is running.');
         button('Record resolution','resolve',true);
+      }else if(g.recovered&&!frozen&&(!reverse||!reverse.status||reverse.status.returnReview!==g.recovered.digest)){
+        help('Check the reverse job on the replacement. Reopen this return when the new disk comparison finishes. If the agent still shows the earlier pause, record a new hold and review fresh evidence.');
+      }else if(paused){
+        rcProblem(box,'The reverse copy was paused. Record a hold, block both machines in Client isolation and reconcile the independent client log before resuming.');
       }else if(!frozen){
         if(r.access){help('Drain active sessions and stop application writes. The console blocks the listed ports on both VMs and verifies the rules before recording the freeze. Cover all other paths separately.');}
         else{help('Let the reverse job catch up. Drain sessions and stop new writes. Block client traffic outside both servers, for example at the load balancer. A local firewall rule may disappear when the server boots from the copy.');}

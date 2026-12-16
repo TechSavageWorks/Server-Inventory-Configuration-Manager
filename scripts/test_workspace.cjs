@@ -5711,6 +5711,47 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(calls,['access-preview','access-enable']);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
+ await check('Guided return reconciles an interrupted copy before resuming with both machines blocked',async()=>{const f=await fixture(browser);try{
+  const p=f.page,now='2026-12-12T10:00:00Z',calls=[];
+  const job=(id,name,state)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:'disk-0'}]},rpoSeconds:60,status:{state,rounds:2,recoveryPoint:now,cutoverAt:state==='cut-over'?now:'0001-01-01T00:00:00Z',disks:[]}});
+  const jobs=[job('j1','Orders','cut-over'),job('jr','Orders back to original','paused')];
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs,alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:0,behind:0,failing:0,paused:1,cutOver:1,alerts:0}});
+  const g={version:3,step:'copying',writer:'replacement',reviewOnInterrupt:true,boundary:{point:now,host:'OAK'},events:[]};
+  const record={id:'rv1',agent:'ag1',job:'j1',name:'Orders',server:'APP01',state:'protecting',reverseJob:'jr',guided:g,access:{state:'blocked',version:5,choice:{applications:true,restore:true}}};
+  await p.route('**/api/repl/reverse',async route=>{
+    const send=json=>route.fulfill({json:{ok:true,...json}});
+    if(route.request().method()==='GET'){return send({records:[record]});}
+    const q=route.request().postDataJSON();calls.push(q);
+    assert.equal(q.id,record.id);assert.equal(q.revision,g.version);
+    if(q.action==='hold'){assert.equal(q.reference,'incident');g.hold=q.reference;g.version++;g.writer='unconfirmed';return send({record});}
+    if(q.action==='template'){return send({template:{operation:record.id,acknowledged:[],recovered:[],unconfirmed:[]}});}
+    if(q.action==='preview'){
+      const bad=q.evidence!=='reconciled';
+      return send({preview:{digest:'reviewed',report:'recovery-1',owner:'Ops',rollback:'saved',loss:{expected:3,observed:bad?2:3,missing:bad?1:0,altered:0,duplicates:0,unexpected:0},problems:bad?['A receipt is missing.']:[]}});
+    }
+    assert.equal(q.action,'resume-return');assert.equal(q.reviewed,'reviewed');assert.equal(q.evidence,'reconciled');
+    assert(q.sole&&q.services&&q.confirm==='APP01');
+    g.hold='';g.writer='frozen';g.recovered={report:'recovery-1',at:now,digest:q.reviewed,loss:{expected:3}};g.version++;
+    jobs[1].status.state='idle';return send({record});
+  });
+  const box=p.locator('#rvStep'),action=a=>box.locator('[data-rc-action="'+a+'"]'),field=k=>box.locator('input[data-rc-field="'+k+'"]:visible');
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpReverse');
+  await action('hold').waitFor();assert.equal(await action('freeze').count(),0);
+  await field('reference').fill('incident');await action('hold').click();
+  await action('template').click();await box.getByText('Recovery report template').waitFor();
+  const report=box.locator('[data-rc-json]:visible');
+  await report.fill('incomplete');await action('preview').click();await box.getByText('A receipt is missing.').waitFor();
+  assert.equal(await action('resolve').count(),0);assert.equal(await action('resume-return').count(),0);
+  await action('edit-report').click();await report.fill('reconciled');await action('preview').click();
+  await field('sole').check();await field('services').check();await field('confirm').fill('APP01');
+  await action('resume-return').click();await box.getByText('Last recovery review').waitFor();
+  assert.match(await box.innerText(),/Reopen this return when the new disk comparison finishes/);
+  assert.equal(await action('freeze').count(),0);
+  assert.equal(await action('cutover').count(),0);assert.equal(await action('finish').count(),0);
+  assert.deepEqual(calls.map(q=>q.action),['hold','template','preview','preview','resume-return']);
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+
  await check('Guided return compares both copies, handles missing replies and keeps protection until a fresh point',async()=>{const f=await fixture(browser);try{
   const job=(id,name,state,cut)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:name+'-disk0.vhdx'}]},rpoSeconds:60,failedOverAt:'0001-01-01T00:00:00Z',status:{state,rounds:3,recoveryPoint:'2026-12-09T08:00:00Z',cutoverAt:cut,disks:[]}});
   Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','cut-over','2026-12-09T09:00:00Z'),job('jr','APP01 back to original','idle','0001-01-01T00:00:00Z')],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:1,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});

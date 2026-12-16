@@ -174,6 +174,7 @@ func rvClone(r rvRecord) rvRecord {
 		f := *r.Return
 		f.Takeover = rvCopyReceipt(f.Takeover)
 		f.Initial, f.Final = rvCopyReceipt(f.Initial), rvCopyReceipt(f.Final)
+		f.Recovered = rvCopyReceipt(f.Recovered)
 		f.Reverse, f.Protected = rvCopyReceipt(f.Reverse), rvCopyReceipt(f.Protected)
 		f.Events = append([]rvEvent(nil), f.Events...)
 		r.Return = &f
