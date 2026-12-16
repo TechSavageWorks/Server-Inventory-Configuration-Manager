@@ -106,6 +106,53 @@ def inspect(wal, advance=False):
         return entries
 
 
+def advance(phase):
+    # Only operate on the cooperative test writer. Stop without closing
+    # to preserve each WAL state until Go reads the stopped files.
+    con = sqlite3.connect(DB, isolation_level=None)
+    assert con.execute("pragma journal_mode").fetchone() == ("wal",)
+    con.execute("pragma wal_autocheckpoint=0")
+    con.execute("pragma journal_size_limit=-1")
+    con.execute("pragma synchronous=full")
+    query = "select seq, units from inventory order by seq"
+    assert con.execute(query).fetchall() == rows(24 if phase == "reuse" else 26)
+    if phase == "reuse":
+        rc, frames, copied = con.execute("pragma wal_checkpoint(restart)").fetchone()
+        assert rc == 0 and frames == copied and frames > 0
+        con.executemany("insert into inventory(seq,units) values(?,?)", rows(26)[24:])
+    elif phase == "truncate":
+        assert con.execute("pragma wal_checkpoint(truncate)").fetchone() == (0, 0, 0)
+    elif phase == "absent":
+        con.close()
+        return
+    elif phase == "recreate":
+        con.execute("insert into inventory(seq,units) values(?,?)", rows(27)[-1])
+    else:
+        raise ValueError(phase)
+    os._exit(42)
+
+
+def recover(last):
+    # Private copies only. A normal close can checkpoint and remove the WAL.
+    con = sqlite3.connect(DB, isolation_level=None)
+    assert con.execute("pragma integrity_check").fetchall() == [("ok",)]
+    query = "select seq, units from inventory order by seq"
+    assert con.execute(query).fetchall() == rows(last)
+    entry = rows(last + 1)[-1]
+    con.execute("insert into inventory(seq,units) values(?,?)", entry)
+    try:
+        con.execute("insert into inventory(seq,units) values(?,?)", entry)
+    except sqlite3.IntegrityError:
+        pass
+    else:
+        raise AssertionError("duplicate continuation")
+    con.close()
+    con = sqlite3.connect(DB)
+    assert con.execute(query).fetchall() == rows(last + 1)
+    assert con.execute("pragma integrity_check").fetchall() == [("ok",)]
+    con.close()
+
+
 def boundaries(wal):
     # Read commit markers from the replayed WAL. Test each prefix with
     # SQLite itself, including the cut one byte before every complete frame.
@@ -130,6 +177,14 @@ if __name__ == "__main__":
     action = sys.argv[1]
     if action == "prepare":
         prepare()
+    elif action.startswith("advance-"):
+        phase = action.split("-", 1)[1]
+        result = subprocess.run([sys.executable, "-I", __file__, "checkpoint", phase], timeout=30)
+        assert result.returncode == (0 if phase == "absent" else 42)
+    elif action == "checkpoint":
+        advance(sys.argv[2])
+    elif action.startswith("recover-"):
+        recover(int(action.split("-", 1)[1]))
     elif action == "write":
         writer(sys.argv[2] == "b")
     elif action == "read":
