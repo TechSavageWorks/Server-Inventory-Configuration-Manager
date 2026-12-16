@@ -85,5 +85,5 @@ func TestRecoveryConfigurationTwoDisks(t *testing.T) {
 	// isolation intentionally requires one disk per VM.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	runServerConfiguration(t, ctx, false, nil, true)
+	runServerConfiguration(t, ctx, false, nil, true, nil)
 }

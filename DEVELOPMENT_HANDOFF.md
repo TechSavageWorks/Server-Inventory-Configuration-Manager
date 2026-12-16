@@ -20,6 +20,14 @@ New isolation plans reserve each VM, disk, adapter and server address before con
 
 The cloud trials used two simulated pairs, two equal-size memory disks and synthetic Hyper-V commands in separate exercises. Keep multi-disk startup and isolation independent. Automatic isolation requires a single disk and adapter per VM and both guests on the local host. Run the outstanding steps 1–4 in the isolated lab with separate approvals, independent receipts and synthetic data before relying on any live result.
 
+## Phase 7 sustained write trials · [PR #1071](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1071)
+
+Branch `feat/phase7-sustained-writes` started at `release/next` commit `e75f231c` for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) step 5. The source version stays at 3.6.2. See the [recovery runbook](docs/MIGRATION_PLAN.md#phase-7-recovery-runbook) and [trial commands, results and input format](docs/VALIDATION.md#phase-7-sustained-write-trials).
+
+Run `go test -count=1 -v -run '^TestRecovery(Measure|Sustained)' ./src/app` with Go 1.20.14. The loopback move and return use synthetic records and memory disks. The client checks the last acknowledged ID at freeze, measures the gap to a new verified transaction and verifies fresh protection on return. The disk fault test identifies a missing, duplicate and altered record by ID.
+
+`--cli recovery-measure` reads one direction from standard input without contacting the console or a service. Missing measurements remain unknown. Preserve all manual plans, one-use actions and separate approvals. Steps 1–5 still require the isolated Hyper-V lab before drawing conclusions about live applications, access or downtime.
+
 ## Automatic Windows startup checks and network restoration · [PR #1041](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1041)
 
 Phase 7 of [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) continues the isolated Windows disk route in #1035. In [Client isolation](docs/USER_GUIDE.md#control-client-access-during-a-hyper-v-migration), new plans offer automatic restart confirmation and restoration of missing fixed network settings. Previously saved plans retain manual setup. Use a matching Windows console, agent and paired receiver, two single-disk guests on one Hyper-V switch and Data Exchange on both.
