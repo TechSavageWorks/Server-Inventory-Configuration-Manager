@@ -844,6 +844,13 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	switch action {
 	case "hello":
 		vmReceiverJSON(w, map[string]string{"app": "Server Inventory and Migration Manager receiver"})
+	case "client-adapter":
+		pin := accessLocalMAC(request.Context())
+		if request.Method != http.MethodGet || pin == "" || r.folder != "" {
+			vmReceiverError(w, http.StatusConflict, "use the paired disk receiver on its Hyper-V adapter")
+			return
+		}
+		vmReceiverJSON(w, map[string]any{"adapter": pin, "disks": r.Disks()})
 	case "disks":
 		// folderPath and computer let a console that creates the VM on this
 		// host (Move VMs from an admin computer) find the copied files and

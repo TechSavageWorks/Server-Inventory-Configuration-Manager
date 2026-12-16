@@ -110,13 +110,23 @@ const (
 // Only the direct, reviewed console cutover may move a guided reverse job.
 // Older bulk, scheduled, by-hand and generic job actions have no approval.
 type rvCutoverApproval struct {
-	Operation string    `json:"operation"`
-	Revision  string    `json:"revision"`
-	Frozen    time.Time `json:"frozen"`
+	Recovery  string     `json:"recovery,omitempty"`
+	Forward   bool       `json:"forward,omitempty"`
+	Operation string     `json:"operation"`
+	Revision  string     `json:"revision"`
+	Frozen    time.Time  `json:"frozen"`
+	Startup   *bootGrant `json:"startup,omitempty"`
+	parcel    *bootParcel
 }
 
 func (p *rvCutoverApproval) matches(spec replJobSpec, now time.Time) bool {
-	return p != nil && p.Operation != "" && p.Operation == spec.ReturnID && p.Revision == rvRevision(spec) && !p.Frozen.IsZero() && !p.Frozen.After(now)
+	if p == nil || p.Operation == "" || p.Revision != rvRevision(spec) || p.Frozen.IsZero() || p.Frozen.After(now) {
+		return false
+	}
+	if p.Forward {
+		return strings.HasPrefix(p.Operation, "rv") && spec.ReturnID == "" && accessJob(spec) && now.Sub(p.Frozen) < 5*time.Minute
+	}
+	return p.Operation == spec.ReturnID
 }
 
 type rvEvent struct {
@@ -129,29 +139,38 @@ type rvEvent struct {
 // Stored beside the existing media record. No manifest, paths, transaction
 // IDs or clear pairing information enter the journal.
 type rvReturn struct {
-	Takeover        *rvTakeover     `json:"takeover,omitempty"`
-	FrozenAt        time.Time       `json:"frozenAt,omitempty"`
-	Boundary        rvBoundary      `json:"boundary"`
-	Step            string          `json:"step"`
-	Writer          string          `json:"writer"`
-	Token           string          `json:"token"`
-	Version         int             `json:"version"`
-	Initial         *rvReviewResult `json:"initial,omitempty"`
-	Retried         bool            `json:"retried,omitempty"`
-	ServicePlan     string          `json:"servicePlan,omitempty"`
-	Final           *rvReviewResult `json:"final,omitempty"`
-	ReverseRevision string          `json:"reverseRevision,omitempty"`
-	Reverse         *rvBoundary     `json:"reverse,omitempty"`
-	Protected       *rvBoundary     `json:"protected,omitempty"`
-	ClientAt        time.Time       `json:"clientAt,omitempty"`
-	Hold            string          `json:"hold,omitempty"`
-	Events          []rvEvent       `json:"events"`
+	Takeover          *rvTakeover     `json:"takeover,omitempty"`
+	FrozenAt          time.Time       `json:"frozenAt,omitempty"`
+	Boundary          rvBoundary      `json:"boundary"`
+	Step              string          `json:"step"`
+	Writer            string          `json:"writer"`
+	Token             string          `json:"token"`
+	Version           int             `json:"version"`
+	Initial           *rvReviewResult `json:"initial,omitempty"`
+	ReviewOnInterrupt bool            `json:"reviewOnInterrupt,omitempty"`
+	Recovered         *rvReviewResult `json:"recovered,omitempty"`
+	Retried           bool            `json:"retried,omitempty"`
+	ServicePlan       string          `json:"servicePlan,omitempty"`
+	Final             *rvReviewResult `json:"final,omitempty"`
+	ReverseRevision   string          `json:"reverseRevision,omitempty"`
+	Reverse           *rvBoundary     `json:"reverse,omitempty"`
+	Protected         *rvBoundary     `json:"protected,omitempty"`
+	ClientAt          time.Time       `json:"clientAt,omitempty"`
+	Hold              string          `json:"hold,omitempty"`
+	Events            []rvEvent       `json:"events"`
 }
 
 func (f *rvReturn) advance(step, writer, ref string, now time.Time) {
 	f.Step, f.Writer = step, writer
 	f.Version++
 	f.Events = append(f.Events, rvEvent{Step: step, Writer: writer, Reference: ref, At: now.UTC()})
+}
+
+func (f *rvReturn) recoveryDigest() string {
+	if f.Recovered == nil {
+		return ""
+	}
+	return f.Recovered.Digest
 }
 
 func rvStartReturn(r rvRecord, seen replSeenJob, spec replJobSpec, pin string, now time.Time) (*rvReturn, error) {
@@ -178,7 +197,11 @@ func (r rvRecord) rvGuidedSpec(forward replJobSpec, link replReceiverLink, offer
 		return replJobSpec{}, errors.New("the reviewed disks or failback receiver changed. Keep both copies")
 	}
 	spec := rvReverseSpec(forward, r.Disks, link)
+	if r.Access != nil && (!r.Access.at(accessReplacement) || len(r.Disks) != 1 || r.Disks[0].Device != r.Access.OriginalDisk) {
+		return replJobSpec{}, errAccessPeer
+	}
 	spec.ReturnID = r.ID
+	spec.ReviewOnInterrupt = r.Access != nil && r.Access.Choice.Applications
 	for i, d := range r.Disks {
 		if !recoveryDigest(d.Device) {
 			return replJobSpec{}, errors.New("a destination disk has no stable hardware identity. Keep both copies")
@@ -218,7 +241,7 @@ func rvCheckSource(spec replJobSpec, listed []replDiskInfo) error {
 // Match the exact reverse job, even after a lost save reply. The receiver
 // certificate is minted solely for the recorded failback media.
 func rvMatchesJob(r rvRecord, spec replJobSpec) bool {
-	if r.Return == nil || spec.ID == "" || spec.ReturnID != r.ID || spec.Receiver.Address != r.Receiver || !rmValidPin(r.Thumbprint) ||
+	if r.Return == nil || spec.ReviewOnInterrupt != r.Return.ReviewOnInterrupt || spec.ID == "" || spec.ReturnID != r.ID || spec.Receiver.Address != r.Receiver || !rmValidPin(r.Thumbprint) ||
 		vmNormalizeThumbprint(spec.Receiver.Thumbprint) != r.Thumbprint || spec.Receiver.Then != nil || !spec.ShutdownAfterCutover ||
 		!spec.FullReadAtCutover || !spec.RescanFirst || spec.AllowLive || spec.FilesOnly || spec.CutoverAt != nil || len(spec.Also) > 0 ||
 		nativeHash([]any{spec.StopServices, spec.NoStopFor}) != r.Return.ServicePlan ||
@@ -256,6 +279,9 @@ func (r rvRecord) rvReverseProof(seen replSeenJob, now time.Time) (*rvBoundary, 
 }
 
 func (r *rvRecord) rvReprotected(v replJobView, host string, now time.Time) error {
+	if err := r.requireAccess(accessOriginal); err != nil {
+		return err
+	}
 	f, b := r.Return, rvVerifiedBoundary(v, host, false)
 	if f == nil || f.Step != rvProtect || b == nil || f.ClientAt.IsZero() || !b.Point.After(f.ClientAt) || b.Completed.After(now) || b.Operation != "" ||
 		b.Job == r.Job || b.Job == r.ReverseJob || b.Source != f.Boundary.Source || b.Target != f.Boundary.Target ||

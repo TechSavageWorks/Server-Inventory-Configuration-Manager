@@ -380,7 +380,7 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [244](rules/241-250.md#rule-244) | Verified drive copy totals, honest delta-pass & shadow-copy progress, passwordless UI `directUpdate`… |
 | [245](rules/241-250.md#rule-245) | Essential metrics first, never crowded or truncated by variable detail — universal UI/UX rule |
 | [246](rules/241-250.md#rule-246) | Exact VSS shadow-copy storage attribution, modern detail popover, and Source vs |
-| [247](rules/241-250.md#rule-247) | Double-Take–style remote Admin Console parity, paired Target Services, and `SIMMReceiver` service ow… |
+| [247](rules/241-250.md#rule-247) | Remote Admin Console support, paired Target Services, and `SIMMReceiver` service ownership |
 | [248](rules/241-250.md#rule-248) | Automated source VSS & System Volume Information |
 | [249](rules/241-250.md#rule-249) | Hardened `SIMMReceiver` service handoff, root-share `error 5` preservation, and long-running VSS aud… |
 | [250](rules/241-250.md#rule-250) | Replicate Servers UI/UX polish — slide-over Job Log drawer, toolbar Network popover, and compact Thi… |
@@ -440,3 +440,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [283](rules/281-290.md#rule-283) | Native replication and recovery |
 | [284](rules/281-290.md#rule-284) | Standalone Drive Extender |
 | [285](rules/281-290.md#rule-285) | Migration verification |
+| [286](rules/281-290.md#rule-286) | Client isolation |
+| [287](rules/281-290.md#rule-287) | Automatic startup for isolated Windows migrations |
+| [288](rules/281-290.md#rule-288) | Stopped agents heal themselves |

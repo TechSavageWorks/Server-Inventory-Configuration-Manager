@@ -31,6 +31,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -212,6 +213,9 @@ type replAgentServer struct {
 	updateMu    sync.Mutex
 	updating    bool
 	requestStop func()
+	// served closes when ServeTLS returns, with the reason in serveErr.
+	served      chan struct{}
+	serveErr    error
 	vssMu       sync.Mutex
 	vssWait     chan struct{}
 	vssCached   *vssAuditReport
@@ -230,8 +234,58 @@ func startReplAgentServer(address string, agent *replAgent, config replAgentConf
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
-	go s.server.ServeTLS(listener, "", "")
+	s.served = make(chan struct{})
+	go func() {
+		s.serveErr = s.server.ServeTLS(listener, "", "")
+		close(s.served)
+	}()
 	return s, nil
+}
+
+// replListenerProbeEvery and replListenerProbeMisses decide when an agent
+// whose port no longer takes connections ends itself so Windows restarts it
+// (James, 2026-12-16: the source agent refused the console until he
+// reinstalled it). A refusal is counted only when this computer itself is
+// refused on the loopback address, which needs no network or firewall.
+var (
+	replListenerProbeEvery  = time.Minute
+	replListenerProbeMisses = 3
+)
+
+// replWatchListener returns an error when the agent can no longer take
+// connections: ServeTLS ended while the agent was meant to run, or the
+// agent's own port refused it several times in a row. It returns nil once
+// ctx ends.
+func replWatchListener(ctx context.Context, s *replAgentServer) error {
+	ticker := time.NewTicker(replListenerProbeEvery)
+	defer ticker.Stop()
+	misses := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-s.served:
+			if ctx.Err() != nil {
+				return nil
+			}
+			why := "it stopped serving"
+			if s.serveErr != nil && !errors.Is(s.serveErr, http.ErrServerClosed) {
+				why = s.serveErr.Error()
+			}
+			return fmt.Errorf("the agent stopped taking connections on port %d (%s); it ends so Windows starts it again", s.Port(), why)
+		case <-ticker.C:
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(s.Port())), 5*time.Second)
+			if err == nil {
+				conn.Close()
+				misses = 0
+				continue
+			}
+			misses++
+			if misses >= replListenerProbeMisses {
+				return fmt.Errorf("the agent's port %d refused this computer %d times in a row (%v); it ends so Windows starts it again", s.Port(), misses, err)
+			}
+		}
+	}
 }
 
 func (s *replAgentServer) Port() int { return s.listener.Addr().(*net.TCPAddr).Port }
@@ -355,6 +409,17 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, view)
+	case "client-adapter":
+		var q accessQuery
+		if !decode(&q) {
+			return
+		}
+		report, err := s.agent.accessPeer(request.Context(), q, accessLocalMAC(request.Context()))
+		if err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, report)
 	case "monitor-owner":
 		var change rmOwnerChange
 		if !decode(&change) {
@@ -403,6 +468,16 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, map[string]bool{"ok": true})
+	case "resume-return":
+		var approval rvResumeApproval
+		if !decode(&approval) {
+			return
+		}
+		if err := s.agent.resumeReturn(approval); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]bool{"ok": true})
 	case "action":
 		var body struct {
 			ID             string             `json:"id"`
@@ -413,6 +488,12 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		}
 		if !decode(&body) {
 			return
+		}
+		if p := body.ReturnApproval; p != nil && p.Startup != nil {
+			if body.Action != "cutover" || body.LiveAttempt != "" || s.agent.prepareBoot(request.Context(), body.ID, accessLocalMAC(request.Context()), p) != nil {
+				vmReceiverError(w, http.StatusConflict, errBootChanged.Error())
+				return
+			}
 		}
 		if err := s.agent.reviewedAction(body.ID, body.Action, body.LiveAttempt, body.Finished, body.ReturnApproval); err != nil {
 			vmReceiverError(w, http.StatusConflict, err.Error())
@@ -878,12 +959,32 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		log(fmt.Sprintf("Consoles cannot find this agent on the network (UDP port %d is in use: %v); add it by name instead.", agentFindPort, err))
 	}
+	agent.watchCopiedBoot(runCtx)
+	// The listener watch ends the run when the port stops taking
+	// connections, and the error makes the service exit with a failure, so
+	// its recovery actions start it again (no manual reinstall).
+	watchErr := make(chan error, 1)
+	go func() {
+		err := replWatchListener(runCtx, server)
+		if err != nil {
+			log(err.Error())
+			runCancel()
+		}
+		watchErr <- err
+	}()
 	agent.Run(runCtx)
+	runCancel()
+	listenErr := <-watchErr
 	if finder != nil {
 		finder.Close()
 	}
 	server.Stop()
 	replSnaps.closeAll()
+	if listenErr != nil {
+		// Not a clean stop: the next run reports it, and the service
+		// manager restarts the agent.
+		return listenErr
+	}
 	replMarkStopped(dir)
 	log("Replication agent stopped.")
 	return nil

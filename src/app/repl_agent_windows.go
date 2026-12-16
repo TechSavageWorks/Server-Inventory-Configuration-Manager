@@ -559,6 +559,52 @@ func replStopAgentService() {
 	replServiceWait(service, svc.Stopped, time.Minute)
 }
 
+// replStartAgentService starts the installed agent service on this
+// computer and checks that it still runs after settle (rule 288). was says
+// it already ran; changed says its start type was set back to automatic.
+func replStartAgentService(settle time.Duration) (was, changed bool, err error) {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return false, false, err
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(replServiceName)
+	if err != nil {
+		return false, false, errors.New("the agent service is not installed on this server")
+	}
+	defer service.Close()
+	if config, cerr := service.Config(); cerr == nil && config.StartType != mgr.StartAutomatic {
+		config.StartType = mgr.StartAutomatic
+		config.DelayedAutoStart = true
+		if service.UpdateConfig(config) == nil {
+			changed = true
+		}
+	}
+	replSetRecovery(service)
+	status, err := service.Query()
+	if err != nil {
+		return false, changed, err
+	}
+	if status.State == svc.Running {
+		return true, changed, nil
+	}
+	if status.State == svc.StopPending {
+		replServiceWait(service, svc.Stopped, time.Minute)
+	}
+	if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return false, changed, fmt.Errorf("the agent service did not start: %w", err)
+	}
+	if err := replServiceWait(service, svc.Running, 90*time.Second); err != nil {
+		return false, changed, fmt.Errorf("the agent service did not reach running: %w", err)
+	}
+	// An agent that fails at start ends within seconds.
+	time.Sleep(settle)
+	if status, err := service.Query(); err != nil || status.State != svc.Running {
+		return false, changed, errors.New("the agent service started but stopped again")
+	}
+	return false, changed, nil
+}
+
 // replAgentHere says whether the agent service is installed and running on
 // this computer, and its port, for the window's "This server" card.
 func replAgentHere() map[string]any {
@@ -759,6 +805,30 @@ func runReplAgentCommand(args []string) int {
 		}
 		fmt.Printf("The replication agent on this server has a new key. Consoles that used the old key must pair it again.\n\n  Agent port:             %d\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, thumbprint)
 		return 0
+	case "--agent-start":
+		// Starts the installed agent service through this server's own
+		// service manager (rule 288): a console runs it over PowerShell
+		// remoting when the agent's port refuses it. It sets a Manual or
+		// Disabled service back to automatic and renews its recovery.
+		if !isAdministrator() {
+			fmt.Fprintln(os.Stderr, "The agent was not started: run the command from an administrator prompt.")
+			return 1
+		}
+		was, changed, err := replStartAgentService(15 * time.Second)
+		if changed {
+			fmt.Println("Start type changed: yes")
+		}
+		if was {
+			fmt.Println("Was running: yes")
+		} else {
+			fmt.Println("Was running: no")
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Println("Agent running: yes")
+		return 0
 	case "--agent-uninstall":
 		manager, err := mgr.Connect()
 		if err != nil {
@@ -774,7 +844,7 @@ func runReplAgentCommand(args []string) int {
 		fmt.Println("The replication agent was removed. Its program folder can now be deleted.")
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-uninstall or --agent.")
+	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-start, --agent-uninstall or --agent.")
 	return 2
 }
 

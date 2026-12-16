@@ -1352,6 +1352,7 @@ type asRunner struct {
 	// blocked (AGENTS rule 260): the same check Cut over and Schedule
 	// cutover make on the job's own page.
 	cutoverGate func(ctx context.Context, c replAgentAPI, row asRow) error
+	cutoverLock *sync.RWMutex // Serialize adapter enrollment with each decision and dispatch.
 }
 
 // asActionLabels name each bulk action in results and refusals.
@@ -1547,6 +1548,9 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 			at := times[row.Key]
 			immediate := base.IsZero() && !at.After(now().Add(30*time.Second))
 			if row.Kind == asKindJob {
+				if r.cutoverLock != nil {
+					r.cutoverLock.RLock()
+				}
 				var c replAgentAPI
 				if c, err = client(row); err == nil && r.cutoverGate != nil {
 					err = r.cutoverGate(callCtx, c, row)
@@ -1557,6 +1561,9 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					} else {
 						err, text = c.Schedule(callCtx, row.Job, &at), "Cuts over at "+uiWhen(at)+"."
 					}
+				}
+				if r.cutoverLock != nil {
+					r.cutoverLock.RUnlock()
 				}
 			} else if err = plans(); err == nil {
 				if immediate {

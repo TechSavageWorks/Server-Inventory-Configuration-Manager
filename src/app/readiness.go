@@ -704,9 +704,8 @@ func rdyGate(res rdyResult, reviewed string) error {
 // under the application's data folder. It holds names, reasons and times
 // only: no password, key or customer data.
 type rdyStore struct {
-	benchMu sync.Mutex
-	mu      sync.Mutex
-	path    string
+	mu   sync.Mutex
+	path string
 }
 
 type rdyFile struct {

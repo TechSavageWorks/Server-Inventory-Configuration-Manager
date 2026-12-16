@@ -140,6 +140,7 @@ func (a *application) replConsoleLocked() *replConsole {
 		a.repl.console = console
 		if !a.serviceMode {
 			go a.replPoll()
+			go a.watchBoots(console)
 		}
 	}
 	return a.repl.console
@@ -297,7 +298,8 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 				strings.Contains(low, ": found the agent") ||
 				strings.Contains(low, ": sending the agent") ||
 				strings.Contains(low, ": checking the copy") ||
-				strings.Contains(low, ": removing the agent") {
+				strings.Contains(low, ": removing the agent") ||
+				strings.Contains(low, ": starting the agent") {
 				connected = true
 			}
 			log(line)
@@ -389,11 +391,27 @@ func (a *application) replPushOneMode(ctx context.Context, mode, host, user, pas
 // remote server, before replRegister waits for the restarted agent to answer.
 func (a *application) replPushOneModeAuth(ctx context.Context, mode, host, user, password string, port int, log func(string), onAuthOK func()) error {
 	reply, err := a.replAgentScript(ctx, mode, host, user, password, port, log)
+	if err != nil && mode == "Start" && strings.Contains(err.Error(), "NOSTART:") {
+		// An agent older than rule 288 cannot start itself: install this
+		// console's version over it, which keeps its port, certificate and
+		// jobs and starts its service (the reinstall James did by hand).
+		log(host + ": its agent is too old to start itself, so this console's version is installed over it; its jobs carry on.")
+		mode = "Install"
+		reply, err = a.replAgentScript(ctx, mode, host, user, password, port, log)
+	}
 	if err != nil {
 		return err
 	}
 	if onAuthOK != nil {
 		onAuthOK()
+	}
+	if mode == "Start" {
+		// Start keeps the agent's key and certificate: nothing to register,
+		// only check that its port answers this computer now (rule 288).
+		if reply.Port >= 1024 && reply.Port <= 65535 {
+			port = reply.Port
+		}
+		return replWaitAgentPort(ctx, replRegisterHost(reply, host), port, reply.Started, log)
 	}
 	_, err = a.replRegister(ctx, replRegisterHost(reply, host), replRegisterPort(reply, port), reply.Thumbprint, reply.Key, log)
 	reply.Key = ""
@@ -401,6 +419,31 @@ func (a *application) replPushOneModeAuth(ctx context.Context, mode, host, user,
 		return &replPostConnectError{err: err}
 	}
 	return nil
+}
+
+// replWaitAgentPort waits up to two minutes for the agent's port to take a
+// connection from this computer after Start mode.
+func replWaitAgentPort(ctx context.Context, host string, port int, started bool, log func(string)) error {
+	address := net.JoinHostPort(host, strconv.Itoa(port))
+	var last error
+	for attempt := 0; attempt < 24; attempt++ {
+		conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address)
+		if err == nil {
+			conn.Close()
+			if started {
+				log(fmt.Sprintf("%s: the agent service was stopped; it is started and answering again. Its jobs carry on where they stopped.", host))
+			} else {
+				log(fmt.Sprintf("%s: the agent service was already running and answers now.", host))
+			}
+			return nil
+		}
+		last = err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		time.Sleep(5 * time.Second)
+	}
+	return fmt.Errorf("the agent service runs on %s but its port %d does not answer this computer (%v); check that a firewall between them allows the port", host, port, last)
 }
 
 // replRegister adds a newly installed agent to the console, waiting for it
@@ -611,6 +654,11 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	state["agents"], state["summary"], state["now"] = rows, summary, now
 	state["consoleVersion"] = appVersion
 	state["monitors"] = a.rmViews(rows)
+	if !a.serviceMode {
+		if current := a.rvStoreGet().accessIndex(); len(current) > 0 {
+			state["isolation"] = current
+		}
+	}
 	state["readiness"] = a.rdyForRows(rows)
 	if targets := a.replTargets(); targets != nil {
 		state["targets"] = targets.List()
@@ -828,6 +876,10 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		for _, host := range hosts {
 			if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok && replAgentKeyRefused(row) {
 				modes[host] = "Pair"
+			} else if ok && replAgentNotRunning(row) {
+				// A stopped agent is only started (rule 288): no program
+				// is sent and its key, port and jobs stay as they are.
+				modes[host] = "Start"
 			}
 		}
 	}
@@ -837,7 +889,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		a.mu.Lock()
 		for _, host := range hosts {
 			row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost)
-			if !ok || !replAgentCopying(row) || modes[host] == "Pair" {
+			if !ok || !replAgentCopying(row) || modes[host] == "Pair" || modes[host] == "Start" {
 				keep = append(keep, host)
 				continue
 			}
@@ -917,8 +969,8 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 				err = a.replPushLinux(ctx, replSSHTarget{Host: host, Port: sshPort, User: user, Password: password, HostKey: input.HostKeys[host]}, linuxAgent, linuxMissing, port, a.replLog)
 			} else {
 				mode := "Install"
-				if modes[host] == "Pair" {
-					mode = "Pair"
+				if modes[host] == "Pair" || modes[host] == "Start" {
+					mode = modes[host]
 				}
 				usedDirect := false
 				if mode == "Install" && meta.directUpdate && meta.id != "" {
@@ -941,6 +993,8 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 					}
 					if mode == "Pair" {
 						a.replLog(host + ": pairing its agent again without reinstalling or restarting it, so its jobs carry on.")
+					} else if mode == "Start" {
+						a.replLog(host + ": its agent refuses connections, so its service is started without reinstalling it.")
 					}
 					saveCreds := func() {
 						if hu == "" || hp == "" {
@@ -1053,6 +1107,17 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
+	if input.Action == "forget" || input.Action == "uninstall" {
+		if !a.reverse.operation.TryLock() {
+			a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
+			return
+		}
+		defer a.reverse.operation.Unlock()
+		if _, active := a.rvStoreGet().accessFor(input.ID, ""); active {
+			a.replFail(response, http.StatusConflict, "Keep the paired agent until its client isolation plan is retired. Review Isolated jobs.")
+			return
+		}
+	}
 	switch input.Action {
 	case "add":
 		record, err := console.Add(ctx, input.Address, input.Thumbprint, input.Key, false)
@@ -1232,7 +1297,9 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		DriveFiles bool   `json:"driveFiles"`
 		// Reviewed is the readiness revision the page showed when the
 		// operator confirmed a cutover (AGENTS rule 260).
-		Reviewed string `json:"reviewed"`
+		Reviewed      string `json:"reviewed"`
+		Isolation     string `json:"isolation"`
+		AccessVersion int    `json:"accessVersion"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -1246,9 +1313,27 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		a.replFail(response, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	defer console.RefreshOne(context.Background(), input.Agent)
+	// Serialize plan changes with enrollment.
+	if input.Action == "save" || input.Action == "delete" || input.Action == "finish-by-hand" || input.Action == "schedule" {
+		id := input.ID
+		if input.Action == "save" && input.Spec != nil {
+			id = input.Spec.ID
+		}
+		if id != "" {
+			if !a.reverse.operation.TryLock() {
+				a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
+				return
+			}
+			defer a.reverse.operation.Unlock()
+			if _, ok := a.rvStoreGet().accessFor(input.Agent, id); ok && !(input.Action == "schedule" && input.At == nil) {
+				a.replFail(response, http.StatusConflict, "This job is bound to a client isolation plan. Use Cut over now or review Client isolation.")
+				return
+			}
+		}
+	}
 	switch input.Action {
 	case "save":
 		if input.Spec == nil {
@@ -1375,7 +1460,13 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "rehearsal": true})
 			return
 		}
-		if input.Action == "cutover" || (input.Action == "schedule" && input.At != nil) {
+		// Finish the cutover: the source agent has already cut the job over,
+		// so the readiness gate (which refuses a cut-over job) must not block
+		// the live target move's remaining steps. Every path below still
+		// needs a live plan bound to the job; without one the agent refuses
+		// a cut-over job itself.
+		finishLive := input.Action == "cutover" && matchedJob.Status.State == replStateCutDone
+		if !finishLive && (input.Action == "cutover" || (input.Action == "schedule" && input.At != nil)) {
 			// One readiness decision for immediate, scheduled and bulk
 			// cutovers, read from the agent's answer just now.
 			if err := a.rdyGateCutover(input.Agent, matchedJob, input.Action, strings.TrimSpace(input.Reviewed)); err != nil {
@@ -1384,8 +1475,30 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			}
 		}
 		if input.Action == "cutover" {
+			if !a.reverse.operation.TryLock() {
+				a.replFail(response, http.StatusConflict, "Wait for the current return check to finish.")
+				return
+			}
+			defer a.reverse.operation.Unlock()
+			if err := a.rvStoreGet().accessCutover(input.Agent, matchedJob.Spec, input.Action); err != nil {
+				a.replFail(response, http.StatusConflict, err.Error())
+				return
+			}
+			enrolled, managed := a.rvStoreGet().accessFor(input.Agent, input.ID)
+			if managed && (enrolled.ID != input.Isolation || enrolled.accessCurrent(input.AccessVersion) != nil) || !managed && input.Isolation != "" {
+				a.replFail(response, http.StatusConflict, "Client isolation changed. Reopen Cut over to review the current plan.")
+				return
+			}
 			if matchedJob.Spec.ReturnID != "" {
 				if err := a.rvReviewedCutover(ctx, client, input.Agent, matchedJob); err != nil {
+					a.replFail(response, http.StatusConflict, err.Error())
+					return
+				}
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+				return
+			}
+			if managed {
+				if err := a.accessForward(ctx, console, client, enrolled, matchedJob); err != nil {
 					a.replFail(response, http.StatusConflict, err.Error())
 					return
 				}
