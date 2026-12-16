@@ -228,6 +228,7 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, plan *vsPlan, p vsPai
 		if o.progress != nil {
 			o.progress(fmt.Sprintf("%d differences on %s:. Checking them once more in %d seconds.", len(problems), L, int(lcRecheckDelay.Seconds())))
 		}
+		o.stage(lcStage{Name: "permissions", Done: 0, Total: int64(len(problems)), Unit: "items", EtaSec: int64(lcRecheckDelay.Seconds()), Detail: fmt.Sprintf("%d differences on %s:, each fixed once already. Checking them once more in %d seconds (a log that rotated mid-check settles).", len(problems), L, int(lcRecheckDelay.Seconds()))})
 		time.Sleep(lcRecheckDelay)
 		var left []vsTreeProblem
 		for _, pr := range problems {
@@ -272,6 +273,7 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, plan *vsPlan, p vsPai
 		// processes outside the stop list run; it is logged, not paused on.
 		if f.Severity == cfMinor && !cutoff.IsZero() && pr.Rel != "" && (pr.Kind == "vanished" || (src != nil && src.Exists && src.Modified.After(cutoff))) {
 			settled++
+			o.warn(path + ": changed on the old server after its last copy started (a log or other file still written there), so it was not compared")
 			continue
 		}
 		out = append(out, f)
@@ -332,6 +334,7 @@ func (o *lcWindowsOps) lcCopyRecheck(letters []string, stopped []string, running
 	if o.progress != nil {
 		o.progress(fmt.Sprintf("Some files were not copied. Copying them once more in %d seconds.", int(lcRecheckDelay.Seconds())))
 	}
+	o.stage(lcStage{Name: "recopy", EtaSec: int64(lcRecheckDelay.Seconds()), Detail: fmt.Sprintf("Some files of %s were not copied. Copying them once more in %d seconds.", strings.Join(lcUpperLetters(letters), ", "), int(lcRecheckDelay.Seconds()))})
 	time.Sleep(lcRecheckDelay)
 	_ = o.copyFinalDrives(letters)
 	return lcCopyFindings(o.a.vsPlanCopy(), letters, stopped, running)

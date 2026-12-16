@@ -60,6 +60,9 @@ $script:Robocopy = Join-Path $env:SystemRoot 'System32\Robocopy.exe'
 
 function Write-Log([string]$Text) { [Console]::Out.WriteLine((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $Text); [Console]::Out.Flush() }
 
+# Write-Stage marks a sub-stage for the live cutover's Prepare step (rule
+# 303); the application keeps the mark out of the log.
+function Write-Stage([string]$Name) { [Console]::Out.WriteLine('@@stage ' + $Name); [Console]::Out.Flush() }
 function Write-Result([object]$Value) {
     $json = $Value | ConvertTo-Json -Depth 8
     [IO.File]::WriteAllText($ResultPath, $json, (New-Object Text.UTF8Encoding($false)))
@@ -639,7 +642,7 @@ function Invoke-Prepare {
     foreach ($p in $in.files.PSObject.Properties) { $files[$p.Name] = [string]$p.Value }
     New-Item -ItemType Directory -Path $WorkPath -Force | Out-Null
     $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
-    $result.step = 'drivers'
+    $result.step = 'drivers'; Write-Stage 'drivers'
     Write-Log 'Copying this computer''s own drivers.'
     $driverFolder = Join-Path $WorkPath ('Drivers-' + $stamp)
     $letters = @()
@@ -651,7 +654,7 @@ function Invoke-Prepare {
     }
     $result.drivers = Export-OwnDrivers $driverFolder
     $boot = @(Get-CimInstance -ClassName Win32_SystemDriver -Filter "StartMode='Boot' AND State='Running'" | ForEach-Object { [string]$_.Name })
-    $result.step = 'mount'
+    $result.step = 'mount'; Write-Stage 'mount'
     $paths = @(); $mounted = $false; $isos = @(); $isoRoots = @()
     try {
         foreach ($iso in @($in.driverIsos)) {
@@ -687,7 +690,7 @@ function Invoke-Prepare {
         if (-not $root) { throw 'No Windows folder was found in the copy. A volume protected by BitLocker on the source cannot be read here. Nothing was changed.' }
         $kernel = (Get-Item -LiteralPath (Join-Path $root 'Windows\System32\ntoskrnl.exe')).VersionInfo
         if ($kernel.FileMajorPart -lt 6 -or ($kernel.FileMajorPart -eq 6 -and $kernel.FileMinorPart -lt 2)) { throw 'The copy holds a Windows older than Windows Server 2012, which cannot start from a virtual disk. Nothing was changed.' }
-        $result.step = 'guestdrivers'
+        $result.step = 'guestdrivers'; Write-Stage 'guestdrivers'
         $guest = @(Get-MissingDevices | Where-Object { $_.virtio })
         if ($guest.Count -gt 0) {
             $server = $true
@@ -706,14 +709,14 @@ function Invoke-Prepare {
             }
         }
         if ($result.drivers -gt 0) {
-            $result.step = 'adddrivers'
+            $result.step = 'adddrivers'; Write-Stage 'adddrivers'
             Write-Log ('Adding ' + $result.drivers + ' driver package(s) of this computer to the copy.')
             Add-WindowsDriver -Path ($root + '\') -Driver $driverFolder -Recurse -ErrorAction Stop | Out-Null
         }
-        $result.step = 'bootdrivers'
+        $result.step = 'bootdrivers'; Write-Stage 'bootdrivers'
         $result.bootDrivers = @(Set-BootDrivers $root $boot (Join-Path $WorkPath ('Boot-Drivers-' + $stamp + '.json')) $letters)
         $result.letters = @($letters | ForEach-Object { [ordered]@{ letter = $_.letter; path = $_.path } })
-        $result.step = 'stage'
+        $result.step = 'stage'; Write-Stage 'stage'
         Write-Log 'Writing the one-time fix-up into the copy.'
         $attach = $null; $dataDisks = @()
         if ($script:CopyDisks) {
@@ -733,7 +736,7 @@ function Invoke-Prepare {
         foreach ($iso in $isos) { Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null }
         Remove-Item -LiteralPath $driverFolder -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $result.step = 'boot'
+    $result.step = 'boot'; Write-Stage 'boot'
     Write-Log 'Adding a boot entry for the copy, used for the next start only.'
     $backup = Join-Path $WorkPath ('BCD-before-' + $stamp)
     $r = Invoke-Native $script:Bcd @('/export', $backup)
@@ -910,7 +913,7 @@ function Invoke-PrepareFiles {
             $letters += [pscustomobject]@{ letter = ([string]$l.letter).ToUpper(); path = [string]$l.path; id = (Get-VolumeId ([string]$l.path)) }
         }
     }
-    $result.step = 'drivers'
+    $result.step = 'drivers'; Write-Stage 'drivers'
     Write-Log 'Copying this computer''s own drivers.'
     $driverFolder = Join-Path $WorkPath ('Drivers-' + $stamp)
     $result.drivers = Export-OwnDrivers $driverFolder
@@ -929,7 +932,7 @@ function Invoke-PrepareFiles {
             $isoRoots += ($letter + ':\')
         }
         $kernel = (Get-Item -LiteralPath (Join-Path $root 'Windows\System32\ntoskrnl.exe')).VersionInfo
-        $result.step = 'guestdrivers'
+        $result.step = 'guestdrivers'; Write-Stage 'guestdrivers'
         $guest = @(Get-MissingDevices | Where-Object { $_.virtio })
         if ($guest.Count -gt 0) {
             $server = $true
@@ -945,18 +948,18 @@ function Invoke-PrepareFiles {
             }
         }
         if ($result.drivers -gt 0) {
-            $result.step = 'adddrivers'
+            $result.step = 'adddrivers'; Write-Stage 'adddrivers'
             Write-Log ('Adding ' + $result.drivers + ' driver package(s) of this computer to the moved server.')
             Add-WindowsDriver -Path ($root + '\') -Driver $driverFolder -Recurse -ErrorAction Stop | Out-Null
         }
-        $result.step = 'bootdrivers'
+        $result.step = 'bootdrivers'; Write-Stage 'bootdrivers'
         $result.bootDrivers = @(Set-BootDrivers $root $boot (Join-Path $WorkPath ('Boot-Drivers-' + $stamp + '.json')) $letters $false)
         $result.letters = @($letters | ForEach-Object { [ordered]@{ letter = $_.letter; path = $_.path } })
-        $result.step = 'stage'
+        $result.step = 'stage'; Write-Stage 'stage'
         Write-Log 'Writing the one-time fix-up into the moved server.'
         Add-StartupScript $root $files
         Set-MovedServerMark $root ([string]$in.agentJob)
-        $result.step = 'recovery'
+        $result.step = 'recovery'; Write-Stage 'recovery'
         Write-Log 'Making the one-time swap from this computer''s Windows Recovery image.'
         $rec = Find-RecoveryImage $WorkPath
         if (-not $rec) { throw 'This computer has no Windows Recovery image. Nothing was changed in its boot settings.' }
@@ -969,7 +972,7 @@ function Invoke-PrepareFiles {
         foreach ($iso in $isos) { Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null }
         Remove-Item -LiteralPath $driverFolder -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $result.step = 'boot'
+    $result.step = 'boot'; Write-Stage 'boot'
     Write-Log 'Adding a boot entry for the swap, used for the next start only.'
     $backup = Join-Path $WorkPath ('BCD-before-' + $stamp)
     $r = Invoke-Native $script:Bcd @('/export', $backup)

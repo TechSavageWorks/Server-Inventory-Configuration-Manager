@@ -6574,7 +6574,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await f.page.locator(tl+' [data-lc-step="cutover"]').getAttribute('class'),/\bdone\b/);
   assert.match(await f.page.locator(tl+' [data-lc-step="cutover"]').textContent(),/Done · 0:42/,'a done step shows how long it took');
   assert.match(await f.page.locator(tl+' [data-lc-step="drives"]').getAttribute('class'),/\bcurrent\b/);
-  assert.match(await f.page.locator(tl+' [data-lc-step="drives"]').textContent(),/Final copy\s*Running · 1:\d\d/,'the running step counts up');
+  assert.match(await f.page.locator(tl+' [data-lc-step="drives"]').textContent(),/Final copy\s*Copy changes · 1:\d\d/,'the running step says what it does and counts up');
   assert.match(await f.page.locator(tl+' .lc-tl-eta').textContent(),/Final copy about 10 min left/,'the overall time left comes from the drives');
   const d=await f.page.locator(tl+' [data-lc-drive="D"]').textContent(),c=await f.page.locator(tl+' [data-lc-drive="C"]').textContent();
   // Rule 300: the drive's permission check shows its live count on the card.
@@ -6633,6 +6633,120 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const bad=[];document.querySelectorAll('#rpLiveSteps [data-lc-timeline] *').forEach(e=>{if(!e.childNodes.length||![...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())){return;}const r=e.getBoundingClientRect();if(!r.width||!r.height){return;}const fg=rgb(getComputedStyle(e).color),bg=bgOf(e),a=lum(fg),b=lum(bg),ratio=(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);if(ratio<3.2){bad.push(e.textContent.trim().slice(0,30)+' '+ratio.toFixed(2));}});return bad;});
   assert.deepEqual(faint,[],'text too faint in dark mode');
   await shot('dark');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Replicate servers: every live cutover step and sub-stage shows what it does now, with a bar, counts, rate and time left, never just Running; warnings open in a drawer and Show log starts at the cutover (rule 303)',async()=>{const f=await fixture(browser);try{
+  const now=Date.now(),iso=ms=>new Date(ms).toISOString(),gb=1073741824;
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'FS-OLD-07',address:'fs-old-07.example.com:44390',os:'Windows',live:{reachable:true,version:'3.6.6',computer:'FS-OLD-07',platform:'Windows',jobs:[{spec:{id:'job-files',name:'FS-OLD-07',filesOnly:true,rpoMinutes:15,disks:[],stopServices:['W3SVC','MSSQLSERVER','SQLSERVERAGENT']},rpoSeconds:1,status:{state:'cutting-over',rounds:2,lastSent:0,totalSent:0,recoveryPoint:iso(now),initialCopyAt:iso(now),disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0},
+   logLines:['2026-12-16 09:10:00  [old server] Round 41 finished in 3 seconds.','2026-12-16 10:00:00  [target server] Live cutover of FS-OLD-07: Stop the old server\'s services and end its replication.','2026-12-16 10:00:05  [old server] Stopping W3SVC, MSSQLSERVER, SQLSERVERAGENT.','2026-12-16 10:04:00  [target server] Permissions on E: 1,234,567 of about 3,000,000 folders checked.']});
+  f.volsync.plan={source:'FS-OLD-07',agent:'ag1',job:'job-files',systemMethod:'files',shutdown:true,restart:true,pairs:[
+   {letter:'C',system:true,dest:'C:\\Moved server\\C\\',usedBytes:60*gb,destUsed:60*gb,state:'running',lastPass:iso(now-600000),lastOk:iso(now-600000)},
+   {letter:'E',dest:'E:\\',usedBytes:400*gb,destUsed:400*gb,state:'running',lastPass:iso(now-600000),lastOk:iso(now-600000)}]};
+  const items=(names,at)=>names.map((n,i)=>({name:n[0],label:n[1],state:i<at?'done':i===at?'running':'pending'}));
+  const CUT=[['preflight',"Check the old server's drives can be read"],['swap','Check the Windows swap'],['roles',"Check the server's roles"],['request','Ask the old server to stop'],['services','Stop services'],['end','End replication']];
+  const DRV=[['snapshot','Take snapshots'],['reading','Read changes'],['copying','Copy changes'],['verifying','Check the copy'],['permissions','Check permissions'],['shares','Check shares']];
+  const OFF=[['roles',"Check the server's roles"],['swap','Check the Windows swap'],['request-off','Ask it to shut down'],['wait-off','Wait until it is off']];
+  const PREP=[['check','Check the copy'],['drivers',"Copy this computer's drivers"],['guestdrivers','Add platform drivers'],['adddrivers','Add drivers'],['bootdrivers','Drive letters and boot drivers'],['stage','IP settings and start-up fix-up'],['recovery','Build the swap image'],['boot','Add the boot entry']];
+  const base=()=>[
+   {id:'cutover',title:"Stop the old server's services and end its replication",state:'pending',stages:items(CUT,-1)},
+   {id:'drives',title:'Make the final copy of C:, E: to the target server and check shares, ownership, access and auditing',state:'pending',stages:items(DRV,-1)},
+   {id:'shutdown',title:'Shut down the old server',state:'pending',stages:items(OFF,-1)},
+   {id:'prepare',title:"Prepare the target server with the old server's Windows",state:'pending',stages:items(PREP,-1)},
+   {id:'restart',title:'Restart the target server as the moved server',state:'pending',stages:items([['restart','Restart into the moved server']],-1)}];
+  // Each fixture: step index, sub-stage index in its list, the sub-stage, what the page must show.
+  const fx=[
+   [0,0,{name:'preflight',label:"Check the old server's drives can be read",detail:"Reading the old server's drives and shares."},{busy:true}],
+   [0,4,{name:'services',label:'Stop services',detail:'Stopping SQL Server (MSSQLSERVER) on the old server (1 of 3 stopped).',done:1,total:3,unit:'services',ratePerSec:0.25,etaSec:8,items:[{name:'W3SVC',label:'World Wide Web Publishing Service',state:'done'},{name:'MSSQLSERVER',label:'SQL Server (MSSQLSERVER)',state:'running'},{name:'SQLSERVERAGENT',label:'SQL Server Agent',state:'pending'}]},{count:'1 of 3 services',eta:'8 s left',items:3}],
+   [0,5,{name:'end',label:'End replication',detail:"Waiting for the old server's agent to end its replication."},{busy:true}],
+   [1,0,{name:'snapshot',label:'Take snapshots',detail:'Taking a snapshot of C:, E: on the old server. 0 of 2 drives finished.'},{busy:true}],
+   [1,1,{name:'reading',label:'Read changes',detail:'Reading what changed on E: since the last pass. 1 of 2 drives finished.',done:1520,unit:'files'},{busy:true,count:'1,520 files so far'}],
+   [1,2,{name:'copying',label:'Copy changes',detail:'Copying E:. 1 of 2 drives finished.',done:1*gb,total:4*gb,unit:'bytes',ratePerSec:52428800,etaSec:600},{count:'1.0 GB of 4.0 GB',rate:'50.0 MB/s',eta:'about 10 min left'}],
+   [1,3,{name:'verifying',label:'Check the copy',detail:'Checking the copied files of E: against the old server. 1 of 2 drives finished.',done:30,total:120,unit:'files'},{count:'30 of 120 files'}],
+   [1,4,{name:'permissions',label:'Check permissions',detail:'Permissions on E: 1,234,567 of about 3,000,000 folders checked, 2,300 a second, 9 minutes so far, about 13 minutes left, 12 fixed automatically.',done:1234567,total:3000000,unit:'folders',ratePerSec:2300,etaSec:780},{count:'1,234,567 of 3,000,000 folders',rate:'2,300 folders a second',eta:'about 13 min left',warn:3}],
+   [1,5,{name:'shares',label:'Check shares',detail:"Comparing the old server's shares with the copy."},{busy:true}],
+   [2,2,{name:'request-off',label:'Ask it to shut down',detail:'The old server did not answer the shutdown request (timeout). Sending it again in 10 seconds, attempt 2 of 3.',done:1,total:3,unit:'attempts',etaSec:10},{count:'1 of 3 attempts',eta:'10 s left'}],
+   [2,3,{name:'wait-off',label:'Wait until it is off',detail:'Still answering: file sharing on 192.0.2.10 (7 checks so far); up to 18 minutes left of the 20 minutes limit.',done:0,total:3,unit:'quiet checks'},{count:'0 of 3 quiet checks'}],
+   [3,4,{name:'bootdrivers',label:'Drive letters and boot drivers',detail:'Writing drive letters and boot drivers into the copy.'},{busy:true}],
+   [3,6,{name:'recovery',label:'Build the swap image',detail:"Making the one-time swap from this computer's Windows Recovery image."},{busy:true}],
+   [4,0,{name:'restart',label:'Restart into the moved server',detail:'Asking Windows to restart in 30 seconds.'},{busy:true}]];
+  const viewFor=(k)=>{const [si,at,stage,want]=fx[k],steps=base();steps.forEach((s,i)=>{if(i<si){s.state='done';s.startedAt=iso(now-400000+i*60000);s.finishedAt=iso(now-380000+i*60000);s.durationSeconds=20;s.stages=s.stages.map(x=>Object.assign({},x,{state:'done'}));}});
+   const s=steps[si];s.state='running';s.startedAt=iso(now-95000);s.stages=items(s.id==='cutover'?CUT:s.id==='drives'?DRV:s.id==='shutdown'?OFF:s.id==='prepare'?PREP:[['restart','Restart into the moved server']],at);s.stage=Object.assign({startedAt:iso(now-65000)},stage);
+   if(want.warn){s.warnings={count:want.warn,items:['E:\\Logs\\iis\\u_ex261216.log: changed on the old server after its last copy started, so it was not compared','E:\\Apps\\Acronis\\mms.log: changed on the old server after its last copy started, so it was not compared','E:\\Temp\\upload.tmp: still differs after the automatic fix; checked again at the cutover'],link:'log'};}
+   return {agent:'ag1',job:'job-files',running:true,done:false,started:iso(now-400000),steps};};
+  f.volsync.cutover=viewFor(0);
+  await f.page.setViewportSize({width:1024,height:768});
+  await goTool(f,'replicate');
+  const row='[data-rp-row="ag1|job-files"]';
+  await f.page.waitForFunction(r=>!!document.querySelector(r+' [data-lc-row]'),row,{timeout:15000});
+  await f.page.locator('#rpAgents tr'+row+' td:first-child').click();
+  await f.page.waitForSelector('#rpLiveSteps [data-lc-timeline]',{timeout:15000});
+  const tl='#rpLiveSteps [data-lc-timeline]';
+  const checkOne=async(k)=>{const [si,at,stage,want]=fx[k];f.volsync.cutover=viewFor(k);
+   await f.page.waitForFunction(n=>{const x=document.querySelector('#rpLiveSteps [data-lc-stage]');return x&&x.getAttribute('data-lc-stage')===n;},stage.name,{timeout:15000});
+   const id=base()[si].id,got=await f.page.evaluate(id=>{const q=s=>document.querySelector(s),pill=q('#rpLiveSteps [data-lc-step="'+id+'"]'),box=q('#rpLiveSteps [data-lc-stage]'),bar=box.querySelector('[role="progressbar"]'),facts={};box.querySelectorAll('[data-lc-fact]').forEach(e=>{facts[e.getAttribute('data-lc-fact')]=e.textContent;});
+    return {pill:pill.textContent,label:box.querySelector('.lc-stage-label').textContent,detail:(box.querySelector('[data-lc-stage-detail]')||{}).textContent||'',busy:bar.classList.contains('busy'),now:bar.getAttribute('aria-valuenow'),facts,sub:[...box.querySelectorAll('[data-lc-sub]')].map(e=>e.getAttribute('data-lc-sub')+':'+e.className.replace('lc-sub-item ','')),
+     anyRunning:[...document.querySelectorAll('#rpLiveSteps [data-lc-step] .wz-stepper-sum, #rpLiveSteps [data-lc-now], #rpLiveSteps [data-lc-stage]')].some(e=>/^\s*Running\b/.test(e.textContent)),row:q('[data-rp-row="ag1|job-files"] [data-lc-row]').textContent};},id);
+   const tag=id+'/'+stage.name;
+   assert(!got.anyRunning,tag+': nothing says just Running');
+   assert(got.pill.includes(stage.label),tag+': the step pill names the sub-stage: '+got.pill);
+   assert.equal(got.label,stage.label,tag);
+   assert(got.detail.length>10&&!/^Running/.test(got.detail),tag+': says what it waits on: '+got.detail);
+   if(id!=='restart'){assert(got.sub.includes(stage.name+':running'),tag+': the mini stepper marks it: '+got.sub.join(' '));}else{assert.equal(got.sub.length,0,'a step of one part has no mini stepper');}
+   if(at>0){assert(got.sub[0].endsWith(':done'),tag+': earlier parts are done');}
+   if(want.busy){assert(got.busy&&got.now===null,tag+': an unknown total animates the bar');}else{assert(!got.busy&&Number(got.now)>=0,tag+': a known total sizes the bar');}
+   for(const k2 of ['count','rate','eta']){if(want[k2]){assert.equal(got.facts[k2]&&got.facts[k2].split(' (')[0],want[k2],tag+' '+k2+': '+JSON.stringify(got.facts));}}
+   assert(/\d+:\d\d in this part/.test(got.facts.elapsed||''),tag+': how long the part has run');
+   if(want.items){assert.deepEqual(await f.page.evaluate(()=>[...document.querySelectorAll('#rpLiveSteps [data-lc-item]')].map(e=>e.getAttribute('data-lc-item')+':'+e.className.replace('lc-sub-item ',''))),['W3SVC:done','MSSQLSERVER:running','SQLSERVERAGENT:pending'],tag+': each service with its state');}
+   assert(got.row.includes('Step '+(si+1)+' of 5')&&got.row.includes(stage.label),tag+': the job row says the step and sub-stage: '+got.row);
+   assert(await f.page.locator('#rpLiveSteps').evaluate(e=>e.scrollWidth<=e.clientWidth+1),tag+': fits at 1024x768');
+   return got;};
+  for(let k=0;k<fx.length;k++){await checkOne(k);
+   if(process.env.SIMM_CUTOVER_SHOTS&&(fx[k][2].name==='copying'||fx[k][2].name==='bootdrivers'||fx[k][2].name==='permissions')){await f.page.setViewportSize({width:1366,height:768});await f.page.waitForTimeout(300);await f.page.locator('#rpLiveSteps').scrollIntoViewIfNeeded();await f.page.screenshot({path:process.env.SIMM_CUTOVER_SHOTS+'/stage-'+fx[k][0]+'-'+fx[k][2].name+'.png'});await f.page.setViewportSize({width:1024,height:768});}}
+  // Permissions with warnings: the chip opens the list in a drawer, which
+  // does not move the timeline.
+  const pk=fx.findIndex(x=>x[2].name==='permissions');f.volsync.cutover=viewFor(pk);
+  await f.page.waitForSelector('#rpLiveSteps [data-lc-warn]',{timeout:15000});
+  assert.equal((await f.page.locator('#rpLiveSteps [data-lc-warn]').textContent()).trim(),'3 warnings');
+  await f.page.locator('#rpLiveSteps [data-lc-warn]').scrollIntoViewIfNeeded();
+  const before=await f.page.locator('#rpLiveSteps [data-lc-stage]').boundingBox();
+  await f.page.locator('#rpLiveSteps [data-lc-warn]').click();
+  await f.page.waitForFunction(()=>document.querySelector('#lcWarnDrawer').open);
+  assert.equal(await f.page.locator('#lcWarnList li').count(),3);
+  assert.match(await f.page.locator('#lcWarnList').textContent(),/u_ex261216\.log: changed on the old server/);
+  assert.match(await f.page.locator('#lcWarnTitle').textContent(),/Warnings: Final copy/);
+  const after=await f.page.locator('#rpLiveSteps [data-lc-stage]').boundingBox();
+  assert(Math.abs(before.y-after.y)<2&&Math.abs(before.height-after.height)<2,'the list opens beside, not inside, the timeline: '+JSON.stringify([before,after]));
+  // Show log from the drawer: the merged log from where the cutover began.
+  await f.page.locator('#lcWarnLog').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpLogDrawer').open&&/Live cutover of FS-OLD-07/.test(document.querySelector('#rpLog').textContent));
+  assert(!(await f.page.locator('#rpLog').textContent()).includes('Round 41'),'only the cutover');
+  assert(await f.page.locator('#rpLogCutOnly').isChecked());
+  await f.page.locator('#rpLogCutOnly').uncheck();
+  await f.page.waitForFunction(()=>/Round 41/.test(document.querySelector('#rpLog').textContent));
+  await f.page.locator('#rpLogDone').click();
+  // Show log on the step itself does the same.
+  await f.page.locator('#rpLiveSteps [data-lc-log]').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpLogDrawer').open&&!/Round 41/.test(document.querySelector('#rpLog').textContent)&&/Live cutover/.test(document.querySelector('#rpLog').textContent));
+  await f.page.locator('#rpLogDone').click();
+  // An older target that reports no sub-stage still says what the step waits on.
+  const old=viewFor(2);old.steps[0].stage=undefined;old.steps[0].stages=undefined;old.steps[0].detail='';f.volsync.cutover=old;
+  await f.page.waitForFunction(()=>{const x=document.querySelector('#rpLiveSteps [data-lc-stage]');return x&&x.getAttribute('data-lc-stage')==='wait';},null,{timeout:15000});
+  assert.match(await f.page.locator('#rpLiveSteps [data-lc-stage-detail]').textContent(),/Waiting for the old server's agent to stop the job's services/);
+  assert(!/Running ·/.test(await f.page.locator('#rpLiveSteps [data-lc-step="cutover"]').textContent()));
+  // Dark mode keeps every part legible.
+  f.volsync.cutover=viewFor(pk);
+  await f.page.waitForSelector('#rpLiveSteps [data-lc-warn]',{timeout:15000});
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#themeSelect').selectOption('dark');await f.page.locator('#settingsClose').click();
+  const faint=await f.page.evaluate(()=>{const rgb=c=>{const m=/rgba?\(([^)]+)\)/.exec(c||'');if(!m){return null;}const p=m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1};};
+   const lum=c=>{const f=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};return 0.2126*f(c.r)+0.7152*f(c.g)+0.0722*f(c.b);};
+   const bgOf=e=>{for(let n=e;n;n=n.parentElement){const c=rgb(getComputedStyle(n).backgroundColor);if(c&&c.a>=0.95){return c;}}return rgb(getComputedStyle(document.body).backgroundColor);};
+   const bad=[];document.querySelectorAll('#rpLiveSteps [data-lc-stage] *').forEach(e=>{if(!e.childNodes.length||![...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())){return;}const r=e.getBoundingClientRect();if(!r.width||!r.height){return;}const fg=rgb(getComputedStyle(e).color),bg=bgOf(e),a=lum(fg),b=lum(bg),ratio=(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);if(ratio<3.2){bad.push(e.textContent.trim().slice(0,30)+' '+ratio.toFixed(2));}});return bad;});
+  assert.deepEqual(faint,[],'text too faint in dark mode');
+  await f.page.locator('#rpLiveSteps [data-lc-warn]').click();await f.page.waitForFunction(()=>document.querySelector('#lcWarnDrawer').open);
+  if(process.env.SIMM_CUTOVER_SHOTS){await f.page.waitForTimeout(500);await f.page.screenshot({path:process.env.SIMM_CUTOVER_SHOTS+'/stage-warnings-dark.png'});}
+  await f.page.locator('#lcWarnDone').click();
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: a live cutover that needs you lists what it found on the paused step, with Retry this part, Stop the service and retry, Continue anyway only for small differences (asked first) and Roll back (rule 299)',async()=>{const f=await fixture(browser);try{
