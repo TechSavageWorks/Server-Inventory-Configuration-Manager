@@ -554,6 +554,8 @@ function Add-DcMoveFiles([string]$Root, [object]$DcFiles, [string]$Ini, [string]
         Update-GptIni (Join-Path $Saved 'gpt.ini')
     }
     Write-Log 'Wrote the moved domain controller''s first-start step (DC-Move\Complete-DcMove.ps1): it reports SYSVOL and replication, and makes SYSVOL authoritative only when it is the domain''s only DC and DFS Replication waits.'
+}
+
 # Unloads the application's own hives (SIMMCopy_*) still loaded from
 # $Hive, left by a Prepare or check that stopped part way; a loaded hive
 # keeps the file locked and the next load fails.
