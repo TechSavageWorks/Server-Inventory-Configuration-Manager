@@ -414,6 +414,16 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, map[string]bool{"ok": true})
+	case "resume-return":
+		var approval rvResumeApproval
+		if !decode(&approval) {
+			return
+		}
+		if err := s.agent.resumeReturn(approval); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]bool{"ok": true})
 	case "action":
 		var body struct {
 			ID             string             `json:"id"`
