@@ -262,6 +262,10 @@ var replSnapOpenFile = func(path string) (replSnapSourceFile, os.FileInfo, error
 }
 
 var vsJournalHandler http.HandlerFunc
+
+// vsSecHashHandler answers "sechashes", every item's security hash of a
+// drive in bulk (rule 301). Nil on computers that cannot read them.
+var vsSecHashHandler http.HandlerFunc
 var liveNICHandler http.HandlerFunc
 
 // rtFactsHandler answers "rtfacts", the agent's read-only real-time
@@ -277,6 +281,14 @@ func replServeSnap(w http.ResponseWriter, request *http.Request, action string) 
 	}
 	if action == "rtfacts" && rtFactsHandler != nil {
 		rtFactsHandler(w, request)
+		return true
+	}
+	if action == "readsweep" && vsSweepHandler != nil {
+		vsSweepHandler(w, request)
+		return true
+	}
+	if action == "sechashes" && vsSecHashHandler != nil {
+		vsSecHashHandler(w, request)
 		return true
 	}
 	if action == "filejournal" && vsJournalHandler != nil {

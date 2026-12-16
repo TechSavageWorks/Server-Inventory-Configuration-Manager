@@ -228,6 +228,7 @@ func (s *rvStore) accessReview(ctx context.Context, c *replConsole, driver acces
 		return r, empty, "", err
 	}
 	a.Host, a.Network, a.Hardware = p.Host, p.Original.Network, p.pin()
+	a.Resources = p.resources()
 	r.Access = a
 	if choice.Applications {
 		if _, err := applicationEndpoint(c, r); err != nil {
@@ -237,8 +238,11 @@ func (s *rvStore) accessReview(ctx context.Context, c *replConsole, driver acces
 	if !a.owner(p, role, info, true) {
 		return r, empty, "", errAccessPeer
 	}
-	if !a.exact(p, r.ID, accessRemoved) || !s.accessAvailable(r) {
-		return r, empty, "", errors.New("use two unreserved adapters with no existing access rules")
+	if !a.exact(p, r.ID, accessRemoved) {
+		return r, empty, "", errors.New("use two adapters with no existing access rules")
+	}
+	if !s.accessAvailable(r) {
+		return r, empty, "", errAccessReserved
 	}
 	token := nativeHash([]any{agent, job, id, r.Name, r.Server, q.Revision, a})
 	return r, p, token, nil

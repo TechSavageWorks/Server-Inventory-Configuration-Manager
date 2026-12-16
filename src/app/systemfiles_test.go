@@ -177,10 +177,10 @@ func TestFilesOnlySystemDriveCutoverRestartsAndSwaps(t *testing.T) {
 	steps := lcSteps(plan)
 	var titles []string
 	for _, s := range steps {
-		titles = append(titles, s.Title)
+		titles = append(titles, s.Title+": "+s.About)
 	}
 	all := strings.Join(titles, " | ")
-	if !strings.Contains(all, "end its replication") || !strings.Contains(all, "swap") || !strings.Contains(all, "Restart") {
+	if !strings.Contains(all, "end its replication") || !strings.Contains(all, "swap") || !strings.Contains(all, "Restart the target server as the moved server") {
 		t.Fatalf("steps: %s", all)
 	}
 	plan.SystemMethod = "vhdx"
@@ -328,7 +328,7 @@ func TestSwapRefusesAStageWithoutWindows(t *testing.T) {
 func TestFilesFitOnceTheVirtualDiskCopyCanGo(t *testing.T) {
 	used := int64(396) * vsGiB
 	f := vsSystemFacts{Used: used, Free: 46 * vsGiB, Reclaim: 414 * vsGiB, WinRE: true}
-	if m, why := vsChooseSystemMethod(f); m != "vhdx" || !strings.Contains(why, "Choose its files") {
+	if m, why := vsChooseSystemMethod(f); m != "vhdx" || !strings.Contains(why, `Choose "Its files"`) {
 		t.Fatalf("auto must keep the copy and say files fit: %q %q", m, why)
 	}
 	plan := &vsPlan{}

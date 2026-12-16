@@ -188,7 +188,8 @@ func TestMigrationSimulationRecoveryStartsAfterDurablePause(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.wg.Wait()
-	if strings.Join(base.started, ",") != "MSSQL$REPORTS,SQLAgent$REPORTS,Writer" || base.shutdown != 0 {
+	// Spooler, already stopped before the cutover, starts last (rule 291).
+	if strings.Join(base.started, ",") != "MSSQL$REPORTS,SQLAgent$REPORTS,Writer,Spooler" || base.shutdown != 0 {
 		t.Fatal(base.started)
 	}
 	again, err := newReplAgent(a.dir, a.platform)
@@ -198,7 +199,7 @@ func TestMigrationSimulationRecoveryStartsAfterDurablePause(t *testing.T) {
 	again.restartInterruptedServices()
 	again.Tick()
 	job := again.jobs[id]
-	if job.status.State != replStatePaused || !job.status.RescanNext || job.recovery.RestartPending || len(base.started) != 3 {
+	if job.status.State != replStatePaused || !job.status.RescanNext || job.recovery.RestartPending || len(base.started) != 4 {
 		t.Fatalf("replayed services or forgot pause: %+v", job.status)
 	}
 }

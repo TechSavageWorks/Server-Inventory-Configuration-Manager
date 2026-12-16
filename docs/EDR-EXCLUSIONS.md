@@ -38,6 +38,18 @@ A test (`TestAgentCodeStartsNoPowerShellAndDeletesNoShadowCopies`) fails the
 build if agent code starts PowerShell or uses `Win32_ShadowCopy`, `vssadmin`,
 `DeleteSnapshots`, `wmic` or `-EncodedCommand`.
 
+## Server role reading
+
+Before and after a cutover the agent answers the console's role question by
+reading, inside its own process, the registry, the service manager, file
+attributes and permissions of shared folders and SYSVOL, the IIS settings
+file, the machine certificate store (key presence only, the key is never
+opened) and the domain controller records through Windows' DNS resolver. It
+starts no program and never opens the directory, SQL Server or WMI. At a
+cutover of a domain controller it may stop NTDS, KDC, DFSR, NtFrs and
+IsmServ before the final copy (they start again on rollback). The console
+signs in to SQL Server with its own Windows sign-in for read-only SELECTs.
+
 ## Push install through PowerShell remoting
 
 **Install agents** (Replicate servers, All jobs and servers, New migration)

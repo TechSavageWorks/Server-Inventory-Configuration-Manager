@@ -48,6 +48,17 @@ func rvDiskSet(disks []rvDisk) string {
 	return nativeHash(keys)
 }
 
+// Bind the partition identity to a specific receiver disk. The set of
+// identities alone cannot distinguish two equal-size disks interchanged.
+func rvDestinations(disks []rvDisk) string {
+	var targets []string
+	for _, d := range disks {
+		targets = append(targets, nativeHash([]string{d.Identity, d.Target, d.Device}))
+	}
+	sort.Strings(targets)
+	return nativeHash(targets)
+}
+
 func rvVerifiedBoundary(v replJobView, host string, final bool) *rvBoundary {
 	s, spec := v.Status, v.Spec
 	p := s.Checkpoint
@@ -76,16 +87,16 @@ func rvVerifiedBoundary(v replJobView, host string, final bool) *rvBoundary {
 		return nil
 	}
 	var disks []rvDisk
-	var targets []string
 	for i, d := range s.Disks {
 		m := spec.Disks[i]
 		if !d.Verified || d.Error != "" || d.Source != m.Source || d.Target == "" || d.Target != m.Target || d.Size <= 0 || d.Size != m.Size {
 			return nil
 		}
-		disks = append(disks, rvDisk{Identity: d.Identity, Size: d.Size})
-		targets = append(targets, nativeHash([]string{d.Identity, m.Target, m.TargetDevice}))
+		if spec.ReturnID != "" && (m.ReturnIdentity != d.Identity || !recoveryDigest(m.TargetDevice)) {
+			return nil
+		}
+		disks = append(disks, rvDisk{Identity: d.Identity, Size: d.Size, Target: m.Target, Device: m.TargetDevice})
 	}
-	sort.Strings(targets)
 	key := rvDiskSet(disks)
 	if key == "" {
 		return nil
@@ -94,7 +105,7 @@ func rvVerifiedBoundary(v replJobView, host string, final bool) *rvBoundary {
 	if final {
 		completed = s.CutoverAt
 	}
-	return &rvBoundary{Job: spec.ID, Host: host, Source: nativeHash(p.Source), Target: nativeHash(target), Revision: rvRevision(spec), Disks: key, Destinations: nativeHash(targets), Point: p.Point, Completed: completed, Round: p.Sequence, Operation: spec.ReturnID}
+	return &rvBoundary{Job: spec.ID, Host: host, Source: nativeHash(p.Source), Target: nativeHash(target), Revision: rvRevision(spec), Disks: key, Destinations: rvDestinations(disks), Point: p.Point, Completed: completed, Round: p.Sequence, Operation: spec.ReturnID}
 }
 
 const (
@@ -225,7 +236,11 @@ func rvCheckSource(spec replJobSpec, listed []replDiskInfo) error {
 	unique := map[string]int{}
 	current := map[string]replDiskInfo{}
 	for _, d := range listed {
-		unique[d.Identity]++
+		if _, exists := current[d.ID]; exists {
+			return errors.New("the replacement reported a disk number twice. Keep both copies and check the return plan")
+		}
+		id, _ := vmCleanDiskIdentity(d.Identity)
+		unique[id]++
 		current[d.ID] = d
 	}
 	for _, m := range spec.Disks {
@@ -268,12 +283,25 @@ func (r *rvRecord) rvAcceptJob(job replJobView, now time.Time) error {
 	return nil
 }
 
-func (r rvRecord) rvReverseProof(seen replSeenJob, now time.Time) (*rvBoundary, error) {
+func (r rvRecord) rvReverseReceipt(seen replSeenJob, now time.Time) (*rvBoundary, error) {
 	f, b := r.Return, seen.Boundary
 	if f == nil || f.Step != rvCopying || f.Initial == nil || b == nil || b.Operation != r.ID || b.Job != r.ReverseJob || !strings.EqualFold(b.Host, r.Server) ||
 		b.Source != f.Boundary.Source || b.Target != nativeHash(r.Thumbprint) || b.Revision != f.ReverseRevision || b.Disks != f.Boundary.Disks ||
 		!b.Completed.Equal(seen.CutoverAt) || b.Completed.After(now) || !b.Point.After(f.Initial.At) || f.FrozenAt.IsZero() || b.Point.Before(f.FrozenAt) {
 		return nil, errors.New("wait for this reverse job’s verified final copy and shutdown. A copy time or an unreachable server alone is insufficient")
+	}
+	return b, nil
+}
+
+// Only the console has the full disk plan. Recheck even an older saved
+// receipt before the administrator can request the restart.
+func (r rvRecord) rvReverseProof(seen replSeenJob, now time.Time) (*rvBoundary, error) {
+	b, err := r.rvReverseReceipt(seen, now)
+	if err != nil {
+		return nil, err
+	}
+	if len(r.Disks) == 0 || rvDestinations(r.Disks) != b.Destinations {
+		return nil, errors.New("the final copy does not match the reviewed return disks. Keep clients blocked and verify the disk mapping")
 	}
 	return b, nil
 }

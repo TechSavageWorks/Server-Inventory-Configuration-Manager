@@ -721,6 +721,28 @@ func (h *kvmSSHHost) Shutdown(ctx context.Context, vm vmMachine) (string, error)
 	return "poweredOn", nil
 }
 
+// PowerOff turns a VM off at once (rule 305: Force power off of a live
+// target move, only when the person asks): qm stop on Proxmox, virsh
+// destroy (which only stops the VM; nothing is deleted) elsewhere.
+func (h *kvmSSHHost) PowerOff(ctx context.Context, vm vmMachine) error {
+	shell, err := h.shell(ctx, vm)
+	if err != nil {
+		return err
+	}
+	if vm.Source == vmSourceProxmox {
+		if !kvmVMIDPattern.MatchString(vm.ID) {
+			return errors.New("the VM ID is not a Proxmox VM ID")
+		}
+		_, err = shell.Run(ctx, proxmoxStopCommand(vm.ID))
+		return err
+	}
+	if !kvmUUIDPattern.MatchString(vm.ID) {
+		return errors.New("the VM ID is not a libvirt UUID")
+	}
+	_, err = shell.Run(ctx, libvirtDestroyCommand(vm.ID))
+	return err
+}
+
 func (h *kvmSSHHost) Start(ctx context.Context, vm vmMachine) error {
 	shell, err := h.shell(ctx, vm)
 	if err != nil {

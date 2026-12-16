@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('State', 'Checkpoint', 'TrackingCheckpoint', 'KeepReferencePoint', 'DiskChanges', 'RemoveReferencePoint', 'RemoveCheckpoint', 'Shutdown', 'Start', 'Rename', 'RestoreName')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('State', 'Checkpoint', 'TrackingCheckpoint', 'KeepReferencePoint', 'DiskChanges', 'RemoveReferencePoint', 'RemoveCheckpoint', 'Shutdown', 'Start', 'TurnOff', 'Rename', 'RestoreName')][string]$Mode,
     [Parameter(Mandatory = $true)][string]$VMId,
     [string]$ComputerName = '',
     [string]$CheckpointId = '',
@@ -390,6 +390,19 @@ function Start-Source {
     return @{ powerState = (Get-PowerState $vm) }
 }
 
+# Stop-Source turns the old VM off at once (Force power off of a live target
+# move whose old server did not finish shutting down, rule 305; only when the
+# person asks). Its name must still match; nothing else changes.
+function Stop-Source {
+    $vm = Get-VM
+    if (-not $VMName -or [string]$vm.ElementName -ne $VMName) { throw ('The VM with this ID is now named ' + [string]$vm.ElementName + '; it was not turned off.') }
+    if ([int]$vm.EnabledState -eq 3) { Write-Log 'The VM is already off.'; return @{ powerState = 'poweredOff' } }
+    Write-Log ('Turning the VM ' + $VMName + ' off.')
+    Wait-HyperVJob ($vm.RequestStateChange(3)) 'Turning the VM off'
+    $vm = Get-VM
+    return @{ powerState = (Get-PowerState $vm) }
+}
+
 function Get-NotesText {
     param($Settings)
     return ((@($Settings.Notes) | Where-Object { $_ -ne $null }) -join "`n")
@@ -446,6 +459,7 @@ try {
         'RemoveCheckpoint' { $result = Remove-Checkpoint }
         'Shutdown' { $result = Stop-Guest }
         'Start' { $result = Start-Source }
+        'TurnOff' { $result = Stop-Source }
         'Rename' { $result = Rename-Source }
         'RestoreName' { $result = Restore-SourceName }
     }

@@ -198,7 +198,7 @@ func (a *replAgent) runDestination(q vrStartRequest) (vrStartupRun, error) {
 		j.recovering, j.status.Startup = false, prior
 		return empty, err
 	}
-	a.logLocked(j, "Beginning the reviewed destination service plan in %s mode.", q.Plan.Mode)
+	a.logLocked(j, "Started the reviewed service %s on the moved server.", map[bool]string{true: "starts", false: "checks"}[q.Plan.Mode == "start"])
 	a.wg.Add(1)
 	go a.verifyDestination(j, p, run)
 	return initial, nil
@@ -222,7 +222,7 @@ func (a *replAgent) verifyDestination(j *replJob, p vrStartProvider, run vrStart
 		j.status.Startup = &snap
 		err := a.saveLocked()
 		if err != nil {
-			a.logLocked(j, "Could not persist destination service evidence. Check the services manually.")
+			a.logLocked(j, "The service results on the moved server could not be saved. Check the services by hand.")
 		}
 		return err
 	}
@@ -234,7 +234,7 @@ func (a *replAgent) verifyDestination(j *replJob, p vrStartProvider, run vrStart
 		publish()
 		a.mu.Lock()
 		j.recovering = false
-		a.logLocked(j, "Destination service plan finished (%s).", run.State)
+		a.logLocked(j, "The service plan on the moved server %s.", map[string]string{rdyPass: "finished and every service passed", rdyFail: "finished; at least one service failed or could not be confirmed", "interrupted": "was interrupted; check the services by hand"}[run.State])
 		a.mu.Unlock()
 	}()
 	failed := false
@@ -245,7 +245,7 @@ func (a *replAgent) verifyDestination(j *replJob, p vrStartProvider, run vrStart
 		var status, detail string
 		switch {
 		case !owned:
-			status, detail = rdyUnknown, "The computer could no longer confirm the move."
+			status, detail = rdyUnknown, "This server no longer carries the mark of the moved copy, so the service was not checked."
 		case failed && run.Plan.Mode == "start":
 			status, detail = rdyUnknown, "An earlier service failed. No further starts were requested."
 		default:
@@ -260,7 +260,7 @@ func (a *replAgent) verifyDestination(j *replJob, p vrStartProvider, run vrStart
 		}
 	}
 	for _, name := range run.Plan.Skipped {
-		run.Outcomes = append(run.Outcomes, vrServiceOutcome{Name: name, Status: rdyNA, Detail: "Already stopped on the source. No start requested.", At: a.now().UTC()})
+		run.Outcomes = append(run.Outcomes, vrServiceOutcome{Name: name, Status: rdyNA, Detail: "Someone had stopped it on the source before the cutover. Its startup type was put back first, so Windows starts it here when it starts automatically; the after-cutover checks show whether it runs.", At: a.now().UTC()})
 	}
 	run.State = rdyPass
 	if failed {

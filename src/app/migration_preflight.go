@@ -102,12 +102,25 @@ func pfDeviceID(serial, vendor, model string, size, sector int64) string {
 
 func pfMatchDevices(spec replJobSpec, disks []vmReceiverDisk) error {
 	for _, d := range spec.Disks {
+		// A return must find the reviewed partition table on the
+		// reviewed hardware. A forward copy may start on blank media.
+		identity, valid := vmCleanDiskIdentity(d.ReturnIdentity)
+		if spec.ReturnID != "" && (!valid || !recoveryDigest(d.TargetDevice)) {
+			return errors.New("the return disk has no verified identity. Check the disk mapping")
+		}
 		if d.TargetDevice == "" {
 			continue
 		}
 		matches := 0
 		for _, current := range disks {
-			if !strings.EqualFold(current.Name, d.Target) {
+			target := strings.EqualFold(current.Name, d.Target)
+			if spec.ReturnID != "" {
+				id, _ := vmCleanDiskIdentity(current.Identity)
+				if target != (identity == id) {
+					return errors.New("the partition identity of a return disk changed or appears on another disk. Keep both copies and check the mapping")
+				}
+			}
+			if !target {
 				if current.Device == d.TargetDevice {
 					return errors.New("the same destination hardware identity appears at another disk number. Check the receiver")
 				}

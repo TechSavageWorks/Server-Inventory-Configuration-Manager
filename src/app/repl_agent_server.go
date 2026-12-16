@@ -297,9 +297,16 @@ func (s *replAgentServer) Stop() {
 }
 
 func (s *replAgentServer) authorized(request *http.Request) bool {
+	_, ok := s.authorizedKey(request)
+	return ok
+}
+
+// authorizedKey also answers the matching key's hash, which names the
+// console (replConsoleID) without the key.
+func (s *replAgentServer) authorizedKey(request *http.Request) (string, bool) {
 	given := strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "))
 	if given == "" {
-		return false
+		return "", false
 	}
 	hash := replKeyHash(given)
 	s.keyMu.Lock()
@@ -313,7 +320,7 @@ func (s *replAgentServer) authorized(request *http.Request) bool {
 			s.keyHash, s.keyHashes = config.KeyHash, config.KeyHashes
 		}
 	}
-	return replKeyMatches(hash, s.keyHash, s.keyHashes)
+	return hash, replKeyMatches(hash, s.keyHash, s.keyHashes)
 }
 
 func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request) {
@@ -321,11 +328,16 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		vmReceiverError(w, http.StatusNotFound, "not found")
 		return
 	}
-	if !s.authorized(request) {
+	keyHash, ok := s.authorizedKey(request)
+	if !ok {
 		time.Sleep(time.Second)
 		vmReceiverError(w, http.StatusUnauthorized, "the agent key is wrong")
 		return
 	}
+	// Every request keeps the asking console's cutover lease fresh, on this
+	// agent's clock (rule 289).
+	caller := replConsoleID(keyHash)
+	s.agent.noteConsole(caller, request.Header.Get(replConsoleHeader))
 	action := strings.TrimPrefix(request.URL.Path, replAgentPath)
 	if replServeSnap(w, request, action) {
 		return
@@ -368,7 +380,11 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			vmReceiverError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		vmReceiverJSON(w, map[string]interface{}{"services": rows})
+		// Keep each listed service's startup type and say which someone
+		// changed (rule 291).
+		s.agent.cutSvcRemember(rows)
+		s.agent.cutSvcAnnotate(rows)
+		vmReceiverJSON(w, map[string]interface{}{"services": rows, "restoresStopped": true})
 	case "disks":
 		disks, err := s.agent.platform.ListDisks()
 		if err != nil {
@@ -397,7 +413,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		}
 		vmReceiverJSON(w, answer)
 	case "jobs":
-		vmReceiverJSON(w, map[string]interface{}{"jobs": s.agent.Jobs(), "alerts": s.agent.Alerts(), "time": s.agent.now().UTC()})
+		vmReceiverJSON(w, map[string]interface{}{"jobs": s.agent.JobsFor(caller), "alerts": s.agent.Alerts(), "time": s.agent.now().UTC()})
 	case "job":
 		var spec replJobSpec
 		if !decode(&spec) {
@@ -447,6 +463,19 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, provider.migrationEvidence(request.Context()))
+	case "role-evidence":
+		// The server's roles, read here without starting any program
+		// (rule 298).
+		if request.Method != http.MethodGet || lrAgentFactsFn == nil {
+			vmReceiverError(w, http.StatusNotFound, "not found")
+			return
+		}
+		facts, err := lrAgentFactsFn(request.Context())
+		if err != nil {
+			vmReceiverError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		vmReceiverJSON(w, facts)
 	case "verify-moved-services":
 		var body vrStartRequest
 		if !decode(&body) {
@@ -495,7 +524,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 				return
 			}
 		}
-		if err := s.agent.reviewedAction(body.ID, body.Action, body.LiveAttempt, body.Finished, body.ReturnApproval); err != nil {
+		if err := s.agent.actionAs(caller, body.ID, body.Action, body.LiveAttempt, body.Finished, body.ReturnApproval); err != nil {
 			vmReceiverError(w, http.StatusConflict, err.Error())
 			return
 		}
@@ -508,9 +537,18 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		var body struct {
 			ID string     `json:"id"`
 			At *time.Time `json:"at"`
+			// InSeconds is At measured on the console's clock from when it
+			// sent the request: the agent counts it from when it received
+			// it, so a wrong clock on either side never moves the cutover
+			// (rule 289). Older consoles send At only.
+			InSeconds *int64 `json:"inSeconds"`
 		}
 		if !decode(&body) {
 			return
+		}
+		if body.At != nil && body.InSeconds != nil {
+			at := replScheduleFromDelay(s.agent.now(), *body.InSeconds)
+			body.At = &at
 		}
 		if err := s.agent.Schedule(body.ID, body.At); err != nil {
 			vmReceiverError(w, http.StatusConflict, err.Error())
@@ -716,6 +754,9 @@ func (c *replAgentClient) callWith(ctx context.Context, httpClient *http.Client,
 		return err
 	}
 	request.Header.Set("Authorization", "Bearer "+c.key)
+	if name := replThisConsoleName(); name != "" {
+		request.Header.Set(replConsoleHeader, name)
+	}
 	response, err := httpClient.Do(request)
 	if err != nil {
 		return err
@@ -852,7 +893,11 @@ func (c *replAgentClient) recoverLiveCutover(ctx context.Context, id, attempt st
 }
 
 func (c *replAgentClient) Schedule(ctx context.Context, id string, at *time.Time) error {
-	return c.call(ctx, http.MethodPost, "schedule", nil, map[string]interface{}{"id": id, "at": at}, nil)
+	body := map[string]interface{}{"id": id, "at": at}
+	if at != nil {
+		body["inSeconds"] = int64(time.Until(*at) / time.Second)
+	}
+	return c.call(ctx, http.MethodPost, "schedule", nil, body, nil)
 }
 
 // CheckReceiver asks the agent to reach a receiver at its address or one of
@@ -960,6 +1005,7 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 		log(fmt.Sprintf("Consoles cannot find this agent on the network (UDP port %d is in use: %v); add it by name instead.", agentFindPort, err))
 	}
 	agent.watchCopiedBoot(runCtx)
+	agent.watchServiceStarts(runCtx)
 	// The listener watch ends the run when the port stops taking
 	// connections, and the error makes the service exit with a failure, so
 	// its recovery actions start it again (no manual reinstall).

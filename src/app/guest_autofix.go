@@ -717,7 +717,7 @@ func guestFixStaticNotPutBack(vm vmMachine, report *guestAutoFixReport, state st
 	if index >= 0 && (report.Steps[index].Status == "done" || report.Steps[index].Status == "failed") {
 		return state
 	}
-	message := "vCenter recorded static " + strings.Join(recorded, ", ") + " for " + vm.Name + ", but none was put back"
+	message := "The old VM's last read in Discovery showed static " + strings.Join(recorded, ", ") + " for " + vm.Name + ", but none was put back"
 	if index >= 0 && strings.TrimSpace(report.Steps[index].Message) != "" {
 		message += " (" + strings.TrimRight(strings.TrimSpace(report.Steps[index].Message), ".") + ")"
 	}

@@ -526,7 +526,7 @@ func mbDiagJudgeDisk(disk *mbDiagDisk, cut time.Time, add func(mbDiagFinding)) {
 	}
 	if disk.Hiberfil != nil {
 		add(mbDiagFinding{Code: "hiberfil", Level: "warn", Say: "Windows saved a hibernation file (" + mbDiagFileTime(disk.Hiberfil) + ").",
-			Evidence: "With Fast Startup or hibernation, Windows tries to resume the state it saved on VMware, with VMware's disk controller. Turning Fast Startup off inside Windows on the old VM before the next cutover avoids it."})
+			Evidence: "With Fast Startup or hibernation, Windows tries to resume the state it saved on the old VM, with the old platform's disk controller. Turning Fast Startup off inside Windows on the old VM before the next cutover avoids it."})
 	}
 	if disk.Dumps > 0 {
 		add(mbDiagFinding{Code: "dumps", Level: "info", Say: fmt.Sprintf("Windows wrote %d crash dump file(s), the newest %s.", disk.Dumps, mbDiagOr(mbDiagTimeText(disk.DumpTime), "at an unknown time"))})
@@ -894,7 +894,7 @@ func (r *mbRunner) runBootTest(ctx context.Context, target mbDiagTarget, plan *m
 	}
 	bt.Result, bt.Heartbeat, bt.Ended = result, heartbeat, r.now().UTC()
 	if result == "booted" {
-		log("Boot test: Windows started on " + bt.Name + " (" + heartbeat + "). The copy is good.")
+		log("Boot test: Windows started on " + bt.Name + " (" + heartbeat + "). The copy starts Windows.")
 	} else {
 		log("Boot test: Windows did not start on " + bt.Name + " (" + mbDiagOr(heartbeat, "no answer") + ").")
 	}

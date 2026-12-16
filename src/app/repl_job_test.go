@@ -317,7 +317,7 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 	if view.Status.State != replStateCutDone || !view.Status.Disks[0].Verified || !view.Status.Disks[1].Verified || view.Spec.CutoverAt != nil {
 		t.Fatalf("cutover: %+v", view.Status)
 	}
-	if !strings.Contains(view.Status.Message, "isolate this source before starting") {
+	if !strings.Contains(view.Status.Message, "isolate the source server before starting") {
 		t.Fatal(view.Status.Message)
 	}
 	if len(platform.started) != 0 || len(platform.stopped) != 2 {
@@ -401,7 +401,7 @@ func TestReplicationCutoverShutdownConfirmation(t *testing.T) {
 	if err := a.Action(id, "shutdown"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(j.status.Message, "Confirm this source is off") {
+	if !strings.Contains(j.status.Message, "Confirm the source server is off") {
 		t.Fatal(j.status.Message)
 	}
 	reply <- errors.New("test shutdown refused")
@@ -587,5 +587,18 @@ func TestPausedFileRoundCannotCommitAfterImmediateResume(t *testing.T) {
 	agent.Tick()
 	if view = replWaitIdle(t, agent, id); view.Status.State != replStateIdle || view.Status.Rounds != 1 {
 		t.Fatal("resume did not start a fresh round", view.Status)
+	}
+}
+
+// A files-only job (no disks) never says it sends or verifies disks while
+// it cuts over (rule 296).
+func TestCuttingOverTextForFilesOnlyJobs(t *testing.T) {
+	for _, phase := range []string{"stopping", "round", "retry"} {
+		if text := replCuttingOverText(phase, 0); strings.Contains(text, "disk") || strings.Contains(text, "last round") || strings.Contains(text, "copy carries on") {
+			t.Errorf("%s: %q", phase, text)
+		}
+	}
+	if !strings.Contains(replCuttingOverText("round", 2), "verifying every disk") {
+		t.Fatal("disk jobs lost their message")
 	}
 }

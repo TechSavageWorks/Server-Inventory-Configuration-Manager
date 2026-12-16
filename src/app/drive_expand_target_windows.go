@@ -162,7 +162,7 @@ func (a *application) growCheckJobLocked(job string) error {
 	if driveOnly {
 		// Never bypass a managed target's copy, cutover or boot locks.
 		// Check for ownership without opening any saved jobs or sign-ins.
-		const managed = "This computer has a SIMM target or migration. Use Tools > Extend Windows drive in SIMM so it can check the job and reserve the target"
+		const managed = "This computer is a copy target or has a migration job of Server Inventory and Migration Manager. Use Tools > Extend Windows drive in that application so it can check the job and reserve the target"
 		if installed, _ := vmReceiverServiceStatus(); installed || job != "" {
 			return errors.New(managed)
 		}

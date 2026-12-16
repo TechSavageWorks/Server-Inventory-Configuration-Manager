@@ -67,17 +67,65 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		a.acRename(response, request, console, record, rename, input.User, input.Password)
 		return
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 90*time.Second)
+	limit := 90 * time.Second
+	if input.Action == "dcsysvol" {
+		limit = 20 * time.Minute // the SYSVOL steps wait for DFS Replication
+	}
+	ctx, cancel := context.WithTimeout(request.Context(), limit)
 	defer cancel()
 	began := time.Now()
 	facts := a.acGather(ctx, console, record, spec, rename)
+	facts.OldOff = lcOldOffNote(a.livecut.View(), input.Agent, input.Job)
+	if facts.Identity == "moved" {
+		// Rule 294's "after" choice: the moved server's agent reads every
+		// copied file once; the checks start it and show how far it got.
+		if drives := acSweepDrives(a.livecut.View(), a.vsPlanCopy(), input.Agent, input.Job); len(drives) > 0 {
+			facts.SweepDrives = drives
+			facts.Sweep, facts.SweepErr = acReadSweep(ctx, console, record.ID, drives, input.Action == "readsweep")
+		}
+	}
+	var fixRow []acCheck
+	if (input.Action == "dcsysvol" || input.Action == "dcdns") && facts.Identity == "moved" && facts.Answered {
+		// Rule 302's two fixes on a moved DC; the rows below show the result.
+		fixRow = append(fixRow, a.dcAfterFix(ctx, console, input.Agent, input.Job, acTarget(facts), input.Action))
+	}
 	checks := acEvaluate(facts, spec.StopServices)
+	checks = append(fixRow, checks...)
+	checks = append(checks, a.lrAfterChecks(ctx, console, input.Agent, input.Job, acTarget(facts), facts)...)
+	checks = append(checks, acAcceptedRows(a.livecut.View(), input.Agent, input.Job)...)
 	if acAppsReady(facts, spec.StopServices) {
 		// The first time the applications answer after a cutover measures
 		// the downtime estimate's application stages (rule 280).
 		mhStoreForDir(a.update.appDataRoot).RecordAppReady(input.Agent, input.Job, time.Now(), time.Since(began).Seconds(), len(spec.StopServices))
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": checks, "checkedAt": time.Now().UTC()})
+}
+
+// acReadSweep reads the moved server's read sweep and starts it when it has
+// not run there yet, or when Check again asked (again) and none runs.
+func acReadSweep(ctx context.Context, console *replConsole, agent string, drives []string, again bool) (*vsSweepStatus, string) {
+	client, err := console.Client(agent)
+	if err != nil {
+		return nil, err.Error()
+	}
+	sweeper, ok := client.(interface {
+		ReadSweep(context.Context, vsSweepRequest) (vsSweepStatus, error)
+	})
+	if !ok {
+		return nil, "the agent connection cannot read files"
+	}
+	sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	st, err := sweeper.ReadSweep(sctx, vsSweepRequest{Drives: drives})
+	if err != nil {
+		return nil, acShortErr(err)
+	}
+	if acSweepStart(st, again) {
+		if st, err = sweeper.ReadSweep(sctx, vsSweepRequest{Start: true, Drives: drives}); err != nil {
+			return nil, acShortErr(err)
+		}
+	}
+	return &st, ""
 }
 
 func (a *application) acGather(ctx context.Context, console *replConsole, record replAgentRecord, spec replJobSpec, rename string) acFacts {
@@ -108,6 +156,9 @@ func (a *application) acGather(ctx context.Context, console *replConsole, record
 			f.AnswerErr = err.Error()
 		} else {
 			f.Answered, f.Computer, f.OS, f.Platform = true, hello.Computer, hello.OS, hello.Platform
+			if spec.ID != "" {
+				f.Identity = acIdentity(spec.ID, hello.MovedFor, hello.Version)
+			}
 			if f.Expected == "" {
 				f.Expected = hello.Computer
 			}
@@ -523,6 +574,9 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		st = lmReadState(ctx, client, input.Job)
 		prepare(&st)
 		st.Note = "Rollback requested. Check the job and service status before resuming."
+		if extra := a.lmCleanTarget(input.Job); extra != "" {
+			st.Note += " " + extra
+		}
 	default:
 		a.replFail(response, http.StatusBadRequest, "Unknown action.")
 		return

@@ -31,6 +31,9 @@ type bhState struct {
 	permCheck *bhPermCheckResult
 	permLines []string
 	permErr   string
+	// stage is the preparation script's current sub-stage (Write-Stage,
+	// rule 303), shown on the live cutover's Prepare step.
+	stage string
 }
 
 func (a *application) bhBusy() bool {
@@ -203,7 +206,7 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 			fail(http.StatusConflict, &userMsg{Say: "A check of the copy is running now.", Do: "Wait for it to finish."})
 			return
 		}
-		a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr = "check", picks[0].Name, nil, nil, ""
+		a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr, a.boothere.stage = "check", picks[0].Name, nil, nil, "", ""
 		a.boothere.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 		go a.bhRun("check", folder, picks, receiver)
@@ -321,7 +324,7 @@ func (a *application) bhStartPrepare(copyName string) (int, *userMsg) {
 		a.boothere.mu.Unlock()
 		return http.StatusConflict, &userMsg{Say: "A check of the copy is running now.", Do: "Wait for it to finish."}
 	}
-	a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr = "prepare", picks[0].Name, nil, nil, ""
+	a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr, a.boothere.stage = "prepare", picks[0].Name, nil, nil, "", ""
 	a.boothere.mu.Unlock()
 	if !a.beginCriticalOperation() {
 		a.bhFinish(nil, "An update is being installed.")
@@ -374,6 +377,13 @@ func (a *application) bhFinish(result *bhResult, message string) {
 }
 
 func (a *application) bhLine(line string) {
+	if st := lcStageOfLine(line); st != "" {
+		// A sub-stage mark of the script, not a line for the log.
+		a.boothere.mu.Lock()
+		a.boothere.stage = st
+		a.boothere.mu.Unlock()
+		return
+	}
 	a.vmwareLog("Start from copy: %s", line)
 	a.boothere.mu.Lock()
 	a.boothere.lines = append(a.boothere.lines, line)
@@ -441,6 +451,10 @@ func (a *application) bhRun(action, folder string, picks []replCopyInfo, receive
 	if len(picks) > 1 {
 		input["attach"] = bhAttachFiles()
 	}
+	// Rule 302: the script sets the restored flag when the copy is a DC and
+	// installs these first-start files only then.
+	input["dcMove"] = dcMoveFiles(copy.Job, a.dcAuthoritativeFor(copy.Job))
+	input["moveFirst"] = a.mfFilesFor(copy.Job) // rule 308
 	result, err := a.bhScript("Prepare", image, "", list, input)
 	if err == nil && result.Facts != nil {
 		if blocks := judge(result); len(blocks) > len(result.Facts.Blocks) {
@@ -458,9 +472,10 @@ func (a *application) bhRun(action, folder string, picks []replCopyInfo, receive
 	}
 	rec := bhRecord{Image: filepath.Join(folder, boot.Name), Copy: boot.Name, Data: data, Job: boot.Job, Round: boot.Round, Entry: result.Entry, Drivers: result.Drivers, PreparedAt: time.Now().UTC(), PreparedBy: a.signedInAccount}
 	if err := a.bhSaveRecord(rec); err != nil {
-		a.bhLine("The record of the boot entry could not be saved: " + err.Error())
+		a.bhLine("Prepared, but the record of the boot entry could not be saved (" + err.Error() + "), so Undo cannot remove the entry later. Choose Prepare again to retry before you restart " + vmNonEmpty(a.computerName, "this computer") + ".")
+	} else {
+		a.bhLine("Ready. Restart " + vmNonEmpty(a.computerName, "this computer") + " to start it as the moved server.")
 	}
-	a.bhLine("Ready. Restart this computer to start it as the moved server.")
 	a.bhFinish(result, "")
 }
 
@@ -502,6 +517,11 @@ func (a *application) bhScript(mode, image, entry, list string, input any) (*bhR
 	logFn := a.bhLine
 	if strings.HasSuffix(mode, "Permanent") {
 		logFn = a.bhPermLine
+	}
+	if mode == "CheckFiles" {
+		// The Windows swap check also runs in the background (rule 292):
+		// its lines go to the application log only.
+		logFn = func(line string) { a.vmwareLog("Windows swap check: %s", line) }
 	}
 	waitErr := a.runEngineProcess(command, func(line string) { logFn(strings.TrimSpace(line)) }, func(*exec.Cmd) {})
 	data, readErr := os.ReadFile(resultPath)

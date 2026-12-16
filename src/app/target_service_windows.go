@@ -112,6 +112,7 @@ func newTargetServiceHost(dataDir string, syncHolds func(), log func(string)) *t
 	app.volsync.mu.Lock()
 	_ = app.vsLoadLocked()
 	app.volsync.mu.Unlock()
+	app.lcAttach()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	app.repl.service = newRMWindowsService(ctx, app, replDir)
@@ -286,12 +287,31 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				PermanentRecord: app.bhRefreshPermanentRecord(),
 				FailoverCount:   failoverCount,
 			}
+			info.Capabilities = append(info.Capabilities, "swap-precheck")
+			if vsFilesSystem(info.VolSyncPlan) {
+				app.sfCheckKick()
+				info.SwapCheck = app.sfCheckLoad()
+			}
 			if s := app.repl.service; app.serviceMode && s != nil {
 				info.MonitorVersion = rmProtocol
 				info.Capabilities = append(info.Capabilities, "background-alerts")
 				info.Monitors, info.MonitorProblem = s.journal.snapshot()
 			}
 			writeJSON(w, http.StatusOK, info)
+
+		case "joblog":
+			// Rule 300: this target's lines of one job for the console's
+			// Show log.
+			if req.Method != http.MethodGet {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET is required."})
+				return
+			}
+			job := strings.TrimSpace(req.URL.Query().Get("job"))
+			if job == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The job is missing."})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "lines": app.jobLogs().Tail(job, jlMaxLines)})
 
 		case "source-link":
 			if req.Method != http.MethodPost {
@@ -418,6 +438,26 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				syncHolds()
 			}
 
+		case "swapcheck":
+			// The Windows swap check (rule 292), asked for by a console's
+			// readiness: check again, or download the drivers and check.
+			if req.Method != http.MethodPost {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
+				return
+			}
+			var in struct {
+				Drivers bool `json:"drivers"`
+			}
+			_ = json.NewDecoder(http.MaxBytesReader(w, req.Body, 4096)).Decode(&in)
+			ctx, cancel := context.WithTimeout(req.Context(), 2*time.Hour)
+			c, err := app.sfCheckNow(ctx, in.Drivers)
+			cancel()
+			if err != nil && c == nil {
+				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "swapCheck": c})
+
 		case "livecut":
 			if req.Method != http.MethodPost {
 				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
@@ -431,6 +471,21 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			}
 			if liveReq.Rehearse {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "Update the console and source agent. A rehearsal cannot start a live cutover."})
+				return
+			}
+			if liveReq.Action != "" {
+				if !lcActionKnown(liveReq.Action) {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown action."})
+					return
+				}
+				answer, msg := app.lcAction(lcActionRequest{Action: liveReq.Action, Agent: liveReq.Agent, Job: liveReq.Job, Part: liveReq.Part, Accept: liveReq.Accept, Service: liveReq.Service, By: liveReq.By, Console: liveReq.Console,
+					Method: liveReq.Method, Confirmed: liveReq.Confirmed, BMC: liveReq.BMC, BMCUser: liveReq.BMCUser, BMCPass: liveReq.BMCPass, Thumbprint: liveReq.Thumbprint})
+				liveReq.BMCPass = ""
+				if msg != nil {
+					writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": msg.Say + " " + msg.Do})
+					return
+				}
+				writeJSON(w, http.StatusOK, answer)
 				return
 			}
 			if liveReq.SourceLink != nil {
@@ -472,7 +527,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "No live drive copy plan on this target is linked to that job."})
 				return
 			}
-			if err := app.startLiveCutover(client, agentID, jobID, plan, liveReq.Rehearse); err != nil {
+			if err := app.startLiveCutover(client, agentID, jobID, plan, liveReq.Rehearse, liveReq.FinalVerify); err != nil {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 				return
 			}
