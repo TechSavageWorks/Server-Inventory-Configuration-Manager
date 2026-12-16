@@ -12,6 +12,11 @@ import (
 )
 
 func TestGuidedReturnPause(t *testing.T) {
+	_, normal, _, _ := returnFixture(t)
+	normal.Receiver.Code = strings.Repeat("A", 20)
+	returnOK(t, validateReplSpec(&normal, nil))
+	normal.ReviewOnInterrupt = true
+	returnRefuse(t, validateReplSpec(&normal, nil))
 	for _, state := range []string{replStateSyncing, replStateCutover, replStateError, replStateIdle, replStatePaused, replStateCutDone} {
 		t.Run(state, func(t *testing.T) {
 			dir := t.TempDir()
