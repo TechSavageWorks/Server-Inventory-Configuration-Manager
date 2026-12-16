@@ -398,9 +398,10 @@ func (a *application) bhRunPreparePermanent(mappings []bhPermMappingInput, confi
 		rec.DataDisks = result.DataMappings
 	}
 	if err := a.bhSavePermanentRecord(rec); err != nil {
-		a.bhPermLine("The record of the permanent move could not be saved: " + err.Error())
+		a.bhPermLine("Prepared, but the record of the permanent move could not be saved (" + err.Error() + "), so the finish and clean-up steps after the restart cannot run. Choose Prepare again to retry before you restart " + vmNonEmpty(a.computerName, "this computer") + ".")
+	} else {
+		a.bhPermLine("Ready. Restart " + vmNonEmpty(a.computerName, "this computer") + " to finish moving onto its physical disks.")
 	}
-	a.bhPermLine("Ready. Restart this computer to finish moving onto its physical disks.")
 	a.bhPermFinish(check, "")
 }
 

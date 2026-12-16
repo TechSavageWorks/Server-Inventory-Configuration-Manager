@@ -317,7 +317,7 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 	if view.Status.State != replStateCutDone || !view.Status.Disks[0].Verified || !view.Status.Disks[1].Verified || view.Spec.CutoverAt != nil {
 		t.Fatalf("cutover: %+v", view.Status)
 	}
-	if !strings.Contains(view.Status.Message, "isolate this source before starting") {
+	if !strings.Contains(view.Status.Message, "isolate the source server before starting") {
 		t.Fatal(view.Status.Message)
 	}
 	if len(platform.started) != 0 || len(platform.stopped) != 2 {
@@ -401,7 +401,7 @@ func TestReplicationCutoverShutdownConfirmation(t *testing.T) {
 	if err := a.Action(id, "shutdown"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(j.status.Message, "Confirm this source is off") {
+	if !strings.Contains(j.status.Message, "Confirm the source server is off") {
 		t.Fatal(j.status.Message)
 	}
 	reply <- errors.New("test shutdown refused")

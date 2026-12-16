@@ -350,7 +350,7 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 		if !found {
 			t.Fatal("missing final job")
 		}
-		next := "Confirm this source is off"
+		next := "Confirm the source server is off"
 		if approval != nil && !approval.Forward {
 			next = "Confirm the replacement is off"
 		}

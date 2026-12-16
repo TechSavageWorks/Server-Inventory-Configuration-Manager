@@ -458,9 +458,10 @@ func (a *application) bhRun(action, folder string, picks []replCopyInfo, receive
 	}
 	rec := bhRecord{Image: filepath.Join(folder, boot.Name), Copy: boot.Name, Data: data, Job: boot.Job, Round: boot.Round, Entry: result.Entry, Drivers: result.Drivers, PreparedAt: time.Now().UTC(), PreparedBy: a.signedInAccount}
 	if err := a.bhSaveRecord(rec); err != nil {
-		a.bhLine("The record of the boot entry could not be saved: " + err.Error())
+		a.bhLine("Prepared, but the record of the boot entry could not be saved (" + err.Error() + "), so Undo cannot remove the entry later. Choose Prepare again to retry before you restart " + vmNonEmpty(a.computerName, "this computer") + ".")
+	} else {
+		a.bhLine("Ready. Restart " + vmNonEmpty(a.computerName, "this computer") + " to start it as the moved server.")
 	}
-	a.bhLine("Ready. Restart this computer to start it as the moved server.")
 	a.bhFinish(result, "")
 }
 

@@ -198,7 +198,7 @@ func (a *replAgent) runDestination(q vrStartRequest) (vrStartupRun, error) {
 		j.recovering, j.status.Startup = false, prior
 		return empty, err
 	}
-	a.logLocked(j, "Beginning the reviewed destination service plan in %s mode.", q.Plan.Mode)
+	a.logLocked(j, "Started the reviewed service %s on the moved server.", map[bool]string{true: "starts", false: "checks"}[q.Plan.Mode == "start"])
 	a.wg.Add(1)
 	go a.verifyDestination(j, p, run)
 	return initial, nil
@@ -222,7 +222,7 @@ func (a *replAgent) verifyDestination(j *replJob, p vrStartProvider, run vrStart
 		j.status.Startup = &snap
 		err := a.saveLocked()
 		if err != nil {
-			a.logLocked(j, "Could not persist destination service evidence. Check the services manually.")
+			a.logLocked(j, "The service results on the moved server could not be saved. Check the services by hand.")
 		}
 		return err
 	}
@@ -234,7 +234,7 @@ func (a *replAgent) verifyDestination(j *replJob, p vrStartProvider, run vrStart
 		publish()
 		a.mu.Lock()
 		j.recovering = false
-		a.logLocked(j, "Destination service plan finished (%s).", run.State)
+		a.logLocked(j, "The service plan on the moved server %s.", map[string]string{rdyPass: "finished and every service passed", rdyFail: "finished; at least one service failed or could not be confirmed", "interrupted": "was interrupted; check the services by hand"}[run.State])
 		a.mu.Unlock()
 	}()
 	failed := false
@@ -245,7 +245,7 @@ func (a *replAgent) verifyDestination(j *replJob, p vrStartProvider, run vrStart
 		var status, detail string
 		switch {
 		case !owned:
-			status, detail = rdyUnknown, "The computer could no longer confirm the move."
+			status, detail = rdyUnknown, "This server no longer carries the mark of the moved copy, so the service was not checked."
 		case failed && run.Plan.Mode == "start":
 			status, detail = rdyUnknown, "An earlier service failed. No further starts were requested."
 		default:

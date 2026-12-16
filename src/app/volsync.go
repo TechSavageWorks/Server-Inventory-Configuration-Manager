@@ -1419,7 +1419,7 @@ func vsChooseSystemMethod(f vsSystemFacts) (string, string) {
 	case !f.WinRE:
 		return "vhdx", "This computer has no Windows Recovery image to start for the swap."
 	case free < need && !f.Explicit && f.Reclaim >= need-free:
-		return "vhdx", detail + fmt.Sprintf("The Windows drive has %s free and needs %s including reserve. Choose its files to replace the %s virtual disk copy.", vsGB(f.Free), vsGB(need), vsGB(f.Reclaim))
+		return "vhdx", detail + fmt.Sprintf("This computer's Windows drive has %s free and needs %s including reserve. Choose \"Its files\" for the Windows drive to remove the %s virtual disk copy and use that space.", vsGB(f.Free), vsGB(need), vsGB(f.Reclaim))
 	case free < need:
 		return "vhdx", detail + fmt.Sprintf("The Windows drive needs %s including reserve and has %s available. Free up another %s.", vsGB(need), vsGB(free), vsGB(need-free))
 	}

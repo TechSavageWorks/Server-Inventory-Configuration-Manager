@@ -515,7 +515,7 @@ function Invoke-Activate {
         try { $null = Invoke-CimMethod -InputObject $product -MethodName Activate }
         catch { throw ('Windows could not activate: ' + $_.Exception.Message + ' Check that this computer can reach ' + $(if ($state.KmsHost) { $state.KmsHost } elseif ($state.Channel -eq 'KMS') { 'its KMS server' } else { 'the internet' }) + '.') }
     } else {
-        Write-GuestLog 'The AVMA key is installed; the Hyper-V host activates this VM within a few minutes.'
+        Write-GuestLog 'The Automatic Virtual Machine Activation (AVMA) key is installed; the Hyper-V host activates this VM within a few minutes.'
     }
     $after = Get-LicenseState
     Write-GuestLog ('Windows activation: ' + $after.Status + ' (' + $after.Channel + ').')
@@ -617,7 +617,7 @@ function Invoke-Capture {
             throw ('Not recorded: this computer now runs on ' + $state.Platform.Name + ', and the recording ' + $from + ' (' + [string]$existing.CapturedAt + ') is the one Put back IP settings uses. Recording now would replace it with the settings this computer has after the move. Use Check what needs fixing instead.')
         }
     }
-    Write-GuestLog ('Recording this computer on ' + $state.Platform.Name + '.')
+    Write-GuestLog ('Recording the network adapters, IP settings and disks of this computer while it runs on ' + $state.Platform.Name + '.')
     $capture = [pscustomobject]@{ Schema = 1; EngineVersion = $script:EngineVersion; CapturedAt = (Get-Date).ToString('o'); State = $state; Findings = Get-PreflightFindings $state; TargetChecks = Get-TargetChecks $state }
     Write-JsonFile (Join-Path $WorkPath $script:CaptureName) $capture
     Write-JsonFile (Join-Path $WorkPath ('Guest-Capture-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')) $capture

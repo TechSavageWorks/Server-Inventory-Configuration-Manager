@@ -1262,7 +1262,7 @@ func (a *application) handleMigratePrecheck(response http.ResponseWriter, reques
 	if !a.requireAuthorization(response, request) || !decodeMigrateRequest(response, request, nil) {
 		return
 	}
-	a.launchMigrateStep(response, "precheck", "Precheck", "", "checking", "Checking the old shares, this server's folders and free space.", func() string {
+	a.launchMigrateStep(response, "precheck", "Precheck", "", "checking", "Checking the old shares, the new server's folders and its free space.", func() string {
 		if len(a.migrate.plan) == 0 {
 			return "Select the shares to move first."
 		}
@@ -1657,7 +1657,7 @@ func (a *application) handleMigrateAliasCheck(response http.ResponseWriter, requ
 	if !a.requireAuthorization(response, request) || !decodeMigrateRequest(response, request, nil) {
 		return
 	}
-	a.launchMigrateStep(response, "aliascheck", "AliasCheck", "", "working", "Checking whether this server can take over the old server's name.", func() string { return "" }, func(raw []byte, code int) {
+	a.launchMigrateStep(response, "aliascheck", "AliasCheck", "", "working", "Checking whether the new server can take over the old server's name.", func() string { return "" }, func(raw []byte, code int) {
 		var result migrateAlias
 		if code != 0 || json.Unmarshal(raw, &result) != nil {
 			a.finishMigrateAction("failed", a.migrateWhy("The check did not finish."))
@@ -1669,9 +1669,9 @@ func (a *application) handleMigrateAliasCheck(response http.ResponseWriter, requ
 		a.mu.Lock()
 		a.migrate.alias = &result
 		a.mu.Unlock()
-		message := "This server can take over the old server's name."
+		message := "The new server can take over the old server's name."
 		if !result.Possible {
-			message = "This server cannot take over the old server's name yet."
+			message = "The new server cannot take over the old server's name yet."
 		}
 		a.finishMigrateAction("aliaschecked", message)
 	})
@@ -1698,7 +1698,7 @@ func (a *application) handleMigrateAlias(response http.ResponseWriter, request *
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Type the old server's name, " + alias.OldName + ", to confirm."})
 		return
 	}
-	a.launchMigrateStep(response, "alias", "Alias", "", "working", "Adding the old server's name to this server.", func() string { return "" }, func(raw []byte, code int) {
+	a.launchMigrateStep(response, "alias", "Alias", "", "working", "Adding the old server's name to the new server.", func() string { return "" }, func(raw []byte, code int) {
 		var result migrateAlias
 		if code != 0 || json.Unmarshal(raw, &result) != nil {
 			a.finishMigrateAction("failed", a.migrateWhy("The old name could not be added."))
