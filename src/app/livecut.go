@@ -725,3 +725,70 @@ func lcServiceSummary(states map[string]string, names []string) (bool, string) {
 	}
 	return false, text
 }
+
+// lcSaved is a stopped cutover's record kept on disk, so an update or an
+// application restart between the shutdown step and Prepare carries on at
+// Prepare (PCRODBROCNEW, 2026-12-16: 3.6.6 had to be installed after step 4
+// failed with the old server already off, and the steps done were in memory
+// only).
+type lcSaved struct {
+	View             lcView    `json:"view"`
+	Binding          string    `json:"binding"`
+	ShutdownAccepted bool      `json:"shutdownAccepted"`
+	Saved            time.Time `json:"saved"`
+}
+
+// lcSavedMaxAge is how long a saved stopped cutover is offered again.
+const lcSavedMaxAge = 12 * time.Hour
+
+// Saved returns what to keep on disk: a stopped cutover whose earlier steps
+// may be carried; nil when there is nothing to keep.
+func (r *lcRunner) Saved(now time.Time) *lcSaved {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view == nil || r.view.Running || r.view.Done || r.mode == "failover" {
+		return nil
+	}
+	v := *r.view
+	v.Steps = append([]lcStep(nil), r.view.Steps...)
+	return &lcSaved{View: v, Binding: r.binding, ShutdownAccepted: r.shutdownAccepted, Saved: now.UTC()}
+}
+
+// Restore puts back a saved stopped cutover when this run has none yet.
+func (r *lcRunner) Restore(s *lcSaved, now time.Time) bool {
+	if s == nil || s.View.Running || s.View.Done || s.Binding == "" || now.Sub(s.Saved) > lcSavedMaxAge || now.Sub(s.Saved) < 0 {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view != nil {
+		return false
+	}
+	v := s.View
+	v.Steps = append([]lcStep(nil), s.View.Steps...)
+	r.view, r.binding, r.shutdownAccepted = &v, s.Binding, s.ShutdownAccepted
+	return true
+}
+
+// lcOffAlready is the record of a cutover whose steps up to the shutdown
+// finished in an earlier run that kept no record: the old server answers
+// nothing and every drive's final copy is recent. The next Cut over then
+// carries those steps and starts at Prepare, which still waits until the
+// old server is confirmed off.
+func lcOffAlready(agent, job string, plan *vsPlan, binding string, now time.Time) *lcSaved {
+	steps := lcSteps(plan)
+	for i := range steps {
+		switch steps[i].ID {
+		case "cutover", "drives", "shutdown":
+			steps[i].State, steps[i].Detail = "done", "Done before the application restarted."
+		case "prepare":
+			steps[i].State = "failed"
+		}
+	}
+	return &lcSaved{
+		View:             lcView{Agent: agent, Job: job, Steps: steps, Started: now.UTC(), Finished: now.UTC(), Error: "The application restarted after the old server was shut down."},
+		Binding:          binding,
+		ShutdownAccepted: true,
+		Saved:            now.UTC(),
+	}
+}
