@@ -554,6 +554,113 @@ function Add-DcMoveFiles([string]$Root, [object]$DcFiles, [string]$Ini, [string]
         Update-GptIni (Join-Path $Saved 'gpt.ini')
     }
     Write-Log 'Wrote the moved domain controller''s first-start step (DC-Move\Complete-DcMove.ps1): it reports SYSVOL and replication, and makes SYSVOL authoritative only when it is the domain''s only DC and DFS Replication waits.'
+# Unloads the application's own hives (SIMMCopy_*) still loaded from
+# $Hive, left by a Prepare or check that stopped part way; a loaded hive
+# keeps the file locked and the next load fails.
+function Clear-StaleHives([string]$Hive) {
+    $want = ($Hive.Substring(2)).ToLowerInvariant()
+    $list = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\hivelist' -ErrorAction SilentlyContinue
+    if (-not $list) { return }
+    foreach ($p in @($list.PSObject.Properties)) {
+        if ($p.Name -notmatch '^\\REGISTRY\\MACHINE\\(SIMMCopy_[0-9a-f]{32})$') { continue }
+        $name = $Matches[1]
+        if (-not ([string]$p.Value).ToLowerInvariant().EndsWith($want)) { continue }
+        Write-Log ('Unloading the copy''s registry left loaded as ' + $name + '.')
+        [gc]::Collect(); [gc]::WaitForPendingFinalizers()
+        for ($i = 0; $i -lt 10; $i++) {
+            $u = Invoke-Native $script:Reg @('unload', ('HKLM\' + $name))
+            if ($u.Code -eq 0) { break }
+            Start-Sleep -Seconds 1
+        }
+    }
+}
+
+# Loads the copy's hive as HKLM\$Name. A stuck earlier load is unloaded
+# first; a refused hive file (and its logs) is taken over for
+# Administrators; a busy one is waited for.
+function Mount-CopyHive([string]$Hive, [string]$Name) {
+    Clear-StaleHives $Hive
+    $text = ''
+    for ($try = 1; $try -le 4; $try++) {
+        $r = Invoke-Native $script:Reg @('load', ('HKLM\' + $Name), $Hive)
+        if ($r.Code -eq 0) { return }
+        $text = $r.Text
+        Write-Log ('The copy''s registry did not open (' + $text.Trim() + '); trying again.')
+        if ($try -eq 1) { foreach ($f in @($Hive, ($Hive + '.LOG1'), ($Hive + '.LOG2'))) { Grant-AdminWrite $f } }
+        Clear-StaleHives $Hive
+        Start-Sleep -Seconds (2 * $try)
+    }
+    throw ('The copy''s registry could not be opened: ' + $text)
+}
+
+# The rehearsal (rule 215): every kind of write Prepare makes, tried before
+# the old server is shut down. Each one writes a probe and removes it, or
+# opens a file for writing without changing it; a refusal is taken over
+# the same way Prepare would (Invoke-Write), so what it fixes stays fixed.
+# Returns the problems it could not fix.
+function Test-PrepareWrites([string]$Root, [bool]$Deep) {
+    $problems = New-Object System.Collections.ArrayList
+    $probe = { param($Folder)
+        $f = $Folder
+        while ($f -and -not (Test-Path -LiteralPath $f -PathType Container)) { $f = Split-Path -Parent $f }
+        if (-not $f) { return }
+        $file = Join-Path $f ('.simm-probe-' + [guid]::NewGuid().ToString('N'))
+        Invoke-Write $file { [IO.File]::WriteAllText($file, 'probe') }
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
+    $openForWrite = { param($File)
+        if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return }
+        Invoke-Write $File { $s = [IO.File]::Open($File, 'Open', 'ReadWrite', 'ReadWrite'); $s.Close() }
+    }
+    $moved = Split-Path -Parent $Root
+    $checks = @(
+        @('the fix-up folder in the moved server', { & $probe (Join-Path $Root $script:OfflineFolder) }),
+        @('the moved server''s startup scripts', { & $probe (Join-Path $Root 'Windows\System32\GroupPolicy\Machine\Scripts\Startup'); & $openForWrite (Join-Path $Root 'Windows\System32\GroupPolicy\Machine\Scripts\scripts.ini'); & $openForWrite (Join-Path $Root 'Windows\System32\GroupPolicy\gpt.ini') }),
+        @('the moved server''s agent folder', { & $probe (Join-Path $Root 'ProgramData\Server Inventory and Migration Manager Agent') }),
+        @('the swap folder', { & $probe (Join-Path $moved 'Swap'); & $probe $moved }),
+        @('the work folder', { & $probe $WorkPath }),
+        @('the moved server''s driver store', { [void](Get-WindowsDriver -Path ($Root + '\') -ErrorAction Stop) }),
+        @('the moved server''s registry', {
+            $name = 'SIMMCopy_' + [guid]::NewGuid().ToString('N')
+            Mount-CopyHive (Join-Path $Root 'Windows\System32\config\SYSTEM') $name
+            try {
+                $select = [int](Get-ItemProperty -LiteralPath ('HKLM:\' + $name + '\Select')).Current
+                $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($name + '\ControlSet' + $select.ToString('000') + '\Services', $true)
+                if (-not $k) { throw 'its services list could not be opened for writing' }
+                $k.Close()
+                $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($name + '\MountedDevices', $true)
+                if (-not $k) { throw 'its drive letter list could not be opened for writing' }
+                $k.Close()
+            } finally {
+                [gc]::Collect(); [gc]::WaitForPendingFinalizers()
+                for ($i = 0; $i -lt 10; $i++) { if ((Invoke-Native $script:Reg @('unload', ('HKLM\' + $name))).Code -eq 0) { break }; Start-Sleep -Seconds 1 }
+            }
+        }),
+        @('the boot settings', {
+            $r = Invoke-Native $script:Bcd @('/export', (Join-Path $WorkPath ('BCD-rehearsal-' + [guid]::NewGuid().ToString('N'))))
+            if ($r.Code -ne 0) { throw $r.Text }
+            Get-ChildItem -LiteralPath $WorkPath -Filter 'BCD-rehearsal-*' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            $r = Invoke-Native $script:Bcd @('/create', '/d', 'Moved server (rehearsal)', '/application', 'osloader')
+            if ($r.Code -ne 0 -or $r.Text -notmatch '(\{[0-9A-Fa-f-]{36}\})') { throw $r.Text }
+            [void](Invoke-Native $script:Bcd @('/delete', $Matches[1]))
+        })
+    )
+    if ($Deep) {
+        $checks += , @('the swap''s Windows Recovery image', {
+            $rec = Find-RecoveryImage $WorkPath
+            if (-not $rec) { throw 'this computer has no Windows Recovery image' }
+            try {
+                $folder = Join-Path $moved 'Swap'
+                New-Item -ItemType Directory -Path $folder -Force | Out-Null
+                [void](New-SwapImage $rec.Path ([string](Get-Process -Id $PID).Path) $folder ('0' * 32) 'rehearsal.wim')
+                Remove-Item -LiteralPath (Join-Path $folder 'rehearsal.wim') -Force -ErrorAction SilentlyContinue
+            } finally { if ($rec.Cleanup) { & $rec.Cleanup } }
+        })
+    }
+    foreach ($c in $checks) {
+        try { & $c[1] } catch { [void]$problems.Add('Prepare could not write ' + $c[0] + ': ' + $_.Exception.Message.Trim()) }
+    }
+    return @($problems)
 }
 
 # The storage drivers this computer starts with are given boot start in the
@@ -562,8 +669,7 @@ function Add-DcMoveFiles([string]$Root, [object]$DcFiles, [string]$Ini, [string]
 function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [object[]]$Letters, [bool]$Vhd = $true) {
     $hiveName = 'SIMMCopy_' + [guid]::NewGuid().ToString('N')
     $hive = Join-Path $Root 'Windows\System32\config\SYSTEM'
-    $r = Invoke-Native $script:Reg @('load', ('HKLM\' + $hiveName), $hive)
-    if ($r.Code -ne 0) { throw ('The copy''s registry could not be opened: ' + $r.Text) }
+    Mount-CopyHive $hive $hiveName
     $changed = @()
     try {
         $select = [int](Get-ItemProperty -LiteralPath ('HKLM:\' + $hiveName + '\Select')).Current
@@ -902,7 +1008,7 @@ function Get-WinreListing([string]$Wim) {
 }
 
 function Get-FilesFacts {
-    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; stage = $ImagePath; volume = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; runningFromVhd = $false; recovery = $false; stagedWindows = ''; guestDrivers = $null; blocks = @(); notes = @() }
+    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; stage = $ImagePath; volume = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; runningFromVhd = $false; recovery = $false; stagedWindows = ''; guestDrivers = $null; rehearsed = $false; blocks = @(); notes = @() }
     $blocks = New-Object System.Collections.ArrayList
     $notes = New-Object System.Collections.ArrayList
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
@@ -942,6 +1048,19 @@ function Get-FilesFacts {
     # image, the fix-up and what Windows writes on its first start.
     $facts.needBytes = [int64]4GB
     if ($facts.freeBytes -lt $facts.needBytes) { [void]$blocks.Add(('{0} has {1:N1} GB free; the swap needs at least 4 GB.' -f $env:SystemDrive, ($facts.freeBytes / 1GB))) }
+    # Every write Prepare makes, rehearsed while the old server still runs.
+    # The swap image itself is rehearsed at most every 6 hours (a minute or
+    # two of DISM), the rest at every check.
+    if ($facts.stagedWindows -and @($blocks).Count -eq 0) {
+        New-Item -ItemType Directory -Path $WorkPath -Force | Out-Null
+        $mark = Join-Path $WorkPath 'swap-rehearsal.json'
+        $deep = $true
+        if (Test-Path -LiteralPath $mark) { $deep = ((Get-Date) - (Get-Item -LiteralPath $mark).LastWriteTime).TotalHours -gt 6 }
+        $problems = @(Test-PrepareWrites $ImagePath.TrimEnd('\') $deep)
+        foreach ($p in $problems) { [void]$blocks.Add($p) }
+        $facts.rehearsed = $true
+        if ($deep -and $problems.Count -eq 0) { [IO.File]::WriteAllText($mark, ('{"at":"' + (Get-Date).ToUniversalTime().ToString('o') + '"}'), (New-Object Text.UTF8Encoding($false))) }
+    }
     # What Prepare needs to make the swap's boot entry (rule 292), read
     # before the old server is shut down: boot.sdi and the boot settings.
     try { [void](Get-BootSdi ([bool]$facts.uefi)) } catch { [void]$blocks.Add('This computer has no boot.sdi (Windows\Boot\DVD), which starting Windows Recovery for the swap needs. Copy the system drive as a virtual disk instead.') }
@@ -1060,7 +1179,7 @@ function New-SwapImage([string]$Wim, [string]$Exe, [string]$SwapFolder, [string]
     $copy = Join-Path $SwapFolder ($WimName + '-new.wim')
     # A Prepare stopped part way can leave this copy mounted or read-only.
     foreach ($m in @(Get-WindowsImage -Mounted -ErrorAction SilentlyContinue)) {
-        if ([string]$m.ImagePath -ieq $copy -or [string]$m.Path -like ($WorkPath.TrimEnd('\') + '\SwapImage-*')) {
+        if ([string]$m.ImagePath -ieq $copy) {
             Write-Log ('Discarding a swap image left mounted at ' + $m.Path + '.')
             try { Dismount-WindowsImage -Path $m.Path -Discard -ErrorAction Stop | Out-Null } catch { Write-Log ('It could not be discarded: ' + $_.Exception.Message) }
         }

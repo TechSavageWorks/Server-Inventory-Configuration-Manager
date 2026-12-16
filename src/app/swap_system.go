@@ -217,6 +217,10 @@ func swapSystem(root, marker string, now time.Time, log func(string)) swapResult
 	return finish(nil)
 }
 
+// swapRename moves one entry of the swap on its volume. swap_rename_windows.go
+// makes it take over what Windows refuses and wait for what is in use.
+var swapRename = os.Rename
+
 // swapArmBoot arms (or disarms) a boot entry as the next start's one-time
 // choice. swap_system_windows.go sets it to bcdedit; elsewhere it does
 // nothing. A failure is only logged: the swap still runs, as before.
@@ -259,7 +263,7 @@ func swapRunMoves(j *swapJournal, journalPath string, log func(string)) (int, er
 			if mkErr := os.MkdirAll(filepath.Dir(m.To), 0700); mkErr != nil {
 				err = mkErr
 			} else {
-				err = os.Rename(m.From, m.To)
+				err = swapRename(m.From, m.To)
 			}
 		}
 		if err != nil {
@@ -290,7 +294,7 @@ func swapPutBack(j *swapJournal, journalPath string, log func(string)) error {
 		if !m.Done {
 			continue
 		}
-		if err := os.Rename(m.To, m.From); err != nil {
+		if err := swapRename(m.To, m.From); err != nil {
 			log("Could not put back " + m.From + ": " + err.Error())
 			if first == nil {
 				first = err
