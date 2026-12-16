@@ -47,6 +47,13 @@ type targetLiveCutRequest struct {
 	Service string   `json:"service,omitempty"`
 	By      string   `json:"by,omitempty"`
 	Console string   `json:"console,omitempty"`
+	// Force power off of a shutdown that takes long (rule 305).
+	Method     string `json:"method,omitempty"`
+	Confirmed  bool   `json:"confirmed,omitempty"`
+	BMC        string `json:"bmc,omitempty"`
+	BMCUser    string `json:"bmcUser,omitempty"`
+	BMCPass    string `json:"bmcPassword,omitempty"`
+	Thumbprint string `json:"bmcThumbprint,omitempty"`
 }
 
 // targetSyncFileIfNewer copies src to dst when dst does not exist or src has a

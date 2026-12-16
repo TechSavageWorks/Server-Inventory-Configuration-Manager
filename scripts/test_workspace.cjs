@@ -540,6 +540,7 @@ async function fixture(browser,old=false){
     send(400,{error:'unknown'});return;}
    if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:false};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:V.dataCapacity||644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
     if(['retry-part','continue-anyway','stop-service-and-retry','roll-back'].includes(data.action)){(V.lcActions=V.lcActions||[]).push(data);send(200,{ok:true});return;}
+    if(['keep-waiting','turned-off','force-off'].includes(data.action)){(V.lcActions=V.lcActions||[]).push(data);if(data.action==='force-off'&&V.offCert&&!data.bmcThumbprint){send(200,{ok:false,certificate:{thumbprint:V.offCert},error:'confirm the controller certificate, then choose Force power off again'});return;}send(200,{ok:true});return;}
     if(/^review/.test(data.action)){
       if(data.action==='reviewStatus'){send(200,{ok:true,review:V.review||{}});return;}
       const run=data.action==='reviewFull',repair=data.action==='reviewRepair';
@@ -6835,6 +6836,97 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpHoldBox [data-cf-act="retry-part"]').click();
   for(let i=0;i<60&&!f.replCalls.some(c=>c.body&&c.body.action==='retry-part');i++){await f.page.waitForTimeout(50);}
   assert(f.replCalls.some(c=>c.body&&c.body.action==='retry-part'&&c.body.id==='job-files'),'Retry this part goes to the job');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Replicate servers: a shutdown that takes long waits for you on step 3 with what still answers and since when, Keep waiting, Force power off through a VM or a typed iDRAC (certificate confirmed, asked first with what is lost), I turned it off myself and Roll back (rule 305)',async()=>{const f=await fixture(browser);try{
+  const now=Date.now(),iso=ms=>new Date(ms).toISOString(),gb=1073741824;
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'DC-OLD-01',address:'dc-old-01.example.com:44390',os:'Windows',live:{reachable:true,version:'3.6.4',computer:'DC-OLD-01',platform:'Windows',jobs:[{spec:{id:'job-files',name:'DC-OLD-01',filesOnly:true,rpoMinutes:15,disks:[],stopServices:['NTDS','DNS']},rpoSeconds:1,status:{state:'cut-over',rounds:2,lastSent:0,totalSent:0,recoveryPoint:iso(now),initialCopyAt:iso(now),cutoverDone:iso(now-3000000),finalCopyByTarget:true,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  f.volsync.plan={source:'DC-OLD-01',agent:'ag1',job:'job-files',systemMethod:'files',shutdown:true,restart:true,pairs:[
+   {letter:'C',system:true,dest:'C:\\Moved server\\C\\',usedBytes:60*gb,destUsed:60*gb,state:'done',lastPass:iso(now-600000),lastOk:iso(now-600000)}]};
+  const finding={id:'o1',part:'off-wait',severity:'blocking',kind:'off',title:'The old server is still shutting down',detail:'Still answering: file sharing on 192.0.2.10, the agent on 192.0.2.10.',why:'Until nothing of the old server answers, this computer must not take its name and address: both would be on the network at once.',evidence:'Answering on every check since 2:02 PM (121 checks in all). Asked to shut down at 2:02 PM, 20 minutes ago. Its agent says: shutting down (its shutdown was requested).'};
+  const view=offWait=>({agent:'ag1',job:'job-files',running:false,done:false,started:iso(now-3000000),finished:iso(now-5000),
+   error:'The cutover is waiting for you: the old server still answers 20 minutes after it was asked to shut down.',
+   paused:{step:'shutdown',part:'off-wait',title:'The old server turns off',summary:'The cutover is waiting for you: the old server still answers 20 minutes after it was asked to shut down (file sharing on 192.0.2.10, the agent on 192.0.2.10). Nothing on this computer was changed and its services stay stopped. Keep waiting, turn it off (Force power off or I turned it off myself), or Roll back.',at:iso(now-5000),findings:[finding],canContinue:false,offWait},
+   steps:[{id:'cutover',title:"Stop the old server's services and end its replication",state:'done',durationSeconds:42},
+    {id:'drives',title:'Make the final copy of C: to the target server',state:'done',durationSeconds:300},
+    {id:'shutdown',title:'Shut down the old server',state:'needs-you',startedAt:iso(now-1205000),finishedAt:iso(now-5000)},
+    {id:'prepare',title:"Prepare the target server with the old server's Windows",state:'pending'},{id:'restart',title:'Restart the target server as the moved server',state:'pending'}]});
+  const base={askedAt:iso(now-1205000),answering:'file sharing on 192.0.2.10, the agent on 192.0.2.10',answeringSince:iso(now-1205000),agentSays:'shutting down (its shutdown was requested)',checks:121,waitedSec:1200,windowSec:1200,windows:1,mode:'wait',quiet:true,services:['DNS','NTDS']};
+  f.volsync.cutover=view(Object.assign({},base,{canTypeBmc:true}));f.volsync.offCert='ab12cd34';
+  await f.page.setViewportSize({width:1024,height:768});
+  await goTool(f,'replicate');
+  const row='[data-rp-row="ag1|job-files"]';
+  await f.page.waitForFunction(r=>{const x=document.querySelector(r+' [data-lc-row]');return x&&x.textContent.includes('Cutover needs you');},row,{timeout:15000});
+  await f.page.locator('#rpAgents tr'+row+' td:first-child').click();
+  const card='#rpLiveSteps [data-cf-pause="off-wait"]';
+  await f.page.waitForSelector(card,{timeout:15000});
+  assert.match(await f.page.locator('#rpLiveSteps [data-lc-step="shutdown"]').getAttribute('class'),/lc-needs/,'step 3 is the paused step');
+  const facts=await f.page.locator(card+' [data-cf-off-facts]').textContent();
+  assert(facts.includes('Still answering')&&facts.includes('192.0.2.10')&&facts.includes('Answering since')&&facts.includes('Asked to shut down')&&facts.includes('shutting down'),facts);
+  assert.match(await f.page.locator(card+' [data-cf-finding="o1"]').textContent(),/Must fix/);
+  const acts=await f.page.locator(card+' [data-cf-act]').evaluateAll(b=>b.map(x=>x.getAttribute('data-cf-act')));
+  assert.deepEqual(acts,['keep-waiting','force-off','turned-off','roll-back'],'the four answers, in order');
+  const fits=async label=>{assert(await f.page.locator('#rpLiveSteps').evaluate(e=>e.scrollWidth<=e.clientWidth+1),label+': fits at 1024x768');
+   const out=await f.page.evaluate(()=>{const p=document.querySelector('#rpLiveSteps').getBoundingClientRect(),bad=[];document.querySelectorAll('#rpLiveSteps [data-cf-pause] button, #rpLiveSteps [data-cf-pause] input, #rpLiveSteps [data-cf-off-facts]').forEach(e=>{const r=e.getBoundingClientRect();if(r.width&&(r.left<p.left-1||r.right>p.right+1)){bad.push((e.textContent||e.getAttribute('data-cf-bmc')||'').trim().slice(0,30));}});return bad;});assert.deepEqual(out,[],label+': inside the panel');};
+  await fits('light');
+  // Keep waiting sends at once.
+  await f.page.locator(card+' [data-cf-act="keep-waiting"]').click();
+  for(let i=0;i<60&&!(f.volsync.lcActions||[]).length;i++){await f.page.waitForTimeout(50);}
+  let sent=f.volsync.lcActions.pop();assert.equal(sent.action,'keep-waiting');assert.equal(sent.part,'off-wait');assert.equal(sent.agent,'ag1');assert.equal(sent.job,'job-files');
+  // I turned it off myself asks first; cancel sends nothing.
+  await f.page.locator(card+' [data-cf-act="turned-off"]').click();await f.page.waitForSelector('#cfmDialog[open]');
+  assert.match(await f.page.locator('#cfmDialogText').textContent(),/three times/);
+  await f.page.locator('#cfmDialogCancel').click();assert.equal(f.volsync.lcActions.length,0,'cancel sends nothing');
+  await f.page.locator(card+' [data-cf-act="turned-off"]').click();await f.page.locator('#cfmDialogGo').click();
+  for(let i=0;i<60&&!f.volsync.lcActions.length;i++){await f.page.waitForTimeout(50);}
+  assert.equal(f.volsync.lcActions.pop().action,'turned-off');
+  // Force power off of a physical server: type its iDRAC; asked first with what is lost.
+  await f.page.locator(card+' [data-cf-act="force-off"]').click();
+  await f.page.waitForSelector(card+' [data-cf-force]:not(.hidden)');
+  await f.page.locator(card+' [data-cf-bmc="address"]').fill('idrac-old.example.com');
+  await f.page.locator(card+' [data-cf-bmc="user"]').fill('root');
+  await f.page.locator(card+' [data-cf-bmc="password"]').fill('example-pass');
+  assert.match(await f.page.locator(card+' [data-cf-force]').textContent(),/only while the application runs, unless Remember sign-ins/);
+  await fits('force panel');
+  await f.page.locator(card+' [data-cf-force-go]').click();await f.page.waitForSelector('#cfmDialog[open]');
+  const ask=await f.page.locator('#cfmDialogText').textContent();
+  assert(ask.includes('Windows does not finish shutting down')&&ask.includes('DNS, NTDS')&&ask.includes('lost only where another program kept writing'),ask);
+  assert.equal(await f.page.locator('#cfmDialog input[type="text"]').count(),0,'no typed confirmation');
+  await f.page.locator('#cfmDialogGo').click();
+  for(let i=0;i<60&&!f.volsync.lcActions.length;i++){await f.page.waitForTimeout(50);}
+  sent=f.volsync.lcActions.pop();
+  assert(sent.action==='force-off'&&sent.method==='redfish'&&sent.confirmed===true&&sent.bmc==='idrac-old.example.com'&&sent.bmcUser==='root'&&sent.bmcPassword==='example-pass'&&!sent.bmcThumbprint,JSON.stringify(sent));
+  // The controller's certificate is shown for a decision; the password is cleared.
+  await f.page.waitForSelector(card+' [data-cf-cert]',{state:'visible',timeout:5000});
+  assert.equal(await f.page.locator(card+' [data-cf-bmc="password"]').inputValue(),'','the password is not kept in the page');
+  assert.match(await f.page.locator(card+' [data-cf-force]').textContent(),/ab12cd34/);
+  await f.page.locator(card+' [data-cf-cert]').check();await f.page.locator(card+' [data-cf-bmc="password"]').fill('example-pass');
+  await f.page.locator(card+' [data-cf-force-go]').click();await f.page.locator('#cfmDialogGo').click();
+  for(let i=0;i<60&&!f.volsync.lcActions.length;i++){await f.page.waitForTimeout(50);}
+  assert.equal(f.volsync.lcActions.pop().bmcThumbprint,'ab12cd34','the confirmed certificate is sent');
+  // A VM: its way is offered and chosen; no address fields.
+  f.volsync.cutover=view(Object.assign({},base,{windows:2,waitedSec:2400,ways:[{id:'vm',label:'Turn off the VM DC-OLD-01 on hv01.example.com'}]}));
+  await f.page.waitForFunction(c=>{const e=document.querySelector(c+' [data-cf-off="waited"]');return e&&e.textContent.includes('2 waits');},card,{timeout:15000});
+  await f.page.locator(card+' [data-cf-act="force-off"]').click();
+  assert.match(await f.page.locator(card+' [data-cf-force]').textContent(),/Turn off the VM DC-OLD-01 on hv01/);
+  assert.equal(await f.page.locator(card+' [data-cf-force] .lm-bmc:not(.hidden)').count(),0,'no controller fields for a VM');
+  await f.page.locator(card+' [data-cf-force-go]').click();await f.page.locator('#cfmDialogGo').click();
+  for(let i=0;i<60&&!f.volsync.lcActions.length;i++){await f.page.waitForTimeout(50);}
+  sent=f.volsync.lcActions.pop();assert(sent.method==='vm'&&sent.confirmed===true&&!sent.bmc,JSON.stringify(sent));
+  // No power control known and none can be typed: no Force power off (Wake-on-LAN cannot turn a server off).
+  f.volsync.cutover=view(Object.assign({},base,{windows:3}));
+  await f.page.waitForFunction(c=>{const e=document.querySelector(c+' [data-cf-off="waited"]');return e&&e.textContent.includes('3 waits');},card,{timeout:15000});
+  assert.equal(await f.page.locator(card+' [data-cf-act="force-off"]').count(),0,'no Force power off without a power control');
+  assert.match(await f.page.locator(card).textContent(),/knows no power control/);
+  // Dark mode.
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#themeSelect').selectOption('dark');await f.page.locator('#settingsClose').click();
+  await fits('dark');
+  // Roll back opens the rollback of the move (rule 259).
+  await f.page.locator(card+' [data-cf-act="roll-back"]').click();
+  await f.page.waitForSelector('#lmDialog[open]',{timeout:5000});
+  assert.match(await f.page.locator('#lmTitle').textContent(),/Roll back the move/);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('New migration: one sequence of screens picks VMs, fills the target, maps networks, recommends the way, sets waves and timed cutovers, checks, and starts a migration plan with one tick box (the default confirmation)',async()=>{const f=await fixture(browser);try{f.state.ui={schema:1,confirmStyle:'tick'};

@@ -478,7 +478,9 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown action."})
 					return
 				}
-				answer, msg := app.lcAction(lcActionRequest{Action: liveReq.Action, Agent: liveReq.Agent, Job: liveReq.Job, Part: liveReq.Part, Accept: liveReq.Accept, Service: liveReq.Service, By: liveReq.By, Console: liveReq.Console})
+				answer, msg := app.lcAction(lcActionRequest{Action: liveReq.Action, Agent: liveReq.Agent, Job: liveReq.Job, Part: liveReq.Part, Accept: liveReq.Accept, Service: liveReq.Service, By: liveReq.By, Console: liveReq.Console,
+					Method: liveReq.Method, Confirmed: liveReq.Confirmed, BMC: liveReq.BMC, BMCUser: liveReq.BMCUser, BMCPass: liveReq.BMCPass, Thumbprint: liveReq.Thumbprint})
+				liveReq.BMCPass = ""
 				if msg != nil {
 					writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": msg.Say + " " + msg.Do})
 					return

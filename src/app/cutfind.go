@@ -89,6 +89,9 @@ type cutPause struct {
 	// Services lists the running services the findings name, for Stop the
 	// service and retry.
 	Services []string `json:"services,omitempty"`
+	// OffWait is a shutdown that takes long (rule 305): what still
+	// answers, since when, and the ways to turn the old server off.
+	OffWait *lcOffWaitInfo `json:"offWait,omitempty"`
 }
 
 // cutAccepted is one accepted finding as the record keeps it.
@@ -116,6 +119,8 @@ type cutNeedsYou struct {
 	Part     string
 	Summary  string
 	Findings []cutFinding
+	// OffWait: the shutdown wait of rule 305 (its summary is kept).
+	OffWait *lcOffWaitInfo
 }
 
 func (e *cutNeedsYou) Error() string { return e.Summary }

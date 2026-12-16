@@ -689,7 +689,7 @@ func (o *lcWindowsOps) copyFinalDrives(letters []string) error {
 // nothing of it answers (its agent, file sharing, remote desktop and RPC, on
 // every address it had) on several checks in a row. Only then may this
 // computer take its name and address. An old server that is still on after
-// lcOffWait stops the cutover before anything here changes (lcWaitOff).
+// lcOffWait waits for a person before anything here changes (rule 305).
 func (o *lcWindowsOps) Shutdown() error {
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
 	if o.plan == nil || lcBinding(o.a.vsPlanCopy()) != lcBinding(o.plan) {
@@ -753,7 +753,7 @@ func (o *lcWindowsOps) Shutdown() error {
 				if o.progress != nil {
 					o.progress("The old server does not take requests. Checking that it is off.")
 				}
-				note, err := lcWaitOffStaged(probe, o.progress, o.stageFn, "wait-off", lcOffWait, lcOffEvery, time.Sleep, time.Now)
+				note, err := o.offWait(probe)
 				if err != nil {
 					return err
 				}
@@ -765,7 +765,10 @@ func (o *lcWindowsOps) Shutdown() error {
 		}
 		r.AcceptShutdown()
 	}
-	note, err := lcWaitOffStaged(probe, o.progress, o.stageFn, "wait-off", lcOffWait, lcOffEvery, time.Sleep, time.Now)
+	// Rule 305: a window that ends while it still answers waits for a
+	// person (Keep waiting, Force power off, I turned it off myself, Roll
+	// back) instead of failing the step.
+	note, err := o.offWait(probe)
 	if err != nil {
 		return err
 	}

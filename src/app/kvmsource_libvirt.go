@@ -475,6 +475,10 @@ func libvirtShutdownCommand(uuid string) string {
 
 func libvirtStartCommand(uuid string) string { return kvmVirsh + " start " + uuid }
 
+// libvirtDestroyCommand turns a domain off at once; its definition and
+// disks stay.
+func libvirtDestroyCommand(uuid string) string { return kvmVirsh + " destroy " + uuid }
+
 func libvirtPowerState(text string) string {
 	text = strings.ToLower(strings.TrimSpace(text))
 	if strings.Contains(text, "shut off") || strings.Contains(text, "crashed") || text == "" {

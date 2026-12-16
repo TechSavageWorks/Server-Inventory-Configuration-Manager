@@ -213,6 +213,12 @@ type lcRunner struct {
 	cutConfirmed time.Time
 	// stageSaved is when a sub-stage's counts were last written to disk.
 	stageSaved time.Time
+	// Rule 305: when the old server accepted the shutdown, what the next
+	// shutdown wait does (a person's answer) and the evidence of the wait
+	// that ended before it.
+	offAskedAt time.Time
+	offNext    *lcOffNext
+	offPrev    *lcOffWaitInfo
 }
 
 // lcSaved is the runner's record on disk.
@@ -224,6 +230,9 @@ type lcSaved struct {
 	Source           string  `json:"source,omitempty"`
 	Target           string  `json:"target,omitempty"`
 	Mode             string  `json:"mode,omitempty"`
+	// Rule 305: the shutdown wait.
+	OffAskedAt time.Time  `json:"offAskedAt,omitempty"`
+	OffNext    *lcOffNext `json:"offNext,omitempty"`
 }
 
 // lcFileName is the runner's record beside the drive copies' plan.
@@ -309,6 +318,7 @@ func (r *lcRunner) Attach(path string, now time.Time) {
 	r.view = saved.View
 	r.binding, r.shutdownAccepted, r.shutdownTried = saved.Binding, saved.ShutdownAccepted, saved.ShutdownTried
 	r.source, r.target, r.mode = saved.Source, saved.Target, saved.Mode
+	r.offAskedAt, r.offNext = saved.OffAskedAt, saved.OffNext
 	if interrupted {
 		r.saveLocked()
 	}
@@ -320,7 +330,7 @@ func (r *lcRunner) saveLocked() {
 	if r.file == "" || r.view == nil {
 		return
 	}
-	data, err := json.MarshalIndent(lcSaved{View: r.view, Binding: r.binding, ShutdownAccepted: r.shutdownAccepted, ShutdownTried: r.shutdownTried, Source: r.source, Target: r.target, Mode: r.mode}, "", "  ")
+	data, err := json.MarshalIndent(lcSaved{View: r.view, Binding: r.binding, ShutdownAccepted: r.shutdownAccepted, ShutdownTried: r.shutdownTried, Source: r.source, Target: r.target, Mode: r.mode, OffAskedAt: r.offAskedAt, OffNext: r.offNext}, "", "  ")
 	if err != nil {
 		return
 	}
@@ -344,10 +354,17 @@ func (r *lcRunner) saveLocked() {
 
 // AcceptShutdown records that the old server accepted the shutdown request,
 // on disk at once: a restart then never asks it again.
-func (r *lcRunner) AcceptShutdown() {
+func (r *lcRunner) AcceptShutdown() { r.AcceptShutdownAt(time.Now()) }
+
+// AcceptShutdownAt is AcceptShutdown at a given time (when the wait of
+// rule 305 counts from).
+func (r *lcRunner) AcceptShutdownAt(at time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.shutdownAccepted = true
+	if r.offAskedAt.IsZero() {
+		r.offAskedAt = at.UTC()
+	}
 	r.saveLocked()
 }
 
@@ -460,6 +477,10 @@ func lcCarried(prev *lcView, agent, job string) map[string]bool {
 		if s.ID == "shutdown" && (s.State == "done" || s.State == "failed") {
 			asked = true
 		}
+		// Rule 305: a shutdown that waits for a person was asked.
+		if s.ID == "shutdown" && s.State == cfStateNeedsYou && prev.Paused != nil && prev.Paused.Part == lcPartOffWait {
+			asked = true
+		}
 	}
 	if !asked {
 		return nil
@@ -497,38 +518,11 @@ func lcWaitOff(probe func() string, progress func(string), wait, every time.Dura
 // quiet checks in a row, checks so far, what still answered and the time
 // left of the limit.
 func lcWaitOffStaged(probe func() string, progress func(string), stage func(lcStage), name string, wait, every time.Duration, sleep func(time.Duration), now func() time.Time) (string, error) {
-	start := now()
-	quiet, last, checks := 0, "", 0
-	for {
-		what := probe()
-		checks++
-		if stage != nil {
-			q := quiet + 1
-			if what != "" {
-				q = 0
-			}
-			stage(lcOffStage(name, checks, q, what, start, wait, every, now()))
-		}
-		if what != "" {
-			quiet, last = 0, what
-			if progress != nil {
-				progress("Waiting for it to turn off. Still answering: " + what + ".")
-			}
-		} else {
-			quiet++
-			if quiet >= lcOffChecks {
-				secs := int(now().Sub(start).Seconds() + 0.5)
-				return fmt.Sprintf("Confirmed off: nothing answered on %d checks in a row (%s after the request)", lcOffChecks, lcDurationText(secs)), nil
-			}
-			if progress != nil {
-				progress(fmt.Sprintf("No answer on %d of %d checks. Making sure it stays off.", quiet, lcOffChecks))
-			}
-		}
-		if now().Sub(start) >= wait {
-			return "", fmt.Errorf("the old server still answers (%s) %s after it was asked to shut down. This computer has not taken the old server's name or address yet. Turn the old server off, then choose Cut over again", last, lcDurationText(int(wait.Seconds())))
-		}
-		sleep(every)
+	note, still := lcWaitOffWatch(lcOffWatch{Probe: probe, Progress: progress, Stage: stage, Name: name, Window: wait, Every: every, Sleep: sleep, Now: now})
+	if still != nil {
+		return "", still
 	}
+	return note, nil
 }
 
 func lcDurationText(secs int) string {
@@ -606,8 +600,13 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 		return errors.New("the drive, network or shutdown plan changed after the source shutdown step. Restore the original plan and review the cutover before retrying")
 	}
 	r.binding = binding
+	r.offPrev = nil
 	if !carried["askedShutdown"] {
 		r.shutdownAccepted, r.shutdownTried = false, false
+		r.offAskedAt, r.offNext = time.Time{}, nil
+	} else if r.view != nil && r.view.Paused != nil && r.view.Paused.OffWait != nil {
+		info := *r.view.Paused.OffWait
+		r.offPrev = &info
 	}
 	r.source = ""
 	r.mode = "vhdx"

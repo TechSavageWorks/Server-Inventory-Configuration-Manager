@@ -37,6 +37,8 @@ func lcPartTitle(part string) string {
 		return "Server roles stay stopped"
 	case "shutdown":
 		return "Shut down the old server"
+	case lcPartOffWait:
+		return "The old server turns off"
 	case "round":
 		return "The old server's final round"
 	}
@@ -46,6 +48,14 @@ func lcPartTitle(part string) string {
 // pause records that the cutover waits at a part of step.
 func (r *lcRunner) pause(step lcStep, need *cutNeedsYou, at time.Time) {
 	p := cfNewPause(step.ID, need.Part, lcPartTitle(need.Part), need.Findings, at)
+	if need.OffWait != nil {
+		// Rule 305: the shutdown wait keeps its own summary and choices.
+		info := *need.OffWait
+		p.OffWait = &info
+		if need.Summary != "" {
+			p.Summary = need.Summary
+		}
+	}
 	r.endStep(step.ID, cfStateNeedsYou, p.Summary, at)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -175,12 +185,24 @@ type lcActionRequest struct {
 	Service string   `json:"service,omitempty"`
 	By      string   `json:"by,omitempty"`
 	Console string   `json:"console,omitempty"`
+	// Force power off (rule 305): the way (vm or redfish), the tick box,
+	// and a controller typed now (its account is used and kept in memory
+	// only, unless Remember sign-ins is on; never logged).
+	Method     string `json:"method,omitempty"`
+	Confirmed  bool   `json:"confirmed,omitempty"`
+	BMC        string `json:"bmc,omitempty"`
+	BMCUser    string `json:"bmcUser,omitempty"`
+	BMCPass    string `json:"bmcPassword,omitempty"`
+	Thumbprint string `json:"bmcThumbprint,omitempty"`
 }
 
 // lcActionKnown says whether an action is one a paused cutover takes.
 func lcActionKnown(action string) bool {
 	switch action {
 	case cfActRetry, cfActContinue, cfActStopService, cfActRollBack:
+		return true
+	}
+	if lcOffAction(action) {
 		return true
 	}
 	return false
@@ -211,6 +233,12 @@ func lcValidateAction(p *cutPause, req lcActionRequest) error {
 	}
 	if req.Part != "" && !strings.EqualFold(req.Part, p.Part) {
 		return errors.New("The cutover is waiting at another part now. Look at the list again.")
+	}
+	if lcOffAction(req.Action) {
+		return lcValidateOffAction(p, req)
+	}
+	if req.Action == cfActRollBack && p.Part == lcPartOffWait {
+		return errors.New("The old server was already asked to shut down, so its services cannot simply start again. Use Roll back the move, which turns it on again once it is off.")
 	}
 	switch req.Action {
 	case cfActContinue:

@@ -1521,6 +1521,12 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		Service string   `json:"service"`
 		By      string   `json:"by"`
 		Console string   `json:"console"`
+		// Force power off of a shutdown that takes long (rule 305).
+		Confirmed  bool   `json:"confirmed"`
+		BMC        string `json:"bmc"`
+		BMCUser    string `json:"bmcUser"`
+		BMCPass    string `json:"bmcPassword"`
+		Thumbprint string `json:"bmcThumbprint"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -1541,7 +1547,9 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		// A paused live cutover's answer (rule 299). Who answered is this
 		// computer's signed-in account, or, on a Target Service, what the
 		// paired console that forwarded the request says.
-		req := lcActionRequest{Action: input.Action, Agent: input.Agent, Job: input.Job, Part: input.Part, Accept: input.Accept, Service: input.Service}
+		req := lcActionRequest{Action: input.Action, Agent: input.Agent, Job: input.Job, Part: input.Part, Accept: input.Accept, Service: input.Service,
+			Method: input.Method, Confirmed: input.Confirmed, BMC: input.BMC, BMCUser: input.BMCUser, BMCPass: input.BMCPass, Thumbprint: input.Thumbprint}
+		input.BMCPass = ""
 		if a.serviceMode {
 			req.By, req.Console = strings.TrimSpace(input.By), strings.TrimSpace(input.Console)
 		}

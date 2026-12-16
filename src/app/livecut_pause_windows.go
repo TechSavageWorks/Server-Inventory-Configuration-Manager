@@ -383,7 +383,9 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	jobs, jerr := client.Jobs(ctx)
 	cancel()
-	if jerr != nil {
+	// Rule 305: while the old server turns off its agent may no longer
+	// answer; the cutover lease (rule 289) is checked whenever it does.
+	if jerr != nil && !lcOffAction(req.Action) {
 		return nil, &userMsg{Say: "The old server's agent did not answer, so the cutover was not changed.", Do: "Check that the old server is on and its agent runs, then try again.", Details: jerr.Error()}
 	}
 	for _, j := range jobs.Jobs {
@@ -409,6 +411,9 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 			return &userMsg{Say: err.Error()}
 		}
 		return nil
+	}
+	if lcOffAction(req.Action) {
+		return a.lcOffAnswer(req, view, who, carryOn)
 	}
 	switch req.Action {
 	case cfActRetry:

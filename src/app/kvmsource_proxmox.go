@@ -594,6 +594,9 @@ func proxmoxShutdownCommand(vmid string) string {
 
 func proxmoxStartCommand(vmid string) string { return "qm start " + vmid }
 
+// proxmoxStopCommand turns a VM off at once.
+func proxmoxStopCommand(vmid string) string { return "qm stop " + vmid }
+
 // proxmoxSnapshotNames reads qm listsnapshot.
 func proxmoxSnapshotNames(text string) []string {
 	names := []string{}
