@@ -144,7 +144,7 @@ func TestMoveFirstStartDynamicMountsCdAndBackup(t *testing.T) {
 	for _, want := range []string{
 		"function Find-PlannedVolume", "$vol = Find-PlannedVolume $w", "Set-CimInstance -InputObject $vol -Property @{ DriveLetter = ($letter + ':') }",
 		"function Repair-MountFolders", "$rows += @(Repair-MountFolders $Plan)", "Add-PartitionAccessPath", "'mountvol.exe'",
-		"function Restore-CdLetters", "Restore-CdLetters $Plan", "function Enable-PlannedDisk", "Enable-PlannedDisk $part", "-IsOffline $false", "-IsReadOnly $false", "$Plan.cdLetters",
+		"function Restore-CdLetters", "Restore-CdLetters $Plan", "function Enable-PlannedDisk", "function Remove-AutoLetter", "Remove-AutoLetter $w $Plan", "function Remove-StaleMount", "Remove-StaleMount $row.letter", "-Filter 'Before move*'", "Enable-PlannedDisk $part", "-IsOffline $false", "-IsReadOnly $false", "$Plan.cdLetters",
 		"function Get-LastBackups", "function Test-Backup", "{ Test-Backup $Plan }", "Get-WBSummary", "'Veeam Agent'", "Id = 190", "'Acronis*'", "AddHours(-24)",
 	} {
 		if !strings.Contains(c, want) {

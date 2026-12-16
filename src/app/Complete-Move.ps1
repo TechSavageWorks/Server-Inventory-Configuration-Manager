@@ -257,8 +257,11 @@ function Repair-MountFolders($Plan) {
                 $paths = @()
                 if ($part) { $paths = @($part.AccessPaths) } else { $paths = @(Get-CimInstance -ClassName Win32_MountPoint -ErrorAction SilentlyContinue | Where-Object { $_.Volume -and [string]$_.Volume.DeviceID -eq [string]$vol.DeviceID } | ForEach-Object { [string]$_.Directory.Name }) }
                 if (@($paths | Where-Object { ([string]$_).TrimEnd('\') -ieq $row.letter }).Count -gt 0) { $row.state = 'ok'; $row.message = $row.letter + ' has the old server''s drive.'; $rows += $row; continue }
-                $parent = Split-Path -Path $row.letter -Parent
-                if (-not (Test-Path -LiteralPath $parent)) { $row.state = 'missing'; $row.message = 'The folder ' + $parent + ' for the drive mounted at ' + $row.letter + ' is not on this computer.'; Write-MoveLog $row.message; $rows += $row; continue }
+                # The mount folder sits on the old target's C: tree, which the swap
+                # moved into "Before move": make it again, empty, with the
+                # permissions it inherits from its parent (lab run 5).
+                $root = $row.letter.Substring(0, 3)
+                if (-not (Test-Path -LiteralPath $root)) { $row.state = 'missing'; $row.message = 'The drive ' + $root + ' for the folder ' + $row.letter + ' is not on this computer.'; Write-MoveLog $row.message; $rows += $row; continue }
                 if (Test-Path -LiteralPath $row.letter) {
                     if (@(Get-ChildItem -LiteralPath $row.letter -Force -ErrorAction SilentlyContinue).Count -gt 0) { $row.state = 'failed'; $row.message = $row.letter + ' is a folder with files in it, so the old server''s drive was not mounted over it.'; Write-MoveLog $row.message; $rows += $row; continue }
                 } else { New-Item -ItemType Directory -Path $row.letter -Force | Out-Null }
@@ -271,10 +274,57 @@ function Repair-MountFolders($Plan) {
                 $script:Health.lettersChanged = $true
                 Write-MoveLog $row.message
             } catch { $row.state = 'failed'; $row.message = 'The drive could not be mounted at ' + $row.letter + ': ' + $_.Exception.Message; Write-MoveLog $row.message }
+            Remove-StaleMount $row.letter
             $rows += $row
         }
+        Remove-AutoLetter $w $Plan
     }
     return $rows
+}
+
+# A drive the plan mounts only in a folder gets a letter from Windows at
+# first start when its folder was missing: take that letter away again
+# once the folder has the drive (lab run 5).
+function Remove-AutoLetter($Want, $Plan) {
+    if (([string]$Want.letter).Length -le 3 -and ([string]$Want.letter).Trim()) { return }
+    $planned = @(@($Plan.letters) | ForEach-Object { ([string]$_.letter).ToUpper() } | Where-Object { $_.Length -eq 1 })
+    try {
+        $part = Find-PlannedPartition $Want
+        if ($part) {
+            $now = ([string]$part.DriveLetter).Trim()
+            $folders = @(@($part.AccessPaths) | Where-Object { ([string]$_).Length -gt 3 -and ([string]$_) -notlike '\\?\*' })
+            if ($now -and $planned -notcontains $now.ToUpper() -and $folders.Count -gt 0) {
+                Remove-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath ($now + ':\')
+                Write-MoveLog ('Took away the letter ' + $now + ': that Windows gave the drive mounted at ' + ($folders -join ', ') + '.')
+            }
+            return
+        }
+        $vol = Find-PlannedVolume $Want
+        if ($vol -and $vol.DriveLetter) {
+            $now = ([string]$vol.DriveLetter).Substring(0, 1).ToUpper()
+            $mounted = @(Get-CimInstance -ClassName Win32_MountPoint -ErrorAction SilentlyContinue | Where-Object { $_.Volume -and [string]$_.Volume.DeviceID -eq [string]$vol.DeviceID -and ([string]$_.Directory.Name).Length -gt 3 })
+            if ($planned -notcontains $now -and $mounted.Count -gt 0) {
+                $out = Invoke-Tool 'mountvol.exe' @(($now + ':\'), '/D')
+                Write-MoveLog ('Took away the letter ' + $now + ': that Windows gave a folder-mounted drive.')
+            }
+        }
+    } catch { Write-MoveLog ('Could not take away an automatic drive letter: ' + $_.Exception.Message) }
+}
+
+# The swap moved the old target's C: tree, mount folders included, into
+# "Before move <date>": the mount point left there is removed, never the
+# drive's files (rule 311, lab run 5).
+function Remove-StaleMount([string]$Mount) {
+    if ($Mount.Length -lt 4) { return }
+    $rel = $Mount.Substring(3)
+    foreach ($b in @(Get-ChildItem -LiteralPath $Mount.Substring(0, 3) -Directory -Force -Filter 'Before move*' -ErrorAction SilentlyContinue)) {
+        $old = Join-Path $b.FullName $rel
+        $item = Get-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+        if (-not $item -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        $out = Invoke-Tool 'mountvol.exe' @(($old.TrimEnd('\') + '\'), '/D')
+        if ($LASTEXITCODE -eq 0) { Write-MoveLog ('Removed the old mount point ' + $old + ' (the drive itself is untouched).') }
+        else { Write-MoveLog ('Could not remove the old mount point ' + $old + ': ' + $out) }
+    }
 }
 
 # A CD or DVD drive gets the old server's CD letter back when that letter
