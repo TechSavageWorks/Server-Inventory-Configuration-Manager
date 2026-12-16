@@ -77,6 +77,133 @@ type acFacts struct {
 	// "workgroup", "ok", "broken" or "unknown"; TrustText the evidence.
 	Trust     string
 	TrustText string
+
+	// Identity is who answered at the server's address (acIdentity): "moved"
+	// (its agent says it is the moved server of this job: Prepare wrote
+	// moved-server.json into the copy, rule 258), "old" (an agent new
+	// enough to say so does not: the old server still answers), "other"
+	// (the moved server of another job) or "unknown" (an agent too old to
+	// say). "" was not read and adds no row.
+	Identity string
+	// OldOff is what the live cutover's shutdown step recorded when it
+	// confirmed the old server off (lcWaitOff), "" when it did not run here.
+	OldOff string
+
+	// SweepDrives are the drives whose copied files the moved server's
+	// agent reads once after the restart (rule 294's "after" choice,
+	// rule 296); Sweep is what it reported and SweepErr why it could not.
+	SweepDrives []string
+	Sweep       *vsSweepStatus
+	SweepErr    string
+}
+
+// acSweepDrives lists the drives the after-cutover checks have the moved
+// server read (the read sweep) for this console's live cutover of the job:
+// only when its final copy was checked by the changed files with the read
+// after the restart (finalVerify "after") and it was not rolled back.
+func acSweepDrives(v *lcView, plan *vsPlan, agent, job string) []string {
+	if v == nil || v.Job != job || (agent != "" && v.Agent != "" && v.Agent != agent) || v.FinalVerify != vsVerifyAfter || !v.RolledBack.IsZero() {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	addLetter := func(l string) {
+		L := strings.ToUpper(strings.TrimSuffix(l, ":"))
+		if L != "" && !seen[L] {
+			seen[L] = true
+			out = append(out, L)
+		}
+	}
+	for _, s := range v.Steps {
+		if s.ID != "drives" {
+			continue
+		}
+		for _, m := range s.Marks {
+			addLetter(m.Letter)
+		}
+		for _, d := range s.Drives {
+			addLetter(d.Letter)
+		}
+	}
+	if len(out) == 0 && plan != nil && plan.Job == job {
+		for _, p := range plan.Pairs {
+			if p.Dest != "" {
+				addLetter(p.Letter)
+			}
+		}
+	}
+	return out
+}
+
+// acSweepStart says whether the read sweep should be started now: it has
+// not run on the moved server yet, or Check again asked and none runs.
+func acSweepStart(st vsSweepStatus, again bool) bool {
+	return st.State == "idle" || st.State == "" || again && st.State != "running"
+}
+
+// acSweepRow is the read sweep's row of the after-cutover checks, in plain
+// words, with Check again (fix "readsweep").
+func acSweepRow(f acFacts) (acCheck, bool) {
+	if len(f.SweepDrives) == 0 {
+		return acCheck{}, false
+	}
+	row := acCheck{ID: "readsweep", Area: "identity", Name: "Every copied file reads on the moved server", Fix: "readsweep"}
+	if f.SweepErr != "" || f.Sweep == nil {
+		row.Result = "warn"
+		row.Evidence = "The moved server's agent could not start reading the copied files of " + strings.Join(lcUpperLetters(f.SweepDrives), ", ") + " (" + strings.TrimSuffix(orText(f.SweepErr, "no answer"), ".") + "). Update its agent if it is older than this console, then choose Check again."
+		return row, true
+	}
+	// Check again while it runs reads how far it got; once it ended it
+	// reads every file again.
+	row.Result, row.Evidence = vsSweepCheck(*f.Sweep)
+	return row, true
+}
+
+// acIdentity tells who answered at the server's address from its agent's
+// hello: the replacement carries the moved-server marker for the job, the
+// old server does not. An agent older than 3.5.84 never reports the marker,
+// so its silence proves nothing.
+func acIdentity(job string, movedFor []string, version string) string {
+	for _, id := range movedFor {
+		if id == job {
+			return "moved"
+		}
+	}
+	if len(movedFor) > 0 {
+		return "other"
+	}
+	if lmNewAgent(version) {
+		return "old"
+	}
+	return "unknown"
+}
+
+// acOldAnswered is the evidence every moved-server check shows when the
+// old server, not the replacement, answered (2026-12-16: a job flagged cut
+// over by the source agent alone passed every check against the old
+// server).
+const acOldAnswered = "The old server answered, not the new one."
+
+// acNotMoved turns every row into a failure when the computer that
+// answered is not this job's moved server: what it read describes the old
+// server (or another job's moved server), so nothing of it confirms the
+// move. Fix "cutover" offers the cutover (Continue or Roll back).
+func acNotMoved(f acFacts, rows []acCheck) []acCheck {
+	lead, why := acOldAnswered, "Its agent at "+orText(f.Address, "the server's address")+" does not say it is the moved server of this job, so the cutover has not switched it. Open the cutover to finish it, or roll it back."
+	if f.Identity == "other" {
+		lead, why = "Another job's moved server answered, not this one.", "Its agent at "+orText(f.Address, "the server's address")+" is the moved server of a different job. Check the server's address and the cutover."
+	}
+	out := []acCheck{{ID: "answers", Area: "identity", Name: "Moved server answers", Result: "fail", Evidence: lead + " " + why, Fix: "cutover"},
+		{ID: "oldoff", Area: "identity", Name: "Old server is off", Result: "fail", Evidence: lead + " It is still on at " + orText(f.Address, "the server's address") + ".", Fix: "cutover"}}
+	for _, c := range rows {
+		if c.ID == "answers" {
+			continue
+		}
+		c.Result, c.Covers, c.Fix = "fail", "", "cutover"
+		c.Evidence = lead + " (" + strings.TrimSuffix(c.Evidence, ".") + ".)"
+		out = append(out, c)
+	}
+	return out
 }
 
 type acSQLResult struct {
@@ -132,7 +259,19 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 		add("answers", "identity", "Moved server answers", "fail", "Its agent does not answer yet ("+why+"). It answers once the moved server has started; check again in a minute.", "network")
 		return out
 	}
-	add("answers", "identity", "Moved server answers", "pass", "Its agent answered at "+f.Address+".", "")
+	switch f.Identity {
+	case "moved":
+		add("answers", "identity", "Moved server answers", "pass", "Its agent answered at "+f.Address+" and says it is the moved server of this job.", "")
+		off := "The server's address answers as the moved server, so the old server no longer holds it."
+		if f.OldOff != "" {
+			off += " The cutover confirmed it off: " + strings.TrimSuffix(f.OldOff, ".") + "."
+		}
+		add("oldoff", "identity", "Old server is off", "pass", off, "")
+	case "unknown":
+		add("answers", "identity", "Moved server answers", "warn", "Its agent answered at "+f.Address+", but it is too old to say whether it is the moved server or the old one. Update the agent, or check at the console which computer is on.", "")
+	default:
+		add("answers", "identity", "Moved server answers", "pass", "Its agent answered at "+f.Address+".", "")
+	}
 	switch {
 	case f.Rename != "" && f.Computer != "" && acShort(f.Computer) == acShort(f.Rename):
 		add("name", "identity", "Computer name", "pass", f.Computer+", the name chosen in the cutover settings.", "")
@@ -172,6 +311,10 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 		}
 	default:
 		add("drives", "identity", "Drive letters", "pass", "Mounted: "+acLetters(f.Letters)+".", "")
+	}
+
+	if row, ok := acSweepRow(f); ok && f.Identity == "moved" {
+		out = append(out, row)
 	}
 
 	switch {
@@ -302,8 +445,18 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 			reach = false
 		}
 	}
-	if reach && len(f.Ports) > 0 {
+	if reach && len(f.Ports) > 0 && out[0].Result == "pass" {
 		out[0].Covers = "network"
+	}
+	switch f.Identity {
+	case "old", "other":
+		return acNotMoved(f, out)
+	case "unknown":
+		// Nothing proves the replacement answered: no line of the
+		// checklist is confirmed by the app.
+		for i := range out {
+			out[i].Covers = ""
+		}
 	}
 	return out
 }
@@ -696,7 +849,7 @@ func acTrustVerdict(text string) (string, string) {
 // acAppsReady reports whether the moved server answered and every service
 // the cutover stopped is running again.
 func acAppsReady(f acFacts, services []string) bool {
-	if !f.Answered || f.ServicesErr != "" {
+	if !f.Answered || f.ServicesErr != "" || f.Identity == "old" || f.Identity == "other" {
 		return false
 	}
 	for _, name := range services {

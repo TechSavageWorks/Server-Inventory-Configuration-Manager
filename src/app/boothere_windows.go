@@ -503,6 +503,11 @@ func (a *application) bhScript(mode, image, entry, list string, input any) (*bhR
 	if strings.HasSuffix(mode, "Permanent") {
 		logFn = a.bhPermLine
 	}
+	if mode == "CheckFiles" {
+		// The Windows swap check also runs in the background (rule 292):
+		// its lines go to the application log only.
+		logFn = func(line string) { a.vmwareLog("Windows swap check: %s", line) }
+	}
 	waitErr := a.runEngineProcess(command, func(line string) { logFn(strings.TrimSpace(line)) }, func(*exec.Cmd) {})
 	data, readErr := os.ReadFile(resultPath)
 	if readErr != nil {

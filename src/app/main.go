@@ -2283,6 +2283,12 @@ func (a *application) closeRefusal() string {
 	if a.bhBusy() {
 		return "The application cannot close while switching this computer to or from a copy. Wait for it to finish."
 	}
+	if running, _ := a.livecut.Running(); running {
+		return "The application cannot close while the live cutover runs. Wait for it to finish; if it stops at a step, it says why and offers Continue the cutover."
+	}
+	if a.mbCuttingOver() {
+		return "The application cannot close while a migration plan cuts a VM over. Wait for the cutover to finish."
+	}
 	return ""
 }
 

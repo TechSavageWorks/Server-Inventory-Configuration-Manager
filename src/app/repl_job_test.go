@@ -589,3 +589,16 @@ func TestPausedFileRoundCannotCommitAfterImmediateResume(t *testing.T) {
 		t.Fatal("resume did not start a fresh round", view.Status)
 	}
 }
+
+// A files-only job (no disks) never says it sends or verifies disks while
+// it cuts over (rule 296).
+func TestCuttingOverTextForFilesOnlyJobs(t *testing.T) {
+	for _, phase := range []string{"stopping", "round", "retry"} {
+		if text := replCuttingOverText(phase, 0); strings.Contains(text, "disk") || strings.Contains(text, "last round") || strings.Contains(text, "copy carries on") {
+			t.Errorf("%s: %q", phase, text)
+		}
+	}
+	if !strings.Contains(replCuttingOverText("round", 2), "verifying every disk") {
+		t.Fatal("disk jobs lost their message")
+	}
+}

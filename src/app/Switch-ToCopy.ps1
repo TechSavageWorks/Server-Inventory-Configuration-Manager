@@ -810,6 +810,14 @@ function Get-FilesFacts {
     # image, the fix-up and what Windows writes on its first start.
     $facts.needBytes = [int64]4GB
     if ($facts.freeBytes -lt $facts.needBytes) { [void]$blocks.Add(('{0} has {1:N1} GB free; the swap needs at least 4 GB.' -f $env:SystemDrive, ($facts.freeBytes / 1GB))) }
+    # What Prepare needs to make the swap's boot entry (rule 292), read
+    # before the old server is shut down: boot.sdi and the boot settings.
+    try { [void](Get-BootSdi ([bool]$facts.uefi)) } catch { [void]$blocks.Add('This computer has no boot.sdi (Windows\Boot\DVD), which starting Windows Recovery for the swap needs. Copy the system drive as a virtual disk instead.') }
+    $bm = Invoke-Native $script:Bcd @('/enum', '{bootmgr}')
+    if ($bm.Code -ne 0) { [void]$blocks.Add('This computer''s boot settings could not be read, so the swap''s boot entry could not be made: ' + $bm.Text + ' Run the application as an administrator.') }
+    $pending = $false
+    foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) { if (Test-Path -LiteralPath $k) { $pending = $true } }
+    if ($pending) { [void]$notes.Add('Windows on this computer is waiting to restart after updates. Restart it before the cutover, so Windows Update does not restart it part way through.') }
     [void]$notes.Add('This computer''s own files are kept in a "Before move" folder of ' + $env:SystemDrive + ' and nothing is deleted.')
     $facts.blocks = @($blocks)
     $facts.notes = @($notes)
@@ -882,9 +890,17 @@ function Invoke-PrepareFiles {
     foreach ($p in $in.files.PSObject.Properties) { $files[$p.Name] = [string]$p.Value }
     New-Item -ItemType Directory -Path $WorkPath -Force | Out-Null
     $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
+    # A Prepare stopped by a power cut can leave its swap image mounted:
+    # discard it, so this Prepare starts clean (rule 292).
+    foreach ($old in @(Get-ChildItem -LiteralPath $WorkPath -Directory -Filter 'SwapImage-*' -ErrorAction SilentlyContinue)) {
+        try { Dismount-WindowsImage -Path $old.FullName -Discard -ErrorAction Stop | Out-Null } catch { }
+        Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    try { Clear-WindowsCorruptMountPoint -ErrorAction SilentlyContinue | Out-Null } catch { }
     $root = $ImagePath.TrimEnd('\')
     $moved = Split-Path -Parent $root
     $swapFolder = Join-Path $moved 'Swap'
+    foreach ($leftover in @('swap.wim-new.wim')) { $lp = Join-Path $swapFolder $leftover; if (Test-Path -LiteralPath $lp) { Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue } }
     New-Item -ItemType Directory -Path $swapFolder -Force | Out-Null
     $letters = @()
     $letters += [pscustomobject]@{ letter = 'C'; path = ($env:SystemDrive + '\'); id = (Get-VolumeId $env:SystemDrive $true) }
@@ -981,6 +997,13 @@ function Invoke-PrepareFiles {
         @('/set', $id, 'detecthal', 'yes'),
         @('/bootsequence', $id)
     )
+    # swap.json names the entry before it is armed, so the swap can arm it
+    # again while it moves (a power cut part way starts the swap again) and
+    # an undo can use it (rule 292).
+    $swapPath = Join-Path $moved 'swap.json'
+    $swapNow = Get-Content -LiteralPath $swapPath -Raw | ConvertFrom-Json
+    $swapNow | Add-Member -NotePropertyName entry -NotePropertyValue $id -Force
+    [IO.File]::WriteAllText($swapPath, ($swapNow | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
     foreach ($bcdArgs in $steps) {
         $r = Invoke-Native $script:Bcd $bcdArgs
         if ($r.Code -ne 0) {

@@ -62,6 +62,10 @@ type ceDriveEstimate struct {
 	TotalSeconds        int64   `json:"totalSeconds"`
 	Source              string  `json:"source"`
 	Basis               string  `json:"basis"`
+	// Insufficient: nothing usable was measured for this drive, so it has
+	// no time ("Not enough data yet"); Capped: the time is a lower bound.
+	Insufficient bool `json:"insufficient,omitempty"`
+	Capped       bool `json:"capped,omitempty"`
 }
 
 type ceSubstep struct {
@@ -83,6 +87,10 @@ type cePhase struct {
 	Basis      string            `json:"basis"`
 	Drives     []ceDriveEstimate `json:"drives,omitempty"`
 	Substeps   []ceSubstep       `json:"substeps,omitempty"`
+	// Insufficient: the phase cannot be estimated yet and Seconds leaves
+	// out what is unknown; Capped: Seconds is a "more than" figure.
+	Insufficient bool `json:"insufficient,omitempty"`
+	Capped       bool `json:"capped,omitempty"`
 }
 
 type ceResult struct {
@@ -101,6 +109,10 @@ type ceResult struct {
 	Assumptions    []string   `json:"assumptions"`
 	Warnings       []string   `json:"warnings"`
 	OptionalNotes  []string   `json:"optionalNotes"`
+	// Insufficient: a phase has no usable measurement yet, so the total
+	// is not a real estimate and the page says "Not enough data yet".
+	Insufficient bool `json:"insufficient,omitempty"`
+	Capped       bool `json:"capped,omitempty"`
 }
 
 // ceContext carries read-only supplemental configuration read from existing
@@ -147,7 +159,13 @@ func ceEstimateMigration(m mhMigration, ctx ceContext, opts ceOptions, now time.
 	}
 
 	// Phase 1: Final copy from source (Hop 1 only; never includes Hop-2 relay backlog).
-	p1, hop1NewBytes, hop1RateBps, p1Note, p1Warn := ceEstimatePhase1(m, ctx, opts, topology, limitMbps, minFactor, maxFactor)
+	p1, hop1NewBytes, hop1RateBps, p1Note, p1Warn, p1Low := ceEstimatePhase1(m, ctx, opts, topology, limitMbps, minFactor, maxFactor, now)
+	if p1Low && (confidence == "high" || confidence == "medium") {
+		// The final copy rests on an assumed or capped figure: say so.
+		confidence = "low"
+		lowMin, lowMax := ceBandFactors(confidence)
+		p1.MinSeconds, p1.MaxSeconds = ceBounds(p1.Seconds, lowMin, lowMax)
+	}
 	if p1Note != "" {
 		assumptions = append(assumptions, p1Note)
 	}
@@ -199,6 +217,8 @@ func ceEstimateMigration(m mhMigration, ctx ceContext, opts ceOptions, now time.
 		Assumptions:    assumptions,
 		Warnings:       warnings,
 		OptionalNotes:  optionalNotes,
+		Insufficient:   p1.Insufficient,
+		Capped:         p1.Capped,
 	}
 }
 
@@ -336,14 +356,28 @@ func ceCutoverPhaseMeasured(cut *mhCutoverRun, phaseID string) (int64, bool) {
 		return 0, false
 	}
 	for _, p := range cut.Phases {
-		if p.ID == phaseID && p.Status == "done" && p.DurationSeconds > 0 {
+		if p.ID == phaseID && p.Status == "done" && p.DurationSeconds > 0 && !math.IsInf(p.DurationSeconds, 0) {
 			sec := int64(math.Round(p.DurationSeconds))
+			// A phase that stood open far longer than the work takes (a
+			// cutover left waiting for a person, a clock change on the
+			// machine) measured the wait, not the step: use the default.
+			if limit, ok := ceMeasuredPhaseLimit[phaseID]; ok && sec > limit {
+				return 0, false
+			}
 			if sec > 0 {
 				return sec, true
 			}
 		}
 	}
 	return 0, false
+}
+
+// ceMeasuredPhaseLimit is the longest a previous cutover's step may have
+// taken and still count as a measurement of that step (rule 290).
+var ceMeasuredPhaseLimit = map[string]int64{
+	mhPhaseTurnOffSource: 2 * 3600,
+	mhPhaseFinalCopyDest: 6 * 3600,
+	mhPhaseRebootDest:    4 * 3600,
 }
 
 func ceComputeConfidence(measuredFrom int, m mhMigration, hasMeasuredCutover, stale bool) string {
@@ -444,7 +478,7 @@ func ceIsFileDriveTopology(topology string) bool {
 	return topology == "live-files" || topology == "filejobs" || topology == "shares"
 }
 
-func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology string, limitMbps int, minFactor, maxFactor float64) (cePhase, int64, float64, string, string) {
+func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology string, limitMbps int, minFactor, maxFactor float64, now time.Time) (cePhase, int64, float64, string, string, bool) {
 	parallel := ceIsParallelTopology(topology)
 	fileMode := ceIsFileDriveTopology(topology)
 
@@ -539,6 +573,12 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 	var anyUnseeded bool
 	var maxRateBps float64
 	var measuredCount int
+	var anyFullRead, anyInsufficient, anyCapped, lowConf bool
+	var insufficientKeys, cappedKeys []string
+	everyMin := 0
+	if ctx.VolSync != nil {
+		everyMin = ctx.VolSync.Every
+	}
 
 	for _, d := range drives {
 		dk := mhNormDriveKey(d.Key)
@@ -548,6 +588,13 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 		vsP, hasVS := vsPairByKey[dk]
 		agD, hasAgD := agentDiskByKey[strings.ToLower(dk)]
 		lastSD, hasSD := latestSyncDrives[strings.ToLower(dk)]
+		// A file drive (robocopy-style copy) always finishes with an
+		// incremental pass; reading every block at cutover is for disks.
+		fileDrive := (fileMode || hasVS) && !strings.EqualFold(d.Kind, "disk")
+		driveFullRead := isFullRead && !fileDrive
+		if driveFullRead {
+			anyFullRead = true
+		}
 
 		// Determine copyable source bytes (strictly excluding VSS shadow storage).
 		copyable := d.SourceBytes
@@ -583,22 +630,25 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 
 		// Determine rate (use measured median rate when 2+ syncs exist, otherwise
 		// start from baseline so single-round fixtures reflect byte differences).
+		// The live fill rate of the destination volume is never used here:
+		// while a pass scans it is a few KB/s (rule 290).
 		rateBps := ceDefaultRateBps
-		if hasVS && vsP.Rate > 0 {
-			rateBps = float64(vsP.Rate)
+		rateMeasured := false
+		if fileDrive {
+			if r, ok := ceMeasuredCopyRate(d, vsP, hasVS, lastSD, hasSD); ok {
+				rateBps, rateMeasured = r, true
+			}
 		} else if m.SyncCount >= 2 && d.MedianRateBps > 0 {
-			rateBps = d.MedianRateBps
+			rateBps, rateMeasured = d.MedianRateBps, true
 		} else if d.MedianRateBps > 0 && (d.MedianDeltaSeconds > 0 || d.SyncCount >= 2) {
-			rateBps = d.MedianRateBps
+			rateBps, rateMeasured = d.MedianRateBps, true
 		}
-		if rateBps <= 0 {
-			rateBps = ceDefaultRateBps
+		if rateBps < ceMinRateBps || math.IsNaN(rateBps) || math.IsInf(rateBps, 0) {
+			rateBps = ceMinRateBps
+			lowConf = true
 		}
 		if capBps > 0 && capBps < rateBps {
 			rateBps = capBps
-		}
-		if rateBps > maxRateBps {
-			maxRateBps = rateBps
 		}
 
 		openFileBytes := int64(0)
@@ -615,14 +665,72 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 			filesCount = lastSD.FilesTotal
 		}
 
-		driveUnseeded := !isFullRead && m.SyncCount == 0 && d.SyncCount == 0 && d.LastOKAt.IsZero() && (!hasVS || vsP.LastOK.IsZero()) && !(hasVS && vsP.FinalOK)
+		driveUnseeded := !driveFullRead && m.SyncCount == 0 && d.SyncCount == 0 && d.LastOKAt.IsZero() && (!hasVS || !ceVSPairSeeded(vsP))
 		if driveUnseeded && copyable > 0 {
 			anyUnseeded = true
 		}
 
+		if fileDrive && !driveUnseeded {
+			fp := ceFileDriveFinalPass(d, vsP, hasVS, lastSD, hasSD, everyMin, copyable, openFileBytes, filesCount, capBps, now)
+			src := "derived"
+			if fp.Measured && !fp.Capped && (fp.RateMeasured || fp.ChangedBytes == 0) {
+				src = "measured"
+				measuredCount++
+			}
+			if fp.Insufficient {
+				src = "default"
+				anyInsufficient = true
+				insufficientKeys = append(insufficientKeys, dk)
+			}
+			if fp.Capped {
+				anyCapped = true
+				cappedKeys = append(cappedKeys, dk)
+			}
+			if fp.LowConf {
+				lowConf = true
+			}
+			if fp.RateBps > maxRateBps {
+				maxRateBps = fp.RateBps
+			}
+			totalNewBytes += fp.ChangedBytes
+			driveEsts = append(driveEsts, ceDriveEstimate{
+				Key:                 dk,
+				Label:               d.Label,
+				Method:              mhFirstNonEmpty(d.Method, m.Method),
+				Parallel:            parallel,
+				ExpectedBytes:       fp.ChangedBytes,
+				OpenFileBytes:       openFileBytes,
+				RateBps:             fp.RateBps,
+				ScanOverheadSeconds: fp.ScanSec,
+				CopySeconds:         fp.CopySec,
+				TotalSeconds:        fp.TotalSec,
+				Source:              src,
+				Basis:               fp.Basis,
+				Insufficient:        fp.Insufficient,
+				Capped:              fp.Capped,
+			})
+			continue
+		}
+		if rateBps > maxRateBps {
+			maxRateBps = rateBps
+		}
+		if driveUnseeded && !rateMeasured && copyable > 0 && fileDrive {
+			// The first full copy has not finished and its speed was never
+			// measured: any time would be a guess.
+			anyInsufficient = true
+			insufficientKeys = append(insufficientKeys, dk)
+			driveEsts = append(driveEsts, ceDriveEstimate{
+				Key: dk, Label: d.Label, Method: mhFirstNonEmpty(d.Method, m.Method), Parallel: parallel,
+				ExpectedBytes: copyable, RateBps: 0, Source: "default", Insufficient: true,
+				Basis: "Not enough data yet: the first full copy of this drive has not finished, so its copy speed is not measured.",
+			})
+			totalNewBytes += copyable
+			continue
+		}
+
 		var deltaBytes int64
 		switch {
-		case isFullRead:
+		case driveFullRead:
 			deltaBytes = copyable
 			if deltaBytes <= 0 && strings.HasPrefix(topology, "vmplan-") {
 				deltaBytes = ceOfflineFallbackBytes
@@ -661,7 +769,7 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 		}
 
 		totalBytesForDrive := deltaBytes + openFileBytes
-		if isFullRead || driveUnseeded {
+		if driveFullRead || driveUnseeded {
 			// Full read already captures open files inside copyable volume data.
 			totalBytesForDrive = deltaBytes
 		}
@@ -674,7 +782,7 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 		driveBasis := "Estimated from source data size and baseline copy speed"
 		totalDriveSec := scanSec + copySec
 
-		if !isFullRead && !driveUnseeded && capBps == 0 {
+		if !driveFullRead && !driveUnseeded && capBps == 0 {
 			if d.MedianDeltaSeconds > 0 && d.DeltaCount >= 2 {
 				med := int64(math.Round(d.MedianDeltaSeconds))
 				if openFileBytes > 0 && (!hasSD || lastSD.ShadowBytes == 0) {
@@ -709,7 +817,7 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 					driveBasis = "Recent folder scan plus changed and open files"
 				}
 			}
-		} else if isFullRead {
+		} else if driveFullRead {
 			driveSource = "derived"
 			if strings.HasPrefix(topology, "vmplan-") && strings.EqualFold(m.Method, mbMethodOffline) {
 				driveBasis = "Offline copy reads the full VM while it is shut down"
@@ -724,8 +832,18 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 			driveBasis = fmt.Sprintf("Derived from delta size capped by the %d Mbps limit", limitMbps)
 		}
 
-		if openFileBytes > 0 && !isFullRead && !driveUnseeded {
+		if openFileBytes > 0 && !driveFullRead && !driveUnseeded {
 			driveBasis += " (includes open files held during earlier passes)"
+		}
+
+		capped := false
+		if totalDriveSec > ceMaxDriveFinalSec {
+			totalDriveSec, capped, lowConf = ceMaxDriveFinalSec, true, true
+			anyCapped = true
+			cappedKeys = append(cappedKeys, dk)
+		}
+		if !rateMeasured && totalBytesForDrive > 0 && m.SyncCount > 0 && driveSource != "measured" {
+			lowConf = true
 		}
 
 		totalNewBytes += totalBytesForDrive
@@ -743,6 +861,7 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 			TotalSeconds:        totalDriveSec,
 			Source:              driveSource,
 			Basis:               driveBasis,
+			Capped:              capped,
 		})
 	}
 
@@ -765,9 +884,9 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 	}
 
 	phaseSource := "default"
-	if measuredCount > 0 && measuredCount == len(driveEsts) && !isFullRead && !anyUnseeded && capBps == 0 {
+	if measuredCount > 0 && measuredCount == len(driveEsts) && !anyFullRead && !anyUnseeded && capBps == 0 && !anyCapped {
 		phaseSource = "measured"
-	} else if len(driveEsts) > 0 && (m.SyncCount > 0 || isFullRead || anyUnseeded || capBps > 0) {
+	} else if len(driveEsts) > 0 && (m.SyncCount > 0 || anyFullRead || anyUnseeded || capBps > 0 || measuredCount > 0) {
 		phaseSource = "derived"
 	}
 
@@ -775,9 +894,11 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 	switch {
 	case len(driveEsts) == 0:
 		basis = "No drives or recent sync runs are recorded yet; uses a baseline final pass."
-	case isFullRead && strings.HasPrefix(topology, "vmplan-"):
+	case anyInsufficient:
+		basis = fmt.Sprintf("Not enough data yet for %s: the time appears once a complete pass of it has been measured.", strings.Join(insufficientKeys, ", "))
+	case anyFullRead && strings.HasPrefix(topology, "vmplan-"):
 		basis = "Copies the full virtual machine disks from the source host during cutover."
-	case isFullRead:
+	case anyFullRead:
 		basis = "Full read at cutover copies all copyable source data while excluding Volume Shadow Copy storage."
 	case parallel && len(driveEsts) > 1:
 		names := make([]string, 0, len(driveEsts))
@@ -790,7 +911,7 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 				longestKey = de.Key
 			}
 		}
-		basis = fmt.Sprintf("Runs in parallel across %s (%s takes longest at %ds).", strings.Join(names, ", "), longestKey, longestSec)
+		basis = fmt.Sprintf("Runs in parallel across %s (%s takes longest at %s).", strings.Join(names, ", "), longestKey, ceShortDur(longestSec))
 	case !parallel && len(driveEsts) > 1:
 		basis = fmt.Sprintf("Copies %d disks one after another from the source server.", len(driveEsts))
 	default:
@@ -798,8 +919,15 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 	}
 
 	var note, warn string
-	if anyUnseeded {
+	if anyCapped {
+		basis += fmt.Sprintf(" The final copy of %s works out longer than %s even at the slowest believable speed, so the time shown is a lower bound.", strings.Join(cappedKeys, ", "), ceShortDur(ceMaxDriveFinalSec))
+	}
+	if anyInsufficient {
+		warn = fmt.Sprintf("Not enough data yet to estimate the final copy of %s. Let a complete pass finish, then open the estimate again.", strings.Join(insufficientKeys, ", "))
+	} else if anyUnseeded {
 		warn = "Initial copy has not finished yet, so Phase 1 includes copying the full source data."
+	} else if anyCapped {
+		warn = fmt.Sprintf("The final copy of %s looks longer than %s. Check that drive's copy speed in History before the cutover.", strings.Join(cappedKeys, ", "), ceShortDur(ceMaxDriveFinalSec))
 	} else if len(driveEsts) == 0 {
 		note = "No drives or prior sync speeds are recorded yet; baseline defaults are shown until the first sync finishes."
 	}
@@ -809,16 +937,18 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 	}
 	minS, maxS := ceBounds(phase1Sec, minFactor, maxFactor)
 	return cePhase{
-		ID:         mhPhaseFinalCopySource,
-		Title:      mhTitleFinalCopySource,
-		Seconds:    phase1Sec,
-		MinSeconds: minS,
-		MaxSeconds: maxS,
-		Applicable: true,
-		Source:     phaseSource,
-		Basis:      basis,
-		Drives:     driveEsts,
-	}, totalNewBytes, maxRateBps, note, warn
+		ID:           mhPhaseFinalCopySource,
+		Title:        mhTitleFinalCopySource,
+		Seconds:      phase1Sec,
+		MinSeconds:   minS,
+		MaxSeconds:   maxS,
+		Applicable:   true,
+		Source:       phaseSource,
+		Basis:        basis,
+		Drives:       driveEsts,
+		Insufficient: anyInsufficient,
+		Capped:       anyCapped,
+	}, totalNewBytes, maxRateBps, note, warn, lowConf || anyInsufficient || anyCapped
 }
 
 func ceEstimatePhase2(m mhMigration, ctx ceContext, opts ceOptions, topology string, lastCut *mhCutoverRun, minFactor, maxFactor float64) cePhase {
@@ -1225,8 +1355,11 @@ func ceEstimateFromDryRun(in drInput, vm *drVM, r drResult, now time.Time) ceRes
 		syncMinutes = 60
 	}
 	rate := r.Rate
-	if rate <= 0 {
+	if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
 		rate = ceDefaultRateBps
+	}
+	if rate < ceMinRateBps && r.LimitMbps <= 0 {
+		rate = ceMinRateBps
 	}
 
 	var p1Sec int64
@@ -1361,8 +1494,12 @@ func ceEstimateFromReplDryRun(in rdInput, r drResult, lane float64, finalBytes, 
 	} else {
 		now = now.UTC()
 	}
-	if lane <= 0 {
+	if lane <= 0 || math.IsNaN(lane) || math.IsInf(lane, 0) {
 		lane = ceDefaultRateBps
+	}
+	if lane < ceMinRateBps && r.LimitMbps <= 0 {
+		// Only a bandwidth limit the person set may be slower than this.
+		lane = ceMinRateBps
 	}
 
 	topology := "agent-hyperv"
@@ -1468,5 +1605,295 @@ func ceEstimateFromReplDryRun(in rdInput, r drResult, lane float64, finalBytes, 
 		Assumptions:    append([]string{}, r.Assumptions...),
 		Warnings:       append([]string{}, r.Warnings...),
 		OptionalNotes:  []string{},
+	}
+}
+
+// Final-pass model for file drives (rule 290). A robocopy-style drive copy
+// at cutover walks the whole drive again and copies what changed since its
+// last complete pass. The old model divided the drive's whole used size by
+// the destination volume's live fill rate, which is a few KB/s while a pass
+// only scans, and showed 168 days for a 3 TB drive copied 49 minutes before.
+const (
+	// ceMinRateBps is the slowest copy speed the estimate believes. A lower
+	// figure is a pass that mostly scanned (bytes over the whole pass time)
+	// or an idle sample, never what the final copy moves data at.
+	ceMinRateBps = float64(1 << 20)
+	// ceMinRateSampleBytes is the least data a pass must have copied before
+	// its bytes over its time count as a copy speed.
+	ceMinRateSampleBytes = int64(64 << 20)
+	// ceMaxDriveFinalSec caps one drive's final copy; a longer figure is
+	// shown as "more than" this, with low confidence.
+	ceMaxDriveFinalSec = int64(3 * 86400)
+	// ceMaxChangeAgeSec bounds how much change the age of the last pass can
+	// add, so a far-off or skewed timestamp never runs away.
+	ceMaxChangeAgeSec   = int64(30 * 86400)
+	ceMinPassSpacingSec = 60.0
+)
+
+// ceFilePass is one file drive's final pass.
+type ceFilePass struct {
+	ChangedBytes int64
+	RateBps      float64
+	RateMeasured bool
+	ScanSec      int64
+	CopySec      int64
+	TotalSec     int64
+	Insufficient bool
+	Capped       bool
+	LowConf      bool
+	Measured     bool
+	Basis        string
+}
+
+// ceVSPairSeeded is true when the drive copy finished a whole pass at
+// least once: robocopy's closing summary was recorded (Files), a pass
+// receipt exists, or a clean or final pass is on record. A drive with
+// locked files never has a clean pass, yet it is long seeded.
+func ceVSPairSeeded(p vsPair) bool {
+	if !p.LastOK.IsZero() || p.FinalOK || p.Receipt != nil {
+		return true
+	}
+	return !p.LastPass.IsZero() && (p.Files > 0 || p.SyncedBytes > 0)
+}
+
+// ceAgeSeconds is the time from then to now, never negative (a clock
+// ahead on another machine) and never more than ceMaxChangeAgeSec.
+func ceAgeSeconds(then, now time.Time) int64 {
+	if then.IsZero() || now.IsZero() || !now.After(then) {
+		return 0
+	}
+	sec := int64(now.Sub(then).Seconds())
+	if sec > ceMaxChangeAgeSec {
+		sec = ceMaxChangeAgeSec
+	}
+	return sec
+}
+
+// ceMeasuredCopyRate is the copy speed recent passes measured. Every
+// figure here is a lower bound of the real copy speed (a pass's time
+// includes its scan), so the largest believable one is used. Rates under
+// ceMinRateBps are idle samples or scan-diluted and are ignored.
+func ceMeasuredCopyRate(d mhDriveSummary, vsP vsPair, hasVS bool, lastSD mhDriveSync, hasSD bool) (float64, bool) {
+	best := 0.0
+	add := func(v float64) {
+		if !math.IsNaN(v) && !math.IsInf(v, 0) && v >= ceMinRateBps && v > best {
+			best = v
+		}
+	}
+	if hasSD && lastSD.BytesTransferred >= ceMinRateSampleBytes && lastSD.CopySeconds > 0 {
+		add(float64(lastSD.BytesTransferred) / lastSD.CopySeconds)
+	}
+	if hasSD && lastSD.BytesTransferred >= ceMinRateSampleBytes {
+		add(lastSD.RateBps)
+	}
+	add(d.MedianRateBps)
+	if hasVS {
+		if vsP.PassBytes != nil && *vsP.PassBytes >= ceMinRateSampleBytes && vsP.LastDurationSeconds > 0 {
+			add(float64(*vsP.PassBytes) / vsP.LastDurationSeconds)
+		}
+		// The live fill rate is a copy speed only while a pass is writing.
+		if vsP.State == "running" {
+			add(float64(vsP.Rate))
+		}
+	}
+	return best, best > 0
+}
+
+// ceFileDriveFinalPass works out a seeded file drive's final pass: the
+// recheck (scan) time of its last complete pass plus the changes since
+// that pass at the measured copy speed.
+// ceJournalOverheadSec is a journal final copy's fixed time: the shadow
+// copy, reading the journal and the second read (rule 294).
+const ceJournalOverheadSec = 90
+
+func ceFileDriveFinalPass(d mhDriveSummary, vsP vsPair, hasVS bool, lastSD mhDriveSync, hasSD bool, everyMin int, copyable, openFileBytes, filesCount int64, capBps float64, now time.Time) ceFilePass {
+	var fp ceFilePass
+
+	// Recheck time: the longest of the last pass and the median pass, so a
+	// short watch batch never stands in for a full walk of the drive.
+	lastDur := 0.0
+	switch {
+	case hasVS && vsP.LastDurationSeconds > 0:
+		lastDur = vsP.LastDurationSeconds
+	case hasSD && lastSD.DurationSeconds > 0:
+		lastDur = lastSD.DurationSeconds
+	case d.LastSeconds > 0:
+		lastDur = d.LastSeconds
+	}
+	passDur := lastDur
+	if d.MedianDeltaSeconds > passDur {
+		passDur = d.MedianDeltaSeconds
+	}
+	if math.IsNaN(passDur) || passDur < 0 {
+		passDur = 0
+	}
+
+	// What one pass copied.
+	perPass := int64(0)
+	includesOpen := false
+	switch {
+	case hasVS && vsP.PassBytes != nil && *vsP.PassBytes >= 0:
+		perPass, includesOpen = *vsP.PassBytes, true
+	case hasVS && vsP.Files > 0 && vsP.Bytes > 0:
+		perPass = vsP.Bytes
+	case hasSD && lastSD.BytesTransferred > 0:
+		perPass = lastSD.BytesTransferred
+	}
+
+	rate, measured := ceMeasuredCopyRate(d, vsP, hasVS, lastSD, hasSD)
+	fp.RateMeasured = measured
+	if !measured {
+		rate = ceDefaultRateBps
+		if perPass > 0 || passDur > 0 {
+			// Something was measured but no believable speed: assume the
+			// slowest believable one rather than a fast default.
+			rate = ceMinRateBps
+		}
+	}
+	if capBps > 0 && capBps < rate {
+		rate = capBps
+	}
+	fp.RateBps = rate
+
+	if passDur <= 0 && perPass <= 0 && filesCount <= 0 && !measured {
+		fp.Insufficient = true
+		fp.Basis = "Not enough data yet: no complete pass of this drive has been measured."
+		return fp
+	}
+
+	// Changes since the last complete pass: one pass's worth, growing with
+	// the time since that pass when passes are not running.
+	spacing := passDur
+	if everyMin > 0 && float64(everyMin)*60 > spacing {
+		spacing = float64(everyMin) * 60
+	}
+	if spacing < ceMinPassSpacingSec {
+		spacing = ceMinPassSpacingSec
+	}
+	lastEnd := d.LastSyncAt
+	if hasSD && lastSD.FinishedAt.After(lastEnd) {
+		lastEnd = lastSD.FinishedAt
+	}
+	if hasVS && !vsP.LastPass.IsZero() {
+		lastEnd = vsP.LastPass // this computer's own clock
+	}
+	age := float64(ceAgeSeconds(lastEnd, now))
+	factor := 1.0
+	if age > spacing {
+		factor = age / spacing
+	}
+	changed := float64(perPass) * factor
+	if !includesOpen {
+		changed += float64(openFileBytes)
+	}
+	if copyable > 0 && changed > float64(copyable) {
+		changed = float64(copyable)
+	}
+	if changed < 0 || math.IsNaN(changed) {
+		changed = 0
+	}
+	fp.ChangedBytes = int64(changed)
+	fp.CopySec = drSeconds(fp.ChangedBytes, rate)
+	if fp.ChangedBytes > 0 && fp.CopySec == 0 {
+		fp.CopySec = 1
+	}
+
+	// A drive whose final copy comes from the change journal (rule 294)
+	// reads no tree: a shadow copy, the journal read and the check of the
+	// changed files (re-read on both sides, up to the hash budget).
+	if hasVS && vsFinalJournalLikely(vsP) {
+		verify := fp.ChangedBytes
+		if verify > vsFinalHashBudget {
+			verify = vsFinalHashBudget
+		}
+		fp.ScanSec = ceJournalOverheadSec + drSeconds(verify, rate)
+		if b, secs, ok := vsFinalChangeVolume(vsP); ok && b >= 0 && secs > 0 {
+			// The last journal final copy of this drive was measured.
+			if m := int64(math.Ceil(secs)) - drSeconds(b, rate); m > fp.ScanSec {
+				fp.ScanSec = m
+			}
+		}
+		fp.Measured = true
+		fp.TotalSec = fp.ScanSec + fp.CopySec
+		if fp.TotalSec > ceMaxDriveFinalSec {
+			fp.TotalSec = ceMaxDriveFinalSec
+			fp.Capped, fp.LowConf = true, true
+		}
+		if !measured && fp.ChangedBytes > 0 {
+			fp.LowConf = true
+		}
+		ageText := "since the last complete pass"
+		if age > 0 {
+			ageText = "since the last complete pass " + ceShortDur(int64(age)) + " ago"
+		}
+		speed := "measured copy speed"
+		if !measured {
+			speed = "assumed copy speed"
+		}
+		fp.Basis = fmt.Sprintf("Copies only what the change journal lists: about %s changed %s at the %s of %s/s, then checks those files (no walk of the drive; it compares every file instead only if the journal cannot be trusted).", vmFormatBytes(fp.ChangedBytes), ageText, speed, vmFormatBytes(int64(rate)))
+		return fp
+	}
+
+	// Scan term: the last pass less the time its own data took to copy; a
+	// file count stands in when no pass time is known.
+	if passDur > 0 {
+		scan := int64(math.Ceil(passDur)) - drSeconds(perPass, rate)
+		if scan < 0 {
+			scan = 0
+		}
+		fp.ScanSec = scan
+		fp.Measured = true
+	} else if filesCount > 0 {
+		fp.ScanSec = int64(math.Ceil(float64(filesCount) / ceFilesPerSecondScan))
+		if fp.ScanSec < 5 {
+			fp.ScanSec = 5
+		}
+	}
+	fp.TotalSec = fp.ScanSec + fp.CopySec
+	if fp.TotalSec > ceMaxDriveFinalSec {
+		fp.TotalSec = ceMaxDriveFinalSec
+		fp.Capped, fp.LowConf = true, true
+	}
+	if !measured && fp.ChangedBytes > 0 {
+		fp.LowConf = true
+	}
+
+	parts := []string{}
+	if passDur > 0 {
+		parts = append(parts, fmt.Sprintf("rechecks the drive as its last full pass did (%s)", ceShortDur(int64(math.Ceil(passDur)))))
+	} else if filesCount > 0 {
+		parts = append(parts, fmt.Sprintf("rechecks %d files", filesCount))
+	}
+	ageText := "since the last pass"
+	if age > 0 {
+		ageText = "since the last pass " + ceShortDur(int64(age)) + " ago"
+	}
+	speed := "measured copy speed"
+	if !measured {
+		speed = "assumed copy speed"
+	}
+	parts = append(parts, fmt.Sprintf("copies about %s changed %s at the %s of %s/s", vmFormatBytes(fp.ChangedBytes), ageText, speed, vmFormatBytes(int64(rate))))
+	fp.Basis = strings.ToUpper(parts[0][:1]) + parts[0][1:]
+	if len(parts) > 1 {
+		fp.Basis += ", then " + parts[1]
+	}
+	fp.Basis += "."
+	return fp
+}
+
+// ceShortDur is a compact duration for basis text.
+func ceShortDur(sec int64) string {
+	if sec < 0 {
+		sec = 0
+	}
+	switch {
+	case sec < 90:
+		return fmt.Sprintf("%d s", sec)
+	case sec < 5400:
+		return fmt.Sprintf("%d min", (sec+30)/60)
+	case sec < 2*86400:
+		return fmt.Sprintf("%.1f h", float64(sec)/3600)
+	default:
+		return fmt.Sprintf("%.1f days", float64(sec)/86400)
 	}
 }

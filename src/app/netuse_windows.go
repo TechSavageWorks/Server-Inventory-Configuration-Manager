@@ -37,14 +37,78 @@ func nuGetIfEntry(row *windows.MibIfRow2) error {
 	return nil
 }
 
-// nuReadCounters reads every connected network adapter's byte counters
-// and link speed from Windows (GetIfEntry2Ex, else GetIfEntry2). It only reads.
-func nuReadCounters() ([]nuCounter, error) {
+// nuRowOf copies the fields the meter needs out of Windows' row.
+func nuRowOf(row *windows.MibIfRow2) nuIfRow {
+	n := int(row.PhysicalAddressLength)
+	if n > len(row.PhysicalAddress) {
+		n = len(row.PhysicalAddress)
+	}
+	return nuIfRow{
+		Luid:              row.InterfaceLuid,
+		Alias:             windows.UTF16ToString(row.Alias[:]),
+		Phys:              append([]byte(nil), row.PhysicalAddress[:n]...),
+		Type:              row.Type,
+		TunnelType:        row.TunnelType,
+		OperStatus:        row.OperStatus,
+		MediaConnectState: row.MediaConnectState,
+		Flags:             row.InterfaceAndOperStatusFlags,
+		TxLink:            row.TransmitLinkSpeed,
+		RxLink:            row.ReceiveLinkSpeed,
+		InOctets:          row.InOctets,
+		InUcast:           row.InUcastOctets,
+		InMcast:           row.InMulticastOctets,
+		InBcast:           row.InBroadcastOctets,
+		OutOctets:         row.OutOctets,
+		OutUcast:          row.OutUcastOctets,
+		OutMcast:          row.OutMulticastOctets,
+		OutBcast:          row.OutBroadcastOctets,
+	}
+}
+
+var (
+	nuGetIfTable2  = nuIphlpapi.NewProc("GetIfTable2")
+	nuFreeMibTable = nuIphlpapi.NewProc("FreeMibTable")
+)
+
+// nuReadTable reads every interface row Windows has (GetIfTable2, Vista and
+// later), with 64-bit counters, instead of looking up only the adapters Go's
+// address list names: on PCRODBROCNEW-TA (VirtIO NIC, 2026-12-16) that list
+// showed This computer at 54.6 Kbit/s while D:'s copy ran at 657 Mbit/s.
+func nuReadTable() ([]nuIfRow, error) {
+	if err := nuGetIfTable2.Find(); err != nil {
+		return nil, err
+	}
+	var table *uint32 // MIB_IF_TABLE2 that Windows allocates
+	if r, _, _ := nuGetIfTable2.Call(uintptr(unsafe.Pointer(&table))); r != 0 {
+		return nil, syscall.Errno(r)
+	}
+	if table == nil {
+		return nil, nil
+	}
+	defer nuFreeMibTable.Call(uintptr(unsafe.Pointer(table)))
+	count := *table
+	// MIB_IF_TABLE2: a ULONG count, then the rows at 8-byte alignment.
+	first := unsafe.Offsetof(struct {
+		n   uint32
+		row windows.MibIfRow2
+	}{}.row)
+	size := unsafe.Sizeof(windows.MibIfRow2{})
+	rows := make([]nuIfRow, 0, count)
+	for i := uint32(0); i < count && i < 4096; i++ {
+		row := (*windows.MibIfRow2)(unsafe.Add(unsafe.Pointer(table), first+uintptr(i)*size))
+		rows = append(rows, nuRowOf(row))
+	}
+	return rows, nil
+}
+
+// nuReadListed is the older way, kept as the fallback: the adapters Go's
+// address list names, each read with GetIfEntry2Ex or GetIfEntry2.
+func nuReadListed() ([]nuIfRow, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
-	var out []nuCounter
+	var rows []nuIfRow
 	for _, ifc := range ifaces {
 		if ifc.Flags&net.FlagLoopback != 0 || ifc.Flags&net.FlagUp == 0 {
 			continue
@@ -53,20 +117,30 @@ func nuReadCounters() ([]nuCounter, error) {
 		if nuGetIfEntry(&row) != nil {
 			continue
 		}
-		// 24 is the loopback type and 131 a tunnel: neither is a link.
-		if row.OperStatus != windows.IfOperStatusUp || row.Type == 24 || row.Type == 131 {
-			continue
+		r := nuRowOf(&row)
+		if r.Alias == "" {
+			r.Alias = ifc.Name
 		}
-		link := row.ReceiveLinkSpeed
-		if row.TransmitLinkSpeed > link {
-			link = row.TransmitLinkSpeed
-		}
-		if link == 0 || link == ^uint64(0) {
-			continue
-		}
-		out = append(out, nuCounter{Name: ifc.Name, LinkBits: link, In: row.InOctets, Out: row.OutOctets})
+		rows = append(rows, r)
 	}
-	return out, nil
+	return rows, nil
+}
+
+// nuReadCounters reads every connected network adapter's byte counters and
+// link speed from Windows (rule 297). It only reads.
+func nuReadCounters() ([]nuCounter, error) {
+	rows, err := nuReadTable()
+	if counters := nuPickCounters(rows); err == nil && len(counters) > 0 {
+		return counters, nil
+	}
+	rows, err2 := nuReadListed()
+	if err2 != nil {
+		if err != nil {
+			return nil, err
+		}
+		return nil, err2
+	}
+	return nuPickCounters(rows), nil
 }
 
 func (a *application) sampleLocalNetUse(now time.Time) nuView {

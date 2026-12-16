@@ -78,6 +78,9 @@ type rdyCheck struct {
 	ObservedAt time.Time `json:"observedAt,omitempty"`
 	ExpiresAt  time.Time `json:"expiresAt,omitempty"`
 	Fix        string    `json:"fix,omitempty"`
+	// Action names the one fix button the page shows for the check
+	// (handleReplReadiness runs it): swapcheck, swapdrivers.
+	Action string `json:"action,omitempty"`
 	// Exception is the approved exception that closes this check.
 	Exception *rdyExcept `json:"exception,omitempty"`
 }
@@ -171,6 +174,15 @@ type rdyInput struct {
 	Exceptions        []rdyExcept
 	Approval          *rdyApproval
 	Now               time.Time
+	// SwapCheck is the last Windows swap check of the computer that holds
+	// a files-method stage (rule 292); SwapSupported says that computer
+	// makes one, SwapRemote that it is a paired target.
+	SwapCheck     *sfCheck
+	SwapSupported bool
+	SwapRemote    bool
+	// Roles is the source server's role reading and what this console
+	// added to the stop list for them (rule 298); nil adds no role checks.
+	Roles *lrInput
 }
 
 // rdyRevision fingerprints what a cutover approval rests on: the target,
@@ -455,6 +467,22 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	}
 	add(c)
 
+	// 4b. The Windows swap at the restart (required, files method only):
+	// checked before the old server is stopped or shut down (rule 292).
+	if sc, ok := rdySwapCheck(in, now); ok {
+		add(sc)
+	}
+
+	// 4c. Server roles (rule 298): what each detected role needs before
+	// the cutover; the failures that would damage it are required.
+	if r := in.Roles; r != nil && st.State != replStateCutDone {
+		ri := *r
+		ri.Spec, ri.Plan, ri.Now = spec, in.Plan, now
+		for _, rc := range lrReadiness(ri) {
+			add(rc)
+		}
+	}
+
 	// 5. Network mapping (advisory).
 	c = rdyCheck{ID: "network", Title: "Network mapping", Source: "This console's cutover settings", ObservedAt: rdyPlanUpdated(in.Plan)}
 	switch {
@@ -706,6 +734,9 @@ func rdyGate(res rdyResult, reviewed string) error {
 type rdyStore struct {
 	mu   sync.Mutex
 	path string
+	// seen and order are the revisions the page was shown (rule 292).
+	seen  map[string]map[string]string
+	order []string
 }
 
 type rdyFile struct {
@@ -873,4 +904,161 @@ func (s *rdyStore) Approve(res rdyResult, action string, now time.Time, forecast
 		f.Approvals = f.Approvals[len(f.Approvals)-200:]
 	}
 	return s.save(f)
+}
+
+// rdyRevisionParts fingerprints each group of what the revision rests on,
+// so a refused cutover can say what changed since the page was read (rule
+// 292). It is only compared with itself, never with rdyRevision.
+func rdyRevisionParts(in rdyInput) map[string]string {
+	spec := in.View.Spec
+	h := func(v ...any) string { return vrHash(v) }
+	parts := map[string]string{}
+	var also []string
+	for _, e := range spec.Also {
+		also = append(also, strings.ToLower(e.Receiver.Address+"|"+e.Receiver.Thumbprint))
+	}
+	sort.Strings(also)
+	next := ""
+	if spec.Receiver.Then != nil {
+		next = strings.ToLower(spec.Receiver.Then.Address + "|" + spec.Receiver.Then.Thumbprint)
+	}
+	parts["target"] = h(strings.ToLower(spec.Receiver.Address), strings.ToLower(spec.Receiver.Thumbprint), also, next, spec.AllowLive, spec.FilesOnly)
+	var disks []string
+	for _, d := range spec.Disks {
+		disks = append(disks, d.Source+"|"+d.Target+"|"+d.Serial+"|"+d.TargetDevice+"|"+rdyItoa(int(d.Size>>20)))
+	}
+	sort.Strings(disks)
+	parts["disks"] = h(disks)
+	var stops []string
+	for _, s := range replServiceNames(spec.StopServices) {
+		stops = append(stops, strings.ToLower(s))
+	}
+	sort.Strings(stops)
+	parts["services"] = h(stops, spec.NoStopFor, in.Verification.ServicePlan)
+	parts["options"] = h(spec.ShutdownAfterCutover, spec.FullReadAtCutover)
+	if v := in.Verification; v.AppEpoch != 0 || len(v.Apps) > 0 || v.RTO > 0 {
+		parts["apps"] = h(v.Apps, v.AppEpoch, v.RTO)
+	}
+	if p := in.Plan; p != nil {
+		var pairs []string
+		for _, pr := range p.Pairs {
+			pairs = append(pairs, strings.ToUpper(pr.Letter)+"|"+strings.ToLower(pr.Dest))
+		}
+		sort.Strings(pairs)
+		parts["drives"] = h(pairs, p.SystemMethod)
+		parts["network"] = h(p.Network)
+		parts["options"] = h(spec.ShutdownAfterCutover, spec.FullReadAtCutover, p.Shutdown, p.Restart)
+	}
+	if n := in.NetPlan; n != nil {
+		parts["network"] = h(parts["network"], n.Network, strings.ToLower(n.Address), strings.ToLower(n.Target))
+	}
+	if d := in.DNS; d != nil && d.Enabled {
+		parts["dns"] = h(strings.ToLower(strings.Join([]string{d.Server, d.Zone, d.HostName, d.OldAddress, d.NewAddress}, "|")))
+	}
+	return parts
+}
+
+// rdyPartNames are the plain names of rdyRevisionParts, in the order they
+// are listed.
+var rdyPartNames = []struct{ Key, Name string }{
+	{"target", "the target"}, {"disks", "the disks"}, {"drives", "the drives"},
+	{"services", "the services to stop"}, {"network", "the network plan"},
+	{"dns", "the DNS change"}, {"options", "the shutdown and restart choices"},
+	{"apps", "the application checks"},
+}
+
+// rdyChanged names what differs between two sets of parts; nil when the
+// earlier set is unknown.
+func rdyChanged(before, after map[string]string) []string {
+	if before == nil {
+		return nil
+	}
+	var out []string
+	for _, p := range rdyPartNames {
+		if before[p.Key] != after[p.Key] {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
+
+// rdyGateError is a refused cutover with the readiness read again just now
+// (rule 292), so the page shows the current checks instead of a bare
+// refusal.
+type rdyGateError struct {
+	Message string
+	Result  rdyResult
+	Changed []string
+}
+
+func (e *rdyGateError) Error() string { return e.Message }
+
+// rdyRereadWorth: a blocked decision that a fresh read may clear (evidence
+// that is stale or unknown, or a swap check that may have been fixed).
+func rdyRereadWorth(res rdyResult) bool {
+	for _, c := range res.Checks {
+		if !c.Required || c.ID == "authorization" {
+			continue
+		}
+		if c.Status == rdyStale || c.Status == rdyUnknown || c.ID == "swap" && c.Status == rdyFail {
+			return true
+		}
+	}
+	return false
+}
+
+// rdyRefusal words a refusal after the readiness was read again.
+func rdyRefusal(err error, res rdyResult, reviewed string, changed []string) *rdyGateError {
+	e := &rdyGateError{Result: res, Changed: changed}
+	switch {
+	case res.Decision != rdyBlocked && reviewed != "" && reviewed != res.Revision:
+		what := "the job's settings"
+		if len(changed) > 0 {
+			what = rdyJoin(changed)
+		}
+		e.Message = "the readiness was read again just now: " + what + " changed since you reviewed it. Check the readiness shown now, then choose Cut over again"
+	default:
+		e.Message = strings.TrimSuffix(err.Error(), ".") + " (read again just now)"
+	}
+	return e
+}
+
+func rdyJoin(list []string) string {
+	switch len(list) {
+	case 0:
+		return ""
+	case 1:
+		return list[0]
+	}
+	return strings.Join(list[:len(list)-1], ", ") + " and " + list[len(list)-1]
+}
+
+// remember keeps the parts of revisions the page was shown (in memory,
+// the newest 256), so a refusal can name what changed.
+func (s *rdyStore) remember(revision string, parts map[string]string) {
+	if s == nil || revision == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seen == nil {
+		s.seen = map[string]map[string]string{}
+	}
+	if _, ok := s.seen[revision]; !ok {
+		s.order = append(s.order, revision)
+	}
+	s.seen[revision] = parts
+	for len(s.order) > 256 {
+		delete(s.seen, s.order[0])
+		s.order = s.order[1:]
+	}
+}
+
+func (s *rdyStore) partsOf(revision string) map[string]string {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seen[revision]
 }

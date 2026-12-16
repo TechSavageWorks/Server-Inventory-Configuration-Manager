@@ -47,6 +47,37 @@ func vsGuardPair(p vsPair, system string) error {
 // Preflight before stopping services. Repeat against the last copy, while
 // the source is still online, even when retrying a previously finished job.
 func (o *lcWindowsOps) verifyFiles(final bool) error {
+	return o.verifyFilesWith(final, final, nil)
+}
+
+// verifyFilesWith checks the files method's permissions. deep walks the
+// trees (every item, or for a drive scope names only those paths and the
+// folders under them: the journal final copy's changed set, rule 294);
+// final also requires the final copy done.
+func (o *lcWindowsOps) verifyFilesWith(final, deep bool, scope func(letter string) ([]string, bool)) error {
+	return o.verifyFilesSel(final, deep, scope, nil)
+}
+
+// lcCheckSel picks the parts of the deep check to run (rule 296): perm says
+// which drives' ownership, access and auditing to check, shares whether to
+// check the shares; report records each check's state (running, passed,
+// failed) and evidence. nil runs everything without reports.
+type lcCheckSel struct {
+	perm   func(letter string) bool
+	shares bool
+	report func(id, letter, state, detail string)
+}
+
+func (s *lcCheckSel) permOf(letter string) bool { return s == nil || s.perm == nil || s.perm(letter) }
+func (s *lcCheckSel) sharesOn() bool            { return s == nil || s.shares }
+func (s *lcCheckSel) say(id, letter, state, detail string) {
+	if s != nil && s.report != nil {
+		s.report(id, letter, state, detail)
+	}
+}
+
+// verifyFilesSel is verifyFilesWith for the parts sel picks.
+func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string) ([]string, bool), sel *lcCheckSel) error {
 	if !vsFilesSystem(o.plan) {
 		return nil
 	}
@@ -86,7 +117,7 @@ func (o *lcWindowsOps) verifyFiles(final bool) error {
 			if err := vsGuardPair(p, system); err != nil {
 				return err
 			}
-			if !final {
+			if !deep {
 				h, _, err := vsOpenSecurity(`\\`+plan.Source+`\`+p.Letter+`$\`, false)
 				if err != nil {
 					return fmt.Errorf("cannot read %s: permissions including auditing: %w", p.Letter, err)
@@ -94,7 +125,7 @@ func (o *lcWindowsOps) verifyFiles(final bool) error {
 				windows.CloseHandle(h)
 			}
 		}
-		if !final {
+		if !deep {
 			shares, err := vsSourceShares(plan.Source)
 			if err != nil {
 				return err
@@ -102,29 +133,57 @@ func (o *lcWindowsOps) verifyFiles(final bool) error {
 			_, err = vsSharePaths(plan, shares, shares)
 			return err
 		}
-		total, err := vsVerifyShares(plan)
-		if err != nil {
-			return err
+		total := 0
+		if sel.sharesOn() {
+			sel.say("shares", "", "running", "")
+			t, err := vsVerifyShares(plan)
+			if err != nil {
+				sel.say("shares", "", "failed", err.Error())
+				return err
+			}
+			total = t
 		}
 		for _, p := range plan.Pairs {
-			if p.Dest == "" {
+			if p.Dest == "" || !sel.permOf(p.Letter) {
 				continue
 			}
 			n := 0
+			L := strings.ToUpper(p.Letter)
+			sel.say("permissions", L, "running", "")
 			source := `\\` + plan.Source + `\` + p.Letter + `$\`
+			if scope != nil {
+				if rels, ok := scope(p.Letter); ok {
+					o.a.vmwareLog("Checking ownership, access and auditing of the %d changed paths on %s:.", len(rels), p.Letter)
+					for _, rel := range rels {
+						if err := vsCheckTree(ctx, p, source, rel, &n); err != nil {
+							sel.say("permissions", L, "failed", err.Error())
+							return err
+						}
+					}
+					o.a.vmwareLog("Verified permissions on %d changed items on %s:.", n, p.Letter)
+					sel.say("permissions", L, "passed", fmt.Sprintf("%d items checked, those the final copy changed (%d paths)", n, len(rels)))
+					continue
+				}
+			}
 			o.a.vmwareLog("Checking ownership, access and auditing on %s:.", p.Letter)
 			if err := vsCheckTree(ctx, p, source, "", &n); err != nil {
+				sel.say("permissions", L, "failed", err.Error())
 				return err
 			}
 			o.a.vmwareLog("Verified permissions on %d items on %s:.", n, p.Letter)
+			sel.say("permissions", L, "passed", fmt.Sprintf("%d items checked, the whole drive", n))
 		}
-		if live := o.a.vsPlanCopy(); !vsSameTargets(plan, live) || vsReadyForPrepare(live) != "" {
+		if live := o.a.vsPlanCopy(); !vsSameTargets(plan, live) || (final && vsReadyForPrepare(live) != "") {
 			return errors.New("drive mappings changed during verification")
 		}
-		if _, err := vsVerifyShares(plan); err != nil {
-			return err
+		if sel.sharesOn() {
+			if _, err := vsVerifyShares(plan); err != nil {
+				sel.say("shares", "", "failed", err.Error())
+				return err
+			}
+			sel.say("shares", "", "passed", fmt.Sprintf("%d shares and their permissions match", total))
+			o.a.vmwareLog("Verified %d persistent shares and their permissions before switching.", total)
 		}
-		o.a.vmwareLog("Verified %d persistent shares and their permissions before switching.", total)
 		return nil
 	})
 }

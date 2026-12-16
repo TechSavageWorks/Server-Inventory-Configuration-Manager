@@ -62,6 +62,9 @@ type replTargetInfo struct {
 	BootHereRecord  *bhRecord          `json:"bootHereRecord,omitempty"`
 	PermanentRecord *bhPermanentRecord `json:"permanentRecord,omitempty"`
 	FailoverCount   int                `json:"failoverCount,omitempty"`
+	// SwapCheck is the target's last Windows swap check (rule 292), with
+	// capability "swap-precheck".
+	SwapCheck *sfCheck `json:"swapCheck,omitempty"`
 }
 
 type replTargetLive struct {

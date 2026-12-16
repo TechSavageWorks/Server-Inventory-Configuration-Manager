@@ -277,7 +277,7 @@ func (p replWindowsPlatform) StopServices(names []string, log func(string)) erro
 }
 
 func (replWindowsPlatform) stopTrackedService(name string, record func() error, log func(string)) (bool, error) {
-	if why := replServiceBlock(name); why != "" {
+	if why := replCutoverBlock(name); why != "" {
 		return false, errors.New(why)
 	}
 	manager, err := mgr.Connect()
@@ -870,6 +870,11 @@ func (replWindowsPlatform) LeaveMovedServer(log func(string)) error {
 	current := ""
 	if list := bhParseBcdOsloaderEntries(cur); len(list) == 1 {
 		current = list[0].ID
+		if !list[0].IsVHD {
+			// A files swap (rule 215) has no other Windows entry: undo the
+			// swap itself in Windows Recovery (rule 292).
+			return swapRequestUndo("replication agent", log)
+		}
 	}
 	own, err := lmPickOwnEntry(bhParseBcdOsloaderEntries(all), current)
 	if err != nil {

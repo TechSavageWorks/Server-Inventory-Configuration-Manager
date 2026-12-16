@@ -279,6 +279,10 @@ func replServeSnap(w http.ResponseWriter, request *http.Request, action string) 
 		rtFactsHandler(w, request)
 		return true
 	}
+	if action == "readsweep" && vsSweepHandler != nil {
+		vsSweepHandler(w, request)
+		return true
+	}
 	if action == "filejournal" && vsJournalHandler != nil {
 		vsJournalHandler(w, request)
 		return true

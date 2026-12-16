@@ -260,7 +260,7 @@ func (a *replAgent) verifyDestination(j *replJob, p vrStartProvider, run vrStart
 		}
 	}
 	for _, name := range run.Plan.Skipped {
-		run.Outcomes = append(run.Outcomes, vrServiceOutcome{Name: name, Status: rdyNA, Detail: "Already stopped on the source. No start requested.", At: a.now().UTC()})
+		run.Outcomes = append(run.Outcomes, vrServiceOutcome{Name: name, Status: rdyNA, Detail: "Someone had stopped it on the source before the cutover. Its startup type was put back first, so Windows starts it here when it starts automatically; the after-cutover checks show whether it runs.", At: a.now().UTC()})
 	}
 	run.State = rdyPass
 	if failed {

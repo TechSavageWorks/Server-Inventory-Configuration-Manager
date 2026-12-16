@@ -43,6 +43,11 @@ type vsState struct {
 	linksAt    time.Time
 	linksWhy   string
 	lastErr    string
+	// finalMode is the live cutover's verification choice for its final
+	// copy (rule 294, vsVerifyMode); walkNext makes a drive's next ordinary
+	// pass compare every file (the "before" sweep).
+	finalMode string
+	walkNext  map[string]bool
 }
 
 var (
@@ -890,7 +895,26 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output
-	mark, incremental := a.vsTryJournal(ctx, source, p, final, links)
+	var mark vsCursor
+	incremental, journalFinal := false, false
+	a.volsync.mu.Lock()
+	finalMode := a.volsync.finalMode
+	forceWalk := a.volsync.walkNext[strings.ToUpper(p.Letter)]
+	delete(a.volsync.walkNext, strings.ToUpper(p.Letter))
+	a.volsync.mu.Unlock()
+	switch {
+	case final:
+		// The live cutover's final copy reads the change journal from the
+		// last complete pass's checkpoint (rule 294); anything uncertain
+		// compares every file, as before.
+		fin := a.vsFinalJournal(ctx, source, p, links, finalMode)
+		mark, incremental, journalFinal = fin.Mark, fin.Applied, fin.Applied
+	case forceWalk:
+		mark = a.vsJournalMark(ctx, source, p, links)
+		a.vsSetPair(p.Letter, func(q *vsPair) { q.Note = "Comparing every file before the cutover." })
+	default:
+		mark, incremental = a.vsTryJournal(ctx, source, p, final, links)
+	}
 	var err error
 	if !incremental {
 		err = command.Run()
@@ -952,6 +976,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	// old server's agent takes as LocalSystem (rules 208, 236).
 	inUse := vsInUsePaths(judged, source)
 	prevSnap := p.SnapFiles
+	if journalFinal {
+		// The journal final copy already copied them again, from the
+		// shadow copy when still held open.
+		prevSnap = nil
+	}
 	if p.System {
 		prevSnap = vsFilterSystemSnapPaths(prevSnap)
 		inUse = vsFilterSystemSnapPaths(inUse)
@@ -1173,12 +1202,36 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.WatchStatus = vsWatchAfterPass(q.WatchStatus, passEnded, final)
 			if ctx.Err() == nil && q.Dest == p.Dest && (vsPassOK(code) || (snapTried && vsSnapCovered(inUse, snap) && vsOnlyResolvedOrVanished(judged, source, snap))) {
 				q.Journal = mark
+				if mark.ID != "" {
+					q.FinalFrom = mark
+				}
 			} else {
 				q.Journal = vsCursor{}
 			}
 		}
 		if final {
 			q.FinalAt, q.FinalOK = passEnded, q.State == "done"
+			if q.FinalRun != nil && !q.FinalRun.StartedAt.Before(passStarted) {
+				r := *q.FinalRun
+				r.FinishedAt, r.Seconds = passEnded, totalDur
+				r.Phase = "done"
+				if q.State != "done" {
+					r.Phase = "failed"
+				}
+				if !journalFinal {
+					// A full walk covers every change made before it
+					// began (rule 296): the position read then.
+					r.Through = nil
+					if mark.ID != "" && q.State == "done" {
+						m := mark
+						r.Through = &m
+					}
+					cb := firstAttemptCopiedBytes + summary.Bytes[1] + snap.Bytes
+					r.BytesDone, r.FilesCopied = cb, firstAttemptCopiedFiles+summary.Files[1]+int64(len(snap.Copied))
+					r.FilesChecked, r.FilesTotal = summary.Files[0], summary.Files[0]
+				}
+				q.FinalRun = &r
+			}
 		}
 		usedBytes = q.UsedBytes
 		shadowStorageBytes = q.ShadowStorageBytes
@@ -1725,6 +1778,34 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		if plan := a.vsLoadLocked(); plan != nil {
 			plan.Every = input.Every
 			a.vsSaveLocked()
+		}
+		a.volsync.mu.Unlock()
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "password":
+		// The drive copies' password after a restart, typed for a live
+		// cutover's final copy (rule 293): it must sign in to the old
+		// server before it is kept, so the final copy cannot fail on it
+		// after the old server's services stopped.
+		a.volsync.mu.Lock()
+		plan := a.vsLoadLocked()
+		host, user := "", ""
+		if plan != nil {
+			host, user = plan.Source, strings.TrimSpace(plan.User)
+		}
+		a.volsync.mu.Unlock()
+		if user == "" || input.Password == "" {
+			fail(http.StatusBadRequest, &userMsg{Say: "Type the password of the account the drive copies use."})
+			return
+		}
+		closer, err := replConnectIPCShared(host, user, input.Password)
+		if err != nil {
+			fail(http.StatusBadRequest, &userMsg{Say: "The password of " + user + " did not sign in to " + host + ".", Do: "Check it and type it again.", Details: err.Error()})
+			return
+		}
+		closer()
+		a.volsync.mu.Lock()
+		if live := a.vsLoadLocked(); live != nil && strings.EqualFold(strings.TrimSpace(live.User), user) && ffSameServer(live.Source, host) {
+			a.vsKeepPasswordLocked(input.Password)
 		}
 		a.volsync.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})

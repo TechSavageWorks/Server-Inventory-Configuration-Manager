@@ -23,6 +23,9 @@ type vsJournalRequest struct {
 	Notify bool
 	Drive  string
 	Since  vsCursor
+	// Final asks for every change since Since for a live cutover's final
+	// copy (rule 294, vsReadFinalChanges); older agents ignore it.
+	Final bool `json:",omitempty"`
 }
 
 func init() {
@@ -30,6 +33,10 @@ func init() {
 		var req vsJournalRequest
 		if r.Method != "POST" || json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req) != nil || !replSnapDrive.MatchString(req.Drive) {
 			vmReceiverError(w, 400, "invalid drive")
+			return
+		}
+		if req.Final {
+			vsServeFinalChanges(w, r, req)
 			return
 		}
 		reply, err := vsReadChanges(r.Context(), req)

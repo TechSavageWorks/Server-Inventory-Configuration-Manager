@@ -166,6 +166,7 @@ func (a *application) initializeUpdater() error {
 	a.update.readyDir = filepath.Join(updateRoot, "Ready")
 	a.update.rollbackDir = filepath.Join(a.update.appDataRoot, "Rollback")
 	a.update.healthDir = filepath.Join(a.update.appDataRoot, "Health")
+	a.lcAttach()
 	for _, dir := range []string{a.update.appDataRoot, a.update.settingsDir, a.update.logsDir, a.update.cacheDir, a.update.downloadsDir, a.update.readyDir, a.update.rollbackDir, a.update.healthDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("could not create application data directory %q: %w", dir, err)

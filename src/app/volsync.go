@@ -113,6 +113,12 @@ type vsPair struct {
 	TotalDurationSeconds float64        `json:"totalDurationSeconds,omitempty"`
 	PassCount            int            `json:"passCount,omitempty"`
 	ErrorCount           int            `json:"errorCount,omitempty"`
+	// FinalFrom is the journal checkpoint sampled before the last complete
+	// pass began; the live cutover's final copy reads changes from it
+	// (rule 294). Quick copies never move it; a failed pass leaves it.
+	FinalFrom vsCursor `json:"finalFrom,omitempty"`
+	// FinalRun is what the last final copy did, or is doing.
+	FinalRun *vsFinalRun `json:"finalRun,omitempty"`
 }
 
 // vsFailedFile is one file robocopy could not copy, with its reason and size when known.
@@ -1159,6 +1165,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.StageID, q.StagePending = "", false
 	q.Receipt = nil
 	q.Journal = vsCursor{}
+	q.FinalFrom, q.FinalRun = vsCursor{}, nil
 	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0
 	q.State, q.Step, q.FinalOK, q.RootACL, q.Error, q.Note = "", "", false, false, "", ""

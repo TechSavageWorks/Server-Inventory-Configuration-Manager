@@ -36,6 +36,8 @@ type targetLiveCutRequest struct {
 	// Retain the old flag so a legacy console can be refused. A service
 	// rehearsal never reaches the live cutover runner.
 	Rehearse bool `json:"rehearseFailFinal,omitempty"`
+	// FinalVerify is the final drive copy's verification (rule 294).
+	FinalVerify string `json:"finalVerify,omitempty"`
 }
 
 // targetSyncFileIfNewer copies src to dst when dst does not exist or src has a
