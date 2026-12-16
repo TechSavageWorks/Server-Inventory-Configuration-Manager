@@ -19,20 +19,32 @@ func BenchmarkRetainedRecovery(b *testing.B) {
 	for _, offer := range []int{0, 8, 32} {
 		b.Run(fmt.Sprintf("%d-per-second", offer), func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
-				benchmarkRecovery(b, offer)
+				benchmarkRecovery(b, offer, 64, 64<<10)
 			}
 		})
 	}
 }
 
-func benchmarkRecovery(b *testing.B, offer int) {
+// BenchmarkSustainedOffers schedules 768 more records in batches of four.
+// Run with -benchtime=1x. The 8/s schedule alone lasts 96 seconds. Include
+// the four-byte offset when comparing the offered load to the payload rate.
+func BenchmarkSustainedOffers(b *testing.B) {
+	for _, tc := range []struct{ offer, kib int }{{8, 64}, {16, 64}, {32, 64}, {32, 128}, {32, 192}} {
+		b.Run(fmt.Sprintf("%d-KiB-%d-per-second", tc.kib, tc.offer), func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				benchmarkRecovery(b, tc.offer, 768, int64(tc.kib)<<10)
+			}
+		})
+	}
+}
+
+func benchmarkRecovery(b *testing.B, offer, additional int, rate int64) {
 	const (
 		width   = 8
 		depth   = 64
 		initial = width + depth
 		payload = 4096 + 4
 		frame   = payload + frameHeader
-		rate    = 64 << 10
 	)
 	check := func(err error) {
 		b.Helper()
@@ -42,9 +54,9 @@ func benchmarkRecovery(b *testing.B, offer int) {
 	}
 	total := initial
 	if offer != 0 {
-		total += depth
+		total += additional
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	dir := b.TempDir()
 	image := make([]byte, 128<<10)
@@ -148,7 +160,8 @@ func benchmarkRecovery(b *testing.B, offer int) {
 	// by including preparation of the next group. Sending alone would
 	// miss unconfirmed records and waiting outside the capture ring.
 	var oldest time.Duration
-	confirmed := 0
+	confirmed, offered := 0, initial
+	peakOutside, peakAll := 0, initial
 	observe := func() {
 		state, err := q.Backlog()
 		check(err)
@@ -158,7 +171,21 @@ func benchmarkRecovery(b *testing.B, offer int) {
 			through < confirmed || captured > total || state.Head != tips[captured] {
 			b.Fatal("inconsistent backlog", state)
 		}
+		// The finite schedule keeps advancing even when the producer
+		// cannot admit another batch. These are sampled high-water marks.
 		now := time.Now()
+		for offered < total && !now.Before(due(offered)) {
+			offered++
+		}
+		if captured > offered {
+			b.Fatal("captured ahead of schedule", captured, offered)
+		}
+		if n := offered - captured; n > peakOutside {
+			peakOutside = n
+		}
+		if n := offered - through; n > peakAll {
+			peakAll = n
+		}
 		for confirmed < through {
 			if d := now.Sub(due(confirmed)); d > oldest {
 				oldest = d
@@ -186,7 +213,7 @@ func benchmarkRecovery(b *testing.B, offer int) {
 		check(err)
 		observe()
 		if stats.ConfirmedRecords != uint64(confirmed-before) || stats.AttemptedBytes != stats.ConfirmedBytes ||
-			stats.Waiting < time.Duration(stats.AttemptedBytes)*time.Second/rate {
+			stats.Waiting < time.Duration(stats.AttemptedBytes)*time.Second/time.Duration(rate) {
 			b.Fatal("inconsistent receipt or pacing", stats)
 		}
 		attempted += stats.AttemptedBytes
@@ -212,6 +239,11 @@ func benchmarkRecovery(b *testing.B, offer int) {
 	check(failure)
 	if attempted != uint64((total+width)*payload) || received != uint64(total*payload) {
 		b.Fatal("wrong attempt or receipt count", attempted, received)
+	}
+	b.ReportMetric(float64(peakOutside), "peak-outside")
+	b.ReportMetric(float64(peakAll), "peak-all")
+	if offer != 0 {
+		b.ReportMetric((elapsed - due(total-1).Sub(start)).Seconds(), "tail-s")
 	}
 	b.ReportMetric(elapsed.Seconds(), "recovery-s")
 	b.ReportMetric(oldest.Seconds(), "oldest-s")
