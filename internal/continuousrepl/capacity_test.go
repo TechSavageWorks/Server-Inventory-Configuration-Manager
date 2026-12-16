@@ -77,6 +77,72 @@ func TestRecoveryPlanJournals(t *testing.T) {
 	}
 }
 
+type signalHeadRead struct {
+	journalFile
+	observed chan struct{}
+}
+
+func (f *signalHeadRead) ReadAt(p []byte, off int64) (int, error) {
+	n, err := f.journalFile.ReadAt(p, off)
+	if f.observed != nil {
+		close(f.observed)
+		f.observed = nil
+	}
+	return n, err
+}
+
+// Pause and Resume leave the head, counts and paused flag unchanged.
+// A plan spanning both operations must still reject the older observation.
+func TestRecoveryPlanGenerationChange(t *testing.T) {
+	dir, id, q, _ := groupPair(t, 8192, 8192)
+	r := retainedLog(t, dir, id, 8192)
+	first := retainChange(t, r, id.Boundary(), retainedPayload(1))
+	releaseCount(t, r, q, 1)
+	tip := retainChange(t, r, first, retainedPayload(2))
+	w := RecoveryWorkload{Interval: time.Second, Goal: time.Second, Rate: 1000}
+	before, err := r.PlanRecovery(q, w)
+	requireOK(t, err)
+
+	// Hold the writer sample until both generation changes have completed.
+	// The first fence read takes place under the source lock.
+	observed := make(chan struct{})
+	q.fence.file = &signalHeadRead{q.fence.file, observed}
+	changed := make(chan error, 1)
+	r.log.mu.Lock()
+	// Bound the lock hold even if the planner starts nesting its locks.
+	timeout := time.AfterFunc(15*time.Second, r.log.mu.Unlock)
+	go func() {
+		defer func() {
+			if timeout.Stop() {
+				r.log.mu.Unlock()
+			}
+		}()
+		select {
+		case <-observed:
+		case <-time.After(15 * time.Second):
+			changed <- errors.New("source observation did not start")
+			return
+		}
+		e := q.SetPaused(id, 1, true)
+		if e == nil {
+			e = q.SetPaused(id, 2, false)
+		}
+		changed <- e
+	}()
+	mixed, err := r.PlanRecovery(q, w)
+	requireOK(t, <-changed)
+	requireError(t, err, ErrBacklogBusy)
+	if mixed != (RecoveryPlan{}) {
+		t.Fatal("returned an estimate across Pause generations")
+	}
+	checkRetention(t, r, first, tip, 5, 8192)
+	after, err := r.PlanRecovery(q, w)
+	requireOK(t, err)
+	if after != before || after.ResumeRecords != 2 || after.ResumeBytes != 10 || after.RetentionShortfall != 0 {
+		t.Fatal(before, after)
+	}
+}
+
 func TestRecoveryPlanMeasuredDemand(t *testing.T) {
 	const payload = 4100
 	const frame = payload + frameHeader

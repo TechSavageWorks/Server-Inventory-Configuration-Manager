@@ -159,6 +159,61 @@ func TestRetentionReleaseFailure(t *testing.T) {
 	}
 }
 
+// A short read of the second payload must never release the first record.
+// After capture the two journals overlap until the entire prefix is proven.
+func TestRetentionShortRead(t *testing.T) {
+	const capacity = 8192
+	const frame = frameHeader + 5
+	for _, phase := range []string{"stage", "release"} {
+		t.Run(phase, func(t *testing.T) {
+			dir, id, q, d := groupPair(t, capacity, capacity)
+			r := retainedLog(t, dir, id, capacity)
+			start := id.Boundary()
+			tip := start
+			for i := 1; i <= 2; i++ {
+				next := retainChange(t, r, tip, retainedPayload(i))
+				if phase == "release" {
+					// Model a process exit after capture and before release.
+					produce(t, q, tip, retainedPayload(i))
+				}
+				tip = next
+			}
+			reader := &restoreReads{
+				journalFile: r.log.file, next: headerSize,
+				fault: headerSize + 2*frame - 1, short: true,
+			}
+			r.log.file = reader
+			n, err := r.Replay(context.Background(), q)
+			requireError(t, err, ErrReconcile)
+			if reader.next != headerSize+2*frame || n != 0 {
+				t.Fatalf("expected short final payload, stopped at %d and released %d", reader.next, n)
+			}
+			_, err = r.Backlog()
+			requireError(t, err, ErrReconcile)
+			requireOK(t, r.Close())
+			requireOK(t, q.Close())
+			r = reopenLog(t, dir, tip, nil)
+			q = resumeBuffered(t, dir, id)
+			checkRetention(t, r, start, tip, 10, capacity)
+			if phase == "release" {
+				checkGroupBacklog(t, q, tip, 2, 0, 0)
+			} else {
+				checkGroupBacklog(t, q, start, 0, 0, 0)
+			}
+			releaseCount(t, r, q, 2)
+			releaseCount(t, r, q, 0)
+			checkRetention(t, r, tip, tip, 0, capacity)
+			n, err = q.DrainGroups(context.Background(), groupPost(d))
+			requireOK(t, err)
+			p, err := d.Progress()
+			requireOK(t, err)
+			if n != 2 || p.AppliedCursor != tip.Cursor || p.StoredBytes != 2*frame {
+				t.Fatal(n, p)
+			}
+		})
+	}
+}
+
 type holdCaptureSync struct {
 	journalFile
 	entered, resume chan struct{}
