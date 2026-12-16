@@ -13,6 +13,14 @@
 - Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
 - The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
 
+## Independent recovery checks for #909 (development only)
+
+[ca840938](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ca8409382f690064254a95338ec724c4ae550058) checks a frozen group against an independent current writer record before and after inspection. All three reopened histories agreed with their own records. The older copy and a fork with the same final balances both failed the independent check. The separate test file models an authority. A production authority must survive rollback of all the candidate files.
+
+[62db7d47](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/62db7d47914e8650c7305009ecf2957424269b4f) stages a bounded batch of independently retained changes outside journal locks. Delivery could recover a lost reply while a read remained blocked. One and four CPU race runs each passed 17 tests and 43 subtests. The ordinary run passed the same selection. Linux and Windows amd64 vet, application dependency checks, layout and baseline verification passed.
+
+See [the contract, proposed workload limits and next checks](docs/CONTINUOUS_REPLICATION_HANDOFF.md#independent-writer-verification-and-cooperative-intake), [issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7771701919) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911). Next test the limits and longer SQLite histories. Keep the engine inactive, existing methods and Pause unchanged, and checkpoint 61 paused before stage 17. Preserve local evidence. No driver or guest testing in Cloud. No merge, promotion or release. Windows ships first.
+
 ## Integration readiness for #909 (development only)
 
 **Keep continuous replication inactive.** [9786b531](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9786b531bbf60ace99c2cf9d7523dcc6aeb3d3e4) adds two [SQLite recovery tests](tests/continuousrepl) for conflicting histories, interrupted writes, missing receipts and continued transactions. [0d502260](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0d5022606b4cdcfbf29a3c9f9272ddeaf2dc2e7d) reduces reads on long target histories while verifying every committed frame. A warm Linux trial with 32,896 small records took 13.40 ms to reopen with 43 reads. Reopen cost still grows with the retained history.

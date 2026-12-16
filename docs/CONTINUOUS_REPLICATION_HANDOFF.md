@@ -1,5 +1,43 @@
 # Continuous replication development handoff
 
+## Independent writer verification and cooperative intake
+
+**Keep the engine inactive.** These checks use synthetic files and one cooperative writer. No service, existing replication method, Pause command, storage format or release input changed. The application dependency list on both Linux and Windows amd64 excludes the engine except in tests.
+
+### Current writer record
+
+[ca840938](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ca8409382f690064254a95338ec724c4ae550058) adds [WriterPin and InspectCurrent](../internal/continuousrepl/writer_pin.go). Before recovery the writer must stop and construct the ordered group from its own trace and file contents. Publish its 32-byte SHA-256 digest independently of the files being recovered. The digest covers membership and order, each stream identity and seed, absolute cursor, chain digest, Pause generation and image digest.
+
+Read the latest pin from an authenticated authority that cannot move backwards. Keep the writer stopped, supply the same source and target handles and use a read-only application check. Both reads must match, one before the existing group checks and one after they finish. Treat `ErrWriterPin` as a failed inspection. Never fall back to a pin recovered from a candidate. The fixture uses a separate temporary file to model the authority. It supplies no independent storage service or authentication. Restoring the authority and the group together can still hide rollback.
+
+The [rollback test](../internal/continuousrepl/writer_pin_test.go) reopened three complete histories with zero backlog. Each passed the original inspection against its own record. Only the current one passed the independent check. The older one and a fork with identical balances, cursors and Pause generations stopped before application validation. A missing, truncated, extended, changed or unreadable pin at either check also prevented success.
+
+### Retained input
+
+[62db7d47](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/62db7d47914e8650c7305009ecf2957424269b4f) adds [CaptureRetained](../internal/continuousrepl/retained.go) for immutable, durably retained synthetic changes. Supply the independently calculated positions before and after the batch. The source checks capacity and sequence before reading, copies at most one batch outside the journal lock and verifies the entire chain. It checks admission again under the lock and uses the same fenced publication as `CaptureBatch`. The original synchronous paths still arm their fence before the writer runs.
+
+- Keep every offered change in the writer log through confirmed capture, including through restart. A read must honor cancellation and have no side effects. A missing log requires reconciliation. Do not use this path for live capture. Backlog counts exclude staged and unadmitted changes.
+- On `ErrInputFull` the reader has not run. On `ErrIntakeBusy` it may already have run. In either case keep the same range, back off and retry. Cancellation before publication leaves the original head intact. Once publication starts, wait for its result. A disk failure still requires the existing recovery checks.
+- Pause continues to stop delivery while permitting intake. Cancel the delivery context and start a fresh exchange after Resume. In the [concurrency test](../internal/continuousrepl/retained_test.go) a stalled second read allowed an earlier group to apply, lose its reply across Pause and return the identical receipt on retry. Both cancellation and completion during a second Pause survived reopen. An interrupted data write blocked reopen.
+
+### Proposed Cloud workload limits
+
+These are engineering targets for a repeatable synthetic trial, pending measurements. They do not change [guest targets](CONTINUOUS_REPLICATION_VOLUME_LAB.md#application-recovery-and-backlog-targets) or define production recovery objectives. Use 4,096 data bytes plus a four-byte offset per change, eight delivery slots, 64 capture slots and a 64 KiB/s payload limit. Hold one reply for two seconds across Pause, reopen and Resume. For continuing input offer 64 more records in groups of four on a fixed schedule. Keep unadmitted changes in the separate writer log.
+
+| Offered records/s after Resume | Longest scheduled offer to capture | Outstanding after the initial 72 confirmations | Longest offer to confirmed receipt | Resume to all receipts |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | No further offers | 0 | 8 s | 6 s |
+| 8 | 1 s | ≤ 48 | 8 s | 12 s |
+| 32 | 3 s | ≤ 64 | 8 s | 12 s |
+
+Allow 250 ms each for source Pause and cooperative cancellation with a stalled reader. Measure the oldest record through durable confirmation, including the initial hold. Never exceed 72 admitted outstanding records or 295,200 payload bytes. Require no gaps, duplicate storage, premature release or image mismatch. With the writer stopped, pacing alone needs 4.50 seconds from Resume. With 64 further records it needs 8.51 seconds. The 32/s workload exceeds sustained delivery capacity and must eventually throttle. The test stops after a finite number of offers.
+
+### Validation and next steps
+
+At 62db7d47, Go 1.20.14 on Linux amd64 passed 17 focused tests and 43 subtests normally and on each of one and four CPUs under the race detector. Use `-count=1 -cpu=1 -shuffle=9160` or `-race -count=1 -cpu=1,4 -shuffle=9161` with `-run '^(TestRetained|TestCaptureBatch|TestPacedGroupConcurrentIntake|TestPacedRollingOutages|TestWriterPin)' ./internal/continuousrepl`. No skips. Formatting, Linux and Windows amd64 vet of the engine, application and SQLite test packages, layout and baseline checks passed. The starting revision c1955d86 passed all 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49586612540) and its [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49586612503).
+
+Follow [issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7771701919) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for head-specific results. Next measure these limits, run the full portable checks and extend the SQLite workload through repeated failures. [Checkpoint 61](#volume-capture-lab) remains partial after stage 16. Preserve the rejected run, separate inspection timeout and shutdown evidence. Stage 17 requires explicit owner resumption on the two original disposable guests. No guest qualification, driver or tagged volume tests in Cloud. No merge, promotion or release. Windows ships first.
+
 ## Portable application recovery and integration readiness
 
 **Keep the engine inactive.** Ordinary Go tests use temporary files. The SQLite cases replay changes to stopped file contents with fixed-size, zero-padded seeds. The application checks run against disposable copies. No capture provider, live filesystem metadata, production service or Windows volume is exercised.
