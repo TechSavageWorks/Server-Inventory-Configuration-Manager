@@ -912,7 +912,20 @@ function New-SwapImage([string]$Wim, [string]$Exe, [string]$SwapFolder, [string]
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
         Copy-Item -LiteralPath $Exe -Destination (Join-Path $dir 'Swap.exe') -Force
         $ini = "[LaunchApps]`r`n%SYSTEMDRIVE%\SIMM\Swap.exe, " + $ModeFlag + " " + $Marker + "`r`n"
-        [IO.File]::WriteAllText((Join-Path $mount 'Windows\System32\winpeshl.ini'), $ini, (New-Object Text.UTF8Encoding($false)))
+        $iniPath = Join-Path $mount 'Windows\System32\winpeshl.ini'
+        if (Test-Path -LiteralPath $iniPath) {
+            # Windows Recovery ships its own winpeshl.ini, owned by
+            # TrustedInstaller and read-only to Administrators, so writing
+            # it was refused (PCRODBROCNEW, 2026-12-16). Only this copy of
+            # the image is changed: take ownership, grant Administrators
+            # full control, clear read-only, then replace it.
+            $take = Invoke-Native "$env:SystemRoot\System32\takeown.exe" @('/f', $iniPath, '/a')
+            if ($take.Code -ne 0) { throw ('The recovery image''s start file could not be taken over: ' + $take.Text) }
+            $grant = Invoke-Native "$env:SystemRoot\System32\icacls.exe" @($iniPath, '/grant', '*S-1-5-32-544:F')
+            if ($grant.Code -ne 0) { throw ('The recovery image''s start file could not be opened for writing: ' + $grant.Text) }
+            Set-ItemProperty -LiteralPath $iniPath -Name IsReadOnly -Value $false
+        }
+        [IO.File]::WriteAllText($iniPath, $ini, (New-Object Text.UTF8Encoding($false)))
         Dismount-WindowsImage -Path $mount -Save -ErrorAction Stop | Out-Null
         $saved = $true
     } finally {
