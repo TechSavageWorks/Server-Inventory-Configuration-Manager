@@ -138,23 +138,25 @@ type rvEvent struct {
 // Stored beside the existing media record. No manifest, paths, transaction
 // IDs or clear pairing information enter the journal.
 type rvReturn struct {
-	Takeover        *rvTakeover     `json:"takeover,omitempty"`
-	FrozenAt        time.Time       `json:"frozenAt,omitempty"`
-	Boundary        rvBoundary      `json:"boundary"`
-	Step            string          `json:"step"`
-	Writer          string          `json:"writer"`
-	Token           string          `json:"token"`
-	Version         int             `json:"version"`
-	Initial         *rvReviewResult `json:"initial,omitempty"`
-	Retried         bool            `json:"retried,omitempty"`
-	ServicePlan     string          `json:"servicePlan,omitempty"`
-	Final           *rvReviewResult `json:"final,omitempty"`
-	ReverseRevision string          `json:"reverseRevision,omitempty"`
-	Reverse         *rvBoundary     `json:"reverse,omitempty"`
-	Protected       *rvBoundary     `json:"protected,omitempty"`
-	ClientAt        time.Time       `json:"clientAt,omitempty"`
-	Hold            string          `json:"hold,omitempty"`
-	Events          []rvEvent       `json:"events"`
+	Takeover          *rvTakeover     `json:"takeover,omitempty"`
+	FrozenAt          time.Time       `json:"frozenAt,omitempty"`
+	Boundary          rvBoundary      `json:"boundary"`
+	Step              string          `json:"step"`
+	Writer            string          `json:"writer"`
+	Token             string          `json:"token"`
+	Version           int             `json:"version"`
+	Initial           *rvReviewResult `json:"initial,omitempty"`
+	ReviewOnInterrupt bool            `json:"reviewOnInterrupt,omitempty"`
+	Recovered         *rvReviewResult `json:"recovered,omitempty"`
+	Retried           bool            `json:"retried,omitempty"`
+	ServicePlan       string          `json:"servicePlan,omitempty"`
+	Final             *rvReviewResult `json:"final,omitempty"`
+	ReverseRevision   string          `json:"reverseRevision,omitempty"`
+	Reverse           *rvBoundary     `json:"reverse,omitempty"`
+	Protected         *rvBoundary     `json:"protected,omitempty"`
+	ClientAt          time.Time       `json:"clientAt,omitempty"`
+	Hold              string          `json:"hold,omitempty"`
+	Events            []rvEvent       `json:"events"`
 }
 
 func (f *rvReturn) advance(step, writer, ref string, now time.Time) {
@@ -191,6 +193,7 @@ func (r rvRecord) rvGuidedSpec(forward replJobSpec, link replReceiverLink, offer
 		return replJobSpec{}, errAccessPeer
 	}
 	spec.ReturnID = r.ID
+	spec.ReviewOnInterrupt = r.Access != nil && r.Access.Choice.Applications
 	for i, d := range r.Disks {
 		if !recoveryDigest(d.Device) {
 			return replJobSpec{}, errors.New("a destination disk has no stable hardware identity. Keep both copies")
@@ -230,7 +233,7 @@ func rvCheckSource(spec replJobSpec, listed []replDiskInfo) error {
 // Match the exact reverse job, even after a lost save reply. The receiver
 // certificate is minted solely for the recorded failback media.
 func rvMatchesJob(r rvRecord, spec replJobSpec) bool {
-	if r.Return == nil || spec.ID == "" || spec.ReturnID != r.ID || spec.Receiver.Address != r.Receiver || !rmValidPin(r.Thumbprint) ||
+	if r.Return == nil || spec.ReviewOnInterrupt != r.Return.ReviewOnInterrupt || spec.ID == "" || spec.ReturnID != r.ID || spec.Receiver.Address != r.Receiver || !rmValidPin(r.Thumbprint) ||
 		vmNormalizeThumbprint(spec.Receiver.Thumbprint) != r.Thumbprint || spec.Receiver.Then != nil || !spec.ShutdownAfterCutover ||
 		!spec.FullReadAtCutover || !spec.RescanFirst || spec.AllowLive || spec.FilesOnly || spec.CutoverAt != nil || len(spec.Also) > 0 ||
 		nativeHash([]any{spec.StopServices, spec.NoStopFor}) != r.Return.ServicePlan ||
