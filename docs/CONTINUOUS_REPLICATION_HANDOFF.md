@@ -22,7 +22,7 @@ The 64-byte test record holds a commitment and its checksum. It covers either th
 [94031a24](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/94031a24671ffc7d5d0a3265be02673dd662729d) adds a separately bounded [RetentionLog](../internal/continuousrepl/retention_log.go) for one cooperative synthetic writer. The two source rings and target retain their existing format. The writer log has its own checkpoint page and circular frames. Keep the trusted writer position in a separate failure domain. Do not derive it from a queue that may have been restored.
 
 - Keep one offer immutable until `Append` confirms it and the writer durably records the new position. On `ErrRetentionFull`, wait with the same offer. If the writer cannot wait, preserve an independent loss indication, call `MarkLost` and reconcile with a new epoch. A failed loss write cannot make the old file trustworthy.
-- For `OpenRetentionLog` provide the independently confirmed position and either nil or exactly one outstanding offer with an uncertain response. An interrupted intent requires its exact payload. Retry the identical append after open. A missing intent leaves the offer with the writer. A committed duplicate consumes no space. Never try an earlier position until one happens to open.
+- For `OpenRetentionLog` provide the independently confirmed position and either nil or exactly one outstanding offer with an uncertain response. An interrupted intent requires its exact payload. Retry the identical append after open. A missing intent leaves the offer with the writer. A committed duplicate consumes no space. Reject the history if it requires falling back to an older position.
 - `Replay` transfers one bounded batch to `CaptureRetained` and releases only a matching durable prefix. The count refers to the log release. A receipt still requires separate delivery and confirmation. `ErrInputFull` means drain the source and retry. Back off on `ErrIntakeBusy`. Delivery or Pause can proceed independently of staging. Use one capture owner and keep the same delivery protocol within an epoch.
 - An exit after capture but before release leaves overlap. The first replay verifies the head, fence and exact digest, then releases only the overlap. Do not count those bytes twice. A broken fence, torn release checkpoint, missing log or unprovable history requires reconciliation.
 
@@ -60,15 +60,66 @@ The fastest case continued to accept bursts after first catching up. Its last co
 
 For the next 12 trials measure two separate 64-record drains, then use the larger of their two estimates. The resulting limits ranged from 147,128 to 154,921 bytes/s. Seven trials finished by the goal. The largest miss was 92 ms. Another 12 trials added a 5% experimental margin, rounded up to 154,867–159,279 bytes/s. Eight finished by the goal. The largest miss fell to 12 ms even though every run had first emptied within 16.120 seconds. All 24 trials confirmed all records and reopened the exact image. A sampled margin cannot bound the next scheduling delay. Set explicit workload targets and validate sustained demand, short final bursts and interruptions before choosing any operational rate.
 
-For the next 12 trials measure two separate 64-record drains, then use the larger of their two estimates. The resulting limits ranged from 147,128 to 154,921 bytes/s. Seven trials finished by the goal. The largest miss was 92 ms. Another 12 trials added a 5% experimental margin, rounded up to 154,867–159,279 bytes/s. Eight finished by the goal. The largest miss fell to 12 ms even though every run had first emptied within 16.120 seconds. All 24 trials confirmed all records and reopened the exact image. A sampled margin cannot bound the next scheduling delay. Set explicit workload targets and validate sustained demand, short final bursts and interruptions before choosing any operational rate.
-
 At cf19f300 the Linux amd64 engine passed 148 tests and 430 subtests normally and on each of one and four CPUs with the race detector. No skips. Race-instrumented statement coverage was 91.7%. Use Go 1.20.14 with `go test -count=1 -cpu=1 -shuffle=161917 ./internal/continuousrepl` and `go test -race -count=1 -cpu=1,4 -shuffle=161918 ./internal/continuousrepl`. Linux and Windows amd64 vet of the untagged engine and repository layout checks passed.
 
 All 25 [CI jobs on 87031e94](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49880730717) and its [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49880730701) passed. [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49880730717/job/153715432471) passed 137 untagged engine tests and 417 subtests without skips. The four application shards passed 1,787 tests including 18 Pause cases. Ten other tests skipped. GitHub tested the temporary PR checkout f45afca against base aded3cef.
 
+### Interrupted SQLite recovery
+
+[628e2dcf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/628e2dcfb3983a95ee5b7902d888272aca9c4e12) combines the [writer and recovery test](../tests/continuousrepl/endurance_test.go), [loopback replies](../tests/continuousrepl/interrupted_http_test.go) and [SQLite fixture](../tests/continuousrepl/ledgers.py). Only stopped, synthetic files enter the test. The writer commits two transfers across the attached databases. The fixture saves independent digests and stops the next writer mid-transaction with `os._exit(42)`. The test requires changes to both databases and two hot rollback journals. Before committing two more transfers, the next writer must recover and verify the previous balances and events.
+
+1. Build changes from the stopped files. Retain each of the four streams, reopen one with an uncertain final append and repeat that append. Check planned records, payload and frame storage before replay. Reopen the writer log to confirm that capture released exactly the intended prefix.
+2. Rotate the interrupted stream. Send a group over a private TLS loopback connection. The receiver applies it, returns a valid receipt and closes one byte short of the declared response length. The sender must reject the incomplete response. Cancel the second attempt after receiving the same proof. Pause every source and target during the third reply.
+3. Reopen all four pairs. Alternate between interrupting the first group and the last group. In the latter case the target alone passes its check. Both cases must fail group inspection before the application runs. Keep the primary and witness in separate test directories. A pending reservation permits neither primary. A completed reservation rejects the previous primary.
+4. Resume and require the identical cumulative receipt. Pause and reopen again. Verify history size, writer position and exact contents. Recover private copies in both database opening orders. Require integrity checks, the original committed file digests, all balances and events, one successful continuation and rejection of its duplicate.
+
+| Per completed run | Committed test | Extended Cloud test |
+| --- | ---: | ---: |
+| Writer exits | 16 | 124 |
+| Committed transfers | 32 | 248 |
+| Loopback requests | 48 | 372 |
+| Reopened source and target pairs | 128 | 992 |
+| Last Pause generation | 63 | 495 |
+| Confirmed records | 1,280 | 9,920 |
+| Confirmed payload bytes | 5,133,568 | 39,785,152 |
+| Attempted payload bytes including retries | 5,681,056 | 44,088,112 |
+
+At 628e2dcf, Go 1.20.14 on Linux amd64 passed all five fixture tests and 41 subtests with `go test -count=1 -cpu=1 -shuffle=161921 ./tests/continuousrepl`. With `-race -count=1 -cpu=1,4`, both SQLite 3.53.1 and 3.46.1 passed separately and in both writer-to-reader directions. Seeds 161922 through 161925 covered those four configurations. The private cross-version overlays selected the writer for initialization and advances and the reader for recovery. The extended overlays also raised the round count to 124. Both directions passed on one CPU. The commands ended during the four-CPU cases without reporting a result for them. Separate four-CPU runs passed with the original seeds 161926 and 161927. The incomplete logs are preserved separately.
+
+The application selection `-run '^(TestContinuousReplication.*|Test.*Pause.*)$' ./src/app` passed 18 tests and nine subtests per CPU setting with `-race -count=1 -cpu=1,4 -shuffle=161928`. A second build using 71 verified Git inputs, empty caches and module downloads disabled passed both isolated packages with `-race -count=1 -cpu=2 -shuffle=161929`. No skips in these Cloud checks. Linux and Windows amd64 vet, application dependency, baseline, renderer and layout checks passed. The application still has no dependency on the engine.
+
+### Additional Cloud checks
+
+Private tests used temporary ordinary files and Go overlays. These exercises do not simulate physical power loss.
+
+- Of 130 interrupted witness writes, 126 left a torn word that refused to open. The four unchanged or completed writes allowed only their recorded state. All 1,536 single-bit corruptions were rejected.
+- Across 14,053 partial retention writes, 2,496 torn checkpoints required reconciliation. The other cases reopened at the original, held or released position. Repeating the original offer with the independent position and replaying it never advanced the source twice.
+- With varying payload sizes, all 1,021 changes reached the exact last representable cursor. The test included 61 uncertain appends, 27 lost receipts, 27 cancellations and 26 pauses. The final image matched, the next append failed and planning another burst failed. The one- and four-CPU race runs agreed.
+- An independent calculation used rational service times and searched for the first empty interval. The planner matched 16,384 cases including 9,327 budget refusals and 2,639 cursor refusals. A further 16,384 calibration cases agreed, including 7,398 budget refusals.
+
+A separate control started two chains at the same seed. Different first writes were hidden by an identical second write. Both histories now had the same image and cursor, but different chain digests. Given a higher cursor, the witness accepted the caller's assertion of continuity as documented. The next check addresses that gap.
+
+### Verifying writer continuity
+
+[fe2774b4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/fe2774b4e009590621c75bad6b4f308c40d3803e) adds [WriterPinFromTrace](../internal/continuousrepl/trace.go). After the initial trusted bootstrap, use this operation to derive the pin to publish for each new frozen boundary. Hold the independent evidence until publication and commitment are confirmed.
+
+1. Reserve the last committed boundary with its own operation ID. Keep its original image, position and every subsequent change for each member in the original order. Obtain the next stopped image digests independently.
+2. Pass the prior group and ordered traces to the next group's `WriterPinFromTrace`. A receipt-only retry has no new changes and still needs the prior images. The verifier checks the prior image digests, extends each prior chain and applies each synthetic offset to a private image. Both the final chain and the final file digest must match the independent evidence.
+3. On success persist the returned pin before calling `Commit`. On failure leave the reservation pending. Resolve the same operation using the original evidence. Never substitute a candidate replica, omit a missing write or fall back to the unchecked pin. The first boundary and the writer trace still need independent trust. The witness alone cannot establish the writer's honesty.
+
+The [regression tests](../internal/continuousrepl/trace_test.go) cover an overwritten fork at the last possible cursor and 17 altered inputs. The SQLite test now verifies every transition after the first, including the retry that only advances the Pause generation. In a private process test the writer exited after syncing the primary and before committing its witness. Reopening rejected an altered byte hidden by a later write. The original trace allowed exactly one commitment. For 256 generated groups of two to eight streams, each race run rejected 1,274 altered writes, 1,274 wrong final digests and 3,044 swapped trace pairs.
+
+At fe2774b4 the Linux engine passed 151 tests and 447 subtests with `-count=1 -cpu=1 -shuffle=161935` and on each CPU setting with `-race -count=1 -cpu=1,4 -shuffle=161936`. Race-instrumented statement coverage was 91.7%.
+
+All five SQLite tests and 41 subtests passed with the verifier enabled. Use `go test -count=1 -cpu=1 -shuffle=161944 ./tests/continuousrepl` for the ordinary run. The race runs used seeds 161945 through 161948 for the two native versions and both cross-version directions on one and four CPUs. Each of four separate extended runs (seeds 161940 through 161943) passed and matched the table above. A fresh build from 73 verified Git inputs with empty caches and downloads disabled passed both packages under `-race -count=1 -cpu=2 -shuffle=161949`. No skips. Untagged Linux and Windows amd64 vet passed. Application dependencies were unchanged on both platforms.
+
+All 25 [CI jobs on fada3f7f](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49885738998) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49885738995) passed. [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49885738998/job/153733846659) passed 150 untagged engine tests and 430 subtests without skips. The four application shards passed 1,787 tests and 417 subtests, including 18 Pause tests. Ten other tests skipped. GitHub tested the temporary PR checkout 3b6739c against base aded3cef.
+
 ### Continuing the work
 
-Next combine retained input and independent verification with repeated SQLite writer exits, dropped connections, cancellation, Pause, restart and exact recovery. Keep [checkpoint 61](#volume-capture-lab) paused after stage 16 of the fourth Server 2016 to 2025 history. Preserve the rejected run, the separate inspection timeout and both shutdown records. The final receipt at stage 17 requires explicit local resumption by the owner on the two original disposable guests. No PC, VM, driver, tagged volume tests or raw storage in Cloud. Cloud evidence supplies no guest qualification. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+The next application question is how to preserve logical file lengths and identity across a WAL checkpoint and reuse. The current fixed-length overwrite model does not capture creation, truncation or deletion. Keep these tests synthetic. Before any integration, qualify an authenticated authority that cannot revert, a frozen capture provider and durable loss detection. Establish independent workload, outage, Pause latency and recovery objectives.
+
+Keep [checkpoint 61](#volume-capture-lab) paused after stage 16 of the fourth Server 2016 to 2025 history. Preserve the rejected run, the separate inspection timeout and both shutdown records. The final receipt at stage 17 requires explicit local resumption by the owner on the two original disposable guests. No PC, VM, driver, tagged volume tests or raw storage in Cloud. Cloud evidence supplies no guest qualification. Keep #911 in draft. No merge, promotion or release. Windows ships first.
 
 ## Independent writer verification and cooperative intake
 
