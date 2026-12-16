@@ -224,9 +224,21 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 			}
 			o.a.vsLog("Checking ownership, access and auditing on %s:.", p.Letter)
 			meter := o.permMeter(p, true, sel)
-			if err := vsCheckTreeSince(vsWithMeter(ctx, meter), p, source, "", &n, vsPassStart(p), &changed); err != nil {
+			warned := 0
+			vsSecurityWarn = func(text string) {
+				warned++
+				if warned <= 200 {
+					o.a.vsLog("Warning, %s: security on the copy still differs from the old server; check it after the cutover: %s", p.Letter+":", text)
+				}
+			}
+			err := vsCheckTreeSince(vsWithMeter(ctx, meter), p, source, "", &n, vsPassStart(p), &changed)
+			vsSecurityWarn = nil
+			if err != nil {
 				sel.say("permissions", L, "failed", err.Error())
 				return err
+			}
+			if warned > 0 {
+				o.a.vsLog("%s: %d items keep a security difference (listed above, first 200); the cutover goes on.", p.Letter+":", warned)
 			}
 			o.a.vsLog("Verified permissions on %d items on %s: (%s).", n, p.Letter, meter.Summary(time.Now()))
 			if changed > 0 {

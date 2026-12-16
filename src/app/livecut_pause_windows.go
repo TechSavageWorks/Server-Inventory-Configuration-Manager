@@ -106,6 +106,9 @@ func vsCheckTreeCollect(ctx context.Context, p vsPair, source, rel string, count
 		if p.System && vsIsSystemExcludedPath(child) {
 			continue
 		}
+		if vsFoldersOnly && !e.IsDir() {
+			continue // 3.6.5: folders only (files carry Robocopy's own copy of their security)
+		}
 		if err := vsCheckTreeCollect(ctx, p, source, child, count, found); err != nil {
 			return err
 		}
