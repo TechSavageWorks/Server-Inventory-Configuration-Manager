@@ -114,3 +114,53 @@ func TestMoveChecksRowsAndInstall(t *testing.T) {
 		}
 	}
 }
+
+// Rule 311: dynamic-disk and folder-mounted volumes get their letters and
+// folders back, a CD takes the old server's CD letter when it is free, and
+// the last good backup is a check row.
+func TestMoveFirstStartDynamicMountsCdAndBackup(t *testing.T) {
+	sw, err := os.ReadFile("Switch-ToCopy.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(sw)
+	for _, want := range []string{
+		"function Get-VolumeOf", "function Get-MountFolders", "function Get-FolderOnlyVolumes", "volumeId = ''; serial = 0; capacity = 0; dynamic = (-not $part); mounts = @()",
+		"$name = '\\??\\Volume' + $Matches[1]", "$script:SourceCdLetters = @($sourceCd", "$out['cdLetters'] = @($script:SourceCdLetters)", "$letter = $freeCd[0]",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("Switch-ToCopy.ps1 lacks %s", want)
+		}
+	}
+	// The old server's CD letters are read before Prepare writes the plan.
+	if i, j := strings.Index(s, "Set-CopyRemovableLetters $key $Letters"), strings.Index(s, "Add-StartupScript $root $files $attach"); i < 0 || j < i {
+		t.Error("the CD letters are not known when move-drives.json is written")
+	}
+	cm, err := os.ReadFile("Complete-Move.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := string(cm)
+	for _, want := range []string{
+		"function Find-PlannedVolume", "$vol = Find-PlannedVolume $w", "Set-CimInstance -InputObject $vol -Property @{ DriveLetter = ($letter + ':') }",
+		"function Repair-MountFolders", "$rows += @(Repair-MountFolders $Plan)", "Add-PartitionAccessPath", "'mountvol.exe'",
+		"function Restore-CdLetters", "Restore-CdLetters $Plan", "$Plan.cdLetters",
+		"function Get-LastBackups", "function Test-Backup", "{ Test-Backup $Plan }", "Get-WBSummary", "'Veeam Agent'", "Id = 190", "'Acronis*'", "AddHours(-24)",
+	} {
+		if !strings.Contains(c, want) {
+			t.Errorf("Complete-Move.ps1 lacks %s", want)
+		}
+	}
+	for _, never := range []string{"Start-WBBackup", "wbadmin", "Start-VBR", "Start-Job"} {
+		if strings.Contains(c, never) {
+			t.Errorf("Complete-Move.ps1 starts a backup with %s", never)
+		}
+	}
+	if strings.Count(c, "{") != strings.Count(c, "}") || strings.Count(s, "{") != strings.Count(s, "}") {
+		t.Error("braces do not balance")
+	}
+	rows := mfAfter(&mfHealth{Checks: []mfCheck{{ID: "backup", Name: "Last good backup", Result: "warn", Evidence: "No successful backup was found."}}})
+	if len(rows) != 1 || rows[0].ID != "move:backup" || rows[0].Result != "warn" || rows[0].Name != "Moved server: Last good backup" {
+		t.Fatalf("%+v", rows)
+	}
+}
