@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
+	"sync"
 )
 
 // ErrInputFull means the producer has not been called. Drain the queue and
@@ -11,13 +12,14 @@ import (
 var ErrInputFull = errors.New("replication input log full")
 
 // BufferedSource owns a second, independently bounded ring for a synchronous
-// synthetic producer. All operations serialize on the delivery queue mutex.
+// synthetic producer. All journal operations use the delivery queue mutex.
 // The capture ring's Applied field means handed to the durable source queue,
 // never applied at the target. Only the delivery queue exports Progress.
 type BufferedSource struct {
 	*sourceQueue
-	input *journal
-	fence *journal
+	input   *journal
+	fence   *journal
+	staging sync.Mutex // one active retained batch per source
 }
 
 // CreateBufferedSource reserves both rings in a private test directory.
@@ -48,7 +50,7 @@ func bufferedSource(dir string, id Stream, capacity, inputCapacity int64, create
 	if err != nil {
 		return nil, errors.Join(err, in.Close(), q.Close())
 	}
-	b := &BufferedSource{&sourceQueue{q}, in, &journal{file: f}}
+	b := &BufferedSource{sourceQueue: &sourceQueue{q}, input: in, fence: &journal{file: f}}
 	tail := in.state.Tail
 	if create {
 		err = b.fence.writeAndSync(0, tail[:], nil)
