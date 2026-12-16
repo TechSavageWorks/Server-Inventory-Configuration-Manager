@@ -321,7 +321,7 @@ func dcPhaseBlock(p *dcPlan, phase string) string {
 		}
 	}
 	if all {
-		return dcPhaseNames[phase] + " is done."
+		return dcPhaseNames[phase] + ": already done."
 	}
 	switch phase {
 	case dcPhaseCheck:

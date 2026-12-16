@@ -317,7 +317,7 @@ func runServerRoundTrip(t *testing.T, interrupted bool) {
 		if !found {
 			t.Fatal("missing final job")
 		}
-		next := "Confirm this source is off"
+		next := "Confirm the source server is off"
 		if approval != nil && !approval.Forward {
 			next = "Confirm the replacement is off"
 		}

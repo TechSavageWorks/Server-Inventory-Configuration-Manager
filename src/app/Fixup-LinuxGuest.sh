@@ -678,7 +678,7 @@ disk_names() {
 "; else missing="$missing $1 ($2);"; fi
 	done <"$fstab"
 	if [ -z "$map" ]; then
-		if [ -n "$missing" ]; then step "Disk names" warning "No UUID was found for:$missing they may not be found on Hyper-V."
+		if [ -n "$missing" ]; then step "Disk names" warning "No UUID was found for:$missing; Linux may not find them on Hyper-V."
 		else step "Disk names" done "/etc/fstab names its file systems by UUID, label or LVM name, which stay the same on Hyper-V."; fi
 		return
 	fi

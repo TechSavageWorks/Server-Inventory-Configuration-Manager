@@ -1035,7 +1035,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 						a.vmwareLog("Data drives: %s: Windows links could not be read from the shadow copy: %v", p.Letter+":", lerr)
 					} else if applied, aerr := vsApplySnapLinks(p.Dest, snapLinks, linksCachePath); aerr != nil {
 						linksErr = aerr.Error()
-						a.vmwareLog("Data drives: %s: Windows links could not be written on the stage: %v", p.Letter+":", aerr)
+						a.vmwareLog("Data drives: %s: Windows links could not be written to this computer's copy of the drive: %v", p.Letter+":", aerr)
 					} else {
 						linksOK = true
 						a.vmwareLog("Data drives: %s: copied %d Windows link(s) from the shadow copy.", p.Letter+":", applied)

@@ -810,7 +810,7 @@ views.mapping=()=>{
     stage?'Under Goes to, choose the option to swap Windows files at restart. Check the drive mappings.':
     edit?'Check each destination. Try leaving one out to see why it matters.':
     sql?'Check the migration method and database name. Confirm this is the intended SQL instance.':'Check the target, storage and startup settings. Confirm the destination before copying.',
-    stage?'A staged Windows drive is swapped at restart. Existing shadow storage stays on the source.':
+    stage?'The copied Windows files replace the Windows installation on '+target+' when '+target+' restarts. Shadow copies already on '+source+' stay there.':
     job.media?'A receiver writes directly to the dedicated destination disks. They must be large enough and safe to overwrite.':
     disk?'The job sends disks to a receiver. Making a copy and starting a VM are separate operations.':
     'Copying data does not redirect clients.',fresh?'New job':'Change');

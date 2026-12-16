@@ -8038,7 +8038,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
             </div>
             <section class="migrate-section vm-read-section vm-save-to" aria-labelledby="vmSaveToTitle">
               <h3 class="migrate-section-title" id="vmSaveToTitle">Save discovery reports in</h3>
-              <label class="vm-field vm-save-field"><span class="migrate-help" id="vmOutputHelp">The one folder for everything this application writes: each server's discovery read in a folder of its own (such as VMware_vc01, with its readiness and discovery reports), migration and verification reports, support bundles and This server's packages. It is also in Help &gt; Settings.</span><input id="vmOutputRoot" type="text" spellcheck="false" autocomplete="off" maxlength="260" aria-label="Folder for discovery reports" aria-describedby="vmOutputHelp" placeholder="C:\Reports"></label>
+              <label class="vm-field vm-save-field"><span class="migrate-help" id="vmOutputHelp">The one folder for everything this application writes: each server's discovery read in a folder of its own (such as VMware_vc01, with its readiness and discovery reports), migration and verification reports, support bundles and the packages read in Servers. It is also in Help &gt; Settings.</span><input id="vmOutputRoot" type="text" spellcheck="false" autocomplete="off" maxlength="260" aria-label="Folder for discovery reports" aria-describedby="vmOutputHelp" placeholder="C:\Reports"></label>
               <div class="migrate-inline-status" id="vmOutputStatus" role="status" aria-live="polite"></div>
               <div class="out-tidy" id="vmTidy"><span class="out-tidy-text"></span><button class="secondary-button" type="button" data-out-tidy>Move earlier output here&hellip;</button></div>
             </section>
@@ -8316,8 +8316,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
               <div class="fv-next hidden" id="fvNext" role="status"></div>
             </section>
             <section class="migrate-card" id="bhCard" aria-labelledby="bhTitle">
-              <h4 id="bhTitle">Make this computer the moved server</h4>
-              <p class="migrate-help">For a running Windows target that received a whole server's copy, on any platform. Restarting starts this computer from the copy with Windows' own boot from a virtual disk: the copy gets this computer's drivers, takes the old server's IP settings and becomes the default once it starts. This computer's own Windows stays in the boot menu as the way back. A server with several disks moves whole: the disk holding Windows is started from, and its other disks stay as copies here and are attached at every start with their own drive letters. The volume holding the copy needs room for the old server's used data, some for growth and a page file the size of this computer's memory; Windows is set not to grow the copy to its full disk size.</p>
+              <h4 id="bhTitle">Make the target server the moved server</h4>
+              <p class="migrate-help">For a running Windows target server, chosen in Manage target server above, that received a whole server's copy, on any platform. Restarting starts the target server from the copy with Windows' own boot from a virtual disk: the copy gets the target server's drivers, takes the old server's IP settings and becomes the default once it starts. The target server's own Windows stays in its boot menu as the way back. A server with several disks moves whole: the disk holding Windows is started from, and its other disks stay as copies on the target server and are attached at every start with their own drive letters. The volume holding the copy needs room for the old server's used data, some for growth and a page file the size of the target server's memory; Windows is set not to grow the copy to its full disk size.</p>
               <div class="rp-two"><label class="vm-field">Copy of the server<select id="bhCopy"></select></label><div class="vm-field"><span>&nbsp;</span><div class="migrate-row"><button class="secondary-button" id="bhCheck" type="button">Check</button><button class="primary-button" id="bhPrepare" type="button" aria-haspopup="dialog" disabled>Prepare&hellip;</button><button class="secondary-button" id="bhRestart" type="button" aria-haspopup="dialog" disabled>Restart into it&hellip;</button><button class="secondary-button" id="bhUndo" type="button" aria-haspopup="dialog" disabled>Remove the boot entry&hellip;</button><button class="primary-button hidden" id="bhPermOpen" type="button" aria-haspopup="dialog">Make it permanent&hellip;</button><button class="secondary-button hidden" id="bhPermUndo" type="button" aria-haspopup="dialog">Undo permanent move&hellip;</button><button class="primary-button hidden" id="bhPermCleanup" type="button" aria-haspopup="dialog">Remove old VHDX copies&hellip;</button><button class="secondary-button" id="bhVssOpen" type="button" aria-haspopup="dialog">Shadow copies&hellip;</button></div></div></div>
               <p class="vm-note fv-why" id="bhWhy" role="status" aria-live="polite"></p>
               <ul class="vm-findings" id="bhFacts"></ul>
@@ -8325,7 +8325,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
             </section>
           </div>
           <div class="hidden" id="vmViewCompare">
-            <p class="migrate-help">Collect an inventory of the server with Discovery, This server, before the move, and again once it runs on the new platform. Then compare the two packages. Changes you would expect from a move, such as VMware Tools going away, are counted separately from the ones to check.</p>
+            <p class="migrate-help">Collect an inventory of the server with Discovery, Servers, before the move, and again once it runs on the new platform. Then compare the two packages. Changes you would expect from a move, such as VMware Tools going away, are counted separately from the ones to check.</p>
             <div class="vm-two">
               <div class="migrate-card"><h4>Before the move</h4><div id="vmCompareBeforeText">Not chosen yet.</div><div class="migrate-row"><button class="secondary-button" id="vmCompareBefore" type="button">Choose package&hellip;</button></div></div>
               <div class="migrate-card"><h4>After the move</h4><div id="vmCompareAfterText">Not chosen yet.</div><div class="migrate-row"><button class="secondary-button" id="vmCompareAfter" type="button">Choose package&hellip;</button><button class="secondary-button hidden" id="vmCompareUseLast" type="button">Use the last collection</button></div></div>
@@ -9304,7 +9304,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
               <div class="vs-block hidden" id="vsBlock">
                 <div class="migrate-inline-status" id="rpDestReadStatus" role="status" aria-live="polite"></div>
                 <div class="rp-subhead vs-title">Where each drive's files go</div>
-                <p class="migrate-help">These drives are copied as files with Windows' own robocopy into volumes of this computer that only need room for the data they use, so this computer never holds the data twice. Pick a volume for each drive, or make one on an empty disk. A volume already filled by hand is used as it is: only changes are sent. The job keeps them in step on its own schedule, and its Cut over makes the last copy and gives each volume the old drive's letter.</p>
+                <p class="migrate-help">These drives are copied as files with Windows' own robocopy into volumes of the target server that only need room for the data they use, so the target never holds the data twice. Pick a volume for each drive, or make one on an empty disk. A volume already filled by hand is used as it is: only changes are sent. The job keeps them in step on its own schedule, and its Cut over makes the last copy and gives each volume the old drive's letter.</p>
                 <div class="rp-two"><label class="vm-field">Old server<input id="vsSource" type="text" autocomplete="off" spellcheck="false" placeholder="SERVER01"></label><div class="vm-field"><span>&nbsp;</span><div class="migrate-row"><button class="secondary-button" id="vsRead" type="button">Read its drives</button><button class="secondary-button" id="vsGrow" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="vsForget" type="button" aria-haspopup="dialog" disabled>Forget&hellip;</button></div></div></div>
                 <div id="vsSignIn"></div>
                 <div class="vm-table-wrap"><table class="vm-table" id="vsTable"><thead><tr><th>Drive</th><th>Used</th><th>Goes to</th><th>State</th><th>Last copy</th></tr></thead><tbody id="vsBody"></tbody></table></div>
@@ -9670,7 +9670,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     </section>
     <section class="tool-pane" id="tabRestore" aria-label="Restore and move roles">
       <div class="restore-wrap"><div class="card">
-        <div class="card-header"><div><div class="card-title">Restore &amp; move roles</div><div class="card-subtitle">Restore configuration exports from an inventory package onto this server, or move a server's roles live from an old server to a new one. Nothing changes until you review and confirm.</div></div></div>
+        <div class="card-header"><div><div class="card-title">Restore &amp; move roles</div><div class="card-subtitle">Restore configuration exports from an inventory package onto this server or another Windows server, or move a server's roles live from an old server to a new one. Nothing changes until you review and confirm.</div></div></div>
         <div class="card-body" id="restoreBody">
           <div id="restoreChooser">
             <div class="restore-from" role="radiogroup" aria-labelledby="restoreFromLabel"><span class="field-label" id="restoreFromLabel">Restore from</span><label><input type="radio" name="restoreFrom" id="restoreFromPackage" checked><span>A package folder</span></label><label><input type="radio" name="restoreFrom" id="restoreFromLive"><span>Another server, live (move it to a new server)</span></label></div>
@@ -9787,12 +9787,12 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     <div class="safety-banner safety-danger" data-safety-for="restoreDialog" role="note">
       <span data-icon="safetyDanger" aria-hidden="true"><svg class="ui-ico" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5.25 1.75h5.5l3.5 3.5v5.5l-3.5 3.5h-5.5l-3.5-3.5v-5.5z"/><path d="M8 5.25v4"/><path d="M8 11.25h.01"/></svg></span>
       <div class="safety-head-text">
-        <div class="safety-head-title">Server configuration restore &mdash; applies changes to this server</div>
+        <div class="safety-head-title">Server configuration restore &mdash; applies changes to the destination server</div>
         <p class="safety-head-desc">Saves each item's current state to a local rollback folder before changing it, runs in fixed order, and stops immediately on the first failure.</p>
       </div>
     </div>
     <div class="restore-alert danger hidden" id="restoreDialogMismatch"></div>
-    <div><strong>These items will be restored onto this server, in this order:</strong></div>
+    <div><strong>These items will be restored onto the destination server, in this order:</strong></div>
     <ul id="restoreDialogList"></ul>
     <div class="hidden" id="restoreDialogWarningsBlock"><strong>Read these warnings first:</strong><ul id="restoreDialogWarnings"></ul></div>
     <p>Before each item, the current configuration is saved to a rollback folder so you can undo it.</p>
@@ -9843,7 +9843,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     <div class="vss-vols" id="rpVssVolumes"></div>
     <div class="vss-sec hidden" id="rpVssOrphanBox">
       <div class="vm-counts-title">Old-volume Previous Versions schedules on target</div>
-      <p class="vm-note">These scheduled tasks point to old volume IDs that do not exist on this computer. Disabling stops failing task runs without deleting the old task record.</p>
+      <p class="vm-note">These scheduled tasks point to old volume IDs that do not exist on the target computer. Disabling stops failing task runs without deleting the old task record.</p>
       <div class="vss-check-list" id="rpVssOrphanList"></div>
     </div>
     <div class="vss-sec hidden" id="rpVssReminderBox">
@@ -9860,7 +9860,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   </div>
 </dialog>
 <dialog class="shortcuts-dialog act-dialog hidden" id="bhPermDialog" aria-labelledby="bhPermTitle">
-  <div class="shortcuts-head"><h2 id="bhPermTitle">Make this server permanent</h2><button class="secondary-button" id="bhPermClose" type="button">Close</button></div>
+  <div class="shortcuts-head"><h2 id="bhPermTitle">Make the move permanent</h2><button class="secondary-button" id="bhPermClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="safety-banner safety-danger" data-safety-for="bhPermDialog" role="note">
       <span data-icon="safetyDanger" aria-hidden="true"><svg class="ui-ico" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5.25 1.75h5.5l3.5 3.5v5.5l-3.5 3.5h-5.5l-3.5-3.5v-5.5z"/><path d="M8 5.25v4"/><path d="M8 11.25h.01"/></svg></span>
@@ -9869,7 +9869,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         <p class="safety-head-desc">Moves Windows onto the physical volume and formats every selected empty data disk as NTFS. The virtual disk fallback entry stays intact until the physical start succeeds.</p>
       </div>
     </div>
-    <p class="migrate-help">Moves the running server from its virtual disk copies onto this computer's own physical disks so the virtual disk files are no longer needed. Windows Recovery copies the running Windows drive onto its physical NTFS volume, keeping existing files in a "Before permanent" folder, and leaves the old virtual disk fallback entry intact until the physical start succeeds.</p>
+    <p class="migrate-help">Moves the running server from its virtual disk copies onto the target server's own physical disks so the virtual disk files are no longer needed. Windows Recovery copies the running Windows drive onto its physical NTFS volume, keeping existing files in a "Before permanent" folder, and leaves the old virtual disk fallback entry intact until the physical start succeeds.</p>
     <p class="vm-note" id="bhPermScanStatus" role="status" aria-live="polite"></p>
     <div class="bh-perm-cap hidden" id="bhPermCap"></div>
     <ul class="vm-findings" id="bhPermFacts"></ul>
@@ -9879,7 +9879,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       <div class="bh-perm-list" id="bhPermDataList"></div>
     </div>
     <label class="vm-field hidden" id="bhPermDisksConfirmField">Type the empty physical disk number(s) to format<input id="bhPermDisksConfirm" type="text" spellcheck="false" autocomplete="off" placeholder="1, 2"></label>
-    <label class="vm-field">Type this computer's name to confirm<input id="bhPermConfirm" type="text" spellcheck="false" autocomplete="off"></label>
+    <label class="vm-field">Type the target server's name to confirm<input id="bhPermConfirm" type="text" spellcheck="false" autocomplete="off"></label>
     <div class="fv-why" id="bhPermWhy" role="status" aria-live="polite"></div>
     <div class="migrate-inline-status" id="bhPermStatus" role="status" aria-live="polite"></div>
     <div class="about-actions"><button class="primary-button" id="bhPermStart" type="button" disabled>Prepare permanent move</button><button class="secondary-button" id="bhPermRecheck" type="button">Check again</button><button class="secondary-button" id="bhPermCancel" type="button">Cancel</button></div>
@@ -10599,7 +10599,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
           <p class="set-panel-desc">Choose where discovery reads, reports, support bundles, and local inventory packages are saved.</p>
         </div>
         <fieldset class="cfm-styles set-general" id="storageSettings"><legend class="sr-only">Storage and output</legend>
-          <div class="set-row set-folder"><label class="set-name" for="setOutputRoot">Save everything in</label><small class="set-hint" id="setOutputHint">Discovery reads, migration and verification reports, support bundles and This server's packages, each in a folder of its own inside it.</small><input id="setOutputRoot" type="text" spellcheck="false" autocomplete="off" maxlength="260" aria-describedby="setOutputHint" placeholder="C:\Reports"><div class="migrate-inline-status" id="setOutputStatus" role="status" aria-live="polite"></div><div class="out-tidy" id="setTidy"><span class="out-tidy-text"></span><button class="secondary-button" type="button" data-out-tidy>Move earlier output here&hellip;</button></div></div>
+          <div class="set-row set-folder"><label class="set-name" for="setOutputRoot">Save everything in</label><small class="set-hint" id="setOutputHint">Discovery reads, migration and verification reports, support bundles and the packages read in Servers, each in a folder of its own inside it.</small><input id="setOutputRoot" type="text" spellcheck="false" autocomplete="off" maxlength="260" aria-describedby="setOutputHint" placeholder="C:\Reports"><div class="migrate-inline-status" id="setOutputStatus" role="status" aria-live="polite"></div><div class="out-tidy" id="setTidy"><span class="out-tidy-text"></span><button class="secondary-button" type="button" data-out-tidy>Move earlier output here&hellip;</button></div></div>
         </fieldset>
       </section>
 
@@ -11004,7 +11004,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     plans:{tab:'migration',pane:'tabPlans',legacy:'plans',nav:'servers'},
     history:{tab:'migration',pane:'tabHistory',legacy:'history',nav:'servers'},
     diskcopy:{tab:'migration',pane:'tabVmware',view:'disks',legacy:'vmware',title:'Receive and send disks',subtitle:'Set up the receiver that every copy goes to, or send one machine\'s disks by hand without the replication agent.',runs:'Receive and receiver media on the computer getting the disks; Send inside the machine being moved.'},
-    failover:{tab:'migration',pane:'tabVmware',view:'failover',legacy:'vmware',title:'Start VMs from copies',subtitle:'Start a test VM on differencing disks, or the production VM after cutover, from copies this Hyper-V host received from Move VMs, Replicate servers or Send; or make this running server the moved server from the copy it received.',runs:'the Hyper-V host that receives the copies, or the running target server, as administrator.'},
+    failover:{tab:'migration',pane:'tabVmware',view:'failover',legacy:'vmware',title:'Start VMs from copies',subtitle:'Start a test VM on differencing disks, or the production VM after cutover, from copies this Hyper-V host received from Move VMs, Replicate servers or Send; or make a running target server the moved server from the copy it received.',runs:'the Hyper-V host that receives the copies, or the running target server, as administrator.'},
     shares:{tab:'migration',pane:'tabMigrate',legacy:'migrate'},
     sqlmove:{tab:'migration',pane:'tabSql',legacy:'sqlmove'},
     dcmove:{tab:'migration',pane:'tabDc',legacy:'dcmove'},
@@ -11023,7 +11023,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     {id:'plans',when:'many VMware or Hyper-V VMs go to this Hyper-V host or its cluster on a schedule: copies start when you choose, stay in sync on an interval and cut over together in your maintenance window.',tool:'plans',card:true,name:'Migration plans',from:['vmware','hyperv'],to:['hyperv'],agent:'agentless',live:'live',fromText:'Many VMs at once from VMware (vCenter or ESXi 6.5 to 8.0), a Hyper-V host, a Proxmox VE cluster, a KVM host, Nutanix AHV or Scale HyperCore',toText:'this Hyper-V host or its failover cluster, or (VMware VMs, from New migration) another Hyper-V host or cluster reached with PowerShell remoting',note:'Run on the Hyper-V host, or on an admin computer connected to it: seeds every VM from a start time, keeps them in sync on a schedule with a bandwidth limit, tests any VM on differencing disks, and cuts VMs over now or at a scheduled time in wave order.'},
     {id:'onevmhv',when:'you work from an admin computer and the VM goes to a Hyper-V host or failover cluster you reach with PowerShell remoting.',tool:'movevms',name:'Move VMs from one console',from:['vmware'],to:['hyperv'],agent:'agentless',live:'live',fromText:'VMware VMs on vCenter Server or ESXi 6.5 to 8.0',toText:'a remote Hyper-V host or failover cluster (Windows Server 2012 R2 to 2025, Hyper-V Server 2012 R2 to 2019)',note:'Run from your admin computer: it connects to vCenter and to the Hyper-V host over PowerShell remoting, writes the disks onto the node (a Cluster Shared Volume on a cluster) and creates the VM there, highly available if you ask. Nothing is installed on the host.'},
     {id:'replicate',when:'the source is a physical server, a VM on another hypervisor or a VM with encrypted disks, or the copy must stay minutes behind for days until a scheduled cutover.',tool:'replicate',card:true,name:'Replicate servers',flow:'server',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agent',live:'live',fromText:'Any running Windows Server or Linux server, physical or a VM on any hypervisor',note:'An agent on the source keeps the copy minutes behind until a cutover you schedule.'},
-    {id:'livetarget',when:'the destination is already running Windows Server. Replicate to its receiver, cut over the job, then restart the destination into the copy.',tool:'failover',name:'Make a running server the moved server',flow:'server',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agent',live:'live',fromText:'Any running Windows Server 2012 or later, physical or virtual',toText:'a running Windows Server 2012 or later on any platform, with room on an NTFS volume for the copy',note:'Replicate the old server with Replicate servers into a receiver on the new one. After cutover, run Start VMs from copies on the new server: Make this computer the moved server adds its drivers to the copy, sets a one-time boot into it and puts the old server\'s IP settings on its adapter. Its own Windows stays in the boot menu as the way back.'},
+    {id:'livetarget',when:'the destination is already running Windows Server. Replicate to its receiver, cut over the job, then restart the destination into the copy.',tool:'failover',name:'Make a running server the moved server',flow:'server',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agent',live:'live',fromText:'Any running Windows Server 2012 or later, physical or virtual',toText:'a running Windows Server 2012 or later on any platform, with room on an NTFS volume for the copy',note:'Replicate the old server with Replicate servers into a receiver on the new one. After cutover, run Start VMs from copies on the new server: Make the target server the moved server adds the target\'s drivers to the copy, sets a one-time boot into it and puts the old server\'s IP settings on its adapter. Its own Windows stays in the boot menu as the way back.'},
     {id:'sendbyhand',when:'you want a one-off copy of a running Windows computer without installing a service: run this application inside it and send.',tool:'diskcopy',card:true,name:'Send disks by hand',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'inguest',live:'live',fromText:'A running Windows computer, physical or virtual',note:'Run this application inside the source and send; send again for the changes. No service installed.'},
     {id:'convert',when:'the VM is shut down or exported and you have its disk files, or to copy this computer\'s own disks (P2V).',tool:'convert',card:true,name:'Convert disk images',flow:'image',from:['image','vmware','hyperv','server'],to:['hyperv','vsphere','scale','nutanix','proxmox'],agent:'agentless',live:'offline',fromText:'VMDK, VHD, VHDX, qcow2 or raw files from a VM that is shut down or exported, or this computer\'s own disks (P2V)',note:'Reads the files only. The source must not change while it is read.'},
     {id:'shares',when:'only the file shares, files and permissions move to a new file server, not the whole server. Run it on the new file server, or on any admin computer: the new server then copies straight from the old one through PowerShell remoting.',tool:'shares',card:true,name:'Move file shares',from:['shares'],to:['fileserver','fileremote'],agent:'agentless',live:'live',fromText:'Windows file server shares, files and permissions (Windows Server 2012 or later)',toText:'a new Windows file server (Windows Server 2012 or later): this computer or another server',note:'Copies while users keep working, again and again until cutover; the shares move at cutover. Nothing is installed on either server.'},
@@ -12428,7 +12428,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var vms=rdVmEntries(ids),ok=vms.filter(function(vm){return !rdVmWhyNot(vm);}),left=vms.length-ok.length;
     if(!ok.length){notice(vms.length===1?vms[0].name+' cannot be read: '+rdVmWhyNot(vms[0]).toLowerCase()+'.':'None of these VMs can be read: they must be Windows VMs that are on, with a DNS name or address.',true);return;}
     var names=ok.map(rdNameForVm);
-    cfmAsk({title:'Read '+(names.length===1?names[0]:names.length+' servers')+'?',text:'Each server is read through PowerShell remoting with the account chosen in Other servers. Reading changes nothing on them.'+(left?' '+left+' VM'+(left===1?' is':'s are')+' left out (off, not Windows or no address).':''),button:'Read',names:names},function(){
+    cfmAsk({title:'Read '+(names.length===1?names[0]:names.length+' servers')+'?',text:'Each server is read through PowerShell remoting with the account chosen in Servers. Reading changes nothing on them.'+(left?' '+left+' VM'+(left===1?' is':'s are')+' left out (off, not Windows or no address).':''),button:'Read',names:names},function(){
       showTool('others');rdSignIn();
       var go=function(){rdAdd(names.map(function(n){return {name:n,source:'vm'};}),function(){rdSel={};names.forEach(function(n){var row=rdFind(n);if(row){rdSel[rdKeyOf(row.name)]=true;}});rdQueue(names,'read');});};
       if(rdView){go();}else{rdLoad(function(){go();});}
@@ -12467,7 +12467,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       take();
     }else if(rdPickFrom==='read'){
       rdPickRows=rdRows().filter(function(r){return !r.local;}).map(function(r){return {name:r.name,label:r.computer||r.name,os:r.os||'',detail:r.readAt?'Read '+mpTime(r.readAt):'',off:'',source:'read'};});
-      why.textContent=rdPickRows.length?'Servers listed in Discovery\'s Other servers.':'No other server is listed in Discovery yet.';
+      why.textContent=rdPickRows.length?'Servers listed in Discovery\'s Servers.':'No other server is listed in Discovery yet.';
     }else if(rdPickFrom==='agents'){
       if(!rdPickMode.found){why.textContent='Asking this network for installed agents…';request('POST','/api/repl/findagents',{host:''},function(err,data){if(rdPickFrom!=='agents'||!rdPickMode){return;}rdPickMode.found=err?[]:vmArr(data&&data.agents);if(err){rdPickMode.findError=err;}if(typeof rpFound!=='undefined'&&!err){rpFound=rdPickMode.found;}rdPickDraw();});rdPickList();return;}
       var plat=rdPickMode.platform?rdPickMode.platform():'',lx=function(a){return a.os==='linux';};
@@ -14863,7 +14863,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     // VM from its Hyper-V host through PowerShell Direct.
     var record=function(src){S('Save BitLocker keys (only with BitLocker or a virtual TPM)','admin','Skip this unless BitLocker is on inside the VM, which a virtual TPM usually means. Nothing is installed in the VM: open Prepare and fix up, choose A computer over the network, type the VM\'s name and an administrator account, then Save keys and suspend. The keys come back to this computer. Without this, have the recovery keys from Active Directory or Intune ready for the first start. The IP settings need no step here: '+(src==='vmware'?'Move VMs records them from vCenter before each copy.':'the fix-up reads them on the new VM.')+(kvm?' For '+T+', install the VirtIO drivers (virtio-win) in Windows before the cutover.':''),gdBitLockerCheck,'guest',{manual:true,optional:!kvm,openLabel:'Open Prepare and fix up',preset:'source'});};
     var fixup=function(onHost){S('Fix up the new machine',onHost?'hvhost':'admin',(onHost?'Nothing to install in the new VM. Open Prepare and fix up, choose A VM on '+(src==='vmware'?'this Hyper-V host (or the connected Hyper-V host when you moved it from an admin computer)':'this Hyper-V host')+', type the new VM\'s name and an administrator account of Windows inside it, and Use this machine. PowerShell Direct reaches it with no network. ':'From your admin computer, open Prepare and fix up, choose A computer over the network and type the new machine\'s name or address and an administrator account; or, as a fallback, run this application inside it. ')+'Check what needs fixing, then put back the IP settings, remove VMware Tools and hidden old adapters, bring offline disks online, and activate Windows the way its licence needs (KMS and AD activate on the network, MAK uses a count, OEM does not move, AVMA on a Datacenter Hyper-V host).',gdFixupCheck,'guest',{manual:true,openLabel:'Open Prepare and fix up',preset:onHost?'newvm':'network'});};
-    var compare=function(){S('Compare before and after','any','Collect an inventory of the machine before and after the move (Discovery, This server) and compare the two. Most useful for servers with many roles.',null,'compare',{manual:true,optional:true});};
+    var compare=function(){S('Compare before and after','any','Collect an inventory of the machine before and after the move (Discovery, Servers) and compare the two. Most useful for servers with many roles.',null,'compare',{manual:true,optional:true});};
     if(src==='vmware'||src==='hyperv'){
       var from=src==='vmware'?'vCenter or ESXi':'the Hyper-V host that runs the VM',onHost=tgt==='hyperv',where=onHost?'hvhost':'admin';
       S('Read '+from,where,(onHost?'On the new Hyper-V host, run this application as administrator'+(src==='vmware'?' (or on your admin computer: Move VMs can connect to a remote Hyper-V host or failover cluster over PowerShell remoting and create the VM there)':'')+'. ':'On your admin computer or a jump box that reaches '+(src==='vmware'?'vCenter':'the Hyper-V host')+' and '+T+'. ')+'Open Discovery, Virtualization Platforms, and read '+(src==='vmware'?'vCenter or ESXi with an account that may snapshot, and its password: the password stays in memory only and the move needs it':'the source Hyper-V host (leave the host empty if it is this computer)')+'.',function(c){var r=gdReadCheck(c,src);if(onHost&&r.s==='ok'&&!c.hv&&!(src==='vmware'&&c.hvr)){return gdWarn(r.t+' But this computer is not a Hyper-V host: do this on the Hyper-V host so the move can run here'+(src==='vmware'?', or connect to the Hyper-V host or cluster from Move VMs (Another Hyper-V host or cluster).':'.'));}return r;},'environment',{openLabel:'Open Virtualization Platforms'});
@@ -14897,7 +14897,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         S(tgt==='physical'?'Boot the new server from the media':'Create the new VM and boot it from the media',tgt==='physical'?'console':'platform',(tgt==='physical'?'Boot the new server from the ISO.':'On '+T+', create a VM with the same CPUs, memory and firmware and blank disks at least as large as the server\'s, attach the ISO and start it.')+' The receiver takes every blank disk and shows its address, thumbprint and pairing code.',null,null,{manual:true});
       }
       S('Add the agent to your endpoint protection exclusions','source','Before the first round, add the replication agent\'s exclusions to the endpoint protection (EDR or antivirus) on the server being moved, as listed in EDR-EXCLUSIONS.md in the project\'s docs folder. The agent reads every disk through shadow copies and runs as a service, which some products stop without them.',null,null,{manual:true});
-      S('Install the agent on the server being moved','admin','In Replicate servers, Install the agent on the servers you are copying: Windows through its administrative share, Linux over SSH. Only the source gets the agent; the new machine runs the receiver.',gdAgentCheck,'replicate');
+      S('Install the agent on the server being moved','admin','In Replicate servers, Install the agent on the servers you are copying: Windows through PowerShell remoting, Linux over SSH. Only the source gets the agent; the new machine runs the receiver.',gdAgentCheck,'replicate');
       S('Create the replication job','admin','Choose New job on the server, type the receiver\'s address, thumbprint and pairing code and Check receiver. Replicate every disk, including the one it starts from, set the schedule, the RPO alert and the services to stop at cutover.',gdJobCheck,'replicate');
       S('Wait for the initial copy to complete','admin','The first round copies every disk in full. Replicate servers shows its progress in the job row, then "Initial copy complete" with the time, the cutover readiness of the job below it, and a notice when it finishes. Changes keep replicating after that.',gdSeededCheck,'replicate');
       S('Test failover',tgt==='hyperv'?'hvhost':'admin',tgt==='hyperv'?'On the Hyper-V host: Start VMs from copies. The finished disks are ticked, the VM is named NAME-TEST and sized from the source; choose Create the VM. It runs on differencing disks with no network, so the copies stay untouched. Follow the checklist that appears (Windows shows not activated while isolated: expected, do not activate it), then End test; replication catches up by itself.':'In the job\'s details, Test failover on the target platform: the receiver VM is cloned, the clone is isolated from the network and started, and deleted when the test ends.'+(tgt==='physical'?' (Not available for a physical server: test after cutover.)':''),null,tgt==='hyperv'?'failover':'replicate',{manual:true});
@@ -14929,15 +14929,15 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     } else if(src==='serverroles'){
       S('Install Windows on the new server','admin','Install Windows Server on the new server (the same version as the old one or later), give it its own name and address and join it to the domain. Nothing of this application is installed on either server; both need PowerShell remoting (WinRM), which Windows Server turns on by default.',null,null,{manual:true});
       S('Look at the old server and pick what to move','admin','In Restore, Restore from: Another server, live. Type the old server and Look at the old server: it lists its roles and features, IIS sites, website folders, certificates, local accounts, shares, DNS and DHCP, with nothing ticked. Pick what to move (Select all picks everything), choose the new server (this server or another) and Copy what I picked. Only the picks are copied and checked there. Nothing changes on the old server.',gdRolesReadCheck,'restore',{restoreFrom:'live'});
-      S('Choose what to restore and restore it','admin','Review the items, the Changes for this server (addresses, drives and account names already mapped to the new server) and type a password for any account that needs one, then Restore. The new server\'s current settings are saved first, so the restore can be undone.',gdRolesRestoreCheck,'restore',{restoreFrom:'live'});
+      S('Choose what to restore and restore it','admin','Review the items, the Changes for the new server (addresses, drives and account names already mapped to the new server) and type a password for any account that needs one, then Restore. The new server\'s current settings are saved first, so the restore can be undone.',gdRolesRestoreCheck,'restore',{restoreFrom:'live'});
       S('Test the new server','admin','Browse the sites on the new server by its own name or a hosts file entry, open the shares and check the services. Copy again as often as you like: only files changed since the last copy are sent.',null,null,{manual:true});
       S('Stop the sites on the old server','admin','Stop the sites on the old server (confirm when asked) so nothing changes there after the last copy, then copy once more. Start them again is the way back.',gdRolesStopCheck,'restore',{restoreFrom:'live'});
       S('Point DNS or the load balancer at the new server','admin','Change the DNS records, load balancer pools and firewall rules that name the old server or its address. Then Finish removes both copies of the package.',null,null,{manual:true});
     } else if(src==='serverpkg'){
-      S('Collect the old server with Prepare this package for a new server','source','Run this application as administrator on the old server. In Discovery, This server, tick Prepare this package for a new server, type a passphrase (you need it to restore) and start the collection. The package then also holds certificates with their keys, IIS passwords, accounts and website files.',null,'server',{manual:true});
+      S('Collect the old server with Prepare this package for a new server','source','Run this application as administrator on the old server. In Discovery, Servers, What to collect, tick Prepare this package for a new server, type a passphrase (you need it to restore) and start the collection. The package then also holds certificates with their keys, IIS passwords, accounts and website files.',null,'server',{manual:true});
       S('Install Windows on the new server','admin','Install Windows Server on the new server (the same version as the old one or later), give it its own name and address and copy this application and the package to it.',null,null,{manual:true});
       S('Check the package on the new server','newinside','On the new server, run this application as administrator, open Restore and choose the package folder. Unlock the migration bundle with its passphrase.',gdRolesRestoreCheck,'restore',{restoreFrom:'package'});
-      S('Choose what to restore and restore it','newinside','Review the items, the Changes for this server and type a password for any account that needs one, then Restore. This server\'s current settings are saved first, so the restore can be undone.',gdRolesRestoreCheck,'restore',{restoreFrom:'package'});
+      S('Choose what to restore and restore it','newinside','Review the items, the Changes for the new server and type a password for any account that needs one, then Restore. This server\'s current settings are saved first, so the restore can be undone.',gdRolesRestoreCheck,'restore',{restoreFrom:'package'});
       S('Point DNS or the load balancer at the new server','admin','Stop the old server\'s sites or shut it down, then change DNS records, load balancer pools and firewall rules that name it.',null,null,{manual:true});
     } else if(src==='shares'&&tgt==='fileremote'){
       S('Choose the old and new servers','adminfs','Run this application on any admin computer (no administrator rights needed here). In Move file shares choose New server: Another server, type both names and the old server\'s administrator account. The new server copies straight from the old one through PowerShell remoting, so the files never pass through this computer and nothing is installed on either server.',gdSharesRemoteCheck,'shares');
@@ -14972,7 +14972,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function renderGdHere(here){
     var c=gdCtx(),key=[c.computer,c.admin,c.hv,c.inv?(c.inv.server||'1'):'',c.r.running?(c.r.port||44380):''].join('|');
     if(here.getAttribute('data-key')===key){return;}here.setAttribute('data-key',key);here.textContent='';
-    [['server','This computer',c.computer,'Open Discovery, This server'],['admin','Administrator',c.admin?'Yes':'No',c.admin?'This application is running as administrator':'Most steps need administrator rights here. Click to restart as administrator (Windows asks you to allow it).'],['movevms','Hyper-V host',c.hv?'Yes':'No','Open Move VMs, which runs on the Hyper-V host'],['environment','Inventory open',c.inv?(c.inv.server||'Yes'):'None','Open Virtualization Platforms discovery'],['diskcopy','Receiving',c.r.running?'Yes, port '+(c.r.port||44380):'No','Open Receive and send disks']].forEach(function(p){var b=el('button','gd-fact');b.type='button';b.setAttribute('data-gd-fact',p[0]);b.title=p[3];b.appendChild(el('b','',p[1]+': '));b.appendChild(document.createTextNode(p[2]));
+    [['server','This computer',c.computer,'Open Discovery, Servers'],['admin','Administrator',c.admin?'Yes':'No',c.admin?'This application is running as administrator':'Most steps need administrator rights here. Click to restart as administrator (Windows asks you to allow it).'],['movevms','Hyper-V host',c.hv?'Yes':'No','Open Move VMs, which runs on the Hyper-V host'],['environment','Inventory open',c.inv?(c.inv.server||'Yes'):'None','Open Virtualization Platforms discovery'],['diskcopy','Receiving',c.r.running?'Yes, port '+(c.r.port||44380):'No','Open Receive and send disks']].forEach(function(p){var b=el('button','gd-fact');b.type='button';b.setAttribute('data-gd-fact',p[0]);b.title=p[3];b.appendChild(el('b','',p[1]+': '));b.appendChild(document.createTextNode(p[2]));
       b.addEventListener('click',function(){if(p[0]==='admin'){if(latestState&&latestState.isAdministrator){notice(b.title,false);}else{restartAsAdmin();}return;}showTool(p[0]);if(p[0]==='diskcopy'){setVmDiskRole('receive');}});here.appendChild(b);});
   }
   // The steps box: built by New migration's How screen (nwGuideBox) for the
@@ -16253,7 +16253,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var cards=el('div','gd-choices');
     cards.appendChild(wzChoice('data-ff-name','','Leave it','Users and mapped drives move to the new name themselves.',wz.fo.name===''));
     cards.appendChild(wzChoice('data-ff-name','alias','Answer to the old name','The new server adds the old name as an alias (netdom), once the old name no longer answers.',wz.fo.name==='alias'));
-    cards.appendChild(wzChoice('data-ff-name','dns','Point the old name\'s DNS record here','The A record of the old name moves to the new server\'s address on a Windows DNS server.',wz.fo.name==='dns',wz.fo.takeAddress,wz.fo.takeAddress?'Not needed: the address moves with the name.':''));
+    cards.appendChild(wzChoice('data-ff-name','dns','Point the old name\'s DNS record at the new server','The A record of the old name moves to the new server\'s address on a Windows DNS server.',wz.fo.name==='dns',wz.fo.takeAddress,wz.fo.takeAddress?'Not needed: the address moves with the name.':''));
     step.appendChild(cards);
     if(wz.fo.name==='dns'){var dg=el('div','hb-grid field-row');var ds=ffWzField('DNS server',wz.fo.dnsServer,function(v){wz.fo.dnsServer=v;},{id:'ffWzDnsServer',placeholder:'DC01.example.com',max:255});dg.appendChild(ds.label);var dz=ffWzField('Zone (empty: from the old server\'s name)',wz.fo.dnsZone,function(v){wz.fo.dnsZone=v;},{id:'ffWzDnsZone',placeholder:'example.com',max:255});dg.appendChild(dz.label);step.appendChild(dg);}
   }
@@ -17357,11 +17357,11 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var ch=byId('restoreChanges');ch.textContent='';
     var maps=vmArr(scan.mappings);
     if(maps.length){
-      ch.appendChild(el('div','restore-subhead','Changes for this server'));
-      ch.appendChild(el('div','migrate-help','Addresses and drives the old server used that this server does not have. Each is filled in with the closest match here; change any of them and the package is checked again.'));
-      var t=el('table','restore-map'),head=el('tr','');['Old server','This server','Used by','Why this choice'].forEach(function(h){head.appendChild(el('th','',h));});t.appendChild(head);
+      ch.appendChild(el('div','restore-subhead','Changes for the new server'));
+      ch.appendChild(el('div','migrate-help','Addresses and drives the old server used that the new server does not have. Each is filled in with the closest match on the new server; change any of them and the package is checked again.'));
+      var t=el('table','restore-map'),head=el('tr','');['Old server','New server','Used by','Why this choice'].forEach(function(h){head.appendChild(el('th','',h));});t.appendChild(head);
       maps.forEach(function(m){var tr=el('tr',''),sel=document.createElement('select'),kind=m.kind==='ip'?'ip':'path';
-        sel.setAttribute('data-restore-map',kind+'|'+m.from);sel.setAttribute('aria-label',(kind==='ip'?'Address on this server for ':'Drive on this server for ')+m.from);
+        sel.setAttribute('data-restore-map',kind+'|'+m.from);sel.setAttribute('aria-label',(kind==='ip'?'Address on the new server for ':'Drive on the new server for ')+m.from);
         vmArr(m.options).forEach(function(o){var label=o==='*'?'All addresses (*)':o;sel.appendChild(new Option(label,o));});sel.value=m.to;
         sel.addEventListener('change',function(){restoreChangeMap[kind][m.from]=sel.value;rescanRestorePackage();});
         tr.appendChild(el('td','vm-mono',m.from));var td=el('td','');td.appendChild(sel);tr.appendChild(td);
@@ -17411,7 +17411,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     byId('restoreSource').textContent=scan.sourceComputer||'Unknown';byId('restoreCollected').textContent=scan.collectedAt||'Unknown';
     byId('restoreTarget').textContent=scan.currentComputer||rs.target||'This server';byId('restoreIntegrity').textContent=scan.manifestVerified?'Verified':'Not verified';
     var mismatch=byId('restoreMismatch');mismatch.textContent='';
-    if(scan.sameComputer===false){mismatch.appendChild(el('strong','','Different server. '));mismatch.appendChild(document.createTextNode('This package came from '+(scan.sourceComputer||'another server')+'; you are restoring onto '+(scan.currentComputer||'this server')+'. Check that every item applies to this server.'));}
+    if(scan.sameComputer===false){mismatch.appendChild(el('strong','','Different server. '));mismatch.appendChild(document.createTextNode('This package came from '+(scan.sourceComputer||'another server')+'; you are restoring onto '+(scan.currentComputer||'this server')+'. Check that every item applies to that server.'));}
     mismatch.classList.toggle('hidden',scan.sameComputer!==false);
     var integrity=byId('restoreIntegrityNotice');integrity.textContent=scan.manifestMessage||'';integrity.className='restore-alert'+(scan.manifestVerified?' ok':'')+(scan.manifestMessage?'':' hidden');
     var adminNote=byId('restoreAdminNotice');adminNote.classList.toggle('hidden',!!scan.isAdministrator);
@@ -17506,7 +17506,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       (c.warnings||[]).forEach(function(w){if(!seen[w]){seen[w]=true;warnings.appendChild(el('li','',w));}});
     });
     var moved=vmArr(scan.mappings).filter(function(m){return m.from!==m.to;}).map(function(m){return m.from+' \u2192 '+(m.to==='*'?'all addresses':m.to);});
-    if(moved.length){var li2=el('li','');li2.appendChild(el('strong','','Changes for this server'));li2.appendChild(document.createTextNode(': '+moved.join(', ')));list.appendChild(li2);}
+    if(moved.length){var li2=el('li','');li2.appendChild(el('strong','','Changes for the new server'));li2.appendChild(document.createTextNode(': '+moved.join(', ')));list.appendChild(li2);}
     byId('restoreDialogWarningsBlock').classList.toggle('hidden',!warnings.children.length);
     var mismatch=byId('restoreDialogMismatch'),rsDlg=restoreState()||{};mismatch.textContent='This package came from '+(scan.sourceComputer||'another server')+'; you are restoring onto '+(scan.currentComputer||'this server')+'.';mismatch.classList.toggle('hidden',scan.sameComputer!==false);
     byId('restoreConfirmLabel').textContent=((rsDlg.remote&&!rsDlg.live)?"Type that server's name to confirm: ":"Type this server's name to confirm: ")+(scan.currentComputer||'');
@@ -17972,9 +17972,9 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       }
     }
     var alias=byId('migrateAliasResult');alias.textContent='';
-    if(m.aliasAdded){alias.appendChild(el('div','migrate-guidance','This server now also answers to '+m.aliasAdded+'. Restart this server for it to take effect.'));}
+    if(m.aliasAdded){alias.appendChild(el('div','migrate-guidance','The new server now also answers to '+m.aliasAdded+'. Restart the new server for it to take effect.'));}
     else if(m.alias){
-      if(m.alias.possible){alias.appendChild(el('div','migrate-guidance','Ready: this server can take the name '+(m.alias.oldName||'')+'.'));}
+      if(m.alias.possible){alias.appendChild(el('div','migrate-guidance','Ready: the new server can take the name '+(m.alias.oldName||'')+'.'));}
       else{var ul=el('ul','migrate-notes');(m.alias.reasons||[]).forEach(function(r){ul.appendChild(el('li','problem',r));});alias.appendChild(ul);}
     }
     byId('migrateReadOnlyText').textContent=m.sourceReadOnly?'The old shares are read-only. Their previous permissions are saved; Undo puts them back.':'Stops anyone saving new files on the old server by mistake. The old permissions are saved so you can undo this.';
@@ -18093,7 +18093,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var shares=migrateSelectedShares();if(!shares.length||migrateLocked()){return;}
     migratePost('/api/migrate/plan',{shares:shares},'migrateCheckStatus',function(err){
       if(err){return;}
-      migratePost('/api/migrate/precheck',{},'migrateCheckStatus',function(err2){if(!err2){migrateMarkRunning('precheck','checking','Checking the old shares, this server\'s folders and free space.');}});
+      migratePost('/api/migrate/precheck',{},'migrateCheckStatus',function(err2){if(!err2){migrateMarkRunning('precheck','checking','Checking the old shares, the new server\'s folders and free space.');}});
     });
   }
   function openMigrateDialog(options){
@@ -18163,7 +18163,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         'Ask users to stop using the old shares now. Files they change during cutover may need another pass.',
       paragraphs:['This makes a final copy, then creates these shares on '+where+' with the old share settings and permissions, and compares the old and new files. The old server is not changed.'+(Number(m.autoSyncMinutes)>0?' Automatic copies stop once the shares are live.':'')],
       list:(m.plan||[]).map(function(p){return p.name+' → \\\\'+computer+'\\'+p.destName+' ('+p.destPath+')';}),
-      after:function(){migrateMarkRunning('cutover','cuttingover','Final copy, then creating the shares here and comparing.');}});
+      after:function(){migrateMarkRunning('cutover','cuttingover','Final copy, then creating the shares on the new server and comparing.');}});
   });
   byId('migrateReadOnly').addEventListener('click',function(){
     var m=migrateState()||{},old=migrateShortName(m.source);
@@ -18173,14 +18173,14 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   });
   byId('migrateReadOnlyUndo').addEventListener('click',function(){migratePost('/api/migrate/source-restore',{},null,function(err){if(!err){migrateMarkRunning('restoresource','working','Putting back the old shares\' permissions.');}});});
   byId('migrateDfs').addEventListener('click',function(){migratePost('/api/migrate/dfs',{},null,function(err){if(!err){migrateMarkRunning('dfs','working','Looking for DFS links that point at the old server.');}});});
-  byId('migrateAliasCheck').addEventListener('click',function(){migratePost('/api/migrate/alias-check',{},null,function(err){if(!err){migrateMarkRunning('aliascheck','working','Checking whether this server can take over the old server\'s name.');}});});
+  byId('migrateAliasCheck').addEventListener('click',function(){migratePost('/api/migrate/alias-check',{},null,function(err){if(!err){migrateMarkRunning('aliascheck','working','Checking whether the new server can take over the old server\'s name.');}});});
   byId('migrateAlias').addEventListener('click',function(){
     var m=migrateState()||{},alias=m.alias||{},old=alias.oldName||migrateShortName(m.source);
     var where=m.target?migrateTargetName():'this server';
     openMigrateDialog({title:"Give "+where+" the old server's name",understand:'I understand this changes DNS and Active Directory',path:'/api/migrate/alias',field:'confirmOldName',expected:old,label:"Type the old server's name to confirm",button:'Add name',
       alert:'This changes DNS and Active Directory. It needs Domain Admin rights (your Windows account on this computer), and '+where+' must be restarted afterwards.',
       paragraphs:['Only do this after '+old+' is shut down for good and removed from DNS. Old paths such as \\\\'+old+'\\Share will then open the shares on '+where+'.'],
-      after:function(){migrateMarkRunning('alias','working','Adding the old server\'s name to this server.');}});
+      after:function(){migrateMarkRunning('alias','working','Adding the old server\'s name to the new server.');}});
   });
   byId('migrateStop').addEventListener('click',function(){var button=this;button.disabled=true;request('POST','/api/migrate/cancel',{},function(err){if(err){button.disabled=false;notice(err,true);return;}var m=migrateState();if(m){m.cancelRequested=true;}syncMigrateButtons();});});
   byId('migrateOpenPlans').addEventListener('click',function(){if(typeof asOpenFor==='function'){asOpenFor({key:'task:shares'});}});
@@ -18218,8 +18218,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   // block the caller (collection, plan, read).
   function busyWhy(o){
     o=o||{};var s=latestState||{},v=vmwareState()||{};
-    if(!o.skip||o.skip.indexOf('collection')<0){if(s.running){return {text:'A collection of this server is running.',label:'Open This server',open:function(){showTool('server');}};}}
-    if(restoreIsRunning(s.restore)){return {text:'A restore is running on this server.',label:'Open Restore',open:function(){switchTab('restore');}};}
+    if(!o.skip||o.skip.indexOf('collection')<0){if(s.running){return {text:'A collection of this server is running.',label:'Open Servers',open:function(){showTool('server');}};}}
+    if(restoreIsRunning(s.restore)){return {text:'A restore is running.',label:'Open Restore',open:function(){switchTab('restore');}};}
     if(migrateIsRunning()){return {text:'A file share migration step is running.',label:'Open Move file shares',open:function(){showTool('shares');}};}
     if(convertIsRunning()){return {text:'A disk conversion is running.',label:'Open Convert disk images',open:function(){showTool('convert');}};}
     if(v.running&&!(o.skip&&o.skip.indexOf('read')>=0&&vmReadActions[v.action])){var tool=vmActionTools[v.action]||(/^guest-/.test(v.action||'')?'guest':'environment');return {text:'A VMware step is running: '+vmActionName(v.action)+'.',label:'Open it',open:function(){showTool(tool);}};}
@@ -18525,7 +18525,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function vmDiscoveryReadState(v){
     var r={busy:vmBusy||!!v.running,keep:false,vc:false,hv:false,why:null,tone:''};
     if(v.running){var tool=vmActionTools[v.action]||(/^guest-/.test(v.action||'')?'guest':'environment');
-      r.why=vmReadActions[v.action]?null:{text:'A VMware step is running: '+vmActionName(v.action)+'. Reading waits until it ends; This server and the reports below stay available.',label:'Open it',open:tool==='environment'?null:function(){showTool(tool);}};return r;}
+      r.why=vmReadActions[v.action]?null:{text:'A VMware step is running: '+vmActionName(v.action)+'. Reading waits until it ends; Servers and the reports below stay available.',label:'Open it',open:tool==='environment'?null:function(){showTool(tool);}};return r;}
     return r;
   }
   // The server a migration plan copies with right now, when it is c's.
@@ -22065,7 +22065,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(where==='list'){var mig=el('button','primary-button','Migrate selected VMs…');mig.type='button';mig.setAttribute('data-bulk','migrate');mig.disabled=!n;mig.title=n?'Open New migration with these VMs ticked':'Tick the VMs to migrate';mig.addEventListener('click',function(){nwStartWithVMs(vmPickedIds());});row.appendChild(mig);}
     if(where==='list'){var pfb=el('button','secondary-button','SQL and DC checks…');pfb.type='button';pfb.setAttribute('data-bulk','preflight');pfb.title=n?'Check the selected VMs for domain controller and SQL Server health, read only':'Select the VMs named like domain controllers or SQL Servers and check them, read only';
       pfb.addEventListener('click',function(){if(!n){var likely=vmArr(vmInventory.vms).filter(function(vm){return pfLikely(vm);}).map(function(vm){return vm.id;});if(!likely.length){vmBulkMsg.list='No VM is named like a domain controller or SQL Server. Tick the VMs to check, then press SQL and DC checks again.';vmBulkMsg.listError=false;renderVmBulk();return;}vmBulkOpen='preflight';vmSetPicked(likely,true);return;}vmBulkOpen=vmBulkOpen==='preflight'?'':'preflight';renderVmBulk();});row.appendChild(pfb);}
-    if(where==='list'){var rdb=el('button','secondary-button',n?'Read these servers…':'Read every Windows VM…');rdb.type='button';rdb.setAttribute('data-bulk','readservers');rdb.title=n?'Read the inventory of the selected Windows VMs through PowerShell remoting, as This server does, in Other servers':'Read the inventory of every Windows VM that is on, through PowerShell remoting, in Other servers';rdb.addEventListener('click',function(){rdReadVMs(n?vmPickedIds():null);});row.appendChild(rdb);}
+    if(where==='list'){var rdb=el('button','secondary-button',n?'Read these servers…':'Read every Windows VM…');rdb.type='button';rdb.setAttribute('data-bulk','readservers');rdb.title=n?'Read the inventory of the selected Windows VMs through PowerShell remoting, in Servers':'Read the inventory of every Windows VM that is on, through PowerShell remoting, in Servers';rdb.addEventListener('click',function(){rdReadVMs(n?vmPickedIds():null);});row.appendChild(rdb);}
     {var clear=el('button','secondary-button','Clear selection');clear.type='button';clear.disabled=!n;clear.setAttribute('data-bulk','clear');clear.addEventListener('click',function(){vmPicked={};vmBulkOpen='';vmPickChanged();});row.appendChild(clear);}
     box.appendChild(row);
     if(hidden.length){
@@ -22863,8 +22863,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       paragraphs:['These adapters are not connected to this VM any more. Removing them frees their IP addresses. Windows adds an adapter again if the hardware comes back.'],list:ids.map(function(id){return (names[id]||'Adapter')+' ('+id+')';})});
   });
   byId('vmGuestBitLocker').addEventListener('click',function(){
-    vmGuestConfirm({action:'bitlocker',title:'Save BitLocker keys and suspend BitLocker',button:'Save keys and suspend',running:'Saving the BitLocker recovery keys and suspending BitLocker.',alert:'The recovery key file unlocks this computer\'s drives. Keep it somewhere safe and delete it after the move. BitLocker stays suspended until you resume it (manage-bde -protectors -enable C:).',
-      paragraphs:['Do this inside the VM before removing its virtual TPM or moving it. Windows then starts on the new platform without the recovery screen.']});
+    vmGuestConfirm({action:'bitlocker',title:'Save BitLocker keys and suspend BitLocker',button:'Save keys and suspend',running:'Saving the BitLocker recovery keys and suspending BitLocker.',alert:'The recovery key file unlocks that machine\'s drives. Keep it somewhere safe and delete it after the move. BitLocker stays suspended until you resume it (manage-bde -protectors -enable C:).',
+      paragraphs:['Do this before removing the VM\'s virtual TPM or moving it. Windows then starts on the new platform without the recovery screen.']});
   });
   byId('vmGuestDisks').addEventListener('click',function(){
     var numbers=vmChosenKeys(vmDiskChoices);
@@ -23194,7 +23194,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var s=fvState||{},box=byId('fvCopies'),chosen=fvChecked();
     byId('fvFolder').textContent=s.folder?'Copies in '+s.folder:'';
     box.textContent='';
-    if(s.hyperV===false){box.appendChild(el('p','restore-alert danger','This computer has no Hyper-V role or module. Run this on the Hyper-V host that receives the copies.'));}
+    if(s.hyperV===false){box.appendChild(el('p','restore-alert danger',fvTargetId?(((rpTargetById(fvTargetId)||{}).name||'The chosen target')+' has no Hyper-V role or module. Choose the Hyper-V host that receives the copies.'):'This computer has no Hyper-V role or module. Run this on the Hyper-V host that receives the copies, or choose that host as the target.'));}
     if(s.error){box.appendChild(el('p','restore-alert danger',s.error));}
     var copies=vmArr(s.copies);
     if(!copies.length&&s.folder){box.appendChild(el('p','vm-note','No copies here yet. They appear by themselves once a replication round or Send starts writing here.'));}
@@ -23521,7 +23521,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   // Rule 206: Jobs (one row per job, the default), Sources (one row per source server), or Targets (target services).
   var rpView=(place.pick&&(place.pick.rpView==='agents'||place.pick.rpView==='targets'))?place.pick.rpView:'jobs';
   function setRpView(v){rpView=(v==='agents'||v==='targets')?v:'jobs';place.pick=place.pick||{};place.pick.rpView=rpView;placeSave();Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});var top=byId('rpEmptyTop');if(top){top.classList.toggle('hidden',rpAgents().length>0||rpView==='targets');}if(rpView==='targets'&&rpLocalTargetEntry()&&!rpLocalVsState()){rpRefreshLocalVs();}renderRpAgents();}
-  var rpFilterNames={alerts:'Jobs with open alerts',agents:'All servers',unreachable:'Servers not answering',jobs:'All jobs',healthy:'Jobs up to date (initial copy complete, within their RPO)',behind:'Jobs behind their RPO',failing:'Failing jobs',paused:'Paused jobs',cutover:'Jobs cut over'};
+  var rpFilterNames={alerts:'Jobs with open alerts',agents:'All servers',unreachable:'Servers not answering',jobs:'All jobs',healthy:'Jobs up to date (initial copy complete, within their recovery point limit)',behind:'Jobs behind their recovery point limit',failing:'Failing jobs',paused:'Paused jobs',cutover:'Jobs cut over'};
   function rpJobBucket(j){
     var st=j.status||{};
     if(st.state==='cut-over'){return 'cutover';}
@@ -23552,9 +23552,9 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         if(fs.failedCount>0){return (fs.firstError?'Error: '+fs.firstError+(fs.firstError.slice(-1)==='.'?' ':'. '):'')+'One or more drives did not finish copying.'+(fs.runningCount>0?' Another drive is still copying.':'')+' Open the job to see which drive needs attention.';}
         return vmPlural(fs.failedFilesTotal,'file')+' held open on the old server could not be copied while running. Open the job to inspect or retry the shadow copy.';
       }
-      if(b==='syncing'){return 'Drives are copying changes as files on this computer.';}
+      if(b==='syncing'){return 'Drives are copying changes as files to '+rpJobDestName(a.id,j)+'.';}
       if(b==='seeding'){return 'The drives are still copying as files. It is not ready to cut over until every drive finishes a clean first copy.';}
-      if(b==='behind'){if(!fs.seeded){return 'Waiting for the first file copy of the drives to finish.';}return 'The oldest copied drive is '+rpAge(fs.oldestSec)+' old, over the '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute RPO.';}
+      if(b==='behind'){if(!fs.seeded){return 'Waiting for the first file copy of the drives to finish.';}return 'The oldest copied drive is '+rpAge(fs.oldestSec)+' old, over the job\'s '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute recovery point limit.';}
       return '';
     }
     if(ds&&ds.state==='error'){
@@ -23566,7 +23566,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(b==='behind'){
       if(!rpTime(st.recoveryPoint)){return 'No round has finished yet. Open the job and Sync now.';}
       if(ds&&!ds.seeded){return 'The drives copied as files have not finished a clean first copy yet.';}
-      return 'The recovery point is '+rpAge(j.rpoSeconds)+' old, over the '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute RPO. '+(st.state==='syncing'?'A copy round is running now; it catches up and the alert clears when it finishes.':'Rounds may be too slow for the changes: raise the bandwidth limit, or Open the job and Sync now.');
+      return 'The recovery point is '+rpAge(j.rpoSeconds)+' old, over the '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute recovery point limit. '+(st.state==='syncing'?'A copy round is running now; it catches up and the alert clears when it finishes.':'Rounds may be too slow for the changes: raise the bandwidth limit, or Open the job and Sync now.');
     }
     if(b==='paused'){return st.state==='held'?'Held while a test failover uses the copies. End the test to resume.':'Paused. Open the job and Resume to carry on.';}
     return '';}
@@ -23586,7 +23586,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       if(jCount>0){sum.jobs=jCount;sum.healthy=bCounts.healthy;sum.behind=bCounts.behind;sum.failing=bCounts.failing;sum.paused=bCounts.paused;sum.cutOver=bCounts.cutover;}
     }
     var box=byId('rpSummary');box.textContent='';box.classList.toggle('hidden',!sum.agents&&!sum.jobs);
-    [['agents','Servers',sum.agents,'','Show every server and its jobs'],['unreachable','Not answering',sum.unreachable,sum.unreachable?'warning':'','Show servers whose agent does not answer'],['jobs','Jobs',sum.jobs,'','Show every job'],['healthy','Up to date',sum.healthy,sum.healthy?'good':'','Show jobs whose initial copy is complete and within their RPO: ready for a test failover or cutover'],['behind','Behind',sum.behind,sum.behind?'warning':'','Show jobs behind their RPO, with the reason'],['failing','Failing',sum.failing,sum.failing?'danger':'','Show failing jobs, with the error'],['paused','Paused',sum.paused,'','Show paused jobs'],['cutover','Cut over',sum.cutOver,'','Show jobs that are cut over'],['alerts','Alerts',sum.alerts,sum.alerts?'danger':'','Show the open alerts, what each means and how to fix it']].forEach(function(item){var c=el('button','rp-stat'+(item[3]?' '+item[3]:''));c.type='button';c.setAttribute('data-rp-filter',item[0]);c.title=item[4];c.setAttribute('aria-pressed',rpFilter===item[0]?'true':'false');c.appendChild(el('strong','',formatCount(item[2]||0)));c.appendChild(el('span','',item[1]));box.appendChild(c);});
+    [['agents','Servers',sum.agents,'','Show every server and its jobs'],['unreachable','Not answering',sum.unreachable,sum.unreachable?'warning':'','Show servers whose agent does not answer'],['jobs','Jobs',sum.jobs,'','Show every job'],['healthy','Up to date',sum.healthy,sum.healthy?'good':'','Show jobs whose initial copy is complete and within their recovery point limit: ready for a test failover or cutover'],['behind','Behind',sum.behind,sum.behind?'warning':'','Show jobs behind their recovery point limit, with the reason'],['failing','Failing',sum.failing,sum.failing?'danger':'','Show failing jobs, with the error'],['paused','Paused',sum.paused,'','Show paused jobs'],['cutover','Cut over',sum.cutOver,'','Show jobs that are cut over'],['alerts','Alerts',sum.alerts,sum.alerts?'danger':'','Show the open alerts, what each means and how to fix it']].forEach(function(item){var c=el('button','rp-stat'+(item[3]?' '+item[3]:''));c.type='button';c.setAttribute('data-rp-filter',item[0]);c.title=item[4];c.setAttribute('aria-pressed',rpFilter===item[0]?'true':'false');c.appendChild(el('strong','',formatCount(item[2]||0)));c.appendChild(el('span','',item[1]));box.appendChild(c);});
     byId('rpError').textContent=s.error?'The console\'s records could not be opened: '+s.error:'';byId('rpError').classList.toggle('hidden',!s.error);
     byId('replicationTabBadge').textContent=s.pushing?'Installing':(sum.alerts?vmPlural(sum.alerts,'alert'):(sum.jobs?'Replicating':'Ready'));if(latestState){renderToolBadges(latestState);markIdleBadges();}
     var top=byId('rpEmptyTop'),noServers=!rpAgents().length;top.classList.toggle('hidden',!noServers||rpView==='targets');
@@ -25262,7 +25262,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var spec;
     try{
       spec={id:rpEditing.id,name:trimText(byId('rpJobName').value),disks:[],receiver:{address:trimText(byId('rpRecvAddress').value),alternates:vmAlternatesOf(byId('rpRecvAddress')),thumbprint:vmThumbHex(byId('rpRecvThumbprint').value),code:trimText(byId('rpRecvCode').value)},
-        intervalMinutes:Number(byId('rpInterval').value)||0,rpoMinutes:rpNumber('rpRpo',1,10080,'Type the RPO alert as a number of minutes from 1 to 10080.'),compress:byId('rpCompress').checked,compressLevel:byId('rpCompressLevel').value,
+        intervalMinutes:Number(byId('rpInterval').value)||0,rpoMinutes:rpNumber('rpRpo',1,10080,'Type the recovery point alert as a number of minutes from 1 to 10080.'),compress:byId('rpCompress').checked,compressLevel:byId('rpCompressLevel').value,
         throttle:{limitMbps:rpNumber('rpLimit',0,100000,'Type the bandwidth limit in Mbps, or 0 for no limit.'),businessMbps:rpNumber('rpBusinessLimit',0,100000,'Type the business-hours limit in Mbps, or 0 for no limit.'),businessStart:rpNumber('rpBusinessStart',0,24,'Business hours are hours from 0 to 24.'),businessEnd:rpNumber('rpBusinessEnd',0,24,'Business hours are hours from 0 to 24.')},
         stopServices:svcNames(byId('rpServices').value),shutdownAfterCutover:byId('rpShutdown').checked,fullReadAtCutover:byId('rpFullRead').checked,rescanFirst:byId('rpRescanFirst').checked,allowLive:byId('rpLive').checked,
         space:{reservePercent:rpNumber('rpSpacePct',0,50,'Keep 0 to 50% of each volume free.'),reserveGB:rpNumber('rpSpaceGB',0,100000,'Keep 0 to 100000 GB of each volume free.')}};
@@ -25890,7 +25890,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     else if(badgeTone!=='good'){cueText='Details \u25b8';cueCls='cue-muted';}
     var liveInfo=null;
     if(copying){
-      var facts=[[comparing?'On this computer':'Drive progress',amountText+(comparing?'':' ('+pct+'%)')]];
+      var facts=[[comparing?('On '+vsPlanDest(plan)):'Drive progress',amountText+(comparing?'':' ('+pct+'%)')]];
       if(rateText){facts.push(['Speed',rateText]);}
       if(sn.active){
         facts.push(['In-use files','File '+formatCount(sn.file)+' of '+formatCount(sn.files)+(comparing?' ('+pct+'%)':'')]);
@@ -26327,7 +26327,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
           return {tone:'',title:'Copying Windows links from a shadow copy',text:'Junctions and symbolic links on '+item.name+' are read from a shadow copy on '+srv+'.'};
         }
         var actTitle=vsPairHasCleanCopy(p)?((Number(p.rate)>=1024?'Syncing changes on ':'Checking changes on ')+item.name):('Copying '+item.name);
-        return {tone:'',title:actTitle,text:item.amountText?(item.amountText+(item.rateText&&!item.rateMuted?' at '+item.rateText:'')+'.'):'Copying drive files to this computer.'};
+        return {tone:'',title:actTitle,text:item.amountText?(item.amountText+(item.rateText&&!item.rateMuted?' at '+item.rateText:'')+'.'):'Copying drive files to '+driveInspDest()+'.'};
       }
       if(item.badgeTone==='good'){
         var vfCount=Number(p.syncedFiles)||Number(p.files)||0,vfBytes=Number(p.syncedBytes)||Number(p.sourceBytes)||0;
@@ -26392,7 +26392,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       var tgtBytes=destUsed>0?destUsed:ex.verified;
       if(tgtBytes>0||hasPass){
         var tgtLabel=destUsed>0?(formatBytesShort(destUsed)+(staged?' estimated':' used')):(ex.verified>0?(formatBytesShort(ex.verified)+' verified'):'0 B');
-        addTrack('This computer'+(p.dest?' ('+p.dest+')':''),tgtLabel,[
+        addTrack(driveInspDest(true)+(p.dest?' ('+p.dest+')':''),tgtLabel,[
           {cls:'seg-copy'+activeCls,bytes:tgtBytes}
         ]);
       }
@@ -26418,7 +26418,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(vsComparingStage(p)){
       var listing=vsCurrentListing(p);
       if(!ex&&usedBytes>0){addRow('Source drive',formatBytesShort(usedBytes)+' used');}
-      if(!ex&&destUsed>0){addRow('Staged on this computer',formatBytesShort(destUsed));}
+      if(!ex&&destUsed>0){addRow('Staged on '+driveInspDest(),formatBytesShort(destUsed));}
       if(listing){addRow('Files listed this pass',formatCount(listing.files)+' files ('+formatBytesShort(listing.bytes)+')');}
       addRow('Verification',p.state==='running'?'Comparing existing files. Verified totals appear when the pass finishes.':'Waiting for a successful comparison of the existing files.');
       if(ex){box.appendChild(el('p','drive-insp-vnote',ex.detailNote));}
@@ -26434,11 +26434,11 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       else if(syncedFiles>0){vParts.push(formatCount(syncedFiles)+' '+(syncedFiles===1?'file':'files')+(syncedBytes>0?' ('+formatBytesShort(syncedBytes)+')':''));}
       else if(syncedBytes>0){vParts.push(formatBytesShort(syncedBytes));}
       if(destUsed>0&&!staged){vParts.push(formatBytesShort(destUsed)+' used on drive');}
-      if(vParts.length){addRow('Verified on this computer',vParts.join(', '));}
+      if(vParts.length){addRow('Verified on '+driveInspDest(),vParts.join(', '));}
     }
     if(staged&&destUsed>0){
       addRow('Estimated space for staged files',formatBytesShort(destUsed));
-      box.appendChild(el('p','drive-insp-vnote','Verified totals add up file sizes. The space estimate uses changes in Windows drive usage, including other activity on this computer.'));
+      box.appendChild(el('p','drive-insp-vnote','Verified totals add up file sizes. The space estimate uses changes in Windows drive usage, including other activity on '+driveInspDest()+'.'));
     }
     if(hasPass&&(copiedFiles>0||copiedBytes>0||skippedFiles>0||skippedBytes>0||snapFiles.length>0||snapBytes>0)){
       var lp=[formatCount(copiedFiles)+' '+(copiedFiles===1?'file':'files')+' changed'+(copiedBytes>0?' ('+formatBytesShort(copiedBytes)+')':'')];
@@ -26702,10 +26702,26 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       e.preventDefault();card.click();
     });
   })();
+  // Where a job's copies land, named (never "this computer" unless it is).
+  function rpJobDestName(agentId,j){
+    if(!j||!j.spec){return 'the new server';}
+    var t=rpTargetForJob(agentId,j);if(t){return t.name||t.address;}
+    var r=(j.spec.receiver&&j.spec.receiver.address)||'';
+    if(j.spec.local||rpIsLocalAddress(r)||(vs&&vs.state&&rpPlanMatchesJob(vs.state.plan,agentId,j.spec.id))){return 'this computer';}
+    return r?r.replace(/:\d+$/,''):'the new server';
+  }
+  // The computer that holds a drive-sync plan: this one, or the paired target whose plan it is.
+  function vsPlanDest(plan){
+    if(!plan||(vs&&vs.state&&vs.state.plan===plan)){return 'this computer';}
+    var list=rpTargets();for(var i=0;i<list.length;i++){var t=list[i],rs=vs&&vs.remote&&vs.remote[t.id];if((rs&&rs.plan===plan)||(t.live&&t.live.info&&t.live.info.volSyncPlan===plan)){return t.name||t.address;}}
+    return 'the new server';
+  }
+  // The same for the job open in the drive inspector.
+  function driveInspDest(cap){var j=driveInsp.agentId&&driveInsp.jobId?rpJob(driveInsp.agentId,driveInsp.jobId):null,n=j?rpJobDestName(driveInsp.agentId,j):'the new server';return cap&&/^th/.test(n)?n.charAt(0).toUpperCase()+n.slice(1):n;}
   function rpJobStatusMessage(j,agentId){
-    if(!j){return {msgText:'',target:null,tgtPlace:'on this computer'};}
+    if(!j){return {msgText:'',target:null,tgtPlace:''};}
     var st=j.status||{},fs=rpFilesSummary(j),stall=rpStallText(j);
-    var jobTgt=rpTargetForJob(agentId,j),tgtPlace=jobTgt?('on '+(jobTgt.name||jobTgt.address)):'on this computer';
+    var jobTgt=rpTargetForJob(agentId,j),tgtPlace='on '+rpJobDestName(agentId,j);
     var msgText='',hold=rpFileHold(j,fs||rpHybridDriveSummary(j));
     if(hold){msgText=hold.message;}
     else if(fs){
@@ -26820,6 +26836,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
             vss:fs.vssBytes,
             other:fs.otherExcludedBytes,
             verified:fs.copied,
+            verifiedLabel:'Verified on '+rpJobDestName(rpDetail.agent,j),
             active:fs.runningCount>0,
             foot:fs.vssBytes>=1073741824?'Windows Volume Shadow Copies (System Volume Information) and excluded system files stay on the old server and do not carry over. Click any drive card for per-drive bars.':'Excluded system, shadow-copy, and recycle data stay on the old server and do not carry over. Click any drive card for per-drive bars.'
           };
@@ -26837,7 +26854,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     else if(st.state==='cut-over'){cutVal='Done';cutTone='good';}
     else if(spec.cutoverAt){cutVal=rpWhen(spec.cutoverAt);}
     else if(effState==='error'){
-      if(ds&&ds.failedCount===0&&ds.inUseDriveCount>0){cutVal='Needs final copy';cutTone='warning';cutTitle='Files held open by running programs on the old server copy during the final copy at Cut over once stopped applications release them.';}
+      if(ds&&ds.failedCount===0&&ds.inUseDriveCount>0){cutVal='Needs final copy';cutTone='warning';cutTitle='Some files are held open by programs on the old server. They are copied in the final copy at Cut over, once those programs are stopped and release them.';}
       else{cutVal='Not ready';cutTone='danger';cutTitle='One or more drives failed to copy. Inspect the failed drive and resolve the error before cutting over.';}
     }else if(effState==='syncing'){cutVal=seeded?'Copying':'Not yet';cutTone='active';}
     else if(offline){cutVal='Check connection';cutTone='warning';}
@@ -28253,7 +28270,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
             vmArr(pl.pairs).forEach(function(p){
               var r=vsPairRate(p),busy=p.state==='running'||(r>0&&vsStateText(p,pl).cls==='run');
               if(includeIdle||!prefix||busy){
-                rows.push([(prefix?prefix+' \u00b7 ':'')+p.letter+': files to '+(p.dest||'this computer'),busy?r*8:0,'',meta]);
+                rows.push([(prefix?prefix+' \u00b7 ':'')+p.letter+': files to '+(p.dest?p.dest+(meta.targetName?' on '+meta.targetName:''):(meta.targetName||'this computer')),busy?r*8:0,'',meta]);
               }
             });
           }
@@ -29570,18 +29587,18 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     }
     var canStart=!running&&!!st.administrator&&!permPrepared&&!!chk&&chk.ok!==false&&!!chk.runningFromVhd&&!blocks.length&&sel.valid&&nameOk&&typedDisksOk;
     var why='';
-    if(!st.administrator){why='Making this computer permanent changes disks and boot settings, so the application must run as an administrator.';}
-    else if(st.running==='check-permanent'){why='Checking this computer\u2026';}
+    if(!st.administrator){why='Making '+(st.computer||'this computer')+' permanent changes disks and boot settings, so the application must run as an administrator.';}
+    else if(st.running==='check-permanent'){why='Checking '+(st.computer||'this computer')+'\u2026';}
     else if(st.running==='prepare-permanent'){why='Preparing permanent move\u2026'+(vmArr(perm.lines).length?' '+perm.lines[perm.lines.length-1]:'');}
     else if(running){why='Wait for the running step to finish first.';}
     else if(permPrepared){why='Already prepared. Close this window and choose Restart into it\u2026';}
     else if(perm.lastError){why=perm.lastError;}
-    else if(!chk){why='Checking this computer first.';}
-    else if(!chk.runningFromVhd){why='This computer is not running from a virtual disk copy now.';}
+    else if(!chk){why='Checking '+(st.computer||'this computer')+' first.';}
+    else if(!chk.runningFromVhd){why=(st.computer||'This computer')+' is not running from a virtual disk copy now.';}
     else if(blocks.length){why=blocks[0];}
     else if(!sel.valid){why=sel.why;}
     else if(!nameOk||!typedDisksOk){
-      if(cfmStyle()==='typed'){why=sel.dataCount>0?'Type this computer\'s name ('+st.computer+') and the empty disk number(s) ('+(sel.nums.join(', ')||'none')+') to confirm.':'Type this computer\'s name ('+st.computer+') to confirm.';}
+      if(cfmStyle()==='typed'){why=sel.dataCount>0?'Type the computer\'s name ('+st.computer+') and the empty disk number(s) ('+(sel.nums.join(', ')||'none')+') to confirm.':'Type the computer\'s name ('+st.computer+') to confirm.';}
       else if(cfmStyle()==='tick'){why='Tick the confirmation box above.';}
     }
     byId('bhPermWhy').textContent=why;
@@ -29592,11 +29609,11 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var dlg=byId('bhPermDialog');if(!dlg||!dlg.open){return;}
     bhPermEnsureCfm();
     var st=bh.state||{},perm=st.permanent||{},chk=perm.check||null;
-    byId('bhPermScanStatus').textContent=st.running==='check-permanent'?'Checking the host volume, Windows Recovery image and attached disks\u2026':(chk?'':'Click Check again to inspect this computer.');
+    byId('bhPermScanStatus').textContent=st.running==='check-permanent'?'Checking the host volume, Windows Recovery image and attached disks\u2026':(chk?'':'Click Check again to inspect '+(st.computer||'this computer')+'.');
     var list=byId('bhPermFacts');list.textContent='';
     if(chk){
       vmArr(chk.blocks).forEach(function(b){list.appendChild(el('li','vm-finding-block',b));});
-      list.appendChild(el('li','','This computer: '+(chk.windows||'Windows')+', '+(chk.uefi?'UEFI':'BIOS')+'.'));
+      list.appendChild(el('li','',(st.computer||'This computer')+': '+(chk.windows||'Windows')+', '+(chk.uefi?'UEFI':'BIOS')+'.'));
       if(chk.bootVhdx){list.appendChild(el('li','','Running boot virtual disk: '+chk.bootVhdx+' on '+(chk.hostVolume||'')+' ('+(chk.hostFileSystem||'')+'), '+bhGB(chk.vhdUsedBytes)+' to copy, '+bhGB(chk.hostFreeBytes)+' free ('+bhGB(chk.needBytes)+' needed).'));}
       vmArr(chk.notes).forEach(function(n){list.appendChild(el('li','',n));});
     }
@@ -29652,14 +29669,14 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       vmArr(facts.notes).forEach(function(n){list.appendChild(el('li','',n));});
     }
     if(last&&last.entry&&rec&&vmArr(rec.data).length){list.appendChild(el('li','','The moved server attaches '+vmArr(rec.data).join(', ')+' at every start.'));}
-    if(last&&last.entry&&rec){list.appendChild(el('li','','Ready: '+(last.drivers||0)+' driver package(s) of this computer'+(vmArr(last.guestDrivers).length?' and '+vmArr(last.guestDrivers).length+' signed guest driver package(s) for this platform':'')+' were added to the copy and its boot entry is set for the next start only.'));}
+    if(last&&last.entry&&rec){list.appendChild(el('li','','Ready: '+(last.drivers||0)+' driver package(s) of '+(st.computer||'this computer')+(vmArr(last.guestDrivers).length?' and '+vmArr(last.guestDrivers).length+' signed guest driver package(s) for this platform':'')+' were added to the copy and its boot entry is set for the next start only.'));}
     if(permPrepared){list.appendChild(el('li','','Permanent move prepared for '+(permRec.bootVhdx||'the boot copy')+' onto '+(permRec.hostVolume||'the physical volume')+'. Restart to copy it in Windows Recovery.'));}
     if(permFailed){list.appendChild(el('li','vm-finding-block','Permanent move did not complete'+(permRec.putBack?' (the original volume was put back)':'')+': '+(permRec.error||'see logs.'))); }
     if(permBooted){list.appendChild(el('li','','Running from the permanent physical volume.'+(oldFiles.length?' Old virtual disk files remaining: '+oldFiles.join(', '):'')));}
     if(permCleaned){list.appendChild(el('li','','Old virtual disk copies and the virtual disk fallback boot entry were removed.'));}
     var ok=facts&&!vmArr(facts.blocks).length&&last.ok&&!st.lastError;
     var why='';
-    if(!st.administrator){why='Starting from a copy changes this computer\'s boot settings, so the application must run as an administrator.';}
+    if(!st.administrator){why='Starting from a copy changes '+(st.computer?st.computer+'\'s':'this computer\'s')+' boot settings, so the application must run as an administrator.';}
     else if(running){
       var lines=st.running&&st.running.indexOf('-permanent')>0?vmArr(perm.lines):vmArr(st.lines);
       var verb=st.running==='prepare'?'Preparing ':(st.running==='check-permanent'?'Checking permanent move':(st.running==='prepare-permanent'?'Preparing permanent move':(st.running==='undo-permanent'?'Undoing permanent move':(st.running==='cleanup-permanent'?'Removing old virtual disk copies':'Checking '+(st.runningCopy||'')))));
@@ -29722,7 +29739,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   byId('bhPermUndo').addEventListener('click',function(){var st=bh.state||{};
     openMigrateDialog({title:'Undo permanent move preparation',paragraphs:['Removes the temporary Windows Recovery boot entry and reattaches any detached data virtual disks with their startup script. Your physical data disks are not erased and your virtual disk files stay intact.'],understand:'I understand the temporary permanent-move settings are removed and data virtual disks are reattached',path:'/api/repl/boothere'+fvTargetQuery(false),field:'confirm',body:{action:'undo-permanent'},expected:st.computer,label:fvTargetId?'Type the target computer\'s name':'Type this computer\'s name',button:'Undo permanent move',after:function(){bhLoad();}});});
   byId('bhPermCleanup').addEventListener('click',function(){var st=bh.state||{},files=vmArr(st.oldFiles);
-    openMigrateDialog({title:'Remove old virtual disk copies',paragraphs:['This computer now runs from its physical volume. Removes only the recorded virtual disk fallback boot entry and deletes only these recorded .vhdx files:'],list:files,understand:'I understand the old virtual disk copies and fallback boot entry are deleted now',path:'/api/repl/boothere'+fvTargetQuery(false),field:'confirm',body:{action:'cleanup-permanent'},expected:st.computer,label:fvTargetId?'Type the target computer\'s name':'Type this computer\'s name',button:'Remove old copies',after:function(){bhLoad();}});});
+    openMigrateDialog({title:'Remove old virtual disk copies',paragraphs:[(st.computer||'This computer')+' now runs from its physical volume. Removes only the recorded virtual disk fallback boot entry and deletes only these recorded .vhdx files:'],list:files,understand:'I understand the old virtual disk copies and fallback boot entry are deleted now',path:'/api/repl/boothere'+fvTargetQuery(false),field:'confirm',body:{action:'cleanup-permanent'},expected:st.computer,label:fvTargetId?'Type the target computer\'s name':'Type this computer\'s name',button:'Remove old copies',after:function(){bhLoad();}});});
   setInterval(function(){if(vmToolId==='failover'&&!byId('vmViewFailover').classList.contains('hidden')&&Date.now()-bh.poll>=((bh.state&&bh.state.running)?1000:5000)){bh.poll=Date.now();bhLoad();}},1000);
   // The old server's other drives (rule 195): copied as files into volumes of
   // this computer that need room only for the data they use.
@@ -29873,7 +29890,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       var staged=destUsed>0?formatBytesShort(destUsed)+' staged':'Checking staged files';
       if(sn.active){
         var spct=vsSnapPct(sn);
-        var sAmt=!isDelta&&expected>0?(formatBytesShort(there)+' of '+formatBytesShort(expected)+' copied'):(destUsed>0?(formatBytesShort(destUsed)+' on this computer'):'Shadow copy running');
+        var sAmt=!isDelta&&expected>0?(formatBytesShort(there)+' of '+formatBytesShort(expected)+' copied'):(destUsed>0?(formatBytesShort(destUsed)+' on '+vsPlanDest(plan)):'Shadow copy running');
         var sRate=effRate>=1024?(formatBytesShort(effRate)+'/s'):(sn.fileSize>0?'Checking file':'Measuring speed');
         if(comparing){sAmt=staged;}
         var sEta=(!comparing&&!isDelta&&writeRate>=1024&&expected>there)?fmtEtaLeft((expected-there)/writeRate):'';
@@ -29884,7 +29901,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       }
       if(sn.links){
         var lPct=isDelta?100:(expected>0?Math.min(99,Math.round(100*there/expected)):0);
-        var lAmt=!isDelta&&expected>0?(formatBytesShort(there)+' of '+formatBytesShort(expected)+' copied'):(destUsed>0?(formatBytesShort(destUsed)+' on this computer'):'Shadow copy running');
+        var lAmt=!isDelta&&expected>0?(formatBytesShort(there)+' of '+formatBytesShort(expected)+' copied'):(destUsed>0?(formatBytesShort(destUsed)+' on '+vsPlanDest(plan)):'Shadow copy running');
         if(comparing){lAmt=staged;}
         var lRate=effRate>=1024?(formatBytesShort(effRate)+'/s'):'';
         return {cls:'run',text:'Copying Windows links from a shadow copy',pct:lPct,detail:[lAmt,lRate].filter(Boolean).join(' \u00b7 '),amountText:lAmt,rateText:lRate,rateMuted:false,etaText:'',ctxText:'Copying Windows links',ctxTitle:'',snap:sn,title:'Junctions and symbolic links are read from a shadow copy on the old server.'};
@@ -34730,7 +34747,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   byId('asJobRun').addEventListener('click',function(){
     if(mcBulk()){return;}
     var tmpl;
-    try{tmpl={receiver:{address:trimText(byId('asJobAddress').value),thumbprint:trimText(byId('asJobThumb').value).replace(/[\s:]/g,''),code:trimText(byId('asJobCode').value)},intervalMinutes:Number(byId('asJobInterval').value)||0,rpoMinutes:asNumber('asJobRpo',1,10080,'Type the RPO alert as a number of minutes from 1 to 10080.'),compress:byId('asJobCompress').checked,compressLevel:byId('asJobCompressLevel').value,
+    try{tmpl={receiver:{address:trimText(byId('asJobAddress').value),thumbprint:trimText(byId('asJobThumb').value).replace(/[\s:]/g,''),code:trimText(byId('asJobCode').value)},intervalMinutes:Number(byId('asJobInterval').value)||0,rpoMinutes:asNumber('asJobRpo',1,10080,'Type the recovery point alert as a number of minutes from 1 to 10080.'),compress:byId('asJobCompress').checked,compressLevel:byId('asJobCompressLevel').value,
       throttle:{limitMbps:asNumber('asJobLimit',0,100000,'Type the bandwidth limit in Mbps, or 0 for no limit.'),businessMbps:asNumber('asJobBizLimit',0,100000,'Type the business-hours limit in Mbps, or 0 for no limit.'),businessStart:Number(byId('asJobBizStart').value),businessEnd:Number(byId('asJobBizEnd').value)},
       shutdownAfterCutover:byId('asJobShutdown').checked,fullReadAtCutover:byId('asJobFullRead').checked,allowLive:byId('asJobLive').checked};}
     catch(err){vmSetStatus('asStatus',err.message,true);return;}
@@ -37377,7 +37394,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function nwSrvInt(v,min,max){v=trimText(v);return /^[0-9]+$/.test(v)&&Number(v)>=min&&Number(v)<=max;}
   function nwSrvHowWhy(){
     var s=nw.srv;
-    if(!nwSrvInt(s.rpo,1,10080)){return 'Type the RPO alert as a number of minutes from 1 to 10080.';}
+    if(!nwSrvInt(s.rpo,1,10080)){return 'Type the recovery point alert as a number of minutes from 1 to 10080.';}
     if(!nwSrvInt(s.limit,0,100000)||!nwSrvInt(s.biz,0,100000)){return 'Type the bandwidth limits as numbers of Mbps (0 for none), under Advanced.';}
     return '';
   }
@@ -39143,7 +39160,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(f&&f.running){it.state='run';it.text='Reading the copy back: '+Math.max(0,Math.min(100,f.percent||0))+'%.';return it;}
     if(f&&!f.passed){it.state='fail';it.text=acFirst(f.summary)||'The copy did not match its record.';if(f.report&&c.planId){it.action=acAct('Open the verification report','data-ac-report',c.name,function(){request('POST','/api/open',{kind:'planverify:'+c.planId+'|'+c.vmId},function(err){if(err){notice('The report could not be opened: '+err,true);}});},f.report);}return it;}
     if(c.disks&&c.disks.length&&!c.disks.every(function(d){return d.verified;})){it.state='warn';it.text='Not every disk was read back at the cutover.';return it;}
-    it.state='ok';it.text=f?acFirst(f.summary):'Every disk was read back and checked at the cutover.';return it;
+    if(!f&&!(c.disks&&c.disks.length)){it.state='warn';it.text='No read-back check of the disks is recorded for this cutover.';return it;}it.state='ok';it.text=f?acFirst(f.summary):'Every disk was read back and checked at the cutover.';return it;
   }
   function acCxItem(c){
     var s=vmArr(c.cutovers).filter(function(x){return String(x.vm).toLowerCase()===String(c.name).toLowerCase();})[0];if(!s||!vmArr(s.steps).length){return null;}

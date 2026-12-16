@@ -17,7 +17,7 @@ import (
 // an unreviewed stopped dependency. An unavailable dependency needs review.
 func (replWindowsPlatform) checkDestinationService(name string, start bool, timeout time.Duration) (string, string) {
 	if replServiceBlock(name) != "" || !replServiceNamePattern.MatchString(name) {
-		return rdyFail, "This service cannot be managed by SIMM."
+		return rdyFail, "This is a Windows core service or one of this application's own, so the application does not start or check it."
 	}
 	m, err := mgr.Connect()
 	if err != nil {

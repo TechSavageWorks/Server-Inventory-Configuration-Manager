@@ -382,7 +382,7 @@ func (s *vmReceiverSession) snapshot(now time.Time) vmTransfer {
 	t := s.progress
 	t.Updated = s.seen
 	if s.rescanning {
-		t.Label = "Rescanning the target"
+		t.Label = "Rereading the existing copy to find what changed"
 		if total := len(s.sink.State().Hashes); total > 0 {
 			t.Chunks, t.Done = total, s.rescanDone
 		}
@@ -916,7 +916,7 @@ retry:
 	}
 	if r.expanding {
 		r.mu.Unlock()
-		vmReceiverError(w, http.StatusLocked, "The target is expanding a drive. Retry once the disk is verified.")
+		vmReceiverError(w, http.StatusLocked, "The receiving computer is expanding a drive. Copy again once the expanded drive has been checked.")
 		return
 	}
 	if reason, held := r.holds[key]; held {
@@ -1133,7 +1133,7 @@ claim:
 		delete(r.forwards, key) // no longer passed on
 	}
 	r.mu.Unlock()
-	r.log(fmt.Sprintf("Receiving %s (%s, resumed: %t, rescan: %t).", body.Name, vmFormatBytes(body.Size), resumed, body.Rescan))
+	r.log(fmt.Sprintf("Receiving %s (%s%s%s).", body.Name, vmFormatBytes(body.Size), map[bool]string{true: ", carrying on where the last copy stopped", false: ""}[resumed], map[bool]string{true: ", rereading what is already here first", false: ""}[body.Rescan]))
 	state.Target = body.Name
 	vmReceiverJSON(w, vmReceiverOpened{Session: id, Resumed: resumed, State: state, Forward: forward})
 }
@@ -1313,7 +1313,7 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 			session.finishedKey, session.finishedState = key, vmCopyStateClone(state)
 			session.progress.State, session.progress.Verified, session.progress.Done = "done", state.Verified, session.progress.Chunks
 			state.Target = filepath.Base(state.Target)
-			r.log(fmt.Sprintf("Finished %s (verified: %t).", state.Target, state.Verified))
+			r.log(fmt.Sprintf("Finished %s%s.", state.Target, map[bool]string{true: "; the copy was read back and matches", false: " (not read back)"}[state.Verified]))
 		}
 		session.show(session.snapshot(session.seen))
 	case "close":
@@ -1944,7 +1944,7 @@ func (r *vmReceiver) restartRequest(w http.ResponseWriter, request *http.Request
 		r.restarting = false
 		r.mu.Unlock()
 		r.log("This computer could not restart: " + err.Error())
-		vmReceiverError(w, http.StatusInternalServerError, "this computer could not restart: "+err.Error())
+		vmReceiverError(w, http.StatusInternalServerError, "the computer running the receiver could not restart: "+err.Error())
 		return
 	}
 	r.log("The failback finished; this computer restarts into its own disks.")
