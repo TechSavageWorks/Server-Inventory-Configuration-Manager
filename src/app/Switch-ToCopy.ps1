@@ -640,6 +640,7 @@ function Test-PrepareWrites([string]$Root, [bool]$Deep) {
             $r = Invoke-Native $script:Bcd @('/export', (Join-Path $WorkPath ('BCD-rehearsal-' + [guid]::NewGuid().ToString('N'))))
             if ($r.Code -ne 0) { throw $r.Text }
             Get-ChildItem -LiteralPath $WorkPath -Filter 'BCD-rehearsal-*' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            if (-not $Deep) { return }
             $r = Invoke-Native $script:Bcd @('/create', '/d', 'Moved server (rehearsal)', '/application', 'osloader')
             if ($r.Code -ne 0 -or $r.Text -notmatch '(\{[0-9A-Fa-f-]{36}\})') { throw $r.Text }
             [void](Invoke-Native $script:Bcd @('/delete', $Matches[1]))
