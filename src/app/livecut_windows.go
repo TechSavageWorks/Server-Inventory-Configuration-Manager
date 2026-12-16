@@ -437,6 +437,47 @@ func (o *lcWindowsOps) FinalPass() error {
 		}
 	}
 	now := time.Now().UTC()
+	if err != nil && lcBinding(after) == lcBinding(o.plan) {
+		// Rule 299: a drive that did not copy completely pauses the
+		// cutover with what was left out, classified, instead of failing
+		// the step and starting the old server's services again. Each
+		// file is copied once more first; files accepted earlier with
+		// Continue anyway let the drive count.
+		stopped, running := o.lcServiceFacts()
+		var failed []string
+		for _, l := range toCopy {
+			if p, ok := vsPairOf(after, l); ok && !p.FinalOK {
+				failed = append(failed, l)
+			}
+		}
+		findings := lcCopyFindings(after, failed, stopped, running)
+		if len(findings) > 0 && !cfAllAccepted(findings, cp.Accepted) {
+			findings = o.lcCopyRecheck(failed, stopped, running)
+			after = o.a.vsPlanCopy()
+		}
+		if len(findings) == 0 || cfAllAccepted(findings, cp.Accepted) {
+			for _, l := range failed {
+				if p, ok := vsPairOf(after, l); ok && !p.FinalOK && len(findings) > 0 {
+					o.a.vsAcceptFinal(l, fmt.Sprintf("Final copy accepted with %d difference(s) accepted with Continue anyway.", len(findings)))
+				}
+			}
+			after = o.a.vsPlanCopy()
+			for _, l := range failed {
+				p, _ := vsPairOf(after, l)
+				marks = lcMarkSet(marks, lcMarkAfterCopy(p, started, cp.StoppedSeen, o.cutAt))
+			}
+			if vsReadyForPrepare(after) == "" {
+				err = nil
+			}
+		} else {
+			part := lcCopyPart(findings)
+			need := &cutNeedsYou{Part: part, Findings: findings}
+			need.Summary = cfNewPause("drives", part, lcPartTitle(part), findings, now).Summary
+			checks = lcCheckSet(checks, "copy", "", cfStateNeedsYou, need.Summary, now)
+			save()
+			return need
+		}
+	}
 	if err != nil {
 		checks = lcCheckSet(checks, "copy", "", "failed", err.Error(), now)
 		save()
@@ -456,7 +497,14 @@ func (o *lcWindowsOps) FinalPass() error {
 			checks = lcCheckSet(checks, id, letter, state, detail, time.Now())
 			save()
 		},
+		pause:    true,
+		accepted: cp.Accepted,
 	})
+	if _, ok := cfAsNeedsYou(err); ok {
+		// Rule 299: the old server's services stay stopped while the
+		// cutover waits for a person.
+		return err
+	}
 	if err != nil {
 		return o.recoverFinalPass(errors.New(lcChecksFailText(checks, err)))
 	}
@@ -623,7 +671,9 @@ func (o *lcWindowsOps) Shutdown() error {
 		// Every role service is still stopped, so the final copy is the
 		// old server's last state (rule 298).
 		if err := o.a.lrGateBefore(o.client, o.agent, o.job, o.plan, true, o.progress); err != nil {
-			return err
+			// Rule 299: the cutover waits with the old server's services
+			// stopped; a role check is never overridable.
+			return lcGatePause("roles", "A server role is not ready for the shutdown", err)
 		}
 	}
 	if !r.ShutdownAccepted() && vsFilesSystem(o.plan) {
@@ -633,7 +683,7 @@ func (o *lcWindowsOps) Shutdown() error {
 			o.progress("Checking that Windows here can swap the old server in at the restart.")
 		}
 		if err := o.a.sfGateBefore(o.job, true); err != nil {
-			return err
+			return lcGatePause("swap", "Windows here cannot swap the old server in yet", err)
 		}
 	}
 	if !r.ShutdownAccepted() {
@@ -988,12 +1038,13 @@ func (a *application) lcAttach() {
 // shutdown's checks).
 func (a *application) lcCuttingAgents() map[string]bool {
 	out := map[string]bool{}
-	if running, agent := a.livecut.Running(); running && agent != "" {
+	if held, agent := a.livecut.Held(); held && agent != "" {
+		// A cutover waiting for a person (rule 299) holds the agent too.
 		out[agent] = true
 	}
 	if t := a.replTargets(); t != nil {
 		for _, row := range t.List() {
-			if info := row.Live.Info; info != nil && info.LiveCut != nil && info.LiveCut.Running && info.LiveCut.Agent != "" {
+			if info := row.Live.Info; info != nil && info.LiveCut != nil && (info.LiveCut.Running || info.LiveCut.Paused != nil && !info.LiveCut.Done && info.LiveCut.RolledBack.IsZero()) && info.LiveCut.Agent != "" {
 				out[info.LiveCut.Agent] = true
 			}
 		}

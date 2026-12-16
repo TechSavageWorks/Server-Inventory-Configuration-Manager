@@ -1467,6 +1467,12 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		Restart  *bool           `json:"restart"`
 		Method   string          `json:"method"`
 		Restored bool            `json:"restored"`
+		// A paused live cutover's answer (rule 299).
+		Part    string   `json:"part"`
+		Accept  []string `json:"accept"`
+		Service string   `json:"service"`
+		By      string   `json:"by"`
+		Console string   `json:"console"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -1481,6 +1487,22 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "job": input.Job})
+		return
+	}
+	if lcActionKnown(input.Action) {
+		// A paused live cutover's answer (rule 299). Who answered is this
+		// computer's signed-in account, or, on a Target Service, what the
+		// paired console that forwarded the request says.
+		req := lcActionRequest{Action: input.Action, Agent: input.Agent, Job: input.Job, Part: input.Part, Accept: input.Accept, Service: input.Service}
+		if a.serviceMode {
+			req.By, req.Console = strings.TrimSpace(input.By), strings.TrimSpace(input.Console)
+		}
+		answer, msg := a.lcAction(req)
+		if msg != nil {
+			fail(http.StatusConflict, msg)
+			return
+		}
+		writeJSON(response, http.StatusOK, answer)
 		return
 	}
 	if input.Action == "realtime" {

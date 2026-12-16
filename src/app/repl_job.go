@@ -346,6 +346,11 @@ type replRoundRecord struct {
 }
 
 type replJobStatus struct {
+	// Hold is the cutover waiting for a person after its final round
+	// failed (rule 299): the services stay stopped until Retry this part
+	// or Roll back. Kept in memory only: an agent restart rolls back as
+	// before.
+	Hold *cutPause `json:"hold,omitempty"`
 	// Identifies this pause only. A reviewed resume cannot cross an agent restart.
 	ReturnPause  string         `json:"returnPause,omitempty"`
 	ReturnReview string         `json:"returnReview,omitempty"`
@@ -630,6 +635,9 @@ type replJob struct {
 	// stopCutover stops it, including between attempts.
 	cancelCutover bool
 	stopCutover   context.CancelFunc
+	// holdAnswer receives the person's answer to a held cutover (rule
+	// 299): true retries the final round, false rolls back.
+	holdAnswer chan bool
 	// parkedAt is when a cutover was asked for while the job was paused,
 	// on this agent's own clock (rule 289). A Resume more than
 	// replParkedCutover later drops it: the console that asked has stopped
@@ -840,6 +848,9 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 				job.status.NextRun, job.status.LastError = time.Time{}, ""
 				job.recovery = nil
 			}
+			// A held cutover (rule 299) does not survive an agent restart:
+			// it rolls back below like any interrupted cutover.
+			job.status.Hold = nil
 			if job.status.State == replStateSyncing || job.status.State == replStateCutover {
 				job.status.Consistent = false
 				// The agent stopped during a round: run it again.
@@ -1624,6 +1635,12 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		return errors.New(nativeHeld)
 	}
 	done := job.status.State == replStateCutDone
+	service := ""
+	if strings.HasPrefix(action, replStopServicePrefix) {
+		// Stop the service and retry (rule 299): one more service the
+		// paused cutover's findings name.
+		action, service = "stop-service", strings.TrimSpace(strings.TrimPrefix(action, replStopServicePrefix))
+	}
 	if a.rehearsingLocked() && (action == "cutover" || action == "shutdown" || action == "rollback" || action == "leave-moved-server" || action == "finish-by-hand") {
 		return errors.New("wait for service rehearsal on this server to finish")
 	}
@@ -1808,6 +1825,10 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		a.logLocked(job, "The console asked to shut this server down after its cutover.")
 		a.queueShutdownLocked(job)
 		return nil
+	case "stop-service":
+		return a.stopOneServiceLocked(job, service)
+	case cfActRetry, cfActRollBack:
+		return a.answerHoldLocked(job, action == cfActRetry)
 	case "leave-moved-server":
 		// Roll back a live target move (rule 259): this agent runs in the
 		// moved server. Set the computer's own Windows to start again and
@@ -2980,6 +3001,9 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		waiting, _ := replReceiverWait(err, spec.Receiver.Address)
 		retry := !spec.ReviewOnInterrupt && !cancelled && ctx.Err() == nil && attempt < replCutoverAttempts && (errors.Is(err, errReplStalled) || waiting)
 		if !retry {
+			if !cancelled && ctx.Err() == nil && !spec.ReviewOnInterrupt && a.holdCutover(ctx, job, spec, text) {
+				continue
+			}
 			fail(text)
 			return
 		}

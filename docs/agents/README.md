@@ -458,3 +458,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [296](rules/291-300.md#rule-296) | The live cutover's drives step resumes in parts and the after-restart read is wired |
 | [297](rules/291-300.md#rule-297) | Network now reads every adapter and scales every graph the same way |
 | [298](rules/291-300.md#rule-298) | Every kind of server cuts over correctly |
+| [299](rules/291-300.md#rule-299) | A cutover that finds a problem waits for you instead of failing |

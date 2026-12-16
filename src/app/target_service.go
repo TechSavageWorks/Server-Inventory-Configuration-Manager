@@ -38,6 +38,15 @@ type targetLiveCutRequest struct {
 	Rehearse bool `json:"rehearseFailFinal,omitempty"`
 	// FinalVerify is the final drive copy's verification (rule 294).
 	FinalVerify string `json:"finalVerify,omitempty"`
+	// Action answers a paused cutover (rule 299): retry-part,
+	// continue-anyway, stop-service-and-retry or roll-back; empty starts
+	// or continues the cutover.
+	Action  string   `json:"action,omitempty"`
+	Part    string   `json:"part,omitempty"`
+	Accept  []string `json:"accept,omitempty"`
+	Service string   `json:"service,omitempty"`
+	By      string   `json:"by,omitempty"`
+	Console string   `json:"console,omitempty"`
 }
 
 // targetSyncFileIfNewer copies src to dst when dst does not exist or src has a

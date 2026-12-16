@@ -144,12 +144,12 @@ var replOwnedActions = map[string]bool{
 	"cutover": true, "pause": true, "pause-anyway": true, "pause-consistent": true, "resume": true,
 	"sync": true, "rescan": true, "verify-copy": true, "cancel-cutover": true, "rollback": true,
 	"recover-final-pass": true, "finish-by-hand": true, "shutdown": true, "delete": true,
-	"take-over-cutover": true,
+	"take-over-cutover": true, "retry-part": true, "roll-back": true,
 }
 
 // Caller holds a.mu.
 func (a *replAgent) cutoverOwnerCheckLocked(job *replJob, caller, action string) error {
-	if caller == "" || !replOwnedActions[action] {
+	if caller == "" || !(replOwnedActions[action] || strings.HasPrefix(action, replStopServicePrefix)) {
 		return nil
 	}
 	owner, held, quiet := a.cutoverLeaseLocked(job)

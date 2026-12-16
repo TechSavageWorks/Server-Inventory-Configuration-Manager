@@ -1,0 +1,391 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/windows"
+)
+
+// Windows side of rule 299: the drives step's checks collect every
+// difference instead of stopping at the first, check each once more after
+// lcRecheckDelay (a log that rotated mid-check is often settled by then),
+// and pause the cutover with what is left, classified.
+
+// lcRecheckDelay is the wait before a difference is checked once more.
+const lcRecheckDelay = 10 * time.Second
+
+// vsTreeProblem is one item the collecting walk found.
+type vsTreeProblem struct {
+	Rel  string
+	Kind string // vanished, new, type, acl, rootacl, read
+	Err  error
+}
+
+func vsMissing(err error) bool {
+	return errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) || os.IsNotExist(err)
+}
+
+// vsCheckItem checks one item's type and security, without its children.
+// It reports whether the item is a folder to walk into.
+func vsCheckItem(p vsPair, source, rel string) (dir bool, kind string, err error) {
+	from, to := filepath.Join(source, rel), filepath.Join(p.Dest, rel)
+	s, si, err := vsOpenSecurity(from, false)
+	if err != nil {
+		if vsMissing(err) {
+			return false, "vanished", fmt.Errorf("read original %s: %w", from, err)
+		}
+		return false, "read", fmt.Errorf("read original %s: %w", from, err)
+	}
+	defer windows.CloseHandle(s)
+	d, di, err := vsOpenSecurity(to, true)
+	if err != nil {
+		if vsMissing(err) {
+			return false, "new", fmt.Errorf("open copy %s: %w", to, err)
+		}
+		return false, "read", fmt.Errorf("open copy %s: %w", to, err)
+	}
+	defer windows.CloseHandle(d)
+	const kindMask = windows.FILE_ATTRIBUTE_DIRECTORY | windows.FILE_ATTRIBUTE_REPARSE_POINT
+	if si.FileAttributes&kindMask != di.FileAttributes&kindMask {
+		return false, "type", fmt.Errorf("different file or link type at %s", to)
+	}
+	if err = vsCheckObject(s, d, di.NumberOfLinks <= 1 || di.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0); err != nil {
+		k := "acl"
+		if rel == "" {
+			k = "rootacl"
+		}
+		return false, k, fmt.Errorf("%s: %w", to, err)
+	}
+	return si.FileAttributes&kindMask == windows.FILE_ATTRIBUTE_DIRECTORY, "", nil
+}
+
+// vsCheckTreeCollect is vsCheckTree that goes on past a difference:
+// found gets each one and returns false to stop (too many). Only a stop
+// (ctx) is an error.
+func vsCheckTreeCollect(ctx context.Context, p vsPair, source, rel string, count *int, found func(vsTreeProblem) bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	dir, kind, err := vsCheckItem(p, source, rel)
+	if err != nil {
+		if !found(vsTreeProblem{Rel: rel, Kind: kind, Err: err}) {
+			return errLcTooMany
+		}
+		return nil
+	}
+	*count++
+	if !dir {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(source, rel))
+	if err != nil {
+		k := "read"
+		if vsMissing(err) {
+			k = "vanished"
+		}
+		if !found(vsTreeProblem{Rel: rel, Kind: k, Err: err}) {
+			return errLcTooMany
+		}
+		return nil
+	}
+	for _, e := range entries {
+		child := filepath.Join(rel, e.Name())
+		switch strings.ToLower(e.Name()) {
+		case "system volume information", "$recycle.bin", "pagefile.sys", "hiberfil.sys", "swapfile.sys":
+			continue
+		}
+		if p.System && vsIsSystemExcludedPath(child) {
+			continue
+		}
+		if err := vsCheckTreeCollect(ctx, p, source, child, count, found); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var errLcTooMany = errors.New("too many differences")
+
+// vsFacts reads one side of a file finding.
+func vsFacts(path string) *cutFileFacts {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return &cutFileFacts{Exists: false}
+	}
+	return &cutFileFacts{Exists: true, Size: fi.Size(), Modified: fi.ModTime().UTC()}
+}
+
+// lcServiceFacts lists the services the cutover stops and those running on
+// the old server now (nil when it cannot tell).
+func (o *lcWindowsOps) lcServiceFacts() ([]string, map[string]bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	j, err := o.status(ctx)
+	if err != nil {
+		return nil, nil
+	}
+	stopped := append([]string(nil), j.Spec.StopServices...)
+	lister, ok := o.client.(interface {
+		CutoverServices(context.Context) ([]replServiceInfo, error)
+	})
+	if !ok {
+		return stopped, nil
+	}
+	rows, err := lister.CutoverServices(ctx)
+	if err != nil {
+		return stopped, nil
+	}
+	running := map[string]bool{}
+	for name, state := range acServiceMap(rows) {
+		running[strings.ToLower(name)] = strings.EqualFold(state, "running")
+	}
+	return stopped, running
+}
+
+// lcPermFindings checks a drive's permissions over rels (nil: the whole
+// drive), collecting differences, checks each once more after
+// lcRecheckDelay, and returns the classified findings left.
+func (o *lcWindowsOps) lcPermFindings(ctx context.Context, p vsPair, source string, rels []string, whole bool, count *int) ([]cutFinding, error) {
+	L := strings.ToUpper(p.Letter)
+	part := "permissions:" + L
+	var problems []vsTreeProblem
+	found := func(pr vsTreeProblem) bool {
+		problems = append(problems, pr)
+		return len(problems) <= cfMaxFindings
+	}
+	roots := rels
+	if whole {
+		roots = []string{""}
+	}
+	tooMany := false
+	for _, rel := range roots {
+		if err := vsCheckTreeCollect(ctx, p, source, rel, count, found); err != nil {
+			if errors.Is(err, errLcTooMany) {
+				tooMany = true
+				break
+			}
+			return nil, err
+		}
+	}
+	if len(problems) == 0 {
+		return nil, nil
+	}
+	if !tooMany {
+		// Check each difference once more after a short wait: a log that
+		// rotated or a temporary file removed mid-check settles.
+		if o.progress != nil {
+			o.progress(fmt.Sprintf("%d differences on %s:. Checking them once more in %d seconds.", len(problems), L, int(lcRecheckDelay.Seconds())))
+		}
+		time.Sleep(lcRecheckDelay)
+		var left []vsTreeProblem
+		for _, pr := range problems {
+			n := 0
+			var again []vsTreeProblem
+			_ = vsCheckTreeCollect(ctx, p, source, pr.Rel, &n, func(q vsTreeProblem) bool { again = append(again, q); return len(again) <= cfMaxFindings })
+			left = append(left, again...)
+		}
+		problems = left
+	}
+	if len(problems) == 0 {
+		return nil, nil
+	}
+	stopped, running := o.lcServiceFacts()
+	var out []cutFinding
+	for _, pr := range problems {
+		path := L + `:\` + pr.Rel
+		f := cfFinding(part, pr.Kind, path, pr.Err.Error(), vsFacts(filepath.Join(source, pr.Rel)), vsFacts(filepath.Join(p.Dest, pr.Rel)), stopped, running)
+		out = append(out, f)
+	}
+	if tooMany {
+		out = append(out, cfBlockingFinding(part, "many", fmt.Sprintf("More than %d differences on %s:", cfMaxFindings, L), "Too many differences to accept one by one. Find what still writes to the old server, stop it, then retry this part."))
+	}
+	return cfCap(part, out), nil
+}
+
+// vsShareFindings checks the shares like vsVerifyShares, listing each share
+// whose folder is missing or resolves differently in the copy instead of
+// stopping at the first. A share list that cannot be read is an error.
+func vsShareFindings(plan *vsPlan) (int, []cutFinding, error) {
+	src, err := vsSourceShares(plan.Source)
+	if err != nil {
+		return 0, nil, err
+	}
+	copy, err := vsStagedShares(vsSystemPair(plan).Dest)
+	if err != nil {
+		return 0, nil, err
+	}
+	paths, err := vsSharePaths(plan, src, copy)
+	if err != nil {
+		return 0, nil, err
+	}
+	var out []cutFinding
+	for _, path := range paths {
+		real, rerr := vsStagedReal(plan, path)
+		if rerr == nil {
+			rerr = vsCheckPlainPath(real)
+		}
+		if rerr != nil {
+			f := cutFinding{Part: "shares", Kind: "share-resolve", Path: path, Severity: cfMinor, Title: "A shared folder resolves differently in the copy: " + path, Detail: rerr.Error(), Why: "The share exists and its folder was copied; only the way its path resolves in the copy before the switch could not be checked. Windows resolves it on the moved server after the restart."}
+			f.ID = cfID("shares", f.Kind, path, "")
+			out = append(out, f)
+			continue
+		}
+		if fi, e := os.Stat(real); e != nil || !fi.IsDir() {
+			f := cutFinding{Part: "shares", Kind: "share-missing", Path: path, Severity: cfBlocking, Title: "A shared folder is missing in the copy: " + path, Why: "Users would find the share empty or missing on the moved server."}
+			f.ID = cfID("shares", f.Kind, path, "")
+			out = append(out, f)
+		}
+	}
+	return len(paths), out, nil
+}
+
+// lcCopyRecheck copies the failed drives once more after lcRecheckDelay
+// and returns the findings left (rule 299: re-check before reporting).
+func (o *lcWindowsOps) lcCopyRecheck(letters []string, stopped []string, running map[string]bool) []cutFinding {
+	if o.progress != nil {
+		o.progress(fmt.Sprintf("Some files were not copied. Copying them once more in %d seconds.", int(lcRecheckDelay.Seconds())))
+	}
+	time.Sleep(lcRecheckDelay)
+	_ = o.copyFinalDrives(letters)
+	return lcCopyFindings(o.a.vsPlanCopy(), letters, stopped, running)
+}
+
+// vsAcceptFinal counts a drive's final copy whose only problems were
+// accepted with Continue anyway: the record says so.
+func (a *application) vsAcceptFinal(letter, note string) {
+	a.vsSetPair(letter, func(q *vsPair) {
+		if q.State == "running" {
+			return
+		}
+		q.FinalOK = true
+		q.Note = strings.TrimSpace(strings.TrimSpace(q.Note) + " " + note)
+	})
+}
+
+// lcAction answers a paused live cutover (rule 299): Retry this part,
+// Continue anyway, Stop the service and retry, or Roll back. It is refused
+// while another console holds the cutover lease (rule 289), and validated
+// against the pause first, so a blocking finding is never overridden.
+func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
+	req.Agent, req.Job = strings.TrimSpace(req.Agent), strings.TrimSpace(req.Job)
+	view := a.livecut.View()
+	if view == nil || view.Job != req.Job || (req.Agent != "" && view.Agent != "" && view.Agent != req.Agent) {
+		return nil, &userMsg{Say: "There is no cutover of this job on this computer.", Do: "Check again."}
+	}
+	if req.Agent == "" {
+		req.Agent = view.Agent
+	}
+	if view.Running {
+		return nil, &userMsg{Say: "The cutover is running now.", Do: "Wait until it asks for you."}
+	}
+	pause := a.livecut.Paused(req.Agent, req.Job)
+	if err := lcValidateAction(pause, req); err != nil {
+		return nil, &userMsg{Say: err.Error()}
+	}
+	console := a.replConsole()
+	if console == nil {
+		return nil, &userMsg{Say: "The agent store on this computer could not be opened."}
+	}
+	client, err := console.Client(req.Agent)
+	if err != nil {
+		return nil, &userMsg{Say: "The old server's agent is not paired with this computer.", Details: err.Error()}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	jobs, jerr := client.Jobs(ctx)
+	cancel()
+	if jerr != nil {
+		return nil, &userMsg{Say: "The old server's agent did not answer, so the cutover was not changed.", Do: "Check that the old server is on and its agent runs, then try again.", Details: jerr.Error()}
+	}
+	for _, j := range jobs.Jobs {
+		if j.Spec.ID == req.Job {
+			if why := lcLeaseRefusal(j.CutoverOwner); why != "" {
+				return nil, &userMsg{Say: why}
+			}
+		}
+	}
+	if req.By == "" {
+		req.By = signedInAccountName()
+	}
+	if req.Console == "" {
+		req.Console = a.computerName
+	}
+	who := vmNonEmpty(req.By, "someone") + " on " + vmNonEmpty(req.Console, "this computer")
+	plan := a.lcBoundPlan(req.Agent, req.Job)
+	carryOn := func() *userMsg {
+		if plan == nil {
+			return &userMsg{Say: "The drive plan of this job is not on this computer any more.", Do: "Roll back, or restore the plan."}
+		}
+		if err := a.startLiveCutover(client, req.Agent, req.Job, plan, false, view.FinalVerify); err != nil {
+			return &userMsg{Say: err.Error()}
+		}
+		return nil
+	}
+	switch req.Action {
+	case cfActRetry:
+		a.vmwareLog("Live cutover of %s: %s chose Retry this part (%s).", vmNonEmpty(view.Agent, req.Job), who, lcPartTitle(pause.Part))
+		if m := carryOn(); m != nil {
+			return nil, m
+		}
+	case cfActContinue:
+		o, err := a.livecut.Accept(req.Agent, req.Job, req.Part, req.Accept, req.By, req.Console, time.Now())
+		if err != nil {
+			return nil, &userMsg{Say: err.Error()}
+		}
+		a.vmwareLog("Live cutover: %s", cfOverrideText(o))
+		for _, acc := range o.Accepted {
+			a.vmwareLog("Live cutover: accepted: %s", acc.Title)
+		}
+		if m := carryOn(); m != nil {
+			return nil, m
+		}
+	case cfActStopService:
+		a.vmwareLog("Live cutover: %s chose Stop %s and retry.", who, req.Service)
+		actx, acancel := context.WithTimeout(context.Background(), time.Minute)
+		err := client.Action(actx, req.Job, replStopServiceAction(req.Service))
+		acancel()
+		if err != nil {
+			return nil, &userMsg{Say: "The old server did not stop " + req.Service + ".", Do: "Stop it there by hand, then choose Retry this part. An agent older than this console cannot stop one service: update it.", Details: err.Error()}
+		}
+		if lister, ok := client.(interface {
+			CutoverServices(context.Context) ([]replServiceInfo, error)
+		}); ok {
+			deadline := time.Now().Add(2 * time.Minute)
+			for {
+				sctx, scancel := context.WithTimeout(context.Background(), 30*time.Second)
+				rows, lerr := lister.CutoverServices(sctx)
+				scancel()
+				if lerr == nil && !strings.EqualFold(acServiceMap(rows)[strings.ToLower(req.Service)], "running") {
+					break
+				}
+				if time.Now().After(deadline) {
+					return nil, &userMsg{Say: req.Service + " still runs on the old server two minutes after it was asked to stop.", Do: "Stop it there by hand, then choose Retry this part."}
+				}
+				time.Sleep(lcPoll)
+			}
+		}
+		if m := carryOn(); m != nil {
+			return nil, m
+		}
+	case cfActRollBack:
+		if a.livecut.ShutdownAccepted() || a.livecut.ShutdownTried() {
+			return nil, &userMsg{Say: "The old server was already asked to shut down.", Do: "Use Roll back the move, which starts the old server again."}
+		}
+		a.vmwareLog("Live cutover: %s chose Roll back.", who)
+		actx, acancel := context.WithTimeout(context.Background(), time.Minute)
+		err := client.Action(actx, req.Job, "rollback")
+		acancel()
+		if err != nil {
+			return nil, &userMsg{Say: "The old server's agent did not roll back, so its services may still be stopped.", Do: "Check the old server and try again.", Details: err.Error()}
+		}
+		a.livecut.rolledBack(req.Agent, req.Job, time.Now())
+	}
+	return map[string]any{"ok": true, "cutover": a.livecut.View()}, nil
+}

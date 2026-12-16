@@ -53,7 +53,10 @@ type lcCheckpoint struct {
 	StoppedSeen time.Time
 	Marks       []lcDriveMark
 	Checks      []lcCheck
-	Save        func(marks []lcDriveMark, checks []lcCheck)
+	// Accepted lists the findings a Continue anyway accepted (rule 299):
+	// a part that finds exactly those again goes on.
+	Accepted map[string]bool
+	Save     func(marks []lcDriveMark, checks []lcCheck)
 }
 
 // lcCheckpointer is an optional part of lcOps: the drives step keeps its

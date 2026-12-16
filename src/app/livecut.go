@@ -59,6 +59,12 @@ type lcView struct {
 	// FinalVerify is the verification chosen for the final drive copy
 	// (rule 294: after, changed, before or downtime).
 	FinalVerify string `json:"finalVerify,omitempty"`
+	// Paused is the part the cutover waits at for a person (rule 299):
+	// its findings, classified; the old server's services stay stopped.
+	Paused *cutPause `json:"paused,omitempty"`
+	// Overrides are the Continue anyway decisions of this cutover, each
+	// with who, when and exactly what was accepted.
+	Overrides []cutOverride `json:"overrides,omitempty"`
 }
 
 // lcOps is what the cutover does; livecut_windows.go implements it and the
@@ -519,6 +525,12 @@ func (r *lcRunner) View() *lcView {
 	}
 	v := *r.view
 	v.Steps = append([]lcStep(nil), r.view.Steps...)
+	v.Overrides = append([]cutOverride(nil), r.view.Overrides...)
+	if r.view.Paused != nil {
+		p := *r.view.Paused
+		p.Findings = append([]cutFinding(nil), p.Findings...)
+		v.Paused = &p
+	}
 	for i := range v.Steps {
 		v.Steps[i].Drives = append([]lcDrive(nil), v.Steps[i].Drives...)
 		v.Steps[i].Marks = append([]lcDriveMark(nil), v.Steps[i].Marks...)
@@ -555,6 +567,7 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	carried := lcCarried(r.view, agent, job)
 	binding := lcBinding(plan)
 	marks, checks := lcCarryParts(r.view, agent, job, binding == r.binding)
+	overrides, verify := lcCarryOverrides(r.view, agent, job)
 	if len(carried) != 0 && binding != r.binding {
 		return errors.New("the drive, network or shutdown plan changed after the source shutdown step. Restore the original plan and review the cutover before retrying")
 	}
@@ -572,7 +585,7 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	}
 	r.carried = carried
 	r.cutConfirmed = time.Time{}
-	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now}
+	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now, Overrides: overrides, FinalVerify: verify}
 	for i := range r.view.Steps {
 		if r.view.Steps[i].ID == "drives" {
 			r.view.Steps[i].Marks, r.view.Steps[i].Checks = marks, checks
@@ -792,7 +805,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			if c, ok := ops.(lcCheckpointer); ok && !skip {
 				marks, checks := r.parts(step.ID)
 				id := step.ID
-				c.SetCheckpoint(lcCheckpoint{StoppedSeen: since, Marks: marks, Checks: checks, Save: func(m []lcDriveMark, k []lcCheck) { r.setParts(id, m, k) }})
+				c.SetCheckpoint(lcCheckpoint{StoppedSeen: since, Marks: marks, Checks: checks, Accepted: r.accepted(), Save: func(m []lcDriveMark, k []lcCheck) { r.setParts(id, m, k) }})
 			}
 		case "shutdown":
 			run = ops.Shutdown
@@ -836,6 +849,17 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 		}
 		log(step.Title + ".")
 		if err := run(); err != nil {
+			if need, ok := cfAsNeedsYou(err); ok {
+				// Rule 299: the cutover waits here for a person instead
+				// of failing the step; nothing is started again.
+				r.pause(step, need, now())
+				log(step.Title + ": " + need.Summary)
+				for _, f := range need.Findings {
+					log("  " + f.Severity + ": " + f.Title + lcFindingTail(f))
+				}
+				r.emitHistory(ops, true)
+				return
+			}
 			r.endStep(step.ID, "failed", err.Error(), now())
 			log(step.Title + " failed: " + err.Error())
 			finish(err)
@@ -875,6 +899,18 @@ func mhRecordLiveCut(store *mhStore, ev lcHistoryEvent) {
 	if ev.View.Error != "" {
 		errs = append(errs, mhError{At: ev.View.Finished.UTC(), Scope: "cutover", Message: ev.View.Error})
 	}
+	for _, o := range ev.View.Overrides {
+		// Rule 299: every Continue anyway is in the history as an
+		// accepted discrepancy, with who, when and what.
+		var sample []string
+		for i, a := range o.Accepted {
+			if i == 10 {
+				break
+			}
+			sample = append(sample, vmNonEmpty(a.Path, a.Title))
+		}
+		errs = append(errs, mhError{At: o.At.UTC(), Scope: "accepted", Drive: o.Part, Message: cfOverrideText(o), FilesCount: int64(len(o.Accepted)), SampleFiles: sample})
+	}
 	if hasDNS && dnsStep.State == "failed" && dnsStep.Detail != "" {
 		errs = append(errs, mhError{At: dnsStep.FinishedAt.UTC(), Scope: "dns", Message: dnsStep.Detail})
 	}
@@ -909,6 +945,8 @@ func mhRecordLiveCut(store *mhStore, ev lcHistoryEvent) {
 	switch {
 	case ev.View.Running:
 		status = "running"
+	case ev.View.Paused != nil:
+		status = "blocked"
 	case ev.View.Error != "":
 		status = "failed"
 	}
@@ -970,6 +1008,8 @@ func mhStepToPhaseStatus(state string) string {
 		return "failed"
 	case "skipped":
 		return "skipped"
+	case cfStateNeedsYou:
+		return "running"
 	default:
 		return "pending"
 	}

@@ -66,6 +66,29 @@ type lcCheckSel struct {
 	perm   func(letter string) bool
 	shares bool
 	report func(id, letter, state, detail string)
+	// pause (rule 299): collect every difference of a check, check each
+	// once more, and pause the cutover with what is left (cutNeedsYou)
+	// unless every one was accepted before.
+	pause    bool
+	accepted map[string]bool
+}
+
+// lcSelPaused turns a check's findings into its outcome: nil when there
+// are none or all were accepted before (the check passes and says so),
+// else the pause.
+func (s *lcCheckSel) settle(id, letter, part, passed string, findings []cutFinding) error {
+	if len(findings) == 0 {
+		s.say(id, letter, "passed", passed)
+		return nil
+	}
+	if cfAllAccepted(findings, s.accepted) {
+		s.say(id, letter, "passed", fmt.Sprintf("%s; %d difference(s) accepted earlier with Continue anyway", passed, len(findings)))
+		return nil
+	}
+	need := &cutNeedsYou{Part: part, Findings: findings}
+	need.Summary = cfNewPause("drives", part, lcPartTitle(part), findings, time.Now()).Summary
+	s.say(id, letter, cfStateNeedsYou, need.Summary)
+	return need
 }
 
 func (s *lcCheckSel) permOf(letter string) bool { return s == nil || s.perm == nil || s.perm(letter) }
@@ -134,7 +157,18 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 			return err
 		}
 		total := 0
-		if sel.sharesOn() {
+		if sel.sharesOn() && sel != nil && sel.pause {
+			sel.say("shares", "", "running", "")
+			t, findings, err := vsShareFindings(plan)
+			if err != nil {
+				sel.say("shares", "", "failed", err.Error())
+				return err
+			}
+			if err := sel.settle("shares", "", "shares", fmt.Sprintf("%d shares and their permissions match", t), findings); err != nil {
+				return err
+			}
+			total = t
+		} else if sel.sharesOn() {
 			sel.say("shares", "", "running", "")
 			t, err := vsVerifyShares(plan)
 			if err != nil {
@@ -151,6 +185,26 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 			L := strings.ToUpper(p.Letter)
 			sel.say("permissions", L, "running", "")
 			source := `\\` + plan.Source + `\` + p.Letter + `$\`
+			if sel != nil && sel.pause {
+				rels, scoped := []string(nil), false
+				if scope != nil {
+					rels, scoped = scope(p.Letter)
+				}
+				o.a.vmwareLog("Checking ownership, access and auditing on %s:.", p.Letter)
+				findings, err := o.lcPermFindings(ctx, p, source, rels, !scoped, &n)
+				if err != nil {
+					sel.say("permissions", L, "failed", err.Error())
+					return err
+				}
+				what := fmt.Sprintf("%d items checked, the whole drive", n)
+				if scoped {
+					what = fmt.Sprintf("%d items checked, those the final copy changed (%d paths)", n, len(rels))
+				}
+				if err := sel.settle("permissions", L, "permissions:"+L, what, findings); err != nil {
+					return err
+				}
+				continue
+			}
 			if scope != nil {
 				if rels, ok := scope(p.Letter); ok {
 					o.a.vmwareLog("Checking ownership, access and auditing of the %d changed paths on %s:.", len(rels), p.Letter)
@@ -176,7 +230,10 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 		if live := o.a.vsPlanCopy(); !vsSameTargets(plan, live) || (final && vsReadyForPrepare(live) != "") {
 			return errors.New("drive mappings changed during verification")
 		}
-		if sel.sharesOn() {
+		if sel.sharesOn() && sel != nil && sel.pause {
+			// The shares were checked above with their findings.
+			o.a.vmwareLog("Verified %d persistent shares and their permissions before switching.", total)
+		} else if sel.sharesOn() {
 			if _, err := vsVerifyShares(plan); err != nil {
 				sel.say("shares", "", "failed", err.Error())
 				return err

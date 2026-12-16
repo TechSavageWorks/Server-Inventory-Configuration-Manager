@@ -459,6 +459,19 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "Update the console and source agent. A rehearsal cannot start a live cutover."})
 				return
 			}
+			if liveReq.Action != "" {
+				if !lcActionKnown(liveReq.Action) {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown action."})
+					return
+				}
+				answer, msg := app.lcAction(lcActionRequest{Action: liveReq.Action, Agent: liveReq.Agent, Job: liveReq.Job, Part: liveReq.Part, Accept: liveReq.Accept, Service: liveReq.Service, By: liveReq.By, Console: liveReq.Console})
+				if msg != nil {
+					writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": msg.Say + " " + msg.Do})
+					return
+				}
+				writeJSON(w, http.StatusOK, answer)
+				return
+			}
 			if liveReq.SourceLink != nil {
 				defer func() {
 					if liveReq.SourceLink != nil {

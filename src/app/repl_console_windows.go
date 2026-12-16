@@ -1655,7 +1655,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
-	case "pause", "pause-anyway", "resume", "sync", "rescan", "verify-copy", "clear", "cancel-cutover", "take-over-cutover":
+	case "pause", "pause-anyway", "resume", "sync", "rescan", "verify-copy", "clear", "cancel-cutover", "take-over-cutover", cfActRetry, cfActRollBack:
 		if err := a.replCopyAction(ctx, client, input.Agent, input.ID, input.Action); err != nil {
 			var msg *userMsg
 			if errors.As(err, &msg) {

@@ -539,6 +539,7 @@ async function fixture(browser,old=false){
     if(data.action==='undo'){B.record=null;send(200,{ok:true});return;}
     send(400,{error:'unknown'});return;}
    if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:false};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:V.dataCapacity||644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
+    if(['retry-part','continue-anyway','stop-service-and-retry','roll-back'].includes(data.action)){(V.lcActions=V.lcActions||[]).push(data);send(200,{ok:true});return;}
     if(/^review/.test(data.action)){
       if(data.action==='reviewStatus'){send(200,{ok:true,review:V.review||{}});return;}
       const run=data.action==='reviewFull',repair=data.action==='reviewRepair';
@@ -6619,6 +6620,94 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const bad=[];document.querySelectorAll('#rpLiveSteps [data-lc-timeline] *').forEach(e=>{if(!e.childNodes.length||![...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())){return;}const r=e.getBoundingClientRect();if(!r.width||!r.height){return;}const fg=rgb(getComputedStyle(e).color),bg=bgOf(e),a=lum(fg),b=lum(bg),ratio=(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);if(ratio<3.2){bad.push(e.textContent.trim().slice(0,30)+' '+ratio.toFixed(2));}});return bad;});
   assert.deepEqual(faint,[],'text too faint in dark mode');
   await shot('dark');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Replicate servers: a live cutover that needs you lists what it found on the paused step, with Retry this part, Stop the service and retry, Continue anyway only for small differences (asked first) and Roll back (rule 299)',async()=>{const f=await fixture(browser);try{
+  const now=Date.now(),iso=ms=>new Date(ms).toISOString(),gb=1073741824;
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'FS-OLD-07',address:'fs-old-07.example.com:44390',os:'Windows',live:{reachable:true,version:'3.6.4',computer:'FS-OLD-07',platform:'Windows',jobs:[{spec:{id:'job-files',name:'FS-OLD-07',filesOnly:true,rpoMinutes:15,disks:[],stopServices:['W3SVC']},rpoSeconds:1,status:{state:'cut-over',rounds:2,lastSent:0,totalSent:0,recoveryPoint:iso(now),initialCopyAt:iso(now),cutoverDone:iso(now-120000),finalCopyByTarget:true,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  f.volsync.plan={source:'FS-OLD-07',agent:'ag1',job:'job-files',systemMethod:'files',shutdown:true,restart:true,pairs:[
+   {letter:'C',system:true,dest:'C:\\Moved server\\C\\',usedBytes:60*gb,destUsed:60*gb,state:'done',lastPass:iso(now-600000),lastOk:iso(now-600000)},
+   {letter:'E',dest:'E:\\',usedBytes:400*gb,destUsed:400*gb,state:'done',lastPass:iso(now-600000),lastOk:iso(now-600000)}]};
+  const minor=[
+   {id:'f1',part:'permissions:E',severity:'minor',kind:'vanished',title:'Removed on the old server during the check: E:\\ProgramData\\Acronis\\MMS\\mms.0.log',path:'E:\\ProgramData\\Acronis\\MMS\\mms.0.log',old:{exists:false},new:{exists:true,size:1048576,modified:iso(now-90000)},owner:'MMS',why:'It belongs to the Acronis backup agent, which keeps running during the cutover; its own files change all the time.',fixes:[{id:'stop-service-and-retry',label:'Stop MMS and retry',service:'MMS'}]},
+   {id:'f2',part:'permissions:E',severity:'minor',kind:'new',title:'Created on the old server after the copy: E:\\ProgramData\\Acronis\\MMS\\mms.log',path:'E:\\ProgramData\\Acronis\\MMS\\mms.log',old:{exists:true,size:2048,modified:iso(now-20000)},new:{exists:false},owner:'MMS',why:'It belongs to the Acronis backup agent, which keeps running during the cutover; its own files change all the time.',fixes:[{id:'stop-service-and-retry',label:'Stop MMS and retry',service:'MMS'}]}];
+  const view=(findings,canContinue)=>({agent:'ag1',job:'job-files',running:false,done:false,started:iso(now-130000),finished:iso(now-5000),
+   error:'The cutover is waiting for you at "Ownership, access and auditing on E:".',
+   paused:{step:'drives',part:'permissions:E',title:'Ownership, access and auditing on E:',summary:'The cutover is waiting for you at "Ownership, access and auditing on E:": 2 small differences were found. The old server\'s services stay stopped. Retry this part, stop what writes the files and retry, or Continue anyway to accept them.',at:iso(now-5000),findings,canContinue,services:['MMS']},
+   steps:[{id:'cutover',title:"Stop the old server's services and end its replication",state:'done',startedAt:iso(now-130000),finishedAt:iso(now-88000),durationSeconds:42},
+    {id:'drives',title:'Make the final copy of C:, E: to the target server and check shares, ownership, access and auditing',state:'needs-you',detail:'waiting',startedAt:iso(now-88000),finishedAt:iso(now-5000),
+     checks:[{id:'copy',title:'Every drive has its final copy',state:'passed'},{id:'permissions',letter:'E',title:'Ownership, access and auditing on E:',state:'needs-you'},{id:'shares',title:'Shares and their permissions',state:'pending'}]},
+    {id:'shutdown',title:'Shut down the old server',state:'pending'},{id:'prepare',title:"Prepare the target server with the old server's Windows",state:'pending'},{id:'restart',title:'Restart the target server as the moved server',state:'pending'}]});
+  f.volsync.cutover=view(minor,true);
+  await f.page.setViewportSize({width:1024,height:768});
+  await goTool(f,'replicate');
+  const row='[data-rp-row="ag1|job-files"]';
+  await f.page.waitForFunction(r=>{const x=document.querySelector(r+' [data-lc-row]');return x&&x.textContent.includes('Cutover needs you');},row,{timeout:15000});
+  await f.page.locator('#rpAgents tr'+row+' td:first-child').click();
+  const card='#rpLiveSteps [data-cf-pause="permissions:E"]';
+  await f.page.waitForSelector(card,{timeout:15000});
+  assert.match(await f.page.locator('#rpLiveSteps [data-lc-step="drives"]').getAttribute('class'),/lc-needs/,'the paused step is marked');
+  assert.match(await f.page.locator('#rpLiveSteps [data-lc-step="drives"]').textContent(),/Needs you/);
+  assert.match(await f.page.locator('#rpLiveSteps .lc-tl-title').textContent(),/waits for you at Final copy/);
+  assert.equal(await f.page.locator(card+' [data-cf-finding]').count(),2,'every finding is listed');
+  const f1=await f.page.locator(card+' [data-cf-finding="f1"]').textContent();
+  assert(f1.includes('Can accept')&&f1.includes('mms.0.log')&&f1.includes('Old server: not there')&&f1.includes('Copy: 1.0 MB')&&f1.includes('Acronis backup agent'),f1);
+  assert.equal(await f.page.locator(card+' [data-cf-act]').count(),3,'Retry, Continue anyway and Roll back');
+  assert.equal(await f.page.locator(card+' [data-cf-fix="MMS"]').count(),2,'Stop the service and retry on each finding of the service');
+  assert.equal(await f.page.locator('#rpLiveSteps [data-lc-fix]').count(),0,'the pause card replaces the single fix');
+  const fits=async label=>{assert(await f.page.locator('#rpLiveSteps').evaluate(e=>e.scrollWidth<=e.clientWidth+1),label+': the card fits at 1024x768');
+   const out=await f.page.evaluate(()=>{const p=document.querySelector('#rpLiveSteps').getBoundingClientRect(),bad=[];document.querySelectorAll('#rpLiveSteps [data-cf-pause] button, #rpLiveSteps [data-cf-finding]').forEach(e=>{const r=e.getBoundingClientRect();if(r.left<p.left-1||r.right>p.right+1){bad.push(e.textContent.trim().slice(0,30));}});return bad;});assert.deepEqual(out,[],label+': inside the panel');};
+  await fits('light');
+  // Continue anyway asks first, listing exactly what is accepted; cancelling sends nothing.
+  await f.page.locator(card+' [data-cf-act="continue-anyway"]').click();
+  await f.page.waitForSelector('#cfmDialog[open]');
+  const ask=await f.page.locator('#cfmDialogText').textContent();
+  assert(ask.includes('mms.0.log')&&ask.includes('mms.log')&&ask.includes('after-cutover report'),ask);
+  assert.equal(await f.page.locator('#cfmDialog input[type="text"]').count(),0,'no typed confirmation');
+  await f.page.locator('#cfmDialogCancel').click();
+  assert.equal((f.volsync.lcActions||[]).length,0,'cancel sends nothing');
+  await f.page.locator(card+' [data-cf-act="continue-anyway"]').click();await f.page.locator('#cfmDialogGo').click();
+  for(let i=0;i<60&&!(f.volsync.lcActions||[]).length;i++){await f.page.waitForTimeout(50);}
+  const sent=f.volsync.lcActions.pop();
+  assert.equal(sent.action,'continue-anyway');assert.equal(sent.part,'permissions:E');assert.deepEqual(sent.accept,['f1','f2']);assert.equal(sent.agent,'ag1');assert.equal(sent.job,'job-files');
+  // Stop the service and retry, and Retry this part.
+  await f.page.locator(card+' [data-cf-fix="MMS"]').first().click();await f.page.locator('#cfmDialogGo').click();
+  for(let i=0;i<60&&!(f.volsync.lcActions||[]).length;i++){await f.page.waitForTimeout(50);}
+  const stop=f.volsync.lcActions.pop();assert.equal(stop.action,'stop-service-and-retry');assert.equal(stop.service,'MMS');
+  await f.page.locator(card+' [data-cf-act="retry-part"]').click();
+  for(let i=0;i<60&&!(f.volsync.lcActions||[]).length;i++){await f.page.waitForTimeout(50);}
+  assert.equal(f.volsync.lcActions.pop().action,'retry-part');
+  // A blocking finding: no Continue anyway at all.
+  const block=minor.concat([{id:'f3',part:'permissions:E',severity:'blocking',kind:'rootacl',title:'Permissions differ: E:\\',path:'E:\\',why:"The permissions of a drive or share's top folder decide who can reach everything under it."}]);
+  f.volsync.cutover=view(block,false);
+  await f.page.waitForFunction(c=>document.querySelectorAll(c+' [data-cf-finding]').length===3,card,{timeout:15000});
+  assert.equal(await f.page.locator(card+' [data-cf-act="continue-anyway"]').count(),0,'a blocking finding cannot be overridden');
+  assert.match(await f.page.locator(card+' [data-cf-finding="f3"]').textContent(),/Must fix/);
+  await fits('blocking');
+  // Dark mode keeps the card legible.
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#themeSelect').selectOption('dark');await f.page.locator('#settingsClose').click();
+  const faint=await f.page.evaluate(()=>{const rgb=c=>{const m=/rgba?\(([^)]+)\)/.exec(c||'');if(!m){return null;}const p=m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1};};
+   const lum=c=>{const f=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};return 0.2126*f(c.r)+0.7152*f(c.g)+0.0722*f(c.b);};
+   const bgOf=e=>{for(let n=e;n;n=n.parentElement){const c=rgb(getComputedStyle(n).backgroundColor);if(c&&c.a>=0.95){return c;}}return rgb(getComputedStyle(document.body).backgroundColor);};
+   const bad=[];document.querySelectorAll('#rpLiveSteps [data-lc-timeline] *').forEach(e=>{if(!e.childNodes.length||![...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())){return;}const r=e.getBoundingClientRect();if(!r.width||!r.height){return;}const fg=rgb(getComputedStyle(e).color),bg=bgOf(e),a=lum(fg),b=lum(bg),ratio=(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);if(ratio<3.2){bad.push(e.textContent.trim().slice(0,30)+' '+ratio.toFixed(2));}});return bad;});
+  assert.deepEqual(faint,[],'text too faint in dark mode');
+  await fits('dark');
+  if(process.env.SIMM_CUTOVER_SHOTS){await f.page.locator('#rpLiveSteps').screenshot({path:process.env.SIMM_CUTOVER_SHOTS+'/needs-you-dark.png'});}
+  // Roll back asks first.
+  await f.page.locator(card+' [data-cf-act="roll-back"]').click();await f.page.locator('#cfmDialogGo').click();
+  for(let i=0;i<60&&!(f.volsync.lcActions||[]).length;i++){await f.page.waitForTimeout(50);}
+  assert.equal(f.volsync.lcActions.pop().action,'roll-back');
+  // The source agent's own cutover waiting after its final round failed:
+  // the same card in the job details, Retry this part and Roll back only.
+  f.repl.agents[0].live.jobs[0].status=Object.assign({},f.repl.agents[0].live.jobs[0].status,{state:'cutting-over',hold:{step:'cutover',part:'round',title:"The old server's final round",summary:'The cutover is waiting for you.',at:iso(now),canContinue:false,findings:[{id:'r1',part:'round',severity:'blocking',kind:'disk',title:'The final round did not finish',detail:'disk 0 did not verify.'}]}});f.repl.serial++;
+  await f.page.waitForSelector('#rpHoldBox [data-cf-pause="round"]',{timeout:20000});
+  assert.equal(await f.page.locator('#rpHoldBox [data-cf-act="continue-anyway"]').count(),0);
+  assert.equal(await f.page.locator('#rpHoldBox [data-cf-act]').count(),2);
+  await f.page.locator('#rpHoldBox [data-cf-act="retry-part"]').click();
+  for(let i=0;i<60&&!f.replCalls.some(c=>c.body&&c.body.action==='retry-part');i++){await f.page.waitForTimeout(50);}
+  assert(f.replCalls.some(c=>c.body&&c.body.action==='retry-part'&&c.body.id==='job-files'),'Retry this part goes to the job');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('New migration: one sequence of screens picks VMs, fills the target, maps networks, recommends the way, sets waves and timed cutovers, checks, and starts a migration plan with one tick box (the default confirmation)',async()=>{const f=await fixture(browser);try{f.state.ui={schema:1,confirmStyle:'tick'};

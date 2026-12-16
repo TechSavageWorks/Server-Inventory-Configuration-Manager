@@ -82,6 +82,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	}
 	checks := acEvaluate(facts, spec.StopServices)
 	checks = append(checks, a.lrAfterChecks(ctx, console, input.Agent, input.Job, acTarget(facts), facts)...)
+	checks = append(checks, acAcceptedRows(a.livecut.View(), input.Agent, input.Job)...)
 	if acAppsReady(facts, spec.StopServices) {
 		// The first time the applications answer after a cutover measures
 		// the downtime estimate's application stages (rule 280).
