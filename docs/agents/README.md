@@ -466,3 +466,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | Rule | Title |
 |---|---|
 | [301](rules/301-310.md#rule-301) | Every file and folder keeps exactly the old server's permissions |
+| [304](rules/301-310.md#rule-304) | A manual Check for updates asks for a fresh answer |
