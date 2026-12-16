@@ -1460,7 +1460,13 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "rehearsal": true})
 			return
 		}
-		if input.Action == "cutover" || (input.Action == "schedule" && input.At != nil) {
+		// Finish the cutover: the source agent has already cut the job over,
+		// so the readiness gate (which refuses a cut-over job) must not block
+		// the live target move's remaining steps. Every path below still
+		// needs a live plan bound to the job; without one the agent refuses
+		// a cut-over job itself.
+		finishLive := input.Action == "cutover" && matchedJob.Status.State == replStateCutDone
+		if !finishLive && (input.Action == "cutover" || (input.Action == "schedule" && input.At != nil)) {
 			// One readiness decision for immediate, scheduled and bulk
 			// cutovers, read from the agent's answer just now.
 			if err := a.rdyGateCutover(input.Agent, matchedJob, input.Action, strings.TrimSpace(input.Reviewed)); err != nil {
