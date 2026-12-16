@@ -993,7 +993,10 @@ function Invoke-PrepareFiles {
     $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
     $root = $ImagePath.TrimEnd('\')
     $moved = Split-Path -Parent $root
-    $swapFolder = Join-Path $moved 'Swap'
+    # The swap's Windows Recovery files sit in a root folder with no space in
+    # its name: the ramdisk path of a boot entry is safest without one.
+    # Kept at the root by the swap (swapKeep).
+    $swapFolder = $moved.Substring(0, 2) + '\SIMMSwap'
     New-Item -ItemType Directory -Path $swapFolder -Force | Out-Null
     $letters = @()
     $letters += [pscustomobject]@{ letter = 'C'; path = ($env:SystemDrive + '\'); id = (Get-VolumeId $env:SystemDrive $true) }
@@ -1071,7 +1074,7 @@ function Invoke-PrepareFiles {
     $r = Invoke-Native $script:Bcd @('/export', $backup)
     if ($r.Code -ne 0) { throw ('The boot settings could not be saved first, so nothing was changed there: ' + $r.Text) }
     [void](Remove-SwapEntries)
-    $rel = $moved.Substring(2) + '\Swap'
+    $rel = '\SIMMSwap'
     $r = Invoke-Native $script:Bcd @('/create', '/d', $script:SwapOptions, '/device')
     if ($r.Code -ne 0 -or $r.Text -notmatch '(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})') { throw ('The swap''s boot settings could not be made: ' + $r.Text) }
     $opts = $Matches[1]
