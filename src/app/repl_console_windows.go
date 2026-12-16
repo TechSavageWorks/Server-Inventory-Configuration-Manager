@@ -298,7 +298,8 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 				strings.Contains(low, ": found the agent") ||
 				strings.Contains(low, ": sending the agent") ||
 				strings.Contains(low, ": checking the copy") ||
-				strings.Contains(low, ": removing the agent") {
+				strings.Contains(low, ": removing the agent") ||
+				strings.Contains(low, ": starting the agent") {
 				connected = true
 			}
 			log(line)
@@ -390,11 +391,27 @@ func (a *application) replPushOneMode(ctx context.Context, mode, host, user, pas
 // remote server, before replRegister waits for the restarted agent to answer.
 func (a *application) replPushOneModeAuth(ctx context.Context, mode, host, user, password string, port int, log func(string), onAuthOK func()) error {
 	reply, err := a.replAgentScript(ctx, mode, host, user, password, port, log)
+	if err != nil && mode == "Start" && strings.Contains(err.Error(), "NOSTART:") {
+		// An agent older than rule 288 cannot start itself: install this
+		// console's version over it, which keeps its port, certificate and
+		// jobs and starts its service (the reinstall James did by hand).
+		log(host + ": its agent is too old to start itself, so this console's version is installed over it; its jobs carry on.")
+		mode = "Install"
+		reply, err = a.replAgentScript(ctx, mode, host, user, password, port, log)
+	}
 	if err != nil {
 		return err
 	}
 	if onAuthOK != nil {
 		onAuthOK()
+	}
+	if mode == "Start" {
+		// Start keeps the agent's key and certificate: nothing to register,
+		// only check that its port answers this computer now (rule 288).
+		if reply.Port >= 1024 && reply.Port <= 65535 {
+			port = reply.Port
+		}
+		return replWaitAgentPort(ctx, replRegisterHost(reply, host), port, reply.Started, log)
 	}
 	_, err = a.replRegister(ctx, replRegisterHost(reply, host), replRegisterPort(reply, port), reply.Thumbprint, reply.Key, log)
 	reply.Key = ""
@@ -402,6 +419,31 @@ func (a *application) replPushOneModeAuth(ctx context.Context, mode, host, user,
 		return &replPostConnectError{err: err}
 	}
 	return nil
+}
+
+// replWaitAgentPort waits up to two minutes for the agent's port to take a
+// connection from this computer after Start mode.
+func replWaitAgentPort(ctx context.Context, host string, port int, started bool, log func(string)) error {
+	address := net.JoinHostPort(host, strconv.Itoa(port))
+	var last error
+	for attempt := 0; attempt < 24; attempt++ {
+		conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address)
+		if err == nil {
+			conn.Close()
+			if started {
+				log(fmt.Sprintf("%s: the agent service was stopped; it is started and answering again. Its jobs carry on where they stopped.", host))
+			} else {
+				log(fmt.Sprintf("%s: the agent service was already running and answers now.", host))
+			}
+			return nil
+		}
+		last = err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		time.Sleep(5 * time.Second)
+	}
+	return fmt.Errorf("the agent service runs on %s but its port %d does not answer this computer (%v); check that a firewall between them allows the port", host, port, last)
 }
 
 // replRegister adds a newly installed agent to the console, waiting for it
@@ -834,6 +876,10 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		for _, host := range hosts {
 			if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok && replAgentKeyRefused(row) {
 				modes[host] = "Pair"
+			} else if ok && replAgentNotRunning(row) {
+				// A stopped agent is only started (rule 288): no program
+				// is sent and its key, port and jobs stay as they are.
+				modes[host] = "Start"
 			}
 		}
 	}
@@ -843,7 +889,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		a.mu.Lock()
 		for _, host := range hosts {
 			row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost)
-			if !ok || !replAgentCopying(row) || modes[host] == "Pair" {
+			if !ok || !replAgentCopying(row) || modes[host] == "Pair" || modes[host] == "Start" {
 				keep = append(keep, host)
 				continue
 			}
@@ -923,8 +969,8 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 				err = a.replPushLinux(ctx, replSSHTarget{Host: host, Port: sshPort, User: user, Password: password, HostKey: input.HostKeys[host]}, linuxAgent, linuxMissing, port, a.replLog)
 			} else {
 				mode := "Install"
-				if modes[host] == "Pair" {
-					mode = "Pair"
+				if modes[host] == "Pair" || modes[host] == "Start" {
+					mode = modes[host]
 				}
 				usedDirect := false
 				if mode == "Install" && meta.directUpdate && meta.id != "" {
@@ -947,6 +993,8 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 					}
 					if mode == "Pair" {
 						a.replLog(host + ": pairing its agent again without reinstalling or restarting it, so its jobs carry on.")
+					} else if mode == "Start" {
+						a.replLog(host + ": its agent refuses connections, so its service is started without reinstalling it.")
 					}
 					saveCreds := func() {
 						if hu == "" || hp == "" {
@@ -1412,7 +1460,13 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "rehearsal": true})
 			return
 		}
-		if input.Action == "cutover" || (input.Action == "schedule" && input.At != nil) {
+		// Finish the cutover: the source agent has already cut the job over,
+		// so the readiness gate (which refuses a cut-over job) must not block
+		// the live target move's remaining steps. Every path below still
+		// needs a live plan bound to the job; without one the agent refuses
+		// a cut-over job itself.
+		finishLive := input.Action == "cutover" && matchedJob.Status.State == replStateCutDone
+		if !finishLive && (input.Action == "cutover" || (input.Action == "schedule" && input.At != nil)) {
 			// One readiness decision for immediate, scheduled and bulk
 			// cutovers, read from the agent's answer just now.
 			if err := a.rdyGateCutover(input.Agent, matchedJob, input.Action, strings.TrimSpace(input.Reviewed)); err != nil {

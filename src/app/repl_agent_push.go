@@ -33,8 +33,11 @@ type replAgentScriptReply struct {
 	// Reach is the name the session reached the server by: the typed name,
 	// or that name completed with the account's domain (rule 202), so
 	// registration uses a name this console can resolve.
-	Reach   string `json:"reach"`
-	Paired  bool   `json:"paired"`
+	Reach  string `json:"reach"`
+	Paired bool   `json:"paired"`
+	// Started is true when Start mode found the agent service stopped and
+	// started it (rule 288).
+	Started bool   `json:"started"`
 	Version string `json:"version"`
 	// A receiver started by Receiver mode (rule 200). Code is its pairing
 	// code; it is never logged.

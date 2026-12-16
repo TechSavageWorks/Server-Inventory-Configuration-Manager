@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -169,6 +170,12 @@ func vsRestorePausedPair(q *vsPair, before vsPair) {
 func vsCheckMessage(err error) *userMsg {
 	if errors.Is(err, errVSJobPaused) {
 		return &userMsg{Say: "The job is paused.", Do: "Choose Resume before starting a file copy."}
+	}
+	if text := strings.ToLower(err.Error()); strings.Contains(text, "actively refused") || strings.Contains(text, "connection refused") {
+		// Rule 288: the old server answers but its agent service is not
+		// running; the console starts it by itself, and the row's Start
+		// agent button does it now.
+		return &userMsg{Say: "The agent service on the old server is not running, so the file copy waits.", Do: "Press Start agent in the server's row. The console also starts it by itself within a few minutes, and the copy carries on where it stopped.", Details: err.Error()}
 	}
 	return &userMsg{Say: "The file copy did not start.", Do: "Check the source job and try again.", Details: err.Error()}
 }

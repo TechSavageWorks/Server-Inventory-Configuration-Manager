@@ -23836,11 +23836,12 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       if(!agents.length){box.appendChild(el('div','vm-empty','Nothing matches. Show all to see every server.'));rpPaneRender();return;}
     }
     if(!agents.length){box.appendChild(el('div','vm-empty','No servers yet. New job installs the agent on the server you are moving.'));rpPaneRender();return;}
-    var agentState=function(a){var live=a.live||{},flow=!live.reachable&&rpRecvFlow(a);if(live.reachable){return {cls:'good',text:'Agent OK',flow:false};}if(flow){return {cls:'good',text:'Sending data',flow:true};}if(/agent key/i.test(live.error||'')){return {cls:'warning',text:'Needs pairing',pair:true,flow:false};}return {cls:'warning',text:'Not answering',flow:false};};
+    var agentState=function(a){var live=a.live||{},flow=!live.reachable&&rpRecvFlow(a);if(live.reachable){return {cls:'good',text:'Agent OK',flow:false};}if(flow){return {cls:'good',text:'Sending data',flow:true};}if(/agent key/i.test(live.error||'')){return {cls:'warning',text:'Needs pairing',pair:true,flow:false};}if(rpAgentStopped(a)){return {cls:'warning',text:'Agent stopped',start:true,flow:false};}return {cls:'warning',text:'Not answering',flow:false};};
     var agentBadge=function(a,c){var live=a.live||{},st=agentState(a),chip=el('span','rp-chip rp-agent-badge '+st.cls,st.text);if(!live.reachable&&live.error){chip.title=(st.flow?'Its data arrives at this receiver, but its status did not answer this console: ':'')+live.error;}chip.setAttribute('data-rp-flow',st.flow?'1':'0');c.appendChild(chip);
       var up=(rpState&&rpState.agentUpdates)||{},upRun=!!(rpState&&rpState.pushing)&&up.running===a.id,upWait=!!((up.waiting||{})[a.id]);
       if(st.pair){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}if(!upRun){var pb=rpRepairButton(a);pb.classList.add('dp-fix');c.appendChild(pb);}}
-      if(upRun){var uc=el('span','rp-chip info',live.reachable?'Updating agent\u2026':'Pairing agent\u2026');uc.setAttribute('data-rp-updating',a.id);uc.title='Installing or pairing the agent on '+(a.name||a.address)+'. Each server takes about a minute.';c.appendChild(uc);}
+      if(st.start&&!upRun){var sb=rpStartButton(a);sb.classList.add('dp-fix');c.appendChild(sb);}
+      if(upRun){var uc=el('span','rp-chip info',live.reachable?'Updating agent\u2026':(st.start?'Starting agent\u2026':'Pairing agent\u2026'));uc.setAttribute('data-rp-updating',a.id);uc.title='Installing or pairing the agent on '+(a.name||a.address)+'. Each server takes about a minute.';c.appendChild(uc);}
       else if(upWait){var wc=el('span','rp-chip info','Update queued');wc.setAttribute('data-rp-waiting',a.id);wc.title='Waits until the current copy round finishes, then updates by itself.';c.appendChild(wc);}
       else if(rpNeedsUpdate(a)){var oc=el('span','rp-chip warning','Out of date');oc.title='Agent '+live.version+'; this console is '+((latestState&&latestState.appVersion)||'')+'.';c.appendChild(oc);var ub=rpUpdateButton(a);ub.classList.add('dp-fix');c.appendChild(ub);}};
     var table=el('table','vm-table rp-jobs dp-table'),thead=el('thead'),hr=el('tr'),tbody=el('tbody');tbody.id='rpRows';
@@ -24046,6 +24047,11 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   function rpUpdateButton(a){var b=rpRepairButton(a);b.textContent='Update agent';b.setAttribute('data-rp-update','1');var direct=rpCanDirectUpdate(a);if(direct){b.setAttribute('data-rp-direct','1');}b.title='Installs this console\'s version ('+((latestState&&latestState.appVersion)||'')+') on '+(String(a.address||'').replace(/:\d+$/,''))+(direct?' over its paired connection (no Windows password needed)':'')+'. Its port, key and jobs are kept, and replication carries on after.';return b;}
   function rpNeedsUpdate(a){var live=a.live||{};return !!live.reachable&&rpOlder(live.version)&&!/linux/i.test(String(live.platform||'')+' '+String(a.os||''));}
   function rpRepairButton(a){var live=a.live||{},found=rpFoundFor(a),addr=String(a.address||''),pb=rpButton('Pair again','data-rp-repair',a.id,true);pb.setAttribute('data-host',addr.replace(/:\d+$/,''));pb.setAttribute('data-port',(addr.match(/:(\d+)$/)||[])[1]||'');pb.setAttribute('data-os',(found&&found.os)||(live.platform?(/linux/i.test(live.platform)?'linux':'windows'):(/linux/i.test(String(a.os||''))?'linux':'windows')));return pb;}
+  // A Windows agent whose port refuses connections: its service stopped
+  // (rule 288). Start agent starts it remotely without reinstalling it; the
+  // console also does that by itself after a few minutes.
+  function rpAgentStopped(a){var live=(a&&a.live)||{};if(live.reachable){return false;}if(/linux/i.test(String(live.platform||'')+' '+String(a.os||''))){return false;}return /actively refused|connection refused/i.test(String(live.error||''));}
+  function rpStartButton(a){var pb=rpRepairButton(a);pb.textContent='Start agent';pb.setAttribute('data-rp-start','');pb.title='Starts the agent service on '+(a.name||a.address)+' remotely. Nothing is installed and its jobs carry on where they stopped.';return pb;}
   function rpFoundFor(a){var h=String(a.address||'').replace(/:\d+$/,'').toLowerCase(),t=String(a.thumbprint||'').toLowerCase();return rpFound.filter(function(f){var fh=String(f.host||'').toLowerCase();return (t&&String(f.thumbprint||'').toLowerCase()===t)||(h&&(fh===h||fh.split('.')[0]===h.split('.')[0]));})[0]||null;}
   // Pair again re-keys an agent this console added (rule 202): the ordinary
   // install pairs a current agent without installing it, with the account
@@ -24055,7 +24061,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   document.addEventListener('click',function(e){
     var b=e.target&&e.target.closest?e.target.closest('[data-rp-repair]'):null;if(!b||b.disabled){return;}
     var host=b.getAttribute('data-host'),port=b.getAttribute('data-port'),os=b.getAttribute('data-os')==='linux'?'linux':'windows';if(!host){return;}
-    var mode=b.hasAttribute('data-rp-update')?'update':'pair',agentId=b.getAttribute('data-rp-repair')||'';
+    var mode=b.hasAttribute('data-rp-update')?'update':(b.hasAttribute('data-rp-start')?'start':'pair'),agentId=b.getAttribute('data-rp-repair')||'';
     if(os!=='linux'){
       if(mode==='update'&&(b.hasAttribute('data-rp-direct')||rpDirectUpdateFor(agentId,host))){
         rpPairPushDirect(host,port,agentId);return;
@@ -24143,7 +24149,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     mode=mode||'pair';
     var fromDrive=!!rpMatchAccount(rpState&&rpState.heldAccount,host);
     var why=fromDrive?'the account its drive copies use':'the remembered account';
-    var startMsg=(mode==='update'?'Updating the agent on ':'Pairing ')+host+' with '+user+', '+why+'\u2026';
+    var startMsg=(mode==='update'?'Updating the agent on ':(mode==='start'?'Starting the agent on ':'Pairing '))+host+' with '+user+', '+why+'\u2026';
     vmSetStatus('rpPushStatus',startMsg,false);
     rpPost('/api/repl/push',rpPairBody(host,port,'','',false,true),'rpPushStatus',function(err,data){
       if(err){
@@ -24157,9 +24163,10 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     mode=mode||'pair';
     rpPairFor={host:host,port:port,mode:mode,agentId:agentId||''};
     var d=byId('rpPairDialog'),isUpdate=mode==='update';
-    byId('rpPairTitle').textContent=(isUpdate?'Update agent on ':'Pair again with ')+host;
-    byId('rpPairHelp').textContent=isUpdate?'Installs this console\'s version on '+host+'. Its port, key and jobs are kept; if a copy round is running, the update waits until it finishes.':'The agent is paired with this computer again. It keeps running and is not installed again, so a copy round carries on.';
-    byId('rpPairGo').textContent=isUpdate?'Update agent':'Pair again';
+    var isStart=mode==='start';
+    byId('rpPairTitle').textContent=(isUpdate?'Update agent on ':(isStart?'Start the agent on ':'Pair again with '))+host;
+    byId('rpPairHelp').textContent=isUpdate?'Installs this console\'s version on '+host+'. Its port, key and jobs are kept; if a copy round is running, the update waits until it finishes.':(isStart?'The agent service on '+host+' is not running. It is started there through PowerShell remoting; nothing is installed and its jobs carry on where they stopped.':'The agent is paired with this computer again. It keeps running and is not installed again, so a copy round carries on.');
+    byId('rpPairGo').textContent=isUpdate?'Update agent':(isStart?'Start agent':'Pair again');
     byId('rpPairUser').value=user||'';byId('rpPairPass').value='';
     vmSetStatus('rpPairStatus',user?'Type the password for '+user+'.':'Type a domain administrator of '+host+'. This computer\'s own account cannot reach it.',false);
     actShow(d,true,function(){byId('rpPairPass').value='';rpPairFor=null;});
