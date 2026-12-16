@@ -37,7 +37,7 @@ func TestMoveFirstStartScripts(t *testing.T) {
 	s := string(sw)
 	for _, want := range []string{
 		"function Add-MoveFirstFiles", "Add-MoveFirstFiles $Root $MoveFiles $MoveLetters", "$in.moveFirst $letters", "$in.moveFirst @($letters | Where-Object { $_.letter -ne 'C' })",
-		"function Set-CopyRemovableLetters", "Set-CopyRemovableLetters $key $Letters ([ref]$changed)", "SanPolicy -Value 1", "#cdrom", "Complete-Move\\.cmd", "function Get-VolumeKey",
+		"function Set-CopyRemovableLetters", "Set-CopyRemovableLetters $key $Letters ([ref]$changed)", "SanPolicy -Value 1", "'\\DosDevices\\' + ([string]$vol.DriveLetter)", "#cdrom", "Complete-Move\\.cmd", "function Get-VolumeKey",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("Switch-ToCopy.ps1 lacks %s", want)
@@ -126,7 +126,7 @@ func TestMoveFirstStartDynamicMountsCdAndBackup(t *testing.T) {
 	s := string(sw)
 	for _, want := range []string{
 		"function Get-VolumeOf", "function Get-MountFolders", "function Get-FolderOnlyVolumes", "volumeId = ''; serial = 0; capacity = 0; dynamic = (-not $part); mounts = @()",
-		"$name = '\\??\\Volume' + $Matches[1]", "$script:SourceCdLetters = @($sourceCd", "$out['cdLetters'] = @($script:SourceCdLetters)", "$letter = $freeCd[0]",
+		"'DMIO:ID:') + $guid.ToByteArray()", "$script:SourceCdLetters = @($sourceCd", "$out['cdLetters'] = @($script:SourceCdLetters)", "$letter = $freeCd[0]",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("Switch-ToCopy.ps1 lacks %s", want)

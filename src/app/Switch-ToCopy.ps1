@@ -951,10 +951,32 @@ function Get-VolumeId([string]$Path, [bool]$AllowSystem = $false) {
         $vol = Get-VolumeOf $Path
         if ($vol -and ([string]$vol.DeviceID) -match '(\{[0-9a-fA-F-]{36}\})') {
             if (-not $AllowSystem -and ($vol.BootVolume -or $vol.SystemVolume)) { throw ($Path + ' is on this computer''s Windows disk, which the moved server does not keep. Nothing was changed.') }
+            # Windows names a dynamic volume "DMIO:ID:" and the volume GUID
+            # in MountedDevices, usually only under its drive letter (lab run
+            # 5): read the letter's value, then the \??\Volume{GUID} value, then
+            # any value holding DMIO:ID: and this volume's GUID.
+            $guid = [guid]$Matches[1]
+            $dmio = [byte[]]([Text.Encoding]::ASCII.GetBytes('DMIO:ID:') + $guid.ToByteArray())
             $md = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\MountedDevices', $false)
-            $name = '\??\Volume' + $Matches[1]
             $id = $null
-            if ($md) { try { $id = $md.GetValue($name) } finally { $md.Close() } }
+            if ($md) {
+                try {
+                    $names = @()
+                    if ($vol.DriveLetter) { $names += ('\DosDevices\' + ([string]$vol.DriveLetter).Substring(0, 1).ToUpper() + ':') }
+                    $names += ('\??\Volume{' + $guid.ToString() + '}')
+                    foreach ($n in $names) {
+                        $v = $md.GetValue($n)
+                        if ($v -is [byte[]]) { $id = $v; break }
+                    }
+                    if (-not $id) {
+                        $want = [Convert]::ToBase64String($dmio)
+                        foreach ($n in @($md.GetValueNames())) {
+                            $v = $md.GetValue($n)
+                            if ($v -is [byte[]] -and [Convert]::ToBase64String($v) -eq $want) { $id = $v; break }
+                        }
+                    }
+                } finally { $md.Close() }
+            }
             if ($id -is [byte[]]) { return [byte[]]$id }
         }
         throw ('No volume of this computer is at ' + $Path + '. Nothing was changed.')
