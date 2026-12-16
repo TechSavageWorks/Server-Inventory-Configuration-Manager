@@ -33,6 +33,9 @@ func (s *rvStore) accessCutover(agent string, spec replJobSpec, action string) e
 			continue
 		}
 		if agent == r.Agent && spec.ID != "" && (r.Job == spec.ID || r.ReverseJob == spec.ID) {
+			if !s.accessAvailableLocked(*r) {
+				return errAccessReserved
+			}
 			if action != "cutover" {
 				return errors.New("open the isolated job and use Cut over now so both adapters can be checked")
 			}
@@ -47,27 +50,69 @@ func (s *rvStore) accessCutover(agent string, spec replJobSpec, action string) e
 	return nil
 }
 
-// An active adapter belongs to one operation even when a different job
-// or operator would like to protect the same Windows installation.
+var errAccessReserved = errors.New("another isolation plan uses this server, disk, adapter or address. Check Isolated jobs and confirm ownership before continuing")
+
+// A job ID is local to its agent. Names and a hash of the whole pair
+// alone cannot detect a single disk or adapter shared by two jobs.
 func (s *rvStore) accessAvailable(r rvRecord) bool {
-	a := r.Access
-	for _, item := range s.List() {
-		b := item.Access
-		if item.ID == r.ID || !b.active() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	return s.accessAvailableLocked(r)
+}
+
+func (s *rvStore) accessAvailableLocked(r rvRecord) bool {
+	if s.problem != nil || r.Access == nil {
+		return false
+	}
+	for _, item := range s.records {
+		if item.ID == r.ID || !item.Access.active() {
 			continue
 		}
-		if item.Agent == r.Agent && item.Job == r.Job || b.Hardware == a.Hardware {
+		if item.Agent == r.Agent || r.Access.overlaps(item.Access) {
 			return false
-		}
-		if strings.EqualFold(a.Host, b.Host) {
-			for _, name := range []string{a.Choice.Original, a.Choice.Replacement} {
-				if strings.EqualFold(name, b.Choice.Original) || strings.EqualFold(name, b.Choice.Replacement) {
-					return false
-				}
-			}
 		}
 	}
 	return true
+}
+
+func (a *clientAccess) overlaps(b *clientAccess) bool {
+	if a.Source == b.Source || a.Hardware == b.Hardware {
+		return true
+	}
+	for _, disk := range []string{a.OriginalDisk, a.ReplacementDisk} {
+		if disk != "" && (disk == b.OriginalDisk || disk == b.ReplacementDisk) {
+			return true
+		}
+	}
+	for _, id := range a.Resources {
+		for _, other := range b.Resources {
+			if id == other {
+				return true
+			}
+		}
+	}
+	if !strings.EqualFold(a.Host, b.Host) {
+		return false
+	}
+	for _, name := range []string{a.Choice.Original, a.Choice.Replacement} {
+		if strings.EqualFold(name, b.Choice.Original) || strings.EqualFold(name, b.Choice.Replacement) {
+			return true
+		}
+	}
+	if !strings.EqualFold(a.Network, b.Network) {
+		return false
+	}
+	// The same test client can check several servers. Its exception
+	// must never admit one of those servers as the test client.
+	if a.Profile != nil {
+		for _, addr := range a.Profile.Addresses {
+			if addr.IP == b.Choice.TestIP || b.Profile != nil && b.Profile.contains(addr.IP) {
+				return true
+			}
+		}
+	}
+	return b.Profile != nil && b.Profile.contains(a.Choice.TestIP)
 }
 
 func (r rvRecord) accessCurrent(version int) error {
@@ -167,12 +212,15 @@ func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rv
 	}
 	first := a.Version == 0 && a.State == accessRemoved && a.Pending == ""
 	if first {
-		if next != accessOriginal && next != accessReplacement || p.Original.Power != "Running" || p.Replacement.Power != "Running" || !a.exact(p, r.ID, accessRemoved) || !s.accessAvailable(*r) {
+		if next != accessOriginal && next != accessReplacement || p.Original.Power != "Running" || p.Replacement.Power != "Running" || !a.exact(p, r.ID, accessRemoved) {
 			return errors.New("use two unreserved Hyper-V adapters without existing network rules")
+		}
+		if !s.accessAvailable(*r) {
+			return errAccessReserved
 		}
 	} else {
 		current, ok := s.Get(r.ID)
-		if !ok || current.accessCurrent(a.Version) != nil || nativeHash(current.Access) != nativeHash(a) {
+		if !ok || current.Agent != r.Agent || current.Job != r.Job || current.accessCurrent(a.Version) != nil || nativeHash(current.Access) != nativeHash(a) {
 			return errAccessDrift
 		}
 		if next == accessClosed || next == accessRemoved {
@@ -181,6 +229,8 @@ func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rv
 			}
 		} else if !r.canOpenAccess(next) || !a.exact(p, r.ID, a.State) {
 			return errAccessDrift
+		} else if !s.accessAvailable(*r) {
+			return errAccessReserved
 		}
 		if !p.permits(next) {
 			return errAccessPower

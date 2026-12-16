@@ -157,6 +157,7 @@ func rvCopyReceipt[T any](p *T) *T {
 func rvClone(r rvRecord) rvRecord {
 	if r.Access != nil {
 		a := *r.Access
+		a.Resources = append([]string(nil), a.Resources...)
 		a.Events = append([]accessEvent(nil), a.Events...)
 		if a.Profile != nil {
 			profile := a.Profile.clone()
