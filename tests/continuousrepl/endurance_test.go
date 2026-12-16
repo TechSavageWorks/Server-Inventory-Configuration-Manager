@@ -43,6 +43,7 @@ func TestSQLiteRecoveryEndurance(t *testing.T) {
 			t.Fatal("missing pre-exit proof")
 		}
 		held := round % len(set)
+		traces := make([]cr.FixtureTrace, len(set))
 		for i, name := range names {
 			image, err := os.ReadFile(filepath.Join(root, "source", name))
 			check(t, err)
@@ -57,6 +58,7 @@ func TestSQLiteRecoveryEndurance(t *testing.T) {
 			if len(batch.records) == 0 {
 				t.Fatal("expected a changed member")
 			}
+			traces[i] = cr.FixtureTrace{From: m.witness.Tip, Image: base[i], Changes: batch.records}
 			history[i] += stageLedgerLog(t, m, batch, i == held)
 			m.witness.Tip = batch.tip
 			m.witness.ImageDigest = sha256.Sum256(image)
@@ -81,7 +83,7 @@ func TestSQLiteRecoveryEndurance(t *testing.T) {
 		} else if !errors.Is(err, cr.ErrSequence) {
 			t.Fatalf("expected an incomplete receiver at %s: %v", last, err)
 		}
-		if err := authority.inspect(t, set, generation, never); !errors.Is(err, cr.ErrSequence) {
+		if err := authority.inspect(t, set, generation, traces, never); !errors.Is(err, cr.ErrSequence) {
 			t.Fatalf("incomplete history %s: %v", last, err)
 		}
 		generation++
@@ -91,6 +93,8 @@ func TestSQLiteRecoveryEndurance(t *testing.T) {
 		pauseLedgerSet(t, set, generation)
 		for i := range set {
 			m := &set[i]
+			// A receipt-only retry changes the Pause generation, never the writer data.
+			traces[i] = cr.FixtureTrace{From: m.witness.Tip, Image: base[i]}
 			m.reopen(t)
 			p, err := m.target.Progress()
 			check(t, err)
@@ -99,7 +103,7 @@ func TestSQLiteRecoveryEndurance(t *testing.T) {
 			}
 		}
 		checked := 0
-		check(t, authority.inspect(t, set, generation, func(images [][]byte) error {
+		check(t, authority.inspect(t, set, generation, traces, func(images [][]byte) error {
 			checked++
 			got := ledgerDigests(t, names, images, "recover-"+last)
 			if !bytes.Equal(got, bytes.Repeat(expected, 2)) {
@@ -239,10 +243,16 @@ func (a *ledgerAuthority) resume(t *testing.T, set []member, generation uint64) 
 	}
 }
 
-func (a *ledgerAuthority) inspect(t *testing.T, set []member, generation uint64, validate func([][]byte) error) error {
+func (a *ledgerAuthority) inspect(t *testing.T, set []member, generation uint64, traces []cr.FixtureTrace, validate func([][]byte) error) error {
 	t.Helper()
 	g, sources, targets := freeze(t, set)
-	pin, err := g.WriterPin()
+	var pin []byte
+	var err error
+	if generation == 1 {
+		pin, err = g.WriterPin()
+	} else {
+		pin, err = g.WriterPinFromTrace(context.Background(), a.previous, traces)
+	}
 	check(t, err)
 	f, err := os.CreateTemp(a.pins, "stopped-")
 	check(t, err)
