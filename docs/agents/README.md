@@ -1,0 +1,445 @@
+# Agent rule index
+
+Every numbered rule that used to live in `AGENTS.md`, moved word for word on 2026-12-15 so `AGENTS.md` stays short enough for every agent to load whole. Rule numbers are unchanged. Find "rule N" here, or open `docs/agents/rules/` and search for `id="rule-N"`.
+
+- [`AGENTS.md`](../../AGENTS.md): the short working rules every contributor reads first.
+- [Working notes](working-notes.md): the full build, release, layout and repository-standard notes and the topic notes that had no rule number.
+- [Release preparation history](release-preparation-history.md): the 3.4.7 to 3.5.45 "release preparation" paragraphs.
+
+Numbers are not continuous: there is no rule 154–159, 217 or 229–231. Some numbers were given twice by parallel work (151, 204, 207, 208, 216); both entries are kept and the second gets the anchor `rule-N-2` (third `rule-N-3`).
+
+## Adding a rule
+
+Give a new rule the next free number (one above the highest below), add it to the matching file in `rules/` (create the next ten-rule file when needed), and add its line here. Change `AGENTS.md` only for a rule every contributor must know before any change; keep it under 16,000 characters (`scripts/check_layout.py` enforces it).
+
+## Rules 1–10
+
+| Rule | Title |
+|---|---|
+| [1](rules/001-010.md#rule-1) | Preserve the original layout, collectors, reporting, report viewer, scope controls, and icon unless … |
+| [2](rules/001-010.md#rule-2) | Update appVersion, collectorVersion, and the original standalone collector's scriptVersion consisten… |
+| [3](rules/001-010.md#rule-3) | Link the approved SVG-derived icon and Windows file/product version metadata during compilation with… |
+| [4](rules/001-010.md#rule-4) | Keep the portable filename stable |
+| [5](rules/001-010.md#rule-5) | Settings, updater logs/cache/downloads/health/rollback, and browser session files belong under per-u… |
+| [6](rules/001-010.md#rule-6) | Startup checks follow the authenticated first UI paint |
+| [7](rules/001-010.md#rule-7) | Never automatically download, install, or restart |
+| [8](rules/001-010.md#rule-8) | Validate HTTPS/redirect hosts, exact repository and version paths, size, SHA-256, PE sections/entryp… |
+| [9](rules/001-010.md#rule-9) | The downloaded application is its own native helper |
+| [10](rules/001-010.md#rule-10) | Launch the interface only in an app-owned guest browser profile with extensions and sync disabled |
+
+## Rules 11–20
+
+| Rule | Title |
+|---|---|
+| [11](rules/011-020.md#rule-11) | Persist native window bounds/maximized state in Settings/window.json, separately from inventory sett… |
+| [12](rules/011-020.md#rule-12) | Compile the approved ICO into the EXE |
+| [13](rules/011-020.md#rule-13) | Keep credentials, tokens, private signing keys, and customer data out of source and artifacts |
+| [14](rules/011-020.md#rule-14) | Preserve the user-approved 3.2.10 collection workspace improvements |
+| [15](rules/011-020.md#rule-15) | Run scripts/test_workspace.cjs against the production HTML/CSP before packaging |
+| [16](rules/011-020.md#rule-16) | The published, user-approved 3.2.11 changes only targeted report startup cycle handling and bounded … |
+| [17](rules/011-020.md#rule-17) | The 2026-10-30 report candidate is user-requested source work, not a published release |
+| [18](rules/011-020.md#rule-18) | The update bar |
+| [19](rules/011-020.md#rule-19) | Low resolution is a requirement, not a nicety |
+| [20](rules/011-020.md#rule-20) | The backend is never the foreground process |
+
+## Rules 21–30
+
+| Rule | Title |
+|---|---|
+| [21](rules/021-030.md#rule-21) | The 2026-11-10 report redesign is user-requested |
+| [22](rules/021-030.md#rule-22) | The 2026-11-12 restore feature is user-requested |
+| [23](rules/021-030.md#rule-23) | On 2026-11-12 the owner renamed the application to Server Inventory and Migration Manager everywhere… |
+| [24](rules/021-030.md#rule-24) | The 2026-11-12 file share migration |
+| [25](rules/021-030.md#rule-25) | The 2026-11-25 VMware migration features |
+| [26](rules/021-030.md#rule-26) | Code signing |
+| [27](rules/021-030.md#rule-27) | Phase 3 targets |
+| [28](rules/021-030.md#rule-28) | The 2026-11-25 disk converter |
+| [29](rules/021-030.md#rule-29) | Hyper-V as a migration source |
+| [30](rules/021-030.md#rule-30) | Replication and the central console |
+
+## Rules 31–40
+
+| Rule | Title |
+|---|---|
+| [31](rules/031-040.md#rule-31) | Disk fix-ups |
+| [32](rules/031-040.md#rule-32) | Send to a host |
+| [33](rules/031-040.md#rule-33) | P2V in the Disk converter |
+| [34](rules/031-040.md#rule-34) | Copying running Hyper-V VMs |
+| [35](rules/031-040.md#rule-35) | Endpoint protection |
+| [36](rules/031-040.md#rule-36) | One Migration and replication area |
+| [37](rules/031-040.md#rule-37) | Receiver discovery |
+| [38](rules/031-040.md#rule-38) | Works with |
+| [39](rules/031-040.md#rule-39) | Move VMs from one console |
+| [40](rules/031-040.md#rule-40) | Nothing installed in the machine being moved |
+
+## Rules 41–50
+
+| Rule | Title |
+|---|---|
+| [41](rules/041-050.md#rule-41) | Migration plans |
+| [42](rules/041-050.md#rule-42) | vSphere-style inventory |
+| [43](rules/041-050.md#rule-43) | Build Hyper-V hosts |
+| [44](rules/041-050.md#rule-44) | Discovery and readiness reports |
+| [45](rules/041-050.md#rule-45) | Waves and bulk actions |
+| [46](rules/041-050.md#rule-46) | Migration scenarios |
+| [47](rules/041-050.md#rule-47) | No-touch cutover |
+| [48](rules/041-050.md#rule-48) | Browse buttons for path fields |
+| [49](rules/041-050.md#rule-49) | New migration |
+| [50](rules/041-050.md#rule-50) | Native feel |
+
+## Rules 51–60
+
+| Rule | Title |
+|---|---|
+| [51](rules/051-060.md#rule-51) | Full window width and density |
+| [52](rules/051-060.md#rule-52) | All jobs and servers |
+| [53](rules/051-060.md#rule-53) | Stalled rounds, cutover recovery and receiver addresses |
+| [54](rules/051-060.md#rule-54) | Discovery save folder |
+| [55](rules/051-060.md#rule-55) | Confirmations |
+| [56](rules/051-060.md#rule-56) | SQL Server and domain controller checks |
+| [57](rules/051-060.md#rule-57) | Batched merges |
+| [58](rules/051-060.md#rule-58) | VDDK reads |
+| [59](rules/051-060.md#rule-59) | File shares between two other servers |
+| [60](rules/051-060.md#rule-60) | Fluid density |
+
+## Rules 61–70
+
+| Rule | Title |
+|---|---|
+| [61](rules/061-070.md#rule-61) | Update channels and the test branch |
+| [62](rules/061-070.md#rule-62) | Roll back after a cutover |
+| [63](rules/061-070.md#rule-63) | Hyper-V change tracking |
+| [64](rules/061-070.md#rule-64) | Current sign-in on every account field |
+| [65](rules/061-070.md#rule-65) | Copy methods per VM and virtual TPM VMs |
+| [66](rules/061-070.md#rule-66) | Discovery beside migrations |
+| [67](rules/061-070.md#rule-67) | Protect production while copying |
+| [68](rules/061-070.md#rule-68) | VM console |
+| [69](rules/061-070.md#rule-69) | Migration UX |
+| [70](rules/061-070.md#rule-70) | Is change tracking working? |
+
+## Rules 71–80
+
+| Rule | Title |
+|---|---|
+| [71](rules/071-080.md#rule-71) | Browser demo and feature tour |
+| [72](rules/071-080.md#rule-72) | Move SQL databases |
+| [73](rules/071-080.md#rule-73) | Least data, least time |
+| [74](rules/071-080.md#rule-74) | Restore onto a new server |
+| [75](rules/071-080.md#rule-75) | Move a server live |
+| [76](rules/071-080.md#rule-76) | What to restore |
+| [77](rules/071-080.md#rule-77) | Move a domain controller |
+| [78](rules/071-080.md#rule-78) | Hyper-V commands name their module |
+| [79](rules/071-080.md#rule-79) | Logs per VM and the fix-up wait |
+| [80](rules/071-080.md#rule-80) | Full subnet masks |
+
+## Rules 81–90
+
+| Rule | Title |
+|---|---|
+| [81](rules/081-090.md#rule-81) | Windows release first; tour and README afterward |
+| [82](rules/081-090.md#rule-82) | Fix-up results stay true |
+| [83](rules/081-090.md#rule-83) | The old VM as it is now |
+| [84](rules/081-090.md#rule-84) | Hardware identity |
+| [85](rules/081-090.md#rule-85) | Fast CI and releases |
+| [86](rules/081-090.md#rule-86) | Time synchronization for domain controllers |
+| [87](rules/081-090.md#rule-87) | Read every adapter, switch and address |
+| [88](rules/081-090.md#rule-88) | Static IP settings from Hyper-V sources |
+| [89](rules/081-090.md#rule-89) | Discovery opens where it was left |
+| [90](rules/081-090.md#rule-90) | No test builds for now |
+
+## Rules 91–100
+
+| Rule | Title |
+|---|---|
+| [91](rules/091-100.md#rule-91) | Two Discovery connections at once |
+| [92](rules/091-100.md#rule-92) | Live Hyper-V utilization |
+| [93](rules/091-100.md#rule-93) | Live VMware utilization |
+| [94](rules/091-100.md#rule-94) | Hyper-V Summary like an ESXi host's |
+| [95](rules/091-100.md#rule-95) | Live progress for vSphere tasks |
+| [96](rules/091-100.md#rule-96) | Plans reconnect their Hyper-V host, and task waits outlast slow vCenters |
+| [97](rules/091-100.md#rule-97) | Switch and storage array connectors |
+| [98](rules/091-100.md#rule-98) | Hands-off first boot |
+| [99](rules/091-100.md#rule-99) | Built-in verification |
+| [100](rules/091-100.md#rule-100) | Backups and identity |
+
+## Rules 101–110
+
+| Rule | Title |
+|---|---|
+| [101](rules/101-110.md#rule-101) | Every node of a Hyper-V cluster |
+| [102](rules/101-110.md#rule-102) | Any number of Discovery connections |
+| [103](rules/101-110.md#rule-103) | VMware summaries like Hyper-V's |
+| [104](rules/101-110.md#rule-104) | Remembered places |
+| [105](rules/101-110.md#rule-105) | Sortable tables |
+| [106](rules/101-110.md#rule-106) | Recovery points and checkpoints of new VMs |
+| [107](rules/101-110.md#rule-107) | Alerts |
+| [107a](rules/101-110.md#rule-107a) | Guided email setup |
+| [108](rules/101-110.md#rule-108) | Room around controls |
+| [109](rules/101-110.md#rule-109) | Converter formats, compression levels and Verify copy |
+| [110](rules/101-110.md#rule-110) | Plans from a list and templates |
+
+## Rules 111–120
+
+| Rule | Title |
+|---|---|
+| [111](rules/111-120.md#rule-111) | Command line |
+| [112](rules/111-120.md#rule-112) | Raw device mappings |
+| [113](rules/111-120.md#rule-113) | Customers and sites |
+| [114](rules/111-120.md#rule-114) | Support bundle |
+| [115](rules/111-120.md#rule-115) | New migration's How and Review |
+| [116](rules/111-120.md#rule-116) | Recent actions |
+| [117](rules/111-120.md#rule-117) | Help from an error |
+| [118](rules/111-120.md#rule-118) | Column choice |
+| [119](rules/111-120.md#rule-119) | Cutover actions |
+| [120](rules/111-120.md#rule-120) | Linux fix-up after cutover |
+
+## Rules 121–130
+
+| Rule | Title |
+|---|---|
+| [121](rules/121-130.md#rule-121) | Changed-block tracking for the Linux agent |
+| [122](rules/121-130.md#rule-122) | Dry run |
+| [123](rules/121-130.md#rule-123) | Agent push through PowerShell remoting |
+| [124](rules/121-130.md#rule-124) | One wizard design |
+| [125](rules/121-130.md#rule-125) | Host archive |
+| [126](rules/121-130.md#rule-126) | Verification progress |
+| [127](rules/121-130.md#rule-127) | Highly available plans after cutover |
+| [128](rules/121-130.md#rule-128) | Rolled back is a state |
+| [129](rules/121-130.md#rule-129) | Fix up without an account |
+| [130](rules/121-130.md#rule-130) | A VM an earlier cutover left |
+
+## Rules 131–140
+
+| Rule | Title |
+|---|---|
+| [131](rules/131-140.md#rule-131) | Movable tabs |
+| [132](rules/131-140.md#rule-132) | Pause one VM, and overdue cutovers |
+| [133](rules/131-140.md#rule-133) | One checklist after a cutover |
+| [134](rules/131-140.md#rule-134) | Prepare and fix up is a wizard |
+| [135](rules/131-140.md#rule-135) | Pinned list actions and buttons that stay put |
+| [136](rules/131-140.md#rule-136) | Plain messages and Check now |
+| [137](rules/131-140.md#rule-137) | One line per row and a details pane |
+| [138](rules/131-140.md#rule-138) | Pick the source in place |
+| [139](rules/131-140.md#rule-139) | Same kind, same size |
+| [140](rules/131-140.md#rule-140) | Where a new VM starts |
+
+## Rules 141–150
+
+| Rule | Title |
+|---|---|
+| [141](rules/141-150.md#rule-141) | Size on Hyper-V |
+| [142](rules/141-150.md#rule-142) | Room for the content |
+| [143](rules/141-150.md#rule-143) | Fixed options stay out of the list |
+| [144](rules/141-150.md#rule-144) | Every plan at once, and row text never cut off |
+| [145](rules/141-150.md#rule-145) | Role-aware cutover for SQL Server and domain controllers |
+| [146](rules/141-150.md#rule-146) | Right-click menus, the menu bar and icons |
+| [147](rules/141-150.md#rule-147) | Tasks column and Read again |
+| [148](rules/141-150.md#rule-148) | Local 12-hour times |
+| [149](rules/141-150.md#rule-149) | Windows not starting and encrypted copies |
+| [150](rules/141-150.md#rule-150) | Per-VM settings |
+
+## Rules 151–160
+
+| Rule | Title |
+|---|---|
+| [151](rules/151-160.md#rule-151) | Make room on the cluster |
+| [151 (2)](rules/151-160.md#rule-151-2) | Appearance, toolbar and VM menus |
+| [152](rules/151-160.md#rule-152) | Running work shows in the row |
+| [153](rules/151-160.md#rule-153) | Make room with Dynamic Memory |
+| [160](rules/151-160.md#rule-160) | Act where the VM runs now |
+
+## Rules 161–170
+
+| Rule | Title |
+|---|---|
+| [161](rules/161-170.md#rule-161) | Diagnose start problem |
+| [162](rules/161-170.md#rule-162) | Form grids line up |
+| [163](rules/161-170.md#rule-163) | One output folder, never the Desktop |
+| [164](rules/161-170.md#rule-164) | Action options open in their own window |
+| [165](rules/161-170.md#rule-165) | Same actions in every view |
+| [166](rules/161-170.md#rule-166) | One icon per feature |
+| [167](rules/161-170.md#rule-167) | Every disabled control says why |
+| [168](rules/161-170.md#rule-168) | The new VM from the old one |
+| [169](rules/161-170.md#rule-169) | Role badges |
+| [170](rules/161-170.md#rule-170) | Reports for review and export |
+
+## Rules 171–180
+
+| Rule | Title |
+|---|---|
+| [171](rules/171-180.md#rule-171) | Drag to reorder |
+| [172](rules/171-180.md#rule-172) | Read other servers |
+| [173](rules/171-180.md#rule-173) | No empty space under a list's actions, and Tasks holds every pane's actions |
+| [174](rules/171-180.md#rule-174) | Entra ID joined VMs after a cutover |
+| [175](rules/171-180.md#rule-175) | Directory and Exchange discovery |
+| [176](rules/171-180.md#rule-176) | Guided directory fixes |
+| [177](rules/171-180.md#rule-177) | Object trees in exported reports |
+| [178](rules/171-180.md#rule-178) | Directory and Exchange trees |
+| [179](rules/171-180.md#rule-179) | Server2025 runners |
+| [180](rules/171-180.md#rule-180) | Directory management from the tree |
+
+## Rules 181–190
+
+| Rule | Title |
+|---|---|
+| [181](rules/181-190.md#rule-181) | Directory sources details |
+| [182](rules/181-190.md#rule-182) | Users and groups like Active Directory Users and Computers |
+| [183](rules/181-190.md#rule-183) | Quick releases |
+| [184](rules/181-190.md#rule-184) | The first-start checkpoint never stays behind |
+| [185](rules/181-190.md#rule-185) | No NTLM, shells or temp compiles in remote reads |
+| [186](rules/181-190.md#rule-186) | Every report as a web page, Word and PDF |
+| [187](rules/181-190.md#rule-187) | Logs say what actually happens |
+| [188](rules/181-190.md#rule-188) | The rebuild checklist sees what is done |
+| [189](rules/181-190.md#rule-189) | A new node not in the domain yet |
+| [190](rules/181-190.md#rule-190) | Host health checks |
+
+## Rules 191–200
+
+| Rule | Title |
+|---|---|
+| [191](rules/191-200.md#rule-191) | A step that stops part way |
+| [192](rules/191-200.md#rule-192) | Cluster validation results |
+| [193](rules/191-200.md#rule-193) | Verify's comparison and the live migration test |
+| [194](rules/191-200.md#rule-194) | Host time zone |
+| [195](rules/191-200.md#rule-195) | Install WebView2 when nothing can show the window |
+| [196](rules/191-200.md#rule-196) | Disks that come and go |
+| [197](rules/191-200.md#rule-197) | One flow per migration or replication |
+| [198](rules/191-200.md#rule-198) | A running target becomes the moved server |
+| [199](rules/191-200.md#rule-199) | The receive folder picks itself |
+| [200](rules/191-200.md#rule-200) | Drive a live target move from the admin computer |
+
+## Rules 201–210
+
+| Rule | Title |
+|---|---|
+| [201](rules/201-210.md#rule-201) | Administrator rights, said and offered |
+| [202](rules/201-210.md#rule-202) | Find installed agents and pick servers to replicate |
+| [203](rules/201-210.md#rule-203) | Guest drivers for KVM targets |
+| [204](rules/201-210.md#rule-204) | Batch moves to Nutanix AHV, Proxmox VE and Scale HyperCore with per-VM pairing media |
+| [204 (2)](rules/201-210.md#rule-204-2) | Every flow guided, no detours |
+| [205](rules/201-210.md#rule-205) | A clean, calm look |
+| [206](rules/201-210.md#rule-206) | What matters first, and nothing opens inside a list |
+| [207](rules/201-210.md#rule-207) | One place for each kind of action |
+| [207 (2)](rules/201-210.md#rule-207-2) | Every feature checks its own results |
+| [207 (3)](rules/201-210.md#rule-207-3) | One Plans pane |
+| [208](rules/201-210.md#rule-208) | Logs are copiable, and jobs show their disks everywhere |
+| [208 (2)](rules/201-210.md#rule-208-2) | In-use files of drive copies come from a shadow copy |
+| [209](rules/201-210.md#rule-209) | Agents update themselves |
+| [210](rules/201-210.md#rule-210) | Faster drive copies and Network now |
+
+## Rules 211–220
+
+| Rule | Title |
+|---|---|
+| [211](rules/211-220.md#rule-211) | Copy records survive readers, and pairing keeps the server |
+| [212](rules/211-220.md#rule-212) | What the copy holds |
+| [213](rules/211-220.md#rule-213) | Copies resume where they stopped |
+| [214](rules/211-220.md#rule-214) | Several disks into a running target |
+| [215](rules/211-220.md#rule-215) | The system drive copied as files |
+| [216](rules/211-220.md#rule-216) | Replicate folders |
+| [216 (2)](rules/211-220.md#rule-216-2) | Replica checks |
+| [218](rules/211-220.md#rule-218) | Failover monitoring of agent jobs |
+| [218a](rules/211-220.md#rule-218a) | Background alerts and failover approval |
+| [219](rules/211-220.md#rule-219) | Re-IP rules by subnet |
+| [220](rules/211-220.md#rule-220) | Boot order |
+
+## Rules 221–230
+
+| Rule | Title |
+|---|---|
+| [221](rules/221-230.md#rule-221) | One to many and chained replication |
+| [222](rules/221-230.md#rule-222) | Start from a restored copy |
+| [223](rules/221-230.md#rule-223) | DNS changes and an estimate for agent replication jobs |
+| [224](rules/221-230.md#rule-224) | Protect in reverse and fail back |
+| [225](rules/221-230.md#rule-225) | KVM-family sources |
+| [226](rules/221-230.md#rule-226) | Space guard, the files method's space and open files on D |
+| [227](rules/221-230.md#rule-227) | SNMP traps, a REST API and a PowerShell module |
+| [228](rules/221-230.md#rule-228) | Disk size calculator |
+
+## Rules 231–240
+
+| Rule | Title |
+|---|---|
+| [232](rules/231-240.md#rule-232) | Job details and this computer's role |
+| [233](rules/231-240.md#rule-233) | Every summary tile does something you can see |
+| [234](rules/231-240.md#rule-234) | Rename and disconnect the old KVM-family VM after a cutover |
+| [235](rules/231-240.md#rule-235) | Make a running target's copies permanent |
+| [236](rules/231-240.md#rule-236) | C |
+| [237](rules/231-240.md#rule-237) | Resumable shadow-copy open-file transfers and idle timeout |
+| [238](rules/231-240.md#rule-238) | Unfinished VHDX reclaim, accurate FilesOnly job status, and visible/remembered agent updates |
+| [239](rules/231-240.md#rule-239) | Stitch UI/UX overhaul |
+| [240](rules/231-240.md#rule-240) | Hardened remembered agent sign-ins and passwordless direct paired-TLS agent updates |
+
+## Rules 241–250
+
+| Rule | Title |
+|---|---|
+| [241](rules/241-250.md#rule-241) | Shadow-copy transport keepalives, streaming `snapopen`/`snaplinks`, fast link scanning, honest live-… |
+| [242](rules/241-250.md#rule-242) | Universal `error 5` shadow-copy fallback, tamper-protected system-drive exclusions, `vsPair.LastOK`,… |
+| [243](rules/241-250.md#rule-243) | Workspace polish toward the 3-pillar mockups |
+| [244](rules/241-250.md#rule-244) | Verified drive copy totals, honest delta-pass & shadow-copy progress, passwordless UI `directUpdate`… |
+| [245](rules/241-250.md#rule-245) | Essential metrics first, never crowded or truncated by variable detail — universal UI/UX rule |
+| [246](rules/241-250.md#rule-246) | Exact VSS shadow-copy storage attribution, modern detail popover, and Source vs |
+| [247](rules/241-250.md#rule-247) | Remote Admin Console support, paired Target Services, and `SIMMReceiver` service ownership |
+| [248](rules/241-250.md#rule-248) | Automated source VSS & System Volume Information |
+| [249](rules/241-250.md#rule-249) | Hardened `SIMMReceiver` service handoff, root-share `error 5` preservation, and long-running VSS aud… |
+| [250](rules/241-250.md#rule-250) | Replicate Servers UI/UX polish — slide-over Job Log drawer, toolbar Network popover, and compact Thi… |
+
+## Rules 251–260
+
+| Rule | Title |
+|---|---|
+| [251](rules/251-260.md#rule-251) | Admin Console multi-target Network Visualizer, single role indicator, streamlined bottom header, and… |
+| [252](rules/251-260.md#rule-252) | App-wide Tasks sidebar consistency — Plans, All jobs, Move VMs, Discovery, and Move SQL databases |
+| [253](rules/251-260.md#rule-253) | Simplified Replicate Servers entry points |
+| [254](rules/251-260.md#rule-254) | Persistent migration history and 4-phase cutover time estimation |
+| [255](rules/251-260.md#rule-255) | Targets view multi-drive destinations and Image folder clarity |
+| [256](rules/251-260.md#rule-256) | Migration history report |
+| [257](rules/251-260.md#rule-257) | The old server is off before the target takes over |
+| [258](rules/251-260.md#rule-258) | The app checks the moved server and the old server's services itself |
+| [259](rules/251-260.md#rule-259) | A live target move rolls back from any console |
+| [260](rules/251-260.md#rule-260) | Shared cutover readiness |
+
+## Rules 261–270
+
+| Rule | Title |
+|---|---|
+| [261](rules/261-270.md#rule-261) | Isolation before the name moves |
+| [262](rules/261-270.md#rule-262) | Monitoring keeps four things apart |
+| [262a](rules/261-270.md#rule-262a) | Copy age and verification |
+| [263](rules/261-270.md#rule-263) | Saved settings are checked against what the agent kept |
+| [264](rules/261-270.md#rule-264) | All jobs carries the shared readiness |
+| [265](rules/261-270.md#rule-265) | Server comparison names mappings, access, incompatible and missing evidence |
+| [266](rules/261-270.md#rule-266) | Closeout reports come from one record |
+| [267](rules/261-270.md#rule-267) | Lighter tracked rounds |
+| [268](rules/261-270.md#rule-268) | The last live-target rehearsal gaps |
+| [269](rules/261-270.md#rule-269) | Settings each copy method uses |
+| [270](rules/261-270.md#rule-270) | Real-time copies with built-in Windows methods, part 1 |
+
+## Rules 271–280
+
+| Rule | Title |
+|---|---|
+| [271](rules/271-280.md#rule-271) | Real-time copies, part 2 |
+| [272](rules/271-280.md#rule-272) | Quick copies without the sweep |
+| [273](rules/271-280.md#rule-273) | Live file replication settles deletes and renames within seconds |
+| [274](rules/271-280.md#rule-274) | One control for how current the copy is kept |
+| [275](rules/271-280.md#rule-275) | Unfinished New migrations |
+| [276](rules/271-280.md#rule-276) | Computer name after a live move |
+| [277](rules/271-280.md#rule-277) | Dynamic or fixed disk files |
+| [278](rules/271-280.md#rule-278) | Data still waiting to copy |
+| [279](rules/271-280.md#rule-279) | Service startup type in the cutover picker |
+| [280](rules/271-280.md#rule-280) | Application stages in the downtime estimate |
+
+## Rules 281–290
+
+| Rule | Title |
+|---|---|
+| [281](rules/281-290.md#rule-281) | Extend Windows drive |
+| [282](rules/281-290.md#rule-282) | Drive preview and capacity comparison |
+| [283](rules/281-290.md#rule-283) | Native replication and recovery |
+| [284](rules/281-290.md#rule-284) | Standalone Drive Extender |
+| [285](rules/281-290.md#rule-285) | Migration verification |
+| [286](rules/281-290.md#rule-286) | Client isolation |
+| [287](rules/281-290.md#rule-287) | Automatic startup for isolated Windows migrations |
+| [288](rules/281-290.md#rule-288) | Stopped agents heal themselves |

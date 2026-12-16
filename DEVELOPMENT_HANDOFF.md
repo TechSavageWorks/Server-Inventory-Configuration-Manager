@@ -1,3 +1,6 @@
+## Agent rules moved out of AGENTS.md · 2026-12-15
+
+`AGENTS.md` was about 816 KB, too long for Claude or Codex to load whole. It is now a 10 KB summary of the rules every change needs. All 288 numbered rules moved word for word into `docs/agents/rules/` (ten per file, anchors `#rule-N`, the second use of a duplicated number is `#rule-N-2`), with an index in `docs/agents/README.md`. Unnumbered notes went to `docs/agents/working-notes.md`, and the 3.4.7–3.5.45 release preparation paragraphs went to `docs/agents/release-preparation-history.md`. Rule numbers did not change. Add new rules to `docs/agents/rules/` and the index (289 is next), not to `AGENTS.md`. `docs/agents` is left out of the Windows CI fingerprint because no Windows test reads it.
 ## Phase 7 interruption trials · [PR #1044](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1044)
 
 Branch `feat/phase7-failure-recovery` started at `release/next` commit `55cf3624` for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847) step 3. Use matching Windows builds. New guided reverse jobs created with application checks already selected require the agent’s `return-recovery` capability. Existing jobs and operator-managed plans retain their previous workflow. No version, signing or publication change.
