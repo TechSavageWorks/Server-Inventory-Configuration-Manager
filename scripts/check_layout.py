@@ -78,7 +78,8 @@ def main():
     missing = [p for p in required if not (ROOT / p).is_file()]
     if missing:
         raise SystemExit('Missing layout inputs: ' + ', '.join(missing))
-    print('Repository layout verified. Application inputs stay together.')
+    print('Repository layout verified: 16 intentional root entries; application inputs stay together.')
+    print('Two additional entries are allowed for CLAUDE.md and the isolated internal/continuousrepl package.')
 
 if __name__ == '__main__':
     main()
