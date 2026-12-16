@@ -197,3 +197,46 @@ func TestLiveCutoverStopsWhenTheOldServerStaysOn(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// An update or restart after the shutdown step (PCRODBROCNEW, 2026-12-16):
+// the saved record, or one rebuilt when the old server is off, carries the
+// cutover on at Prepare without asking the old server anything.
+func TestLiveCutoverCarriesOnAtPrepareAfterARestart(t *testing.T) {
+	plan := lcTestPlan()
+	now := time.Now()
+	var first lcRunner
+	_ = first.Begin("a1", "j1", plan, now)
+	first.Run(&lcFake{cutDone: true, fail: "prepare"}, func(string) {}, time.Now)
+	saved := first.Saved(now)
+	if saved == nil {
+		t.Fatal("a stopped cutover was not kept")
+	}
+	for name, record := range map[string]*lcSaved{"saved": saved, "rebuilt": lcOffAlready("a1", "j1", plan, lcBinding(plan), now)} {
+		var r lcRunner
+		if !r.Restore(record, now) {
+			t.Fatalf("%s: not restored", name)
+		}
+		if err := r.Begin("a1", "j1", plan, now); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		f := &lcFake{}
+		r.Run(f, func(string) {}, time.Now)
+		if got := strings.Join(f.calls, ","); got != "prepare,restart" || !r.View().Done {
+			t.Fatalf("%s: ran %s", name, got)
+		}
+		if r.Saved(now) != nil {
+			t.Fatalf("%s: a finished cutover is still kept", name)
+		}
+	}
+	var stale lcRunner
+	if stale.Restore(saved, now.Add(13*time.Hour)) {
+		t.Fatal("an old record was restored")
+	}
+	other := lcTestPlan()
+	other.Pairs[0].Dest = `H:\`
+	var changed lcRunner
+	changed.Restore(saved, now)
+	if err := changed.Begin("a1", "j1", other, now); err == nil {
+		t.Fatal("a changed plan carried the old steps")
+	}
+}

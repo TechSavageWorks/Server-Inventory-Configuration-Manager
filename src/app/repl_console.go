@@ -765,6 +765,16 @@ func replAgentErrorHint(err error) string {
 	return ""
 }
 
+// CachedJobs is the agent's jobs as it last reported them (kept on disk).
+func (c *replConsole) CachedJobs(id string) []replJobView {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if live := c.live[id]; live != nil {
+		return append([]replJobView(nil), live.Jobs...)
+	}
+	return nil
+}
+
 // Live says whether the agent answered its last poll (ok is false for an
 // agent the console does not know).
 func (c *replConsole) Live(id string) (reachable, ok bool) {
