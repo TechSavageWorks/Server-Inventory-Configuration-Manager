@@ -196,6 +196,15 @@ func vsCheckTree(ctx context.Context, p vsPair, source, rel string, count *int) 
 	return vsCheckTreeSince(ctx, p, source, rel, count, time.Time{}, nil)
 }
 
+// vsSecurityWarn, when set, takes a security difference the check could not
+// put right instead of failing on it. The live cutover sets it and logs
+// every one; anything else still fails.
+var vsSecurityWarn func(string)
+
+// vsFoldersOnly: the final check compares the security of every folder,
+// not of each file. Tests that check files clear it.
+var vsFoldersOnly = true
+
 // vsChangedSlack allows for the two servers' clocks when an item is judged
 // changed after the copy started.
 const vsChangedSlack = 10 * time.Minute
@@ -253,7 +262,13 @@ func vsCheckTreeIn(ctx context.Context, p vsPair, source, rel string, count *int
 			*changed++
 			return nil
 		}
-		return fmt.Errorf("%s: %w", to, err)
+		if vsSecurityWarn == nil {
+			return fmt.Errorf("%s: %w", to, err)
+		}
+		// The cutover's check reports a security difference it could not
+		// put right and goes on (PCRODBROCNEW, 2026-12-16: a SYSVOL policy
+		// folder's auditing stopped the cutover while production was down).
+		vsSecurityWarn(fmt.Sprintf("%s: %v", to, err))
 	}
 	*count++
 	if si.FileAttributes&kind != windows.FILE_ATTRIBUTE_DIRECTORY {
@@ -275,6 +290,13 @@ func vsCheckTreeIn(ctx context.Context, p vsPair, source, rel string, count *int
 			continue
 		}
 		if p.System && vsIsSystemExcludedPath(child) {
+			continue
+		}
+		if vsFoldersOnly && !e.IsDir() {
+			// Files take their permissions from their folder in nearly
+			// every tree, and Robocopy copied each file's own security.
+			// Opening every file on the old server took hours on a drive
+			// of 42 million files (PCRODBROCNEW, 2026-12-16).
 			continue
 		}
 		if err := vsCheckTreeIn(ctx, p, source, child, count, since, changed, write); err != nil {

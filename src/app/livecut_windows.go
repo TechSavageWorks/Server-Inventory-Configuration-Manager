@@ -333,11 +333,11 @@ func (o *lcWindowsOps) waitServicesBack() (bool, string) {
 }
 
 // lcReuseFinal: a cutover retried after its share or permission check
-// failed reuses a final copy this recent instead of walking every file
+// failed reuses a final copy this recent (four hours, so an update installed mid-cutover still finds it) instead of walking every file
 // again (PCRODBROCNEW, 2026-12-16: each walk took 45 minutes while
 // production was down). Changes on the old server after that copy are not
 // brought across, as with any change after the final copy.
-const lcReuseFinal = 2 * time.Hour
+const lcReuseFinal = 4 * time.Hour
 
 func (o *lcWindowsOps) reusableFinal() bool {
 	plan := o.a.vsPlanCopy()
