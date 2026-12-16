@@ -33,7 +33,8 @@ func rvPlanReturn(c *replConsole, r rvRecord, h replAgentHello, spec replJobSpec
 func (r rvRecord) rvCanCutover(agent string, v replJobView, action string) bool {
 	f := r.Return
 	return action == "cutover" && agent == r.Agent && f != nil && r.State == rvStateProtecting && f.Step == rvCopying && r.requireAccess(accessClosed) == nil &&
-		f.Hold == "" && !f.FrozenAt.IsZero() && v.Spec.ID == r.ReverseJob && rvMatchesJob(r, v.Spec) && rvRevision(v.Spec) == f.ReverseRevision
+		f.Hold == "" && !f.FrozenAt.IsZero() && v.Spec.ID == r.ReverseJob && rvMatchesJob(r, v.Spec) && rvRevision(v.Spec) == f.ReverseRevision &&
+		(!f.ReviewOnInterrupt || v.Status.returnReady(f.recoveryDigest()))
 }
 
 // Caller holds the same operation lock as hold, freeze and restart. The
@@ -62,7 +63,7 @@ func (a *application) rvReviewedCutover(ctx context.Context, client replAgentAPI
 			return err
 		}
 	}
-	approval := rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt}
+	approval := rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt, Recovery: r.Return.recoveryDigest()}
 	if err = a.stageBoot(ctx, client, &r, v, accessReplacement, &approval); err != nil {
 		return err
 	}
@@ -99,15 +100,24 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 		if err != nil || job.Status.State == replStateCutover || job.Status.State == replStateCutDone {
 			return errors.New("the hold was saved. Check both servers directly because the copy could not be confirmed paused")
 		}
-		if job.Status.State != replStatePaused {
+		if job.Status.State != replStatePaused || f.ReviewOnInterrupt && job.Status.ReturnPause == "" {
 			if err = client.Action(ctx, r.ReverseJob, "pause"); err != nil {
 				return errors.New("the hold was saved. Verify whether the reverse copy paused before proceeding")
 			}
 		}
 		return nil
+	case "resume-return":
+		client, pause, err := a.rvPausedCopy(ctx, c, *r)
+		if err != nil {
+			return err
+		}
+		return store.rvResume(r, q, pause, time.Now().UTC(), func(approval rvResumeApproval) error {
+			return client.resumeReturn(ctx, approval)
+		})
 	case "freeze":
 		client, job, err := rvActiveCopy(ctx, c, *r)
-		if err != nil || job.Status.State != replStateIdle || !job.Status.Consistent || job.Status.Failures != 0 || job.Status.RecoveryPoint.IsZero() {
+		if err != nil || job.Status.State != replStateIdle || !job.Status.Consistent || job.Status.Failures != 0 || job.Status.RecoveryPoint.IsZero() ||
+			f.ReviewOnInterrupt && !job.Status.returnReady(f.recoveryDigest()) {
 			return errors.New("wait for this reverse job to finish a consistent copy and confirm the replacement before recording a freeze")
 		}
 		if r.Access != nil {
@@ -225,19 +235,53 @@ func rvActiveCopy(ctx context.Context, c *replConsole, r rvRecord) (replAgentAPI
 		return nil, empty, err
 	}
 	h, err := client.Hello(ctx)
-	if err != nil || !rvAgentMatches(h, r.Server) {
+	if err != nil || !rvAgentMatches(h, r.Server) || f.ReviewOnInterrupt && !rvRecoverySupported(h) {
 		return nil, empty, missing
 	}
 	jobs, err := client.Jobs(ctx)
 	if err != nil {
 		return nil, empty, err
 	}
-	for _, job := range jobs.Jobs {
-		if job.Spec.ID == r.ReverseJob && rvMatchesJob(r, job.Spec) && rvRevision(job.Spec) == f.ReverseRevision {
-			return client, job, nil
+	var match *replJobView
+	for i := range jobs.Jobs {
+		job := &jobs.Jobs[i]
+		if job.Spec.ID != r.ReverseJob && job.Spec.ReturnID != r.ID {
+			continue
 		}
+		if match != nil || job.Spec.ID != r.ReverseJob || !rvMatchesJob(r, job.Spec) || rvRevision(job.Spec) != f.ReverseRevision {
+			return nil, empty, missing
+		}
+		match = job
 	}
-	return nil, empty, missing
+	if match == nil {
+		return nil, empty, missing
+	}
+	return client, *match, nil
+}
+
+type rvResumer interface {
+	resumeReturn(context.Context, rvResumeApproval) error
+}
+
+// Repeat the live check at template, preview and submit. Both VMs must
+// be running in their distinct roles. The original is the paired media
+// receiver, never another booted application server.
+func (a *application) rvPausedCopy(ctx context.Context, c *replConsole, r rvRecord) (rvResumer, string, error) {
+	if !r.recoveryReview() || r.Access == nil || !r.Access.at(accessClosed) || r.Access.Source != r.Return.Boundary.Source {
+		return nil, "", errReturnPaused
+	}
+	client, job, err := rvActiveCopy(ctx, c, r)
+	if err != nil {
+		return nil, "", err
+	}
+	resumer, ok := client.(rvResumer)
+	if !ok || job.Status.State != replStatePaused || job.Status.RestoringServices || job.Status.Rehearsing || !recoveryDigest(job.Status.ReturnPause) {
+		return nil, "", errors.New("confirm the matching reverse copy is paused on the replacement. Keep both machines blocked")
+	}
+	if _, err := r.accessCopy(ctx, a.accessDriver(), client, job.Spec, accessReplacement); err != nil {
+		return nil, "", err
+	}
+	return resumer, job.Status.ReturnPause, nil
 }
 
 func (a *application) rvCloseGuided(store *rvStore, r *rvRecord) error {

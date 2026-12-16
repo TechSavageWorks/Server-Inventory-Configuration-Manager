@@ -79,7 +79,9 @@ func (a *replAgent) noteUncleanStop(reason string) {
 		if !job.interrupted {
 			continue
 		}
-		job.status.Message = "The agent stopped during a round; it runs again now."
+		if !job.spec.ReviewOnInterrupt {
+			job.status.Message = "The agent stopped during a round; it runs again now."
+		}
 		a.alertLocked(job, "warning", "stopped", "The round of "+job.spec.Name+" was cut short. "+reason)
 	}
 	a.saveLocked()

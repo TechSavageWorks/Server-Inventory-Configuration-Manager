@@ -321,6 +321,9 @@ func rvCompare(r rvRecord, raw string) (rvPreview, error) {
 			p.Report == prior.Report || prior.Loss.Expected < 0 || len(e.Acknowledged) < prior.Loss.Expected || nativeHash(e.Acknowledged[:prior.Loss.Expected]) != prior.Ledger {
 			problem("Use a fresh report with the approved machines, common point, fallback and every earlier acknowledged write in order.")
 		}
+		if f.Recovered != nil && !f.Recovered.continues(e.Acknowledged, p.Report) {
+			problem("The final report must retain every acknowledgement from the last recovery review in order. Use a new report reference.")
+		}
 	}
 	if f.Step == rvReview {
 		if nativeHash(e.Original) != p.Common {

@@ -148,6 +148,25 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			if console == nil {
 				return
 			}
+			if r.recoveryReview() {
+				ctx, cancel := context.WithTimeout(request.Context(), 45*time.Second)
+				defer cancel()
+				_, pause, err := a.rvPausedCopy(ctx, console, r)
+				var result any
+				if err == nil {
+					if input.Action == "template" {
+						result, err = r.recoveryTemplate(pause)
+					} else {
+						result, err = r.recoveryPreview(pause, input.Evidence, time.Now().UTC())
+					}
+				}
+				if err != nil {
+					a.replFail(response, http.StatusConflict, err.Error())
+					return
+				}
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true, input.Action: result})
+				return
+			}
 			b, err := r.rvReverseProof(console.Seen(r.Agent, r.ReverseJob), time.Now().UTC())
 			if err != nil {
 				a.replFail(response, http.StatusConflict, err.Error())
@@ -179,7 +198,7 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		return
 	}
 	switch input.Action {
-	case "hold", "resolve", "client", "reconcile", "freeze", "find-seed", "retry-review", "protect":
+	case "hold", "resolve", "resume-return", "client", "reconcile", "freeze", "find-seed", "retry-review", "protect":
 		record, ok := store.Get(input.ID)
 		if !ok {
 			a.replFail(response, http.StatusConflict, "Reopen the latest return record.")
@@ -422,6 +441,9 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 				return
 			}
 			spec, err := record.rvGuidedSpec(*forward, link, offered)
+			if err == nil && spec.ReviewOnInterrupt && !rvRecoverySupported(hello) {
+				err = errors.New("update the paired Windows agent before starting a reverse copy with application checks")
+			}
 			if err == nil {
 				err = record.rvCheckReceiverJobs(jobs.Jobs, nil)
 			}
