@@ -242,7 +242,7 @@ func TestVSCheckTreeComparesFoldersOnly(t *testing.T) {
 	}
 	err := vsSecuritySession(func() error {
 		n := 0
-		if err := vsCheckTree(context.Background(), vsPair{Dest: dst}, src, "", &n); err != nil {
+		if err := vsCheckTree(vsWithFoldersOnly(context.Background()), vsPair{Dest: dst}, src, "", &n); err != nil {
 			return err
 		}
 		if n != 2 {

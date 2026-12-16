@@ -256,7 +256,10 @@ func (o *lcWindowsOps) verifyFilesSel(final, deep bool, scope func(letter string
 					o.a.vsLog("Warning, %s: security on the copy still differs from the old server; check it after the cutover: %s", p.Letter+":", text)
 				}
 			}
-			err := vsCheckTreeSince(vsWithMeter(ctx, meter), p, source, "", &n, vsPassStart(p), &changed)
+			// 3.6.5: folders only. Robocopy copied each file's own security
+			// (/COPY:DATSOU), and opening every file on the old server took hours
+			// on a drive with 42 million files.
+			err := vsCheckTreeSince(vsWithMeter(vsWithFoldersOnly(ctx), meter), p, source, "", &n, vsPassStart(p), &changed)
 			vsSecurityWarn = nil
 			if err != nil {
 				sel.say("permissions", L, "failed", err.Error())
