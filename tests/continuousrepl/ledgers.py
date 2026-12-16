@@ -45,10 +45,10 @@ def verify(con, last):
         assert events == [(i, sign * i) for i in range(1, last + 1)]
 
 
-def prepare():
-    seed, source, expected = Path("seed"), Path("source"), Path("committed")
-    for directory in (seed, source, expected):
-        directory.mkdir()
+def initialize():
+    seed, source = Path("seed"), Path("source")
+    seed.mkdir()
+    source.mkdir()
     con = connect(source)
     for side, _ in SIDES:
         con.execute(f"create table {side}.accounts(id integer primary key, balance int, marker blob)")
@@ -61,21 +61,59 @@ def prepare():
     con.close()
     for db in FILES:
         shutil.copyfile(source / db, seed / db)
+        (seed / (db + "-journal")).touch(exist_ok=False)
+    return source
+
+
+def commit_transfers(source, previous, last):
     con = connect(source)
-    for number in range(1, 5):
+    verify(con, previous)
+    for number in range(previous + 1, last + 1):
         transfer(con, number)
         con.commit()
-    verify(con, 4)
+    verify(con, last)
     con.close()
-    for db in FILES:
-        shutil.copyfile(source / db, expected / db)
-    result = subprocess.run([sys.executable, "-I", __file__, "write"], cwd=source, timeout=30)
+
+
+def interrupt(source, last):
+    # Hold the expected bytes independently before the interrupted write.
+    before = [(source / db).read_bytes() for db in FILES]
+    result = subprocess.run([sys.executable, "-I", __file__, f"write-{last + 1}"],
+                            cwd=source, timeout=30)
     assert result.returncode == 42
-    for db in FILES:
-        assert (source / db).read_bytes() != (expected / db).read_bytes()
+    for db, original in zip(FILES, before):
+        assert (source / db).read_bytes() != original
         journal = (source / (db + "-journal")).read_bytes()
         assert journal.startswith(bytes.fromhex("d9d505f920a163d7"))
-        (seed / (db + "-journal")).touch(exist_ok=False)
+    return b"".join(hashlib.sha256(data).digest() for data in before)
+
+
+def prepare():
+    source = initialize()
+    commit_transfers(source, 0, 4)
+    expected = Path("committed")
+    expected.mkdir()
+    for db in FILES:
+        shutil.copyfile(source / db, expected / db)
+    interrupt(source, 4)
+
+
+def series(end):
+    # Reuse both databases after each real writer exit. Only copy stopped
+    # files. Recover the originals before continuing the next eight transfers.
+    assert 8 <= end <= 248 and end % 8 == 0
+    source = initialize()
+    for last in range(8, end + 1, 8):
+        commit_transfers(source, last - 8, last)
+        expected = interrupt(source, last)
+        stopped = Path(str(last))
+        stopped.mkdir()
+        for db in FILES:
+            for name in (db, db + "-journal"):
+                shutil.copyfile(source / name, stopped / name)
+        order = FILES if last % 16 else FILES[::-1]
+        assert rollback_digests(source, order) == expected
+        sys.stdout.buffer.write(expected)
 
 
 def rollback_digests(directory, order):
@@ -89,7 +127,7 @@ def rollback_digests(directory, order):
     return b"".join(hashlib.sha256((directory / db).read_bytes()).digest() for db in FILES)
 
 
-def recover():
+def recover(last):
     for order in (FILES, FILES[::-1]):
         with tempfile.TemporaryDirectory() as name:
             directory = Path(name)
@@ -101,34 +139,36 @@ def recover():
             for db in FILES:
                 assert not (directory / (db + "-journal")).exists()
             con = connect(directory)
-            verify(con, 4)
-            transfer(con, 5)
+            verify(con, last)
+            transfer(con, last + 1)
             con.commit()
             try:
-                transfer(con, 5)
+                transfer(con, last + 1)
             except sqlite3.IntegrityError:
                 con.rollback()
             else:
                 raise AssertionError("duplicate transfer accepted")
             con.close()
             con = connect(directory)
-            verify(con, 5)
+            verify(con, last + 1)
             con.close()
 
 
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("fixture requires assertions")
-    action = sys.argv[1]
+    action, _, value = sys.argv[1].partition("-")
     if action == "prepare":
         prepare()
+    elif action == "series":
+        series(int(value))
     elif action == "write":
         connection = connect(Path.cwd())
-        transfer(connection, 5)
+        transfer(connection, int(value or 5))
         os._exit(42)
     elif action == "probe":
         sys.stdout.buffer.write(rollback_digests(Path.cwd(), FILES))
     elif action == "recover":
-        recover()
+        recover(int(value or 4))
     else:
         raise ValueError(action)

@@ -64,11 +64,9 @@ type member struct {
 
 // Model the contents of stopped files only. Extend a short seed with
 // zeros to the stopped length. No live capture or filesystem metadata.
-func replay(t *testing.T, root, branch, name string, chunk int, loseLast bool) member {
+func seedReplay(t *testing.T, root, name string, length, chunk int, history int64) (member, []byte) {
 	t.Helper()
-	want, err := os.ReadFile(filepath.Join(root, branch, name))
-	check(t, err)
-	base := make([]byte, len(want))
+	base := make([]byte, length)
 	initial, e := os.ReadFile(filepath.Join(root, "seed", name))
 	check(t, e)
 	if copy(base, initial) != len(initial) {
@@ -82,16 +80,30 @@ func replay(t *testing.T, root, branch, name string, chunk int, loseLast bool) m
 	q, err := cr.CreateBufferedSource(dir, id, 4*int64(chunk+frameOverhead), 1<<20)
 	check(t, err)
 	t.Cleanup(func() { q.Close() })
-	dst, err := cr.CreateTarget(dir, id, 1<<20)
+	dst, err := cr.CreateTarget(dir, id, history)
 	check(t, err)
 	t.Cleanup(func() { dst.Close() })
 	receipt, err := dst.InstallSeed(id, bytes.NewReader(base))
 	check(t, err)
 	check(t, q.ConfirmSeed(receipt))
-	tip := id.Boundary()
-	var changes [][]byte
-	var lengths []int
-	var payload uint64
+	return member{directory: dir, source: q, target: dst, witness: cr.FrozenFixture{
+		Tip: id.Boundary(), ImageDigest: sha256.Sum256(base),
+	}}, base
+}
+
+type fixtureBatch struct {
+	records [][]byte
+	sizes   []int
+	payload uint64
+	tip     cr.Position
+}
+
+func fileChanges(t *testing.T, after cr.Position, base, want []byte, chunk int) fixtureBatch {
+	t.Helper()
+	if len(base) != len(want) {
+		t.Fatal("invalid fixture size")
+	}
+	batch := fixtureBatch{tip: after}
 	for off := 0; off < len(want); off += chunk {
 		end := off + chunk
 		if end > len(want) {
@@ -101,12 +113,25 @@ func replay(t *testing.T, root, branch, name string, chunk int, loseLast bool) m
 			continue
 		}
 		data := append(binary.BigEndian.AppendUint32(nil, uint32(off)), want[off:end]...)
-		changes = append(changes, data)
-		lengths = append(lengths, len(data))
-		payload += uint64(len(data))
-		tip, err = tip.Advance(data)
+		batch.records = append(batch.records, data)
+		batch.sizes = append(batch.sizes, len(data))
+		batch.payload += uint64(len(data))
+		var err error
+		batch.tip, err = batch.tip.Advance(data)
 		check(t, err)
 	}
+	return batch
+}
+
+func replay(t *testing.T, root, branch, name string, chunk int, loseLast bool) member {
+	t.Helper()
+	want, err := os.ReadFile(filepath.Join(root, branch, name))
+	check(t, err)
+	m, base := seedReplay(t, root, name, len(want), chunk, 1<<20)
+	q, dst := m.source, m.target
+	id := m.witness.Tip.Stream
+	batch := fileChanges(t, id.Boundary(), base, want, chunk)
+	changes, lengths, payload, tip := batch.records, batch.sizes, batch.payload, batch.tip
 	pos := id.Boundary()
 	for offset := 0; offset < len(changes); offset += cr.MaxCaptureBatch {
 		end := offset + cr.MaxCaptureBatch
@@ -119,7 +144,7 @@ func replay(t *testing.T, root, branch, name string, chunk int, loseLast bool) m
 	if pos != tip {
 		t.Fatal("writer and capture heads disagree")
 	}
-	m := member{directory: dir, source: q, target: dst, witness: cr.FrozenFixture{Tip: tip, PauseGeneration: 1, ImageDigest: sha256.Sum256(want)}}
+	m.witness = cr.FrozenFixture{Tip: tip, PauseGeneration: 1, ImageDigest: sha256.Sum256(want)}
 	stats, err := q.DrainGroupsPaced(context.Background(), 8<<20, func(_ context.Context, g []cr.Record) ([]byte, error) {
 		ack, e := dst.ApplyGroup(g)
 		if e != nil {
