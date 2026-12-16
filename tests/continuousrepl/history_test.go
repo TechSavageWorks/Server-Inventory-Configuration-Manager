@@ -10,15 +10,22 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	cr "serverinventory/internal/continuousrepl"
 )
 
 // Keep the same four histories across writer exits. Rotate the failing
 // stream through both databases and both hot rollback journals. At each
-// boundary first withhold the last group, then lose its reply after apply.
+// boundary stall one read, withhold a group, then lose its reply after apply.
 func TestRetainedSQLiteHistory(t *testing.T) {
 	const rounds = 8
+	const (
+		reading = iota
+		missingGroup
+		missingReceipt
+		complete
+	)
 	const chunk = 4096
 	const pair = 2 * sha256.Size
 	root := t.TempDir()
@@ -37,6 +44,8 @@ func TestRetainedSQLiteHistory(t *testing.T) {
 	for round := 0; round < rounds; round++ {
 		last := strconv.Itoa(8 * (round + 1))
 		held := round % len(set)
+		batches := make([]fixtureBatch, len(set))
+		writer := make([]cr.FrozenFixture, len(set))
 		for i, name := range names {
 			stopped, err := os.ReadFile(filepath.Join(root, last, name))
 			check(t, err)
@@ -48,37 +57,54 @@ func TestRetainedSQLiteHistory(t *testing.T) {
 			if len(batch.records) == 0 || len(batch.records) > cr.MaxCaptureBatch {
 				t.Fatalf("unexpected changes to %s at %s", name, last)
 			}
-			sendLedgerBatch(t, m, batch, i == held)
-			// Both the position and the digest come from the stopped
-			// writer's bytes, independently of the delivery results.
-			m.witness.Tip = batch.tip
-			m.witness.ImageDigest = sha256.Sum256(stopped)
+			// Establish the writer's full boundary before starting any delivery.
+			batches[i] = batch
+			writer[i] = cr.FrozenFixture{Tip: batch.tip, ImageDigest: sha256.Sum256(stopped)}
 			base[i] = stopped
 			records += uint64(len(batch.records))
 			payload += batch.payload
 		}
 
-		for phase := 0; phase < 3; phase++ {
+		cancelRead := stallLedgerRead(t, set, held, batches, last)
+		for i := range set {
+			if i != held {
+				set[i].witness = writer[i]
+			}
+		}
+		for phase := reading; phase <= complete; phase++ {
 			generation++
-			group, sources, targets := pauseLedgers(t, set, generation, pinFile)
+			group := pauseLedgers(t, set, writer, generation, pinFile)
+			if phase == reading {
+				checkUncaptured(t, set, group, latest)
+				cancelRead()
+			}
+			for i := range set {
+				set[i].reopen(t)
+			}
+			_, sources, targets := freeze(t, set)
 			if generation > 1 {
 				if err := previous.InspectCurrent(sources, targets, latest, never); !errors.Is(err, cr.ErrWriterPin) {
 					t.Fatalf("stale boundary at generation %d: %v", generation, err)
 				}
 			}
 			previous = group
-			if phase == 0 {
-				if err := group.CheckTargets(targets); !errors.Is(err, cr.ErrSequence) {
-					t.Fatalf("missing final group at %s: %v", last, err)
+			switch phase {
+			case reading:
+				checkUncaptured(t, set, group, latest)
+			case missingGroup, missingReceipt:
+				err := group.CheckTargets(targets)
+				if phase == missingGroup {
+					if !errors.Is(err, cr.ErrSequence) {
+						t.Fatalf("missing final group at %s: %v", last, err)
+					}
+				} else {
+					check(t, err)
 				}
-			} else {
-				check(t, group.CheckTargets(targets))
-			}
-			if phase < 2 {
 				if err := group.InspectCurrent(sources, targets, latest, never); !errors.Is(err, cr.ErrSequence) {
 					t.Fatalf("unconfirmed history at %s: %v", last, err)
 				}
-			} else {
+			case complete:
+				check(t, group.CheckTargets(targets))
 				check(t, group.InspectCurrent(sources, targets, latest, func(images [][]byte) error {
 					got := ledgerDigests(t, names, images, "recover-"+last)
 					expected := committed[round*pair : (round+1)*pair]
@@ -88,7 +114,7 @@ func TestRetainedSQLiteHistory(t *testing.T) {
 					return nil
 				}))
 			}
-			if phase == 2 && round+1 == rounds {
+			if phase == complete && round+1 == rounds {
 				break
 			}
 			generation++
@@ -98,26 +124,31 @@ func TestRetainedSQLiteHistory(t *testing.T) {
 				check(t, m.source.SetPaused(id, generation, false))
 			}
 			switch phase {
-			case 0:
+			case reading:
+				sendLedgerBatch(t, &set[held], batches[held], true)
+				set[held].witness = writer[held]
+			case missingGroup:
 				loseLedgerReply(t, &set[held], (round/len(set))%2 == 0)
-			case 1:
+			case missingReceipt:
 				retryJournal(t, set[held])
 				retries += 2 * set[held].charge
 			}
 		}
 	}
 	t.Logf("%d writer exits, %d reopened pairs, generation %d, %d records, %d confirmed and %d attempted payload bytes",
-		rounds, rounds*3*len(set), generation, records, payload, payload+retries)
+		rounds, rounds*4*len(set), generation, records, payload, payload+retries)
 }
 
 // The authority is a separate file in this fixture. Publish its ordered
 // writer record before looking at any reopened source or target state.
-func pauseLedgers(t *testing.T, set []member, generation uint64, path string) (cr.FrozenGroup, []*cr.BufferedSource, []*cr.Target) {
+func pauseLedgers(t *testing.T, set []member, writer []cr.FrozenFixture, generation uint64, path string) cr.FrozenGroup {
 	t.Helper()
 	for i := range set {
 		set[i].witness.PauseGeneration = generation
+		writer[i].PauseGeneration = generation
 	}
-	g, _, _ := freeze(t, set)
+	g, err := cr.NewFrozenGroup(writer)
+	check(t, err)
 	pin, err := g.WriterPin()
 	check(t, err)
 	check(t, os.WriteFile(path, pin, 0600))
@@ -126,10 +157,92 @@ func pauseLedgers(t *testing.T, set []member, generation uint64, path string) (c
 		id := m.witness.Tip.Stream
 		check(t, m.source.SetPaused(id, generation, true))
 		check(t, m.target.SetPaused(id, generation, true))
-		m.reopen(t)
 	}
-	_, sources, targets := freeze(t, set)
-	return g, sources, targets
+	return g
+}
+
+// Stall a retained read halfway through while its three peers finish.
+// The parent joins the parallel subtests before it pauses the four streams.
+func stallLedgerRead(t *testing.T, set []member, held int, batches []fixtureBatch, last string) func() {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ready, done := make(chan struct{}), make(chan struct{})
+	start, src := set[held].witness.Tip, set[held].source
+	batch := batches[held]
+	var position cr.Position
+	var failure error
+	go func() {
+		defer close(done)
+		position, failure = src.CaptureRetained(ctx, start, batch.tip, batch.sizes, func(ctx context.Context, cursor uint64) ([]byte, error) {
+			i := int(cursor - start.Cursor - 1)
+			if i == len(batch.records)/2 {
+				close(ready)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return batch.records[i], nil
+		})
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	select {
+	case <-ready:
+	case <-done:
+		t.Fatal("reader exited before the stall", failure)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if !t.Run("transfer-"+last, func(t *testing.T) {
+		for i := range set {
+			if i == held {
+				continue
+			}
+			i := i
+			t.Run(set[i].witness.Tip.Stream.Volume, func(t *testing.T) {
+				t.Parallel()
+				sendLedgerBatch(t, &set[i], batches[i], false)
+			})
+		}
+	}) {
+		t.Fatal("peer delivery failed")
+	}
+	return func() {
+		check(t, ctx.Err())
+		cancel()
+		<-done
+		if position != (cr.Position{}) || !errors.Is(failure, context.Canceled) {
+			t.Fatal("unexpected stalled read result", position, failure)
+		}
+	}
+}
+
+// The three peers agree with the writer. The stalled member still has
+// its prior tip and image. All four local histories agree at zero backlog.
+func checkUncaptured(t *testing.T, set []member, writer cr.FrozenGroup, latest func() ([]byte, error)) {
+	t.Helper()
+	partial, sources, targets := freeze(t, set)
+	ids := make([]cr.Stream, len(set))
+	for i, m := range set {
+		ids[i] = m.witness.Tip.Stream
+	}
+	counts, err := cr.TryBacklogs(ids, sources)
+	check(t, err)
+	if len(counts) != len(set) {
+		t.Fatal("partial backlog sample")
+	}
+	for i, v := range counts {
+		if !v.Paused || v.PauseGeneration != set[i].witness.PauseGeneration || v.Records() != 0 || v.PayloadBytes() != 0 {
+			t.Fatal("unexpected backlog", v)
+		}
+	}
+	check(t, partial.CheckSources(sources))
+	check(t, partial.CheckTargets(targets))
+	never := func([][]byte) error { t.Fatal("unpublished batch reached application"); return nil }
+	if err := partial.InspectCurrent(sources, targets, latest, never); !errors.Is(err, cr.ErrWriterPin) {
+		t.Fatal("stale member matched writer record", err)
+	}
+	if err := writer.InspectCurrent(sources, targets, latest, never); !errors.Is(err, cr.ErrSequence) {
+		t.Fatal("missing capture admitted", err)
+	}
 }
 
 func sendLedgerBatch(t *testing.T, m *member, batch fixtureBatch, interrupt bool) {
