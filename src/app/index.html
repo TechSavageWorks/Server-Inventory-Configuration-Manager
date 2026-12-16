@@ -23566,7 +23566,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(b==='behind'){
       if(!rpTime(st.recoveryPoint)){return 'No round has finished yet. Open the job and Sync now.';}
       if(ds&&!ds.seeded){return 'The drives copied as files have not finished a clean first copy yet.';}
-      return 'The recovery point is '+rpAge(j.rpoSeconds)+' old, over the '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute recovery point limit. '+(st.state==='syncing'?'A copy round is running now; it catches up and the alert clears when it finishes.':'Rounds may be too slow for the changes: raise the bandwidth limit, or Open the job and Sync now.');
+      return 'The recovery point is '+rpAge(j.rpoSeconds)+' old, over the job\'s '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute recovery point limit. '+(st.state==='syncing'?'A copy round is running now; it catches up and the alert clears when it finishes.':'Rounds may be too slow for the changes: raise the bandwidth limit, or Open the job and Sync now.');
     }
     if(b==='paused'){return st.state==='held'?'Held while a test failover uses the copies. End the test to resume.':'Paused. Open the job and Resume to carry on.';}
     return '';}
