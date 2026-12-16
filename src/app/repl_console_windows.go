@@ -1442,8 +1442,25 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		// Changing steps need the job's name typed, as elsewhere.
 		jobs, err := client.Jobs(ctx)
 		if err != nil {
-			a.replFail(response, http.StatusBadRequest, err.Error())
-			return
+			// A live target move whose old server is already off: its agent
+			// cannot answer, so Finish the cutover uses the job as last
+			// reported, but only for a job reported cut over with a live plan
+			// bound on this computer (PCRODBROCNEW, 2026-12-16).
+			cached := console.CachedJobs(input.Agent)
+			usable := false
+			if input.Action == "cutover" && a.lcBoundPlan(input.Agent, input.ID) != nil {
+				for _, job := range cached {
+					if job.Spec.ID == input.ID && job.Status.State == replStateCutDone {
+						usable = true
+					}
+				}
+			}
+			if !usable {
+				a.replFail(response, http.StatusBadRequest, err.Error())
+				return
+			}
+			a.vmwareLog("Live cutover: the old server's agent does not answer (%v); finishing the cutover from the job as last reported, cut over.", err)
+			jobs.Jobs = cached
 		}
 		name := ""
 		var matchedJob replJobView

@@ -4,9 +4,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
@@ -655,6 +658,26 @@ func (o *lcWindowsOps) waitServicesBack() (bool, string) {
 	}
 }
 
+// finalWithin reports whether every drive finished its final copy within d
+// (3.6.7: a cutover rebuilt after a restart, lcOffAlready).
+func (o *lcWindowsOps) finalWithin(d time.Duration) bool {
+	plan := o.a.vsPlanCopy()
+	if plan == nil || lcBinding(plan) != lcBinding(o.plan) || vsReadyForPrepare(plan) != "" {
+		return false
+	}
+	any := false
+	for _, p := range plan.Pairs {
+		if p.Dest == "" {
+			continue
+		}
+		if !p.FinalOK || p.FinalAt.IsZero() || time.Since(p.FinalAt) > d || time.Since(p.FinalAt) < 0 {
+			return false
+		}
+		any = true
+	}
+	return any
+}
+
 // copyFinalDrives makes the final copy of the letters, after the old
 // server's services stopped; whether every drive has it is checked after.
 func (o *lcWindowsOps) copyFinalDrives(letters []string) error {
@@ -1053,6 +1076,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	if a.growGate.hold != nil {
 		return errors.New("the target is expanding a drive. Wait for verification before cutting over")
 	}
+	a.lcResume(&lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan})
 	a.volsync.mu.Lock()
 	hasPassword := a.volsync.password != ""
 	a.volsync.mu.Unlock()
@@ -1323,4 +1347,46 @@ func (o *lcWindowsOps) cutoverStage(j replJobView, prevDone int64, prevAt time.T
 	st := lcRoundStage(j, prevDone, prevAt, now)
 	o.stage(st)
 	return st.Done, now
+}
+
+func (a *application) lcLegacyPath() string {
+	return filepath.Join(a.update.appDataRoot, "Replication", "Live-Cutover.json")
+}
+
+// lcResume gives a cutover started after an update or restart the steps an
+// earlier run finished when livecut.json holds none (rule 293 keeps every
+// cutover there): from 3.6.7's Live-Cutover.json, or, when an older version
+// kept nothing, from what can be seen now (the old server answers nothing
+// and every drive's final copy is recent).
+func (a *application) lcResume(o *lcWindowsOps) {
+	if o.plan == nil || a.livecut.View() != nil {
+		return
+	}
+	now := time.Now()
+	if data, err := os.ReadFile(a.lcLegacyPath()); err == nil {
+		var saved lcLegacySaved
+		if json.Unmarshal(data, &saved) == nil && saved.View.Agent == o.agent && saved.View.Job == o.job && a.livecut.RestoreLegacy(&saved, now) {
+			_ = os.Remove(a.lcLegacyPath())
+			a.vsLog("Live cutover: carrying on from the steps an earlier run finished (saved %s).", uiWhen(saved.Saved))
+			return
+		}
+	}
+	if !o.plan.Shutdown || !o.finalWithin(lcSavedMaxAge) {
+		return
+	}
+	probe := o.sourceProbe()
+	if probe == nil {
+		return
+	}
+	for i := 0; i < lcOffChecks; i++ {
+		if i > 0 {
+			time.Sleep(lcOffEvery)
+		}
+		if what := probe(); what != "" {
+			return
+		}
+	}
+	if a.livecut.RestoreLegacy(lcOffAlready(o.agent, o.job, o.plan, lcBinding(o.plan), now), now) {
+		a.vsLog("Live cutover: the old server answers nothing and every drive finished its final copy within the last %s, so the cutover carries on at Prepare.", lcSavedMaxAge)
+	}
 }

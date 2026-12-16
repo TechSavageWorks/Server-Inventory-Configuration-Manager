@@ -387,3 +387,26 @@ func TestLiveCutoverBackoff(t *testing.T) {
 		}
 	}
 }
+
+// 3.6.7 (PR 1064): a console updated in the middle of a cutover carries on
+// at Prepare from a record rebuilt when the old server is off.
+func TestLiveCutoverCarriesOnAtPrepareFromALegacyRecord(t *testing.T) {
+	plan := lcTestPlan()
+	now := time.Now()
+	var r lcRunner
+	if !r.RestoreLegacy(lcOffAlready("a1", "j1", plan, lcBinding(plan), now), now) {
+		t.Fatal("not restored")
+	}
+	if err := r.Begin("a1", "j1", plan, now); err != nil {
+		t.Fatal(err)
+	}
+	f := &lcFake{}
+	r.Run(f, func(string) {}, time.Now)
+	if got := strings.Join(f.calls, ","); got != "prepare,restart" || !r.View().Done {
+		t.Fatalf("ran %s", got)
+	}
+	var stale lcRunner
+	if stale.RestoreLegacy(lcOffAlready("a1", "j1", plan, lcBinding(plan), now), now.Add(13*time.Hour)) {
+		t.Fatal("an old record was restored")
+	}
+}

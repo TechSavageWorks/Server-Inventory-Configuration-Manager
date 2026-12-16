@@ -66,6 +66,7 @@ type swapResult struct {
 var swapKeep = map[string]bool{
 	"system volume information": true, "$recycle.bin": true, "recovery": true,
 	"bootmgr": true, "bootnxt": true, "boot": true, "efi": true,
+	"simmswap": true,
 }
 
 var swapStagePattern = regexp.MustCompile(`^[A-Za-z]$`)
@@ -570,10 +571,15 @@ func swapWriteUndo(root, entry, by string, now time.Time) (*swapUndoRequest, err
 	if !swapEntryPattern.MatchString(entry) {
 		return nil, errors.New("the swap's boot entry was not found, so Windows Recovery cannot be started to undo it")
 	}
-	swapFolder := filepath.Join(root, vsStageFolderName, "Swap")
+	// 3.6.7 keeps the swap's Windows Recovery files in \SIMMSwap at the
+	// root; a swap prepared by an earlier version kept them in the stage.
+	swapFolder := filepath.Join(root, "SIMMSwap")
+	if _, err := os.Stat(filepath.Join(swapFolder, "swap.wim")); err != nil {
+		swapFolder = filepath.Join(root, vsStageFolderName, "Swap")
+	}
 	for _, name := range []string{"swap.wim", "boot.sdi"} {
 		if st, err := os.Stat(filepath.Join(swapFolder, name)); err != nil || st.Size() == 0 {
-			return nil, errors.New("the swap's Windows Recovery files (" + filepath.Join(vsStageFolderName, "Swap", name) + ") are gone, so the swap cannot be undone by itself")
+			return nil, errors.New("the swap's Windows Recovery files (" + filepath.Join(swapFolder, name) + ") are gone, so the swap cannot be undone by itself")
 		}
 	}
 	u := swapUndoRequest{Marker: j.Marker, Entry: entry, RequestedAt: now.UTC().Format(time.RFC3339), By: by}

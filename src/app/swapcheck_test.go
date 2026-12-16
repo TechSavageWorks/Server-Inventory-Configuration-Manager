@@ -149,7 +149,7 @@ func TestSwapUndoPutsTheOwnWindowsBack(t *testing.T) {
 		t.Fatal("an undo with no swap image must be refused")
 	}
 	for _, n := range []string{"swap.wim", "boot.sdi"} {
-		p := filepath.Join(moved, "Swap", n)
+		p := filepath.Join(root, "SIMMSwap", n)
 		_ = os.MkdirAll(filepath.Dir(p), 0700)
 		_ = os.WriteFile(p, []byte("x"), 0600)
 	}

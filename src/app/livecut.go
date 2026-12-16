@@ -1260,3 +1260,58 @@ func lcBackoff(n int) time.Duration {
 	}
 	return d
 }
+
+// lcLegacySaved is the record 3.6.7 kept in Replication\Live-Cutover.json
+// (PR 1064) before rule 293's livecut.json held every cutover: a console
+// updated from 3.6.7 in the middle of a cutover still carries its steps on.
+type lcLegacySaved struct {
+	View             lcView    `json:"view"`
+	Binding          string    `json:"binding"`
+	ShutdownAccepted bool      `json:"shutdownAccepted"`
+	Saved            time.Time `json:"saved"`
+}
+
+// lcSavedMaxAge is how long a legacy record, or a cutover rebuilt from what
+// can be seen (lcOffAlready), is offered again.
+const lcSavedMaxAge = 12 * time.Hour
+
+// RestoreLegacy puts back a 3.6.7 record when this run has none yet, and
+// writes it to livecut.json so it survives the next restart too.
+func (r *lcRunner) RestoreLegacy(s *lcLegacySaved, now time.Time) bool {
+	if s == nil || s.View.Running || s.View.Done || s.Binding == "" || now.Sub(s.Saved) > lcSavedMaxAge || now.Sub(s.Saved) < 0 {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view != nil {
+		return false
+	}
+	v := s.View
+	v.Steps = append([]lcStep(nil), s.View.Steps...)
+	r.view, r.binding, r.shutdownAccepted = &v, s.Binding, s.ShutdownAccepted
+	r.saveLocked()
+	return true
+}
+
+// lcOffAlready is the record of a cutover whose steps up to the shutdown
+// finished in an earlier run that kept no record: the old server answers
+// nothing and every drive's final copy is recent. The next Cut over then
+// carries those steps and starts at Prepare, which still waits until the
+// old server is confirmed off.
+func lcOffAlready(agent, job string, plan *vsPlan, binding string, now time.Time) *lcLegacySaved {
+	steps := lcSteps(plan)
+	for i := range steps {
+		switch steps[i].ID {
+		case "cutover", "drives", "shutdown":
+			steps[i].State, steps[i].Detail = "done", "Done before the application restarted."
+		case "prepare":
+			steps[i].State = "failed"
+		}
+	}
+	return &lcLegacySaved{
+		View:             lcView{Agent: agent, Job: job, Steps: steps, Started: now.UTC(), Finished: now.UTC(), Error: "The application restarted after the old server was shut down."},
+		Binding:          binding,
+		ShutdownAccepted: true,
+		Saved:            now.UTC(),
+	}
+}

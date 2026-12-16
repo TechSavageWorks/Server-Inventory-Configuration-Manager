@@ -964,6 +964,92 @@ function Get-BootSdi([bool]$Uefi) {
     throw 'This computer has no boot.sdi, which starting Windows Recovery from a file needs. Nothing was changed.'
 }
 
+# True when an error (or one it wraps) is Windows refusing access.
+function Test-AccessDenied($ErrorRecord) {
+    $e = $ErrorRecord
+    if ($e -is [System.Management.Automation.ErrorRecord]) { $e = $e.Exception }
+    while ($e) {
+        if ($e -is [UnauthorizedAccessException] -or $e -is [System.Security.SecurityException]) { return $true }
+        if (([int64]$e.HResult -band 0xFFFF) -eq 5) { return $true }
+        if ([string]$e.Message -match '(?i)access (to the path .*)?is denied|access denied') { return $true }
+        $e = $e.InnerException
+    }
+    return $false
+}
+
+# True when an error is a file held open by another program (sharing or
+# lock violation), which waiting fixes.
+function Test-InUse($ErrorRecord) {
+    $e = $ErrorRecord
+    if ($e -is [System.Management.Automation.ErrorRecord]) { $e = $e.Exception }
+    while ($e) {
+        $code = ([int64]$e.HResult -band 0xFFFF)
+        if ($code -eq 32 -or $code -eq 33) { return $true }
+        if ([string]$e.Message -match '(?i)being used by another process|locked a portion') { return $true }
+        $e = $e.InnerException
+    }
+    return $false
+}
+
+# Makes one existing file or folder writable for this administrator: takes
+# ownership for Administrators, grants Administrators full control and
+# clears read-only. Used only on the application's own copies (the swap
+# image, the staged Windows), never on this computer's own Windows.
+function Grant-AdminWrite([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $take = Invoke-Native (Join-Path $env:SystemRoot 'System32\takeown.exe') @('/f', $Path, '/a')
+    if ($take.Code -ne 0) { Write-Log ('Could not take ownership of ' + $Path + ': ' + $take.Text) }
+    $grant = Invoke-Native (Join-Path $env:SystemRoot 'System32\icacls.exe') @($Path, '/grant', '*S-1-5-32-544:F')
+    if ($grant.Code -ne 0) { Write-Log ('Could not grant Administrators access to ' + $Path + ': ' + $grant.Text) }
+    try {
+        $item = Get-Item -LiteralPath $Path -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReadOnly) { $item.Attributes = ($item.Attributes -band (-bnot [IO.FileAttributes]::ReadOnly)) }
+    } catch { Write-Log ('Could not clear read-only on ' + $Path + ': ' + $_.Exception.Message) }
+}
+
+# Runs $Action, which writes $Path. Access denied: makes $Path (or, for a
+# new file, its folder) writable once and tries again. In use: waits and
+# tries again, up to about half a minute. Anything else stops as before.
+function Invoke-Write([string]$Path, [scriptblock]$Action) {
+    $granted = $false
+    for ($try = 1; ; $try++) {
+        try { & $Action; return } catch {
+            $err = $_
+            if ((Test-AccessDenied $err) -and -not $granted) {
+                $granted = $true
+                $on = $Path
+                if (-not (Test-Path -LiteralPath $on)) { $on = Split-Path -Parent $Path }
+                Write-Log ('Windows refused writing ' + $Path + '; taking it over for Administrators and trying again.')
+                Grant-AdminWrite $on
+                if ($on -ne $Path) { Grant-AdminWrite $Path }
+                continue
+            }
+            if ((Test-InUse $err) -and $try -lt 8) {
+                Write-Log ('Another program holds ' + $Path + '; trying again.')
+                Start-Sleep -Seconds ([Math]::Min(2 * $try, 8))
+                continue
+            }
+            throw
+        }
+    }
+}
+
+# This computer's own third-party storage drivers (SCSI adapters and disk
+# controllers, such as a KVM platform's VirtIO storage). Windows Recovery
+# made from this computer's Winre.wim may not have them, and without them
+# it cannot see the drive the swap works on.
+function Get-OwnStorageDrivers {
+    $infs = @()
+    try {
+        foreach ($d in @(Get-WindowsDriver -Online -ErrorAction Stop)) {
+            if ([string]$d.ClassName -notin @('SCSIAdapter', 'HDC')) { continue }
+            $inf = [string]$d.OriginalFileName
+            if ($inf -and (Test-Path -LiteralPath $inf)) { $infs += $inf }
+        }
+    } catch { Write-Log ('This computer''s drivers could not be listed: ' + $_.Exception.Message) }
+    return @($infs | Sort-Object -Unique)
+}
+
 # The swap: a copy of this computer's own Winre.wim that runs this
 # application's own signed executable in place of the recovery tools.
 function New-SwapImage([string]$Wim, [string]$Exe, [string]$SwapFolder, [string]$Marker, [string]$WimName = 'swap.wim', [string]$ModeFlag = '--swap-system') {
@@ -972,37 +1058,47 @@ function New-SwapImage([string]$Wim, [string]$Exe, [string]$SwapFolder, [string]
     $target = Join-Path $SwapFolder $WimName
     New-Item -ItemType Directory -Path $mount -Force | Out-Null
     $copy = Join-Path $SwapFolder ($WimName + '-new.wim')
-    Copy-Item -LiteralPath $Wim -Destination $copy -Force
+    # A Prepare stopped part way can leave this copy mounted or read-only.
+    foreach ($m in @(Get-WindowsImage -Mounted -ErrorAction SilentlyContinue)) {
+        if ([string]$m.ImagePath -ieq $copy -or [string]$m.Path -like ($WorkPath.TrimEnd('\') + '\SwapImage-*')) {
+            Write-Log ('Discarding a swap image left mounted at ' + $m.Path + '.')
+            try { Dismount-WindowsImage -Path $m.Path -Discard -ErrorAction Stop | Out-Null } catch { Write-Log ('It could not be discarded: ' + $_.Exception.Message) }
+        }
+    }
+    try { Clear-WindowsCorruptMountPoint -ErrorAction SilentlyContinue | Out-Null } catch { }
+    if (Test-Path -LiteralPath $copy) { Invoke-Write $copy { Remove-Item -LiteralPath $copy -Force -ErrorAction Stop } }
+    Invoke-Write $copy { Copy-Item -LiteralPath $Wim -Destination $copy -Force -ErrorAction Stop }
     Set-ItemProperty -LiteralPath $copy -Name IsReadOnly -Value $false
     $saved = $false
     try {
         Mount-WindowsImage -ImagePath $copy -Index 1 -Path $mount -ErrorAction Stop | Out-Null
-        $dir = Join-Path $mount 'SIMM'
-        New-Item -ItemType Directory -Path $dir -Force | Out-Null
-        Copy-Item -LiteralPath $Exe -Destination (Join-Path $dir 'Swap.exe') -Force
-        $ini = "[LaunchApps]`r`n%SYSTEMDRIVE%\SIMM\Swap.exe, " + $ModeFlag + " " + $Marker + "`r`n"
-        $iniPath = Join-Path $mount 'Windows\System32\winpeshl.ini'
-        if (Test-Path -LiteralPath $iniPath) {
-            # Windows Recovery ships its own winpeshl.ini, owned by
-            # TrustedInstaller and read-only to Administrators, so writing
-            # it was refused (PCRODBROCNEW, 2026-12-16). Only this copy of
-            # the image is changed: take ownership, grant Administrators
-            # full control, clear read-only, then replace it.
-            $take = Invoke-Native "$env:SystemRoot\System32\takeown.exe" @('/f', $iniPath, '/a')
-            if ($take.Code -ne 0) { throw ('The recovery image''s start file could not be taken over: ' + $take.Text) }
-            $grant = Invoke-Native "$env:SystemRoot\System32\icacls.exe" @($iniPath, '/grant', '*S-1-5-32-544:F')
-            if ($grant.Code -ne 0) { throw ('The recovery image''s start file could not be opened for writing: ' + $grant.Text) }
-            Set-ItemProperty -LiteralPath $iniPath -Name IsReadOnly -Value $false
+        # Windows Recovery must see this computer's disks to find the stage.
+        foreach ($inf in @(Get-OwnStorageDrivers)) {
+            try {
+                Add-WindowsDriver -Path $mount -Driver $inf -ErrorAction Stop | Out-Null
+                Write-Log ('Added this computer''s storage driver ' + (Split-Path -Leaf $inf) + ' to the swap image.')
+            } catch { Write-Log ('The storage driver ' + $inf + ' could not be added to the swap image: ' + $_.Exception.Message) }
         }
-        [IO.File]::WriteAllText($iniPath, $ini, (New-Object Text.UTF8Encoding($false)))
+        $dir = Join-Path $mount 'SIMM'
+        Invoke-Write $dir { New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null }
+        $swapExe = Join-Path $dir 'Swap.exe'
+        Invoke-Write $swapExe { Copy-Item -LiteralPath $Exe -Destination $swapExe -Force -ErrorAction Stop }
+        $ini = "[LaunchApps]`r`n%SYSTEMDRIVE%\SIMM\Swap.exe, " + $ModeFlag + " " + $Marker + "`r`n"
+        # Windows Recovery ships its own winpeshl.ini, owned by
+        # TrustedInstaller and read-only to Administrators (PCRODBROCNEW,
+        # 2026-12-16). Only this copy of the image is changed.
+        $iniPath = Join-Path $mount 'Windows\System32\winpeshl.ini'
+        if (Test-Path -LiteralPath $iniPath) { Grant-AdminWrite $iniPath }
+        Invoke-Write $iniPath { [IO.File]::WriteAllText($iniPath, $ini, (New-Object Text.UTF8Encoding($false))) }
+        if ([IO.File]::ReadAllText($iniPath) -ne $ini) { throw 'The swap image''s start file did not take the swap''s command.' }
         Dismount-WindowsImage -Path $mount -Save -ErrorAction Stop | Out-Null
         $saved = $true
     } finally {
         if (-not $saved) { try { Dismount-WindowsImage -Path $mount -Discard -ErrorAction SilentlyContinue | Out-Null } catch { } }
         Remove-Item -LiteralPath $mount -Recurse -Force -ErrorAction SilentlyContinue
     }
-    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
-    Move-Item -LiteralPath $copy -Destination $target
+    if (Test-Path -LiteralPath $target) { Invoke-Write $target { Remove-Item -LiteralPath $target -Force -ErrorAction Stop } }
+    Invoke-Write $target { Move-Item -LiteralPath $copy -Destination $target -ErrorAction Stop }
     return [string]$sig.Status
 }
 
@@ -1044,8 +1140,10 @@ function Invoke-PrepareFiles {
     try { Clear-WindowsCorruptMountPoint -ErrorAction SilentlyContinue | Out-Null } catch { }
     $root = $ImagePath.TrimEnd('\')
     $moved = Split-Path -Parent $root
-    $swapFolder = Join-Path $moved 'Swap'
-    foreach ($leftover in @('swap.wim-new.wim')) { $lp = Join-Path $swapFolder $leftover; if (Test-Path -LiteralPath $lp) { Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue } }
+    # The swap's Windows Recovery files sit in a root folder with no space in
+    # its name: the ramdisk path of a boot entry is safest without one.
+    # Kept at the root by the swap (swapKeep).
+    $swapFolder = $moved.Substring(0, 2) + '\SIMMSwap'
     New-Item -ItemType Directory -Path $swapFolder -Force | Out-Null
     $letters = @()
     $letters += [pscustomobject]@{ letter = 'C'; path = ($env:SystemDrive + '\'); id = (Get-VolumeId $env:SystemDrive $true) }
@@ -1107,9 +1205,12 @@ function Invoke-PrepareFiles {
         $rec = Find-RecoveryImage $WorkPath
         if (-not $rec) { throw 'This computer has no Windows Recovery image. Nothing was changed in its boot settings.' }
         $result.signature = New-SwapImage $rec.Path $exe $swapFolder $marker
-        Copy-Item -LiteralPath (Get-BootSdi ([bool]$facts.uefi)) -Destination (Join-Path $swapFolder 'boot.sdi') -Force
+        $sdi = Join-Path $swapFolder 'boot.sdi'
+        $sdiFrom = Get-BootSdi ([bool]$facts.uefi)
+        Invoke-Write $sdi { Copy-Item -LiteralPath $sdiFrom -Destination $sdi -Force -ErrorAction Stop }
         $swap = [ordered]@{ marker = $marker; stage = (Split-Path -Leaf $root); folder = (Split-Path -Leaf $moved); preparedAt = (Get-Date).ToUniversalTime().ToString('o'); computer = $env:COMPUTERNAME }
-        [IO.File]::WriteAllText((Join-Path $moved 'swap.json'), ($swap | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+        $swapJson = Join-Path $moved 'swap.json'
+        Invoke-Write $swapJson { [IO.File]::WriteAllText($swapJson, ($swap | ConvertTo-Json), (New-Object Text.UTF8Encoding($false))) }
     } finally {
         if ($rec -and $rec.Cleanup) { & $rec.Cleanup }
         foreach ($iso in $isos) { Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null }
@@ -1121,7 +1222,7 @@ function Invoke-PrepareFiles {
     $r = Invoke-Native $script:Bcd @('/export', $backup)
     if ($r.Code -ne 0) { throw ('The boot settings could not be saved first, so nothing was changed there: ' + $r.Text) }
     [void](Remove-SwapEntries)
-    $rel = $moved.Substring(2) + '\Swap'
+    $rel = '\SIMMSwap'
     $r = Invoke-Native $script:Bcd @('/create', '/d', $script:SwapOptions, '/device')
     if ($r.Code -ne 0 -or $r.Text -notmatch '(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})') { throw ('The swap''s boot settings could not be made: ' + $r.Text) }
     $opts = $Matches[1]

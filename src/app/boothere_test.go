@@ -152,3 +152,47 @@ func TestBootHereUndoNeedsARecordedEntry(t *testing.T) {
 		t.Fatal(m)
 	}
 }
+
+// The swap image (rule 215) gets this computer's own storage drivers, so
+// Windows Recovery sees the drive it swaps on a KVM platform's VirtIO disk,
+// and every write into the app's own copies takes the file over when
+// Windows refuses it (winpeshl.ini, PCRODBROCNEW 2026-12-16).
+func TestSwapImageAddsStorageDriversAndTakesOverRefusedWrites(t *testing.T) {
+	data, err := os.ReadFile("Switch-ToCopy.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	start := strings.Index(text, "function New-SwapImage")
+	end := strings.Index(text, "function Remove-SwapEntries")
+	if start < 0 || end < start {
+		t.Fatal("New-SwapImage not found")
+	}
+	body := text[start:end]
+	for _, want := range []string{"Get-OwnStorageDrivers", "Add-WindowsDriver -Path $mount", "Grant-AdminWrite $iniPath", "Invoke-Write $iniPath", "Get-WindowsImage -Mounted", "Clear-WindowsCorruptMountPoint"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("New-SwapImage lacks %s", want)
+		}
+	}
+	for _, want := range []string{"'SCSIAdapter', 'HDC'", "'/a'", "*S-1-5-32-544:F", "Test-AccessDenied", "Test-InUse"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Switch-ToCopy.ps1 lacks %s", want)
+		}
+	}
+}
+
+// The swap's ramdisk files live in a root folder without a space, which the
+// swap leaves at the root.
+func TestSwapRamdiskPathHasNoSpace(t *testing.T) {
+	data, err := os.ReadFile("Switch-ToCopy.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if !strings.Contains(text, "$rel = '\\SIMMSwap'") || strings.Contains(text, "$moved.Substring(2) + '\\Swap'") {
+		t.Fatal("the swap's ramdisk path must be \\SIMMSwap")
+	}
+	if !swapKept("SIMMSwap") {
+		t.Fatal("the swap must leave SIMMSwap at the root")
+	}
+}
