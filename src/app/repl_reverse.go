@@ -45,18 +45,19 @@ type rvDisk struct {
 // rvRecord is one reverse protection, saved in Replication\reverse.json
 // without its secret in plain text.
 type rvRecord struct {
-	ManualReview string    `json:"manualReview,omitempty"`
-	Return       *rvReturn `json:"guided,omitempty"`
-	ID           string    `json:"id"`
-	Agent        string    `json:"agent"` // the agent, now on the new machine
-	Job          string    `json:"job"`   // the forward job
-	Name         string    `json:"name"`  // the forward job's name
-	Server       string    `json:"server"`
-	State        string    `json:"state"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
-	Disks        []rvDisk  `json:"disks"`
-	Thumbprint   string    `json:"thumbprint"`
+	Access       *clientAccess `json:"access,omitempty"`
+	ManualReview string        `json:"manualReview,omitempty"`
+	Return       *rvReturn     `json:"guided,omitempty"`
+	ID           string        `json:"id"`
+	Agent        string        `json:"agent"` // the agent, now on the new machine
+	Job          string        `json:"job"`   // the forward job
+	Name         string        `json:"name"`  // the forward job's name
+	Server       string        `json:"server"`
+	State        string        `json:"state"`
+	CreatedAt    time.Time     `json:"createdAt"`
+	UpdatedAt    time.Time     `json:"updatedAt"`
+	Disks        []rvDisk      `json:"disks"`
+	Thumbprint   string        `json:"thumbprint"`
 	// Identity is the receiver identity file as the media holds it; Sealed
 	// is the same file sealed for this Windows user, so the code reaches
 	// neither the page nor the store in plain text.
@@ -74,14 +75,26 @@ type rvRecord struct {
 
 // rvView is what the page sees: no secret.
 type rvView struct {
+	Application  *applicationProof `json:"application,omitempty"`
+	RecoveryHold string            `json:"recoveryHold,omitempty"`
 	rvRecord
 	Sealed      bool   `json:"sealed"`
 	ReverseName string `json:"reverseName"`
 }
 
 func (r rvRecord) view() rvView {
-	v := rvView{rvRecord: r, Sealed: len(r.Sealed) > 0, ReverseName: rvReverseName(r.Name)}
+	v := rvView{rvRecord: rvClone(r), Sealed: len(r.Sealed) > 0, ReverseName: rvReverseName(r.Name)}
 	v.rvRecord.Sealed = nil
+	if a := v.Access; a != nil && a.Startup != nil {
+		if (a.at(accessClosed) || a.at(accessTestReplacement) || a.at(accessTestOriginal)) && a.Startup.State == bootConfirmed &&
+			a.Startup.Grant.Original == (r.Return != nil) && a.expiredApproval(time.Now()) {
+			v.RecoveryHold = errBootExpired.Error()
+		}
+		a.Startup.Permit, a.Startup.Grant.Tag = "", ""
+		if e := a.Startup.Evidence; e != nil {
+			e.Tag = ""
+		}
+	}
 	return v
 }
 
@@ -114,7 +127,8 @@ func (s *rvStore) loadLocked() {
 	}
 	ids := map[string]bool{}
 	for _, r := range saved.Records {
-		if r == nil || r.ID == "" || ids[r.ID] || r.Return != nil && saved.Checksum == "" {
+		if r == nil || r.ID == "" || ids[r.ID] || (r.Access != nil || r.Return != nil) && saved.Checksum == "" ||
+			r.State == rvStateAccess && r.Access == nil {
 			s.problem = bad
 			return
 		}
@@ -141,6 +155,19 @@ func rvCopyReceipt[T any](p *T) *T {
 }
 
 func rvClone(r rvRecord) rvRecord {
+	if r.Access != nil {
+		a := *r.Access
+		a.Events = append([]accessEvent(nil), a.Events...)
+		if a.Profile != nil {
+			profile := a.Profile.clone()
+			a.Profile = &profile
+		}
+		a.Startup = rvCopyReceipt(a.Startup)
+		if a.Startup != nil {
+			a.Startup.Evidence = rvCopyReceipt(a.Startup.Evidence)
+		}
+		r.Access = &a
+	}
 	r.Disks = append([]rvDisk(nil), r.Disks...)
 	r.Sealed = append([]byte(nil), r.Sealed...)
 	if r.Return != nil {
@@ -160,7 +187,7 @@ func (s *rvStore) List() []rvView {
 	s.loadLocked()
 	out := []rvView{}
 	for _, r := range s.records {
-		out = append(out, rvClone(*r).view())
+		out = append(out, r.view())
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out
@@ -184,7 +211,7 @@ func (s *rvStore) Open(agent, job string) (rvRecord, bool) {
 	defer s.mu.Unlock()
 	s.loadLocked()
 	for _, r := range s.records {
-		if r.Agent == agent && r.Job == job && r.State != rvStateDone && r.State != rvStateCancelled {
+		if r.Agent == agent && r.Job == job && r.State != rvStateDone && r.State != rvStateCancelled && r.State != rvStateAccess {
 			return rvClone(*r), true
 		}
 	}

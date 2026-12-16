@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// The estimate before an agent replication job starts (rule 223), like
-// Double-Take's Throughput Diagnostics: from the disks the server lists
+// The estimate before an agent replication job starts (rule 223). From
+// the disks the server lists
 // (with the data its volumes use), the job's compression, schedule and
 // bandwidth limits, this computer's limit, the receiver's free space and
 // what this console's other jobs measured, it works out how long the first

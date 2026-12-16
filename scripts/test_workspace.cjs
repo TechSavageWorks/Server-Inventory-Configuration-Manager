@@ -1178,17 +1178,17 @@ async function treeLines(f){return f.page.locator('#vmInvTree li.vm-inv-item').e
 // A details pane's action rows (.dp-actions) live in its Tasks column; viaTask
 // clicks the Tasks entry of the hidden button sel names.
 const viaTask=async(f,sel)=>{
- const b=f.page.locator(sel).first();
- // Polls may redraw a VM pane between selecting a button and reading its owner.
- // Read both in one DOM evaluation. Resolve a missing node again before any click.
- let entry;
- for(let i=0;i<3&&!entry;i++){
-  await b.waitFor({state:'attached'});
-  entry=await b.evaluateAll(nodes=>{
-   const x=nodes[0];if(!x){return null;}
-   const bar=x.closest('.dock-bar'),p=x.closest('.dp-pane,#vmDrawer')||(bar&&bar.parentElement&&bar.parentElement.querySelector(':scope > .dp-pane'))||(x.closest('.dock-list')&&x.closest('.dock-list').querySelector('.dp-pane'))||null;return [(x.getAttribute('data-label')||x.textContent||'').replace(/\s+/g,' ').trim().replace(/\s*\(\d+\)$/,''),(p&&p.id)||'',!!x.closest('.dp-sel-src')];
-  });
- }
+ // A redraw can attach an action before its Tasks pane exists. Wait for
+ // the complete pairing in a single read, then click the task only once.
+ const owner=await f.page.waitForFunction(sel=>{
+  const x=document.querySelector(sel);if(!x){return null;}
+  const bar=x.closest('.dock-bar'),list=x.closest('.dock-list');
+  const p=x.closest('.dp-pane,#vmDrawer')||(bar&&bar.parentElement&&bar.parentElement.querySelector(':scope > .dp-pane'))||(list&&list.querySelector('.dp-pane'));
+  const label=(x.getAttribute('data-label')||x.textContent||'').replace(/\s+/g,' ').trim().replace(/\s*\(\d+\)$/,'');
+  return p&&p.id&&label?[label,p.id,!!x.closest('.dp-sel-src')]:null;
+ },sel,{timeout:5000});
+ const entry=await owner.jsonValue();
+ await owner.dispose();
  assert(entry&&entry[1],'Missing Tasks pane for '+sel);
  const [l,pane,inSel]=entry;
  const suffix=inSel?'[data-dp-sel]':':not([data-dp-sel])';let t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]'+suffix).first();if(!(await t.count())){t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]').first();}if(!(await t.isVisible())){const more=f.page.locator('#'+pane+' .dp-tasks details.dp-task-more:not([open])>summary');if(await more.count()){await more.click();}}await t.click();};
@@ -5568,58 +5568,147 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#cvLocal').isDisabled(),'the disk list locks while converting');assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
- await check('Recovery comparisons keep plans separate, label practice, and save only a reviewed sheet',async()=>{const f=await fixture(browser);try{
-  const job=(id,name,state,cut)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:name+'-disk0.vhdx'}]},rpoSeconds:60,failedOverAt:'0001-01-01T00:00:00Z',status:{state,rounds:3,recoveryPoint:'2026-12-09T08:00:00Z',cutoverAt:cut,disks:[]}});
-  Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','cut-over','2026-12-09T09:00:00Z'),job('jr','APP01 back to original','idle','0001-01-01T00:00:00Z')],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:1,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
-  const p=f.page,body=p.locator('#benchBody'),dialog=p.locator('#benchDialog'),calls=[];
-  const pin='a'.repeat(64),now='2026-12-12T10:00:00Z',h={series:[],revision:0,peerVersion:'8.5.8.108.0',peerSHA256:pin},empty={attempts:0,failed:0,unsupported:0,invalid:0,matchedFailed:0,success:0};
-  const sample={id:'practice',mode:'assisted',setup:{},simm:{version:'3.5.97'},doubletake:{product:'doubletake-migrate',version:h.peerVersion},scenario:'planned',workload:'file-churn'};
-  const overview={matched:0,simm:empty,doubletake:empty,pairs:[]};
-  const result={matched:1,simm:{...empty,attempts:1,success:1,measures:{recoveryMs:{median:400,worst:400}}},doubletake:{...empty,attempts:1,failed:1,matchedFailed:1},pairs:[
-   {id:'pair-1',matched:true,simm:{runID:'run-a',order:1,status:'passed',build:{product:'simm',version:'3.5.101'}},doubletake:{runID:'run-b',order:2,status:'timeout',build:{product:'doubletake-migrate',version:h.peerVersion},reasons:['Client timed out <b>after restart</b>']}}]};
-  await p.route('**/api/repl/recovery-benchmark',async route=>{
-    const q=route.request().postDataJSON();calls.push(q);
-    assert.equal(q.agent,'ag1');assert.equal(q.job,'j1');if(q.action!=='history'){assert.equal(q.revision,h.revision);}
-    const send=json=>route.fulfill({json});
-    if(q.action==='example'){return send({example:true,active:'example',series:[{key:'example',plan:sample}],template:{schema:1,runs:[]},summary:result});}
-    if(q.action==='register'){
-      assert.equal(q.plan.simm.sha256,'b'.repeat(64));assert.equal(q.plan.doubletake.sha256,pin);assert.equal(q.plan.rpoMs,0);assert.equal(q.plan.setup.delayMs,0);
-      h.series=[{key:'plan',plan:q.plan,registered:now}];h.active='plan';h.summary=overview;h.revision++;
+ await check('Client isolation reviews the standby, recovers a missing reply and tests before release',async()=>{const f=await fixture(browser);try{
+  const p=f.page,box=p.locator('#isoBody'),field=k=>box.locator('[data-rc-field="'+k+'"]'),action=k=>box.locator('[data-rc-action="'+k+'"]');
+  const ref={agent:'ag1',job:'j1'},when='2026-12-12T10:00:00Z',spec={id:ref.job,name:'Orders',rpoMinutes:15,receiver:{address:'standby.example.com:44380'},disks:[{source:'0',target:'disk-0'}]};
+  const job={spec,rpoSeconds:60,status:{state:'idle',rounds:3,recoveryPoint:when,disks:[]}};
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'APPS',address:'apps.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job],alerts:[]}}],summary:{agents:1,jobs:1,healthy:1}});
+  const fields={original:'Original <one>',replacement:'Standby',tcp:'443, 8443',udp:'5001',testIP:'192.0.2.30'};
+  let record,preview,opened=false,lost=true;
+  const calls=[];
+  await p.route('**/api/repl/reverse',async route=>{
+    const send=json=>route.fulfill({json:{ok:true,...json}});
+    if(route.request().method()==='GET'){return send({isolation:record?[record]:[],records:[]});}
+    const q=route.request().postDataJSON();calls.push(q.action);
+    if(q.action==='access-preview'){
+      assert.deepEqual(q.access,{...fields,restore:false});assert.equal(q.agent,ref.agent);assert.equal(q.job,ref.job);
+      preview={choice:{...fields,tcp:'443,8443'},host:'Host',network:'Workload',events:[]};
+      return send({access:preview,reviewed:'plan-key',serving:'original',name:spec.name});
     }
-    if(q.action==='template'){return send({...h,template:{schema:1,runs:[{planKey:q.planKey}]}});}
-    if(q.action==='preview'||q.action==='save'){
-      assert.equal(q.planKey,'plan');
-      if(q.evidence!=='sheet'){return route.fulfill({status:409,json:{ok:false,error:'Check the observer report.'}});}
-      if(q.action==='preview'){return send({...h,digest:'review-digest',proposed:['run-a','run-b'],summary:result});}
-      assert.equal(q.reviewed,'review-digest');h.revision+=2;h.summary=result;
+    if(q.action==='access-enable'){
+      assert.equal(q.reviewed,'plan-key');assert(q.sole&&q.services);assert.equal(q.confirm,'Orders');
+      record={...ref,id:'rv1',name:spec.name,access:{...preview,state:'original',version:2,events:[{at:when,reference:'case-1',state:'original'}]}};
+    }else{
+      assert.equal(q.id,'rv1');assert.equal(q.accessVersion,record.access.version);
+      if(q.action==='access-check'){return send({record,originalPower:'Running',replacementPower:'Running',checked:when});}
+      record.access.version++;
+      if(q.action==='access-block'&&lost){
+        lost=false;record.access.pending='blocked';return route.fulfill({status:409,json:{ok:false,error:'No reply from host'}});
+      }
+      record.access.pending='';
+      if(q.action==='access-block'){record.access.state='blocked';}
+      else if(q.action==='access-test'){record.access.state='test-replacement';}
+      else if(q.action==='access-open'){assert.equal(q.read,'old');assert.equal(q.readBack,'new');record.access.state='replacement';opened=true;}
+      else{throw new Error('unexpected action '+q.action);}
     }
-    return send(h);
+    f.repl.isolation=[{...ref,id:'rv1',version:record.access.version,state:record.access.state,pending:record.access.pending}];
+    return send({record});
   });
-  const action=k=>dialog.locator('[data-rc-action="'+k+'"]'),field=k=>dialog.locator('[data-rc-field="'+k+'"]');
-  const wait=page=>body.locator('[data-bench-view="'+page+'"]').waitFor();
-  const snap=async name=>{if(process.env.SIMM_BENCH_PREVIEW){await dialog.screenshot({path:out+'/comparison-'+name+'.png'});}};
-  const fill=async fields=>{for(const [key,value] of Object.entries(fields)){await field(key).fill(value);}};
-  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
-  await viaTask(f,'#rpBenchOpen');await wait('home');await action('example').click();await wait('example');
-  assert((await body.textContent()).includes('Fictional example only'));assert.equal(await action('save').count(),0);await action('back').click();
-  await action('new').click();await wait('plan');await action('next').click();
-  assert((await p.locator('#benchMessage').textContent()).includes('Complete every field'));
-  await field('scenario').selectOption('link-loss');await field('allowAsyncTail').check();
-  await field('rpo').fill('1500');await field('scenario').selectOption('planned');assert.equal(await field('allowAsyncTail').count(),0);
-  await fill({id:'orders',owner:'Application owner',approval:'ticket-10',clientTest:'Verify an order',trigger:'5000',rto:'2000',returnRto:'2000'});await snap('plan');
-  await action('next').click();await fill({source:'OAK',target:'BIRCH',client:'Observer',clock:'Clock 1',topology:'Lab',matrix:'lab-1',storage:'3000',network:'100',delay:'0',baseline:'d'.repeat(64),trace:'f'.repeat(64)});
-  await action('next').click();await fill({version:'3.5.101',method:'Disk',package:'b'.repeat(64),peerMethod:'Move'});await action('next').click();
-  await action('register').click();await wait('home');await action('template').click();await wait('import');await snap('import');
-  const raw=body.locator('[data-rc-json]');await raw.fill('incomplete');await action('preview').click();await p.waitForFunction(()=>document.getElementById('benchMessage').classList.contains('error'));
-  assert.equal(await raw.inputValue(),'incomplete');await raw.fill('sheet');await action('preview').click();await wait('preview');await snap('preview');
-  assert((await body.textContent()).includes('400 / 400'));assert((await body.textContent()).includes('Client timed out <b>'));assert.equal(await body.locator('b').count(),0);
-  assert.equal(calls.filter(c=>c.action==='save').length,0);await action('edit').click();assert.equal(await raw.inputValue(),'sheet');assert.equal(await action('save').count(),0);
-  await action('preview').click();await action('save').click();await wait('home');
-  await p.locator('#benchClose').click();await viaTask(f,'#rpBenchOpen');await wait('home');await snap('history');
-  assert((await body.textContent()).includes('1 matched pair'));assert.equal(calls.filter(c=>c.action==='save').length,1);
-  await p.setViewportSize({width:420,height:720});await snap('compact');
-  assert(await body.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'comparison clipped at narrow width');
-  assert.deepEqual(f.dialogs,[]);
+  const snap=async name=>{if(process.env.SIMM_RETURN_PREVIEW){await p.locator('#isoDialog').screenshot({path:out+'/isolation-'+name+'.png'});}};
+  const confirm=async()=>{await field('sole').check();await field('services').check();await field('reference').fill('case-1');await field('confirm').fill('Orders');await action('apply').click();};
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpIsolation');
+  await field('restore').uncheck();
+  for(const [k,v] of Object.entries(fields)){await field(k).fill(v);}
+  await snap('setup');await action('preview').click();await action('apply').waitFor();await snap('review');
+  assert.equal(await box.locator('one').count(),0);assert((await box.textContent()).includes('443,8443'));
+  await action('apply').click();assert.deepEqual(calls,['access-preview']);await confirm();
+  await action('check').click();await box.getByText(/Checked now/).waitFor();await snap('active');
+  await action('block').click();await confirm();await action('reload').click();
+  await box.getByText(/Unconfirmed/).waitFor();assert.equal(await action('test').count(),0);assert.equal(await action('open').count(),0);
+  await action('block').click();await confirm();await action('test').click();await confirm();
+  await action('open').click();await p.setViewportSize({width:410,height:720});await field('read').waitFor();await snap('compact');
+  assert(await box.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'client isolation clipped');
+  for(const [k,v] of Object.entries({read:'old',expected:'old',write:'new',readBack:'new'})){await field(k).fill(v);}
+  await confirm();await box.getByText(/Replacement open/).waitFor();assert(opened);assert.deepEqual(f.dialogs,[]);
+  await p.locator('#isoClose').click();
+ }finally{await f.close();}});
+
+ await check('Client isolation verifies restored addresses and a new Windows boot before testing either server',async()=>{const f=await fixture(browser);try{
+  const p=f.page,box=p.locator('#isoBody'),field=k=>box.locator('[data-rc-field="'+k+'"]'),action=k=>box.locator('[data-rc-action="'+k+'"]');
+  const now='2026-12-12T10:00:00Z',job={spec:{id:'j1',name:'Orders',rpoMinutes:15,receiver:{address:'copy.example.com:44380'},disks:[{source:'0',target:'disk-0'}]},rpoSeconds:60,status:{state:'idle',rounds:3,recoveryPoint:now,disks:[]}};
+  const live={reachable:true,platform:'Windows',jobs:[job],alerts:[]};
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'APPS',address:'apps.example.com:44390',live}],summary:{agents:1,jobs:1,healthy:1}});
+  const fields={original:'Original',replacement:'Standby',tcp:'443',udp:'5001',testIP:'192.0.2.30'};
+  const profile={addresses:[{ip:'192.0.2.10',prefix:24},{ip:'2001:db8:7::10',prefix:64}],routes:[{gateway:'192.0.2.1',metric:10}],dns:['192.0.2.53']};
+  const preview={choice:{...fields,restore:true,background:true},host:'Host',network:'Private',profile};
+  const calls=[];let record;
+  await p.route('**/api/repl/reverse',async route=>{
+    const reply=json=>route.fulfill({json:{ok:true,...json}});
+    if(route.request().method()==='GET'){return reply({isolation:record?[record]:[],records:record&&record.guided?[record]:[]});}
+    const q=route.request().postDataJSON();calls.push(q.action);
+    if(q.action==='access-preview'){assert.deepEqual(q.access,preview.choice);return reply({access:preview,reviewed:'tag',serving:'original',name:'Orders'});}
+    if(q.action==='access-enable'){
+      assert.equal(q.reviewed,'tag');assert(q.sole&&q.services);assert(!q.profile&&!q.startup&&!q.addresses);
+      record={id:'rv1',agent:'ag1',job:'j1',server:'OAK',name:'Orders',state:'client-access',access:{...preview,state:'blocked',version:5,events:[],startup:{grant:{},state:'waiting',at:now}}};
+      return reply({record});
+    }
+    if(q.action==='access-check'){return reply({record,originalPower:'Off',replacementPower:'Running',checked:now});}
+    throw new Error('Unexpected write '+q.action);
+  });
+  const snap=async name=>{if(process.env.SIMM_RETURN_PREVIEW){await p.locator('#isoDialog').screenshot({path:out+'/startup-'+name+'.png'});}};
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpIsolation');
+  assert(await field('restore').isChecked());
+  assert(!await field('background').isChecked());
+  await field('background').check();await field('restore').uncheck();
+  await action('preview').click();
+  assert.match(await p.locator('#isoMessage').innerText(),/Enable automatic startup/);assert.deepEqual(calls,[]);
+  await field('restore').check();
+  for(const [k,v] of Object.entries(fields)){await field(k).fill(v);}
+  await action('preview').click();await action('apply').waitFor();
+  const summary=await box.innerText();for(const text of ['192.0.2.10/24','2001:db8:7::10/64','192.0.2.1','192.0.2.53']){assert(summary.includes(text),text);}
+  await snap('review');
+  await field('sole').check();await field('services').check();await field('reference').fill('change-11');await field('confirm').fill('Orders');await action('apply').click();
+  await box.getByText(/Checking Windows startup/).waitFor();
+  assert.match(await box.innerText(),/while the console is closed/);
+  assert(!/Keep this console running/.test(await box.innerText()));
+  for(const k of ['manual','test','open']){assert.equal(await action(k).count(),0);}
+  await p.locator('#isoClose').click();
+  record.access.startup.message='Waiting for the paired source to report the verified final copy. Keep clients blocked.';
+  await viaTask(f,'#rpIsolation');await box.getByText(/Waiting for the paired source/).waitFor();
+  await snap('waiting');
+  record.access.startup={grant:{},state:'confirmed',at:now,evidence:{started:'2026-12-12T09:58:04Z',result:'restored'}};record.access.version++;
+  await action('test').waitFor({timeout:15000});assert.match(await box.innerText(),/Missing addresses restored/);
+  for(const label of ['Windows started','Network verified','Verified network settings']){assert((await box.innerText()).includes(label),label);}
+  assert.equal(await action('open').count(),0);await snap('verified');
+  await p.locator('#isoClose').click();
+  record.access.startup={grant:{original:true},state:'verifying',at:now};record.access.version++;
+  record.guided={step:'starting',version:4,writer:'unconfirmed',boundary:{point:now,host:'OAK'},events:[]};
+  record.state='protecting';record.reverseJob='jr';
+  f.repl.isolation=[{id:'rv1',agent:'ag1',job:'j1',reverseJob:'jr',version:record.access.version,state:'blocked',startupJob:'j1',startupState:'confirmed'}];
+  job.status.state='cut-over';job.failedOverAt=now;f.repl.serial++;
+  await p.locator('#rpcoDialog[open] #rpcoResults').getByText('Confirmed automatically').waitFor({timeout:15000});
+  assert.equal(await p.locator('#rpcoManual [data-rpco-check="network"]').count(),0);
+  await p.locator('#rpcoClose').click();
+  await viaTask(f,'#rpReverse');
+  await p.locator('#rvDialog').getByText(/Checking Windows startup/).waitFor();
+  assert.equal(await p.locator('#rvDialog [data-rc-action="reconcile"],#rvDialog [data-rc-action="finish"]').count(),0);
+  record.access.startup={grant:{original:true},state:'confirmed',at:now,evidence:{started:'2026-12-12T09:58:04Z',result:'unchanged'}};record.access.version++;
+  record.guided.step='client';record.guided.version++;
+  await p.locator('#rvDialog').getByText(/Existing addresses verified/).waitFor({timeout:15000});
+  await p.locator('#rvDialog [data-rc-action="isolation"]').click();
+  await action('test').waitFor();await p.setViewportSize({width:390,height:740});
+  assert(await box.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'startup status clipped');
+  await snap('compact');
+  await p.locator('#isoClose').click();
+  record.access.choice.applications=true;record.access.state='test-original';record.guided.final={lastCommit:'receipt'};
+  record.application={at:now,passed:false,message:'Database readback unconfirmed. Keep clients blocked.'};
+  await p.locator('#rvDialog [data-rc-action="isolation"]').click();
+  await box.getByText(/Database readback unconfirmed/).waitFor();
+  assert.equal(await action('open').count(),0);
+  record.application={at:now,passed:true,message:'Synthetic readbacks passed.'};
+  await action('results').waitFor();await box.getByText(/Synthetic readbacks passed/).waitFor({timeout:15000});
+  assert.equal(await action('open').count(),0);
+  await p.locator('#isoClose').click();
+  await p.locator('#rvDialog').getByText(/The Target Service verified the share/).waitFor();
+  await p.locator('#rvDialog [data-rc-field="read"]').waitFor();
+  assert.equal(await p.locator('#rvDialog [data-rc-field="write"],#rvDialog [data-rc-field="readBack"]').count(),0);
+  record.guided.step='protection';record.guided.version++;
+  await p.locator('#rvDialog [data-rc-action="isolation"]').click();
+  await action('open').waitFor();
+  record.recoveryHold='Startup approval expired. Keep clients blocked.';
+  await action('results').click();await box.getByText(/Startup approval expired/).waitFor();
+  assert.equal(await action('open').count(),0);
+  assert.deepEqual(calls,['access-preview','access-enable']);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
  await check('Guided return compares both copies, handles missing replies and keeps protection until a fresh point',async()=>{const f=await fixture(browser);try{

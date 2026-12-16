@@ -26,6 +26,9 @@ const (
 	lcCutoverWait = 6 * time.Hour
 	lcPrepareWait = 2 * time.Hour
 	lcPoll        = 5 * time.Second
+	// lcCutoverSettle: how long the agent may show its job idle or syncing
+	// after the cutover request, while it ends the running round.
+	lcCutoverSettle = 3 * time.Minute
 	// lcServicesWait is how long a recovery may take to start the old
 	// server's services again before the cutover reports what still stops.
 	lcServicesWait = 3 * time.Minute
@@ -177,11 +180,19 @@ func (o *lcWindowsOps) Cutover() error {
 		} else {
 			err = o.client.Action(ctx, o.job, "cutover")
 		}
+		if err == nil && j.Status.State == replStatePaused {
+			// A paused job never starts its queued cutover (the agent's
+			// scheduler skips paused jobs), so the step used to fail at
+			// once and a later Resume ran the cutover with no console
+			// driving it (2026-12-16). Resume it so the cutover runs now.
+			err = o.client.Action(ctx, o.job, "resume")
+		}
 	}
 	cancel()
 	if err != nil {
 		return err
 	}
+	settle := time.Now().Add(lcCutoverSettle)
 	deadline := time.Now().Add(lcCutoverWait)
 	for time.Now().Before(deadline) {
 		time.Sleep(lcPoll)
@@ -199,6 +210,13 @@ func (o *lcWindowsOps) Cutover() error {
 			return nil
 		case replStateCutover:
 			continue
+		case replStateIdle, replStateSyncing:
+			// The agent ends the running round before it starts the
+			// cutover round: give it a moment.
+			if startedHere && time.Now().Before(settle) {
+				continue
+			}
+			fallthrough
 		default:
 			msg := j.Status.LastError
 			if msg == "" {

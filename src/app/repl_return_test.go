@@ -183,9 +183,9 @@ func TestGuidedReturnMissingJobReviewOnce(t *testing.T) {
 	returnRefuse(t, s.rvSeed(&r, q, now, fail))
 	q.Revision = r.Return.Version
 	q.Reference = "investigation-1"
-	returnRefuse(t, s.rvRetryReview(&r, q, []replJobView{{Spec: replJobSpec{ReturnID: r.ID}}}, now))
-	returnRefuse(t, s.rvRetryReview(&r, q, []replJobView{{Spec: replJobSpec{Receiver: replReceiverLink{Address: r.Receiver}}}}, now))
-	returnOK(t, s.rvRetryReview(&r, q, nil, now))
+	returnRefuse(t, s.rvRetryReview(&r, q, []replJobView{{Spec: replJobSpec{ReturnID: r.ID}}}, now, nil))
+	returnRefuse(t, s.rvRetryReview(&r, q, []replJobView{{Spec: replJobSpec{Receiver: replReceiverLink{Address: r.Receiver}}}}, now, nil))
+	returnOK(t, s.rvRetryReview(&r, q, nil, now, nil))
 	if r.Return.Step != rvReview || !r.Return.Retried {
 		t.Fatal("did not reopen review")
 	}
@@ -198,7 +198,7 @@ func TestGuidedReturnMissingJobReviewOnce(t *testing.T) {
 	returnRefuse(t, s.rvSeed(&r, q, now, fail))
 	q.Revision = r.Return.Version
 	q.Reference = "investigation-2"
-	returnRefuse(t, s.rvRetryReview(&r, q, nil, now))
+	returnRefuse(t, s.rvRetryReview(&r, q, nil, now, nil))
 }
 
 func TestGuidedReturnBindReceiver(t *testing.T) {

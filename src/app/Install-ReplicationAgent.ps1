@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)][string]$Target,
-    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall', 'Receiver', 'Pair')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall', 'Receiver', 'Pair', 'Start')][string]$Mode,
     [string]$AgentPath = '',
     [string]$ReceiverFolder = '',
     [ValidateRange(1024, 65535)][int]$Port = 44390,
@@ -37,6 +37,13 @@ param(
 # runs its --receiver-service-install, which installs the disk receiver
 # service on that computer; its certificate thumbprint and pairing code go
 # back on the @@AGENT@@ line only.
+# Start mode (2026-12-16, James: "we need a fix so that's not needed
+# anymore", after a source agent stayed stopped until he reinstalled it)
+# runs the installed agent's own --agent-start, which starts its service
+# through that server's own service manager: it sends no program, makes no
+# new key and changes nothing else, except that a service set to Manual or
+# Disabled is set back to automatic. It reports the agent's last error from
+# the event log and its crash log, so the console can say why it stopped.
 # Compatible with Windows PowerShell 3.0 and later.
 
 $ErrorActionPreference = 'Stop'
@@ -223,6 +230,41 @@ $uninstall = {
     return @{ exit = [int]$process.ExitCode; text = $text; errors = ''; removed = $removed }
 }
 
+# Starts the installed agent service with the agent's own --agent-start,
+# which uses that server's own service manager, and reads why it stopped.
+$startAgent = {
+    param([string]$Folder, [string]$Exe)
+    $ErrorActionPreference = 'Stop'
+    $program = Join-Path (Join-Path $env:ProgramFiles $Folder) $Exe
+    $result = @{ present = $false; exit = 0; text = ''; errors = ''; reason = '' }
+    if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { return $result }
+    $result.present = $true
+    $base = Join-Path $env:ProgramData 'Server Inventory and Migration Manager\Agent-Setup'
+    if (-not (Test-Path -LiteralPath $base)) { New-Item -ItemType Directory -Path $base -Force | Out-Null }
+    $out = Join-Path $base ('start-' + [guid]::NewGuid().ToString('N') + '.txt')
+    $process = Start-Process -FilePath $program -ArgumentList @('--agent-start') -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError ($out + '.err')
+    if (Test-Path -LiteralPath $out) { $result.text = [IO.File]::ReadAllText($out) }
+    if (Test-Path -LiteralPath ($out + '.err')) { $result.errors = [IO.File]::ReadAllText($out + '.err') }
+    Remove-Item -LiteralPath $out, ($out + '.err') -Force -ErrorAction SilentlyContinue
+    $result.exit = [int]$process.ExitCode
+    $why = @()
+    try {
+        $entry = Get-EventLog -LogName Application -Source 'SIMM Replication Agent' -EntryType Error -Newest 1 -ErrorAction Stop
+        if ($entry) { $why += ('Last agent error (' + $entry.TimeGenerated.ToString('yyyy-MM-dd HH:mm') + '): ' + [string]$entry.Message) }
+    } catch { }
+    try {
+        $crash = Join-Path (Join-Path (Join-Path $env:ProgramData $Folder) 'Logs') 'agent-crash.log'
+        if (Test-Path -LiteralPath $crash) {
+            $tail = @(Get-Content -LiteralPath $crash -Tail 3 -ErrorAction Stop) -join ' '
+            if ($tail) { $why += ('Crash log: ' + $tail) }
+        }
+    } catch { }
+    $text = ($why -join ' | ')
+    if ($text.Length -gt 900) { $text = $text.Substring(0, 900) }
+    $result.reason = $text
+    return $result
+}
+
 $cleanup = {
     param([string]$Run)
     if ($Run -and (Test-Path -LiteralPath $Run)) { Remove-Item -LiteralPath $Run -Recurse -Force -ErrorAction SilentlyContinue }
@@ -271,10 +313,11 @@ try {
     }
 
     $runId = ''
-    if ($Mode -ne 'Uninstall') { $runId = [guid]::NewGuid().ToString('N') }
+    if ($Mode -ne 'Uninstall' -and $Mode -ne 'Start') { $runId = [guid]::NewGuid().ToString('N') }
     $info = Invoke-Command -Session $session -ScriptBlock $prepare -ArgumentList @($runId, $AgentFolder, $AgentExe) -ErrorAction Stop
     $needs = 'Installing'
     if ($Mode -eq 'Uninstall') { $needs = 'Removing' }
+    if ($Mode -eq 'Start') { $needs = 'Starting' }
     if (-not $info.admin) { throw ($label + ' is not an administrator on ' + $Target + '. ' + $needs + ' the agent needs an administrator account there.') }
     if (-not $info.is64) { throw ($Target + ' runs 32-bit Windows; the agent needs 64-bit Windows.') }
     $run = [string]$info.run
@@ -284,6 +327,28 @@ try {
         $result = Invoke-Command -Session $session -ScriptBlock $uninstall -ArgumentList @($AgentFolder, $AgentExe) -ErrorAction Stop
         if ([int]$result.exit -ne 0) { throw ('The agent was not removed: ' + ([string]$result.text).Trim()) }
         Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; removed = [bool]$result.removed; computer = [string]$info.computer }))
+        exit 0
+    }
+
+    if ($Mode -eq 'Start') {
+        Write-Log ($Target + ': starting the agent service.')
+        $result = Invoke-Command -Session $session -ScriptBlock $startAgent -ArgumentList @($AgentFolder, $AgentExe) -ErrorAction Stop
+        if (-not $result.present) { throw ('The agent is not installed on ' + $Target + ', so there is nothing to start. Install the agent there again.') }
+        $text = [string]$result.text
+        if ([int]$result.exit -eq 2) {
+            # An agent older than 3.6.2 has no --agent-start: the console
+            # falls back to its install, which keeps port, certificate and jobs.
+            throw ('NOSTART: the agent on ' + $Target + ' is too old to start itself.')
+        }
+        if ([int]$result.exit -ne 0) {
+            $why = (([string]$result.errors).Trim() + ' ' + ([string]$result.reason).Trim()).Trim()
+            if (-not $why) { $why = 'it ended with exit code ' + [int]$result.exit }
+            throw ('The agent service on ' + $Target + ' did not stay running: ' + $why)
+        }
+        if ($text -match '(?m)^Start type changed: yes') { Write-Log ($Target + ': the agent service was set to start with Windows again.') }
+        $started = -not ($text -match '(?m)^Was running: yes')
+        if ($started -and $result.reason) { Write-Log ($Target + ': why it had stopped, as far as the server recorded: ' + [string]$result.reason) }
+        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; computer = [string]$info.computer; reach = [string]$reach; started = [bool]$started; version = [string]$info.existing.version; port = [int]$info.existing.port }))
         exit 0
     }
 

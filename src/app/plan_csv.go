@@ -12,10 +12,8 @@ import (
 	"unicode/utf8"
 )
 
-// Plans from a list and portable templates (2026-11-30, owner on the
-// comparison with Double-Take and StarWind V2V, item 12: "a CSV with a saved
-// profile that checks every row and skips bad ones with the reason"; "save
-// and load plan settings as a JSON template"). A CSV only chooses VMs, their
+// Plans from a list and portable templates. Validate each row against a
+// saved profile and explain any skipped rows. A CSV only chooses VMs, their
 // waves and copy methods for the ordinary migration plan form: it never
 // creates, starts or changes anything by itself. A template is one saved
 // defaults profile (migration_profiles.go) in a file of its own, so the same

@@ -316,8 +316,6 @@ func mbDiagFilterOwner(name string) string {
 		return "VMware Tools"
 	case "stcvsm":
 		return "StorageCraft"
-	case "dtdrv", "repdrv":
-		return "Carbonite Double-Take"
 	case "vsnapvss", "veeamflt":
 		return "Veeam"
 	case "cbfsfilter", "cbfltfs":

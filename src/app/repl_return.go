@@ -110,13 +110,22 @@ const (
 // Only the direct, reviewed console cutover may move a guided reverse job.
 // Older bulk, scheduled, by-hand and generic job actions have no approval.
 type rvCutoverApproval struct {
-	Operation string    `json:"operation"`
-	Revision  string    `json:"revision"`
-	Frozen    time.Time `json:"frozen"`
+	Forward   bool       `json:"forward,omitempty"`
+	Operation string     `json:"operation"`
+	Revision  string     `json:"revision"`
+	Frozen    time.Time  `json:"frozen"`
+	Startup   *bootGrant `json:"startup,omitempty"`
+	parcel    *bootParcel
 }
 
 func (p *rvCutoverApproval) matches(spec replJobSpec, now time.Time) bool {
-	return p != nil && p.Operation != "" && p.Operation == spec.ReturnID && p.Revision == rvRevision(spec) && !p.Frozen.IsZero() && !p.Frozen.After(now)
+	if p == nil || p.Operation == "" || p.Revision != rvRevision(spec) || p.Frozen.IsZero() || p.Frozen.After(now) {
+		return false
+	}
+	if p.Forward {
+		return strings.HasPrefix(p.Operation, "rv") && spec.ReturnID == "" && accessJob(spec) && now.Sub(p.Frozen) < 5*time.Minute
+	}
+	return p.Operation == spec.ReturnID
 }
 
 type rvEvent struct {
@@ -178,6 +187,9 @@ func (r rvRecord) rvGuidedSpec(forward replJobSpec, link replReceiverLink, offer
 		return replJobSpec{}, errors.New("the reviewed disks or failback receiver changed. Keep both copies")
 	}
 	spec := rvReverseSpec(forward, r.Disks, link)
+	if r.Access != nil && (!r.Access.at(accessReplacement) || len(r.Disks) != 1 || r.Disks[0].Device != r.Access.OriginalDisk) {
+		return replJobSpec{}, errAccessPeer
+	}
 	spec.ReturnID = r.ID
 	for i, d := range r.Disks {
 		if !recoveryDigest(d.Device) {
@@ -256,6 +268,9 @@ func (r rvRecord) rvReverseProof(seen replSeenJob, now time.Time) (*rvBoundary, 
 }
 
 func (r *rvRecord) rvReprotected(v replJobView, host string, now time.Time) error {
+	if err := r.requireAccess(accessOriginal); err != nil {
+		return err
+	}
 	f, b := r.Return, rvVerifiedBoundary(v, host, false)
 	if f == nil || f.Step != rvProtect || b == nil || f.ClientAt.IsZero() || !b.Point.After(f.ClientAt) || b.Completed.After(now) || b.Operation != "" ||
 		b.Job == r.Job || b.Job == r.ReverseJob || b.Source != f.Boundary.Source || b.Target != f.Boundary.Target ||

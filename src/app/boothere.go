@@ -3,8 +3,7 @@ package main
 // Start this computer as the moved server (AGENTS.md rule 198). A running
 // Windows target that received a whole server's copy (Replicate servers, a
 // job to this computer's receiver) starts from that copy with Windows' own
-// native boot from a virtual disk, the way Double-Take turns a running target
-// into the source: Switch-ToCopy.ps1 adds this computer's drivers to the copy,
+// native boot from a virtual disk. Switch-ToCopy.ps1 adds drivers to the copy,
 // writes a one-time fix-up into it and adds a boot entry used for the next
 // start only. This file holds the rules; boothere_windows.go runs them.
 
