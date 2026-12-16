@@ -17,9 +17,58 @@ The 64-byte test record holds a commitment and its checksum. It covers either th
 
 [Witness tests](../internal/continuousrepl/witness_test.go) let one of 16 writers reserve, reject stale publication, restore an older primary with matching journals, interrupt both transitions at write and sync, exit after each sync and start another update inside application validation. Only the current group passed. Go 1.20.14 on Linux passed seven writer tests and 15 subtests normally. The writer and frozen group selection passed 15 tests and 41 subtests per CPU setting with `-race -count=1 -cpu=1,4 -shuffle=161903`. The expanded transition cases passed on both settings with seed 161904. Linux and Windows amd64 vet of the untagged engine and the layout check passed.
 
+### Durable input before capture
+
+[94031a24](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/94031a24671ffc7d5d0a3265be02673dd662729d) adds a separately bounded [RetentionLog](../internal/continuousrepl/retention_log.go) for one cooperative synthetic writer. The two source rings and target retain their existing format. The writer log has its own checkpoint page and circular frames. Keep the trusted writer position in a separate failure domain. Do not derive it from a queue that may have been restored.
+
+- Keep one offer immutable until `Append` confirms it and the writer durably records the new position. On `ErrRetentionFull`, wait with the same offer. If the writer cannot wait, preserve an independent loss indication, call `MarkLost` and reconcile with a new epoch. A failed loss write cannot make the old file trustworthy.
+- For `OpenRetentionLog` provide the independently confirmed position and either nil or exactly one outstanding offer with an uncertain response. An interrupted intent requires its exact payload. Retry the identical append after open. A missing intent leaves the offer with the writer. A committed duplicate consumes no space. Never try an earlier position until one happens to open.
+- `Replay` transfers one bounded batch to `CaptureRetained` and releases only a matching durable prefix. The count refers to the log release. A receipt still requires separate delivery and confirmation. `ErrInputFull` means drain the source and retry. Back off on `ErrIntakeBusy`. Delivery or Pause can proceed independently of staging. Use one capture owner and keep the same delivery protocol within an epoch.
+- An exit after capture but before release leaves overlap. The first replay verifies the head, fence and exact digest, then releases only the overlap. Do not count those bytes twice. A broken fence, torn release checkpoint, missing log or unprovable history requires reconciliation.
+
+[Pressure and boundary tests](../internal/continuousrepl/retention_log_test.go) filled all three rings with one receipt missing. After Pause, reopen and Resume the same proof came back. The writer retried the eighth change and the target held each of the eight frames exactly once. A ring with 83 positions exercised every frame start. A 4 MiB payload fit alone. An undersized delivery queue left the log unchanged.
+
+[Interrupted operations](../internal/continuousrepl/retention_interruption_test.go) stopped child processes after eight syncs. The three writer transitions, completed capture and completed release recovered one copy. The three stops between invalidating and rearming the capture head retained the input and refused the ambiguous capture. A blocked capture sync still allowed another append. The focused race run passed 17 tests and 40 subtests per CPU setting. Both extra frame-boundary tests passed with race detection on one and four CPUs.
+
+### Calculating recovery capacity
+
+[cf19f300](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf19f300e76cceadb3922a283f122406925384f9) adds [PlanRecovery and RateFromSample](../internal/continuousrepl/capacity.go). Sample the log between two matching source observations. Resolve an interrupted handoff before planning. The writer log's released position must equal the source input head. Include offered changes waiting outside all three journals separately. A busy, changing or mismatched observation supplies no estimate.
+
+Use an observed per-stream burst with its complete logical payload, including offsets. Charge a burst at the start of every interval, including a partial one. Start that schedule again at Resume. Supply the outage, goal from Resume, expected extra retry bytes at Resume and a per-stream payload rate. Do not assign the whole job rate to every stream.
+
+- The writer storage bound assumes no admission credit from now until the goal. Target history starts just after the confirmed prefix and reserves one copy per distinct frame. Neither repeats storage for a lost reply. Budget separately for the existing target prefix, seed, fixed rings, checkpoint pages, file allocation, temporary space and any replacement epoch. Check actual limits before allocation.
+- `RequiredRate` covers both the total payload and the last burst's remaining time. Times round up to nanoseconds. `CanCatchUp` and `FirstEmpty` refer to continuing input. Equality with the incoming rate cannot clear a nonempty initial backlog. `TailIfStopped` is the extra wait beyond the goal if no further bursts arrive. A zero tail can coexist with an earlier gap in service.
+- These are ideal payload calculations. `RateFromSample` estimates an adjusted pacing limit using one uninterrupted fixed backlog and the rate used for that sample. It assumes the excess elapsed time per byte stays constant. Failed or incomplete drains cannot calibrate it. A sample that leaves no time for pacing returns a budget error. Validate actual operating margins independently.
+
+The [planner tests](../internal/continuousrepl/capacity_test.go) compared the formulas with 1,215 separate interval simulations, including a last burst one nanosecond before the deadline. They exercised real overlapping journals, refused malformed inputs, checked terminal cursors and verified that rounding never wraps.
+
+### Timed trials with the writer log
+
+Start with eight delivery records lacking a receipt and 64 more in capture. Reopen while paused, then Resume. Offer four 4,100-byte payloads every 125 ms starting at Resume, 192 bursts in 24 seconds. The final burst arrives at 23.875 seconds. This schedule begins one interval earlier than the [previous sustained trial](#sustained-offers). The full 768 new frames require 3,176,448 bytes of writer capacity if nothing drains. All 840 frames require 3,474,240 target history bytes. Retry the first eight without adding a second copy.
+
+All 20 private Cloud trials reached the exact writer position and reopened image. Each rate ran normally and under race detection with one and four CPUs. The incoming payload was 131,200 bytes/s. Including the initial backlog, the ideal minimum for a 24-second goal was 143,500 bytes/s. Times below start at Resume. The tail starts at 24 seconds. The log peak excludes both source rings.
+
+| Limit in bytes/s | Peak retained records | Ideal tail | Measured tail | First observed empty |
+| ---: | ---: | ---: | ---: | ---: |
+| 65,536 | 400 | 28.551 s | 29.428–29.664 s | 53.428–53.664 s |
+| 131,072 | 40 | 2.276 s | 2.965–3.272 s | 26.965–27.272 s |
+| 143,500 | 8 | 0 s | 0.648–1.022 s | 24.648–25.022 s |
+| 147,456 | 8 | 0 s | 0.033–0.317 s | 24.033–24.317 s |
+| 196,608 | 8 | 0 s | 0 s | 4.995–5.371 s |
+
+The fastest case continued to accept bursts after first catching up. Its last confirmations arrived 23.969–23.979 seconds after Resume. The slower settings show the cost of rounding, scheduling and durable file operations. None is a production recommendation.
+
+For the next 12 trials measure two separate 64-record drains, then use the larger of their two estimates. The resulting limits ranged from 147,128 to 154,921 bytes/s. Seven trials finished by the goal. The largest miss was 92 ms. Another 12 trials added a 5% experimental margin, rounded up to 154,867–159,279 bytes/s. Eight finished by the goal. The largest miss fell to 12 ms even though every run had first emptied within 16.120 seconds. All 24 trials confirmed all records and reopened the exact image. A sampled margin cannot bound the next scheduling delay. Set explicit workload targets and validate sustained demand, short final bursts and interruptions before choosing any operational rate.
+
+For the next 12 trials measure two separate 64-record drains, then use the larger of their two estimates. The resulting limits ranged from 147,128 to 154,921 bytes/s. Seven trials finished by the goal. The largest miss was 92 ms. Another 12 trials added a 5% experimental margin, rounded up to 154,867–159,279 bytes/s. Eight finished by the goal. The largest miss fell to 12 ms even though every run had first emptied within 16.120 seconds. All 24 trials confirmed all records and reopened the exact image. A sampled margin cannot bound the next scheduling delay. Set explicit workload targets and validate sustained demand, short final bursts and interruptions before choosing any operational rate.
+
+At cf19f300 the Linux amd64 engine passed 148 tests and 430 subtests normally and on each of one and four CPUs with the race detector. No skips. Race-instrumented statement coverage was 91.7%. Use Go 1.20.14 with `go test -count=1 -cpu=1 -shuffle=161917 ./internal/continuousrepl` and `go test -race -count=1 -cpu=1,4 -shuffle=161918 ./internal/continuousrepl`. Linux and Windows amd64 vet of the untagged engine and repository layout checks passed.
+
+All 25 [CI jobs on 87031e94](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49880730717) and its [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49880730701) passed. [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49880730717/job/153715432471) passed 137 untagged engine tests and 417 subtests without skips. The four application shards passed 1,787 tests including 18 Pause cases. Ten other tests skipped. GitHub tested the temporary PR checkout f45afca against base aded3cef.
+
 ### Continuing the work
 
-Next exercise separately retained input across full queues, compare capacity estimates with measured demand, and combine these checks with SQLite recovery through interruptions. Keep [checkpoint 61](#volume-capture-lab) paused after stage 16 of the fourth Server 2016 to 2025 history. Preserve the rejected run, the separate inspection timeout and both shutdown records. The final receipt at stage 17 requires explicit local resumption by the owner on the two original disposable guests. No PC, VM, driver, tagged volume tests or raw storage in Cloud. Cloud evidence supplies no guest qualification. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+Next combine retained input and independent verification with repeated SQLite writer exits, dropped connections, cancellation, Pause, restart and exact recovery. Keep [checkpoint 61](#volume-capture-lab) paused after stage 16 of the fourth Server 2016 to 2025 history. Preserve the rejected run, the separate inspection timeout and both shutdown records. The final receipt at stage 17 requires explicit local resumption by the owner on the two original disposable guests. No PC, VM, driver, tagged volume tests or raw storage in Cloud. Cloud evidence supplies no guest qualification. Keep #911 in draft. No merge, promotion or release. Windows ships first.
 
 ## Independent writer verification and cooperative intake
 
