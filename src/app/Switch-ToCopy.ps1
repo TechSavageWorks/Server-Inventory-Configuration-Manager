@@ -459,7 +459,7 @@ function Update-GptIni([string]$Gpt) {
 # startup line go in first, before the policy files are saved for the
 # one-time runner to put back, so the attach line stays after the fix-up and
 # runs before it at every start.
-function Add-StartupScript([string]$Root, [hashtable]$Files, [hashtable]$Attach, [object[]]$Disks) {
+function Add-StartupScript([string]$Root, [hashtable]$Files, [hashtable]$Attach, [object[]]$Disks, [object]$DcFiles = $null) {
     $target = Join-Path $Root $script:OfflineFolder
     $saved = Join-Path $target 'Policy'
     $replaced = Test-Path -LiteralPath (Join-Path $target 'Run-OfflineFixup.ps1')
@@ -480,6 +480,8 @@ function Add-StartupScript([string]$Root, [hashtable]$Files, [hashtable]$Attach,
         Add-StartupLine $ini $attachCommand 'Attach-CopyDisks\.cmd'
         Update-GptIni $gpt
     }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $ini) -Force | Out-Null
+    Add-DcMoveFiles $Root $DcFiles $ini $gpt $saved $replaced
     foreach ($pair in @(@($ini, 'Machine_Scripts_scripts.ini'), @($gpt, 'gpt.ini'))) {
         $copy = Join-Path $saved $pair[1]
         if ((Test-Path -LiteralPath $pair[0]) -and -not (Test-Path -LiteralPath $copy) -and -not $replaced) { Copy-Item -LiteralPath $pair[0] -Destination $copy -Force }
@@ -496,6 +498,61 @@ function Add-StartupScript([string]$Root, [hashtable]$Files, [hashtable]$Attach,
     Update-GptIni $gpt
 }
 
+# A copy of a domain controller must start as a restored DC (AGENTS.md
+# rule 302): "Database restored from backup" = 1 in the control set
+# Select\Current names, read back. A copy is a DC when NTDS has a database.
+# Running it again changes nothing.
+$script:DcRestoredValue = 'Database restored from backup'
+$script:DcResult = $null
+function Set-RestoredDirectory([string]$Hive, [int]$Select) {
+    $r = [ordered]@{ isDC = $false; controlSet = ('ControlSet' + $Select.ToString('000')); alreadySet = $false; set = $false; verified = $false; before = $null; note = '' }
+    $params = $Hive + '\' + $r.controlSet + '\Services\NTDS\Parameters'
+    if (-not (Test-Path -LiteralPath $params)) { $r.note = 'Not a domain controller.'; return [pscustomobject]$r }
+    $p = Get-ItemProperty -LiteralPath $params
+    $db = [string]$p.'DSA Database file'
+    if (-not $db) { $db = [string]$p.'DSA Working Directory' }
+    if (-not $db) { $r.note = 'Not a domain controller: NTDS has no directory database in the copy.'; return [pscustomobject]$r }
+    $r.isDC = $true
+    $was = $p.$script:DcRestoredValue
+    $r.before = $was
+    if ($null -ne $was -and [int]$was -eq 1) {
+        $r.alreadySet = $true; $r.verified = $true
+        $r.note = 'Domain controller: "' + $script:DcRestoredValue + '" was already 1 in the copy (' + $r.controlSet + ').'
+        Write-Log $r.note
+        return [pscustomobject]$r
+    }
+    New-ItemProperty -LiteralPath $params -Name $script:DcRestoredValue -PropertyType DWord -Value 1 -Force | Out-Null
+    $r.set = $true
+    $back = (Get-ItemProperty -LiteralPath $params -Name $script:DcRestoredValue -ErrorAction SilentlyContinue).$script:DcRestoredValue
+    if ($null -eq $back -or [int]$back -ne 1) { throw ('The copy is a domain controller and "' + $script:DcRestoredValue + '" did not read back as 1 in ' + $r.controlSet + ', so the moved DC could damage the domain (USN rollback). Nothing was started.') }
+    $r.verified = $true
+    $r.note = 'Domain controller: set "' + $script:DcRestoredValue + '" = 1 in the copy (' + $r.controlSet + '\Services\NTDS\Parameters) and read it back, so it starts as a restored DC with a new invocation ID.'
+    Write-Log $r.note
+    return [pscustomobject]$r
+}
+
+# The moved DC's first-start step (Complete-DcMove.ps1, rule 302): its
+# files and a permanent startup line, before the one-time fix-up saves the
+# policy, so the line stays after the fix-up puts the policy back.
+function Add-DcMoveFiles([string]$Root, [object]$DcFiles, [string]$Ini, [string]$Gpt, [string]$Saved, [bool]$Replaced) {
+    if (-not $DcFiles -or -not $script:DcResult -or -not $script:DcResult.isDC) { return }
+    $folder = Join-Path $Root 'ProgramData\Server Inventory and Migration Manager\DC-Move'
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    foreach ($p in $DcFiles.PSObject.Properties) {
+        if ($p.Name -notmatch '^[A-Za-z0-9._-]+$') { continue }
+        [IO.File]::WriteAllBytes((Join-Path $folder $p.Name), [Convert]::FromBase64String([string]$p.Value))
+    }
+    Remove-Item -LiteralPath (Join-Path $folder 'done') -Force -ErrorAction SilentlyContinue
+    $command = '%ProgramData%\Server Inventory and Migration Manager\DC-Move\Complete-DcMove.cmd'
+    Add-StartupLine $Ini $command 'Complete-DcMove\.cmd'
+    Update-GptIni $Gpt
+    if ($Replaced) {
+        Add-StartupLine (Join-Path $Saved 'Machine_Scripts_scripts.ini') $command 'Complete-DcMove\.cmd'
+        Update-GptIni (Join-Path $Saved 'gpt.ini')
+    }
+    Write-Log 'Wrote the moved domain controller''s first-start step (DC-Move\Complete-DcMove.ps1): it reports SYSVOL and replication, and makes SYSVOL authoritative only when it is the domain''s only DC and DFS Replication waits.'
+}
+
 # The storage drivers this computer starts with are given boot start in the
 # copy, so the copy finds its disk on this hardware. Every value is recorded
 # before it is changed.
@@ -508,6 +565,8 @@ function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [
     try {
         $select = [int](Get-ItemProperty -LiteralPath ('HKLM:\' + $hiveName + '\Select')).Current
         $services = 'HKLM:\' + $hiveName + '\ControlSet' + $select.ToString('000') + '\Services'
+        $script:DcResult = Set-RestoredDirectory ('HKLM:\' + $hiveName) $select
+        if ($script:DcResult.set) { $changed += [pscustomobject]@{ service = 'NTDS\Parameters'; value = $script:DcRestoredValue; before = $script:DcResult.before } }
         foreach ($name in $Names) {
             $key = Join-Path $services $name
             if (-not (Test-Path -LiteralPath $key)) { continue }
@@ -629,7 +688,7 @@ function Set-MovedServerMark([string]$Root, [string]$Job) {
 }
 
 function Invoke-Prepare {
-    $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; guestDrivers = @(); bootDrivers = @(); letters = @(); entry = ''; error = ''; step = 'check' }
+    $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; guestDrivers = @(); bootDrivers = @(); letters = @(); entry = ''; dc = $null; error = ''; step = 'check' }
     $facts = Get-CheckFacts
     $result.facts = $facts
     if (@($facts.blocks).Count -gt 0) { $result.error = (@($facts.blocks) -join ' '); return $result }
@@ -725,7 +784,8 @@ function Invoke-Prepare {
                 Write-Log ('Writing the start-up script that attaches the server''s other ' + $dataDisks.Count + ' disk(s) at every start.')
             }
         }
-        Add-StartupScript $root $files $attach $dataDisks
+        Add-StartupScript $root $files $attach $dataDisks $in.dcMove
+        if ($script:DcResult) { $result.dc = $script:DcResult }
         Set-MovedServerMark $root ([string]$in.agentJob)
     } finally {
         foreach ($p in $paths) { try { Remove-PartitionAccessPath -DiskNumber $p[0] -PartitionNumber $p[1] -AccessPath ($p[2] + '\') } catch { }; Remove-Item -LiteralPath $p[2] -Force -ErrorAction SilentlyContinue }
@@ -876,7 +936,7 @@ function Remove-SwapEntries {
 }
 
 function Invoke-PrepareFiles {
-    $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; guestDrivers = @(); bootDrivers = @(); letters = @(); entry = ''; options = ''; signature = ''; error = ''; step = 'check' }
+    $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; guestDrivers = @(); bootDrivers = @(); letters = @(); entry = ''; options = ''; signature = ''; dc = $null; error = ''; step = 'check' }
     $facts = Get-FilesFacts
     $result.facts = $facts
     if (@($facts.blocks).Count -gt 0) { $result.error = (@($facts.blocks) -join ' '); return $result }
@@ -954,7 +1014,8 @@ function Invoke-PrepareFiles {
         $result.letters = @($letters | ForEach-Object { [ordered]@{ letter = $_.letter; path = $_.path } })
         $result.step = 'stage'
         Write-Log 'Writing the one-time fix-up into the moved server.'
-        Add-StartupScript $root $files
+        Add-StartupScript $root $files $null @() $in.dcMove
+        if ($script:DcResult) { $result.dc = $script:DcResult }
         Set-MovedServerMark $root ([string]$in.agentJob)
         $result.step = 'recovery'
         Write-Log 'Making the one-time swap from this computer''s Windows Recovery image.'

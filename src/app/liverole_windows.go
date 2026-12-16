@@ -99,7 +99,7 @@ func (a *application) lrKick(agent, job string, force bool) {
 func (a *application) lrInputFor(agent string, view replJobView) *lrInput {
 	a.lrKick(agent, view.Spec.ID, false)
 	e := a.lrStore().Get(agent, view.Spec.ID)
-	return &lrInput{Facts: e.Facts, Err: e.Err, Unsupported: e.Old, Added: e.Added}
+	return &lrInput{Facts: e.Facts, Err: e.Err, Unsupported: e.Old, Added: e.Added, SysvolAuthOff: e.SysvolAuthOff}
 }
 
 // lrApplyStops adds the services the roles need stopped to the job's stop
@@ -173,7 +173,7 @@ func (a *application) lrGateBefore(client replAgentAPI, agent, job string, plan 
 	if beforeShutdown {
 		phase = "shutdown"
 	}
-	checks := lrReadiness(lrInput{Facts: facts, Spec: spec, Plan: plan, Added: e.Added, Phase: phase, Now: time.Now().UTC()})
+	checks := lrReadiness(lrInput{Facts: facts, Spec: spec, Plan: plan, Added: e.Added, Phase: phase, Now: time.Now().UTC(), SysvolAuthOff: e.SysvolAuthOff})
 	if gerr := lrGateError(checks, beforeShutdown); gerr != nil {
 		a.replLog("Cutover of " + job + " stopped by a role check: " + gerr.Error())
 		return gerr

@@ -432,6 +432,12 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		// Read the server's roles again (rule 298), in the background.
 		a.lrKick(input.Agent, view.Spec.ID, true)
 		a.replLog("Server role check started for " + view.Spec.Name + ".")
+	case "dcsysvolon", "dcsysvoloff":
+		// Rule 302: the only-DC SYSVOL step's choice, kept per job.
+		off := input.Action == "dcsysvoloff"
+		a.lrStore().Update(input.Agent, view.Spec.ID, func(e *lrEntry) { e.SysvolAuthOff = off })
+		a.replLog("Make SYSVOL authoritative on the moved server (only DC) turned " + map[bool]string{true: "off", false: "on"}[off] + " for " + view.Spec.Name + ".")
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
 	case "rolestops":
 		// Add the services the roles need stopped, including any taken
 		// off before (rule 298).

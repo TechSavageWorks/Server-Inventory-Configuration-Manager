@@ -86,6 +86,20 @@ type lrDC struct {
 	VMICTime       bool     `json:"vmicTime,omitempty"` // the hypervisor's time provider is on
 	SharesSysvol   bool     `json:"sharesSysvol"`
 	SharesNetlogon bool     `json:"sharesNetlogon"`
+	// Rule 302: the other DCs with their addresses and the PDC emulator
+	// from DNS; the A records of this server's own name against its own
+	// adapter addresses; SYSVOL and NETLOGON as the Server service shares
+	// them now (NetShareGetInfo); and the moved DC's own report.
+	DCHosts       []dcmHost  `json:"dcHosts,omitempty"`
+	PDC           string     `json:"pdc,omitempty"`
+	SelfName      string     `json:"selfName,omitempty"`
+	SelfRecords   []string   `json:"selfRecords,omitempty"`
+	SelfRead      bool       `json:"selfRead,omitempty"`
+	SelfErr       string     `json:"selfErr,omitempty"`
+	Local         []string   `json:"localAddrs,omitempty"`
+	NetShares     []string   `json:"netShares,omitempty"`
+	NetSharesRead bool       `json:"netSharesRead,omitempty"`
+	Move          *dcmHealth `json:"move,omitempty"`
 }
 
 // lrSQL is one SQL Server instance.
@@ -316,6 +330,9 @@ type lrInput struct {
 	Added       []string // stops this console added to the job before
 	Phase       string   // "" readiness and the cutover's start; "shutdown" right before the old server is shut down
 	Now         time.Time
+	// SysvolAuthOff: the operator turned off "Make SYSVOL authoritative on
+	// the moved server (only DC)" (rule 302; on by default).
+	SysvolAuthOff bool
 }
 
 // lrLetters is the set of drive letters the job copies, or nil when the
@@ -440,6 +457,7 @@ func lrReadiness(in lrInput) []rdyCheck {
 	letters := lrLetters(in)
 	if has[vmRoleDC] {
 		out = append(out, lrDCChecks(in, f)...)
+		out = append(out, dcSyncChecks(in, f)...)
 	}
 	if has[vmRoleSQL] {
 		for _, q := range f.SQL {
@@ -572,7 +590,7 @@ func lrDCChecks(in lrInput, f *lrFacts) []rdyCheck {
 	case !dc.SharesSysvol || !dc.SharesNetlogon || !dc.SysvolReady:
 		c.Status, c.Detail, c.Fix = rdyFail, "SYSVOL or NETLOGON is not shared, so this DC is not serving sign-ins and policies now.", "Fix SYSVOL on the old server first (DFS Replication events), then check again."
 	default:
-		c.Status, c.Detail = rdyPass, "SYSVOL and NETLOGON are shared, the directory is writable and it started normally. The cutover never starts it in restore mode or makes any restore authoritative."
+		c.Status, c.Detail = rdyPass, "SYSVOL and NETLOGON are shared, the directory is writable and it started normally. Prepare marks the moved copy (never this server) as restored from a backup, so it starts with a new invocation ID; it is never started in restore mode."
 	}
 	add(c)
 	// SYSVOL replication and its junctions.
@@ -599,9 +617,9 @@ func lrDCChecks(in lrInput, f *lrFacts) []rdyCheck {
 	case !dc.DCsRead:
 		c.Status, c.Detail, c.Fix, c.Action = rdyUnknown, "The domain's DNS records of its domain controllers could not be read"+lrWhy(dc.DCsErr)+".", "Check again.", "rolecheck"
 	case len(others) == 0:
-		c.Status, c.Detail, c.Fix = rdyWarn, "This is the only domain controller of "+orText(dc.Domain, "its domain")+". While it moves nobody can sign in, and DNS on it stops.", "Plan the outage for everyone in the domain, then record an exception."
+		c.Status, c.Detail, c.Fix = rdyWarn, "This is the only domain controller of "+orText(dc.Domain, "its domain")+". While it moves nobody can sign in, and DNS on it stops. It holds every FSMO role, which it keeps after the move.", "Plan the outage for everyone in the domain, then record an exception."
 	default:
-		c.Status, c.Detail = rdyPass, fmt.Sprintf("%d other domain controllers keep the domain running while it moves (%s). They replicate with the moved DC afterwards.", len(others), lrList(others))
+		c.Status, c.Detail = rdyPass, fmt.Sprintf("%d other domain controllers keep the domain running while it moves (%s). They replicate with the moved DC afterwards.", len(others), dcHostText(dcOtherHosts(f)))+dcFSMOText(f)
 	}
 	add(c)
 	// USN rollback safety.
@@ -617,7 +635,7 @@ func lrDCChecks(in lrInput, f *lrFacts) []rdyCheck {
 	case !lrShutsDown(in):
 		c.Status, c.Detail, c.Fix = rdyFail, "The cutover does not shut the old domain controller down. If both run, the domain's directory is damaged (USN rollback).", "Turn on Shut the old server down in the cutover settings."
 	default:
-		c.Status, c.Detail = rdyPass, "The directory stops before the final copy and the old DC is shut down right after it, so the moved DC starts with the same database the old one last had. Never start the old DC again: if you roll back, start only the old one and never the moved one."+gen
+		c.Status, c.Detail = rdyPass, "The directory stops before the final copy and the old DC is shut down right after it, so the moved DC starts with the same database the old one last had, and Prepare sets \""+dcRestoredValue+"\" in the copy so it takes a new invocation ID and its partners send it anything it lacks (no USN rollback). Never start the old DC again: keep it off and disconnected, and if it is a VM rename it MIGRATED - DO NOT POWER ON on its host. If you roll back, start only the old one and never the moved one."+gen
 	}
 	add(c)
 	return out
@@ -919,6 +937,9 @@ func lrAfter(before, after *lrFacts, ports map[string]bool) []acCheck {
 	if has[vmRoleHyperV] {
 		svcCheck("hyperv", "Hyper-V", "vmms")
 	}
+	if has[vmRoleDC] {
+		out = append(out, dcAfter(before, after)...)
+	}
 	return out
 }
 
@@ -976,6 +997,8 @@ type lrEntry struct {
 	// Before is the old server's reading kept at the cutover's start, for
 	// the comparison after the switch.
 	Before *lrFacts `json:"before,omitempty"`
+	// SysvolAuthOff turns off the only-DC SYSVOL step (rule 302).
+	SysvolAuthOff bool `json:"sysvolAuthOff,omitempty"`
 }
 
 func lrKey(agent, job string) string { return agent + "|" + job }

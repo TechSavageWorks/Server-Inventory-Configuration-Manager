@@ -272,11 +272,30 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 		}
 		input["driverIsos"] = []string{iso}
 	}
+	// Rule 302: a copy of a domain controller starts as a restored DC. The
+	// staged SYSTEM hive is offline here, so it is set (and read back)
+	// before anything else of the swap is prepared; a failure stops Prepare.
+	dc, dcErr := dcPrepareOfflineSystem(stage)
+	switch {
+	case dcErr != nil && dc.IsDC:
+		a.bhLine("The moved server's directory could not be prepared: " + dcErr.Error())
+		return check, errors.New("The copy of the old server's Windows is a domain controller and could not be marked as restored (" + dcErr.Error() + "), so it was not prepared: started as it is, it could damage the domain (USN rollback). Choose Prepare again; if it fails again, set HKLM\\SYSTEM\\" + orText(dc.ControlSet, "ControlSet001") + "\\Services\\NTDS\\Parameters \"" + dcRestoredValue + "\" (DWORD) = 1 in " + stage + "\\Windows\\System32\\config\\SYSTEM by hand.")
+	case dcErr != nil:
+		// The hive could not be opened here; Switch-ToCopy.ps1 opens it
+		// again and sets the flag itself when the copy is a DC.
+		a.bhLine("The copy's registry could not be read for a domain controller check here (" + dcErr.Error() + "); Prepare checks it again.")
+	default:
+		a.bhLine(dc.Note)
+	}
+	input["dcMove"] = dcMoveFiles(job, a.dcAuthoritativeFor(job))
 	result, err := a.bhScript("PrepareFiles", stage, "", "", input)
 	if err != nil {
 		return result, err
 	}
 	rec := sfRecord{Stage: stage, Letter: p.Letter, Job: job, Entry: result.Entry, Marker: marker, Drivers: result.Drivers, PreparedAt: time.Now().UTC(), PreparedBy: a.signedInAccount}
+	if dc.IsDC {
+		rec.DC = &dc
+	}
 	if err := a.sfSaveRecord(rec); err != nil {
 		a.bhLine("The record of the swap could not be saved: " + err.Error())
 	}

@@ -67,7 +67,11 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		a.acRename(response, request, console, record, rename, input.User, input.Password)
 		return
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 90*time.Second)
+	limit := 90 * time.Second
+	if input.Action == "dcsysvol" {
+		limit = 20 * time.Minute // the SYSVOL steps wait for DFS Replication
+	}
+	ctx, cancel := context.WithTimeout(request.Context(), limit)
 	defer cancel()
 	began := time.Now()
 	facts := a.acGather(ctx, console, record, spec, rename)
@@ -80,7 +84,13 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 			facts.Sweep, facts.SweepErr = acReadSweep(ctx, console, record.ID, drives, input.Action == "readsweep")
 		}
 	}
+	var fixRow []acCheck
+	if (input.Action == "dcsysvol" || input.Action == "dcdns") && facts.Identity == "moved" && facts.Answered {
+		// Rule 302's two fixes on a moved DC; the rows below show the result.
+		fixRow = append(fixRow, a.dcAfterFix(ctx, console, input.Agent, input.Job, acTarget(facts), input.Action))
+	}
 	checks := acEvaluate(facts, spec.StopServices)
+	checks = append(fixRow, checks...)
 	checks = append(checks, a.lrAfterChecks(ctx, console, input.Agent, input.Job, acTarget(facts), facts)...)
 	checks = append(checks, acAcceptedRows(a.livecut.View(), input.Agent, input.Job)...)
 	if acAppsReady(facts, spec.StopServices) {

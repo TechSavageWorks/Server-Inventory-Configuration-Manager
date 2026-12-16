@@ -306,6 +306,7 @@ func lrReadDC(ctx context.Context, f *lrFacts) *lrDC {
 	} else {
 		dc.DCsErr = "the server's DNS domain is not set"
 	}
+	dcReadExtras(ctx, f, dc)
 	return dc
 }
 
