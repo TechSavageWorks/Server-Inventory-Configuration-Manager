@@ -196,6 +196,10 @@ func vsCheckTree(ctx context.Context, p vsPair, source, rel string, count *int) 
 	return vsCheckTreeSince(ctx, p, source, rel, count, time.Time{}, nil)
 }
 
+// vsFoldersOnly: the final check compares the security of every folder,
+// not of each file. Tests that check files clear it.
+var vsFoldersOnly = true
+
 // vsChangedSlack allows for the two servers' clocks when an item is judged
 // changed after the copy started.
 const vsChangedSlack = 10 * time.Minute
@@ -275,6 +279,13 @@ func vsCheckTreeIn(ctx context.Context, p vsPair, source, rel string, count *int
 			continue
 		}
 		if p.System && vsIsSystemExcludedPath(child) {
+			continue
+		}
+		if vsFoldersOnly && !e.IsDir() {
+			// Files take their permissions from their folder in nearly
+			// every tree, and Robocopy copied each file's own security.
+			// Opening every file on the old server took hours on a drive
+			// of 42 million files (PCRODBROCNEW, 2026-12-16).
 			continue
 		}
 		if err := vsCheckTreeIn(ctx, p, source, child, count, since, changed, write); err != nil {
