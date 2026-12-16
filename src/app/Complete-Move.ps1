@@ -267,8 +267,7 @@ function Repair-MountFolders($Plan) {
                 } else { New-Item -ItemType Directory -Path $row.letter -Force | Out-Null }
                 if ($part) { Add-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath $mount }
                 else {
-                    $out = Invoke-Tool 'mountvol.exe' @($mount, [string]$vol.DeviceID)
-                    if ($LASTEXITCODE -ne 0) { throw ('mountvol said: ' + $out) }
+                    Add-VolumeMount $vol $mount
                 }
                 $row.state = 'fixed'; $row.message = 'Mounted the old server''s drive at ' + $row.letter + ' again.'
                 $script:Health.lettersChanged = $true
@@ -280,6 +279,31 @@ function Repair-MountFolders($Plan) {
         Remove-AutoLetter $w $Plan
     }
     return $rows
+}
+
+# mountvol prints its usage and exits 0 on an argument it can't read (a
+# quoted path ending in \ under PowerShell 5.1, lab run 6), so mount points
+# are changed through the storage and volume classes and read back.
+function Get-MountOwner([string]$Path) {
+    $want = $Path.TrimEnd('\') + '\'
+    foreach ($p in @(Get-Partition -ErrorAction SilentlyContinue)) { foreach ($a in @($p.AccessPaths)) { if ([string]$a -ieq $want) { return $p } } }
+    foreach ($m in @(Get-CimInstance -ClassName Win32_MountPoint -ErrorAction SilentlyContinue)) { if ($m.Directory -and ([string]$m.Directory.Name).TrimEnd('\') -ieq $want.TrimEnd('\')) { return $m } }
+    return $null
+}
+
+function Remove-MountPath([string]$Path) {
+    $want = $Path.TrimEnd('\') + '\'
+    $owner = Get-MountOwner $want
+    if (-not $owner) { return $true }
+    if ($owner.PSObject.Properties['DiskNumber']) { Remove-PartitionAccessPath -DiskNumber $owner.DiskNumber -PartitionNumber $owner.PartitionNumber -AccessPath $want -ErrorAction Stop }
+    else { Remove-CimInstance -InputObject $owner -ErrorAction Stop }
+    return (-not (Get-MountOwner $want))
+}
+
+function Add-VolumeMount($Volume, [string]$Path) {
+    $want = $Path.TrimEnd('\') + '\'
+    $r = Invoke-CimMethod -InputObject $Volume -MethodName AddMountPoint -Arguments @{ Directory = $want } -ErrorAction Stop
+    if (-not (Get-MountOwner $want)) { throw ('Windows did not mount the drive (code ' + [string]$r.ReturnValue + ').') }
 }
 
 # A drive the plan mounts only in a folder gets a letter from Windows at
@@ -294,7 +318,7 @@ function Remove-AutoLetter($Want, $Plan) {
             $now = ([string]$part.DriveLetter).Trim()
             $folders = @(@($part.AccessPaths) | Where-Object { ([string]$_).Length -gt 3 -and ([string]$_) -notlike '\\?\*' })
             if ($now -and $planned -notcontains $now.ToUpper() -and $folders.Count -gt 0) {
-                Remove-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath ($now + ':\')
+                Remove-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath ($now + ':\') -ErrorAction Stop
                 Write-MoveLog ('Took away the letter ' + $now + ': that Windows gave the drive mounted at ' + ($folders -join ', ') + '.')
             }
             return
@@ -304,8 +328,10 @@ function Remove-AutoLetter($Want, $Plan) {
             $now = ([string]$vol.DriveLetter).Substring(0, 1).ToUpper()
             $mounted = @(Get-CimInstance -ClassName Win32_MountPoint -ErrorAction SilentlyContinue | Where-Object { $_.Volume -and [string]$_.Volume.DeviceID -eq [string]$vol.DeviceID -and ([string]$_.Directory.Name).Length -gt 3 })
             if ($planned -notcontains $now -and $mounted.Count -gt 0) {
-                $out = Invoke-Tool 'mountvol.exe' @(($now + ':\'), '/D')
-                Write-MoveLog ('Took away the letter ' + $now + ': that Windows gave a folder-mounted drive.')
+                Set-CimInstance -InputObject $vol -Property @{ DriveLetter = $null } -ErrorAction Stop | Out-Null
+                $left = Get-CimInstance -ClassName Win32_Volume -Filter ("DriveLetter='" + $now + ":'") -ErrorAction SilentlyContinue
+                if ($left) { Write-MoveLog ('Windows kept the letter ' + $now + ': on a folder-mounted drive.') }
+                else { Write-MoveLog ('Took away the letter ' + $now + ': that Windows gave a folder-mounted drive.') }
             }
         }
     } catch { Write-MoveLog ('Could not take away an automatic drive letter: ' + $_.Exception.Message) }
@@ -321,9 +347,10 @@ function Remove-StaleMount([string]$Mount) {
         $old = Join-Path $b.FullName $rel
         $item = Get-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
         if (-not $item -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
-        $out = Invoke-Tool 'mountvol.exe' @(($old.TrimEnd('\') + '\'), '/D')
-        if ($LASTEXITCODE -eq 0) { Write-MoveLog ('Removed the old mount point ' + $old + ' (the drive itself is untouched).') }
-        else { Write-MoveLog ('Could not remove the old mount point ' + $old + ': ' + $out) }
+        try {
+            if (Remove-MountPath $old) { Write-MoveLog ('Removed the old mount point ' + $old + ' (the drive itself is untouched).') }
+            else { Write-MoveLog ('The old mount point ' + $old + ' is still there after removing it.') }
+        } catch { Write-MoveLog ('Could not remove the old mount point ' + $old + ': ' + $_.Exception.Message) }
     }
 }
 
