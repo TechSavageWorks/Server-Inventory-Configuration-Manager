@@ -274,3 +274,15 @@ func TestPrepareRehearsalFromSwapCheck(t *testing.T) {
 		t.Fatalf("sfCheckFrom lost the rehearsal: %+v", c)
 	}
 }
+
+// Winre.wim is Hidden and System: Get-Item finds it only with -Force
+// (lab run 2026-12-16, rule 306's driver check never ran).
+func TestWinreListingReadsAHiddenImage(t *testing.T) {
+	b, err := os.ReadFile("Switch-ToCopy.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "$info = Get-Item -LiteralPath $Wim -Force -ErrorAction SilentlyContinue") {
+		t.Fatal("Get-WinreListing must read the hidden recovery image with -Force")
+	}
+}

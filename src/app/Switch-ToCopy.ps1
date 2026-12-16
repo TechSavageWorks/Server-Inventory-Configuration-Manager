@@ -1085,7 +1085,7 @@ function Get-BootStorage {
 # reads it from the cache.
 function Get-WinreListing([string]$Wim) {
     $tools = (Test-Path -LiteralPath "$env:SystemRoot\System32\takeown.exe") -and (Test-Path -LiteralPath "$env:SystemRoot\System32\icacls.exe")
-    $info = Get-Item -LiteralPath $Wim -ErrorAction SilentlyContinue
+    $info = Get-Item -LiteralPath $Wim -Force -ErrorAction SilentlyContinue
     if (-not $info) { return [ordered]@{ path = $Wim; listed = $false; error = 'The recovery image could not be read.'; drivers = @(); winpeshl = $false; tools = [bool]$tools } }
     $key = $Wim + '|' + $info.Length + '|' + $info.LastWriteTimeUtc.Ticks
     $cache = Join-Path $WorkPath 'winre-listing.json'
