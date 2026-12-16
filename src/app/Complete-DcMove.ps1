@@ -9,7 +9,9 @@
 #                  dc-move.json allows it and DFS Replication waits for an
 #                  initial sync no partner can give (event 4614 without 4604),
 #                  it runs the authoritative SYSVOL steps below. Then it
-#                  refreshes dc-health.json every five minutes for two hours
+#                  registers its DNS records again and pulls and pushes
+#                  replication with every other DC (repadmin /syncall, both
+#                  ways), then refreshes dc-health.json every five minutes for two hours
 #                  and marks itself done.
 #   Authoritative  the same SYSVOL steps now (the after-cutover fix button);
 #                  refuses when another DC exists.
@@ -157,8 +159,32 @@ function Invoke-AuthoritativeSysvol {
     Write-DcLog $script:Auth.message
 }
 
+# Replication with the other DCs, both ways (PCRODBROCNEW, 2026-12-16:
+# inbound from PCRODAPP1 showed 8524, a DNS lookup failure, and
+# repadmin /syncall /AdeP only pushes). This DC registers its DNS records
+# and DC locator records again first, so its partners find it at its new
+# address, then pulls from every partner (no /P) and pushes to them (/P).
+$script:Sync = [ordered]@{ at = ''; pull = ''; push = ''; ok = $false; message = '' }
+function Invoke-DcResync {
+    $script:Sync.at = (Get-Date).ToUniversalTime().ToString('o')
+    [void](Invoke-Tool 'ipconfig.exe' @('/registerdns'))
+    $r = Invoke-Tool 'nltest.exe' @('/dsregdns')
+    if ($null -ne $r) { Write-DcLog ('nltest /dsregdns: ' + ($r -replace '\s+', ' ').Trim()) }
+    try { Restart-Service -Name Netlogon -Force } catch { Write-DcLog ('Netlogon could not be restarted: ' + $_.Exception.Message) }
+    Start-Sleep -Seconds 15
+    $pull = Invoke-Tool 'repadmin.exe' @('/syncall', $env:COMPUTERNAME, '/A', '/e', '/d')
+    $push = Invoke-Tool 'repadmin.exe' @('/syncall', $env:COMPUTERNAME, '/A', '/e', '/d', '/P')
+    if ($null -eq $pull) { $script:Sync.message = 'repadmin is not installed on this DC.'; Write-DcLog $script:Sync.message; return }
+    $script:Sync.pull = $pull; $script:Sync.push = $push
+    # Both runs end with "SyncAll terminated with no errors." when every partner synced.
+    $bad = -not (([string]$pull -match '(?i)terminated with no errors') -and ([string]$push -match '(?i)terminated with no errors'))
+    $script:Sync.ok = -not $bad
+    if ($bad) { $script:Sync.message = 'Replication with the other DCs still reports errors; tried again in a few minutes.' } else { $script:Sync.message = 'Pulled from and pushed to every replication partner.' }
+    Write-DcLog ('Replication: ' + $script:Sync.message)
+}
+
 function Write-Health([datetime]$Boot) {
-    $h = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); bootAt = $Boot.ToUniversalTime().ToString('o'); othersRead = $false; others = @(); othersErr = ''; events = @(); authoritative = $script:Auth; replsummary = ''; dcdiag = ''; restoredFlag = $false; done = (Test-Path -LiteralPath $donePath) }
+    $h = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); bootAt = $Boot.ToUniversalTime().ToString('o'); othersRead = $false; others = @(); othersErr = ''; events = @(); authoritative = $script:Auth; replsummary = ''; dcdiag = ''; sync = $script:Sync; restoredFlag = $false; done = (Test-Path -LiteralPath $donePath) }
     try { $h.others = @(Get-OtherDcs); $h.othersRead = $true } catch { $h.othersErr = $_.Exception.Message }
     $h.events = @(Get-DcEvents $Boot)
     $r = Invoke-Tool 'repadmin.exe' @('/replsummary')
@@ -204,7 +230,12 @@ function Invoke-Worker {
                 } else { $script:Auth.state = 'skipped'; $script:Auth.message = 'Turned off in the cutover readiness.'; Write-DcLog 'Only DC with SYSVOL waiting, but the authoritative step was turned off.' }
             } elseif ($null -ne $others) { $script:Auth.state = 'not-needed'; $script:Auth.message = 'Other DCs exist (' + ($others -join ', ') + '); SYSVOL syncs from them.' }
         } elseif ($state -eq 'ready') { $script:Auth.state = 'not-needed'; $script:Auth.message = 'SYSVOL was already initialized.' }
+        $hasPartners = $false
+        try { $hasPartners = (@(Get-OtherDcs).Count -gt 0) } catch { }
         for ($i = 0; $i -lt 24; $i++) {
+            if ($hasPartners -and -not $script:Sync.ok -and @(0, 1, 3, 6, 12) -contains $i) {
+                try { Invoke-DcResync } catch { Write-DcLog ('Replication could not be started: ' + $_.Exception.Message) }
+            }
             try { [void](Write-Health $boot) } catch { Write-DcLog ('The report could not be written: ' + $_.Exception.Message) }
             if ($i -lt 23) { Start-Sleep -Seconds 300 }
         }

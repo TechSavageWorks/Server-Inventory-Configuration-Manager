@@ -194,6 +194,7 @@ jobs:
           $names+='Expand-WindowsDrive.ps1'
           $names+='Invoke-NativeReplication.ps1'
           $names+='Complete-DcMove.ps1'
+          $names+='Complete-Move.ps1'
           $keep=Join-Path (Get-Location) 'build\signed-scripts'
           New-Item -ItemType Directory $keep -Force|Out-Null
           $tail='^(\r\n)?(# SIG # [^\r\n]*\r\n)+$'

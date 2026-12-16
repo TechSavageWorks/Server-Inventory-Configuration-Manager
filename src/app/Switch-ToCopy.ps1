@@ -462,7 +462,7 @@ function Update-GptIni([string]$Gpt) {
 # startup line go in first, before the policy files are saved for the
 # one-time runner to put back, so the attach line stays after the fix-up and
 # runs before it at every start.
-function Add-StartupScript([string]$Root, [hashtable]$Files, [hashtable]$Attach, [object[]]$Disks, [object]$DcFiles = $null) {
+function Add-StartupScript([string]$Root, [hashtable]$Files, [hashtable]$Attach, [object[]]$Disks, [object]$DcFiles = $null, [object]$MoveFiles = $null, [object[]]$MoveLetters = @()) {
     $target = Join-Path $Root $script:OfflineFolder
     $saved = Join-Path $target 'Policy'
     $replaced = Test-Path -LiteralPath (Join-Path $target 'Run-OfflineFixup.ps1')
@@ -485,6 +485,7 @@ function Add-StartupScript([string]$Root, [hashtable]$Files, [hashtable]$Attach,
     }
     New-Item -ItemType Directory -Path (Split-Path -Parent $ini) -Force | Out-Null
     Add-DcMoveFiles $Root $DcFiles $ini $gpt $saved $replaced
+    Add-MoveFirstFiles $Root $MoveFiles $MoveLetters $ini $gpt $saved $replaced
     foreach ($pair in @(@($ini, 'Machine_Scripts_scripts.ini'), @($gpt, 'gpt.ini'))) {
         $copy = Join-Path $saved $pair[1]
         if ((Test-Path -LiteralPath $pair[0]) -and -not (Test-Path -LiteralPath $copy) -and -not $replaced) { Copy-Item -LiteralPath $pair[0] -Destination $copy -Force }
@@ -554,6 +555,105 @@ function Add-DcMoveFiles([string]$Root, [object]$DcFiles, [string]$Ini, [string]
         Update-GptIni (Join-Path $Saved 'gpt.ini')
     }
     Write-Log 'Wrote the moved domain controller''s first-start step (DC-Move\Complete-DcMove.ps1): it reports SYSVOL and replication, and makes SYSVOL authoritative only when it is the domain''s only DC and DFS Replication waits.'
+}
+
+# The moved server's first-start step (Complete-Move.ps1, rule 308): its
+# files, move-drives.json naming each old drive by its partition, and a
+# permanent startup line, written like the DC step so the line stays after
+# the one-time fix-up puts the policy back. At the first start it sets the
+# clock right, gives every old drive its letter back (moving a CD or ISO off
+# it) and restarts the Server service and the services that failed.
+function Add-MoveFirstFiles([string]$Root, [object]$MoveFiles, [object[]]$MoveLetters, [string]$Ini, [string]$Gpt, [string]$Saved, [bool]$Replaced) {
+    if (-not $MoveFiles) { return }
+    $folder = Join-Path $Root 'ProgramData\Server Inventory and Migration Manager\Move'
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    $plan = $null
+    foreach ($p in $MoveFiles.PSObject.Properties) {
+        if ($p.Name -notmatch '^[A-Za-z0-9._-]+$') { continue }
+        $bytes = [Convert]::FromBase64String([string]$p.Value)
+        if ($p.Name -eq 'move-drives.json') { $plan = ([Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json); continue }
+        [IO.File]::WriteAllBytes((Join-Path $folder $p.Name), $bytes)
+    }
+    $letters = @()
+    foreach ($l in @($MoveLetters)) {
+        if (-not $l -or -not $l.letter) { continue }
+        try { $letters += (Get-VolumeKey ([string]$l.letter) ([string]$l.path)) } catch { Write-Log ('The first-start step will not check ' + $l.letter + ': (' + $_.Exception.Message + ').') }
+    }
+    $out = [ordered]@{ job = ''; services = @(); timeServer = ''; preparedAt = (Get-Date).ToUniversalTime().ToString('o'); letters = $letters }
+    if ($plan) {
+        if ($plan.job) { $out.job = [string]$plan.job }
+        if ($plan.services) { $out.services = @($plan.services) }
+        if ($plan.timeServer) { $out.timeServer = [string]$plan.timeServer }
+    }
+    [IO.File]::WriteAllText((Join-Path $folder 'move-drives.json'), (ConvertTo-Json -InputObject $out -Depth 4), (New-Object Text.UTF8Encoding($false)))
+    foreach ($name in @('done', 'tries', 'move-health.json')) { Remove-Item -LiteralPath (Join-Path $folder $name) -Force -ErrorAction SilentlyContinue }
+    $command = '%ProgramData%\Server Inventory and Migration Manager\Move\Complete-Move.cmd'
+    Add-StartupLine $Ini $command 'Complete-Move\.cmd'
+    Update-GptIni $Gpt
+    if ($Replaced) {
+        Add-StartupLine (Join-Path $Saved 'Machine_Scripts_scripts.ini') $command 'Complete-Move\.cmd'
+        Update-GptIni (Join-Path $Saved 'gpt.ini')
+    }
+    Write-Log ('Wrote the moved server''s first-start step (Move\Complete-Move.ps1): it checks the clock and gives ' + (@($letters | ForEach-Object { $_.letter + ':' }) -join ', ') + ' their letters back, moving any CD or ISO off them.')
+}
+
+# How the first start finds the partition behind Path again: its GPT
+# partition GUID, or its MBR disk signature and offset.
+function Get-VolumeKey([string]$Letter, [string]$Path) {
+    $part = $null
+    if ($Path -match '^([A-Za-z]):\\?$') { $part = Get-Partition -DriveLetter $Matches[1] -ErrorAction SilentlyContinue }
+    else {
+        $want = $Path.TrimEnd('\') + '\'
+        foreach ($p in @(Get-Partition)) { foreach ($a in @($p.AccessPaths)) { if ([string]$a -ieq $want) { $part = $p } } }
+    }
+    if (-not $part) { throw ('no volume of this computer is at ' + $Path) }
+    $disk = Get-Disk -Number $part.DiskNumber
+    $k = [ordered]@{ letter = $Letter.ToUpper(); partGuid = ''; signature = 0; offset = [int64]$part.Offset }
+    if ([string]$disk.PartitionStyle -eq 'GPT') { $k.partGuid = ([guid][string]$part.Guid).ToString() } else { $k.signature = [uint32]$disk.Signature }
+    return $k
+}
+
+# This computer's CD, DVD and floppy drives keep their device and so their
+# entry in its own drive letter list (MountedDevices). The copy gets those
+# entries, on letters none of the old server's drives use, so Windows does
+# not hand a CD or ISO one of their letters at the first start (PCRODBROCNEW,
+# 2026-12-16: the Windows ISO took D: and the guest tools disc E:).
+function Set-CopyRemovableLetters($Key, [object[]]$Letters, [ref]$Changed) {
+    $live = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\MountedDevices', $false)
+    if (-not $live) { return }
+    try {
+        $reserved = @($Letters | ForEach-Object { ([string]$_.letter).ToUpper() }) + @('A', 'B', 'C')
+        $taken = @{}
+        foreach ($n in @($Key.GetValueNames())) { if ($n -match '^\\DosDevices\\([A-Z]):$') { $taken[$Matches[1]] = $true } }
+        foreach ($n in @($live.GetValueNames())) {
+            if ($n -notmatch '^\\DosDevices\\([A-Z]):$') { continue }
+            $v = $live.GetValue($n)
+            if (-not ($v -is [byte[]])) { continue }
+            $text = ''
+            try { $text = [Text.Encoding]::Unicode.GetString($v) } catch { }
+            if ($text -notmatch '(?i)#cdrom|#floppy|#sfloppy') { continue }
+            $want = ($n -replace '^\\DosDevices\\', '').Substring(0, 1)
+            # The same device in the copy under another letter goes.
+            foreach ($other in @($Key.GetValueNames())) {
+                $ov = $Key.GetValue($other)
+                if ($other -match '^\\DosDevices\\' -and $ov -is [byte[]] -and [Convert]::ToBase64String($ov) -eq [Convert]::ToBase64String($v)) { $Key.DeleteValue($other); $taken.Remove(($other -replace '^\\DosDevices\\', '').Substring(0, 1)) }
+            }
+            $letter = $want
+            if ($reserved -contains $letter -or $taken[$letter]) {
+                $letter = $null
+                foreach ($l in @('Z', 'Y', 'X', 'W', 'V', 'U', 'T', 'S', 'R', 'Q', 'P', 'O', 'N', 'M', 'L', 'K', 'J', 'I', 'H')) { if ($reserved -notcontains $l -and -not $taken[$l]) { $letter = $l; break } }
+            }
+            if (-not $letter) { continue }
+            $name = '\DosDevices\' + $letter + ':'
+            $was = $Key.GetValue($name)
+            $before = $null
+            if ($was -is [byte[]]) { $before = [Convert]::ToBase64String($was) }
+            $Key.SetValue($name, [byte[]]$v, [Microsoft.Win32.RegistryValueKind]::Binary)
+            $taken[$letter] = $true
+            $Changed.Value += [pscustomobject]@{ service = 'MountedDevices'; value = $name; before = $before }
+            Write-Log ('The copy gives this computer''s CD or floppy drive on ' + $want + ': the letter ' + $letter + ':, clear of the old server''s drives.')
+        }
+    } finally { $live.Close() }
 }
 
 # Unloads the application's own hives (SIMMCopy_*) still loaded from
@@ -730,6 +830,7 @@ function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [
                     $changed += [pscustomobject]@{ service = 'MountedDevices'; value = $name; before = $before }
                     Write-Log ('The copy gives ' + $l.letter + ': to ' + $l.path + '.')
                 }
+                Set-CopyRemovableLetters $key $Letters ([ref]$changed)
             } finally { $key.Close() }
         }
     } finally {
@@ -896,7 +997,7 @@ function Invoke-Prepare {
                 Write-Log ('Writing the start-up script that attaches the server''s other ' + $dataDisks.Count + ' disk(s) at every start.')
             }
         }
-        Add-StartupScript $root $files $attach $dataDisks $in.dcMove
+        Add-StartupScript $root $files $attach $dataDisks $in.dcMove $in.moveFirst $letters
         if ($script:DcResult) { $result.dc = $script:DcResult }
         Set-MovedServerMark $root ([string]$in.agentJob)
     } finally {
@@ -1321,7 +1422,7 @@ function Invoke-PrepareFiles {
         $result.letters = @($letters | ForEach-Object { [ordered]@{ letter = $_.letter; path = $_.path } })
         $result.step = 'stage'; Write-Stage 'stage'
         Write-Log 'Writing the one-time fix-up into the moved server.'
-        Add-StartupScript $root $files $null @() $in.dcMove
+        Add-StartupScript $root $files $null @() $in.dcMove $in.moveFirst @($letters | Where-Object { $_.letter -ne 'C' })
         if ($script:DcResult) { $result.dc = $script:DcResult }
         Set-MovedServerMark $root ([string]$in.agentJob)
         $result.step = 'recovery'; Write-Stage 'recovery'

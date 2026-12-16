@@ -291,6 +291,7 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 		a.bhLine(dc.Note)
 	}
 	input["dcMove"] = dcMoveFiles(job, a.dcAuthoritativeFor(job))
+	input["moveFirst"] = a.mfFilesFor(job) // rule 308
 	result, err := a.bhScript("PrepareFiles", stage, "", "", input)
 	if err != nil {
 		return result, err

@@ -454,6 +454,7 @@ func (a *application) bhRun(action, folder string, picks []replCopyInfo, receive
 	// Rule 302: the script sets the restored flag when the copy is a DC and
 	// installs these first-start files only then.
 	input["dcMove"] = dcMoveFiles(copy.Job, a.dcAuthoritativeFor(copy.Job))
+	input["moveFirst"] = a.mfFilesFor(copy.Job) // rule 308
 	result, err := a.bhScript("Prepare", image, "", list, input)
 	if err == nil && result.Facts != nil {
 		if blocks := judge(result); len(blocks) > len(result.Facts.Blocks) {

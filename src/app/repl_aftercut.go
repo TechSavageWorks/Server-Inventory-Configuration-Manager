@@ -305,7 +305,9 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 			}
 		}
 		if len(missing) > 0 {
-			add("drives", "identity", "Drive letters", "fail", "Missing "+strings.Join(missing, ", ")+". Mounted: "+acLetters(f.Letters)+".", "")
+			// Rule 308: a CD or ISO can take an old letter at the first
+			// start; the moved server's first-start step gives it back.
+			add("drives", "identity", "Drive letters", "fail", "Missing "+strings.Join(missing, ", ")+". Mounted: "+acLetters(f.Letters)+". A CD or ISO may hold the letter: the moved server's first-start step moves it off and gives the drive its letter back a few minutes after the start, then restarts the Server service and the services that failed. Check again in a few minutes; if it stays missing, see Move\\Move.log in ProgramData on the moved server.", "")
 		} else {
 			add("drives", "identity", "Drive letters", "pass", "Every drive of the old server is mounted: "+acLetters(f.Letters)+".", "")
 		}
