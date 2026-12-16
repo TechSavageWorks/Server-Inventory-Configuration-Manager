@@ -174,9 +174,7 @@ func (r *RetentionLog) Replay(ctx context.Context, b *BufferedSource) (uint64, e
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	if b == nil || b.sourceQueue == nil || b.journal == nil || b.input == nil || b.fence == nil {
-		return 0, ErrCheckpoint
-	}
+
 	if !r.replay.TryLock() {
 		return 0, ErrIntakeBusy
 	}
@@ -202,6 +200,9 @@ func (r *RetentionLog) Replay(ctx context.Context, b *BufferedSource) (uint64, e
 }
 
 func captureWindow(b *BufferedSource) (SourceBacklog, error) {
+	if b == nil || b.sourceQueue == nil || b.journal == nil || b.input == nil || b.fence == nil {
+		return SourceBacklog{}, ErrCheckpoint
+	}
 	if !b.mu.TryLock() {
 		return SourceBacklog{}, ErrIntakeBusy
 	}
