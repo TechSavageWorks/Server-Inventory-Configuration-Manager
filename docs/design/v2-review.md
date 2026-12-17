@@ -57,3 +57,11 @@ the "Manual & specialized tools" fold, tabular numbers, reduced motion, and a Ne
 3. Drive inspector in the job details pane.
 4. Visual tokens pass with a pill-contrast workspace check.
 5. Stage filters on Plans, parity report, cutover review layout.
+
+## A better version of the stage idea
+
+The stage pipeline itself is sound. The problem is one page per stage and a 3.5.50 base. Keep the stages as a strip
+and filter over one Migrations list: one row per server with a six-segment stage bar (Discover, Plan, Replicate,
+Cut over, Verify, Protect), progress and status in the row, and a pinned pane with a tab per stage plus Tasks.
+Clickable mockup: `v2-pipeline-mockup.html` (fits 1024x768 and 800x600). It maps onto the current Plans list: step chips
+become the stage bar, the Overview counts become the tiles.
