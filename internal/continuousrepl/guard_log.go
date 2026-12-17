@@ -169,15 +169,20 @@ func (g *GuardLog) check() error {
 	return j.failed
 }
 
+func signedGuardEntry(key ed25519.PrivateKey, prev GuardPoint, state [32]byte) [guardEntry]byte {
+	var raw [guardEntry]byte
+	binary.BigEndian.PutUint64(raw[:8], prev.Index+1)
+	copy(raw[8:40], prev.Digest[:])
+	copy(raw[40:guardBody], state[:])
+	copy(raw[guardBody:], ed25519.Sign(key, guardEntryMessage(raw[:guardBody])))
+	return raw
+}
+
 func (g *GuardLog) append(state [32]byte) error {
 	if g.point.Index >= maxGuardEntries {
 		return ErrBudget
 	}
-	var raw [guardEntry]byte
-	binary.BigEndian.PutUint64(raw[:8], g.point.Index+1)
-	copy(raw[8:40], g.point.Digest[:])
-	copy(raw[40:guardBody], state[:])
-	copy(raw[guardBody:], ed25519.Sign(g.key, guardEntryMessage(raw[:guardBody])))
+	raw := signedGuardEntry(g.key, g.point, state)
 	if err := g.store.writeAndSync(int64(g.point.Index)*guardEntry, raw[:], nil); err != nil {
 		return errors.Join(ErrWriterPin, err)
 	}
