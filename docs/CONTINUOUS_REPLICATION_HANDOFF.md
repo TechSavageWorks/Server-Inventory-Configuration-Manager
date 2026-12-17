@@ -1,5 +1,162 @@
 # Continuous replication development handoff
 
+## Writer recovery and sustained delivery
+
+**December 17, 2026 · Development only.** The portable work for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7808096380) starts at [1077030e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1077030edc55bc55d0c1778a2093292358b2104b) and ends at [30a95937](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/30a959370c638c2c17754f87daf05fb8038238ec) on `feat/continuous-replication-foundation`. See the [draft #911 checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7808100521) for the documentation head and hosted results. The application, existing replication methods, services, Pause, dependencies and workflows are unchanged. Keep the engine inactive.
+
+[Current writer](#retaining-the-current-writer) · [Interruptions](#interrupting-a-handoff) · [SQLite](#recovering-the-sqlite-copies) · [Backlog](#measuring-time-to-catch-up) · [Intake](#comparing-intake-under-identical-demand) · [Reproduction](#repeating-the-writer-and-delivery-checks) · [Limits](#boundaries-for-the-next-owner)
+
+### Retaining the current writer
+
+A signed stop proves the contents of an application copy. Two switches can return the same bytes to the same site with a different writer grant. At the original checkpoint, 120 of 125 combinations of two votes and the supervisor's role record disagreed. Of the five matching combinations, two were released, one was current and two could authorize **older** grants. This comparison invoked no writer.
+
+[0dc974a9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0dc974a95db0c75daef800b31dec17816960f433) adds an optional [role register](../internal/continuousrepl/copy_register.go) for a new stopped pair. It uses a distinct signing key, journal directory and lineage. Retain the original signed configuration, the two site public keys and an independent authority for the exact latest journal index **and digest**. The authority must supply fresh authenticated reads and a durable atomic replacement of one exact predecessor. An identical second request must lose. Keep that authority outside the restore domain of the two votes, supervisor, journals and replicas. No deployed service supplies this guarantee here.
+
+| Point reached | Permitted next step |
+| --- | --- |
+| New pair with a never-used independent point | Use `CreateRegisteredCopies` once after publication and verification at both sites. |
+| Lost enrollment reply | Derive `InitialGrant` from the original configuration. Reopen with `OpenRegisteredCopies` and check it against both original stopped copies. Never enroll again to recover an uncertain result. |
+| Role released | Neither site may write. Only the exact proposed grant with the destination's signature can complete acceptance. |
+| Writer reserved | The old grant is consumed. Never repeat the observer to resolve an uncertain outcome. A signed inventory alone is insufficient. |
+| Child durably prepared | Reopen the exact child, verify its independent evidence and finish both installations before publication. Confirm separately. |
+| Lost acceptance or confirmation reply | Reopen and check the independently derived proposal against the current record and both stopped copies. Never replay the external replacement. |
+| Incomplete record, mismatched point or unacknowledged suffix | Retain the evidence. Stop for reconciliation. No majority, repair from a replica or forced takeover. |
+
+The registered path checks the local records, the tip of the signed role history and the independent point around the transition. A reopen verifies the full signed chain. A release and its acceptance, or a reservation and its confirmation, each require two entries. Fresh reads and callbacks do not fence a live process. The cooperative protocol still requires both applications stopped outside the one authorized interval.
+
+With the independent point held fixed, the [restore test](../internal/continuousrepl/copy_register_test.go) refused 624 of 625 combinations of the four local files. Only the current combination opened. A private control varied the independent point too. Of 3,125 combinations, 3,120 disagreed, two matched a release, one was current and **two revived old grants when the independent point also reverted**. Neither test ran a writer.
+
+### Interrupting a handoff
+
+- [1b8e4d22](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1b8e4d22b731ac268672c2e6c463d0b05d14bcdd) checks lost enrollment replies and [competing owners](../internal/continuousrepl/copy_register_concurrent_test.go). Across 100 race-detector contests on one and four CPUs just one comparison in each pair succeeded, including identical proposals. Forty winning reservations invoked the observer exactly once. There were also four enrollment and 28 transition fault cases.
+- [e2e56a74](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e2e56a748a532f1bcd2a255fc2d7a19d7e935876) adds [34 child exits](../internal/continuousrepl/copy_register_process_test.go) alongside the original 19. The 24 stops between local record changes blocked reopen. Six lost the independent reply. Four stopped after the writer grant or during application recovery.
+- [30a95937](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/30a959370c638c2c17754f87daf05fb8038238ec) stops the [independent record holder](../internal/continuousrepl/copy_register_keeper_test.go) before the write, after a partial entry or after durable replacement at each of five transitions. All 15 cases passed in six ordinary and six race repetitions. These are controlled process exits on synthetic files. They do not test power loss.
+- Another private control combined application log rollover and interrupted cursor writes on both sites. In 240 cases, 128 blocked reopen and 80 kept both roles blocked. The remaining 32 confirmed the prepared change once despite losing the confirmation reply.
+
+An additional private trial ran **two recovery processes** from separate closed images. Each process finished all local writes before either could compare and replace the same independently held point on disk. The tests covered identical reservations, releases, acceptances and confirmations, plus competing release and write proposals in both orders. Both sites were tested. All 252 pairs produced exactly one independent commit. In 126 of them the winning process exited after this commit and before returning success. Across the contested intervals the observer ran 44 times. The 49 write reservations whose winners exited before the observer stayed blocked. No observation ran twice. The observer counts exclude changes prepared before a confirmation contest.
+
+A private two-version check used the same 19 original interruption scenarios at both revisions. It changed only the choice of child executable for that test. All 152 cases returned the expected outcome across both directions, both builds and both CPU settings. The earlier reader refused the registered format at enrollment, release, acceptance, return and preparation. In all 20 refusals, the four saved records were byte-for-byte unchanged.
+
+**Keep the initial failure.** All ten new cancellation checks initially failed. A fresh lookup could finish after cancellation, leading to unnecessary inspection, a consumed reservation, a missing reconciliation error or a late observer call on either site. [66ebfd42](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/66ebfd425f14a4c3e1f5dee8ca9a79537d937084) rechecks cancellation after lookup and before the first irreversible change or observer call. Once consumed, an interrupted reservation requires reconciliation. The [regression test](../internal/continuousrepl/copy_register_cancel_test.go) passed 200 race cases and 48 ordinary and race staging interruptions.
+
+A private comparison kept the published tests and swapped only the two implementation files from before the fix. It ran the same 12 scenarios on one and four CPUs. In each build, the old code failed 22 of 24 cases. All 24 passed with the fix in both builds. The two previously passing cases covered cancellation after the seeds were already installed.
+
+Both full [capacity trials](../internal/continuousrepl/copy_register_limit_test.go) at [0dc974a9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0dc974a95db0c75daef800b31dec17816960f433) completed 16,383 real signed switches and stopped at 32,767 entries (4,456,312 bytes). With one free entry, neither a release nor another writer reservation could start. Reopening and checking the final occupied history took 2.71 seconds ordinary and 17.53 seconds under the race detector. The register has no rollover protocol. Retain its entire history.
+
+A private check on the published source also used the final two usable entries for an actual writer interval. One earlier interval and 16,381 role switches brought the journal to entry 32,765. The next interval crossed an application log rollover, a lost seed reply and a lost confirmation. Both builds reopened the exact child, verified both archives and refused further changes. The second observer ran once.
+
+### Recovering the SQLite copies
+
+[4dcea195](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/4dcea195074a5d026c7e35fddceb1f0d29d72ee8) adds [interrupted failover and return](../tests/continuousrepl/registered_switch_test.go) on private SQLite files. Each history switches four times and starts six writer intervals, two at home and four at the peer. The test loses 15 role replies, reopens 33 times and checks both sites at 11 stops. Two complete historical permission sets fail at the same application head. The final consumed reservation cannot start an observer. Each history ends with 22 role entries and 20 application entries.
+
+The synthetic writer contends with a second SQLite connection and exits inside the next uncommitted transaction. At each stop, the fixture reads the database and write-ahead log (WAL) together. It checks ordered movements, row contents, balances, integrity and foreign keys on fresh copies, then commits one more movement and rejects a duplicate. Truncation, retirement and recreation of the WAL are distinct. An internally consistent older ledger can still be wrong for the required stop.
+
+| Build | Source | Seconds | Histories | Switches | Movements | Lost replies | Reopens | Two-site stops |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | da2a77a0 | 3,615.57 | 146 | 584 | 23,232 | 2,190 | 4,818 | 1,606 |
+| Race | 4dcea195 | 7,235.11 | 256 | 1,024 | 40,960 | 3,840 | 8,448 | 2,816 |
+| Race, 1 CPU | 30a95937 | 3,601.40 | 93 | 372 | 14,784 | 1,395 | 3,069 | 1,023 |
+
+Across the three trials, the reader checked 495 histories and 5,445 two-site stops containing 78,976 committed movements in total. Totals count each movement once per history, excluding the extra disposable continuations.
+
+The two-hour race run began before the cancellation fix. The single-CPU race run uses the published source. [da2a77a0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/da2a77a0666ea5dbe568b929b61c9c9ddbea5a99) differs from that source only in a later test for the independent record holder. An independent Python reader rebuilt balances from an in-memory SQL aggregation and matched the movement digests and continuation at every recorded stop.
+
+Two private controls distinguished application consistency from writer permission. A stopped SQLite database survived all 48 trials with interrupted reporting. Eight durably prepared observations completed once. Forty others stayed blocked.
+
+A separate process held the current point through 72 abrupt exits of the Go replication owner. Nine stops ran on each site with 256 and 8,192 rows in ordinary and race builds. A reservation or an incomplete observation left 24 cases blocked, even when the proposed inventory was already signed. Forty prepared or published changes completed once. Eight confirmations had already committed. All 48 eligible cases then switched sites and verified one fresh batch. No interrupted observer ran twice.
+
+A second, private SQLite comparison kept the published implementation unchanged. It put the independent point in a separate Go process using the signed, file-backed test keeper. Only the original enrollment marker, separate key and private path were supplied at restart. The parent cleared the cached point. The new process reread its journal. It never received a proposed latest value at startup. Every deliberately lost role reply now stopped that process immediately after durable replacement.
+
+All 72 replication-owner exits were repeated. The holder also stopped before recovery in each case, in addition to 472 exits at lost replies. All 72 outcomes matched the in-memory comparison. The 24 uncertain changes stayed blocked. The 48 eligible changes completed or were verified once and continued at the opposite site.
+
+The race build at `30a95937` also repeated all 256 histories from the earlier two-hour race trial. It used a fixed count and the same row sizes, batch order and interruption points. All 40,960 movements and 2,816 two-site stops matched, including each disposable continuation. The separate keeper reopened after 3,840 lost replies, with 22 role decisions and 23 keeper entries per history including enrollment of the keeper itself. The repeated workload took 5,686.52 seconds. The length of the write-ahead log matched at 2,816 of 2,816 stops. The application checks compared the ordered transactions independently of that length. These repeats check the earlier results. They are excluded from the sustained totals. All directories share one Cloud host. The independent holder remains a test fixture. These process exits cannot establish storage durability after power loss.
+
+**SQLite version changes.** A separate private comparison used SQLite 3.53.1 at one site and 3.46.1 at the other, then swapped them. Both the ordinary and race builds tested 256 and 8,192 rows. The adapter chose the interpreter for the unchanged application script. The starting site wrote the first and fourth batches. Its peer wrote the two middle batches, truncated the log, retired it and created its successor. The eight histories made 32 switches, lost 120 role replies and checked 1,280 committed movements at 88 two-site stops.
+
+Both SQLite versions opened independent disposable copies of the same database and optional log. Across 1,016 comparisons of 56 stopped exports, both versions reproduced the same ordered contents and next transaction. Each also verified integrity, foreign keys and duplicate rejection. The unmodified fixture suite passed all 13 tests and 71 subtests on SQLite 3.46.1 in both builds. The independent reader refused eight altered copies of the results, including an older image identifier with the same log length. These are separate compatibility checks. The sustained totals above exclude them.
+
+### Measuring time to catch up
+
+[da2a77a0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/da2a77a0666ea5dbe568b929b61c9c9ddbea5a99) adds [scheduled demand](../internal/continuousrepl/scheduled_load_test.go) for eight streams on one aggregate 16 MiB/s ceiling. Each larger round starts with eight changes per stream during an interrupted seed. Confirm that 2.5 MiB separately. Then offer 48 bursts of 2.5 MiB, or 3,072 updates and 120 MiB per round. Each stream encounters six interrupted exchanges with recovery after reopen. The six causes are a closed connection, a short write, a lost response, cancellation, Pause and a damaged proof. The 15 MiB repeated per round also counts against the ceiling. Check it at dispatch before receiver work. Each round includes 64 reopens.
+
+The clock continues during an eight-interval delivery stop after two successful rotations. At 4, 8, 16 and 32 MiB/s offered, that stop lasts at least 5, 2.5, 1.25 and 0.625 seconds. Fixed pacing uses the ceiling. Feedback can reduce it to 4 MiB/s. One producer per stream retains at most one uncommitted offer. Further due work comes from elapsed deadlines. The 17.5 MiB limit covers admitted, unconfirmed payload in the three journal stages together. It excludes the oracle, SQLite, transport, memory use, file allocation and demand still waiting to enter.
+
+| Build | Source | Seconds | Rounds | Updates | Confirmed MiB | Repeated MiB | Reopens | Worst delay (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | da2a77a0 | 7,221.22 | 212 | 651,264 | 25,440 | 3,180 | 13,568 | 38.98 |
+| Race | 30a95937 | 3,609.26 | 66 | 202,752 | 7,920 | 990 | 4,224 | 47.57 |
+
+The two shared-load runs confirmed 33,360 MiB and repeated 4,170 MiB. Independent reconstruction matched every ordered image commitment. The builds produced the same commitment at every shared round. The clocks include actual file operations and waits on this Cloud worker. The workloads overlapped and the host load varied.
+
+Measure **prefix** from the end of the outage to local confirmation of all work due at that instant, including blocked offers. **Clear** ends at the first observed confirmation of all work then due. **Early** counts rounds that cleared before the final offer. **P95** is the median of each round's 95th percentile from scheduled offer to local confirmation. The two delay components measure the wait to enter the journal and the subsequent wait for confirmation. Do not add their percentiles. All times below are seconds. The two peaks are independent maxima sampled at delivery turns. Outside is the directly observed difference at each turn.
+
+| Build | Pacing | Offer MiB/s | Early | Prefix | Clear | P95 to enter | P95 after entry | P95 total | Peak due MiB | Peak outside MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | Fixed | 4 | 23/27 | 3.06 | 6.31 | 0.88 | 4.58 | 4.70 | 25 | 9.875 |
+| Ordinary | Adaptive | 4 | 9/27 | 3.44 | 26.02 | 0.86 | 4.56 | 4.62 | 38.375 | 23 |
+| Ordinary | Fixed | 8 | 0/27 | 3.99 | 18.34 | 4.54 | 3.57 | 6.90 | 82.25 | 65 |
+| Ordinary | Adaptive | 8 | 0/27 | 3.91 | 23.91 | 7.61 | 3.88 | 11.21 | 82.5 | 65.125 |
+| Ordinary | Fixed | 16 | 0/26 | 6.42 | 17.41 | 10.36 | 3.15 | 12.21 | 99.125 | 84 |
+| Ordinary | Adaptive | 16 | 0/26 | 8.52 | 24.79 | 15.18 | 3.95 | 18.84 | 105.875 | 90.375 |
+| Ordinary | Fixed | 32 | 0/26 | 11.48 | 18.00 | 13.89 | 2.95 | 16.01 | 115 | 99.5 |
+| Ordinary | Adaptive | 32 | 0/26 | 15.03 | 24.77 | 17.89 | 3.95 | 21.55 | 115 | 99.5 |
+| Race | Fixed | 4 | 0/9 | 6.04 | 32.64 | 6.91 | 6.17 | 10.80 | 71.25 | 56.125 |
+| Race | Adaptive | 4 | 0/9 | 7.22 | 44.04 | 13.31 | 6.77 | 19.68 | 68.375 | 53 |
+| Race | Fixed | 8 | 0/8 | 11.50 | 32.59 | 18.77 | 6.41 | 22.30 | 94.75 | 79.375 |
+| Race | Adaptive | 8 | 0/8 | 13.71 | 39.45 | 23.24 | 6.42 | 28.54 | 95.625 | 80.125 |
+| Race | Fixed | 16 | 0/8 | 19.10 | 35.69 | 27.33 | 6.24 | 30.98 | 110.875 | 95.375 |
+| Race | Adaptive | 16 | 0/8 | 20.32 | 40.43 | 29.38 | 6.55 | 34.76 | 108.375 | 92.875 |
+| Race | Fixed | 32 | 0/8 | 30.44 | 30.44 | 26.50 | 5.41 | 30.04 | 117 | 101.875 |
+| Race | Adaptive | 32 | 0/8 | 40.63 | 42.27 | 34.71 | 6.79 | 40.07 | 115.625 | 100.375 |
+
+At offers of 8 MiB/s and above, 0 of 158 ordinary rounds cleared before the final scheduled offer. The journal bound held even as writers waited to enter. The highest measured outstanding demand was 117 MiB. A pacing ceiling alone does not predict how quickly a backlog will clear.
+
+### Comparing intake under identical demand
+
+The main experiment refills the source during the delivery callback. A private comparison ran eight independent producers alongside the same single delivery owner. It alternated which approach went first and checked every recovered byte and the ordered histories. Under shared load, independent producers finished sooner in 15 of 16 ordinary pairs and 8 of 8 race pairs. The median paired differences were 6.32 s faster and 5.63 s faster, respectively.
+
+A second ordinary test ran after the other SIMM loads ended. For each of 16 histories, all four variants started from the same eight images. Each variant occupied each position once per offered rate. The reader rebuilt all 196,608 offer, admission and confirmation records and checked all 64 final commitments. Changing from serial intake to independent producers finished sooner in 30/32 pairs (median 1.60 s faster). Using fixed instead of adaptive pacing finished sooner in 32/32 pairs (median 4.79 s faster). These are observed effects of the whole fixture, including verification work, local storage and callback timing. They establish no production rate or default.
+
+Serial callbacks could admit extra work before the outage. This happened in 18 of the 32 serial rounds, with up to 15 MiB already admitted and waiting. The independent producers each waited after two successful groups. A separate run gave serial intake the same limit. Both methods then began the outage with zero unconfirmed payload in the journals in all 64 rounds. The clock continued, so more demand could already be due outside. The reader checked another 196,608 record timings and matched each of the 64 original commitments.
+
+With that limit, independent producers finished sooner in 31 of 32 pairs (median 1.28 s faster). Fixed pacing finished sooner in 32 of 32 pairs (median 4.95 s faster). The table shows median paired changes in seconds within this repeat. Negative values mean shorter times with independent intake or with fixed pacing, respectively. Each rate has eight pairs for each comparison. Early counts individual runs that cleared before the last offer.
+
+| Offer MiB/s | Early | Producers faster | Finish change | P95 change | Fixed faster | Finish change | P95 change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 16/16 | 7/8 | -0.06 | -0.19 | 8/8 | -1.47 | -0.01 |
+| 8 | 2/16 | 8/8 | -1.24 | -0.92 | 8/8 | -5.14 | -2.92 |
+| 16 | 0/16 | 8/8 | -1.51 | -1.56 | 8/8 | -5.59 | -4.98 |
+| 32 | 0/16 | 8/8 | -2.28 | -2.33 | 8/8 | -5.36 | -4.67 |
+
+Only two runs at 8 MiB/s cleared early in the repeat, both using independent producers with fixed pacing. Neither method caught up before the last offer at 16 or 32 MiB/s. Faster completion after an outage and keeping up with continuing demand are separate results. A separate installation of Python 3.13.5 with SQLite 3.46.1 reconstructed the same paired timing results and transaction digests from the retained logs without the Git checkout.
+
+### Repeating the writer and delivery checks
+
+Use Linux amd64 with Go 1.20.14 and Python 3 with the standard SQLite module. Cloud used Python 3.12.14 and SQLite 3.53.1. Use temporary files and leave opt-ins unset for normal tests. Run the long commands separately as needed. Use no build tags. The example limits are soft Go memory targets.
+
+```sh
+go test -count=1 -cpu=4 -shuffle=172017 -timeout=35m -cover ./internal/continuousrepl ./tests/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=172017 -timeout=40m ./internal/continuousrepl ./tests/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=172017 -timeout=12m -run '^Test.*Pause.*$' ./src/app
+go vet ./internal/continuousrepl ./tests/continuousrepl ./src/app
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/continuousrepl ./tests/continuousrepl ./src/app
+SIMM_REGISTER_FULL=1 GOMEMLIMIT=128MiB go test -count=1 -timeout=4h -v -run '^TestRegisteredRoleLimit$' ./internal/continuousrepl
+SIMM_REGISTERED_STOCK=scale GOMEMLIMIT=384MiB go test -count=1 -timeout=15m -v -run '^TestSQLiteRegisteredFailback$' ./tests/continuousrepl
+SIMM_SCHEDULED_LOAD=scale GOMEMLIMIT=768MiB go test -count=1 -timeout=30m -v -run '^TestScheduledStreamRecovery$' ./internal/continuousrepl
+```
+
+Use `60m` or `120m` in place of `scale` with `-timeout=3h` for the sustained tests. Repeat with `-race` for race detection. A long run finishes the current history or round before stopping. The private controls and independent readers are separate from these repository tests. The readers rejected all 60 altered result summaries and 38 changes to record timings, order, sizes or summary values in memory. The latter used recomputed checksums to test the content checks independently.
+
+At [30a95937](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/30a959370c638c2c17754f87daf05fb8038238ec), ordinary Cloud checks passed 279 engine tests with 926 subtests, 13 SQLite fixture tests with 71 subtests and eight existing in-memory Pause tests with five subtests. The two race settings repeated the same selection. No skips. The ordinary suite covered 4,481 of 4,821 engine statements (92.9%), including 65 of 69 in the role register. Targeted private fault tests reached all 69 in that file. An offline run verified 153 tracked inputs with empty caches. The initial isolation scan also matched test files. A production-only scan and the Linux and Windows application dependency lists confirmed that the engine remains disconnected. Layout, baseline, collector provenance, renderer and release-note checks passed. Untagged compilation and static checks also passed for Linux 386, Linux ARM64 and Windows amd64. Only Linux amd64 executed in Cloud.
+
+[All 25 CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50077707007) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50077707162) passed on the first attempt. The [hosted Windows job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50077707007/job/154389871287) on PR checkout `d717e80a` passed 281 engine tests with 926 subtests. All Cloud engine names matched, plus the two Windows fixture tests. The four hosted Windows application shards retained all 1,950 passing tests including 24 Pause tests, all 534 subtests and the same ten application skips. The engine had no skips. Preserve the earlier browser failures below.
+
+### Boundaries for the next owner
+
+**Next decision before integration.** Identify an owner for the current point that survives loss or restoration of either site. The single-host keeper cannot establish that property. Require fresh authenticated reads, one winner during concurrent updates and a safe stop whenever the current point cannot be verified. A successor to a full register would also need a durable link to the exact previous tip and proof that reopening the old history cannot revive a writer. Never create a replacement enrollment to work around the limit.
+
+Preserve the history of checkpoint 61, including the stage 16 pause, shutdown records and original failures. The owner maintains the separate Windows qualification history in [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911). This Cloud work changes no lab result. It used no personal computer, VM, driver, tagged volume tests, private lab files or raw storage. No live fencing, production recovery time, power-loss guarantee or guest qualification follows from these checks. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+
 ## Initial sync and recovery across private copies
 
 **December 17, 2026 · Development only.** The eight Cloud experiments start at [40249321](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/40249321eff6d026618933e3e8b01134403ce265) and end at [e29bfd95](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e29bfd95e67f469c523d20ecb423910671471a38). Codex Cloud is the sole writer on `feat/continuous-replication-foundation`. [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7800024933) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) carry the documentation head and its final jobs. The [preceding checks](#signed-log-rollover-and-interrupted-recovery) and their failures remain intact. The engine is inactive. Application methods, jobs, services, Pause, dependency files, workflows and release inputs are unchanged.
