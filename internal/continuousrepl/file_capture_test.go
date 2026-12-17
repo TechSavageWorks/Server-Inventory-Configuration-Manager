@@ -366,3 +366,84 @@ func TestFileCaptureLostAgreement(t *testing.T) {
 		})
 	}
 }
+
+// A lost observation reply, uncertain local reservation or damaged local
+// comparison must not permit a second writer. Only an agreed successor
+// can finish local preparation without starting a new observation.
+func TestFileCaptureCommitBoundaries(t *testing.T) {
+	for _, mode := range []string{"lost-start", "reserve-write", "cancel-reserve", "closed-after-stop", "prepare-write", "prepare-sync"} {
+		t.Run(mode, func(t *testing.T) {
+			x := makeGuard(t)
+			x.publishFirst(t)
+			floor := x.point(t, 2)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			first, changes, stop := sampleFiles(t)
+			op := [16]byte{2}
+			next, err := first.Replace(ctx, op, changes, stop)
+			requireOK(t, err)
+			sig := ed25519.Sign(x.writer, next.SigningBytes())
+			local := x.authority.witness.store
+			want := error(io.ErrClosedPipe)
+			switch mode {
+			case "lost-start":
+				exchange := x.guard.exchange
+				x.guard.exchange = func(r guardRequest) ([]byte, error) {
+					_, e := exchange(r)
+					requireOK(t, e)
+					return nil, io.ErrClosedPipe
+				}
+			case "reserve-write":
+				local.file = &faultFile{journalFile: local.file, failWrite: 1, err: want}
+			case "cancel-reserve":
+				local.file = cancelOnSync{local.file, cancel}
+				want = context.Canceled
+			case "closed-after-stop":
+				want = os.ErrClosed
+			case "prepare-write":
+				local.file = &faultFile{journalFile: local.file, failWrite: 2, err: want}
+			case "prepare-sync":
+				local.file = &faultFile{journalFile: local.file, failSync: 2, err: want}
+			}
+			calls := 0
+			got, err := x.guard.CaptureFiles(ctx, first, op, func(_ context.Context, record func(FileChange) error) (FileStop, []byte, error) {
+				calls++
+				for _, c := range changes {
+					requireOK(t, record(c))
+				}
+				if mode == "closed-after-stop" {
+					requireOK(t, x.authority.Close())
+				}
+				return stop, sig, nil
+			})
+			requireError(t, err, want)
+			agreed := mode == "prepare-write" || mode == "prepare-sync"
+			wantCalls := 0
+			if agreed || mode == "closed-after-stop" {
+				wantCalls = 1
+			}
+			if got.Anchor() != (FileAnchor{}) || calls != wantCalls {
+				t.Fatal("unexpected writer interval or successor", calls)
+			}
+			x.reopen(t, floor)
+			requireError(t, x.guard.Reserve(first, op), ErrWriterPin)
+			_, err = x.guard.CaptureFiles(context.Background(), first, op, func(context.Context, func(FileChange) error) (FileStop, []byte, error) {
+				t.Fatal("repeated the writer")
+				return FileStop{}, nil, nil
+			})
+			requireError(t, err, ErrWriterPin)
+			err = x.guard.Prepare(next, sig)
+			if !agreed {
+				requireError(t, err, ErrWriterPin)
+				x.point(t, 3)
+				return
+			}
+			requireOK(t, err)
+			x.point(t, 4)
+			p := filePairs(t, t.TempDir(), next, true)
+			requireOK(t, x.guard.Stage(context.Background(), next, p.q, p.d))
+			requireOK(t, x.guard.Publish(next, p.q, p.d, matchFiles(stop.Files)))
+			x.point(t, 5)
+		})
+	}
+}

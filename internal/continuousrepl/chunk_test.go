@@ -504,3 +504,59 @@ func TestChunkStorageChange(t *testing.T) {
 		})
 	}
 }
+
+// A canceled read or verification has no authority to publish. Once
+// writing starts, finish both syncs even if the request is canceled.
+func TestChunkCancellation(t *testing.T) {
+	ctx := context.Background()
+	files, values := chunkCollection(73, 29)
+	index, plan := testChunkIndex(t, files)
+	g, r := guardedReplica(t, index, plan)
+	first := plan.parts[0].ChunkRequest
+	stop, cancel := context.WithCancel(ctx)
+	defer cancel()
+	inputs := append([]ChunkFile(nil), files...)
+	inputs[0].Content = chunkReadFunc(func(b []byte, off int64) (int, error) {
+		cancel()
+		return files[0].Content.ReadAt(b, off)
+	})
+	requireError(t, plan.Read(stop, inputs, first, make([]byte, first.Length)), context.Canceled)
+	never := func([]ChunkFile) error { t.Fatal("canceled validator"); return nil }
+	requireError(t, r.Publish(stop, g, files, never), context.Canceled)
+	requireError(t, r.Store.Apply(stop, first, values[0]), context.Canceled)
+	q, more, err := r.Store.Next()
+	requireOK(t, err)
+	if !more || q != first {
+		t.Fatal("canceled input advanced")
+	}
+	committing, interrupt := context.WithCancel(ctx)
+	defer interrupt()
+	f := r.Store.j.file
+	r.Store.j.file = cancelOnSync{f, interrupt}
+	requireOK(t, r.Store.Apply(committing, q, values[0]))
+	requireError(t, committing.Err(), context.Canceled)
+	r.Store.j.file = f
+	path := f.(*os.File).Name()
+	requireOK(t, r.Store.Close())
+	r.Store, err = OpenChunkStore(ctx, filepath.Dir(path), plan)
+	requireOK(t, err)
+	keep(t, r.Store)
+	q, more, err = r.Store.Next()
+	requireOK(t, err)
+	if !more || q != plan.parts[1].ChunkRequest {
+		t.Fatal("lost a committed receipt")
+	}
+	requireOK(t, r.Store.Apply(ctx, first, values[0]))
+	requireOK(t, r.Store.Apply(ctx, q, values[1]))
+	validating, halt := context.WithCancel(ctx)
+	defer halt()
+	err = r.Publish(validating, g, files, func(v []ChunkFile) error {
+		halt()
+		_, e := v[0].Content.ReadAt(make([]byte, 1), 0)
+		requireError(t, e, context.Canceled)
+		return nil // even if the validator ignores the error
+	})
+	requireError(t, err, context.Canceled)
+	requireError(t, r.Inspect(ctx, g, never), ErrWriterPin)
+	requireOK(t, r.Publish(ctx, g, files, func([]ChunkFile) error { return nil }))
+}
