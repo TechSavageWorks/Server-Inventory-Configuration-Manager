@@ -316,6 +316,14 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 		if !isAdministrator() {
 			return http.StatusConflict, "This computer is already receiving through the receiver service. Run the application as administrator to take receiving over in this window."
 		}
+		if client, ok := a.localTargetServiceClient(); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			info, infoErr := client.Info(ctx)
+			cancel()
+			if infoErr == nil && info.StartupChecks {
+				return http.StatusConflict, "The Target Service keeps receiving because it runs the background startup and application checks for a paired agent. Stopping it would end those checks, so this window shows and controls it through the service."
+			}
+		}
 		if err := vmControlReceiverService(false); err != nil {
 			return http.StatusConflict, "The receiver service could not hand receiving over to this window: " + err.Error() + "."
 		}
@@ -443,7 +451,7 @@ func (a *application) resumeVMReceiver() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			info, infoErr := client.Info(ctx)
 			cancel()
-			if infoErr == nil && (info.VolSyncRunning || info.LiveCutRunning || info.BootHereRunning || info.VolSyncPlan != nil) {
+			if infoErr == nil && vmServiceKeepsReceiving(info) {
 				canServiceRunPlan := info.VolSyncPlan == nil || info.VolSyncHasCreds
 				guiHasCredsForSource := false
 				if !canServiceRunPlan && info.VolSyncPlan != nil && strings.TrimSpace(info.VolSyncPlan.Source) != "" {

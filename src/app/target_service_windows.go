@@ -292,6 +292,9 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				app.sfCheckKick()
 				info.SwapCheck = app.sfCheckLoad()
 			}
+			if app.serviceMode {
+				info.StartupChecks = serviceHoldsStartupChecks(app.replConsole())
+			}
 			if s := app.repl.service; app.serviceMode && s != nil {
 				info.MonitorVersion = rmProtocol
 				info.Capabilities = append(info.Capabilities, "background-alerts")
