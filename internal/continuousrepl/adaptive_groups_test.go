@@ -11,6 +11,102 @@ import (
 	"time"
 )
 
+// Some work per request is independent of the offered rate. Reducing
+// that rate changes this cost's share of a group interval. At steady
+// pressure the controller must settle rather than cut indefinitely or
+// probe the same known-too-fast setting every few requests.
+func TestAdaptiveSteadyService(t *testing.T) {
+	p := AdaptiveLimits{25, 100, 20 * time.Millisecond, 10 * time.Millisecond}
+	for _, tc := range []struct {
+		cost    GroupDelay
+		settled int64
+	}{
+		{GroupDelay{Storage: 24 * time.Millisecond}, 75},
+		{GroupDelay{Response: 15 * time.Millisecond}, 56},
+		{GroupDelay{Storage: 150 * time.Millisecond}, 25},
+		{GroupDelay{Storage: 20 * time.Millisecond, Response: 10 * time.Millisecond}, 100},
+	} {
+		f := feedback{rate: p.Maximum}
+		for n := 0; n < 1000; n++ {
+			f.observe(p, tc.cost, false, true)
+			if n >= 100 && f.rate != tc.settled {
+				t.Fatalf("constant cost %+v, turn %d reached %d, want %d", tc.cost, n, f.rate, tc.settled)
+			}
+		}
+		for n := 0; n < 100; n++ {
+			f.observe(p, GroupDelay{}, false, true)
+		}
+		if f.rate != p.Maximum {
+			t.Fatal("no recovery after load dropped", f)
+		}
+	}
+}
+
+func TestAdaptiveBudget(t *testing.T) {
+	for _, tc := range []struct {
+		target        time.Duration
+		ceiling, rate int64
+		want          time.Duration
+	}{
+		{1, 100, 75, 1}, {2, 100, 75, 2}, {3, 100, 75, 4}, {20 * time.Millisecond, 100, 75, 26666666},
+		{math.MaxInt64, math.MaxInt64, math.MaxInt64, math.MaxInt64},
+		{math.MaxInt64, math.MaxInt64, 1, math.MaxInt64},
+		{math.MaxInt64/2 + 1, 2, 1, math.MaxInt64}, {1, math.MaxInt64, 1, math.MaxInt64},
+		{math.MaxInt64 - 1, math.MaxInt64, math.MaxInt64, math.MaxInt64 - 1},
+	} {
+		if got := serviceBudget(tc.target, tc.ceiling, tc.rate); got != tc.want {
+			t.Fatal(tc, got)
+		}
+	}
+}
+
+func TestAdaptiveIntegerRates(t *testing.T) {
+	// Exercise coarse rate steps, where adding one may cross both
+	// thresholds. Constant inputs must eventually keep a single rate.
+	for ceiling := int64(2); ceiling <= 64; ceiling++ {
+		p := AdaptiveLimits{1, ceiling, 20 * time.Millisecond, time.Second}
+		for cost := time.Millisecond; cost <= 128*time.Millisecond; cost += time.Millisecond {
+			f := feedback{rate: p.Maximum}
+			for n := 0; n < 180; n++ {
+				prior := f.rate
+				f.observe(p, GroupDelay{Storage: cost}, false, true)
+				if f.rate < 1 || f.rate > ceiling || n >= 120 && f.rate != prior {
+					t.Fatalf("unstable ceiling=%d cost=%v turn=%d previous=%d now=%d", ceiling, cost, n, prior, f.rate)
+				}
+			}
+		}
+	}
+}
+
+func TestAdaptiveVariableCharge(t *testing.T) {
+	var m groupMeter
+	var service time.Duration
+	const ceiling = 64 << 20
+	for i := int64(1); i <= 16384; i++ {
+		size := 1 + i*104729%maxPayload
+		rate := 1 + i*131071%ceiling
+		preparation := time.Duration(i%13) * time.Millisecond
+		if i%31 == 1 {
+			m = groupMeter{}
+			service = 0
+		}
+		wait := m.charge(size, rate, preparation)
+		ns := size * int64(time.Second)
+		want := time.Duration(ns / rate)
+		if ns%rate != 0 {
+			want++
+		}
+		if i%31 == 1 && wait != want || wait < 0 || wait > want || wait+preparation+service < want {
+			t.Fatal(i, size, rate, wait, want)
+		}
+		service = time.Duration(i%107) * time.Millisecond
+		if i%71 == 0 {
+			service = time.Hour
+		}
+		m = groupMeter{true, service}
+	}
+}
+
 func TestAdaptiveFeedback(t *testing.T) {
 	id, _ := selectorIDs(t)
 	p := AdaptiveLimits{25, 100, 20 * time.Millisecond, 10 * time.Millisecond}

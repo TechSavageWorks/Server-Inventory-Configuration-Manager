@@ -1,12 +1,17 @@
 package continuousrepl
 
-import "time"
+import (
+	"math"
+	"math/bits"
+	"time"
+)
 
 // AdaptiveLimits applies only to the isolated group owner. Maximum is
 // the aggregate ceiling for logical payload bytes per second, including
 // retries. Minimum is the lowest pacing setting, never a throughput
-// guarantee. The two per-group latency budgets exclude pacing and idle
-// time. Choose them with the delivery ring and group size in mind.
+// guarantee. The per-group targets describe storage and receipt budgets
+// at Maximum, excluding pacing and idle time. They scale with the group
+// interval at a lower rate. Choose them with the group size in mind.
 type AdaptiveLimits struct {
 	Minimum, Maximum              int64
 	StorageTarget, ResponseTarget time.Duration
@@ -23,6 +28,23 @@ type feedback struct {
 	good, slow, hold int
 }
 
+// Keep the same allowed share of the group interval at a lower rate.
+// A fixed cost just over budget at the ceiling should not continue to
+// drive the rate down when each group is already paced further apart.
+// Compute floor(target * ceiling / rate) with a 128-bit product and
+// saturate the duration if the quotient does not fit.
+func serviceBudget(target time.Duration, ceiling, rate int64) time.Duration {
+	hi, lo := bits.Mul64(uint64(target), uint64(ceiling))
+	if hi >= uint64(rate) {
+		return math.MaxInt64
+	}
+	ns, _ := bits.Div64(hi, lo, uint64(rate))
+	if ns > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return time.Duration(ns)
+}
+
 // Smooth the two disjoint costs independently. A fast acknowledgement
 // cannot mask a slow sync (or vice versa). Durations are nonnegative,
 // so a difference is safe even at the largest representable value.
@@ -36,8 +58,10 @@ func (f *feedback) observe(p AdaptiveLimits, d GroupDelay, failed, queued bool) 
 		}
 		return v
 	}
-	d.Storage = clip(d.Storage, p.StorageTarget)
-	d.Response = clip(d.Response, p.ResponseTarget)
+	storage := serviceBudget(p.StorageTarget, p.Maximum, f.rate)
+	response := serviceBudget(p.ResponseTarget, p.Maximum, f.rate)
+	d.Storage = clip(d.Storage, storage)
+	d.Response = clip(d.Response, response)
 	if !f.sampled {
 		f.mean = d
 		f.sampled = true
@@ -62,8 +86,7 @@ func (f *feedback) observe(p AdaptiveLimits, d GroupDelay, failed, queued bool) 
 	quiet := func(v, target time.Duration) bool { return v < target-target/4 }
 	switch {
 	case failed:
-	case d.Storage > p.StorageTarget && f.mean.Storage > p.StorageTarget ||
-		d.Response > p.ResponseTarget && f.mean.Response > p.ResponseTarget:
+	case d.Storage > storage && f.mean.Storage > storage || d.Response > response && f.mean.Response > response:
 		f.good = 0
 		if f.hold > 0 {
 			return
@@ -74,7 +97,7 @@ func (f *feedback) observe(p AdaptiveLimits, d GroupDelay, failed, queued bool) 
 		}
 	default:
 		f.slow = 0
-		if f.hold > 0 || !quiet(f.mean.Storage, p.StorageTarget) || !quiet(f.mean.Response, p.ResponseTarget) {
+		if f.hold > 0 || !quiet(f.mean.Storage, storage) || !quiet(f.mean.Response, response) {
 			f.good = 0
 			return
 		}
@@ -93,10 +116,14 @@ func (f *feedback) observe(p AdaptiveLimits, d GroupDelay, failed, queued bool) 
 			if (p.Maximum-p.Minimum)%8 != 0 {
 				step++
 			}
-			if f.rate >= p.Maximum-step {
-				f.rate = p.Maximum
-			} else {
-				f.rate += step
+			next := p.Maximum
+			if f.rate < p.Maximum-step {
+				next = f.rate + step
+			}
+			// Do not probe a new rate already above budget at the observed
+			// cost. This also handles very small integer rate ranges.
+			if f.mean.Storage <= serviceBudget(p.StorageTarget, p.Maximum, next) && f.mean.Response <= serviceBudget(p.ResponseTarget, p.Maximum, next) {
+				f.rate = next
 			}
 		}
 		return
