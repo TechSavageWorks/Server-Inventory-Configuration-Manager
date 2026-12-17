@@ -119,7 +119,7 @@ func partialChunk(t *testing.T, dir string, total, accepted int64) {
 // Interrupt the middle request, then lose the reply after successful
 // application. Reopen with partial data in the following block. The exact
 // retry must succeed before the sender moves on.
-func transferChunks(t *testing.T, dir string, plan cr.ChunkPlan, files []cr.ChunkFile) (*cr.ChunkStore, int64) {
+func transferChunks(t *testing.T, dir string, plan cr.ChunkPlan, files []cr.ChunkFile, onDisconnect func(int)) (*cr.ChunkStore, int64) {
 	t.Helper()
 	ctx := context.Background()
 	store, err := cr.CreateChunkStore(ctx, dir, plan)
@@ -152,6 +152,9 @@ func transferChunks(t *testing.T, dir string, plan cr.ChunkPlan, files []cr.Chun
 			srv.Close()
 			check(t, store.Close())
 			partialChunk(t, dir, plan.Bytes(), accepted+int64(q.Length))
+			if onDisconnect != nil {
+				onDisconnect(i + 1)
+			}
 			store = resumeChunks(t, dir, plan)
 			next, more, err := store.Next()
 			check(t, err)

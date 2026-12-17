@@ -151,6 +151,7 @@ func rejectStaleWAL(t *testing.T, path string, files []cr.ChunkFile, prior []cr.
 }
 
 type stockGuard struct {
+	segment       uint64
 	local, remote string
 	pub, logPub   ed25519.PublicKey
 	key, logKey   ed25519.PrivateKey
@@ -195,7 +196,11 @@ func (v *stockGuard) reopen(t *testing.T, floor cr.GuardPoint) {
 	check(t, v.log.Close())
 	check(t, v.a.Close())
 	var e error
-	v.log, e = cr.OpenGuardLog(v.remote, v.logKey, floor)
+	if v.segment == 0 {
+		v.log, e = cr.OpenGuardLog(v.remote, v.logKey, floor)
+	} else {
+		v.log, e = cr.OpenGuardSegment(v.remote, v.logKey, cr.GuardCursor{Segment: v.segment, Point: floor})
+	}
 	check(t, e)
 	v.a, e = cr.OpenFileAuthority(v.local, v.pub)
 	check(t, e)
@@ -207,17 +212,24 @@ func (v *stockGuard) reopen(t *testing.T, floor cr.GuardPoint) {
 // transaction. Only the stopped inventory is replicated. The observed
 // operations are synthetic index changes, not SQLite system calls.
 func TestSQLiteChunkedRecovery(t *testing.T) {
-	const rows = 16384
-	const batch = 48
+	exerciseChunkedStock(t, 16384, 48, nil)
+}
+
+func exerciseChunkedStock(t *testing.T, rows, batch int, handoffs *stockHandoffs) {
 	ctx := context.Background()
 	root := t.TempDir()
-	saved := filepath.Join(t.TempDir(), "previous.wal")
+	saved := t.TempDir()
 	authority := newStockGuard(t)
 	var current cr.FileSet
 	var previous []cr.FixtureFile
 	last, width := 0, 512
 	var previousSize int64
-	actions := []string{fmt.Sprintf("init-%d", rows), "write", "write", "truncate", "close", "write", "compact"}
+	actions := []string{fmt.Sprintf("init-%d", rows), "write", "write", "truncate", "close"}
+	if handoffs != nil {
+		actions = append(actions, "write", "write", "truncate", "close")
+	}
+	actions = append(actions, "write", "compact")
+	lastRoll := 0
 	next := 0
 	advance := func(t *testing.T) {
 		step := next
@@ -297,31 +309,21 @@ func TestSQLiteChunkedRecovery(t *testing.T) {
 				t.Fatal("missing WAL")
 			}
 		}
-		if step == 1 {
-			saveChunkedWAL(t, saved, files[1])
+		if step+1 < len(actions) && actions[step] == "write" && actions[step+1] == "write" {
+			saveChunkedWAL(t, filepath.Join(saved, fmt.Sprintf("%d.wal", step)), files[1])
 		}
 		ids, _ := current.Seeds()
 		pairs := stockPairs(t, ids)
 		_, q, d := freeze(t, pairs)
 		check(t, authority.g.Stage(ctx, current, q, d))
 		dir := t.TempDir()
-		store, attempted := transferChunks(t, dir, plan, files)
-		replica := cr.ChunkReplica{Index: current, Signature: chunkSig, Sources: q, Targets: d, Store: store}
+		replica := cr.ChunkReplica{Index: current, Signature: chunkSig, Sources: q, Targets: d}
 		minimum, err := authority.log.Point()
 		check(t, err)
-		if step == 2 {
-			rejectStaleWAL(t, saved, files, previous, replica, authority.g, rows, last, batch, width)
-		}
-		err = replica.Publish(ctx, authority.g, files, checkChunkedStock(t, rows, last, width, true))
-		if !errors.Is(err, io.ErrShortWrite) {
-			t.Fatal("expected short recovery", err)
-		}
-		never := func([]cr.ChunkFile) error { t.Fatal("inspected a failed recovery"); return nil }
-		if err = replica.Inspect(ctx, authority.g, never); !errors.Is(err, cr.ErrWriterPin) {
-			t.Fatal("published a failed recovery", err)
-		}
 		reopen := func(floor cr.GuardPoint) {
-			check(t, replica.Store.Close())
+			if replica.Store != nil {
+				check(t, replica.Store.Close())
+			}
 			authority.reopen(t, floor)
 			restored, e := cr.RestoreFiles(authority.pub, independent.Anchor(), writerIndex, signature)
 			check(t, e)
@@ -334,6 +336,26 @@ func TestSQLiteChunkedRecovery(t *testing.T) {
 			replica.Index = restored
 			replica.Store = resumeChunks(t, dir, p)
 		}
+
+		var onDisconnect func(int)
+		if handoffs != nil {
+			onDisconnect = func(nextBlock int) {
+				handoffs.interrupt(t, step, nextBlock, minimum, authority, &replica, files, reopen)
+			}
+		}
+		store, attempted := transferChunks(t, dir, plan, files, onDisconnect)
+		replica.Store = store
+		if step > 1 && actions[step] == "write" && actions[step-1] == "write" {
+			rejectStaleWAL(t, filepath.Join(saved, fmt.Sprintf("%d.wal", step-1)), files, previous, replica, authority.g, rows, last, batch, width)
+		}
+		err = replica.Publish(ctx, authority.g, files, checkChunkedStock(t, rows, last, width, true))
+		if !errors.Is(err, io.ErrShortWrite) {
+			t.Fatal("expected short recovery", err)
+		}
+		never := func([]cr.ChunkFile) error { t.Fatal("inspected a failed recovery"); return nil }
+		if err = replica.Inspect(ctx, authority.g, never); !errors.Is(err, cr.ErrWriterPin) {
+			t.Fatal("published a failed recovery", err)
+		}
 		reopen(minimum)
 		validate := checkChunkedStock(t, rows, last, width, false)
 		check(t, replica.Publish(ctx, authority.g, files, validate))
@@ -343,11 +365,15 @@ func TestSQLiteChunkedRecovery(t *testing.T) {
 		check(t, replica.Inspect(ctx, authority.g, validate))
 		point, err := authority.log.Point()
 		check(t, err)
-		if point.Index != uint64(2+3*step) {
+		if point.Index != uint64(2+3*(step-lastRoll)) {
 			t.Fatalf("unexpected log index %d", point.Index)
 		}
 		t.Logf("action=%s rows=%d width=%d movements=%d bytes=%d chunks=%d attempted=%d files=%d log=%d",
 			action, rows, width, last, plan.Bytes(), plan.Count(), attempted, len(files), point.Index)
+		if handoffs != nil && step%2 == 1 {
+			authority.roll(t, point, &replica, reopen, validate)
+			lastRoll = step
+		}
 		previous = writerIndex
 		previousSize = files[0].Size
 		next++
