@@ -1004,6 +1004,8 @@ Local setup runs on the source server. Pairing and the existing replication cont
 
 Each row shows how it is moved and one state from the same set for every method (**Not configured**, **Agent installed, no job**, **Initial copy**, **In sync**, **Behind**, **Paused**, **Testing**, **Cutting over**, **Cut over**, **Failed**), with progress, speed and time left, the last copy and its age against the job's limit, the next sync and the wave. The tiles at the top count each state; choose one to show only those servers. **Open** takes you to the tool that owns the row, with that server's own settings.
 
+The tiles above the list follow a server through its stages: **Discover** (read, nothing moves it yet), **Plan** (in a plan or job whose first copy has not started), **Replicate** (copying, in sync, behind or paused), **Cut over** (testing, scheduled, cutting over or rolled back) and **Verify** (cut over or finished). Each tile counts its servers and shows how many of them need you; **Needs you** gathers every server that is failed, not answering, behind, rolled back, paused or blocked. Click a tile to show only those servers, and click it again to show all. The **State** list holds the same stages and every single state.
+
 Tick servers (or use **Select** for everything shown, every server in sync, every failed server or one wave) and choose an action. Each button says how many of the ticked servers it applies to, and the rest are skipped with the reason:
 
 - **Install agents** installs the replication agent on the selected servers from this computer, through PowerShell remoting for Windows or SSH for Linux, and pairs each one; the account is used for that install only and is never saved.
