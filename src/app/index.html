@@ -7337,8 +7337,8 @@ html body #globalHeader.global-header {
 #globalHeader .gh-brand { font: 600 13px/1 var(--sd-ui); color: var(--ink); white-space: nowrap; margin-right: 8px; }
 #globalHeader #globalTabs.app-tabs { display: flex; align-items: center; gap: 4px; border: 0; padding: 0; margin: 0; background: none; height: auto; }
 #globalHeader #globalTabs .pillar-tab {
-  order: 2; height: auto; min-height: 0; padding: 5px 10px; margin: 0; border: 0; border-radius: 6px; box-shadow: none;
-  background: transparent; color: var(--ink-2); font: 500 12.5px/1.2 var(--sd-ui); white-space: nowrap;
+  order: 2; height: auto; min-height: 0; padding: max(4px, calc(5 * var(--sp))) max(8px, calc(10 * var(--sp))); margin: 0; border: 0; border-radius: 6px; box-shadow: none;
+  background: transparent; color: var(--ink-2); font: 500 max(11.5px, calc(12.5 * var(--fz)))/1.2 var(--sd-ui); white-space: nowrap;
   transition: background-color 120ms ease, color 120ms ease;
 }
 #globalHeader #globalTabs .pillar-tab::after, #globalHeader #globalTabs .pillar-tab::before { content: none; display: none; }
@@ -7549,8 +7549,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   html body #globalHeader.global-header { height: 38px; min-height: 38px; }
   #globalHeader .gh-brand { display: none; }
   #tabServers #asSummary.as-summary.kpi-strip.stage-strip { gap: 6px; }
-  #tabServers #asToolbar input[type="search"] { flex: 0 0 130px; width: 130px; }
-  #tabServers #asToolbar .as-inline select { max-width: 92px; }
+  #tabServers #asToolbar input[type="search"] { flex: 0 0 120px; width: 120px; }
+  #tabServers #asToolbar .as-inline select { max-width: 86px; }
   #tabServers #asToolbar #asSelectBy { max-width: 72px; }
   #tabServers #asToolbar #asReport { padding: 0 7px; }
   #tabServers #asToolbar #asReport .sd-btn-t { display: none; }
