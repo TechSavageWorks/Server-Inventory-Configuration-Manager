@@ -7338,6 +7338,9 @@ html body #globalHeader.global-header {
 /* Migrations comes first in the page itself (rule 314), so dragging and Put back the original order see what is shown. */
 #globalHeader .sd-nav-more { display: flex; align-items: center; margin-left: 4px; }
 #globalHeader #globalTabs.app-tabs { display: flex; align-items: center; gap: 4px; border: 0; padding: 0; margin: 0; background: none; height: auto; }
+/* Stitch centers the nav row in the top bar, whatever the brand and the utilities measure. */
+html body #globalHeader.global-header { position: relative; }
+#globalHeader #globalTabs.app-tabs { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1; }
 #globalHeader :is(#globalTabs, .sd-nav-more) .pillar-tab {
   order: 2; height: auto; min-height: 0; padding: max(4px, calc(5 * var(--sp))) max(8px, calc(10 * var(--sp))); margin: 0; border: 0; border-radius: 6px; box-shadow: none;
   background: transparent; color: var(--ink-2); font: 500 max(11.5px, calc(12.5 * var(--fz)))/1.2 var(--sd-ui); white-space: nowrap;
@@ -7722,6 +7725,66 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
 #tabServers #asPane .sd-pane-grid .rp-card-amount { font: 400 12px var(--sd-mono); color: var(--ink); white-space: nowrap; }
 #tabServers #asPane .sd-pane-grid .rp-card-bar { grid-area: bar; margin: 0; }
 #tabServers #asPane .sd-pane-grid .rp-card-bar .dp-bar { width: 100%; height: 4px; }
+/* ==========================================================================
+   Stitch look for every screen (James 2026-12-17: "full app redesign").
+   The Migrations S1 styles, applied to the shared building blocks so
+   Discovery, Hosts, Reports, Settings, wizards and dialogs match: 8 px
+   cards with a hairline border and no shadow, 13 px titles, 28 px controls,
+   uppercase 11 px table heads, 12.5 px cells.
+   ========================================================================== */
+html body { font-family: var(--sd-ui); }
+html body .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: none; }
+html body .card-header { padding: 7px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+html body .card-title { font: 600 13px/1.3 var(--sd-ui); color: var(--ink); letter-spacing: 0; }
+html body .card-subtitle { font-size: 11.5px; color: var(--ink-2); }
+html body .card-body { padding: 10px 12px; }
+html body .primary-button {
+  min-width: 0; height: auto; min-height: 28px; padding: 5px 11px; border-radius: 6px; border: 1px solid var(--primary);
+  background: var(--primary); color: var(--on-primary); font: 600 12px/16px var(--sd-ui); box-shadow: none;
+}
+html body .primary-button:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+html body .primary-button:disabled { background: var(--surface-3); border-color: var(--line-strong); color: var(--ink-2); box-shadow: none; opacity: 1; }
+html body .secondary-button {
+  height: auto; min-height: 28px; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--ink); font: 500 12px/16px var(--sd-ui); box-shadow: none;
+}
+html body .secondary-button:hover:not(:disabled) { background: var(--surface-2); }
+html body :is(input[type="text"], input[type="password"], input[type="search"], input[type="number"], input[type="email"], input[type="url"], input:not([type]), select):not(.cmd-input) {
+  height: 28px; min-height: 28px; padding-top: 0; padding-bottom: 0; border: 1px solid var(--line-strong); border-radius: 6px;
+  background-color: var(--surface); color: var(--ink); font: 12px/26px var(--sd-ui); box-shadow: none;
+}
+html body textarea { border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font: 12px/1.45 var(--sd-ui); }
+html body :is(input, select, textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: 0; border-color: var(--primary); }
+html body .vm-table thead th, html body .dp-table thead th {
+  background: var(--surface-2); border-bottom: 1px solid var(--line); padding: 6px 8px; color: var(--ink-2);
+  font: 600 11px/1.3 var(--sd-ui); text-transform: uppercase; letter-spacing: .3px;
+}
+html body .vm-table tbody td, html body .dp-table tbody td { border-bottom: 1px solid var(--line); font-size: 12.5px; }
+html body .vm-table tbody tr.dp-selected, html body .dp-table tbody tr.dp-selected { background: var(--row-selected); }
+html body .info-toggle { height: 22px; min-height: 22px; border-radius: 9999px; font-size: 11.5px; }
+html body dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgba(16,24,40,.18); }
+/* The side drawer sits flush on the window's left edge, as a column of its own, and the work area keeps Stitch's 12 px margins. */
+html body .page { padding: 0; }
+html body #globalHeader.global-header { margin: 0; border-radius: 0; }
+.tool-layout.sd-rail-layout > .tool-nav.sd-rail { border-radius: 0; border-width: 0 1px 0 0; margin: 0; align-self: stretch; }
+.tool-layout.sd-rail-layout > .tool-host { padding: 8px 12px 8px 4px; min-width: 0; }
+/* Jobs | Servers switch and the Servers view */
+#tabServers .sd-view-switch { display: inline-flex; height: 28px; flex: 0 0 auto; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: var(--surface); }
+#tabServers .sd-view-switch button { height: 26px; min-height: 26px; border: 0; border-radius: 0; background: transparent; padding: 0 10px; font: 500 12px/26px var(--sd-ui); color: var(--ink-2); box-shadow: none; }
+#tabServers .sd-view-switch button + button { border-left: 1px solid var(--line-strong); }
+#tabServers .sd-view-switch button.on { background: var(--primary-soft); color: var(--on-primary-soft); font-weight: 600; }
+body.sd-srv-mode #tabServers #asTable { display: none; }
+#tabServers .sd-srv-table { width: 100%; table-layout: fixed; }
+#tabServers .sd-srv-table tbody tr { cursor: pointer; }
+#tabServers .sd-srv-table tbody td { padding: 6px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tabServers .sd-srv-name { font: 600 12.5px var(--sd-mono); }
+#tabServers .sd-role-badge { margin-left: 4px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); background: var(--surface-3); color: var(--ink-2); font-size: 10.5px; font-weight: 600; }
+#tabServers .sd-conn-dot { display: inline-block; width: 7px; height: 7px; border-radius: 9999px; background: var(--line-strong); }
+#tabServers .sd-conn-dot.ok { background: var(--success); } #tabServers .sd-conn-dot.warn { background: var(--warning); }
+#tabServers .sd-srv-table .sd-num { font-family: var(--sd-mono); }
+#tabServers .sd-srv-table .sd-row-fix { min-height: 22px; height: 22px; padding: 0 8px; font-size: 11.5px; background: var(--warning-soft); border: 1px solid var(--line-strong); color: var(--ink); }
+#tabServers .sd-srv-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); border-bottom: 1px solid var(--line); padding: 6px 8px; color: var(--ink-2); font: 600 11px/1.3 var(--sd-ui); text-transform: uppercase; letter-spacing: .3px; text-align: left; }
+body.sd-srv-mode #tabServers #asEmpty, body.sd-srv-mode #tabServers .as-group-head { display: none; }
 </style>
 </head>
 <body>
@@ -9414,6 +9477,7 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
             <div class="as-summary kpi-strip" id="asSummary" aria-label="Server summary"></div>
             <div class="as-customers hidden" id="asCustomers" aria-label="Customers and sites"></div>
             <div class="as-toolbar" id="asToolbar">
+              <div class="sd-view-switch" id="sdViewSwitch" role="tablist" aria-label="Show jobs or servers"><button type="button" role="tab" data-sd-mode="jobs" aria-selected="true" title="Every configured migration and replication job">Jobs</button><button type="button" role="tab" data-sd-mode="servers" aria-selected="false" title="Every server any job uses, or that has an agent or was read in, with its connection">Servers</button></div>
               <button class="primary-button" id="asNewMigration" type="button" aria-label="New migration"><span class="sd-btn-t">+ New migration</span><span class="sd-btn-s">+ New</span></button>
               <input id="asSearch" type="search" placeholder="Filter servers" title="Filter by name, address or state" aria-label="Filter servers" spellcheck="false" autocomplete="off">
               <label class="as-inline"><span class="as-inline-t">State</span><select id="asStateFilter" aria-label="Filter by state">
@@ -9461,7 +9525,7 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
             </div>
             <div class="as-filter-bar hidden" id="asFilterBar"></div>
           </div>
-          <div class="as-table-wrap"><table class="vm-table as-table dp-table" id="asTable"><thead><tr><th scope="col"><input type="checkbox" id="asAllRows" aria-label="Select every server shown"></th><th scope="col">Server</th><th scope="col" data-col="method">How it moves</th><th scope="col" data-col="stage">Stage</th><th scope="col">Now</th><th scope="col" data-col="last">Last copy</th><th scope="col" data-col="wave">Wave / plan</th><th scope="col" data-col="next">Next</th><th scope="col" data-col="cutover">Cutover</th><th scope="col" data-col="customer">Customer or site</th></tr></thead><tbody id="asRows"></tbody></table></div>
+          <div class="as-table-wrap"><table class="vm-table sd-srv-table hidden" id="sdSrvTable" aria-label="Servers"><thead><tr><th scope="col">Server</th><th scope="col">Role</th><th scope="col">Connection</th><th scope="col">Jobs</th><th scope="col">Last copy</th><th scope="col">Needs</th></tr></thead><tbody id="sdSrvRows"></tbody></table><table class="vm-table as-table dp-table" id="asTable"><thead><tr><th scope="col"><input type="checkbox" id="asAllRows" aria-label="Select every server shown"></th><th scope="col">Server</th><th scope="col" data-col="method">How it moves</th><th scope="col" data-col="stage">Stage</th><th scope="col">Now</th><th scope="col" data-col="last">Last copy</th><th scope="col" data-col="wave">Wave / plan</th><th scope="col" data-col="next">Next</th><th scope="col" data-col="cutover">Cutover</th><th scope="col" data-col="customer">Customer or site</th></tr></thead><tbody id="asRows"></tbody></table></div>
           <div class="vm-empty hidden" id="asEmpty"></div>
           <dialog class="shortcuts-dialog act-dialog as-form hidden" id="asFormInstall" aria-labelledby="asInstTitle">
             <div class="shortcuts-head"><h2 id="asInstTitle">Install the agent on the selected servers</h2><button class="secondary-button" data-as-cancel type="button">Close</button></div><div class="about-body">
@@ -11993,6 +12057,39 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
     if(!r){meta.textContent='';where.textContent='';return;}
     meta.textContent=[r.address||'',asHowText(r)].filter(function(x){return !!x;}).join(' \u00b7 ');where.textContent=asWaveText(r);
   }
+  // Jobs | Servers (James 2026-12-17, Double-Take style): Jobs lists the configured
+  // jobs and plans; Servers lists every machine they use, or that has an agent or
+  // was read in, once each, with its connection, its job count and its fix.
+  var sdMode='jobs';try{sdMode=localStorage.getItem('simm.migView')==='servers'?'servers':'jobs';}catch(e){}
+  function sdModeSet(m){sdMode=m==='servers'?'servers':'jobs';try{localStorage.setItem('simm.migView',sdMode);}catch(e){}
+    document.body.classList.toggle('sd-srv-mode',sdMode==='servers');
+    Array.prototype.forEach.call(document.querySelectorAll('#sdViewSwitch [data-sd-mode]'),function(b){var on=b.getAttribute('data-sd-mode')===sdMode;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false');});
+    var t=byId('sdSrvTable');if(t){t.classList.toggle('hidden',sdMode!=='servers');}}
+  function sdServerRole(list){var k={};list.forEach(function(r){k[r.kind]=1;});
+    if(k.job||k.agent){return 'Source · agent';}if(k.plan){return 'Source VM';}if(k.move){return 'Hyper-V VM';}return 'Found in Discovery';}
+  function sdServerConn(list){
+    if(list.some(function(r){return r.state==='unreachable';})){return {t:'Not answering',tone:'warn'};}
+    if(list.some(function(r){return r.kind==='job'||r.kind==='agent';})){return {t:'Connected',tone:'ok'};}
+    if(list.some(function(r){return r.kind==='plan';})){return {t:'Through its host',tone:'ok'};}
+    return {t:'Not set up',tone:''};}
+  function sdServersRender(rows){
+    var body=byId('sdSrvRows');if(!body){return;}body.textContent='';
+    var by={},order=[];(rows||[]).forEach(function(r){var n=String(r.name||'').toLowerCase();if(!n){return;}if(!by[n]){by[n]=[];order.push(n);}by[n].push(r);});
+    order.sort();
+    order.forEach(function(n){var list=by[n],r0=list[0],tr=el('tr'),conn=sdServerConn(list);tr.setAttribute('data-sd-srv',n);
+      var nm=el('td');nm.appendChild(el('span','sd-srv-name',r0.name));if(r0.role){nm.appendChild(el('span','sd-role-badge',r0.role));}tr.appendChild(nm);
+      tr.appendChild(el('td','',sdServerRole(list)));
+      var c=el('td');var dot=el('span','sd-conn-dot '+(conn.tone||'none'));dot.setAttribute('aria-hidden','true');c.appendChild(dot);c.appendChild(document.createTextNode(' '+conn.t));tr.appendChild(c);
+      var jobs=list.filter(function(r){return r.kind==='job'||r.kind==='plan'||r.kind==='move';}).length;tr.appendChild(el('td','sd-num',jobs?String(jobs):'None'));
+      var last='';list.forEach(function(r){if(rpTime(r.lastSync)&&(!last||r.lastSync>last)){last=r.lastSync;}});tr.appendChild(el('td','sd-num',last?fmtWhen(last,{today:true}):'Never'));
+      var fx=el('td'),need=list.filter(function(r){return asNeedsYou(r);})[0];
+      if(need){var fb=dpFixButton(asDetailMain(need));if(fb){fb.classList.add('sd-row-fix');fx.appendChild(fb);}else{fx.appendChild(el('span','sd-need',asRowHint(need).text||need.stateText||'Needs you'));}}
+      tr.appendChild(fx);
+      tr.addEventListener('click',function(e){if(e.target.closest('button')){return;}Array.prototype.forEach.call(body.querySelectorAll('tr.dp-selected'),function(x){x.classList.remove('dp-selected');});tr.classList.add('dp-selected');var b=byId('asRows');if(b&&b.dpPick){b.dpPick(r0.key,false);}});
+      if(list.some(function(r){return r.key===asPaneKey;})){tr.classList.add('dp-selected');}
+      body.appendChild(tr);});
+  }
+  (function(){var sw=byId('sdViewSwitch');if(sw){sw.addEventListener('click',function(e){var b=e.target.closest('[data-sd-mode]');if(b){sdModeSet(b.getAttribute('data-sd-mode'));}});}sdModeSet(sdMode);})();
   function sdFixesRender(rows){
     var need=(rows||[]).filter(function(r){return asNeedsYou(r);}),pill=byId('sdFixes'),txt=byId('sdFixesText');if(!pill){return;}
     pill.classList.toggle('hidden',!need.length);txt.textContent=need.length+(need.length===1?' fix':' fixes');
@@ -34213,7 +34310,7 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
     asDrawGrouped(body,shown,sum);
     asPaneRender(shown);
     sdPaneHead(asSelected().length>1?null:shown.filter(function(x){return x.key===asPaneKey;})[0]||null);
-    sdFixesRender(rows);
+    sdFixesRender(rows);sdServersRender(rows);
     var empty=byId('asEmpty');
     empty.textContent='';
     if(!rows.length){empty.appendChild(emptyState('Nothing to show yet','Nothing to show yet. Install the replication agent on the servers you are moving (Replicate servers), create a Migration plan, or read vCenter, ESXi or a Hyper-V host in Discovery to list its VMs here.',[{label:'Start in New migration',primary:true,id:'asEmptyWizard',run:function(){nwStartWith('');}},{label:'Read VMware or Hyper-V in Discovery',run:function(){showTool('environment');}}]));}
