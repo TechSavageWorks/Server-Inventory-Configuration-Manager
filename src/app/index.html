@@ -7758,7 +7758,7 @@ html body .page { padding: 0; }
 html body #globalHeader.global-header { margin: 0; border-radius: 0; }
 .tool-layout.sd-rail-layout > .tool-nav.sd-rail { border-radius: 0; border-width: 0 1px 0 0; margin: 0; align-self: stretch; }
 .tool-layout.sd-rail-layout > .tool-host { padding: 8px 8px 8px 4px; min-width: 0; }
-#tabMigration .tool-layout.sd-rail-layout > .tool-host:has(#tabServers.active) { padding-top: 0; }
+#tabMigration .tool-layout.sd-rail-layout > .tool-host:has(#tabServers.active), #tabMigration .tool-layout.sd-rail-layout > .tool-host:has(#tabServers.sd-under) { padding-top: 0; }
 /* Jobs | Servers switch and the Servers view */
 #tabServers .sd-view-switch { display: inline-flex; height: 28px; flex: 0 0 auto; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: var(--surface); }
 #tabServers .sd-view-switch button { height: 26px; min-height: 26px; border: 0; border-radius: 0; background: transparent; padding: 0 10px; font: 500 12px/26px var(--sd-ui); color: var(--ink-2); box-shadow: none; }
@@ -7834,6 +7834,19 @@ html body details.migrate-log-block[open] > summary::after, html body details#rl
 html body details.migrate-log-block[open] > summary::before, html body details#rlLogBox[open] > summary::before, html body details.rd-log[open] > summary::before { display: none; }
 html body details.migrate-log-block[open] > .log-view, html body details#rlLogBox[open] > .log-view, html body details.rd-log[open] > .log-view { height: calc(100vh - 150px); min-height: 120px; max-height: none; overflow: auto; box-sizing: border-box; }
 
+/* Plan settings and History: one home, a drawer over the Plans list (James 2026-12-17). */
+html body .sd-pd-head { display: none; }
+html body .tool-pane.sd-under { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+html body .tool-pane.sd-under > * { flex: 1 1 auto; min-height: 0; }
+html body .tool-pane.sd-pane-drawer { position: fixed; top: var(--sd-pd-top, 40px); right: 0; bottom: 24px; z-index: 60; width: min(1180px, calc(100vw - 48px)); margin: 0; display: flex; flex-direction: column; min-height: 0;
+  background: var(--bg, #f6f7f9); border-left: 1px solid var(--line, #dde3ea); box-shadow: -8px 0 24px rgba(16,24,40,.14); padding: 0 12px 12px; box-sizing: border-box; overflow: auto; }
+html body .tool-pane.sd-pane-drawer > .sd-pd-head { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 44px; margin: 0 -12px 8px; padding: 0 12px; border-bottom: 1px solid var(--line, #dde3ea); background: var(--surface, #fff); }
+html body .sd-pd-title { margin: 0; font: 600 14px/1 var(--sd-ui, inherit); color: var(--ink, #101828); }
+html body .sd-pd-head .sd-runbook-btn { margin-left: auto; height: 28px; }
+html body .sd-pd-head .sd-pd-close { height: 28px; }
+html body .sd-pd-head .sd-pd-title + .sd-pd-close { margin-left: auto; }
+html body #asToolbar [data-sd-drawer][aria-pressed="true"] { background: var(--primary-soft); color: var(--on-primary-soft); border-color: var(--primary); }
+
 /* Empty states (James 2026-12-17 "this is ugly"): centered, text wraps inside the card, Stitch type. */
 html body .empty-modern { white-space: normal; overflow-wrap: anywhere; max-width: 420px; padding: 16px 20px; gap: 8px; border: 1px solid var(--line, #e4e8ef); border-radius: 8px; background: var(--surface, #fff); box-shadow: none; }
 html body .empty-modern-title { font: 600 14px/1.3 var(--sd-ui, inherit); color: var(--ink, #101828); }
@@ -7854,11 +7867,6 @@ html body details#colLogBlock[open] .col-log-controls { margin-bottom: 6px; }
 /* One Plans nav strip (James 2026-12-17: Plan settings and History were in two places).
    Plan settings and History show the same Jobs | Servers | Plan settings | History strip as the list. */
 html body #tabPlans .srv-switch, html body #tabHistory .srv-switch { display: none !important; }
-html body .sd-plans-nav { margin: 0 0 8px; }
-html body .sd-view-switch-copy { display: inline-flex; height: 28px; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: var(--surface); }
-html body .sd-view-switch-copy button { height: 26px; min-height: 26px; border: 0; border-radius: 0; background: transparent; padding: 0 10px; font: 500 12px/26px var(--sd-ui); color: var(--ink-2); box-shadow: none; }
-html body .sd-view-switch-copy button + button { border-left: 1px solid var(--line-strong); }
-html body #tabPlans .sd-view-switch-copy [data-sd-goto="plans"], html body #tabHistory .sd-view-switch-copy [data-sd-goto="history"] { background: var(--primary-soft); color: var(--on-primary-soft); font-weight: 600; }
 /* New migration has one home: the left bar. */
 html body #asNewMigration { display: none !important; }
 
@@ -7874,8 +7882,6 @@ html body .browse-button:hover, html body .path-row > button:hover, html body .c
    New migration (What to move), the job's Tasks, the Plans strip and Ctrl+K; their entries stay
    in the page, hidden, so every link and shortcut still opens them. */
 html body #migMoreTools { display: none !important; }
-html body .sd-plans-nav { display: flex; align-items: center; gap: 8px; }
-html body .sd-plans-nav .sd-runbook-btn { margin-left: auto; height: 28px; }
 
 /* What to collect: the Setup / Collection / Report steps repeated the tabs above (James 2026-12-17: one way in). */
 html body #tabSetup .setup-layout > .sidebar { display: none; }
@@ -8416,14 +8422,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       <span class="tool-name">Plans<span class="tab-badge tool-badge hidden" id="serversBadge"></span><span class="tab-badge tool-badge hidden" id="plansBadge"></span></span>
       <span class="tool-desc">Every migration and replication job, grouped by plan, with live status. Test and cut over a plan wave by wave.</span>
       <span class="tool-runs"><b>Runs on</b> your admin computer, or the Hyper-V host for plans and tests</span>
-    </button>
-    <button class="tool-item sd-sub-tool" type="button" data-sd-view="plans" aria-pressed="false" title="Waves, cutover actions, boot order and replica checks of each migration plan.">
-      <span class="tool-name">Plan settings</span>
-      <span class="tool-desc">Waves, cutover actions, boot order and replica checks of each migration plan.</span>
-    </button>
-    <button class="tool-item sd-sub-tool" type="button" data-sd-view="history" aria-pressed="false" title="Every migration that ran, with its steps, times and report.">
-      <span class="tool-name">Migration history</span>
-      <span class="tool-desc">Every migration that ran, with its steps, times and report.</span>
     </button>
   </div>
   <div class="tool-group sd-tools-group">
@@ -9577,7 +9575,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
             <div class="as-summary kpi-strip" id="asSummary" aria-label="Server summary"></div>
             <div class="as-customers hidden" id="asCustomers" aria-label="Customers and sites"></div>
             <div class="as-toolbar" id="asToolbar">
-              <div class="sd-view-switch" id="sdViewSwitch" role="tablist" aria-label="Show jobs or servers"><button type="button" role="tab" data-sd-mode="jobs" aria-selected="true" title="Every configured migration and replication job">Jobs</button><button type="button" role="tab" data-sd-mode="servers" aria-selected="false" title="Every server any job uses, or that has an agent or was read in, with its connection">Servers</button><button type="button" role="tab" data-sd-goto="plans" aria-selected="false" title="Waves, cutover actions, boot order and replica checks of each migration plan">Plan settings</button><button type="button" role="tab" data-sd-goto="history" aria-selected="false" title="Every migration that ran, with its steps, times and report">History</button></div>
+              <div class="sd-view-switch" id="sdViewSwitch" role="tablist" aria-label="Show jobs or servers"><button type="button" role="tab" data-sd-mode="jobs" aria-selected="true" title="Every configured migration and replication job">Jobs</button><button type="button" role="tab" data-sd-mode="servers" aria-selected="false" title="Every server any job uses, or that has an agent or was read in, with its connection">Servers</button></div>
               <button class="primary-button" id="asNewMigration" type="button" aria-label="New migration"><span class="sd-btn-t">+ New migration</span><span class="sd-btn-s">+ New</span></button>
               <input id="asSearch" type="search" placeholder="Filter servers" title="Filter by name, address or state" aria-label="Filter servers" spellcheck="false" autocomplete="off">
               <label class="as-inline"><span class="as-inline-t">State</span><select id="asStateFilter" aria-label="Filter by state">
@@ -9619,6 +9617,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
               <label class="as-inline"><span class="as-inline-t">Moved by</span><select id="asMethod" aria-label="Filter by how it moves"><option value="">Moved by</option><option value="job">Agent replication</option><option value="plan">Migration plans</option><option value="move">Move VMs</option><option value="vm">Not configured</option><option value="task">Conversions, restores, shares, SQL and DC</option></select></label>
               <label class="as-inline"><span class="as-inline-t">Customer</span><select id="asCustomer" aria-label="Filter by customer or site"><option value="">Customer</option></select></label>
               <div class="bw-host as-bw-inline" id="asBwBox" data-bw="as"></div>
+              <button class="secondary-button" id="asPlanSettings" type="button" data-sd-drawer="plans" aria-haspopup="dialog" title="Waves, cutover actions, boot order and replica checks of each migration plan"><span class="sd-btn-t">Plan settings</span></button>
+              <button class="secondary-button" id="asHistory" type="button" data-sd-drawer="history" aria-haspopup="dialog" title="Every migration that ran, with its steps, times and report"><span class="sd-btn-t">History</span></button>
               <button class="secondary-button" id="asColumns" type="button" title="Choose the columns this list shows" aria-label="Columns"><span class="sd-btn-t">Columns&hellip;</span></button>
               <label class="as-inline"><span class="as-inline-t">Select</span><select id="asSelectBy" aria-label="Select rows by"><option value="">Select&hellip;</option></select></label>
               <button class="secondary-button" id="asReport" type="button" aria-haspopup="dialog" title="Write status, cutover, risk and summary reports as an interactive web page, Word, PDF or CSV"><span class="sd-btn-t">Write reports&hellip;</span><span class="sd-btn-s">Reports&hellip;</span></button>
@@ -12199,8 +12199,34 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(list.some(function(r){return r.key===asPaneKey;})){tr.classList.add('dp-selected');}
       body.appendChild(tr);});
   }
-  (function(){var sw=byId('sdViewSwitch');if(!sw){return;}['tabPlans','tabHistory'].forEach(function(id){var pane=byId(id);if(!pane){return;}var c=sw.cloneNode(true);c.removeAttribute('id');c.classList.add('sd-view-switch-copy');var bar=el('div','sd-plans-nav');bar.appendChild(c);if(id==='tabPlans'){var rb=el('button','secondary-button sd-runbook-btn','Runbook and network map\u2026');rb.type='button';rb.title='Waves, network map and the runbook (HTML and Word)';rb.addEventListener('click',function(){showTool('plan');});bar.appendChild(rb);}pane.insertBefore(bar,pane.firstChild);
-      c.addEventListener('click',function(e){var g=e.target.closest('[data-sd-goto]');if(g){showTool(g.getAttribute('data-sd-goto'));return;}var b=e.target.closest('[data-sd-mode]');if(b){sdModeSet(b.getAttribute('data-sd-mode'));showTool('servers');}});});})();
+  // Plan settings and History have one home (James 2026-12-17, "still in two places"): a drawer over the Plans list,
+  // opened from the Plans toolbar; every other way in (Ctrl+K, links, Tasks) opens the same drawer.
+  var sdPd={id:'',home:null};
+  // The drawer starts under the production banner when one shows, so a waiting copy's reason stays in view.
+  function sdPdTop(){var b=byId('pgBanner'),t=40;if(b&&!b.classList.contains('hidden')&&b.getClientRects().length){t=Math.max(40,Math.round(b.getBoundingClientRect().bottom)+4);}document.documentElement.style.setProperty('--sd-pd-top',t+'px');}
+  function sdPaneDrawerClose(){if(!sdPd.id){return;}var t=tools[sdPd.id],pane=t&&byId(t.pane),h=sdPd.home;sdPd.id='';sdPd.home=null;
+    if(pane){pane.classList.remove('sd-pane-drawer','active');if(h&&h.parentNode){h.parentNode.insertBefore(pane,h);h.parentNode.removeChild(h);}}
+    document.body.classList.remove('sd-pd-open');if(activeTool.migration==='plans'||activeTool.migration==='history'){activeTool.migration='servers';if(typeof placeSave==='function'){placeSave();}}var sv=byId('tabServers');if(sv&&sv.classList.contains('sd-under')){sv.classList.remove('sd-under');sv.classList.add('active');activeTab=(tools.servers&&tools.servers.legacy)||'servers';}
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed','false');});}
+  function sdPaneDrawer(id){var t=tools[id];if(!t){return;}var pane=byId(t.pane);if(!pane){return;}
+    if(sdPd.id===id){return;}sdPaneDrawerClose();
+    if(activeTop!=='migration'||activeTool.migration!=='servers'){showTool('servers');}
+    var sv=byId('tabServers');if(sv){sv.classList.remove('active');sv.classList.add('sd-under');}
+    var m=document.createComment('drawer');pane.parentNode.insertBefore(m,pane);sdPd.home=m;sdPd.id=id;
+    sdPdTop();document.body.appendChild(pane);pane.classList.add('active','sd-pane-drawer');document.body.classList.add('sd-pd-open');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-sd-drawer')===id?'true':'false');});
+    activeTool.migration=id;activeTab=t.legacy||id;renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
+    var c=pane.querySelector('.sd-pd-close');if(c){try{c.focus({preventScroll:true});}catch(e){}}}
+  (function(){var o=showTool;showTool=function(id){if(id==='plans'||id==='history'){sdPaneDrawer(id);return;}sdPaneDrawerClose();return o.apply(this,arguments);};
+    var p=showToolPane;showToolPane=function(id){if(id==='plans'||id==='history'){activeTool.migration='servers';sdPaneDrawerClose();p.call(this,'servers');sdPaneDrawer(id);return;}sdPaneDrawerClose();return p.call(this,id);};
+    var w=switchTab;switchTab=function(){sdPaneDrawerClose();return w.apply(this,arguments);};
+    [['tabPlans','Plan settings'],['tabHistory','History']].forEach(function(x){var pane=byId(x[0]);if(!pane){return;}var bar=el('div','sd-pd-head');bar.appendChild(el('h2','sd-pd-title',x[1]));
+      if(x[0]==='tabPlans'){var rb=el('button','secondary-button sd-runbook-btn','Runbook and network map\u2026');rb.type='button';rb.title='Waves, network map and the runbook (HTML and Word)';rb.addEventListener('click',function(){showTool('plan');});bar.appendChild(rb);}
+      var c=el('button','secondary-button sd-pd-close','Close');c.type='button';c.title='Back to the Plans list (Esc)';c.addEventListener('click',function(){sdPaneDrawerClose();});bar.appendChild(c);pane.insertBefore(bar,pane.firstChild);});
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-sd-drawer');if(sdPd.id===id){sdPaneDrawerClose();}else{sdPaneDrawer(id);}});});
+    document.addEventListener('pointerdown',function(e){if(!sdPd.id){return;}var t=e.target,pane=byId(tools[sdPd.id].pane);if(!t||!t.closest||(pane&&pane.contains(t))||t.closest('dialog,[role=menu],.app-menu-pop,.ctx-menu,details.migrate-log-block,details#rlLogBox,details.rd-log,#alertsDrawer,.toast,.pg-banner,[data-sd-drawer]')){return;}sdPaneDrawerClose();},true);
+    (function(){var b=byId('pgBanner');if(b&&window.MutationObserver){new MutationObserver(function(){if(sdPd.id){sdPdTop();}}).observe(b,{attributes:true,attributeFilter:['class']});}})();
+    document.addEventListener('keydown',function(e){if(e.key!=='Escape'||!sdPd.id||e.defaultPrevented){return;}if(document.querySelector('dialog[open]')||document.querySelector('details.migrate-log-block[open],details#rlLogBox[open],details.rd-log[open]')){return;}sdPaneDrawerClose();});})();
   (function(){var sw=byId('sdViewSwitch');if(sw){sw.addEventListener('click',function(e){var g=e.target.closest('[data-sd-goto]');if(g){showTool(g.getAttribute('data-sd-goto'));return;}var b=e.target.closest('[data-sd-mode]');if(b){sdModeSet(b.getAttribute('data-sd-mode'));}});}sdModeSet(sdMode);})();
   function sdFixesRender(rows){
     var need=(rows||[]).filter(function(r){return asNeedsYou(r);}),pill=byId('sdFixes'),txt=byId('sdFixesText');if(!pill){return;}

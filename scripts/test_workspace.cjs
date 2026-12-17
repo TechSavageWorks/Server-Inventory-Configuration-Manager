@@ -884,7 +884,8 @@ const discoveryTools=['server','environment','hosts','others','directory','colle
 function coveredControls(page){return page.evaluate(()=>{
  const bad=[],W=innerWidth,H=innerHeight;
  const name=e=>e.tagName.toLowerCase()+(e.id?'#'+e.id:(typeof e.className==='string'&&e.className.trim()?'.'+e.className.trim().split(/\s+/)[0]:''))+(e.textContent&&e.textContent.trim()?' "'+e.textContent.trim().slice(0,30)+'"':'');
- const floating=e=>{for(let p=e;p&&p!==document.documentElement;p=p.parentElement){if(p.tagName==='DIALOG'){return null;}if(getComputedStyle(p).position==='fixed'){return p;}}return null;};
+ // The Plan settings and History drawer is an overlay the user opened, like a dialog; a press outside it closes it.
+ const floating=e=>{for(let p=e;p&&p!==document.documentElement;p=p.parentElement){if(p.tagName==='DIALOG'||p.classList.contains('sd-pane-drawer')){return null;}if(getComputedStyle(p).position==='fixed'){return p;}}return null;};
  for(const c of document.querySelectorAll('button,input,select,textarea,a[href],[role=tab],summary')){
   if(c.closest('dialog')||!c.getClientRects().length){continue;}const cs=getComputedStyle(c);if(cs.visibility==='hidden'||cs.opacity==='0'){continue;}
   const r=c.getBoundingClientRect();if(r.width<4||r.height<4){continue;}
@@ -1156,7 +1157,7 @@ async function goTool(f,id){
  await f.page.keyboard.press(discoveryTools.includes(id)?'Alt+1':'Alt+2');
  if(id==='server'||id==='others'||id==='collection'){await f.page.locator('#discoveryNav [data-tool="server"]').click();await f.page.locator('.tool-pane.active [data-srv-mode="'+id+'"]').click();return;}
  if(id==='servers'){await f.page.locator('#migrationNav [data-tool="servers"]').click();return;}
- if(id==='plans'||id==='history'){await f.page.locator('#migrationNav [data-tool="servers"]').click();await f.page.locator('#sdViewSwitch [data-sd-goto="'+id+'"]').click();return;}
+ if(id==='plans'||id==='history'){await f.page.locator('#migrationNav [data-tool="servers"]').click();await f.page.locator('#asToolbar [data-sd-drawer="'+id+'"]').click();await f.page.waitForSelector('#'+(id==='plans'?'tabPlans':'tabHistory')+'.sd-pane-drawer');return;}
  if(id==='shares'||id==='files'){await f.page.evaluate(()=>document.querySelector('#migrationNav [data-tool="shares"]').click());await f.page.locator('.tool-pane.active [data-fs-mode="'+id+'"]').click();return;}
  // Tools no longer listed in the left bar (James 2026-12-17) open the way Ctrl+K, New migration and Tasks do.
  if(!discoveryTools.includes(id)&&await f.page.locator('#migMoreTools [data-tool="'+id+'"]').count()){await f.page.evaluate(t=>document.querySelector('#migMoreTools [data-tool="'+t+'"]').click(),id);return;}
@@ -13475,12 +13476,36 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ // James 2026-12-17 ("plan settings and history are still in two places"): each has one home, a drawer over the Plans list.
+ await check('Plan settings and History each have one home: buttons on the Plans toolbar open a drawer over the list, and every other way in opens the same drawer',async()=>{const f=await fixture(browser);try{
+  await f.page.setViewportSize({width:1440,height:900});
+  const places=()=>f.page.evaluate(()=>[...document.querySelectorAll('button,[role=tab],a,[role=menuitem]')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&/^(Plan settings|Migration plan settings|History|Migration history)$/.test(e.textContent.trim())).map(e=>(e.closest('#asToolbar')?'toolbar':(e.id||e.className))));
+  await goTool(f,'servers');
+  assert.deepEqual(await places(),['toolbar','toolbar'],'Plan settings and History show only on the Plans toolbar');
+  for(const [id,pane] of [['plans','#tabPlans'],['history','#tabHistory']]){
+   await f.page.locator('#asToolbar [data-sd-drawer="'+id+'"]').click();
+   await f.page.waitForSelector(pane+'.sd-pane-drawer.active');
+   assert(await f.page.locator('#tabServers').isVisible(),'the Plans list stays under the drawer');
+   assert.equal(await f.page.locator('.sd-pane-drawer').count(),1,'one drawer at a time');
+   assert.deepEqual((await places()).filter(x=>x!=='toolbar'),[],'the drawer repeats no Plan settings or History switch');
+   await f.page.keyboard.press('Escape');await f.page.waitForSelector(pane+'.sd-pane-drawer',{state:'detached'});
+   assert(await f.page.locator('#tabServers.active').isVisible(),'Esc returns to the Plans list');
+   // Ctrl+K (like links and Tasks) opens the same drawer, never a separate page.
+   await f.page.keyboard.press('Control+k');await f.page.waitForSelector('#cmdDialog[open]');
+   await f.page.locator('#cmdInput').fill(id==='plans'?'Migration plan settings':'Migration history');await f.page.waitForTimeout(200);await f.page.keyboard.press('Enter');
+   await f.page.waitForSelector(pane+'.sd-pane-drawer.active');
+   assert.equal(await f.page.evaluate(()=>document.querySelector('#migrationHost').contains(document.querySelector('.sd-pane-drawer'))),false,'never shown as its own page');
+   await f.page.locator('#sdViewSwitch [data-sd-mode="jobs"]').click();await f.page.waitForSelector(pane+'.sd-pane-drawer',{state:'detached'});// a press on the list beside the drawer closes it
+  }
+  assert.equal(await f.page.locator('#migrationNav [data-sd-view], #sdViewSwitch [data-sd-goto]').count(),0,'no left-bar or switch entries for them');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Migration history & 4-phase cutover estimate UI surfaces work together cleanly',async()=>{const f=await fixture(browser);try{
   const GiB=1073741824;
   Object.assign(f.repl,{serial:1,agents:[{id:'ag1',address:'app01.example.com',name:'APP01',os:'windows',live:{reachable:true,computer:'APP01',platform:'Windows Server 2019',version:'3.5.67',jobs:[{spec:{id:'j1',name:'APP01',disks:[],receiver:{address:'HV01:44380'},shutdownAfterCutover:true,filesOnly:true},status:{state:'idle',message:'Up to date',rounds:6,lastDurationSeconds:180,lastEnd:'2026-12-11T15:30:00Z',recoveryPoint:'2026-12-11T15:30:00Z',disks:[]},rpoSeconds:600}]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
   Object.assign(f.volsync,{running:false,dests:[],plan:{source:'APP01',agent:'ag1',job:'j1',every:15,pairs:[{letter:'C',label:'System',system:true,dest:'C:\\Moved\\C\\',usedBytes:100*GiB,totalBytes:200*GiB,sourceBytes:90*GiB,destUsed:90*GiB,files:1000,syncedFiles:1000,syncedBytes:90*GiB,state:'done',lastPass:'2026-12-11T15:30:00Z',lastOk:'2026-12-11T15:30:00Z'}]}});
   await goTool(f,'servers');
-  await f.page.locator('#sdViewSwitch [data-sd-goto="history"]').click();
+  await f.page.locator('#asToolbar [data-sd-drawer="history"]').click();
   await f.page.waitForSelector('#tabHistory.active',{timeout:8000});
   await f.page.waitForSelector('#tabHistory [data-mh-row]',{timeout:8000});
   await f.page.locator('#tabHistory [data-mh-row]').first().click();
@@ -13533,7 +13558,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.repl,{serial:1,agents:[]});
   Object.assign(f.volsync,{running:false,dests:[],plan:{source:'APP01',agent:'ag1',job:'j1',every:15,pairs:[{letter:'D',label:'Data',dest:'D:\\Moved\\D\\',usedBytes:100*GiB,totalBytes:200*GiB,sourceBytes:90*GiB,destUsed:90*GiB,files:1000,syncedFiles:1000,syncedBytes:90*GiB,state:'done',lastPass:'2026-12-11T15:30:00Z',lastOk:'2026-12-11T15:30:00Z'}]}});
   await goTool(f,'servers');
-  await f.page.locator('#sdViewSwitch [data-sd-goto="history"]').click();
+  await f.page.locator('#asToolbar [data-sd-drawer="history"]').click();
   await f.page.waitForSelector('#tabHistory.active',{timeout:8000});
   assert.equal((await f.page.locator('#mhExport').textContent()).trim(),'Export report…');
   await f.page.locator('#mhExport').click();
