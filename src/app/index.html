@@ -7335,22 +7335,20 @@ html body #globalHeader.global-header {
 #globalHeader .gh-emblem { width: 22px; height: 22px; }
 #globalHeader .gh-emblem img { width: 22px; height: 22px; }
 #globalHeader .gh-brand { font: 600 13px/1 var(--sd-ui); color: var(--ink); white-space: nowrap; margin-right: 8px; }
+/* Migrations comes first in the page itself (rule 314), so dragging and Put back the original order see what is shown. */
+#globalHeader .sd-nav-more { display: flex; align-items: center; margin-left: 4px; }
 #globalHeader #globalTabs.app-tabs { display: flex; align-items: center; gap: 4px; border: 0; padding: 0; margin: 0; background: none; height: auto; }
-#globalHeader #globalTabs .pillar-tab {
+#globalHeader :is(#globalTabs, .sd-nav-more) .pillar-tab {
   order: 2; height: auto; min-height: 0; padding: max(4px, calc(5 * var(--sp))) max(8px, calc(10 * var(--sp))); margin: 0; border: 0; border-radius: 6px; box-shadow: none;
   background: transparent; color: var(--ink-2); font: 500 max(11.5px, calc(12.5 * var(--fz)))/1.2 var(--sd-ui); white-space: nowrap;
   transition: background-color 120ms ease, color 120ms ease;
 }
-#globalHeader #globalTabs .pillar-tab::after, #globalHeader #globalTabs .pillar-tab::before { content: none; display: none; }
-#globalHeader #globalTabs #tabButtonMigration { order: 1; }
-#globalHeader #globalTabs #tabButtonDiscovery { order: 2; }
-#globalHeader #globalTabs #tabButtonHosts { order: 3; }
-#globalHeader #globalTabs #tabButtonReport { order: 4; }
-#globalHeader #globalTabs .pillar-tab:hover { background: var(--surface-2); color: var(--ink); }
-#globalHeader #globalTabs .pillar-tab.active, #globalHeader #globalTabs .pillar-tab[aria-current="page"] {
+#globalHeader :is(#globalTabs, .sd-nav-more) .pillar-tab::after, #globalHeader :is(#globalTabs, .sd-nav-more) .pillar-tab::before { content: none; display: none; }
+#globalHeader :is(#globalTabs, .sd-nav-more) .pillar-tab:hover { background: var(--surface-2); color: var(--ink); }
+#globalHeader :is(#globalTabs, .sd-nav-more) .pillar-tab.active, #globalHeader :is(#globalTabs, .sd-nav-more) .pillar-tab[aria-current="page"] {
   background: var(--primary-soft); color: var(--on-primary-soft);
 }
-#globalHeader #globalTabs .pillar-tab.sd-yield { background: transparent; color: var(--ink-2); font-weight: 500; }
+#globalHeader :is(#globalTabs, .sd-nav-more) .pillar-tab.sd-yield { background: transparent; color: var(--ink-2); font-weight: 500; }
 #globalHeader #globalTabs .pillar-badge { display: none; }
 #globalHeader .gh-center { flex: 0 1 260px; min-width: 0; margin-left: auto; }
 #globalHeader .cmd-trigger { height: 26px; min-height: 26px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); font-size: 12px; box-shadow: none; padding: 0 8px; }
@@ -7516,6 +7514,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 }
 #tabServers #asTable thead th .tsort { font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; }
 #tabServers #asTable tbody td { padding: 6px 8px; border: 0; border-bottom: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; font-variant-numeric: tabular-nums; background: transparent; }
+#tabServers #asTable tbody td:has(.dp-stack) { padding-top: 2px; padding-bottom: 2px; }
 #tabServers #asTable tbody tr { transition: background-color 120ms ease; }
 #tabServers #asTable tbody tr:hover { background: var(--surface-2); }
 #tabServers #asTable tbody tr.dp-selected, #tabServers #asTable tbody tr[aria-selected="true"] { background: var(--row-selected); box-shadow: inset 3px 0 0 var(--primary); }
@@ -7651,11 +7650,11 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
         </span>
         <span class="gh-brand">Server Inventory and Migration Manager</span>
         <nav class="tab-row pillar-tabs app-tabs" id="globalTabs" role="tablist" aria-label="Application sections">
-          <button class="pillar-tab tab-button active" id="tabButtonDiscovery" role="tab" aria-controls="tabDiscovery" aria-selected="true" tabindex="0" type="button" data-tab="discovery">Discovery <span class="pillar-badge tab-badge hidden" id="discoveryTabBadge"></span></button>
           <button class="pillar-tab tab-button" id="tabButtonMigration" role="tab" aria-controls="tabMigration" aria-selected="false" tabindex="-1" type="button" data-tab="migration" title="Migration and replication">Migrations <span class="pillar-badge tab-badge" id="migrationTabBadge">Ready</span></button>
-          <button class="pillar-tab sd-nav-hosts" id="tabButtonHosts" type="button" title="Every host, cluster, server and domain server found so far">Hosts</button>
+          <button class="pillar-tab tab-button active" id="tabButtonDiscovery" role="tab" aria-controls="tabDiscovery" aria-selected="true" tabindex="0" type="button" data-tab="discovery">Discovery <span class="pillar-badge tab-badge hidden" id="discoveryTabBadge"></span></button>
           <button class="pillar-tab tab-button" id="tabButtonReport" role="tab" aria-controls="tabReport" aria-selected="false" tabindex="-1" type="button" data-tab="report">Reports <span class="pillar-badge tab-badge" id="reportTabBadge">None</span></button>
         </nav>
+        <div class="sd-nav-more"><button class="pillar-tab sd-nav-hosts" id="tabButtonHosts" type="button" title="Every host, cluster, server and domain server found so far">Hosts</button></div>
       </div>
 
       <div class="gh-center">
@@ -17063,7 +17062,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   var tabButtons=document.querySelectorAll('.tab-button'); for(var i=0;i<tabButtons.length;i++){tabButtons[i].addEventListener('click',function(){switchTab(this.getAttribute('data-tab'));});}
   // The top tabs move too (rule 131); Alt+1 to 5 keep naming the same
   // sections wherever they are drawn, as Keyboard shortcuts lists them.
-  tmMovable(document.querySelector('.app-tabs'),{key:'top',item:'.tab-button',natural:topTabs,id:function(n){return n.getAttribute('data-tab');},label:function(n){return n.childNodes[0].textContent.trim();}});
+  tmMovable(document.querySelector('.app-tabs'),{key:'top',item:'.tab-button',natural:['migration','discovery','report'],id:function(n){return n.getAttribute('data-tab');},label:function(n){return n.childNodes[0].textContent.trim();}});
   ['migrationBundle','bundleWebContent'].forEach(function(id){byId(id).addEventListener('change',syncBundleCard);});
   ['bundlePassphrase','bundlePassphraseConfirm','bundleContentLimit'].forEach(function(id){byId(id).addEventListener('input',syncBundleCard);});
   var categoryInputs=document.querySelectorAll('input[data-inventory],input[data-export],#includeSensitive'); for(var ci=0;ci<categoryInputs.length;ci++){categoryInputs[ci].addEventListener('change',function(){

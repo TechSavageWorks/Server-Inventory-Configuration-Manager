@@ -2357,8 +2357,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(r=>document.querySelectorAll(r+' [data-conn-server]').length===4,row);
   assert.deepEqual(await order(),['esx02.example.com','esx03.example.com','vc01.example.com','esx04.example.com','add']);
   // Top pillar tabs move too; Alt+1 to 3 keep naming the same sections.
-  await dragTo(f,'#tabButtonMigration','#tabButtonDiscovery');
-  await f.page.waitForFunction(()=>document.querySelector('.app-tabs').firstElementChild.id==='tabButtonMigration');
+  await dragTo(f,'#tabButtonDiscovery','#tabButtonMigration');
+  await f.page.waitForFunction(()=>document.querySelector('.app-tabs').firstElementChild.id==='tabButtonDiscovery');
   await f.page.keyboard.press('Alt+2');await f.page.waitForFunction(()=>document.querySelector('#tabButtonMigration').getAttribute('aria-selected')==='true');
   await f.page.keyboard.press('Alt+1');await f.page.waitForFunction(()=>document.querySelector('#tabButtonDiscovery').getAttribute('aria-selected')==='true');
   // Plans move the same way; New plan sits outside the strip.
@@ -2369,10 +2369,10 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForTimeout(1600);
   const saved=f.uiPlace.saved.order;
   assert.deepEqual(saved['conn:vsphere'],['esx02.example.com','esx03.example.com','vc01.example.com'],'the order saved is the last one moved; a tab opened later goes last');
-  assert.deepEqual(saved.top.slice(0,2),['migration','discovery']);assert.deepEqual(saved.plans,['p2','p1']);
+  assert.deepEqual(saved.top.slice(0,2),['discovery','migration']);assert.deepEqual(saved.plans,['p2','p1']);
   // After a restart every strip comes back in the saved order.
   await f.page.reload();
-  await f.page.waitForFunction(()=>document.querySelector('.app-tabs').firstElementChild.id==='tabButtonMigration');
+  await f.page.waitForFunction(()=>document.querySelector('.app-tabs').firstElementChild.id==='tabButtonDiscovery');
   await f.page.waitForFunction(()=>{const l=[...document.querySelectorAll('#mpPlanList [data-mp-plan]')].map(b=>b.getAttribute('data-mp-plan'));return l.join()==='p2,p1';});
   await goTool(f,'environment');
   await f.page.waitForFunction(r=>[...document.querySelectorAll(r+' [data-conn-server]')].map(b=>b.getAttribute('data-conn-server')).join()==='esx02.example.com,esx03.example.com,vc01.example.com,esx04.example.com',row);
@@ -2381,7 +2381,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await menu.locator('[data-tm-action="Put back the original order"]').click();
   assert.deepEqual(await order(),['vc01.example.com','esx02.example.com','esx03.example.com','esx04.example.com','add']);
   await f.page.locator('#tabButtonMigration').click({button:'right'});await menu.waitFor();await menu.locator('[data-tm-action="Put back the original order"]').click();
-  assert.deepEqual(await f.page.locator('.app-tabs .tab-button').evaluateAll(l=>l.map(b=>b.getAttribute('data-tab'))),['discovery','migration','report']);
+  assert.deepEqual(await f.page.locator('.app-tabs .tab-button').evaluateAll(l=>l.map(b=>b.getAttribute('data-tab'))),['migration','discovery','report']);
  }finally{await f.close();}});
  await check('Light and dark mode: Help > Settings chooses Light, Dark or Follow Windows, and every tool stays legible in dark mode',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await f.page.setViewportSize({width:1350,height:760});
