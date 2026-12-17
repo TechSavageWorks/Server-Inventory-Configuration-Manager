@@ -81,6 +81,7 @@ type stockSwitch struct {
 	cfg        cr.CopyConfig
 	siteKeys   [2]ed25519.PrivateKey
 	control    *cr.CopyAuthority
+	register   *stockRegister
 	grant      cr.CopyGrant
 	current    *switchedStock
 	grants     [2]int
@@ -89,7 +90,12 @@ type stockSwitch struct {
 
 func startStockSwitch(t *testing.T, rows int) *stockSwitch {
 	t.Helper()
-	x := &stockSwitch{stockGuard: newStockGuard(t), rows: rows}
+	return prepareStockSwitch(t, rows, nil)
+}
+
+func prepareStockSwitch(t *testing.T, rows int, reg *stockRegister) *stockSwitch {
+	t.Helper()
+	x := &stockSwitch{stockGuard: newStockGuard(t), rows: rows, register: reg}
 	root := t.TempDir()
 	export, files := stockImages(t, root, sqlite(t, stockScript, root, fmt.Sprintf("init-%d", rows)), nil, 0)
 	first, err := cr.FreezeFiles("switched-stock", operation(1), cr.FileStop{Cursor: 1, Files: files})
@@ -123,7 +129,11 @@ func startStockSwitch(t *testing.T, rows int) *stockSwitch {
 		x.cfg.Keys[i], x.siteKeys[i], err = ed25519.GenerateKey(nil)
 		check(t, err)
 	}
-	x.control, x.grant, err = cr.CreateCopyAuthority(x.cfg, c)
+	if reg == nil {
+		x.control, x.grant, err = cr.CreateCopyAuthority(x.cfg, c)
+	} else {
+		x.control, x.grant, err = cr.CreateRegisteredCopies(x.cfg, c, reg.roles)
+	}
 	check(t, err)
 	return x
 }
@@ -140,7 +150,11 @@ func (x *stockSwitch) restart(t *testing.T, data *switchedStock) {
 	x.supervisor.Local = x.a
 	x.cfg.Guard, err = cr.OpenGuardSupervisor(x.supervisor)
 	check(t, err)
-	x.control, err = cr.OpenCopyAuthority(x.cfg)
+	if x.register == nil {
+		x.control, err = cr.OpenCopyAuthority(x.cfg)
+	} else {
+		x.control, err = cr.OpenRegisteredCopies(x.cfg, x.register.roles)
+	}
 	check(t, err)
 	x.reopens++
 }
@@ -151,8 +165,10 @@ func (x *stockSwitch) handoff(t *testing.T) {
 	proposal, err := g.Switched()
 	check(t, err)
 	release := ed25519.Sign(x.siteKeys[g.Site], g.ReleaseBytes())
-	_, err = x.control.Release(g, x.current.copies(t, x.rows), release)
-	check(t, err)
+	x.acknowledgement(t, func() error {
+		_, e := x.control.Release(g, x.current.copies(t, x.rows), release)
+		return e
+	})
 	// Drop both replies. Recover from independently derived proposals.
 	x.restart(t, x.current)
 	c := x.current.copies(t, x.rows)
@@ -162,7 +178,7 @@ func (x *stockSwitch) handoff(t *testing.T) {
 		}
 	}
 	accept := ed25519.Sign(x.siteKeys[proposal.Site], proposal.AcceptBytes())
-	check(t, x.control.Accept(proposal, c, accept))
+	x.acknowledgement(t, func() error { return x.control.Accept(proposal, c, accept) })
 	x.restart(t, x.current)
 	c = x.current.copies(t, x.rows)
 	if err = x.control.Check(g, c); !errors.Is(err, cr.ErrWriterPin) {
@@ -255,17 +271,42 @@ func (x *stockSwitch) advance(t *testing.T, action string, moves int) {
 		t.Fatal("confirmed partial pair", e)
 	}
 	check(t, x.control.Stage(ctx, g, c, next.signature))
+	expected, err := g.Updated(got)
+	check(t, err)
+	if x.register != nil {
+		// Interrupt again after both seeds but before publication.
+		x.restart(t, next)
+		c = next.copies(t, x.rows)
+		if err = x.control.Check(expected, c); !errors.Is(err, cr.ErrWriterPin) {
+			t.Fatal("released a staged child", err)
+		}
+		check(t, x.control.Stage(ctx, g, c, next.signature))
+	}
 	check(t, x.control.Publish(g, c))
 	x.restart(t, next)
 	c = next.copies(t, x.rows)
-	x.grant, err = x.control.Confirm(g, c)
-	check(t, err)
-	expected, err := g.Updated(got)
-	check(t, err)
-	if expected != x.grant {
-		t.Fatal("changed site or revision")
+	var confirmed cr.CopyGrant
+	x.acknowledgement(t, func() error {
+		var e error
+		confirmed, e = x.control.Confirm(g, c)
+		return e
+	})
+	if x.register == nil {
+		if expected != confirmed {
+			t.Fatal("changed site or revision")
+		}
+	} else {
+		if confirmed != (cr.CopyGrant{}) {
+			t.Fatal("released a grant despite lost reply")
+		}
+		x.restart(t, next)
+		c = next.copies(t, x.rows)
+		if _, e := x.control.Confirm(g, c); !errors.Is(e, cr.ErrWriterPin) {
+			t.Fatal("replayed confirmation", e)
+		}
 	}
 	check(t, x.control.Check(expected, c))
+	x.grant = expected
 	for _, pairs := range prior.sites {
 		for _, m := range pairs {
 			check(t, m.source.Close())
