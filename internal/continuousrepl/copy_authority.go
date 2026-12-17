@@ -2,6 +2,7 @@ package continuousrepl
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/binary"
@@ -294,6 +295,10 @@ func (a *copyOwner) checkLocal(vote witnessWord) error {
 // registered lineage also bind them to the exact independent role tip.
 // Never choose a majority or repair a disagreement on open.
 func (a *copyOwner) compare(before witnessWord, after *witnessWord) error {
+	return a.compareContext(context.Background(), before, after)
+}
+
+func (a *copyOwner) compareContext(ctx context.Context, before witnessWord, after *witnessWord) error {
 	if a.roles != nil {
 		if err := a.roles.check(before); err != nil {
 			return err
@@ -306,6 +311,13 @@ func (a *copyOwner) compare(before witnessWord, after *witnessWord) error {
 	}
 	if err := a.checkLocal(before); err != nil || after == nil {
 		return err
+	}
+	// A fresh Current call may have blocked. Check once more before the
+	// first irreversible change, then finish the whole transition.
+	if a.roles != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	for _, w := range a.witnesses {
 		if err := w.compare(before, after); err != nil {

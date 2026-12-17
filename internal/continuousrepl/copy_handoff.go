@@ -3,6 +3,7 @@ package continuousrepl
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"math"
 )
 
@@ -147,6 +148,11 @@ func (a *CopyAuthority) Capture(ctx context.Context, g CopyGrant, c StoppedCopie
 		return zero, err
 	}
 	defer a.mu.Unlock()
+	if a.roles != nil {
+		if err := ctx.Err(); err != nil {
+			return zero, err
+		}
+	}
 	if op == [16]byte{} || op == c[0].Set.anchor.Operation || observe == nil || g.Revision == math.MaxUint64 || c[0].Set.anchor.Cursor >= math.MaxUint64-1 {
 		return zero, ErrCheckpoint
 	}
@@ -177,18 +183,28 @@ func (a *CopyAuthority) Capture(ctx context.Context, g CopyGrant, c StoppedCopie
 		return zero, err
 	}
 	pending := g.word(copyWriting, op)
-	if err = a.compare(g.word(copyReady, [16]byte{}), &pending); err != nil {
+	if err = a.compareContext(ctx, g.word(copyReady, [16]byte{}), &pending); err != nil {
 		return zero, err
 	}
 	set, err := a.guard.Capture(ctx, both, op, func(ctx context.Context, record func(FileChange) error) (FileStop, []byte, error) {
 		if err := a.compare(pending, nil); err != nil {
 			return FileStop{}, nil, err
 		}
+		if a.roles != nil {
+			if err := ctx.Err(); err != nil {
+				return FileStop{}, nil, err
+			}
+		}
 		return observe(ctx, g.Site, base, record)
 	})
-	if err == nil && a.roles != nil {
-		if err = a.compare(pending, nil); err != nil {
-			return zero, err
+	if a.roles != nil {
+		// The registered reservation is consumed, even if cancellation
+		// arrived while its independent acknowledgement was in flight.
+		if err == nil {
+			err = a.compare(pending, nil)
+		}
+		if err != nil {
+			return zero, errors.Join(ErrReconcile, err)
 		}
 	}
 	return set, err
@@ -225,6 +241,11 @@ func (a *CopyAuthority) Stage(ctx context.Context, g CopyGrant, c StoppedCopies,
 		return err
 	}
 	defer a.mu.Unlock()
+	if a.roles != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	both, err := pendingCopies(g, c)
 	if err != nil {
 		return err
