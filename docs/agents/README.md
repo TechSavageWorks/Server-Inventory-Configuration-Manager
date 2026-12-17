@@ -478,3 +478,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [311](rules/311-320.md#rule-311) | Dynamic-disk and folder-mounted drives, the old CD letter and the last good backup are part of the moved server's first start |
 | [312](rules/311-320.md#rule-312) | The Plans list's tiles are the stage strip: Discover, Plan, Replicate, Cut over, Verify, with need-you counts |
 | [313](rules/311-320.md#rule-313) | Each Plans row shows its stage, and its details open with the stage path |
+| [314](rules/311-320.md#rule-314) | Screens follow the Stage Design standards; Plans is the first screen in that look |
