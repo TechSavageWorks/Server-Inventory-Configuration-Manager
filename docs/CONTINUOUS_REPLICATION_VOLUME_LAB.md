@@ -341,6 +341,7 @@ Each source passed 96 RAW and control cases, three paired RAW transfers and nine
 | 2025 initial | 26100.32230 | 9 | 486.697 | 13.505–31.316 | 2,730 | 639 | 41 | 3,377 |
 | 2022 | 20348.587 | 9 | 516.516 | 17.017–18.520 | 2,753 | 639 | 40 | 3,400 |
 | 2019 | 17763.3650 | 9 | 537.232 | 16.310–18.916 | 2,487 | 698 | 34 | 3,193 |
+| 2016 | 14393.693 | 9 | 381.334 | 14.821–17.216 | 2,552 | 714 | 27 | 3,274 |
 
 The totals include the compressed seeds, their proof and all changes. Each source made 20 extra attempts after intentionally discarding replies. For four ordinary streams the receiver withheld the first reply for two seconds and the sender resumed at 768 KiB/s. The four streams from the interrupted histories used a five-second hold and 192 KiB/s. The catch-up columns start when paced delivery resumes and exclude the initial hold. Each stream must finish within 90 seconds.
 
@@ -349,6 +350,7 @@ The totals include the compressed seeds, their proof and all changes. Each sourc
 | 2025 initial | 458 | 3,835 | 3,855 | 15,842,988 | 8.609–11.289 | 16.453–19.801 | 13.871 |
 | 2022 | 458 | 3,858 | 3,878 | 15,949,616 | 8.491–10.514 | 16.128–20.183 | 13.321 |
 | 2019 | 378 | 3,571 | 3,591 | 16,139,652 | 9.277–12.055 | 16.375–20.530 | 14.215 |
+| 2016 | 418 | 3,692 | 3,712 | 16,152,264 | 5.782–8.847 | 13.874–17.223 | 11.361 |
 
 The [process counters](#accounting-for-a-paired-transfer) cover four initial transfers and eight change streams per row. Socket bytes include retries and framing in each direction. Process I/O includes local staging, checks and journal activity. Journal sizes are the sum of the final logical file lengths. Physical storage traffic, driver capture and application recovery are outside these counters. All quantities in this table are bytes.
 
@@ -357,6 +359,9 @@ The [process counters](#accounting-for-a-paired-transfer) cover four initial tra
 | 2025 initial | 35,695,011 | 857,711 | 817,052,538 | 80,054,013 | 8,701,196,396 | 1,949,098,099 | 1,910,011,178 |
 | 2022 | 35,857,345 | 862,627 | 823,131,488 | 80,451,574 | 8,701,733,241 | 1,949,392,903 | 1,910,117,922 |
 | 2019 | 34,061,661 | 801,204 | 773,102,143 | 74,414,684 | 8,672,902,575 | 1,943,339,026 | 1,907,709,206 |
+| 2016 | 35,058,516 | 827,088 | 804,112,530 | 77,271,209 | 8,687,463,974 | 1,946,281,651 | 1,909,015,842 |
+
+The Server 2016 row covers capture and forward delivery. [Its recovery checks](CONTINUOUS_REPLICATION_HANDOFF.md#checkpoint-61-resumption) are in progress. The remaining tables cover the earlier sources.
 
 All times below are seconds. First and cold cover complete local mount tests with a 180-second limit, including the detached image checks. The earlier point at 8 was recovered with five inputs unavailable. Export includes both mount orders and the saved private copy. The longest gap measures successive confirmations for one history across five offline sessions, including guest switches. Return reopens and [downstream ESE trials](#recovering-a-windows-event-index) cover both roles after separate restarts. The [first failed inspection](#read-only-inspection-after-a-failed-exit) remains recorded separately.
 
