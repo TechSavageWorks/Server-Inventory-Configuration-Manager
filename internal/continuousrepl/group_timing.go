@@ -44,14 +44,14 @@ type GroupSchedule struct {
 }
 
 // GroupTiming reports the modeled finish at Rate. Any time outside Pacing,
-// Response and Storage is waiting for arrivals. Possible means some positive
-// rate meets Goal under these assumptions. MinimumRate is the smallest such
+// Response, Storage and Overhead is waiting for input. Possible means some
+// positive rate meets Goal under these assumptions. MinimumRate is the smallest such
 // whole rate, zero for no work or an impossible goal. No settings change.
 type GroupTiming struct {
-	Finish, Pacing, Response, Storage time.Duration
-	Groups                            int
-	Possible                          bool
-	MinimumRate                       int64
+	Finish, Pacing, Response, Storage, Overhead time.Duration
+	Groups                                      int
+	Possible                                    bool
+	MinimumRate                                 int64
 }
 
 // MaxTimedRecords bounds both the input and the scheduling search.
@@ -74,6 +74,50 @@ func (s GroupSchedule) FromSamples(ctx context.Context, records []TimedRecord, s
 		return GroupTiming{}, ErrCheckpoint
 	}
 	return s.estimate(ctx, records, GroupDelay{}, samples)
+}
+
+// FromDrain also accounts for observed timer overshoot, source journals
+// and other local work. Use a completed, uninterrupted DrainGroupsPaced
+// with a fixed backlog, no new arrivals and a sample for each group in
+// order. Response and Storage must exclude the pacing wait. Assume the
+// remaining overhead stays constant for this workload. Allow separately
+// for variation between runs. Never apply this estimate automatically.
+func (s GroupSchedule) FromDrain(ctx context.Context, records []TimedRecord, samples []GroupSample, sampleRate int64, stats DrainStats) (GroupTiming, error) {
+	if err := ctx.Err(); err != nil {
+		return GroupTiming{}, err
+	}
+	if sampleRate <= 0 {
+		return GroupTiming{}, ErrRate
+	}
+	if len(records) == 0 || len(samples) == 0 || stats.InitialBacklog != uint64(len(records)) ||
+		stats.ConfirmedRecords != stats.InitialBacklog || stats.FinalBacklog != 0 ||
+		stats.AttemptedBytes != stats.ConfirmedBytes || stats.Waiting <= 0 || stats.Waiting > stats.Elapsed {
+		return GroupTiming{}, ErrCheckpoint
+	}
+	path, err := s.points(records, GroupDelay{}, samples)
+	if err != nil {
+		return GroupTiming{}, err
+	}
+	last := path[len(path)-1]
+	if last.ready != 0 || stats.ConfirmedBytes != uint64(last.bytes) {
+		return GroupTiming{}, ErrCheckpoint
+	}
+	// Subtract from disjoint measured intervals, rejecting overlapping
+	// costs and a wait shorter than the sum of rounded group charges.
+	slip, local := stats.Waiting, stats.Elapsed-stats.Waiting
+	for i, p := range path[1:] {
+		wait := groupWait(p.bytes-path[i].bytes, sampleRate)
+		service := p.delay.Response + p.delay.Storage
+		if wait > slip || service > local {
+			return GroupTiming{}, ErrCheckpoint
+		}
+		slip -= wait
+		local -= service
+	}
+	// All work is available at zero. The position of this extra time
+	// cannot affect grouping or the completion time.
+	path[0].finish = slip + local
+	return s.timeGroups(ctx, path)
 }
 
 // A point is a permitted group end. The possible preceding ends form a
@@ -212,6 +256,10 @@ func (s GroupSchedule) estimate(ctx context.Context, records []TimedRecord, cost
 	if err != nil {
 		return GroupTiming{}, err
 	}
+	return s.timeGroups(ctx, path)
+}
+
+func (s GroupSchedule) timeGroups(ctx context.Context, path []groupPoint) (GroupTiming, error) {
 	if len(path) == 1 {
 		return GroupTiming{Possible: true}, nil
 	}
@@ -222,7 +270,7 @@ func (s GroupSchedule) estimate(ctx context.Context, records []TimedRecord, cost
 	if end < 0 {
 		return GroupTiming{}, ErrBudget
 	}
-	out := GroupTiming{Finish: end}
+	out := GroupTiming{Finish: end, Overhead: path[0].finish}
 	for i := len(path) - 1; i > 0; {
 		p := path[i]
 		out.Pacing += groupWait(p.bytes-path[p.previous].bytes, s.Rate)

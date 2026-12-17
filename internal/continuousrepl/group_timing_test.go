@@ -53,8 +53,8 @@ func TestGroupTimingFromSamples(t *testing.T) {
 		{2, 250, GroupDelay{300 * ms, 200 * ms}},
 	}
 	for _, want := range []GroupTiming{
-		{5 * time.Second, 4 * time.Second, 550 * ms, 450 * ms, 2, true, 200},
-		{5250 * ms, 4 * time.Second, 550 * ms, 700 * ms, 2, true, 229},
+		{5 * time.Second, 4 * time.Second, 550 * ms, 450 * ms, 0, 2, true, 200},
+		{5250 * ms, 4 * time.Second, 550 * ms, 700 * ms, 0, 2, true, 229},
 	} {
 		got, err := s.FromSamples(ctx, records, samples)
 		requireOK(t, err)
@@ -229,4 +229,54 @@ func TestGroupTimingOverflowAndIncompleteSamples(t *testing.T) {
 	w.RetryRecords = MaxDeliveryGroup + 1
 	_, err = w.Earliest(ctx, records, GroupDelay{})
 	requireError(t, err, ErrCheckpoint)
+}
+
+func TestGroupTimingFromDrain(t *testing.T) {
+	ctx := context.Background()
+	w := GroupSchedule{QueueBytes: 512, RetryRecords: 2, Rate: 200, Goal: 3 * time.Second}
+	records := []TimedRecord{{0, 100}, {0, 50}, {0, 200}, {0, 50}}
+	ms := time.Millisecond
+	samples := []GroupSample{{2, 150, GroupDelay{250 * ms, 250 * ms}}, {2, 250, GroupDelay{300 * ms, 200 * ms}}}
+	stats := DrainStats{InitialBacklog: 4, ConfirmedRecords: 4, AttemptedBytes: 400, ConfirmedBytes: 400,
+		Waiting: 4100 * ms, Elapsed: 5500 * ms}
+	got, err := w.FromDrain(ctx, records, samples, 100, stats)
+	requireOK(t, err)
+	// At 100 B/s the two groups took four seconds of ideal pacing.
+	// Allow once for the extra 100 ms in waits and 400 ms outside them.
+	if got.Overhead != 500*ms || got.Finish != 3500*ms || got.MinimumRate != 267 ||
+		got.Pacing != 2*time.Second || got.Storage != 450*ms || got.Response != 550*ms {
+		t.Fatal(got)
+	}
+	w.Rate = 100
+	same, err := w.FromDrain(ctx, records, samples, 100, stats)
+	requireOK(t, err)
+	if same.Finish != stats.Elapsed {
+		t.Fatal("sample did not reproduce itself", same)
+	}
+	w.Goal = 1500 * ms
+	no, err := w.FromDrain(ctx, records, samples, 100, stats)
+	requireOK(t, err)
+	if no.Possible || no.MinimumRate != 0 {
+		t.Fatal("pacing cannot eliminate local overhead")
+	}
+	for _, edit := range []func(*DrainStats){
+		func(d *DrainStats) { d.InitialBacklog-- }, func(d *DrainStats) { d.ConfirmedRecords-- },
+		func(d *DrainStats) { d.FinalBacklog++ }, func(d *DrainStats) { d.AttemptedBytes++ },
+		func(d *DrainStats) { d.AttemptedBytes--; d.ConfirmedBytes-- },
+		func(d *DrainStats) { d.Waiting = 4*time.Second - 1 },
+		func(d *DrainStats) { d.Elapsed = d.Waiting + time.Second - 1 },
+	} {
+		bad := stats
+		edit(&bad)
+		p, err := w.FromDrain(ctx, records, samples, 100, bad)
+		requireError(t, err, ErrCheckpoint)
+		if p != (GroupTiming{}) {
+			t.Fatal(p)
+		}
+	}
+	records[3].Ready = 1
+	_, err = w.FromDrain(ctx, records, samples, 100, stats)
+	requireError(t, err, ErrCheckpoint)
+	_, err = w.FromDrain(ctx, records, samples, 0, stats)
+	requireError(t, err, ErrRate)
 }
