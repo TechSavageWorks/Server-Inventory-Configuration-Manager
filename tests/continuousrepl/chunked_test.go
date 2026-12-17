@@ -225,7 +225,9 @@ func exerciseChunkedStock(t *testing.T, rows, batch int, handoffs *stockHandoffs
 	last, width := 0, 512
 	var previousSize int64
 	actions := []string{fmt.Sprintf("init-%d", rows), "write", "write", "truncate", "close"}
+	var changes *stockDelta
 	if handoffs != nil {
+		changes = handoffs.changes
 		actions = append(actions, "write", "write", "truncate", "close")
 	}
 	actions = append(actions, "write", "compact")
@@ -316,7 +318,7 @@ func exerciseChunkedStock(t *testing.T, rows, batch int, handoffs *stockHandoffs
 		pairs := stockPairs(t, ids)
 		_, q, d := freeze(t, pairs)
 		check(t, authority.g.Stage(ctx, current, q, d))
-		dir := t.TempDir()
+		dir := changes.directory(t, step)
 		replica := cr.ChunkReplica{Index: current, Signature: chunkSig, Sources: q, Targets: d}
 		minimum, err := authority.log.Point()
 		check(t, err)
@@ -337,14 +339,19 @@ func exerciseChunkedStock(t *testing.T, rows, batch int, handoffs *stockHandoffs
 			replica.Store = resumeChunks(t, dir, p)
 		}
 
-		var onDisconnect func(int)
-		if handoffs != nil {
-			onDisconnect = func(nextBlock int) {
-				handoffs.interrupt(t, step, nextBlock, minimum, authority, &replica, files, reopen)
+		var attempted int64
+		if changes != nil && step > 0 {
+			x := stockTransfer{guard: authority, receiver: &replica, floor: minimum, reopen: reopen, plan: plan, writer: files}
+			attempted = changes.copy(t, step, dir, x, previous, writerIndex)
+		} else {
+			var onDisconnect func(int)
+			if handoffs != nil {
+				onDisconnect = func(nextBlock int) {
+					handoffs.interrupt(t, step, nextBlock, minimum, authority, &replica, files, reopen)
+				}
 			}
+			replica.Store, attempted = transferChunks(t, dir, plan, files, onDisconnect)
 		}
-		store, attempted := transferChunks(t, dir, plan, files, onDisconnect)
-		replica.Store = store
 		if step > 1 && actions[step] == "write" && actions[step-1] == "write" {
 			rejectStaleWAL(t, filepath.Join(saved, fmt.Sprintf("%d.wal", step-1)), files, previous, replica, authority.g, rows, last, batch, width)
 		}
@@ -357,7 +364,17 @@ func exerciseChunkedStock(t *testing.T, rows, batch int, handoffs *stockHandoffs
 			t.Fatal("published a failed recovery", err)
 		}
 		reopen(minimum)
-		validate := checkChunkedStock(t, rows, last, width, false)
+		recoverStock := checkChunkedStock(t, rows, last, width, false)
+		byteChecks := 0
+		validate := func(received []cr.ChunkFile) error {
+			if changes != nil {
+				if err := sameStockFiles(files, received); err != nil {
+					return err
+				}
+				byteChecks++
+			}
+			return recoverStock(received)
+		}
 		check(t, replica.Publish(ctx, authority.g, files, validate))
 		// Simulate losing the publication reply. Only the independently
 		// retained pre-publication minimum is available after restart.
@@ -373,6 +390,20 @@ func exerciseChunkedStock(t *testing.T, rows, batch int, handoffs *stockHandoffs
 		if handoffs != nil && step%2 == 1 {
 			authority.roll(t, point, &replica, reopen, validate)
 			lastRoll = step
+		}
+		if changes != nil {
+			if byteChecks != 2+step%2 {
+				t.Fatal("missing whole-file checks", byteChecks)
+			}
+			t.Logf("verified stock step=%d bytes=%d checks=%d", step, plan.Bytes(), byteChecks)
+			changes.dir, changes.anchor = dir, replica.Index.Anchor()
+			changes.indexSig, changes.dataSig = signature, chunkSig
+			if step == len(actions)-1 {
+				at := cr.GuardCursor{Segment: authority.segment, Point: point}
+				check(t, authority.log.Close())
+				check(t, cr.VerifyGuardArchive(ctx, os.DirFS(authority.remote), authority.logPub, at))
+				t.Logf("verified incremental archive segment=%d entries=%d digest=%x", at.Segment, point.Index, point.Digest)
+			}
 		}
 		previous = writerIndex
 		previousSize = files[0].Size

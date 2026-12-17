@@ -16,7 +16,10 @@ func TestSQLiteGuardRollover(t *testing.T) {
 	exerciseChunkedStock(t, 16384, 48, &stockHandoffs{offline: 60 * time.Millisecond})
 }
 
-type stockHandoffs struct{ offline time.Duration }
+type stockHandoffs struct {
+	offline time.Duration
+	changes *stockDelta
+}
 
 // The loopback peer is closed after losing a committed block's reply.
 // The next block contains partial bytes. Restart the independent log,
