@@ -14,6 +14,7 @@ import (
 // A handoff without a write leaves the entire application guard unchanged.
 // Try an actual permit retained at each site before it lost its grant.
 func TestPlannedDoubleRollback(t *testing.T) {
+	t.Parallel()
 	for _, site := range []uint8{0, 1} {
 		t.Run(fmt.Sprint(site), func(t *testing.T) {
 			x := newCopyFixture(t)
@@ -62,6 +63,7 @@ func TestPlannedDoubleRollback(t *testing.T) {
 // Only the phase distinguishes them. Preserve the current votes or
 // the supervisor's current evidence independently, never both old.
 func TestPlannedRolePhase(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"both-votes", "floor-only", "vote-as-floor", "missing", "extra", "damaged"} {
 		t.Run(mode, func(t *testing.T) {
 			x := newCopyFixture(t)

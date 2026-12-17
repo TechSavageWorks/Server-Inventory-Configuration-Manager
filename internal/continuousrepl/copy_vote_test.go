@@ -15,6 +15,7 @@ import (
 // independent record. A lost final flush reply may leave a complete
 // transition. Never repair a disagreement or a torn record on open.
 func TestPlannedVoteFailures(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"release", "accept", "capture", "confirm"} {
 		for _, side := range []int{0, 1, 2} {
 			for _, fault := range []string{"write", "torn", "flush"} {

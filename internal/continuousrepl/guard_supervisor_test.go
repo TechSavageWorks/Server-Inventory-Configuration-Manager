@@ -133,6 +133,7 @@ func (x *supervisedFixture) audit(t *testing.T, at GuardCursor) {
 }
 
 func TestGuardSupervisorRollover(t *testing.T) {
+	t.Parallel()
 	for _, limit := range []uint64{5, 6, 7, 8, 11} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
 			x := supervised(t, limit)

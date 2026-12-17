@@ -201,6 +201,7 @@ func TestAdaptiveFeedback(t *testing.T) {
 // and every fourth empties capture before the next refill. Good service
 // must survive that boundary, without giving credit for an idle sample.
 func TestAdaptiveBatchRefill(t *testing.T) {
+	t.Parallel()
 	const frame = frameHeader + 5
 	_, id, q, d := groupPair(t, 8*frame, 1024*frame)
 	tip := id.Boundary()
@@ -254,6 +255,7 @@ func (c *adaptiveClock) bind(a *AdaptiveGroups) {
 }
 
 func TestAdaptiveGroupRotation(t *testing.T) {
+	t.Parallel()
 	// Nineteen high responses allow four reductions on the storage
 	// stream. A single later spike must not cause a fifth. Keeping the
 	// pressure up for six more turns must reach the floor. In both cases

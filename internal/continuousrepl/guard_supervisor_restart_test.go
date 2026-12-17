@@ -17,6 +17,7 @@ import (
 // Cursor writes in the second interval acknowledge the switch intent,
 // successor, observation, preparation and publication, in that order.
 func TestGuardSupervisorCursorFailures(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, fault := range []string{"write", "sync", "torn"} {
 		for step := 1; step <= 5; step++ {

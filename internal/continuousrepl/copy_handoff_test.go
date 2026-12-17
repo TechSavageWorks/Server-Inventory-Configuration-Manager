@@ -176,6 +176,7 @@ func (x *copyFixture) write(t *testing.T) {
 }
 
 func TestPlannedReturn(t *testing.T) {
+	t.Parallel()
 	x := newCopyFixture(t)
 	first := x.grant
 	x.flip(t)

@@ -97,6 +97,9 @@ func exitAfterRoleSync(t *testing.T) {
 	t.Fatalf("missed exit %d/%d: %v", in.Step, in.Side, err)
 }
 
+// Run child processes outside the parallel tests. On Unix a child can
+// briefly inherit unrelated file locks between fork and exec, blocking
+// another test's immediate reopen of its own store.
 func TestPlannedRoleProcessExit(t *testing.T) {
 	const key = "SIMM_TEST_ROLE_EXIT"
 	if os.Getenv(key) == "1" {
