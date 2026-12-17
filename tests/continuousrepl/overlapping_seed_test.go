@@ -380,15 +380,16 @@ func TestSQLiteOverlappingSeed(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "writer")
 	group := pauseLedgers(t, members, writer, 1, path)
+	pairs := make([]cr.InitialSync, len(set))
+	traces := make([]cr.FixtureTrace, len(set))
 	for i, s := range set {
 		s.witness = writer[i]
 		s.reopenAll(t)
 		s.checkHistory(t)
-		members[i] = s.member
+		pairs[i], traces[i] = s.syncPair(), s.trace
 	}
-	_, sources, targets := freeze(t, members)
 	latest := func() ([]byte, error) { return os.ReadFile(path) }
-	check(t, group.InspectCurrent(sources, targets, latest, func(images [][]byte) error {
+	check(t, group.InspectInitial(context.Background(), pairs, traces, latest, func(images [][]byte) error {
 		for i, s := range set {
 			if !bytes.Equal(images[i], s.latest) {
 				return cr.ErrReconcile

@@ -160,13 +160,11 @@ func (r *mixedRound) stop(t *testing.T) ([2][]byte, []byte) {
 	ctx := context.Background()
 	var next []FrozenFixture
 	var traces []FixtureTrace
-	var q []*BufferedSource
-	var d []*Target
+	var pairs []InitialSync
 	for _, s := range r.streams {
 		next = append(next, s.inspect(t, ctx))
 		traces = append(traces, s.trace)
-		q = append(q, s.Source)
-		d = append(d, s.Target)
+		pairs = append(pairs, s.InitialSync)
 	}
 	pair, err := NewFrozenGroup(next)
 	requireOK(t, err)
@@ -181,7 +179,7 @@ func (r *mixedRound) stop(t *testing.T) ([2][]byte, []byte) {
 		return witness.ReadPin(func() ([]byte, error) { return bytes.Clone(pin), nil })
 	}
 	var result [2][]byte
-	requireOK(t, pair.InspectCurrent(q, d, read, func(images [][]byte) error {
+	requireOK(t, pair.InspectInitial(ctx, pairs, traces, read, func(images [][]byte) error {
 		for i, s := range r.streams {
 			if !bytes.Equal(s.image, images[i]) {
 				return ErrReconcile

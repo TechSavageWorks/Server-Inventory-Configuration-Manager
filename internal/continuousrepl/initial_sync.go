@@ -184,6 +184,22 @@ func (s InitialSync) InspectStopped(ctx context.Context, want FrozenFixture, tra
 	if !s.valid() || validate == nil {
 		return ErrCheckpoint
 	}
+	if err := s.stoppedHistory(ctx, want, trace); err != nil {
+		return err
+	}
+	if err := s.Source.InspectFrozen(s.Target, want, validate); err != nil {
+		return err
+	}
+	return s.stoppedHistory(ctx, want, trace)
+}
+
+// Check the writer, stored history and durable source confirmations at
+// one observation. Callers bind the handles and check the application
+// images between two observations. The writer must remain stopped.
+func (s InitialSync) stoppedHistory(ctx context.Context, want FrozenFixture, trace FixtureTrace) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	id := want.Tip.Stream
 	if err := id.validate(); err != nil {
 		return err
@@ -197,28 +213,16 @@ func (s InitialSync) InspectStopped(ctx context.Context, want FrozenFixture, tra
 	if want.Tip.Cursor < trace.From.Cursor || want.Tip.Cursor-trace.From.Cursor != uint64(len(trace.Changes)) {
 		return ErrSequence
 	}
-	check := func() error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := s.releasedThrough(want.Tip); err != nil {
-			return err
-		}
-		if err := s.checkTrace(ctx, want, trace); err != nil {
-			return err
-		}
-		if err := s.checkSource(want); err != nil {
-			return err
-		}
-		return s.releasedThrough(want.Tip)
-	}
-	if err := check(); err != nil {
+	if err := s.releasedThrough(want.Tip); err != nil {
 		return err
 	}
-	if err := s.Source.InspectFrozen(s.Target, want, validate); err != nil {
+	if err := s.checkTrace(ctx, want, trace); err != nil {
 		return err
 	}
-	return check()
+	if err := s.checkSource(want); err != nil {
+		return err
+	}
+	return s.releasedThrough(want.Tip)
 }
 
 func (s InitialSync) checkSource(want FrozenFixture) error {
