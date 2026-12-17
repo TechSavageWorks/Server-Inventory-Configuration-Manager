@@ -34455,8 +34455,10 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     bar.classList.toggle('hidden',!(asFilter||asMethodFilter||asText||custFilterValue));
     renderAsCustomers(sum);
     renderAsSelectBy(rows);
-    var body=byId('asRows');body.textContent='';
+    var body=byId('asRows'),fa=document.activeElement,fk=fa&&fa.matches&&fa.matches('#asRows tr[data-dp-id]')?fa.getAttribute('data-dp-id'):'';body.textContent='';
     asDrawGrouped(body,shown,sum);
+    // A redraw keeps the keyboard on the row it was on (a poll must never drop the focus).
+    if(fk){var ft=Array.prototype.filter.call(body.querySelectorAll('tr[data-dp-id]'),function(t){return t.getAttribute('data-dp-id')===fk;})[0];if(ft){if(!ft.hasAttribute('tabindex')){ft.tabIndex=-1;}ft.focus({preventScroll:true});}}
     asPaneRender(shown);
     sdPaneHead(asSelected().length>1?null:shown.filter(function(x){return x.key===asPaneKey;})[0]||null);
     sdFixesRender(rows);sdServersRender(rows);
