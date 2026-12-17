@@ -34158,12 +34158,18 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   // its name, drives and services; this computer checks name resolution,
   // file sharing, the shares, remote desktop and the web site. Read only.
   var acCache={},acBusy={};
+  // A caller that asks while a read is already on its way gets that read's
+  // answer too. Dropping its callback left the open checklist on its first
+  // drawing and ended its re-check loop whenever the job row's own read was
+  // in flight (seen as a CI timeout on a busy runner).
   function acFetch(c,cb){
-    var k=rpcoKey(c);if(acBusy[k]){return;}acBusy[k]=true;
+    var k=rpcoKey(c);
+    if(acBusy[k]){if(cb){acBusy[k].push(cb);}return;}
+    acBusy[k]=cb?[cb]:[];
     request('POST','/api/repl/aftercut',{agent:c.agent,job:c.id},function(err,data){
-      delete acBusy[k];
+      var waiting=acBusy[k]||[];delete acBusy[k];
       acCache[k]={at:Date.now(),err:err||'',checks:err?null:vmArr(data&&data.checks)};
-      if(cb){cb(acCache[k]);}
+      waiting.forEach(function(f){f(acCache[k]);});
     });
   }
   function acDraw(results,c,ac){
