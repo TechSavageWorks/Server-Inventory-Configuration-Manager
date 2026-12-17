@@ -7372,50 +7372,50 @@ html body .footer.status-bar {
 
 /* ---- Migrations rail: a slim icon column, widened on demand ---- */
 @media (min-width: 1px) {
-  body.on-migration:not(.sd-rail-wide) #migrationNav.tool-nav {
+  body:not(.sd-rail-wide) .tool-nav.sd-rail.tool-nav {
     flex: 0 0 44px; width: 44px; padding: 6px 4px; gap: 2px; flex-direction: column; overflow-x: hidden; overflow-y: auto;
     background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
   }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-group { flex-direction: column; gap: 2px; padding: 0; border: 0; }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-group-title,
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-desc,
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-runs,
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-badge,
-  body.on-migration:not(.sd-rail-wide) #migrationNav .rail-more-lead > span:not(.rail-more-chev),
-  body.on-migration:not(.sd-rail-wide) #migrationNav .rail-more-count { display: none; }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-item {
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-group { flex-direction: column; gap: 2px; padding: 0; border: 0; }
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-group-title,
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-desc,
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-runs,
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-badge,
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .rail-more-lead > span:not(.rail-more-chev),
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .rail-more-count { display: none; }
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-item {
     width: 34px; height: 32px; min-height: 32px; padding: 0; justify-content: center; align-items: center; display: flex;
     border-radius: 6px; white-space: nowrap; overflow: hidden;
   }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-item .tool-name { display: none; }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-item > .tool-ico { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-item { background: transparent; border: 1px solid transparent; box-shadow: none; }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-item.active { background: var(--primary-soft); border-color: transparent; }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .tool-item.rail-primary:not(.active) { background: transparent; border-color: transparent; }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .rail-more { padding: 0; margin: 4px 0 0; border: 0; border-top: 1px solid var(--line); }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .rail-more > summary { width: 34px; height: 28px; padding: 0; display: flex; justify-content: center; align-items: center; }
-  body.on-migration:not(.sd-rail-wide) #migrationNav .rail-more-list { padding: 2px 0 0; gap: 2px; }
-  body.on-migration .tool-layout { gap: 8px; flex-direction: row; }
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-item .tool-name { display: none; }
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-item > .tool-ico { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; }
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-item { background: transparent; border: 1px solid transparent; box-shadow: none; }
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-item.active { background: var(--primary-soft); border-color: transparent; }
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-item.rail-primary:not(.active) { background: transparent; border-color: transparent; }
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .rail-more { padding: 0; margin: 4px 0 0; border: 0; border-top: 1px solid var(--line); }
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .rail-more > summary { width: 34px; height: 28px; padding: 0; display: flex; justify-content: center; align-items: center; }
+  body:not(.sd-rail-wide) .tool-nav.sd-rail .rail-more-list { padding: 2px 0 0; gap: 2px; }
+  .tool-layout.sd-rail-layout { gap: 8px; flex-direction: row; }
 }
 @media (max-width: 1100px) {
-  body.on-migration.sd-rail-wide .tool-layout { flex-direction: column; }
+  body.sd-rail-wide .tool-layout.sd-rail-layout { flex-direction: column; }
 }
 html body .footer.status-bar .status-brand { display: none; }
-@media (max-width: 1280px) {
+@media (max-width: 1599px) {
   #tabServers #asToolbar #asColumns { gap: 0; padding: 0 7px; }
   #tabServers #asToolbar #asColumns .sd-btn-t { display: none; }
   #tabServers #asToolbar #asColumns svg { margin: 0; }
-  #tabServers #asToolbar .bw-host { flex-basis: 170px; }
+  #tabServers #asToolbar .bw-host .bw-total, #tabServers #asToolbar .bw-host .bw-link { display: none; }
   #tabServers #asToolbar input[type="search"] { flex-basis: 150px; width: 150px; }
   #tabServers #asToolbar .as-inline select { max-width: 112px; }
 }
 .sd-rail-toggle { display: none; }
-body.on-migration #migrationNav .sd-rail-toggle {
+body .tool-nav.sd-rail .sd-rail-toggle {
   display: flex; align-items: center; justify-content: center; flex: 0 0 auto; align-self: flex-start;
   width: 34px; height: 24px; margin: 0 0 4px; padding: 0; border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface-2); color: var(--ink-2); font: 600 12px/1 var(--sd-ui); cursor: pointer;
 }
-body.on-migration.sd-rail-wide #migrationNav .sd-rail-toggle { align-self: flex-end; }
+body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 
 /* ---- Plans: one look from strip to Tasks ---- */
 #tabServers { font-family: var(--sd-ui); color: var(--ink); }
@@ -7466,14 +7466,19 @@ body.on-migration.sd-rail-wide #migrationNav .sd-rail-toggle { align-self: flex-
 #tabServers #asToolbar .secondary-button { padding: 0 9px; background: var(--surface); border: 1px solid var(--line-strong); color: var(--ink); }
 #tabServers #asToolbar .secondary-button:hover { background: var(--surface-2); }
 #tabServers #asToolbar input[type="search"] {
-  flex: 0 1 210px; width: 210px; padding: 0 8px 0 26px; background: var(--surface) no-repeat 8px 50%; border: 1px solid var(--line-strong); color: var(--ink);
+  flex: 0 1 200px; width: 200px; min-width: 110px; padding: 0 8px 0 26px; background: var(--surface) no-repeat 8px 50%; border: 1px solid var(--line-strong); color: var(--ink);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 16 16' fill='none' stroke='%23475467' stroke-width='1.75' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='M10.5 10.5L14 14'/%3E%3C/svg%3E");
 }
 #tabServers #asToolbar .as-inline { display: inline-flex; align-items: center; gap: 0; flex: 0 0 auto; min-width: 0; }
 #tabServers #asToolbar .as-inline-t, #tabServers #asToolbar .sd-btn-s { display: none; }
+#tabServers #asToolbar .primary-button > span { color: var(--on-primary); }
 #tabServers #asToolbar .as-inline select { padding: 0 22px 0 9px; max-width: 150px; background-color: var(--surface); border: 1px solid var(--line-strong); color: var(--ink); }
 #tabServers #asToolbar #asColumns { margin-left: auto; }
-#tabServers #asToolbar .bw-host { flex: 0 1 260px; min-width: 0; overflow: hidden; }
+#tabServers #asToolbar .bw-host { flex: 0 0 auto; min-width: 0; }
+#tabServers #asToolbar .bw-host .bw-panel > summary { height: 28px; box-sizing: border-box; }
+#tabServers #asToolbar .bw-host .bw-link, #tabServers #asToolbar .bw-host .bw-summary-spark { display: none; }
+#tabServers #asToolbar .as-inline select { max-width: 120px; }
+#tabServers #asToolbar #asSelectBy { max-width: 110px; }
 
 /* Table: calm, one line per server */
 #tabServers .as-table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
@@ -7544,8 +7549,9 @@ body.on-migration.sd-rail-wide #migrationNav .sd-rail-toggle { align-self: flex-
   html body #globalHeader.global-header { height: 38px; min-height: 38px; }
   #globalHeader .gh-brand { display: none; }
   #tabServers #asSummary.as-summary.kpi-strip.stage-strip { gap: 6px; }
-  #tabServers #asToolbar input[type="search"] { flex: 0 0 150px; width: 150px; }
-  #tabServers #asToolbar .as-inline select { max-width: 104px; }
+  #tabServers #asToolbar input[type="search"] { flex: 0 0 130px; width: 130px; }
+  #tabServers #asToolbar .as-inline select { max-width: 92px; }
+  #tabServers #asToolbar #asSelectBy { max-width: 72px; }
   #tabServers #asToolbar #asReport { padding: 0 7px; }
   #tabServers #asToolbar #asReport .sd-btn-t { display: none; }
   #tabServers #asToolbar #asReport .sd-btn-s { display: inline; }
@@ -7564,10 +7570,12 @@ body.on-migration.sd-rail-wide #migrationNav .sd-rail-toggle { align-self: flex-
   #globalHeader #tbRefresh, #globalHeader #tbConsoles { display: none; }
   #globalHeader .gh-center { flex: 0 0 34px; }
   #globalHeader .cmd-trigger { width: 34px; padding: 0; justify-content: center; }
-  #tabServers #asToolbar input[type="search"] { flex: 0 1 120px; width: 120px; }
-  #tabServers #asToolbar .as-inline select { max-width: 92px; }
-  #tabServers #asToolbar .bw-host { flex: 0 1 34px; }
-  #tabServers #asToolbar #asSelectBy { max-width: 78px; }
+  #tabServers #asToolbar input[type="search"] { flex: 0 0 110px; width: 110px; }
+  #tabServers #asToolbar .as-inline select { max-width: 80px; }
+  #tabServers #asToolbar #asNewMigration .sd-btn-t { display: none; }
+  #tabServers #asToolbar #asNewMigration .sd-btn-s { display: inline; }
+  #tabServers #asToolbar .bw-host .bw-title { display: none; }
+  #tabServers #asToolbar #asSelectBy { max-width: 62px; }
   #tabServers #asToolbar #asNewMigration { padding: 0 8px; }
 }
 @media (max-width: 800px) {
@@ -9256,7 +9264,7 @@ body.on-migration.sd-rail-wide #migrationNav .sd-rail-toggle { align-self: flex-
             <div class="as-summary kpi-strip" id="asSummary" aria-label="Server summary"></div>
             <div class="as-customers hidden" id="asCustomers" aria-label="Customers and sites"></div>
             <div class="as-toolbar" id="asToolbar">
-              <button class="primary-button" id="asNewMigration" type="button">+ New migration</button>
+              <button class="primary-button" id="asNewMigration" type="button" aria-label="New migration"><span class="sd-btn-t">+ New migration</span><span class="sd-btn-s">+ New</span></button>
               <input id="asSearch" type="search" placeholder="Filter by name, address or state" aria-label="Filter servers" spellcheck="false" autocomplete="off">
               <label class="as-inline"><span class="as-inline-t">State</span><select id="asStateFilter" aria-label="Filter by state">
                 <option value="">All states</option>
@@ -11181,7 +11189,7 @@ body.on-migration.sd-rail-wide #migrationNav .sd-rail-toggle { align-self: flex-
     // A box already dark in the light look (log views) keeps its colours.
     if(bgDark){return '';}
     var lightOnMid=bgMid&&!!light&&themeHSL(light[0],light[1],light[2])[2]>0.88;
-    for(var j=0;j<st.length;j++){var pr=st[j],v=st.getPropertyValue(pr);if(!v||!/#|rgb|white|black/.test(v)){continue;}
+    for(var j=0;j<st.length;j++){var pr=st[j],v=st.getPropertyValue(pr);if(!v||!/#|rgb|white|black/.test(v)||SD_TOKEN.test(pr)){continue;}
       // A vibrant fill with white text (a "now" or "failed" step, a badge)
       // keeps both as they are, restated under the dark selector so the
       // darkened base rule for the same element cannot paint over it.
@@ -11787,8 +11795,10 @@ body.on-migration.sd-rail-wide #migrationNav .sd-rail-toggle { align-self: flex-
   // and the Migrations rail is a slim icon column unless widened.
   function sdNavSync(){var h=byId('tabButtonHosts'),d=byId('tabButtonDiscovery');if(!h){return;}
     var on=activeTop==='discovery'&&activeTool.discovery==='hosts';h.classList.toggle('active',on);if(on){h.setAttribute('aria-current','page');}else{h.removeAttribute('aria-current');}if(d){d.classList.toggle('sd-yield',on);}}
-  function sdRailSet(wide){document.body.classList.toggle('sd-rail-wide',!!wide);var b=byId('sdRailToggle');if(b){b.setAttribute('aria-pressed',wide?'true':'false');b.innerHTML=wide?'&laquo;':'&raquo;';b.title=b.getAttribute('aria-label')&&wide?'Hide tool names':'Show tool names';b.setAttribute('aria-label',b.title);}try{localStorage.setItem('simm.railWide',wide?'1':'');}catch(e){}}
-  (function(){var w='';try{w=localStorage.getItem('simm.railWide')||'';}catch(e){}sdRailSet(!!w);var b=byId('sdRailToggle');if(b){b.addEventListener('click',function(){sdRailSet(!document.body.classList.contains('sd-rail-wide'));});}
+  function sdRailSet(wide){document.body.classList.toggle('sd-rail-wide',!!wide);Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-toggle'),function(b){b.setAttribute('aria-pressed',wide?'true':'false');b.innerHTML=wide?'&laquo;':'&raquo;';b.title=wide?'Hide tool names':'Show tool names';b.setAttribute('aria-label',b.title);});try{localStorage.setItem('simm.railWide',wide?'1':'');}catch(e){}}
+  (function(){['discoveryNav','migrationNav'].forEach(function(id){var n=byId(id);if(!n){return;}n.classList.add('sd-rail');if(n.parentNode){n.parentNode.classList.add('sd-rail-layout');}
+      if(!n.querySelector('.sd-rail-toggle')){var t=document.createElement('button');t.type='button';t.className='sd-rail-toggle';n.insertBefore(t,n.firstChild);}});
+    var w='';try{w=localStorage.getItem('simm.railWide')||'';}catch(e){}sdRailSet(!!w);Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-toggle'),function(b){b.addEventListener('click',function(){sdRailSet(!document.body.classList.contains('sd-rail-wide'));});});
     var h=byId('tabButtonHosts');if(h){h.addEventListener('click',function(){showTool('hosts');sdNavSync();});}})();
   function showToolPane(id){
     var t=tools[id];if(!t){return;}
