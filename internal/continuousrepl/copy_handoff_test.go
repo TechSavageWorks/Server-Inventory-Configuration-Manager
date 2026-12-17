@@ -11,16 +11,22 @@ import (
 
 type copyFixture struct {
 	*supervisedFixture
-	config  CopyConfig
-	keys    [2]ed25519.PrivateKey
-	control *CopyAuthority
-	grant   CopyGrant
-	sites   StoppedCopies
+	config   CopyConfig
+	keys     [2]ed25519.PrivateKey
+	register *RoleRegister
+	control  *CopyAuthority
+	grant    CopyGrant
+	sites    StoppedCopies
 }
 
 func newCopyFixture(t *testing.T) *copyFixture {
 	t.Helper()
-	x := &copyFixture{supervisedFixture: supervised(t, 5)}
+	return copyPair(t, nil)
+}
+
+func copyPair(t *testing.T, reg *RoleRegister) *copyFixture {
+	t.Helper()
+	x := &copyFixture{supervisedFixture: supervised(t, 5), register: reg}
 	x.config = CopyConfig{Guard: x.owner, Original: x.first}
 	var err error
 	for i := range x.keys {
@@ -39,7 +45,11 @@ func newCopyFixture(t *testing.T) *copyFixture {
 		requireOK(t, p.d[i].SetPaused(id, 1, true))
 	}
 	x.sites[1] = StoppedFiles{x.first, p.q, p.d, x.current.Validate}
-	x.control, x.grant, err = CreateCopyAuthority(x.config, x.sites)
+	if reg == nil {
+		x.control, x.grant, err = CreateCopyAuthority(x.config, x.sites)
+	} else {
+		x.control, x.grant, err = CreateRegisteredCopies(x.config, x.sites, *reg)
+	}
 	requireOK(t, err)
 	keep(t, x.control)
 	requireOK(t, x.control.Check(x.grant, x.sites))
@@ -52,7 +62,11 @@ func (x *copyFixture) reopen(t *testing.T) {
 	x.reopenOwner(t)
 	x.config.Guard = x.owner
 	var err error
-	x.control, err = OpenCopyAuthority(x.config)
+	if x.register == nil {
+		x.control, err = OpenCopyAuthority(x.config)
+	} else {
+		x.control, err = OpenRegisteredCopies(x.config, *x.register)
+	}
 	requireOK(t, err)
 	keep(t, x.control)
 }

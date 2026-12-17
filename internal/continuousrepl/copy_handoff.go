@@ -180,12 +180,18 @@ func (a *CopyAuthority) Capture(ctx context.Context, g CopyGrant, c StoppedCopie
 	if err = a.compare(g.word(copyReady, [16]byte{}), &pending); err != nil {
 		return zero, err
 	}
-	return a.guard.Capture(ctx, both, op, func(ctx context.Context, record func(FileChange) error) (FileStop, []byte, error) {
+	set, err := a.guard.Capture(ctx, both, op, func(ctx context.Context, record func(FileChange) error) (FileStop, []byte, error) {
 		if err := a.compare(pending, nil); err != nil {
 			return FileStop{}, nil, err
 		}
 		return observe(ctx, g.Site, base, record)
 	})
+	if err == nil && a.roles != nil {
+		if err = a.compare(pending, nil); err != nil {
+			return zero, err
+		}
+	}
+	return set, err
 }
 
 // Updated derives the only possible grant for the independently signed
@@ -245,7 +251,10 @@ func (a *CopyAuthority) Publish(g CopyGrant, c StoppedCopies) error {
 	if err != nil {
 		return err
 	}
-	return a.guard.Publish(both)
+	if err := a.guard.Publish(both); err != nil || a.roles == nil {
+		return err
+	}
+	return a.compare(g.word(copyWriting, c[0].Set.anchor.Operation), nil)
 }
 
 // Confirm completes only a freshly verified, already published child.

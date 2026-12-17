@@ -73,7 +73,8 @@ type CopyConfig struct {
 // separately. Keep both applications stopped outside Capture. There is
 // no quorum or takeover path. Disagreement blocks both sites permanently.
 // Reverting both votes AND the independent role record together can
-// still revive an older role at an unchanged application head.
+// still revive an older role at an unchanged application head in the
+// original model. Use CreateRegisteredCopies for independent retention.
 type CopyAuthority struct{ *copyOwner }
 type copyOwner struct {
 	mu        sync.Mutex
@@ -82,6 +83,7 @@ type copyOwner struct {
 	keys      [2]ed25519.PublicKey
 	witnesses [2]*WriterWitness
 	floor     *WriterWitness
+	roles     *registeredRoles
 }
 
 const (
@@ -94,7 +96,7 @@ func (g CopyGrant) word(phase byte, op [16]byte) witnessWord {
 	return witnessCommitment(g.message(phase, op), [16]byte{})
 }
 
-func configCopies(cfg CopyConfig) (*copyOwner, error) {
+func configCopies(cfg CopyConfig, reg *RoleRegister) (*copyOwner, error) {
 	s := cfg.Guard
 	if s == nil || s.guardOwner == nil || cfg.Original.pin == [32]byte{} || cfg.Original.anchor.Parent != [32]byte{} ||
 		cfg.Dirs[0] == "" || cfg.Dirs[1] == "" || cfg.Dirs[0] == cfg.Dirs[1] || bytes.Equal(cfg.Keys[0], cfg.Keys[1]) {
@@ -131,13 +133,22 @@ func configCopies(cfg CopyConfig) (*copyOwner, error) {
 		h.Write(a.keys[i])
 	}
 	h.Sum(a.lineage[:0])
+	if reg != nil {
+		if err := reg.bind(a, cfg.Dirs); err != nil {
+			return nil, err
+		}
+	}
 	return a, nil
 }
 
 // CreateCopyAuthority enrolls once after both original copies are
 // published and verified. Never bootstrap from open or enrollment failure.
 func CreateCopyAuthority(cfg CopyConfig, copies StoppedCopies) (*CopyAuthority, CopyGrant, error) {
-	a, err := configCopies(cfg)
+	return createCopies(cfg, copies, nil)
+}
+
+func createCopies(cfg CopyConfig, copies StoppedCopies, reg *RoleRegister) (*CopyAuthority, CopyGrant, error) {
+	a, err := configCopies(cfg, reg)
 	if err != nil {
 		return nil, CopyGrant{}, err
 	}
@@ -149,8 +160,16 @@ func CreateCopyAuthority(cfg CopyConfig, copies StoppedCopies) (*CopyAuthority, 
 	if err = a.guard.Inspect(both); err != nil {
 		return nil, CopyGrant{}, err
 	}
+	if reg != nil {
+		// Refuse re-enrollment or an unavailable tip before touching
+		// even the first vote. Advance still has to win atomically.
+		at, e := reg.Current()
+		if e != nil || at != (GuardPoint{}) {
+			return nil, CopyGrant{}, errors.Join(ErrWriterPin, e)
+		}
+	}
 	word := initial.word(copyReady, [16]byte{})
-	if err = a.open(cfg.Dirs, &word); err != nil {
+	if err = a.open(cfg.Dirs, &word, reg); err != nil {
 		return nil, CopyGrant{}, err
 	}
 	return &CopyAuthority{a}, initial, nil
@@ -160,17 +179,21 @@ func CreateCopyAuthority(cfg CopyConfig, copies StoppedCopies) (*CopyAuthority, 
 // record. Never infer or recreate a missing record from the votes.
 // Check a retained grant against the exact stopped copies next.
 func OpenCopyAuthority(cfg CopyConfig) (*CopyAuthority, error) {
-	a, err := configCopies(cfg)
+	return openCopies(cfg, nil)
+}
+
+func openCopies(cfg CopyConfig, reg *RoleRegister) (*CopyAuthority, error) {
+	a, err := configCopies(cfg, reg)
 	if err != nil {
 		return nil, err
 	}
-	if err = a.open(cfg.Dirs, nil); err != nil {
+	if err = a.open(cfg.Dirs, nil, reg); err != nil {
 		return nil, err
 	}
 	return &CopyAuthority{a}, nil
 }
 
-func (a *copyOwner) open(dirs [2]string, initial *witnessWord) error {
+func (a *copyOwner) open(dirs [2]string, initial *witnessWord, reg *RoleRegister) error {
 	for i, dir := range dirs {
 		w, err := accessWitness(dir, initial)
 		if err != nil {
@@ -188,6 +211,15 @@ func (a *copyOwner) open(dirs [2]string, initial *witnessWord) error {
 		return errors.Join(err, a.close())
 	}
 	a.floor = floor
+	if reg != nil {
+		if err := a.checkLocal(a.witnesses[0].current); err != nil {
+			return errors.Join(err, a.close())
+		}
+		a.roles, err = reg.attach(initial)
+		if err != nil {
+			return errors.Join(err, a.close())
+		}
+	}
 	if err := a.compare(a.witnesses[0].current, nil); err != nil {
 		return errors.Join(err, a.close())
 	}
@@ -196,8 +228,11 @@ func (a *copyOwner) open(dirs [2]string, initial *witnessWord) error {
 
 func (a *copyOwner) close() error {
 	var err error
+	if a.roles != nil {
+		err = a.roles.log.Close()
+	}
 	if a.floor != nil {
-		err = a.floor.Close()
+		err = errors.Join(err, a.floor.Close())
 	}
 	for _, w := range a.witnesses {
 		if w != nil {
@@ -207,8 +242,8 @@ func (a *copyOwner) close() error {
 	return err
 }
 
-// Close releases the three role records. The caller owns the journals,
-// the supervisor and its local authority.
+// Close releases the role records and optional role log. The caller
+// owns the journals, independent tip, supervisor and local authority.
 func (a *CopyAuthority) Close() error {
 	if a == nil || a.copyOwner == nil {
 		return ErrCheckpoint
@@ -242,17 +277,30 @@ func checkRoleRecord(w *WriterWitness, want witnessWord) error {
 	return nil
 }
 
-// Commit the independent record last. No transition is usable before
-// all three synced records agree on readback. Never choose a majority
-// or attempt repair after an interrupted update.
-func (a *copyOwner) compare(before witnessWord, after *witnessWord) error {
+func (a *copyOwner) checkLocal(vote witnessWord) error {
 	for _, w := range a.witnesses {
-		if err := checkRoleRecord(w, before); err != nil {
+		if err := checkRoleRecord(w, vote); err != nil {
 			return err
 		}
 	}
-	prior := a.floorWord(before)
-	if err := checkRoleRecord(a.floor, prior); err != nil || after == nil {
+	return checkRoleRecord(a.floor, a.floorWord(vote))
+}
+
+// Check all three synced records before and after a transition. In the
+// registered lineage also bind them to the exact independent role tip.
+// Never choose a majority or repair a disagreement on open.
+func (a *copyOwner) compare(before witnessWord, after *witnessWord) error {
+	if a.roles != nil {
+		if err := a.roles.check(before); err != nil {
+			return err
+		}
+		if after != nil {
+			if err := a.roles.room(); err != nil {
+				return err
+			}
+		}
+	}
+	if err := a.checkLocal(before); err != nil || after == nil {
 		return err
 	}
 	for _, w := range a.witnesses {
@@ -261,10 +309,22 @@ func (a *copyOwner) compare(before witnessWord, after *witnessWord) error {
 		}
 	}
 	next := a.floorWord(*after)
-	if err := a.floor.compare(prior, &next); err != nil {
+	if err := a.floor.compare(a.floorWord(before), &next); err != nil {
 		return errors.Join(ErrReconcile, err)
 	}
-	return a.compare(*after, nil)
+	if a.roles != nil {
+		if err := a.checkLocal(*after); err != nil {
+			return errors.Join(ErrReconcile, err)
+		}
+		if err := a.roles.commit(*after); err != nil {
+			return err
+		}
+		if err := a.compare(*after, nil); err != nil {
+			return errors.Join(ErrReconcile, err)
+		}
+		return nil
+	}
+	return a.checkLocal(*after)
 }
 
 func (a *CopyAuthority) enter(g CopyGrant, phase byte, op [16]byte) error {
