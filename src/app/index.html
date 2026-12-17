@@ -7835,7 +7835,7 @@ html body details.migrate-log-block[open] > summary::before, html body details#r
 html body details.migrate-log-block[open] > .log-view, html body details#rlLogBox[open] > .log-view, html body details.rd-log[open] > .log-view { height: calc(100vh - 150px); min-height: 120px; max-height: none; overflow: auto; box-sizing: border-box; }
 
 /* No customer features (James 2026-12-17): every run serves one customer's own infrastructure. Saved labels still load. */
-html body #asCustomers, html body label.as-inline:has(> #asCustomer), html body #asLabel, html body #mpCustomer, html body #vmCustomerButton { display: none !important; }
+html body #asCustomers, html body label.as-inline:has(> #asCustomer), html body #asLabel, html body #mpCustomer, html body #vmCustomerButton, html body .as-cust-tag, html body .vm-conn-cust { display: none !important; }
 /* Plan settings and History: one home, a drawer over the Plans list (James 2026-12-17). */
 html body .sd-pd-head { display: none; }
 html body .tool-pane.sd-under { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
@@ -7844,8 +7844,6 @@ html body .tool-pane.sd-pane-drawer { position: fixed; top: var(--sd-pd-top, 40p
   background: var(--bg, #f6f7f9); border-left: 1px solid var(--line, #dde3ea); box-shadow: -8px 0 24px rgba(16,24,40,.14); padding: 0 12px 12px; box-sizing: border-box; overflow: auto; }
 html body .tool-pane.sd-pane-drawer > .sd-pd-head { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 44px; margin: 0 -12px 8px; padding: 0 12px; border-bottom: 1px solid var(--line, #dde3ea); background: var(--surface, #fff); }
 html body #tabPlans[data-pd-mode="settings"] #mpFilterBar, html body #tabPlans[data-pd-mode="settings"] .mp-table, html body #tabPlans[data-pd-mode="settings"] #mpBar, html body #tabPlans[data-pd-mode="settings"] #mpAllPlans { display: none !important; }
-html body #tabPlans:not(.sd-pane-drawer) .sd-plan-vms { display: none; }
-html body .sd-plan-vms { align-self: flex-start; margin: 6px 0; flex: 0 0 auto; }
 html body #asToolbar #asPlanSettings.sd-no-plans { display: none; }
 html body .sd-pd-title { margin: 0; font: 600 14px/1 var(--sd-ui, inherit); color: var(--ink, #101828); }
 html body .sd-pd-head .sd-runbook-btn { margin-left: auto; height: 28px; }
@@ -9250,7 +9248,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
               <div class="mp-summary" id="mpSummary" aria-label="Plan summary"></div>
               <div class="dock-row"><button class="secondary-button" id="mpSyncAll" type="button">Sync all now</button><button class="secondary-button" id="mpPause" type="button">Pause</button><button class="secondary-button" id="mpEdit" type="button">Change settings</button><button class="secondary-button" id="mpCustomer" type="button" title="Label this plan with the customer or site it belongs to">Customer or site&hellip;</button><button class="secondary-button" id="mpDelete" type="button">Delete plan</button><button class="secondary-button mp-gobar hidden" id="mpGoBar" type="button" aria-haspopup="dialog" aria-label="Ready to cut over? Open each wave's checks"><span id="mpGoTitle">Ready to cut over?</span><span class="mp-gopills" id="mpGoPills"></span></button><div class="bw-host as-bw-inline mp-bw-inline" id="mpBwBox" data-bw="mp"></div></div>
             </div>
-            <button class="link-button sd-plan-vms" id="mpShowVms" type="button" aria-expanded="false" aria-controls="mpRows">Show this plan&rsquo;s VMs</button>
             <div class="mp-filter-bar hidden" id="mpFilterBar"></div>
             <table class="vm-table mp-table dp-table"><thead><tr><th><input type="checkbox" id="mpAllRows" aria-label="Select every VM shown"></th><th>VM</th><th class="mp-plan-col">Plan</th><th>Wave</th><th>State</th><th>Last sync</th><th>Next</th><th>Cutover</th></tr></thead><tbody id="mpRows"></tbody></table>
             <div class="dock-bar" id="mpBar" aria-labelledby="mpSelCount">
@@ -12215,10 +12212,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(pane){pane.classList.remove('sd-pane-drawer','active');if(h&&h.parentNode){h.parentNode.insertBefore(pane,h);h.parentNode.removeChild(h);}}
     document.body.classList.remove('sd-pd-open');if(activeTool.migration==='plans'||activeTool.migration==='history'){activeTool.migration='servers';if(typeof placeSave==='function'){placeSave();}}var sv=byId('tabServers');if(sv&&sv.classList.contains('sd-under')){sv.classList.remove('sd-under');sv.classList.add('active');activeTab=(tools.servers&&tools.servers.legacy)||'servers';}
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed','false');});}
-  // Plan settings opens on the plan's own settings and actions; its VMs (the same rows the Jobs list shows) show only when asked,
-  // from a Jobs row's Open plan or "Show this plan's VMs", until their tools live in the Jobs details pane (James 2026-12-17).
-  function sdPlanMode(m){var pane=byId('tabPlans');if(!pane){return;}pane.setAttribute('data-pd-mode',m);var b=byId('mpShowVms');if(b){b.textContent=m==='vms'?'Hide this plan\u2019s VMs':'Show this plan\u2019s VMs';b.setAttribute('aria-expanded',m==='vms'?'true':'false');}}
-  function sdPlanVms(){sdPlanMode('vms');}
+  // Plan settings shows the plan's own settings and actions only; its VMs and their tools are the Jobs rows and details (James 2026-12-17).
+  function sdPlanMode(m){var pane=byId('tabPlans');if(pane){pane.setAttribute('data-pd-mode',m);}}
   function sdPaneDrawer(id){var t=tools[id];if(!t){return;}var pane=byId(t.pane);if(!pane){return;}
     if(sdPd.id===id){return;}sdPaneDrawerClose();if(id==='plans'){sdPlanMode('settings');}
     if(activeTop!=='migration'||activeTool.migration!=='servers'){showTool('servers');}
@@ -12231,10 +12226,11 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   (function(){var o=showTool;showTool=function(id){if(id==='plans'||id==='history'){sdPaneDrawer(id);return;}sdPaneDrawerClose();return o.apply(this,arguments);};
     var p=showToolPane;showToolPane=function(id){if(id==='plans'||id==='history'){activeTool.migration='servers';sdPaneDrawerClose();p.call(this,'servers');sdPaneDrawer(id);return;}sdPaneDrawerClose();return p.call(this,id);};
     var w=switchTab;switchTab=function(){sdPaneDrawerClose();return w.apply(this,arguments);};
+    // The cutover window opens from a plan VM's Jobs details too, while Plan settings is closed, so it lives on the page itself.
+    var mcf=byId('mpCutForm');if(mcf&&mcf.parentNode!==document.body){document.body.appendChild(mcf);}
     [['tabPlans','Plan settings'],['tabHistory','History']].forEach(function(x){var pane=byId(x[0]);if(!pane){return;}var bar=el('div','sd-pd-head');bar.appendChild(el('h2','sd-pd-title',x[1]));
       if(x[0]==='tabPlans'){var rb=el('button','secondary-button sd-runbook-btn','Runbook and network map\u2026');rb.type='button';rb.title='Waves, network map and the runbook (HTML and Word)';rb.addEventListener('click',function(){showTool('plan');});bar.appendChild(rb);}
       var c=el('button','secondary-button sd-pd-close','Close');c.type='button';c.title='Back to the Plans list (Esc)';c.addEventListener('click',function(){sdPaneDrawerClose();});bar.appendChild(c);pane.insertBefore(bar,pane.firstChild);});
-    (function(){var b=byId('mpShowVms');if(b){b.addEventListener('click',function(){var pn=byId('tabPlans');sdPlanMode(pn&&pn.getAttribute('data-pd-mode')==='vms'?'settings':'vms');});}})();
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-sd-drawer');if(sdPd.id===id){sdPaneDrawerClose();}else{sdPaneDrawer(id);}});});
     document.addEventListener('pointerdown',function(e){if(!sdPd.id){return;}var t=e.target,pane=byId(tools[sdPd.id].pane);if(!t||!t.closest||(pane&&pane.contains(t))||t.closest('dialog,[role=menu],.app-menu-pop,.ctx-menu,details.migrate-log-block,details#rlLogBox,details.rd-log,#alertsDrawer,.toast,.pg-banner,[data-sd-drawer]')){return;}sdPaneDrawerClose();},true);
     (function(){var b=byId('pgBanner');if(b&&window.MutationObserver){new MutationObserver(function(){if(sdPd.id){sdPdTop();}}).observe(b,{attributes:true,attributeFilter:['class']});}})();
@@ -20285,7 +20281,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     // (the console asks the cluster, rule 160), and its plan row.
     var moved=vmNewVMOf(vm);
     if(moved){var nb=consoleButton({platform:'hyperv',id:moved.v.hyperVId,name:moved.v.name,host:moved.host},'Open new VM console');nb.id='vmNewConsoleButton';nb.setAttribute('data-va','console-new');box.appendChild(nb);
-      var pr=vmActionButton('Show in Migration plans','Open '+moved.v.name+'\u2019s row in migration plan \u201c'+moved.plan.name+'\u201d',function(){mpOpenRow(moved.plan.id,moved.v.id);});pr.id='vmPlanRowButton';pr.setAttribute('data-va','open-plans');box.appendChild(pr);}
+      var pr=vmActionButton('Open in Plans','Shows '+moved.v.name+' in its plan \u201c'+moved.plan.name+'\u201d with every other job and server',function(){mpOpenRow(moved.plan.id,moved.v.id);});pr.id='vmPlanRowButton';pr.setAttribute('data-va','open-servers');box.appendChild(pr);}
     else if(!mpState&&!vmNewVMAsked&&/^MIGRATED(?: - DO NOT POWER ON - |-DO-NOT-POWER-ON-)/.test(vm.name||'')){vmNewVMAsked=true;request('GET','/api/plans',null,function(err,data){if(!err&&data&&!mpState){mpState=data;}if(vmSelectedVM===vm.id){renderVmDrawer(true,false);}});}
   }
   var vmNewVMAsked=false;
@@ -20298,7 +20294,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(!same&&!byName){return;}var set=pl.settings||{},cand={plan:pl,v:v,host:v.startedOn||set.node||set.remoteHost||''};if(!best||same){best=cand;}});});
     return best;
   }
-  function mpOpenRow(planId,vmId){showTool('plans');sdPlanVms();mpChoosePlan(planId,true);place.pick.mpvm=vmId;mpPaneVm=vmId;placeSave();if(mpState){renderMp();}else{mpLoad();}}
+  function mpOpenRow(planId,vmId){asOpenFor({key:'plan:'+planId+'|'+vmId,plan:planId});}
   // Tabs for each kind of object. Each tab shows data this inventory holds.
   function vmObjTabs(ref,data){
     var w=vmWords(),rel=vmRelations(),tabs=[];
@@ -34587,8 +34583,12 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var td=el('td'),sl=el('div','dp-cell'),rtk=rowTrack(r);td.appendChild(sl);
     if(rtk){sl.appendChild(rtk);}else{sl.appendChild(el('span','as-chip '+(asStateClass[r.state]||''),r.stateText));}
     if(!r.live&&r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')&&rcRowProgress(sl,r.name)){return td;}
+    // A plan VM's row says what the plan knows about it (rule 316): its test VM's running role checks, then the plan's own few words.
+    var mv=asMpVm(r);if(mv&&mv.v.test&&mv.v.state!=='done'&&rcRowProgress(sl,mv.v.test.name)){return td;}
+    if(mv&&!mv.v.live){var mw=rowWork(mv.v);if(mw){dpWork(sl,mw,mv.v.name+' '+mw.short.toLowerCase());return td;}}
     if(asHasProgress(r)&&r.state!=='failed'){asProgressInto(sl,r,true);return td;}
-    var h=asRowHint(r);if(!rtk&&h.text===r.stateText){h.text='';}// the chip already says it
+    var h=asRowHint(r);if(mv&&!mv.v.live){var mh=mpRowHint(mv.v);if(mh.text&&(mh.tone||!h.tone)){h=mh;if(mh.tone==='bad'||mh.tone==='warn'){var mf=dpFixButton(mpStateCell(mv.v));if(mf){if(h.text){var ms=el('span','dp-hint '+mh.tone,h.text);ms.title=h.title||h.text;sl.appendChild(ms);}sl.appendChild(mf);return td;}}}}
+    if(!rtk&&h.text===r.stateText){h.text='';}// the chip already says it
     if(!h.text){var rh=asReadyHint(r);if(rh){h=rh;}}
     if(!h.text&&rtk&&r.stateText){h={text:r.stateText,tone:''};}// Stage design: the Now column says the state in words (the step chips stay in the details)
     if(h.text){var hs=el('span','dp-hint'+(h.tone?' '+h.tone:''),h.text);hs.title=h.title||h.text;sl.appendChild(hs);}if(h.tone==='bad'||h.tone==='warn'){var fb=dpFixButton(asDetailMain(r));if(fb){sl.appendChild(fb);}}
@@ -34695,6 +34695,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // and one-button fixes, the checklist after a cutover, the actions and
   // the facts the row leaves out.
   var asPaneKey='';
+  // asMpVm: the Migration plans record of a plan row (its plan and VM), loading the plans when none are read yet.
+  function asMpVm(r){if(!r||r.kind!=='plan'){return null;}if(!mpState){if(typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return null;}var p=vmArr(mpState.plans).filter(function(x){return x.id===r.plan;})[0];var v=p&&vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0];if(!(p&&v)&&typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return p&&v?{p:p,v:v}:null;}
   function asPaneRender(shown){
     var d=dpPane('as',{id:'asPane',label:'Details of the selected server',bar:byId('asBar'),click:asListClick});
     dpRows(byId('asRows'),d,function(k,byHand){asPaneKey=k;if(byHand){place.pick.asrow=k;placeSave();}asPaneRender(asShown());});
@@ -34730,9 +34732,19 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     }else if(driveInsp&&driveInsp.open&&driveInsp.source==='as'&&typeof closeDriveInspector==='function'){
       closeDriveInspector();
     }
-    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr]);
+    var mpx=r.kind==='plan'?asMpVm(r):null;
+    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr,mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),((mpState||{}).cutovers||{})[mpx.v.name]||null,rcStatusOf(mpx.v.name),mpBusy]:null]);
     dpShow(d,r.name,dpChips(el('span','as-chip '+(asStateClass[r.state]||''),r.stateText),r),sig,function(f,lead){
       f.appendChild(asStagePath(r));
+      // A plan VM shows the plan's own per-VM details and tools here (one home, James 2026-12-17), with the Jobs actions for it below.
+      if(mpx){
+        lead.appendChild(vmLogButton(r.name));
+        var ps=el('button','secondary-button','Plan settings');ps.type='button';ps.title='Waves, schedule, bandwidth, cutover actions and boot order of the plan '+mpx.p.name;ps.setAttribute('data-dp-group','More');ps.setAttribute('data-dp-order','60');ps.setAttribute('aria-haspopup','dialog');ps.setAttribute('data-as-plan-settings',mpx.p.id);ps.addEventListener('click',function(){mpSelected=mpx.p.id;showTool('plans');});lead.appendChild(ps);
+        // Ticking only this row changes nothing here: its own tools already act on it, so the selection's copies would repeat them.
+        mpVmBody(f,lead,mpx.p,mpx.v,[],{jobs:true});
+        if(sel.length===1&&selKeys[0]!==r.key){f.appendChild(bulkSec(r.key));}else if(byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}
+        return;
+      }
       if(r.kind==='job'||r.kind==='plan'||r.kind==='move'){
         var practice=el('div','dp-actions');practiceButton(practice,function(){return practiceFromPlan(r.key);});f.appendChild(practice);
       }
@@ -36191,11 +36203,15 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   byId('asAllRows').addEventListener('change',function(){var on=this.checked;asShown().forEach(function(r){if(on){asChosen[r.key]=true;}else{delete asChosen[r.key];}});renderAs();});
   byId('asRows').addEventListener('change',function(e){var b=e.target.closest('[data-as-row]');if(!b){return;}var k=b.getAttribute('data-as-row');if(b.checked){asChosen[k]=true;if(asSelected().length===1){asPaneKey=k;}}else{delete asChosen[k];}var tr=b.closest('tr');if(tr){tr.className=b.checked?'chosen':'';}var shown=asShown(),all=byId('asAllRows');all.checked=!!shown.length&&shown.every(function(r){return asChosen[r.key];});all.indeterminate=!all.checked&&shown.some(function(r){return asChosen[r.key];});syncAs();});
   function asListClick(e){
+    // A plan VM's own tools in the Jobs details pane run as they did in its plan (rule 316).
+    var mvTr=e.target.closest&&e.target.closest('#asRows tr[data-dp-id]'),mvKey=e.target.closest&&e.target.closest('#asPane')?asPaneKey:(mvTr&&e.target.closest('button')?mvTr.getAttribute('data-dp-id'):'');
+    if(mvKey&&!e.target.closest('[data-as-open],[data-as-plan-settings]')){var mvr=asRows().filter(function(x){return x.key===mvKey;})[0],mv=asMpVm(mvr);
+      if(mv){mpSelected=mv.p.id;mpPaneVm=mv.v.id;mpClickStatus='asStatus';try{mpListClick(e);}finally{mpClickStatus='mpStatus';}return;}}
     var b=e.target.closest('[data-as-open]');if(!b){return;}
     var r=asRows().filter(function(x){return x.key===b.getAttribute('data-as-open');})[0];if(!r){return;}
     if(r.kind==='job'){showTool('replicate');rpOpenJob(r.agent+'|'+r.job);var d=byId('rpDetails');if(d.scrollIntoView){d.scrollIntoView({block:'nearest'});}}
     else if(r.kind==='agent'){showTool('replicate');if(r.state==='agent'){openRpEditor(r.agent);}}
-    else if(r.kind==='plan'){mpSelected=r.plan;showTool('plans');sdPlanVms();if(r.vm){mpPaneVm=r.vm;}}
+    else if(r.kind==='plan'){mpSelected=r.plan;showTool('plans');}
     else if(r.kind==='move'){showTool('movevms');vmObjTab['vm-move']='move';vmOpenDrawer({kind:'vm',id:r.vm},{focus:false});}
     else if(r.kind==='task'){var which=r.key.slice(5);if(which==='restore'){switchTab('restore');if(typeof openRestoreFrom==='function'){openRestoreFrom(false);}}else if(which==='servermove'){switchTab('restore');if(typeof openRestoreFrom==='function'){openRestoreFrom(true);}}else if(which==='diskcopy'){showTool('diskcopy');}else if(which==='sql'||which.indexOf('sql:')===0){showTool('sqlmove');}else if(which==='dc'||which.indexOf('dc:')===0){showTool('dcmove');}else if(which.indexOf('files|')===0){showTool('files');}else{showTool(which==='shares'?'shares':'convert');}}
     else{showTool('environment');vmOpenDrawer({kind:'vm',id:r.vm},{focus:false});}
@@ -39588,7 +39604,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     b.push(total?formatBytesShort(done)+' of '+formatBytesShort(total)+' checked':'Reading the new disks back to check every block');
     b.push(rate?formatBytesShort(rate)+'/s':'measuring speed');if(left){b.push(xferDuration(left)+' left');}return b;}
   function mpDuration(sec){sec=Math.round(Number(sec)||0);if(sec<60){return sec+' s';}if(sec<3600){return Math.round(sec/60)+' min';}var m=Math.round(sec%3600/60);return Math.floor(sec/3600)+' h'+(m?' '+m+' min':'');}
-  function mpLoad(){mpLastPoll=Date.now();var q=mpSwitchesLoaded?'':'?switches=1';request('GET','/api/plans'+q,null,function(err,data){if(err){return;}mpState=data||{};if(byId('ptDialog').open&&!pt.busy){ptRender();}if(!mpSwitchesLoaded&&mpState.switches){mpSwitchesLoaded=true;mpFillSwitches();}if(!mpSelected&&vmArr(mpState.plans).length){var rp=place.pick&&place.pick.plan;mpSelected=rp&&(rp===MP_ALL&&mpState.plans.length>1||vmArr(mpState.plans).some(function(x){return x.id===rp;}))?rp:mpState.plans[0].id;}if(mpIsAll()&&vmArr(mpState.plans).length<2){mpSelected=vmArr(mpState.plans).length?mpState.plans[0].id:'';}renderMp();});}
+  function mpLoad(){mpLastPoll=Date.now();var q=mpSwitchesLoaded?'':'?switches=1';request('GET','/api/plans'+q,null,function(err,data){if(err){return;}mpState=data||{};if(byId('ptDialog').open&&!pt.busy){ptRender();}if(!mpSwitchesLoaded&&mpState.switches){mpSwitchesLoaded=true;mpFillSwitches();}if(!mpSelected&&vmArr(mpState.plans).length){var rp=place.pick&&place.pick.plan;mpSelected=rp&&(rp===MP_ALL&&mpState.plans.length>1||vmArr(mpState.plans).some(function(x){return x.id===rp;}))?rp:mpState.plans[0].id;}if(mpIsAll()&&vmArr(mpState.plans).length<2){mpSelected=vmArr(mpState.plans).length?mpState.plans[0].id:'';}renderMp();if(asState&&typeof renderAs==='function'&&vmArr(asState.rows).some(function(x){return x.kind==='plan';})){renderAs();}});}
   function mpFillSwitches(){var sel=byId('mpTestSwitch'),keep=sel.value;while(sel.options.length>1){sel.remove(1);}vmArr(mpState.switches).forEach(function(s){sel.appendChild(new Option(s.name+' ('+s.type+')',s.name));});sel.value=keep;}
   function mpOpen(){mpLoad();if(!vmInventory&&!vmInvLoading){loadVmInventory(0);}}
   function mpPost(body,statusId,done){if(mpBusy){return;}mpBusy=true;syncMpButtons();request('POST','/api/plans',body,function(err,data){mpBusy=false;if(statusId){vmSetStatus(statusId,err||'',!!err);}if(done){done(err,data||{});}mpLoad();});}
@@ -40836,7 +40852,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       extra:function(row){row.appendChild(vmLogButton(vm.name));row.appendChild(rbOnlySlot(vm.name));}}));
   }
   // Consoles of a plan VM: the source while it runs, the new Hyper-V VM and a test VM.
-  function mpConsoleButtons(box,v){vaInto(box,{view:'plans',plan:mpPlanOfVM(v),planVm:v});}
+  function mpConsoleButtons(box,v){vaInto(box,{view:'servers',plan:mpPlanOfVM(v),planVm:v});}
   // One list of actions for a VM, drawn in every view that shows it (rule
   // 165, owner 2026-12-02: "any item that could have a valid option in one
   // view should have that option in any other if it's relevant"): its
@@ -40886,7 +40902,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(r.name){add('log','Log',function(){return vmLogButton(r.name);});}
     if(r.rb&&r.rb.state!=='done'&&r.rb.state!=='running'){add('rollback','Roll back…',function(){var s=rbOnlySlot(r.name);return s;});}
     var go=function(label,title,run){return function(){var b=el('button','secondary-button',label);b.type='button';b.title=title;b.addEventListener('click',function(e){e.stopPropagation();run();});return b;};};
-    if(r.plan&&r.pvm&&r.view!=='plans'){add('open-plans','Open in Migration plans',go('Open in Migration plans','Shows '+r.name+' in its plan '+r.plan.name,function(){vaOpenPlan(r.plan.id,r.pvm.id);}));}
+    // A plan VM's one home is its Jobs row (rule 316), so Open in Plans is the one way to it; Plan settings is in that row's details.
     if(r.plan&&r.pvm&&r.view!=='servers'){add('open-servers','Open in Plans',go('Open in Plans','Shows '+r.name+' with every other job and server',function(){vaOpenServers('plan:'+r.plan.id+'|'+r.pvm.id);}));}
     if(r.rb&&r.view!=='rollback'){add('open-rollback','Open in Roll back',go('Open in Roll back','Shows how '+r.name+' was cut over and how to roll it back',function(){vaOpenRollback(r.rb.id);}));}
     if(r.inv&&!rdVmWhyNot(r.inv)){add('read-server','Read this server',go('Read this server','Reads the inventory of '+r.inv.name+' through PowerShell remoting, as This server does, in Other servers',function(){rdReadVMs([r.inv.id]);}));}
@@ -40918,7 +40934,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     });
   }
   function vaOpenPlan(planId,vmId){
-    var go=function(){showTool('plans');sdPlanVms();mpPaneVm=vmId;place.pick.mpvm=vmId;mpChoosePlan(planId,true);};
+    var go=function(){asOpenFor({key:'plan:'+planId+'|'+vmId,plan:planId});};
     if(mpState){go();}else{request('GET','/api/plans',null,function(e,d){if(!e){mpState=d||{};}go();});}
   }
   function vaOpenServers(key){asPaneKey=key;place.pick.asrow=key;placeSave();asOpenFor({});}
@@ -40969,6 +40985,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var bar=byId('mpFilterBar');bar.textContent='';bar.classList.toggle('hidden',!mpFilter||mpFilter==='total');
     if(mpFilter&&mpFilter!=='total'){bar.appendChild(document.createTextNode('Showing '+(mpTiles.filter(function(t){return t[0]===mpFilter;})[0]||['','',''])[1].toLowerCase()+' VMs. '));var clr=el('button','link-button','Show all');clr.type='button';clr.setAttribute('data-mp-filter','total');bar.appendChild(clr);}
     var rows=byId('mpRows');rows.textContent='';var shownVms=[];
+    // A plan's VMs are Jobs rows, with their tools in the Jobs details pane (rule 316); Plan settings draws no second list.
+    if(byId('tabPlans').getAttribute('data-pd-mode')!=='vms'){return;}
     mpSortVms(p).forEach(function(v){
       if(!mpMatches(v,mpFilter)){return;}shownVms.push(v);var k=mpKey(v),vp=all?(mpPlanOfVM(v)||p):p;
       var tr=el('tr',mpRowsChosen[k]?'chosen':''),c=el('td'),cb=document.createElement('input');tr.setAttribute('data-dp-id',k);cb.type='checkbox';cb.setAttribute('data-mp-row',k);cb.checked=!!mpRowsChosen[k];cb.setAttribute('aria-label','Select '+v.name);c.appendChild(cb);tr.appendChild(c);
@@ -41051,7 +41069,13 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var fx=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0]||null;
     var sig=JSON.stringify([v,p.id,p.paused,p.settings,fx,rcStatusOf(v.name),typeof rbFor==='function'?rbFor(v.name):null,(mpState||{}).cutovers&&(mpState.cutovers[v.name]||null),tcSigFor(v.name),rckSigFor(v),chosenIds,mpBusy,mpIsAll()]);
     var chip=el('span','mp-chip '+(mpRolledBack(v)?'warning':({ready:'good',done:'good',failed:'danger',testing:'warning'}[v.state]||'')),mpRolledBack(v)?'Rolled back':(mpStateNames[v.state]||v.state));
-    dpShow(d,v.name,dpChips(chip,v),sig,function(f,lead){
+    dpShow(d,v.name,dpChips(chip,v),sig,function(f,lead){mpVmBody(f,lead,p,v,chosenIds,{});
+    });
+    if(typeof dpApply==='function'&&!dpSaved('mp').h){dpApply(d);}
+  }
+  // A plan VM's details: its state, facts, replica checks and own actions. The Migration plans pane and the Jobs details pane
+  // (a plan row, o.jobs) draw the same thing, so every per-VM tool is in the Jobs list (James 2026-12-17: one home).
+  function mpVmBody(f,lead,p,v,chosenIds,o){o=o||{};var st=o.jobs?'asStatus':'mpStatus';
       var practice=el('div','dp-actions');practiceButton(practice,function(){return practiceVm(p.id,v.id);});f.appendChild(practice);
       var split=el('div','dp-split'),main=el('div','dp-main'),cell=mpStateCell(v);while(cell.firstChild){main.appendChild(cell.firstChild);}split.appendChild(main);
       var last=el('div');last.appendChild(el('span','',mpTime(v.lastSync)||'Never'));if(v.lastMode){mpReadInfo(last,v);}
@@ -41062,7 +41086,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         if((v.seeded||v.method==='offline')&&v.state!=='done'&&v.state!=='cutting'&&v.state!=='testing'){
           var cutB=el('button','primary-button','Cut over\u2026');cutB.type='button';cutB.disabled=mpBusy;cutB.setAttribute('aria-haspopup','dialog');cutB.setAttribute('data-dp-order','10');
           cutB.addEventListener('click',function(){
-            var key=mpKey(v);mpRowsChosen={};mpRowsChosen[key]=true;
+            if(o.jobs){mpSelected=p.id;}var key=mpKey(v);mpRowsChosen={};mpRowsChosen[key]=true;
             Array.prototype.forEach.call(document.querySelectorAll('#mpRows input[data-mp-row]'),function(cb){var on=cb.getAttribute('data-mp-row')===key;cb.checked=on;var tr=cb.closest('tr');if(tr){tr.classList.toggle('chosen',on);}});
             var allCb=byId('mpAllRows');if(allCb){allCb.checked=false;}
             syncMpButtons();mpCutOpenForm();
@@ -41077,19 +41101,17 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         }
         if(mpTime(v.cutoverAt)&&v.state!=='done'){
           var ccB=el('button','secondary-button','Cancel scheduled cutover');ccB.type='button';ccB.disabled=mpBusy;ccB.setAttribute('data-dp-order','48');ccB.setAttribute('data-dp-group','Actions');
-          ccB.addEventListener('click',function(){mpPost({action:'cancelCutover',id:p.id,vmIds:[v.id]},'mpStatus');});
+          ccB.addEventListener('click',function(){mpPost({action:'cancelCutover',id:p.id,vmIds:[v.id]},st);});
           sa.appendChild(ccB);
         }
-        if(!mpIsAll()){
+        if(!mpIsAll()||o.jobs){
           var rmB=el('button','secondary-button danger-button','Take out of the plan');rmB.type='button';rmB.disabled=mpBusy;rmB.setAttribute('data-dp-order','90');
-          rmB.addEventListener('click',function(){mpPost({action:'remove',id:p.id,vmIds:[v.id]},'mpStatus',function(err){if(!err){delete mpRowsChosen[mpKey(v)];}});});
+          rmB.addEventListener('click',function(){mpPost({action:'remove',id:p.id,vmIds:[v.id]},st,function(err){if(!err){delete mpRowsChosen[mpKey(v)];}});});
           sa.appendChild(rmB);
         }
         if(sa.childNodes.length){f.appendChild(sa);}
       }
       var ha=el('div','dp-actions'),hb=el('button','secondary-button','History\u2026');hb.type='button';hb.setAttribute('data-dp-order','45');hb.setAttribute('data-dp-group','More');hb.setAttribute('aria-haspopup','dialog');hb.addEventListener('click',function(){if(typeof openMigHistoryDrawer==='function'){openMigHistoryDrawer({key:'plan:'+p.id+':'+v.id,plan:p.id,vm:v.id,name:v.name});}});ha.appendChild(hb);f.appendChild(ha);
-    });
-    if(typeof dpApply==='function'&&!dpSaved('mp').h){dpApply(d);}
   }
   // A plan VM's role: what the inventory says (the SQL Server and DC check,
   // else its name) with a choice to set it by hand. A SQL Server or domain
@@ -41464,22 +41486,23 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   byId('mpFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-mp-filter]')){mpFilter='';renderMp();}});
   byId('mpRows').addEventListener('change',function(e){var cb=e.target.closest('[data-mp-row]');if(cb){var rk=cb.getAttribute('data-mp-row');mpRowsChosen[rk]=cb.checked;var tr=cb.closest('tr');if(tr){tr.classList.toggle('chosen',cb.checked);}syncMpButtons();var pl=mpViewPlan();if(pl){mpPaneRender(pl,mpShownVms(pl));}}});
   byId('mpAllRows').addEventListener('change',function(){var on=byId('mpAllRows').checked;Array.prototype.forEach.call(document.querySelectorAll('#mpRows input[data-mp-row]'),function(cb){cb.checked=on;mpRowsChosen[cb.getAttribute('data-mp-row')]=on;var tr=cb.closest('tr');if(tr){tr.classList.toggle('chosen',on);}});syncMpButtons();var pl=mpViewPlan();if(pl){mpPaneRender(pl,mpShownVms(pl));}});
+  var mpClickStatus='mpStatus';// where a plan VM action says what it does: Plan settings, or the Jobs list when the VM's tools are in its details pane (rule 316)
   function mpListClick(e){
     var rk=e.target.closest&&e.target.closest('tr[data-dp-id]'),p=mpPlanByKey(rk?rk.getAttribute('data-dp-id'):mpPaneVm);if(!p){return;}
-    var t=e.target.closest('[data-mp-test]');if(t){vmSetStatus('mpStatus','Making the test VM...',false);mpPost({action:'test',id:p.id,vmIds:[t.getAttribute('data-mp-test')]},'mpStatus');return;}
-    var mm=e.target.closest('[data-mp-offline],[data-mp-live]');if(mm){mpMethodSwitch(p,mm,function(body,done){mpPost(body,'mpStatus',done);});return;}
+    var t=e.target.closest('[data-mp-test]');if(t){vmSetStatus(mpClickStatus,'Making the test VM...',false);mpPost({action:'test',id:p.id,vmIds:[t.getAttribute('data-mp-test')]},mpClickStatus);return;}
+    var mm=e.target.closest('[data-mp-offline],[data-mp-live]');if(mm){mpMethodSwitch(p,mm,function(body,done){mpPost(body,mpClickStatus,done);});return;}
     if(e.target.closest('[data-mp-vddk]')){openVddkSettings();return;}
     if(e.target.closest('[data-mp-vddklog]')){mpOpenVddkLog();return;}
     var sn=e.target.closest('[data-mp-syncnow]');if(sn){if(mpIsAll()){mpRetryVM(p,sn.getAttribute('data-mp-syncnow'));}else{mpSync([sn.getAttribute('data-mp-syncnow')]);}return;}
     var rt=e.target.closest('[data-mp-retry]');if(rt){if(mpIsAll()){mpRetryVM(p,rt.getAttribute('data-mp-retry'));}else{mpSync([rt.getAttribute('data-mp-retry')]);}return;}
-    var pzv=e.target.closest('[data-mp-pausevm],[data-mp-resumevm]');if(pzv){var pon=pzv.hasAttribute('data-mp-pausevm');mpPost({action:pon?'pauseVMs':'resumeVMs',id:p.id,vmIds:[pzv.getAttribute(pon?'data-mp-pausevm':'data-mp-resumevm')]},'mpStatus');return;}
-    var tcb=e.target.closest('[data-mp-testchecks]');if(tcb){tcb.disabled=true;vmSetStatus('mpStatus','Checking SQL Server on the test VM (read only)...',false);mpPost({action:'testChecks',id:p.id,vmIds:[tcb.getAttribute('data-mp-testchecks')]},'mpStatus');return;}
-    var gc=e.target.closest('[data-mp-gatecheck]');if(gc){gc.disabled=true;vmSetStatus('mpStatus','Checking the old server (read only)...',false);mpPost({action:'checkGate',id:p.id,vmIds:[gc.getAttribute('data-mp-gatecheck')]},'mpStatus');return;}
+    var pzv=e.target.closest('[data-mp-pausevm],[data-mp-resumevm]');if(pzv){var pon=pzv.hasAttribute('data-mp-pausevm');mpPost({action:pon?'pauseVMs':'resumeVMs',id:p.id,vmIds:[pzv.getAttribute(pon?'data-mp-pausevm':'data-mp-resumevm')]},mpClickStatus);return;}
+    var tcb=e.target.closest('[data-mp-testchecks]');if(tcb){tcb.disabled=true;vmSetStatus(mpClickStatus,'Checking SQL Server on the test VM (read only)...',false);mpPost({action:'testChecks',id:p.id,vmIds:[tcb.getAttribute('data-mp-testchecks')]},mpClickStatus);return;}
+    var gc=e.target.closest('[data-mp-gatecheck]');if(gc){gc.disabled=true;vmSetStatus(mpClickStatus,'Checking the old server (read only)...',false);mpPost({action:'checkGate',id:p.id,vmIds:[gc.getAttribute('data-mp-gatecheck')]},mpClickStatus);return;}
     var gn=e.target.closest('[data-mp-nochecks]');if(gn){var gid=gn.getAttribute('data-mp-nochecks'),gvm=vmArr(p.vms).filter(function(x){return x.id===gid;})[0],gname=gvm?gvm.name:'this VM';
       openMigrateDialog({title:'Cut over '+gname+' without checking the old server',path:'/api/plans',field:'confirm',expected:p.name,label:"Type the plan's name to confirm",button:'Cut over without the checks',understand:'I understand '+gname+' is shut down and moved now although its old server did not pass its checks',
         paragraphs:[gname+' is cut over now: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created. Its old server is not checked first this time, so a database that is not online or a directory that does not replicate is copied as it is.','The old VM stays as it is, so Roll back can start it again.'],
         body:{action:'cutoverNoChecks',id:p.id,vmIds:[gid]},after:function(){if(typeof mpLoad==='function'){mpLoad();}}});return;}
-    var rbc=e.target.closest('[data-mp-rbcheck]');if(rbc){rbc.disabled=true;vmSetStatus('mpStatus','Checking the old server (read only)...',false);mpPost({action:'checkSource',id:p.id,vmIds:[rbc.getAttribute('data-mp-rbcheck')]},'mpStatus');return;}
+    var rbc=e.target.closest('[data-mp-rbcheck]');if(rbc){rbc.disabled=true;vmSetStatus(mpClickStatus,'Checking the old server (read only)...',false);mpPost({action:'checkSource',id:p.id,vmIds:[rbc.getAttribute('data-mp-rbcheck')]},mpClickStatus);return;}
     var rcb=e.target.closest('[data-mp-resetcbt]');if(rcb){var cid=rcb.getAttribute('data-mp-resetcbt'),cvm=vmArr(p.vms).filter(function(x){return x.id===cid;})[0],cname=cvm?cvm.name:'this VM';
       openMigrateDialog({title:'Reset change tracking of '+cname,path:'/api/plans',field:'confirm',expected:p.name,label:"Type the plan's name to confirm",button:'Reset and copy every block',understand:'I understand '+cname+'\'s change tracking is turned off and on again and its next round reads every block',
         paragraphs:['In its next round, changed block tracking on the VMware VM '+cname+' is turned off and on again. While it runs, one snapshot is taken and removed in between to apply it, which pauses the VM for a moment, as any copy round does. A record of the VM is saved first.','That round reads every block of every disk and writes only the parts that differ, so it takes about as long as reading the disks. Nothing else on the VM changes. A VM moved from Hyper-V keeps its tracking and is read in full.'],
@@ -41488,18 +41511,18 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       openMigrateDialog({title:'Resume and cut over '+rname,path:'/api/plans',field:'confirm',expected:p.name,label:"Type the plan's name to confirm",button:'Resume and cut over now',understand:'I understand '+rname+' is shut down and moved now',
         paragraphs:[rname+' is resumed by itself (the rest of the plan stays as it is) and its scheduled cutover starts now: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.'],
         body:{action:'resumeCutover',id:p.id,vmIds:[rid]},after:function(){if(typeof mpLoad==='function'){mpLoad();}}});return;}
-    var ov=e.target.closest('[data-mp-oldvm]');if(ov){var oid=ov.getAttribute('data-mp-oldvm'),ovm=vmArr(p.vms).filter(function(x){return x.id===oid;})[0],oname=ovm?ovm.name:'this VM';cfmAsk({title:ov.textContent+'?',text:['Changes the powered-off old VMware VM of '+oname+' as this plan chose: its network adapters are set to not connect and it is renamed MIGRATED - DO NOT POWER ON. Records are saved first, so Roll back puts them back.'],button:ov.textContent},function(){ov.disabled=true;mpPost({action:'oldvm',id:p.id,vmIds:[oid]},'mpStatus',function(){ov.disabled=false;});});return;}
+    var ov=e.target.closest('[data-mp-oldvm]');if(ov){var oid=ov.getAttribute('data-mp-oldvm'),ovm=vmArr(p.vms).filter(function(x){return x.id===oid;})[0],oname=ovm?ovm.name:'this VM';cfmAsk({title:ov.textContent+'?',text:['Changes the powered-off old VMware VM of '+oname+' as this plan chose: its network adapters are set to not connect and it is renamed MIGRATED - DO NOT POWER ON. Records are saved first, so Roll back puts them back.'],button:ov.textContent},function(){ov.disabled=true;mpPost({action:'oldvm',id:p.id,vmIds:[oid]},mpClickStatus,function(){ov.disabled=false;});});return;}
     var sdo=e.target.closest('[data-mp-seed]');if(sdo){sdOpen(p.id,sdo.getAttribute('data-mp-seed'));return;}
-    var sds=e.target.closest('[data-mp-seedstop]');if(sds){mpPost({action:'stopSeed',id:p.id,vmIds:[sds.getAttribute('data-mp-seedstop')]},'mpStatus');return;}
-    var vf=e.target.closest('[data-mp-verify]');if(vf){vmSetStatus('mpStatus','Verifying the copy...',false);mpPost({action:'verify',id:p.id,vmIds:[vf.getAttribute('data-mp-verify')]},'mpStatus');return;}
-    var vs=e.target.closest('[data-mp-verifystop]');if(vs){mpPost({action:'stopVerify',id:p.id,vmIds:[vs.getAttribute('data-mp-verifystop')]},'mpStatus');return;}
-    var vr=e.target.closest('[data-mp-verifyreport]');if(vr){request('POST','/api/open',{kind:'planverify'+(vr.getAttribute('data-mp-verifyformat')||'')+':'+p.id+'|'+vr.getAttribute('data-mp-verifyreport')},function(err){vmSetStatus('mpStatus',err?'The report could not be opened: '+err:'The verification report opened.',!!err);});return;}
+    var sds=e.target.closest('[data-mp-seedstop]');if(sds){mpPost({action:'stopSeed',id:p.id,vmIds:[sds.getAttribute('data-mp-seedstop')]},mpClickStatus);return;}
+    var vf=e.target.closest('[data-mp-verify]');if(vf){vmSetStatus(mpClickStatus,'Verifying the copy...',false);mpPost({action:'verify',id:p.id,vmIds:[vf.getAttribute('data-mp-verify')]},mpClickStatus);return;}
+    var vs=e.target.closest('[data-mp-verifystop]');if(vs){mpPost({action:'stopVerify',id:p.id,vmIds:[vs.getAttribute('data-mp-verifystop')]},mpClickStatus);return;}
+    var vr=e.target.closest('[data-mp-verifyreport]');if(vr){request('POST','/api/open',{kind:'planverify'+(vr.getAttribute('data-mp-verifyformat')||'')+':'+p.id+'|'+vr.getAttribute('data-mp-verifyreport')},function(err){vmSetStatus(mpClickStatus,err?'The report could not be opened: '+err:'The verification report opened.',!!err);});return;}
     var rbA=e.target.closest('[data-mp-again],[data-mp-delnew]');if(rbA){var again0=rbA.hasAttribute('data-mp-again');mpRbAsk(p,rbA.getAttribute(again0?'data-mp-again':'data-mp-delnew'),again0,function(){if(typeof mpLoad==='function'){mpLoad();}});return;}
-    var hb=e.target.closest('[data-mp-ha]');if(hb){var hid=hb.getAttribute('data-mp-ha'),hvm=vmArr(p.vms).filter(function(x){return x.id===hid;})[0],hname=hvm?hvm.name:'this VM';cfmAsk({title:'Make '+hname+' highly available?',text:['Adds '+hname+' as a virtual machine role in its failover cluster, so it can fail over and live migrate to the other nodes. The VM keeps running and nothing else on the cluster changes.'],button:'Make highly available'},function(){hb.disabled=true;mpPost({action:'ha',id:p.id,vmIds:[hid]},'mpStatus',function(){hb.disabled=false;});});return;}
-    var hc=e.target.closest('[data-mp-hacheck]');if(hc){mpPost({action:'checkHA',id:p.id,vmIds:[hc.getAttribute('data-mp-hacheck')]},'mpStatus');return;}
-    var oc=e.target.closest('[data-mp-oldcheck]');if(oc){mpPost({action:'checkOldVM',id:p.id,vmIds:[oc.getAttribute('data-mp-oldcheck')]},'mpStatus');return;}
-    var ej=e.target.closest('[data-mp-eject]');if(ej){mpEjectRetry(p,ej.getAttribute('data-mp-eject'),function(body,done){mpPost(body,'mpStatus',done);});return;}
-    var x=e.target.closest('[data-mp-endtest]');if(x){vmSetStatus('mpStatus','Removing the test VM...',false);mpPost({action:'endTest',id:p.id,vmIds:[x.getAttribute('data-mp-endtest')]},'mpStatus');}
+    var hb=e.target.closest('[data-mp-ha]');if(hb){var hid=hb.getAttribute('data-mp-ha'),hvm=vmArr(p.vms).filter(function(x){return x.id===hid;})[0],hname=hvm?hvm.name:'this VM';cfmAsk({title:'Make '+hname+' highly available?',text:['Adds '+hname+' as a virtual machine role in its failover cluster, so it can fail over and live migrate to the other nodes. The VM keeps running and nothing else on the cluster changes.'],button:'Make highly available'},function(){hb.disabled=true;mpPost({action:'ha',id:p.id,vmIds:[hid]},mpClickStatus,function(){hb.disabled=false;});});return;}
+    var hc=e.target.closest('[data-mp-hacheck]');if(hc){mpPost({action:'checkHA',id:p.id,vmIds:[hc.getAttribute('data-mp-hacheck')]},mpClickStatus);return;}
+    var oc=e.target.closest('[data-mp-oldcheck]');if(oc){mpPost({action:'checkOldVM',id:p.id,vmIds:[oc.getAttribute('data-mp-oldcheck')]},mpClickStatus);return;}
+    var ej=e.target.closest('[data-mp-eject]');if(ej){mpEjectRetry(p,ej.getAttribute('data-mp-eject'),function(body,done){mpPost(body,mpClickStatus,done);});return;}
+    var x=e.target.closest('[data-mp-endtest]');if(x){vmSetStatus(mpClickStatus,'Removing the test VM...',false);mpPost({action:'endTest',id:p.id,vmIds:[x.getAttribute('data-mp-endtest')]},mpClickStatus);}
   }
   byId('mpRows').addEventListener('click',mpListClick);
   byId('mpSyncAll').addEventListener('click',function(){mpSync(mpIsAll()?'all':[]);});
@@ -42151,7 +42174,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function gdDcPhaseCheck(ph){return function(){var ps=gdDcPlans();if(!ps.length){return gdInfo('Save a plan first.');}var p=ps[0];if(dcPhaseDone(p,ph)){return gdOk('Done for '+p.name+'.');}if((dcState.running||{})[p.id]){return gdInfo('Running.');}return gdInfo('Not done yet.');};}
   setInterval(function(){if(activeTab==='dcmove'?Date.now()-dcLastPoll>=3000:(dcState&&vmArr(dcState.plans).length&&Date.now()-dcLastPoll>=30000)){dcLoad();}},1500);
   setInterval(function(){if(activeTab==='sqlmove'?Date.now()-sqLastPoll>=3000:(sqState&&vmArr(sqState.plans).length&&Date.now()-sqLastPoll>=30000)){sqLoad();}},1500);
-  setInterval(function(){if(activeTab==='plans'?Date.now()-mpLastPoll>=3000:Date.now()-mpLastPoll>=30000){mpLoad();}},1500);
+  setInterval(function(){var fast=activeTab==='plans'||(typeof asPaneKey==='string'&&asPaneKey.indexOf('plan:')===0&&activeTool.migration==='servers'&&activeTop==='migration');if(fast?Date.now()-mpLastPoll>=3000:Date.now()-mpLastPoll>=30000){mpLoad();}},1500);
   setInterval(function(){if(activeTab==='replication'?Date.now()-rpLastPoll>=4500:Date.now()-rpLastPoll>=30000){rpRefresh();}},1500);
   rpRefresh();
   setReportHeaderCollapsed(window.innerHeight<600); syncCategoryState(); poll(); tsScan(document.body); dockInit(); infoApplyAll(); vmTargetIntoTitle(); placeLoad();
