@@ -153,8 +153,16 @@ func (a *FileAuthority) checkSet(phase filePhase, s FileSet, sources []*Buffered
 	if err := w.compare(before, nil); err != nil {
 		return err
 	}
-	// FrozenGroup verifies both seed digests and brackets the callback
-	// with receipt checks. Expose only views into the verified target.
+	if len(sources) != 2 || len(targets) != 2 {
+		return ErrCheckpoint
+	}
+	sources = append([]*BufferedSource(nil), sources...)
+	targets = append([]*Target(nil), targets...)
+	// FrozenGroup brackets the application check with receipt checks.
+	// Also reread the same open files on both sides of the callback.
+	if _, err := s.checkSeedPairs(sources, targets); err != nil {
+		return err
+	}
 	err := s.group.Inspect(sources, targets, func(images [][]byte) error {
 		original := s.views(images[1])
 		views := append([]FixtureFile(nil), original...)
@@ -168,7 +176,8 @@ func (a *FileAuthority) checkSet(phase filePhase, s FileSet, sources []*Buffered
 				return ErrReconcile
 			}
 		}
-		return nil
+		_, err := s.checkSeedPairs(sources, targets)
+		return err
 	})
 	if err != nil {
 		return err
