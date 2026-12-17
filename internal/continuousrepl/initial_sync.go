@@ -1,0 +1,225 @@
+package continuousrepl
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+)
+
+// InitialSync joins three existing private fixtures for one cooperative
+// epoch. The writer takes the immutable baseline and absolute cursor
+// together, retains its own trace separately and appends every subsequent
+// change to Writer. Replay into Source can run while the seed is copied.
+// Keep one seed owner. Begin delivery only after CopySeed succeeds.
+type InitialSync struct {
+	Writer *RetentionLog
+	Source *BufferedSource
+	Target *Target
+}
+
+func (s InitialSync) valid() bool {
+	return s.Writer != nil && s.Writer.log != nil && s.Source != nil && s.Source.sourceQueue != nil &&
+		s.Source.journal != nil && s.Source.input != nil && s.Source.fence != nil && s.Target != nil && s.Target.journal != nil
+}
+
+// CopySeed retries an incomplete transfer from byte zero. If the target
+// already committed the seed, reverify it and recover its exact receipt.
+// A repeated call may omit snapshot in that case. This grants no writer
+// access and makes no claim about whether capture has caught up.
+func (s InitialSync) CopySeed(ctx context.Context, id Stream, snapshot io.Reader) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !s.valid() {
+		return ErrCheckpoint
+	}
+	if err := id.validate(); err != nil {
+		return err
+	}
+	if id.Seed.Bytes > maxFixtureImage {
+		return ErrBudget
+	}
+	checkWriter := func() error {
+		w, err := s.Writer.Backlog()
+		if err != nil {
+			return err
+		}
+		return id.check(w.Head.Stream)
+	}
+	if err := checkWriter(); err != nil {
+		return err
+	}
+	// Do not hold the source or retention lock across target I/O.
+	phase := func(j *journal) (Phase, error) {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		if err := j.check(id); err != nil {
+			return "", err
+		}
+		if j.state.Paused {
+			return "", ErrPaused
+		}
+		if j.state.Applied != 0 || j.state.Pending != nil {
+			return "", ErrPhase
+		}
+		return j.state.Phase, nil
+	}
+	src, err := phase(s.Source.journal)
+	if err != nil {
+		return err
+	}
+	dst, err := phase(s.Target.journal)
+	if err != nil {
+		return err
+	}
+	var receipt SeedReceipt
+	switch dst {
+	case Seeding:
+		if src != Seeding {
+			return ErrReconcile
+		}
+		if snapshot == nil {
+			return ErrSeed
+		}
+		receipt, err = s.Target.InstallSeed(id, seedInput{ctx, snapshot})
+	case Streaming:
+		receipt, err = s.Target.SeedReceipt()
+	default:
+		return ErrPhase
+	}
+	if err != nil {
+		return err
+	}
+	if err = checkWriter(); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	return s.Source.ConfirmSeed(receipt)
+}
+
+// Cancellation is observed between reads. A blocked provider must arrange
+// its own interruption. Reopen after any uncertain write or sync.
+type seedInput struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (s seedInput) Read(dst []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.r.Read(dst)
+}
+
+// InspectStopped requires a trusted frozen boundary and the independent
+// writer's immutable trace from the original seed, including overwritten
+// writes. Keep the writer stopped and retain that evidence through both
+// checks. Neither the source nor the receiver may supply the witness.
+// An interrupted or saturated producer that lost data must report loss.
+func (s InitialSync) InspectStopped(ctx context.Context, want FrozenFixture, trace FixtureTrace, validate func([]byte) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !s.valid() || validate == nil {
+		return ErrCheckpoint
+	}
+	id := want.Tip.Stream
+	if err := id.validate(); err != nil {
+		return err
+	}
+	if id.Seed.Bytes > maxFixtureImage {
+		return ErrBudget
+	}
+	if trace.From != id.Boundary() || int64(len(trace.Image)) != id.Seed.Bytes || sha256.Sum256(trace.Image) != id.Seed.Digest {
+		return ErrSeed
+	}
+	if want.Tip.Cursor < trace.From.Cursor || want.Tip.Cursor-trace.From.Cursor != uint64(len(trace.Changes)) {
+		return ErrSequence
+	}
+	check := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := s.releasedThrough(want.Tip); err != nil {
+			return err
+		}
+		if err := s.checkTrace(ctx, want, trace); err != nil {
+			return err
+		}
+		if err := s.Source.CheckFrozenSource(want.Tip, want.PauseGeneration); err != nil {
+			return err
+		}
+		return s.releasedThrough(want.Tip)
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	if err := s.Source.InspectFrozen(s.Target, want, validate); err != nil {
+		return err
+	}
+	return check()
+}
+
+func (s InitialSync) releasedThrough(tip Position) error {
+	j := s.Writer.log
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if err := j.streaming(tip.Stream); err != nil {
+		return err
+	}
+	v := j.state
+	if v.Pending != nil || v.Used != 0 || v.Applied != v.Captured || retentionHead(v) != tip || v.Before != tip.Digest {
+		return ErrReconcile
+	}
+	page, err := v.page()
+	if err != nil {
+		return err
+	}
+	var actual [headerSize]byte
+	if err := chunkRead(j.file, actual[:], 0); err != nil || !bytes.Equal(actual[:], page[:]) {
+		return errors.Join(ErrReconcile, err)
+	}
+	return nil
+}
+
+// InspectFrozen reconstructs and checks the application image. Verify the
+// actual ordered frames too. Final byte equality alone misses overwritten
+// or compensating changes. No user callback runs under the target lock.
+func (s InitialSync) checkTrace(ctx context.Context, want FrozenFixture, trace FixtureTrace) error {
+	t := s.Target
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err := t.frozenTarget(want); err != nil {
+		return err
+	}
+	if sha256.Sum256(trace.Image) != want.Tip.Stream.Seed.Digest {
+		return ErrSeed
+	}
+	tip := trace.From
+	_, n, err := t.scan(t.state.Captured, func(r Record) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		change := trace.Changes[r.Sequence-1]
+		if !bytes.Equal(change, r.Payload) {
+			return ErrSequence
+		}
+		next, err := tip.Advance(change)
+		if err != nil {
+			return err
+		}
+		tip = next
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if tip != want.Tip || n != t.state.Used {
+		return ErrSequence
+	}
+	return ctx.Err()
+}
