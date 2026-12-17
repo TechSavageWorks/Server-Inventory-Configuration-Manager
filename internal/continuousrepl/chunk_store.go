@@ -19,6 +19,9 @@ type chunkStorage struct {
 	plan    ChunkPlan
 	done    int
 	scratch []byte
+	// Only a verified application read may cache a one-based block
+	// number here. All users of scratch hold j.mu or own a new store.
+	viewPart int
 }
 
 // The version, complete manifest pin and count uniquely locate the next
@@ -123,6 +126,9 @@ func (s *chunkStorage) check() error {
 }
 
 func (s *chunkStorage) verifyPart(part chunkPart) error {
+	// Fresh verification for Apply, reopen and both publication checks
+	// must always hit storage. Refilling scratch invalidates a view.
+	s.viewPart = 0
 	buf := s.scratch[:part.Length]
 	if err := chunkRead(s.j.file, buf, chunkHeader+part.start); err != nil {
 		return s.failed(err)

@@ -89,10 +89,11 @@ func checkChunkWriter(ctx context.Context, writer []ChunkFile, metadata []Fixtur
 
 // Do not expose an underlying file or a reader spanning adjacent members.
 type chunkView struct {
-	ctx         context.Context
-	s           *chunkStorage
-	active      *bool // protected by s.j.mu
-	start, size int64
+	ctx    context.Context
+	s      *chunkStorage
+	active *bool // protected by s.j.mu
+	first  int   // index of the first block of this member
+	size   int64
 }
 
 func (v *chunkView) ReadAt(dst []byte, off int64) (int, error) {
@@ -122,10 +123,26 @@ func (v *chunkView) ReadAt(dst []byte, off int64) (int, error) {
 		dst = dst[:v.size-off]
 		end = io.EOF
 	}
-	if err := chunkRead(s.j.file, dst, v.start+off); err != nil {
-		return 0, s.failed(err)
+	// An individual read can be wrong even when both surrounding
+	// measurements are correct. Return only bytes from a verified block.
+	// Reuse the same locked buffer for small and overlapping reads.
+	n := 0
+	for n < len(dst) {
+		if err := v.ctx.Err(); err != nil {
+			return n, err
+		}
+		part := s.plan.parts[v.first+int(off/ChunkBytes)]
+		if s.viewPart != part.Number {
+			if err := s.verifyPart(part); err != nil {
+				return n, err
+			}
+			s.viewPart = part.Number
+		}
+		k := copy(dst[n:], s.scratch[off-part.Offset:part.Length])
+		off += int64(k)
+		n += k
 	}
-	return len(dst), end
+	return n, end
 }
 
 func (s *chunkStorage) complete(ctx context.Context) error {
@@ -144,11 +161,11 @@ func (s *chunkStorage) inspect(ctx context.Context, validate func([]ChunkFile) e
 	active := true
 	files := make([]ChunkFile, len(s.plan.files))
 	views := make([]chunkView, len(files))
-	start := int64(chunkHeader)
+	first := 0
 	for i, f := range s.plan.files {
-		views[i] = chunkView{ctx, s, &active, start, int64(f.Size)}
+		views[i] = chunkView{ctx, s, &active, first, int64(f.Size)}
 		files[i] = ChunkFile{f.Name, f.ID, int64(f.Size), &views[i]}
-		start += int64(f.Size)
+		first += (f.Size + ChunkBytes - 1) / ChunkBytes
 	}
 	err := func() error {
 		defer func() {
