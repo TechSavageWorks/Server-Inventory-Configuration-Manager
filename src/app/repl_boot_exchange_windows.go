@@ -24,6 +24,7 @@ type bootReply struct {
 	OK     bool   `json:"ok"`
 	Ready  string `json:"ready"`
 	Answer string `json:"answer"`
+	Note   string `json:"note"`
 }
 
 type bootBridge func(context.Context, bootExchange) (bootReply, error)
@@ -83,7 +84,8 @@ const bootExchangeScript = accessHyperVPrelude + `
 $locked=$false
 $lock=$null
 $ns='root\virtualization\v2'
-function Read-StartupItem($list){
+function Read-StartupItem($list,$name){
+ if(!$name){$name=$key}
  $found=$null
  foreach($s in $list){
   if(!$s){continue}
@@ -91,8 +93,8 @@ function Read-StartupItem($list){
   $xml.XmlResolver=$null
   $xml.LoadXml($s)
   $entry=$xml.SelectSingleNode("/INSTANCE/PROPERTY[@NAME='Name']/VALUE")
-  if(!$entry -or $entry.InnerText -ine $key){continue}
-  if($null -ne $found -or $entry.InnerText -cne $key){throw 'ambiguous'}
+  if(!$entry -or $entry.InnerText -ine $name){continue}
+  if($null -ne $found -or $entry.InnerText -cne $name){throw 'ambiguous'}
   $found=[string]($xml.SelectSingleNode("/INSTANCE/PROPERTY[@NAME='Data']/VALUE").InnerText)
   if(!$found -or $found.Length -gt 160){throw 'invalid data'}
  }
@@ -112,13 +114,14 @@ function Read-StartupLink {
   if($cfg.Count -ne 1){throw 'configuration'}
   $stored=@($cfg[0].GetRelated('Msvm_KvpExchangeComponentSettingData'))
   if($stored.Count -ne 1){throw 'settings'}
-  return @{vm=$vm[0];ready='';answer=Read-StartupItem $stored[0].HostExchangeItems}
+  return @{vm=$vm[0];ready='';note='';answer=Read-StartupItem $stored[0].HostExchangeItems}
  }
  $component=@($vm[0].GetRelated('Msvm_KvpExchangeComponent'))
  if($component.Count -ne 1){throw 'component'}
  $settings=@($component[0].GetRelated('Msvm_KvpExchangeComponentSettingData'))
  if($settings.Count -ne 1){throw 'settings'}
- return @{vm=$vm[0];ready=Read-StartupItem $component[0].GuestExchangeItems;answer=Read-StartupItem $settings[0].HostExchangeItems}
+ # Rule 318: the guest's sealed refusal note, shown as text only.
+ return @{vm=$vm[0];ready=Read-StartupItem $component[0].GuestExchangeItems;note=Read-StartupItem $component[0].GuestExchangeItems ($key+'-note');answer=Read-StartupItem $settings[0].HostExchangeItems}
 }
 try{
  $q=[Console]::In.ReadToEnd()|ConvertFrom-Json
@@ -171,7 +174,7 @@ try{
    if($link.answer -cne $want){throw 'check'}
   }
  }
- @{ok=$true;ready=$link.ready;answer=$link.answer}|ConvertTo-Json -Compress
+ @{ok=$true;ready=$link.ready;answer=$link.answer;note=$link.note}|ConvertTo-Json -Compress
 }finally{
  if($locked){$lock.ReleaseMutex()}
  if($lock){$lock.Dispose()}

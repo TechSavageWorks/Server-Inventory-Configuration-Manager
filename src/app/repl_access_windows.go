@@ -331,7 +331,7 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 			next = role
 		}
 		if !r.canOpenAccess(next) || r.Return != nil && r.rvCurrent(q) != nil {
-			return nil, errors.New("check the current return step, client test and writer before admitting traffic")
+			return nil, r.accessRefusal(next, q, applicationResult, time.Now())
 		}
 		if role == accessReplacement {
 			if !r.accessReceipt(c.Seen(r.Agent, r.Job)) {

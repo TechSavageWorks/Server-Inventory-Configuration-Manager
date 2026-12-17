@@ -66,8 +66,19 @@ func (replWindowsPlatform) bootRead(ctx context.Context, digest string) (bootRea
 	if err != nil {
 		return snapshot, err
 	}
-	if bootCall(ctx, bootNetworkScript, map[string]string{"mac": mac}, &snapshot) != nil || snapshot.Started.IsZero() || !recoveryDigest(snapshot.Guard) || snapshot.Profile.Addresses == nil {
+	if bootCall(ctx, bootNetworkScript, map[string]string{"mac": mac}, &snapshot) != nil {
 		return bootReading{}, errBootNetwork
+	}
+	if snapshot.Refused != "" {
+		return bootReading{Refused: snapshot.Refused}, errBootNetwork
+	}
+	if snapshot.Started.IsZero() || !recoveryDigest(snapshot.Guard) || snapshot.Profile.Addresses == nil {
+		return bootReading{}, errBootNetwork
+	}
+	for _, f := range snapshot.Leases {
+		if f != "IPv4" && f != "IPv6" {
+			return bootReading{}, errBootNetwork
+		}
 	}
 	return snapshot, nil
 }
@@ -78,7 +89,11 @@ func (replWindowsPlatform) bootApply(ctx context.Context, digest string, old boo
 		return errBootChanged
 	}
 	var reply struct{ Applied bool }
-	if bootCall(ctx, bootNetworkScript, map[string]any{"mac": mac, "guard": old.Guard, "add": add, "until": until.Unix()}, &reply) != nil || !reply.Applied {
+	q := map[string]any{"mac": mac, "guard": old.Guard, "add": add, "until": until.Unix()}
+	if len(old.Leases) != 0 {
+		q["release"] = old.Leases
+	}
+	if bootCall(ctx, bootNetworkScript, q, &reply) != nil || !reply.Applied {
 		return errBootTarget
 	}
 	return nil
@@ -86,6 +101,23 @@ func (replWindowsPlatform) bootApply(ctx context.Context, digest string, old boo
 
 const bootKVPBase = `SOFTWARE\Microsoft\Virtual Machine\`
 const bootKVPName = "SIMM-Startup-"
+
+// Rule 318: one sealed reason, written once, for the console to show.
+func (replWindowsPlatform) bootNote(ctx context.Context, g bootGrant, reason string) error {
+	if !g.valid() || bootNoteText[reason] == "" {
+		return errBootPending
+	}
+	key, _, err := registry.CreateKey(registry.LOCAL_MACHINE, bootKVPBase+"Guest", registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return errBootPending
+	}
+	defer key.Close()
+	name := bootKVPName + g.Tag + "-note"
+	if _, _, err = key.GetStringValue(name); !errors.Is(err, registry.ErrNotExist) {
+		return errBootPending
+	}
+	return key.SetStringValue(name, g.note(reason))
+}
 
 // The guest challenges the host over the VM bus. The answer contains no
 // network settings. Only the short-lived match for this boot is accepted.
@@ -137,6 +169,7 @@ $ProgressPreference='SilentlyContinue'
 [Console]::InputEncoding=New-Object Text.UTF8Encoding($false)
 [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
 $q=[Console]::In.ReadToEnd()|ConvertFrom-Json
+try{
 if(Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT'){throw 'setup'}
 if((Get-Service vmickvpexchange).Status -ne 'Running'){throw 'exchange'}
 function Get-BootLink {
@@ -145,7 +178,29 @@ function Get-BootLink {
  return [int]$up[0].ifIndex
 }
 $idx=Get-BootLink
+# Rule 318: an adapter whose only settings came from DHCP reports the
+# leased families and an empty profile. Any fixed address, route or DNS
+# server of its own beside a lease is still refused as dynamic.
+function Read-BootLeases {
+ $list=@(Get-NetIPAddress -InterfaceIndex $idx)
+ $found=@($list|Where-Object {$_.PrefixOrigin -eq 'Dhcp'}|ForEach-Object {if($_.IPAddress.Contains(':')){'IPv6'}else{'IPv4'}}|Sort-Object -Unique)
+ if($found.Count -eq 0){return @()}
+ foreach($v in $list){
+  $ip=[ipaddress]$v.IPAddress
+  if($ip.IsIPv6LinkLocal -or ($v.IPAddress -like '169.254.*' -and $v.PrefixOrigin -ne 'Manual')){continue}
+  if($v.PrefixOrigin -ne 'Dhcp'){throw 'dynamic'}
+ }
+ if(@(Get-NetIPAddress -InterfaceIndex $idx -PolicyStore PersistentStore -ErrorAction SilentlyContinue).Count -or
+    @(Get-NetRoute -InterfaceIndex $idx -PolicyStore PersistentStore -ErrorAction SilentlyContinue).Count){throw 'dynamic'}
+ $guid=(Get-NetAdapter -InterfaceIndex $idx).InterfaceGuid
+ foreach($stack in 'Tcpip','Tcpip6'){
+  $ns=(Get-ItemProperty -Path ('HKLM:\SYSTEM\CurrentControlSet\Services\'+$stack+'\Parameters\Interfaces\'+$guid) -Name NameServer -ErrorAction SilentlyContinue).NameServer
+  if($ns){throw 'dynamic'}
+ }
+ return [string[]]$found
+}
 function Read-BootNetwork {
+ if((Read-BootLeases).Count){return [ordered]@{addresses=@();routes=@();dns=@()}}
  $list=@(Get-NetIPAddress -InterfaceIndex $idx | Sort-Object IPAddress)
  $ips=@(foreach($v in $list){
   $ip=[ipaddress]$v.IPAddress
@@ -170,13 +225,22 @@ function Read-BootNetwork {
 }
 $os=Get-CimInstance -ClassName Win32_OperatingSystem
 $started=$os.LastBootUpTime.ToUniversalTime().ToString('o')
+$leases=@(Read-BootLeases)
 $before=Read-BootNetwork
+}catch{
+ $why=[string]$_.Exception.Message
+ if($null -eq $q.add -and $why -in 'setup','exchange','adapter','dynamic','custom route','gateway'){
+  @{refused=$why}|ConvertTo-Json -Compress
+  return
+ }
+ throw
+}
 $dhcp=@(Get-NetIPInterface -InterfaceIndex $idx | Where-Object Dhcp -eq 'Enabled' | ForEach-Object {[string]$_.AddressFamily}|Sort-Object)
-$raw=@($idx,$q.mac,$started,$before,$dhcp)|ConvertTo-Json -Depth 7 -Compress
+$raw=@($idx,$q.mac,$started,$before,$dhcp,$leases)|ConvertTo-Json -Depth 7 -Compress
 $sha=[Security.Cryptography.SHA256]::Create()
 try{$guard=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($raw))).Replace('-','')}finally{$sha.Dispose()}
 if($null -eq $q.add){
- @{profile=$before;started=$started;guard=$guard}|ConvertTo-Json -Depth 7 -Compress
+ @{profile=$before;started=$started;guard=$guard;leases=[string[]]$leases}|ConvertTo-Json -Depth 7 -Compress
  return
 }
 function Confirm-BootLease {
@@ -187,7 +251,22 @@ $until=([datetime]'1970-01-01T00:00:00Z').ToUniversalTime().AddSeconds([long]$q.
 $ips=@()
 $routes=@()
 $setDNS=$false
+$released=@()
+if((@($q.release)|Where-Object {$_}) -join ',' -cne ($leases -join ',')){throw 'changed'}
 try{
+ # Rule 318: release only a lease this read reported, under the same permit.
+ foreach($family in $leases){
+  Confirm-BootLease
+  Set-NetIPInterface -InterfaceIndex $idx -AddressFamily $family -Dhcp Disabled
+  $released+=$family
+ }
+ if($released.Count){
+  for($n=0;$n -lt 25;$n++){
+   if(@(Get-NetIPAddress -InterfaceIndex $idx|Where-Object PrefixOrigin -eq 'Dhcp').Count -eq 0){break}
+   Start-Sleep -Milliseconds 400
+  }
+  if(@(Get-NetIPAddress -InterfaceIndex $idx|Where-Object PrefixOrigin -eq 'Dhcp').Count){throw 'lease'}
+ }
  foreach($a in $q.add.addresses){
   Confirm-BootLease
   $opts=@{InterfaceIndex=$idx;IPAddress=$a.ip;PrefixLength=[int]$a.prefix;SkipAsSource=[bool]$a.skip}
@@ -245,6 +324,9 @@ try{
       @($before.addresses|Where-Object {($_.ip.Contains(':')) -eq ($family -eq 'IPv6')}).Count -eq 0){
     Set-NetIPInterface -InterfaceIndex $idx -AddressFamily $family -Dhcp Enabled
    }
+  }
+  foreach($family in $released){
+   Set-NetIPInterface -InterfaceIndex $idx -AddressFamily $family -Dhcp Enabled
   }
  }
  throw 'check settings'

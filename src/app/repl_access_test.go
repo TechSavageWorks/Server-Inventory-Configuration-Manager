@@ -214,3 +214,55 @@ func TestClientIsolationForwardApproval(t *testing.T) {
 		t.Fatal("approved reverse refused")
 	}
 }
+
+// Rule 319: a refused Allow test client or Open says why and what to do,
+// and a failed check is never offered again for the same startup.
+func TestAccessRefusalSaysWhyAndWhatToDo(t *testing.T) {
+	_, base, _ := isolationFixture()
+	now := time.Now()
+	failed := func(rvRecord) applicationProof {
+		return applicationProof{At: now, Message: "MSSQLSERVER must be running. Keep clients blocked and reconcile any writes."}
+	}
+	passed := func(rvRecord) applicationProof { return applicationProof{At: now, Passed: true} }
+	waiting := func(rvRecord) applicationProof { return applicationProof{Message: "Waiting"} }
+	for _, tc := range []struct {
+		name, state, next, pending string
+		apps                       bool
+		check                      func(rvRecord) applicationProof
+		want                       []string
+	}{
+		{"failed-check", accessTestReplacement, accessTestReplacement, "", true, failed, []string{"already ran", "MSSQLSERVER must be running", "never repeated", "Block"}},
+		{"passed-check", accessTestReplacement, accessTestReplacement, "", true, passed, []string{"Open access"}},
+		{"running-check", accessTestReplacement, accessTestReplacement, "", true, waiting, []string{"only once", "Check now"}},
+		{"manual-test", accessTestReplacement, accessTestReplacement, "", false, nil, []string{"already admitted", "Open access"}},
+		{"open-before-test", accessClosed, accessReplacement, "", true, failed, []string{"Allow the test client"}},
+		{"already-open", accessReplacement, accessTestReplacement, "", false, nil, []string{"already reach"}},
+		{"pending", accessClosed, accessTestReplacement, accessTestReplacement, false, nil, []string{"Check now"}},
+		{"no-startup", accessClosed, accessTestReplacement, "", false, nil, []string{"not confirmed", "Check now"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := rvClone(base)
+			r.Access.State, r.Access.Pending, r.Access.Choice.Applications = tc.state, tc.pending, tc.apps
+			r.Access.Choice.Restore = true
+			err := r.accessRefusal(tc.next, rvConfirmation{}, tc.check, now)
+			if err == nil {
+				t.Fatal("no reason")
+			}
+			msg := strings.ToLower(err.Error())
+			if strings.Contains(msg, "check the current return step, client test and writer") {
+				t.Fatal("generic refusal")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(msg, strings.ToLower(w)) {
+					t.Fatalf("%q missing %q", err, w)
+				}
+			}
+		})
+	}
+	r := rvClone(base)
+	r.Access.State = accessClosed
+	r.Return = &rvReturn{Version: 3}
+	if err := r.accessRefusal(accessTestOriginal, rvConfirmation{Revision: 2}, nil, now); err == nil || !strings.Contains(err.Error(), "Reopen") {
+		t.Fatalf("stale return revision: %v", err)
+	}
+}

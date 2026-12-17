@@ -18,7 +18,7 @@ type bootWire struct {
 	host                *isolatedPair
 	store               *rvStore
 	id                  string
-	ready, answer       string
+	ready, answer, note string
 	read, sent, removed int
 	lost, disabled      bool
 }
@@ -63,7 +63,7 @@ func (w *bootWire) call(_ context.Context, q bootExchange) (bootReply, error) {
 	default:
 		w.t.Fatal(q.Action)
 	}
-	return bootReply{OK: true, Ready: w.ready, Answer: w.answer}, nil
+	return bootReply{OK: true, Ready: w.ready, Answer: w.answer, Note: w.note}, nil
 }
 
 func bootConsolePlan(t *testing.T) (*application, *replConsole, *accessFixture, *bootWire, rvRecord) {
@@ -439,6 +439,51 @@ func TestBootHandoffReturnWaitsForNewBoot(t *testing.T) {
 			accessPost(t, a, map[string]any{"id": r.ID, "action": "access-test", "accessVersion": r.Access.Version, "revision": r.Return.Version, "sole": true, "services": true, "confirm": r.Name, "reference": "test"}, 200)
 			if host.writes != 1 {
 				t.Fatal("tester not admitted")
+			}
+		})
+	}
+}
+
+// Rule 318: a sealed refusal note from the copied system replaces the
+// generic wait with what happened and the fix, and sends nothing to it.
+func TestBootHandoffShowsTheCopiedSystemsReason(t *testing.T) {
+	for _, tc := range []struct {
+		name, note string
+		shown      bool
+	}{{"sealed", "lease", true}, {"forged", "lease/" + nativeHash("x"), false}, {"other-grant", "other", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, c, x, w, r := bootConsolePlan(t)
+			g := r.Access.Startup.Grant
+			switch tc.name {
+			case "sealed":
+				w.note = g.note(tc.note)
+			case "other-grant":
+				o := g
+				o.Tag = returnPin("Q")
+				w.note = o.note("lease")
+			default:
+				w.note = tc.note
+			}
+			start := time.Now().UTC().Add(-time.Second).Truncate(time.Millisecond)
+			w.host.actual.Original.Power = "Off"
+			replNoteSeenHost(c.seen, r.Agent, r.Server, []replJobView{returnView(x.jobs[0].Spec, start.Add(-5*time.Second), true)})
+			a.bootTick(c)
+			current, _ := w.store.Get(r.ID)
+			b := current.Access.Startup
+			if w.read != 1 || w.sent != 0 || x.approvals != 1 || !current.Access.at(accessClosed) || b.Evidence != nil || b.Permit != "" {
+				t.Fatal("a note changed access or answered the guest")
+			}
+			if !tc.shown {
+				if b.State == bootAttention || strings.Contains(b.Message, "DHCP") {
+					t.Fatalf("unsealed note shown: %s %s", b.State, b.Message)
+				}
+				return
+			}
+			if b.State != bootAttention || !strings.Contains(b.Message, "DHCP") || !strings.Contains(b.Message, r.Access.Profile.Addresses[0].IP) || strings.Contains(b.Message, "No startup confirmation yet") {
+				t.Fatalf("state %s message %q", b.State, b.Message)
+			}
+			if len(w.store.bootOperations()) != 0 {
+				t.Fatal("still waiting on a system that stopped")
 			}
 		})
 	}

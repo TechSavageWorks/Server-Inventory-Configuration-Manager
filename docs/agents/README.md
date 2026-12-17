@@ -482,3 +482,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [315](rules/311-320.md#rule-315) | A raw disk that holds only the Windows disk signature is blank to the receiver |
 | [316](rules/311-320.md#rule-316) | An administrator console leaves a Target Service that holds startup checks running |
 | [317](rules/311-320.md#rule-317) | A return that cannot close names a changed receiver identity |
+| [318](rules/311-320.md#rule-318) | A DHCP-only adapter is restored, and every startup refusal says why |
+| [319](rules/311-320.md#rule-319) | A refused Allow test client or Open says why and what to do |
+| [320](rules/311-320.md#rule-320) | A return closes on a Hyper-V proof of the same destination VM |

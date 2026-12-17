@@ -306,7 +306,10 @@ func (r rvRecord) rvReverseProof(seen replSeenJob, now time.Time) (*rvBoundary, 
 	return b, nil
 }
 
-func (r *rvRecord) rvReprotected(v replJobView, host string, now time.Time) error {
+// destination is true only when the caller has just proven, through
+// accessCopy, that the new job's receiver runs on the isolated destination
+// VM Hyper-V reports (its adapter) and writes to that VM's recorded disk.
+func (r *rvRecord) rvReprotected(v replJobView, host string, now time.Time, destination bool) error {
 	if err := r.requireAccess(accessOriginal); err != nil {
 		return err
 	}
@@ -316,10 +319,12 @@ func (r *rvRecord) rvReprotected(v replJobView, host string, now time.Time) erro
 		!strings.EqualFold(b.Host, f.Boundary.Host) || b.Disks != f.Boundary.Disks || b.Destinations != f.Boundary.Destinations {
 		return errors.New("keep the fallback. Verify a new forward job on the original server and the same disks and destination after the client check")
 	}
-	// Generic receiver media create a new identity each boot. Everything
-	// else matches, so say which part differs; the proof is still refused.
-	if b.Target != f.Boundary.Target {
-		return errors.New("keep the fallback. The new job's receiver has a different identity from the protected destination. Start the destination from media that keeps its identity, such as the plan's pairing media, then run Verify copy again")
+	// Generic receiver media create a new identity each boot (rule 317).
+	// Rule 320: the destination is the same when the disk set, the target
+	// disks' hardware IDs (Destinations) and the Hyper-V destination VM all
+	// match. Without that host proof the receiver identity must still match.
+	if b.Target != f.Boundary.Target && !destination {
+		return errors.New("keep the fallback. The new job's receiver has a different identity from the protected destination, and Hyper-V could not confirm that it runs on the same destination VM. Start the destination from media that keeps its identity, such as the plan's pairing media, or keep client isolation on for the return, then run Verify copy again")
 	}
 	f.Protected = b
 	f.advance(rvComplete, "original", b.Job, now)
