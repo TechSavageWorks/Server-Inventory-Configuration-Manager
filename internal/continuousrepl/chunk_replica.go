@@ -33,11 +33,11 @@ func (r ChunkReplica) Publish(ctx context.Context, g *GuardedFiles, writer []Chu
 	}
 	writer = append([]ChunkFile(nil), writer...)
 	return g.Publish(r.Index, r.Sources, r.Targets, func(metadata []FixtureFile) error {
-		if err := checkChunkWriter(ctx, writer, metadata); err != nil {
+		if err := s.plan.checkWriter(ctx, writer, metadata); err != nil {
 			return err
 		}
 		return s.inspect(ctx, validate, func() error {
-			return checkChunkWriter(ctx, writer, metadata)
+			return s.plan.checkWriter(ctx, writer, metadata)
 		})
 	})
 }
@@ -80,8 +80,8 @@ func (r ChunkReplica) signedPlan(ctx context.Context, g *GuardedFiles) (*chunkSt
 	return s, nil
 }
 
-func checkChunkWriter(ctx context.Context, writer []ChunkFile, metadata []FixtureFile) error {
-	actual, err := MeasureChunks(ctx, writer)
+func (p ChunkPlan) checkWriter(ctx context.Context, writer []ChunkFile, metadata []FixtureFile) error {
+	actual, err := measureChunks(ctx, writer, p.large)
 	if err != nil {
 		return err
 	}
@@ -173,9 +173,9 @@ func (s *chunkStorage) inspect(ctx context.Context, validate func([]ChunkFile) e
 	views := make([]chunkView, len(files))
 	first := 0
 	for i, f := range s.plan.files {
-		views[i] = chunkView{ctx, s, &active, first, int64(f.Size)}
-		files[i] = ChunkFile{f.Name, f.ID, int64(f.Size), &views[i]}
-		first += (f.Size + ChunkBytes - 1) / ChunkBytes
+		views[i] = chunkView{ctx, s, &active, first, f.Size}
+		files[i] = ChunkFile{f.Name, f.ID, f.Size, &views[i]}
+		first += int((f.Size + ChunkBytes - 1) / ChunkBytes)
 	}
 	err := func() error {
 		defer func() {
@@ -190,7 +190,7 @@ func (s *chunkStorage) inspect(ctx context.Context, validate func([]ChunkFile) e
 	}
 	for i, f := range s.plan.files {
 		got := files[i]
-		if got.Name != f.Name || got.ID != f.ID || got.Size != int64(f.Size) || got.Content != &views[i] {
+		if got.Name != f.Name || got.ID != f.ID || got.Size != f.Size || got.Content != &views[i] {
 			return ErrReconcile
 		}
 	}

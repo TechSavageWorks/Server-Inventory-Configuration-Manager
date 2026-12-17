@@ -23,6 +23,12 @@ const (
 	ChunkBytes       = 1 << 20
 	MaxChunkSetBytes = 256 << 20
 	chunkFormat      = "continuousrepl/chunks/v1"
+
+	// MaxLargeChunkSetBytes applies only to explicit large inventories.
+	// At most 10,240 whole blocks plus one tail per file. The compact
+	// metadata still fits in the original small FileSet budget.
+	MaxLargeChunkSetBytes int64 = 10 << 30
+	largeChunkFormat            = "continuousrepl/large-chunks/v1"
 )
 
 // ChunkRequest identifies one block in one particular signed index.
@@ -41,10 +47,24 @@ type chunkPart struct {
 	start int64 // offset in the concatenated receiver payload
 }
 
+type chunkMember struct {
+	Name string
+	ID   uint64
+	Size int64
+}
+
+func chunkBounds(large bool) (string, int64) {
+	if large {
+		return largeChunkFormat, MaxLargeChunkSetBytes
+	}
+	return chunkFormat, MaxChunkSetBytes
+}
+
 // ChunkPlan is immutable. It holds only names, sizes and block hashes.
 type ChunkPlan struct {
 	pin   [32]byte
-	files []fileEntry
+	files []chunkMember
+	large bool
 	parts []chunkPart
 	total int64
 }
@@ -56,6 +76,9 @@ type ChunkPlan struct {
 func (p ChunkPlan) SigningBytes() []byte {
 	if p.pin == [32]byte{} {
 		return nil
+	}
+	if p.large {
+		return append([]byte("continuousrepl/authorize-large-chunk-data/v1"), p.pin[:]...)
 	}
 	return append([]byte("continuousrepl/authorize-chunk-data/v1"), p.pin[:]...)
 }
@@ -86,6 +109,17 @@ func chunkRead(r io.ReaderAt, b []byte, offset int64) error {
 // verify the actual files through ChunkReplica. Bound every size and
 // identity before reading anything. No untrusted name forms a path.
 func MeasureChunks(ctx context.Context, files []ChunkFile) ([]FixtureFile, error) {
+	return measureChunks(ctx, files, false)
+}
+
+// MeasureLargeChunks explicitly opts into bounded 64-bit file sizes. The
+// format and signature domain differ even for tiny files. Like the small
+// path this reads every byte and requires an immutable stopped inventory.
+func MeasureLargeChunks(ctx context.Context, files []ChunkFile) ([]FixtureFile, error) {
+	return measureChunks(ctx, files, true)
+}
+
+func measureChunks(ctx context.Context, files []ChunkFile, large bool) ([]FixtureFile, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -96,7 +130,7 @@ func MeasureChunks(ctx context.Context, files []ChunkFile) ([]FixtureFile, error
 		return nil, ErrBudget
 	}
 	files = append([]ChunkFile(nil), files...)
-	remaining := int64(MaxChunkSetBytes)
+	format, remaining := chunkBounds(large)
 	seen := make(map[uint64]bool)
 	for i, f := range files {
 		if !validFileLabel(f.Name) || i > 0 && files[i-1].Name >= f.Name || f.ID == 0 || seen[f.ID] || f.Size < 0 || f.Content == nil {
@@ -114,7 +148,7 @@ func MeasureChunks(ctx context.Context, files []ChunkFile) ([]FixtureFile, error
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		entry := binary.BigEndian.AppendUint64([]byte(chunkFormat), uint64(f.Size))
+		entry := binary.BigEndian.AppendUint64([]byte(format), uint64(f.Size))
 		for off := int64(0); off < f.Size; off += ChunkBytes {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -144,17 +178,28 @@ func MeasureChunks(ctx context.Context, files []ChunkFile) ([]FixtureFile, error
 // neither authority nor completion. Each nonempty file needs exactly
 // ceil(size / ChunkBytes) digests, including one for a partial last block.
 func (s FileSet) Chunks() (ChunkPlan, error) {
+	return s.chunks(false)
+}
+
+// LargeChunks accepts only the explicit large format. Never try the
+// larger budget as a fallback on a failed Chunks call.
+func (s FileSet) LargeChunks() (ChunkPlan, error) {
+	return s.chunks(true)
+}
+
+func (s FileSet) chunks(large bool) (ChunkPlan, error) {
 	if s.pin == [32]byte{} || len(s.files) == 0 {
 		return ChunkPlan{}, ErrCheckpoint
 	}
-	p := ChunkPlan{pin: s.pin}
-	const header = len(chunkFormat) + 8
+	p := ChunkPlan{pin: s.pin, large: large}
+	format, limit := chunkBounds(large)
+	header := len(format) + 8
 	for i, f := range s.views(s.images[1]) {
-		if len(f.Data) < header || !bytes.HasPrefix(f.Data, []byte(chunkFormat)) {
+		if len(f.Data) < header || !bytes.HasPrefix(f.Data, []byte(format)) {
 			return ChunkPlan{}, ErrPayload
 		}
-		length := binary.BigEndian.Uint64(f.Data[len(chunkFormat):header])
-		if length > uint64(MaxChunkSetBytes-p.total) {
+		length := binary.BigEndian.Uint64(f.Data[len(format):header])
+		if length > uint64(limit-p.total) {
 			return ChunkPlan{}, ErrBudget
 		}
 		n := int64(length)
@@ -162,7 +207,7 @@ func (s FileSet) Chunks() (ChunkPlan, error) {
 		if int64(len(hashes)) != ((n+ChunkBytes-1)/ChunkBytes)*sha256.Size {
 			return ChunkPlan{}, ErrPayload
 		}
-		p.files = append(p.files, fileEntry{f.Name, f.ID, int(n)})
+		p.files = append(p.files, chunkMember{f.Name, f.ID, n})
 		for off := int64(0); off < n; off += ChunkBytes {
 			q := ChunkRequest{Set: p.pin, Number: len(p.parts) + 1, File: i, Offset: off, Length: ChunkBytes}
 			if n-off < ChunkBytes {
@@ -206,7 +251,7 @@ func (p ChunkPlan) Read(ctx context.Context, files []ChunkFile, req ChunkRequest
 	}
 	f := files[req.File]
 	want := p.files[req.File]
-	if f.Content == nil || f.Name != want.Name || f.ID != want.ID || f.Size != int64(want.Size) {
+	if f.Content == nil || f.Name != want.Name || f.ID != want.ID || f.Size != want.Size {
 		return ErrReconcile
 	}
 	if err := chunkRead(f.Content, dst, req.Offset); err != nil {
