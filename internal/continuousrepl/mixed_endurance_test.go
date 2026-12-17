@@ -15,12 +15,17 @@ import (
 
 // Keep the whole stopped pair from the preceding round as the next
 // immutable baseline. Each round deliberately uses a fresh bounded epoch.
+type mixedEpoch struct {
+	streams  []*mixedStream
+	base     FrozenGroup
+	owner    *WriterWitness
+	dir      string
+	op       [16]byte
+	dispatch func(int64)
+}
+
 type mixedRound struct {
-	streams                          [2]*mixedStream
-	base                             FrozenGroup
-	owner                            *WriterWitness
-	dir                              string
-	op                               [16]byte
+	mixedEpoch
 	elapsed, wait, storage, response time.Duration
 	lags                             []time.Duration
 	tried, retried, confirmed        int64
@@ -37,7 +42,7 @@ func (r *mixedRound) sample() {
 	}
 }
 
-func (r *mixedRound) begin(t *testing.T) {
+func (r *mixedEpoch) begin(t *testing.T) {
 	t.Helper()
 	var members []FrozenFixture
 	for _, s := range r.streams {
@@ -81,16 +86,7 @@ func (r *mixedRound) drain(t *testing.T, round, groups int, ceiling int64) {
 		if !s.retry && group%stride == 0 {
 			fault = faults[(group/stride+round+lane)%len(faults)]
 		}
-		amount := int64(mixedWidth * s.average)
-		ctx, cancel := context.WithCancel(context.Background())
-		step, err := owner.Step(ctx, sources, func(ctx context.Context, g []Record) ([]byte, time.Duration, error) {
-			return s.exchange(t, ctx, cancel, g, fault)
-		})
-		cancel()
-		if step.Index != lane || step.AttemptedBytes != amount || step.NextRate > ceiling || step.NextRate < limits.Minimum ||
-			s.retry && step.RetriedBytes != amount || !s.retry && step.RetriedBytes != 0 {
-			t.Fatal("wrong turn", turn, step, err)
-		}
+		step := r.turn(t, owner, sources, lane, fault, limits)
 		if step.NextRate < r.minRate {
 			r.minRate = step.NextRate
 		}
@@ -103,39 +99,11 @@ func (r *mixedRound) drain(t *testing.T, round, groups int, ceiling int64) {
 		r.wait += step.Waiting
 		r.storage += step.Delay.Storage
 		r.response += step.Delay.Response
-		if fault != nil {
-			requireError(t, err, fault)
-			if step.ConfirmedRecords != 0 || step.ConfirmedBytes != 0 {
-				t.Fatal("premature confirmation", step)
-			}
-			s.retry = true
-			s.reopen(t)
-			b, e := s.Source.Backlog()
-			requireOK(t, e)
-			p, e := s.Target.Progress()
-			requireOK(t, e)
-			applied := s.confirmed
-			if fault != io.ErrClosedPipe && fault != io.ErrShortWrite {
-				applied += mixedWidth
-			}
-			if b.Delivery.Records != mixedWidth || b.Paused != (fault == ErrPaused) || p.Paused != b.Paused ||
-				p.Applied != uint64(applied) || p.Pending != (fault == io.ErrShortWrite) {
-				t.Fatal("lost held group", fault, b, p)
-			}
-			if fault == ErrPaused {
-				s.pause(t, false)
-			}
-		} else {
-			requireOK(t, err)
-			if step.ConfirmedRecords != mixedWidth || step.ConfirmedBytes != amount {
-				t.Fatal("partial group", step)
-			}
+		if fault == nil {
 			now := time.Now()
-			for _, at := range s.arrival[s.confirmed : s.confirmed+mixedWidth] {
+			for _, at := range s.arrival[s.confirmed-mixedWidth : s.confirmed] {
 				r.lags = append(r.lags, now.Sub(at))
 			}
-			s.confirmed += mixedWidth
-			s.retry = false
 		}
 		if turn%8 == 0 {
 			r.sample()
@@ -155,7 +123,58 @@ func (r *mixedRound) drain(t *testing.T, round, groups int, ceiling int64) {
 	}
 }
 
-func (r *mixedRound) stop(t *testing.T) ([2][]byte, []byte) {
+// Each turn dispatches one complete group. Cross-check the receiver
+// and both source rings after every failure before retrying.
+func (r *mixedEpoch) turn(t *testing.T, owner *AdaptiveGroups, sources []*BufferedSource, lane int, fault error, limits AdaptiveLimits) AdaptiveStep {
+	t.Helper()
+	s := r.streams[lane]
+	amount := int64(mixedWidth * s.average)
+	ctx, cancel := context.WithCancel(context.Background())
+	step, err := owner.Step(ctx, sources, func(ctx context.Context, g []Record) ([]byte, time.Duration, error) {
+		if r.dispatch != nil {
+			r.dispatch(amount)
+		}
+		return s.exchange(t, ctx, cancel, g, fault)
+	})
+	cancel()
+	if step.Index != lane || step.AttemptedBytes != amount || step.NextRate > limits.Maximum || step.NextRate < limits.Minimum ||
+		s.retry && step.RetriedBytes != amount || !s.retry && step.RetriedBytes != 0 {
+		t.Fatal("wrong turn", lane, step, err)
+	}
+	if fault != nil {
+		requireError(t, err, fault)
+		if step.ConfirmedRecords != 0 || step.ConfirmedBytes != 0 {
+			t.Fatal("premature confirmation", step)
+		}
+		s.retry = true
+		s.reopen(t)
+		b, e := s.Source.Backlog()
+		requireOK(t, e)
+		p, e := s.Target.Progress()
+		requireOK(t, e)
+		applied := s.confirmed
+		if fault != io.ErrClosedPipe && fault != io.ErrShortWrite {
+			applied += mixedWidth
+		}
+		if b.Delivery.Records != mixedWidth || b.Paused != (fault == ErrPaused) || p.Paused != b.Paused ||
+			p.Applied != uint64(applied) || p.Pending != (fault == io.ErrShortWrite) {
+			t.Fatal("lost held group", fault, b, p)
+		}
+		if fault == ErrPaused {
+			s.pause(t, false)
+		}
+	} else {
+		requireOK(t, err)
+		if step.ConfirmedRecords != mixedWidth || step.ConfirmedBytes != amount {
+			t.Fatal("partial group", step)
+		}
+		s.confirmed += mixedWidth
+		s.retry = false
+	}
+	return step
+}
+
+func (r *mixedEpoch) stop(t *testing.T) ([][]byte, []byte) {
 	t.Helper()
 	ctx := context.Background()
 	var next []FrozenFixture
@@ -178,7 +197,7 @@ func (r *mixedRound) stop(t *testing.T) ([2][]byte, []byte) {
 	read := func() ([]byte, error) {
 		return witness.ReadPin(func() ([]byte, error) { return bytes.Clone(pin), nil })
 	}
-	var result [2][]byte
+	result := make([][]byte, len(r.streams))
 	requireOK(t, pair.InspectInitial(ctx, pairs, traces, read, func(images [][]byte) error {
 		for i, s := range r.streams {
 			if !bytes.Equal(s.image, images[i]) {
@@ -272,6 +291,7 @@ func TestMixedStreamEndurance(t *testing.T) {
 		if !t.Run(fmt.Sprintf("round-%06d", round), func(t *testing.T) {
 			began := time.Now()
 			r := new(mixedRound)
+			r.streams = make([]*mixedStream, len(pair))
 			for i, old := range pair {
 				// Alternate which stream has the larger charge.
 				size := average * (1 + (round+i)%2)
@@ -280,7 +300,8 @@ func TestMixedStreamEndurance(t *testing.T) {
 			r.begin(t)
 			ceiling := int64((4 + 2*(round%3)) << 20)
 			r.drain(t, round, groups, ceiling)
-			next, pin := r.stop(t)
+			images, pin := r.stop(t)
+			next := [2][]byte{images[0], images[1]}
 			r.sample()
 			mixedDelta(t, pair, next)
 			mixedRoles(t)

@@ -20,7 +20,7 @@ type mixedStream struct {
 	tip                               Position
 	image, offer                      []byte
 	arrival                           []time.Time
-	average, total, pattern           int
+	average, total, due, pattern      int
 	confirmed, blocked, peak, reopens int
 	generation                        uint64
 	proof                             []byte
@@ -37,7 +37,7 @@ func startMixed(t *testing.T, baseline []byte, round, lane, groups, average int)
 	id.Epoch = fmt.Sprintf("%032x", round)
 	pair := &initialPair{home: t.TempDir(), retention: t.TempDir(), id: id}
 	s := &mixedStream{initialPair: pair, trace: FixtureTrace{From: id.Boundary(), Image: baseline}, tip: id.Boundary(),
-		image: bytes.Clone(baseline), average: average, total: count, pattern: ((round*2 + lane) * count) % 800000}
+		image: bytes.Clone(baseline), average: average, total: count, due: count, pattern: ((round*2 + lane) * count) % 800000}
 	// Force wrap inside a frame in each of the three rings.
 	unit := int64(mixedWidth * (frameHeader + average))
 	s.Writer = retainedLog(t, s.retention, id, 4*unit+17)
@@ -139,8 +139,11 @@ func (s *mixedStream) appendOne(t *testing.T) bool {
 
 func (s *mixedStream) fill(t *testing.T) {
 	t.Helper()
+	if s.due < len(s.trace.Changes) || s.due > s.total || s.due%mixedWidth != 0 {
+		t.Fatal("invalid scheduled demand", s.due, s.total)
+	}
 	for {
-		for len(s.trace.Changes) < s.total {
+		for len(s.trace.Changes) < s.due {
 			if !s.appendOne(t) {
 				break
 			}
