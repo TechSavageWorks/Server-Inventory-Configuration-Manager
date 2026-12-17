@@ -7425,6 +7425,9 @@ body.sd-rail-wide #tabServers #asToolbar.as-toolbar { flex-wrap: wrap; row-gap: 
 .sd-rail-grip { flex: 0 0 8px; align-self: stretch; cursor: col-resize; touch-action: none; position: relative; outline: none; }
 .sd-rail-grip::after { content: ""; position: absolute; top: 12px; bottom: 12px; left: 3px; width: 2px; border-radius: 1px; background: transparent; }
 .sd-rail-grip:hover::after, .sd-rail-grip.on::after, .sd-rail-grip:focus-visible::after { background: var(--primary); }
+/* Icons only: the grip is a hairline gap (the toggle opens the drawer), and below 900 px the rail slims to 40 px, so narrow windows keep the list width. */
+body:not(.sd-rail-wide) .sd-rail-grip { flex-basis: 3px; }
+@media (max-width: 900px) { body:not(.sd-rail-wide) #migrationNav.sd-rail, body:not(.sd-rail-wide) #discoveryNav.sd-rail { flex-basis: 40px; width: 40px; padding: 6px 2px; } }
 html body .footer.status-bar .status-brand { display: none; }
 @media (max-width: 1599px) {
   #tabServers #asToolbar #asColumns { gap: 0; padding: 0 7px; }
@@ -7612,7 +7615,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 .card-title-row.sd-title-tabs .card-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .card-title-row.sd-title-tabs .srv-switch { margin: 0; flex: 0 1 auto; min-width: 0; }
 .card-title-row.sd-title-tabs .info-toggle { margin-left: auto; }
-#tabServers #asBar > .dock-row:has(#asSelCount[data-none]):not(:has(#asBulkLine:not(.hidden))):not(:has(#asStatus:not(:empty))):not(:has(#asWhy:not(:empty))) { display: none; }
+/* Stitch keeps the work area close to the window edges: an 8 px gutter, so the icon rail costs the list no width at 1024 px. */
+.page { padding-left: 8px; padding-right: 8px; }
 #tabServers #asToolbar .as-inline select { -webkit-appearance: none; appearance: none; padding: 0 20px 0 9px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; background-size: 10px 6px; }
 #tabServers #asToolbar #asStateFilter { width: 64px; max-width: none; }
 #tabServers #asToolbar #asMethod { width: 90px; max-width: none; }
@@ -7621,6 +7625,103 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 #tabServers #asToolbar #asStateFilter.has-filter { width: auto; max-width: 150px; }
 @media (max-width: 1024px) { #tabServers #asToolbar input[type="search"] { flex: 0 0 112px; width: 112px; } #tabServers #asToolbar #asStateFilter.has-filter { max-width: 110px; } }
 @media (max-width: 960px) { #tabServers #asToolbar input[type="search"] { flex: 0 0 92px; width: 92px; min-width: 0; } }
+
+/* ==== Stage design round 2 (James 2026-12-17: "not enough of the stitch design") ==== */
+#globalHeader #tbRefresh, #globalHeader #tbConsoles, #globalHeader #tbSettings { display: none !important; }
+/* What runs now and notification problems live in the status bar (Stitch's top bar has only the fixes pill and Settings). */
+.footer.status-bar { overflow: visible; }
+.footer.status-bar .sd-status-live { display: inline-flex; align-items: center; gap: 6px; position: relative; }
+.footer.status-bar #activityAnchor { position: relative; }
+.footer.status-bar #activityPill { height: 20px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; box-shadow: none; color: var(--ink-2); font: 500 11px/1 var(--sd-ui); }
+.footer.status-bar #activityPill:hover { background: var(--surface-2); color: var(--ink); }
+.footer.status-bar #activityPill .act-dot { width: 6px; height: 6px; }
+.footer.status-bar .act-pop { top: auto; bottom: calc(100% + 6px); right: auto; left: 0; }
+.footer.status-bar #alertsBell { width: 22px; height: 20px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink-2); }
+.footer.status-bar #alertsBell .ui-ico { width: 13px; height: 13px; }
+#globalHeader .gh-center { flex: 0 0 32px; margin-left: auto; }
+#globalHeader .cmd-trigger { width: 32px; height: 28px; padding: 0; justify-content: center; border-color: transparent; background: transparent; }
+#globalHeader .cmd-trigger .cmd-trigger-text, #globalHeader .cmd-trigger kbd { display: none; }
+#globalHeader .gh-right { gap: 8px; }
+#globalHeader #helpMenuButton { width: auto; min-width: 0; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-2); font: 500 12px/1 var(--sd-ui); }
+#globalHeader #helpMenuButton > svg, #globalHeader #helpMenuButton .gh-ico-slot { display: none; }
+#globalHeader #helpMenuButton::after { content: "Settings"; }
+.sd-fixes { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid #E5C07B; border-radius: 999px; background: var(--warning-soft); color: var(--warning-ink); font: 600 12px/1 var(--sd-ui); cursor: pointer; }
+.sd-fixes.hidden { display: none; }
+.sd-fixes-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
+.sd-fixes[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--primary-soft); }
+.sd-fix-drawer { position: fixed; top: 40px; right: 0; bottom: 24px; z-index: 60; width: min(380px, 92vw); display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); box-shadow: -12px 0 28px rgba(16,24,40,.16); }
+.sd-fix-drawer[hidden] { display: none; }
+.sd-fix-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.sd-fix-title { font: 600 15px/1.3 var(--sd-ui); color: var(--ink); }
+.sd-fix-sub { font: 400 12px/1.4 var(--sd-ui); color: var(--ink-2); }
+.sd-fix-close { height: 28px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font: 500 12px var(--sd-ui); cursor: pointer; }
+.sd-fix-list { flex: 1 1 auto; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.sd-fix-card { padding: 12px; border: 1px solid #F0D9A8; border-radius: 8px; background: var(--warning-soft); }
+.sd-fix-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sd-fix-name { padding: 0; border: 0; background: none; font: 700 13px var(--sd-mono); color: var(--ink); cursor: pointer; }
+.sd-fix-stage { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font: 500 11px var(--sd-ui); color: var(--ink-2); }
+.sd-fix-text { margin: 8px 0 10px; font: 400 12px/1.45 var(--sd-ui); color: var(--ink-2); }
+.sd-fix-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.sd-fix-acts button { width: auto; min-width: 0; height: 30px; min-height: 0; padding: 0 12px; font: 600 12px var(--sd-ui); }
+@media (max-height: 640px) { .sd-fix-drawer { top: 34px; } }
+@media (max-width: 1024px) { .sd-fix-drawer { top: 38px; } }
+/* Status bar: Connected, this computer, agents; Theme and Keyboard shortcuts on the right */
+html body .footer.status-bar .status-versions, html body .footer.status-bar .status-note { display: none; }
+.footer.status-bar .sd-status-count:empty { display: none; }
+#statusTheme { width: auto; padding: 0 6px; background: none; border: 0; color: var(--ink-2); font: 400 11px var(--sd-ui); }
+#statusTheme > svg, #statusTheme .gh-ico-slot { display: none; }
+#statusTheme::after { content: "Theme: Light"; }
+:root[data-theme="dark"] #statusTheme::after { content: "Theme: Dark"; }
+.footer.status-bar .sd-status-bw { margin-right: 8px; }
+/* Plans: no second row; About opens from Settings */
+#tabServers > .restore-wrap > .card > .card-header:not(:has(.tool-info:not(.hidden))) { display: none; }
+#tabServers .card-title-row.sd-title-tabs { display: none; }
+/* Toolbar exactly as Stitch: Columns... and Write reports... on the right */
+#tabServers #asToolbar #asColumns { margin-left: auto; }
+#tabServers #asToolbar #asColumns .sd-btn-t { display: inline !important; }
+#tabServers #asToolbar #asColumns svg { display: none; }
+#tabServers #asToolbar #asReport .sd-btn-t { display: inline !important; }
+#tabServers #asToolbar #asReport .sd-btn-s { display: none !important; }
+.sd-cols-select { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.sd-cols-head { font: 600 11px var(--sd-ui); color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+.sd-cols-select .as-inline-t { display: none; }
+/* Now column: words, a bar or the fix; the step chips stay in the details */
+#tabServers #asTable tbody td .vm-track, #mpRows td .vm-track { display: none; }
+#tabServers #asTable tbody td .dp-fix, #tabServers #asTable tbody td .dp-cell > button { height: 24px; min-height: 0; padding: 0 10px; border: 1px solid #E5C07B; border-radius: 6px; background: var(--warning-soft); color: var(--warning-ink); font: 600 12px var(--sd-ui); }
+#tabServers #asTable tbody td[data-col="last"] { font-family: var(--sd-mono); }
+
+/* Pane as Stitch: name, address and how it moves, wave on the right; Next step and This server on the right */
+#tabServers #asPane .dp-head .dp-tools .dp-dock-btn, #tabServers #asPane .dp-head .dp-tools [data-dp-hide] { display: none; }
+#tabServers #asPane .sd-pane-meta { font: 400 13px var(--sd-ui); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#tabServers #asPane .sd-pane-where { margin-left: auto; font: 400 12px var(--sd-mono); color: var(--ink-2); white-space: nowrap; }
+#tabServers #asPane .sd-pane-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 42%); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { #tabServers #asPane .sd-pane-grid { grid-template-columns: minmax(0, 1fr); } }
+#tabServers #asPane .sd-pane-side { display: flex; flex-direction: column; gap: 10px; }
+#tabServers #asPane .sd-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#tabServers #asPane .sd-kpi { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
+#tabServers #asPane .sd-kpi-l { font: 400 11px var(--sd-ui); color: var(--ink-2); }
+#tabServers #asPane .sd-kpi-v { font: 600 15px var(--sd-mono); color: var(--ink); }
+#tabServers #asPane .sd-kpi.zero .sd-kpi-v { color: var(--ink-2); font-weight: 500; }
+#tabServers #asPane .sd-inuse { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); font: 400 12px var(--sd-ui); color: var(--ink); }
+#tabServers #asPane .sd-inuse-h { font-weight: 600; margin-bottom: 4px; }
+#tabServers #asPane .sd-inuse-row { display: flex; justify-content: space-between; gap: 8px; }
+#tabServers #asPane .sd-mono { font-family: var(--sd-mono); }
+#tabServers #asPane .as-meta-strip .vm-track { display: none; }
+
+#tabServers #asPane .rp-head-hint, #tabServers #asTable .as-cust-tag { display: none; }
+#tabServers #asPane .as-meta-strip { border: 0; background: none; padding: 0 0 4px; }
+#tabServers #asPane .sd-pane-grid .as-drives-head { display: none; }
+#tabServers #asPane .sd-pane-grid .rp-cards { display: flex; flex-direction: column; gap: 6px; grid-template-columns: none; }
+#tabServers #asPane .sd-pane-grid .rp-card { padding: 8px 12px; min-height: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); box-shadow: none; }
+#tabServers #asPane .sd-pane-grid .rp-card-top { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "head amount" "bar bar"; gap: 6px 12px; align-items: center; }
+#tabServers #asPane .sd-pane-grid .rp-card-head { grid-area: head; display: flex; align-items: center; gap: 8px; }
+#tabServers #asPane .sd-pane-grid .rp-card-name { font: 700 13px var(--sd-mono); color: var(--ink); }
+#tabServers #asPane .sd-pane-grid .rp-card-how, #tabServers #asPane .sd-pane-grid .rp-card-badge, #tabServers #asPane .sd-pane-grid .rp-card-where,
+#tabServers #asPane .sd-pane-grid .rp-card-secondary, #tabServers #asPane .sd-pane-grid .rp-card-rate, #tabServers #asPane .sd-pane-grid .rp-card-foot, #tabServers #asPane .sd-pane-grid .rp-card-bar .dp-pct { display: none; }
+#tabServers #asPane .sd-pane-grid .rp-card-metrics { grid-area: amount; justify-self: end; margin: 0; }
+#tabServers #asPane .sd-pane-grid .rp-card-amount { font: 400 12px var(--sd-mono); color: var(--ink); white-space: nowrap; }
+#tabServers #asPane .sd-pane-grid .rp-card-bar { grid-area: bar; margin: 0; }
+#tabServers #asPane .sd-pane-grid .rp-card-bar .dp-bar { width: 100%; height: 4px; }
 </style>
 </head>
 <body>
@@ -7653,8 +7754,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
           <button class="pillar-tab tab-button" id="tabButtonMigration" role="tab" aria-controls="tabMigration" aria-selected="false" tabindex="-1" type="button" data-tab="migration" title="Migration and replication">Migrations <span class="pillar-badge tab-badge" id="migrationTabBadge">Ready</span></button>
           <button class="pillar-tab tab-button active" id="tabButtonDiscovery" role="tab" aria-controls="tabDiscovery" aria-selected="true" tabindex="0" type="button" data-tab="discovery">Discovery <span class="pillar-badge tab-badge hidden" id="discoveryTabBadge"></span></button>
           <button class="pillar-tab tab-button" id="tabButtonReport" role="tab" aria-controls="tabReport" aria-selected="false" tabindex="-1" type="button" data-tab="report">Reports <span class="pillar-badge tab-badge" id="reportTabBadge">None</span></button>
+          <button class="pillar-tab sd-nav-hosts" id="tabButtonHosts" type="button" title="Every host, cluster, server and domain server found so far">Hosts</button>
         </nav>
-        <div class="sd-nav-more"><button class="pillar-tab sd-nav-hosts" id="tabButtonHosts" type="button" title="Every host, cluster, server and domain server found so far">Hosts</button></div>
       </div>
 
       <div class="gh-center">
@@ -7668,6 +7769,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
       </div>
 
       <div class="gh-right">
+        <button class="sd-fixes hidden" id="sdFixes" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sdFixDrawer" title="Servers that need you, with the fix for each"><span class="sd-fixes-dot" aria-hidden="true"></span><span id="sdFixesText">0 fixes</span></button>
         <!-- Live Activity Pill + Popover (replaces permanent #activityStrip banner) -->
         <div class="gh-anchor" id="activityAnchor">
           <button class="act-pill is-idle" id="activityPill" type="button" hidden aria-haspopup="true" aria-expanded="false" aria-controls="activityPopover" title="Active collections, copies, syncs, restores, and cutovers">
@@ -7709,7 +7811,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
           <div class="app-menu-pop" id="appMenuPop" hidden role="menu" aria-labelledby="helpMenuButton">
             <div class="app-menu-section"><div class="app-menu-group">File</div><div class="app-menu-list" id="mbFileList" role="group" aria-label="File"><button class="app-menu-item" type="button" role="menuitem" id="mbNewMigration">New migration&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbReadHypervisor">Read VMware or Hyper-V&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbCollect">Document this server&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbOpenReport">Open a report&hellip;</button><button class="app-menu-item hidden" type="button" role="menuitem" id="mbSupport">Export support bundle&hellip;</button></div></div>
             <hr class="app-menu-sep" aria-hidden="true">
-            <div class="app-menu-section"><div class="app-menu-group">View</div><div class="app-menu-list" id="mbViewList" role="group" aria-label="View"><button class="app-menu-item" type="button" role="menuitemradio" aria-checked="true" id="mbViewDiscovery">Discovery<kbd class="app-menu-kbd">Alt+1</kbd></button><button class="app-menu-item" type="button" role="menuitemradio" aria-checked="false" id="mbViewMigration">Migration and replication<kbd class="app-menu-kbd">Alt+2</kbd></button><button class="app-menu-item" type="button" role="menuitemradio" aria-checked="false" id="mbViewReport">Reports<kbd class="app-menu-kbd">Alt+3</kbd></button><button class="app-menu-item" type="button" role="menuitem" id="mbDetails">Details pane</button><button class="app-menu-item" type="button" role="menuitem" id="mbRefresh">Refresh this list<kbd class="app-menu-kbd">F5</kbd></button><button class="app-menu-item" type="button" role="menuitem" id="mbCustomize">Customize toolbar&hellip;</button></div></div>
+            <div class="app-menu-section"><div class="app-menu-group">View</div><div class="app-menu-list" id="mbViewList" role="group" aria-label="View"><button class="app-menu-item" type="button" role="menuitemradio" aria-checked="true" id="mbViewDiscovery">Discovery<kbd class="app-menu-kbd">Alt+1</kbd></button><button class="app-menu-item" type="button" role="menuitemradio" aria-checked="false" id="mbViewMigration">Migration and replication<kbd class="app-menu-kbd">Alt+2</kbd></button><button class="app-menu-item" type="button" role="menuitemradio" aria-checked="false" id="mbViewReport">Reports<kbd class="app-menu-kbd">Alt+3</kbd></button><button class="app-menu-item" type="button" role="menuitem" id="mbDetails">Details pane</button><button class="app-menu-item" type="button" role="menuitem" id="mbRefresh">Refresh this list<kbd class="app-menu-kbd">F5</kbd></button><button class="app-menu-item" type="button" role="menuitem" id="mbCustomize">Customize toolbar&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbAboutScreen">About this screen</button></div></div>
             <hr class="app-menu-sep" aria-hidden="true">
             <div class="app-menu-section"><div class="app-menu-group">Tools</div><div class="app-menu-list" id="mbToolsList" role="group" aria-label="Tools"><button class="app-menu-item" type="button" role="menuitem" id="mbConsoles">VM consoles</button><button class="app-menu-item" type="button" role="menuitem" id="mbAlerts">Alerts&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbRollback">Roll back&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbGrow">Extend Windows drive&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbDiskSize">Disk size calculator&hellip;</button><button class="app-menu-item hidden" type="button" role="menuitem" id="mbSettings">Settings&hellip;</button><button class="app-menu-item hidden" type="button" role="menuitem" id="mbUpdates">Check for updates&hellip;</button></div></div>
             <hr class="app-menu-sep" aria-hidden="true">
@@ -8154,6 +8256,14 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
       <span class="tool-name">Plans<span class="tab-badge tool-badge hidden" id="serversBadge"></span><span class="tab-badge tool-badge hidden" id="plansBadge"></span></span>
       <span class="tool-desc">Every migration and replication job, grouped by plan, with live status. Test and cut over a plan wave by wave.</span>
       <span class="tool-runs"><b>Runs on</b> your admin computer, or the Hyper-V host for plans and tests</span>
+    </button>
+    <button class="tool-item sd-sub-tool" type="button" data-sd-view="plans" aria-pressed="false" title="Waves, cutover actions, boot order and replica checks of each migration plan.">
+      <span class="tool-name">Plan settings</span>
+      <span class="tool-desc">Waves, cutover actions, boot order and replica checks of each migration plan.</span>
+    </button>
+    <button class="tool-item sd-sub-tool" type="button" data-sd-view="history" aria-pressed="false" title="Every migration that ran, with its steps, times and report.">
+      <span class="tool-name">Migration history</span>
+      <span class="tool-desc">Every migration that ran, with its steps, times and report.</span>
     </button>
     <button class="tool-item" type="button" data-tool="hvbuild" aria-pressed="false">
       <span class="tool-name">Build Hyper-V hosts<span class="tab-badge tool-badge hidden" id="hvbuildBadge"></span></span>
@@ -9351,7 +9461,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
             </div>
             <div class="as-filter-bar hidden" id="asFilterBar"></div>
           </div>
-          <div class="as-table-wrap"><table class="vm-table as-table dp-table" id="asTable"><thead><tr><th scope="col"><input type="checkbox" id="asAllRows" aria-label="Select every server shown"></th><th scope="col">Server</th><th scope="col" data-col="wave">Wave</th><th scope="col" data-col="stage">Stage</th><th scope="col">State</th><th scope="col" data-col="last">Last copy</th><th scope="col" data-col="next">Next</th><th scope="col" data-col="cutover">Cutover</th><th scope="col" data-col="method">Moved by</th><th scope="col" data-col="customer">Customer or site</th></tr></thead><tbody id="asRows"></tbody></table></div>
+          <div class="as-table-wrap"><table class="vm-table as-table dp-table" id="asTable"><thead><tr><th scope="col"><input type="checkbox" id="asAllRows" aria-label="Select every server shown"></th><th scope="col">Server</th><th scope="col" data-col="method">How it moves</th><th scope="col" data-col="stage">Stage</th><th scope="col">Now</th><th scope="col" data-col="last">Last copy</th><th scope="col" data-col="wave">Wave / plan</th><th scope="col" data-col="next">Next</th><th scope="col" data-col="cutover">Cutover</th><th scope="col" data-col="customer">Customer or site</th></tr></thead><tbody id="asRows"></tbody></table></div>
           <div class="vm-empty hidden" id="asEmpty"></div>
           <dialog class="shortcuts-dialog act-dialog as-form hidden" id="asFormInstall" aria-labelledby="asInstTitle">
             <div class="shortcuts-head"><h2 id="asInstTitle">Install the agent on the selected servers</h2><button class="secondary-button" data-as-cancel type="button">Close</button></div><div class="about-body">
@@ -10134,7 +10244,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="/app-icon.svg?v=327" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v__APP_VERSION__</strong> · Collector <strong>v__COLLECTOR_VERSION__</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <aside class="sd-fix-drawer" id="sdFixDrawer" hidden aria-labelledby="sdFixTitle"><div class="sd-fix-head"><div><div class="sd-fix-title" id="sdFixTitle">Nothing needs you</div><div class="sd-fix-sub">Blocked items across all migration stages</div></div><button class="sd-fix-close" id="sdFixClose" type="button">Close</button></div><div class="sd-fix-list" id="sdFixList"></div></aside>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="/app-icon.svg?v=327" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v__APP_VERSION__</strong> · Collector <strong>v__COLLECTOR_VERSION__</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11835,7 +11946,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 
   // The top bar's nav row (rule 314): Hosts lights up for Discovered systems,
   // and the Migrations rail is a slim icon column unless widened.
-  function sdNavSync(){var h=byId('tabButtonHosts'),d=byId('tabButtonDiscovery');if(!h){return;}
+  function sdNavSync(){Array.prototype.forEach.call(document.querySelectorAll('.sd-sub-tool[data-sd-view]'),function(b){var on=activeTop==='migration'&&activeTool.migration===b.getAttribute('data-sd-view');b.classList.toggle('active',on);b.setAttribute('aria-pressed',on?'true':'false');});var h=byId('tabButtonHosts'),d=byId('tabButtonDiscovery');if(!h){return;}
     var on=activeTop==='discovery'&&activeTool.discovery==='hosts';h.classList.toggle('active',on);if(on){h.setAttribute('aria-current','page');}else{h.removeAttribute('aria-current');}if(d){d.classList.toggle('sd-yield',on);}}
   // The rail drawer's width (James 2026-12-17: "a collapsible and adjustable drawer"), remembered like its open state.
   function sdRailWidth(w){w=Math.max(160,Math.min(360,Math.round(w)));document.body.style.setProperty('--sd-rail-w',w+'px');try{localStorage.setItem('simm.railW',String(w));}catch(e){}Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-grip'),function(g){g.setAttribute('aria-valuenow',String(w));});return w;}
@@ -11853,13 +11964,74 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
       else if(e.key==='ArrowLeft'){e.preventDefault();if(wide&&w-16<160){sdRailSet(false);}else if(wide){sdRailWidth(w-16);}}
       else if(e.key==='Enter'||e.key===' '){e.preventDefault();sdRailSet(!wide);}});
   }
+
+  // ---- Stage design (rule 314, James 2026-12-17: match Stitch S1-S7) ----
+  // The Fixes pill and drawer (S7): every server that needs you, what
+  // happened, its one fix and Check now, over the list on the right.
+  var sdFixOpen=false;
+
+  // Stage design pane (Stitch S1/S5): drive rows on the left, Network speed
+  // and Hard errors boxes and the in-use files waiting for cutover on the right.
+  function sdPaneGrid(f,r,items){
+    var ds=f.querySelector('[data-as-disks]');if(!ds){return;}
+    var st=r.jobStatus||{},grid=el('div','sd-pane-grid'),side=el('div','sd-pane-side');ds.parentNode.insertBefore(grid,ds);grid.appendChild(ds);grid.appendChild(side);
+    var k=el('div','sd-kpis'),box=function(lbl,val,zero){var b=el('div','sd-kpi'+(zero?' zero':''));b.appendChild(el('div','sd-kpi-l',lbl));b.appendChild(el('div','sd-kpi-v',val));k.appendChild(b);};
+    var bps=Number(r.bytesPerSecond)||0,errs=Number(st.failures)||0;
+    box('Network speed',bps>0?formatBytesShort(bps)+'/s':'Idle',!(bps>0));box('Hard errors',String(errs),!errs);side.appendChild(k);
+    var wait=(items||[]).filter(function(it){return it.waitingCount>0;});
+    if(wait.length){
+      var tot=wait.reduce(function(a,it){return a+it.waitingCount;},0),w=el('div','sd-inuse');
+      w.appendChild(el('div','sd-inuse-h','In-use files waiting for cut over ('+formatCount(tot)+')'));
+      wait.forEach(function(it){var row=el('div','sd-inuse-row');row.appendChild(el('span','',(it.service||it.label||it.name||it.title||'Drive')));row.appendChild(el('span','sd-mono',vmPlural(it.waitingCount,'file')));w.appendChild(row);});
+      side.appendChild(w);
+    }
+  }
+  function sdPaneHead(r){
+    var head=document.querySelector('#asPane .dp-head'),tl=head&&head.querySelector('.dp-title');if(!tl){return;}
+    var meta=head.querySelector('.sd-pane-meta');if(!meta){meta=el('span','sd-pane-meta');tl.parentNode.insertBefore(meta,tl.nextSibling);}
+    var where=head.querySelector('.sd-pane-where');if(!where){where=el('span','sd-pane-where');var tools=head.querySelector('.dp-tools');head.insertBefore(where,tools||null);}
+    if(!r){meta.textContent='';where.textContent='';return;}
+    meta.textContent=[r.address||'',asHowText(r)].filter(function(x){return !!x;}).join(' \u00b7 ');where.textContent=asWaveText(r);
+  }
+  function sdFixesRender(rows){
+    var need=(rows||[]).filter(function(r){return asNeedsYou(r);}),pill=byId('sdFixes'),txt=byId('sdFixesText');if(!pill){return;}
+    pill.classList.toggle('hidden',!need.length);txt.textContent=need.length+(need.length===1?' fix':' fixes');
+    var agents=(rows||[]).filter(function(r){return r.kind==='job'||r.state==='agent';}).length,sc=byId('sdStatusCount');if(sc){sc.textContent=agents?vmPlural(agents,'agent'):'';}
+    byId('sdFixTitle').textContent=need.length?vmPlural(need.length,'server')+' need'+(need.length===1?'s':'')+' you':'Nothing needs you';
+    var list=byId('sdFixList');list.textContent='';
+    need.forEach(function(r){
+      var c=el('div','sd-fix-card'),h=el('div','sd-fix-card-head'),nm=el('button','sd-fix-name',r.name);nm.type='button';nm.title='Show '+r.name+' in the list';
+      nm.addEventListener('click',function(){var b=byId('asRows');if(b&&b.dpPick){b.dpPick(r.key,true);}});
+      h.appendChild(nm);h.appendChild(el('span','sd-fix-stage',AS_STAGE_LABEL[asStageOf(r)]||''));c.appendChild(h);
+      var hint=asRowHint(r);c.appendChild(el('p','sd-fix-text',r.reason||r.cutoverBlocked||hint.text||r.stateText||''));
+      var acts=el('div','sd-fix-acts'),fb=dpFixButton(asDetailMain(r));
+      if(fb){fb.classList.remove('secondary-button','link-button','dp-fix');fb.classList.add('primary-button');acts.appendChild(fb);}
+      else{var ob=el('button','primary-button','Open details\u2026');ob.type='button';ob.addEventListener('click',function(){var b=byId('asRows');if(b&&b.dpPick){b.dpPick(r.key,true);}sdFixShow(false);});acts.appendChild(ob);}
+      var ck=el('button','secondary-button','Check now');ck.type='button';ck.title='Read '+r.name+'’s state again';ck.addEventListener('click',function(){ck.disabled=true;ck.textContent='Checking\u2026';asLoad();});acts.appendChild(ck);
+      c.appendChild(acts);list.appendChild(c);
+    });
+  }
+  (function(){var b=byId('mbAboutScreen');if(b){b.addEventListener('click',function(){var pane=document.querySelector('.tab-panel.active .tool-pane.active')||document.querySelector('.tool-pane.active');var t=pane&&pane.querySelector('.info-toggle');if(t){t.click();var h=t.closest('.card-header');if(h&&h.scrollIntoView){h.scrollIntoView({block:'nearest'});}}});}})();
+  function sdFixShow(open){sdFixOpen=!!open;var d=byId('sdFixDrawer'),p=byId('sdFixes');if(!d){return;}if(open){d.removeAttribute('hidden');}else{d.setAttribute('hidden','');}if(p){p.setAttribute('aria-expanded',open?'true':'false');}if(open){var c=byId('sdFixClose');if(c){c.focus();}}}
+  (function(){
+    var p=byId('sdFixes');if(p){p.addEventListener('click',function(){if(activeTop!=='migration'){switchTab('migration');}showTool('servers');sdFixShow(!sdFixOpen);});}
+    var c=byId('sdFixClose');if(c){c.addEventListener('click',function(){sdFixShow(false);});}
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sdFixOpen){sdFixShow(false);}});
+    // What runs now and the Alerts bell sit in the status bar, beside Connected.
+    var conn=byId('statusConnection'),live=el('span','sd-status-live'),aa=byId('activityAnchor'),bell=byId('alertsBell');if(conn&&aa){conn.parentNode.insertBefore(live,conn.nextSibling);live.appendChild(aa);if(bell){live.appendChild(bell);}}
+    // Network now sits in the status bar; Select rows sits in Columns.
+    var bw=byId('asBwBox'),end=document.querySelector('.footer.status-bar .status-end');if(bw&&end){var host=bw.closest('.bw-host')||bw;end.insertBefore(host,end.firstChild);host.classList.add('sd-status-bw');}
+    var sb=byId('asSelectBy'),cl=byId('colsList');if(sb&&cl){var lab=sb.closest('label');var box=el('div','sd-cols-select');box.appendChild(el('div','sd-cols-head','Select rows'));if(lab){box.appendChild(lab);}cl.parentNode.appendChild(box);}
+  })();
   function sdRailSet(wide){document.body.classList.toggle('sd-rail-wide',!!wide);Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-toggle'),function(b){b.setAttribute('aria-pressed',wide?'true':'false');b.innerHTML=wide?'&laquo;':'&raquo;';b.title=wide?'Hide tool names':'Show tool names';b.setAttribute('aria-label',b.title);});try{localStorage.setItem('simm.railWide',wide?'1':'');}catch(e){}}
   (function(){['discoveryNav','migrationNav'].forEach(function(id){var n=byId(id);if(!n){return;}n.classList.add('sd-rail');if(n.parentNode){n.parentNode.classList.add('sd-rail-layout');}
       if(!n.querySelector('.sd-rail-toggle')){var t=document.createElement('button');t.type='button';t.className='sd-rail-toggle';n.insertBefore(t,n.firstChild);}
       if(n.parentNode&&!(n.nextElementSibling&&n.nextElementSibling.classList.contains('sd-rail-grip'))){sdRailGrip(n);}});
     var rw=0;try{rw=parseInt(localStorage.getItem('simm.railW')||'',10)||0;}catch(e){}if(rw){sdRailWidth(rw);}
     var w='';try{w=localStorage.getItem('simm.railWide')||'';}catch(e){}sdRailSet(!!w);Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-toggle'),function(b){b.addEventListener('click',function(){sdRailSet(!document.body.classList.contains('sd-rail-wide'));});});
-    var h=byId('tabButtonHosts');if(h){h.addEventListener('click',function(){showTool('hosts');sdNavSync();});}})();
+    var h=byId('tabButtonHosts');if(h){h.addEventListener('click',function(){showTool('hosts');sdNavSync();});}
+    // Plan settings and Migration history are views of Plans (one Plans entry, rule 207), shown under it in the drawer.
+    Array.prototype.forEach.call(document.querySelectorAll('.sd-sub-tool[data-sd-view]'),function(b){var v=b.getAttribute('data-sd-view');setTimeout(function(){if(!b.querySelector('.tool-ico')){var ic=uiIcon(v==='history'?'migHistory':'plans');ic.classList.add('tool-ico');ic.setAttribute('aria-hidden','true');b.insertBefore(ic,b.firstChild);}},0);b.addEventListener('click',function(){showTool(v);});});})();
   function showToolPane(id){
     var t=tools[id];if(!t){return;}
     setTimeout(sdNavSync,0);
@@ -11888,7 +12060,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
     if(nav){
       var items=nav.querySelectorAll('[data-tool]');
       for(var j=0;j<items.length;j++){
-        var on=items[j].getAttribute('data-tool')===navId;
+        var dt=items[j].getAttribute('data-tool'),on=dt===navId&&!nav.querySelector('.sd-sub-tool[data-sd-view="'+id+'"]');
         items[j].setAttribute('aria-pressed',on?'true':'false');
         items[j].classList.toggle('active',on);
       }
@@ -16952,7 +17124,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
         if(saved){applySavedOptions(saved);byId('preferencesStatus').textContent='Saved choices restored';}
       }
     }
-    byId('serverName').textContent=state.computerName||'This server'; byId('adminState').textContent=state.isAdministrator?'Administrator':'Not elevated';byId('elevationBadge').textContent=state.isAdministrator?'Administrator':'Not running as administrator';byId('elevationBadge').classList.toggle('warn',!state.isAdministrator);byId('elevationBadge').title=state.isAdministrator?'The application runs with administrator rights on this computer.':'Reading this server, restoring, moving file shares to this computer, receiving and sending disks, and boot and firewall changes need administrator rights. Choose Restart as administrator.';byId('elevateButton').classList.toggle('hidden',!!state.isAdministrator);renderRoleChip(); byId('powerShellState').textContent=state.powerShellVersion||'Available';
+    byId('serverName').textContent=state.computerName||'This server'; byId('adminState').textContent=state.isAdministrator?'Administrator':'Not elevated';byId('elevationBadge').textContent=state.isAdministrator?(state.computerName||'Administrator'):'Not running as administrator';byId('elevationBadge').classList.toggle('warn',!state.isAdministrator);byId('elevationBadge').title=state.isAdministrator?'The application runs with administrator rights on this computer.':'Reading this server, restoring, moving file shares to this computer, receiving and sending disks, and boot and firewall changes need administrator rights. Choose Restart as administrator.';byId('elevateButton').classList.toggle('hidden',!!state.isAdministrator);renderRoleChip(); byId('powerShellState').textContent=state.powerShellVersion||'Available';
     setConfigDisabled(!!state.running); updateWorkflow(state);
     byId('statusTitle').textContent=state.phase||'Ready'; byId('statusMessage').textContent=state.message||'';
     var bn=byId('bundleNotice');bn.textContent=state.bundle||'';bn.className='restore-alert'+(state.bundleFailed?' danger':'')+(state.bundle?'':' hidden'); byId('currentStep').textContent=state.currentStep||'No active collector.';
@@ -17062,7 +17234,9 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   var tabButtons=document.querySelectorAll('.tab-button'); for(var i=0;i<tabButtons.length;i++){tabButtons[i].addEventListener('click',function(){switchTab(this.getAttribute('data-tab'));});}
   // The top tabs move too (rule 131); Alt+1 to 5 keep naming the same
   // sections wherever they are drawn, as Keyboard shortcuts lists them.
-  tmMovable(document.querySelector('.app-tabs'),{key:'top',item:'.tab-button',natural:['migration','discovery','report'],id:function(n){return n.getAttribute('data-tab');},label:function(n){return n.childNodes[0].textContent.trim();}});
+  // Hosts is not a section of its own (it opens Discovered systems), so it follows Discovery wherever Discovery is dragged.
+  function sdHostsPlace(){var h=byId('tabButtonHosts'),d=byId('tabButtonDiscovery');if(h&&d&&d.nextSibling!==h){d.parentNode.insertBefore(h,d.nextSibling);}}
+  tmMovable(document.querySelector('.app-tabs'),{key:'top',item:'.tab-button',moved:sdHostsPlace,natural:['migration','discovery','report'],id:function(n){return n.getAttribute('data-tab');},label:function(n){return n.childNodes[0].textContent.trim();}});sdHostsPlace();
   ['migrationBundle','bundleWebContent'].forEach(function(id){byId(id).addEventListener('change',syncBundleCard);});
   ['bundlePassphrase','bundlePassphraseConfirm','bundleContentLimit'].forEach(function(id){byId(id).addEventListener('input',syncBundleCard);});
   var categoryInputs=document.querySelectorAll('input[data-inventory],input[data-export],#includeSensitive'); for(var ci=0;ci<categoryInputs.length;ci++){categoryInputs[ci].addEventListener('change',function(){
@@ -23143,7 +23317,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
     log.appendChild(fragment);if(follow){log.scrollTop=log.scrollHeight;}
   }
   Array.prototype.forEach.call(document.querySelectorAll('[data-diskrole]'),function(b){b.addEventListener('click',function(){setVmDiskRole(b.getAttribute('data-diskrole'));});});
-  Array.prototype.forEach.call(document.querySelectorAll('[data-tool]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-tool');if(id==='server'&&b.classList.contains('tool-item')&&activeTool.discovery!=='server'){id=srvLast;}if(id==='servers'&&b.classList.contains('tool-item')&&activeTool.migration!=='servers'){id=plansLast;}if(id==='shares'&&b.classList.contains('tool-item')&&activeTool.migration!=='shares'){id=fsLast;}showTool(id);});});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-tool]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-tool');if(id==='server'&&b.classList.contains('tool-item')&&activeTool.discovery!=='server'){id=srvLast;}if(id==='shares'&&b.classList.contains('tool-item')&&activeTool.migration!=='shares'){id=fsLast;}showTool(id);});});
   Array.prototype.forEach.call(document.querySelectorAll('[data-srv-mode]'),function(b){b.addEventListener('click',function(){showTool(b.getAttribute('data-srv-mode'));});});
   Array.prototype.forEach.call(document.querySelectorAll('[data-plans-mode]'),function(b){b.addEventListener('click',function(){showTool(b.getAttribute('data-plans-mode'));});});
   // Start the receiver on the new computer from the job editor (rule 200).
@@ -34038,6 +34212,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
     var body=byId('asRows');body.textContent='';
     asDrawGrouped(body,shown,sum);
     asPaneRender(shown);
+    sdPaneHead(asSelected().length>1?null:shown.filter(function(x){return x.key===asPaneKey;})[0]||null);
+    sdFixesRender(rows);
     var empty=byId('asEmpty');
     empty.textContent='';
     if(!rows.length){empty.appendChild(emptyState('Nothing to show yet','Nothing to show yet. Install the replication agent on the servers you are moving (Replicate servers), create a Migration plan, or read vCenter, ESXi or a Hyper-V host in Discovery to list its VMs here.',[{label:'Start in New migration',primary:true,id:'asEmptyWizard',run:function(){nwStartWith('');}},{label:'Read VMware or Hyper-V in Discovery',run:function(){showTool('environment');}}]));}
@@ -34123,10 +34299,10 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
     // The same columns as Migration plans (VM, Wave, State, Last sync, Next,
     // Cutover), then how it is moved and the customer (Columns… hides them).
     var name=el('td'),nl=el('div','dp-namecell'),nm=el('span','as-name dp-name',r.name);nm.title=r.name+(r.method?'\n'+r.method:'')+(r.detail?'\n'+r.detail:'');nl.appendChild(nm);roleAfter(nm,r);nl.appendChild(el('span','as-method',r.method));if(r.customer){var ct=el('span','as-cust-tag',r.customer);ct.title='Customer or site';nl.appendChild(ct);}if(r.failover){var fo=el('span','rp-chip '+(/down|failed$/i.test(r.failover)?'error':'warning'),r.failover);fo.title=r.failoverWhy||'';fo.setAttribute('data-as-failover',r.key);nl.appendChild(fo);}name.appendChild(nl);tr.appendChild(name);
-    var wv=el('td','',r.wave?String(r.wave):'');wv.setAttribute('data-col','wave');tr.appendChild(wv);
+    var me=el('td','',asHowText(r));me.setAttribute('data-col','method');me.title=r.method||'';tr.appendChild(me);
     tr.appendChild(asStageCell(r));
     tr.appendChild(asRowState(r));
-    var last=el('td');last.setAttribute('data-col','last');if(rpTime(r.lastSync)){last.appendChild(el('span','',mpTime(r.lastSync)));}else if(r.kind==='plan'||r.kind==='job'){last.appendChild(el('span','',r.recovery?'Unknown':'Never'));}
+    var last=el('td');last.setAttribute('data-col','last');if(rpTime(r.lastSync)){last.appendChild(el('span','',fmtWhen(r.lastSync,{today:true})));}else if(r.kind==='plan'||r.kind==='job'){last.appendChild(el('span','',r.recovery?'Unknown':'Never'));}
     if(r.lastRound){var how=mpViaText(r.lastRound.lastVia,r.lastRound.lastMode);if(how.kind){var g=el('span','dp-read '+how.kind,how.kind==='good'?'✓':'!');g.title=how.text;g.setAttribute('aria-label',how.text);last.appendChild(g);}}
     if(r.state!=='cutover'&&r.lagSeconds>=0&&r.limitMinutes&&r.lagSeconds>r.limitMinutes*60){last.appendChild(el('span','dp-hint warn',' '+asAge(r.lagSeconds)+' old'));}
     if(r.recovery&&r.state!=='cutover'){
@@ -34135,12 +34311,18 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
       last.appendChild(el('div','dp-hint'+(rec.clockError||rec.stale?' warn':''),rec.clockError?'Check clocks':rec.stale?'Last known':rec.verifiedAgeSeconds>=0?(rec.verifiedCurrent?'Verified ':'Last verified ')+rpAge(rec.verifiedAgeSeconds)+' ago':'Verification unknown'));
     }
     tr.appendChild(last);
+    var wv=el('td','',asWaveText(r));wv.setAttribute('data-col','wave');tr.appendChild(wv);
     var nx=el('td','',asNextText(r));nx.setAttribute('data-col','next');tr.appendChild(nx);
     var cut=el('td');cut.setAttribute('data-col','cutover');if(r.state==='cutover'&&rpTime(r.cutOver)){cut.appendChild(el('span','',mpTime(r.cutOver)));}else if(asScheduled(r)){cut.appendChild(el('span','mp-chip warning','At '+mpTime(r.cutoverAt)));}tr.appendChild(cut);
-    var me=el('td','',r.method||'');me.setAttribute('data-col','method');tr.appendChild(me);
     var cu=el('td','',r.customer||'');cu.setAttribute('data-col','customer');tr.appendChild(cu);
     return tr;
   }
+  // Stage design (rule 314): "How it moves" names the source side and the target, as Stitch's rows do; Wave / plan joins the wave and the plan or customer.
+  function asHowText(r){
+    var m=String(r.method||''),t=r.kind==='plan'?'vCenter \u2192 Hyper-V':r.kind==='job'?'Agent \u2192 '+(/scale/i.test(r.detail||'')?'Scale':/nutanix/i.test(r.detail||'')?'Nutanix':/proxmox/i.test(r.detail||'')?'Proxmox':'Hyper-V'):r.kind==='move'?'Hyper-V \u2192 Hyper-V':r.kind==='vm'?'Not set up':m;
+    return t||m;
+  }
+  function asWaveText(r){var parts=[];if(r.wave){parts.push('Wave '+r.wave);}var who=r.customer||r.planName||(r.group&&asState&&vmArr(asState.summary&&asState.summary.plans).filter(function(p){return p.id===r.group;}).map(function(p){return p.name;})[0])||'';if(who&&!/^Wave /.test(who)){parts.push(who);}return parts.join(' \u00b7 ');}
   function asNextText(r){if(r.state==='cutover'){return '';}if(r.state==='paused'){return 'Paused';}if(r.state==='testing'){return 'After the test';}return rpTime(r.nextSync)?mpTime(r.nextSync):'';}
   function asHasProgress(r){return !!asLiveStep(r)||r.percent>=0;}
   // One line, as a Migration plans row: the step strip, then a running
@@ -34158,6 +34340,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
     if(asHasProgress(r)&&r.state!=='failed'){asProgressInto(sl,r,true);return td;}
     var h=asRowHint(r);if(!rtk&&h.text===r.stateText){h.text='';}// the chip already says it
     if(!h.text){var rh=asReadyHint(r);if(rh){h=rh;}}
+    if(!h.text&&rtk&&r.stateText){h={text:r.stateText,tone:''};}// Stage design: the Now column says the state in words (the step chips stay in the details)
     if(h.text){var hs=el('span','dp-hint'+(h.tone?' '+h.tone:''),h.text);hs.title=h.title||h.text;sl.appendChild(hs);}if(h.tone==='bad'||h.tone==='warn'){var fb=dpFixButton(asDetailMain(r));if(fb){sl.appendChild(fb);}}
     return td;
   }
@@ -34331,7 +34514,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
         strip.appendChild(mRight);
         f.appendChild(strip);
         if(asHasProgress(r)){var pg=el('div','as-progress');asProgressInto(pg,r,false);f.appendChild(pg);}
-        asJobDisks(f,r,jobItems,jobAgErr);
+        asJobDisks(f,r,jobItems,jobAgErr);sdPaneGrid(f,r,jobItems);
         var qa=el('div','dp-actions');
         if(!sel.length){asAppendSingleRowActions(qa,r,true);}
         var hb=el('button','secondary-button','History\u2026');hb.type='button';hb.setAttribute('data-dp-order','45');hb.setAttribute('data-dp-group','More');hb.setAttribute('aria-haspopup','dialog');hb.addEventListener('click',function(){if(typeof openMigHistoryDrawer==='function'){openMigHistoryDrawer({key:'job:'+r.agent+'|'+r.job,agent:r.agent,job:r.job,name:r.name});}});qa.appendChild(hb);
@@ -34453,7 +34636,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   // account. Columns are only hidden: sorting, selection and bulk actions
   // are unchanged. Customer and Moved by have their own columns when shown
   // (and are then left out under the server's name).
-  var colTables={as:{table:'asTable',title:'Columns of Plans',cols:[{id:'wave',label:'Wave',on:true},{id:'stage',label:'Stage',on:true},{id:'last',label:'Last copy',on:true},{id:'next',label:'Next sync',on:true},{id:'cutover',label:'Cutover',on:true},{id:'method',label:'Moved by',on:true},{id:'customer',label:'Customer or site',on:false}]}},colsOpenKey='';
+  var colTables={as:{table:'asTable',title:'Columns of Plans',cols:[{id:'method',label:'How it moves',on:true},{id:'stage',label:'Stage',on:true},{id:'last',label:'Last copy',on:true},{id:'wave',label:'Wave / plan',on:true},{id:'next',label:'Next sync',on:false},{id:'cutover',label:'Cutover',on:false},{id:'customer',label:'Customer or site',on:false}]}},colsOpenKey='';
   function colShown(key,c){var s=place.cols&&place.cols[key];return s&&typeof s[c.id]==='boolean'?s[c.id]:c.on;}
   function colsApply(key){var t=colTables[key],table=t&&byId(t.table);if(!table){return;}t.cols.forEach(function(c){table.classList.toggle('col-off-'+c.id,!colShown(key,c));});}
   function colsApplyAll(){Object.keys(colTables).forEach(colsApply);}
@@ -42553,7 +42736,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   // place.order.toolbar). A second group mirrors the main actions of the
   // tool shown: each clicks the screen's own button, so every check and
   // confirmation stays that button's own.
-  var tbIcons={directory:'directory',wizard:'wizard',servers:'servers',plans:'plans',replicate:'replicate',movevms:'movevm',environment:'discover',server:'document',hosts:'archive',others:'remoteread',guest:'guest',rollback:'history',alerts:'bell',backups:'backup',compare:'compare',plan:'runbook',hvbuild:'build',failover:'failover',diskcopy:'diskcopy',shares:'shares',files:'filesync',sqlmove:'database',dcmove:'domain',convert:'convert',restore:'restoreRoles'};
+  var tbIcons={directory:'directory',wizard:'wizard',servers:'servers',plans:'plans',replicate:'replicate',movevms:'movevm',environment:'discover',server:'document',hosts:'archive',others:'remoteread',guest:'guest',rollback:'history',history:'migHistory',alerts:'bell',backups:'backup',compare:'compare',plan:'runbook',hvbuild:'build',failover:'failover',diskcopy:'diskcopy',shares:'shares',files:'filesync',sqlmove:'database',dcmove:'domain',convert:'convert',restore:'restoreRoles'};
   // Tool lists show an icon and the name only (rule 205); what the tool does is its tooltip and its About.
   (function navIcons(){Array.prototype.forEach.call(document.querySelectorAll('.tool-nav .tool-item[data-tool]'),function(it){if(it.querySelector('.tool-ico')){return;}var id=it.getAttribute('data-tool'),ic=uiIcon(tbIcons[id]||'go');ic.classList.add('tool-ico');ic.setAttribute('aria-hidden','true');it.insertBefore(ic,it.firstChild);var d=it.querySelector('.tool-desc');if(d&&!it.title){it.title=d.textContent.replace(/\s+/g,' ').trim();}});})();
   var tbDefault=['servers','wizard','replicate','environment','rollback'];
@@ -42653,7 +42836,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   }
 
   function hydrateHeaderIcons(){
-    Array.prototype.forEach.call(document.querySelectorAll('#globalHeader [data-icon], #cmdDialog [data-icon], #tabReport [data-icon]'),function(node){
+    Array.prototype.forEach.call(document.querySelectorAll('#globalHeader [data-icon], .sd-status-live [data-icon], #cmdDialog [data-icon], #tabReport [data-icon]'),function(node){
       if(node.querySelector('svg')){return;}
       var name=node.getAttribute('data-icon');
       if(!name){return;}
@@ -43096,12 +43279,12 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   // rows need the operator. Every row keeps its one home in this list; a
   // stage only filters it. Needs you is the attention bucket.
   var AS_STAGES = [
-    { id: 'all', filter: 'all', label: 'All', sub: 'Every server and job', title: 'Show every server, VM and job' },
-    { id: 'discover', filter: 'stage:discover', label: 'Discover', sub: 'Not moving yet', title: 'Read in Discovery or with an agent installed, and nothing moves it yet' },
-    { id: 'plan', filter: 'stage:plan', label: 'Plan', sub: 'Set up, not started', title: 'In a plan or job whose first copy has not started' },
-    { id: 'replicate', filter: 'stage:replicate', label: 'Replicate', sub: 'Copying or in sync', title: 'Initial copy, syncing, in sync, behind or paused' },
-    { id: 'cutover', filter: 'stage:cutover', label: 'Cut over', sub: 'Testing or cutting over', title: 'Testing, cutover scheduled, cutting over or rolled back' },
-    { id: 'verify', filter: 'stage:verify', label: 'Verify', sub: 'Checks after the move', title: 'Cut over or finished: checks and fix-up after the move' },
+    { id: 'all', filter: 'all', label: 'All', sub: 'Every server in queue', title: 'Show every server, VM and job' },
+    { id: 'discover', filter: 'stage:discover', label: 'Discover', sub: 'Inventory & checks', title: 'Read in Discovery or with an agent installed, and nothing moves it yet' },
+    { id: 'plan', filter: 'stage:plan', label: 'Plan', sub: 'Target & disk map', title: 'In a plan or job whose first copy has not started' },
+    { id: 'replicate', filter: 'stage:replicate', label: 'Replicate', sub: 'Initial & delta copy', title: 'Initial copy, syncing, in sync, behind or paused' },
+    { id: 'cutover', filter: 'stage:cutover', label: 'Cut over', sub: 'Switch to target', title: 'Testing, cutover scheduled, cutting over or rolled back' },
+    { id: 'verify', filter: 'stage:verify', label: 'Verify', sub: 'Boot & service check', title: 'Cut over or finished: checks and fix-up after the move' },
     { id: 'attention', filter: 'bucket:attention', label: 'Needs you', sub: 'Nothing needs you', title: 'Failed, not answering, behind, rolled back, paused or blocked' }
   ];
   var AS_STAGE_LABEL = { discover: 'Discover', plan: 'Plan', replicate: 'Replicate', cutover: 'Cut over', verify: 'Verify' };
@@ -43171,6 +43354,10 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
       s.title = AS_STAGE_LABEL[id] + ': ' + ({ done: 'done', now: 'now', need: 'now, needs you', todo: 'still to come' })[st];
       box.appendChild(s);
     });
+    // Protect (Stitch S1): backups and identity after the move, once the server is verified.
+    var pr = el('span', 'as-stagestep ' + (r.state === 'finished' ? 'now' : 'todo'), 'Protect');
+    pr.setAttribute('role', 'listitem');pr.setAttribute('data-stage-step', 'protect');pr.title = 'Protect: backups and identity after the move (Backups and identity)';
+    box.appendChild(pr);
     return box;
   }
 
@@ -44826,7 +45013,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
       return;
     }
 
-    t.appendChild(el('div', 'dp-tasks-head', 'Tasks'));
+    t.appendChild(el('div', 'dp-tasks-head', d.key === 'as' ? 'Next step' : 'Tasks'));
 
     // 1. Promote single top Next step CTA to solid primary button (.dp-task-primary)
     var primaryItem = dpPickPrimaryTask(list, nSel);
@@ -44853,7 +45040,9 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
     groups.forEach(function (g) {
       var box = el('div', 'dp-task-group');
       if (groups.length > 1 || /^(For the )?\d+ selected$/i.test(g)) {
-        box.appendChild(el('div', 'dp-task-gname', g));
+        var gn = el('div', 'dp-task-gname', d.key === 'as' && (g === 'This VM' || g === 'More') ? 'This server' : g);
+        if (gn.textContent !== g) { gn.setAttribute('data-group', g); }
+        box.appendChild(gn);
       }
       by[g].forEach(function (x) {
         box.appendChild(mk(x, g, 'dp-task dp-task-link'));

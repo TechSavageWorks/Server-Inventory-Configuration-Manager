@@ -1151,7 +1151,8 @@ async function goTool(f,id){
  if(await f.page.locator('#alertsDrawer[open]').count()){await f.page.locator('#alertsDrawerClose').click();await f.page.waitForSelector('#alertsDrawer[open]',{state:'detached'}).catch(()=>{});}
  await f.page.keyboard.press(discoveryTools.includes(id)?'Alt+1':'Alt+2');
  if(id==='server'||id==='others'||id==='collection'){await f.page.locator('#discoveryNav [data-tool="server"]').click();await f.page.locator('.tool-pane.active [data-srv-mode="'+id+'"]').click();return;}
- if(id==='servers'||id==='plans'){await f.page.locator('#migrationNav [data-tool="servers"]').click();await f.page.locator('.tool-pane.active [data-plans-mode="'+id+'"]').click();return;}
+ if(id==='servers'){await f.page.locator('#migrationNav [data-tool="servers"]').click();return;}
+ if(id==='plans'||id==='history'){await f.page.locator('#migrationNav [data-sd-view="'+id+'"]').click();return;}
  if(id==='shares'||id==='files'){await f.page.evaluate(()=>{const d=document.getElementById('migMoreTools');if(d&&!d.open){d.open=true;}});await f.page.locator('#migrationNav [data-tool="shares"]').click();await f.page.locator('.tool-pane.active [data-fs-mode="'+id+'"]').click();return;}
  if(!discoveryTools.includes(id)){await f.page.evaluate(t=>{const d=document.getElementById('migMoreTools');if(d&&!d.open&&d.querySelector('[data-tool="'+t+'"]')){d.open=true;}},id);}
  await f.page.locator((discoveryTools.includes(id)?'#discoveryNav':'#migrationNav')+' [data-tool="'+id+'"]').click();
@@ -1267,7 +1268,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
    await f.page.locator('#presetCore').click();f.logs.push('[INFO] Existing diagnostic detail');await f.page.waitForTimeout(1100);f.reject();await f.page.locator('#startButton').click();await f.page.waitForFunction(()=>document.querySelector('#appNotice').textContent.includes('not writable'));assert((await f.page.locator('#logView').textContent()).includes('Existing diagnostic'));assert.equal(await f.page.locator('#profileName').textContent(),'Core server');assert.deepEqual(f.dialogs,[]);
   });
   await check('Application tabs support arrow keys, Home and End with correct selection semantics',async()=>{
-   await f.page.locator('#tabButtonDiscovery').focus();await f.page.keyboard.press('ArrowRight');assert.equal(await f.page.locator('#tabButtonMigration').getAttribute('aria-selected'),'true');await f.page.keyboard.press('End');assert.equal(await f.page.locator('#tabButtonReport').getAttribute('aria-selected'),'true');await f.page.keyboard.press('ArrowLeft');assert.equal(await f.page.locator('#tabButtonMigration').getAttribute('aria-selected'),'true');await f.page.keyboard.press('Home');assert.equal(await f.page.locator('#tabButtonDiscovery').getAttribute('aria-selected'),'true');assert.equal(await f.page.locator('.tab-button').count(),3,'three top pillar tabs');
+   await f.page.locator('#tabButtonMigration').focus();await f.page.keyboard.press('ArrowRight');assert.equal(await f.page.locator('#tabButtonDiscovery').getAttribute('aria-selected'),'true');await f.page.keyboard.press('End');assert.equal(await f.page.locator('#tabButtonReport').getAttribute('aria-selected'),'true');await f.page.keyboard.press('ArrowLeft');assert.equal(await f.page.locator('#tabButtonDiscovery').getAttribute('aria-selected'),'true');await f.page.keyboard.press('Home');assert.equal(await f.page.locator('#tabButtonMigration').getAttribute('aria-selected'),'true');assert.equal(await f.page.locator('.tab-button').count(),3,'three top pillar tabs');
   });
   await check('Log search and severity filters retain all received text and safely render markup',async()=>{
    await openCollection(f);f.logs.push('[WARN] DNS slow','[ERROR] Access denied','[INFO] <img src=x onerror=alert(1)>');for(let i=0;i<100;i++)f.logs.push('[INFO] Row '+i);await f.page.waitForTimeout(1100);
@@ -2567,7 +2568,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#mbViewDiscovery').click();
   assert.equal(await f.page.locator('#tabButtonDiscovery').getAttribute('aria-selected'),'true','App menu > Discovery opens Discovery');
   // Header utility buttons each carry a tooltip, aria-label, and icon.
-  for(const sel of ['#cmdTrigger','#alertsBell','#tbRefresh','#tbConsoles','#tbSettings','#helpMenuButton']){for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('title'))&&(await b.getAttribute('aria-label')),sel+' has a tooltip and a name');assert.equal(await b.locator('svg').count(),1,sel+' shows its icon');}}
+  for(const sel of ['#cmdTrigger','#alertsBell','#tbRefresh','#tbConsoles','#tbSettings','#helpMenuButton']){// Stage design (rule 314): Settings shows its word, the rest keep their icon
+for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('title'))&&(await b.getAttribute('aria-label')),sel+' has a tooltip and a name');assert.equal(await b.locator('svg').count(),1,sel+' shows its icon');}}
   assert.equal(await f.page.locator('#tbSettings svg path').count(),2,'Settings is a gear: its outline and its hub');
   // Customize toolbar dialog opens from the App menu and still supports keyboard + grip reorder.
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#mbCustomize').click();await f.page.waitForSelector('#tbDialog[open]');
@@ -4915,7 +4917,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // in the same place: the item's own actions straight after Next step.
   for(const [tool,pane] of [['plans','#mpPane'],['servers','#asPane'],['rollback','#rbPane']]){await goTool(f,tool);await f.page.waitForSelector(pane+' .dp-tasks .dp-task[data-label="Log"]');await f.page.waitForTimeout(150);
    const bad=await paneActionsInBody(f.page);assert.deepEqual(bad,[],tool+': '+bad.join('; '));
-   const groups=await f.page.locator(pane+' .dp-tasks .dp-task-gname').evaluateAll(l=>l.map(x=>x.textContent));assert(!groups.length||(groups.indexOf('This VM')>=0&&groups.indexOf('This VM')<=1),tool+' lists the VM\'s own actions next: '+groups.join(', '));}
+   const groups=await f.page.locator(pane+' .dp-tasks .dp-task-gname').evaluateAll(l=>l.map(x=>x.textContent));const own=groups.findIndex(g=>g==='This VM'||g==='This server');assert(!groups.length||(own>=0&&own<=1),tool+' lists the VM\'s own actions next: '+groups.join(', '));}
   // The Tasks column of each pane lists them.
   await goTool(f,'servers');await f.page.waitForFunction(()=>['New VM console','Source console','Log','Open plan','Open in Roll back','Open in Discovery'].every(l=>Array.prototype.some.call(document.querySelectorAll('#asPane .dp-tasks .dp-task'),b=>b.getAttribute('data-label')===l)));
   // Open in Migration plans shows the VM picked in its plan.
@@ -5159,7 +5161,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  await check('Everything goes to one output folder, and earlier output on the Desktop moves in with one click',async()=>{const f=await fixture(browser);try{
   f.tidy.folders=[{folder:'C:\\Users\\admin\\Desktop',items:[{name:'VMware_vc01.example.com',what:'VMware discovery read',folder:true,bytes:48234496,exists:true},{name:'Verification',what:'Reports',folder:true,bytes:912384,exists:false},{name:'SRV01_ServerInventory_20261201_101010.zip',what:'Server collection package',folder:false,bytes:2048,exists:false}]}];
   // Opening Settings looks again; Discovery shows the same line.
-  await f.page.locator('#tbSettings').click();await settingsTab(f,'storage');await f.page.waitForFunction(()=>/3 earlier items .* on the Desktop/.test(document.querySelector('#setTidy').textContent));await f.page.locator('#settingsClose').click();
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await settingsTab(f,'storage');await f.page.waitForFunction(()=>/3 earlier items .* on the Desktop/.test(document.querySelector('#setTidy').textContent));await f.page.locator('#settingsClose').click();
   await goTool(f,'environment');
   await f.page.waitForFunction(()=>/3 earlier items .* on the Desktop/.test(document.querySelector('#vmTidy').textContent));
   const before=await f.page.locator('#vmOutputRoot').boundingBox();
@@ -5175,7 +5177,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>/2 earlier items/.test(document.querySelector('#vmTidy').textContent));
   const after=await f.page.locator('#vmOutputRoot').boundingBox();assert.equal(Math.round(after.y),Math.round(before.y),'the folder field does not move');
   // Settings Storage & Output shows the same folder, with Browse and the same move.
-  await f.page.locator('#tbSettings').click();await f.page.locator('#settingsDialog').waitFor();await settingsTab(f,'storage');
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#settingsDialog').waitFor();await settingsTab(f,'storage');
   assert.equal(await f.page.locator('#setOutputRoot').inputValue(),'C:\\Reports');assert(await f.page.locator('#setOutputRoot + .path-pick-button').isVisible(),'Settings has Browse');
   await f.page.waitForFunction(()=>/2 earlier items/.test(document.querySelector('#setTidy').textContent));
   await f.page.locator('#setOutputRoot').fill('D:\\Everything');await f.page.locator('#setOutputRoot').press('Enter');await f.page.waitForFunction(()=>document.querySelector('#setOutputStatus').textContent==='Saved. New output goes to D:\\Everything.');
@@ -7979,7 +7981,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await (await stage('plan:p1|v5')).textContent(),'Verify');
   await f.page.locator('#asRows tr[data-as-key="job:a2|j2"] .as-name').click();
   await f.page.waitForFunction(()=>document.querySelector('#asPane [data-as-stagepath]')&&document.querySelector('#asPane [data-as-stagepath]').getAttribute('data-as-stagepath')==='replicate');
-  assert.deepEqual(await f.page.locator('#asPane .as-stagestep').evaluateAll(l=>l.map(e=>e.className.replace('as-stagestep ',''))),['done','done','need','todo','todo']);
+  assert.deepEqual(await f.page.locator('#asPane .as-stagestep').evaluateAll(l=>l.map(e=>e.className.replace('as-stagestep ',''))),['done','done','need','todo','todo','todo']);
   await f.page.locator('#asTable th[data-col="stage"] button').click();await f.page.waitForTimeout(150);
   assert.deepEqual(await f.page.locator('#asRows tr[data-as-key] [data-as-stage]').evaluateAll(l=>l.map(e=>e.getAttribute('data-as-stage'))),['discover','discover','plan','replicate','replicate','cutover','verify','verify'],'sorting by Stage follows the stages');
  }finally{await f.close();}});
@@ -10186,7 +10188,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#asRows tr[data-as-key="plan:p1|vm-11"] .as-bar.verify').count(),1,'the read-back bar is marked as verification');
   assert(await f.page.locator('[data-as-act="cutover"]').isDisabled(),'nothing selected');
   assert.equal(await f.page.locator('#asWhy').textContent(),'','no hint to tick servers');assert.equal(await f.page.locator('#asActions > #asWhy').count(),1,'the reason line sits in the action row, so an empty one takes no height (rule 173)');
-  await f.page.locator('#asSelectBy').selectOption('insync');await f.page.waitForFunction(()=>document.querySelector('#asSelCount').textContent==='2 servers selected');
+  await f.page.locator('#asColumns').click();await f.page.locator('#asSelectBy').selectOption('insync');await f.page.locator('#colsClose').click();await f.page.waitForFunction(()=>document.querySelector('#asSelCount').textContent==='2 servers selected');
   assert.equal(await f.page.locator('[data-as-act="cutover"]').textContent(),'Cut over… (2)');
   await f.page.evaluate(()=>document.activeElement.blur());if(!f.errors.length){await f.page.screenshot({path:out+'/all-jobs-and-servers.png'});}assert.equal(await f.page.locator('[data-as-act="createjob"]').textContent(),'Create replication jobs… (0)');
   // Ticked rows: the details pane says how many and Tasks holds the actions for them (rule 207); the bottom bar keeps no buttons.
@@ -10203,7 +10205,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#asBulkDetails').click();assert(await f.page.evaluate(()=>document.querySelector('#asResults').open));assert.equal(await f.page.locator('#asBulkList li').count(),2);await f.page.locator('#asResultsClose').click();
   const cut=f.serverCalls.find(c=>c.body.action==='cutover');assert.deepEqual(cut.body.keys.sort(),['job:a1|j1','plan:p1|vm-10']);assert.equal(cut.body.staggerMinutes,60);assert.equal(cut.body.confirm,'2');assert(!cut.body.at,'now has no time');
   // Create jobs: this Hyper-V host is the default target; no receiver details to type.
-  await f.page.locator('#asSelectBy').selectOption('none');await f.page.locator('[data-as-row="agent:a4"]').check();
+  await f.page.locator('#asColumns').click();await f.page.locator('#asSelectBy').selectOption('none');await f.page.locator('#colsClose').click();await f.page.locator('[data-as-row="agent:a4"]').check();
   await viaTask(f,'[data-as-act="createjob"]');await f.page.waitForSelector('#asFormJobs:not(.hidden)');
   assert(await f.page.locator('#asJobTargetLocal').isChecked());assert(await f.page.locator('#asJobRemoteBox').isHidden());
   assert((await f.page.locator('#asJobLocalText').textContent()).startsWith('This Hyper-V host (HV01)'));
@@ -10661,7 +10663,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const hBig=await f.page.locator('#globalHeader').evaluate(e=>e.getBoundingClientRect().height);
   await f.page.setViewportSize({width:1440,height:900});await f.page.waitForTimeout(80);
   const hMid=await f.page.locator('#globalHeader').evaluate(e=>e.getBoundingClientRect().height);
-  assert(hBig>hMid&&hMid>=34&&hBig<=54,'#globalHeader scales fluidly: '+hBig+' vs '+hMid);
+  assert(hBig>=hMid&&hMid>=34&&hBig<=54,'#globalHeader stays within 34 to 54 px (Stage design: 40 px): '+hBig+' vs '+hMid);
   // Alt+1..3 navigate Discovery, Migration, Reports.
   await f.page.keyboard.press('Alt+2');assert.equal(await f.page.locator('#tabButtonMigration').getAttribute('aria-selected'),'true');
   await f.page.keyboard.press('Alt+3');assert.equal(await f.page.locator('#tabButtonReport').getAttribute('aria-selected'),'true');
@@ -10809,7 +10811,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'replicate');await f.page.locator('#rpAddServer').click();await f.page.waitForSelector('#rpSetupFold[open]');
   await checkDrawer('#rpSetupFold');await f.page.locator('#rpSetupClose').click();
   // Tier 2 8-category Tabbed Settings navigation + Open Alerts shortcut.
-  await f.page.locator('#tbSettings').click();await f.page.waitForSelector('#settingsDialog.set-tabbed[open]');
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.waitForSelector('#settingsDialog.set-tabbed[open]');
   for(const tab of ['general','storage','production','recovery','security','vddk','automation']){
    await settingsTab(f,tab);
    assert.equal(await f.page.locator('#settingsDialog [data-set-tab="'+tab+'"]').getAttribute('aria-selected'),'true','settings tab '+tab+' selected');
@@ -10825,15 +10827,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===2,{timeout:15000});
   await asPick(f,'plan:p1|v1');
   assert(await f.page.locator('#asPane .dp-tasks .dp-task-primary').count()>=1,'top Next step CTA is promoted to .dp-task-primary');
-  const dockBtn=f.page.locator('#asPane .dp-dock-btn');assert(await dockBtn.isVisible(),'Dock toggle visible at 1440px');
-  await dockBtn.click();
-  assert(await f.page.locator('#tabServers .dock-list.dp-dock-right').count()===1,'Details pane docks right at 1440px');
-  await f.page.waitForTimeout(1600);assert(f.uiPlace.saved&&f.uiPlace.saved.dockPos,'dockPos saved in place');
-  // Narrow console (<1101px) falls back cleanly to bottom dock and hides dock-right toggle.
-  await f.page.setViewportSize({width:1008,height:690});await f.page.waitForTimeout(120);
-  assert(await dockBtn.isHidden(),'Dock right toggle hides below 1101px');
-  await f.page.setViewportSize({width:1440,height:900});await f.page.waitForTimeout(120);
-  await dockBtn.click();assert.equal(await f.page.locator('#tabServers .dock-list.dp-dock-right').count(),0,'Dock bottom restores');
+  // Stage design (rule 314, James 2026-12-17): the Migrations pane has no Dock right or Hide details; it stays pinned under the list.
+  assert(await f.page.locator('#asPane .dp-dock-btn').isHidden(),'no Dock toggle in the Migrations pane');
   // Multi-select tints Details Pane header soft blue with Clear button.
   await f.page.locator('#asRows input[data-as-row="plan:p1|v1"]').check();
   await f.page.locator('#asRows input[data-as-row="plan:p1|v2"]').check();
@@ -11020,7 +11015,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await asPane.locator('.as-drives-sum').textContent()).includes('303 files waiting for cutover'));
   const asCards=await asPane.locator('.rp-card').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return {top:Math.round(r.top),height:Math.round(r.height),btns:n.querySelectorAll('button').length,txt:n.textContent};}));
   assert.equal(asCards.length,3,'Plans shows all 3 equal-height drive cards');
-  assert.equal(new Set(asCards.map(c=>c.top)).size,1,'Plans cards align in 3 columns at 1440px');
+  assert.equal(new Set(asCards.map(c=>c.top)).size,3,'Plans shows one drive per row, as Stitch does (rule 314)');
   const asH=asCards.map(c=>c.height);assert(Math.max(...asH)-Math.min(...asH)<=1,'Plans equal card heights: '+asH.join(','));
   for(const c of asCards){assert.equal(c.btns,0);assert(!c.txt.includes('SqlServerWriter timed out'));}
   const asTasksText=await asPane.locator('.dp-tasks [data-label]').evaluateAll(ns=>ns.map(n=>n.getAttribute('data-label')).join('|'));
@@ -13468,7 +13463,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.repl,{serial:1,agents:[{id:'ag1',address:'app01.example.com',name:'APP01',os:'windows',live:{reachable:true,computer:'APP01',platform:'Windows Server 2019',version:'3.5.67',jobs:[{spec:{id:'j1',name:'APP01',disks:[],receiver:{address:'HV01:44380'},shutdownAfterCutover:true,filesOnly:true},status:{state:'idle',message:'Up to date',rounds:6,lastDurationSeconds:180,lastEnd:'2026-12-11T15:30:00Z',recoveryPoint:'2026-12-11T15:30:00Z',disks:[]},rpoSeconds:600}]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
   Object.assign(f.volsync,{running:false,dests:[],plan:{source:'APP01',agent:'ag1',job:'j1',every:15,pairs:[{letter:'C',label:'System',system:true,dest:'C:\\Moved\\C\\',usedBytes:100*GiB,totalBytes:200*GiB,sourceBytes:90*GiB,destUsed:90*GiB,files:1000,syncedFiles:1000,syncedBytes:90*GiB,state:'done',lastPass:'2026-12-11T15:30:00Z',lastOk:'2026-12-11T15:30:00Z'}]}});
   await goTool(f,'servers');
-  await f.page.locator('#tabServers .srv-switch button[data-plans-mode="history"]').click();
+  await f.page.locator('#migrationNav [data-sd-view="history"]').click();
   await f.page.waitForSelector('#tabHistory.active',{timeout:8000});
   await f.page.waitForSelector('#tabHistory [data-mh-row]',{timeout:8000});
   await f.page.locator('#tabHistory [data-mh-row]').first().click();
@@ -13521,7 +13516,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.repl,{serial:1,agents:[]});
   Object.assign(f.volsync,{running:false,dests:[],plan:{source:'APP01',agent:'ag1',job:'j1',every:15,pairs:[{letter:'D',label:'Data',dest:'D:\\Moved\\D\\',usedBytes:100*GiB,totalBytes:200*GiB,sourceBytes:90*GiB,destUsed:90*GiB,files:1000,syncedFiles:1000,syncedBytes:90*GiB,state:'done',lastPass:'2026-12-11T15:30:00Z',lastOk:'2026-12-11T15:30:00Z'}]}});
   await goTool(f,'servers');
-  await f.page.locator('#tabServers .srv-switch button[data-plans-mode="history"]').click();
+  await f.page.locator('#migrationNav [data-sd-view="history"]').click();
   await f.page.waitForSelector('#tabHistory.active',{timeout:8000});
   assert.equal((await f.page.locator('#mhExport').textContent()).trim(),'Export report…');
   await f.page.locator('#mhExport').click();
