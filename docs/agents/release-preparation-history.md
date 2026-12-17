@@ -115,3 +115,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.5.45 release preparation (2026-12-09). An agent keeps earlier consoles' keys so two consoles never pair it back and forth, Pair again never restarts it, and its password reaches the drive copies (#761); Codex follow-ups to 3.5.44 (#759). The published upgrade starts from v3.5.8.
 
 3.6.9 release preparation (2026-12-16). Discovery's VM list keeps the selection's actions in its Tasks column and opens Prepare, Networks and SQL and DC checks of the selection in their own window (#1074, rule 207). Release/next was fast-forwarded to main after 3.6.8 first.
+
+3.6.10 release preparation (2026-12-17). A moved domain controller first start from the DC lab rehearsal on Server2025 (#1079, rule 313): VM-Generation ID safeguard instead of the restored flag where proven, monotonic waits, clock and DNS fixes, bounded repadmin, every-partition replication check, boot.sdi on Server Core. Plans stage strip (#1077, rule 312). The published upgrade starts from v3.5.8.
