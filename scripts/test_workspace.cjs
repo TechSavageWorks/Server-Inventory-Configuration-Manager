@@ -7969,6 +7969,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#asSummary [data-as-filter="stage:plan"]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===8);
   await f.page.locator('#asStateFilter').selectOption('stage:cutover');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1);
   assert((await f.page.locator('#asRows').textContent()).includes('TST01'));
+  // Rule 313: each row's Stage column and the stage path at the top of its details.
+  await f.page.locator('#asStateFilter').selectOption('');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===8);
+  const stage=async k=>f.page.locator('#asRows tr[data-as-key="'+k+'"] [data-as-stage]');
+  assert.equal(await (await stage('plan:p1|v2')).textContent(),'Plan');
+  assert.equal(await (await stage('job:a2|j2')).getAttribute('class'),'as-stage need','Behind is amber: it needs you');
+  assert.equal(await (await stage('plan:p1|v5')).textContent(),'Verify');
+  await f.page.locator('#asRows tr[data-as-key="job:a2|j2"] .as-name').click();
+  await f.page.waitForFunction(()=>document.querySelector('#asPane [data-as-stagepath]')&&document.querySelector('#asPane [data-as-stagepath]').getAttribute('data-as-stagepath')==='replicate');
+  assert.deepEqual(await f.page.locator('#asPane .as-stagestep').evaluateAll(l=>l.map(e=>e.className.replace('as-stagestep ',''))),['done','done','need','todo','todo']);
+  await f.page.locator('#asTable th[data-col="stage"] button').click();await f.page.waitForTimeout(150);
+  assert.deepEqual(await f.page.locator('#asRows tr[data-as-key] [data-as-stage]').evaluateAll(l=>l.map(e=>e.getAttribute('data-as-stage'))),['discover','discover','plan','replicate','replicate','cutover','verify','verify'],'sorting by Stage follows the stages');
  }finally{await f.close();}});
  await check('All jobs and servers: a VM whose sync is running shows Syncing with its progress, overdue or not',async()=>{const f=await fixture(browser);try{
   const now=Date.now(),iso=t=>new Date(t).toISOString();
