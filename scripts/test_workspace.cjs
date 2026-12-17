@@ -1157,10 +1157,12 @@ async function goTool(f,id){
  if(id==='server'||id==='others'||id==='collection'){await f.page.locator('#discoveryNav [data-tool="server"]').click();await f.page.locator('.tool-pane.active [data-srv-mode="'+id+'"]').click();return;}
  if(id==='servers'){await f.page.locator('#migrationNav [data-tool="servers"]').click();return;}
  if(id==='plans'||id==='history'){await f.page.locator('#migrationNav [data-tool="servers"]').click();await f.page.locator('#sdViewSwitch [data-sd-goto="'+id+'"]').click();return;}
- if(id==='shares'||id==='files'){await f.page.evaluate(()=>{const d=document.getElementById('migMoreTools');if(d&&!d.open){d.open=true;}});await f.page.locator('#migrationNav [data-tool="shares"]').click();await f.page.locator('.tool-pane.active [data-fs-mode="'+id+'"]').click();return;}
- if(!discoveryTools.includes(id)){await f.page.evaluate(t=>{const d=document.getElementById('migMoreTools');if(d&&!d.open&&d.querySelector('[data-tool="'+t+'"]')){d.open=true;}},id);}
+ if(id==='shares'||id==='files'){await f.page.evaluate(()=>document.querySelector('#migrationNav [data-tool="shares"]').click());await f.page.locator('.tool-pane.active [data-fs-mode="'+id+'"]').click();return;}
+ // Tools no longer listed in the left bar (James 2026-12-17) open the way Ctrl+K, New migration and Tasks do.
+ if(!discoveryTools.includes(id)&&await f.page.locator('#migMoreTools [data-tool="'+id+'"]').count()){await f.page.evaluate(t=>document.querySelector('#migMoreTools [data-tool="'+t+'"]').click(),id);return;}
  await f.page.locator((discoveryTools.includes(id)?'#discoveryNav':'#migrationNav')+' [data-tool="'+id+'"]').click();
 }
+async function openColLog(f){await f.page.evaluate(()=>{const d=document.getElementById('colLogBlock');if(d&&!d.open){d.querySelector('summary').click();}});await f.page.waitForFunction(()=>{const d=document.getElementById('colLogBlock');return d.open&&d.parentNode===document.body;});}
 async function openCollection(f){
  for(let attempt=0;attempt<3;attempt++){
   await f.page.locator('#tabButtonDiscovery').click();
@@ -1277,10 +1279,10 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   });
   await check('Log search and severity filters retain all received text and safely render markup',async()=>{
    await openCollection(f);f.logs.push('[WARN] DNS slow','[ERROR] Access denied','[INFO] <img src=x onerror=alert(1)>');for(let i=0;i<100;i++)f.logs.push('[INFO] Row '+i);await f.page.waitForTimeout(1100);
-   await f.page.locator('#logLevel').selectOption('issues');assert.equal(await f.page.locator('[data-log-line]:visible').count(),2);await f.page.locator('#logSearch').fill('denied');assert.equal(await f.page.locator('[data-log-line]:visible').count(),1);assert.equal(await f.page.locator('#logView img').count(),0);await f.page.locator('#logSearch').fill('');await f.page.locator('#logLevel').selectOption('all');assert.equal(await f.page.locator('[data-log-line]').count(),f.logs.length);
+   await openColLog(f);await f.page.locator('#logLevel').selectOption('issues');assert.equal(await f.page.locator('[data-log-line]:visible').count(),2);await f.page.locator('#logSearch').fill('denied');assert.equal(await f.page.locator('[data-log-line]:visible').count(),1);assert.equal(await f.page.locator('#logView img').count(),0);await f.page.locator('#logSearch').fill('');await f.page.locator('#logLevel').selectOption('all');assert.equal(await f.page.locator('[data-log-line]').count(),f.logs.length);
   });
   await check('Inspecting older log messages pauses live follow; resuming follows new output',async()=>{
-   await f.page.locator('#followLog').check();await f.page.locator('#logView').evaluate(e=>e.scrollTop=0);await f.page.waitForTimeout(120);assert(!await f.page.locator('#followLog').isChecked());f.logs.push('[ERROR] Latest diagnostic');await f.page.waitForTimeout(1100);assert.equal(await f.page.locator('#logView').evaluate(e=>e.scrollTop),0);await f.page.locator('#followLog').check();assert(await f.page.locator('#logView').evaluate(e=>e.scrollHeight-e.scrollTop-e.clientHeight<5));
+   await openColLog(f);await f.page.locator('#followLog').check();await f.page.locator('#logView').evaluate(e=>e.scrollTop=0);await f.page.waitForTimeout(120);assert(!await f.page.locator('#followLog').isChecked());f.logs.push('[ERROR] Latest diagnostic');await f.page.waitForTimeout(1100);assert.equal(await f.page.locator('#logView').evaluate(e=>e.scrollTop),0);await f.page.locator('#followLog').check();assert(await f.page.locator('#logView').evaluate(e=>e.scrollHeight-e.scrollTop-e.clientHeight<5));
    await f.page.screenshot({path:out+'/collection-desktop.png'});
    await f.page.locator('#clearLogButton').click();assert.equal(await f.page.locator('[data-log-line]').count(),0);assert.equal(f.logs.length,105);
   });
@@ -1327,7 +1329,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.equal(await f.page.locator('#preferencesStatus').textContent(),'Saved choices restored');assert(!await f.page.locator('#revertChoicesButton').isVisible());assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Log issue counts, next issue, clickable metrics and copy work on the received log',async()=>{const f=await fixture(browser);try{
-  await f.context.grantPermissions(['clipboard-read','clipboard-write']);await openCollection(f);
+  await f.context.grantPermissions(['clipboard-read','clipboard-write']);await openCollection(f);await openColLog(f);
   assert(await f.page.locator('#nextIssueButton').isDisabled());assert(await f.page.locator('#copyLogButton').isDisabled());
   f.logs.push('[INFO] Start','[WARN] DNS slow','[INFO] Middle','[ERROR] Access denied','[INFO] End');await f.page.waitForTimeout(1100);
   assert.equal(await f.page.locator('#logLevel option[value=issues]').textContent(),'Warnings and errors (2)');assert.equal(await f.page.locator('#logLevel option[value=error]').textContent(),'Errors only (1)');
@@ -1482,7 +1484,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  await check('Restore tool: Migration rail and Ctrl+K reach it; package buttons follow available packages',async()=>{const f=await fixture(browser);try{
   assert.equal(await f.page.locator('#restoreTabBadge').textContent(),'Ready');
   await goTool(f,'restore');assert.equal(await f.page.locator('#tabButtonMigration').getAttribute('aria-selected'),'true');assert(await f.page.locator('#tabRestore').isVisible());
-  assert.equal(await f.page.locator('#migrationNav [data-tool="restore"]').getAttribute('aria-pressed'),'true');assert(await f.page.locator('#migMoreTools').evaluate(d=>d.open),'specialized tools auto-open for Restore');
+  assert.equal(await f.page.locator('#migrationNav [data-tool="restore"]').getAttribute('aria-pressed'),'true');
   assert(/Discovery, Migration and replication, or Reports/.test(await f.page.locator('#shortcutsDialog').textContent()));
   assert(await f.page.locator('#restoreUseLatest').isDisabled());assert(await f.page.locator('#restoreUseLoaded').isDisabled());assert(await f.page.locator('#restoreReviewButton').isDisabled());assert(await f.page.locator('#restoreBrowse').isEnabled());
   f.state.restore.packages={lastCollection:'',loadedReport:'C:\\Reports\\Loaded'};await f.page.waitForTimeout(1100);assert(await f.page.locator('#restoreUseLatest').isDisabled());assert(await f.page.locator('#restoreUseLoaded').isEnabled());
@@ -2430,8 +2432,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   const dupes=list=>{const by={},bad=[];list.forEach(x=>{if(!x.d){return;}if(by[x.d]&&by[x.d]!==x.name){bad.push(by[x.d]+' = '+x.name);}by[x.d]=by[x.d]||x.name;});return bad;};
   // Every tool on the Discovery and Migration rails has its own unique icon.
   await f.page.keyboard.press('Alt+1');const discIcons=await sig('#discoveryNav .tool-item');
-  await f.page.keyboard.press('Alt+2');await f.page.evaluate(()=>{const d=document.getElementById('migMoreTools');if(d){d.open=true;}});const migIcons=await sig('#migrationNav .tool-item');
-  const railIcons=[...discIcons,...migIcons];assert(railIcons.length>=19,'every rail tool has an icon: '+railIcons.length);assert.deepEqual(dupes(railIcons),[],'two rail tools share an icon');
+  await f.page.keyboard.press('Alt+2');const migIcons=await sig('#migrationNav .tool-item');
+  const railIcons=[...discIcons,...migIcons];assert(railIcons.length>=10,'every rail tool has an icon: '+railIcons.length);assert.deepEqual(dupes(railIcons),[],'two rail tools share an icon');
   // Header utility icons are unique.
   const hdrIcons=await sig('#globalHeader button');assert.deepEqual(dupes(hdrIcons),[],'header controls share an icon');
   // Every item inside the unified App menu has a unique icon within its section and overall.
@@ -7045,7 +7047,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.vm.inventory.vms.find(v=>v.id==='vm-app01').mediaImages=['[DS-SSD-01] ISO Files/en_windows_server_2022.iso'];
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:{known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:false,volumes:[{path:'D:\\',freeBytes:1099511627776,totalBytes:2199023255552,csv:false}]}});
   await f.page.keyboard.press('Alt+2');assert.equal(await f.page.locator('[data-tool="wizard"]').getAttribute('aria-pressed'),'true','New migration is the first thing in Migration and replication');
-  assert(await f.page.locator('#migMoreTools > summary').isVisible(),'the specialized tools are grouped under Manual tools');
+  assert(!(await f.page.locator('#migMoreTools').isVisible()),'the left bar lists only the main tools (James 2026-12-17)');
   assert.equal(await f.page.locator('#nwWhy').textContent(),'Choose what you are moving.');assert(await f.page.locator('#nwNext').isDisabled());
   await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
   assert(await f.page.locator('[data-nw-pick="vm-legacy03"]').isDisabled(),'a blocked VM cannot be ticked');assert((await f.page.locator('#nwVmList').textContent()).includes('Windows Server 2003 is not supported'),'and the list says why');
@@ -10609,7 +10611,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const inView=async(selector,minHeight)=>{const box=await f.page.locator(selector).boundingBox();assert(box&&box.x>=0&&box.y>=0&&box.x+box.width<=size.width+1&&box.y+box.height<=size.height+1&&box.height>=minHeight,label+' '+selector+' '+JSON.stringify(box));};
    assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label);await inView('#helpMenuButton',20);
    await goTool(f,'server');await inView('#startButton',30);await inView('#saveChoicesButton',30);await inView('#configBody',withUpdate?150:200);
-   await openCollection(f);await inView('#logView',90);await inView('#logSearch',24);await inView('#progressValue',10);
+   await openCollection(f);await openColLog(f);await inView('#logView',90);await inView('#logSearch',24);await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>!document.getElementById('colLogBlock').open);await inView('#progressValue',10);
    await f.page.locator('#tabButtonReport').click();await f.page.locator('#repSubtabs [data-rep-view="viewer"]').click();await inView('#emptyLoadPreviousButton',24);await inView('#collapseReportHeaderButton',24);
    const smallText=()=>f.page.evaluate(()=>Array.from(document.querySelectorAll('body *')).filter(e=>e.offsetParent&&e.childNodes.length&&Array.from(e.childNodes).some(n=>n.nodeType===3&&n.nodeValue.trim())&&parseFloat(getComputedStyle(e).fontSize)<10.5).map(e=>e.className||e.id||e.tagName));
    assert.deepEqual(await smallText(),[],label+' report text below 10.5px');
@@ -10629,7 +10631,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await f.page.locator('#migrateCutover').scrollIntoViewIfNeeded();await f.page.locator('#migrateCutover').click();await inView('#migrateConfirmInput',24);await inView('#migrateConfirmButton',28);assert.deepEqual(await smallText(),[],label+' migrate dialog text below 10.5px');
    await f.page.locator('#migrateDialogCancel').click();assert(!await f.page.locator('#migrateDialog').isVisible());
    await goTool(f,'environment');await f.page.locator('#vmwareBody').evaluate(e=>e.scrollTop=0);await inView('#vmwareBody',withUpdate?110:150);await inView('#vmReadBarToggle',24);
-   for(const view of ['env','plan','guest','disks','failover','compare']){await goTool(f,{env:'movevms',disks:'diskcopy'}[view]||view);await inView('[data-tool="'+({env:'movevms',disks:'diskcopy'}[view]||view)+'"]',24);
+   for(const view of ['env','plan','guest','disks','failover','compare']){await goTool(f,{env:'movevms',disks:'diskcopy'}[view]||view);{const rail='#migrationNav > .tool-group [data-tool="'+({env:'movevms',disks:'diskcopy'}[view]||view)+'"]';if(await f.page.locator(rail).isVisible()){await inView(rail,24);}}
     for(const target of {env:['#vmInvTree .vm-inv-row','#vmDrawerTitle','.vm-obj-tab'],plan:['#vmSuggest','#vmWriteRunbook'],guest:['[data-pf-mode]','#pfNext'],disks:['#vmReceiveStart','#vmSendFind','#vmSendStart','#vmMediaBuild'],failover:['#fvRefresh'],compare:['#vmCompareRun','#vmCompareBody tr']}[view]){for(let attempt=0;;attempt++){await f.page.locator(target).first().scrollIntoViewIfNeeded();try{await inView(target+':visible >> nth=0',20);break;}catch(e){if(attempt>=2){throw e;}await f.page.waitForTimeout(300);}}}
     assert.deepEqual(await smallText(),[],label+' vmware '+view+' text below 10.5px');assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label+' vmware overflow');assert(await f.page.locator('#vmwareBody').evaluate(e=>e.scrollWidth<=e.clientWidth+1),label+' vmware panel overflow '+view);}
    if(size.width===784&&!withUpdate){await goTool(f,'environment');await f.page.locator('#vmwareBody').evaluate(e=>e.scrollTop=0);await f.page.screenshot({path:out+'/vmware-800x600.png'});}
@@ -10680,7 +10682,6 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelectorAll('#cmdList .cmd-item').length>=1);
   await f.page.keyboard.press('Enter');
   await f.page.waitForFunction(()=>!document.querySelector('#cmdDialog').open&&document.querySelector('#tabSql').classList.contains('active'));
-  assert(await f.page.locator('#migMoreTools').evaluate(d=>d.open),'jumping to a specialized tool auto-expands #migMoreTools');
   await f.page.keyboard.press('Control+k');await f.page.waitForSelector('#cmdDialog[open]');
   await f.page.locator('#cmdInput').fill('Executive summary');
   await f.page.waitForFunction(()=>/Executive summary/.test((document.querySelector('#cmdList')||{}).textContent||''));
@@ -10739,23 +10740,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#repViewViewer').isVisible());
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Every Browse button matches its path box: same height and centered on it (James 2026-12-17)',async()=>{const f=await fixture(browser);try{
+  await f.page.setViewportSize({width:1440,height:900});const bad=[];let seen=0;
+  for(const tool of ['server','convert','shares','restore','hvbuild','sqlmove','dcmove','diskcopy','backups']){
+   try{await goTool(f,tool);}catch(e){continue;}await f.page.waitForTimeout(150);
+   const r=await f.page.evaluate(()=>{const out=[];let n=0;for(const b of document.querySelectorAll('.tab-panel.active .tool-pane.active button')){if(!/^Browse/.test(b.textContent.trim())||!b.getClientRects().length){continue;}const inp=b.parentElement&&b.parentElement.querySelector('input[type=text],input:not([type])');if(!inp||!inp.getClientRects().length){continue;}n++;const x=b.getBoundingClientRect(),y=inp.getBoundingClientRect();if(Math.abs(x.height-y.height)>1||Math.abs((x.top+x.bottom)/2-(y.top+y.bottom)/2)>1){out.push((b.id||b.textContent.trim())+' '+Math.round(x.height)+'/'+Math.round(y.height)+' px');}}return {out,n};});
+   seen+=r.n;bad.push(...r.out.map(x=>tool+': '+x));}
+  assert(seen>=1,'found Browse buttons to check');assert.deepEqual(bad,[],'Browse buttons that do not match their box');
+ }finally{await f.close();}});
+ await check('Empty states stay inside their card: centered in the list, text wraps, one primary button (James 2026-12-17)',async()=>{const f=await fixture(browser);try{
+  for(const W of [1440,1008]){await f.page.setViewportSize({width:W,height:800});await goTool(f,'hosts');
+   const g=await f.page.evaluate(()=>{const b=document.querySelector('#haTable tbody');b.textContent='';const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=8;td.appendChild(window.emptyStatePhase4('Nothing discovered yet','Read vCenter, ESXi or a Hyper-V host, servers or Active Directory in Discovery. Everything found is kept here, even after it is removed: a-very-long-hostname-without-spaces.example.com',[{label:'Open Discovery',run:()=>{}}]));tr.appendChild(td);b.appendChild(tr);
+    const box=td.querySelector('.empty-modern'),c=box.getBoundingClientRect(),w=document.querySelector('#haTable').closest('.vm-table-wrap').getBoundingClientRect();
+    const out=[...box.querySelectorAll('*')].filter(e=>{const r=e.getBoundingClientRect();return r.width&&(r.left<c.left-1||r.right>c.right+1||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).overflow==='visible');}).map(e=>e.className);
+    return {out,center:Math.abs((c.left+c.right)/2-(w.left+w.right)/2),primary:box.querySelectorAll('.primary-button').length};});
+   assert.deepEqual(g.out,[],W+' empty-state text stays inside the card');assert(g.center<=4,W+' empty state centered in the list: '+g.center);assert.equal(g.primary,1,'the only action is the primary button');}
+ }finally{await f.close();}});
  await check('Phase 3: Trimmed Migration rail, unified Files & shares, Plans stage strip + State dropdown, and universal .wz-stepper',async()=>{const f=await fixture(browser);try{
   f.uiPlace.saved={};await f.page.reload();
   await f.page.setViewportSize({width:1440,height:900});
   await f.page.keyboard.press('Alt+2');
-  // Default Migration rail (streamlined 2026-12-17): New migration and Plans, then closed #migMoreTools (Manual tools) holding the other 14 tools.
+  // Default Migration rail (James 2026-12-17): New migration, Plans and the main tools only; the rest open from New migration, Tasks, the Plans strip and Ctrl+K.
   const primary=await f.page.locator('#migrationNav > .tool-group > .tool-item[data-tool]').evaluateAll(l=>l.map(x=>x.getAttribute('data-tool')));
-  assert.deepEqual(primary,['wizard','servers'],'2 primary Migration tools');
-  assert.equal(await f.page.locator('#migMoreTools').evaluate(d=>d.open),false,'Manual & specialized tools starts closed');
+  assert.deepEqual(primary,['wizard','servers','replicate','movevms','hvbuild','convert'],'main Migration tools first, in use order');
   const moreTools=await f.page.locator('#migMoreTools .tool-item[data-tool]').evaluateAll(l=>l.map(x=>x.getAttribute('data-tool')));
-  assert.equal(moreTools.length,14,'14 manual tools inside #migMoreTools: '+moreTools.join(','));
-  // Expanding persists across reload, and sameKinds padding matches across primary + specialized items.
-  await f.page.locator('#migMoreTools > summary').click();
-  assert.equal(await f.page.locator('#migMoreTools').evaluate(d=>d.open),true);
+  assert.equal(moreTools.length,10,'the other tools stay reachable (hidden entries): '+moreTools.join(','));assert(!(await f.page.locator('#migMoreTools').isVisible()),'no Manual tools fold in the left bar');
+  // Left bar items share uniform padding and type.
   const sigs=await kindSignatures(f.page);assert.deepEqual(mismatchedKinds(kindsSeen({},sigs)),[],'rail items share uniform padding/typography');
-  await f.page.waitForTimeout(1600);assert(f.uiPlace.saved&&f.uiPlace.saved.migMoreOpen,'#migMoreTools open state persisted');
-  await f.page.reload();await f.page.keyboard.press('Alt+2');
-  await f.page.waitForFunction(()=>document.querySelector('#migMoreTools').open);
   // Unified Files & shares switcher toggles between One-time share migration and Continuous folder replication.
   await goTool(f,'shares');assert(await f.page.locator('#tabMigrate').isVisible());
   await f.page.locator('#tabMigrate [data-fs-mode="files"]').click();assert(await f.page.locator('#tabFiles').isVisible());

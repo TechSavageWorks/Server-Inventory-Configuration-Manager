@@ -7833,6 +7833,49 @@ html body details.migrate-log-block[open] > summary::after, html body details#rl
   content: "Close"; margin-left: auto; height: 24px; padding: 0 9px; border: 1px solid var(--line-strong, #c9d1dc); border-radius: 6px; font: 500 12px/22px var(--sd-ui, inherit); color: var(--ink, #1b2430); }
 html body details.migrate-log-block[open] > summary::before, html body details#rlLogBox[open] > summary::before, html body details.rd-log[open] > summary::before { display: none; }
 html body details.migrate-log-block[open] > .log-view, html body details#rlLogBox[open] > .log-view, html body details.rd-log[open] > .log-view { height: calc(100vh - 150px); min-height: 120px; max-height: none; overflow: auto; box-sizing: border-box; }
+
+/* Empty states (James 2026-12-17 "this is ugly"): centered, text wraps inside the card, Stitch type. */
+html body .empty-modern { white-space: normal; overflow-wrap: anywhere; max-width: 420px; padding: 16px 20px; gap: 8px; border: 1px solid var(--line, #e4e8ef); border-radius: 8px; background: var(--surface, #fff); box-shadow: none; }
+html body .empty-modern-title { font: 600 14px/1.3 var(--sd-ui, inherit); color: var(--ink, #101828); }
+html body .empty-modern-desc { display: block; max-width: 340px; font: 400 12.5px/1.5 var(--sd-ui, inherit); color: var(--ink-2, #52647c); white-space: normal; }
+html body td:has(> .empty-modern) { white-space: normal; text-align: center; padding: 20px 8px; }
+html body td > .empty-modern { margin: 0 auto; }
+
+/* Live collection (James 2026-12-17): thin bar, compact tiles, log in the right drawer. */
+html body #collectionProgress, html body .col-prog-track { flex: 0 0 auto; height: 6px; border: 0; border-radius: 3px; background: var(--surface-3, #eef1f5); }
+html body .progress-track { flex-grow: 0; max-height: 10px; }
+html body #tabCollection .col-metrics { display: flex; flex-wrap: wrap; gap: 8px; grid-template-columns: none; }
+html body #tabCollection .col-metric-tile { flex: 0 0 auto; min-width: 128px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; border: 1px solid var(--line, #e4e8ef); border-radius: 8px; background: var(--surface, #fff); }
+html body #tabCollection .col-metric-lbl { font: 500 11px/1.3 var(--sd-ui, inherit); text-transform: none; letter-spacing: 0; color: var(--ink-2, #52647c); }
+html body #tabCollection .col-metric-val { font: 600 18px/1.2 var(--sd-ui, inherit); color: var(--ink, #101828); margin: 0; }
+html body details#colLogBlock[open] .col-log { height: calc(100vh - 240px); min-height: 160px; max-height: none; }
+html body details#colLogBlock[open] .col-log-controls { margin-bottom: 6px; }
+
+/* One Plans nav strip (James 2026-12-17: Plan settings and History were in two places).
+   Plan settings and History show the same Jobs | Servers | Plan settings | History strip as the list. */
+html body #tabPlans .srv-switch, html body #tabHistory .srv-switch { display: none !important; }
+html body .sd-plans-nav { margin: 0 0 8px; }
+html body .sd-view-switch-copy { display: inline-flex; height: 28px; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: var(--surface); }
+html body .sd-view-switch-copy button { height: 26px; min-height: 26px; border: 0; border-radius: 0; background: transparent; padding: 0 10px; font: 500 12px/26px var(--sd-ui); color: var(--ink-2); box-shadow: none; }
+html body .sd-view-switch-copy button + button { border-left: 1px solid var(--line-strong); }
+html body #tabPlans .sd-view-switch-copy [data-sd-goto="plans"], html body #tabHistory .sd-view-switch-copy [data-sd-goto="history"] { background: var(--primary-soft); color: var(--on-primary-soft); font-weight: 600; }
+/* New migration has one home: the left bar. */
+html body #asNewMigration { display: none !important; }
+
+/* Browse buttons match their path box (James 2026-12-17): same 28 px height and style, centered on the box. */
+html body .path-row, html body .cv-row { display: flex; align-items: center; gap: 6px; }
+html body .path-row > input, html body .cv-row > input { height: 28px; min-height: 28px; flex: 1 1 auto; margin: 0; }
+html body .browse-button, html body .path-row > button, html body .cv-row > button, html body button[data-browse], html body .path-pick > button {
+  height: 28px; min-height: 28px; padding: 0 10px; margin: 0; flex: 0 0 auto; align-self: center; border: 1px solid var(--line-strong, #c9d1dc); border-radius: 6px;
+  background: var(--surface, #fff); color: var(--ink, #1b2430); font: 500 12px/26px var(--sd-ui, inherit); box-shadow: none; }
+html body .browse-button:hover, html body .path-row > button:hover, html body .cv-row > button:hover { background: var(--surface-2, #f4f6f9); }
+
+/* Fewer places (James 2026-12-17): the left bar lists only the main tools. The rest open from
+   New migration (What to move), the job's Tasks, the Plans strip and Ctrl+K; their entries stay
+   in the page, hidden, so every link and shortcut still opens them. */
+html body #migMoreTools { display: none !important; }
+html body .sd-plans-nav { display: flex; align-items: center; gap: 8px; }
+html body .sd-plans-nav .sd-runbook-btn { margin-left: auto; height: 28px; }
 </style>
 </head>
 <body>
@@ -7938,9 +7981,9 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
       <div class="tool-host" id="discoveryHost"><div class="tool-current" id="discoveryCurrent"></div>
     <section class="tool-pane" id="tabSetup" aria-label="Servers: what to collect">
       <div class="srv-switch vm-views" role="group" aria-label="Servers">
-        <button type="button" class="vm-view" data-srv-mode="others" aria-pressed="false">Servers</button>
+        <button type="button" class="vm-view" data-srv-mode="others" aria-pressed="false">Server list</button>
         <button type="button" class="vm-view" data-srv-mode="server" aria-pressed="true">What to collect</button>
-        <button type="button" class="vm-view" data-srv-mode="collection" aria-pressed="false">Live collection <span class="tab-badge" data-col-badge>Ready</span></button>
+        <button type="button" class="vm-view" data-srv-mode="collection" aria-pressed="false">Collection progress <span class="tab-badge" data-col-badge>Ready</span></button>
       </div>
       <div class="setup-layout">
         <div class="sidebar">
@@ -8047,9 +8090,9 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     </section>
     <section class="tool-pane active" id="tabRemoteRead" aria-label="Servers: the servers to read">
       <div class="srv-switch vm-views" role="group" aria-label="Servers">
-        <button type="button" class="vm-view" data-srv-mode="others" aria-pressed="true">Servers</button>
+        <button type="button" class="vm-view" data-srv-mode="others" aria-pressed="true">Server list</button>
         <button type="button" class="vm-view" data-srv-mode="server" aria-pressed="false">What to collect</button>
-        <button type="button" class="vm-view" data-srv-mode="collection" aria-pressed="false">Live collection <span class="tab-badge" id="collectionTabBadge" data-col-badge>Ready</span></button>
+        <button type="button" class="vm-view" data-srv-mode="collection" aria-pressed="false">Collection progress <span class="tab-badge" id="collectionTabBadge" data-col-badge>Ready</span></button>
       </div>
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Servers</div><div class="card-subtitle">This server and any other Windows servers, read from this computer: the same inventory, HTML and Word reports and restore package for each, saved in the output folder and opened in Report Viewer. What to collect sets the categories for all of them.</div></div></div>
@@ -8086,9 +8129,9 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     </section>
     <section class="tool-pane" id="tabCollection" aria-label="Servers: live collection">
       <div class="srv-switch vm-views" role="group" aria-label="Servers">
-        <button type="button" class="vm-view" data-srv-mode="others" aria-pressed="false">Servers</button>
+        <button type="button" class="vm-view" data-srv-mode="others" aria-pressed="false">Server list</button>
         <button type="button" class="vm-view" data-srv-mode="server" aria-pressed="false">What to collect</button>
-        <button type="button" class="vm-view" data-srv-mode="collection" aria-pressed="true">Live collection <span class="tab-badge" data-col-badge>Ready</span></button>
+        <button type="button" class="vm-view" data-srv-mode="collection" aria-pressed="true">Collection progress <span class="tab-badge" data-col-badge>Ready</span></button>
       </div>
       <div class="collection-wrap">
         <div class="card">
@@ -8124,6 +8167,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
               <div class="metric metric-action col-metric-tile" role="button" tabindex="0" data-log-filter="issues" title="Show warnings and errors in the log"><div class="metric-label col-metric-lbl">Warnings</div><div class="metric-value col-metric-val tnum" id="warningValue">0</div></div>
               <div class="metric metric-action col-metric-tile" role="button" tabindex="0" data-log-filter="error" title="Show errors in the log"><div class="metric-label col-metric-lbl">Errors</div><div class="metric-value col-metric-val tnum" id="errorValue">0</div></div>
             </div>
+            <details class="migrate-log-block col-log-block" id="colLogBlock"><summary>Log</summary>
             <div class="log-toolbar col-log-controls">
               <div class="log-title">Execution log</div>
               <div class="log-tools">
@@ -8137,6 +8181,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
             </div>
             <div class="log-meta"><span id="logCount" role="status">No messages yet</span><span>Filtering does not change saved logs.</span></div>
             <div class="log-view col-log" id="logView" tabindex="0" aria-label="Execution log"></div>
+            </details>
             <div class="collection-actions">
               <button class="secondary-button danger-button hidden" id="cancelButton" type="button">Cancel collection</button>
               <button class="secondary-button hidden" id="openDiagnosticsButton" type="button">Open diagnostics</button>
@@ -8377,80 +8422,83 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
       <span class="tool-desc">Every migration that ran, with its steps, times and report.</span>
     </button>
   </div>
-  <details class="rail-more" id="migMoreTools">
-    <summary><span class="rail-more-lead"><span class="rail-more-chev" aria-hidden="true">&#9656;</span><span>Manual tools</span></span><span class="rail-more-count">14</span></summary>
-    <div class="rail-more-list">
+  <div class="tool-group sd-tools-group">
+    <div class="tool-group-title">Tools</div>
+    <button class="tool-item" type="button" data-tool="replicate" aria-pressed="false">
+        <span class="tool-name">Replicate servers<span class="tab-badge tool-badge" id="replicationTabBadge">Ready</span></span>
+        <span class="tool-desc">Any Windows or Linux server, physical or virtual, kept in sync by an agent until cutover.</span>
+        <span class="tool-runs"><b>Runs on</b> your admin computer; agent on each source server</span>
+      </button>
+    <button class="tool-item" type="button" data-tool="movevms" aria-pressed="false">
+        <span class="tool-name">Move VMs<span class="tab-badge tool-badge" id="movevmsBadge">Ready</span></span>
+        <span class="tool-desc">VMware or Hyper-V VMs, nothing installed in them. Copy, then cut over.</span>
+        <span class="tool-runs"><b>Runs on</b> the Hyper-V host or your admin computer</span>
+      </button>
     <button class="tool-item" type="button" data-tool="hvbuild" aria-pressed="false">
       <span class="tool-name">Build Hyper-V hosts<span class="tab-badge tool-badge hidden" id="hvbuildBadge"></span></span>
       <span class="tool-desc">Build a standalone Windows host, create a failover cluster or add a node to one.</span>
       <span class="tool-runs"><b>Runs on</b> your admin computer, changing the new Hyper-V nodes</span>
     </button>
-    <button class="tool-item" type="button" data-tool="plan" aria-pressed="false">
-      <span class="tool-name">Plan and runbook</span>
-      <span class="tool-desc">Waves, network map and the runbook (HTML and Word).</span>
-      <span class="tool-runs"><b>Runs on</b> your admin computer</span>
-    </button>
+    <button class="tool-item" type="button" data-tool="convert" aria-pressed="false">
+        <span class="tool-name">Convert disk images<span class="tab-badge tool-badge" id="convertTabBadge">Ready</span></span>
+        <span class="tool-desc">VMDK, VHD(X), qcow2, raw: convert, fix up drivers, send to a host, P2V.</span>
+        <span class="tool-runs"><b>Runs on</b> any Windows computer that reaches the files</span>
+      </button>
+  </div>
+  <details class="rail-more" id="migMoreTools">
+    <summary><span class="rail-more-lead"><span class="rail-more-chev" aria-hidden="true">&#9656;</span><span>Manual tools</span></span><span class="rail-more-count">10</span></summary>
+    <div class="rail-more-list">
+    <button class="tool-item" type="button" data-tool="shares" aria-pressed="false">
+        <span class="tool-name">Files &amp; shares<span class="tab-badge tool-badge" id="migrateTabBadge">Ready</span><span class="tab-badge tool-badge hidden" id="filesBadge"></span></span>
+        <span class="tool-desc">Move file shares one time or replicate chosen folders and shares continuously, then fail over.</span>
+        <span class="tool-runs"><b>Runs on</b> the new file server, or any admin computer</span>
+      </button>
+    <button class="tool-item" type="button" data-tool="restore" aria-pressed="false">
+        <span class="tool-name">Restore &amp; move roles<span class="tab-badge tool-badge" id="restoreTabBadge">Ready</span></span>
+        <span class="tool-desc">Restore a verified configuration package onto a new Windows server, or move roles live from an old server.</span>
+        <span class="tool-runs"><b>Runs on</b> the new Windows server, or your admin computer for live role moves</span>
+      </button>
+    <button class="tool-item" type="button" data-tool="sqlmove" aria-pressed="false">
+        <span class="tool-name">Move SQL databases<span class="tab-badge tool-badge hidden" id="sqlBadge"></span></span>
+        <span class="tool-desc">Databases, logins and jobs to a new SQL Server: backup and restore, log shipping or a distributed availability group.</span>
+        <span class="tool-runs"><b>Runs on</b> your admin computer; nothing installed on the SQL Servers</span>
+      </button>
+    <button class="tool-item" type="button" data-tool="dcmove" aria-pressed="false">
+        <span class="tool-name">Move a domain controller<span class="tab-badge tool-badge hidden" id="dcBadge"></span></span>
+        <span class="tool-desc">Build a new DC like the old one, promote it, move the FSMO roles and demote the old DC, with checks before every change.</span>
+        <span class="tool-runs"><b>Runs on</b> your admin computer; nothing installed on the DCs</span>
+      </button>
     <button class="tool-item" type="button" data-tool="rollback" aria-pressed="false">
       <span class="tool-name">Roll back<span class="tab-badge tool-badge hidden" id="rollbackBadge"></span></span>
       <span class="tool-desc">The migrated server does not work? Turn the new VM off and start the original again, or follow the steps for any other way of moving.</span>
       <span class="tool-runs"><b>Runs on</b> the Hyper-V host or admin computer that cut it over</span>
     </button>
+    <button class="tool-item" type="button" data-tool="guest" aria-pressed="false">
+        <span class="tool-name">Prepare and fix up</span>
+        <span class="tool-desc">Record settings before the move; fix the machine up after it, from outside.</span>
+        <span class="tool-runs"><b>Runs on</b> the Hyper-V host or admin computer; nothing in the machine</span>
+      </button>
+    <button class="tool-item" type="button" data-tool="failover" aria-pressed="false">
+        <span class="tool-name">Start VMs from copies</span>
+        <span class="tool-desc">Test failover or the production VM on Hyper-V.</span>
+        <span class="tool-runs"><b>Runs on</b> the Hyper-V host receiving the copies</span>
+      </button>
     <button class="tool-item" type="button" data-tool="backups" aria-pressed="false">
       <span class="tool-name">Backups and identity<span class="tab-badge tool-badge hidden" id="backupsBadge"></span></span>
       <span class="tool-desc">Is each migrated VM still backed up, and why does it show twice in Acronis or the RMM?</span>
       <span class="tool-runs"><b>Runs on</b> your admin computer; reads Acronis and an RMM export</span>
     </button>
-      <button class="tool-item" type="button" data-tool="replicate" aria-pressed="false">
-        <span class="tool-name">Replicate servers<span class="tab-badge tool-badge" id="replicationTabBadge">Ready</span></span>
-        <span class="tool-desc">Any Windows or Linux server, physical or virtual, kept in sync by an agent until cutover.</span>
-        <span class="tool-runs"><b>Runs on</b> your admin computer; agent on each source server</span>
-      </button>
-      <button class="tool-item" type="button" data-tool="movevms" aria-pressed="false">
-        <span class="tool-name">Move VMs<span class="tab-badge tool-badge" id="movevmsBadge">Ready</span></span>
-        <span class="tool-desc">VMware or Hyper-V VMs, nothing installed in them. Copy, then cut over.</span>
-        <span class="tool-runs"><b>Runs on</b> the Hyper-V host or your admin computer</span>
-      </button>
-      <button class="tool-item" type="button" data-tool="restore" aria-pressed="false">
-        <span class="tool-name">Restore &amp; move roles<span class="tab-badge tool-badge" id="restoreTabBadge">Ready</span></span>
-        <span class="tool-desc">Restore a verified configuration package onto a new Windows server, or move roles live from an old server.</span>
-        <span class="tool-runs"><b>Runs on</b> the new Windows server, or your admin computer for live role moves</span>
-      </button>
-      <button class="tool-item" type="button" data-tool="shares" aria-pressed="false">
-        <span class="tool-name">Files &amp; shares<span class="tab-badge tool-badge" id="migrateTabBadge">Ready</span><span class="tab-badge tool-badge hidden" id="filesBadge"></span></span>
-        <span class="tool-desc">Move file shares one time or replicate chosen folders and shares continuously, then fail over.</span>
-        <span class="tool-runs"><b>Runs on</b> the new file server, or any admin computer</span>
-      </button>
-      <button class="tool-item" type="button" data-tool="sqlmove" aria-pressed="false">
-        <span class="tool-name">Move SQL databases<span class="tab-badge tool-badge hidden" id="sqlBadge"></span></span>
-        <span class="tool-desc">Databases, logins and jobs to a new SQL Server: backup and restore, log shipping or a distributed availability group.</span>
-        <span class="tool-runs"><b>Runs on</b> your admin computer; nothing installed on the SQL Servers</span>
-      </button>
-      <button class="tool-item" type="button" data-tool="dcmove" aria-pressed="false">
-        <span class="tool-name">Move a domain controller<span class="tab-badge tool-badge hidden" id="dcBadge"></span></span>
-        <span class="tool-desc">Build a new DC like the old one, promote it, move the FSMO roles and demote the old DC, with checks before every change.</span>
-        <span class="tool-runs"><b>Runs on</b> your admin computer; nothing installed on the DCs</span>
-      </button>
-      <button class="tool-item" type="button" data-tool="guest" aria-pressed="false">
-        <span class="tool-name">Prepare and fix up</span>
-        <span class="tool-desc">Record settings before the move; fix the machine up after it, from outside.</span>
-        <span class="tool-runs"><b>Runs on</b> the Hyper-V host or admin computer; nothing in the machine</span>
-      </button>
-      <button class="tool-item" type="button" data-tool="failover" aria-pressed="false">
-        <span class="tool-name">Start VMs from copies</span>
-        <span class="tool-desc">Test failover or the production VM on Hyper-V.</span>
-        <span class="tool-runs"><b>Runs on</b> the Hyper-V host receiving the copies</span>
-      </button>
-      <button class="tool-item" type="button" data-tool="diskcopy" aria-pressed="false">
+    <button class="tool-item" type="button" data-tool="plan" aria-pressed="false">
+      <span class="tool-name">Runbook and network map</span>
+      <span class="tool-desc">Waves, network map and the runbook (HTML and Word).</span>
+      <span class="tool-runs"><b>Runs on</b> your admin computer</span>
+    </button>
+    <button class="tool-item" type="button" data-tool="diskcopy" aria-pressed="false">
         <span class="tool-name">Receive and send disks<span class="tab-badge tool-badge" id="diskcopyBadge">Ready</span></span>
         <span class="tool-desc">The receiver every copy goes to, and Send by hand without the agent.</span>
         <span class="tool-runs"><b>Runs on</b> the receiving computer; Send inside the source</span>
       </button>
-      <button class="tool-item" type="button" data-tool="convert" aria-pressed="false">
-        <span class="tool-name">Convert disk images<span class="tab-badge tool-badge" id="convertTabBadge">Ready</span></span>
-        <span class="tool-desc">VMDK, VHD(X), qcow2, raw: convert, fix up drivers, send to a host, P2V.</span>
-        <span class="tool-runs"><b>Runs on</b> any Windows computer that reaches the files</span>
-      </button>
-    </div>
+                        </div>
   </details>
 </nav>
       <div class="tool-host" id="migrationHost"><div class="tool-current" id="migrationCurrent"></div>
@@ -12121,6 +12169,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
   function sdModeSet(m){sdMode=m==='servers'?'servers':'jobs';try{localStorage.setItem('simm.migView',sdMode);}catch(e){}
     document.body.classList.toggle('sd-srv-mode',sdMode==='servers');
     Array.prototype.forEach.call(document.querySelectorAll('#sdViewSwitch [data-sd-mode]'),function(b){var on=b.getAttribute('data-sd-mode')===sdMode;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false');});
+    Array.prototype.forEach.call(document.querySelectorAll('.sd-view-switch-copy [data-sd-mode]'),function(b){b.classList.remove('on');b.setAttribute('aria-selected','false');});
     var t=byId('sdSrvTable');if(t){t.classList.toggle('hidden',sdMode!=='servers');}}
   function sdServerRole(list){var k={};list.forEach(function(r){k[r.kind]=1;});
     if(k.job||k.agent){return 'Source · agent';}if(k.plan){return 'Source VM';}if(k.move){return 'Hyper-V VM';}return 'Found in Discovery';}
@@ -12146,6 +12195,8 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
       if(list.some(function(r){return r.key===asPaneKey;})){tr.classList.add('dp-selected');}
       body.appendChild(tr);});
   }
+  (function(){var sw=byId('sdViewSwitch');if(!sw){return;}['tabPlans','tabHistory'].forEach(function(id){var pane=byId(id);if(!pane){return;}var c=sw.cloneNode(true);c.removeAttribute('id');c.classList.add('sd-view-switch-copy');var bar=el('div','sd-plans-nav');bar.appendChild(c);if(id==='tabPlans'){var rb=el('button','secondary-button sd-runbook-btn','Runbook and network map\u2026');rb.type='button';rb.title='Waves, network map and the runbook (HTML and Word)';rb.addEventListener('click',function(){showTool('plan');});bar.appendChild(rb);}pane.insertBefore(bar,pane.firstChild);
+      c.addEventListener('click',function(e){var g=e.target.closest('[data-sd-goto]');if(g){showTool(g.getAttribute('data-sd-goto'));return;}var b=e.target.closest('[data-sd-mode]');if(b){sdModeSet(b.getAttribute('data-sd-mode'));showTool('servers');}});});})();
   (function(){var sw=byId('sdViewSwitch');if(sw){sw.addEventListener('click',function(e){var g=e.target.closest('[data-sd-goto]');if(g){showTool(g.getAttribute('data-sd-goto'));return;}var b=e.target.closest('[data-sd-mode]');if(b){sdModeSet(b.getAttribute('data-sd-mode'));}});}sdModeSet(sdMode);})();
   function sdFixesRender(rows){
     var need=(rows||[]).filter(function(r){return asNeedsYou(r);}),pill=byId('sdFixes'),txt=byId('sdFixesText');if(!pill){return;}
@@ -12353,7 +12404,9 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     }
     byId('logCount').textContent='No warnings or errors match the current filter.';
   }
-  function showLogFilter(level){byId('logLevel').value=level;byId('logSearch').value='';filterLogs();switchTab('collection');issueCursor=-1;nextIssue();}
+  // The collection log lives in the right-side Log drawer (James 2026-12-17): open it, then lift it to the page synchronously.
+  function colLogOpen(){var d=byId('colLogBlock');if(!d){return;}if(!d.open){d.open=true;}if(!d._sdHome&&d.parentNode!==document.body){var m=document.createComment('log');d.parentNode.insertBefore(m,d);d._sdHome=m;document.body.appendChild(d);}}
+  function showLogFilter(level){byId('logLevel').value=level;byId('logSearch').value='';filterLogs();switchTab('collection');colLogOpen();issueCursor=-1;nextIssue();}
   // VM logs (vmlog.go): each VM's own log and the whole VMware log, kept
   // on disk, opened from a Log button on the VM's row.
   var vmLogOpen=null,vmLogTimer=null,vmLogLast='';
@@ -12921,7 +12974,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     });
     body.textContent='';
     var shown=list.filter(haMatches);
-    if(!list.length){var tr=el('tr',''),td=el('td','');td.colSpan=8;td.appendChild(emptyState('Nothing discovered yet','Read vCenter, ESXi or a Hyper-V host, servers or Active Directory in Discovery. Everything found is kept here, even after it is removed.',[{label:'Open Discovery',run:function(){showTool('environment');}}]));tr.appendChild(td);body.appendChild(tr);}
+    if(!list.length){var tr=el('tr',''),td=el('td','');td.colSpan=8;td.appendChild(emptyState('Nothing discovered yet','Read a host, servers or Active Directory in Discovery and they show up here.',[{label:'Open Discovery',run:function(){showTool('environment');}}]));tr.appendChild(td);body.appendChild(tr);}
     else if(!shown.length){var tr2=el('tr',''),td2=el('td','','Nothing matches.');td2.colSpan=8;tr2.appendChild(td2);body.appendChild(tr2);}
     // Grouped by kind, each group under its own heading row.
     var byGroup={};shown.forEach(function(r){var g=r.group||'hosts';(byGroup[g]=byGroup[g]||[]).push(r);});
@@ -13089,7 +13142,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
       var last=el('td','',mpTime(r.readAt));last.setAttribute('data-sort',r.readAt||'');tr.appendChild(last);
       body.appendChild(tr);
     });
-    if(!rdRows().length&&!rdFilter){var tr3=el('tr',''),td3=el('td','');td3.colSpan=6;td3.appendChild(emptyState('Add other servers','Type server names above, or add VMs read in Discovery, recorded hosts or servers from Active Directory.',[{label:'Add from Discovery or the domain…',run:function(){rdPickOpen();}}]));tr3.appendChild(td3);body.appendChild(tr3);}
+    if(!rdRows().length&&!rdFilter){var tr3=el('tr',''),td3=el('td','');td3.colSpan=6;td3.appendChild(emptyState('Add other servers','Type server names above, or add servers found in Discovery.',[{label:'Add from Discovery or the domain…',run:function(){rdPickOpen();}}]));tr3.appendChild(td3);body.appendChild(tr3);}
     var all=byId('rdAll');if(all){var ks=shown.map(rdK);all.checked=!!ks.length&&ks.every(function(x){return rdSel[x];});all.indeterminate=!all.checked&&ks.some(function(x){return rdSel[x];});}
     var d=rdPaneEl();dpRows(body,d,function(key,byHand){rdShow(key,byHand);});
     var keys=shown.map(rdK),want=rdPaneKey||place.pick.rd||'';if(keys.indexOf(want)<0){var w0=shown.filter(function(r){return r.state==='problem'||r.state==='failed';})[0]||shown[0];want=w0?rdK(w0):'';}
@@ -16775,7 +16828,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     [['all','Jobs',''],['good','In sync','good'],['busy','Copying',''],['warning','Need attention','warning'],['done','Failed over','good']].forEach(function(t){var b=el('button','mp-stat '+t[2]);b.type='button';b.appendChild(el('strong','',String(counts[t[0]])));b.appendChild(el('span','',t[1]));b.setAttribute('data-ff-filter',t[0]);b.setAttribute('aria-pressed',ff.filter===t[0]?'true':'false');sum.appendChild(b);});
     var empty=byId('ffEmpty');empty.textContent='';
     byId('ffTable').classList.toggle('hidden',!jobs.length);
-    if(!jobs.length){empty.appendChild(emptyState('No folder replication jobs yet','Pick the folders or shares of a running server, the server they go to and how often they are copied. The new server pulls only changed files, and you fail over when you are ready.',[{label:'New job\u2026',primary:true,run:function(){ffWizardOpen(null);}}]));}
+    if(!jobs.length){empty.appendChild(emptyState('No folder replication jobs yet','Pick the folders to copy and where they go. Only changes are copied after the first pass.',[{label:'New job\u2026',primary:true,run:function(){ffWizardOpen(null);}}]));}
     var tb=byId('ffRows');tb.textContent='';
     var only=ff.filter&&ff.filter!=='all'?ffFilters[ff.filter]:null;
     jobs.forEach(function(j){
@@ -17102,7 +17155,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     var notes=byId('bkNotes');notes.textContent='';
     vmArr(s.warnings).forEach(function(w){notes.appendChild(errLine('Acronis: '+w,'migrate-detail warning','bkw:'+w));});
     if(s.fixNote){notes.appendChild(el('div','migrate-detail',s.fixNote));}
-    if(!(s.counts&&s.counts.vms)){notes.appendChild(emptyState('No migrated VMs yet','Each VM cut over from this computer (Move VMs, Migration plans, New migration or a platform move) is listed here with its backups.',[]));}
+    if(!(s.counts&&s.counts.vms)){notes.appendChild(emptyState('No migrated VMs yet','Each VM you cut over from this computer shows up here with its backups.',[]));}
     else if(!s.readAt||!mpTime(s.readAt)){notes.appendChild(el('div','vm-note','Read Acronis to see which plans cover each migrated VM.'));}
     bkRows=bkJoin(s);
     var tb=byId('bkCoverage');tb.textContent='';
@@ -17476,7 +17529,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
   function focusTabSearch(){
     var candidates=[];
     if(activeTab==='setup'){candidates=['scopeSearch'];}
-    else if(activeTab==='collection'){candidates=['logSearch'];}
+    else if(activeTab==='collection'){candidates=['logSearch'];colLogOpen();}
     else if(activeTab==='report'){candidates=viewerOpen?['viewerSearchInput','repLibSearch']:['repLibSearch','viewerSearchInput'];}
     else if(activeTab==='servers'){candidates=['asSearch'];}
     else if(activeTab==='hosts'){candidates=['haSearch'];}
@@ -24380,7 +24433,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     byId('rpError').textContent=s.error?'The console\'s records could not be opened: '+s.error:'';byId('rpError').classList.toggle('hidden',!s.error);
     byId('replicationTabBadge').textContent=s.pushing?'Installing':(sum.alerts?vmPlural(sum.alerts,'alert'):(sum.jobs?'Replicating':'Ready'));if(latestState){renderToolBadges(latestState);markIdleBadges();}
     var top=byId('rpEmptyTop'),noServers=!rpAgents().length;top.classList.toggle('hidden',!noServers||rpView==='targets');
-    if(noServers&&!top.childNodes.length){top.appendChild(emptyState('No servers yet','Replicate servers keeps whole servers, physical or virtual, copied to their new home until you cut over. New job asks for the server you are moving, installs its agent and opens the settings of the job.',[{label:'New job',primary:true,id:'rpEmptyNewJob',run:rpStartNewJob},{label:'Set up this computer',run:function(){rpHereOpen();}},{label:'Start in New migration',id:'rpEmptyWizard',run:function(){nwStartWith('servers');}}]));}
+    if(noServers&&!top.childNodes.length){top.appendChild(emptyState('No servers yet','Keep a whole server copied to its new home until you cut over.',[{label:'New job',primary:true,id:'rpEmptyNewJob',run:rpStartNewJob},{label:'Set up this computer',run:function(){rpHereOpen();}},{label:'Start in New migration',id:'rpEmptyWizard',run:function(){nwStartWith('servers');}}]));}
     renderRpPush(s);renderRpAlerts();renderRpTargets();renderRpAgents();rpUnRender();renderRoleChip();
     if(rpDetail){renderRpDetails();}
     var rpb=byId('rpBwBox');if(rpb&&bwShown(rpb)){renderRpBw();}
@@ -24589,7 +24642,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     if(rpView==='targets'){
       var localT=rpLocalTargetEntry(),tList=localT?[localT].concat(rpTargets()):rpTargets();
       if(!tList.length){
-        box.appendChild(emptyState('No target servers yet','A target server receives disk and drive copies from your old servers and handles cutover or failover. Add a destination server here, or set up this computer as a target.',[{label:'Add a target server',primary:true,id:'rpEmptyAddTarget',run:function(){rpSetupOpen('target');var f=byId('rpTargetPushHost');if(f){f.focus();}}},{label:'This computer\u2019s role',run:function(){rpHereOpen();}}]));
+        box.appendChild(emptyState('No target servers yet','Add the server that receives the copies, or use this computer.',[{label:'Add a target server',primary:true,id:'rpEmptyAddTarget',run:function(){rpSetupOpen('target');var f=byId('rpTargetPushHost');if(f){f.focus();}}},{label:'This computer\u2019s role',run:function(){rpHereOpen();}}]));
         rpPaneRender();return;
       }
       var tt=el('table','vm-table rp-jobs dp-table'),tHead=el('thead'),tHr=el('tr'),tBody=el('tbody');tBody.id='rpRows';
@@ -34370,7 +34423,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     sdFixesRender(rows);sdServersRender(rows);
     var empty=byId('asEmpty');
     empty.textContent='';
-    if(!rows.length){empty.appendChild(emptyState('Nothing to show yet','Nothing to show yet. Install the replication agent on the servers you are moving (Replicate servers), create a Migration plan, or read vCenter, ESXi or a Hyper-V host in Discovery to list its VMs here.',[{label:'Start in New migration',primary:true,id:'asEmptyWizard',run:function(){nwStartWith('');}},{label:'Read VMware or Hyper-V in Discovery',run:function(){showTool('environment');}}]));}
+    if(!rows.length){empty.appendChild(emptyState('Nothing to show yet','Start a migration, or read a host in Discovery to list its VMs here.',[{label:'Start in New migration',primary:true,id:'asEmptyWizard',run:function(){nwStartWith('');}},{label:'Read VMware or Hyper-V in Discovery',run:function(){showTool('environment');}}]));}
     else if(!shown.length){empty.textContent='Nothing matches. Show all to see every server.';}
     empty.classList.toggle('hidden',!!shown.length);
     var allBox=byId('asAllRows');allBox.checked=!!shown.length&&shown.every(function(r){return asChosen[r.key];});allBox.indeterminate=!allBox.checked&&shown.some(function(r){return asChosen[r.key];});
@@ -39588,7 +39641,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     renderHvWaits();
     mpRenderPlanPick();
     var empty=byId('mpEmpty');empty.textContent='';
-    if(!vmArr(mpState.plans).length&&!mpEditing){empty.appendChild(emptyState('No plans yet','No plans yet. Read vCenter, ESXi or a Hyper-V host in Discovery, then choose New plan, or let New migration build the plan with you.',[{label:'Start in New migration',id:'mpEmptyWizard',run:function(){nwStartWith('vms');}},{label:'Read VMware or Hyper-V in Discovery',run:function(){showTool('environment');}}]));}
+    if(!vmArr(mpState.plans).length&&!mpEditing){empty.appendChild(emptyState('No plans yet','Start a new migration and it builds the plan with you.',[{label:'Start in New migration',id:'mpEmptyWizard',run:function(){nwStartWith('vms');}},{label:'Read VMware or Hyper-V in Discovery',run:function(){showTool('environment');}}]));}
     byId('mpNewButton').setAttribute('aria-pressed',mpEditing&&!mpEditing.id?'true':'false');
     byId('mpNew').classList.toggle('hidden',!mpEditing);
     byId('mpDetail').classList.toggle('hidden',!plan||!!mpEditing);
@@ -45969,8 +46022,8 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
     box.appendChild(p4El('strong', 'empty-modern-title', title));
     box.appendChild(p4El('span', 'empty-modern-desc', text));
     var row = p4El('div', 'empty-state-actions empty-modern-actions');
-    (actions || []).forEach(function (a) {
-      var b = p4El('button', a.primary ? 'primary-button' : 'secondary-button', a.label);
+    (actions || []).forEach(function (a, i) {
+      var b = p4El('button', (a.primary || (actions.length === 1 && a.primary !== false) || (i === 0 && !actions.some(function (x) { return x.primary; }))) ? 'primary-button' : 'secondary-button', a.label);
       b.type = 'button';
       if (a.id) { b.id = a.id; }
       b.addEventListener('click', a.run);
@@ -45994,6 +46047,7 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
   window.syncSettingsUpdatesTab = syncSettingsUpdatesTab;
   window.syncSettingsOnOpen = syncSettingsOnOpen;
   window.openAlertsDrawer = openAlertsDrawer;
+  window.emptyStatePhase4 = emptyStatePhase4;
   window.closeAlertsDrawer = closeAlertsDrawer;
   window.initAlertsDrawer = initAlertsDrawer;
   window.initTier1Drawers = initTier1Drawers;
