@@ -178,10 +178,16 @@ func applicationProbe(ctx context.Context, host, id, previous, step string) erro
 // Fixed disposable fixtures. No free-form queries, paths or credentials.
 // The known file must be readable but not writable. Only create new files
 // and insert unique rows. Never replace or clean up an uncertain value.
+// SqlClient reads a data source as [protocol:]host[,port]. "tcp,host,1433"
+// is refused before any connection (error 25), so the step could never pass.
 const applicationSQL = `
+function Get-SimmProbeConnectionString($server) {
+ if($server -cnotmatch '^\d{1,3}(\.\d{1,3}){3}$'){throw 'endpoint'}
+ "Server=tcp:$server,1433;Database=SIMMRecovery;Integrated Security=True;Encrypt=True;TrustServerCertificate=False;ConnectRetryCount=0;Pooling=False;Connect Timeout=8"
+}
 function Confirm-SimmProbeRow($server, $id, $expected, [bool]$create) {
  $cn=New-Object System.Data.SqlClient.SqlConnection
- $cn.ConnectionString="Server=tcp,$server,1433;Database=SIMMRecovery;Integrated Security=True;Encrypt=True;TrustServerCertificate=False;ConnectRetryCount=0;Pooling=False;Connect Timeout=8"
+ $cn.ConnectionString=Get-SimmProbeConnectionString $server
  try {
   $cn.Open()
   $cmd=$cn.CreateCommand()
