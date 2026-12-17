@@ -11,12 +11,12 @@ import (
 	"testing"
 )
 
-// Exercise every transition on each independent witness. Losing a flush
-// reply after both writes can leave a complete new record. A one-sided
-// change or torn record must not be repaired by opening it.
+// Exercise every transition on both witnesses and the supervisor's
+// independent record. A lost final flush reply may leave a complete
+// transition. Never repair a disagreement or a torn record on open.
 func TestPlannedVoteFailures(t *testing.T) {
 	for _, action := range []string{"release", "accept", "capture", "confirm"} {
-		for _, side := range []int{0, 1} {
+		for _, side := range []int{0, 1, 2} {
 			for _, fault := range []string{"write", "torn", "flush"} {
 				t.Run(fmt.Sprintf("%s-%d-%s", action, side, fault), func(t *testing.T) {
 					x := newCopyFixture(t)
@@ -47,7 +47,10 @@ func TestPlannedVoteFailures(t *testing.T) {
 						next, err = g.Updated(w.want)
 						requireOK(t, err)
 					}
-					store := x.control.witnesses[side].store
+					store := x.control.floor.store
+					if side < 2 {
+						store = x.control.witnesses[side].store
+					}
 					f := &faultFile{journalFile: store.file, err: io.ErrClosedPipe}
 					switch fault {
 					case "flush":
@@ -76,7 +79,7 @@ func TestPlannedVoteFailures(t *testing.T) {
 					requireOK(t, x.control.Close())
 					a, e := OpenCopyAuthority(x.config)
 					old := side == 0 && fault == "write"
-					updated := side == 1 && fault == "flush"
+					updated := side == 2 && fault == "flush"
 					if !old && !updated {
 						requireError(t, e, ErrWriterPin)
 						return
@@ -156,10 +159,8 @@ func TestPlannedVoteEvidence(t *testing.T) {
 	requireOK(t, x.control.Close())
 	cfg = x.config
 	cfg.Keys[0], cfg.Keys[1] = cfg.Keys[1], cfg.Keys[0]
-	wrong, err := OpenCopyAuthority(cfg)
-	requireOK(t, err)
-	requireError(t, wrong.Check(x.grant, x.sites), ErrWriterPin)
-	requireOK(t, wrong.Close())
+	_, err = OpenCopyAuthority(cfg)
+	requireError(t, err, ErrWriterPin)
 	x.reopen(t)
 	store := x.control.witnesses[1].store
 	_, err = store.file.WriteAt([]byte{0}, int64(len(witnessWord{})))

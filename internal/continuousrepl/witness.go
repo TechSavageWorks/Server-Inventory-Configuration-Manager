@@ -69,7 +69,11 @@ func OpenWriterWitness(dir string) (*WriterWitness, error) {
 }
 
 func accessWitness(dir string, initial *witnessWord) (*WriterWitness, error) {
-	f, err := openExclusive(filepath.Join(dir, "writer.witness"), initial != nil)
+	return accessWitnessFile(dir, "writer.witness", initial)
+}
+
+func accessWitnessFile(dir, name string, initial *witnessWord) (*WriterWitness, error) {
+	f, err := openExclusive(filepath.Join(dir, name), initial != nil)
 	if err != nil {
 		return nil, errors.Join(ErrWriterPin, err)
 	}

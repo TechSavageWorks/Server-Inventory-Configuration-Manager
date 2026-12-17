@@ -59,6 +59,8 @@ func (g CopyGrant) valid() bool {
 // Retain the original signed set, guard configuration and distinct site
 // public keys independently. Each witness directory is a separate
 // protected store outside both replicas and all other authorities.
+// The supervisor's cursor directory must retain copy.floor outside
+// the rollback domain of those two stores, including across handoffs.
 type CopyConfig struct {
 	Guard    *GuardSupervisor
 	Original FileSet
@@ -70,7 +72,8 @@ type CopyConfig struct {
 // Use only this owner after enrollment. Do not use the underlying guard
 // separately. Keep both applications stopped outside Capture. There is
 // no quorum or takeover path. Disagreement blocks both sites permanently.
-// The files cannot protect against rollback of both witnesses together.
+// Reverting both votes AND the independent role record together can
+// still revive an older role at an unchanged application head.
 type CopyAuthority struct{ *copyOwner }
 type copyOwner struct {
 	mu        sync.Mutex
@@ -78,6 +81,7 @@ type copyOwner struct {
 	lineage   [32]byte
 	keys      [2]ed25519.PublicKey
 	witnesses [2]*WriterWitness
+	floor     *WriterWitness
 }
 
 const (
@@ -152,8 +156,9 @@ func CreateCopyAuthority(cfg CopyConfig, copies StoppedCopies) (*CopyAuthority, 
 	return &CopyAuthority{a}, initial, nil
 }
 
-// OpenCopyAuthority only reopens two matching records. Check an
-// independently retained grant against the exact stopped copies next.
+// OpenCopyAuthority requires both votes and the independent role
+// record. Never infer or recreate a missing record from the votes.
+// Check a retained grant against the exact stopped copies next.
 func OpenCopyAuthority(cfg CopyConfig) (*CopyAuthority, error) {
 	a, err := configCopies(cfg)
 	if err != nil {
@@ -173,6 +178,16 @@ func (a *copyOwner) open(dirs [2]string, initial *witnessWord) error {
 		}
 		a.witnesses[i] = w
 	}
+	var first *witnessWord
+	if initial != nil {
+		v := a.floorWord(*initial)
+		first = &v
+	}
+	floor, err := accessWitnessFile(a.guard.config.CursorDir, "copy.floor", first)
+	if err != nil {
+		return errors.Join(err, a.close())
+	}
+	a.floor = floor
 	if err := a.compare(a.witnesses[0].current, nil); err != nil {
 		return errors.Join(err, a.close())
 	}
@@ -181,6 +196,9 @@ func (a *copyOwner) open(dirs [2]string, initial *witnessWord) error {
 
 func (a *copyOwner) close() error {
 	var err error
+	if a.floor != nil {
+		err = a.floor.Close()
+	}
 	for _, w := range a.witnesses {
 		if w != nil {
 			err = errors.Join(err, w.Close())
@@ -189,7 +207,7 @@ func (a *copyOwner) close() error {
 	return err
 }
 
-// Close releases the two witness handles. The caller owns all journals,
+// Close releases the three role records. The caller owns the journals,
 // the supervisor and its local authority.
 func (a *CopyAuthority) Close() error {
 	if a == nil || a.copyOwner == nil {
@@ -202,29 +220,51 @@ func (a *CopyAuthority) Close() error {
 	return a.close()
 }
 
-// Never repair a mismatch by choosing the higher (or lower) position.
-// After an interrupted pair of writes no single vote is sufficient.
-func (a *copyOwner) compare(before witnessWord, after *witnessWord) error {
-	for _, w := range a.witnesses {
-		if err := w.compare(before, nil); err != nil {
-			return err
-		}
-		// The role owner exclusively holds these handles. Probe the
-		// end separately so one early EOF cannot hide trailing bytes.
-		if err := checkSeedLength(w.store.file, int64(len(before))); err != nil {
-			w.store.failed = errors.Join(ErrWriterPin, err)
-			return w.store.failed
-		}
+// A release and acceptance can leave the supervisor's data cursor
+// untouched. Remember the exact role independently. The vote commits
+// to the grant (lineage, file pin, revision and site), phase and operation.
+// Bind the configured lineage again so open also rejects changed keys.
+func (a *copyOwner) floorWord(vote witnessWord) witnessWord {
+	b := append([]byte("continuousrepl/copy-floor/v1"), a.lineage[:]...)
+	return witnessCommitment(append(b, vote[:]...), [16]byte{})
+}
+
+func checkRoleRecord(w *WriterWitness, want witnessWord) error {
+	if err := w.compare(want, nil); err != nil {
+		return err
 	}
-	if after != nil {
-		for _, w := range a.witnesses {
-			if err := w.compare(before, after); err != nil {
-				return errors.Join(ErrReconcile, err)
-			}
-		}
-		return a.compare(*after, nil)
+	// The role owner exclusively holds these handles. Probe the
+	// end separately so one early EOF cannot hide trailing bytes.
+	if err := checkSeedLength(w.store.file, int64(len(want))); err != nil {
+		w.store.failed = errors.Join(ErrWriterPin, err)
+		return w.store.failed
 	}
 	return nil
+}
+
+// Commit the independent record last. No transition is usable before
+// all three synced records agree on readback. Never choose a majority
+// or attempt repair after an interrupted update.
+func (a *copyOwner) compare(before witnessWord, after *witnessWord) error {
+	for _, w := range a.witnesses {
+		if err := checkRoleRecord(w, before); err != nil {
+			return err
+		}
+	}
+	prior := a.floorWord(before)
+	if err := checkRoleRecord(a.floor, prior); err != nil || after == nil {
+		return err
+	}
+	for _, w := range a.witnesses {
+		if err := w.compare(before, after); err != nil {
+			return errors.Join(ErrReconcile, err)
+		}
+	}
+	next := a.floorWord(*after)
+	if err := a.floor.compare(prior, &next); err != nil {
+		return errors.Join(ErrReconcile, err)
+	}
+	return a.compare(*after, nil)
 }
 
 func (a *CopyAuthority) enter(g CopyGrant, phase byte, op [16]byte) error {
