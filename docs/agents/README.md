@@ -481,3 +481,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [314](rules/311-320.md#rule-314) | The application check's SQL probe uses a data source SqlClient accepts, and a test checks the real connection string |
 | [315](rules/311-320.md#rule-315) | A raw disk that holds only the Windows disk signature is blank to the receiver |
 | [316](rules/311-320.md#rule-316) | An administrator console leaves a Target Service that holds startup checks running |
+| [317](rules/311-320.md#rule-317) | A return that cannot close names a changed receiver identity |

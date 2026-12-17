@@ -312,9 +312,14 @@ func (r *rvRecord) rvReprotected(v replJobView, host string, now time.Time) erro
 	}
 	f, b := r.Return, rvVerifiedBoundary(v, host, false)
 	if f == nil || f.Step != rvProtect || b == nil || f.ClientAt.IsZero() || !b.Point.After(f.ClientAt) || b.Completed.After(now) || b.Operation != "" ||
-		b.Job == r.Job || b.Job == r.ReverseJob || b.Source != f.Boundary.Source || b.Target != f.Boundary.Target ||
+		b.Job == r.Job || b.Job == r.ReverseJob || b.Source != f.Boundary.Source ||
 		!strings.EqualFold(b.Host, f.Boundary.Host) || b.Disks != f.Boundary.Disks || b.Destinations != f.Boundary.Destinations {
 		return errors.New("keep the fallback. Verify a new forward job on the original server and the same disks and destination after the client check")
+	}
+	// Generic receiver media create a new identity each boot. Everything
+	// else matches, so say which part differs; the proof is still refused.
+	if b.Target != f.Boundary.Target {
+		return errors.New("keep the fallback. The new job's receiver has a different identity from the protected destination. Start the destination from media that keeps its identity, such as the plan's pairing media, then run Verify copy again")
 	}
 	f.Protected = b
 	f.advance(rvComplete, "original", b.Job, now)

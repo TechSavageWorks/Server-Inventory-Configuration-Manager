@@ -356,6 +356,12 @@ func TestGuidedReturnLostRepliesAndSingleSwitch(t *testing.T) {
 			paused.Status.State = replStatePaused
 			returnRefuse(t, r.rvReprotected(paused, "OAK", now.Add(2*time.Minute)))
 			returnRefuse(t, r.rvReprotected(current, "BIRCH", now.Add(2*time.Minute)))
+			newPin := forward
+			newPin.Receiver.Thumbprint = returnPin("E")
+			rebooted := returnView(newPin, now.Add(time.Minute), false)
+			if err := r.rvReprotected(rebooted, "OAK", now.Add(2*time.Minute)); err == nil || !strings.Contains(err.Error(), "different identity") {
+				t.Fatalf("a receiver with a new identity closed the return or was not named: %v", err)
+			}
 			returnOK(t, r.rvReprotected(current, "OAK", now.Add(2*time.Minute)))
 			returnOK(t, s.Put(r))
 			reopen()
