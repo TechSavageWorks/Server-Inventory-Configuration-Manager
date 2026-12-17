@@ -7734,19 +7734,19 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
    ========================================================================== */
 html body { font-family: var(--sd-ui); }
 html body .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: none; }
-html body .card-header { padding: 7px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+html body .card-header { padding: calc(7*var(--sp)) calc(12*var(--sp)); background: var(--surface); border-bottom: 1px solid var(--line); }
 html body .card-title { font: 600 13px/1.3 var(--sd-ui); color: var(--ink); letter-spacing: 0; }
 html body .card-subtitle { font-size: 11.5px; color: var(--ink-2); }
-html body .card-body { padding: 10px 12px; }
+html body .card-body:not(.dock-list) { padding: calc(10*var(--sp)) calc(12*var(--sp)); }
 html body .primary-button {
-  min-width: 0; height: auto; min-height: 28px; padding: 5px 11px; border-radius: 6px; border: 1px solid var(--primary);
-  background: var(--primary); color: var(--on-primary); font: 600 12px/16px var(--sd-ui); box-shadow: none;
+  min-width: 0; height: 28px; min-height: 28px; padding: 0 11px; border-radius: 6px; border: 1px solid var(--primary);
+  background: var(--primary); color: var(--on-primary); font: 600 12px/1.2 var(--sd-ui); box-shadow: none;
 }
 html body .primary-button:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
 html body .primary-button:disabled { background: var(--surface-3); border-color: var(--line-strong); color: var(--ink-2); box-shadow: none; opacity: 1; }
 html body .secondary-button {
-  height: auto; min-height: 28px; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--line-strong);
-  background: var(--surface); color: var(--ink); font: 500 12px/16px var(--sd-ui); box-shadow: none;
+  height: 28px; min-height: 28px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--ink); font: 500 12px/1.2 var(--sd-ui); box-shadow: none;
 }
 html body .secondary-button:hover:not(:disabled) { background: var(--surface-2); }
 html body :is(input[type="text"], input[type="password"], input[type="search"], input[type="number"], input[type="email"], input[type="url"], input:not([type]), select):not(.cmd-input) {
@@ -7755,11 +7755,8 @@ html body :is(input[type="text"], input[type="password"], input[type="search"], 
 }
 html body textarea { border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font: 12px/1.45 var(--sd-ui); }
 html body :is(input, select, textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: 0; border-color: var(--primary); }
-html body .vm-table thead th, html body .dp-table thead th {
-  background: var(--surface-2); border-bottom: 1px solid var(--line); padding: 6px 8px; color: var(--ink-2);
-  font: 600 11px/1.3 var(--sd-ui); text-transform: uppercase; letter-spacing: .3px;
-}
-html body .vm-table tbody td, html body .dp-table tbody td { border-bottom: 1px solid var(--line); font-size: 12.5px; }
+html body .vm-table thead th, html body .dp-table thead th { background: var(--surface-2); border-bottom-color: var(--line); color: var(--ink-2); }
+html body .vm-table tbody td, html body .dp-table tbody td { border-bottom-color: var(--line); }
 html body .vm-table tbody tr.dp-selected, html body .dp-table tbody tr.dp-selected { background: var(--row-selected); }
 html body .info-toggle { height: 22px; min-height: 22px; border-radius: 9999px; font-size: 11.5px; }
 html body dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgba(16,24,40,.18); }
@@ -7767,7 +7764,7 @@ html body dialog { border: 1px solid var(--line); border-radius: 8px; background
 html body .page { padding: 0; }
 html body #globalHeader.global-header { margin: 0; border-radius: 0; }
 .tool-layout.sd-rail-layout > .tool-nav.sd-rail { border-radius: 0; border-width: 0 1px 0 0; margin: 0; align-self: stretch; }
-.tool-layout.sd-rail-layout > .tool-host { padding: 8px 12px 8px 4px; min-width: 0; }
+.tool-layout.sd-rail-layout > .tool-host { padding: 8px 8px 8px 4px; min-width: 0; }
 /* Jobs | Servers switch and the Servers view */
 #tabServers .sd-view-switch { display: inline-flex; height: 28px; flex: 0 0 auto; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: var(--surface); }
 #tabServers .sd-view-switch button { height: 26px; min-height: 26px; border: 0; border-radius: 0; background: transparent; padding: 0 10px; font: 500 12px/26px var(--sd-ui); color: var(--ink-2); box-shadow: none; }
@@ -7785,6 +7782,13 @@ body.sd-srv-mode #tabServers #asTable { display: none; }
 #tabServers .sd-srv-table .sd-row-fix { min-height: 22px; height: 22px; padding: 0 8px; font-size: 11.5px; background: var(--warning-soft); border: 1px solid var(--line-strong); color: var(--ink); }
 #tabServers .sd-srv-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); border-bottom: 1px solid var(--line); padding: 6px 8px; color: var(--ink-2); font: 600 11px/1.3 var(--sd-ui); text-transform: uppercase; letter-spacing: .3px; text-align: left; }
 body.sd-srv-mode #tabServers #asEmpty, body.sd-srv-mode #tabServers .as-group-head { display: none; }
+html body .secondary-button.mp-gobar { height: 28px; padding-top: 0; padding-bottom: 0; overflow: hidden; }
+html body .mp-gobar .mp-gopill { line-height: 18px; padding-top: 0; padding-bottom: 0; }
+/* The Collection run buttons stay at least 32 px tall: the main action of the screen. */
+html body .action-bar :is(.primary-button, .secondary-button) { height: 32px; min-height: 32px; }
+html body .copy-btn { vertical-align: middle; }
+html body .vm-obj-actions :is(.primary-button, .secondary-button) { height: 24px; min-height: 0; padding-top: 0; padding-bottom: 0; }
+html body .vm-finder-row :is(input[type="text"], input[type="search"], input:not([type]), select) { height: 24px; min-height: 24px; line-height: 22px; }
 </style>
 </head>
 <body>

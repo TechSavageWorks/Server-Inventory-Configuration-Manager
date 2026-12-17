@@ -17,6 +17,11 @@ on:
         required: false
         type: boolean
         default: false
+      signed_preview:
+        description: Build, sign and test from any branch, and keep the signed files as a run artifact for hands-on testing; nothing is published
+        required: false
+        type: boolean
+        default: false
       full_tests:
         description: Run the whole Windows suite and the published-upgrade check instead of the quick release set
         required: false
@@ -25,7 +30,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: executable-release${{ inputs.dry_run && '-dry-run' || '' }}
+  group: executable-release${{ (inputs.dry_run || inputs.signed_preview) && '-dry-run' || '' }}
   cancel-in-progress: false
 # Azure Artifact Signing (the same account and certificate profile as Network
 # Toolkit). These names are not secret; the sign-in identifiers are the
@@ -73,6 +78,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       test: ${{ steps.version.outputs.test }}
       dryrun: ${{ steps.version.outputs.dryrun }}
+      preview: ${{ steps.version.outputs.preview }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -97,7 +103,9 @@ jobs:
           # A test build publishes only from the test branch and a stable release
           # only from main, so neither channel can publish the other's code.
           $branch='${{ github.ref_name }}'
-          $dryRun='${{ inputs.dry_run }}' -eq 'true'
+          $preview='${{ inputs.signed_preview }}' -eq 'true'
+          $dryRun=('${{ inputs.dry_run }}' -eq 'true') -or $preview
+          "preview=$($preview.ToString().ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
           "dryrun=$($dryRun.ToString().ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
           if($dryRun){Write-Output "Dry run from $branch`: nothing is published."; "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8; "test=$($isTest.ToString().ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8; exit 0}
           if($isTest -and $branch -ne 'test'){throw "Test builds publish only from the test branch, not $branch"}
@@ -155,7 +163,8 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           # A dry run tests unsigned bytes, as CI does, so it uses no signatures.
-          if('${{ steps.version.outputs.dryrun }}' -eq 'true'){Write-Output 'Dry run: nothing is signed.';"enabled=false"|Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8;exit 0}
+          # A signed preview signs like a release and publishes nothing.
+          if('${{ steps.version.outputs.dryrun }}' -eq 'true' -and '${{ steps.version.outputs.preview }}' -ne 'true'){Write-Output 'Dry run: nothing is signed.';"enabled=false"|Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8;exit 0}
           $set=@($env:AZURE_CLIENT_ID,$env:AZURE_TENANT_ID,$env:AZURE_SUBSCRIPTION_ID|Where-Object{$_})
           if($set.Count -eq 3){"enabled=true"|Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8;exit 0}
           throw 'Code signing is required: set AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID (docs/CODE_SIGNING.md). Releases are never published unsigned.'
