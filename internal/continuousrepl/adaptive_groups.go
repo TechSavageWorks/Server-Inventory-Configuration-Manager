@@ -215,16 +215,25 @@ func (a *adaptiveOwner) transfer(ctx context.Context, start time.Time, i int, s 
 	if err == nil {
 		err = b.confirmGroup(last, s.PauseGeneration)
 	}
+	queued := records > uint64(len(group))
 	if err == nil {
 		out.ConfirmedRecords = uint64(len(group))
 		out.ConfirmedBytes = size
 		a.pending[i] = attemptedGroup{}
+		// Capture may refill a single group while its receipt is in
+		// flight. Sample that demand after confirmation. A busy or
+		// changed source earns no increase from this optional sample
+		// and cannot undo the already durable receipt.
+		if !queued && state.rate < a.limits.Maximum {
+			fresh, e := TryBacklogs(a.ids[i:i+1], []*BufferedSource{b})
+			queued = e == nil && !fresh[0].Paused && fresh[0].PauseGeneration == generation && fresh[0].Records() > 0
+		}
 	}
 	end := a.now()
 	a.meter = groupMeter{active: true, service: end.Sub(sent)}
 	out.Delay.Response = roundTrip - receiver
 	out.Delay.Storage = end.Sub(start) - out.Waiting - out.Delay.Response
-	state.observe(a.limits, out.Delay, err != nil, records > uint64(len(group)))
+	state.observe(a.limits, out.Delay, err != nil, queued)
 	out.NextRate = state.rate
 	return out, err
 }
