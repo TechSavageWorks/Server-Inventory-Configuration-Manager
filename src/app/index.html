@@ -7834,6 +7834,8 @@ html body details.migrate-log-block[open] > summary::after, html body details#rl
 html body details.migrate-log-block[open] > summary::before, html body details#rlLogBox[open] > summary::before, html body details.rd-log[open] > summary::before { display: none; }
 html body details.migrate-log-block[open] > .log-view, html body details#rlLogBox[open] > .log-view, html body details.rd-log[open] > .log-view { height: calc(100vh - 150px); min-height: 120px; max-height: none; overflow: auto; box-sizing: border-box; }
 
+/* No customer features (James 2026-12-17): every run serves one customer's own infrastructure. Saved labels still load. */
+html body #asCustomers, html body label.as-inline:has(> #asCustomer), html body #asLabel, html body #mpCustomer, html body #vmCustomerButton { display: none !important; }
 /* Plan settings and History: one home, a drawer over the Plans list (James 2026-12-17). */
 html body .sd-pd-head { display: none; }
 html body .tool-pane.sd-under { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
@@ -7841,6 +7843,10 @@ html body .tool-pane.sd-under > * { flex: 1 1 auto; min-height: 0; }
 html body .tool-pane.sd-pane-drawer { position: fixed; top: var(--sd-pd-top, 40px); right: 0; bottom: 24px; z-index: 60; width: min(1180px, calc(100vw - 48px)); margin: 0; display: flex; flex-direction: column; min-height: 0;
   background: var(--bg, #f6f7f9); border-left: 1px solid var(--line, #dde3ea); box-shadow: -8px 0 24px rgba(16,24,40,.14); padding: 0 12px 12px; box-sizing: border-box; overflow: auto; }
 html body .tool-pane.sd-pane-drawer > .sd-pd-head { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 44px; margin: 0 -12px 8px; padding: 0 12px; border-bottom: 1px solid var(--line, #dde3ea); background: var(--surface, #fff); }
+html body #tabPlans[data-pd-mode="settings"] #mpFilterBar, html body #tabPlans[data-pd-mode="settings"] .mp-table, html body #tabPlans[data-pd-mode="settings"] #mpBar, html body #tabPlans[data-pd-mode="settings"] #mpAllPlans { display: none !important; }
+html body #tabPlans:not(.sd-pane-drawer) .sd-plan-vms { display: none; }
+html body .sd-plan-vms { align-self: flex-start; margin: 6px 0; flex: 0 0 auto; }
+html body #asToolbar #asPlanSettings.sd-no-plans { display: none; }
 html body .sd-pd-title { margin: 0; font: 600 14px/1 var(--sd-ui, inherit); color: var(--ink, #101828); }
 html body .sd-pd-head .sd-runbook-btn { margin-left: auto; height: 28px; }
 html body .sd-pd-head .sd-pd-close { height: 28px; }
@@ -9244,6 +9250,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
               <div class="mp-summary" id="mpSummary" aria-label="Plan summary"></div>
               <div class="dock-row"><button class="secondary-button" id="mpSyncAll" type="button">Sync all now</button><button class="secondary-button" id="mpPause" type="button">Pause</button><button class="secondary-button" id="mpEdit" type="button">Change settings</button><button class="secondary-button" id="mpCustomer" type="button" title="Label this plan with the customer or site it belongs to">Customer or site&hellip;</button><button class="secondary-button" id="mpDelete" type="button">Delete plan</button><button class="secondary-button mp-gobar hidden" id="mpGoBar" type="button" aria-haspopup="dialog" aria-label="Ready to cut over? Open each wave's checks"><span id="mpGoTitle">Ready to cut over?</span><span class="mp-gopills" id="mpGoPills"></span></button><div class="bw-host as-bw-inline mp-bw-inline" id="mpBwBox" data-bw="mp"></div></div>
             </div>
+            <button class="link-button sd-plan-vms" id="mpShowVms" type="button" aria-expanded="false" aria-controls="mpRows">Show this plan&rsquo;s VMs</button>
             <div class="mp-filter-bar hidden" id="mpFilterBar"></div>
             <table class="vm-table mp-table dp-table"><thead><tr><th><input type="checkbox" id="mpAllRows" aria-label="Select every VM shown"></th><th>VM</th><th class="mp-plan-col">Plan</th><th>Wave</th><th>State</th><th>Last sync</th><th>Next</th><th>Cutover</th></tr></thead><tbody id="mpRows"></tbody></table>
             <div class="dock-bar" id="mpBar" aria-labelledby="mpSelCount">
@@ -9625,7 +9632,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
             </div>
             <div class="as-filter-bar hidden" id="asFilterBar"></div>
           </div>
-          <div class="as-table-wrap"><table class="vm-table sd-srv-table hidden" id="sdSrvTable" aria-label="Servers"><thead><tr><th scope="col">Server</th><th scope="col">Role</th><th scope="col">Connection</th><th scope="col">Jobs</th><th scope="col">Last copy</th><th scope="col">Needs</th></tr></thead><tbody id="sdSrvRows"></tbody></table><table class="vm-table as-table dp-table" id="asTable"><thead><tr><th scope="col"><input type="checkbox" id="asAllRows" aria-label="Select every server shown"></th><th scope="col">Server</th><th scope="col" data-col="method">How it moves</th><th scope="col" data-col="stage">Stage</th><th scope="col">Now</th><th scope="col" data-col="last">Last copy</th><th scope="col" data-col="wave">Wave / plan</th><th scope="col" data-col="next">Next</th><th scope="col" data-col="cutover">Cutover</th><th scope="col" data-col="customer">Customer or site</th></tr></thead><tbody id="asRows"></tbody></table></div>
+          <div class="as-table-wrap"><table class="vm-table sd-srv-table hidden" id="sdSrvTable" aria-label="Servers"><thead><tr><th scope="col">Server</th><th scope="col">Role</th><th scope="col">Connection</th><th scope="col">Jobs</th><th scope="col">Last copy</th><th scope="col">Needs</th></tr></thead><tbody id="sdSrvRows"></tbody></table><table class="vm-table as-table dp-table" id="asTable"><thead><tr><th scope="col"><input type="checkbox" id="asAllRows" aria-label="Select every server shown"></th><th scope="col">Server</th><th scope="col" data-col="method">How it moves</th><th scope="col" data-col="stage">Stage</th><th scope="col">Now</th><th scope="col" data-col="last">Last copy</th><th scope="col" data-col="wave">Wave / plan</th><th scope="col" data-col="next">Next</th><th scope="col" data-col="cutover">Cutover</th></tr></thead><tbody id="asRows"></tbody></table></div>
           <div class="vm-empty hidden" id="asEmpty"></div>
           <dialog class="shortcuts-dialog act-dialog as-form hidden" id="asFormInstall" aria-labelledby="asInstTitle">
             <div class="shortcuts-head"><h2 id="asInstTitle">Install the agent on the selected servers</h2><button class="secondary-button" data-as-cancel type="button">Close</button></div><div class="about-body">
@@ -12208,14 +12215,18 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(pane){pane.classList.remove('sd-pane-drawer','active');if(h&&h.parentNode){h.parentNode.insertBefore(pane,h);h.parentNode.removeChild(h);}}
     document.body.classList.remove('sd-pd-open');if(activeTool.migration==='plans'||activeTool.migration==='history'){activeTool.migration='servers';if(typeof placeSave==='function'){placeSave();}}var sv=byId('tabServers');if(sv&&sv.classList.contains('sd-under')){sv.classList.remove('sd-under');sv.classList.add('active');activeTab=(tools.servers&&tools.servers.legacy)||'servers';}
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed','false');});}
+  // Plan settings opens on the plan's own settings and actions; its VMs (the same rows the Jobs list shows) show only when asked,
+  // from a Jobs row's Open plan or "Show this plan's VMs", until their tools live in the Jobs details pane (James 2026-12-17).
+  function sdPlanMode(m){var pane=byId('tabPlans');if(!pane){return;}pane.setAttribute('data-pd-mode',m);var b=byId('mpShowVms');if(b){b.textContent=m==='vms'?'Hide this plan\u2019s VMs':'Show this plan\u2019s VMs';b.setAttribute('aria-expanded',m==='vms'?'true':'false');}}
+  function sdPlanVms(){sdPlanMode('vms');}
   function sdPaneDrawer(id){var t=tools[id];if(!t){return;}var pane=byId(t.pane);if(!pane){return;}
-    if(sdPd.id===id){return;}sdPaneDrawerClose();
+    if(sdPd.id===id){return;}sdPaneDrawerClose();if(id==='plans'){sdPlanMode('settings');}
     if(activeTop!=='migration'||activeTool.migration!=='servers'){showTool('servers');}
     var sv=byId('tabServers');if(sv){sv.classList.remove('active');sv.classList.add('sd-under');}
     var m=document.createComment('drawer');pane.parentNode.insertBefore(m,pane);sdPd.home=m;sdPd.id=id;
     sdPdTop();document.body.appendChild(pane);pane.classList.add('active','sd-pane-drawer');document.body.classList.add('sd-pd-open');
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-sd-drawer')===id?'true':'false');});
-    activeTool.migration=id;activeTab=t.legacy||id;renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
+    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
     var c=pane.querySelector('.sd-pd-close');if(c){try{c.focus({preventScroll:true});}catch(e){}}}
   (function(){var o=showTool;showTool=function(id){if(id==='plans'||id==='history'){sdPaneDrawer(id);return;}sdPaneDrawerClose();return o.apply(this,arguments);};
     var p=showToolPane;showToolPane=function(id){if(id==='plans'||id==='history'){activeTool.migration='servers';sdPaneDrawerClose();p.call(this,'servers');sdPaneDrawer(id);return;}sdPaneDrawerClose();return p.call(this,id);};
@@ -12223,6 +12234,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     [['tabPlans','Plan settings'],['tabHistory','History']].forEach(function(x){var pane=byId(x[0]);if(!pane){return;}var bar=el('div','sd-pd-head');bar.appendChild(el('h2','sd-pd-title',x[1]));
       if(x[0]==='tabPlans'){var rb=el('button','secondary-button sd-runbook-btn','Runbook and network map\u2026');rb.type='button';rb.title='Waves, network map and the runbook (HTML and Word)';rb.addEventListener('click',function(){showTool('plan');});bar.appendChild(rb);}
       var c=el('button','secondary-button sd-pd-close','Close');c.type='button';c.title='Back to the Plans list (Esc)';c.addEventListener('click',function(){sdPaneDrawerClose();});bar.appendChild(c);pane.insertBefore(bar,pane.firstChild);});
+    (function(){var b=byId('mpShowVms');if(b){b.addEventListener('click',function(){var pn=byId('tabPlans');sdPlanMode(pn&&pn.getAttribute('data-pd-mode')==='vms'?'settings':'vms');});}})();
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-sd-drawer');if(sdPd.id===id){sdPaneDrawerClose();}else{sdPaneDrawer(id);}});});
     document.addEventListener('pointerdown',function(e){if(!sdPd.id){return;}var t=e.target,pane=byId(tools[sdPd.id].pane);if(!t||!t.closest||(pane&&pane.contains(t))||t.closest('dialog,[role=menu],.app-menu-pop,.ctx-menu,details.migrate-log-block,details#rlLogBox,details.rd-log,#alertsDrawer,.toast,.pg-banner,[data-sd-drawer]')){return;}sdPaneDrawerClose();},true);
     (function(){var b=byId('pgBanner');if(b&&window.MutationObserver){new MutationObserver(function(){if(sdPd.id){sdPdTop();}}).observe(b,{attributes:true,attributeFilter:['class']});}})();
@@ -20286,7 +20298,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(!same&&!byName){return;}var set=pl.settings||{},cand={plan:pl,v:v,host:v.startedOn||set.node||set.remoteHost||''};if(!best||same){best=cand;}});});
     return best;
   }
-  function mpOpenRow(planId,vmId){showTool('plans');mpChoosePlan(planId,true);place.pick.mpvm=vmId;mpPaneVm=vmId;placeSave();if(mpState){renderMp();}else{mpLoad();}}
+  function mpOpenRow(planId,vmId){showTool('plans');sdPlanVms();mpChoosePlan(planId,true);place.pick.mpvm=vmId;mpPaneVm=vmId;placeSave();if(mpState){renderMp();}else{mpLoad();}}
   // Tabs for each kind of object. Each tab shows data this inventory holds.
   function vmObjTabs(ref,data){
     var w=vmWords(),rel=vmRelations(),tabs=[];
@@ -33402,14 +33414,15 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // activity strip, and titles the reports. The filter is remembered for
   // this browser profile only.
   var custState={names:[],tags:{plans:{},agents:{},servers:{}}},custFilterValue='',custPending=null,CUST_NONE='\u0000none';
-  try{custFilterValue=localStorage.getItem('simm.customer')||'';}catch(e){custFilterValue='';}
+  // Customers and sites are not shown (James 2026-12-17: each run serves one customer's own infrastructure); saved labels still load.
+  custFilterValue='';
   function custLoad(done){request('GET','/api/customers',null,function(err,data){if(!err&&data){custState=data;custApplied();}if(done){done(err);}});}
   function custTags(){return custState.tags||{};}
   function custForServer(server){return (custTags().servers||{})[String(server||'').toLowerCase()]||'';}
   function custForPlan(p){return p?((custTags().plans||{})[p.id]||custForServer(p.server)):'';}
   function custMatches(name){if(!custFilterValue){return true;}if(custFilterValue===CUST_NONE){return !name;}return String(name||'').toLowerCase()===custFilterValue.toLowerCase();}
   function custFilterText(){return !custFilterValue?'':(custFilterValue===CUST_NONE?'servers with no customer':custFilterValue);}
-  function custSetFilter(v){custFilterValue=v||'';try{localStorage.setItem('simm.customer',custFilterValue);}catch(e){}custApplied();}
+  function custSetFilter(v){custFilterValue='';try{localStorage.setItem('simm.customer',custFilterValue);}catch(e){}custApplied();}
   function custApplied(){
     var dl=byId('custNames');dl.textContent='';vmArr(custState.names).forEach(function(n){dl.appendChild(new Option(n,n));});
     if(asState){renderAs();}renderActivity();
@@ -34489,7 +34502,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       line.appendChild(el('span','vm-note',p.kind==='replication'?'Replication plan':'Migration plan'));
       var dn=el('span','as-chip'+(p.count&&p.done===p.count?' good':''),formatCount(p.done||0)+' of '+formatCount(p.count||0)+' cut over');dn.setAttribute('data-as-plan-done','');line.appendChild(dn);
       if(p.worst&&p.count){var tx=(asTiles.filter(function(t){return t[0]===p.worst;})[0]||[])[1]||p.worst;var w=el('span','as-chip '+(asStateClass[p.worst]||''),tx);w.title='The state of the plan’s row that needs attention first';line.appendChild(w);}
-      if(p.customer){line.appendChild(el('span','vm-note',p.customer));}
+      
     }else{line.appendChild(el('span','vm-note','Jobs and servers no plan holds yet. Select servers, jobs or tasks and use Add to plan…'));}
     var acts=el('span','as-plan-acts');line.appendChild(acts);
     if(rows.length){var sb=el('button','secondary-button','Select');sb.type='button';sb.title='Select every row of '+(p?p.name:'this group')+' shown, for the actions below (Cut over in waves, Test failover and the rest)';sb.setAttribute('data-as-plan-select','');sb.addEventListener('click',function(){rows.forEach(function(r){asChosen[r.key]=true;});renderAs();});acts.appendChild(sb);}
@@ -34551,7 +34564,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var wv=el('td','',asWaveText(r));wv.setAttribute('data-col','wave');tr.appendChild(wv);
     var nx=el('td','',asNextText(r));nx.setAttribute('data-col','next');tr.appendChild(nx);
     var cut=el('td');cut.setAttribute('data-col','cutover');if(r.state==='cutover'&&rpTime(r.cutOver)){cut.appendChild(el('span','',mpTime(r.cutOver)));}else if(asScheduled(r)){cut.appendChild(el('span','mp-chip warning','At '+mpTime(r.cutoverAt)));}tr.appendChild(cut);
-    var cu=el('td','',r.customer||'');cu.setAttribute('data-col','customer');tr.appendChild(cu);
+    
     return tr;
   }
   // Stage design (rule 315): "How it moves" names the source side and the target, as Stitch's rows do; Wave / plan joins the wave and the plan or customer.
@@ -34559,7 +34572,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var m=String(r.method||''),t=r.kind==='plan'?'vCenter \u2192 Hyper-V':r.kind==='job'?'Agent \u2192 '+(/scale/i.test(r.detail||'')?'Scale':/nutanix/i.test(r.detail||'')?'Nutanix':/proxmox/i.test(r.detail||'')?'Proxmox':'Hyper-V'):r.kind==='move'?'Hyper-V \u2192 Hyper-V':r.kind==='vm'?'Not set up':m;
     return t||m;
   }
-  function asWaveText(r){var parts=[];if(r.wave){parts.push('Wave '+r.wave);}var who=r.customer||r.planName||(r.group&&asState&&vmArr(asState.summary&&asState.summary.plans).filter(function(p){return p.id===r.group;}).map(function(p){return p.name;})[0])||'';if(who&&!/^Wave /.test(who)){parts.push(who);}return parts.join(' \u00b7 ');}
+  function asWaveText(r){var parts=[];if(r.wave){parts.push('Wave '+r.wave);}var who=r.planName||(r.group&&asState&&vmArr(asState.summary&&asState.summary.plans).filter(function(p){return p.id===r.group;}).map(function(p){return p.name;})[0])||'';if(who&&!/^Wave /.test(who)){parts.push(who);}return parts.join(' \u00b7 ');}
   function asNextText(r){if(r.state==='cutover'){return '';}if(r.state==='paused'){return 'Paused';}if(r.state==='testing'){return 'After the test';}return rpTime(r.nextSync)?mpTime(r.nextSync):'';}
   function asHasProgress(r){return !!asLiveStep(r)||r.percent>=0;}
   // One line, as a Migration plans row: the step strip, then a running
@@ -34764,7 +34777,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         // the facts beside it.
         var pg=el('div','as-progress');asProgressInto(pg,r,false);if(asHasProgress(r)){var trk=st.querySelector('.vm-track');if(trk&&trk.parentNode===st){st.insertBefore(pg,trk.nextSibling);}else{st.insertBefore(pg,st.firstChild);}}
         var last=el('div');if(rpTime(r.lastSync)){last.appendChild(el('span','',mpTime(r.lastSync)));}else{last.appendChild(el('span','','Never'));}if(r.lastRound){mpReadInfo(last,r.lastRound,'asw:'+r.key);}if(r.lagSeconds>=0){var late=r.limitMinutes&&r.lagSeconds>r.limitMinutes*60;last.appendChild(el('span','as-sub'+(late?' as-late':''),asAge(r.lagSeconds)+' old'+(r.limitMinutes?' (limit '+r.limitMinutes+' min)':'')));}
-        var facts=[['Wave',r.wave?String(r.wave):'No wave'],['Moved by',r.method||''],['Customer or site',r.customer||''],['Last copy',last],['Next sync',asNextText(r)||'None'],['Cutover',r.state==='cutover'?(rpTime(r.cutOver)?'Cut over '+mpTime(r.cutOver):'Cut over'):(asScheduled(r)?'Scheduled '+mpTime(r.cutoverAt):'Not scheduled')],['Details',r.detail||'']];
+        var facts=[['Wave',r.wave?String(r.wave):'No wave'],['Moved by',r.method||''],['Last copy',last],['Next sync',asNextText(r)||'None'],['Cutover',r.state==='cutover'?(rpTime(r.cutOver)?'Cut over '+mpTime(r.cutOver):'Cut over'):(asScheduled(r)?'Scheduled '+mpTime(r.cutoverAt):'Not scheduled')],['Details',r.detail||'']];
         split.appendChild(dpFacts(facts));f.appendChild(split);
         var qa2=el('div','dp-actions');
         if(!sel.length){asAppendSingleRowActions(qa2,r,false);}
@@ -34873,7 +34886,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // account. Columns are only hidden: sorting, selection and bulk actions
   // are unchanged. Customer and Moved by have their own columns when shown
   // (and are then left out under the server's name).
-  var colTables={as:{table:'asTable',title:'Columns of Plans',cols:[{id:'method',label:'How it moves',on:true},{id:'stage',label:'Stage',on:true},{id:'last',label:'Last copy',on:true},{id:'wave',label:'Wave / plan',on:true},{id:'next',label:'Next sync',on:false},{id:'cutover',label:'Cutover',on:false},{id:'customer',label:'Customer or site',on:false}]}},colsOpenKey='';
+  var colTables={as:{table:'asTable',title:'Columns of Plans',cols:[{id:'method',label:'How it moves',on:true},{id:'stage',label:'Stage',on:true},{id:'last',label:'Last copy',on:true},{id:'wave',label:'Wave / plan',on:true},{id:'next',label:'Next sync',on:false},{id:'cutover',label:'Cutover',on:false}]}},colsOpenKey='';
   function colShown(key,c){var s=place.cols&&place.cols[key];return s&&typeof s[c.id]==='boolean'?s[c.id]:c.on;}
   function colsApply(key){var t=colTables[key],table=t&&byId(t.table);if(!table){return;}t.cols.forEach(function(c){table.classList.toggle('col-off-'+c.id,!colShown(key,c));});}
   function colsApplyAll(){Object.keys(colTables).forEach(colsApply);}
@@ -35080,7 +35093,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var g1=el('div','set-grid field-row');
     var cs=el('select','');cs.id='srCustomer';cs.appendChild(new Option('All customers',''));vmArr(custState.names).forEach(function(n){cs.appendChild(new Option(n,n));});cs.appendChild(new Option('No customer',CUST_NONE));
     cs.value=sr.customer;if(cs.value!==sr.customer){cs.appendChild(new Option(sr.customer,sr.customer));cs.value=sr.customer;}
-    cs.addEventListener('change',function(){sr.customer=cs.value;sr.docs={};});srField(g1,'Customer or site',cs);
+    cs.addEventListener('change',function(){sr.customer=cs.value;sr.docs={};});
     var envs=[{id:'',name:sr.envs.length?'Every one open now ('+sr.envs.length+')':'None open'}].concat(sr.envs.map(function(e){return {id:e.server,name:e.name||e.server};}));
     if(sr.opt.environment&&!sr.envs.some(function(e){return e.server===sr.opt.environment;})){sr.opt.environment='';}
     srField(g1,'Environment (hosts, clusters, vCenter)',srSelect('srEnv',envs,sr.opt.environment,function(v){sr.opt.environment=v;}));
@@ -36182,7 +36195,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var r=asRows().filter(function(x){return x.key===b.getAttribute('data-as-open');})[0];if(!r){return;}
     if(r.kind==='job'){showTool('replicate');rpOpenJob(r.agent+'|'+r.job);var d=byId('rpDetails');if(d.scrollIntoView){d.scrollIntoView({block:'nearest'});}}
     else if(r.kind==='agent'){showTool('replicate');if(r.state==='agent'){openRpEditor(r.agent);}}
-    else if(r.kind==='plan'){mpSelected=r.plan;showTool('plans');}
+    else if(r.kind==='plan'){mpSelected=r.plan;showTool('plans');sdPlanVms();if(r.vm){mpPaneVm=r.vm;}}
     else if(r.kind==='move'){showTool('movevms');vmObjTab['vm-move']='move';vmOpenDrawer({kind:'vm',id:r.vm},{focus:false});}
     else if(r.kind==='task'){var which=r.key.slice(5);if(which==='restore'){switchTab('restore');if(typeof openRestoreFrom==='function'){openRestoreFrom(false);}}else if(which==='servermove'){switchTab('restore');if(typeof openRestoreFrom==='function'){openRestoreFrom(true);}}else if(which==='diskcopy'){showTool('diskcopy');}else if(which==='sql'||which.indexOf('sql:')===0){showTool('sqlmove');}else if(which==='dc'||which.indexOf('dc:')===0){showTool('dcmove');}else if(which.indexOf('files|')===0){showTool('files');}else{showTool(which==='shares'?'shares':'convert');}}
     else{showTool('environment');vmOpenDrawer({kind:'vm',id:r.vm},{focus:false});}
@@ -37241,7 +37254,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(nw.target!=='here'&&!remote){if(nw.target){box.appendChild(el('p','migrate-help','Next: choose how the VMs move and create your plan.'));}return;}
     if(remote){if(!renderNwHvConnect(box)){return;}}
     box.appendChild(nwHeading('Saved defaults'));
-    box.appendChild(el('p','migrate-help','Fill the folders, network map, sync interval, bandwidth and options from a customer\u2019s saved defaults, or save what you set here (on this screen and When) for next time. Nothing is saved with a password.'));
+    box.appendChild(el('p','migrate-help','Fill the folders, network map, sync interval, bandwidth and options from saved defaults, or save what you set here (on this screen and When) for next time. Nothing is saved with a password.'));
     box.appendChild(profileBar('nwProfile',nwProfileCurrent,function(p){nwUseProfile(p);renderNw();}));
     var hs=nwStorage();
     box.appendChild(nwHeading(remote?'Folders on '+(nw.node||nwHvrName())+' (paths as the host sees them)':'Folders on this host'));
@@ -39660,7 +39673,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   byId('vcRememberOn').addEventListener('change',function(){vcRememberPost({enabled:this.checked});});
   byId('vcRememberList').addEventListener('click',function(e){var b=e.target.closest('[data-vc-forget]');if(b){vcRememberPost({forget:b.getAttribute('data-vc-forget')});}});
   function mpBadge(){var b=byId('plansBadge'),list=mpState?vmArr(mpState.plans):[],copying=0,failed=0;list.forEach(function(p){copying+=p.summary.copying;failed+=p.summary.failed;});b.classList.toggle('hidden',!copying&&!failed);b.textContent=failed?failed+' failed':copying+' copying';}
-  function renderMp(){bwDrawSoon('mpBwBox');var rckD=byId('rckDialog');if(rckD&&rckD.open&&rckPlanId){rckSync();rckRenderRuns();}
+  function renderMp(){bwDrawSoon('mpBwBox');(function(){var b=byId('asPlanSettings');if(b&&mpState){b.classList.toggle('sd-no-plans',!vmArr(mpState.plans).length);}})();var rckD=byId('rckDialog');if(rckD&&rckD.open&&rckPlanId){rckSync();rckRenderRuns();}
     if(!mpState){return;}
     mpBadge();
     byId('mpError').textContent=mpState.error||'';byId('mpError').classList.toggle('hidden',!mpState.error);
@@ -39736,12 +39749,12 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(!profilesAsked){profilesLoad(function(){var b=byId(id);if(b&&b.parentNode){b.parentNode.replaceChild(profileBar(id,current,use),b);}});}
     var list=profiles||[];
     var row=el('div','migrate-row'),lab=el('label','vm-field','Saved defaults'),sel=document.createElement('select');sel.id=id+'Pick';
-    sel.appendChild(new Option(list.length?'Choose a customer\u2019s defaults\u2026':'None saved yet',''));list.forEach(function(p){sel.appendChild(new Option(p.name,p.name));});lab.appendChild(sel);row.appendChild(lab);
+    sel.appendChild(new Option(list.length?'Choose saved defaults\u2026':'None saved yet',''));list.forEach(function(p){sel.appendChild(new Option(p.name,p.name));});lab.appendChild(sel);row.appendChild(lab);
     var useB=el('button','secondary-button','Use these defaults');useB.type='button';useB.id=id+'Use';row.appendChild(useB);
     var del=el('button','link-button','Delete');del.type='button';del.id=id+'Delete';row.appendChild(del);
     var exp=el('button','link-button','Save to a file\u2026');exp.type='button';exp.id=id+'Export';exp.title='Save these defaults as a template file to use on another computer. No password or account is in it.';row.appendChild(exp);
     var imp=el('button','link-button','Open a template\u2026');imp.type='button';imp.id=id+'Import';imp.title='Add defaults saved as a template file on another computer.';row.appendChild(imp);
-    var nameL=el('label','vm-field','Save what is set here as'),name=document.createElement('input');name.type='text';name.id=id+'Name';name.maxLength=64;name.placeholder='Customer name';name.spellcheck=false;name.autocomplete='off';name.value=keep.name;nameL.appendChild(name);row.appendChild(nameL);
+    var nameL=el('label','vm-field','Save what is set here as'),name=document.createElement('input');name.type='text';name.id=id+'Name';name.maxLength=64;name.placeholder='For example: Main site';name.spellcheck=false;name.autocomplete='off';name.value=keep.name;nameL.appendChild(name);row.appendChild(nameL);
     var save=el('button','secondary-button','Save as defaults');save.type='button';save.id=id+'Save';row.appendChild(save);
     box.appendChild(row);var note=el('div','vm-note');note.id=id+'Note';box.appendChild(note);
     var status=el('div','migrate-inline-status'+(keep.err?' error':''),keep.msg);status.id=id+'Status';status.setAttribute('role','status');box.appendChild(status);
@@ -39753,7 +39766,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     sel.addEventListener('change',function(){keep.pick=sel.value;keep.msg='';sync();say('',false);});
     name.addEventListener('input',function(){keep.name=name.value;});
     useB.addEventListener('click',function(){var p=chosen();if(!p){return;}keep.pick=p.name;keep.msg='Filled in from '+p.name+'. Change anything before you go on.';keep.err=false;use(p);redraw();});
-    save.addEventListener('click',function(){var n=trimText(name.value);if(!n){say('Name the defaults, for example the customer\u2019s name.',true);name.focus();return;}
+    save.addEventListener('click',function(){var n=trimText(name.value);if(!n){say('Name the defaults, for example the site or the job.',true);name.focus();return;}
       var prof=current();prof.name=n;request('POST','/api/profiles',{action:'save',profile:prof},function(err,data){if(err){say(err,true);return;}profiles=vmArr(data&&data.profiles);keep.pick=n;keep.name='';keep.msg='Saved as '+n+'. No password or account is saved.';keep.err=false;redraw();});});
     exp.addEventListener('click',function(){var p=chosen();if(!p){return;}exp.disabled=true;request('POST','/api/profiles',{action:'export',name:p.name},function(err,data){exp.disabled=false;if(err){say(err,true);return;}if(data&&data.cancelled){return;}say('Saved '+p.name+' as '+data.path+'. Open it with Open a template\u2026 on the other computer.',false);});});
     imp.addEventListener('click',function(){imp.disabled=true;request('POST','/api/profiles',{action:'import'},function(err,data){imp.disabled=false;if(err){say(err,true);return;}if(data&&data.cancelled){return;}profiles=vmArr(data&&data.profiles);keep.pick=data.imported;keep.msg='Added '+data.imported+' from '+data.path+'. Choose Use these defaults to fill the form.';keep.err=false;redraw();});});
@@ -40905,7 +40918,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     });
   }
   function vaOpenPlan(planId,vmId){
-    var go=function(){showTool('plans');mpPaneVm=vmId;place.pick.mpvm=vmId;mpChoosePlan(planId,true);};
+    var go=function(){showTool('plans');sdPlanVms();mpPaneVm=vmId;place.pick.mpvm=vmId;mpChoosePlan(planId,true);};
     if(mpState){go();}else{request('GET','/api/plans',null,function(e,d){if(!e){mpState=d||{};}go();});}
   }
   function vaOpenServers(key){asPaneKey=key;place.pick.asrow=key;placeSave();asOpenFor({});}

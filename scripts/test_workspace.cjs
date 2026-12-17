@@ -1157,7 +1157,9 @@ async function goTool(f,id){
  await f.page.keyboard.press(discoveryTools.includes(id)?'Alt+1':'Alt+2');
  if(id==='server'||id==='others'||id==='collection'){await f.page.locator('#discoveryNav [data-tool="server"]').click();await f.page.locator('.tool-pane.active [data-srv-mode="'+id+'"]').click();return;}
  if(id==='servers'){await f.page.locator('#migrationNav [data-tool="servers"]').click();return;}
- if(id==='plans'||id==='history'){await f.page.locator('#migrationNav [data-tool="servers"]').click();await f.page.locator('#asToolbar [data-sd-drawer="'+id+'"]').click();await f.page.waitForSelector('#'+(id==='plans'?'tabPlans':'tabHistory')+'.sd-pane-drawer');return;}
+ if(id==='plans'||id==='history'){await f.page.locator('#migrationNav [data-tool="servers"]').click();await f.page.evaluate(i=>{const b=document.querySelector('#asToolbar [data-sd-drawer="'+i+'"]');b.classList.remove('sd-no-plans');b.click();},id);await f.page.waitForSelector('#'+(id==='plans'?'tabPlans':'tabHistory')+'.sd-pane-drawer');
+  // The plan's VM rows (still where their own tools live) are what these checks drive: the same as pressing "Show this plan's VMs".
+  if(id==='plans'){await f.page.evaluate(()=>document.getElementById('tabPlans').setAttribute('data-pd-mode','vms'));}return;}
  if(id==='shares'||id==='files'){await f.page.evaluate(()=>document.querySelector('#migrationNav [data-tool="shares"]').click());await f.page.locator('.tool-pane.active [data-fs-mode="'+id+'"]').click();return;}
  // Tools no longer listed in the left bar (James 2026-12-17) open the way Ctrl+K, New migration and Tasks do.
  if(!discoveryTools.includes(id)&&await f.page.locator('#migMoreTools [data-tool="'+id+'"]').count()){await f.page.evaluate(t=>document.querySelector('#migMoreTools [data-tool="'+t+'"]').click(),id);return;}
@@ -8391,119 +8393,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   }
   await dlg.locator('#dsClose').click();
  }finally{await f.close();}});
- await check('Customers and sites: rows are labelled in place, the filter and the activity strip follow the chosen customer, each customer shows its worst state, and nothing moves while ticking',async()=>{const f=await fixture(browser);try{
-  const now=Date.now(),iso=t=>new Date(t).toISOString();
-  const base={kind:'plan',method:'Migration plan',plan:'p1',percent:-1,lagSeconds:600,wave:1,limitMinutes:60,actions:['sync','pause','cutover','wave']};
-  f.servers.rows=[Object.assign({},base,{key:'plan:p1|a',vm:'a',name:'APP01',detail:'Plan Contoso wave',state:'failed',stateText:'Failed',reason:'The last round failed.',customer:'Contoso',customerTag:'plan:p1'}),
-   Object.assign({},base,{key:'plan:p1|b',vm:'b',name:'APP02',detail:'Plan Contoso wave',state:'insync',stateText:'In sync',customer:'Contoso',customerTag:'plan:p1',lastSync:iso(now-600000)}),
-   {key:'agent:a2',kind:'agent',method:'Agent replication',name:'FS01',detail:'fs01.example.com:44390',state:'seeding',stateText:'Initial copy',percent:20,lagSeconds:-1,wave:0,actions:[],customer:'Fabrikam',customerTag:'agent:a2'},
-   {key:'vm:v9',kind:'vm',method:'Not configured',name:'WEB09',detail:'vc01.example.com',state:'notconfigured',stateText:'Not configured',percent:-1,lagSeconds:-1,wave:0,actions:[],customerTag:'server:vc01.example.com'}];
-  f.servers.summary={total:4,states:{failed:1,insync:1,seeding:1,notconfigured:1},scheduled:0,methods:{plan:2,agent:1,vm:1},customers:[{name:'Contoso',total:2,worst:'failed',worstText:'Failed',worstCount:1,states:{failed:1,insync:1}},{name:'Fabrikam',total:1,worst:'seeding',worstText:'Initial copy',worstCount:1,states:{seeding:1}},{name:'',total:1,worst:'notconfigured',worstText:'Not configured',worstCount:1,states:{notconfigured:1}}]};
-  f.customers.names=['Contoso','Fabrikam'];f.customers.tags.plans.p1='Contoso';f.customers.tags.agents.a2='Fabrikam';
-  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===4,null,{timeout:15000});
-  const cards=await f.page.locator('#asCustomers .as-cust').allTextContents();
-  assert.equal(cards.length,3);assert(cards[0].includes('Contoso')&&cards[0].includes('Failed (1)'),'Contoso shows its worst state: '+cards[0]);assert(cards[2].includes('No customer'));
-  assert((await f.page.locator('#asRows').textContent()).includes('Fabrikam'),'each row names its customer');
-  await f.page.locator('#asCustomers [data-as-cust="Contoso"]').click();await f.page.waitForTimeout(150);
-  assert.deepEqual((await f.page.locator('#asRows .as-name').allTextContents()).sort(),['APP01','APP02']);
-  assert.equal(await f.page.locator('#asCustomer').inputValue(),'Contoso','the Customer filter follows the card');
-  assert((await f.page.locator('#asFilterBar').textContent()).includes('Contoso'));
-  await f.page.locator('#asReport').click();await f.page.waitForSelector('#srDialog[open] [data-sr-kind="executive"]');
-  assert.equal(await f.page.locator('#srDialog [data-sr-kind][aria-pressed="true"]').count(),0,'no report is picked for the operator');
-  assert(await f.page.locator('#srNext').isDisabled(),'Next waits for a report');
-  await f.page.locator('[data-sr-kind="executive"]').click();await f.page.locator('[data-sr-kind="risks"]').click();await f.page.locator('#srNext').click();
-  assert.equal(await f.page.locator('#srCustomer').inputValue(),'Contoso','the reports follow the customer shown');
-  await f.page.locator('#srDetail').selectOption('summary');await f.page.locator('#srFor').fill('Contoso IT');await f.page.locator('#srFor').dispatchEvent('change');
-  await f.page.locator('#srNext').click();
-  assert(await f.page.locator('#srNext').isDisabled(),'Preview waits for a format');
-  await f.page.locator('[data-sr-format="html"]').click();await f.page.locator('[data-sr-format="pdf"]').click();await f.page.locator('#srNext').click();
-  await f.page.waitForFunction(()=>/Executive summary/.test((document.querySelector('#srPreview')||{}).textContent||''));
-  assert((await f.page.locator('#srPreview').textContent()).includes('APP02 <b>'),'names are shown as text');
-  assert.equal(await f.page.locator('#srPreview b').count(),1,'only the fact label is bold, a name never becomes markup');
-  assert.equal(await f.page.locator('#srPreview .sr-bar').count(),2,'charts are drawn in the preview');
-  assert.equal(await f.page.locator('.sr-shape [data-sr-part="executive:s1"]').count(),1,'each section can be left out');
-  const preview=f.page.locator('#srPreview');
-  await preview.getByRole('button',{name:'Collapse all'}).click();
-  assert.equal(await preview.locator('details[open]').count(),0,'preview sections collapse');
-  const filter=preview.getByRole('searchbox',{name:'Filter preview rows'});
-  await filter.fill('app02');assert.equal(await preview.locator('tbody tr:visible').count(),1,'matching sections open for preview filtering');
-  assert((await preview.locator('tbody tr:visible').textContent()).includes('APP02 <b>'),'filter searches escaped text');
-  await filter.fill('no match');assert((await preview.getByRole('status').textContent()).includes('No matching rows'));
-  await preview.getByRole('button',{name:'Clear preview filter'}).click();
-  assert.equal(await preview.locator('details[open]').count(),0,'clear restores the prior collapsed state');
-  await preview.getByRole('button',{name:'Expand all'}).click();
-  assert.equal(await preview.locator('tbody tr:visible').count(),2,'all preview rows return');
-  await f.page.locator('[data-sr-tab="risks"]').click();
-  await preview.getByRole('combobox',{name:'Jump to preview section'}).waitFor();
-  assert.equal(await preview.locator('details').count(),12);assert.equal(await preview.locator('tbody tr').count(),25);
-  assert((await preview.textContent()).includes('first 12 of 13 sections')&&(await preview.textContent()).includes('first 25 of 26 rows'),'bounded preview is labelled');
-  assert((await preview.locator('tbody tr').first().textContent()).includes('SQL'),'role badges are visible');
-  await preview.getByRole('button',{name:'Collapse all'}).click();
-  await preview.getByRole('combobox',{name:'Jump to preview section'}).selectOption('2');
-  assert.equal(await preview.locator('details[open] summary').textContent(),'Risk 3','jump opens the selected section');
-  assert(await preview.locator('details[open] summary').evaluate(s=>s===document.activeElement),'focus moves to the section');
-  assert.equal((await f.page.locator('#srNext').textContent()).trim(),'Write 4 files');
-  await f.page.locator('#srNext').click();await f.page.waitForSelector('#srDialog [data-sr-open="3"]');
-  const wrote=f.customerCalls.filter(c=>c.body.kinds).pop();assert.deepEqual(wrote.body,{customer:'Contoso',kinds:['executive','risks'],formats:['html','pdf'],options:{detail:'summary',preparedFor:'Contoso IT'}});
-  await f.page.locator('[data-sr-open="1"]').click();await new Promise(r=>setTimeout(r,200));assert(f.opens.includes('statusreport:1'),'Open opens that file by its place in the list');
-  await f.page.locator('[data-sr-save="2"]').click();await f.page.waitForFunction(()=>/Saved a copy to/.test(document.querySelector('#srSaved').textContent));
-  assert.deepEqual(f.customerCalls.filter(c=>c.method==='SAVECOPY').pop().body,{kind:'statusreport:2'},'Save as copies that file by its place in the list');
-  await f.page.locator('#srFolder').click();await new Promise(r=>setTimeout(r,200));assert(f.opens.includes('asreportfolder'));
-  await f.page.locator('#srNext').click();assert.equal(await f.page.locator('#srDialog').evaluate(d=>d.open),false);
-  // The activity strip, on another screen, counts only Contoso.
-  await goTool(f,'plans');await f.page.waitForTimeout(200);
-  await f.page.locator('#activityPill').click();await f.page.waitForSelector('#activityPopover:not(.hidden)');
-  const strip=await f.page.locator('#activityPopover').textContent();assert(strip.includes('for Contoso')&&strip.includes('1 server needs attention')&&!strip.includes('copying'),strip);
-  await f.page.keyboard.press('Escape');
-  await goTool(f,'servers');await f.page.waitForTimeout(150);
-  await f.page.locator('#asCustomer').selectOption('');await f.page.waitForTimeout(150);
-  assert.equal(await f.page.locator('#asRows tr').count(),4);
-  // Label the unlabelled VM's Discovery server: ticking keeps the layout still.
-  const actY=()=>f.page.evaluate(()=>new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res))).then(()=>{const r=document.querySelector('#asActions').getBoundingClientRect();return {y:r.y,s:document.querySelector('#asRows').getBoundingClientRect().y};}));
-  const before=await actY();
-  await f.page.locator('#asRows input[data-as-row="vm:v9"]').check();
-  const after=await actY();assert.equal(Math.round(before.y),Math.round(after.y),'ticking moves nothing');
-  await viaTask(f,'#asLabel');await f.page.waitForSelector('#custDialog[open]');
-  assert((await f.page.locator('#custDialogText').textContent()).includes('the Discovery server vc01.example.com'),'the dialog says what is labelled');
-  await f.page.locator('#custDialogName').fill('fabrikam');await f.page.locator('#custDialogSave').click();
-  await f.page.waitForFunction(()=>!document.querySelector('#custDialog[open]'));
-  const post=f.customerCalls.find(c=>c.method==='POST');assert.deepEqual(post.body.tags,['server:vc01.example.com']);assert.equal(f.customers.tags.servers['vc01.example.com'],'Fabrikam','an existing spelling is kept');
-  assert(f.serverCalls.filter(c=>c.method==='POST').length===0,'labelling runs no bulk action');
-  // Columns: Customer shown, Moved by hidden, kept across a restart.
-  f.uiPlace.saved={};await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));
-  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===4,null,{timeout:15000});
-  assert(!(await f.page.locator('#asTable th[data-col="customer"]').isVisible())&&await f.page.locator('#asTable th[data-col="method"]').isVisible(),'the usual columns show at first');
-  await f.page.locator('#asColumns').click();await f.page.waitForSelector('#colsDialog[open]');
-  await f.page.locator('[data-col-choice="customer"]').check();await f.page.locator('[data-col-choice="method"]').uncheck();await f.page.locator('#colsClose').click();
-  assert(await f.page.locator('#asTable th[data-col="customer"]').isVisible()&&!(await f.page.locator('#asTable th[data-col="method"]').isVisible()));
-  assert(await f.page.locator('#asRows tr').filter({hasText:'FS01'}).locator('td[data-col="customer"]').isVisible());
-  assert(!(await f.page.locator('#asRows .as-cust-tag').first().isVisible()),'the customer is not shown twice');
-  for(let i=0;i<60&&!(f.uiPlace.saved&&f.uiPlace.saved.cols&&f.uiPlace.saved.cols.as);i++){await f.page.waitForTimeout(100);}
-  assert.deepEqual(f.uiPlace.saved.cols.as,{customer:true,method:false},'the choice is remembered');
-  await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));await goTool(f,'servers');
-  await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===4,null,{timeout:15000});await f.page.waitForTimeout(300);
-  assert(await f.page.locator('#asTable th[data-col="customer"]').isVisible()&&!(await f.page.locator('#asTable th[data-col="method"]').isVisible()),'kept across a restart');
-  await f.page.locator('#asColumns').click();await f.page.locator('#colsReset').click();await f.page.locator('#colsClose').click();
-  assert(await f.page.locator('#asTable th[data-col="method"]').isVisible());
- }finally{await f.close();}});
- await check('Customers and sites: a Discovery connection and a migration plan are labelled from their own screens, and a plan takes its server\'s customer until it has its own',async()=>{const f=await fixture(browser);try{
-  await vmwareConnected(f);
-  Object.assign(f.state.vmware,{connections:[{server:'vc01.example.com',kind:'vsphere',serverType:'vCenter Server',account:'readonly@vsphere.local',signedIn:true,active:true,vms:4,hosts:3}],inventorySerial:2});
-  f.plans.plans.push({id:'p1',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{syncMinutes:15,concurrency:2},throttle:'no limit',summary:{total:0,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},vms:[]});
-  await f.page.waitForFunction(()=>!document.querySelector('#vmCustomerButton').closest('.hidden'),null,{timeout:15000});
-  await f.page.locator('#vmCustomerButton').click();await f.page.waitForSelector('#custDialog[open]');
-  await f.page.locator('#custDialogName').fill('Contoso');await f.page.keyboard.press('Enter');
-  await f.page.waitForFunction(()=>/Customer: Contoso/.test(document.querySelector('#vmCustomerButton').textContent));
-  await f.page.waitForFunction(()=>/Contoso/.test(document.querySelector('#vmConnTabs').textContent),null,{timeout:5000});
-  assert.deepEqual(f.customerCalls.find(c=>c.method==='POST').body,{tags:['server:vc01.example.com'],customer:'Contoso'});
-  await goTool(f,'plans');await f.page.waitForFunction(()=>/Contoso/.test(document.querySelector('#mpPlanList').textContent),null,{timeout:15000});
-  await planPick(f,'p1');
-  await f.page.waitForFunction(()=>/Customer: Contoso/.test(document.querySelector('#mpCustomer').textContent));
-  await f.page.locator('#mpCustomer').click();await f.page.waitForSelector('#custDialog[open]');
-  assert((await f.page.locator('#custDialogText').textContent()).includes('from the Discovery server vc01.example.com'),'the plan says where its customer comes from');
-  await f.page.locator('#custDialogName').fill('Northwind');await f.page.locator('#custDialogSave').click();
-  await f.page.waitForFunction(()=>/Customer: Northwind/.test(document.querySelector('#mpCustomer').textContent));
-  assert.equal(f.customers.tags.plans.p1,'Northwind');
+ // James 2026-12-17: "I don't really think there is a purpose for the customer features": each run serves one customer's own infrastructure.
+ await check('No customer features: no customer filter, cards, label button, column or report choice',async()=>{const f=await fixture(browser);try{
+  await goTool(f,'servers');
+  for(const sel of ['#asCustomers','#asCustomer','#asLabel','#mpCustomer','#vmCustomerButton']){assert(!await f.page.locator(sel).isVisible(),sel+' is not shown');}
+  assert.equal(await f.page.locator('#asTable [data-col="customer"]').count(),0,'no Customer column');
+  await f.page.locator('#asColumns').click();assert(!/Customer/.test(await f.page.locator('dialog[open]').last().textContent()),'Columns… offers no customer');await f.page.keyboard.press('Escape');
+  await f.page.locator('#asReport').click();await f.page.waitForTimeout(300);assert.equal(await f.page.locator('#srCustomer').count(),0,'reports ask for no customer');
+  {const said=await f.page.evaluate(()=>[...document.querySelectorAll('button,label,th,option,h2,h3,h4')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&/customer/i.test(e.textContent.replace(/For: [^.]*/g,''))).map(e=>e.textContent.trim().slice(0,60)));assert.deepEqual(said,[],'no visible control says customer: '+said.join(' / '));}
+  assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('Migration plans and All jobs and servers: a VM in test has Test VM console on the plan\'s node, found and started when its creation stopped part way',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1});
@@ -13479,6 +13377,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  // James 2026-12-17 ("plan settings and history are still in two places"): each has one home, a drawer over the Plans list.
  await check('Plan settings and History each have one home: buttons on the Plans toolbar open a drawer over the list, and every other way in opens the same drawer',async()=>{const f=await fixture(browser);try{
   await f.page.setViewportSize({width:1440,height:900});
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',created:new Date().toISOString(),paused:false,settings:{syncMinutes:60,concurrency:2,throttle:{},waves:[]},throttle:'no limit',summary:{total:0,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},vms:[]}];
   const places=()=>f.page.evaluate(()=>[...document.querySelectorAll('button,[role=tab],a,[role=menuitem]')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&/^(Plan settings|Migration plan settings|History|Migration history)$/.test(e.textContent.trim())).map(e=>(e.closest('#asToolbar')?'toolbar':(e.id||e.className))));
   await goTool(f,'servers');
   assert.deepEqual(await places(),['toolbar','toolbar'],'Plan settings and History show only on the Plans toolbar');
@@ -13488,6 +13387,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    assert(await f.page.locator('#tabServers').isVisible(),'the Plans list stays under the drawer');
    assert.equal(await f.page.locator('.sd-pane-drawer').count(),1,'one drawer at a time');
    assert.deepEqual((await places()).filter(x=>x!=='toolbar'),[],'the drawer repeats no Plan settings or History switch');
+   if(id==='plans'){await f.page.waitForSelector('#mpEdit',{state:'visible'});assert(!await f.page.locator('#tabPlans .mp-table').isVisible(),'Plan settings shows the plan\'s own settings, not the Jobs rows again');assert(await f.page.locator('#mpShowVms').isVisible(),'the plan\'s VMs are one press away');}
    await f.page.keyboard.press('Escape');await f.page.waitForSelector(pane+'.sd-pane-drawer',{state:'detached'});
    assert(await f.page.locator('#tabServers.active').isVisible(),'Esc returns to the Plans list');
    // Ctrl+K (like links and Tasks) opens the same drawer, never a separate page.

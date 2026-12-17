@@ -481,3 +481,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [314](rules/311-320.md#rule-314) | Each Plans row shows its stage, and its details open with the stage path |
 | [315](rules/311-320.md#rule-315) | Screens follow the Stage Design standards; Plans is the first screen in that look |
 | [316](rules/311-320.md#rule-316) | Plan settings and History each have one home: a drawer over the Plans list |
+| [317](rules/311-320.md#rule-317) | No customer features in the interface |
