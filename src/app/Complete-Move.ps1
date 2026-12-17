@@ -206,6 +206,28 @@ function Wait-Address([int]$Seconds) {
 # tries 30 seconds apart. Called at every pass until it is known (ok,
 # fixed or skipped), because the first pass can run before the network is
 # back (rule 313).
+# Puts the clock right (rule 313). Windows Time steps it first: it holds the
+# right to change the time in every context. Set-Date needs that right
+# enabled in its own token, and the startup-script token of a moved DC did
+# not have it (lab run 2: "A required privilege is not held by the client").
+# Each way is measured again against the same reference; ok is false, with
+# the reason, when neither put it within 2 minutes.
+function Set-ClockRight([string]$Ref, [double]$Offset) {
+    $why = @()
+    [void](Invoke-Tool 'w32tm.exe' @('/resync', '/rediscover') 60)
+    Start-Sleep -Seconds 5
+    $after = Get-TimeOffset $Ref
+    if ($null -ne $after -and [Math]::Abs($after) -le 120) { return @{ ok = $true; by = 'Windows Time'; why = '' } }
+    $why += 'Windows Time did not set it'
+    try {
+        Set-Date -Adjust ([TimeSpan]::FromSeconds($Offset)) -ErrorAction Stop | Out-Null
+        $after = Get-TimeOffset $Ref
+        if ($null -eq $after -or [Math]::Abs($after) -le 120) { return @{ ok = $true; by = 'Set-Date'; why = '' } }
+        $why += 'Set-Date left it ' + [Math]::Round($after) + ' seconds off'
+    } catch { $why += 'Set-Date: ' + $_.Exception.Message }
+    return @{ ok = $false; by = ''; why = ($why -join '; ') }
+}
+
 function Repair-Clock($Plan, [int]$Rounds = 1) {
     $c = $script:Health.clock
     for ($round = 0; $round -lt $Rounds; $round++) {
@@ -227,12 +249,17 @@ function Repair-Clock($Plan, [int]$Rounds = 1) {
                 Write-MoveLog $c.message
                 return
             }
-            Set-Date -Adjust ([TimeSpan]::FromSeconds($offset)) | Out-Null
+            $how = Set-ClockRight $ref $offset
+            if (-not $how.ok) {
+                $c.state = 'unknown'
+                $c.message = ('The clock is ' + [Math]::Round($offset / 60, 1) + ' minutes off ' + $ref + ' and could not be set right yet (' + $how.why + '); it is tried again at the next pass.')
+                Write-MoveLog $c.message
+                return
+            }
             $c.state = 'fixed'
-            $c.message = ('The clock was ' + [Math]::Round($offset / 60, 1) + ' minutes off ' + $ref + ' and was set right.')
+            $c.message = ('The clock was ' + [Math]::Round($offset / 60, 1) + ' minutes off ' + $ref + ' and was set right by ' + $how.by + '.')
             Write-MoveLog $c.message
             Update-RealTimeIsUniversal @($offset)
-            [void](Invoke-Tool 'w32tm.exe' @('/resync', '/force') 60)
             return
         }
     }
@@ -705,6 +732,8 @@ function Get-DnsServersToAsk([string]$Domain) {
 }
 
 # The 169.254 A records of one name on one DNS server; never any other.
+# Callers wrap the result in @(): a comma return inside @() would nest the
+# list and match nothing (lab run 2).
 function Get-ApipaRecords([string]$Name, [string]$Server) {
     $out = @()
     try {
@@ -712,7 +741,7 @@ function Get-ApipaRecords([string]$Name, [string]$Server) {
             if ([string]$r.Type -eq 'A' -and (Test-ApipaAddress ([string]$r.IPAddress))) { $out += [string]$r.IPAddress }
         }
     } catch { }
-    return , @($out | Select-Object -Unique)
+    return @($out | Select-Object -Unique)
 }
 
 function Test-ApipaAddress([string]$Ip) { return ($Ip -match '^169\.254\.\d{1,3}\.\d{1,3}$') }
@@ -833,7 +862,7 @@ function Get-ExpectedFirstStartEvents([object[]]$Errors, [object[]]$Ds) {
         }
     }
     $script:ExpectedWhy = $why -join '; '
-    return , @($out | Select-Object -Unique)
+    return @($out | Select-Object -Unique)
 }
 
 function Test-DomainController {

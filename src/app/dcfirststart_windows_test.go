@@ -73,6 +73,17 @@ foreach ($c in $cases) { if ((Test-UtcHardwareClock $c[0] $c[1]) -ne $c[2]) { Sa
 # 5: only 169.254 records are ever removed.
 foreach ($ip in @('169.254.10.12', '169.254.0.1')) { if (-not (Test-ApipaAddress $ip)) { Say ('apipa ' + $ip) } }
 foreach ($ip in @('10.77.0.99', '10.77.0.12', '169.25.1.1', '1169.254.1.1', '192.168.169.254', '')) { if (Test-ApipaAddress $ip) { Say ('not apipa ' + $ip) } }
+# The first start's unexpected-shutdown pair is left out, called as the check
+# calls it (inside @()); lab run 2 found the list nested there and matching nothing.
+foreach ($t in @(Get-Fn $args[2] @('Get-ExpectedFirstStartEvents'))) { . ([scriptblock]::Create($t)) }
+$errs = @(
+    [pscustomobject]@{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 41; RecordId = 964; Message = '' },
+    [pscustomobject]@{ LogName = 'System'; ProviderName = 'EventLog'; Id = 6008; RecordId = 953; Message = '' },
+    [pscustomobject]@{ LogName = 'System'; ProviderName = 'NETLOGON'; Id = 5774; RecordId = 1103; Message = '' })
+$expected = @(Get-ExpectedFirstStartEvents $errs @())
+if ($expected.Count -ne 2 -or $expected -notcontains 'System#964' -or $expected -notcontains 'System#953') { Say ('expected first-start events: ' + ($expected | ConvertTo-Json -Compress)) }
+$left = @($errs | Where-Object { $expected -notcontains ([string]$_.LogName + '#' + [string]$_.RecordId) })
+if ($left.Count -ne 1 -or $left[0].Id -ne 5774) { Say ('left after the expected ones: ' + $left.Count) }
 # 8: boot.sdi from the staged copy or Windows Setup media when Windows\Boot\DVD is missing (Server Core).
 foreach ($t in @(Get-Fn $args[3] @('Find-BootSdi'))) { . ([scriptblock]::Create($t)) }
 function Find-RecoveryImage([string]$Work) { return $null }
