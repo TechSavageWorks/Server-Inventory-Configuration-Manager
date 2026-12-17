@@ -30,7 +30,7 @@ func TestApplicationClaimAndEvidence(t *testing.T) {
 				}
 				return nil
 			}
-			if err := runApplication(path, binding, verify, probe); err != nil {
+			if err := runApplication(path, binding, "", verify, probe); err != nil {
 				t.Fatal(err)
 			}
 			p := readApplication(path)
@@ -38,7 +38,7 @@ func TestApplicationClaimAndEvidence(t *testing.T) {
 				t.Fatal(p)
 			}
 			before := calls
-			if runApplication(path, binding, verify, probe) == nil || before != calls || calls != map[string]int{"": 4, "ownership": 0, appReadShare: 1, appReadDatabase: 2, appWriteShare: 3, appWriteDatabase: 4}[stop] {
+			if runApplication(path, binding, "", verify, probe) == nil || before != calls || calls != map[string]int{"": 4, "ownership": 0, appReadShare: 1, appReadDatabase: 2, appWriteShare: 3, appWriteDatabase: 4}[stop] {
 				t.Fatal(calls)
 			}
 		})
@@ -83,7 +83,7 @@ func TestApplicationScopeAndInterruptedClaim(t *testing.T) {
 	if err := claimApplication(path + ".claim"); err != nil {
 		t.Fatal(err)
 	}
-	if err := runApplication(path, nativeHash("test"), nil, nil); err == nil || readApplication(path).Passed {
+	if err := runApplication(path, nativeHash("test"), "", nil, nil); err == nil || readApplication(path).Passed {
 		t.Fatal("replayed an interrupted check")
 	}
 }
@@ -128,7 +128,7 @@ func TestApplicationServiceQueueBothDirections(t *testing.T) {
 			if got != path || len(job.Sealed) != 0 || nativeHash(job) != nativeHash(applicationRequest(r)) {
 				t.Fatal("changed job")
 			}
-			err := runApplication(path, nativeHash(job), func() error { return nil }, func(step string) error { return nil })
+			err := runApplication(path, nativeHash(job), "", func() error { return nil }, func(step string) error { return nil })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -163,7 +163,7 @@ func TestApplicationServiceQueueBothDirections(t *testing.T) {
 func TestApplicationOwnershipLostBeforeDatabase(t *testing.T) {
 	path := t.TempDir() + string(os.PathSeparator) + "check"
 	checks, writes := 0, 0
-	err := runApplication(path, nativeHash("job"), func() error {
+	err := runApplication(path, nativeHash("job"), "", func() error {
 		checks++
 		if checks == 4 {
 			return errors.New("owner changed")
@@ -227,7 +227,7 @@ func TestApplicationDamagedRequestAndResult(t *testing.T) {
 	if !applicationUnchanged(path, r) {
 		t.Fatal("expected approved request")
 	}
-	returnOK(t, runApplication(path, nativeHash(applicationRequest(r)), func() error { return nil }, func(string) error { return nil }))
+	returnOK(t, runApplication(path, nativeHash(applicationRequest(r)), "", func() error { return nil }, func(string) error { return nil }))
 	if !savedApplication(path, r).Passed {
 		t.Fatal("missing saved success")
 	}
@@ -264,7 +264,7 @@ func TestApplicationGuidedClientReport(t *testing.T) {
 	if a.applicationCurrent(last.Add(-time.Second)) || a.applicationCurrent(last.Add(applicationWindow+time.Second)) {
 		t.Fatal("stale or future admission")
 	}
-	returnOK(t, runApplication(path, nativeHash(applicationRequest(base)), func() error { return nil }, func(string) error { return nil }))
+	returnOK(t, runApplication(path, nativeHash(applicationRequest(base)), "", func() error { return nil }, func(string) error { return nil }))
 	proof := savedApplication(path, base)
 	if !proof.Passed {
 		t.Fatal(proof.Message)
@@ -304,7 +304,7 @@ func TestApplicationConcurrentClaim(t *testing.T) {
 	for i := 0; i < contenders; i++ {
 		go func() {
 			<-start
-			done <- runApplication(path, nativeHash("same-admission"), func() error { return nil }, func(step string) error {
+			done <- runApplication(path, nativeHash("same-admission"), "", func() error { return nil }, func(step string) error {
 				if step == appWriteShare {
 					writes.Add(1)
 					return errors.New("reply lost")

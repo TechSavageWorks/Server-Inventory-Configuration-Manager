@@ -18,6 +18,27 @@ type applicationProof struct {
 	At      time.Time `json:"at"`
 	Message string    `json:"message"`
 	Passed  bool      `json:"passed"`
+	// Scope is "server" when the data steps ran on the server itself
+	// through its agent (rule 321); empty for the network check.
+	Scope string `json:"scope,omitempty"`
+	// Verdict is only for the console view (Pass, Review or Fail, rule
+	// 207); it is never saved, so saved checksums are unchanged.
+	Verdict string `json:"verdict,omitempty"`
+}
+
+// A check on the server itself passes as Review: the data is proven, a
+// network sign-in is not (rule 321). A finished, failed check is Fail; a
+// step still saved as pending has no verdict yet.
+func (p applicationProof) verdictFor() string {
+	switch {
+	case p.Passed && p.Scope == appScopeServer:
+		return "review"
+	case p.Passed:
+		return "pass"
+	case !p.At.IsZero() && !strings.Contains(p.Message, " pending. "):
+		return "fail"
+	}
+	return ""
 }
 
 const (
@@ -28,7 +49,19 @@ const (
 	appWriteDatabase  = "Write and verify database value"
 	appOwnership      = "Confirm ownership and services"
 	appPassed         = "Services, permissions, known data and both synthetic readbacks passed. Administrator approval required."
+	// Rule 321: the workgroup check, run on the server itself.
+	appReach       = "Reach the file share and database ports from the test client"
+	appScopeServer = "server"
+	appPassedLocal = "Checked on the server itself; network sign-in not tested. Ports 445 and 1433 answered the test client, and services, known data and both synthetic readbacks passed on the server. Administrator approval required."
 )
+
+// The steps and passing words for each way of checking.
+func applicationPlan(scope string) ([]string, string) {
+	if scope == appScopeServer {
+		return []string{appReach, appReadShare, appReadDatabase, appWriteShare, appWriteDatabase, appOwnership}, appPassedLocal
+	}
+	return []string{appReadShare, appReadDatabase, appWriteShare, appWriteDatabase, appOwnership}, appPassed
+}
 
 type applicationResultFile struct {
 	Proof    applicationProof `json:"proof"`
@@ -76,23 +109,38 @@ func claimApplication(path string) error {
 func readApplication(path string) applicationProof {
 	var file applicationResultFile
 	data, err := os.ReadFile(path + ".result")
-	if err != nil || json.Unmarshal(data, &file) != nil || file.Checksum != nativeHash(file.Proof) || file.Proof.Message == "" || file.Proof.Passed && file.Proof.Message != appPassed {
+	if err != nil || json.Unmarshal(data, &file) != nil || file.Checksum != nativeHash(file.Proof) || file.Proof.Message == "" || file.Proof.Passed && !applicationPassedWords(file.Proof) {
 		return applicationProof{Message: "No confirmed result. Check the Target Service and reconcile any interrupted writes. Keep clients blocked."}
 	}
 	return file.Proof
 }
 
+// What to fix when a step on the server itself fails (rule 136).
+var applicationLocalHint = map[string]string{
+	appScopeServer + appReach:         "Allow TCP 445 and 1433 from the test client in the server's firewall. ",
+	appScopeServer + appReadShare:     "Check that the server shares its test folder and that the known file is unchanged. ",
+	appScopeServer + appWriteShare:    "Check that the local system account can create files in the test share's folder. ",
+	appScopeServer + appReadDatabase:  `Give the local system account (NT AUTHORITY\SYSTEM) read and insert rights on the test table, and check the known row. `,
+	appScopeServer + appWriteDatabase: `Give the local system account (NT AUTHORITY\SYSTEM) read and insert rights on the test table. `,
+}
+
+func applicationPassedWords(p applicationProof) bool {
+	_, want := applicationPlan(p.Scope)
+	return (p.Scope == "" || p.Scope == appScopeServer) && p.Message == want
+}
+
 // Persist the current step before calling the provider. A missing reply,
 // failed save or interrupted process leaves the claim in place forever.
-func runApplication(path, binding string, verify func() error, probe func(string) error) error {
+func runApplication(path, binding, scope string, verify func() error, probe func(string) error) error {
 	if err := claimApplication(path + ".claim"); err != nil {
 		return err
 	}
-	save := func(message string, passed bool) error {
-		proof := applicationProof{binding, time.Now().UTC(), message, passed}
+	steps, passed := applicationPlan(scope)
+	save := func(message string, ok bool) error {
+		proof := applicationProof{Binding: binding, At: time.Now().UTC(), Message: message, Passed: ok, Scope: scope}
 		return recoverySave(path+".result", applicationResultFile{proof, nativeHash(proof)})
 	}
-	for _, step := range []string{appReadShare, appReadDatabase, appWriteShare, appWriteDatabase, appOwnership} {
+	for _, step := range steps {
 		if err := save(step+" pending. If interrupted, reconcile writes before proceeding.", false); err != nil {
 			return err
 		}
@@ -101,11 +149,11 @@ func runApplication(path, binding string, verify func() error, probe func(string
 		}
 		if step != appOwnership {
 			if err := probe(step); err != nil {
-				return save(step+" failed or unconfirmed. Keep clients blocked and reconcile any writes.", false)
+				return save(step+" failed or unconfirmed. "+applicationLocalHint[scope+step]+"Keep clients blocked and reconcile any writes.", false)
 			}
 		}
 	}
-	return save(appPassed, true)
+	return save(passed, true)
 }
 
 func applicationPath(dir string, r rvRecord) string {
