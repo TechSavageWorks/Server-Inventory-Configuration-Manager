@@ -144,6 +144,10 @@ type dcEvent struct {
 	ID      int    `json:"id"`
 	Time    string `json:"time"`
 	Message string `json:"message,omitempty"`
+	// Record is the event's record number in its log (rule 313): it orders
+	// a log's events at any clock, where Time follows the clock of the
+	// moment (a start hours off, then set right).
+	Record int64 `json:"record,omitempty"`
 }
 
 // dcAuthState is the authoritative SYSVOL step's outcome.
@@ -190,30 +194,49 @@ func dcEventTime(s string) time.Time {
 // "ready" when SYSVOL finished initial replication (4604) or was made
 // authoritative (4602) after any wait, "waiting" when it logged 4614
 // (waiting for initial replication) with neither after it, "unknown"
-// otherwise. at is the deciding event's time.
+// otherwise. at is the deciding event's time. "After" goes by record
+// number when every DFS Replication event has one (rule 313: the clock was
+// set back 5 hours between 4614 and 4604, so by time 4604 came first), by
+// time otherwise (a report of an older version).
 func dcSysvolState(events []dcEvent) (state string, at time.Time) {
-	var wait, ready time.Time
+	byRecord := false
 	for _, e := range events {
+		if strings.Contains(strings.ToLower(e.Log), "dfs") {
+			if e.Record <= 0 {
+				byRecord = false
+				break
+			}
+			byRecord = true
+		}
+	}
+	later := func(a, b dcEvent) bool { // a after b
+		if byRecord {
+			return a.Record > b.Record
+		}
+		return dcEventTime(a.Time).After(dcEventTime(b.Time))
+	}
+	var wait, ready *dcEvent
+	for i := range events {
+		e := events[i]
 		if !strings.Contains(strings.ToLower(e.Log), "dfs") {
 			continue
 		}
-		t := dcEventTime(e.Time)
 		switch e.ID {
 		case 4614:
-			if t.After(wait) {
-				wait = t
+			if wait == nil || later(e, *wait) {
+				wait = &events[i]
 			}
 		case 4604, 4602:
-			if t.After(ready) {
-				ready = t
+			if ready == nil || later(e, *ready) {
+				ready = &events[i]
 			}
 		}
 	}
 	switch {
-	case !ready.IsZero() && !ready.Before(wait):
-		return "ready", ready
-	case !wait.IsZero():
-		return "waiting", wait
+	case ready != nil && (wait == nil || later(*ready, *wait) || (!byRecord && dcEventTime(ready.Time).Equal(dcEventTime(wait.Time)))):
+		return "ready", dcEventTime(ready.Time)
+	case wait != nil:
+		return "waiting", dcEventTime(wait.Time)
 	}
 	return "unknown", time.Time{}
 }

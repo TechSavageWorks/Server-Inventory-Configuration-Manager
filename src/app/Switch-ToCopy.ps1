@@ -548,6 +548,17 @@ function Add-DcMoveFiles([string]$Root, [object]$DcFiles, [string]$Ini, [string]
         [IO.File]::WriteAllBytes((Join-Path $folder $p.Name), [Convert]::FromBase64String([string]$p.Value))
     }
     Remove-Item -LiteralPath (Join-Path $folder 'done') -Force -ErrorAction SilentlyContinue
+    # The copy's own log positions (rule 313), so the first start picks its
+    # events by record number at any clock.
+    $optsPath = Join-Path $folder 'dc-move.json'
+    if (Test-Path -LiteralPath $optsPath) {
+        try {
+            $o = [ordered]@{}
+            foreach ($p in ([IO.File]::ReadAllText($optsPath) | ConvertFrom-Json).PSObject.Properties) { $o[$p.Name] = $p.Value }
+            $o['logMarks'] = Get-CopyLogMarks $Root
+            [IO.File]::WriteAllText($optsPath, (ConvertTo-Json -InputObject $o -Depth 4), (New-Object Text.UTF8Encoding($false)))
+        } catch { Write-Log ('The copy''s log positions could not be added to dc-move.json: ' + $_.Exception.Message) }
+    }
     $command = '%ProgramData%\Server Inventory and Migration Manager\DC-Move\Complete-DcMove.cmd'
     Add-StartupLine $Ini $command 'Complete-DcMove\.cmd'
     Update-GptIni $Gpt
@@ -556,6 +567,20 @@ function Add-DcMoveFiles([string]$Root, [object]$DcFiles, [string]$Ini, [string]
         Update-GptIni (Join-Path $Saved 'gpt.ini')
     }
     Write-Log 'Wrote the moved domain controller''s first-start step (DC-Move\Complete-DcMove.ps1): it reports SYSVOL and replication, and makes SYSVOL authoritative only when it is the domain''s only DC and DFS Replication waits.'
+}
+
+# The newest record number of each log the first-start steps read, from
+# the copy's own event log files (rule 313): every event the moved server
+# logs after the move has a higher number, whatever its clock says. A log
+# that cannot be read is left out (the steps then go by time).
+function Get-CopyLogMarks([string]$Root) {
+    $marks = [ordered]@{}
+    foreach ($log in @('System', 'Directory Service', 'DFS Replication', 'DNS Server')) {
+        $f = Join-Path $Root ('Windows\System32\winevt\Logs\' + $log + '.evtx')
+        if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+        try { $e = Get-WinEvent -Path $f -MaxEvents 1 -ErrorAction Stop; if ($e) { $marks[$log] = [long]$e.RecordId } } catch { }
+    }
+    return $marks
 }
 
 # The moved server's first-start step (Complete-Move.ps1, rule 308): its
@@ -593,6 +618,7 @@ function Add-MoveFirstFiles([string]$Root, [object]$MoveFiles, [object[]]$MoveLe
     foreach ($f in @(Get-FolderOnlyVolumes)) { if (-not @($letters | Where-Object { $_.volumeId -and $_.volumeId -eq $f.volumeId })) { $letters += $f } }
     $out['letters'] = $letters
     if (@($script:SourceCdLetters).Count -gt 0) { $out['cdLetters'] = @($script:SourceCdLetters) }
+    $out['logMarks'] = Get-CopyLogMarks $Root
     [IO.File]::WriteAllText((Join-Path $folder 'move-drives.json'), (ConvertTo-Json -InputObject $out -Depth 4), (New-Object Text.UTF8Encoding($false)))
     foreach ($name in @('done', 'tries', 'move-health.json')) { Remove-Item -LiteralPath (Join-Path $folder $name) -Force -ErrorAction SilentlyContinue }
     $command = '%ProgramData%\Server Inventory and Migration Manager\Move\Complete-Move.cmd'
@@ -1295,7 +1321,11 @@ function Get-FilesFacts {
     }
     # What Prepare needs to make the swap's boot entry (rule 292), read
     # before the old server is shut down: boot.sdi and the boot settings.
-    try { [void](Get-BootSdi ([bool]$facts.uefi)) } catch { [void]$blocks.Add('This computer has no boot.sdi (Windows\Boot\DVD), which starting Windows Recovery for the swap needs. Copy the system drive as a virtual disk instead.') }
+    # Rule 313: Server Core has no Windows\Boot\DVD, so boot.sdi is also
+    # taken from Windows Recovery's own folder, the staged copy, another
+    # Windows or Windows Setup media.
+    $sdi = $null
+    try { $sdi = Find-BootSdi ([bool]$facts.uefi) $ImagePath; $facts.bootSdi = $sdi.Source } catch { [void]$blocks.Add($_.Exception.Message + ' Attach Windows Setup media (an ISO of the same Windows) to this computer and check again, or copy the system drive as a virtual disk instead.') } finally { if ($sdi -and $sdi.Cleanup) { & $sdi.Cleanup } }
     $bm = Invoke-Native $script:Bcd @('/enum', '{bootmgr}')
     if ($bm.Code -ne 0) { [void]$blocks.Add('This computer''s boot settings could not be read, so the swap''s boot entry could not be made: ' + $bm.Text + ' Run the application as an administrator.') }
     $pending = $false
@@ -1307,13 +1337,53 @@ function Get-FilesFacts {
     return $facts
 }
 
-function Get-BootSdi([bool]$Uefi) {
-    foreach ($kind in @($(if ($Uefi) { 'EFI' } else { 'PCAT' }), 'EFI', 'PCAT')) {
+# boot.sdi, which starting Windows Recovery from a file needs (rule 292).
+# Rule 313 (DC lab run 1: Server Core has no Windows\Boot\DVD, so the files
+# method was blocked): the first that exists of this Windows'
+# Boot\DVD\<EFI|PCAT>, Windows Recovery's own folder (reagentc puts boot.sdi
+# beside Winre.wim; its boot entry points there), the staged copy's
+# Windows\Boot\DVD, another Windows on a fixed drive, and Windows Setup
+# media in a CD/DVD drive (\boot\boot.sdi). The file is the same for every
+# Windows since Vista. Returns Path, Source and Cleanup (a temporary folder
+# mount of the recovery partition, or $null); call Cleanup after copying.
+function Find-BootSdi([bool]$Uefi, [string]$Staged = '') {
+    $kinds = @($(if ($Uefi) { 'EFI' } else { 'PCAT' }), 'EFI', 'PCAT') | Select-Object -Unique
+    foreach ($kind in $kinds) {
         $p = Join-Path $env:SystemRoot ('Boot\DVD\' + $kind + '\boot.sdi')
-        if (Test-Path -LiteralPath $p) { return $p }
+        if (Test-Path -LiteralPath $p -PathType Leaf) { return [pscustomobject]@{ Path = $p; Source = 'this Windows'; Cleanup = $null } }
     }
-    throw 'This computer has no boot.sdi, which starting Windows Recovery from a file needs. Nothing was changed.'
+    foreach ($p in @((Join-Path $env:SystemRoot 'System32\Recovery\boot.sdi'), (Join-Path $env:SystemDrive 'Recovery\WindowsRE\boot.sdi'))) {
+        if (Test-Path -LiteralPath $p -PathType Leaf) { return [pscustomobject]@{ Path = $p; Source = 'Windows Recovery (' + $p + ')'; Cleanup = $null } }
+    }
+    $work = $WorkPath
+    if (-not $work) { $work = $env:TEMP }
+    New-Item -ItemType Directory -Path $work -Force -ErrorAction SilentlyContinue | Out-Null
+    $rec = $null
+    try { $rec = Find-RecoveryImage $work } catch { }
+    if ($rec) {
+        $p = Join-Path (Split-Path -Parent $rec.Path) 'boot.sdi'
+        if (Test-Path -LiteralPath $p -PathType Leaf) { return [pscustomobject]@{ Path = $p; Source = 'the recovery partition (Windows Recovery)'; Cleanup = $rec.Cleanup } }
+        if ($rec.Cleanup) { & $rec.Cleanup }
+    }
+    if ($Staged -and (Test-Path -LiteralPath $Staged -PathType Container)) {
+        foreach ($kind in $kinds) {
+            $p = Join-Path $Staged ('Windows\Boot\DVD\' + $kind + '\boot.sdi')
+            if (Test-Path -LiteralPath $p -PathType Leaf) { return [pscustomobject]@{ Path = $p; Source = 'the staged copy'; Cleanup = $null } }
+        }
+    }
+    foreach ($v in @(Get-CimInstance -ClassName Win32_Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter -and ([int]$_.DriveType -eq 3 -or [int]$_.DriveType -eq 5) })) {
+        $root = [string]$v.DriveLetter + '\'
+        $tries = @()
+        if ([int]$v.DriveType -eq 3) { foreach ($kind in $kinds) { $tries += (Join-Path $root ('Windows\Boot\DVD\' + $kind + '\boot.sdi')) } }
+        else { $tries += (Join-Path $root 'boot\boot.sdi') }
+        foreach ($p in $tries) {
+            if (Test-Path -LiteralPath $p -PathType Leaf) { return [pscustomobject]@{ Path = $p; Source = $(if ([int]$v.DriveType -eq 5) { 'Windows Setup media on ' + $v.DriveLetter } else { 'the Windows on ' + $v.DriveLetter }); Cleanup = $null } }
+        }
+    }
+    throw 'This computer has no boot.sdi, which starting Windows Recovery from a file needs: not in Windows\Boot\DVD (Server Core has none), the Windows Recovery folder, the staged copy or a Windows Setup disc. Nothing was changed.'
 }
+
+function Get-BootSdi([bool]$Uefi) { return (Find-BootSdi $Uefi $ImagePath) }
 
 # True when an error (or one it wraps) is Windows refusing access.
 function Test-AccessDenied($ErrorRecord) {
@@ -1558,7 +1628,8 @@ function Invoke-PrepareFiles {
         $result.signature = New-SwapImage $rec.Path $exe $swapFolder $marker
         $sdi = Join-Path $swapFolder 'boot.sdi'
         $sdiFrom = Get-BootSdi ([bool]$facts.uefi)
-        Invoke-Write $sdi { Copy-Item -LiteralPath $sdiFrom -Destination $sdi -Force -ErrorAction Stop }
+        try { Invoke-Write $sdi { Copy-Item -LiteralPath $sdiFrom.Path -Destination $sdi -Force -ErrorAction Stop } } finally { if ($sdiFrom.Cleanup) { & $sdiFrom.Cleanup } }
+        Write-Log ('boot.sdi from ' + $sdiFrom.Source + '.')
         $swap = [ordered]@{ marker = $marker; stage = (Split-Path -Leaf $root); folder = (Split-Path -Leaf $moved); preparedAt = (Get-Date).ToUniversalTime().ToString('o'); computer = $env:COMPUTERNAME }
         $swapJson = Join-Path $moved 'swap.json'
         Invoke-Write $swapJson { [IO.File]::WriteAllText($swapJson, ($swap | ConvertTo-Json), (New-Object Text.UTF8Encoding($false))) }
@@ -1731,20 +1802,7 @@ function Find-PermanentRecoveryImage([string]$Work) {
     return $null
 }
 
-function Get-PermanentBootSdi([bool]$Uefi) {
-    foreach ($kind in @($(if ($Uefi) { 'EFI' } else { 'PCAT' }), 'EFI', 'PCAT')) {
-        $p = Join-Path $env:SystemRoot ('Boot\DVD\' + $kind + '\boot.sdi')
-        if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
-    }
-    foreach ($v in @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=3' -ErrorAction SilentlyContinue)) {
-        if (-not $v.DriveLetter) { continue }
-        foreach ($kind in @($(if ($Uefi) { 'EFI' } else { 'PCAT' }), 'EFI', 'PCAT')) {
-            $p = Join-Path ([string]$v.DriveLetter) ('Windows\Boot\DVD\' + $kind + '\boot.sdi')
-            if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
-        }
-    }
-    throw 'This computer has no boot.sdi, which starting Windows Recovery from a file needs. Nothing was changed.'
-}
+function Get-PermanentBootSdi([bool]$Uefi) { return (Find-BootSdi $Uefi '') }
 
 function Find-PermanentImage([string]$Relative) {
     $rel = $Relative.TrimStart('\')
@@ -1909,7 +1967,7 @@ function Get-PermanentCheckFacts {
         [void]$blocks.Add('This computer has no Windows Recovery image (Winre.wim), which is needed to move the operating system onto the physical disk.')
     }
     try {
-        [void](Get-PermanentBootSdi ([bool]$facts.uefi))
+        $sdi = Get-PermanentBootSdi ([bool]$facts.uefi); if ($sdi.Cleanup) { & $sdi.Cleanup }
         $facts.bootSdi = $true
     } catch {
         [void]$blocks.Add($_.Exception.Message)
@@ -2117,7 +2175,8 @@ function Invoke-PreparePermanent {
     if (-not $rec) { throw 'This computer has no Windows Recovery image. Nothing was changed.' }
     try {
         $result.signature = New-SwapImage $rec.Path $exe $permFolder $marker 'permanent.wim' '--permanent-system'
-        Copy-Item -LiteralPath (Get-PermanentBootSdi ([bool]$facts.uefi)) -Destination (Join-Path $permFolder 'boot.sdi') -Force
+        $sdi = Get-PermanentBootSdi ([bool]$facts.uefi)
+        try { Copy-Item -LiteralPath $sdi.Path -Destination (Join-Path $permFolder 'boot.sdi') -Force } finally { if ($sdi.Cleanup) { & $sdi.Cleanup } }
     } finally {
         if ($rec.Cleanup) { & $rec.Cleanup }
     }

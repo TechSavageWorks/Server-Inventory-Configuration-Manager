@@ -256,6 +256,21 @@ func TestDCSysvolStateAndInvocation(t *testing.T) {
 	if s, _ := dcSysvolState([]dcEvent{ev("DFS Replication", 4604, "2026-12-16T09:00:00Z"), ev("DFS Replication", 4614, "2026-12-16T10:00:00Z")}); s != "waiting" {
 		t.Fatal(s)
 	}
+	// Rule 313: the clock was set back 5 hours between 4614 and 4604, so
+	// by time 4604 came first; the record numbers order them.
+	stepped := []dcEvent{{Log: "DFS Replication", ID: 4614, Time: "2026-12-17T02:22:00Z", Record: 40}, {Log: "DFS Replication", ID: 4604, Time: "2026-12-16T21:25:19Z", Record: 41}}
+	if s, at := dcSysvolState(stepped); s != "ready" || at.Hour() != 21 {
+		t.Fatal(s, at)
+	}
+	stepped[1].Record = 39
+	if s, _ := dcSysvolState(stepped); s != "waiting" {
+		t.Fatal(s)
+	}
+	// One event without a record (an older report): by time.
+	stepped[1].Record = 0
+	if s, _ := dcSysvolState(stepped); s != "waiting" {
+		t.Fatal(s)
+	}
 	// Directory Service events never count for SYSVOL.
 	if s, _ := dcSysvolState([]dcEvent{ev("Directory Service", 4614, "2026-12-16T10:00:00Z")}); s != "unknown" {
 		t.Fatal(s)
