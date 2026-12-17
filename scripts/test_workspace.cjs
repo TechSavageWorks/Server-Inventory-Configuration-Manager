@@ -11078,7 +11078,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const entry=p.locator(pane?('#'+pane+'Pane .dp-tasks [data-label^="Practice migration"]'):'[data-practice-job]:visible').first();
    await entry.click({timeout:5000});
    const practice=p.frameLocator('#jobPracticeSlot iframe');
-   await practice.locator('[data-action="settings"]').click({timeout:4500});
+   // The practice frame loads asynchronously; a Settings click before it is ready does nothing, so click until the settings show.
+   for(let i=0;i<10;i++){await practice.locator('[data-action="settings"]').click({timeout:4500});if(await practice.locator('#detail').filter({hasText:/\S/}).waitFor({timeout:1000}).then(()=>true,()=>false)){break;}}
    const text=await practice.locator('#detail').innerText();
    for(const part of include)assert(text.includes(part),tool+' snapshot lacks '+part+' in '+text);
    for(const part of exclude||[])assert(!text.includes(part),'unrelated value in '+text);
