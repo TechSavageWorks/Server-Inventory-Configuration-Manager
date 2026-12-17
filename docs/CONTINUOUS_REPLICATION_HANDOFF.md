@@ -1,5 +1,95 @@
 # Continuous replication development handoff
 
+## Changing file sets and estimating recovery time
+
+**Keep the engine inactive.** [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7789375999) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) track the exact head, CI attempts and next steps on `feat/continuous-replication-foundation`. The work here uses ordinary private temporary files, cooperative writers and a loopback test server. Existing fixed streams, application jobs, services and Pause are unchanged.
+
+### Replacing a stopped file set
+
+[406386d1](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/406386d1be35c55c8c21b3df787ec664d962de35) adds [FileSet](../internal/continuousrepl/file_set.go). A replacement starts a fresh epoch with two fixed seeds. The index binds the parent pin, operation ID, history, cursor, names, file IDs, lengths and digest of the concatenated contents. A present empty file differs from a deleted file. The trace includes overwritten bytes and changes to files later deleted.
+
+- Obtain the sorted inventory and writer cursor independently. Labels are synthetic identifiers of up to 128 bytes. Never use them as paths. Creating a file requires a higher ID than any previously used, including after deletion. Writes zero-fill gaps. A shrink followed by growth cannot recover discarded bytes.
+- The set allows 64 files and 8 MiB of live contents in total. A replacement allows 4,096 operations, 4 MiB per write and a 16 MiB cumulative work budget. Each write or resize charges the larger of payload length and positive growth. Deleting or shrinking cannot refund work.
+- `Replace` requires a gap-free trace and an exact independent final inventory. If a fixed image overflows, preserve the stopped evidence. Never truncate to fit or change the existing epoch. A failed or over-budget replacement leaves the reservation pending.
+
+[1e393603](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1e393603ddcf87281a64d5be0008c2b24a15ec65) adds [FileAuthority](../internal/continuousrepl/file_authority.go) and [staging](../internal/continuousrepl/file_stage.go). Keep one supervisor, exclusive access to both pairs and a separate non-reverting authority for the lineage. Retain the writer's full evidence and trusted Ed25519 public key independently. The tests use ephemeral keys.
+
+1. Bootstrap once from a trusted stopped writer with `FreezeFiles`. Have the writer sign `SigningBytes` after independent verification. `CreateFileAuthority` prepares the first set. Never create on a failed open.
+2. Before later activity, durably identify the operation and call `Reserve` with the current set. Only an acknowledged reservation permits writer activity. A lost reply cannot grant another writer permission. The old set is now unavailable. Keep earlier journals as evidence.
+3. Stop the writer again. Verify the trace with `Replace`, persist the new anchor, exact stopped bytes and signature separately, then `Prepare` only this successor. On restart, `RestoreFiles` checks identity and signature. It cannot determine freshness.
+4. Provide fresh private source and target journals for both streams. `Stage` can resume with the same journals after reopening. It restarts a partial seed, rechecks a lost receipt and confirms both pairs at Pause generation one, source first. Preserve partial allocations or torn state for reconciliation.
+5. `Publish` requires both paused pairs and a successful read-only application check on copies. After uncertain publication, reopen and `Inspect` the exact successor. Only a still-prepared word allows the same publication to be tried again. Disagreement, missing evidence or failed checks block use. Keep the writer stopped throughout validation.
+
+### What the storage checks caught
+
+On [8713fc63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8713fc6383b97b5b39a331e939021fe22f91edea), 28 of 34 deliberate file changes exposed reliance on cached state or an earlier read. [0df72cdd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0df72cdd3571c5cbb9c2085b5ccfc3e78558842b) rechecks stored checkpoint pages, exact lengths, the capture head and committed seed contents around staging and application validation. A further truncated target initially returned only EOF. Checking length before image loading also signals `ErrReconcile`. The initial failures are retained. All 34 original cases then passed. The [regression suite](../internal/continuousrepl/file_storage_test.go) covers 60 variants plus swapping a handle during validation and losing the first seed while copying the second.
+
+The [process test](../internal/continuousrepl/file_restart_test.go) exits after each of 13 file syncs. Private tests simulated five I/O failures at each step and interrupted 183 read points with both a short read and an I/O error. All 366 read failures stopped the affected call. If the final authority write succeeded but its readback failed, only a fresh open and inspection could establish the exact result. These checks exercise process interruption and file views. Power-loss durability remains unverified.
+
+A private control tested 32 selections of old and new signed evidence, sources and targets under each of four authority states. The current authority accepted only the complete new set. Reserved and prepared states accepted none. **Rolling back the authority too allowed the complete old set to pass.** The checksummed 64-byte file only models a protected store. Production needs independent rollback protection, trusted key management and reliable evidence of every writer change.
+
+### Recovery timing under variable delays
+
+[056e32c2](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/056e32c22b22d4875e02c7b81946badf14720df1), [8713fc63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8713fc6383b97b5b39a331e939021fe22f91edea) and [8d1427bf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8d1427bf5579ae8983b9185e7ac3e4a97824cc53) add [GroupSchedule](../internal/continuousrepl/group_timing.go) and [multi-run comparisons](../internal/continuousrepl/group_history.go). These calculations never change a delivery setting.
+
+| Method | Use and limits |
+| --- | --- |
+| `Earliest` | Optimistic finish for up to 4,096 ordered arrivals, a fixed first retry and a constant per-group delay. It can see all future arrivals. |
+| `FromSamples` | Keep observed group boundaries and disjoint reply and target storage times fixed. Exclude pacing from both. |
+| `FromDrain` | For one complete fixed backlog available at Resume, also include measured timer slip and other local work. No new input or incomplete attempts. |
+| `FromHistory` | Compare up to 128 complete observations of the same workload. Preserve each run's grouping, costs and original rate. Report the modeled finish range at the proposed rate and the maximum of the individual minimum rates. Any impossible run makes the common goal impossible. A malformed run invalidates the entire result. |
+
+The ring budget counts 36 header bytes per record. Groups hold at most 64 records and at most 4 MiB plus one header including framing. Pacing rounds up to a whole nanosecond per group and includes synthetic offsets. A possible goal may need a rate higher than the proposed rate. Compare the slowest finish with the goal. If a margin is needed, reduce the goal before estimating. The caller must establish that the observations describe the same ordered workload.
+
+For the earlier 840-record case, an optimistic 24-second goal needed 143,501 payload B/s with no service delay, 160,187 at 20 ms per group and 220,417 at 50 ms. At 130 ms no rate sufficed. Independent integer calculations matched 24,576 small cases including overflow and impossible goals.
+
+Private TLS loopback trials each recovered 96 records containing 196,992 payload bytes in twelve groups. The first receipt was lost before Pause and reopen. Every complete trial matched the writer's final digest. A partial first log with 12 traces is retained separately and excluded.
+
+| Experiment | Result for the 800 ms goal |
+| --- | --- |
+| Two series of 68 complete transfers | With reply and storage costs alone, 0 of 20 at the estimated minimum finished in time. Including local costs gave 11 of 20 in a separate series. Reserving 80 ms and 40 ms respectively gave 20 of 20 in each series. |
+| 72 transfers with changing service times | With a 40 ms margin using only the previous run, all eight first attempts after an in-range slowdown missed. All eight immediately following attempts met the goal. At 70 ms per reply, twelve replies alone require 840 ms. |
+| Separate range of up to 20 ms added response and 5 ms per target sync | For 60 prior observations and a 760 ms planning goal, the common minimum was 1,121,553 B/s. One B/s less missed by 8 ns. At the estimate all 60 fresh trials met 800 ms, with a slowest finish of 751.93 ms. Including all 72 earlier observations correctly made the goal impossible. |
+
+These are fixture measurements. Keep impossible cases visible. A change of workload, network, target or rate can change the grouping and actual delays. No time or bandwidth here is a default or a recovery guarantee.
+
+### SQLite recovery with changing files
+
+[46366edd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/46366eddc08dfa980d6b231cdecbeb2f86031c6f) adds a [Go fixture](../tests/continuousrepl/changing_test.go) and [SQLite writer](../tests/continuousrepl/changing.py). Two writers contend while a reader holds a snapshot. A process exits inside the following uncommitted transaction. The test grows, truncates, removes and recreates the write-ahead log, then shrinks the database with `VACUUM`. The synthetic refresh compares stopped files in 64 KiB blocks. It does not capture SQLite system calls or identify live filesystem objects.
+
+The checked-in test uses 2,048 rows, 64 committed movements and ten stops. At each stop it interrupts the copy or loses a receipt, reopens, verifies the writer signature, stages, publishes and reopens again. Independent Go calculations check every balance, marker and movement. SQLite checks integrity and foreign keys, commits one continuation and rolls back a duplicate on isolated copies.
+
+Private race trials on the repaired engine used SQLite 3.46.1 and 3.53.1 in both directions. Twenty runs covered all eight page sizes from 512 to 65,536 bytes. The 264 stops recovered 132 short copies and 132 lost receipts. In 56 controls the earlier log passed integrity while missing a batch. Both trace and signature checks rejected it. Each 8,192-row trial reached 640 movements and 42 stops. The 12,288-row cases peaked at 8,086,480 bytes.
+
+Two further 13,200-row controls reached 8,618,960 bytes, exceeding the limit by 230,352. The complete writer had 64 movements. The earlier signed 8,223,440-byte copy had only 32. After reopening, the reservation still blocked that older copy. No automatic fallback or clipping.
+
+### Reproducing the portable checks
+
+Use ordinary, untagged Go tests only in Cloud. The application fixtures require Python 3 with SQLite. These commands show the Linux amd64 runs with Go 1.20.14. The two SQLite commands passed on [0df72cdd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0df72cdd3571c5cbb9c2085b5ccfc3e78558842b). The following change added two isolated planner files. The engine commands passed on [8d1427bf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8d1427bf5579ae8983b9185e7ac3e4a97824cc53).
+
+```sh
+go test -count=1 -cpu=1 -shuffle=162043 ./tests/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=162044 ./tests/continuousrepl
+go test -count=1 -cpu=1 -shuffle=162080 ./internal/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=162081 ./internal/continuousrepl
+go vet ./internal/continuousrepl ./tests/continuousrepl
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/continuousrepl ./tests/continuousrepl
+```
+
+The engine passed 174 tests and 535 subtests, and the SQLite package passed seven tests and 41 subtests, each normally and per CPU setting under race detection. No skips. Engine statement coverage was 92.2%. A clean build of both packages at [0df72cdd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0df72cdd3571c5cbb9c2085b5ccfc3e78558842b) passed from 85 matched inputs with empty Go caches and downloads disabled. After the timing addition, the 76 engine inputs passed the same check on two CPUs with shuffle seed 162082.
+
+The larger private experiments used separate test overlays. In particular, 1,024 generated file replacements agreed with independent reads after 81,664 temporary-file operations. All mismatched inventories failed replay and signature verification. Independent calculations matched all 48 multi-run timing cases in ordinary and race builds. These counts are separate from hosted CI.
+
+Nine portable Pause tests and five subtests passed per CPU setting with race detection. Application dependencies for Linux and Windows still exclude the engine. The baseline, embedded renderer, layout and eight layout tests passed. [93f1de85](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/93f1de85260f3e7161b1808dc0f4408886ea2acb) resolved a PR overlap with newer base instructions by moving the existing #909 note intact and separating the layout success messages. The validation statements stayed identical. No workflow, base merge or application change.
+
+The first [Edge workspace-2 attempt](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49939529807/job/153925828792) on 8713fc63 timed out after 15 seconds waiting for the live-move fixture's reading progress. The script matched the base exactly. [Chromium](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49939529807/job/153923739742) passed the same assertion. The [targeted retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49939529807/job/153934911245) passed the same assertion on identical code. [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7789375999) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) retain the first failure and the latest hosted results.
+
+### Remaining work and guest boundary
+
+Keep the file model synthetic. Live capture would have to bind stable file identities, exact lengths and the full ordered trace to a consistent seed even during replacement. Retain the stop and refuse release if evidence, space or freshness is uncertain. Before choosing any operational rate, agree on the workload and recovery goal and test stalls beyond the measured range. Independent authority protection and power-loss durability remain open.
+
+[Checkpoint 61](#volume-capture-lab) from Server 2016 to 2025 remains partial after stage 16 of the fourth history. Preserve the original rejected run, separate inspection timeout, both shutdown records and all local evidence. Both guests were last reported off with zero assigned memory and no lab driver installed. Only explicit owner resumption permits stage 17, the final receipt, on the two original disposable guests. No PC, VM, driver, tagged volume tests or raw storage in Cloud. These checks confer no guest qualification. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+
 ## Writer witness, input retention and recovery planning
 
 **Isolated development only.** [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7782315618) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) track the current head and CI. The application, existing replication paths and Pause stay unchanged. No production capture or activation. All storage in these tests uses ordinary files in private temporary directories.
