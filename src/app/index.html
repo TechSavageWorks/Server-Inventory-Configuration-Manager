@@ -7397,9 +7397,36 @@ html body .footer.status-bar {
   body:not(.sd-rail-wide) .tool-nav.sd-rail .rail-more-list { padding: 2px 0 0; gap: 2px; }
   .tool-layout.sd-rail-layout { gap: 8px; flex-direction: row; }
 }
-@media (max-width: 1100px) {
-  body.sd-rail-wide .tool-layout.sd-rail-layout { flex-direction: column; }
+/* The rail is a drawer (James 2026-12-17): icons only, or names at a width the user drags; it stays on the left at every size. */
+.tool-layout.sd-rail-layout { gap: 0; flex-direction: row; }
+body.sd-rail-wide #migrationNav.sd-rail, body.sd-rail-wide #discoveryNav.sd-rail {
+  flex: 0 0 var(--sd-rail-w, 220px); width: var(--sd-rail-w, 220px); max-width: 45vw; min-width: 0; padding: 6px; gap: 2px;
+  flex-direction: column; overflow-x: hidden; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
 }
+body.sd-rail-wide .tool-nav.sd-rail .tool-group { flex-direction: column; gap: 2px; padding: 0; border: 0; background: transparent; }
+body.sd-rail-wide .tool-nav.sd-rail .tool-group-title { padding: 6px 8px 2px; font: 600 11px/1.3 var(--sd-ui); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.sd-rail-wide .tool-nav.sd-rail .tool-desc,
+body.sd-rail-wide .tool-nav.sd-rail .tool-runs,
+body.sd-rail-wide .tool-nav.sd-rail .tool-works,
+body.sd-rail-wide .tool-nav.sd-rail .tool-tags,
+body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-works,
+body:not(.sd-rail-wide) .tool-nav.sd-rail .tool-tags { display: none; }
+body.sd-rail-wide .tool-nav.sd-rail .tool-item {
+  display: flex; flex-direction: row; align-items: center; gap: 8px; width: 100%; min-height: 30px; height: auto; padding: 4px 8px;
+  border: 1px solid transparent; border-radius: 6px; background: transparent; box-shadow: none; white-space: nowrap; overflow: hidden; text-align: left;
+}
+body.sd-rail-wide .tool-nav.sd-rail .tool-item > .tool-ico { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; }
+body.sd-rail-wide .tool-nav.sd-rail .tool-item .tool-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 500 12.5px/1.3 var(--sd-ui); color: var(--ink); }
+body.sd-rail-wide .tool-nav.sd-rail .tool-item:hover { background: var(--surface-2); }
+body.sd-rail-wide .tool-nav.sd-rail .tool-item.active { background: var(--primary-soft); border-color: transparent; }
+body.sd-rail-wide .tool-nav.sd-rail .tool-item.active .tool-name { color: var(--on-primary-soft); font-weight: 600; }
+body.sd-rail-wide .tool-nav.sd-rail .rail-more { padding: 0; margin: 4px 0 0; border: 0; border-top: 1px solid var(--line); background: transparent; }
+body.sd-rail-wide .tool-nav.sd-rail .rail-more > summary { padding: 6px 8px; font: 600 11px/1.3 var(--sd-ui); color: var(--ink-2); white-space: nowrap; }
+body.sd-rail-wide .tool-nav.sd-rail .rail-more-list { padding: 2px 0 0; gap: 2px; }
+body.sd-rail-wide #tabServers #asToolbar.as-toolbar { flex-wrap: wrap; row-gap: 6px; }
+.sd-rail-grip { flex: 0 0 8px; align-self: stretch; cursor: col-resize; touch-action: none; position: relative; outline: none; }
+.sd-rail-grip::after { content: ""; position: absolute; top: 12px; bottom: 12px; left: 3px; width: 2px; border-radius: 1px; background: transparent; }
+.sd-rail-grip:hover::after, .sd-rail-grip.on::after, .sd-rail-grip:focus-visible::after { background: var(--primary); }
 html body .footer.status-bar .status-brand { display: none; }
 @media (max-width: 1599px) {
   #tabServers #asToolbar #asColumns { gap: 0; padding: 0 7px; }
@@ -7581,6 +7608,20 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 @media (max-width: 800px) {
   html body #globalHeader.global-header { height: 34px; min-height: 34px; }
 }
+
+/* Stage design (rule 314): one title line with the Plans views, and no empty bottom bar while nothing is ticked. */
+.card-title-row.sd-title-tabs .card-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.card-title-row.sd-title-tabs .srv-switch { margin: 0; flex: 0 1 auto; min-width: 0; }
+.card-title-row.sd-title-tabs .info-toggle { margin-left: auto; }
+#tabServers #asBar > .dock-row:has(#asSelCount[data-none]):not(:has(#asBulkLine:not(.hidden))):not(:has(#asStatus:not(:empty))):not(:has(#asWhy:not(:empty))) { display: none; }
+#tabServers #asToolbar .as-inline select { -webkit-appearance: none; appearance: none; padding: 0 20px 0 9px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; background-size: 10px 6px; }
+#tabServers #asToolbar #asStateFilter { width: 64px; max-width: none; }
+#tabServers #asToolbar #asMethod { width: 90px; max-width: none; }
+#tabServers #asToolbar #asCustomer { width: 90px; max-width: none; }
+#tabServers #asToolbar #asSelectBy { width: 80px; max-width: none; }
+#tabServers #asToolbar #asStateFilter.has-filter { width: auto; max-width: 150px; }
+@media (max-width: 1024px) { #tabServers #asToolbar input[type="search"] { flex: 0 0 112px; width: 112px; } #tabServers #asToolbar #asStateFilter.has-filter { max-width: 110px; } }
+@media (max-width: 960px) { #tabServers #asToolbar input[type="search"] { flex: 0 0 92px; width: 92px; min-width: 0; } }
 </style>
 </head>
 <body>
@@ -9265,9 +9306,9 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
             <div class="as-customers hidden" id="asCustomers" aria-label="Customers and sites"></div>
             <div class="as-toolbar" id="asToolbar">
               <button class="primary-button" id="asNewMigration" type="button" aria-label="New migration"><span class="sd-btn-t">+ New migration</span><span class="sd-btn-s">+ New</span></button>
-              <input id="asSearch" type="search" placeholder="Filter by name, address or state" aria-label="Filter servers" spellcheck="false" autocomplete="off">
+              <input id="asSearch" type="search" placeholder="Filter servers" title="Filter by name, address or state" aria-label="Filter servers" spellcheck="false" autocomplete="off">
               <label class="as-inline"><span class="as-inline-t">State</span><select id="asStateFilter" aria-label="Filter by state">
-                <option value="">All states</option>
+                <option value="">State</option>
                 <optgroup label="Stages">
                   <option value="stage:discover">Discover</option>
                   <option value="stage:plan">Plan</option>
@@ -9302,11 +9343,11 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
                   <option value="finished">Finished</option>
                 </optgroup>
               </select></label>
-              <label class="as-inline"><span class="as-inline-t">Moved by</span><select id="asMethod" aria-label="Filter by how it moves"><option value="">Any method</option><option value="job">Agent replication</option><option value="plan">Migration plans</option><option value="move">Move VMs</option><option value="vm">Not configured</option><option value="task">Conversions, restores, shares, SQL and DC</option></select></label>
-              <label class="as-inline"><span class="as-inline-t">Customer</span><select id="asCustomer" aria-label="Filter by customer or site"><option value="">All customers</option></select></label>
+              <label class="as-inline"><span class="as-inline-t">Moved by</span><select id="asMethod" aria-label="Filter by how it moves"><option value="">Moved by</option><option value="job">Agent replication</option><option value="plan">Migration plans</option><option value="move">Move VMs</option><option value="vm">Not configured</option><option value="task">Conversions, restores, shares, SQL and DC</option></select></label>
+              <label class="as-inline"><span class="as-inline-t">Customer</span><select id="asCustomer" aria-label="Filter by customer or site"><option value="">Customer</option></select></label>
               <div class="bw-host as-bw-inline" id="asBwBox" data-bw="as"></div>
               <button class="secondary-button" id="asColumns" type="button" title="Choose the columns this list shows" aria-label="Columns"><span class="sd-btn-t">Columns&hellip;</span></button>
-              <label class="as-inline"><span class="as-inline-t">Select</span><select id="asSelectBy" aria-label="Select rows by"><option value="">Choose&hellip;</option></select></label>
+              <label class="as-inline"><span class="as-inline-t">Select</span><select id="asSelectBy" aria-label="Select rows by"><option value="">Select&hellip;</option></select></label>
               <button class="secondary-button" id="asReport" type="button" aria-haspopup="dialog" title="Write status, cutover, risk and summary reports as an interactive web page, Word, PDF or CSV"><span class="sd-btn-t">Write reports&hellip;</span><span class="sd-btn-s">Reports&hellip;</span></button>
             </div>
             <div class="as-filter-bar hidden" id="asFilterBar"></div>
@@ -11448,6 +11489,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
     var panel=el('div','tool-info hidden');var root=head.closest('.tool-pane,.tab-panel');panel.id='toolInfo-'+(root?root.id:'x')+'-'+document.querySelectorAll('.tool-info').length;
     var btn=el('button','info-toggle','About');btn.type='button';btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-controls',panel.id);btn.title='What this screen does, what it works with and where it runs';
     row.appendChild(btn);inner.appendChild(panel);
+    // Stage design (rule 314): the Plans view switch shares the title line, so the list starts right under it as in Stitch.
+    var sw=root&&root.querySelector(':scope > .srv-switch');if(sw&&sw.querySelector('[data-plans-mode]')){row.insertBefore(sw,btn);row.classList.add('sd-title-tabs');}
     var sub=inner.querySelector('.card-subtitle');if(sub){panel.appendChild(sub);}
     // Notes that explain the screen move up into the panel.
     var card=head.parentNode,notes=card?card.querySelectorAll('.tool-intro'):[];
@@ -11795,9 +11838,27 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   // and the Migrations rail is a slim icon column unless widened.
   function sdNavSync(){var h=byId('tabButtonHosts'),d=byId('tabButtonDiscovery');if(!h){return;}
     var on=activeTop==='discovery'&&activeTool.discovery==='hosts';h.classList.toggle('active',on);if(on){h.setAttribute('aria-current','page');}else{h.removeAttribute('aria-current');}if(d){d.classList.toggle('sd-yield',on);}}
+  // The rail drawer's width (James 2026-12-17: "a collapsible and adjustable drawer"), remembered like its open state.
+  function sdRailWidth(w){w=Math.max(160,Math.min(360,Math.round(w)));document.body.style.setProperty('--sd-rail-w',w+'px');try{localStorage.setItem('simm.railW',String(w));}catch(e){}Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-grip'),function(g){g.setAttribute('aria-valuenow',String(w));});return w;}
+  function sdRailGrip(nav){
+    var g=document.createElement('div');g.className='sd-rail-grip';g.setAttribute('role','separator');g.setAttribute('aria-orientation','vertical');g.setAttribute('aria-valuemin','44');g.setAttribute('aria-valuemax','360');g.tabIndex=0;
+    g.title='Drag to resize the tool list; double-click to show or hide tool names';g.setAttribute('aria-label','Resize the tool list');
+    nav.parentNode.insertBefore(g,nav.nextSibling);
+    var x0=0,w0=0,on=false;
+    function move(e){if(!on){return;}var w=w0+(e.clientX-x0),wide=document.body.classList.contains('sd-rail-wide');if(w<110){if(wide){sdRailSet(false);}}else{if(!wide){sdRailSet(true);}sdRailWidth(w);}}
+    function up(){if(!on){return;}on=false;g.classList.remove('on');document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',up);}
+    g.addEventListener('pointerdown',function(e){if(e.button!==0){return;}e.preventDefault();on=true;x0=e.clientX;w0=nav.getBoundingClientRect().width;g.classList.add('on');document.addEventListener('pointermove',move);document.addEventListener('pointerup',up);});
+    g.addEventListener('dblclick',function(){sdRailSet(!document.body.classList.contains('sd-rail-wide'));});
+    g.addEventListener('keydown',function(e){var wide=document.body.classList.contains('sd-rail-wide'),w=nav.getBoundingClientRect().width;
+      if(e.key==='ArrowRight'){e.preventDefault();if(!wide){sdRailSet(true);}else{sdRailWidth(w+16);}}
+      else if(e.key==='ArrowLeft'){e.preventDefault();if(wide&&w-16<160){sdRailSet(false);}else if(wide){sdRailWidth(w-16);}}
+      else if(e.key==='Enter'||e.key===' '){e.preventDefault();sdRailSet(!wide);}});
+  }
   function sdRailSet(wide){document.body.classList.toggle('sd-rail-wide',!!wide);Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-toggle'),function(b){b.setAttribute('aria-pressed',wide?'true':'false');b.innerHTML=wide?'&laquo;':'&raquo;';b.title=wide?'Hide tool names':'Show tool names';b.setAttribute('aria-label',b.title);});try{localStorage.setItem('simm.railWide',wide?'1':'');}catch(e){}}
   (function(){['discoveryNav','migrationNav'].forEach(function(id){var n=byId(id);if(!n){return;}n.classList.add('sd-rail');if(n.parentNode){n.parentNode.classList.add('sd-rail-layout');}
-      if(!n.querySelector('.sd-rail-toggle')){var t=document.createElement('button');t.type='button';t.className='sd-rail-toggle';n.insertBefore(t,n.firstChild);}});
+      if(!n.querySelector('.sd-rail-toggle')){var t=document.createElement('button');t.type='button';t.className='sd-rail-toggle';n.insertBefore(t,n.firstChild);}
+      if(n.parentNode&&!(n.nextElementSibling&&n.nextElementSibling.classList.contains('sd-rail-grip'))){sdRailGrip(n);}});
+    var rw=0;try{rw=parseInt(localStorage.getItem('simm.railW')||'',10)||0;}catch(e){}if(rw){sdRailWidth(rw);}
     var w='';try{w=localStorage.getItem('simm.railWide')||'';}catch(e){}sdRailSet(!!w);Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-toggle'),function(b){b.addEventListener('click',function(){sdRailSet(!document.body.classList.contains('sd-rail-wide'));});});
     var h=byId('tabButtonHosts');if(h){h.addEventListener('click',function(){showTool('hosts');sdNavSync();});}})();
   function showToolPane(id){
@@ -34469,7 +34530,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   function renderAsCustomers(sum){
     var list=vmArr(sum.customers),box=byId('asCustomers'),sel=byId('asCustomer');
     var names=vmArr(custState.names).slice();list.forEach(function(c){if(c.name&&names.indexOf(c.name)<0){names.push(c.name);}});
-    var opts=[['','All customers']].concat(names.map(function(n){return [n,n];}));if(list.some(function(c){return !c.name;})||custFilterValue===CUST_NONE){opts.push([CUST_NONE,'No customer']);}
+    var opts=[['','Customer']].concat(names.map(function(n){return [n,n];}));if(list.some(function(c){return !c.name;})||custFilterValue===CUST_NONE){opts.push([CUST_NONE,'No customer']);}
     if(custFilterValue&&custFilterValue!==CUST_NONE&&!names.some(function(n){return n.toLowerCase()===custFilterValue.toLowerCase();})){opts.push([custFilterValue,custFilterValue]);}
     var key=opts.map(function(o){return o[0];}).join('\n');if(sel.getAttribute('data-key')!==key){sel.setAttribute('data-key',key);sel.textContent='';opts.forEach(function(o){sel.appendChild(new Option(o[1],o[0]));});}
     var match=opts.filter(function(o){return o[0].toLowerCase()===custFilterValue.toLowerCase();})[0];sel.value=match?match[0]:'';
@@ -34791,7 +34852,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   byId('srClose').addEventListener('click',srClose);
   byId('asReport').addEventListener('click',srOpen);
   function renderAsSelectBy(rows){
-    var sel=byId('asSelectBy'),opts=[['','Choose…'],['shown','Everything shown'],['insync','In sync: ready to test or cut over'],['notconfigured','Not configured'],['agent','Agent installed, no job'],['failed','Failed']],waves={};
+    var sel=byId('asSelectBy'),opts=[['','Select…'],['shown','Everything shown'],['insync','In sync: ready to test or cut over'],['notconfigured','Not configured'],['agent','Agent installed, no job'],['failed','Failed']],waves={};
     rows.forEach(function(r){if(r.wave){waves[r.wave]=true;}});Object.keys(waves).map(Number).sort(function(a,b){return a-b;}).forEach(function(w){opts.push(['wave'+w,'Wave '+w]);});
     opts.push(['none','Nothing (clear)']);
     var key=opts.map(function(o){return o[0];}).join(',');if(sel.getAttribute('data-key')===key){return;}sel.setAttribute('data-key',key);sel.textContent='';
@@ -34800,6 +34861,7 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
   function syncAs(){
     var sel=asSelected(),running=asBulkRunning(),box=byId('asActions');
     var cnt=byId('asSelCount'),hid=sel.filter(function(r){return !asMatches(r);});
+    if(sel.length){cnt.removeAttribute('data-none');}else{cnt.setAttribute('data-none','');}
     cnt.textContent=sel.length?vmPlural(sel.length,'server')+' selected'+(hid.length?' ('+formatCount(hid.length)+' hidden by the filter: '+hid.map(function(r){return r.name;}).join(', ')+')':''):'No servers selected.';
     if(hid.length){var ub=el('button','link-button','Unselect the hidden ones');ub.type='button';ub.setAttribute('data-as-drophidden','');cnt.appendChild(document.createTextNode(' '));cnt.appendChild(ub);}
     // The reason and status lines share the actions' last line (rule 173), so they are put back after the buttons.
@@ -43210,7 +43272,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
       var val = opt.value;
       if (!val) {
         var total = asBucketCount('all', rows, sum);
-        opt.textContent = total ? base + ' (' + formatCount(total) + ')' : base;
+        // Stage design (rule 314): the no-filter choice is the field's name; the All tile carries the count.
+        opt.textContent = base;
       } else {
         var n = asGranularCount(val, rows, sum);
         opt.textContent = n ? base + ' (' + formatCount(n) + ')' : base;
