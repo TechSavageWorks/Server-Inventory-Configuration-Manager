@@ -478,3 +478,10 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [311](rules/311-320.md#rule-311) | Dynamic-disk and folder-mounted drives, the old CD letter and the last good backup are part of the moved server's first start |
 | [312](rules/311-320.md#rule-312) | The Plans list's tiles are the stage strip: Discover, Plan, Replicate, Cut over, Verify, with need-you counts |
 | [313](rules/311-320.md#rule-313) | A moved domain controller's first start needs no crash, keeps time and replication honest, and the files method works on Server Core |
+| [314](rules/311-320.md#rule-314) | The application check's SQL probe uses a data source SqlClient accepts, and a test checks the real connection string |
+| [315](rules/311-320.md#rule-315) | A raw disk that holds only the Windows disk signature is blank to the receiver |
+| [316](rules/311-320.md#rule-316) | An administrator console leaves a Target Service that holds startup checks running |
+| [317](rules/311-320.md#rule-317) | A return that cannot close names a changed receiver identity |
+| [318](rules/311-320.md#rule-318) | A DHCP-only adapter is restored, and every startup refusal says why |
+| [319](rules/311-320.md#rule-319) | A refused Allow test client or Open says why and what to do |
+| [320](rules/311-320.md#rule-320) | A return closes on a Hyper-V proof of the same destination VM |

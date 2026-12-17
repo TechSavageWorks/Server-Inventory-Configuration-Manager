@@ -219,6 +219,11 @@ func (a *application) checkBoot(ctx context.Context, save bootSave, c *replConso
 		if bus.Answer != "" {
 			return save.note(r, bootAttention, bootHelp)
 		}
+		// Rule 318: the copied system stopped and said why. Show it in plain
+		// words; the agent will not try again, so nothing here is repeated.
+		if reason := g.noteReason(bus.Note); bus.Ready == "" && reason != "" && b.Permit == "" {
+			return save.note(r, bootAttention, bootNoteMessage(reason, ac.Profile, ac.Choice.Background))
+		}
 		if bus.Ready != "" {
 			started := g.requestStart(bus.Ready)
 			if !r.bootStarted(c, started) || b.RequestedBootMS != 0 || b.Permit != "" {
