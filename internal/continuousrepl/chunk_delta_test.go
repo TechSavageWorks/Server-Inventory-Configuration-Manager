@@ -79,8 +79,17 @@ func (x *deltaFixture) reopenDelta(t *testing.T) *ChunkDelta {
 // member's metadata, not the underlying block data.
 func prepareDelta(t *testing.T, before, after []ChunkFile) *deltaFixture {
 	t.Helper()
-	ctx := context.Background()
 	set, p := testChunkIndex(t, before)
+	return stageDelta(t, before, after, set, p)
+}
+
+func stageDelta(t *testing.T, before, after []ChunkFile, set FileSet, p ChunkPlan) *deltaFixture {
+	t.Helper()
+	ctx := context.Background()
+	measure, decode := MeasureChunks, FileSet.Chunks
+	if p.large {
+		measure, decode = MeasureLargeChunks, FileSet.LargeChunks
+	}
 	x := &deltaFixture{guardFixture: guardForIndex(t, set), oldDir: t.TempDir(), newDir: t.TempDir(), pairsDir: t.TempDir()}
 	s, err := CreateChunkStore(ctx, x.oldDir, p)
 	requireOK(t, err)
@@ -92,7 +101,7 @@ func prepareDelta(t *testing.T, before, after []ChunkFile) *deltaFixture {
 	requireOK(t, x.base.Inspect(ctx, x.guard, sameChunkFiles(before)))
 	op := [16]byte{2}
 	requireOK(t, x.guard.Reserve(set, op))
-	metadata, err := MeasureChunks(ctx, after)
+	metadata, err := measure(ctx, after)
 	requireOK(t, err)
 	stop := FileStop{set.anchor.Cursor, metadata}
 	var changes []FileChange
@@ -124,7 +133,7 @@ func prepareDelta(t *testing.T, before, after []ChunkFile) *deltaFixture {
 	requireOK(t, x.guard.Prepare(next, ed25519.Sign(x.writer, next.SigningBytes())))
 	pairs := filePairs(t, x.pairsDir, next, true)
 	requireOK(t, x.guard.Stage(ctx, next, pairs.q, pairs.d))
-	plan, err := next.Chunks()
+	plan, err := decode(next)
 	requireOK(t, err)
 	target, err := CreateChunkStore(ctx, x.newDir, plan)
 	requireOK(t, err)

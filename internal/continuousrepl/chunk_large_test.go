@@ -101,6 +101,18 @@ func TestLargeChunkFormatSeparation(t *testing.T) {
 	requireError(t, err, ErrReconcile)
 }
 
+func referencePage(id uint64) []byte {
+	expected := make([]byte, 65536)
+	for hi := 0; hi < 256; hi++ {
+		value := byte(47*id + uint64(hi))
+		for lo := 0; lo < 256; lo++ {
+			expected[hi*256+lo] = value
+			value += 91
+		}
+	}
+	return expected
+}
+
 // Independently construct each expected page, without using generatedFile,
 // the sender's reader, block hashes, or the receiver's metadata as truth.
 // Hash the concatenated payload as a second, reproducible whole-set check.
@@ -111,19 +123,13 @@ func verifyGenerated(total int64, files []ChunkFile) ([32]byte, error) {
 	if len(files) != len(names) {
 		return [32]byte{}, ErrCheckpoint
 	}
-	buf, expected := make([]byte, 65536), make([]byte, 65536)
+	buf := make([]byte, 65536)
 	for i, f := range files {
 		id := uint64(i + 1)
 		if f.Name != names[i] || f.ID != id || f.Size != sizes[i] {
 			return [32]byte{}, ErrCheckpoint
 		}
-		for hi := 0; hi < 256; hi++ {
-			value := byte(47*id + uint64(hi))
-			for lo := 0; lo < 256; lo++ {
-				expected[hi*256+lo] = value
-				value += 91
-			}
-		}
+		expected := referencePage(id)
 		for off := int64(0); off < f.Size; off += 65536 {
 			n := int64(len(buf))
 			if f.Size-off < n {
