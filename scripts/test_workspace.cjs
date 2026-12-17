@@ -7938,6 +7938,38 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.vmwareCalls.filter(c=>c.action==='remember'&&c.method==='POST').map(c=>c.body).pop(),{enabled:false});
   assert(!(await f.page.content()).includes('Pa55-word!'),'the password never stays in the page');
  }finally{await f.close();}});
+ await check('Plans stage strip: every row counts in one stage, need-you counts per stage, and a stage tile filters the list',async()=>{const f=await fixture(browser);try{
+  const row=(o)=>Object.assign({percent:-1,lagSeconds:-1,wave:1,actions:['sync','pause'],detail:'Plan Wave 1',reason:''},o);
+  f.servers.rows=[
+   row({key:'vm:v1',kind:'vm',method:'Not configured',name:'NEW01',vm:'v1',state:'notconfigured',stateText:'Not configured',actions:[]}),
+   row({key:'agent:a1',kind:'agent',method:'Agent replication',name:'AGT01',agent:'a1',state:'agent',stateText:'Agent installed, no job',actions:['createjob']}),
+   row({key:'plan:p1|v2',kind:'plan',method:'Migration plan',name:'WAIT01',plan:'p1',vm:'v2',state:'seeding',stateText:'Initial copy'}),
+   row({key:'plan:p1|v3',kind:'plan',method:'Migration plan',name:'SEED01',plan:'p1',vm:'v3',state:'seeding',stateText:'Initial copy',percent:30}),
+   row({key:'job:a2|j2',kind:'job',method:'Agent replication',name:'BEH01',agent:'a2',job:'j2',state:'behind',stateText:'Behind'}),
+   row({key:'plan:p1|v4',kind:'plan',method:'Migration plan',name:'TST01',plan:'p1',vm:'v4',state:'testing',stateText:'Testing'}),
+   row({key:'plan:p1|v5',kind:'plan',method:'Migration plan',name:'DON01',plan:'p1',vm:'v5',state:'cutover',stateText:'Cut over'}),
+   row({key:'plan:p1|v6',kind:'plan',method:'Migration plan',name:'BAD01',plan:'p1',vm:'v6',state:'failed',stateText:'Failed',cutOver:new Date().toISOString()})];
+  f.servers.summary={total:8,states:{notconfigured:1,agent:1,seeding:2,behind:1,testing:1,cutover:1,failed:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===8,null,{timeout:15000});
+  const val=async id=>(await f.page.locator('#asSummary [data-as-bucket="'+id+'"] .kpi-val').textContent());
+  assert.deepEqual([await val('all'),await val('discover'),await val('plan'),await val('replicate'),await val('cutover'),await val('verify'),await val('attention')],['8','2','1','2','1','2','2']);
+  assert.equal(await f.page.locator('#asSummary [data-as-bucket="replicate"] [data-stage-need]').getAttribute('data-stage-need'),'1','Behind needs you in Replicate');
+  assert.equal(await f.page.locator('#asSummary [data-as-bucket="verify"] [data-stage-need]').getAttribute('data-stage-need'),'1','a failed row after cutover needs you in Verify');
+  assert.equal(await f.page.locator('#asSummary [data-as-bucket="plan"] [data-stage-need]').count(),0);
+  for(const sz of [{width:1024,height:768},{width:800,height:600}]){await f.page.setViewportSize(sz);await f.page.waitForTimeout(100);
+   const tops=await f.page.locator('#asSummary [data-as-filter]').evaluateAll(l=>l.map(e=>Math.round(e.getBoundingClientRect().top)));
+   assert(Math.max(...tops)-Math.min(...tops)<=2,'stage tiles stay on one row at '+sz.width);
+   const clipped=await f.page.locator('#asSummary .kpi-lbl').evaluateAll(l=>l.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.textContent));
+   assert.deepEqual(clipped,[],'stage names are never cut off at '+sz.width);}
+  await f.page.setViewportSize({width:1440,height:900});
+  await f.page.locator('#asSummary [data-as-filter="stage:plan"]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1);
+  assert((await f.page.locator('#asRows').textContent()).includes('WAIT01'));
+  assert.equal(await f.page.locator('#asSummary [data-as-filter="stage:plan"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await f.page.locator('#asStateFilter').inputValue(),'stage:plan','the State list follows the tile');
+  await f.page.locator('#asSummary [data-as-filter="stage:plan"]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===8);
+  await f.page.locator('#asStateFilter').selectOption('stage:cutover');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1);
+  assert((await f.page.locator('#asRows').textContent()).includes('TST01'));
+ }finally{await f.close();}});
  await check('All jobs and servers: a VM whose sync is running shows Syncing with its progress, overdue or not',async()=>{const f=await fixture(browser);try{
   const now=Date.now(),iso=t=>new Date(t).toISOString();
   const base={kind:'plan',method:'Migration plan',detail:'Plan Wave 1',plan:'p1',percent:-1,lagSeconds:600,wave:1,limitMinutes:60,actions:['sync','pause','cutover','wave']};
@@ -7949,7 +7981,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#asRows .vm-track').count(),3,'each row shows its step strip');
   assert.equal(await (await asPick(f,'plan:p1|a')).locator('.as-chip').textContent(),'Syncing');
   assert(!(await f.page.locator('#tabServers').textContent()).includes('Tick servers in the list'),'the obvious hint is gone');
-  const tile=f.page.locator('#tabServers button[data-as-filter="bucket:active"]');assert((await tile.textContent()).includes('2'));
+  const tile=f.page.locator('#tabServers button[data-as-filter="stage:replicate"]');assert.equal(await tile.locator('.kpi-val').textContent(),'3','both syncing rows and the in-sync row are in Replicate');
   await f.page.locator('#asStateFilter').selectOption('syncing');await f.page.waitForTimeout(200);
   const shown=await f.page.locator('#asRows tr .as-name').allTextContents();assert.deepEqual(shown.sort(),['DC02','EPIC01']);
   assert((await (await asPick(f,'plan:p1|b')).textContent()).includes('this one brings it up to date'),'overdue is a detail of the Syncing row');
@@ -10687,7 +10719,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#repViewViewer').isVisible());
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Phase 3: Trimmed Migration rail, unified Files & shares, 6-bucket Plans KPI strip + State dropdown, and universal .wz-stepper',async()=>{const f=await fixture(browser);try{
+ await check('Phase 3: Trimmed Migration rail, unified Files & shares, Plans stage strip + State dropdown, and universal .wz-stepper',async()=>{const f=await fixture(browser);try{
   f.uiPlace.saved={};await f.page.reload();
   await f.page.setViewportSize({width:1440,height:900});
   await f.page.keyboard.press('Alt+2');
@@ -10723,7 +10755,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(const sz of [{width:1440,height:900},{width:1024,height:768}]){
    await f.page.setViewportSize(sz);await f.page.waitForTimeout(100);
    const kpiBox=await f.page.locator('#asSummary [data-as-filter]').evaluateAll(l=>l.map(e=>Math.round(e.getBoundingClientRect().top)));
-   assert(kpiBox.length>=1&&kpiBox.length<=6,'at most 6 KPI buckets: '+kpiBox.length);
+   assert.equal(kpiBox.length,7,'All, five stages and Needs you: '+kpiBox.length);
    assert(Math.max(...kpiBox)-Math.min(...kpiBox)<=2,'KPI buckets stay on 1 row at '+sz.width+': '+kpiBox.join(','));
   }
   await f.page.setViewportSize({width:1440,height:900});

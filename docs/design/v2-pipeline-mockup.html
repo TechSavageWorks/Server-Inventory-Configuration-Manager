@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stage pipeline over one plan list</title>
+<meta name="claude:search" content="A clickable mockup of a server migration console where five stages (Discover, Plan, Replicate, Cut over, Verify) are a progress strip and filter above one list of servers, instead of separate pages. Each server row shows its stage chips and progress, and the pinned details pane below holds every stage for that server with its Tasks. Looks like a Windows admin console sized for 1024 by 768.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#16181b);--panel:light-dark(#fff,#1f2226);--ink:light-dark(#16191d,#e8eaed);--mute:light-dark(#5b636d,#9aa3ad);--line:light-dark(#dde1e6,#30353b);--pri:light-dark(#1f5fd1,#6ea2ff);--priT:light-dark(#e6eefc,#1d2d4a);--ok:light-dark(#1d7a3e,#6fd28f);--okT:light-dark(#e3f4e8,#183324);--warn:light-dark(#8a5a00,#ffcf5c);--warnT:light-dark(#fff4d6,#3a3014);--bad:light-dark(#b42318,#ff8a80);--badT:light-dark(#fde8e6,#3d1d1b);--sel:light-dark(#eaf1fd,#22324d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;cursor:pointer}
+.hdr{display:flex;align-items:center;gap:6px;height:40px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+.hdr .tab{border:0;background:none;padding:6px 10px;border-radius:6px;white-space:nowrap}
+.hdr .tab.on{background:var(--priT);font-weight:600}
+.hdr .sp{flex:1}
+.pill{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:3px 10px;white-space:nowrap}
+.pill.fix{background:var(--warnT);border-color:transparent;font-weight:600}
+.pill.fix::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#d48a00;margin-right:6px}
+.strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:8px 10px;flex:none}
+.st{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 9px;text-align:left;position:relative}
+.st b{display:block;font-size:18px;line-height:1.1}
+.st small{color:var(--mute);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st.on{border-color:var(--pri);background:var(--priT)}
+.st .nf{position:absolute;top:6px;right:8px;font-size:11px;font-weight:600;color:var(--warn)}
+.st+.st::before{content:"›";position:absolute;left:-7px;top:50%;transform:translateY(-50%);color:var(--mute)}
+.bar{display:flex;gap:6px;align-items:center;padding:0 10px 6px;flex:none}
+.bar input{flex:1;max-width:280px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit}
+.bar .hint{color:var(--mute);margin-left:auto;white-space:nowrap}
+.main{flex:1;display:flex;flex-direction:column;margin:0 10px 0;border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden}
+.list{flex:1;overflow:auto}
+table{border-collapse:collapse;width:100%}
+th,td{padding:0 8px;height:28px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line);overflow:hidden;text-overflow:ellipsis}
+th{position:sticky;top:0;background:var(--panel);font-weight:600;color:var(--mute);font-size:12px;z-index:1}
+th::after{content:" ⇅";opacity:.4}
+tr.row{cursor:default}tr.row:hover{background:light-dark(#f7f9fc,#24282d)}tr.row.sel{background:var(--sel)}
+td.nm{font-weight:600}
+.kind{font-size:11px;color:var(--mute)}
+.chips{display:inline-flex;gap:2px}
+.c{font-size:11px;padding:1px 5px;border-radius:4px;background:light-dark(#eef0f3,#2a2e34);color:var(--mute)}
+.c.done{background:var(--okT);color:var(--ok)}.c.now{background:var(--pri);color:#fff}.c.blk{background:var(--warnT);color:var(--warn);font-weight:600}
+.prog{display:flex;align-items:center;gap:6px}
+.prog i{display:block;width:70px;height:5px;border-radius:3px;background:var(--line);overflow:hidden;flex:none}
+.prog i u{display:block;height:100%;background:var(--pri)}
+.seg{display:inline-flex;gap:2px;vertical-align:middle;margin-right:6px}.seg i{width:12px;height:8px;border-radius:2px;background:var(--line)}.seg i.done{background:var(--ok)}.seg i.now{background:var(--pri)}.seg i.blk{background:#d48a00}.seg i.no{background:none;outline:1px dashed var(--line);outline-offset:-1px}.segl{font-weight:600}
+.fixb{border:0;background:var(--pri);color:#fff;border-radius:4px;padding:1px 8px;font-size:12px}
+.pane{flex:none;height:250px;border-top:2px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) 200px}
+.pane .body{display:flex;flex-direction:column;overflow:hidden}
+.ph{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line)}
+.ph b{font-size:14px}
+.stabs{display:flex;gap:2px;padding:6px 10px 0}
+.stab{border:1px solid var(--line);border-bottom:0;background:none;padding:4px 10px;border-radius:6px 6px 0 0;white-space:nowrap}
+.stab.on{background:var(--priT);font-weight:600}
+.stab .d{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:var(--line)}
+.stab .d.done{background:var(--ok)}.stab .d.now{background:var(--pri)}.stab .d.blk{background:#d48a00}
+.sc{flex:1;overflow:auto;padding:8px 10px;border-top:1px solid var(--line)}
+.kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.kv div{background:var(--bg);border-radius:6px;padding:5px 8px}
+.kv small{display:block;color:var(--mute);font-size:11px}
+.drv{display:grid;grid-template-columns:90px minmax(0,1fr) 100px 110px;white-space:nowrap;gap:8px;align-items:center;padding:3px 0;border-bottom:1px solid var(--line)}
+.drv i{display:block;height:6px;border-radius:3px;background:var(--line);overflow:hidden}.drv i u{display:block;height:100%;background:var(--pri)}
+.grp{margin-top:6px;color:var(--mute)}
+.grp b{color:var(--ink);font-weight:600}
+.chk{display:flex;gap:8px;padding:3px 0}
+.chk .m{width:16px;text-align:center;font-weight:700}
+.ok{color:var(--ok)}.wa{color:var(--warn)}.bd{color:var(--bad)}
+.tasks{border-left:1px solid var(--line);padding:8px 10px;overflow:auto}
+.tasks h4{margin:0 0 4px;font-size:11px;color:var(--mute);font-weight:600}
+.tasks button{display:block;width:100%;text-align:left;border:0;background:none;padding:3px 6px;border-radius:4px}
+.tasks button:hover{background:var(--priT)}
+.tasks button.p{background:var(--pri);color:#fff;font-weight:600;margin-bottom:6px}
+.foot{height:24px;flex:none;display:flex;align-items:center;gap:12px;padding:0 10px;color:var(--mute);font-size:12px}
+.foot .g::before{content:"●";color:var(--ok);margin-right:4px}
+.drawer{position:fixed;top:40px;right:0;bottom:24px;width:340px;background:var(--panel);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.12);padding:12px;transform:translateX(100%);transition:transform .18s ease-out;z-index:5;overflow:auto}
+.drawer.open{transform:none}
+.fx{background:var(--warnT);border-radius:8px;padding:8px 10px;margin-top:8px}
+.fx b{display:block}
+.note{position:fixed;left:10px;bottom:28px;font-size:11px;color:var(--mute);pointer-events:none}
+@media(max-width:900px){.strip{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:6px 10px}.st{padding:4px 6px}.st small+b+small{display:none}.st b{font-size:15px}.st .nf{position:static;display:block;font-size:10px}.pane{height:200px}.app{display:none}.kind{display:none}.pane{grid-template-columns:minmax(0,1fr) 150px}.col-last,.col-next{display:none}}
+@media (prefers-reduced-motion:reduce){.drawer{transition:none}}
+</style>
+</head>
+<body>
+<header class="hdr">
+  <strong class="app" style="margin-right:6px">Server Inventory and Migration Manager</strong>
+  <button class="tab on">Migrations</button><button class="tab">Discovery</button><button class="tab">Reports</button><button class="tab">Tools</button>
+  <span class="sp"></span>
+  <button class="pill">Jump to… Ctrl+K</button>
+  <button class="pill fix" id="fixBtn">3 fixes</button>
+</header>
+
+<div class="strip" id="strip"></div>
+<div class="bar">
+  <button class="pill">+ New migration</button>
+  <input placeholder="Filter by name, address or state" id="q">
+  <button class="pill">Plan: All ▾</button>
+  <button class="pill">Customer: All ▾</button>
+  <span class="hint" id="hint"></span>
+</div>
+
+<div class="main">
+  <div class="list"><table>
+    <thead><tr><th>Server</th><th>How it moves</th><th>Stage</th><th>Now</th><th class="col-last">Last copy</th><th class="col-next">Plan</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <div class="pane">
+    <div class="body">
+      <div class="ph" id="ph"></div>
+      <div class="stabs" id="stabs"></div>
+      <div class="sc" id="sc"></div>
+    </div>
+    <div class="tasks" id="tasks"></div>
+  </div>
+</div>
+<footer class="foot"><span class="g">Connected</span><span>Admin PC · 3 agents · 2 receivers</span><span style="margin-left:auto">Sample data · mockup, not the app</span></footer>
+
+<aside class="drawer" id="drawer">
+  <div style="display:flex;align-items:center"><b style="font-size:15px">Fixes</b><button class="pill" style="margin-left:auto" id="fixClose">Close</button></div>
+  <div class="fx"><b>EXCH-MBX02 · Discover</b>Can't reach PowerShell remoting on port 5985. The saved sign-in may have expired.<div style="margin-top:6px"><button class="fixb">Sign in again</button> <button class="pill">Check now</button></div></div>
+  <div class="fx"><b>PRINT-BR04 · Discover</b>Volume Shadow Copy is turned off, so a live copy can't start.<div style="margin-top:6px"><button class="fixb">Turn it on</button> <button class="pill">Check now</button></div></div>
+  <div class="fx"><b>FS02 · Cut over</b>Target drive D: has 4 GB free; the final copy needs about 11 GB.<div style="margin-top:6px"><button class="fixb">Extend D:</button> <button class="pill">Open row</button></div></div>
+</aside>
+
+<script>
+{
+const ST=["Discover","Plan","Replicate","Cut over","Verify","Protect"];
+const SUB=["read and checked","target sized","copying or in sync","ready or done","checks passed","kept in sync after"];
+// stage state per row: d=done n=now b=blocked -=not yet x=not used
+const R=[
+ {n:"PCRODBROCNEW",k:"Live into running target",t:"Scale HyperCore",s:"ddn---",now:"In sync · 421 files wait for cutover",p:96,last:"4:41 PM",plan:"Wave 2",drv:[["C: System",114,120,"421 in use"],["D: Data",680,680,"In sync"],["E: Images",396,440,"3 min left"]]},
+ {n:"SQL-PROD01",k:"VMware, no agent",t:"Hyper-V cluster",s:"ddddn-",now:"Checking SQL after cutover",p:100,last:"4:38 PM",plan:"Wave 2"},
+ {n:"FS02",k:"Agent replication",t:"Hyper-V cluster",s:"dddb--",now:"D: too small for final copy",p:88,last:"4:35 PM",plan:"Wave 2",blk:"Extend D:"},
+ {n:"WEB-01",k:"VMware, no agent",t:"Hyper-V cluster",s:"ddddd-",now:"Verified · Pass 14, Review 1",p:100,last:"Dec 15",plan:"Wave 1"},
+ {n:"DC02",k:"Domain controller move",t:"New Hyper-V VM",s:"ddddd-",now:"Verified · replication healthy",p:100,last:"Dec 14",plan:"Wave 1"},
+ {n:"APP-LINUX01",k:"Agent replication",t:"Proxmox",s:"ddn---",now:"Initial copy · 41% · 312 MB/s",p:41,last:"Never",plan:"Wave 3"},
+ {n:"FILES-HQ",k:"Files and shares",t:"Existing server",s:"ddddxn",now:"Protecting · 6 s behind",p:100,last:"Just now",plan:"DR"},
+ {n:"EXCH-MBX02",k:"Not chosen",t:"",s:"b-----",now:"Remoting unreachable",p:0,last:"",plan:"",blk:"Sign in again"},
+ {n:"PRINT-BR04",k:"Not chosen",t:"",s:"b-----",now:"Shadow copy is off",p:0,last:"",plan:"",blk:"Turn it on"},
+ {n:"HR-APP02",k:"VMware, no agent",t:"Hyper-V cluster",s:"dn----",now:"Sized · starts Dec 19, 8:00 PM",p:0,last:"",plan:"Wave 3"},
+ {n:"BR-FS01",k:"Agent replication",t:"Hyper-V cluster",s:"ddn---",now:"In sync · next round 4:50 PM",p:100,last:"4:40 PM",plan:"Wave 3"},
+ {n:"MON01",k:"Hyper-V to Hyper-V",t:"Other cluster",s:"ddn---",now:"Initial copy · 2% · 638 MB/s",p:2,last:"Never",plan:"Wave 3"},
+];
+let filt=-1,sel=0,tab=-1;
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const cur=r=>{const i=[...r.s].findIndex(c=>c==="n"||c==="b");return i<0?[...r.s].lastIndexOf("d"):i};
+function strip(){
+  $("strip").innerHTML=ST.map((s,i)=>{
+    const here=R.filter(r=>cur(r)===i),nf=here.filter(r=>r.s[i]==="b").length;
+    return `<button class="st${filt===i?" on":""}" data-i="${i}"><small>${s}</small><b>${here.length}</b><small>${SUB[i]}</small>${nf?`<span class="nf">${nf} need you</span>`:""}</button>`}).join("");
+}
+function rows(){
+  const q=$("q").value.toLowerCase();
+  const list=R.map((r,i)=>[r,i]).filter(([r])=>(filt<0||cur(r)===filt)&&(!q||(r.n+r.k+r.now).toLowerCase().includes(q)));
+  $("hint").textContent=filt<0?`All ${R.length} servers`:`${list.length} in ${ST[filt]} · click the stage again for all`;
+  $("rows").innerHTML=list.map(([r,i])=>`<tr class="row${i===sel?" sel":""}" data-i="${i}"><td class="nm">${esc(r.n)}</td><td>${esc(r.k)}${r.t?` <span class="kind">→ ${esc(r.t)}</span>`:""}</td><td><span class="seg" title="${ST.map((s,j)=>s+": "+({d:"done",n:"now",b:"needs you","-":"not yet",x:"not used"})[r.s[j]]).join(", ")}">${ST.map((s,j)=>`<i class="${({d:"done",n:"now",b:"blk",x:"no"})[r.s[j]]||""}"></i>`).join("")}</span><span class="segl ${r.s[cur(r)]==="b"?"wa":""}">${ST[cur(r)]}</span></td><td><span class="prog">${r.blk?`<button class="fixb">${esc(r.blk)}</button>`:r.p&&r.p<100?`<i><u style="width:${r.p}%"></u></i>`:""}${esc(r.now)}</span></td><td class="col-last">${esc(r.last)}</td><td class="col-next">${esc(r.plan)}</td></tr>`).join("");
+}
+function pane(){
+  const r=R[sel],c=cur(r),t=tab<0?c:tab;
+  $("ph").innerHTML=`<b>${esc(r.n)}</b><span class="kind">${esc(r.k)}${r.t?" → "+esc(r.t):""}</span><span class="c ${r.s[c]==="b"?"blk":"now"}" style="margin-left:auto">${ST[c]}</span>`;
+  $("stabs").innerHTML=ST.map((s,j)=>r.s[j]==="x"?"":`<button class="stab${j===t?" on":""}" data-j="${j}"><span class="d ${({d:"done",n:"now",b:"blk"})[r.s[j]]||""}"></span>${s}</button>`).join("");
+  $("sc").innerHTML=body(r,t);
+  $("tasks").innerHTML=tasks(r,t);
+}
+function body(r,t){
+  if(r.s[t]==="-")return `<p class="kind">Not started. ${t===1?"Pick a target and the app sizes it.":"This stage starts when the one before it finishes."}</p>`;
+  if(r.s[t]==="b")return `<div class="fx" style="margin:0"><b>${esc(r.now)}</b>The app checked this ${r.last||"a minute ago"}. ${esc(r.blk)} fixes it here, without leaving this row.</div>`;
+  if(t===0)return `<div class="kv"><div><small>Operating system</small>Windows Server 2019</div><div><small>Compute</small>8 vCPU · 32 GB</div><div><small>Roles</small>File server, SQL</div><div><small>Remoting</small><span class="ok">Pass</span></div><div><small>Shadow copy</small><span class="ok">Pass</span></div><div><small>Read</small>Dec 12, 9:14 AM</div></div>`;
+  if(t===1)return `<div class="kv"><div><small>Target</small>${esc(r.t)}</div><div><small>vCPU · memory</small>8 · 32 GB static</div><div><small>Network</small>vSwitch-Prod, VLAN 120</div><div><small>Disks</small>C: 120 GB · D: 680 GB · E: 440 GB</div><div><small>Excluded</small>pagefile.sys, hiberfil.sys</div><div><small>Bandwidth</small>Unlimited after 6:00 PM</div></div>`;
+  if(t===2){const d=r.drv||[["C:",80,120,"In sync"],["D:",300,300,"In sync"]];
+    return d.map(x=>`<div class="drv"><b>${x[0]}</b><i><u style="width:${Math.round(x[1]/x[2]*100)}%"></u></i><span>${x[1]} / ${x[2]} GB</span><span class="${/in use/.test(x[3])?"wa":""}">${x[3]}</span></div>`).join("")+
+    (r.drv?`<div class="grp">421 files on C: are open and copy when services stop at cutover: <b>SQL Server</b> 18 · <b>Windows Search</b> 389 · <b>System Volume Information</b> 14</div>`:"")+`<div class="grp">Hard errors: 0 · Network now 412 MB/s</div>`}
+  if(t===3)return ["Final copy of changed files","Source services stopped cleanly","Source shut down and confirmed off","Target started, addresses and DNS moved","Role checks after restart"].map((x,i)=>`<div class="chk"><span class="m ${r.s[3]==="d"||i<2?"ok":""}">${r.s[3]==="d"||i<2?"✓":"·"}</span>${x}</div>`).join("");
+  if(t===4)return `<div class="chk"><span class="m ok">✓</span>Services and shares match the source (Pass 14)</div><div class="chk"><span class="m wa">!</span>Print queue HP-2F not shared yet (Review)</div><div class="chk"><span class="m ok">✓</span>Permissions, owners and auditing match</div><div class="chk"><span class="m ok">✓</span>Backup found for the new VM</div>`;
+  return `<div class="kv"><div><small>Behind source</small>6 seconds</div><div><small>Method</small>Change journal</div><div><small>Last check</small><span class="ok">Pass</span> 4:30 PM</div></div><div class="grp">Fail over, fail back and protect in reverse live here too.</div>`;
+}
+function tasks(r,t){
+  const A={0:["Read again","Open in Discovery"],1:["Change target","Change sizing"],2:["Sync now","Pause","Test failover","Network now"],3:["Cut over…","Roll back…"],4:["Run checks again","Parity report…"],5:["Fail over…","Protect in reverse"]};
+  const main=r.blk||({0:"Plan this server",1:"Start copying",2:"Cut over…",3:"Finish the move",4:"Write sign-off report",5:"Fail over…"})[cur(r)];
+  return `<h4>Next step</h4><button class="p">${esc(main)}</button><h4>${ST[t]}</h4>${(A[t]||[]).map(a=>`<button>${a}</button>`).join("")}<h4>This server</h4><button>Console</button><button>Log</button><button>Open plan</button>`;
+}
+function all(){strip();rows();pane()}
+document.addEventListener("click",e=>{
+  const s=e.target.closest(".st");if(s){const i=+s.dataset.i;filt=filt===i?-1:i;all();return}
+  const tr=e.target.closest("tr.row");if(tr){sel=+tr.dataset.i;tab=-1;all();return}
+  const st=e.target.closest(".stab");if(st){tab=+st.dataset.j;pane();return}
+  if(e.target.id==="fixBtn"){$("drawer").classList.add("open");return}
+  if(e.target.id==="fixClose"){$("drawer").classList.remove("open");return}
+});
+$("q").addEventListener("input",rows);
+addEventListener("keydown",e=>{if(e.key==="Escape")$("drawer").classList.remove("open")});
+all();
+}
+</script>
+</body>
+</html>
