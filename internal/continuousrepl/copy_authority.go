@@ -141,6 +141,10 @@ func configCopies(cfg CopyConfig, reg *RoleRegister) (*copyOwner, error) {
 	return a, nil
 }
 
+func (a *copyOwner) initialGrant(first FileSet) CopyGrant {
+	return CopyGrant{Lineage: a.lineage, Head: first.pin, Revision: 1}
+}
+
 // CreateCopyAuthority enrolls once after both original copies are
 // published and verified. Never bootstrap from open or enrollment failure.
 func CreateCopyAuthority(cfg CopyConfig, copies StoppedCopies) (*CopyAuthority, CopyGrant, error) {
@@ -152,7 +156,7 @@ func createCopies(cfg CopyConfig, copies StoppedCopies, reg *RoleRegister) (*Cop
 	if err != nil {
 		return nil, CopyGrant{}, err
 	}
-	initial := CopyGrant{Lineage: a.lineage, Head: cfg.Original.pin, Revision: 1}
+	initial := a.initialGrant(cfg.Original)
 	both, err := copies.join(initial.Head)
 	if err != nil {
 		return nil, CopyGrant{}, err

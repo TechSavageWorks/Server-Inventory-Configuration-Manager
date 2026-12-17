@@ -24,7 +24,7 @@ func newCopyFixture(t *testing.T) *copyFixture {
 	return copyPair(t, nil)
 }
 
-func copyPair(t *testing.T, reg *RoleRegister) *copyFixture {
+func newStoppedCopies(t *testing.T, reg *RoleRegister) *copyFixture {
 	t.Helper()
 	x := &copyFixture{supervisedFixture: supervised(t, 5), register: reg}
 	x.config = CopyConfig{Guard: x.owner, Original: x.first}
@@ -45,6 +45,13 @@ func copyPair(t *testing.T, reg *RoleRegister) *copyFixture {
 		requireOK(t, p.d[i].SetPaused(id, 1, true))
 	}
 	x.sites[1] = StoppedFiles{x.first, p.q, p.d, x.current.Validate}
+	return x
+}
+
+func copyPair(t *testing.T, reg *RoleRegister) *copyFixture {
+	t.Helper()
+	x := newStoppedCopies(t, reg)
+	var err error
 	if reg == nil {
 		x.control, x.grant, err = CreateCopyAuthority(x.config, x.sites)
 	} else {

@@ -28,6 +28,19 @@ type RoleRegister struct {
 	Advance func(old, next GuardPoint) error
 }
 
+// InitialGrant derives the one enrollment proposal from the original
+// trusted configuration before creation. It reads no role history and
+// grants no authority. After a lost enrollment reply, open the registered
+// pair and Check this proposal against the independently known originals.
+// Never call Create again to recover a missing or uncertain reply.
+func (r RoleRegister) InitialGrant(cfg CopyConfig) (CopyGrant, error) {
+	a, err := configCopies(cfg, &r)
+	if err != nil {
+		return CopyGrant{}, err
+	}
+	return a.initialGrant(cfg.Original), nil
+}
+
 // CreateRegisteredCopies enrolls a new, independently known stopped
 // pair once. The registered lineage cannot use OpenCopyAuthority.
 // Never create a new register to recover an existing pair.
