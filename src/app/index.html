@@ -7815,6 +7815,24 @@ html body #globalTabs #tabButtonHosts { display: none !important; }
 
 /* Room for Plan settings and History in the Plans switch at 1024 px. */
 @media (max-width: 1024px) { html body #tabServers #asToolbar input[type="search"] { flex: 0 0 84px; width: 84px; min-width: 0; } }
+
+/* Logs open in a right-side drawer instead of growing the page (James 2026-12-17).
+   Closed: one small "Log" button. Open: the same element slides in from the right. */
+html body details.migrate-log-block, html body details#rlLogBox, html body details.rd-log { margin-top: 6px; }
+html body details.migrate-log-block > summary, html body details#rlLogBox > summary, html body details.rd-log > summary {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 1px solid var(--line-strong, #c9d1dc); border-radius: 6px;
+  background: var(--surface, #fff); color: var(--ink, #1b2430); font: 500 12px/1 var(--sd-ui, inherit); list-style: none; cursor: pointer; }
+html body details.migrate-log-block > summary::-webkit-details-marker, html body details#rlLogBox > summary::-webkit-details-marker, html body details.rd-log > summary::-webkit-details-marker { display: none; }
+html body details.migrate-log-block > summary::before, html body details#rlLogBox > summary::before, html body details.rd-log > summary::before { content: "\2630"; font-size: 11px; color: var(--ink-2, #5b6676); }
+html body details.migrate-log-block[open], html body details#rlLogBox[open], html body details.rd-log[open] {
+  position: fixed; top: 40px; right: 0; bottom: 24px; z-index: 70; width: min(560px, 92vw); margin: 0; display: flex; flex-direction: column;
+  background: var(--surface, #fff); border-left: 1px solid var(--line, #dde3ea); box-shadow: -8px 0 24px rgba(16,24,40,.12); padding: 0 12px 12px; overflow: auto; }
+html body details.migrate-log-block[open] > summary, html body details#rlLogBox[open] > summary, html body details.rd-log[open] > summary {
+  flex: 0 0 auto; display: flex; height: 40px; margin: 0 -12px 8px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--line, #dde3ea); border-radius: 0; font: 600 13px/1 var(--sd-ui, inherit); }
+html body details.migrate-log-block[open] > summary::after, html body details#rlLogBox[open] > summary::after, html body details.rd-log[open] > summary::after {
+  content: "Close"; margin-left: auto; height: 24px; padding: 0 9px; border: 1px solid var(--line-strong, #c9d1dc); border-radius: 6px; font: 500 12px/22px var(--sd-ui, inherit); color: var(--ink, #1b2430); }
+html body details.migrate-log-block[open] > summary::before, html body details#rlLogBox[open] > summary::before, html body details.rd-log[open] > summary::before { display: none; }
+html body details.migrate-log-block[open] > .log-view, html body details#rlLogBox[open] > .log-view, html body details.rd-log[open] > .log-view { height: calc(100vh - 150px); min-height: 120px; max-height: none; overflow: auto; box-sizing: border-box; }
 </style>
 </head>
 <body>
@@ -12043,7 +12061,14 @@ html body #globalTabs #tabButtonHosts { display: none !important; }
   // and the Migrations rail is a slim icon column unless widened.
   function sdNavSync(){Array.prototype.forEach.call(document.querySelectorAll('.sd-sub-tool[data-sd-view]'),function(b){var on=activeTop==='migration'&&activeTool.migration===b.getAttribute('data-sd-view');b.classList.toggle('active',on);b.setAttribute('aria-pressed',on?'true':'false');});var h=byId('tabButtonHosts'),d=byId('tabButtonDiscovery');if(!h){return;}
     var on=activeTop==='discovery'&&(activeTool.discovery==='hosts'||activeTool.discovery==='environment');h.classList.toggle('active',on);if(on){h.setAttribute('aria-current','page');}else{h.removeAttribute('aria-current');}if(d){d.classList.toggle('sd-yield',on);}}
-  (function(){var o=showToolPane;showToolPane=function(id){o.apply(this,arguments);sdNavSync();};})();
+  function sdLogsClose(){Array.prototype.forEach.call(document.querySelectorAll('details.migrate-log-block[open],details#rlLogBox[open],details.rd-log[open]'),function(d){d.open=false;});}
+  (function(){var o=showToolPane;showToolPane=function(id){sdLogsClose();o.apply(this,arguments);sdNavSync();};var t=switchTab;switchTab=function(){sdLogsClose();return t.apply(this,arguments);};})();
+  (function(){var sel='details.migrate-log-block,details#rlLogBox,details.rd-log';
+    document.addEventListener('toggle',function(e){var d=e.target;if(!d||!d.matches||!d.matches(sel)){return;}
+      // Open: lift the log to the page level so no scrolling or clipped container holds the drawer; closed: put it back where it was.
+      if(d.open){Array.prototype.forEach.call(document.querySelectorAll(sel),function(o){if(o!==d&&o.open){o.open=false;}});if(!d._sdHome&&d.parentNode!==document.body){var m=document.createComment('log');d.parentNode.insertBefore(m,d);d._sdHome=m;document.body.appendChild(d);}Array.prototype.forEach.call(d.querySelectorAll('.log-view'),function(l){l.scrollTop=l.scrollHeight;});}
+      else if(d._sdHome){var h=d._sdHome;d._sdHome=null;if(h.parentNode){h.parentNode.insertBefore(d,h);h.parentNode.removeChild(h);}}},true);
+    document.addEventListener('keydown',function(e){if(e.key!=='Escape'||document.querySelector('dialog[open]')){return;}var o=document.querySelector('details.migrate-log-block[open],details#rlLogBox[open],details.rd-log[open]');if(o){o.open=false;e.preventDefault();}});})();
   // The rail drawer's width (James 2026-12-17: "a collapsible and adjustable drawer"), remembered like its open state.
   function sdRailWidth(w){w=Math.max(160,Math.min(360,Math.round(w)));document.body.style.setProperty('--sd-rail-w',w+'px');try{localStorage.setItem('simm.railW',String(w));}catch(e){}Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-grip'),function(g){g.setAttribute('aria-valuenow',String(w));});return w;}
   function sdRailGrip(nav){
