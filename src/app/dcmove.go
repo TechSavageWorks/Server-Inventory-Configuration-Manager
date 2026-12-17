@@ -32,6 +32,7 @@ type dcHive interface {
 	GetDWORD(path, name string) (uint32, bool, error)
 	GetString(path, name string) (string, bool, error)
 	SetDWORD(path, name string, value uint32) error
+	DeleteValue(path, name string) error
 }
 
 // dcPrepareResult is what Prepare did about the directory of one copy.
@@ -43,6 +44,72 @@ type dcPrepareResult struct {
 	Set        bool   `json:"set,omitempty"`
 	Verified   bool   `json:"verified,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// Method is how the moved DC takes its new invocation ID (rule 313):
+	// "flag" (the restored flag; Windows restarts once by itself at the
+	// first start) or "genid" (the VM-Generation ID safeguard, proven to
+	// fire on this target, so the flag stays off). Why says which proof
+	// was missing for "genid".
+	Method  string `json:"method,omitempty"`
+	Why     string `json:"why,omitempty"`
+	Removed bool   `json:"removed,omitempty"`
+}
+
+// dcGenIDHere is a computer's VM-Generation ID device (rule 313): whether
+// its gencounter driver runs (the platform offers a VM-Generation ID and
+// Windows reads it) and the device instances the driver serves
+// (Services\gencounter\Enum), such as ACPI\MSFT1002\0 on Hyper-V.
+type dcGenIDHere struct {
+	Running bool     `json:"running"`
+	Devices []string `json:"devices,omitempty"`
+}
+
+// dcSafeguardInput is what proves the VM-Generation ID safeguard renews the
+// moved DC's identity at its first start, without the restored flag.
+type dcSafeguardInput struct {
+	Target dcGenIDHere // this computer, where the copy starts
+	// SourceRunning: the old DC's gencounter driver ran when its roles were
+	// last read (lrFacts.GenIDRunning), so its directory holds a
+	// VM-Generation ID; SourceKnown is false when nothing was read.
+	SourceRunning bool
+	SourceKnown   bool
+}
+
+// dcGenIDSafeguard says whether the moved DC is sure to take a new
+// invocation ID from the VM-Generation ID safeguard at its first start
+// (DC lab run 2, Hyper-V: event 2170 then 1109 on the first boot, no
+// restart, every change made after the copy came back). It is sure only
+// when all of these hold, else the restored flag is used:
+//   - the old DC's directory holds a VM-Generation ID (its gencounter driver
+//     ran), so the target's different ID is a change;
+//   - this computer, where the copy starts, offers one (its driver runs);
+//   - the copy already knows one of this computer's VM-Generation ID device
+//     instances with the gencounter driver, so the device works at the very
+//     first start without installing anything (a new device installed at
+//     the first start could come up after the directory has started);
+//   - the copy's gencounter driver is not turned off.
+func dcGenIDSafeguard(h dcHive, cs string, in dcSafeguardInput) (bool, string) {
+	switch {
+	case !in.SourceKnown:
+		return false, "the old DC's VM-Generation ID was not read (an older agent, or no readiness check)"
+	case !in.SourceRunning:
+		return false, "the old DC ran without a VM-Generation ID (physical, or a platform that offers none), so its directory has none to compare"
+	case !in.Target.Running || len(in.Target.Devices) == 0:
+		return false, "this computer offers no VM-Generation ID"
+	}
+	start, ok, err := h.GetDWORD(cs+`\Services\gencounter`, "Start")
+	if err != nil || !ok || start == 4 {
+		return false, "the copy's VM-Generation ID driver (gencounter) is missing or turned off"
+	}
+	for _, d := range in.Target.Devices {
+		d = strings.Trim(strings.TrimSpace(d), `\`)
+		if d == "" || strings.Contains(d, "..") {
+			continue
+		}
+		if svc, ok, err := h.GetString(cs+`\Enum\`+d, "Service"); err == nil && ok && strings.EqualFold(svc, "gencounter") {
+			return true, ""
+		}
+	}
+	return false, "the copy has never seen this computer's VM-Generation ID device (" + strings.Join(in.Target.Devices, ", ") + "), so it would install it during the first start"
 }
 
 // dcControlSet resolves the control set Windows starts with: Select\Current
@@ -73,6 +140,19 @@ func dcControlSet(h dcHive) (string, error) {
 // alone (a member server with the role installed but not promoted) have
 // none. Running it again changes nothing.
 func dcPrepareHive(h dcHive) (dcPrepareResult, error) {
+	return dcPrepareHiveFor(h, nil)
+}
+
+// dcPrepareHiveFor is dcPrepareHive with the VM-Generation ID proof (rule
+// 313). The restored flag makes Windows Server stop once at the moved DC's
+// first start (bugcheck 0xc00002e2 after Directory Service 1168/1173 and
+// 1001 failure 8207, with or without a VM-Generation ID, DC lab runs 1 and
+// 2) and the restart then starts it as a restored DC. When the safeguard
+// is proven (dcGenIDSafeguard) the flag stays off (and is taken out when an
+// earlier Prepare set it), so the first start has no restart; otherwise
+// the flag is set, which is safe on every platform. Nothing here can leave
+// a copy that starts with its old invocation ID.
+func dcPrepareHiveFor(h dcHive, sg *dcSafeguardInput) (dcPrepareResult, error) {
 	var r dcPrepareResult
 	cs, err := dcControlSet(h)
 	if err != nil {
@@ -100,6 +180,33 @@ func dcPrepareHive(h dcHive) (dcPrepareResult, error) {
 		db = wd
 	}
 	r.IsDC, r.Database = true, db
+	r.Method = "flag"
+	if sg != nil {
+		if sure, why := dcGenIDSafeguard(h, cs, *sg); sure {
+			r.Method = "genid"
+			_, had, err := h.GetDWORD(params, dcRestoredValue)
+			if err != nil {
+				return r, err
+			}
+			if had {
+				if err := h.DeleteValue(params, dcRestoredValue); err != nil {
+					return r, fmt.Errorf("the copy's \"%s\" (set by an earlier Prepare) could not be taken out in %s: %v", dcRestoredValue, cs, err)
+				}
+				if _, still, err := h.GetDWORD(params, dcRestoredValue); err != nil || still {
+					return r, fmt.Errorf("the copy's \"%s\" (set by an earlier Prepare) is still there in %s", dcRestoredValue, cs)
+				}
+				r.Removed = true
+			}
+			r.Verified = true
+			r.Note = "Domain controller: the old DC and this computer both offer a VM-Generation ID and the copy already knows this computer's device, so Windows' own safeguard gives the moved DC a new invocation ID at its first start (event 2170, then 1109) without a restart. \"" + dcRestoredValue + "\" stays off (" + cs + ")."
+			if r.Removed {
+				r.Note += " It was set by an earlier Prepare and was taken out."
+			}
+			return r, nil
+		} else if why != "" {
+			r.Why = why
+		}
+	}
 	v, ok, err := h.GetDWORD(params, dcRestoredValue)
 	if err != nil {
 		return r, err
@@ -124,7 +231,10 @@ func dcPrepareHive(h dcHive) (dcPrepareResult, error) {
 		return r, fmt.Errorf("the copy is a domain controller and \"%s\" was written in %s but %s", dcRestoredValue, cs, why)
 	}
 	r.Verified = true
-	r.Note = "Domain controller: set \"" + dcRestoredValue + "\" = 1 in the copy (" + cs + `\Services\NTDS\Parameters) and read it back, so the moved DC takes a new invocation ID and its partners replicate back what it lacks (no USN rollback).`
+	r.Note = "Domain controller: set \"" + dcRestoredValue + "\" = 1 in the copy (" + cs + `\Services\NTDS\Parameters) and read it back, so the moved DC takes a new invocation ID and its partners replicate back what it lacks (no USN rollback). Windows restarts once by itself during the first start to do it (expected).`
+	if r.Why != "" {
+		r.Note += " The VM-Generation ID safeguard was not used: " + r.Why + "."
+	}
 	return r, nil
 }
 

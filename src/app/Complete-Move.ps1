@@ -805,6 +805,37 @@ function Get-ReplFailures {
     return [pscustomobject]@{ inbound = $in; outbound = $out; total = $total }
 }
 
+# The errors every moved DC logs by design at its first start (rule 313),
+# as "<log>#<record>": the first "previous shutdown was unexpected" pair
+# (Kernel-Power 41, EventLog 6008: the copy was taken from a running
+# server), and with the restored flag the one restart Windows makes to
+# start as a restored DC: Directory Service 1168, 1173 and 1001 logged
+# before the first 1109, and the bugcheck 0xc00002e2 report (WER 1001).
+$script:ExpectedWhy = ''
+function Get-ExpectedFirstStartEvents([object[]]$Errors, [object[]]$Ds) {
+    $out = @(); $why = @()
+    foreach ($pair in @(@('Microsoft-Windows-Kernel-Power', 41), @('EventLog', 6008))) {
+        $first = @($Errors | Where-Object { [string]$_.ProviderName -eq $pair[0] -and [int]$_.Id -eq $pair[1] } | Sort-Object RecordId | Select-Object -First 1)
+        foreach ($e in $first) { $out += ('System#' + [string]$e.RecordId) }
+    }
+    if ($out.Count -gt 0) { $why += 'the first start''s "previous shutdown was unexpected" (the copy was taken from a running server)' }
+    $restored = @($Ds | Where-Object { [int]$_.Id -eq 1109 } | Sort-Object RecordId | Select-Object -First 1)
+    if ($restored.Count -gt 0) {
+        $before = [long]$restored[0].RecordId
+        $ad = @($Errors | Where-Object { [string]$_.LogName -eq 'Directory Service' -and @(1168, 1173, 1001) -contains [int]$_.Id -and [long]$_.RecordId -lt $before })
+        $bug = @($Errors | Where-Object { [string]$_.LogName -eq 'System' -and [int]$_.Id -eq 1001 -and [string]$_.Message -match '(?i)0xc00002e2' } | Sort-Object RecordId | Select-Object -First 1)
+        if ($ad.Count -gt 0) {
+            foreach ($e in $ad) { $out += ('Directory Service#' + [string]$e.RecordId) }
+            foreach ($e in $bug) { $out += ('System#' + [string]$e.RecordId) }
+            $sys41 = @($Errors | Where-Object { [string]$_.ProviderName -eq 'Microsoft-Windows-Kernel-Power' -and [int]$_.Id -eq 41 } | Sort-Object RecordId | Select-Object -Skip 1 -First 1)
+            foreach ($e in $sys41) { $out += ('System#' + [string]$e.RecordId) }
+            $why += 'the one restart Windows makes at the first start of a DC marked restored ("Database restored from backup": Directory Service 1168/1173/1001, bugcheck 0xc00002e2), after which it started as a restored DC (1109)'
+        }
+    }
+    $script:ExpectedWhy = $why -join '; '
+    return , @($out | Select-Object -Unique)
+}
+
 function Test-DomainController {
     if (-not (Test-IsDomainController)) { return }
     # The DC locator CNAME <DSA GUID>._msdcs.<forest>.
@@ -862,9 +893,13 @@ function Test-DomainController {
     foreach ($log in @('System', 'Directory Service', 'DFS Replication', 'DNS Server')) {
         $errs += @(Get-MoveEvents $log $null @(1, 2) | Where-Object { $_.Id -ne 10016 })
     }
+    $expected = @(Get-ExpectedFirstStartEvents $errs $ds)
+    $errs = @($errs | Where-Object { $expected -notcontains ([string]$_.LogName + '#' + [string]$_.RecordId) })
+    $note = ''
+    if ($expected.Count -gt 0) { $note = ' Left out as expected: ' + $script:ExpectedWhy + '.' }
     $sum = @($errs | Group-Object -Property ProviderName, Id | Sort-Object Count -Descending | Select-Object -First 6 | ForEach-Object { $_.Name + ' x' + $_.Count })
-    if ($errs.Count -eq 0) { Add-Check 'dc-events' 'dc' 'Errors since the start' 'pass' 'No errors in System, Directory Service, DFS Replication or DNS Server since the start (DCOM 10016 left out).' }
-    else { Add-Check 'dc-events' 'dc' 'Errors since the start' 'warn' ($errs.Count.ToString() + ' errors since the start (DCOM 10016 left out): ' + ($sum -join '; ') + '. Event Viewer on this DC has the detail.') }
+    if ($errs.Count -eq 0) { Add-Check 'dc-events' 'dc' 'Errors since the start' 'pass' ('No errors in System, Directory Service, DFS Replication or DNS Server since the start (DCOM 10016 left out).' + $note) }
+    else { Add-Check 'dc-events' 'dc' 'Errors since the start' 'warn' ($errs.Count.ToString() + ' errors since the start (DCOM 10016 left out): ' + ($sum -join '; ') + '. Event Viewer on this DC has the detail.' + $note) }
 }
 
 # Windows activation: a moved server sees new hardware and may need to

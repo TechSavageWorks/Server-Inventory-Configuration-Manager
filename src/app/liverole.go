@@ -130,26 +130,31 @@ type lrBinding struct {
 
 // lrFacts is the agent's answer.
 type lrFacts struct {
-	Checked    time.Time   `json:"checked"`
-	Computer   string      `json:"computer"`
-	DomainDC   bool        `json:"domainController,omitempty"`
-	Domain     string      `json:"domain,omitempty"`
-	GenID      bool        `json:"genId,omitempty"` // the hypervisor offers a VM-Generation ID
-	Services   []lrService `json:"services,omitempty"`
-	Shares     []lrShare   `json:"shares,omitempty"`
-	DFSRoots   []string    `json:"dfsRoots,omitempty"`
-	DFSRGroups []string    `json:"dfsrGroups,omitempty"`
-	Shadow     []string    `json:"shadowSchedules,omitempty"`
-	Printers   int         `json:"printers,omitempty"`
-	Drivers    []string    `json:"printerDrivers,omitempty"` // name (environment)
-	DHCPScopes int         `json:"dhcpScopes,omitempty"`
-	DHCPActive int         `json:"dhcpActive,omitempty"`
-	DNSZones   []string    `json:"dnsZones,omitempty"` // zones kept in files
-	CA         string      `json:"ca,omitempty"`
-	DC         *lrDC       `json:"dc,omitempty"`
-	SQL        []lrSQL     `json:"sql,omitempty"`
-	IIS        []lrBinding `json:"iis,omitempty"`
-	Errors     []string    `json:"errors,omitempty"`
+	Checked  time.Time `json:"checked"`
+	Computer string    `json:"computer"`
+	DomainDC bool      `json:"domainController,omitempty"`
+	Domain   string    `json:"domain,omitempty"`
+	GenID    bool      `json:"genId,omitempty"` // the hypervisor offers a VM-Generation ID
+	// GenIDRunning: the gencounter driver runs, so a DC's directory holds
+	// the VM-Generation ID (rule 313); GenIDRead says an agent that knows
+	// it read it (older agents leave both false).
+	GenIDRunning bool        `json:"genIdRunning,omitempty"`
+	GenIDRead    bool        `json:"genIdRead,omitempty"`
+	Services     []lrService `json:"services,omitempty"`
+	Shares       []lrShare   `json:"shares,omitempty"`
+	DFSRoots     []string    `json:"dfsRoots,omitempty"`
+	DFSRGroups   []string    `json:"dfsrGroups,omitempty"`
+	Shadow       []string    `json:"shadowSchedules,omitempty"`
+	Printers     int         `json:"printers,omitempty"`
+	Drivers      []string    `json:"printerDrivers,omitempty"` // name (environment)
+	DHCPScopes   int         `json:"dhcpScopes,omitempty"`
+	DHCPActive   int         `json:"dhcpActive,omitempty"`
+	DNSZones     []string    `json:"dnsZones,omitempty"` // zones kept in files
+	CA           string      `json:"ca,omitempty"`
+	DC           *lrDC       `json:"dc,omitempty"`
+	SQL          []lrSQL     `json:"sql,omitempty"`
+	IIS          []lrBinding `json:"iis,omitempty"`
+	Errors       []string    `json:"errors,omitempty"`
 	// Move is the moved server's own after-move checks (rule 309).
 	Move *mfHealth `json:"move,omitempty"`
 }
@@ -627,9 +632,13 @@ func lrDCChecks(in lrInput, f *lrFacts) []rdyCheck {
 	// USN rollback safety.
 	c = rdyCheck{ID: "role-dc-usn", Title: "Starts as the same domain controller", Required: true}
 	ntdsStops := lrContains(in.Spec.StopServices, "NTDS") || !lrContains(in.Added, "NTDS")
-	gen := " The target offers no VM-Generation ID, so nothing but the stopped directory and the old DC staying off protects the domain."
-	if f.GenID {
-		gen = " The hypervisor offers a VM-Generation ID: Windows notices the move and renews the DC's identity as a safeguard."
+	// Rule 313: Prepare uses the VM-Generation ID safeguard when both sides
+	// prove to offer one, otherwise the restored flag (one restart).
+	gen := " This DC runs without a VM-Generation ID, so Prepare sets \"" + dcRestoredValue + "\" in the copy: Windows restarts once by itself during the first start and then starts it as a restored DC (expected)."
+	if f.GenIDRunning {
+		gen = " This DC runs with a VM-Generation ID: when the target offers one too, Windows' own safeguard gives the moved DC a new invocation ID and the first start needs no restart; otherwise Prepare sets \"" + dcRestoredValue + "\" and Windows restarts once by itself during the first start (expected)."
+	} else if !f.GenIDRead {
+		gen = " Prepare sets \"" + dcRestoredValue + "\" in the copy unless this DC's and the target's VM-Generation ID prove Windows' own safeguard renews it; with the flag Windows restarts once by itself during the first start (expected)."
 	}
 	switch {
 	case !ntdsStops:
@@ -637,7 +646,7 @@ func lrDCChecks(in lrInput, f *lrFacts) []rdyCheck {
 	case !lrShutsDown(in):
 		c.Status, c.Detail, c.Fix = rdyFail, "The cutover does not shut the old domain controller down. If both run, the domain's directory is damaged (USN rollback).", "Turn on Shut the old server down in the cutover settings."
 	default:
-		c.Status, c.Detail = rdyPass, "The directory stops before the final copy and the old DC is shut down right after it, so the moved DC starts with the same database the old one last had, and Prepare sets \""+dcRestoredValue+"\" in the copy so it takes a new invocation ID and its partners send it anything it lacks (no USN rollback). Never start the old DC again: keep it off and disconnected, and if it is a VM rename it MIGRATED - DO NOT POWER ON on its host. If you roll back, start only the old one and never the moved one."+gen
+		c.Status, c.Detail = rdyPass, "The directory stops before the final copy and the old DC is shut down right after it, so the moved DC starts with the same database the old one last had, and Prepare makes it take a new invocation ID so its partners send it anything it lacks (no USN rollback). Never start the old DC again: keep it off and disconnected, and if it is a VM rename it MIGRATED - DO NOT POWER ON on its host. If you roll back, start only the old one and never the moved one."+gen
 	}
 	add(c)
 	return out

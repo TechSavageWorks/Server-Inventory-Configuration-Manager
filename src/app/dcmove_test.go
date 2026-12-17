@@ -47,6 +47,16 @@ func (h *dcFakeHive) SetDWORD(path, name string, v uint32) error {
 	return nil
 }
 
+func (h *dcFakeHive) DeleteValue(path, name string) error {
+	if h.failSet {
+		return errors.New("access denied")
+	}
+	if !h.dropSet {
+		delete(h.dwords, h.k(path, name))
+	}
+	return nil
+}
+
 func (h *dcFakeHive) asDC(cs string) *dcFakeHive {
 	h.keys[cs] = true
 	h.keys[cs+`\Services\NTDS\Parameters`] = true
@@ -479,6 +489,85 @@ func TestDCMoveScripts(t *testing.T) {
 	for _, never := range []string{"-EncodedCommand", "Invoke-Expression", "Bypass", "Install-", "vssadmin", "wmic"} {
 		if strings.Contains(c, never) {
 			t.Errorf("Complete-DcMove.ps1 uses %s", never)
+		}
+	}
+}
+
+// Rule 313: the restored flag makes Windows restart once at the moved DC's
+// first start (DC lab runs 1 and 2, with and without a VM-Generation ID),
+// so it stays off only where the VM-Generation ID safeguard is proven to
+// renew the DC's identity; every missing proof keeps the flag.
+func TestDCRestoreUsesGenIDSafeguardOnlyWhenProven(t *testing.T) {
+	proven := func() (*dcFakeHive, dcSafeguardInput) {
+		h := newDCFakeHive(1).asDC("ControlSet001")
+		h.keys[`ControlSet001\Services\gencounter`] = true
+		h.dwords[h.k(`ControlSet001\Services\gencounter`, "Start")] = 3
+		h.keys[`ControlSet001\Enum\ACPI\MSFT1002\0`] = true
+		h.strs[h.k(`ControlSet001\Enum\ACPI\MSFT1002\0`, "Service")] = "gencounter"
+		return h, dcSafeguardInput{Target: dcGenIDHere{Running: true, Devices: []string{`ACPI\MSFT1002\0`}}, SourceRunning: true, SourceKnown: true}
+	}
+	params := `ControlSet001\Services\NTDS\Parameters`
+	h, in := proven()
+	r, err := dcPrepareHiveFor(h, &in)
+	if err != nil || r.Method != "genid" || r.Set || !r.Verified || h.setCalls != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, ok := h.dwords[h.k(params, dcRestoredValue)]; ok {
+		t.Fatal("the flag was set although the safeguard is proven")
+	}
+	// A flag an earlier Prepare set is taken out.
+	h, in = proven()
+	h.dwords[h.k(params, dcRestoredValue)] = 1
+	if r, err = dcPrepareHiveFor(h, &in); err != nil || r.Method != "genid" || !r.Removed {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, ok := h.dwords[h.k(params, dcRestoredValue)]; ok {
+		t.Fatal("the earlier flag stayed")
+	}
+	// A removal that does not stick fails Prepare.
+	h, in = proven()
+	h.dwords[h.k(params, dcRestoredValue)] = 1
+	h.dropSet = true
+	if _, err = dcPrepareHiveFor(h, &in); err == nil {
+		t.Fatal("a flag that could not be taken out passed")
+	}
+	// Each missing proof keeps the flag.
+	for name, spoil := range map[string]func(h *dcFakeHive, in *dcSafeguardInput){
+		"source not read":       func(h *dcFakeHive, in *dcSafeguardInput) { in.SourceKnown = false },
+		"source without GenID":  func(h *dcFakeHive, in *dcSafeguardInput) { in.SourceRunning = false },
+		"target without GenID":  func(h *dcFakeHive, in *dcSafeguardInput) { in.Target.Running = false },
+		"target device unknown": func(h *dcFakeHive, in *dcSafeguardInput) { in.Target.Devices = nil },
+		"copy driver off": func(h *dcFakeHive, in *dcSafeguardInput) {
+			h.dwords[h.k(`ControlSet001\Services\gencounter`, "Start")] = 4
+		},
+		"copy driver missing": func(h *dcFakeHive, in *dcSafeguardInput) {
+			delete(h.dwords, h.k(`ControlSet001\Services\gencounter`, "Start"))
+		},
+		"copy never saw device": func(h *dcFakeHive, in *dcSafeguardInput) { in.Target.Devices = []string{`ACPI\VMW0003\4&1`} },
+		"device of other driver": func(h *dcFakeHive, in *dcSafeguardInput) {
+			h.strs[h.k(`ControlSet001\Enum\ACPI\MSFT1002\0`, "Service")] = "other"
+		},
+	} {
+		h, in := proven()
+		spoil(h, &in)
+		r, err := dcPrepareHiveFor(h, &in)
+		if err != nil || r.Method != "flag" || !r.Set || r.Why == "" || h.dwords[h.k(params, dcRestoredValue)] != 1 || !strings.Contains(r.Note, "restarts once") {
+			t.Errorf("%s: %+v %v", name, r, err)
+		}
+	}
+	// No proof given at all (VHDX and other callers): the flag, as before.
+	h, _ = proven()
+	if r, err = dcPrepareHive(h); err != nil || r.Method != "flag" || !r.Set {
+		t.Fatalf("%+v %v", r, err)
+	}
+	// Prepare's script takes the console's choice and records it.
+	sw, err := os.ReadFile("Switch-ToCopy.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"$script:DcRestore = 'flag'", "if ([string]$in.dcRestore -eq 'genid') { $script:DcRestore = 'genid' }", "if ($script:DcRestore -eq 'genid') {", "$o['restoreMethod']", "$o['logMarks'] = Get-CopyLogMarks $Root", "$out['logMarks'] = Get-CopyLogMarks $Root"} {
+		if !strings.Contains(string(sw), want) {
+			t.Errorf("Switch-ToCopy.ps1 lacks %s", want)
 		}
 	}
 }

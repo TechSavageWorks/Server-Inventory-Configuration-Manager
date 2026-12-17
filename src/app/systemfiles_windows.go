@@ -278,7 +278,11 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 	// Rule 302: a copy of a domain controller starts as a restored DC. The
 	// staged SYSTEM hive is offline here, so it is set (and read back)
 	// before anything else of the swap is prepared; a failure stops Prepare.
-	dc, dcErr := dcPrepareOfflineSystem(stage)
+	// Rule 313: the VM-Generation ID safeguard instead of the flag where it
+	// is proven to fire (no restart at the first start); the flag otherwise.
+	srcRunning, srcKnown := a.dcSourceGenID(job)
+	sg := dcSafeguardInput{Target: dcGenIDHereNow(), SourceRunning: srcRunning, SourceKnown: srcKnown}
+	dc, dcErr := dcPrepareOfflineSystemFor(stage, &sg)
 	switch {
 	case dcErr != nil && dc.IsDC:
 		a.bhLine("The moved server's directory could not be prepared: " + dcErr.Error())
@@ -291,6 +295,9 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 		a.bhLine(dc.Note)
 	}
 	input["dcMove"] = dcMoveFiles(job, a.dcAuthoritativeFor(job))
+	if dcErr == nil && dc.IsDC && dc.Method == "genid" {
+		input["dcRestore"] = "genid" // Switch-ToCopy.ps1 leaves the flag off
+	}
 	input["moveFirst"] = a.mfFilesFor(job) // rule 308
 	result, err := a.bhScript("PrepareFiles", stage, "", "", input)
 	if err != nil {

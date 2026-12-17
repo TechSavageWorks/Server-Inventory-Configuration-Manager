@@ -509,8 +509,14 @@ function Add-StartupScript([string]$Root, [hashtable]$Files, [hashtable]$Attach,
 # Running it again changes nothing.
 $script:DcRestoredValue = 'Database restored from backup'
 $script:DcResult = $null
+# Rule 313: $script:DcRestore is 'genid' only when the console proved the
+# VM-Generation ID safeguard renews the moved DC's identity at its first
+# start (dcGenIDSafeguard); then the flag stays off (and is taken out when
+# an earlier Prepare set it), so the first start needs no restart.
+# Anything else sets the flag, which is safe on every platform.
+$script:DcRestore = 'flag'
 function Set-RestoredDirectory([string]$Hive, [int]$Select) {
-    $r = [ordered]@{ isDC = $false; controlSet = ('ControlSet' + $Select.ToString('000')); alreadySet = $false; set = $false; verified = $false; before = $null; note = '' }
+    $r = [ordered]@{ isDC = $false; controlSet = ('ControlSet' + $Select.ToString('000')); alreadySet = $false; set = $false; verified = $false; before = $null; note = ''; method = 'flag' }
     $params = $Hive + '\' + $r.controlSet + '\Services\NTDS\Parameters'
     if (-not (Test-Path -LiteralPath $params)) { $r.note = 'Not a domain controller.'; return [pscustomobject]$r }
     $p = Get-ItemProperty -LiteralPath $params
@@ -520,6 +526,17 @@ function Set-RestoredDirectory([string]$Hive, [int]$Select) {
     $r.isDC = $true
     $was = $p.$script:DcRestoredValue
     $r.before = $was
+    if ($script:DcRestore -eq 'genid') {
+        $r.method = 'genid'
+        if ($null -ne $was) {
+            Remove-ItemProperty -LiteralPath $params -Name $script:DcRestoredValue -Force
+            if ($null -ne (Get-ItemProperty -LiteralPath $params -Name $script:DcRestoredValue -ErrorAction SilentlyContinue)) { throw ('"' + $script:DcRestoredValue + '" could not be taken out of the copy (' + $r.controlSet + ').') }
+        }
+        $r.verified = $true
+        $r.note = 'Domain controller: the VM-Generation ID safeguard gives the moved DC a new invocation ID at its first start, so "' + $script:DcRestoredValue + '" stays off (' + $r.controlSet + ') and the first start needs no restart.'
+        Write-Log $r.note
+        return [pscustomobject]$r
+    }
     if ($null -ne $was -and [int]$was -eq 1) {
         $r.alreadySet = $true; $r.verified = $true
         $r.note = 'Domain controller: "' + $script:DcRestoredValue + '" was already 1 in the copy (' + $r.controlSet + ').'
@@ -556,6 +573,7 @@ function Add-DcMoveFiles([string]$Root, [object]$DcFiles, [string]$Ini, [string]
             $o = [ordered]@{}
             foreach ($p in ([IO.File]::ReadAllText($optsPath) | ConvertFrom-Json).PSObject.Properties) { $o[$p.Name] = $p.Value }
             $o['logMarks'] = Get-CopyLogMarks $Root
+            $o['restoreMethod'] = [string]$script:DcResult.method
             [IO.File]::WriteAllText($optsPath, (ConvertTo-Json -InputObject $o -Depth 4), (New-Object Text.UTF8Encoding($false)))
         } catch { Write-Log ('The copy''s log positions could not be added to dc-move.json: ' + $_.Exception.Message) }
     }
@@ -1548,6 +1566,7 @@ function Invoke-PrepareFiles {
     if (-not $exe -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'This application''s program file was not found.' }
     $marker = [string]$in.marker
     if ($marker -notmatch '^[0-9a-f]{32}$') { throw 'The swap was not named.' }
+    if ([string]$in.dcRestore -eq 'genid') { $script:DcRestore = 'genid' }
     $files = @{}
     foreach ($p in $in.files.PSObject.Properties) { $files[$p.Name] = [string]$p.Value }
     New-Item -ItemType Directory -Path $WorkPath -Force | Out-Null

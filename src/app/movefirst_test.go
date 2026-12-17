@@ -108,7 +108,7 @@ func TestMoveChecksRowsAndInstall(t *testing.T) {
 	}
 	cm, _ := os.ReadFile("Complete-Move.ps1")
 	c := string(cm)
-	for _, want := range []string{"function Test-Identity", "Restart-Service -Name NlaSvc", "DomainAuthenticated", "Remove-DnsServerResourceRecord", "169.254", "Win32_Share", "TriggerInfo", "Start-Sleep -Seconds 60", "._msdcs.", "'/showrepl', '*', '/csv'", "4604", "2095", "1113", "/skip:NCSecDesc", "10016", "RidManager", "AddHours(2)", "MethodName Activate", "{ Test-Activation }"} {
+	for _, want := range []string{"function Test-Identity", "Restart-Service -Name NlaSvc", "DomainAuthenticated", "Remove-DnsServerResourceRecord", "169.254", "Win32_Share", "TriggerInfo", "Start-Sleep -Seconds 60", "._msdcs.", "'/showrepl', '*', '/csv'", "4604", "2095", "1113", "/skip:NCSecDesc", "10016", "RidManager", "$loop.Elapsed.TotalHours -lt 2", "Get-ExpectedFirstStartEvents $errs $ds", "Test-HasGateway", "Wait-Address 300", "Repair-Clock $plan 1", "gc._msdcs.", "MethodName Activate", "{ Test-Activation }"} {
 		if !strings.Contains(c, want) {
 			t.Errorf("Complete-Move.ps1 lacks %s", want)
 		}
