@@ -1156,7 +1156,7 @@ async function goTool(f,id){
  await f.page.keyboard.press(discoveryTools.includes(id)?'Alt+1':'Alt+2');
  if(id==='server'||id==='others'||id==='collection'){await f.page.locator('#discoveryNav [data-tool="server"]').click();await f.page.locator('.tool-pane.active [data-srv-mode="'+id+'"]').click();return;}
  if(id==='servers'){await f.page.locator('#migrationNav [data-tool="servers"]').click();return;}
- if(id==='plans'||id==='history'){await f.page.locator('#migrationNav [data-sd-view="'+id+'"]').click();return;}
+ if(id==='plans'||id==='history'){await f.page.locator('#migrationNav [data-tool="servers"]').click();await f.page.locator('#sdViewSwitch [data-sd-goto="'+id+'"]').click();return;}
  if(id==='shares'||id==='files'){await f.page.evaluate(()=>{const d=document.getElementById('migMoreTools');if(d&&!d.open){d.open=true;}});await f.page.locator('#migrationNav [data-tool="shares"]').click();await f.page.locator('.tool-pane.active [data-fs-mode="'+id+'"]').click();return;}
  if(!discoveryTools.includes(id)){await f.page.evaluate(t=>{const d=document.getElementById('migMoreTools');if(d&&!d.open&&d.querySelector('[data-tool="'+t+'"]')){d.open=true;}},id);}
  await f.page.locator((discoveryTools.includes(id)?'#discoveryNav':'#migrationNav')+' [data-tool="'+id+'"]').click();
@@ -1272,7 +1272,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
    await f.page.locator('#presetCore').click();f.logs.push('[INFO] Existing diagnostic detail');await f.page.waitForTimeout(1100);f.reject();await f.page.locator('#startButton').click();await f.page.waitForFunction(()=>document.querySelector('#appNotice').textContent.includes('not writable'));assert((await f.page.locator('#logView').textContent()).includes('Existing diagnostic'));assert.equal(await f.page.locator('#profileName').textContent(),'Core server');assert.deepEqual(f.dialogs,[]);
   });
   await check('Application tabs support arrow keys, Home and End with correct selection semantics',async()=>{
-   await f.page.locator('#tabButtonMigration').focus();await f.page.keyboard.press('ArrowRight');assert.equal(await f.page.locator('#tabButtonDiscovery').getAttribute('aria-selected'),'true');await f.page.keyboard.press('End');assert.equal(await f.page.locator('#tabButtonReport').getAttribute('aria-selected'),'true');await f.page.keyboard.press('ArrowLeft');assert.equal(await f.page.locator('#tabButtonDiscovery').getAttribute('aria-selected'),'true');await f.page.keyboard.press('Home');assert.equal(await f.page.locator('#tabButtonMigration').getAttribute('aria-selected'),'true');assert.equal(await f.page.locator('.tab-button').count(),3,'three top pillar tabs');
+   // Top bar order (James 2026-12-17): Discovery, Migrations, Reports; hosts live in Discovery.
+   await f.page.locator('#tabButtonDiscovery').focus();await f.page.keyboard.press('ArrowRight');assert.equal(await f.page.locator('#tabButtonMigration').getAttribute('aria-selected'),'true');await f.page.keyboard.press('End');assert.equal(await f.page.locator('#tabButtonReport').getAttribute('aria-selected'),'true');await f.page.keyboard.press('ArrowLeft');assert.equal(await f.page.locator('#tabButtonMigration').getAttribute('aria-selected'),'true');await f.page.keyboard.press('Home');assert.equal(await f.page.locator('#tabButtonDiscovery').getAttribute('aria-selected'),'true');assert.equal(await f.page.locator('.tab-button').count(),3,'three top pillar tabs');
   });
   await check('Log search and severity filters retain all received text and safely render markup',async()=>{
    await openCollection(f);f.logs.push('[WARN] DNS slow','[ERROR] Access denied','[INFO] <img src=x onerror=alert(1)>');for(let i=0;i<100;i++)f.logs.push('[INFO] Row '+i);await f.page.waitForTimeout(1100);
@@ -2362,8 +2363,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(r=>document.querySelectorAll(r+' [data-conn-server]').length===4,row);
   assert.deepEqual(await order(),['esx02.example.com','esx03.example.com','vc01.example.com','esx04.example.com','add']);
   // Top pillar tabs move too; Alt+1 to 3 keep naming the same sections.
-  await dragTo(f,'#tabButtonDiscovery','#tabButtonMigration');
-  await f.page.waitForFunction(()=>document.querySelector('.app-tabs').firstElementChild.id==='tabButtonDiscovery');
+  await dragTo(f,'#tabButtonMigration','#tabButtonDiscovery');
+  await f.page.waitForFunction(()=>document.querySelector('.app-tabs').firstElementChild.id==='tabButtonMigration');
   await f.page.keyboard.press('Alt+2');await f.page.waitForFunction(()=>document.querySelector('#tabButtonMigration').getAttribute('aria-selected')==='true');
   await f.page.keyboard.press('Alt+1');await f.page.waitForFunction(()=>document.querySelector('#tabButtonDiscovery').getAttribute('aria-selected')==='true');
   // Plans move the same way; New plan sits outside the strip.
@@ -2374,10 +2375,10 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForTimeout(1600);
   const saved=f.uiPlace.saved.order;
   assert.deepEqual(saved['conn:vsphere'],['esx02.example.com','esx03.example.com','vc01.example.com'],'the order saved is the last one moved; a tab opened later goes last');
-  assert.deepEqual(saved.top.slice(0,2),['discovery','migration']);assert.deepEqual(saved.plans,['p2','p1']);
+  assert.deepEqual(saved.top.slice(0,2),['migration','discovery']);assert.deepEqual(saved.plans,['p2','p1']);
   // After a restart every strip comes back in the saved order.
   await f.page.reload();
-  await f.page.waitForFunction(()=>document.querySelector('.app-tabs').firstElementChild.id==='tabButtonDiscovery');
+  await f.page.waitForFunction(()=>document.querySelector('.app-tabs').firstElementChild.id==='tabButtonMigration');
   await f.page.waitForFunction(()=>{const l=[...document.querySelectorAll('#mpPlanList [data-mp-plan]')].map(b=>b.getAttribute('data-mp-plan'));return l.join()==='p2,p1';});
   await goTool(f,'environment');
   await f.page.waitForFunction(r=>[...document.querySelectorAll(r+' [data-conn-server]')].map(b=>b.getAttribute('data-conn-server')).join()==='esx02.example.com,esx03.example.com,vc01.example.com,esx04.example.com',row);
@@ -2386,7 +2387,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await menu.locator('[data-tm-action="Put back the original order"]').click();
   assert.deepEqual(await order(),['vc01.example.com','esx02.example.com','esx03.example.com','esx04.example.com','add']);
   await f.page.locator('#tabButtonMigration').click({button:'right'});await menu.waitFor();await menu.locator('[data-tm-action="Put back the original order"]').click();
-  assert.deepEqual(await f.page.locator('.app-tabs .tab-button').evaluateAll(l=>l.map(b=>b.getAttribute('data-tab'))),['migration','discovery','report']);
+  assert.deepEqual(await f.page.locator('.app-tabs .tab-button').evaluateAll(l=>l.map(b=>b.getAttribute('data-tab'))),['discovery','migration','report']);
  }finally{await f.close();}});
  await check('Light and dark mode: Help > Settings chooses Light, Dark or Follow Windows, and every tool stays legible in dark mode',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await f.page.setViewportSize({width:1350,height:760});
@@ -13467,7 +13468,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.repl,{serial:1,agents:[{id:'ag1',address:'app01.example.com',name:'APP01',os:'windows',live:{reachable:true,computer:'APP01',platform:'Windows Server 2019',version:'3.5.67',jobs:[{spec:{id:'j1',name:'APP01',disks:[],receiver:{address:'HV01:44380'},shutdownAfterCutover:true,filesOnly:true},status:{state:'idle',message:'Up to date',rounds:6,lastDurationSeconds:180,lastEnd:'2026-12-11T15:30:00Z',recoveryPoint:'2026-12-11T15:30:00Z',disks:[]},rpoSeconds:600}]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
   Object.assign(f.volsync,{running:false,dests:[],plan:{source:'APP01',agent:'ag1',job:'j1',every:15,pairs:[{letter:'C',label:'System',system:true,dest:'C:\\Moved\\C\\',usedBytes:100*GiB,totalBytes:200*GiB,sourceBytes:90*GiB,destUsed:90*GiB,files:1000,syncedFiles:1000,syncedBytes:90*GiB,state:'done',lastPass:'2026-12-11T15:30:00Z',lastOk:'2026-12-11T15:30:00Z'}]}});
   await goTool(f,'servers');
-  await f.page.locator('#migrationNav [data-sd-view="history"]').click();
+  await f.page.locator('#sdViewSwitch [data-sd-goto="history"]').click();
   await f.page.waitForSelector('#tabHistory.active',{timeout:8000});
   await f.page.waitForSelector('#tabHistory [data-mh-row]',{timeout:8000});
   await f.page.locator('#tabHistory [data-mh-row]').first().click();
@@ -13520,7 +13521,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.repl,{serial:1,agents:[]});
   Object.assign(f.volsync,{running:false,dests:[],plan:{source:'APP01',agent:'ag1',job:'j1',every:15,pairs:[{letter:'D',label:'Data',dest:'D:\\Moved\\D\\',usedBytes:100*GiB,totalBytes:200*GiB,sourceBytes:90*GiB,destUsed:90*GiB,files:1000,syncedFiles:1000,syncedBytes:90*GiB,state:'done',lastPass:'2026-12-11T15:30:00Z',lastOk:'2026-12-11T15:30:00Z'}]}});
   await goTool(f,'servers');
-  await f.page.locator('#migrationNav [data-sd-view="history"]').click();
+  await f.page.locator('#sdViewSwitch [data-sd-goto="history"]').click();
   await f.page.waitForSelector('#tabHistory.active',{timeout:8000});
   assert.equal((await f.page.locator('#mhExport').textContent()).trim(),'Export report…');
   await f.page.locator('#mhExport').click();

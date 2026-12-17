@@ -7799,6 +7799,19 @@ html body .rp-jobs tbody td:nth-child(3) > .dp-cell { max-width: 180px; overflow
 /* Streamlined (2026-12-17, James: streamlined, guided, no duplicate controls).
    The Reports library has one show/hide toggle and one "Open a saved report" button. */
 html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton { display: none !important; }
+
+/* One "Needs you" drawer (2026-12-17): fixes first, then alerts. */
+html body #alertsDrawer .sd-fix-section { padding: 10px 14px 4px; border-bottom: 1px solid var(--line); }
+html body #alertsDrawer .sd-fix-section .sd-fix-title { font: 600 13px/1.3 var(--sd-ui, inherit); margin-bottom: 6px; }
+html body #alertsDrawer .sd-fix-section .sd-fix-list:empty { display: none; }
+
+/* Plan settings and History are tabs inside Plans, not left-bar items (James 2026-12-17). */
+html body #migrationNav .sd-sub-tool { display: none !important; }
+
+/* Discovery holds both servers and hosts; no separate Hosts button in the top bar (James 2026-12-17). */
+html body #globalTabs #tabButtonHosts { display: none !important; }
+
+@media (max-width: 1100px) { html body #tabServers .sd-view-switch button { padding: 0 5px; font-size: 11.5px; } }
 </style>
 </head>
 <body>
@@ -7828,8 +7841,8 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
         </span>
         <span class="gh-brand">Server Inventory and Migration Manager</span>
         <nav class="tab-row pillar-tabs app-tabs" id="globalTabs" role="tablist" aria-label="Application sections">
-          <button class="pillar-tab tab-button" id="tabButtonMigration" role="tab" aria-controls="tabMigration" aria-selected="false" tabindex="-1" type="button" data-tab="migration" title="Migration and replication">Migrations <span class="pillar-badge tab-badge" id="migrationTabBadge">Ready</span></button>
           <button class="pillar-tab tab-button active" id="tabButtonDiscovery" role="tab" aria-controls="tabDiscovery" aria-selected="true" tabindex="0" type="button" data-tab="discovery">Discovery <span class="pillar-badge tab-badge hidden" id="discoveryTabBadge"></span></button>
+          <button class="pillar-tab tab-button" id="tabButtonMigration" role="tab" aria-controls="tabMigration" aria-selected="false" tabindex="-1" type="button" data-tab="migration" title="Migration and replication">Migrations <span class="pillar-badge tab-badge" id="migrationTabBadge">Ready</span></button>
           <button class="pillar-tab tab-button" id="tabButtonReport" role="tab" aria-controls="tabReport" aria-selected="false" tabindex="-1" type="button" data-tab="report">Reports <span class="pillar-badge tab-badge" id="reportTabBadge">None</span></button>
           <button class="pillar-tab sd-nav-hosts" id="tabButtonHosts" type="button" title="Every host, cluster, server and domain server found so far">Hosts</button>
         </nav>
@@ -7846,7 +7859,7 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
       </div>
 
       <div class="gh-right">
-        <button class="sd-fixes hidden" id="sdFixes" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sdFixDrawer" title="Servers that need you, with the fix for each"><span class="sd-fixes-dot" aria-hidden="true"></span><span id="sdFixesText">0 fixes</span></button>
+        <button class="sd-fixes hidden" id="sdFixes" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="alertsDrawer" title="Servers that need you, with the fix for each"><span class="sd-fixes-dot" aria-hidden="true"></span><span id="sdFixesText">0 fixes</span></button>
         <!-- Live Activity Pill + Popover (replaces permanent #activityStrip banner) -->
         <div class="gh-anchor" id="activityAnchor">
           <button class="act-pill is-idle" id="activityPill" type="button" hidden aria-haspopup="true" aria-expanded="false" aria-controls="activityPopover" title="Active collections, copies, syncs, restores, and cutovers">
@@ -7900,7 +7913,7 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
     <div class="app-notice hidden" id="appNotice" role="status"><span id="appNoticeText"></span><button type="button" id="dismissNotice" aria-label="Dismiss message">Dismiss</button></div>
 
     <section class="tab-panel active" id="tabDiscovery" role="tabpanel" aria-labelledby="tabButtonDiscovery">
-      <div class="tool-layout"><nav class="tool-nav" id="discoveryNav" aria-label="Discovery tools"><div class="tool-group"><div class="tool-group-title">Servers</div><button class="tool-item" type="button" data-tool="server" aria-pressed="false"><span class="tool-name">Servers</span><span class="tool-desc">Inventory and configuration of this server or other Windows servers, one, several or all at once: HTML, Word and a restore package.</span><span class="tool-runs"><b>Runs on</b> this server, or your admin computer for other servers</span></button><button class="tool-item" type="button" data-tool="directory" aria-pressed="false"><span class="tool-name">Directory and Exchange</span><span class="tool-desc">Read Active Directory, Exchange Server and Exchange Online: domain controllers, replication, policies, mailboxes and licenses.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button></div><div class="tool-group"><div class="tool-group-title">Hosts</div><button class="tool-item" type="button" data-tool="environment" aria-pressed="false"><span class="tool-name">Virtualization Platforms<span class="tab-badge tool-badge" id="vmwareTabBadge">Ready</span></span><span class="tool-desc">Read VMware, Hyper-V, Scale HyperCore, Proxmox VE, KVM and Nutanix inventories.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button><button class="tool-item" type="button" data-tool="hosts" aria-pressed="false"><span class="tool-name">Discovered systems</span><span class="tool-desc">Every host, cluster, server and domain server found so far, kept after it is removed.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button></div></nav>
+      <div class="tool-layout"><nav class="tool-nav" id="discoveryNav" aria-label="Discovery tools"><div class="tool-group sd-dg-servers"><div class="tool-group-title">Servers</div><button class="tool-item" type="button" data-tool="server" aria-pressed="false"><span class="tool-name">Servers</span><span class="tool-desc">Inventory and configuration of this server or other Windows servers, one, several or all at once: HTML, Word and a restore package.</span><span class="tool-runs"><b>Runs on</b> this server, or your admin computer for other servers</span></button><button class="tool-item" type="button" data-tool="directory" aria-pressed="false"><span class="tool-name">Directory and Exchange</span><span class="tool-desc">Read Active Directory, Exchange Server and Exchange Online: domain controllers, replication, policies, mailboxes and licenses.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button></div><div class="tool-group sd-dg-hosts"><div class="tool-group-title">Hosts</div><button class="tool-item" type="button" data-tool="environment" aria-pressed="false"><span class="tool-name">Virtualization Platforms<span class="tab-badge tool-badge" id="vmwareTabBadge">Ready</span></span><span class="tool-desc">Read VMware, Hyper-V, Scale HyperCore, Proxmox VE, KVM and Nutanix inventories.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button><button class="tool-item" type="button" data-tool="hosts" aria-pressed="false"><span class="tool-name">Discovered systems</span><span class="tool-desc">Every host, cluster, server and domain server found so far, kept after it is removed.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button></div></nav>
       <div class="tool-host" id="discoveryHost"><div class="tool-current" id="discoveryCurrent"></div>
     <section class="tool-pane" id="tabSetup" aria-label="Servers: what to collect">
       <div class="srv-switch vm-views" role="group" aria-label="Servers">
@@ -9084,7 +9097,7 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
       </div></div>
     </section>
     <section class="tool-pane" id="tabPlans" aria-label="Migration plans">
-      <div class="srv-switch vm-views" role="group" aria-label="Plans"><button type="button" class="vm-view" data-plans-mode="servers" aria-pressed="false">All jobs</button><button type="button" class="vm-view" data-plans-mode="plans" aria-pressed="true">Migration plan settings</button><button type="button" class="vm-view" data-plans-mode="history" aria-pressed="false">Migration history</button></div>
+      <div class="srv-switch vm-views" role="group" aria-label="Plans"><button type="button" class="vm-view" data-plans-mode="servers" aria-pressed="false">Jobs</button><button type="button" class="vm-view" data-plans-mode="plans" aria-pressed="true">Plan settings</button><button type="button" class="vm-view" data-plans-mode="history" aria-pressed="false">History</button></div>
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Migration plans</div><div class="card-subtitle">Move a group of VMware or Hyper-V VMs to this Hyper-V host together. A plan copies every VM while it runs, keeps the copies in sync on a schedule, lets you test any VM on an isolated copy, and cuts VMs over now or at a time you choose. Nothing is installed in the VMs.</div></div></div>
         <div class="card-body mp-body">
@@ -9479,7 +9492,7 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
       </div></div>
     </section>
     <section class="tool-pane" id="tabServers" aria-label="Plans">
-      <div class="srv-switch vm-views" role="group" aria-label="Plans"><button type="button" class="vm-view" data-plans-mode="servers" aria-pressed="true">All jobs</button><button type="button" class="vm-view" data-plans-mode="plans" aria-pressed="false">Migration plan settings</button><button type="button" class="vm-view" data-plans-mode="history" aria-pressed="false">Migration history</button></div>
+      <div class="srv-switch vm-views" role="group" aria-label="Plans"><button type="button" class="vm-view" data-plans-mode="servers" aria-pressed="true">Jobs</button><button type="button" class="vm-view" data-plans-mode="plans" aria-pressed="false">Plan settings</button><button type="button" class="vm-view" data-plans-mode="history" aria-pressed="false">History</button></div>
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Plans</div><div class="card-subtitle">Every job, grouped by plan: migration plans first, then replication plans, then what no plan holds yet. Put replication jobs, agents, moves and tasks in a plan with Add to plan… to group, track and manage them together. Everything this console moves, replicates, converts or restores, in one list: agent replication jobs, Migration plans, Move VMs copies, disk conversions, restores, file share, SQL and DC moves, servers with the agent but no job, and the VMs of the inventory read in Discovery that nothing moves yet. Tick as many as you like and act on them together; Open takes you to the tool with that job's own settings.</div></div></div>
         <div class="card-body as-body dock-list">
@@ -9491,7 +9504,7 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
             <div class="as-summary kpi-strip" id="asSummary" aria-label="Server summary"></div>
             <div class="as-customers hidden" id="asCustomers" aria-label="Customers and sites"></div>
             <div class="as-toolbar" id="asToolbar">
-              <div class="sd-view-switch" id="sdViewSwitch" role="tablist" aria-label="Show jobs or servers"><button type="button" role="tab" data-sd-mode="jobs" aria-selected="true" title="Every configured migration and replication job">Jobs</button><button type="button" role="tab" data-sd-mode="servers" aria-selected="false" title="Every server any job uses, or that has an agent or was read in, with its connection">Servers</button></div>
+              <div class="sd-view-switch" id="sdViewSwitch" role="tablist" aria-label="Show jobs or servers"><button type="button" role="tab" data-sd-mode="jobs" aria-selected="true" title="Every configured migration and replication job">Jobs</button><button type="button" role="tab" data-sd-mode="servers" aria-selected="false" title="Every server any job uses, or that has an agent or was read in, with its connection">Servers</button><button type="button" role="tab" data-sd-goto="plans" aria-selected="false" title="Waves, cutover actions, boot order and replica checks of each migration plan">Plan settings</button><button type="button" role="tab" data-sd-goto="history" aria-selected="false" title="Every migration that ran, with its steps, times and report">History</button></div>
               <button class="primary-button" id="asNewMigration" type="button" aria-label="New migration"><span class="sd-btn-t">+ New migration</span><span class="sd-btn-s">+ New</span></button>
               <input id="asSearch" type="search" placeholder="Filter servers" title="Filter by name, address or state" aria-label="Filter servers" spellcheck="false" autocomplete="off">
               <label class="as-inline"><span class="as-inline-t">State</span><select id="asStateFilter" aria-label="Filter by state">
@@ -9631,7 +9644,7 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
       </div></div>
     </section>
     <section class="tool-pane" id="tabHistory" aria-label="Migration history">
-      <div class="srv-switch vm-views" role="group" aria-label="Plans"><button type="button" class="vm-view" data-plans-mode="servers" aria-pressed="false">All jobs</button><button type="button" class="vm-view" data-plans-mode="plans" aria-pressed="false">Migration plan settings</button><button type="button" class="vm-view" data-plans-mode="history" aria-pressed="true">Migration history</button></div>
+      <div class="srv-switch vm-views" role="group" aria-label="Plans"><button type="button" class="vm-view" data-plans-mode="servers" aria-pressed="false">Jobs</button><button type="button" class="vm-view" data-plans-mode="plans" aria-pressed="false">Plan settings</button><button type="button" class="vm-view" data-plans-mode="history" aria-pressed="true">History</button></div>
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Migration history</div><div class="card-subtitle">Total migration time, per-drive sync durations, exact run dates and times, recorded errors, and 4-phase cutover time estimates across every job and plan.</div></div></div>
         <div class="card-body as-body dock-list">
@@ -10322,7 +10335,7 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
       </div></div>
     </section>
 
-    <aside class="sd-fix-drawer" id="sdFixDrawer" hidden aria-labelledby="sdFixTitle"><div class="sd-fix-head"><div><div class="sd-fix-title" id="sdFixTitle">Nothing needs you</div><div class="sd-fix-sub">Blocked items across all migration stages</div></div><button class="sd-fix-close" id="sdFixClose" type="button">Close</button></div><div class="sd-fix-list" id="sdFixList"></div></aside>
+
     <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="/app-icon.svg?v=327" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v__APP_VERSION__</strong> · Collector <strong>v__COLLECTOR_VERSION__</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
@@ -10820,11 +10833,12 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
 <dialog class="shortcuts-dialog act-dialog drawer-dialog drawer-wide alerts-drawer hidden" id="alertsDrawer" aria-labelledby="alertsDrawerTitle">
   <div class="shortcuts-head drawer-head">
     <div class="drawer-head-text">
-      <h2 class="drawer-title" id="alertsDrawerTitle">Alerts</h2>
-      <div class="drawer-sub" id="alertsDrawerSub">Notifications, delivery channels, routing rules, and recent history</div>
+      <h2 class="drawer-title" id="alertsDrawerTitle">Needs you</h2>
+      <div class="drawer-sub" id="alertsDrawerSub">Fixes waiting on you, then alerts and where they are sent</div>
     </div>
     <button class="secondary-button" id="alertsDrawerClose" type="button">Close</button>
   </div>
+  <section class="sd-fix-section" id="sdFixDrawer" aria-labelledby="sdFixTitle"><div class="sd-fix-title" id="sdFixTitle">Nothing needs you</div><div class="sd-fix-list" id="sdFixList"></div></section>
   <div class="drawer-body alerts-drawer-body" id="alertsDrawerBody"></div>
   <div class="drawer-foot">
     <span class="migrate-inline-status drawer-foot-status" id="alertsDrawerFootNote" aria-live="polite">Alerts are sent while this application is open on this computer.</span>
@@ -12025,7 +12039,8 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
   // The top bar's nav row (rule 314): Hosts lights up for Discovered systems,
   // and the Migrations rail is a slim icon column unless widened.
   function sdNavSync(){Array.prototype.forEach.call(document.querySelectorAll('.sd-sub-tool[data-sd-view]'),function(b){var on=activeTop==='migration'&&activeTool.migration===b.getAttribute('data-sd-view');b.classList.toggle('active',on);b.setAttribute('aria-pressed',on?'true':'false');});var h=byId('tabButtonHosts'),d=byId('tabButtonDiscovery');if(!h){return;}
-    var on=activeTop==='discovery'&&activeTool.discovery==='hosts';h.classList.toggle('active',on);if(on){h.setAttribute('aria-current','page');}else{h.removeAttribute('aria-current');}if(d){d.classList.toggle('sd-yield',on);}}
+    var on=activeTop==='discovery'&&(activeTool.discovery==='hosts'||activeTool.discovery==='environment');h.classList.toggle('active',on);if(on){h.setAttribute('aria-current','page');}else{h.removeAttribute('aria-current');}if(d){d.classList.toggle('sd-yield',on);}}
+  (function(){var o=showToolPane;showToolPane=function(id){o.apply(this,arguments);sdNavSync();};})();
   // The rail drawer's width (James 2026-12-17: "a collapsible and adjustable drawer"), remembered like its open state.
   function sdRailWidth(w){w=Math.max(160,Math.min(360,Math.round(w)));document.body.style.setProperty('--sd-rail-w',w+'px');try{localStorage.setItem('simm.railW',String(w));}catch(e){}Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-grip'),function(g){g.setAttribute('aria-valuenow',String(w));});return w;}
   function sdRailGrip(nav){
@@ -12103,7 +12118,7 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
       if(list.some(function(r){return r.key===asPaneKey;})){tr.classList.add('dp-selected');}
       body.appendChild(tr);});
   }
-  (function(){var sw=byId('sdViewSwitch');if(sw){sw.addEventListener('click',function(e){var b=e.target.closest('[data-sd-mode]');if(b){sdModeSet(b.getAttribute('data-sd-mode'));}});}sdModeSet(sdMode);})();
+  (function(){var sw=byId('sdViewSwitch');if(sw){sw.addEventListener('click',function(e){var g=e.target.closest('[data-sd-goto]');if(g){showTool(g.getAttribute('data-sd-goto'));return;}var b=e.target.closest('[data-sd-mode]');if(b){sdModeSet(b.getAttribute('data-sd-mode'));}});}sdModeSet(sdMode);})();
   function sdFixesRender(rows){
     var need=(rows||[]).filter(function(r){return asNeedsYou(r);}),pill=byId('sdFixes'),txt=byId('sdFixesText');if(!pill){return;}
     pill.classList.toggle('hidden',!need.length);txt.textContent=need.length+(need.length===1?' fix':' fixes');
@@ -12123,10 +12138,10 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
     });
   }
   (function(){var b=byId('mbAboutScreen');if(b){b.addEventListener('click',function(){var pane=document.querySelector('.tab-panel.active .tool-pane.active')||document.querySelector('.tool-pane.active');var t=pane&&pane.querySelector('.info-toggle');if(t){t.click();var h=t.closest('.card-header');if(h&&h.scrollIntoView){h.scrollIntoView({block:'nearest'});}}});}})();
-  function sdFixShow(open){sdFixOpen=!!open;var d=byId('sdFixDrawer'),p=byId('sdFixes');if(!d){return;}if(open){d.removeAttribute('hidden');}else{d.setAttribute('hidden','');}if(p){p.setAttribute('aria-expanded',open?'true':'false');}if(open){var c=byId('sdFixClose');if(c){c.focus();}}}
+  function sdFixShow(open){sdFixOpen=false;var d=byId('alertsDrawer');if(open){var b=byId('alertsBell');if(d&&!d.open&&b){b.click();}}else if(d&&d.open){var c=byId('alertsDrawerClose');if(c){c.click();}}}
   (function(){
-    var p=byId('sdFixes');if(p){p.addEventListener('click',function(){if(activeTop!=='migration'){switchTab('migration');}showTool('servers');sdFixShow(!sdFixOpen);});}
-    var c=byId('sdFixClose');if(c){c.addEventListener('click',function(){sdFixShow(false);});}
+    var p=byId('sdFixes');if(p){p.addEventListener('click',function(){var d=byId('alertsDrawer'),b=byId('alertsBell');if(d&&!d.open&&b){b.click();}});}
+    
     document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sdFixOpen){sdFixShow(false);}});
     // What runs now and the Alerts bell sit in the status bar, beside Connected.
     var conn=byId('statusConnection'),live=el('span','sd-status-live'),aa=byId('activityAnchor'),bell=byId('alertsBell');if(conn&&aa){conn.parentNode.insertBefore(live,conn.nextSibling);live.appendChild(aa);if(bell){live.appendChild(bell);}}
@@ -17347,7 +17362,7 @@ html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton {
   // sections wherever they are drawn, as Keyboard shortcuts lists them.
   // Hosts is not a section of its own (it opens Discovered systems), so it follows Discovery wherever Discovery is dragged.
   function sdHostsPlace(){var h=byId('tabButtonHosts'),d=byId('tabButtonDiscovery');if(h&&d&&d.nextSibling!==h){d.parentNode.insertBefore(h,d.nextSibling);}}
-  tmMovable(document.querySelector('.app-tabs'),{key:'top',item:'.tab-button',moved:sdHostsPlace,natural:['migration','discovery','report'],id:function(n){return n.getAttribute('data-tab');},label:function(n){return n.childNodes[0].textContent.trim();}});sdHostsPlace();
+  tmMovable(document.querySelector('.app-tabs'),{key:'top',item:'.tab-button',moved:sdHostsPlace,natural:['discovery','migration','report'],id:function(n){return n.getAttribute('data-tab');},label:function(n){return n.childNodes[0].textContent.trim();}});sdHostsPlace();
   ['migrationBundle','bundleWebContent'].forEach(function(id){byId(id).addEventListener('change',syncBundleCard);});
   ['bundlePassphrase','bundlePassphraseConfirm','bundleContentLimit'].forEach(function(id){byId(id).addEventListener('input',syncBundleCard);});
   var categoryInputs=document.querySelectorAll('input[data-inventory],input[data-export],#includeSensitive'); for(var ci=0;ci<categoryInputs.length;ci++){categoryInputs[ci].addEventListener('change',function(){
