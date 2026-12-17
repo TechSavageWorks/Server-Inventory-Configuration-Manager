@@ -8075,7 +8075,11 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
               </div>
               <div class="hidden" id="vmListHome"><div class="vm-list-panel" id="vmListPanel">
                 <div class="vm-toolbar"><input type="search" id="vmSearch" aria-label="Search VMs" placeholder="Search VMs, guest OS, host or IP" autocomplete="off" spellcheck="false"><span class="vm-note" id="vmTableNote"></span><button class="secondary-button hidden" id="vmAckAll" type="button" title="Count every Review first VM as ready once you have read its items. Each row has Open again.">Acknowledge all to review</button><button class="secondary-button" id="vmOpenReport" type="button">Open readiness report</button><button class="secondary-button" id="vmSaveReports" type="button" aria-haspopup="dialog">Save a copy&hellip;</button><button class="secondary-button" id="vmOpenFolder" type="button">Open folder</button></div>
-                <div class="vm-bulk" id="vmListBulk" role="group" aria-label="Selected VMs"></div><div class="vm-bulk-batch" id="vmListBatch" aria-live="polite"></div>
+                <div class="vm-bulk" id="vmListBulk" role="group" aria-label="Selected VMs"></div>
+                <dialog class="shortcuts-dialog act-dialog drawer-dialog drawer-wide hidden" id="vmBulkDialog" aria-labelledby="vmBulkDialogTitle">
+                  <div class="shortcuts-head drawer-head"><div class="drawer-head-text"><h2 class="drawer-title" id="vmBulkDialogTitle">Selected VMs</h2></div><button class="secondary-button" id="vmBulkClose" type="button">Close</button></div>
+                  <div class="drawer-body" id="vmBulkDialogBody"></div>
+                </dialog><div class="vm-bulk-batch" id="vmListBatch" aria-live="polite"></div>
                 <div class="vm-table-wrap"><table class="vm-table"><thead><tr><th class="vm-pick-col"><input type="checkbox" id="vmPickShown" aria-label="Select every VM shown"></th><th>VM</th><th>Power</th><th>Guest OS</th><th>Size</th><th>Disks</th><th>Readiness</th><th>First thing to fix</th></tr></thead><tbody id="vmTableBody"></tbody></table></div>
               </div></div>
             </div>
@@ -19206,7 +19210,10 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       return;
     }
     vmEnsureObjTasksObserver();
-    var list=[],seen={},sources=[acts];
+    var list=[],seen={},sources=[acts],selSrc=body.querySelector('#vmListPanel #vmListBulkActs');
+    if(selSrc){Array.prototype.forEach.call(selSrc.querySelectorAll('button'),function(b){
+      var l=ctxLabel(b).replace(/\s*\(\d+\)$/,''),k=l.toLowerCase();if(!l||seen[k]){return;}seen[k]=1;
+      list.push({label:l,btn:b,group:b.getAttribute('data-dp-group')||'Selected',inActs:false,sel:true,primary:b.classList.contains('primary-button'),danger:false});});}
     Array.prototype.forEach.call(body.querySelectorAll('.dp-actions'),function(a){if(!a.closest('#vmListPanel')){sources.push(a);}});
     sources.forEach(function(r){
       Array.prototype.forEach.call(r.querySelectorAll('button'),function(b){
@@ -19225,7 +19232,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         return oa-ob||a[1]-b[1];
       }).map(function(p){return p[0];});
     }
-    var sig=JSON.stringify(list.map(function(x){return [x.label,x.group,!!x.btn.disabled,x.btn.title||'',!!x.primary,!!x.danger];}));
+    var sig=JSON.stringify(list.map(function(x){return [x.label,x.group,!!x.btn.disabled,x.btn.title||'',!!x.primary,!!x.danger,!!x.sel];}));
     if(sig===t.getAttribute('data-sig')){
       t._map=list;
       t.classList.toggle('hidden',!list.length);
@@ -19240,7 +19247,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(!list.length){return;}
     var mk=function(x,g,cls){
       var b=el('button',cls||('dp-task dp-task-link'+(x.primary?' strong':'')));
-      b.type='button';b.setAttribute('role','link');b.setAttribute('data-label',x.label);
+      b.type='button';b.setAttribute('role','link');b.setAttribute('data-label',x.label);if(x.sel){b.setAttribute('data-dp-sel','');}
       b.setAttribute('aria-label',x.label+(g!=='More'&&g!=='Next step'?' ('+g+')':''));
       b.appendChild(uiIcon(uiIconFor(x.label)||'go','ctx-ico'));
       if(x.btn.disabled){b.disabled=true;b.title=x.btn.title||'Not available now';}
@@ -19248,12 +19255,12 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       b.addEventListener('click',function(){
         var cur=(t._map||[]).filter(function(y){return y.label===x.label;})[0];
         var live=cur||x;
-        ctxRun(live.btn,x.label,function(){return live.inActs?byId('vmObjActions'):byId('vmDrawerBody');})();
+        ctxRun(live.btn,x.label,function(){return live.inActs?byId('vmObjActions'):(live.sel?byId('vmListBulkActs'):byId('vmDrawerBody'));})();
       });
       return b;
     };
     t.appendChild(el('div','dp-tasks-head','Tasks'));
-    var primaryItem=dpPickPrimaryTask(list,0);
+    var primaryItem=list.some(function(x){return x.sel;})?null:dpPickPrimaryTask(list,0);
     if(primaryItem){t.appendChild(mk(primaryItem,primaryItem.group,'dp-task dp-task-primary'));}
     var routine=list.filter(function(x){return x!==primaryItem&&!x.danger;});
     var destructive=list.filter(function(x){return x!==primaryItem&&x.danger;});
@@ -19261,12 +19268,13 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     routine.forEach(function(x){if(!by[x.group]){by[x.group]=[];groups.push(x.group);}by[x.group].push(x);});
     var ranks={Move:0,Prepare:1,'Next step':2,'This VM':3,Reports:4,Actions:5,More:6};
     groups=groups.map(function(g,idx){return [g,idx];}).sort(function(a,b){
+      var sa=by[a[0]][0].sel?-1:0,sb=by[b[0]][0].sel?-1:0;if(sa!==sb){return sa-sb;}
       var ra=ranks.hasOwnProperty(a[0])?ranks[a[0]]:5,rb=ranks.hasOwnProperty(b[0])?ranks[b[0]]:5;
       return ra-rb||a[1]-b[1];
     }).map(function(x){return x[0];});
     groups.forEach(function(g){
       var box=el('div','dp-task-group');
-      if(groups.length>1){box.appendChild(el('div','dp-task-gname',g));}
+      if(groups.length>1||by[g][0].sel){box.appendChild(el('div','dp-task-gname',g));}
       by[g].forEach(function(x){box.appendChild(mk(x,g,'dp-task dp-task-link'));});
       t.appendChild(box);
     });
@@ -22093,17 +22101,21 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     box.textContent='';if(!vmInventory){return;}
     vmPickReset();
     var v=vmwareState()||{},ids=vmPickedIds(),n=ids.length,locked=vmPlanLocked(),row=el('div','vm-bulk-row');
+    // Rule 207: the list's actions are its Tasks column's "N selected" group;
+    // this row keeps only the count and the ways to choose VMs.
+    var srcBox=where==='list'?el('div','dp-sel-src'):null,selGroup=n?vmPlural(n,'VM')+' selected':'VM list';if(srcBox){srcBox.id='vmListBulkActs';}
+    var toSrc=function(b){if(srcBox){b.setAttribute('data-dp-group',selGroup);srcBox.appendChild(b);}else{row.appendChild(b);}};
     var hidden=where==='list'?ids.filter(function(id){return vmTableShown.indexOf(id)<0;}):[],moved=ids.filter(function(id){return !!vmMovedReason(vmFind(id));});
     row.appendChild(el('strong','vm-bulk-count',n?vmPlural(n,'VM')+' selected'+(hidden.length?' ('+formatCount(hidden.length)+' hidden by the filter)':''):'No VMs selected'));
     var by=document.createElement('select');by.setAttribute('aria-label','Select VMs by host, cluster, folder, wave, readiness or power');by.setAttribute('data-vm-pickby',where);vmPickByOptions(by);
     by.addEventListener('change',function(){if(by.value){vmPickBy(by.value);}});row.appendChild(by);
     if(where==='list'){var all=el('button','secondary-button','Select every VM that matches');all.type='button';all.setAttribute('data-bulk','all');all.disabled=!vmTableMatches.length;all.addEventListener('click',function(){vmSetPicked(vmGroupPick(vmTableMatches),true);});row.appendChild(all);}
-    if(where==='list'){var mig=el('button','primary-button','Migrate selected VMs…');mig.type='button';mig.setAttribute('data-bulk','migrate');mig.disabled=!n;mig.title=n?'Open New migration with these VMs ticked':'Tick the VMs to migrate';mig.addEventListener('click',function(){nwStartWithVMs(vmPickedIds());});row.appendChild(mig);}
+    if(where==='list'){var mig=el('button','primary-button','Migrate selected VMs…');mig.type='button';mig.setAttribute('data-bulk','migrate');mig.disabled=!n;mig.title=n?'Open New migration with these VMs ticked':'Tick the VMs to migrate';mig.addEventListener('click',function(){nwStartWithVMs(vmPickedIds());});toSrc(mig);}
     if(where==='list'){var pfb=el('button','secondary-button','SQL and DC checks…');pfb.type='button';pfb.setAttribute('data-bulk','preflight');pfb.title=n?'Check the selected VMs for domain controller and SQL Server health, read only':'Select the VMs named like domain controllers or SQL Servers and check them, read only';
-      pfb.addEventListener('click',function(){if(!n){var likely=vmArr(vmInventory.vms).filter(function(vm){return pfLikely(vm);}).map(function(vm){return vm.id;});if(!likely.length){vmBulkMsg.list='No VM is named like a domain controller or SQL Server. Tick the VMs to check, then press SQL and DC checks again.';vmBulkMsg.listError=false;renderVmBulk();return;}vmBulkOpen='preflight';vmSetPicked(likely,true);return;}vmBulkOpen=vmBulkOpen==='preflight'?'':'preflight';renderVmBulk();});row.appendChild(pfb);}
-    if(where==='list'){var rdb=el('button','secondary-button',n?'Read these servers…':'Read every Windows VM…');rdb.type='button';rdb.setAttribute('data-bulk','readservers');rdb.title=n?'Read the inventory of the selected Windows VMs through PowerShell remoting, in Servers':'Read the inventory of every Windows VM that is on, through PowerShell remoting, in Servers';rdb.addEventListener('click',function(){rdReadVMs(n?vmPickedIds():null);});row.appendChild(rdb);}
+      pfb.addEventListener('click',function(){if(!n){var likely=vmArr(vmInventory.vms).filter(function(vm){return pfLikely(vm);}).map(function(vm){return vm.id;});if(!likely.length){vmBulkMsg.list='No VM is named like a domain controller or SQL Server. Tick the VMs to check, then press SQL and DC checks again.';vmBulkMsg.listError=false;renderVmBulk();return;}vmBulkOpen='preflight';vmSetPicked(likely,true);return;}vmBulkOpen=vmBulkOpen==='preflight'?'':'preflight';renderVmBulk();});toSrc(pfb);}
+    if(where==='list'){var rdb=el('button','secondary-button',n?'Read these servers…':'Read every Windows VM…');rdb.type='button';rdb.setAttribute('data-bulk','readservers');rdb.title=n?'Read the inventory of the selected Windows VMs through PowerShell remoting, in Servers':'Read the inventory of every Windows VM that is on, through PowerShell remoting, in Servers';rdb.addEventListener('click',function(){rdReadVMs(n?vmPickedIds():null);});toSrc(rdb);}
     {var clear=el('button','secondary-button','Clear selection');clear.type='button';clear.disabled=!n;clear.setAttribute('data-bulk','clear');clear.addEventListener('click',function(){vmPicked={};vmBulkOpen='';vmPickChanged();});row.appendChild(clear);}
-    box.appendChild(row);
+    box.appendChild(row);if(srcBox){box.appendChild(srcBox);}
     if(hidden.length){
       var hb=el('div','restore-alert warning vm-bulk-hidden');hb.id='vmBulkHidden';
       hb.appendChild(el('div','','Also selected but not in the list below, so every action here changes them too: '+hidden.map(function(id){var vm=vmFind(id);return vm?vm.name:id;}).join(', ')+'.'));
@@ -22119,8 +22131,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(vmPlan){
       var act=el('div','vm-bulk-row'),sel=document.createElement('select');sel.disabled=!n;sel.setAttribute('aria-label','Wave for the selected VMs');sel.setAttribute('data-bulk','wave');
       vmWaveNumbers().forEach(function(k){sel.appendChild(new Option(vmWaveTitle(k),String(k)));});sel.appendChild(new Option('A new wave','new'));sel.appendChild(new Option('No wave','none'));
-      act.appendChild(sel);
-      var btn=function(label,attr,fn,title){var b=el('button','secondary-button',label);b.type='button';b.setAttribute('data-bulk',attr);if(title){b.title=title;}b.disabled=!n||(where==='list'&&locked);b.addEventListener('click',fn);act.appendChild(b);return b;};
+      if(srcBox){row.appendChild(sel);}else{act.appendChild(sel);}
+      var btn=function(label,attr,fn,title){var b=el('button','secondary-button',label);b.type='button';b.setAttribute('data-bulk',attr);if(title){b.title=title;}b.disabled=!n||(where==='list'&&locked);b.addEventListener('click',fn);if(srcBox){toSrc(b);}else{act.appendChild(b);}return b;};
       var apply=function(whereTo,label){var err=vmPlaceVms(ids,whereTo);if(err){vmBulkMsg[where]=err;renderVmBulk();return;}if(where==='plan'){vmWaveChanged(label);}else{vmBulkSave(label);}};
       btn('Put in wave','put',function(){var t=sel.value==='new'||sel.value==='none'?sel.value:Number(sel.value);apply(t,vmPlural(n,'VM')+' put in '+(t==='new'?'a new wave':(t==='none'?'no wave':'wave '+t))+'.');});
       btn('Hold','hold',function(){apply('hold',vmPlural(n,'VM')+' on hold.');},'Keep them out of every wave until they are ready');
@@ -22128,18 +22140,31 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       btn('Include','include',function(){apply('include',vmPlural(n,'VM')+' included again.');},'Take them off hold or out of the excluded list');
       if(where==='list'){
         btn('Prepare on VMware…','prepare',function(){vmBulkOpen=vmBulkOpen==='prepare'?'':'prepare';renderVmBulk();},'Delete snapshots, shut down, remove the virtual TPM or decrypt the selected VMs, one after another');
-        btn('Networks of these VMs','networks',function(){vmBulkOpen=vmBulkOpen==='networks'?'':'networks';renderVmBulk();},'Map the networks these VMs use to the new switches and VLANs');
+        btn('Networks of these VMs…','networks',function(){vmBulkOpen=vmBulkOpen==='networks'?'':'networks';renderVmBulk();},'Map the networks these VMs use to the new switches and VLANs');
         btn('Add to a migration plan','plans',function(){vmBulkToPlans(ids);},'Copy, sync and cut over these VMs together on a Hyper-V host');
       }else{
         btn('Prepare or move these VMs','movevms',function(){vmBulkOpen='prepare';showTool('movevms');},'Open Move VMs with these VMs selected');
         btn('Add to a migration plan','plans',function(){vmBulkToPlans(ids);},'Copy, sync and cut over these VMs together on a Hyper-V host');
       }
-      box.appendChild(act);
+      if(!srcBox){box.appendChild(act);}
     }
     if(vmBulkMsg[where]){var msg=el('div','migrate-inline-status'+((where==='plan'?vmBulkMsg.planError:vmBulkMsg.listError)?' error':''),vmBulkMsg[where]);msg.setAttribute('role','status');box.appendChild(msg);}
-    if(where==='list'&&n&&vmBulkOpen==='prepare'){renderVmBulkPrepare(box,ids,v);}
-    if(where==='list'&&n&&vmBulkOpen==='networks'){renderVmBulkNetworks(box,ids);}
-    if(where==='list'&&n&&vmBulkOpen==='preflight'){renderPreflightPanel(box,ids.map(vmFindVm).filter(function(vm){return vm;}),'pfBulk','Domain controller and SQL Server checks for the selected VMs');}
+    if(where==='list'){vmBulkDialogShow(n?vmBulkOpen:'',ids,v);}
+  }
+  // Prepare, Networks and SQL and DC checks of the selected VMs open in their
+  // own window (rule 164), never inside the list (rule 206).
+  var vmBulkTitles={prepare:'Prepare the selected VMs on VMware',networks:'Networks the selected VMs use',preflight:'SQL and DC checks of the selected VMs'};
+  function vmBulkDialogShow(open,ids,v){
+    var d=byId('vmBulkDialog'),body=byId('vmBulkDialogBody'),panel=byId('vmListPanel');
+    if(!d||!body){return;}
+    var shown=!!open&&!!panel&&panel.parentNode!==byId('vmListHome')&&!!panel.getClientRects().length;
+    if(!shown){if(!open){body.textContent='';}actShow(d,false);return;}
+    byId('vmBulkDialogTitle').textContent=vmBulkTitles[open]||'Selected VMs';
+    body.textContent='';
+    if(open==='prepare'){renderVmBulkPrepare(body,ids,v);}
+    else if(open==='networks'){renderVmBulkNetworks(body,ids);}
+    else if(open==='preflight'){renderPreflightPanel(body,ids.map(vmFindVm).filter(function(vm){return vm;}),'pfBulk','Domain controller and SQL Server checks for the selected VMs');}
+    actShow(d,true,function(){vmBulkOpen='';body.textContent='';});
   }
   function renderVmBulkPrepare(box,ids,v){
     var panel=el('div','vm-bulk-panel');panel.id='vmBulkPrepare';panel.appendChild(el('strong','','Prepare the selected VMs on VMware'));
@@ -22158,7 +22183,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       if(windows){alerts.push('Before removing a virtual TPM, save the BitLocker recovery keys and suspend BitLocker inside Windows (Prepare and fix up). Otherwise Windows asks for the recovery key at the next start.');}
       openMigrateDialog({title:'Prepare '+label+' on VMware',understand:'I understand '+label+' are changed in vSphere now, one after another',path:'/api/vmware/prepare',field:'confirm',body:{items:items},expected:label,label:'Type the number of VMs to confirm',button:'Prepare '+label,alert:alerts.join(' '),
         paragraphs:['vSphere runs these steps on one VM after another. Each VM\'s current settings are saved first. If one VM fails, the others still run.'],list:lines,
-        after:function(){vmMarkRunning('prepare','preparing','Preparing '+label+', one at a time.');}});
+        after:function(){vmBulkOpen='';actShow(byId('vmBulkDialog'),false);vmMarkRunning('prepare','preparing','Preparing '+label+', one at a time.');}});
     });
     panel.appendChild(go2);box.appendChild(panel);
   }
@@ -22870,6 +22895,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   // Ticking a VM anywhere selects it everywhere (VM list, wave board, table).
   document.addEventListener('change',function(e){var t=e.target;if(!t||!t.getAttribute||!t.hasAttribute('data-vm-pick')){return;}vmSetPicked([t.getAttribute('data-vm-pick')],t.checked);});
   byId('vmPickShown').addEventListener('change',function(){var box=byId('vmPickShown');vmSetPicked(box.checked?vmGroupPick(vmTableShown):vmTableShown,box.checked);});
+  byId('vmBulkClose').addEventListener('click',function(){var d=byId('vmBulkDialog');if(d.open){d.close();}else{vmBulkOpen='';actShow(d,false);}});
   var board=byId('vmWaveBoard');
   board.addEventListener('dragstart',function(e){var chip=e.target.closest&&e.target.closest('.vm-wave-vm');if(!chip){return;}e.dataTransfer.setData('text/plain',chip.getAttribute('data-vm-id'));e.dataTransfer.effectAllowed='move';});
   board.addEventListener('dragover',function(e){var card=e.target.closest&&e.target.closest('[data-wave-lane]');if(!card){return;}e.preventDefault();e.dataTransfer.dropEffect='move';Array.prototype.forEach.call(board.querySelectorAll('.drop'),function(c){if(c!==card){c.classList.remove('drop');}});card.classList.add('drop');});

@@ -1111,6 +1111,8 @@ function dockBottomSlack(page){return page.evaluate(()=>{
 function selectionStrips(page){return page.evaluate(()=>{const out=[];const vis=e=>!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
   document.querySelectorAll('.dock-bar').forEach(bar=>{if(!vis(bar)){return;}
     bar.querySelectorAll('button').forEach(b=>{if(!vis(b)||b.closest('.dp-pane')){return;}out.push((bar.id||'dock-bar')+': '+(b.textContent.trim()||b.getAttribute('aria-label')||'button'));});});
+  // Discovery's VM list: its actions are in Tasks; the row keeps only ways to choose VMs and fixes beside a warning.
+  document.querySelectorAll('#vmListBulk .vm-bulk-row button').forEach(b=>{if(!vis(b)||b.closest('.restore-alert')){return;}if(!/^(all|clear)$/.test(b.getAttribute('data-bulk')||'')){out.push('vmListBulk: '+b.textContent.trim());}});
   return out;});}
 function paneActionsInBody(page){return page.evaluate(()=>{
   const out=[],shown=e=>!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&getComputedStyle(e).display!=='none';
@@ -2938,7 +2940,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  await check('SQL and DC checks: optional, read only, run on chosen VMs with this or another account and shown in readiness',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await f.page.locator('[data-vmfilter="all"]').click();
-  await f.page.locator('#vmListBulk [data-bulk="preflight"]').click();
+  await viaTask(f,'#vmListBulk [data-bulk="preflight"]');
   await f.page.waitForSelector('#pfBulkPanel');assert.deepEqual(await f.page.locator('#pfBulkPanel [data-pf-vm]').evaluateAll(l=>l.map(e=>e.getAttribute('data-pf-vm'))),['vm-sql01'],'the VMs named like SQL Servers are selected');
   const panel=await f.page.locator('#pfBulkPanel').textContent();assert(panel.includes('nothing is installed, copied or changed')&&panel.includes('Named like a SQL Server'),panel);
   assert.equal(await f.page.locator('[data-pf-computer="vm-sql01"]').inputValue(),'192.0.2.10','the guest address is filled in');
@@ -5037,7 +5039,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(await f.page.locator('#vmTableBody input[data-vm-pick="vm-sql01"]').isChecked(),'the list shows the selection');
   await f.page.locator('#vmTableBody input[data-vm-pick="vm-legacy03"]').uncheck();assert.equal(await f.page.locator('#vmListBulk .vm-bulk-count').textContent(),'2 VMs selected');
   assert.equal(await f.page.locator('#vmDrawerTitle').textContent(),'vc01.example.com','ticking a VM does not open it');
-  await f.page.waitForTimeout(1200);await f.page.locator('#vmListBulk [data-bulk="prepare"]').click();assert(await f.page.locator('#vmBulkPrepare').isVisible());
+  await f.page.waitForTimeout(1200);await viaTask(f,'#vmListBulk [data-bulk="prepare"]');assert(await f.page.locator('#vmBulkPrepare').isVisible());assert(await f.page.locator('#vmBulkDialog').evaluate(d=>d.open),'Prepare opens in its own window');
   const preview=await f.page.locator('#vmBulkPrepare tbody tr').allTextContents();assert.deepEqual(preview,['APP01Nothing to do with the steps ticked.','SQL01delete all snapshots'],'only VMs that need a step get it');
   await f.page.locator('#vmBulkPrepare input[data-bulk-step="shutdown"]').check();
   await f.page.locator('#vmBulkPrepareButton').click();assert.equal(await f.page.locator('#migrateConfirmLabel').textContent(),'Type the number of VMs to confirm: 2 VMs');
@@ -5049,11 +5051,15 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>/1 of 2 done, 1 failed/.test(document.querySelector('#vmListBatch').textContent));
   assert((await f.page.locator('#vmListBatch [data-batch-vm="vm-sql01"]').textContent()).includes('did not shut down'),'each VM shows its own result');
   Object.assign(f.state.vmware,{running:false,action:'',status:'connected'});await f.page.waitForFunction(()=>!document.querySelector('#vmListBulk [data-bulk="put"]').disabled);
-  await f.page.locator('#vmListBulk [data-bulk="networks"]').click();assert.deepEqual(await f.page.locator('#vmBulkNetworks tbody td:first-child').allTextContents(),['VM-Servers (VLAN 20)']);
-  await f.page.locator('#vmListBulk [data-bulk="wave"]').selectOption('2');await f.page.locator('#vmListBulk [data-bulk="put"]').click();
+  assert(!(await f.page.locator('#vmBulkDialog').evaluate(d=>d.open)),'the window closes once Prepare starts');
+  await viaTask(f,'#vmListBulk [data-bulk="networks"]');assert.deepEqual(await f.page.locator('#vmBulkNetworks tbody td:first-child').allTextContents(),['VM-Servers (VLAN 20)']);
+  await f.page.locator('#vmBulkClose').click();await f.page.waitForFunction(()=>!document.querySelector('#vmBulkDialog').open);
+  assert.equal(await f.page.locator('#vmObjTasks [data-dp-sel]').first().getAttribute('data-label'),'Migrate selected VMs…','the selection\'s actions lead Tasks');
+  assert.deepEqual(await f.page.locator('#vmListBulk .vm-bulk-row button:visible').evaluateAll(l=>l.map(b=>b.getAttribute('data-bulk'))),['all','clear'],'the row keeps only the ways to choose VMs');
+  await f.page.locator('#vmListBulk [data-bulk="wave"]').selectOption('2');await viaTask(f,'#vmListBulk [data-bulk="put"]');
   await f.page.waitForFunction(()=>/2 VMs put in wave 2/.test(document.querySelector('#vmListBulk').textContent));const listSave=vmwareCalls(f,'plan').pop().body.plan;
   assert.deepEqual(listSave.vms.filter(v=>v.wave===2).map(v=>v.id).sort(),['vm-app01','vm-sql01'],'list actions save the plan at once');
-  await f.page.locator('#vmListBulk [data-bulk="plans"]').click();assert(await f.page.locator('#tabPlans').evaluate(e=>e.classList.contains('active')),'Migration plan settings open');
+  await viaTask(f,'#vmListBulk [data-bulk="plans"]');assert(await f.page.locator('#tabPlans').evaluate(e=>e.classList.contains('active')),'Migration plan settings open');
   await f.page.waitForFunction(()=>document.querySelectorAll('#mpPicker input[data-mp-pick]:checked').length>0);
   assert.deepEqual(await f.page.locator('#mpPicker input[data-mp-pick]:checked').evaluateAll(n=>n.map(x=>x.getAttribute('data-mp-pick'))),['vm-app01','vm-sql01'],'the selection comes into a new migration plan');
   assert.equal(await f.page.locator('#mpName').inputValue(),'Wave 2: General servers');
