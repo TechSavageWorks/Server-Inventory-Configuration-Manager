@@ -58,12 +58,19 @@ func exitAfterRoleSync(t *testing.T) {
 	a, err := OpenCopyAuthority(cfg)
 	requireOK(t, err)
 	keep(t, a)
-	if in.Step <= 6 {
-		record := a.floor
+	in.run(t, cfg, c, a)
+}
+
+func (in roleExitInput) run(t *testing.T, cfg CopyConfig, c StoppedCopies, a *CopyAuthority) {
+	t.Helper()
+	if in.Step <= 6 && in.Side < 4 {
+		store := a.floor.store
 		if in.Side < 2 {
-			record = a.witnesses[in.Side]
+			store = a.witnesses[in.Side].store
+		} else if in.Side == 3 {
+			store = a.roles.log.store
 		}
-		record.store.file = &crashAfterSync{record.store.file, in.Step}
+		store.file = &crashAfterSync{store.file, in.Step}
 	}
 	g := in.Initial
 	// Steps 1 through 4 switch and return with an unchanged application.
@@ -78,7 +85,7 @@ func exitAfterRoleSync(t *testing.T) {
 	x := supervisedFixture{guardFixture: &guardFixture{writer: in.Writer}, current: c[0], cfg: cfg.Guard.config, owner: cfg.Guard}
 	w := x.change(t)
 	ctx := context.Background()
-	_, err = a.Capture(ctx, g, c, w.op, ed25519.Sign(in.Keys[g.Site], g.WriteBytes(w.op)), func(ctx context.Context, site uint8, base []FixtureFile, f func(FileChange) error) (FileStop, []byte, error) {
+	_, err := a.Capture(ctx, g, c, w.op, ed25519.Sign(in.Keys[g.Site], g.WriteBytes(w.op)), func(ctx context.Context, site uint8, base []FixtureFile, f func(FileChange) error) (FileStop, []byte, error) {
 		if site != 0 {
 			t.Fatal("wrong site")
 		}
@@ -90,9 +97,18 @@ func exitAfterRoleSync(t *testing.T) {
 		return w.observe(ctx, f)
 	})
 	requireOK(t, err)
+	if in.Step == 8 {
+		os.Exit(42)
+	} // prepared, neither site installed
 	child := roleExitCopies(t, w.want, in.Child, true)
 	requireOK(t, a.Stage(ctx, g, child, w.signature))
+	if in.Step == 9 {
+		os.Exit(42)
+	} // installed, unpublished
 	requireOK(t, a.Publish(g, child))
+	if in.Step == 10 {
+		os.Exit(42)
+	} // published, unconfirmed
 	_, err = a.Confirm(g, child)
 	t.Fatalf("missed exit %d/%d: %v", in.Step, in.Side, err)
 }
@@ -116,19 +132,10 @@ func TestPlannedRoleProcessExit(t *testing.T) {
 			t.Run(fmt.Sprintf("step-%d-record-%d", step, side), func(t *testing.T) {
 				x := newCopyFixture(t)
 				w := x.change(t)
-				in := roleExitInput{Local: x.home, Log: x.remote, Cursor: x.cfg.CursorDir, Votes: x.config.Dirs, Writer: x.writer, Signer: x.signer,
-					Keys: x.keys, Initial: x.grant, Step: step, Side: side}
-				for i, site := range x.sites {
-					path := site.Targets[0].file.(*os.File).Name()
-					in.Current[i] = filepath.Dir(filepath.Dir(path))
-					in.Child[i] = t.TempDir()
-					seedPairs{site.Sources, site.Targets}.close(t)
-				}
+				in := closeRoleImage(t, x)
+				in.Step, in.Side = step, side
 				raw, e := json.Marshal(in)
 				requireOK(t, e)
-				requireOK(t, x.control.Close())
-				requireOK(t, x.owner.Close())
-				requireOK(t, x.authority.Close())
 				cmd := exec.Command(exe, "-test.run=^TestPlannedRoleProcessExit$")
 				cmd.Dir = t.TempDir()
 				cmd.Env = append(os.Environ(), key+"=1")
@@ -147,30 +154,40 @@ func TestPlannedRoleProcessExit(t *testing.T) {
 				} else {
 					requireError(t, e, os.ErrNotExist)
 				}
-				in.check(t, w)
+				in.check(t, w, nil)
 			})
 		}
 	}
 }
 
-func (in roleExitInput) check(t *testing.T, w supervisedChange) {
+func (in roleExitInput) check(t *testing.T, w supervisedChange, reg *RoleRegister) {
 	t.Helper()
 	cfg, c := in.open(t)
 	at, e := cfg.Guard.Cursor()
 	requireOK(t, e)
 	index := uint64(2)
-	if in.Step == 6 {
+	switch in.Step {
+	case 6, 10:
 		index = 5
-	}
-	if in.Step == 7 {
+	case 7:
 		index = 3
+	case 8, 9:
+		index = 4
 	}
 	if at.Segment != 0 || at.Point.Index != index {
 		t.Fatal("wrong independent cursor", at)
 	}
-	a, e := OpenCopyAuthority(cfg)
-	if in.Side < 2 {
-		// Even two identical fresh votes cannot overrule the supervisor.
+	var a *CopyAuthority
+	blocked := in.Side < 2
+	if reg == nil {
+		a, e = OpenCopyAuthority(cfg)
+	} else {
+		a, e = OpenRegisteredCopies(cfg, *reg)
+		blocked = in.Side < 4
+	}
+	if blocked {
+		// Neither the votes alone nor a signed but unacknowledged
+		// suffix can overrule independently retained evidence.
 		requireError(t, e, ErrWriterPin)
 		return
 	}
@@ -210,8 +227,16 @@ func (in roleExitInput) check(t *testing.T, w supervisedChange) {
 	})
 	requireError(t, e, ErrWriterPin)
 	requireError(t, a.Check(home, c), ErrWriterPin)
-	if in.Step == 6 {
-		child := roleExitCopies(t, w.want, in.Child, false)
+	if in.Step == 6 || in.Step >= 8 {
+		child := roleExitCopies(t, w.want, in.Child, in.Step == 8)
+		if in.Step >= 8 {
+			if in.Step != 10 {
+				requireOK(t, a.Stage(context.Background(), home, child, w.signature))
+				requireOK(t, a.Publish(home, child))
+			}
+			_, e = a.Confirm(home, child)
+			requireOK(t, e)
+		}
 		next, e := home.Updated(w.want)
 		requireOK(t, e)
 		requireOK(t, a.Check(next, child))
