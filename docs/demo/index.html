@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.9" lang="en">
+<html data-demo-version="3.6.10" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -3145,6 +3145,21 @@ details.rail-more[open] > summary .rail-more-chev {
 .kpi-tile[aria-pressed="true"] {
   border-color: #2563eb;
   box-shadow: inset 0 0 0 1px #2563eb;
+}
+
+/* Stage strip (V2 review, 2026-12-17): stage tiles over the Plans list. */
+.stage-strip .stage-tile { position: relative; gap: 0; }
+.stage-strip .stage-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.stage-strip .stage-need { font-size: max(10.5px, calc(11 * var(--fz))); font-weight: 700; color: #7a4a00; background: #fff1cc; border-radius: 999px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-strip .stage-sub { font-size: max(10.5px, calc(11 * var(--fz))); color: #5b6b80; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-strip .stage-tile[data-as-bucket="discover"]::before { content: none; }
+.stage-strip .stage-tile + .stage-tile:not([data-as-bucket="attention"]):not([data-as-bucket="discover"])::before { content: "\203A"; position: absolute; left: calc(-1 * var(--s2) / 2 - 3px); top: 50%; transform: translateY(-50%); color: #8a97a8; font-size: 13px; line-height: 1; pointer-events: none; }
+.stage-strip .tone-muted .kpi-val { color: #5b6b80; }
+@media (max-width: 960px) {
+  .as-summary.kpi-strip.stage-strip { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .stage-strip .kpi-tile { padding: 4px 6px; }
+  .stage-strip .stage-sub, .stage-strip .stage-need-w { display: none; }
+  .stage-strip .stage-tile + .stage-tile:not([data-as-bucket="attention"]):not([data-as-bucket="discover"])::before { left: -5px; }
 }
 
 /* State Dropdown (18 Granular Sub-States) */
@@ -7276,7 +7291,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.6.9. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.10. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -8950,10 +8965,17 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
               <input id="asSearch" type="search" placeholder="Filter by name, address or state" aria-label="Filter servers" spellcheck="false" autocomplete="off">
               <label class="as-inline">State<select id="asStateFilter" aria-label="Filter by state">
                 <option value="">All states</option>
+                <optgroup label="Stages">
+                  <option value="stage:discover">Discover</option>
+                  <option value="stage:plan">Plan</option>
+                  <option value="stage:replicate">Replicate</option>
+                  <option value="stage:cutover">Cut over</option>
+                  <option value="stage:verify">Verify</option>
+                </optgroup>
                 <optgroup label="Summary groups">
                   <option value="bucket:active">Active / Copying</option>
                   <option value="bucket:ready">Ready / In sync</option>
-                  <option value="bucket:attention">Needs attention</option>
+                  <option value="bucket:attention">Needs you</option>
                   <option value="bucket:testing">Testing &amp; Scheduled</option>
                   <option value="bucket:done">Cut over / Done</option>
                 </optgroup>
@@ -9769,7 +9791,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.6.9</strong> · Collector <strong>v3.6.9</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.6.10</strong> · Collector <strong>v3.6.10</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -10774,8 +10796,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.9 · Collector v3.6.9</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.9.</div></div>
+    <div class="about-versions">Interface v3.6.10 · Collector v3.6.10</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.10.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -44712,6 +44734,13 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     if (!stateKey || stateKey === 'all') {
       return (sum && typeof sum.total === 'number') ? sum.total : rows.length;
     }
+    if (stateKey.indexOf('stage:') === 0 || stateKey === 'bucket:attention') {
+      var m = 0;
+      for (var q = 0; q < (rows || []).length; q++) {
+        if (stateKey === 'bucket:attention' ? asNeedsYou(rows[q]) : asStageOf(rows[q]) === stateKey.slice(6)) { m++; }
+      }
+      return m;
+    }
     if (stateKey.indexOf('bucket:') === 0) {
       return asBucketCount(stateKey.slice(7), rows, sum);
     }
@@ -44730,10 +44759,56 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     return stateKey === 'scheduled' ? (sum && sum.scheduled ? sum.scheduled : 0) : (states[stateKey] || 0);
   }
 
+  // Stage strip (V2 review, owner approved 2026-12-17): the list's tiles
+  // follow one server from Discover to Verify, each with how many of its
+  // rows need the operator. Every row keeps its one home in this list; a
+  // stage only filters it. Needs you is the attention bucket.
+  var AS_STAGES = [
+    { id: 'all', filter: 'all', label: 'All', sub: 'every server and job', title: 'Show every server, VM and job' },
+    { id: 'discover', filter: 'stage:discover', label: 'Discover', sub: 'nothing moves it yet', title: 'Read in Discovery or with an agent installed, and nothing moves it yet' },
+    { id: 'plan', filter: 'stage:plan', label: 'Plan', sub: 'set up, not started', title: 'In a plan or job whose first copy has not started' },
+    { id: 'replicate', filter: 'stage:replicate', label: 'Replicate', sub: 'copying or in sync', title: 'Initial copy, syncing, in sync, behind or paused' },
+    { id: 'cutover', filter: 'stage:cutover', label: 'Cut over', sub: 'testing or cutting over', title: 'Testing, cutover scheduled, cutting over or rolled back' },
+    { id: 'verify', filter: 'stage:verify', label: 'Verify', sub: 'cut over or finished', title: 'Cut over or finished: checks and fix-up after the move' },
+    { id: 'attention', filter: 'bucket:attention', label: 'Needs you', sub: 'nothing needs you', title: 'Failed, not answering, behind, rolled back, paused or blocked' }
+  ];
+  var AS_STAGE_LABEL = { discover: 'Discover', plan: 'Plan', replicate: 'Replicate', cutover: 'Cut over', verify: 'Verify' };
+
+  // The stage a row is in, from the state every method shares.
+  function asStageOf(r) {
+    var s = r.state;
+    if (s === 'notconfigured' || s === 'agent') { return 'discover'; }
+    if (s === 'unreachable') { return r.job ? 'replicate' : 'discover'; }
+    if (s === 'cutover' || s === 'finished') { return 'verify'; }
+    if (s === 'testing' || s === 'cuttingover' || s === 'rolledback') { return 'cutover'; }
+    if (typeof asScheduled === 'function' && asScheduled(r)) { return 'cutover'; }
+    if (s === 'failed') {
+      if (r.cutOver && !/^0001-/.test(String(r.cutOver))) { return 'verify'; }
+      return 'replicate';
+    }
+    if (s === 'seeding' && !r.seeded && !r.live && !(Number(r.bytesRead) > 0) && !(Number(r.percent) > 0)) { return 'plan'; }
+    return 'replicate';
+  }
+
+  function asNeedsYou(r) {
+    return asBucketMatchesRow('attention', r) || !!r.cutoverBlocked || !!r.attention;
+  }
+
+  function asStageMatchesRow(stageId, r) {
+    if (!stageId || stageId === 'all') { return true; }
+    return asStageOf(r) === stageId;
+  }
+
   // Drop-in replacement for asTileMatch(r) supporting both 6-bucket filters
   // ('bucket:active', etc.) and all 18 granular state keys.
   function asTileMatchV3(r) {
     if (!asFilter || asFilter === 'all') { return true; }
+    if (asFilter.indexOf('stage:') === 0) {
+      return asStageMatchesRow(asFilter.slice(6), r);
+    }
+    if (asFilter === 'bucket:attention') {
+      return asNeedsYou(r);
+    }
     if (asFilter.indexOf('bucket:') === 0) {
       return asBucketMatchesRow(asFilter.slice(7), r);
     }
@@ -44745,6 +44820,8 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
 
   function asFilterDisplayLabel(filter) {
     if (!filter || filter === 'all') { return 'All'; }
+    if (filter.indexOf('stage:') === 0) { return AS_STAGE_LABEL[filter.slice(6)] || 'Filtered'; }
+    if (filter === 'bucket:attention') { return 'Needs you'; }
     if (filter.indexOf('bucket:') === 0) {
       var bd = asBucketDef(filter.slice(7));
       return bd ? bd.label : 'Filtered';
@@ -44757,45 +44834,46 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     return filter;
   }
 
-  // Renders the 1-row 6-bucket KPI strip into #asSummary and syncs #asStateFilter.
+  // Renders the stage strip into #asSummary and syncs #asStateFilter:
+  // All, the five stages with how many rows of each need the operator,
+  // and Needs you. One row of seven tiles at every width (rule 19).
   function asRenderKpiSummary(rows, sum) {
     var box = byId('asSummary');
     if (!box) { return; }
-    box.className = 'as-summary kpi-strip';
+    box.className = 'as-summary kpi-strip kpi-strip-7 stage-strip';
     box.textContent = '';
-
-    var failedCount = asGranularCount('failed', rows, sum);
-    var activeGranularBucket = (asFilter && asFilter.indexOf('bucket:') !== 0) ? asBucketFor(asFilter) : '';
-
-    for (var i = 0; i < AS_BUCKETS.length; i++) {
-      var b = AS_BUCKETS[i];
-      var count = asBucketCount(b.id, rows, sum);
-      var tone = '';
-      if (count > 0) {
-        if (b.id === 'attention') {
-          tone = failedCount > 0 ? b.tone : b.warnTone;
-        } else {
-          tone = b.tone;
-        }
-      }
+    var counts = { all: 0, attention: 0, failed: 0 }, need = {};
+    for (var r = 0; r < rows.length; r++) {
+      var st = asStageOf(rows[r]), ny = asNeedsYou(rows[r]);
+      counts.all++;
+      counts[st] = (counts[st] || 0) + 1;
+      if (ny) { counts.attention++; need[st] = (need[st] || 0) + 1; }
+      if (rows[r].state === 'failed') { counts.failed++; }
+    }
+    if (!rows.length && sum && typeof sum.total === 'number') { counts.all = sum.total; }
+    for (var i = 0; i < AS_STAGES.length; i++) {
+      var b = AS_STAGES[i], count = counts[b.id] || 0, n = need[b.id] || 0;
+      var tone = b.id === 'attention' ? (count ? (counts.failed ? 'tone-bad danger' : 'tone-warn warning') : 'tone-muted') : '';
       var selected = b.id === 'all' ? !asFilter : (asFilter === b.filter);
-      var subActive = !selected && !!activeGranularBucket && activeGranularBucket === b.id;
-
-      var btn = el('button', 'kpi-tile' + (tone ? ' ' + tone : '') + (selected ? ' is-selected' : ''));
+      var btn = el('button', 'kpi-tile stage-tile' + (tone ? ' ' + tone : '') + (selected ? ' is-selected' : ''));
       btn.type = 'button';
       btn.setAttribute('data-as-bucket', b.id);
       btn.setAttribute('data-as-filter', b.filter);
       btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
-      if (subActive) { btn.setAttribute('data-as-subactive', 'true'); }
-      btn.title = b.title;
-
-      var num = el('strong', 'kpi-val', formatCount(count));
-      var lbl = el('span', 'kpi-lbl', b.label);
-      btn.appendChild(num);
-      btn.appendChild(lbl);
+      btn.title = b.title + (n ? '. ' + vmPlural(n, 'row') + ' here ' + (n === 1 ? 'needs' : 'need') + ' you.' : '.');
+      var top = el('span', 'stage-top');
+      top.appendChild(el('strong', 'kpi-val', formatCount(count)));
+      if (n && b.id !== 'all' && b.id !== 'attention') {
+        var nb = el('span', 'stage-need', String(n));
+        nb.appendChild(el('span', 'stage-need-w', ' need' + (n === 1 ? 's' : '') + ' you'));
+        nb.setAttribute('data-stage-need', String(n));
+        top.appendChild(nb);
+      }
+      btn.appendChild(top);
+      btn.appendChild(el('span', 'kpi-lbl', b.label));
+      btn.appendChild(el('span', 'stage-sub', b.id === 'attention' && count ? 'fix in the row' : b.sub));
       box.appendChild(btn);
     }
-
     asSyncStateFilter(rows, sum);
   }
 

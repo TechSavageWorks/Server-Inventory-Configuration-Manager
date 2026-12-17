@@ -114,6 +114,11 @@ func lrReadHere(ctx context.Context) (*lrFacts, error) {
 			f.GenID = true
 		}
 	}
+	g := dcGenIDHereNow()
+	f.GenIDRunning, f.GenIDRead = g.Running, true
+	if g.Running {
+		f.GenID = true
+	}
 	if err := lrReadServices(f); err != nil {
 		f.Errors = append(f.Errors, "services: "+err.Error())
 	}
