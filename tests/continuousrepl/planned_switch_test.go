@@ -277,6 +277,10 @@ func (x *stockSwitch) advance(t *testing.T, action string, moves int) {
 }
 
 func TestSQLitePlannedFailback(t *testing.T) {
+	if raw := os.Getenv("SIMM_ENDURANCE_MINUTES"); raw != "" {
+		runStockClock(t, raw)
+		return
+	}
 	rows := 256
 	if raw := os.Getenv("SIMM_SWITCH_ROWS"); raw != "" {
 		n, e := strconv.Atoi(raw)
@@ -285,42 +289,46 @@ func TestSQLitePlannedFailback(t *testing.T) {
 		}
 		rows = n
 	}
-	exerciseStockSwitch(t, rows, 16)
+	exerciseStockSwitch(t, rows, 16, 1)
 }
 
-func exerciseStockSwitch(t *testing.T, rows, batch int) {
+func exerciseStockSwitch(t *testing.T, rows, batch, cycles int) {
 	t.Helper()
 	x := startStockSwitch(t, rows)
-	original := x.grant
-	x.advance(t, "", batch) // original committed movements
-	x.handoff(t)
-	if x.grant.Site != 1 {
-		t.Fatal("writer did not move")
-	}
-	x.advance(t, "", batch)
-	x.advance(t, "truncate", 0)
-	x.advance(t, "close", 0)
-	x.advance(t, "", batch)
-	committed := x.grant.Head
-	x.handoff(t)
-	if x.grant.Site != 0 || x.grant.Head != committed {
-		t.Fatal("return changed application state")
-	}
-	x.advance(t, "", batch)
-	x.restart(t, x.current)
-	c := x.current.copies(t, rows)
-	check(t, x.control.Check(x.grant, c))
-	if err := x.control.Check(original, c); !errors.Is(err, cr.ErrWriterPin) {
-		t.Fatal("stale primary", err)
-	}
-	if x.grants != [2]int{2, 4} || x.reopens != 17 || x.current.last != 4*batch || x.grant.Revision != 9 {
-		t.Fatal(x.grants, x.reopens, x.grant)
+	for i := 1; i <= cycles; i++ {
+		original := x.grant
+		x.advance(t, "", batch) // continue from the preceding committed home copy
+		x.handoff(t)
+		if x.grant.Site != 1 {
+			t.Fatal("writer did not move")
+		}
+		x.advance(t, "", batch)
+		x.advance(t, "truncate", 0)
+		x.advance(t, "close", 0)
+		x.advance(t, "", batch)
+		committed := x.grant.Head
+		x.handoff(t)
+		if x.grant.Site != 0 || x.grant.Head != committed {
+			t.Fatal("return changed application state")
+		}
+		x.advance(t, "", batch)
+		x.restart(t, x.current)
+		c := x.current.copies(t, rows)
+		check(t, x.control.Check(x.grant, c))
+		if err := x.control.Check(original, c); !errors.Is(err, cr.ErrWriterPin) {
+			t.Fatal("stale primary", err)
+		}
+		if x.grants != [2]int{2 * i, 4 * i} || x.reopens != 17*i || x.current.last != 4*batch*i || x.grant.Revision != uint64(8*i+1) {
+			t.Fatal(x.grants, x.reopens, x.grant)
+		}
+		at, err := x.cfg.Guard.Cursor()
+		check(t, err)
+		if at.Segment != 0 || at.Point.Index != uint64(2+18*i) {
+			t.Fatal("changed signed history", at)
+		}
 	}
 	at, err := x.cfg.Guard.Cursor()
 	check(t, err)
-	if at.Segment != 0 || at.Point.Index != 20 {
-		t.Fatal("changed signed history", at)
-	}
 	check(t, x.control.Close())
 	check(t, x.cfg.Guard.Close())
 	check(t, cr.VerifyGuardArchive(context.Background(), os.DirFS(x.remote), x.logPub, at))
