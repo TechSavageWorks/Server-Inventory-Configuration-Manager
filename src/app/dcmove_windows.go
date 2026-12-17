@@ -25,6 +25,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 //go:embed Complete-DcMove.ps1
@@ -43,6 +45,29 @@ func dcMoveFiles(job string, authoritative bool) map[string]string {
 		"Complete-DcMove.cmd": bhB64([]byte(dcMoveCmd)),
 		"dc-move.json":        bhB64(opts),
 	}
+}
+
+// dcSourceGenID reads whether the job's old DC ran its VM-Generation ID
+// driver (rule 313), from the reading kept at the cutover's start, else the
+// latest readiness reading of any agent of the job.
+func (a *application) dcSourceGenID(job string) (running, known bool) {
+	s := a.lrStore()
+	if s == nil || job == "" {
+		return false, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, e := range s.load() {
+		if !strings.HasSuffix(k, "|"+job) {
+			continue
+		}
+		for _, f := range []*lrFacts{e.Before, e.Facts} {
+			if f != nil && f.DomainDC {
+				return f.GenIDRunning, f.GenIDRead
+			}
+		}
+	}
+	return false, false
 }
 
 // dcAuthoritativeFor reads the job's "Make SYSVOL authoritative" choice
@@ -116,6 +141,42 @@ func (h dcRegHive) GetString(path, name string) (string, bool, error) {
 	return v, true, nil
 }
 
+func (h dcRegHive) DeleteValue(path, name string) error {
+	k, err := h.open(path, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.DeleteValue(name)
+}
+
+// dcGenIDHereNow reads this computer's VM-Generation ID device (rule 313):
+// whether the gencounter driver runs, and the device instances it serves
+// (the volatile Services\gencounter\Enum key Windows keeps while it runs).
+func dcGenIDHereNow() dcGenIDHere {
+	var g dcGenIDHere
+	m, err := mgr.Connect()
+	if err == nil {
+		if s, err := m.OpenService("gencounter"); err == nil {
+			if st, err := s.Query(); err == nil && st.State == svc.Running {
+				g.Running = true
+			}
+			s.Close()
+		}
+		m.Disconnect()
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\gencounter\Enum`, registry.QUERY_VALUE); err == nil {
+		n, _, _ := k.GetIntegerValue("Count")
+		for i := uint64(0); i < n && i < 16; i++ {
+			if v, _, err := k.GetStringValue(fmt.Sprint(i)); err == nil && strings.TrimSpace(v) != "" {
+				g.Devices = append(g.Devices, v)
+			}
+		}
+		k.Close()
+	}
+	return g
+}
+
 func (h dcRegHive) SetDWORD(path, name string, value uint32) error {
 	k, err := h.open(path, registry.SET_VALUE|registry.QUERY_VALUE)
 	if err != nil {
@@ -129,6 +190,12 @@ func (h dcRegHive) SetDWORD(path, name string, value uint32) error {
 // a temporary HKLM key (RegLoadKey with SeBackup and SeRestore enabled),
 // runs dcPrepareHive on it and always unloads it, also on failure.
 func dcPrepareOfflineSystem(root string) (res dcPrepareResult, err error) {
+	return dcPrepareOfflineSystemFor(root, nil)
+}
+
+// dcPrepareOfflineSystemFor is dcPrepareOfflineSystem with the
+// VM-Generation ID proof (rule 313, dcPrepareHiveFor).
+func dcPrepareOfflineSystemFor(root string, sg *dcSafeguardInput) (res dcPrepareResult, err error) {
 	path := filepath.Join(root, `Windows\System32\config\SYSTEM`)
 	if _, serr := os.Stat(path); serr != nil {
 		return res, fmt.Errorf("the copy's registry (%s) was not found: %v", path, serr)
@@ -160,7 +227,7 @@ func dcPrepareOfflineSystem(root string) (res dcPrepareResult, err error) {
 			err = fmt.Errorf("the copy's registry could not be closed, so the change may not be saved: %w", syscall.Errno(rc))
 		}
 	}()
-	return dcPrepareHive(dcRegHive{root: name})
+	return dcPrepareHiveFor(dcRegHive{root: name}, sg)
 }
 
 // dcRunRemote runs Complete-DcMove.ps1 -Mode <mode> on the moved DC with
