@@ -7044,7 +7044,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.vm.inventory.vms.find(v=>v.id==='vm-app01').mediaImages=['[DS-SSD-01] ISO Files/en_windows_server_2022.iso'];
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:{known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:false,volumes:[{path:'D:\\',freeBytes:1099511627776,totalBytes:2199023255552,csv:false}]}});
   await f.page.keyboard.press('Alt+2');assert.equal(await f.page.locator('[data-tool="wizard"]').getAttribute('aria-pressed'),'true','New migration is the first thing in Migration and replication');
-  assert(await f.page.locator('#migMoreTools > summary').isVisible(),'the specialized tools are grouped under Manual & specialized tools');
+  assert(await f.page.locator('#migMoreTools > summary').isVisible(),'the specialized tools are grouped under Manual tools');
   assert.equal(await f.page.locator('#nwWhy').textContent(),'Choose what you are moving.');assert(await f.page.locator('#nwNext').isDisabled());
   await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
   assert(await f.page.locator('[data-nw-pick="vm-legacy03"]').isDisabled(),'a blocked VM cannot be ticked');assert((await f.page.locator('#nwVmList').textContent()).includes('Windows Server 2003 is not supported'),'and the list says why');
@@ -10742,12 +10742,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.uiPlace.saved={};await f.page.reload();
   await f.page.setViewportSize({width:1440,height:900});
   await f.page.keyboard.press('Alt+2');
-  // Default Migration rail: 6 primary items + closed #migMoreTools containing 10 specialized tools.
+  // Default Migration rail (streamlined 2026-12-17): New migration and Plans, then closed #migMoreTools (Manual tools) holding the other 14 tools.
   const primary=await f.page.locator('#migrationNav > .tool-group > .tool-item[data-tool]').evaluateAll(l=>l.map(x=>x.getAttribute('data-tool')));
-  assert.deepEqual(primary,['wizard','servers','hvbuild','plan','rollback','backups'],'6 primary Migration tools');
+  assert.deepEqual(primary,['wizard','servers'],'2 primary Migration tools');
   assert.equal(await f.page.locator('#migMoreTools').evaluate(d=>d.open),false,'Manual & specialized tools starts closed');
   const moreTools=await f.page.locator('#migMoreTools .tool-item[data-tool]').evaluateAll(l=>l.map(x=>x.getAttribute('data-tool')));
-  assert.equal(moreTools.length,10,'10 specialized tools inside #migMoreTools: '+moreTools.join(','));
+  assert.equal(moreTools.length,14,'14 manual tools inside #migMoreTools: '+moreTools.join(','));
   // Expanding persists across reload, and sameKinds padding matches across primary + specialized items.
   await f.page.locator('#migMoreTools > summary').click();
   assert.equal(await f.page.locator('#migMoreTools').evaluate(d=>d.open),true);

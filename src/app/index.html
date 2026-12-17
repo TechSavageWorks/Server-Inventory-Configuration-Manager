@@ -7795,6 +7795,10 @@ html body .vm-obj-head .vm-obj-meta { margin-top: calc(6*var(--sp) + 4px); }
 /* Buttons inside list cells stay Stitch's compact inline fix size (22 px), and Replicate's State column shortens its text before the list grows wider than its box. */
 html body .dp-table tbody td :is(.primary-button, .secondary-button) { height: 22px; min-height: 22px; padding: 0 8px; font-size: 11.5px; }
 html body .rp-jobs tbody td:nth-child(3) > .dp-cell { max-width: 180px; overflow: hidden; }
+
+/* Streamlined (2026-12-17, James: streamlined, guided, no duplicate controls).
+   The Reports library has one show/hide toggle and one "Open a saved report" button. */
+html body #repLibHide, html body #repLibShowBtn, html body #loadPreviousButton { display: none !important; }
 </style>
 </head>
 <body>
@@ -7896,7 +7900,7 @@ html body .rp-jobs tbody td:nth-child(3) > .dp-cell { max-width: 180px; overflow
     <div class="app-notice hidden" id="appNotice" role="status"><span id="appNoticeText"></span><button type="button" id="dismissNotice" aria-label="Dismiss message">Dismiss</button></div>
 
     <section class="tab-panel active" id="tabDiscovery" role="tabpanel" aria-labelledby="tabButtonDiscovery">
-      <div class="tool-layout"><nav class="tool-nav" id="discoveryNav" aria-label="Discovery tools"><div class="tool-group"><div class="tool-group-title">Find out what you have</div><button class="tool-item" type="button" data-tool="server" aria-pressed="false"><span class="tool-name">Servers</span><span class="tool-desc">Inventory and configuration of this server or other Windows servers, one, several or all at once: HTML, Word and a restore package.</span><span class="tool-runs"><b>Runs on</b> this server, or your admin computer for other servers</span></button><button class="tool-item" type="button" data-tool="directory" aria-pressed="false"><span class="tool-name">Directory and Exchange</span><span class="tool-desc">Read Active Directory, Exchange Server and Exchange Online: domain controllers, replication, policies, mailboxes and licenses.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button><button class="tool-item" type="button" data-tool="environment" aria-pressed="false"><span class="tool-name">Virtualization Platforms<span class="tab-badge tool-badge" id="vmwareTabBadge">Ready</span></span><span class="tool-desc">Read VMware, Hyper-V, Scale HyperCore, Proxmox VE, KVM and Nutanix inventories.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button><button class="tool-item" type="button" data-tool="hosts" aria-pressed="false"><span class="tool-name">Discovered systems</span><span class="tool-desc">Every host, cluster, server and domain server found so far, kept after it is removed.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button></div></nav>
+      <div class="tool-layout"><nav class="tool-nav" id="discoveryNav" aria-label="Discovery tools"><div class="tool-group"><div class="tool-group-title">Servers</div><button class="tool-item" type="button" data-tool="server" aria-pressed="false"><span class="tool-name">Servers</span><span class="tool-desc">Inventory and configuration of this server or other Windows servers, one, several or all at once: HTML, Word and a restore package.</span><span class="tool-runs"><b>Runs on</b> this server, or your admin computer for other servers</span></button><button class="tool-item" type="button" data-tool="directory" aria-pressed="false"><span class="tool-name">Directory and Exchange</span><span class="tool-desc">Read Active Directory, Exchange Server and Exchange Online: domain controllers, replication, policies, mailboxes and licenses.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button></div><div class="tool-group"><div class="tool-group-title">Hosts</div><button class="tool-item" type="button" data-tool="environment" aria-pressed="false"><span class="tool-name">Virtualization Platforms<span class="tab-badge tool-badge" id="vmwareTabBadge">Ready</span></span><span class="tool-desc">Read VMware, Hyper-V, Scale HyperCore, Proxmox VE, KVM and Nutanix inventories.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button><button class="tool-item" type="button" data-tool="hosts" aria-pressed="false"><span class="tool-name">Discovered systems</span><span class="tool-desc">Every host, cluster, server and domain server found so far, kept after it is removed.</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button></div></nav>
       <div class="tool-host" id="discoveryHost"><div class="tool-current" id="discoveryCurrent"></div>
     <section class="tool-pane" id="tabSetup" aria-label="Servers: what to collect">
       <div class="srv-switch vm-views" role="group" aria-label="Servers">
@@ -8237,7 +8241,7 @@ html body .rp-jobs tbody td:nth-child(3) > .dp-cell { max-width: 180px; overflow
             <div class="rep-lib-tools">
               <input class="rep-lib-search" id="repLibSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Filter saved reports&hellip;" aria-label="Filter saved reports">
               <div class="rep-lib-actions">
-                <button class="secondary-button" id="repLibLoadFolder" type="button" title="Browse for an inventory or report folder">Load folder&hellip;</button>
+                <button class="secondary-button" id="repLibLoadFolder" type="button" title="Browse for an inventory or report folder">Open saved&hellip;</button>
                 <button class="primary-button" id="repLibGenerate" type="button" title="Open the 5-step report generator">Generate reports&hellip;</button>
               </div>
             </div>
@@ -8338,6 +8342,10 @@ html body .rp-jobs tbody td:nth-child(3) > .dp-cell { max-width: 180px; overflow
       <span class="tool-name">Migration history</span>
       <span class="tool-desc">Every migration that ran, with its steps, times and report.</span>
     </button>
+  </div>
+  <details class="rail-more" id="migMoreTools">
+    <summary><span class="rail-more-lead"><span class="rail-more-chev" aria-hidden="true">&#9656;</span><span>Manual tools</span></span><span class="rail-more-count">14</span></summary>
+    <div class="rail-more-list">
     <button class="tool-item" type="button" data-tool="hvbuild" aria-pressed="false">
       <span class="tool-name">Build Hyper-V hosts<span class="tab-badge tool-badge hidden" id="hvbuildBadge"></span></span>
       <span class="tool-desc">Build a standalone Windows host, create a failover cluster or add a node to one.</span>
@@ -8358,10 +8366,6 @@ html body .rp-jobs tbody td:nth-child(3) > .dp-cell { max-width: 180px; overflow
       <span class="tool-desc">Is each migrated VM still backed up, and why does it show twice in Acronis or the RMM?</span>
       <span class="tool-runs"><b>Runs on</b> your admin computer; reads Acronis and an RMM export</span>
     </button>
-  </div>
-  <details class="rail-more" id="migMoreTools">
-    <summary><span class="rail-more-lead"><span class="rail-more-chev" aria-hidden="true">&#9656;</span><span>Manual &amp; specialized tools</span></span><span class="rail-more-count">10</span></summary>
-    <div class="rail-more-list">
       <button class="tool-item" type="button" data-tool="replicate" aria-pressed="false">
         <span class="tool-name">Replicate servers<span class="tab-badge tool-badge" id="replicationTabBadge">Ready</span></span>
         <span class="tool-desc">Any Windows or Linux server, physical or virtual, kept in sync by an agent until cutover.</span>
