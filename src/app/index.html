@@ -7372,7 +7372,7 @@ html body .footer.status-bar {
 
 /* ---- Migrations rail: a slim icon column, widened on demand ---- */
 @media (min-width: 1px) {
-  body:not(.sd-rail-wide) .tool-nav.sd-rail.tool-nav {
+  body:not(.sd-rail-wide) #migrationNav.sd-rail, body:not(.sd-rail-wide) #discoveryNav.sd-rail {
     flex: 0 0 44px; width: 44px; padding: 6px 4px; gap: 2px; flex-direction: column; overflow-x: hidden; overflow-y: auto;
     background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
   }
