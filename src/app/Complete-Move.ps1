@@ -781,6 +781,12 @@ function Test-Dns {
     $asked = 'Asked ' + (@($servers) -join ', ') + ' for ' + (($names | ForEach-Object { $_[0] }) -join ', ') + '.'
     if ($left.Count -eq 0) { Add-Check 'dns' 'network' 'DNS records' 'pass' ('No self-assigned (169.254) address for ' + $fqdn + ', ' + $domain + ' or the global catalog. ' + $asked) $fixed }
     elseif (-not $canRemove) { Add-Check 'dns' 'network' 'DNS records' 'warn' ('DNS lists ' + ($left -join ', ') + '. This server has no DNS Server tools to remove them; it is checked again at the next pass. Delete those A records in DNS Manager on a domain controller if they stay.') $fixed }
+    elseif (@('ok', 'fixed', 'skipped') -notcontains [string]$script:Health.clock.state) {
+        # Removing a record on another DNS server signs in with Kerberos, which
+        # fails while this clock is hours off (lab run 2: "Failed to get the
+        # zone information"); the next pass removes them once it is right.
+        Add-Check 'dns' 'network' 'DNS records' 'warn' ('DNS still lists ' + ($left -join ', ') + '. They could not be removed yet because this server''s clock is not right yet (sign-in to the DNS servers needs it); they are removed at the next pass after the clock is set.') $fixed
+    }
     else { Add-Check 'dns' 'network' 'DNS records' 'fail' ('DNS still lists ' + ($left -join ', ') + ', so computers may try that address. Delete those A records in DNS Manager on a domain controller.') $fixed }
 }
 
