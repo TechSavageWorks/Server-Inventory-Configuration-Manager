@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -182,6 +183,61 @@ func (r rvRecord) canOpenAccess(state string) bool {
 		return a.State == accessTestOriginal && f != nil && f.Hold == "" && f.Step == rvProtect && f.Writer == "original" && !f.ClientAt.IsZero()
 	}
 	return false
+}
+
+// Rule 319: when admitting traffic is refused, say which condition holds
+// and what to do. Only the words change; canOpenAccess still decides. A
+// check that already ran is never queued again for the same startup.
+func (r rvRecord) accessRefusal(next string, q rvConfirmation, check func(rvRecord) applicationProof, now time.Time) error {
+	a := r.Access
+	if r.Return != nil {
+		if err := r.rvCurrent(q); err != nil {
+			return err
+		}
+	}
+	if !a.active() {
+		return errors.New("client isolation is not active for this server. Reopen it to see its current state")
+	}
+	if a.Pending != "" {
+		return errors.New("the last isolation change is still being confirmed. Choose Check now; clients stay blocked until it is saved")
+	}
+	role := strings.TrimPrefix(next, "test-")
+	name := "replacement"
+	if role == accessOriginal {
+		name = "original server"
+	}
+	if a.State == next && next == "test-"+role {
+		if a.Choice.Applications && check != nil {
+			p := check(r)
+			switch {
+			case p.Passed:
+				return errors.New("the test client is already admitted and the application check passed. Choose Open access to admit ordinary clients")
+			case !p.At.IsZero():
+				return fmt.Errorf("the application check already ran for this startup and did not pass: %s It runs only once per startup, so it and its test writes are never repeated. Keep ordinary clients blocked, fix what it names and remove any test values it wrote, then choose Block to close the test client again", strings.TrimSpace(p.Message))
+			}
+			return errors.New("the test client is already admitted and the application check runs only once for this startup. Wait for its result with Check now; it will not be started a second time")
+		}
+		return fmt.Errorf("the test client is already admitted to the %s. Finish the client test and choose Open access, or choose Block to close it again", name)
+	}
+	if a.State == role {
+		return fmt.Errorf("ordinary clients already reach the %s. There is nothing more to admit", name)
+	}
+	if next == role && a.State == accessClosed {
+		return errors.New("allow the test client and complete its check before opening access to ordinary clients")
+	}
+	if a.expiredApproval(now) {
+		return errBootExpired
+	}
+	if !a.startupOK(role) {
+		if a.Startup != nil && a.Startup.State == bootAttention && a.Startup.Message != "" {
+			return errors.New("Windows startup on the " + name + " needs attention: " + a.Startup.Message)
+		}
+		return fmt.Errorf("Windows startup on the %s is not confirmed yet. Wait for the startup check with Check now; clients stay blocked", name)
+	}
+	if r.Return != nil {
+		return errors.New("the guided return is at a different step. Follow the step it shows; clients stay blocked")
+	}
+	return errors.New("traffic cannot be admitted from this state. Choose Check now to reload the record; clients stay blocked")
 }
 
 func (s *rvStore) accessPublish(r *rvRecord, next, ref string) error {

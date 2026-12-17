@@ -165,6 +165,42 @@ func TestRawSinkRefusesDisksThatHoldDataOrAnotherCopy(t *testing.T) {
 	}
 }
 
+// Windows stamps only a disk signature on a raw disk it sees (rule 315): the
+// Phase 7 lab's new Hyper-V disk read "holds data" on receiver media with
+// bytes 440-443 set and nothing else. That disk is blank and takes a copy;
+// one more byte, or the 0x55AA marker, still makes it a disk in use.
+func TestRawBlankAllowsOnlyAWindowsDiskSignature(t *testing.T) {
+	size := int64(8 << 20)
+	stamped := &vmMemoryDevice{data: make([]byte, size), id: "serial-stamped"}
+	copy(stamped.data[440:], []byte{0xD4, 0x16, 0xD4, 0x16})
+	if blank, err := vmDeviceIsBlank(stamped); err != nil || !blank {
+		t.Fatalf("a raw disk with only a Windows disk signature is not blank: %v %v", blank, err)
+	}
+	if stamped.data[440] != 0xD4 || stamped.writes != 0 {
+		t.Fatal("the blank check changed the disk")
+	}
+	for name, mark := range map[string]func([]byte){
+		"marker":     func(d []byte) { copy(d[510:], []byte{0x55, 0xAA}) },
+		"entry":      func(d []byte) { d[446+4] = 0x07 },
+		"boot code":  func(d []byte) { d[0] = 0xEB },
+		"next byte":  func(d []byte) { d[444] = 1 },
+		"before":     func(d []byte) { d[439] = 1 },
+		"backup GPT": func(d []byte) { copy(d[len(d)-512:], []byte("EFI PART")) },
+	} {
+		used := &vmMemoryDevice{data: make([]byte, size), id: "serial-" + name}
+		copy(used.data[440:], []byte{0xD4, 0x16, 0xD4, 0x16})
+		mark(used.data)
+		if blank, err := vmDeviceIsBlank(used); err != nil || blank {
+			t.Fatalf("%s: a disk in use was called blank", name)
+		}
+	}
+	data := vmTestDiskBytes(size)
+	result, err := vmCopyTo(context.Background(), &vmBytesSource{data: data, name: "stamped"}, newVMRawSink(stamped, t.TempDir(), false), vmCopyOptions{ChunkSize: 1 << 20, Verify: true})
+	if err != nil || !result.State.Verified || !bytes.Equal(stamped.data[:len(data)], data) {
+		t.Fatalf("the stamped blank disk did not take the copy: %v", err)
+	}
+}
+
 func TestRawSinkWritesIntoAnImageFile(t *testing.T) {
 	folder := t.TempDir()
 	size := int64(36 << 20)

@@ -18,6 +18,30 @@ func TestApplicationProviderSyntax(t *testing.T) {
 	}
 }
 
+// The fixture test below replaces Confirm-SimmProbeRow, so check the real
+// connection string here without connecting (rule 314). SqlClient accepts
+// only [protocol:]host[,port]; "tcp,host,1433" fails with error 25.
+func TestApplicationProviderConnectionString(t *testing.T) {
+	const check = `$ErrorActionPreference='Stop'
+$b=New-Object System.Data.SqlClient.SqlConnectionStringBuilder (Get-SimmProbeConnectionString '10.88.0.10')
+if($b.DataSource -cne 'tcp:10.88.0.10,1433'){throw ('data source '+$b.DataSource)}
+if($b.InitialCatalog -cne 'SIMMRecovery' -or !$b.IntegratedSecurity -or !$b.Encrypt -or $b.TrustServerCertificate -or $b.Pooling -or $b.ConnectTimeout -ne 8){throw 'settings'}
+foreach($bad in @('10.88.0.10,1433','host.example','10.88.0.10;Database=master','')){
+ $ok=$false
+ try { [void](Get-SimmProbeConnectionString $bad); $ok=$true } catch {}
+ if($ok){throw ('accepted '+$bad)}
+}
+'passed'
+`
+	cmd := exec.Command(powershellPath(), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", applicationSQL+check)
+	if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "passed" {
+		t.Fatalf("SQL probe connection string: %v %s", err, out)
+	}
+	if strings.Contains(applicationScript, "tcp,") {
+		t.Fatal("the probe still uses the invalid tcp, data source")
+	}
+}
+
 // Exercise the same file and permission checks as the service. SQL is an
 // in-memory table here. There is no connection string or network endpoint.
 func TestApplicationProviderDisposableFixtures(t *testing.T) {
