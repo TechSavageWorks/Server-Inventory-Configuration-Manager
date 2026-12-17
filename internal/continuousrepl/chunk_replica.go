@@ -60,7 +60,17 @@ func (r ChunkReplica) ready(ctx context.Context, g *GuardedFiles, validate func(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if g == nil || g.local == nil || r.Store == nil || r.Store.chunkStorage == nil || r.Store.plan.pin != r.Index.pin || validate == nil {
+	if validate == nil {
+		return nil, ErrCheckpoint
+	}
+	return r.signedPlan(ctx, g)
+}
+
+func (r ChunkReplica) signedPlan(ctx context.Context, g *GuardedFiles) (*chunkStorage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if g == nil || g.local == nil || g.local.witness == nil || g.exchange == nil || r.Store == nil || r.Store.chunkStorage == nil || r.Store.plan.pin != r.Index.pin {
 		return nil, ErrCheckpoint
 	}
 	s := r.Store.chunkStorage

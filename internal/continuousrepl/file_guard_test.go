@@ -23,8 +23,13 @@ type guardFixture struct {
 
 func makeGuard(t *testing.T) *guardFixture {
 	t.Helper()
-	x := &guardFixture{home: t.TempDir(), remote: t.TempDir()}
-	x.first, _, _ = sampleFiles(t)
+	s, _, _ := sampleFiles(t)
+	return guardForIndex(t, s)
+}
+
+func guardForIndex(t *testing.T, s FileSet) *guardFixture {
+	t.Helper()
+	x := &guardFixture{home: t.TempDir(), remote: t.TempDir(), first: s}
 	pub, writer, err := ed25519.GenerateKey(nil)
 	requireOK(t, err)
 	x.writer = writer
