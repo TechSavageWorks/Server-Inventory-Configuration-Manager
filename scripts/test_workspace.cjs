@@ -916,10 +916,14 @@ function apartControls(page){return page.evaluate(()=>{
  const items=[...root.querySelectorAll(ctl)].filter(e=>vis(e)&&!docked(e)&&!e.closest('.toggle,.path-pick,.path-row,.tool-nav,.wz-stepper,[role=tablist],.vm-inv-views,.seg,.btn-group,.mp-summary,.nw-tiles,.vm-tiles,.status-track,.gd-choices,.nw-choices')&&!(e.matches('label.vm-field')&&e.querySelector(ctl))&&!e.matches('[data-tsort-button]')).filter(e=>!(e.matches('input,select,textarea')&&e.closest('label.vm-field,label.vm-check,label.cfm-tick')));
  const shown=e=>{let r=e.getBoundingClientRect(),L=r.left,T=r.top,R=r.right,B=r.bottom;for(let p=e.parentElement;p&&p!==document.documentElement;p=p.parentElement){const cs=getComputedStyle(p);if(cs.overflowX!=='visible'||cs.overflowY!=='visible'){const q=p.getBoundingClientRect();L=Math.max(L,q.left);T=Math.max(T,q.top);R=Math.min(R,q.right);B=Math.min(B,q.bottom);}}return {left:L,top:T,right:R,bottom:B,width:R-L,height:B-T};};
  const boxes=items.map(e=>({e,r:shown(e)})).filter(b=>b.r.width>4&&b.r.height>4);
+ // A modal drawer sits in the top layer above the page, so a control
+ // under it is covered, not overlapped (rule 314 drawers).
+ const modalOf=e=>{const d=e.closest('dialog[open]');return d&&d.matches(':modal')?d:null;};
+ const inOtherLayer=(x,y)=>modalOf(x)!==modalOf(y);
  for(let a=0;a<boxes.length;a++){for(let b=0;b<boxes.length;b++){if(a===b){continue;}const A=boxes[a].r,B=boxes[b].r;
   const overlapY=Math.min(A.bottom,B.bottom)-Math.max(A.top,B.top);if(overlapY<Math.min(A.height,B.height)*0.5){continue;}
   const gap=B.left-A.right;if(gap>=-1&&gap<4&&!boxes[a].e.contains(boxes[b].e)&&!boxes[b].e.contains(boxes[a].e)){bad.push(name(boxes[a].e)+' touches '+name(boxes[b].e)+' ('+Math.round(gap)+' px)');}
-  const overlapX=Math.min(A.right,B.right)-Math.max(A.left,B.left);if(overlapX>2&&overlapY>2&&a<b&&!boxes[a].e.contains(boxes[b].e)&&!boxes[b].e.contains(boxes[a].e)){bad.push(name(boxes[a].e)+' overlaps '+name(boxes[b].e));}
+  const overlapX=Math.min(A.right,B.right)-Math.max(A.left,B.left);if(overlapX>2&&overlapY>2&&a<b&&!inOtherLayer(boxes[a].e,boxes[b].e)&&!boxes[a].e.contains(boxes[b].e)&&!boxes[b].e.contains(boxes[a].e)){bad.push(name(boxes[a].e)+' overlaps '+name(boxes[b].e));}
  }}
  // Fields side by side in one row line up (2026-11-29, owner: Build
  // Hyper-V hosts' Management VLAN box sat higher than the boxes beside it
@@ -12250,7 +12254,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpSetupTargetPane').classList.contains('hidden')&&document.querySelector('#rpPush').classList.contains('hidden'));
   await checkDrawerGeom('#rpSetupFold');
   assert(await f.page.locator('#rpTargetPushBtn').isVisible(),'#rpTargetPushBtn visible under Target server role');
-  assert.deepEqual(await apartControls(f.page),[],'no apartControls violations in #rpSetupFold Target view');
+  {const v=await apartControls(f.page);assert.deepEqual(v,[],'no apartControls violations in #rpSetupFold Target view: '+JSON.stringify(v));}
   await f.page.locator('[data-rp-add-role="source"]').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpPush').classList.contains('hidden'));
   await f.page.locator('#rpSetupClose').click();
