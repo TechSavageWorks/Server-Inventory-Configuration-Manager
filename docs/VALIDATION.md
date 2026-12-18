@@ -1,3 +1,12 @@
+## SIMM 3.6.13 and 3.6.14 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.13 | `01fa5d71` | 50233161349 (success) | `acf3086f68c4c6fee34a5d9802e79706685933894e05d38ae9a34c2ab9e03ea2` |
+| 3.6.14 | `114effd2` | 50303030681 (success) | `643ffeb6c39443a178d765941e09d3a839d487e65b02209f9ac3372e546d00a4` |
+
+Both releases have 18 assets and the update feed served each version after publication. The release runs used the quick set on the signed build (rule 183); the full suite ran in CI on the source pull requests. 3.6.13's redesign was checked by the owner on signed preview build 8 (run 50130117902). Not field-validated: the redesigned workspace on Windows Server 2012 with Edge 109, adding a DC and creating a new forest on a real domain.
+
 ## Phase 7 full Windows migration and return
 
 This rehearsal follows the [guided return procedure](#return-to-the-original-server) for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Use a disposable original (A), a separate destination (B) and an independent client. Keep the client ledger and fallback outside both system disks. Keep the network private. Record the VM IDs, boot disk identities, exact builds and UTC times privately. A cloned computer name or a missed health check cannot establish which machine is serving.
