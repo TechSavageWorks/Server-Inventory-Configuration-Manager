@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 
@@ -20,10 +21,12 @@ import (
 // One serial test owner retains the authoritative tip outside all
 // restored files. Discard the reply only after replacing the exact tip.
 type stockRegister struct {
-	roles cr.RoleRegister
-	at    cr.GuardPoint
-	drop  bool
-	lost  int
+	roles   cr.RoleRegister
+	at      cr.GuardPoint
+	drop    bool
+	lost    int
+	history *cr.RoleHistory
+	bridges uint64
 }
 
 func newStockRegister(t *testing.T) *stockRegister {
@@ -48,6 +51,65 @@ func newStockRegister(t *testing.T) *stockRegister {
 		},
 	}
 	return r
+}
+
+func (r *stockRegister) open(cfg cr.CopyConfig, reg cr.RoleRegister) (*cr.CopyAuthority, error) {
+	if r.history != nil {
+		return r.history.Open(cfg, reg)
+	}
+	return cr.OpenRegisteredCopies(cfg, reg)
+}
+
+// At a full ready interval, keep the exact grant, both copies and the
+// application cursor fixed. Lose the bridge reply before any local seal.
+// Restore from the independent decision without repeating the comparison.
+func (x *stockSwitch) rollStock(t *testing.T) {
+	t.Helper()
+	r, g := x.register, x.grant
+	h := r.history
+	if h == nil || g.Revision == 1 || (g.Revision-1)%h.Intervals != 0 {
+		return
+	}
+	prior, calls, lost := r.at, x.grants, r.lost
+	cursor, err := x.cfg.Guard.Cursor()
+	check(t, err)
+	check(t, x.control.Close())
+	c := x.current.copies(t, x.rows)
+	// The same valid database is inconsistent with one extra committed
+	// movement. Reject that expectation on the second copy before voting.
+	bad, seen := c, false
+	bad[1].Validate = func(files []cr.FixtureFile) error {
+		seen = true
+		return stockRecovery(t, files, x.rows, x.current.last+1, 512)
+	}
+	if e := h.Roll(x.cfg, r.roles, g, bad, prior); !errors.Is(e, cr.ErrReconcile) || !seen || r.at != prior {
+		t.Fatal("accepted wrong movement count", e, seen)
+	}
+	x.acknowledgement(t, func() error { return h.Roll(x.cfg, r.roles, g, c, prior) })
+	exact := r.at
+	if a, e := h.Open(x.cfg, r.roles); a != nil || !errors.Is(e, cr.ErrWriterPin) {
+		t.Fatal("missing signed successor", e)
+	}
+	check(t, x.cfg.Guard.Close())
+	x.cfg.Guard, err = cr.OpenGuardSupervisor(x.supervisor)
+	check(t, err)
+	check(t, h.Resume(x.cfg, r.roles, g, c, prior))
+	check(t, h.Verify(context.Background(), os.DirFS(r.roles.LogDir), r.roles.Pinned, exact))
+	if a, e := cr.OpenRegisteredCopies(x.cfg, r.roles); a != nil || !errors.Is(e, cr.ErrWriterPin) {
+		t.Fatal("single-file owner followed a sealed writer", e)
+	}
+	x.control, err = h.Open(x.cfg, r.roles)
+	check(t, err)
+	check(t, x.control.Check(g, c))
+	after, err := x.cfg.Guard.Cursor()
+	check(t, err)
+	r.bridges++
+	if after != cursor || x.grants != calls || r.lost != lost+1 || r.at != exact ||
+		exact.Index != prior.Index+1 || exact.Index != 2*g.Revision-1+r.bridges || exact.Digest == prior.Digest {
+		t.Fatal("continuation changed the application or consumed another decision")
+	}
+	t.Logf("stock bridge intervals=%d segment=%d revision=%d site=%d moves=%d prior=%d next=%d application=%d grants=%d lost=%d",
+		h.Intervals, r.bridges, g.Revision, g.Site, x.current.last, prior.Index, exact.Index, cursor.Point.Index, calls[0]+calls[1], r.lost)
 }
 
 func (x *stockSwitch) acknowledgement(t *testing.T, call func() error) {
@@ -103,7 +165,7 @@ func (x *stockSwitch) reopenRoles(t *testing.T) {
 	var err error
 	x.cfg.Guard, err = cr.OpenGuardSupervisor(x.supervisor)
 	check(t, err)
-	x.control, err = cr.OpenRegisteredCopies(x.cfg, x.register.roles)
+	x.control, err = x.register.open(x.cfg, x.register.roles)
 	check(t, err)
 }
 
@@ -135,7 +197,7 @@ func (x *stockSwitch) refuseRestoredRoles(t *testing.T, v stockRestore) {
 	check(t, cfg.Guard.Inspect(x.current.copies(t, x.rows)[0]))
 	r := x.register.roles
 	r.LogDir = v.log
-	if a, e := cr.OpenRegisteredCopies(cfg, r); a != nil || !errors.Is(e, cr.ErrWriterPin) {
+	if a, e := x.register.open(cfg, r); a != nil || !errors.Is(e, cr.ErrWriterPin) {
 		t.Fatal("accepted old writer", e)
 	}
 	check(t, cfg.Guard.Close())
@@ -155,7 +217,7 @@ func (x *stockSwitch) verifyRegisteredStop(t *testing.T, site uint8, last int) {
 	t.Helper()
 	start := time.Now()
 	g := x.grant
-	if g.Site != site || x.current.last != last || x.register.at.Index != 2*g.Revision-1 {
+	if g.Site != site || x.current.last != last || x.register.at.Index != 2*g.Revision-1+x.register.bridges {
 		t.Fatal("wrong site, transaction or independent point", g, last, x.register.at)
 	}
 	c := x.current.copies(t, x.rows)
@@ -182,6 +244,7 @@ func (x *stockSwitch) verifyRegisteredStop(t *testing.T, site uint8, last int) {
 	}
 	t.Logf("registered stop rows=%d revision=%d site=%d moves=%d role_entries=%d wal_id=%d wal_bytes=%d digest=%x next=%x check_ns=%d",
 		x.rows, g.Revision, site, last, x.register.at.Index, wal, size, stockDigest(x.rows, last, 512), stockDigest(x.rows, last+1, 512), time.Since(start).Nanoseconds())
+	x.rollStock(t)
 }
 
 // Finish each history by losing the reservation reply itself. The
@@ -225,6 +288,17 @@ func registeredStockHistory(t *testing.T, rows, batch int) {
 	t.Helper()
 	r := newStockRegister(t)
 	x := prepareStockSwitch(t, rows, r)
+	var expected uint64
+	if raw := os.Getenv("SIMM_STOCK_ROLE_INTERVALS"); raw != "" {
+		n, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil || n == 0 || n > 10 {
+			t.Fatal("expected SIMM_STOCK_ROLE_INTERVALS from 1 through 10")
+		}
+		r.history = &cr.RoleHistory{Intervals: n}
+		expected = 10 / n
+		x.closeRoles(t)
+		x.reopenRoles(t)
+	}
 	x.verifyRegisteredStop(t, 0, 0)
 	x.advance(t, "", batch)
 	x.verifyRegisteredStop(t, 0, batch)
@@ -273,13 +347,18 @@ func registeredStockHistory(t *testing.T, rows, batch int) {
 	x.consumeLastPermit(t)
 	at, err := x.cfg.Guard.Cursor()
 	check(t, err)
-	if x.grants != [2]int{2, 4} || x.reopens != 33 || x.grant.Revision != 11 || r.lost != 15 || r.at.Index != 22 || at.Segment != 0 || at.Point.Index != 20 {
+	if x.grants != [2]int{2, 4} || x.reopens != 33 || x.grant.Revision != 11 || r.bridges != expected ||
+		r.lost != 15+int(expected) || r.at.Index != 22+expected || at.Segment != 0 || at.Point.Index != 20 {
 		t.Fatal("incomplete history", x.grants, x.reopens, x.grant, r.lost, r.at, at)
 	}
 	x.closeRoles(t)
 	ctx := context.Background()
 	check(t, cr.VerifyGuardArchive(ctx, os.DirFS(x.remote), x.logPub, at))
-	check(t, cr.VerifyGuardArchive(ctx, os.DirFS(r.roles.LogDir), r.roles.Pinned, cr.GuardCursor{Point: r.at}))
+	if r.history == nil {
+		check(t, cr.VerifyGuardArchive(ctx, os.DirFS(r.roles.LogDir), r.roles.Pinned, cr.GuardCursor{Point: r.at}))
+	} else {
+		check(t, r.history.Verify(ctx, os.DirFS(r.roles.LogDir), r.roles.Pinned, r.at))
+	}
 	t.Logf("registered history rows=%d batch=%d movements=%d switches=4 grants=%d reopens=%d restored_refusals=2 lost_replies=%d role_entries=%d application_entries=%d final=%x",
 		rows, batch, x.current.last, x.grants[0]+x.grants[1], x.reopens, r.lost, r.at.Index, at.Point.Index, stockDigest(rows, x.current.last, 512))
 }

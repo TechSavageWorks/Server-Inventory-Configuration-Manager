@@ -153,7 +153,7 @@ func (x *stockSwitch) restart(t *testing.T, data *switchedStock) {
 	if x.register == nil {
 		x.control, err = cr.OpenCopyAuthority(x.cfg)
 	} else {
-		x.control, err = cr.OpenRegisteredCopies(x.cfg, x.register.roles)
+		x.control, err = x.register.open(x.cfg, x.register.roles)
 	}
 	check(t, err)
 	x.reopens++
