@@ -125,13 +125,16 @@ func TestRoleHistoryCapacity(t *testing.T) {
 	cycles := 1
 	switch os.Getenv("SIMM_ROLE_HISTORY") {
 	case "":
+	case "paired":
+		h.Intervals = 2047
+		cycles = 2
 	case "full":
 		h.Intervals = 16383
 	case "twice":
 		h.Intervals = 16383
 		cycles = 2
 	default:
-		t.Fatal("expected SIMM_ROLE_HISTORY unset, full or twice")
+		t.Fatal("expected SIMM_ROLE_HISTORY unset, paired, full or twice")
 	}
 	width := 1 + 2*h.Intervals
 	r := newRegister(t)
@@ -142,6 +145,7 @@ func TestRoleHistoryCapacity(t *testing.T) {
 	start := time.Now()
 	var switches uint64
 	for i := 1; i <= cycles; i++ {
+		done := measureRoles(t, i, "switches")
 		window := time.Now()
 		for j := uint64(1); j <= h.Intervals; j++ {
 			g := x.grant
@@ -159,17 +163,25 @@ func TestRoleHistoryCapacity(t *testing.T) {
 				window = time.Now()
 			}
 		}
+		done()
 		prior := rolePoint(t, r, width*uint64(i))
+		done = measureRoles(t, i, "open-full")
 		x.reopen(t)
+		done()
+		done = measureRoles(t, i, "full-and-verify")
 		checkRoleFull(t, x, prior)
+		done()
+		done = measureRoles(t, i, "lost-roll")
 		if i == 1 {
 			// The participant commits the bridge, then exits with no reply.
 			requireError(t, h.Roll(x.config, *r, x.grant, x.sites, prior), ErrReconcile)
+			done()
 			p.stop(t, 43)
 			requireOK(t, guardAbsent(guardPath(r.LogDir, 1)))
 			p.start(t, "drop", 2*width+1)
 		} else {
 			requireError(t, h.Roll(x.config, *r, x.grant, x.sites, prior), ErrReconcile)
+			done()
 			p.stop(t, 0)
 			p.start(t, "", 0)
 		}
@@ -178,21 +190,28 @@ func TestRoleHistoryCapacity(t *testing.T) {
 			t.Fatal("missing successor accepted")
 		}
 		requireError(t, h.Roll(x.config, *r, x.grant, x.sites, prior), ErrWriterPin)
+		done = measureRoles(t, i, "resume")
 		requireOK(t, h.Resume(x.config, *r, x.grant, x.sites, prior))
+		done()
 		if rolePoint(t, r, prior.Index+1) != committed {
 			t.Fatal("second decision")
 		}
+		done = measureRoles(t, i, "verify")
 		requireOK(t, h.Verify(context.Background(), os.DirFS(r.LogDir), r.Pinned, committed))
+		done()
 		body := guardContents(t, r.LogDir, uint64(i-1))
 		seed := guardContents(t, r.LogDir, uint64(i))
 		if int64(len(body)) != roleArchiveSize(uint64(i-1), width) || len(seed) != 2*guardEntry || sha256.Sum256(seed[guardEntry:]) != committed.Digest {
 			t.Fatal("wrong archived lengths")
 		}
+		done = measureRoles(t, i, "open-child")
 		x.reopen(t)
 		requireOK(t, x.control.Check(x.grant, x.sites))
+		done()
 		requireError(t, x.control.Check(first, x.sites), ErrWriterPin)
 		t.Logf("roll=%d previous=%d next=%d sealed_bytes=%d child_bytes=%d writer_calls=%d", i, prior.Index, committed.Index, len(body), len(seed), x.grants)
 	}
+	finishWrite := measureRoles(t, cycles, "one-write")
 	before := x.grant
 	x.position(t, 0, 2)
 	x.write(t)
@@ -201,6 +220,7 @@ func TestRoleHistoryCapacity(t *testing.T) {
 		t.Fatal("writer was lost or repeated")
 	}
 	x.position(t, 0, 5)
+	finishWrite()
 	final := rolePoint(t, r, uint64(cycles)*width+3)
 	p.stop(t, 0)
 	p.start(t, "", 0)
@@ -209,4 +229,6 @@ func TestRoleHistoryCapacity(t *testing.T) {
 	requireOK(t, x.control.Close())
 	requireOK(t, h.Verify(context.Background(), os.DirFS(r.LogDir), r.Pinned, final))
 	t.Logf("segments=%d switches=%d final=%d site=%d verified_writes=%d elapsed_ns=%d", cycles+1, switches, final.Index, x.grant.Site, x.grants, time.Since(start).Nanoseconds())
+	p.stop(t, 0)
+	replaySwitches(t, x, p.boot.Keeper, first, final, cycles, h.Intervals)
 }
