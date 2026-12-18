@@ -29530,7 +29530,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     isoFacts(box,a);
     if(a.choice.applications&&a.state.indexOf('test-')===0){
       var result=r.application;
-      rcAdd(box,'p','migrate-help',result?((result.at&&result.at.indexOf('0001')!==0?fmtWhen(result.at)+' · ':'')+result.message):'Ordinary clients remain blocked. Reload to check Target Service progress.');
+      rcAdd(box,'p','migrate-help',result?((({pass:'Pass · ',review:'Review · ',fail:'Fail · '})[result.verdict]||'')+(result.at&&result.at.indexOf('0001')!==0?fmtWhen(result.at)+' · ':'')+result.message):'Ordinary clients remain blocked. Reload to check Target Service progress.');
     }
     var bar=rcAdd(box,'div','migrate-row');
     function option(key,label,primary){rcButton(bar,label,key,function(){isoConfirm(v,key,label);},primary);}

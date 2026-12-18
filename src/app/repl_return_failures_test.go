@@ -296,8 +296,8 @@ func (x *returnFailureTrial) applicationCheck(t *testing.T, r rvRecord, d *tripD
 		return nil
 	}
 	binding := nativeHash(applicationRequest(r))
-	returnOK(t, runApplication(path, binding, verify, probe))
-	returnRefuse(t, runApplication(path, binding, verify, probe))
+	returnOK(t, runApplication(path, binding, "", verify, probe))
+	returnRefuse(t, runApplication(path, binding, "", verify, probe))
 	proof := readApplication(path)
 	if !proof.Passed || len(*ledger) != 6 {
 		t.Fatal("test writes missing or repeated", proof.Message)

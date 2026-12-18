@@ -215,7 +215,7 @@ func (j *configurationJob) check(t *testing.T, path string, plan rvRecord) {
 		}
 		return nil
 	}
-	returnOK(t, runApplication(path, nativeHash(plan), verify, probe))
+	returnOK(t, runApplication(path, nativeHash(plan), "", verify, probe))
 }
 
 func TestRecoveryConfigurationJobs(t *testing.T) {
