@@ -21478,7 +21478,10 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     placeSave();if(o.moved){o.moved();}
   }
   function tmFocusOf(node,o){return o.focus?o.focus(node):node;}
-  function tmMenuClose(back){if(!tmMenuEl){return;}var m=tmMenuEl;tmMenuEl=null;if(m.parentNode){m.parentNode.removeChild(m);}if(m.onClosed){m.onClosed(m.ctxRan||null);}if(back&&m.tmBack&&document.contains(m.tmBack)){m.tmBack.focus();}}
+  function tmMenuClose(back){if(!tmMenuEl){return;}var m=tmMenuEl;tmMenuEl=null;if(m.parentNode){m.parentNode.removeChild(m);}if(m.onClosed){m.onClosed(m.ctxRan||null);}if(back&&m.tmBack){var tb=m.tmBack;
+    // A list redrawn while the menu was open replaced the row: go back to the row with the same id.
+    if(!document.contains(tb)&&tb.getAttribute&&tb.getAttribute('data-dp-id')){var tid=tb.getAttribute('data-dp-id');tb=Array.prototype.filter.call(document.querySelectorAll('tr[data-dp-id]'),function(t){return t.getAttribute('data-dp-id')===tid;})[0]||null;}
+    if(tb&&document.contains(tb)){tb.focus();}}}
   function tmMenu(strip,o,node,x,y){
     tmMenuClose(false);
     var items=tmItems(strip,o),i=items.indexOf(node),label=o.label?o.label(node):'this tab',saved=!!tmSaved(o.key);
