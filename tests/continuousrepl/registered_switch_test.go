@@ -286,7 +286,10 @@ func (x *stockSwitch) consumeLastPermit(t *testing.T) {
 
 func registeredStockHistory(t *testing.T, rows, batch int) {
 	t.Helper()
-	r := newStockRegister(t)
+	exerciseRegisteredStock(t, rows, batch, newStockRegister(t))
+}
+func exerciseRegisteredStock(t *testing.T, rows, batch int, r *stockRegister) {
+	t.Helper()
 	x := prepareStockSwitch(t, rows, r)
 	var expected uint64
 	if raw := os.Getenv("SIMM_STOCK_ROLE_INTERVALS"); raw != "" {
@@ -364,9 +367,13 @@ func registeredStockHistory(t *testing.T, rows, batch int) {
 }
 
 func TestSQLiteRegisteredFailback(t *testing.T) {
+	registeredStockTrials(t, "SIMM_REGISTERED_STOCK", registeredStockHistory)
+}
+func registeredStockTrials(t *testing.T, selection string, history func(*testing.T, int, int)) {
+	t.Helper()
 	var duration time.Duration
 	rows, batch := 256, 16
-	switch os.Getenv("SIMM_REGISTERED_STOCK") {
+	switch os.Getenv(selection) {
 	case "":
 	case "scale":
 		rows, batch = 8192, 64
@@ -377,7 +384,7 @@ func TestSQLiteRegisteredFailback(t *testing.T) {
 	case "120m":
 		duration = 2 * time.Hour
 	default:
-		t.Fatal("expected SIMM_REGISTERED_STOCK unset, scale, 1m, 60m or 120m")
+		t.Fatalf("expected %s unset, scale, 1m, 60m or 120m", selection)
 	}
 	start := time.Now()
 	var chain [32]byte
@@ -391,7 +398,7 @@ func TestSQLiteRegisteredFailback(t *testing.T) {
 		began := time.Now()
 		complete := false
 		if !t.Run(fmt.Sprintf("history-%05d", n), func(t *testing.T) {
-			registeredStockHistory(t, rows, batch)
+			history(t, rows, batch)
 			complete = true
 		}) {
 			t.FailNow()
