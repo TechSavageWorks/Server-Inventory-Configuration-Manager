@@ -46,7 +46,7 @@ func resumeAllocation(t *testing.T, dir string, a, b Stream, unchanged func()) {
 }
 
 func TestAllocationDiskFull(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	for _, name := range []string{"source.crq", "capture.crq", "capture.head", "target.crq"} {
 		for _, point := range []string{"create", "empty", "write", "partial", "sync"} {
 			t.Run(name+"/"+point, func(t *testing.T) {
@@ -98,7 +98,7 @@ func TestAllocationDiskFull(t *testing.T) {
 }
 
 func TestAllocationReceiptFailure(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	for n := 1; n <= 6; n++ {
 		for _, point := range []string{"partial", "rename", "flush"} {
 			t.Run(fmt.Sprintf("step%d/%s", n, point), func(t *testing.T) {

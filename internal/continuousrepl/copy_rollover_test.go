@@ -35,7 +35,7 @@ func checkRoleFull(t *testing.T, x *copyFixture, prior GuardPoint) {
 }
 
 func TestRoleHistory(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	r := newRegister(t)
 	h := RoleHistory{Intervals: 1}
 	x := rollingPair(t, r, h)

@@ -111,7 +111,7 @@ func inspectAccounts(images [][]byte) error {
 }
 
 func TestFrozenGroupRestart(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	t.Run("mixed histories", checkMixedAccountHistories)
 	for _, n := range []int{2, 3, 4, 8} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
@@ -208,7 +208,7 @@ func (f frozenAccounts) checkBacklog(t *testing.T, missing int) {
 }
 
 func TestFrozenGroupMissingConfirmation(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	for missing := 0; missing < 4; missing++ {
 		t.Run(fmt.Sprint(missing), func(t *testing.T) {
 			f := makeFrozenAccounts(t, 4, missing)
@@ -378,7 +378,7 @@ func TestFrozenGroupMembership(t *testing.T) {
 }
 
 func TestFrozenGroupInspection(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	for _, tc := range []struct {
 		name string
 		want error

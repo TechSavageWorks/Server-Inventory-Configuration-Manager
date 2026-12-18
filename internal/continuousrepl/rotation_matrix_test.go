@@ -8,19 +8,30 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+// The extra concurrency reduced elapsed time in Linux trials. Hosted
+// Windows came close to its package timeout with these cases running
+// together. Keep the original scheduling elsewhere. All cases still run.
+func parallelFileTrial(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "linux" {
+		t.Parallel()
+	}
+}
 
 // Build an independent reference image without reading the queue or target.
 // Each run fills the target exactly, loses its final receipt and leaves writes
 // in both source rings. A valid digest for the wrong image must not suffice.
 func TestSelectorWrappedOverlap(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	for i := 0; i < 8; i++ {
 		for _, damage := range []bool{false, true} {
 			i, damage := i, damage // Go 1.20 reuses the loop variables.
 			t.Run(fmt.Sprintf("schedule%d/damage%t", i, damage), func(t *testing.T) {
-				t.Parallel()
+				parallelFileTrial(t)
 				rng := rand.New(rand.NewSource(int64(i)))
 				image := make([]byte, 512)
 				rng.Read(image)

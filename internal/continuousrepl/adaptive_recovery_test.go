@@ -174,7 +174,7 @@ func TestRecoveryProbeBounds(t *testing.T) {
 // Use real stop, receipt and journal code with an exact clock. A lost
 // reply charges twice. Cancellation while waiting buys no progress.
 func TestRecoveryDispatch(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	dir, id, q, d := groupPair(t, 2*(frameHeader+5), 8192)
 	tip := groupChanges(t, q, id.Boundary(), 21)
 	a, err := NewAdaptiveGroupsWithFastRecovery([]Stream{id}, AdaptiveLimits{32, 128, 20 * time.Millisecond, 10 * time.Millisecond})

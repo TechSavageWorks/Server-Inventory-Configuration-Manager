@@ -92,7 +92,7 @@ func TestPacedDeliveryBoundaries(t *testing.T) {
 }
 
 func TestPacedBacklogRecovery(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	const count = 128
 	const length = 4096
 	const frame = length + 4 + frameHeader

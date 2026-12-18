@@ -29,7 +29,7 @@ func backlogPatch(index, average, extent int) []byte {
 
 // The larger private trials change only these workload sizes and rate.
 func TestInterruptedWriterBacklog(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	exerciseWriterBacklog(t, 4096, 31, 8, 4, 64<<20)
 }
 

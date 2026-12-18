@@ -326,7 +326,7 @@ func TestScheduledStreamRecovery(t *testing.T) {
 	switch os.Getenv("SIMM_SCHEDULED_LOAD") {
 	case "":
 		if policy == "" {
-			t.Parallel()
+			parallelFileTrial(t)
 		} // Keep explicit timing trials isolated.
 	case "scale":
 		rounds = 8

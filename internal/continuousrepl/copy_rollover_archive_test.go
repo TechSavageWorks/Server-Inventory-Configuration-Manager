@@ -13,7 +13,7 @@ import (
 // at the same ready state. Signing that state again without its parent
 // would give identical seeds to the different histories.
 func TestRoleHistorySameGrant(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	r := newRegister(t)
 	in := closeRoleImage(t, copyPair(t, r))
 	h := RoleHistory{Intervals: 2}
@@ -71,7 +71,7 @@ func TestRoleHistorySameGrant(t *testing.T) {
 }
 
 func TestRoleHistoryArchive(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	r := newRegister(t)
 	h := RoleHistory{Intervals: 1}
 	x := rollingPair(t, r, h)
@@ -179,7 +179,7 @@ func TestRoleHistoryArchive(t *testing.T) {
 }
 
 func TestRoleHistoryDecision(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	h := RoleHistory{Intervals: 1}
 	r := newRegister(t)
 	x := rollingPair(t, r, h)

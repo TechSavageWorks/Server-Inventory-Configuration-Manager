@@ -214,7 +214,7 @@ func rollRestart(t *testing.T, i uint64, cut string) {
 // Preserve incomplete evidence. These comparisons use controlled byte
 // prefixes, separate from the process exits above.
 func TestRoleHistoryPartial(t *testing.T) {
-	t.Parallel()
+	parallelFileTrial(t)
 	h := RoleHistory{Intervals: 1}
 	r := newRegister(t)
 	x := rollingPair(t, r, h)
