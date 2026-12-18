@@ -24,11 +24,22 @@ type replRunning struct {
 	Started time.Time `json:"started"`
 	PID     int       `json:"pid"`
 	Version string    `json:"version"`
+	// Boot is the digest of the disk Windows ran from (rule 327). A copied
+	// disk keeps the marker of the agent that was running on the original,
+	// so a different digest at the next start means the previous run was on
+	// another machine, not that something here ended the agent.
+	Boot string `json:"boot,omitempty"`
 }
 
+// replMovedStart is logged instead of an unclean stop when the marker came
+// with a copied disk (rule 327).
+const replMovedStart = "The agent started on a copied disk. Its previous run was on the original server and was copied while it ran, so nothing ended it here. No action is needed."
+
 // replCheckPreviousStop reads the marker left by the previous run, if any,
-// and returns why that run ended ("" for a clean stop) and when it started.
-func replCheckPreviousStop(dir string) (string, time.Time) {
+// and returns why that run ended ("" for a clean stop, or for a run on
+// another machine whose disk was copied here: see replMovedFrom) and when
+// it started. boot is this machine's boot disk digest, "" when unknown.
+func replCheckPreviousStop(dir, boot string) (string, time.Time) {
 	raw, err := os.ReadFile(filepath.Join(dir, replRunningMarker))
 	if err != nil {
 		return "", time.Time{}
@@ -36,6 +47,9 @@ func replCheckPreviousStop(dir string) (string, time.Time) {
 	var previous replRunning
 	if json.Unmarshal(raw, &previous) != nil {
 		previous = replRunning{}
+	}
+	if replMovedFrom(previous, boot) {
+		return "", previous.Started
 	}
 	crashPath := filepath.Join(dir, "Logs", replCrashLog)
 	if info, err := os.Stat(crashPath); err == nil && info.ModTime().After(previous.Started) && info.Size() > 0 {
@@ -57,8 +71,25 @@ func replCheckPreviousStop(dir string) (string, time.Time) {
 // security software.
 const replEDRHint = "Security software is the usual cause: look in SentinelOne, Microsoft Defender or CrowdStrike for a detection or quarantine of the agent, release it, and add the exclusions in the application's endpoint protection guide (docs/EDR-EXCLUSIONS.md)."
 
-func replMarkRunning(dir, version string) error {
-	raw, _ := json.Marshal(replRunning{Started: time.Now().UTC(), PID: os.Getpid(), Version: version})
+// replMovedFrom reports a marker written on a different boot disk. Both
+// digests must be known: an older marker without one keeps the warning.
+func replMovedFrom(previous replRunning, boot string) bool {
+	return recoveryDigest(previous.Boot) && recoveryDigest(boot) && previous.Boot != boot
+}
+
+// replPreviousRunMoved reads the marker and reports whether it came with a
+// copied disk, for the start-up log line.
+func replPreviousRunMoved(dir, boot string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, replRunningMarker))
+	if err != nil {
+		return false
+	}
+	var previous replRunning
+	return json.Unmarshal(raw, &previous) == nil && replMovedFrom(previous, boot)
+}
+
+func replMarkRunning(dir, version, boot string) error {
+	raw, _ := json.Marshal(replRunning{Started: time.Now().UTC(), PID: os.Getpid(), Version: version, Boot: boot})
 	return replWriteFileAtomic(filepath.Join(dir, replRunningMarker), raw)
 }
 
