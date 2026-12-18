@@ -4,12 +4,88 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
 	"testing"
 	"time"
 )
+
+// A correct signature on the last entry alone is insufficient. Replay
+// must reach the separately pinned first entry through every exact link.
+// These copies are private to the test. Keep the valid original intact.
+func TestParticipantArchive(t *testing.T) {
+	all := participantMatrix(t)
+	r := newRegister(t)
+	p := newPointPeer(t, r)
+	p.start(t, "", 0)
+	var v GuardPoint
+	for i := uint64(1); i <= 3; i++ {
+		next := GuardPoint{i, [32]byte{byte(i)}}
+		requireOK(t, p.advance(v, next))
+		v = next
+	}
+	p.stop(t, 0)
+	known := p.boot.Keeper
+	raw := guardContents(t, known.Dir, 0)
+	if len(raw) != 4*guardEntry {
+		t.Fatal("wrong independent file length")
+	}
+	for _, kind := range []string{"empty", "pin", "interior", "signature", "partial", "trailing", "link", "sequence", "zero", "repeat"} {
+		t.Run(kind, func(t *testing.T) {
+			k := known
+			k.Dir = t.TempDir()
+			data := bytes.Clone(raw)
+			switch kind {
+			case "empty":
+				data = nil
+			case "pin":
+				k.First.Digest[0] ^= 1
+			case "interior":
+				data[guardEntry+41] ^= 1
+			case "signature":
+				data[len(data)-1] ^= 1
+			case "partial":
+				data = data[:len(data)-1]
+			case "trailing":
+				data = append(data, 0)
+			default:
+				prior := GuardPoint{3, sha256.Sum256(data[2*guardEntry : 3*guardEntry])}
+				state := v.Digest
+				switch kind {
+				case "link":
+					prior.Digest[0] ^= 1
+				case "sequence":
+					prior.Index++
+				case "zero":
+					state = [32]byte{}
+				case "repeat":
+					copy(state[:], data[2*guardEntry+40:2*guardEntry+guardBody])
+				}
+				last := signedGuardEntry(k.Key, prior, state)
+				copy(data[3*guardEntry:], last[:])
+			}
+			requireOK(t, os.WriteFile(guardPath(k.Dir, 0), data, 0600))
+			p.boot.Keeper = k
+			defer func() { p.boot.Keeper = known }()
+			s, err := p.boot.open()
+			if s != nil || !errors.Is(err, ErrWriterPin) {
+				t.Fatal("accepted damaged file", err)
+			}
+			if all || kind == "link" {
+				p.start(t, "refuse", 0)
+			}
+			if !bytes.Equal(guardContents(t, k.Dir, 0), data) {
+				t.Fatal("rewrote evidence")
+			}
+		})
+	}
+	p.start(t, "", 0)
+	if rolePoint(t, r, 3) != v {
+		t.Fatal("failed to recover the unmodified file")
+	}
+}
 
 func participantMatrix(t *testing.T) bool {
 	t.Helper()
