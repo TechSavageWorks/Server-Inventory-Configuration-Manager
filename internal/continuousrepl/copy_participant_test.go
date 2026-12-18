@@ -316,6 +316,7 @@ func (p *pointPeer) stop(t *testing.T, code int) {
 	err := p.cmd.Wait()
 	p.cancel()
 	p.cmd = nil
+	p.url = ""
 	if code == 0 {
 		requireOK(t, err)
 		return
@@ -330,6 +331,9 @@ func (p *pointPeer) send(q pointRequest) (pointAnswer, []byte, error) {
 	sig := ed25519.Sign(p.key, q.message(p.boot.Keeper.First))
 	b := append(pointFrame(nil, q), sig...)
 	var a pointAnswer
+	if p.url == "" {
+		return a, nil, io.ErrClosedPipe
+	}
 	res, err := p.client.Post(p.url, "application/octet-stream", bytes.NewReader(b))
 	if err != nil {
 		return a, nil, err
