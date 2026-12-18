@@ -131,7 +131,7 @@ func rollRestart(t *testing.T, i uint64, cut string) {
 	g := x.grant
 	prior := rolePoint(t, r, i*3)
 	in := closeRoleImage(t, x)
-	v := rollExit{Image: registeredExitInput{in, r.LogDir, r.Signer}, Prior: prior, Marker: k.boot.Keeper.First,
+	v := rollExit{Image: registeredExitInput{roleExitInput: in, RoleDir: r.LogDir, RoleKey: r.Signer}, Prior: prior, Marker: k.boot.Keeper.First,
 		Server: k.pub, Client: k.key, Cut: cut}
 	_, err := fmt.Sscanf(k.url, "http://127.0.0.1:%d/", &v.Port)
 	requireOK(t, err)

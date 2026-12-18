@@ -17,8 +17,9 @@ import (
 
 type registeredExitInput struct {
 	roleExitInput
-	RoleDir string
-	RoleKey ed25519.PrivateKey
+	RoleDir  string
+	RoleKey  ed25519.PrivateKey
+	Decision *exitDecisionClient `json:"decision,omitempty"`
 }
 
 type roleExchange struct{ Old, Next GuardPoint }
@@ -50,6 +51,9 @@ func runRegisteredChild(t *testing.T) {
 		}
 		return nil
 	}
+	if in.Decision != nil {
+		r = in.bindClient(t, read, write)
+	}
 	a, err := OpenRegisteredCopies(cfg, r)
 	requireOK(t, err)
 	keep(t, a)
@@ -60,6 +64,11 @@ func runRegisteredChild(t *testing.T) {
 // retains the authoritative point. Close the reply pipe only after
 // committing the specified transition. Keys stay in the test processes.
 func runRegisteredExit(t *testing.T, in roleExitInput, r *RoleRegister, op [16]byte) {
+	t.Helper()
+	runRegisteredPeer(t, in, r, op, nil)
+}
+
+func runRegisteredPeer(t *testing.T, in roleExitInput, r *RoleRegister, op [16]byte, p *decisionPeer) {
 	t.Helper()
 	exe, err := os.Executable()
 	requireOK(t, err)
@@ -83,29 +92,40 @@ func runRegisteredExit(t *testing.T, in roleExitInput, r *RoleRegister, op [16]b
 		}
 	}()
 	write, read := json.NewEncoder(replies), json.NewDecoder(requests)
-	requireOK(t, write.Encode(registeredExitInput{in, r.LogDir, r.Signer}))
+	input := registeredExitInput{roleExitInput: in, RoleDir: r.LogDir, RoleKey: r.Signer}
+	if p != nil {
+		if p.cmd == nil || cmd.Process.Pid == p.cmd.Process.Pid {
+			t.Fatal("expected two processes")
+		}
+		input.Decision = &exitDecisionClient{p.boot.Pin, p.client}
+	}
+	requireOK(t, write.Encode(input))
 	lost := false
-	for {
-		var msg roleExchange
-		err = read.Decode(&msg)
-		if err == io.EOF {
-			break
-		}
-		requireOK(t, err)
-		if lost {
-			t.Fatal("continued after lost reply")
-		}
-		if msg != (roleExchange{}) {
-			requireOK(t, r.Advance(msg.Old, msg.Next))
-			if in.Side == 4 && int(msg.Next.Index) == in.Step+1 {
-				requireOK(t, replies.Close())
-				lost = true
-				continue
+	if p != nil {
+		lost = p.relay(t, in, read, write, replies)
+	} else {
+		for {
+			var msg roleExchange
+			err = read.Decode(&msg)
+			if err == io.EOF {
+				break
 			}
+			requireOK(t, err)
+			if lost {
+				t.Fatal("continued after lost reply")
+			}
+			if msg != (roleExchange{}) {
+				requireOK(t, r.Advance(msg.Old, msg.Next))
+				if in.Side == 4 && int(msg.Next.Index) == in.Step+1 {
+					requireOK(t, replies.Close())
+					lost = true
+					continue
+				}
+			}
+			at, e := r.Current()
+			requireOK(t, e)
+			requireOK(t, write.Encode(at))
 		}
-		at, e := r.Current()
-		requireOK(t, e)
-		requireOK(t, write.Encode(at))
 	}
 	err = cmd.Wait()
 	waited = true
