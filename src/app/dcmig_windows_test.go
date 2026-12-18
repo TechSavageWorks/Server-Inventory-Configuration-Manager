@@ -177,3 +177,32 @@ $need = @('DC=lab,DC=example,DC=test', 'cn=configuration,dc=lab,dc=example,dc=te
 		}
 	}
 }
+// A demoted DC takes no new domain sign-in until it restarts ("No mapping
+// between account names and security IDs was done", lab 2026-12-18), so the
+// demotion asks for the restart in its own session and the wait only reads
+// the start time afterwards. A later run that finds the old server already
+// demoted says to restart it instead of demoting again.
+func TestDCMigrationScriptRestartsADemotedDCInItsOwnSession(t *testing.T) {
+	text := string(dcScriptData)
+	demotions := strings.Count(text, "Uninstall-ADDSDomainController @p") + strings.Count(text, "$r = Uninstall-ADDSDomainController -Credential")
+	waits := strings.Count(text, "3600 $null ([long]($since | Select-Object -Last 1))")
+	if demotions != 2 || waits != 2 {
+		t.Fatalf("demotions = %d, in-session restarts = %d; want 2 and 2", demotions, waits)
+	}
+	if strings.Count(text, "return $boot") != 2 {
+		t.Fatal("each demotion must return the start time it read before it restarted")
+	}
+	for _, want := range []string{
+		"param([string]$Computer, $Credential, [int]$Seconds, $After, [long]$Since = 0)",
+		"if (-not [bool]$gate.stillDC) {",
+		"' is already demoted but has not restarted yet",
+		"Get-ADDomainController -Server localhost -Filter *",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the engine misses %q", want)
+		}
+	}
+	if strings.Contains(text, "Restart-AndWait $source $credential 3600\n") || strings.Contains(text, "Restart-AndWait $target $credential 3600\n                [void]$notes.Add($target + ' is a member server again.')") {
+		t.Fatal("a demoted DC is restarted over a new session")
+	}
+}

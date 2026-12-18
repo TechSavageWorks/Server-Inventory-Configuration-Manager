@@ -238,19 +238,21 @@ $demoteGateBlock = {
     param([string]$Helpers, [string]$Old)
     $ErrorActionPreference = 'Stop'
     . ([ScriptBlock]::Create($Helpers))
+    # A failed read stops the step: only a DC list read without error may say
+    # that the old server is no longer a DC.
+    Import-Module ActiveDirectory -ErrorAction Stop
+    $short = $Old.Split('.')[0]
+    $dc = @(Get-ADDomainController -Server localhost -Filter * | Where-Object { [string]$_.Name -ieq $short }) | Select-Object -First 1
+    if (-not $dc) { return (ConvertTo-Json -InputObject @{ missing = @(); stillDC = $false } -Compress) }
     $also = @()
-    try {
-        Import-Module ActiveDirectory -ErrorAction Stop
-        $dc = Get-ADDomainController -Identity $Old.Split('.')[0] -Server localhost
-        $also = @(@((Get-ADObject -Server localhost -Identity $dc.NTDSSettingsObjectDN -Properties 'msDS-hasMasterNCs').'msDS-hasMasterNCs') | ForEach-Object { [string]$_ })
-    }
+    try { $also = @(@((Get-ADObject -Server localhost -Identity $dc.NTDSSettingsObjectDN -Properties 'msDS-hasMasterNCs').'msDS-hasMasterNCs') | ForEach-Object { [string]$_ }) }
     catch { }
     $missing = @(Get-SimmUnsyncedNCs $also)
     if ($missing.Count -gt 0) {
         foreach ($nc in $missing) { Invoke-SimmNative 'repadmin.exe' @('/replicate', 'localhost', $Old, $nc) | Out-Null }
         $missing = @(Get-SimmUnsyncedNCs $also)
     }
-    return (ConvertTo-Json -InputObject @{ missing = @($missing) } -Compress)
+    return (ConvertTo-Json -InputObject @{ missing = @($missing); stillDC = $true } -Compress)
 }
 
 # Is the new DC working yet? Read only.
@@ -459,12 +461,20 @@ function Invoke-On {
 $bootReader = { [Management.ManagementDateTimeConverter]::ToDateTime([string](Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime).ToUniversalTime().Ticks }
 
 function Restart-AndWait {
-    param([string]$Computer, $Credential, [int]$Seconds, $After)
+    param([string]$Computer, $Credential, [int]$Seconds, $After, [long]$Since = 0)
     if (-not $After) { $After = $Credential }
-    $before = [long](Invoke-Remote $Computer $bootReader @() $Credential | Select-Object -Last 1)
-    Write-Log ('Restarting ' + $Computer + ' and waiting for it to answer again.')
-    $code = Invoke-Remote $Computer { & shutdown.exe /r /t 5 /d p:4:2 /c 'Server Inventory and Migration Manager: domain controller step' 2>&1 | Out-Null; $LASTEXITCODE } @() $Credential
-    if ([int]($code | Select-Object -Last 1) -ne 0) { throw ('The restart of ' + $Computer + ' was refused: shutdown.exe answered ' + [string]($code | Select-Object -Last 1) + '. Restart it yourself, then run this step again.') }
+    if ($Since -gt 0) {
+        # The caller already asked for the restart in its own session, and
+        # $Since is the start time it read there.
+        $before = $Since
+        Write-Log ('Waiting for ' + $Computer + ' to restart and answer again.')
+    }
+    else {
+        $before = [long](Invoke-Remote $Computer $bootReader @() $Credential | Select-Object -Last 1)
+        Write-Log ('Restarting ' + $Computer + ' and waiting for it to answer again.')
+        $code = Invoke-Remote $Computer { & shutdown.exe /r /t 5 /d p:4:2 /c 'Server Inventory and Migration Manager: domain controller step' 2>&1 | Out-Null; $LASTEXITCODE } @() $Credential
+        if ([int]($code | Select-Object -Last 1) -ne 0) { throw ('The restart of ' + $Computer + ' was refused: shutdown.exe answered ' + [string]($code | Select-Object -Last 1) + '. Restart it yourself, then run this step again.') }
+    }
     $started = Get-Date
     $deadline = $started.AddSeconds($Seconds)
     $wentDown = $false
@@ -841,10 +851,20 @@ try {
                         if ($missing.Count -gt 0) {
                             throw ($source + ' was not demoted: ' + $target + ' has not yet received its own copy of ' + ($missing -join ', ') + ' by replication, so the old DC still holds the only up-to-date copy. Replication normally catches up within a few minutes: run this step again. If it never arrives, check replication on ' + $target + ' (repadmin /showrepl).')
                         }
+                        if (-not [bool]$gate.stillDC) {
+                            # An earlier run demoted it. Until it restarts it
+                            # takes no domain sign-in ("No mapping between
+                            # account names and security IDs").
+                            try { Invoke-Remote $source $bootReader @() $credential | Out-Null }
+                            catch { throw ($source + ' is already demoted but has not restarted yet, and until it does it takes no domain sign-in. Restart it from its console or Hyper-V, then run this step again.') }
+                            [void]$notes.Add($source + ' was already demoted by an earlier run and has restarted as a member server of ' + [string]$request.domain + '.')
+                            break
+                        }
                         Write-Log ('Demoting ' + $source + ' (Uninstall-ADDSDomainController).')
-                        Invoke-On $source {
+                        $since = Invoke-On $source {
                             param([string]$User, [string]$Password, [string]$Local)
                             $ErrorActionPreference = 'Stop'
+                            $boot = [Management.ManagementDateTimeConverter]::ToDateTime([string](Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime).ToUniversalTime().Ticks
                             function ToSecure([string]$t) { $x = New-Object System.Security.SecureString; foreach ($c in $t.ToCharArray()) { $x.AppendChar($c) }; $x.MakeReadOnly(); return $x }
                             Import-Module ADDSDeployment -ErrorAction Stop
                             $p = @{ Credential = (New-Object System.Management.Automation.PSCredential($User, (ToSecure $Password))); LocalAdministratorPassword = (ToSecure $Local); DemoteOperationMasterRole = $false; NoRebootOnCompletion = $true; Force = $true }
@@ -852,8 +872,14 @@ try {
                             $bad = @(@($test) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('The demotion check failed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
                             $r = Uninstall-ADDSDomainController @p -WarningAction SilentlyContinue -Confirm:$false
                             $bad = @(@($r) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('Demotion did not succeed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
-                        } @([string]$request.user, [string]$request.password, [string]$request.localAdmin) $credential | Out-Null
-                        Restart-AndWait $source $credential 3600
+                            # Restart in this session: a demoted DC takes no
+                            # new domain sign-in until it restarts (lab
+                            # 2026-12-18).
+                            & shutdown.exe /r /t 5 /d p:4:2 /c 'Server Inventory and Migration Manager: domain controller step' 2>&1 | Out-Null
+                            if ($LASTEXITCODE -ne 0) { throw ('The demotion finished, but the restart was refused (shutdown.exe answered ' + $LASTEXITCODE + '). Restart the server from its console or Hyper-V, then run this step again.') }
+                            return $boot
+                        } @([string]$request.user, [string]$request.password, [string]$request.localAdmin) $credential
+                        Restart-AndWait $source $credential 3600 $null ([long]($since | Select-Object -Last 1))
                         [void]$notes.Add($source + ' is now a member server of ' + [string]$request.domain + '. Its AD DS role is still installed; remove it in Server Manager when you no longer need it.')
                     }
                 }
@@ -976,15 +1002,21 @@ try {
             if ($rb.removeNew) {
                 if (-not [string]$request.localAdmin) { throw 'Type a local Administrator password for the new server, which becomes a member server again.' }
                 Write-Log ('Demoting the new DC ' + $target + '.')
-                Invoke-On $target {
+                $since = Invoke-On $target {
                     param([string]$User, [string]$Password, [string]$Local)
                     $ErrorActionPreference = 'Stop'
                     function ToSecure([string]$t) { $x = New-Object System.Security.SecureString; foreach ($c in $t.ToCharArray()) { $x.AppendChar($c) }; $x.MakeReadOnly(); return $x }
                     Import-Module ADDSDeployment -ErrorAction Stop
+                    $boot = [Management.ManagementDateTimeConverter]::ToDateTime([string](Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime).ToUniversalTime().Ticks
                     $r = Uninstall-ADDSDomainController -Credential (New-Object System.Management.Automation.PSCredential($User, (ToSecure $Password))) -LocalAdministratorPassword (ToSecure $Local) -DemoteOperationMasterRole:$false -NoRebootOnCompletion -Force -WarningAction SilentlyContinue -Confirm:$false
                     $bad = @(@($r) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('Demotion did not succeed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
-                } @([string]$request.user, [string]$request.password, [string]$request.localAdmin) $credential | Out-Null
-                Restart-AndWait $target $credential 3600
+                    # Restart in this session: a demoted DC takes no new
+                    # domain sign-in until it restarts.
+                    & shutdown.exe /r /t 5 /d p:4:2 /c 'Server Inventory and Migration Manager: domain controller step' 2>&1 | Out-Null
+                    if ($LASTEXITCODE -ne 0) { throw ('The demotion finished, but the restart was refused (shutdown.exe answered ' + $LASTEXITCODE + '). Restart the server from its console or Hyper-V.') }
+                    return $boot
+                } @([string]$request.user, [string]$request.password, [string]$request.localAdmin) $credential
+                Restart-AndWait $target $credential 3600 $null ([long]($since | Select-Object -Last 1))
                 [void]$notes.Add($target + ' is a member server again.')
             }
         }
