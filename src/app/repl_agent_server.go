@@ -998,11 +998,13 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	}
 	agent.notify = notify
 	agent.sourcePin = vmNormalizeThumbprint(thumbprint)
-	if reason, _ := replCheckPreviousStop(dir); reason != "" {
+	if replPreviousRunMoved(dir, agent.bootDevice) {
+		log(replMovedStart)
+	} else if reason, _ := replCheckPreviousStop(dir, agent.bootDevice); reason != "" {
 		log("The previous run of the agent did not stop cleanly. " + reason)
 		agent.noteUncleanStop(reason)
 	}
-	if err := replMarkRunning(dir, version); err != nil {
+	if err := replMarkRunning(dir, version, agent.bootDevice); err != nil {
 		log("The agent could not record that it is running: " + err.Error())
 	}
 	server, err := startReplAgentServer(fmt.Sprintf(":%d", config.Port), agent, config, certificate, thumbprint, version)

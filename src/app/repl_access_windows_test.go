@@ -16,6 +16,9 @@ type accessFixture struct {
 	rvConsoleFixture
 	peer accessPeer
 	host string
+	// Rule 328: refuse every read (a machine problem) or only the
+	// address-profile read.
+	refuseAll, refuseProfile bool
 }
 
 func (x *accessFixture) Hello(ctx context.Context) (replAgentHello, error) {
@@ -25,6 +28,9 @@ func (x *accessFixture) Hello(ctx context.Context) (replAgentHello, error) {
 }
 func (x *accessFixture) accessInfo(ctx context.Context, q accessQuery) (accessPeer, error) {
 	if q.Job != "" && (q.Job != x.jobs[0].Spec.ID || q.Revision != rvRevision(x.jobs[0].Spec)) {
+		return accessPeer{}, errAccessPeer
+	}
+	if x.refuseAll || q.Profile && x.refuseProfile {
 		return accessPeer{}, errAccessPeer
 	}
 	return x.peer, nil
@@ -309,5 +315,31 @@ func TestClientIsolationGuidedReturn(t *testing.T) {
 	manage("access-open", 200)
 	if !r.Access.at(accessOriginal) || !r.Access.exact(p.actual, r.ID, accessOriginal) || r.Return.Step != rvProtect {
 		t.Fatal("did not preserve protection")
+	}
+}
+
+// Rule 328: a second disk or adapter on a machine is refused by the agent
+// before any address is read. The review must not send the administrator to
+// the adapter's IP settings for it; only a refused address profile may.
+func TestClientIsolationNamesMachineProblemBeforeAddresses(t *testing.T) {
+	p, r, info := isolationFixture()
+	_, spec, _, _ := returnFixture(t)
+	spec.Disks[0].Target = "disk-2"
+	spec.Disks[0].TargetDevice = info.Target
+	x := &accessFixture{host: r.Server, peer: info}
+	x.jobs = []replJobView{returnView(spec, time.Now().Add(-time.Hour), false)}
+	a, _, _ := isolationApp(t, p, x)
+	choice := r.Access.Choice
+	choice.Restore = true
+	q := map[string]any{"action": "access-preview", "agent": "agent", "job": "job-1", "access": choice}
+	x.refuseAll = true
+	got, _ := accessPost(t, a, q, 409)["error"].(string)
+	if got != errAccessPeer.Error() || strings.Contains(got, "IP addresses") || strings.Contains(got, "SIMM") {
+		t.Fatalf("machine problem reported as %q", got)
+	}
+	x.refuseAll, x.refuseProfile = false, true
+	got, _ = accessPost(t, a, q, 409)["error"].(string)
+	if got != errBootNetwork.Error() {
+		t.Fatalf("address problem reported as %q", got)
 	}
 }

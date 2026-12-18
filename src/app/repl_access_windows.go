@@ -63,6 +63,22 @@ func accessReadPeer(ctx context.Context, client replAgentAPI, query accessQuery)
 	return p, nil
 }
 
+// Rule 328: the agent reads the address profile only after every machine
+// check passed (one system disk, one adapter, the paired receiver), and any
+// refusal reaches the console as the same error. Read once more without the
+// profile: if that also fails, the machines are the problem, not the
+// addresses, and the administrator must not be sent to the adapter settings.
+func accessPeerCause(ctx context.Context, client replAgentAPI, q accessQuery, err error) error {
+	if !q.Profile {
+		return err
+	}
+	q.Profile = false
+	if _, again := accessReadPeer(ctx, client, q); again != nil {
+		return errAccessPeer
+	}
+	return errBootNetwork
+}
+
 func accessRole(r rvRecord) string {
 	if r.Return == nil {
 		return accessReplacement
@@ -207,10 +223,7 @@ func (s *rvStore) accessReview(ctx context.Context, c *replConsole, driver acces
 	}
 	info, err := accessReadPeer(ctx, client, accessQuery{Job: job, Revision: revision, Profile: choice.Restore})
 	if err != nil {
-		if choice.Restore {
-			return r, empty, "", errBootNetwork
-		}
-		return r, empty, "", err
+		return r, empty, "", accessPeerCause(ctx, client, accessQuery{Job: job, Revision: revision, Profile: choice.Restore}, err)
 	}
 	a := &clientAccess{Choice: choice, JobRevision: revision, Source: pin, State: accessRemoved, OriginalDisk: info.Boot, ReplacementDisk: info.Target}
 	if choice.Restore {
