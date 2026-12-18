@@ -183,15 +183,22 @@ func RollGuardLog(dir string, key ed25519.PrivateKey, at GuardCursor, local *Fil
 	return next, nil
 }
 
-func sealGuard(dir string, number uint64, g *GuardLog) (GuardCursor, error) {
+// Compute the exact signed child before either file changes. The writer
+// register also commits the digest independently before local preparation.
+func guardSuccessor(number uint64, g *GuardLog) (seed, seal []byte, next GuardCursor) {
 	bridge := guardBridge(number, g.history)
 	// The first entry binds the parent. The second carries the current
 	// state. As for segment zero this leaves exactly 10,922 complete
 	// three-entry writer intervals, including their final publication.
 	first := signedGuardEntry(g.key, GuardPoint{}, sha256.Sum256(bridge))
 	last := signedGuardEntry(g.key, GuardPoint{1, sha256.Sum256(first[:])}, g.state)
-	seed := append(first[:], last[:]...)
-	seal := append(ed25519.Sign(g.key, bridge), ed25519.Sign(g.key, guardCommit(bridge, seed))...)
+	seed = append(first[:], last[:]...)
+	seal = append(ed25519.Sign(g.key, bridge), ed25519.Sign(g.key, guardCommit(bridge, seed))...)
+	return seed, seal, GuardCursor{number, GuardPoint{2, sha256.Sum256(last[:])}}
+}
+
+func sealGuard(dir string, number uint64, g *GuardLog) (GuardCursor, error) {
+	seed, seal, next := guardSuccessor(number, g)
 	prefix, ok := g.store.file.(guardPrefix)
 	if !ok {
 		return GuardCursor{}, ErrWriterPin
@@ -233,7 +240,7 @@ func sealGuard(dir string, number uint64, g *GuardLog) (GuardCursor, error) {
 	if err = errors.Join(err, checkGuardChild(child, seed), child.Close()); err != nil {
 		return GuardCursor{}, err
 	}
-	return GuardCursor{number, GuardPoint{2, sha256.Sum256(last[:])}}, nil
+	return next, nil
 }
 
 func guardTail(f io.ReaderAt, offset int64, seal []byte) (int, error) {

@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
+	"math"
 	"os"
 )
 
@@ -96,6 +97,7 @@ type registeredRoles struct {
 	log     *GuardLog
 	current func() (GuardPoint, error)
 	advance func(GuardPoint, GuardPoint) error
+	segment *roleSegment
 }
 
 func roleState(vote witnessWord) [32]byte {
@@ -124,7 +126,7 @@ func (r RoleRegister) attach(initial *witnessWord) (*registeredRoles, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &registeredRoles{log, r.Current, r.Advance}, nil
+	return &registeredRoles{log: log, current: r.Current, advance: r.Advance}, nil
 }
 
 // A minimum prefix alone cannot distinguish a signed but unacknowledged
@@ -132,7 +134,7 @@ func (r RoleRegister) attach(initial *witnessWord) (*registeredRoles, error) {
 func (r *registeredRoles) check(vote witnessWord) error {
 	at, err := r.current()
 	g := r.log
-	if err != nil || at != g.point || g.state != roleState(vote) {
+	if err != nil || at != r.point() || g.state != roleState(vote) {
 		return errors.Join(ErrWriterPin, err)
 	}
 	if err := g.check(); err != nil {
@@ -143,6 +145,12 @@ func (r *registeredRoles) check(vote witnessWord) error {
 
 func (r *registeredRoles) checkEnd() error {
 	g := r.log
+	if s := r.segment; s != nil {
+		if err := errors.Join(s.check(), guardAbsent(guardPath(s.dir, s.number+1))); err != nil {
+			g.store.failed = errors.Join(ErrWriterPin, ErrReconcile, err)
+			return g.store.failed
+		}
+	}
 	if err := checkSeedLength(g.store.file, int64(g.point.Index)*guardEntry); err != nil {
 		g.store.failed = errors.Join(ErrWriterPin, err)
 		return g.store.failed
@@ -155,8 +163,15 @@ func (r *registeredRoles) checkEnd() error {
 // if both will not fit. A full history is retained for reconciliation.
 func (r *registeredRoles) room() error {
 	i := r.log.point.Index
-	need := 1 + i%2 // A ready state is always at an odd index.
-	if i > maxGuardEntries-need {
+	limit := uint64(maxGuardEntries)
+	if s := r.segment; s != nil {
+		limit = s.width
+		if s.number != 0 {
+			i-- // The bridge itself is not a transition.
+		}
+	}
+	need := 1 + i%2
+	if i > limit-need || r.point().Index > math.MaxUint64-need {
 		return ErrBudget
 	}
 	return nil
@@ -166,14 +181,14 @@ func (r *registeredRoles) room() error {
 // have all synced and passed readback. Never turn a lost reply or a
 // competing commit into permission to run the observer.
 func (r *registeredRoles) commit(vote witnessWord) error {
-	before := r.log.point
+	before := r.point()
 	if err := r.log.append(roleState(vote)); err != nil {
 		return errors.Join(ErrReconcile, err)
 	}
 	if err := r.checkEnd(); err != nil {
 		return errors.Join(ErrReconcile, err)
 	}
-	if err := r.advance(before, r.log.point); err != nil {
+	if err := r.advance(before, r.point()); err != nil {
 		// A lost reply can leave a fully current tip. Require a fresh
 		// reopen even then, without reissuing this transition.
 		r.log.store.failed = errors.Join(ErrWriterPin, ErrReconcile, err)

@@ -14,6 +14,7 @@ type copyFixture struct {
 	config   CopyConfig
 	keys     [2]ed25519.PrivateKey
 	register *RoleRegister
+	history  *RoleHistory
 	control  *CopyAuthority
 	grant    CopyGrant
 	sites    StoppedCopies
@@ -71,6 +72,8 @@ func (x *copyFixture) reopen(t *testing.T) {
 	var err error
 	if x.register == nil {
 		x.control, err = OpenCopyAuthority(x.config)
+	} else if x.history != nil {
+		x.control, err = x.history.Open(x.config, *x.register)
 	} else {
 		x.control, err = OpenRegisteredCopies(x.config, *x.register)
 	}
