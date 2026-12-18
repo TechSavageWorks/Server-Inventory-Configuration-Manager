@@ -12179,7 +12179,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // It goes after the fold, so code that reads a box's first child still finds the fold.
   // It shows the fold's name (as CSS content, so the page text is not doubled) and closes the drawer when clicked.
   function sdFoldHolder(d,m){if(d._sdPh&&d._sdPh.parentNode===d.parentNode){return;}if(!d.parentNode){return;}
-    var ph=document.createElement('div');ph.className='sd-fold-ph';ph.setAttribute('aria-hidden','true');ph.setAttribute('data-label',m.label||'');ph.style.height=Math.max(0,m.h||0)+'px';if(m.w){ph.style.width=m.w+'px';ph.style.flex='0 0 auto';}if(m.mg){ph.style.margin=m.mg;}
+    var ph=document.createElement('div');ph.className='sd-fold-ph';ph.setAttribute('aria-hidden','true');ph.setAttribute('data-label',m.label||'');ph.style.height=Math.max(0,m.h||0)+'px';var pcs=getComputedStyle(d.parentNode);if(m.w&&/flex/.test(pcs.display)&&!/column/.test(pcs.flexDirection)){ph.style.width=m.w+'px';ph.style.minWidth='0';ph.style.flex='0 1 auto';}if(m.mg){ph.style.margin=m.mg;}
     ph.addEventListener('click',function(){sdFoldShut(d);});d.parentNode.insertBefore(ph,d.nextSibling);d._sdPh=ph;}
   (function(){
     // A click on a closed fold's summary (mouse, Enter or Space) opens it as a drawer.
