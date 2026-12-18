@@ -356,6 +356,11 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		if replSelfUpdateSupportedFn() {
 			answer["directUpdate"] = true
 		}
+		// Rule 321: say whether this computer is in a domain, so a
+		// workgroup server's application check runs on the server itself.
+		if joined := replJoinState(); joined != "" {
+			answer["joined"] = joined
+		}
 		s.agent.mu.Lock()
 		if s.agent.lastStop != "" {
 			answer["lastStop"], answer["lastStopAt"] = s.agent.lastStop, s.agent.lastStopAt
@@ -436,6 +441,17 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, report)
+	case "application-local":
+		// Rule 321: one fixed application check step on this server.
+		var q applicationLocalQuery
+		if !decode(&q) {
+			return
+		}
+		if err := s.agent.applicationLocal(request.Context(), q, accessLocalMAC(request.Context())); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]bool{"verified": true})
 	case "monitor-owner":
 		var change rmOwnerChange
 		if !decode(&change) {
@@ -794,6 +810,8 @@ type replAgentHello struct {
 	// MovedFor lists the jobs this computer is the moved server of (rule
 	// 258): the old server's agent running inside its copy.
 	MovedFor []string `json:"movedFor,omitempty"`
+	// Joined is "domain" or "workgroup" (rule 321); empty from older agents.
+	Joined string `json:"joined,omitempty"`
 }
 
 func (c *replAgentClient) Hello(ctx context.Context) (replAgentHello, error) {

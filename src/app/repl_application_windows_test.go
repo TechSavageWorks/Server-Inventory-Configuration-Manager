@@ -186,3 +186,85 @@ func TestApplicationWorkerChecksBeforeEachWrite(t *testing.T) {
 		})
 	}
 }
+
+type applicationWorkgroupFixture struct {
+	*applicationAgentFixture
+	joined string
+	local  []applicationLocalQuery
+	fail   string
+}
+
+func (a *applicationWorkgroupFixture) Hello(ctx context.Context) (replAgentHello, error) {
+	h, err := a.applicationAgentFixture.Hello(ctx)
+	h.Joined = a.joined
+	return h, err
+}
+
+func (a *applicationWorkgroupFixture) applicationLocal(_ context.Context, q applicationLocalQuery) error {
+	a.local = append(a.local, q)
+	if q.Step == a.fail {
+		return errors.New("unconfirmed")
+	}
+	return nil
+}
+
+// Rule 321: a workgroup server's data steps run on the server through its
+// agent, after the ports answer the test client; a domain member, or an
+// agent that does not say, keeps the network check unchanged.
+func TestApplicationWorkerChecksAWorkgroupServerOnItself(t *testing.T) {
+	for _, tc := range []struct {
+		name, joined, fail string
+		reach              error
+		network, local     int
+		verdict            string
+	}{
+		{"workgroup", "workgroup", "", nil, 0, 4, "review"},
+		{"domain", "domain", "", nil, 4, 0, "pass"},
+		{"older agent", "", "", nil, 4, 0, "pass"},
+		{"ports closed", "workgroup", "", errors.New("port 1433 did not answer the test client"), 0, 0, "fail"},
+		{"write refused", "workgroup", appWriteShare, nil, 0, 3, "fail"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			r, pair, _ := bootWatchFixture(t, false)
+			a := r.Access
+			a.Choice.Applications, a.Choice.TCP = true, "445,1433"
+			g := a.Startup.Grant
+			e := &bootEvidence{Tag: g.Tag, Profile: g.Profile, Started: time.Now().UTC().Add(-time.Second), Result: bootIntact}
+			a.Startup.State, a.Startup.Evidence, a.Startup.At = bootConfirmed, e, time.Now().UTC()
+			a.State = "test-" + g.role()
+			a.record(a.State, "private-ticket")
+			host, _, _ := isolationFixture()
+			base := &applicationAgentFixture{&accessFixture{host: r.Server, peer: accessPeer{Adapter: g.Receiver, Boot: g.To, Started: e}}, []replServiceInfo{{Name: "LanmanServer", State: "Running"}, {Name: "MSSQLSERVER", State: "Running"}}}
+			agent := &applicationWorkgroupFixture{applicationAgentFixture: base, joined: tc.joined, fail: tc.fail}
+			host.actual.Original.Power = "Off"
+			host.actual = a.desired(host.actual, r.ID, a.State)
+			c := &replConsole{agents: []*replAgentRecord{&pair}, newClient: func(*replAgentRecord) (replAgentAPI, error) { return agent, nil }}
+			path := applicationPath(dir, r)
+			returnOK(t, queueApplication(dir, r))
+			network, reached := 0, ""
+			worker := applicationWorker{console: c, access: host.apply, endpoint: func(*replConsole, rvRecord) (string, error) { return "synthetic", nil },
+				probe: func(context.Context, string, string, string, string) error { network++; return nil },
+				reach: func(_ context.Context, h string) error { reached = h; return tc.reach }}
+			run := func(path string, req rvRecord) { returnOK(t, worker.run(ctx, path, req)) }
+			scanApplications(ctx, dir, run)
+			scanApplications(ctx, dir, run)
+			proof := savedApplication(path, r)
+			if network != tc.network || len(agent.local) != tc.local || proof.verdictFor() != tc.verdict || host.writes != 0 || agent.approvals != 0 {
+				t.Fatalf("network %d, local %v, result %s", network, agent.local, proof.Message)
+			}
+			if tc.joined == "workgroup" && reached != "synthetic" {
+				t.Fatal("ports were not checked from the test client")
+			}
+			for _, q := range agent.local {
+				if q.ID != nativeHash(g) || q.Step == appOwnership || q.Step == appReach {
+					t.Fatalf("wrong local step %+v", q)
+				}
+			}
+			if tc.name == "workgroup" && !strings.Contains(proof.Message, "Checked on the server itself; network sign-in not tested") {
+				t.Fatal(proof.Message)
+			}
+		})
+	}
+}

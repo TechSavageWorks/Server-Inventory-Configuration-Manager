@@ -65,7 +65,9 @@ func applicationResult(r rvRecord) applicationProof {
 		return applicationProof{Message: "The application approval is incomplete. Keep clients blocked."}
 	}
 	path := applicationPath(applicationDir(vmReceiverServiceDataDir()), r)
-	return savedApplication(path, r)
+	p := savedApplication(path, r)
+	p.Verdict = p.verdictFor()
+	return p
 }
 
 func (s *rmWindowsService) applicationLoop(dir string) {
@@ -87,7 +89,7 @@ func (s *rmWindowsService) checkApplication(path string, r rvRecord) {
 	if !s.app.serviceMode {
 		return
 	}
-	w := applicationWorker{s.app.replConsole(), s.app.accessDriver(), applicationEndpoint, applicationProbe}
+	w := applicationWorker{s.app.replConsole(), s.app.accessDriver(), applicationEndpoint, applicationProbe, applicationReach}
 	if err := w.run(ctx, path, r); err != nil {
 		s.app.serviceLog("Application checks could not save progress. Keep clients blocked.")
 	}
@@ -100,6 +102,45 @@ type applicationWorker struct {
 	access   accessProvider
 	endpoint func(*replConsole, rvRecord) (string, error)
 	probe    func(context.Context, string, string, string, string) error
+	// Rule 321: the ports test from the test client for the check that
+	// runs on a workgroup server itself.
+	reach func(context.Context, string) error
+}
+
+// applicationScope asks the paired agent whether its computer is in a
+// domain. Only a clear "workgroup" moves the data steps onto the server;
+// a domain member, or an agent too old to say, keeps the network check.
+func applicationScope(ctx context.Context, c *replConsole, agent string) string {
+	if c == nil {
+		return ""
+	}
+	client, err := c.Client(agent)
+	if err != nil {
+		return ""
+	}
+	probe, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	if h, err := client.Hello(probe); err == nil && h.Joined == "workgroup" {
+		return appScopeServer
+	}
+	return ""
+}
+
+// applicationReach opens and closes one TCP connection to each reviewed
+// port from this host, whose route uses the admitted test address.
+func applicationReach(ctx context.Context, host string) error {
+	if _, ok := bootIP(host); !ok {
+		return errAccessPeer
+	}
+	for _, port := range []string{"445", "1433"} {
+		d := net.Dialer{Timeout: 8 * time.Second}
+		conn, err := d.DialContext(ctx, "tcp4", net.JoinHostPort(host, port))
+		if err != nil {
+			return errors.New("port " + port + " did not answer the test client")
+		}
+		conn.Close()
+	}
+	return nil
 }
 
 func (w applicationWorker) run(ctx context.Context, path string, r rvRecord) error {
@@ -139,10 +180,28 @@ func (w applicationWorker) run(ctx context.Context, path string, r rvRecord) err
 		// Slow inventory must not carry a write past its authorization.
 		return current()
 	}
+	scope := applicationScope(ctx, c, r.Agent)
 	probe := func(step string) error {
-		return w.probe(ctx, host, nativeHash(a.Startup.Grant), a.ForwardProbe, step)
+		if scope != appScopeServer {
+			return w.probe(ctx, host, nativeHash(a.Startup.Grant), a.ForwardProbe, step)
+		}
+		if step == appReach {
+			reach := w.reach
+			if reach == nil {
+				reach = applicationReach
+			}
+			return reach(ctx, host)
+		}
+		client, err := c.Client(r.Agent)
+		local, ok := client.(interface {
+			applicationLocal(context.Context, applicationLocalQuery) error
+		})
+		if err != nil || !ok {
+			return errAccessPeer
+		}
+		return local.applicationLocal(ctx, applicationLocalQuery{ID: nativeHash(a.Startup.Grant), Previous: a.ForwardProbe, Step: step})
 	}
-	return runApplication(path, nativeHash(r), verify, probe)
+	return runApplication(path, nativeHash(r), scope, verify, probe)
 }
 
 func checkApplicationServices(ctx context.Context, c *replConsole, id string) error {
