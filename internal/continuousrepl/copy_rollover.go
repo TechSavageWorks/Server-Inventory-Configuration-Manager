@@ -271,16 +271,19 @@ func (h RoleHistory) continueRole(cfg CopyConfig, reg RoleRegister, g CopyGrant,
 	if _, err = a.inspect(g, c); err != nil {
 		return err
 	}
-	if err = a.checkLocal(vote); err != nil {
-		return err
+	checkParent := func() error {
+		if e := a.checkLocal(vote); e != nil {
+			return e
+		}
+		if e := log.check(); e != nil {
+			return e
+		}
+		if e := a.roles.segment.check(); e != nil {
+			return e
+		}
+		return guardAbsent(guardPath(reg.LogDir, number+1))
 	}
-	if err = log.check(); err != nil {
-		return err
-	}
-	if err = a.roles.segment.check(); err != nil {
-		return err
-	}
-	if err = guardAbsent(guardPath(reg.LogDir, number+1)); err != nil {
+	if err = checkParent(); err != nil {
 		return err
 	}
 	if !resume {
@@ -300,17 +303,35 @@ func (h RoleHistory) continueRole(cfg CopyConfig, reg RoleRegister, g CopyGrant,
 	if err = a.roles.checkDecision(next); err != nil {
 		return err
 	}
+	// A decision can take an arbitrary time. The local files checked
+	// before the comparison might no longer be present when it returns.
+	if err = checkParent(); err != nil {
+		return errors.Join(ErrReconcile, err)
+	}
 	actual, err := seal(reg.LogDir, number, log)
 	if err != nil || actual != child {
 		return errors.Join(ErrReconcile, err)
 	}
-	if err = a.roles.segment.check(); err != nil {
+	if err = a.roles.checkDecision(next); err != nil {
+		return err
+	}
+	// Keep the local votes locked. Release the prefix view so the
+	// ordinary signed reader can reopen by name, including on Windows.
+	// Check every predecessor and the exact child after the last wait.
+	if err = log.Close(); err != nil {
 		return errors.Join(ErrReconcile, err)
+	}
+	a.roles, err = h.attach(reg, next, false)
+	if err != nil {
+		return errors.Join(ErrReconcile, err)
+	}
+	if a.roles.log.state != roleState(vote) {
+		return errors.Join(ErrReconcile, ErrWriterPin)
 	}
 	if err = a.checkLocal(vote); err != nil {
 		return errors.Join(ErrReconcile, err)
 	}
-	return a.roles.checkDecision(next)
+	return nil
 }
 
 func (r *registeredRoles) checkDecision(want GuardPoint) error {
