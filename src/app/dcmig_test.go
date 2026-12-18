@@ -581,6 +581,9 @@ func TestDCForestPlanRunsOnlyTheForestSteps(t *testing.T) {
 	if !got.ran(dcStepForest) || !got.ran(dcStepVerify) {
 		t.Fatalf("forest build: %+v", got.Steps)
 	}
+	if msg := got.step(dcStepVerify).Message; msg != "" {
+		t.Fatalf("a finished verify still shows %q", msg)
+	}
 	in := dcStepInput(&got, dcStepForest)
 	if in["domain"] != "corp.example.com" || in["netbios"] != "CORP" || in["forestMode"] != dcForestMode || in["forestDone"] != true {
 		t.Fatalf("forest input: %v", in)

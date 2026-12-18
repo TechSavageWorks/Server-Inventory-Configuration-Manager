@@ -19,7 +19,7 @@ param(
 # networking cmdlets, dcdiag, repadmin and w32tm. Promotion, role moves and
 # demotion pass the typed account to the cmdlet's own -Credential, so no
 # credential delegation (CredSSP) is ever needed. Restarts use
-# Restart-Computer -Wait from this computer. Nothing is copied to or
+# shutdown.exe sent over WinRM, watched over WinRM. Nothing is copied to or
 # installed on any server, and no service, task, WMI process start or
 # encoded command is used. A domain controller is never copied or cloned.
 # Windows PowerShell 3.0 or later.
@@ -350,31 +350,45 @@ function Invoke-On {
     return Invoke-Remote $Computer $Block $Arguments $Credential
 }
 
-# Waits until a restarted computer answers PowerShell remoting with the
-# account given (a new forest's DC first answers only after Active
-# Directory has started, as its domain's Administrator).
-function Wait-Answer {
-    param([string]$Computer, $Credential, [int]$Seconds)
-    $deadline = (Get-Date).AddSeconds($Seconds)
-    Start-Sleep -Seconds 60
-    $last = ''
-    while ((Get-Date) -lt $deadline) {
-        try {
-            $name = Invoke-Remote $Computer { [string]$env:COMPUTERNAME } @() $Credential
-            if ($name) { Write-Log ($Computer + ' is back.'); return }
-        }
-        catch { $last = $_.Exception.Message }
-        Start-Sleep -Seconds 20
-    }
-    throw ($Computer + ' did not answer within ' + [int]($Seconds / 60) + ' minutes after its restart: ' + $last + ' Check it at its console; the next run picks up where it got to.')
-}
+# Restarts a computer over WinRM and waits until it answers again with a
+# newer boot time. Restart-Computer is never used: it sends the restart and
+# watches the boot time over DCOM, which a new server's firewall blocks (lab
+# 2026-12-18: "Fail to retrieve its LastBootUpTime via the WMI service ...
+# The RPC server is unavailable" after joining a workgroup server; rule 43
+# for the same in Build Hyper-V hosts). $After is the account that works once
+# it is back (a new forest's DC answers only its domain's Administrator).
+$bootReader = { [Management.ManagementDateTimeConverter]::ToDateTime([string](Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime).ToUniversalTime().Ticks }
 
 function Restart-AndWait {
-    param([string]$Computer, $Credential, [int]$Seconds)
+    param([string]$Computer, $Credential, [int]$Seconds, $After)
+    if (-not $After) { $After = $Credential }
+    $before = [long](Invoke-Remote $Computer $bootReader @() $Credential | Select-Object -Last 1)
     Write-Log ('Restarting ' + $Computer + ' and waiting for it to answer again.')
-    if ($Credential) { Restart-Computer -ComputerName $Computer -Credential $Credential -Wait -For WinRM -Timeout $Seconds -Delay 15 -Force }
-    else { Restart-Computer -ComputerName $Computer -Wait -For WinRM -Timeout $Seconds -Delay 15 -Force }
-    Write-Log ($Computer + ' is back.')
+    $code = Invoke-Remote $Computer { & shutdown.exe /r /t 5 /d p:4:2 /c 'Server Inventory and Migration Manager: domain controller step' 2>&1 | Out-Null; $LASTEXITCODE } @() $Credential
+    if ([int]($code | Select-Object -Last 1) -ne 0) { throw ('The restart of ' + $Computer + ' was refused: shutdown.exe answered ' + [string]($code | Select-Object -Last 1) + '. Restart it yourself, then run this step again.') }
+    $started = Get-Date
+    $deadline = $started.AddSeconds($Seconds)
+    $wentDown = $false
+    $last = ''
+    Start-Sleep -Seconds 20
+    while ((Get-Date) -lt $deadline) {
+        $boot = $null
+        $tries = @($After)
+        if ($Credential -and -not [object]::ReferenceEquals($Credential, $After)) { $tries += $Credential }
+        foreach ($c in $tries) {
+            try { $boot = [long](Invoke-Remote $Computer $bootReader @() $c | Select-Object -Last 1); break }
+            catch { $last = $_.Exception.Message }
+        }
+        if ($null -ne $boot) {
+            if ($boot -gt $before) { Write-Log ($Computer + ' is back.'); return }
+            if (-not $wentDown -and ((Get-Date) - $started).TotalMinutes -ge 10) {
+                throw ($Computer + ' did not restart: it still answers with its old start time. Something on it refused or delayed the restart. Restart it yourself, then run this step again.')
+            }
+        }
+        elseif (-not $wentDown) { $wentDown = $true; Write-Log ($Computer + ' went down for its restart.') }
+        Start-Sleep -Seconds 15
+    }
+    throw ($Computer + ' did not answer within ' + [int]($Seconds / 60) + ' minutes after its restart: ' + $last + ' Check it at its console; the next run picks up where it got to.')
 }
 
 $roleNames = @{ SchemaMaster = 'Schema master'; DomainNamingMaster = 'Domain naming master'; PDCEmulator = 'PDC emulator'; RIDMaster = 'RID master'; InfrastructureMaster = 'Infrastructure master' }
@@ -477,9 +491,9 @@ try {
                         }
                         if ($From) { $p.ReplicationSourceDC = $From }
                         $test = Test-ADDSDomainControllerInstallation @p -WarningAction SilentlyContinue
-                        if ([string]$test.Status -ne 'Success') { throw ('The prerequisites check failed: ' + [string]$test.Message) }
+                        $bad = @(@($test) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('The prerequisites check failed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
                         $r = Install-ADDSDomainController @p -WarningAction SilentlyContinue -Confirm:$false
-                        if ($r -and [string]$r.Status -ne 'Success') { throw ('Promotion did not succeed: ' + [string]$r.Message) }
+                        $bad = @(@($r) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('Promotion did not succeed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
                     } $args2 $credential | Out-Null
                     Restart-AndWait $target $credential 3600
                     [void]$notes.Add($target + ' was promoted to a domain controller of ' + [string]$request.domain + ' in site ' + [string]$s.site + ' and restarted.')
@@ -539,15 +553,13 @@ try {
                             DatabasePath = $Db; LogPath = $Log; SysvolPath = $Sysvol; NoRebootOnCompletion = $true; Force = $true
                         }
                         $test = Test-ADDSForestInstallation @p -WarningAction SilentlyContinue
-                        if ([string]$test.Status -ne 'Success') { throw ('The prerequisites check failed: ' + [string]$test.Message) }
+                        $bad = @(@($test) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('The prerequisites check failed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
                         $r = Install-ADDSForest @p -WarningAction SilentlyContinue -Confirm:$false
-                        if ($r -and [string]$r.Status -ne 'Success') { throw ('Creating the forest did not succeed: ' + [string]$r.Message) }
+                        $bad = @(@($r) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('Creating the forest did not succeed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
                     } $forestArgs $localCredential | Out-Null
                     [void]$notes.Add('The forest ' + $domain + ' (' + $netbios + ') was created on ' + $target + ' at functional level Windows Server 2016.')
                     Write-Log ('Restarting ' + $target + '; it comes back as the domain controller of ' + $domain + ', which can take 5 to 15 minutes.')
-                    try { Restart-Computer -ComputerName $target -Credential $localCredential -Force -ErrorAction Stop }
-                    catch { Write-Log ('The restart request ended with: ' + $_.Exception.Message + ' (the server may already be restarting).') }
-                    Wait-Answer $target $domainCredential 3600
+                    Restart-AndWait $target $localCredential 3600 $domainCredential
                     $credential = $domainCredential
                     [void]$notes.Add($target + ' restarted as the domain controller of ' + $domain + '. Sign in to it as ' + $netbios + '\' + $leaf + ' with the same password.')
                     if (@($s.forwarders).Count -gt 0) {
@@ -733,9 +745,9 @@ try {
                             Import-Module ADDSDeployment -ErrorAction Stop
                             $p = @{ Credential = (New-Object System.Management.Automation.PSCredential($User, (ToSecure $Password))); LocalAdministratorPassword = (ToSecure $Local); DemoteOperationMasterRole = $false; NoRebootOnCompletion = $true; Force = $true }
                             $test = Test-ADDSDomainControllerUninstallation @p -WarningAction SilentlyContinue
-                            if ([string]$test.Status -ne 'Success') { throw ('The demotion check failed: ' + [string]$test.Message) }
+                            $bad = @(@($test) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('The demotion check failed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
                             $r = Uninstall-ADDSDomainController @p -WarningAction SilentlyContinue -Confirm:$false
-                            if ($r -and [string]$r.Status -ne 'Success') { throw ('Demotion did not succeed: ' + [string]$r.Message) }
+                            $bad = @(@($r) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('Demotion did not succeed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
                         } @([string]$request.user, [string]$request.password, [string]$request.localAdmin) $credential | Out-Null
                         Restart-AndWait $source $credential 3600
                         [void]$notes.Add($source + ' is now a member server of ' + [string]$request.domain + '. Its AD DS role is still installed; remove it in Server Manager when you no longer need it.')
@@ -866,7 +878,7 @@ try {
                     function ToSecure([string]$t) { $x = New-Object System.Security.SecureString; foreach ($c in $t.ToCharArray()) { $x.AppendChar($c) }; $x.MakeReadOnly(); return $x }
                     Import-Module ADDSDeployment -ErrorAction Stop
                     $r = Uninstall-ADDSDomainController -Credential (New-Object System.Management.Automation.PSCredential($User, (ToSecure $Password))) -LocalAdministratorPassword (ToSecure $Local) -DemoteOperationMasterRole:$false -NoRebootOnCompletion -Force -WarningAction SilentlyContinue -Confirm:$false
-                    if ($r -and [string]$r.Status -ne 'Success') { throw ('Demotion did not succeed: ' + [string]$r.Message) }
+                    $bad = @(@($r) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('Demotion did not succeed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
                 } @([string]$request.user, [string]$request.password, [string]$request.localAdmin) $credential | Out-Null
                 Restart-AndWait $target $credential 3600
                 [void]$notes.Add($target + ' is a member server again.')

@@ -753,6 +753,10 @@ func (r *dcRunner) runVerify(ctx context.Context, id string) error {
 		p := r.snapshot(id)
 		res, err := r.host.Step(ctx, p, dcStepVerify)
 		if err == nil && res.Ready {
+			// The last "Waiting: ..." no longer applies (lab 2026-12-18: a
+			// finished verify still showed "DNS does not find the DC
+			// records yet").
+			r.setStep(id, dcStepVerify, func(s *dcStep) { s.Message = "" })
 			r.apply(id, dcStepVerify, dcStepResult{Notes: res.Notes})
 			return nil
 		}
