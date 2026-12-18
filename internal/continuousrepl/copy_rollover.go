@@ -170,12 +170,12 @@ func roleArchiveSize(n, width uint64) int64 {
 
 // Capture the sealed files before verifying their signatures, then
 // compare them again after replay and on every use. Above the per-owner
-// byte limit retain the original streaming SHA-256 check for all files.
+// byte limit use the original streaming SHA-256 check for the rest.
 func (s *roleSegment) archives(capture bool) error {
 	if s.number == 0 {
 		return nil
 	}
-	if capture {
+	if capture && s.sealed == nil {
 		if n := s.imageSize(); n > 0 {
 			s.sealed = make([]byte, n)
 		}
@@ -188,8 +188,8 @@ func (s *roleSegment) archives(capture bool) error {
 			return err
 		}
 		size := roleArchiveSize(n, s.width)
-		if s.sealed == nil {
-			// Keep the original streaming digest for the whole archive,
+		if len(remaining) == 0 {
+			// Keep one streaming digest for all uncached files,
 			// reusing one scratch block across files and checks.
 			if len(s.image.work) < roleReadBlock+1 {
 				s.image.work = make([]byte, roleReadBlock+1)
@@ -200,6 +200,9 @@ func (s *roleSegment) archives(capture bool) error {
 				err = io.EOF
 			}
 		} else {
+			if int64(len(remaining)) < size {
+				return errors.Join(ErrReconcile, f.Close())
+			}
 			part := remaining[:size]
 			if capture {
 				_, err = io.ReadFull(f, part)
@@ -212,14 +215,15 @@ func (s *roleSegment) archives(capture bool) error {
 			return err
 		}
 	}
-	if s.sealed == nil {
-		var sum [32]byte
-		h.Sum(sum[:0])
-		if capture {
-			s.archived = sum
-		} else if sum != s.archived {
-			return ErrReconcile
-		}
+	if len(remaining) != 0 {
+		return ErrReconcile
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+	if capture {
+		s.archived = sum
+	} else if sum != s.archived {
+		return ErrReconcile
 	}
 	return nil
 }
@@ -237,18 +241,27 @@ func (s *roleSegment) check() error {
 func (s *roleSegment) replay(files fs.FS, key ed25519.PublicKey) (archiveLink, error) {
 	var parent archiveLink
 	observed := sha256.New()
+	remaining := len(s.sealed)
 	for n := uint64(0); n < s.number; n++ {
 		var err error
 		parent, _, err = readArchiveSegment(context.Background(), files, key, n, false, parent, observed)
 		if err != nil {
 			return archiveLink{}, err
 		}
+		if remaining > 0 {
+			remaining -= int(roleArchiveSize(n, s.width))
+			if remaining == 0 {
+				// Match the exact cached prefix, seals included. The remaining
+				// verified bytes must match the separate streaming digest.
+				want := sha256.Sum256(s.sealed)
+				if !bytes.Equal(observed.Sum(nil), want[:]) {
+					return archiveLink{}, ErrReconcile
+				}
+				observed.Reset()
+			}
+		}
 	}
-	want := s.archived
-	if s.sealed != nil {
-		want = sha256.Sum256(s.sealed)
-	}
-	if !bytes.Equal(observed.Sum(nil), want[:]) {
+	if remaining != 0 || !bytes.Equal(observed.Sum(nil), s.archived[:]) {
 		return archiveLink{}, ErrReconcile
 	}
 	return parent, nil
@@ -259,6 +272,7 @@ func (s *roleSegment) replay(files fs.FS, key ed25519.PublicKey) (archiveLink, e
 // The guard reader separately verifies the active chain and its exact tip.
 func (s *roleSegment) verify(g *GuardLog) error {
 	var err error
+	s.retainPrefix()
 	if err = s.archives(true); err != nil {
 		return err
 	}

@@ -94,6 +94,21 @@ func (g *GuardLog) compareRole(size int64) error {
 	return g.store.failed
 }
 
+// Retain only whole files. In a long history keep the prefix that
+// already fits, so crossing the budget adds one streamed file without
+// putting all the preceding files back on the streaming path.
+func (s *roleSegment) fit() uint64 {
+	first, rest := roleArchiveSize(0, s.width), roleArchiveSize(1, s.width)
+	return 1 + uint64((roleArchiveLimit-first)/rest)
+}
+
+func (s *roleSegment) retainPrefix() {
+	if count := s.fit(); s.number > count {
+		prefix := roleSegment{number: count, width: s.width}
+		s.sealed = make([]byte, prefix.imageSize())
+	}
+}
+
 // Include every seal. Check the count before multiplying, even if a
 // supplied independent ordinal is near the end of the uint64 range.
 func (s *roleSegment) imageSize() int {
@@ -102,7 +117,7 @@ func (s *roleSegment) imageSize() int {
 	}
 	first := roleArchiveSize(0, s.width)
 	rest := roleArchiveSize(1, s.width)
-	if s.number-1 > uint64((roleArchiveLimit-first)/rest) {
+	if s.number > s.fit() {
 		return 0
 	}
 	return int(first + int64(s.number-1)*rest)
