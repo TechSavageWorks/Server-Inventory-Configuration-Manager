@@ -208,6 +208,8 @@ In **New migration**, select one source server. In **Where**, connect to the tar
 
 Select **Preview size matches**. SIMM starts with the largest source disk and proposes the smallest unused target that fits. Review the suggestions before selecting **Use these matches**. This updates the draft only.
 
+<img src="images/disk-match-preview.png" alt="New migration, Where step, with Scale HyperCore as the target. Disk 1 (D:, 400 GB) is mapped to a 100 GB disk that is too small, and the preview proposes destinations that fit." width="900">
+
 
 On **Review**, read each **Overwrite** entry. Two disks of the same size can hold different data. Confirm each destination, including the system disk and all members of a spanned volume. Use **Change** to correct a match. **Starting replication overwrites the selected target disks.** For VHDX files, choose a destination folder instead.
 
