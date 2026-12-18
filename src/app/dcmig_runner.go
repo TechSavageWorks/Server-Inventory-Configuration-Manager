@@ -27,6 +27,9 @@ type dcHost interface {
 	ReadNew(ctx context.Context, p *dcPlan) (*dcTargetInfo, error)
 	// Health checks one DC (read only) and returns its findings.
 	Health(ctx context.Context, p *dcPlan, dc string) ([]vmFinding, error)
+	// ForestCheck checks the server a new forest is created on and whether
+	// its names are free (read only).
+	ForestCheck(ctx context.Context, p *dcPlan) ([]vmFinding, error)
 	// Step runs one changing step and returns what it changed or noted.
 	Step(ctx context.Context, p *dcPlan, step string) (dcStepResult, error)
 	// Rollback puts the recorded changes and roles back.
@@ -92,6 +95,13 @@ func (r *dcRunner) Load() error {
 		return fmt.Errorf("%s: %w", r.path, err)
 	}
 	for _, p := range plans {
+		// Plans saved before a step existed (the forest step, rule 326)
+		// get it as not needed, so a finished phase stays finished.
+		for _, id := range dcStepOrder {
+			if _, ok := p.Steps[id]; !ok && !dcNeeded(p, id) {
+				p.setStep(id, dcStep{State: dcSkipped})
+			}
+		}
 		for id, s := range p.Steps {
 			if s.State == dcRunning {
 				s.State, s.Ended = dcFailed, time.Time{}
@@ -165,6 +175,7 @@ func (r *dcRunner) Busy() bool {
 type dcCreateInput struct {
 	ID       string     `json:"id"`
 	Name     string     `json:"name"`
+	Kind     string     `json:"kind"`
 	Source   string     `json:"source"`
 	Target   string     `json:"target"`
 	User     string     `json:"user"`
@@ -182,7 +193,13 @@ func (r *dcRunner) Create(in dcCreateInput, old *dcSourceInfo, tgt *dcTargetInfo
 	if name == "" || len(name) > 80 {
 		return nil, errors.New("give the plan a name of up to 80 characters")
 	}
-	if err := dcCheckComputer(in.Source, "old domain controller"); err != nil {
+	kind, ok := dcValidKind(in.Kind)
+	if !ok {
+		return nil, errors.New("choose what the plan does")
+	}
+	if kind == dcKindForest {
+		in.Source = ""
+	} else if err := dcCheckComputer(in.Source, dcSourceWhat(kind)); err != nil {
 		return nil, err
 	}
 	if err := dcCheckComputer(in.Target, "new server"); err != nil {
@@ -200,8 +217,12 @@ func (r *dcRunner) Create(in dcCreateInput, old *dcSourceInfo, tgt *dcTargetInfo
 		if _, busy := r.running[existing.ID]; busy {
 			return nil, errors.New("a step of this plan is running; change it when the step ends")
 		}
-		if !dcSameComputer(existing.Source, in.Source) || !dcSameComputer(existing.Target, in.Target) {
-			if existing.done(dcStepPromote) || len(existing.RolesMoved) > 0 {
+		if existing.Kind != kind {
+			return nil, errors.New("what a plan does cannot change: start a new plan")
+		}
+		sourceChanged := kind != dcKindForest && !dcSameComputer(existing.Source, in.Source)
+		if sourceChanged || !dcSameComputer(existing.Target, in.Target) {
+			if existing.ran(dcStepPromote) || existing.ran(dcStepForest) || len(existing.RolesMoved) > 0 {
 				return nil, errors.New("the servers of a plan cannot change once the new DC is promoted: start a new plan")
 			}
 		}
@@ -215,10 +236,17 @@ func (r *dcRunner) Create(in dcCreateInput, old *dcSourceInfo, tgt *dcTargetInfo
 		if len(r.plans) >= dcMaxPlans {
 			return nil, fmt.Errorf("at most %d domain controller plans can be kept; delete one first", dcMaxPlans)
 		}
-		p = &dcPlan{ID: dcNewID(), Created: r.now(), Steps: map[string]dcStep{}}
+		p = &dcPlan{ID: dcNewID(), Kind: kind, Created: r.now(), Steps: map[string]dcStep{}}
 	}
 	settings := in.Settings
-	if p.done(dcStepPromote) {
+	settings.DomainName = strings.ToLower(strings.TrimSpace(settings.DomainName))
+	settings.NetBIOSName = strings.ToUpper(strings.TrimSpace(settings.NetBIOSName))
+	if p.ran(dcStepForest) {
+		// The forest exists: its names and folders are what it was made with.
+		settings.DomainName, settings.NetBIOSName = p.Settings.DomainName, p.Settings.NetBIOSName
+		settings.DatabasePath, settings.LogPath, settings.SysvolPath = p.Settings.DatabasePath, p.Settings.LogPath, p.Settings.SysvolPath
+	}
+	if p.ran(dcStepPromote) {
 		// The build is done: keep what it used.
 		settings.Site, settings.InstallDNS, settings.GlobalCatalog, settings.ReplicateFrom = p.Settings.Site, p.Settings.InstallDNS, p.Settings.GlobalCatalog, p.Settings.ReplicateFrom
 		settings.DatabasePath, settings.LogPath, settings.SysvolPath = p.Settings.DatabasePath, p.Settings.LogPath, p.Settings.SysvolPath
@@ -236,7 +264,7 @@ func (r *dcRunner) Create(in dcCreateInput, old *dcSourceInfo, tgt *dcTargetInfo
 	if tgt != nil {
 		p.New = tgt
 	}
-	p.Settings = dcSuggest(settings, p.Old, p.New)
+	p.Settings = dcSuggestFor(p.Kind, settings, p.Old, p.New)
 	p.Settings.MoveRoles = dcSortRoles(p.Settings.MoveRoles)
 	if err := dcCheckSettings(p); err != nil {
 		return nil, err
@@ -309,10 +337,16 @@ func dcPhaseBlock(p *dcPlan, phase string) string {
 		return "Unknown phase."
 	}
 	if phase == dcPhaseCheck {
-		if p.Old == nil {
+		if p.Kind == dcKindForest && p.New == nil {
+			return "Read the server first."
+		}
+		if p.Kind != dcKindForest && p.Old == nil {
 			return "Read both servers first."
 		}
 		return ""
+	}
+	if !dcKindHasPhase(p.Kind, phase) {
+		return dcPhaseNames[phase] + " is not part of this plan."
 	}
 	all := true
 	for _, s := range steps {
@@ -330,7 +364,10 @@ func dcPhaseBlock(p *dcPlan, phase string) string {
 		}
 		return ""
 	case dcPhaseBuild:
-		if p.Old == nil || p.New == nil {
+		if p.Kind == dcKindForest && p.New == nil {
+			return "Read the server first."
+		}
+		if p.Kind != dcKindForest && (p.Old == nil || p.New == nil) {
 			return "Read both servers first."
 		}
 		if err := dcCheckSettings(p); err != nil {
@@ -532,18 +569,33 @@ func (r *dcRunner) runStep(ctx context.Context, id, step string) error {
 				r.saveLocked()
 			}
 			r.mu.Unlock()
-			if tgt.IsDC && strings.EqualFold(tgt.Domain, p.Old.Domain) {
+			if tgt.IsDC && strings.EqualFold(tgt.Domain, p.dcDomain()) {
 				r.apply(id, step, dcStepResult{Notes: []string{tgt.Name + " is already a domain controller of " + tgt.Domain + "; promotion was not needed."}})
 				return nil
 			}
+			p.New = tgt
 		}
-		findings := dcCheckPlan(p)
-		if dcBlocked(findings) {
-			for _, f := range findings {
-				if f.Severity == vmSeverityBlocker {
-					return errors.New(strings.TrimSuffix(f.Message, ".") + ". " + f.Action)
-				}
+		if err := dcFirstBlocker(dcCheckPlan(p)); err != nil {
+			return err
+		}
+	case dcStepForest:
+		// Read the new server again: an earlier run may have created the
+		// forest after the application stopped.
+		if tgt, err := r.host.ReadNew(ctx, p); err == nil {
+			r.mu.Lock()
+			if live, e := r.planLocked(id); e == nil {
+				live.New = tgt
+				r.saveLocked()
 			}
+			r.mu.Unlock()
+			if tgt.IsDC && strings.EqualFold(tgt.Domain, p.Settings.DomainName) {
+				r.apply(id, step, dcStepResult{Notes: []string{tgt.Name + " is already the domain controller of " + tgt.Domain + "; the forest was not created again."}})
+				return nil
+			}
+			p.New = tgt
+		}
+		if err := dcFirstBlocker(dcCheckPlan(p)); err != nil {
+			return err
 		}
 	case dcStepRoles:
 		if p.Settings.OldDead {
@@ -563,6 +615,38 @@ func (r *dcRunner) runStep(ctx context.Context, id, step string) error {
 	return err
 }
 
+// dcFirstBlocker turns the first blocker of the checks into the error that
+// stops a changing step.
+func dcFirstBlocker(findings []vmFinding) error {
+	for _, f := range findings {
+		if f.Severity == vmSeverityBlocker {
+			return errors.New(strings.TrimSuffix(f.Message, ".") + ". " + f.Action)
+		}
+	}
+	return nil
+}
+
+// dcSourceWhat names the server typed as the source in errors.
+func dcSourceWhat(kind string) string {
+	if kind == dcKindAdd {
+		return "domain controller of the domain"
+	}
+	return "old domain controller"
+}
+
+// dcKindHasPhase says whether a kind of plan has the phase.
+func dcKindHasPhase(kind, phase string) bool {
+	if phase == dcPhaseCheck {
+		return true
+	}
+	for _, ph := range dcKindPhases(kind) {
+		if ph == phase {
+			return true
+		}
+	}
+	return false
+}
+
 // ReplicateFromForRetire picks the DC to read the domain through before
 // demotion: the new DC (it should answer now), never only the old one.
 func (s dcSettings) ReplicateFromForRetire(p *dcPlan) string {
@@ -574,6 +658,9 @@ func (s dcSettings) ReplicateFromForRetire(p *dcPlan) string {
 
 func (r *dcRunner) runHealth(ctx context.Context, id string) error {
 	p := r.snapshot(id)
+	if p.Kind == dcKindForest {
+		return r.runForestCheck(ctx, id)
+	}
 	if p.Old == nil {
 		return errors.New("read both servers first")
 	}
@@ -627,12 +714,49 @@ func (r *dcRunner) runHealth(ctx context.Context, id string) error {
 	return nil
 }
 
+// runForestCheck checks the server a forest is created on (read only).
+func (r *dcRunner) runForestCheck(ctx context.Context, id string) error {
+	p := r.snapshot(id)
+	if p.New == nil {
+		return errors.New("read the server first")
+	}
+	r.log(p, "Checking "+p.Target+" and the names "+p.Settings.DomainName+" and "+p.Settings.NetBIOSName+" (read only).")
+	findings, err := r.host.ForestCheck(ctx, p)
+	h := dcHealth{DC: p.Target, CheckedAt: r.now(), Findings: findings}
+	if err != nil {
+		h.Error = err.Error()
+	}
+	r.mu.Lock()
+	if live, e := r.planLocked(id); e == nil {
+		live.Health = []dcHealth{h}
+		r.saveLocked()
+	}
+	r.mu.Unlock()
+	if err != nil {
+		return fmt.Errorf("%s could not be checked: %v", p.Target, err)
+	}
+	blocks := 0
+	for _, f := range findings {
+		if f.Severity == vmSeverityBlocker {
+			blocks++
+		}
+	}
+	if blocks > 0 {
+		return fmt.Errorf("the checks found %d problem(s) to fix first; see Checks", blocks)
+	}
+	return nil
+}
+
 func (r *dcRunner) runVerify(ctx context.Context, id string) error {
 	deadline := r.now().Add(r.limit)
 	for {
 		p := r.snapshot(id)
 		res, err := r.host.Step(ctx, p, dcStepVerify)
 		if err == nil && res.Ready {
+			// The last "Waiting: ..." no longer applies (lab 2026-12-18: a
+			// finished verify still showed "DNS does not find the DC
+			// records yet").
+			r.setStep(id, dcStepVerify, func(s *dcStep) { s.Message = "" })
 			r.apply(id, dcStepVerify, dcStepResult{Notes: res.Notes})
 			return nil
 		}
@@ -691,6 +815,10 @@ func (r *dcRunner) Rollback(id string, removeNew bool) ([]string, error) {
 		delete(r.running, id)
 		r.mu.Unlock()
 	}()
+	if snap.Kind == dcKindAdd {
+		// Undoing an added DC is demoting it; there is nothing else.
+		removeNew = true
+	}
 	req := dcRollbackRequest{RemoveNew: removeNew && snap.done(dcStepPromote)}
 	for _, c := range snap.Changes {
 		if !c.Restored {

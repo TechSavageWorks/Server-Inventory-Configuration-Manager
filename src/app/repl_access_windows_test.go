@@ -16,6 +16,17 @@ type accessFixture struct {
 	rvConsoleFixture
 	peer accessPeer
 	host string
+	// Rule 328: refuse every read (a machine problem) or only the
+	// address-profile read.
+	refuseAll, refuseProfile bool
+	saves                    int
+}
+
+// SaveJob keeps the job the agent would now report (rule 329).
+func (x *accessFixture) SaveJob(_ context.Context, spec replJobSpec) (replJobView, error) {
+	x.saves++
+	x.jobs[0].Spec = spec
+	return x.jobs[0], nil
 }
 
 func (x *accessFixture) Hello(ctx context.Context) (replAgentHello, error) {
@@ -25,6 +36,9 @@ func (x *accessFixture) Hello(ctx context.Context) (replAgentHello, error) {
 }
 func (x *accessFixture) accessInfo(ctx context.Context, q accessQuery) (accessPeer, error) {
 	if q.Job != "" && (q.Job != x.jobs[0].Spec.ID || q.Revision != rvRevision(x.jobs[0].Spec)) {
+		return accessPeer{}, errAccessPeer
+	}
+	if x.refuseAll || q.Profile && x.refuseProfile {
 		return accessPeer{}, errAccessPeer
 	}
 	return x.peer, nil
@@ -309,5 +323,62 @@ func TestClientIsolationGuidedReturn(t *testing.T) {
 	manage("access-open", 200)
 	if !r.Access.at(accessOriginal) || !r.Access.exact(p.actual, r.ID, accessOriginal) || r.Return.Step != rvProtect {
 		t.Fatal("did not preserve protection")
+	}
+}
+
+// Rule 328: a second disk or adapter on a machine is refused by the agent
+// before any address is read. The review must not send the administrator to
+// the adapter's IP settings for it; only a refused address profile may.
+func TestClientIsolationNamesMachineProblemBeforeAddresses(t *testing.T) {
+	p, r, info := isolationFixture()
+	_, spec, _, _ := returnFixture(t)
+	spec.Disks[0].Target = "disk-2"
+	spec.Disks[0].TargetDevice = info.Target
+	x := &accessFixture{host: r.Server, peer: info}
+	x.jobs = []replJobView{returnView(spec, time.Now().Add(-time.Hour), false)}
+	a, _, _ := isolationApp(t, p, x)
+	choice := r.Access.Choice
+	choice.Restore = true
+	q := map[string]any{"action": "access-preview", "agent": "agent", "job": "job-1", "access": choice}
+	x.refuseAll = true
+	got, _ := accessPost(t, a, q, 409)["error"].(string)
+	if got != errAccessPeer.Error() || strings.Contains(got, "IP addresses") || strings.Contains(got, "SIMM") {
+		t.Fatalf("machine problem reported as %q", got)
+	}
+	x.refuseAll, x.refuseProfile = false, true
+	got, _ = accessPost(t, a, q, 409)["error"].(string)
+	if got != errBootNetwork.Error() {
+		t.Fatalf("address problem reported as %q", got)
+	}
+}
+
+// Rule 329: reviewing isolation with the application check sets the job to
+// stop the database before the final copy, then binds that job, so the
+// isolation and the agent agree on the revision.
+func TestClientIsolationReviewStopsTheDatabaseBeforeTheFinalCopy(t *testing.T) {
+	p, r, info := isolationFixture()
+	_, spec, _, _ := returnFixture(t)
+	spec.Disks[0].Target = "disk-2"
+	spec.Disks[0].TargetDevice = info.Target
+	spec.StopServices, spec.NoStopFor = nil, "agent"
+	x := &accessFixture{host: r.Server, peer: info}
+	x.jobs = []replJobView{returnView(spec, time.Now().Add(-time.Hour), false)}
+	a, _, _ := isolationApp(t, p, x)
+	choice := r.Access.Choice
+	choice.TCP, choice.Applications, choice.Restore = "445,1433", true, true
+	accessPost(t, a, map[string]any{"action": "access-preview", "agent": "agent", "job": "job-1", "access": choice}, 409)
+	got := x.jobs[0].Spec
+	if x.saves != 1 || !lrContains(got.StopServices, "MSSQLSERVER") || got.NoStopFor != "" {
+		t.Fatalf("the review did not set the cutover to stop the database: saves=%d %v %q", x.saves, got.StopServices, got.NoStopFor)
+	}
+	accessPost(t, a, map[string]any{"action": "access-preview", "agent": "agent", "job": "job-1", "access": choice}, 409)
+	if x.saves != 1 {
+		t.Fatal("a second review saved the job again")
+	}
+	choice.TCP, choice.Applications, choice.Restore = r.Access.Choice.TCP, false, false
+	x.jobs[0].Spec.StopServices, x.jobs[0].Spec.NoStopFor = nil, "agent"
+	preview := accessPost(t, a, map[string]any{"action": "access-preview", "agent": "agent", "job": "job-1", "access": choice}, 200)
+	if preview["warning"] != accessWritersWarning || x.saves != 1 {
+		t.Fatalf("no warning when the cutover stops nothing: %v", preview["warning"])
 	}
 }

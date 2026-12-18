@@ -71,3 +71,18 @@ func TestRolePreflightScriptReadsAServerThroughRemoting(t *testing.T) {
 	}
 	t.Logf("SQL Server instances on the runner: %d; findings %v", len(facts.SQL.Instances), codes)
 }
+
+// From a computer outside the domain WinRM refuses Kerberos with its
+// TrustedHosts text; the checks must say to run the application in the
+// domain, not to turn on remoting (lab 2026-12-18, rule 326).
+func TestRolePreflightExplainsKerberosFromOutsideTheDomain(t *testing.T) {
+	text := string(preflightScriptData)
+	for _, want := range []string{"if ($message -match 'TrustedHosts|not joined to a domain')", "Run the application on a computer in the domain whose DNS servers are the domain''s DCs"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("Test-RolePreflight.ps1 misses %q", want)
+		}
+	}
+	if strings.Index(text, "'TrustedHosts|not joined to a domain'") > strings.Index(text, "Turn on PowerShell remoting on that server") {
+		t.Fatal("the generic WinRM advice comes before the Kerberos explanation")
+	}
+}

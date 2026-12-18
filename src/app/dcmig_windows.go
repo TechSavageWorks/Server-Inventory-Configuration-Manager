@@ -42,16 +42,17 @@ type dcSecrets struct {
 }
 
 type dcRuntime struct {
-	mu      sync.Mutex
-	runner  *dcRunner
-	secrets dcSecrets
-	readOld *dcSourceInfo
-	readNew *dcTargetInfo
-	readFor [2]string
-	reading bool
-	message string
-	failed  bool
-	logs    []string
+	mu       sync.Mutex
+	runner   *dcRunner
+	secrets  dcSecrets
+	readOld  *dcSourceInfo
+	readNew  *dcTargetInfo
+	readFor  [2]string
+	readKind string
+	reading  bool
+	message  string
+	failed   bool
+	logs     []string
 }
 
 func (a *application) dcRoot() string {
@@ -130,6 +131,16 @@ func (a *application) dcReady(p *dcPlan, phase string) string {
 	a.dcmig.mu.Lock()
 	defer a.dcmig.mu.Unlock()
 	sec := a.dcmig.secrets
+	if p.Kind == dcKindForest {
+		// A workgroup server takes only its own account: always typed.
+		if p.User == "" || !strings.EqualFold(sec.User, p.User) || sec.Password == "" {
+			return dcForestAccountWhy(p.User)
+		}
+		if phase == dcPhaseBuild && !p.done(dcStepForest) && sec.DSRM == "" {
+			return "Type the Directory Services Restore Mode password for the new forest; it is kept only while the application is open."
+		}
+		return ""
+	}
 	if phase == dcPhaseCheck {
 		// Read only: this computer's sign-in works when no account was typed.
 		if p.User != "" && (!strings.EqualFold(sec.User, p.User) || sec.Password == "") {
@@ -151,6 +162,13 @@ func (a *application) dcReady(p *dcPlan, phase string) string {
 		}
 	}
 	return ""
+}
+
+func dcForestAccountWhy(user string) string {
+	if user == "" {
+		return "Type the new server's built-in Administrator account (such as DC01\\Administrator) and its password: it creates the forest and becomes the new domain's Administrator."
+	}
+	return "Sign in again as " + user + ": passwords are kept only while the application is open."
 }
 
 func dcAccountWhy(user string) string {
@@ -246,6 +264,7 @@ type dcEngineResult struct {
 	Ready      bool              `json:"ready"`
 	Waiting    string            `json:"waiting"`
 	RoleOwners map[string]string `json:"roleOwners"`
+	Findings   []vmFinding       `json:"findings"`
 }
 
 func (a *application) dcCall(ctx context.Context, mode string, input map[string]any, plan *dcPlan) (dcEngineResult, error) {
@@ -278,7 +297,12 @@ func (h dcScriptHost) ReadOld(ctx context.Context, p *dcPlan) (*dcSourceInfo, er
 }
 
 func (h dcScriptHost) ReadNew(ctx context.Context, p *dcPlan) (*dcTargetInfo, error) {
-	res, err := h.a.dcCall(ctx, "ReadNew", map[string]any{"target": p.Target}, p)
+	input := map[string]any{"target": p.Target, "kind": p.Kind}
+	if p.Kind == dcKindForest {
+		input["netbios"] = p.Settings.NetBIOSName
+		input["forestDone"] = p.done(dcStepForest)
+	}
+	res, err := h.a.dcCall(ctx, "ReadNew", input, p)
 	if err != nil {
 		return nil, err
 	}
@@ -302,6 +326,14 @@ func (h dcScriptHost) Health(ctx context.Context, p *dcPlan, dc string) ([]vmFin
 	return preflightDCFindings(facts.DC, facts, uiWhen(time.Now())), nil
 }
 
+func (h dcScriptHost) ForestCheck(ctx context.Context, p *dcPlan) ([]vmFinding, error) {
+	res, err := h.a.dcCall(ctx, "Step", dcStepInput(p, "forestcheck"), p)
+	if err != nil {
+		return nil, err
+	}
+	return res.Findings, nil
+}
+
 func (h dcScriptHost) Step(ctx context.Context, p *dcPlan, step string) (dcStepResult, error) {
 	input := dcStepInput(p, step)
 	res, err := h.a.dcCall(ctx, "Step", input, p)
@@ -322,30 +354,36 @@ func (a *application) dcSetSecrets(update func(s *dcSecrets)) {
 }
 
 type dcStateResponse struct {
-	Plans       []dcPlan               `json:"plans"`
-	Running     map[string]string      `json:"running"`
-	Ready       map[string]string      `json:"ready"` // plan ID: why the next phase cannot run
-	Checks      map[string][]vmFinding `json:"checks"`
-	Rollback    map[string]string      `json:"rollback"` // plan ID: why Roll back is off ("" when allowed)
-	Guide       map[string][]string    `json:"guide"`    // plan ID: what to do after demotion
-	ReadOld     *dcSourceInfo          `json:"readOld"`
-	ReadNew     *dcTargetInfo          `json:"readNew"`
-	ReadFor     [2]string              `json:"readFor"`
-	Reading     bool                   `json:"reading"`
-	Message     string                 `json:"message"`
-	Failed      bool                   `json:"failed"`
-	User        string                 `json:"user"` // held account (no password)
-	JoinUser    string                 `json:"joinUser"`
-	HasDSRM     bool                   `json:"hasDsrm"`
-	HasLocal    bool                   `json:"hasLocal"`
-	HasNewLocal bool                   `json:"hasNewLocal"`
-	Signed      string                 `json:"signedInAccount"`
-	Logs        []string               `json:"logs"`
-	Roles       map[string]string      `json:"roles"`
-	Steps       map[string]string      `json:"steps"`
-	Phases      map[string]string      `json:"phases"`
-	PhaseSteps  map[string][]string    `json:"phaseSteps"`
-	IPModes     map[string]string      `json:"ipModes"`
+	Plans       []dcPlan                     `json:"plans"`
+	Running     map[string]string            `json:"running"`
+	Ready       map[string]string            `json:"ready"` // plan ID: why the next phase cannot run
+	Checks      map[string][]vmFinding       `json:"checks"`
+	Rollback    map[string]string            `json:"rollback"` // plan ID: why Roll back is off ("" when allowed)
+	Guide       map[string][]string          `json:"guide"`    // plan ID: what to do after demotion
+	ReadOld     *dcSourceInfo                `json:"readOld"`
+	ReadNew     *dcTargetInfo                `json:"readNew"`
+	ReadFor     [2]string                    `json:"readFor"`
+	ReadKind    string                       `json:"readKind"`
+	Reading     bool                         `json:"reading"`
+	Message     string                       `json:"message"`
+	Failed      bool                         `json:"failed"`
+	User        string                       `json:"user"` // held account (no password)
+	JoinUser    string                       `json:"joinUser"`
+	HasDSRM     bool                         `json:"hasDsrm"`
+	HasLocal    bool                         `json:"hasLocal"`
+	HasNewLocal bool                         `json:"hasNewLocal"`
+	Signed      string                       `json:"signedInAccount"`
+	Logs        []string                     `json:"logs"`
+	Roles       map[string]string            `json:"roles"`
+	Steps       map[string]string            `json:"steps"`
+	Phases      map[string]string            `json:"phases"`
+	PhaseSteps  map[string][]string          `json:"phaseSteps"`
+	IPModes     map[string]string            `json:"ipModes"`
+	Kinds       map[string]string            `json:"kinds"`
+	KindSteps   map[string]map[string]string `json:"kindSteps"`
+	KindPhases  map[string]map[string]string `json:"kindPhases"`
+	PhaseOrder  map[string][]string          `json:"phaseOrder"` // kind ("replace" for "") : its phases
+	RoleOrder   []string                     `json:"roleOrder"`
 	// Suggest and Preview are the settings and checks a new plan from the
 	// last read would get, so the page shows them before anything is saved.
 	Suggest *dcSettings `json:"suggest"`
@@ -354,7 +392,9 @@ type dcStateResponse struct {
 
 func (a *application) dcState() dcStateResponse {
 	out := dcStateResponse{Plans: []dcPlan{}, Running: map[string]string{}, Ready: map[string]string{}, Checks: map[string][]vmFinding{}, Rollback: map[string]string{}, Guide: map[string][]string{},
-		Roles: dcRoleNames, Steps: dcStepNames, Phases: dcPhaseNames, PhaseSteps: dcPhaseSteps, IPModes: dcIPModeText}
+		Roles: dcRoleNames, Steps: dcStepNames, Phases: dcPhaseNames, PhaseSteps: dcPhaseSteps, IPModes: dcIPModeText,
+		Kinds: dcKindNames, KindSteps: dcKindStepNames, KindPhases: dcKindPhaseNames, RoleOrder: dcRoleOrder,
+		PhaseOrder: map[string][]string{"replace": dcKindPhases(dcKindReplace), dcKindAdd: dcKindPhases(dcKindAdd), dcKindForest: dcKindPhases(dcKindForest)}}
 	r := a.dcRunnerReady()
 	if r != nil {
 		out.Plans = r.View()
@@ -368,7 +408,7 @@ func (a *application) dcState() dcStateResponse {
 				out.Rollback[p.ID] = ""
 			}
 			out.Guide[p.ID] = dcRollbackGuide(p)
-			for _, phase := range []string{dcPhaseBuild, dcPhaseCutover, dcPhaseRetire} {
+			for _, phase := range dcKindPhases(p.Kind) {
 				if dcPhaseBlock(p, phase) == "" {
 					if why := a.dcReady(p, phase); why != "" {
 						out.Ready[p.ID] = why
@@ -383,13 +423,13 @@ func (a *application) dcState() dcStateResponse {
 	a.mu.Unlock()
 	a.dcmig.mu.Lock()
 	defer a.dcmig.mu.Unlock()
-	out.ReadOld, out.ReadNew, out.ReadFor, out.Reading, out.Message, out.Failed = a.dcmig.readOld, a.dcmig.readNew, a.dcmig.readFor, a.dcmig.reading, a.dcmig.message, a.dcmig.failed
-	if out.ReadOld != nil && out.ReadNew != nil {
-		sug := dcSuggest(dcSettings{}, out.ReadOld, out.ReadNew)
-		out.Suggest = &sug
-		out.Preview = dcPreviewChecks(out.ReadFor, out.ReadOld, out.ReadNew, sug)
-	}
+	out.ReadOld, out.ReadNew, out.ReadFor, out.ReadKind, out.Reading, out.Message, out.Failed = a.dcmig.readOld, a.dcmig.readNew, a.dcmig.readFor, a.dcmig.readKind, a.dcmig.reading, a.dcmig.message, a.dcmig.failed
 	sec := a.dcmig.secrets
+	if out.ReadNew != nil && (out.ReadOld != nil || out.ReadKind == dcKindForest) {
+		sug := dcSuggestFor(out.ReadKind, dcSettings{}, out.ReadOld, out.ReadNew)
+		out.Suggest = &sug
+		out.Preview = dcPreviewChecks(out.ReadKind, out.ReadFor, sec.User, out.ReadOld, out.ReadNew, sug)
+	}
 	if sec.Password != "" {
 		out.User = sec.User
 	}
@@ -508,7 +548,14 @@ func (a *application) handleDC(response http.ResponseWriter, request *http.Reque
 		a.dcSetSecrets(func(s *dcSecrets) { *s = dcSecrets{} })
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "read":
-		if err := dcCheckComputer(in.Source, "old domain controller"); err != nil {
+		kind, ok := dcValidKind(in.Kind)
+		if !ok {
+			fail(http.StatusBadRequest, "Choose what the plan does.")
+			return
+		}
+		if kind == dcKindForest {
+			in.Source = ""
+		} else if err := dcCheckComputer(in.Source, dcSourceWhat(kind)); err != nil {
 			fail(http.StatusBadRequest, dcCap(err))
 			return
 		}
@@ -522,20 +569,36 @@ func (a *application) handleDC(response http.ResponseWriter, request *http.Reque
 			fail(http.StatusConflict, "The servers are being read.")
 			return
 		}
-		a.dcmig.reading, a.dcmig.message, a.dcmig.failed = true, "Reading "+in.Source+" and "+in.Target+" (read only).", false
+		what := "Reading " + in.Source + " and " + in.Target + " (read only)."
+		if kind == dcKindForest {
+			what = "Reading " + in.Target + " (read only)."
+		}
+		a.dcmig.reading, a.dcmig.message, a.dcmig.failed = true, what, false
 		a.dcmig.mu.Unlock()
-		go a.dcRead(strings.TrimSpace(in.Source), strings.TrimSpace(in.Target))
+		go a.dcRead(kind, strings.TrimSpace(in.Source), strings.TrimSpace(in.Target))
 		writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
 	case "save":
 		a.dcmig.mu.Lock()
-		old, tgt, readFor := a.dcmig.readOld, a.dcmig.readNew, a.dcmig.readFor
+		old, tgt, readFor, readKind := a.dcmig.readOld, a.dcmig.readNew, a.dcmig.readFor, a.dcmig.readKind
 		a.dcmig.mu.Unlock()
-		if !dcSameComputer(readFor[0], in.Source) || !dcSameComputer(readFor[1], in.Target) {
-			old, tgt = nil, nil
-		}
-		if in.ID == "" && (old == nil || tgt == nil) {
-			fail(http.StatusBadRequest, "Read both servers first.")
-			return
+		kind, _ := dcValidKind(in.Kind)
+		if kind == dcKindForest {
+			if readKind != dcKindForest || !dcSameComputer(readFor[1], in.Target) {
+				tgt = nil
+			}
+			old = nil
+			if in.ID == "" && tgt == nil {
+				fail(http.StatusBadRequest, "Read the server first.")
+				return
+			}
+		} else {
+			if readKind == dcKindForest || !dcSameComputer(readFor[0], in.Source) || !dcSameComputer(readFor[1], in.Target) {
+				old, tgt = nil, nil
+			}
+			if in.ID == "" && (old == nil || tgt == nil) {
+				fail(http.StatusBadRequest, "Read both servers first.")
+				return
+			}
 		}
 		plan, err := r.Create(in.dcCreateInput, old, tgt)
 		if err != nil {
@@ -650,19 +713,27 @@ func (a *application) handleDC(response http.ResponseWriter, request *http.Reque
 }
 
 // dcRead reads both servers in the background (read only).
-func (a *application) dcRead(source, target string) {
+func (a *application) dcRead(kind, source, target string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	plan := &dcPlan{Name: "Read", Source: source, Target: target}
+	plan := &dcPlan{Name: "Read", Kind: kind, Source: source, Target: target}
 	h := dcScriptHost{a}
-	old, errOld := h.ReadOld(ctx, plan)
+	var old *dcSourceInfo
+	var errOld error
+	if kind != dcKindForest {
+		old, errOld = h.ReadOld(ctx, plan)
+	}
 	tgt, errNew := h.ReadNew(ctx, plan)
 	a.dcmig.mu.Lock()
 	defer a.dcmig.mu.Unlock()
 	a.dcmig.reading = false
 	parts := []string{}
 	if errOld != nil {
-		parts = append(parts, "The old DC "+source+" could not be read: "+errOld.Error())
+		if kind == dcKindAdd {
+			parts = append(parts, "The domain controller "+source+" could not be read: "+errOld.Error())
+		} else {
+			parts = append(parts, "The old DC "+source+" could not be read: "+errOld.Error())
+		}
 	}
 	if errNew != nil {
 		parts = append(parts, "The new server "+target+" could not be read: "+errNew.Error())
@@ -671,6 +742,10 @@ func (a *application) dcRead(source, target string) {
 		a.dcmig.message, a.dcmig.failed = strings.Join(parts, " "), true
 		return
 	}
-	a.dcmig.readOld, a.dcmig.readNew, a.dcmig.readFor = old, tgt, [2]string{source, target}
-	a.dcmig.message, a.dcmig.failed = "Read "+source+" and "+target+".", false
+	a.dcmig.readOld, a.dcmig.readNew, a.dcmig.readFor, a.dcmig.readKind = old, tgt, [2]string{source, target}, kind
+	if kind == dcKindForest {
+		a.dcmig.message, a.dcmig.failed = "Read "+target+".", false
+	} else {
+		a.dcmig.message, a.dcmig.failed = "Read "+source+" and "+target+".", false
+	}
 }
