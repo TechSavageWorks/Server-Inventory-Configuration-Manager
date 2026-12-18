@@ -155,6 +155,7 @@ func (p replWindowsPlatform) OpenDisks(ctx context.Context, job string, sources 
 	if err := replPlanTrackedRound(ctx, p.TrackDir, job, numbers, set, marks, opened, log); err != nil {
 		log("Change tracking is unavailable this round, so every disk is read in full: " + err.Error())
 		opened.Ranges, opened.Used, opened.Commit = nil, nil, nil
+		opened.Passes, opened.ResumeDisks = nil, nil
 	}
 	return opened, nil
 }
@@ -213,6 +214,10 @@ func (replWindowsPlatform) CutoverServices() ([]replServiceInfo, error) {
 			service := &mgr.Service{Name: name, Handle: h}
 			cfg, configErr := service.Config()
 			row.Display = cfg.DisplayName
+			if configErr == nil {
+				row.About = replServiceAbout(cfg.Description)
+				row.StartType = replWindowsStartType(cfg.StartType, cfg.DelayedAutoStart)
+			}
 			status, queryErr := service.Query()
 			switch {
 			case queryErr != nil:
@@ -241,6 +246,25 @@ func (replWindowsPlatform) CutoverServices() ([]replServiceInfo, error) {
 	return rows, nil
 }
 
+// replWindowsStartType uses the words Services shows in its Startup type
+// column.
+func replWindowsStartType(start uint32, delayed bool) string {
+	switch start {
+	case mgr.StartAutomatic:
+		if delayed {
+			return "Automatic (delayed)"
+		}
+		return "Automatic"
+	case mgr.StartManual:
+		return "Manual"
+	case mgr.StartDisabled:
+		return "Disabled"
+	case windows.SERVICE_BOOT_START, windows.SERVICE_SYSTEM_START:
+		return "Starts with Windows"
+	}
+	return ""
+}
+
 // Query again on the same handle used to stop the service. A service that
 // became inactive since the inventory must not be started by rollback.
 func (p replWindowsPlatform) StopServices(names []string, log func(string)) error {
@@ -253,7 +277,7 @@ func (p replWindowsPlatform) StopServices(names []string, log func(string)) erro
 }
 
 func (replWindowsPlatform) stopTrackedService(name string, record func() error, log func(string)) (bool, error) {
-	if why := replServiceBlock(name); why != "" {
+	if why := replCutoverBlock(name); why != "" {
 		return false, errors.New(why)
 	}
 	manager, err := mgr.Connect()
@@ -535,6 +559,52 @@ func replStopAgentService() {
 	replServiceWait(service, svc.Stopped, time.Minute)
 }
 
+// replStartAgentService starts the installed agent service on this
+// computer and checks that it still runs after settle (rule 288). was says
+// it already ran; changed says its start type was set back to automatic.
+func replStartAgentService(settle time.Duration) (was, changed bool, err error) {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return false, false, err
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(replServiceName)
+	if err != nil {
+		return false, false, errors.New("the agent service is not installed on this server")
+	}
+	defer service.Close()
+	if config, cerr := service.Config(); cerr == nil && config.StartType != mgr.StartAutomatic {
+		config.StartType = mgr.StartAutomatic
+		config.DelayedAutoStart = true
+		if service.UpdateConfig(config) == nil {
+			changed = true
+		}
+	}
+	replSetRecovery(service)
+	status, err := service.Query()
+	if err != nil {
+		return false, changed, err
+	}
+	if status.State == svc.Running {
+		return true, changed, nil
+	}
+	if status.State == svc.StopPending {
+		replServiceWait(service, svc.Stopped, time.Minute)
+	}
+	if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return false, changed, fmt.Errorf("the agent service did not start: %w", err)
+	}
+	if err := replServiceWait(service, svc.Running, 90*time.Second); err != nil {
+		return false, changed, fmt.Errorf("the agent service did not reach running: %w", err)
+	}
+	// An agent that fails at start ends within seconds.
+	time.Sleep(settle)
+	if status, err := service.Query(); err != nil || status.State != svc.Running {
+		return false, changed, errors.New("the agent service started but stopped again")
+	}
+	return false, changed, nil
+}
+
 // replAgentHere says whether the agent service is installed and running on
 // this computer, and its port, for the window's "This server" card.
 func replAgentHere() map[string]any {
@@ -735,6 +805,30 @@ func runReplAgentCommand(args []string) int {
 		}
 		fmt.Printf("The replication agent on this server has a new key. Consoles that used the old key must pair it again.\n\n  Agent port:             %d\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, thumbprint)
 		return 0
+	case "--agent-start":
+		// Starts the installed agent service through this server's own
+		// service manager (rule 288): a console runs it over PowerShell
+		// remoting when the agent's port refuses it. It sets a Manual or
+		// Disabled service back to automatic and renews its recovery.
+		if !isAdministrator() {
+			fmt.Fprintln(os.Stderr, "The agent was not started: run the command from an administrator prompt.")
+			return 1
+		}
+		was, changed, err := replStartAgentService(15 * time.Second)
+		if changed {
+			fmt.Println("Start type changed: yes")
+		}
+		if was {
+			fmt.Println("Was running: yes")
+		} else {
+			fmt.Println("Was running: no")
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Println("Agent running: yes")
+		return 0
 	case "--agent-uninstall":
 		manager, err := mgr.Connect()
 		if err != nil {
@@ -750,7 +844,7 @@ func runReplAgentCommand(args []string) int {
 		fmt.Println("The replication agent was removed. Its program folder can now be deleted.")
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-uninstall or --agent.")
+	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-start, --agent-uninstall or --agent.")
 	return 2
 }
 
@@ -776,6 +870,11 @@ func (replWindowsPlatform) LeaveMovedServer(log func(string)) error {
 	current := ""
 	if list := bhParseBcdOsloaderEntries(cur); len(list) == 1 {
 		current = list[0].ID
+		if !list[0].IsVHD {
+			// A files swap (rule 215) has no other Windows entry: undo the
+			// swap itself in Windows Recovery (rule 292).
+			return swapRequestUndo("replication agent", log)
+		}
 	}
 	own, err := lmPickOwnEntry(bhParseBcdOsloaderEntries(all), current)
 	if err != nil {

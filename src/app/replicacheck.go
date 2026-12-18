@@ -1,6 +1,6 @@
 package main
 
-// Scheduled replica checks (AGENTS rule 216), like Veeam's SureReplica: on a
+// Scheduled replica checks (AGENTS rule 216). On a
 // schedule, or now, a migration plan VM's copy is started as its ordinary
 // isolated test VM (the plan's own Test, on differencing disks), Windows is
 // waited for through the Hyper-V heartbeat, read-only checks run inside it

@@ -290,7 +290,7 @@ try {
         else {
             $text = Invoke-Command -ComputerName ([string]$d.server) -ScriptBlock $dnsRunner -ArgumentList $dnsArgs
         }
-        Write-Log ('DNS {0} {1} in {2} on {3}' -f [string]$d.mode, [string]$d.name, [string]$d.zone, [string]$d.server)
+        Write-Log ('{0} {1} in the DNS zone {2} on {3}.' -f $(switch ([string]$d.mode) { 'read' { 'Read the alias' } 'set' { 'Pointed the alias' } 'remove' { 'Removed the alias' } 'spn' { 'Registered the SQL Server service names for' } 'unspn' { 'Removed the SQL Server service names for' } default { [string]$d.mode } }), [string]$d.name, [string]$d.zone, [string]$d.server)
         Write-Result @{ ok = $true; dns = (ConvertFrom-Json -InputObject ([string]$text)) }
     }
     $request = $null

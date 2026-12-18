@@ -12,4 +12,9 @@ function badge(){if(document.getElementById('demoBadge')){return;}var b=document
  b.innerHTML='<span><b>Demo</b> · fictional data, nothing leaves this page</span><button type="button" style="font:inherit;border:1px solid #e0b25a;background:#fff;border-radius:999px;padding:1px 10px;cursor:pointer;color:inherit">Reset</button>';
  b.querySelector('button').addEventListener('click',function(){location.reload();});if(bar){var end=bar.querySelector('.status-end');if(end){b.style.marginLeft='0';end.insertBefore(b,end.firstChild);}else{var k=bar.querySelector('.shortcuts-link');bar.insertBefore(b,k&&k.parentNode===bar?k:null);}}else{document.body.appendChild(b);}}
 if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',badge);}else{badge();}
+// A calculator link opens the same read-only tool as the application menu.
+// Use the normal example with no preselected connection or migration.
+if(new URLSearchParams(location.search).get('example')==='disk-calculator'){
+ window.addEventListener('load',function(){document.getElementById('mbDiskSize').click();},{once:true});
+}
 })();

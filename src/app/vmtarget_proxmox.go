@@ -452,6 +452,21 @@ func (p *vmProxmox) Isolate(ctx context.Context, id string) error {
 }
 
 // DeleteVM destroys the VM and its disks.
+func (p *vmProxmox) ClonePresent(ctx context.Context, id string) (bool, error) {
+	var resources []struct {
+		VMID int `json:"vmid"`
+	}
+	if err := p.get(ctx, "/cluster/resources", url.Values{"type": {"vm"}}, &resources); err != nil {
+		return false, err
+	}
+	for _, vm := range resources {
+		if strconv.Itoa(vm.VMID) == id {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (p *vmProxmox) DeleteVM(ctx context.Context, id string) error {
 	if err := p.needNode(); err != nil {
 		return err

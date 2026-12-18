@@ -49,8 +49,8 @@ func TestFailoverMonitorStepsThroughItsStates(t *testing.T) {
 	auto := s
 	auto.Mode = rmModeAuto
 	st = rmStatus{Missed: 2, State: rmMissed}
-	if _, act = rmStep(st, auto, job, rmBeat{Checked: true, Reached: true}, now); act != rmDoFailover {
-		t.Fatalf("auto with second check: %v", act)
+	if held, act := rmStep(st, auto, job, rmBeat{Checked: true, Reached: true}, now); act != rmDoAlert || !strings.Contains(held.Detail, "cannot accept writes") {
+		t.Fatalf("a witness alone cannot prove isolation: %v %v", held, act)
 	}
 	// Auto never fails over without a second check.
 	if _, act = rmStep(st, auto, job, rmBeat{}, now); act != rmDoAlert {
@@ -193,8 +193,12 @@ func TestFailoverMonitorStoreSurvivesARestart(t *testing.T) {
 		t.Fatal("unset job is not one-click")
 	}
 	again.Forget(map[string]bool{})
-	if again.Status("a1", "j1").State == rmFailFailed {
-		t.Fatal("forgotten status kept")
+	if !again.Status("a1", "j1").ReviewRoles {
+		t.Fatal("an interrupted decision must survive an empty poll")
+	}
+	again.Clear("a1", "j1")
+	if again.Status("a1", "j1").State != "" {
+		t.Fatal("explicit review did not clear the interrupted decision")
 	}
 }
 

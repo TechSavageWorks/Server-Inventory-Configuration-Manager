@@ -59,6 +59,10 @@ func replRunbookFor(rows []replAgentRow) []replRunbookServer {
 }
 
 func replRunbookForWithVSS(rows []replAgentRow, vssByServer map[string]*vssAuditReport, plans ...*vsPlan) []replRunbookServer {
+	return replRunbookForAt(rows, vssByServer, time.Now(), plans...)
+}
+
+func replRunbookForAt(rows []replAgentRow, vssByServer map[string]*vssAuditReport, now time.Time, plans ...*vsPlan) []replRunbookServer {
 	servers := []replRunbookServer{}
 	for _, row := range rows {
 		platform := vmNonEmpty(row.Live.Platform, row.OS)
@@ -71,6 +75,15 @@ func replRunbookForWithVSS(rows []replAgentRow, vssByServer map[string]*vssAudit
 			if job.Spec.FilesOnly || plan != nil || ambiguous {
 				replRunbookLive(&item, job, plan)
 			}
+			recovery := recoveryForJob(row, job, plan, now)
+			if job.Recovery != nil {
+				recovery = *job.Recovery
+			}
+			if ambiguous {
+				recovery = replRecovery{Evidence: "Drive plan", AgeSeconds: -1, VerifiedAgeSeconds: -1, Hold: "Multiple drive plans match this job. Refresh the paired target."}
+				recovery.Summary = recovery.describe()
+			}
+			item.Facts = append(item.Facts, [2]string{"Copy and verification", recovery.Detail()})
 			if len(vssBefore) > 0 {
 				item.Before = append(item.Before, vssBefore...)
 			}
@@ -117,10 +130,6 @@ func replRunbookJobFor(server, platform string, view replJobView) replRunbookJob
 	if spec.IntervalMinutes > 0 {
 		interval = fmt.Sprintf("every %d minutes", spec.IntervalMinutes)
 	}
-	recovery := "none yet"
-	if !status.RecoveryPoint.IsZero() {
-		recovery = uiWhen(status.RecoveryPoint)
-	}
 	cutover := "not scheduled"
 	if spec.CutoverAt != nil {
 		cutover = "scheduled for " + uiWhen(*spec.CutoverAt)
@@ -133,7 +142,6 @@ func replRunbookJobFor(server, platform string, view replJobView) replRunbookJob
 		{"Server", server + " (" + vmNonEmpty(platform, "unknown platform") + ")"},
 		{"Receiver", spec.Receiver.Address},
 		{"Rounds", interval + fmt.Sprintf(", alert when the recovery point is older than %d minutes", spec.RPOMinutes)},
-		{"Recovery point when written", recovery},
 		{"State when written", job.State},
 		{"Cutover", cutover},
 		{"Services stopped at cutover", services},
@@ -243,7 +251,7 @@ func writeReplRunbook(folder string, rows []replAgentRow, generated time.Time, v
 }
 
 func writeReplRunbookWithVSS(folder string, rows []replAgentRow, vssByServer map[string]*vssAuditReport, generated time.Time, version string, plans ...*vsPlan) (string, string, error) {
-	servers := replRunbookForWithVSS(rows, vssByServer, plans...)
+	servers := replRunbookForAt(rows, vssByServer, generated, plans...)
 	jobs := 0
 	for _, server := range servers {
 		jobs += len(server.Jobs)

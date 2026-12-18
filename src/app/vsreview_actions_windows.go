@@ -253,7 +253,7 @@ func (v *vsReview) repairOne(ctx context.Context, a *application, f vsFix) error
 	if ctx.Err() != nil || a.volsync.review != v || a.volsync.running || a.volsync.verifying || !vsReviewCurrent(v.plan, a.volsync.plan) {
 		return changed
 	}
-	if err := vsCheckObject(s, d, true); err != nil {
+	if _, err := vsCheckObject(s, d, true); err != nil {
 		return errors.New("Could not apply and verify permissions. Recheck this item.")
 	}
 	return nil

@@ -45,7 +45,7 @@ func TestSizeOnHyperVChangesOnlyTheNewVM(t *testing.T) {
 func TestSizeWarningsSayWhatTheGuestNeeds(t *testing.T) {
 	dc := vmMachine{Name: "DC01", GuestOS: "Microsoft Windows Server 2019 (64-bit)", MemoryMB: 8192, CPUs: 4}
 	w := strings.Join(mbSizeWarnings(dc, &mbSize{MemoryMB: 2048, CPUs: 2}), " ")
-	for _, want := range []string{"2.0 GB is below the 4.0 GB a domain controller needs", "It had 8.0 GB on VMware", "It had 4 processors"} {
+	for _, want := range []string{"2.0 GB is below the 4.0 GB a domain controller needs", "The old VM had 8.0 GB", "The old VM had 4 processors"} {
 		if !strings.Contains(w, want) {
 			t.Fatalf("%q lacks %q", w, want)
 		}

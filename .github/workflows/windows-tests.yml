@@ -164,6 +164,12 @@ jobs:
       - name: Validate executable
         shell: powershell
         run: .\scripts\Test-Binary.ps1 -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ inputs.version }}'
+      - name: Verify the standalone Drive Extender and launch a renamed copy on a disposable runner
+        shell: powershell
+        run: |
+          .\scripts\Test-DriveExtender.ps1 -ExecutablePath .\build\Extend-Windows-Drive.exe -ExpectedVersion '${{ inputs.version }}'
+          & .\build\drive.test.exe '-test.v'
+          if($LASTEXITCODE -ne 0){throw 'Drive Extender checks failed'}
       - name: Test native install and visible healthy start
         shell: powershell
         run: .\scripts\Test-UpdateInstall.ps1 -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ inputs.version }}'

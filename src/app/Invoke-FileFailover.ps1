@@ -162,7 +162,7 @@ switch ($Mode) {
         Invoke-On $Source $sourceCredential {
             $tool = Join-Path $env:SystemRoot 'System32\shutdown.exe'
             & $tool /s /t 30 /d p:4:1 /c 'Failing over to the new file server.' | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw ('Windows refused to shut down (code ' + $LASTEXITCODE + ').') }
+            if ($LASTEXITCODE -ne 0) { throw ('Windows on ' + $Source + ' refused to shut down (code ' + $LASTEXITCODE + ').') }
         } | Out-Null
         Write-Result @{ asked = $true }
     }

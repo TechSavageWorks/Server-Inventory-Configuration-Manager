@@ -441,6 +441,20 @@ function Invoke-Apply {
                 if (Test-Path -LiteralPath ($system + '\' + $relative)) { Set-RecordedValue $changes $system $relative 'Start' 4 }
             }
         }
+        # A copy of a domain controller starts as a restored DC (AGENTS.md
+        # rule 302): a new invocation ID, so its partners replicate back what
+        # it lacks instead of a USN rollback. Undo puts it back.
+        $ntds = $Windows.ControlSet + '\Services\NTDS\Parameters'
+        if (Test-Path -LiteralPath ($system + '\' + $ntds)) {
+            $db = [string](Get-Value ($system + '\' + $ntds) 'DSA Database file')
+            if (-not $db) { $db = [string](Get-Value ($system + '\' + $ntds) 'DSA Working Directory') }
+            if ($db) {
+                Set-RecordedValue $changes $system $ntds 'Database restored from backup' 1
+                $back = Get-Value ($system + '\' + $ntds) 'Database restored from backup'
+                if ($null -eq $back -or [int]$back -ne 1) { throw 'The disk holds a domain controller and "Database restored from backup" did not read back as 1, so it could damage the domain (USN rollback) when it starts.' }
+                Write-RepairLog ('Domain controller: "Database restored from backup" = 1 in ' + $ntds + ', so it starts as a restored DC with a new invocation ID.')
+            }
+        }
         $record.Changes = @($changes)
         $record.Overrides = @($overrides)
         $record.Complete = $true

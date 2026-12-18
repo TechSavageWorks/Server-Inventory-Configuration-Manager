@@ -157,7 +157,10 @@ func TestCutoverServicesDisposableSCM(t *testing.T) {
 	if err := a.stopForCutover(context.Background(), job, job.spec.StopServices, func(line string) { t.Log(line) }); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(job.restoreNames(), ","); got != child.Name+","+parent.Name {
+	// Rule 291: a listed service that is not running when the cutover
+	// starts counts as stopped by someone, goes first in the restore list
+	// and is started again on a rollback.
+	if got := strings.Join(job.restoreNames(), ","); got != inactive.Name+","+child.Name+","+parent.Name {
 		t.Fatal(got)
 	}
 	for _, s := range []*mgr.Service{child, parent, inactive} {
@@ -173,12 +176,11 @@ func TestCutoverServicesDisposableSCM(t *testing.T) {
 	}
 	restarted.restartInterruptedServices()
 	for _, s := range []*mgr.Service{parent, child, inactive} {
-		want := svc.Running
-		if s == inactive {
-			want = svc.Stopped
+		if err := replServiceWait(s, svc.Running, 20*time.Second); err != nil {
+			t.Fatal(s.Name, err)
 		}
 		state, err := s.Query()
-		if err != nil || state.State != want {
+		if err != nil || state.State != svc.Running {
 			t.Fatal(s.Name, state, err)
 		}
 	}

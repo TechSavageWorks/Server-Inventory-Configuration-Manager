@@ -17,6 +17,9 @@ type targetServiceAuthKey struct{}
 // key) over pinned TLS from an Admin Console to a Target Service so the target
 // can contact the Source Agent for shadow-copy file/link reads and live cutover.
 type targetSourceLink struct {
+	// A monitor may add missing pairing data but must never silently
+	// replace a paired agent or move an existing drive plan to a new ID.
+	AddOnly    bool   `json:"addOnly,omitempty"`
 	ID         string `json:"id,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Address    string `json:"address"`
@@ -30,9 +33,27 @@ type targetLiveCutRequest struct {
 	Agent      string            `json:"agent"`
 	Job        string            `json:"job"`
 	SourceLink *targetSourceLink `json:"sourceLink,omitempty"`
-	// Rehearse fails the final drive copy on purpose once the source
-	// services are stopped, to rehearse service recovery (rule 268).
+	// Retain the old flag so a legacy console can be refused. A service
+	// rehearsal never reaches the live cutover runner.
 	Rehearse bool `json:"rehearseFailFinal,omitempty"`
+	// FinalVerify is the final drive copy's verification (rule 294).
+	FinalVerify string `json:"finalVerify,omitempty"`
+	// Action answers a paused cutover (rule 299): retry-part,
+	// continue-anyway, stop-service-and-retry or roll-back; empty starts
+	// or continues the cutover.
+	Action  string   `json:"action,omitempty"`
+	Part    string   `json:"part,omitempty"`
+	Accept  []string `json:"accept,omitempty"`
+	Service string   `json:"service,omitempty"`
+	By      string   `json:"by,omitempty"`
+	Console string   `json:"console,omitempty"`
+	// Force power off of a shutdown that takes long (rule 305).
+	Method     string `json:"method,omitempty"`
+	Confirmed  bool   `json:"confirmed,omitempty"`
+	BMC        string `json:"bmc,omitempty"`
+	BMCUser    string `json:"bmcUser,omitempty"`
+	BMCPass    string `json:"bmcPassword,omitempty"`
+	Thumbprint string `json:"bmcThumbprint,omitempty"`
 }
 
 // targetSyncFileIfNewer copies src to dst when dst does not exist or src has a

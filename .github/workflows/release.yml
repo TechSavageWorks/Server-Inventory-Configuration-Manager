@@ -17,6 +17,11 @@ on:
         required: false
         type: boolean
         default: false
+      signed_preview:
+        description: Build, sign and test from any branch, and keep the signed files as a run artifact for hands-on testing; nothing is published
+        required: false
+        type: boolean
+        default: false
       full_tests:
         description: Run the whole Windows suite and the published-upgrade check instead of the quick release set
         required: false
@@ -25,7 +30,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: executable-release${{ inputs.dry_run && '-dry-run' || '' }}
+  group: executable-release${{ (inputs.dry_run || inputs.signed_preview) && '-dry-run' || '' }}
   cancel-in-progress: false
 # Azure Artifact Signing (the same account and certificate profile as Network
 # Toolkit). These names are not secret; the sign-in identifiers are the
@@ -73,6 +78,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       test: ${{ steps.version.outputs.test }}
       dryrun: ${{ steps.version.outputs.dryrun }}
+      preview: ${{ steps.version.outputs.preview }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -97,7 +103,9 @@ jobs:
           # A test build publishes only from the test branch and a stable release
           # only from main, so neither channel can publish the other's code.
           $branch='${{ github.ref_name }}'
-          $dryRun='${{ inputs.dry_run }}' -eq 'true'
+          $preview='${{ inputs.signed_preview }}' -eq 'true'
+          $dryRun=('${{ inputs.dry_run }}' -eq 'true') -or $preview
+          "preview=$($preview.ToString().ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
           "dryrun=$($dryRun.ToString().ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
           if($dryRun){Write-Output "Dry run from $branch`: nothing is published."; "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8; "test=$($isTest.ToString().ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8; exit 0}
           if($isTest -and $branch -ne 'test'){throw "Test builds publish only from the test branch, not $branch"}
@@ -155,7 +163,8 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           # A dry run tests unsigned bytes, as CI does, so it uses no signatures.
-          if('${{ steps.version.outputs.dryrun }}' -eq 'true'){Write-Output 'Dry run: nothing is signed.';"enabled=false"|Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8;exit 0}
+          # A signed preview signs like a release and publishes nothing.
+          if('${{ steps.version.outputs.dryrun }}' -eq 'true' -and '${{ steps.version.outputs.preview }}' -ne 'true'){Write-Output 'Dry run: nothing is signed.';"enabled=false"|Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8;exit 0}
           $set=@($env:AZURE_CLIENT_ID,$env:AZURE_TENANT_ID,$env:AZURE_SUBSCRIPTION_ID|Where-Object{$_})
           if($set.Count -eq 3){"enabled=true"|Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8;exit 0}
           throw 'Code signing is required: set AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID (docs/CODE_SIGNING.md). Releases are never published unsigned.'
@@ -191,6 +200,10 @@ jobs:
           # release signs only the scripts that changed: every signature costs
           # one of the account's monthly signatures.
           $names='Restore-ServerConfiguration.ps1','Migrate-FileShares.ps1','Invoke-ShareMigrationRemote.ps1','Invoke-FileFailover.ps1','Migrate-VmGuest.ps1','Build-ReceiverMedia.ps1','Move-HyperVVM.ps1','Read-HyperVHost.ps1','Repair-ConvertedDisk.ps1','Connect-HyperVTarget.ps1','Invoke-GuestRemote.ps1','Build-HyperVHost.ps1','Test-RolePreflight.ps1','Invoke-DcMigration.ps1','Update-CutoverDns.ps1','Connect-HyperVConsole.ps1','Read-ScreenText.ps1','Export-MigrationBundle.ps1','Invoke-ServerMoveRemote.ps1','Invoke-SqlMigration.ps1','Watch-HyperVPerformance.ps1','Invoke-RemoteDiscovery.ps1','Install-ReplicationAgent.ps1','Read-Directory.ps1','Set-Directory.ps1','Switch-ToCopy.ps1','MigrationManager.psm1','MigrationManager.psd1'
+          $names+='Expand-WindowsDrive.ps1'
+          $names+='Invoke-NativeReplication.ps1'
+          $names+='Complete-DcMove.ps1'
+          $names+='Complete-Move.ps1'
           $keep=Join-Path (Get-Location) 'build\signed-scripts'
           New-Item -ItemType Directory $keep -Force|Out-Null
           $tail='^(\r\n)?(# SIG # [^\r\n]*\r\n)+$'
@@ -268,6 +281,20 @@ jobs:
           if(-not $signature.TimeStamperCertificate){throw 'Executable signature has no timestamp'}
           Write-Output "Signed by: $($signature.SignerCertificate.Subject)"
           Write-Output "Timestamped by: $($signature.TimeStamperCertificate.Subject)"
+      - name: Build and sign standalone Drive Extender with the same verified Windows engine
+        shell: powershell
+        run: |
+          python .\scripts\build_drive_extender.py --tests
+          if($LASTEXITCODE -ne 0){throw 'Drive Extender build failed'}
+          $exe=(Resolve-Path .\build\Extend-Windows-Drive.exe).Path
+          $signing='${{ steps.signing.outputs.enabled }}' -eq 'true'
+          if($signing){
+            sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Drive Extender' --description-url 'https://github.com/${{ github.repository }}' $exe
+            if($LASTEXITCODE -ne 0){throw 'Drive Extender signing failed'}
+          }
+          .\scripts\Test-DriveExtender.ps1 -ExecutablePath $exe -ExpectedVersion '${{ steps.version.outputs.version }}' -RequireSignature:$signing
+          $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$exe.sha256.txt","$hash  Extend-Windows-Drive.exe`n",(New-Object Text.UTF8Encoding($false)))
       - name: Restore the disk size calculator signed by an earlier release
         id: calccache
         if: steps.signing.outputs.enabled == 'true'
@@ -342,6 +369,9 @@ jobs:
           path: |
             build/Server-Inventory-Configuration-Manager.exe
             build/app.test.exe
+            build/Extend-Windows-Drive.exe
+            build/drive.test.exe
+            build/Extend-Windows-Drive.exe.sha256.txt
             build/report-validation/
             build/simm-agent-linux-amd64
             build/simm-agent-linux-amd64.sha256.txt
@@ -416,6 +446,7 @@ jobs:
         run: |
           .\scripts\Build-ReleaseManifest.ps1 -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ needs.build.outputs.version }}' -OutputDirectory .\dist
           Copy-Item .\build\simm-agent-linux-amd64,.\build\simm-agent-linux-amd64.sha256.txt,.\build\Disk-Size-Calculator.exe,.\build\Disk-Size-Calculator.exe.sha256.txt .\dist\
+          Copy-Item .\build\Extend-Windows-Drive.exe,.\build\Extend-Windows-Drive.exe.sha256.txt .\dist\
       - name: Publish complete new release
         if: needs.build.outputs.dryrun != 'true'
         shell: powershell
@@ -423,7 +454,7 @@ jobs:
           $version='${{ needs.build.outputs.version }}';$tag="v$version"
           $title="Server Inventory and Migration Manager $version";$pre=@()
           if('${{ needs.build.outputs.test }}' -eq 'true'){$title+=' (test build)';$pre=@('--prerelease')}
-          gh release create $tag .\dist\Server-Inventory-Configuration-Manager.exe .\dist\Server-Inventory-Configuration-Manager.exe.sha256.txt .\dist\update-manifest.json .\dist\Server-Inventory-Configuration-Manager.svg .\dist\Server-Inventory-Configuration-Manager.svg.sha256.txt .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg.sha256.txt .\dist\Report-Preview.png .\dist\Report-Preview.png.sha256.txt .\dist\Application-Preview.png .\dist\Application-Preview.png.sha256.txt .\dist\simm-agent-linux-amd64 .\dist\simm-agent-linux-amd64.sha256.txt .\dist\Disk-Size-Calculator.exe .\dist\Disk-Size-Calculator.exe.sha256.txt .\build\go-test-results.txt --draft --target '${{ github.sha }}' --title $title @pre --notes-file ".\docs\release-notes\$version.md"
+          gh release create $tag .\dist\Server-Inventory-Configuration-Manager.exe .\dist\Server-Inventory-Configuration-Manager.exe.sha256.txt .\dist\update-manifest.json .\dist\Server-Inventory-Configuration-Manager.svg .\dist\Server-Inventory-Configuration-Manager.svg.sha256.txt .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg.sha256.txt .\dist\Report-Preview.png .\dist\Report-Preview.png.sha256.txt .\dist\Application-Preview.png .\dist\Application-Preview.png.sha256.txt .\dist\simm-agent-linux-amd64 .\dist\simm-agent-linux-amd64.sha256.txt .\dist\Disk-Size-Calculator.exe .\dist\Disk-Size-Calculator.exe.sha256.txt .\dist\Extend-Windows-Drive.exe .\dist\Extend-Windows-Drive.exe.sha256.txt .\build\go-test-results.txt --draft --target '${{ github.sha }}' --title $title @pre --notes-file ".\docs\release-notes\$version.md"
           if($LASTEXITCODE -ne 0){throw 'Release create failed'}
           if('${{ needs.build.outputs.test }}' -eq 'true'){
             # A prerelease never becomes GitHub's latest release, so the stable

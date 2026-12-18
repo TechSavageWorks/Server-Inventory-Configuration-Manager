@@ -721,6 +721,28 @@ func (h *kvmSSHHost) Shutdown(ctx context.Context, vm vmMachine) (string, error)
 	return "poweredOn", nil
 }
 
+// PowerOff turns a VM off at once (rule 305: Force power off of a live
+// target move, only when the person asks): qm stop on Proxmox, virsh
+// destroy (which only stops the VM; nothing is deleted) elsewhere.
+func (h *kvmSSHHost) PowerOff(ctx context.Context, vm vmMachine) error {
+	shell, err := h.shell(ctx, vm)
+	if err != nil {
+		return err
+	}
+	if vm.Source == vmSourceProxmox {
+		if !kvmVMIDPattern.MatchString(vm.ID) {
+			return errors.New("the VM ID is not a Proxmox VM ID")
+		}
+		_, err = shell.Run(ctx, proxmoxStopCommand(vm.ID))
+		return err
+	}
+	if !kvmUUIDPattern.MatchString(vm.ID) {
+		return errors.New("the VM ID is not a libvirt UUID")
+	}
+	_, err = shell.Run(ctx, libvirtDestroyCommand(vm.ID))
+	return err
+}
+
 func (h *kvmSSHHost) Start(ctx context.Context, vm vmMachine) error {
 	shell, err := h.shell(ctx, vm)
 	if err != nil {
@@ -811,12 +833,19 @@ func kvmExportScript(spec kvmReadSpec) (string, error) {
 	if !kvmSafePath(spec.Path) {
 		return "", errors.New("the disk's path cannot be passed safely")
 	}
-	if spec.Snapshot != "" && spec.Snapshot != kvmSnapshotName {
-		return "", errors.New("only this application's own snapshot is read")
-	}
-	nbd := "qemu-nbd --read-only --force-share -f " + spec.Format
+	image := spec.Path
+	nbd := "qemu-nbd --read-only"
 	if spec.Snapshot != "" {
-		nbd += " -l " + kvmQuote(spec.Snapshot)
+		if spec.Snapshot != kvmSnapshotName || spec.Format != "qcow2" || !strings.HasPrefix(image, "/") || spec.Bitmap != "" {
+			return "", errors.New("only this application's own qcow2 snapshot is read")
+		}
+		// The active VM still holds the file. Share only the frozen view.
+		// qemu-nbd takes force-share as an image option. A doubled comma
+		// keeps a comma in the filename inside its single option value.
+		nbd += " --image-opts -l " + kvmQuote(spec.Snapshot)
+		image = "driver=qcow2,file.driver=file,file.filename=" + strings.ReplaceAll(image, ",", ",,") + ",read-only=on,force-share=on"
+	} else {
+		nbd += " -f " + spec.Format
 	}
 	if spec.Bitmap != "" {
 		if !kvmCheckpointPattern.MatchString(spec.Bitmap) {
@@ -824,7 +853,7 @@ func kvmExportScript(spec kvmReadSpec) (string, error) {
 		}
 		nbd += " -B " + kvmQuote(spec.Bitmap)
 	}
-	nbd += ` -k "$d/s" ` + kvmQuote(spec.Path)
+	nbd += ` -k "$d/s" -- ` + kvmQuote(image)
 	lines := []string{
 		`command -v qemu-nbd >/dev/null 2>&1 || { echo "qemu-nbd was not found on this host: install qemu-utils (Debian, Ubuntu) or qemu-img (RHEL family)" >&2; exit 3; }`,
 		`d=$(mktemp -d /tmp/migration-manager-nbd.XXXXXXXX) || exit 4`,

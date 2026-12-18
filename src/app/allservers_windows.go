@@ -109,6 +109,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 				groups.PromoteAgent(agent.ID, jobIDs)
 			}
 		}
+		a.decorateRecovery(in.Agents, nil, in.Now)
 		in.Monitors = a.rmViews(in.Agents)
 		in.Readiness = a.rdyForRows(in.Agents)
 	}
@@ -231,7 +232,7 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 			return
 		}
 		if t.RPOMinutes < 1 || t.RPOMinutes > 10080 {
-			fail(http.StatusBadRequest, "Type the RPO alert as a number of minutes from 1 to 10080.")
+			fail(http.StatusBadRequest, "Type the recovery point alert as a number of minutes from 1 to 10080.")
 			return
 		}
 		if t.IntervalMinutes < 0 || t.IntervalMinutes > 1440 {
@@ -296,7 +297,8 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 		jobsArg = console
 	}
 	bulk := &asRunner{jobs: jobsArg, plans: runnerArg, waves: waves,
-		copyAction: a.replCopyAction,
+		cutoverLock: &a.reverse.operation,
+		copyAction:  a.replCopyAction,
 		cutoverGate: func(ctx context.Context, c replAgentAPI, row asRow) error {
 			jobs, err := c.Jobs(ctx)
 			if err != nil {
@@ -638,7 +640,7 @@ func (a *application) asPlanTasks() []asRow {
 			switch {
 			case running[p.ID] != "":
 				row.State = asRunning
-				row.Reason = "Running " + firstNonEmpty(dcPhaseNames[running[p.ID]], running[p.ID]) + "."
+				row.Reason = "Running: " + firstNonEmpty(dcPhaseNames[running[p.ID]], running[p.ID]) + "."
 			case failedMsg != "":
 				row.State, row.Reason = asFailed, failedMsg
 			case !p.RolledBackAt.IsZero():

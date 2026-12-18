@@ -224,22 +224,35 @@ func TestLibvirtHostIsReadIntoTheInventory(t *testing.T) {
 }
 
 func TestExportScriptIsReadOnlyAndCleansUp(t *testing.T) {
-	script, err := kvmExportScript(kvmReadSpec{Path: "/var/lib/vz/images/100/vm-100-disk-0.qcow2", Format: "qcow2", Snapshot: kvmSnapshotName})
+	script, err := kvmExportScript(kvmReadSpec{Path: "/var/lib/vz/drive, 1.qcow2", Format: "qcow2", Snapshot: kvmSnapshotName})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"qemu-nbd --read-only --force-share -f qcow2", "-l '" + kvmSnapshotName + "'", "trap finish EXIT", `rm -rf "$d"`, "cat >/dev/null", `chown "$SUDO_USER"`} {
+	for _, want := range []string{"qemu-nbd --read-only --image-opts", "driver=qcow2,file.driver=file,file.filename=/var/lib/vz/drive,, 1.qcow2,read-only=on,force-share=on", "-l '" + kvmSnapshotName + "'", "trap finish EXIT", `rm -rf "$d"`, "cat >/dev/null", `chown "$SUDO_USER"`} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("missing %q in\n%s", want, script)
 		}
 	}
-	for _, bad := range []string{"--persistent", " -t ", "qm stop", "virsh destroy"} {
+	for _, bad := range []string{"--force-share", "--persistent", " -t ", "qm stop", "virsh destroy"} {
 		if strings.Contains(script, bad) {
 			t.Fatalf("unexpected %q", bad)
 		}
 	}
-	if _, err := kvmExportScript(kvmReadSpec{Path: "/x", Format: "qcow2", Snapshot: "other"}); err == nil {
-		t.Fatal("another snapshot must not be read")
+	for _, bad := range []kvmReadSpec{
+		{Path: "/x", Format: "qcow2", Snapshot: "other"},
+		{Path: "relative", Format: "qcow2", Snapshot: kvmSnapshotName},
+		{Path: "/x", Format: "raw", Snapshot: kvmSnapshotName},
+		{Path: "/x", Format: "qcow2", Snapshot: kvmSnapshotName, Bitmap: "MigrationManager-1765263600"},
+	} {
+		if _, err := kvmExportScript(bad); err == nil {
+			t.Fatalf("invalid snapshot export accepted: %+v", bad)
+		}
+	}
+	for _, format := range []string{"raw", "qcow2", "vmdk", "vpc", "vhdx"} {
+		plain, err := kvmExportScript(kvmReadSpec{Path: "/disk", Format: format})
+		if err != nil || !strings.Contains(plain, `qemu-nbd --read-only -f `+format+` -k "$d/s" -- '/disk'`) || strings.Contains(plain, "force-share") {
+			t.Fatalf("ordinary %s export: %v\n%s", format, err, plain)
+		}
 	}
 	if _, err := kvmExportScript(kvmReadSpec{Path: "/x\n", Format: "raw"}); err == nil {
 		t.Fatal("a path with a line break must be refused")

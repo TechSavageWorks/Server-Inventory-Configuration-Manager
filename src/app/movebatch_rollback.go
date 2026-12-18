@@ -122,6 +122,7 @@ func (r *mbRunner) markRolledBackLocked(planName, newID, newName, host, message 
 				return false
 			}
 			vm.RolledBack = &mbRollback{At: at.UTC(), Message: message, Partial: partial, NewID: vm.HyperVID, NewName: newName, Host: host}
+			vm.NeedsYou = nil
 			vm.CutoverAt = time.Time{}
 			vm.HA = nil
 			r.logFor(vm.Name, "Rolled back: "+message)

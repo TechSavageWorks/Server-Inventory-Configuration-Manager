@@ -61,6 +61,8 @@ type guestOfflineInput struct {
 	// ShutdownMinutes is how long the guest has to shut down.
 	ShutdownMinutes int
 	Report          string // fmt pattern that prints one line
+	// Move is the after-move checks (rule 309): mfFiles, each base64.
+	Move map[string]string
 }
 
 // guestOfflineStage is the host script's answer.
@@ -208,6 +210,44 @@ function Send-Report {
     } catch { }
     try { [IO.File]::WriteAllText((Join-Path $work ('Offline-Fixup-' + $run + '.json')), $text) } catch { }
 }
+# Rule 309: the after-move checks keep their startup line until they are
+# done, after the policy is put back.
+function Add-KeptStartup {
+    $folder = Join-Path $env:ProgramData 'Server Inventory and Migration Manager\Move'
+    if (-not (Test-Path -LiteralPath (Join-Path $folder 'Complete-Move.cmd')) -or (Test-Path -LiteralPath (Join-Path $folder 'done'))) { return }
+    $gp = Join-Path $env:SystemRoot 'System32\GroupPolicy'
+    $ini = Join-Path $gp 'Machine\Scripts\scripts.ini'
+    $command = '%ProgramData%\Server Inventory and Migration Manager\Move\Complete-Move.cmd'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $ini) -Force | Out-Null
+    $lines = @()
+    if (Test-Path -LiteralPath $ini) { $lines = @([IO.File]::ReadAllLines($ini)) }
+    if (@($lines) -match 'Complete-Move\.cmd') { return }
+    $out = New-Object System.Collections.ArrayList
+    $section = ''; $index = 0; $added = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\s*\[(.+)\]\s*$') {
+            if ($section -eq 'Startup' -and -not $added) { [void]$out.Add($index.ToString() + 'CmdLine=' + $command); [void]$out.Add($index.ToString() + 'Parameters='); $added = $true }
+            $section = $Matches[1]
+        } elseif ($section -eq 'Startup' -and $line -match '^\s*(\d+)CmdLine') { $index = [Math]::Max($index, [int]$Matches[1] + 1) }
+        [void]$out.Add($line)
+    }
+    if ($section -eq 'Startup' -and -not $added) { [void]$out.Add($index.ToString() + 'CmdLine=' + $command); [void]$out.Add($index.ToString() + 'Parameters='); $added = $true }
+    if (-not $added) { [void]$out.Add('[Startup]'); [void]$out.Add('0CmdLine=' + $command); [void]$out.Add('0Parameters=') }
+    [IO.File]::WriteAllLines($ini, [string[]]$out.ToArray(), [Text.Encoding]::Unicode)
+    $gpt = Join-Path $gp 'gpt.ini'
+    $text = "[General]` + "`r`n" + `"
+    if (Test-Path -LiteralPath $gpt) { $text = [IO.File]::ReadAllText($gpt) }
+    $version = 0
+    if ($text -match '(?im)^\s*Version\s*=\s*(\d+)') { $version = [int64]$Matches[1] }
+    $next = [int64][Math]::Floor($version / 65536) * 65536 + ((($version % 65536) + 1) % 65536)
+    if ($text -match '(?im)^\s*Version\s*=') { $text = [regex]::Replace($text, '(?im)^(\s*Version\s*=\s*)\d+', ('${1}' + $next)) } else { $text = $text.TrimEnd() + "` + "`r`n" + `Version=" + $next + "` + "`r`n" + `" }
+    $pair = '[{42B5FAAE-6536-11D2-AE5A-0000F87571E3}{40B6664F-4972-11D1-A7CA-0000F87571E3}]'
+    if ($text -match '(?im)^\s*gPCMachineExtensionNames\s*=\s*(.*)$') {
+        if ($Matches[1] -notmatch [regex]::Escape($pair)) { $text = [regex]::Replace($text, '(?im)^(\s*gPCMachineExtensionNames\s*=\s*)(.*)$', ('${1}' + $pair + '$2')) }
+    } else { $text = $text.TrimEnd() + "` + "`r`n" + `gPCMachineExtensionNames=" + $pair + "` + "`r`n" + `" }
+    [IO.File]::WriteAllText($gpt, $text, [Text.Encoding]::Unicode)
+}
+
 function Restore-Policy {
     $gp = Join-Path $env:SystemRoot 'System32\GroupPolicy'
     $saved = Join-Path $offline 'Policy'
@@ -262,6 +302,7 @@ try {
 } catch { $report.error = $_.Exception.Message }
 try {
     Restore-Policy
+    Add-KeptStartup
     foreach ($file in @('Migrate-VmGuest.ps1', 'Run-OfflineFixup.cmd', 'Plan.json', 'Guest-Capture.json')) { Remove-Item -LiteralPath (Join-Path $offline $file) -Force -ErrorAction SilentlyContinue }
     $report.cleaned = $true
 } catch { if (-not $report.error) { $report.error = 'The local Group Policy could not be put back: ' + $_.Exception.Message } }
@@ -288,6 +329,15 @@ func guestOfflineStageScript(in guestOfflineInput) string {
 		guestOfflineB64(in.Engine), guestOfflineB64(in.Plan), guestOfflineB64([]byte(guestOfflineRunnerScript(in.Run))), guestOfflineB64([]byte(guestOfflineCmd)))
 	if len(in.Capture) > 0 {
 		fmt.Fprintf(b, "$ofFiles['Guest-Capture.json'] = %s\n", guestOfflineB64(in.Capture))
+	}
+	b.WriteString("$ofMove = $null\n")
+	if len(in.Move) > 0 {
+		b.WriteString("$ofMove = [ordered]@{}\n")
+		for _, name := range []string{"Complete-Move.ps1", "Complete-Move.cmd", "move-drives.json"} {
+			if v, ok := in.Move[name]; ok {
+				fmt.Fprintf(b, "$ofMove['%s'] = %s\n", name, vmPSQuote(v))
+			}
+		}
 	}
 	b.WriteString(`$of = @{ found = $false; state = ''; disk = ''; volume = ''; windows = ''; started = $false; error = ''; step = 'find'; replaced = $false; noWindows = $false; repairLog = ''; repairAt = '' }
 $mounted = @(); $paths = @()
@@ -393,10 +443,21 @@ try {
         $copy = Join-Path $saved $pair[1]
         if ((Test-Path -LiteralPath $pair[0]) -and -not (Test-Path -LiteralPath $copy) -and -not $of.replaced) { Copy-Item -LiteralPath $pair[0] -Destination $copy -Force }
     }
-    $command = '%ProgramData%\Server Inventory and Migration Manager\Guest-Migration\Offline\Run-OfflineFixup.cmd'
+    # Rule 309: the after-move checks, a permanent startup line the
+    # one-time runner keeps when it puts the policy back.
+    $ofCommands = @(@('%ProgramData%\Server Inventory and Migration Manager\Guest-Migration\Offline\Run-OfflineFixup.cmd', 'Run-OfflineFixup\.cmd'))
+    if ($ofMove) {
+        $moveFolder = Join-Path $windowsRoot 'ProgramData\Server Inventory and Migration Manager\Move'
+        New-Item -ItemType Directory -Path $moveFolder -Force | Out-Null
+        foreach ($name in $ofMove.Keys) { [IO.File]::WriteAllBytes((Join-Path $moveFolder $name), [Convert]::FromBase64String($ofMove[$name])) }
+        foreach ($name in @('done', 'tries', 'move-health.json')) { Remove-Item -LiteralPath (Join-Path $moveFolder $name) -Force -ErrorAction SilentlyContinue }
+        $ofCommands = @(@('%ProgramData%\Server Inventory and Migration Manager\Move\Complete-Move.cmd', 'Complete-Move\.cmd')) + $ofCommands
+    }
+    foreach ($ofCommand in $ofCommands) {
+    $command = $ofCommand[0]
     $lines = @()
     if (Test-Path -LiteralPath $ini) { $lines = @([IO.File]::ReadAllLines($ini)) }
-    if (-not (@($lines) -match 'Run-OfflineFixup\.cmd')) {
+    if (-not (@($lines) -match $ofCommand[1])) {
         $out = New-Object System.Collections.ArrayList
         $section = ''; $index = 0; $added = $false
         foreach ($line in $lines) {
@@ -409,6 +470,7 @@ try {
         if ($section -eq 'Startup' -and -not $added) { [void]$out.Add($index.ToString() + 'CmdLine=' + $command); [void]$out.Add($index.ToString() + 'Parameters='); $added = $true }
         if (-not $added) { [void]$out.Add('[Startup]'); [void]$out.Add('0CmdLine=' + $command); [void]$out.Add('0Parameters=') }
         [IO.File]::WriteAllLines($ini, [string[]]$out.ToArray(), [Text.Encoding]::Unicode)
+    }
     }
     $text = "[General]` + "`r`n" + `"
     if (Test-Path -LiteralPath $gpt) { $text = [IO.File]::ReadAllText($gpt) }

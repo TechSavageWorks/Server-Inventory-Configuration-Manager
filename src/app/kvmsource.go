@@ -18,8 +18,7 @@ import (
 // KVM-family platforms as migration sources (2026-12-09, gap item 10:
 // "add Proxmox VE, Nutanix AHV, Scale HyperCore and plain KVM/libvirt as
 // migration sources, with inventory and discovery, agentless reads where
-// the platform allows and agent fallback otherwise"; owner: parity with
-// Veeam Replication, Double-Take, Nutanix Move and StarWind).
+// the platform allows and agent fallback otherwise").
 //
 // Each platform is read into the ordinary vmInventory, so Discovery's tabs,
 // readiness, waves, Move VMs and migration plans work unchanged. Proxmox VE

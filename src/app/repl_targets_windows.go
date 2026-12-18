@@ -164,6 +164,9 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	}
 	var body []byte
 	timeout := 30 * time.Second
+	if subPath == "volsync" && request.Method == http.MethodGet && request.URL.Query().Get("dests") == "1" {
+		timeout = replLayoutTimeout
+	}
 	if request.Method == http.MethodPost {
 		timeout = 10 * time.Minute
 		var rErr error
@@ -176,6 +179,12 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 			var fields map[string]any
 			if json.Unmarshal(body, &fields) == nil && fields != nil && !strings.HasPrefix(fmt.Sprint(fields["action"]), "review") {
 				modified := false
+				if lcActionKnown(fmt.Sprint(fields["action"])) {
+					// Rule 299: the Target Service records who answered a
+					// paused cutover, from this console.
+					fields["by"], fields["console"] = signedInAccountName(), a.computerName
+					modified = true
+				}
 				if agentVal, ok := fields["agent"].(string); ok && strings.TrimSpace(agentVal) != "" {
 					if link, ok := a.sourceLinkForAgent(agentVal); ok {
 						fields["sourceLink"] = link
@@ -258,7 +267,11 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	}
 	q := request.URL.Query()
 	q.Del("target")
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	parent := context.Background()
+	if request.Method == http.MethodGet {
+		parent = request.Context()
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	status, ct, respBody, pErr := client.Proxy(ctx, request.Method, subPath, q.Encode(), body)
 	if pErr != nil {

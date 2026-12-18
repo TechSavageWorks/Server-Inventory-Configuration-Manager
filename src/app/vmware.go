@@ -1648,8 +1648,10 @@ func (a *application) handleVMwareCompare(response http.ResponseWriter, request 
 		return
 	}
 	var input struct {
-		Before string `json:"before"`
-		After  string `json:"after"`
+		Before     string   `json:"before"`
+		After      string   `json:"after"`
+		Action     string   `json:"action"`
+		Subfolders []string `json:"subfolders,omitempty"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -1657,6 +1659,20 @@ func (a *application) handleVMwareCompare(response http.ResponseWriter, request 
 	before, after := strings.TrimSpace(input.Before), strings.TrimSpace(input.After)
 	if !filepath.IsAbs(before) || !filepath.IsAbs(after) {
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Choose the package from before the move and the one from after."})
+		return
+	}
+	if input.Action == "permission-shares" {
+		list, err := aclShareOptions(before, after)
+		if err != nil {
+			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "shares": list})
+		return
+	}
+	folders, err := aclSelect(input.Subfolders)
+	if err != nil {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
 	if status, message := a.startVMwareAction("compare"); status != 0 {
@@ -1667,7 +1683,7 @@ func (a *application) handleVMwareCompare(response http.ResponseWriter, request 
 	a.vmware.compareError = ""
 	a.mu.Unlock()
 	go func() {
-		result, err := comparePackages(before, after)
+		result, err := compareWithFolders(before, after, folders)
 		if err == nil {
 			folder := a.vmwareOutputFolder("Comparison_" + safeName(result.After.Computer))
 			if writeErr := writeCompareOutputs(folder, result, before, after); writeErr != nil {

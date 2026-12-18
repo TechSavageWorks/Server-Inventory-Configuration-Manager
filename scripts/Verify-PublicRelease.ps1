@@ -20,6 +20,13 @@ try{
     if((Get-Item $exe).Length -ne [int64]$manifest.asset.size){throw 'Public asset size mismatch.'}
     $hash=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     if($hash -ne ([string]$manifest.asset.sha256).ToLowerInvariant()){throw 'Public asset SHA-256 mismatch.'}
+    $drive=Join-Path $temp 'Extend-Windows-Drive.exe'
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/Extend-Windows-Drive.exe" -OutFile $drive
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/Extend-Windows-Drive.exe.sha256.txt" -OutFile "$drive.sha256.txt"
+    $driveHash=(Get-FileHash -LiteralPath $drive -Algorithm SHA256).Hash.ToLowerInvariant()
+    if($driveHash -eq $hash -or $driveHash -ne (Get-FileHash .\dist\Extend-Windows-Drive.exe -Algorithm SHA256).Hash -or
+       (Get-Content -LiteralPath "$drive.sha256.txt" -Raw).Trim() -ne "$driveHash  Extend-Windows-Drive.exe"){throw 'Public Drive Extender differs from its verified build or duplicates the console.'}
+    & (Join-Path $PSScriptRoot 'Test-DriveExtender.ps1') -ExecutablePath $drive -ExpectedVersion $ExpectedVersion -RequireSignature
     & (Join-Path $PSScriptRoot 'Test-Binary.ps1') -ExecutablePath $exe -ExpectedVersion $ExpectedVersion
     $svg=Join-Path $temp 'Server-Inventory-Configuration-Manager.svg'
     Invoke-WebRequest -UseBasicParsing -Uri "$base/Server-Inventory-Configuration-Manager.svg" -OutFile $svg

@@ -98,6 +98,10 @@ func saveVMRawRecord(path string, record *vmRawRecord) error {
 
 // vmDeviceIsBlank reads the first and last megabyte of a device. A disk with
 // an MBR or GPT partition table (or a GPT backup header) is not blank.
+// Windows stamps a 4-byte MBR disk signature (offset 440) on a raw disk it
+// sees, with no partition entries and no 0x55AA marker, so a new Hyper-V
+// disk booted on receiver media is still blank with only that signature
+// (rule 315). Any other byte, the 0x55AA marker included, keeps it in use.
 func vmDeviceIsBlank(device vmBlockDevice) (bool, error) {
 	size := device.Size()
 	probe := int64(vmRawProbeBytes)
@@ -109,12 +113,18 @@ func vmDeviceIsBlank(device vmBlockDevice) (bool, error) {
 		if _, err := device.ReadAt(buffer, offset); err != nil && err != io.EOF {
 			return false, fmt.Errorf("reading %s: %w", device.Describe(), err)
 		}
+		if offset == 0 && len(buffer) >= vmMBRSignatureOffset+4 {
+			copy(buffer[vmMBRSignatureOffset:vmMBRSignatureOffset+4], []byte{0, 0, 0, 0})
+		}
 		if !vmIsZero(buffer) {
 			return false, nil
 		}
 	}
 	return true, nil
 }
+
+// vmMBRSignatureOffset is where an MBR keeps its 4-byte disk signature.
+const vmMBRSignatureOffset = 440
 
 // vmRawSink writes a copy onto a block device. Overwrite allows a disk that
 // is neither blank nor recorded; it is the operator's explicit choice.

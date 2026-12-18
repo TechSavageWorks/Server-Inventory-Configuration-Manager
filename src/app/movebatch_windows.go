@@ -379,7 +379,7 @@ func (t *mbHostTarget) Create(ctx context.Context, plan *mbPlan, vm *mbVM, resul
 	}
 	var id string
 	if node == "" {
-		log("Creating the Hyper-V VM " + m.Name + ".")
+		log("Creating the Hyper-V VM " + m.Name + " on this computer.")
 		id, err = vmCreateHyperVVM(hyperV)
 	} else {
 		log("Creating the Hyper-V VM " + m.Name + " on " + node + ".")
@@ -460,7 +460,7 @@ func (t *mbHostTarget) StartTest(ctx context.Context, plan *mbPlan, vm *mbVM, lo
 	}
 	mbPlainBootTest(hyperV, plan, vm)
 	test := &mbTest{Name: name, Folder: vm.CopyFolder, Copies: copies, Children: children, Started: time.Now().UTC()}
-	log("Making the test VM " + name + " on differencing disks.")
+	log("Making the test VM " + name + " on this computer, on differencing disks of the copies.")
 	out, err := vmRunPowerShell(replFailoverScriptWith(hyperV, vm.CopyFolder, copies, children, built != nil))
 	if err != nil {
 		// The test disks may exist: keep the record so End test removes them.
@@ -480,7 +480,7 @@ func (t *mbHostTarget) EndTest(ctx context.Context, plan *mbPlan, vm *mbVM, log 
 	}
 	test := vm.Test
 	script := mbEndTestScript(test)
-	log("Removing the test VM " + test.Name + " and its test disks.")
+	log("Removing the test VM " + test.Name + " and its test disks on this computer.")
 	if _, err := vmRunPowerShell(script); err != nil {
 		return errors.New("the test VM was not removed: " + err.Error())
 	}

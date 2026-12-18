@@ -230,7 +230,7 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 					fmt.Fprintf(file, "%s %s\r\n", uiLogStamp(time.Now()), text)
 				}
 			}
-			log(fmt.Sprintf("Options: turn off if it does not shut down %v, put the network back %v, start the old machine %v, domain controller warning confirmed %v.", options.TurnOff, options.Reconnect, options.Start, options.DCConfirmed))
+			log(fmt.Sprintf("Chosen: turn the new VM off if it does not shut down: %s; put the old machine's network back: %s; start the old machine: %s; domain controller warning confirmed: %s.", vmYesNo(options.TurnOff), vmYesNo(options.Reconnect), vmYesNo(options.Start), vmYesNo(options.DCConfirmed)))
 			ended := rbRun(ctx, started, options, &rbWindowsOps{a: a}, log)
 			if ended.State == rbStateDone && ended.New.Kind == "hyperv" && ended.New.ID != "" {
 				// The new VM is off: its first-start checkpoint is applied,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -314,13 +315,21 @@ func TestNBDCopyIntoVHDXMatchesTheSource(t *testing.T) {
 	}
 }
 
-// TestNBDReadsARealQemuNBDExport runs qemu-nbd where it is installed (the CI
-// job disks installs it) on a qcow2 image with a hole.
-func TestNBDReadsARealQemuNBDExport(t *testing.T) {
-	qemuImg, err1 := exec.LookPath("qemu-img")
-	qemuNBD, err2 := exec.LookPath("qemu-nbd")
-	if err1 != nil || err2 != nil {
-		t.Skip("qemu-img and qemu-nbd are not installed")
+// Exercise the actual host script in the Linux disk job. A command that
+// merely creates a socket may still fail while opening the image.
+func TestNBDReadsARealQEMUNBDExport(t *testing.T) {
+	for _, name := range []string{"sh", "qemu-img", "qemu-nbd", "qemu-io"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skipf("%s unavailable", name)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	run := func(tool string, args ...string) {
+		t.Helper()
+		if out, err := exec.CommandContext(ctx, tool, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s %v: %v %s", tool, args, err, out)
+		}
 	}
 	dir := t.TempDir()
 	raw := filepath.Join(dir, "src.raw")
@@ -331,35 +340,131 @@ func TestNBDReadsARealQemuNBDExport(t *testing.T) {
 	if err := os.WriteFile(raw, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	image := filepath.Join(dir, "src.qcow2")
-	if out, err := exec.Command(qemuImg, "convert", "-O", "qcow2", raw, image).CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
-	socket := filepath.Join(dir, "nbd.sock")
-	cmd := exec.Command(qemuNBD, "--read-only", "--force-share", "-f", "qcow2", "-k", socket, image)
-	if err := cmd.Start(); err != nil {
+	image := filepath.Join(dir, "server's disk, 1.qcow2")
+	run("qemu-img", "convert", "-O", "qcow2", raw, image)
+	spec := kvmReadSpec{Path: image, Format: "qcow2"}
+	t.Run("frozen disk", func(t *testing.T) {
+		checkQEMUExport(t, ctx, spec, data)
+	})
+
+	// Rewrite a single sector range in the zero-filled part. A checkpoint
+	// export must identify the written cluster even if the bytes match.
+	const checkpoint = "MigrationManager-1765263600"
+	run("qemu-img", "bitmap", "--add", "-g", "65536", "-f", "qcow2", image, checkpoint)
+	run("qemu-io", "-f", "qcow2", "-c", "write -P 0 6291456 4096", image)
+	t.Run("offline checkpoint", func(t *testing.T) {
+		tracked := spec
+		tracked.Bitmap = checkpoint
+		checkQEMUExport(t, ctx, tracked, data)
+	})
+	run("qemu-img", "bitmap", "--remove", "-f", "qcow2", image, checkpoint)
+	run("qemu-img", "snapshot", "-c", kvmSnapshotName, image)
+	run("qemu-io", "-f", "qcow2", "-c", "write -P 0x5a 0 4096", image)
+	// Keep the changed disk open for writing while reading its frozen
+	// snapshot, as happens when the guest is still running on Proxmox.
+	socket := filepath.Join(dir, "active.sock")
+	holder := exec.CommandContext(ctx, "qemu-nbd", "-f", "qcow2", "-k", socket, image)
+	var diagnostic bytes.Buffer
+	holder.Stderr = &diagnostic
+	if err := holder.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer cmd.Process.Kill()
+	defer func() {
+		holder.Process.Kill()
+		holder.Wait()
+		if t.Failed() {
+			t.Log(diagnostic.String())
+		}
+	}()
 	var conn net.Conn
-	var err error
 	for i := 0; i < 100; i++ {
-		if conn, err = net.Dial("unix", socket); err == nil {
+		if c, err := net.Dial("unix", socket); err == nil {
+			conn = c
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	if conn == nil {
+		t.Fatal("the writable fixture did not start")
+	}
+	defer conn.Close()
+	active, err := nbdOpen(conn, "active", "qcow2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	disk, err := nbdOpen(conn, "test", "qcow2")
+	defer active.Close()
+	block := make([]byte, 4096)
+	if _, err := active.ReadAt(block, 0); err != nil || !bytes.Equal(block, bytes.Repeat([]byte{0x5a}, len(block))) {
+		t.Fatalf("could not confirm the active image changed: %v", err)
+	}
+	t.Run("named snapshot under load", func(t *testing.T) {
+		spec.Snapshot = kvmSnapshotName
+		checkQEMUExport(t, ctx, spec, data)
+	})
+}
+
+func checkQEMUExport(t *testing.T, ctx context.Context, spec kvmReadSpec, data []byte) {
+	t.Helper()
+	script, err := kvmExportScript(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, "sh", "-c", script)
+	var diagnostic bytes.Buffer
+	cmd.Stderr = &diagnostic
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var socket string
+	defer func() {
+		stdin.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("export script: %v %s", err, diagnostic.String())
+		} else if t.Failed() {
+			t.Log(diagnostic.String())
+		}
+		if socket != "" {
+			if _, err := os.Stat(filepath.Dir(socket)); !os.IsNotExist(err) {
+				t.Errorf("export directory left behind: %s", socket)
+			}
+		}
+	}()
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil || !strings.HasPrefix(line, "@@socket ") {
+		t.Fatalf("export reported %q: %v", line, err)
+	}
+	socket = strings.TrimSpace(strings.TrimPrefix(line, "@@socket "))
+	conn, err := net.Dial("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var contexts []string
+	if spec.Bitmap != "" {
+		contexts = append(contexts, "qemu:dirty-bitmap:"+spec.Bitmap)
+	}
+	disk, err := nbdOpenExport(conn, "", "test", spec.Format, contexts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer disk.Close()
+	if spec.Bitmap != "" {
+		changed, err := disk.Dirty(contexts[0])
+		if err != nil || len(changed) != 1 || changed[0].Start != 6<<20 || changed[0].Length != 65536 {
+			t.Fatalf("checkpoint reported %+v: %v", changed, err)
+		}
+	}
 	got := make([]byte, len(data))
 	if _, err := disk.ReadAt(got, 0); err != nil || !bytes.Equal(got, data) {
-		t.Fatalf("read %v", err)
+		t.Fatalf("exported bytes differ from the frozen image: %v", err)
 	}
 	total := int64(0)
 	for _, r := range disk.Allocated() {

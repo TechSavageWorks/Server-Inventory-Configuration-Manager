@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -125,9 +126,11 @@ func TestConditionalRequestsAndETagPoisoning(t *testing.T) {
 		}
 		return response(500, []byte("failure"), http.Header{"Etag": []string{"poison"}}), nil
 	})
+	// Automatic checks carry the ETag (rule 6); a manual press never does
+	// (rule 304, TestManualCheckSendsNoETagAndAsksTheReleaseList).
 	for i := 0; i < 3; i++ {
-		a.update.lastManual = time.Time{}
-		_ = a.beginUpdateCheck(true, false)
+		a.update.lastAttempt = time.Time{}
+		_ = a.beginUpdateCheck(false, false)
 		waitCheck(t, a)
 	}
 	cache, err := a.readUpdateCache()
@@ -178,9 +181,12 @@ func TestCheckSingleFlightAndCooldown(t *testing.T) {
 	var requests int32
 	m := testManifest(appVersion)
 	body, _ := json.Marshal(m)
+	m = testManifest("99.0.0") // newer, so the releases API is not asked
+	body, _ = json.Marshal(m)
+	var once sync.Once
 	setTransport(a, func(r *http.Request) (*http.Response, error) {
 		atomic.AddInt32(&requests, 1)
-		close(entered)
+		once.Do(func() { close(entered) })
 		<-gate
 		return response(200, body, nil), nil
 	})
@@ -197,7 +203,17 @@ func TestCheckSingleFlightAndCooldown(t *testing.T) {
 	waitCheck(t, a)
 	_ = a.beginUpdateCheck(true, false)
 	if atomic.LoadInt32(&requests) != 1 {
-		t.Fatal("manual cooldown ignored")
+		t.Fatal("a double click checked twice")
+	}
+	// Rule 304: past the double-click guard a manual press checks again
+	// (the old 30-second cooldown kept showing the last answer).
+	a.update.mu.Lock()
+	a.update.lastManual = time.Now().Add(-manualUpdateDebounce - time.Second)
+	a.update.mu.Unlock()
+	_ = a.beginUpdateCheck(true, false)
+	waitCheck(t, a)
+	if atomic.LoadInt32(&requests) != 2 {
+		t.Fatal("a manual press after the double-click guard did not check")
 	}
 }
 func TestNativeSchedulerAndFocusGate(t *testing.T) {
@@ -519,6 +535,8 @@ func TestTestChannelOffersTestBuildsOnlyAfterOptIn(t *testing.T) {
 			return response(200, listing, http.Header{"Etag": []string{"list1"}}), nil
 		case testManifestURL("v" + newer):
 			return response(200, test, nil), nil
+		case latestReleaseAPIURL: // manual checks also ask (rule 304); it agrees with the feed
+			return response(200, []byte(`{"tag_name":"v`+stableVersion+`","assets":[{"name":"update-manifest.json"}]}`), nil), nil
 		}
 		t.Errorf("unexpected request %s", r.URL)
 		return response(404, nil, nil), nil
@@ -650,5 +668,80 @@ func TestUpdatesKeepWorkingAfterTheRepositoryMove(t *testing.T) {
 	waitCheck(t, a)
 	if state := a.updateSnapshot(); !state.Available || state.TestVersion != newer || atomic.LoadInt32(&listed) == 0 {
 		t.Fatalf("the moved release listing was not followed: %+v", state)
+	}
+}
+
+// Rule 304 end to end: a manual press sends no ETag, asks the releases API
+// when the feed names nothing newer, offers the newer release's own
+// manifest (never installing it), and automatic checks keep offering it
+// while the feed is stale. When both agree the page says what is newest.
+func TestManualCheckSendsNoETagAndAsksTheReleaseList(t *testing.T) {
+	a := testApp(t)
+	current, _ := json.Marshal(testManifest(feedVersion()))
+	const newer = "99.0.0"
+	newerBody, _ := json.Marshal(testManifest(newer))
+	cached := testManifest(feedVersion())
+	a.writeUpdateCache(&updateCache{ETag: "good", Manifest: &cached})
+	apiTag := newer
+	var etagOnManual, apiCalls int32
+	manual := true
+	setTransport(a, func(r *http.Request) (*http.Response, error) {
+		switch r.URL.String() {
+		case updateFeedURL:
+			if manual && r.Header.Get("If-None-Match") != "" {
+				atomic.AddInt32(&etagOnManual, 1)
+			}
+			if manual && (r.Header.Get("Cache-Control") != "no-cache" || r.Header.Get("Pragma") != "no-cache") {
+				t.Error("a manual check did not ask caches to revalidate")
+			}
+			if !manual && r.Header.Get("If-None-Match") == "good" {
+				return response(304, nil, nil), nil
+			}
+			return response(200, current, http.Header{"Etag": []string{"good"}}), nil
+		case latestReleaseAPIURL:
+			atomic.AddInt32(&apiCalls, 1)
+			return response(200, []byte(`{"tag_name":"v`+apiTag+`","assets":[{"name":"update-manifest.json"}]}`), nil), nil
+		case versionedManifestURL("v" + newer):
+			return response(200, newerBody, nil), nil
+		}
+		t.Errorf("unexpected request %s", r.URL)
+		return response(404, nil, nil), nil
+	})
+	_ = a.beginUpdateCheck(true, false)
+	waitCheck(t, a)
+	state := a.updateSnapshot()
+	if atomic.LoadInt32(&etagOnManual) != 0 || atomic.LoadInt32(&apiCalls) != 1 {
+		t.Fatalf("manual check: etag sent %d times, API asked %d times", etagOnManual, apiCalls)
+	}
+	if !state.Available || state.LatestVersion != newer || state.Downloading || state.Downloaded {
+		t.Fatalf("the newer release was not offered (or was fetched): %+v", state)
+	}
+	cache, _ := a.readUpdateCache()
+	if cache.ReleaseManifest == nil || cache.ReleaseManifest.Version != newer || cache.ETag != "good" || cache.Manifest.Version != feedVersion() {
+		t.Fatalf("cache: %+v", cache)
+	}
+	// An automatic check gets 304 for the stale feed and keeps the offer.
+	manual = false
+	a.update.lastAttempt = time.Time{}
+	_ = a.beginUpdateCheck(false, false)
+	waitCheck(t, a)
+	if state := a.updateSnapshot(); !state.Available || state.LatestVersion != newer || atomic.LoadInt32(&apiCalls) != 1 {
+		t.Fatalf("an automatic check took the confirmed release back or asked the API: %+v", state)
+	}
+	if isTestVersion(appVersion) {
+		return
+	}
+	// The API now agrees with the feed: up to date, said plainly.
+	manual = true
+	apiTag = feedVersion()
+	a.update.lastManual = time.Time{}
+	_ = a.beginUpdateCheck(true, false)
+	waitCheck(t, a)
+	state = a.updateSnapshot()
+	if state.Available || state.Status != "current" || !strings.Contains(state.Message, "Checked just now: "+appVersion+" is the newest.") || state.LastCheckUnixMs == 0 {
+		t.Fatalf("up-to-date message: %+v", state)
+	}
+	if cache, _ := a.readUpdateCache(); cache.ReleaseManifest != nil {
+		t.Fatal("the confirmed release was kept after the API agreed with the feed")
 	}
 }

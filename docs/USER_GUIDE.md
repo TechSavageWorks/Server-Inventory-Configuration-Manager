@@ -11,6 +11,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Restore configuration](#restore-configuration)
 - [Move SQL databases to a new SQL Server](#move-sql-databases-to-a-new-sql-server)
 - [Replace a domain controller](#replace-a-domain-controller)
+  - [Add a domain controller, or create a new forest](#add-a-domain-controller-or-create-a-new-forest)
 - [Move file shares to a new server](#move-file-shares-to-a-new-server)
 - [Move VMs off VMware](#move-vms-off-vmware-1)
 - [Build Hyper-V hosts and clusters](#build-hyper-v-hosts-and-clusters)
@@ -18,6 +19,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Replicate whole servers](#replicate-whole-servers-1)
 - [All jobs and servers](#all-jobs-and-servers)
 - [Migration history and cutover time estimates](#migration-history-and-cutover-time-estimates)
+- [Practice a cutover, failover or rollback](#practice-cutover-failover-and-rollback-in-the-browser)
 - [Roll back a cutover](#roll-back-a-cutover)
 - [Alerts by e-mail, Teams, Slack or webhook](#alerts-by-e-mail-teams-slack-or-webhook)
 - [Backups and identity after a cutover](#backups-and-identity-after-a-cutover)
@@ -48,7 +50,7 @@ Version 3.3 brings all of that together in **Migration and replication**: **New 
 | Convert a VMDK, VHD, VHDX, qcow2, VDI or raw disk to any of them, merging snapshot chains, add VirtIO or server drivers so Windows starts on its new platform, and send it straight to ESXi, Hyper-V, Proxmox VE, Nutanix or HyperCore as a new VM. Copy this computer's own disks the same way (P2V). | See the format, size, data and chain of a disk before converting it. | Stop and continue a conversion, or repeat it to copy only what changed. |
 | Put many VMware or Hyper-V VMs in one migration plan that seeds them from a start time and keeps them in sync on a schedule. | Watch every VM's state, progress, speed and time left, with tiles that filter to what is copying, in sync, testing or failed. | Test any VM on an isolated copy, then cut VMs over now or at a scheduled time, in wave order. |
 | See every server and job in one list, whatever moves it: agent replication, Migration plans, Move VMs, conversions, restores and file share moves. | One state for each (not configured, agent installed, initial copy, in sync, behind, testing, cut over, failed), with progress, speed, last copy and lag. | Tick many and act at once: install agents remotely, create jobs, sync, pause, test failover, set waves, cut over in staggered waves.|
-| Roll back any cutover in one click when the migrated server does not work: the new VM is turned off and disconnected first, then the original starts with its own addresses and network. After a cutover the old VMware VM is renamed *MIGRATED - DO NOT POWER ON* with a note, and Roll back renames it back first. | See each cutover's rollback window and what is lost (changes made on the new VM since), with a strong warning for domain controllers. | Follow step-by-step instructions for every way of moving that cannot be rolled back automatically. Every VM has its own **Log** (copy rounds, cutover, tests and fix-up), kept on disk, with Copy all, Save as and Open log folder. |
+| Review a failed cutover under **Roll back**. For a VM move, check the original and replacement identities, address assignments and saved data before reversing the move. | For a live Windows move, stop new writes, preserve any changes on the replacement and verify isolation before restoring service. See [Roll back a live move](#roll-back-a-live-move). | Follow the instructions for moves that require manual recovery. Each VM has a **Log** with copy rounds, cutover, tests and repairs. Use **Copy all**, **Save as** or **Open log folder**. |
 | After a cutover, check every migrated VM is still backed up in Acronis Cyber Protect: which plans covered the old VM, which cover the new one, and the last backup. | Add the new VM to its old plan in one approved step, and get a next-morning check that its first backup succeeded. | See each VM's name, host name, IPs and MACs beside its Acronis and RMM records, with why any shows twice. |
 | Copy as little as possible each round: VMware VMs read only changed blocks through VDDK, Hyper-V VMs through resilient change tracking (RCT), and the Windows agent through the NTFS change journal. | Each plan row says how its last round read the disks (changed blocks or a full read) and why. | Full reads happen only when tracking cannot answer, and the reason is shown. |
 | Open the console of any source, test or migrated VM (VMware, Hyper-V, Proxmox VE, Nutanix AHV, HyperCore) in the app, with Ctrl+Alt+Del, paste as typing and file copy. | **What works here** says what each platform supports. | Nothing is installed in the VM and no power buttons are offered. |
@@ -60,7 +62,7 @@ Version 3.3 brings all of that together in **Migration and replication**: **New 
 
 ## Screenshots
 
-Try it in a browser, no install: the **[live demo](https://migrationmanager.techsavage3d.com/demo/)** runs the real interface on fictional data, so every tool can be clicked and its jobs progress live; nothing touches a real server. The **[feature tour](https://migrationmanager.techsavage3d.com/tour/)** walks through each part with annotated screenshots.
+Open the [browser demo](https://migrationmanager.techsavage3d.com/demo/) to try the console with fictional data. Use the [cutover and failover simulator](https://migrationmanager.techsavage3d.com/demo/?example=cutover) to practice a failure or a rollback. Neither connects to a real server. The [feature tour](https://migrationmanager.techsavage3d.com/tour/) walks through each tool with annotated screenshots.
 
 ### Capture
 
@@ -355,6 +357,14 @@ The plan runs while the application is open on that computer, like Migration pla
 - **Build the new DC** joins the server if needed, adds AD DS, promotes it (it restarts once) and waits until it replicates and shares SYSVOL. **Move the roles** transfers the FSMO roles, sets the time source and repoints DHCP and DNS clients. **Retire the old DC** checks the domain through the new DC, then demotes the old one (or cleans up its records when it is dead) and moves the address if chosen. Each phase can run now or at a scheduled time.
 - **Roll back** puts the roles, DHCP, DNS client and time settings back until the old DC is retired; after that the tool lists the steps to go back. A domain controller is never copied or cloned.
 
+### Add a domain controller, or create a new forest
+
+**Domain controllers** starts with three choices: **Replace a domain controller** (above), **Add a domain controller** and **Create a new forest**. New migration's *A domain controller* offers the same three.
+
+- **Add a domain controller** promotes a new server in a domain you already have. Type any writable DC of the domain and the new server; the site is suggested from the DC in the new server's subnet. Only **Build the new DC** runs: nothing else in the domain changes, and **Roll back (demote the new DC)** removes it again.
+- **Create a new forest** makes a workgroup server (Windows Server 2016 or later, static address) the first DC of a brand-new domain. Type the server, its built-in Administrator and password, and the domain name; the NetBIOS name is filled in from it. **Check the server** first checks, without changing anything, that the names are not already used on the network. The build adds AD DS and DNS, creates the forest (the server restarts once), sets the DNS forwarders and the domain's time source, and checks that the domain, its DNS zones and its DC records answer. The built-in Administrator becomes the new domain's Administrator with the same password. A new forest is not removed by the tool; it shows the Server Manager steps instead.
+- Run the application on another computer than the server being built: the server restarts during the build. A workgroup server cannot use Kerberos, so for that server only the application adds it to this computer's WinRM TrustedHosts for the run and removes it afterwards (run the application as administrator).
+
 ## Move file shares to a new server
 
 **Move file shares** (in **Migration and replication**) moves file shares from an old server to a new one: the server you run the application on, or another server (see [Between two other servers](#between-two-other-servers-from-an-admin-computer)). To move them to this computer, run it as administrator on the **new** server. The old server is reached with the account you are signed in with, or with another account you enter under **Connect as**. Either way, that account must be an administrator on the old server, normally a domain account. A local account with the same name and password is not enough, because Windows removes administrator rights from local accounts over the network. If the old server refuses access, it opens the **Connect as** fields for you. The password is kept in memory only, until you close the application or choose Start over, and is never saved or written to a log. The old server must allow remote management: WinRM (on by default since Windows Server 2012) or the Windows Management Instrumentation firewall rules.
@@ -397,7 +407,7 @@ Run one move at a time per application window; start the next pair of servers af
 
 ## Move VMs off VMware
 
-**Move VMs** (in **Migration and replication**, with the inventory read in **Discovery → VMware and Hyper-V**) helps move virtual machines from VMware vCenter or ESXi to another platform. Choose it under **Moving to**; every check, the sizing and the runbook follow it:
+**Move VMs** (in **Migration and replication**, with the inventory read in **Discovery → Virtualization Platforms**) helps move virtual machines from VMware vCenter or ESXi to another platform. Choose it under **Moving to**. Each check, the sizing and the runbook follow your choice.
 
 | Moving to | Drivers the guest needs | Usual copy tool | Sizing |
 | --- | --- | --- | --- |
@@ -495,9 +505,28 @@ The source is only read, and an existing file is never replaced. **Stop** keeps 
 
 ### Size a target disk
 
-Scale HyperCore counts disk sizes in decimal GB, while Windows, Hyper-V, VMware, Nutanix and Proxmox count in GiB, and Windows' own partitions take about 1.1 GB of a system disk. So a 550 GB disk typed in HyperCore shows as about 511 GB in Windows. **Tools > Disk size calculator…** gives the number to type on each platform for the size Windows should show, what Windows will show for a number already typed, and the size a live move needs from the old drive's used space. The same figures show wherever the application asks for a target disk size.
+Open **Tools → Disk size calculator**, [try the calculator in your browser](https://migrationmanager.techsavage3d.com/demo/?example=disk-calculator) or download the signed [Disk-Size-Calculator.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Disk-Size-Calculator.exe). The standalone version works offline. Neither version changes a disk.
 
-The calculator also comes as its own small program, **Disk-Size-Calculator.exe**, signed and attached to every release from this one on. It needs nothing installed and runs on Windows Server 2012 and later.
+For a **600 GiB Windows system drive**, choose **Windows → Platform**, enter **600**, select **System (C:)** and choose **Scale HyperCore**. Use **Copy size** to copy **646** into Scale’s GB field. Windows should show about **600.5 GiB** after the estimated boot and recovery space.
+
+<details>
+<summary>See the Windows to Scale calculation</summary>
+
+![Disk size calculator showing 646 GB on Scale for a 600 GiB Windows system drive](images/disk-size-calculator.png)
+
+</details>
+
+| What you know | Choose | Example |
+| --- | --- | --- |
+| The space you want in Windows | **Windows → Platform** | Use **System (C:)** for a boot disk or **Data** for a data disk. The calculator rounds up to a whole platform unit. |
+| The size already entered on the platform | **Platform → Windows** | A 550 GB Scale system disk leaves about 511.1 GiB for Windows. |
+| How much a running server uses | **Live migration** | With 396 GiB used on the source, 40 GiB for Windows and apps on the target and 16 GiB of memory, allow 514 GiB for C: or 554 GB on Scale. |
+
+**Compare platforms** lists Scale HyperCore, Nutanix AHV, Proxmox VE, Hyper-V and VMware vSphere. Click a disk size to copy the number. **How it works** explains decimal GB, binary GiB, estimated reserved space and migration allowances. Scale counts a GB as 1,000,000,000 bytes. Windows displays each 1,073,741,824-byte GiB as GB.
+
+When you open the calculator from a VM disk, SIMM selects that platform and disk type. If a space check gives only the shortfall, enter the **final** Windows size including the extra space. Your manual entries in Tools stay separate.
+
+[Follow the three examples](https://migrationmanager.techsavage3d.com/tour/#disk-calculator). For an existing volume, use [Extend Windows drive](#extend-a-windows-drive) to read the real partitions and review a change.
 
 ### Copy this computer to a virtual disk (P2V)
 
@@ -539,12 +568,12 @@ An image or VM name already used on the destination stops the send before anythi
 
 ### Move to a running Windows server
 
-To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/), select **APP03** as the source and **APP03-NEW** as the target. Both are fictional. After reading the drives, choose **15 minutes** under **Copy again every**. In **Network adapters at cutover**, match **Production** to **Ethernet 2** and **Backup** to **Ethernet**. The example puts the target adapters in reverse order so you can check the subnets before saving.
+To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/), select **APP03** as the source and **APP03-NEW** as the target. Both are fictional. After reading the drives, choose **Live, full check every 15 minutes** under **Keep the copy current**. In **Network adapters at cutover**, match **Production** to **Ethernet 2** and **Backup** to **Ethernet**. The example puts the target adapters in reverse order so you can check the subnets before saving.
 
 1. In **New migration**, choose **Full Windows server**. Select a paired Windows source and the running target, then choose **Configure job**. Use **Files and folders** for selected folders and shares or **Start from a restored copy** to use an existing eligible restore.
 2. Choose the disks and their destinations. Expand **Job checks**. Select **Review** beside a problem to reach that setting. Correct errors and select **Recheck**. A warning needs review. A check marked **Not checked** still needs confirmation. **Save checklist** exports all results, including hidden passes, to a text file. The list describes the configuration at that moment. Check it again after changing the servers.
 3. For a file copy, read the drives and review the volume assignments. Under **Network adapters at cutover**, leave automatic matching on or select **Read adapters** and pair each active static IPv4 adapter with a different connected target adapter. Verify the addresses, gateways and DNS servers. **Save adapter choices** saves the pairs on the target. **Use automatic matching** removes the choices. Manual mapping requires updated services at both ends. The target checks the reviewed settings again before stopping services. If they have changed, refresh and review the pairs again.
-4. Choose a regular copy interval. If you want small files copied sooner, select **Copy NTFS changes between scheduled copies** and save the job. Update both the source agent and target service. This option starts off for existing jobs.
+4. Under **Keep the copy current**, choose **Live, full check daily** for quick NTFS copies between full comparisons. After the first copy, eligible small changes can arrive in seconds. Large or open files and folder changes can require a later pass. Check the drive status and reason. If the journal is unavailable, scheduled comparisons continue. Choose **Copies on a schedule only** to disable quick copies. To inspect other methods, open **Real-time copy → Check now** under the drives. This read-only check is separate from [setting up native replication](#native-replication).
 5. In **Job details**, review **Ongoing replication**. Check the last successful pass for every drive, reported pending paths and the most recent quick copy. A journal check alone cannot refresh the drive's recovery time. A pending count describes the paths seen at the last check. It cannot establish that an application is ready for cutover.
 6. Before cutover, confirm a recoverable backup, stop application writes and plan how to keep the old server isolated when its identity moves. The final directory comparison and the staged Windows permission checks still run. **Write runbook** includes the drive assignments and the oldest successful drive pass when the target plan and results are available. Regenerate it after changing the plan.
 
@@ -559,6 +588,35 @@ To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo
 ![Data is paused on FILE-SRV02. Images stays in sync, the C drive warning remains visible and Resume is available under Tasks.](images/file-copy-paused.png)
 
 **Resume** restarts interrupted work and keeps the existing schedule. The target also checks the job after a service restart. If it cannot confirm the job, it waits before starting another copy. Update the source agent and open the updated app as administrator on the target while copies, cutover and VM startup are idle. This lets the background receiver update.
+
+<a id="reuse-a-staged-windows-drive"></a>
+
+**Reuse a staged Windows drive.** In **Replicate servers**, select the existing job. If the Windows drive already shows its original target folder, usually `C:\Moved server\C\`, keep that mapping. If it is paused, verify the other destinations and choose **Resume** when ready. Leave an active comparison running.
+
+If the drive says **Pick destination** after a previous file copy, keep the folder and the job.
+
+1. Choose **Pause**. Wait for **Paused** and for every drive to stop. Open [SIMM 3.5.94 or later](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest) as administrator on the idle target. Update a separate console too. Update the source agent for the faster disk list.
+2. Close **Change** if it is open. Under the drive cards, choose **Reconnect Windows files**. Check the source and receiver, then choose **Reconnect**. This works even when **Refresh disks** times out. The target checks the paused job, measures its original folder and uses the last recorded source sizes to check free space.
+3. Confirm the original path, the **already staged** amount and the other drive destinations. Reconnecting leaves the job paused. If a value looks wrong, check the original job and folder before proceeding.
+4. Choose **Resume**. A live job compares the reconnected drive automatically. For a manual job, choose **Sync now**. A scheduled job keeps its interval unless you choose **Sync now**. Matching files are skipped. Wait for a successful comparison and review the cutover checks before switching servers.
+
+**If the shortcut is missing**, check that this is a paused, file-only job with one target, a previous Windows file pass and no scheduled cutover. For other jobs, open **Change** and wait for the disk list. If a refresh fails, retry **Refresh disks** before saving. Select the system disk and choose **Its files, swapped into this computer's Windows drive at the restart** under **Goes to**. The choice can name a remote target. Expand **Job checks**, show passed checks and confirm the staged amount and original path before choosing **Save**. Saving the mapping does not restart Windows.
+
+SIMM subtracts the reported shadow storage from source drive usage and compares that estimate with the previous file listing. It uses the larger amount, subtracts the measured staged files up to the recorded copy progress, and keeps space for growth and the restart. If the target still needs space, the message shows the shortfall. The check leaves source shadow copies intact.
+
+![Example C drive check with 40 GB of shadow storage excluded, 142 GB already staged under Moved server and 23.6 GB needed out of 36 GB free.](images/windows-stage-space.png)
+
+**Try the [reconnection example](https://migrationmanager.techsavage3d.com/demo/?example=reconnect).** Under **Migration and replication → Replicate servers**, select **FILE-SRV02 to HV01**. Choose **Reconnect Windows files**, confirm the job and check that the Windows card shows **116 GB already staged**. Choose **Resume** to watch the comparison finish. The example uses fictional files in your browser.
+
+![The paused example after reconnection. C shows the original folder and 116 GB already staged. D and E keep their destinations, and Resume appears under Tasks.](images/windows-files-reconnected.png)
+
+**During comparison**, the staged amount describes files already on the target. The **In-use** counter tracks open files in the current pass. After the scan, **Drive Inspector** shows the current listing, then the verified totals when the pass finishes. File sizes and estimated disk usage can differ.
+
+**Where to find Changes deferred.** Look beside the job name above the drive cards. Open **Job details → Ongoing replication → Observed changes** and read each drive's row. A regular copy can establish a fresh NTFS journal position or retry changes that a quick check could not finish. Let an active copy finish. If changes are still deferred while idle, **Sync now** starts the next pass early. Check **Recovery age** for the oldest completed drive copy across the job.
+
+![Fictional Ongoing replication panel. C needs a fresh NTFS journal position, D will retry outstanding changes and E has zero paths pending.](images/file-changes-deferred.png)
+
+In this example E reports zero pending paths, but its last complete copy is the oldest, so the recovery age is 14 minutes. In versions 3.5.93 through 3.5.95 the time beside **Next scheduled copy** shows when the quick check ran. Use **Last successful copy** to confirm a completed pass.
 
 **Reading a drive card.** While a drive only checks for changes, its badge says **Checking changes** and the line under it shows only the verified total; **Syncing changes** with a rate appears when files are actually being sent. A successful NTFS journal check shows **In sync** and **Healthy** when there is nothing else to review. Select the card to open **Drive Inspector**. If the latest check shows zero paths and zero files copied, no changes needed copying on that pass. The verified total still includes the files already on the target. If a completed drive shows **Details**, open it to review any warnings or notes.
 
@@ -575,11 +633,288 @@ Before the first round, add the agent's exclusions to the servers' endpoint prot
    **Or set up an agent on the server itself.** On a Windows server, run the signed release executable as administrator with `--agent-install`; on Linux, run `sudo ./simm-agent-linux-amd64 --agent-install`. Keep the agent key and certificate thumbprint it prints and use **Add an existing agent** in the console. Linux LVM volumes use snapshots and need free space in their volume group; other mounted partitions require the job's explicit live-read choice, except `/boot` and the EFI partition. The Linux agent retains the previous round's LVM snapshot so later rounds can read only changed chunks. Before resizing that volume, pause the job and release its retained snapshot.
 
 2. **Choose where the copies go.** On a Hyper-V host, run this program there and leave **This Hyper-V host** chosen when you create the job: the receiver on this computer starts and pairs by itself, and the only thing asked is the **Destination folder** (it defaults to the host's virtual hard disk folder; choose **Browse** to change it). One folder holds every job's copies on this host. For another computer, choose **Another computer**: start a receiver there (**Receive** in **Receive and send disks** on a Hyper-V host, or the receiver media on a new HyperCore, Nutanix, Proxmox or physical machine) and type or find its address, thumbprint and pairing code.
-3. **Create a job.** Choose **New job** on the server, check the destination, and pick each disk's file name. Include every disk, including the one Windows starts from, so the new machine starts as the old one did. Volumes that span disks (dynamic spanned, striped and mirrored volumes) are read from one shadow copy, so put all of their disks in the same job; RAID-5 volumes are not supported. To create jobs for many servers at once, use **All jobs and servers** below.
-4. **Let it run.** The first round copies the disks in full; the job row shows its progress, then a green **Initial copy complete, ready to cut over** with the time it finished, plus Test failover and Cut over buttons, and the console shows a notice when it happens. From then on, later rounds read each volume from a new Volume Shadow Copy and send only the 4 MB chunks that changed. On NTFS volumes free space is sent as empty (the file system never reads it), and between checks a round reads only what the volume's change journal, its cluster map and its metadata show as changed, so a large server stays a few minutes behind. Every six hours a round reads everything to check this; if it ever finds a change that tracking missed, that volume is read in full from then on. Data is compressed if you choose, within a bandwidth limit that can be lower during business hours. Jobs keep running on the servers when this window is closed. Each job shows its recovery point (the time of the last finished round), and raises an alert when the recovery point is older than its limit, when three rounds fail in a row, or when a cutover is rolled back. Alerts are also written to the server's Application event log (source **SIMM Replication Agent**, events 1001 to 1004) for monitoring tools, and the initial copy finishing is written there as information event 1005 (on Linux, to the agent's journal).
+3. **Create a job.** Choose **New job** on the server, check the destination, and pick each disk's file name. Include every disk, including the one Windows starts from, so the new machine starts as the old one did. Volumes that span disks (dynamic spanned, striped and mirrored volumes) are read from one shadow copy, so put all of their disks in the same job; RAID-5 volumes are not supported. To create jobs for many servers at once, use **All jobs and servers** below. **Disk files on the receiver** chooses how new disk files are made: **Grow as data is written** (dynamic, the default) uses only the space the data needs, and **Take their full size now** (fixed) reserves each disk's whole size on the receiver at once, which some database servers prefer. The receiver refuses a fixed disk that would not leave room on its drive. Disk files already on the receiver keep their type.
+4. **Let it run.** Watch the first full copy on the job row. When it finishes, select the job and review readiness under **Tasks** before testing or cutting over. If a copy stops, [check its saved position](#resume-an-interrupted-transfer). From then on, later rounds read each volume from a new Volume Shadow Copy and send only the 4 MB chunks that changed. On NTFS volumes free space is sent as empty (the file system never reads it), and between checks a round reads only what the volume's change journal, its cluster map and its metadata show as changed, which can shorten later rounds. Every six hours a round reads everything to verify the copy. If it ever finds a change that tracking missed, that volume is read in full from then on. Data is compressed if you choose, within a bandwidth limit that can be lower during business hours. Jobs keep running on the servers when this window is closed. Each job shows its recovery point (the time of the last finished round), and raises an alert when the recovery point is older than its limit, when three rounds fail in a row, or when a cutover is rolled back. Alerts are also written to the server's Application event log (source **SIMM Replication Agent**, events 1001 to 1004) for monitoring tools, and the initial copy finishing is written there as information event 1005 (on Linux, to the agent's journal).
 5. **Cut over** now or choose a time. The agent checks the selected services, stops active dependents first, takes the final shadow copies and verifies each disk. **Read every used block in the last round** checks all data in use and can extend the outage. Confirm the source is offline or isolated before the replacement uses its name or address.
 
 **Estimate before it starts.** In the job editor, **Estimate time, bandwidth and space…** asks the server for its disks and the data their volumes use, then shows how long the first copy takes, how much a day of changes sends, how long the cutover keeps the services stopped and the room the copies need on the receiver, from the compression, schedule and bandwidth limits you set and what your other jobs measured. It copies nothing, and lists everything it had to assume.
+
+### Control client access during a Hyper-V migration
+
+A copied application can start answering requests before its Windows agent starts. **Client isolation** keeps the selected application ports blocked on the Hyper-V switch even while the guests or console restart. You decide when to admit a tester and when to let everyone else back in.
+
+Use this option from the Windows console on the Hyper-V host that manages **both** VMs. Use a matching Windows agent and disk receiver. Each VM needs one connected adapter on the same switch and one independent VHDX, with no existing adapter access rules, checkpoints, clustering, teaming, spoofing or SR-IOV. Use an unscheduled whole-system disk job with one paired raw destination. Other migrations keep their normal operator-managed isolation.
+
+1. Open the job in **Replicate servers** and choose **Client isolation**. Keep the standby on the paired receiver media. Enter the two exact VM names, the incoming TCP and UDP ports used by clients, and one dedicated test client’s fixed IPv4 address.
+2. Leave **Confirm Windows startup and restore fixed network addresses automatically** selected for a fixed-address server with Hyper-V Data Exchange enabled on both VMs. Choose **Review isolation**. Verify the host, switch, VM roles, ports, addresses, prefix lengths, gateways and DNS servers. Record a ticket reference and confirm the job name. **Block the replacement** protects the standby immediately. The original stays available.
+3. Drain sessions and stop application writes as planned. Keep the same SIMM console running through each final copy and startup check unless you enabled the background option below. Choose **Cut over now** on this job. The console blocks both VMs and checks the rules before asking the agent for the final copy. Scheduled and bulk cutover are unavailable for this job.
+4. Wait for the verified final copy and make sure the original is off. Start the replacement from its copied disk once. Open **Client isolation** and wait for **Windows startup confirmed**. Check services and ownership, then choose **Allow test client**. Check that an ordinary client still cannot connect.
+5. From the test client, read a known ID or value, write a different one and read it back. Use **Open replacement to clients** only after those checks pass. Enter non-sensitive test IDs or review the automatic lab result. The original remains blocked.
+6. To return, use **Protect in reverse** on the forward job. Keep a separate rollback copy. Give the original’s temporary receiver an address and port combination that no saved job uses. If isolation was not set up before the move, you can enable it while the reverse job catches up, before freezing writes. This time the original is the standby.
+7. Drain the replacement and choose **Block both and record the freeze**. Complete the reverse copy and verify the replacement is off. Review the final report and approve a single restart of the original. The client test becomes available once SIMM verifies startup and the network on the original. Admit only the test client, verify the client report, then **Open original to clients**. Establish a fresh verified forward copy before closing the return. Keep the former owner on receiver media and its application ports blocked.
+
+#### Optional background checks
+
+For a new isolated job, keep automatic startup selected and choose **Continue final copy and startup checks in the local Target Service** before reviewing isolation. Use the same build on the host and paired agent. Start the host’s Target Service with that agent already paired. If SIMM cannot confirm a current connection record in the service, check the pairing and service version before interrupting the serving VM. Existing plans keep their original settings.
+
+- **During the move**, wait for SIMM to submit the approved final copy. The console can now close. Keep the host and service running. The service records the verified final copy for this job. Confirm the original is off and authorize one start of the replacement from the copied disk. The service checks startup and can answer one request to restore missing network settings.
+- **During the return**, you can close the console after submitting the approved reverse cutover. Reopen it to review the final report, verify the replacement is off and authorize the original’s restart once. The service waits for that separate approval. After submission you can close the console during startup.
+- **To review progress**, reopen the same console and select **Replicate servers → Isolated jobs**. Check the saved result and the live adapters. A missing reply, missing copy record or expired approval leaves clients blocked. Do not repeat the restart. The service cannot start a VM, admit the test client or open access.
+
+#### Optional application checks in the isolated lab
+
+Select **Run disposable share and SQL Server checks** before reviewing isolation only with the [prepared lab fixtures](MIGRATION_PLAN.md#application-check-lab-setup). Use the Hyper-V host as the dedicated test client. Its local Target Service needs the same agent pairing. Keep automatic startup selected and include TCP 445 and 1433. You can use these checks with or without background startup.
+
+In each direction, wait for automatic startup confirmation and approve **Allow test client** separately. This authorizes one synthetic write per fixture. Once SIMM confirms test admission and submission, you can close the console. The service checks the live owner, isolation, LanmanServer and MSSQLSERVER before each step. It verifies known values and file permissions before creating a file and inserting a database row. It reads both back. On return it first verifies the values written on the replacement if both directions used these checks.
+
+Reopen **Client isolation** to see the saved step or result. **Reload application checks** reads status only. A pass supplies the write and readback evidence for this handoff. On return, complete the guided client report and independently verify the last acknowledged ID if the report includes one. No further write is needed. Review the result and separately approve opening access within ten minutes of the pass and within the 12-hour startup approval.
+
+If a check fails, expires or stops unexpectedly, keep ordinary clients blocked. Use **Block both** to withdraw test access. Inspect the service, both machines and the test values independently. Preserve the queue and claim files. Never repeat a write with an unknown outcome. A new attempt requires reconciliation and a new reviewed handoff.
+
+#### Recover an interrupted reverse copy
+
+This procedure applies to **new guided reverse jobs created with application checks already enabled**. Use matching builds. Earlier jobs, manual plans and jobs where you add isolation later keep their existing resume procedure.
+
+If a round fails or the replacement agent restarts, the agent pauses the reverse copy. Restoring the connection leaves it paused. **A pause stops copying. It does not close a port that was already open.** Keep the original on its approved receiver media. Preserve both disks, the independent client log and the separate rollback copy.
+
+1. Drain application sessions. In **Client isolation**, choose **Block both** and check the result on both adapters and from an ordinary client. Cover other paths separately. Keep only the management and replication paths available. If the host is unreachable, maintain an independent block and verify both machines directly.
+2. On the forward job, open **Protect in reverse → Record a problem or stop here**. Enter the incident reference and choose **Hold and pause the reverse copy**. If the agent was unavailable, inspect the saved job on the replacement when it answers. Confirm that it is paused. Never start a second job.
+3. Choose **Get recovery template**. SIMM checks the current pairing, both VMs, the system disks, the receiver and both sets of rules. Use the [recovery report format](VALIDATION.md#recovery-report-for-an-interruption) to compare every independent receipt with a fresh read-only export from the replacement. The incomplete original cannot establish which writes survived.
+4. Choose **Compare acknowledged writes**. Resolve every finding independently. Never retry an uncertain write. If the pair changes or the report expires, obtain fresh evidence. Confirm the sole owner and stopped writers, then choose **Resume reverse copy**. A missing reply requires checking that exact job. If it is still paused, record a new hold and review a fresh report.
+5. Reopen **Protect in reverse** to see the previous report reference, time and receipt count. Wait for a complete disk comparison. Keep clients blocked. Record a fresh write freeze, review cutover and verify the final report includes the reconciled history. Each restart, test admission and general opening still needs separate approval.
+
+If a return startup has already been requested, stop here. Keep both machines isolated and investigate the verified final copy, actual power and startup result. Never repeat a restart or network change to resolve a missing reply.
+
+#### Startup settings and troubleshooting
+
+**How automatic startup works.** The paired agent reads the serving adapter again at cutover. The host checks the verified final copy, the previous VM’s power, the disk, the adapter and both sets of port rules. The new agent can request permission through [Hyper-V Data Exchange](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/integration-services-data-exchange) before it has an IP address. Only missing settings are added. Existing matching settings are left alone. The console checks the new Windows start time and reads the settings back through the paired agent. A missing restart reply never triggers a second restart.
+
+**Which addresses are covered.** Review up to 16 fixed IPv4 and IPv6 addresses on one active adapter, including secondary addresses, one on-link default gateway per address family and up to 12 DNS server addresses. Confirm that the addresses are reserved and the VMs use the same network. DNS server addresses tell Windows where to look up names. This step does not update DNS records, change a public address, move a VLAN or configure the temporary receiver. Verify any separate name or routing changes in your migration plan.
+
+**Manual network setup.** Clear the automatic option before review for DHCP, custom routes, an unsupported configuration or unavailable Data Exchange. Existing plans retain their previous behavior. In manual mode check the actual Windows restart, disk and network on the receiving VM, then complete the usual isolation and return checks.
+
+**What the rules cover.** List one to sixteen individual ports across both protocols, separated by commas. The block covers incoming IPv4 and IPv6 traffic on those ports. The test exception covers the selected IPv4 address only. Avoid shared addresses, translated connections and proxies that would also admit other clients. Keep the agent, receiver and DHCP ports available. Independently control other routes, other ports, background writers and local sessions. Opening the application ports always needs a separate approval.
+
+**If a check fails.** Open **Isolated jobs** in **Replicate servers**, even if the job's agent is offline. The recorded state is the last confirmed result. Use **Check both adapters** to read the current rules and power states. Treat any missing reply as unknown. Maintain a separate traffic block, investigate changes and use **Block both** to recover. This interrupts both VMs. Do not repeat a restart because its reply was lost. Resolve unfamiliar rules with the host administrator.
+
+If Windows has different settings or startup remains unconfirmed, check the disk, active adapter, Windows agent, guest clock and Data Exchange. Reopen the same console to resume verification after an interruption. If the source shut down before SIMM saved proof of the final copy, keep clients blocked. A running server alone cannot confirm that copy. Automatic restoration is limited to 12 hours after the final copy is requested. If necessary, verify the actual startup and correct the network independently while isolated. On console-only plans without automatic application checks, choose **Record a manual startup check** only after those checks. A plan using either service option requires automatic verification. The console still requires a verified final copy, a matching live agent on the expected disk and adapter, and the former owner off. Neither path opens client access automatically.
+
+**If a receiver address is in use.** A copied Windows disk may include the paused forward job. Leave that job intact. Use a different receiver address for the return and for any new protection job that conflicts with a saved job. Keep the same paired media and recheck the destination disk. This setting is separate from the address clients use.
+
+If a return request was already recorded, use **Find the saved job** first. If the only conflict is the inherited paused job, verify on the replacement that no reverse job was created and that the replacement alone accepts writes. With the original off, record the investigation and choose **Reopen review once**. This action sends no copy request. Start the original on its existing receiver media with the unused address, check the data again and submit a new report.
+
+**Retirement.** Keep the rule on the former owner until you have a safe independent way to isolate it. To remove the managed rules, shut down both VMs, finish the guided return or cancel before the reverse copy begins, and choose **Remove isolation**. Check the access plan before starting either VM. A new migration needs a fresh review.
+
+### Verify a migration
+
+In **Migration and replication → Manual & specialized tools → Replicate servers**, select a saved job. Open **Tasks → Verification** on the console and Windows profile that manage the move. The record belongs to this job. Keep using the same console for the final review and reports.
+
+| What you need to know | Where to look | Try it with fictional servers |
+| --- | --- | --- |
+| Are the disks, writers and versions ready? | **Change → Job checks** | [Timed-out writer](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=checks) · [Older Target Service](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=versions) |
+| Which copy did we test? | **Verification → Test failover** | [Inspect a Scale test VM](https://migrationmanager.techsavage3d.com/demo/?example=verification) |
+| Can someone use the application? | **Verification → Applications** | [Retest an order page](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=apps) |
+| Which services should run on the replacement? | **Verification → Services** | [Plan startup](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=services) · [Verify the moved server](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=moved) |
+| How far behind was the copy? When did access return? | **Recovery trends** | [Explore an interruption](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=trends) |
+| What did the owner recover in the lab? | **Application recovery tests** | [Review a restore](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=recovery) |
+| Which folders changed? | **Reports → Compare before & after** | [Compare invoice permissions](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=folders) |
+| Who accepted the result? | **Verification → Findings** | [Follow a missing order](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings) |
+
+Each demo link opens a fresh example. Use fictional names, notes and IDs. Reloading clears the browser record. In the [annotated tour](https://migrationmanager.techsavage3d.com/tour/#verification), select a screen, choose a numbered tip or use **Enlarge** to see the screenshot without pins.
+
+#### Read the Windows checks
+
+1. Open **Change → Job checks → Read Windows**. Check the source drive letters, firmware, partition styles and selected destinations. If a disk was replaced, identify it again even if the disk number stayed the same.
+2. Check each BitLocker reading. Protection can be suspended while the volume remains encrypted. Review the snapshot requirement for the selected method, expand **VSS writers** and investigate any writer failure on the source. Choose **Refresh Windows** after the problem is addressed. A missing reading leaves that check unknown.
+3. Compare the console, agent and Target Service versions. Expand the feature count to see which side lacks a selected setting. Update the affected service or choose a supported setting, then choose **Check versions**. Confirm the disk mappings again before saving.
+
+![Windows preflight showing an unconfirmed destination disk, suspended protection and a SQL writer timeout](images/windows-job-preflight.png)
+
+#### Record an isolated test
+
+Start a test from the appropriate receiver or host. Confirm that its network is isolated. Open **Verification → Test failover** and expand **Copy details**. Compare the original receiver, clone identity and recovery point with the platform.
+
+1. Check the boot and a representative workflow. Record the operator, outcome and a brief observation. A failed check remains in history.
+2. Finish cleanup on the original platform. On Scale, Nutanix or Proxmox, **Review cleanup** identifies the VM to remove and the receiver to keep. Confirm the clone’s identity before **End test**. Reconnect to the original platform if the job moved.
+3. Refresh Verification and check the cleanup record. An unfinished or unconfirmed cleanup still needs attention. An old result can become historical after a change to the copy, disk mapping, destination or network settings.
+
+For a live Windows file move, use the application and service checks below. Keep the original isolated during any production-role confirmation.
+
+#### Check applications before and after cutover
+
+Choose **Applications → Add check**. Select a check that reflects how the application is used. Save a separate **Owner workflow** for an action such as submitting an order and seeing it in the queue.
+
+| Check | What to enter and verify |
+| --- | --- |
+| HTTPS or HTTP page | Use a path such as `/health` on the paired machine and expected text. SIMM expects HTTP 200 and the text. Redirects are refused. Prefer HTTPS. |
+| Share and file | Use a known file such as `Documents\Welcome.txt`. SIMM uses the signed-in Windows account. The optional text check reads up to 65,536 characters. |
+| Windows service | Give its service name, such as `W3SVC`. This checks the running state without starting it. |
+| SQL Server | Give the database and optional instance. SIMM checks whether the database is online using your Windows sign-in. |
+| Owner workflow | Give the expected outcome. The owner performs the work and records the result, name and observation. |
+
+Before cutover, open **Set a recovery time goal (RTO)** and enter the **Access goal in minutes**. Choose **Save goal** and run the checks against **Source before move**. A passing source baseline is current for 24 hours. Use **Isolated rehearsal** only for observations made in the isolated environment. After cutover, repeat the checks on the moved server and have the owner record each workflow again.
+
+![A successful HTTPS retest with earlier application history available](images/job-application-checks.png)
+
+#### Plan destination service startup
+
+First [choose the source services](#choose-source-services-and-shutdown). In a saved Windows file job with services selected, open **Verification → Services**. Choose **Verify only** to read status or **Start and verify** to start eligible stopped services. Specify 5 to 180 seconds per service, then choose **Read dependencies and save**. Review the order and exclusions. Saving leaves services alone.
+
+After cutover, confirm that the original is isolated and the moved installation is active. Review the service list against what actually stopped. Type the computer name shown and run the approved plan. If the stop record, moved installation or dependencies cannot be confirmed, investigate before retrying. Verify the application separately.
+
+#### Interpret recovery trends
+
+Open **Tasks → Recovery trends** or **Verification → Trends**. Select a time range. Point to a reading to preview it, use the slider or arrow keys to select it, or expand the readings table.
+
+- **Recovery age** compares the oldest complete copy with the recovery point objective (RPO). The chart separates time above goal from intervals without comparable readings. Gaps over 90 seconds stay unknown.
+- **Backlog** shows outstanding work and the change since a comparable reading. **Transfers** separates bytes read, transmitted and written. Partial totals and unavailable measurements are labeled.
+- **User access** compares the recovery time objective (RTO) with the time from the start of source shutdown to the first confirmation of all saved owner workflows on the replacement. Missing timing evidence leaves the duration unknown. Access may have returned earlier.
+
+The console collects readings while open. It keeps up to 1,440 readings and 100 passes.
+
+![A recovery age of 16 minutes against a goal of 15 minutes with a gap where the server could not be reached](images/job-recovery-trends.png)
+
+#### Record a recovery exercise
+
+Use a disposable Windows pair with matching versions and a paused file job. In **Tasks → Application recovery tests**, select Storage Replica, SQL Server, Exchange or a VSS or clean-stop restore. Choose **Record starting state**. The owner directs the test and keeps the original report.
+
+![Application recovery tests with the SQL Server availability group selected](images/job-recovery-test.png)
+
+Enter only the owner, short report references and synthetic test IDs. Choose **Compare report**. Correct omissions or save them for review. The console checks the pair again before saving a completed report. If the test cannot finish, choose **End incomplete**. An open report can be reopened. Re-enter any unsaved fields.
+
+A matched report records the result of that exercise. Business acceptance and production readiness still require their own checks. See [what to record for each method](VALIDATION.md#recording-an-application-recovery-test).
+
+#### Compare selected folder permissions
+
+Use **Reports → Compare before & after** and choose the two saved inventories. Both need recursive permission exports for the intended shares.
+
+1. Select **Compare permissions below share roots → List exported shares**. Check which exports exist on each side.
+2. Add up to eight paths such as `Finance\Invoices`. Each includes its descendants. Skip overlapping paths and use share-relative names without a server or drive prefix.
+3. Choose **Compare** and expand the NTFS row. Review access rules, inheritance, ownership when recorded and any missing local identities. An unreadable or missing export leaves the affected path unverified. The comparison reads stored evidence without changing permissions.
+
+#### Resolve findings and produce closeout reports
+
+In **Verification → Findings**, add a finding from a failed result or create one manually. Assign an owner and note the next action. Record the correction, retest and sign-off separately. If the owner accepts an exception, record the reason. The failed check and the decision both remain visible.
+
+![A signed-off correction with business acceptance pending until the application workflow is repeated](images/job-acceptance.png)
+
+For the [missing-order example](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings), open **Next step** on F001. Record a correction, a passed retest and sign-off. Return to **Applications → Submit an order → Record outcome** and confirm the new order appeared. Return to **Findings → Review acceptance** for the business owner’s decision.
+
+Check outstanding findings, test cleanup, the saved service plan and the latest application results before acceptance. The owner can withdraw acceptance. If the evidence changes, review the decision again.
+
+Choose **Write both reports**. Windows saves HTML, Word and PDF copies of the technical record and the client summary from the same evidence. The technical record includes names, linked results, observations and recovery report references. The client summary gives counts and next steps without those internal details. Review the files before sharing. The browser example shows previews only.
+
+### Resume an interrupted transfer
+
+[Watch a resumed disk transfer](https://migrationmanager.techsavage3d.com/demo/?example=transfer) with fictional machines. Under **Replicate servers**, select **SQL01 to HV01** and open **Job details → Transfer details**. The example starts partway through a pass. Reload to try it again.
+
+1. Keep the original job, source disk and paired receiver. Restore the connection. If a retry is already running, let it finish. If the job is paused, review the destination and the last error before selecting **Resume**. For a missing Windows staging folder, [reconnect the existing copy](#reuse-a-staged-windows-drive) first.
+2. Compare **Checked** with **Saved by receiver**. The first is work examined in this pass. The second is the amount the receiver has confirmed. **Resumed at** is an offset on the original disk. The current pass may have less work to do than the size of the disk.
+3. Check **Read speed**, **Network** and **Time left** together. Unchanged data can be skipped, so bytes sent and bytes written can be smaller than bytes read. The estimate covers the current pass or file. A dash means a current measurement is unavailable. Check **Ongoing replication** for deferred changes and the age of the last recovery point.
+4. Wait for any read-back check to finish and confirm a **new recovery point**. A completed progress bar alone cannot tell you whether the copy is ready for cutover.
+
+<img src="images/transfer-resume.png" width="582" alt="A resumed disk pass with 4.1 GB checked, 3.9 GB saved by the receiver and 1.5 GB sent">
+
+SIMM reuses confirmed disk work when the disk, job, receiver and change history still match. It rechecks newer changes, including changes behind the saved position. If the evidence is missing or no longer matches, expect a broader comparison. An interrupted Windows file pass may need to walk the tree again. It can still skip matching files. Keep the target reserved for the job.
+
+### Native replication
+
+Use this when a **saved Windows file job** needs one synchronous data volume, one SQL Server database or a passive Exchange database copy. For routine Windows file changes, use **Keep the copy current → Live, full check daily**. You can inspect eligibility under **Real-time copy → Check now** without setting anything up.
+
+**Before you start**
+
+- Update the console, Windows source agent and Target Service together. Run SIMM as administrator on Windows. Pair two different domain-joined Windows servers in the same domain. Use one file-only job with a single target and no scheduled cutover. Allow any active copy to finish.
+- Check current backups and your restore plan. SIMM runs the provider checks with your Windows account. Have the required Windows management tools, remoting access and provider permissions ready. Install and configure the required roles or groups before using the wizard.
+- Keep SQL Server and Exchange data and log volumes outside the file plan on both servers. A native application copy does not switch the active database or perform an application cutover.
+
+**Try a fictional job**
+
+Open the [APP03 native replication example](https://migrationmanager.techsavage3d.com/demo/?example=native). It opens the same wizard with simulated servers. Choose **Pause job**. Reload the link to reset the example. No credentials or external connections are needed.
+
+<img src="images/native-replication.png" width="760" alt="Native replication setup with APP03 and APP03-NEW, a D to X mapping and separate L and K log drives">
+
+| Method | Example inputs | What to prepare on real servers |
+| --- | --- | --- |
+| **Storage Replica** | D: → X: with source log L: and destination log K: | Install Storage Replica on both servers. Use healthy basic GPT data disks, matching NTFS or ReFS, identical partition lengths and matching sector sizes. Map to the root of a dedicated empty, unshared destination. Provide a separate empty, unshared log disk on each server outside the job with at least 9 GiB free for an 8 GiB log. Clear any topology findings. Existing groups and partnerships need separate review. |
+| **SQL Server** | Use the listed instances, group **Reports** and database **Sales** | Use matching SQL Server versions from 2017 onward with trusted certificates, an existing two-replica synchronous Always On availability group, a connected secondary with automatic seeding and permission to create databases. Use an online, writable, unencrypted user database in full recovery with valid full and subsequent log backups. Verify space, matching folders, no conflicting files or database and permission to alter the group. |
+| **Exchange** | Database **Team Mail** | Use two Mailbox servers in the same existing database availability group (DAG). Verify the active database is mounted on the source. Check the copy health, no existing copy on the destination and empty, matching database and log folders there. |
+
+**Review and monitor a real job**
+
+1. Go to **Replicate servers**, select the saved job and open **Tasks → Native replication**. Verify both server names. Choose **Pause job** if prompted and wait for both servers to agree.
+2. Choose the method and enter its settings. Select **Check setup**. Read the checks and confirm the direction. **Storage Replica replaces the destination volume's contents and hides the volume while replication runs.** The Windows system drive stays on the file plan.
+3. To proceed, enter the full destination name, acknowledge the effect and choose **Start replication**, **Add database** or **Add passive copy**. The review expires after five minutes. SIMM checks the servers again before starting.
+4. Reopen the native status from the same job to check progress. Depending on the method, look for bytes remaining, SQL seeding progress or Exchange copy and replay queues. Verify the direction and provider health on both servers.
+5. For Storage Replica, use **Review return to files** only when the original source still owns the healthy partnership. Verify that the destination remounts. Resume the paused job for a full file comparison before cutover. For SQL Server or Exchange, **Review handoff → Finish monitoring** leaves the database copy in its group. Plan activation or removal separately with the application owner.
+
+**If setup stops**, read the result before acting. A confirmed refusal before any provider change leaves the file plan available. Resume it only after checking the destination. A lost response, changed server identity or unexpected role keeps the job on hold. Refresh the existing job and check the actual provider state on both servers. Do not start a second copy, force a detach or write to a destination whose owner is uncertain.
+
+The [guided tour](https://migrationmanager.techsavage3d.com/tour/#native-replication) uses fictional data. The automated tests cover simulated provider responses. Qualify the actual server pair and provider on disposable systems before relying on them for a production move.
+
+### Extend a Windows drive
+
+For a local drive on a computer without SIMM, [use standalone Drive Extender](#without-a-migration-job). For a paired destination or a computer managed by the SIMM Target Service, use SIMM so it can check for active transfers and reserve the destination.
+
+For a physical-to-virtual (P2V) live file migration, open **Migration and replication → Manual & specialized tools → Replicate servers**. Select the saved job and choose **Tasks → Extend target drive**. When configuring a job, you can also choose **Extend** beside the mapped drive or from a low-space warning. For example, if the source `D:` maps to `X:`, SIMM opens `X:` on the Windows destination. The source stays unchanged.
+
+![Live file job with destination X on SCALE-VM01 selected after reading Scale, ready to review a final size of 500 GiB.](images/extend-live-drive.png)
+
+Before applying a change, have a current, restorable backup. Wait for file copies and cutover operations to finish. If needed, [pause the job](#pausing-file-copies) and wait for the target to confirm. For a remote target, update the console and the paired Windows Target Service to 3.5.92 or later.
+
+1. Check the **Windows target** and **Drive**. The map shows the current partition order. The ring shows free space already inside the NTFS drive. Stripes mark unallocated disk space. Select a color key or a region to inspect its size and position.
+2. Choose how to make space.
+   - **Already enlarged the disk?** Choose **Use available space**. Leave **Windows only** selected to use the space without changing the host or taking a Scale snapshot. To keep a Scale snapshot, select the matching cluster and choose **Read Scale**. The review will show that the virtual disk capacity stays the same if the extension fits.
+   - **Need more capacity on Scale?** Select a connected cluster under **Virtual disk** and choose **Read Scale**. Or choose **Connect to Scale**, enter the cluster, account and password and select **Connect**. Verify any certificate prompt independently. The wizard reads the VM and disk while you stay in the job.
+3. If using Scale, open **Disk details**. Check the matched VM, disk ID, identification method and both capacities. SIMM needs a unique machine match and a disk serial number or guest mount. If the match fails, check the destination, cluster and Scale Guest Tools.
+4. Choose a final size in GiB. The **+10**, **+50** and **+100 GiB** buttons add to the original size. Drag the slider, use its arrow keys, or enter the final size directly. For a 500 GiB drive that needs to reach 750 GiB, enter `750`. Teal shows the addition in **Preview**. Select **Added** for the projected free space at current usage.
+5. Choose **Review changes**. Compare **Now** and **After** and check the destination, snapshot, any extra Scale capacity in decimal GB and any Windows Recovery move. Reading, rescanning and reviewing leave both disks unchanged.
+6. Confirm the backup if prompted and choose **Extend**. For a Scale operation, SIMM creates and verifies a VM snapshot before making changes. It increases the virtual disk only if necessary, rescans Windows and verifies the final NTFS size. The snapshot stays on Scale for your retention review.
+7. Check **Drive results** and the refreshed target sizes and job checks. Resume a job you paused once you have verified the result.
+
+#### If you already rescanned
+
+**Rescan** checks the Windows destination and the selected Scale connection together. It preserves a custom size for the same drive. **Use available space** recalculates the precise supported maximum. A small amount of unallocated space can remain for alignment and disk metadata.
+
+Open **Disk details** to compare byte counts. A difference under 1 MiB in either direction can be accepted when the VM and disk match and the partitions fit within both capacities. This tolerance applies only to the initial comparison. SIMM still verifies the actual result.
+
+In the [646 GB example](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned), Scale reports 646,000,000,000 bytes. Windows reports 646,000,410,624 bytes, about 401 KiB more. The disk identity matches and all the partitions fit. Choose **Read Scale → Use available space → Review changes**. The preview shows C: growing from 550.853 GiB to 601.145 GiB. The unallocated space is already next to C:, so there is no recovery move or increase to the Scale disk. With Scale selected, the review still includes a snapshot.
+
+![The review shows C: using the space already on a 646 GB MBR disk and the Scale disk staying the same size](images/extend-existing-mbr.png)
+
+- **Scale reports more space.** If the difference is 1 MiB or more, check that the Scale resize task completed and Windows sees the new capacity. Check the guest storage drivers and plan a guest restart if necessary. SIMM does not restart the guest.
+- **Windows reports more space.** If the difference is 1 MiB or more, or any partition extends beyond the Scale disk, verify the cluster, VM and disk ID. Resolve the mismatch before extending. Do not switch to Windows only to bypass a mismatch.
+- **The paired service rejects a small difference.** Update the Windows Target Service to match the console, then reopen the job and rescan.
+
+#### When Windows Recovery blocks the system drive
+
+SIMM can move a single registered Windows Recovery (WinRE) partition immediately after the system volume. It backs up the image, stages a replacement at the end of the disk, checks its registration and image, then retires the original. It extends the Windows volume and checks recovery again. Keep the independent backup even with a Scale snapshot. If verification fails, keep the backup, snapshot and operation log shown in **Drive results** and inspect the layout before retrying. Disk growth cannot be undone in this wizard.
+
+The wizard supports healthy, writable basic NTFS volumes on GPT and MBR disks. It stops for encryption, unsupported layouts, other blocking data partitions or insufficient room to stage a replacement. It never moves a data partition to make room.
+
+#### Practice before changing a disk
+
+Follow the [drive extension walkthrough](https://migrationmanager.techsavage3d.com/tour/#extend-drive) or open an example below. Each example selects a fictional Windows target and a cluster. Choose **Read Scale** to match the virtual disk. The demo keeps changes in the browser until you reload.
+
+| Example | What to look for |
+| --- | --- |
+| [Live job with room for C:](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned) | Open **Disk details**, then choose **Use available space**. Check the final size in Windows. |
+| [Live job that needs a larger Scale disk](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=live) | Review 750 GiB. Find the new virtual disk size and the replacement recovery partition in **After**. |
+| [Extend a system drive from Tools](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=tools) | Check the Windows target and the backup confirmation before extending C: outside a job. |
+| [Use the space after X:](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=space) | Try **+50 GiB**, then **Use available space** to reach 700 GiB. Choose **Windows only** to compare the steps without a snapshot. |
+
+#### Without a migration job
+
+**Standalone Drive Extender** runs on the Windows x64 computer that owns the volume. For a VM, run it inside the Windows guest. It needs no SIMM installation, agent, pairing or migration job.
+
+1. Make a restorable backup. Download [Extend-Windows-Drive.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe), check the digital signature and [SHA-256 checksum](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe.sha256.txt), then run it as administrator.
+2. Select the local **Drive**. Choose **Windows only** and **Use available space** to use existing unallocated space, or enter a final size in GiB. For a Scale VM that needs a larger disk, choose **Connect to Scale** and verify the VM and disk match. This sign-in lasts only for the current session.
+3. Select **Review changes** and compare the partition layouts. Check the backup before confirming a Windows Recovery move. Choose **Extend** only when ready to make a permanent change. Check **Drive results** when verification finishes.
+
+![Drive Extender previews adding 23 GiB to the local X drive using Windows only.](images/drive-extender.png)
+
+You can rename the executable. Drive Extender saves window settings in `%LOCALAPPDATA%\Drive Extender\Settings` and operation logs in `%LOCALAPPDATA%\Drive Extender\Drive-Expansion`. To update it, close the app and replace the executable. If your copy opens the full SIMM console, replace it with version 3.5.99 or later.
+
+**In SIMM**, choose **Tools → Extend Windows drive** or launch SIMM with `--extend-drive`. You can select a paired target from the admin computer. From **Discovery → Virtualization Platforms**, select a Scale VM, choose **Extend Windows drive** and confirm the matching Windows target.
 
 ### Choose source services and shutdown
 
@@ -590,13 +925,25 @@ Update the console, source agent and Windows target service before using automat
 3. **Review dependencies.** The dialog lists other services that would also stop. Protected services are unavailable. Choose **Use selected services** and save the job. If the list is unavailable, enter confirmed service names separated by commas. Older agents may need an update to accept named instances such as MSSQL$REPORTS.
 4. **Review both computers.** Confirm which source will shut down after verification and whether the target will restart. If you choose manual shutdown, isolate or shut down the source before the replacement takes over.
 
-**In New migration.** Pick each server in the **Source** list beside the services field (**Services to stop on *server* at cutover**) to give it its own list, or use **Select services...**. If a server needs no stops, tick **No services need to stop on this source**; that choice lasts only for this wizard. **Review** and **Job checks** list every source with its services, **no stops required**, or **no services selected**. A source with nothing selected and no tick shows **Not checked** until you decide, and **Save checklist** exports the same per-source list. Starting a new migration clears earlier choices; saved jobs keep their own service lists.
+**In New migration**, pick each server in the **Source** list beside **Services to stop on *server* at cutover**. Enter a list or use **Select services...**. If you have verified that a source needs no stops, tick **No services need to stop on this source**. Saving the job keeps that decision for that source. Leave the box clear and the list empty if you still need to check. **Review**, **Job checks** and **Save checklist** show the decisions by source. An undecided source stays **Not checked**. A new migration starts with fresh choices.
 
 <img src="images/cutover-services.png" width="790" alt="Choosing the REPORTS SQL instance on SQL01 and reviewing the dependent SQL Server Agent service before cutover">
 
-**Roll back a live move.** When the moved server does not work, choose **Roll back the move** in the job's details, or in **Roll back** under *Moves into a running computer*. Run it from any computer with the app, such as the admin PC. Step 1, **Switch the moved server back**, restarts the moved server into the computer's own Windows; its copy is kept. Step 2, **Turn the old server on**, starts its VM when a host or platform in Discovery has a VM of that name, or asks its iDRAC or iLO when you type one (the account is used once and not kept), or sends Wake-on-LAN to the network adapters the app saw before the cutover. If none applies, turn it on yourself. The dialog checks every 15 seconds and shows when the old server answers. Step 3, **Start the old server's services**, starts the services the cutover stopped and pauses the job, and the dialog shows each one's state. Resume the job when you want to try the move again; its next round compares the copies first. A moved server that was swapped in as files, not started from a copy of its disk, is rolled back by hand: the dialog says so.
+#### Roll back a live move
 
-**Rehearse a failed final copy.** In the live cutover dialog, open *Rehearsal options* and tick **Fail the final drive copy on purpose**. The services stop, nothing is copied, then the app starts them again, pauses the job and shows each service's state, just as after a real failure. Nothing is shut down or switched. The job needs a drive besides the system drive.
+1. Stop writes to the replacement. Save or export new data separately. In **Roll back the move**, opened from the job or **Roll back → Moves into a running computer**, confirm both computers and select the correct answer under **Changes since cutover**. SIMM keeps the replacement copy. It cannot copy later writes back or merge them for you.
+2. If the replacement is running the moved Windows image, choose **Switch replacement back** and wait for the restart into its own Windows. Follow the manual recovery instructions if the move swapped files into the running installation. Stop if either identity is unclear.
+3. At the server console, confirm the replacement is off or isolated from clients and the original. A failed connection alone cannot prove isolation. Verify the original machine before choosing **Turn on original server** if it is off. Use the correct physical or VM console when automatic startup is unavailable.
+4. Use **Check now** to verify which server answers. Only choose **Restore services** when the original server is confirmed and the replacement is isolated. Check the service results and reconcile any saved data before restoring client access. The job stays paused until you decide to resume it.
+
+#### Rehearse service recovery
+
+[Try the rehearsal with APP03](https://migrationmanager.techsavage3d.com/demo/?example=rehearsal). The example has a completed copy and a selected service. On a real server this test **briefly interrupts selected source services and active dependents**. Schedule time with the application owner. Update all three Windows components to 3.5.96 or later before using this procedure. Avoid the older intentional-failure option.
+
+1. Under **Replicate servers**, select the saved Windows file job. Confirm the source, paired destination and completed drive copies. Resolve readiness issues, clear a scheduled cutover and review the actual services to stop.
+2. Choose **Tasks → Cut over → Rehearsal options → Rehearse service recovery only**. The regular shutdown and restart choices are disabled during the rehearsal, even if a saved choice still looks checked.
+3. Confirm the job and select **Rehearse recovery**. If the button says **Cut over now**, cancel. Check the source and services again in the second prompt. Choose **Rehearse recovery** only when the interruption is acceptable.
+4. The agent simulates a failed copy and tries to restart only the services it stopped. It skips the final transfer, identity switch, shutdown and reboot. Review the result for each service. Keep the job paused until the source application is healthy. Resolve any failed recovery before you select **Resume**.
 
 **SQL Server and domain checks.** After a live cutover the checks also sign in to each SQL Server instance the cutover stopped, with your Windows sign-in, and count the databases that are not online, and they confirm the moved server's trust with its domain. Backups and identity lists live moves too, matched by the server's name.
 
@@ -612,12 +959,14 @@ If the final drive copy fails on a live Windows target, that target can request 
 
 ### Cutover settings
 
-Choose **Cutover settings** while creating or changing a replication job, or open the job and select it in Tasks. Save the job to keep your choices on this console. You can defer either decision. Opening the review and saving a plan leave both servers unchanged.
+While creating a replication job, choose **Cutover settings**. For a saved job, select **Tasks → Change → Cutover settings**. Save the choices for the selected destination on this console. If you change the destination, save the job before relying on its settings. You can defer a decision. Reviewing and saving choices leaves the servers unchanged. **Tasks → Cut over** opens the actual cutover review.
 
 1. **Network and DNS.** Keep the existing IP, decide later, or enter the new IPv4 address and mask. Configure the network adapter separately. For a different address, optionally select **Update DNS records**, supply the Windows DNS server and full name, then save. Choose **Review DNS records and rollback** and **Save and read DNS** to inspect the A and PTR records. Confirm with the job name to approve. Automatic updates only proceed if the records still match the approved preview. The original records are saved before changes. Use **Put the old records back** to undo them.
 2. **Shadow copies.** Review recommendations, match safe limits and existing schedules, customize each drive, leave settings unchanged, or decide at cutover. File copies exclude old snapshots. Backup snapshots alone do not mean users had scheduled Previous Versions. Review capacity and confirm the target computer in **Advanced shadow copy settings** once the replacement is online. Only explicitly applied changes affect the target.
 3. **Cut over.** Review the saved choices, final synchronization, shutdown and startup actions before confirming. Select a row to change the plan. Resolve any DNS changes that need fresh approval.
 4. **Post-cutover checklist.** It opens by itself when the cutover finishes. Under **Checked by the app**, the console checks the moved server without your help. Its own agent reports the computer name, the drive letters it had before and the services the cutover stopped. This computer checks that the name resolves to the moved server, that file sharing and remote desktop answer, that each shared folder opens, and that the web site answers when IIS was one of the services. Each row shows Pass, Warn or Fail with what was found. Rows that fail are checked again every 20 seconds while the dialog is open, and a passing check ticks its checklist line for you. Open the completed job to verify the replacement. Check that the responding computer is the right server. The console can check name resolution for planned DNS updates and query local service status on a local target. Confirm client access, required services, backups, applications and any DFS Replication checks. Choose **Save checklist** to resume later.
+
+**Computer name after a live move.** A live move keeps the old server's name by default, so clients, shares and DNS keep working. In the job's **Cutover settings**, **Computer name after the move** can instead keep the new server's own name or take a new one. After the cutover, the **Computer name** check shows **Rename to … and restart**. Windows renames the moved server, and its domain account when it is in a domain, then restarts it once. Type a domain account only if the domain asks for one; the account is used once and never kept. Rename runs only on the moved server, never on the old one. A domain controller is not renamed here.
 
 **If a round or cutover stops moving.** The job row says how long it has gone without progress, and while the receiver verifies the copy at cutover (it reads the whole disk back, which takes a while on a large disk) it says so instead. A round that moves nothing for five minutes is stopped and started again, carrying on from where it stopped; a cutover tries its final round three times, with the services still stopped, before it rolls back. **Cancel cutover** in the job's details stops a running cutover: the services start again, the server keeps running and replication carries on. **Show log** reads the job's log from the agent (it lives in `%ProgramData%\Server Inventory and Migration Manager Agent\Logs` on the server), and **Open this computer's receiver log** opens the receiver's log on the computer that receives the copies. If **Start receiving** says another copy of this application holds the port (one left running after its window was closed), **Close the other copy and start receiving** ends exactly that process and starts the receiver. If the receiver's computer has several networks, the job keeps its other addresses (from **Copy all connection details** or **Find receivers**): when the address in the job does not answer, a round tries the others with the same thumbprint and pairing code and keeps the first that answers. **Check receiver** in the job editor is run by the server being replicated, not by the console, so the address it fills is one that server really reaches.
 
@@ -635,7 +984,19 @@ Choose **Cutover settings** while creating or changing a replication job, or ope
 
 **Write runbook** under **Servers and jobs** writes every job with its settings and numbered steps (before cutover, test failover, cutover, verify, roll back or fail back) as HTML with check boxes that remember their ticks, and as a Word document with check boxes.
 
-**Fail back** by installing the agent on the new server and creating a job from it to a receiver on the old machine (or the old host) with **Rescan the receiver** chosen first, so only what changed since the cutover goes back.
+#### Return a Windows system disk to the original server
+
+When a replacement starts accepting writes, switching back to the old disk would leave those changes behind. Keep a separate protected copy, preserve the last shared inventory and record acknowledged writes from a separate client. Only one server may accept writes at a time.
+
+1. In **Replicate servers**, select the cut-over disk job and open **Protect in reverse**. Check the verified recovery point and both machines' identities. Record the takeover. The Windows name and the partition table ID travel with the copy. Check the VM or hardware and its actual boot disk.
+2. Start the isolated original with its failback media. Compare both copies with the shared inventory. Investigate unexpected writes or changes before approving the return. Leave any inherited job that targets the current boot disk paused. If a save reply is missing, use **Find the saved job**.
+3. When the approved return has caught up, drain sessions and stop new writes. Block application traffic independently of both server images. Check the block from a client. A firewall rule on the running server might be absent from the copied system. Keep the management and replication paths available.
+4. Freeze writes in the return workflow and approve the final copy. Confirm the verified result, the replacement's actual shutdown and the final comparison. Start the original once. If the reply is lost, keep clients blocked. Check both machines and reconcile ownership. The application can start before its agent.
+5. Admit only a test client. Verify the endpoint, read the last acknowledgement, then write and read a new value. Keep the fallback until a new forward job to the same destination has passed **Verify copy** and SIMM confirms protection.
+
+See the [guided return checklist](VALIDATION.md#return-to-the-original-server) and [Windows rehearsal](VALIDATION.md#phase-7-full-windows-migration-and-return) before testing. The operator controls network isolation and access.
+
+**Manual failback.** For a separately planned manual return, install the agent on the replacement and create a job to a receiver on the isolated original. Choose **Rescan the receiver** first. Never start a second job to work around an unresolved guided return.
 
 **Rescan the receiver** after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round compares the receiver's disks with the source and sends only what differs.
 
@@ -651,6 +1012,10 @@ Local setup runs on the source server. Pairing and the existing replication cont
 - a running disk conversion, restore or file share move.
 
 Each row shows how it is moved and one state from the same set for every method (**Not configured**, **Agent installed, no job**, **Initial copy**, **In sync**, **Behind**, **Paused**, **Testing**, **Cutting over**, **Cut over**, **Failed**), with progress, speed and time left, the last copy and its age against the job's limit, the next sync and the wave. The tiles at the top count each state; choose one to show only those servers. **Open** takes you to the tool that owns the row, with that server's own settings.
+
+The tiles above the list follow a server through its stages: **Discover** (read, nothing moves it yet), **Plan** (in a plan or job whose first copy has not started), **Replicate** (copying, in sync, behind or paused), **Cut over** (testing, scheduled, cutting over or rolled back) and **Verify** (cut over or finished). Each tile counts its servers and shows how many of them need you; **Needs you** gathers every server that is failed, not answering, behind, rolled back, paused or blocked. Click a tile to show only those servers, and click it again to show all. The **State** list holds the same stages and every single state. The **Stage** column shows each server's stage as a six-step bar (Discover, Plan, Replicate, Cut over, Verify, Done: green done, blue now, amber when it needs you) and sorts by it, and the details of the selected server open with the same stages along the top, the current one underlined.
+
+The top bar's **Migrations · Discovery · Hosts · Reports** row moves between the main parts of the app; **Hosts** opens Discovered systems. The tool list on the left of Discovery and Migrations is a slim column of icons (point at one for its name); the **»** button at its top opens it as a drawer with every tool's name, and **«** folds it back to icons. Drag the drawer's right edge to make it wider or narrower (drag it far left to fold it, or double-click the edge); the app remembers its width and whether it is open. Ctrl+K and the menu at the top right reach every tool too.
 
 Tick servers (or use **Select** for everything shown, every server in sync, every failed server or one wave) and choose an action. Each button says how many of the ticked servers it applies to, and the rest are skipped with the reason:
 
@@ -688,7 +1053,52 @@ Select **Export report…** in the **Migration history** toolbar to report on ev
 
 The report shows the total time copying, the time spent on all drives, the number of syncs, errors, the amount of data copied and the estimated cutover window. For each migration it has a four-phase cutover chart with the best guess, likely range and confidence for each phase. It also has a per-drive timing chart and table, a timeline of every sync with its local date and time, each drive in each sync, and errors grouped with how often they happened and what they mean.
 
+## Practice cutover, failover and rollback in the browser
+
+[Start with order #102](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-journal&exercise=back). The customer placed an order on FILE-NEW after the switch. FILE-SRV02 still holds the previous copy. You need to return to FILE-SRV02 without losing the order.
+
+1. Choose **Try client**. Check which server answers and confirm that order #102 is present. Close the result.
+2. Choose **Roll back the move → What if I skip this? → Try return**. The preview shows that a customer would see #101 and miss #102. The replacement still has both orders.
+3. Close the preview. Choose **Go back and protect the order → Save sample order separately**. Select **I saved the new data separately** and switch the replacement back.
+4. Check that FILE-NEW is isolated before turning on FILE-SRV02. Choose **Restore sample order #102** before restoring services. Select the original server and verify the return.
+5. Use **Try client** again. This time FILE-SRV02 should answer and find #102. **Practice history** shows the choices you made.
+
+### Use a saved job in Windows
+
+Open a supported job in **Replicate servers**, **Move VMs**, **Migration plans**, folder replication, SQL migration or domain controller migration. Choose **Practice migration** in the job’s actions. The exercise takes a local copy of selected settings visible at that moment. **Saved settings** shows what it used. A partial job snapshot identifies missing details. Reopen practice to see changes to the saved job.
+
+The practice controls affect only the exercise. Existing schedules and live transfers keep running. Closing the window discards the exercise and its history. Real readiness, recovery points and test records stay unchanged. Use a separate isolated recovery test to check whether your actual server boots and its applications work.
+
+### Try a different move
+
+Open **New migration → Practice with an example** in Windows or [choose an example in the browser](https://migrationmanager.techsavage3d.com/demo/?example=cutover). Select a sample job, choose an exercise and use **What should happen?** to add a failure. Choose **Start practice**. The blue button suggests an action. **Undo last action** lets you try a different choice.
+
+| Exercise | Try this |
+| --- | --- |
+| [Physical server to Hyper-V](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=p2v) | Choose a replication method and destination disks. Copy a change and follow a client through the switch. |
+| [Live files and locked files](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-journal&exercise=sync) | Place order #102 in the locked database. Try a quick copy and inspect the replacement. Run a scheduled pass and compare again. |
+| [Failed final Windows copy](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-files&scenario=final) | Check which server can serve clients. Choose **Resolve the copy error** to compare the existing copy again or **Verify restored source** to stay on the original. |
+| [Stop and restart services](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=service-recovery) | Rehearse recovery after a failed final copy. Check the original services and the paused file job. |
+| [An outage and a lost witness](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=automatic&scenario=witness) | Restore the witness connection. Check which recovery point is complete. Verify isolation and approve the takeover even with a saved automatic preference. |
+| [Background alerts](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=background-alerts) | Check how the Target Service records the incident while the replacement stays idle. |
+| [Return from disaster recovery](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=failback) | Reverse the copy direction, preserve newer writes and check that the original has the last order after failback. |
+| [A rollback stalls](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=vmware&scenario=rollback) | A failed isolation check keeps the original offline. Resolve the conflict before retrying. |
+| [A test VM cannot be removed](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=test-hyperv&scenario=cleanup) | Choose **End test** and resolve the cleanup problem. Check that the production guest stayed online. |
+| [Storage Replica handoff](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-storage&scenario=remount) | Review the original mount before releasing the paired job. |
+| [Lost SQL Server setup reply](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-sql&scenario=reply) | Check the existing operation before taking another action. |
+| [Exchange status unavailable](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-exchange&scenario=validation) | Check who holds the copy while the file job is paused. |
+
+In the browser, **Find example** searches the fictional jobs. **Copy link** shares the starting example without your progress. **Demo tool** opens the related tool in a separate fictional console. The write-level example is a concept illustration only.
+
+Try [Make it permanent in the demo console](https://migrationmanager.techsavage3d.com/demo/?example=permanent&scenario=offlineCopy). Choose disk 2 on WEB01 and prepare the move. The first simulated restart fails. Undo the preparation, then try again with disk 3. After the physical boot you can review the old copies before deciding whether to remove them.
+
+To try a lost reply in the [SQL Server demo console](https://migrationmanager.techsavage3d.com/demo/?example=native-replication&mode=native-sql&scenario=reply), choose **Native replication**, pause the fictional job, select SQL Server, and enter **FinanceAG** and **Finance**. After setup, choose **Check again** to find the operation, then **Refresh**. Review the handoff before ending monitoring. Clients keep using DB01 throughout.
+
+To practice using the console controls directly, open the [Windows cutover](https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover), [folder failover](https://migrationmanager.techsavage3d.com/demo/?example=folder-failover), [test VM](https://migrationmanager.techsavage3d.com/demo/?example=test-copy) or [one-click outage](https://migrationmanager.techsavage3d.com/demo/?example=outage&mode=one-click) example. Each opens a fresh fictional job. Try a [failed final drive pass](https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover&scenario=final) or [folder address conflict](https://migrationmanager.techsavage3d.com/demo/?example=folder-failover&scenario=network) to see the recovery messages in the console. [See the annotated walkthrough](https://migrationmanager.techsavage3d.com/tour/#simulator).
+
 ## Roll back a cutover
+
+For a **move into a running Windows computer**, use [Roll back a live move](#roll-back-a-live-move). It has separate checks for new writes, the original server's identity and replacement isolation. The steps below cover VM cutovers.
 
 **Roll back** (under **Start here** in **Migration and replication**) lists every cutover this computer made: Move VMs, Migration plans and New migration (to this Hyper-V host or to a remote host or cluster), moves to HyperCore, Nutanix AHV or Proxmox VE, and production VMs started from replication copies. **Roll back…** also appears beside each cut-over VM in those tools.
 
@@ -725,21 +1135,32 @@ Select the **Alerts** bell on the top bar. Keep SIMM open on the computer runnin
 
 ### Set up an e-mail channel
 
-In the [browser demo](https://migrationmanager.techsavage3d.com/demo/), use fictional addresses. The demo simulates sign-in and delivery on the page.
+Open the **Alerts** bell and choose **Add e-mail**. To test delivery from Gmail to a work inbox, for example, enter your Gmail address as the sender and the work address as a recipient. Recipients do not need to sign in to SIMM.
 
-1. Select **Add e-mail** and give the channel a name. Under **Mail service**, choose **Microsoft 365** or **Google Workspace or Gmail**.
-2. Enter the recipients under **To**, separated by commas. Each recipient gets a separate message and sees only their own address.
-3. Select **Sign in with Microsoft** or **Sign in with Google**. In the browser, choose the mailbox that should send these alerts. Each channel uses its own signed-in mailbox. You can use a different sender for each customer.
-4. To add a logo and company name side by side, expand **Company branding**. Choose **Use report branding** or enter a company name, select an **Accent colour** and choose a PNG or JPEG up to 1 MB. Saving copies the branding to this channel. Later edits to Reports leave that copy unchanged.
-5. Check the recipients, then select **Send test**. This saves the channel and sends a message immediately. **Sent recently** shows deliveries, held messages, retries and failures. Review the default rule or select **Add rule** to choose which events go to the channel. Enable **Send alerts** and select **Save**.
+1. Enter the **Sender email** and confirm **Mail service**. SIMM suggests a service for familiar domains. For a company address, choose the service that hosts the sending mailbox. Use a separate channel name for each customer or sender.
+2. Select **Next**. For SMTP or a relay, fill in the connection details below. Enter up to 20 recipients, separated by commas. Select **Save and continue**. The new channel stays off. Saving also applies any other pending changes in Alerts.
+3. If prompted, sign in through the provider's window. Use the Gmail or Google Workspace address you entered. With Microsoft, the account you choose in the browser sends the message.
+4. Under **Send one test to**, select one saved address and choose **Send test**. Check the inbox, junk folder and sender. Acceptance by the mail service does not confirm delivery. Choose **Keep off** to finish testing without routing alerts.
+5. To start live delivery, select the active rules for this channel and choose **Turn on**. If no rules exist, this creates **Failures, cutovers and tests** and enables alerts. If you already have rules, check **Send alerts** and the rule destinations before enabling global delivery. Each recipient receives a separate message.
 
-<img src="images/alert-email.png" alt="Google Workspace or Gmail channel with recipient addresses and Company branding settings" width="900">
+<img src="images/alert-email.png" alt="Test and finish with one saved recipient selected, a successful test and the alert rule still unchecked" width="650">
 
-While Google sign-in is in testing, only approved test accounts can sign in. Your Microsoft 365 organization may require administrator approval.
+| Sending account or service | Choice in SIMM |
+| --- | --- |
+| Gmail or a Google-hosted company mailbox | **Google Workspace or Gmail**. If the Google application is in testing, only approved test accounts can sign in. |
+| Microsoft work or school account | **Microsoft 365 (work or school)**. If the organization requires approval, follow its approval process or use an approved relay. |
+| Personal Microsoft account | **Outlook.com or Hotmail (personal)**. The registered application must allow personal accounts. |
+| Authenticated SMTP | Choose a provider preset or **Other SMTP service**. Use the host, port, encryption and login details supplied by the provider. Some providers require an app password. |
+| Company relay | Choose **Client relay (approved computer)** for a server that already accepts mail from this computer without a password. If the relay requires a login, choose **Other SMTP service**. |
+| Microsoft 365 connector | Choose **Microsoft 365 relay connector** and enter the organization's MX endpoint. SIMM uses port 25 with STARTTLS. The connector must already accept mail from this site's public IP address. |
 
-For a mail server or internal relay, select **Custom SMTP**. Enter the server, port, encryption method and sender. Choose the sign-in method your server accepts. The options include a password or app password, Microsoft or Google OAuth with your own app registration, and a relay that accepts this computer without sign-in. The SMTP OAuth form shows the redirect address for the registration.
+**Full settings** opens the original editor. Its **Send test** saves the channel and sends to **every saved recipient**. Use that editor for custom SMTP sign-in with your own Microsoft or Google app registration and its displayed redirect address. After changing the server or account, you may need to sign in again.
 
-Passwords, OAuth tokens, client secrets and webhook addresses are encrypted with Windows (DPAPI) for your account in `Settings\alerts.json`; the page only shows which are set. The replication agents still write their own alerts to the Windows Application event log on each server.
+To add a logo and company name, expand **Company branding** on the saved channel. Choose **Use report branding** or enter the name, select an **Accent colour** and choose a PNG or JPEG up to 1 MB. Saving copies that branding to the channel. Later changes to Reports leave the copy intact.
+
+Windows protects stored passwords, OAuth tokens, client secrets and webhook addresses for your account in `Settings\alerts.json` using DPAPI. The page shows which are set. Replication agents also write alerts to the Windows Application event log on each server.
+
+Follow the [email walkthrough](https://migrationmanager.techsavage3d.com/tour/#alert-email) or [open Alerts in the browser demo](https://migrationmanager.techsavage3d.com/demo/?example=alert-email). Use fictional addresses and dummy values. Sign-in and delivery in the demo are simulated.
 
 ## Backups and identity after a cutover
 

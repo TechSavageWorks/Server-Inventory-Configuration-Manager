@@ -160,7 +160,7 @@ func hvCheckR(target, item, status, expected, actual, fix string, evidence ...st
 // reached gives the Fail for a computer that did not answer, or nil.
 func hvCheckUnreached(name string, node *hvCheckNode) *hvCheckResult {
 	if node == nil {
-		r := hvCheckR(name, "Reached", hvCheckFail, "Answers over WinRM", "Not read", hvFixGuidance, "This computer was not part of the check. Read nodes, then verify again.")
+		r := hvCheckR(name, "Reached", hvCheckFail, "Answers over WinRM", "Not read", hvFixGuidance, name+" was not part of the check. Read nodes, then verify again.")
 		return &r
 	}
 	if !node.Reached {

@@ -304,3 +304,80 @@ func TestAllJobsRowsCarryTheSharedReadiness(t *testing.T) {
 		t.Fatalf("stale evidence keeps the action for the bulk gate: %+v %v", app.Readiness, app.Actions)
 	}
 }
+
+func TestReadinessPairedDriveProofAndNativeHold(t *testing.T) {
+	x := newNativeLab()
+	now := x.now
+	in := rdyTestInput(now)
+	in.Agent = x.r.Agent
+	in.View.Spec = x.s.Job.Spec
+	target := x.s.Target.Plan
+	target.Pairs[0].LastOK = now.Add(-time.Minute)
+	row := replTargetRow{ID: x.r.Target, Thumbprint: x.s.Target.Pin, Live: replTargetLive{Reachable: true, Checked: now.Add(-20 * time.Second), Info: &replTargetInfo{VolSyncPlan: target}}}
+	in.useTarget(row)
+	result := rdyEvaluate(in)
+	if result.Blockers != 0 || rdyFind(t, result, "initial-copy").Status != rdyPass {
+		t.Fatal("valid paired copy blocked", result)
+	}
+	rev := result.Revision
+	x.must(t, "review")
+	x.must(t, "apply")
+	// Either endpoint's pause is enough, including a lost reply between saves.
+	for _, onlySource := range []bool{false, true} {
+		v := in
+		if onlySource {
+			v.Plan = nil
+			v.View.Status.Native = x.s.Job.Status.Native
+		}
+		r := rdyEvaluate(v)
+		d := rdyFind(t, r, "destination")
+		if r.Copy.State != replStatePaused || r.Decision != rdyBlocked || d.Status != rdyFail || !strings.Contains(d.Fix, "Native copy status") || rdyGate(r, r.Revision) == nil {
+			t.Fatal("reservation allowed cutover", r)
+		}
+	}
+	report := rtEvaluate(target, x.s.Source, x.s.Target.Facts, now)
+	if len(report.Drives) == 0 || report.Drives[0].Chosen != "paused" {
+		t.Fatal("suggested file copying while held")
+	}
+	x.providerState = "healthy"
+	x.must(t, "review-return")
+	x.must(t, "return")
+	if r := rdyEvaluate(in); r.Decision != rdyBlocked || rdyFind(t, r, "initial-copy").Status != rdyFail || rdyGate(r, rev) == nil {
+		t.Fatal("initial copy was not invalidated", r)
+	}
+	target.Pairs[1].LastOK = now
+	if r := rdyEvaluate(in); r.Blockers != 0 {
+		t.Fatal("fresh comparison did not clear the checklist", r)
+	}
+	for _, problem := range []string{"unreachable", "missing", "old", "pin", "agent", "job", "unassigned", "unknown", "empty"} {
+		t.Run(problem, func(t *testing.T) {
+			v, row, p := in, row, *target
+			row.Live.Info = &replTargetInfo{VolSyncPlan: &p}
+			switch problem {
+			case "unreachable":
+				row.Live.Reachable = false
+			case "missing":
+				row.Live.Info = nil
+			case "old":
+				row.Live.Checked = now.Add(-rdyFreshFor - time.Second)
+			case "pin":
+				row.Thumbprint = strings.Repeat("1", 64)
+			case "agent":
+				p.Agent = "another"
+			case "job":
+				p.Job = "another"
+			case "unknown":
+				p.JobUnavailable = true
+			case "empty":
+				p.Pairs = nil
+			case "unassigned":
+				p.Pairs = []vsPair{{Letter: "D"}}
+			}
+			v.useTarget(row)
+			r := rdyEvaluate(v)
+			if r.Decision != rdyBlocked || r.Copy.State != "unknown" || rdyGate(r, rev) == nil {
+				t.Fatal("stale or unrelated evidence accepted", r)
+			}
+		})
+	}
+}

@@ -588,7 +588,7 @@ func buildRunbook(plan vmPlan, inventory *vmInventory) []vmRunbookWave {
 
 		item.Cutover = append(item.Cutover, "Tell users the service is going down, then stop the applications in the guest.")
 		item.Cutover = append(item.Cutover, cutoverMove...)
-		item.Cutover = append(item.Cutover, "Disconnect the old VM's network adapters in vSphere and set it not to start, so it cannot come back with the same addresses. Do not delete it yet.")
+		item.Cutover = append(item.Cutover, "Disconnect the old VM's network adapters on the host it runs on now and set it not to start, so it cannot come back with the same addresses. Do not delete it yet.")
 		boot := map[bool]string{true: "UEFI", false: "BIOS"}[strings.EqualFold(vm.Firmware, "efi")]
 		size := fmt.Sprintf("%d vCPU, %s memory", vm.CPUs, vmFormatBytes(vm.MemoryMB<<20))
 		switch plan.Target {

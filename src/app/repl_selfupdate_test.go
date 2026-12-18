@@ -166,6 +166,11 @@ func TestDirectAgentUpdateOverPairedTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Keep a non-default saved job across an unsuccessful update.
+	job, err := agent.SaveJob(replJobSpec{Name: "Preserve settings", FilesOnly: true, RPOMinutes: 22, NoStopFor: "source", Receiver: replReceiverLink{Address: "localhost:44380", Thumbprint: strings.Repeat("a", 64), Code: strings.Repeat("A", 20)}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Older/unsupported agent advertises DirectUpdate=false and returns errReplAgentNoDirectUpdate.
 	hello, err := client.Hello(context.Background())
 	if err != nil || hello.DirectUpdate {
@@ -210,6 +215,17 @@ func TestDirectAgentUpdateOverPairedTLS(t *testing.T) {
 	}
 	if err := client.UpdateAgent(context.Background(), candidate, "3.5.54", nil); err == nil || !strings.Contains(err.Error(), "Authenticode signature mismatch") {
 		t.Fatalf("verifier rejection err = %v", err)
+	}
+
+	reopened, err := newReplAgent(dir, &replFakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []*replAgent{agent, reopened} {
+		rows := a.Jobs()
+		if len(rows) != 1 || rows[0].Spec.ID != job.Spec.ID || !rows[0].Spec.FilesOnly || rows[0].Spec.NoStopFor != "source" || rows[0].Spec.RPOMinutes != 22 || !rows[0].HasCode {
+			t.Fatal("an unsuccessful update changed the job")
+		}
 	}
 
 	// Active shadow-copy session blocks update with errReplAgentUpdateBusy (409).

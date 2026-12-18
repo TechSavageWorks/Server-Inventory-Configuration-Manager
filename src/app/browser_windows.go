@@ -37,7 +37,7 @@ type browserOwner struct {
 }
 
 func browserRuntimeDir() string {
-	return filepath.Join(os.Getenv("LOCALAPPDATA"), "Server Inventory Configuration Manager", "Runtime")
+	return filepath.Join(os.Getenv("LOCALAPPDATA"), dataFolder, "Runtime")
 }
 func ownedBrowserProfile(profile string) bool {
 	if !filepath.IsAbs(profile) || !strings.EqualFold(filepath.Dir(filepath.Clean(profile)), filepath.Clean(browserRuntimeDir())) {

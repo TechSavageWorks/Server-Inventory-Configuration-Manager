@@ -351,7 +351,12 @@ try {
 }
 catch {
     $message = $_.Exception.Message
-    if ($message -match 'WinRM|WS-Management') { $message = $message + ' Turn on PowerShell remoting on that server (Enable-PSRemoting) or check its firewall allows WinRM (TCP 5985) from this computer.' }
+    # Kerberos only (rules 35, 185): from a computer outside the domain, or
+    # one that cannot find the domain in DNS, WinRM refuses with the
+    # TrustedHosts text, and turning on remoting would not help (lab
+    # 2026-12-18, Add a domain controller from a workgroup computer).
+    if ($message -match 'TrustedHosts|not joined to a domain') { $message = $message + ' This computer could not sign in to ' + $ComputerName + ' with Kerberos: it is not in that domain, or its DNS servers do not know the domain. Run the application on a computer in the domain whose DNS servers are the domain''s DCs, and type the server''s DNS name.' }
+    elseif ($message -match 'WinRM|WS-Management') { $message = $message + ' Turn on PowerShell remoting on that server (Enable-PSRemoting) or check its firewall allows WinRM (TCP 5985) from this computer.' }
     Write-Result @{ ok = $false; error = $message }
     Write-Log ('The checks could not run: ' + $message)
 }

@@ -897,7 +897,7 @@ function Invoke-Cutover {
         }
         $message = ('{0} file(s) match. {1} is ready.' -f $total, $sharePath)
         if ($isFolder) { $message = ('{0} file(s) match in {1}.' -f $total, [string]$share.destPath) }
-        if ($skipCopy) { $message = ('Kept the last copy in ' + [string]$share.destPath + ' (the old server is down). ' + $sharePath) }
+        if ($skipCopy) { $message = ('Kept the last copy in ' + [string]$share.destPath + ' (the old server is down, so nothing was compared).'); if ($sharePath) { $message += (' Shared as ' + $sharePath + '.') } }
         if ($shareOnly) { $message = ('Shared ' + [string]$share.destPath + ' again as ' + $sharePath + '.') }
         if (-not $verified) { $message = ('{0} file(s) differ and {1} extra file(s) exist, usually because users changed files during cutover. Run the final copy again.' -f $different, $extra) }
         if (-not $reachable) { $verified = $false; $message = ($sharePath + ' did not open from this server. Check that the Server service is running and File and Printer Sharing is allowed. ' + $message) }

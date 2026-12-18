@@ -18,8 +18,7 @@ import (
 	"time"
 )
 
-// Files-and-folders replication jobs (AGENTS.md rule 216; Double-Take's
-// files-and-folders protection). A job copies chosen folders of a running
+// Files-and-folders replication jobs (AGENTS.md rule 216). A job copies chosen folders of a running
 // Windows server to a folder on another server (or this computer) with the
 // file share engine (Migrate-FileShares.ps1, Robocopy /MIR in backup mode,
 // repeatable and resumable), again every few minutes, until the operator

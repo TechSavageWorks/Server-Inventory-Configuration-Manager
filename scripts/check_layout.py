@@ -31,6 +31,15 @@ def main():
     missing = [p for p in required if not (ROOT / p).is_file()]
     if missing:
         raise SystemExit('Missing layout inputs: ' + ', '.join(missing))
+    # AGENTS.md stays short enough for every agent to load whole; detailed
+    # rules go in docs/agents/rules/ (docs/REPOSITORY_STANDARDS.md section 5).
+    size = len((ROOT / 'AGENTS.md').read_text(encoding='utf-8'))
+    if size > 16000:
+        raise SystemExit(f'AGENTS.md has {size:,} characters (limit 16,000): move detailed rules to docs/agents/rules/ '
+                         'and add a line to docs/agents/README.md')
+    claude = len((ROOT / 'CLAUDE.md').read_text(encoding='utf-8'))
+    if claude > 2000:
+        raise SystemExit(f'CLAUDE.md has {claude:,} characters (limit 2,000): keep it a short import of AGENTS.md')
     print('Repository layout verified: 16 intentional root entries; application inputs stay together.')
 
 if __name__ == '__main__':

@@ -111,7 +111,20 @@ func TestLegacyBrowserOwnershipRequiresLiveMatchingBackendPID(t *testing.T) {
 	}
 }
 func TestNativeBrowserClosesModalWithoutLauncherPIDAndPreservesOtherProfile(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+	root := t.TempDir()
+	t.Setenv("LOCALAPPDATA", root)
+	// Edge can briefly retain its Affiliation Database under this private
+	// LOCALAPPDATA after both test windows and their launchers have exited.
+	// Run after the close defers, before TempDir's final cleanup and check.
+	t.Cleanup(func() {
+		until := time.Now().Add(5 * time.Second)
+		for time.Now().Before(until) {
+			if os.RemoveAll(root) == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, "<html><head><title>"+appName+"</title></head><body>Native modal regression<script>setTimeout(function(){if(location.search.indexOf('modal')>=0){alert('Owned app modal regression');}},300);</script></body></html>")

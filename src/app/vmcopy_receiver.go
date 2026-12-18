@@ -67,6 +67,7 @@ func (s *vmLocalSink) State() *vmCopyState { return s.state }
 
 // vmReceiverDisk is a raw disk the receiver may write, named disk-N.
 type vmReceiverDisk struct {
+	Device     string `json:"device,omitempty"` // Stable receiver hardware, independent of the table overwritten by a copy.
 	Name       string `json:"name"`
 	Label      string `json:"label"`
 	Size       int64  `json:"size"`
@@ -141,10 +142,12 @@ type vmReceiver struct {
 	listener   net.Listener
 	log        func(string)
 
-	mu       sync.Mutex
-	sessions map[string]*vmReceiverSession
-	restart  func() error
-	names    map[string]string
+	mu         sync.Mutex
+	sessions   map[string]*vmReceiverSession
+	expanding  bool // drive layout reserved by the paired Windows target
+	restart    func() error
+	restarting bool // reserved until a failed start or the receiver exits
+	names      map[string]string
 	// holds are disk names a VM was started from (a test failover or the
 	// production VM); they are refused until released.
 	holds map[string]string
@@ -379,7 +382,7 @@ func (s *vmReceiverSession) snapshot(now time.Time) vmTransfer {
 	t := s.progress
 	t.Updated = s.seen
 	if s.rescanning {
-		t.Label = "Rescanning the target"
+		t.Label = "Rereading the existing copy to find what changed"
 		if total := len(s.sink.State().Hashes); total > 0 {
 			t.Chunks, t.Done = total, s.rescanDone
 		}
@@ -451,6 +454,9 @@ type vmReceiverOpen struct {
 	// rule 221). Older receivers ignore it, so the sender checks Forward in
 	// the answer.
 	Forward *vmReceiverForward `json:"forward,omitempty"`
+	// Fixed creates a new target as a fixed-size VHDX (rule 277). Older
+	// receivers ignore it and create a dynamic one.
+	Fixed bool `json:"fixed,omitempty"`
 }
 
 type vmReceiverOpened struct {
@@ -838,6 +844,13 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	switch action {
 	case "hello":
 		vmReceiverJSON(w, map[string]string{"app": "Server Inventory and Migration Manager receiver"})
+	case "client-adapter":
+		pin := accessLocalMAC(request.Context())
+		if request.Method != http.MethodGet || pin == "" || r.folder != "" {
+			vmReceiverError(w, http.StatusConflict, "use the paired disk receiver on its Hyper-V adapter")
+			return
+		}
+		vmReceiverJSON(w, map[string]any{"adapter": pin, "disks": r.Disks()})
 	case "disks":
 		// folderPath and computer let a console that creates the VM on this
 		// host (Move VMs from an admin computer) find the copied files and
@@ -896,6 +909,16 @@ func (r *vmReceiver) open(w http.ResponseWriter, request *http.Request) {
 	trustOwn := false
 retry:
 	r.mu.Lock()
+	if r.restarting {
+		r.mu.Unlock()
+		vmReceiverError(w, http.StatusConflict, "this receiver is restarting")
+		return
+	}
+	if r.expanding {
+		r.mu.Unlock()
+		vmReceiverError(w, http.StatusLocked, "The receiving computer is expanding a drive. Copy again once the expanded drive has been checked.")
+		return
+	}
 	if reason, held := r.holds[key]; held {
 		r.mu.Unlock()
 		vmReceiverError(w, http.StatusLocked, body.Name+" is held: "+reason+". Copies resume when that ends.")
@@ -987,7 +1010,7 @@ claim:
 			sink = rawSink
 		}
 	} else {
-		local := &vmLocalSink{target: filepath.Join(r.folder, body.Name), points: r.pointOptions()}
+		local := &vmLocalSink{target: filepath.Join(r.folder, body.Name), points: r.pointOptions(), fixed: body.Fixed}
 		// Read the file's time before opening it: opening for writing
 		// rewrites the VHDX headers, which moves the time past the record.
 		var before time.Time
@@ -1110,7 +1133,7 @@ claim:
 		delete(r.forwards, key) // no longer passed on
 	}
 	r.mu.Unlock()
-	r.log(fmt.Sprintf("Receiving %s (%s, resumed: %t, rescan: %t).", body.Name, vmFormatBytes(body.Size), resumed, body.Rescan))
+	r.log(fmt.Sprintf("Receiving %s (%s%s%s).", body.Name, vmFormatBytes(body.Size), map[bool]string{true: ", carrying on where the last copy stopped", false: ""}[resumed], map[bool]string{true: ", rereading what is already here first", false: ""}[body.Rescan]))
 	state.Target = body.Name
 	vmReceiverJSON(w, vmReceiverOpened{Session: id, Resumed: resumed, State: state, Forward: forward})
 }
@@ -1290,7 +1313,7 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 			session.finishedKey, session.finishedState = key, vmCopyStateClone(state)
 			session.progress.State, session.progress.Verified, session.progress.Done = "done", state.Verified, session.progress.Chunks
 			state.Target = filepath.Base(state.Target)
-			r.log(fmt.Sprintf("Finished %s (verified: %t).", state.Target, state.Verified))
+			r.log(fmt.Sprintf("Finished %s%s.", state.Target, map[bool]string{true: "; the copy was read back and matches", false: " (not read back)"}[state.Verified]))
 		}
 		session.show(session.snapshot(session.seen))
 	case "close":
@@ -1336,6 +1359,8 @@ type vmRemoteSink struct {
 	Throttle *vmThrottle
 	// Rescan rebuilds the receiver's record from the target before copying.
 	Rescan bool
+	// Fixed asks the receiver for a fixed-size VHDX when it creates the target.
+	Fixed bool
 	// RescanProgress reports a rescan's progress.
 	RescanProgress func(done, total int)
 	// Reopened is called when the copy was opened again in the round.
@@ -1359,8 +1384,11 @@ type vmRemoteSink struct {
 	// receiver saved, and lost the lowest of them a reopened copy did not
 	// hold (vmResumeFloor); -1 when none.
 	unconfirmed map[int]string
-	lost        int
-	lostSet     bool
+	// After a receiver restart keep its actual hash list separate from
+	// the sender's expectations until any gaps have been repaired.
+	expected, held *vmCopyState
+	lost           int
+	lostSet        bool
 
 	sentMu sync.Mutex
 	sent   int64
@@ -1440,7 +1468,20 @@ func vmReceiverRestart(ctx context.Context, address, thumbprint, code string) er
 	if err != nil {
 		return err
 	}
-	return client.call(http.MethodPost, "restart", nil, []byte("{}"), nil)
+	// Unlike a copy request, a restart cannot be replayed. The network
+	// can disappear while Windows PE is sending the acknowledgement.
+	client.retries = 1
+	client.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	if err := client.call(http.MethodPost, "restart", nil, []byte("{}"), &result); err != nil {
+		return err
+	}
+	if !result.OK {
+		return errors.New("the receiver did not confirm the restart")
+	}
+	return nil
 }
 
 // vmReceiverTransport connects only to a receiver whose certificate has
@@ -1535,6 +1576,14 @@ func (s *vmRemoteSink) call(method, action string, query url.Values, body []byte
 		response, err := s.client.Do(request)
 		if err != nil {
 			cancel()
+			// A failed round can save this message in the job history.
+			// Keep the endpoint and transport cause, without the transfer
+			// parameters that net/http includes in the request URL.
+			if call, ok := err.(*url.Error); ok && u.RawQuery != "" {
+				clean := *call
+				clean.URL, _, _ = strings.Cut(call.URL, "?")
+				err = &clean
+			}
 			last = err
 			if s.ctx.Err() != nil {
 				return s.ctx.Err()
@@ -1609,7 +1658,7 @@ func (s *vmRemoteSink) callTimeout(action string) time.Duration {
 func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState, bool, error) {
 	s.size = size
 	s.openSource, s.openChunk = source, chunkSize
-	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward})
+	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward, Fixed: s.Fixed})
 	var opened vmReceiverOpened
 	for {
 		err := s.call(http.MethodPost, "open", nil, raw, &opened)
@@ -1645,6 +1694,7 @@ func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState,
 		}
 		opened.State = state
 	}
+	s.expected, s.held = opened.State, nil
 	return opened.State, opened.Resumed, nil
 }
 
@@ -1718,6 +1768,9 @@ func (s *vmRemoteSink) Write(index int, data []byte, hash string) (int64, error)
 			s.unconfirmed = map[int]string{}
 		}
 		s.unconfirmed[index] = hash
+		if s.held != nil {
+			s.held.Hashes[index] = hash
+		}
 	}
 	return answer.Written, err
 }
@@ -1762,10 +1815,8 @@ func (s *vmRemoteSink) Checkpoint(state *vmCopyState) error {
 }
 
 // reopen opens the copy again after the receiver dropped its session (it
-// restarted for an update or a reboot). The sender's own record of what it
-// wrote stays the record of this round: chunks are written again only when
-// asked, and finish sends the sender's record, so nothing already sent is
-// lost and nothing is rescanned.
+// restarted for an update or a reboot). Keep the receiver's record to
+// identify chunks missing from the interrupted session before finishing.
 func (s *vmRemoteSink) reopen() error {
 	if s.openSource == "" || s.reopens >= vmRemoteMaxReopens {
 		return errVMReceiverNotOpen
@@ -1776,11 +1827,21 @@ func (s *vmRemoteSink) reopen() error {
 	if err := s.call(http.MethodPost, "open", nil, raw, &opened); err != nil {
 		return err
 	}
-	if opened.State == nil || opened.State.Size != s.size {
+	if opened.State == nil || opened.State.Size != s.size || opened.State.ChunkSize != s.openChunk || opened.State.Source != s.openSource || int64(len(opened.State.Hashes)) != (s.size-1)/s.openChunk+1 {
 		return errors.New("the receiver returned a copy record that does not match this disk")
 	}
-	s.session = opened.Session
+	s.session, s.held = opened.Session, opened.State
 	s.noteLost(opened.State)
+	if s.expected != nil {
+		for index, hash := range s.expected.Hashes {
+			if hash != "" && hash != s.held.Hashes[index] {
+				if !s.lostSet || index < s.lost {
+					s.lost, s.lostSet = index, true
+				}
+				break
+			}
+		}
+	}
 	if s.Reopened != nil {
 		s.Reopened()
 	}
@@ -1860,18 +1921,30 @@ func (r *vmReceiver) restartRequest(w http.ResponseWriter, request *http.Request
 		vmReceiverError(w, http.StatusNotFound, "this receiver does not restart the computer")
 		return
 	}
-	if r.ActiveSessions() > 0 {
-		vmReceiverError(w, http.StatusConflict, "a copy is still open on this receiver")
+	// Claim the same lock as open. A disk name is reserved before a
+	// session exists, while the disk is being opened.
+	r.mu.Lock()
+	if r.restarting {
+		r.mu.Unlock()
+		vmReceiverError(w, http.StatusConflict, "a restart was already requested. Check which server is running")
 		return
 	}
+	if len(r.names) != 0 || len(r.sessions) != 0 || r.expanding {
+		r.mu.Unlock()
+		vmReceiverError(w, http.StatusConflict, "a copy or disk operation is still open on this receiver")
+		return
+	}
+	r.restarting = true
+	r.mu.Unlock()
 	// Start the restart before answering (Codex on PR 729): the console
 	// closes the failback record only on an ok, so a restart that cannot
 	// start answers an error and the record stays to try again.
-	// wpeutil reboot returns once Windows PE has begun to restart, so the
-	// answer still reaches the console.
 	if err := r.restart(); err != nil {
+		r.mu.Lock()
+		r.restarting = false
+		r.mu.Unlock()
 		r.log("This computer could not restart: " + err.Error())
-		vmReceiverError(w, http.StatusInternalServerError, "this computer could not restart: "+err.Error())
+		vmReceiverError(w, http.StatusInternalServerError, "the computer running the receiver could not restart: "+err.Error())
 		return
 	}
 	r.log("The failback finished; this computer restarts into its own disks.")

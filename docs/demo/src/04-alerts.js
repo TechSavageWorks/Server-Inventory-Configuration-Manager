@@ -27,6 +27,17 @@ var history=[
  {time:iso(now()-9*3600000),channel:'demomail0000001',name:'Service desk',subject:'[SIMM] 3 alerts',kinds:['testready','rpo','cleared'],count:3,result:'sent'},
  {time:iso(now()-14*3600000),channel:'demomail0000001',name:'Service desk',subject:'[SIMM] Copy older than its RPO: FS01',kinds:['rpo'],count:1,result:'held'}];
 var oauth=null;
+// The modal covers the normal demo badge. Keep this reminder visible inside it.
+window.addEventListener('load',function(){
+ var form=document.getElementById('alMailFields');
+ var warning=document.createElement('div');
+ warning.className='al-summary';
+ warning.textContent='Demo only. Use fictional details. Sign-in and email delivery are simulated.';
+ form.before(warning);
+ if(new URLSearchParams(location.search).get('example')==='alert-email'){
+  document.getElementById('alertsBell').click();
+ }
+},{once:true});
 function problem(c,s){if(c.kind==='smtp'){if(c.auth==='password'&&!s.password){return 'Type the password or app password.';}if((c.auth==='microsoft'||c.auth==='google')&&!s.refreshToken){return 'Sign in with '+(c.auth==='microsoft'?'Microsoft':'Google')+' first.';}return '';}return s.url?'':'Paste the webhook address.';}
 function view(){
  var chans=settings.channels.map(function(c){var s=secrets[c.id]||{},has={};NAMES.forEach(function(n){has[n]=!!s[n];});var x=JSON.parse(JSON.stringify(c));x.has=has;x.problem=problem(c,s);x.held=0;x.quietNow=false;return x;});
@@ -35,15 +46,40 @@ function view(){
   plans:[{id:'demo-plan-1',name:'Wave 1 - file and print'},{id:'demo-plan-2',name:'Wave 2 - line of business'}],computer:X.COMPUTER,redirect:{microsoft:'http://localhost',google:'http://127.0.0.1'}});
 }
 on('/api/alerts',function(){return view();});
+// Keep a simulated sign-in only while the same sending account is selected.
+function sameLogin(a,b){
+ if(!a||a.kind!==b.kind){return false;}
+ if(b.kind!=='smtp'){return true;}
+ if(!!a.cloudMail!==!!b.cloudMail||a.auth!==b.auth||a.user!==b.user){return false;}
+ if(String(a.tenant||'').toLowerCase()!==String(b.tenant||'').toLowerCase()){return false;}
+ return b.cloudMail||(a.clientId===b.clientId&&String(a.host).toLowerCase()===String(b.host).toLowerCase()&&
+  a.port===b.port&&a.security===b.security&&(!!a.user||a.from===b.from));
+}
 on('/api/alerts/save',function(q){var d=q.data||{};var chans=d.channels||[];
  for(var i=0;i<chans.length;i++){var c=chans[i];if(c.kind==='smtp'&&!c.cloudMail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.from||'')){return bad((c.name||'E-mail')+': type the sender\'s e-mail address, for example alerts@example.com.');}}
- chans.forEach(function(c){var s=secrets[c.id]||{};(c.clear||[]).forEach(function(n){delete s[n];});var sec=c.secrets||{};for(var n in sec){if(sec[n]){s[n]=sec[n];if(n==='url'){c.urlHint=String(sec[n]).replace(/^(https?:\/\/[^\/]+).*$/,'$1/…');}}}if(!s.refreshToken){delete c.oauthUser;delete c.oauthAt;}
+ chans.forEach(function(c){
+  var previous=settings.channels.find(function(x){return x.id===c.id;});
+  var s=sameLogin(previous,c)?(secrets[c.id]||{}):{};
+  (c.clear||[]).forEach(function(n){delete s[n];});
+  var sec=c.secrets||{};
+  // The demo needs only a flag to show which fields were set.
+  NAMES.forEach(function(n){
+   if(!sec[n]||n==='refreshToken'){return;}
+   s[n]='x';
+   if(n==='url'){c.urlHint=String(sec[n]).replace(/^(https?:\/\/[^\/]+).*$/,'$1/…');}
+  });
+  if(!s.refreshToken){delete c.oauthUser;delete c.oauthAt;}
   secrets[c.id]=s;delete c.secrets;delete c.clear;});
  settings={enabled:!!d.enabled,repeatMinutes:d.repeatMinutes||60,offlineMinutes:d.offlineMinutes||5,channels:chans,rules:d.rules||[]};return view();});
 on('/api/alerts/test',function(q){var c=settings.channels.filter(function(x){return x.id===q.data.channel;})[0];if(!c){return bad('Save the channel first.');}
  if(c.kind==='smtp'&&!(c.to||[]).length){return bad('Enter a fictional recipient for this demo.');}
  var p=problem(c,secrets[c.id]||{});if(p){return bad('The test was not sent: '+p);}
- history.unshift({time:iso(),channel:c.id,name:c.name,subject:'[SIMM] Test message: Alert channel '+c.name,kinds:['test'],count:1,result:'sent',test:true});X.demoToast('Demo: a test alert to '+c.name+' would be sent now. Nothing leaves this page.');return view();});
+ var single=Object.prototype.hasOwnProperty.call(q.data,'recipient');
+ if(single&&(c.kind!=='smtp'||c.to.indexOf(q.data.recipient)<0)){return bad('Choose a test address from the saved email recipients.');}
+ var audience=single?q.data.recipient:(c.kind==='smtp'?c.to.join(', '):c.name);
+ history.unshift({time:iso(),channel:c.id,name:c.name,subject:'[SIMM] Test message: Alert channel '+c.name,kinds:['test'],count:1,result:'sent',test:true});
+ X.demoToast('Simulated test to '+audience+'. No message was sent.');
+ return view();});
 // The demo never opens a provider page or sends mail. Keep the chosen
 // fictional sender on this channel and ignore cancelled or replaced requests.
 on('/api/alerts/oauth',function(q){
@@ -55,9 +91,9 @@ on('/api/alerts/oauth',function(q){
  X.later(3000,function(){
   if(oauth!==request||request.state!=='waiting'){return;}
   var current=settings.channels.find(function(c){return c.id===id;});
-  if(!current||current.auth!==channel.auth||current.cloudMail!==channel.cloudMail){oauth=null;return;}
+  if(!current||!sameLogin(channel,current)){oauth=null;return;}
   var sender=current.auth==='google'?'google-alerts@example.com':'microsoft-alerts@example.com';
-  current.oauthUser=current.cloudMail?sender:(current.user||sender);
+  current.oauthUser=current.user||sender;
   current.oauthAt=iso();
   secrets[id]=secrets[id]||{};
   secrets[id].refreshToken='x';

@@ -38,14 +38,14 @@ func TestReplicationRoundSurvivesAnInternalError(t *testing.T) {
 
 func TestReplicationAgentReportsHowItsLastRunEnded(t *testing.T) {
 	dir := t.TempDir()
-	if reason, _ := replCheckPreviousStop(dir); reason != "" {
+	if reason, _ := replCheckPreviousStop(dir, ""); reason != "" {
 		t.Fatalf("a first start reported %q", reason)
 	}
-	if err := replMarkRunning(dir, "1.0"); err != nil {
+	if err := replMarkRunning(dir, "1.0", ""); err != nil {
 		t.Fatal(err)
 	}
 	replMarkStopped(dir)
-	if reason, _ := replCheckPreviousStop(dir); reason != "" {
+	if reason, _ := replCheckPreviousStop(dir, ""); reason != "" {
 		t.Fatalf("a clean stop reported %q", reason)
 	}
 
@@ -59,10 +59,10 @@ func TestReplicationAgentReportsHowItsLastRunEnded(t *testing.T) {
 	agent.jobs[view.Spec.ID].status.State = replStateSyncing
 	agent.saveLocked()
 	agent.mu.Unlock()
-	if err := replMarkRunning(agent.dir, "1.0"); err != nil {
+	if err := replMarkRunning(agent.dir, "1.0", ""); err != nil {
 		t.Fatal(err)
 	}
-	reason, _ := replCheckPreviousStop(agent.dir)
+	reason, _ := replCheckPreviousStop(agent.dir, "")
 	if !strings.Contains(reason, "from outside") && !strings.Contains(reason, "without stopping") || !strings.Contains(reason, "SentinelOne") {
 		t.Fatalf("reason %q", reason)
 	}
@@ -88,15 +88,52 @@ func TestReplicationAgentReportsHowItsLastRunEnded(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "Logs"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := replMarkRunning(dir, "1.0"); err != nil {
+	if err := replMarkRunning(dir, "1.0", ""); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
 	if err := os.WriteFile(filepath.Join(dir, "Logs", replCrashLog), []byte("fatal error: out of memory\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if reason, _ := replCheckPreviousStop(dir); !strings.Contains(reason, "crashed") || !strings.Contains(reason, "out of memory") {
+	if reason, _ := replCheckPreviousStop(dir, ""); !strings.Contains(reason, "crashed") || !strings.Contains(reason, "out of memory") {
 		t.Fatalf("crash reason %q", reason)
+	}
+}
+
+// Rule 327: a disk copied while the agent ran (a cutover copy) carries the
+// original's running marker. On the replacement that is not an unclean stop
+// and must not blame security software; on the same disk it still is.
+func TestReplicationAgentDoesNotBlameSecuritySoftwareForACopiedDisk(t *testing.T) {
+	original := strings.Repeat("a1", 32)
+	copied := strings.Repeat("b2", 32)
+	dir := t.TempDir()
+	if err := replMarkRunning(dir, "1.0", original); err != nil {
+		t.Fatal(err)
+	}
+	if !replPreviousRunMoved(dir, copied) {
+		t.Fatal("a marker from another boot disk was not seen as a copy")
+	}
+	if reason, _ := replCheckPreviousStop(dir, copied); reason != "" {
+		t.Fatalf("the copied disk reported %q", reason)
+	}
+	if replPreviousRunMoved(dir, original) {
+		t.Fatal("the same boot disk was seen as a copy")
+	}
+	if reason, _ := replCheckPreviousStop(dir, original); !strings.Contains(reason, "SentinelOne") {
+		t.Fatalf("an unclean stop on the same disk reported %q", reason)
+	}
+	// An older marker without a boot digest, or an unknown boot disk, keeps the warning.
+	if err := replMarkRunning(dir, "1.0", ""); err != nil {
+		t.Fatal(err)
+	}
+	if replPreviousRunMoved(dir, copied) {
+		t.Fatal("a marker without a boot disk was seen as a copy")
+	}
+	if reason, _ := replCheckPreviousStop(dir, copied); !strings.Contains(reason, "SentinelOne") {
+		t.Fatalf("an older marker reported %q", reason)
+	}
+	if strings.Contains(strings.ToUpper(replMovedStart), "SIMM") || !strings.Contains(replMovedStart, "No action is needed") {
+		t.Fatalf("the copied-disk message %q", replMovedStart)
 	}
 }
 
@@ -115,7 +152,7 @@ func TestConsoleExplainsAnAgentThatIsNotListening(t *testing.T) {
 // must take shadow copies only through the VSS requester interface
 // (vss_windows.go) and start no PowerShell.
 func TestAgentCodeStartsNoPowerShellAndDeletesNoShadowCopies(t *testing.T) {
-	agentFiles := []string{"vmagent.go", "vmagent_windows.go", "vss_windows.go", "vss_audit.go", "vss_audit_windows.go", "vss_audit_other.go", "repl_agent_windows.go", "repl_agent_server.go", "repl_job.go", "repl_stop.go", "repl_track.go", "repl_track_windows.go", "repl_mft.go", "vmvolume_layout.go", "vmcopy_engine.go", "vmcopy_source.go", "vmcopy_raw_windows.go", "repl_machine.go", "repl_machine_windows.go", "vmreceiver_service_windows.go", "vmreceiver_identity.go", "prodguard.go", "prodguard_unix.go", "repl_lvm_track.go", "repl_lvm_track_linux.go", "repl_platform_linux.go", "repl_agent_linux.go", "agent_find.go", "repl_snapfiles.go", "repl_snapfiles_windows.go", "repl_snaplinks.go", "repl_snaplinks_windows.go", "repl_snaplinks_other.go", "repl_fanout.go", "vmreceiver_forward.go", "repl_selfupdate.go", "repl_selfupdate_windows.go", "repl_selfupdate_other.go"}
+	agentFiles := []string{"vmagent.go", "vmagent_windows.go", "vss_windows.go", "vss_audit.go", "vss_audit_windows.go", "vss_audit_other.go", "repl_agent_windows.go", "repl_agent_server.go", "repl_job.go", "native_reservation.go", "native_preflight.go", "native_target_windows.go", "repl_rehearsal.go", "repl_services.go", "repl_resume.go", "repl_stop.go", "repl_track.go", "repl_track_windows.go", "repl_mft.go", "vmvolume_layout.go", "vmcopy_engine.go", "vmcopy_source.go", "vmcopy_raw_windows.go", "repl_machine.go", "repl_machine_windows.go", "vmreceiver_service_windows.go", "vmreceiver_identity.go", "prodguard.go", "prodguard_unix.go", "repl_lvm_track.go", "repl_lvm_track_linux.go", "repl_platform_linux.go", "repl_agent_linux.go", "agent_find.go", "repl_snapfiles.go", "repl_snapfiles_windows.go", "repl_snaplinks.go", "repl_snaplinks_windows.go", "repl_snaplinks_other.go", "repl_fanout.go", "vmreceiver_forward.go", "repl_selfupdate.go", "repl_selfupdate_windows.go", "repl_selfupdate_other.go", "repl_transfer.go", "vmcopy_receiver.go", "repl_rehearsal_windows.go", "repl_cutsvc.go", "repl_cutsvc_windows.go", "volsweep.go", "volfinal.go", "volfinal_windows.go", "voljournal_windows.go", "liverole_agent_windows.go", "dcmove_agent_windows.go", "vssd.go", "vssecsweep_windows.go", "vssecurity_windows.go", "repl_application_local.go", "repl_application_local_windows.go", "repl_join_windows.go"}
 	banned := []string{"vmRunPowerShell(", "powershellPath(", "Win32_ShadowCopy", "vssadmin", "DeleteSnapshots", "-EncodedCommand", "wmic"}
 	checked := 0
 	for _, name := range agentFiles {

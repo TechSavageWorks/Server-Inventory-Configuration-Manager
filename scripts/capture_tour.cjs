@@ -64,6 +64,33 @@ function appScreen(){
 // go(page) leaves the page on the screen; sub (optional) is a selector whose
 // text is added to the recorded screen, for a sub-screen such as a step or tab.
 const R={};
+// Use the simulated provider in the demo. No real mailbox or provider page is involved.
+R['alert-sender']={focus:'#alMailSetup',trim:true,go:async p=>{
+ await click(p,'#alertsBell');
+ await p.locator('[data-al-add="smtp"]').click();
+ await p.fill('#alMailAddress','alerts@example.com');
+ await p.selectOption('#alMailService','google');
+ await p.fill('#alMailName','Operations');
+}};
+R['alert-delivery']={focus:'#alMailSetup',trim:true,go:async p=>{
+ await R['alert-sender'].go(p);
+ await click(p,'#alMailNext');
+ await p.fill('#alMailTo','operations@example.com, oncall@example.com');
+ await click(p,'#alMailSave');
+ await click(p,'#alMailSignIn');
+ await p.locator('#alMailTest').waitFor({state:'visible'});
+ await p.selectOption('#alMailTestTo','oncall@example.com');
+ await click(p,'#alMailTest');
+ await p.locator('#alMailEnable').waitFor({state:'visible'});
+ const alerts=JSON.parse(await api(p,'/api/alerts')).alerts;
+ const channel=alerts.settings.channels.find(c=>c.name==='Operations');
+ const notice=await p.locator('#demoToast').textContent();
+ if(!channel||channel.enabled||channel.oauthUser!=='alerts@example.com'||
+    !notice.includes('oncall@example.com')||notice.includes('operations@example.com')){
+  throw Error('Expected the new sender to stay off after testing only the second recipient.');
+ }
+ await p.locator('#alMailFields .vm-check input').first().check();
+}};
 R['this-server']={go:async p=>{await tool(p,'server');}};
 R['server-report']={doc:'demo/report.html',screen:'Server report (HTML, also Word and text)',go:async p=>{}};
 R['restore-package']={go:async p=>{await tool(p,'restore');await quiet(p);await click(p,'#restoreUseLatest');await sleep(2500);
@@ -93,7 +120,151 @@ R['move-vms']={go:async p=>{await tool(p,'movevms');await openTree(p,'APP02');aw
 R['sql']={go:async p=>{await tool(p,'sqlmove');}};
 R['dc']={go:async p=>{await tool(p,'dcmove');}};
 R['all-servers']={go:async p=>{await tool(p,'servers');}};
+// Keep the opaque sandbox. Playwright locates the actual controls in the
+// practice frame and returns pin positions in parent viewport coordinates.
+const practiceFrame=p=>p.frameLocator('#jobPracticeSlot iframe');
+function practiceControls(p){
+ const f=practiceFrame(p);
+ return {f,act:id=>f.locator('[data-action="'+id+'"]').click(),
+   pick:(id,value)=>f.locator('#'+id).selectOption(value),tick:id=>f.locator('#'+id).check()};
+}
+const afterSwitch={query:'?example=cutover&mode=windows-journal&exercise=back',focus:'#jobPractice'};
+R.simulator={...afterSwitch,practiceTitle:'#guide h2',go:async p=>{
+ await practiceFrame(p).locator('#desk[data-view="inUse"]').waitFor();
+}};
+R['simulator-missing']={...afterSwitch,practiceTitle:'#detailTitle',go:async p=>{
+ const {f,act}=practiceControls(p);
+ await act('return');await act('what-if');await act('try-client');
+ await f.locator('#queryResult').filter({hasText:'Order #102 missing'}).waitFor();
+}};
+R['simulator-restored']={...afterSwitch,practiceTitle:'#detailTitle',go:async p=>{
+ const {f,act,pick,tick}=practiceControls(p);
+ await act('return');await act('preserve');await pick('writes','saved');await act('switch-back');
+ await act('approve-action');await act('check-back');await tick('isolated');await act('power-old');
+ await act('approve-action');await act('reconcile');await act('restore');await act('approve-action');
+ await pick('backTo','old');await act('verify-rollback');await act('try-client');
+ await f.locator('#queryResult').filter({hasText:'Order #102 found'}).waitFor();
+}};
+R['simulator-recovery']={query:'?example=cutover&mode=windows-files&scenario=final',focus:'#jobPractice',practiceTitle:'#desk h3',go:async p=>{
+ const {f,act,pick,tick}=practiceControls(p);
+ await act('begin');await act('route-live');await pick('source','old');await pick('target','new');
+ await act('create');await pick('system-method','files');await act('save-map');await pick('intent','copy');
+ await act('start-job');await act('sync');await act('edit');await act('sync');await act('open-change');
+ await act('settings-open');await tick('ackServices');await act('settings-save');await act('open-cut');
+ await tick('confirm');await act('cut');await act('check-final');
+ await f.locator('#desk[data-view="failure"]').waitFor();
+}};
+R['disk-calculator']={focus:'#dsDialog',go:async p=>{
+ await click(p,'#helpMenuButton');await click(p,'#mbDiskSize');
+ await p.locator('#dsNumber').filter({hasText:/^646$/}).waitFor();
+}};
+R['disk-calculator-reverse']={focus:'#dsDialog',go:async p=>{
+ await R['disk-calculator'].go(p);await click(p,'[data-ds-mode="plat"]');
+ await p.locator('#dsDialog [data-ds="value"]').fill('550');await click(p,'#dsCompareToggle');
+ await p.locator('#dsRows .ds-pick').filter({hasText:'511.1 GiB'}).waitFor();
+}};
+R['disk-calculator-live']={focus:'#dsDialog',go:async p=>{
+ await R['disk-calculator'].go(p);await click(p,'[data-ds-mode="move"]');
+ await p.locator('#dsDialog [data-ds="used"]').fill('396');await click(p,'#dsDetailsToggle');
+ await p.locator('#dsDetails').filter({hasText:'514 GiB'}).waitFor();
+}};
+R['extend-drive']={go:async p=>{
+ await click(p,'#helpMenuButton');await click(p,'#mbGrow');
+ await p.locator('#growLayout:not(.hidden)').waitFor();
+ await p.locator('#growTarget').selectOption('tg-app03');
+ await p.locator('#growLayout').filter({hasText:'APP03-NEW'}).waitFor();
+ await p.locator('#growSize').fill('750');await p.locator('#growServer').selectOption('hc3.example.com');
+ await click(p,'#growMatch');await p.locator('#growScaleNote .grow-link:not(.blocked)').filter({hasText:'virtual disk serial number'}).waitFor();
+}};
+R['extend-drive-existing']={go:async p=>{
+ await R['extend-drive'].go(p);
+ await p.locator('#growLetter').selectOption('X');
+ await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
+ await click(p,'#growRead');await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
+ await click(p,'#growFree');await click(p,'#growScaleNote summary');
+ await p.locator('#growScaleNote .grow-detail[open]').waitFor();
+}};
+R['extend-drive-aligned']={query:'?example=extend-drive&view=aligned',focus:'#growDialog',go:async p=>{
+ await p.waitForFunction(()=>document.querySelector('#growServer').value==='hc3.example.com');
+ await click(p,'#growMatch');
+ await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
+ await click(p,'#growRead');await click(p,'#growFree');
+ await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
+ if(await p.locator('#growSize').inputValue()!=='601.145')throw Error('Expected the aligned MBR example.');
+}};
+R['extend-drive-review']={go:async p=>{
+ await quiet(p);
+ await R['extend-drive'].go(p);await click(p,'#growReview');await p.locator('#growBackup').waitFor();
+}};
 R['replicate']={go:async p=>{await tool(p,'replicate');await sleep(300);}};
+R['reconnect-windows']={query:'?example=reconnect',go:async p=>{
+ await tool(p,'replicate');
+ await click(p,'#rpAgents tr[data-rp-row="ag4|j-filesrv02"] td:first-child');
+ await p.locator('#rpReconnect').waitFor();
+ await p.locator('#rpReconnect').scrollIntoViewIfNeeded();
+}};
+// Use the visible Tasks buttons on the selected demo job, including collapsed groups.
+async function migrationTask(p,row,action){
+ await p.locator('#rpAgents tr[aria-selected=true][data-rp-row="'+row+'"]').waitFor();
+ const [pane,label]=await p.locator('#'+action).evaluate(el=>[el.closest('.dp-pane')?.id||'tabReplicate',(el.getAttribute('data-label')||el.textContent).trim()]);
+ const tasks=p.locator('#'+pane+' .dp-tasks'),b=tasks.locator('[data-label="'+label+'"]').first();
+ if(!await b.isVisible()){
+  const more=tasks.locator('details.dp-task-more:not([open])>summary');
+  if(await more.count())await more.first().click();
+ }
+ await b.click();
+}
+// Link each annotated view to the same in-memory scenario the visitor can try.
+for(const step of readSteps()){
+ for(const shot of step.shots||[]){
+  if(!shot.view)continue;
+  const view=shot.view,query='?example=verification&view='+view;
+  if(view==='checks'||view==='versions'){
+   const focus=view==='checks'?'#pfCard':'#mcHealth';
+   R[shot.name]={query,focus,trim:true,go:async p=>{
+    await p.locator(focus).getByText(view==='checks'?/Writer timed out/:/1 unsupported choice/).first().waitFor();
+    await scrollTo(p,focus);
+   }};
+  }else if(view==='recovery'){
+   R[shot.name]={query,focus:'#trialDialog',go:async p=>{
+    await click(p,'#trialBegin');await p.locator('#trial_owner').waitFor();
+   }};
+  }else if(view==='folders'){
+   R[shot.name]={query,focus:'#vmCompareResult',width:870,trim:true,go:async p=>{
+    await p.locator('#cmpAclPaths [role=listitem]').waitFor();await click(p,'#vmCompareRun');
+    await p.locator('#vmCompareBody [data-compare="subfolder1"]').waitFor();
+    await scrollTo(p,'#vmCompareResult');
+   }};
+  }else{
+   const markers={tests:'SQL01-TEST',apps:'Retest',services:'Plan destination startup',moved:'Run on APP03',trends:'91 readings',findings:'F001'};
+   if(!markers[view])throw Error('Unknown verification view '+view);
+   R[shot.name]={query,focus:'#vrDialog',sub:'#vrNav [aria-pressed=true]',go:async p=>{
+    await p.locator('#vrBody').getByText(markers[view]).first().waitFor();
+   }};
+  }
+ }
+}
+R['transfer-resume']={query:'?example=transfer',focus:'#rpTransferMeters',go:async p=>{
+ await migrationTask(p,'ag1|j-sql01','rpFactsOpen');
+ await click(p,'#rpTransferMeters summary');
+ await p.locator('#rpTransferMeters').evaluate(e=>e.scrollIntoView({block:'center'}));
+}};
+R['service-rehearsal']={query:'?example=rehearsal',focus:'#rpCutLive',go:async p=>{
+ await migrationTask(p,'ag5|j-app03','rpCutOpen');
+ await click(p,'#rpCutForm .rp-rehearse summary');
+ await p.locator('#rpCutRehearse').check();
+ await p.locator('#rpCutRehearse').evaluate(e=>e.scrollIntoView({block:'center'}));
+}};
+R['native-setup']={query:'?example=native',focus:'#nativeCopy',go:async p=>{
+ await p.locator('#nrpDrive').waitFor();
+ await click(p,'#nrpNext');
+ await p.waitForFunction(()=>document.getElementById('nrpNext').textContent==='Check setup');
+}};
+R['native-review']={query:'?example=native',focus:'#nativeCopy',go:async p=>{
+ await R['native-setup'].go(p);
+ await click(p,'#nrpNext');
+ await p.locator('#nrpConfirm').waitFor();
+}};
 R['rollback']={go:async p=>{await tool(p,'rollback');}};
 R['rollback-dialog']={go:async p=>{await tool(p,'rollback');await p.locator('#rbList button').filter({hasText:'Roll back'}).first().click();await sleep(1500);}};
 R['convert']={go:async p=>{await quiet(p);await tool(p,'convert');await p.fill('#cvSource','D:\\Images\\APP-OLD.vmdk');await click(p,'#cvInspect');await sleep(2500);}};
@@ -102,7 +273,7 @@ R['settings-production']={go:async p=>{await click(p,'#helpMenuButton');await cl
 R['console']={go:async p=>{await tool(p,'plans');const rows=p.locator('#mpRows tr[data-dp-id]');for(let i=0,n=await rows.count();i<n;i++){const b=p.locator('#mpPane .dp-tasks .dp-task[data-label^="New VM console"]');if(await b.count()){await b.first().click();break;}await rows.nth(i).locator('td').nth(1).click();await sleep(300);}await sleep(3000);},settle:400};
 R['about']={go:async p=>{await click(p,'#helpMenuButton');await click(p,'#helpAbout');await sleep(800);}};
 
-module.exports={R,tool,tab,click,openVm,openTree,sleep,api,quiet,scrollTo};
+module.exports={R,serve,migrationTask,tool,tab,click,openVm,openTree,sleep,api,quiet,scrollTo};
 
 async function capture(names,check){
  const steps=readSteps(),old=readRecord();
@@ -115,30 +286,55 @@ async function capture(names,check){
  const record=old&&names.length?old:{version:appVersion(),width:W,height:H,shots:{}};record.version=appVersion();
  try{
  for(const w of list){
-  const r=R[w.shot.name],page=await browser.newPage({viewport:{width:W,height:H}});
+  const r=R[w.shot.name],width=r.width||W,page=await browser.newPage({viewport:{width,height:H},deviceScaleFactor:r.focus?2:1});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(base+(r.doc||'demo/index.html'));
+  await page.goto(base+(r.doc||'demo/index.html')+(r.query||''));
   await page.addStyleTag({content:'#demoBadge{display:none!important}*{caret-color:transparent!important}'});
   await sleep(r.doc?800:2500);
   await r.go(page);
   await page.evaluate(()=>{if(document.activeElement&&document.activeElement.blur){document.activeElement.blur();}});
   await sleep(r.settle||600);
   let screen=r.doc?r.screen:await page.evaluate(appScreen);
+  if(r.practiceTitle)screen+=' → '+(await practiceFrame(page).locator(r.practiceTitle).first().innerText()).trim().replace(/\s+/g,' ');
   if(r.sub){screen+=' → '+(await page.locator(r.sub).first().innerText()).trim().replace(/\s+/g,' ');}
+  // Frame a small dialog at a readable size. Keep the app's normal viewport,
+  // and measure pins in the same CSS pixels as the actual screenshot area.
+  let area={x:0,y:0,width:W,height:H};
+  if(r.focus){
+   const box=await page.locator(r.focus).boundingBox();
+   if(!box)throw new Error(w.shot.name+': missing dialog '+r.focus);
+   const pad=r.trim?0:22,x=Math.max(0,Math.floor(box.x)-pad),y=Math.max(0,Math.floor(box.y)-pad);
+   area={x,y,width:Math.min(width,Math.ceil(box.x+box.width)+pad)-x,height:Math.min(H,Math.ceil(box.y+box.height)+pad)-y};
+  }
   const pins=[];
   for(const pin of (w.shot.pins||[])){
    // The first match that is on screen (a selector may also match hidden panes).
    // "css@@text" keeps only the matches whose text contains that text.
-   const box=await page.evaluate(([sel,W,H])=>{var cut=sel.indexOf('@@'),text=cut<0?'':sel.slice(cut+2);if(cut>=0){sel=sel.slice(0,cut);}
+   let box;
+   if(pin[0].startsWith('practice >> ')){
+    const pinControl=practiceFrame(page).locator(pin[0].slice('practice >> '.length)).first();
+    const bounds=await page.locator('#jobPracticeSlot iframe').boundingBox();
+    if(await pinControl.isVisible()){
+     const b=await pinControl.boundingBox();
+     if(b&&bounds){
+      // Pin a select at its arrow. This leaves the selected order readable
+      // and separates it from the result immediately underneath at phone sizes.
+      const right=await pinControl.evaluate(el=>el.tagName==='SELECT');
+      const x=right?b.x+Math.max(0,b.width-40):b.x,w=right?Math.min(40,b.width):b.width;
+      box={x,y:b.y,w,h:b.height,hidden:x<bounds.x-1||b.y<bounds.y-1||
+       b.y+Math.min(24,b.height/2)>bounds.y+bounds.height||x+Math.min(40,w/2)>bounds.x+bounds.width};
+     }
+    }
+   }else box=await page.evaluate(([sel,W,H])=>{var cut=sel.indexOf('@@'),text=cut<0?'':sel.slice(cut+2);if(cut>=0){sel=sel.slice(0,cut);}
     var all=[].filter.call(document.querySelectorAll(sel),function(e){if(!text){return true;}if((e.textContent||'').indexOf(text)<0){return false;}
      return ![].some.call(e.children,function(c){return (c.textContent||'').indexOf(text)>=0;});}),first=null;// the innermost element holding the text
     for(var i=0;i<all.length;i++){var e=all[i],b=e.getBoundingClientRect(),s=getComputedStyle(e);var o={x:b.x,y:b.y,w:b.width,h:b.height,hidden:s.visibility==='hidden'||b.width===0||b.height===0};
      var cy=b.y+Math.min(b.height/2,24);if(!first){first=o;}if(!o.hidden&&b.x+b.width>0&&b.x<W&&cy>0&&cy<H){return o;}}
     return first;},[pin[0],W,H]);
    if(!box){problems.push(w.shot.name+': pin "'+pin[1]+'" finds nothing for '+pin[0]);pins.push(null);continue;}
-   const cx=box.x+Math.min(box.w/2,40),cy=box.y+Math.min(box.h/2,24);// the top left of large controls, where their label is
-   if(box.hidden||cx<0||cy<0||cx>W||cy>H){problems.push(w.shot.name+': pin "'+pin[1]+'" ('+pin[0]+') is not on screen');}
-   pins.push([+(cx/W*100).toFixed(1),+(cy/H*100).toFixed(1)]);
+   const cx=box.x+Math.min(box.w/2,40)-area.x,cy=box.y+Math.min(box.h/2,24)-area.y;// the top left of large controls, where their label is
+   if(box.hidden||cx<0||cy<0||cx>area.width||cy>area.height){problems.push(w.shot.name+': pin "'+pin[1]+'" ('+pin[0]+') is not on screen');}
+   pins.push([+(cx/area.width*100).toFixed(1),+(cy/area.height*100).toFixed(1)]);
   }
   if(errors.length){problems.push(w.shot.name+': page errors: '+errors.join(' | '));}
   if(check){
@@ -147,9 +343,10 @@ async function capture(names,check){
    else{if(was.screen!==screen){problems.push(w.shot.name+': shows "'+screen+'" now, captured as "'+was.screen+'"');}
     pins.forEach((q,i)=>{const o=was.pins[i];if(q&&o&&(Math.abs(q[0]-o[0])>MOVE_LIMIT||Math.abs(q[1]-o[1])>MOVE_LIMIT)){console.warn('WARN: '+w.shot.name+': pin "'+w.shot.pins[i][1]+'" sits at '+q+' here, captured at '+o+'; recapture if the screen itself changed');}});}
   }else{
-   const file=path.join(SHOTS,w.shot.name+'.png');await page.screenshot({path:file});
+   const file=path.join(SHOTS,w.shot.name+'.png');await page.screenshot({path:file,clip:r.focus?area:undefined});
    const sha=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
    record.shots[w.shot.name]={screen,sha256:sha,selectors:(w.shot.pins||[]).map(p=>p[0]),pins};
+   if(r.focus)record.shots[w.shot.name].clip=area;
    console.log(w.shot.name+': '+screen);
   }
   await page.close();

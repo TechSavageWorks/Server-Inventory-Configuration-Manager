@@ -28,6 +28,7 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
@@ -196,6 +197,7 @@ func vmInstallReceiverServiceFrom(self string, config vmReceiverServiceConfig, i
 	}
 	defer service.Close()
 	replSetRecovery(service)
+	_ = eventlog.InstallAsEventCreate(vmReceiverServiceName, eventlog.Error|eventlog.Warning|eventlog.Info)
 	return nil
 }
 
@@ -288,6 +290,7 @@ func vmRemoveReceiverService() error {
 			return fmt.Errorf("deleting the service: %w", err)
 		}
 	}
+	_ = eventlog.Remove(vmReceiverServiceName)
 	os.RemoveAll(vmReceiverServiceDataDir())
 	binary := vmReceiverServiceBinary()
 	for attempt := 0; attempt < 10; attempt++ {
@@ -359,6 +362,7 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 		return nil, fmt.Errorf("its certificate and pairing code could not be read: %w", err)
 	}
 	host := newTargetServiceHost(dir, nil, log)
+	host.app.repl.service.event = rmWindowsEvent
 	receiverConfig := vmReceiverConfig{Folder: config.Folder, Identity: identity, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(config.Folder)
 		return free

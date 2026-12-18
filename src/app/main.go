@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.86"
-	collectorVersion   = "3.5.86"
+	appVersion         = "3.6.14"
+	collectorVersion   = "3.6.14"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -69,6 +69,15 @@ const (
 
 //go:embed Export-ServerInventory.ps1 Run-Inventory.ps1 Restore-ServerConfiguration.ps1 Export-MigrationBundle.ps1 Invoke-ServerMoveRemote.ps1 Invoke-RemoteDiscovery.ps1 Install-ReplicationAgent.ps1 Read-Directory.ps1 Set-Directory.ps1 Migrate-FileShares.ps1 Invoke-ShareMigrationRemote.ps1 Migrate-VmGuest.ps1 Build-ReceiverMedia.ps1 index.html favicon.ico app-icon.png assets/icons/server-inventory.svg
 var embeddedPayloads embed.FS
+
+// A local, self-contained practice surface. Inject only after substituting
+// the console's credentials, so the child never receives the session token.
+//
+//go:embed job_practice.html
+var jobPracticePage string
+
+//go:embed job_practice_samples.js
+var jobPracticeSamples string
 
 var (
 	user32                   = syscall.NewLazyDLL("user32.dll")
@@ -256,11 +265,15 @@ type internalState struct {
 }
 
 type application struct {
+	growGate             growGate    // operations on this Windows target
+	growUI               growConsole // previews and activity on this console
+	openDriveWizard      bool
 	discoveryReportPaths map[string]string
 	// vmLogs keeps the VMware log and each VM's own log on disk (vmlog.go).
 	vmLogs                *vmLogFiles
 	collectionPreferences *collectionPreferences
 	uiSettings            uiSettings
+	wizardDrafts          *wizardDraftStore
 	// prodGuard keeps production's space and bandwidth during copies
 	// (prodguard.go).
 	prodGuard *pgGuard
@@ -380,16 +393,17 @@ type application struct {
 	fileJobs fileJobsRuntime
 	// dcmig is Move a domain controller (dcmig_windows.go); its passwords
 	// stay in memory only.
-	dcmig     dcRuntime
-	plans     mbRuntime
-	vmReceive vmReceiverRuntime
-	transfers *vmTransferBoard
-	repl      replRuntime
-	boothere  bhState
-	reverse   rvRuntime
-	volsync   vsState
-	livecut   lcRunner
-	servers   asRuntime
+	dcmig         dcRuntime
+	plans         mbRuntime
+	vmReceive     vmReceiverRuntime
+	transfers     *vmTransferBoard
+	repl          replRuntime
+	boothere      bhState
+	reverse       rvRuntime
+	volsync       vsState
+	nativeReviews nativeReviews
+	livecut       lcRunner
+	servers       asRuntime
 	// customers are the customer and site labels (customers.go).
 	customers *customerStore
 	support   supportRuntime
@@ -622,6 +636,9 @@ func windowClass(hwnd uintptr) string {
 // version is still recognised.
 func isApplicationTitle(title string) bool {
 	title = strings.ToLower(title)
+	if driveOnly {
+		return strings.Contains(title, strings.ToLower(windowName))
+	}
 	return strings.Contains(title, strings.ToLower(displayName)) || strings.Contains(title, strings.ToLower(appName))
 }
 
@@ -1328,6 +1345,7 @@ func newApplication() (*application, error) {
 	app.loadCollectionPreferences()
 	app.moveOutputOffDesktop()
 	app.uiSettings = loadUISettings(app.update.settingsDir)
+	app.wizardDrafts = newWizardDraftStore(app.update.settingsDir)
 	setUITimeFormat(app.uiSettings.TimeFormat)
 	app.prodGuard = newPGGuard(loadPGSettings(app.update.settingsDir))
 	app.pointPolicy = loadVMPointPolicy(app.update.settingsDir)
@@ -1578,8 +1596,15 @@ func (a *application) handleIndex(response http.ResponseWriter, request *http.Re
 	}
 	html := string(data)
 	html = strings.ReplaceAll(html, "__TOKEN__", a.token)
+	if a.openDriveWizard {
+		html = strings.ReplaceAll(html, "__OPEN_DRIVE__", "yes")
+	} else {
+		html = strings.ReplaceAll(html, "__OPEN_DRIVE__", "no")
+	}
 	html = strings.ReplaceAll(html, "__APP_VERSION__", appVersion)
 	html = strings.ReplaceAll(html, "__COLLECTOR_VERSION__", collectorVersion)
+	html = strings.Replace(html, "<!--job-practice-page-->", jobPracticePage, 1)
+	html = strings.Replace(html, "/*job-practice-examples*/", jobPracticeSamples, 1)
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.Header().Set("X-Content-Type-Options", "nosniff")
@@ -2201,6 +2226,15 @@ func (a *application) handleShutdown(response http.ResponseWriter, request *http
 // closeRefusal says why the application cannot close now, or "" when it
 // can. Closing and Restart as administrator both ask it.
 func (a *application) closeRefusal() string {
+	a.growUI.mu.Lock()
+	growing := a.growUI.activity.Running
+	a.growUI.mu.Unlock()
+	if growing {
+		return "Wait for the drive extension and verification to finish before closing."
+	}
+	if driveOnly {
+		return ""
+	}
 	a.mu.Lock()
 	running := a.state.Running
 	restoring := a.restore.status == "running"
@@ -2248,6 +2282,12 @@ func (a *application) closeRefusal() string {
 	}
 	if a.bhBusy() {
 		return "The application cannot close while switching this computer to or from a copy. Wait for it to finish."
+	}
+	if running, _ := a.livecut.Running(); running {
+		return "The application cannot close while the live cutover runs. Wait for it to finish; if it stops at a step, it says why and offers Continue the cutover."
+	}
+	if a.mbCuttingOver() {
+		return "The application cannot close while a migration plan cuts a VM over. Wait for the cutover to finish."
 	}
 	return ""
 }
@@ -2550,14 +2590,17 @@ func (a *application) stopServer() {
 		a.mu.Lock()
 		a.closing = true
 		a.mu.Unlock()
-		// A restore is never cut off part way through an item. If the window
-		// closes during one, ask it to stop after the current item and wait.
-		a.stopRestListener()
-		a.stopRestoreAndWait()
-		a.stopMigrateAndWait()
-		a.consoleMgr().closeAll()
-		a.handOffVMReceiverToService()
-		a.stopVMReceiver("")
+		// A native close can bypass the page's Close button. Keep the
+		// reservation, verification and log alive until the write finishes.
+		a.growUI.stopAndWait()
+		if !driveOnly {
+			a.stopRestListener()
+			a.stopRestoreAndWait()
+			a.stopMigrateAndWait()
+			a.consoleMgr().closeAll()
+			a.handOffVMReceiverToService()
+			a.stopVMReceiver("")
+		}
 		a.stopWindowPersistence()
 		// Keep the local backend alive until its owned browser windows are gone.
 		// A modal page dialog must not leave an orphaned old app window.
@@ -2681,6 +2724,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/ui-settings", a.handleUISettings)
 	mux.HandleFunc("/api/vmware/roles", a.handleRoleDetect)
 	mux.HandleFunc("/api/ui-place", a.handleUIPlace)
+	mux.HandleFunc("/api/wizard-drafts", a.handleWizardDrafts)
 	mux.HandleFunc("/api/profiles", a.handleMigrationProfiles)
 	mux.HandleFunc("/api/vddk", a.handleVDDK)
 	mux.HandleFunc("/api/production", a.handleProduction)
@@ -2785,6 +2829,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/agent/receiverdisks", a.handleVMwareAgentReceiverDisks)
 	mux.HandleFunc("/api/repl/state", a.handleReplState)
 	mux.HandleFunc("/api/repl/targets", a.handleReplTargets)
+	mux.HandleFunc("/api/drive-expansion", a.handleGrowth)
 	mux.HandleFunc("/api/repl/push", a.handleReplPush)
 	mux.HandleFunc("/api/repl/receiverpush", a.handleReplReceiverPush)
 	mux.HandleFunc("/api/repl/findagents", a.handleReplFindAgents)
@@ -2794,12 +2839,15 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/jobdns", a.handleReplJobDNS)
 	mux.HandleFunc("/api/repl/aftercut", a.handleReplAfterCut)
 	mux.HandleFunc("/api/repl/livetarget-rollback", a.handleReplLiveRollback)
+	mux.HandleFunc("/api/repl/finish-move", a.handleReplFinishMove)
 	mux.HandleFunc("/api/repl/dryrun", a.handleReplDryRun)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
 	mux.HandleFunc("/api/repl/monitor", a.handleReplMonitor)
 	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
 	mux.HandleFunc("/api/repl/reverse", a.handleReplReverse)
 	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
+	mux.HandleFunc("/api/repl/native", a.handleNativeReplication)
+	mux.HandleFunc("/api/repl/recovery-trial", a.handleRecoveryTrial)
 	mux.HandleFunc("/api/repl/vss", a.handleReplVSS)
 	mux.HandleFunc("/api/repl/seed", a.handleReplSeed)
 	mux.HandleFunc("/api/netuse", a.handleNetUse)
@@ -2860,7 +2908,7 @@ func (a *application) serve(listener net.Listener) error {
 	return nil
 }
 
-func main() {
+func runManager() {
 	if len(os.Args) > 1 && os.Args[1] == "--swap-system" {
 		os.Exit(runSwapSystem(os.Args[2:]))
 	}
@@ -2908,6 +2956,8 @@ func main() {
 		return
 	}
 
+	exe, _ := os.Executable()
+	app.openDriveWizard = growStartup(exe, os.Args[1:])
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		messageBox("The local web interface could not start.\r\n\r\n"+err.Error(), displayName, mbOK|mbIconError)
@@ -2930,6 +2980,17 @@ func main() {
 	if iconData, iconErr := embeddedPayloads.ReadFile("favicon.ico"); iconErr == nil {
 		_ = os.WriteFile(windowIconPath, iconData, 0600)
 	}
+	if app.openWindow(url, runtimeDir, windowIconPath) {
+		go app.confirmHealthyWindowAndMark(healthToken)
+		// The authenticated UI-ready event starts the scheduler after the first paint.
+		<-app.shutdown
+	}
+	removeCLIEndpoint(cliFile, app.cliToken)
+	_ = os.Remove(urlFile)
+	_ = os.Remove(windowIconPath)
+}
+
+func (app *application) openWindow(url, runtimeDir, windowIconPath string) bool {
 	browserCmd, browserProfileDirectory, openErr := openInterfaceURL(url, filepath.Join(runtimeDir, "Browser-"+app.token))
 	if openErr != nil {
 		// Managed PCs often turn off guest browsing. Show the same interface in
@@ -2954,11 +3015,14 @@ func main() {
 		}
 		if hostErr != nil {
 			if !cancelled {
-				messageBox(webViewNoWindowText(openErr.Error(), hostErr.Error()), displayName, mbOK|mbIconError)
+				if driveOnly {
+					messageBox("Drive Extender needs Microsoft Edge, Google Chrome or the Microsoft WebView2 Runtime.\r\n\r\n"+hostErr.Error(), windowName, mbOK|mbIconError)
+				} else {
+					messageBox(webViewNoWindowText(openErr.Error(), hostErr.Error()), windowName, mbOK|mbIconError)
+				}
 			}
 			app.stopServer()
-			_ = os.Remove(urlFile)
-			return
+			return false
 		}
 		app.mu.Lock()
 		app.webView = host
@@ -2974,11 +3038,5 @@ func main() {
 	if app.builtInWindow() == nil {
 		go applyBrowserWindowIcon(windowIconPath)
 	}
-	go app.confirmHealthyWindowAndMark(healthToken)
-	// The authenticated UI-ready event starts the scheduler after the first paint.
-
-	<-app.shutdown
-	removeCLIEndpoint(cliFile, app.cliToken)
-	_ = os.Remove(urlFile)
-	_ = os.Remove(windowIconPath)
+	return true
 }

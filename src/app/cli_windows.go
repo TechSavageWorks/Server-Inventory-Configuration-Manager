@@ -47,8 +47,17 @@ func (c cliHTTP) Call(method, path string, body any) (map[string]any, int, error
 }
 
 func runCLICommand(args []string) int {
+	input := os.Stdin
 	vmReceiverConsole()
 	run := cliRun{out: os.Stdout, stdin: os.Stdin, sleep: time.Sleep, now: time.Now}
+	// Offline evidence cannot contact a console, agent or provider.
+	if firstArg(args) == "recovery-measure" {
+		// Attaching to the parent for output can replace a redirected input.
+		if info, err := input.Stat(); err == nil && info.Mode()&os.ModeCharDevice == 0 {
+			run.stdin = input
+		}
+		return run.Run(args)
+	}
 	endpoint, err := readCLIEndpoint(cliEndpointPath(browserRuntimeDir()))
 	if err != nil {
 		if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" || args[0] == "/?" {

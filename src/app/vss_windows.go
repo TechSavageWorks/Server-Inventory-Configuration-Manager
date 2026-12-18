@@ -63,36 +63,6 @@ const (
 	vssSetInProgressWait = 15 * time.Second
 )
 
-var vssErrorText = map[uint32]string{
-	0x80042301: "VSS is in the wrong state for this step",
-	0x80042302: "VSS hit an unexpected error",
-	0x80042306: "the shadow copy provider failed",
-	0x80042308: "a VSS object was not found",
-	0x8004230C: "shadow copies are not supported on this volume",
-	0x8004230F: "the shadow copy provider failed unexpectedly",
-	0x80042312: "too many volumes are in this shadow copy set",
-	0x80042316: "another shadow copy is being taken right now",
-	0x80042317: "the volume already has the maximum number of shadow copies",
-	0x8004231F: "there is not enough shadow copy storage space on the volume",
-	0x80042320: "the shadow copy provider has too many shadow copies",
-	0x80070005: "access denied (the agent must run as SYSTEM or an administrator)",
-	0x8004230D: "the shadow copy provider is not registered",
-	0x80042318: "a VSS writer timed out while freezing",
-}
-
-type vssError struct {
-	step string
-	code uint32
-}
-
-func (e vssError) Error() string {
-	text := vssErrorText[e.code]
-	if text == "" {
-		text = "Volume Shadow Copy failed"
-	}
-	return fmt.Sprintf("%s: %s (0x%08X)", e.step, text, e.code)
-}
-
 // vssCall calls slot index of a COM object's vtable and turns a failing
 // HRESULT into an error.
 func vssCall(object unsafe.Pointer, step string, index int, args ...uintptr) error {
@@ -115,6 +85,10 @@ func vssReleaseObject(object unsafe.Pointer) {
 
 // vssWait waits for an IVssAsync operation and releases it.
 func vssWait(step string, async unsafe.Pointer, err error) error {
+	return vssWaitLimit(step, async, err, vssAsyncTimeout)
+}
+
+func vssWaitLimit(step string, async unsafe.Pointer, err error, limit time.Duration) error {
 	if err != nil {
 		return err
 	}
@@ -122,7 +96,7 @@ func vssWait(step string, async unsafe.Pointer, err error) error {
 		return vssError{step: step, code: 0x80042302}
 	}
 	defer vssReleaseObject(async)
-	if err := vssCall(async, step, vssAsyncWait, uintptr(vssAsyncTimeout/time.Millisecond)); err != nil {
+	if err := vssCall(async, step, vssAsyncWait, uintptr(limit/time.Millisecond)); err != nil {
 		return err
 	}
 	var status, reserved int32
@@ -134,7 +108,7 @@ func vssWait(step string, async unsafe.Pointer, err error) error {
 		return vssError{step: step, code: uint32(status)}
 	case uint32(status) == vssAsyncPending:
 		vssCall(async, step, vssAsyncCancel)
-		return fmt.Errorf("%s did not finish within %s", step, vssAsyncTimeout)
+		return fmt.Errorf("%s did not finish within %s", step, limit)
 	case uint32(status) != vssAsyncFinished:
 		return fmt.Errorf("%s ended with status 0x%08X", step, uint32(status))
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -12,7 +13,7 @@ import (
 // links, failures and final copies. It always wins over a late poll.
 func (a *application) vsWatchSweep(parent context.Context) {
 	plan := a.vsPlanCopy()
-	if plan == nil || !plan.Watch || plan.Every <= 0 {
+	if !vsWatchOn(plan) {
 		return
 	}
 	var pairs []vsPair
@@ -92,13 +93,21 @@ func vsWatchSelect(p vsPair, reply vsJournalReply, status *vsWatchStatus) vsSele
 	}
 	s := vsSelection{quick: true}
 	newPaths := 0
+	var newBytes int64
 	for _, change := range reply.Changes {
-		one, err := vsSelectChanges([]vsChange{change}, p.System)
+		probe := change
+		if vsQuickNameChange(change) {
+			// Settled by name (rule 273): check the same skip rules as a write.
+			probe.Reason &^= vsQuickNameReasons
+		}
+		one, err := vsSelectChanges([]vsChange{probe}, p.System)
 		if err != nil || len(one.folders) != 0 {
-			// Deletions and folder operations need the scheduled mirror.
+			// Folder operations need the scheduled mirror (a catch-up pass).
 			newPaths++
+			newBytes += reply.Sizes[change.Path]
 		} else if len(one.files) != 0 {
 			newPaths++
+			newBytes += reply.Sizes[change.Path]
 			if len(s.files) < vsWatchPaths {
 				s.files = append(s.files, change)
 			}
@@ -106,9 +115,14 @@ func vsWatchSelect(p vsPair, reply vsJournalReply, status *vsWatchStatus) vsSele
 	}
 	if status.Observed == 0 {
 		status.Pending = newPaths
+		status.PendingBytes, status.BytesKnown = newBytes, reply.Sized || newPaths == 0
 	} else if newPaths > 0 {
 		// Two windows can refer to the same file. Never invent a total.
 		status.Pending = -1
+		status.PendingBytes, status.BytesKnown = 0, false
+	}
+	if !status.BytesKnown {
+		status.PendingBytes = 0
 	}
 	if status.Pending != 0 && status.Since.IsZero() {
 		status.Since = status.CheckedAt
@@ -129,6 +143,12 @@ func vsWatchRecord(p *vsPair, status vsWatchStatus, next int64, copied vsDeltaCo
 		if status.Pending >= 0 {
 			status.Pending -= int(copied.files)
 		}
+		if status.BytesKnown {
+			status.PendingBytes -= copied.bytes
+			if status.PendingBytes < 0 || status.Pending == 0 {
+				status.PendingBytes = 0
+			}
+		}
 	}
 	if ok && status.Pending == 0 && status.Observed == 0 {
 		p.Journal.Next = next
@@ -141,7 +161,7 @@ func vsWatchRecord(p *vsPair, status vsWatchStatus, next int64, copied vsDeltaCo
 
 func (a *application) vsWatchMatchLocked(plan *vsPlan, p vsPair) *vsPair {
 	live := a.vsLoadLocked()
-	if a.volsync.verifying || live == nil || live.Job != plan.Job || live.Agent != plan.Agent || live.Source != plan.Source {
+	if a.volsync.expanding || a.volsync.verifying || live == nil || live.Native != nil || live.Job != plan.Job || live.Agent != plan.Agent || live.Source != plan.Source {
 		return nil
 	}
 	for i := range live.Pairs {
@@ -265,6 +285,12 @@ func (a *application) vsWatchTransfer(ctx context.Context, plan *vsPlan, p vsPai
 			return vsRobocopySummary{}, context.Canceled
 		}
 		return vsScopedCopy(ctx, args)
+	}
+	s.remove = func(ctx context.Context, dst string) error {
+		if !a.vsWatchWriteReady(ctx, plan, p) {
+			return context.Canceled
+		}
+		return os.Remove(dst)
 	}
 	counts, err := vsApplySelection(ctx, nil, source, p, s, links, copyFiles)
 	if err == nil && counts.files > 0 && !a.vsWatchWriteReady(ctx, plan, p) {

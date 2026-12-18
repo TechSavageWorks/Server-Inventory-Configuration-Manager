@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/hex"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -9,11 +11,129 @@ import (
 // Network use (rule 210): how much of this computer's network links the
 // transfers use now, from Windows' own adapter byte counters. It only reads.
 
-// nuCounter is one adapter's counters at one moment.
+// nuCounter is one adapter row's counters at one moment. Key names the row
+// (its interface LUID on Windows) and Group the physical adapter it belongs
+// to: Windows lists an adapter once for the miniport and again for each
+// filter bound to it (WFP, QoS), and a Hyper-V host's vEthernet shares the
+// physical NIC's address. Rows of one group carry the same traffic, so the
+// meter takes the busiest row of each group and adds up the groups, never the
+// rows (rule 297). InParts and OutParts are the unicast, multicast and
+// broadcast octets added up: some virtual drivers (VirtIO netkvm) keep those
+// current while the plain octet totals lag, so the busier of the two counts.
 type nuCounter struct {
+	Key      string
+	Group    string
 	Name     string
 	LinkBits uint64 // bits a second the link runs at (the faster direction)
 	In, Out  uint64 // bytes since the adapter started
+	InParts  uint64
+	OutParts uint64
+	Filter   bool // a filter row stacked on the adapter (named after it)
+}
+
+func (c nuCounter) key() string {
+	if c.Key != "" {
+		return c.Key
+	}
+	return c.Name
+}
+
+func (c nuCounter) group() string {
+	if c.Group != "" {
+		return c.Group
+	}
+	return c.key()
+}
+
+// nuIfRow is the part of Windows' MIB_IF_ROW2 the meter needs, kept free of
+// Windows types so the adapter choice is tested on any computer.
+type nuIfRow struct {
+	Luid              uint64
+	Alias             string
+	Phys              []byte
+	Type              uint32
+	TunnelType        uint32
+	OperStatus        uint32
+	MediaConnectState uint32
+	Flags             uint8 // InterfaceAndOperStatusFlags
+	TxLink, RxLink    uint64
+	InOctets          uint64
+	InUcast           uint64
+	InMcast           uint64
+	InBcast           uint64
+	OutOctets         uint64
+	OutUcast          uint64
+	OutMcast          uint64
+	OutBcast          uint64
+}
+
+const (
+	nuIfTypeLoopback      = 24
+	nuIfTypeTunnel        = 131
+	nuOperUp              = 1
+	nuMediaDisconnected   = 2
+	nuFlagFilter          = 0x02
+	nuFlagNotMediaConnect = 0x10
+)
+
+// nuPickCounters keeps the rows that can carry traffic: up, connected, with
+// a link speed, not loopback and not a tunnel (ISATAP, Teredo, 6to4, IP-HTTPS).
+func nuPickCounters(rows []nuIfRow) []nuCounter {
+	var out []nuCounter
+	for _, r := range rows {
+		if r.OperStatus != nuOperUp || r.Type == nuIfTypeLoopback || r.Type == nuIfTypeTunnel || r.TunnelType != 0 {
+			continue
+		}
+		if r.MediaConnectState == nuMediaDisconnected || r.Flags&nuFlagNotMediaConnect != 0 {
+			continue
+		}
+		link := r.RxLink
+		if r.TxLink > link {
+			link = r.TxLink
+		}
+		if link == 0 || link == ^uint64(0) {
+			continue
+		}
+		key := "luid:" + strconv.FormatUint(r.Luid, 16)
+		group := key
+		for _, b := range r.Phys {
+			if b != 0 {
+				group = "mac:" + hex.EncodeToString(r.Phys)
+				break
+			}
+		}
+		out = append(out, nuCounter{
+			Key: key, Group: group, Name: r.Alias, LinkBits: link,
+			In: r.InOctets, Out: r.OutOctets,
+			InParts:  r.InUcast + r.InMcast + r.InBcast,
+			OutParts: r.OutUcast + r.OutMcast + r.OutBcast,
+			Filter:   r.Flags&nuFlagFilter != 0,
+		})
+	}
+	return out
+}
+
+// nuWrapFloor: a counter that went back from above this point and fits a
+// 32-bit wrap is read as wrapped (a driver reporting 32-bit counters);
+// anything else that went back is an adapter reset and gives no rate.
+const nuWrapFloor = 3 << 30
+
+// nuDelta is how many bytes a counter moved between two readings.
+func nuDelta(prev, cur uint64, sec float64, linkBits uint64) uint64 {
+	if cur >= prev {
+		return cur - prev
+	}
+	if prev >= nuWrapFloor && prev <= 0xFFFFFFFF {
+		wrapped := (uint64(1) << 32) - prev + cur
+		limit := float64(linkBits)
+		if limit < 10e9 {
+			limit = 10e9
+		}
+		if sec > 0 && float64(wrapped)*8/sec <= 2*limit {
+			return wrapped
+		}
+	}
+	return 0
 }
 
 type nuAdapter struct {
@@ -102,18 +222,56 @@ func (m *nuMeter) Add(now time.Time, counters []nuCounter) nuView {
 	sec := now.Sub(m.lastAt).Seconds()
 	first := m.lastAt.IsZero()
 	next := map[string]nuCounter{}
+	type groupRate struct {
+		a       nuAdapter
+		named   bool
+		inBits  float64
+		outBits float64
+	}
+	groups := map[string]*groupRate{}
+	var order []string
+	for _, c := range counters {
+		next[c.key()] = c
+		var inBits, outBits float64
+		if prev, ok := m.last[c.key()]; ok && !first && sec > 0 {
+			inBytes := nuDelta(prev.In, c.In, sec, c.LinkBits)
+			if d := nuDelta(prev.InParts, c.InParts, sec, c.LinkBits); d > inBytes {
+				inBytes = d
+			}
+			outBytes := nuDelta(prev.Out, c.Out, sec, c.LinkBits)
+			if d := nuDelta(prev.OutParts, c.OutParts, sec, c.LinkBits); d > outBytes {
+				outBytes = d
+			}
+			inBits, outBits = float64(inBytes)*8/sec, float64(outBytes)*8/sec
+		}
+		g := groups[c.group()]
+		if g == nil {
+			g = &groupRate{a: nuAdapter{Name: c.Name}}
+			groups[c.group()] = g
+			order = append(order, c.group())
+		}
+		if !c.Filter && !g.named {
+			g.a.Name, g.named = c.Name, true
+		}
+		if c.LinkBits > g.a.LinkBits {
+			g.a.LinkBits = c.LinkBits
+		}
+		if inBits > g.inBits {
+			g.inBits = inBits
+		}
+		if outBits > g.outBits {
+			g.outBits = outBits
+		}
+	}
 	var adapters []nuAdapter
 	var in, out float64
 	var link uint64
-	for _, c := range counters {
-		next[c.Name] = c
-		a := nuAdapter{Name: c.Name, LinkBits: c.LinkBits}
-		if prev, ok := m.last[c.Name]; ok && !first && sec > 0 && c.In >= prev.In && c.Out >= prev.Out {
-			a.InBits = float64(c.In-prev.In) * 8 / sec
-			a.OutBits = float64(c.Out-prev.Out) * 8 / sec
-		}
-		a.Percent = nuPercent(a.InBits, a.OutBits, c.LinkBits)
-		in, out, link = in+a.InBits, out+a.OutBits, link+c.LinkBits
+	for _, k := range order {
+		g := groups[k]
+		a := g.a
+		a.InBits, a.OutBits = g.inBits, g.outBits
+		a.Percent = nuPercent(a.InBits, a.OutBits, a.LinkBits)
+		in, out, link = in+a.InBits, out+a.OutBits, link+a.LinkBits
 		adapters = append(adapters, a)
 	}
 	sort.SliceStable(adapters, func(i, j int) bool {

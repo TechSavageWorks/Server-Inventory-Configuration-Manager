@@ -26,7 +26,7 @@ func (t *mbHostTarget) AfterAdopt(ctx context.Context, plan *mbPlan, vm *mbVM, i
 		host = plan.Settings.Node
 	}
 	if !mbRemote(plan) && node != "" {
-		log("The new VM runs on " + node + ", not on this host, so the automatic fix-up cannot reach it here; use Prepare and fix up if it does not start.")
+		log("The new VM runs on " + node + ", not on this computer, so the automatic fix-up cannot reach it from here; use Prepare and fix up if it does not start.")
 		host = ""
 	}
 	folder := filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(plan.Server)), "Move")

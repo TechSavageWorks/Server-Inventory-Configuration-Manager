@@ -364,7 +364,7 @@ function Plan-Inherit {
     param($D, [bool]$Block)
     $props = Get-Object $D $fixTarget @('gPOptions')
     if (-not $props) { Add-Block 'That OU or domain was not found in the domain.'; return }
-    if (-not (Test-Container $props)) { Add-Block 'Inheritance is blocked on a domain or an OU.'; return }
+    if (-not (Test-Container $props)) { Add-Block 'Inheritance can be blocked only on a domain or an OU.'; return }
     $opt = 0; try { $opt = [int](Get-One $props 'gPOptions') } catch { }
     $blocked = ($opt -band 1) -ne 0
     $where = Get-ShortName $fixTarget

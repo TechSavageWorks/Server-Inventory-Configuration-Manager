@@ -17,17 +17,19 @@ if ($LASTEXITCODE -ne 0) { throw "Protected collector provenance validation fail
 
 $mainPath = Join-Path $SourceRoot 'src/app/main.go'
 $updatePath = Join-Path $SourceRoot 'src/app/update.go'
+# The feed constants and validation live in update_feed.go (rule 304).
+$updateFeedPath = Join-Path $SourceRoot 'src/app/update_feed.go'
 $htmlPath = Join-Path $SourceRoot 'src/app/index.html'
 $collectorPath = Join-Path $SourceRoot 'src/app/Export-ServerInventory.ps1'
 
-foreach ($path in @($mainPath,$updatePath,$htmlPath,$collectorPath)) {
+foreach ($path in @($mainPath,$updatePath,$updateFeedPath,$htmlPath,$collectorPath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Required source file not found: $path"
     }
 }
 
 $main = [IO.File]::ReadAllText($mainPath)
-$update = [IO.File]::ReadAllText($updatePath)
+$update = [IO.File]::ReadAllText($updatePath) + [IO.File]::ReadAllText($updateFeedPath)
 $html = [IO.File]::ReadAllText($htmlPath)
 $collector = [IO.File]::ReadAllText($collectorPath)
 

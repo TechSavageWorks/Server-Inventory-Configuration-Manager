@@ -46,6 +46,7 @@ type vmWindowsDiskInfo struct {
 	Blank      bool   `json:"blank"`
 	Protected  string `json:"protected,omitempty"`
 	TableID    string `json:"tableId,omitempty"`
+	naa        string // private device identifier, independent of the copied partition table
 }
 
 func (d vmWindowsDiskInfo) Label() string {
@@ -62,6 +63,9 @@ func (d vmWindowsDiskInfo) Label() string {
 func (d vmWindowsDiskInfo) Identity() string {
 	if d.Serial != "" {
 		return fmt.Sprintf("physical|%s|%s|%s|%d", d.Serial, strings.TrimSpace(d.Vendor), strings.TrimSpace(d.Product), d.Size)
+	}
+	if id := d.deviceID(); id != "" {
+		return "physical|naa|" + id
 	}
 	// Virtual disks often have no serial number; the disk number and size
 	// then name it, which stays stable while the receiver media runs.
@@ -147,6 +151,9 @@ func vmQueryDiskInfo(handle windows.Handle, number int) (vmWindowsDiskInfo, erro
 	}
 	if d, ok := vmStorageDescriptor(handle); ok {
 		info.Vendor, info.Product, info.Serial = d.Vendor, d.Product, d.Serial
+		if info.Serial == "" {
+			info.naa = vmQueryDeviceNAA(handle)
+		}
 	}
 	attributes := make([]byte, 16)
 	if _, err := vmDeviceIoControl(handle, ioctlDiskGetDiskAttributes, nil, attributes); err == nil {
@@ -251,6 +258,10 @@ type vmWindowsDisk struct {
 // openVMPhysicalDisk opens disk number for writing after checking it is not
 // protected, and takes it offline (not persistently) and writable.
 func openVMPhysicalDisk(number int, records string) (*vmWindowsDisk, error) {
+	return vmOpenReviewedDisk(number, records, "")
+}
+
+func vmOpenReviewedDisk(number int, records, want string) (*vmWindowsDisk, error) {
 	if reason, protected := vmProtectedDisks(records)[number]; protected {
 		return nil, fmt.Errorf("disk %d cannot be a copy target because %s", number, reason)
 	}
@@ -265,6 +276,10 @@ func openVMPhysicalDisk(number int, records string) (*vmWindowsDisk, error) {
 	if err != nil {
 		windows.CloseHandle(handle)
 		return nil, err
+	}
+	if want != "" && want != info.deviceID() {
+		windows.CloseHandle(handle)
+		return nil, fmt.Errorf("the hardware at disk %d changed since receiver startup. Review the destination again", number)
 	}
 	// SET_DISK_ATTRIBUTES: Version 40, Persist false, Attributes 0 (online
 	// cleared to offline below), mask offline and read-only.
@@ -317,9 +332,10 @@ func vmReceiverPhysicalDisks(numbers []int, overwrite map[int]bool, records stri
 			return nil, fmt.Errorf("disk %d cannot be a copy target because %s", number, info.Protected)
 		}
 		number := number
+		device := info.deviceID()
 		disks = append(disks, vmReceiverDisk{
-			Name: fmt.Sprintf("disk-%d", number), Label: info.Label(), Size: info.Size, SectorSize: info.SectorSize, Overwrite: overwrite[number], Identity: info.TableID,
-			open: func() (vmBlockDevice, error) { return openVMPhysicalDisk(number, records) },
+			Device: device, Name: fmt.Sprintf("disk-%d", number), Label: info.Label(), Size: info.Size, SectorSize: info.SectorSize, Overwrite: overwrite[number], Identity: info.TableID,
+			open: func() (vmBlockDevice, error) { return vmOpenReviewedDisk(number, records, device) },
 		})
 	}
 	return disks, nil

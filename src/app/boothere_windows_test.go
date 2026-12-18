@@ -19,6 +19,16 @@ func TestBootHereScriptsParseAndKeepTheAttachLine(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, "finish.ps1"), []byte(bhFinishPermanentScript), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// Rule 308 and 302: the first-start steps Prepare writes into the copy.
+	for _, name := range []string{"Complete-Move.ps1", "Complete-DcMove.ps1"} {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	source, err := filepath.Abs("Switch-ToCopy.ps1")
 	if err != nil {
 		t.Fatal(err)

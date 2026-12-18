@@ -13,13 +13,34 @@ import (
 // Replicate servers, All jobs and the REST API share this path. A successful
 // source action remains in effect even when the target cannot be contacted.
 func (a *application) replCopyAction(ctx context.Context, client replAgentAPI, agent, job, action string) error {
+	if action == asActResume || action == "sync" {
+		for _, r := range a.rvStoreGet().List() {
+			if r.Agent == agent && r.ReverseJob == job && r.Return != nil && r.Return.Hold != "" && r.State == rvStateProtecting {
+				return fmt.Errorf("resolve the recorded hold in Protect in reverse before resuming this job")
+			}
+		}
+	}
+	// Rule 289: a plain Pause or Resume never reaches a running cutover.
+	if action == asActPause || action == asActResume || action == "pause-anyway" {
+		var state string
+		if console := a.replConsole(); console != nil {
+			if view, ok := a.asJobView(console, agent, job); ok {
+				state = view.Status.State
+			}
+		}
+		live := a.livecut.View()
+		liveHere := live != nil && live.Running && live.Agent == agent && live.Job == job
+		if msg := replPauseGuard(action, state, liveHere); msg != nil {
+			return msg
+		}
+	}
 	if err := client.Action(ctx, job, action); err != nil {
 		return err
 	}
-	if action != asActPause && action != asActResume {
+	if action != asActPause && action != asActResume && action != "pause-anyway" {
 		return nil
 	}
-	paused := action == asActPause
+	paused := action != asActResume
 	if err := a.notifyFileTarget(ctx, agent, job, paused); err != nil {
 		if paused {
 			return fmt.Errorf("the source is paused, but the target has not confirmed the pause. File copies may still run. %w", err)

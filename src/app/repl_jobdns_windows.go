@@ -12,23 +12,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 )
 
 // The console's side of a replication job's DNS changes (rule 223) and its
 // estimate before it starts.
 
-var (
-	jdStoreOnce sync.Once
-	jdStoreOne  *jdStore
-)
-
 func (a *application) jobDNS() *jdStore {
-	jdStoreOnce.Do(func() {
-		jdStoreOne = newJDStore(filepath.Join(a.update.appDataRoot, "Replication", "job-dns.json"))
+	a.repl.dnsOnce.Do(func() {
+		a.repl.dns = newJDStore(filepath.Join(a.update.appDataRoot, "Replication", "job-dns.json"))
 	})
-	return jdStoreOne
+	return a.repl.dns
 }
 
 // jdLookupOld is the server's address now, from this computer's DNS.

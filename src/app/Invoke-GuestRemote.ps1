@@ -20,8 +20,7 @@ param(
 )
 
 # Runs the guest engine (Migrate-VmGuest.ps1) inside another Windows computer
-# so nothing is copied into, installed in or left running in it, the way
-# StarWind V2V needs nothing on the old server:
+# without copying or installing files or leaving anything running there.
 #   direct      a VM on this Hyper-V host, through PowerShell Direct
 #               (Invoke-Command -VMName over the VM bus: no network needed,
 #               so it works right after a cutover, before any IP is set)

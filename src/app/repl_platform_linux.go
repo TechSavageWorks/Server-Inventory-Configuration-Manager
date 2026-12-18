@@ -612,7 +612,7 @@ func sourcesFor(disks map[string]replLinuxDisk, device string) string {
 // Pass fixed arguments directly to systemctl. Do not request execution
 // parameters, credentials or environment properties.
 func (replLinuxPlatform) CutoverServices() ([]replServiceInfo, error) {
-	text, err := replExec("systemctl", "show", "--no-pager", "--all", "--property=Id,Names,Description,ActiveState,CanStop,RefuseManualStop,RequiredBy,BoundBy,ConsistsOf,PropagatesStopTo", "*.service")
+	text, err := replExec("systemctl", "show", "--no-pager", "--all", "--property=Id,Names,Description,ActiveState,UnitFileState,CanStop,RefuseManualStop,RequiredBy,BoundBy,ConsistsOf,PropagatesStopTo", "*.service")
 	if err != nil {
 		return nil, err
 	}

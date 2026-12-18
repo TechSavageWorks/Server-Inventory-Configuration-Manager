@@ -260,6 +260,51 @@ func replAgentKeyRefused(row replAgentRow) bool {
 	return !row.Live.Reachable && strings.Contains(strings.ToLower(row.Live.Error), "agent key")
 }
 
+// replAgentNotRunning reports a Windows agent whose server answers but
+// refuses the agent's port: the agent service is not running there (rule
+// 288). The console can start it remotely without reinstalling it.
+func replAgentNotRunning(row replAgentRow) bool {
+	if row.Live.Reachable || strings.Contains(strings.ToLower(row.Live.Platform+" "+row.OS), "linux") {
+		return false
+	}
+	text := strings.ToLower(row.Live.Error)
+	return strings.Contains(text, "actively refused") || strings.Contains(text, "connection refused")
+}
+
+// replStartNeedsAccountText is shown on a stopped agent's row when this
+// console is signed in with a local account and holds no account for it.
+const replStartNeedsAccountText = "The agent service on this server is not running. Press Start agent and type a domain administrator for it: this computer is signed in with a local account."
+
+// replAgentStartAfter is how long an agent must refuse before the console
+// starts it by itself: Windows starts the agent about two minutes after a
+// restart (delayed automatic start) and its recovery restarts it within a
+// minute, so a shorter wait would race them.
+const replAgentStartAfter = 4 * time.Minute
+
+// replAgentStartEvery is how often the console tries again by itself.
+const replAgentStartEvery = 10 * time.Minute
+
+// replAgentStartNext picks a Windows agent with known jobs whose service has
+// refused connections for replAgentStartAfter, so the console starts it
+// remotely (James, 2026-12-16: "we need a fix so that's not needed
+// anymore", after reinstalling a stopped source agent by hand).
+func replAgentStartNext(rows []replAgentRow, state *replAgentUpdateState, now time.Time) (replAgentRow, bool) {
+	for _, row := range rows {
+		if !replAgentNotRunning(row) || (len(row.Live.Jobs) == 0 && !row.Pushed) {
+			continue
+		}
+		since := row.Live.LastContact
+		if since.IsZero() || now.Sub(since) < replAgentStartAfter {
+			continue
+		}
+		if at, ok := state.Tried[row.ID+"|start"]; ok && now.Sub(at) < replAgentStartEvery {
+			continue
+		}
+		return row, true
+	}
+	return replAgentRow{}, false
+}
+
 // replAgentRepairEvery is how often the console tries by itself to pair
 // again an agent that refuses its key.
 const replAgentRepairEvery = 30 * time.Minute

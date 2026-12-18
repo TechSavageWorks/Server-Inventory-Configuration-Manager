@@ -97,7 +97,7 @@ const asReportPage = `<!DOCTYPE html>
 <h2 id="servers">Servers</h2>
 <div class="scroll" role="region" tabindex="0" aria-labelledby="servers">
 <table><thead><tr><th>Server</th>{{if not .Customer}}<th>Customer</th>{{end}}<th>Moved by</th><th>State</th><th>Last copy</th><th>Wave and cutover</th></tr></thead><tbody>
-{{$all := not .Customer}}{{range .Rows}}<tr{{if eq (class .State) "good"}} class="quiet"{{end}}><td><strong>{{.Name}}</strong>{{if .Detail}}<br><span class="muted">{{.Detail}}</span>{{end}}</td>{{if $all}}<td>{{.Customer}}</td>{{end}}<td>{{.Method}}</td><td><span class="chip {{class .State}}">{{.StateText}}</span>{{if .Reason}}<br><span class="muted">{{.Reason}}</span>{{end}}</td><td>{{if not .LastSync.IsZero}}{{date .LastSync}}{{end}}</td><td>{{if .Wave}}Wave {{.Wave}}{{end}}{{if not .CutoverAt.IsZero}}{{if .Wave}}<br>{{end}}Cutover {{date .CutoverAt}}{{end}}</td></tr>
+{{$all := not .Customer}}{{range .Rows}}<tr{{if eq (class .State) "good"}} class="quiet"{{end}}><td><strong>{{.Name}}</strong>{{if .Detail}}<br><span class="muted">{{.Detail}}</span>{{end}}</td>{{if $all}}<td>{{.Customer}}</td>{{end}}<td>{{.Method}}</td><td><span class="chip {{class .State}}">{{.StateText}}</span>{{if .Reason}}<br><span class="muted">{{.Reason}}</span>{{end}}{{with .Recovery}}<br>{{.Detail}}{{end}}</td><td>{{if not .LastSync.IsZero}}{{date .LastSync}}{{end}}</td><td>{{if .Wave}}Wave {{.Wave}}{{end}}{{if not .CutoverAt.IsZero}}{{if .Wave}}<br>{{end}}Cutover {{date .CutoverAt}}{{end}}</td></tr>
 {{else}}<tr><td colspan="6" class="muted">No servers.</td></tr>{{end}}</tbody></table><p class="filter-empty">No servers match this view.</p></div>
 ` + reportBackLink + `
 <p class="foot">{{.Generator}}. Read only: writing this report changed nothing.</p>
@@ -117,7 +117,7 @@ func asReportHTML(m asReportModel) ([]byte, error) {
 }
 
 func asReportCSV(m asReportModel) ([]string, [][]string) {
-	header := []string{"Server", "Detail", "Customer", "MovedBy", "State", "Reason", "LastCopy", "Wave", "CutoverAt"}
+	header := []string{"Server", "Detail", "Customer", "MovedBy", "State", "Reason", "LastCopy", "Wave", "CutoverAt", "CopyAgeSeconds", "VerifiedDiskAt", "VerifiedDiskAgeSeconds", "VerificationCurrent", "LastObserved", "Stale", "RemainingReadBytes", "BytesPerSecond", "CopyCompletedAt", "PendingPaths", "PendingFileBytes", "Evidence", "Hold"}
 	out := [][]string{}
 	stamp := func(t time.Time) string {
 		if t.IsZero() {
@@ -130,7 +130,33 @@ func asReportCSV(m asReportModel) ([]string, [][]string) {
 		if r.Wave > 0 {
 			wave = strconv.Itoa(r.Wave)
 		}
-		out = append(out, []string{r.Name, r.Detail, r.Customer, r.Method, r.StateText, r.Reason, stamp(r.LastSync), wave, stamp(r.CutoverAt)})
+		record := []string{r.Name, r.Detail, r.Customer, r.Method, r.StateText, r.Reason, stamp(r.LastSync), wave, stamp(r.CutoverAt)}
+		fields := make([]string, len(header)-len(record))
+		if x := r.Recovery; x != nil {
+			if x.AgeSeconds >= 0 {
+				fields[0] = strconv.FormatInt(x.AgeSeconds, 10)
+			}
+			fields[1] = stamp(x.VerifiedAt)
+			if x.VerifiedAgeSeconds >= 0 {
+				fields[2] = strconv.FormatInt(x.VerifiedAgeSeconds, 10)
+			}
+			fields[3], fields[4], fields[5] = strconv.FormatBool(x.VerifiedCurrent), stamp(x.ObservedAt), strconv.FormatBool(x.Stale)
+			if x.QueueBytes != nil {
+				fields[6] = strconv.FormatInt(*x.QueueBytes, 10)
+			}
+			if x.Rate != nil {
+				fields[7] = strconv.FormatInt(*x.Rate, 10)
+			}
+			fields[8] = stamp(x.CompletedAt)
+			if x.PendingPaths != nil {
+				fields[9] = strconv.Itoa(*x.PendingPaths)
+			}
+			if x.PendingBytes != nil {
+				fields[10] = strconv.FormatInt(*x.PendingBytes, 10)
+			}
+			fields[11], fields[12] = x.Evidence, x.Hold
+		}
+		out = append(out, append(record, fields...))
 	}
 	return header, out
 }

@@ -437,6 +437,14 @@ func (n *vmNutanix) Isolate(ctx context.Context, id string) error {
 	})
 }
 
+func (n *vmNutanix) ClonePresent(ctx context.Context, id string) (bool, error) {
+	_, err := n.State(ctx, id)
+	if e, ok := err.(*vmTargetHTTPError); ok && e.Status == http.StatusNotFound {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (n *vmNutanix) DeleteVM(ctx context.Context, id string) error {
 	var answer map[string]interface{}
 	if err := n.http.do(ctx, http.MethodDelete, "/vms/"+id, nil, nil, "", 0, &answer); err != nil {

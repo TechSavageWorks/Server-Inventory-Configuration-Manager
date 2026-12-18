@@ -150,7 +150,7 @@ func (a *application) vsWatchWindow(ctx context.Context) {
 			return
 		}
 		plan := a.vsPlanCopy()
-		if plan == nil || !plan.Watch || a.vsCuttingOver(plan) {
+		if !vsWatchOn(plan) || a.vsCuttingOver(plan) {
 			return
 		}
 		var reqs []vsJournalRequest

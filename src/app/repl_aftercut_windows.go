@@ -29,6 +29,11 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	var input struct {
 		Agent string `json:"agent"`
 		Job   string `json:"job"`
+		// Action "rename" renames the moved server to the cutover plan's
+		// name and restarts it (rule 276); "" only reads.
+		Action   string `json:"action"`
+		User     string `json:"user"`
+		Password string `json:"password"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -54,15 +59,77 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 			}
 		}
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 90*time.Second)
+	rename := ""
+	if e := a.jobDNS().Get(input.Agent, input.Job); e != nil {
+		rename = e.Plan.renameTo()
+	}
+	if input.Action == "rename" {
+		a.acRename(response, request, console, record, rename, input.User, input.Password)
+		return
+	}
+	limit := 90 * time.Second
+	if input.Action == "dcsysvol" {
+		limit = 20 * time.Minute // the SYSVOL steps wait for DFS Replication
+	}
+	ctx, cancel := context.WithTimeout(request.Context(), limit)
 	defer cancel()
-	facts := a.acGather(ctx, console, record, spec)
+	began := time.Now()
+	facts := a.acGather(ctx, console, record, spec, rename)
+	facts.OldOff = lcOldOffNote(a.livecut.View(), input.Agent, input.Job)
+	if facts.Identity == "moved" {
+		// Rule 294's "after" choice: the moved server's agent reads every
+		// copied file once; the checks start it and show how far it got.
+		if drives := acSweepDrives(a.livecut.View(), a.vsPlanCopy(), input.Agent, input.Job); len(drives) > 0 {
+			facts.SweepDrives = drives
+			facts.Sweep, facts.SweepErr = acReadSweep(ctx, console, record.ID, drives, input.Action == "readsweep")
+		}
+	}
+	var fixRow []acCheck
+	if (input.Action == "dcsysvol" || input.Action == "dcdns") && facts.Identity == "moved" && facts.Answered {
+		// Rule 302's two fixes on a moved DC; the rows below show the result.
+		fixRow = append(fixRow, a.dcAfterFix(ctx, console, input.Agent, input.Job, acTarget(facts), input.Action))
+	}
 	checks := acEvaluate(facts, spec.StopServices)
+	checks = append(fixRow, checks...)
+	checks = append(checks, a.lrAfterChecks(ctx, console, input.Agent, input.Job, acTarget(facts), facts)...)
+	checks = append(checks, acAcceptedRows(a.livecut.View(), input.Agent, input.Job)...)
+	if acAppsReady(facts, spec.StopServices) {
+		// The first time the applications answer after a cutover measures
+		// the downtime estimate's application stages (rule 280).
+		mhStoreForDir(a.update.appDataRoot).RecordAppReady(input.Agent, input.Job, time.Now(), time.Since(began).Seconds(), len(spec.StopServices))
+	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": checks, "checkedAt": time.Now().UTC()})
 }
 
-func (a *application) acGather(ctx context.Context, console *replConsole, record replAgentRecord, spec replJobSpec) acFacts {
-	f := acFacts{Expected: record.Name, Address: record.Address}
+// acReadSweep reads the moved server's read sweep and starts it when it has
+// not run there yet, or when Check again asked (again) and none runs.
+func acReadSweep(ctx context.Context, console *replConsole, agent string, drives []string, again bool) (*vsSweepStatus, string) {
+	client, err := console.Client(agent)
+	if err != nil {
+		return nil, err.Error()
+	}
+	sweeper, ok := client.(interface {
+		ReadSweep(context.Context, vsSweepRequest) (vsSweepStatus, error)
+	})
+	if !ok {
+		return nil, "the agent connection cannot read files"
+	}
+	sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	st, err := sweeper.ReadSweep(sctx, vsSweepRequest{Drives: drives})
+	if err != nil {
+		return nil, acShortErr(err)
+	}
+	if acSweepStart(st, again) {
+		if st, err = sweeper.ReadSweep(sctx, vsSweepRequest{Start: true, Drives: drives}); err != nil {
+			return nil, acShortErr(err)
+		}
+	}
+	return &st, ""
+}
+
+func (a *application) acGather(ctx context.Context, console *replConsole, record replAgentRecord, spec replJobSpec, rename string) acFacts {
+	f := acFacts{Expected: record.Name, Address: record.Address, Rename: rename}
 	if want := acLoadDrives(console.path)[record.ID]; len(want) > 0 {
 		f.Want = want
 	}
@@ -89,6 +156,9 @@ func (a *application) acGather(ctx context.Context, console *replConsole, record
 			f.AnswerErr = err.Error()
 		} else {
 			f.Answered, f.Computer, f.OS, f.Platform = true, hello.Computer, hello.OS, hello.Platform
+			if spec.ID != "" {
+				f.Identity = acIdentity(spec.ID, hello.MovedFor, hello.Version)
+			}
 			if f.Expected == "" {
 				f.Expected = hello.Computer
 			}
@@ -109,6 +179,9 @@ func (a *application) acGather(ctx context.Context, console *replConsole, record
 		return f
 	}
 	name := f.Expected
+	if f.Rename != "" && acShort(f.Computer) == acShort(f.Rename) {
+		name, f.LookedUp = f.Rename, f.Rename
+	}
 	if name != "" {
 		if addrs, err := net.DefaultResolver.LookupHost(ctx, name); err != nil {
 			f.ResolveErr = err.Error()
@@ -401,7 +474,10 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		Agent      string       `json:"agent"`
 		Job        string       `json:"job"`
 		Action     string       `json:"action"`
+		Reviewed   string       `json:"reviewed"`
 		OldConfirm bool         `json:"oldConfirmed"`
+		Writes     string       `json:"writes"`
+		Isolated   bool         `json:"isolated"`
 		Computer   string       `json:"computer"`
 		Power      lmPowerInput `json:"power"`
 	}
@@ -425,6 +501,35 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 	ctx, cancel := context.WithTimeout(request.Context(), 60*time.Second)
 	defer cancel()
 	st := lmReadState(ctx, client, input.Job)
+	prepare := func(st *lmState) {
+		if !st.Answering {
+			rows, _ := console.Rows()
+			for _, row := range rows {
+				if row.ID != record.ID {
+					continue
+				}
+				for _, job := range row.Live.Jobs {
+					if job.Spec.ID == input.Job && job.Status.State == replStateCutDone && !job.Status.CutoverAt.IsZero() {
+						st.PowerReady, st.CutoverAt = true, job.Status.CutoverAt
+					}
+				}
+			}
+		}
+		st.Review = lmRevision(record, input.Job, *st)
+	}
+	prepare(&st)
+	if input.Action != "state" && (input.Reviewed != st.Review || st.Answering && !st.Moved && !strings.EqualFold(acShort(record.Name), acShort(st.Computer))) {
+		a.replFail(response, http.StatusConflict, "The server or its job changed. Check again and confirm which computer is answering.")
+		return
+	}
+	if why := lmReview(input.Action, input.Writes, input.Isolated, st); why != "" {
+		a.replFail(response, http.StatusConflict, why)
+		return
+	}
+	if input.Job == "" || input.Action != "state" && (input.Computer == "" || !strings.EqualFold(input.Computer, record.Name)) {
+		a.replFail(response, http.StatusConflict, "The source record changed. Reopen this job before rolling back.")
+		return
+	}
 	switch input.Action {
 	case "state":
 	case "leave":
@@ -440,14 +545,11 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 			return
 		}
 		st = lmReadState(ctx, client, input.Job)
+		prepare(&st)
 		st.Note = "The moved server restarts into the computer's own Windows in about a minute."
 	case "power":
-		if st.Answering {
-			a.replFail(response, http.StatusConflict, "Something already answers at the server's address ("+vmNonEmpty(st.Computer, "a computer")+"), so nothing was turned on.")
-			return
-		}
 		pctx, pcancel := context.WithTimeout(request.Context(), 3*time.Minute)
-		did, cert, err := a.lmPowerOn(pctx, console, record.ID, input.Computer, input.Power)
+		did, cert, err := a.lmPowerOn(pctx, console, record.ID, record.Name, input.Power)
 		pcancel()
 		input.Power.BMCPass = ""
 		if err != nil {
@@ -470,10 +572,17 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		}
 		console.RefreshOne(context.Background(), record.ID)
 		st = lmReadState(ctx, client, input.Job)
-		st.Note = "The job is paused. The services start again; Resume compares the copies before replicating."
+		prepare(&st)
+		st.Note = "Rollback requested. Check the job and service status before resuming."
+		if extra := a.lmCleanTarget(input.Job); extra != "" {
+			st.Note += " " + extra
+		}
 	default:
 		a.replFail(response, http.StatusBadRequest, "Unknown action.")
 		return
+	}
+	if input.Action != "state" {
+		a.replLog(fmt.Sprintf("Rollback of %s on %s: %s. Operator reported writes: %s. Replacement isolation confirmed: %t.", input.Job, record.Name, input.Action, input.Writes, input.Isolated))
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "state": st})
 }
@@ -493,6 +602,7 @@ func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
 			st.Moved = true
 		}
 	}
+	st.OtherMove = len(hello.MovedFor) > 0 && !st.Moved
 	jctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	jobs, err := client.Jobs(jctx)
 	cancel()
@@ -500,8 +610,14 @@ func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
 		for _, j := range jobs.Jobs {
 			if j.Spec.ID == job {
 				st.JobState, st.JobMessage, st.Services = j.Status.State, j.Status.Message, j.Spec.StopServices
+				st.CutoverAt, st.Restoring = j.Status.CutoverAt, j.Status.RestoringServices
 			}
 		}
+	}
+	if err != nil {
+		st.Error = "Could not verify the source job: " + err.Error()
+	} else if st.JobState == "" {
+		st.Error = "The responding agent does not have this job."
 	}
 	if !st.Moved && len(st.Services) > 0 {
 		states, why := acServiceStates(ctx, client)
@@ -658,4 +774,34 @@ func lmWakeTargets(ips []string) []string {
 		}
 	}
 	return out
+}
+
+// acRename asks the moved server's agent to take the name chosen in the
+// cutover settings and restart (rule 276). The agent refuses unless it runs
+// in a moved server (moved-server.json), so the old server is never renamed.
+// The account, when typed, is used once and never saved.
+func (a *application) acRename(response http.ResponseWriter, request *http.Request, console *replConsole, record replAgentRecord, name, user, password string) {
+	if name == "" {
+		a.replFail(response, http.StatusBadRequest, "The cutover settings keep the old server's name. Choose another name there first.")
+		return
+	}
+	client, err := console.Client(record.ID)
+	if err != nil {
+		a.replFail(response, http.StatusBadGateway, "The moved server does not answer: "+err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(request.Context(), 2*time.Minute)
+	defer cancel()
+	renamer, ok := client.(interface {
+		Rename(context.Context, replRenameRequest) error
+	})
+	if !ok {
+		a.replFail(response, http.StatusBadRequest, "This server's connection cannot rename it.")
+		return
+	}
+	if err := renamer.Rename(ctx, replRenameRequest{Name: name, User: strings.TrimSpace(user), Password: password}); err != nil {
+		a.replFail(response, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "name": name, "note": "Renamed to " + name + ". The moved server restarts in about a minute; check again once it answers."})
 }

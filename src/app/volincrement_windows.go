@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"golang.org/x/sys/windows"
 	"os"
@@ -21,9 +22,24 @@ type vsJournalReader interface {
 // A scoped mirror reconciles both sides of a rename or removal. Ordinary
 // file writes use exact names only, with no recursion or purge.
 type vsSelection struct {
-	folders map[string]bool
-	files   []vsChange
-	quick   bool // bounded exact-name updates only, without VSS or folder mirrors
+	cacheRoot string
+	progress  func(vsSnapProgress)
+	folders   map[string]bool
+	files     []vsChange
+	quick     bool // bounded exact-name updates only, without VSS or folder mirrors
+	// remove deletes one file on the target whose source name is gone
+	// (rule 273). Only quick copies set it; without it a missing source
+	// file sends the batch back to the scheduled pass as before.
+	remove func(ctx context.Context, dst string) error
+}
+
+// Reasons a quick copy can settle by name alone (rule 273): a file deleted,
+// or either side of a file rename. Hard-link and reparse changes, and any
+// folder, still go to the pass that mirrors the folder.
+const vsQuickNameReasons = 0x200 | 0x1000 | 0x2000
+
+func vsQuickNameChange(c vsChange) bool {
+	return !c.Directory && c.Reason&vsQuickNameReasons != 0 && c.Reason&(0x10000|0x100000) == 0
 }
 
 func vsSelectChanges(changes []vsChange, system bool) (vsSelection, error) {
@@ -85,7 +101,7 @@ func vsDeltaEligible(path string) bool {
 func vsSelectedArgs(src, dst string, names []string, links bool) []string {
 	args := []string{src, dst}
 	args = append(args, names...)
-	args = append(args, "/B", "/COPY:DATS", "/IS", "/IT", "/SECFIX", "/R:1", "/W:1", "/NP", "/NDL", "/NFL", "/BYTES")
+	args = append(args, "/B", "/COPY:DATSOU", "/IS", "/IT", "/SECFIX", "/R:1", "/W:1", "/NP", "/NDL", "/NFL", "/BYTES")
 	if links {
 		args = append(args, "/SL", "/SJ")
 	} else {
@@ -130,6 +146,24 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 		}
 		src, dst := filepath.Join(source, c.Path), filepath.Join(p.Dest, c.Path)
 		info, err := os.Lstat(src)
+		if err != nil && os.IsNotExist(err) && s.quick && s.remove != nil && vsQuickNameChange(c) {
+			// The name is gone on the source: deleted, or renamed away.
+			// Remove only a plain file of that name on the target; a folder,
+			// link or anything else waits for the scheduled pass.
+			d, e := os.Lstat(dst)
+			if e == nil && !d.Mode().IsRegular() {
+				return counts, errVSJournal
+			}
+			if e == nil {
+				if err := s.remove(ctx, dst); err != nil {
+					return counts, err
+				}
+			} else if !os.IsNotExist(e) {
+				return counts, errVSJournal
+			}
+			counts.files++
+			continue
+		}
 		if err != nil || !info.Mode().IsRegular() {
 			return counts, errVSJournal
 		}
@@ -162,14 +196,40 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 			return counts, err
 		}
 		defer reader.SnapClose(context.Background(), id)
-		for _, rel := range large {
+		var checked, payload int64
+		for index, rel := range large {
 			dst := filepath.Join(p.Dest, rel)
 			if !vsPlainPath(p.Dest, rel) || !vsDeltaEligible(dst) {
 				return counts, errVSJournal
 			}
-			sent, size, e := vsSnapCopyFileDetailed(ctx, reader, id, rel, dst, "", nil)
+			// A journal delta may also be interrupted. Bind the saved prefix
+			// to this job, both volumes, the journal and both file identities.
+			cache := ""
+			if s.cacheRoot != "" {
+				srcID, sErr := vsFileIdentity(filepath.Join(source, rel))
+				dstID, dErr := vsFileIdentity(dst)
+				if sErr == nil && dErr == nil {
+					cache = vsCheckpointDir(s.cacheRoot, srcID, dstID)
+				}
+			}
+			var last time.Time
+			var resume int64
+			sent, size, e := vsSnapCopyFileDetailed(ctx, reader, id, rel, dst, cache, func(fp vsSnapFileProgress) {
+				checked += fp.Delta
+				payload += fp.Payload
+				if fp.Delta == 0 {
+					resume = fp.FileDone
+				}
+				if s.progress != nil && (last.IsZero() || time.Since(last) >= time.Second || fp.FileDone == fp.FileSize) {
+					last = time.Now()
+					s.progress(vsSnapProgress{File: index + 1, Files: len(large), Name: rel, Sent: checked, Payload: payload, ResumedAt: resume, FileDone: fp.FileDone, FileSize: fp.FileSize})
+				}
+			})
 			if e != nil {
 				return counts, e
+			}
+			if _, e := vsSnapSecurity(source, p, []string{rel}); e != nil {
+				return counts, e // rule 301: a full pass copies it with its security
 			}
 			counts.files++
 			counts.bytes += size
@@ -177,6 +237,9 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 		}
 	}
 	run := func(args []string, expected int) error {
+		if p.NoAudit {
+			args = vsNoAuditArgs(args) // rule 301: auditing is written by the check
+		}
 		summary, err := copyPaths(ctx, args)
 		if err != nil {
 			return err
@@ -218,6 +281,35 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 	return counts, nil
 }
 
+// Scope checkpoint directories without storing names or connection details.
+func vsCheckpointDir(root string, parts ...string) string {
+	if root == "" || len(parts) == 0 {
+		return ""
+	}
+	for _, key := range parts {
+		if key == "" || strings.ContainsRune(key, 0) {
+			return ""
+		}
+	}
+	key := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return filepath.Join(root, fmt.Sprintf("%x", key[:16]))
+}
+
+func (a *application) vsCopyHashRoot(plan *vsPlan, source string, p vsPair, links, final bool) string {
+	if plan == nil || final || a.update.appDataRoot == "" || p.Dest == "" {
+		return ""
+	}
+	dest, err := vsFileIdentity(p.Dest)
+	if err != nil {
+		return ""
+	}
+	src, err := vsFileIdentity(source)
+	if err != nil {
+		return ""
+	}
+	return vsCheckpointDir(filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), vsJournalScope(plan, source, p, dest, links), src)
+}
+
 func vsJournalScope(plan *vsPlan, source string, p vsPair, dest string, links bool) string {
 	return fmt.Sprintf("%s|%s|%s|%s|%s|%t|%t", plan.Agent, plan.Job, source, p.Dest, dest, p.System, links)
 }
@@ -251,7 +343,7 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 	}
 	reply, err := reader.fileJournal(ctx, req)
 	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next <= 0 {
-		a.vmwareLog("Data drives: %s: journal unavailable, comparing all files.", p.Letter)
+		a.vsLog("Data drives: %s: journal unavailable, comparing all files.", p.Letter)
 		return vsCursor{}, false
 	}
 	mark := reply.Cursor
@@ -278,10 +370,29 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 			}
 		}
 		a.vsSetPair(p.Letter, func(q *vsPair) { q.Step = fmt.Sprintf("checking %d journal changes", len(reply.Changes)) })
+		if a.update.appDataRoot != "" {
+			selection.cacheRoot = vsCheckpointDir(filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), scope, sourceID, mark.ID)
+		}
+		started := time.Now().UTC()
+		selection.progress = func(at vsSnapProgress) {
+			if ctx.Err() != nil {
+				return
+			}
+			a.vsSetPair(p.Letter, func(q *vsPair) {
+				if q.Dest == p.Dest && q.State == "running" {
+					q.SnapNow = &vsSnapNow{File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, Payload: at.Payload, ResumedAt: at.ResumedAt, FileDone: at.FileDone, FileSize: at.FileSize, StartedAt: started, SampledAt: time.Now().UTC(), Journal: true}
+				}
+			})
+		}
 		counts, copyErr := vsApplySelection(ctx, reader, source, p, selection, links, vsScopedCopy)
+		a.vsSetPair(p.Letter, func(q *vsPair) {
+			if q.Dest == p.Dest && q.SnapNow != nil && q.SnapNow.Journal {
+				q.SnapNow = nil
+			}
+		})
 		if copyErr == nil && ctx.Err() == nil {
 			mark.Checked = req.Since.Checked
-			a.vmwareLog("Data drives: %s: NTFS journal, %d paths, %d files copied, %d bytes transferred.", p.Letter, len(reply.Changes), counts.files, counts.wire)
+			a.vsLog("Data drives: %s: NTFS journal, %d paths, %d files copied, %d bytes transferred.", p.Letter, len(reply.Changes), counts.files, counts.wire)
 			a.vsSetPair(p.Letter, func(q *vsPair) {
 				q.Copied, q.Bytes, q.SnapBytes = counts.files, counts.wire, 0
 				q.SkippedFiles, q.SkippedBytes = 0, 0
@@ -290,6 +401,6 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 			return mark, true
 		}
 	}
-	a.vmwareLog("Data drives: %s: journal selection could not be completed, comparing all files.", p.Letter)
+	a.vsLog("Data drives: %s: journal selection could not be completed, comparing all files.", p.Letter)
 	return mark, false
 }

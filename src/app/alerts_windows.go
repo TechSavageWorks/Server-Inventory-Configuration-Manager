@@ -126,12 +126,13 @@ func (a *application) handleAlerts(response http.ResponseWriter, request *http.R
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "alerts": m.View()})
 	case "/test":
 		var input struct {
-			Channel string `json:"channel"`
+			Channel   string  `json:"channel"`
+			Recipient *string `json:"recipient"`
 		}
 		if !decodeVMwareRequest(response, request, &input) {
 			return
 		}
-		if err := m.SendTest(input.Channel); err != nil {
+		if err := m.sendTestTo(input.Channel, input.Recipient); err != nil {
 			writeJSON(response, http.StatusBadGateway, map[string]any{"ok": false, "error": "The test was not sent: " + err.Error(), "alerts": m.View()})
 			return
 		}

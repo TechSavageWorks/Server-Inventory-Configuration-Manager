@@ -622,7 +622,7 @@ try {
         if ($stopped) { $run.skipped = $true; [void]$runs.Add($run); continue }
         $hash = ''
         if ($approved.ContainsKey($computer)) { $hash = $approved[$computer] }
-        if ($Apply -and -not $hash) { $run.error = 'This computer has no approved preview.'; [void]$runs.Add($run); $stopped = $true; continue }
+        if ($Apply -and -not $hash) { $run.error = 'No preview of this step was approved for it. Preview the step, then approve it.'; [void]$runs.Add($run); $stopped = $true; continue }
         $where = $computer
         if ($computer -eq '.') { $where = 'this computer' }
         if ($Apply) { Write-Log ('Applying on ' + $where + '.') } else { Write-Log ('Previewing on ' + $where + '.') }

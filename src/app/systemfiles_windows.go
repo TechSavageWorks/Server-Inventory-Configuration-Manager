@@ -60,34 +60,62 @@ func (a *application) sfSaveRecord(r sfRecord) error {
 // and points its pair at the stage folder for files, or at nothing for a
 // virtual disk. want is "" (keep the person's choice), "auto", "files" or
 // "vhdx". It reads this computer only.
-func (a *application) vsApplySystemMethod(plan *vsPlan, want string) *userMsg {
+func (a *application) vsApplySystemMethod(ctx context.Context, plan *vsPlan, want string) *userMsg {
 	p := vsSystemPair(plan)
 	if p == nil {
 		return nil
-	}
-	f := a.vsSystemFacts(p)
-	method, refused := vsSystemDecision(plan, f, want)
-	if refused != "" {
-		return &userMsg{Say: refused, Do: "Copy it as a virtual disk instead, or fix that first."}
 	}
 	system := strings.TrimRight(os.Getenv("SystemDrive"), `\`)
 	if system == "" {
 		system = "C:"
 	}
+	if want == "vhdx" || want == "" && plan.SystemSet && plan.SystemMethod == "vhdx" {
+		return vsSetSystemMethod(plan, want, system, vsSystemFacts{})
+	}
+	f := vsLocalSystemFacts(p, system)
+	f.Reclaim = a.vsReclaimable(system, plan.Job)
+	if err := vsInspectSystemStage(ctx, plan, system, &f); err != nil {
+		return &userMsg{Say: "Could not check the existing Windows file copy.", Do: "Check the staging folder and try again.", Details: err.Error()}
+	}
+	return vsSetSystemMethod(plan, want, system, f)
+}
+
+func vsLocalSystemFacts(p *vsPair, system string) vsSystemFacts {
+	return vsSystemFacts{
+		Used: p.UsedBytes, Shadow: p.ShadowStorageBytes, Listed: p.SourceBytes,
+		FromVHD: sfNativeVHDBoot(), BitLocker: sfBitLocker(system), WinRE: sfHasWinRE(),
+	}
+}
+
+func vsSetSystemMethod(plan *vsPlan, want, system string, f vsSystemFacts) *userMsg {
+	p := vsSystemPair(plan)
+	method, refused := vsSystemDecision(plan, f, want)
+	if refused != "" {
+		return &userMsg{Say: refused, Do: "Resolve this before selecting files."}
+	}
 	if method == "files" {
 		dest := vsStagePath(system, p.Letter)
 		if err := os.MkdirAll(dest, 0700); err != nil {
-			plan.SystemMethod, plan.SystemWhy, plan.SystemSet = "vhdx", "The stage folder "+dest+" could not be made: "+err.Error(), false
-			p.Dest = ""
-			return nil
+			return &userMsg{Say: "Could not open the Windows staging folder.", Details: err.Error()}
 		}
-		if !strings.EqualFold(p.Dest, dest) || p.Base <= 0 {
-			if used, _, ok := vsSpace(system + `\`); ok {
-				p.Base = used
+		id, err := vsStageIdentity(dest)
+		if err != nil || id == "" || p.StageID != "" && id != p.StageID {
+			return &userMsg{Say: "The Windows staging folder changed during the space check.", Do: "Check the destination before trying again."}
+		}
+		// A detached stage needs a fresh comparison. Keep the existing
+		// files, verified counters, open-file list and other drives intact.
+		if !strings.EqualFold(p.Dest, dest) {
+			p.State, p.FinalOK, p.Full, p.Error, p.Note = "", false, false, "", ""
+			p.Rate, p.SampledAt = 0, time.Time{}
+			if f.Staged > 0 {
+				p.State = "waiting"
+				p.StagePending = true
+				p.Note = "Existing Windows files found. The next pass compares them and copies changes."
 			}
-			p.State, p.FinalOK, p.Error, p.Note = "", false, "", ""
 		}
-		p.Dest = dest
+		p.Dest, p.StageID = dest, id
+		p.Base = f.Total - f.Free - f.Staged
+		p.DestUsed, p.DestTotal = f.Staged, f.Total
 		return nil
 	}
 	if p.Dest != "" {
@@ -101,23 +129,6 @@ var sfWinREOnce struct {
 	sync.Mutex
 	at time.Time
 	ok bool
-}
-
-// vsSystemFacts reads what the choice needs from this computer.
-func (a *application) vsSystemFacts(p *vsPair) vsSystemFacts {
-	system := strings.TrimRight(os.Getenv("SystemDrive"), `\`)
-	if system == "" {
-		system = "C:"
-	}
-	f := vsSystemFacts{Used: p.UsedBytes}
-	if used, total, ok := vsSpace(system + `\`); ok {
-		f.Free = vsStagedFree(p, total-used, used)
-	}
-	f.Reclaim = a.vsReclaimable(system)
-	f.FromVHD = sfNativeVHDBoot()
-	f.BitLocker = sfBitLocker(system)
-	f.WinRE = sfHasWinRE()
-	return f
 }
 
 var sfIsNativeVhdBoot = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsNativeVhdBoot")
@@ -210,7 +221,7 @@ func (a *application) sfPrepare(job string) error {
 		a.boothere.mu.Unlock()
 		return errors.New("a check of the copy is running now")
 	}
-	a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr = "prepare", p.Letter+": (files)", nil, nil, ""
+	a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr, a.boothere.stage = "prepare", p.Letter+": (files)", nil, nil, "", "check"
 	a.boothere.mu.Unlock()
 	if !a.beginCriticalOperation() {
 		a.bhFinish(nil, "An update is being installed.")
@@ -255,17 +266,47 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 		return check, errors.New(strings.Join(check.Facts.Blocks, " "))
 	}
 	if bhWantsVirtIODownload(check.Facts) {
+		a.boothere.mu.Lock()
+		a.boothere.stage = "download"
+		a.boothere.mu.Unlock()
 		iso, downloadErr := a.virtioWinISO(context.Background(), a.bhLine)
 		if downloadErr != nil {
 			return check, errors.New("This computer runs on " + check.Facts.GuestDrivers.PlatformName + " and its VirtIO drivers could not be downloaded (" + downloadErr.Error() + "). Attach the platform's guest tools disc (or the virtio-win ISO) to this computer and run Cut over again. Nothing was changed.")
 		}
 		input["driverIsos"] = []string{iso}
 	}
+	// Rule 302: a copy of a domain controller starts as a restored DC. The
+	// staged SYSTEM hive is offline here, so it is set (and read back)
+	// before anything else of the swap is prepared; a failure stops Prepare.
+	// Rule 313: the VM-Generation ID safeguard instead of the flag where it
+	// is proven to fire (no restart at the first start); the flag otherwise.
+	srcRunning, srcKnown := a.dcSourceGenID(job)
+	sg := dcSafeguardInput{Target: dcGenIDHereNow(), SourceRunning: srcRunning, SourceKnown: srcKnown}
+	dc, dcErr := dcPrepareOfflineSystemFor(stage, &sg)
+	switch {
+	case dcErr != nil && dc.IsDC:
+		a.bhLine("The moved server's directory could not be prepared: " + dcErr.Error())
+		return check, errors.New("The copy of the old server's Windows is a domain controller and could not be marked as restored (" + dcErr.Error() + "), so it was not prepared: started as it is, it could damage the domain (USN rollback). Choose Prepare again; if it fails again, set HKLM\\SYSTEM\\" + orText(dc.ControlSet, "ControlSet001") + "\\Services\\NTDS\\Parameters \"" + dcRestoredValue + "\" (DWORD) = 1 in " + stage + "\\Windows\\System32\\config\\SYSTEM by hand.")
+	case dcErr != nil:
+		// The hive could not be opened here; Switch-ToCopy.ps1 opens it
+		// again and sets the flag itself when the copy is a DC.
+		a.bhLine("The copy's registry could not be read for a domain controller check here (" + dcErr.Error() + "); Prepare checks it again.")
+	default:
+		a.bhLine(dc.Note)
+	}
+	input["dcMove"] = dcMoveFiles(job, a.dcAuthoritativeFor(job))
+	if dcErr == nil && dc.IsDC && dc.Method == "genid" {
+		input["dcRestore"] = "genid" // Switch-ToCopy.ps1 leaves the flag off
+	}
+	input["moveFirst"] = a.mfFilesFor(job) // rule 308
 	result, err := a.bhScript("PrepareFiles", stage, "", "", input)
 	if err != nil {
 		return result, err
 	}
 	rec := sfRecord{Stage: stage, Letter: p.Letter, Job: job, Entry: result.Entry, Marker: marker, Drivers: result.Drivers, PreparedAt: time.Now().UTC(), PreparedBy: a.signedInAccount}
+	if dc.IsDC {
+		rec.DC = &dc
+	}
 	if err := a.sfSaveRecord(rec); err != nil {
 		a.bhLine("The record of the swap could not be saved: " + err.Error())
 	}
@@ -307,13 +348,7 @@ func (a *application) sfRestart() *userMsg {
 // vsReclaimable is the space the bound job's own virtual disk copies take on
 // this computer's system drive: once its system drive comes as files they
 // are removed, so the files method may count it (rule 226).
-func (a *application) vsReclaimable(system string) int64 {
-	job := ""
-	a.volsync.mu.Lock()
-	if plan := a.vsLoadLocked(); plan != nil {
-		job = plan.Job
-	}
-	a.volsync.mu.Unlock()
+func (a *application) vsReclaimable(system, job string) int64 {
 	if job == "" {
 		return 0
 	}
@@ -389,8 +424,8 @@ func (a *application) vsReclaimSystemCopy(job string) {
 	if used, _, ok := vsSpace(system + `\`); ok {
 		a.volsync.mu.Lock()
 		if cur := a.vsLoadLocked(); cur != nil && cur.Job == job && cur.SystemMethod == "files" {
-			if p := vsSystemPair(cur); p != nil && p.Base > used {
-				p.Base = used
+			if p := vsSystemPair(cur); p != nil && p.DestUsed >= 0 && p.DestUsed < used && p.Base > used-p.DestUsed {
+				p.Base = used - p.DestUsed
 				a.vsSaveLocked()
 			}
 		}

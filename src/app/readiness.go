@@ -78,6 +78,9 @@ type rdyCheck struct {
 	ObservedAt time.Time `json:"observedAt,omitempty"`
 	ExpiresAt  time.Time `json:"expiresAt,omitempty"`
 	Fix        string    `json:"fix,omitempty"`
+	// Action names the one fix button the page shows for the check
+	// (handleReplReadiness runs it): swapcheck, swapdrivers.
+	Action string `json:"action,omitempty"`
 	// Exception is the approved exception that closes this check.
 	Exception *rdyExcept `json:"exception,omitempty"`
 }
@@ -106,6 +109,9 @@ type rdyResult struct {
 	// Approval is the last typed authorization the console recorded for
 	// this job; Current says whether it was for this revision.
 	Approval *rdyApproval `json:"approval,omitempty"`
+	// Ahead lists the checks made ahead of the cutover and the expected
+	// downtime with what would make it long (rule 306).
+	Ahead *ahView `json:"ahead,omitempty"`
 }
 
 // rdyExcept closes one advisory check for one revision.
@@ -146,13 +152,6 @@ type rdyForecast struct {
 	Confidence string `json:"confidence,omitempty"`
 }
 
-// rdyTestRun is a test failover of the job's copy that the console knows of.
-type rdyTestRun struct {
-	Running bool
-	Started time.Time
-	Name    string
-}
-
 // rdyInput is what the console knows of one job.
 type rdyInput struct {
 	Agent string
@@ -162,15 +161,34 @@ type rdyInput struct {
 	Checked   time.Time
 	// Plan is the live target plan bound to the job, if any.
 	Plan *vsPlan
+	// TargetChecked and TargetProblem describe a paired file destination.
+	// A successful agent round alone says nothing about its file drives.
+	TargetChecked time.Time
+	TargetProblem string
 	// DNS is the job's DNS change, if one is set up, and NetPlan the
 	// cutover plan's network decision saved with it.
 	DNS     *jdSettings
 	NetPlan *cutoverPlan
 	// Tests are test failovers of this job that are running now.
-	Tests      []rdyTestRun
-	Exceptions []rdyExcept
-	Approval   *rdyApproval
-	Now        time.Time
+	Tests             []replTargetTest
+	TestError         bool
+	Verification      vrRecord
+	VerificationError bool
+	Exceptions        []rdyExcept
+	Approval          *rdyApproval
+	Now               time.Time
+	// SwapCheck is the last Windows swap check of the computer that holds
+	// a files-method stage (rule 292); SwapSupported says that computer
+	// makes one, SwapRemote that it is a paired target.
+	SwapCheck     *sfCheck
+	SwapSupported bool
+	SwapRemote    bool
+	// Roles is the source server's role reading and what this console
+	// added to the stop list for them (rule 298); nil adds no role checks.
+	Roles *lrInput
+	// Ahead is what was checked ahead of the cutover for a live-target job
+	// (rule 306); nil shows no expected downtime.
+	Ahead *ahInput
 }
 
 // rdyRevision fingerprints what a cutover approval rests on: the target,
@@ -198,19 +216,41 @@ func rdyRevision(in rdyInput) string {
 		PlanReboot bool
 		DNS        string
 		NetPlan    string
+		Additional []string `json:",omitempty"`
 	}{Receiver: strings.ToLower(spec.Receiver.Address), Thumb: strings.ToLower(spec.Receiver.Thumbprint), FilesOnly: spec.FilesOnly, Shutdown: spec.ShutdownAfterCutover, FullRead: spec.FullReadAtCutover}
 	for _, extra := range spec.Also {
 		fp.Also = append(fp.Also, strings.ToLower(extra.Receiver.Address))
+		fp.Additional = append(fp.Additional, strings.ToLower(extra.Receiver.Address+"|"+extra.Receiver.Thumbprint))
 	}
 	sort.Strings(fp.Also)
+	if next := spec.Receiver.Then; next != nil {
+		fp.Additional = append(fp.Additional, "next:"+strings.ToLower(next.Address+"|"+next.Thumbprint))
+	}
+	if spec.AllowLive {
+		fp.Additional = append(fp.Additional, "allow-live")
+	}
+	if v := in.Verification; v.AppEpoch != 0 || len(v.Apps) > 0 || v.RTO > 0 {
+		fp.Additional = append(fp.Additional, "apps:"+vrHash([]any{v.Apps, v.AppEpoch, v.RTO}))
+	}
+	if p := in.Verification.ServicePlan; p != nil {
+		fp.Additional = append(fp.Additional, "destination:"+vrHash(p))
+	}
+	sort.Strings(fp.Additional)
 	for _, d := range spec.Disks {
 		fp.Disks = append(fp.Disks, disk{d.Source, d.Target, d.Serial, d.Size})
+		if d.TargetDevice != "" {
+			fp.Additional = append(fp.Additional, "device:"+d.Source+"|"+d.TargetDevice)
+		}
 	}
+	sort.Strings(fp.Additional)
 	sort.Slice(fp.Disks, func(i, j int) bool { return fp.Disks[i].S < fp.Disks[j].S })
 	for _, s := range replServiceNames(spec.StopServices) {
 		fp.Stop = append(fp.Stop, strings.ToLower(s))
 	}
 	sort.Strings(fp.Stop)
+	if spec.NoStopFor != "" && len(fp.Stop) == 0 {
+		fp.Additional = append(fp.Additional, "no-stops:"+spec.NoStopFor)
+	}
 	if p := in.Plan; p != nil {
 		for _, pr := range p.Pairs {
 			fp.Pairs = append(fp.Pairs, pair{strings.ToUpper(pr.Letter), strings.ToLower(pr.Dest), p.SystemMethod})
@@ -247,6 +287,36 @@ func replServiceNames(list []string) []string {
 
 func rdyZero(t time.Time) bool { return t.IsZero() || t.Year() < 2000 }
 
+// useTarget reads only an already paired target's last observation.
+// Never substitute another plan on this console when the destination is
+// unreachable, its identity changed or it lost the saved job.
+func (in *rdyInput) useTarget(row replTargetRow) {
+	live := row.Live
+	in.Plan = nil
+	in.TargetChecked = live.Checked
+	expected := vmNormalizeThumbprint(in.View.Spec.Receiver.Thumbprint)
+	switch {
+	case expected == "" || vmNormalizeThumbprint(row.Thumbprint) != expected:
+		in.TargetProblem = "The paired destination no longer matches the receiver saved in the job."
+	case !live.Reachable || live.Info == nil || rdyZero(live.Checked) || in.Now.Sub(live.Checked) > rdyFreshFor || live.Checked.After(in.Now):
+		in.TargetProblem = "A current drive plan from the paired target is unavailable."
+	case live.Info.VolSyncPlan == nil || live.Info.VolSyncPlan.Job != in.View.Spec.ID || live.Info.VolSyncPlan.Agent != in.Agent:
+		in.TargetProblem = "The paired target could not confirm the drive plan for this job."
+	default:
+		in.Plan = live.Info.VolSyncPlan
+		mapped := false
+		for _, pair := range in.Plan.Pairs {
+			if strings.TrimSpace(pair.Dest) != "" {
+				mapped = true
+				break
+			}
+		}
+		if !mapped || in.Plan.JobUnavailable {
+			in.TargetProblem = "The paired target has no confirmed drives for this job."
+		}
+	}
+}
+
 // rdyEvaluate builds the decision. It reads nothing and changes nothing.
 func rdyEvaluate(in rdyInput) rdyResult {
 	now := in.Now
@@ -282,10 +352,16 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	if rpoLimit <= 0 {
 		rpoLimit = 15 * time.Minute
 	}
-	age := time.Duration(in.View.RPOSecond) * time.Second
-	if rdyZero(st.RecoveryPoint) {
-		age = -1
+	row := replAgentRow{ID: in.Agent, Live: replAgentLive{Reachable: in.Reachable, Checked: observed}}
+	if p := st.Checkpoint; p != nil {
+		row.Thumbprint = p.Source // the paired agent has already checked its own identity
 	}
+	recovery := recoveryForJob(row, in.View, in.Plan, now)
+	if in.View.Recovery != nil {
+		recovery = *in.View.Recovery
+	}
+	age := time.Duration(recovery.AgeSeconds) * time.Second
+	native := st.Native != nil || in.Plan != nil && in.Plan.Native != nil
 	failing := st.Failures > 0 || st.State == replStateError || driveErrors > 0 || rdyDiskErrors(st) > 0
 	switch {
 	case st.State == replStateCutDone:
@@ -294,6 +370,10 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		out.Copy = rdyCopy{replStateCutover, "Cutting over now."}
 	case !in.Reachable && !rdyZero(observed):
 		out.Copy = rdyCopy{"unknown", "The source agent is not answering; the copy's state is not known now."}
+	case native:
+		out.Copy = rdyCopy{replStatePaused, "File copies are paused for native replication."}
+	case in.TargetProblem != "":
+		out.Copy = rdyCopy{"unknown", in.TargetProblem}
 	case st.State == replStatePaused:
 		out.Copy = rdyCopy{replStatePaused, "Paused."}
 	case st.State == replStateHeld:
@@ -302,6 +382,8 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		out.Copy = rdyCopy{"failing", "The latest copy failed; the copy is not current."}
 	case !seeded:
 		out.Copy = rdyCopy{"not-seeded", "The initial copy has not finished."}
+	case age < 0 || !fresh:
+		out.Copy = rdyCopy{"unknown", "The age of the last complete copy cannot be confirmed."}
 	case st.State == replStateSyncing:
 		out.Copy = rdyCopy{"copying", "In sync; a round is copying changes now."}
 	case age >= 0 && age > rpoLimit:
@@ -312,7 +394,14 @@ func rdyEvaluate(in rdyInput) rdyResult {
 
 	// 1. Initial copy (required).
 	c := rdyCheck{ID: "initial-copy", Title: "Initial copy", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
+	if !rdyZero(in.TargetChecked) {
+		c.Source = "The paired target's drive plan"
+		c.ObservedAt = in.TargetChecked.UTC()
+		c.ExpiresAt = c.ObservedAt.Add(rdyFreshFor)
+	}
 	switch {
+	case in.TargetProblem != "":
+		c.Status, c.Detail, c.Fix = rdyUnknown, in.TargetProblem, "Refresh the paired target and confirm this job's drives."
 	case seeded:
 		c.Status, c.Detail = rdyPass, "Every included disk and drive has a usable recovery point."
 		if drivesTotal > 0 {
@@ -335,6 +424,8 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		c.Status, c.Detail, c.Fix = rdyFail, "The latest round failed: "+rdyOr(st.LastError, "no reason was given")+".", "Fix the cause, then Sync now and let a round finish."
 	case rdyDiskErrors(st) > 0 || driveErrors > 0:
 		c.Status, c.Detail, c.Fix = rdyFail, rdyCount(rdyDiskErrors(st)+driveErrors, "disk or drive")+" reported an error in the latest copy.", "Open the job's drives, fix the error and copy again."
+	case in.View.RecoveryTracking && !spec.FilesOnly && seeded && !st.Consistent && st.State != replStateSyncing && st.State != replStateCutover && st.State != replStateCutDone:
+		c.Status, c.Detail, c.Fix = rdyUnknown, "The primary disks may contain a partial round.", "Resume or sync the job and wait for a full round before reviewing cutover."
 	case rdyZero(st.LastEnd) && !seeded:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "No round has finished yet.", "Let the first round finish."
 	default:
@@ -345,18 +436,30 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	// 3. Outstanding replication (required): age against the job's limit.
 	c = rdyCheck{ID: "outstanding", Title: "Outstanding replication", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
 	switch {
+	case recovery.ClockError || in.TargetChecked.After(now) || observed.After(now):
+		c.Status, c.Detail, c.Fix = rdyFail, "The copy or observation times disagree with the current time.", "Check the server clocks, then sync and refresh."
 	case age < 0:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "There is no recovery point yet, so how much is outstanding is not known.", "Let the first round finish."
 	case age > rpoLimit:
-		c.Status, c.Detail, c.Fix = rdyWarn, "The recovery point is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
+		c.Status, c.Detail, c.Fix = rdyWarn, "The last complete copy is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
 	default:
-		c.Status, c.Detail = rdyPass, "The recovery point is "+replAge(age)+" old, within the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. Changes since then are copied in the final round; their size is not measured."
+		c.Status, c.Detail = rdyPass, "The last complete copy is "+replAge(age)+" old, within the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. Changes since then are copied in the final round."
 	}
 	add(c)
 
 	// 4. Destination storage (required).
 	c = rdyCheck{ID: "destination", Title: "Destination storage", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
+	if !rdyZero(in.TargetChecked) {
+		c.Source = "The paired target's drive plan"
+		c.ObservedAt = in.TargetChecked.UTC()
+		c.ExpiresAt = c.ObservedAt.Add(rdyFreshFor)
+	}
 	switch {
+	case native:
+		c.Source = "The saved native replication pause"
+		c.Status, c.Detail, c.Fix = rdyFail, "The file job is reserved for native replication.", "Open Native copy status, complete the handoff and check the file copy before cutover."
+	case in.TargetProblem != "":
+		c.Status, c.Detail, c.Fix = rdyUnknown, in.TargetProblem, "Refresh the paired target and confirm this job's drives."
 	case strings.TrimSpace(spec.Receiver.Address) == "" && !spec.FilesOnly:
 		c.Status, c.Detail, c.Fix = rdyFail, "The job has no target.", "Edit the job and choose its target."
 	case rdyTargetError(st) != "":
@@ -369,6 +472,27 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		c.Status, c.Detail = rdyPass, "The target took the latest round; its disks and space were checked by that round."
 	}
 	add(c)
+
+	// 4b. The Windows swap at the restart (required, files method only):
+	// checked before the old server is stopped or shut down (rule 292).
+	if sc, ok := rdySwapCheck(in, now); ok {
+		add(sc)
+	}
+	// 4b2. Windows Recovery must see the boot disk for the swap (rule 306).
+	injects := in.Ahead != nil && in.Ahead.Rehearsal != nil && in.Ahead.Rehearsal.InjectsStorage
+	if wc, ok := rdyWinreStorageCheck(in, injects); ok {
+		add(wc)
+	}
+
+	// 4c. Server roles (rule 298): what each detected role needs before
+	// the cutover; the failures that would damage it are required.
+	if r := in.Roles; r != nil && st.State != replStateCutDone {
+		ri := *r
+		ri.Spec, ri.Plan, ri.Now = spec, in.Plan, now
+		for _, rc := range lrReadiness(ri) {
+			add(rc)
+		}
+	}
 
 	// 5. Network mapping (advisory).
 	c = rdyCheck{ID: "network", Title: "Network mapping", Source: "This console's cutover settings", ObservedAt: rdyPlanUpdated(in.Plan)}
@@ -395,29 +519,26 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	c = rdyCheck{ID: "services", Title: "Service plan", Source: "The saved job", ObservedAt: observed}
 	if names := replServiceNames(spec.StopServices); len(names) > 0 {
 		c.Status, c.Detail = rdyPass, "Stops "+strings.Join(names, ", ")+" before the final copy."
+	} else if spec.NoStopFor != "" && spec.NoStopFor == in.Agent {
+		c.Status, c.Detail = rdyPass, "Reviewed for this source. No services need to stop."
 	} else {
-		c.Status, c.Detail, c.Fix = rdyUnknown, "No services are chosen to stop. A saved empty list does not show that someone decided nothing needs stopping.", "Choose the services to stop, or record an exception saying none need stopping."
+		c.Status, c.Detail, c.Fix = rdyUnknown, "No stop decision is recorded for this source.", "Open Change to choose services or confirm that none need to stop."
+	}
+	if p := in.Verification.ServicePlan; p != nil {
+		if p.Scope != vrStartupScope(spec) {
+			c.Status, c.Detail, c.Fix = rdyStale, "The reviewed destination startup plan belongs to different job settings.", "Review Services in Verification for the current job."
+		} else {
+			c.Detail += " Destination " + map[string]string{"verify": "checks only", "start": "startup and checks"}[p.Mode] + " · " + rdyItoa(len(p.Names)) + " affected, " + rdyItoa(len(p.Skipped)) + " already stopped."
+		}
 	}
 	add(c)
 
 	// 7. Test failover (advisory).
-	c = rdyCheck{ID: "test-failover", Title: "Test failover", Source: "This console's test records"}
-	running := false
-	for _, t := range in.Tests {
-		if t.Running {
-			running = true
-			c.ObservedAt = t.Started.UTC()
-		}
-	}
-	if running {
-		c.Status, c.Detail, c.Fix = rdyWarn, "A test VM from this copy is running; its result is not recorded yet.", "End the test, then record an exception with the result."
-	} else {
-		c.Status, c.Detail, c.Fix = rdyUnknown, "No passed test failover is recorded for this job's current settings.", "Run a test failover, then record an exception with the result, or record why a test is not needed."
-	}
-	add(c)
+	in.Now = now
+	add(vrTestCheck(in, out.Revision))
 
 	// 8. Application validation (advisory).
-	add(rdyCheck{ID: "application", Title: "Application validation", Status: rdyUnknown, Source: "Not recorded", Detail: "No success test for the applications on this server is recorded.", Fix: "Write down how you will check the applications from a client after the cutover, then record it as an exception."})
+	add(vrAppCheck(in, out.Revision))
 
 	// 9. Rollback plan (advisory).
 	c = rdyCheck{ID: "rollback", Title: "Rollback plan", Source: agentSource, ObservedAt: observed}
@@ -470,7 +591,7 @@ func rdyEvaluate(in rdyInput) rdyResult {
 			if ch.Status == rdyFail || ch.Status == rdyUnknown || ch.Status == rdyStale {
 				out.Blockers++
 			}
-		} else if ch.Status == rdyUnknown || ch.Status == rdyWarn || ch.Status == rdyStale {
+		} else if ch.Status == rdyUnknown || ch.Status == rdyWarn || ch.Status == rdyStale || ch.Status == rdyFail {
 			out.Open++
 		}
 	}
@@ -483,6 +604,9 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		out.Decision, out.Summary = rdyReview, "Copy checks passed; "+rdyCount(out.Open, "item")+" to review before the cutover."
 	default:
 		out.Decision, out.Summary = rdyReady, "Ready to cut over."
+	}
+	if st.State != replStateCutDone && st.State != replStateCutover {
+		out.Ahead = ahEvaluate(in, now)
 	}
 	return out
 }
@@ -624,6 +748,9 @@ func rdyGate(res rdyResult, reviewed string) error {
 type rdyStore struct {
 	mu   sync.Mutex
 	path string
+	// seen and order are the revisions the page was shown (rule 292).
+	seen  map[string]map[string]string
+	order []string
 }
 
 type rdyFile struct {
@@ -791,4 +918,161 @@ func (s *rdyStore) Approve(res rdyResult, action string, now time.Time, forecast
 		f.Approvals = f.Approvals[len(f.Approvals)-200:]
 	}
 	return s.save(f)
+}
+
+// rdyRevisionParts fingerprints each group of what the revision rests on,
+// so a refused cutover can say what changed since the page was read (rule
+// 292). It is only compared with itself, never with rdyRevision.
+func rdyRevisionParts(in rdyInput) map[string]string {
+	spec := in.View.Spec
+	h := func(v ...any) string { return vrHash(v) }
+	parts := map[string]string{}
+	var also []string
+	for _, e := range spec.Also {
+		also = append(also, strings.ToLower(e.Receiver.Address+"|"+e.Receiver.Thumbprint))
+	}
+	sort.Strings(also)
+	next := ""
+	if spec.Receiver.Then != nil {
+		next = strings.ToLower(spec.Receiver.Then.Address + "|" + spec.Receiver.Then.Thumbprint)
+	}
+	parts["target"] = h(strings.ToLower(spec.Receiver.Address), strings.ToLower(spec.Receiver.Thumbprint), also, next, spec.AllowLive, spec.FilesOnly)
+	var disks []string
+	for _, d := range spec.Disks {
+		disks = append(disks, d.Source+"|"+d.Target+"|"+d.Serial+"|"+d.TargetDevice+"|"+rdyItoa(int(d.Size>>20)))
+	}
+	sort.Strings(disks)
+	parts["disks"] = h(disks)
+	var stops []string
+	for _, s := range replServiceNames(spec.StopServices) {
+		stops = append(stops, strings.ToLower(s))
+	}
+	sort.Strings(stops)
+	parts["services"] = h(stops, spec.NoStopFor, in.Verification.ServicePlan)
+	parts["options"] = h(spec.ShutdownAfterCutover, spec.FullReadAtCutover)
+	if v := in.Verification; v.AppEpoch != 0 || len(v.Apps) > 0 || v.RTO > 0 {
+		parts["apps"] = h(v.Apps, v.AppEpoch, v.RTO)
+	}
+	if p := in.Plan; p != nil {
+		var pairs []string
+		for _, pr := range p.Pairs {
+			pairs = append(pairs, strings.ToUpper(pr.Letter)+"|"+strings.ToLower(pr.Dest))
+		}
+		sort.Strings(pairs)
+		parts["drives"] = h(pairs, p.SystemMethod)
+		parts["network"] = h(p.Network)
+		parts["options"] = h(spec.ShutdownAfterCutover, spec.FullReadAtCutover, p.Shutdown, p.Restart)
+	}
+	if n := in.NetPlan; n != nil {
+		parts["network"] = h(parts["network"], n.Network, strings.ToLower(n.Address), strings.ToLower(n.Target))
+	}
+	if d := in.DNS; d != nil && d.Enabled {
+		parts["dns"] = h(strings.ToLower(strings.Join([]string{d.Server, d.Zone, d.HostName, d.OldAddress, d.NewAddress}, "|")))
+	}
+	return parts
+}
+
+// rdyPartNames are the plain names of rdyRevisionParts, in the order they
+// are listed.
+var rdyPartNames = []struct{ Key, Name string }{
+	{"target", "the target"}, {"disks", "the disks"}, {"drives", "the drives"},
+	{"services", "the services to stop"}, {"network", "the network plan"},
+	{"dns", "the DNS change"}, {"options", "the shutdown and restart choices"},
+	{"apps", "the application checks"},
+}
+
+// rdyChanged names what differs between two sets of parts; nil when the
+// earlier set is unknown.
+func rdyChanged(before, after map[string]string) []string {
+	if before == nil {
+		return nil
+	}
+	var out []string
+	for _, p := range rdyPartNames {
+		if before[p.Key] != after[p.Key] {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
+
+// rdyGateError is a refused cutover with the readiness read again just now
+// (rule 292), so the page shows the current checks instead of a bare
+// refusal.
+type rdyGateError struct {
+	Message string
+	Result  rdyResult
+	Changed []string
+}
+
+func (e *rdyGateError) Error() string { return e.Message }
+
+// rdyRereadWorth: a blocked decision that a fresh read may clear (evidence
+// that is stale or unknown, or a swap check that may have been fixed).
+func rdyRereadWorth(res rdyResult) bool {
+	for _, c := range res.Checks {
+		if !c.Required || c.ID == "authorization" {
+			continue
+		}
+		if c.Status == rdyStale || c.Status == rdyUnknown || c.ID == "swap" && c.Status == rdyFail {
+			return true
+		}
+	}
+	return false
+}
+
+// rdyRefusal words a refusal after the readiness was read again.
+func rdyRefusal(err error, res rdyResult, reviewed string, changed []string) *rdyGateError {
+	e := &rdyGateError{Result: res, Changed: changed}
+	switch {
+	case res.Decision != rdyBlocked && reviewed != "" && reviewed != res.Revision:
+		what := "the job's settings"
+		if len(changed) > 0 {
+			what = rdyJoin(changed)
+		}
+		e.Message = "the readiness was read again just now: " + what + " changed since you reviewed it. Check the readiness shown now, then choose Cut over again"
+	default:
+		e.Message = strings.TrimSuffix(err.Error(), ".") + " (read again just now)"
+	}
+	return e
+}
+
+func rdyJoin(list []string) string {
+	switch len(list) {
+	case 0:
+		return ""
+	case 1:
+		return list[0]
+	}
+	return strings.Join(list[:len(list)-1], ", ") + " and " + list[len(list)-1]
+}
+
+// remember keeps the parts of revisions the page was shown (in memory,
+// the newest 256), so a refusal can name what changed.
+func (s *rdyStore) remember(revision string, parts map[string]string) {
+	if s == nil || revision == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seen == nil {
+		s.seen = map[string]map[string]string{}
+	}
+	if _, ok := s.seen[revision]; !ok {
+		s.order = append(s.order, revision)
+	}
+	s.seen[revision] = parts
+	for len(s.order) > 256 {
+		delete(s.seen, s.order[0])
+		s.order = s.order[1:]
+	}
+}
+
+func (s *rdyStore) partsOf(revision string) map[string]string {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seen[revision]
 }

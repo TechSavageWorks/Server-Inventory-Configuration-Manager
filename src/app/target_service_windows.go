@@ -112,8 +112,10 @@ func newTargetServiceHost(dataDir string, syncHolds func(), log func(string)) *t
 	app.volsync.mu.Lock()
 	_ = app.vsLoadLocked()
 	app.volsync.mu.Unlock()
+	app.lcAttach()
 
 	ctx, cancel := context.WithCancel(context.Background())
+	app.repl.service = newRMWindowsService(ctx, app, replDir)
 	go app.volSyncSchedulerCtx(ctx)
 	go func(ctx context.Context, app *application) {
 		app.sampleLocalNetUse(time.Now().UTC())
@@ -178,6 +180,9 @@ func (h *targetServiceHost) AttachReceiver(r *vmReceiver) {
 
 	h.app.bhApplyHold(r)
 	h.app.replApplyFailoverHolds(r)
+	if s := h.app.repl.service; s != nil {
+		s.start()
+	}
 	h.persistHolds()
 	if h.syncHolds != nil {
 		h.syncHolds()
@@ -197,6 +202,9 @@ func (h *targetServiceHost) Stop() {
 	h.app.mu.Lock()
 	h.app.closing = true
 	h.app.mu.Unlock()
+	if s := h.app.repl.service; s != nil {
+		s.stop()
+	}
 
 	h.app.volsync.mu.Lock()
 	for letter, cancelFn := range h.app.volsync.active {
@@ -218,6 +226,12 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 		subPath := strings.TrimLeft(strings.TrimPrefix(req.URL.Path, vmReceiverAPI+"target/"), "/")
 
 		switch subPath {
+		case "monitor":
+			if !app.serviceMode || app.repl.service == nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "The Target Service is not available for monitoring."})
+				return
+			}
+			app.repl.service.handle(w, req)
 		case "info":
 			if req.Method != http.MethodGet {
 				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET is required."})
@@ -231,7 +245,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.mu.Unlock()
 
 			isHyperV := vmHyperVHere()
-			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse"}
+			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse", "drive-expansion", "fixed-disks", "cascade", "disk-identity"}
 			if isHyperV {
 				caps = append(caps, "failover")
 			}
@@ -273,7 +287,34 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				PermanentRecord: app.bhRefreshPermanentRecord(),
 				FailoverCount:   failoverCount,
 			}
+			info.Capabilities = append(info.Capabilities, "swap-precheck")
+			if vsFilesSystem(info.VolSyncPlan) {
+				app.sfCheckKick()
+				info.SwapCheck = app.sfCheckLoad()
+			}
+			if app.serviceMode {
+				info.StartupChecks = serviceHoldsStartupChecks(app.replConsole())
+			}
+			if s := app.repl.service; app.serviceMode && s != nil {
+				info.MonitorVersion = rmProtocol
+				info.Capabilities = append(info.Capabilities, "background-alerts")
+				info.Monitors, info.MonitorProblem = s.journal.snapshot()
+			}
 			writeJSON(w, http.StatusOK, info)
+
+		case "joblog":
+			// Rule 300: this target's lines of one job for the console's
+			// Show log.
+			if req.Method != http.MethodGet {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET is required."})
+				return
+			}
+			job := strings.TrimSpace(req.URL.Query().Get("job"))
+			if job == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The job is missing."})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "lines": app.jobLogs().Tail(job, jlMaxLines)})
 
 		case "source-link":
 			if req.Method != http.MethodPost {
@@ -296,7 +337,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "The agent store on this target could not be opened."})
 				return
 			}
-			if err := console.UpsertLink(link.ID, link.Name, link.Address, link.Thumbprint, link.Key); err != nil {
+			if err := console.saveSourceLink(link.ID, link.Name, link.Address, link.Thumbprint, link.Key, link.AddOnly); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 				return
 			}
@@ -349,6 +390,10 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.volsync.mu.Unlock()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
+		case "native-reservation":
+			app.nativeTargetHandler(w, req)
+		case "drive-expansion":
+			app.handleGrowthTarget(w, req)
 		case "volsync":
 			if req.Method == http.MethodPost {
 				rawBody, err := io.ReadAll(io.LimitReader(req.Body, 2<<20+1))
@@ -396,6 +441,26 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				syncHolds()
 			}
 
+		case "swapcheck":
+			// The Windows swap check (rule 292), asked for by a console's
+			// readiness: check again, or download the drivers and check.
+			if req.Method != http.MethodPost {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
+				return
+			}
+			var in struct {
+				Drivers bool `json:"drivers"`
+			}
+			_ = json.NewDecoder(http.MaxBytesReader(w, req.Body, 4096)).Decode(&in)
+			ctx, cancel := context.WithTimeout(req.Context(), 2*time.Hour)
+			c, err := app.sfCheckNow(ctx, in.Drivers)
+			cancel()
+			if err != nil && c == nil {
+				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "swapCheck": c})
+
 		case "livecut":
 			if req.Method != http.MethodPost {
 				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
@@ -405,6 +470,25 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, 64*1024))
 			if err := dec.Decode(&liveReq); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The live cutover request was invalid."})
+				return
+			}
+			if liveReq.Rehearse {
+				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "Update the console and source agent. A rehearsal cannot start a live cutover."})
+				return
+			}
+			if liveReq.Action != "" {
+				if !lcActionKnown(liveReq.Action) {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown action."})
+					return
+				}
+				answer, msg := app.lcAction(lcActionRequest{Action: liveReq.Action, Agent: liveReq.Agent, Job: liveReq.Job, Part: liveReq.Part, Accept: liveReq.Accept, Service: liveReq.Service, By: liveReq.By, Console: liveReq.Console,
+					Method: liveReq.Method, Confirmed: liveReq.Confirmed, BMC: liveReq.BMC, BMCUser: liveReq.BMCUser, BMCPass: liveReq.BMCPass, Thumbprint: liveReq.Thumbprint})
+				liveReq.BMCPass = ""
+				if msg != nil {
+					writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": msg.Say + " " + msg.Do})
+					return
+				}
+				writeJSON(w, http.StatusOK, answer)
 				return
 			}
 			if liveReq.SourceLink != nil {
@@ -446,7 +530,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "No live drive copy plan on this target is linked to that job."})
 				return
 			}
-			if err := app.startLiveCutover(client, agentID, jobID, plan, liveReq.Rehearse); err != nil {
+			if err := app.startLiveCutover(client, agentID, jobID, plan, liveReq.Rehearse, liveReq.FinalVerify); err != nil {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 				return
 			}

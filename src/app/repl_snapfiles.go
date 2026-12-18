@@ -262,13 +262,33 @@ var replSnapOpenFile = func(path string) (replSnapSourceFile, os.FileInfo, error
 }
 
 var vsJournalHandler http.HandlerFunc
+
+// vsSecHashHandler answers "sechashes", every item's security hash of a
+// drive in bulk (rule 301). Nil on computers that cannot read them.
+var vsSecHashHandler http.HandlerFunc
 var liveNICHandler http.HandlerFunc
+
+// rtFactsHandler answers "rtfacts", the agent's read-only real-time
+// readiness facts (rule 271). Nil on computers that cannot read them.
+var rtFactsHandler http.HandlerFunc
 
 // replServeSnap answers snapopen, snapfile, snaplinks and snapclose. It
 // returns false for any other action.
 func replServeSnap(w http.ResponseWriter, request *http.Request, action string) bool {
 	if action == "liveadapters" && liveNICHandler != nil {
 		liveNICHandler(w, request)
+		return true
+	}
+	if action == "rtfacts" && rtFactsHandler != nil {
+		rtFactsHandler(w, request)
+		return true
+	}
+	if action == "readsweep" && vsSweepHandler != nil {
+		vsSweepHandler(w, request)
+		return true
+	}
+	if action == "sechashes" && vsSecHashHandler != nil {
+		vsSecHashHandler(w, request)
 		return true
 	}
 	if action == "filejournal" && vsJournalHandler != nil {
@@ -767,6 +787,14 @@ func (c *replAgentClient) SnapFileAt(ctx context.Context, id, rel string, offset
 	if offset > 0 && response.Header.Get("X-Snap-Offset") == "" {
 		return replSnapStreamMeta{}, errReplSnapNoOffset
 	}
+	if raw := response.Header.Get("X-Snap-Offset"); raw != "" && raw != "0" {
+		// A changed source may fall back to zero. Every positive offset
+		// must be the one this reader confirmed for that file version.
+		if offset <= 0 || raw != strconv.FormatInt(offset, 10) || sourceSize < offset || sourceModified.IsZero() ||
+			response.Header.Get("X-Snap-Size") != strconv.FormatInt(sourceSize, 10) || response.Header.Get("X-Snap-Modified") != req.SourceModified {
+			return replSnapStreamMeta{}, errReplSnapNoOffset
+		}
+	}
 	return replSnapReadStreamAt(response, onHeader, apply)
 }
 
@@ -910,6 +938,7 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 // vsSnapFileProgress reports per-file shadow-copy advancement, including both
 // the bytes advanced in this step and the file's overall position/size.
 type vsSnapFileProgress struct {
+	Payload  int64 // bytes received, excluding matching chunks
 	Delta    int64
 	FileDone int64
 	FileSize int64
@@ -940,7 +969,7 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 	if partPath != "" && supportsOffset {
 		var partial vsSnapPartial
 		if raw, perr := os.ReadFile(partPath); perr == nil && json.Unmarshal(raw, &partial) == nil &&
-			partial.Offset > 0 && partial.Offset%replSnapChunk == 0 && info.Size() >= partial.Offset &&
+			partial.Offset > 0 && partial.SourceSize >= partial.Offset && !partial.SourceModified.IsZero() && partial.Offset%replSnapChunk == 0 && info.Size() >= partial.Offset &&
 			partial.DestSize == info.Size() && partial.DestModified.Equal(info.ModTime().UTC()) {
 			if decoded := partial.prefix(partPath); decoded != nil {
 				prefixHashes = decoded
@@ -985,7 +1014,7 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 
 	var prefixLog vsPrefixLog
 	savePartial := func() {
-		if partPath == "" || writeFailed {
+		if partPath == "" || writeFailed || streamMeta.Modified.IsZero() || streamMeta.Size < confirmed {
 			return
 		}
 		aligned := (confirmed / replSnapChunk) * replSnapChunk
@@ -1029,7 +1058,7 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 					fileDone = fileSize
 				}
 				if progress != nil {
-					progress(vsSnapFileProgress{Delta: delta, FileDone: fileDone, FileSize: fileSize})
+					progress(vsSnapFileProgress{Delta: delta, Payload: 0, FileDone: fileDone, FileSize: fileSize})
 				}
 				confirmed += delta
 				if confirmed-checkpointed >= replSnapSkipEvery {
@@ -1052,7 +1081,7 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 			fileDone = fileSize
 		}
 		if progress != nil {
-			progress(vsSnapFileProgress{Delta: delta, FileDone: fileDone, FileSize: fileSize})
+			progress(vsSnapFileProgress{Delta: delta, Payload: delta, FileDone: fileDone, FileSize: fileSize})
 		}
 		at := int(offset/replSnapChunk) * sha256.Size
 		for len(updated) < at+sha256.Size {
@@ -1195,7 +1224,9 @@ func vsSnapCopy(ctx context.Context, reader replSnapReader, letter, dest, cacheD
 type vsSnapProgress struct {
 	File, Files int
 	Name        string
-	Sent        int64
+	Sent        int64 // bytes examined, including matching chunks (legacy field)
+	Payload     int64
+	ResumedAt   int64
 	FileDone    int64 `json:"fileDone,omitempty"`
 	FileSize    int64 `json:"fileSize,omitempty"`
 }
@@ -1215,13 +1246,13 @@ func vsSnapCopyProgress(ctx context.Context, reader replSnapReader, letter, dest
 // vsSnapCopyWithID copies files from an already-opened shadow copy session.
 func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cacheDir string, files []string, log func(string), progress func(vsSnapProgress)) vsSnapResult {
 	var result vsSnapResult
-	var total int64
+	var total, payload int64
 	for i, rel := range files {
 		if ctx.Err() != nil {
 			result.Failed = append(result.Failed, rel+": stopped")
 			continue
 		}
-		at := vsSnapProgress{File: i + 1, Files: len(files), Name: rel, Sent: total}
+		at := vsSnapProgress{File: i + 1, Files: len(files), Name: rel, Sent: total, Payload: payload}
 		if progress != nil {
 			progress(at)
 		}
@@ -1231,7 +1262,11 @@ func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cach
 			var lastSize int64
 			report = func(fp vsSnapFileProgress) {
 				total += fp.Delta
-				at.Sent = total
+				payload += fp.Payload
+				if fp.Delta == 0 {
+					at.ResumedAt = fp.FileDone
+				}
+				at.Sent, at.Payload = total, payload
 				at.FileDone = fp.FileDone
 				at.FileSize = fp.FileSize
 				now := time.Now()

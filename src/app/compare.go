@@ -108,6 +108,8 @@ type comparePackage struct {
 }
 
 type compareResult struct {
+	Subfolders     []string               `json:"subfolders,omitempty"`
+	folderChanges  []compareChange        // original, before the report display limit
 	Before         comparePackage         `json:"before"`
 	After          comparePackage         `json:"after"`
 	SameComputer   bool                   `json:"sameComputer"`
@@ -637,6 +639,14 @@ func compareDatasetRows(dataset compareDataset, before, after *comparePackage) c
 
 // comparePackages compares two packages. It does not write anything.
 func comparePackages(beforePath, afterPath string) (*compareResult, error) {
+	return compareWithFolders(beforePath, afterPath, nil)
+}
+
+func compareWithFolders(beforePath, afterPath string, folders []string) (*compareResult, error) {
+	selected, selErr := aclSelect(folders)
+	if selErr != nil {
+		return nil, selErr
+	}
 	before, err := openComparePackage(beforePath)
 	if err != nil {
 		return nil, fmt.Errorf("Before: %v", err)
@@ -653,8 +663,8 @@ func comparePackages(beforePath, afterPath string) (*compareResult, error) {
 	result := &compareResult{Before: *before, After: *after, ComparedAt: time.Now(), Attention: []compareChange{}, NotCompared: []string{}}
 	result.Before.files, result.After.files = nil, nil
 	result.SameComputer = strings.EqualFold(before.Computer, after.Computer)
-	for _, dataset := range compareDatasets {
-		item := compareDatasetRows(dataset, before, after)
+	result.Subfolders = selected
+	addArea := func(item compareDatasetResult) {
 		if !item.Available {
 			result.NotCompared = append(result.NotCompared, item.Label+": "+strings.TrimSuffix(item.Note, "."))
 		}
@@ -681,6 +691,13 @@ func comparePackages(beforePath, afterPath string) (*compareResult, error) {
 			result.Truncated = true
 		}
 		result.Datasets = append(result.Datasets, item)
+	}
+	for _, dataset := range compareDatasets {
+		addArea(compareDatasetRows(dataset, before, after))
+	}
+	for _, item := range aclCompare(before, after, selected) {
+		result.folderChanges = append(result.folderChanges, item.Changes...)
+		addArea(item)
 	}
 	return result, nil
 }
@@ -747,8 +764,8 @@ func writeCompareOutputs(folder string, result *compareResult, beforePath, after
 	}
 	defer after.Close()
 	rows := [][]string{}
-	for _, dataset := range compareDatasets {
-		for _, change := range compareDatasetRows(dataset, before, after).Changes {
+	addCSV := func(changes []compareChange) {
+		for _, change := range changes {
 			details := []string{}
 			for _, field := range change.Fields {
 				details = append(details, field.Name+": "+field.Before+" -> "+field.After)
@@ -762,6 +779,10 @@ func writeCompareOutputs(folder string, result *compareResult, beforePath, after
 			rows = append(rows, []string{change.Label, change.Kind, change.Item, strings.Join(details, "; "), strconv.FormatBool(change.Expected), strconv.FormatBool(change.Important)})
 		}
 	}
+	for _, dataset := range compareDatasets {
+		addCSV(compareDatasetRows(dataset, before, after).Changes)
+	}
+	addCSV(result.folderChanges)
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i][5] == "true" && rows[j][5] != "true" })
 	result.CSVPath = filepath.Join(folder, compareCSVName)
 	return writeCSVFile(result.CSVPath, []string{"Area", "Change", "Item", "Details", "ExpectedAfterMove", "NeedsAttention"}, rows)

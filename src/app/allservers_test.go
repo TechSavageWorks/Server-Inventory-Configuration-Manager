@@ -17,7 +17,7 @@ type asFakeAgent struct {
 }
 
 func (f *asFakeAgent) Hello(ctx context.Context) (replAgentHello, error) {
-	return replAgentHello{}, nil
+	return replAgentHello{Capabilities: mcAgentCapabilities()}, nil
 }
 func (f *asFakeAgent) Disks(ctx context.Context) ([]replDiskInfo, error) {
 	f.calls = append(f.calls, "disks")

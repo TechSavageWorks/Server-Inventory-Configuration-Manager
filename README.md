@@ -19,6 +19,7 @@
   &nbsp;
   <a href="https://migrationmanager.techsavage3d.com/tour/"><img src="https://img.shields.io/badge/Take%20the%20feature%20tour-every%20tool%2C%20step%20by%20step-0f766e?style=for-the-badge" alt="Take the feature tour" height="40"></a>
   <br>
+  <a href="https://migrationmanager.techsavage3d.com/demo/?example=cutover&amp;mode=windows-journal&amp;exercise=back"><b>Try a rollback without losing order #102</b></a> · <a href="https://migrationmanager.techsavage3d.com/demo/?example=cutover&amp;mode=p2v">Move a physical server to a VM</a> · <a href="https://migrationmanager.techsavage3d.com/tour/#simulator">See the walkthrough</a><br>
   <sub>No install needed. The demo runs the real interface on fictional data, and nothing touches a real server.</sub>
 </p>
 
@@ -33,6 +34,10 @@
 ## Features
 
 Server Inventory and Migration Manager is for administrators who document Windows servers and move them, or whole VMware and Hyper-V estates, to new hardware or a new platform. Every feature, screenshot and tool walkthrough is in the **[user guide](docs/USER_GUIDE.md)**.
+
+**Practice a move.** Select a supported job and choose **Tasks → Practice migration** to rehearse on a copy of its displayed settings. Use **Try client** to see which server answers and whether the latest order made it across. Your real job keeps running. You can also choose **New migration → Practice with an example** or [explore 72 fictional jobs in the browser](https://migrationmanager.techsavage3d.com/demo/?example=cutover).
+
+**Verify a move.** Open **Tasks → Verification** on a saved job. [Check applications and service startup, review recovery times and write reports](docs/USER_GUIDE.md#verify-a-migration). [Try resolving a missing order](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings) before the owner signs off.
 
 <table>
   <tr>
@@ -58,10 +63,12 @@ Server Inventory and Migration Manager is for administrators who document Window
 ### Migration and replication
 
 - In **New migration**, choose a full Windows server, files and folders, a restored copy or a migration plan. Open **Review** to recheck the plan, hide passed checks or save the full checklist.
+- Leave New migration part way and finish later: it keeps where you were, and **Save for later** keeps a named copy. Continue it from **Saved migrations to finish** on the first screen; passwords and service answers are asked again.
 - **Migration history** includes a report with per-drive times, sync dates, errors and the four phases of cutover. Export all migrations or one job to HTML, PDF, Word and Excel.
 - **Direct disk mapping** suggests a separate target for each source disk by capacity. Review which disks will be overwritten before you accept the matches. For live Windows jobs, compare the current and proposed IPv4 settings before cutover.
 - **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
-- **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks. Turn on **Copy NTFS changes between scheduled copies** to send small updates sooner. Job details show outstanding work separately from completed copies.
+- Choose **Keep the copy current → Live, full check daily** for quick NTFS updates between comparisons. Older agents or missing journal data fall back to file comparisons. Eligible large-file updates send changed 4 MiB chunks. [Check progress after a disconnect](docs/USER_GUIDE.md#resume-an-interrupted-transfer) and compare the amount read, sent and confirmed by the receiver.
+- For a saved Windows file job, open **Tasks → [Native replication](docs/USER_GUIDE.md#native-replication)**. Check the servers before starting Windows Storage Replica, adding a SQL Server database to an existing availability group or creating a passive Exchange database copy. An uncertain result keeps file copies paused until you resolve it.
 - In **Replicate servers**, keep Windows or Linux disks in sync until cutover. [Choose services on each source](docs/USER_GUIDE.md#choose-source-services-and-shutdown), review dependent services and confirm which server will shut down. New migration's review lists the services for every source, or that none need to stop.
 - **All jobs and servers:** every server and job in one list, whatever moves it, with one state each and actions on many at once.
 - **Roll back:** the new VM is turned off and disconnected first, then the original starts with its own addresses and network.
@@ -69,10 +76,13 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 ### Tools around the move
 
+- **[Size a target disk](docs/USER_GUIDE.md#size-a-target-disk)** in SIMM, [open the calculator in your browser](https://migrationmanager.techsavage3d.com/demo/?example=disk-calculator) or [download the standalone calculator](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Disk-Size-Calculator.exe). Get the number to enter for Windows, compare five platforms or estimate space for a live migration.
+- **[Extend a Windows drive](docs/USER_GUIDE.md#extend-a-windows-drive)** in SIMM with **Tools → Extend Windows drive** or **Tasks → Extend target drive** on a live file migration. [Preview the partitions](https://migrationmanager.techsavage3d.com/tour/#extend-drive) and check whether Windows Recovery needs to move. [Try Read Scale on a live job](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned).
+- **[Download standalone Drive Extender](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe)** for projects without SIMM. Run it as administrator on the Windows computer that owns the drive. Use unallocated space or connect to Scale HyperCore to grow the virtual disk. [See the steps](docs/USER_GUIDE.md#without-a-migration-job).
 - **Convert disks:** VMDK, VHD, VHDX, qcow2, VDI and raw, snapshot chains merged, drivers added, and sent straight to a host as a new VM; P2V of this computer too.
 - **Build Hyper-V hosts:** a standalone host, a new failover cluster or a node joining one, checked with built-in read-only checks.
 - **VM consoles:** open any source, test or migrated VM in the app, with Ctrl+Alt+Del, paste as typing and file copy.
-- **Alerts** can send a separate e-mail to each recipient through Microsoft 365, Google Workspace, Gmail or custom SMTP. Choose a sender and company branding for each channel. Teams, Slack and webhook notifications are also available. Hover over the bell to see which channels need attention. Check Activity or Plans for migration problems.
+- **[Set up email alerts](docs/USER_GUIDE.md#set-up-an-e-mail-channel)** and test one recipient before turning on delivery. Use Gmail, Google Workspace, Microsoft 365, Outlook.com, Hotmail, SMTP or an approved relay. Set branding for each sender. Teams, Slack and webhooks are also available. The bell shows delivery problems. Check Activity or Plans for migration problems.
 - **Backups and identity:** check that every cut-over VM is still backed up in Acronis Cyber Protect, and match VMs to RMM records.
 - **Command line:** scripts and schedulers drive migration plans through `--cli` while the application is open.
 
@@ -96,7 +106,24 @@ Try the [browser demo](https://migrationmanager.techsavage3d.com/demo/) with the
 
 In **Replicate servers**, choose **Pause** and wait for the target to confirm **Paused**. **Resume** keeps the copy schedule. The [file copy guide](docs/USER_GUIDE.md#pausing-file-copies) explains what to check if the target has yet to confirm.
 
+If the Windows drive already shows the original folder, keep that mapping. If it says **Pick destination** after a file copy, pause the existing job and look for [**Reconnect Windows files**](docs/USER_GUIDE.md#reuse-a-staged-windows-drive) below the drives. The shortcut works even when the disk list times out. It checks the original folder and leaves the job paused for review.
+
 <img src="docs/images/replication.png" width="900" alt="Quick NTFS copies on a 15-minute schedule with separate production and backup adapter mappings">
+
+</details>
+
+<details>
+<summary>Resume a transfer, rehearse recovery or set up native replication</summary>
+
+[Watch a resumed transfer](https://migrationmanager.techsavage3d.com/demo/?example=transfer) under **Job details → Transfer details**. Compare the amount the receiver saved with the data checked on the source. Wait for verification and a new recovery point before relying on the copy.
+
+<img src="docs/images/transfer-resume.png" width="582" alt="Resumed transfer with separate read speed, network speed, time remaining and receiver confirmation">
+
+[Try a service rehearsal](https://migrationmanager.techsavage3d.com/demo/?example=rehearsal) with the fictional **APP03** job. Choose **Tasks → Cut over → Rehearsal options**. [Read the recovery steps](docs/USER_GUIDE.md#rehearse-service-recovery) before interrupting services on a real server.
+
+[Explore native replication](https://migrationmanager.techsavage3d.com/demo/?example=native) or [follow the annotated tour](https://migrationmanager.techsavage3d.com/tour/#native-replication). Select **Pause job** to inspect the sample drives. The real Storage Replica operation replaces the contents of the destination data volume. Review [the prerequisites and handoff](docs/USER_GUIDE.md#native-replication) first.
+
+<img src="docs/images/native-replication.png" width="760" alt="Native replication setup with Storage Replica, SQL Server and Exchange on a paired Windows job">
 
 </details>
 
@@ -104,6 +131,13 @@ In **Replicate servers**, choose **Pause** and wait for the target to confirm **
 <summary>Migration plans: every VM in sync, with cutover controls</summary>
 
 <img src="docs/images/migration-plans.png" width="900" alt="A migration plan with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls">
+
+</details>
+
+<details>
+<summary>Standalone Drive Extender on a computer without SIMM</summary>
+
+<img src="docs/images/drive-extender.png" width="900" alt="Drive Extender previews increasing drive X from 96 to 119 GiB using 23 GiB of unallocated space on the same disk">
 
 </details>
 
@@ -132,6 +166,7 @@ More than forty more screenshots, one for each tool, are in the [user guide's sc
 | File | What it is |
 | --- | --- |
 | `Server-Inventory-Configuration-Manager.exe` | The application: one portable, code-signed EXE for Windows x64. Nothing to install. |
+| [`Extend-Windows-Drive.exe`](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe) | Signed Drive Extender for a local Windows x64 NTFS volume. Works without SIMM, an agent or pairing. [SHA-256](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe.sha256.txt) |
 | `simm-agent-linux-amd64` | The replication agent for Linux source servers (see [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1) and [plan cutover](docs/USER_GUIDE.md#cutover-settings)). |
 | `update-manifest.json` | The update feed the application reads. You don't need to download it. |
 | `Server-Inventory-Configuration-Manager.svg` | The application icon as a safe runtime SVG. |
@@ -223,6 +258,8 @@ Protect production, confirmations, times, the update channel, faster VMware copi
 Read [AGENTS.md](AGENTS.md) and [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md) first. [docs/VALIDATION.md](docs/VALIDATION.md) records provenance, hosted test evidence, and field-testing limits. The maintained application preserves the original executable's collectors and behavior; `legacy` is historical material, not the build source.
 
 The browser demo in `docs/demo` is the real `src/app/index.html` with a simulated backend in `docs/demo/src` (fictional data only). After interface changes, run `python scripts/build_demo.py` to refresh it; `--check` fails when it is out of date. The feature tour is `docs/tour/index.html` with its own screenshots in `docs/tour/shots`.
+
+Run `node scripts/test_demo_simulator.cjs` to check all simulated transitions, or add `--browser --all` with Playwright to run every scenario through the controls and test the demo console. The browser tests serve local demo files and fail on unexpected requests.
 
 Requires Go 1.20.14, Python 3, Node.js 22 for build-only icon rendering, and Windows PowerShell for validation.
 

@@ -31,6 +31,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -212,6 +213,9 @@ type replAgentServer struct {
 	updateMu    sync.Mutex
 	updating    bool
 	requestStop func()
+	// served closes when ServeTLS returns, with the reason in serveErr.
+	served      chan struct{}
+	serveErr    error
 	vssMu       sync.Mutex
 	vssWait     chan struct{}
 	vssCached   *vssAuditReport
@@ -230,8 +234,58 @@ func startReplAgentServer(address string, agent *replAgent, config replAgentConf
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
-	go s.server.ServeTLS(listener, "", "")
+	s.served = make(chan struct{})
+	go func() {
+		s.serveErr = s.server.ServeTLS(listener, "", "")
+		close(s.served)
+	}()
 	return s, nil
+}
+
+// replListenerProbeEvery and replListenerProbeMisses decide when an agent
+// whose port no longer takes connections ends itself so Windows restarts it
+// (James, 2026-12-16: the source agent refused the console until he
+// reinstalled it). A refusal is counted only when this computer itself is
+// refused on the loopback address, which needs no network or firewall.
+var (
+	replListenerProbeEvery  = time.Minute
+	replListenerProbeMisses = 3
+)
+
+// replWatchListener returns an error when the agent can no longer take
+// connections: ServeTLS ended while the agent was meant to run, or the
+// agent's own port refused it several times in a row. It returns nil once
+// ctx ends.
+func replWatchListener(ctx context.Context, s *replAgentServer) error {
+	ticker := time.NewTicker(replListenerProbeEvery)
+	defer ticker.Stop()
+	misses := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-s.served:
+			if ctx.Err() != nil {
+				return nil
+			}
+			why := "it stopped serving"
+			if s.serveErr != nil && !errors.Is(s.serveErr, http.ErrServerClosed) {
+				why = s.serveErr.Error()
+			}
+			return fmt.Errorf("the agent stopped taking connections on port %d (%s); it ends so Windows starts it again", s.Port(), why)
+		case <-ticker.C:
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(s.Port())), 5*time.Second)
+			if err == nil {
+				conn.Close()
+				misses = 0
+				continue
+			}
+			misses++
+			if misses >= replListenerProbeMisses {
+				return fmt.Errorf("the agent's port %d refused this computer %d times in a row (%v); it ends so Windows starts it again", s.Port(), misses, err)
+			}
+		}
+	}
 }
 
 func (s *replAgentServer) Port() int { return s.listener.Addr().(*net.TCPAddr).Port }
@@ -243,9 +297,16 @@ func (s *replAgentServer) Stop() {
 }
 
 func (s *replAgentServer) authorized(request *http.Request) bool {
+	_, ok := s.authorizedKey(request)
+	return ok
+}
+
+// authorizedKey also answers the matching key's hash, which names the
+// console (replConsoleID) without the key.
+func (s *replAgentServer) authorizedKey(request *http.Request) (string, bool) {
 	given := strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "))
 	if given == "" {
-		return false
+		return "", false
 	}
 	hash := replKeyHash(given)
 	s.keyMu.Lock()
@@ -259,7 +320,7 @@ func (s *replAgentServer) authorized(request *http.Request) bool {
 			s.keyHash, s.keyHashes = config.KeyHash, config.KeyHashes
 		}
 	}
-	return replKeyMatches(hash, s.keyHash, s.keyHashes)
+	return hash, replKeyMatches(hash, s.keyHash, s.keyHashes)
 }
 
 func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request) {
@@ -267,11 +328,16 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		vmReceiverError(w, http.StatusNotFound, "not found")
 		return
 	}
-	if !s.authorized(request) {
+	keyHash, ok := s.authorizedKey(request)
+	if !ok {
 		time.Sleep(time.Second)
 		vmReceiverError(w, http.StatusUnauthorized, "the agent key is wrong")
 		return
 	}
+	// Every request keeps the asking console's cutover lease fresh, on this
+	// agent's clock (rule 289).
+	caller := replConsoleID(keyHash)
+	s.agent.noteConsole(caller, request.Header.Get(replConsoleHeader))
 	action := strings.TrimPrefix(request.URL.Path, replAgentPath)
 	if replServeSnap(w, request, action) {
 		return
@@ -286,9 +352,14 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 	switch action {
 	case "hello":
 		host, _ := os.Hostname()
-		answer := map[string]interface{}{"app": replAgentApp, "version": s.version, "computer": host, "platform": s.agent.platform.Name(), "os": runtime.GOOS}
+		answer := map[string]interface{}{"app": replAgentApp, "version": s.version, "computer": host, "platform": s.agent.platform.Name(), "os": runtime.GOOS, "capabilities": mcAgentCapabilities()}
 		if replSelfUpdateSupportedFn() {
 			answer["directUpdate"] = true
+		}
+		// Rule 321: say whether this computer is in a domain, so a
+		// workgroup server's application check runs on the server itself.
+		if joined := replJoinState(); joined != "" {
+			answer["joined"] = joined
 		}
 		s.agent.mu.Lock()
 		if s.agent.lastStop != "" {
@@ -314,15 +385,24 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			vmReceiverError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		vmReceiverJSON(w, map[string]interface{}{"services": rows})
+		// Keep each listed service's startup type and say which someone
+		// changed (rule 291).
+		s.agent.cutSvcRemember(rows)
+		s.agent.cutSvcAnnotate(rows)
+		vmReceiverJSON(w, map[string]interface{}{"services": rows, "restoresStopped": true})
 	case "disks":
 		disks, err := s.agent.platform.ListDisks()
 		if err != nil {
 			vmReceiverError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		replNoteUsed(disks, s.agent.spaceFree)
-		replNoteShadowStorage(disks, s.agent.shadowStorage)
+		// The job editor only needs disk identities and volume layout. A
+		// slow free-space or VSS provider must not hold up its disk picker.
+		// All existing capacity and copy callers still get both readings.
+		if request.URL.Query().Get("layout") != "1" {
+			replNoteUsed(disks, s.agent.spaceFree)
+			replNoteShadowStorage(disks, s.agent.shadowStorage)
+		}
 		vmReceiverJSON(w, map[string]interface{}{"disks": disks})
 	case "receiver":
 		// Check receiver from this agent: which of the receiver's addresses
@@ -338,7 +418,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		}
 		vmReceiverJSON(w, answer)
 	case "jobs":
-		vmReceiverJSON(w, map[string]interface{}{"jobs": s.agent.Jobs(), "alerts": s.agent.Alerts(), "time": s.agent.now().UTC()})
+		vmReceiverJSON(w, map[string]interface{}{"jobs": s.agent.JobsFor(caller), "alerts": s.agent.Alerts(), "time": s.agent.now().UTC()})
 	case "job":
 		var spec replJobSpec
 		if !decode(&spec) {
@@ -350,17 +430,117 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, view)
+	case "client-adapter":
+		var q accessQuery
+		if !decode(&q) {
+			return
+		}
+		report, err := s.agent.accessPeer(request.Context(), q, accessLocalMAC(request.Context()))
+		if err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, report)
+	case "application-local":
+		// Rule 321: one fixed application check step on this server.
+		var q applicationLocalQuery
+		if !decode(&q) {
+			return
+		}
+		if err := s.agent.applicationLocal(request.Context(), q, accessLocalMAC(request.Context())); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]bool{"verified": true})
+	case "monitor-owner":
+		var change rmOwnerChange
+		if !decode(&change) {
+			return
+		}
+		if err := s.agent.setMonitorOwner(change); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, change.Owner)
+	case "native-pause":
+		var body nativeTransition
+		if !decode(&body) {
+			return
+		}
+		if err := s.agent.nativePause(body); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]string{"id": body.Plan.ID})
+	case "migration-evidence":
+		provider, ok := s.agent.platform.(pfWindowsSource)
+		if request.Method != http.MethodGet || !ok {
+			vmReceiverError(w, http.StatusNotImplemented, "a Windows agent with migration inventory is required")
+			return
+		}
+		vmReceiverJSON(w, provider.migrationEvidence(request.Context()))
+	case "role-evidence":
+		// The server's roles, read here without starting any program
+		// (rule 298).
+		if request.Method != http.MethodGet || lrAgentFactsFn == nil {
+			vmReceiverError(w, http.StatusNotFound, "not found")
+			return
+		}
+		facts, err := lrAgentFactsFn(request.Context())
+		if err != nil {
+			vmReceiverError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		vmReceiverJSON(w, facts)
+	case "verify-moved-services":
+		var body vrStartRequest
+		if !decode(&body) {
+			return
+		}
+		run, err := s.agent.runDestination(body)
+		if err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, run)
+	case "rehearse-services":
+		var body replRehearsal
+		if !decode(&body) {
+			return
+		}
+		if err := s.agent.rehearseServices(body); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]bool{"ok": true})
+	case "resume-return":
+		var approval rvResumeApproval
+		if !decode(&approval) {
+			return
+		}
+		if err := s.agent.resumeReturn(approval); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]bool{"ok": true})
 	case "action":
 		var body struct {
-			ID          string    `json:"id"`
-			Action      string    `json:"action"`
-			LiveAttempt string    `json:"liveAttempt"`
-			Finished    time.Time `json:"finished"`
+			ID             string             `json:"id"`
+			Action         string             `json:"action"`
+			LiveAttempt    string             `json:"liveAttempt"`
+			ReturnApproval *rvCutoverApproval `json:"returnApproval"`
+			Finished       time.Time          `json:"finished"`
 		}
 		if !decode(&body) {
 			return
 		}
-		if err := s.agent.actionForAttempt(body.ID, body.Action, body.LiveAttempt, body.Finished); err != nil {
+		if p := body.ReturnApproval; p != nil && p.Startup != nil {
+			if body.Action != "cutover" || body.LiveAttempt != "" || s.agent.prepareBoot(request.Context(), body.ID, accessLocalMAC(request.Context()), p) != nil {
+				vmReceiverError(w, http.StatusConflict, errBootChanged.Error())
+				return
+			}
+		}
+		if err := s.agent.actionAs(caller, body.ID, body.Action, body.LiveAttempt, body.Finished, body.ReturnApproval); err != nil {
 			vmReceiverError(w, http.StatusConflict, err.Error())
 			return
 		}
@@ -373,9 +553,18 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		var body struct {
 			ID string     `json:"id"`
 			At *time.Time `json:"at"`
+			// InSeconds is At measured on the console's clock from when it
+			// sent the request: the agent counts it from when it received
+			// it, so a wrong clock on either side never moves the cutover
+			// (rule 289). Older consoles send At only.
+			InSeconds *int64 `json:"inSeconds"`
 		}
 		if !decode(&body) {
 			return
+		}
+		if body.At != nil && body.InSeconds != nil {
+			at := replScheduleFromDelay(s.agent.now(), *body.InSeconds)
+			body.At = &at
 		}
 		if err := s.agent.Schedule(body.ID, body.At); err != nil {
 			vmReceiverError(w, http.StatusConflict, err.Error())
@@ -393,6 +582,8 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		s.serveAgentVSS(w, request)
 	case "vsscap":
 		s.serveAgentVSSCap(w, request)
+	case "rename":
+		s.serveAgentRename(w, request)
 	case "update":
 		s.serveAgentUpdate(w, request)
 	default:
@@ -579,6 +770,9 @@ func (c *replAgentClient) callWith(ctx context.Context, httpClient *http.Client,
 		return err
 	}
 	request.Header.Set("Authorization", "Bearer "+c.key)
+	if name := replThisConsoleName(); name != "" {
+		request.Header.Set(replConsoleHeader, name)
+	}
 	response, err := httpClient.Do(request)
 	if err != nil {
 		return err
@@ -602,12 +796,13 @@ func (c *replAgentClient) callWith(ctx context.Context, httpClient *http.Client,
 }
 
 type replAgentHello struct {
-	App          string `json:"app"`
-	Version      string `json:"version"`
-	Computer     string `json:"computer"`
-	Platform     string `json:"platform"`
-	OS           string `json:"os"`
-	DirectUpdate bool   `json:"directUpdate,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	App          string   `json:"app"`
+	Version      string   `json:"version"`
+	Computer     string   `json:"computer"`
+	Platform     string   `json:"platform"`
+	OS           string   `json:"os"`
+	DirectUpdate bool     `json:"directUpdate,omitempty"`
 	// LastStop says how the previous run ended when it did not stop
 	// cleanly (a crash, or ended from outside); empty otherwise.
 	LastStop   string    `json:"lastStop,omitempty"`
@@ -615,6 +810,8 @@ type replAgentHello struct {
 	// MovedFor lists the jobs this computer is the moved server of (rule
 	// 258): the old server's agent running inside its copy.
 	MovedFor []string `json:"movedFor,omitempty"`
+	// Joined is "domain" or "workgroup" (rule 321); empty from older agents.
+	Joined string `json:"joined,omitempty"`
 }
 
 func (c *replAgentClient) Hello(ctx context.Context) (replAgentHello, error) {
@@ -627,10 +824,25 @@ func (c *replAgentClient) Hello(ctx context.Context) (replAgentHello, error) {
 }
 
 func (c *replAgentClient) Disks(ctx context.Context) ([]replDiskInfo, error) {
+	return c.readDisks(ctx, c.client, nil)
+}
+
+// DiskLayout lets a slow disk controller (or an older agent which still
+// reads VSS) take longer than the normal 30-second request. Use the same
+// pinned transport with a dedicated deadline, preserving caller cancellation.
+func (c *replAgentClient) DiskLayout(parent context.Context) ([]replDiskInfo, error) {
+	ctx, cancel := context.WithTimeout(parent, replLayoutTimeout)
+	defer cancel()
+	return c.readDisks(ctx, c.snapClient(), url.Values{"layout": {"1"}})
+}
+
+const replLayoutTimeout = 90 * time.Second
+
+func (c *replAgentClient) readDisks(ctx context.Context, client *http.Client, query url.Values) ([]replDiskInfo, error) {
 	var answer struct {
 		Disks []replDiskInfo `json:"disks"`
 	}
-	err := c.call(ctx, http.MethodGet, "disks", nil, nil, &answer)
+	err := c.callWith(ctx, client, http.MethodGet, "disks", query, nil, &answer)
 	return answer.Disks, err
 }
 
@@ -652,8 +864,23 @@ func (c *replAgentClient) SaveJob(ctx context.Context, spec replJobSpec) (replJo
 	return view, err
 }
 
+func (c *replAgentClient) changeMonitorOwner(ctx context.Context, change rmOwnerChange) error {
+	var ack rmOwner
+	if err := c.call(ctx, http.MethodPost, "monitor-owner", nil, change, &ack); err != nil {
+		return err
+	}
+	if ack != change.Owner {
+		return errors.New("the agent did not confirm this monitor change")
+	}
+	return nil
+}
+
 func (c *replAgentClient) Action(ctx context.Context, id, action string) error {
 	return c.call(ctx, http.MethodPost, "action", nil, map[string]string{"id": id, "action": action}, nil)
+}
+
+func (c *replAgentClient) returnCutover(ctx context.Context, id string, approval rvCutoverApproval) error {
+	return c.call(ctx, http.MethodPost, "action", nil, map[string]any{"id": id, "action": "cutover", "returnApproval": approval}, nil)
 }
 
 // Older agents accept the ordinary cutover request but do not echo the
@@ -684,7 +911,11 @@ func (c *replAgentClient) recoverLiveCutover(ctx context.Context, id, attempt st
 }
 
 func (c *replAgentClient) Schedule(ctx context.Context, id string, at *time.Time) error {
-	return c.call(ctx, http.MethodPost, "schedule", nil, map[string]interface{}{"id": id, "at": at}, nil)
+	body := map[string]interface{}{"id": id, "at": at}
+	if at != nil {
+		body["inSeconds"] = int64(time.Until(*at) / time.Second)
+	}
+	return c.call(ctx, http.MethodPost, "schedule", nil, body, nil)
 }
 
 // CheckReceiver asks the agent to reach a receiver at its address or one of
@@ -729,6 +960,19 @@ func (c *replAgentClient) VSSSetCap(ctx context.Context, volume string, maxBytes
 	return answer.Report, nil
 }
 
+// Rename asks a moved server's agent to take another computer name and
+// restart (rule 276). An agent older than this console answers "not found".
+func (c *replAgentClient) Rename(ctx context.Context, req replRenameRequest) error {
+	var answer struct {
+		OK bool `json:"ok"`
+	}
+	err := c.callWith(ctx, c.snapClient(), http.MethodPost, "rename", nil, req, &answer)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "not found") {
+		return errors.New("the moved server's agent is too old to rename it; update the agent from its row, then press Rename again")
+	}
+	return err
+}
+
 func (c *replAgentClient) Log(ctx context.Context, id string) ([]string, error) {
 	var answer struct {
 		Lines []string `json:"lines"`
@@ -753,11 +997,14 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 		return err
 	}
 	agent.notify = notify
-	if reason, _ := replCheckPreviousStop(dir); reason != "" {
+	agent.sourcePin = vmNormalizeThumbprint(thumbprint)
+	if replPreviousRunMoved(dir, agent.bootDevice) {
+		log(replMovedStart)
+	} else if reason, _ := replCheckPreviousStop(dir, agent.bootDevice); reason != "" {
 		log("The previous run of the agent did not stop cleanly. " + reason)
 		agent.noteUncleanStop(reason)
 	}
-	if err := replMarkRunning(dir, version); err != nil {
+	if err := replMarkRunning(dir, version, agent.bootDevice); err != nil {
 		log("The agent could not record that it is running: " + err.Error())
 	}
 	server, err := startReplAgentServer(fmt.Sprintf(":%d", config.Port), agent, config, certificate, thumbprint, version)
@@ -777,13 +1024,76 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		log(fmt.Sprintf("Consoles cannot find this agent on the network (UDP port %d is in use: %v); add it by name instead.", agentFindPort, err))
 	}
+	agent.watchCopiedBoot(runCtx)
+	agent.watchServiceStarts(runCtx)
+	// The listener watch ends the run when the port stops taking
+	// connections, and the error makes the service exit with a failure, so
+	// its recovery actions start it again (no manual reinstall).
+	watchErr := make(chan error, 1)
+	go func() {
+		err := replWatchListener(runCtx, server)
+		if err != nil {
+			log(err.Error())
+			runCancel()
+		}
+		watchErr <- err
+	}()
 	agent.Run(runCtx)
+	runCancel()
+	listenErr := <-watchErr
 	if finder != nil {
 		finder.Close()
 	}
 	server.Stop()
 	replSnaps.closeAll()
+	if listenErr != nil {
+		// Not a clean stop: the next run reports it, and the service
+		// manager restarts the agent.
+		return listenErr
+	}
 	replMarkStopped(dir)
 	log("Replication agent stopped.")
 	return nil
+}
+
+// replRenameRequest is the console's rename request; the account, when
+// given, is used once by Windows and never saved.
+type replRenameRequest struct {
+	Name     string `json:"name"`
+	User     string `json:"user,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
+// replAgentRenameFn renames this computer and schedules a restart; nil
+// where the agent cannot (Linux).
+var replAgentRenameFn func(req replRenameRequest) error
+
+func (s *replAgentServer) serveAgentRename(w http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		vmReceiverError(w, http.StatusMethodNotAllowed, "POST is required")
+		return
+	}
+	if replAgentRenameFn == nil {
+		vmReceiverError(w, http.StatusNotFound, "not found")
+		return
+	}
+	var body replRenameRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, request.Body, 16*1024)).Decode(&body); err != nil {
+		vmReceiverError(w, http.StatusBadRequest, "the rename request could not be read")
+		return
+	}
+	body.Name = strings.ToUpper(strings.TrimSpace(body.Name))
+	if why := cxComputerNameProblem(body.Name); why != "" {
+		vmReceiverError(w, http.StatusBadRequest, why)
+		return
+	}
+	if !s.agent.isMovedServer() {
+		vmReceiverError(w, http.StatusConflict, "this computer is not a moved server, so it is not renamed; rename runs only on the server a live move switched to")
+		return
+	}
+	if err := replAgentRenameFn(body); err != nil {
+		vmReceiverError(w, http.StatusConflict, err.Error())
+		return
+	}
+	vmReceiverJSON(w, map[string]bool{"ok": true})
 }

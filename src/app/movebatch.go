@@ -1,7 +1,6 @@
 package main
 
-// Migration plans: many VMs moved together, Nutanix Move style (feature
-// reference only). A plan seeds every VM from a start time, keeps each one in
+// Migration plans coordinate moving many VMs together. A plan seeds every VM from a start time, keeps each one in
 // sync on an interval with a limit on how many copy at once and a bandwidth
 // schedule, runs test cutovers on differencing disks, and cuts VMs over now or
 // at a scheduled time, in wave order, each VM on its own so one failure never
@@ -233,6 +232,11 @@ type mbVM struct {
 	// CutoverFailed is when the last cutover failed; cleared by the next
 	// successful round or cutover.
 	CutoverFailed time.Time `json:"cutoverFailed,omitempty"`
+	// NeedsYou is the failed cutover's part and findings in the shared
+	// model (rule 299): the final copy or its check did not pass, so it is
+	// shown with Retry this part (Cut over again) and Roll back. A disk
+	// that did not verify is never overridable.
+	NeedsYou *cutPause `json:"needsYou,omitempty"`
 	// SyncNow asks for a round at the next sweep.
 	SyncNow bool `json:"syncNow,omitempty"`
 	// Paused holds this VM alone: no rounds and no cutover until it is
@@ -2205,6 +2209,7 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		vm.State, vm.HyperVID, vm.CutOver, vm.CutoverAt, vm.Failures = mbDone, created, finished.UTC(), time.Time{}, 0
 		vm.CutoverPoint = time.Time{}
 		vm.Leftover, vm.CutoverFailed = nil, time.Time{}
+		vm.NeedsYou = nil
 		vm.Disks = result.Disks
 		vm.Rounds++
 		vm.LastSync = finished.UTC()
@@ -2227,6 +2232,7 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		histStatus = "ok"
 		vm.State, vm.Seeded, vm.Failures, vm.LastSync = mbReady, true, 0, finished.UTC()
 		vm.CutoverFailed = time.Time{}
+		vm.NeedsYou = nil
 		vm.Disks = result.Disks
 		vm.Rounds++
 		vm.Held = ""
@@ -2285,6 +2291,7 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		if item.Cutover {
 			// Never retried by itself: someone must look at the source.
 			vm.CutoverAt, vm.CutoverFailed = time.Time{}, finished.UTC()
+			vm.NeedsYou = mbCutoverNeedsYou(vm.Name, err, roundStart, roundEnd, createTried, result, finished)
 			if leftoverChecked {
 				vm.Leftover = leftover
 				mbMarkAdoptable(vm, leftover)

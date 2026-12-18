@@ -308,7 +308,7 @@ func hvCheckNodeFrom(computer string, answer hvCheckEngineAnswer, runErr error) 
 		}
 		return node
 	}
-	return &hvCheckNode{Computer: computer, Error: "The check gave no answer for this computer."}
+	return &hvCheckNode{Computer: computer, Error: "The check gave no answer for " + computer + "."}
 }
 
 // hvCheckClusterFrom reads the cluster answer.

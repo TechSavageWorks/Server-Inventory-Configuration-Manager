@@ -23,8 +23,8 @@ import (
 	"time"
 )
 
-// Paired Target Services registry (Double-Take-style Console -> Target
-// management). An Admin Console keeps paired Windows Target Services (and
+// Paired Target Services registry. An Admin Console keeps paired
+// Windows Target Services (and
 // Hyper-V host receivers) in Replication\targets.json, sealing each pairing
 // code with DPAPI so nothing secret is ever written in plain text or exposed
 // to the page.
@@ -42,35 +42,47 @@ type replTargetRecord struct {
 }
 
 type replTargetInfo struct {
-	OK              bool               `json:"ok"`
-	Computer        string             `json:"computer"`
-	OS              string             `json:"os,omitempty"`
-	Version         string             `json:"version,omitempty"`
-	IsHyperV        bool               `json:"isHyperV"`
-	RunningFromVHD  bool               `json:"runningFromVhd,omitempty"`
-	Folder          string             `json:"folder,omitempty"`
-	Capabilities    []string           `json:"capabilities,omitempty"`
-	VolSyncRunning  bool               `json:"volSyncRunning,omitempty"`
-	LiveCutRunning  bool               `json:"liveCutRunning,omitempty"`
-	BootHereRunning bool               `json:"bootHereRunning,omitempty"`
+	MonitorVersion  int               `json:"monitorVersion,omitempty"`
+	Monitors        []rmServiceRecord `json:"monitors,omitempty"`
+	MonitorProblem  string            `json:"monitorProblem,omitempty"`
+	OK              bool              `json:"ok"`
+	Computer        string            `json:"computer"`
+	OS              string            `json:"os,omitempty"`
+	Version         string            `json:"version,omitempty"`
+	IsHyperV        bool              `json:"isHyperV"`
+	RunningFromVHD  bool              `json:"runningFromVhd,omitempty"`
+	Folder          string            `json:"folder,omitempty"`
+	Capabilities    []string          `json:"capabilities,omitempty"`
+	VolSyncRunning  bool              `json:"volSyncRunning,omitempty"`
+	LiveCutRunning  bool              `json:"liveCutRunning,omitempty"`
+	BootHereRunning bool              `json:"bootHereRunning,omitempty"`
+	// StartupChecks is set by a Target Service that holds an agent pairing
+	// for background startup and application checks (rule 316): a console
+	// opening as administrator must leave it running.
+	StartupChecks   bool               `json:"startupChecks,omitempty"`
 	VolSyncHasCreds bool               `json:"volSyncHasCreds,omitempty"`
 	VolSyncPlan     *vsPlan            `json:"volSyncPlan,omitempty"`
 	LiveCut         *lcView            `json:"liveCut,omitempty"`
 	BootHereRecord  *bhRecord          `json:"bootHereRecord,omitempty"`
 	PermanentRecord *bhPermanentRecord `json:"permanentRecord,omitempty"`
 	FailoverCount   int                `json:"failoverCount,omitempty"`
+	// SwapCheck is the target's last Windows swap check (rule 292), with
+	// capability "swap-precheck".
+	SwapCheck *sfCheck `json:"swapCheck,omitempty"`
 }
 
 type replTargetLive struct {
-	Reachable bool            `json:"reachable"`
-	Error     string          `json:"error,omitempty"`
-	Checked   time.Time       `json:"checked,omitempty"`
-	Info      *replTargetInfo `json:"info,omitempty"`
+	LastContact time.Time       `json:"lastContact,omitempty"`
+	Reachable   bool            `json:"reachable"`
+	Error       string          `json:"error,omitempty"`
+	Checked     time.Time       `json:"checked,omitempty"`
+	Info        *replTargetInfo `json:"info,omitempty"`
 }
 
 // replTargetRow is the safe view of a paired Target Service sent to the UI.
 // It never carries the pairing code or sealed bytes.
 type replTargetRow struct {
+	Features   []mcFeature    `json:"features,omitempty"`
 	ID         string         `json:"id"`
 	Name       string         `json:"name"`
 	Address    string         `json:"address"`
@@ -219,6 +231,9 @@ func (c *replTargetClient) UpsertSourceLink(ctx context.Context, link targetSour
 }
 
 func (c *replTargetClient) StartLiveCutover(ctx context.Context, req targetLiveCutRequest) (int, []byte, error) {
+	if req.Rehearse {
+		return 0, nil, fmt.Errorf("a rehearsal cannot be sent to a cutover endpoint")
+	}
 	raw, err := json.Marshal(req)
 	if err != nil {
 		return 0, nil, err
@@ -305,6 +320,7 @@ func (c *replTargetConsole) loadLiveCache() {
 		}
 		if existing := c.live[record.ID]; existing != nil {
 			existing.Info = cached.Info
+			existing.LastContact = cached.LastContact
 			continue
 		}
 		cached.Reachable = false
@@ -442,13 +458,13 @@ func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, 
 				record.Pushed = true
 			}
 			c.targets[i] = record
-			c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: liveInfo}
+			c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: liveInfo}
 			c.saveLiveCacheLocked(true)
 			return record, c.saveLocked()
 		}
 	}
 	c.targets = append(c.targets, record)
-	c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: liveInfo}
+	c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: liveInfo}
 	c.saveLiveCacheLocked(true)
 	return record, c.saveLocked()
 }
@@ -501,7 +517,7 @@ func (c *replTargetConsole) Upsert(address, thumbprint, code, name, folder strin
 			}
 			c.targets[i] = record
 			if info != nil {
-				c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: info}
+				c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: info}
 				c.saveLiveCacheLocked(true)
 			}
 			return record, c.saveLocked()
@@ -509,7 +525,7 @@ func (c *replTargetConsole) Upsert(address, thumbprint, code, name, folder strin
 	}
 	c.targets = append(c.targets, record)
 	if info != nil {
-		c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: info}
+		c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Info: info}
 		c.saveLiveCacheLocked(true)
 	}
 	return record, c.saveLocked()
@@ -594,6 +610,7 @@ func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
 		cancel()
 		if err == nil {
 			live.Reachable = true
+			live.LastContact = time.Now().UTC()
 			live.Info = &info
 		}
 	}
@@ -602,6 +619,7 @@ func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
 		c.mu.Lock()
 		if prev := c.live[id]; prev != nil && prev.Info != nil {
 			live.Info = prev.Info
+			live.LastContact = prev.LastContact
 		}
 		c.mu.Unlock()
 	}
@@ -647,6 +665,9 @@ func (c *replTargetConsole) List() []replTargetRow {
 		}
 		if live := c.live[record.ID]; live != nil {
 			row.Live = *live
+		}
+		if info := row.Live.Info; info != nil {
+			row.Features = mcFeatureList(info.Version, info.Capabilities, true)
 		}
 		rows = append(rows, row)
 	}
