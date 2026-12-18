@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -375,4 +377,79 @@ func TestRoleHistoryConfiguration(t *testing.T) {
 		t.Fatal("accepted shorter predecessor", e)
 	}
 	requireOK(t, h.Verify(ctx, fs, r.Pinned, at))
+}
+
+// A descriptor may still read valid bytes after its directory entry
+// moves. An identical new copy at the original name has a different lock.
+// No writer should be admitted with a detached record.
+func TestRoleHistoryOpenFiles(t *testing.T) {
+	parallelFileTrial(t)
+	for _, kind := range []string{"roles", "vote0", "vote1", "floor"} {
+		t.Run(kind, func(t *testing.T) {
+			r := newRegister(t)
+			h := RoleHistory{Intervals: 1}
+			x := rollingPair(t, r, h)
+			x.flip(t)
+			requireOK(t, x.control.Close())
+			requireOK(t, h.Roll(x.config, *r, x.grant, x.sites, rolePoint(t, r, 3)))
+			name := guardPath(r.LogDir, 1)
+			switch kind {
+			case "vote0":
+				name = filepath.Join(x.config.Dirs[0], "writer.witness")
+			case "vote1":
+				name = filepath.Join(x.config.Dirs[1], "writer.witness")
+			case "floor":
+				name = filepath.Join(x.config.Guard.config.CursorDir, "copy.floor")
+			}
+			data, err := os.ReadFile(name)
+			requireOK(t, err)
+			for _, replace := range []bool{false, true} {
+				x.reopen(t)
+				requireOK(t, x.control.Check(x.grant, x.sites))
+				held := filepath.Join(t.TempDir(), "held")
+				if e := os.Rename(name, held); e != nil {
+					// A platform with exclusive sharing can deny the move.
+					if runtime.GOOS != "windows" {
+						t.Fatal(e)
+					}
+					requireOK(t, x.control.Check(x.grant, x.sites))
+					requireOK(t, x.control.Close())
+					requireOK(t, os.Rename(name, held))
+				} else {
+					if replace {
+						requireOK(t, os.WriteFile(name, data, 0600))
+					}
+					if err = x.control.Check(x.grant, x.sites); !errors.Is(err, ErrWriterPin) {
+						t.Errorf("detached %s replacement=%t accepted: %v", kind, replace, err)
+					}
+					requireOK(t, x.control.Close())
+					if replace {
+						copyName := filepath.Join(t.TempDir(), "copy")
+						requireOK(t, os.Rename(name, copyName))
+						got, e := os.ReadFile(copyName)
+						requireOK(t, e)
+						if !bytes.Equal(got, data) {
+							t.Fatal("modified detached copy")
+						}
+					}
+				}
+				if a, e := h.Open(x.config, *r); a != nil || e == nil {
+					t.Fatal("opened with missing record", e)
+				}
+				got, e := os.ReadFile(held)
+				requireOK(t, e)
+				if !bytes.Equal(got, data) {
+					t.Fatal("changed held record")
+				}
+				requireOK(t, os.Rename(held, name))
+				x.reopen(t)
+				requireOK(t, x.control.Check(x.grant, x.sites))
+				if x.grants != 0 {
+					t.Fatal("writer invoked")
+				}
+				rolePoint(t, r, 4)
+				requireOK(t, x.control.Close())
+			}
+		})
+	}
 }

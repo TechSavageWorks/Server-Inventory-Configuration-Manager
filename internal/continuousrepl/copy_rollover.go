@@ -61,6 +61,46 @@ type roleSegment struct {
 	dir           string
 	number, width uint64
 	archived      [32]byte
+	records       [4]roleRecord
+}
+
+// An open handle may survive a rename. A byte-identical replacement
+// does not carry the original file lock. Retain identities from the
+// four locked handles, including the active file behind a prefix view.
+// These checks still require private, cooperatively managed directories.
+type roleRecord struct {
+	name   string
+	opened os.FileInfo
+}
+
+func (s *roleSegment) bind(a *copyOwner, g *GuardLog) error {
+	active := g.store.file
+	if p, ok := active.(guardPrefix); ok {
+		active = p.journalFile
+	}
+	files := [4]journalFile{active, a.witnesses[0].store.file, a.witnesses[1].store.file, a.floor.store.file}
+	for i, raw := range files {
+		f, ok := raw.(*os.File)
+		if !ok {
+			return ErrWriterPin
+		}
+		info, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		s.records[i] = roleRecord{f.Name(), info}
+	}
+	return nil
+}
+
+func (s *roleSegment) checkNames() error {
+	for _, r := range s.records {
+		got, err := os.Stat(r.name)
+		if err != nil || !os.SameFile(r.opened, got) {
+			return errors.Join(ErrWriterPin, ErrReconcile, err)
+		}
+	}
+	return nil
 }
 
 func (r *registeredRoles) point() GuardPoint {
@@ -86,7 +126,7 @@ func (h RoleHistory) Open(cfg CopyConfig, reg RoleRegister) (*CopyAuthority, err
 	if err != nil {
 		return nil, errors.Join(ErrWriterPin, err, a.close())
 	}
-	a.roles, err = h.attach(reg, at, false)
+	a.roles, err = h.attach(a, reg, at, false)
 	if err == nil {
 		err = a.compare(a.witnesses[0].current, nil)
 	}
@@ -153,7 +193,7 @@ func (s *roleSegment) check() error {
 	if err != nil || s.archived != got {
 		return errors.Join(ErrWriterPin, ErrReconcile, err)
 	}
-	return nil
+	return s.checkNames()
 }
 
 // The active file is locked exclusively. Verify every preceding signature
@@ -165,7 +205,7 @@ func (s *roleSegment) verify(g *GuardLog) error {
 		return err
 	}
 	if s.number == 0 {
-		return nil
+		return s.checkNames()
 	}
 	key := g.key.Public().(ed25519.PublicKey)
 	files := os.DirFS(s.dir)
@@ -189,7 +229,7 @@ func (s *roleSegment) verify(g *GuardLog) error {
 	return s.check()
 }
 
-func (h RoleHistory) attach(reg RoleRegister, exact GuardPoint, rolling bool) (*registeredRoles, error) {
+func (h RoleHistory) attach(a *copyOwner, reg RoleRegister, exact GuardPoint, rolling bool) (*registeredRoles, error) {
 	at, err := h.locate(exact)
 	if err != nil {
 		return nil, err
@@ -202,6 +242,9 @@ func (h RoleHistory) attach(reg RoleRegister, exact GuardPoint, rolling bool) (*
 	}
 	if g.point != at.Point {
 		return nil, errors.Join(ErrWriterPin, g.Close())
+	}
+	if err = s.bind(a, g); err != nil {
+		return nil, errors.Join(ErrWriterPin, err, g.Close())
 	}
 	if err = s.verify(g); err != nil {
 		return nil, errors.Join(ErrWriterPin, err, g.Close())
@@ -253,7 +296,7 @@ func (h RoleHistory) continueRole(cfg CopyConfig, reg RoleRegister, g CopyGrant,
 	if err != nil || !resume && current != prior || resume && current.Index != prior.Index+1 {
 		return errors.Join(ErrWriterPin, err)
 	}
-	a.roles, err = h.attach(reg, prior, true)
+	a.roles, err = h.attach(a, reg, prior, true)
 	if err != nil {
 		return err
 	}
@@ -321,7 +364,7 @@ func (h RoleHistory) continueRole(cfg CopyConfig, reg RoleRegister, g CopyGrant,
 	if err = log.Close(); err != nil {
 		return errors.Join(ErrReconcile, err)
 	}
-	a.roles, err = h.attach(reg, next, false)
+	a.roles, err = h.attach(a, reg, next, false)
 	if err != nil {
 		return errors.Join(ErrReconcile, err)
 	}
