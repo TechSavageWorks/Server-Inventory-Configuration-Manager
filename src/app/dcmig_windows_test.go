@@ -99,3 +99,21 @@ func TestDCMigrationScriptReadsEveryDeploymentResult(t *testing.T) {
 		t.Fatalf("%d deployment checks read every result, want 7", n)
 	}
 }
+// A domain's NetBIOS name does not answer a name query, so the forest check
+// also asks the server's DNS servers, when they are DCs, for their domain
+// and its short name, anonymously (lab 2026-12-18: LABTEST was reported free
+// while the domain lab.example.test (LABTEST) ran).
+func TestDCMigrationScriptFindsADomainsNetBIOSName(t *testing.T) {
+	text := string(dcScriptData)
+	for _, want := range []string{
+		"[System.DirectoryServices.Protocols.AuthType]::Anonymous",
+		"'defaultNamingContext'",
+		"& nltest.exe ('/dsgetdc:' + $other) /RET_NETBIOS",
+		"'^\\s*Dom Name:\\s*(\\S+)'",
+		"('The domain ' + $other + ' already uses the NetBIOS name '",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("forest check misses %q", want)
+		}
+	}
+}

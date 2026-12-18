@@ -321,8 +321,43 @@ $forestCheckBlock = {
     }
     $nb = @()
     try { $nb = @(Resolve-DnsName -Name $NetBIOS -LlmnrNetbiosOnly -ErrorAction Stop) } catch { }
+    $nbUsed = $false
     if ($nb.Count -gt 0 -and $NetBIOS -ne $env:COMPUTERNAME) {
-        Add-Finding 'blocker' 'forest-netbios-used' ('A computer or domain named ' + $NetBIOS + ' already answers on this network (' + [string]$nb[0].IPAddress + ').') 'Choose another NetBIOS name: the domain''s short name must differ from every computer and domain on the network.'
+        $nbUsed = $true
+        $at = @($nb | Where-Object { [string]$_.IPAddress -match '^\d+\.\d+\.\d+\.\d+$' } | ForEach-Object { [string]$_.IPAddress }) + @($nb | ForEach-Object { [string]$_.IPAddress })
+        Add-Finding 'blocker' 'forest-netbios-used' ('A computer or domain named ' + $NetBIOS + ' already answers on this network (' + $at[0] + ').') 'Choose another NetBIOS name: the domain''s short name must differ from every computer and domain on the network.'
+    }
+    if (-not $nbUsed) {
+        # A domain's NetBIOS name does not answer a name query (lab
+        # 2026-12-18: LABTEST was free by that test while the domain
+        # lab.example.test (LABTEST) ran). When this server's DNS servers are
+        # domain controllers, ask each anonymously for its domain (RootDSE)
+        # and that domain's short name (the DC locator's CLDAP ping).
+        try {
+            Add-Type -AssemblyName System.DirectoryServices.Protocols -ErrorAction Stop
+            foreach ($ip in @(Get-DnsClientServerAddress -AddressFamily IPv4 | ForEach-Object { $_.ServerAddresses } | Where-Object { $_ -and $_ -notmatch '^127\.' } | Select-Object -Unique -First 4)) {
+                $other = ''
+                try {
+                    $ldap = New-Object System.DirectoryServices.Protocols.LdapConnection((New-Object System.DirectoryServices.Protocols.LdapDirectoryIdentifier([string]$ip, 389)), $null, [System.DirectoryServices.Protocols.AuthType]::Anonymous)
+                    $ldap.Timeout = [TimeSpan]::FromSeconds(5)
+                    try { $nc = [string]($ldap.SendRequest((New-Object System.DirectoryServices.Protocols.SearchRequest('', '(objectClass=*)', 'Base', 'defaultNamingContext'))).Entries[0].Attributes['defaultNamingContext'][0]) }
+                    finally { $ldap.Dispose() }
+                    $other = ($nc -replace '^DC=', '') -replace ',DC=', '.'
+                }
+                catch { continue }
+                if (-not $other) { continue }
+                $previous = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                $flat = ''
+                try { foreach ($l in @(& nltest.exe ('/dsgetdc:' + $other) /RET_NETBIOS 2>&1 | ForEach-Object { [string]$_ })) { if ($l -match '^\s*Dom Name:\s*(\S+)') { $flat = $Matches[1] } } }
+                finally { $ErrorActionPreference = $previous }
+                if ($flat -and $flat -eq $NetBIOS) {
+                    Add-Finding 'blocker' 'forest-netbios-used' ('The domain ' + $other + ' already uses the NetBIOS name ' + $NetBIOS + ' (its DC at ' + [string]$ip + ' is this server''s DNS server).') 'Choose another NetBIOS name: the domain''s short name must differ from every computer and domain on the network.'
+                    break
+                }
+            }
+        }
+        catch { }
     }
     try {
         $feature = Get-WindowsFeature -Name 'AD-Domain-Services'
