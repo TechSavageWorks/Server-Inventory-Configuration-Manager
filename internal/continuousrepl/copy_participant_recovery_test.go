@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -124,7 +125,10 @@ func TestParticipantInterruption(t *testing.T) {
 func interruptPoint(t *testing.T, peer bool, stop string, step int) {
 	t.Helper()
 	r := newRegister(t)
-	p := newPointPeer(t, r)
+	interruptParticipant(t, r, newPointPeer(t, r), peer, stop, step)
+}
+func interruptParticipant(t *testing.T, r *RoleRegister, p rolePeer, peer bool, stop string, step int) {
+	t.Helper()
 	at := uint64(step)
 	if peer {
 		at += 2
@@ -218,27 +222,31 @@ func interruptPoint(t *testing.T, peer bool, stop string, step int) {
 	x.reopenOwner(t)
 	x.config.Guard = x.owner
 	saved := roleBytes(t, rolePaths(x))
-	path := guardPath(p.boot.Keeper.Dir, 0)
+	evidence := p.evidence()
+	path := evidence.log
 	image, e := os.ReadFile(path)
 	requireOK(t, e)
 	size := int(at) * guardEntry
 	switch stop {
 	case "partial":
 		size += guardBody
-	case "committed", "drop":
+	case "before":
+	default:
 		size += guardEntry
 	}
 	if len(image) != size {
 		t.Fatal("unexpected durable boundary", len(image), size)
 	}
-	if stop == "partial" {
+	tip := inspectDecisionTip(t, evidence, image, stop)
+	partial := stop == "partial" || stop == "tip-partial"
+	if partial {
 		p.start(t, "refuse", 0)
 	} else {
 		p.start(t, "", 0)
 	}
 	r.Advance = p.advance
 	a, e = OpenRegisteredCopies(x.config, *r)
-	if stop == "partial" || stop == "before" {
+	if partial || stop == "before" {
 		requireError(t, e, ErrWriterPin)
 		if a != nil {
 			t.Fatal("unacknowledged replacement opened")
@@ -253,7 +261,7 @@ func interruptPoint(t *testing.T, peer bool, stop string, step int) {
 		}
 		after, e := os.ReadFile(path)
 		requireOK(t, e)
-		if !bytes.Equal(image, after) {
+		if !bytes.Equal(image, after) || !bytes.Equal(tip, inspectDecisionTip(t, evidence, after, stop)) {
 			t.Fatal("modified independent evidence")
 		}
 		for i, b := range roleBytes(t, rolePaths(x)) {
@@ -294,6 +302,15 @@ func interruptPoint(t *testing.T, peer bool, stop string, step int) {
 	if calls != wantCalls || x.grants != calls {
 		t.Fatal("duplicate observation")
 	}
+	p.stop(t, 0)
+	if evidence.receipt != "" {
+		after, err := os.ReadFile(path)
+		requireOK(t, err)
+		if !bytes.HasPrefix(after, image) {
+			t.Fatal("modified original decisions")
+		}
+		inspectDecisionTip(t, evidence, after, "recovered")
+	}
 	t.Logf("decision=%d loss=%s result=retained calls=%d", at, stop, calls)
 }
 
@@ -302,13 +319,16 @@ func interruptPoint(t *testing.T, peer bool, stop string, step int) {
 // copies from it, then restore combinations without touching the keeper.
 func TestParticipantRestore(t *testing.T) {
 	r := newRegister(t)
-	p := newPointPeer(t, r)
+	restoreParticipant(t, r, newPointPeer(t, r))
+}
+func restoreParticipant(t *testing.T, r *RoleRegister, p rolePeer) {
+	t.Helper()
 	p.start(t, "", 0)
 	first := copyPair(t, r)
 	original := closeRoleImage(t, first)
 	initial := rolePoint(t, r, 1)
 	p.stop(t, 0)
-	prior := duplicateRoleFiles(t, p.boot.Keeper.Dir)
+	prior := duplicateRoleFiles(t, filepath.Dir(p.evidence().log))
 	p.start(t, "", 0)
 	v := restoreCompetitor(t, original, *r)
 	v.flip(t)
@@ -403,10 +423,10 @@ func TestParticipantRestore(t *testing.T) {
 	// Deliberate negative control on private copies. Even a fresh signed
 	// read cannot distinguish a complete rollback of the third participant.
 	// Check only, do not run a writer from the restored grant.
-	current := p.boot.Keeper.Dir
-	p.boot.Keeper.Dir = t.TempDir()
+	current := filepath.Dir(p.evidence().log)
+	p.move(t.TempDir())
 	p.start(t, "refuse", 0)
-	p.boot.Keeper.Dir = prior
+	p.move(prior)
 	p.start(t, "", 0)
 	if initial != rolePoint(t, r, 1) {
 		t.Fatal("rollback control did not restore initial value")
@@ -416,7 +436,7 @@ func TestParticipantRestore(t *testing.T) {
 	requireOK(t, a.Check(original.Initial, stale))
 	requireOK(t, a.Close())
 	p.stop(t, 0)
-	p.boot.Keeper.Dir = current
+	p.move(current)
 	p.start(t, "", 0)
 	_, err = OpenRegisteredCopies(cfg, *r)
 	requireError(t, err, ErrWriterPin)
@@ -430,7 +450,10 @@ func TestParticipantRestore(t *testing.T) {
 // proposed writer interval. A lost success leaves both callers uncertain,
 // even when their local reservation bytes agree with the current point.
 func TestParticipantCompetingWriters(t *testing.T) {
-	full := participantMatrix(t)
+	competeParticipants(t, participantMatrix(t), func(t *testing.T, r *RoleRegister) rolePeer { return newPointPeer(t, r) })
+}
+func competeParticipants(t *testing.T, full bool, newPeer func(*testing.T, *RoleRegister) rolePeer) {
+	t.Helper()
 	for _, peer := range []bool{false, true} {
 		for _, fault := range []string{"", "drop", "committed"} {
 			if !full && (peer || fault != "") {
@@ -438,7 +461,7 @@ func TestParticipantCompetingWriters(t *testing.T) {
 			}
 			t.Run(fmt.Sprintf("peer-%t/fault-%s", peer, fault), func(t *testing.T) {
 				r := newRegister(t)
-				p := newPointPeer(t, r)
+				p := newPeer(t, r)
 				step := uint64(2)
 				if peer {
 					step += 2

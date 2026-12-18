@@ -121,6 +121,11 @@ func TestRoleHistoryBounds(t *testing.T) {
 // have two bridge entries and 32,766 transitions. Select actual capacity
 // explicitly, leaving a short complete crossing in ordinary coverage.
 func TestRoleHistoryCapacity(t *testing.T) {
+	r := newRegister(t)
+	exerciseRoleCapacity(t, r, newPointPeer(t, r))
+}
+func exerciseRoleCapacity(t *testing.T, r *RoleRegister, p rolePeer) {
+	t.Helper()
 	h := RoleHistory{Intervals: 2}
 	cycles := 1
 	switch os.Getenv("SIMM_ROLE_HISTORY") {
@@ -130,15 +135,18 @@ func TestRoleHistoryCapacity(t *testing.T) {
 		cycles = 2
 	case "full":
 		h.Intervals = 16383
+	case "bridges":
+		cycles = 4
+	case "four":
+		h.Intervals = 16383
+		cycles = 4
 	case "twice":
 		h.Intervals = 16383
 		cycles = 2
 	default:
-		t.Fatal("expected SIMM_ROLE_HISTORY unset, paired, full or twice")
+		t.Fatal("expected SIMM_ROLE_HISTORY unset, paired, bridges, full, twice or four")
 	}
 	width := 1 + 2*h.Intervals
-	r := newRegister(t)
-	p := newPointPeer(t, r)
 	p.start(t, "committed", width+1)
 	x := rollingPair(t, r, h)
 	first := x.grant
@@ -183,7 +191,11 @@ func TestRoleHistoryCapacity(t *testing.T) {
 			requireError(t, h.Roll(x.config, *r, x.grant, x.sites, prior), ErrReconcile)
 			done()
 			p.stop(t, 0)
-			p.start(t, "", 0)
+			if i < cycles {
+				p.start(t, "drop", uint64(i+1)*width+1)
+			} else {
+				p.start(t, "", 0)
+			}
 		}
 		committed := rolePoint(t, r, prior.Index+1)
 		if a, err := h.Open(x.config, *r); a != nil || err == nil {
@@ -226,9 +238,27 @@ func TestRoleHistoryCapacity(t *testing.T) {
 	p.start(t, "", 0)
 	x.reopen(t)
 	requireOK(t, x.control.Check(x.grant, x.sites))
+	// Four full files, their bridges and the verified write consume
+	// every decision after enrollment. Refuse both kinds of new work
+	// even though there is space left in the active local file.
+	if cycles == 4 && h.Intervals == 16383 && r.limit != 0 {
+		if final.Index != decisionEntries-1 || r.limit != final.Index {
+			t.Fatal("wrong holder limit")
+		}
+		g := x.grant
+		_, err := x.control.Release(g, x.sites, ed25519.Sign(x.keys[g.Site], g.ReleaseBytes()))
+		requireError(t, err, ErrBudget)
+		calls := 0
+		requireError(t, captureCopy(x, x.change(t), &calls), ErrBudget)
+		if calls != 0 || x.grants != 1 || rolePoint(t, r, final.Index) != final {
+			t.Fatal("advanced an exhausted holder")
+		}
+		requireOK(t, x.control.Check(g, x.sites))
+		t.Logf("holder full decisions=%d rejected=2 extra_calls=%d", final.Index, calls)
+	}
 	requireOK(t, x.control.Close())
 	requireOK(t, h.Verify(context.Background(), os.DirFS(r.LogDir), r.Pinned, final))
 	t.Logf("segments=%d switches=%d final=%d site=%d verified_writes=%d elapsed_ns=%d", cycles+1, switches, final.Index, x.grant.Site, x.grants, time.Since(start).Nanoseconds())
 	p.stop(t, 0)
-	replaySwitches(t, x, p.boot.Keeper, first, final, cycles, h.Intervals)
+	replaySwitches(t, x, p.evidence(), first, final, cycles, h.Intervals)
 }

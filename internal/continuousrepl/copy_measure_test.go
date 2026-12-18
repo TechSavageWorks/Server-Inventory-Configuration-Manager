@@ -22,36 +22,37 @@ func measureRoles(t *testing.T, segment int, phase string) func() {
 	if os.Getenv("SIMM_ROLE_TIMING") != "1" {
 		return func() {}
 	}
-	sample := func() (uint64, uint64, uint64) {
-		var m runtime.MemStats
-		runtime.ReadMemStats(&m)
-		var n, c uint64
-		if runtime.GOOS == "linux" {
-			b, err := os.ReadFile("/proc/self/io")
-			requireOK(t, err)
-			for _, line := range bytes.Split(b, []byte{'\n'}) {
-				if bytes.HasPrefix(line, []byte("rchar:")) {
-					_, err = fmt.Sscanf(string(line), "rchar: %d", &n)
-					requireOK(t, err)
-				}
-				if bytes.HasPrefix(line, []byte("syscr:")) {
-					_, err = fmt.Sscanf(string(line), "syscr: %d", &c)
-					requireOK(t, err)
-				}
-			}
-			if n == 0 || c == 0 {
-				t.Fatal("missing process read counters")
-			}
-		}
-		return n, c, m.HeapAlloc
-	}
-	n, c, _ := sample()
+	n, c, _ := sampleRoleCost(t)
 	start := time.Now()
 	return func() {
 		elapsed := time.Since(start)
-		after, reads, heap := sample()
+		after, reads, heap := sampleRoleCost(t)
 		t.Logf("cost segment=%d phase=%s ns=%d read_bytes=%d read_calls=%d heap=%d", segment, phase, elapsed.Nanoseconds(), after-n, reads-c, heap)
 	}
+}
+
+func sampleRoleCost(t *testing.T) (uint64, uint64, uint64) {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	var n, c uint64
+	if runtime.GOOS == "linux" {
+		b, err := os.ReadFile("/proc/self/io")
+		requireOK(t, err)
+		for _, line := range bytes.Split(b, []byte{'\n'}) {
+			if bytes.HasPrefix(line, []byte("rchar:")) {
+				_, err = fmt.Sscanf(string(line), "rchar: %d", &n)
+				requireOK(t, err)
+			}
+			if bytes.HasPrefix(line, []byte("syscr:")) {
+				_, err = fmt.Sscanf(string(line), "syscr: %d", &c)
+				requireOK(t, err)
+			}
+		}
+		if n == 0 || c == 0 {
+			t.Fatal("missing process read counters")
+		}
+	}
+	return n, c, m.HeapAlloc
 }
 
 // Reconstruct votes from the application trace, separately from the
@@ -76,9 +77,9 @@ type replayReader struct {
 	tip  GuardPoint
 }
 
-func readRoleFile(t *testing.T, dir string, n int, pub ed25519.PublicKey) *replayReader {
+func readRoleFile(t *testing.T, path string, pub ed25519.PublicKey) *replayReader {
 	t.Helper()
-	f, e := os.Open(guardPath(dir, uint64(n)))
+	f, e := os.Open(path)
 	requireOK(t, e)
 	r := &replayReader{bufio.NewReader(f), f, pub, GuardPoint{}}
 	t.Cleanup(func() {
@@ -112,19 +113,22 @@ func (r *replayReader) finish(t *testing.T) {
 	r.file = nil
 }
 
-func replaySwitches(t *testing.T, x *copyFixture, k testKeeper, g CopyGrant, final GuardPoint, cycles int, intervals uint64) {
+func replaySwitches(t *testing.T, x *copyFixture, k peerEvidence, g CopyGrant, final GuardPoint, cycles int, intervals uint64) {
 	t.Helper()
 	r := x.register
-	peer := readRoleFile(t, k.Dir, 0, k.Key.Public().(ed25519.PublicKey))
-	peer.take(t, sha256.Sum256(append([]byte("registered-copy-test/v1"), r.Pinned...)))
-	if peer.tip != k.First {
+	peer := readRoleFile(t, k.log, k.pub)
+	if k.receipt == "" {
+		k.marker = sha256.Sum256(append([]byte("registered-copy-test/v1"), r.Pinned...))
+	}
+	peer.take(t, k.marker)
+	if peer.tip != k.first {
 		t.Fatal("different enrollment")
 	}
 	var bridge, completion []byte
 	var decisions, entries uint64
 	var got GuardPoint
 	for i := 0; i <= cycles; i++ {
-		log := readRoleFile(t, r.LogDir, i, r.Pinned)
+		log := readRoleFile(t, guardPath(r.LogDir, uint64(i)), r.Pinned)
 		h := sha256.New()
 		record := func(state [32]byte, decision bool) []byte {
 			b := log.take(t, state)
@@ -173,6 +177,13 @@ func replaySwitches(t *testing.T, x *copyFixture, k testKeeper, g CopyGrant, fin
 		log.finish(t)
 	}
 	peer.finish(t)
+	if k.receipt != "" {
+		b, err := os.ReadFile(k.receipt)
+		requireOK(t, err)
+		if len(b) != 136 || sha256.Sum256(b) != peer.tip.Digest {
+			t.Fatal("wrong independently stored receipt")
+		}
+	}
 	if got != final || g != x.grant || peer.tip.Index != decisions+1 || entries != decisions+uint64(cycles) {
 		t.Fatal("replayed history differs")
 	}
