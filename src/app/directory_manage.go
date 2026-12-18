@@ -33,6 +33,7 @@ const (
 	dxActUnlock       = "acctunlock"
 	dxActMove         = "move"
 	dxActNewOU        = "newou"
+	dxActAddUPNSuffix = "addupnsuffix"
 	dxActDismountDB   = "dismountdb"
 	dxActMaxOUNameLen = 64
 )
@@ -44,11 +45,25 @@ var (
 	dxGPLinkPattern  = regexp.MustCompile(`^(\[LDAP://[^\[\]]{1,1000};[0-9]+\])*$`)
 )
 
+var dxDNSLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func dxValidUPNSuffix(s string) bool {
+	if len(s) > 253 || !strings.Contains(s, ".") {
+		return false
+	}
+	for _, label := range strings.Split(s, ".") {
+		if !dxDNSLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
 // dxManageKind says whether a fix kind is a tree action.
 func dxManageKind(kind string) bool {
 	switch kind {
 	case dxActLinkOn, dxActLinkOff, dxActEnforce, dxActUnenforce, dxActLinkRemove, dxActBlock, dxActUnblock,
-		dxActEnable, dxActDisable, dxActUnlock, dxActMove, dxActNewOU, dxActDismountDB:
+		dxActEnable, dxActDisable, dxActUnlock, dxActMove, dxActNewOU, dxActAddUPNSuffix, dxActDismountDB:
 		return true
 	}
 	return false
@@ -206,6 +221,19 @@ func dxManageOffer(r dxResult, fix string, items []string) (dxOffer, dxFixReques
 		o.Say = "Moves " + name + " to " + dest + ". Group Policy linked to its new place applies at the next refresh instead of what is linked to its current place; its groups, password and attributes stay as they are. Domain controllers, the built-in Administrator and krbtgt are never moved here."
 		o.Undo = "Can be undone from Changes made, which moves it back."
 		o.Button = "Move…"
+	case dxActAddUPNSuffix:
+		if len(items) != 1 || !strings.EqualFold(strings.TrimSpace(target), ad.DomainDN) {
+			return o, req, errors.New("Choose the domain root and type one alternate sign-in suffix.")
+		}
+		suffix := strings.ToLower(strings.TrimSpace(items[0]))
+		if !dxValidUPNSuffix(suffix) {
+			return o, req, errors.New("Type a DNS-style suffix such as example.com, without @.")
+		}
+		req.Items = []string{suffix}
+		o.Title = "Add alternate UPN suffix " + suffix
+		o.Button = "Add UPN suffix…"
+		o.Say = "Adds @" + suffix + " as a sign-in suffix in the forest " + ad.Forest + ". No user's sign-in name changes."
+		o.Undo = "SIMM does not remove a suffix. Check that no account is using it before removing it in Active Directory Domains and Trusts."
 	case dxActNewOU:
 		if len(items) != 1 {
 			return o, req, errors.New("Type the name of the new OU.")
