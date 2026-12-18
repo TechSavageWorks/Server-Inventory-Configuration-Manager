@@ -318,7 +318,7 @@ func (h RoleHistory) attach(a *copyOwner, reg RoleRegister, exact GuardPoint, ro
 	if err = s.verify(g); err != nil {
 		return nil, errors.Join(ErrWriterPin, err, g.Close())
 	}
-	return &registeredRoles{log: g, current: reg.Current, advance: reg.Advance, segment: s}, nil
+	return &registeredRoles{log: g, limit: reg.limit, current: reg.Current, advance: reg.Advance, segment: s}, nil
 }
 
 // Roll consumes the exact final ready point after inspection of the
@@ -407,6 +407,9 @@ func (h RoleHistory) continueRole(cfg CopyConfig, reg RoleRegister, g CopyGrant,
 		}
 		if err = guardAbsent(guardPath(reg.LogDir, number)); err != nil {
 			return err
+		}
+		if reg.limit != 0 && prior.Index >= reg.limit {
+			return ErrBudget
 		}
 		if err = reg.Advance(prior, next); err != nil {
 			return errors.Join(ErrReconcile, err)

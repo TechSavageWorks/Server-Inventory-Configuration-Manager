@@ -41,7 +41,7 @@ func newRegister(t *testing.T) *RoleRegister {
 	pub, key, err := ed25519.GenerateKey(nil)
 	requireOK(t, err)
 	owner := new(roleTip)
-	return &RoleRegister{t.TempDir(), key, pub, owner.read, owner.advance}
+	return &RoleRegister{LogDir: t.TempDir(), Signer: key, Pinned: pub, Current: owner.read, Advance: owner.advance}
 }
 
 func rolePoint(t *testing.T, r *RoleRegister, index uint64) GuardPoint {

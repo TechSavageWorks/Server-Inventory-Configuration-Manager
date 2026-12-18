@@ -27,6 +27,8 @@ type RoleRegister struct {
 	Pinned  ed25519.PublicKey
 	Current func() (GuardPoint, error)
 	Advance func(old, next GuardPoint) error
+	limit   uint64       // Maximum decision index for a bounded holder. Zero leaves the original register unchanged.
+	holder  *DecisionPin // Only for a separately provisioned decision owner.
 }
 
 // InitialGrant derives the one enrollment proposal from the original
@@ -68,7 +70,7 @@ func (r *RoleRegister) bind(a *copyOwner, dirs [2]string) error {
 	}
 	g := a.guard.config
 	for _, key := range []ed25519.PublicKey{g.Pinned, g.Local.key[:], a.keys[0], a.keys[1]} {
-		if bytes.Equal(key, r.Pinned) {
+		if bytes.Equal(key, r.Pinned) || r.holder != nil && (bytes.Equal(key, r.holder.Holder[:]) || bytes.Equal(key, r.holder.Client[:])) {
 			return ErrWriterPin
 		}
 	}
@@ -88,6 +90,16 @@ func (r *RoleRegister) bind(a *copyOwner, dirs [2]string) error {
 	r.Signer = bytes.Clone(r.Signer)
 	b := append([]byte("continuousrepl/registered-copies/v1"), a.lineage[:]...)
 	a.lineage = sha256.Sum256(append(b, r.Pinned...))
+	// A second enrollment with the same role signer is a distinct
+	// lineage. Bind the original signed marker to both votes and the
+	// floor, leaving the original register format unchanged.
+	if p := r.holder; p != nil {
+		if !p.valid() || !bytes.Equal(p.Role[:], r.Pinned) {
+			return ErrWriterPin
+		}
+		id := append([]byte("continuousrepl/independent-copies/v1"), a.lineage[:]...)
+		a.lineage = sha256.Sum256(append(id, p.First[:]...))
+	}
 	return nil
 }
 
@@ -98,6 +110,7 @@ type registeredRoles struct {
 	current func() (GuardPoint, error)
 	advance func(GuardPoint, GuardPoint) error
 	segment *roleSegment
+	limit   uint64
 }
 
 func roleState(vote witnessWord) [32]byte {
@@ -127,7 +140,7 @@ func (r RoleRegister) attach(initial *witnessWord) (*registeredRoles, error) {
 		return nil, err
 	}
 	log.role = new(roleImage)
-	return &registeredRoles{log: log, current: r.Current, advance: r.Advance}, nil
+	return &registeredRoles{log: log, limit: r.limit, current: r.Current, advance: r.Advance}, nil
 }
 
 // A minimum prefix alone cannot distinguish a signed but unacknowledged
@@ -172,7 +185,11 @@ func (r *registeredRoles) room() error {
 		}
 	}
 	need := 1 + i%2
-	if i > limit-need || r.point().Index > math.MaxUint64-need {
+	last := r.limit
+	if last == 0 {
+		last = math.MaxUint64
+	}
+	if i > limit-need || last < need || r.point().Index > last-need {
 		return ErrBudget
 	}
 	return nil
