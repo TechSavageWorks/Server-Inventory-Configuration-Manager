@@ -14,6 +14,13 @@ package main
 // untagged, so go test covers it on any platform:
 //   dcmig.go         model, suggested settings from the old DC, checks
 //   dcmig_runner.go  plans and their steps, scheduling and rollback
+//
+// A plan is one of three kinds (rule 326, 2026-12-18, owner: "can the app
+// currently build a new domain controller when not migrating from an old
+// one?", then "yes" to building it): replace an old DC (the original
+// tool), add a DC to a domain that already has one (only the build phase,
+// read through any writable DC of the domain), or create a new forest on a
+// workgroup server (Install-ADDSForest, no other DC at all).
 
 import (
 	"errors"
@@ -45,6 +52,40 @@ var dcRoleNames = map[string]string{
 	dcRoleInfrastructure: "Infrastructure master",
 }
 
+// What a plan does.
+const (
+	dcKindReplace = ""       // build a new DC, move the roles, retire the old one
+	dcKindAdd     = "add"    // add a DC to an existing domain; nothing retires
+	dcKindForest  = "forest" // create a new forest and domain on a workgroup server
+)
+
+var dcKindNames = map[string]string{
+	"replace":    "Replace a domain controller",
+	dcKindAdd:    "Add a domain controller to a domain",
+	dcKindForest: "Create a new forest",
+}
+
+// dcValidKind accepts the kinds the page sends ("replace" is the same as "").
+func dcValidKind(kind string) (string, bool) {
+	switch strings.TrimSpace(kind) {
+	case "", "replace":
+		return dcKindReplace, true
+	case dcKindAdd:
+		return dcKindAdd, true
+	case dcKindForest:
+		return dcKindForest, true
+	}
+	return "", false
+}
+
+// The functional level a new forest gets. Windows Server 2016 is the
+// highest level every supported domain controller (2016, 2019, 2022, 2025)
+// can join, and the lowest Windows Server 2025 accepts.
+const dcForestMode = "WinThreshold"
+
+// The built-in site of a new forest.
+const dcDefaultSite = "Default-First-Site-Name"
+
 // How clients find the new DC after the old one retires.
 const (
 	dcIPTakeover = "takeover" // the new DC takes the old DC's address after demotion
@@ -62,6 +103,7 @@ const (
 	dcStepJoin    = "join"    // join the new server to the domain (only when it is not)
 	dcStepInstall = "install" // add the AD DS (and DNS) roles
 	dcStepPromote = "promote" // Install-ADDSDomainController, restart
+	dcStepForest  = "forest"  // Install-ADDSForest on a workgroup server, restart (new forest only)
 	dcStepVerify  = "verify"  // advertising, SYSVOL ready, replication working
 	dcStepRoles   = "roles"   // move (or seize) the FSMO roles, time source
 	dcStepRepoint = "repoint" // DHCP DNS options, DNS client settings, forwarders
@@ -69,13 +111,14 @@ const (
 	dcStepIP      = "ipswap"  // the new DC takes the old DC's address
 )
 
-var dcStepOrder = []string{dcStepHealth, dcStepJoin, dcStepInstall, dcStepPromote, dcStepVerify, dcStepRoles, dcStepRepoint, dcStepDemote, dcStepIP}
+var dcStepOrder = []string{dcStepHealth, dcStepJoin, dcStepInstall, dcStepPromote, dcStepForest, dcStepVerify, dcStepRoles, dcStepRepoint, dcStepDemote, dcStepIP}
 
 var dcStepNames = map[string]string{
 	dcStepHealth:  "Check the domain",
 	dcStepJoin:    "Join the new server to the domain",
 	dcStepInstall: "Add the domain controller roles",
 	dcStepPromote: "Promote the new server",
+	dcStepForest:  "Create the forest",
 	dcStepVerify:  "Wait until the new DC is working",
 	dcStepRoles:   "Move the FSMO roles",
 	dcStepRepoint: "Repoint DNS and DHCP",
@@ -92,7 +135,7 @@ const (
 )
 
 var dcPhaseSteps = map[string][]string{
-	dcPhaseBuild:   {dcStepHealth, dcStepJoin, dcStepInstall, dcStepPromote, dcStepVerify},
+	dcPhaseBuild:   {dcStepHealth, dcStepJoin, dcStepInstall, dcStepPromote, dcStepForest, dcStepVerify},
 	dcPhaseCutover: {dcStepRoles, dcStepRepoint},
 	dcPhaseRetire:  {dcStepDemote, dcStepIP},
 	dcPhaseCheck:   {dcStepHealth},
@@ -103,6 +146,29 @@ var dcPhaseNames = map[string]string{
 	dcPhaseCutover: "Move the roles",
 	dcPhaseRetire:  "Retire the old DC",
 	dcPhaseCheck:   "Check the domain",
+}
+
+// dcKindStepNames and dcKindPhaseNames are the names that differ for a
+// kind; every other step and phase keeps its usual name.
+var dcKindStepNames = map[string]map[string]string{
+	dcKindForest: {
+		dcStepHealth:  "Check the server and the name",
+		dcStepInstall: "Add the domain controller and DNS roles",
+		dcStepVerify:  "Wait until the new domain works",
+	},
+}
+
+var dcKindPhaseNames = map[string]map[string]string{
+	dcKindAdd:    {dcPhaseBuild: "Build the new DC"},
+	dcKindForest: {dcPhaseBuild: "Create the forest", dcPhaseCheck: "Check the server"},
+}
+
+// dcKindPhases are the phases a kind has, in order.
+func dcKindPhases(kind string) []string {
+	if kind == dcKindReplace {
+		return []string{dcPhaseBuild, dcPhaseCutover, dcPhaseRetire}
+	}
+	return []string{dcPhaseBuild}
 }
 
 // Step states.
@@ -189,6 +255,10 @@ type dcTargetInfo struct {
 	PendingReboot bool        `json:"pendingReboot"`
 	FreeGB        float64     `json:"freeGB"`
 	Addresses     []dcAddress `json:"addresses"`
+	// BuiltinAdmin is the name of the local built-in Administrator account
+	// of a workgroup server (it may be renamed): the only local account
+	// that becomes the new domain's Administrator when a forest is created.
+	BuiltinAdmin string `json:"builtinAdmin,omitempty"`
 }
 
 // dcSettings are what the build and the cutover use. Every field is filled
@@ -215,6 +285,9 @@ type dcSettings struct {
 	// OldDead: the old DC no longer works; roles are seized and its
 	// metadata cleaned up instead of a demotion.
 	OldDead bool `json:"oldDead"`
+	// A new forest's DNS name (ad.example.com) and NetBIOS name (EXAMPLE).
+	DomainName  string `json:"domainName,omitempty"`
+	NetBIOSName string `json:"netbiosName,omitempty"`
 
 	Suggested map[string]bool   `json:"suggested,omitempty"`
 	Why       map[string]string `json:"why,omitempty"`
@@ -257,10 +330,11 @@ type dcSchedule struct {
 type dcPlan struct {
 	ID       string            `json:"id"`
 	Name     string            `json:"name"`
+	Kind     string            `json:"kind,omitempty"` // dcKindReplace, dcKindAdd or dcKindForest
 	Created  time.Time         `json:"created"`
-	Source   string            `json:"source"` // the old DC as typed
+	Source   string            `json:"source"` // the old DC (for add, any writable DC of the domain) as typed; empty for a new forest
 	Target   string            `json:"target"` // the new server as typed
-	User     string            `json:"user"`   // DOMAIN\user used for the changing steps
+	User     string            `json:"user"`   // DOMAIN\user used for the changing steps (a new forest: the new server's built-in Administrator)
 	Old      *dcSourceInfo     `json:"old"`
 	New      *dcTargetInfo     `json:"new"`
 	Settings dcSettings        `json:"settings"`
@@ -290,13 +364,44 @@ func (p *dcPlan) setStep(id string, s dcStep) {
 	p.Steps[id] = s
 }
 
+// ran is true only when the step itself ran to the end (not skipped).
+func (p *dcPlan) ran(id string) bool {
+	return p.step(id).State == dcDone
+}
+
 func (p *dcPlan) done(id string) bool {
 	st := p.step(id).State
 	return st == dcDone || st == dcSkipped
 }
 
+// dcDomain is the domain the new DC belongs to: the old DC's, or the new
+// forest's name.
+func (p *dcPlan) dcDomain() string {
+	if p.Kind == dcKindForest {
+		return p.Settings.DomainName
+	}
+	if p.Old != nil {
+		return p.Old.Domain
+	}
+	return ""
+}
+
 // dcNeeded says whether a step applies to this plan at all.
 func dcNeeded(p *dcPlan, step string) bool {
+	if p.Kind != dcKindReplace {
+		switch step {
+		case dcStepRoles, dcStepRepoint, dcStepDemote, dcStepIP:
+			return false
+		}
+	}
+	if p.Kind == dcKindForest {
+		switch step {
+		case dcStepJoin, dcStepPromote:
+			return false
+		}
+	} else if step == dcStepForest {
+		return false
+	}
 	switch step {
 	case dcStepJoin:
 		return p.New == nil || !p.New.DomainJoined
@@ -506,6 +611,135 @@ func dcSuggest(prev dcSettings, old *dcSourceInfo, tgt *dcTargetInfo) dcSettings
 	return s
 }
 
+// dcSuggestFor fills the settings for a plan of the kind.
+func dcSuggestFor(kind string, prev dcSettings, old *dcSourceInfo, tgt *dcTargetInfo) dcSettings {
+	switch kind {
+	case dcKindAdd:
+		return dcSuggestAdd(prev, old, tgt)
+	case dcKindForest:
+		return dcSuggestForest(prev, tgt)
+	}
+	return dcSuggest(prev, old, tgt)
+}
+
+// dcSuggestAdd fills an extra DC's settings from the domain: the site of a
+// DC in the new server's subnet (else the named DC's), DNS and global
+// catalog like most DCs, the first copy from the DC that was read. Nothing
+// moves or retires, so roles, time and the address are left out.
+func dcSuggestAdd(prev dcSettings, old *dcSourceInfo, tgt *dcTargetInfo) dcSettings {
+	s := dcSuggest(prev, old, tgt)
+	s.MoveRoles, s.IPMode, s.Repoint, s.OldDead, s.OldNewAddress, s.OldNewPrefix, s.OldNewGateway = nil, "", false, false, "", 0, ""
+	for _, k := range []string{"moveRoles", "ipMode", "repoint", "oldNewAddress"} {
+		delete(s.Why, k)
+	}
+	if old == nil {
+		return s
+	}
+	if s.Suggested["site"] {
+		s.Why["site"] = old.Name + " is in site " + old.Site + "; change it if the new DC serves clients somewhere else."
+		if tgt != nil {
+			na := (&dcPlan{New: tgt}).dcNewAddress()
+			for _, peer := range old.DCs {
+				if peer.Site == "" || peer.ReadOnly || peer.Address == "" || na.Address == "" {
+					continue
+				}
+				if dcSameSubnet(peer.Address, na.Address, na.Prefix) {
+					s.Site = peer.Site
+					s.Why["site"] = tgt.Name + " is in the same subnet as " + peer.Name + ", which is in site " + peer.Site + "."
+					break
+				}
+			}
+		}
+	}
+	if s.Suggested["installDns"] {
+		if old.DNSServer {
+			s.Why["installDns"] = old.Name + " is a DNS server, so the domain's DNS lives on its DCs."
+		} else {
+			s.Why["installDns"] = old.Name + " is not a DNS server."
+		}
+	}
+	if s.Suggested["globalCatalog"] {
+		s.Why["globalCatalog"] = "Most domains make every DC a global catalog, so sign-ins keep working when another DC is down."
+	}
+	if s.Suggested["replicateFrom"] {
+		s.Why["replicateFrom"] = "The first copy of the directory comes from " + old.Name + ", which was read and is checked before the build."
+	}
+	if s.Suggested["paths"] {
+		s.Why["paths"] = "The same folders as on " + old.Name + "."
+	}
+	if s.Suggested["forwarders"] {
+		s.Why["forwarders"] = "The same DNS forwarders as " + old.Name + "."
+	}
+	s.NtpServer = ""
+	delete(s.Why, "ntpServer")
+	return s
+}
+
+// dcNetBIOSFrom makes a NetBIOS name from a DNS domain name: its first
+// label, capitals, at most 15 characters, without a trailing hyphen.
+func dcNetBIOSFrom(domain string) string {
+	label := strings.ToUpper(strings.TrimSpace(domain))
+	if i := strings.Index(label, "."); i >= 0 {
+		label = label[:i]
+	}
+	if len(label) > 15 {
+		label = label[:15]
+	}
+	return strings.TrimRight(label, "-")
+}
+
+// dcSuggestForest fills a new forest's settings. The domain name is the
+// operator's to type; everything else has a reason.
+func dcSuggestForest(prev dcSettings, tgt *dcTargetInfo) dcSettings {
+	s := prev
+	if s.Suggested == nil {
+		s.Suggested = map[string]bool{}
+		for _, k := range []string{"netbiosName", "paths", "ntpServer", "forwarders"} {
+			s.Suggested[k] = true
+		}
+	}
+	if s.Why == nil {
+		s.Why = map[string]string{}
+	}
+	s.Site, s.InstallDNS, s.GlobalCatalog, s.ReplicateFrom = dcDefaultSite, true, true, ""
+	s.MoveRoles, s.IPMode, s.Repoint, s.OldDead, s.OldNewAddress, s.OldNewPrefix, s.OldNewGateway = nil, "", false, false, "", 0, ""
+	s.DomainName = strings.ToLower(strings.TrimSpace(s.DomainName))
+	s.Why["domainName"] = "Use a name you own, or a part of one such as ad.example.com, so it never clashes with a public name."
+	if s.Suggested["netbiosName"] {
+		s.NetBIOSName = dcNetBIOSFrom(s.DomainName)
+		if s.NetBIOSName != "" {
+			s.Why["netbiosName"] = "The first part of " + s.DomainName + ", the short name older programs and sign-ins (" + s.NetBIOSName + "\\user) use."
+		} else {
+			s.Why["netbiosName"] = "Filled from the domain name once you type it."
+		}
+	}
+	if s.Suggested["paths"] {
+		s.DatabasePath, s.LogPath, s.SysvolPath = `C:\Windows\NTDS`, `C:\Windows\NTDS`, `C:\Windows\SYSVOL`
+		s.Why["paths"] = "The Windows default folders."
+	}
+	if s.Suggested["ntpServer"] {
+		s.NtpServer = "time.windows.com"
+		s.Why["ntpServer"] = "The first DC of a forest is the time source for every computer in it, so it takes time from outside. Change it to your own time server if you have one."
+	}
+	if s.Suggested["forwarders"] {
+		s.Forwarders = []string{}
+		if tgt != nil {
+			for _, d := range (&dcPlan{New: tgt}).dcNewAddress().DNS {
+				if dcValidIPv4(d) && !strings.HasPrefix(d, "127.") {
+					s.Forwarders = append(s.Forwarders, d)
+				}
+			}
+		}
+		if len(s.Forwarders) > 0 {
+			s.Why["forwarders"] = "The DNS servers the new server uses now. Once it is a DC it answers DNS itself and asks these for every other name."
+		} else {
+			s.Why["forwarders"] = "The new server has no DNS servers to copy. Without forwarders the DC asks the internet's root servers, which also works."
+		}
+	}
+	s.Why["site"] = "A new forest starts with one site, " + dcDefaultSite + "; rename it or add sites in Active Directory Sites and Services later."
+	return s
+}
+
 func dcDefaultPath(value, fallback string) string {
 	if strings.TrimSpace(value) == "" {
 		return fallback
@@ -549,10 +783,15 @@ func dcValidIPv4(a string) bool {
 // dcCheckSettings refuses settings the steps cannot use.
 func dcCheckSettings(p *dcPlan) error {
 	s := &p.Settings
+	if p.Kind == dcKindForest {
+		if err := dcCheckForestNames(s.DomainName, s.NetBIOSName); err != nil {
+			return err
+		}
+	}
 	if strings.TrimSpace(s.Site) == "" {
 		return errors.New("choose the site for the new DC")
 	}
-	if p.Old != nil && len(p.Old.Sites) > 0 {
+	if p.Kind != dcKindForest && p.Old != nil && len(p.Old.Sites) > 0 {
 		found := false
 		for _, site := range p.Old.Sites {
 			if strings.EqualFold(site, s.Site) {
@@ -586,6 +825,10 @@ func dcCheckSettings(p *dcPlan) error {
 			return err
 		}
 	}
+	if p.Kind != dcKindReplace {
+		// Nothing retires, so no address or role settings are used.
+		return nil
+	}
 	switch s.IPMode {
 	case dcIPTakeover:
 		if s.OldDead {
@@ -614,6 +857,52 @@ func dcCheckSettings(p *dcPlan) error {
 	return nil
 }
 
+var dcDomainNameRe = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+var dcNetBIOSRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,14}$`)
+
+// dcCheckForestNames refuses a forest name Install-ADDSForest would refuse
+// or that would cause trouble for good: a single-label name, a label that
+// is all digits, a NetBIOS name that is not 1-15 letters, digits or
+// hyphens.
+func dcCheckForestNames(domain, netbios string) error {
+	domain = strings.TrimSpace(domain)
+	if domain == "" {
+		return errors.New("type the new domain's name, such as ad.example.com")
+	}
+	if len(domain) > 64 || !dcDomainNameRe.MatchString(domain) {
+		return fmt.Errorf("%q is not a domain name with at least two parts, such as ad.example.com (letters, digits and hyphens, 64 characters at most)", domain)
+	}
+	last := domain[strings.LastIndex(domain, ".")+1:]
+	if _, err := strconv.Atoi(last); err == nil {
+		return fmt.Errorf("the last part of %q is a number; use a name such as ad.example.com", domain)
+	}
+	netbios = strings.TrimSpace(netbios)
+	if netbios == "" {
+		return errors.New("type the domain's NetBIOS name, such as EXAMPLE")
+	}
+	if !dcNetBIOSRe.MatchString(netbios) {
+		return fmt.Errorf("the NetBIOS name %q must be 1 to 15 letters, digits or hyphens", netbios)
+	}
+	if _, err := strconv.Atoi(netbios); err == nil {
+		return errors.New("the NetBIOS name cannot be only digits")
+	}
+	return nil
+}
+
+// dcUserLeaf is the account name without its domain or computer
+// (DC01\Administrator, .\Administrator and Administrator@x all give
+// Administrator).
+func dcUserLeaf(user string) string {
+	user = strings.TrimSpace(user)
+	if i := strings.LastIndex(user, "\\"); i >= 0 {
+		user = user[i+1:]
+	}
+	if i := strings.Index(user, "@"); i >= 0 {
+		user = user[:i]
+	}
+	return user
+}
+
 // dcCheckPlan lists what blocks or needs attention before the build, from
 // the two reads and the health checks.
 func dcCheckPlan(p *dcPlan) []vmFinding {
@@ -621,17 +910,33 @@ func dcCheckPlan(p *dcPlan) []vmFinding {
 	add := func(sev, code, msg, action string) {
 		out = append(out, vmFinding{Severity: sev, Code: code, Message: msg, Action: action})
 	}
+	if p.Kind == dcKindForest {
+		return dcCheckForest(p)
+	}
+	adding := p.Kind == dcKindAdd
 	old, tgt := p.Old, p.New
 	if old == nil {
-		add(vmSeverityBlocker, "dc-old-unread", "The old DC has not been read.", "Read both servers.")
+		if adding {
+			add(vmSeverityBlocker, "dc-old-unread", "The domain has not been read.", "Read the servers.")
+		} else {
+			add(vmSeverityBlocker, "dc-old-unread", "The old DC has not been read.", "Read both servers.")
+		}
 		return out
 	}
 	if old.Domain == "" {
-		add(vmSeverityBlocker, "dc-old-not-dc", p.Source+" is not a domain controller.", "Type the name of the domain controller you are replacing.")
+		if adding {
+			add(vmSeverityBlocker, "dc-old-not-dc", p.Source+" is not a domain controller.", "Type the name of a domain controller of the domain the new DC joins.")
+		} else {
+			add(vmSeverityBlocker, "dc-old-not-dc", p.Source+" is not a domain controller.", "Type the name of the domain controller you are replacing.")
+		}
 		return out
 	}
 	if old.ReadOnly {
-		add(vmSeverityBlocker, "dc-rodc", p.Source+" is a read-only domain controller.", "Read-only DCs are not moved by this tool yet: promote a new RODC in Server Manager, then demote the old one.")
+		if adding {
+			add(vmSeverityBlocker, "dc-rodc", p.Source+" is a read-only domain controller.", "Type a writable domain controller of the domain: the new DC copies the directory from it.")
+		} else {
+			add(vmSeverityBlocker, "dc-rodc", p.Source+" is a read-only domain controller.", "Read-only DCs are not moved by this tool yet: promote a new RODC in Server Manager, then demote the old one.")
+		}
 	}
 	if strings.EqualFold(old.Sysvol, "FRS") {
 		add(vmSeverityBlocker, "dc-frs", "SYSVOL still replicates with FRS.", "Migrate SYSVOL to DFSR first (dfsrmig /setglobalstate 1, 2, 3); Windows Server 2019 and later cannot join a domain that uses FRS.")
@@ -641,13 +946,21 @@ func dcCheckPlan(p *dcPlan) []vmFinding {
 		return out
 	}
 	if dcSameComputer(p.Source, p.Target) || dcSameComputer(old.Name, tgt.Name) {
-		add(vmSeverityBlocker, "dc-same", "The old DC and the new server are the same computer.", "Choose a different server for the new DC. A DC is never upgraded or copied in place by this tool.")
+		if adding {
+			add(vmSeverityBlocker, "dc-same", p.Source+" is already a domain controller.", "Type a server that is not a domain controller yet as the new server.")
+		} else {
+			add(vmSeverityBlocker, "dc-same", "The old DC and the new server are the same computer.", "Choose a different server for the new DC. A DC is never upgraded or copied in place by this tool.")
+		}
 	}
 	if tgt.IsDC {
 		if tgt.Domain != "" && !strings.EqualFold(tgt.Domain, old.Domain) {
 			add(vmSeverityBlocker, "dc-new-other-domain", tgt.Name+" is already a domain controller of "+tgt.Domain+".", "Choose a server that is not a domain controller.")
 		} else if !p.done(dcStepPromote) {
-			add(vmSeverityInfo, "dc-new-already", tgt.Name+" is already a domain controller of "+old.Domain+".", "The build steps are skipped; the tool goes on with the checks, the roles and retiring the old DC.")
+			if adding {
+				add(vmSeverityInfo, "dc-new-already", tgt.Name+" is already a domain controller of "+old.Domain+".", "The build steps are skipped; the tool only checks that it works.")
+			} else {
+				add(vmSeverityInfo, "dc-new-already", tgt.Name+" is already a domain controller of "+old.Domain+".", "The build steps are skipped; the tool goes on with the checks, the roles and retiring the old DC.")
+			}
 		}
 	} else if tgt.DomainJoined && !strings.EqualFold(tgt.Domain, old.Domain) {
 		add(vmSeverityBlocker, "dc-new-other-domain", tgt.Name+" is joined to "+tgt.Domain+", not "+old.Domain+".", "Remove it from that domain or choose another server.")
@@ -659,7 +972,7 @@ func dcCheckPlan(p *dcPlan) []vmFinding {
 	if nb >= 26100 && dcModeLevel(old.DomainMode) > 0 && dcModeLevel(old.DomainMode) < 7 {
 		add(vmSeverityBlocker, "dc-level-2025", "Windows Server 2025 needs the domain and forest functional level Windows Server 2016; "+old.Domain+" is at "+old.DomainMode+".", "Raise the functional levels once every DC runs Windows Server 2016 or later, or use Windows Server 2022 for the new DC.")
 	}
-	if nb > 0 && ob > 0 && nb < ob {
+	if !adding && nb > 0 && ob > 0 && nb < ob {
 		add(vmSeverityWarning, "dc-new-older", "The new server runs an older Windows ("+dcOSLabel(nb)+") than the old DC ("+dcOSLabel(ob)+").", "That works, but you would normally replace a DC with a newer version.")
 	}
 	if dcModeLevel(old.DomainMode) > 0 && dcModeLevel(old.DomainMode) < 3 {
@@ -688,10 +1001,12 @@ func dcCheckPlan(p *dcPlan) []vmFinding {
 			add(vmSeverityWarning, "dc-new-dns", tgt.Name+" uses DNS servers ("+strings.Join(na.DNS, ", ")+") that are not domain controllers of "+old.Domain+".", "Point its DNS at an existing DC before promoting it, or the domain may not be found.")
 		}
 	}
-	if old.DHCPServer {
+	if adding {
+		// Nothing retires: the named DC's DHCP or other roles stay where they are.
+	} else if old.DHCPServer {
 		add(vmSeverityWarning, "dc-old-dhcp", p.Source+" is also a DHCP server.", "Move DHCP first with Restore > Another server (live), or it stops when the old DC is retired.")
 	}
-	if len(old.OtherRoles) > 0 {
+	if !adding && len(old.OtherRoles) > 0 {
 		add(vmSeverityWarning, "dc-old-roles", p.Source+" also runs "+strings.Join(old.OtherRoles, ", ")+".", "Move those to another server before retiring the old DC; demotion leaves them installed, and they stop if the server is turned off.")
 	}
 	writable := 0
@@ -701,7 +1016,7 @@ func dcCheckPlan(p *dcPlan) []vmFinding {
 		}
 		writable++
 	}
-	if writable == 0 {
+	if writable == 0 && !adding {
 		add(vmSeverityInfo, "dc-only-dc", p.Source+" is the only writable domain controller of "+old.Domain+".", "The new DC becomes the second; the old one is retired only after the new one has replicated and holds the roles.")
 	}
 	for _, h := range p.Health {
@@ -723,6 +1038,77 @@ func dcCheckPlan(p *dcPlan) []vmFinding {
 	}
 	if !p.done(dcStepHealth) {
 		add(vmSeverityBlocker, "dc-health-pending", "The domain has not been checked yet.", "Check the domain: replication, SYSVOL, FSMO owners and time on every DC (read only).")
+	}
+	if err := dcCheckSettings(p); err != nil {
+		add(vmSeverityBlocker, "dc-settings", dcCap(err)+".", "")
+	}
+	sort.SliceStable(out, func(i, j int) bool { return dcSevRank(out[i].Severity) < dcSevRank(out[j].Severity) })
+	return out
+}
+
+// dcCheckForest lists what blocks or needs attention before a new forest
+// is created on the new server: it must be a workgroup Windows Server 2016
+// or later with a static address, room, no pending restart, signed in with
+// its built-in Administrator, and the names must be free.
+func dcCheckForest(p *dcPlan) []vmFinding {
+	out := []vmFinding{}
+	add := func(sev, code, msg, action string) {
+		out = append(out, vmFinding{Severity: sev, Code: code, Message: msg, Action: action})
+	}
+	tgt, s := p.New, p.Settings
+	if tgt == nil {
+		add(vmSeverityBlocker, "dc-new-unread", "The new server has not been read.", "Read the server.")
+		return out
+	}
+	built := tgt.IsDC && strings.EqualFold(tgt.Domain, s.DomainName)
+	switch {
+	case built:
+		if !p.done(dcStepForest) {
+			add(vmSeverityInfo, "dc-new-already", tgt.Name+" is already the domain controller of "+tgt.Domain+".", "Creating the forest is skipped; the tool only checks that it works.")
+		}
+	case tgt.IsDC:
+		add(vmSeverityBlocker, "dc-new-other-domain", tgt.Name+" is already a domain controller of "+tgt.Domain+".", "Choose a server that is not a domain controller.")
+	case tgt.DomainJoined:
+		add(vmSeverityBlocker, "dc-new-joined", tgt.Name+" is joined to the domain "+tgt.Domain+".", "A new forest starts on a server in a workgroup. Remove it from that domain first, or choose Add a domain controller to a domain to add it to "+tgt.Domain+" instead.")
+	}
+	if nb := dcOSBuild(tgt.OSVersion); nb > 0 && nb < 14393 {
+		add(vmSeverityBlocker, "dc-new-os", tgt.Name+" runs "+dcOSLabel(nb)+".", "Use Windows Server 2016 or later for a new forest.")
+	}
+	if !built {
+		if tgt.PendingReboot {
+			add(vmSeverityBlocker, "dc-new-reboot", tgt.Name+" is waiting for a restart.", "Restart it, then read it again.")
+		}
+		if tgt.FreeGB > 0 && tgt.FreeGB < dcMinFreeGB {
+			add(vmSeverityBlocker, "dc-new-space", fmt.Sprintf("%s has %.1f GB free on its system drive.", tgt.Name, tgt.FreeGB), fmt.Sprintf("Free at least %d GB before creating the forest.", dcMinFreeGB))
+		}
+		na := p.dcNewAddress()
+		if na.DHCP {
+			add(vmSeverityBlocker, "dc-new-dhcp", tgt.Name+" gets its address from DHCP.", "Give it a static IPv4 address first; a domain controller needs one, and every computer of the domain will use it as its DNS server.")
+		}
+		if tgt.BuiltinAdmin != "" && p.User != "" && !strings.EqualFold(dcUserLeaf(p.User), tgt.BuiltinAdmin) {
+			add(vmSeverityBlocker, "dc-forest-account", "The account "+p.User+" is not "+tgt.Name+"'s built-in Administrator ("+tgt.BuiltinAdmin+").", "Sign in as "+tgt.Name+"\\"+tgt.BuiltinAdmin+": it is the one local account that becomes the new domain's Administrator, with the same password. Every other local account is removed when the server becomes a domain controller.")
+		}
+	}
+	if s.NetBIOSName != "" && strings.EqualFold(s.NetBIOSName, tgt.Name) {
+		add(vmSeverityBlocker, "dc-forest-netbios-name", "The NetBIOS name "+s.NetBIOSName+" is the server's own name.", "Choose another NetBIOS name: the domain's short name must differ from every computer's name.")
+	}
+	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(s.DomainName)), ".local") {
+		add(vmSeverityWarning, "dc-forest-local", s.DomainName+" ends in .local.", "That works, but Macs, phones and printers use .local for their own name lookups (multicast DNS), and public certificates cannot name it. A part of a name you own, such as ad.example.com, avoids both.")
+	}
+	for _, h := range p.Health {
+		if h.Error != "" {
+			add(vmSeverityBlocker, "dc-health-unreachable", "The checks could not reach "+h.DC+": "+preflightErrorSummary(h.DC, "winrm", h.Error), "Check that PowerShell remoting answers on it and the account is its built-in Administrator, then check again.")
+			continue
+		}
+		for _, f := range h.Findings {
+			if f.Severity == vmSeverityInfo {
+				continue
+			}
+			out = append(out, f)
+		}
+	}
+	if !p.done(dcStepHealth) {
+		add(vmSeverityBlocker, "dc-health-pending", "The server and the names have not been checked yet.", "Check the server: whether the domain name or NetBIOS name already answers on the network (read only).")
 	}
 	if err := dcCheckSettings(p); err != nil {
 		add(vmSeverityBlocker, "dc-settings", dcCap(err)+".", "")
@@ -823,6 +1209,20 @@ func dcRollbackAllowed(p *dcPlan) (bool, string) {
 	if !p.RolledBackAt.IsZero() {
 		return false, "This plan was already rolled back."
 	}
+	switch p.Kind {
+	case dcKindForest:
+		// Removing the only DC of a forest deletes the whole domain: never
+		// one click (dcRollbackGuide says how).
+		if !p.done(dcStepForest) && p.step(dcStepForest).State != dcFailed {
+			return false, "Nothing has changed yet."
+		}
+		return false, "A new forest is not removed by this tool: demoting its only domain controller deletes the whole domain and everything in it."
+	case dcKindAdd:
+		if !p.done(dcStepPromote) && p.step(dcStepPromote).State != dcFailed {
+			return false, "Nothing has changed yet."
+		}
+		return true, ""
+	}
 	if p.step(dcStepDemote).State == dcDone || p.step(dcStepDemote).State == dcRunning {
 		return false, "The old DC has been demoted, so it cannot be put back by itself: follow the steps under Roll back to promote it again."
 	}
@@ -862,7 +1262,7 @@ func dcRollbackSteps(p *dcPlan, removeNew bool) []string {
 		}
 		steps = append(steps, "Move "+strings.Join(names, ", ")+" back to "+p.Old.Name+".")
 	}
-	if removeNew && p.done(dcStepPromote) {
+	if (removeNew || p.Kind == dcKindAdd) && p.done(dcStepPromote) {
 		steps = append(steps, "Demote the new DC "+p.New.Name+" (it stays a member server; nothing is deleted).")
 	}
 	return steps
@@ -894,6 +1294,20 @@ func dcChangeText(c dcChange, undo bool) string {
 
 // dcRollbackGuide is what to do after the old DC was demoted.
 func dcRollbackGuide(p *dcPlan) []string {
+	if p.Kind == dcKindForest {
+		name := p.Target
+		if p.New != nil && p.New.Name != "" {
+			name = p.New.Name
+		}
+		return []string{
+			"Only remove the forest if nothing has joined it yet: every account, computer and group policy in " + p.Settings.DomainName + " is deleted with it.",
+			"On " + name + ", open Server Manager, Manage, Remove Roles and Features, untick Active Directory Domain Services and choose Demote this domain controller.",
+			"Tick Last domain controller in the domain, type a new local Administrator password and let it restart. The server is then back in a workgroup.",
+		}
+	}
+	if p.Kind == dcKindAdd {
+		return []string{"Roll back demotes the new DC, which becomes a member server of the domain again. Nothing else in the domain changes."}
+	}
 	old := "the old server"
 	if p.Old != nil {
 		old = p.Old.Name
@@ -926,7 +1340,18 @@ func dcCap(err error) string {
 // dcStepInput is what Invoke-DcMigration.ps1 needs for a step (no
 // passwords: dcmig_windows.go adds those from memory).
 func dcStepInput(p *dcPlan, step string) map[string]any {
-	in := map[string]any{"step": step, "source": p.Source, "target": p.Target, "settings": p.Settings, "roles": p.Settings.MoveRoles}
+	in := map[string]any{"step": step, "kind": p.Kind, "source": p.Source, "target": p.Target, "settings": p.Settings, "roles": p.Settings.MoveRoles}
+	if p.Kind == dcKindForest {
+		// The new server is always reached by the name or address typed:
+		// this computer is not in the new domain, and its DNS does not know
+		// it. Once the forest exists, the steps sign in as the domain's
+		// Administrator (the built-in account, same password).
+		in["domain"], in["netbios"] = p.Settings.DomainName, p.Settings.NetBIOSName
+		in["forestMode"] = dcForestMode
+		in["forestDone"] = p.done(dcStepForest) || (p.New != nil && p.New.IsDC && strings.EqualFold(p.New.Domain, p.Settings.DomainName))
+		in["roles"] = []string{}
+		return in
+	}
 	if p.Old != nil {
 		if p.Old.HostName != "" {
 			in["source"] = p.Old.HostName
@@ -965,8 +1390,8 @@ func dcStepInput(p *dcPlan, step string) map[string]any {
 
 // dcPreviewChecks are the checks a new plan from this read would get,
 // before the domain is checked (so the "not checked yet" line is left out).
-func dcPreviewChecks(readFor [2]string, old *dcSourceInfo, tgt *dcTargetInfo, s dcSettings) []vmFinding {
-	p := &dcPlan{Name: "Preview", Source: readFor[0], Target: readFor[1], Old: old, New: tgt, Settings: s, Steps: map[string]dcStep{}}
+func dcPreviewChecks(kind string, readFor [2]string, user string, old *dcSourceInfo, tgt *dcTargetInfo, s dcSettings) []vmFinding {
+	p := &dcPlan{Name: "Preview", Kind: kind, Source: readFor[0], Target: readFor[1], User: user, Old: old, New: tgt, Settings: s, Steps: map[string]dcStep{}}
 	out := []vmFinding{}
 	for _, f := range dcCheckPlan(p) {
 		if f.Code == "dc-health-pending" || f.Code == "dc-settings" {

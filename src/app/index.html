@@ -1085,6 +1085,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .gd-choice{display:flex;flex-direction:column;gap:calc(3*var(--sp));padding:calc(9*var(--sp)) calc(11*var(--sp));border:1px solid #cfd8e4;border-radius:9px;background:#fff;color:#243249;font:inherit;text-align:left;cursor:pointer}
 .gd-choice strong{font-size:max(10.5px,calc(13*var(--fz)));color:#1f2a3a}.gd-choice span{font-size:max(10.5px,calc(11.5*var(--fz)));line-height:1.35;color:#52647c}
 .gd-choice:hover{border-color:#9db8e6}.gd-choice[aria-pressed="true"]{border-color:#2563eb;background:#eef4ff;box-shadow:inset 0 0 0 1px #2563eb}.gd-choice[aria-pressed="true"] strong{color:#1f4f9d}
+.dc-kinds{font-size:max(10.5px,calc(14*var(--fz)))}
 .gd-summary{margin:calc(4*var(--sp)) 0 calc(10*var(--sp));padding:calc(10*var(--sp)) calc(12*var(--sp));border:1px solid #c9d6ea;border-radius:9px;background:#f5f8fd}.gd-summary .migrate-help{margin:0 0 calc(8*var(--sp))}
 .gd-computers{display:flex;flex-wrap:wrap;gap:calc(6*var(--sp))}.gd-computer{padding:calc(3*var(--sp)) calc(9*var(--sp));border-radius:999px;border:1px solid #c9d6ea;background:#fff;font-size:max(10.5px,calc(11.5*var(--fz)));color:#334156}.gd-computer b{color:#1f4f9d}
 .gd-progress{display:flex;align-items:center;justify-content:space-between;gap:calc(10*var(--sp));margin:0 0 calc(8*var(--sp));font-size:max(10.5px,calc(12.5*var(--fz)));font-weight:650;color:#334156}
@@ -8470,8 +8471,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         <span class="tool-runs"><b>Runs on</b> your admin computer; nothing installed on the SQL Servers</span>
       </button>
     <button class="tool-item" type="button" data-tool="dcmove" aria-pressed="false">
-        <span class="tool-name">Move a domain controller<span class="tab-badge tool-badge hidden" id="dcBadge"></span></span>
-        <span class="tool-desc">Build a new DC like the old one, promote it, move the FSMO roles and demote the old DC, with checks before every change.</span>
+        <span class="tool-name">Domain controllers<span class="tab-badge tool-badge hidden" id="dcBadge"></span></span>
+        <span class="tool-desc">Replace a DC (promote a new one, move the FSMO roles, demote the old one), add a DC to a domain, or create a new forest, with checks before every change.</span>
         <span class="tool-runs"><b>Runs on</b> your admin computer; nothing installed on the DCs</span>
       </button>
     <button class="tool-item" type="button" data-tool="rollback" aria-pressed="false">
@@ -9466,9 +9467,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         </div>
       </div></div>
     </section>
-    <section class="tool-pane" id="tabDc" aria-label="Move a domain controller">
+    <section class="tool-pane" id="tabDc" aria-label="Domain controllers">
       <div class="restore-wrap"><div class="card">
-        <div class="card-header"><div><div class="card-title">Move a domain controller</div><div class="card-subtitle">Replace a domain controller with a new one: the new server is promoted with the old DC's site, DNS, global catalog and folders, the FSMO roles and time source move to it, DHCP and the other DCs are pointed at it, and the old DC is demoted cleanly. The domain is checked before every change. Nothing is installed on either server, and a DC is never cloned or copied.</div></div></div>
+        <div class="card-header"><div><div class="card-title">Domain controllers</div><div class="card-subtitle">Replace a domain controller with a new one, add a domain controller to a domain, or create a new forest on a new server. The domain is checked before every change. Nothing is installed on any server, and a DC is never cloned or copied.</div></div></div>
         <div class="card-body sq-body dc-body">
           <div class="restore-alert danger hidden" id="dcError" role="alert"></div>
           <div class="sq-plans" id="dcPlans" aria-label="Domain controller plans"></div>
@@ -9480,28 +9481,36 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
             </div>
             <strong class="sr-only" id="dcStepPlace" tabindex="-1"></strong>
             <div class="wz-card-step" id="dcStepServers" data-step-pane="0">
-              <h5 class="mp-heading">1. Servers and account</h5>
+              <h5 class="mp-heading">1. What, servers and account</h5>
+              <div class="gd-choices dc-kinds" id="dcKinds" role="group" aria-label="What the plan does"></div>
               <div class="sq-servers">
-                <label class="vm-field">Domain controller you are replacing<input id="dcSrc" type="text" maxlength="255" spellcheck="false" autocomplete="off" placeholder="DC01 or dc01.corp.example.com"></label>
-                <label class="vm-field">New server (Windows Server 2016 or later, static address)<input id="dcDst" type="text" maxlength="255" spellcheck="false" autocomplete="off" placeholder="DC03"></label>
+                <label class="vm-field" id="dcSrcField"><span id="dcSrcLabel">Domain controller you are replacing</span><input id="dcSrc" type="text" maxlength="255" spellcheck="false" autocomplete="off" placeholder="DC01 or dc01.corp.example.com"></label>
+                <label class="vm-field"><span id="dcDstLabel">New server (Windows Server 2016 or later, static address)</span><input id="dcDst" type="text" maxlength="255" spellcheck="false" autocomplete="off" placeholder="DC03"></label>
               </div>
               <div class="dc-auth" id="dcAuth"></div>
               <div class="mp-three" id="dcAccount">
-                <label class="vm-field">Domain Admin account<input id="dcUser" type="text" maxlength="256" spellcheck="false" autocomplete="off" placeholder="CORP\admin"></label>
+                <label class="vm-field"><span id="dcUserLabel">Domain Admin account</span><input id="dcUser" type="text" maxlength="256" spellcheck="false" autocomplete="off" placeholder="CORP\admin"></label>
                 <label class="vm-field">Password<input id="dcPass" type="password" maxlength="256" autocomplete="new-password"></label>
               </div>
+              <p class="migrate-help hidden" id="dcForestNote"></p>
               <div class="vm-move-actions"><button class="primary-button" id="dcRead" type="button">Read both servers</button><span class="migrate-inline-status sq-why" id="dcReadStatus" role="status"></span></div>
             </div>
             <div id="dcRest" class="hidden">
               <div class="sq-facts" id="dcFacts"></div>
               <div class="wz-card-step" id="dcStepNewDc" data-step-pane="1">
-                <h5 class="mp-heading">2. The new domain controller</h5>
-                <div class="mp-three">
+                <h5 class="mp-heading" id="dcNewDcTitle">2. The new domain controller</h5>
+                <div class="mp-three hidden" id="dcForestNames">
+                  <label class="vm-field"><span>New domain name</span><input id="dcDomainName" type="text" maxlength="64" spellcheck="false" autocomplete="off" placeholder="ad.example.com"><span class="hb-why" data-dc-why="domainName"></span></label>
+                  <label class="vm-field"><span>NetBIOS name <span data-dc-tag="netbiosName"></span></span><input id="dcNetbios" type="text" maxlength="15" spellcheck="false" autocomplete="off" placeholder="EXAMPLE"><span class="hb-why" data-dc-why="netbiosName"></span></label>
+                </div>
+                <div class="mp-three" id="dcSiteRow">
                   <label class="vm-field"><span>Site <span data-dc-tag="site"></span></span><select id="dcSite"></select><span class="hb-why" data-dc-why="site"></span></label>
                   <label class="vm-field"><span>First copy of the directory from <span data-dc-tag="replicateFrom"></span></span><select id="dcReplFrom"></select><span class="hb-why" data-dc-why="replicateFrom"></span></label>
                 </div>
+                <div id="dcBuildTicks">
                 <label class="vm-check"><input type="checkbox" id="dcInstallDns"><span>Install DNS Server on it <span data-dc-tag="installDns"></span></span></label><div class="hb-why dc-why-tick" data-dc-why="installDns"></div>
                 <label class="vm-check"><input type="checkbox" id="dcGc"><span>Make it a global catalog <span data-dc-tag="globalCatalog"></span></span></label><div class="hb-why dc-why-tick" data-dc-why="globalCatalog"></div>
+                </div>
                 <div class="mp-three">
                   <label class="vm-field"><span>Database folder <span data-dc-tag="paths"></span></span><input id="dcDbPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
                   <label class="vm-field">Log folder<input id="dcLogPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
@@ -9510,10 +9519,10 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
                 <div class="hb-why" data-dc-why="paths"></div>
               </div>
               <div class="wz-card-step" id="dcStepFsmo" data-step-pane="2">
-                <h5 class="mp-heading">3. FSMO roles, time and DNS forwarders</h5>
-                <div class="dc-roles" id="dcRoles" role="group" aria-label="FSMO roles to move"></div><span data-dc-tag="moveRoles"></span><div class="hb-why" data-dc-why="moveRoles"></div>
+                <h5 class="mp-heading" id="dcFsmoTitle">3. FSMO roles, time and DNS forwarders</h5>
+                <div id="dcRolesBox"><div class="dc-roles" id="dcRoles" role="group" aria-label="FSMO roles to move"></div><span data-dc-tag="moveRoles"></span><div class="hb-why" data-dc-why="moveRoles"></div></div>
                 <div class="mp-three">
-                  <label class="vm-field"><span>Time source for the new PDC emulator <span data-dc-tag="ntpServer"></span></span><input id="dcNtp" type="text" maxlength="200" spellcheck="false" autocomplete="off"><span class="hb-why" data-dc-why="ntpServer"></span></label>
+                  <label class="vm-field" id="dcNtpField"><span><span id="dcNtpLabel">Time source for the new PDC emulator</span> <span data-dc-tag="ntpServer"></span></span><input id="dcNtp" type="text" maxlength="200" spellcheck="false" autocomplete="off"><span class="hb-why" data-dc-why="ntpServer"></span></label>
                   <label class="vm-field"><span>DNS forwarders (comma between) <span data-dc-tag="forwarders"></span></span><input id="dcForwarders" type="text" maxlength="400" spellcheck="false" autocomplete="off"><span class="hb-why" data-dc-why="forwarders"></span></label>
                 </div>
               </div>
@@ -15631,7 +15640,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     {id:'sqldbs',name:'SQL Server databases',detail:'Databases with their logins, jobs and linked servers, to a new SQL Server.'},
     {id:'serverroles',name:'A Windows server\'s roles',detail:'IIS sites, certificates, file shares, local accounts and features, read live from the old server.'},
     {id:'serverpkg',name:'A Windows server\'s roles',detail:'Restored from a collection package prepared for a new server.'},
-    {id:'dcs',name:'A domain controller',detail:'Replaced by a new DC: promotion, FSMO roles, DNS and DHCP clients, and demotion of the old one.'}];
+    {id:'dcs',name:'A domain controller',detail:'Replace an old DC with a new one, add a DC to a domain, or create a new forest.'}];
   var gdTargetNames={dcnew:'A new domain controller',sqlserver:'A new SQL Server',winserver:'A new Windows server',hyperv:'Hyper-V',scale:'Scale Computing HyperCore',nutanix:'Nutanix AHV',proxmox:'Proxmox VE',physical:'A physical server',vsphere:'VMware ESXi or vCenter'};
   var gdTargetDetail={dcnew:'A Windows server you installed is promoted beside the old DC, which is then retired.',sqlserver:'The databases are restored on a SQL Server you already installed.',winserver:'The roles are restored on a Windows server you already installed.',hyperv:'VHDX disks and a new Hyper-V VM.',scale:'A new HyperCore VM.',nutanix:'A new AHV VM.',proxmox:'A new Proxmox VE VM.',physical:'Copied straight onto a server\'s own disks (V2P or P2P).',vsphere:'A new VM imported into vSphere.'};
   var gdTargetsFor={vmware:['hyperv','scale','nutanix','proxmox','physical'],hyperv:['hyperv','scale','nutanix','proxmox','physical'],server:['hyperv','scale','nutanix','proxmox','physical'],image:['hyperv','vsphere','scale','nutanix','proxmox'],shares:[],sqldbs:['sqlserver'],serverroles:['winserver'],serverpkg:['winserver'],dcs:['dcnew']};
@@ -15775,7 +15784,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       S('Point applications at the new server','admin','Change connection strings that name the old server, unless they use the alias this plan moved.',null,null,{manual:true});
     } else if(src==='dcs'){
       S('Install Windows on the new server','admin','Install Windows Server 2016 or later on the new server, give it a static IPv4 address and point its DNS at a domain controller. Joining the domain is optional: the plan can join it. Nothing of this application is installed on either server; both need PowerShell remoting (WinRM), which Windows Server turns on by default.',null,null,{manual:true});
-      S('Read both servers','dcadmin','In Move a domain controller, type the old DC and the new server, sign in with a Domain Admin account and Read both servers. Every setting of the new DC is filled in from the old one (site, DNS, global catalog, folders, roles, time source, forwarders) with the reason; change any of them, then Save the plan. Reading changes nothing.',gdDcReadCheck,'dcmove');
+      S('Read both servers','dcadmin','In Domain controllers, choose Replace a domain controller, type the old DC and the new server, sign in with a Domain Admin account and Read both servers. Every setting of the new DC is filled in from the old one (site, DNS, global catalog, folders, roles, time source, forwarders) with the reason; change any of them, then Save the plan. Reading changes nothing.',gdDcReadCheck,'dcmove');
       S('Check the domain','dcadmin','Check the domain runs the domain controller checks on every DC (replication, SYSVOL, FSMO owners, time). A failing replication or SYSVOL stops the plan before anything changes. It runs again before every phase.',gdDcHealthCheck,'dcmove');
       S('Build the new DC','dcadmin','Build joins the server to the domain if needed, adds AD DS, promotes it with the settings of the plan (it restarts once) and waits until it replicates and shares SYSVOL and NETLOGON.',gdDcPhaseCheck('build'),'dcmove');
       S('Move the roles','dcadmin','Move the roles transfers the FSMO roles, sets the time source on the new PDC emulator and points DHCP and the other DCs\' DNS settings at the new DC. Roll back puts all of it back.',gdDcPhaseCheck('cutover'),'dcmove');
@@ -35953,7 +35962,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     push('Tools','Files & shares','One-time file share migration and continuous folder replication','Migration','shares','shares smb robocopy folders files',function(){showTool('shares');});
     push('Tools','Continuous folder replication','Keep selected folders and shares synced continuously','Migration','filesync','folders replication shares',function(){showTool('files');});
     push('Tools','Move SQL databases','Log shipping, availability groups, and backup/restore moves','Migration','database','sql database tsql',function(){showTool('sqlmove');});
-    push('Tools','Move a domain controller','Promote new DC, transfer FSMO roles, and demote old DC','Migration','domain','dc domain controller fsmo ad',function(){showTool('dcmove');});
+    push('Tools','Domain controllers','Replace a DC, add a DC to a domain, or create a new forest','Migration','domain','dc domain controller fsmo ad forest promote new domain',function(){showTool('dcmove');});
     push('Tools','Prepare and fix up','Record guest settings before a move and apply fix-ups after','Migration','guest','guest fixup drivers ip',function(){showTool('guest');});
     push('Tools','Start VMs from copies','Start test or production VMs from received copies','Migration','failover','failover boot vhdx permanent',function(){showTool('failover');});
     push('Tools','Receive and send disks','Configure receiver, send disks by hand, or build receiver ISO','Migration','diskcopy','receiver send disks iso',function(){showTool('diskcopy');});
@@ -36291,7 +36300,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   var nw={step:0,reached:0,source:'',picks:{},methods:{},rdm:{},rdmAgent:[],vddkFolder:'',vddkMsg:'',vddkBusy:false,filter:'',target:'',copyRoot:'',vmFolder:'',cluster:false,node:'',hvHost:'',hvUser:'',net:{},method:'',
     opts:{syncMinutes:60,concurrency:2,quiesce:false,keepMac:true,keepIdentity:true,timeSyncOff:true,roleFullRead:true,roleGate:true,startVms:true,disconnectSource:true,markSource:true,ejectMedia:true,fixUp:true,testSwitch:'',bizMbps:'0',offMbps:'0',bizStart:8,bizEnd:18,waveConc:0},
     startMode:'now',startAt:'',waveMode:'',waves:{},cut:{},name:'',confirm:'',planId:'',busy:false,error:'',filled:'',statusFilter:'',statusKind:'',
-    other:{planChoice:'new',shareSource:'',shareUser:'',shareTarget:'',shareTargetUser:'',shareFolder:'',shareAuto:0,shareErr:'',shareMsg:'',shareBusy:false,imgSource:'',imgTarget:'',imgFormat:'vhdx',imgVerify:true,imgErr:'',imgMsg:'',imgBusy:false,sqlOld:'',sqlNew:'',sqlBackup:'',sqlBusy:false,sqlErr:'',sqlMsg:'',roleOld:'',roleNew:'',rolePkg:'',roleBusy:false,roleErr:'',roleMsg:'',dcOld:'',dcNew:'',dcBusy:false,dcErr:'',dcMsg:''},
+    other:{planChoice:'new',shareSource:'',shareUser:'',shareTarget:'',shareTargetUser:'',shareFolder:'',shareAuto:0,shareErr:'',shareMsg:'',shareBusy:false,imgSource:'',imgTarget:'',imgFormat:'vhdx',imgVerify:true,imgErr:'',imgMsg:'',imgBusy:false,sqlOld:'',sqlNew:'',sqlBackup:'',sqlBusy:false,sqlErr:'',sqlMsg:'',roleOld:'',roleNew:'',rolePkg:'',roleBusy:false,roleErr:'',roleMsg:'',dcKind:'replace',dcDomain:'',dcNetbios:'',dcUser:'',dcOld:'',dcNew:'',dcBusy:false,dcErr:'',dcMsg:''},
     srv:{picks:{},folder:'',interval:15,rpo:'30',serviceMap:null,compress:true,shutdown:true,fullRead:false,live:false,limit:'0',biz:'0',bizStart:0,bizEnd:0,confirm:'',agents:[],hosts:'',platform:'windows',sshPort:'22',user:'',watch:false,instError:'',action:'sync',cutAt:'',
       recvComputer:'',recvFolder:'',recvUser:'',recvBusy:false,recvNote:'',recvErr:false,receiver:{address:'',thumbprint:'',code:''},recvAlt:[],recvCheckedKey:'',recvChecking:false,recvOk:false,recvFolderMode:null,recvDisks:[],agentDisks:[],recvCheckMsg:'',recvCheckErr:false,
       planChoice:'new',planName:'',planId:'',planLabel:'',found:null,findMsg:'',findErr:false,findBusy:false}};
@@ -36303,7 +36312,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     {id:'images',name:'Disk image files',detail:'VMDK, VHD(X), qcow2 or raw files of a VM that is shut down or exported.'},
     {id:'sqldbs',name:'SQL Server databases',detail:'Move databases, logins, jobs and linked servers to a new SQL Server.'},
     {id:'roles',name:'A Windows server\'s roles',detail:'IIS sites, certificates, file shares, local accounts and features to a new Windows server you installed.'},
-    {id:'dcs',name:'A domain controller',detail:'A new DC built like the old one: promotion, FSMO roles, DNS and DHCP clients, then the old DC demoted.'}
+    {id:'dcs',name:'A domain controller',detail:'Replace an old DC, add a DC to a domain, or create a new forest on a new server.'}
   ];
   var nwTargetInfo={
     here:{name:'This Hyper-V host',detail:'This computer, or its failover cluster. Copies, syncs and cutover all run here.'},
@@ -36315,7 +36324,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     vsphere:{name:'VMware ESXi or vCenter',detail:'The converted disk is imported as a new VM.'},
     fileserver:{name:'This file server',detail:'The shares are recreated on the computer running this application. Run it there as administrator.'},
     winserver:{name:'A new Windows server',detail:'A Windows server you installed: this computer or another reached by PowerShell remoting. Nothing is installed on either server.'},
-    dcnew:{name:'A new domain controller',detail:'A Windows server you installed. This computer promotes it beside the old DC; nothing is installed on either.'},
+    dcnew:{name:'A new domain controller',detail:'A Windows server you installed. This computer promotes it (beside an old DC, into a domain, or as a new forest); nothing is installed on it.'},
     sqlserver:{name:'A new SQL Server',detail:'A SQL Server you installed. This computer reaches both servers; nothing is installed on either.'},
     fileremote:{name:'Another file server',detail:'Run from any admin computer: the new server copies straight from the old one through PowerShell remoting, so files never pass through this computer. Nothing is installed on either server.'}
   };
@@ -37128,13 +37137,32 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       return;
     }
     if(nw.source==='dcs'){
+      // Replace a DC, add one to a domain, or create a new forest (rule 326).
       box.appendChild(nwHeading('Domain controllers'));
+      var kinds=el('div','gd-choices nw-dc-kinds');kinds.setAttribute('role','group');kinds.setAttribute('aria-label','What happens');
+      (typeof dcKindCards!=='undefined'?dcKindCards:[]).forEach(function(k){kinds.appendChild(wzChoice('data-nw-dc-kind',k.id,k.name,k.detail,o.dcKind===k.id));});
+      box.appendChild(kinds);
       var two4=el('div','rp-two');
-      two4.appendChild(nwField('Old domain controller',nwInput('nwDcOld',o.dcOld,'DC01.corp.example.com')));
-      two4.appendChild(nwField('New Windows server',nwInput('nwDcNew',o.dcNew,'DC03.corp.example.com')));
-      box.appendChild(two4);
-      var row5=el('div','migrate-row'),b5=el('button','secondary-button',o.dcBusy?'Reading…':'Read domain controllers');b5.type='button';b5.id='nwDcRead';b5.disabled=!!o.dcBusy;row5.appendChild(b5);
-      var dr=dcState&&dcState.readOld&&dcState.readNew;if(dr&&!o.dcMsg){o.dcMsg='Read '+dcState.readOld.name+' and '+dcState.readNew.name+'.';}
+      if(o.dcKind==='forest'){
+        two4.appendChild(nwField('Server for the new forest (workgroup)',nwInput('nwDcNew',o.dcNew,'DC01 or 192.0.2.10')));
+        two4.appendChild(nwField('New domain name',nwInput('nwDcDomain',o.dcDomain,'ad.example.com')));
+        box.appendChild(two4);
+        var two5=el('div','rp-two');
+        two5.appendChild(nwField('NetBIOS name',nwInput('nwDcNetbios',o.dcNetbios,'EXAMPLE')));
+        box.appendChild(two5);
+        var two6=el('div','rp-two');
+        two6.appendChild(nwField('The server\'s built-in Administrator',nwInput('nwDcUser',o.dcUser,'DC01\\Administrator')));
+        var pw=document.createElement('input');pw.type='password';pw.id='nwDcPass';pw.autocomplete='new-password';pw.maxLength=256;two6.appendChild(nwField('Password',pw));
+        box.appendChild(two6);
+        box.appendChild(el('p','migrate-help','It creates the forest and becomes the new domain\'s Administrator with the same password. Run this from another computer: the server restarts during the build.'));
+      }else{
+        two4.appendChild(nwField(o.dcKind==='add'?'A domain controller of the domain':'Old domain controller',nwInput('nwDcOld',o.dcOld,'DC01.corp.example.com')));
+        two4.appendChild(nwField('New Windows server',nwInput('nwDcNew',o.dcNew,'DC03.corp.example.com')));
+        box.appendChild(two4);
+      }
+      var forest5=o.dcKind==='forest';
+      var row5=el('div','migrate-row'),b5=el('button','secondary-button',o.dcBusy?'Reading…':(forest5?'Read the server':'Read domain controllers'));b5.type='button';b5.id='nwDcRead';b5.disabled=!!o.dcBusy;row5.appendChild(b5);
+      var dr=nwDcRead();if(dr&&!o.dcMsg){o.dcMsg=forest5?'Read '+dcState.readNew.name+'.':'Read '+dcState.readOld.name+' and '+dcState.readNew.name+'.';}
       row5.appendChild(el('span','migrate-inline-status'+(o.dcErr?' error':''),o.dcMsg||''));box.appendChild(row5);
       return;
     }
@@ -37169,10 +37197,24 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       o.roleBusy=false;o.roleErr=!!err;o.roleMsg=err||('Reading '+trimText(o.roleOld)+'.');renderNw();
     });
   }
+  // Whether the last read fits the kind chosen in New migration.
+  function nwDcRead(){
+    var o=nw.other;if(!dcState||!dcState.readNew||(dcState.readKind||'replace')!==o.dcKind){return false;}
+    return o.dcKind==='forest'||!!dcState.readOld;
+  }
   function nwReadDc(){
-    var o=nw.other;if(!trimText(o.dcOld)||!trimText(o.dcNew)){o.dcErr=true;o.dcMsg='Type both the old DC and new Windows server.';renderNw();return;}
+    var o=nw.other,forest=o.dcKind==='forest';
+    if(forest){
+      var pass=byId('nwDcPass')?byId('nwDcPass').value:'';if(byId('nwDcPass')){byId('nwDcPass').value='';}
+      if(!trimText(o.dcNew)||!trimText(o.dcUser)||(!pass&&!(dcState&&dcState.user&&dcState.user.toLowerCase()===trimText(o.dcUser).toLowerCase()))){o.dcErr=true;o.dcMsg='Type the server, its built-in Administrator and the password.';renderNw();return;}
+      o.dcBusy=true;o.dcErr=false;o.dcMsg='Reading '+trimText(o.dcNew)+'…';renderNw();
+      var go=function(){request('POST','/api/dc/read',{kind:'forest',source:'',target:trimText(o.dcNew)},function(err){o.dcBusy=false;o.dcErr=!!err;o.dcMsg=err||'Reading '+trimText(o.dcNew)+'.';if(!err&&typeof dcLoad==='function'){dcLoad();}renderNw();});};
+      if(pass){request('POST','/api/dc/account',{user:trimText(o.dcUser),password:pass},function(err){if(err){o.dcBusy=false;o.dcErr=true;o.dcMsg=err;renderNw();return;}go();});}else{go();}
+      return;
+    }
+    if(!trimText(o.dcOld)||!trimText(o.dcNew)){o.dcErr=true;o.dcMsg=o.dcKind==='add'?'Type a domain controller of the domain and the new Windows server.':'Type both the old DC and new Windows server.';renderNw();return;}
     o.dcBusy=true;o.dcErr=false;o.dcMsg='Reading domain controllers…';renderNw();
-    request('POST','/api/dc/read',{source:trimText(o.dcOld),target:trimText(o.dcNew)},function(err){
+    request('POST','/api/dc/read',{kind:o.dcKind,source:trimText(o.dcOld),target:trimText(o.dcNew)},function(err){
       o.dcBusy=false;o.dcErr=!!err;o.dcMsg=err||'Reading '+trimText(o.dcOld)+' and '+trimText(o.dcNew)+'.';
       if(!err&&typeof dcLoad==='function'){dcLoad();}renderNw();
     });
@@ -37569,8 +37611,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       return;
     }
     if(nw.source==='dcs'){
-      box.appendChild(nwHeading('How the domain controller moves'));
-      box.appendChild(el('p','migrate-help','Promotes the new Windows server as a domain controller alongside the old one, verifies AD replication and SYSVOL, transfers FSMO roles, repoints DNS and DHCP clients, and demotes the old DC cleanly.'));
+      var hk=nw.other.dcKind;
+      box.appendChild(nwHeading(hk==='forest'?'How the forest is created':(hk==='add'?'How the domain controller is added':'How the domain controller moves')));
+      box.appendChild(el('p','migrate-help',hk==='forest'?'Checks that the names are free, adds the domain controller and DNS roles, creates the forest at functional level Windows Server 2016, restarts the server and checks that the domain, DNS, SYSVOL and NETLOGON work. The time source and DNS forwarders are set on it.':(hk==='add'?'Joins the new Windows server to the domain if needed, promotes it with the site and folders suggested from the domain, and checks AD replication, SYSVOL and NETLOGON. Nothing else in the domain changes.':'Promotes the new Windows server as a domain controller alongside the old one, verifies AD replication and SYSVOL, transfers FSMO roles, repoints DNS and DHCP clients, and demotes the old DC cleanly.')));
       return;
     }
     box.appendChild(nwHeading(m.name));
@@ -37943,7 +37986,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     }else if(nw.source==='sqldbs'){
       box.appendChild(el('p','vm-note','From Plans you can open Move SQL databases to start log shipping or backup/restore, run a test database, and cut over.'));
     }else if(nw.source==='dcs'){
-      box.appendChild(el('p','vm-note','From Plans you can open Move a domain controller to promote the new DC, transfer FSMO roles and retire the old DC step by step.'));
+      box.appendChild(el('p','vm-note',nw.other.dcKind==='forest'?'From Plans you can open Domain controllers to check the server and create the forest.':(nw.other.dcKind==='add'?'From Plans you can open Domain controllers to check the domain and build the new DC.':'From Plans you can open Domain controllers to promote the new DC, transfer FSMO roles and retire the old DC step by step.')));
     }else if(nw.source==='roles'){
       box.appendChild(el('p','vm-note','From Plans you can open Restore to inspect, configure changes and restore roles with automatic rollback.'));
     }else if(nw.source==='images'){
@@ -38224,8 +38267,13 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       add('ok',nw.method==='servermove'?'Live server role move via PowerShell remoting.':'Restores roles and settings from a collected server package.');
       if(latestState&&latestState.isAdmin===false){add('warn','Restoring server roles needs administrator rights.');}
     }else if(nw.source==='dcs'){
-      var dr=dcState&&dcState.readOld&&dcState.readNew;
-      add(dr?'ok':'unknown',dr?('Read '+dcState.readOld.name+' and '+dcState.readNew.name+'.'):'You can read the old and new domain controllers in What, or read them when you open the plan.',dr?'':'what');
+      var dr=nwDcRead(),fo=o.dcKind==='forest';
+      if(fo){
+        add(dr?'ok':'block',dr?('Read '+dcState.readNew.name+'.'):'Read the server for the new forest in What.',dr?'':'what');
+        if(!trimText(o.dcDomain)){add('block','Type the new domain name in What.','what');}
+      }else{
+        add(dr?'ok':'unknown',dr?('Read '+dcState.readOld.name+' and '+dcState.readNew.name+'.'):'You can read the domain controllers in What, or read them when you open the plan.',dr?'':'what');
+      }
     }
     var tgt=nwTaskPlanTarget();
     if(tgt.id!=='new'&&!nwAllPlansList().some(function(p){return p.id===tgt.id;})){add('block','This plan is no longer available. Choose a plan below.','plan');}
@@ -38244,7 +38292,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(nw.source==='images'){return trimText(o.imgSource)||(latestState&&latestState.convert&&latestState.convert.source)||'Disk image files';}
       if(nw.source==='sqldbs'){var sr=sqState&&sqState.read;return (sr&&sr.source)?(sr.source.server+' ('+vmPlural(vmArr(sr.source.databases).length,'database')+')'):(trimText(o.sqlOld)||'SQL Server databases');}
       if(nw.source==='roles'){return nw.method==='servermove'?(trimText(o.roleOld)||'Windows server roles (live)'):(trimText(o.rolePkg)||'Collected server package');}
-      if(nw.source==='dcs'){return (dcState&&dcState.readOld)?dcState.readOld.name:(trimText(o.dcOld)||'Domain controller');}
+      if(nw.source==='dcs'){if(o.dcKind==='forest'){return trimText(o.dcDomain)?('New forest '+trimText(o.dcDomain)):'New forest';}if(o.dcKind==='add'){return 'Add '+(trimText(o.dcNew)||'a domain controller');}return (dcState&&dcState.readOld)?dcState.readOld.name:(trimText(o.dcOld)||'Domain controller');}
     }
     if(step===1){
       var t=nwTargetInfo[nw.target];return (t?t.name:nw.target)+(nw.source==='shares'&&trimText(o.shareTarget)?(' ('+trimText(o.shareTarget)+')'):(nw.source==='images'&&trimText(o.imgTarget)?(' ('+trimText(o.imgTarget)+')'):''));
@@ -38305,8 +38353,10 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         return;
       }
     }
-    if(nw.source==='dcs'&&dcState&&dcState.readOld&&dcState.readNew){
-      request('POST','/api/dc/save',{name:pname,source:dcState.readOld.name,target:dcState.readNew.name,settings:dcState.suggest||{},wave:1},function(err,data){
+    if(nw.source==='dcs'&&nwDcRead()){
+      var dk2=nw.other.dcKind,dset=JSON.parse(JSON.stringify(dcState.suggest||{}));
+      if(dk2==='forest'){dset.domainName=trimText(nw.other.dcDomain).toLowerCase();dset.netbiosName=trimText(nw.other.dcNetbios).toUpperCase();if(nw.other.dcNetbiosSet){dset.suggested=dset.suggested||{};dset.suggested.netbiosName=false;}}
+      request('POST','/api/dc/save',{name:pname,kind:dk2,source:dk2==='forest'?'':(dcState.readFor||[])[0]||dcState.readOld.name,target:(dcState.readFor||[])[1]||dcState.readNew.name,user:dcState.user||'',settings:dset,wave:1},function(err,data){
         if(err){fail(err);return;}
         var id=data&&data.plan&&data.plan.id;commitPlan([id?'task:dc:'+id:'task:dc'],id?'task:dc:'+id:'task:dc');
       });
@@ -39325,7 +39375,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   byId('nwSaveDraft').addEventListener('click',nwDraftSaveNamed);
   function nwStorePlan(id){try{window.localStorage.setItem('simm.wizard.plan',id||'');}catch(e){}}
   function nwStoredPlan(){try{return window.localStorage.getItem('simm.wizard.plan')||'';}catch(e){return '';}}
-  function nwResetOther(){nw.other={planChoice:'new',shareSource:'',shareUser:'',shareTarget:'',shareTargetUser:'',shareFolder:'',shareAuto:0,shareErr:'',shareMsg:'',shareBusy:false,imgSource:'',imgTarget:'',imgFormat:'vhdx',imgVerify:true,imgErr:'',imgMsg:'',imgBusy:false,sqlOld:'',sqlNew:'',sqlBackup:'',sqlBusy:false,sqlErr:'',sqlMsg:'',roleOld:'',roleNew:'',rolePkg:'',roleBusy:false,roleErr:'',roleMsg:'',dcOld:'',dcNew:'',dcBusy:false,dcErr:'',dcMsg:''};}
+  function nwResetOther(){nw.other={planChoice:'new',shareSource:'',shareUser:'',shareTarget:'',shareTargetUser:'',shareFolder:'',shareAuto:0,shareErr:'',shareMsg:'',shareBusy:false,imgSource:'',imgTarget:'',imgFormat:'vhdx',imgVerify:true,imgErr:'',imgMsg:'',imgBusy:false,sqlOld:'',sqlNew:'',sqlBackup:'',sqlBusy:false,sqlErr:'',sqlMsg:'',roleOld:'',roleNew:'',rolePkg:'',roleBusy:false,roleErr:'',roleMsg:'',dcKind:'replace',dcDomain:'',dcNetbios:'',dcUser:'',dcOld:'',dcNew:'',dcBusy:false,dcErr:'',dcMsg:''};}
   // Step 6: status.
   function nwPlan(){var list=vmArr(mpState&&mpState.plans);for(var i=0;i<list.length;i++){if(list[i].id===nw.planId){return list[i];}}return null;}
   // Start another like this: back to What with the same source, target,
@@ -39442,6 +39492,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(t.id==='nwSqlRead'){nwReadSql();return;}
     if(t.id==='nwRoleDiscover'){nwDiscoverServerMove();return;}
     if(t.id==='nwDcRead'){nwReadDc();return;}
+    var dk=t.closest&&t.closest('[data-nw-dc-kind]');if(dk){var o8=nw.other,k8=dk.getAttribute('data-nw-dc-kind');if(o8.dcKind!==k8){o8.dcKind=k8;o8.dcMsg='';o8.dcErr=false;if(typeof dcKind!=='undefined'&&!dcEdit){dcKind=k8;dcFormKey='';}}renderNw();return;}
     if(t.hasAttribute('data-nw-target')){var tg=t.getAttribute('data-nw-target');if(tg!==nw.target){nw.target=tg;nw.method='';nw.filled='';nw.reached=1;}renderNw();return;}
     if(t.hasAttribute('data-nw-method')){nw.method=t.getAttribute('data-nw-method');nw.reached=2;renderNw();return;}
     if(t.hasAttribute('data-nw-step')){nwGo(Number(t.getAttribute('data-nw-step')));return;}
@@ -39552,6 +39603,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(t.id==='nwRolePkg'){nw.other.rolePkg=t.value;renderNwNav();return;}
     if(t.id==='nwDcOld'){nw.other.dcOld=t.value;renderNwNav();return;}
     if(t.id==='nwDcNew'){nw.other.dcNew=t.value;renderNwNav();return;}
+    if(t.id==='nwDcDomain'){var o9=nw.other,auto=!o9.dcNetbiosSet;o9.dcDomain=t.value;if(auto&&typeof dcNetbiosFrom==='function'){o9.dcNetbios=dcNetbiosFrom(t.value);var nb=byId('nwDcNetbios');if(nb){nb.value=o9.dcNetbios;}}renderNwNav();return;}
+    if(t.id==='nwDcNetbios'){nw.other.dcNetbios=t.value;nw.other.dcNetbiosSet=true;renderNwNav();return;}
+    if(t.id==='nwDcUser'){nw.other.dcUser=t.value;return;}
   });
   byId('tabWizard').addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target&&(e.target.id==='nwPassword'||e.target.id==='nwUser'||e.target.id==='nwServer')){e.preventDefault();nwConnect('');}
     if(e.key==='Enter'&&e.target&&(e.target.id==='nwHvPassword'||e.target.id==='nwHvUser'||e.target.id==='nwHvHost')){e.preventDefault();nwHvConnect(false);}
@@ -41965,14 +42019,54 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // on this computer through /api/dc, checking the domain before each.
   // Passwords are cleared from the page at once and kept in memory on this
   // computer only.
-  var dcState=null,dcLastPoll=0,dcBusyNow=false,dcEdit='',dcFormKey='',dcTouched={},dcPlansSig='',dcLogSig='',dcPreviewSig='',dcAuthChoice=null;
+  // Three kinds of plan (rule 326): replace an old DC, add a DC to a
+  // domain (read through any writable DC of it; only the build runs), or
+  // create a new forest on a workgroup server (no other DC; signed in with
+  // that server's built-in Administrator).
+  var dcState=null,dcLastPoll=0,dcBusyNow=false,dcEdit='',dcFormKey='',dcTouched={},dcPlansSig='',dcLogSig='',dcPreviewSig='',dcAuthChoice=null,dcKind='replace';
   var dcStepStateText={pending:'Not started',running:'Running',done:'Done',failed:'Failed',skipped:'Not needed'};
-  var dcSuggestKeys=['site','installDns','globalCatalog','replicateFrom','paths','moveRoles','ntpServer','forwarders','ipMode','oldNewAddress','repoint'];
+  var dcSuggestKeys=['site','installDns','globalCatalog','replicateFrom','paths','moveRoles','ntpServer','forwarders','ipMode','oldNewAddress','repoint','netbiosName'];
+  var dcKindCards=[
+    {id:'replace',name:'Replace a domain controller',detail:'Build a new DC like the old one, move the FSMO roles to it and retire the old DC.'},
+    {id:'add',name:'Add a domain controller',detail:'Promote a new server in a domain you already have. Nothing else changes.'},
+    {id:'forest',name:'Create a new forest',detail:'Make a workgroup server the first DC of a brand-new domain.'}
+  ];
+  function dcPlanKind(p){return (p&&p.kind)||'replace';}
+  function dcStepName(p,s){var k=dcPlanKind(p),m=(dcState&&dcState.kindSteps&&dcState.kindSteps[k])||{};return m[s]||((dcState&&dcState.steps)||{})[s]||s;}
+  function dcPhaseName(p,ph){var k=dcPlanKind(p),m=(dcState&&dcState.kindPhases&&dcState.kindPhases[k])||{};return m[ph]||((dcState&&dcState.phases)||{})[ph]||ph;}
+  function dcPhasesOf(p){var o=dcState&&dcState.phaseOrder&&dcState.phaseOrder[dcPlanKind(p)];return vmArr(o).length?vmArr(o):['build','cutover','retire'];}
+  function dcNetbiosFrom(d){var l=String(d||'').trim().toUpperCase().split('.')[0]||'';return l.slice(0,15).replace(/-+$/,'');}
+  function dcRenderKinds(){
+    var box=byId('dcKinds');box.textContent='';
+    dcKindCards.forEach(function(k){var b=wzChoice('data-dc-kind',k.id,k.name,k.detail,dcKind===k.id,!!dcEdit&&dcKind!==k.id);box.appendChild(b);});
+  }
+  // Labels, fields and steps that differ by kind.
+  function dcApplyKind(){
+    var k=dcKind,forest=k==='forest',add=k==='add';
+    byId('dcSrcField').classList.toggle('hidden',forest);
+    byId('dcSrcLabel').textContent=add?'A domain controller of the domain (any writable one)':'Domain controller you are replacing';
+    byId('dcDstLabel').textContent=forest?'Server for the new forest (Windows Server 2016 or later, workgroup, static address)':'New server (Windows Server 2016 or later, static address)';
+    byId('dcUserLabel').textContent=forest?'The new server\'s built-in Administrator':'Domain Admin account';
+    byId('dcUser').placeholder=forest?'DC01\\Administrator':'CORP\\admin';
+    var fn=byId('dcForestNote');fn.classList.toggle('hidden',!forest);fn.textContent=forest?'The server must be in a workgroup. Its built-in Administrator creates the forest and becomes the new domain\'s Administrator with the same password. Run this from another computer: the server restarts during the build.':'';
+    byId('dcRead').textContent=forest?'Read the server':'Read both servers';
+    byId('dcForestNames').classList.toggle('hidden',!forest);
+    byId('dcSiteRow').classList.toggle('hidden',forest);byId('dcBuildTicks').classList.toggle('hidden',forest);
+    byId('dcNewDcTitle').textContent=forest?'2. The new forest':'2. The new domain controller';
+    byId('dcRolesBox').classList.toggle('hidden',k!=='replace');
+    byId('dcFsmoTitle').textContent=k==='replace'?'3. FSMO roles, time and DNS forwarders':(forest?'3. Time and DNS forwarders':'3. DNS forwarders');
+    byId('dcNtpField').classList.toggle('hidden',add);
+    byId('dcNtpLabel').textContent=forest?'Time source for the whole domain':'Time source for the new PDC emulator';
+    if(dcAuthChoice){dcAuthChoice.refresh();}
+    if(typeof syncDcStepper==='function'){syncDcStepper();}
+  }
+  byId('dcKinds').addEventListener('click',function(e){var b=e.target.closest('[data-dc-kind]');if(!b||b.disabled||dcEdit){return;}var k=b.getAttribute('data-dc-kind');if(k===dcKind){return;}dcKind=k;dcFormKey='';dcPreviewSig='';dcRenderKinds();dcApplyKind();renderDc();});
   function dcLoad(){dcLastPoll=Date.now();request('GET','/api/dc/state',null,function(err,data){if(err||!data||!data.dc){return;}dcState=data.dc;renderDc();});}
   function dcOpen(){dcAuth();dcLoad();}
   function dcAuth(){
     if(dcAuthChoice){dcAuthChoice.refresh();return;}
     dcAuthChoice=signInChoice({key:'dcmig',idPrefix:'dc',label:'Connect as',fields:[byId('dcAccount')],held:function(){return !!(dcState&&dcState.user);},
+      cant:function(){return dcKind==='forest'?'a new forest is created with the new server\'s own built-in Administrator, which you type here.':'';},
       note:function(){return 'Your current sign-in reads both servers and checks the domain. Building, moving the roles and retiring need a Domain Admin account typed here, because the steps pass it on to the other domain controllers.';},
       clear:function(){byId('dcUser').value='';byId('dcPass').value='';},
       onCurrent:function(){if(dcState&&dcState.user){request('POST','/api/dc/forget',{},function(){dcLoad();});}},
@@ -41985,19 +42079,25 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   }
   function dcUserBody(){var u=trimText(byId('dcUser').value),p=byId('dcPass').value;byId('dcPass').value='';return dcAuthChoice&&dcAuthChoice.current()?{}:{user:u,password:p};}
   byId('dcRead').addEventListener('click',function(){
-    var src=trimText(byId('dcSrc').value),dst=trimText(byId('dcDst').value);
-    if(!src||!dst){vmSetStatus('dcReadStatus','Type the old domain controller and the new server.',true);return;}
+    var forest=dcKind==='forest',src=forest?'':trimText(byId('dcSrc').value),dst=trimText(byId('dcDst').value);
+    if(forest&&!dst){vmSetStatus('dcReadStatus','Type the server the new forest is created on.',true);return;}
+    if(!forest&&(!src||!dst)){vmSetStatus('dcReadStatus',dcKind==='add'?'Type a domain controller of the domain and the new server.':'Type the old domain controller and the new server.',true);return;}
     var body=dcUserBody();body.source=src;body.target=dst;
-    var read=function(){dcPost('read',{source:src,target:dst},'dcReadStatus');};
+    // A new forest signs in with the server's own built-in Administrator:
+    // a held domain account cannot reach a workgroup server.
+    var who=String((body.password?body.user:(dcState&&dcState.user))||''),hp=who.indexOf('\\')>0?who.split('\\')[0].toUpperCase():'';
+    if(forest&&(!who||(hp&&hp!=='.'&&hp!==dst.split('.')[0].toUpperCase()))){vmSetStatus('dcReadStatus','Type the new server\'s built-in Administrator account and password.',true);return;}
+    var read=function(){dcPost('read',{kind:dcKind,source:src,target:dst},'dcReadStatus');};
     if(body.password){dcPost('account',{user:body.user,password:body.password},'dcReadStatus',function(err){if(!err){read();}});}else{read();}
   });
   function dcPlanById(id){return vmArr(dcState&&dcState.plans).filter(function(p){return p.id===id;})[0]||null;}
   function dcFormPlan(){return dcEdit?dcPlanById(dcEdit):null;}
   // What the form shows: the plan being changed, or a new plan from the read.
   function dcFormSource(){
-    var p=dcFormPlan();if(p){return {old:p.old,tgt:p.new,settings:p.settings||{},plan:p};}
-    if(!dcState||!dcState.readOld||!dcState.readNew||!dcState.suggest){return null;}
-    return {old:dcState.readOld,tgt:dcState.readNew,settings:dcState.suggest,plan:null};
+    var p=dcFormPlan();if(p){return {old:p.old,tgt:p.new,settings:p.settings||{},plan:p,kind:dcPlanKind(p)};}
+    if(!dcState||!dcState.readNew||!dcState.suggest||(dcState.readKind||'replace')!==dcKind){return null;}
+    if(dcKind!=='forest'&&!dcState.readOld){return null;}
+    return {old:dcState.readOld,tgt:dcState.readNew,settings:dcState.suggest,plan:null,kind:dcKind};
   }
   function dcSetSelect(sel,values,value){
     sel.textContent='';var seen={};vmArr(values).concat(value?[value]:[]).forEach(function(v){if(!v||seen[v.toLowerCase()]){return;}seen[v.toLowerCase()]=1;var o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o);});sel.value=value||'';
@@ -42009,13 +42109,16 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     byId('dcInstallDns').checked=!!s.installDns;byId('dcGc').checked=!!s.globalCatalog;
     byId('dcDbPath').value=s.databasePath||'';byId('dcLogPath').value=s.logPath||'';byId('dcSysvolPath').value=s.sysvolPath||'';
     var roles=byId('dcRoles');roles.textContent='';var names=dcState.roles||{};
-    ['schema','naming','pdc','rid','infrastructure'].forEach(function(r){var owner=(old.roleOwners||{})[r]||'';var l=el('label','vm-check'),i=document.createElement('input'),t=el('span','',(names[r]||r)+(owner?' (now on '+owner.split('.')[0]+')':''));i.type='checkbox';i.setAttribute('data-dc-role',r);i.checked=vmArr(s.moveRoles).indexOf(r)>=0;l.appendChild(i);l.appendChild(t);roles.appendChild(l);});
+    // The role keys are the server's (SchemaMaster ... InfrastructureMaster).
+    (vmArr(dcState.roleOrder).length?vmArr(dcState.roleOrder):['SchemaMaster','DomainNamingMaster','PDCEmulator','RIDMaster','InfrastructureMaster']).forEach(function(r){var owner=(old.roleOwners||{})[r]||'';var l=el('label','vm-check'),i=document.createElement('input'),t=el('span','',(names[r]||r)+(owner?' (now on '+owner.split('.')[0]+')':''));i.type='checkbox';i.setAttribute('data-dc-role',r);i.checked=vmArr(s.moveRoles).indexOf(r)>=0;l.appendChild(i);l.appendChild(t);roles.appendChild(l);});
     byId('dcNtp').value=s.ntpServer||'';byId('dcForwarders').value=vmArr(s.forwarders).join(', ');
     byId(s.ipMode==='repoint'?'dcIpRepoint':'dcIpTakeover').checked=true;
     byId('dcSpareAddr').value=s.oldNewAddress||'';byId('dcSparePrefix').value=s.oldNewPrefix?ipMaskOf(s.oldNewPrefix):'';byId('dcSpareGw').value=s.oldNewGateway||'';
     byId('dcRepoint').checked=!!s.repoint;byId('dcOldDead').checked=!!s.oldDead;
+    byId('dcDomainName').value=s.domainName||'';byId('dcNetbios').value=s.netbiosName||'';
+    var fk=f.kind||'replace';
     if(f.plan){byId('dcName').value=f.plan.name;byId('dcWave').value=String(f.plan.wave||0);}
-    else{byId('dcName').value=(old.name||'')+' to '+(tgt.name||'');byId('dcWave').value='0';}
+    else{byId('dcName').value=fk==='forest'?('New forest on '+(tgt.name||'')):(fk==='add'?('Add '+(tgt.name||'')+' to '+(old.domain||'the domain')):((old.name||'')+' to '+(tgt.name||'')));byId('dcWave').value='0';}
     dcTouched={};dcSuggestKeys.forEach(function(k){if(s.suggested&&s.suggested[k]===false){dcTouched[k]=true;}});
   }
   function dcSettingsFromForm(f){
@@ -42025,7 +42128,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       databasePath:trimText(byId('dcDbPath').value),logPath:trimText(byId('dcLogPath').value),sysvolPath:trimText(byId('dcSysvolPath').value),moveRoles:roles,
       ntpServer:trimText(byId('dcNtp').value),forwarders:byId('dcForwarders').value.split(/[,;\s]+/).map(trimText).filter(function(x){return x;}),
       ipMode:byId('dcIpRepoint').checked?'repoint':'takeover',oldNewAddress:trimText(byId('dcSpareAddr').value),oldNewPrefix:Math.max(0,ipPrefixOf(byId('dcSparePrefix').value)),oldNewGateway:trimText(byId('dcSpareGw').value),
-      repoint:byId('dcRepoint').checked,oldDead:byId('dcOldDead').checked,suggested:sug,why:base.why||{}};
+      repoint:byId('dcRepoint').checked,oldDead:byId('dcOldDead').checked,domainName:trimText(byId('dcDomainName').value).toLowerCase(),netbiosName:trimText(byId('dcNetbios').value).toUpperCase(),suggested:sug,why:base.why||{}};
   }
   function dcTags(f){
     var why=(f&&f.settings&&f.settings.why)||{};
@@ -42035,8 +42138,11 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     byId('dcIpNote').textContent=(take?modes.takeover:modes.repoint)||'';
     ['dcSpareAddr','dcSparePrefix','dcSpareGw'].forEach(function(id){byId(id).disabled=!take||byId('dcOldDead').checked;});
   }
-  var dcFieldKeys={dcSite:'site',dcReplFrom:'replicateFrom',dcInstallDns:'installDns',dcGc:'globalCatalog',dcDbPath:'paths',dcLogPath:'paths',dcSysvolPath:'paths',dcNtp:'ntpServer',dcForwarders:'forwarders',dcIpTakeover:'ipMode',dcIpRepoint:'ipMode',dcSpareAddr:'oldNewAddress',dcSparePrefix:'oldNewAddress',dcSpareGw:'oldNewAddress',dcRepoint:'repoint'};
-  byId('dcRest').addEventListener('input',function(e){var t=e.target,k=dcFieldKeys[t.id]||(t.getAttribute('data-dc-role')?'moveRoles':'');if(k){dcTouched[k]=true;}dcTags(dcFormSource());});
+  var dcFieldKeys={dcNetbios:'netbiosName',dcSite:'site',dcReplFrom:'replicateFrom',dcInstallDns:'installDns',dcGc:'globalCatalog',dcDbPath:'paths',dcLogPath:'paths',dcSysvolPath:'paths',dcNtp:'ntpServer',dcForwarders:'forwarders',dcIpTakeover:'ipMode',dcIpRepoint:'ipMode',dcSpareAddr:'oldNewAddress',dcSparePrefix:'oldNewAddress',dcSpareGw:'oldNewAddress',dcRepoint:'repoint'};
+  byId('dcRest').addEventListener('input',function(e){var t=e.target,k=dcFieldKeys[t.id]||(t.getAttribute('data-dc-role')?'moveRoles':'');if(k){dcTouched[k]=true;}
+    // The NetBIOS name follows the domain name until it is changed by hand.
+    if(t.id==='dcDomainName'&&!dcTouched.netbiosName){byId('dcNetbios').value=dcNetbiosFrom(t.value);}
+    dcTags(dcFormSource());});
   byId('dcRest').addEventListener('change',function(e){var t=e.target,k=dcFieldKeys[t.id]||(t.getAttribute('data-dc-role')?'moveRoles':'');if(k){dcTouched[k]=true;}dcTags(dcFormSource());});
   function dcFindingRow(f,key){
     var row=el('div','sq-finding'),sev=f.severity==='blocker'?'danger':(f.severity==='warning'?'warning':'');
@@ -42045,9 +42151,15 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   }
   function dcFacts(f){
     var box=byId('dcFacts');box.textContent='';var o=f.old||{},t=f.tgt||{};
+    if(f.kind==='forest'){
+      box.appendChild(el('div','',t.name+' ('+(t.os||'Windows')+') '+(t.isDC?'is already a domain controller of '+t.domain:(t.domainJoined?'is joined to '+t.domain:'is in a workgroup'))+', '+(Math.round((t.freeGB||0)*10)/10)+' GB free'+(t.pendingReboot?', waiting for a restart':'')+'.'));
+      var a=vmArr(t.addresses)[0];if(a){box.appendChild(el('div','',a.address+' '+ipMaskOf(a.prefix)+(a.dhcp?' from DHCP':' (static)')+(vmArr(a.dns).length?', DNS servers '+vmArr(a.dns).join(', '):'')+'.'));}
+      if(t.builtinAdmin){box.appendChild(el('div','','Its built-in Administrator is '+t.builtinAdmin+'; it becomes the new domain\'s Administrator.'));}
+      return;
+    }
     var roleNames=(dcState.roles||{}),held=vmArr(o.roles).map(function(r){return roleNames[r]||r;});
     box.appendChild(el('div','',o.name+' ('+(o.os||'Windows')+') is a '+(o.readOnly?'read-only ':'')+'domain controller of '+o.domain+' in site '+o.site+(o.globalCatalog?', a global catalog':'')+(o.dnsServer?' and a DNS server':'')+'. Domain level '+o.domainMode+', forest level '+o.forestMode+', SYSVOL on '+(o.sysvol||'DFSR')+'.'));
-    box.appendChild(el('div','',held.length?'FSMO roles on it: '+held.join(', ')+'.':'It holds no FSMO roles.'));
+    if(f.kind!=='add'){box.appendChild(el('div','',held.length?'FSMO roles on it: '+held.join(', ')+'.':'It holds no FSMO roles.'));}
     var dcs=vmArr(o.dcs);box.appendChild(el('div','',dcs.length+' domain controller'+(dcs.length===1?'':'s')+' in the domain: '+dcs.map(function(d){return d.name+(d.site?' ('+d.site+')':'');}).join(', ')+'.'));
     box.appendChild(el('div','',t.name+' ('+(t.os||'Windows')+') '+(t.isDC?'is already a domain controller of '+t.domain:(t.domainJoined?'is joined to '+t.domain:'is in a workgroup'))+', '+(Math.round((t.freeGB||0)*10)/10)+' GB free'+(t.pendingReboot?', waiting for a restart':'')+'.'));
   }
@@ -42057,6 +42169,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var plans=vmArr(dcState.plans);setToolBadge('dcBadge',plans.length?String(plans.length):'');
     if(dcState.reading){vmSetStatus('dcReadStatus',dcState.message||'Reading…',false);}else if(dcState.message&&!dcBusyNow){vmSetStatus('dcReadStatus',dcState.message,!!dcState.failed);}
     if(dcEdit&&!dcFormPlan()){dcEdit='';}
+    if(dcEdit){dcKind=dcPlanKind(dcFormPlan());}
+    dcRenderKinds();dcApplyKind();
     var f=dcFormSource(),rest=byId('dcRest');rest.classList.toggle('hidden',!f);
     byId('dcEditing').classList.toggle('hidden',!dcEdit);byId('dcNewTitle').textContent=dcEdit?'Change a domain controller plan':'New domain controller plan';
     if(dcEdit){var ep=dcFormPlan();byId('dcEditingText').textContent='Changing '+ep.name+'. Read both servers again to bring the facts up to date.';}
@@ -42065,7 +42179,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       var key=dcEdit?('edit|'+dcEdit):('new|'+(dcState.readFor||[]).join('|')+'|'+JSON.stringify(dcState.suggest&&dcState.suggest.why));
       if(key!==dcFormKey){dcFormKey=key;dcFill(f);}
       dcFacts(f);dcTags(f);
-      var joined=!!(f.tgt&&f.tgt.domainJoined);byId('dcJoin').classList.toggle('hidden',joined);byId('dcReviewTitle').textContent=(joined?'5':'6')+'. Review and save';
+      var joined=!!(f.tgt&&f.tgt.domainJoined)||f.kind==='forest';byId('dcJoin').classList.toggle('hidden',joined);byId('dcReviewTitle').textContent=(f.kind==='forest'?'4':(f.kind==='add'?(joined?'4':'5'):(joined?'5':'6')))+'. Review and save';
       byId('dcJoinWhy').textContent=joined?'':(f.tgt?f.tgt.name:'The new server')+' is not joined to a domain. The build joins it with the Domain Admin account; it needs its own local Administrator account to accept that.';
       var pv=dcEdit?vmArr(dcState.checks[dcEdit]):vmArr(dcState.preview),sig=JSON.stringify(pv);
       if(sig!==dcPreviewSig){dcPreviewSig=sig;var box=byId('dcPreview');box.textContent='';pv.forEach(function(x,i){box.appendChild(dcFindingRow(x,'dcpv:'+i+x.code));});if(!pv.length){box.appendChild(el('div','vm-note','Nothing to fix before saving. The domain itself is checked when you start.'));}}
@@ -42078,18 +42192,18 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   byId('dcSave').addEventListener('click',function(){
     var f=dcFormSource();if(!f){return;}
     var wave=parseInt(byId('dcWave').value,10)||0,body=dcUserBody();
-    body.id=dcEdit;body.name=trimText(byId('dcName').value);body.source=f.plan?f.plan.source:trimText(byId('dcSrc').value)||(dcState.readFor||[])[0];body.target=f.plan?f.plan.target:trimText(byId('dcDst').value)||(dcState.readFor||[])[1];
+    body.id=dcEdit;body.kind=f.kind||'replace';body.name=trimText(byId('dcName').value);body.source=f.kind==='forest'?'':(f.plan?f.plan.source:trimText(byId('dcSrc').value)||(dcState.readFor||[])[0]);body.target=f.plan?f.plan.target:trimText(byId('dcDst').value)||(dcState.readFor||[])[1];
     if(!body.user&&dcState.user){body.user=dcState.user;}
     body.wave=wave;body.settings=dcSettingsFromForm(f);
     var ju=trimText(byId('dcJoinUser').value),jp=byId('dcJoinPass').value;byId('dcJoinPass').value='';if(ju){body.joinUser=ju;}if(jp){body.joinPassword=jp;}
     dcPost('save',body,'dcSaveStatus',function(err,data){if(err){return;}dcEdit='';dcFormKey='';vmSetStatus('dcSaveStatus','Saved '+(data.plan&&data.plan.name||'the plan')+'. Check the domain, then build.',false);});
   });
   function dcPhaseDone(p,phase){return vmArr((dcState.phaseSteps||{})[phase]).every(function(s){var st=(p.steps||{})[s];return st&&(st.state==='done'||st.state==='skipped');});}
-  function dcNextPhase(p){var order=['build','cutover','retire'];for(var i=0;i<order.length;i++){if(!dcPhaseDone(p,order[i])){return order[i];}}return '';}
+  function dcNextPhase(p){var order=dcPhasesOf(p);for(var i=0;i<order.length;i++){if(!dcPhaseDone(p,order[i])){return order[i];}}return '';}
   function dcPlanPasswords(p,next){
     var need=[];
     if(p.user&&dcState.user!==p.user){need.push(['password','Password for '+p.user]);}
-    if(!dcPhaseDone(p,'build')&&!dcState.hasDsrm){need.push(['dsrm','Directory Services Restore Mode password for the new DC']);}
+    if(!dcPhaseDone(p,'build')&&!dcState.hasDsrm){need.push(['dsrm','Directory Services Restore Mode password for the new '+(dcPlanKind(p)==='forest'?'forest':'DC')]);}
     if(next==='retire'&&!p.settings.oldDead&&!dcState.hasLocal){need.push(['localAdmin','New local Administrator password for the old server (after demotion)']);}
     return need;
   }
@@ -42099,11 +42213,13 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(!plans.length){return;}
     plans.forEach(function(p){
       var running=(dcState.running||{})[p.id]||'',next=dcNextPhase(p),card=el('section','migrate-card sq-plan dc-plan');card.setAttribute('data-dc-plan',p.id);
-      var head=el('div','sq-plan-head');head.appendChild(el('strong','',p.name));head.appendChild(el('span','vm-note',' '+p.source+' to '+p.target+'. Wave '+(p.wave||0)+'.'+(p.schedule&&mpTime(p.schedule.at)?' '+(dcState.phases||{})[p.schedule.phase]+' is scheduled for '+mpTime(p.schedule.at)+'.':'')));card.appendChild(head);
+      var kind=dcPlanKind(p),what=kind==='forest'?' New forest '+((p.settings||{}).domainName||'')+' ('+((p.settings||{}).netbiosName||'')+') on '+p.target+'.':(kind==='add'?' Add '+p.target+' to '+((p.old||{}).domain||'the domain')+', read through '+p.source+'.':' '+p.source+' to '+p.target+'.');
+      var head=el('div','sq-plan-head');head.appendChild(el('strong','',p.name));head.appendChild(el('span','vm-note',what+' Wave '+(p.wave||0)+'.'+(p.schedule&&mpTime(p.schedule.at)?' '+dcPhaseName(p,p.schedule.phase)+' is scheduled for '+mpTime(p.schedule.at)+'.':'')));card.appendChild(head);
+      card.setAttribute('data-dc-kind-plan',kind);
       var phases=el('div','dc-phases');
-      ['build','cutover','retire'].forEach(function(ph){
-        var row=el('div','dc-phase'+(ph===next?' current':'')+(dcPhaseDone(p,ph)?' done':''));row.appendChild(el('strong','',(dcState.phases||{})[ph]||ph));
-        var list=el('div','dc-steps');vmArr((dcState.phaseSteps||{})[ph]).forEach(function(s){var st=(p.steps||{})[s]||{state:'pending'},cls={done:' good',failed:' danger',running:' warning'}[st.state]||'';var item=el('div','dc-step');item.appendChild(el('span','mp-chip'+cls,dcStepStateText[st.state]||st.state));item.appendChild(el('span','',(dcState.steps||{})[s]||s));if(st.message){item.appendChild(errLine(st.message,st.state==='failed'?'mp-err':'vm-note','dcstep:'+p.id+s));}list.appendChild(item);});
+      dcPhasesOf(p).forEach(function(ph){
+        var row=el('div','dc-phase'+(ph===next?' current':'')+(dcPhaseDone(p,ph)?' done':''));row.appendChild(el('strong','',dcPhaseName(p,ph)));
+        var list=el('div','dc-steps');vmArr((dcState.phaseSteps||{})[ph]).forEach(function(s){var st=(p.steps||{})[s]||{state:'pending'};if(kind!=='replace'&&st.state==='skipped'){return;}var cls={done:' good',failed:' danger',running:' warning'}[st.state]||'';var item=el('div','dc-step');item.appendChild(el('span','mp-chip'+cls,dcStepStateText[st.state]||st.state));item.appendChild(el('span','',dcStepName(p,s)));if(st.message){item.appendChild(errLine(st.message,st.state==='failed'?'mp-err':'vm-note','dcstep:'+p.id+s));}list.appendChild(item);});
         row.appendChild(list);phases.appendChild(row);
       });
       card.appendChild(phases);
@@ -42117,11 +42233,12 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       var btn=function(text,act,cls,off,extra){var b=el('button',cls||'secondary-button',text);b.type='button';b.setAttribute('data-dc-act',act);b.setAttribute('data-dc-for',p.id);if(extra){b.setAttribute('data-dc-phase',extra);}b.disabled=!!off;if(off&&off!==true){b.title=off;}acts.appendChild(b);return b;};
       var busy=running?'A step is running.':'';
       practiceButton(acts,function(){return practiceDc(p.id);});
-      btn('Check the domain','check','',busy);
-      [['build','Build the new DC'],['cutover','Move the roles'],['retire','Retire the old DC']].forEach(function(x){btn(x[1],'run',x[0]===next?'primary-button':'secondary-button',busy||(x[0]!==next?(dcPhaseDone(p,x[0])?'Done.':'Waits for the earlier phase.'):''),x[0]);});
+      btn(kind==='forest'?'Check the server':'Check the domain','check','',busy);
+      dcPhasesOf(p).forEach(function(ph){btn(dcPhaseName(p,ph),'run',ph===next?'primary-button':'secondary-button',busy||(ph!==next?(dcPhaseDone(p,ph)?'Done.':'Waits for the earlier phase.'):''),ph);});
       btn('Stop','stop','secondary-button danger-button',running?'':'Nothing is running.');
       card.appendChild(acts);
       var why=el('div','migrate-inline-status sq-why');why.id='dcPlanStatus_'+p.id;why.setAttribute('role','status');card.appendChild(why);
+      if(kind==='replace'){
       var sched=el('div','vm-move-actions dc-schedule');
       var sel=document.createElement('select');sel.id='dcSchedPhase_'+p.id;sel.setAttribute('aria-label','Phase to schedule');[['cutover','Move the roles'],['retire','Retire the old DC']].forEach(function(x){var o=document.createElement('option');o.value=x[0];o.textContent=x[1];sel.appendChild(o);});if(next==='retire'){sel.value='retire';}
       var at=document.createElement('input');at.type='datetime-local';at.id='dcSchedAt_'+p.id;at.setAttribute('aria-label','When');
@@ -42129,14 +42246,19 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       var sb=el('button','secondary-button','Schedule');sb.type='button';sb.setAttribute('data-dc-act','schedule');sb.setAttribute('data-dc-for',p.id);sb.disabled=!!running||!next||next==='build';sched.appendChild(sb);
       var cb=el('button','secondary-button','Clear schedule');cb.type='button';cb.setAttribute('data-dc-act','unschedule');cb.setAttribute('data-dc-for',p.id);cb.disabled=!p.schedule;sched.appendChild(cb);
       card.appendChild(sched);
-      var rbWhy=(dcState.rollback||{})[p.id],rb=el('div','vm-move-actions dc-rollback');
-      var rbt=el('label','vm-check'),rbi=document.createElement('input');rbi.type='checkbox';rbi.id='dcRbNew_'+p.id;rbt.appendChild(rbi);rbt.appendChild(el('span','','Also demote the new DC'));rb.appendChild(rbt);
+      }
+      var rbWhy=(dcState.rollback||{})[p.id];
+      if(kind!=='forest'){
+      var rb=el('div','vm-move-actions dc-rollback');
+      // Undoing an added DC is demoting it, so there is no choice to tick.
+      var rbt=el('label','vm-check'+(kind==='add'?' hidden':'')),rbi=document.createElement('input');rbi.type='checkbox';rbi.id='dcRbNew_'+p.id;rbi.checked=kind==='add';rbt.appendChild(rbi);rbt.appendChild(el('span','','Also demote the new DC'));rb.appendChild(rbt);
       var rl=el('label','vm-field dc-rb-pass','Its new local Administrator password'),rp=document.createElement('input');rp.type='password';rp.autocomplete='new-password';rp.maxLength=256;rp.id='dcRbPass_'+p.id;rl.appendChild(rp);rb.appendChild(rl);
-      var rbb=el('button','secondary-button danger-button','Roll back…');rbb.type='button';rbb.setAttribute('data-dc-act','rollback');rbb.setAttribute('data-dc-for',p.id);rbb.disabled=!!running||!!rbWhy;if(rbWhy){rbb.title=rbWhy;}rb.appendChild(rbb);
+      var rbb=el('button','secondary-button danger-button',kind==='add'?'Roll back (demote the new DC)…':'Roll back…');rbb.type='button';rbb.setAttribute('data-dc-act','rollback');rbb.setAttribute('data-dc-for',p.id);rbb.disabled=!!running||!!rbWhy;if(rbWhy){rbb.title=rbWhy;}rb.appendChild(rbb);
       rbi.disabled=rp.disabled=rbb.disabled;
       card.appendChild(rb);
+      }
       if(rbWhy){card.appendChild(el('div','vm-note',rbWhy));}
-      var guide=vmArr((dcState.guide||{})[p.id]);if(guide.length&&rbWhy){var gd=keepOpen(el('details','dc-guide'),'dcguide:'+p.id);gd.appendChild(el('summary','','How to go back after the old DC is retired'));var ol=el('ol','');guide.forEach(function(g){ol.appendChild(el('li','',g));});gd.appendChild(ol);card.appendChild(gd);}
+      var guide=vmArr((dcState.guide||{})[p.id]);if(guide.length&&(kind==='forest'?['done','failed'].indexOf(((p.steps||{}).forest||{}).state)>=0:(rbWhy||kind==='add'))){var gd=keepOpen(el('details','dc-guide'),'dcguide:'+p.id);gd.appendChild(el('summary','',kind==='forest'?'How to remove the forest again':(kind==='add'?'What Roll back does':'How to go back after the old DC is retired')));var ol=el('ol','');guide.forEach(function(g){ol.appendChild(el('li','',g));});gd.appendChild(ol);card.appendChild(gd);}
       if(p.note){card.appendChild(errLine(p.note,'vm-note','dcnote:'+p.id));}
       var links=el('div','mp-row-actions');
       if(typeof asOpenFor==='function'){var op=el('button','link-button','Open in Plans');op.type='button';op.setAttribute('data-dc-act','openplans');op.setAttribute('data-dc-for',p.id);links.appendChild(op);}
@@ -42154,6 +42276,10 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(!any){then();return;}
     dcPost('account',body,status,function(err){if(!err){then();}});
   }
+  var dcPhaseWarnKind={
+    add:{build:'The new server may be joined to the domain and restarts once when it is promoted. Nothing else in the domain changes.'},
+    forest:{build:'The server becomes the first domain controller of a new forest and restarts once. Its local accounts other than the built-in Administrator are removed, and it then answers DNS for the new domain.'}
+  };
   var dcPhaseWarn={build:'The new server may be joined to the domain and restarts once when it is promoted. Nothing changes on the old DC.',cutover:'The FSMO roles move to the new DC, the new PDC emulator takes its time from the source chosen, and DHCP and the other DCs are pointed at the new DC if chosen. Roll back puts all of it back.',retire:'The old DC is demoted and restarts as a member server (or, when it is dead, its records are removed from the directory). After this, Roll back is no longer one click.'};
   byId('dcPlans').addEventListener('click',function(e){
     var b=e.target.closest('button');if(!b||b.disabled){return;}
@@ -42164,8 +42290,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(act==='stop'){dcPost('stop',{id:id},st);return;}
     if(act==='unschedule'){dcPost('schedule',{id:id,phase:'',at:''},st);return;}
     if(act==='run'){
-      var ph=b.getAttribute('data-dc-phase'),steps=vmArr((dcState.phaseSteps||{})[ph]).filter(function(s){var x=(p.steps||{})[s];return !x||x.state!=='skipped'&&x.state!=='done';}).map(function(s){return (dcState.steps||{})[s]||s;});
-      dcSendPasswords(p,st,function(){openMigrateDialog({title:((dcState.phases||{})[ph]||ph)+': '+p.name+'?',paragraphs:[dcPhaseWarn[ph],'The domain is checked first; any problem stops the phase before it changes anything.'],list:steps,label:'Plan name',expected:p.name,understand:'I understand: '+dcPhaseWarn[ph],button:{build:'Build',cutover:'Move the roles',retire:'Retire'}[ph],path:'/api/dc/run',body:{id:id,phase:ph},field:'confirm',after:dcLoad});});
+      var ph=b.getAttribute('data-dc-phase'),pk=dcPlanKind(p),steps=vmArr((dcState.phaseSteps||{})[ph]).filter(function(s){var x=(p.steps||{})[s];return !x||x.state!=='skipped'&&x.state!=='done';}).map(function(s){return dcStepName(p,s);});
+      var warn=(dcPhaseWarnKind[pk]||{})[ph]||dcPhaseWarn[ph];
+      dcSendPasswords(p,st,function(){openMigrateDialog({title:dcPhaseName(p,ph)+': '+p.name+'?',paragraphs:[warn,pk==='forest'?'The server and the names are checked first; any problem stops before anything changes.':'The domain is checked first; any problem stops the phase before it changes anything.'],list:steps,label:'Plan name',expected:p.name,understand:'I understand: '+warn,button:pk==='forest'?'Create the forest':{build:'Build',cutover:'Move the roles',retire:'Retire'}[ph],path:'/api/dc/run',body:{id:id,phase:ph},field:'confirm',after:dcLoad});});
       return;
     }
     if(act==='schedule'){
@@ -42175,8 +42302,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     }
     if(act==='rollback'){
       var removeNew=byId('dcRbNew_'+id).checked,pass=byId('dcRbPass_'+id).value;byId('dcRbPass_'+id).value='';
-      var list=['Changes put back: DHCP DNS servers, the other DCs\' DNS settings and the time source, as recorded.'];if(vmArr(p.rolesMoved).length){list.push('The FSMO roles go back to '+p.source+'.');}if(removeNew){list.push(p.target+' is demoted and becomes a member server.');}
-      var open=function(){openMigrateDialog({title:'Roll back '+p.name+'?',paragraphs:['Everything this plan changed is put back while the old DC is still a domain controller.'+(removeNew?'':' The new DC stays a domain controller, which is harmless.')],list:list,label:'Plan name',expected:p.name,understand:'I understand the roles and settings go back to '+p.source,button:'Roll back',path:'/api/dc/rollback',body:{id:id,removeNew:removeNew},field:'confirm',after:dcLoad});};
+      var added=dcPlanKind(p)==='add';if(added){removeNew=true;}
+      var list=added?[p.target+' is demoted and becomes a member server of the domain again.']:['Changes put back: DHCP DNS servers, the other DCs\' DNS settings and the time source, as recorded.'];if(!added&&vmArr(p.rolesMoved).length){list.push('The FSMO roles go back to '+p.source+'.');}if(!added&&removeNew){list.push(p.target+' is demoted and becomes a member server.');}
+      var open=function(){openMigrateDialog({title:'Roll back '+p.name+'?',paragraphs:[added?'The added domain controller is demoted. The other DCs and the rest of the domain are not changed.':'Everything this plan changed is put back while the old DC is still a domain controller.'+(removeNew?'':' The new DC stays a domain controller, which is harmless.')],list:list,label:'Plan name',expected:p.name,understand:added?'I understand '+p.target+' stops being a domain controller':'I understand the roles and settings go back to '+p.source,button:'Roll back',path:'/api/dc/rollback',body:{id:id,removeNew:removeNew},field:'confirm',after:dcLoad});};
       if(removeNew&&pass){dcPost('account',{user:p.user,newLocal:pass},st,function(err){if(!err){open();}});}else{open();}
       return;
     }
@@ -42184,7 +42312,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   });
   // New migration's steps for a domain controller.
   function gdDcPlans(){return vmArr(dcState&&dcState.plans);}
-  function gdDcReadCheck(){if(!dcState){return gdInfo('Open Move a domain controller to read the servers.');}if(dcState.reading){return gdInfo(dcState.message||'Reading.');}var ps=gdDcPlans();if(ps.length){return gdOk(ps.length+' plan'+(ps.length===1?'':'s')+' saved.');}if(dcState.readOld){return gdOk('Read '+dcState.readOld.name+'. Save the plan.');}return gdInfo('Not read yet.');}
+  function gdDcReadCheck(){if(!dcState){return gdInfo('Open Domain controllers to read the servers.');}if(dcState.reading){return gdInfo(dcState.message||'Reading.');}var ps=gdDcPlans();if(ps.length){return gdOk(ps.length+' plan'+(ps.length===1?'':'s')+' saved.');}if(dcState.readOld){return gdOk('Read '+dcState.readOld.name+'. Save the plan.');}return gdInfo('Not read yet.');}
   function gdDcHealthCheck(){var ps=gdDcPlans();if(!ps.length){return gdInfo('Save a plan first.');}var p=ps[0],h=vmArr(p.health);if(!h.length){return gdInfo('Not checked yet.');}var bad=h.filter(function(x){return x.error||vmArr(x.findings).some(function(f){return f.severity==='blocker';});});return bad.length?gdWarn(bad.length+' DC'+(bad.length===1?'':'s')+' need attention.'):gdOk('Every DC passed at '+mpTime(h[0].checkedAt)+'.');}
   function gdDcPhaseCheck(ph){return function(){var ps=gdDcPlans();if(!ps.length){return gdInfo('Save a plan first.');}var p=ps[0];if(dcPhaseDone(p,ph)){return gdOk('Done for '+p.name+'.');}if((dcState.running||{})[p.id]){return gdInfo('Running.');}return gdInfo('Not done yet.');};}
   setInterval(function(){if(activeTab==='dcmove'?Date.now()-dcLastPoll>=3000:(dcState&&vmArr(dcState.plans).length&&Date.now()-dcLastPoll>=30000)){dcLoad();}},1500);
@@ -44162,6 +44290,27 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   }
 
   var dcStepper = null;
+  // The steps' names change with the kind of plan (rule 326); the stepper
+  // reads this array each time it draws.
+  var dcStepDefs = [
+    { label: 'Servers and account', attrVal: '1' },
+    { label: 'New DC', attrVal: '2' },
+    { label: 'FSMO, time and DNS', attrVal: '3' },
+    { label: 'Address and clients', attrVal: '4' },
+    { label: 'Join domain', attrVal: '5' },
+    { label: 'Review and save', attrVal: '6' }
+  ];
+  // Why a step is passed over for this plan ('' when it is not).
+  function dcWizardSkips(i) {
+    var kind = typeof dcKind === 'string' ? dcKind : 'replace';
+    var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
+    if (i === 3 && kind !== 'replace') { return 'Not needed'; }
+    if (i === 4) {
+      if (kind === 'forest') { return 'Not needed'; }
+      if (f && f.tgt && f.tgt.domainJoined) { return 'Already joined'; }
+    }
+    return '';
+  }
 
   function initDcStepper() {
     var root = byId('dcNewCard');
@@ -44181,35 +44330,22 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       stepAttr: 'data-step',
       btnAttr: 'data-dc-step',
       showDisabledNext: true,
-      steps: [
-        { label: 'Servers and account', attrVal: '1' },
-        { label: 'New DC', attrVal: '2' },
-        { label: 'FSMO, time and DNS', attrVal: '3' },
-        { label: 'Address and clients', attrVal: '4' },
-        { label: 'Join domain', attrVal: '5' },
-        { label: 'Review and save', attrVal: '6' }
-      ],
+      steps: dcStepDefs,
       isDisabled: function (i) {
         return i > 0 && !(typeof dcFormSource === 'function' && dcFormSource());
       },
       isSkipped: function (i) {
-        if (i !== 4) { return false; }
-        var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
-        return !!(f && f.tgt && f.tgt.domainJoined);
+        return dcWizardSkips(i) !== '';
       },
       isDone: function (i, curStep) {
         var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
         if (!f) { return false; }
         if (i === 0) { return true; }
-        if (i === 4 && f.tgt && f.tgt.domainJoined) { return true; }
+        if (dcWizardSkips(i)) { return true; }
         return i < curStep;
       },
       summary: function (i) {
-        if (i === 4) {
-          var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
-          if (f && f.tgt && f.tgt.domainJoined) { return 'Already joined'; }
-        }
-        return '';
+        return dcWizardSkips(i);
       },
       canNext: function () {
         return !!(typeof dcFormSource === 'function' && dcFormSource());
@@ -44217,7 +44353,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       hint: function (step, showAll) {
         if (showAll) { return 'All six steps are open on one page.'; }
         var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
-        if (!f) { return 'Enter the old DC and the new server, then select Read both servers.'; }
+        if (!f) { return dcKind === 'forest' ? 'Enter the server and its built-in Administrator, then select Read the server.' : (dcKind === 'add' ? 'Enter a DC of the domain and the new server, then select Read both servers.' : 'Enter the old DC and the new server, then select Read both servers.'); }
         if (step === 5) { return 'Review the checks and select Save the plan.'; }
         return '';
       },
@@ -44234,6 +44370,10 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function syncDcStepper() {
     if (!dcStepper) { initDcStepper(); }
     if (!dcStepper) { return; }
+    var kind = typeof dcKind === 'string' ? dcKind : 'replace';
+    dcStepDefs[0].label = kind === 'forest' ? 'Server and account' : 'Servers and account';
+    dcStepDefs[1].label = kind === 'forest' ? 'New forest' : 'New DC';
+    dcStepDefs[2].label = kind === 'replace' ? 'FSMO, time and DNS' : (kind === 'forest' ? 'Time and DNS' : 'DNS forwarders');
     var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
     dcStepper.syncMilestone(f ? 1 : 0);
   }
