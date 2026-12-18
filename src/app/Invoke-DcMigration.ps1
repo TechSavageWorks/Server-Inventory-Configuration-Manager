@@ -965,6 +965,20 @@ try {
                         catch { Start-Sleep -Seconds 15; try { Clear-DnsClientCache } catch { } }
                     }
                     if (-not $back) { throw ($target + ' did not answer at its new address ' + $oldIP + ' within 10 minutes. Check its network settings at the console.') }
+                    # The other DCs worked out their replication links while
+                    # the new DC had no address and the old one had just been
+                    # demoted, so a DC could be left with no inbound link
+                    # until its next topology pass, up to 15 minutes later
+                    # (lab 2026-12-18: NEWDC2, error 1722). Have every DC
+                    # work them out again now, then push the new DC's changes.
+                    try {
+                        Invoke-On $target {
+                            $ErrorActionPreference = 'Continue'
+                            & repadmin.exe /kcc * 2>&1 | Out-Null
+                            & repadmin.exe /syncall /AdeP 2>&1 | Out-Null
+                        } @() $credential | Out-Null
+                    }
+                    catch { Write-Log ('The replication links could not be refreshed yet; Windows does it by itself within 15 minutes: ' + $_.Exception.Message) }
                     [void]$changes.Add(@{ kind = 'address'; server = $target; key = 'new'; before = @($newIP); after = @($oldIP) })
                     [void]$notes.Add($target + ' now answers at ' + $oldIP + ' and registered its DNS and DC records again; ' + $source + ' is at ' + $spare + '.')
                 }

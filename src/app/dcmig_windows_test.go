@@ -225,3 +225,16 @@ func TestDCMigrationScriptRetriesRoleMoves(t *testing.T) {
 		t.Fatalf("bounded retries = %d, want 2", n)
 	}
 }
+// After the new DC takes the old address every DC works out its replication
+// links again (lab 2026-12-18: NEWDC2 was left with no inbound link, error
+// 1722, until its next topology pass).
+func TestDCMigrationScriptRefreshesReplicationAfterTheIPSwap(t *testing.T) {
+	text := string(dcScriptData)
+	swap := strings.Index(text, "'ipswap' {")
+	kcc := strings.Index(text, "& repadmin.exe /kcc * 2>&1 | Out-Null")
+	sync := strings.Index(text, "& repadmin.exe /syncall /AdeP 2>&1 | Out-Null")
+	back := strings.Index(text, "did not answer at its new address")
+	if swap < 0 || kcc < 0 || sync < 0 || back < 0 || !(swap < back && back < kcc && kcc < sync) {
+		t.Fatalf("ipswap=%d back=%d kcc=%d syncall=%d", swap, back, kcc, sync)
+	}
+}
