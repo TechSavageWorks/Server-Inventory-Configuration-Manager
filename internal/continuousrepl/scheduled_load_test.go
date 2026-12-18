@@ -283,6 +283,7 @@ func TestScheduledStreamRecovery(t *testing.T) {
 	rounds, groups, unit, ceiling := 1, 18, 512, int64(2<<20)
 	switch os.Getenv("SIMM_SCHEDULED_LOAD") {
 	case "":
+		t.Parallel() // Keep explicit timing trials isolated.
 	case "scale":
 		rounds = 8
 	case "1m":

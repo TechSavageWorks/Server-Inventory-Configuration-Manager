@@ -15,9 +15,12 @@ import (
 // Each run fills the target exactly, loses its final receipt and leaves writes
 // in both source rings. A valid digest for the wrong image must not suffice.
 func TestSelectorWrappedOverlap(t *testing.T) {
+	t.Parallel()
 	for i := 0; i < 8; i++ {
 		for _, damage := range []bool{false, true} {
+			i, damage := i, damage // Go 1.20 reuses the loop variables.
 			t.Run(fmt.Sprintf("schedule%d/damage%t", i, damage), func(t *testing.T) {
+				t.Parallel()
 				rng := rand.New(rand.NewSource(int64(i)))
 				image := make([]byte, 512)
 				rng.Read(image)

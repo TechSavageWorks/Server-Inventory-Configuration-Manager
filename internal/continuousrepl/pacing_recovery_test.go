@@ -29,6 +29,7 @@ func checkPacedTransfer(images [][]byte) error {
 }
 
 func TestPacedTransferRecovery(t *testing.T) {
+	t.Parallel()
 	// Stop the writer after each nonempty subset of the three updates.
 	// For the complete transfer, delay each possible last reply across
 	// Pause. The receiver then has a valid image but the source is behind.
