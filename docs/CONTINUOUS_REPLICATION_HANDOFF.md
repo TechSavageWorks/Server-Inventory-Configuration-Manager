@@ -2,6 +2,162 @@
 
 The [current Windows lab results](#checkpoint-61-resumption) cover the owner-authorized continuation of checkpoint 61 after the [Cloud handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1077030edc55bc55d0c1778a2093292358b2104b). Windows testing continued after the [writer recovery handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7808100521). Keep the engine inactive and the existing replication methods and Pause unchanged.
 
+## Independent writer decisions and recovery measurements
+
+**December 18, 2026 · Development only.** The owner handed [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7844209052) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7844213210) back to Codex Cloud at [28037240](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/28037240440f80b35a19a2ab42e13481e6c52db9). The thirteen Go checkpoints end at [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f). The engine remains inactive. The application does not import it. Existing replication methods, services and Pause are unchanged. The [Windows record](#checkpoint-61-resumption) remains separate.
+
+### Restoring the two sites
+
+The [third participant](../internal/continuousrepl/copy_participant_test.go) is a child of the Go test binary on loopback. It keeps a signed decision history and enrollment record outside both synthetic restore sets. On restart it receives no hint about the latest decision. A read uses a fresh challenge. A change must replace exactly the current point and can win only once. The caller stops on an uncertain reply and reads again. A missing or unreadable record never authorizes a new enrollment.
+
+- [a0dbb2de](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a0dbb2de9d300c968846d067f44a19bfe03f9b5e) accepted one of eight concurrent proposals in each of three rounds. Repeating a winning proposal or reusing a prior answer failed.
+- [437d0915](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/437d09153a956ca7a0e3285fbc5ecfde61793ea5) exercised 36 interrupted decisions. Eighteen blocked further use and 18 retained the decision. No application writer repeated. In six two-owner contests, exactly one decision persisted per contest. Only the two unambiguous winners invoked their writers. The retained current point also rejected an earlier role after two switches returned to the same site with unchanged application data.
+- [4a773773](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/4a7737730ef7d2b1068834155abc0bfc3e795613) refused ten damaged histories. **Restoring the independent owner as well as the sites can revive an old grant.** That control checked the grant without invoking a writer. A process boundary on one computer cannot establish independent durability or fence a live writer.
+
+### Continuing a full writer history
+
+[1c26e40d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1c26e40d63eabae65fece7d2b3dfabe19ca327a9) adds [RoleHistory](../internal/continuousrepl/copy_rollover.go). Keep the original keys, directories, lineage, interval count and independently retained decision. Setting `Intervals` to zero selects 16,383 complete handoffs or writer intervals per file. Each consumes two transitions. The original single-file API stays available for its own histories.
+
+1. Enroll the known stopped pair once with `CreateRegisteredCopies` and close it. For continuation use the same `RoleHistory.Open` and `Check` on both stopped copies throughout. Never switch formats to get past a full or uncertain record.
+2. Retain the exact full ready point independently and close the owner. `Roll` checks both applications and consumes that point with a single independent decision before sealing the file. The first new entry binds the full previous signed prefix. The second carries forward the ready grant. The application log and its cursor stay put.
+3. A lost reply can hide a committed decision. Do not vote again. `Resume` requires the exact committed successor and cannot advance the independent owner. Keep every predecessor. Preserve partial or conflicting evidence and stop for reconciliation. An offline `Verify` checks the archive against a pinned key and point. Reopen and check before any further operation.
+
+[fbfad6c8](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/fbfad6c80a961f345b940f05dbbf1e356deede0e) covers six exit points at each of two boundaries, eleven incomplete histories and three contests, including competition with the older reader. Each contest had one winner. Two histories reaching the same grant through different operations produced distinct successors. A single-file reader refused the sealed history.
+
+**Preserve the original failures.** At [bcaf562d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bcaf562de88968c14516f539f7638e1b507bf61f), withdrawing a predecessor during a delayed read could allow sealing before an error. Two other cases could report success after losing a predecessor or child. Reopen refused all three. [52be8005](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/52be8005bd791e3b479d02ab96eea6dc0eb98767) checks again before sealing and reopens the signed chain after the last read. On Linux, a locked handle could still read the old file after its name moved. Eight further checks accepted a missing name or a byte-identical replacement for the active file, either vote or the separate `copy.floor` record. [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) compares all four names to the locked files. The original cases passed in ordinary and race builds. No writer ran in those failing controls. The checks assume private directories and cooperating owners.
+
+### Full writer history
+
+The ordinary continuation test performed 32,766 switches. The race test performed 16,383. Each forced a lost response to the first rollover, restarted the participant and recovered the exact decision. The longer run also dropped the second rollover reply. Neither rollover invoked a writer. One subsequent verified write advanced the application in each completed test.
+
+| Go inputs | Selection | Switches | Sealed files | Last decision | Test seconds |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [4a773773](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/4a7737730ef7d2b1068834155abc0bfc3e795613) · before the two reader fixes | Ordinary | 32,766 | 2 | 65,537 | 5,465.97 |
+| [4a773773](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/4a7737730ef7d2b1068834155abc0bfc3e795613) | Race | 16,383 | 1 | 32,770 | 2,381.26 |
+| [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) | Ordinary | 32,766 | 2 | 65,537 | 5,267.32 |
+| [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) | Race | 16,383 | 1 | 32,770 | 2,808.26 |
+
+The earlier ordinary capacity and stock checks remained active when Cloud resumed. At 16:28 UTC the two saved log snapshots covered 23,551 switches and 81 completed SQLite histories. Both match the start of the longer logs byte for byte. Only completed trials count here.
+
+Each full file holds 32,766 transitions in addition to its initial entries. The first seal brought the file to 4,456,440 bytes. The second file reached 4,456,576 bytes because it starts with two entries. Each new file started with 272 bytes. The current ordinary run used 25.53 s for the first 1,024 switches and 234.02 s for the final 1,023 (24.9 versus 228.8 ms per switch). Each use rechecks retained bytes. A reopen also verifies the earlier signatures. Rollover bounds one file while the amount retained and checked continues to grow. These timings include competition for CPU and file operations.
+
+The [original limit](../internal/continuousrepl/copy_register_limit_test.go) at [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) still refused a handoff and a writer reservation when only one entry remained. Both builds stopped at 32,767 entries (4,456,312 bytes) after 16,383 switches. Ordinary and race tests took 1,319.56 s and 1,643.26 s. Reopen and check at the last point took 3.267 s and 17.477 s respectively. This is the existing behavior without continuation.
+
+### Stopped SQLite histories
+
+[7740551a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7740551abc80f98bb3d8da747836e46d67d3e41d) adds a rollover option to [the registered stock fixture](../tests/continuousrepl/registered_switch_test.go). Eleven stops inspect both copies as the write-ahead log grows, is truncated, disappears and is recreated. The test commits the next movement on a private copy and reopens it. An independent Python and SQLite replay rebuilt balances and ordered movements from the initial row counts, checked the current and next digest at each stop and recomputed each cumulative history. An incorrect movement count on the second copy had to fail before the independent decision.
+
+The matrix used 256 rows with 64 movements and 8,192 rows with 256 movements. The original file and every interval setting from 1 through 10 give 22 inputs. Each history has four switches, six writer calls, 33 reopens and two refusals of stale restored states.
+
+| Code and test | Histories | Movements | Rollovers | Reopens | Lost replies | Elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [7740551a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7740551abc80f98bb3d8da747836e46d67d3e41d) · two participant variants, ordinary and race | 88 | 14,080 | 216 | 2,904 | 1,536 | 47 min 57 s |
+| [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) · checked-in fixture, ordinary and race | 44 | 7,040 | 108 | 1,452 | 768 | 26 min 30 s |
+| [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) · sustained, ordinary, one interval | 120 | 19,200 | 1,200 | 3,960 | 3,000 | 60 min 28 s |
+
+The earlier comparison included a private test overlay with a separate signed participant. Its 44 process-backed histories recorded 768 deliberate exits and 1,624 starts. The later matrix ran the unmodified Go test. For each of the 22 inputs, the two later histories matched all four earlier histories on movements, final balances, the cumulative digest, grants, role and application entry counts, reopens and lost replies. The independent cumulative digests start with `e701e22a8943` for 256 rows and `4933afdf8c9d` for 8,192 rows. The elapsed times include validation and differ in workload.
+
+The one-hour run finished the current history before stopping. It covered 30 histories each at 256, 1,024, 2,048 and 8,192 rows. Independent reconstruction matched all 1,320 stopped states and next movements. The test completed 480 switches, 720 writer calls and 240 stale-state refusals. Its largest end-of-history Go heap sample was 44.0 MiB. The final cumulative digest was `ee954033a581e6156356520fa1fcfee4640ef46efeb11810af59e08faba8469b`.
+
+The first private build stopped on a helper name collision. Go 1.20 vet could not read a virtual source path in the second attempt. The combined private test file kept vet enabled. No such overlay is required for the checked-in SQLite test.
+
+### Comparing pacing under the same faults
+
+[0a5ba798](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0a5ba7987c156eac6fc310006477cf301d12f1a3) adds the optional [fast recovery controller](../internal/continuousrepl/adaptive_recovery.go). With the option off, 4,128,768 rate decisions matched the earlier implementation. The opt-in took 4,500 bounded early steps in 114,688 additional comparisons. It retains the same four-turn hold after a cut. During the next eight attempts on that stream, two consecutive confirmations with more work and quiet current and smoothed delays can earn the usual step sooner. That early step cannot exceed the rate before failure. An empty queue or a delay reaching either full-rate target closes the window.
+
+Keep the original default. The [controlled service change](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bcaf562de88968c14516f539f7638e1b507bf61f) uses real temporary journals and a virtual clock. With one failed attempt, ordinary adaptive pacing took 631.498 ms and early recovery took 580.572 ms. When the receiver slowed again on group five, the early increase cost another retry and took 762.642 ms. Ordinary adaptive stayed at one retry and 631.498 ms. Fixed pacing took 508.813 ms and 588.813 ms respectively. These are modeled times.
+
+[ee7b38d6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ee7b38d671db680b5d53e5d36a8a3fdd53a2e963) keeps the [original schedule](../internal/continuousrepl/scheduled_load_test.go) and adds [reversed and matched runs](../internal/continuousrepl/scheduled_policy_test.go). One epoch covers eight streams, 48 rotations and 3,072 confirmed records. The first attempts at rotations 8, 16, 24, 32, 40 and 48 fail on all streams. Each epoch confirms 120 MiB and charges 15 MiB again. The 2.5 MiB warm-up stays in the digest and outside timed payload totals. The common logical limit is 16 MiB/s. Both adaptive settings can fall to 4 MiB/s.
+
+For context, take a stream that stays queued with quiet service after the first failure. The cut takes 16 MiB/s down to 12. The retry and next seven successes allow the default to step up to 13.5 after confirmation seven. The opt-in can return through 13.5 and 15 to 16 on confirmations four, six and eight. Across the 54 attempts per stream, summing each group's rounded-up byte interval for all eight streams gives 8.438 s fixed, 14.104 s adaptive and 9.925 s with early recovery under those assumptions. The meter can credit service between dispatches. These sums exclude outage and idle time and do not predict elapsed time.
+
+All functional tests finished before these measurements. The four order runs took 845.31 s and the 18 matched runs took 3,883.65 s summed across test processes. All 22 used the same ordinary Linux binary with a 384 MiB Go memory target. Independent Python replay rebuilt every payload, offset, image, cursor and cumulative digest. All 176 epochs agreed by number. The final digest was `fbba9d950517a351d05fadfb3a9b8060515dc93c97689f67c62cdef6588be052`.
+
+The timing tables use seconds. Finish spans the first timed offer through the last confirmation, including the outage. Wait counts pacing. P95 and P99 measure delay from scheduled offer to local confirmation at the 95th and 99th percentiles. Each gap is the median of paired differences, with positive values favoring the second policy. Epochs within one run share history. The summaries describe this fixture on this Cloud instance.
+
+#### Original and reversed order
+
+Four consecutive runs started with adaptive, fixed, fixed and adaptive pacing. Pair the same epoch number across runs 1 and 2, then 3 and 4. The original wall clock kept generating demand through the outage. Demand at restart ranged from 20 to 57.5 MiB. Gaps are adaptive minus fixed.
+
+| Offer MiB/s | Equal demand | Fixed faster | Finish gap | Wait gap | P95 gap |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 3/4 | 4/4 | 1.433 | 8.138 | 0.013 |
+| 8 | 3/4 | 4/4 | 4.921 | 4.528 | 3.227 |
+| 16 | 0/4 | 4/4 | 5.219 | 4.679 | 4.506 |
+| 32 | 1/4 | 4/4 | 5.383 | 4.893 | 4.761 |
+
+Fixed finished sooner in all 16 pairs. The median improvement was 4.721 s overall, 4.786 s when adaptive went first, 4.721 s when fixed went first and 3.888 s in the seven equal-demand pairs. At 4 MiB/s both policies caught up before the last offer in all four pairs. The 8.138 s median wait difference there translated to only 1.433 s at completion. Waiting for future offers absorbs some of the saved pacing time. Neither policy caught up early at the higher offers. The [separate Windows comparison](CONTINUOUS_REPLICATION_VOLUME_LAB.md#checking-the-pacing-order) used different machines and timings.
+
+#### Matching demand at restart
+
+Let F denote fixed, A adaptive and R recovery. Cloud used FAR, RAF, ARF, FRA, RFA and AFR in that order. Each letter represents one eight-epoch run. After two confirmed rotations, eight more fall due during the outage. Each stream has four held by the writer, two in capture, none in delivery and two due outside. Restart demand is exactly 20 MiB. The next offer is due one interval after restart. Pair by order block and epoch.
+
+There were 48 comparisons of all three policies. Each policy ran first twice, second twice and last twice. All matched rounds checked each dispatch interval against the selected rate, including retries. All eight streams got 54 timed turns apiece. The table gives median finish times. The last two columns give median paired differences, **adaptive minus recovery**. These can differ from subtracting the two finish medians.
+
+| Offer MiB/s | Fixed | Adaptive | Recovery | Recovery beat adaptive | Finish gap | P95 gap |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 30.606 | 32.001 | 31.593 | 12/12 | 0.428 | 0.045 |
+| 8 | 17.089 | 22.261 | 21.503 | 8/12 | 0.774 | 0.637 |
+| 16 | 15.230 | 20.052 | 20.125 | 5/12 | -0.164 | -0.155 |
+| 32 | 15.363 | 19.848 | 19.358 | 6/12 | 0.134 | 0.302 |
+
+Fixed finished sooner than adaptive in 47 of 48 comparisons (median 4.297 s) and sooner than recovery in 48 of 48 (3.957 s). In the exception, epoch seven of block five at 32 MiB/s, adaptive took 18.510 s and fixed took 19.290 s. Storage and reply time summed to 9.11 s under adaptive versus 14.90 s under fixed. Matching the work does not hold machine delays constant.
+
+Recovery beat adaptive in 31 of 48 comparisons. The median benefit was 0.428 s to finish, 0.070 s at P95 and 0.029 s at P99. It ranged from a 2.225 s loss to a 2.796 s gain at completion. At 16 MiB/s it was slower in seven of twelve pairs. Across the matched runs, every policy caught up before the last offer at 4 MiB/s and none did so at higher offers. The worst individual offer-to-confirmation times were 14.712 s fixed, 16.929 s adaptive and 16.432 s recovery. Maximum gaps between two dispatches on the same stream after restart were 2.068, 1.322 and 1.143 s respectively.
+
+Together the trials confirmed 540,672 records (21,120 MiB), repeated 2,640 MiB and reopened streams 11,264 times. Another 440 MiB of warm-up payload was excluded. The highest observed admitted payload was 17.5 MiB. Outstanding demand reached 100.375 MiB on the original clock and 95 MiB on the matched clock. At most 85 and 79.5 MiB respectively remained outside the admitted queues. These are separate observations. The largest sampled Go heap was 287.5 MiB and peak process RSS was 324.5 MiB. No wire throughput or production recovery guarantee follows from these numbers.
+
+### Test coverage and earlier attempts
+
+The ordinary inventory at [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) retained every prior Linux test and subtest by name, with 23 additional engine tests and 40 additional subtests. Race detection at one and four CPUs matched it exactly at each setting. No skips or race reports. The ordinary engine covered 4,701 of 5,054 statements (93.0%). The standard SQLite and delivery digests matched independent replays on all three passes.
+
+| Linux amd64, Go 1.20.14 | Tests per pass | Subtests per pass | Ordinary seconds | Race seconds, both settings |
+| --- | ---: | ---: | ---: | ---: |
+| Engine | 302 | 966 | 71.140 | 294.349 |
+| SQLite | 13 | 71 | 117.167 | 284.092 |
+| Application Pause selection | 8 | 5 | 5.136 | 39.321 |
+
+Go reported package times. The full commands took 253 s ordinary and 688 s under the race detector, including builds. The extended participant and history selection passed 17 tests and 86 subtests per pass. Functional trials shared the Cloud instance. Source manifests for all thirteen checkpoints matched the corresponding commits. Linux and Windows amd64 `go vet`, layout, baseline, embedded renderer, release-note formatting and the application dependency check passed.
+
+The first [Windows job on the handover revision](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50313888584/job/155199101247) and the [first source job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50322809861/job/155229978901) at [a0dbb2de](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a0dbb2de9d300c968846d067f44a19bfe03f9b5e) reached the package timeout. The [handover retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50313888584/job/155211728631) and [source retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50322809861/job/155243298544) passed on their respective unchanged revisions. The second timeout occurred in a file flush in `TestVirtualOutages/overload`. The participant test had passed.
+
+[07601494](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/07601494fea8d1409e7bd76d3be937ce4abe893a) used existing Go parallel slots for independent tests. Two orders, ABBA and BAAB, retained the same 110 names and delivery digest. Median time at four Linux slots was 16.60 s serial and 7.75 s parallel. The [Windows package](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50329198024/job/155252243882) later took 585.878 s against a 600 s limit. [8f0080d9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8f0080d911d0c6b22a7a35cf2f09571c55cfa61c) confined that extra parallelism to Linux. The next [Windows run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50333265921/job/155266422440) took 376.402 s. Hosted machines differ, so this does not isolate the effect of scheduling. The tests, required jobs and timeouts remain in place.
+
+At [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) the [Windows package](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50337739989/job/155282017411) passed 304 engine tests and 966 subtests in 394.243 s without skips. [All 25 CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50337739989) and [handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50337739906) passed on the first attempt. The Windows Go application shards retained 1,974 tests, 567 subtests, the same 10 skips and all 24 Pause tests. See [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7844209052) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7844213210) for the last documentation revision and its separate checks.
+
+An early history test had an unused import. A first backlog assertion expected seven held groups per stream. The measured point before dispatch has six held and two outside. Preserve those failures along with the file-loss cases above.
+
+### Reproducing the portable checks
+
+Use [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) on Linux amd64 with Go 1.20.14. Cloud used Python 3.12.14 and SQLite 3.53.1. Use only synthetic temporary files. Start with all test selectors unset. Each opt-in applies to one command. No build tags are needed.
+
+```sh
+export GOMAXPROCS=4
+GOMEMLIMIT=1536MiB go test -count=1 -cpu=4 -shuffle=181239 -timeout=35m -cover ./internal/continuousrepl
+GOMEMLIMIT=1536MiB go test -count=1 -cpu=4 -shuffle=181239 -timeout=35m ./tests/continuousrepl
+GOMEMLIMIT=1536MiB go test -race -count=1 -cpu=1,4 -shuffle=181239 -timeout=40m ./internal/continuousrepl ./tests/continuousrepl
+go test -count=1 -cpu=4 -shuffle=181239 -timeout=12m -run '^Test.*Pause.*$' ./src/app
+go test -race -count=1 -cpu=1,4 -shuffle=181239 -timeout=12m -run '^Test.*Pause.*$' ./src/app
+SIMM_PARTICIPANT_TRIALS=all SIMM_ROLE_ROLL_TRIALS=all go test -count=1 -v -timeout=15m -run '^(TestRoleHistory.*|TestParticipant.*|TestRoleParticipant)$' ./internal/continuousrepl
+SIMM_REGISTER_FULL=1 GOMEMLIMIT=128MiB go test -count=1 -v -timeout=4h -run '^TestRegisteredRoleLimit$' ./internal/continuousrepl
+SIMM_ROLE_HISTORY=twice GOMEMLIMIT=384MiB go test -count=1 -v -timeout=5h -run '^TestRoleHistoryCapacity$' ./internal/continuousrepl
+SIMM_ROLE_HISTORY=full GOMEMLIMIT=384MiB go test -race -count=1 -v -timeout=5h -run '^TestRoleHistoryCapacity$' ./internal/continuousrepl
+SIMM_STOCK_ROLE_INTERVALS=1 SIMM_REGISTERED_STOCK=scale GOMEMLIMIT=384MiB go test -count=1 -v -timeout=15m -run '^TestSQLiteRegisteredFailback$' ./tests/continuousrepl
+SIMM_SCHEDULED_LOAD=scale SIMM_SCHEDULED_POLICY=fixed GOMEMLIMIT=384MiB go test -count=1 -v -timeout=40m -run '^TestScheduledStreamRecovery$' ./internal/continuousrepl
+```
+
+- Repeat the extended participant and history selection with `-race -cpu=1,4`. Repeat the original capacity limit with `-race`.
+- For the SQLite matrix use both ordinary and race builds. Leave `SIMM_STOCK_ROLE_INTERVALS` unset for the original case, then test each value from 1 through 10. At each setting run once with `SIMM_REGISTERED_STOCK` unset and once with `scale`. Use `60m` with one interval and a two-hour timeout for the sustained check.
+- For pacing, keep the ordinary binary unchanged and run one process at a time. Keep `SIMM_SCHEDULED_LOAD=scale`. For the order check use `SIMM_SCHEDULED_POLICY` unset, `reverse`, `reverse`, then unset again. For matched demand select `fixed`, `adaptive` or `recovery` in the sequence above.
+
+The earlier private comparison overlays are outside Git. The checked-in selections above run without them.
+
+### Remaining decisions
+
+An owner must be able to retain the latest writer decision outside both sites and their restore paths. Define how it survives loss of a site and how to stop or reconcile a writer when the current decision cannot be read. A separately reviewed design still needs real writer exclusion, application-specific consistency and power-loss evidence. Assess the cost of retaining and rechecking every predecessor before proposing an operating limit.
+
+The Cloud checks used no personal computer, VM, driver, private lab data, raw storage or tagged volume tests. They establish no guest qualification. Preserve checkpoint 61, both shutdown records and the original failures. Keep #911 in draft. No activation, merge, promotion or release. Windows ships first.
+
 ## Writer recovery and sustained delivery
 
 **December 17, 2026 · Development only.** The portable work for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7808096380) starts at [1077030e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1077030edc55bc55d0c1778a2093292358b2104b) and ends at [30a95937](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/30a959370c638c2c17754f87daf05fb8038238ec) on `feat/continuous-replication-foundation`. See the [draft #911 checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7808100521) for the documentation head and hosted results. The application, existing replication methods, services, Pause, dependencies and workflows are unchanged. Keep the engine inactive.
