@@ -75,8 +75,8 @@ Open the [browser demo](https://migrationmanager.techsavage3d.com/demo/) to try 
 ### Collection
 
 <table>
-  <tr><td width="50%"><b>Collection progress with a searchable live log</b><br><img src="images/collection-progress.png" alt="Collection progress with a searchable live log" width="440"></td><td width="50%"><b>Log filtered to warnings and errors</b><br><img src="images/log-issues-filter.png" alt="Log filtered to warnings and errors" width="440"></td></tr>
-  <tr><td width="50%"><b>Bounded recursive permission export with Skip</b><br><img src="images/acl-export-progress.png" alt="Bounded recursive permission export with Skip" width="440"></td><td width="50%"><b>Validated collection ready to review</b><br><img src="images/collection-complete.png" alt="Validated collection ready to review" width="440"></td></tr>
+  <tr><td width="50%"><b>Collection progress with a searchable live log</b><br><img src="images/collection-progress.png" alt="Collection progress with a searchable live log" width="440"></td><td width="50%"><b>Log filtered to warnings and errors</b><br><img src="images/log-issues-filter.png" alt="The collection log drawer filtered to warnings and errors, showing one warning" width="440"></td></tr>
+  <tr><td width="50%"><b>Bounded recursive permission export with Skip</b><br><img src="images/acl-export-progress.png" alt="Live collection showing recursive permissions on share 2 of 3 with Skip remaining ACL exports" width="440"></td><td width="50%"><b>Validated collection ready to review</b><br><img src="images/collection-complete.png" alt="Validated collection ready to review" width="440"></td></tr>
 </table>
 
 ### Review
@@ -100,14 +100,14 @@ Open the [browser demo](https://migrationmanager.techsavage3d.com/demo/) to try 
   <tr><td colspan="2"><b>VM console: open any source, test or migrated VM in the app, with special keys, paste as typing, copy out and file transfer</b><br><img src="images/vm-console.png" alt="VM console window for a VMware VM with the toolbar and the What works here panel" width="880"></td></tr>
   <tr><td colspan="2"><b>Protect production: free space kept on every datastore while snapshots grow, copies at once and bandwidth capped</b><br><img src="images/protect-production.png" alt="Settings, Protect production while copying, with free space, stop level, copy limits and bandwidth" width="880"></td></tr>
   <tr><td colspan="2"><b>Every migration started there is shown live, wave by wave, through test and cutover</b><br><img src="images/new-migration-status.png" alt="New migration status with clickable tiles, progress per VM and cutover by wave" width="880"></td></tr>
-  <tr><td colspan="2"><b>Any other way of moving lists its steps in New migration, each with the computer it runs on and a live check</b><br><img src="images/new-migration-steps.png" alt="New migration's How screen for Move VMs, with the steps in order and the computers involved" width="880"></td></tr>
+  <tr><td colspan="2"><b>Any other way of moving lists its steps in New migration, in order, with the computer each runs on</b><br><img src="images/new-migration-steps.png" alt="New migration's How screen for VMs moving to Proxmox VE: Move VMs recommended, then the steps in order and where each runs" width="880"></td></tr>
   <tr><td colspan="2"><b>The Jobs list: every migration by any method, with its stage from Discover to Verify, what runs now and the selected job's details and Next step below</b><br><img src="images/all-jobs-and-servers.png" alt="The Jobs list with stage tiles, one line per job with its stage and progress, and the selected job's details pane with Next step" width="880"></td></tr>
   <tr><td colspan="2"><b>Roll back: the new VM is turned off first, then the original starts with its own network; a domain controller needs its own tick</b><br><img src="images/roll-back.png" alt="Roll back dialog for a domain controller with the data warning, USN rollback tick box, the steps in order and the options" width="880"></td></tr>
   <tr><td colspan="2"><b>Build Hyper-V hosts with guided setup for a standalone server, a new cluster or a node joining an existing cluster</b><br><img src="images/hyperv-build.png" alt="Guided setup with four build options and an optional VMware import" width="880"></td></tr>
   <tr><td colspan="2"><b>Join an existing Hyper-V cluster: read it once, and the new nodes match its switches, VLANs, storage and live migration settings</b><br><img src="images/hyperv-build-join.png" alt="Build Hyper-V hosts after reading cluster HVCLUS01, with its nodes, witness, Cluster Shared Volumes, switches and host adapters before drafting new nodes" width="880"></td></tr>
   <tr><td colspan="2"><b>Move SQL databases: each database moves the way that suits it (log shipping, backup and restore at cutover, or a distributed availability group), with its logins, jobs and linked servers</b><br><img src="images/move-sql-databases.png" alt="Move SQL databases with two databases kept in sync by log shipping, one copied at cutover, and the cutover controls" width="880"></td></tr>
   <tr><td colspan="2"><b>Domain controllers: replace one phase by phase, add one to a domain, or create a new forest, with the domain checked before each phase</b><br><img src="images/move-domain-controller.png" alt="A domain controller plan with build, move-roles and retire phases, and the new plan wizard offering Replace, Add a domain controller and Create a new forest" width="880"></td></tr>
-  <tr><td colspan="2"><b>The receiver shows who is connected and every copy arriving, with progress, speed and time left</b><br><img src="images/receive-transfers.png" alt="Receiver with connected senders and copies in progress" width="880"></td></tr>
+  <tr><td colspan="2"><b>The receiver shows its pairing code and connection details, and asks before a new sender may send disks</b><br><img src="images/receive-transfers.png" alt="Receive and send disks on the computer receiving the copies, with its pairing code and a sender waiting to be allowed" width="880"></td></tr>
 </table>
 
 ### Move file shares
@@ -158,7 +158,7 @@ Open the [browser demo](https://migrationmanager.techsavage3d.com/demo/) to try 
 
 **Update available with release notes; you choose when to download**
 
-<img src="images/update-available.png" alt="Update available with release notes; you choose when to download" width="900">
+<img src="images/update-available.png" alt="The update banner with the release's first three notes, Read more and Download; nothing downloads until you choose" width="900">
 
 ## How to use
 
@@ -208,7 +208,6 @@ In **New migration**, select one source server. In **Where**, connect to the tar
 
 Select **Preview size matches**. SIMM starts with the largest source disk and proposes the smallest unused target that fits. Review the suggestions before selecting **Use these matches**. This updates the draft only.
 
-<img src="images/disk-match-preview.png" alt="A source disk is too large for the current selection. The preview suggests two disks that fit." width="900">
 
 On **Review**, read each **Overwrite** entry. Two disks of the same size can hold different data. Confirm each destination, including the system disk and all members of a spanned volume. Use **Change** to correct a match. **Starting replication overwrites the selected target disks.** For VHDX files, choose a destination folder instead.
 
@@ -516,7 +515,7 @@ For a **600 GiB Windows system drive**, choose **Windows → Platform**, enter *
 <details>
 <summary>See the Windows to Scale calculation</summary>
 
-![Disk size calculator showing 646 GB on Scale for a 600 GiB Windows system drive](images/disk-size-calculator.png)
+![Disk size calculator showing 646 GB to enter on Scale HyperCore for a 600 GiB Windows system drive](images/disk-size-calculator.png)
 
 </details>
 
@@ -589,7 +588,7 @@ To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo
 
 **Pausing file copies.** Select the job and choose **Pause**. **Source paused** means the target has yet to confirm, so files may still be copying. **Pausing** means the target is stopping its workers. Wait for **Paused** before treating the job as stopped. A drive with a completed copy can still say **In sync**. A final copy already running for cutover continues.
 
-![Data is paused on FILE-SRV02. Images stays in sync, the C drive warning remains visible and Resume is available under Tasks.](images/file-copy-paused.png)
+![Drive cards for a paused job: Data paused, Images in sync and the C drive warning still visible](images/file-copy-paused.png)
 
 **Resume** restarts interrupted work and keeps the existing schedule. The target also checks the job after a service restart. If it cannot confirm the job, it waits before starting another copy. Update the source agent and open the updated app as administrator on the target while copies, cutover and VM startup are idle. This lets the background receiver update.
 
@@ -612,7 +611,7 @@ SIMM subtracts the reported shadow storage from source drive usage and compares 
 
 **Try the [reconnection example](https://migrationmanager.techsavage3d.com/demo/?example=reconnect).** Under **Migration and replication → Replicate servers**, select **FILE-SRV02 to HV01**. Choose **Reconnect Windows files**, confirm the job and check that the Windows card shows **116 GB already staged**. Choose **Resume** to watch the comparison finish. The example uses fictional files in your browser.
 
-![The paused example after reconnection. C shows the original folder and 116 GB already staged. D and E keep their destinations, and Resume appears under Tasks.](images/windows-files-reconnected.png)
+![The reconnected example: C shows the original folder with 116 GB already staged and stays paused, while D and E stay in sync](images/windows-files-reconnected.png)
 
 **During comparison**, the staged amount describes files already on the target. The **In-use** counter tracks open files in the current pass. After the scan, **Drive Inspector** shows the current listing, then the verified totals when the pass finishes. File sizes and estimated disk usage can differ.
 
@@ -624,7 +623,7 @@ In this example E reports zero pending paths, but its last complete copy is the 
 
 **Reading a drive card.** While a drive only checks for changes, its badge says **Checking changes** and the line under it shows only the verified total; **Syncing changes** with a rate appears when files are actually being sent. A successful NTFS journal check shows **In sync** and **Healthy** when there is nothing else to review. Select the card to open **Drive Inspector**. If the latest check shows zero paths and zero files copied, no changes needed copying on that pass. The verified total still includes the files already on the target. If a completed drive shows **Details**, open it to review any warnings or notes.
 
-![Example drive cards showing a failed copy, seven files in use and a healthy Images drive after a journal check](images/drive-journal-health.png)
+![Drive cards for FILE-SRV02: C failed with 296 files skipped, D with seven files in use and E in sync and healthy](images/drive-journal-health.png)
 
 The first copy, final cutover and first pass after 24 hours compare the full tree. A missing or reset journal, older agent, changed destination, interrupted copy, unsafe path, large change set or unsupported system folder change also returns to a full comparison. This compares file metadata, not every byte of the disk. Keep the replica reserved for replication. Changes made only at the destination are not recorded in the source journal.
 
@@ -732,7 +731,7 @@ Each demo link opens a fresh example. Use fictional names, notes and IDs. Reload
 2. Check each BitLocker reading. Protection can be suspended while the volume remains encrypted. Review the snapshot requirement for the selected method, expand **VSS writers** and investigate any writer failure on the source. Choose **Refresh Windows** after the problem is addressed. A missing reading leaves that check unknown.
 3. Compare the console, agent and Target Service versions. Expand the feature count to see which side lacks a selected setting. Update the affected service or choose a supported setting, then choose **Check versions**. Confirm the disk mappings again before saving.
 
-![Windows preflight showing an unconfirmed destination disk, suspended protection and a SQL writer timeout](images/windows-job-preflight.png)
+![Disk and snapshot preflight for SQL01 with both disks mapped, D encrypted with protection off and the SQL Writer timed out](images/windows-job-preflight.png)
 
 #### Record an isolated test
 
@@ -758,7 +757,7 @@ Choose **Applications → Add check**. Select a check that reflects how the appl
 
 Before cutover, open **Set a recovery time goal (RTO)** and enter the **Access goal in minutes**. Choose **Save goal** and run the checks against **Source before move**. A passing source baseline is current for 24 hours. Use **Isolated rehearsal** only for observations made in the isolated environment. After cutover, repeat the checks on the moved server and have the owner record each workflow again.
 
-![A successful HTTPS retest with earlier application history available](images/job-application-checks.png)
+![Verification, Applications: a failed HTTPS check on the source with Retest, and checks not run yet](images/job-application-checks.png)
 
 #### Plan destination service startup
 
@@ -776,13 +775,13 @@ Choose **Recovery trends** in the job's details pane or **Verification → Trend
 
 The console collects readings while open. It keeps up to 1,440 readings and 100 passes.
 
-![A recovery age of 16 minutes against a goal of 15 minutes with a gap where the server could not be reached](images/job-recovery-trends.png)
+![Verification, Trends: recovery age within its 15-minute goal, with the readings over time and the user access goal awaiting evidence](images/job-recovery-trends.png)
 
 #### Record a recovery exercise
 
 Use a disposable Windows pair with matching versions and a paused file job. In **Application recovery tests** (the job's details pane), select Storage Replica, SQL Server, Exchange or a VSS or clean-stop restore. Choose **Record starting state**. The owner directs the test and keeps the original report.
 
-![Application recovery tests with the SQL Server availability group selected](images/job-recovery-test.png)
+![Application recovery tests for APP03 to APP03-NEW, step 1 of 3: the owner's report](images/job-recovery-test.png)
 
 Enter only the owner, short report references and synthetic test IDs. Choose **Compare report**. Correct omissions or save them for review. The console checks the pair again before saving a completed report. If the test cannot finish, choose **End incomplete**. An open report can be reopened. Re-enter any unsaved fields.
 
@@ -800,7 +799,7 @@ Use **Reports → Compare before & after** and choose the two saved inventories.
 
 In **Verification → Findings**, add a finding from a failed result or create one manually. Assign an owner and note the next action. Record the correction, retest and sign-off separately. If the owner accepts an exception, record the reason. The failed check and the decision both remain visible.
 
-![A signed-off correction with business acceptance pending until the application workflow is repeated](images/job-acceptance.png)
+![Verification, Findings: one outstanding finding with business acceptance pending](images/job-acceptance.png)
 
 For the [missing-order example](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings), open **Next step** on F001. Record a correction, a passed retest and sign-off. Return to **Applications → Submit an order → Record outcome** and confirm the new order appeared. Return to **Findings → Review acceptance** for the business owner’s decision.
 
@@ -861,7 +860,7 @@ For a local drive on a computer without SIMM, [use standalone Drive Extender](#w
 
 For a physical-to-virtual (P2V) live file migration, open **Migrations → Replicate servers**. Select the saved job and choose **Extend target drive…** in its details pane. When configuring a job, you can also choose **Extend** beside the mapped drive or from a low-space warning. For example, if the source `D:` maps to `X:`, SIMM opens `X:` on the Windows destination. The source stays unchanged.
 
-![Live file job with destination X on SCALE-VM01 selected after reading Scale, ready to review a final size of 500 GiB.](images/extend-live-drive.png)
+![Extend Windows drive for APP03-NEW: C grows from 500 to 750 GiB on Scale, with the virtual disk matched before review](images/extend-live-drive.png)
 
 Before applying a change, have a current, restorable backup. Wait for file copies and cutover operations to finish. If needed, [pause the job](#pausing-file-copies) and wait for the target to confirm. For a remote target, update the console and the paired Windows Target Service to 3.5.92 or later.
 
@@ -883,7 +882,7 @@ Open **Disk details** to compare byte counts. A difference under 1 MiB in either
 
 In the [646 GB example](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned), Scale reports 646,000,000,000 bytes. Windows reports 646,000,410,624 bytes, about 401 KiB more. The disk identity matches and all the partitions fit. Choose **Read Scale → Use available space → Review changes**. The preview shows C: growing from 550.853 GiB to 601.145 GiB. The unallocated space is already next to C:, so there is no recovery move or increase to the Scale disk. With Scale selected, the review still includes a snapshot.
 
-![The review shows C: using the space already on a 646 GB MBR disk and the Scale disk staying the same size](images/extend-existing-mbr.png)
+![Review drive extension: C grows from 500 to 750 GiB, the Scale disk grows and Windows Recovery is moved, with a backup tick box](images/extend-existing-mbr.png)
 
 - **Scale reports more space.** If the difference is 1 MiB or more, check that the Scale resize task completed and Windows sees the new capacity. Check the guest storage drivers and plan a guest restart if necessary. SIMM does not restart the guest.
 - **Windows reports more space.** If the difference is 1 MiB or more, or any partition extends beyond the Scale disk, verify the cluster, VM and disk ID. Resolve the mismatch before extending. Do not switch to Windows only to bypass a mismatch.
