@@ -19,6 +19,7 @@ import (
 // in other streams, separately from the time following durable admission.
 type scheduledRound struct {
 	mixedRound
+	comparison                            *scheduledComparison
 	link                                  *AdaptiveGroups
 	handles                               []*BufferedSource
 	limits                                AdaptiveLimits
@@ -72,7 +73,11 @@ func (r *scheduledRound) prepare(t *testing.T, images [][]byte, round, groups, u
 		t.Fatal("inexact demand interval")
 	}
 	var err error
-	r.link, err = NewAdaptiveGroups(ids, r.limits)
+	newLink := NewAdaptiveGroups
+	if r.comparison != nil && r.comparison.policy == "recovery" {
+		newLink = NewAdaptiveGroupsWithFastRecovery
+	}
+	r.link, err = newLink(ids, r.limits)
 	requireOK(t, err)
 	r.begin(t)
 	for _, s := range r.streams {
@@ -84,9 +89,17 @@ func (r *scheduledRound) prepare(t *testing.T, images [][]byte, round, groups, u
 	r.idle(t)
 }
 
-func (r *scheduledRound) deadline(n int) time.Time { return r.first.Add(time.Duration(n) * r.interval) }
+func (r *scheduledRound) deadline(n int) time.Time {
+	if r.comparison != nil {
+		return r.matchedDeadline(n)
+	}
+	return r.first.Add(time.Duration(n) * r.interval)
+}
 
 func (r *scheduledRound) scheduled(now time.Time) int {
+	if r.comparison != nil {
+		return r.matchedCount(now)
+	}
 	n := 1 + int(now.Sub(r.first)/r.interval)
 	if n > r.groups {
 		return r.groups
@@ -118,12 +131,12 @@ func (r *scheduledRound) waitUntil(t *testing.T, at time.Time) {
 }
 
 // Start a link outage after two entirely successful rotations. Continue
-// offers at their original deadlines. No journal handle is discarded to
-// make space for demand. A slow machine may already have all offers due.
+// offers at their original deadlines unless the caller explicitly requests
+// matched demand. Never discard a journal handle to make room.
 func (r *scheduledRound) outage(t *testing.T) {
 	t.Helper()
 	r.stopped = time.Now()
-	resume := r.stopped.Add(8 * r.interval)
+	resume := r.stopped.Add(outageOffers * r.interval)
 	for time.Now().Before(resume) {
 		next := resume
 		if r.offered < r.groups && r.deadline(r.offered).Before(next) {
@@ -131,10 +144,29 @@ func (r *scheduledRound) outage(t *testing.T) {
 		}
 		r.waitUntil(t, next)
 	}
+	if r.comparison != nil {
+		r.offer(t)
+		if r.offered != onResume {
+			t.Fatal("unequal outage demand", r.offered)
+		}
+		// Before the first new dispatch, four groups are in the
+		// writer and two are captured. The delivery ring is empty.
+		// Two more groups are due outside the bounded journals.
+		for i, s := range r.streams {
+			writer, err := s.Writer.Backlog()
+			requireOK(t, err)
+			src, err := s.Source.Backlog()
+			requireOK(t, err)
+			if writer.Stored.Records != 4*mixedWidth || src.Capture.Records != 2*mixedWidth || src.Delivery.Records != 0 ||
+				s.due-len(s.trace.Changes) != 2*mixedWidth || s.offer == nil || len(s.trace.Changes)-s.confirmed != 6*mixedWidth {
+				t.Fatal("unequal restart state", i, writer.Stored.Records, src.Capture.Records, src.Delivery.Records, s.due-len(s.trace.Changes))
+			}
+		}
+	}
 	r.resumed = time.Now()
 	r.atResume = r.scheduled(r.resumed)
 	r.offer(t)
-	if r.atResume < 10 || r.confirmed != 2*r.burst {
+	if r.atResume < onResume || r.confirmed != beforeOutage*r.burst {
 		t.Fatal("incomplete outage", r.atResume, r.confirmed)
 	}
 }
@@ -197,14 +229,20 @@ func (r *scheduledRound) run(t *testing.T, round int) {
 	// Check at dispatch, before any receiver work or reopen could
 	// conceal an early send. Warmup traffic has already drained.
 	r.dispatch = func(size int64) {
+		if r.comparison != nil {
+			r.comparison.dispatch = r.comparison.reading
+		}
 		sent += size
 		if elapsed := time.Since(r.first); elapsed < groupWait(sent, r.limits.Maximum) {
 			t.Fatal("exceeded aggregate ceiling", sent, elapsed)
 		}
 	}
 	r.first = time.Now()
+	if r.comparison != nil {
+		r.comparison.start(r)
+	}
 	for group := 0; group < r.groups; group++ {
-		if group == 2 {
+		if group == beforeOutage {
 			r.outage(t)
 		}
 		r.waitUntil(t, r.deadline(group))
@@ -220,6 +258,9 @@ func (r *scheduledRound) run(t *testing.T, round int) {
 				}
 				step := r.turn(t, r.link, r.handles, i, fault, r.limits)
 				r.handles[i] = s.Source
+				if r.comparison != nil {
+					r.comparison.record(t, step, r.resumed)
+				}
 				r.account(t, step, group)
 			}
 			if !repeat {
@@ -281,9 +322,12 @@ func (r *scheduledRound) report(t *testing.T, round int, rate int64, hash [32]by
 func TestScheduledStreamRecovery(t *testing.T) {
 	var duration time.Duration
 	rounds, groups, unit, ceiling := 1, 18, 512, int64(2<<20)
+	policy := os.Getenv("SIMM_SCHEDULED_POLICY")
 	switch os.Getenv("SIMM_SCHEDULED_LOAD") {
 	case "":
-		t.Parallel() // Keep explicit timing trials isolated.
+		if policy == "" {
+			t.Parallel()
+		} // Keep explicit timing trials isolated.
 	case "scale":
 		rounds = 8
 	case "1m":
@@ -309,10 +353,11 @@ func TestScheduledStreamRecovery(t *testing.T) {
 		if !t.Run(fmt.Sprintf("epoch-%06d", round), func(t *testing.T) {
 			began := time.Now()
 			r := new(scheduledRound)
-			// Alternate the adaptive and fixed policy for each offer
-			// rate. Both policies use the same size and fault rotation.
+			// By default alternate adaptive and fixed at each offer.
+			// Keep the size and fault rotation independent of policy.
 			rate := (ceiling / 4) << ((round - 1) / 2 % 4)
-			adaptive := round%2 != 0
+			adaptive, comparison := scheduledPolicy(t, policy, round)
+			r.comparison = comparison
 			r.prepare(t, images, round, groups, unit, rate, ceiling, adaptive)
 			r.run(t, round)
 			var pin []byte
@@ -322,6 +367,9 @@ func TestScheduledStreamRecovery(t *testing.T) {
 			retried += r.retried
 			r.sample()
 			r.report(t, round, rate, chain, began)
+			if comparison != nil {
+				comparison.report(t, r, round)
+			}
 		}) {
 			t.FailNow()
 		}
