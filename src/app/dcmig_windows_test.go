@@ -209,3 +209,19 @@ func TestDCMigrationScriptRestartsADemotedDCInItsOwnSession(t *testing.T) {
 		t.Fatal("a demoted DC is restarted over a new session")
 	}
 }
+// A role move tries again for a while: a DC that has just been given the
+// roles refuses to give them back at once (lab 2026-12-18: a roll back
+// seconds after the move failed with "The directory service is unavailable",
+// event 1837 error 9).
+func TestDCMigrationScriptRetriesRoleMoves(t *testing.T) {
+	text := string(dcScriptData)
+	if n := strings.Count(text, "try { Move-ADDirectoryServerOperationMasterRole "); n != 2 {
+		t.Fatalf("role moves inside a retry = %d, want 2", n)
+	}
+	if n := strings.Count(text, "Move-ADDirectoryServerOperationMasterRole"); n != 2 {
+		t.Fatalf("role moves = %d, want 2 (each inside its retry)", n)
+	}
+	if n := strings.Count(text, "catch { if ((Get-Date) -gt $deadline) { throw }; Start-Sleep -Seconds 15 }"); n != 2 {
+		t.Fatalf("bounded retries = %d, want 2", n)
+	}
+}

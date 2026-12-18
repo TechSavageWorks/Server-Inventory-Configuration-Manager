@@ -710,7 +710,15 @@ try {
                         $cred = New-Object System.Management.Automation.PSCredential($User, $x)
                         $p = @{ Identity = $env:COMPUTERNAME; OperationMasterRole = $Roles; Credential = $cred; Server = 'localhost'; Confirm = $false }
                         if ($Seize) { $p.Force = $true }
-                        Move-ADDirectoryServerOperationMasterRole @p
+                        # A DC that has just been given a role refuses to give
+                        # it on for a short while (event 1837, error 9: an
+                        # operation on the role is still pending; lab
+                        # 2026-12-18). Try again for up to five minutes.
+                        $deadline = (Get-Date).AddMinutes(5)
+                        while ($true) {
+                            try { Move-ADDirectoryServerOperationMasterRole @p; break }
+                            catch { if ((Get-Date) -gt $deadline) { throw }; Start-Sleep -Seconds 15 }
+                        }
                         $d = Get-ADDomain -Server localhost; $f = Get-ADForest -Server localhost
                         return (ConvertTo-Json -Compress -InputObject @{ SchemaMaster = [string]$f.SchemaMaster; DomainNamingMaster = [string]$f.DomainNamingMaster; PDCEmulator = [string]$d.PDCEmulator; RIDMaster = [string]$d.RIDMaster; InfrastructureMaster = [string]$d.InfrastructureMaster })
                     } @(, $roles + @($seize, [string]$request.user, [string]$request.password)) $credential
@@ -1010,7 +1018,16 @@ try {
                     $ErrorActionPreference = 'Stop'
                     Import-Module ActiveDirectory -ErrorAction Stop
                     $x = New-Object System.Security.SecureString; foreach ($c in $Password.ToCharArray()) { $x.AppendChar($c) }
-                    Move-ADDirectoryServerOperationMasterRole -Identity $env:COMPUTERNAME -OperationMasterRole $Roles -Credential (New-Object System.Management.Automation.PSCredential($User, $x)) -Server localhost -Confirm:$false
+                    # The new DC refuses to give a role it has just been
+                    # given back at once ("The directory service is
+                    # unavailable", event 1837 error 9; lab 2026-12-18, a
+                    # roll back seconds after the roles moved). Try again for
+                    # up to five minutes.
+                    $deadline = (Get-Date).AddMinutes(5)
+                    while ($true) {
+                        try { Move-ADDirectoryServerOperationMasterRole -Identity $env:COMPUTERNAME -OperationMasterRole $Roles -Credential (New-Object System.Management.Automation.PSCredential($User, $x)) -Server localhost -Confirm:$false; break }
+                        catch { if ((Get-Date) -gt $deadline) { throw }; Start-Sleep -Seconds 15 }
+                    }
                 } @(, $roles + @([string]$request.user, [string]$request.password)) $credential | Out-Null
                 $result.rolesMoved = $roles
                 [void]$notes.Add('The roles are back on ' + $source + '.')
