@@ -30377,6 +30377,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var warning={enable:'The serving VM stays available. The console blocks the listed ports on the standby now and on both VMs at cutover. Use Cut over now for this job.',block:'This interrupts client access to both VMs, including the test client. Recovery may require shutting both down.',test:'Only the dedicated IPv4 client may reach the listed ports. The other server must be off.',open:'Ordinary clients will reach the verified server. The other server must stay off until it starts as a receiver.',remove:'This removes the rules created for this job. Both VMs must be off. Control access independently before starting either VM.'};
     warning.manual='Use only after checking the startup disk and repairing the network independently. The console checks the paired agent, both adapters and whether the previous VM is off. Client traffic stays blocked.';
     rcAdd(box,'p','migrate-help',warning[action]);isoFacts(box,a);
+    if(action==='enable'&&p&&p.stopNote){rcAdd(box,'p','migrate-help',p.stopNote);}
+    if(action==='enable'&&p&&p.warning){rcProblem(box,p.warning);}
     if(action==='open'&&!g&&!a.choice.applications){
       rcAdd(box,'p','migrate-help','Use the test client to read a known value, then write a new value and read it back. Enter non-sensitive IDs only.');
       var grid=rcAdd(box,'div','rc-grid');

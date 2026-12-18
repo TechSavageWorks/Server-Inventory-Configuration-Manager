@@ -169,7 +169,7 @@ func (r rvRecord) accessCopy(ctx context.Context, driver accessProvider, client 
 // Read-only review. Repeat all live checks on Enable and compare to the
 // precise plan shown. Never accept VM identifiers, hashes or rules from
 // the browser. The receiver has to be running on the intended standby.
-func (s *rvStore) accessReview(ctx context.Context, c *replConsole, driver accessProvider, agent, job, id string, choice accessChoice, q rvConfirmation) (rvRecord, accessPair, string, error) {
+func (s *rvStore) accessReview(ctx context.Context, c *replConsole, driver accessProvider, agent, job, id string, choice accessChoice, q rvConfirmation, writers *accessWriterReview) (rvRecord, accessPair, string, error) {
 	var r rvRecord
 	var empty accessPair
 	source, ok := c.Record(agent)
@@ -220,6 +220,24 @@ func (s *rvStore) accessReview(ctx context.Context, c *replConsole, driver acces
 			return r, empty, "", errors.New("choose a forward job before cutover or enable isolation in the current guided reverse copy")
 		}
 		r = rvRecord{ID: rvNewID(), State: rvStateAccess, Agent: agent, Job: job, Server: h.Computer, Name: spec.Name, CreatedAt: time.Now().UTC()}
+		// Rule 329: settle what the cutover stops before the isolation binds
+		// the job's revision, so nothing on the old server writes after the
+		// final copy.
+		next, added, warning := accessWriterPlan(spec, choice)
+		if len(added) > 0 {
+			if err = checkCutoverServices(next.StopServices); err != nil {
+				return r, empty, "", errors.New("the job's stop list could not take " + strings.Join(added, ", ") + ": " + err.Error() + ". Edit the job's services to stop, then review again")
+			}
+			saved, err := client.SaveJob(ctx, next)
+			if err != nil || !lrContains(saved.Spec.StopServices, added[0]) {
+				return r, empty, "", errors.New("the job could not be set to stop " + strings.Join(added, ", ") + " before the final copy. Check the old server's agent, then review again")
+			}
+			spec = saved.Spec
+			revision = rvRevision(spec)
+		}
+		if writers != nil {
+			writers.Added, writers.Warning = added, warning
+		}
 	}
 	info, err := accessReadPeer(ctx, client, accessQuery{Job: job, Revision: revision, Profile: choice.Restore})
 	if err != nil {
@@ -271,7 +289,8 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 		if input.Choice == nil {
 			return nil, errors.New("review the two Hyper-V VMs and the application ports")
 		}
-		r, p, token, err := s.accessReview(ctx, c, driver, agent, job, id, *input.Choice, q)
+		var writers accessWriterReview
+		r, p, token, err := s.accessReview(ctx, c, driver, agent, job, id, *input.Choice, q, &writers)
 		if err != nil {
 			return nil, err
 		}
@@ -291,7 +310,7 @@ func (a *application) rvManageAccess(ctx context.Context, s *rvStore, c *replCon
 			state = accessReplacement
 		}
 		if action == "access-preview" {
-			return map[string]any{"ok": true, "reviewed": token, "name": r.Name, "access": r.Access, "serving": state}, nil
+			return map[string]any{"ok": true, "reviewed": token, "name": r.Name, "access": r.Access, "serving": state, "stops": writers.Added, "stopNote": accessWriterNote(writers.Added), "warning": writers.Warning}, nil
 		}
 		if !accessConfirm(q, r.Name) || q.Reviewed != token {
 			return nil, errors.New("review the current adapter pair, confirm the serving machine and type the original job name")
