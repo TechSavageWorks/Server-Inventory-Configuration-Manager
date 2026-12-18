@@ -345,18 +345,38 @@ func TestGuidedReturnLostRepliesAndSingleSwitch(t *testing.T) {
 				t.Fatal("released fallback early")
 			}
 			forward.ID = "new-forward"
-			returnRefuse(t, r.rvReprotected(returnView(forward, now.Add(-time.Minute), false), "OAK", now))
+			returnRefuse(t, r.rvReprotected(returnView(forward, now.Add(-time.Minute), false), "OAK", now, false))
 			current := returnView(forward, now.Add(time.Minute), false)
 			moved := current
 			moved.Spec.Disks = append([]replDiskMap(nil), current.Spec.Disks...)
 			moved.Status.Disks = append([]replDiskStatus(nil), current.Status.Disks...)
 			moved.Spec.Disks[0].Target, moved.Status.Disks[0].Target = "another.vhdx", "another.vhdx"
-			returnRefuse(t, r.rvReprotected(moved, "OAK", now.Add(2*time.Minute)))
+			returnRefuse(t, r.rvReprotected(moved, "OAK", now.Add(2*time.Minute), false))
 			paused := current
 			paused.Status.State = replStatePaused
-			returnRefuse(t, r.rvReprotected(paused, "OAK", now.Add(2*time.Minute)))
-			returnRefuse(t, r.rvReprotected(current, "BIRCH", now.Add(2*time.Minute)))
-			returnOK(t, r.rvReprotected(current, "OAK", now.Add(2*time.Minute)))
+			returnRefuse(t, r.rvReprotected(paused, "OAK", now.Add(2*time.Minute), false))
+			returnRefuse(t, r.rvReprotected(current, "BIRCH", now.Add(2*time.Minute), false))
+			newPin := forward
+			newPin.Receiver.Thumbprint = returnPin("E")
+			rebooted := returnView(newPin, now.Add(time.Minute), false)
+			if err := r.rvReprotected(rebooted, "OAK", now.Add(2*time.Minute), false); err == nil || !strings.Contains(err.Error(), "different identity") {
+				t.Fatalf("a receiver with a new identity closed the return or was not named: %v", err)
+			}
+			// Rule 320: with Hyper-V's proof of the same destination VM and the
+			// same destination disks, the new receiver identity is accepted.
+			// The proof never excuses another disk, host or a paused job.
+			for _, other := range []replJobView{moved, paused} {
+				returnRefuse(t, r.rvReprotected(other, "OAK", now.Add(2*time.Minute), true))
+			}
+			returnRefuse(t, r.rvReprotected(rebooted, "BIRCH", now.Add(2*time.Minute), true))
+			if err := r.rvReprotected(rebooted, "OAK", now.Add(2*time.Minute), false); err == nil || !strings.Contains(err.Error(), "Hyper-V") {
+				t.Fatalf("refusal does not say what proof is missing: %v", err)
+			}
+			if lost {
+				returnOK(t, r.rvReprotected(current, "OAK", now.Add(2*time.Minute), false))
+			} else {
+				returnOK(t, r.rvReprotected(rebooted, "OAK", now.Add(2*time.Minute), true))
+			}
 			returnOK(t, s.Put(r))
 			reopen()
 			if r.State != rvStateDone || r.Return.Step != rvComplete || r.Return.Protected.Job != forward.ID {

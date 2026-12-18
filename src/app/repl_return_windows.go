@@ -204,6 +204,7 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 			if !q.Sole || !strings.EqualFold(strings.TrimSpace(q.Confirm), host) {
 				return errors.New("confirm the original alone still owns client writes")
 			}
+			destination := false
 			if r.Access != nil {
 				if err := r.requireAccess(accessOriginal); err != nil {
 					return err
@@ -211,8 +212,10 @@ func (a *application) rvContinue(ctx context.Context, store *rvStore, c *replCon
 				if _, err := r.accessCopy(ctx, a.accessDriver(), client, v.Spec, accessOriginal); err != nil {
 					return err
 				}
+				// Rule 320: Hyper-V confirmed the receiver's adapter and disk.
+				destination = true
 			}
-			if err := r.rvReprotected(v, h.Computer, time.Now().UTC()); err != nil {
+			if err := r.rvReprotected(v, h.Computer, time.Now().UTC(), destination); err != nil {
 				return err
 			}
 			return a.rvCloseGuided(store, r)

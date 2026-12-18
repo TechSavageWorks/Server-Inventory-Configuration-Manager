@@ -13,7 +13,7 @@ func (a *replAgent) bootCapture(ctx context.Context, local string) (bootNetwork,
 		return bootNetwork{}, errBootNetwork
 	}
 	snap, err := w.bootRead(ctx, local)
-	if err != nil || snap.Profile.normalize() != nil || snap.Started.IsZero() {
+	if err != nil || len(snap.Leases) != 0 || snap.Profile.normalize() != nil || snap.Started.IsZero() {
 		return bootNetwork{}, errBootNetwork
 	}
 	return snap.Profile, nil
@@ -126,6 +126,13 @@ func (a *replAgent) runCopiedBoot(ctx context.Context, w bootPlatform, p bootPar
 	defer cancel()
 	var start time.Time
 	var until time.Time
+	// Rule 318: leave the console one sealed reason before stopping.
+	refuse := func(reason string) {
+		if reason != "" && ctx.Err() == nil {
+			_ = w.bootNote(ctx, g, reason)
+		}
+		save(bootRefused, start)
+	}
 	// Drivers and the exchange service can finish starting after our
 	// service. Only retry the initial, read-only inventory.
 	readyBy := a.now().Add(2 * time.Minute)
@@ -137,17 +144,32 @@ func (a *replAgent) runCopiedBoot(ctx context.Context, w bootPlatform, p bootPar
 			}
 			continue
 		}
-		if err != nil || !reading.Started.After(g.Issued) || reading.Started.After(a.now()) || !start.IsZero() && !reading.Started.Equal(start) || !g.fresh(a.now()) {
+		if err != nil {
+			refuse(bootReadReason(reading.Refused))
+			return
+		}
+		if !reading.Started.After(g.Issued) || reading.Started.After(a.now()) || !start.IsZero() && !reading.Started.Equal(start) || !g.fresh(a.now()) {
 			save(bootRefused, start)
 			return
 		}
 		start = reading.Started
+		// A new adapter that only holds a DHCP lease has nothing of its own
+		// to keep. The same one-time permit releases the lease and writes the
+		// reviewed addresses; any other dynamic setting is left alone.
+		if len(reading.Leases) != 0 && !reading.Profile.empty() {
+			refuse("lease")
+			return
+		}
 		delta, err := p.Profile.missing(reading.Profile)
 		if err != nil {
-			save(bootRefused, start)
+			refuse("settings")
 			return
 		}
 		if delta.empty() {
+			if len(reading.Leases) != 0 {
+				refuse("lease")
+				return
+			}
 			save(bootIntact, start)
 			return
 		}
@@ -160,31 +182,46 @@ func (a *replAgent) runCopiedBoot(ctx context.Context, w bootPlatform, p bootPar
 			until, err = w.bootOffer(ctx, g, g.request(start, nonce))
 			if err != nil || until.IsZero() {
 				if ctx.Err() == nil {
-					save(bootRefused, start)
+					refuse("host")
 				}
 				return
 			}
 			continue
 		}
 		if !a.now().Before(until) {
-			save(bootRefused, start)
+			refuse("host")
 			return
 		}
 		if ctx.Err() != nil || !save(bootApplying, start) {
 			return
 		}
 		if w.bootApply(ctx, g.Receiver, reading, delta, until) != nil {
-			save(bootRefused, start)
+			refuse("apply")
 			return
 		}
 		after, err := w.bootRead(ctx, g.Receiver)
-		if err != nil || !after.Started.Equal(start) || after.Profile.normalize() != nil || nativeHash(after.Profile) != g.Profile {
+		if err != nil || len(after.Leases) != 0 || !after.Started.Equal(start) || after.Profile.normalize() != nil || nativeHash(after.Profile) != g.Profile {
 			save(bootRefused, start)
 			return
 		}
 		save(bootApplied, start)
 		return
 	}
+}
+
+// Only the read script's fixed reasons become notes.
+func bootReadReason(raw string) string {
+	switch raw {
+	case "dynamic":
+		return "lease"
+	case "adapter":
+		return "adapter"
+	case "custom route", "gateway":
+		return "route"
+	case "exchange":
+		return "exchange"
+	}
+	return ""
 }
 
 func (a *replAgent) bootProof(ctx context.Context, tag, local string) (*bootEvidence, error) {

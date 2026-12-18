@@ -205,13 +205,74 @@ func (g bootGrant) permits(ready, answer string, now time.Time) bool {
 
 var errBootPending = errors.New("waiting for the copied Windows system and the paired agent. Keep both servers isolated and do not repeat the restart")
 
+// Leases names the address families whose only settings came from DHCP
+// (rule 318). Refused is the read script's reason when it changed nothing.
 type bootReading struct {
 	Profile bootNetwork
 	Started time.Time
 	Guard   string
+	Leases  []string
+	Refused string
 }
 type bootPlatform interface {
 	bootRead(context.Context, string) (bootReading, error)
 	bootApply(context.Context, string, bootReading, bootNetwork, time.Time) error
 	bootOffer(context.Context, bootGrant, string) (time.Time, error)
+	bootNote(context.Context, bootGrant, string) error
+}
+
+// Rule 318: when the copied Windows system stops without changing its
+// adapter, it leaves one sealed reason for the console. A note only
+// changes the words shown; it never advances, repeats or opens anything.
+var bootNoteText = map[string]string{
+	"lease":    "The replacement's new network adapter has a DHCP address and other settings of its own, so it was left unchanged.",
+	"adapter":  "The replacement does not have exactly one connected network adapter, so its network settings were left unchanged.",
+	"route":    "The replacement's new network adapter has its own routes or gateway, so it was left unchanged.",
+	"settings": "The replacement's new network adapter already has different fixed settings, so it was left unchanged.",
+	"exchange": "Hyper-V Data Exchange is not running in Windows on the replacement, so its network settings could not be confirmed.",
+	"host":     "The replacement did not get the console's one-time permission to restore its addresses in time, so they were left unchanged.",
+	"apply":    "Restoring the reviewed addresses on the replacement failed, and the change was undone.",
+}
+
+func (g bootGrant) noteSeal(reason string) string {
+	return nativeHash([]any{"startup-note", g, reason})
+}
+
+func (g bootGrant) note(reason string) string {
+	return reason + "/" + g.noteSeal(reason)
+}
+
+func (g bootGrant) noteReason(value string) string {
+	reason, seal, ok := strings.Cut(value, "/")
+	if !ok || bootNoteText[reason] == "" || !recoveryDigest(seal) || seal != g.noteSeal(reason) {
+		return ""
+	}
+	return reason
+}
+
+// The reviewed addresses are on the console's record, so the fix can name
+// them. Only a foreground cutover offers the manual startup check.
+func bootNoteMessage(reason string, profile *bootNetwork, background bool) string {
+	var want []string
+	if profile != nil {
+		for _, a := range profile.Addresses {
+			want = append(want, a.IP+"/"+strconv.Itoa(a.Prefix))
+		}
+	}
+	fix := " Keep clients blocked. In Windows on the replacement, give that adapter only the reviewed fixed settings"
+	if len(want) != 0 {
+		fix += " (" + strings.Join(want, ", ") + ")"
+	}
+	switch reason {
+	case "adapter":
+		fix = " Keep clients blocked. In Windows on the replacement, leave only the adapter on the isolated network connected"
+	case "exchange":
+		fix = " Keep clients blocked. Start the Hyper-V Data Exchange Service in Windows on the replacement"
+	case "host":
+		fix = " Keep clients blocked. Check that the console or Target Service is running on the Hyper-V host"
+	}
+	if background {
+		return bootNoteText[reason] + fix + ". Background checks stop here and no restart or network change will be repeated."
+	}
+	return bootNoteText[reason] + fix + ", then choose Record a manual startup check. No restart or network change will be repeated."
 }

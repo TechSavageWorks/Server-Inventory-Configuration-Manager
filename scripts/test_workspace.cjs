@@ -950,7 +950,7 @@ function apartControls(page){return page.evaluate(()=>{
  const shown=e=>{let r=e.getBoundingClientRect(),L=r.left,T=r.top,R=r.right,B=r.bottom;for(let p=e.parentElement;p&&p!==document.documentElement;p=p.parentElement){const cs=getComputedStyle(p);if(cs.overflowX!=='visible'||cs.overflowY!=='visible'){const q=p.getBoundingClientRect();L=Math.max(L,q.left);T=Math.max(T,q.top);R=Math.min(R,q.right);B=Math.min(B,q.bottom);}}return {left:L,top:T,right:R,bottom:B,width:R-L,height:B-T};};
  const boxes=items.map(e=>({e,r:shown(e)})).filter(b=>b.r.width>4&&b.r.height>4);
  // A modal drawer sits in the top layer above the page, so a control
- // under it is covered, not overlapped (rule 315 drawers).
+ // under it is covered, not overlapped (rule 323 drawers).
  const modalOf=e=>{const d=e.closest('dialog[open]');return d&&d.matches(':modal')?d:null;};
  const inOtherLayer=(x,y)=>modalOf(x)!==modalOf(y);
  for(let a=0;a<boxes.length;a++){for(let b=0;b<boxes.length;b++){if(a===b){continue;}const A=boxes[a].r,B=boxes[b].r;
@@ -1120,7 +1120,7 @@ async function mpPick(f,name){if(!await f.page.locator('#tabServers.active').cou
 async function asPick(f,key){await f.page.locator('#asRows tr[data-as-key="'+key+'"] td').nth(1).click();await f.page.waitForFunction(k=>{const r=document.querySelector('#asRows tr.dp-selected');return r&&r.getAttribute('data-as-key')===k;},key,{timeout:15000});return f.page.locator('#asPane');}
 // Opens the shown tool's About (rule 142), where its description and explaining notes live.
 // Migration plans' cutover options open in their own window (rule 164).
-async function mpCutForm(f,open=true){const isOpen=await f.page.evaluate(()=>!!document.querySelector('#mpCutForm').open);if(open&&!isOpen){/* the picked plan VM's own Cut over… in the Jobs details pane (rule 316) */await f.page.locator('#asPane .dp-tasks [data-label="Cut over\u2026"]').first().click();await f.page.waitForFunction(()=>document.querySelector('#mpCutForm').open);}if(!open&&isOpen){await f.page.locator('#mpCutDismiss').click();await f.page.waitForFunction(()=>!document.querySelector('#mpCutForm').open);}}
+async function mpCutForm(f,open=true){const isOpen=await f.page.evaluate(()=>!!document.querySelector('#mpCutForm').open);if(open&&!isOpen){/* the picked plan VM's own Cut over… in the Jobs details pane (rule 324) */await f.page.locator('#asPane .dp-tasks [data-label="Cut over\u2026"]').first().click();await f.page.waitForFunction(()=>document.querySelector('#mpCutForm').open);}if(!open&&isOpen){await f.page.locator('#mpCutDismiss').click();await f.page.waitForFunction(()=>!document.querySelector('#mpCutForm').open);}}
 // Opens the cutover window until fn is true in it (a new confirmation style takes a poll to arrive).
 async function mpCutStyle(f,fn){for(let i=0;i<60;i++){await mpCutForm(f);if(await f.page.evaluate(fn)){return;}await mpCutForm(f,false);await f.page.waitForTimeout(250);}throw new Error('the cutover window never showed the new confirmation style');}
 // inlineActionForms (rule 164) lists the options of an action shown inside a list instead of its own
@@ -2625,7 +2625,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#mbViewDiscovery').click();
   assert.equal(await f.page.locator('#tabButtonDiscovery').getAttribute('aria-selected'),'true','App menu > Discovery opens Discovery');
   // Header utility buttons each carry a tooltip, aria-label, and icon.
-  for(const sel of ['#cmdTrigger','#alertsBell','#tbRefresh','#tbConsoles','#tbSettings','#helpMenuButton']){// Stage design (rule 315): Settings shows its word, the rest keep their icon
+  for(const sel of ['#cmdTrigger','#alertsBell','#tbRefresh','#tbConsoles','#tbSettings','#helpMenuButton']){// Stage design (rule 323): Settings shows its word, the rest keep their icon
 for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('title'))&&(await b.getAttribute('aria-label')),sel+' has a tooltip and a name');assert.equal(await b.locator('svg').count(),1,sel+' shows its icon');}}
   assert.equal(await f.page.locator('#tbSettings svg path').count(),2,'Settings is a gear: its outline and its hub');
   // Customize toolbar dialog opens from the App menu and still supports keyboard + grip reorder.
@@ -7992,7 +7992,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const stage=async k=>f.page.locator('#asRows tr[data-as-key="'+k+'"] [data-as-stage]');
   assert.equal(await (await stage('plan:p1|v2')).textContent(),'Plan');
   assert.equal(await (await stage('job:a2|j2')).getAttribute('class'),'as-stage sd-seg-wrap need','Behind is amber: it needs you');
-  assert.deepEqual(await (await stage('job:a2|j2')).locator('.sd-seg').evaluateAll(l=>l.map(x=>x.className.replace('sd-seg','').trim())),['done','done','warn','','',''],'six-step stage bar: two done, Replicate amber, three to come (rule 315)');
+  assert.deepEqual(await (await stage('job:a2|j2')).locator('.sd-seg').evaluateAll(l=>l.map(x=>x.className.replace('sd-seg','').trim())),['done','done','warn','','',''],'six-step stage bar: two done, Replicate amber, three to come (rule 323)');
   assert.deepEqual(await (await stage('plan:p1|v5')).locator('.sd-seg').evaluateAll(l=>l.map(x=>x.className.replace('sd-seg','').trim())),['done','done','done','done','now',''],'a cut-over row is in Verify');
   assert.equal(await (await stage('plan:p1|v5')).textContent(),'Verify');
   await f.page.locator('#asRows tr[data-as-key="job:a2|j2"] .as-name').click();
@@ -10743,7 +10743,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===2,{timeout:15000});
   await asPick(f,'plan:p1|v1');
   assert(await f.page.locator('#asPane .dp-tasks .dp-task-primary').count()>=1,'top Next step CTA is promoted to .dp-task-primary');
-  // Stage design (rule 315, James 2026-12-17): the Migrations pane has no Dock right or Hide details; it stays pinned under the list.
+  // Stage design (rule 323, James 2026-12-17): the Migrations pane has no Dock right or Hide details; it stays pinned under the list.
   assert(await f.page.locator('#asPane .dp-dock-btn').isHidden(),'no Dock toggle in the Migrations pane');
   // Multi-select tints Details Pane header soft blue with Clear button.
   await f.page.locator('#asRows input[data-as-row="plan:p1|v1"]').check();
@@ -10931,7 +10931,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await asPane.locator('.as-drives-sum').textContent()).includes('303 files waiting for cutover'));
   const asCards=await asPane.locator('.rp-card').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return {top:Math.round(r.top),height:Math.round(r.height),btns:n.querySelectorAll('button').length,txt:n.textContent};}));
   assert.equal(asCards.length,3,'Plans shows all 3 equal-height drive cards');
-  assert.equal(new Set(asCards.map(c=>c.top)).size,3,'Plans shows one drive per row, as Stitch does (rule 315)');
+  assert.equal(new Set(asCards.map(c=>c.top)).size,3,'Plans shows one drive per row, as Stitch does (rule 323)');
   const asH=asCards.map(c=>c.height);assert(Math.max(...asH)-Math.min(...asH)<=1,'Plans equal card heights: '+asH.join(','));
   for(const c of asCards){assert.equal(c.btns,0);assert(!c.txt.includes('SqlServerWriter timed out'));}
   const asTasksText=await asPane.locator('.dp-tasks [data-label]').evaluateAll(ns=>ns.map(n=>n.getAttribute('data-label')).join('|'));

@@ -179,10 +179,20 @@ type bootGuestFixture struct {
 	tick                   time.Time
 	offers, changes, reads int
 	fail, drift, expired   bool
+	notes                  []string
+	readErr                string
+}
+
+func (w *bootGuestFixture) bootNote(ctx context.Context, g bootGrant, reason string) error {
+	w.notes = append(w.notes, g.note(reason))
+	return nil
 }
 
 func (w *bootGuestFixture) bootRead(ctx context.Context, mac string) (bootReading, error) {
 	w.reads++
+	if w.readErr != "" {
+		return bootReading{Refused: w.readErr}, errBootNetwork
+	}
 	if w.drift && w.reads == 2 {
 		w.before.Started = w.tick.Add(-time.Second)
 	}
@@ -204,6 +214,7 @@ func (w *bootGuestFixture) bootApply(ctx context.Context, mac string, old bootRe
 	}
 	w.changes++
 	w.before.Profile = w.after.clone()
+	w.before.Leases = nil
 	return nil
 }
 
@@ -268,6 +279,88 @@ func TestBootHandoffGuestWaitsAndVerifies(t *testing.T) {
 				returnRefuse(t, e)
 				_, e = a.bootProof(context.Background(), p.Grant.Tag, p.Grant.Adapter)
 				returnRefuse(t, e)
+			}
+		})
+	}
+}
+
+// Rule 318: a new adapter that only holds a DHCP lease is restored under the
+// same one-time permit; a lease beside the adapter's own settings, or any
+// other refusal, leaves one sealed note the console turns into plain words.
+func TestBootLeaseReleasedAndRefusalsExplained(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		offers, writes int
+		last, note     string
+	}{
+		{"lease-only", 1, 1, bootApplied, ""},
+		{"lease-and-static", 0, 0, bootRefused, "lease"},
+		{"lease-and-match", 0, 0, bootRefused, "lease"},
+		{"read-dynamic", 0, 0, bootRefused, "lease"},
+		{"read-adapter", 0, 0, bootRefused, "adapter"},
+		{"read-unknown", 0, 0, bootRefused, ""},
+		{"conflict", 0, 0, bootRefused, "settings"},
+		{"lost-host", 1, 0, bootRefused, "host"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, now := bootExample(t)
+			clock := now
+			step := time.Duration(0)
+			if strings.HasPrefix(tc.name, "read-") {
+				step = 3 * time.Minute // past the start-up retry window
+			}
+			a := &replAgent{sourcePin: returnPin("A"), bootDevice: p.Grant.To, now: func() time.Time { clock = clock.Add(step); return clock }}
+			w := &bootGuestFixture{before: bootReading{Started: now.Add(-10 * time.Second), Guard: "initial", Leases: []string{"IPv4"}}, after: p.Profile.clone(), tick: now}
+			a.platform = w
+			switch tc.name {
+			case "lease-and-static":
+				w.before.Profile = bootNetwork{Addresses: []bootAddress{{IP: "192.0.2.50", Prefix: 24}}}
+			case "lease-and-match":
+				w.before.Profile = p.Profile.clone()
+			case "read-dynamic":
+				w.readErr = "dynamic"
+			case "read-adapter":
+				w.readErr = "adapter"
+			case "read-unknown":
+				w.readErr = "something else"
+			case "conflict":
+				w.before.Leases = nil
+				w.before.Profile = p.Profile.clone()
+				w.before.Profile.DNS[0] = "192.0.2.7"
+			case "lost-host":
+				w.fail = true
+			}
+			var last string
+			a.runCopiedBoot(context.Background(), w, p, func(state string, at time.Time) bool {
+				last = state
+				return true
+			})
+			if w.offers != tc.offers || w.changes != tc.writes || last != tc.last {
+				t.Fatalf("offers=%d writes=%d result=%s", w.offers, w.changes, last)
+			}
+			if tc.note == "" {
+				if len(w.notes) != 0 {
+					t.Fatalf("unexpected note %v", w.notes)
+				}
+				return
+			}
+			if len(w.notes) != 1 || p.Grant.noteReason(w.notes[0]) != tc.note {
+				t.Fatalf("notes %v", w.notes)
+			}
+			other := p.Grant
+			other.Tag = returnPin("Z")
+			if other.noteReason(w.notes[0]) != "" || p.Grant.noteReason(tc.note+"/"+returnPin("Y")) != "" || p.Grant.noteReason("open/"+p.Grant.noteSeal("open")) != "" {
+				t.Fatal("note accepted without its seal")
+			}
+			msg := bootNoteMessage(tc.note, &p.Profile, true)
+			if strings.Contains(msg, "No startup confirmation yet") || !strings.Contains(msg, "Keep clients blocked") || !strings.Contains(msg, "will be repeated") {
+				t.Fatal(msg)
+			}
+			if tc.note == "lease" && !strings.Contains(msg, p.Profile.Addresses[0].IP) {
+				t.Fatalf("fix does not name the reviewed address: %s", msg)
+			}
+			if !strings.Contains(bootNoteMessage(tc.note, &p.Profile, false), "Record a manual startup check") {
+				t.Fatal("foreground fix missing")
 			}
 		})
 	}

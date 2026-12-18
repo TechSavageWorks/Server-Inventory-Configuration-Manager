@@ -42,20 +42,24 @@ type replTargetRecord struct {
 }
 
 type replTargetInfo struct {
-	MonitorVersion  int                `json:"monitorVersion,omitempty"`
-	Monitors        []rmServiceRecord  `json:"monitors,omitempty"`
-	MonitorProblem  string             `json:"monitorProblem,omitempty"`
-	OK              bool               `json:"ok"`
-	Computer        string             `json:"computer"`
-	OS              string             `json:"os,omitempty"`
-	Version         string             `json:"version,omitempty"`
-	IsHyperV        bool               `json:"isHyperV"`
-	RunningFromVHD  bool               `json:"runningFromVhd,omitempty"`
-	Folder          string             `json:"folder,omitempty"`
-	Capabilities    []string           `json:"capabilities,omitempty"`
-	VolSyncRunning  bool               `json:"volSyncRunning,omitempty"`
-	LiveCutRunning  bool               `json:"liveCutRunning,omitempty"`
-	BootHereRunning bool               `json:"bootHereRunning,omitempty"`
+	MonitorVersion  int               `json:"monitorVersion,omitempty"`
+	Monitors        []rmServiceRecord `json:"monitors,omitempty"`
+	MonitorProblem  string            `json:"monitorProblem,omitempty"`
+	OK              bool              `json:"ok"`
+	Computer        string            `json:"computer"`
+	OS              string            `json:"os,omitempty"`
+	Version         string            `json:"version,omitempty"`
+	IsHyperV        bool              `json:"isHyperV"`
+	RunningFromVHD  bool              `json:"runningFromVhd,omitempty"`
+	Folder          string            `json:"folder,omitempty"`
+	Capabilities    []string          `json:"capabilities,omitempty"`
+	VolSyncRunning  bool              `json:"volSyncRunning,omitempty"`
+	LiveCutRunning  bool              `json:"liveCutRunning,omitempty"`
+	BootHereRunning bool              `json:"bootHereRunning,omitempty"`
+	// StartupChecks is set by a Target Service that holds an agent pairing
+	// for background startup and application checks (rule 316): a console
+	// opening as administrator must leave it running.
+	StartupChecks   bool               `json:"startupChecks,omitempty"`
 	VolSyncHasCreds bool               `json:"volSyncHasCreds,omitempty"`
 	VolSyncPlan     *vsPlan            `json:"volSyncPlan,omitempty"`
 	LiveCut         *lcView            `json:"liveCut,omitempty"`
