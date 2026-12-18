@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -116,6 +117,63 @@ func TestDCMigrationScriptFindsADomainsNetBIOSName(t *testing.T) {
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("forest check misses %q", want)
+		}
+	}
+}
+
+// The old DC is demoted only once the new DC has had one successful inbound
+// replication of every partition, the DNS application partitions included;
+// verify waits for the same (lab 2026-12-18: demoting NEWDC1 a minute after
+// NEWDC3 verified failed with "The naming context could not be found" for
+// DC=ForestDnsZones, whose first replication to NEWDC3 had not run yet).
+func TestDCMigrationScriptWaitsForEveryPartition(t *testing.T) {
+	text := string(dcScriptData)
+	m := regexp.MustCompile(`(?s)\$addressReader = @'\r?\n(.*?)\r?\n'@`).FindStringSubmatch(text)
+	if m == nil {
+		t.Fatal("the helpers were not found")
+	}
+	folder := t.TempDir()
+	helpers := filepath.Join(folder, "helpers.ps1")
+	if err := os.WriteFile(helpers, []byte(m[1]), 0600); err != nil {
+		t.Fatal(err)
+	}
+	probe := filepath.Join(folder, "probe.ps1")
+	body := `param([string]$Helpers)
+. $Helpers
+$lines = @(
+  'showrepl_COLUMNS,Destination DSA Site,Destination DSA,Naming Context,Source DSA Site,Source DSA,Transport Type,Number of Failures,Last Failure Time,Last Success Time,Last Failure Status',
+  'showrepl_INFO,Site,NEW,"DC=lab,DC=example,DC=test",Site,OLD,RPC,0,0,2026-12-18 14:24:41,0',
+  'showrepl_INFO,Site,NEW,"CN=Configuration,DC=lab,DC=example,DC=test",Site,OLD,RPC,0,0,2026-12-18 14:22:00,0',
+  'showrepl_INFO,Site,NEW,"DC=DomainDnsZones,DC=lab,DC=example,DC=test",Site,OLD,RPC,0,0,2026-12-18 14:22:26,0',
+  'showrepl_INFO,Site,NEW,"DC=ForestDnsZones,DC=lab,DC=example,DC=test",Site,OLD,RPC,0,0,0,0'
+)
+$need = @('DC=lab,DC=example,DC=test', 'cn=configuration,dc=lab,dc=example,dc=test', 'DC=DomainDnsZones,DC=lab,DC=example,DC=test', 'DC=ForestDnsZones,DC=lab,DC=example,DC=test', 'CN=Schema,CN=Configuration,DC=lab,DC=example,DC=test')
+'missing=' + (@(Select-SimmUnsyncedNCs $need $lines) -join '|')
+'none=' + (@(Select-SimmUnsyncedNCs $need @()) ).Count
+`
+	if err := os.WriteFile(probe, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command(powershellPath(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", probe, "-Helpers", helpers).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	got := string(output)
+	if !strings.Contains(got, "missing=DC=ForestDnsZones,DC=lab,DC=example,DC=test|CN=Schema,CN=Configuration,DC=lab,DC=example,DC=test") {
+		t.Fatalf("partitions with no successful replication were not all found:\n%s", got)
+	}
+	if !strings.Contains(got, "none=5") {
+		t.Fatalf("with no replication at all every partition is missing:\n%s", got)
+	}
+	for _, want := range []string{
+		"(msDS-NC-Replica-Locations=",
+		"'the first replication of ' + $nc + ' has not finished yet'",
+		"Invoke-On $target $demoteGateBlock @($addressReader, $source) $credential",
+		"@('/replicate', 'localhost', $Old, $nc)",
+		"' was not demoted: '",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the engine misses %q", want)
 		}
 	}
 }

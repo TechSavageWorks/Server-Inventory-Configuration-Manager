@@ -91,6 +91,44 @@ function Invoke-SimmNative {
     try { return @(& $File @Arguments 2>&1 | ForEach-Object { [string]$_ }) }
     finally { $ErrorActionPreference = $previous }
 }
+# The directory partitions this DC must hold (domain, configuration, schema,
+# every application partition that lists it as a replica, such as
+# DomainDnsZones and ForestDnsZones, and any in $Also) that have not yet had
+# one successful inbound replication. A partition that has never replicated
+# here is not instantiated, so demoting the old DC fails with "The naming
+# context could not be found" (lab 2026-12-18: the DNS partitions arrived a
+# minute after the new DC verified).
+function Get-SimmUnsyncedNCs {
+    param([string[]]$Also)
+    $root = [ADSI]'LDAP://RootDSE'
+    $need = New-Object System.Collections.ArrayList
+    foreach ($nc in @([string]$root.defaultNamingContext, [string]$root.configurationNamingContext, [string]$root.schemaNamingContext) + @($Also)) {
+        if ($nc -and -not ($need | Where-Object { $_ -ieq $nc })) { [void]$need.Add([string]$nc) }
+    }
+    $me = [string]$root.dsServiceName
+    if ($me) {
+        $escaped = $me -replace '\\', '\5c' -replace '\(', '\28' -replace '\)', '\29' -replace '\*', '\2a'
+        $searcher = New-Object System.DirectoryServices.DirectorySearcher([ADSI]('LDAP://CN=Partitions,' + [string]$root.configurationNamingContext), ('(&(objectClass=crossRef)(msDS-NC-Replica-Locations=' + $escaped + '))'))
+        [void]$searcher.PropertiesToLoad.Add('nCName')
+        foreach ($hit in @($searcher.FindAll())) {
+            $nc = [string]($hit.Properties['ncname'] | Select-Object -First 1)
+            if ($nc -and -not ($need | Where-Object { $_ -ieq $nc })) { [void]$need.Add($nc) }
+        }
+    }
+    return @(Select-SimmUnsyncedNCs @($need) @(Invoke-SimmNative 'repadmin.exe' @('/showrepl', 'localhost', '/csv')))
+}
+# Of the partitions in $Need, those with no successful inbound replication in
+# the lines of "repadmin /showrepl /csv".
+function Select-SimmUnsyncedNCs {
+    param([string[]]$Need, [string[]]$Lines)
+    $rows = @(@($Lines) | Where-Object { $_ -match '^showrepl_' -and $_ -notmatch '^showrepl_COLUMNS' } | ConvertFrom-Csv -Header (0..10 | ForEach-Object { 'c' + $_ }))
+    $missing = New-Object System.Collections.ArrayList
+    foreach ($nc in @($Need | Where-Object { $_ })) {
+        $done = @($rows | Where-Object { [string]$_.c3 -ieq $nc -and [string]$_.c9 -and [string]$_.c9 -ne '0' })
+        if ($done.Count -eq 0) { [void]$missing.Add($nc) }
+    }
+    return @($missing)
+}
 '@
 
 # Reads a domain controller and the domain through it. Read only.
@@ -193,6 +231,28 @@ $readNewBlock = {
     return (ConvertTo-Json -InputObject $out -Depth 6 -Compress)
 }
 
+# Before the old DC is demoted: has the new DC got its own copy of every
+# partition, the old DC's included? Asks for one replication of any that is
+# missing, then answers with what is still missing.
+$demoteGateBlock = {
+    param([string]$Helpers, [string]$Old)
+    $ErrorActionPreference = 'Stop'
+    . ([ScriptBlock]::Create($Helpers))
+    $also = @()
+    try {
+        Import-Module ActiveDirectory -ErrorAction Stop
+        $dc = Get-ADDomainController -Identity $Old.Split('.')[0] -Server localhost
+        $also = @(@((Get-ADObject -Server localhost -Identity $dc.NTDSSettingsObjectDN -Properties 'msDS-hasMasterNCs').'msDS-hasMasterNCs') | ForEach-Object { [string]$_ })
+    }
+    catch { }
+    $missing = @(Get-SimmUnsyncedNCs $also)
+    if ($missing.Count -gt 0) {
+        foreach ($nc in $missing) { Invoke-SimmNative 'repadmin.exe' @('/replicate', 'localhost', $Old, $nc) | Out-Null }
+        $missing = @(Get-SimmUnsyncedNCs $also)
+    }
+    return (ConvertTo-Json -InputObject @{ missing = @($missing) } -Compress)
+}
+
 # Is the new DC working yet? Read only.
 $verifyBlock = {
     param([string]$Helpers, [bool]$Single, [string]$Domain)
@@ -217,6 +277,10 @@ $verifyBlock = {
         elseif ([string]$row.c9 -and [string]$row.c9 -ne '0') { $ok++ }
     }
     if ($rows.Count -eq 0 -and -not $Single) { [void]$waiting.Add('no replication links yet') }
+    if (-not $Single) {
+        try { foreach ($nc in @(Get-SimmUnsyncedNCs @())) { [void]$waiting.Add('the first replication of ' + $nc + ' has not finished yet') } }
+        catch { [void]$waiting.Add('the partitions this DC holds could not be read yet (' + $_.Exception.Message + ')') }
+    }
     $checks = New-Object System.Collections.ArrayList
     if ($Single) {
         # The only DC of a new forest: no replication, but the domain must
@@ -772,6 +836,11 @@ try {
                     }
                     else {
                         if (-not [string]$request.localAdmin) { throw 'Type the new local Administrator password for the old server; it becomes a member server.' }
+                        $gate = ConvertFrom-Json -InputObject ([string](Invoke-On $target $demoteGateBlock @($addressReader, $source) $credential))
+                        $missing = @(@($gate.missing) | Where-Object { $_ })
+                        if ($missing.Count -gt 0) {
+                            throw ($source + ' was not demoted: ' + $target + ' has not yet received its own copy of ' + ($missing -join ', ') + ' by replication, so the old DC still holds the only up-to-date copy. Replication normally catches up within a few minutes: run this step again. If it never arrives, check replication on ' + $target + ' (repadmin /showrepl).')
+                        }
                         Write-Log ('Demoting ' + $source + ' (Uninstall-ADDSDomainController).')
                         Invoke-On $source {
                             param([string]$User, [string]$Password, [string]$Local)
