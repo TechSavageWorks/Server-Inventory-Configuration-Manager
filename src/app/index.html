@@ -12179,13 +12179,13 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // It goes after the fold, so code that reads a box's first child still finds the fold.
   // It shows the fold's name (as CSS content, so the page text is not doubled) and closes the drawer when clicked.
   function sdFoldHolder(d,m){if(d._sdPh&&d._sdPh.parentNode===d.parentNode){return;}if(!d.parentNode){return;}
-    var ph=document.createElement('div');ph.className='sd-fold-ph';ph.setAttribute('aria-hidden','true');ph.setAttribute('data-label',m.label||'');ph.style.height=Math.max(0,m.h||0)+'px';if(m.mg){ph.style.margin=m.mg;}
+    var ph=document.createElement('div');ph.className='sd-fold-ph';ph.setAttribute('aria-hidden','true');ph.setAttribute('data-label',m.label||'');ph.style.height=Math.max(0,m.h||0)+'px';if(m.w){ph.style.width=m.w+'px';ph.style.flex='0 0 auto';}if(m.mg){ph.style.margin=m.mg;}
     ph.addEventListener('click',function(){sdFoldShut(d);});d.parentNode.insertBefore(ph,d.nextSibling);d._sdPh=ph;}
   (function(){
     // A click on a closed fold's summary (mouse, Enter or Space) opens it as a drawer.
     document.addEventListener('click',function(e){var s=e.target&&e.target.closest&&e.target.closest('summary'),d=s&&s.parentNode;
       if(!sdIsFold(d)||d.querySelector(':scope > summary')!==s||(!d.classList.contains('sd-fold-drawer')&&sdInDrawer(d))){return;}if(d.open){if(d.classList.contains('sd-fold-drawer')){sdFoldPhOff(d);}return;}
-      var cs=getComputedStyle(d),m={h:d.offsetHeight,mg:cs.marginTop+' '+cs.marginRight+' '+cs.marginBottom+' '+cs.marginLeft,label:s.textContent.replace(/\s+/g,' ').trim()};d._sdFold=m;d.classList.add('sd-fold-drawer');sdFoldHolder(d,m);if(d._keepKey){sdFoldUser[d._keepKey]=m;}},true);
+      var cs=getComputedStyle(d),m={h:d.offsetHeight,w:d.offsetWidth,mg:cs.marginTop+' '+cs.marginRight+' '+cs.marginBottom+' '+cs.marginLeft,label:s.textContent.replace(/\s+/g,' ').trim()};d._sdFold=m;d.classList.add('sd-fold-drawer');sdFoldHolder(d,m);if(d._keepKey){sdFoldUser[d._keepKey]=m;}},true);
     document.addEventListener('toggle',function(e){var d=e.target;if(!d||!d.classList||!d.classList.contains('sd-fold-drawer')){return;}
       if(!d.open){d.classList.remove('sd-fold-drawer');sdFoldPhOff(d);if(d._keepKey){delete sdFoldUser[d._keepKey];}return;}
       var m=d._sdFold||(d._keepKey&&sdFoldUser[d._keepKey]);if(m){sdFoldHolder(d,m);}
