@@ -288,6 +288,7 @@ func registeredStockHistory(t *testing.T, rows, batch int) {
 	t.Helper()
 	exerciseRegisteredStock(t, rows, batch, newStockRegister(t))
 }
+
 func exerciseRegisteredStock(t *testing.T, rows, batch int, r *stockRegister) {
 	t.Helper()
 	x := prepareStockSwitch(t, rows, r)
@@ -369,6 +370,7 @@ func exerciseRegisteredStock(t *testing.T, rows, batch int, r *stockRegister) {
 func TestSQLiteRegisteredFailback(t *testing.T) {
 	registeredStockTrials(t, "SIMM_REGISTERED_STOCK", registeredStockHistory)
 }
+
 func registeredStockTrials(t *testing.T, selection string, history func(*testing.T, int, int)) {
 	t.Helper()
 	var duration time.Duration
