@@ -31,6 +31,7 @@ type GuardLog struct {
 	point   GuardPoint
 	state   [32]byte
 	history hash.Hash
+	role    *roleImage // Only the optional registered copy owner retains a verified view.
 }
 
 // Entries store the one-based index, previous entry hash, new commitment
@@ -137,12 +138,23 @@ func (g *GuardLog) check() error {
 	if j.failed != nil {
 		return errors.Join(ErrWriterPin, j.failed)
 	}
-	// A valid tail commits to a particular prefix, not the current bytes
-	// at those offsets. Rehash the entire bounded file without retaining
-	// the records in memory. Read one extra byte at the end to reject a
-	// longer file. Every earlier block must be complete.
-	h := sha256.New()
 	size := int64(g.point.Index) * guardEntry
+	if g.role != nil && len(g.role.active) != 0 {
+		return g.compareRole(size)
+	}
+	// A valid tail commits to a particular prefix, not the current bytes
+	// at those offsets. Hash every byte before retaining any registered
+	// writer image. Other users keep only the hash. Probe the exact end
+	// independently of earlier blocks, which must all be complete.
+	h := sha256.New()
+	var captured []byte
+	if g.role != nil {
+		if size <= 0 || size > roleActiveLimit {
+			j.failed = errors.Join(ErrWriterPin, ErrReconcile)
+			return j.failed
+		}
+		captured = make([]byte, 0, int(size))
+	}
 	var block [32<<10 + 1]byte
 	for pos := int64(0); pos < size; {
 		want := size - pos
@@ -161,10 +173,17 @@ func (g *GuardLog) check() error {
 			return j.failed
 		}
 		h.Write(block[:n])
+		if g.role != nil {
+			captured = append(captured, block[:n]...)
+		}
 		pos += want
 	}
-	if !bytes.Equal(g.history.Sum(nil), h.Sum(nil)) {
+	sum := h.Sum(nil)
+	if !bytes.Equal(g.history.Sum(nil), sum) {
 		j.failed = errors.Join(ErrWriterPin, ErrReconcile)
+	} else if g.role != nil {
+		g.role.active = captured
+		copy(g.role.digest[:], sum)
 	}
 	return j.failed
 }
@@ -189,6 +208,13 @@ func (g *GuardLog) append(state [32]byte) error {
 	g.point = GuardPoint{g.point.Index + 1, sha256.Sum256(raw[:])}
 	g.history.Write(raw[:])
 	g.state = state
+	if g.role != nil && len(g.role.active) != 0 {
+		if err := g.role.extend(raw[:], roleActiveLimit); err != nil {
+			g.store.failed = errors.Join(ErrWriterPin, ErrReconcile, err)
+			return g.store.failed
+		}
+		g.history.Sum(g.role.digest[:0])
+	}
 	return g.check()
 }
 

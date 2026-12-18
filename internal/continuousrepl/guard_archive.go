@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"math"
@@ -34,7 +35,7 @@ func VerifyGuardArchive(ctx context.Context, files fs.FS, key ed25519.PublicKey,
 			return err
 		}
 		last := segment == exact.Segment
-		next, point, err := readArchiveSegment(ctx, files, key, segment, last, parent)
+		next, point, err := readArchiveSegment(ctx, files, key, segment, last, parent, nil)
 		if err != nil {
 			return fmt.Errorf("guard segment %d: %w", segment, errors.Join(ErrWriterPin, err))
 		}
@@ -62,7 +63,7 @@ type archiveLink struct {
 	state      [sha256.Size]byte
 }
 
-func readArchiveSegment(ctx context.Context, files fs.FS, key ed25519.PublicKey, segment uint64, last bool, parent archiveLink) (next archiveLink, point GuardPoint, err error) {
+func readArchiveSegment(ctx context.Context, files fs.FS, key ed25519.PublicKey, segment uint64, last bool, parent archiveLink, observed hash.Hash) (next archiveLink, point GuardPoint, err error) {
 	f, err := files.Open(guardPath("", segment))
 	if err != nil {
 		return next, point, err
@@ -82,7 +83,12 @@ func readArchiveSegment(ctx context.Context, files fs.FS, key ed25519.PublicKey,
 	if size%guardEntry != 0 || size > maxGuardEntries*guardEntry || (segment != 0 || !last) && size < 2*guardEntry {
 		return next, point, ErrReconcile
 	}
-	r := bufio.NewReaderSize(f, 32<<10)
+	var src io.Reader = f
+	if observed != nil {
+		// Include the seals and the exact bytes used for verification.
+		src = io.TeeReader(f, observed)
+	}
+	r := bufio.NewReaderSize(src, 32<<10)
 	h := sha256.New()
 	var raw [guardEntry]byte
 	var seed [2 * guardEntry]byte

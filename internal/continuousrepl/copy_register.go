@@ -126,6 +126,7 @@ func (r RoleRegister) attach(initial *witnessWord) (*registeredRoles, error) {
 	if err != nil {
 		return nil, err
 	}
+	log.role = new(roleImage)
 	return &registeredRoles{log: log, current: r.Current, advance: r.Advance}, nil
 }
 

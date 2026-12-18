@@ -234,7 +234,7 @@ func (a *copyOwner) open(dirs [2]string, initial *witnessWord, reg *RoleRegister
 func (a *copyOwner) close() error {
 	var err error
 	if a.roles != nil {
-		err = a.roles.log.Close()
+		err = a.roles.close()
 	}
 	if a.floor != nil {
 		err = errors.Join(err, a.floor.Close())

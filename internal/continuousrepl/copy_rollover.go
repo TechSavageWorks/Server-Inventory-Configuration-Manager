@@ -61,6 +61,8 @@ type roleSegment struct {
 	dir           string
 	number, width uint64
 	archived      [32]byte
+	sealed        []byte
+	image         roleImage
 	records       [4]roleRecord
 }
 
@@ -166,34 +168,90 @@ func roleArchiveSize(n, width uint64) int64 {
 	return int64(width)*guardEntry + guardSealSize
 }
 
-// Keep one fingerprint of the exact archive bytes validated at open.
-// Recheck it for every use. No historical prefix may silently disappear
-// from underneath a still-open owner. Bound both memory and each read.
-func (s *roleSegment) fingerprint() ([32]byte, error) {
+// Capture the sealed files before verifying their signatures, then
+// compare them again after replay and on every use. Above the per-owner
+// byte limit retain the original streaming SHA-256 check for all files.
+func (s *roleSegment) archives(capture bool) error {
+	if s.number == 0 {
+		return nil
+	}
+	if capture {
+		if n := s.imageSize(); n > 0 {
+			s.sealed = make([]byte, n)
+		}
+	}
 	h := sha256.New()
+	remaining := s.sealed
 	for n := uint64(0); n < s.number; n++ {
 		f, err := os.Open(guardPath(s.dir, n))
 		if err != nil {
-			return [32]byte{}, err
+			return err
 		}
 		size := roleArchiveSize(n, s.width)
-		_, err = io.CopyN(h, f, size)
-		err = errors.Join(err, checkSeedLength(f, size), f.Close())
-		if err != nil {
-			return [32]byte{}, err
+		if s.sealed == nil {
+			// Keep the original streaming digest for the whole archive,
+			// reusing one scratch block across files and checks.
+			if len(s.image.work) < roleReadBlock+1 {
+				s.image.work = make([]byte, roleReadBlock+1)
+			}
+			var copied int64
+			copied, err = io.CopyBuffer(h, io.LimitReader(f, size), s.image.work[:roleReadBlock])
+			if err == nil && copied != size {
+				err = io.EOF
+			}
+		} else {
+			part := remaining[:size]
+			if capture {
+				_, err = io.ReadFull(f, part)
+			} else {
+				err = s.image.match(f, part)
+			}
+			remaining = remaining[size:]
+		}
+		if err = errors.Join(err, checkSeedLength(f, size), f.Close()); err != nil {
+			return err
 		}
 	}
-	var sum [32]byte
-	h.Sum(sum[:0])
-	return sum, nil
+	if s.sealed == nil {
+		var sum [32]byte
+		h.Sum(sum[:0])
+		if capture {
+			s.archived = sum
+		} else if sum != s.archived {
+			return ErrReconcile
+		}
+	}
+	return nil
 }
 
 func (s *roleSegment) check() error {
-	got, err := s.fingerprint()
-	if err != nil || s.archived != got {
+	if err := s.archives(false); err != nil {
 		return errors.Join(ErrWriterPin, ErrReconcile, err)
 	}
 	return s.checkNames()
+}
+
+// The files seen by signature verification must match the bytes from
+// the first read, even if those bytes reappear at the final reread.
+// This extra digest is needed only once per open.
+func (s *roleSegment) replay(files fs.FS, key ed25519.PublicKey) (archiveLink, error) {
+	var parent archiveLink
+	observed := sha256.New()
+	for n := uint64(0); n < s.number; n++ {
+		var err error
+		parent, _, err = readArchiveSegment(context.Background(), files, key, n, false, parent, observed)
+		if err != nil {
+			return archiveLink{}, err
+		}
+	}
+	want := s.archived
+	if s.sealed != nil {
+		want = sha256.Sum256(s.sealed)
+	}
+	if !bytes.Equal(observed.Sum(nil), want[:]) {
+		return archiveLink{}, ErrReconcile
+	}
+	return parent, nil
 }
 
 // The active file is locked exclusively. Verify every preceding signature
@@ -201,20 +259,16 @@ func (s *roleSegment) check() error {
 // The guard reader separately verifies the active chain and its exact tip.
 func (s *roleSegment) verify(g *GuardLog) error {
 	var err error
-	if s.archived, err = s.fingerprint(); err != nil {
+	if err = s.archives(true); err != nil {
 		return err
 	}
 	if s.number == 0 {
 		return s.checkNames()
 	}
 	key := g.key.Public().(ed25519.PublicKey)
-	files := os.DirFS(s.dir)
-	var parent archiveLink
-	for n := uint64(0); n < s.number; n++ {
-		parent, _, err = readArchiveSegment(context.Background(), files, key, n, false, parent)
-		if err != nil {
-			return err
-		}
+	parent, err := s.replay(os.DirFS(s.dir), key)
+	if err != nil {
+		return err
 	}
 	var seed [2 * guardEntry]byte
 	if err = chunkRead(g.store.file, seed[:], 0); err != nil {
@@ -243,6 +297,7 @@ func (h RoleHistory) attach(a *copyOwner, reg RoleRegister, exact GuardPoint, ro
 	if g.point != at.Point {
 		return nil, errors.Join(ErrWriterPin, g.Close())
 	}
+	g.role = &s.image
 	if err = s.bind(a, g); err != nil {
 		return nil, errors.Join(ErrWriterPin, err, g.Close())
 	}
@@ -361,7 +416,7 @@ func (h RoleHistory) continueRole(cfg CopyConfig, reg RoleRegister, g CopyGrant,
 	// Keep the local votes locked. Release the prefix view so the
 	// ordinary signed reader can reopen by name, including on Windows.
 	// Check every predecessor and the exact child after the last wait.
-	if err = log.Close(); err != nil {
+	if err = a.roles.close(); err != nil {
 		return errors.Join(ErrReconcile, err)
 	}
 	a.roles, err = h.attach(a, reg, next, false)
