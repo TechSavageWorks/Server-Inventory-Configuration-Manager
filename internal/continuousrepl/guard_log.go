@@ -103,26 +103,40 @@ func accessGuard(dir string, key ed25519.PrivateKey, floor GuardPoint, initial [
 
 func (g *GuardLog) replay(floor GuardPoint) error {
 	pub := g.key.Public().(ed25519.PublicKey)
-	var raw [guardEntry]byte
+	size := guardReadSize(floor.Index)
+	if size == 0 {
+		size = guardEntry
+	}
+	buffer := make([]byte, size)
 	for {
-		n, err := g.store.file.ReadAt(raw[:], int64(g.point.Index)*guardEntry)
+		want := guardEntry
+		if g.point.Index < floor.Index {
+			want = guardReadSize(floor.Index - g.point.Index)
+		}
+		block := buffer[:want]
+		n, err := g.store.file.ReadAt(block, int64(g.point.Index)*guardEntry)
 		if n == 0 && err == io.EOF {
 			if g.point.Index < floor.Index {
 				return ErrWriterPin
 			}
 			return nil
 		}
-		if n != len(raw) || err != nil || g.point.Index == maxGuardEntries ||
-			binary.BigEndian.Uint64(raw[:8]) != g.point.Index+1 || !bytes.Equal(raw[8:40], g.point.Digest[:]) ||
-			!ed25519.Verify(pub, guardEntryMessage(raw[:guardBody]), raw[guardBody:]) {
+		if n != len(block) || err != nil || g.point.Index >= maxGuardEntries || !verifyGuardBatch(pub, block) {
 			return errors.Join(ErrWriterPin, err)
 		}
-		g.point = GuardPoint{g.point.Index + 1, sha256.Sum256(raw[:])}
-		if g.point.Index == floor.Index && g.point != floor {
-			return ErrWriterPin
+		for len(block) > 0 {
+			raw := block[:guardEntry]
+			if binary.BigEndian.Uint64(raw[:8]) != g.point.Index+1 || !bytes.Equal(raw[8:40], g.point.Digest[:]) {
+				return ErrWriterPin
+			}
+			g.point = GuardPoint{g.point.Index + 1, sha256.Sum256(raw)}
+			if g.point.Index == floor.Index && g.point != floor {
+				return ErrWriterPin
+			}
+			g.history.Write(raw)
+			copy(g.state[:], raw[40:guardBody])
+			block = block[guardEntry:]
 		}
-		g.history.Write(raw[:])
-		copy(g.state[:], raw[40:guardBody])
 	}
 }
 

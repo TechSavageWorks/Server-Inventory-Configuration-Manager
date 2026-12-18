@@ -90,17 +90,28 @@ func readArchiveSegment(ctx context.Context, files fs.FS, key ed25519.PublicKey,
 	}
 	r := bufio.NewReaderSize(src, 32<<10)
 	h := sha256.New()
-	var raw [guardEntry]byte
+	buffer := make([]byte, guardReadSize(uint64(size/guardEntry)))
+	var block []byte
 	var seed [2 * guardEntry]byte
 	for offset := int64(0); offset < size; offset += guardEntry {
 		if err = ctx.Err(); err != nil {
 			return next, point, err
 		}
-		if _, err = io.ReadFull(r, raw[:]); err != nil {
-			return next, point, err
+		if len(block) == 0 {
+			block = buffer[:guardReadSize(uint64((size-offset)/guardEntry))]
+			if _, err = io.ReadFull(r, block); err != nil {
+				return next, point, err
+			}
+			if err = ctx.Err(); err != nil {
+				return next, point, err
+			}
+			if !verifyGuardBatch(key, block) {
+				return next, point, ErrReconcile
+			}
 		}
-		if binary.BigEndian.Uint64(raw[:8]) != point.Index+1 || !bytes.Equal(raw[8:40], point.Digest[:]) ||
-			!ed25519.Verify(key, guardEntryMessage(raw[:guardBody]), raw[guardBody:]) {
+		raw := block[:guardEntry]
+		block = block[guardEntry:]
+		if binary.BigEndian.Uint64(raw[:8]) != point.Index+1 || !bytes.Equal(raw[8:40], point.Digest[:]) {
 			return next, point, ErrReconcile
 		}
 		point = GuardPoint{point.Index + 1, sha256.Sum256(raw[:])}
