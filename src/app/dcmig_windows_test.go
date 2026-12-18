@@ -85,6 +85,7 @@ func TestDCMigrationScriptRestartsOverWinRM(t *testing.T) {
 		}
 	}
 }
+
 // Test-ADDS*Installation returns one result per test (Server 2025: four for
 // a domain controller, all Success). [string] of the array never equals
 // "Success", so every check reads each result (lab 2026-12-18: promotion
@@ -99,6 +100,7 @@ func TestDCMigrationScriptReadsEveryDeploymentResult(t *testing.T) {
 		t.Fatalf("%d deployment checks read every result, want 7", n)
 	}
 }
+
 // A domain's NetBIOS name does not answer a name query, so the forest check
 // also asks the server's DNS servers, when they are DCs, for their domain
 // and its short name, anonymously (lab 2026-12-18: LABTEST was reported free
