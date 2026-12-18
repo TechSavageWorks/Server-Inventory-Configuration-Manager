@@ -7838,11 +7838,11 @@ html body details.migrate-log-block[open] > .log-view, html body details#rlLogBo
 /* Folds open in a right-side drawer (James 2026-12-18: "any of these drop down things should be a right drawer").
    Closed: the summary is one line with a chevron. Open: the same element slides in from the right, above the page,
    so nothing below it moves. Menus, logs (above), wizard step panes and the original scope panel keep their own look. */
-html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.sd-inline-fold) > summary {
+html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.bw-panel):not(.sd-inline-fold) > summary {
   list-style: none; cursor: pointer; }
-html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.sd-inline-fold) > summary::-webkit-details-marker { display: none; }
-html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.sd-inline-fold) > summary::before { display: none; }
-html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.sd-inline-fold):not([open]) > summary::after {
+html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.bw-panel):not(.sd-inline-fold) > summary::-webkit-details-marker { display: none; }
+html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.bw-panel):not(.sd-inline-fold) > summary::before { display: none; }
+html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.bw-panel):not(.sd-inline-fold):not([open]) > summary::after {
   content: "\203A"; display: inline-block; margin-left: 6px; font-weight: 700; color: var(--primary, #1f5fbf); }
 html body details.sd-fold-drawer[open] {
   position: fixed; top: 40px; right: 0; bottom: 24px; z-index: 65; width: min(600px, 92vw); max-width: none; margin: 0; display: block; box-sizing: border-box;
@@ -12165,7 +12165,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // the page. It stays the same element where it was built, so its controls, ids and remembered open
   // state (keepOpen) work as before. A fold the page opens by itself to show a problem stays in place.
   // One drawer at a time; a fold inside a drawer opens over it.
-  var sdFoldSkip='.migrate-log-block,#rlLogBox,.rd-log,.cn-menu,.rail-more,.dp-task-more,[data-step-pane],.scope-panel,.err-line,.sd-inline-fold';
+  var sdFoldSkip='.migrate-log-block,#rlLogBox,.rd-log,.cn-menu,.rail-more,.dp-task-more,[data-step-pane],.scope-panel,.err-line,.bw-panel,.sd-inline-fold';
   function sdIsFold(d){return !!(d&&d.tagName==='DETAILS'&&!d.matches(sdFoldSkip));}
   // A fold that is already inside a side drawer opens in place there: the drawer is its side panel.
   function sdInDrawer(d){var p=d.parentElement;return !!(p&&p.closest('details.sd-fold-drawer[open],dialog.drawer-dialog,.sd-pane-drawer,details.migrate-log-block[open],details#rlLogBox[open],details.rd-log[open]'));}
