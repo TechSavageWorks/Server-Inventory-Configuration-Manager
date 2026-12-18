@@ -26,6 +26,7 @@ type feedback struct {
 	mean             GroupDelay
 	sampled          bool
 	good, slow, hold int
+	recovery         *recoveryWindow
 }
 
 // Keep the same allowed share of the group interval at a lower rate.
@@ -44,6 +45,8 @@ func serviceBudget(target time.Duration, ceiling, rate int64) time.Duration {
 	}
 	return time.Duration(ns)
 }
+
+func quietService(v, target time.Duration) bool { return v < target-target/4 }
 
 // Smooth the two disjoint costs independently. A fast acknowledgement
 // cannot mask a slow sync (or vice versa). Durations are nonnegative,
@@ -79,11 +82,14 @@ func (f *feedback) observe(p AdaptiveLimits, d GroupDelay, failed, queued bool) 
 	if f.hold > 0 {
 		f.hold--
 	}
+	var earlyLimit int64
+	if f.recovery != nil {
+		earlyLimit = f.recovery.probe(f, p, d, failed, queued)
+	}
 	// Errors reduce the next rate immediately. Otherwise require two
 	// successive high readings with high averages. Use a lower threshold
-	// for increases, require four healthy groups with more input and
-	// hold after a cut.
-	quiet := func(v, target time.Duration) bool { return v < target-target/4 }
+	// for increases. By default require four healthy groups with more
+	// input. Both policies observe the same hold after a cut.
 	switch {
 	case failed:
 	case d.Storage > storage && f.mean.Storage > storage || d.Response > response && f.mean.Response > response:
@@ -97,7 +103,7 @@ func (f *feedback) observe(p AdaptiveLimits, d GroupDelay, failed, queued bool) 
 		}
 	default:
 		f.slow = 0
-		if f.hold > 0 || !quiet(f.mean.Storage, storage) || !quiet(f.mean.Response, response) {
+		if f.hold > 0 || !quietService(f.mean.Storage, storage) || !quietService(f.mean.Response, response) {
 			f.good = 0
 			return
 		}
@@ -108,8 +114,10 @@ func (f *feedback) observe(p AdaptiveLimits, d GroupDelay, failed, queued bool) 
 			return
 		}
 		f.good++
-		if f.good == 4 {
-			f.good = 0
+		if f.good == 4 || earlyLimit != 0 {
+			if f.recovery != nil {
+				f.recovery.healthy = 0
+			}
 			// Add at most one eighth of the range, rounded up, with
 			// saturation before addition even for a MaxInt64 ceiling.
 			step := (p.Maximum - p.Minimum) / 8
@@ -120,6 +128,10 @@ func (f *feedback) observe(p AdaptiveLimits, d GroupDelay, failed, queued bool) 
 			if f.rate < p.Maximum-step {
 				next = f.rate + step
 			}
+			if f.good < 4 && next > earlyLimit {
+				next = earlyLimit
+			}
+			f.good = 0
 			// Do not probe a new rate already above budget at the observed
 			// cost. This also handles very small integer rate ranges.
 			if f.mean.Storage <= serviceBudget(p.StorageTarget, p.Maximum, next) && f.mean.Response <= serviceBudget(p.ResponseTarget, p.Maximum, next) {
