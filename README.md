@@ -28,16 +28,16 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero.png" width="900" alt="All jobs and servers: every server and VM being moved or replicated, with its state, change-tracked syncs, waves and console buttons">
+  <img src="docs/images/hero.png" width="900" alt="Migrations: stage tiles from Discover to Verify, one line per job with its stage and what runs now, and the selected job's details pane with Next step">
 </p>
 
 ## Features
 
 Server Inventory and Migration Manager is for administrators who document Windows servers and move them, or whole VMware and Hyper-V estates, to new hardware or a new platform. Every feature, screenshot and tool walkthrough is in the **[user guide](docs/USER_GUIDE.md)**.
 
-**Practice a move.** Select a supported job and choose **Tasks → Practice migration** to rehearse on a copy of its displayed settings. Use **Try client** to see which server answers and whether the latest order made it across. Your real job keeps running. You can also choose **New migration → Practice with an example** or [explore 72 fictional jobs in the browser](https://migrationmanager.techsavage3d.com/demo/?example=cutover).
+**Practice a move.** Select a supported job and choose **Practice migration…** in its details pane to rehearse on a copy of its displayed settings. Use **Try client** to see which server answers and whether the latest order made it across. Your real job keeps running. You can also choose **New migration → Practice with an example** or [explore 72 fictional jobs in the browser](https://migrationmanager.techsavage3d.com/demo/?example=cutover).
 
-**Verify a move.** Open **Tasks → Verification** on a saved job. [Check applications and service startup, review recovery times and write reports](docs/USER_GUIDE.md#verify-a-migration). [Try resolving a missing order](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings) before the owner signs off.
+**Verify a move.** Open **Verification** from a saved job's details pane. [Check applications and service startup, review recovery times and write reports](docs/USER_GUIDE.md#verify-a-migration). [Try resolving a missing order](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings) before the owner signs off.
 
 <table>
   <tr>
@@ -46,7 +46,7 @@ Server Inventory and Migration Manager is for administrators who document Window
     <td width="33%" valign="top"><h3>♻️ Restore</h3>Put chosen configuration back onto the same server or a new one, with a rollback copy saved first.</td>
   </tr>
   <tr>
-    <td valign="top"><h3>🚚 Migrate</h3>Move VMs off VMware, Hyper-V, Proxmox VE, KVM, Nutanix AHV or HyperCore to Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server, plus file shares, SQL databases and domain controllers.</td>
+    <td valign="top"><h3>🚚 Migrate</h3>Move VMs off VMware, Hyper-V, Proxmox VE, KVM, Nutanix AHV or HyperCore to Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server, plus file shares, SQL databases and domain controllers (replace one, add one, or start a new forest).</td>
     <td valign="top"><h3>🔁 Replicate and cut over</h3>Keep VMs and whole Windows or Linux servers in sync, test them, cut over in waves and roll back in one click.</td>
     <td valign="top"><h3>🛡️ Stay in control</h3>A portable, code-signed EXE in an isolated browser session, updates only when you choose, and production space and bandwidth protected.</td>
   </tr>
@@ -68,21 +68,22 @@ Server Inventory and Migration Manager is for administrators who document Window
 - **Direct disk mapping** suggests a separate target for each source disk by capacity. Review which disks will be overwritten before you accept the matches. For live Windows jobs, compare the current and proposed IPv4 settings before cutover.
 - **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
 - Choose **Keep the copy current → Live, full check daily** for quick NTFS updates between comparisons. Older agents or missing journal data fall back to file comparisons. Eligible large-file updates send changed 4 MiB chunks. [Check progress after a disconnect](docs/USER_GUIDE.md#resume-an-interrupted-transfer) and compare the amount read, sent and confirmed by the receiver.
-- For a saved Windows file job, open **Tasks → [Native replication](docs/USER_GUIDE.md#native-replication)**. Check the servers before starting Windows Storage Replica, adding a SQL Server database to an existing availability group or creating a passive Exchange database copy. An uncertain result keeps file copies paused until you resolve it.
+- For a saved Windows file job, choose **[Native replication…](docs/USER_GUIDE.md#native-replication)** in its details pane. Check the servers before starting Windows Storage Replica, adding a SQL Server database to an existing availability group or creating a passive Exchange database copy. An uncertain result keeps file copies paused until you resolve it.
 - In **Replicate servers**, keep Windows or Linux disks in sync until cutover. [Choose services on each source](docs/USER_GUIDE.md#choose-source-services-and-shutdown), review dependent services and confirm which server will shut down. New migration's review lists the services for every source, or that none need to stop.
-- **All jobs and servers:** every server and job in one list, whatever moves it, with one state each and actions on many at once.
+- **One Migrations list:** every job, whatever moves it, with its stage from Discover to Verify, what runs now and one fix button. Stage tiles filter it, **Servers** lists every source, target and agent with its connection state, and the details pane holds every action. **Plan settings** and **History** open as drawers over the list.
 - **Roll back:** the new VM is turned off and disconnected first, then the original starts with its own addresses and network.
-- **More ways to move:** file shares with NTFS permissions, SQL Server databases with their logins and jobs, a domain controller replaced phase by phase, and a server's roles restored onto a new server.
+- **More ways to move:** file shares with NTFS permissions, SQL Server databases with their logins and jobs, and a server's roles restored onto a new server.
+- **Domain controllers:** replace an old DC phase by phase, add a DC to a domain you already have, or make a workgroup server the first DC of a new forest. The domain is checked before every phase.
 
 ### Tools around the move
 
 - **[Size a target disk](docs/USER_GUIDE.md#size-a-target-disk)** in SIMM, [open the calculator in your browser](https://migrationmanager.techsavage3d.com/demo/?example=disk-calculator) or [download the standalone calculator](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Disk-Size-Calculator.exe). Get the number to enter for Windows, compare five platforms or estimate space for a live migration.
-- **[Extend a Windows drive](docs/USER_GUIDE.md#extend-a-windows-drive)** in SIMM with **Tools → Extend Windows drive** or **Tasks → Extend target drive** on a live file migration. [Preview the partitions](https://migrationmanager.techsavage3d.com/tour/#extend-drive) and check whether Windows Recovery needs to move. [Try Read Scale on a live job](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned).
+- **[Extend a Windows drive](docs/USER_GUIDE.md#extend-a-windows-drive)** in SIMM with **Settings → Tools → Extend Windows drive** or **Extend target drive…** on a live file migration. [Preview the partitions](https://migrationmanager.techsavage3d.com/tour/#extend-drive) and check whether Windows Recovery needs to move. [Try Read Scale on a live job](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned).
 - **[Download standalone Drive Extender](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe)** for projects without SIMM. Run it as administrator on the Windows computer that owns the drive. Use unallocated space or connect to Scale HyperCore to grow the virtual disk. [See the steps](docs/USER_GUIDE.md#without-a-migration-job).
 - **Convert disks:** VMDK, VHD, VHDX, qcow2, VDI and raw, snapshot chains merged, drivers added, and sent straight to a host as a new VM; P2V of this computer too.
 - **Build Hyper-V hosts:** a standalone host, a new failover cluster or a node joining one, checked with built-in read-only checks.
 - **VM consoles:** open any source, test or migrated VM in the app, with Ctrl+Alt+Del, paste as typing and file copy.
-- **[Set up email alerts](docs/USER_GUIDE.md#set-up-an-e-mail-channel)** and test one recipient before turning on delivery. Use Gmail, Google Workspace, Microsoft 365, Outlook.com, Hotmail, SMTP or an approved relay. Set branding for each sender. Teams, Slack and webhooks are also available. The bell shows delivery problems. Check Activity or Plans for migration problems.
+- **[Set up email alerts](docs/USER_GUIDE.md#set-up-an-e-mail-channel)** and test one recipient before turning on delivery. Use Gmail, Google Workspace, Microsoft 365, Outlook.com, Hotmail, SMTP or an approved relay. Set branding for each sender. Teams, Slack and webhooks are also available. The bell shows delivery problems. Check **Needs you** in Migrations for migration problems.
 - **Backups and identity:** check that every cut-over VM is still backed up in Acronis Cyber Protect, and match VMs to RMM records.
 - **Command line:** scripts and schedulers drive migration plans through `--cli` while the application is open.
 
@@ -104,33 +105,40 @@ Try the [browser demo](https://migrationmanager.techsavage3d.com/demo/) with the
 
 <img src="docs/images/job-checks.png" width="900" alt="Job checks showing the selected receiver, staged Windows drive and remaining items for review">
 
-In **Replicate servers**, choose **Pause** and wait for the target to confirm **Paused**. **Resume** keeps the copy schedule. The [file copy guide](docs/USER_GUIDE.md#pausing-file-copies) explains what to check if the target has yet to confirm.
+In **Replicate servers**, choose **Pause** in the job's details pane and wait for the target to confirm **Paused**. **Resume** keeps the copy schedule. The [file copy guide](docs/USER_GUIDE.md#pausing-file-copies) explains what to check if the target has yet to confirm.
 
 If the Windows drive already shows the original folder, keep that mapping. If it says **Pick destination** after a file copy, pause the existing job and look for [**Reconnect Windows files**](docs/USER_GUIDE.md#reuse-a-staged-windows-drive) below the drives. The shortcut works even when the disk list times out. It checks the original folder and leaves the job paused for review.
 
-<img src="docs/images/replication.png" width="900" alt="Quick NTFS copies on a 15-minute schedule with separate production and backup adapter mappings">
+<img src="docs/images/replication.png" width="900" alt="Each drive mapped to a target volume, Keep the copy current set to Live, and network adapters matched automatically at cutover">
 
 </details>
 
 <details>
 <summary>Resume a transfer, rehearse recovery or set up native replication</summary>
 
-[Watch a resumed transfer](https://migrationmanager.techsavage3d.com/demo/?example=transfer) under **Job details → Transfer details**. Compare the amount the receiver saved with the data checked on the source. Wait for verification and a new recovery point before relying on the copy.
+[Watch a resumed transfer](https://migrationmanager.techsavage3d.com/demo/?example=transfer) under **Details… → Transfer details**. Compare the amount the receiver saved with the data checked on the source. Wait for verification and a new recovery point before relying on the copy.
 
 <img src="docs/images/transfer-resume.png" width="582" alt="Resumed transfer with separate read speed, network speed, time remaining and receiver confirmation">
 
-[Try a service rehearsal](https://migrationmanager.techsavage3d.com/demo/?example=rehearsal) with the fictional **APP03** job. Choose **Tasks → Cut over → Rehearsal options**. [Read the recovery steps](docs/USER_GUIDE.md#rehearse-service-recovery) before interrupting services on a real server.
+[Try a service rehearsal](https://migrationmanager.techsavage3d.com/demo/?example=rehearsal) with the fictional **APP03** job. Choose **Cut over…** in its details pane, then **Rehearsal options**. [Read the recovery steps](docs/USER_GUIDE.md#rehearse-service-recovery) before interrupting services on a real server.
 
-[Explore native replication](https://migrationmanager.techsavage3d.com/demo/?example=native) or [follow the annotated tour](https://migrationmanager.techsavage3d.com/tour/#native-replication). Select **Pause job** to inspect the sample drives. The real Storage Replica operation replaces the contents of the destination data volume. Review [the prerequisites and handoff](docs/USER_GUIDE.md#native-replication) first.
+[Explore native replication](https://migrationmanager.techsavage3d.com/demo/?example=native) or [follow the annotated tour](https://migrationmanager.techsavage3d.com/tour/#native-replication). Select **Pause** to inspect the sample drives. The real Storage Replica operation replaces the contents of the destination data volume. Review [the prerequisites and handoff](docs/USER_GUIDE.md#native-replication) first.
 
 <img src="docs/images/native-replication.png" width="760" alt="Native replication setup with Storage Replica, SQL Server and Exchange on a paired Windows job">
 
 </details>
 
 <details>
-<summary>Migration plans: every VM in sync, with cutover controls</summary>
+<summary>Plan settings: one plan's settings, waves and cutover readiness</summary>
 
-<img src="docs/images/migration-plans.png" width="900" alt="A migration plan with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls">
+<img src="docs/images/migration-plans.png" width="900" alt="The Plan settings drawer over the Jobs list, with the plan picker, its settings, VM counts by state and Ready to cut over for each wave">
+
+</details>
+
+<details>
+<summary>Domain controllers: replace, add or start a new forest</summary>
+
+<img src="docs/images/domain-controllers.png" width="900" alt="A domain controller plan with build, move-roles and retire phases, and the new plan wizard offering Replace, Add a domain controller and Create a new forest">
 
 </details>
 
@@ -151,7 +159,7 @@ If the Windows drive already shows the original folder, keep that mapping. If it
 <details>
 <summary>Browse vCenter, ESXi or Hyper-V like the vSphere Client</summary>
 
-<img src="docs/images/vmware-browse.png" width="900" alt="The inventory tree beside the vCenter's summary page">
+<img src="docs/images/vmware-browse.png" width="900" alt="Discovery, Virtualization Platforms: the inventory tree beside an ESXi host's summary page">
 
 </details>
 
@@ -189,49 +197,48 @@ The historical PS1 application is not the current product.
 
 1. Download **`Server-Inventory-Configuration-Manager.exe`** from the [latest release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest). Use its checksum file if you want to verify downloaded bytes.
 2. Keep the EXE in a permanent writable folder, then launch it with the permissions appropriate to your authorized server work.
-3. In **Discovery → Servers → This server**, choose the **Output parent directory**. Pick **Inventory only**, **Core server**, or **Maximum capture**, then review the individual categories and optional exports.
-4. Use **Save choices** to remember the configuration, or start collection to save and run it. In **Collection**, search the log, filter warnings/errors, or pause **Follow live** to inspect earlier output.
-5. Open **Report Viewer**, inspect collection failures/recovery gaps first, then search the details and supporting files in your output folder.
+3. In **Discovery → Servers**, open **What to collect** and choose the **Output parent directory**. Pick **Inventory only**, **Core server**, or **Maximum capture**, then review the individual categories and optional exports.
+4. Use **Save choices** to remember the configuration, or start collection to save and run it. In **Collection progress**, search the log, filter warnings/errors, or pause **Follow live** to inspect earlier output.
+5. Open **Reports**, inspect collection failures/recovery gaps first, then search the details and supporting files in your output folder.
 
-> **Protect your exports.** Inventory and configuration files can contain sensitive infrastructure information. Review the scope and sensitive-data options before collecting; store and share the output securely. Configuration exports and recovery references are not a substitute for a tested backup, and no restore runs unless you choose it on the **Restore** tab and confirm it.
+> **Protect your exports.** Inventory and configuration files can contain sensitive infrastructure information. Review the scope and sensitive-data options before collecting; store and share the output securely. Configuration exports and recovery references are not a substitute for a tested backup, and no restore runs unless you choose it in **Restore & move roles** and confirm it.
 
 **Coming from an older version?** The original v3.0.10 EXE and historical v3.1.0 PS1 application need one manual download of the maintained EXE. The PS1 application is historical—not the current product or build baseline. Existing executable updates preserve the installed path, including custom filenames.
 
 ## How to use
 
-- **Menu bar:** File, View, Go, Tools and Help reach every tool; the icon buttons beside it open New migration, Migration plans, All jobs and servers, Replicate servers, Discovery and Roll back in one click.
-- **Right-click any row** of a list for that VM, server or job's actions. Actions that don't apply right now are greyed: point at one to see why and what to do.
-- **Details pane:** the pane under each list has a **Tasks** column with every action for the selected item.
-- **Migration and replication** (Alt+5) holds every migration tool, grouped, with what each is for and which computer it runs on. **New migration** is where it opens.
-- **Confirmations:** before an action changes a server, VM, plan or job, the app asks you to confirm the way you chose under **Help → Settings…** (tick a box, a dialog, type the name, or don't ask).
-- **Light and Dark** buttons in the status bar switch the appearance; **View → Customize toolbar…** picks and orders the toolbar's tools.
+- **Top bar:** **Discovery**, **Migrations** and **Reports**. The left bar lists the tools of the page you are on; **»** shows their names, and dragging its edge resizes it. The search icon (or `Ctrl+K`) jumps to any server, VM, plan, report or tool.
+- **Migrations** opens on the Jobs list: every migration and replication job, with stage tiles that filter it and **Needs you** for anything waiting on a person. **+ New migration** in the left bar starts a new one.
+- **Details pane:** pick a row to see its stage tabs, progress and every action, with the most useful one under **Next step**. Right-click a row for the same actions. Actions that don't apply right now are greyed: point at one to see why.
+- **Fixes:** the **N fix** button in the top bar lists every problem the app found, each with its fix button.
+- **Settings** (top right) holds the settings, tools such as the disk size calculator and Extend Windows drive, keyboard shortcuts, updates and the support bundle. The theme button in the status bar switches between light and dark.
+- **Confirmations:** before an action changes a server, VM, plan or job, the app asks you to tick a box to confirm it (Settings can change this).
 
 | Keys | What they do |
 | --- | --- |
-| `?` | Show the keyboard shortcuts (also **Help → Keyboard shortcuts**) |
-| `Alt+1` to `Alt+5` | Discovery, Collection, Report Viewer, Restore, Migration and replication |
-| `/` or `Ctrl+K` | Focus the current tab's search |
-| `Ctrl+S` / `Ctrl+Enter` | Save choices / start collection, from **Discovery → Servers → This server** |
-| `F5` | Read the source again (beside "Moving from"), or refresh a list |
-| Menu key or `Shift+F10` | Open the right-click menu for a row |
-| `Ctrl+Shift+Left` / `Right` | Move the focused tab |
-| `N` | Next warning or error in the Collection log |
-| `Enter` / `Shift+Enter` (or `F3` / `Shift+F3`) | Next / previous match in Report Viewer search; `Esc` clears it |
-| `[` / `]` | Previous / next section in a report |
+| `?` | Show the keyboard shortcuts (also **Keyboard shortcuts** in the status bar) |
+| `Alt+1` to `Alt+3` | Discovery, Migrations, Reports |
+| `Ctrl+K` | Jump to any server, VM, plan, report, tool or action |
+| `/` | Search the current screen |
+| `Ctrl+S` / `Ctrl+Enter` | Save choices / start collection, from **Discovery → Servers → What to collect** |
+| `F5` | Refresh the list shown, or read the source again |
+| Menu key or `Shift+F10` | Open the actions for the focused row |
+| `N` | Next warning or error in the collection log |
+| `Enter` / `Shift+Enter` (or `F3` / `Shift+F3`) | Next / previous match in a report search; `Esc` clears it |
 
 Each tool has its own walkthrough in the user guide:
 
 - [Setup, collection and reports](docs/USER_GUIDE.md#how-to-use)
 - [Migration and replication](docs/USER_GUIDE.md#migration-and-replication-1) and [VM consoles](docs/USER_GUIDE.md#vm-consoles)
 - [Restore configuration](docs/USER_GUIDE.md#restore-configuration), including [onto a new server](docs/USER_GUIDE.md#restoring-onto-a-new-server)
-- [Move SQL databases](docs/USER_GUIDE.md#move-sql-databases-to-a-new-sql-server) · [Replace a domain controller](docs/USER_GUIDE.md#replace-a-domain-controller) · [Move file shares](docs/USER_GUIDE.md#move-file-shares-to-a-new-server)
+- [Move SQL databases](docs/USER_GUIDE.md#move-sql-databases-to-a-new-sql-server) · [Domain controllers](docs/USER_GUIDE.md#replace-a-domain-controller) · [Move file shares](docs/USER_GUIDE.md#move-file-shares-to-a-new-server)
 - [Move VMs off VMware](docs/USER_GUIDE.md#move-vms-off-vmware-1) · [Build Hyper-V hosts and clusters](docs/USER_GUIDE.md#build-hyper-v-hosts-and-clusters) · [Convert virtual disks](docs/USER_GUIDE.md#convert-virtual-disks)
-- [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1) · [All jobs and servers](docs/USER_GUIDE.md#all-jobs-and-servers) · [Roll back a cutover](docs/USER_GUIDE.md#roll-back-a-cutover)
+- [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1) · [The Jobs list](docs/USER_GUIDE.md#the-jobs-list) · [Roll back a cutover](docs/USER_GUIDE.md#roll-back-a-cutover)
 - [Alerts](docs/USER_GUIDE.md#alerts-by-e-mail-teams-slack-or-webhook) · [Backups and identity after a cutover](docs/USER_GUIDE.md#backups-and-identity-after-a-cutover) · [Command line](docs/USER_GUIDE.md#command-line)
 
 ## Updates and settings
 
-The update bar appears only when an update is available; then use **Download → Install and restart**. To check yourself, or to see the installed version and the result of the last check, choose **Help → Check for updates…**. Checks also run after the interface renders, every five active minutes, and after focus return when at least two minutes have elapsed. Download, installation, and restart always require explicit actions, and installation is blocked during collection and report/folder operations. The updater checks the download's hosts, size, SHA-256 and Windows metadata, and restores the previous EXE if the new one doesn't start properly. Updates preserve your executable path and shortcut targets.
+The update bar appears only when an update is available; then use **Download → Install and restart**. To check yourself, or to see the installed version and the result of the last check, choose **Settings → Check for updates…**. Checks also run after the interface renders, every five active minutes, and after focus return when at least two minutes have elapsed. Download, installation, and restart always require explicit actions, and installation is blocked during collection and report/folder operations. The updater checks the download's hosts, size, SHA-256 and Windows metadata, and restores the previous EXE if the new one doesn't start properly. Updates preserve your executable path and shortcut targets.
 
 | What | Where |
 | --- | --- |
@@ -251,7 +258,7 @@ Protect production, confirmations, times, the update channel, faster VMware copi
 - **Administrator-only data is missing from a report:** run the application with administrator rights and collect again.
 - **An older report doesn't show the new layout:** generate a new report; existing reports stay readable in the viewer.
 - **Endpoint protection blocks the replication agent:** add the exclusions listed in [docs/EDR-EXCLUSIONS.md](docs/EDR-EXCLUSIONS.md).
-- **Something else went wrong:** **Help → Export support bundle…** writes one ZIP of the logs, recent actions, settings and state, with passwords, keys and pairing codes removed.
+- **Something else went wrong:** **Settings → Export support bundle…** writes one ZIP of the logs, recent actions, settings and state, with passwords, keys and pairing codes removed.
 
 ## Development
 
