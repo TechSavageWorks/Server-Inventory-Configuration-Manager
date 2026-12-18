@@ -486,3 +486,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [319](rules/311-320.md#rule-319) | A refused Allow test client or Open says why and what to do |
 | [320](rules/311-320.md#rule-320) | A return closes on a Hyper-V proof of the same destination VM |
 | [321](rules/321-330.md#rule-321) | A workgroup server's application check runs on the server itself |
+| [326](rules/321-330.md#rule-326) | Domain controllers builds a new DC without an old one (add to a domain, new forest) |

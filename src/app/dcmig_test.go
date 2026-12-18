@@ -175,6 +175,9 @@ type dcFakeHost struct {
 	health    map[string][]vmFinding
 	fresh     *dcSourceInfo
 	rollbacks []dcRollbackRequest
+	tgt       *dcTargetInfo // ReadNew's answer (dcTestNew when nil)
+	forest    []vmFinding   // ForestCheck's answer
+	forestN   int
 }
 
 func (h *dcFakeHost) ReadOld(ctx context.Context, p *dcPlan) (*dcSourceInfo, error) {
@@ -188,7 +191,20 @@ func (h *dcFakeHost) ReadOld(ctx context.Context, p *dcPlan) (*dcSourceInfo, err
 }
 
 func (h *dcFakeHost) ReadNew(ctx context.Context, p *dcPlan) (*dcTargetInfo, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.tgt != nil {
+		c := *h.tgt
+		return &c, nil
+	}
 	return dcTestNew(), nil
+}
+
+func (h *dcFakeHost) ForestCheck(ctx context.Context, p *dcPlan) ([]vmFinding, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.forestN++
+	return h.forest, nil
 }
 
 func (h *dcFakeHost) Health(ctx context.Context, p *dcPlan, dc string) ([]vmFinding, error) {
@@ -460,5 +476,191 @@ func TestDCStepInputAndHelpers(t *testing.T) {
 	}
 	if dcOSLabel(dcOSBuild("10.0.26100")) != "Windows Server 2025" || dcModeLevel("Windows2008R2Domain") != 4 {
 		t.Fatal("labels")
+	}
+}
+
+func dcTestWorkgroup() *dcTargetInfo {
+	return &dcTargetInfo{Name: "NEWDC", HostName: "NEWDC", OS: "Windows Server 2022 Standard", OSVersion: "10.0.20348", FreeGB: 80, BuiltinAdmin: "Administrator",
+		Addresses: []dcAddress{{Interface: "Ethernet", Index: 3, Address: "10.1.0.10", Prefix: 24, Gateway: "10.1.0.1", DNS: []string{"192.0.2.53", "127.0.0.1"}}}}
+}
+
+func dcTestForestPlan(t *testing.T, r *dcRunner, domain string) *dcPlan {
+	t.Helper()
+	s := dcSuggestFor(dcKindForest, dcSettings{DomainName: domain}, nil, dcTestWorkgroup())
+	p, err := r.Create(dcCreateInput{Name: "New forest", Kind: dcKindForest, Source: "ignored", Target: "NEWDC", User: `NEWDC\Administrator`, Settings: s}, nil, dcTestWorkgroup())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestDCForestNamesAndSuggestion(t *testing.T) {
+	for in, want := range map[string]string{"corp.example.com": "CORP", "a-very-long-domain-name.example.com": "A-VERY-LONG-DOM", "ad-.example.com": "AD"} {
+		if got := dcNetBIOSFrom(in); got != want {
+			t.Errorf("dcNetBIOSFrom(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, bad := range [][2]string{{"", "CORP"}, {"corp", "CORP"}, {"corp.123", "CORP"}, {"corp.example.com", "1234"}, {"corp.example.com", "TOO-LONG-NETBIOS-NAME"}, {"corp.example.com", "BAD_NAME"}} {
+		if err := dcCheckForestNames(bad[0], bad[1]); err == nil {
+			t.Errorf("accepted %q / %q", bad[0], bad[1])
+		}
+	}
+	if err := dcCheckForestNames("corp.example.com", "CORP"); err != nil {
+		t.Fatal(err)
+	}
+	s := dcSuggestFor(dcKindForest, dcSettings{DomainName: "Corp.Example.com"}, nil, dcTestWorkgroup())
+	if s.DomainName != "corp.example.com" || s.NetBIOSName != "CORP" || s.Site != dcDefaultSite || !s.InstallDNS || !s.GlobalCatalog {
+		t.Fatalf("forest suggestion: %+v", s)
+	}
+	if strings.Join(s.Forwarders, ",") != "192.0.2.53" {
+		t.Fatalf("forwarders: %v", s.Forwarders)
+	}
+}
+
+func TestDCForestChecksBlockWhatCannotWork(t *testing.T) {
+	r := dcTestRunner(t, &dcFakeHost{})
+	p := dcTestForestPlan(t, r, "corp.example.local")
+	has := func(fs []vmFinding, code string) bool {
+		for _, f := range fs {
+			if f.Code == code {
+				return true
+			}
+		}
+		return false
+	}
+	f := dcCheckPlan(p)
+	if !has(f, "dc-forest-local") || !has(f, "dc-health-pending") || has(f, "dc-forest-account") || has(f, "dc-new-joined") {
+		t.Fatalf("workgroup server: %+v", f)
+	}
+	q := *p
+	q.User = `NEWDC\helpdesk`
+	q.Settings.NetBIOSName = "NEWDC"
+	joined := dcTestWorkgroup()
+	joined.DomainJoined, joined.Domain = true, "other.example.com"
+	q.New = joined
+	f = dcCheckPlan(&q)
+	for _, code := range []string{"dc-forest-account", "dc-forest-netbios-name", "dc-new-joined"} {
+		if !has(f, code) {
+			t.Errorf("missing %s in %+v", code, f)
+		}
+	}
+	q.New = dcTestWorkgroup()
+	q.New.OSVersion = "6.3.9600"
+	if !has(dcCheckPlan(&q), "dc-new-os") {
+		t.Error("Server 2012 R2 accepted for a new forest")
+	}
+}
+
+func TestDCForestPlanRunsOnlyTheForestSteps(t *testing.T) {
+	host := &dcFakeHost{tgt: dcTestWorkgroup()}
+	r := dcTestRunner(t, host)
+	p := dcTestForestPlan(t, r, "corp.example.com")
+	if p.Source != "" || p.Kind != dcKindForest {
+		t.Fatalf("plan: kind %q source %q", p.Kind, p.Source)
+	}
+	for _, phase := range []string{dcPhaseCutover, dcPhaseRetire} {
+		if err := r.Run(p.ID, phase); err == nil {
+			t.Fatalf("%s ran on a new forest", phase)
+		}
+	}
+	if err := r.Run(p.ID, dcPhaseBuild); err != nil {
+		t.Fatal(err)
+	}
+	got := dcWait(t, r, p.ID)
+	if host.forestN != 1 {
+		t.Fatalf("forest check ran %d times", host.forestN)
+	}
+	if strings.Join(host.steps, ",") != "install,forest,verify,verify" {
+		t.Fatalf("forest steps: %v", host.steps)
+	}
+	for _, s := range []string{dcStepJoin, dcStepPromote, dcStepRoles, dcStepDemote} {
+		if st := got.step(s).State; st != dcSkipped {
+			t.Errorf("%s: %s", s, st)
+		}
+	}
+	if !got.ran(dcStepForest) || !got.ran(dcStepVerify) {
+		t.Fatalf("forest build: %+v", got.Steps)
+	}
+	in := dcStepInput(&got, dcStepForest)
+	if in["domain"] != "corp.example.com" || in["netbios"] != "CORP" || in["forestMode"] != dcForestMode || in["forestDone"] != true {
+		t.Fatalf("forest input: %v", in)
+	}
+	if ok, _ := dcRollbackAllowed(&got); ok {
+		t.Fatal("automatic roll back offered for a new forest")
+	}
+	if len(dcRollbackGuide(&got)) == 0 {
+		t.Fatal("no removal guide for a new forest")
+	}
+	// The kind of a plan never changes.
+	if _, err := r.Create(dcCreateInput{ID: p.ID, Name: "x", Kind: dcKindAdd, Source: "DC01", Target: "NEWDC", User: `EXAMPLE\admin`, Settings: got.Settings}, dcTestOld(), dcTestWorkgroup()); err == nil {
+		t.Fatal("kind changed")
+	}
+}
+
+func TestDCForestBlockerStopsBeforeAnyChange(t *testing.T) {
+	host := &dcFakeHost{tgt: dcTestWorkgroup(), forest: []vmFinding{{Severity: vmSeverityBlocker, Code: "forest-name-used", Message: "corp.example.com already has domain controllers.", Action: "Choose another name."}}}
+	r := dcTestRunner(t, host)
+	p := dcTestForestPlan(t, r, "corp.example.com")
+	if err := r.Run(p.ID, dcPhaseBuild); err != nil {
+		t.Fatal(err)
+	}
+	got := dcWait(t, r, p.ID)
+	if got.step(dcStepHealth).State != dcFailed || len(host.steps) != 0 {
+		t.Fatalf("health %+v, steps %v", got.step(dcStepHealth), host.steps)
+	}
+}
+
+func TestDCAddPlanBuildsOnlyAndRollsBackByDemoting(t *testing.T) {
+	host := &dcFakeHost{}
+	r := dcTestRunner(t, host)
+	tgt := dcTestNew()
+	old := dcTestOld()
+	old.Sites = []string{"HQ", "Branch"}
+	s := dcSuggestFor(dcKindAdd, dcSettings{}, old, tgt)
+	if len(s.MoveRoles) != 0 || s.OldNewAddress != "" || s.NtpServer != "" {
+		t.Fatalf("add suggestion moves things: %+v", s)
+	}
+	p, err := r.Create(dcCreateInput{Name: "Add DC02", Kind: dcKindAdd, Source: "DC01", Target: "DC02", User: `EXAMPLE\admin`, Settings: s}, old, tgt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{dcPhaseCutover, dcPhaseRetire} {
+		if err := r.Run(p.ID, phase); err == nil {
+			t.Fatalf("%s ran on an add plan", phase)
+		}
+	}
+	if err := r.Run(p.ID, dcPhaseBuild); err != nil {
+		t.Fatal(err)
+	}
+	got := dcWait(t, r, p.ID)
+	if strings.Join(host.steps, ",") != "install,promote,verify,verify" {
+		t.Fatalf("add steps: %v", host.steps)
+	}
+	if got.step(dcStepForest).State != dcSkipped || got.step(dcStepRoles).State != dcSkipped || got.step(dcStepIP).State != dcSkipped {
+		t.Fatalf("add plan steps: %+v", got.Steps)
+	}
+	if _, err := r.Rollback(p.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.rollbacks) != 1 || !host.rollbacks[0].RemoveNew {
+		t.Fatalf("add roll back did not demote the new DC: %+v", host.rollbacks)
+	}
+}
+
+func TestDCLoadMarksStepsAnOlderPlanLacksSkipped(t *testing.T) {
+	host := &dcFakeHost{}
+	r := dcTestRunner(t, host)
+	p := dcTestCreate(t, r, dcIPTakeover)
+	r.mu.Lock()
+	live, _ := r.planLocked(p.ID)
+	delete(live.Steps, dcStepForest)
+	r.saveLocked()
+	r.mu.Unlock()
+	r2 := newDCRunner(r.path, host)
+	if err := r2.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if st := r2.snapshot(p.ID).step(dcStepForest).State; st != dcSkipped {
+		t.Fatalf("forest step of an older plan: %q", st)
 	}
 }

@@ -11,6 +11,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Restore configuration](#restore-configuration)
 - [Move SQL databases to a new SQL Server](#move-sql-databases-to-a-new-sql-server)
 - [Replace a domain controller](#replace-a-domain-controller)
+  - [Add a domain controller, or create a new forest](#add-a-domain-controller-or-create-a-new-forest)
 - [Move file shares to a new server](#move-file-shares-to-a-new-server)
 - [Move VMs off VMware](#move-vms-off-vmware-1)
 - [Build Hyper-V hosts and clusters](#build-hyper-v-hosts-and-clusters)
@@ -355,6 +356,14 @@ The plan runs while the application is open on that computer, like Migration pla
 - **Check the domain** runs the domain controller checks on every DC (replication, SYSVOL, FSMO owners, time) and runs again before each phase; a failing replication or SYSVOL stops the plan before it changes anything.
 - **Build the new DC** joins the server if needed, adds AD DS, promotes it (it restarts once) and waits until it replicates and shares SYSVOL. **Move the roles** transfers the FSMO roles, sets the time source and repoints DHCP and DNS clients. **Retire the old DC** checks the domain through the new DC, then demotes the old one (or cleans up its records when it is dead) and moves the address if chosen. Each phase can run now or at a scheduled time.
 - **Roll back** puts the roles, DHCP, DNS client and time settings back until the old DC is retired; after that the tool lists the steps to go back. A domain controller is never copied or cloned.
+
+### Add a domain controller, or create a new forest
+
+**Domain controllers** starts with three choices: **Replace a domain controller** (above), **Add a domain controller** and **Create a new forest**. New migration's *A domain controller* offers the same three.
+
+- **Add a domain controller** promotes a new server in a domain you already have. Type any writable DC of the domain and the new server; the site is suggested from the DC in the new server's subnet. Only **Build the new DC** runs: nothing else in the domain changes, and **Roll back (demote the new DC)** removes it again.
+- **Create a new forest** makes a workgroup server (Windows Server 2016 or later, static address) the first DC of a brand-new domain. Type the server, its built-in Administrator and password, and the domain name; the NetBIOS name is filled in from it. **Check the server** first checks, without changing anything, that the names are not already used on the network. The build adds AD DS and DNS, creates the forest (the server restarts once), sets the DNS forwarders and the domain's time source, and checks that the domain, its DNS zones and its DC records answer. The built-in Administrator becomes the new domain's Administrator with the same password. A new forest is not removed by the tool; it shows the Server Manager steps instead.
+- Run the application on another computer than the server being built: the server restarts during the build. A workgroup server cannot use Kerberos, so for that server only the application adds it to this computer's WinRM TrustedHosts for the run and removes it afterwards (run the application as administrator).
 
 ## Move file shares to a new server
 
