@@ -195,7 +195,10 @@ func TestDCMigrationScriptRestartsADemotedDCInItsOwnSession(t *testing.T) {
 	for _, want := range []string{
 		"param([string]$Computer, $Credential, [int]$Seconds, $After, [long]$Since = 0)",
 		"if (-not [bool]$gate.stillDC) {",
-		"' is already demoted but has not restarted yet",
+		"' is already demoted but takes no domain sign-in yet: either it has not restarted, or it cannot find the domain",
+		"Set-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ServerAddresses (@($NewDC) + $others)",
+		"[string]$request.localAdmin, [string]$request.newAddress) $credential",
+		"$move @($oldIP, $spare, $prefix, $gateway, [string[]]@($oldIP))",
 		"Get-ADDomainController -Server localhost -Filter *",
 	} {
 		if !strings.Contains(text, want) {

@@ -856,13 +856,13 @@ try {
                             # takes no domain sign-in ("No mapping between
                             # account names and security IDs").
                             try { Invoke-Remote $source $bootReader @() $credential | Out-Null }
-                            catch { throw ($source + ' is already demoted but has not restarted yet, and until it does it takes no domain sign-in. Restart it from its console or Hyper-V, then run this step again.') }
+                            catch { throw ($source + ' is already demoted but takes no domain sign-in yet: either it has not restarted, or it cannot find the domain because its DNS servers do not include a DC (set them to ' + [string]$request.newAddress + ', the new DC). Restart it or fix its DNS servers at its console, then run this step again.') }
                             [void]$notes.Add($source + ' was already demoted by an earlier run and has restarted as a member server of ' + [string]$request.domain + '.')
                             break
                         }
                         Write-Log ('Demoting ' + $source + ' (Uninstall-ADDSDomainController).')
                         $since = Invoke-On $source {
-                            param([string]$User, [string]$Password, [string]$Local)
+                            param([string]$User, [string]$Password, [string]$Local, [string]$NewDC)
                             $ErrorActionPreference = 'Stop'
                             $boot = [Management.ManagementDateTimeConverter]::ToDateTime([string](Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime).ToUniversalTime().Ticks
                             function ToSecure([string]$t) { $x = New-Object System.Security.SecureString; foreach ($c in $t.ToCharArray()) { $x.AppendChar($c) }; $x.MakeReadOnly(); return $x }
@@ -870,6 +870,20 @@ try {
                             $p = @{ Credential = (New-Object System.Management.Automation.PSCredential($User, (ToSecure $Password))); LocalAdministratorPassword = (ToSecure $Local); DemoteOperationMasterRole = $false; NoRebootOnCompletion = $true; Force = $true }
                             $test = Test-ADDSDomainControllerUninstallation @p -WarningAction SilentlyContinue
                             $bad = @(@($test) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('The demotion check failed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
+                            # A DC usually asks itself for DNS (127.0.0.1).
+                            # Once demoted its DNS server no longer holds the
+                            # domain's zones, so it could not find the domain
+                            # after the restart and took no domain sign-in
+                            # (lab 2026-12-18). Ask the new DC instead.
+                            if ($NewDC) {
+                                $mine = @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.IPAddress })
+                                foreach ($a in @(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { @($_.ServerAddresses).Count -gt 0 })) {
+                                    $current = @($a.ServerAddresses | ForEach-Object { [string]$_ })
+                                    $others = @($current | Where-Object { $_ -notmatch '^127\.' -and $mine -notcontains $_ -and $_ -ne $NewDC })
+                                    if ($others.Count -eq $current.Count) { continue }
+                                    Set-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ServerAddresses (@($NewDC) + $others)
+                                }
+                            }
                             $r = Uninstall-ADDSDomainController @p -WarningAction SilentlyContinue -Confirm:$false
                             $bad = @(@($r) | Where-Object { $_ -and [string]$_.Status -ne 'Success' }); if ($bad.Count -gt 0) { throw ('Demotion did not succeed: ' + (($bad | ForEach-Object { [string]$_.Message }) -join ' ')) }
                             # Restart in this session: a demoted DC takes no
@@ -878,7 +892,7 @@ try {
                             & shutdown.exe /r /t 5 /d p:4:2 /c 'Server Inventory and Migration Manager: domain controller step' 2>&1 | Out-Null
                             if ($LASTEXITCODE -ne 0) { throw ('The demotion finished, but the restart was refused (shutdown.exe answered ' + $LASTEXITCODE + '). Restart the server from its console or Hyper-V, then run this step again.') }
                             return $boot
-                        } @([string]$request.user, [string]$request.password, [string]$request.localAdmin) $credential
+                        } @([string]$request.user, [string]$request.password, [string]$request.localAdmin, [string]$request.newAddress) $credential
                         Restart-AndWait $source $credential 3600 $null ([long]($since | Select-Object -Last 1))
                         [void]$notes.Add($source + ' is now a member server of ' + [string]$request.domain + '. Its AD DS role is still installed; remove it in Server Manager when you no longer need it.')
                     }
@@ -909,7 +923,9 @@ try {
                         Remove-NetIPAddress -InterfaceIndex $index -IPAddress $From -Confirm:$false
                         & ipconfig.exe /registerdns | Out-Null
                     }
-                    try { Invoke-On $source $move @($oldIP, $spare, $prefix, $gateway, [string[]]@($newIP)) $credential | Out-Null }
+                    # Its DNS server is the address the new DC is about to
+                    # take; $newIP goes away in part 2 (lab 2026-12-18).
+                    try { Invoke-On $source $move @($oldIP, $spare, $prefix, $gateway, [string[]]@($oldIP)) $credential | Out-Null }
                     catch { Write-Log ('The connection to ' + $source + ' ended while its address changed (expected): ' + $_.Exception.Message) }
                     $deadline = (Get-Date).AddMinutes(5)
                     $freed = $false
