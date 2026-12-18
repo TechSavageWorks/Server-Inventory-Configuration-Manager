@@ -9771,6 +9771,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.keyboard.press('Escape');
   assert(!f.dx.calls.some(c=>/^fix/.test(c.action||'')),'the menu changed nothing');
  }finally{await f.close();}});
+ await check('Directory: reviewing an alternate UPN suffix never applies it',async()=>{const f=await fixture(browser);try{
+  const p=f.page,D='DC=corp,DC=example,DC=com';
+  f.dx.view.sources.push({id:'dx1',kind:'ad',kindName:'Active Directory',name:'corp.example.com',title:'corp.example.com',state:'done',lastRead:'2026-12-05T09:00:00Z',summary:'1 domain controller',bad:0,warn:0});
+  f.dx.results.dx1={schema:1,kind:'ad',name:'corp.example.com',findings:[],ad:{domain:'corp.example.com',domainDn:D,forest:'corp.example.com',dcs:[],ous:[],users:{},computers:{}}};
+  f.dx.offers.dx1=[];
+  f.dx.preview=d=>({title:'Add alternate UPN suffix',confirm:'corp.example.com',changes:[{target:'corp.example.com',what:'Alternate UPN suffixes',before:'(none)',after:d.items[0]}],met:[],blocks:[]});
+  await goTool(f,'directory');await p.waitForSelector('[data-dx-row="dx1"]');
+  await p.locator('[data-dx-mode="tree"]').click();
+  await p.getByRole('button',{name:'Add UPN suffix…',exact:true}).click();
+  assert(await p.locator('#dxFixPreviewGo').isDisabled(),'a blank suffix cannot be previewed');
+  await p.locator('#dxFixInput').fill('example.net');
+  await p.locator('#dxFixPreviewGo').click();
+  await p.waitForSelector('#dxFixPreview [data-dx-preview-row]');
+  const req=f.dx.calls.filter(c=>c.action==='fixPreview').pop();
+  assert.equal(req.fix,'addupnsuffix:'+D);assert.deepEqual(req.items,['example.net']);
+  assert(await p.locator('#dxFixApply').isDisabled(),'apply waits for confirmation');
+  await p.locator('#dxFixInput').fill('other.example.net');
+  assert(await p.locator('#dxFixApply').isDisabled(),'changing the input invalidates the preview');
+  assert(!f.dx.calls.some(c=>c.action==='fixApply'),'preview never writes changes');
+ }finally{await f.close();}});
  await check('Directory and Exchange: tree pages change links, inheritance and accounts through the same preview and approval',async()=>{const f=await fixture(browser);try{
   const p=f.page,D='DC=corp,DC=example,DC=com',S='OU=Staff,'+D,G2='{6AC1786C-016F-11D2-945F-00C04FB98401}',U='CN=Alex Rivera,'+S;
   f.dx.view.sources.push({id:'dx1',kind:'ad',kindName:'Active Directory',name:'corp.example.com',title:'corp.example.com',state:'done',lastRead:'2026-12-05T09:00:00Z',summary:'1 domain controller',bad:0,warn:0});

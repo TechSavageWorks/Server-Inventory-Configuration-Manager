@@ -228,6 +228,39 @@ At 15:16:51 UTC the last progress sample before disconnecting A's receiver showe
 
 [Hosted checks on the repeat build](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49314163131) include the disposable Windows case. The [diagnostic follow-up](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6f89c8241a13ccd3240760618ff416d8f7796822) removes transfer parameters from saved request errors and keeps the cause and retry behavior. The follow-up passed 33 local Windows race tests (66 including subtests) and [its hosted checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49322382908). The independent transfer matrix covered 64 disk cases, 128 simulated disconnects and 16 destination changes. The HTTPS restart tests counted one POST in each of six cases. Keep these software tests separate from the VM measurements.
 
+## Alternate UPN suffix validation
+
+Evidence checkpoint for draft [PR #1096](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1096), implementation `ec457b39e110150364ee7b25e3d6d6fb75853da4`. This documentation checkpoint preserves the application, tests, workflows and version files. Keep lab identities, credentials and raw private receipts outside the public repository.
+
+### Existing CI evidence verified from Cloud
+
+[CI run 50319724770](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50319724770) and its cross-agent handoff passed. CI tested merge commit `09b5220e12d19a4bc7e0aded9db2ff56136b261a` against base `20f609aa8083d2752624ef01a7e7fcfa606210e9`; its Git tree equals the implementation head's tree (`552d6fc6362c3baaf5cb6b8fb557922fa22ab878`).
+
+| Check | Recorded result and limit |
+| --- | --- |
+| UPN normalization and invalid targets/input | `TestDirectoryUPNSuffixPreview` and all eight cases passed in [Windows Go shard 2](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50319724770/job/155221917752). These are input-validation tests. |
+| Preview and confirmation gate | `Directory: reviewing an alternate UPN suffix never applies it` passed in [Chromium shard 3](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50319724770/job/155219271213). The browser fixture checks preview, confirmation and input-change invalidation; it does not contact AD. The full Edge workspace shards also passed. |
+| Source and build | Layout, baseline provenance, format/vet, Linux tests, Windows cross-build, Windows source checks and all four Windows Go shards passed. |
+| Native installation helper | [Windows native job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50319724770/job/155221917628) passed binary validation and `Test-UpdateInstall.ps1` on GitHub-hosted Windows Server 2025. Its log confirms rendered UI, an owned visible window, locked/held-target controls and tampered-update rejection. This proves that CI-built executable's helper test, not a signed public upgrade, a human UAC interaction or a packaged-app AD write. |
+
+The existing `windows-passed-369105fc765ae30bb49f3ec9278cbd4f85f09d68` artifact matches `scripts/ci_fingerprint.sh` on the implementation and this documentation-only checkpoint. The implementation's Linux fingerprint was `7be776c659c0e926bec9c6a048ca08cdfd4b9383`; that fingerprint includes documentation, so later CI may rerun Linux jobs. Do not narrow either fingerprint or alter runner routing to obtain reuse. Before reusing a result on a later merge, compare its actual inputs, including tests, dependencies, workflows and base changes.
+
+### Reported isolated Windows Server 2025 lab evidence
+
+The authorized lab handoff reports **11 passed checks** against this implementation's exact UPN backend, covering approved addition; preview without mutation; retention of prior suffixes and the existing user UPN; preserved signed LDAP sign-in; duplicate, built-in and malformed suffix handling; stale approval rejection; and ordinary-user write denial. These results were supplied by the existing lab lane, not executed or independently rerun in Cloud. No private raw receipt or packaged-app end-to-end result was supplied to this checkpoint.
+
+On the lab's second controller, the new and prior suffixes and unchanged test-user UPN were independently verified **after a targeted AD sync**. Automatic replication did not finish during the initial observation window. The targeted-sync result must not be recorded as a normal automatic-replication pass.
+
+### Remaining checks and ownership
+
+The existing isolated Hyper-V lane owns the remaining live checks; do not create a second lab or duplicate jobs. Follow [Directory identity validation](DIRECTORY_IDENTITY_VALIDATION.md) using disposable data:
+
+1. Observe the new suffix reach the second controller through normal automatic replication, recording the elapsed window and independent reads without forcing synchronization. Preserve the earlier incomplete observation.
+2. Complete the unreported unreachable Domain Naming Master case. Record the refusal or uncertain outcome and verify no overwrite; reconcile actual state before any fresh approval.
+3. Exercise the matching packaged Windows application through source read, preview/cancel, fresh confirmation, completion/record and reread against the disposable forest. The backend checks and mocked browser test do not establish that full path.
+
+Live Windows Server 2012 compatibility and a signed published upgrade are not established by these results. No new Cloud test is needed for unchanged application bytes; verify the documentation diff/layout and CI input identity, then retain existing results. Keep the PR draft with no merge, release, production-domain action or trust/replication feature work. The completed Cloud checkpoint needs no owner action; live evidence remains with the existing lab lane.
+
 ## SIMM 3.6.0 published verification
 
 [Stable 3.6.0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.0) went live on December 14, 2026 at 13:19:53 UTC. [Email setup #998](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/998) and [Windows disk recovery #1025](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1025) shipped in [batch #1026](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1026). [Marker #1031](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1031) changed only `release/VERSION` at [75b0ce84](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/75b0ce8479abc91017be0f0d164b294141c6faf7). The [release notes](release-notes/3.6.0.md) describe both changes.
