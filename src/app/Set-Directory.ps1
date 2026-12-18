@@ -176,6 +176,40 @@ function Get-DcFromNtds {
     finally { $e.Dispose() }
 }
 
+function Read-SimmUPNSuffixes {
+    param($Entry)
+    $Entry.RefreshCache(@('uPNSuffixes'))
+    foreach ($value in $Entry.Properties['uPNSuffixes']) { [string]$value }
+}
+
+function Plan-AddUPNSuffix {
+    param($D)
+    $suffix = [string]$fixItems[0]
+    if ($fixItems.Count -ne 1 -or $suffix.Length -gt 253 -or $suffix -notmatch '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$' -or $fixTarget -ine $D.domainDn) {
+        Add-Block 'Choose the domain root and enter one DNS-style suffix without @.'; return
+    }
+    $dn = 'CN=Partitions,' + $D.configDn
+    $initial = New-Entry ('LDAP://' + $D.server + '/' + $dn)
+    try { $initial.RefreshCache(@('fSMORoleOwner')); $owner = [string]$initial.Properties['fSMORoleOwner'][0] }
+    finally { $initial.Dispose() }
+    if (-not $owner -or $owner -match '\\0ADEL|DEL:') { Add-Block 'The forest domain naming master is unavailable.'; return }
+    $dc = Get-DcFromNtds $D $owner
+    if (-not $dc) { Add-Block 'Could not resolve the forest domain naming master.'; return }
+    $part = New-Entry ('LDAP://' + $dc + '/' + $dn)
+    try {
+        $current = @(Read-SimmUPNSuffixes $part)
+        $domains = @(Find-Entries $dc $dn '(&(objectClass=crossRef)(systemFlags:1.2.840.113556.1.4.803:=3))' @('dnsRoot'))
+        foreach ($domain in $domains) {
+            if ([string](Get-One $domain.props 'dnsRoot') -ieq $suffix) { Add-Met ('@' + $suffix + ' is already a domain sign-in suffix.'); return }
+        }
+        if ($current -icontains $suffix) { Add-Met ('@' + $suffix + ' is already registered in this forest.'); return }
+        $before = (@($current | Sort-Object) -join ', ')
+        if (-not $before) { $before = '(none)' }
+        $after = (@(($current + $suffix) | Sort-Object) -join ', ')
+        Add-Change ($dn + ' on ' + $dc) 'Alternate UPN suffixes' $before $after @{ kind = 'addupnsuffix'; server = $dc; dn = $dn; value = $suffix; before = $before }
+    } finally { $part.Dispose() }
+}
+
 function Plan-RecycleBin {
     param($D)
     if ($D.forestLevel -lt 4) { Add-Block 'The forest functional level is below Windows Server 2008 R2, which the Recycle Bin needs.'; return }
@@ -248,6 +282,21 @@ function Plan-Accounts {
 function Invoke-AdChange {
     param($Do)
     switch ($Do.kind) {
+        'addupnsuffix' {
+            $e = New-Entry ('LDAP://' + $Do.server + '/' + $Do.dn)
+            try {
+                $values = @(Read-SimmUPNSuffixes $e)
+                $now = (@($values | Sort-Object) -join ', ')
+                if (-not $now) { $now = '(none)' }
+                if ($now -cne [string]$Do.before) { throw 'The suffix list changed. Preview again; nothing was changed.' }
+                # ADS_PROPERTY_APPEND changes only this value, not the forest list.
+                $e.PutEx(3, 'uPNSuffixes', [object[]]@([string]$Do.value))
+                $e.SetInfo()
+                if (@(Read-SimmUPNSuffixes $e) -inotcontains [string]$Do.value) {
+                    throw 'The write was not verified. Read the forest again before retrying.'
+                }
+            } finally { $e.Dispose() }
+        }
         'recyclebin' {
             $e = New-Entry ('LDAP://' + $Do.server + '/RootDSE')
             try { $e.Put('enableOptionalFeature', $Do.value); $e.SetInfo() } finally { $e.Dispose() }
@@ -539,6 +588,7 @@ function Get-Plan {
     if ($Kind -eq 'AD') {
         $d = Connect-Domain
         switch ($fixKind) {
+            'addupnsuffix' { Plan-AddUPNSuffix $d }
             'recyclebin' { Plan-RecycleBin $d }
             'gc' { Plan-GlobalCatalog $d $true }
             'nogc' { Plan-GlobalCatalog $d $false }
