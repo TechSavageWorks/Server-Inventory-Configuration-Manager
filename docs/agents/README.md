@@ -492,3 +492,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [325](rules/321-330.md#rule-325) | No customer features in the interface |
 | [327](rules/321-330.md#rule-327) | A copied disk's running marker is not an unclean stop |
 | [328](rules/321-330.md#rule-328) | Client isolation names a machine problem before an address problem |
+| [329](rules/321-330.md#rule-329) | Nothing on the old server writes after the final copy |
