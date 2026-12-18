@@ -944,7 +944,9 @@ function apartControls(page){return page.evaluate(()=>{
  }
  // Controls that touch: side by side on one line with less than 4 px
  // between them (an input joined to its Browse button is one control).
- const vis=e=>{if(!e.getClientRects().length){return false;}const d=e.closest('details:not([open])');if(d&&!e.closest('summary')){return false;}const cs=getComputedStyle(e);return cs.visibility!=='hidden'&&cs.display!=='none'&&cs.opacity!=='0';};
+ // A control under an open fold drawer (rule 330) is covered by it, not beside what the drawer holds.
+ const foldUnder=e=>[...document.querySelectorAll('details.sd-fold-drawer[open]')].some(d=>{if(d.contains(e)||!d.getClientRects().length){return false;}const r=e.getBoundingClientRect(),q=d.getBoundingClientRect();return r.right>q.left&&r.left<q.right&&r.bottom>q.top&&r.top<q.bottom;});
+ const vis=e=>{if(!e.getClientRects().length){return false;}const d=e.closest('details:not([open])');if(d&&!e.closest('summary')){return false;}if(foldUnder(e)){return false;}const cs=getComputedStyle(e);return cs.visibility!=='hidden'&&cs.display!=='none'&&cs.opacity!=='0';};
  const ctl='button,select,input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,label.cfm-tick,label.vm-check,label.vm-field';
  const docked=e=>{const r=e.getBoundingClientRect();return [...root.querySelectorAll('.dock-top,.dock-bar')].some(d=>{if(d.contains(e)||!d.getClientRects().length){return false;}const q=d.getBoundingClientRect();return r.bottom>q.top+1&&r.top<q.bottom-1&&r.right>q.left&&r.left<q.right;});};
  const items=[...root.querySelectorAll(ctl)].filter(e=>vis(e)&&!docked(e)&&!e.closest('.toggle,.path-pick,.path-row,.tool-nav,.wz-stepper,[role=tablist],.vm-inv-views,.seg,.btn-group,.mp-summary,.nw-tiles,.vm-tiles,.status-track,.gd-choices,.nw-choices')&&!(e.matches('label.vm-field')&&e.querySelector(ctl))&&!e.matches('[data-tsort-button]')).filter(e=>!(e.matches('input,select,textarea')&&e.closest('label.vm-field,label.vm-check,label.cfm-tick')));
@@ -952,7 +954,7 @@ function apartControls(page){return page.evaluate(()=>{
  const boxes=items.map(e=>({e,r:shown(e)})).filter(b=>b.r.width>4&&b.r.height>4);
  // A modal drawer sits in the top layer above the page, so a control
  // under it is covered, not overlapped (rule 323 drawers).
- const modalOf=e=>{const d=e.closest('dialog[open]');return d&&d.matches(':modal')?d:null;};
+ const modalOf=e=>{const f=e.closest('details.sd-fold-drawer[open]');if(f){return f;}const d=e.closest('dialog[open]');return d&&d.matches(':modal')?d:null;};
  const inOtherLayer=(x,y)=>modalOf(x)!==modalOf(y);
  for(let a=0;a<boxes.length;a++){for(let b=0;b<boxes.length;b++){if(a===b){continue;}const A=boxes[a].r,B=boxes[b].r;
   const overlapY=Math.min(A.bottom,B.bottom)-Math.max(A.top,B.top);if(overlapY<Math.min(A.height,B.height)*0.5){continue;}
@@ -1049,7 +1051,8 @@ function mismatchedKinds(acc){const bad=[];for(const k in acc){const looks=Objec
 function crampedControls(page){return page.evaluate(()=>{
  const bad=[],root=document.querySelector('.tab-panel.active');if(!root){return ['no active tab'];}
  const name=e=>e.tagName.toLowerCase()+(e.id?'#'+e.id:(typeof e.className==='string'&&e.className.trim()?'.'+e.className.trim().split(/\s+/)[0]:''))+(e.textContent&&e.textContent.trim()?' "'+e.textContent.trim().replace(/\s+/g,' ').slice(0,30)+'"':'');
- const vis=e=>{if(!e.getClientRects().length){return false;}const d=e.closest('details:not([open])');if(d&&!e.closest('summary')){return false;}for(let p=e;p&&p!==root;p=p.parentElement){const cs=getComputedStyle(p);if(cs.visibility==='hidden'||cs.opacity==='0'){return false;}}return true;};
+ const foldUnder=e=>[...document.querySelectorAll('details.sd-fold-drawer[open]')].some(d=>{if(d.contains(e)||!d.getClientRects().length){return false;}const r=e.getBoundingClientRect(),q=d.getBoundingClientRect();return r.right>q.left&&r.left<q.right&&r.bottom>q.top&&r.top<q.bottom;});
+ const vis=e=>{if(!e.getClientRects().length){return false;}const d=e.closest('details:not([open])');if(d&&!e.closest('summary')){return false;}if(foldUnder(e)){return false;}for(let p=e;p&&p!==root;p=p.parentElement){const cs=getComputedStyle(p);if(cs.visibility==='hidden'||cs.opacity==='0'){return false;}}return true;};
  const clip=e=>{const r=e.getBoundingClientRect();let L=r.left,T=r.top,R=r.right,B=r.bottom;for(let p=e.parentElement;p&&p!==document.documentElement;p=p.parentElement){const cs=getComputedStyle(p);if(cs.overflowX!=='visible'||cs.overflowY!=='visible'){const q=p.getBoundingClientRect();L=Math.max(L,q.left);T=Math.max(T,q.top);R=Math.min(R,q.right);B=Math.min(B,q.bottom);}}return {left:L,top:T,right:R,bottom:B,width:R-L,height:B-T,full:r};};
  const skip='.toggle,.path-pick,.path-row,.tool-nav,.wz-stepper,[role=tablist],.vm-inv-views,.vm-inv-tree,.seg,.btn-group,.status-track,.gd-choices,.nw-choices,.mp-summary,.nw-tiles,.vm-tiles,.tab-row,.status-bar,dialog';
  // A control scrolled under a pinned list dock (rule 135) is hidden by it, not beside it.
@@ -1180,6 +1183,9 @@ function inlineActionForms(page){return page.evaluate(()=>{
     out.push((e.id||e.name||e.type)+' in '+(e.closest(areas).id||e.closest(areas).className));
   }
   return out;});}
+// A fold the user opens is a right-side drawer over the page (rule 330): close it, as a user would, before clicking what it covers.
+async function foldsClose(f){for(let i=0;i<6&&await f.page.locator('details.sd-fold-drawer[open] >> visible=true').count();i++){await f.page.keyboard.press('Escape');}}
+async function foldOpen(f,sel){if(!await f.page.locator(sel).evaluate(d=>d.open)){await f.page.locator(sel+' > summary').click();}}
 async function aboutOpen(f){const b=f.page.locator('.tool-pane.active .card-header .info-toggle:visible').first();if(await b.getAttribute('aria-expanded')!=='true'){await b.click();}}
 // This server, Other servers and Live collection live under Discovery > Servers;
 // Plans hosts All jobs and Migration plan settings; Files & shares hosts One-time and Continuous;
@@ -1605,9 +1611,9 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(await item('iis').isChecked(),'a website folder picks IIS with it');assert.equal(await count('webfiles').textContent(),'1 of 2 picked, 1.0 GB');
   await f.page.waitForTimeout(1100);assert(await f.page.locator('[data-rl-items="webfiles"]').evaluate(e=>e.open),'an open list stays open across polls');assert(await item('w:D:\\Sites\\Shop').isChecked(),'picks survive polls');
   await cat('iis').uncheck();assert(!await item('w:D:\\Sites\\Shop').isChecked(),'unpicking IIS unpicks its website files');
-  await f.page.locator('[data-rl-items="certificates"] summary').click();assert(await item('c:EF56AA78').isDisabled(),'a certificate whose key cannot be exported cannot be picked');assert(/not exportable/.test(await f.page.locator('[data-rl-list="certificates"]').textContent()));
-  await f.page.locator('#rlLimit').fill('1');await item('w:D:\\Sites\\Shop').check();await item('w:C:\\inetpub\\wwwroot').check();assert(await copy.isDisabled());assert(/more than the 1 GB limit/.test(await f.page.locator('#rlWhy').textContent()));
-  await f.page.locator('#rlLimit').fill('10');await cat('features').check();await f.page.locator('[data-rl-items="accounts"] summary').click();await item('u:svc-shop').check();
+  await foldsClose(f);await f.page.locator('[data-rl-items="certificates"] summary').click();assert(await item('c:EF56AA78').isDisabled(),'a certificate whose key cannot be exported cannot be picked');assert(/not exportable/.test(await f.page.locator('[data-rl-list="certificates"]').textContent()));
+  await foldsClose(f);await f.page.locator('#rlLimit').fill('1');await f.page.locator('[data-rl-items="webfiles"] summary').click();await item('w:D:\\Sites\\Shop').check();await item('w:C:\\inetpub\\wwwroot').check();assert(await copy.isDisabled());assert(/more than the 1 GB limit/.test(await f.page.locator('#rlWhy').textContent()));
+  await foldsClose(f);await f.page.locator('#rlLimit').fill('10');await cat('features').check();await f.page.locator('[data-rl-items="accounts"] summary').click();await item('u:svc-shop').check();
   assert.equal(await copy.textContent(),'Copy what I picked: 7 items');assert(await copy.isEnabled());
   await copy.click();await f.page.waitForTimeout(1100);
   const sent=f.serverMoveCalls[1];assert.equal(sent.action,'read');
@@ -1691,7 +1697,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  await check('Typed server name gates the restore, errors stay in the dialog and the exact start body is sent',async()=>{const f=await fixture(browser);try{
   await loadRestore(f);await pick(f,'DHCP');await pick(f,'GPO');await pick(f,'Registry');const card=f.page.locator('.restore-component[data-component="Registry"]');await card.locator('summary').click();await card.locator('input[data-restore-item="reg-spooler"]').check();
-  await f.page.locator('#restoreReviewButton').click();const dialog=f.page.locator('#restoreDialog');assert(await dialog.isVisible());assert.equal(await f.page.evaluate(()=>document.activeElement.id),'restoreConfirmInput');
+  await foldsClose(f);await f.page.locator('#restoreReviewButton').click();const dialog=f.page.locator('#restoreDialog');assert(await dialog.isVisible());assert.equal(await f.page.evaluate(()=>document.activeElement.id),'restoreConfirmInput');
   const text=await dialog.textContent();assert(text.includes('Before each item, the current configuration is saved to a rollback folder so you can undo it.'));assert(text.includes('This package came from FS-OLD-07; you are restoring onto SRV-DEMO-01.'));assert(text.includes('Registry keys: LanmanServer parameters, Spooler settings'));
   assert.equal(await f.page.locator('#restoreDialogWarnings li').count(),2);assert.equal(await f.page.locator('#restoreConfirmLabel').textContent(),"Type this server's name to confirm: SRV-DEMO-01");
   await f.page.setViewportSize({width:1440,height:900});await f.page.screenshot({path:out+'/restore-review-1440x900.png'});
@@ -1994,7 +2000,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>/Reading as EXAMPLE/.test(document.querySelector('#hvuAccountWhy').textContent));
   assert.deepEqual(f.hvperf.calls.filter(c=>c.method==='POST').map(c=>c.body),[{host:'hvcl01.example.com',user:'EXAMPLE\\monitor',password:'Synthetic-Pa55'}]);assert.equal(await f.page.locator('#hvuPassword').inputValue(),'');
   // Leaving the tab stops asking.
-  await f.page.locator('#vmObjTab-vms').click();await f.page.waitForTimeout(300);const n=f.hvperf.calls.length;await f.page.waitForTimeout(6000);assert.equal(f.hvperf.calls.length,n,'nothing is polled while no live figures are shown');
+  await foldsClose(f);await f.page.locator('#vmObjTab-vms').click();await f.page.waitForTimeout(300);const n=f.hvperf.calls.length;await f.page.waitForTimeout(6000);assert.equal(f.hvperf.calls.length,n,'nothing is polled while no live figures are shown');
  }finally{await f.close();}});
  await check('Utilization: the first reading shows its steps and progress, the nodes read so far, and is asked for every second',async()=>{const f=await fixture(browser);try{
   await goTool(f,'environment');
@@ -3156,7 +3162,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.waitForFunction(()=>document.querySelector('#vmGaPanel').textContent.includes('kept encrypted for your Windows account'));
   assert.deepEqual(vmwareCalls(f,'guest-auto').at(-1).body,{user:'EXAMPLE\\admin',password:'Synthetic-Guest-2',remember:true});
   await f.page.locator('#vmMoveFolder').fill('E:\\Copies\\APP01');
-  await viaTask(f,'#vmMoveCopy');assert(await f.page.locator('#migrateDialog').isVisible());
+  await foldsClose(f);await viaTask(f,'#vmMoveCopy');assert(await f.page.locator('#migrateDialog').isVisible());
   const copyText=await f.page.locator('#migrateDialogText').textContent();assert(copyText.includes('changed block tracking')&&copyText.includes('E:\\Copies\\APP01'),copyText);
   assert(await f.page.locator('#migrateConfirmButton').isDisabled());await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmInput').press('Enter');
   await f.page.waitForFunction(()=>document.querySelector('#vmwareTabBadge').textContent==='Working');
@@ -3216,7 +3222,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   // The steps fold away, closed by default, and say how many need a look.
   {const fold=f.page.locator('[data-vm-fixup="APP01"] details.vm-fixup-steps');assert.equal(await fold.evaluate(d=>d.open),false,'the steps start folded');
    assert.equal(await fold.locator('summary').textContent(),'3 steps · 1 to check');await fold.locator('summary').click();assert(await f.page.locator('[data-vm-fixup="APP01"] li.danger').isVisible());}
-  await f.page.locator('[data-vm-fixup-run="APP01"]').click();
+  await foldsClose(f);await f.page.locator('[data-vm-fixup-run="APP01"]').click();
   assert.deepEqual(vmwareCalls(f,'guest-auto/run').map(c=>c.body),[{vm:'APP01',hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',host:''}]);
   f.state.vmware.fixups=[{vm:'APP01',hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',host:'',via:'PowerShell Direct on this host',state:'done',message:'APP01 is fixed up: IP settings, adapters, disks, VMware Tools and activation are done.',started:'2026-11-26T06:00:00Z',finished:'2026-11-26T06:09:00Z',
     steps:[{step:'IP settings',status:'done',message:'Put back 192.0.2.10/24 with the recorded gateway and DNS servers. The gateway 192.0.2.1 answers.'},{step:'Activation',status:'skipped',message:'Windows is activated (KMS).'}]}];
@@ -3722,7 +3728,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   const cmp=await f.page.locator('#hbCompare').textContent();assert(cmp.includes('HV1')&&cmp.includes('HV2')&&cmp.includes('Pacific Standard Time')&&cmp.includes('Firmware'),'the nodes are compared side by side: '+cmp);
   assert.equal(await f.page.locator('#hbCompare td.warn').count(),1,'the differing value is marked');
   await layoutAt(f,'Build Hyper-V hosts verification');
-  await all.locator('[data-hb-fix="timezone"]').click();
+  await foldsClose(f);await all.locator('[data-hb-fix="timezone"]').click();
   for(let i=0;i<50&&vmwareCalls(f,'hvbuild/preview').at(-1).body.step!=='hostsettings';i++){await f.page.waitForTimeout(100);}
   const saved=vmwareCalls(f,'hvbuild/save').at(-1).body.plan;assert.equal(saved.settings.timeZone,'Eastern Standard Time','the time zone fix fills the plan from the existing node');
   assert.equal(vmwareCalls(f,'hvbuild/preview').at(-1).body.step,'hostsettings');
@@ -3822,7 +3828,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert.equal(await f.page.locator('#hbCompare [data-hb-cmp="Restart pending"] [data-hb-cmp-cell="HV-HOST01"]').textContent(),'Waiting for a restart');
   assert((await f.page.locator('#hbCompare [data-hb-cmp="MPIO disk 1"] [data-hb-cmp-cell="HV-HOST02"]').textContent()).includes('WinRM timeout'),'a value not read says why');
   assert.equal(await f.page.locator('#hbCompare td.hb-cmp-diff').count(),3,'cells unlike most are marked');
-  await f.page.locator('#hbCompare [data-hb-cmp-fix="network"]').click();
+  if(!await f.page.locator('#hbCompareBox').evaluate(d=>d.open)){await f.page.locator('#hbCompareBox > summary').click();}await f.page.locator('#hbCompare [data-hb-cmp-fix="network"]').click();
   for(let i=0;i<50&&vmwareCalls(f,'hvbuild/preview').at(-1).body.step!=='network';i++){await f.page.waitForTimeout(100);}
   assert.equal(vmwareCalls(f,'hvbuild/preview').at(-1).body.step,'network','Fix previews the step that changes it');
   Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});hb.serial++;
@@ -3980,7 +3986,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
    assert(!f.ncCalls.slice(mark).some(c=>c.path==='/api/san/read'||c.path==='/api/san/connect'),'the refresh does not read the array');}
   await layoutAt(f,'Build Hyper-V hosts connectors');
   const before=f.ncCalls.filter(c=>c.path==='/api/san/apply').length;
-  await card.locator('[data-nc-prepare]').first().click();await f.page.locator('#migrateDialog').waitFor({state:'visible'});
+  await foldsClose(f);await card.locator('[data-nc-prepare]').first().click();await f.page.locator('#migrateDialog').waitFor({state:'visible'});
   const text=await f.page.locator('#migrateDialog').textContent();assert(/1\. Create host[\s\S]*2\. Map volume CSV01[\s\S]*3\. Add host/.test(text),'the dialog lists the steps in the array\'s order: '+text);
   const preview=f.ncCalls.filter(c=>c.path==='/api/san/apply');assert.equal(preview.length,before+1);assert(!preview.at(-1).body.hash,'the first call only previews');
   await f.page.locator('#migrateConfirmInput').fill('wrong');assert(await f.page.locator('#migrateConfirmButton').isDisabled());
@@ -5252,7 +5258,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#vmReceiveFolder').fill('');
   assert(await f.page.locator('#vmReceivePort').isHidden(),'receive options are folded');await f.page.locator('#vmReceiveOptions > summary').click();
   await f.page.locator('#vmReceivePort').fill('44a');await f.page.locator('#vmReceiveStart').click();assert((await f.page.locator('#vmReceiveStatus').textContent()).includes('as a number'));assert.equal(vmwareCalls(f,'receiver').length,0);
-  await f.page.locator('#vmReceivePort').fill('44390');await f.page.locator('#vmReceiveStart').click();
+  // Start is a click back on the page, so the options drawer closed (rule 330): open it again.
+  await f.page.locator('#vmReceiveOptions > summary').click();await f.page.locator('#vmReceivePort').fill('44390');await f.page.locator('#vmReceiveStart').click();
   await f.page.waitForFunction(()=>document.querySelector('#vmReceiveCode').textContent==='K7QMZ-2RT4X-9WBNP-H3VDA');
   assert.deepEqual(vmwareCalls(f,'receiver').map(c=>c.body),[{action:'start',folder:'',port:44390,firewall:true,discoverable:true,newIdentity:false}]);
   const where=await f.page.locator('#vmReceiveAddress').textContent();assert(where.includes('192.0.2.40:44390')&&where.includes('allowed in Windows Firewall'),where);
@@ -5286,7 +5293,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#vmSendReceiverNote').textContent.includes('Writes 2 disks of the new VM or server')&&document.querySelectorAll('[data-send-target]').length===1);
   assert(vmwareCalls(f,'agent/receiverdisks').length>checks,'a changed thumbprint is checked again by itself');
   assert.equal(vmwareCalls(f,'agent/receiverdisks').at(-1).body.thumbprint,'3f9a6c0e1b7d4a25c8e0f13b6a9d2c4e7f0a1b3c5d7e9f2a4c6e8b0d1f3a5c7e','colons are dropped');
-  await f.page.locator('[data-send-target="0"]').selectOption('disk-1');await f.page.locator('#vmSendOptions > summary').click();await f.page.locator('#vmSendLimit').fill('200');
+  await foldsClose(f);await f.page.locator('[data-send-target="0"]').selectOption('disk-1');await f.page.locator('#vmSendOptions > summary').click();await f.page.locator('#vmSendLimit').fill('200');
   await f.page.locator('#vmSendStart').click();
   await f.page.waitForFunction(()=>document.querySelector('#vmwareTabBadge').textContent==='Working');
   assert.deepEqual(vmwareCalls(f,'agent/send').map(c=>c.body),[{disks:[0],address:'hv01.example.com',thumbprint:'3f9a6c0e1b7d4a25c8e0f13b6a9d2c4e7f0a1b3c5d7e9f2a4c6e8b0d1f3a5c7e',code:'K7QMZ-2RT4X-9WBNP-H3VDA',verify:true,allowLive:false,targets:{'0':'disk-1'},compress:true,compressLevel:'',limitMbps:200}]);
@@ -5400,7 +5407,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#lxRunButton').isDisabled(),'Prepare needs the confirmation');
   assert.equal(await f.page.locator('#lxPassword').getAttribute('placeholder'),'Held for simm (leave empty)');
   await f.page.locator('#lxConfirm').fill('WEB-LNX01');assert(!await f.page.locator('#lxRunButton').isDisabled());
-  await f.page.locator('#lxRunButton').click();await f.page.waitForTimeout(300);
+  await foldsClose(f);await f.page.locator('#lxRunButton').click();await f.page.waitForTimeout(300);
   const prep=vmwareCalls(f,'linuxfix').at(-1).body;assert.equal(prep.mode,'prepare');assert.equal(prep.confirm,'WEB-LNX01');assert.equal(prep.password,'');
   await f.page.locator('#lxMode').selectOption('offline');assert(!await f.page.locator('#lxDisk').isDisabled());assert((await f.page.locator('#pfWhy').textContent()).includes('/dev/sdb'));
   await layoutAt(f,'Prepare and fix up, Linux');
@@ -5547,7 +5554,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#cvFixFindings b').count(),0,'findings are text');assert((await f.page.locator('#cvFixFindings').textContent()).includes('Changed storahci Start to 0.'));
   assert((await f.page.locator('#cvLog').textContent()).includes('storahci Start to 0'));assert(await f.page.locator('#cvFixUndo').isEnabled());
   await f.page.screenshot({path:out+'/convert-fixups.png'});
-  f.rejectConvert('repair','No fix-up of this disk was recorded on this computer, so there is nothing to undo.');await f.page.locator('#cvFixUndo').click();await f.page.waitForFunction(()=>document.querySelector('#cvFixStatus').textContent.includes('nothing to undo'));
+  f.rejectConvert('repair','No fix-up of this disk was recorded on this computer, so there is nothing to undo.');await foldOpen(f,'#cvFix');await f.page.locator('#cvFixUndo').click();await f.page.waitForFunction(()=>document.querySelector('#cvFixStatus').textContent.includes('nothing to undo'));
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Disk converter tab: Send to a host connects (trusting a certificate only on request), sends the password once, needs the typed VM name, posts the VM settings and locks while sending',async()=>{const f=await fixture(browser);try{
@@ -5579,7 +5586,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.screenshot({path:out+'/convert-send.png'});
   Object.assign(f.state.convert,{running:false,status:'success',message:'Created APP01 on Proxmox VE. It is off; check its settings, then start it.'});f.state.convert.send=Object.assign({},f.state.convert.send,{result:{platform:'proxmox',vmId:'105',vmName:'APP01'}});await f.page.waitForTimeout(1300);
   assert.equal(await f.page.locator('#cvSendTitle').textContent(),'VM created');assert(await f.page.locator('#cvSendGo').isDisabled(),'the confirmation is cleared after a send');
-  await f.page.locator('#cvSendForget').click();await f.page.waitForFunction(()=>document.querySelector('#cvSendVM').classList.contains('hidden'));
+  await foldOpen(f,'#cvSend');await f.page.locator('#cvSendForget').click();await f.page.waitForFunction(()=>document.querySelector('#cvSendVM').classList.contains('hidden'));
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Disk converter tab: This computer lists the local disks for P2V, checks the chosen disk and converts it to a file on another disk',async()=>{const f=await fixture(browser);try{
@@ -7159,7 +7166,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const pre=f.page.locator('#nwCxPre');assert(await f.page.locator('#nwCutover .path-pick-button').first().isVisible(),'script paths have Browse');
   await f.page.locator('#nwCutover .path-pick-button').first().click();for(let i=0;i<50&&!f.pickCalls.length;i++){await f.page.waitForTimeout(50);}assert.equal(f.pickCalls.at(-1).filter,'script');
   await f.page.waitForFunction(()=>document.querySelector('#nwCxPre').value!=='');await pre.fill('C:\\Scripts\\before.ps1');
-  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await foldsClose(f);await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('Cutover actions:')&&t.includes('DNS records on dc01.example.com'),t);}
   await f.page.locator('#nwDryRunRun').click();await f.page.waitForSelector('.dr-tile');
   {const t=await f.page.locator('#nwDryRun').textContent();assert(t.includes('Nothing was copied or changed')&&t.includes('assumed'),t);}
@@ -7198,7 +7205,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!(await f.page.locator('#nwCxAddr0').isDisabled()),'the Windows VM keeps its fields');
   await f.page.locator('#nwCxSvc0').fill('W3SVC');await f.page.locator('#nwCxPost').fill('C:\\Scripts\\after.cmd');
   await layoutAt(f,'cutover actions with a Linux VM');
-  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await foldsClose(f);await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
   await f.page.locator('#nwConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.planCalls.some(c=>c.body.action==='create');i++){await f.page.waitForTimeout(50);}
   const cx=f.planCalls.find(c=>c.body.action==='create').body.settings.cutoverActions;
@@ -7244,7 +7251,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const pv=f.cxCalls.filter(c=>c.path==='cutover'&&c.body.action==='preview').at(-1).body;assert.equal(pv.reip.rules[0].from,'192.0.2.0/24');assert.deepEqual(pv.vms.map(v=>v.vmId),['vm-app01'],'only VMs whose address changes are previewed');
   await f.page.locator('[data-cx-approve="vm-app01"]').check();
   await layoutAt(f,'re-IP rules in cutover actions');
-  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await foldsClose(f);await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
   await f.page.locator('#nwConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.planCalls.some(c=>c.body.action==='create');i++){await f.page.waitForTimeout(50);}
   const cx=f.planCalls.find(c=>c.body.action==='create').body.settings.cutoverActions;
@@ -7318,7 +7325,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const fs21Block=f.page.locator('.nw-checks > .nw-check').filter({has:f.page.locator('[data-nw-rdm-leave="vm-fs21"]')});
   assert.equal(await fs21Block.locator('.nw-check-text').innerText(),'FS21 has physical-mode raw device mappings:');
   assert(await fs21Block.locator('details.nw-check-more > pre').isHidden(),'opening FS20 evidence leaves FS21 collapsed');
-  await f.page.locator('#nwConfirmTick').check();assert(await f.page.locator('#nwNext').isDisabled(),'Start waits for a choice');
+  await foldsClose(f);await f.page.locator('#nwConfirmTick').check();assert(await f.page.locator('#nwNext').isDisabled(),'Start waits for a choice');
   // FS21 goes to the agent instead: it leaves this migration.
   await f.page.locator('[data-nw-rdm-agent="vm-fs21"]').click();
   await f.page.waitForFunction(()=>document.querySelector('.nw-checks').textContent.includes('FS21 was taken out of this migration to be replicated with the agent'),null,{timeout:15000});
@@ -7337,7 +7344,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-nw-rdm-pt="vm-fs20|Hard disk 2"]').fill('5x');assert.equal(await f.page.locator('[data-nw-rdm-pt="vm-fs20|Hard disk 2"]').inputValue(),'5');
   const apart=await apartControls(f.page);assert.deepEqual(apart,[],apart.join('; '));
   await f.page.screenshot({path:out+'/new-migration-rdm-review-1440x1000.png'});
-  await f.page.locator('#nwConfirmTick').check();await f.page.locator('#nwNext').click();
+  await foldsClose(f);await f.page.locator('#nwConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.planCalls.find(c=>c.body.action==='create');i++){await new Promise(r=>setTimeout(r,50));}
   const created=f.planCalls.find(c=>c.body.action==='create');assert(created,'the plan was created');
   assert.deepEqual(created.body.vmIds.sort(),['vm-app01','vm-fs20']);assert.deepEqual(created.body.rdms,{'vm-fs20':{mode:'leave',passThrough:{'Hard disk 2':5}}});
@@ -10547,7 +10554,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const registry=f.page.locator('.restore-component[data-component="Registry"]');await registry.scrollIntoViewIfNeeded();await registry.locator('input[data-restore-component]').check();if(!await registry.locator('details').evaluate(e=>e.open))await registry.locator('summary').click();
    assert.deepEqual(await smallText(),[],label+' restore text below 10.5px');assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label+' restore overflow');
    if(size.width===784&&!withUpdate){await f.page.locator('#restoreBody').evaluate(e=>e.scrollTop=0);await f.page.screenshot({path:out+'/restore-800x600.png'});}
-   await f.page.locator('#restoreReviewButton').click();await inView('#restoreConfirmInput',24);await inView('#restoreConfirmButton',28);assert.deepEqual(await smallText(),[],label+' restore dialog text below 10.5px');
+   await foldsClose(f);await f.page.locator('#restoreReviewButton').click();await inView('#restoreConfirmInput',24);await inView('#restoreConfirmButton',28);assert.deepEqual(await smallText(),[],label+' restore dialog text below 10.5px');
    if(size.width===784&&!withUpdate){await f.page.screenshot({path:out+'/restore-review-800x600.png'});}
    await f.page.locator('#restoreDialogCancel').click();assert(!await f.page.locator('#restoreDialog').isVisible());await registry.locator('input[data-restore-component]').uncheck();
    await goTool(f,'shares');if(await f.page.locator('#migrateWzView').getAttribute('aria-pressed')!=='true'){await f.page.locator('#migrateWzView').click();}await f.page.locator('#migrateBody').evaluate(e=>{e.scrollTop=0;const sc=document.getElementById('migrateStepScroll');if(sc){sc.scrollTop=0;}});await inView('#migrateBody',withUpdate?110:150);await inView('#migrateOpenLogs',24);await inView('#migrateSource',24);
@@ -12695,7 +12702,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await body.getByRole('button',{name:/Backlog/}).click();
   await series.locator('summary').click();await series.locator('tbody tr').first().waitFor();assert.equal(await series.locator('tbody tr').count(),60);
   assert.match(await series.locator('tbody tr').filter({hasText:'No contact'}).innerText(),/Unknown/);
-  await body.getByRole('button',{name:/Transfers/}).click();
+  await foldsClose(f);await body.getByRole('button',{name:/Transfers/}).click();
   assert.match(await body.locator('.tr-read').innerText(),/Partial totals/);assert.match(await body.locator('.tr-read').innerText(),/Written\s*Unknown/);
   assert((await body.innerText()).includes('Confirmed within goal'));
   await p.setViewportSize({width:410,height:740});
@@ -12829,7 +12836,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await box.getByText('Updated the printer queue').waitFor();
   if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/findings.png'});}
   journal.appResults.push({...journal.appResults[0],status:'pass',note:'Label printed.'});journal.sequence++;review.pending='';
-  await p.locator('#vrRefresh').click();
+  await foldsClose(f);await p.locator('#vrRefresh').click();
   await btn('Review acceptance…').click();
   await saveStep('Record acceptance','Business owner','Reviewed with the dispatch team',true);
   assert.equal(review.accepted,true);
@@ -13013,7 +13020,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await click('trialFinish');await p.waitForSelector('#trialMessage.error');assert(await $('trialFinish').isEnabled());
   await click('trialFinish');await wait('trialMethod');await p.locator('.trial-record summary').click();
   await fit();await snap('result');assert.match(await $('trialBody').textContent(),/Report matched/);
-  await click('trialClose');await viaTask(f,'#rpTrialOpen');await wait('trialMethod');await click('trialBegin');await wait('trial_owner');
+  await foldsClose(f);await click('trialClose');await viaTask(f,'#rpTrialOpen');await wait('trialMethod');await click('trialBegin');await wait('trial_owner');
   await $('trial_owner').fill('M. Rivera');await $('trial_reference').fill('LAB-42');
   await p.keyboard.press('Escape');await wait('cfmDialogCancel');await click('cfmDialogCancel');assert(await $('trial_owner').isVisible());
   await click('trialEnd');await wait('cfmDialogGo');await click('cfmDialogGo');await wait('trialMethod');
@@ -13046,7 +13053,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await read({powerReady:true,review:'confirmed'});assert(await disabled('lmPower'));
   await p.locator('#lmWrites').selectOption('saved');await p.locator('#lmIsolated').check();assert(!await disabled('lmPower'));
   await p.locator('#lmBmcBox summary').click();await p.locator('#lmBmcPass').fill('fixture-value');
-  await click('lmClose');await goTool(f,'rollback');await p.locator('#rbLiveList button').click();await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  await foldsClose(f);await click('lmClose');await goTool(f,'rollback');await p.locator('#rbLiveList button').click();await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
   assert.equal(await p.locator('#lmBmcPass').inputValue(),'');assert(await disabled('lmPower'));
   await read({answering:true,computer:'OLDSRV',otherMove:true,powerReady:false,error:'',review:'wrong'});
   assert.match(await p.locator('#lmStatus').textContent(),/another move/);
