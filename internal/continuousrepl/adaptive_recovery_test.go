@@ -267,3 +267,87 @@ func TestRecoveryDispatch(t *testing.T) {
 	checkGroupBacklog(t, q, tip, 0, 0, 0)
 	verifyGroupImage(t, d, tip)
 }
+
+// A quiet streak is evidence about the past. If a receiver becomes
+// busy again just after a probe, the higher setting can cost a retry.
+// Exercise both paths with the same sender and real journal receipts.
+// Only the delays and the receiver's temporary limit are simulated.
+func TestRecoveryServiceChange(t *testing.T) {
+	parallelFileTrial(t)
+	for _, dip := range []bool{false, true} {
+		var elapsed [3]time.Duration
+		var retries [3]int
+		for k, policy := range []string{"fixed", "adaptive", "recovery"} {
+			p := AdaptiveLimits{32, 128, 20 * time.Millisecond, 10 * time.Millisecond}
+			_, id, q, d := groupPair(t, frameHeader+5, 8192)
+			tip := groupChanges(t, q, id.Boundary(), 12)
+			makeLink := NewAdaptiveGroups
+			if policy == "fixed" {
+				p.Minimum = p.Maximum
+			}
+			if policy == "recovery" {
+				makeLink = NewAdaptiveGroupsWithFastRecovery
+			}
+			a, err := makeLink([]Stream{id}, p)
+			requireOK(t, err)
+			clock := new(adaptiveClock)
+			clock.bind(a)
+			start, last := clock.at, clock.at
+			retry := false
+			for n := 0; n < 12; {
+				var failed bool
+				step, e := a.Step(context.Background(), []*BufferedSource{q}, func(ctx context.Context, g []Record) ([]byte, time.Duration, error) {
+					gap := clock.at.Sub(last)
+					last = clock.at
+					if len(g) != 1 || g[0].Sequence != uint64(n+1) {
+						t.Fatal("unexpected retry")
+					}
+					if !retry && n == 0 {
+						failed = true
+						return nil, 0, io.ErrClosedPipe
+					}
+					if !retry && dip && n == 4 && gap < groupWait(5, 96) {
+						failed = true
+						clock.at = clock.at.Add(80 * time.Millisecond)
+						return nil, 0, io.ErrClosedPipe
+					}
+					raw, err := groupPost(d)(ctx, g)
+					clock.at = clock.at.Add(time.Millisecond)
+					return raw, time.Millisecond, err
+				})
+				var charge int64
+				if retry {
+					charge = 5
+				}
+				if step.AttemptedBytes != 5 || step.RetriedBytes != charge {
+					t.Fatal(step)
+				}
+				if failed {
+					requireError(t, e, io.ErrClosedPipe)
+					if step.ConfirmedBytes != 0 || step.ConfirmedRecords != 0 {
+						t.Fatal(step)
+					}
+					retries[k]++
+				} else {
+					requireOK(t, e)
+					if step.ConfirmedBytes != 5 || step.ConfirmedRecords != 1 {
+						t.Fatal(step)
+					}
+					n++
+				}
+				retry = failed
+			}
+			elapsed[k] = clock.at.Sub(start)
+			checkGroupBacklog(t, q, tip, 0, 0, 0)
+			verifyGroupImage(t, d, tip)
+			t.Logf("service policy=%s dip=%t retries=%d virtual_ns=%d", policy, dip, retries[k], elapsed[k].Nanoseconds())
+		}
+		if dip {
+			if retries != [3]int{2, 1, 2} || elapsed[2] <= elapsed[1] {
+				t.Fatal("missing cost of early probe", retries, elapsed)
+			}
+		} else if retries != [3]int{1, 1, 1} || elapsed[0] >= elapsed[2] || elapsed[2] >= elapsed[1] {
+			t.Fatal("unexpected recovery order", retries, elapsed)
+		}
+	}
+}
