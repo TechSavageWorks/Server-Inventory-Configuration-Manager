@@ -44,7 +44,7 @@ Each line is a summary; the rule numbered at its end has the full text.
 - No third-party tools for anything the app does; use built-in Windows mechanisms. Every tool must also work when the app runs on a workgroup (non-domain) computer.
 
 **How the app looks and behaves** (owner standards; full detail in the rules)
-- One design language: every wizard uses the shared step bar, choice cards and footer (rule 124); a clean, calm look (rule 205); every dialog matches the main window (REPOSITORY_STANDARDS §2).
+- One design language: every wizard uses the shared step bar, choice cards and footer (rule 124); a clean, calm look (rule 205); every dialog matches the main window (REPOSITORY_STANDARDS §2). New and changed screens follow the Stage Design standards and tokens in `docs/design/` (rule 323).
 - Lists are one line per row with a pinned details pane, sortable columns, progress and status shown in the row itself, and actions in one predictable place (rules 105, 137, 152, 206, 207, 245).
 - Every warning and error says what happened and what to do in plain words, with a fix button where the page can fix it and raw text under Details; every wait has **Check now** (rule 136).
 - Confirmations are tick boxes by default, never typed names (rule 55). Local 12-hour times by default (rule 148). Full dotted subnet masks (rule 80).

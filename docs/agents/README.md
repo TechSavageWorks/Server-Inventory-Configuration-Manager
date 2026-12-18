@@ -486,4 +486,8 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [319](rules/311-320.md#rule-319) | A refused Allow test client or Open says why and what to do |
 | [320](rules/311-320.md#rule-320) | A return closes on a Hyper-V proof of the same destination VM |
 | [321](rules/321-330.md#rule-321) | A workgroup server's application check runs on the server itself |
+| [322](rules/321-330.md#rule-322) | Each Plans row shows its stage, and its details open with the stage path |
+| [323](rules/321-330.md#rule-323) | Screens follow the Stage Design standards; Plans is the first screen in that look |
+| [324](rules/321-330.md#rule-324) | Plan settings and History each have one home: a drawer over the Plans list |
+| [325](rules/321-330.md#rule-325) | No customer features in the interface |
 | [326](rules/321-330.md#rule-326) | Domain controllers builds a new DC without an old one (add to a domain, new forest) |
