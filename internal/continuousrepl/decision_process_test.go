@@ -127,6 +127,13 @@ func (p *decisionPeer) start(t *testing.T, stop string, at uint64) {
 	requireOK(t, json.NewEncoder(in).Encode(p.boot))
 	var pin DecisionPin
 	e = binary.Read(out, binary.BigEndian, &pin)
+	if _, interrupted := restartCut(stop); interrupted {
+		if e == nil {
+			t.Fatal("opened before recovery completed")
+		}
+		p.stop(t, 43)
+		return
+	}
 	if stop == "refuse" {
 		if e == nil {
 			t.Fatal("opened unavailable or damaged evidence")
@@ -253,6 +260,10 @@ func measureHolder(t *testing.T) func(*DecisionHolder) func() {
 func serveDecisions(t *testing.T) {
 	var b decisionBoot
 	requireOK(t, json.NewDecoder(os.Stdin).Decode(&b))
+	if mode, ok := restartCut(b.Cut); ok {
+		interruptReceiptRestart(t, b, mode)
+		return
+	}
 	measure := measureHolder(t)
 	var e error
 	if b.Pin == (DecisionPin{}) {

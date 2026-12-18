@@ -127,6 +127,7 @@ func interruptPoint(t *testing.T, peer bool, stop string, step int) {
 	r := newRegister(t)
 	interruptParticipant(t, r, newPointPeer(t, r), peer, stop, step)
 }
+
 func interruptParticipant(t *testing.T, r *RoleRegister, p rolePeer, peer bool, stop string, step int) {
 	t.Helper()
 	at := uint64(step)
@@ -321,6 +322,7 @@ func TestParticipantRestore(t *testing.T) {
 	r := newRegister(t)
 	restoreParticipant(t, r, newPointPeer(t, r))
 }
+
 func restoreParticipant(t *testing.T, r *RoleRegister, p rolePeer) {
 	t.Helper()
 	p.start(t, "", 0)
@@ -452,6 +454,7 @@ func restoreParticipant(t *testing.T, r *RoleRegister, p rolePeer) {
 func TestParticipantCompetingWriters(t *testing.T) {
 	competeParticipants(t, participantMatrix(t), func(t *testing.T, r *RoleRegister) rolePeer { return newPointPeer(t, r) })
 }
+
 func competeParticipants(t *testing.T, full bool, newPeer func(*testing.T, *RoleRegister) rolePeer) {
 	t.Helper()
 	for _, peer := range []bool{false, true} {

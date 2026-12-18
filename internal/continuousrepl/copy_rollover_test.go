@@ -124,6 +124,7 @@ func TestRoleHistoryCapacity(t *testing.T) {
 	r := newRegister(t)
 	exerciseRoleCapacity(t, r, newPointPeer(t, r))
 }
+
 func exerciseRoleCapacity(t *testing.T, r *RoleRegister, p rolePeer) {
 	t.Helper()
 	h := RoleHistory{Intervals: 2}
