@@ -490,3 +490,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [323](rules/321-330.md#rule-323) | Screens follow the Stage Design standards; Plans is the first screen in that look |
 | [324](rules/321-330.md#rule-324) | Plan settings and History each have one home: a drawer over the Plans list |
 | [325](rules/321-330.md#rule-325) | No customer features in the interface |
+| [327](rules/321-330.md#rule-327) | A copied disk's running marker is not an unclean stop |
