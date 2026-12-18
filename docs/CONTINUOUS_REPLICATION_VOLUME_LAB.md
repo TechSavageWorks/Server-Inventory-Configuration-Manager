@@ -274,6 +274,44 @@ Across the four repeats, the OS disk counter rose by 55 and the traces showed 55
 
 Several other SCSI commands did not return success. The file control recorded 14 for 0x00. The four recovery tests recorded 1,646 for 0x00, 16 for 0x12, and 48 for 0x1A. These are separate from the data, offload and cache commands above.
 
+#### Rejected receiver reads
+
+The first Server 2016 trial stopped after the Server 2025 receiver failed its storage health check. The table uses VHDMP event 2 for the removal of the read-only ledger disk as time zero. Times refer to log timestamps. They do not measure the start or duration of an I/O request.
+
+| Sector | Read type | ClassPnP command | Completion | Command time (ms) | Completion time (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 49,152 | Read | 505 | 500 | 4.8174 | 4.8185 |
+| 49,152 | Paging read | 505 | 502 | 4.8937 | 4.8944 |
+| 507,903 | Paging read | 505 | 502 | 4.8967 | 4.8969 |
+
+The two System warnings occurred at 4.0761 ms. Each of the three ClassPnP completions had the same thread, device number, sector and status as the adjacent [read command](https://www.t10.org/lists/op-num.htm) in record order. Count these as three requests. The command records reported zero retries. The paging reads shared one activity identifier. The additional read had a different activity identifier and thread. The retained records do not identify the requesting application.
+
+The [disk layout](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntdddisk/ns-ntdddisk-_drive_layout_information_ex) contained one occupied [partition entry](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntdddisk/ns-ntdddisk-_partition_information_ex) at byte 25,165,824 with length 234,881,024. Each failed command addressed one 512-byte sector on its boundary. The follow-up analysis checked the binary data of the two System warnings and refused 17 altered copies of the ClassPnP evidence. These checks used the preserved rejection. They did not repeat the work or establish that detachment caused the reads.
+
+#### Server 2016 repeat with traced receiver exports
+
+The Server 2025 receiver ran alone. The file control wrote, flushed and read back 32 MiB. Four earlier recoveries then withheld five inputs each. Four exports followed on the same boot. Each export included a recovery at 8 and both mount orders at 24. The first four columns of counts below cover storage service events and successful operations. The final three count unsuccessful commands.
+
+| Phase | Events | Data reads | Data writes | OS flushes | Offload | LOG SENSE | Read-only sync |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 MiB file | 422 | 188 | 120 | 25 | 0 | 0 | 0 |
+| Commit 8 | 170,076 | 123,822 | 23,215 | 6,613 | 77 | 0 | 80 |
+| Exports | 284,074 | 244,379 | 23,246 | 1,276 | 190 | 3 | 120 |
+
+The eight application traces had 414,662 successful data reads and writes. No data write addressed a read-only attachment. All 7,889 OS disk flushes succeeded. The receiver's OS disk counter rose from 3 to 271. The traces recorded 134 unsuccessful 0x83 and 133 unsuccessful 0x84 commands, plus one unsuccessful [LOG SENSE](https://www.t10.org/lists/op-num.htm) command (0x4D) on that disk. The two scratch disks each recorded one 0x4D and a counter increase of one. The three requests spanned seven microseconds in the first export. The trace does not identify the caller. Separately, the application traces recorded 3,908 unsuccessful 0x00, 40 unsuccessful 0x12 and 120 unsuccessful 0x1A commands. The file control recorded 12 unsuccessful 0x00 commands.
+
+Two assumptions in the first analysis failed. The counter advanced from 35 to 36 while the second earlier trace was stopping. An independent read of the same 43,873 events found the 21st unsuccessful offload 164 ms before the end of the trace. The original count was 15. The final value stayed at 36 on both subsequent reads. Also, the storage stack reused logical unit numbers. Each export used four distinct numbers for six attachments. The virtual disk event log confirmed all 24 attachments and all 24 removals. Correlation by time and mount order accounted for all 949 reads of those attachments. The additional checks rejected 21 altered in-memory copies of the observations. No application run was repeated to obtain these counts.
+
+The 12 paired mount windows contained 949 successful attachment reads totalling 10,637,312 bytes. Each attachment accounted for six 512-byte reads. The final 512-byte read per pair preceded the first logged removal by 7.994–19.454 seconds. The final read of any size preceded removal by 2.924–4.332 seconds. These are differences between recorded timestamps. Event 201 reports the transfer size and logical unit without the sector address. The repeat cannot establish whether these reads targeted the same sectors as the rejected trial.
+
+Across the four initial mounts, four cold mounts, four earlier recoveries and four exports, the 44 paired idle checks each had six stable samples. Quiet intervals ranged from 1,115 to 1,186 ms. The receiver health checks and review of ten event channels found no new System storage warnings. The original trial remains rejected for its three failed reads. Keep the separate idle timeout and its diagnostic passes outside these figures.
+
+#### Later boot for Windows tests
+
+The later Server 2025 boot used for the untagged engine and SQLite tests took about nine minutes to pass startup checks. The first heartbeat observations showed no contact. The guest recovered without another restart. The Hyper-V error count on its OS disk rose from 3 to 4 before startup checks finished. The next observed values, during the first suite, were 5 for the OS disk and 4 on each scratch disk, up from 3 on each. All later samples through the end of testing retained those values. Neither scratch disk showed a write.
+
+Retained ClassPnP records on that guest showed no read or write failure in the repeat. No ClassPnP events 500 through 507 were found for the later boot. The enabled Server 2016 channel was empty at final review. Only informational events matched the receiver name or ID in seven host channels. The host VHDMP channel had already rolled past startup. These are partial observations. No command trace identified the cause of these counter increases. The earlier export traces cannot explain them.
+
 ### Earlier recovery and archive results on Server 2025
 
 After the [offline rehearsal](#offline-sqlite-handoff-rehearsal), each guest reopened its own archive in a fresh boot while the other was off. The receiver returned 64 closed ledger files over eight connections. Four deliberately lost replies raised the attempt count to 68. The sender wrote 1,212,154 socket bytes and read 23,344. Across the four transfers the measured sender and receiver processes took 8.755 and 9.869 seconds respectively. The originating guest validated 32 joined ledger pairs and rejected 128 switched or mixed pairs and four incomplete sets, both during receipt and at independent reopen.
@@ -361,7 +399,7 @@ The [process counters](#accounting-for-a-paired-transfer) cover four initial tra
 | 2019 | 34,061,661 | 801,204 | 773,102,143 | 74,414,684 | 8,672,902,575 | 1,943,339,026 | 1,907,709,206 |
 | 2016 | 35,058,516 | 827,088 | 804,112,530 | 77,271,209 | 8,687,463,974 | 1,946,281,651 | 1,909,015,842 |
 
-The Server 2016 row covers capture and forward delivery. [Its recovery checks](CONTINUOUS_REPLICATION_HANDOFF.md#checkpoint-61-resumption) are in progress. The remaining tables cover the earlier sources.
+The [resumed Server 2016 history](CONTINUOUS_REPLICATION_HANDOFF.md#checkpoint-61-resumption) adds the return, recovery and application checks below. Its 331.168-second gap includes an interruption of the supervising session. It cannot establish a failover target.
 
 All times below are seconds. First and cold cover complete local mount tests with a 180-second limit, including the detached image checks. The earlier point at 8 was recovered with five inputs unavailable. Export includes both mount orders and the saved private copy. The longest gap measures successive confirmations for one history across five offline sessions, including guest switches. Return reopens and [downstream ESE trials](#recovering-a-windows-event-index) cover both roles after separate restarts. The [first failed inspection](#read-only-inspection-after-a-failed-exit) remains recorded separately.
 
@@ -370,6 +408,7 @@ All times below are seconds. First and cold cover complete local mount tests wit
 | 2025 initial | 43.28–50.87 | 43.22–55.06 | 30.014–63.439 | 41.269–99.653 | 226.273 | 0.83–1.75 | Not run |
 | 2022 | 41.69–59.21 | 37.43–42.17 | 18.601–20.770 | 38.521–42.021 | 149.658 | 0.70–1.61 | 2.282–2.738 |
 | 2019 | 41.81–63.49 | 40.25–45.80 | 19.282–22.734 | 39.599–40.648 | 156.449 | 0.66–1.65 | 2.334–3.283 |
+| 2016 | 48.78–72.00 | 45.94–58.52 | 19.884–28.750 | 46.328–74.916 | 331.168 | 0.54–1.67 | 1.492–2.169 |
 
 Every source checked 64 returned ledger files plus four catalogs, event logs and reports. Application bytes count the latter 12 files. Compare the largest encoded request with the smallest whole-report control. All whole-report controls exceeded 32 KiB and left the target unchanged. Pause measures only the longest wait **after** releasing the blocked input. A stalled input can still delay Pause indefinitely. The replay column measures the longest paced retry in the same 24 trials.
 
@@ -378,6 +417,161 @@ Every source checked 64 returned ledger files plus four catalogs, event logs and
 | 2025 initial | 3051001 | 9 | 241,754 | 22,739 | 67,774 | 92.736 | 7.010 |
 | 2022 | 3029000 | 9 | 241,751 | 22,738 | 67,785 | 32.199 | 1.603 |
 | 2019 | 3023002 | 9 | 241,758 | 22,741 | 67,781 | 8.118 | 1.796 |
+| 2016 | 3055000 | 9 | 241,766 | 22,739 | 67,791 | 38.296 | 1.614 |
+
+### Windows engine checks on private files
+
+After the paired application trials, each disposable guest ran alone on two virtual processors and 2 GiB of memory with Secure Boot on. The lab driver was absent. Both ordinary Windows builds used Go 1.20.14 for amd64 with CGO disabled. The [builds and hosted inventories](CONTINUOUS_REPLICATION_HANDOFF.md#checkpoint-61-resumption) identify the two source revisions. Every top-level and nested test name matched the corresponding hosted Windows inventory, with no skips. Times include subtests.
+
+| Server | Commit | Shuffle | Tests | Subtests | Elapsed (s) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2016 | 1077030e | 90961 | 267 | 814 | 116.825 |
+| 2016 | 30a95937 | 90962 | 281 | 926 | 144.229 |
+| 2025 | 1077030e | 90961 | 267 | 814 | 138.320 |
+| 2025 | 30a95937 | 90962 | 281 | 926 | 162.022 |
+
+The first launcher stopped at its switch check before copying any tests. Two private wrapper variables hid the list of allowed VM names. Both adapters and the expected private switch were verified before renaming those variables. No check was removed. Both builds ran with private temporary files. The original checkpoint used its own saved images.
+
+#### Data sent and work done locally
+
+The [full transfer](../internal/continuousrepl/chunk_large_test.go) and [5 GiB incremental transfer](../internal/continuousrepl/chunk_large_delta_test.go) used local files and test callbacks. All eight runs checked two complete readbacks against the expected data. Independent SHA-256 calculations matched all four datasets. Each full transfer covered two nonempty files and one empty member. The timings measure these tests, including local work. They do not measure throughput on a physical link.
+
+| Server | Trial | Payload (MiB) | Time (s) | Largest Go heap sample (MiB) |
+| --- | --- | ---: | ---: | ---: |
+| 2016 | 1 GiB full | 1,024 | 27.808 | 5.037 |
+| 2016 | 4 GiB full | 4,096 | 132.882 | 8.210 |
+| 2016 | 10 GiB full | 10,240 | 329.512 | 6.755 |
+| 2016 | 5 GiB incremental | 4 | 400.298 | 13.174 |
+| 2025 | 1 GiB full | 1,024 | 33.377 | 5.038 |
+| 2025 | 4 GiB full | 4,096 | 135.443 | 8.208 |
+| 2025 | 10 GiB full | 10,240 | 333.948 | 6.755 |
+| 2025 | 5 GiB incremental | 4 | 387.492 | 13.297 |
+
+Each incremental transfer reused 5,117 MiB and sent 3 MiB plus a 1 MiB retry. The receiver still wrote 5 GiB and seven staged bytes. The [256 MiB cases](../internal/continuousrepl/chunk_scale_test.go) reused 255 MiB. Losing a receipt required no further download. A disconnect added 1 MiB. These checks leave the 8 MiB reconstruction limit in the original paired journal test unchanged.
+
+#### Writer history limits
+
+The [switch limit test](../internal/continuousrepl/copy_register_limit_test.go) checked 16,383 releases and 16,383 acceptances. Each uses the [entry check](../internal/continuousrepl/copy_authority.go) and [transition comparison](../internal/continuousrepl/copy_handoff.go). The [registered owner](../internal/continuousrepl/copy_register.go) checks the exact current point and calls the [full prefix check](../internal/continuousrepl/guard_log.go). Appending calls that check again on the longer history.
+
+For a transition starting with n entries, two scans of the old prefix and one scan after append hash at least 136 × (3n + 1) bytes. Summing n from 1 to 32,766 gives 219,027,734,664 bytes, about 204 GiB, for a 4,456,312-byte final register. This is a lower bound derived from the tested code. It excludes checks on reopen and says nothing about physical disk reads or how much time hashing alone took. A valid final signature cannot establish that the earlier bytes are still intact. Retain the full history and the independent current point.
+
+| Server | First batch (ms/switch) | Last batch (ms/switch) | Final reopen (s) | Switch test (s) | Rollover test (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2016 | 18.126 | 64.307 | 1.054 | 684.23 | 1395.36 |
+| 2025 | 19.487 | 67.222 | 1.077 | 714.83 | 1574.41 |
+
+With 32,767 entries occupied and one free, the writer register refused another release and a capture without calling the writer. The current grant, exact tip and archived entries all verified. In the separate [supervisor test](../internal/continuousrepl/guard_supervisor_test.go), 10,922 replacements filled a 32,768-entry signed history. The supervisor sealed it, checked the old archive and accepted grant 10,923 at entry 5 in the new segment. That continuation covers the data history. The writer register still needs its own capacity plan. A real installation also needs an independently durable current point.
+
+#### Recovery with different Go memory targets
+
+Each [eight-stream run](../internal/continuousrepl/scheduled_load_test.go) confirmed 960 MiB and attempted another 120 MiB on retries across eight rounds with 512 stream reopens. The second set reversed the order. Each round matched the independently rebuilt digest. These are soft Go process targets inside a fixed-size VM. The largest sampled heap can exceed the target and excludes OS memory.
+
+| Server | Target (MiB) | First (s) | Repeat (s) | First collections | Repeat collections | Heap (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2016 | 128 | 347.98 | 339.89 | 120,426 | 161,550 | 161.9 |
+| 2016 | 384 | 263.35 | 262.43 | 531 | 529 | 281.0 |
+| 2016 | 768 | 262.01 | 263.68 | 543 | 539 | 282.6 |
+| 2025 | 128 | 361.78 | 362.46 | 155,763 | 154,583 | 145.6 |
+| 2025 | 384 | 281.81 | 280.64 | 536 | 521 | 286.7 |
+| 2025 | 768 | 281.62 | 280.31 | 540 | 525 | 286.8 |
+
+At 384 MiB the eight rounds finished 23.6% sooner on average on Server 2016 and 22.3% sooner on Server 2025 than at 128 MiB. At 768 MiB the additional gain was less than 0.3 seconds on each guest. The 128 MiB trials recorded 120,426–161,550 garbage collections each. The other trials recorded 521–543. The one-hour scheduled tests used 384 MiB. Two runs per target support that lab choice. The two guests ran at different times under different host loads, so these figures cannot rank the operating systems or size a production service.
+
+Two Server 2025 preflight checks stopped before the 768 MiB test ran. Only 933 and 932 MiB of RAM were available inside the 2 GiB guest. A separate measurement showed that the inspection shell grew from 167 to 223 MiB while it loaded the checks. Letting that shell exit before starting a fresh test session freed its memory. Both launches rechecked the same boot, test image, isolation, disk space and driver state. Four readings per launch ranged from 998 to 1,002 MiB. The minimums remained 948 MiB of available RAM and 1,044 MiB of available commitment. No test deadline or VM allocation changed.
+
+#### Pacing and interruptions
+
+The single-stream [pacing tests](../internal/continuousrepl/adaptive_load_test.go) ran three policies in both orders with an 8 MiB/s ceiling. Each completed 96 MiB. Losing four acknowledgements added 1 MiB to the attempts in each interrupted trial. The table gives the average duration over the two orders. Service credit accounts for time already spent delivering the prior group. Adaptive pacing also changes the next rate.
+
+| Server | Offer (MiB/s) | Lost replies | Full wait (s) | Service credit (s) | Adaptive (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2016 | 4 | 0 | 24.19 | 24.16 | 24.16 |
+| 2016 | 4 | 4 | 24.20 | 24.16 | 24.16 |
+| 2016 | 8 | 0 | 18.65 | 15.31 | 15.25 |
+| 2016 | 8 | 4 | 18.94 | 15.35 | 15.59 |
+| 2016 | 16 | 0 | 18.63 | 15.35 | 15.25 |
+| 2016 | 16 | 4 | 18.89 | 15.47 | 15.78 |
+| 2025 | 4 | 0 | 24.23 | 24.17 | 24.17 |
+| 2025 | 4 | 4 | 24.23 | 24.18 | 24.18 |
+| 2025 | 8 | 0 | 20.44 | 16.00 | 15.98 |
+| 2025 | 8 | 4 | 20.86 | 16.39 | 16.60 |
+| 2025 | 16 | 0 | 20.43 | 16.14 | 16.07 |
+| 2025 | 16 | 4 | 20.94 | 16.16 | 17.24 |
+
+Each guest passed seven [simulated outage schedules](../internal/continuousrepl/virtual_outage_test.go). Five drained the queue. Two deliberately lost a retained change after a ten-minute or six-hour interruption. Both refused replay, append and reopen with zero records confirmed. The [interrupted writer](../internal/continuousrepl/retained_outage_test.go) and [Pause under load](../internal/continuousrepl/retained_load_test.go) checks also passed. The original analysis applied the 36-record overload limit to every schedule. The independent reader now uses the capacity for each case. The tests passed without a rerun. Nine [clock models](../internal/continuousrepl/adaptive_clock_test.go) per guest also matched an independent reconstruction of each simulated 24-hour schedule. The following sustained trials used elapsed time.
+
+#### Sustained delivery on Windows
+
+The [mixed workload](../internal/continuousrepl/mixed_endurance_test.go) used two streams. The [scheduled workload](../internal/continuousrepl/scheduled_load_test.go) used eight, with pairs of adaptive and fixed runs at each offer rate. Each command continued for at least one hour and finished the current round. Independent Python regeneration matched every cumulative digest. Each row is a separate run.
+
+| Server | Streams | Time (s) | Rounds | Records | Confirmed (MiB) | Retried (MiB) | Reopens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2016 | 2 | 3608.21 | 332 | 191,232 | 4,482 | 747 | 5,312 |
+| 2016 | 8 | 3612.91 | 109 | 334,848 | 13,080 | 1,635 | 6,976 |
+| 2025 | 2 | 3608.66 | 315 | 181,440 | 4,252.5 | 708.75 | 5,040 |
+| 2025 | 8 | 3619.98 | 103 | 316,416 | 12,360 | 1,545 | 6,592 |
+
+The fixed rate in the eight-stream case uses the same [controller](../internal/continuousrepl/adaptive_groups.go) as the adaptive rate. It gives credit for service time with minimum and maximum set to 16 MiB/s. This matches the policy called service credit in the single-stream table. That table also includes the older full-wait policy.
+
+The eight-stream trial used a soft Go target of 384 MiB and a pacing ceiling of 16 MiB/s. Each round confirmed 120 MiB of work and retried 15 MiB. Early means all currently due work cleared before the last scheduled offer. Delay is the median of the round-level 95th percentiles, from the scheduled offer through confirmation. It includes time waiting to enter the queue.
+
+| Server | Offer (MiB/s) | Fixed early | Adaptive early | Fixed delay (s) | Adaptive delay (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2016 | 4 | 14 of 14 | 0 of 14 | 4.867 | 5.121 |
+| 2016 | 8 | 0 of 14 | 0 of 14 | 11.837 | 17.518 |
+| 2016 | 16 | 0 of 13 | 0 of 14 | 17.367 | 23.412 |
+| 2016 | 32 | 0 of 13 | 0 of 13 | 20.266 | 26.363 |
+| 2025 | 4 | 12 of 13 | 0 of 13 | 4.978 | 6.744 |
+| 2025 | 8 | 0 of 13 | 0 of 13 | 13.161 | 19.556 |
+| 2025 | 16 | 0 of 13 | 0 of 13 | 18.634 | 25.416 |
+| 2025 | 32 | 0 of 12 | 0 of 13 | 21.539 | 28.323 |
+
+At 4 MiB/s the backlog emptied before the last scheduled offer in 26 of 27 fixed rounds and 0 of 27 adaptive rounds across both guests. At 8 MiB/s and above, 0 of 158 rounds cleared early. Each ordinary pair ran adaptive first. The actual amount due at the end of the interruption could vary even with the same schedule. The next control changed the order while preserving the scheduled demand. These timings include paced waits, local disk operations and verification. They do not establish a service target.
+
+#### Checking the pacing order
+
+The ordinary eight-stream test always ran the adaptive policy first at each rate. A separate Server 2025 test reversed the order using a private Go build overlay. It changed just the comparison in [scheduled_load_test.go](../internal/continuousrepl/scheduled_load_test.go) from `adaptive := round%2 != 0` to `adaptive := round%2 == 0`. Neither the engine nor the Git checkout changed. Two independent caches produced byte-identical copies of each untagged Windows build. Both builds with the original ordering matched the ordinary 30a95937 executable.
+
+Four consecutive runs on the same boot started with adaptive, fixed, fixed and adaptive pacing. Each ran eight rounds at a 384 MiB soft target. The comparison paired rounds by number across runs 1 and 2, then across runs 3 and 4. Each comparison used the same ordered input, arrival schedule, sizes and faults. Equal demand counts pairs with the same unconfirmed bytes due on resumption. Gaps are the median of the individual differences in seconds, adaptive minus fixed. Positive values favor fixed. Finish covers the first timed offer through the last confirmation. Wait counts time spent pacing. Delay is the 95th percentile from offer through confirmation.
+
+| Offer (MiB/s) | Equal demand | Fixed faster | Finish gap | Wait gap | Delay gap | Fixed early | Adaptive early |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 3 of 4 | 4 of 4 | 6.516 | 6.344 | 2.143 | 2 of 4 | 0 of 4 |
+| 8 | 4 of 4 | 4 of 4 | 7.850 | 7.638 | 6.478 | 0 of 4 | 0 of 4 |
+| 16 | 1 of 4 | 4 of 4 | 7.612 | 7.641 | 6.554 | 0 of 4 | 0 of 4 |
+| 32 | 0 of 4 | 4 of 4 | 7.427 | 7.736 | 6.407 | 0 of 4 | 0 of 4 |
+
+Fixed pacing finished sooner in all 16 pairs, with a median advantage of 7.61 seconds. It also finished sooner in the 8 pairs with equal demand at restart. All 32 cumulative digests matched an independent replay. The median finish gap was 7.66 seconds with adaptive first and 7.23 seconds with fixed first. The [test callback](../internal/continuousrepl/mixed_stream_test.go) checks the group and refills the source before it starts its receiver timer. This work contributes to the recorded response time. The timing gaps cannot identify network latency or isolate one cause.
+
+The [feedback rules](../internal/continuousrepl/adaptive_feedback.go) help explain the difference. Each stream deliberately failed its first attempt at groups 8, 16, 24, 32, 40 and 48. After each forced error the controller subtracts a quarter of the current rate, rounded up to the next whole byte per second. It stops at the minimum. The retry and next seven groups allow only eight successful attempts between cuts. A four-turn hold and a four-sample requirement permit at most one increase of 1.5 MiB/s in that interval. The fourth turn can count toward the four samples.
+
+Starting at 16 MiB/s, the upper bounds immediately after each forced error were 12, 10.125, 8.719, 7.664, 6.873 and 6.280 MiB/s, rounded to three decimal places. An independent calculation checked the exact integer limits by tracking all possible rate increases, holds and additional cuts. Across 171 adaptive rounds in the short, sustained and order checks, the lowest observed rate in each round ranged from 4.00 to 4.74 MiB/s. It reached the 4 MiB/s floor in 57 rounds. The bound applies to this fault pattern. It gives no production bandwidth or recovery guarantee.
+
+#### SQLite recovery inside each Windows guest
+
+The [SQLite package](../tests/continuousrepl) ran separately with the [Python 3.14.11 embedded runtime](https://www.python.org/downloads/release/python-31411/) and SQLite 3.50.4. The same package and engine trees were present at 30a95937 and af49b49f. Two independent offline Windows builds matched. Each guest verified the executable, four scripts and 37 runtime files before and after each counted run. Both guests passed 13 tests and 71 subtests with shuffle 90963 and no skips. No runtime was installed. These tests include local loopback requests. Both simulated writer roles run inside one guest at a time.
+
+Two contending SQLite writers and an older reader snapshot exercised log growth. The fixtures included process exits with uncommitted work, a truncated log, removal and recreation. The [incremental case](../tests/continuousrepl/incremental_stock_test.go) checked 11 stopped inventories per run, 640 committed movements, 27 whole-file comparisons and six signed history segments. The table separates the original seed from the ten successors. Bytes sent for successors include short responses.
+
+| Server | Rows | Seed (MiB) | Later total (MiB) | Local (MiB) | Sent (MiB) | Time (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2016 | 393,216 | 219.99 | 2,046.05 | 1,863.96 | 186.08 | 194.76 |
+| 2025 | 393,216 | 219.99 | 2,046.05 | 1,863.96 | 186.08 | 201.29 |
+
+The [overlapping copy](../tests/continuousrepl/overlapping_seed_test.go) kept four seed transfers open as the application advanced from commit 2 to 130 across 64 intervals. One journal restarted halfway through. Recovery had to reproduce the paired ledger digests in both open orders. [Planned failback](../tests/continuousrepl/planned_switch_test.go) also completed with 2,048 and 8,192 rows. A separate [registered failback](../tests/continuousrepl/registered_switch_test.go) completed with 8,192 rows and four role changes.
+
+The table includes one full hour of planned failback and one full hour of registered failback per guest. The planned trial ran three away-and-back cycles per history. The registered trial rotated 256, 1,024, 2,048 and 8,192 rows. Each registered history lost 15 replies, refused two older role records and checked both application copies at 11 positions. The final lost reservation could not issue a second grant.
+
+| Server | Trial | Histories | Writer switches | Movements | Reopens | Lost role replies | Older roles refused |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2016 | planned | 126 | 756 | 28,224 | 6,426 | n/a | n/a |
+| 2016 | registered | 200 | 800 | 32,000 | 6,600 | 3,000 | 400 |
+| 2025 | planned | 123 | 738 | 27,552 | 6,273 | n/a | n/a |
+| 2025 | registered | 192 | 768 | 30,720 | 6,336 | 2,880 | 384 |
+
+A separate Python calculation reproduced all balances, row markers and ordered movements at the 4,312 registered positions in the two sustained runs. It matched the stopped and continuation digests, as well as the cumulative digest after each history. The receiver only consumed stopped inventories. The tests do not demonstrate live capture, physical power-loss durability or protection when all copies of the independent current point are rolled back together.
+
+**Recording interruption.** The host session restarted during the first Server 2025 registered trial. The guest remained on the same boot. Its host log ended during history 79 after 78 complete histories. The original process later exited with code 0. The missing final log and post-run checks prevent verification of the full hour. All counts above exclude that attempt. A fresh run used the same binary, fixture hashes, limits and workload. The guest saved each line before forwarding it to the host. All 4,997 lines of the two progress logs matched byte for byte.
 
 ## Two isolated volumes
 
@@ -424,6 +618,7 @@ Each row includes a source and its Server 2025 receiver, tested one at a time. B
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 2022 | 0.0075 | 0.0193 | 0.0367 | 8.059 | 1.574 |
 | 2019 | 0.0088 | 0.0227 | 0.1038 | 8.118 | 1.796 |
+| 2016 | 0.0088 | 0.0274 | 0.0728 | 38.296 | 1.614 |
 
 On Server 2022, all 12 initial observations correctly returned busy, but the elapsed times were zero. The timing audit rejected that series. The timed rerun records the difference between two [Windows performance counter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps) readings and the guest frequency. It uses the same five-second deadline. Only the tagged timing code changed. Each Pause series confirmed 1,632 changes in 1,656 attempts and preserved all earlier receipt and restart checks. The separate Server 2022 trial used a fresh boot of each clean guest after the Windows event index qualification.
 
@@ -600,6 +795,7 @@ Each row covers four histories from the indicated source. The same clean Server 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2022 | 7 / 7 | 184 | 8 | 0.5515 | 0.5743 | 0.6066 |
 | 2019 | 7 / 7 | 184 | 8 | 0.5480 | 0.5698 | 0.6243 |
+| 2016 | 7 / 7 | 184 | 8 | 0.5752 | 0.5854 | 0.5992 |
 
 #### Recovering older Windows ESE files on Server 2025
 
@@ -617,6 +813,7 @@ Each row covers four distinct exports and eight private recoveries of both check
 | Source | Files | Raw bytes | Compressed bytes | Records / attempts | Archive refusals | File refusals | First boot (s) | Repeat (s) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2019 (17763.3650) | 56 | 25,363,712 | 163,093 | 12 / 16 | 2,232 | 368 | 0.9667–1.0797 | 0.8952–1.0775 |
+| 2016 (14393.693) | 56 | 25,363,712 | 163,084 | 12 / 16 | 2,232 | 368 | 0.9478–1.1290 | 0.9696–1.0627 |
 
 ### New SQLite writes across Windows versions
 
