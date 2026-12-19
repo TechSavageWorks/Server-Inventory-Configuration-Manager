@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.20"
-	collectorVersion   = "3.6.20"
+	appVersion         = "3.6.21"
+	collectorVersion   = "3.6.21"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -2676,6 +2676,7 @@ func (a *application) idleMonitor() {
 			}
 			a.mu.Unlock()
 			if idleFor > limit {
+				a.logUpdate("%s", idleCloseNote(idleFor))
 				if running && activeCommand != nil && activeCommand.Process != nil {
 					terminateProcessTree(activeCommand.Process.Pid)
 				}
@@ -2686,6 +2687,13 @@ func (a *application) idleMonitor() {
 			return
 		}
 	}
+}
+
+// idleCloseNote says why the application closed itself (rule 335): its window
+// asked for nothing for longer than the limit. Lab run 3 lost two consoles this
+// way with nothing in any log.
+func idleCloseNote(idleFor time.Duration) string {
+	return fmt.Sprintf("Closed because the application window asked for nothing for %d seconds. If that window is still open, it was disconnected; close it and start the application again.", int(idleFor.Round(time.Second)/time.Second))
 }
 
 func (a *application) handleFavicon(response http.ResponseWriter, request *http.Request) {
