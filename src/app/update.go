@@ -96,6 +96,16 @@ type updateStateResponse struct {
 	TestVersion        string `json:"testVersion,omitempty"` // newest test build seen (Test channel)
 	StableVersion      string `json:"stableVersion,omitempty"`
 	ToStable           bool   `json:"toStable,omitempty"` // the offer returns a test build to stable
+	// Network Toolkit-style updater (rule 332).
+	Details           []string `json:"details,omitempty"`  // the release's other notes ("Also in this release")
+	Phase             string   `json:"phase,omitempty"`    // download, verifying, ready
+	Received          int64    `json:"received,omitempty"` // bytes downloaded so far
+	Total             int64    `json:"total,omitempty"`    // bytes expected
+	AutoCheck         bool     `json:"autoCheck"`          // scheduled and on-focus checks run
+	NextCheckUnixMs   int64    `json:"nextCheckUnixMs,omitempty"`
+	Remind            string   `json:"remind,omitempty"` // Remind me tomorrow: the hidden offer
+	RemindUntilUnixMs int64    `json:"remindUntilUnixMs,omitempty"`
+	JustUpdatedFrom   string   `json:"justUpdatedFrom,omitempty"` // this start follows an update from this version
 }
 
 type updateRuntime struct {
@@ -132,6 +142,7 @@ type updateRuntime struct {
 	stableManifest *updateManifest // last stable feed answer
 	testManifest   *updateManifest // last test prerelease (Test channel only)
 	offered        bool            // currentManifest is offered for install
+	prefs          updatePrefs     // Settings\update-prefs.json (update_prefs.go)
 }
 
 type healthMarker struct {
@@ -180,6 +191,7 @@ func (a *application) initializeUpdater() error {
 	a.update.rollbackMetaPath = filepath.Join(a.update.rollbackDir, "previous.json")
 	a.update.healthMarkerPath = filepath.Join(a.update.healthDir, "current.json")
 	a.update.channel = loadUpdateChannel(a.update.settingsDir)
+	a.update.prefs = loadUpdatePrefs(a.update.settingsDir)
 	a.update.state = updateStateResponse{
 		Status:           "idle",
 		Title:            "Update status",
@@ -203,6 +215,7 @@ func (a *application) initializeUpdater() error {
 			a.update.readySHA256 = strings.ToLower(offer.Asset.SHA256)
 			a.update.state.Downloaded = true
 			a.update.state.CanInstall = true
+			a.update.state.Phase = "ready"
 			a.update.state.Status = "ready"
 			a.update.state.Title = "Update ready"
 			a.update.state.Message = fmt.Sprintf("Installed %s. Version %s is downloaded and verified.", appVersion, offer.Version)
@@ -219,6 +232,11 @@ func (a *application) initializeUpdater() error {
 				cmp, err := compareVersions(left, right)
 				return err == nil && (cmp < 0 || (cmp != 0 && isTestVersion(left) && !isTestVersion(right)))
 			}
+			// Started by the update helper for this version: the page says
+			// "Now running <version>" once (rule 332).
+			if extractHealthToken(os.Args[1:]) != "" && record.Target == appVersion && record.From != "" && record.From != appVersion {
+				a.update.state.JustUpdatedFrom = record.From
+			}
 			if notice := installOutcomeNotice(record, appVersion, executable, time.Now(), older); notice != "" {
 				a.update.state.Notice = notice
 				a.update.state.InstallFailed = record.Target != ""
@@ -234,7 +252,19 @@ func (a *application) updateSnapshot() updateStateResponse {
 	defer a.update.mu.Unlock()
 	state := a.update.state
 	state.Notes = append([]string(nil), state.Notes...)
+	state.Details = append([]string(nil), state.Details...)
 	state.TestChannelOffered = testChannelOffered
+	now := time.Now()
+	state.AutoCheck = a.update.prefs.AutoCheck
+	state.Remind, state.RemindUntilUnixMs = a.update.prefs.remindState(now)
+	state.NextCheckUnixMs = 0
+	if state.AutoCheck && !a.update.lastAttempt.IsZero() {
+		next := a.update.lastAttempt.Add(updateCheckInterval)
+		if next.Before(now) {
+			next = now
+		}
+		state.NextCheckUnixMs = next.UnixMilli()
+	}
 	return state
 }
 
@@ -368,6 +398,9 @@ func (a *application) beginUpdateCheck(manual bool, focus bool) error {
 			a.update.state.Message = fmt.Sprintf("Installed %s. Check unavailable; retry after %s.", appVersion, uiClockSec(until))
 			return nil
 		}
+	}
+	if !manual && !a.update.prefs.AutoCheck {
+		return nil // automatic checks are turned off (rule 332); Check for updates still works
 	}
 	if !manual {
 		minimum := updateCheckInterval
@@ -606,15 +639,23 @@ func (a *application) applyManifestState(stable, test *updateManifest, logResult
 	a.update.state.Available = offer
 	if offer {
 		a.update.state.Notes = updatePlainNotes(manifest.Notes)
+		a.update.state.Details = updatePlainNotes(manifest.Details)
 		a.update.state.ReadMore = manifest.ReadMore
 	} else {
 		a.update.state.Notes = nil
+		a.update.state.Details = nil
 		a.update.state.ReadMore = false
 	}
 	a.update.state.CanDownload = offer && !a.update.downloadInFlight
 	a.update.state.CanInstall = offer && a.update.readyVersion == manifest.Version && existingFile(a.update.readyPath) != ""
 	a.update.state.Downloaded = a.update.state.CanInstall
 	a.update.state.Progress = 0
+	if !a.update.downloadInFlight {
+		a.update.state.Phase, a.update.state.Received, a.update.state.Total = "", 0, 0
+		if a.update.state.CanInstall {
+			a.update.state.Phase = "ready"
+		}
+	}
 	if offer {
 		a.update.state.Status = "available"
 		a.update.state.Title = "Update available"
@@ -808,6 +849,9 @@ func (a *application) beginUpdateDownload() error {
 	a.update.state.Title = "Downloading " + manifest.Version
 	a.update.state.Message = "The update will not install or restart until you choose Install and restart."
 	a.update.state.Progress = 0
+	a.update.state.Phase = "download"
+	a.update.state.Received = 0
+	a.update.state.Total = manifest.Asset.Size
 	a.update.mu.Unlock()
 	go a.performUpdateDownload(*manifest)
 	return nil
@@ -874,6 +918,7 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 			}
 			a.update.mu.Lock()
 			a.update.state.Progress = progress
+			a.update.state.Received = written
 			a.update.mu.Unlock()
 		}
 		if readErr != nil {
@@ -889,6 +934,9 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 		a.finishUpdateDownloadError(err)
 		return
 	}
+	a.update.mu.Lock()
+	a.update.state.Phase = "verifying"
+	a.update.mu.Unlock()
 	if written != manifest.Asset.Size {
 		a.finishUpdateDownloadError(fmt.Errorf("downloaded size %d did not match expected size %d", written, manifest.Asset.Size))
 		return
@@ -920,6 +968,7 @@ func (a *application) performUpdateDownload(manifest updateManifest) {
 	a.update.state.CanInstall = true
 	a.update.state.CanDownload = true
 	a.update.state.Progress = 100
+	a.update.state.Phase = "ready"
 	a.update.state.Status = "ready"
 	a.update.state.Title = "Update ready"
 	a.update.state.Message = manifest.Version + " is downloaded and verified."
@@ -931,6 +980,7 @@ func (a *application) finishUpdateDownloadError(err error) {
 	a.update.mu.Lock()
 	a.update.downloadInFlight = false
 	a.update.state.Downloading = false
+	a.update.state.Phase, a.update.state.Received, a.update.state.Total = "", 0, 0
 	a.update.state.Status = "error"
 	a.update.state.Title = "Update download failed"
 	a.update.state.Message = err.Error()
@@ -1306,6 +1356,10 @@ func runUpdateHelper(args []string) int {
 		helperLog(logPath, "Install result: %s (code %d)", status, code)
 		return code
 	}
+	// The native progress window stays up until the new version's window
+	// is confirmed (or the old one is back), like Network Toolkit's updater.
+	progress := startUpdateProgressWindow(expectedVersion)
+	defer progress.Close()
 	priorProfile := previousBrowserProfile(parentPID, target)
 	if priorProfile != "" {
 		time.Sleep(150 * time.Millisecond) // allow the install POST response to finish
@@ -1343,6 +1397,7 @@ func runUpdateHelper(args []string) int {
 	if parentPID > 0 {
 		closeOrphanedApplicationBrowsers()
 	}
+	progress.Set("Checking the update...")
 	if err := validateDownloadedExecutable(stagedPath, expectedVersion); err != nil {
 		return fail(5, oldVersion, err.Error(), "Staged update validation failed: %v", err)
 	}
@@ -1360,6 +1415,7 @@ func runUpdateHelper(args []string) int {
 		notifyShellReplaced(tempTarget, target)
 	}()
 	sleep := func(d time.Duration) { time.Sleep(d) }
+	progress.Set("Installing the verified update...")
 	if tries, err := retryFileOperation(func() error { return copyFile(stagedPath, tempTarget) }, fileLockBudget, sleep); err != nil {
 		_ = os.Remove(tempTarget)
 		return fail(7, oldVersion, err.Error(), "Could not stage update on target filesystem after %d tries: %v", tries, err)
@@ -1430,6 +1486,7 @@ func runUpdateHelper(args []string) int {
 	launchArgs := []string{"--health-token", healthToken}
 
 	restartOriginal = false
+	progress.Set("Starting the updated app...")
 	launch := exec.Command(target, launchArgs...)
 	launch.Dir = targetDir
 	if err := launch.Start(); err != nil {
@@ -1442,6 +1499,7 @@ func runUpdateHelper(args []string) int {
 		return fail(12, oldVersion, err.Error(), "Updated application could not start")
 	}
 	helperLog(logPath, "Updated application launched. PID=%d", launch.Process.Pid)
+	progress.Set("Waiting for the updated window to open...")
 	healthDeadline := time.Now().Add(helperHealthTimeout)
 	healthy := false
 	var healthySince time.Time
@@ -1476,6 +1534,7 @@ func runUpdateHelper(args []string) int {
 		return 0
 	}
 	helperLog(logPath, "Healthy startup was not confirmed within %s; rolling back.", helperHealthTimeout)
+	progress.Set("The new version did not open in time. Putting the previous version back...")
 	terminateProcessTree(launch.Process.Pid)
 	time.Sleep(500 * time.Millisecond)
 	if _, err := retryFileOperation(func() error { return restoreRollbackExecutable(rollbackPath, target) }, fileLockBudget, sleep); err != nil {
@@ -1689,4 +1748,32 @@ func (a *application) cleanupAfterHealthyUpdate() {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// setUpdatePrefs changes Automatic update checks and Remind me tomorrow
+// (rule 332). Turning automatic checks back on lets the next tick check.
+func (a *application) setUpdatePrefs(autoCheck *bool, remind *string) error {
+	a.update.mu.Lock()
+	prefs := a.update.prefs
+	a.update.mu.Unlock()
+	if autoCheck != nil {
+		prefs.AutoCheck = *autoCheck
+	}
+	if remind != nil {
+		next, err := prefs.remindLater(*remind, time.Now())
+		if err != nil {
+			return err
+		}
+		prefs = next
+	}
+	if err := saveUpdatePrefs(a.update.settingsDir, prefs); err != nil {
+		return fmt.Errorf("The update settings could not be saved: %w", err)
+	}
+	a.update.mu.Lock()
+	a.update.prefs = prefs
+	a.update.mu.Unlock()
+	if autoCheck != nil {
+		a.logUpdate("Automatic update checks turned %s", map[bool]string{true: "on", false: "off"}[prefs.AutoCheck])
+	}
+	return nil
 }

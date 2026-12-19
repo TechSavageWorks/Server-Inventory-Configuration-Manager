@@ -130,6 +130,7 @@ type updateManifest struct {
 	ReleaseURL    string      `json:"release_url"`
 	Notes         []string    `json:"notes"`
 	ReadMore      bool        `json:"read_more"`
+	Details       []string    `json:"details,omitempty"` // the release's other notes (3.6.18 and later feeds)
 	Asset         updateAsset `json:"asset"`
 }
 
