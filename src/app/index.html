@@ -7559,6 +7559,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 #tabServers #asPane .dp-tasks .primary-button:hover { background: var(--primary-hover); }
 #tabServers #asPane .dp-task.dp-task-primary .ctx-ico { color: var(--on-primary); }
 #tabServers #asPane .dp-task.dp-task-primary:hover:not(:disabled) { background: var(--primary-hover); }
+/* A task's label is drawn by ::after with overflow hidden; a line box of 1 cut the tails of g, j, p, q and y ("Log" read "Loq", James 2026-12-19). */
+html body .dp-task::after { line-height: 1.4; }
 
 @media (max-width: 1024px) {
   #tabServers #asSummary.as-summary.kpi-strip.stage-strip { gap: 6px; }

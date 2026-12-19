@@ -7671,6 +7671,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='cutover');i++){await new Promise(r=>setTimeout(r,50));}
   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='cutover').map(c=>c.body),[{action:'cutover',keys:['job:a1|j1'],confirm:'1'}]);
  }finally{await f.close();}});
+ await check('Details pane task labels keep the tails of g, j, p, q and y',async()=>{const f=await fixture(browser);try{
+  // James 2026-12-19: the Next step "Log" button read "Loq". A task's label is ::after with overflow hidden, so its line box must fit descenders.
+  f.servers.rows=[{key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'syncing',stateText:'Syncing',reason:'A round is copying.',percent:33,bytesRead:5,bytesTotal:16,lagSeconds:600,wave:0,actions:['sync','pause'],detail:''}];
+  for(const [width,height] of [[1440,1000],[1024,768]]){await f.page.setViewportSize({width,height});
+   await goTool(f,'servers');await asPick(f,'job:a1|j1');
+   const cut=await f.page.evaluate(()=>[...document.querySelectorAll('#asPane .dp-tasks .dp-task')].filter(b=>b.offsetParent).map(b=>{const a=getComputedStyle(b,'::after');return {label:b.getAttribute('data-label'),lh:parseFloat(a.lineHeight)||0,fs:parseFloat(a.fontSize)};}));
+   assert(cut.length>0,'the pane lists its tasks');
+   for(const c of cut){assert(c.lh>=c.fs*1.25,c.label+' at '+width+' px: label line '+c.lh+' px for '+c.fs+' px text cuts off descenders');}}
+ }finally{await f.close();}});
  await check('All jobs and servers: a replication job shows its disks, rounds and drives as the job does',async()=>{const f=await fixture(browser);try{
   const st={state:'syncing',rounds:3,recoveryPoint:new Date(Date.now()-600000).toISOString(),lastSent:5368709120,totalSent:107374182400,lastDurationSeconds:400,disks:[{source:'0',target:'APP01-disk0.vhdx',size:107374182400,chunks:25600,done:12800,read:53687091200,sent:2147483648,changed:1073741824,passes:4,verified:true},{source:'1',target:'APP01-disk1.vhdx',size:53687091200,chunks:12800,done:0,read:0,sent:0,error:'The receiver did not answer.'}]};
   f.servers.rows=[{key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'syncing',stateText:'Syncing',reason:'A round is copying.',percent:33,bytesRead:53687091200,bytesTotal:161061273600,lagSeconds:600,wave:0,actions:['sync','pause'],jobStatus:st,detail:''}];
