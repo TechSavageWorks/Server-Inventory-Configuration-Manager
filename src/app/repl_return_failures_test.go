@@ -16,7 +16,7 @@ import (
 // independent observer. Do not disconnect a host interface or power off
 // a real guest. All agent and receiver traffic stays on loopback.
 func TestGuidedReturnFailureTrials(t *testing.T) {
-	for _, fault := range []string{"network-loss", "partial-copy", "replacement-shutdown"} {
+	for _, fault := range []string{"network-loss", "partial-copy", "replacement-shutdown", "partial-verification"} {
 		t.Run(fault, func(t *testing.T) {
 			pair, _, _ := isolationFixture()
 			runServerRoundTrip(t, false, &returnFailureTrial{fault: fault, pair: pair})
@@ -28,6 +28,10 @@ type returnFailureTrial struct {
 	fault string
 	pair  *isolatedPair
 	grant bootGrant
+
+	checkpoint string
+	point      time.Time
+	written    int64
 }
 
 // Interpret each simulated adapter's highest matching rule independently
@@ -99,17 +103,43 @@ func (x *returnFailureTrial) takeover(t *testing.T, r *rvRecord, a, b *tripDisk)
 	x.checkClients(t, ac.Choice.TestIP, accessReplacement, accessReplacement)
 }
 
+func (x *returnFailureTrial) recordCheckpoint(t *testing.T, job replJobView, a, b *tripDisk) {
+	t.Helper()
+	v := job.Status
+	if v.RoundSeq != 2 || !v.returnReady("") || rvVerifiedBoundary(job, "test", false) == nil || !a.sameImages(b) {
+		t.Fatal("expected matching disks and a verified reverse checkpoint")
+	}
+	x.checkpoint, x.point, x.written = nativeHash(v.Checkpoint), v.RecoveryPoint, a.written
+}
+
 func (x *returnFailureTrial) checkFailure(t *testing.T, job replJobView, a, b *tripDisk) {
 	t.Helper()
 	v := job.Status
-	if !job.Spec.ReviewOnInterrupt || v.State != replStatePaused || v.LastError == "" || v.Consistent || !v.RecoveryPoint.IsZero() ||
+	if !job.Spec.ReviewOnInterrupt || v.State != replStatePaused || v.LastError == "" || v.Consistent || !v.NextRun.IsZero() || !v.RescanNext ||
 		!recoveryDigest(v.ReturnPause) || rvVerifiedBoundary(job, "test", false) != nil || bytes.Equal(a.data, b.data) {
 		t.Fatalf("failure produced a usable copy or scheduled retry: %s / %s", v.Message, v.LastError)
 	}
-	if (a.written > 0) != (x.fault == "partial-copy") {
+	if x.fault == "partial-verification" {
+		if v.RoundSeq != 3 || v.Checkpoint == nil || nativeHash(v.Checkpoint) != x.checkpoint || !x.point.Equal(v.RecoveryPoint) ||
+			a.writes != a.armWrites+1 || a.written <= x.written || v.returnReady("") {
+			t.Fatal("expected one partial write and the unchanged, ineligible previous checkpoint")
+		}
+		t.Logf("Interrupted verification after %d more bytes. Checkpoint 2 retained, return blocked.", a.written-x.written)
+		return
+	}
+	if v.Checkpoint != nil || !v.RecoveryPoint.IsZero() || (a.written > 0) != (x.fault == "partial-copy") {
 		t.Fatalf("unexpected bytes before interruption %d", a.written)
 	}
 	t.Logf("%s: %d bytes reached the original, no usable recovery point", x.fault, a.written)
+}
+
+func (x *returnFailureTrial) checkNewPoint(t *testing.T, job replJobView, r rvRecord) {
+	t.Helper()
+	v := job.Status
+	if v.RoundSeq != 4 || v.Checkpoint == nil || v.Checkpoint.Sequence != v.RoundSeq || !v.RecoveryPoint.Equal(v.Checkpoint.Point) ||
+		!v.RecoveryPoint.After(x.point) || r.Return.Recovered == nil || !v.returnReady(r.Return.recoveryDigest()) || v.returnReady("") {
+		t.Fatal("the rescan did not establish a new recovery point bound to the approved review")
+	}
 }
 
 func (x *returnFailureTrial) powerOff(t *testing.T, b *tripDisk, id string) {
