@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.18"
-	collectorVersion   = "3.6.18"
+	appVersion         = "3.6.19"
+	collectorVersion   = "3.6.19"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -2139,6 +2139,32 @@ func (a *application) handleUpdateChannel(response http.ResponseWriter, request 
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "update": a.updateSnapshot()})
 }
 
+// handleUpdatePrefs saves Automatic update checks and Remind me tomorrow
+// (rule 332). Either field may be left out.
+func (a *application) handleUpdatePrefs(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	if request.Method != http.MethodPost {
+		writeJSON(response, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
+		return
+	}
+	var payload struct {
+		AutoCheck *bool   `json:"autoCheck"`
+		Remind    *string `json:"remind"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(response, request.Body, 4*1024))
+	if err := decoder.Decode(&payload); err != nil || decoder.Decode(new(any)) != io.EOF {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "The update settings could not be read."})
+		return
+	}
+	if err := a.setUpdatePrefs(payload.AutoCheck, payload.Remind); err != nil {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "update": a.updateSnapshot()})
+}
+
 func (a *application) handleUpdateInstall(response http.ResponseWriter, request *http.Request) {
 	if !a.requireAuthorization(response, request) {
 		return
@@ -2870,6 +2896,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/update/download", a.handleUpdateDownload)
 	mux.HandleFunc("/api/update/install", a.handleUpdateInstall)
 	mux.HandleFunc("/api/update/channel", a.handleUpdateChannel)
+	mux.HandleFunc("/api/update/prefs", a.handleUpdatePrefs)
 	mux.HandleFunc("/api/reset", a.handleReset)
 	mux.HandleFunc("/api/shutdown", a.handleShutdown)
 	mux.HandleFunc("/api/restart-admin", a.handleRestartAdmin)

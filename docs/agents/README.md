@@ -496,3 +496,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [329](rules/321-330.md#rule-329) | Nothing on the old server writes after the final copy |
 | [330](rules/321-330.md#rule-330) | A fold the user opens is a right-side drawer, never a dropdown |
 | [331](rules/331-340.md#rule-331) | No practice or simulated migrations in the app |
+| [332](rules/331-340.md#rule-332) | The updater works like Network Toolkit's |

@@ -236,14 +236,14 @@ Each tool has its own walkthrough in the user guide:
 
 ## Updates and settings
 
-The update bar appears only when an update is available; then use **Download → Install and restart**. To check yourself, or to see the installed version and the result of the last check, choose **Settings → Check for updates…**. Checks also run after the interface renders, every five active minutes, and after focus return when at least two minutes have elapsed. Download, installation, and restart always require explicit actions, and installation is blocked during collection and report/folder operations. The updater checks the download's hosts, size, SHA-256 and Windows metadata, and restores the previous EXE if the new one doesn't start properly. Updates preserve your executable path and shortcut targets.
+When a new version is out, the update bar says so: **See what's new** shows every note of the release and downloads it with a live progress bar, then asks before it installs; **Remind me tomorrow** hides that version for a day. **Settings → Updates** has the same in one place, plus **Automatic update checks** (on by default: when the app starts, every five minutes and when you come back to it) and **Check for updates**. While an update installs, a small *Installing update* window shows each step until the new version opens. Download, installation and restart always wait for you, and installation is blocked during collection and report/folder operations. The updater checks the download's hosts, size, SHA-256 and Windows metadata, and restores the previous EXE if the new one doesn't start properly. Updates preserve your executable path and shortcut targets.
 
 | What | Where |
 | --- | --- |
 | Settings, logs, cache, staging, rollback and browser-session files | `%LOCALAPPDATA%\Server Inventory Configuration Manager\` |
 | Confirmation style and 12- or 24-hour times | `Settings\interface.json` in that folder |
 | Window position, and each tool's remembered place | `Settings\window.json`, `Settings\ui-place.json` |
-| Update channel, and the optional VDDK folder | `Settings\update-channel.json`, `Settings\vddk.json` |
+| Update channel, automatic update checks and Remind me tomorrow, and the optional VDDK folder | `Settings\update-channel.json`, `Settings\update-prefs.json`, `Settings\vddk.json` |
 | Alert channels (secrets encrypted for your Windows account) | `Settings\alerts.json` |
 | Reports and inventory packages | The output folder you choose |
 
