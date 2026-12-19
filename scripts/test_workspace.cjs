@@ -108,7 +108,7 @@ hvBuildFieldFacts.facts.disks=[{number:0,name:'Boot',sizeBytes:480e9,style:'GPT'
 async function fixture(browser,old=false){
  let saved=null,started=[],saveCalls=0,rejectStart=false,skipRequests=[],opens=[],vmLogSaves=[],restoreReject=null,restoreScanExtra=null,migrateReject={},vmwareReject={};const receiverPair={allowed:false};
  let startPane='';const saveTextCalls=[];const serverMoveCalls=[],cxCalls=[];const reip={sets:[]};const logs=[],dialogs=[],errors=[],restoreCalls={browse:0,scan:[],start:[],cancel:0,tokens:[]},migrateCalls=[],vmwareCalls=[],convertCalls=[],replCalls=[],planCalls=[],serverCalls=[];const servers={rows:[],summary:{total:0,states:{},scheduled:0,methods:{}},bulk:{running:false,action:'',total:0,results:[]},hyperVHere:true,isAdministrator:true,local:{hyperV:true,computer:'HV01',running:false,folder:'',defaultFolder:'C:\\ClusterStorage\\Volume1\\Hyper-V\\Received',port:44380,addresses:['192.0.2.40']}};const plans={plans:[],inventory:{open:true,server:'vc01.example.com',serverType:'vCenter Server',live:true}};let convertReject={},convertSize=0;const tidy={folders:[],calls:[]};const elevate={calls:0,status:200,reply:{ok:true}};const pickCalls=[],outputRootCalls=[],profileCalls=[],profiles=[];let pickReject='';
- const consoleCalls=[],consoleStreams=[],consoleOpt={needSignIn:'',caps:null};const uiPlace={saved:null,posts:0};const wizardDrafts={list:[],posts:[]};const automation={listen:false,port:47443,network:false,keys:[],module:'',calls:[]};const uiCalls=[],vddkCalls=[],channelCalls=[],productionCalls=[],pointCalls=[];let vddk={folder:'',ready:false,loaded:false,message:'Off. Copies of running VMware VMs read whole disks through vSphere\'s export when the datastore refuses them.'};const state={ui:{schema:1,confirmStyle:'typed',timeFormat:'24'},status:'idle',phase:'Ready',running:false,computerName:'SRV-DEMO-01',signedInAccount:'EXAMPLE\\operator',isAdministrator:true,powerShellVersion:'5.1',defaultOutputRoot:'C:\\Reports',update:{status:'current',title:'Up to date',message:'Installed v3.2.10. Latest v3.2.10.',canCheck:true},
+ const consoleCalls=[],consoleStreams=[],consoleOpt={needSignIn:'',caps:null};const uiPlace={saved:null,posts:0};const wizardDrafts={list:[],posts:[]};const automation={listen:false,port:47443,network:false,keys:[],module:'',calls:[]};const uiCalls=[],vddkCalls=[],channelCalls=[],updateCalls=[],productionCalls=[],pointCalls=[];let vddk={folder:'',ready:false,loaded:false,message:'Off. Copies of running VMware VMs read whole disks through vSphere\'s export when the datastore refuses them.'};const state={ui:{schema:1,confirmStyle:'typed',timeFormat:'24'},status:'idle',phase:'Ready',running:false,computerName:'SRV-DEMO-01',signedInAccount:'EXAMPLE\\operator',isAdministrator:true,powerShellVersion:'5.1',defaultOutputRoot:'C:\\Reports',update:{status:'current',title:'Up to date',message:'Installed v3.2.10. Latest v3.2.10.',canCheck:true},
   restore:{status:'idle',packages:{lastCollection:'',loadedReport:''},items:[],logs:[]},migrate:migrateIdle(),vmware:vmwareIdle(),convert:convertIdle()};
  const reportsLib={root:'C:\\Reports',reports:[],truncated:false},reportOpenCalls=[];
  const vm={inventory:null,plan:null,sizing:null,guest:null,compare:null};
@@ -206,6 +206,15 @@ async function fixture(browser,old=false){
     send(200,{ok:true,state:nc,done:[{},{},{}]});return;}
    if(p.endsWith('/forget')){nc.switches=nc.switches.filter(x=>x.host!==data.host);nc.arrays=nc.arrays.filter(x=>x.host!==data.host);send(200,{ok:true,state:nc});return;}
    send(200,{ok:true,state:nc});return;
+  }
+  // Network Toolkit-style updater (rule 332): Remind me tomorrow, automatic checks, download and install.
+  if(url.pathname==='/api/update/prefs'||url.pathname==='/api/update/download'||url.pathname==='/api/update/install'){
+   if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
+   let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};updateCalls.push({path:url.pathname,body:data});
+   if(url.pathname==='/api/update/prefs'){if('autoCheck' in data){state.update={...state.update,autoCheck:data.autoCheck};}if('remind' in data){state.update={...state.update,remind:data.remind,remindUntilUnixMs:Date.now()+86400000};}send(200,{ok:true,update:state.update});return;}
+   if(url.pathname==='/api/update/download'){state.update={...state.update,downloading:true,canDownload:false,status:'downloading',phase:'download',received:12582912,total:25165824,progress:50};send(202,{ok:true});return;}
+   if(data.stopCopies){send(202,{ok:true});return;}
+   send(409,{error:'Copies of migration plan Wave 1 are running.',stopCopies:true});return;
   }
   if(url.pathname==='/api/update/channel'){
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
@@ -847,7 +856,7 @@ async function fixture(browser,old=false){
  try{await page.goto(url);await page.waitForFunction(()=>document.querySelector('#serverName').textContent==='SRV-DEMO-01');
   // Discovery opens at Servers, the server list (2026-12-06); most checks start from What to collect.
   startPane=await page.evaluate(()=>{const p=document.querySelector('#discoveryHost .tool-pane.active');return p?p.id:'';});const toCollect=async()=>{if(await page.locator('#tabRemoteRead.active [data-srv-mode="server"]').count()){await page.locator('#tabRemoteRead [data-srv-mode="server"]').click();}};await toCollect();const reload0=page.reload.bind(page);page.reload=async(...a)=>{const r=await reload0(...a);await page.waitForSelector('#discoveryHost .tool-pane.active',{timeout:15000}).catch(()=>{});await toCollect().catch(()=>{});return r;};}catch(e){await context.close().catch(()=>{});server.close();throw new Error('Fixture page did not load ('+errors.concat(dialogs).join('; ')+'): '+e.message);}
-  return {reportsLib,reportOpenCalls,boothere,reverse,reip,automation,filejobs,volsync,vss,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,wizardDrafts,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,netuse,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
+  return {updateCalls,reportsLib,reportOpenCalls,boothere,reverse,reip,automation,filejobs,volsync,vss,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,wizardDrafts,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,netuse,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
 }
 // Move SQL databases: a synthetic read of two servers and one plan.
 function sqlDbFixture(name,method,state){return {name,method,wave:0,state,facts:{name},nextTry:'0001-01-01T00:00:00Z',seeded:state==='ready'||state==='done'?'2026-11-28T08:00:00Z':'0001-01-01T00:00:00Z',lastRound:state==='ready'?'2026-11-28T09:45:00Z':'0001-01-01T00:00:00Z',cutoverAt:'0001-01-01T00:00:00Z',cutAt:state==='done'?'2026-11-28T09:00:00Z':'0001-01-01T00:00:00Z',testedAt:'0001-01-01T00:00:00Z',rolledBackAt:'0001-01-01T00:00:00Z'};}
@@ -1436,13 +1445,52 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpShortcuts').click();assert(await f.page.locator('#shortcutsDialog').isVisible());await f.page.locator('#shortcutsClose').click();
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpAbout').click();assert((await f.page.locator('#aboutUpdateTitle').textContent()).includes('Update checks paused'));assert(await f.page.locator('#updateCheckButton').isVisible());assert(!await f.page.locator('#aboutShowUpdate').isVisible());
   f.state.update={status:'available',title:'Update available',message:'Installed 3.2.10. Latest 99.0.0.',latestVersion:'99.0.0',available:true,canCheck:true,canDownload:true,notes:['First note']};await f.page.waitForTimeout(1100);
-  assert(await f.page.locator('#aboutShowUpdate').isVisible());await f.page.locator('#aboutShowUpdate').click();assert(!await f.page.locator('#aboutDialog').isVisible());assert(await f.page.locator('#updateBanner').isVisible());assert.equal(await f.page.evaluate(()=>document.activeElement.id),'updateDownloadButton');
+  assert(await f.page.locator('#aboutShowUpdate').isVisible());await f.page.locator('#aboutShowUpdate').click();assert(!await f.page.locator('#aboutDialog').isVisible());assert(await f.page.locator('#updateBanner').isVisible());
+  // Show update opens the update window with the release notes (rule 332).
+  assert(await f.page.locator('#updateDialog').isVisible());assert.equal(await f.page.locator('#updDialogTitle').textContent(),'Update to version 99.0.0');assert(/First note/.test(await f.page.locator('#updDialogNotes').textContent()));await f.page.locator('#updDialogCancel').click();assert(!await f.page.locator('#updateDialog').isVisible());
   f.state.update={...f.state.update,status:'error',title:'Update download failed',message:'Hash mismatch.'};await f.page.waitForTimeout(1100);assert(await f.page.locator('#updateBanner').isVisible());assert((await f.page.locator('#updateBanner').getAttribute('class')).includes('error'));
   // A failed install names itself, gives the reason and the manual fallback, and offers Try again instead of looping silently.
-  f.state.update={status:'ready',title:'Update ready',message:'Installed 3.2.35. Version 3.2.36 is downloaded and verified.',available:true,canInstall:true,canDownload:true,installFailed:true,notice:'Version 3.2.36 was not installed. The installed executable could not be replaced because another program held it open or access was denied. To install it by hand, close this application and copy C:\\Ready\\x.exe over C:\\Tools\\x.exe.'};await f.page.waitForTimeout(1100);
+  f.state.update={status:'ready',title:'Update ready',message:'Installed 3.2.35. Version 3.2.36 is downloaded and verified.',latestVersion:'3.2.36',available:true,canInstall:true,canDownload:true,installFailed:true,notice:'Version 3.2.36 was not installed. The installed executable could not be replaced because another program held it open or access was denied. To install it by hand, close this application and copy C:\\Ready\\x.exe over C:\\Tools\\x.exe.'};await f.page.waitForTimeout(1100);
   assert(await f.page.locator('#updateBanner').isVisible());assert((await f.page.locator('#updateBanner').getAttribute('class')).includes('warning'));assert.equal(await f.page.locator('#updateTitle').textContent(),'Update not installed');assert(/could not be replaced.*To install it by hand/.test(await f.page.locator('#updateStatus').textContent()));assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Try again');
-  f.state.update={...f.state.update,installFailed:false,notice:''};await f.page.waitForTimeout(1100);assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Install and restart');assert.equal(await f.page.locator('#updateTitle').textContent(),'Update ready');
+  f.state.update={...f.state.update,installFailed:false,notice:''};await f.page.waitForTimeout(1100);assert.equal(await f.page.locator('#updateInstallButton').textContent(),'Install and restart');assert.equal(await f.page.locator('#updateTitle').textContent(),'Version 3.2.36 is downloaded and verified');
   f.state.update={status:'current',title:'Up to date',message:'Installed.',canCheck:true};await f.page.waitForTimeout(1100);assert(!await f.page.locator('#updateBanner').isVisible());assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Updater works like Network Toolkit: See what\'s new, Remind me tomorrow, live download progress, install window with Stop copies, Settings Updates page (rule 332)',async()=>{const f=await fixture(browser);try{
+  f.state.update={status:'available',title:'Update available',message:'Installed 3.2.10. Latest 99.0.0.',installedVersion:'3.2.10',latestVersion:'99.0.0',available:true,canCheck:true,canDownload:true,autoCheck:true,releaseUrl:'https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v99.0.0',notes:['One','Two','Three','Four'],details:['Technical detail']};await f.page.waitForTimeout(1100);
+  assert(await f.page.locator('#updateBanner').isVisible());assert.equal(await f.page.locator('#updateTitle').textContent(),'Version 99.0.0 is available');
+  assert.equal(await f.page.locator('#updateDownloadButton').textContent(),"See what's new");assert(await f.page.locator('#updateLaterButton').isVisible());
+  // Every note shows in full (not only three), with the installed and new versions and the other notes.
+  await f.page.locator('#updateDownloadButton').click();assert(await f.page.locator('#updateDialog').isVisible());
+  assert.equal(await f.page.locator('#updDialogNotes li').count(),5);assert(/Also in this release/.test(await f.page.locator('#updDialogNotes').textContent()));
+  assert.deepEqual(await f.page.locator('#updDialogNotes .upd-pill').allTextContents(),['3.2.10','99.0.0']);
+  assert.equal(await f.page.locator('#updDialogGo').textContent(),'Download update');assert.equal(await f.page.locator('#updDialogCancel').textContent(),'Not now');
+  await f.page.locator('#updDialogGo').click();await f.page.waitForTimeout(1300);
+  assert.deepEqual(f.updateCalls.map(c=>c.path),['/api/update/download']);
+  assert(/12\.0 MB of 24\.0 MB \(50%\)/.test(await f.page.locator('#updDialogProgress').textContent()),await f.page.locator('#updDialogProgress').textContent());
+  assert(/Downloading 99\.0\.0/.test(await f.page.locator('#updateTitle').textContent()));assert(!await f.page.locator('#updateLaterButton').isVisible(),'no Remind me tomorrow while downloading');
+  // A finished download moves the same window on to the install question.
+  f.state.update={...f.state.update,downloading:false,canInstall:true,downloaded:true,status:'ready',phase:'ready',progress:100};await f.page.waitForTimeout(1300);
+  assert.equal(await f.page.locator('#updDialogTitle').textContent(),'Install version 99.0.0');assert.equal(await f.page.locator('#updDialogGo').textContent(),'Install and restart');assert(/Replace the current app/.test(await f.page.locator('#updDialogAsk').textContent()));
+  // Running copies: the install says so in the window and offers the Stop copies tick box; ticked, the install goes ahead.
+  await f.page.locator('#updDialogGo').click();await f.page.waitForTimeout(1300);
+  assert(/Wave 1/.test(await f.page.locator('#updDialogError').textContent()));assert(await f.page.locator('#updStopCopiesRow').isVisible());
+  await f.page.locator('#updStopCopies').check();await f.page.locator('#updDialogGo').click();await f.page.waitForTimeout(400);
+  assert.deepEqual(f.updateCalls.slice(1).map(c=>[c.path,!!c.body.stopCopies]),[['/api/update/install',false],['/api/update/install',true]]);
+  assert.deepEqual(f.dialogs,[],'no browser confirm boxes');
+ }finally{await f.close();}});
+ await check('Remind me tomorrow hides that version from the update bar and Settings, Updates holds the automatic checks switch and the notes (rule 332)',async()=>{const f=await fixture(browser);try{
+  f.state.update={status:'available',title:'Update available',message:'Installed 3.2.10. Latest 99.0.0.',installedVersion:'3.2.10',latestVersion:'99.0.0',available:true,canCheck:true,canDownload:true,autoCheck:true,nextCheckUnixMs:Date.now()+300000,notes:['One']};await f.page.waitForTimeout(1100);
+  await f.page.locator('#updateLaterButton').click();await f.page.waitForTimeout(1300);
+  assert.deepEqual(f.updateCalls.map(c=>c.body),[{remind:'download:99.0.0'}]);assert(!await f.page.locator('#updateBanner').isVisible(),'the bar hides the reminded version');
+  // The same version once downloaded is another offer and shows again.
+  f.state.update={...f.state.update,canInstall:true,status:'ready'};await f.page.waitForTimeout(1300);assert(await f.page.locator('#updateBanner').isVisible());
+  f.state.update={...f.state.update,canInstall:false,status:'available'};await f.page.waitForTimeout(1300);
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await settingsTab(f,'updates');
+  assert(await f.page.locator('#updAutoCheck').isChecked());assert(/Next automatic check/.test(await f.page.locator('#updAutoStatus').textContent()));assert(/Remind me tomorrow/.test(await f.page.locator('#updAutoStatus').textContent()));
+  assert(/One/.test(await f.page.locator('#updPageNotes').textContent()));assert(await f.page.locator('#updPageDownload').isVisible());assert.equal(await f.page.locator('#updInstalled').textContent(),'3.2.10');
+  await f.page.locator('#updAutoCheck').uncheck();await f.page.waitForTimeout(1300);
+  assert.deepEqual(f.updateCalls.at(-1).body,{autoCheck:false});assert(/turned off/.test(await f.page.locator('#updAutoStatus').textContent()));
+  await f.page.locator('#updPageDownload').click();assert(await f.page.locator('#updateDialog').isVisible(),'Download update opens the update window');
  }finally{await f.close();}});
  await check('Fluid density: text and spacing are full size on a 1440p screen, smaller at 1080p and smaller windows, and never below 10.5 px',async()=>{const f=await fixture(browser);try{
   const read=()=>f.page.evaluate(()=>{const cs=s=>getComputedStyle(document.querySelector(s));return {body:parseFloat(cs('body').fontSize),pad:parseFloat(cs('.card-body').paddingTop),tab:document.querySelector('.tab-button').getBoundingClientRect().height,small:Array.from(document.querySelectorAll('body *')).filter(e=>e.offsetParent&&Array.from(e.childNodes).some(x=>x.nodeType===3&&x.nodeValue.trim())&&parseFloat(getComputedStyle(e).fontSize)<10.5).length};});
@@ -9054,18 +9102,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  }finally{await f.close();}});
  await check('Help > Settings opts in to the Test update channel: Stable by default, ticking offers the test build, unticking goes back to Stable',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();
-  // While no test builds are offered the option and its Updates tab are not shown at all.
-  assert(await f.page.locator('#setTabUpdates').isHidden(),'Updates tab is hidden while test builds are not offered');
+  // The Updates tab always shows (rule 332); only the Test option inside it hides while test builds are not offered.
+  assert(await f.page.locator('#setTabUpdates').isVisible(),'Updates tab always shows');
+  await settingsTab(f,'updates');
   assert(await f.page.locator('#updateChannelSettings').isHidden(),'the Test channel option is hidden while test builds are not offered');
   f.state.update={...f.state.update,testChannelOffered:true};await f.page.waitForFunction(()=>!document.querySelector('#updateChannelSettings').classList.contains('hidden'));
-  await f.page.waitForSelector('#setTabUpdates:not(.hidden)');await settingsTab(f,'updates');
   assert(!(await f.page.locator('#updateTestChannel').isChecked()),'Stable is the default');
   assert(/stable release is offered in its place/.test(await f.page.locator('#updateChannelSettings').textContent()),'the setting explains returning to stable');
   await f.page.locator('#updateTestChannel').check();
   await f.page.waitForFunction(()=>/^Saved\. Test channel/.test(document.querySelector('#updateChannelStatus').textContent));
   assert(/3\.3\.0-test\.2/.test(await f.page.locator('#updateChannelStatus').textContent()));
   assert(await f.page.locator('#updateBanner').isVisible(),'the update bar offers the test build');
-  assert(/Test build available/.test(await f.page.locator('#updateTitle').textContent()));
+  assert(/Test build 3\.3\.0-test\.2 is available/.test(await f.page.locator('#updateTitle').textContent()));
   await f.page.locator('#updateTestChannel').uncheck();
   await f.page.waitForFunction(()=>/^Saved\. Stable channel/.test(document.querySelector('#updateChannelStatus').textContent));
   assert(!(await f.page.locator('#updateBanner').isVisible()),'Stable again hides the test build');
