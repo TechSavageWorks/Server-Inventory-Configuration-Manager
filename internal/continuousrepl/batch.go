@@ -23,40 +23,55 @@ const MaxCaptureBatch = 64
 func (b *BufferedSource) CaptureBatch(after Position, sizes []int, read func(int) ([]byte, error)) (Position, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.captureBatchLocked(after, sizes, read)
+}
+
+// Both intake paths must refuse a full ring or unrepresentable batch
+// before the first read. A retained batch repeats this check at commit.
+func (b *BufferedSource) checkBatchLocked(after Position, sizes []int, hasReader bool) (int64, error) {
 	if err := b.check(after.Stream); err != nil {
-		return Position{}, err
+		return 0, err
 	}
 	if after != b.head() || uint64(len(sizes)) > math.MaxUint64-after.Cursor {
-		return Position{}, ErrSequence
+		return 0, ErrSequence
 	}
-	if read == nil || len(sizes) == 0 || len(sizes) > MaxCaptureBatch {
-		return Position{}, ErrPayload
+	if !hasReader || len(sizes) == 0 || len(sizes) > MaxCaptureBatch {
+		return 0, ErrPayload
 	}
 	in := b.input
 	if err := in.check(after.Stream); err != nil {
-		return Position{}, err
+		return 0, err
 	}
 	s := in.state
 	if s.Role != inputRole || s.Phase != Streaming || s.Pending != nil {
-		return Position{}, ErrCheckpoint
+		return 0, ErrCheckpoint
 	}
-	// A callback may share the caller's sizes slice. Keep admission immutable.
-	var limits [MaxCaptureBatch]int
-	count := copy(limits[:], sizes)
 	var total int64
-	for _, n := range limits[:count] {
+	for _, n := range sizes {
 		if n < 1 || n > maxPayload || int64(frameHeader+n) > b.state.Capacity {
-			return Position{}, ErrPayload
+			return 0, ErrPayload
 		}
 		total += int64(frameHeader + n)
 	}
 	if total > maxPayload+frameHeader || total > s.Capacity {
-		return Position{}, ErrPayload
+		return 0, ErrPayload
 	}
 	if total > s.Capacity-s.Used {
-		return Position{}, ErrInputFull
+		return 0, ErrInputFull
 	}
+	return total, nil
+}
 
+func (b *BufferedSource) captureBatchLocked(after Position, sizes []int, read func(int) ([]byte, error)) (Position, error) {
+	total, err := b.checkBatchLocked(after, sizes, read != nil)
+	if err != nil {
+		return Position{}, err
+	}
+	in := b.input
+	s := in.state
+	// A callback may share the caller's sizes slice. Keep admission immutable.
+	var limits [MaxCaptureBatch]int
+	count := copy(limits[:], sizes)
 	frames := make([]byte, 0, total)
 	// The independent zero head is the durable intent for all input frames.
 	// Even if every byte lands, a crash before rearming must refuse reopen.

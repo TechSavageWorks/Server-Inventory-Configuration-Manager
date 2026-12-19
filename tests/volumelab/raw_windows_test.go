@@ -27,14 +27,23 @@ func openRaw(t *testing.T) *volume {
 
 func openRawMode(t *testing.T, async bool) *volume {
 	t.Helper()
+	return openRawMember(t, async, false)
+}
+
+func openRawMember(t *testing.T, async, second bool) *volume {
+	t.Helper()
 	assertGuest(t, "SIMM909-SRC")
+	root := "X:\\"
+	if second {
+		root = "Y:\\"
+	}
 	var fs, label [128]uint16
 	var serial, component, flags uint32
-	err := windows.GetVolumeInformation(windows.StringToUTF16Ptr("X:\\"), &label[0], uint32(len(label)), &serial, &component, &flags, &fs[0], uint32(len(fs)))
+	err := windows.GetVolumeInformation(windows.StringToUTF16Ptr(root), &label[0], uint32(len(label)), &serial, &component, &flags, &fs[0], uint32(len(fs)))
 	if err != windows.ERROR_UNRECOGNIZED_VOLUME {
 		t.Fatalf("expected RAW partition, got %q %v", windows.UTF16ToString(fs[:]), err)
 	}
-	v := openSourceMode(t, async, true)
+	v := openMember(t, async, true, second)
 	v.require(t, off)
 	_, err = volumeCtl(v.h, lockVolume, nil, async)
 	fail(t, err)

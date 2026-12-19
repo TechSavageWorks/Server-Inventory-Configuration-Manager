@@ -20,6 +20,7 @@ import (
 )
 
 const streamTestPath = "/v1/target/test-stream"
+const streamTestGroupLimit = 192 << 10
 
 type streamTestRequest struct {
 	Stream     cr.Stream
@@ -49,7 +50,7 @@ func (h *streamTestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	limit := int64(32 << 10)
 	if h.grouped {
-		limit = 192 << 10
+		limit = streamTestGroupLimit
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	var req streamTestRequest
@@ -133,7 +134,7 @@ func TestContinuousReplicationGroupProtocol(t *testing.T) {
 	check(err)
 	id := cr.Stream{Job: "test", Volume: "group", Epoch: "1234567890abcdef1234567890abcdef", Seed: seed}
 	dir := t.TempDir()
-	src, err := cr.CreateBufferedSource(dir, id, 64<<10, 64<<10)
+	src, err := cr.CreateBufferedSource(dir, id, int64(streamTestQueueLimit(t, id)), 64<<10)
 	check(err)
 	defer src.Close()
 	dst, err := cr.CreateTarget(dir, id, 64<<10)
@@ -167,7 +168,7 @@ func TestContinuousReplicationGroupProtocol(t *testing.T) {
 		}
 		req := streamTestRequest{Stream: id, Action: "group", Group: g}
 		raw := encode(req)
-		if len(raw) <= 32<<10 || len(raw) >= 192<<10 {
+		if len(raw) <= 32<<10 || len(raw) >= streamTestGroupLimit {
 			t.Fatalf("unexpected size %d", len(raw))
 		}
 		request(encode(streamTestRequest{Stream: id, Action: "group", Group: g[:1]}), http.StatusBadRequest)
@@ -178,7 +179,7 @@ func TestContinuousReplicationGroupProtocol(t *testing.T) {
 		request(encode(streamTestRequest{Stream: id, Action: "pause", Generation: 1, Group: g}), http.StatusBadRequest)
 		request(append([]byte(" "), raw...), http.StatusBadRequest)
 		request(bytes.Replace(raw, []byte("{"), []byte("{\"Generation\":0,"), 1), http.StatusBadRequest)
-		request(bytes.Repeat([]byte{' '}, (192<<10)+1), http.StatusBadRequest)
+		request(bytes.Repeat([]byte{' '}, streamTestGroupLimit+1), http.StatusBadRequest)
 		request(encode(streamTestRequest{Stream: id, Action: "group", Group: g[1:]}), http.StatusConflict)
 		check(dst.SetPaused(id, 1, true))
 		request(raw, http.StatusConflict)
@@ -469,5 +470,55 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 	check(err)
 	if previous.AppliedCursor != 93 {
 		t.Fatal("reconciliation modified the prior target")
+	}
+
+	// Hold a real paired reply across a complete Pause and Resume. Even
+	// though the target committed it, the old drain must retain the record.
+	add("waiting for a reply")
+	var held []byte
+	send := func(r cr.Record) []byte {
+		return post(streamTestRequest{Stream: id, Action: "deliver", Record: r}, http.StatusOK)
+	}
+	n, err := q.Drain(ctx, func(_ context.Context, r cr.Record) ([]byte, error) {
+		held = send(r)
+		check(q.SetPaused(id, 1, true))
+		post(streamTestRequest{Stream: id, Action: "pause", Generation: 1}, http.StatusOK)
+		add("captured during pause")
+		post(streamTestRequest{Stream: id, Action: "resume", Generation: 2}, http.StatusOK)
+		check(q.SetPaused(id, 2, false))
+		return held, nil
+	})
+	if !errors.Is(err, cr.ErrPaused) || n != 0 {
+		t.Fatalf("accepted a late reply across Resume: %d, %v", n, err)
+	}
+	restart()
+	source, err = q.Progress()
+	check(err)
+	target, err = dst.Progress()
+	check(err)
+	if source.AppliedCursor != 95 || target.AppliedCursor != 96 || source.DeferredThrough != 97 ||
+		source.PauseGeneration != 2 || target.PauseGeneration != 2 || source.Paused || target.Paused {
+		t.Fatalf("wrong positions after Resume: %+v %+v", source, target)
+	}
+	stats, err := q.DrainPaced(ctx, 1<<20, func(_ context.Context, r cr.Record) ([]byte, error) {
+		reply := send(r)
+		if r.Sequence == 2 {
+			duplicate, err := dst.Progress()
+			check(err)
+			if !bytes.Equal(reply, held) || duplicate != target {
+				t.Fatal("retry changed the committed reply or target")
+			}
+		}
+		return reply, nil
+	})
+	check(err)
+	restart()
+	source, err = q.Progress()
+	check(err)
+	target, err = dst.Progress()
+	check(err)
+	if stats.ConfirmedRecords != 2 || stats.FinalBacklog != 0 || source.StoredBytes != 0 ||
+		source.AppliedCursor != 97 || target.AppliedCursor != 97 {
+		t.Fatalf("paired retry did not converge: %+v %+v %+v", stats, source, target)
 	}
 }

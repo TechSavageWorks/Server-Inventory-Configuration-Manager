@@ -189,6 +189,10 @@ func (q *sourceQueue) capture(r Record) error {
 func (q *sourceQueue) Next() (Record, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	return q.nextLocked()
+}
+
+func (q *sourceQueue) nextLocked() (Record, error) {
 	s := q.state
 	if err := q.streaming(s.ID); err != nil {
 		return Record{}, err

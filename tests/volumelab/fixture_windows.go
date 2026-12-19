@@ -20,6 +20,8 @@ const (
 	WindowSize = 16 << 10
 	Operations = 48
 	Records    = Operations + Operations/4
+
+	SoakHold = 100
 )
 
 func CheckGuest(guest string) error {
@@ -76,15 +78,97 @@ func Reference(epoch string) (cr.Position, []byte, error) {
 }
 
 func windowReference(epoch string, writes int) (cr.Position, []byte, error) {
+	return rawReference(epoch, "locked-window", writes)
+}
+
+// Only the private paired tests select these fixed profiles. The peer
+// cannot provide a queue size, run duration, path or workload.
+type RawWorkload struct {
+	volume  string
+	writes  int
+	input   int
+	History int
+	wait    bool
+}
+
+func RawProfile(stage string) (RawWorkload, bool) {
+	p := RawWorkload{volume: "locked-soak", writes: 2400, input: 1 << 20, History: 16 << 20, wait: true}
+	switch stage {
+	case "raw-soak":
+		p.wait = false
+	case "raw-batch":
+	case "raw-pressure":
+		p.volume, p.input = "locked-pressure", 320<<10
+	case "raw-hour":
+		p.volume, p.writes, p.History = "locked-hour", 28800, 160<<20
+	default:
+		return RawWorkload{}, false
+	}
+	return p, true
+}
+
+func (p RawWorkload) Reference(epoch string) (cr.Position, []byte, error) {
+	if p.writes <= 0 || p.input <= 0 || p.History <= 0 {
+		return cr.Position{}, nil, cr.ErrReconcile
+	}
+	return rawReference(epoch, p.volume, p.writes)
+}
+
+func (p RawWorkload) records() uint64 {
+	return uint64(p.writes + p.writes/4)
+}
+
+// The immediate and batched schedules have the same evidence layout.
+func savedProfile(volume string) (RawWorkload, bool) {
+	for _, stage := range []string{"raw-soak", "raw-pressure", "raw-hour"} {
+		if p, ok := RawProfile(stage); ok && p.volume == volume {
+			return p, true
+		}
+	}
+	return RawWorkload{}, false
+}
+
+// A separate identity and a different seed keep an abandoned window
+// distinct even when the next writer uses the same range and sequence.
+func RearmReference(epoch string) (cr.Position, []byte, error) {
+	return rawReference(epoch, "locked-rearmed", Operations)
+}
+
+// The previous device saw eight writes and two flushes. Restart from
+// those bytes in a new stream, with its own flush counter. Four further
+// writes leave part of the second, unjournaled group intact.
+const recoveredVolume = "locked-recovered"
+const recoveredWrites = 4
+
+func RecoveredReference(epoch string) (cr.Position, []byte, error) {
+	return rawReference(epoch, recoveredVolume, recoveredWrites)
+}
+
+func rawSeed(volume string) []byte {
+	seed := Baseline()
+	if volume == "locked-rearmed" {
+		_, last := WriterBlock(1)
+		copy(seed, last)
+	}
+	if volume == recoveredVolume {
+		for i := 0; i < 8; i++ {
+			at, block := WriterBlock(i)
+			copy(seed[at:], block)
+		}
+	}
+	return seed
+}
+
+func rawReference(epoch, volume string, writes int) (cr.Position, []byte, error) {
 	if _, err := cr.NewCheckpoint(epoch); err != nil {
 		return cr.Position{}, nil, err
 	}
-	image := Baseline()
+	image := rawSeed(volume)
 	seed, err := cr.MeasureSeed(0, bytes.NewReader(image))
 	if err != nil {
 		return cr.Position{}, nil, err
 	}
-	id := cr.Stream{Job: "volume-lab", Volume: "locked-window", Epoch: epoch, Seed: seed}
+	id := cr.Stream{Job: "volume-lab", Volume: volume, Epoch: epoch, Seed: seed}
 	tip := id.Boundary()
 	// Build directly from the writer's calls, independently of the
 	// source-side decoder, driver sequence and slot layout.
@@ -120,7 +204,7 @@ func SealedSeed(dir string, want cr.Position) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !bytes.Equal(marker, want.Digest[:]) || !bytes.Equal(seed, Baseline()) {
+	if !bytes.Equal(marker, want.Digest[:]) || !bytes.Equal(seed, rawSeed(want.Stream.Volume)) {
 		return nil, cr.ErrReconcile
 	}
 	return seed, nil

@@ -45,7 +45,14 @@ func decodeFrames(want cr.Position, page, body []byte, capacity int, target bool
 }
 
 func decodeFramesAt(want cr.Position, page, body []byte, capacity int, target bool, generation uint64) ([]cr.Record, error) {
-	if len(page) != 4096 || want.Cursor == 0 || want.Cursor > maxMixedRecords ||
+	limit := uint64(maxMixedRecords)
+	if profile, ok := savedProfile(want.Stream.Volume); ok {
+		if !target || capacity != profile.History || generation != 5 || want.Cursor != profile.records() {
+			return nil, cr.ErrReconcile
+		}
+		limit = profile.records()
+	}
+	if len(page) != 4096 || want.Cursor == 0 || want.Cursor > limit ||
 		want.Stream.Seed.Cursor != 0 || len(body) > capacity {
 		return nil, cr.ErrReconcile
 	}
@@ -72,7 +79,7 @@ func decodeFramesAt(want cr.Position, page, body []byte, capacity int, target bo
 		return nil, cr.ErrReconcile
 	}
 	if target {
-		if (generation != 3 && (generation != 5 || want.Stream.Volume != "ntfs-hold")) || h.Role != "target" || !h.Paused || h.PauseGeneration != generation || h.Applied != h.Captured || h.Used != len(body) {
+		if (generation != 3 && generation != FinalGeneration(want.Stream)) || h.Role != "target" || !h.Paused || h.PauseGeneration != generation || h.Applied != h.Captured || h.Used != len(body) {
 			return nil, cr.ErrReconcile
 		}
 	} else if h.Role != "capture" || h.Applied != 0 || h.Paused || h.PauseGeneration != 0 || len(body) != capacity {

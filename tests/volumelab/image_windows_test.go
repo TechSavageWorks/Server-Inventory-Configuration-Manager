@@ -45,10 +45,14 @@ type ntfsInput struct {
 
 func beginNTFS(t *testing.T, epoch, mode string, at int, baseline []byte, before [32]byte) *ntfsInput {
 	t.Helper()
+	return beginNTFSAt(t, transferRoot(epoch, "ntfs"), epoch, mode, at, baseline, before)
+}
+
+func beginNTFSAt(t *testing.T, dir, epoch, mode string, at int, baseline []byte, before [32]byte) *ntfsInput {
+	t.Helper()
 	if len(baseline) != scratchBytes || sha256.Sum256(baseline) != before {
 		t.Fatal("invalid NTFS capture boundary")
 	}
-	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-ntfs")
 	fail(t, os.Mkdir(dir, 0700))
 	// The extra eight bytes hold only the logical flush sequence. They
 	// are initialized separately by the receiver, never written to X.
@@ -111,7 +115,12 @@ func copyNTFSQueue(t *testing.T, head, ring, queue []byte) string {
 
 func rejectInterruptedGroup(t *testing.T, tip cr.Position, head, ring, queue []byte) {
 	t.Helper()
-	if _, err := decodeInput(tip, head, ring, NTFSHistory); !errors.Is(err, cr.ErrReconcile) {
+	rejectInterruptedInput(t, tip, head, ring, queue, NTFSHistory)
+}
+
+func rejectInterruptedInput(t *testing.T, tip cr.Position, head, ring, queue []byte, capacity int) {
+	t.Helper()
+	if _, err := decodeInput(tip, head, ring, capacity); !errors.Is(err, cr.ErrReconcile) {
 		t.Fatal("decoder accepted an interrupted group")
 	}
 	q, err := cr.OpenBufferedSource(copyNTFSQueue(t, head, ring, queue), tip.Stream)
@@ -127,7 +136,7 @@ func rejectInterruptedGroup(t *testing.T, tip cr.Position, head, ring, queue []b
 // A loss may race an in-progress commit. It is possible for the paused
 // journal to lead the driver's last receipt by up to one complete group.
 // Inspect it read-only. A valid prefix must never become a final image.
-func inspectPrefix(t *testing.T, epoch string, gap reply) {
+func readFailedPrefix(t *testing.T, epoch string, gap *reply) (cr.Position, []cr.Record) {
 	t.Helper()
 	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-ntfs")
 	if _, err := os.Lstat(filepath.Join(dir, "image.seal")); !errors.Is(err, os.ErrNotExist) {
@@ -145,23 +154,34 @@ func inspectPrefix(t *testing.T, epoch string, gap reply) {
 	}
 	fail(t, json.Unmarshal(bytes.TrimRight(ring[32:4096], "\x00"), &h))
 	if h.ID.Job != "volume-lab" || h.ID.Epoch != epoch || h.ID.Volume != "ntfs-mixed" ||
-		h.Captured < gap.ack || h.Captured > gap.tail || h.Captured-gap.ack > cr.MaxCaptureBatch {
+		h.Captured > maxMixedRecords || (gap != nil &&
+		(h.Captured < gap.ack || h.Captured > gap.tail || h.Captured-gap.ack > cr.MaxCaptureBatch)) {
 		t.Fatal("unexpected prefix identity or length")
 	}
 	tip := cr.Position{Stream: h.ID, Cursor: h.Captured, Digest: h.Tail}
+	var records []cr.Record
 	if bytes.Equal(head, make([]byte, sha256.Size)) {
 		rejectInterruptedGroup(t, tip, head, ring, read("source.crq", 4096+64<<10))
 		t.Logf("no seal, interrupted group after %d, both decoder and journal refused recovery", h.Captured)
 	} else {
-		records, err := decodeInput(tip, head, ring, NTFSHistory)
+		var err error
+		records, err = decodeInput(tip, head, ring, NTFSHistory)
 		fail(t, err)
-		t.Logf("no seal, %d verified prefix records, %d committed beyond driver receipt", len(records), h.Captured-gap.ack)
+		if gap != nil {
+			t.Logf("no seal, %d verified prefix records, %d committed beyond driver receipt", len(records), h.Captured-gap.ack)
+		}
 	}
 	for _, marker := range [][]byte{nil, head} {
 		if _, _, err := sealedImage(epoch, marker, head, ring); !errors.Is(err, cr.ErrReconcile) {
 			t.Fatal("receiver accepted an unsealed prefix")
 		}
 	}
+	return tip, records
+}
+
+func inspectPrefix(t *testing.T, epoch string, gap reply) {
+	t.Helper()
+	readFailedPrefix(t, epoch, &gap)
 	initial := pattern(fileSize, 911)
 	copy(initial, epoch)
 	states, _ := witness(initial, "mixed")
@@ -250,7 +270,24 @@ func receivedFrames(t *testing.T, base string, tip cr.Position) ([]cr.Record, io
 	return receivedFramesAt(t, base, tip, FinalGeneration(tip.Stream))
 }
 
-func receivedFramesAt(t *testing.T, base string, tip cr.Position, generation uint64) ([]cr.Record, io.Reader) {
+// A receipt check reopens the journal with exclusive access. Paired
+// replays close the section immediately after the last seed byte.
+// Cleanup still covers a failed assertion or a caller using only frames.
+type receiverSeed struct {
+	io.Reader
+	file *os.File
+}
+
+func (s *receiverSeed) Close() error {
+	if s.file == nil {
+		return nil
+	}
+	err := s.file.Close()
+	s.file = nil
+	return err
+}
+
+func receivedFramesAt(t *testing.T, base string, tip cr.Position, generation uint64) ([]cr.Record, io.ReadCloser) {
 	t.Helper()
 	path := filepath.Join(base+"-target", "target.crq")
 	info, err := os.Lstat(path)
@@ -261,7 +298,12 @@ func receivedFramesAt(t *testing.T, base string, tip cr.Position, generation uin
 	}
 	f, err := os.Open(path)
 	fail(t, err)
-	t.Cleanup(func() { f.Close() })
+	seed := &receiverSeed{io.NewSectionReader(f, 4096, scratchBytes), f}
+	t.Cleanup(func() {
+		if err := seed.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	page := make([]byte, 4096)
 	_, err = f.ReadAt(page, 0)
 	fail(t, err)
@@ -296,7 +338,7 @@ func receivedFramesAt(t *testing.T, base string, tip cr.Position, generation uin
 		}
 	}
 	t.Logf("target reopened paused at generation %d, rejected four journal changes, chain=%x", generation, tip.Digest)
-	return records, io.NewSectionReader(f, 4096, scratchBytes)
+	return records, seed
 }
 
 func replayImage(t *testing.T, epoch string, s NTFSSeal, records []cr.Record, seed io.Reader) {

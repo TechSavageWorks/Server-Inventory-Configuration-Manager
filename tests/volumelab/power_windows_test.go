@@ -109,4 +109,33 @@ func TestPowerRecovery(t *testing.T) {
 	v.receive(t)
 	v.do(t, reset, 0)
 	t.Log("flushed source data survived, stale instance refused at matching epoch and sequence")
+
+	// Make even the count and the loss eligible on the replacement
+	// instance. Borrow only the stale device ID from the prior boot.
+	// Rewriting the same block keeps the interrupted writer's bytes.
+	v.do(t, arm, 0)
+	for i := 0; i <= depth; i++ {
+		fail(t, rawIO(v.h, rawBase, want, true))
+	}
+	fail(t, windows.FlushFileBuffers(v.h))
+	hint := v.do(t, readDirty, 0)
+	count := le.Uint64(hint.payload)
+	if count != depth+1 || hint.loss != 1 || hint.tail != depth || hint.ack != 0 {
+		t.Fatalf("unexpected restart gap %s", hint)
+	}
+	old := v.key
+	copy(old.instance[:], cmd[8:24])
+	v.reject(t, encode(old, rearmDirty, count), replyBytes)
+	if current := v.do(t, readDirty, 0); current.identity != hint.identity || !bytes.Equal(current.payload, hint.payload) {
+		t.Fatal("foreign instance changed the replacement sample")
+	}
+	fail(t, rawIO(v.h, rawBase, got, false))
+	if !bytes.Equal(got, want) {
+		t.Fatal("stale rearm trial changed the restored block")
+	}
+	// Abandon this deliberate gap. There is no publication or recovery
+	// claim for the part of the ring lost in either boot.
+	v.do(t, reset, 0)
+	v.require(t, off)
+	t.Log("stale rearm refused at matching new epoch and sampled count")
 }

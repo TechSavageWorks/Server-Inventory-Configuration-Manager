@@ -24,7 +24,7 @@ func (in *ntfsInput) patch(r reply, seq, base, tail uint64, mode uint32) ([]byte
 	if r.flags&uncertainFlag == 0 {
 		return ntfsPatch(r, seq, base, tail, mode)
 	}
-	if (in.Mode != "points" && in.Mode != "ledger" && in.Mode != "delete" && in.Mode != "crash" && in.Mode != "hold") || r.flags != flushFlag|firstFlag|lastFlag|uncertainFlag {
+	if (in.Mode != "points" && in.Mode != "ledger" && in.Mode != "delete" && in.Mode != "crash" && in.Mode != "hold" && !in.pointSeed().joint()) || r.flags != flushFlag|firstFlag|lastFlag|uncertainFlag {
 		return nil, cr.ErrReconcile
 	}
 	r.flags &^= uncertainFlag
@@ -42,16 +42,21 @@ func (in *ntfsInput) pointSeed() PointSeed {
 
 func writePoint(t *testing.T, dir, name string, value any) []byte {
 	t.Helper()
+	return writePointLimit(t, dir, name, value, 4096)
+}
+
+func writePointLimit(t *testing.T, dir, name string, value any, limit int64) []byte {
+	t.Helper()
 	b, err := pointBlob(value)
 	fail(t, err)
 	tmp := name + ".pending"
 	saveNew(t, filepath.Join(dir, tmp), b)
-	if !bytes.Equal(b, inputFiles(t, dir)(tmp, 4096)) {
+	if !bytes.Equal(b, inputFiles(t, dir)(tmp, limit)) {
 		t.Fatal("changed point before publication")
 	}
 	fail(t, windows.MoveFileEx(windows.StringToUTF16Ptr(filepath.Join(dir, tmp)),
 		windows.StringToUTF16Ptr(filepath.Join(dir, name)), windows.MOVEFILE_WRITE_THROUGH))
-	return inputFiles(t, dir)(name, 4096)
+	return inputFiles(t, dir)(name, limit)
 }
 
 // NTFS can submit metadata writes while taking the lock, even after
@@ -60,7 +65,7 @@ func writePoint(t *testing.T, dir, name string, value any) []byte {
 // access before any extended reads and never issue a direct write.
 func lockForPoint(t *testing.T, v *volume) {
 	t.Helper()
-	h := openVolume(t, false, true)
+	h := openScratch(t, false, true, v.second)
 	defer windows.CloseHandle(h)
 	fail(t, windows.CloseHandle(v.h))
 	v.h = windows.InvalidHandle

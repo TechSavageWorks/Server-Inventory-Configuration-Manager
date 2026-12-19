@@ -148,7 +148,7 @@ func labSource(ctx context.Context, dir, test string, peer labPeer) (string, err
 	if err != nil {
 		return "", err
 	}
-	if head != tip || p.AppliedCursor != tip.Cursor || p.StoredBytes != 0 || p.Pending || p.DeferredThrough != 0 {
+	if head != tip || p.AppliedCursor != tip.Cursor || p.StoredBytes != 0 || p.Pending || p.DeferredThrough != 0 || p.Paused || p.PauseGeneration != 2 {
 		return "", errors.New("source still owes data after restart")
 	}
 	return fmt.Sprintf("cursor %d, SHA-256 %x", tip.Cursor, sha256.Sum256(image)), q.Close()
@@ -224,6 +224,17 @@ func (r *labReceiver) reopenAndCheck(n int) error {
 		return err
 	}
 	h.target = target
+	p, err := target.Progress()
+	if err != nil {
+		return err
+	}
+	var generation uint64
+	if n == processChanges {
+		generation = 2
+	}
+	if p.Paused || p.PauseGeneration != generation {
+		return errors.New("unexpected target Pause generation on reopen")
+	}
 	image, tip, err := target.FixtureImage()
 	if err != nil {
 		return err

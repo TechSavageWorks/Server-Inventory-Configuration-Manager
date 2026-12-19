@@ -1,6 +1,2210 @@
 # Continuous replication development handoff
 
+The [current Windows lab results](#checkpoint-61-resumption) cover the owner-authorized continuation of checkpoint 61 after the [Cloud handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1077030edc55bc55d0c1778a2093292358b2104b). Windows testing continued after the [writer recovery handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7808100521). Keep the engine inactive and the existing replication methods and Pause unchanged.
+
+## Writer history costs and a separate decision holder
+
+**December 18–19, 2026 · Development only.** The owner returned `feat/continuous-replication-foundation` to Cloud at [7310c26b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7310c26bf67a1ae9cd2be964543f5b453394e086). The eleven Go commits end at [88e7988c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/88e7988c389bd4bf993c2890b7f7e26e2f7f09a8). [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7852420464) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7852422650) track this checkpoint. Keep the engine inactive. The application does not import this package. No changes to existing replication methods, defaults, services, jobs or Pause. Keep the [Windows checkpoint](#checkpoint-61-resumption) and [earlier Cloud results](#independent-writer-decisions-and-recovery-measurements) separate.
+
+### Checking every writer record
+
+The control [8542051c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8542051ca08d748ea38e566b13838ecf7a199e13) adds measurements and an independent replay to the original implementation. The reader in [3716d05c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3716d05cd7e577ddc50ce8afe46d5f96b77e3458) keeps the exact verified bytes for one locked owner's lifetime. Each subsequent check rereads the bytes and probes the end. A reopen starts from the signed files again. [afd1775d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/afd1775d0f6635283229d9cb359c5bc693801379) reads up to 256 known entries at a time. At most four workers verify individual signatures before the reader checks positions and links in order. A suffix of unknown length keeps its original entry-by-entry checks.
+
+The active copy retains at most 4,456,448 bytes. The sealed copies share an 8,913,152-byte limit. [009a4082](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/009a40829cf3f4a4be856624ed630bbaa05ea653) keeps whole files that fit, then streams the remainder through SHA-256. Both parts must agree with the signed replay between the first and last reads. A valid independent decision cannot replace a missing predecessor. This does not assume immutable storage or trust file lengths or modification times. The owner still needs private directories and cooperating processes.
+
+**Controlled comparison.** Cloud used Linux amd64, Go 1.20.14, four Go execution slots and a 384 MiB Go memory target. Two prebuilt binaries ran twelve trials serially in this comparison. Both sides used identical workload settings. Continuation tests used the earlier test participant and the same independent replay. In the shorter comparison the control ran first in pairs one and four. The candidate ran first in pairs two and three. The candidate ran first for the single-file limit and second for the full two-file test. The previously reported 106.27 and 209.07 ms per switch came from windows that shared compute. Keep those observations separate from these matched comparisons.
+
+| Workload | Control | [afd1775d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/afd1775d0f6635283229d9cb359c5bc693801379) | Change |
+| --- | ---: | ---: | ---: |
+| 16,383 switches to the original limit | 859.781 s | 129.754 s | −84.9% |
+| 16 reopen checks within that run | 19.175 s | 8.124 s | −57.6% |
+| 4,094 switches with two rollovers, median of four runs | 105.866 s | 55.443 s | −47.6% |
+| 32,766 switches with two full rollovers and replay | 3,750.148 s | 649.449 s | −82.7% |
+| CPU for that full run | 3,684.798 s | 654.381 s | −82.2% |
+| Four full or child reopen checks within it | 14.129 s | 5.237 s | −62.9% |
+| Two interrupted rollovers plus their resumes | 20.542 s | 7.792 s | −62.1% |
+| Peak resident memory in the full run | 22.6 MiB | 41.2 MiB | +81.9% |
+
+All four pairs favored the candidate. At the original limit one slot remained. Both implementations refused a release and a new writer without advancing. For the two full files the switch phases averaged 111.46 and 18.35 ms per switch respectively. The test process made 50,820,207 and 24,180,451 logical reads and read 1,175,129,562,409 and 1,175,129,529,027 bytes. Linux process counters include replies and the counters themselves. They exclude the child and do not measure physical disk work. The largest sampled Go heap rose from 3.0 to 17.1 MiB. The time per switch still grows with the history. Its first 1,024 switches averaged 11.81 ms and the last 1,023 averaged 23.57 ms.
+
+A separate three-file benchmark isolated repeated byte checks after initial capture. Each method read all 13,369,592 bytes 48 times in each of four batches. Keeping the first two files within budget reduced the median check from 31.74 to 11.78 ms. The signed-history tests separately rejected changed seals, disagreement during replay and missing files on both sides of the memory boundary.
+
+**Reversing the order.** The final reader ran first at [88e7988c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/88e7988c389bd4bf993c2890b7f7e26e2f7f09a8). The identical control binary from [8542051c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8542051ca08d748ea38e566b13838ecf7a199e13) ran second. An interrupted supplemental control has an intact log through 19,455 switches, including the first rollover. Its Cloud command session ended without an exit status. All calculations exclude it. A complete control restarted from new fixtures with the same settings.
+
+| Two full rollovers | Repeated control | Final reader |
+| --- | ---: | ---: |
+| Elapsed time | 3,538.205 s | 567.131 s |
+| CPU | 3,473.905 s | 587.047 s |
+| Four reopens | 13.121 s | 5.353 s |
+| Lost rollovers and resumes | 19.730 s | 7.836 s |
+| Mean switch phase | 105.17 ms | 15.81 ms |
+| Parent logical reads in switch phases | 50,815,809 | 24,175,998 |
+| Logical bytes in those reads | 1,175,129,558,036 | 1,175,129,524,574 |
+| Peak resident memory | 22.6 MiB | 42.0 MiB |
+
+Elapsed time fell 84.0% with 52.4% fewer parent read calls and nearly unchanged logical bytes. Peak resident memory rose 85.5%. Both full runs independently replayed 65,537 decisions and verified 131,081 signatures. Each recorded one successful writer call and no calls during rollover.
+
+For the original single-file limit and the shorter two-rollover case the order was final reader, control, control, final reader within each workload. The two control times at the single-file limit were 825.034 and 812.324 seconds. The final reader took 99.820 and 107.816 seconds. Median elapsed time fell from 818.679 to 103.818 seconds, including a drop from 18.446 to 7.195 seconds for the 16 reopens. Single-file process read counters were unavailable at exit. For 4,094 switches and two rollovers the medians were 94.939 and 46.371 seconds. Each of the five additional paired comparisons favored the final reader. The evidence includes each separate observation.
+
+### Who retains the decision
+
+[d71c6c50](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d71c6c507692d7509551671323a2db19154b5dea) adds an opt-in [decision holder](../internal/continuousrepl/decision_store.go) and [client](../internal/continuousrepl/decision_register.go) for new stopped pairs. [0725eb02](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0725eb029f8ed1e1ebcbb7f4129661f15310235d) exercises them across a private pipe to a child test process. This holder has no network endpoint or background service. The old register and its histories keep their original format.
+
+1. Provision a new, dedicated directory with `CreateDecisionHolder` once. Keep the holder signing key, enrollment pin and durable storage independent of both site restores. The client and role signers are distinct. The original signed enrollment marker binds the grant lineage. Starting a replacement enrollment with the same keys cannot open the original copies.
+2. Use `DecisionPin.Register` from the first creation onward. Send each request once. The client verifies a response tied to its fresh challenge. The exclusive owner checks both locked file identities, all signed history bytes and the receipt. An advance must replace the exact current point. A second proposal from that point fails even if identical.
+3. Flush and read back the signed append in `decisions.log` before updating `decisions.tip`. Flush, read back and check both files before replying. A lost reply conveys no writer permission. Reopen with the original identity. Read the exact independent point and compare it to both stopped applications, votes, local history and floor. A consumed reservation stays consumed. Use `RoleHistory.Resume` only for the verified committed successor. Never vote again to resolve uncertainty.
+4. On restart `OpenDecisionHolder` verifies the original marker, every signature, index and predecessor, and the exact final receipt. It can complete a receipt that is exactly one entry behind after reverifying and flushing the complete signed successor. Missing, torn or conflicting evidence blocks use. Preserve the files. Nothing in the two sites can supply a missing independent decision.
+
+The holder retains one 136-byte marker and up to 131,071 decisions, at most 17,825,792 bytes in the log plus a 136-byte receipt. The in-memory log copy has the same cap. File buffers, temporary allocations, the local writer history, and application data cost additional memory. An interval needs space for both decisions before it begins. Retain exhausted evidence for reconciliation. There is no automatic replacement or reset.
+
+### Interrupted decisions and restored sites
+
+The extended selection passed 40 tests and 276 subtests in each ordinary, single-CPU race and four-CPU race pass. Counts below are per pass.
+
+- Nine interruption points covered enrollment, release, acceptance, reservation and confirmation in both directions where applicable. Of 81 cases, 54 retained the exact decision and 27 blocked. Losing confirmation after a writer invocation did not cause a second invocation.
+- With one interval per file, 12 of 18 interrupted bridges across two boundaries recovered the exact successor, four blocked on torn evidence and two kept the original point. No rollover invoked a writer. [3efcd089](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3efcd0899d2cc942aec8c8973a898c108e7e900d) interrupted recovery itself at four more points. A partial receipt stayed blocked. Each other case recovered the same release and allowed one subsequent write.
+- [c3177c59](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/c3177c598b4b5325eeb05cb46d87c3e0a8e87793) stopped a separate client at 34 local flush, reply and application boundaries and stopped both processes together in six more cases. Twenty-four incomplete local states refused to open. The ten expected writer markers matched the original operations. Two further holder restarts checked the exact recovered outcome.
+- [88e7988c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/88e7988c389bd4bf993c2890b7f7e26e2f7f09a8) injected read, write and flush errors during recovery of a spent reservation with a current or one-step-behind receipt. Thirteen cases recovered the same reservation on two clean opens. Both opens refused the torn receipt and left the files intact. No writer ran. The separate focused runs covered these 14 cases seven times.
+- Eight concurrent proposals had exactly one winner in each of three rounds. Six contests between two stopped owners had one durable decision apiece. Only the two unambiguous winners called their writers. The tests also withdrew the holder at seven application steps, during inspection and just after a reservation.
+- Restoring or losing either site's application files or votes, or both sets together, produced no unauthorized call. [8c8649d6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8c8649d6e46f04d90caa56d4b4c7d9438c9acb78) repeated the checks on stopped SQLite databases and their write-ahead logs. Twelve stale or missing combinations failed, three current backups recovered, and three authorized writes committed 48 movements. SQL replay matched all seven stops and their next movements.
+
+**Independent storage is a prerequisite.** Restoring both sites and both holder files together revived a previously valid grant in the negative control. The control checked the grant without invoking a writer. These tests use distinct paths and process lifetimes on one Cloud computer. They cannot establish physical independence, live writer exclusion or durability across power loss.
+
+### The separate process at full capacity
+
+Using the same final Go revision, the separate holder completed two full rollovers and then a four-rollover test. These measurements include a different participant, private pipe requests, two durable files and restarts. Keep them separate from the matched reader comparisons above.
+
+| Ordinary trial | Two rollovers | Four rollovers |
+| --- | ---: | ---: |
+| Switches | 32,766 | 65,532 |
+| Decisions | 65,537 | 131,071 |
+| Signatures verified in the independent replay | 131,081 | 262,155 |
+| Elapsed time | 893.140 s | 4,711.964 s |
+| CPU time | 905.050 s | 4,928.089 s |
+| Holder starts | 4 | 6 |
+| Holder open time | 4.387 s | 12.073 s |
+| Holder logical bytes read on requests | 1,753,307,466,977 | 7,011,860,791,315 |
+| Parent logical bytes read during switches | 1,175,098,865,950 | 4,686,584,959,391 |
+| Peak individual process RSS | 43.1 MiB | 64.1 MiB |
+
+The first four-file run lost its Cloud session after 37,886 switches and two rollovers. Keep its partial log separate. The complete repeat used the same binary, settings and fresh data. Each rollover lost its reply or the process, verified the exact successor on restart and made no writer call. The last rollover reached decision 131,069. One verified write spent the last two decisions. A further release and a further reservation both returned `ErrBudget` with no additional callback, even though the active local file still had room.
+
+Mean time per switch was 15.40, 36.01, 63.43 and 165.74 ms by file in the complete four-rollover run. The fourth file required streaming from the sealed history beyond the retained prefix. The holder also checked a growing log. The largest heap samples were 25.58 MiB in the parent and 34.47 MiB in the holder. Samples can miss peaks. The two read counters cover different time intervals. Reaching capacity does not establish an acceptable operating limit.
+
+The race build completed 16,383 switches with one full rollover in 2,184.050 seconds and 32,766 switches with two in 7,366.153 seconds. Independent replay checked 32,770 and 65,537 decisions respectively. The two-rollover run had the same 131,081 signature checks, four holder starts and single verified writer call as its ordinary counterpart. No race was reported. The four-rollover run used the ordinary build. The extended race selection also reached decision 131,071 in a separate test that preconstructed the prefix and used the client for the final decision.
+
+### Comparing stopped SQLite applications
+
+The [SQLite fixture](../tests/continuousrepl/decision_stock_test.go) used the same application histories as the earlier register, now with the decision process. The 22 combinations of 256 or 8,192 rows and a single history or rollover every one through ten intervals each matched six earlier observations. Across the ordinary and race passes, all 44 histories agreed on writer calls, outcomes, movement counts and final contents. They covered 7,040 movements, 176 switches, 264 writer grants, 1,452 reopens, 108 rollovers, 768 lost replies, 812 process starts and 88 refusals of restored state.
+
+[ee81924b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ee81924bd601d36a58666c49df1f8cb76ae5e340) retained a single database, enrollment and history across repeated returns. The following counts are per build. Both ordinary and race builds matched independent SQL reconstruction of the balances, ordered movements and next movement at each stop. The verifier checked the expected write-ahead log at each stage and the chain of application digests across cycles.
+
+| Cycles | Rollover interval | Stops | Movements | Writer calls | Switches | Reopens | Rollovers | Lost replies | Starts | Decisions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 5 | 257 | 2,048 | 192 | 64 | 930 | 51 | 372 | 405 | 565 |
+| 16 | 1 | 129 | 1,024 | 96 | 32 | 466 | 128 | 289 | 306 | 386 |
+
+Each cycle included two stale-state checks and one outage. The two builds produced the same final digest chain for each workload (`f3566e33270e` and `df6bf666d95e` prefixes respectively).
+
+Two one-hour trials rotated complete histories with 256, 1,024, 2,048 and 8,192 rows. They rolled after every interval and finished the history underway at one hour. Independent SQL reconstruction matched all 2,651 stops and the next movement at each. All 104 shared histories had identical digest chains. These endurance runs shared compute. Do not use their counts for a throughput comparison.
+
+| Build | Seconds | Histories | Movements | Grants | Switches | Reopens | Rollovers | Lost replies | Starts | Stale states refused |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | 3,603.53 | 137 | 21,824 | 822 | 548 | 4,521 | 1,370 | 3,425 | 3,562 | 274 |
+| Race | 3,635.95 | 104 | 16,640 | 624 | 416 | 3,432 | 1,040 | 2,600 | 2,704 | 208 |
+
+### Verification and retained attempts
+
+The ordinary and race suites at [88e7988c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/88e7988c389bd4bf993c2890b7f7e26e2f7f09a8) retained all 1,365 earlier results by name and multiplicity. Each setting passed 1,436 results with 71 additions and no skips. The 334 engine tests and 1,001 subtests, 16 SQLite tests and 72 subtests, and eight application Pause tests and five subtests matched across the ordinary run and the two race settings. Engine statement coverage was 5,047 of 5,428. A separate comparison on the extended prior selection retained 371 cases and matched all 107 recorded outcomes. It added `TestGuardReplayBatches`. Linux and Windows amd64 vet, ordinary test compilation, layout, baseline, release notes, report renderer and application import checks passed.
+
+Each listed revision passed all 25 hosted CI jobs and its handoff check. For the last two revisions the only extra Windows engine tests compared with Linux were `TestWindowsObservedFixtureReplay` and `TestWindowsObservationCancellation`. Application names matched the reference across all five checkpoints, with 1,974 passing tests, 567 subtests, 24 Pause tests among the passes and ten pre-existing skips. The final documentation revision and hosted results are recorded on [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7852422650).
+
+| Revision | Hosted checks | Windows engine tests | Subtests | Engine seconds |
+| --- | --- | ---: | ---: | ---: |
+| [8542051c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8542051ca08d748ea38e566b13838ecf7a199e13) | [CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50382216195) · [Handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50382216248) | 304 | 966 | 559.048 |
+| [afd1775d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/afd1775d0f6635283229d9cb359c5bc693801379) | [CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50393231096) · [Handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50393230683) | 311 | 966 | 526.113 |
+| [009a4082](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/009a40829cf3f4a4be856624ed630bbaa05ea653) | [CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50399832997) · [Handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50399833167) | 313 | 966 | 440.048 |
+| [ee81924b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ee81924bd601d36a58666c49df1f8cb76ae5e340) | [CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50405197136) · [Handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50405197214) | 334 | 998 | 497.032 |
+| [88e7988c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/88e7988c389bd4bf993c2890b7f7e26e2f7f09a8) | [CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50408692233) · [Handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50408692163) | 336 | 1,001 | 540.024 |
+
+- The [first CI attempt](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50399832997/attempts/1) at [009a4082](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/009a40829cf3f4a4be856624ed630bbaa05ea653) had 23 successful jobs, one [Linux UI failure](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50399832997/job/155499287697) and one dependent skip. The disabled-control explanation check at `scripts/test_workspace.cjs:2529` passed on the [retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50399832997/job/155510002871) of the failed set at the same merge `498108ef`. The original cause remains undetermined. No UI code or workflow changed. No earlier assertion was removed or weakened, and existing timeouts stayed in place.
+- Initial test builds caught a missing SHA-256 import and a positional test initializer after the optional client input was added. The corrected tests passed. Two early evidence checks treated the rollback label as a number and counted a bridge before its stop. Correcting the checks reproduced the expected values from the original Go logs. The first GitHub update attempt for the final two tests returned HTTP 503. The remote still matched [ee81924b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ee81924bd601d36a58666c49df1f8cb76ae5e340). A normal fast-forward retry succeeded.
+
+### Repeating the writer and holder trials
+
+Use Go 1.20.14 on Linux amd64 with four Go execution slots, a working race toolchain and Python with SQLite. The recorded run used Python 3.12.14 and SQLite 3.53.1. Use new synthetic data for each independent trial. Start with the test selectors unset. The normal engine and SQLite suites need no selection. The application selection covers the existing Pause tests.
+
+```sh
+export GOMAXPROCS=4 GOMEMLIMIT=1536MiB
+for package in ./internal/continuousrepl ./tests/continuousrepl
+do
+  go test -count=1 -cpu=4 -timeout=35m -shuffle=181239 -v "$package"
+done
+for package in ./internal/continuousrepl ./tests/continuousrepl
+do
+  go test -race -count=1 -cpu=1,4 -timeout=40m -shuffle=181239 -v "$package"
+done
+go test -count=1 -cpu=4 -timeout=12m -shuffle=181239 -v -run '^Test.*Pause.*$' ./src/app
+go test -race -count=1 -cpu=1,4 -timeout=12m -shuffle=181239 -v -run '^Test.*Pause.*$' ./src/app
+```
+
+Cloud ran the two packages separately and saved an ordinary engine coverage profile. Check for skips explicitly. The Windows build check used ordinary untagged amd64 test compilation and vet. Hosted Windows ran its existing tests. No guest or volume test is part of these commands.
+
+**Optional larger checks.** Each selector below applies to its own process. Repeat the interruption and application selections with `-race`. The extended interruption selection also used `-cpu=1,4 -timeout=40m` under the race detector.
+
+```sh
+export GOMEMLIMIT=768MiB
+SIMM_DECISION_TRIALS=all SIMM_PARTICIPANT_TRIALS=all SIMM_ROLE_ROLL_TRIALS=all \
+  go test -v -count=1 -timeout=35m -shuffle=181239 -run '^Test(Participant|RoleParticipant|RoleHistory|Decision)' ./internal/continuousrepl
+SIMM_DECISION_CHAIN=long go test -count=1 -timeout=2h -v -run '^TestSQLiteDecisionChain$' ./tests/continuousrepl
+SIMM_DECISION_STOCK=60m SIMM_STOCK_ROLE_INTERVALS=1 \
+  go test -count=1 -timeout=3h -v -run '^TestSQLiteDecisionHolder$' ./tests/continuousrepl
+```
+
+Use `SIMM_DECISION_CHAIN=dense` for the other continuous SQLite history. For the 22 inputs, use `-timeout=12m` and repeat the holder test with `SIMM_DECISION_STOCK` unset and then set to `scale`. With each size, leave `SIMM_STOCK_ROLE_INTERVALS` unset once and then use each integer from 1 through 10.
+
+**Cost measurements.** Build each engine test binary once outside the working tree with `go test -c`. Run it from `internal/continuousrepl` with `GOMAXPROCS=4`, `GOMEMLIMIT=384MiB`, `-test.v -test.count=1 -test.timeout=5h` and one exact `-test.run` selection. Run timed binaries serially. Compile a second binary with `go test -race -c` for the one- and two-rollover holder runs.
+
+| Test | Settings and purpose |
+| --- | --- |
+| `^TestRegisteredRoleLimit$` | `SIMM_REGISTER_FULL=1` for the single-file limit |
+| `^TestRoleHistoryCapacity$` | `SIMM_ROLE_TIMING=1` and `SIMM_ROLE_HISTORY=paired` or `twice` for the same earlier participant |
+| `^TestDecisionCapacity$` | `SIMM_ROLE_TIMING=1` and `SIMM_ROLE_HISTORY=full`, `twice` or `four` for the new holder |
+
+For the repeated file comparison run `go test -count=1 -run '^$' -bench='^BenchmarkRoleArchiveChecks$' -benchtime=48x -benchmem ./internal/continuousrepl` with the 768 MiB target. The private evidence contains the case commands, timings, per-window measurements, input hashes, independent application reconstruction and hosted inventories.
+
+### Evidence that still needs a LAB
+
+No LAB work was resumed here. Obtain the owner's explicit authorization and a separate plan for any new host or guest. The [Windows tests](#checkpoint-61-resumption) remain a separate record. Do not infer guest qualification from the portable or hosted runs.
+
+- Place the holder and its enrollment on an independent, non-reverting third system outside both restore sets. Verify its power, storage and backup boundaries. Restoring all three participants together can revive an old grant. Neither site can safely select a replacement on its own.
+- Test independent host restarts, network loss in both directions, competing requests and withheld replies before and after each flush. Demonstrate a way to stop and exclude the previous live writer before permitting another. A stopped-file decision does not fence a running application. Keep both sides stopped when the outcome cannot be established.
+- Measure actual Windows and NTFS behavior on authorized disposable storage, including power loss at the log, receipt and rollover boundaries. Preserve the before and after evidence and verify the exact decision on cold reopen. Determine an operating limit from observed latency, read traffic, memory and storage headroom.
+- For each application use an approved, isolated consistency procedure. Validate stopped contents, the next transaction and writer counts on both return paths before considering live integration. These synthetic SQLite results do not qualify another application.
+
+Preserve the original failures, partial trials, CI attempts and both guest shutdown records. No activation, deployment, merge, promotion or release. Windows ships first.
+
+## Independent writer decisions and recovery measurements
+
+**December 18, 2026 · Development only.** The owner handed [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7844209052) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7844213210) back to Codex Cloud at [28037240](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/28037240440f80b35a19a2ab42e13481e6c52db9). The thirteen Go checkpoints end at [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f). The engine remains inactive. The application does not import it. Existing replication methods, services and Pause are unchanged. The [Windows record](#checkpoint-61-resumption) remains separate.
+
+### Restoring the two sites
+
+The [third participant](../internal/continuousrepl/copy_participant_test.go) is a child of the Go test binary on loopback. It keeps a signed decision history and enrollment record outside both synthetic restore sets. On restart it receives no hint about the latest decision. A read uses a fresh challenge. A change must replace exactly the current point and can win only once. The caller stops on an uncertain reply and reads again. A missing or unreadable record never authorizes a new enrollment.
+
+- [a0dbb2de](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a0dbb2de9d300c968846d067f44a19bfe03f9b5e) accepted one of eight concurrent proposals in each of three rounds. Repeating a winning proposal or reusing a prior answer failed.
+- [437d0915](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/437d09153a956ca7a0e3285fbc5ecfde61793ea5) exercised 36 interrupted decisions. Eighteen blocked further use and 18 retained the decision. No application writer repeated. In six two-owner contests, exactly one decision persisted per contest. Only the two unambiguous winners invoked their writers. The retained current point also rejected an earlier role after two switches returned to the same site with unchanged application data.
+- [4a773773](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/4a7737730ef7d2b1068834155abc0bfc3e795613) refused ten damaged histories. **Restoring the independent owner as well as the sites can revive an old grant.** That control checked the grant without invoking a writer. A process boundary on one computer cannot establish independent durability or fence a live writer.
+
+### Continuing a full writer history
+
+[1c26e40d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1c26e40d63eabae65fece7d2b3dfabe19ca327a9) adds [RoleHistory](../internal/continuousrepl/copy_rollover.go). Keep the original keys, directories, lineage, interval count and independently retained decision. Setting `Intervals` to zero selects 16,383 complete handoffs or writer intervals per file. Each consumes two transitions. The original single-file API stays available for its own histories.
+
+1. Enroll the known stopped pair once with `CreateRegisteredCopies` and close it. For continuation use the same `RoleHistory.Open` and `Check` on both stopped copies throughout. Never switch formats to get past a full or uncertain record.
+2. Retain the exact full ready point independently and close the owner. `Roll` checks both applications and consumes that point with a single independent decision before sealing the file. The first new entry binds the full previous signed prefix. The second carries forward the ready grant. The application log and its cursor stay put.
+3. A lost reply can hide a committed decision. Do not vote again. `Resume` requires the exact committed successor and cannot advance the independent owner. Keep every predecessor. Preserve partial or conflicting evidence and stop for reconciliation. An offline `Verify` checks the archive against a pinned key and point. Reopen and check before any further operation.
+
+[fbfad6c8](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/fbfad6c80a961f345b940f05dbbf1e356deede0e) covers six exit points at each of two boundaries, eleven incomplete histories and three contests, including competition with the older reader. Each contest had one winner. Two histories reaching the same grant through different operations produced distinct successors. A single-file reader refused the sealed history.
+
+**Preserve the original failures.** At [bcaf562d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bcaf562de88968c14516f539f7638e1b507bf61f), withdrawing a predecessor during a delayed read could allow sealing before an error. Two other cases could report success after losing a predecessor or child. Reopen refused all three. [52be8005](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/52be8005bd791e3b479d02ab96eea6dc0eb98767) checks again before sealing and reopens the signed chain after the last read. On Linux, a locked handle could still read the old file after its name moved. Eight further checks accepted a missing name or a byte-identical replacement for the active file, either vote or the separate `copy.floor` record. [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) compares all four names to the locked files. The original cases passed in ordinary and race builds. No writer ran in those failing controls. The checks assume private directories and cooperating owners.
+
+### Full writer history
+
+The ordinary continuation test performed 32,766 switches. The race test performed 16,383. Each forced a lost response to the first rollover, restarted the participant and recovered the exact decision. The longer run also dropped the second rollover reply. Neither rollover invoked a writer. One subsequent verified write advanced the application in each completed test.
+
+| Go inputs | Selection | Switches | Sealed files | Last decision | Test seconds |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [4a773773](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/4a7737730ef7d2b1068834155abc0bfc3e795613) · before the two reader fixes | Ordinary | 32,766 | 2 | 65,537 | 5,465.97 |
+| [4a773773](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/4a7737730ef7d2b1068834155abc0bfc3e795613) | Race | 16,383 | 1 | 32,770 | 2,381.26 |
+| [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) | Ordinary | 32,766 | 2 | 65,537 | 5,267.32 |
+| [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) | Race | 16,383 | 1 | 32,770 | 2,808.26 |
+
+The earlier ordinary capacity and stock checks remained active when Cloud resumed. At 16:28 UTC the two saved log snapshots covered 23,551 switches and 81 completed SQLite histories. Both match the start of the longer logs byte for byte. Only completed trials count here.
+
+Each full file holds 32,766 transitions in addition to its initial entries. The first seal brought the file to 4,456,440 bytes. The second file reached 4,456,576 bytes because it starts with two entries. Each new file started with 272 bytes. The current ordinary run used 25.53 s for the first 1,024 switches and 234.02 s for the final 1,023 (24.9 versus 228.8 ms per switch). Each use rechecks retained bytes. A reopen also verifies the earlier signatures. Rollover bounds one file while the amount retained and checked continues to grow. These timings include competition for CPU and file operations.
+
+The [original limit](../internal/continuousrepl/copy_register_limit_test.go) at [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) still refused a handoff and a writer reservation when only one entry remained. Both builds stopped at 32,767 entries (4,456,312 bytes) after 16,383 switches. Ordinary and race tests took 1,319.56 s and 1,643.26 s. Reopen and check at the last point took 3.267 s and 17.477 s respectively. This is the existing behavior without continuation.
+
+### Stopped SQLite histories
+
+[7740551a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7740551abc80f98bb3d8da747836e46d67d3e41d) adds a rollover option to [the registered stock fixture](../tests/continuousrepl/registered_switch_test.go). Eleven stops inspect both copies as the write-ahead log grows, is truncated, disappears and is recreated. The test commits the next movement on a private copy and reopens it. An independent Python and SQLite replay rebuilt balances and ordered movements from the initial row counts, checked the current and next digest at each stop and recomputed each cumulative history. An incorrect movement count on the second copy had to fail before the independent decision.
+
+The matrix used 256 rows with 64 movements and 8,192 rows with 256 movements. The original file and every interval setting from 1 through 10 give 22 inputs. Each history has four switches, six writer calls, 33 reopens and two refusals of stale restored states.
+
+| Code and test | Histories | Movements | Rollovers | Reopens | Lost replies | Elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [7740551a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/7740551abc80f98bb3d8da747836e46d67d3e41d) · two participant variants, ordinary and race | 88 | 14,080 | 216 | 2,904 | 1,536 | 47 min 57 s |
+| [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) · checked-in fixture, ordinary and race | 44 | 7,040 | 108 | 1,452 | 768 | 26 min 30 s |
+| [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) · sustained, ordinary, one interval | 120 | 19,200 | 1,200 | 3,960 | 3,000 | 60 min 28 s |
+
+The earlier comparison included a private test overlay with a separate signed participant. Its 44 process-backed histories recorded 768 deliberate exits and 1,624 starts. The later matrix ran the unmodified Go test. For each of the 22 inputs, the two later histories matched all four earlier histories on movements, final balances, the cumulative digest, grants, role and application entry counts, reopens and lost replies. The independent cumulative digests start with `e701e22a8943` for 256 rows and `4933afdf8c9d` for 8,192 rows. The elapsed times include validation and differ in workload.
+
+The one-hour run finished the current history before stopping. It covered 30 histories each at 256, 1,024, 2,048 and 8,192 rows. Independent reconstruction matched all 1,320 stopped states and next movements. The test completed 480 switches, 720 writer calls and 240 stale-state refusals. Its largest end-of-history Go heap sample was 44.0 MiB. The final cumulative digest was `ee954033a581e6156356520fa1fcfee4640ef46efeb11810af59e08faba8469b`.
+
+The first private build stopped on a helper name collision. Go 1.20 vet could not read a virtual source path in the second attempt. The combined private test file kept vet enabled. No such overlay is required for the checked-in SQLite test.
+
+### Comparing pacing under the same faults
+
+[0a5ba798](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0a5ba7987c156eac6fc310006477cf301d12f1a3) adds the optional [fast recovery controller](../internal/continuousrepl/adaptive_recovery.go). With the option off, 4,128,768 rate decisions matched the earlier implementation. The opt-in took 4,500 bounded early steps in 114,688 additional comparisons. It retains the same four-turn hold after a cut. During the next eight attempts on that stream, two consecutive confirmations with more work and quiet current and smoothed delays can earn the usual step sooner. That early step cannot exceed the rate before failure. An empty queue or a delay reaching either full-rate target closes the window.
+
+Keep the original default. The [controlled service change](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bcaf562de88968c14516f539f7638e1b507bf61f) uses real temporary journals and a virtual clock. With one failed attempt, ordinary adaptive pacing took 631.498 ms and early recovery took 580.572 ms. When the receiver slowed again on group five, the early increase cost another retry and took 762.642 ms. Ordinary adaptive stayed at one retry and 631.498 ms. Fixed pacing took 508.813 ms and 588.813 ms respectively. These are modeled times.
+
+[ee7b38d6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ee7b38d671db680b5d53e5d36a8a3fdd53a2e963) keeps the [original schedule](../internal/continuousrepl/scheduled_load_test.go) and adds [reversed and matched runs](../internal/continuousrepl/scheduled_policy_test.go). One epoch covers eight streams, 48 rotations and 3,072 confirmed records. The first attempts at rotations 8, 16, 24, 32, 40 and 48 fail on all streams. Each epoch confirms 120 MiB and charges 15 MiB again. The 2.5 MiB warm-up stays in the digest and outside timed payload totals. The common logical limit is 16 MiB/s. Both adaptive settings can fall to 4 MiB/s.
+
+For context, take a stream that stays queued with quiet service after the first failure. The cut takes 16 MiB/s down to 12. The retry and next seven successes allow the default to step up to 13.5 after confirmation seven. The opt-in can return through 13.5 and 15 to 16 on confirmations four, six and eight. Across the 54 attempts per stream, summing each group's rounded-up byte interval for all eight streams gives 8.438 s fixed, 14.104 s adaptive and 9.925 s with early recovery under those assumptions. The meter can credit service between dispatches. These sums exclude outage and idle time and do not predict elapsed time.
+
+All functional tests finished before these measurements. The four order runs took 845.31 s and the 18 matched runs took 3,883.65 s summed across test processes. All 22 used the same ordinary Linux binary with a 384 MiB Go memory target. Independent Python replay rebuilt every payload, offset, image, cursor and cumulative digest. All 176 epochs agreed by number. The final digest was `fbba9d950517a351d05fadfb3a9b8060515dc93c97689f67c62cdef6588be052`.
+
+The timing tables use seconds. Finish spans the first timed offer through the last confirmation, including the outage. Wait counts pacing. P95 and P99 measure delay from scheduled offer to local confirmation at the 95th and 99th percentiles. Each gap is the median of paired differences, with positive values favoring the second policy. Epochs within one run share history. The summaries describe this fixture on this Cloud instance.
+
+#### Original and reversed order
+
+Four consecutive runs started with adaptive, fixed, fixed and adaptive pacing. Pair the same epoch number across runs 1 and 2, then 3 and 4. The original wall clock kept generating demand through the outage. Demand at restart ranged from 20 to 57.5 MiB. Gaps are adaptive minus fixed.
+
+| Offer MiB/s | Equal demand | Fixed faster | Finish gap | Wait gap | P95 gap |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 3/4 | 4/4 | 1.433 | 8.138 | 0.013 |
+| 8 | 3/4 | 4/4 | 4.921 | 4.528 | 3.227 |
+| 16 | 0/4 | 4/4 | 5.219 | 4.679 | 4.506 |
+| 32 | 1/4 | 4/4 | 5.383 | 4.893 | 4.761 |
+
+Fixed finished sooner in all 16 pairs. The median improvement was 4.721 s overall, 4.786 s when adaptive went first, 4.721 s when fixed went first and 3.888 s in the seven equal-demand pairs. At 4 MiB/s both policies caught up before the last offer in all four pairs. The 8.138 s median wait difference there translated to only 1.433 s at completion. Waiting for future offers absorbs some of the saved pacing time. Neither policy caught up early at the higher offers. The [separate Windows comparison](CONTINUOUS_REPLICATION_VOLUME_LAB.md#checking-the-pacing-order) used different machines and timings.
+
+#### Matching demand at restart
+
+Let F denote fixed, A adaptive and R recovery. Cloud used FAR, RAF, ARF, FRA, RFA and AFR in that order. Each letter represents one eight-epoch run. After two confirmed rotations, eight more fall due during the outage. Each stream has four held by the writer, two in capture, none in delivery and two due outside. Restart demand is exactly 20 MiB. The next offer is due one interval after restart. Pair by order block and epoch.
+
+There were 48 comparisons of all three policies. Each policy ran first twice, second twice and last twice. All matched rounds checked each dispatch interval against the selected rate, including retries. All eight streams got 54 timed turns apiece. The table gives median finish times. The last two columns give median paired differences, **adaptive minus recovery**. These can differ from subtracting the two finish medians.
+
+| Offer MiB/s | Fixed | Adaptive | Recovery | Recovery beat adaptive | Finish gap | P95 gap |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 30.606 | 32.001 | 31.593 | 12/12 | 0.428 | 0.045 |
+| 8 | 17.089 | 22.261 | 21.503 | 8/12 | 0.774 | 0.637 |
+| 16 | 15.230 | 20.052 | 20.125 | 5/12 | -0.164 | -0.155 |
+| 32 | 15.363 | 19.848 | 19.358 | 6/12 | 0.134 | 0.302 |
+
+Fixed finished sooner than adaptive in 47 of 48 comparisons (median 4.297 s) and sooner than recovery in 48 of 48 (3.957 s). In the exception, epoch seven of block five at 32 MiB/s, adaptive took 18.510 s and fixed took 19.290 s. Storage and reply time summed to 9.11 s under adaptive versus 14.90 s under fixed. Matching the work does not hold machine delays constant.
+
+Recovery beat adaptive in 31 of 48 comparisons. The median benefit was 0.428 s to finish, 0.070 s at P95 and 0.029 s at P99. It ranged from a 2.225 s loss to a 2.796 s gain at completion. At 16 MiB/s it was slower in seven of twelve pairs. Across the matched runs, every policy caught up before the last offer at 4 MiB/s and none did so at higher offers. The worst individual offer-to-confirmation times were 14.712 s fixed, 16.929 s adaptive and 16.432 s recovery. Maximum gaps between two dispatches on the same stream after restart were 2.068, 1.322 and 1.143 s respectively.
+
+Together the trials confirmed 540,672 records (21,120 MiB), repeated 2,640 MiB and reopened streams 11,264 times. Another 440 MiB of warm-up payload was excluded. The highest observed admitted payload was 17.5 MiB. Outstanding demand reached 100.375 MiB on the original clock and 95 MiB on the matched clock. At most 85 and 79.5 MiB respectively remained outside the admitted queues. These are separate observations. The largest sampled Go heap was 287.5 MiB and peak process RSS was 324.5 MiB. No wire throughput or production recovery guarantee follows from these numbers.
+
+### Test coverage and earlier attempts
+
+The ordinary inventory at [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) retained every prior Linux test and subtest by name, with 23 additional engine tests and 40 additional subtests. Race detection at one and four CPUs matched it exactly at each setting. No skips or race reports. The ordinary engine covered 4,701 of 5,054 statements (93.0%). The standard SQLite and delivery digests matched independent replays on all three passes.
+
+| Linux amd64, Go 1.20.14 | Tests per pass | Subtests per pass | Ordinary seconds | Race seconds, both settings |
+| --- | ---: | ---: | ---: | ---: |
+| Engine | 302 | 966 | 71.140 | 294.349 |
+| SQLite | 13 | 71 | 117.167 | 284.092 |
+| Application Pause selection | 8 | 5 | 5.136 | 39.321 |
+
+Go reported package times. The full commands took 253 s ordinary and 688 s under the race detector, including builds. The extended participant and history selection passed 17 tests and 86 subtests per pass. Functional trials shared the Cloud instance. Source manifests for all thirteen checkpoints matched the corresponding commits. Linux and Windows amd64 `go vet`, layout, baseline, embedded renderer, release-note formatting and the application dependency check passed.
+
+The first [Windows job on the handover revision](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50313888584/job/155199101247) and the [first source job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50322809861/job/155229978901) at [a0dbb2de](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a0dbb2de9d300c968846d067f44a19bfe03f9b5e) reached the package timeout. The [handover retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50313888584/job/155211728631) and [source retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50322809861/job/155243298544) passed on their respective unchanged revisions. The second timeout occurred in a file flush in `TestVirtualOutages/overload`. The participant test had passed.
+
+[07601494](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/07601494fea8d1409e7bd76d3be937ce4abe893a) used existing Go parallel slots for independent tests. Two orders, ABBA and BAAB, retained the same 110 names and delivery digest. Median time at four Linux slots was 16.60 s serial and 7.75 s parallel. The [Windows package](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50329198024/job/155252243882) later took 585.878 s against a 600 s limit. [8f0080d9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8f0080d911d0c6b22a7a35cf2f09571c55cfa61c) confined that extra parallelism to Linux. The next [Windows run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50333265921/job/155266422440) took 376.402 s. Hosted machines differ, so this does not isolate the effect of scheduling. The tests, required jobs and timeouts remain in place.
+
+At [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) the [Windows package](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50337739989/job/155282017411) passed 304 engine tests and 966 subtests in 394.243 s without skips. [All 25 CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50337739989) and [handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50337739906) passed on the first attempt. The Windows Go application shards retained 1,974 tests, 567 subtests, the same 10 skips and all 24 Pause tests. See [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7844209052) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7844213210) for the last documentation revision and its separate checks.
+
+An early history test had an unused import. A first backlog assertion expected seven held groups per stream. The measured point before dispatch has six held and two outside. Preserve those failures along with the file-loss cases above.
+
+### Reproducing the portable checks
+
+Use [98788af4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/98788af4615622160a95e164be9a700945d0484f) on Linux amd64 with Go 1.20.14. Cloud used Python 3.12.14 and SQLite 3.53.1. Use only synthetic temporary files. Start with all test selectors unset. Each opt-in applies to one command. No build tags are needed.
+
+```sh
+export GOMAXPROCS=4
+GOMEMLIMIT=1536MiB go test -count=1 -cpu=4 -shuffle=181239 -timeout=35m -cover ./internal/continuousrepl
+GOMEMLIMIT=1536MiB go test -count=1 -cpu=4 -shuffle=181239 -timeout=35m ./tests/continuousrepl
+GOMEMLIMIT=1536MiB go test -race -count=1 -cpu=1,4 -shuffle=181239 -timeout=40m ./internal/continuousrepl ./tests/continuousrepl
+go test -count=1 -cpu=4 -shuffle=181239 -timeout=12m -run '^Test.*Pause.*$' ./src/app
+go test -race -count=1 -cpu=1,4 -shuffle=181239 -timeout=12m -run '^Test.*Pause.*$' ./src/app
+SIMM_PARTICIPANT_TRIALS=all SIMM_ROLE_ROLL_TRIALS=all go test -count=1 -v -timeout=15m -run '^(TestRoleHistory.*|TestParticipant.*|TestRoleParticipant)$' ./internal/continuousrepl
+SIMM_REGISTER_FULL=1 GOMEMLIMIT=128MiB go test -count=1 -v -timeout=4h -run '^TestRegisteredRoleLimit$' ./internal/continuousrepl
+SIMM_ROLE_HISTORY=twice GOMEMLIMIT=384MiB go test -count=1 -v -timeout=5h -run '^TestRoleHistoryCapacity$' ./internal/continuousrepl
+SIMM_ROLE_HISTORY=full GOMEMLIMIT=384MiB go test -race -count=1 -v -timeout=5h -run '^TestRoleHistoryCapacity$' ./internal/continuousrepl
+SIMM_STOCK_ROLE_INTERVALS=1 SIMM_REGISTERED_STOCK=scale GOMEMLIMIT=384MiB go test -count=1 -v -timeout=15m -run '^TestSQLiteRegisteredFailback$' ./tests/continuousrepl
+SIMM_SCHEDULED_LOAD=scale SIMM_SCHEDULED_POLICY=fixed GOMEMLIMIT=384MiB go test -count=1 -v -timeout=40m -run '^TestScheduledStreamRecovery$' ./internal/continuousrepl
+```
+
+- Repeat the extended participant and history selection with `-race -cpu=1,4`. Repeat the original capacity limit with `-race`.
+- For the SQLite matrix use both ordinary and race builds. Leave `SIMM_STOCK_ROLE_INTERVALS` unset for the original case, then test each value from 1 through 10. At each setting run once with `SIMM_REGISTERED_STOCK` unset and once with `scale`. Use `60m` with one interval and a two-hour timeout for the sustained check.
+- For pacing, keep the ordinary binary unchanged and run one process at a time. Keep `SIMM_SCHEDULED_LOAD=scale`. For the order check use `SIMM_SCHEDULED_POLICY` unset, `reverse`, `reverse`, then unset again. For matched demand select `fixed`, `adaptive` or `recovery` in the sequence above.
+
+The earlier private comparison overlays are outside Git. The checked-in selections above run without them.
+
+### Remaining decisions
+
+An owner must be able to retain the latest writer decision outside both sites and their restore paths. Define how it survives loss of a site and how to stop or reconcile a writer when the current decision cannot be read. A separately reviewed design still needs real writer exclusion, application-specific consistency and power-loss evidence. Assess the cost of retaining and rechecking every predecessor before proposing an operating limit.
+
+The Cloud checks used no personal computer, VM, driver, private lab data, raw storage or tagged volume tests. They establish no guest qualification. Preserve checkpoint 61, both shutdown records and the original failures. Keep #911 in draft. No activation, merge, promotion or release. Windows ships first.
+
+## Writer recovery and sustained delivery
+
+**December 17, 2026 · Development only.** The portable work for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7808096380) starts at [1077030e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1077030edc55bc55d0c1778a2093292358b2104b) and ends at [30a95937](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/30a959370c638c2c17754f87daf05fb8038238ec) on `feat/continuous-replication-foundation`. See the [draft #911 checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911#issuecomment-7808100521) for the documentation head and hosted results. The application, existing replication methods, services, Pause, dependencies and workflows are unchanged. Keep the engine inactive.
+
+[Current writer](#retaining-the-current-writer) · [Interruptions](#interrupting-a-handoff) · [SQLite](#recovering-the-sqlite-copies) · [Backlog](#measuring-time-to-catch-up) · [Intake](#comparing-intake-under-identical-demand) · [Reproduction](#repeating-the-writer-and-delivery-checks) · [Limits](#boundaries-for-the-next-owner)
+
+### Retaining the current writer
+
+A signed stop proves the contents of an application copy. Two switches can return the same bytes to the same site with a different writer grant. At the original checkpoint, 120 of 125 combinations of two votes and the supervisor's role record disagreed. Of the five matching combinations, two were released, one was current and two could authorize **older** grants. This comparison invoked no writer.
+
+[0dc974a9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0dc974a95db0c75daef800b31dec17816960f433) adds an optional [role register](../internal/continuousrepl/copy_register.go) for a new stopped pair. It uses a distinct signing key, journal directory and lineage. Retain the original signed configuration, the two site public keys and an independent authority for the exact latest journal index **and digest**. The authority must supply fresh authenticated reads and a durable atomic replacement of one exact predecessor. An identical second request must lose. Keep that authority outside the restore domain of the two votes, supervisor, journals and replicas. No deployed service supplies this guarantee here.
+
+| Point reached | Permitted next step |
+| --- | --- |
+| New pair with a never-used independent point | Use `CreateRegisteredCopies` once after publication and verification at both sites. |
+| Lost enrollment reply | Derive `InitialGrant` from the original configuration. Reopen with `OpenRegisteredCopies` and check it against both original stopped copies. Never enroll again to recover an uncertain result. |
+| Role released | Neither site may write. Only the exact proposed grant with the destination's signature can complete acceptance. |
+| Writer reserved | The old grant is consumed. Never repeat the observer to resolve an uncertain outcome. A signed inventory alone is insufficient. |
+| Child durably prepared | Reopen the exact child, verify its independent evidence and finish both installations before publication. Confirm separately. |
+| Lost acceptance or confirmation reply | Reopen and check the independently derived proposal against the current record and both stopped copies. Never replay the external replacement. |
+| Incomplete record, mismatched point or unacknowledged suffix | Retain the evidence. Stop for reconciliation. No majority, repair from a replica or forced takeover. |
+
+The registered path checks the local records, the tip of the signed role history and the independent point around the transition. A reopen verifies the full signed chain. A release and its acceptance, or a reservation and its confirmation, each require two entries. Fresh reads and callbacks do not fence a live process. The cooperative protocol still requires both applications stopped outside the one authorized interval.
+
+With the independent point held fixed, the [restore test](../internal/continuousrepl/copy_register_test.go) refused 624 of 625 combinations of the four local files. Only the current combination opened. A private control varied the independent point too. Of 3,125 combinations, 3,120 disagreed, two matched a release, one was current and **two revived old grants when the independent point also reverted**. Neither test ran a writer.
+
+### Interrupting a handoff
+
+- [1b8e4d22](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1b8e4d22b731ac268672c2e6c463d0b05d14bcdd) checks lost enrollment replies and [competing owners](../internal/continuousrepl/copy_register_concurrent_test.go). Across 100 race-detector contests on one and four CPUs just one comparison in each pair succeeded, including identical proposals. Forty winning reservations invoked the observer exactly once. There were also four enrollment and 28 transition fault cases.
+- [e2e56a74](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e2e56a748a532f1bcd2a255fc2d7a19d7e935876) adds [34 child exits](../internal/continuousrepl/copy_register_process_test.go) alongside the original 19. The 24 stops between local record changes blocked reopen. Six lost the independent reply. Four stopped after the writer grant or during application recovery.
+- [30a95937](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/30a959370c638c2c17754f87daf05fb8038238ec) stops the [independent record holder](../internal/continuousrepl/copy_register_keeper_test.go) before the write, after a partial entry or after durable replacement at each of five transitions. All 15 cases passed in six ordinary and six race repetitions. These are controlled process exits on synthetic files. They do not test power loss.
+- Another private control combined application log rollover and interrupted cursor writes on both sites. In 240 cases, 128 blocked reopen and 80 kept both roles blocked. The remaining 32 confirmed the prepared change once despite losing the confirmation reply.
+
+An additional private trial ran **two recovery processes** from separate closed images. Each process finished all local writes before either could compare and replace the same independently held point on disk. The tests covered identical reservations, releases, acceptances and confirmations, plus competing release and write proposals in both orders. Both sites were tested. All 252 pairs produced exactly one independent commit. In 126 of them the winning process exited after this commit and before returning success. Across the contested intervals the observer ran 44 times. The 49 write reservations whose winners exited before the observer stayed blocked. No observation ran twice. The observer counts exclude changes prepared before a confirmation contest.
+
+A private two-version check used the same 19 original interruption scenarios at both revisions. It changed only the choice of child executable for that test. All 152 cases returned the expected outcome across both directions, both builds and both CPU settings. The earlier reader refused the registered format at enrollment, release, acceptance, return and preparation. In all 20 refusals, the four saved records were byte-for-byte unchanged.
+
+**Keep the initial failure.** All ten new cancellation checks initially failed. A fresh lookup could finish after cancellation, leading to unnecessary inspection, a consumed reservation, a missing reconciliation error or a late observer call on either site. [66ebfd42](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/66ebfd425f14a4c3e1f5dee8ca9a79537d937084) rechecks cancellation after lookup and before the first irreversible change or observer call. Once consumed, an interrupted reservation requires reconciliation. The [regression test](../internal/continuousrepl/copy_register_cancel_test.go) passed 200 race cases and 48 ordinary and race staging interruptions.
+
+A private comparison kept the published tests and swapped only the two implementation files from before the fix. It ran the same 12 scenarios on one and four CPUs. In each build, the old code failed 22 of 24 cases. All 24 passed with the fix in both builds. The two previously passing cases covered cancellation after the seeds were already installed.
+
+Both full [capacity trials](../internal/continuousrepl/copy_register_limit_test.go) at [0dc974a9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0dc974a95db0c75daef800b31dec17816960f433) completed 16,383 real signed switches and stopped at 32,767 entries (4,456,312 bytes). With one free entry, neither a release nor another writer reservation could start. Reopening and checking the final occupied history took 2.71 seconds ordinary and 17.53 seconds under the race detector. The register has no rollover protocol. Retain its entire history.
+
+A private check on the published source also used the final two usable entries for an actual writer interval. One earlier interval and 16,381 role switches brought the journal to entry 32,765. The next interval crossed an application log rollover, a lost seed reply and a lost confirmation. Both builds reopened the exact child, verified both archives and refused further changes. The second observer ran once.
+
+### Recovering the SQLite copies
+
+[4dcea195](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/4dcea195074a5d026c7e35fddceb1f0d29d72ee8) adds [interrupted failover and return](../tests/continuousrepl/registered_switch_test.go) on private SQLite files. Each history switches four times and starts six writer intervals, two at home and four at the peer. The test loses 15 role replies, reopens 33 times and checks both sites at 11 stops. Two complete historical permission sets fail at the same application head. The final consumed reservation cannot start an observer. Each history ends with 22 role entries and 20 application entries.
+
+The synthetic writer contends with a second SQLite connection and exits inside the next uncommitted transaction. At each stop, the fixture reads the database and write-ahead log (WAL) together. It checks ordered movements, row contents, balances, integrity and foreign keys on fresh copies, then commits one more movement and rejects a duplicate. Truncation, retirement and recreation of the WAL are distinct. An internally consistent older ledger can still be wrong for the required stop.
+
+| Build | Source | Seconds | Histories | Switches | Movements | Lost replies | Reopens | Two-site stops |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | da2a77a0 | 3,615.57 | 146 | 584 | 23,232 | 2,190 | 4,818 | 1,606 |
+| Race | 4dcea195 | 7,235.11 | 256 | 1,024 | 40,960 | 3,840 | 8,448 | 2,816 |
+| Race, 1 CPU | 30a95937 | 3,601.40 | 93 | 372 | 14,784 | 1,395 | 3,069 | 1,023 |
+
+Across the three trials, the reader checked 495 histories and 5,445 two-site stops containing 78,976 committed movements in total. Totals count each movement once per history, excluding the extra disposable continuations.
+
+The two-hour race run began before the cancellation fix. The single-CPU race run uses the published source. [da2a77a0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/da2a77a0666ea5dbe568b929b61c9c9ddbea5a99) differs from that source only in a later test for the independent record holder. An independent Python reader rebuilt balances from an in-memory SQL aggregation and matched the movement digests and continuation at every recorded stop.
+
+Two private controls distinguished application consistency from writer permission. A stopped SQLite database survived all 48 trials with interrupted reporting. Eight durably prepared observations completed once. Forty others stayed blocked.
+
+A separate process held the current point through 72 abrupt exits of the Go replication owner. Nine stops ran on each site with 256 and 8,192 rows in ordinary and race builds. A reservation or an incomplete observation left 24 cases blocked, even when the proposed inventory was already signed. Forty prepared or published changes completed once. Eight confirmations had already committed. All 48 eligible cases then switched sites and verified one fresh batch. No interrupted observer ran twice.
+
+A second, private SQLite comparison kept the published implementation unchanged. It put the independent point in a separate Go process using the signed, file-backed test keeper. Only the original enrollment marker, separate key and private path were supplied at restart. The parent cleared the cached point. The new process reread its journal. It never received a proposed latest value at startup. Every deliberately lost role reply now stopped that process immediately after durable replacement.
+
+All 72 replication-owner exits were repeated. The holder also stopped before recovery in each case, in addition to 472 exits at lost replies. All 72 outcomes matched the in-memory comparison. The 24 uncertain changes stayed blocked. The 48 eligible changes completed or were verified once and continued at the opposite site.
+
+The race build at `30a95937` also repeated all 256 histories from the earlier two-hour race trial. It used a fixed count and the same row sizes, batch order and interruption points. All 40,960 movements and 2,816 two-site stops matched, including each disposable continuation. The separate keeper reopened after 3,840 lost replies, with 22 role decisions and 23 keeper entries per history including enrollment of the keeper itself. The repeated workload took 5,686.52 seconds. The length of the write-ahead log matched at 2,816 of 2,816 stops. The application checks compared the ordered transactions independently of that length. These repeats check the earlier results. They are excluded from the sustained totals. All directories share one Cloud host. The independent holder remains a test fixture. These process exits cannot establish storage durability after power loss.
+
+**SQLite version changes.** A separate private comparison used SQLite 3.53.1 at one site and 3.46.1 at the other, then swapped them. Both the ordinary and race builds tested 256 and 8,192 rows. The adapter chose the interpreter for the unchanged application script. The starting site wrote the first and fourth batches. Its peer wrote the two middle batches, truncated the log, retired it and created its successor. The eight histories made 32 switches, lost 120 role replies and checked 1,280 committed movements at 88 two-site stops.
+
+Both SQLite versions opened independent disposable copies of the same database and optional log. Across 1,016 comparisons of 56 stopped exports, both versions reproduced the same ordered contents and next transaction. Each also verified integrity, foreign keys and duplicate rejection. The unmodified fixture suite passed all 13 tests and 71 subtests on SQLite 3.46.1 in both builds. The independent reader refused eight altered copies of the results, including an older image identifier with the same log length. These are separate compatibility checks. The sustained totals above exclude them.
+
+### Measuring time to catch up
+
+[da2a77a0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/da2a77a0666ea5dbe568b929b61c9c9ddbea5a99) adds [scheduled demand](../internal/continuousrepl/scheduled_load_test.go) for eight streams on one aggregate 16 MiB/s ceiling. Each larger round starts with eight changes per stream during an interrupted seed. Confirm that 2.5 MiB separately. Then offer 48 bursts of 2.5 MiB, or 3,072 updates and 120 MiB per round. Each stream encounters six interrupted exchanges with recovery after reopen. The six causes are a closed connection, a short write, a lost response, cancellation, Pause and a damaged proof. The 15 MiB repeated per round also counts against the ceiling. Check it at dispatch before receiver work. Each round includes 64 reopens.
+
+The clock continues during an eight-interval delivery stop after two successful rotations. At 4, 8, 16 and 32 MiB/s offered, that stop lasts at least 5, 2.5, 1.25 and 0.625 seconds. Fixed pacing uses the ceiling. Feedback can reduce it to 4 MiB/s. One producer per stream retains at most one uncommitted offer. Further due work comes from elapsed deadlines. The 17.5 MiB limit covers admitted, unconfirmed payload in the three journal stages together. It excludes the oracle, SQLite, transport, memory use, file allocation and demand still waiting to enter.
+
+| Build | Source | Seconds | Rounds | Updates | Confirmed MiB | Repeated MiB | Reopens | Worst delay (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | da2a77a0 | 7,221.22 | 212 | 651,264 | 25,440 | 3,180 | 13,568 | 38.98 |
+| Race | 30a95937 | 3,609.26 | 66 | 202,752 | 7,920 | 990 | 4,224 | 47.57 |
+
+The two shared-load runs confirmed 33,360 MiB and repeated 4,170 MiB. Independent reconstruction matched every ordered image commitment. The builds produced the same commitment at every shared round. The clocks include actual file operations and waits on this Cloud worker. The workloads overlapped and the host load varied.
+
+Measure **prefix** from the end of the outage to local confirmation of all work due at that instant, including blocked offers. **Clear** ends at the first observed confirmation of all work then due. **Early** counts rounds that cleared before the final offer. **P95** is the median of each round's 95th percentile from scheduled offer to local confirmation. The two delay components measure the wait to enter the journal and the subsequent wait for confirmation. Do not add their percentiles. All times below are seconds. The two peaks are independent maxima sampled at delivery turns. Outside is the directly observed difference at each turn.
+
+| Build | Pacing | Offer MiB/s | Early | Prefix | Clear | P95 to enter | P95 after entry | P95 total | Peak due MiB | Peak outside MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | Fixed | 4 | 23/27 | 3.06 | 6.31 | 0.88 | 4.58 | 4.70 | 25 | 9.875 |
+| Ordinary | Adaptive | 4 | 9/27 | 3.44 | 26.02 | 0.86 | 4.56 | 4.62 | 38.375 | 23 |
+| Ordinary | Fixed | 8 | 0/27 | 3.99 | 18.34 | 4.54 | 3.57 | 6.90 | 82.25 | 65 |
+| Ordinary | Adaptive | 8 | 0/27 | 3.91 | 23.91 | 7.61 | 3.88 | 11.21 | 82.5 | 65.125 |
+| Ordinary | Fixed | 16 | 0/26 | 6.42 | 17.41 | 10.36 | 3.15 | 12.21 | 99.125 | 84 |
+| Ordinary | Adaptive | 16 | 0/26 | 8.52 | 24.79 | 15.18 | 3.95 | 18.84 | 105.875 | 90.375 |
+| Ordinary | Fixed | 32 | 0/26 | 11.48 | 18.00 | 13.89 | 2.95 | 16.01 | 115 | 99.5 |
+| Ordinary | Adaptive | 32 | 0/26 | 15.03 | 24.77 | 17.89 | 3.95 | 21.55 | 115 | 99.5 |
+| Race | Fixed | 4 | 0/9 | 6.04 | 32.64 | 6.91 | 6.17 | 10.80 | 71.25 | 56.125 |
+| Race | Adaptive | 4 | 0/9 | 7.22 | 44.04 | 13.31 | 6.77 | 19.68 | 68.375 | 53 |
+| Race | Fixed | 8 | 0/8 | 11.50 | 32.59 | 18.77 | 6.41 | 22.30 | 94.75 | 79.375 |
+| Race | Adaptive | 8 | 0/8 | 13.71 | 39.45 | 23.24 | 6.42 | 28.54 | 95.625 | 80.125 |
+| Race | Fixed | 16 | 0/8 | 19.10 | 35.69 | 27.33 | 6.24 | 30.98 | 110.875 | 95.375 |
+| Race | Adaptive | 16 | 0/8 | 20.32 | 40.43 | 29.38 | 6.55 | 34.76 | 108.375 | 92.875 |
+| Race | Fixed | 32 | 0/8 | 30.44 | 30.44 | 26.50 | 5.41 | 30.04 | 117 | 101.875 |
+| Race | Adaptive | 32 | 0/8 | 40.63 | 42.27 | 34.71 | 6.79 | 40.07 | 115.625 | 100.375 |
+
+At offers of 8 MiB/s and above, 0 of 158 ordinary rounds cleared before the final scheduled offer. The journal bound held even as writers waited to enter. The highest measured outstanding demand was 117 MiB. A pacing ceiling alone does not predict how quickly a backlog will clear.
+
+### Comparing intake under identical demand
+
+The main experiment refills the source during the delivery callback. A private comparison ran eight independent producers alongside the same single delivery owner. It alternated which approach went first and checked every recovered byte and the ordered histories. Under shared load, independent producers finished sooner in 15 of 16 ordinary pairs and 8 of 8 race pairs. The median paired differences were 6.32 s faster and 5.63 s faster, respectively.
+
+A second ordinary test ran after the other SIMM loads ended. For each of 16 histories, all four variants started from the same eight images. Each variant occupied each position once per offered rate. The reader rebuilt all 196,608 offer, admission and confirmation records and checked all 64 final commitments. Changing from serial intake to independent producers finished sooner in 30/32 pairs (median 1.60 s faster). Using fixed instead of adaptive pacing finished sooner in 32/32 pairs (median 4.79 s faster). These are observed effects of the whole fixture, including verification work, local storage and callback timing. They establish no production rate or default.
+
+Serial callbacks could admit extra work before the outage. This happened in 18 of the 32 serial rounds, with up to 15 MiB already admitted and waiting. The independent producers each waited after two successful groups. A separate run gave serial intake the same limit. Both methods then began the outage with zero unconfirmed payload in the journals in all 64 rounds. The clock continued, so more demand could already be due outside. The reader checked another 196,608 record timings and matched each of the 64 original commitments.
+
+With that limit, independent producers finished sooner in 31 of 32 pairs (median 1.28 s faster). Fixed pacing finished sooner in 32 of 32 pairs (median 4.95 s faster). The table shows median paired changes in seconds within this repeat. Negative values mean shorter times with independent intake or with fixed pacing, respectively. Each rate has eight pairs for each comparison. Early counts individual runs that cleared before the last offer.
+
+| Offer MiB/s | Early | Producers faster | Finish change | P95 change | Fixed faster | Finish change | P95 change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 16/16 | 7/8 | -0.06 | -0.19 | 8/8 | -1.47 | -0.01 |
+| 8 | 2/16 | 8/8 | -1.24 | -0.92 | 8/8 | -5.14 | -2.92 |
+| 16 | 0/16 | 8/8 | -1.51 | -1.56 | 8/8 | -5.59 | -4.98 |
+| 32 | 0/16 | 8/8 | -2.28 | -2.33 | 8/8 | -5.36 | -4.67 |
+
+Only two runs at 8 MiB/s cleared early in the repeat, both using independent producers with fixed pacing. Neither method caught up before the last offer at 16 or 32 MiB/s. Faster completion after an outage and keeping up with continuing demand are separate results. A separate installation of Python 3.13.5 with SQLite 3.46.1 reconstructed the same paired timing results and transaction digests from the retained logs without the Git checkout.
+
+### Repeating the writer and delivery checks
+
+Use Linux amd64 with Go 1.20.14 and Python 3 with the standard SQLite module. Cloud used Python 3.12.14 and SQLite 3.53.1. Use temporary files and leave opt-ins unset for normal tests. Run the long commands separately as needed. Use no build tags. The example limits are soft Go memory targets.
+
+```sh
+go test -count=1 -cpu=4 -shuffle=172017 -timeout=35m -cover ./internal/continuousrepl ./tests/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=172017 -timeout=40m ./internal/continuousrepl ./tests/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=172017 -timeout=12m -run '^Test.*Pause.*$' ./src/app
+go vet ./internal/continuousrepl ./tests/continuousrepl ./src/app
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/continuousrepl ./tests/continuousrepl ./src/app
+SIMM_REGISTER_FULL=1 GOMEMLIMIT=128MiB go test -count=1 -timeout=4h -v -run '^TestRegisteredRoleLimit$' ./internal/continuousrepl
+SIMM_REGISTERED_STOCK=scale GOMEMLIMIT=384MiB go test -count=1 -timeout=15m -v -run '^TestSQLiteRegisteredFailback$' ./tests/continuousrepl
+SIMM_SCHEDULED_LOAD=scale GOMEMLIMIT=768MiB go test -count=1 -timeout=30m -v -run '^TestScheduledStreamRecovery$' ./internal/continuousrepl
+```
+
+Use `60m` or `120m` in place of `scale` with `-timeout=3h` for the sustained tests. Repeat with `-race` for race detection. A long run finishes the current history or round before stopping. The private controls and independent readers are separate from these repository tests. The readers rejected all 60 altered result summaries and 38 changes to record timings, order, sizes or summary values in memory. The latter used recomputed checksums to test the content checks independently.
+
+At [30a95937](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/30a959370c638c2c17754f87daf05fb8038238ec), ordinary Cloud checks passed 279 engine tests with 926 subtests, 13 SQLite fixture tests with 71 subtests and eight existing in-memory Pause tests with five subtests. The two race settings repeated the same selection. No skips. The ordinary suite covered 4,481 of 4,821 engine statements (92.9%), including 65 of 69 in the role register. Targeted private fault tests reached all 69 in that file. An offline run verified 153 tracked inputs with empty caches. The initial isolation scan also matched test files. A production-only scan and the Linux and Windows application dependency lists confirmed that the engine remains disconnected. Layout, baseline, collector provenance, renderer and release-note checks passed. Untagged compilation and static checks also passed for Linux 386, Linux ARM64 and Windows amd64. Only Linux amd64 executed in Cloud.
+
+[All 25 CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50077707007) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50077707162) passed on the first attempt. The [hosted Windows job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50077707007/job/154389871287) on PR checkout `d717e80a` passed 281 engine tests with 926 subtests. All Cloud engine names matched, plus the two Windows fixture tests. The four hosted Windows application shards retained all 1,950 passing tests including 24 Pause tests, all 534 subtests and the same ten application skips. The engine had no skips. Preserve the earlier browser failures below.
+
+### Boundaries for the next owner
+
+**Next decision before integration.** Identify an owner for the current point that survives loss or restoration of either site. The single-host keeper cannot establish that property. Require fresh authenticated reads, one winner during concurrent updates and a safe stop whenever the current point cannot be verified. A successor to a full register would also need a durable link to the exact previous tip and proof that reopening the old history cannot revive a writer. Never create a replacement enrollment to work around the limit.
+
+Preserve the history of checkpoint 61, including the stage 16 pause, shutdown records and original failures. The owner maintains the separate Windows qualification history in [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911). This Cloud work changes no lab result. It used no personal computer, VM, driver, tagged volume tests, private lab files or raw storage. No live fencing, production recovery time, power-loss guarantee or guest qualification follows from these checks. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+
+## Initial sync and recovery across private copies
+
+**December 17, 2026 · Development only.** The eight Cloud experiments start at [40249321](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/40249321eff6d026618933e3e8b01134403ce265) and end at [e29bfd95](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e29bfd95e67f469c523d20ecb423910671471a38). Codex Cloud was the sole writer on `feat/continuous-replication-foundation`. [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7800024933) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) carry the documentation head and its final jobs. The [preceding checks](#signed-log-rollover-and-interrupted-recovery) and their failures remain intact. The engine is inactive. Application methods, jobs, services, Pause, dependency files, workflows and release inputs are unchanged.
+
+[Block reuse](#transferring-a-signed-successor) · [Initial copy](#checking-writes-during-the-seed) · [Rollover](#crossing-the-signed-log-limit) · [Role handoff](#changing-the-writer-and-returning) · [SQLite](#checking-the-application-files) · [Outages](#replaying-an-outage) · [Pacing](#sharing-one-payload-rate) · [Endurance](#sustained-recovery-checks) · [Reproduction](#repeating-the-eight-experiments) · [Windows](#where-windows-is-required)
+
+### Transferring a signed successor
+
+[d94e82aa](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d94e82aa7568dc7259e33400aae447729d9dbc05) adds [local block reuse](../internal/continuousrepl/chunk_delta.go) for a prepared, signed index. Keep the original stopped writer, its separately authorized data plan, the exact signed parent and a fresh receiver. Verify the entire parent, including blocks that will change. For reuse require the same lifetime ID, name, offset, length and digest. Recheck each reused block on read and on write. A recreated file with the same bytes has a new identity. A plan, a partial receipt or validation of the index alone cannot establish an application recovery point.
+
+Use one delta owner. After interruption reopen both stores, check the committed prefix and rebuild the delta. Retry only the next request or the exact last receipt. A stale or corrupt parent, inconsistent read, incorrect signature or invalid progress page stops the transfer. Twelve concurrent retries shared one fetch. Finish by publishing and inspecting the exact stopped writer through `ChunkReplica`. All callback readers expire on return.
+
+| Copy trial in each build | Unique payload | Repeated payload | Verified reuse | Receiver writes |
+| --- | ---: | ---: | ---: | ---: |
+| 256 MiB with one changed byte | 1 MiB | 0 | 255 MiB | 256 MiB |
+| Same change with disconnect | 1 MiB | 1 MiB | 255 MiB | 256 MiB |
+| 5 GiB across 4 GiB and tail | 3 MiB | 1 MiB | 5,117 MiB | 5 GiB + 7 B |
+
+The 256 MiB counter includes the first parent verification. It counted 511 MiB of parent reads, 1 or 2 MiB of sender reads and 257 MiB of receiver reads. The extra receiver read checks a lost receipt. The 5 GiB copy counter starts **after** binding the verified parent. It counted 5,117 MiB of parent reads and 5,121 MiB of receiver reads. It excludes reopen scans. Sender reads including inventory and publication were 15 GiB plus 4 MiB. These payload counters exclude journal metadata, framing and filesystem overhead. The first private interruption fixture asked for a point after closing the guard. It now saves that point first.
+
+[ac8a4b62](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ac8a4b62ec11516ce9dc78e9f73e6df0a8f7d6c5) requires explicit `MeasureLargeChunks` and `LargeChunks` with distinct format and signature domains. The default 8 MiB per image, two-image aggregate budget, 64-file bound and ordinary 256 MiB data limit still apply to their respective paths. Never fall back to a larger parser after an error. The opt-in maximum is 10 GiB. Full 1, 4 and 10 GiB generated inventories used one complete receiver at a time with 1,025, 4,097 and 10,241 blocks. Each store adds an 80-byte header and separate small journals.
+
+[fd44e383](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/fd44e38374a7b77ca4070b4b6b8facf2a7532ddb) kept two complete 5 GiB stores for a single-member parent and successor. The edits were at 4 GiB minus one, 4 GiB and the final byte. The original 5 MiB miniature combined two edits in one block. Its 10 MiB replacement keeps all three distinct. Each full ordinary and race trial checked every byte twice, including unaligned reads across 2 and 4 GiB where present. An independent program regenerated all 20 GiB and matched all four hashes. The 5 GiB successor was `69935edc97a1e5cf5d7e1ca3e29e78f56f2bd8e5aa9588d71b32dd8de79e6ea3`. The 10 GiB result was `bbec7605b15f151c64abfb5a4342beecb7a893b2828e4f5a22fea9a40f17fce9`.
+
+### Checking writes during the seed
+
+[0dc08d2e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0dc08d2e131b3a7061f81fd9d4378cfcb5a830e6) joins the [immutable seed and ordered history](../internal/continuousrepl/initial_sync.go). Take the seed and starting cursor together. Retain a separate, complete writer trace. Allow capture while copying, release delivery only after confirmation and repeat a partial seed from zero. A lost receipt can be recovered from the verified target. The producer must retain the first blocked offer or mark history lost. Require a stopped writer, exact input release, durable receipts, matching trace and application check. Pause alone cannot establish this stop.
+
+Ten writes actually overlapped two transfer attempts. All 51 ordered changes survived three reopens. A separate sequence survived four process exits. Omissions, substitutions and reversed updates failed even when overwritten data left identical final bytes. [00c0c6a4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/00c0c6a4106ae68aa8e1ed56d3da6999b252d6d9) addresses 19 incorrect successes with stale stored evidence on open handles, plus a read error whose cause was previously lost. Check current pages, exact lengths, capture head and stored seed.
+
+[a7fe941b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a7fe941ba846dfd1ace2c9a274e32e98169b8e08) adds [one check around the whole application](../internal/continuousrepl/initial_group.go). The old sequence of individual inspections followed by `InspectCurrent` missed nine changes during a later group callback. Use `FrozenGroup.InspectInitial` for a stopped group from initial transfer. It binds the same handles and trace descriptors, then checks every history after the first independent pin read and again after the last one. Keep traces immutable. The application callback must be read-only. Discard its result on **any** failure, including a changed pin or lost writer log.
+
+### Crossing the signed log limit
+
+[2c683d1b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2c683d1b5a57e078539345e9641a33f91e8d233c) adds an isolated [supervisor](../internal/continuousrepl/guard_supervisor.go) above the existing [offline switch](#when-a-signed-log-fills). Use only one supervisor, a different key from the writer and an independently retained [cursor](../internal/continuousrepl/guard_cursor.go). Reserve room for observation, preparation and publication. If all three entries cannot fit, freshly inspect the stopped pair, save the switch intent bound to the set and operation, switch, save the new point and inspect again. Each signed advance needs its own durable acknowledgement before changing the local witness or running a writer.
+
+A pending switch permits only its exact continuation. An unmatched signed suffix blocks recovery. Never repeat a writer interval to resolve a missing acknowledgement. A fully acknowledged preparation can resume the same child with its original signature. Keep all segments and verify the archive. This automatic switch applies to the small stopped supervisor fixture. The separate incremental SQLite inventory uses explicit handoffs with full chunk checks.
+
+At five small capacities, seven replacements each passed with the expected segment and index at every step. Eleven cursor write and sync faults, five process exits and single-byte cursor damage were checked. Both real limit trials reached 32,768 entries after 10,922 replacements. Grant 10,923 occurred exactly once after the switch. Reopening verified entry five of segment one and the archive. Ordinary and race times were 2,061.29 and 2,545.53 seconds.
+
+### Changing the writer and returning
+
+[2fe95a7c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2fe95a7c59fd48e5655970d02e7a40e60e5dd6e3) models [planned switching](../internal/continuousrepl/copy_handoff.go) between stopped private copies. Enroll once against the original signed application. Require a signed release before acceptance and both copies at the exact same independent stop. The departing site loses its role first. A lost reply requires checking the exact derived proposal. Each writer receives only a private, bounded snapshot. Prepare and stage both copies, publish and confirm before another interval. Keep incomplete votes, unconfirmed tails and interrupted observations blocked.
+
+The first test exposed spare capacity in cloned slices. The snapshot now restricts capacity to file length. A further check found that after a switch and return with no writes, restoring both votes could admit stale permits from either site. [02bf5b4d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/02bf5b4d14a10ddd612833b78efbfa2c7d5806bb) binds lineage, application head, site, revision, phase and operation to a third 64-byte record in the independently protected cursor directory. All three records must agree. [f2c0bae6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f2c0bae6490b1d616e207b8d4abdc2712de9ae4f) covers 19 real exits following synced transitions or a grant, in addition to 36 write and flush faults. No duplicate grants occurred.
+
+A separate private comparison combined a role change with the next automatic rollover. At each of five independent cursor updates, inject a refused write, a torn write or a failed sync. Both sites passed four ordinary and four race repetitions. Of 240 cases, 128 blocked reopen and 80 kept both roles blocked. In 32 cases the cursor could be read back and synced on reopen after preparation or publication. Only that child could finish. No replay granted another interval. A refused operation may require explicit reconciliation and retention of the original evidence.
+
+A private check tried all 125 combinations of five states across the three records. All 120 disagreements failed. Two complete released states admitted no writer. Only the current ready state matched the current grant. **Reverting all three records together at an unchanged application head can still revive either older role.** Both matching historical states demonstrated this limit. No writer ran in that comparison. The simulation assumes independent non-reverting evidence and cooperative exclusion. It provides no live fencing.
+
+### Checking the application files
+
+- [3574248a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3574248a166c5c284a9efeff007ef64f88cf0cd9) exercises [SQLite return](../tests/continuousrepl/planned_switch_test.go) with 256, 2,048 and 8,192 rows. Each ordinary and race case reached 16 committed movements at the first site, 48 at the other and 64 on return. Each made 17 reopens and verified independent balances, ordered movements and signed files on both sides.
+- [680f2808](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/680f2808dc2b4cb81fab9acf538f42a73112f3c8) exercises [incremental SQLite recovery](../tests/continuousrepl/incremental_stock_test.go) through 11 stops, 640 movements, five explicit log switches and 27 whole-file comparisons. A separate Python inventory predicts reusable blocks. The fixture cuts the first changed response short and drops one durable receipt per successor. Recreated write-ahead logs cannot borrow the old identity. Both 393,216-row builds verified the six-segment archive.
+- In each large run the 230,678,528-byte initial set required 232,251,392 body bytes. Across ten successors totaling 2,145,433,736 bytes over time, the receiver reused 1,952,407,552 database bytes and 2,097,152 log bytes. The private TLS loopback delivered 190,929,032 unique bytes plus 4,194,304 in interrupted responses. The 195 responses carried 195,123,336 bytes excluding framing.
+- [6fada349](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6fada349976f5873aef9beb93c16a04a7c2ff2a6) overlaps [four partial transfers](../tests/continuousrepl/overlapping_seed_test.go) with real SQLite commits. Two databases and two hot rollback journals kept the same lengths. One transfer restarted halfway through. The 64-interval case advanced from two to 130 committed transactions. At copy completion 5,088 updates were in writer logs and 32 in capture. The shared link confirmed 20,534,272 bytes across 5,120 updates. Four lost receipts added 65,600 repeated bytes. Both recovery orders matched the two independent pre-exit digests. These observations describe changes between stopped inventories. They cannot attest to every SQLite system call.
+- A separate SQLite check built the two databases without attaching them to each other or interrupting any writer. It set balances directly from each transaction number. Both files matched the stopped recovery hashes in 34 observations after 10 commits and four after 130. Independent row calculations reproduced both checkpoints and a total balance of 64,992 across all 131 states. The file comparison used the same SQLite 3.53.1 library and schema.
+
+### Replaying an outage
+
+[31c4895e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/31c4895e8338ca83422d5b29c115be8dcd454e01) uses [a virtual offer and service clock](../internal/continuousrepl/virtual_outage_test.go) with real temporary journals and ordered application writes. The producer offers 300 bytes every 15 virtual seconds. Charge 100 ms of storage per record, 250 ms per reply and one lost group of eight records. The following results matched across four ordinary and four race repetitions. An independent integer calculation reproduced the completed schedules.
+
+| Outage | Service | Updates confirmed | Peak due | Peak in rings | Virtual seconds from resume to empty |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5 min | 60 B/s | 35 | 26 | 26 | 221.05 |
+| 1 h | 60 B/s | 369 | 246 | 246 | 1,934.95 |
+| 6 h | 60 B/s | 2,193 | 1,446 | 1,446 | 11,294.35 |
+| 10 min | 15 B/s | 80 | 65 | 36 | 1,771.55 |
+| 1 h | 15 B/s | 480 | 317 | 36 | 9,824.05 |
+
+At 60 B/s the queue emptied while arrivals continued. At 15 B/s the queue emptied only after arrivals ended. Three bounded rings held at most 36 updates in the overloaded cases. One more payload could remain with the writer. An integer schedule represented later demand. Losing that one offer forced reconciliation after 10-minute and six-hour outages, including after reopen. No wall-clock outage is claimed.
+
+### Sharing one payload rate
+
+[d91ef803](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d91ef8032b1c7b6e2de5482a71f5424490dca3c3) gives one isolated [delivery owner](../internal/continuousrepl/adaptive_groups.go) a serial turn for each ready stream. Bound total logical payload including retries. Fairness is by group, so byte shares can differ. Count only disjoint service and preparation between dispatches. Charge the entire first group, discard excess credit and bound the effect of an isolated delay on feedback. Measure storage and confirmation separately. A blocked sender still has to honor cancellation.
+
+The first trials exposed slow recovery after an outlier and a reset every fourth refill. After bounding one outlier, a short trace ended at 31 instead of 25. The extended trace reached 25. Both recovered to 100. Another trial took 47.48 seconds at the floor with fixed costs even without added faults. [2d60827b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2d60827bf7302aa0f79be9c3c39707dee5ffdd3e) scales the delay targets with group spacing. It passed 8,064 constant integer combinations and 16,384 varying charges. [e29bfd95](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e29bfd95e67f469c523d20ecb423910671471a38) also counts a refill that occurs during a successful send. The first regression stayed at 75 after 48 healthy turns despite new work at 47 confirmations. The added nonblocking sample restored 100 while the idle control stayed at 75. It cannot reverse a receipt or change any existing application setting.
+
+A private comparison used all 64 registrations on a shared 1 MiB/s payload limit with real timers and private files. Groups varied from 5 to 65,536 bytes. Eight sources started paused and eight were temporarily busy. Every stream lost its first receipt and reopened both endpoints. Each run, ordinary and race on one and four CPUs, confirmed 14,417,760 bytes in 3,840 records and repeated 600,740 bytes. Every eligible stream ran within 64 attempts. Every stream recovered its ceiling. A separate calculation matched all 1,600 dispatches in order and all 64 final images in each run.
+
+The [measured link](../internal/continuousrepl/adaptive_load_test.go) sent one stream at an 8 MiB/s ceiling. Each run confirmed 3,072 updates averaging 32 KiB in groups of eight. Each fault case included four 45 ms storage delays, four 15 ms response delays and four lost receipts. This required 388 attempts for 96 MiB plus 1 MiB of retries. Clean cases needed 384 attempts. Full wait charges the whole group before each send. Credit subtracts measured service and preparation only. Adaptive also adjusts the rate to measured delays and demand.
+
+The same verified binaries ran 36 real transfers alongside other SIMM tests and 36 after they ended. The table gives elapsed seconds from start through source confirmation for the two ordinary run orders. Equal values after rounding appear once. Host load and filesystem caching were uncontrolled.
+
+| Cloud load | Offered MiB/s | Faults | Full wait | Credit | Adaptive | Oldest adaptive offer |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Shared | 4 | Yes | 24.23–24.28 | 24.16–24.18 | 24.16–24.31 | 0.55 |
+| Shared | 8 | Yes | 20.51–21.60 | 13.55–14.27 | 14.98–16.06 | 4.09 |
+| Shared | 16 | Yes | 19.73–20.00 | 13.31–13.46 | 14.17–14.34 | 8.35 |
+| Shared | 8 | No | 19.13–19.93 | 12.91–13.20 | 13.75–13.79 | 1.82 |
+| Alone | 4 | Yes | 24.19 | 24.15–24.17 | 24.16–24.18 | 0.49 |
+| Alone | 8 | Yes | 17.57–18.79 | 12.79–12.88 | 13.44–13.84 | 1.87 |
+| Alone | 16 | Yes | 18.30–18.36 | 12.65–12.83 | 13.47–13.69 | 7.71 |
+| Alone | 8 | No | 17.53–17.58 | 12.57–12.63 | 12.47–12.58 | 0.61 |
+
+The last column measures the longest time in seconds from the scheduled offer to a successful peer reply. It excludes the subsequent source confirmation. With faults and an offer of 8 MiB/s, credit alone finished fastest in all four ordinary comparisons. Adaptive pacing finished ahead of full wait in all four. It regained the ceiling during every run and ended there in three. One shared run ended at 6.42 MiB/s after three earlier recoveries. In the same order of methods, the forward race runs at that load took 24.87, 17.08 and 21.05 seconds with other tests, then 21.83, 14.28 and 15.58 seconds alone.
+
+The [earlier 8 MiB/s controls](#measuring-pause-and-catch-up) without deliberate stops took 17.55–18.12 seconds alone and 18.72–28.21 with competing work. Grouping and timing differed. Even the new clean trials took longer than the 12-second input schedule. The cap limits attempted payload. It cannot predict how quickly a receiver will confirm it.
+
+A separate four-stream model scheduled 24 hours of work. At 8 MiB/s the 2,764,800 groups and 3,600 retries finished at 40 h 18 min for full waits, 26 h 53 min with service credit and 28 h 33 min with feedback. At most 52 groups were resident. The rest existed on the clock only. Separate calculations matched all nine schedules at 4, 8 and 16 MiB/s, including elapsed virtual times, peak demand and the age of the oldest offer.
+
+The day model samples demand at the beginning of a turn. A separate comparison allowed scheduled groups to become available by dispatch and again by confirmation. The two overloaded cases matched the original times and rate decisions. At 4 MiB/s, 6,597 turns first saw a waiting group at dispatch and 15,599 first saw one when the reply arrived. The later sample changed 600 immediate decisions. The oldest offer went from 2.326 to 2.301 virtual seconds. Independent integer replay matched all four repetitions at each rate. This ideal schedule has no capture lock contention.
+
+### Sustained recovery checks
+
+[74f0cde6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/74f0cde6e42dac5b33fe130a0eb8f14a4a96ef03) carries a verified two-stream stop into a fresh bounded epoch. Each full round confirms 576 records totaling 13.5 MiB, repeats 2.25 MiB, fills both sets of three rings, exercises six interruptions per stream and reopens 16 times. The streams trade 16 and 32 KiB average payloads across 4, 6 and 8 MiB/s ceilings. Check the complete ordered trace and all final bytes, reuse the unchanged member of a signed two-file inventory and separately exercise the private roles and automatic rollover. Lag starts with durable admission and ends at source confirmation. It excludes the time waiting to enter the log.
+
+[59b59482](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/59b59482dfb7639aab5e5300f728c5abbda91260) adds the separate SQLite clock. Each history uses three returns, 18 writer intervals, 51 reopens and three write-ahead log lifetimes. Rotate fresh histories of 256, 512 or 1,024 rows to bound storage. Trials overlapped one another and other Cloud builds. Do not add their durations or treat them as a server benchmark.
+
+Times below are seconds to the last completed round or history. Source identifies the compiled revision. The first three binaries were launched with [ab921856](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ab92185662078da1e03042793828714ec4ed5f66) checked out. The two later pairs ran at the compiled revisions. The heap column is the highest sampled Go allocation. RSS is the process high-water mark reported by Linux. Both are in MiB. The lag column shows the largest delay in seconds from durable admission through source confirmation.
+
+| Source | Build and fixture | Seconds | Completed | Confirmed records | Worst lag | Heap | RSS |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [59b59482](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/59b59482dfb7639aab5e5300f728c5abbda91260) | Ordinary streams | 5,400.47 | 539 rounds | 310,464 | 3.966 | 44.1 | 68.3 |
+| [59b59482](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/59b59482dfb7639aab5e5300f728c5abbda91260) | Race streams | 3,614.92 | 314 rounds | 180,864 | 4.397 | 44.7 | 211.5 |
+| [59b59482](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/59b59482dfb7639aab5e5300f728c5abbda91260) | Race SQLite | 5,420.75 | 168 histories | n/a | n/a | 17.8 | 186.4 |
+| [00c0c6a4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/00c0c6a4106ae68aa8e1ed56d3da6999b252d6d9) | Ordinary streams | 3,606.47 | 357 rounds | 205,632 | 4.040 | 44.0 | 67.0 |
+| [00c0c6a4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/00c0c6a4106ae68aa8e1ed56d3da6999b252d6d9) | Race streams | 3,602.58 | 311 rounds | 179,136 | 4.961 | 44.8 | 212.5 |
+| [e29bfd95](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e29bfd95e67f469c523d20ecb423910671471a38) | Ordinary streams | 3,605.44 | 370 rounds | 213,120 | 4.105 | 43.8 | 67.7 |
+| [e29bfd95](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e29bfd95e67f469c523d20ecb423910671471a38) | Race streams | 3,608.07 | 330 rounds | 190,080 | 6.479 | 44.8 | 213.5 |
+
+The SQLite race run checked 504 returns, 37,632 movements and 8,568 reopens. For the final ordinary and race stream trials, the medians of the round-level 95th percentiles were 1.826 and 1.870 seconds. A separate implementation reconstructed every update and matched the commitment of every round of all six stream trials. Across 2,221 completed rounds, the six trials confirmed 1,279,296 records and reopened 35,536 times. They agreed through all 311 rounds common to the six runs. These totals count repeated workloads.
+
+On the final source, ordinary delivery confirmed 5,237,637,120 bytes and repeated 872,939,520. Race delivery confirmed 4,671,406,080 bytes and repeated 778,567,680. The ending commitments were `ad1a2bef859eecf5c4ceb1203aa728f9076f2cbaf2ab1f0d64b4ede2cf3d7613` and `05025aea7ffc9aa006c5bee0c77bd07f3373e2a595c237de52cdc740ab051f49`. The runs completed different numbers of rounds. Their commitments are directly comparable at matching round numbers. The race detector covers Go only.
+
+### Repeating the eight experiments
+
+Use a clean Linux amd64 checkout, Go 1.20.14, Python 3 with SQLite and private temporary space. Keep the opt-in variables unset for routine checks. Use no build tags. Run long commands separately. The largest full and incremental trials each need more than 10 GiB free for complete receiver payloads, headers, journals and scratch files. The Go memory limit is a soft target.
+
+```sh
+go test -count=1 -cpu=4 -shuffle=171320 -timeout=25m -coverprofile="${TMPDIR:-/tmp}/initial-recovery.cover" ./internal/continuousrepl ./tests/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=171320 -timeout=25m ./internal/continuousrepl ./tests/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=171242 -timeout=12m -run '^Test.*Pause.*$' ./src/app
+go vet ./internal/continuousrepl ./tests/continuousrepl ./src/app
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/continuousrepl ./tests/continuousrepl ./src/app
+```
+
+The following opt-ins exercise the larger cases. Repeat with `-race` for the race builds. Use 1 then 4 then 10 for the full transfer, 4 then 8 then 16 for the measured link and the default of 256 followed by 2048 and 8192 for the switch trial. Leave `SIMM_SWITCH_ROWS` unset for the default and for endurance. For the link compare both ordinary orders with `SIMM_ADAPTIVE_REVERSE=1` on the reverse run. Add `SIMM_ADAPTIVE_CLEAN=1` for the clean 8 MiB/s controls. The race comparison used forward order.
+
+```sh
+SIMM_DELTA_256_MIB=1 GOMEMLIMIT=96MiB go test -count=1 -cpu=2 -v -timeout=10m -run '^TestChunkDeltaTraffic$' ./internal/continuousrepl
+SIMM_LARGE_CHUNK_GIB=10 GOMEMLIMIT=96MiB go test -count=1 -cpu=4 -v -timeout=90m -run '^TestLargeChunkTransfer$' ./internal/continuousrepl
+SIMM_LARGE_DELTA_GIB=5 GOMEMLIMIT=96MiB go test -count=1 -cpu=4 -v -timeout=90m -run '^TestLargeChunkDelta$' ./internal/continuousrepl
+SIMM_SUPERVISOR_FULL=1 GOMEMLIMIT=192MiB go test -count=1 -cpu=2 -v -timeout=4h -run '^TestGuardSupervisorCapacity$' ./internal/continuousrepl
+SIMM_VIRTUAL_HOURS=1 go test -count=2 -cpu=1,4 -shuffle=171029 -v -timeout=15m -run '^Test(VirtualOutages|InterruptedWriterBacklog|PauseUnderRetainedLoad)$' ./internal/continuousrepl
+SIMM_ADAPTIVE_DAY=1 GOMEMLIMIT=128MiB go test -count=2 -cpu=4 -v -timeout=10m -run '^TestAdaptiveClockStudy$' ./internal/continuousrepl
+SIMM_ADAPTIVE_MIB=8 GOMEMLIMIT=128MiB go test -count=1 -cpu=4 -v -timeout=20m -run '^TestAdaptiveLoad$' ./internal/continuousrepl
+SIMM_SWITCH_ROWS=8192 GOMEMLIMIT=256MiB go test -count=1 -cpu=4 -v -timeout=25m -run '^TestSQLitePlannedFailback$' ./tests/continuousrepl
+SIMM_SQLITE_DELTA_ROWS=393216 GOMEMLIMIT=128MiB go test -count=1 -cpu=4 -v -timeout=45m -run '^TestSQLiteIncrementalRecovery$' ./tests/continuousrepl
+SIMM_LEDGER_SEED_ROUNDS=64 GOMEMLIMIT=128MiB go test -count=1 -cpu=4 -v -timeout=18m -run '^TestSQLiteOverlappingSeed$' ./tests/continuousrepl
+SIMM_ENDURANCE_MINUTES=60 GOMEMLIMIT=128MiB go test -count=1 -cpu=4 -v -timeout=80m -run '^TestMixedStreamEndurance$' ./internal/continuousrepl
+SIMM_ENDURANCE_MINUTES=90 GOMEMLIMIT=128MiB go test -race -count=1 -cpu=4 -v -timeout=110m -run '^TestSQLitePlannedFailback$' ./tests/continuousrepl
+```
+
+### Checking the changes
+
+The isolated Linux engine passed 265 tests with 814 subtests. The SQLite package passed 12 with 70. No skips. Engine coverage was 92.9%. The race runs passed on one and four CPUs. A separate offline run checked all 143 inputs against Git, used an empty module and build cache, and reproduced the ordinary and race results. The eight application Pause tests and five subtests passed normally and on both race settings. Linux and untagged Windows amd64 vet passed, along with layout, baseline, collector provenance, renderer and release-note checks. Application dependency lists matched the prior checkpoint on Linux with and without CGO and on Windows without CGO. Only the test graphs include this engine.
+
+An early parallel run failed to reopen a journal while a child process was starting. [ab921856](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ab92185662078da1e03042793828714ec4ed5f66) keeps process starts serial and runs eight independent tests concurrently. A separate validation command used a nonexistent script name. The correct layout script passed. Linux 386 compile and vet passed. The Cloud kernel rejected execution of that binary. Count only amd64 runtime results.
+
+Hosted Windows results come from the ordinary isolated package on the PR checkout, with no engine skips. Each row finished all 25 CI jobs and its handoff check. The hosted application shards first passed 1,948 tests with 534 subtests. The base changed, and at 6fada349 two more application tests ran on the PR checkout. None of the previous passing tests disappeared in that comparison. At the final source checkpoint, the application passed 1,950 tests with 534 subtests, including 24 Pause tests. All Linux engine test and subtest names matched the hosted Windows results at each source checkpoint. Windows also ran `TestWindowsObservationCancellation` and `TestWindowsObservedFixtureReplay`. The same ten pre-existing application skips remain.
+
+| Last source | PR checkout | Windows tests | Subtests | CI | Handoff |
+| --- | --- | ---: | ---: | --- | --- |
+| [0dc08d2e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0dc08d2e131b3a7061f81fd9d4378cfcb5a830e6) | 7c9b0f9c | [227](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50014427788/job/154171954826) | 667 | [25 passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50014427788) | [Passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50014427767) |
+| [31c4895e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/31c4895e8338ca83422d5b29c115be8dcd454e01) | 3252b971 | [235](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50020569232/job/154192805472) | 692 | [25 passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50020569232) | [Passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50020569208) |
+| [2d60827b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2d60827bf7302aa0f79be9c3c39707dee5ffdd3e) | 197045e1 | [254](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50024800962/job/154207287051) | 733 | [25 passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50024800962) | [Passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50024800966) |
+| [ab921856](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ab92185662078da1e03042793828714ec4ed5f66) | dd668593 | [261](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50031996839/job/154232036925) | 773 | [25 passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50031996839) | [Passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50031996829) |
+| [00c0c6a4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/00c0c6a4106ae68aa8e1ed56d3da6999b252d6d9) | eb064d1a | [264](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50035782069/job/154245025072) | 803 | [25 passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50035782069) | [Passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50035782114) |
+| [6fada349](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6fada349976f5873aef9beb93c16a04a7c2ff2a6) | 20ff9e75 | [264](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50042210260/job/154267144016) | 803 | [25 passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50042210260) | [Passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50042210275) |
+| [e29bfd95](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e29bfd95e67f469c523d20ecb423910671471a38) | dec1a6c1 | [267](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50048809121/job/154289794992) | 814 | [25 passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50048809121) | [Passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50048808645) |
+
+Keep the initial browser failures. Each passed a hosted retry on the same checkout. The script changed with the PR base at 6fada349. The 52 compared lines around the timed-out checklist matched the preceding checkout exactly. The causes remain unconfirmed.
+
+- [0dc08d2e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50014427788/job/154171954864) · Chromium did not clip a long name in a narrow column after 31 passing checks. [Retry passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50014427788/job/154183354161).
+- [2d60827b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50024800962/job/154209610311) · Edge timed out on the simulated cutover dialog after 99 passing checks. [Retry passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50024800962/job/154220365037).
+- [00c0c6a4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50035782069/job/154245025163) · Chromium timed out on simulated cutover read progress after 99 passing checks. [Retry passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50035782069/job/154257704299).
+- [6fada349](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50042210260/job/154269853908) · Edge timed out on simulated cutover read progress after 99 passing checks. [Retry passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50042210260/job/154279584207).
+
+### Where Windows is required
+
+The remaining platform questions concern real capture completeness at the seed, a stable provider identity and independent loss signal, application quiescence and restart, actual storage behavior under interruption and external writer exclusion. No private-file result establishes live fencing, a production recovery time or a power-loss guarantee. Keep the signed archives and independent evidence. Leave the engine disconnected.
+
+For [checkpoint 61](#checkpoint-61-resumption), local testing resumed separately. No PC, VM, driver, tagged volume tests or raw storage in Cloud. No guest qualification from CI or portable tests. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+
+## Signed log rollover and interrupted recovery
+
+**December 17, 2026 · Development only.** Codex Cloud was the sole code writer for this scope on `feat/continuous-replication-foundation`. Work started at [f5b7ccd3](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f5b7ccd326e6443902d9708bcf760f4b0ae4e21c). The last source change is [da0b06e0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/da0b06e0274eb9ccf1100b4e25828a0f43b2193b). [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7797865031) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) track the exact documentation head and hosted checks. No application methods, jobs, services, Pause behavior, dependencies, workflows or release files changed. The engine remains disconnected.
+
+[Offline handoff](#when-a-signed-log-fills) · [History checks](#checking-every-retained-segment) · [Outages](#recovering-interrupted-backlogs) · [Load](#measuring-pause-and-catch-up) · [SQLite](#recovering-stopped-sqlite-sets) · [Reproduction](#repeating-the-portable-checks) · [Hosted checks](#hosted-checks-for-this-round)
+
+### When a signed log fills
+
+[b95f2f26](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b95f2f2621bc70922f309048f0a8f7942e66a3df) adds [an offline switch](../internal/continuousrepl/guard_rollover.go). No automatic rotation or pruning is authorized. The [earlier file and log requirements](#which-state-can-be-trusted) still apply.
+
+1. Use one trusted supervisor for one lineage. Keep its signer separate from the writer. Retain the pinned public key and latest `GuardCursor` (segment number and signed point together) independently of every log and replica. Segment zero uses the existing `file.guard`. Never discover an authority or minimum by listing files.
+2. Stop the writer. Inspect the current pair against the independently agreed set. Save the exact latest point before closing the log. Leave any observation, reservation, preparation or uncertain publication for reconciliation. An accepted handoff requires both the signed state and local witness to match the same current set.
+3. Call `RollGuardLog` with the old cursor and that set. The first signature fences the parent. The successor starts with two entries binding the parent and carrying its last state. After sync and readback a second signature commits the parent to those exact entries. Keep all files. Persist the returned cursor independently **before** reopening with `OpenGuardSegment` or admitting work.
+4. If the reply is lost, only the identical handoff may be repeated, before the child advances. Keep the old cursor for this purpose. Preserve a torn tail, missing committed successor or conflicting child unchanged. Never repair a bad open by trying an older minimum. Reopen checks the active chain, minimum and immediate predecessor. A valid suffix within the active log may represent a lost reply.
+
+The initial [short-read test](../internal/continuousrepl/guard_rollover_restart_test.go) exposed a real failure. A false EOF at an old current point let the first signature overwrite part of a later reservation, although the handoff returned an error. A second read now straddles the measured end before any append. The original case passed unchanged. The [switch tests](../internal/continuousrepl/guard_rollover_test.go) also cover competing owners, exits after both signature syncs, stale cursors and lost replies.
+
+A private sweep tried 403 write cuts. Five exact boundaries completed and 398 incomplete histories stayed blocked byte for byte. All 672 single-byte changes were refused. After each of two uncertain parent syncs, the exact retry recovered. Ordinary and race trials agreed.
+
+A separate full protocol run made 10,922 replacements from a two-entry start, reopening at every 2,048 cycles. It independently checked all 32,768 indices, links, state commitments and signatures. Both reservation and observation stopped at capacity. The 4,456,448-byte prefix stayed intact under its 128-byte seal. Replacement 10,923 reached entry five of the successor and passed inspection after reopening. The full sequence and independent verification also passed under the race detector.
+
+A first private comparison of earlier switches stopped at replacement 513. Cleanup in a 256-replacement subtest had closed the successor. The full trial now owns the handle. Exclude the incomplete attempt from timing and retain its failed log. The corrected comparison ran 2,048 real replacements per setting, once in each order. Without a switch the two trials took 53.70–57.54 seconds. Three switches every 512 replacements took 34.94–38.75 seconds. Seven every 256 took 32.06–34.27 seconds. Times include switches. The separate final audit took 0.37–0.42 seconds. Each additional archive cost 400 bytes in this model. These figures do not set a production threshold.
+
+### Checking every retained segment
+
+[da0b06e0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/da0b06e0274eb9ccf1100b4e25828a0f43b2193b) adds [VerifyGuardArchive](../internal/continuousrepl/guard_archive.go) and [fault tests](../internal/continuousrepl/guard_archive_test.go). Use an immutable, stopped private copy, the pinned public key and an **exact** retained cursor. A single 32 KiB read buffer per open file suffices. The verifier reads one numbered file at a time, checks every entry, both signatures on each switch, inherited state and the exact end, and refuses an adjacent successor. Even a valid later suffix fails this exact comparison.
+
+An intact copy can still describe a pending reservation. Passing the audit cannot release it, prove the meaning of a state hash or grant publication. If the independent evidence and log roll back together, freshness is unknown. The caller must supply a stable snapshot. Cancellation is observed between reads and cannot interrupt a blocked filesystem call.
+
+In a separate scale check, the first two logs each used 32,763 signed filler entries before one real final replacement. After another replacement in the third log, all 65,541 entries verified. In a 129-file history every single missing file and every single changed file failed in turn. Both sizes passed normally and with the race detector.
+
+### Recovering interrupted backlogs
+
+[a99dcf3c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a99dcf3c37df4dd4e2f35d82ca63a185c43b4927) adds [an interrupted writer](../internal/continuousrepl/retained_outage_test.go). The committed test checks 493 changes through nine interruptions and ten reopens. Private overlays varied size, spacing and rate. Unequal records wrap within a frame in all three rings. At each size the test lost a receipt, disconnected before apply, wrote part of a group, cancelled, paused and damaged a receipt, twice each. Each failure led to a reopen. One final reopen checked the position and every byte of the independent 1 MiB image.
+
+| Peak payload in the three queues | Records | Confirmed bytes | Retried bytes | Ordinary recovery | Race recovery |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 MiB | 4,109 | 134,643,675 | 6,193,115 | 13.54 s | 22.24 s |
+| 256 MiB | 4,109 | 538,574,811 | 24,772,571 | 48.59 s | 92.64 s |
+| 768 MiB | 8,205 | 1,613,168,603 | 37,158,875 | 150.40 s | 325.44 s |
+| 2,163,963,648 B | 16,397 | 4,297,784,839 | 49,538,375 | 533.50 s | 1,043.00 s |
+
+Peak payload includes synthetic offsets. The larger confirmed total includes refills. Retry traffic is charged separately. Elapsed time includes refills, deliberate pacing and interruption recovery from the initial fill through the last confirmation. It excludes setup, the final reopen and byte comparison. The longest case crossed both 2 GiB outstanding and 4 GiB confirmed. At that size, both builds attempted 4,347,323,214 bytes. The largest sampled Go heap allocation across these tests was 36,817,040 bytes. This is a sample of heap usage under a 96 MiB soft target. It excludes process overhead and the filesystem cache.
+
+A second private case exited without cleanup six times during delivery of one group in a 128 MiB workload. It stopped while waiting, after target commit, after source Pause, after target Pause, after target Resume and after source Resume. The target held exactly 16 applied records after the first lost reply. Both earlier replies and the final retry had identical digests. All 2,048 records reached the expected image and the queues emptied. This passed ordinarily and per CPU setting under race detection.
+
+### Measuring Pause and catch-up
+
+The [load test and opt-in benchmark](../internal/continuousrepl/retained_load_test.go) run an independent writer, replay and paced delivery. Each benchmark trial schedules 3,072 payloads averaging 32 KiB, or 96 MiB in total, against an 8 MiB/s logical cap. The original schedule stands even while the writer waits for space. Each of 24 stops alternates between a deliberately long cancellable timer and a held reply after commit. The test holds for 50 ms after pausing both sides, cancels or releases the reply, joins, resumes and checks the exact retry. The CI case uses fewer, smaller records and checks correctness without a performance threshold.
+
+There were 80 trials and 1,728 recorded stops. The 12 original benchmark runs and their 12 race repeats each used offers of 4, 8 and 16 MiB/s. Two more private series each used six rates plus an 8 MiB/s no-hold control. Each row summarizes four ordinary runs (two each with one and four Go CPUs). One series ran with no other SIMM tests in the workspace. The second overlapped other tests. Both used the same fixture. The shared host and file cache were uncontrolled.
+
+| Offered | Stops per run | Offer schedule | Finish alone | Writer filled alone | Finish with other tests |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 MiB/s | 24 | 24.00 s | 24.00–24.02 s | 0/4 | 24.01–27.78 s |
+| 5 MiB/s | 24 | 19.20 s | 19.81–20.31 s | 4/4 | 20.50–26.77 s |
+| 6 MiB/s | 24 | 16.00 s | 19.40–20.99 s | 4/4 | 20.20–37.68 s |
+| 7 MiB/s | 24 | 13.71 s | 19.48–20.20 s | 4/4 | 21.54–31.79 s |
+| 8 MiB/s | 24 | 12.00 s | 19.44–20.71 s | 4/4 | 21.54–29.79 s |
+| 8 MiB/s | 0 | 12.00 s | 17.55–18.12 s | 4/4 | 18.72–28.21 s |
+| 16 MiB/s | 24 | 6.00 s | 19.51–19.83 s | 4/4 | 20.81–35.75 s |
+
+Even without deliberate stops, offers at the cap outran confirmations. In the overlapping trials the writer also filled twice at 4 MiB/s. A full log makes the cooperative writer retain the current offer and try again. The peak number due includes scheduled but unadmitted records. Never interpret it as stored bytes. The observed maximum delay to confirmation includes the rest of a bounded drain. The original 8 MiB/s runs with stops finished in 18.86–19.51 seconds.
+
+| Series | Stops | Source Pause p95 | Both commands p95 | Return p95 | Longest source Pause |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original ordinary benchmark | 288 | 0.959 ms | 1.383 ms | 0.555 ms | 4.190 ms |
+| Race benchmark | 288 | 2.663 ms | 4.082 ms | 0.385 ms | 4.899 ms |
+| Other tests active | 576 | 3.827 ms | 5.706 ms | 0.904 ms | 15.531 ms |
+| No other SIMM tests | 576 | 1.849 ms | 2.533 ms | 0.164 ms | 18.275 ms |
+
+Both commands include the source time. Return measures cancellation or late-reply release to sender completion, excluding the deliberate hold. Each p95 is the observed nearest-rank 95th percentile. No service or UI timing is implied. Sampled Go heap allocations exclude the OS cache and can miss peaks. The 96 MiB Go memory limit was a soft target.
+
+### Recovering stopped SQLite sets
+
+[f56bccd3](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f56bccd3603a465763c92e8da1dc94a4535041e8) extends the [stopped SQLite fixture](../tests/continuousrepl/chunked_test.go) through [five switches](../tests/continuousrepl/rollover_test.go). A callback name initially conflicted with a boolean in the private transfer fixture. After the rename the original two tests passed, as did a filtered selection of the second write, fourth write and compaction. The committed test uses 16,384 rows and five batches of 48 movements.
+
+Two contending writers, a pinned reader and an exit with an uncommitted change precede recovery. The loopback peer disconnects after committing a block and losing its reply. Part of the next block is present. Each offline reopen must request that same block and refuse handoff, publication and inspection of the incomplete set. At every switch, lose the first handoff reply, reopen from the saved cursor and inspect a fresh application copy. Two older write-ahead logs still passed structural checks but omitted the latest batch. Both the independent application model and current signed inventory rejected them. Correct copies passed integrity, foreign keys, balances, markers, movements, a further commit, duplicate rollback and reopen.
+
+| SQLite writer → reader | Rows | Movements | Largest stopped set | Long disconnections | Go check | Shuffle |
+| --- | ---: | ---: | ---: | --- | --- | ---: |
+| 3.46.1 → 3.53.1 | 120,000 | 640 | 73,743,400 B | 3 × at least 30 s | Ordinary, 2 CPUs | 171017 |
+| 3.53.1 → 3.46.1 | 120,000 | 640 | 73,743,400 B | 3 × at least 30 s | Race, 2 CPUs | 171018 |
+| 3.46.1 → 3.53.1 | 420,000 | 1,200 | 252,508,992 B | 3 × at least 60 s | Race, 4 CPUs | 171020 |
+| 3.53.1 → 3.46.1 | 420,000 | 1,200 | 252,508,992 B | 3 × at least 60 s | Ordinary, 4 CPUs | 171019 |
+
+All 44 stops, 20 handoffs and 148 offline reopens passed. Each trial had seven reopens at stops 2, 6 and 10, and two at each remaining stop. Ordinary overlays used 32,763 signed filler entries to reach capacity on the first real update. The two race builds used early switches. Race instrumentation covers Go only. These are cooperative stopped copies over a test loopback peer. No live database transport, general application compatibility or failover is established.
+
+Two additional 120,000-row runs checked 53 immutable archive copies in each direction between 3.46.1 and 3.53.1, covering 37 pending states, 11 current states and five handoffs per run. Each intact copy passed the pinned public-key check. Altering the oldest member failed all 106 checks. A valid pending history still refused publication. These runs are separate from the long outages.
+
+### Repeating the portable checks
+
+Use Linux amd64, Go 1.20.14, Python 3 with SQLite and private temporary files. The committed cases are small. The larger trials used test overlays outside Git, leaving default workloads unchanged.
+
+```sh
+go test -count=1 -cpu=4 -shuffle=171039 -timeout=20m -coverprofile="${TMPDIR:-/tmp}/archive-engine.cover" ./internal/continuousrepl ./tests/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=171041 -timeout=25m ./internal/continuousrepl ./tests/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=171043 -timeout=12m -run '^Test.*Pause.*$' ./src/app
+go vet ./internal/continuousrepl ./tests/continuousrepl ./src/app
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/continuousrepl ./tests/continuousrepl ./src/app
+GOMEMLIMIT=96MiB go test -run '^$' -bench '^BenchmarkPauseUnderRetainedLoad$' -benchtime=1x -benchmem -count=2 -cpu=1,4 -timeout=20m -v ./internal/continuousrepl
+```
+
+On da0b06e0 the engine passed 210 tests and 661 subtests plus nine SQLite tests and 59 subtests, normally and per CPU setting with the race detector. No skips. Engine statement coverage was 92.7%. The existing application passed eight portable Pause tests and five subtests per CPU setting under race detection. A clean copy of 109 verified inputs with empty caches, downloads disabled and CGO off passed 11 engine tests and 40 subtests plus both SQLite selections and all 18 stops.
+
+Linux and untagged Windows amd64 vet passed. The first dependency assertion mistakenly rejected the existing test imports. Separate production graphs on Linux with and without CGO and Windows without CGO matched the prior checkpoint byte for byte. The engine is absent from all three. Layout, baseline, icon and collector provenance, renderer and release note checks passed. The seven collector negative controls passed.
+
+### Hosted checks for this round
+
+All 25 CI jobs and the separate handoff check passed at [f5b7ccd3](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49989276566) and [b95f2f26](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49997732020). The queue and SQLite commits were pushed together. On f56bccd3 the [first attempt](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50001418220/attempts/1) passed 23 jobs. One [Chromium job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50001418220/job/154128502663) timed out waiting 15 seconds for the moved-server checklist and action at [line 13164 on the PR checkout](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/blob/7d0a89fe3ec3e9f29ab8787e5da81621037db46c/scripts/test_workspace.cjs#L13164). Linux completion skipped. That assertion came from the base branch. The script matched the [preceding successful check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49997732020/job/154116384233). The single [Chromium retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50001418220/job/154138625490) passed the same check on checkout 7d0a89fe. All 25 jobs, including Linux completion, finished green. No UI or workflow edits. The [f56bccd3 handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50001418073) passed.
+
+At da0b06e0 the [Linux packages](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50006846493/job/154146345122) and [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50006846493/job/154146440002) passed on temporary PR checkout c841ad36 against 15fb6371. Windows passed all 212 untagged engine tests and 661 subtests, including all three archive tests. No engine skips. The four Windows application groups passed 1,948 tests and 534 subtests, including 24 Pause tests, with the same ten skips as the previous source. All 25 [source CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50006846493) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50006846544) passed. Track the documentation head separately in #909 and #911.
+
+### What remains unqualified
+
+The cursor still needs an independent, durable and non-reverting owner. Production capture needs a consistent seed, stable identities and an independent loss signal. The measurements do not establish storage durability after power loss, throughput on a server or a recovery objective. Earlier handoffs can reduce the amount of history rechecked in the active file. Keep every archived prefix. Any policy must account for handoff cost and long-term storage.
+
+No PC, VM, driver, tagged volume test or raw storage in Cloud. No guest qualification from portable tests or CI. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+
+## Guarded capture and stopped application recovery
+
+**Status on December 17, 2026.** The isolated package remains inactive. Use [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7792419353) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for the exact branch head and current checks. Codex Cloud worked on `feat/continuous-replication-foundation` from [df17d636](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/df17d636c9fd1bace014af3a149108304a1d5589) through source [e9242638](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e9242638a6f04f1f3cfb7901c0d77a647e22430b). Existing methods, services, application jobs, Pause, module files, workflows and release inputs are unchanged.
+
+### Which state can be trusted
+
+1. [15d7418b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/15d7418b53313b286b3f0a17336328f3199b9566) adds [GuardedFiles](../internal/continuousrepl/file_guard.go) and a [signed log](../internal/continuousrepl/guard_log.go). Use one supervisor and the guarded calls for the entire lineage. Enroll one trusted prepared root with a separate signer. Pin its public key and retain the latest observed `GuardPoint` independently of the log and local replicas. Never bootstrap a new log or choose a minimum from files being restored.
+2. Reopen checks the complete signed chain and the retained prefix. A valid later suffix may represent a lost acknowledgement. Each live confirmation binds a fresh challenge and the requested transition. The local control accepted an older signed set together with its restored local authority. The independent log refused it. The first damaged-prefix test also caught a live handle trusting the tail after an earlier entry changed. The fix rehashes the log in bounded reads before authorizing a change. The original test passed unchanged.
+3. [6693002d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6693002d852e1da7141b8cbc880068124c0e9b62) adds [CaptureFiles](../internal/continuousrepl/file_capture.go). Mark the observation pending externally before reserving locally and before starting the cooperative writer. Submit ordered provider changes, stop the writer and drain the provider. Separately compute and sign the writer's `Replace` result. Both the history and stopped inventory must agree. Retain the first failure even if the provider ignores it. The 8 MiB live limit, 4,096 changes and 16 MiB work budget still apply to the small set.
+4. Missing or reordered events, reused identities, renumbered changes, a lost start reply or an incomplete observation require reconciliation. Never repeat the writer to resolve an uncertain outcome. Only an already agreed successor can finish local preparation. Stage both paused pairs, validate on copies, commit locally and then confirm externally. Reopen after a lost reply. Inspect the exact successor before considering a new publication attempt. A prepared log with a locally committed pair requires fresh validation. [a2b8efc0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a2b8efc01d37981d3f857645afd5a375b9e9503b) retains cancellation and uncertain local commit cases.
+
+A private test built a signed prefix of 32,765 entries in one pass. The final real replacement used the last three slots. At 32,768 entries (4,456,448 bytes), reservation and observation refused additional work before and after reopen. Inspection remained available and a one-entry rollback failed. Only the last replacement ran through the full writer protocol. Do not discard prefixes to reclaim space. Log replacement and independent durable storage remain open design work.
+
+In a separate private ordinary and race trial, each run exercised 22,272 temporary-file operations on 96 sets including 2,394 name reuses. All 96 changed inventories and all 96 incorrect signatures were rejected in each run. The two inputs must be independent. A shared omission or the simultaneous rollback of the log and all its trusted evidence cannot be detected by this model.
+
+### Bounded files and the application reader
+
+[e9a8bc4b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e9a8bc4b5c1348615e08033c200dfce3f541e3c3) adds a [compact index](../internal/continuousrepl/chunk_plan.go), [chunk store](../internal/continuousrepl/chunk_store.go) and [replica checks](../internal/continuousrepl/chunk_replica.go). The index records sizes and block hashes for up to 64 named files totaling 256 MiB. Authorize the index and its application interpretation separately. Use fixed test filenames, never paths from the index. An empty member and a missing member remain distinct. The small streams carry metadata only.
+
+Sync and reread each block before syncing the 80-byte progress record. Reopen checks the exact logical file length, progress checksum and every committed block. Reapply only the exact last block after losing a reply. A partial uncommitted suffix may be overwritten. Preserve a torn progress record and stop. The logical length does not guarantee physical space. A block receipt cannot release the writer. Keep the complete stopped source through publication.
+
+**A one-time bad read mattered.** With two correct full measurements, a wrong byte returned only during application validation still allowed an incorrect value to pass. [e9242638](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e9242638a6f04f1f3cfb7901c0d77a647e22430b) checks each requested block against its digest before copying any of its bytes, including when a read crosses a block boundary. Reads stop at each member's EOF. Reuse the locked 1 MiB buffer for small reads. A fresh verification invalidates the cached block. A mismatch retires the handle. The unchanged [original regression](../internal/continuousrepl/chunk_read_test.go) passed after correction and verified recovery on reopen. Readers expire at callback return. Never expose or promote a validation copy.
+
+Private temporary-file checks complement the committed tests.
+
+- Of 137 guard write cuts, 135 partial entries failed, one left the earlier record intact and one wrote the full reservation without granting a second writer. Of 308 block or progress failures, 64 ambiguous records were rejected unchanged, 243 resumed the exact pending block and one had fully committed. The matrix passed normally and under the race detector.
+- The first read sweep counted a change to an unused length-probe byte as a failure. Four of 32 read positions check only the count and EOF. With the corrected expectation, 92 of 96 cases refused publication and four length-only controls succeeded per CPU setting. After reopen, ten were already current, including six lost confirmations, and 86 required a validated retry. Each ended with exactly one publication.
+- Twelve concurrent readers checked 4,768 reads with 392 exact duplicate submissions per CPU setting under race detection. Both expired handles refused access after their callback.
+
+| Payload | Files | Blocks | Attempted bytes | Index bytes | Largest sampled Go heap allocation |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 MiB | 5 | 66 | 69,731,861 | 2,895 | 12,277,160 B |
+| 128 MiB | 5 | 130 | 136,840,725 | 4,939 | 12,316,752 B |
+| 256 MiB | 64 | 319 | 276,299,618 | 15,244 | 12,541,448 B |
+
+Each size passed ordinary and race trials with the corrected reader. Each trial included three short inputs, three interrupted writes, three lost replies, seven reopens and two complete comparisons. Heap values are the larger sampled `HeapAlloc` across the two runs under a 48 MiB soft Go memory target. They exclude OS caches and do not bound total process memory. No production throughput or recovery-time claim follows.
+
+### Stopped SQLite recovery across versions
+
+[1c0904b8](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1c0904b820258f64b04f1e2453871af79d5ea790) adds a [portable SQLite test](../tests/continuousrepl/chunked_test.go), [independent inventory](../tests/continuousrepl/chunked.py) and [private loopback peer](../tests/continuousrepl/chunk_transport_test.go). The committed test starts with 16,384 rows and three batches of 48 movements. Selecting only the second write initially omitted earlier checkpoints. A filtered run now builds its prerequisites. The original selection and a nonconsecutive selection passed.
+
+Two contending writers commit while a reader holds a snapshot. The worker exits with an uncommitted change. Measure the stopped database and WAL independently in Python and Go. Only the synthetic index changes are submitted to the provider. No operating system change feed or live file copy is involved.
+
+Each trial checks initialization, two writes, WAL truncation, WAL deletion on close, a write with a new WAL and compaction. At each stop the receiver rejects a short request, loses a reply after committing, reopens with a partial uncommitted block and accepts the exact retry. A materializer deliberately copies half the database and reports a short write. Publication must remain pending. Reopen and validate on a new private copy without shared memory. After publication, reopen from the earlier minimum and inspect again.
+
+The prior WAL still passed integrity and foreign-key checks with the current database at the second write. It lacked a committed batch. Comparing the recovered balances, markers and movement history with the independent Go model caught that difference. The signed current index also refused the older WAL before application validation. Each correct recovery verified a further commit, rejection and rollback of its duplicate, and the reopened digest.
+
+| Writer SQLite | Recovery SQLite | Rows | Committed movements | Largest stopped set | Build | Shuffle |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| 3.46.1 | 3.53.1 | 120,000 | 384 | 73,640,400 B | Race, 2 CPUs | 170043 |
+| 3.53.1 | 3.46.1 | 120,000 | 384 | 73,640,400 B | Ordinary, 2 CPUs | 170047 |
+| 3.46.1 | 3.53.1 | 420,000 | 720 | 252,439,000 B | Ordinary, 4 CPUs | 170046 |
+| 3.53.1 | 3.46.1 | 420,000 | 720 | 252,439,000 B | Race, 4 CPUs | 170042 |
+
+All 28 stops in these four private overlays passed on e9242638. The overlays changed only the row count, batch size and Python interpreter selection. Compaction reduced the final sets to 17,620,992 and 61,620,224 bytes respectively. These are specific synthetic transactions and SQLite builds. The loopback receipt is a test aid. No production transport, general database compatibility or live failover is established.
+
+### Checks on the corrected source
+
+Use Go 1.20.14 on Linux amd64, Python 3 with SQLite, and ordinary untagged packages. Store the optional coverage profile outside the checkout. Equivalent suite commands follow.
+
+```sh
+go test -count=1 -cpu=4 -shuffle=170050 -timeout=15m -coverprofile="${TMPDIR:-/tmp}/reader-engine.cover" ./internal/continuousrepl ./tests/continuousrepl
+go test -count=1 -race -cpu=1,4 -shuffle=170051 -timeout=15m ./internal/continuousrepl ./tests/continuousrepl
+go vet ./internal/continuousrepl ./tests/continuousrepl
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/continuousrepl ./tests/continuousrepl
+```
+
+The engine passed 199 tests and 621 subtests, with 92.5% statement coverage. SQLite passed eight tests and 48 subtests. The same counts passed per CPU setting under race detection. No skips. The [reader regression](../internal/continuousrepl/chunk_read_test.go) matched the original failing test byte for byte. A separate offline run with 101 verified source inputs, empty caches and CGO disabled passed all nine chunk tests and 23 subtests plus all seven SQLite stops. Linux and untagged Windows amd64 vet passed.
+
+The unchanged application passed eight portable Pause tests and five subtests per CPU setting using `-race -cpu=1,4 -shuffle=170032 -run '^Test.*Pause.*$'`. The Linux dependency lists with and without CGO and the Windows amd64 list without CGO match the prior checkpoint exactly. None imports this package. Layout, baseline, collector provenance and renderer checks passed.
+
+### Hosted checks and remaining limits
+
+The complete CI and handoff checks passed for [15d7418b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49957768147) and [e9a8bc4b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49960745022). On e9242638, the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49983997391) and [Linux packages](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49983997400/job/154071614803) passed. The [Windows source job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49983997400/job/154071692411) passed 201 untagged engine tests and 621 subtests with no skips, including the one-time read regression. GitHub used the temporary PR checkout d923344 against base 15fb6371. The [initial Chromium job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49983997400/job/154071692421) failed the long-name assertion in a narrow column at `scripts/test_workspace.cjs:2729`. The test and app matched the prior checkpoint. On the [first attempt](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49983997400/attempts/1), 23 jobs passed, the Chromium job failed and Linux completion skipped. All three Edge workspace groups passed. The four Windows application groups passed 1,948 tests and 534 subtests including 24 Pause tests. The same ten other tests skipped as on e9a8bc4b.
+
+The [separately coordinated Chromium retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49983997400/job/154081600538) passed the same column resizing and hover test on the same temporary PR checkout d923344. The reported line number is from that checkout. The assertion is at [line 2675 on the feature branch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/blob/e9242638a6f04f1f3cfb7901c0d77a647e22430b/scripts/test_workspace.cjs#L2675). The [source run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49983997400) finished with all 25 jobs successful, including Linux completion. No UI or workflow edits were made.
+
+Keep results from different commits and attempts distinct. [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7792419353) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) track the documentation head separately and preserve the [older UI timeouts](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7789375999).
+
+Further portable work can measure recovery with larger interrupted backlogs and design a safe handoff when the independent log fills. A production provider would need stable identities, a consistent seed and independent loss reporting. Simulated errors, process exits and successful sync calls cannot establish device behavior after power loss. Keep the engine disconnected until all integration and reliability gates pass.
+
+No personal computer, VM, driver, tagged volume test or raw storage in Cloud. No guest qualification from CI or portable checks. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+
+## Changing file sets and estimating recovery time
+
+**Keep the engine inactive.** [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7789375999) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) track the exact head, CI attempts and next steps on `feat/continuous-replication-foundation`. The work here uses ordinary private temporary files, cooperative writers and a loopback test server. Existing fixed streams, application jobs, services and Pause are unchanged.
+
+### Replacing a stopped file set
+
+[406386d1](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/406386d1be35c55c8c21b3df787ec664d962de35) adds [FileSet](../internal/continuousrepl/file_set.go). A replacement starts a fresh epoch with two fixed seeds. The index binds the parent pin, operation ID, history, cursor, names, file IDs, lengths and digest of the concatenated contents. A present empty file differs from a deleted file. The trace includes overwritten bytes and changes to files later deleted.
+
+- Obtain the sorted inventory and writer cursor independently. Labels are synthetic identifiers of up to 128 bytes. Never use them as paths. Creating a file requires a higher ID than any previously used, including after deletion. Writes zero-fill gaps. A shrink followed by growth cannot recover discarded bytes.
+- The set allows 64 files and 8 MiB of live contents in total. A replacement allows 4,096 operations, 4 MiB per write and a 16 MiB cumulative work budget. Each write or resize charges the larger of payload length and positive growth. Deleting or shrinking cannot refund work.
+- `Replace` requires a gap-free trace and an exact independent final inventory. If a fixed image overflows, preserve the stopped evidence. Never truncate to fit or change the existing epoch. A failed or over-budget replacement leaves the reservation pending.
+
+[1e393603](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1e393603ddcf87281a64d5be0008c2b24a15ec65) adds [FileAuthority](../internal/continuousrepl/file_authority.go) and [staging](../internal/continuousrepl/file_stage.go). Keep one supervisor, exclusive access to both pairs and a separate non-reverting authority for the lineage. Retain the writer's full evidence and trusted Ed25519 public key independently. The tests use ephemeral keys.
+
+1. Bootstrap once from a trusted stopped writer with `FreezeFiles`. Have the writer sign `SigningBytes` after independent verification. `CreateFileAuthority` prepares the first set. Never create on a failed open.
+2. Before later activity, durably identify the operation and call `Reserve` with the current set. Only an acknowledged reservation permits writer activity. A lost reply cannot grant another writer permission. The old set is now unavailable. Keep earlier journals as evidence.
+3. Stop the writer again. Verify the trace with `Replace`, persist the new anchor, exact stopped bytes and signature separately, then `Prepare` only this successor. On restart, `RestoreFiles` checks identity and signature. It cannot determine freshness.
+4. Provide fresh private source and target journals for both streams. `Stage` can resume with the same journals after reopening. It restarts a partial seed, rechecks a lost receipt and confirms both pairs at Pause generation one, source first. Preserve partial allocations or torn state for reconciliation.
+5. `Publish` requires both paused pairs and a successful read-only application check on copies. After uncertain publication, reopen and `Inspect` the exact successor. Only a still-prepared word allows the same publication to be tried again. Disagreement, missing evidence or failed checks block use. Keep the writer stopped throughout validation.
+
+### What the storage checks caught
+
+On [8713fc63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8713fc6383b97b5b39a331e939021fe22f91edea), 28 of 34 deliberate file changes exposed reliance on cached state or an earlier read. [0df72cdd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0df72cdd3571c5cbb9c2085b5ccfc3e78558842b) rechecks stored checkpoint pages, exact lengths, the capture head and committed seed contents around staging and application validation. A further truncated target initially returned only EOF. Checking length before image loading also signals `ErrReconcile`. The initial failures are retained. All 34 original cases then passed. The [regression suite](../internal/continuousrepl/file_storage_test.go) covers 60 variants plus swapping a handle during validation and losing the first seed while copying the second.
+
+The [process test](../internal/continuousrepl/file_restart_test.go) exits after each of 13 file syncs. Private tests simulated five I/O failures at each step and interrupted 183 read points with both a short read and an I/O error. All 366 read failures stopped the affected call. If the final authority write succeeded but its readback failed, only a fresh open and inspection could establish the exact result. These checks exercise process interruption and file views. Power-loss durability remains unverified.
+
+A private control tested 32 selections of old and new signed evidence, sources and targets under each of four authority states. The current authority accepted only the complete new set. Reserved and prepared states accepted none. **Rolling back the authority too allowed the complete old set to pass.** The checksummed 64-byte file only models a protected store. Production needs independent rollback protection, trusted key management and reliable evidence of every writer change.
+
+### Recovery timing under variable delays
+
+[056e32c2](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/056e32c22b22d4875e02c7b81946badf14720df1), [8713fc63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8713fc6383b97b5b39a331e939021fe22f91edea) and [8d1427bf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8d1427bf5579ae8983b9185e7ac3e4a97824cc53) add [GroupSchedule](../internal/continuousrepl/group_timing.go) and [multi-run comparisons](../internal/continuousrepl/group_history.go). These calculations never change a delivery setting.
+
+| Method | Use and limits |
+| --- | --- |
+| `Earliest` | Optimistic finish for up to 4,096 ordered arrivals, a fixed first retry and a constant per-group delay. It can see all future arrivals. |
+| `FromSamples` | Keep observed group boundaries and disjoint reply and target storage times fixed. Exclude pacing from both. |
+| `FromDrain` | For one complete fixed backlog available at Resume, also include measured timer slip and other local work. No new input or incomplete attempts. |
+| `FromHistory` | Compare up to 128 complete observations of the same workload. Preserve each run's grouping, costs and original rate. Report the modeled finish range at the proposed rate and the maximum of the individual minimum rates. Any impossible run makes the common goal impossible. A malformed run invalidates the entire result. |
+
+The ring budget counts 36 header bytes per record. Groups hold at most 64 records and at most 4 MiB plus one header including framing. Pacing rounds up to a whole nanosecond per group and includes synthetic offsets. A possible goal may need a rate higher than the proposed rate. Compare the slowest finish with the goal. If a margin is needed, reduce the goal before estimating. The caller must establish that the observations describe the same ordered workload.
+
+For the earlier 840-record case, an optimistic 24-second goal needed 143,501 payload B/s with no service delay, 160,187 at 20 ms per group and 220,417 at 50 ms. At 130 ms no rate sufficed. Independent integer calculations matched 24,576 small cases including overflow and impossible goals.
+
+Private TLS loopback trials each recovered 96 records containing 196,992 payload bytes in twelve groups. The first receipt was lost before Pause and reopen. Every complete trial matched the writer's final digest. A partial first log with 12 traces is retained separately and excluded.
+
+| Experiment | Result for the 800 ms goal |
+| --- | --- |
+| Two series of 68 complete transfers | With reply and storage costs alone, 0 of 20 at the estimated minimum finished in time. Including local costs gave 11 of 20 in a separate series. Reserving 80 ms and 40 ms respectively gave 20 of 20 in each series. |
+| 72 transfers with changing service times | With a 40 ms margin using only the previous run, all eight first attempts after an in-range slowdown missed. All eight immediately following attempts met the goal. At 70 ms per reply, twelve replies alone require 840 ms. |
+| Separate range of up to 20 ms added response and 5 ms per target sync | For 60 prior observations and a 760 ms planning goal, the common minimum was 1,121,553 B/s. One B/s less missed by 8 ns. At the estimate all 60 fresh trials met 800 ms, with a slowest finish of 751.93 ms. Including all 72 earlier observations correctly made the goal impossible. |
+
+These are fixture measurements. Keep impossible cases visible. A change of workload, network, target or rate can change the grouping and actual delays. No time or bandwidth here is a default or a recovery guarantee.
+
+### SQLite recovery with changing files
+
+[46366edd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/46366eddc08dfa980d6b231cdecbeb2f86031c6f) adds a [Go fixture](../tests/continuousrepl/changing_test.go) and [SQLite writer](../tests/continuousrepl/changing.py). Two writers contend while a reader holds a snapshot. A process exits inside the following uncommitted transaction. The test grows, truncates, removes and recreates the write-ahead log, then shrinks the database with `VACUUM`. The synthetic refresh compares stopped files in 64 KiB blocks. It does not capture SQLite system calls or identify live filesystem objects.
+
+The checked-in test uses 2,048 rows, 64 committed movements and ten stops. At each stop it interrupts the copy or loses a receipt, reopens, verifies the writer signature, stages, publishes and reopens again. Independent Go calculations check every balance, marker and movement. SQLite checks integrity and foreign keys, commits one continuation and rolls back a duplicate on isolated copies.
+
+Private race trials on the repaired engine used SQLite 3.46.1 and 3.53.1 in both directions. Twenty runs covered all eight page sizes from 512 to 65,536 bytes. The 264 stops recovered 132 short copies and 132 lost receipts. In 56 controls the earlier log passed integrity while missing a batch. Both trace and signature checks rejected it. Each 8,192-row trial reached 640 movements and 42 stops. The 12,288-row cases peaked at 8,086,480 bytes.
+
+Two further 13,200-row controls reached 8,618,960 bytes, exceeding the limit by 230,352. The complete writer had 64 movements. The earlier signed 8,223,440-byte copy had only 32. After reopening, the reservation still blocked that older copy. No automatic fallback or clipping.
+
+### Reproducing the portable checks
+
+Use ordinary, untagged Go tests only in Cloud. The application fixtures require Python 3 with SQLite. These commands show the Linux amd64 runs with Go 1.20.14. The two SQLite commands passed on [0df72cdd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0df72cdd3571c5cbb9c2085b5ccfc3e78558842b). The following change added two isolated planner files. The engine commands passed on [8d1427bf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8d1427bf5579ae8983b9185e7ac3e4a97824cc53).
+
+```sh
+go test -count=1 -cpu=1 -shuffle=162043 ./tests/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=162044 ./tests/continuousrepl
+go test -count=1 -cpu=1 -shuffle=162080 ./internal/continuousrepl
+go test -race -count=1 -cpu=1,4 -shuffle=162081 ./internal/continuousrepl
+go vet ./internal/continuousrepl ./tests/continuousrepl
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/continuousrepl ./tests/continuousrepl
+```
+
+The engine passed 174 tests and 535 subtests, and the SQLite package passed seven tests and 41 subtests, each normally and per CPU setting under race detection. No skips. Engine statement coverage was 92.2%. A clean build of both packages at [0df72cdd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0df72cdd3571c5cbb9c2085b5ccfc3e78558842b) passed from 85 matched inputs with empty Go caches and downloads disabled. After the timing addition, the 76 engine inputs passed the same check on two CPUs with shuffle seed 162082.
+
+The larger private experiments used separate test overlays. In particular, 1,024 generated file replacements agreed with independent reads after 81,664 temporary-file operations. All mismatched inventories failed replay and signature verification. Independent calculations matched all 48 multi-run timing cases in ordinary and race builds. These counts are separate from hosted CI.
+
+Nine portable Pause tests and five subtests passed per CPU setting with race detection. Application dependencies for Linux and Windows still exclude the engine. The baseline, embedded renderer, layout and eight layout tests passed. [93f1de85](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/93f1de85260f3e7161b1808dc0f4408886ea2acb) resolved a PR overlap with newer base instructions by moving the existing #909 note intact and separating the layout success messages. The validation statements stayed identical. No workflow, base merge or application change.
+
+The first [Edge workspace-2 attempt](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49939529807/job/153925828792) on 8713fc63 timed out after 15 seconds waiting for the live-move fixture's reading progress. The script matched the base exactly. [Chromium](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49939529807/job/153923739742) passed the same assertion. The [targeted retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49939529807/job/153934911245) passed the same assertion on identical code. [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7789375999) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) retain the first failure and the latest hosted results.
+
+### Remaining work and guest boundary
+
+Keep the file model synthetic. Live capture would have to bind stable file identities, exact lengths and the full ordered trace to a consistent seed even during replacement. Retain the stop and refuse release if evidence, space or freshness is uncertain. Before choosing any operational rate, agree on the workload and recovery goal and test stalls beyond the measured range. Independent authority protection and power-loss durability remain open.
+
+No PC, VM, driver, tagged volume tests or raw storage in Cloud. These checks confer no guest qualification. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+
+## Writer witness, input retention and recovery planning
+
+**Isolated development only.** [Issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7782315618) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) track the current head and CI. The application, existing replication paths and Pause stay unchanged. No production capture or activation. All storage in these tests uses ordinary files in private temporary directories.
+
+### Corroborating a writer record
+
+[55fbfa23](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/55fbfa230e6b2df0a96201672701b787b71cea61) adds [WriterWitness](../internal/continuousrepl/witness.go) to [the original writer pin check](#current-writer-record). The earlier experiment restored an old recovery set together with its pin. That pair was internally consistent. Hold an additional commitment in a separate failure domain so rolling back the pair cannot make it current.
+
+1. Start from the trusted frozen writer and bootstrap one witness in an empty private directory for this ordered group and epoch. Use the writer's own complete trace and file digests. Never initialize from the proposed recovery set or reinitialize after an open error.
+2. Persist a unique nonzero 16-byte operation ID independently. Call `Reserve` against the previous frozen group before allowing any writer to resume. Only an acknowledged reservation permits release. During an uncertain update stop the writer, retain the ID and trace, and resolve the original reservation. Never let a delayed response start a second writer.
+3. Freeze the same writer again. Independently derive and durably publish its new primary pin. Call `Commit` with the previous group, the new group and the original ID. The membership, order, seeds and epoch must match. The Pause generation must advance to a later paused state. No cursor may regress or silently change the image or chain at a fixed position. A higher cursor still needs the writer's verified trace to establish ancestry.
+4. While frozen, supply `InspectCurrent` with a callback that calls `witness.ReadPin(primary)` on every read. Neither the old nor the new primary is usable while the witness is pending. Fail closed on missing evidence or disagreement. Recover an uncertain sync by reopening and rechecking the complete state. An unknown reservation or lost trace requires independent reconciliation.
+
+The 64-byte test record holds a commitment and its checksum. It covers either the committed primary pin or the pending operation and previous pin. The private file exercises exclusive access, ordered sync, readback and restart. If the witness itself can roll back with the other copies, the protection is lost. Production requires authenticated writers and a durable authority that cannot revert. A process exit test does not establish power-loss durability.
+
+[Witness tests](../internal/continuousrepl/witness_test.go) let one of 16 writers reserve, reject stale publication, restore an older primary with matching journals, interrupt both transitions at write and sync, exit after each sync and start another update inside application validation. Only the current group passed. Go 1.20.14 on Linux passed seven writer tests and 15 subtests normally. The writer and frozen group selection passed 15 tests and 41 subtests per CPU setting with `-race -count=1 -cpu=1,4 -shuffle=161903`. The expanded transition cases passed on both settings with seed 161904. Linux and Windows amd64 vet of the untagged engine and the layout check passed.
+
+### Durable input before capture
+
+[94031a24](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/94031a24671ffc7d5d0a3265be02673dd662729d) adds a separately bounded [RetentionLog](../internal/continuousrepl/retention_log.go) for one cooperative synthetic writer. The two source rings and target retain their existing format. The writer log has its own checkpoint page and circular frames. Keep the trusted writer position in a separate failure domain. Do not derive it from a queue that may have been restored.
+
+- Keep one offer immutable until `Append` confirms it and the writer durably records the new position. On `ErrRetentionFull`, wait with the same offer. If the writer cannot wait, preserve an independent loss indication, call `MarkLost` and reconcile with a new epoch. A failed loss write cannot make the old file trustworthy.
+- For `OpenRetentionLog` provide the independently confirmed position and either nil or exactly one outstanding offer with an uncertain response. An interrupted intent requires its exact payload. Retry the identical append after open. A missing intent leaves the offer with the writer. A committed duplicate consumes no space. Reject the history if it requires falling back to an older position.
+- `Replay` transfers one bounded batch to `CaptureRetained` and releases only a matching durable prefix. The count refers to the log release. A receipt still requires separate delivery and confirmation. `ErrInputFull` means drain the source and retry. Back off on `ErrIntakeBusy`. Delivery or Pause can proceed independently of staging. Use one capture owner and keep the same delivery protocol within an epoch.
+- An exit after capture but before release leaves overlap. The first replay verifies the head, fence and exact digest, then releases only the overlap. Do not count those bytes twice. A broken fence, torn release checkpoint, missing log or unprovable history requires reconciliation.
+
+[Pressure and boundary tests](../internal/continuousrepl/retention_log_test.go) filled all three rings with one receipt missing. After Pause, reopen and Resume the same proof came back. The writer retried the eighth change and the target held each of the eight frames exactly once. A ring with 83 positions exercised every frame start. A 4 MiB payload fit alone. An undersized delivery queue left the log unchanged.
+
+[Interrupted operations](../internal/continuousrepl/retention_interruption_test.go) stopped child processes after eight syncs. The three writer transitions, completed capture and completed release recovered one copy. The three stops between invalidating and rearming the capture head retained the input and refused the ambiguous capture. A blocked capture sync still allowed another append. The focused race run passed 17 tests and 40 subtests per CPU setting. Both extra frame-boundary tests passed with race detection on one and four CPUs.
+
+### Calculating recovery capacity
+
+[cf19f300](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf19f300e76cceadb3922a283f122406925384f9) adds [PlanRecovery and RateFromSample](../internal/continuousrepl/capacity.go). Sample the log between two matching source observations. Resolve an interrupted handoff before planning. The writer log's released position must equal the source input head. Include offered changes waiting outside all three journals separately. A busy, changing or mismatched observation supplies no estimate.
+
+Use an observed per-stream burst with its complete logical payload, including offsets. Charge a burst at the start of every interval, including a partial one. Start that schedule again at Resume. Supply the outage, goal from Resume, expected extra retry bytes at Resume and a per-stream payload rate. Do not assign the whole job rate to every stream.
+
+- The writer storage bound assumes no admission credit from now until the goal. Target history starts just after the confirmed prefix and reserves one copy per distinct frame. Neither repeats storage for a lost reply. Budget separately for the existing target prefix, seed, fixed rings, checkpoint pages, file allocation, temporary space and any replacement epoch. Check actual limits before allocation.
+- `RequiredRate` covers both the total payload and the last burst's remaining time. Times round up to nanoseconds. `CanCatchUp` and `FirstEmpty` refer to continuing input. Equality with the incoming rate cannot clear a nonempty initial backlog. `TailIfStopped` is the extra wait beyond the goal if no further bursts arrive. A zero tail can coexist with an earlier gap in service.
+- These are ideal payload calculations. `RateFromSample` estimates an adjusted pacing limit using one uninterrupted fixed backlog and the rate used for that sample. It assumes the excess elapsed time per byte stays constant. Failed or incomplete drains cannot calibrate it. A sample that leaves no time for pacing returns a budget error. Validate actual operating margins independently.
+
+The [planner tests](../internal/continuousrepl/capacity_test.go) compared the formulas with 1,215 separate interval simulations, including a last burst one nanosecond before the deadline. They exercised real overlapping journals, refused malformed inputs, checked terminal cursors and verified that rounding never wraps.
+
+### Timed trials with the writer log
+
+Start with eight delivery records lacking a receipt and 64 more in capture. Reopen while paused, then Resume. Offer four 4,100-byte payloads every 125 ms starting at Resume, 192 bursts in 24 seconds. The final burst arrives at 23.875 seconds. This schedule begins one interval earlier than the [previous sustained trial](#sustained-offers). The full 768 new frames require 3,176,448 bytes of writer capacity if nothing drains. All 840 frames require 3,474,240 target history bytes. Retry the first eight without adding a second copy.
+
+All 20 private Cloud trials reached the exact writer position and reopened image. Each rate ran normally and under race detection with one and four CPUs. The incoming payload was 131,200 bytes/s. Including the initial backlog, the ideal minimum for a 24-second goal was 143,500 bytes/s. Times below start at Resume. The tail starts at 24 seconds. The log peak excludes both source rings.
+
+| Limit in bytes/s | Peak retained records | Ideal tail | Measured tail | First observed empty |
+| ---: | ---: | ---: | ---: | ---: |
+| 65,536 | 400 | 28.551 s | 29.428–29.664 s | 53.428–53.664 s |
+| 131,072 | 40 | 2.276 s | 2.965–3.272 s | 26.965–27.272 s |
+| 143,500 | 8 | 0 s | 0.648–1.022 s | 24.648–25.022 s |
+| 147,456 | 8 | 0 s | 0.033–0.317 s | 24.033–24.317 s |
+| 196,608 | 8 | 0 s | 0 s | 4.995–5.371 s |
+
+The fastest case continued to accept bursts after first catching up. Its last confirmations arrived 23.969–23.979 seconds after Resume. The slower settings show the cost of rounding, scheduling and durable file operations. None is a production recommendation.
+
+For the next 12 trials measure two separate 64-record drains, then use the larger of their two estimates. The resulting limits ranged from 147,128 to 154,921 bytes/s. Seven trials finished by the goal. The largest miss was 92 ms. Another 12 trials added a 5% experimental margin, rounded up to 154,867–159,279 bytes/s. Eight finished by the goal. The largest miss fell to 12 ms even though every run had first emptied within 16.120 seconds. All 24 trials confirmed all records and reopened the exact image. A sampled margin cannot bound the next scheduling delay. Set explicit workload targets and validate sustained demand, short final bursts and interruptions before choosing any operational rate.
+
+At cf19f300 the Linux amd64 engine passed 148 tests and 430 subtests normally and on each of one and four CPUs with the race detector. No skips. Race-instrumented statement coverage was 91.7%. Use Go 1.20.14 with `go test -count=1 -cpu=1 -shuffle=161917 ./internal/continuousrepl` and `go test -race -count=1 -cpu=1,4 -shuffle=161918 ./internal/continuousrepl`. Linux and Windows amd64 vet of the untagged engine and repository layout checks passed.
+
+All 25 [CI jobs on 87031e94](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49880730717) and its [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49880730701) passed. [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49880730717/job/153715432471) passed 137 untagged engine tests and 417 subtests without skips. The four application shards passed 1,787 tests including 18 Pause cases. Ten other tests skipped. GitHub tested the temporary PR checkout f45afca against base aded3cef.
+
+### Interrupted SQLite recovery
+
+[628e2dcf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/628e2dcfb3983a95ee5b7902d888272aca9c4e12) combines the [writer and recovery test](../tests/continuousrepl/endurance_test.go), [loopback replies](../tests/continuousrepl/interrupted_http_test.go) and [SQLite fixture](../tests/continuousrepl/ledgers.py). Only stopped, synthetic files enter the test. The writer commits two transfers across the attached databases. The fixture saves independent digests and stops the next writer mid-transaction with `os._exit(42)`. The test requires changes to both databases and two hot rollback journals. Before committing two more transfers, the next writer must recover and verify the previous balances and events.
+
+1. Build changes from the stopped files. Retain each of the four streams, reopen one with an uncertain final append and repeat that append. Check planned records, payload and frame storage before replay. Reopen the writer log to confirm that capture released exactly the intended prefix.
+2. Rotate the interrupted stream. Send a group over a private TLS loopback connection. The receiver applies it, returns a valid receipt and closes one byte short of the declared response length. The sender must reject the incomplete response. Cancel the second attempt after receiving the same proof. Pause every source and target during the third reply.
+3. Reopen all four pairs. Alternate between interrupting the first group and the last group. In the latter case the target alone passes its check. Both cases must fail group inspection before the application runs. Keep the primary and witness in separate test directories. A pending reservation permits neither primary. A completed reservation rejects the previous primary.
+4. Resume and require the identical cumulative receipt. Pause and reopen again. Verify history size, writer position and exact contents. Recover private copies in both database opening orders. Require integrity checks, the original committed file digests, all balances and events, one successful continuation and rejection of its duplicate.
+
+| Per completed run | Committed test | Extended Cloud test |
+| --- | ---: | ---: |
+| Writer exits | 16 | 124 |
+| Committed transfers | 32 | 248 |
+| Loopback requests | 48 | 372 |
+| Reopened source and target pairs | 128 | 992 |
+| Last Pause generation | 63 | 495 |
+| Confirmed records | 1,280 | 9,920 |
+| Confirmed payload bytes | 5,133,568 | 39,785,152 |
+| Attempted payload bytes including retries | 5,681,056 | 44,088,112 |
+
+At 628e2dcf, Go 1.20.14 on Linux amd64 passed all five fixture tests and 41 subtests with `go test -count=1 -cpu=1 -shuffle=161921 ./tests/continuousrepl`. With `-race -count=1 -cpu=1,4`, both SQLite 3.53.1 and 3.46.1 passed separately and in both writer-to-reader directions. Seeds 161922 through 161925 covered those four configurations. The private cross-version overlays selected the writer for initialization and advances and the reader for recovery. The extended overlays also raised the round count to 124. Both directions passed on one CPU. The commands ended during the four-CPU cases without reporting a result for them. Separate four-CPU runs passed with the original seeds 161926 and 161927. The incomplete logs are preserved separately.
+
+The application selection `-run '^(TestContinuousReplication.*|Test.*Pause.*)$' ./src/app` passed 18 tests and nine subtests per CPU setting with `-race -count=1 -cpu=1,4 -shuffle=161928`. A second build using 71 verified Git inputs, empty caches and module downloads disabled passed both isolated packages with `-race -count=1 -cpu=2 -shuffle=161929`. No skips in these Cloud checks. Linux and Windows amd64 vet, application dependency, baseline, renderer and layout checks passed. The application still has no dependency on the engine.
+
+### Additional Cloud checks
+
+Private tests used temporary ordinary files and Go overlays. These exercises do not simulate physical power loss.
+
+- Of 130 interrupted witness writes, 126 left a torn word that refused to open. The four unchanged or completed writes allowed only their recorded state. All 1,536 single-bit corruptions were rejected.
+- Across 14,053 partial retention writes, 2,496 torn checkpoints required reconciliation. The other cases reopened at the original, held or released position. Repeating the original offer with the independent position and replaying it never advanced the source twice.
+- With varying payload sizes, all 1,021 changes reached the exact last representable cursor. The test included 61 uncertain appends, 27 lost receipts, 27 cancellations and 26 pauses. The final image matched, the next append failed and planning another burst failed. The one- and four-CPU race runs agreed.
+- An independent calculation used rational service times and searched for the first empty interval. The planner matched 16,384 cases including 9,327 budget refusals and 2,639 cursor refusals. A further 16,384 calibration cases agreed, including 7,398 budget refusals.
+
+A separate control started two chains at the same seed. Different first writes were hidden by an identical second write. Both histories now had the same image and cursor, but different chain digests. Given a higher cursor, the witness accepted the caller's assertion of continuity as documented. The next check addresses that gap.
+
+### Verifying writer continuity
+
+[fe2774b4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/fe2774b4e009590621c75bad6b4f308c40d3803e) adds [WriterPinFromTrace](../internal/continuousrepl/trace.go). After the initial trusted bootstrap, use this operation to derive the pin to publish for each new frozen boundary. Hold the independent evidence until publication and commitment are confirmed.
+
+1. Reserve the last committed boundary with its own operation ID. Keep its original image, position and every subsequent change for each member in the original order. Obtain the next stopped image digests independently.
+2. Pass the prior group and ordered traces to the next group's `WriterPinFromTrace`. A receipt-only retry has no new changes and still needs the prior images. The verifier checks the prior image digests, extends each prior chain and applies each synthetic offset to a private image. Both the final chain and the final file digest must match the independent evidence.
+3. On success persist the returned pin before calling `Commit`. On failure leave the reservation pending. Resolve the same operation using the original evidence. Never substitute a candidate replica, omit a missing write or fall back to the unchecked pin. The first boundary and the writer trace still need independent trust. The witness alone cannot establish the writer's honesty.
+
+The [regression tests](../internal/continuousrepl/trace_test.go) cover an overwritten fork at the last possible cursor and 17 altered inputs. The SQLite test now verifies every transition after the first, including the retry that only advances the Pause generation. In a private process test the writer exited after syncing the primary and before committing its witness. Reopening rejected an altered byte hidden by a later write. The original trace allowed exactly one commitment. For 256 generated groups of two to eight streams, each race run rejected 1,274 altered writes, 1,274 wrong final digests and 3,044 swapped trace pairs.
+
+At fe2774b4 the Linux engine passed 151 tests and 447 subtests with `-count=1 -cpu=1 -shuffle=161935` and on each CPU setting with `-race -count=1 -cpu=1,4 -shuffle=161936`. Race-instrumented statement coverage was 91.7%.
+
+All five SQLite tests and 41 subtests passed with the verifier enabled. Use `go test -count=1 -cpu=1 -shuffle=161944 ./tests/continuousrepl` for the ordinary run. The race runs used seeds 161945 through 161948 for the two native versions and both cross-version directions on one and four CPUs. Each of four separate extended runs (seeds 161940 through 161943) passed and matched the table above. A fresh build from 73 verified Git inputs with empty caches and downloads disabled passed both packages under `-race -count=1 -cpu=2 -shuffle=161949`. No skips. Untagged Linux and Windows amd64 vet passed. Application dependencies were unchanged on both platforms.
+
+All 25 [CI jobs on fada3f7f](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49885738998) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49885738995) passed. [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49885738998/job/153733846659) passed 150 untagged engine tests and 430 subtests without skips. The four application shards passed 1,787 tests and 417 subtests, including 18 Pause tests. Ten other tests skipped. GitHub tested the temporary PR checkout 3b6739c against base aded3cef.
+
+The first [Linux Chromium job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49892835963/job/153758389911) on 37f7218a saw an empty SQL detail field instead of Payroll during Practice migration. The [previous passing job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49885738998/job/153733846842) used the same test script and base. The [targeted retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49892835963/job/153774908069) passed on the same temporary checkout. The cause remains unconfirmed. No application or browser test changed. All 25 [CI jobs on 37f7218a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49892835963) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49892835927) passed. [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49892835963/job/153758422011) passed 153 untagged engine tests and 447 subtests without skips. The four application shards passed 1,787 tests and 417 subtests, including 18 Pause tests. Ten other tests skipped. GitHub tested the temporary PR checkout 045936f against base aded3cef.
+
+### SQLite checkpoint and log reuse
+
+[2dfdc7ad](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2dfdc7ad7762c7bad02086ad9e9c6ff25cf3ecc6) adds a [stopped inventory test](../tests/continuousrepl/wal_checkpoint_test.go) using [SQLite](../tests/continuousrepl/catalog.py). Freeze three streams together. The database and padded write-ahead log (WAL) hold the bytes. A separate nine-byte record holds presence and logical length. Check both on the reconstructed private files before SQLite can change them. At every accepted stop require the exact events, integrity checks, a successful continuation, duplicate rejection and a reopen.
+
+| Verified stop | WAL present | WAL bytes | Committed rows | Pause generation |
+| --- | :---: | ---: | ---: | ---: |
+| Initial writer exit | Yes | 107,152 | 24 | 1 |
+| Restart checkpoint and two commits | Yes | 107,152 | 26 | 3 |
+| Truncate checkpoint | Yes | 0 | 26 | 5 |
+| Normal close, after receipt retry | No | 0 | 26 | 9 |
+| Recreated log | Yes | 4,152 | 27 | 11 |
+
+After reuse the header salts changed and the last 4 KiB stayed identical. Pairing the new database with the old log passed SQLite integrity but showed only the original 24 rows. The writer trace rejected the old log digest. During close, the database and padded log stayed identical. Only the presence record changed. Losing its receipt left 13 payload bytes unconfirmed, including the offset. Inspection at generation 7 failed before SQLite ran. Retrying after reopen reproduced the same proof without growing target history.
+
+On Linux amd64 with Go 1.20.14, `go test -count=1 -cpu=1 -shuffle=161958 ./tests/continuousrepl` passed six tests and 41 subtests. The race runs used `-race -count=1 -cpu=1,4` and seeds 161959 through 161962 with SQLite 3.53.1 and 3.46.1 individually and in both writer-to-reader directions. All passed with no skips. A fresh offline build of the fixtures from 74 verified Git inputs passed with `-race -count=1 -cpu=2 -shuffle=161971`. Untagged fixture vet passed for Linux and Windows amd64. Private overlays added 1, 2 and 8 KiB pages to the 4 KiB case. Across the 22 runs all 110 accepted states matched.
+
+**Additional private controls.** A second fixture used two padded 128 KiB images and a separate 112-byte record with lengths, presence, digests and checkpoint identity. Its first run compared a 32-byte field with two concatenated digests. The failed log is preserved. Checking the two fields individually fixed the fixture. Eight runs of 40 stops and four cross-version runs of 200 stops then passed. Each extended run recovered 720 commits across 160 writer exits, 600 loopback requests and 1,200 pair reopens. It rejected each of 520 substitutions in which a member actually changed.
+
+On separate copies at those 200 stops, substitute the previous log, substitute the previous database, omit the log or trim the last byte where possible. In each extended run, 478 of 800 copies passed integrity with stale data, 320 returned the expected data and SQLite rejected two. Some substitutions left the original bytes intact. These are comparison cases, never recovery candidates.
+
+**Growth past the image boundary.** Update one value repeatedly until a restarted WAL grows by one frame. Compare a complete copy with cuts one byte before, at and one byte after the old capacity, and one byte before the new end. The 16 private race runs covered all four page sizes and both version directions on one and four CPUs. All 64 shortened copies passed integrity and returned 24 rows with a stale value. All 16 complete copies matched. For 4 KiB pages the old capacity yielded 368 instead of 369 for row 14. The length check and the out-of-bounds trace both failed. The reopened witness refused both the prior and proposed pins while the reservation was pending. This test depends on an independent record of the full writer change.
+
+### Estimates during Pause and interrupted log reads
+
+[bed97bf9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bed97bf9b624174a4d300506f21b60a15da8d614) adds two regressions. The [planner test](../internal/continuousrepl/capacity_test.go) holds the middle observation while the source pauses and resumes. The producer head, counts and paused flag still match. The change of generation must produce `ErrBacklogBusy` and an empty result. A new sample returns the original two-record estimate.
+
+The [retention test](../internal/continuousrepl/retention_interruption_test.go) cuts the last byte of the second payload during staging and again during verification of an already captured prefix. The failed handle refuses further reads. Reopen with the independently held writer position. Both records must remain in the log, with zero or two in capture respectively. Replaying releases exactly two and the target stores only two frames. The fault affects the returned bytes. A persistent error on disk still requires reconciliation.
+
+In private overlays, the tests caught an ignored generation, a partially staged batch after a read error and a suppressed verification error. Another four tests and 46 subtests passed normally and in nine race runs across one, two and four CPUs. Those trials interrupted every one of the 32 header and payload reads around an eight-record transfer. Each recovered the exact image once. Cancellation at any of the eight staged payloads left capture empty. A different history at the same released cursor was refused.
+
+At bed97bf9 the Linux engine passed 153 tests and 449 subtests with `go test -count=1 -cpu=1 -shuffle=161985 ./internal/continuousrepl` and per CPU setting with `-race -count=1 -cpu=1,4 -shuffle=161986`. Race-instrumented statement coverage reached 91.8%. An offline engine build from the refreshed 74 inputs with empty caches passed on two CPUs with `-race -count=1 -cpu=2 -shuffle=161987`. No skips. Untagged engine vet passed for Linux and Windows amd64.
+
+### Continuing the work
+
+Keep the fixed-length model isolated. If a file outgrows its image, preserve the stopped evidence and leave the reservation pending. Do not clip the file or accept an earlier boundary. Establish a separately authenticated procedure for replacing the entire frozen group before supporting changes of size or membership. A live provider still needs safe capture of names, identity, lengths and ordered writes across a consistent seed, an independent authority that cannot revert, and durable loss detection. Agree on workload, outage, Pause latency and recovery targets before using any measured rate.
+
+No PC, VM, driver, tagged volume tests or raw storage in Cloud. Cloud evidence supplies no guest qualification. Keep #911 in draft. No merge, promotion or release. Windows ships first.
+
+## Independent writer verification and cooperative intake
+
+**Keep the engine inactive.** These checks use synthetic files and one cooperative writer. No service, existing replication method, Pause command, storage format or release input changed. The application dependency list on both Linux and Windows amd64 excludes the engine except in tests.
+
+### Current writer record
+
+[ca840938](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ca8409382f690064254a95338ec724c4ae550058) adds [WriterPin and InspectCurrent](../internal/continuousrepl/writer_pin.go). Before recovery the writer must stop and construct the ordered group from its own trace and file contents. Publish its 32-byte SHA-256 digest independently of the files being recovered. The digest covers membership and order, each stream identity and seed, absolute cursor, chain digest, Pause generation and image digest.
+
+Read the latest pin from an authenticated authority that cannot move backwards. Keep the writer stopped, supply the same source and target handles and use a read-only application check. Both reads must match, one before the existing group checks and one after they finish. Treat `ErrWriterPin` as a failed inspection. Never fall back to a pin recovered from a candidate. The fixture uses a separate temporary file to model the authority. It supplies no independent storage service or authentication. Restoring the authority and the group together can still hide rollback.
+
+The [rollback test](../internal/continuousrepl/writer_pin_test.go) reopened three complete histories with zero backlog. Each passed the original inspection against its own record. Only the current one passed the independent check. The older one and a fork with identical balances, cursors and Pause generations stopped before application validation. A missing, truncated, extended, changed or unreadable pin at either check also prevented success.
+
+In a separate Cloud trial a Python implementation reproduced five writer digests. A temporary SQLite authority recorded an update as pending **before** releasing the writer, then made the new boundary readable only on commit. Interrupting eight updates immediately before and after commit blocked 32 concurrent inspections during pending updates and rejected 16 stale changes. Restoring an older authority together with its matching files still admitted that history. Qualify the authority and its update order separately from the recovery files.
+
+### Retained input
+
+[62db7d47](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/62db7d47914e8650c7305009ecf2957424269b4f) adds [CaptureRetained](../internal/continuousrepl/retained.go) for immutable, durably retained synthetic changes. Supply the independently calculated positions before and after the batch. The source checks capacity and sequence before reading, copies at most one batch outside the journal lock and verifies the entire chain. It checks admission again under the lock and uses the same fenced publication as `CaptureBatch`. The original synchronous paths still arm their fence before the writer runs.
+
+- Keep every offered change in the writer log through confirmed capture, including through restart. A read must honor cancellation and have no side effects. A missing log requires reconciliation. Do not use this path for live capture. Backlog counts exclude staged and unadmitted changes.
+- On `ErrInputFull` the reader has not run. On `ErrIntakeBusy` it may already have run. In either case keep the same range, back off and retry. Cancellation before publication leaves the original head intact. Once publication starts, wait for its result. A disk failure still requires the existing recovery checks.
+- Pause continues to stop delivery while permitting intake. Cancel the delivery context and start a fresh exchange after Resume. In the [concurrency test](../internal/continuousrepl/retained_test.go) a stalled second read allowed an earlier group to apply, lose its reply across Pause and return the identical receipt on retry. Both cancellation and completion during a second Pause survived reopen. An interrupted data write blocked reopen.
+
+[227d5281](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/227d528195ee84bf95316c4ddb8fa2dcfe6b2e2f) adds [process exits at five points](../internal/continuousrepl/retained_test.go). A child stopped during the second retained read. Reopening exposed the original head and the entire persisted input could be retried. Exits after invalidating the fence, syncing data or syncing the checkpoint all required reconciliation. After the final fence sync the complete group survived, a stale retry caused no read and only three records reached the target. The initial test incorrectly checked for a duplicate during the child's first publication. The corrected test separates publication from the parent's retry. No engine change was needed.
+
+A private Cloud comparison exercised all 64 batch widths, the last possible cursor and 64 lost replies. Against the original `CaptureBatch` from c1955d86, all 768 file comparisons and 191 refusal cases matched on each CPU setting. Cancelling a blocked read at each of 64 positions together with a pacing wait recovered all 8,192 records after restart.
+
+### Cloud workload limits
+
+These provisional engineering targets were set before the measured synthetic trial. They do not change [guest targets](CONTINUOUS_REPLICATION_VOLUME_LAB.md#application-recovery-and-backlog-targets) or define production recovery objectives. Use 4,096 data bytes plus a four-byte offset per change, eight delivery slots, 64 capture slots and a 64 KiB/s payload limit. Hold one reply for two seconds across Pause, reopen and Resume. For continuing input offer 64 more records in groups of four on a fixed schedule. Keep unadmitted changes in the separate writer log.
+
+| Offered records/s after Resume | Longest scheduled offer to capture | Outstanding after the initial 72 confirmations | Longest offer to confirmed receipt | Resume to all receipts |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | No further offers | 0 | 8 s | 6 s |
+| 8 | 1 s | ≤ 48 | 8 s | 12 s |
+| 32 | 3 s | ≤ 64 | 8 s | 12 s |
+
+Allow 250 ms each for source Pause and cooperative cancellation with a stalled reader. Measure the oldest record through durable confirmation, including the initial hold. Never exceed 72 admitted outstanding records or 295,200 payload bytes. Require no gaps, duplicate storage, premature release or image mismatch. With the writer stopped, pacing alone needs 4.50 seconds from Resume. With 64 further records it needs 8.51 seconds. The 32/s workload exceeds sustained delivery capacity and must eventually throttle. The test stops after a finite number of offers.
+
+### Measured Cloud workload
+
+[3c3d5248](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3c3d5248b333aad3aeac89abfe0ab5601f038350) adds the [recovery benchmark](../internal/continuousrepl/retained_benchmark_test.go). From the repository root run `go test -race -run '^$' -bench '^BenchmarkRetainedRecovery$' -benchtime=1x -cpu=1,4 -count=5 ./internal/continuousrepl`. Use one iteration per sample. The benchmark checks the exact head, receipt, stored history and reopened image. Compare every sample with the limits above. A timing miss calls for investigation. Ordinary CI has no wall-clock performance gate.
+
+The producer keeps its original offer schedule across retries, including changes waiting outside the rings. Capture delay includes that wait. The observer checks the source after each group, before the next pacing wait and at the end of a pass. Receipt age includes the outage and can include preparation of the next group. Recovery time begins after both ends Resume and ends on confirmation of the full scheduled history. It excludes the final close, reopen and inspection.
+
+All 30 Linux amd64 race trials met the limits, five per CPU setting at each offer rate. All six additional trials without the race detector also passed. The table reports the worst measurement in the ten race trials per row.
+
+| Offered records/s | Longest scheduled offer to capture | Left after the first pass | Longest offer to confirmed receipt | Resume to all receipts |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | No further offers | 0 | 6.846 s | 4.650 s |
+| 8 | 0.025 s | 36 | 6.635 s | 8.684 s |
+| 32 | 2.322 s | 64 | 6.877 s | 8.752 s |
+
+In the original trials the longest source Pause took 2.892 ms with a retained read stalled for two seconds. The slowest cancellation of that read took 9.606 ms. At 32 records/s the writer retried full-ring refusals 370–382 times with a 10 ms retry delay. Completing a finite burst does not establish sustainable throughput. A continuously busy writer at that rate would accumulate records outside these rings.
+
+### Sustained offers
+
+[f59e3824](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f59e3824279bc43e88eacd36db6a143b4e78c1be) adds an opt-in run with 768 additional offers in batches of four. Use `go test -race -run '^$' -bench '^BenchmarkSustainedOffers$' -benchtime=1x -cpu=1,4 -count=1 -timeout=20m ./internal/continuousrepl`. The short trial limits apply only to the original finite burst. All six additional short race trials met those limits. Across the six, the longest source Pause took 8.478 ms and the longest offer to confirmed receipt took 6.916 s. At 32 offers/s up to 40 scheduled records waited outside the rings.
+
+Each row shows the highest values across two longer runs, one on a single CPU and one on four CPUs. All ten runs confirmed 840 records apiece and matched the reopened image. The two rings held at most 72 records. The `peak-outside` metric counts scheduled records without a durable capture position. The `peak-all` metric adds the outstanding records in both rings. These are sampled maxima and can occur at different times. The last column measures from the last scheduled offer through the final source confirmation.
+
+| Payload limit | Offers/s | Outside rings | Total outstanding | Offer to capture | Offer to receipt | Last offer to empty |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 KiB/s | 8 | 4 | 72 | 0.832 s | 6.649 s | 0.268 s |
+| 64 KiB/s | 16 | 32 | 96 | 1.828 s | 6.667 s | 6.153 s |
+| 64 KiB/s | 32 | 408 | 472 | 26.010 s | 30.610 s | 30.490 s |
+| 128 KiB/s | 32 | 52 | 116 | 1.670 s | 4.450 s | 3.887 s |
+| 192 KiB/s | 32 | 8 | 72 | 0.276 s | 3.659 s | 0.096 s |
+
+At 32 offers/s the payload alone is 131,200 B/s or 128.125 KiB/s. With a 64 KiB/s limit, 408 waiting records needed 1,672,800 payload bytes of separate retention. Even 128 KiB/s falls short before syncs or retries. Budget for the peak offered load and time to catch up. None of these rates is a production recommendation.
+
+### Repeated SQLite recovery
+
+[6f0a1123](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6f0a1123dfc2ad6ae5d3e73a25ca44057f0f024b) adds [four-stream recovery](../tests/continuousrepl/history_test.go) to the [stopped-file SQLite fixtures](../tests/continuousrepl). Use `go test -count=1 -v ./tests/continuousrepl` with Python 3 and its standard SQLite module. On the current branch require four tests and 41 subtests without skips. Two attached databases commit eight transfers at a time. A child writer exits during the following transaction, after both databases and hot rollback journals have changed. Preserve the independent pre-exit digests. Reuse the original source after rollback and replay the differences between stopped files in four separate streams.
+
+- Each of eight stops withheld a final group before apply. The next attempt lost its receipt after apply through a simulated disconnect or cancellation. All 16 incomplete observations blocked application inspection. On the next Resume, the exact receipt returned without the target storing another copy. Rotate the interruptions through both databases and both journals.
+- On each complete observation, both database opening orders recovered the expected committed bytes on private copies. Every copy continued with the next transfer, refused a duplicate and reopened with the expected accounts, markers and event rows. The last stopped writer had committed 64 transfers. The private copies committed 65.
+- The original run at 6f0a1123 reopened 96 source and target pairs and reached Pause generation 47. It confirmed 640 records and 2,566,784 payload bytes. The total including failed attempts was 2,669,376 bytes.
+- Both SQLite 3.46.1 and 3.53.1 passed all four tests under race detection with one and four CPUs. Private Go overlays also passed both cross-version directions. Extending the original test in those two directions to 248 transfers produced 31 writer exits, 372 pair reopens and 2,480 confirmed records per run. All four extended runs confirmed 9,946,288 payload bytes from 10,347,408 attempted.
+
+A separate Cloud test overlay repeated both SQLite directions through the paired loopback handler at 192 KiB/s. Each run sent 184 requests with 2,618,080 payload bytes. Four connections dropped after apply and the sender cancelled four other calls before confirming their replies. The eight deliberate failures before send counted against pacing but contributed no network payload. The final histories matched the direct trial.
+
+The overlay preserved all eight complete four-file histories and their writer records. Each passed against its own archived pin. All 56 combinations with another pin failed. With the final pin only the newest complete set passed. Selecting each of four source and four target handles independently from the last four histories gave 65,536 combinations. Only the current eight handles passed. The other 65,535 stopped before application inspection in each run. All these copies share the same Cloud machine. This exercises the comparison logic, without qualifying independent storage.
+
+[5fd10911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/5fd10911071470136b28f9f50e73fee88da6b1fe) adds a check for missing input at each stop. One retained read stalls halfway through while the other three streams finish. Before cancellation and after reopening, all four sources showed zero admitted backlog. The locally consistent group still omitted the stalled member's latest input. The independent record rejected that group with `ErrWriterPin`. The writer's actual group failed with `ErrSequence` against the incomplete source. Both errors stopped application inspection. Resume and replay the same retained bytes before testing the missing group and missing receipt.
+
+The eight stops now reopen 128 pairs through generation 63 with the same 640 confirmed records and byte totals. The two SQLite versions passed separately and in both cross-version directions on one and four CPUs under race detection. Each extended run reached 31 stops, 496 pair reopens and generation 247 with the same 2,480 records. The paired loopback test passed in both directions on one and four CPUs. Each run verified 184 requests and 65,536 handle combinations.
+
+### Validation and next steps
+
+At 62db7d47, Go 1.20.14 on Linux amd64 passed 17 focused tests and 43 subtests normally and on each of one and four CPUs under the race detector. Use `-count=1 -cpu=1 -shuffle=9160` or `-race -count=1 -cpu=1,4 -shuffle=9161` with `-run '^(TestRetained|TestCaptureBatch|TestPacedGroupConcurrentIntake|TestPacedRollingOutages|TestWriterPin)' ./internal/continuousrepl`. No skips. Formatting, Linux and Windows amd64 vet of the engine, application and SQLite test packages, layout and baseline checks passed. The starting revision c1955d86 passed all 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49586612540) and its [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49586612503).
+
+At 227d5281, the full Linux engine suite passed 131 tests and 413 subtests with `-count=1 -cpu=1 -shuffle=161231`. The focused exit and retained input selection `-run '^(TestRetained|TestCaptureBatchProcessExit)'` passed seven tests and 26 subtests, then repeated them four times with `-race -count=2 -cpu=1,4 -shuffle=161230`. The four SQLite tests and nine subtests passed with `-count=1 -cpu=1 -shuffle=161215` and in all four writer and reader combinations with `-race -count=1 -cpu=1,4`. No skips. Formatting, vet on both platforms, dependency isolation, layout and baseline checks passed again.
+
+All 25 [CI jobs on b1fabd90](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49805963720) and its [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49805963738) passed. [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49805963720/job/153450175816) passed 132 untagged engine tests and 408 subtests without skips. The four Windows Go shards passed 1,749 application tests, including 17 Pause tests. Nine others skipped there. [Linux](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49805963720/job/153450021938) passed the application, engine and SQLite packages.
+
+At 7aa6ed65 the Linux engine passed 131 tests and 413 subtests normally and on each of one and four CPUs under race detection. Statement coverage was 91.1%. The application selection passed 18 tests and nine subtests per CPU setting. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49809884801) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49809884827) passed. [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49809884801/job/153463958848) passed 133 untagged engine tests and 413 subtests with no skips. The Windows Go shards passed 1,749 application tests including all 17 Pause tests. Nine others skipped. [Linux](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49809884801/job/153463814767) passed the engine, application and SQLite packages.
+
+At 5fd10911, the focused engine selection from 62db7d47 included 18 tests and 48 subtests. All four repetitions passed with `-race -count=2 -cpu=1,4 -shuffle=161286`. The updated SQLite suite passed with `-count=1 -cpu=1 -shuffle=161270` and `-race -count=1 -cpu=1,4 -shuffle=161271`. No skips. Linux and Windows amd64 vet, application dependency checks, formatting, layout and baseline verification passed.
+
+Before integration, qualify independent writer storage and its update order through outages. Establish a provider's frozen seed and durable capture trace for overlapping, mapped and cached writes and flushes. Demonstrate backpressure or durable loss detection at the actual workload rate. A stalled synchronous producer can still delay Pause. Keep the engine inactive, the existing methods and Pause unchanged and the PR in draft.
+
+Follow [issue #909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7771701919) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for head-specific results. No guest qualification, driver or tagged volume tests in Cloud. No merge, promotion or release. Windows ships first.
+
+## Portable application recovery and integration readiness
+
+**Keep the engine inactive.** Ordinary Go tests use temporary files. The SQLite cases replay changes to stopped file contents with fixed-size, zero-padded seeds. The application checks run against disposable copies. No capture provider, live filesystem metadata, production service or Windows volume is exercised.
+
+### Application checks
+
+[9786b531](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9786b531bbf60ace99c2cf9d7523dcc6aeb3d3e4) adds [two standalone tests](../tests/continuousrepl). Run `go test -count=1 -v ./tests/continuousrepl` and `go test -race -count=1 -cpu=1,4 ./tests/continuousrepl`. They use Python 3 with standard `sqlite3` and skip if the interpreter is missing. Check for all three test passes after the journal-loss follow-up. The engine has no Python dependency.
+
+- **Catalog.** A reader stayed at transaction 8. Two writers on separate copies differed only in transaction 14 and each exited during 25. All eight combinations of the two write-ahead logs, event streams and seals passed SQLite integrity through 24. Comparing events and seals refused the six mixed sets. The original writer's independently retained record also ruled out the coherent alternate history. SQLite recovered the expected transaction at each of 16 commit boundaries and the preceding transaction when one byte short. Ten uncommitted frames did not advance the result. A copy continued to 32 and rejected a duplicate.
+- **Attached ledgers.** A writer stopped during transfer 5 with changes on both databases and two hot rollback journals. The sender lost the last reply for each journal. Reopening all four pairs at Pause generations 1, 3 and 5 blocked inspection until both replies were confirmed. Each retry repeated the same proof for two records and 4,624 payload bytes without growing the target. Opening the databases in either order recovered the byte digests from commit 4. Private copies then committed 5 exactly once and verified both ledgers after reopening.
+- The tests passed with race detection on Linux amd64 using SQLite 3.53.1 and 3.46.1. A separate Cloud run wrote with each version and recovered with the other in both directions.
+
+[eaaa2848](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/eaaa28489470332499ea70ee8e624e2ffd5391f4) adds [a third test](../tests/continuousrepl/ledgers_test.go) for loss **before** capture. Each journal is intact, missing or has a damaged signature. All nine pairs have zero outstanding records. The original writer record rejects the eight incomplete combinations before inspection. When the test derives new records from the available files, SQLite integrity succeeds for all nine but only the intact pair recovers both expected database digests. Require all nine subtests of `TestPacedSQLiteIncompleteRollback` to pass.
+
+A wider Cloud check outside Git tested ten variants of each replayed journal. It included omission, partial writes, changed bytes and exchanged journals. SQLite 3.53.1 and 3.46.1 each reported clean integrity in all 100 combinations in both opening orders. Only nine recovered the exact committed contents. In a separate comparison the trusted writer record blocked all 255 mismatched combinations of four source and target journal handles at unchanged cursors.
+
+A private Linux race run sent all three fixtures through the paired loopback handler at 192 KiB/s per drain. The 82 group requests included two connection drops after journal apply. After reopen, the exact retries returned the same receipts without growing either history. The catalog, both ledger opening orders and the nine journal combinations passed their respective checks. This combined test used generated SQLite files and a temporary loopback server.
+
+### Long target histories
+
+[0d502260](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0d5022606b4cdcfbf29a3c9f9272ddeaf2dc2e7d) buffers [full target verification](../internal/continuousrepl/journal.go) for histories longer than the 64-entry recent index when frames average under 32 KiB. The 32 KiB buffer ends at the committed byte count. The scan still verifies the seed, every frame and the final chain, and rebuilds the index. No disk format, receipt, source ring, visitor, partial lookup or Pause change.
+
+The [interrupted append regression](../internal/continuousrepl/restore_read_test.go) read the same 70,515 bytes in five calls instead of 262, excluded the pending frame and rejected 12 injected corruptions and short reads. A separate warm-file trial with 32,896 five-byte payloads reduced reads from 65,793 to 43. Across three runs of 11 timed opens the median of the run medians was 40.43 ms before buffering and 13.24 ms with the 32 KiB candidate. The final code measured 13.40 ms. Full verification still grows with history. These are Linux fixture measurements. Large records and physical storage need separate measurements.
+
+### Recovery under pressure
+
+Cloud race trials outside Git used ordinary temporary files and the test-only loopback transport.
+
+- Three concurrent streams at 192 KiB/s, 4 KiB/s and 128 B/s completed 192 rounds. All 576 delayed receipts matched on replay. Six fully applied sets were blocked until the source confirmed the receipts. Backlog sampling returned 18,228 complete sets and 877 busy results. It never returned a partial set.
+- The paired loopback test confirmed 3,120 records across 48 disconnects after apply, 48 replies held through Pause and Resume, and 144 reopens. The largest of 192 JSON requests used 193,820 of 196,608 bytes. Attempts cost 8,645,760 payload bytes, including retries. Confirmed payload was 4,377,312 bytes.
+- A separate 512-interruption test with full-width groups reached 32,896 records and 513 reopens. It charged 328,320 payload bytes and confirmed 164,480. Pause generation reached 1,024.
+
+Three more four-file histories ended with identical stream identities, cursors, Pause generations and file contents. Only an earlier transaction differed. Of 19,683 source, target and writer combinations, the three exact matches passed. All 19,680 mismatches stopped before inspection. As a control, choosing verification records from the selected copies themselves admitted all 81 combinations, including 78 mixed histories.
+
+Additional Go 1.20.14 race measurements in Cloud, outside Git, gave the following results.
+
+- After the read change the 512-interruption test repeated the same totals and Pause generation. Mean time to close and reopen both ends over 513 samples fell from 94.56 to 53.58 ms. Twelve different frame distributions up to 4 MiB used 784 reads instead of 3,022. Both versions rejected all 252 injected faults and stopped exactly at 36 requested prefixes.
+- The 192-round concurrent rerun repeated the same 576 proofs, with 18,277 complete backlog observations and 1,006 busy results. Elapsed time was 544 seconds versus 523 previously. The reopen measurement gives no general throughput guarantee. The 48-round authenticated loopback rerun matched the prior payload and request totals.
+- With 12 identifiers including JSON escapes and Unicode, every width from 1 through 64 filled the delivery ring. The in-memory test handler accepted 864 requests including 96 exact retries. The largest used 193,885 bytes. All 24,960 records reached the expected images. Oversized input stopped before 768 reads. At the last representable cursor, all 24 single and batch attempts to advance again were refused before reading.
+
+### Continuing writes during catch-up
+
+The private Linux race fixture held a reply for two seconds across Pause and reopened both ends with eight records awaiting confirmation and 64 more captured. Each record carried 4,096 data bytes and a four-byte offset. Seven runs per row used a logical limit of 64 KiB/s. The two active writers each offered 64 additional records in batches of four and waited when the ring filled. Every run confirmed the full history and reopened with the exact expected image.
+
+| Offered records/s | Left after confirming the first 72 | Intake retries after Resume | Median time from Resume to empty |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 4.65 s |
+| 8 | 36 | 0–1 | 8.77 s |
+| 32 | 64 | 132–140 | 8.74 s |
+
+These rates describe the requested pace. Waiting for space reduces the actual intake rate. Both active workloads ended after a fixed count. The fastest producer left the entire additional workload queued at the first pass. The greatest observed age of an outstanding record at send was 6.73 seconds, including the outage. These figures cannot establish an application recovery point.
+
+With the writer stopped, 295,200 payload bytes required 328,000 attempted bytes. After seeding and excluding open and final inspection, the journal interfaces reported 2,906,456 source bytes read, 726,784 written and 47 sync calls. The target read 412,800 bytes, wrote 379,712 and made 29 sync calls. These counts include verification reads and checkpoint traffic. No physical storage was measured.
+
+### Integration decision
+
+| Area | Evidence and remaining work |
+| --- | --- |
+| Ordered recovery | In a two-volume rollback test the two matching sets passed and 30 mismatches failed. A complete old set still passed with its old verification record. Keep the latest ordered writer record in an independent failure domain. Require source, target and application agreement at the same frozen boundary. |
+| Admission and Pause | A blocked producer held source Pause for 2.00 seconds on a two-second read. A separate one-second pacing wait allowed Pause in 2.5 ms but returned only when the timer expired. Cancelling the context with Pause ended that drain in 5.4 ms without a send. Require bounded cooperative input or a durable loss signal and full reconciliation. A delivery owner needs cancellation and a fresh exchange after Resume. |
+| Transport and retention | The JSON budget is conservative and specific to the test schema. Define authenticated production framing and refusal before reading input. Preserve whole pending groups, reserve both rings and target history, and verify a replacement epoch under supervision before retiring any old copy. |
+| Provider and qualification | An independent write trace must establish the seed boundary and ordering for mapped, cached and overlapping writes and flushes. Agree on workload-specific backlog, Pause and recovery targets. The [lab targets](CONTINUOUS_REPLICATION_VOLUME_LAB.md#application-recovery-and-backlog-targets) apply to the stated guest trials only. Cloud tests establish no guest or physical power-loss qualification. |
+
+### Validation and next checks
+
+At 0d502260, Linux amd64 Go 1.20.14 passed all 123 tests and 386 subtests in `./internal/continuousrepl` both with `-count=1 -cpu=1 -shuffle=90966` and with `-race -count=1 -cpu=4 -shuffle=91166` and a coverage profile (90.9% of statements). The separate application race selection `-cpu=4 -shuffle=61176 -run '^(TestContinuousReplication.*|Test.*Pause.*)$' ./src/app` passed 18 tests and nine subtests. No build tags or skips. Formatting, Linux and Windows amd64 vet of all three packages, repository layout and baseline checks passed.
+
+At eaaa2848, `go test -count=1 -cpu=1 -shuffle=613 ./tests/continuousrepl` passed three tests and nine subtests. The race runs used `-count=1 -cpu=1,4 -shuffle=716`. Each of the four writer and reader combinations on SQLite 3.53.1 and 3.46.1 passed six invocations and 18 subtests without skips. The cross-version runs used private Go test overlays. Linux and Windows amd64 vet, formatting, layout and baseline checks passed again.
+
+All 25 [CI jobs on 397eb508](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49575532401) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49575532268) passed. [Windows source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49575532401/job/152652561063) passed 124 untagged engine tests and 386 subtests without skips. The four Go shards passed 1,749 top-level application tests including 17 Pause tests. Nine others skipped.
+
+All 25 [CI jobs on aaa4e259](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49581970142) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49581970036) passed. [Windows source on aaa4e259](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49581970142/job/152675714278) passed all 125 ordinary engine tests and 386 subtests. The four Go shards passed 1,749 application tests, including 17 Pause tests. Nine others skipped. The [Linux job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49581970142/job/152675561677) passed the engine, application and separate SQLite package.
+
+Follow [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7739775337) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for head-specific CI. Before integrating a provider, define acceptable producer delay, backlog age and time to confirmed recovery for each workload. Preserve the pre-crash application evidence independently of the captured files. No driver or tagged volume tests in Cloud. No merge, promotion or release. Windows ships first.
+
+## Transport admission and repeated outages
+
+[89b94a0a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/89b94a0a48a83d1330408d791e277abd17bee16f) applies the [test-only JSON bound](../src/app/continuousrepl_admission_test.go) when sizing a delivery ring. The [handler](../src/app/continuousrepl_test.go) retains its 192 KiB limit. Use the encoded identity and seed for the stream, the widest sequence and digest fields, and separate base64 padding per record. For each group width from 1 to 64, subtract the metadata and take the number of complete four-character blocks that fit. For `n` records and `b` such blocks, allow at most `3*b + 2 - 2*n` payload bytes plus 36 stored header bytes per record. Use the smallest resulting capacity. Check the format and limits again for any other transport.
+
+- At the widest possible metadata, all 64 widths fit a 45,354-byte ring. At width 64 one more stored byte can exceed the limit. The measured seed and escaped names in the admission test allowed 46,134 stored bytes and an individual payload of 46,098. The input ring had twice that storage. Oversized records and batches stopped before any read, even behind a lost receipt. Both rings filled during Pause. After reopen the first request and receipt matched exactly. Resume confirmed 66 records and 136,026 payload bytes. Never split a group already awaiting a receipt.
+- The [rolling outage test](../internal/continuousrepl/pacing_outage_test.go) kept a backlog through eight interruptions on the same wrapping rings. Each group contained seven records. It alternated failure before apply, a lost reply, cancellation and a reply after Pause and Resume. It refused eight extra reads at capacity and reopened both ends after every outage. The target stored 70 records exactly once. Attempts cost 630 payload bytes, including retries, with 350 confirmed. The final Pause generation was 16.
+- Linux amd64 Go 1.20.14 ran the three transport tests and the rolling outage test normally. The same tests passed with `-race -cpu=1,4`. The race selection with the new outage test and the existing interruption and concurrent intake cases passed six invocations and 20 subtests. `go test -race -count=1 -shuffle=40909 -run '^TestContinuousReplication' ./src/app` passed 10 tests and four subtests. No build tags or skips. Linux and Windows amd64 vet of both packages, formatting, layout and baseline checks passed.
+
+Follow [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7739775337) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for head-specific CI and the [application checks](#application-checks). The test handler and synthetic files provide no production or guest qualification. See the [Windows continuation](#checkpoint-61-resumption). Preserve the rejected run, timeout and all shutdown evidence.
+
+## Portable grouped delivery
+
+[5121997](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/51219978417e5d56447023c54f7ab6d72c6c01d9) adds `BufferedSource.DrainGroupsPaced` to the isolated [pacing code](../internal/continuousrepl/pacing.go). Use one delivery owner and one protocol per epoch. A rate is positive logical payload bytes per second for one drain. It includes the synthetic offsets and excludes journal headers, framing and network overhead. Concurrent streams have separate budgets. There is no initial burst or accumulated credit.
+
+Each group waits for its entire charge before the send. The wait and sender run outside the journal lock. Use a cancellable context for long waits. Pause changes the generation and invalidates outstanding confirmation, but does not itself wake the timer. Each fresh attempt pays again. Only a durable source receipt counts toward confirmed bytes. If storage fails, discard incomplete statistics and reopen to establish the actual backlog.
+
+### Portable checks on Linux
+
+Go 1.20.14 on amd64 ran without build tags. The results directory was private and outside Git.
+
+- `go test -count=1 -shuffle=6117 -cpu=1 ./internal/continuousrepl` and `go test -count=1 -race -cpu=2 -shuffle=911 -coverprofile="$results/final.cover" ./internal/continuousrepl` each passed 120 tests and 386 subtests without skips. Race-instrumented statement coverage was 90.8%. Linux and Windows amd64 vet of the package, formatting, layout and baseline verification passed.
+- The focused race run with one and four CPUs passed eight invocations and 38 subtests. The separate application race run passed 12 tests and nine subtests across paired loopback, sender restart, group protocol, switch and Pause regressions. The application and the existing delivery protocols are unchanged.
+- [Pacing tests](../internal/continuousrepl/pacing_test.go) held both 64-record rings full during a wait and during a delayed reply. After Pause, Resume and reopen, each case confirmed 128 records and 640 payload bytes at 3,200 bytes per second. The measured waits were 201.47 and 201.13 ms in the ordinary run. These are synthetic timer observations. A prefix receipt freed nothing. A failed checkpoint write left the group queued, a failed sync left a complete page that reopen verified and flushed, and a torn page required reconciliation.
+- The [four-member fixture](../internal/continuousrepl/pacing_recovery_test.go) rejected all six partial combinations of a debit, credit and audit update with matching individual witnesses and zero backlog. The fourth member retained the opening balance. In each of three late-reply cases the target alone passed inspection, but the missing confirmation blocked joint inspection. Completing the omitted writes or retrying the exact group and freezing again passed after reopen. The old Pause generation was refused.
+
+### Separate SQLite rehearsal
+
+A temporary Cloud harness outside Git used SQLite 3.53.1 with two attached synthetic databases, 64 accounts per file, full synchronization, DELETE rollback journals and a three-page cache. A child exited during transfer 5 after both files had spilled dirty pages. The harness compared the stopped files with fixed-size seeds and supplied changed 4 KiB chunks as synthetic records. Each journal started from a zero-filled image of its observed length. This models file contents after writer exit, without live capture or filesystem metadata.
+
+The two databases and two hot journals accounted for 152 records, 22 confirmed groups and 616,048 payload bytes. Each member lost its first seven-record reply after apply, reopened both endpoints and charged 28,700 bytes again at 4 MiB/s. The receipt check rejected missing and exchanged journal members. All four reconstructed files matched the stopped originals. In each opening order SQLite recovered byte-identical copies of commit 4. Private copies passed integrity, balance and event checks, continued to 5, rejected a duplicate and passed after reopening.
+
+### Receipts delivered to the wrong volume
+
+[2d36155](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2d36155575cddb56ef9f464f17a0fbb1f7c938b6) adds [a concurrent test](../internal/continuousrepl/pacing_recovery_test.go) with identical seeds, cursors, writes and final images on two volumes. Each sender received the other volume's valid receipt. Both reported `ErrPayload`, charged 10 bytes and confirmed none. Both delivery rings retained two records across reopen. Even with full receiver histories, retrying each request returned its original receipt and freed only the corresponding queue.
+
+On Linux amd64 with Go 1.20.14, `go test -count=1 -shuffle=90961 -cpu=2 ./internal/continuousrepl` and `go test -count=1 -race -cpu=4 -shuffle=91117 -coverprofile="$results/receipt.cover" ./internal/continuousrepl` each passed 121 tests and 386 subtests without skips. Statement coverage under race detection remained 90.8%. The focused race check passed on one, two and four CPUs. Linux and Windows amd64 vet of the package, formatting, layout and baseline verification passed.
+
+### Interrupted catalogs and uneven streams
+
+These were separate Linux fixtures outside Git. They used synthetic files and the same isolated package.
+
+- With a reader held at transaction 8, the SQLite 3.53.1 writer committed through 24 and exited during 25. Replay retained ten uncommitted WAL frames. A private copy recovered through 24 and continued to 33. All 16 complete commit boundaries and 16 cuts one byte short recovered the expected prefixes. The first harness run incorrectly expected seven records for a one-record digest. Only the corrected run supplies this result.
+- Two other catalogs shared an initial database and differed at transaction 14. All eight combinations of WAL, event log and digest replayed byte-for-byte and passed SQLite integrity through 24. Comparing the rows, events and digest rejected six mixed sets. An independently retained digest rejected the other coherent history. The intended private copy continued to 25 and refused a duplicate. The fixture performed these application checks after replay. A zero backlog alone cannot identify the intended history.
+- After 24 sender exits before or after apply, all 128 additional writes survived. In a separate 48-round race test, three concurrent streams replayed 144 delayed receipts with identical proofs. Six complete target sets remained blocked by missing source confirmations. Backlog sampling returned 7,046 complete sets and 170 busy errors, with no partial sets.
+- The paired test route limits JSON to 192 KiB. It twice refused a 384,244-byte request for 64 records of 4,100 payload bytes each. All 64 stayed queued. Five bounded queues each delivered 65 records. At that same payload size a 16-record queue peaked at 100,783 encoded bytes. Budget for encoding before the first attempt. Never shrink an unconfirmed group.
+- In six synthetic histories only part of the next group fit. Each retained the entire group and capture tail. A supervised replacement from the stopped writer recovered on a new epoch and rejected the old request. A check for space for one record cannot establish room for an entire group.
+- In six more trials a synthetic sender exhausted one history while the other volume's last reply crossed Pause and Resume. The supervisor stopped the writer and staged both replacements. A child process exited after selecting one member. Both backlog sampling and frozen group construction refused mixed epochs in either selection order for groups of 2, 7 or 64 records. After both selections, the new pairs refused 12 stale groups and 12 old receipts. Fresh retries and application inspection after reopen confirmed balanced ledgers.
+
+#### Sizing the test-only JSON requests
+
+Two groups of 64 records with 950-byte payloads differed only in their stream identifiers and the resulting digests. Plain 128-byte job and volume names produced 132,759 encoded bytes. With 128 ampersands in each name, JSON escaping raised the request to 216,005 bytes. The test handler refused it twice and all records stayed queued.
+
+For this test schema, the conservative upper bound for `n` records and `p` total payload bytes is `2206 + 2138*n + 4*floor((p+2*n)/3)`. The first terms allow for the widest metadata and JSON escapes. The last term bounds separately padded base64 strings. With at most 64 records and 36 stored header bytes per record, a 45,354-byte delivery ring bounds the request at 196,606 bytes. It delivered the escaped case in two groups and a mixed-size case in three. This is a sufficient bound for this fixture. Each record must still fit in the ring. Existing groups keep their original retry boundaries.
+
+### Scope and next checks
+
+[CI on b27970c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49559566729) passed all 25 jobs after a [single Chromium retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49559566729/job/152610089074). The [first attempt](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49559566729/job/152595372846) could not find the Tasks pane for `#vmMoveCopy`. The same scenario then passed on the unchanged commit. The [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49559566790) passed. The [Windows source job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49559566729/job/152595372520) passed 122 ordinary engine tests and 386 subtests without skips. Those counts precede the receipt routing test.
+
+The prior pause commit [9a4368b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9a4368b5fabdcbafbb31c1a9487f22cb1b56413b) passed all 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49555282183) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49555282164). Its [Windows source job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49555282183/job/152580209723) passed 114 ordinary engine tests and 364 subtests without skips. See [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for checks on the grouped change.
+
+Before considering a transport, define how to refuse an individual record that cannot fit its encoded request limit. Preserve existing queue and receipt semantics. These results confer no Windows guest qualification. No driver, VM, tagged volume tests or raw storage in Cloud. Keep the engine disconnected, preserve existing methods and Pause, and keep #911 in draft. No merge, release or promotion. Windows publication and verification precede related guide or demo changes.
+
 ## Volume capture lab
+
+### Checkpoint 61. Server 2016 application recovery with an isolated SQLite writer
+
+After [42e7955](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/42e7955f29b7e127537fcbc0b435109b3d0fcd2e), Server 2016 used only the [pinned private SQLite library](CONTINUOUS_REPLICATION_VOLUME_LAB.md#server-2016-fixture) for the lab writer. Both its runtime and its files reported 3055000.
+
+The disposable Server 2016 (14393.693) source passed 96 RAW and control cases, three paired RAW captures and nine NTFS checks under Verifier. Only the two scratch volumes had active lab filters. The sender rejected ten overloaded captures and recovered 360 records across 18 full-queue cycles with 54 journal reopens. The driver was removed before private delivery.
+
+The four histories had 2,552 driver entries, 714 trimmed pages reread under lock and eight final markers. The highest sampled backlog on a member was 27 records. The eight holds took 14.821–17.216 seconds with 9 stable writers. Both interrupted transactions rolled back to commit 16. Both member orders advanced to 24. Each catalog excluded 9 unfinished frames.
+
+The boot audit initially expected the later Windows Verifier flags. The [Server 2016 fixture](CONTINUOUS_REPLICATION_VOLUME_LAB.md#server-2016-fixture) and an independent earlier run on 14393.693 both recorded 0x000209bb. The audit now requires that exact value on this build. It rechecked the original binding and the signed, RAW, NTFS and application records, including both active stacks and the single test driver. No Verifier setting changed to satisfy the audit.
+
+The first Server 2016 trial remains rejected. On its third export, the Server 2025 guest logged two [System disk 51 warnings](https://learn.microsoft.com/en-us/troubleshoot/windows-server/backup-and-storage/event-id-51-information) outside the earlier-point trace window. The warnings appeared 4.0761 ms after VHDMP logged removal of the read-only ledger disk. Both were reads. The earlier handoff counted the warnings and missed a third failed read in ClassPnP.
+
+A separate review of all 607 retained events found three failed read completions of 512 bytes each with status `0xc000000e`. The first and last sectors of the 224 MiB partition were 49,152 and 507,903. An ordinary read and a paging read addressed the first sector. A second paging read addressed the last. Each completion had a corresponding failed [READ(16)](https://www.t10.org/lists/op-num.htm) command. The [event timings](CONTINUOUS_REPLICATION_VOLUME_LAB.md#rejected-receiver-reads) do not identify the initiating program. The detached files still matched their saved hashes. Neither guest had the lab driver installed during export.
+
+The repeat uses fresh disks, new identifiers and a bounded check for stable read counts and empty queues before each pair is detached. Both the earlier-point and export sessions now collect receiver storage traces. All original deadlines and the guest health gate remain in force.
+
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49519347002) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49519347301) passed on 42e7955. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49519347002/job/152454489233) ran all 114 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,747 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+One read-only inspection on the repeat reached the 12-second idle limit. The cause remains unknown. Its log and the two diagnostic passes are separate from qualification. The revised check discovers the disk counters before inspection, then requires three or more fresh samples spanning at least one second with stable, nonzero reads, empty queues and no writes on either member. The first three histories passed nine paired observations. A quiet interval cannot prevent later I/O.
+
+All four histories reached the receiver. Each guest verified 192 continued SQLite images. The original files and both rollback orders matched exactly. Only the independently checked SQLite writer version differed after new receiver writes. In the fourth history the receiver withheld the incomplete pair and passed the publication checks, including competing publishers and interrupted writes.
+
+#### Checkpoint 61 resumption
+
+The [December 15 pause](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9a4368b5fabdcbafbb31c1a9487f22cb1b56413b) preserved the fourth history after publication at stage 16. On December 17 the owner resumed testing after [1077030e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1077030edc55bc55d0c1778a2093292358b2104b). Both shutdown receipts, guest identities, private switch, firmware, disk bindings and the publication log matched. The final receipt had not yet been created. The same trial continued at stage 17 without regenerating a seed or replaying an acknowledged transfer. Secure Boot stayed on. Neither guest had the lab driver during these tests.
+
+**Forward and return transfers.** All 12 disk-idle checks passed across the four initial read-only inspections. Each required stable nonzero reads, no writes and empty queues. No receiver storage warnings were reported in this phase. The original rejection, the later 12-second timeout and the two diagnostic passes remain outside these measurements.
+
+The Server 2025 receiver confirmed 418 seed records and 3,274 changes in 3,712 attempts. The senders retried all 20 requests whose replies were deliberately discarded. The eight streams caught up in 5.782–17.223 seconds after the two- or five-second hold. All four initial receipts and inspections passed. Across the four histories the receiver accepted 68 matching positions and refused 1,088 mixed pairs, 68 reversed pairs and four altered histories. All four reconstructions matched.
+
+Each history passed five offline steps with the peer off, including independent cold restarts. Original databases stayed at commit 24. Private receiver copies reached 32 and private source copies reached 33. The longest gap between supervised confirmations was 331.168 seconds, including guest changes and an interruption of the supervising session. No automatic failover time was measured. The private reverse transfers confirmed 64 files in 68 attempts and rejected 128 substitutions and four incomplete pairs.
+
+**Independent cold checks.** The original startup limits stayed in place. Each guest reopened all four ledger returns with its peer off. The receiver rechecked the closed receipts. The source verified 64 returned files and 32 joined transaction histories. Cold inspections in both mount orders took 45.94–58.52 seconds. With five inputs withheld, the four earlier recoveries reached commit 8 and refused 24. The four exports then verified 24. All 44 paired idle checks passed across initial, cold, earlier and export work. The [trace review](CONTINUOUS_REPLICATION_VOLUME_LAB.md#server-2016-repeat-with-traced-receiver-exports) distinguishes unsuccessful device commands from successful data reads, writes and OS flushes. No new System disk warnings appeared. The first rejection and the separate timeout remain unexplained.
+
+**Application checks.** Four private transfers returned 241,766 bytes in 24 records and 28 attempts. Whole reports exceeded the 32 KiB request budget. All four oversized requests left the target unchanged. Eight event replays survived 64 controlled worker exits. Four local relocations succeeded. Server 2016 sent 56 native ESE files with one deliberately lost reply per archive. Server 2025 imported all four sets on each of two cold boots with the writer paths absent. Every import verified the clean checkpoint at 8, recovered 24 and continued a private copy to 32. Event 25 was uncommitted at interruption. The [cross-version measurements](CONTINUOUS_REPLICATION_VOLUME_LAB.md#cross-version-application-results) separate boot, recovery and transfer timing.
+
+**Backlog and Pause.** Both guests passed the original 114 tests and 364 subtests in isolation. In 24 interrupted replacements the observer refused 48 mixed inputs and checked 96 complete groups. The longest busy probe took 0.0728 ms. The longest Pause wait after releasing the read was 38.296 ms. A producer that never returns can still delay Pause indefinitely. The separate pacing checks confirmed 1,536 records in 12 full trials.
+
+**Restoration on December 18.** During the pause between return transfers and cold checks, Windows had too little remaining memory commitment for the next boot. The original startup checks stayed in place. Both guests later shut down normally. Each regained its original boot order and two original disk attachments. Secure Boot was on, assigned memory was zero and all four disk hashes matched the pretrial records. The trial files remain separate. The [later storage observations](CONTINUOUS_REPLICATION_VOLUME_LAB.md#later-boot-for-windows-tests) include unexplained counter increases.
+
+The original checkpoint uses its saved binaries. Separate, untagged Windows builds from [1077030e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1077030edc55bc55d0c1778a2093292358b2104b) and [30a95937](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/30a959370c638c2c17754f87daf05fb8038238ec) each matched a second build byte for byte. The expected lists come from hosted Windows runs of [1,081](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50055658213/job/154326929264) and [1,207](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50077707007/job/154389871287) tests and subtests. Both builds passed on each isolated guest, one VM at a time, with no name differences or skips. The four runs gave 4,576 passing entries with overlapping coverage. The [Windows engine checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#windows-engine-checks-on-private-files) include the 10 GiB full and 5 GiB incremental transfers and both signed history limits. The [sustained tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sustained-delivery-on-windows) completed 859 rounds with 1,023,936 measured records and 33.37 GiB confirmed across four hour-long runs. Every cumulative digest matched an independent replay. The [order comparison](CONTINUOUS_REPLICATION_VOLUME_LAB.md#checking-the-pacing-order) used a separate private test build on Server 2025.
+
+**[SQLite recovery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sqlite-recovery-inside-each-windows-guest).** Each guest separately passed all 13 application tests and 71 subtests. The two hour-long planned tests completed 747 away-and-back cycles. The two hour-long registered tests checked 1,568 writer changes, 5,880 lost replies and 784 older-role refusals. Independent reconstruction matched all 4,312 checked positions and their continuations. Both simulated sites ran within the same guest in these tests. No live failover or physical power-loss timing was measured.
+
+Keep Cloud tests confined to synthetic fixtures. Existing methods and Pause stay unchanged. Keep the engine inactive, #911 in draft and the driver inside disposable VMs. Follow the Windows-first release rule.
+
+### Checkpoint 60. Server 2019 application recovery and backlog checks
+
+After [b599ed5](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b599ed5b81dbd93554dbfde59a90224e88ed8f15), the Windows SQLite writer on Server 2019 reported version 3023002.
+
+The disposable Server 2019 (17763.3650) source passed 96 RAW and control cases, three paired RAW captures and nine NTFS checks under Verifier. Only the two scratch volumes had active lab filters. The sender rejected ten overloaded captures and recovered 360 records across 18 full-queue cycles with 54 journal reopens. The driver was removed before private delivery.
+
+The four histories had 2,487 driver entries, 698 trimmed pages reread under lock and eight final markers. The highest sampled backlog on a member was 34 records. The eight holds took 16.310–18.916 seconds with 9 stable writers. Both interrupted transactions rolled back to commit 16. Both member orders advanced to 24. Each catalog excluded 9 unfinished frames.
+
+The clean guests passed all three paired RAW transfers. The Server 2025 receiver confirmed all 3,571 seed and application records in 3,591 attempts. The eight change streams caught up in 9.277–20.530 seconds after the holds. Both restart orders refused partial histories. Each guest checked 192 continued SQLite images. New receiver writes differed only in the independently validated SQLite writer value. The original files and both rollback orders matched exactly.
+
+Five offline sessions advanced private copies from 24 to 32 and 33. The guests verified 64 returned ledger files and rejected 128 substitutions. The original transaction histories stayed unchanged.
+
+With five transfer inputs unavailable the receiver recovered 8 and refused 24. All four full histories recovered at 24. Four catalogs, event logs and reports returned in 24 records with four lost replies. All eight independent reopens and four oversized request controls passed. The 12 application files totaled 241,758 bytes. The largest encoded request was 22,741 bytes.
+
+A separate Windows race check repeated eight untagged user-mode backlog, admission and concurrent observation tests 12 times with shuffle seed 90960. All 96 invocations and 108 subtests passed without skips. The check excluded both the application and the volume lab.
+
+The first native transfer setup used the report directory in a VM identity lookup. The guard stopped it before a guest worker ran. The empty report directory was retained. Separate variables, new stream identities and a new source boot were used for the measured trial. No VM identity checks changed.
+
+During recovery from Server 2019, four [receiver traces](CONTINUOUS_REPLICATION_VOLUME_LAB.md#storage-observations) showed 45 OS disk counter increments, 45 unsuccessful copy offload commands and 80 unsuccessful cache syncs on the read-only attachments. No recorded data read, write or OS disk cache sync failed. The traces covered 145,730 data operations and 6,484 OS disk cache syncs. The separate 32 MiB write, flush and readback control recorded 0 OS counter increments.
+
+Each of the eight independent Windows ESE replays verified 32 returned events. The 64 deliberate worker exits left no extra rows. Replay took 2.334–3.283 seconds. Both clean guests passed 114 ordinary engine tests and 364 subtests each. The observers refused 48 mixed samples and gave an explicit busy result in 24 blocked reads. The longest observed wait for Pause after release was 8.118 ms. An input that never returns can still delay Pause indefinitely.
+
+The driver-free Server 2025 receiver also [recovered all four ESE databases with the original paths unavailable](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovering-an-ese-database-without-the-writer-paths). The test renamed only its private input folder and checked the original files again before removing its temporary directory. The checks refused 184 altered file sets and eight mixed checkpoints. The seed at 8 and the interrupted database at 24 reopened correctly. Private copies advanced to 32. Each pair of recoveries and associated checks took 0.5480–0.6243 seconds. This was a single-volume rehearsal.
+
+The Server 2019 guest also [sent the original ESE database and log files](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovering-older-windows-ese-files-on-server-2025) for four histories. Server 2025 recovered all four twice with the writer offline. Each clean copy held eight events. Each interrupted copy kept 24, discarded unfinished event 25 and continued to 32. The four private transfers delivered 163,093 compressed bytes in 12 records and 16 attempts. Recovery and verification took 0.9667–1.0797 seconds on the first boot and 0.8952–1.0775 seconds on the next. These were private application files on one disk in each guest.
+
+The four original disk hashes and both VM configurations matched after restoration.
+
+See the [application measurements](CONTINUOUS_REPLICATION_VOLUME_LAB.md#cross-version-application-results) and [backlog observations](CONTINUOUS_REPLICATION_VOLUME_LAB.md#backlog-observations-on-clean-guests).
+
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49498360914) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49498360990) passed on b599ed5. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49498360914/job/152382246123) ran all 114 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,747 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+Repeat this qualification with the separate Server 2016 writer. Existing methods and Pause stay unchanged. Keep the engine inactive, #911 in draft and the driver inside disposable VMs. Follow the Windows-first release rule.
+
+### Checkpoint 59. Observing backlogs across busy and recovering volumes
+
+After [63cf7d4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/63cf7d47fbcf569940787123c541db42ae795b6a), the experimental engine can [observe several source queues](CONTINUOUS_REPLICATION_VOLUME_LAB.md#observing-several-backlogs-during-a-blocked-read) without waiting for a blocked producer. TryBacklogs rechecks the same journal handles in reverse order. A busy or changing journal returns ErrBacklogBusy and no partial sample. The observer preserves the individual Pause states. It does not change admission, acknowledgments or Pause and cannot authorize a recovery point.
+
+The [two clean guests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#backlog-observations-on-clean-guests) refused all 48 mixed requests across 24 interrupted replacements. They verified 96 complete observations, including a pending page, a pending digest and empty groups on separate reopens. All 24 probes during a held callback reported busy. The longest took 0.0367 ms, including the observing goroutine. The longest wait for Pause after releasing the read was 8.059 ms. A blocked input can still delay Pause indefinitely.
+
+On Server 2022, all 12 initial observations correctly returned busy, but the elapsed times were zero. The timing audit rejected that series. The timed rerun records the difference between two [Windows performance counter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps) readings and the guest frequency. It uses the same five-second deadline. Only the tagged timing code changed.
+
+The Windows race run and both ordinary guest runs passed 114 tests and 364 subtests each, with no skips. Five focused race runs passed 30 tests and 35 subtests. The Windows Server 2022 and 2025 lab runs used the same engine sources as this commit. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49495100120) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49495100139) passed on 63cf7d4. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49495100120/job/152371105730) ran all 111 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,747 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+Next, qualify the additional applications and backlog checks on Server 2019 and 2016. Keep the driver inside disposable VMs, the experimental engine inactive and #911 in draft. Existing replication methods and Pause stay unchanged.
+
+### Checkpoint 58. Cross-version catalog and Windows event index recovery
+
+After [dcc038c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/dcc038c4cf2793cf8835a9a7491c9c6f9697e686), the lab now checks a closed [catalog continued on another Windows build](CONTINUOUS_REPLICATION_VOLUME_LAB.md#comparing-a-catalog-continued-on-another-windows-version) using each guest's independently verified SQLite writer. It changes only the in-memory expected last-writer value on the originating guest. The captured and returned files retain full byte comparisons. A new [Windows ESE consumer](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovering-a-windows-event-index) reads the actual returned events and the original export separately. It exercises unfinished inserts, missing confirmations and a full input ring. This additional database is built downstream of capture.
+
+A fresh Server 2022 Standard Evaluation source on build 20348.587 passed 96 RAW and control cases, three paired RAW captures and nine NTFS cases. Both rings recovered from full capacity in 18 cycles covering 360 records and 54 journal reopens. All ten overloaded captures were refused. Only the two scratch volumes were bound.
+
+The four application histories included two writer exits. Both rollback orders reproduced 16 and advanced to 24. Replay matched the locked partitions and both shadow boundaries. The 3,400 records included 2,753 driver entries, 639 pages reread after trim and eight final markers. The highest observed backlog on a member was 40 records. The eight holds took 17.017–18.520 seconds with nine stable writers at each check. All four catalog recoveries excluded nine unfinished frames each.
+
+During receiver setup the Hyper-V inventory changed. A fresh check confirmed that only the two lab adapters used the private switch before preparing the new disks. The first local results check asked for a cold mount before the restart. The initial check now requires the first mount. The final check still requires both and refused a missing cold result in a negative control.
+
+The same-version diagnostic was also run on the first interrupted history on the mixed-version pair. It failed when the receiver repeated the remaining writes. Both files differed at offsets 98 and 99. The independently measured SQLite writers were 3029000 and 3051001. Both rollback orders matched commit 16 exactly before the writes. The separate cross-version check verified all 64 newly written images per guest against every commit in that history. Only the receiver’s last-writer field differed. The strict failure is retained.
+
+All four [paired histories](CONTINUOUS_REPLICATION_VOLUME_LAB.md#cross-version-application-results) reached the clean Server 2025 receiver. The sender delivered 3,858 records in 3,878 attempts. The eight change streams caught up in 8.491–20.183 seconds after the holds. After each restart between volumes, the receiver withheld the pair until the second member arrived. Each guest verified 192 continued database images. All captured and rolled-back files matched exactly. New receiver writes differed only in the independently measured SQLite writer field.
+
+The receiver recovered the earlier point at 8 with five transfer inputs unavailable, then checked 24 and continued private copies to 32. The clean guests completed five offline sessions. They returned 64 ledger files and rejected 128 substitutions and four incomplete sets. The four catalogs, event logs and reports totaled 241,751 bytes. They took 28 attempts for 24 records. Both roles reopened independently. The largest encoded request was 22,738 bytes. Four whole-report controls exceeded the 32 KiB limit and left the target unchanged. The originating guest continued private copies to 33.
+
+During the earlier-point checks Hyper-V counted 60 errors on the receiver OS disk and none on the scratch disks. On a new boot with the peer off, [four traces](CONTINUOUS_REPLICATION_VOLUME_LAB.md#earlier-recovery-from-server-2022) showed 55 unsuccessful copy offload commands and 80 unsuccessful attachment cache syncs. No recorded data read, data write or OS disk cache sync failed. The original 60 errors remain unattributed.
+
+The driver-free Server 2025 receiver also [recovered all four ESE databases with the original paths unavailable](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovering-an-ese-database-without-the-writer-paths). The test renamed only its private input folder and checked the original files again before removing its temporary directory. The checks refused 184 altered file sets and eight mixed checkpoints. The seed at 8 and the interrupted database at 24 reopened correctly. Private copies advanced to 32. Each pair of recoveries and associated checks took 0.5515–0.6066 seconds. This was a single-volume rehearsal.
+
+The [Windows ESE index](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovering-a-windows-event-index) replayed the same 32 exported events on each side of all four histories. The eight independent runs took 2.282–2.738 seconds each. Across 96 attempts they recovered from 64 deliberate worker exits, reopened both journals 72 times and rejected 32 duplicate substitutions. The final indexes contained no unfinished or duplicate rows. These runs build the index after delivery. They do not capture a running ESE database.
+
+The clean guests passed 111 ordinary engine tests and 357 subtests apiece. They refused 24 interrupted group replacements. In 24 blocked-read trials the longest wait for Pause after releasing the read was 32.199 ms. A stalled read can still delay Pause indefinitely. The lab driver was removed before network testing. The four original disk hashes and both VM configurations matched after restoration.
+
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49473649024) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49473648996) passed on dcc038c. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49473649024/job/152299958656) ran all 111 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,747 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI. The ten additional Windows passes were present in [PR #1029](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1029) on the main branch tested by CI. All earlier passing cases remained in the test list.
+
+Repeat the full application and recovery tests on Server 2019 and 2016. Exercise an ESE database and logs on separate volumes on a new Server 2025 pair. Keep the driver inside disposable VMs, #911 in draft and the engine inactive. Existing replication methods and Pause remain unchanged. Keep the Windows-first release order.
+
+### Checkpoint 57. Paired application delivery, recovery and return
+
+After [273ef50](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/273ef504e8c523258e34fdced15c4929679e8397), the clean Server 2025 guests completed [paired delivery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#paired-delivery-and-restart-results) for all four application histories and all three RAW pairs. The 3,835 application records took 3,855 attempts. Twenty deliberate lost replies accounted for the difference. Both boot orders passed with only the first volume present. The eight paced catch-ups took 8.609–19.801 seconds. The five offline sessions confirmed the stopped ledger at 24 and private copies at 32 and 33.
+
+The [initial cold recovery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#read-only-inspection-after-a-failed-exit) passed three cases and stopped on a failed inspection process in the fourth. The logs cannot determine why it exited. The revised helper verifies the two attachments in a single Windows storage session and rejects incomplete output or an unsuccessful exit. Both time limits remain unchanged.
+
+The [receiver traces](CONTINUOUS_REPLICATION_VOLUME_LAB.md#storage-observations) reproduced unsuccessful copy commands during creation of a blank Windows VHD and failed cache synchronizations on the read-only attachment without SIMM. All recorded data reads and writes succeeded. Do not treat these observations as proof of physical durability.
+
+On a fresh boot all four cold histories passed in 43.22–55.06 seconds. The original source [verified 64 returned ledger files](CONTINUOUS_REPLICATION_VOLUME_LAB.md#earlier-recovery-and-archive-results-on-server-2025) and refused 128 substitutions and four incomplete sets. With five transfer inputs unavailable, the receiver recovered all applications at 8 and rejected 24 from each partial history in both mount orders.
+
+The [first application return](CONTINUOUS_REPLICATION_VOLUME_LAB.md#bounded-application-return) stopped at an oversized 50,180-byte report. The receiver returned HTTP 400 and the transfer never completed. The sender now splits files at 16 KiB, keeps the 32 KiB request limit and checks complete files against an independent replay.
+
+The 12 returned files arrived in 28 attempts for 24 records. The largest encoded record measured 22,739 bytes. Both guests reopened all four transfers after separate restarts with the peer off. The original source also withheld every record acknowledgment once in private replays. All 24 retries matched exactly. Four whole-report controls still returned HTTP 400 with the target unchanged.
+
+Across both clean guests the [three-member replacement and Pause trials](CONTINUOUS_REPLICATION_VOLUME_LAB.md#interrupted-replacement-and-pause-results-on-server-2025) rejected 24 mixed groups and confirmed 1,632 changes in 1,656 attempts. A blocked read delayed local Pause. After release the longest additional wait was 92.736 milliseconds. The longest replay took 7.010 seconds. All 111 ordinary engine tests with 357 subtests passed on both guests without skips.
+
+The new [backlog assertions](CONTINUOUS_REPLICATION_VOLUME_LAB.md#backlog-during-grouped-delivery) cover eight interrupted group transfers and 24 simulated I/O failures. The Windows race run passed all 111 tests and 357 subtests. Five additional focused runs passed 55 tests and 235 subtests. No case skipped. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49440159204) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49440159183) passed on 273ef50. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49440159204/job/152187361552) ran all 111 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,737 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+The four original disk hashes and both configurations matched after restoration. Both guests are off. Extend these application and recovery checks to fresh Server 2022, 2019 and 2016 sources with a clean Server 2025 receiver. Check private writes across SQLite versions and test a downstream database consumer after process exits. Retain the separate signing, failure-domain, operator recovery and Windows-first release gates. Keep #911 in draft and the engine inactive.
+
+### Checkpoint 56. Recovering uneven volume backlogs after sender exit
+
+After [570aa5d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/570aa5dd3aa3476ab6303415740051f9805c15a4), the [uneven backlog test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#uneven-volume-backlogs-after-a-sender-exit) passed 24 sender process exits in the disposable Server 2025 receiver with its peer off. The test uses ordinary files. One member had both source journals full, a second carried a single digest and the third remained idle. In four cases the target already had complete images. A lost receipt still blocked joint recovery until the retry returned the original receipt. The longest measured local recovery was 2.199 seconds.
+
+The companion 12-cycle outage test retained 96 writes added during catch-up. The clean receiver separately ran all 111 untagged engine tests and 357 subtests in 75.645 seconds with no skips. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49432581545) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49432581561) passed on 570aa5d. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49432581545/job/152161393810) ran all 111 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,737 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+The new application histories from checkpoint 55 still require two clean guests on the private switch. The receiver is ready. Resume the source only on the verified temporary disks when DESKTOP has capacity. Recheck the boot order at partial delivery, recover the two application boundaries and verify the offline continuation, cold return and original disk hashes. The driver has been removed. Preserve existing replication and Pause, keep the new engine inactive and leave the PR in draft.
+
+### Checkpoint 55. Backlog recovery and application capture on Server 2025
+
+After [17f6f63](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/17f6f63cf18af57d5b40aa942441c74b6ef719a3), the disposable Server 2025 source passed [four application captures](CONTINUOUS_REPLICATION_VOLUME_LAB.md#server-2025-application-capture-results) with the catalog, event log and SIMM report profile. These results cover the source. Keep them separate from the 17 earlier ledger histories and verify delivery independently.
+
+All 96 RAW controls, three paired RAW captures and nine NTFS cases passed. The [live backlog runs](CONTINUOUS_REPLICATION_VOLUME_LAB.md#measured-backlog-after-a-lost-receipt) recovered 360 records across 18 full-queue cycles and 54 paired journal reopenings. Each run held 40 more records in the driver during Pause. The ten loss cases invalidated the window as required. The in-guest receiver used for pressure testing was a local file journal.
+
+The eight locked replays matched the full partitions and both VSS boundaries. Each needed the reread of trimmed pages. The 3,377 records comprised 2,730 driver records, 639 page rereads and eight final markers. The four catalog exits left nine uncommitted frames each. All recovered at 24 with the correct report and log. For both interrupted ledger writers, either rollback order recovered 16 before continuing to 24.
+
+The new ordinary assertions check backlog after a real process exit, a missing receipt on one of four members and a lost seed confirmation on an idle member. The shuffled race run passed all 111 engine tests and 357 subtests. Five additional focused runs passed 30 tests and 45 subtests. Neither run skipped a case. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49422047820) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49422047742) passed on 17f6f63. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49422047820/job/152124808543) ran all 111 ordinary engine tests without skips and verified the archive. The Windows app groups passed 1,737 cases including 17 Pause tests. Nine cases skipped there. Four image cases and the LocalDB test passed separately. The tagged guest tests stayed out of CI.
+
+The source passed its final Verifier and volume stack checks. After removal and restart, cleanup confirmed that the service, test certificate, test signing and active Verifier entry were gone. There were no dumps or disk health issues. The source shut down and its original attachments and firmware were restored. The original pair was off before the next phase.
+
+Continue with the verified, driver-free temporary disks on the private switch. Deliver the three RAW pairs and four application histories independently. [Stop between the volume deliveries](CONTINUOUS_REPLICATION_VOLUME_LAB.md#restart-between-application-volume-deliveries) in two histories and verify both boot orders. Measure the paced catch-up and the receiver validation separately. Recheck both boundaries with the source off before accepting a result. Keep the prototype inactive and the draft open. Existing replication and Pause remain unchanged. Follow the Windows-first release order.
+
+### Checkpoint 54. Measuring backlog and defining application recovery tests
+
+After [82d7a08](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/82d7a08a1322bbf7f69cfb4c5c52658c8e91dc2b), the [source backlog](../internal/continuousrepl/backlog.go) now reports the capture and delivery rings under one lock. It distinguishes logical payload from stored bytes and counts a record until a durable receipt releases it. It excludes seed data. A failed handoff between the two rings returns an error until the journals can be reconciled. This observation is local to the experimental source. It cannot establish that a target is ready for use.
+
+The shuffled Windows race run passed all 111 ordinary engine tests and 357 subtests without skips. Five more shuffled runs of the selected Pause, lost-reply, handoff and backlog checks passed 45 top-level cases and 50 subtests. These tests use ordinary files.
+
+The new [disposable workload profile](CONTINUOUS_REPLICATION_VOLUME_LAB.md#application-recovery-and-backlog-targets) combines the existing attached ledger databases with a WAL catalog, a synced event log and the SIMM inventory report generated from fictional data. The source deliberately exits with uncommitted pages. At each of the two held boundaries the shadow supervisor must independently verify the application files. The receiver must validate both boundaries from its own partition journals and continue only private copies.
+
+The lab budgets are 90 seconds per change stream for paced catch-up and 180 seconds per local recovery check. They apply to these small fixtures. The two deliberate lost replies on each application change stream are additional to the seed package's separate single retry. Earlier profiles retain their existing retry count. Keep the original 17 histories separate from this profile.
+
+At this checkpoint the guest cases are pending. All four original disk hashes and both VM configurations matched the earlier restoration before provisioning the new disposable disks. The host capacity check deferred the source boot. Resume only on the verified children, use the driver on the source alone and retire it before paired delivery. Keep the engine inactive, the PR in draft and the existing replication methods and Pause unchanged. Windows publication still precedes any release documentation.
+
+### Checkpoint 53. Interrupted two-volume writers on Server 2025
+
+After [b3c6d20](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b3c6d204ed9d8cc5cc24459b6fac7628a4ef284b), two fresh [Server 2025 histories](CONTINUOUS_REPLICATION_VOLUME_LAB.md#interrupted-writers-on-fresh-server-2025-disks) passed the paired writer exit, recovery and return checks. All four source builds have now passed two exits during transfer 17. The driver ran only in the disposable source. Both guests ran the transfer and receiver replay checks after driver removal. The shipping app still excludes this engine. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49364284519) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49364284505) passed on b3c6d20. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49364284519/job/151919817604) ran all 107 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+With Driver Verifier enabled for one boot, the driver appeared on exactly two of the eight volume stacks. Sixteen RAW and control cases passed six times, followed by three paired RAW captures and nine NTFS cases. The launcher stopped before the cached write case because the separate writer was missing. We compiled it from the tracked source and verified it in the guest. The [runbook](CONTINUOUS_REPLICATION_VOLUME_LAB.md#two-isolated-volumes) now includes the writer in the setup checks.
+
+An initial audit expected ten PnP names. Hyper-V reused only the two names in the matching 2025 slots across runs. All ten disk IDs and ten GPT partition IDs were distinct. Reconstructing the ordered build targets from each guest record matched all five header digests.
+
+Both interrupted writers recovered commit 16 and finished at 24. Both shadow sets for each history agreed with the frozen writer.
+
+The clean receiver verified 212 seed records and 1,363 changes in 1,581 attempts. It withheld the incomplete deliveries and recovered both interrupted pairs in either order using its own reconstructed files. Both publication interruption checks passed. The 34 matching positions were accepted. All 544 mixed positions, 34 reversals and two altered histories with correct totals were rejected. Both sets of private journals rebuilt exactly. The five offline sessions took 472.082 seconds for both histories, with only one guest running at a time. The longest time between completed batches was 121.031 seconds. The separate return confirmed 32 files in 34 attempts. The source originals stayed at transfer 24.
+
+Across the five isolated runs on four builds, all 15 paired RAW deliveries confirmed 1,875 records in 1,905 attempts. The 17 application histories used ten distinct source partitions. The counts exclude three unsuccessful diagnostic runs on the original 2025 source, covering concurrent flushes, an incomplete launch and premature closure of a capture. The successful captures used fresh trial IDs. [All 34 locked rereads](CONTINUOUS_REPLICATION_VOLUME_LAB.md#what-the-two-volume-capture-required) found differences from write-only replay. The full replay of each partition matched after the reread. The two snapshot holds per trial took 12.515 to 19.918 seconds each, including checks. These times measure the cooperative writer's hold. They cannot predict Pause latency or recovery time.
+
+The 17 application histories confirmed 12,810 records in 12,861 attempts. All 289 matched positions passed. The receiver rejected 4,624 mixed positions, 289 reversals and 17 balanced substitutions. Rebuilds rejected 51 stale combinations and 34 damaged inputs, then reproduced all 34 journals. Each offline rehearsal advanced copies to transfer 32 and then 33 and refused reordering. The 272 archived files arrived in 289 attempts. The archive checks accepted 136 pairs and refused 544 substitutions and 17 incomplete deliveries. The offline and archive rechecks used 35 distinct sessions with the peer off.
+
+For the 13 histories with complete [process totals](CONTINUOUS_REPLICATION_VOLUME_LAB.md#accounting-for-a-paired-transfer), 39 sender stages read 2,037,402,680 bytes and wrote 214,795,081 in 141.018 seconds. The corresponding receiver stages read 28,180,052,795 bytes and wrote 6,298,181,640 in 232.610 seconds. The roles overlap. The receiver totals include waiting and verification. The counters include cached and network activity. Server 2019 lacks the counters. The incomplete 2016 interval remains excluded from comparisons between individual operations.
+
+The new [idle volume test](../internal/continuousrepl/frozen_group_test.go) drops the seed receipt for a third member that never changes. After restart, the receiver could verify its local copy. The combined check refused to proceed without source confirmation. Neither an unfinished Pause nor an obsolete generation reached application validation. With all cursors and bytes unchanged, only the complete new generation passed. A shuffled Windows race run passed the expanded 108 ordinary tests and 357 subtests. Five focused runs each passed all 12 pair and group tests with 42 subtests. The clean Server 2025 source independently passed the expanded suite with its peer off. The other three builds ran the earlier 107 cases. The tagged volume tests ran only in the disposable guests.
+
+Both guests are off with their original disks, private adapters, firmware order and Secure Boot restored. The four original disk hashes agreed before and after both series. Cleanup removed only the 120 verified temporary files from the two series, including 21 disposable disk files. Private reports were retained. The host had no driver service or installed image.
+
+The driver covered two isolated partitions at a time. The larger groups used ordinary file journals only. The tests used one supervised SQLite workload, one Hyper-V host and selected x64 Server Core builds. They cannot establish consistency for arbitrary writers, independent physical failures, other storage stacks or a production cutover. No installation or support claim applies to Server 2012 or 2012 R2.
+
+Keep the engine inactive, existing methods and Pause unchanged and the PR in draft. Before any integration decision, define recovery and backlog targets, qualify additional writers, storage and separate failure domains, and resolve production driver signing and support. Keep Windows first for any future release.
+
+### Checkpoint 52. Cold recovery and return on four Windows Server builds
+
+After [27a125b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/27a125b5670029bea2d59ac3f3b03e5811bea0fe), all four disposable source builds passed the same 107 ordinary engine cases with 357 subtests. The driver had been removed, Secure Boot was on and the peer was off. Each guest then passed the same 22 untagged application tests with nine subtests, including immediate Resume, stale work, durable Pause, rollback and authenticated pairing. The runner compared every case name with the branch and checked for skips and lingering processes. The 14 selected Pause and rollback tests came from this branch. The separate CI count below uses the PR merge revision. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49349336429) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49349336511) passed on 27a125b. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49349336429/job/151866103443) ran all 107 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+Four Server 2016 histories survived the [offline rehearsal](CONTINUOUS_REPLICATION_VOLUME_LAB.md#offline-continuation-of-a-paired-transaction-history). Server 2025 used SQLite 3.51.1 to continue from transfer 24 through 32. Server 2016 used the verified 3.55.0 fixture to reject every reordered history, reproduce the expected one and verify the next transfer after a restart. The originals stayed at 24. The separate archive delivery confirmed 64 files in 68 attempts. All 32 pairs passed. The receiver rejected 128 mixed or swapped pairs and four incomplete archives. Both roles reopened the journals after separate cold starts.
+
+The three original Server 2025 deliveries carried 5,568,640 initial bytes in 342 records, followed by 1,954 changes. There were 2,296 confirmations in 2,305 attempts. The receiver first withheld each incomplete pair. Both attachment orders and the independent read-only SQLite checks passed. Each matching-runtime continuation produced byte-exact database copies. The three archive returns carried 48 files in 51 attempts. After an independent receiver boot, the lab verified all 15 original application receipts again with the source off.
+
+Across the [first four builds](CONTINUOUS_REPLICATION_VOLUME_LAB.md#cold-recovery-results-for-the-first-series), the 12 paired RAW deliveries confirmed 1,500 records in 1,524 attempts. The 15 application histories include six exits before commit. They used 24,323,637 initial bytes, 1,494 initial records and 9,741 changes. Those changes comprise 7,637 driver events, 2,074 pages reread under the final locks after TRIM and 30 end markers. There were 11,235 confirmed records in 11,280 attempts on 90 TLS connections. The sender sockets wrote 110,646,941 bytes and read 2,512,802.
+
+Independent SQL checks accepted all 255 matching positions. They rejected 4,080 mixed positions, 255 swapped pairs and 15 altered histories with matching balances. Rebuilds reproduced 30 journals after rejecting 45 stale combinations and 30 damaged inputs. Every offline return rejected the reordered transfers. The 15 archive deliveries confirmed 240 exact files in 255 attempts. The receivers validated 120 joined pairs and refused 480 substitutions and 15 incomplete archives. Each role independently reopened the results with its peer off. All original account files stayed at transfer 24.
+
+For the 11 histories with complete [process totals](CONTINUOUS_REPLICATION_VOLUME_LAB.md#accounting-for-a-paired-transfer) from Server 2016, 2022 and 2025, the 33 sender stages read 1,713,418,229 bytes and wrote 180,938,293 over 118.344 seconds. The corresponding receiver stages read 23,842,854,954 bytes and wrote 5,328,573,761 over 196.084 seconds including waits. Their closed journals held 5,240,635,642 logical bytes. The times overlap. These measures include caching, network activity and independent checks. On the second Server 2025 pair the sender wrote 7,590,669 socket bytes while the receiving process read 2,170,522,411 bytes. The latter includes verification rereads. Neither figure establishes physical disk traffic. Server 2019 ran before this instrumentation. The incomplete Server 2016 stage detail described in checkpoint 49 remains excluded from interval comparisons.
+
+Across 20 isolated boot sessions the longest time from one completed offline batch to the next was 150.552 seconds. The [timing table](CONTINUOUS_REPLICATION_VOLUME_LAB.md#cold-recovery-results-for-the-first-series) includes restarts and supervision. The same-host experiment gives no production recovery guarantee. The lab restored both disposable guests to their original disks, boot order and Secure Boot settings. All four original disk hashes matched. Both VMs are off. Only verified temporary child disks, newly obtained evaluation media, temporary access files and build outputs were retired. The host had no driver service or installed image.
+
+Keep the engine inactive, the PR in draft and all existing replication methods and Pause unchanged. The three Server 2025 captures preceded the paired writer exit test. Use fresh disposable 2025 disks to cover that gap. The Windows-first release rule still applies.
+
+### Checkpoint 51. Ordered volume groups and Server 2019 return checks
+
+After [79b65f0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/79b65f0651f3c183c124708fc72eab58f90f51c3), the [frozen group check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#checking-larger-groups-of-journals) extends the two-member check to an ordered list supplied by a cooperative writer. It copies that list, requires unique volume IDs and checks one job, seed epoch and nonzero Pause generation. Cursors may differ. It revisits earlier members in reverse order on the same handles. It inspects independent reconstructions outside the journal locks, checks their hashes again and rechecks the sources. The pair interface keeps its existing signature and order. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49344085568) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49344085685) passed on 79b65f0. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49344085568/job/151847201871) ran all 100 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+Tests used two, three, four and eight ordinary file journals. They dropped each of four final confirmations in turn, reopened the files and required exact retry before accepting a new generation. Four simultaneous inspections all caught a source write or a receiver Resume. Closing and replacing a handle or changing a temporary image invalidated the result. Reconstruction still allows 8 MiB per member and 16 MiB overall. Receipt checks can cover larger streams. Only the two-volume experiment uses the actual Windows filter.
+
+Two four-member histories had the same final bytes, cursors, generations and balances. Only the earlier writes differed. After reopening all journals, each of two independently supplied witnesses admitted one of 256 combinations of sources and targets. The other 255 combinations per witness failed before the application callback, including the complete alternate history.
+
+All 107 ordinary replication tests and 357 subtests passed in a shuffled Windows race build. Five more runs of the 11 group and pair cases passed with 210 subtests in total. No ordinary test skipped. Static checks covered the ordinary package and tagged guest suites. The host did not execute a volume lab binary.
+
+With Secure Boot enabled and the opposite VM off, the same ordinary Windows amd64 test executable passed all 107 named cases and 357 subtests on each clean source. Server 2019 took 66.664 seconds and Server 2022 took 65.218 seconds for execution and remoting. Both runs used shuffled order. No driver, active or pending Verifier module, new dump, disk warning or relevant event was present afterward.
+
+The four Server 2019 histories completed the offline rehearsal with the opposite guest off throughout each role. Starting with both accounts at 24, Server 2025 added eight transfers to each private pair. Server 2019 rejected the reordered histories, recreated the correct sequence and checked transaction 33 after a fresh start. The original files stayed at 24. The five boot sessions took 543.943 seconds from the first test start through the last result. The longest interval between the end of one batch and completion of the next was 149.627 seconds, including shutdown, boot, staging and verification. This is a supervised lab time.
+
+The separate return of 786,432 archived bytes confirmed all 64 files in 68 attempts over eight temporary TLS connections. The sender wrote 1,212,192 socket bytes and read 23,340. The receiver accepted 32 pairs and rejected 128 substitutions and four incomplete archives. Each guest separately reopened all four returned archives after a cold start with its peer off. Server 2025 also rechecked all four original deliveries. Server 2025 used SQLite 3.51.1 and Server 2019 used 3.23.2.
+
+The private supervisor found a duplicate name when filing a second Server 2019 restoration receipt. The disk and firmware checks had already passed. A second check verified both off states, the original attachments and firmware, and detached trial disks. Both receipts were preserved. The supervisor now reserves a distinct name before changing attachments.
+
+Continue the offline and return rehearsal on Server 2016. Complete the three Server 2025 deliveries in both directions, recheck all 15 original receipts on a fresh boot and verify the original disks before retiring disposable files. The new engine stays inactive. Existing methods, Pause, signing and Windows-first release gates remain unchanged.
+
+### Checkpoint 50. Offline two-database recovery and a return transfer to Server 2022
+
+After [dfe3306](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/dfe3306deacaa7fd23eb32a43e2360d695992aa8), the driver-free Server 2025 receiver rechecked the four earlier Server 2019 deliveries. Across 136 independently reconstructed files it accepted all 68 matching positions. It rejected 1,088 mixed positions, 68 reversed pairs and four altered but balanced histories. Rebuilds from intact inputs took 6.19 to 6.66 seconds per pair, including independent verification. All eight new journals matched the originals after the receiver rejected 12 stale combinations and eight damaged seeds. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49334305965) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49334306135) passed on dfe3306. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49334305965/job/151811913331) ran all 100 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+All three paired RAW deliveries from Server 2022 after driver removal confirmed 375 records in 381 attempts. The four application transfers carried 6,898,973 initial bytes in 424 records and 2,700 changes. The source confirmed 3,124 records in 3,136 attempts over 24 TLS connections. Its sockets wrote 30,287,436 bytes and read 697,461. The receiver withheld each incomplete pair. Both interrupted writers recovered commit 16 in either rollback order. The 192 new database comparisons per guest passed with SQLite 3.29.0 on the source and 3.51.1 on the receiver. Both held VSS boundaries, the full partitions and original databases matched exactly.
+
+For all four pairs, both NTFS mount orders passed without changing either backing file. The receiver accepted 68 matched SQL states and refused 1,088 mixed states, 68 reversals and four balanced substitutions. The private rebuilds took 6.29 to 6.64 seconds for reconstruction and final verification. They reproduced all eight journal files exactly and refused all 12 stale combinations and eight damaged seeds.
+
+Across the twelve [measured processes per role](CONTINUOUS_REPLICATION_VOLUME_LAB.md#accounting-for-a-paired-transfer), sending read 633,695,279 bytes and wrote 67,062,118. Receiving read 8,673,159,023 and wrote 1,938,695,875. The closed receiver journals held 1,906,001,178 logical bytes. Sender intervals summed to 43.646 seconds and receiver intervals to 72.300 seconds including waits. They overlap. Each paired check after credit reread 472,914,080 to 473,178,712 bytes and wrote none. Process counters include verification, network and cached activity. They cannot establish device throughput or a recovery objective.
+
+The [offline rehearsal](CONTINUOUS_REPLICATION_VOLUME_LAB.md#offline-continuation-of-a-paired-transaction-history) used one powered guest at a time. Each role began with the same two databases stopped at 24. On private copies, the Server 2025 guest chose eight new transfer amounts and committed them through 32. A primary-key conflict after a partial debit rolled back without changing either file. After a restart the receiver replayed the new history independently. During this phase only eight amounts and a 32-byte digest went back through the supervisor. The original proof remained pinned separately.
+
+Before advancing, the source swapped two valid amounts on separate temporary copies. The balances still agreed. The same admission check refused that order, left the temporary history at 32 and published nothing. The intended order then reproduced the receiver's comparison series before a source-only transfer of 256 units at 33. A second source boot reproduced all nine new transfers. Both guests retained every raw file digest. The supervisor independently recalculated the sixteen new member digests for each return. Across runtimes it compared every byte after substituting the original SQLite writer number at offsets 96 through 99 in memory. Every original and every same-guest replay remained byte-exact.
+
+All four handoffs passed across five distinct boot sessions. From verification of the last stopped source pair through the first and last private receiver results took 102.798 and 149.284 seconds. From the last receiver verification to the first and last returned source results took 63.729 and 104.180 seconds. The complete set took 541.508 seconds from the first source test through the last source verification. These observed intervals include guest shutdown, startup, setup, the supervisor's checks and the other trials in each group. They are not service guarantees.
+
+For the [separate return transfer](CONTINUOUS_REPLICATION_VOLUME_LAB.md#return-of-the-archived-database-files), the original receiver on Server 2025 sent all 64 archived files back to Server 2022 in four new streams. The 786,432 file bytes took 64 confirmations in 68 attempts over eight TLS connections. The sender wrote 1,212,234 socket bytes and read 23,345. Each first reply was deliberately lost after verification. The sender reopened its queue, retried once and finished paused at generation 3. The guest on Server 2022 checked the exact sender bytes and its own independent receipts before opening 32 joined pairs read-only. Recalculating the outer hash could not make any of 128 substitutions valid. Four incomplete pairs were also refused.
+
+The first private launcher reused the PowerShell process variable for a trial ID. The launcher stopped before either guest created a return journal. Both guests had no remaining listener, firewall rule or test process. A new epoch and separate variable resolved the collision. PowerShell wrapped three returned strings in remoting metadata on the first successful transfer. The report reader checked the originating guest before reading those values. The later supervisor records plain strings. All four original results count exactly once.
+
+After shutdown and separate clean starts, the sender reopened all four new journals. It checked every original receiver result again. With that guest off, Server 2022 reopened all four returned archives, verified the frozen receipts and rechecked the SQL and rejection results. The source had no active or pending Verifier module, driver, test mode, new dump, relevant event or disk health warning. It was stopped and returned to its original attachments.
+
+Repeat this offline and return sequence on the driver-free 2019 and 2016 guests. Finish the three Server 2025 deliveries and both directions of the matching-runtime rehearsal. Recheck all fifteen original application receipts after a fresh receiver boot and restore the disposable pair.
+
+These tests exercise stopped, cooperative data and a separate archive. They cannot promote a replica, capture new production writes or grant permission to expose a target volume. Preserve the existing job methods and Pause behavior. Leave the new engine inactive, keep the PR in draft and make no release changes.
+
+### Checkpoint 49. Paired restart after a writer exit and mixed database checks
+
+After [ce97b6e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ce97b6ed378fd4d3d41a7a13682c4eddca277988), the isolated Server 2016 source and Server 2025 receiver ran the four paired transfers with Secure Boot on and the source driver already removed. For one interrupted trial they [restarted between volumes](CONTINUOUS_REPLICATION_VOLUME_LAB.md#restart-between-volume-deliveries). Both recorded the same 96-patch baseline receipt before and after the two new boots. Debit had 377 confirmed records. Credit had none. The receiver could reopen the first history but withheld the pair. Only the 300 credit records then resumed, with one exact duplicate. The two now-complete receipts still referred to the original baseline. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49327910453) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49327910206) passed on ce97b6e. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49327910453/job/151788907507) ran all 100 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The four transfers carried 6,253,972 baseline bytes in 384 patches and 2,577 change records. The source confirmed 2,961 records in 2,973 attempts over 24 TLS connections. Its sockets recorded 29,229,637 bytes written and 662,593 read. The source and receiver agreed on 128 clean local observations. The two interrupted trials recovered the exact committed transfer 16 in either rollback order. The original data remained byte-exact. On private copies after new commits, Server 2016 used SQLite 3.55.0 and Server 2025 used 3.51.1. All 192 database comparisons per guest passed the separate [continuation check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#new-sqlite-writes-across-windows-versions), with only the validated writer-version field differing on the receiver.
+
+Across four [receiver state checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#checking-all-observed-database-pairings), the receiver independently reconstructed 136 member files. The SQL inspector accepted 68 matched pairs. It rejected 1,088 mixed pairs, 68 reversed pairs and four pairs with shared, substituted amounts that still balanced. It took 9.05 to 9.09 seconds per trial, including replay. The separate read-only NTFS inspections succeeded in both mount orders on all four trials. Neither VHD changed in any trial. Only the held VSS boundaries remain candidates.
+
+On private receiver copies, the [rebuild checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#rebuild-from-an-intact-reference) refused all 12 combinations of one or two older receipts and all eight damaged seeds. Rebuilding both journals from intact controls, initial images and changes took 6.17 to 6.50 seconds per trial including final verification. Both journals matched byte for byte at generation 3 with Pause set. These timings apply to the small lab histories only.
+
+The three paired RAW deliveries confirmed all 375 records in 381 attempts across 12 TLS connections. Each delivery checked both source journals before and after, verified the exact duplicate on each connection pair and withheld the incomplete receiver result.
+
+[Process counters](CONTINUOUS_REPLICATION_VOLUME_LAB.md#accounting-for-a-paired-transfer) totaled 602,554,015 bytes read and 63,706,313 written on the source and 8,658,194,049 read and 1,935,412,101 written on the receiver. The 12 sending stages totaled 42.177 seconds. The receiving stages totaled 70.190 seconds including listener waits. These intervals overlap. They exclude the reboot, held snapshots and separate recovery trials. They measure whole processes including verification, caching and network activity. The closed receivers held 1,904,699,088 logical journal bytes in total.
+
+The first two transfers measured totals. In the third trial the listener supervisor consumed the installation log line during setup. The three other intervals survived. No missing interval was inferred. The fourth retained all four named intervals by delaying the installation report until cleanup. Its two reopens read 236,715,312 and 236,417,192 bytes. Checking the incomplete pair reread the first journal, and checking both after credit read 473,132,504 bytes. Those verifications wrote zero bytes. Retain the independent checks.
+
+Next, run the same receiver state checks and private rebuilds on the retained 2019 deliveries. Finish the clean 2022 and 2025 transfers. Rehearse an offline continuation using copies and only one powered guest at a time. Preserve the held VSS boundaries. Keep the engine inactive, the driver confined to the disposable lab and the PR in draft. Existing methods, Pause and the Windows release path are unchanged.
+
+### Checkpoint 48. Server 2016 volume capture and two-database consistency
+
+After [192126f](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/192126f92131edb9c8b984bdbe55b770e4b88454), the [Server 2016 source fixture](CONTINUOUS_REPLICATION_VOLUME_LAB.md#server-2016-fixture) ran on disposable Server Core 14393.693 with KMDF 1.19. The initial 32 MiB reserved partition overlapped the fixed test offset. The supervisor stopped before installing the filter. It verified the two new virtual disk identities and used a 16 MiB reserved partition on each. It retained the same 224 MiB payload at offset 24 MiB as the other images. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49323344042) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49323344035) passed on 192126f. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49323344042/job/151772513045) ran all 100 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The original stack check stopped on a different Server 2016 Verifier layout. The revised check requires both wrappers in exactly the observed order on this build. The guest signed the binary locally, discarded the signing key and ran standard one-boot Verifier `0x000209bb` on SimmVolLab alone. RAW and NTFS inspections saw exactly two active bindings across eight stacks and refused a wrong hash. All 96 control and RAW cases, three paired RAW captures and nine NTFS cases passed. The mixed writer acknowledged 330 records during live intake with a sampled backlog of 24.
+
+The image lacked the Windows SQLite library. A separate tagged fixture loaded the verified x64 SQLite 3.55.0 DLL from a fixed private path in this guest. TestVolumeLegacySQLite refused a short image and three single-byte changes in memory and verified the exports and runtime. The filter itself has no SQLite dependency.
+
+Two normal trials and two interrupted writers produced 2,005 driver records, 564 locked rereads and eight end markers. Independent replay matched both complete partitions and the two VSS snapshot sets per trial. The nine writers were stable before and after each set. Both competing writes were refused at the two holds. Every one of the 16 transfers after the seed appeared at local flushes in order on both volumes in all four trials. This does not make arbitrary intermediate positions consistent.
+
+Both interruptions left uncommitted changes on both volumes. Both rollback orders restored transfer 16, then reproduced both database files at transfer 24 byte for byte. Corrupt, reversed and mixed inputs were refused. The 2,577 paused records split into 1,425 debit and 1,152 credit.
+
+Before retirement, the supervisor verified all eight live stacks again. It found no outstanding shadow copies, storage associations, writers or listener. After detaching the two devices and restarting, it removed the driver, service and temporary trust, and turned off test signing. There were no active or pending Verifier modules, crash dumps, unhealthy disks or relevant errors. It restored the original attachments and firmware while the guest was off. The retained disposable child and journal inputs are separate from those original disks.
+
+The driver-free Server 2025 receiver also reopened all four previous Server 2019 results after a cold boot. Each pair again passed both receipt checks, SQLite integrity, balance and transfer validation. The next transfers will [measure each test process](CONTINUOUS_REPLICATION_VOLUME_LAB.md#accounting-for-a-paired-transfer) separately from socket bytes and logical journal size. Confirm the 2016 inputs on the driver-free Server 2025 guest, including a reboot with only the debit stream delivered. Repeat the delivery checks for the clean 2022 and 2025 sources. Keep the driver confined to the disposable source VM, leave the engine inactive and keep the PR in draft. Existing methods, Pause and release behavior are unchanged.
+
+### Checkpoint 47. Restart between volumes and read-only recovery of both databases
+
+After [dcdc02a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/dcdc02a6147c10a22807041dfb394ad50ae4327d), a [restart between deliveries](CONTINUOUS_REPLICATION_VOLUME_LAB.md#restart-between-volume-deliveries) passed on the isolated Server 2019 and Server 2025 pair. The source had confirmed all 336 debit records. Credit had no confirmations. The receiver could reconstruct the debit partition, refused the incomplete pair and had no published application result. The supervisor stopped both roles, retired the source driver and restored its original attachments and firmware while off. After cold starts on the same disposable child disks, both guests reported new boots, Secure Boot on and no lab driver. The source's cleanup check showed no Verifier module, pending flags, dump, disk issue or relevant event. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49315474839) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49315474822) passed on dcdc02a. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49315474839/job/151744359060) ran all 100 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+Both sides reopened the same original 86-record baseline journal before and after the restart. Debit remained complete and credit remained paused. Sending only the 264 credit records then produced an independently verified pair at transfer 24. The baseline receipts still agreed after publication. Another interrupted trial sent both baselines and all 648 changes from the clean source boot. Both rollback orders on each guest restored transfer 16 exactly.
+
+The [read-only examination](CONTINUOUS_REPLICATION_VOLUME_LAB.md#open-both-recovered-ntfs-volumes-by-name) used temporary fixed VHD files inside the receiver. The two guest scratch partitions remained unformatted. Windows located both databases by NTFS name, SQLite confirmed both schemas were read-only and a joined transaction verified 24 matching transfers and a total of 200,000. Fresh copies continued to 32 and rolled back both tentative balance changes after a duplicate insert failed. Both mounts remained at 24. Inspection in the opposite attachment order gave the same result.
+
+The [coverage table](CONTINUOUS_REPLICATION_VOLUME_LAB.md#windows-server-coverage) now includes all four Server 2019 application transfers. They exercised 1,938 driver records, 564 locked rereads and eight end markers. The four baseline packages totaled 5,602,052 bytes and 344 patches. In 2,866 attempts the private connection confirmed 2,854 records, including all 2,510 changes. The senders recorded 28,412,750 bytes out and 639,705 in over 24 TLS connections. This includes retries and protocol overhead. The 45.274 seconds across sending roles and 77.831 across receiving roles overlap and exclude the intentional downtime. They are not an end-to-end recovery time.
+
+All eight partition hashes, the eight shadow sets and 128 ordered local flush observations matched. Each trial repeated the six publication exits, six conflict checks and competing publisher. All 192 subsequent database images on the source matched exactly. Each receiver image differed only in the validated SQLite writer version after new writes. Keep the cross-version byte difference from checkpoint 46 open. These trials cover a cooperative SQLite writer and two synthetic NTFS partitions on one physical host.
+
+All three paired RAW transfers also passed, two from the clean boot. They confirmed 375 records in 381 attempts across 12 connections, separate from the SQLite totals. The receiving guest showed no lab service, test mode, active or pending Verifier module, crash dump, disk-health issue or relevant event after the four read-only trials.
+
+Across four trials, the two attachment orders gave eight successful joined inspections and eight private continuations. The two-order inspection took 17.43 to 74.57 seconds per pair. The complete mount tests took 27.57 to 84.74 seconds, including reconstruction, temporary disk creation and cleanup. The two ranges exclude capture and transport. No VHD digest changed. These measurements do not define a recovery objective.
+
+[Chromium shard 1](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49315474839/job/151744359128) first failed the narrow-column name assertion. The script and application HTML on the tested merge ac83002c were identical to its main parent 75b0ce84. The retry was limited to that shard and its dependents. No UI change.
+
+Continue with Server 2016 and the clean 2022 and 2025 children. Keep the driver inside disposable source guests only, the new engine inactive, the PR in draft and existing replication and Pause behavior unchanged. No activation, production writes or release.
+
+### Checkpoint 46. Direct two-volume transfers from Server 2019 to Server 2025
+
+After [4556546](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/455654675d555e093640a39f81fd5d00b8428ba8), the disposable Windows Server 2019 Standard Core source (17763.3650, KMDF 1.27, SQLite 3.23.2) passed six runs of 16 RAW and control cases, three locked 12-transfer pairs and all nine NTFS cases. The mixed replay matched every byte of the 224 MiB partition after 318 records. Driver Verifier covered only the lab driver. Both stack inventories found the two expected bindings. The first paired RAW delivery to a driver-free Server 2025 receiver confirmed 125 changes in 127 attempts across four TLS connections. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49307606612) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49307606607) passed on 4556546. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49307606612/job/151716320063) ran all 100 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+[Two direct baseline transfers](CONTINUOUS_REPLICATION_VOLUME_LAB.md#transferring-both-initial-images-on-the-private-switch) sent both original compressed images, a common proof and 24 pairs of writer hashes across the private switch. The supervisor passed only lengths, digests and trial IDs for the payload. Each run exercised three lost replies and three exact retries over six TLS connections. Both guests refused ten damaged packages per trial. The four VSS sets had nine healthy writers before and after. Replay matched all four 224 MiB partitions and the transfer 8 and 24 database hashes. Both guests independently found all 32 post-seed observations per run at the same ordered, uncontested local flushes. A local flush cannot certify a transaction across two disks.
+
+| Server 2019 to Server 2025 | Seed package bytes | Debit and credit records | Confirmed with seed patches | Attempts | Sent and received bytes at sender |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Normal writer | 1,395,922 | 341 and 262 | 689 | 692 | 6,929,301 and 154,682 |
+| Interrupted writer | 1,400,866 | 369 and 290 | 745 | 748 | 7,338,090 and 166,667 |
+
+The 1,262 change records included 976 driver records, 282 locked rereads and four end markers. After a supervisor variable collision stopped a transfer before either role launched, a new transfer epoch succeeded. The first target replay left an inspection handle open until test cleanup. Windows refused the next exclusive open and no result was published. Closing each handle before checking receipts fixed that test without relaxing journal exclusivity. The normal trial then passed five exits before directory publication and one after, six conflicts and a competing publisher. SQLite reopened both snapshots, checked balances and history, and refused mixed or reversed accounts.
+
+The interrupted writer left recoverable journals on both volumes. Both guests restored transfer 16 exactly in either order. The original byte-for-byte test passed on Server 2019. On Server 2025 it failed **after new writes**. Only offsets 98 and 99 of each new final database changed. These bytes are part of SQLite's [last-writer version](https://www.sqlite.org/fileformat.html#write_library_version_number_and_version_valid_for_number). The original test still fails on this combination and reports the first differing positions.
+
+A separate [continuation check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#new-sqlite-writes-across-windows-versions) validated the versions in the original images, the loaded library and every subsequent write. On the source, 96 new database images matched the complete original hashes. On the receiver, SQLite 3.51.1 wrote 96 images that matched the source outside its verified version field. This check used private copies from transfer 8 and from both rollback orders at 16. It never changed a file or relaxed a receipt, partition, snapshot or recovery hash. Publication interruption and conflict checks also passed for the interrupted trial.
+
+Next, restart the guests after only the first volume has arrived and verify that no pair can be published. Extend the same checks to Server 2016 and the retained, cleaned sources. Keep the driver inside disposable source VMs, the new engine inactive and #911 in draft. Existing replication paths and Pause stay unchanged. Single-host results cannot establish independent storage fault tolerance or physical power-loss behavior. Driver signing, production objectives, integration and authorized cutover remain open. No release.
+
+### Checkpoint 45. Interrupted two-volume writes on Server 2022
+
+After [896c768](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/896c768a43e33407d1ec03f34ee69d01464c573f), the disposable Windows Server 2022 Standard Core source passed the driver and filesystem checks on build 20348.587 with KMDF 1.33 and the guest's SQLite 3.29.0. All six bad install requests failed before registration. Verifier tracked only the lab driver for one boot. All 16 RAW and control cases passed six times, then three separate 12-transfer captures reopened at 60 and 65 records. All nine NTFS cases passed. The parallel run observed 77 overlapping flushes and the mixed run replayed 329 records against a complete 224 MiB partition. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49299412434) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49299412430) passed on 896c768. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49299412434/job/151687540043) ran all 100 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+This was a freshly installed, isolated OS child. Setup preserved the original EFI entry but changed the device order. The lab verified every firmware path before restoring their order. The two unpartitioned data disks arrived offline and read-only. The supervisor verified each disk ID, SCSI slot, size, role and empty layout before bringing only those disks online. The global storage policy stayed unchanged. The first strict PowerShell inspection tried to read a missing property on an unfiltered volume. The [guest check](../tests/volumelab/driver/guest.ps1) now distinguishes an empty registration from an unreadable one. It rejected a wrong build hash and verified exactly two live bindings across eight present volume stacks.
+
+Four fresh [paired captures](CONTINUOUS_REPLICATION_VOLUME_LAB.md#interrupted-paired-transfers-and-receiver-publication) closed at 361/276, 398/298, 390/303 and 379/295 records. The middle two included an interrupted transfer. Each trial held both databases in one VSS set at transfers 8 and 24. Both competing writes were refused during each hold. All eight sets had nine stable writers before and after. All eight full partition replays matched the locked images and both database snapshots. Their 2,700 records included 2,144 driver records, 548 pages reread under lock and eight end markers. The rereads changed every image. The highest sampled backlog was 36 records.
+
+The writer exited after changing both accounts but before committing transfer 17. The incorrect amount still conserved the total. The first interruption left the two histories at 138/97 and the second at 138/93. Each captured the two changed databases and their two 9,728-byte rollback journals before SQLite reopened either file. The writer recovered both commit 16 hashes and continued through 24. A separate process replayed each interrupted prefix and rolled back private copies in both orders. It rejected dirty or one-sided recovery and reproduced both final database hashes after resuming. These are writer process exits on one Hyper-V host. Physical power loss and arbitrary application recovery remain open.
+
+After reboot the lab verified removal of both bindings, the driver service and image, temporary trust and test mode. No active or pending Verifier module, dump, unhealthy disk or relevant event remained. Original attachments and firmware were restored with the VM off. The detached child retains the paused journals. Start the receiver only when the host can sustain both guests. The receiver publication and retry checks are built and still need that run. Continue with Server 2019 and 2016 on separate children. Keep the engine inactive, the driver confined to disposable source guests, existing methods and Pause unchanged, and the PR in draft. No production cutover or release.
+
+### Checkpoint 44. Two-volume SQLite snapshots and replay
+
+After [085c4d1](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/085c4d19528fbf73ac1bfc58de0fb2cd4bc0daba), the [two-database procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#two-databases-in-one-shadow-set) passed three times on the disposable Windows Server 2025 Standard Core source, build 26100.32230. All nine separate NTFS cases passed, including parallel flushes, three bounded control shapes, cached, mapped, overwrite and mixed I/O. The mixed replay matched all 224 MiB after 333 records. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49294646784) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49294647188) passed on 085c4d1. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49294646784/job/151671595869) ran all 100 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,737 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+- Each trial created one SQLite account per scratch volume, issued 24 committed transfers and exercised one-sided rollback. At transfers 8 and 24 a single attached writer reserved both files, both competing writers received SQLITE_BUSY, and one VSS set covered both volumes. The six accepted sets each had nine healthy writers before and after. Both snapshots matched the writer, including integrity, account roles, history and total. Swapping sides or mixing versions failed.
+- The three captures had independent final journal positions of 361/274, 366/280 and 379/294. Their 1,954 records comprise 1,550 driver records, 398 pages reread after TRIM and six logical end markers. On all six volumes the reread mattered. A separate process reconstructed every byte from the original seed and journal and matched the locked partition and both application snapshots. All six journals remained paused, awaiting delivery. There was no dump, unhealthy disk or relevant event under the one-driver Verifier session.
+- Preserve the diagnostic failures. An initial private launcher omitted the capture environment and was refused before arming. Closing immediately after SQLite exited reached a rejected point request. Both windows were discarded. A fresh capture kept draining for an additional 25 seconds and still required actual nonempty maps, both exclusive locks and a later clean flush per volume. PowerShell 5.1 initially wrapped the saved JSON arrays. Checking the original two-member records directly fixed inspection. Neither the timer nor a single successful member proves a joint point.
+
+This is a source-side result with a cooperative, stopped application. The paired receiver tests are built and await a safe two-guest window. Keep the 2025 trial disks detached for that check while using a fresh child for each additional Server build. Preserve the original images and private switch. Keep the engine inactive and the driver out of the host, runners, normal app, current methods and release. Existing Pause behavior is unchanged. After a guest reboot, both bindings, the stopped service and its driver file, test trust and test signing were cleared. Verifier reported no loaded or pending test driver. Both original attachments and the original firmware order were restored with the VM off.
+
+### Two-volume RAW capture on Server 2025
+
+After [aed5741](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/aed574191871d11dab64805b2b19ebf179a625a8), the owner extended the scope to broader Windows compatibility and multi-volume consistency. Follow the [two-volume procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#two-isolated-volumes). Restrict driver installation and execution to the disposable source. Use fresh identities and per-release OS children on the private switch. The original disks of both guests were off and matched all four prior SHA-256 values before starting. The older evaluation media are staged. There is no qualification claim for those releases yet.
+
+- The x64 filter now targets KMDF 1.19 with the WDK's down-level zeroed NX pool wrapper. It retains the single-target build and adds an optional pair of exact bindings. Each has its own ring, owner and control device. Duplicate, partial, wrong GPT, swapped PnP, wrong OS and wrong hash attempts all stopped before registration.
+- Windows Server 2025 Standard Core 26100.32230 booted under one-boot standard Driver Verifier with only the lab binary selected. The guest signature was valid. Eight present volume stacks were inspected and only X and Y carried the driver. The service, signing key and trust entry are guest-only.
+- All 16 control and RAW cases passed, then five more repetitions of all 16 passed, with no skips. These included a distinct owner per device, reversed write order, ring loss on either side, continuation of local I/O and refusal to accept a surviving leg. Three fresh trials recorded 12 application transfers each. Both durable paused inputs reopened at the independently derived positions 60 and 65 in every trial. The extra credit opening statement makes the cursors intentionally unequal. All 375 records matched. The post-run check found no dump, unhealthy disk or relevant guest event.
+- [FrozenPair](../internal/continuousrepl/frozen_pair.go) checks a common job, epoch and Pause generation, distinct volume identities and exact individual positions. Hold the writer frozen throughout the source, target and repeated source observations. The caller must also validate both image digests and the application invariant. One lost reply, a new write under Pause or a changed generation invalidates the pair. All 100 ordinary Windows replication tests passed with the race detector, including four new paired cases. Vet passed. The tagged driver binaries were built on DESKTOP and ran only in the disposable lab.
+
+The first NTFS invocation reused a file fixture for both flush cases. The second correctly rejected the occupied path. Require a new trial ID per file test. Record the separate NTFS, receiver and older Windows results before extending any claim. Leave the receiver free of the filter. Keep the existing replication methods, Pause semantics and Windows release gates unchanged. Do not activate, cut over or release the prototype.
+
+### Concurrent Pause and delayed replies
+
+After [e736390](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e73639090335ab9c716ad6ac85469821d1d74a24), a separate Windows race-detector run held replies while another goroutine issued Pause and Resume. The [committed receipt checks](#receipts-that-arrive-after-pause-and-resume) also cover a restart and the [two-guest exchange](#two-guest-receipt-checks). The experimental engine remains inactive. All original job types and their Pause behavior are unchanged. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278688182) passed on e736390. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151615619977) ran all 96 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The [separate-process sender](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151618084330) and [paired loopback and recovery tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151618084534) passed in the Windows application groups. Their nine skips included four QEMU cases and a LocalDB migration that passed in the [disk tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151615619554) and [SQL job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151615619615). Two optional sample writers were off and the headless printing case had no Chromium executable. The [striped-volume case](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151618084301) skipped when Windows declined the virtual disk conversion. It remains outside the single-partition qualification.
+
+The SQL practice case that failed twice on the prior revision passed on the first attempt in both [Chromium](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151615619624) and [Edge](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49278687975/job/151618084371). Each browser completed all 96 checks in that group. The PR merge included the same UI and practice test files as the base branch.
+
+A temporary Go test overlay outside the checkout ran identical scenarios with the earlier sender at 2e119e9 and the corrected sender at e736390. These are supplemental results, separate from CI. The producer queued 17 records and held the first, fourth or eighth reply. Each hold spanned one, two or four Pause and Resume cycles. Each Pause admitted two more records while the delivery callback waited. The 27 scenarios on each revision used the three senders with all nine combinations. The corrected run covered 63 Pause and Resume cycles and 585 changes.
+
+| Sender | Earlier revision | Corrected revision |
+| --- | --- | --- |
+| Single record | All nine attempts confirmed the original 17 records across Resume. | Nine passed. Only earlier replies counted. |
+| Rate limited | All nine attempts counted the held record before stopping. | Nine passed. The held bytes counted as attempted only. |
+| Grouped | Nine passed. | Nine passed. The retry preserved the group boundary. |
+
+The corrected sender withheld each late receipt, reopened both journals and retried the same record or group. Each retry returned the original receipt. The reconstructed image and cursor matched, the source had no remaining backlog and a further reopen sent nothing. Neither comparison reported a race or a skip. This is a delivery-order check on synthetic data. No volume driver or production listener was involved.
+
+Both Server 2025 guests on DESKTOP remain off with the original disks verified and Secure Boot on. No test disks are attached. The next production decision requires workload-specific recovery objectives, independent storage and broader Windows and application qualification. Keep [#911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) in draft. No release or cutover. Verify Windows publication and the updater before any release documentation or media.
+
+### Receipts that arrive after Pause and Resume
+
+The [single-record sender](../internal/continuousrepl/pump.go) could accept an old reply when a complete Pause and Resume occurred during the exchange. By the time it checked the current state, the source was running again. Both regular and rate-limited delivery reported success. The grouped sender already checked the Pause generation.
+
+The single-record sender now compares the generation it started with under the journal lock when selecting each record and again when committing the receipt. A changed generation returns `ErrPaused`. The source retains the unconfirmed record for a new delivery attempt. The receiver can confirm a duplicate without appending it. The sender holds no journal lock during the exchange. The driver, stored data, wire format, manual queue API, scheduled jobs and existing product Pause behavior are unchanged.
+
+#### Reproducing the late reply
+
+- The [ordinary and rate-limited regression](../internal/continuousrepl/pump_test.go) failed on both old paths. The target committed one record. Both endpoints paused, another record arrived during Pause and both resumed before the reply reached the sender. After the fix the rate-limited sender charged five attempted bytes, confirmed none and kept both records outstanding. Both endpoints reopened at generation two. Retrying the duplicate and the captured write reproduced the expected image.
+- The [paired loopback test](../src/app/continuousrepl_test.go) held a real reply from the authenticated test receiver. A local Go overlay using the prior sender and queue files from 2e119e9 reproduced the erroneous one-record confirmation. The new sender reported zero confirmations. Reopening left the source at 95, the receiver at 96 and captured input through 97. The retry returned the same receipt without changing the receiver. After sending the next record and reopening again, both ended at 97 with no remaining backlog.
+
+#### Verification on DESKTOP
+
+Windows Go 1.20.14 with race detection passed 96 ordinary core tests, eight pairing and protocol tests and 11 existing Pause or rollback tests in each of two shuffled orders (909 and 911). None skipped. The two focused tests also passed ten times each with race detection, five runs at each of one and two logical processors. The untagged Windows core covered 89.7% of statements, including every statement in the new generation checks. Go vet passed for both Windows amd64 and Linux amd64.
+
+The guest tests used a separate Windows user-mode test executable. No driver or tagged volume test ran on DESKTOP. The earlier volume-driver measurements below predate the sender change.
+
+#### Two-guest receipt checks
+
+Each of the four trials used [the paired process test](../src/app/continuousrepl_process_test.go) with [independent receiver verification](../src/app/continuousrepl_lab_test.go). The source sent 64 overlapping 256-byte changes to a 4 KiB synthetic image, starting at cursor 500. The first sender exited after the receiver committed record 16. The receiver reopened and dropped the first duplicate reply. The next attempt recovered it.
+
+The restarted source sent a batch of eight. It confirmed 17, held the receipt for 18 and paused the source and then the receiver. It resumed the receiver first. The old delivery attempt returned `ErrPaused` with one confirmation. A rate-limited retry required the identical receipt for 18 and confirmed the seven outstanding records. Both endpoints reopened at generation two, with the source caught up to the last receipt. A separate reconstruction used each sequence number as the byte value and wrote it at 61 times the sequence modulo 3,841. All eight reports matched its SHA-256 and cursor 564.
+
+| Trial | Start | Source process | Receiver process | Paired trial |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Fresh disks | 24.182 s | 24.939 s | 27.254 s |
+| 2 | Same boot | 10.032 s | 10.715 s | 11.502 s |
+| 3 | After both guests shut down and restarted | 28.294 s | 28.499 s | 31.102 s |
+| 4 | Same second boot | 38.270 s | 38.905 s | 39.721 s |
+
+Paired time runs from setup of the temporary guest firewall rule through both result checks. It excludes guest startup, cleanup and disk hashing. These times describe the fixture only. Every trial used new journals and fresh pairing. The second boot reran the experiment with fresh inputs. During each trial the restart checks independently reopened the existing journals.
+
+PowerShell initially returned the two original disk records as a nested array. The preflight stopped while both machines were off. Reading the original array directly preserved the exact slot and identity checks. An early PowerShell Direct connection to the destination failed during startup. It succeeded on retry without an access or network change.
+
+Both disposable guests kept Secure Boot on, one private adapter and no driver. Each test wrote its journals to a disposable OS disk. The separate data disks remained RAW. After checking that the temporary receiver was closed and its rule removed, both machines shut down cleanly. All four original disk identities, slots and hashes matched. The two temporary OS children and two empty disks were removed after detachment. Keep the engine inactive. This trial covers the sender and receiver. It does not extend the filter measurements to a new workload.
+
+### Offline SQLite replay and guest restoration
+
+After [2e119e9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2e119e9f597165ec70933ee5bf05f1a84d95bee3), the [offline SQLite handoff](CONTINUOUS_REPLICATION_VOLUME_LAB.md#offline-sqlite-handoff-rehearsal) passed on both database layouts. Both disposable guests are now restored and off. Production SIMM continues to use the existing scheduled, file, journal and disk methods and their original Pause behavior. Only the disposable source ran the experimental volume filter. The paired transfer, durable queues and replay run in user mode. The receiver needs no filter for this exercise. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472142) passed on 2e119e9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151566679125) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The [first Chromium run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151566679280) and [second attempt](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151578072195) read empty SQL details in the practice migration test. That case passed in [Edge](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151569296297) and on the [third Chromium run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151586924806) at the identical merge revision. The test, application HTML and practice files matched the base branch. The focused case passed 11 times on Windows Chrome. Two attempts to reproduce the problem locally stopped before the practice case. First the display used Eastern time for a fixed UTC expectation. Then the browser used UTC while Node read the scheduled hour in Eastern time. With UTC confined to both test processes, all 96 checks in group 3 passed on Windows using Node 22, Playwright 1.58.2 and Chromium 145. No UI sources or browser assertions changed. The cause of the empty SQL details remains unconfirmed.
+
+Before the late-reply fix, the Windows Go 1.20.14 race detector on DESKTOP passed all 95 ordinary stream tests, eight paired or protocol tests and 11 Pause and rollback tests. Both packages ran in two shuffled orders with seeds 909 and 911, no lab tags and no skips.
+
+| Layout | Source stop to verified 96 | Receiver restart check | Receiver stop to verified 97 | Source restart check |
+| --- | ---: | ---: | ---: | ---: |
+| Contiguous | 142.700 s | 13.935 s | 87.579 s | 6.778 s |
+| Fragmented | 159.763 s | 11.089 s | 100.336 s | 5.829 s |
+
+The application committed transfer 65 after the frozen point at 64. Every continuation used a private database on the guest OS disk. Each guest ran alone with no driver, test signing, active Verifier or listener. No service or boot target was switched.
+
+The directional times include the previous shutdown request, guest startup and verification. Each direction had a 600-second limit. Both layouts used the same shutdown clock and ran sequentially. The separate restart check columns measure the verification operation on a freshly booted guest, excluding that startup.
+
+#### Boundary and failure checks
+
+- The first receiver preflight stopped because PowerShell Direct carried a digest as a value with remoting metadata. The original record was preserved. The supervisor required the source guest identity and compared the returned value with the recorded stop log, retained seal and both guests’ inventories. Subsequent steps used the locally measured seal digest. The receiver had not opened a writable copy. The original stop clock continued through the correction.
+- With the source off, the receiver recreated 65 from 64 and required exact stopped-source bytes before committing 66 through 96. After a separate cold boot it replayed all 31 transfers and matched the saved database.
+- Only a 2,108-byte sequence of numbers and digests per layout came back. Independent comparisons verified the binding to the original seal, each sequence number, every cumulative hash and the final database digest at 96. It contained no database pages or SQL.
+- With the receiver off, the source started from an untouched 65. It matched every intermediate digest on its copy before committing 97. Following another shutdown and boot it reconstructed the complete private state and matched 97. All 35 source and 22 receiver application files kept their original hashes after continuation and after independent restart verification.
+
+The fixed application knew how to repeat the transactions. Transfer 65 required explicit application replay. The test cannot recover unknown writes from digest records. Neither zero loss nor a production recovery time has been established.
+
+#### Scope of the qualification
+
+The Windows app groups skipped two sample writers, four QEMU cases, a Chromium print case, LocalDB migration and one [striped dynamic volume test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151569296102). The Windows runner declined conversion of a virtual disk to dynamic. [LocalDB migration](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151566679295) passed in its own job. No claim about striped dynamic volumes follows from the marked NTFS partition.
+
+| Check | Observed result | Limit |
+| --- | --- | --- |
+| [One hour with a delayed receiver](#one-hour-of-delayed-receipts-and-repeated-pressure) | 28,800 writes and 7,200 flushes. Receipt age was 0.971 s at p95 and 9.641 s at worst. Local Pause took 1.6 ms, paired Pause 4.665 s and drain 734 ms. | The fixed rate and disk placement matter. Earlier trials that missed limits or logged storage errors remain excluded. |
+| [Source guest power interruptions](#recovered-bytes-after-three-power-interruptions) | Three fresh starts rejected the stale receipts. Verified local recovery took 92.465 to 95.678 s. | The lost operation history still required a new baseline. The host and physical storage stayed powered. |
+| [Cold verification](#recovery-file-publication-and-separate-cold-starts) | Both sides matched 399 distinct retained files. All 11 NTFS replacements stayed paused at zero. | Earlier exclusions and disputed flushes still stand. Correct final bytes cannot validate an unknown intermediate write. |
+| [Application recovery](#direct-transfer-after-a-gap-and-sqlite-recovery) | Contiguous and fragmented SQLite files each matched the initial and frozen snapshots. The receiver independently checked 49 states and next commits per layout. | One cooperative application, one marked source partition and a supervised single-writer handoff. |
+
+#### Restored state on DESKTOP
+
+On December 14 the operator rechecked the three installation records and all six source volume stacks. The source still had no filter, test signing or Verifier on the last boot. All 38 source writer files matched again after the return. Both guests shut down cleanly. The extra source OS layer was detached only after verifying its parent. All four original disk identities, controller positions and SHA-256 values matched the pre-test inventory. Both guests have Secure Boot on, one private adapter, automatic startup disabled, no attached media and no checkpoints. Only the five detached test disks were discarded after verification. BUILDVM01 stayed up. No driver service or installed driver file was present on DESKTOP.
+
+Keep [#911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) in draft and the engine inactive. Use fresh media in the disposable guests for future driver work. Before integration, agree on production backlog and recovery objectives. Test independent storage failure, additional supported Windows versions and multi-volume applications, and qualify distribution and signing for the provider. A real cutover needs separate authorization. Keep the Windows build, validation, signing, publication and updater verification ahead of any related README, tour, screenshots or demo.
+
+### Recovery file publication and separate cold starts
+
+After [92852f5](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/92852f5ba6092709c4c295742c9e3419cf6ae149), the [receiver publication test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#receiver-exit-during-recovery-file-publication) closed a gap in staging. The old code created the final directory before writing the first of four files. An interruption could leave an incomplete set at the intended destination and block a retry. The receiver now writes a unique sibling, syncs and closes the files, checks the exact inventory and bytes, then renames the directory once. The [Windows move](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw) uses write-through without replacement or cross-volume copying. The [first UI group](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151546954604) failed the existing Follow log assertion in scripts/test_workspace.cjs. That test, the application HTML and the CI workflow were unchanged from the preceding green revision. The equivalent [Windows Edge check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151549043349) passed. The [retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151558036864) passed the same navigation and clipboard case on the same PR merge revision. There was no UI or test change. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684798) passed on 92852f5. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151546954404) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+#### Process exits during publication
+
+Only the driver-free receiver ran this test. The source was off. Each run began with a copy of one of the four closed transport journals and the independent pin. No files from the previous reconstruction or replacement were needed. The paired executable compiled and passed static checks. The updated publication path ran against the saved received histories, without retransmitting them.
+
+| Paused records | Exit after each file | Exit after rename | Conflicts refused | Test time |
+| ---: | ---: | ---: | ---: | ---: |
+| 206 | 4 | 1 | 3 | 6.41 s |
+| 213 | 4 | 1 | 3 | 4.23 s |
+| 214 | 4 | 1 | 3 | 4.13 s |
+| 218 | 4 | 1 | 3 | 4.81 s |
+
+Every exit before rename left the final path absent. Retrying from the journal recovered all four inputs without touching the abandoned subset. A completed directory survived a process exit and refused replacement. Changed descriptor bytes, extra files and competing paths all stopped publication. The competing file survived. No test produced a new seed receipt. All 28 original files, 981,331,327 bytes, retained their hashes. Physical storage power loss remains untested.
+
+#### Independent reopens
+
+The source filter and temporary trust were removed. All three installation records and six volume stacks were checked. Both guests shut down cleanly. The receiver started first with Secure Boot on and its data disk still RAW. The source then started with no test signing, Verifier or filter. Each ran alone. There was no active listener or shadow storage association on either boot.
+
+| Guest | Distinct retained files | Bytes | Result before and after replay |
+| --- | ---: | ---: | --- |
+| Receiver | 108 | 3,413,167,288 | All matched |
+| Source | 291 | 244,260,601 | All matched |
+
+The 402 inventory entries covered 399 distinct files. Three rejected source writer files also appeared in the independent file check. All three repeated entries agreed. The comparisons used path, length and SHA-256 before shutdown, on the new boot and after inspection.
+
+- The 14 ordered trials reopened through 69,120 records with the original chain per stream. This includes the rearm, pressure, one-hour and excluded timing trials. All earlier timing and storage errors still count against qualification.
+- All three interrupted power cases kept their 13 evidence files. The two interrupted batches reopened on copies. Their two replacement streams retained final Pause and distinct identities. There was no use of an old receipt to resume a failed capture.
+- All seven original NTFS replacements and all four paired recoveries reopened at zero. Source receipt checks rejected the old identities. All four file transport journals remained paused at their separate final cursors. All 38 original marked files matched the expected byte patterns. Two excluded mixed writers retained 51 and 302 unsealed records. The conflicting cached writer still had no journal or seal.
+- In each SQLite layout the receiver opened 49 independent database states at transfers 16 through 64 and checked each next commit through 65. Both read-only NTFS images detached with unchanged hashes. Reopening the recovered databases reproduced 48 after rollback of the interrupted transfer 49. Both frozen copies ended at 64 and both original writers at 65. Both sides retained Pause generation five at their respective final cursors. Three disputed flushes remain excluded.
+
+Next rehearse a supervised offline continuation and return on separate database copies, verify each direction after another boot and restore the original guest configurations and disk hashes. Keep the draft inactive. Neither these tests nor the fixture thresholds qualify independent hardware, physical power loss, general application consistency, production recovery objectives or cutover.
+
+### Direct transfer after a gap and SQLite recovery
+
+After [28b68c9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/28b68c9607f7ddd087b66548a00c5e249c8c83bb), four new NTFS replacements reached the isolated receiver through the [paired Windows test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#direct-transfer-of-ntfs-recovery-files). Only the disposable source ran build 027 under targeted Verifier. The driver stayed off the receiver, DESKTOP and CI. All four capture gaps were deliberate. Each old journal remained unsealed and unusable. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49254291322) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49254291252) passed on 28b68c9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49254291322/job/151532003983) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+#### Recovery after a lost transport receipt
+
+The supervisor shared the expected lengths and SHA-256 values. The source sent the four files themselves over the private authenticated connection. Both sides refused movement while paused. The sender discarded the first verified receipt, forced a reconnect and reopened with zero records applied. Each receiver recognized exactly one retry. Both sides reopened at final Pause generation three with matching order and content. A transport receipt confirms only the file transfer.
+
+| Source exercise | Old cursor | Pages reread | File bytes | Records | Attempts | Socket bytes sent | Socket bytes read | Sender seconds | Receiver seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Withheld intake | 6 | 53 | 3,372,053 | 206 | 207 | 4,764,409 | 46,496 | 24.229 | 24.847 |
+| Interrupted admission | 3 | 54 | 3,479,924 | 213 | 214 | 4,919,016 | 47,994 | 27.134 | 27.840 |
+| Forced saturation | 3 | 51 | 3,493,131 | 214 | 215 | 4,938,689 | 48,207 | 24.798 | 25.527 |
+| Stopped consumer | 3 | 53 | 3,568,105 | 218 | 219 | 5,042,485 | 49,063 | 26.525 | 27.051 |
+
+The four trials delivered 13,913,213 bytes in 851 records over eight connections. No scratch disk I/O or virtual storage errors occurred during file transport. Each guest refused 27 malformed identities or input descriptions, a reversed chain that produced the same bytes, each of 160 individual header edits, changes to each file and two wrong sizes. After the first two trials the [size check](../tests/volumelab/transfer_windows_test.go) gained a minimum of two records so the reconnect must precede the final delivery. Both guests passed the added boundary cases and repeated the paired test with the final code for the last two rows.
+
+The receiver independently rebuilt each 234,881,024-byte partition and its marked file. All four digests matched the locked source. Eight altered reconstruction inputs failed per trial. Omitting the last marker produced no receipt even after reopen. Only then did the supervisor return the 36-byte volume proof by PowerShell Direct. It matched only the fresh seed. The new journals stayed paused at zero.
+
+#### Application recovery on the same build
+
+A separate [SQLite exercise](CONTINUOUS_REPLICATION_VOLUME_LAB.md#exiting-with-a-retained-delivery-group) used contiguous and fragmented files on the source. An application write reservation and VSS established both the seed at 16 and the frozen state at 64. All four snapshots reported nine stable writers. In both trials a dirty transfer 49 was interrupted. The paused receiver recovered exactly 48 before the writer could restart. Both queue owners exited with code 79 at their respective interruptions. The witness was checked before repeating the complete withheld group. All nine invalid final witnesses failed.
+
+| File layout | Paused prefix | Pause | Receiver verified before restart | Held records | Final cursor | Clean database states observed | Disputed flushes excluded | Age of 64 at confirmation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Contiguous | 355 | 383 ms | 3.520 s | 14 | 697 | 48/48 | 2 | 13.406 s |
+| Fragmented | 385 | 363 ms | 3.020 s | 16 | 745 | 48/48 | 1 | 13.439 s |
+
+Both sides resumed at generation four and reopened paused at five. Each recovered database matched the frozen image at 64. The original source continued through 65 after thaw. Delivery excluded 65. The database comparisons do not certify the disputed flushes. Both fresh application runs kept the receiver scratch disk unwritten. The two snapshots per trial and the temporary guest shadow storage association were removed.
+
+#### Evidence before shutdown
+
+The four transfers and reconstructions retained 84 files. All corresponding inputs and proofs matched across both guests. The two application trials retained 57 files. The independent [source inventory](CONTINUOUS_REPLICATION_VOLUME_LAB.md#final-writer-inventory) compared all 38 marked files, 4,980,736 bytes, including excluded writers. No excluded attempt becomes a success because its local data survived.
+
+Next remove the guest driver, temporary trust, test signing and Verifier settings. Check all retained evidence on separate cold starts. Complete the offline SQLite rehearsal on copies only, then verify both original VM configurations and all four original disks. These are opt-in lab results. Production activation, real cutover, release, independent hardware and general application recovery remain unqualified. Existing methods and Pause are unchanged. Follow Windows release verification before any tour, README, screenshot or demo work.
+
+### Disk attribute reads and rejected capture windows
+
+After [b7e7bd9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b7e7bd9f459c8506e497d8c272efee31c5b839fc), a mixed NTFS recovery run on lab driver 026 stopped on a disk attribute read after 51 acknowledged records. The writer finished locally. No final image, replacement or receipt was published. The [new query check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#disk-attribute-query-during-ntfs-capture) reproduced the loss on 026 and verified a narrower rule on 027 in the disposable source. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49248919975) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49248919927) passed on b7e7bd9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49248919975/job/151513852175) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+#### What stopped the original run
+
+The ordinary file check reported a mismatch. An independent comparison found one 4 KiB page at offset 4,096. The recovery writer deliberately sets this page before the mixed workload. The [recovery-specific check](../tests/volumelab/marked_loss_windows_test.go) located the unique marked fixture in the measured seed. Replaying the 51 records recovered that first marker. All 131,072 final file bytes matched the interrupted workload. Neither the ordinary file nor a completed recovery file matched. The paused input refused publication and all five files kept their hashes. This trial remains excluded.
+
+On 026, Windows returned the expected 16 bytes with version 16 and the filter reported unsupported control 0x700f0. Build 027 forwards the [documented read](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-ioctl_disk_get_disk_attributes) without affecting capture only for minor function zero, no input and one SDK result buffer of exactly 16 bytes. It never inspects returned data. The test did not issue a setter. Only the disposable source's marked volume had the test filter. Driver Verifier targeted that driver alone.
+
+- All 32 exact queries left the log unchanged across four modes. All seven unexpected requests stopped capture, including five accepted by Windows.
+- In three fresh full-ring trials, 273 file writes produced 294 observed volume writes each. The exact query preserved the map under lock. An oversized result buffer made it unusable at the same count. The original loss remained visible.
+- Two complete sets of cached, mapped and overwrite writers passed the query check. Each run reproduced all six intended states at flushes, the entire 224 MiB partition under lock and the reopened file. No transient overwrite value appeared in the block trace.
+
+#### Two excluded cached trials
+
+One monitored seed saw a delayed 4 KiB paging write after two quiet intervals. The reader exited before the writer started. Its file was unchanged and it had no journal, receipt or seal. All file modes now wait for three consecutive quiet intervals while disarmed. Both monitored scans still have to pass on the first attempt.
+
+Another cached run passed that preflight and the query but a paging write arrived during one unfinished flush. The filter stopped after 15 reserved slots with zero acknowledged. The [independent check](../tests/volumelab/ntfs_windows_test.go) matched all 131,072 final file bytes and verified no journal or seal. Reads, acknowledgment, marking, sealing and restart failed. The original conflict remained until reset. A fresh trial used a new file and seed.
+
+#### Change maps and remounts
+
+Both builds passed the independent invalidation, owner exit and reset checks. The stale command failed even when both epochs recorded the same number of attempted writes. A real remount after [locked recovery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#limits-of-a-locked-ntfs-restart) still invalidated capture. Each case compared all 234,881,024 bytes under lock, refused further consumption after remount and required a fresh monitored baseline before starting the short writer. No old history could be published. The two builds gave the same counts in these six successful trials.
+
+| Build and writer | Changed pages | Unrecognized controls on remount | Writes after new seed | Paging writes | Payload bytes | Volume flushes | Matched file states | Transient overwrites |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 026 and 027 cached | 29 | 4 | 35 | 28 | 217,088 | 16 | 6/6 | 0 |
+| 026 and 027 mapped | 29 | 4 | 27 | 20 | 180,224 | 16 | 6/6 | 0 |
+| 026 and 027 overwrite | 29 | 4 | 35 | 28 | 217,088 | 16 | 6/6 | 0 |
+
+No Hyper-V storage error counter increased during the six repeat map and remount checks. These totals cover both OS layers and both virtual scratch disks.
+
+#### Replacement after loss on the mixed writer
+
+A strict live run on 027 acknowledged 302 records before the writer exited. It never encountered the required fault. The reader exited unsealed. [Owner loss](CONTINUOUS_REPLICATION_VOLUME_LAB.md#inspect-an-excluded-live-reseed) prevented receipt, restart and publication. The 302 records and all file bytes were verified separately. This attempt does not count as recovery.
+
+The separate [delayed reader](../tests/volumelab/resync_windows_test.go) waited for the first writer page at offset 16,384 to reach durable input. It then stopped consuming at five acknowledgments. Outstanding records rose from one to 256. The driver refused the next read before the independent writer exited. All 108 writer updates finished locally. A separate live trial permitting concurrent ordinary flushes stopped on a paging write during a flush after 276 acknowledgments.
+
+| Driver build | Source workload | Loss | Last slot consumed | Last durable input | Observed writes | Changed pages | Reread bytes |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 026 | Filled ring | Full | 3 | 3 | 487 | 53 | 217,088 |
+| 026 | Interrupted journal | Full | 3 | 3 | 489 | 51 | 208,896 |
+| 027 | Filled ring | Full | 3 | 3 | 487 | 53 | 217,088 |
+| 027 | Interrupted journal | Full | 3 | 3 | 492 | 55 | 225,280 |
+| 027 | Live with parallel flushes | Conflict | 276 | 276 | 213 | 53 | 217,088 |
+| 027 | Stopped reader | Conflict | 3 | 3 | 213 | 53 | 217,088 |
+| 027 | Live, consumer held | Full | 5 | 5 | 213 | 51 | 208,896 |
+
+Each of the seven [replacements](CONTINUOUS_REPLICATION_VOLUME_LAB.md#replacement-after-a-capture-gap) reconstructed all 224 MiB. The source reread 369 pages in total and compared every byte to an independent full read under lock. PowerShell Direct relayed four checked inputs for each trial. The driver-free receiver independently matched each partition and file, rejected eight invalid inputs per trial and refused a receipt for a missing marker before and after reopening. Only the 36-byte seed receipt returned. The old stream could not use it and the new one stayed paused at zero. The two interrupted inputs remained unrecoverable. The host recorded 119 files before the cold checks. No virtual storage error count rose during the repeat recovery series.
+
+Next, test a paired transfer of the reconstruction inputs without using the host to relay volume bytes. Exercise a real SQLite freeze with a terminated writer, preserve the interrupted receiver group and check the application history. Require independent cold checks of all evidence, removal of the driver and temporary trust, and restoration of the original guests. The engine stays inactive and existing methods and Pause remain unchanged.
+
+### Recovered bytes after three power interruptions
+
+After [67852fd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/67852fd5f396788cc8f643dd7260cc2f308cb7af), the three [interruption cases](CONTINUOUS_REPLICATION_VOLUME_LAB.md#partial-receipts-and-interrupted-admission) all reached verified local recovery within ten minutes. The receiver stayed off. Each restarted source had a fresh, empty driver instance. It refused the previous receipt even with the current sequence and epoch. The first case also refused the previous instance at a matching dirty-write count. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49245537064) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49245536733) passed on 67852fd. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49245537064/job/151502504803) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+| Interruption | Withheld driver receipt | Time to verified guest recovery | Original evidence files | Result |
+| --- | ---: | ---: | ---: | --- |
+| One flushed block | 1 | 94.101 s | 1 | Pass |
+| Group committed with two driver receipts | 3 | 92.465 s | 6 | Pass |
+| Third callback of the next group | 6 | 95.678 s | 6 | Pass |
+
+The host verified the temporary disk chain, the process, driver and witness hashes and the withheld command before each interruption. The times include Hyper-V startup, identity checks and verification of the recovered bytes. Both group times include creation of the new paused stream. Each original five-record prefix stayed unsealed. An interrupted second group had a zero publication head and was unusable even though the first five frames remained readable.
+
+A prior attempt stopped before any interruption. PowerShell had serialized a remote boot time with session metadata. The shutdown guard rejected the record. Its process then exited. The guest stayed on the same boot and the checked command was retained. The supervisor now requires the UTC timestamp to round-trip exactly. We rebooted the disposable source under the same targeted Verifier and used a fresh trial. No recovery time or pass is credited to that attempt.
+
+All 54 earlier source files kept their hashes after the first power interruption. The five files of the first paused replacement also kept their hashes across the next interruption. This measures guest power loss on one physical host. It cannot demonstrate physical storage power-loss durability.
+
+#### Fresh delivery from the recovered source
+
+Each [replacement](CONTINUOUS_REPLICATION_VOLUME_LAB.md#replacing-the-interrupted-range) used the actual 16 KiB read under lock before any control write. The same local bytes were independently checked after recreating the withheld slot. The reader reset the flush counter, used a fresh stream and sealed four new writes and a flush in one group. Either stale baseline would have produced a different final image. The missing operation history could not be restored.
+
+| New stream after interruption | Source delivery time | Receiver time | OS VHDX writes in bytes, source and receiver |
+| --- | ---: | ---: | ---: |
+| Partial driver receipts | 0.774 s | 1.157 s | 303,104 and 233,472 |
+| Interrupted input commit | 0.791 s | 0.974 s | 1,933,312 and 286,720 |
+
+After another boot all ten paused files retained their original hashes. In each case the receiver verified a fresh seed over the authenticated connection. The sender lost the first receipt, reopened without advancing and received five confirmations in six attempts. Both sides reopened with final Pause at generation three. The two final images and starting seeds were identical across the runs. The two chains were distinct. The seeds, seals and input heads stayed unchanged through delivery. Neither guest wrote to its scratch disk during transfer and no virtual storage errors were recorded. Delivery time is separate from local recovery.
+
+#### Offline SQLite rehearsal
+
+The paired [handoff test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#offline-sqlite-handoff-rehearsal) and the volume reader compiled for Windows x64 and passed static analysis. Both disposable guests ran the return-record checks. Each rejected 2,108 individual byte edits with recomputed file hashes, all 31 incomplete prefixes, reordered records, a different binding, wrong length and 21 invalid histories even after recomputing both the inner chain and outer digest. The return record carries only sequence numbers and digests. It cannot regenerate unknown transactions.
+
+The rehearsal still needs a fresh, fully verified SQLite point and verification that only one guest can run the rehearsal at a time. Require exact agreement at 65 before advancing a private receiver copy through 96. Then replay only known test transactions in a private source copy and verify 97. Preserve the original 64 and 65 images. A digest comparison alone cannot establish that the other guest is off.
+
+Next, check the NTFS remount, rebuild after a capture gap and verify the SQLite history. Require cold checks on both guests, removal of all temporary driver trust and restoration of the original disk hashes and firmware. Keep the existing replication methods and Pause behavior unchanged.
+
+### One hour of delayed receipts and repeated pressure
+
+After [111c40e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/111c40e60b9662cc003974cfad779f918dde3c74), the one-hour workload delivered 36,000 records in the disposable pair. Receipt age was 0.971 s at p95 and 9.641 s at worst. The writer took 3,610.169 s. Final drain took 734 ms. The sampled peaks were 92 unconfirmed records and 6 occupied driver slots. Both [pressure runs](CONTINUOUS_REPLICATION_VOLUME_LAB.md#temporary-pressure-and-an-hour-of-intake) and the hour run met the published lab limits and reopened at final Pause on both guests. This covers 42,000 records including the previously reported run 10. Cold checks remain separate. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49241015479) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49241015447) passed on 111c40e. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49241015479/job/151487352361) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+Run 11 used a 1 MiB input journal and retained a full hour on the receiver. Run 12 repeated run 10 with the shared group commit code. Its 320 KiB journal refused 40 attempts before the callback. Each delivery used two connections, with the held receipt discarded and an exact retry after Resume. All twenty delivery attempts during paired Pause were refused in each trial.
+
+| Run | Confirmed records | Sampled peak backlog | Records admitted while paused | Local and paired Pause | Receipt age p95 and max | Drain | Result |
+| --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| 10 | 3,000 | 84 | 25 | 2.3 ms and 4.622 s | 0.912 s and 9.628 s | 450 ms | Pass |
+| 11 | 36,000 | 92 | 37 | 1.6 ms and 4.665 s | 0.971 s and 9.641 s | 734 ms | Pass |
+| 12 | 3,000 | 92 | 25 | 1.1 ms and 4.618 s | 0.899 s and 9.560 s | 585 ms | Pass |
+
+| Run | Intake batches | Delivery groups | Socket bytes sent and received | OS VHDX write bytes, source and receiver | Pending driver slots at busiest sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | 611 | 597 | 18,631,314 and 130,444 | 122,570,752 and 38,062,080 | 17/256 |
+| 11 | 7,266 | 7,186 | 223,146,248 and 1,540,492 | 1,146,657,840 and 3,867,884,448 | 6/256 |
+| 12 | 602 | 587 | 18,627,604 and 128,302 | 129,894,400 and 36,481,024 | 17/256 |
+
+| Run | Physical bytes written on source SSD | Source HDD | Receiver HDD | Peak test private MiB, source and receiver | Virtual storage errors |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | 166,946,816 | 508,219,392 | 59,557,888 | 78.13 and 48.16 | 0 |
+| 11 | 1,636,886,528 | 1,696,894,976 | 6,750,564,864 | 80.31 and 47.08 | 0 |
+| 12 | 167,598,080 | 18,067,456 | 58,939,392 | 73.89 and 47.39 | 0 |
+
+| Run | Records over 5 s | Held through | Observation of paired Pause | Refused attempts | Blocked intake time | Writer time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 66 | 102 | 4.001 s | 48 | 1.613 s | 302.927 s |
+| 11 | 65 | 102 | 4.012 s | 0 | 0 s | 3,610.169 s |
+| 12 | 62 | 103 | 4.010 s | 40 | 1.233 s | 300.033 s |
+
+| Run | Samples | Lowest free MiB on host and commit reserve | Lowest free guest MiB, source and receiver | Confirmed history bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 10 | 50 | 1879 and 3794 | 766 and 527 | 12,412,800 |
+| 11 | 323 | 1482 and 3507 | 794 and 465 | 148,953,600 |
+| 12 | 50 | 5813 and 7963 | 745 and 503 | 12,412,800 |
+
+The p95 and maximum measure from the writer call through observation of the committed receipt on the same guest. Scanning and scheduling time are included. The hour run's slowest record was 98. Its first and last records above five seconds were 98 and 162.
+
+The source scratch accepted exactly 28,800 writes and 7,200 flushes plus the initial seed and flush during the hour. The target scratch had zero writes. The source and receiver OS disks read 7,542,272 and 3,804,078,080 bytes. The receiver's OS disk wrote 3.87 GB while retaining 149 MB of history. These guest disk totals include Windows background I/O. They do not isolate the cost of replication. Physical disk totals include other activity on DESKTOP.
+
+Samples during the hour averaged 11.223 s apart. The largest interval was 13.016 s. Over 3,602.744 s of active source samples the test processes used 176.78 CPU seconds. The receiver used 17.56 CPU seconds over 3,602.744 s of active samples. These process counters exclude the kernel filter's work in other contexts. Sampling can miss short peaks. These results apply to the single, locked 16 KiB fixture with a cooperative writer.
+
+#### Next recovery checks
+
+The reader and paired tests for [fresh delivery from the recovered range](CONTINUOUS_REPLICATION_VOLUME_LAB.md#replacing-the-interrupted-range) and [NTFS remount](CONTINUOUS_REPLICATION_VOLUME_LAB.md#limits-of-a-locked-ntfs-restart) compiled and passed static checks. Neither recovery path has a runtime result at this checkpoint.
+
+- With the receiver off, interrupt the source at the single outstanding receipt and both group boundaries. The original histories must stay unsealed. Compare local bytes before and after the stale-receipt control under the same lock. Measure and save new paused seeds, then deliver both as fresh streams. Include the new paused source in local recovery time and report delivery time separately.
+- Do not format the marked scratch partition until the RAW trials are finished. Remount can invalidate a strict NTFS window even after the locked comparison succeeded. Require the old acknowledgment, seal and restart to fail. Verify the independent writer only after a new monitored baseline. Then exercise the full recovery and SQLite cases.
+- Keep the filter confined to the disposable source, preserve the existing Pause controls and leave the engine inactive.
+
+### Preparing the source interruption tests
+
+After [2f615f7](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2f615f7d6b717e89afa56b959b6484864d9b1947), the [additional power trials](CONTINUOUS_REPLICATION_VOLUME_LAB.md#partial-receipts-and-interrupted-admission) compiled for Windows x64 and passed static analysis with Go 1.20.14. This checkpoint prepares the tests. At that point the paired hour workload was still running on the preceding build. The new tests had no runtime result yet. The ordinary Windows app suite skipped its striped dynamic-volume shadow-copy case. This qualification covers a single synthetic partition. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49238046827) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49238046768) passed on 2f615f7. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49238046827/job/151477646073) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+Both new cases use the actual paused input journal and a ten-record local workload. A kernel receipt means the reader consumed a driver slot. It cannot stand in for a receiver acknowledgment. The first interruption leaves three records from the committed group unacknowledged in the driver and five more outside the journal. The second interrupts the next group inside its third callback. Require a zero head and refused reopen in the second case even if all five original frames are readable. Preserve the first journal and its missing seal in both cases.
+
+Each trial leaves the Windows journal handles open. The host must verify the guest, process, command and exported comparison record before interruption. Capture the original file hashes after recovery, reopen only disposable copies and repeat with the peer off after a clean boot. Keep this code confined to the tagged tests.
+
+Finish the ongoing run and repeat the pressure workload with the extracted commit helper. Then verify the single outstanding receipt, partial acknowledgment and interrupted callback on separate source boots. Do not advance to NTFS until the RAW work is finished.
+
+### Temporary pressure on the input journal
+
+After [9d85ac8](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9d85ac879d36abb06b6e5ed24ac7d98478b0891b), a [320 KiB input journal](CONTINUOUS_REPLICATION_VOLUME_LAB.md#temporary-pressure-and-an-hour-of-intake) forced 48 actual reservation refusals over 1.613 seconds of blocked intake. This count includes retries of the same group. Each refusal occurred before the first callback and left the committed head and next driver record unchanged. On admission the reader checked every original slot again and held all receipts through the group commit. In a separate reader-exit check a full journal rejected both records, neither received a driver acknowledgment and the paused prefix remained at one. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49234227146) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49234227303) passed on 9d85ac8. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49234227146/job/151465607448) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The volume driver ran only on the disposable source under Driver Verifier. The same delayed-reply test now had additional sample limits of 200 unconfirmed records and 128 occupied driver slots. Run 10 met those and the earlier timing and storage limits. Both guests independently reopened the exact image and chain with the final Pause in effect. The delivery queue was still 64 KiB. The receiver used no driver and its scratch disk remained untouched.
+
+| Run | Confirmed records | Sampled peak backlog | Records admitted while paused | Local and paired Pause | Receipt age p95 and max | Drain | Result |
+| --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| 10 | 3,000 | 84 | 25 | 2.3 ms and 4.622 s | 0.912 s and 9.628 s | 450 ms | Pass |
+
+- The writer took 302.927 s. The reader admitted 611 batches and sampled up to 17 of 256 driver slots in use. The receiver committed 597 groups with 12,412,800 history bytes. The exact retry reached record 102. All twenty Pause attempts spanned 4.001 s. There were 66 records over five seconds. The slowest was 98.
+- The source socket sent 18,631,314 bytes and read 130,444 bytes over two connections. Peak private memory was 78.13 MiB on the source and 48.16 MiB on the receiver. In 50 samples the host had at least 1,879 MiB available and 3,794 MiB of commit headroom. Guest minima were 766 and 527 MiB respectively. Shorter peaks between samples may be missed.
+- The counters include OS and other physical disk activity. No virtual storage errors were added. The first 16 KiB write and flush initialized the scratch window. A dash indicates no physical flush measurement.
+
+| Run | Counter | Read bytes | Written bytes | Reads | Writes | Flushes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | Source OS | 5,017,088 | 122,570,752 | 62 | 12,882 | 6,727 |
+| 10 | Source scratch | 41,984 | 12,304,384 | 14 | 2,401 | 601 |
+| 10 | Receiver OS | 481,280 | 38,062,080 | 21 | 4,088 | 1,872 |
+| 10 | Receiver scratch | 0 | 0 | 0 | 0 | 0 |
+| 10 | Source SSD | 6,144 | 166,946,816 | 5 | 20,351 | — |
+| 10 | Source HDD | 13,818,368 | 508,219,392 | 567 | 6,374 | — |
+| 10 | Receiver HDD | 80,244,224 | 59,557,888 | 2,206 | 6,829 | — |
+
+The next profile uses a one-hour workload with the 1 MiB journal, 160 MiB of retained target history and the same individual receipt limits. Require independent checks after startup. Also require refusal of a stale restart command after source power loss even when its count and current epoch match. No qualification of production workloads or activation follows from this small pressure run.
+
+### Source journal on separate storage
+
+After [3e242c4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3e242c40c16abd576f5491a6989b6491b38241ea), a third physical disk held a new private OS child for the source. Its Windows writes and journals used the SSD. The observed source partition stayed on its original HDD, the receiver wrote to a separate HDD and the parent OS disks still shared storage. The source retained the same filter under one-boot Driver Verifier, and all 15 source files from the five earlier runs matched after startup. Both guests kept their original CPU and memory allocations. The existing build guest stayed up. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49229696107) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49229696148) passed on 3e242c4. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49229696107/job/151450535240) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The [same timing limits](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sustained-delivery-with-a-delayed-receiver) apply to all these runs. Run 8 used immediate admission. The other runs used bounded intake. Both schedules used the same executables and the fixed Pause observation clock. The profiles reused no trial IDs. Both guests reopened each 3,000-record chain independently and all final images matched. Physical counters include other activity. The storage comparison measures these runs together with their OS activity and cache state. It cannot isolate the effect of a single change.
+
+| Run | Confirmed records | Sampled peak backlog | Records admitted while paused | Local and paired Pause | Receipt age p95 and max | Drain | Result |
+| --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| 6 | 3,000 | 97 | 40 | 1.8 ms and 4.625 s | 0.936 s and 9.745 s | 639 ms | Excluded |
+| 7 | 3,000 | 95 | 40 | 2.6 ms and 4.635 s | 1.294 s and 9.606 s | 1275 ms | Excluded |
+| 8 | 3,000 | 102 | 41 | 1.1 ms and 4.882 s | 5.004 s and 10.218 s | 739 ms | Excluded |
+| 9 | 3,000 | 95 | 40 | 1.7 ms and 4.696 s | 1.259 s and 9.654 s | 705 ms | Pass |
+
+| Run | Intake batches | Delivery groups | Socket bytes sent and received | OS VHDX write bytes, source and receiver | Pending driver slots at busiest sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6 | 624 | 607 | 18,622,698 and 132,583 | 152,104,144 and 41,080,832 | 6/256 |
+| 7 | 613 | 594 | 18,609,180 and 129,801 | 421,881,904 and 36,513,792 | 6/256 |
+| 8 | 2946 | 663 | 18,678,689 and 144,569 | 1,107,347,456 and 38,860,888 | 6/256 |
+| 9 | 628 | 607 | 18,632,569 and 132,581 | 114,557,488 and 38,326,320 | 6/256 |
+
+| Run | Physical bytes written on source SSD | Source HDD | Receiver HDD | Peak test private MiB, source and receiver | Virtual storage errors |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6 | 256,180,224 | 778,682,368 | 69,806,080 | 72.8 and 47.15 | 1 |
+| 7 | 510,871,552 | 176,136,192 | 110,221,312 | 77.4 and 46.88 | 2 |
+| 8 | 1,439,471,616 | 331,763,712 | 177,833,984 | 77.4 and 45.18 | 0 |
+| 9 | 165,065,216 | 989,540,352 | 112,349,184 | 70.14 and 46.87 | 0 |
+
+| Run | Held receipt through | Pause observation | Records over 5 s | First and last late sequences | Slowest sequence | Writer time |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| 6 | 101 | 4.015 s | 66 | 97 and 162 | 97 | 304.909 s |
+| 7 | 101 | 4.005 s | 67 | 97 and 163 | 97 | 300.537 s |
+| 8 | 102 | 4.008 s | 151 | 97 and 1311 | 97 | 310.924 s |
+| 9 | 103 | 4.010 s | 64 | 99 and 166 | 99 | 306.668 s |
+
+The guest's Storport event 549 recorded opcode 0x83 on LUN 0 during run 6. During run 7 both LUN 0 and LUN 4 reported opcode 0x4D with sense 5/20/00. The [T10 operation table](https://www.t10.org/lists/op-num.txt) identifies the two codes as third-party copy out and log sense. The [T10 additional sense table](https://www.t10.org/lists/asc-num.txt) identifies 20/00 as an invalid operation code. The events do not identify the caller. Keep both exclusions even though both application chains matched.
+
+The same commands appeared on the driver-free receiver at about five and eleven minutes after startup. The first source boot also showed both patterns. These similar times do not explain their origin. Run 8 missed the five-second p95 limit by 3.924 ms. Run 9 cleared all short-run requirements, including zero new storage errors and no writes to the receiver scratch disk. Only one of the first nine runs met all the limits. The successful run still had 64 records over five seconds and a sampled backlog of 95. The timing result applies to this workload and disk arrangement only.
+
+#### Restarting capture with a verified seed
+
+The [new source driver command](CONTINUOUS_REPLICATION_VOLUME_LAB.md#restart-after-a-locked-raw-replacement) compares the full change-map sample with the current count and starts a fresh strict capture while holding the same lock. It requires the same live reader, device instance, epoch and a usable gap, with no unfinished I/O. It cannot verify the reader's copy or the volume lock. The original history always stays invalid after a gap.
+
+Only the disposable source used this build, on its synthetic partition under Driver Verifier. The nine direct regressions, read-ahead and owner-loss checks passed. Each of 101 trials observed a real conflict between two 128 KiB writes. All 101 matched the exact changed range and two full rereads, rejected the old receipt and captured the next write and flush in a new epoch.
+
+In 160 separate races after ring exhaustion, 72 writes arrived first. Each invalidated the sampled count even though it changed the same marked page. The other 88 restarts won. Each subsequent write matched the first new record. All final flushes and page reads matched. Ten additional controls forced the two orders five times each.
+
+Two independent paired trials kept an unsealed paused prefix at record 1 and forced loss by filling the ring. In each, the source rejected a changed count with the same bitmap, checked all 16 KiB under the volume lock and restarted at a verified new seed after 259 writes. The measured interval from the start of the changed-page check through rearming was 53.8 and 45.9 ms. The interval excludes overflow and subsequent delivery. Each case captured 48 new writes and 12 flushes. After an interrupted acknowledgment the sender needed 61 attempts for 60 records. Both ends independently reopened paused at 60 with the same chain in that trial. The final bytes agreed across the two fresh epochs. The earlier prefix remained unsealed and non-deliverable. Delivery added no errors to the guest storage counters.
+
+Recheck the evidence after separate cold starts. Exercise real input pressure with a smaller journal, followed by an hour of bounded intake and an interruption while a receipt is outstanding. Keep the experiment inactive outside the isolated tests. All existing replication modes, Pause and release gates are unchanged.
+
+### Bounded intake on two hard disks
+
+After [8b41f5b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8b41f5bd2969048e5810bbb2c6d8fd99c0c8d8fe), the lab reader tried [bounded admission](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sustained-delivery-with-a-delayed-receiver) on the same two HDDs. Each of three fresh epochs delivered all 3,000 records with an exact retry of the delayed group. Both guests independently reopened at the same final digest and Pause. The receiver scratch disk still saw no writes and there were no new virtual disk errors in these three runs. All three missed the receipt age limit. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49226687621) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49226687641) passed on 8b41f5b. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49226687621/job/151440743796) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+Run 3 waited a fresh 200 ms before each Pause check. The twenty checks took 10.570 s including time spent waiting on the queue. Runs 4 and 5 scheduled the same checks from one start time. Both still required at least four seconds of Pause. The grouping rules, timing limits, writer and independent checks were unchanged. A late record below means its sender observed the committed receipt more than five seconds after issue.
+
+| Run | Confirmed records | Sampled peak backlog | Records admitted while paused | Local and paired Pause | Receipt age p95 and max | Drain | Result |
+| --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| 3 | 3,000 | 196 | 103 | 151.4 ms and 4.938 s | 15.777 s and 20.964 s | 3723 ms | Excluded |
+| 4 | 3,000 | 130 | 43 | 714.1 ms and 4.976 s | 9.633 s and 14.372 s | 1693 ms | Excluded |
+| 5 | 3,000 | 128 | 46 | 255.6 ms and 5.213 s | 10.788 s and 14.112 s | 5139 ms | Excluded |
+
+| Run | Intake batches | Delivery groups | Socket bytes sent / received | Peak private MiB, source / receiver | OS VHDX write bytes, source / receiver | Physical disk write bytes, source host drive / receiver host drive |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 355 | 277 | 18,398,006 / 61,966 | 80.79 / 45.69 | 538,733,288 / 78,412,336 | 866,077,184 / 218,528,256 |
+| 4 | 388 | 317 | 18,419,421 / 70,524 | 74.66 / 48.13 | 533,743,736 / 33,478,656 | 681,613,312 / 86,194,176 |
+| 5 | 364 | 289 | 18,360,392 / 64,533 | 72.58 / 48.63 | 702,175,624 / 25,802,752 | 1,464,600,576 / 139,094,016 |
+
+| Run | Held receipt through | Pause observation | Records over 5 s | First and last late sequences | Slowest sequence | Ring occupancy at busiest sample | Writer time |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| 3 | 113 | 10.570 s | 664 | 97 and 2991 | 97 | 18/256 | 303.310 s |
+| 4 | 105 | 4.489 s | 298 | 92 and 1741 | 92 | 16/256 | 300.838 s |
+| 5 | 102 | 4.243 s | 569 | 30 and 3000 | 103 | 22/256 | 303.756 s |
+
+These columns include guest and host OS activity. The source journal and observed scratch disk shared one physical disk. To separate those writes, the next comparison will put only new source OS writes on a third drive, an SSD, with a private differencing disk. Keep the workload and the thresholds fixed and recheck the original journals after startup. Native application jobs and existing Pause behavior remain unchanged.
+
+### Delayed receiver and in-flight Pause
+
+After [a8462be](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a8462be1ceb7fc5b40ef10065f1a92a90859aede), both Windows Server 2025 guests started a new [slow receiver trial](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sustained-delivery-with-a-delayed-receiver) on DESKTOP. The four original disk hashes matched before the run. Separate physical host disks hold each guest's new OS writes and scratch disk. Reads of both OS parents still share a disk. Only the temporary source uses test signing, with one-boot Driver Verifier limited to its X filter. Windows reused the earlier device instance, so the fresh partition GUID check matters. Two partial identities failed cleanly. Both series of nine direct checks passed. A separate 100 repetitions preserved all 1,600 disjoint pairs and flagged all 1,600 overlapping pairs as gaps. An ambiguous order still requires a new baseline. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49212872582) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49212872560) passed on a8462be. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49212872582/job/151397201298) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The first profile matched the final image and chain at both ends, including a separate journal inspection. The measured 95th percentile missed the [five-second limit](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sustained-delivery-with-a-delayed-receiver). Hyper-V also counted one error on the source OS disk. The source guest's Storport event 549 reported opcode 0x83 on LUN 0 at trial start. It identifies neither the caller nor the cause of the delay. The observed LUN 4 had no new storage error. Retain both reasons to exclude the trial.
+
+| Run | Confirmed records | Sampled peak backlog | Records admitted while paused | Local and paired Pause | Receipt age p95 and max | Drain | Result |
+| --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| 1 | 3,000 | 144 | 73 | 294.9 ms and 5.046 s | 6.738 s and 14.894 s | 772 ms | Excluded |
+| 2 | 3,000 | 226 | 123 | 357.6 ms and 5.312 s | 21.979 s and 25.829 s | 1981 ms | Excluded |
+
+There were 12,288,000 bytes of synthetic writer data per run. Each receiver needed 12,412,800 bytes of record history, excluding its header and seed. Socket totals include the handshake, encryption, headers and repeated delivery. Hyper-V measured 12,304,384 bytes written to the source scratch VHDX with the baseline and 601 observed flushes. The receiver scratch disk saw no writes. Guest memory figures are sampled aggregate private bytes of the test processes. Counters are observations on the same workstation and include unrelated OS activity.
+
+| Run | Intake batches | Delivery groups | Socket bytes sent / received | Peak private MiB, source / receiver | OS VHDX write bytes, source / receiver | Physical disk write bytes, source host drive / receiver host drive |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 873 | 386 | 18,456,824 / 85,294 | 68.39 / 44.89 | 145,368,128 / 68,072,744 | 332,505,600 / 192,369,152 |
+| 2 | 302 | 231 | 18,271,233 / 52,121 | 77.78 / 47.28 | 520,901,496 / 208,753,376 | 820,043,776 / 804,306,944 |
+
+The repeat had no counter error. Both runs reached the last cursor through a reconnect and an exact retry of the group ending at 101. Independent replay checked all offsets, payloads and flushes. Peak driver occupancy was 15 and 42 of 256 slots. The second run had higher total disk activity, including 825,071,616 bytes read from the source guest's OS disk, up from 47,665,664. Both the five-second p95 limit and the twenty-second maximum failed in that run. The numbers do not isolate a cause. Compare bounded intake batching under the same limits before considering integration. Both guests are on temporary disks. Follow the [rollback procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#rollback) before reusing their original configuration.
+
+### Previous campaign
+
+After [3f59274](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3f5927414be2217f5a561e25888b1320eb53c340), the earlier two-guest run and rollback were complete. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49210003556) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49210003459) passed on 3f59274. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49210003556/job/151387323896) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### What is active
+
+SIMM's existing scheduled, file, journal and disk methods and their Pause behavior are unchanged. No normal job loads the filter or starts this engine. The durable stream, the seed and acknowledgment checks, receiver replay and SQLite inspection run in user mode. This prototype depends on the source kernel filter to observe volume writes and flushes. The receiving machine needs no SIMM kernel driver for the tested path. A missing or invalidated capture cannot silently fall back to a local copy and claim continuous coverage.
+
+The lab reader assumed a contiguous file and stopped before capture on two [fragmented SQLite seeds](#recovery-with-fragmented-sqlite-files). Reading the allocated pages in logical order matched the frozen digest of each file. The two later restart-test assumptions concerned a sender still awaiting seed confirmation and a provisional receiver one record ahead. The checks now distinguish these cases and still reject incomplete delivery.
+
+### Verified laboratory result
+
+- The [separate restarts](#delivery-and-refusal-after-separate-restarts) reproduced 39 complete partition images from 21,545 records. The record stream was delivered live in 29 cases. Ten were offline replays. Five other streams had no final point and stayed unusable. All 900 original evidence files retained their recorded hashes.
+- The [application checks](#opening-earlier-committed-images-with-sqlite) covered 25 ledgers, including six fragmented databases and 13 interrupted transactions. Each of 1,225 standalone copies reproduced the writer's next commit. The receiver repeated these checks after another boot. Only final locked images were opened as NTFS volumes.
+- The mixed workload had [1,507 of 1,512 states at clean flushes](#file-states-outside-clean-flushes). The remaining five appeared only at overlapping flushes. Exclude those boundaries. The [live measurements](#live-timings-for-the-reopened-sqlite-trials) give no service guarantee.
+- Both disposable guests are off with their original disk identities, hashes, private adapters and Secure Boot restored. The filter, signing trust and four temporary disks from this run are gone. Follow the [lab preparation and rollback instructions](CONTINUOUS_REPLICATION_VOLUME_LAB.md) on a new trial.
+
+On DESKTOP, WinDbg 1.2612.1001.0 reported Ok. The three Microsoft SDK and WDK 10.0.26100.6584 packages passed [NuGet signature verification](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-nuget-verify) with the .NET 8.0.428 SDK. For each package the archive SHA512 matched its sidecar and the installed NuGet content hash matched packages.lock.json. The matching kits and debugger remain available. No lab driver service or driver file was present on the workstation.
+
+### Remaining qualification
+
+- Keep this work in [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) under [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909). Continue with fresh synthetic media only inside the two authorized disposable guests. Do not reuse an interrupted trial or install the filter on DESKTOP, a runner or an existing workload.
+- The [latest campaign](#offline-sqlite-replay-and-guest-restoration) measured backlog, physical I/O, transport, memory use and Pause with a delayed receiver. It exercised loss detection, fresh seeds, interrupted publication and offline recovery. These thresholds apply to the synthetic fixtures. Define production recovery time, recovery point and backlog objectives before integration. Keep every disputed flush outside a certified recovery boundary.
+- These machines share a host. They cannot establish physical power-loss behavior or independent storage fault tolerance. Broader Windows and application coverage, multi-volume coordination, driver signing and release qualification, and a separately authorized cutover remain open.
+- Keep the existing product and release gates in place. Build, validate, sign as required, publish and verify Windows and the updater before related README, tour, screenshot or demonstration work.
 
 After [f2f1bc6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f2f1bc6770af283520f64c9595221efd3517b8a7), the [per-transfer SQLite checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#independent-checks-at-every-application-transfer) exercised each earlier image independently. This change shares a branch push with the sender restart checks.
 
@@ -845,7 +3049,7 @@ The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-C
 
 ## What is implemented
 
-Only the application test binary imports this package. No production listener, scheduled pass, file or journal copy, block replication, Pause, Resume, cutover, pairing or service changed. There is no driver, production transport, automatic promotion or release.
+The Go stream core runs in user mode. Only test code imports it. It works with synthetic input without a driver. The separate [Windows lab](#volume-capture-lab) uses a source volume filter to capture real writes and flushes in the disposable VM. No production listener, scheduled pass, file or journal copy, block replication, Pause, Resume, cutover, pairing or service changed. SIMM ships no capture driver or automatic promotion for this engine.
 
 - MeasureSeed hashes a frozen synthetic snapshot. Its length, SHA-256 and last included absolute cursor are part of Stream along with job, volume and unique epoch. The first subsequent change maps to sequence 1. The fixture supplies the snapshot and cursor together. This package does not acquire a Windows snapshot.
 - CreateSource and CreateTarget take an existing private test directory and a Stream. Creation refuses existing files. OpenSource and OpenTarget never initialize missing state. Each journal permits one writer. The current format is version 4. Previous test formats lack one or more of the seed, pause or history limits. Readers refuse other versions. Use a fresh directory and a new epoch to reconcile.
@@ -1167,7 +3371,7 @@ Require PASS from both roles, cursor 564 and image SHA-256 cbc6070ac771996dc8a4c
 ## Limits and next work
 
 1. The isolated DESKTOP checks for checkpoints 13–16 passed. Keep the engine inactive. Before any integration decision, qualify a Windows capture provider against an independent writer trace for overlapping, mapped and cached writes, flush ordering and a precise frozen seed boundary. A writer that cannot wait for admission needs a proven loss signal and full reconciliation. Establish acceptable backlog, Pause latency, recovery time and recovery point targets before treating any storage result as adequate. Driver installation and tests are limited to the disposable lab above. Never target real workloads.
-2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
-3. The disposable guests shared one physical disk and one Hyper-V host. Guest power cuts cannot qualify physical device power loss. The workload used a cooperative single-volume SQLite writer. Production storage, multi-volume applications, arbitrary intermediate write capture, a qualified provider, recovery objectives and real cutover remain outside this evidence. No production listener, driver or automatic promotion is authorized.
+2. The original synchronous producer serializes reads with queue operations. A stalled callback delays Pause. [Retained input](#retained-input) requires a separate durable, immutable log. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
+3. The original trials used a single physical disk. The later trials separated OS disk traffic across available devices on the same Hyper-V host. Guest power cuts cannot qualify physical device power loss. The original workload used a cooperative single-volume SQLite writer. The [paired trials](CONTINUOUS_REPLICATION_VOLUME_LAB.md#two-databases-in-one-shadow-set) cover an attached transaction with two databases on separate volumes under one supervised writer. Their recovery boundaries require the coordinated snapshots. Broader application workloads, separate failure domains, arbitrary intermediate writes, production signing and support, recovery objectives and a real cutover remain unqualified. No production listener, driver or automatic promotion is authorized.
 
 Follow AGENTS.md and DEVELOPMENT_HANDOFF.md. Keep the package inactive and the PR in draft. Do not change release/VERSION or enter the release queue for this checkpoint. For a future release, build, sign, check, publish and verify Windows and the updater before any related README, tour, screenshot or demo work. Record each source commit, actual checks, limits and next step in both handoffs, #909 and #911.

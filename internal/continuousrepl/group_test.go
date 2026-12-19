@@ -67,6 +67,22 @@ func verifyGroupImage(t *testing.T, dst *Target, want Position) {
 	}
 }
 
+// groupChanges produces exactly five payload bytes per record. Check the
+// two rings independently, including the header space and durable Pause.
+func checkGroupBacklog(t *testing.T, b *BufferedSource, tip Position, captured, queued, generation uint64) {
+	t.Helper()
+	s, err := b.Backlog()
+	requireOK(t, err)
+	check := func(r RingBacklog, count uint64) bool {
+		return r.Records == count && r.PayloadBytes == 5*int64(count) &&
+			r.StoredBytes == (frameHeader+5)*int64(count) && r.StoredBytes <= r.CapacityBytes
+	}
+	if s.Head != tip || !check(s.Capture, captured) || !check(s.Delivery, queued) ||
+		s.PauseGeneration != generation || s.Paused != (generation%2 == 1) {
+		t.Fatalf("group backlog capture=%d delivery=%d pause=%d, expected %d/%d/%d", s.Capture.Records, s.Delivery.Records, s.PauseGeneration, captured, queued, generation)
+	}
+}
+
 func TestDeliveryGroupLimits(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -81,6 +97,7 @@ func TestDeliveryGroupLimits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, id, b, dst := groupPair(t, tc.capacity, 1<<16)
 			tip := groupChanges(t, b, id.Boundary(), tc.count)
+			checkGroupBacklog(t, b, tip, uint64(tc.count), 0, 0)
 			data, source, input := &faultFile{journalFile: dst.file}, &faultFile{journalFile: b.file}, &faultFile{journalFile: b.input.file}
 			dst.file, b.file, b.input.file = data, source, input
 			calls := 0
@@ -91,6 +108,7 @@ func TestDeliveryGroupLimits(t *testing.T) {
 				}
 				calls++
 				cursor += uint64(len(g))
+				checkGroupBacklog(t, b, tip, uint64(tc.count)-cursor, uint64(len(g)), 0)
 				return groupPost(dst)(ctx, g)
 			})
 			requireOK(t, err)
@@ -110,6 +128,7 @@ func TestDeliveryGroupLimits(t *testing.T) {
 			if n != 0 {
 				t.Fatal("reopened a delivered prefix")
 			}
+			checkGroupBacklog(t, b, tip, 0, 0, 0)
 			verifyGroupImage(t, dst, tip)
 		})
 	}
@@ -132,6 +151,7 @@ func TestDeliveryGroupRetry(t *testing.T) {
 				requireOK(t, err)
 				raw = bytes.Clone(proof)
 				tip = groupChanges(t, b, tip, 2)
+				checkGroupBacklog(t, b, tip, 2, 5, 0)
 				switch mode {
 				case "lost":
 					return nil, want
@@ -160,9 +180,18 @@ func TestDeliveryGroupRetry(t *testing.T) {
 			if !errors.Is(err, want) || (err == nil && n != 5) || (err != nil && n != 0) {
 				t.Fatalf("delivery %d: %v", n, err)
 			}
+			var generation uint64
+			switch mode {
+			case "pause":
+				generation = 1
+			case "pause-resume":
+				generation = 2
+			}
+			checkGroupBacklog(t, b, tip, 2, 5-n, generation)
 			requireOK(t, b.Close())
 			requireOK(t, dst.Close())
 			b = resumeBuffered(t, dir, id)
+			checkGroupBacklog(t, b, tip, 2, 5-n, generation)
 			dst, err = OpenTarget(dir, id)
 			requireOK(t, err)
 			keep(t, dst)
@@ -173,6 +202,7 @@ func TestDeliveryGroupRetry(t *testing.T) {
 					t.Fatal("paused progress")
 				}
 				requireOK(t, b.SetPaused(id, 2, false))
+				generation = 2
 			}
 			calls := 0
 			n, err = b.DrainGroups(context.Background(), func(c context.Context, g []Record) ([]byte, error) {
@@ -187,6 +217,7 @@ func TestDeliveryGroupRetry(t *testing.T) {
 			if (mode == "advance" && (calls != 1 || n != 2)) || (mode != "advance" && (calls != 2 || n != 7)) {
 				t.Fatal("unexpected retry count")
 			}
+			checkGroupBacklog(t, b, tip, 0, 0, generation)
 			verifyGroupImage(t, dst, tip)
 		})
 	}
@@ -284,6 +315,11 @@ func TestDeliveryGroupInterruption(t *testing.T) {
 					}
 					_, err = j.Progress()
 					requireError(t, err, syscall.ENOSPC)
+					if role == "target" {
+						checkGroupBacklog(t, b, tip, 0, 6, 0)
+					} else if view, e := b.Backlog(); !errors.Is(e, syscall.ENOSPC) || view != (SourceBacklog{}) {
+						t.Fatal("reported backlog from an uncertain group journal")
+					}
 					requireOK(t, b.Close())
 					requireOK(t, dst.Close())
 					b, err = OpenBufferedSource(dir, id)
@@ -313,6 +349,7 @@ func TestDeliveryGroupInterruption(t *testing.T) {
 					if n != want {
 						t.Fatalf("replayed %d, want %d", n, want)
 					}
+					checkGroupBacklog(t, b, tip, 0, 0, 0)
 					verifyGroupImage(t, dst, tip)
 				})
 			}
@@ -432,7 +469,21 @@ func TestDeliveryGroupProcessExit(t *testing.T) {
 			if at.Cursor != id.Seed.Cursor+5 {
 				t.Fatal("lost input head")
 			}
+			// A synced data block alone does not release capture space. A
+			// durable queue checkpoint transfers ownership even if the child
+			// exited before the input ring could release the same five frames.
+			var captured, queued uint64
+			switch stage {
+			case "frontier", "queue-data":
+				captured = 5
+			case "receipt":
+				// All five confirmed.
+			default:
+				queued = 5
+			}
+			checkGroupBacklog(t, b, at, captured, queued, 0)
 			tip := groupChanges(t, b, at, 2)
+			checkGroupBacklog(t, b, tip, captured+2, queued, 0)
 			calls := 0
 			n, err := b.DrainGroups(context.Background(), func(c context.Context, g []Record) ([]byte, error) {
 				calls++
@@ -445,6 +496,7 @@ func TestDeliveryGroupProcessExit(t *testing.T) {
 			if (stage == "receipt" && n != 2) || (stage != "receipt" && n != 7) {
 				t.Fatalf("wrong replay length %d", n)
 			}
+			checkGroupBacklog(t, b, tip, 0, 0, 0)
 			verifyGroupImage(t, dst, tip)
 		})
 	}

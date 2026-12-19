@@ -241,10 +241,19 @@ func TestNTFSParallelImage(t *testing.T) {
 
 func checkNTFS(t *testing.T) {
 	t.Helper()
+	checkMemberNTFS(t, false)
+}
+
+func checkMemberNTFS(t *testing.T, second bool) {
+	t.Helper()
+	drive, want := "X:\\", "SIMM909DRV"
+	if second {
+		drive, want = "Y:\\", "SIMM909PAIR"
+	}
 	var fs, label [128]uint16
 	var serial, component, flags uint32
-	fail(t, windows.GetVolumeInformation(windows.StringToUTF16Ptr("X:\\"), &label[0], 128, &serial, &component, &flags, &fs[0], 128))
-	if windows.UTF16ToString(fs[:]) != "NTFS" || windows.UTF16ToString(label[:]) != "SIMM909DRV" {
+	fail(t, windows.GetVolumeInformation(windows.StringToUTF16Ptr(drive), &label[0], 128, &serial, &component, &flags, &fs[0], 128))
+	if windows.UTF16ToString(fs[:]) != "NTFS" || windows.UTF16ToString(label[:]) != want {
 		t.Fatal("unexpected NTFS fixture")
 	}
 }
@@ -277,6 +286,56 @@ func TestNTFSAbortedBaseline(t *testing.T) {
 	t.Logf("unaltered fixture, no journal or seal, abandoned %s", gap)
 	v.do(t, reset, 0)
 	waitDisarmed(t, v)
+}
+
+// A short, unarchived run may lose ordering even if the external writer
+// completes. Only inspect the original file after both processes exit.
+func verifyShortWriter(t *testing.T, id string) {
+	t.Helper()
+	checkNTFS(t)
+	mode := os.Getenv("SIMM_NTFS_MODE")
+	if mode != "cached" && mode != "mapped" && mode != "overwrite" {
+		t.Fatal("requires the original short writer mode")
+	}
+	initial := pattern(fileSize, 911)
+	copy(initial, id)
+	states, _ := witness(initial, mode)
+	got := inputFiles(t, "X:\\")("SIMM909-"+id+".bin", fileSize)
+	if !bytes.Equal(got, states[len(states)-1]) {
+		t.Fatal("local bytes differ from the completed short writer")
+	}
+	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+id+"-ntfs")
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatal("cannot rule out a journal or seal for the short writer")
+	}
+	t.Logf("%s writer, %d final bytes matched, no journal or seal", mode, len(got))
+}
+
+func TestNTFSShortWriterConflict(t *testing.T) {
+	id := trial(t, "SIMM909-SRC")
+	checkNTFS(t)
+	v := openSource(t)
+	gap := v.require(t, lost)
+	if gap.loss != 3 || gap.detail>>16 == 0 || gap.ack != 0 || gap.tail == 0 {
+		t.Fatalf("expected an ordering conflict on an unconsumed stream, got %s", gap)
+	}
+	for _, op := range []uint32{peek, seal, arm, armParallelFlushes, armPoints, markPoint, readDirty} {
+		v.reject(t, encode(v.key, op, 0), replyBytes+chunkBytes)
+	}
+	v.reject(t, encode(v.key, ack, 1), replyBytes)
+	v.reject(t, encode(v.key, rearmDirty, 1), replyBytes)
+	verifyShortWriter(t, id)
+	end := v.require(t, lost)
+	if end.loss != gap.loss || end.detail != gap.detail || end.ack != gap.ack || end.tail != gap.tail {
+		t.Fatal("first loss changed during inspection")
+	}
+	t.Logf("abandoned %s", end)
+	v.do(t, reset, 0)
+	waitDisarmed(t, v)
+}
+
+func TestNTFSShortWriterReopen(t *testing.T) {
+	verifyShortWriter(t, trial(t, "SIMM909-SRC"))
 }
 
 // This Server 2025 fixture issues private storage controls while remounting.
@@ -409,23 +468,17 @@ func monitoredFixture(t *testing.T, v *volume, path string, initial []byte, acti
 	// cannot run until the new, mounted boundary has been verified.
 	unlockNTFS(t, v.h)
 	v.close()
-	v = openSource(t)
+	v = openMember(t, false, false, v.second)
 	if locations() != layout {
 		t.Fatal("fixture moved during remount")
 	}
 	// Direct reads can flush metadata dirtied by mounting. These bounded
-	// samples only determine when to try. A delayed paging write was seen
-	// after one quiet interval, so require two in a row. Discard them all.
-	// The monitored pair below must still pass on its first attempt.
+	// samples only determine when to try. Both ordinary and point capture
+	// saw a delayed 4 KiB write after two quiet intervals. Discard all
+	// samples. The monitored pair below must pass on its first attempt.
 	prime := scanNTFS(t, v.h, baseline, false)
 	quiet := 0
-	required := 2
-	if action == armPoints || action == armTrimPoints {
-		// A delayed 4 KiB write arrived after two quiet intervals on the
-		// live pair. Extend only the disarmed preflight. A first change
-		// after arming must still reject the entire trial.
-		required = 3
-	}
+	const required = 3
 	for attempt := 1; attempt <= required+3; attempt++ {
 		time.Sleep(2 * time.Second)
 		next := scanNTFS(t, v.h, baseline, false)
@@ -478,6 +531,11 @@ func runNTFS(t *testing.T, archive bool, action uint32) {
 		t.Skip("requires a specific guest writer")
 	}
 	v, b := prepareNTFSMode(t, id, action)
+	checkNTFSWriter(t, id, mode, v, b, archive, action)
+}
+
+func checkNTFSWriter(t *testing.T, id, mode string, v *volume, b ntfsBaseline, archive bool, action uint32) {
+	t.Helper()
 	path, at, baseline, seed := b.path, b.at, b.data, b.digest
 	file := baseline[at : at+fileSize]
 	expected, transient := witness(file, mode)

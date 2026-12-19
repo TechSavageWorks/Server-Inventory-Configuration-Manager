@@ -1,6 +1,7 @@
 package continuousrepl
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
@@ -340,6 +341,14 @@ func (j *journal) scan(through uint64, visit func(Record) error) (Record, int64,
 	}
 	reader := io.MultiReader(io.NewSectionReader(j.file, s.dataOffset()+s.Start, first),
 		io.NewSectionReader(j.file, s.dataOffset(), s.Start))
+	// Coalesce reads only when verifying a long target history with small
+	// frames. Its section ends at Used, before any pending append. Keep
+	// prefix lookups, visitors and ring reads on demand.
+	const block = 32 << 10
+	if s.Role == targetRole && visit == nil && through == s.Captured &&
+		through > recentCount && uint64(s.Used)/through < block {
+		reader = bufio.NewReaderSize(reader, block)
+	}
 	previous := s.Before
 	var n int64
 	var r Record
