@@ -189,9 +189,26 @@ func TestSQLMigrationOnLocalDB(t *testing.T) {
 	}
 	checkOrders := func(side, db, access string, want []order) {
 		t.Helper()
-		query := "SELECT ID AS seq, Item AS item, CONVERT(nvarchar(30), DATABASEPROPERTYEX(" + sqlStr(db) +
-			", 'Updateability')) AS [mode] FROM " + sqlName(db) + ".dbo.Orders ORDER BY ID;"
-		rows := run(side, query)[0].rows()
+		// Read the catalog and the database property on the same connection.
+		// Include the master-context result to diagnose changes on opening the database.
+		probe := "SELECT name, state_desc AS state, CONVERT(int, is_read_only) AS ro, CONVERT(int, is_auto_close_on) AS ac," +
+			" CONVERT(nvarchar(30), DATABASEPROPERTYEX(name, 'Updateability')) AS [mode] FROM sys.databases WHERE name = " + sqlStr(db) + ";"
+		query := "SET NOCOUNT ON; " + probe + " USE " + sqlName(db) + "; " + probe +
+			" SELECT ID AS seq, Item AS item, CONVERT(nvarchar(30), DATABASEPROPERTYEX(DB_NAME(), 'Updateability')) AS [mode] FROM dbo.Orders ORDER BY ID;"
+		sets := run(side, query)[0].Sets
+		if len(sets) != 3 || len(sets[0]) != 1 || len(sets[1]) != 1 {
+			t.Fatalf("missing independent access checks for %s", db)
+		}
+		for i, sample := range sets[:2] {
+			t.Logf("Access check %s %s sample %d: %v", side, db, i+1, sample[0])
+		}
+		for _, sample := range sets[:2] {
+			row := sample[0]
+			if row.str("name") != db || row.str("state") != "ONLINE" || row.str("ro") != sqlBit(access == "READ_ONLY") || row.str("mode") != access {
+				t.Fatalf("%s expected %s, got %+v", db, access, row)
+			}
+		}
+		rows := sets[2]
 		if len(rows) != len(want) {
 			t.Fatalf("%s has %d orders, want %d", db, len(rows), len(want))
 		}
@@ -200,6 +217,28 @@ func TestSQLMigrationOnLocalDB(t *testing.T) {
 				t.Fatalf("%s order %d differs or database is not %s: %+v", db, want[i].id, access, row)
 			}
 		}
+	}
+	// Observe the exact session that set READ_ONLY as well as the independent
+	// connections above. Stop immediately if SQL did not confirm the change.
+	r.exec = func(ctx context.Context, p *sqlPlan, batches []sqlBatch) ([]sqlBatchResult, error) {
+		if len(batches) != 1 || batches[0].Kind != "readonly" {
+			return a.sqlExec(ctx, p, batches)
+		}
+		b := batches[0]
+		b.SQL += " SELECT name, state_desc AS state, CONVERT(int, is_read_only) AS ro, CONVERT(int, is_auto_close_on) AS ac," +
+			" CONVERT(nvarchar(30), DATABASEPROPERTYEX(name, 'Updateability')) AS [mode] FROM sys.databases WHERE name = " + sqlStr(b.Args["db"]) + ";"
+		out, err := a.sqlExec(ctx, p, []sqlBatch{b})
+		if err != nil {
+			return out, err
+		}
+		if len(out) == 1 && out[0].OK && len(out[0].rows()) == 1 {
+			row := out[0].rows()[0]
+			t.Logf("Source immediately after read-only request: %v", row)
+			if row.str("name") == b.Args["db"] && row.str("state") == "ONLINE" && row.str("ro") == "1" && row.str("mode") == "READ_ONLY" {
+				return out, nil
+			}
+		}
+		return []sqlBatchResult{{Name: b.Name, Error: "no confirmation of the read-only request"}}, nil
 	}
 	move := func(from, to sqlEndpoint, name, target string) {
 		t.Helper()
