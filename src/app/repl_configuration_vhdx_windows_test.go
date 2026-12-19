@@ -176,7 +176,7 @@ func hostedTransfer(t *testing.T, from, to [2]hostedDisk, back bool) {
 		defer src.Close()
 		sink, err := newVMRemoteSink(ctx, addr, r.Thumbprint(), r.Code(), spec.Disks[i].Target)
 		returnOK(t, err)
-		sink.retries = 0
+		sink.retries = 1 // The request loop counts the initial attempt.
 		result, err := vmCopyTo(ctx, src, sink, vmCopyOptions{ChunkSize: 4 << 20, Verify: true})
 		returnOK(t, err)
 		got, digest := to[i].inspect(t)
