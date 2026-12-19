@@ -39,6 +39,10 @@ type lrReader interface {
 // lrReadNow reads the agent's roles and, for its SQL Server instances,
 // what this computer's Windows sign-in can read; it keeps the result.
 func (a *application) lrReadNow(ctx context.Context, client replAgentAPI, agent, job string) (*lrFacts, error) {
+	return a.lrReadWith(ctx, client, agent, job, lrSQLRead)
+}
+
+func (a *application) lrReadWith(ctx context.Context, client replAgentAPI, agent, job string, sql func(context.Context, *lrFacts)) (*lrFacts, error) {
 	reader, ok := client.(lrReader)
 	var facts *lrFacts
 	err := errors.New("this agent connection cannot read roles")
@@ -46,7 +50,7 @@ func (a *application) lrReadNow(ctx context.Context, client replAgentAPI, agent,
 		facts, err = reader.RoleFacts(ctx)
 	}
 	if err == nil && facts != nil && len(facts.SQL) > 0 && !a.serviceMode {
-		lrSQLRead(ctx, facts)
+		sql(ctx, facts)
 	}
 	old := !ok || lrUnsupportedErr(err)
 	a.lrStore().Update(agent, job, func(e *lrEntry) {
@@ -278,6 +282,10 @@ func lrAsksDNS(ctx context.Context, server string, names []string) bool {
 // the databases that are not online. Read only (SELECT); a refused sign-in
 // is kept as the reason.
 func lrSQLRead(ctx context.Context, f *lrFacts) {
+	lrSQLReadWith(ctx, f, acPS)
+}
+
+func lrSQLReadWith(ctx context.Context, f *lrFacts, run func(context.Context, string, time.Duration) (string, error)) {
 	var quoted []string
 	idx := map[string]int{}
 	for i, q := range f.SQL {
@@ -312,7 +320,7 @@ foreach ($i in @(` + strings.Join(quoted, ",") + `)) {
   $out += New-Object psobject -Property $r
 }
 ConvertTo-Json -InputObject @($out) -Compress -Depth 4`
-	text, err := acPS(ctx, script, time.Duration(30*len(quoted)+15)*time.Second)
+	text, err := run(ctx, script, time.Duration(30*len(quoted)+15)*time.Second)
 	start := strings.IndexByte(text, '[')
 	var rows []struct {
 		Instance  string   `json:"instance"`

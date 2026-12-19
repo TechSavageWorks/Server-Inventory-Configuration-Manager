@@ -150,6 +150,17 @@ func isoRound(n int) uint32 { return uint32((n + isoSector - 1) / isoSector) }
 // writeISO writes an image with the files given. label is the volume label
 // (at most 16 characters are used, so Joliet and ISO 9660 agree).
 func writeISO(out io.Writer, label string, files []isoFile, at time.Time) error {
+	return writeISOImage(out, label, files, at, nil)
+}
+
+func writeISOImage(out io.Writer, label string, files []isoFile, at time.Time, boot *isoBoot) error {
+	if boot != nil {
+		if err := boot.validate(); err != nil {
+			return err
+		}
+		files = append(append([]isoFile(nil), files...), isoFile{Path: "sources/boot.wim"})
+	}
+	var streamed *isoEntry
 	if at.IsZero() {
 		at = time.Now()
 	}
@@ -201,7 +212,11 @@ func writeISO(out io.Writer, label string, files []isoFile, at time.Time) error 
 		if total > 64<<20 {
 			return errors.New("the files are too large for answer media (64 MB at most)")
 		}
-		dir.files = append(dir.files, &isoEntry{name: parts[len(parts)-1], data: file.Data})
+		entry := &isoEntry{name: parts[len(parts)-1], data: file.Data}
+		dir.files = append(dir.files, entry)
+		if boot != nil && clean == "sources/boot.wim" {
+			streamed = entry
+		}
 	}
 	// Path table order: breadth first, children sorted by name.
 	sortedChildren := func(dir *isoDir, joliet bool) []isoChild {
@@ -272,7 +287,8 @@ func writeISO(out io.Writer, label string, files []isoFile, at time.Time) error 
 		return size
 	}
 	// Sectors.
-	next := uint32(19)
+	extra := btoi(boot != nil)
+	next := uint32(19 + extra)
 	pt := [2]struct{ l, m uint32 }{}
 	ptSize := [2]int{pathTableSize(false), pathTableSize(true)}
 	for t := 0; t < 2; t++ {
@@ -297,7 +313,16 @@ func writeISO(out io.Writer, label string, files []isoFile, at time.Time) error 
 			}
 		}
 	}
+	catalog := next
+	if boot != nil {
+		next += 1 + isoRound(len(boot.BIOS)) + isoRound(len(boot.EFI))
+		streamed.extent = next
+	}
 	image := make([]byte, int(next)*isoSector)
+	if boot != nil {
+		boot.catalog(image, catalog)
+		next += isoRound(int(boot.Size))
+	}
 	// Folders.
 	for t := 0; t < 2; t++ {
 		joliet := t == 1
@@ -321,7 +346,11 @@ func writeISO(out io.Writer, label string, files []isoFile, at time.Time) error 
 				if child.dir != nil {
 					put(isoRecord(nameOf(child, joliet), child.dir.extent[t], child.dir.size[t], true, at))
 				} else {
-					put(isoRecord(nameOf(child, joliet), child.file.extent, uint32(len(child.file.data)), false, at))
+					size := uint32(len(child.file.data))
+					if child.file == streamed {
+						size = uint32(boot.Size)
+					}
+					put(isoRecord(nameOf(child, joliet), child.file.extent, size, false, at))
 				}
 			}
 		}
@@ -369,7 +398,8 @@ func writeISO(out io.Writer, label string, files []isoFile, at time.Time) error 
 	}
 	for t := 0; t < 2; t++ {
 		joliet := t == 1
-		v := image[(16+t)*isoSector : (17+t)*isoSector]
+		idx := 16 + t + extra*t
+		v := image[idx*isoSector : (idx+1)*isoSector]
 		v[0] = 1
 		if joliet {
 			v[0] = 2
@@ -419,11 +449,30 @@ func writeISO(out io.Writer, label string, files []isoFile, at time.Time) error 
 		copy(v[864:881], isoVolumeDate(time.Time{}))
 		v[881] = 1
 	}
-	term := image[18*isoSector : 19*isoSector]
+	term := image[(18+extra)*isoSector : (19+extra)*isoSector]
 	term[0] = 255
 	copy(term[1:6], "CD001")
 	term[6] = 1
-	_, err := out.Write(image)
+	n, err := out.Write(image)
+	if err != nil {
+		return err
+	}
+	if n != len(image) {
+		return io.ErrShortWrite
+	}
+	if boot == nil {
+		return nil
+	}
+	if _, err := io.CopyN(out, boot.WIM, boot.Size); err != nil {
+		return err
+	}
+	pad := (isoSector - boot.Size%isoSector) % isoSector
+	if pad != 0 {
+		n, err = out.Write(make([]byte, pad))
+		if err == nil && int64(n) != pad {
+			return io.ErrShortWrite
+		}
+	}
 	return err
 }
 

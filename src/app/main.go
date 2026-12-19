@@ -2898,6 +2898,18 @@ func (a *application) serve(listener net.Listener) error {
 }
 
 func runManager() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--isolated-round-trip":
+			os.Exit(runTripCommand(os.Args[2:]))
+		case "--isolated-receiver":
+			os.Exit(runTripPE())
+		case "--isolated-client-read":
+			os.Exit(runTripReader())
+		case "--isolated-inventory":
+			os.Exit(runTripInventory())
+		}
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--swap-system" {
 		os.Exit(runSwapSystem(os.Args[2:]))
 	}

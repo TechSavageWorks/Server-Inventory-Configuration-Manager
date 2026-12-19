@@ -316,6 +316,9 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 		if !isAdministrator() {
 			return http.StatusConflict, "This computer is already receiving through the receiver service. Run the application as administrator to take receiving over in this window."
 		}
+		if a.pairedStartupService(a.replConsole()) {
+			return http.StatusConflict, "The paired Target Service is running startup and application checks. Keep it running and use the service to manage receiving."
+		}
 		if client, ok := a.localTargetServiceClient(); ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			info, infoErr := client.Info(ctx)
@@ -447,11 +450,19 @@ func (a *application) localTargetServiceClient() (*replTargetClient, bool) {
 func (a *application) resumeVMReceiver() {
 	if _, running := vmReceiverServiceStatus(); running {
 		vmReceiverServiceStatusReset()
+		if a.pairedStartupService(a.replConsole()) {
+			a.vmwareLog("The paired Target Service remains in charge of startup and application checks.")
+			return
+		}
 		if client, ok := a.localTargetServiceClient(); ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			info, infoErr := client.Info(ctx)
 			cancel()
 			if infoErr == nil && vmServiceKeepsReceiving(info) {
+				if info.StartupChecks {
+					a.vmwareLog("The Target Service keeps receiving for its paired startup and application checks.")
+					return
+				}
 				canServiceRunPlan := info.VolSyncPlan == nil || info.VolSyncHasCreds
 				guiHasCredsForSource := false
 				if !canServiceRunPlan && info.VolSyncPlan != nil && strings.TrimSpace(info.VolSyncPlan.Source) != "" {
