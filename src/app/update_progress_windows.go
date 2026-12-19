@@ -174,7 +174,7 @@ func startUpdateProgressWindow(version string) updateProgressWindow {
 			return
 		}
 		font, _, _ := syscall.NewLazyDLL("gdi32.dll").NewProc("GetStockObject").Call(17) // DEFAULT_GUI_FONT
-		updateProgressSend.Call(label, 0x30, font, 1)                                   // WM_SETFONT
+		updateProgressSend.Call(label, 0x30, font, 1)                                    // WM_SETFONT
 		updateProgressSend.Call(hint, 0x30, font, 1)
 		updateProgressSend.Call(bar, 0x040a, 1, 30) // PBM_SETMARQUEE
 		updateProgressShow.Call(hwnd, 10)           // SW_SHOWDEFAULT consumes an inherited SW_HIDE
