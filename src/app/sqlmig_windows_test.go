@@ -218,28 +218,6 @@ func TestSQLMigrationOnLocalDB(t *testing.T) {
 			}
 		}
 	}
-	// Observe the exact session that set READ_ONLY as well as the independent
-	// connections above. Stop immediately if SQL did not confirm the change.
-	r.exec = func(ctx context.Context, p *sqlPlan, batches []sqlBatch) ([]sqlBatchResult, error) {
-		if len(batches) != 1 || batches[0].Kind != "readonly" {
-			return a.sqlExec(ctx, p, batches)
-		}
-		b := batches[0]
-		b.SQL += " SELECT name, state_desc AS state, CONVERT(int, is_read_only) AS ro, CONVERT(int, is_auto_close_on) AS ac," +
-			" CONVERT(nvarchar(30), DATABASEPROPERTYEX(name, 'Updateability')) AS [mode] FROM sys.databases WHERE name = " + sqlStr(b.Args["db"]) + ";"
-		out, err := a.sqlExec(ctx, p, []sqlBatch{b})
-		if err != nil {
-			return out, err
-		}
-		if len(out) == 1 && out[0].OK && len(out[0].rows()) == 1 {
-			row := out[0].rows()[0]
-			t.Logf("Source immediately after read-only request: %v", row)
-			if row.str("name") == b.Args["db"] && row.str("state") == "ONLINE" && row.str("ro") == "1" && row.str("mode") == "READ_ONLY" {
-				return out, nil
-			}
-		}
-		return []sqlBatchResult{{Name: b.Name, Error: "no confirmation of the read-only request"}}, nil
-	}
 	move := func(from, to sqlEndpoint, name, target string) {
 		t.Helper()
 		sides := &sqlPlan{ID: "inspect", Source: from, Target: to}
@@ -288,35 +266,39 @@ func TestSQLMigrationOnLocalDB(t *testing.T) {
 		}
 		t.Fatalf("missing %s plan", target)
 	}
-	// Isolate AUTO_CLOSE on two independent disposable databases. No plan
-	// targets either probe. Only query the state after each read-only request.
-	for _, setting := range []string{"ON", "OFF"} {
-		name := "CloseProbe" + setting
-		db := sqlName(name)
-		run(sqlOn, "CREATE DATABASE "+db+" ON (NAME = N'Data', FILENAME = "+sqlStr(filepath.Join(dataDir, name+".mdf"))+
-			") LOG ON (NAME = N'Log', FILENAME = "+sqlStr(filepath.Join(dataDir, name+".ldf"))+");")
-		run(sqlOn, "ALTER DATABASE "+db+" SET AUTO_CLOSE "+setting+";")
-		probe := "SELECT name, CONVERT(int, is_auto_close_on) AS ac, CONVERT(int, is_read_only) AS ro, " +
-			"CONVERT(nvarchar(30), DATABASEPROPERTYEX(name, 'Updateability')) AS [mode] FROM sys.databases WHERE name = " + sqlStr(name) + ";"
-		immediate := run(sqlOn, sqlReadOnlyBatch(name).SQL+probe)[0].rows()
-		fresh := run(sqlOn, "USE "+db+"; "+probe)[0].rows()
-		t.Logf("AUTO_CLOSE %s only: immediate %v, fresh %v", setting, immediate, fresh)
-		if len(immediate) != 1 || len(fresh) != 1 || immediate[0].str("ro") != "1" ||
-			immediate[0].str("ac") != sqlBit(setting == "ON") || fresh[0].str("ac") != sqlBit(setting == "ON") {
-			t.Fatalf("invalid comparison for %s", name)
-		}
-	}
 	const original, away, returned = "Sales Test", "Sales Moved", "Sales Returned"
 	base := []order{{1, "one"}, {2, "two"}, {3, "three"}, {4, "four"}}
 	checkOrders(sqlOn, original, "READ_WRITE", base)
+
+	// AUTO_CLOSE can undo the read-only setting when an Express database
+	// reopens. Only the disposable fixture changes this option. Test discovery
+	// and the independent last-minute check used by already saved plans.
+	run(sqlOn, "ALTER DATABASE "+sqlName(original)+" SET AUTO_CLOSE ON;")
+	live, err := sqlReadSide(ctx, a.sqlExec, read, sqlOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsafeDB := live.database(original)
+	if unsafeDB == nil || !unsafeDB.AutoClose {
+		t.Fatal("discovery missed AUTO_CLOSE")
+	}
+	if _, _, err := r.Create(sqlCreateInput{
+		Name: "Check automatic closing", Source: src, Target: dst, BackupPath: filepath.Join(folder, "Backups"),
+		Databases: []sqlDBInput{{Name: original, TargetName: away, Method: sqlMethodBackup}},
+	}, live, dstInst); err == nil || !strings.Contains(err.Error(), "AUTO_CLOSE") {
+		t.Fatalf("backup preflight did not block automatic closing: %v", err)
+	}
+	if err := r.backupAccess(ctx, read, sqlOn, original, unsafeDB.ID, false); err == nil || !strings.Contains(err.Error(), "AUTO_CLOSE") {
+		t.Fatalf("live check did not block automatic closing: %v", err)
+	}
+	checkOrders(sqlOn, original, "READ_WRITE", base)
+	t.Log("AUTO_CLOSE blocked both backup preflight and the live check without changing the original orders.")
 	run(sqlOn, "ALTER DATABASE "+sqlName(original)+" SET AUTO_CLOSE OFF;")
 	checkOrders(sqlOn, original, "READ_WRITE", base)
 	move(src, dst, original, away)
 	checkOrders(sqlOn, original, "READ_ONLY", base)
 	checkOrders(sqlDst, away, "READ_WRITE", base)
 	withNew := append(base, insert(sqlDst, away, "written on replacement"))
-	checkOrders(sqlDst, away, "READ_WRITE", withNew)
-	run(sqlDst, "ALTER DATABASE "+sqlName(away)+" SET AUTO_CLOSE OFF;")
 	checkOrders(sqlDst, away, "READ_WRITE", withNew)
 	move(dst, src, away, returned)
 	checkOrders(sqlDst, away, "READ_ONLY", withNew)
