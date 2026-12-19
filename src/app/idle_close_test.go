@@ -1,0 +1,67 @@
+//go:build windows
+
+package main
+
+import (
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Rule 335: lab run 3 lost two consoles with their windows still open. One
+// failed state answer made the page stop polling for good, and the application
+// then closed itself as if the window were gone. The page must retry first,
+// and the retries must end before the idle limit closes the application.
+func TestInterfaceRetriesAFailedStatePollBeforeTheIdleClose(t *testing.T) {
+	raw, err := os.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(raw)
+	start := strings.Index(page, "  function poll(){")
+	if start < 0 {
+		t.Fatal("poll() not found")
+	}
+	end := strings.Index(page[start:], "\n  }\n")
+	if end < 0 {
+		t.Fatal("end of poll() not found")
+	}
+	poll := page[start : start+end]
+	delays := regexp.MustCompile(`var pollRetryDelays = \[([0-9, ]+)\];`).FindStringSubmatch(page)
+	if delays == nil {
+		t.Fatal("the page stops polling after one failed state answer: no pollRetryDelays")
+	}
+	total := time.Duration(0)
+	count := 0
+	for _, item := range strings.Split(delays[1], ",") {
+		ms, err := strconv.Atoi(strings.TrimSpace(item))
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += time.Duration(ms) * time.Millisecond
+		count++
+	}
+	if count < 3 || total >= idleShutdownAfter {
+		t.Fatalf("%d retries over %s; want at least 3, ending before the %s idle close", count, total, idleShutdownAfter)
+	}
+	retry := strings.Index(poll, "pollRetryDelays[pollFailures]")
+	closed := strings.Index(poll, "showConnectionClosed()")
+	if retry < 0 || closed < 0 || closed < retry || !strings.Contains(poll, "pollFailures=0;") {
+		t.Fatalf("poll() must retry with pollRetryDelays before showConnectionClosed and reset after a good answer:\n%s", poll)
+	}
+}
+
+func TestIdleCloseSaysWhatHappenedAndWhatToDo(t *testing.T) {
+	note := idleCloseNote(31600 * time.Millisecond)
+	for _, want := range []string{"32 seconds", "disconnected", "start the application again"} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("%q lacks %q", note, want)
+		}
+	}
+	if strings.Contains(note, "SIMM") {
+		t.Fatal(note)
+	}
+}
