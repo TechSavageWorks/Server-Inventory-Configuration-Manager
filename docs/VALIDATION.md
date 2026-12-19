@@ -38,13 +38,58 @@ Repeat with an interrupted copy and a lost acknowledgement. Retain the failed at
 
 ### Unattended Windows round trip
 
-**Passed on 18 December 2026.** The [verified 3.6.13 lab run](#december-18-verified-unattended-round-trip) completed both directions in one invocation after two earlier attempts stopped. Its evidence belongs to the local build at `5dcf2a7f`. The [published binaries](#simm-3613-and-3614-published-verification) have different hashes. See the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook) for the remaining qualification work.
+**Two verified runs.** The [December 19 run](#december-19-verified-unattended-round-trip) on the private 3.6.15 build and the [December 18 run](#december-18-verified-unattended-round-trip) on the private 3.6.13 build each completed both directions in one foreground invocation. These results apply to the recorded lab builds. The public releases have different hashes. Keep the earlier holds and use the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook) for the remaining qualification work.
 
 #### December 19 verified unattended round trip
 
-On the private [3.6.15 build](#december-19-integration-checks-on-3615), one foreground SIMM command completed both handoffs and renewed protection from 06:12:09 to 08:07:33 UTC. It exited with code 0. Both offline comparisons matched the shared files and both SQL files. The inventory grew from 18 files and 17 rows to 19 files and 18 rows on the replacement and 20 files and 19 rows back on the original. All 24 client port observations matched. Independent checks linked all 151 journal events and ten decisions to one review. Windows reported the default SQL service stopped on each outgoing owner before the final point. The new forward point from 07:53:01 was verified at 08:03:07. All 25 jobs ended paused.
+**Passed on the private [3.6.15 build](#december-19-integration-checks-on-3615).** One foreground `--isolated-round-trip run` completed the move, return and renewed protection from 06:12:09 to 08:07:33 UTC (1 h 55 min 24 s, rounded). The command consumed one fresh review with ten separate decisions. SIMM drove both handoffs. Outside observers recorded service and power states without issuing a restart, access or data command to advance the run.
 
-Two Hyper-V switch errors during retirement of the old rules reported a missing policy object. Both servers and the ordinary client were off. A successful read confirmed removal before restart. No change was replayed. This drained run establishes no downtime or loss bound for sustained writes.
+The [preceding handback](#december-19-closed-console-exercise) supplied the verified starting point. After the [fault checks](#december-19-application-failure-checks-on-3615), the original was again the only writer. SIMM checked the previous standby offline, retired the previous isolation policy with both guests off, started the original and rechecked the live inventory. The lab retained two server VMs, the test client on their virtual Hyper-V host and a separate ordinary client.
+
+| Event on December 19, 2026, UTC | Move to replacement | Return to original |
+| --- | --- | --- |
+| Initial pass finished | 06:29:44 | 07:16:13 |
+| Cutover requested | 06:30:45 | 07:16:46 |
+| Windows observed SQL stopped | 06:31:16.613 | 07:17:10.131 |
+| Final snapshot point | 06:31:16.962 | 07:17:10.339 |
+| Access confirmed closed | 06:31:23 | 07:17:12 |
+| Verified receipt recorded | 06:39:44 | 07:25:32 |
+| Previous owner shut down | 06:40:27 | 07:26:17 |
+| Offline inventories matched | 06:42:27 | 07:27:52 |
+| Windows start requested | 06:48:28 | 07:29:54 |
+| Startup confirmed | 06:53:04 | 07:34:30 |
+| Both clients denied on both ports | 06:55:59 | 07:37:17 |
+| Test client admitted | 06:56:31 | 07:37:47 |
+| Application result saved | 06:57:36 | 07:38:47 |
+| Standard-user reads verified | 06:58:46 | 07:39:49 |
+| Ordinary access confirmed | 06:59:09 | 07:40:26 |
+| Both clients reached both ports | 06:59:29 | 07:40:44 |
+
+**SQL shutdown.** An independent Windows Service Control Manager observer saw `MSSQLSERVER` running on each outgoing VM and then stopped with service process ID zero. It checked the source VM, adapter, boot, job, stop list and paired agent. The job logs independently recorded both stops. The final point follows the observed stop on both recorded clocks. The clocks establish the observed sequence only. Their difference is too small to infer a guaranteed margin.
+
+**Disk and application checks.** Both initial passes read 20,480 blocks of 4 MiB. SIMM reported sending 550,539,902 bytes on the move and 840,216,306 bytes on return. All 14 readiness checks passed per direction. Both offline comparisons matched the shared files, permissions, SQL data and log files. The two return comparisons agreed on all 18 acknowledged writes in order, with zero missing, duplicate, unexpected, changed or in-flight results.
+
+| Synthetic data | Original at start | Replacement after test | Original after return |
+| --- | ---: | ---: | ---: |
+| Files on the two shares | 18 | 19 | 20 |
+| Unique database rows | 17 | 18 | 19 |
+| Orders in the CSV | 50 | 50 | 50 |
+
+The Target Service recorded **Review** for the server-side workgroup checks. On each leg the application wrote and read back a distinct file and row. A standard account independently read every file over SMB and every row through certificate-validated SQL TLS. Both requests for write access to protected files were denied on each leg. TCP 445 and 1433 were blocked for both clients, open only to the test client and finally open to both after separate approval. All 24 results matched. The ordinary client checked connectivity only.
+
+**Independent verification.** The audit matched 151 journal events, ten power observations and nine service files, including both one-use claims. The 27 Hyper-V Worker events covered eight starts, eight successful boots, eight shutdown completions and three integration shutdown requests. Each incoming owner started Windows once after the outgoing owner shut down. Both adapters already had the reviewed settings. No address change was sent.
+
+Hyper-V logged two event 78 errors at 06:13:20 and 06:13:21 while retiring the previous policy on the lab switch. Both reported a missing object during deletion. Both servers and the ordinary client were off. There was one removal intent. SIMM read back the removed state at 06:13:28 and checked the adapters again before requesting the restart at 06:13:34. No deletion was repeated. Keep both events with the run.
+
+**Closeout.** The new forward point from 07:53:01 was verified at 08:03:07. The offline standby matched the final file inventory and held both SQL files. The 16,928,210,944-byte read-only fallback was detached, had no parent and matched its saved SHA-256. An independent check on the original matched the 20 file hashes and 19 row hashes. All seven recorded database consistency checks were clean, including a check after return startup and before the last probe. The control database stayed offline.
+
+The original was the sole writer at closeout. The standby was off and blocked, the ordinary client was off and the temporary receiver rule was removed. All 25 jobs were paused without pending or scheduled cutovers. All 22 earlier job revisions matched, including independent checks on the 13 original specifications and both manual plans. The paused point covers data through its capture time only.
+
+The intervals from the recorded closed policy to the recorded ordinary opening were 27 min 46 s and 23 min 14 s. They include the offline comparisons and staged client checks. This drained rehearsal does not measure [downtime under sustained writes](#phase-7-sustained-write-trials).
+
+**Private evidence.** A separate readback of the saved index matched 151 journal events, 223 operator records, 58 application test files and nine service records. Both earlier differential archives matched their recorded hashes. The journal and index are read-only. The recovery disks, service records and full index stay inside the lab.
+
+**Space at closeout.** The independent image occupied 15.77 GiB. The lab controller had 10.69 GiB free on its system volume and 4.34 GiB on the work volume. Neither could hold another standalone image of that size. Keep the fallback and both earlier base-dependent archives. Recheck capacity and verify separate recovery media before any live interruption trial.
 
 #### December 18 verified unattended round trip
 
@@ -243,13 +288,15 @@ Three opt-in diagnostics passed on Windows. `TestTripWindowsSignIn` confirmed th
 
 #### Hosted Windows checks and local Hyper-V
 
+For a pull request that must stay on GitHub's standard machines, follow [the hosted branch convention](CI_RUNNERS.md). Confirm the runner choice in the CI plan, then check the actual runner images and results in each job log. A skipped test is not a pass.
+
 For a fresh run on an approved remote revision, use [Actions → CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/workflows/ci.yml), select the intended branch and choose **github** in the runner list. The manual default in [ci.yml](../.github/workflows/ci.yml) is `server2025`. A manual run requests fresh jobs even if the same source fingerprint passed before. Confirm the commit and runner image in the job logs. Check the actual test results for failures and skips.
 
 | Run on the hosted machines | What this checks |
 | --- | --- |
 | Windows build, source checks, four Go shards and browser tests | Executable and UI behavior, application checks, approvals, restart decisions, isolation rules, interrupted transfers and synthetic recovery histories. Some tests use in-memory disks and simulated adapters. |
-| [Share migration](../scripts/Test-Migration.ps1) and restore | A disposable Windows machine serves as both sides of a real share copy, cutover, read-only change and undo. Restore uses separate disposable fixtures. |
-| SQL migration | Two SQL Server LocalDB instances on one runner exercise seed, log shipping, cutover and rollback. Inspect the dedicated `sqlmig` job. The general Go run can skip LocalDB. |
+| [Share migration](../scripts/Test-Migration.ps1) and restore | One disposable Windows machine hosts both sides. Check the real copy, permission changes and undo. Write a file through the destination share, run a separate return plan to a fresh folder, compare hashes and permissions, and write again. Restore uses a separate fixture. |
+| [SQL migration](../src/app/sqlmig_windows_test.go) | Two LocalDB instances exercise log shipping, test restore, cutover and rollback. Two additional backup and restore plans transfer a write on the replacement back to the first instance under a fresh database name. Compare the ordered values and check both former copies are read-only. Use the dedicated `sqlmig` job. The general Go suite skips LocalDB. |
 
 **Hosted evidence for `540e8e06`.** [CI run 50455899743](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50455899743) used GitHub-hosted Windows Server 2025 for the build, Go shards, [share move](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50455899743/job/155684334319), [SQL move](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50455899743/job/155684334340) and [restore](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50455899743/job/155684334330). The four Go shards recorded 1,963 distinct top-level passes and ten skips. One shard skipped the LocalDB test. The dedicated SQL job ran it and passed. The pass list included 231 of the 262 top-level names selected in the [local integration](#december-19-integration-checks-on-3615). The other 31 names were absent from upstream `9ae864ef`. This comparison identifies coverage only. Recheck the exact revision before relying on any result.
 

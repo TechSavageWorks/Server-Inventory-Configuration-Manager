@@ -1,3 +1,11 @@
+## Phase 7 unattended return verified · 2026-12-19 · [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847)
+
+The [private 3.6.15 Windows run](docs/VALIDATION.md#december-19-verified-unattended-round-trip) completed both handoffs and renewed protection in one foreground SIMM invocation. It started at 06:12:09 UTC and finished at 08:07:33 UTC (1 h 55 min 24 s). The command exited with code 0. The service kept **Review** on the workgroup. The separate test account verified SMB reads and SQL reads over trusted TLS before ordinary access opened on each leg. All 24 port observations matched.
+
+At closeout the original was the sole writer with 20 shared files, 19 unique rows and 50 CSV orders. The standby and ordinary client were off. All 25 jobs were paused. The 22 previous job revisions and both manual specifications matched. The forward point captured at 07:53:01 UTC passed verification at 08:03:07 UTC. The read-only fallback matched. Preserve the two switch errors during removal of the old policy, both earlier holds and the [seven application exercises](docs/VALIDATION.md#december-19-application-failure-checks-on-3615).
+
+**Resume here.** Recheck live ownership and available storage before another lab run. The controller had insufficient room for a second full fallback. Retain the current image and both earlier archives. The [next live trial](docs/MIGRATION_PLAN.md#phase-7-recovery-runbook) needs independent protection for an interrupted startup and a lost reply. Never replay a command from an earlier review. Keep private journals, images and credentials in the isolated lab.
+
 ## Phase 7 verified foreground round trip · 2026-12-18 · [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847)
 
 The [Windows lab record](docs/VALIDATION.md#december-18-verified-unattended-round-trip) identifies the private 3.6.13 build at `5dcf2a7f`. After a fresh guided baseline, one foreground SIMM invocation completed both handoffs and renewed protection in 1 h 50 min 22 s. No lab script drove the cutovers. The workgroup check stayed **Review**. Each ordinary opening required independent standard-user reads over SMB and trusted SQL TLS plus both clients’ port results. All 24 observations matched.
