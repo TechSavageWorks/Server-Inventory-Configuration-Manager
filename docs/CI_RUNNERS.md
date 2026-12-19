@@ -7,6 +7,13 @@ GitHub's machines by themselves when the runners are offline.
 
 ## How the choice is made
 
+For a pull request that should use only GitHub-hosted Windows runners, put
+`github-hosted/` at the start of its source branch name or directly after
+a slash, for example `codex/github-hosted/phase7-proof`. The CI plan logs
+the selection before it checks for self-hosted VMs. Other pull requests
+keep their usual selection. For a manual CI run, choose **github** in the
+runner list. This setting applies to that run only.
+
 `scripts/ci_pick_runner.sh` runs first in `ci.yml` (job `plan`) and
 `release.yml` (job `runner`) and prints what `runs-on` takes:
 

@@ -1,0 +1,101 @@
+# Isolated Windows cutover and return
+
+[Scope](#scope) · [Fixture](#fixture) · [Plan](#plan) · [Review](#review) · [Run](#run) · [Evidence and holds](#evidence-and-holds) · [Windows results](VALIDATION.md#december-19-verified-unattended-round-trip) · [Closed-console exercise](VALIDATION.md#december-19-closed-console-exercise)
+
+## Scope
+
+`--isolated-round-trip` is an opt-in Phase 7 rehearsal in the Windows SIMM executable. An administrator reviews one existing protected pair and decides on each action up front. One foreground process drives the move, the return and renewed protection. Keep it running. The paired Target Service records startup evidence and performs the application checks. There is no scheduled cutover, new HTTP approval endpoint or automatic retry after a hold.
+
+**Use only disposable, isolated VMs with synthetic data.** The command shuts down guests, changes which guest can serve traffic and writes whole system disks. It requires a previously completed, verified guided return. A fresh installation must first complete the [operator-led exercise](MIGRATION_PLAN.md#application-check-lab-setup). It does not provision Windows, accounts, shares or SQL. Existing manual jobs keep their settings.
+
+## Fixture
+
+| Component | Required setup |
+| --- | --- |
+| Controller | Dedicated Windows Hyper-V environment inside the lab. Run elevated under the original paired console profile. The controller also serves as the test client. Keep external links, default routes and forwarding disabled. Use one internal switch with only its host adapter, the two server adapters and one ordinary client adapter. |
+| Servers | Two local generation 2 VMs with Secure Boot, one static MAC each, one same-size GPT system disk on SCSI 0 at location 0 and one empty DVD drive each. Use distinct standalone VHDX files. Disable automatic start and automatic checkpoints. Remove no snapshots during a rehearsal. Start with the original serving and the replacement off. |
+| Ordinary client | A separate generation 2 guest on the same switch, initially off, with one static MAC, one disk, one empty DVD drive and no automatic start or checkpoints. It observes both ports independently through PowerShell Direct. |
+| SIMM | Matching controller, paired Target Service and source agent. Exactly one console pairing to the private service address, a current matching service heartbeat and a completed guided return with background startup and application checks enabled. Preserve the original and replacement disk identities and the paused, verified forward job. All other jobs must also be paused with no cutover scheduled. |
+| Storage | Keep an independent fallback before starting. Use local NTFS directories for media and work. Reserve drive letter `W:` for temporary read-only inspection. Leave space for a copy of the original VHDX, receiver images, Windows PE preparation and logs. Keep working folders private. |
+| SMB | Only the two synthetic shares `SIMMOrders$` and `SIMMRecovery$`, rooted at `C:\P7Returned\Orders` and `C:\P7Returned\Recovery`. Include `orders.csv` and the [known recovery file](MIGRATION_PLAN.md#application-check-lab-setup). Keep the sample files read-only to the standard test user. |
+| SQL | One default instance with trusted TLS for the private service IP on TCP 1433. Use `SIMMRecovery.dbo.Probes` with the documented known row, one data file and one log file under the standard SQL installation path. Keep the separate synthetic negative control database `P7HeldA` offline. Both user databases are required. |
+| Clients | For domain members the service performs the fixed file and database probes. On a workgroup the paired agent performs them on the server as LocalSystem. Give SYSTEM read and insert access to the fixture table. Verify shared memory and an existing x64 Microsoft ODBC Driver 18 or 17 for SQL Server. SIMM checks the transport on both SQL connections and stops on a mismatch. Keep the standard test account separate. The standard test identity must be able to read all fixture files and rows, without SQL sysadmin membership. The ordinary client checks TCP 445 and 1433. Drain all writers before review. |
+
+On workgroup servers, the Target Service verifies both ports and the paired agent performs the fixed data operations locally. This evidence retains the **Review** verdict because it cannot establish a network sign-in. The isolated controller separately checks an authenticated standard user's share and trusted SQL readbacks and two denied write attempts. Before ordinary access it rechecks the current service result against the same leg's journal, both client observations and the independent readback. A missing, changed or expired record holds the operation.
+
+On the isolated switch, verify outbound TCP from the controller and the sending server to each of the three receiver addresses and the plan port. A default-deny controller needs a scoped rule for this executable, source address, interface, port and three destinations. A previous plan's addresses do not cover a new plan. Keep the default policy in place. Leave external links disabled. Remove temporary permissions only after the receiver sessions have ended.
+
+## Plan
+
+Use a new job name, the paired agent ID and the completed operation ID from the local SIMM records. The six distinct addresses must be private IPv4 addresses on the dedicated subnet. The three temporary receiver addresses must be unused by previous jobs. No sign-ins belong in this file. The following values are fictional.
+
+```json
+{
+  "Name": "Rehearsal-02",
+  "Agent": "paired-agent-id",
+  "Prior": "completed-operation-id",
+  "Original": "LAB-ORIGINAL",
+  "Replacement": "LAB-STANDBY",
+  "Observer": "LAB-CLIENT",
+  "TestIP": "10.77.8.20",
+  "ObserverIP": "10.77.8.21",
+  "ServerIP": "10.77.8.10",
+  "MoveIP": "10.77.8.31",
+  "ReturnIP": "10.77.8.32",
+  "ProtectionIP": "10.77.8.33",
+  "Prefix": 24,
+  "Port": 44380,
+  "MediaDir": "D:\\Lab\\Media",
+  "Work": "D:\\Lab\\Records"
+}
+```
+
+Create the parent and work directories. Leave the new media directory absent. Mount the matching x64 Windows installation DVD inside the controller VM and keep it mounted. The following examples show executable arguments. Use a launcher that can wait for the Windows process, supply standard input in memory and collect its output and exit code.
+
+## Review
+
+1. Prepare Windows PE from the local installation DVD. The command exports a new image, adds this build and verifies the boot files. The reusable image contains no pairing.
+2. Run `review` with the plan. Send a single UTF-8 JSON object on standard input and close the stream. Use `Server` and `Observer` for the respective PowerShell Direct sign-ins, `Test` for the matching local standard reader and, when required, `Discovery` for the separate outbound Windows discovery identity. Each value is an object with `User` and `Password`. Use qualified Windows names. Keep this input out of command arguments, environment variables, files, transcripts and logs.
+3. Check the returned server, three VM identities, prior recovery point, plan, hardware, media, service, jobs and live inventory against the intended isolated pair. Examine the ten decisions before accepting any of them. Keep the digest and the sealed review with this operator. A new review is required after 30 minutes or any change.
+
+```text
+Server-Inventory-Configuration-Manager.exe --isolated-round-trip prepare E:\ D:\Lab\Media
+Server-Inventory-Configuration-Manager.exe --isolated-round-trip review D:\Lab\plan.json
+```
+
+## Run
+
+Only after all ten decisions have been authorized, replace `REVIEW_DIGEST` with the reviewed digest. Use the same profile, plan, media and standard-input contract. Each flag is required once in the displayed order.
+
+```text
+Server-Inventory-Configuration-Manager.exe --isolated-round-trip run D:\Lab\plan.json REVIEW_DIGEST --approve-setup --approve-move-copy --approve-move-restart --approve-move-test --approve-move-open --approve-return-copy --approve-return-restart --approve-return-test --approve-return-open --approve-protect
+```
+
+| Decision | Scope |
+| --- | --- |
+| `setup` | Check the offline standby, shut down the original, retire the completed isolation policy while both VMs are off, restart the original once and recheck the baseline. |
+| `move-copy`, `return-copy` | Authorize each direction separately. Boot a scoped receiver from optical media, copy the whole disk, enforce isolation and verify the final copy and outgoing shutdown. Compare the offline disks. Preserve the original fallback before replacement startup. |
+| `move-restart`, `return-restart` | Start the reviewed owner once per leg. Confirm the job receipt, VM, disk, adapter, Windows boot, startup grant and service proof with both client ports closed. |
+| `move-test`, `return-test` | Admit the designated test address. Verify the prior data and a distinct new file and SQL row, including readback. Check denial from the ordinary client and read all data through the standard account. |
+| `move-open`, `return-open` | Allow ordinary access on the confirmed owner only after fresh checks. Observe both ports from each client again. |
+| `protect` | Verify a fresh forward recovery point after the returned client's write. Pause the new job, check the offline image and recheck the fallback. |
+
+## Evidence and holds
+
+The [December 18 run](VALIDATION.md#december-18-verified-unattended-round-trip) and [December 19 run](VALIDATION.md#december-19-verified-unattended-round-trip) used this command from start to finish. The [December 19 exercise](VALIDATION.md#december-19-closed-console-exercise) used short-lived test operators to observe the service while the console was closed. Keep the foreground process open for this procedure. Do not interrupt it to reproduce the separate service exercise.
+
+The review is sealed to the Windows operator. The controller claims it once and records each intent before acting. The authorization window ends six hours after review. Polling observes receipts and power state. A missing reply never authorizes another write, restart or network change.
+
+On success, compare the run directory under `Work` with the persisted SIMM state. Check the original is the sole writer, the standby is off and denied both application ports, both new acknowledgements survived, the new recovery point was verified and all jobs are paused. A paused point covers data up to its recorded time only.
+
+On a hold, preserve the sealed claims, service receipts, application records, journals, media and fallback. Treat any outstanding action as uncertain. Independently establish both VM states, disk ownership, access rules, service identity and acknowledged data. Keep ordinary traffic blocked until an administrator reconciles the evidence. Never delete a claim, replay the command, or infer ownership from a timeout. The narrowly scoped review of an already confirmed return requires a separate decision and refuses prior test or protection intents. It cannot repeat the return restart.
+
+If a receiver never becomes ready, verify the optical-only boot, recorded image digest and effective outbound policy before touching either guest. A successful boot does not establish connectivity. The controller can time out waiting for an address that Windows has denied locally. Preserve the journal. Never resume the old invocation. If setup already retired the old access policy, the separate recovery review checks that exact retirement, the original service, both disks, the jobs and the live data. A new plan must use unused receiver endpoints. It cannot authorize the old maintenance or policy change again.
+
+If the service reports a busy Hyper-V console, compare the service result time with the foreground inspection. Read-only pair checks can wait up to 30 seconds for the lock. After acquisition SIMM reads both live adapters and both disks. Changes to access rules still refuse a busy lock immediately. An abandoned lock stops the operation for reconciliation.
+
+A failed check after test admission consumes that startup's one opportunity to run the probes. Compare the service result, agent claims, file hashes and SQL row hashes with the inventory taken before the probe. Confirm both power states and the exact client rules. Preserve the hold even when the independent reads match. Those reads cannot replace the failed proof, authorize ordinary access or create a new recovery point. The confirmed-return review excludes a prior test intent. Use a fresh review only from an eligible, completed and protected baseline. See the [December 18 hold](VALIDATION.md#december-18-live-return-held-at-the-application-check).
+
+If SQL times out on the first post-boot consistency check, keep both clients blocked. Preserve the original failure and correlate the boot, check time and SQL events with the recorded phase. A later clean check can help diagnose the failure. It cannot replace the missing proof. See the [SQL hold and independent recovery](VALIDATION.md#earlier-december-18-sql-hold) and the [fresh verified round trip](VALIDATION.md#december-18-verified-unattended-round-trip).
+
+Receiver media carry temporary pairing material. Keep them inside the restricted lab. Publish only synthetic aggregate results. See [the recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook) for separate interruption and configuration trials.

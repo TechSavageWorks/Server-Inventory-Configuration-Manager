@@ -60,6 +60,15 @@ func rvDestinations(disks []rvDisk) string {
 }
 
 func rvVerifiedBoundary(v replJobView, host string, final bool) *rvBoundary {
+	return rvBoundaryInState(v, host, final, replStateIdle)
+}
+
+// Only the preflight of an isolated rehearsal may inspect a paused copy.
+// Completing a return still requires a freshly verified, idle forward job.
+func rvBoundaryInState(v replJobView, host string, final bool, expected string) *rvBoundary {
+	if expected != replStateIdle && (expected != replStatePaused || final) {
+		return nil
+	}
 	s, spec := v.Status, v.Spec
 	p := s.Checkpoint
 	if !v.RecoveryTracking || !s.Consistent || p == nil || p.Point.IsZero() || !p.Point.Equal(replDiskCopyAt(v)) ||
@@ -79,7 +88,7 @@ func rvVerifiedBoundary(v replJobView, host string, final bool) *rvBoundary {
 		if s.State != replStateCutDone || s.CutoverAt.Before(p.Finished) {
 			return nil
 		}
-	} else if !s.CutoverAt.IsZero() || spec.CutoverAt != nil || s.LastError != "" || s.State != replStateIdle || s.PauseAfterRound {
+	} else if !s.CutoverAt.IsZero() || spec.CutoverAt != nil || s.LastError != "" || s.State != expected || s.PauseAfterRound {
 		return nil
 	}
 	target := vmNormalizeThumbprint(spec.Receiver.Thumbprint)

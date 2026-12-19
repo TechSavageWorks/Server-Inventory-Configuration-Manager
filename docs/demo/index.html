@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.15" lang="en">
+<html data-demo-version="3.6.20" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -209,7 +209,6 @@ tr.hb-old td { opacity: .62; }
 .update-banner.error { background: #fef3f2; border-color: #fda29b; }
 .update-copy { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px calc(10*var(--sp)); }
 /* One line: what's new opens under it (rule 142). */
-.update-whatsnew{flex:1 0 100%;font-size:max(10.5px,calc(12*var(--fz)))}.update-whatsnew>summary{display:inline;cursor:pointer;color:#1f4f9d;font-weight:600}.update-whatsnew.hidden{display:none}.update-copy:has(.update-whatsnew:not([open])) .update-whatsnew{flex:0 0 auto}
 .update-title { font-weight: 700; font-size: max(10.5px,calc(13*var(--fz))); color: #172033; }
 .update-status { color: #667085; font-size: max(10.5px,calc(12*var(--fz))); }
 .update-notes { margin: calc(5*var(--sp)) 0 0 calc(18*var(--sp)); padding: 0; color: #475467; font-size: max(10.5px,calc(12*var(--fz))); }
@@ -219,6 +218,31 @@ tr.hb-old td { opacity: .62; }
 .update-progress { grid-column: 1 / -1; height: 4px; background: #dbe3ed; border-radius: 999px; overflow: hidden; display: none; }
 .update-progress.visible { display: block; }
 .update-progress-fill { height: 100%; width: 0%; background: #2563eb; transition: width .18s ease; }
+/* Network Toolkit-style update window and Settings, Updates page (rule 332). */
+.upd-notes{border:1px solid var(--line,#dbe3ed);border-left:3px solid var(--primary,#2563eb);border-radius:9px;padding:calc(10*var(--sp)) calc(14*var(--sp));background:var(--surface,var(--panel,#fff));color:var(--ink,#172033);margin:0 0 calc(10*var(--sp))}
+.upd-notes.hidden{display:none}
+.upd-notes-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
+.upd-notes h4{margin:0;font-size:max(10.5px,calc(13*var(--fz)));font-weight:650}
+.upd-notes h5{margin:calc(10*var(--sp)) 0 0;font-size:max(10.5px,calc(12*var(--fz)));font-weight:650;color:var(--ink-2,#475467)}
+.upd-notes ul{margin:calc(6*var(--sp)) 0 0;padding-left:calc(18*var(--sp));font-size:max(10.5px,calc(12.5*var(--fz)));line-height:1.55}
+.upd-notes li{margin:calc(3*var(--sp)) 0;overflow-wrap:anywhere}
+.upd-versions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--ink-2,#596b80)}
+.upd-pill{display:inline-block;padding:2px 8px;border:1px solid var(--line,#dbe3ed);border-radius:6px;font-size:max(10.5px,calc(11.5*var(--fz)));font-variant-numeric:tabular-nums}
+.upd-pill-new{background:var(--primary-soft,#e3ebfb);color:var(--on-primary-soft,#1e2229);border-color:transparent}
+.upd-progress{margin:calc(8*var(--sp)) 0}.upd-progress.hidden{display:none}
+.upd-progress-row{display:flex;justify-content:space-between;gap:8px;font-size:max(10.5px,calc(12*var(--fz)));margin-bottom:4px}
+.upd-progress-detail{font-variant-numeric:tabular-nums;white-space:nowrap}
+.upd-progress .update-progress{height:6px}
+.update-progress.indeterminate .update-progress-fill{width:35%;animation:updSlide 1.3s linear infinite}
+@keyframes updSlide{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
+@media (prefers-reduced-motion:reduce){.update-progress.indeterminate .update-progress-fill{animation:none;width:100%;opacity:.5}}
+.upd-facts{display:flex;flex-wrap:wrap;gap:6px 18px;margin:calc(10*var(--sp)) 0 calc(6*var(--sp));font-size:max(10.5px,calc(12.5*var(--fz)))}
+.upd-page .about-update{margin:calc(10*var(--sp)) 0}
+.upd-page .about-actions{margin-top:calc(8*var(--sp))}
+dialog.upd-dialog{width:min(640px,calc(100vw - 24px))}
+.upd-dialog .restore-dialog-actions .upd-releases{margin-right:auto}
+.upd-ask{margin:calc(8*var(--sp)) 0}
+.upd-dialog .restore-alert.hidden{display:none}
 @media(max-width:900px){.update-banner{grid-template-columns:1fr}.update-actions{justify-content:flex-start}}
 
 /* v3.0.5 fixed desktop-console layout. The application shell itself never scrolls. */
@@ -7559,6 +7583,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 #tabServers #asPane .dp-tasks .primary-button:hover { background: var(--primary-hover); }
 #tabServers #asPane .dp-task.dp-task-primary .ctx-ico { color: var(--on-primary); }
 #tabServers #asPane .dp-task.dp-task-primary:hover:not(:disabled) { background: var(--primary-hover); }
+/* A task's label is drawn by ::after with overflow hidden; a line box of 1 cut the tails of g, j, p, q and y ("Log" read "Loq", James 2026-12-19). */
+html body .dp-task::after { line-height: 1.4; }
 
 @media (max-width: 1024px) {
   #tabServers #asSummary.as-summary.kpi-strip.stage-strip { gap: 6px; }
@@ -7909,14 +7935,12 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.6.15. Update checks begin after startup.</div>
-        <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
+        <div class="update-status" id="updateStatus">Installed v3.6.20. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
-        <button class="secondary-button hidden" id="updateReadMoreButton" type="button">Read more</button>
-        <button class="secondary-button hidden" id="updateDownloadButton" type="button">Download</button>
+        <button class="secondary-button hidden" id="updateLaterButton" type="button" title="Hides this update for 24 hours. Help, Settings, Updates still shows it.">Remind me tomorrow</button>
+        <button class="primary-button hidden" id="updateDownloadButton" type="button">See what&#39;s new</button>
         <button class="primary-button hidden" id="updateInstallButton" type="button">Install and restart</button>
-        <button class="primary-button hidden" id="updateStopCopiesButton" type="button" title="Stops the running copies safely, installs the update and carries on with them after the restart">Stop copies and install</button>
       </div>
       <div class="update-progress" id="updateProgress"><div class="update-progress-fill" id="updateProgressFill"></div></div>
     </div>
@@ -10429,7 +10453,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.15</strong> · Collector <strong>v3.6.15</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.20</strong> · Collector <strong>v3.6.20</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11265,7 +11289,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         <span data-icon="setAutomation" aria-hidden="true"><svg class="ui-ico" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5.5 2.75c-1.5 0-1.75.9-1.75 2v1.75c0 .9-.5 1.5-1.5 1.5 1 0 1.5.6 1.5 1.5v1.75c0 1.1.25 2 1.75 2"/><path d="M10.5 2.75c1.5 0 1.75.9 1.75 2v1.75c0 .9.5 1.5 1.5 1.5-1 0-1.5.6-1.5 1.5v1.75c0 1.1-.25 2-1.75 2"/><path d="M7 10.5l2-5"/></svg></span>
         <span>Automation</span>
       </button>
-      <button class="set-nav-btn hidden" id="setTabUpdates" type="button" role="tab" data-set-tab="updates" aria-selected="false" aria-controls="setPanelUpdates" tabindex="-1">
+      <button class="set-nav-btn" id="setTabUpdates" type="button" role="tab" data-set-tab="updates" aria-selected="false" aria-controls="setPanelUpdates" tabindex="-1">
         <span data-icon="setUpdates" aria-hidden="true"><svg class="ui-ico" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.5 7L8 2.5 13.5 7"/><path d="M4 7v6.25h8V7"/><path d="M8 7.5v4.25"/><path d="M6.25 10L8 11.75 9.75 10"/></svg></span>
         <span>Updates</span>
       </button>
@@ -11418,14 +11442,24 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       <section class="set-panel" id="setPanelUpdates" role="tabpanel" aria-labelledby="setTabUpdates" data-set-panel="updates" hidden>
         <div class="set-panel-head">
           <h3 class="set-panel-title">Updates</h3>
-          <p class="set-panel-desc">Choose whether pre-release test builds are offered alongside stable releases.</p>
+          <p class="set-panel-desc">See what's new, download and install new versions when you choose.</p>
         </div>
-        <fieldset class="cfm-styles hidden" id="updateChannelSettings"><legend class="sr-only">Updates</legend>
-          <label class="cfm-style"><input type="checkbox" id="updateTestChannel"><span><strong>Also offer test builds (Test channel)</strong><small>Test builds hold new features before they reach a stable release. They are signed like stable releases but are tried by fewer people. With this ticked, the update bar offers whichever is newer: the newest test build or the newest stable release. Untick it to go back to stable releases only; if a test build is installed, the newest stable release is offered in its place. Nothing downloads or installs until you choose to.</small></span></label>
-          <div class="helper" id="updateChannelStatus" role="status" aria-live="polite"></div>
-        </fieldset>
-        <div class="about-actions">
-          <button class="secondary-button" id="settingsOpenAbout" type="button">Open About and updates&hellip;</button>
+        <div class="upd-page" id="updPage">
+          <div class="cfm-styles">
+            <label class="cfm-style"><input type="checkbox" id="updAutoCheck" checked><span><strong>Automatic update checks</strong><small>Check when the app starts, every 5 minutes while it is open, and when you come back to it. Check for updates always works. Downloading and installing always wait for you. Remind me tomorrow hides that version for 24 hours.</small></span></label>
+          </div>
+          <div class="helper" id="updAutoStatus" role="status" aria-live="polite"></div>
+          <fieldset class="cfm-styles hidden" id="updateChannelSettings"><legend class="sr-only">Update channel</legend>
+            <label class="cfm-style"><input type="checkbox" id="updateTestChannel"><span><strong>Also offer test builds (Test channel)</strong><small>Test builds hold new features before they reach a stable release. They are signed like stable releases but are tried by fewer people. With this ticked, the update bar offers whichever is newer: the newest test build or the newest stable release. Untick it to go back to stable releases only; if a test build is installed, the newest stable release is offered in its place. Nothing downloads or installs until you choose to.</small></span></label>
+            <div class="helper" id="updateChannelStatus" role="status" aria-live="polite"></div>
+          </fieldset>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.20</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="about-actions"><button class="secondary-button" id="updPageCheck" type="button">Check for updates</button><button class="secondary-button" id="updPageReleases" type="button">Open release notes in browser</button></div>
+          <div class="about-update" id="updPageStatus" role="status" aria-live="polite"><div class="update-title" id="updPageTitle">Update status</div><div class="update-status" id="updPageText">Installed 3.6.20.</div></div>
+          <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
+          <div class="upd-progress hidden" id="updPageProgress"></div>
+          <div class="about-actions"><button class="primary-button hidden" id="updPageDownload" type="button">Download update&hellip;</button><button class="primary-button hidden" id="updPageInstall" type="button">Install and restart&hellip;</button></div>
+          <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
     </div>
@@ -11435,12 +11469,23 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.15 · Collector v3.6.15</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.15.</div></div>
+    <div class="about-versions">Interface v3.6.20 · Collector v3.6.20</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.20.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
-    <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
+    <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
   </div>
+</dialog>
+<dialog class="shortcuts-dialog restore-dialog upd-dialog" id="updateDialog" aria-labelledby="updDialogTitle">
+  <div class="shortcuts-head"><h2 id="updDialogTitle">Update</h2></div>
+  <div class="restore-dialog-body">
+    <section class="upd-notes" id="updDialogNotes" aria-label="Release notes"></section>
+    <p class="upd-ask" id="updDialogAsk"></p>
+    <label class="cfm-style hidden" id="updStopCopiesRow"><input type="checkbox" id="updStopCopies"><span><strong>Stop the running copies for me</strong><small>Migration plan copies stop safely (never a cutover) and carry on from where they stopped after the restart.</small></span></label>
+    <div class="upd-progress hidden" id="updDialogProgress"></div>
+    <div class="restore-alert error hidden" id="updDialogError" role="alert"></div>
+  </div>
+  <div class="restore-dialog-actions"><button class="secondary-button upd-releases" id="updDialogReleases" type="button">Open release notes in browser</button><button class="secondary-button" id="updDialogCancel" type="button">Not now</button><button class="primary-button" id="updDialogGo" type="button">Download update</button></div>
 </dialog>
 <dialog class="cn-dialog" id="consoleDialog" aria-labelledby="cnTitle">
   <div class="cn-head">
@@ -11476,7 +11521,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   <div class="cn-status" id="cnStatus" role="status"></div>
 </dialog>
 <script src="demo-data.js?v=fcd73e735dcd"></script>
-<script src="src/01-core.js?v=9cf5d43178f2"></script>
+<script src="src/01-core.js?v=f67b77f44efe"></script>
 <script src="src/02-server.js?v=31cade451df7"></script>
 <script src="src/03-scenarios.js?v=0514896ed70f"></script>
 <script src="src/03-simulation.js?v=5828cc9c5a2a"></script>
@@ -11660,10 +11705,12 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   }
   document.addEventListener('click',function(ev){var b=ev.target&&ev.target.closest&&ev.target.closest('[data-elevate]');if(!b){return;}ev.preventDefault();ev.stopPropagation();restartAsAdmin();},true);
   function showUpdateActionError(message,stopCopies){
-    updateUiError=message;byId('updateStopCopiesButton').classList.toggle('hidden',!stopCopies);if(stopCopies){byId('updateInstallButton').classList.add('hidden');}
+    updateUiError=message;
     byId('updateBanner').className='update-banner error';
     byId('updateTitle').textContent='Update action unavailable';
     byId('updateStatus').textContent=message;
+    // The update window says it too, with the tick box that stops running copies (rule 332).
+    if(byId('updateDialog').open){updShowError(message);if(stopCopies){byId('updStopCopiesRow').classList.remove('hidden');}}
   }
   function showConnectionClosed(){var sc=byId('statusConnection');if(sc){sc.classList.add('bad');sc.lastChild.textContent='Disconnected';sc.title='The application on this computer stopped answering. Start it again to reconnect.';}
     quiesceInterface('disconnected');
@@ -12754,47 +12801,139 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // The update bar is only for an update that exists (available, downloading, ready or installing).
   // Routine results such as "Up to date" or a failed check belong to Help > About and updates.
   function updateExists(update){return !!(update&&(update.available||update.downloading||update.canInstall||update.status==='installing'));}
+  // Network Toolkit-style updater (rule 332). The bar names the version and
+  // offers See what's new or Install and restart plus Remind me tomorrow; the
+  // update window shows every note in full, downloads with live progress and
+  // asks before installing; Help, Settings, Updates holds everything.
+  var updAnnounced='',updWelcomed=false,updDialogMode='',updDialogBusy=false;
+  function updRemindKey(update){return update&&update.latestVersion?((update.canInstall?'install:':'download:')+update.latestVersion):'';}
+  function updSnoozed(update){return !!(update&&update.remind&&update.remind===updRemindKey(update)&&!update.downloading&&!update.installFailed&&update.status!=='installing');}
+  function updBytes(n){n=Math.max(0,Number(n)||0);return n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';}
+  function updProgressText(update){
+    if(!update){return null;}
+    if(update.status==='installing'){return {label:'Installing and restarting',detail:'',pct:-1,hint:'A small Installing update window stays open until the new version opens.'};}
+    if(update.downloading&&update.phase==='verifying'){return {label:'Verifying the update',detail:'',pct:-1};}
+    if(update.downloading){var total=Number(update.total)||0,got=Number(update.received)||0,pct=total>0?Math.min(100,Math.floor(got*100/total)):(Number(update.progress)||0);return {label:'Downloading the update',detail:total>0?updBytes(got)+' of '+updBytes(total)+' ('+pct+'%)':pct+'%',pct:pct};}
+    if(update.canInstall){return {label:'Update downloaded and verified',detail:'',pct:100};}
+    return null;
+  }
+  function updRenderProgress(box,update){
+    var p=updProgressText(update);box.textContent='';box.classList.toggle('hidden',!p);if(!p){return;}
+    var row=document.createElement('div');row.className='upd-progress-row';var l=document.createElement('span');l.textContent=p.label;row.appendChild(l);
+    if(p.detail){var d=document.createElement('span');d.className='upd-progress-detail';d.textContent=p.detail;row.appendChild(d);}
+    var bar=document.createElement('div');bar.className='update-progress visible'+(p.pct<0?' indeterminate':'');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label',p.label);
+    var fill=document.createElement('div');fill.className='update-progress-fill';if(p.pct>=0){fill.style.width=p.pct+'%';bar.setAttribute('aria-valuenow',String(p.pct));bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');}
+    bar.appendChild(fill);box.appendChild(row);box.appendChild(bar);
+    if(p.hint){var h=document.createElement('div');h.className='helper';h.textContent=p.hint;box.appendChild(h);}
+  }
+  // The What's new card: installed version -> new version, every note in full,
+  // then the release's other notes. Notes are text, never HTML.
+  function updRenderNotes(box,update){
+    box.textContent='';var has=!!(update&&update.available&&update.latestVersion);box.classList.toggle('hidden',!has);if(!has){return;}
+    var head=document.createElement('div');head.className='upd-notes-head';var h=document.createElement('h4');h.textContent="What's new";head.appendChild(h);
+    var vs=document.createElement('div');vs.className='upd-versions';
+    if(update.installedVersion&&update.installedVersion!==update.latestVersion){var a=document.createElement('span');a.className='upd-pill';a.title='Installed version';a.textContent=update.installedVersion;vs.appendChild(a);var arrow=document.createElement('span');arrow.setAttribute('aria-hidden','true');arrow.textContent='\u2192';vs.appendChild(arrow);}
+    var b=document.createElement('span');b.className='upd-pill upd-pill-new';b.title='New version';b.textContent=update.latestVersion;vs.appendChild(b);head.appendChild(vs);box.appendChild(head);
+    var list=function(items){var ul=document.createElement('ul');(items||[]).forEach(function(n){var li=document.createElement('li');li.textContent=n;ul.appendChild(li);});return ul;};
+    if((update.notes||[]).length){box.appendChild(list(update.notes));}else{var none=document.createElement('p');none.className='helper';none.textContent='This release has no notes in the update feed. Open release notes in browser shows its page.';box.appendChild(none);}
+    if((update.details||[]).length){var h2=document.createElement('h5');h2.textContent='Also in this release';box.appendChild(h2);box.appendChild(list(update.details));}
+  }
+  function updChannelLine(update){var test=update&&update.channel==='test';return 'Update channel: '+(test?'Test (test builds and stable releases)':'Stable')+(test&&update.testVersion?'. Newest test build: '+update.testVersion:'');}
   function renderAboutUpdate(update){
     var kind=updateCheckError?'error':(updateExists(update)?'available':(update.status==='error'||update.status==='offline'?'error':(update.status==='cooldown'?'warning':'')));
     byId('aboutUpdate').className='about-update'+(kind?' '+kind:'');
     byId('aboutUpdateTitle').textContent=updateCheckError?'Update check unavailable':(update.title||'Update status');
     var checked=update.lastCheckUnixMs?' Last checked '+fmtClock(update.lastCheckUnixMs,{seconds:true})+'.':'';
     byId('aboutUpdateStatus').textContent=updateCheckError||((update.message||('Installed '+(update.installedVersion||'')))+(update.notice?' '+update.notice:'')+checked);
-    byId('updateCheckButton').disabled=uiLifecycle!=='active'||!update.canCheck||!!update.checking||!!update.downloading;
-    byId('updateCheckButton').textContent=update.checking?'Checking…':'Check for updates';
+    var canCheck=uiLifecycle==='active'&&!!update.canCheck&&!update.checking&&!update.downloading;
+    byId('updateCheckButton').disabled=!canCheck;byId('updPageCheck').disabled=!canCheck;
+    byId('updateCheckButton').textContent=update.checking?'Checking…':'Check for updates';byId('updPageCheck').textContent=byId('updateCheckButton').textContent;
     byId('aboutShowUpdate').classList.toggle('hidden',!updateExists(update));
     var test=update.channel==='test';
     byId('updateChannelSettings').classList.toggle('hidden',!update.testChannelOffered);
-    byId('aboutChannel').textContent='Update channel: '+(test?'Test (test builds and stable releases)':'Stable')+'.'+(update.testChannelOffered?' Change it in Help, Settings.':'')+(test&&update.testVersion?' Newest test build: '+update.testVersion+'.':'');
+    byId('aboutChannel').textContent=updChannelLine(update)+'.'+(update.testChannelOffered?' Change it in Help, Settings.':'');
     if(!updateChannelBusy){byId('updateTestChannel').checked=test;}
+    // Help, Settings, Updates (rule 332).
+    byId('updPageStatus').className=byId('aboutUpdate').className;byId('updPageTitle').textContent=byId('aboutUpdateTitle').textContent;byId('updPageText').textContent=byId('aboutUpdateStatus').textContent;
+    byId('updInstalled').textContent=update.installedVersion||'';byId('updChannel').textContent=updChannelLine(update)+'.';
+    if(!updPrefsBusy){byId('updAutoCheck').checked=update.autoCheck!==false;}
+    var auto=update.autoCheck===false?'Automatic checks are turned off. Check for updates still works.':(update.nextCheckUnixMs?'Next automatic check at about '+fmtClock(update.nextCheckUnixMs)+'.':'Automatic checks start once the window has opened.');
+    if(updSnoozed(update)){auto+=' The update bar hides '+update.latestVersion+' until '+(new Date(update.remindUntilUnixMs).toDateString()===new Date().toDateString()?'':'tomorrow at ')+fmtClock(update.remindUntilUnixMs)+' (Remind me tomorrow).';}
+    byId('updAutoStatus').textContent=auto;
+    updRenderNotes(byId('updPageNotes'),update);updRenderProgress(byId('updPageProgress'),update);
+    byId('updPageReleases').disabled=!update.releaseUrl;
+    byId('updPageDownload').classList.toggle('hidden',!(update.available&&!update.canInstall));byId('updPageDownload').disabled=!update.canDownload||!!update.downloading;
+    byId('updPageDownload').textContent=update.downloading?'Downloading…':'Download update…';
+    byId('updPageInstall').classList.toggle('hidden',!update.canInstall);byId('updPageInstall').disabled=!!update.checking||!!update.downloading||update.status==='installing';
   }
   function renderUpdate(update, running){
     if(!update){return;}
+    updAnnounce(update);
+    if(byId('updateDialog').open){updRenderDialog(update);}
     if(updateUiError){latestUpdateState=update;renderAboutUpdate(update);}
     if(updateUiError){showUpdateActionError(updateUiError,updateStopCopiesOffered);return;}
-    updateStopCopiesOffered=false;byId('updateStopCopiesButton').classList.add('hidden');
+    updateStopCopiesOffered=false;
     latestUpdateState=update;
     renderAboutUpdate(update);
     var banner=byId('updateBanner');
     // A failed install says so and why (update.notice holds the reason and the manual fallback), so Install and restart never just loops.
     var failed=!!update.installFailed&&updateExists(update)&&update.status!=='installing';
-    banner.className='update-banner'+(updateExists(update)?'':' hidden')+(failed?' warning':(update.status==='available'||update.status==='ready'?' available':(update.status==='error'||update.status==='offline'?' error':(update.status==='cooldown'||update.status==='rollback'?' warning':''))));
-    byId('updateTitle').textContent=failed?'Update not installed':(update.title||'Update status');
-    byId('updateStatus').textContent=(update.message||('Installed '+(update.installedVersion||'')))+(update.notice?' '+update.notice:'');
+    var show=updateExists(update)&&!updSnoozed(update);
+    banner.className='update-banner'+(show?'':' hidden')+(failed?' warning':(update.status==='available'||update.status==='ready'||update.downloading?' available':(update.status==='error'||update.status==='offline'?' error':(update.status==='cooldown'||update.status==='rollback'?' warning':''))));
+    var v=update.latestVersion||'',title,status;
+    if(failed){title='Update not installed';status=(update.message||'')+(update.notice?' '+update.notice:'');}
+    else if(update.status==='installing'){title='Installing '+v;status='The app closes and opens again by itself. Your settings and jobs are kept.';}
+    else if(update.downloading){var p=updProgressText(update);title='Downloading '+v;status=p.label+(p.detail?': '+p.detail:'')+'. The app keeps working.';}
+    else if(update.canInstall){title=(update.toStable?'Stable version ':(/-test\./.test(v)?'Test build ':'Version '))+v+' is downloaded and verified';status='Install when you are ready. Your settings and jobs are kept.';}
+    else if(update.status==='error'){title=update.title||'Update download failed';status=(update.message||'')+' See what\'s new to try again.';}
+    else{title=(update.toStable?'Stable version ':(/-test\./.test(v)?'Test build ':'Version '))+v+' is available';status=update.toStable?update.message:'See what\'s new before updating.';}
+    byId('updateTitle').textContent=title;byId('updateStatus').textContent=status;
     byId('updateInstallButton').title=running?'Finish or cancel the current operation before installing.':'';
-    var notes=byId('updateNotes'); notes.innerHTML='';
-    var list=update.notes||[];
-    for(var i=0;i<list.length && i<3;i++){var li=document.createElement('li');li.textContent=list[i];notes.appendChild(li);}
-    notes.className=list.length?'update-notes':'update-notes hidden';byId('updateWhatsNew').classList.toggle('hidden',!list.length);
-    byId('updateReadMoreButton').className=update.readMore&&update.releaseUrl?'secondary-button':'secondary-button hidden';
-    byId('updateDownloadButton').className=update.available?'secondary-button':'secondary-button hidden';
-    byId('updateDownloadButton').disabled=!update.canDownload||!!update.downloading;
-    byId('updateDownloadButton').textContent=update.downloading?'Downloading...':'Download';
+    byId('updateDownloadButton').className=update.available&&!update.canInstall&&update.status!=='installing'?'primary-button':'primary-button hidden';
+    byId('updateDownloadButton').disabled=!!update.checking;
+    byId('updateDownloadButton').textContent=update.downloading?'Show progress':"See what's new";
     byId('updateInstallButton').className=update.canInstall?'primary-button':'primary-button hidden';
     byId('updateInstallButton').textContent=failed?'Try again':'Install and restart';
     byId('updateInstallButton').disabled=!update.canInstall||!!running||!!update.checking||!!update.downloading;
+    byId('updateLaterButton').classList.toggle('hidden',!(show&&update.available&&!update.downloading&&!failed&&update.status!=='installing'));
     var progress=byId('updateProgress'); progress.className=update.downloading?'update-progress visible':'update-progress';
     byId('updateProgressFill').style.width=String(update.progress||0)+'%';
+  }
+  // Says once per version that an update was found, and once after an update
+  // that the new version runs (like Network Toolkit's toasts).
+  function updAnnounce(update){
+    if(update.justUpdatedFrom&&!updWelcomed){updWelcomed=true;notice('Now running version '+(update.installedVersion||'')+' (was '+update.justUpdatedFrom+'). Your settings and jobs are kept.',false);}
+    var key=update.available&&!update.canInstall&&!update.downloading?updRemindKey(update):'';
+    if(key&&key!==updAnnounced&&!updSnoozed(update)&&update.status==='available'){updAnnounced=key;notice('Version '+update.latestVersion+" is available. See what's new in the update bar at the top.",false);}
+  }
+  function updShowError(message){var e=byId('updDialogError');e.textContent=message||'';e.classList.toggle('hidden',!message);}
+  function openUpdateDialog(){
+    var u=latestUpdateState;if(!u||!updateExists(u)||uiLifecycle!=='active'){return;}
+    updDialogMode=u.canInstall?'install':'download';updShowError('');
+    byId('updStopCopies').checked=false;byId('updStopCopiesRow').classList.toggle('hidden',!(latestState&&latestState.vmware&&latestState.vmware.planCopy));
+    var d=byId('updateDialog');if(!d.open){if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}
+    updRenderDialog(u);byId('updDialogGo').disabled?byId('updDialogCancel').focus():byId('updDialogGo').focus();
+  }
+  function closeUpdateDialog(){var d=byId('updateDialog');if(d.close){d.close();}else{d.removeAttribute('open');}updDialogMode='';}
+  function updRenderDialog(u){
+    if(!u){return;}
+    // A finished download moves straight on to the install question.
+    if(updDialogMode==='download'&&u.canInstall&&!u.downloading){updDialogMode='install';}
+    var v=u.latestVersion||'',install=updDialogMode==='install';
+    byId('updDialogTitle').textContent=install?'Install version '+v:'Update to version '+v;
+    updRenderNotes(byId('updDialogNotes'),u);updRenderProgress(byId('updDialogProgress'),u);
+    var ask=install?'Replace the current app with version '+v+' and restart? It closes and opens again by itself; your settings, jobs and saved sign-ins are kept.':(u.downloading?'Downloading and checking the update. The app keeps working while it downloads.':'Download and check this update now? The app keeps working. Installing and restarting is a separate step you choose.');
+    if(install&&latestState&&latestState.running){ask+=' A collection is running: finish or cancel it first.';}
+    byId('updDialogAsk').textContent=ask;
+    var go=byId('updDialogGo');go.textContent=install?(u.installFailed?'Try again':'Install and restart'):(u.downloading?'Downloading…':'Download update');
+    go.disabled=updDialogBusy||u.status==='installing'||!!u.checking||(install?(!u.canInstall||!!u.downloading):(!u.canDownload||!!u.downloading));
+    byId('updDialogCancel').textContent=install?'Cancel':'Not now';
+    byId('updDialogReleases').disabled=!u.releaseUrl;
+  }
+  var updPrefsBusy=false;
+  function updSavePrefs(body,done){
+    if(uiLifecycle!=='active'){return;}updPrefsBusy=true;
+    request('POST','/api/update/prefs',body,function(err,data){updPrefsBusy=false;if(err){notice(err,true);}if(data&&data.update){renderUpdate(data.update,latestState&&latestState.running);}else if(latestUpdateState){renderAboutUpdate(latestUpdateState);}if(done){done(err);}});
   }
   function renderACLExport(state){
     var acl=state.aclExport||{},sameRun=!!acl.runId&&acl.runId===state.runId,active=sameRun&&state.running&&acl.state==='Running';
@@ -17526,21 +17665,23 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   }
   function downloadUpdate(){
     if(uiLifecycle!=='active'){return;}
-    updateUiError='';request('POST','/api/update/download',{},function(err){if(err){showUpdateActionError(err);}});
+    updateUiError='';updShowError('');updDialogBusy=true;if(latestUpdateState){updRenderDialog(latestUpdateState);}
+    request('POST','/api/update/download',{},function(err){updDialogBusy=false;if(err){showUpdateActionError(err);updShowError(err);}if(latestUpdateState){updRenderDialog(latestUpdateState);}poll();});
   }
-  // installUpdate(true) follows Stop copies and install: the copies a
-  // migration plan runs are stopped safely first (never a cutover) and
-  // carry on from where they stopped after the restart.
+  // installUpdate(true) follows the "Stop the running copies for me" tick
+  // box: the copies a migration plan runs are stopped safely first (never a
+  // cutover) and carry on from where they stopped after the restart. The
+  // update window is the confirmation (no browser confirm box, rule 332).
   function installUpdate(stopCopies){
     stopCopies=stopCopies===true;
     if(uiLifecycle!=='active'){return;}
-    if(latestState&&latestState.running){showUpdateActionError('A collection is running. Finish or cancel it before installing an update.');return;}
-    var version=latestUpdateState&&latestUpdateState.latestVersion?latestUpdateState.latestVersion:'the downloaded update';
-    if(!stopCopies&&!window.confirm('Install '+version+' and restart? Save any work in this application first.')){return;}
-    updateUiError='';updateStopCopiesOffered=false;byId('updateStopCopiesButton').classList.add('hidden');quiesceInterface('installing');setInstallControls(true);
+    if(latestState&&latestState.running){var busy='A collection is running. Finish or cancel it before installing an update.';showUpdateActionError(busy);updShowError(busy);return;}
+    updateUiError='';updateStopCopiesOffered=false;updShowError('');quiesceInterface('installing');setInstallControls(true);
     byId('updateStatus').textContent=stopCopies?'Stopping the copies safely, then installing and restarting...':'Installing update and restarting...';
+    byId('updDialogAsk').textContent=byId('updateStatus').textContent;
+    if(latestUpdateState){updRenderProgress(byId('updDialogProgress'),Object.assign({},latestUpdateState,{status:'installing'}));}
     request('POST','/api/update/install',stopCopies?{stopCopies:true}:{},function(err,data){
-      if(err){uiLifecycle='active';setInstallControls(false);updateStopCopiesOffered=!!(data&&data.stopCopies);showUpdateActionError(err,updateStopCopiesOffered);poll();return;}
+      if(err){uiLifecycle='active';setInstallControls(false);updateStopCopiesOffered=!!(data&&data.stopCopies);showUpdateActionError(err,updateStopCopiesOffered);if(latestUpdateState){updRenderDialog(latestUpdateState);}poll();return;}
       uiLifecycle='closing';
     },true);
   }
@@ -17571,10 +17712,18 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     else if(e.key==='Escape'&&this.value){e.preventDefault();e.stopPropagation();clearViewerSearch(false);}
   });
   byId('updateCheckButton').addEventListener('click',function(){checkForUpdates(true,'manual');});
-  byId('updateReadMoreButton').addEventListener('click',function(){openKind('updaterelease');});
-  byId('updateDownloadButton').addEventListener('click',downloadUpdate);
-  byId('updateInstallButton').addEventListener('click',function(){installUpdate(false);});
-  byId('updateStopCopiesButton').addEventListener('click',function(){installUpdate(true);});
+  byId('updateDownloadButton').addEventListener('click',openUpdateDialog);
+  byId('updateInstallButton').addEventListener('click',openUpdateDialog);
+  byId('updateLaterButton').addEventListener('click',function(){var key=updRemindKey(latestUpdateState);if(!key){return;}updSavePrefs({remind:key},function(err){if(!err){notice('The update bar hides '+latestUpdateState.latestVersion+' until this time tomorrow. Help, Settings, Updates still shows it.',false);}});});
+  byId('updDialogGo').addEventListener('click',function(){if(updDialogMode==='install'){installUpdate(byId('updStopCopies').checked);}else{downloadUpdate();}});
+  byId('updDialogCancel').addEventListener('click',closeUpdateDialog);
+  byId('updateDialog').addEventListener('cancel',function(e){if(uiLifecycle!=='active'){e.preventDefault();return;}updDialogMode='';});
+  byId('updDialogReleases').addEventListener('click',function(){openKind('updaterelease');});
+  byId('updPageReleases').addEventListener('click',function(){openKind('updaterelease');});
+  byId('updPageCheck').addEventListener('click',function(){checkForUpdates(true,'manual');});
+  byId('updPageDownload').addEventListener('click',function(){if(typeof closeSettings==='function'){closeSettings();}openUpdateDialog();});
+  byId('updPageInstall').addEventListener('click',function(){if(typeof closeSettings==='function'){closeSettings();}openUpdateDialog();});
+  byId('updAutoCheck').addEventListener('change',function(){var on=this.checked;updSavePrefs({autoCheck:on},function(err){if(!err){notice(on?'Automatic update checks are on.':'Automatic update checks are off. Check for updates still works.',false);}});});
   window.addEventListener('focus',function(){if(uiLifecycle==='active'){checkForUpdates(false,'focus');}});
   document.addEventListener('visibilitychange',function(){if(uiLifecycle==='active'&&!document.hidden){checkForUpdates(false,'focus');}});
   window.addEventListener('pagehide',function(){quiesceInterface('closed');});
@@ -17629,7 +17778,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function openAbout(check){var d=byId('aboutDialog');if(!d.open){if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}byId('aboutClose').focus();if(check){checkForUpdates(true,'manual');}}
   function closeAbout(){var d=byId('aboutDialog');if(d.close){d.close();}else{d.removeAttribute('open');}}
   byId('aboutClose').addEventListener('click',closeAbout);byId('aboutDialog').addEventListener('click',function(e){if(e.target===this){closeAbout();}});
-  byId('aboutShowUpdate').addEventListener('click',function(){closeAbout();var target=byId('updateInstallButton').classList.contains('hidden')?byId('updateDownloadButton'):byId('updateInstallButton');if(!target.classList.contains('hidden')&&!target.disabled){target.focus();}});
+  byId('aboutShowUpdate').addEventListener('click',function(){closeAbout();openUpdateDialog();});
   // The menu bar's menus (File, View, Go, Tools, Help) are wired near the
   // end of this script (mbInit), once every tool exists.
   function isTyping(target){var tag=(target&&target.nodeName||'').toLowerCase();return tag==='input'||tag==='textarea'||tag==='select'||!!(target&&target.isContentEditable);}
@@ -40779,6 +40928,12 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(f&&f.running){it.state='run';it.text='Reading the copy back: '+Math.max(0,Math.min(100,f.percent||0))+'%.';return it;}
     if(f&&!f.passed){it.state='fail';it.text=acFirst(f.summary)||'The copy did not match its record.';if(f.report&&c.planId){it.action=acAct('Open the verification report','data-ac-report',c.name,function(){request('POST','/api/open',{kind:'planverify:'+c.planId+'|'+c.vmId},function(err){if(err){notice('The report could not be opened: '+err,true);}});},f.report);}return it;}
     if(c.disks&&c.disks.length&&!c.disks.every(function(d){return d.verified;})){it.state='warn';it.text='Not every disk was read back at the cutover.';return it;}
+    // A plan cutover reads every disk of its final copy back before it makes
+    // the new VM (vmware_move.go Verify: request.Cutover, since 3.3); one that
+    // does not match fails the cutover. So a plan VM that is cut over passed
+    // it, even with no on-demand Verify copy record, and that record can no
+    // longer be made: the disks are the running VM's now (movebatch_verify.go).
+    if(!f&&!(c.disks&&c.disks.length)&&c.pv&&c.pv.state==='done'&&!c.pv.rolledBack){it.state='ok';it.text='The cutover read every disk back and checked it before the new VM was made.';return it;}
     if(!f&&!(c.disks&&c.disks.length)){it.state='warn';it.text='No read-back check of the disks is recorded for this cutover.';return it;}it.state='ok';it.text=f?acFirst(f.summary):'Every disk was read back and checked at the cutover.';return it;
   }
   function acCxItem(c){
@@ -44533,16 +44688,14 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     });
   }
 
+  // The Updates category always shows (rule 332): it holds Automatic update
+  // checks, Check for updates and the latest release. Only the Test channel
+  // option inside it hides while no test builds are offered.
   function syncSettingsUpdatesTab() {
-    var updField = p4ById('updateChannelSettings');
     var updBtn = p4ById('setTabUpdates');
-    if (!updField || !updBtn) { return; }
-    var isHidden = updField.classList.contains('hidden');
-    updBtn.classList.toggle('hidden', isHidden);
-    updBtn.disabled = isHidden;
-    if (isHidden && settingsActiveTab === 'updates') {
-      selectSettingsTab('general', false);
-    }
+    if (!updBtn) { return; }
+    updBtn.classList.remove('hidden');
+    updBtn.disabled = false;
   }
 
   function selectSettingsTab(tabId, focusTab) {

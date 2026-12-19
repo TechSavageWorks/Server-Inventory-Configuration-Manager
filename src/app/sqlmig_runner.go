@@ -128,7 +128,7 @@ type sqlDB struct {
 	CutAt        time.Time      `json:"cutAt"`
 	TestedAt     time.Time      `json:"testedAt"`
 	Test         *sqlTest       `json:"test,omitempty"`
-	SourceHeld   string         `json:"sourceHeld,omitempty"` // restoring or readonly: what cutover did to the old database
+	SourceHeld   string         `json:"sourceHeld,omitempty"` // restoring, readonly, secondary or review (unconfirmed)
 	RolledBackAt time.Time      `json:"rolledBackAt"`
 	Sync         string         `json:"sync,omitempty"`    // DAG synchronization state on the new server
 	QueueKB      float64        `json:"queueKB,omitempty"` // DAG log send plus redo queue
@@ -300,6 +300,9 @@ func (r *sqlRunner) Load() error {
 			case sqlCutting:
 				d.State, d.Step, d.CutoverAt = sqlFailed, "", time.Time{}
 				d.Error = "The application stopped during the cutover. Check the old database (it may be restoring or read only) and use Roll back or Cut over again."
+				if d.Method == sqlMethodBackup {
+					d.SourceHeld, d.NextTry, d.Error = sqlBackupReview, time.Time{}, sqlBackupReviewMessage
+				}
 			}
 		}
 	}
@@ -595,6 +598,9 @@ func (r *sqlRunner) dueLocked(now time.Time) []sqlWork {
 		}
 		dagDue := map[string][]*sqlDB{}
 		for _, d := range p.Databases {
+			if d.SourceHeld == sqlBackupReview {
+				continue
+			}
 			key := sqlWorkKey(p.ID, d.Name)
 			if _, busy := r.running[key]; busy {
 				continue
@@ -983,12 +989,15 @@ func (r *sqlRunner) moves(p *sqlPlan, d *sqlDB, suffix string) []sqlMove {
 // checkReachable makes sure the new server's SQL Server service can read
 // what the old one wrote.
 func (r *sqlRunner) checkReachable(ctx context.Context, p *sqlPlan, file string) error {
-	res, err := r.run(ctx, p, sqlFileExistsBatch(sqlDst, file))
+	b := sqlFileExistsBatch(sqlDst, file)
+	res, err := r.run(ctx, p, b)
 	if err != nil {
 		return err
 	}
-	rows := sqlResult(res, "exists").rows()
-	if len(rows) == 0 || !rows[0].flag("fileExists") {
+	if !sqlBackupReply(res, b) || len(res[0].Sets) != 1 || len(res[0].rows()) != 1 {
+		return errors.New("The new server did not confirm whether the backup file is visible")
+	}
+	if !res[0].rows()[0].flag("fileExists") {
 		return fmt.Errorf("the new server's SQL Server service (%s) cannot see %s, which the old one wrote. Give both SQL Server service accounts (%s on the old server) read and write access to %s", sqlOr(p.TargetInfo.ServiceAccount, "its service account"), file, sqlOr(p.SourceInfo.ServiceAccount, "its service account"), p.BackupPath)
 	}
 	return nil
@@ -1338,6 +1347,8 @@ func (r *sqlRunner) StartTest(planID, name string) error {
 		err = errors.New(d.Name + " is busy; try again when its step finishes")
 	case d.Test != nil:
 		err = errors.New("a test copy of " + d.Name + " already exists; end that test first")
+	case d.SourceHeld == sqlBackupReview:
+		err = errors.New(sqlBackupReviewMessage)
 	case d.State == sqlDone || d.State == sqlCutting:
 		err = errors.New(d.Name + " is already cut over")
 	case d.Method != sqlMethodBackup && d.Seeded.IsZero():
@@ -1526,6 +1537,8 @@ func (r *sqlRunner) Cutover(planID string, names []string, at time.Time) (int, e
 			return 0, fmt.Errorf("%s is not in the plan", n)
 		}
 		switch {
+		case d.SourceHeld == sqlBackupReview:
+			return 0, errors.New(sqlBackupReviewMessage)
 		case d.State == sqlDone:
 			continue
 		case d.Test != nil:
@@ -1661,7 +1674,121 @@ func (r *sqlRunner) bringBackIfHeld(ctx context.Context, p *sqlPlan, d *sqlDB, c
 	return cause
 }
 
+const sqlBackupReview = "review"
+const sqlBackupReviewMessage = "Keep clients off both databases. Check the original and the restored copy, then reconcile any writes manually. This plan is held for review."
+
+// A lost reply cannot prove that the old database is fenced or that the
+// destination is unused. Neither automatic retry nor rollback is safe here.
+func (r *sqlRunner) holdBackup(d *sqlDB, cause error) error {
+	r.mu.Lock()
+	d.SourceHeld = sqlBackupReview
+	d.CutoverAt, d.NextTry = time.Time{}, time.Time{}
+	r.mu.Unlock()
+	return fmt.Errorf("%v. %s", cause, sqlBackupReviewMessage)
+}
+
+func sqlBackupReply(result []sqlBatchResult, b sqlBatch) bool {
+	return len(result) == 1 && result[0].Name == b.Name && result[0].OK && result[0].Error == ""
+}
+
+func sqlBackupFailure(result []sqlBatchResult, b sqlBatch) bool {
+	return len(result) == 1 && result[0].Name == b.Name && !result[0].OK && strings.TrimSpace(result[0].Error) != "" && len(result[0].Sets) == 0
+}
+
+// Check a fresh connection, including the state reported inside the database.
+// The old server must still be the database the operator selected.
+func (r *sqlRunner) backupAccess(ctx context.Context, p *sqlPlan, side, name string, id int, readOnly bool) error {
+	b := sqlBackupAccessBatch(side, name)
+	out, err := r.run(ctx, p, b)
+	if err != nil {
+		return err
+	}
+	if !sqlBackupReply(out, b) || len(out[0].Sets) != 1 || len(out[0].rows()) != 1 {
+		return fmt.Errorf("%s did not return one access result for %s", side, name)
+	}
+	row := out[0].rows()[0]
+	if (side == sqlOn || readOnly) && row.str("ac") != "0" {
+		if row.str("ac") == "1" {
+			return errors.New(sqlAutoCloseReason)
+		}
+		return fmt.Errorf("could not confirm AUTO_CLOSE is off for %s", name)
+	}
+	mode := "READ_WRITE"
+	if readOnly {
+		mode = "READ_ONLY"
+	}
+	if row.str("db") != name || row.int("dbid") <= 4 || (side == sqlOn && row.int("dbid") != id) ||
+		row.str("state") != "ONLINE" || row.str("ro") != sqlBit(readOnly) || row.str("mode") != mode {
+		return fmt.Errorf("%s could not confirm %s is online and %s", side, name, mode)
+	}
+	return nil
+}
+
+// A failed restore can leave an online copy. Restore write access on the old
+// server only after a definite refusal and a fresh, unrestricted catalog read.
+func (r *sqlRunner) backupTargetFree(ctx context.Context, p *sqlPlan, name string) error {
+	b := sqlBatch{On: sqlDst, Name: "check destination " + name, Kind: "backupempty", Timeout: 60, Args: map[string]string{"db": name},
+		SQL: "SET NOCOUNT ON; SELECT CASE WHEN IS_SRVROLEMEMBER(N'sysadmin') = 1 AND NOT EXISTS " +
+			"(SELECT 1 FROM sys.databases WHERE name = " + sqlStr(name) + ") THEN 1 ELSE 0 END AS vacant;"}
+	out, err := r.run(ctx, p, b)
+	if err != nil {
+		return err
+	}
+	if !sqlBackupReply(out, b) || len(out[0].Sets) != 1 || len(out[0].rows()) != 1 || out[0].rows()[0].str("vacant") != "1" {
+		return fmt.Errorf("could not confirm that %s is unused on the new server", name)
+	}
+	return nil
+}
+
+// Do not restore write access on a stale source or if another copy might
+// be serving. This is only for a confirmed failure before handoff.
+func (r *sqlRunner) recoverBackupSource(ctx context.Context, p *sqlPlan, d *sqlDB, cause error) error {
+	if err := r.backupTargetFree(ctx, p, d.target()); err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	if d.Facts.ReadOnly {
+		return fmt.Errorf("%v. The original database remains read-only", cause)
+	}
+	r.setStep(d, "Restoring access on the old server and checking both databases.")
+	b := sqlRollbackSourceBatch(d.Name, &d.Facts, d.Method)
+	out, err := r.run(ctx, p, b)
+	if err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	if !sqlBackupReply(out, b) || len(out[0].Sets) != 1 || len(out[0].rows()) != 1 || out[0].rows()[0].str("status") != "ONLINE" {
+		return r.holdBackup(d, fmt.Errorf("%v. Missing confirmation that the original database is online", cause))
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, false); err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	if err := r.backupTargetFree(ctx, p, d.target()); err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	r.mu.Lock()
+	d.SourceHeld = ""
+	r.mu.Unlock()
+	return fmt.Errorf("%v. The old database was brought back online and the destination is unused", cause)
+}
+
 func (r *sqlRunner) cutoverBackup(ctx context.Context, p *sqlPlan, d *sqlDB) error {
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, d.Facts.ReadOnly); err != nil {
+		return err
+	}
+	if err := r.backupTargetFree(ctx, p, d.target()); err != nil {
+		return err
+	}
+	// Persist the in-progress state before the first write. A restart must
+	// leave this operation held, even if the reply never arrives.
+	r.mu.Lock()
+	d.CutoverAt = time.Time{}
+	err := r.saveLocked()
+	r.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	if d.Facts.Encrypted {
 		if err := r.ensureCert(ctx, p, d); err != nil {
 			return err
@@ -1669,26 +1796,65 @@ func (r *sqlRunner) cutoverBackup(ctx context.Context, p *sqlPlan, d *sqlDB) err
 	}
 	r.setStep(d, "Setting the old database read only.")
 	if !d.Facts.ReadOnly {
-		if _, err := r.run(ctx, p, sqlReadOnlyBatch(d.Name)); err != nil {
-			return r.bringBackIfHeld(ctx, p, d, err)
+		b := sqlReadOnlyBatch(d.Name)
+		result, err := r.run(ctx, p, b)
+		if err != nil {
+			return r.holdBackup(d, err)
 		}
+		if !sqlBackupReply(result, b) {
+			return r.holdBackup(d, errors.New("Missing read-only confirmation"))
+		}
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
+		return r.holdBackup(d, err)
+	}
+	if !d.Facts.ReadOnly {
 		r.mu.Lock()
 		d.SourceHeld = "readonly"
-		r.saveLocked()
+		err = r.saveLocked()
 		r.mu.Unlock()
+		if err != nil {
+			return r.holdBackup(d, err)
+		}
 	}
 	now := r.now()
 	file := sqlBackupFile(p, d.Name, "copy", now)
 	r.setStep(d, "Backing up "+sqlSizeText(d.Facts.DataMB)+" on the old server.")
-	if _, err := r.run(ctx, p, sqlCreateFolderBatch(sqlOn, filepath.Dir(strings.ReplaceAll(file, `\`, "/"))), sqlBackupFullBatch(p, d.Name, file, true, p.SourceInfo.Compression)); err != nil {
-		return r.bringBack(ctx, p, d, err)
+	folder := sqlCreateFolderBatch(sqlOn, filepath.Dir(strings.ReplaceAll(file, `\`, "/")))
+	backup := sqlBackupFullBatch(p, d.Name, file, true, p.SourceInfo.Compression)
+	out, err := r.run(ctx, p, folder, backup)
+	if err != nil {
+		if sqlBackupFailure(out, folder) || (len(out) == 2 && sqlBackupReply(out[:1], folder) && sqlBackupFailure(out[1:], backup)) {
+			return r.recoverBackupSource(ctx, p, d, err)
+		}
+		return r.holdBackup(d, err)
+	}
+	if len(out) != 2 || !sqlBackupReply(out[:1], folder) || !sqlBackupReply(out[1:], backup) {
+		return r.holdBackup(d, errors.New("Missing backup confirmation"))
 	}
 	if err := r.checkReachable(ctx, p, file); err != nil {
-		return r.bringBack(ctx, p, d, err)
+		return r.holdBackup(d, err)
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
+		return r.holdBackup(d, err)
+	}
+	if err := r.backupTargetFree(ctx, p, d.target()); err != nil {
+		return r.holdBackup(d, err)
 	}
 	r.setStep(d, "Restoring on the new server.")
-	if _, err := r.run(ctx, p, sqlRestoreFullBatch(d.target(), file, r.moves(p, d, ""), false, d.Facts.CDC)); err != nil {
-		return r.bringBack(ctx, p, d, err)
+	restore := sqlRestoreFullBatch(d.target(), file, r.moves(p, d, ""), false, d.Facts.CDC)
+	out, err = r.run(ctx, p, restore)
+	if err != nil {
+		if sqlBackupFailure(out, restore) {
+			return r.recoverBackupSource(ctx, p, d, err)
+		}
+		return r.holdBackup(d, err)
+	}
+	if !sqlBackupReply(out, restore) {
+		return r.holdBackup(d, errors.New("Missing restore confirmation"))
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
+		return r.holdBackup(d, err)
 	}
 	r.mu.Lock()
 	d.Seeded = r.now().UTC()
@@ -1701,7 +1867,22 @@ func (r *sqlRunner) cutoverBackup(ctx context.Context, p *sqlPlan, d *sqlDB) err
 func (r *sqlRunner) finishDB(ctx context.Context, p *sqlPlan, d *sqlDB) error {
 	r.setStep(d, "Putting back user access, TRUSTWORTHY, the owner and user mappings.")
 	note := ""
-	if _, err := r.run(ctx, p, sqlAfterRestoreBatch(d.target(), &d.Facts, p.TargetInfo.Major)); err != nil {
+	after := sqlAfterRestoreBatch(d.target(), &d.Facts, p.TargetInfo.Major)
+	out, err := r.run(ctx, p, after)
+	if d.Method == sqlMethodBackup {
+		if err != nil {
+			return r.holdBackup(d, err)
+		}
+		if !sqlBackupReply(out, after) {
+			return r.holdBackup(d, errors.New("Missing destination access confirmation"))
+		}
+		if err := r.backupAccess(ctx, p, sqlDst, d.target(), 0, d.Facts.ReadOnly); err != nil {
+			return r.holdBackup(d, err)
+		}
+		if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
+			return r.holdBackup(d, err)
+		}
+	} else if err != nil {
 		note = "The database is online on the new server, but finishing touches failed: " + err.Error()
 	}
 	r.mu.Lock()
@@ -1863,6 +2044,10 @@ func (r *sqlRunner) Rollback(ctx context.Context, planID string, names []string)
 		if d == nil {
 			r.mu.Unlock()
 			return fmt.Errorf("%s is not in the plan", n)
+		}
+		if d.SourceHeld == sqlBackupReview {
+			r.mu.Unlock()
+			return errors.New(sqlBackupReviewMessage)
 		}
 		if d.State != sqlDone && d.SourceHeld == "" {
 			continue
@@ -2084,6 +2269,14 @@ func (r *sqlRunner) aliasSPNs(p *sqlPlan) []string {
 func (r *sqlRunner) MoveAlias(ctx context.Context, planID string) error {
 	r.mu.Lock()
 	p, err := r.planLocked(planID)
+	if err == nil {
+		for _, d := range p.Databases {
+			if d.SourceHeld == sqlBackupReview || d.State == sqlCutting && d.Method == sqlMethodBackup {
+				err = errors.New(sqlBackupReviewMessage)
+				break
+			}
+		}
+	}
 	r.mu.Unlock()
 	if err != nil {
 		return err
@@ -2320,6 +2513,9 @@ func (r *sqlRunner) Delete(planID string) error {
 	for _, d := range p.Databases {
 		if d.Test != nil {
 			return errors.New("end the test of " + d.Name + " first")
+		}
+		if d.SourceHeld == sqlBackupReview {
+			return errors.New(sqlBackupReviewMessage)
 		}
 		if d.SourceHeld != "" && d.State != sqlDone {
 			return errors.New(d.Name + " is stopped on the old server by a cutover that did not finish; roll it back first")

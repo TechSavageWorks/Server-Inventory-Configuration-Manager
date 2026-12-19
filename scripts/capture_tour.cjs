@@ -218,7 +218,7 @@ R['transfer-resume']={query:'?example=transfer',focus:'#rpTransferMeters',go:asy
  await click(p,'#rpTransferMeters summary');
  await p.locator('#rpTransferMeters').evaluate(e=>e.scrollIntoView({block:'center'}));
 }};
-R['service-rehearsal']={query:'?example=rehearsal',focus:'#rpCutLive',go:async p=>{
+R['service-rehearsal']={query:'?example=rehearsal',go:async p=>{
  await migrationTask(p,'ag5|j-app03','rpCutOpen');
  await click(p,'#rpCutForm .rp-rehearse summary');
  await p.locator('#rpCutRehearse').check();

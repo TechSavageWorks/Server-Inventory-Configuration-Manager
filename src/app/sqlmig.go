@@ -172,6 +172,7 @@ type sqlDatabase struct {
 	Compat      int       `json:"compat"`
 	Collation   string    `json:"collation"`
 	ReadOnly    bool      `json:"readOnly"`
+	AutoClose   bool      `json:"autoClose,omitempty"`
 	UserAccess  string    `json:"userAccess"`
 	Encrypted   bool      `json:"encrypted"`
 	Owner       string    `json:"owner"`
@@ -420,7 +421,7 @@ func sqlParseDatabases(inst *sqlInstance, dbs, files, volumes, ags, ep []sqlRow)
 	for _, r := range dbs {
 		inst.Databases = append(inst.Databases, sqlDatabase{
 			Name: r.str("name"), ID: r.int("id"), State: r.str("state"), Recovery: r.str("recovery"), Compat: r.int("compat"),
-			Collation: r.str("collation"), ReadOnly: r.flag("readOnly"), UserAccess: r.str("userAccess"), Encrypted: r.flag("encrypted"),
+			Collation: r.str("collation"), ReadOnly: r.flag("readOnly"), AutoClose: r.flag("autoClose"), UserAccess: r.str("userAccess"), Encrypted: r.flag("encrypted"),
 			Owner: r.str("owner"), Trustworthy: r.flag("trustworthy"), DBChaining: r.flag("dbChaining"), Broker: r.flag("broker"),
 			CDC: r.flag("cdc"), Replicated: r.flag("replicated"), Mirrored: r.flag("mirrored"), Containment: r.str("containment"),
 			DataMB: r.num("dataMB"), LogMB: r.num("logMB"), Filestream: r.int("filestreamFiles") > 0, InMemory: r.int("inMemory") > 0,
@@ -471,6 +472,8 @@ type sqlChoice struct {
 	Unavailable map[string]string `json:"unavailable"`
 }
 
+const sqlAutoCloseReason = "The original database can reopen for writes with AUTO_CLOSE enabled. Ask a database administrator to review and disable AUTO_CLOSE before backup and restore, then read both servers again."
+
 func sqlRecommend(src, dst *sqlInstance, db *sqlDatabase) sqlChoice {
 	c := sqlChoice{Unavailable: map[string]string{}}
 	c.Available = append(c.Available, sqlMethodBackup)
@@ -497,6 +500,9 @@ func sqlRecommend(src, dst *sqlInstance, db *sqlDatabase) sqlChoice {
 		c.Method, c.Why = sqlMethodBackup, "It is small ("+sqlSizeText(size)+"), so a backup and restore at cutover takes only minutes."
 	default:
 		c.Method, c.Why = sqlMethodLogShip, "It is "+sqlSizeText(size)+", so it is copied ahead and kept a few minutes behind with log backups. Cutover copies only the last log backup."
+	}
+	if db.AutoClose && c.Method == sqlMethodBackup {
+		c.Why = sqlAutoCloseReason
 	}
 	return c
 }
@@ -648,6 +654,9 @@ func sqlCheckPlan(src, dst *sqlInstance, p *sqlPlan) []sqlFinding {
 		}
 		method := d.Method
 		choice := sqlRecommend(src, dst, db)
+		if method == sqlMethodBackup && db.AutoClose {
+			add(d.Name, "blocker", "auto-close", sqlAutoCloseReason)
+		}
 		if method == sqlMethodLogShip && strings.EqualFold(db.Recovery, "SIMPLE") && !d.SwitchToFull {
 			add(d.Name, "blocker", "simple", "Log shipping needs the full recovery model. Tick Switch to full recovery, or use backup and restore.")
 		}
