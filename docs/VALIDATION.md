@@ -1,3 +1,11 @@
+## SIMM 3.6.15 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.15 | `0307d489` | 50451909248 (success) | `b5be96d821fe78c705694f067c4eff519ee4198e2fd9a72611c49c70d53be7f8` |
+
+Published 2026-12-19 06:10 UTC with 18 assets; the public update feed (`releases/latest/download/update-manifest.json`) served 3.6.15 with a checksum matching the published EXE (51,517,224 bytes). Signing: valid, timestamped. The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1099 and #1100, and the batch #1101 reused the Windows pass. Not field-validated: the right-side fold drawers (rule 330) on Windows Server 2012 with Edge 109.
+
 ## SIMM 3.6.13 and 3.6.14 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
