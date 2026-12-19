@@ -1,3 +1,11 @@
+## SIMM 3.6.19 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.19 | `83106012` | 50481185688 (success) | `8433910fc7d567b617f0e94d5378ce36c4b57b108a7c37a5669de5501dbdfc0b` |
+
+Published 2026-12-19 11:30 UTC with 18 assets; the public update feed served 3.6.19 with 3 banner notes, 4 details and a checksum matching the published EXE (51,396,400 bytes). Signing step passed in the release build. The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1111 and #1121, and the batch #1122 reused it. Not field-validated: an interactive Windows upgrade from 3.6.18, and the native install progress window (first shown when 3.6.19 updates to a later version).
+
 ## SIMM 3.6.17 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
