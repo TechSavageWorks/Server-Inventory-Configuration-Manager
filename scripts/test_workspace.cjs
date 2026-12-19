@@ -3186,7 +3186,13 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert.equal(await f.page.locator('#vmRolesGrid .vm-role.here h4').textContent(),'The Hyper-V host that will run the VM');assert((await f.page.locator('#vmRolesFlow').textContent()).includes('this application on the Hyper-V host'));
   await f.page.setViewportSize({width:1440,height:1000});await f.page.locator('#vmwareBody').evaluate(e=>e.scrollTop=0);await f.page.screenshot({path:shots+'/vmware-roles-1440x1000.png'});
   await goTool(f,'movevms');await aboutOpen(f);await f.page.locator('#vmRoles > summary').click();await openVm(f,'vm-app01');await f.page.locator('#vmMoveCopy').waitFor({state:'attached'});
-  assert.equal(await f.page.locator('#vmMoveFolder').getAttribute('placeholder'),'D:\\Migration\\VMware-Copies\\APP01');
+  // Sign-in updates its panel immediately, then the status poll rebuilds
+  // the move form. Enter the path once before that redraw and verify it survives.
+  const copyFolder=f.page.locator('#vmMoveFolder');
+  assert.equal(await copyFolder.getAttribute('placeholder'),'D:\\Migration\\VMware-Copies\\APP01');
+  await copyFolder.fill('E:\\Copies\\APP01');
+  assert.equal(await copyFolder.inputValue(),'E:\\Copies\\APP01','the selected folder was entered');
+  const beforeGuestSignIn=await copyFolder.elementHandle();
   assert((await f.page.locator('#vmMove').textContent()).includes('No Hyper-V switch is named for VM-Servers'));
   assert(await f.page.locator('input[data-vm-move="quiesce"]').isChecked());
   // No-touch cutover: start, disconnect the old VM and fix up are on by default.
@@ -3207,7 +3213,9 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.locator('#vmGaRemember').check();await f.page.locator('#vmGaPassword').fill('Synthetic-Guest-2');await f.page.locator('#vmGaPassword').press('Enter');
   await f.page.waitForFunction(()=>document.querySelector('#vmGaPanel').textContent.includes('kept encrypted for your Windows account'));
   assert.deepEqual(vmwareCalls(f,'guest-auto').at(-1).body,{user:'EXAMPLE\\admin',password:'Synthetic-Guest-2',remember:true});
-  await f.page.locator('#vmMoveFolder').fill('E:\\Copies\\APP01');
+  await f.page.waitForFunction(field=>!field.isConnected,beforeGuestSignIn,{timeout:10000});
+  await beforeGuestSignIn.dispose();
+  assert.equal(await copyFolder.inputValue(),'E:\\Copies\\APP01','the selected folder survives the guest sign-in redraw');
   await foldsClose(f);await viaTask(f,'#vmMoveCopy');assert(await f.page.locator('#migrateDialog').isVisible());
   const copyText=await f.page.locator('#migrateDialogText').textContent();assert(copyText.includes('changed block tracking')&&copyText.includes('E:\\Copies\\APP01'),copyText);
   assert(await f.page.locator('#migrateConfirmButton').isDisabled());await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmInput').press('Enter');

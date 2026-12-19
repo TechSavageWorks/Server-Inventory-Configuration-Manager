@@ -183,6 +183,18 @@ func (f *sqlFake) one(b sqlBatch) ([]sqlRow, error) {
 		}
 		t.status = "ONLINE"
 		return nil, nil
+	case "backupempty":
+		return []sqlRow{{"vacant": sqlBit(f.side(b.On)[db] == nil)}}, nil
+	case "backupaccess":
+		t := f.side(b.On)[db]
+		if t == nil {
+			return nil, nil
+		}
+		mode := "READ_WRITE"
+		if t.readOnly {
+			mode = "READ_ONLY"
+		}
+		return []sqlRow{{"db": db, "dbid": t.id, "state": t.status, "ac": "0", "ro": sqlBit(t.readOnly), "mode": mode}}, nil
 	case "readonly":
 		f.src[db].readOnly = true
 		return nil, nil
@@ -282,8 +294,8 @@ func sqlTestInstances() (*sqlInstance, *sqlInstance) {
 		return []sqlFile{{Logical: n, Type: "ROWS", Physical: `D:\Data\` + n + ".mdf", FileID: 1}, {Logical: n + "_log", Type: "LOG", Physical: `L:\Log\` + n + "_log.ldf", FileID: 2}}
 	}
 	src.Databases = []sqlDatabase{
-		{Name: "Sales", State: "ONLINE", Recovery: "FULL", UserAccess: "MULTI_USER", DataMB: 60000, LogMB: 4000, Owner: "sa", Files: files("Sales")},
-		{Name: "Small", State: "ONLINE", Recovery: "SIMPLE", UserAccess: "MULTI_USER", DataMB: 500, LogMB: 100, Owner: "sa", Files: files("Small")},
+		{Name: "Sales", ID: 5, State: "ONLINE", Recovery: "FULL", UserAccess: "MULTI_USER", DataMB: 60000, LogMB: 4000, Owner: "sa", Files: files("Sales")},
+		{Name: "Small", ID: 6, State: "ONLINE", Recovery: "SIMPLE", UserAccess: "MULTI_USER", DataMB: 500, LogMB: 100, Owner: "sa", Files: files("Small")},
 		{Name: "master", State: "ONLINE", Recovery: "SIMPLE"},
 	}
 	return src, dst
@@ -304,7 +316,7 @@ func newSQLTestEnv(t *testing.T) *sqlTestEnv {
 	e := &sqlTestEnv{fake: newSQLFake(), now: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), dns: map[string]sqlDNSResult{}}
 	e.src, e.dst = sqlTestInstances()
 	for _, d := range e.src.Databases {
-		e.fake.src[d.Name] = &sqlFakeDB{status: "ONLINE", lsn: 1000, access: "MULTI_USER"}
+		e.fake.src[d.Name] = &sqlFakeDB{id: d.ID, status: d.State, readOnly: d.ReadOnly, lsn: 1000, access: "MULTI_USER"}
 	}
 	e.r = newSQLRunner(filepath.Join(t.TempDir(), "sql-plans.json"))
 	e.r.exec = e.fake.exec
@@ -522,6 +534,272 @@ func TestSQLLogShippingSeedsSyncsTestsCutsOverAndRollsBack(t *testing.T) {
 		if strings.Contains(s, "DROP DATABASE [Sales]") {
 			t.Fatal("rollback dropped a database")
 		}
+	}
+}
+
+func TestSQLAutoClosePreflightAppliesToBackupOnly(t *testing.T) {
+	e := newSQLTestEnv(t)
+	small := e.src.database("Small")
+	small.AutoClose = true
+	if choice := sqlRecommend(e.src, e.dst, small); choice.Why != sqlAutoCloseReason {
+		t.Fatal("recommended method hid the AUTO_CLOSE requirement")
+	}
+	plan := &sqlPlan{BackupPath: `\\files\sqlmove`, Databases: []*sqlDB{{Name: "Small", Method: sqlMethodBackup}}}
+	blocked := sqlBlockers(sqlCheckPlan(e.src, e.dst, plan))
+	if len(blocked) != 1 || !strings.Contains(sqlFindingText(blocked[0]), "AUTO_CLOSE") {
+		t.Fatalf("missing AUTO_CLOSE warning: %+v", blocked)
+	}
+	e.src.database("Sales").AutoClose = true
+	plan.Databases = []*sqlDB{{Name: "Sales", Method: sqlMethodLogShip}}
+	if b := sqlBlockers(sqlCheckPlan(e.src, e.dst, plan)); len(b) != 0 {
+		t.Fatalf("backup rule affected log shipping: %+v", b)
+	}
+}
+
+func TestSQLBackupInterruptedCutoverStaysHeld(t *testing.T) {
+	e := newSQLTestEnv(t)
+	p := e.create(t, sqlDBInput{Name: "Small", Method: sqlMethodBackup})
+	e.r.mu.Lock()
+	d := e.r.plans[0].Databases[0]
+	d.State, d.CutoverAt, d.NextTry = sqlCutting, e.now, e.now
+	err := e.r.saveLocked()
+	e.r.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newSQLRunner(e.r.path)
+	r.exec = e.fake.exec
+	if err := r.Load(); err != nil {
+		t.Fatal(err)
+	}
+	r.Tick()
+	saved := r.View()[0].Databases[0]
+	if saved.SourceHeld != sqlBackupReview || saved.Error != sqlBackupReviewMessage || !saved.CutoverAt.IsZero() ||
+		!saved.NextTry.IsZero() || len(r.Running()) != 0 || len(e.fake.kinds) != 0 {
+		t.Fatal("a restart did not preserve the interrupted cutover for review")
+	}
+	if _, err := r.Cutover(p.ID, []string{"Small"}, time.Time{}); err == nil {
+		t.Fatal("accepted a repeat cutover with no ownership evidence")
+	}
+}
+
+func TestSQLBackupRequiresIndependentAccessChecks(t *testing.T) {
+	for _, fault := range []string{
+		"wrong source", "auto close", "unknown auto close", "late auto close",
+		"lost read-only reply", "missing", "duplicate", "catalog", "writable", "offline",
+		"lost backup reply", "changed after backup", "target appeared", "changed after restore", "target",
+		"lost restore reply", "error with live copy", "missing finish reply", "late loss of isolation",
+	} {
+		t.Run(fault, func(t *testing.T) {
+			e := newSQLTestEnv(t)
+			p := e.create(t, sqlDBInput{Name: "Small", TargetName: "Replacement", Method: sqlMethodBackup})
+			e.r.exec = func(ctx context.Context, plan *sqlPlan, batches []sqlBatch) ([]sqlBatchResult, error) {
+				out, err := e.fake.exec(ctx, plan, batches)
+				if fault == "lost backup reply" && len(batches) == 2 && batches[1].Kind == "backupfull" {
+					return out[:1], nil
+				}
+				if err != nil || len(batches) != 1 || len(out) != 1 {
+					return out, err
+				}
+				b := batches[0]
+				switch b.Kind {
+				case "readonly":
+					if fault == "lost read-only reply" {
+						return nil, nil
+					}
+				case "backupempty":
+					if fault == "target appeared" && e.fake.count("backupfull") > 0 {
+						out[0].rows()[0]["vacant"] = "0"
+					}
+				case "restorefull":
+					if fault == "lost restore reply" {
+						return nil, nil
+					}
+					if fault == "error with live copy" {
+						return []sqlBatchResult{{Name: b.Name, Error: "restore reported a failure"}}, nil
+					}
+				case "after":
+					if fault == "missing finish reply" {
+						return nil, nil
+					}
+				}
+				if b.Kind != "backupaccess" {
+					return out, nil
+				}
+				row := out[0].rows()[0]
+				if b.On == sqlDst {
+					if fault == "target" {
+						row["mode"], row["ro"] = "READ_ONLY", "1"
+					}
+					return out, nil
+				}
+				switch fault {
+				case "wrong source":
+					row["dbid"] = 99
+				case "auto close":
+					row["ac"] = "1"
+				case "unknown auto close":
+					delete(row, "ac")
+				}
+				if e.fake.count("readonly") == 0 {
+					return out, nil
+				}
+				switch fault {
+				case "late auto close":
+					row["ac"] = "1"
+				case "missing":
+					return nil, nil
+				case "duplicate":
+					return append(out, out[0]), nil
+				case "catalog":
+					row["ro"] = "0"
+				case "writable":
+					row["mode"] = "READ_WRITE"
+				case "offline":
+					row["state"] = "OFFLINE"
+				case "changed after backup":
+					if e.fake.count("backupfull") > 0 {
+						row["ro"], row["mode"] = "0", "READ_WRITE"
+					}
+				case "late loss of isolation":
+					if e.fake.count("after") > 0 {
+						row["ro"], row["mode"] = "0", "READ_WRITE"
+					}
+				case "changed after restore":
+					if e.fake.count("restorefull") > 0 {
+						row["ro"], row["mode"] = "0", "READ_WRITE"
+					}
+				}
+				return out, nil
+			}
+			if _, err := e.r.Cutover(p.ID, []string{"Small"}, time.Time{}); err != nil {
+				t.Fatal(err)
+			}
+			e.idle(t)
+			d := e.db(t, p.ID, "Small")
+			if d.State != sqlFailed || !d.CutAt.IsZero() || !d.CutoverAt.IsZero() || !d.NextTry.IsZero() || d.Error == "" {
+				t.Fatalf("failed check did not hold: %+v", d)
+			}
+			if e.fake.count("rollbacksource")+e.fake.count("offline") != 0 {
+				t.Fatal("a read failure changed database access")
+			}
+			if fault == "wrong source" || fault == "auto close" || fault == "unknown auto close" {
+				if e.fake.count("backupaccess") != 1 || e.fake.count("readonly") != 0 {
+					t.Fatal("unsafe source changed before cutover")
+				}
+				return
+			}
+			if e.fake.count("readonly") != 1 || d.SourceHeld != sqlBackupReview {
+				t.Fatal("the read-only attempt must be recorded once and held")
+			}
+			if fault != "target" && fault != "missing finish reply" && fault != "late loss of isolation" && e.fake.count("after") != 0 {
+				t.Fatal("the destination was opened before the source was confirmed")
+			}
+			switch fault {
+			case "target", "lost restore reply", "changed after restore", "error with live copy", "missing finish reply", "late loss of isolation":
+				if e.fake.count("restorefull") != 1 {
+					t.Fatal("did not reach restore")
+				}
+			case "changed after backup", "lost backup reply", "target appeared":
+				if e.fake.count("backupfull") != 1 || e.fake.count("restorefull") != 0 {
+					t.Fatal("source drift did not block restore")
+				}
+			default:
+				if e.fake.count("backupfull") != 0 {
+					t.Fatal("unverified source was copied")
+				}
+			}
+			// Reopen without either endpoint. The same plan must stay blocked.
+			r := newSQLRunner(e.r.path)
+			if err := r.Load(); err != nil {
+				t.Fatal(err)
+			}
+			r.exec = e.fake.exec
+			n := len(e.fake.kinds)
+			r.Tick()
+			if _, err := r.Cutover(p.ID, []string{"Small"}, time.Time{}); err == nil {
+				t.Fatal("held cutover was submitted again")
+			}
+			if err := r.Rollback(context.Background(), p.ID, []string{"Small"}); err == nil {
+				t.Fatal("uncertain ownership allowed a rollback")
+			}
+			if err := r.StartTest(p.ID, "Small"); err == nil {
+				t.Fatal("held plan started a test restore")
+			}
+			if err := r.MoveAlias(context.Background(), p.ID); err == nil || err.Error() != sqlBackupReviewMessage {
+				t.Fatal("alias change was not held for review")
+			}
+			if len(e.fake.kinds) != n || r.Delete(p.ID) == nil {
+				t.Fatal("reopening made a request or lost the review record")
+			}
+		})
+	}
+}
+
+func TestSQLBackupRecoveryRequiresConfirmation(t *testing.T) {
+	for _, fault := range []string{"file check", "partial failure", "lost reply", "wrong status", "still read-only", "target appeared"} {
+		t.Run(fault, func(t *testing.T) {
+			e := newSQLTestEnv(t)
+			p := e.create(t, sqlDBInput{Name: "Small", Method: sqlMethodBackup})
+			e.fake.fail["restorefull"] = "Not enough disk space"
+			e.r.exec = func(ctx context.Context, plan *sqlPlan, batches []sqlBatch) ([]sqlBatchResult, error) {
+				out, err := e.fake.exec(ctx, plan, batches)
+				if err != nil || len(batches) != 1 || len(out) != 1 {
+					return out, err
+				}
+				switch batches[0].Kind {
+				case "exists":
+					if fault == "file check" {
+						return nil, nil
+					}
+				case "restorefull":
+					if fault == "partial failure" {
+						out[0].Error = ""
+					}
+				case "rollbacksource":
+					if fault == "lost reply" {
+						return nil, nil
+					}
+					if fault == "wrong status" {
+						out[0].rows()[0]["status"] = "OFFLINE"
+					}
+				case "backupaccess":
+					if fault == "still read-only" && e.fake.count("rollbacksource") > 0 {
+						out[0].rows()[0]["ro"], out[0].rows()[0]["mode"] = "1", "READ_ONLY"
+					}
+				case "backupempty":
+					if fault == "target appeared" && e.fake.count("rollbacksource") > 0 {
+						out[0].rows()[0]["vacant"] = "0"
+					}
+				}
+				return out, err
+			}
+			if _, err := e.r.Cutover(p.ID, []string{"Small"}, time.Time{}); err != nil {
+				t.Fatal(err)
+			}
+			e.idle(t)
+			d := e.db(t, p.ID, "Small")
+			if d.State != sqlFailed || d.SourceHeld != sqlBackupReview || !strings.Contains(d.Error, sqlBackupReviewMessage) ||
+				strings.Contains(d.Error, "brought back online") || !d.CutoverAt.IsZero() || !d.NextTry.IsZero() {
+				t.Fatalf("uncertain recovery was not held: %+v", d)
+			}
+			wantRestore, wantRecovery := 1, 1
+			if fault == "file check" {
+				wantRestore, wantRecovery = 0, 0
+			} else if fault == "partial failure" {
+				wantRecovery = 0
+			}
+			r := newSQLRunner(e.r.path)
+			if err := r.Load(); err != nil {
+				t.Fatal(err)
+			}
+			r.exec = e.fake.exec
+			r.Tick()
+			if err := r.Rollback(context.Background(), p.ID, []string{"Small"}); err == nil ||
+				e.fake.count("restorefull") != wantRestore || e.fake.count("rollbacksource") != wantRecovery || len(r.Running()) != 0 {
+				t.Fatal("unexpected restore or recovery attempt")
+			}
+		})
 	}
 }
 

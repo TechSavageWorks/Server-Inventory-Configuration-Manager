@@ -107,6 +107,9 @@ type vmReceiverConfig struct {
 	// restart this computer into its own disks once the failback finished:
 	// POST /v1/restart with the code, refused while a copy is open.
 	Restart func() error
+	// LeavePE is only available on the isolated, optical-only receiver.
+	// It powers off the guest, never restarts into a duplicate identity.
+	LeavePE func() error
 	// TargetHandler serves authenticated /v1/target/* requests when this
 	// receiver runs on a Windows Target Service or GUI host.
 	TargetHandler http.Handler
@@ -146,6 +149,7 @@ type vmReceiver struct {
 	sessions   map[string]*vmReceiverSession
 	expanding  bool // drive layout reserved by the paired Windows target
 	restart    func() error
+	leavePE    func() error
 	restarting bool // reserved until a failed start or the receiver exits
 	names      map[string]string
 	// holds are disk names a VM was started from (a test failover or the
@@ -574,7 +578,7 @@ func startVMReceiverWith(address string, config vmReceiverConfig, log func(strin
 		return nil, err
 	}
 	stopping, stopAll := context.WithCancel(context.Background())
-	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, space: config.Space, version: config.Version, hostName: hostName, restart: config.Restart, targetHandler: config.TargetHandler}
+	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, space: config.Space, version: config.Version, hostName: hostName, restart: config.Restart, leavePE: config.LeavePE, targetHandler: config.TargetHandler}
 	dir := folder
 	if dir == "" {
 		dir = records
@@ -870,6 +874,8 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		r.lifecycle(w, request, strings.TrimPrefix(request.URL.Path, vmReceiverAPI))
 	case "restart":
 		r.restartRequest(w, request)
+	case "leave-pe":
+		r.powerRequest(w, request, r.leavePE, true)
 	default:
 		vmReceiverError(w, http.StatusNotFound, "not found")
 	}
@@ -1913,11 +1919,15 @@ const vmReceiverComparing = "comparing"
 // (rule 224). Only a receiver started with a restart (failback media) takes
 // it, and never while a copy is open.
 func (r *vmReceiver) restartRequest(w http.ResponseWriter, request *http.Request) {
+	r.powerRequest(w, request, r.restart, false)
+}
+
+func (r *vmReceiver) powerRequest(w http.ResponseWriter, request *http.Request, start func() error, off bool) {
 	if request.Method != http.MethodPost {
 		vmReceiverError(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	if r.restart == nil {
+	if start == nil || off && r.restart != nil || !off && r.leavePE != nil {
 		vmReceiverError(w, http.StatusNotFound, "this receiver does not restart the computer")
 		return
 	}
@@ -1939,7 +1949,12 @@ func (r *vmReceiver) restartRequest(w http.ResponseWriter, request *http.Request
 	// Start the restart before answering (Codex on PR 729): the console
 	// closes the failback record only on an ok, so a restart that cannot
 	// start answers an error and the record stays to try again.
-	if err := r.restart(); err != nil {
+	if err := start(); err != nil {
+		if off {
+			// Keep the reservation. Never replay an uncertain power request.
+			vmReceiverError(w, http.StatusInternalServerError, "the isolated receiver could not confirm shutdown")
+			return
+		}
 		r.mu.Lock()
 		r.restarting = false
 		r.mu.Unlock()
@@ -1947,6 +1962,12 @@ func (r *vmReceiver) restartRequest(w http.ResponseWriter, request *http.Request
 		vmReceiverError(w, http.StatusInternalServerError, "the computer running the receiver could not restart: "+err.Error())
 		return
 	}
-	r.log("The failback finished; this computer restarts into its own disks.")
+	if off {
+		r.log("The isolated receiver accepted one power-off request.")
+		vmReceiverJSON(w, map[string]bool{"ok": true, "accepted": true})
+		return
+	} else {
+		r.log("The failback finished; this computer restarts into its own disks.")
+	}
 	vmReceiverJSON(w, map[string]bool{"ok": true})
 }

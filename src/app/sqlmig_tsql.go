@@ -107,7 +107,7 @@ func sqlDetailBatches(on string, major int, hadr bool) []sqlBatch {
 	}
 	dbs := `SET NOCOUNT ON;
 SELECT d.name, d.database_id AS id, d.state_desc AS state, d.recovery_model_desc AS recovery, d.compatibility_level AS compat,
-  d.collation_name AS collation, d.is_read_only AS readOnly, d.user_access_desc AS userAccess, d.is_encrypted AS encrypted,
+  d.collation_name AS collation, d.is_read_only AS readOnly, d.is_auto_close_on AS autoClose, d.user_access_desc AS userAccess, d.is_encrypted AS encrypted,
   SUSER_SNAME(d.owner_sid) AS owner, d.is_trustworthy_on AS trustworthy, d.is_db_chaining_on AS dbChaining,
   d.is_broker_enabled AS broker, d.is_cdc_enabled AS cdc,
   CASE WHEN d.is_published = 1 OR d.is_subscribed = 1 OR d.is_merge_published = 1 OR d.is_distributor = 1 THEN 1 ELSE 0 END AS replicated,
@@ -265,6 +265,15 @@ func sqlBackupLogBatch(p *sqlPlan, db, file string, compress, tail bool) sqlBatc
 		kind = "backuptail"
 	}
 	return sqlBatch{On: sqlOn, Name: "log backup " + db, Kind: kind, Args: map[string]string{"db": db, "path": file}, SQL: sql}
+}
+
+// Check both SQL Server's catalog and the database property for the selected database.
+func sqlBackupAccessBatch(on, db string) sqlBatch {
+	return sqlBatch{On: on, Name: "verify access " + db, Kind: "backupaccess", Timeout: 60, Args: map[string]string{"db": db},
+		SQL: "SET NOCOUNT ON; USE " + sqlName(db) + ";\n" +
+			"SELECT name AS db, database_id AS dbid, state_desc AS state, CONVERT(int, is_read_only) AS ro, CONVERT(int, is_auto_close_on) AS ac, " +
+			"CONVERT(nvarchar(30), DATABASEPROPERTYEX(DB_NAME(), 'Updateability')) AS [mode] " +
+			"FROM sys.databases WHERE database_id = DB_ID();"}
 }
 
 // sqlReadOnlyBatch stops writes for a backup and restore cutover.
