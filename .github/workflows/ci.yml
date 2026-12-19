@@ -107,7 +107,7 @@ jobs:
       - name: Go format, vet and Windows cross-build
         run: |
           go mod download
-          unformatted=$(gofmt -l src/app)
+          unformatted=$(gofmt -l src/app internal/continuousrepl)
           if [ -n "$unformatted" ]; then echo "Not gofmt-formatted:"; echo "$unformatted"; exit 1; fi
           go vet ./...
           GOOS=windows GOARCH=amd64 go vet ./...
@@ -333,6 +333,9 @@ jobs:
       - name: Vet Go source
         shell: powershell
         run: go vet ./...
+      - name: Test isolated continuous replication on temporary Windows files
+        shell: powershell
+        run: go test -count=1 -v ./internal/continuousrepl
       - name: Verify extracted source archive rebuild
         shell: powershell
         run: |
