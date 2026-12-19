@@ -4,7 +4,9 @@
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const {serve,api,migrationTask}=require('./capture_tour.cjs');
-const options=process.argv.slice(2),cases=options.filter(x=>!x.startsWith('--'));
+// --executable <path> picks the browser, as in the other browser checks; any other word is a view name.
+const options=process.argv.slice(2),exeAt=options.indexOf('--executable'),exeArg=exeAt>=0?options[exeAt+1]:'';
+const cases=options.filter((x,i)=>!x.startsWith('--')&&!(exeAt>=0&&i===exeAt+1));
 const read=async(p,url,q)=>JSON.parse(await api(p,url,q));
 const app={agent:'ag5',id:'j-app03'},disk={agent:'ag1',id:'j-sql01'};
 const call=(p,verification,server=app)=>read(p,'/api/repl/readiness',{...server,action:'verification',verification});
@@ -31,7 +33,7 @@ async function main(){
  const errors=[],failed=[],ran=[];
  let browser;
  try{
-  const exe=process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+  const exe=exeArg||process.env.PLAYWRIGHT_EXECUTABLE_PATH;
   browser=await chromium.launch(options.includes('--edge')?{channel:'msedge'}:exe?{executablePath:exe}:{});
   async function test(view,run,other){
    if(cases.length&&!cases.includes(view))return;
@@ -421,7 +423,7 @@ async function main(){
    },'native');
   }
 
-  assert(ran.length,'No matching views');assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
+  const unknown=cases.filter(c=>!ran.includes(c));assert.deepEqual(unknown,[],'No view is named '+unknown.join(', '));assert(ran.length,'No matching views');assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
   console.log(ran.length+' browser verification examples passed without external requests.');
  }finally{if(browser)await browser.close();server.close();}
 }
