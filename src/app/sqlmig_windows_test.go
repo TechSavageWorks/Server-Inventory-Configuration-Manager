@@ -288,13 +288,35 @@ func TestSQLMigrationOnLocalDB(t *testing.T) {
 		}
 		t.Fatalf("missing %s plan", target)
 	}
+	// Isolate AUTO_CLOSE on two independent disposable databases. No plan
+	// targets either probe. Only query the state after each read-only request.
+	for _, setting := range []string{"ON", "OFF"} {
+		name := "CloseProbe" + setting
+		db := sqlName(name)
+		run(sqlOn, "CREATE DATABASE "+db+" ON (NAME = N'Data', FILENAME = "+sqlStr(filepath.Join(dataDir, name+".mdf"))+
+			") LOG ON (NAME = N'Log', FILENAME = "+sqlStr(filepath.Join(dataDir, name+".ldf"))+");")
+		run(sqlOn, "ALTER DATABASE "+db+" SET AUTO_CLOSE "+setting+";")
+		probe := "SELECT name, CONVERT(int, is_auto_close_on) AS ac, CONVERT(int, is_read_only) AS ro, " +
+			"CONVERT(nvarchar(30), DATABASEPROPERTYEX(name, 'Updateability')) AS [mode] FROM sys.databases WHERE name = " + sqlStr(name) + ";"
+		immediate := run(sqlOn, sqlReadOnlyBatch(name).SQL+probe)[0].rows()
+		fresh := run(sqlOn, "USE "+db+"; "+probe)[0].rows()
+		t.Logf("AUTO_CLOSE %s only: immediate %v, fresh %v", setting, immediate, fresh)
+		if len(immediate) != 1 || len(fresh) != 1 || immediate[0].str("ro") != "1" ||
+			immediate[0].str("ac") != sqlBit(setting == "ON") || fresh[0].str("ac") != sqlBit(setting == "ON") {
+			t.Fatalf("invalid comparison for %s", name)
+		}
+	}
 	const original, away, returned = "Sales Test", "Sales Moved", "Sales Returned"
 	base := []order{{1, "one"}, {2, "two"}, {3, "three"}, {4, "four"}}
+	checkOrders(sqlOn, original, "READ_WRITE", base)
+	run(sqlOn, "ALTER DATABASE "+sqlName(original)+" SET AUTO_CLOSE OFF;")
 	checkOrders(sqlOn, original, "READ_WRITE", base)
 	move(src, dst, original, away)
 	checkOrders(sqlOn, original, "READ_ONLY", base)
 	checkOrders(sqlDst, away, "READ_WRITE", base)
 	withNew := append(base, insert(sqlDst, away, "written on replacement"))
+	checkOrders(sqlDst, away, "READ_WRITE", withNew)
+	run(sqlDst, "ALTER DATABASE "+sqlName(away)+" SET AUTO_CLOSE OFF;")
 	checkOrders(sqlDst, away, "READ_WRITE", withNew)
 	move(dst, src, away, returned)
 	checkOrders(sqlDst, away, "READ_ONLY", withNew)
