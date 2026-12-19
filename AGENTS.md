@@ -9,7 +9,7 @@ This file is the short version, kept small enough for every agent to load whole.
 - **Find rule N:** [the rule index](docs/agents/README.md) lists every rule with its title and link. The rules sit ten to a file in `docs/agents/rules/` (rule 57 is in `051-060.md`, anchor `#rule-57`). A few numbers were used twice; the second is `#rule-N-2`.
 - **Before you change a feature, read its rules.** Search `docs/agents/rules/` for the feature, file or function you are touching (for example `grep -rn "repl_job.go" docs/agents/rules`) and read every rule it names. Those rules hold the owner's decisions, field incidents and required tests.
 - Build, release, layout and topic notes in full: [working notes](docs/agents/working-notes.md). Old release preparation paragraphs: [release preparation history](docs/agents/release-preparation-history.md).
-- **Adding a rule:** give it the next free number (335 next), put its full text in the matching file in `docs/agents/rules/`, and add one line to the index. Add to this file only a rule every contributor must know before any change, and keep this file under 16,000 characters (`scripts/check_layout.py` fails CI above that; docs/REPOSITORY_STANDARDS.md section 5).
+- **Adding a rule:** give it the next free number (336 next), put its full text in the matching file in `docs/agents/rules/`, and add one line to the index. Add to this file only a rule every contributor must know before any change, and keep this file under 16,000 characters (`scripts/check_layout.py` fails CI above that; docs/REPOSITORY_STANDARDS.md section 5).
 
 ## Standing release rules
 
