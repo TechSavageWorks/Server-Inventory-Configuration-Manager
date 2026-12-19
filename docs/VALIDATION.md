@@ -302,6 +302,47 @@ For a fresh run on an approved remote revision, use [Actions → CI](https://git
 
 **Keep the whole-server trial in the isolated lab.** The [fixture](PHASE7_ISOLATED_ROUND_TRIP.md#fixture) requires one controller to manage two Windows guests, an ordinary client, the switch and standalone disks. Independent hosted jobs do not provide those controls. Verify actual shutdown, offline disk contents, boot, address ownership, packet delivery and renewed protection on that fixture. Keep its private media, profiles, claims, logs and images there.
 
+#### December 19 SQL backup and restore holds
+
+The first [extended LocalDB test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50466570342/job/155718070381) passed log shipping and rollback. During the separate backup and restore move, SIMM recorded the source as read-only. A fresh connection read `READ_WRITE`. The test stopped before writing on the replacement.
+
+On a [new disposable runner](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50467224804/job/155720118882), the session that changed the source read `is_read_only = 1` and `READ_ONLY`. A separate connection read `is_read_only = 0` and `READ_WRITE` before and after opening the original database. Both samples showed `AUTO_CLOSE` enabled. To confirm the state, the [catalog flag](https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-databases-transact-sql) and [database property](https://learn.microsoft.com/en-us/sql/t-sql/functions/databasepropertyex-transact-sql) must agree on the same connection.
+
+[A separate experiment](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50467720167/job/155721747709) on `25d53aa1` set two fresh LocalDB databases to read-only and opened each on a new connection. Neither probe performed a backup or restore.
+
+| LocalDB option | Connection that set read-only | New connection |
+| --- | --- | --- |
+| `AUTO_CLOSE ON` | `1`, `READ_ONLY` | `0`, `READ_WRITE` |
+| `AUTO_CLOSE OFF` | `1`, `READ_ONLY` | `1`, `READ_ONLY` |
+
+This reproduced the change in the hosted LocalDB fixture. The SQL job passed. A later revision superseded the overall workflow. Keep this result specific to the tested configuration.
+
+For **backup and restore**, SIMM now blocks plan creation when `AUTO_CLOSE` is enabled on the source. A separate check before cutover also covers saved plans. Only the disposable test changes the option. SIMM checks the source identity and access on fresh connections, confirms the destination name is free before restoring, and checks both copies before reporting a completed move. If an acknowledgment is missing or the checks disagree after a write, the plan stays held across restarts. A confirmed restore failure allows a single attempt to restore source access only after verifying that the source is read-only and the destination name is unused. SIMM then verifies both sides again.
+
+#### December 19 hosted checks on 3.6.16
+
+[The initial integration](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50464120409) at `d7afab3d` passed the existing 81 share checks and the SQL log-shipping and rollback test. The checks below also follow new data back to the original side.
+
+[GitHub Actions run 50469039817](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817) tested [the Phase 7 branch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1112) at `424a386d` with `ca04fa7d` from `release/next`. All 25 CI jobs and the separate handoff check passed. The logs identified 16 jobs on GitHub-hosted Windows Server 2025 and 9 on hosted Ubuntu. The private lab disks and operator profiles stayed in the lab. The [unattended Windows run](#december-19-verified-unattended-round-trip) used a separate private 3.6.15 build.
+
+| Check | Observed result |
+| --- | --- |
+| [Real SMB return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155725758508) | 92 checks passed on one disposable Windows runner. All 43 file paths and SHA-256 hashes matched after cutover. The replacement accepted a new file over SMB. A fresh return plan rediscovered the share and moved all 44 files into a separate folder. Share permissions, root NTFS rules and contents matched. The returned share accepted file 45. Both previous folders kept their original contents. |
+| [Real SQL return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155725758602) | The dedicated LocalDB test passed log shipping, test restore, cutover and rollback. Two additional backup and restore plans moved four orders to the second instance and five back to a new database on the first. A sixth order committed after return. Every ID and value matched in order. Both earlier copies stayed read-only. |
+| [SQL safety checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155725758602) | With `AUTO_CLOSE ON` in LocalDB, SIMM blocked plan creation and failed the access check for saved plans. The original four orders were unchanged. The simulated checks covered 19 faults during cutover and six faults during recovery. They also verified holds after reopening an interrupted plan and kept log shipping available. |
+| [Restore](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155725758702) | 78 checks passed on a separate Windows runner. |
+| [Startup interruption](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155727090845) | In each direction, a child process running SIMM’s service check exited after saving the startup decision and before replying. On reopening, SIMM rejected a different boot and completed the matching boot. It used the approval once and repeated no answer or access change. The host and agent were simulated. |
+| [Client isolation and guided return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817) | All four relevant browser cases passed in both Edge and Chromium. They covered changed addresses and boot, missing replies, interrupted return, comparisons and renewed protection. |
+| [Interrupted return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155727090764) | The network loss, partial copy and replacement shutdown tests all passed with simulated faults. |
+| [Configuration trials](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155727090764) | All eight configuration tests passed, including [two memory disks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155727090764) and 62 cases with simulated Hyper-V settings. |
+| [Sustained writes in memory](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155727090845) | The short test matched all 63 receipts on the move and all 63 on the return, including the first write after each handoff. No missing, duplicate, changed, unexpected or outstanding writes were reported. |
+
+The short workload ran for 3.075 s on the move and 3.076 s on return. The synthetic writer recorded 62 acknowledgments before each freeze. The measured gaps of 0.160 s and 0.205 s apply only to this in-memory test. See [how the intervals are measured](#phase-7-sustained-write-trials).
+
+The four Windows Go groups recorded 1,999 distinct top-level passes and 13 skips. The pass list contained all 262 names selected on 3.6.15 plus `TestBootWatchProcessExit`. The dedicated SQL job covered LocalDB. The [disk job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155725758524) passed four QEMU checks on Ubuntu. Three diagnostics require a private lab profile. Two sample writers were disabled. The print test could not find Chromium. The runner could not create the SYSVOL junction or the striped volume for the shadow copy test.
+
+The share and SQL moves verified data transfer in both directions using separate names and paths on disposable machines. They cannot verify a guest shutdown, real Target Service interruption, network ownership, or the time at which live clients recover after a boot. Follow the [remaining recovery trials](MIGRATION_PLAN.md#phase-7-recovery-runbook) in order.
+
 #### Repeat the combined checks
 
 Run the combined selection from the repository root inside an isolated Windows build VM. Use the checkout's source version.

@@ -343,12 +343,15 @@ New migration offers the same move as *A Windows server's roles* → *A new Wind
 **Move SQL databases** (in **Migrations**, or New migration's *SQL Server databases*) moves databases rather than the whole server. Type the old and new SQL Servers and **Read both servers**: reading changes nothing. Connect as your current sign-in (it needs sysadmin on both), a different Windows account (used on the SQL Server's own computer through PowerShell remoting) or a SQL Server login. Passwords are kept in memory only.
 
 - **Each database gets a suggested way**, with the reason, and you can change it: **log shipping** for databases in the full recovery model (the copy stays minutes behind, so the cutover is short), **backup and restore at cutover** for the rest, and a **distributed availability group** for databases already in an availability group (SQL Server 2016 or later). Databases that cannot move (system databases, offline ones) are listed with why.
+- **Before using backup and restore**, check that `AUTO_CLOSE` is off on the original database. With this option on, the original may reopen for writes after cutover. SIMM checks again when a saved plan runs. If blocked, have your database administrator review the setting, then **Read both servers** again. SIMM leaves the setting unchanged.
 - **Logins, jobs and server objects**: logins keep their SIDs and passwords, so applications sign in unchanged; Agent jobs are created turned off and turned on at cutover; operators and chosen server settings are copied; linked servers whose passwords cannot be read are listed to set by hand.
 - **Backup folder**: a share both SQL Server service accounts can reach. **Check backup folder** tests that before anything starts.
 - **Test** brings a copy online on the new server under another name while the log keeps shipping; **End test** removes only that copy.
 - **Cut over** (now or at a time): users are disconnected from the old database, the last changes are copied and the database comes online on the new server. The old database stays as it was at cutover (restoring or read-only), its jobs turned off.
 - **DNS alias** (optional): a CNAME such as `sql-app` moves to the new server when the last database is cut over, with its Kerberos SPNs.
 - **Roll back** takes the new copy offline (it is never deleted) and brings the old database back online. Changes made on the new server since the cutover are not on the old one.
+
+**If a backup and restore plan is held for review, keep clients off both databases.** Check which copies exist and which can accept writes. Reconcile any changes before restoring access. A missing reply can mean a change already happened. Don't repeat the cutover or roll it back to find out. To keep new writes during a planned move back, use a fresh migration from the current writer to an unused database name.
 
 The plan runs while the application is open on that computer, like Migration plans.
 
