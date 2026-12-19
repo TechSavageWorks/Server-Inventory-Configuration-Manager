@@ -7583,6 +7583,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 #tabServers #asPane .dp-tasks .primary-button:hover { background: var(--primary-hover); }
 #tabServers #asPane .dp-task.dp-task-primary .ctx-ico { color: var(--on-primary); }
 #tabServers #asPane .dp-task.dp-task-primary:hover:not(:disabled) { background: var(--primary-hover); }
+/* A task's label is drawn by ::after with overflow hidden; a line box of 1 cut the tails of g, j, p, q and y ("Log" read "Loq", James 2026-12-19). */
+html body .dp-task::after { line-height: 1.4; }
 
 @media (max-width: 1024px) {
   #tabServers #asSummary.as-summary.kpi-strip.stage-strip { gap: 6px; }
@@ -40904,6 +40906,12 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(f&&f.running){it.state='run';it.text='Reading the copy back: '+Math.max(0,Math.min(100,f.percent||0))+'%.';return it;}
     if(f&&!f.passed){it.state='fail';it.text=acFirst(f.summary)||'The copy did not match its record.';if(f.report&&c.planId){it.action=acAct('Open the verification report','data-ac-report',c.name,function(){request('POST','/api/open',{kind:'planverify:'+c.planId+'|'+c.vmId},function(err){if(err){notice('The report could not be opened: '+err,true);}});},f.report);}return it;}
     if(c.disks&&c.disks.length&&!c.disks.every(function(d){return d.verified;})){it.state='warn';it.text='Not every disk was read back at the cutover.';return it;}
+    // A plan cutover reads every disk of its final copy back before it makes
+    // the new VM (vmware_move.go Verify: request.Cutover, since 3.3); one that
+    // does not match fails the cutover. So a plan VM that is cut over passed
+    // it, even with no on-demand Verify copy record, and that record can no
+    // longer be made: the disks are the running VM's now (movebatch_verify.go).
+    if(!f&&!(c.disks&&c.disks.length)&&c.pv&&c.pv.state==='done'&&!c.pv.rolledBack){it.state='ok';it.text='The cutover read every disk back and checked it before the new VM was made.';return it;}
     if(!f&&!(c.disks&&c.disks.length)){it.state='warn';it.text='No read-back check of the disks is recorded for this cutover.';return it;}it.state='ok';it.text=f?acFirst(f.summary):'Every disk was read back and checked at the cutover.';return it;
   }
   function acCxItem(c){

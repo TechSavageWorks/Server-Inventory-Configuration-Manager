@@ -1,3 +1,8 @@
+## Practice migration removed · 3.6.16 published (2026-12-19)
+
+- **3.6.16** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.16)): the practice migration features are removed (rule 331, #1104). Prepare #1105, batch #1106, publish #1107. Tag `v3.6.16` on `7a0c3a61`, Publish Release run 50461021598, published 07:50 UTC. EXE SHA-256 `48925a53646104860fe8ff8ce366b0c2de06f86840dcf7c86ffbba4f6d799004`.
+- **Next:** the post-release docs follow-up (rules 71, 81) for 3.6.16: rebuild the demo and recapture the tour without the simulator chapter.
+
 ## Practice migration removed · rule 331 (2026-12-19)
 
 James: the practice migration features "don't seem to work the way I expected. I expected a process accurate simulation, but that's not what it is. remove it". Removed: the **Practice migration…** button in every details pane (Replicate servers, Plans, Move VMs, folder replication, SQL, Domain controllers), **New migration → Practice with an example**, the `jobPractice` dialog, `src/app/job_practice.html`, `job_practice_samples.js`, their Go and browser tests, the demo's Simulator buttons and picker (`docs/demo/src/06-simulator.js`, `simulator.css`) and the four simulator tour screens. Kept: the demo's internal step model (`03-scenarios.js`, `03-simulation.js`) that drives its fictional jobs, the demo console example links (now `06-example-links.js`), New migration **Dry run**, **Rehearsal options**, test failover and recovery tests, which all act on real jobs.
