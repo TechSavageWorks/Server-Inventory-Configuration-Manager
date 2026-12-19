@@ -1,3 +1,11 @@
+## SIMM 3.6.16 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.16 | `7a0c3a61` | 50461021598 (success) | `48925a53646104860fe8ff8ce366b0c2de06f86840dcf7c86ffbba4f6d799004` |
+
+Published 2026-12-19 07:50 UTC with 18 assets; the public update feed (`releases/latest/download/update-manifest.json`) served 3.6.16 with a checksum matching the published EXE (51,334,440 bytes). Signing: valid, timestamped. The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1104 and #1105, and the batch #1106 reused it. Not field-validated: an interactive Windows upgrade from 3.6.15.
+
 ## SIMM 3.6.15 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
