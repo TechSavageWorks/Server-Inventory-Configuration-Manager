@@ -17,6 +17,15 @@
 #                 is public.
 set -u
 hosted='"windows-latest"'
+# A pull request can opt out of local runner VMs without changing repository
+# settings. CI already excludes the physical build host on pull requests.
+case "${EVENT_NAME:-}:${GITHUB_HEAD_REF:-}" in
+  pull_request:github-hosted/*|pull_request:*/github-hosted/*)
+    echo "::notice title=GitHub machines::This pull request requested GitHub-hosted Windows jobs." >&2
+    echo "$hosted"
+    exit 0
+    ;;
+esac
 labels=$(printf '%s' "${SIMM_LABELS:-}" | tr -d ' ')
 if [ -z "$labels" ]; then echo "$hosted"; exit 0; fi
 if [ "${EVENT_NAME:-}" = pull_request ] && [ "${HEAD_REPO:-}" != "${REPO:-}" ]; then

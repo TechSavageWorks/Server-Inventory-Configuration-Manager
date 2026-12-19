@@ -46,13 +46,13 @@ func TestSQLMigrationOnLocalDB(t *testing.T) {
 			t.Fatalf("create %s: %v\n%s", name, err, out)
 		}
 	}
+	folder := t.TempDir()
 	t.Cleanup(func() {
 		for _, name := range instances {
 			exec.Command(tool, "stop", name, "-k").Run()
 			exec.Command(tool, "delete", name).Run()
 		}
 	})
-	folder := t.TempDir()
 	a := &application{powerShellPath: powershellPath()}
 	a.update.appDataRoot = filepath.Join(folder, "AppData")
 	a.sqlmig.passwords = map[string]string{}
@@ -170,6 +170,145 @@ func TestSQLMigrationOnLocalDB(t *testing.T) {
 	if s := res[0].rows()[0].str("status"); s != "OFFLINE" {
 		t.Fatalf("new copy after rollback: %s", s)
 	}
+
+	// Rollback leaves the replacement offline. Verify the reverse move separately.
+	// Now use two real backup-and-restore plans and fresh destinations so
+	// neither leg can pass by opening a previous copy.
+	type order struct {
+		id   int
+		item string
+	}
+	insert := func(side, db, item string) order {
+		t.Helper()
+		query := "SET NOCOUNT ON; INSERT " + sqlName(db) + ".dbo.Orders (Item) OUTPUT INSERTED.ID AS seq VALUES (" + sqlStr(item) + ");"
+		rows := run(side, query)[0].rows()
+		if len(rows) != 1 || rows[0].int("seq") <= 0 {
+			t.Fatalf("%s did not acknowledge a single order", db)
+		}
+		return order{rows[0].int("seq"), item}
+	}
+	checkOrders := func(side, db, access string, want []order) {
+		t.Helper()
+		// Read the catalog and the database property on the same connection.
+		// Include the master-context result to diagnose changes on opening the database.
+		probe := "SELECT name, state_desc AS state, CONVERT(int, is_read_only) AS ro, CONVERT(int, is_auto_close_on) AS ac," +
+			" CONVERT(nvarchar(30), DATABASEPROPERTYEX(name, 'Updateability')) AS [mode] FROM sys.databases WHERE name = " + sqlStr(db) + ";"
+		query := "SET NOCOUNT ON; " + probe + " USE " + sqlName(db) + "; " + probe +
+			" SELECT ID AS seq, Item AS item, CONVERT(nvarchar(30), DATABASEPROPERTYEX(DB_NAME(), 'Updateability')) AS [mode] FROM dbo.Orders ORDER BY ID;"
+		sets := run(side, query)[0].Sets
+		if len(sets) != 3 || len(sets[0]) != 1 || len(sets[1]) != 1 {
+			t.Fatalf("missing independent access checks for %s", db)
+		}
+		for i, sample := range sets[:2] {
+			t.Logf("Access check %s %s sample %d: %v", side, db, i+1, sample[0])
+		}
+		for _, sample := range sets[:2] {
+			row := sample[0]
+			if row.str("name") != db || row.str("state") != "ONLINE" || row.str("ro") != sqlBit(access == "READ_ONLY") || row.str("mode") != access {
+				t.Fatalf("%s expected %s, got %+v", db, access, row)
+			}
+		}
+		rows := sets[2]
+		if len(rows) != len(want) {
+			t.Fatalf("%s has %d orders, want %d", db, len(rows), len(want))
+		}
+		for i, row := range rows {
+			if row.int("seq") != want[i].id || row.str("item") != want[i].item || row.str("mode") != access {
+				t.Fatalf("%s order %d differs or database is not %s: %+v", db, want[i].id, access, row)
+			}
+		}
+	}
+	move := func(from, to sqlEndpoint, name, target string) {
+		t.Helper()
+		sides := &sqlPlan{ID: "inspect", Source: from, Target: to}
+		left, err := sqlReadSide(ctx, a.sqlExec, sides, sqlOn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		right, err := sqlReadSide(ctx, a.sqlExec, sides, sqlDst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if right.database(target) != nil {
+			t.Fatalf("expected an unused target for %s", target)
+		}
+		data := filepath.Join(folder, target)
+		if err := os.Mkdir(data, 0700); err != nil {
+			t.Fatal(err)
+		}
+		p, findings, err := r.Create(sqlCreateInput{
+			Name:       target,
+			Source:     from,
+			Target:     to,
+			BackupPath: filepath.Join(folder, "Backups"),
+			DataPath:   data,
+			LogPath:    data,
+			Databases:  []sqlDBInput{{Name: name, TargetName: target, Method: sqlMethodBackup}},
+		}, left, right)
+		if err != nil {
+			t.Fatalf("%s: %v %+v", target, err, findings)
+		}
+		if n, err := r.Cutover(p.ID, []string{name}, time.Time{}); err != nil || n != 1 {
+			t.Fatalf("%s: scheduled %d cutovers, error %v", target, n, err)
+		}
+		idle()
+		if len(r.Running()) != 0 {
+			t.Fatalf("%s cutover did not finish", target)
+		}
+		for _, saved := range r.View() {
+			if saved.ID == p.ID {
+				d := saved.Databases[0]
+				if d.State != sqlDone || d.target() != target || d.SourceHeld != "readonly" || d.Error != "" || d.Note != "" {
+					t.Fatalf("%s cutover: state %s, hold %s, error %s, note %s", target, d.State, d.SourceHeld, d.Error, d.Note)
+				}
+				return
+			}
+		}
+		t.Fatalf("missing %s plan", target)
+	}
+	const original, away, returned = "Sales Test", "Sales Moved", "Sales Returned"
+	base := []order{{1, "one"}, {2, "two"}, {3, "three"}, {4, "four"}}
+	checkOrders(sqlOn, original, "READ_WRITE", base)
+
+	// AUTO_CLOSE can undo the read-only setting when an Express database
+	// reopens. Only the disposable fixture changes this option. Test discovery
+	// and the independent last-minute check used by already saved plans.
+	run(sqlOn, "ALTER DATABASE "+sqlName(original)+" SET AUTO_CLOSE ON;")
+	live, err := sqlReadSide(ctx, a.sqlExec, read, sqlOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsafeDB := live.database(original)
+	if unsafeDB == nil || !unsafeDB.AutoClose {
+		t.Fatal("discovery missed AUTO_CLOSE")
+	}
+	if _, _, err := r.Create(sqlCreateInput{
+		Name: "Check automatic closing", Source: src, Target: dst, BackupPath: filepath.Join(folder, "Backups"),
+		Databases: []sqlDBInput{{Name: original, TargetName: away, Method: sqlMethodBackup}},
+	}, live, dstInst); err == nil || !strings.Contains(err.Error(), "AUTO_CLOSE") {
+		t.Fatalf("backup preflight did not block automatic closing: %v", err)
+	}
+	if err := r.backupAccess(ctx, read, sqlOn, original, unsafeDB.ID, false); err == nil || !strings.Contains(err.Error(), "AUTO_CLOSE") {
+		t.Fatalf("live check did not block automatic closing: %v", err)
+	}
+	checkOrders(sqlOn, original, "READ_WRITE", base)
+	t.Log("AUTO_CLOSE blocked both backup preflight and the live check without changing the original orders.")
+	run(sqlOn, "ALTER DATABASE "+sqlName(original)+" SET AUTO_CLOSE OFF;")
+	checkOrders(sqlOn, original, "READ_WRITE", base)
+	move(src, dst, original, away)
+	checkOrders(sqlOn, original, "READ_ONLY", base)
+	checkOrders(sqlDst, away, "READ_WRITE", base)
+	withNew := append(base, insert(sqlDst, away, "written on replacement"))
+	checkOrders(sqlDst, away, "READ_WRITE", withNew)
+	move(dst, src, away, returned)
+	checkOrders(sqlDst, away, "READ_ONLY", withNew)
+	checkOrders(sqlOn, returned, "READ_WRITE", withNew)
+	afterReturn := append(withNew, insert(sqlOn, returned, "written after return"))
+	checkOrders(sqlOn, returned, "READ_WRITE", afterReturn)
+	checkOrders(sqlOn, original, "READ_ONLY", base)
+	checkOrders(sqlDst, away, "READ_ONLY", withNew)
+	t.Log("LocalDB move and return verified all six ordered values. Both earlier copies stayed read-only.")
+
 	// Nothing the engine wrote holds the login's password.
 	filepath.Walk(folder, func(path string, info os.FileInfo, err error) error {
 		if err == nil && !info.IsDir() && !strings.HasSuffix(path, ".bak") && !strings.HasSuffix(path, ".trn") && !strings.HasSuffix(path, ".mdf") && !strings.HasSuffix(path, ".ldf") {

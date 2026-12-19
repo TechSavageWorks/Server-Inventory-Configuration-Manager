@@ -1,3 +1,19 @@
+## SIMM 3.6.19 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.19 | `83106012` | 50481185688 (success) | `8433910fc7d567b617f0e94d5378ce36c4b57b108a7c37a5669de5501dbdfc0b` |
+
+Published 2026-12-19 11:30 UTC with 18 assets; the public update feed served 3.6.19 with 3 banner notes, 4 details and a checksum matching the published EXE (51,396,400 bytes). Signing step passed in the release build. The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1111 and #1121, and the batch #1122 reused it. Not field-validated: an interactive Windows upgrade from 3.6.18, and the native install progress window (first shown when 3.6.19 updates to a later version).
+
+## SIMM 3.6.17 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.17 | `86ac36da` | 50471227549 (success) | `45bc33a6a1fa81a31d9c95de49e3acc47ef812f4b2dd3f6c91fe208f0673056c` |
+
+Published 2026-12-19 09:42 UTC with 18 assets; the public update feed (`releases/latest/download/update-manifest.json`) served 3.6.17 with a checksum matching the published EXE (51,334,952 bytes). Signing step passed in the release build. The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1109, #1110 and #1113, and the batch #1115 reused it. Not field-validated: an interactive Windows upgrade from 3.6.16.
+
 ## SIMM 3.6.16 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |
@@ -36,6 +52,355 @@ This rehearsal follows the [guided return procedure](#return-to-the-original-ser
 
 Repeat with an interrupted copy and a lost acknowledgement. Retain the failed attempts. Check that a retry neither starts a second copy nor repeats an uncertain restart. Stop with clients blocked if ownership cannot be established. Keep the driver experiment, automatic failover and production services separate.
 
+### Unattended Windows round trip
+
+**Two verified runs.** The [December 19 run](#december-19-verified-unattended-round-trip) on the private 3.6.15 build and the [December 18 run](#december-18-verified-unattended-round-trip) on the private 3.6.13 build each completed both directions in one foreground invocation. These results apply to the recorded lab builds. The public releases have different hashes. Keep the earlier holds and use the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook) for the remaining qualification work.
+
+#### December 19 verified unattended round trip
+
+**Passed on the private [3.6.15 build](#december-19-integration-checks-on-3615).** One foreground `--isolated-round-trip run` completed the move, return and renewed protection from 06:12:09 to 08:07:33 UTC (1 h 55 min 24 s, rounded). The command consumed one fresh review with ten separate decisions. SIMM drove both handoffs. Outside observers recorded service and power states without issuing a restart, access or data command to advance the run.
+
+The [preceding handback](#december-19-closed-console-exercise) supplied the verified starting point. After the [fault checks](#december-19-application-failure-checks-on-3615), the original was again the only writer. SIMM checked the previous standby offline, retired the previous isolation policy with both guests off, started the original and rechecked the live inventory. The lab retained two server VMs, the test client on their virtual Hyper-V host and a separate ordinary client.
+
+| Event on December 19, 2026, UTC | Move to replacement | Return to original |
+| --- | --- | --- |
+| Initial pass finished | 06:29:44 | 07:16:13 |
+| Cutover requested | 06:30:45 | 07:16:46 |
+| Windows observed SQL stopped | 06:31:16.613 | 07:17:10.131 |
+| Final snapshot point | 06:31:16.962 | 07:17:10.339 |
+| Access confirmed closed | 06:31:23 | 07:17:12 |
+| Verified receipt recorded | 06:39:44 | 07:25:32 |
+| Previous owner shut down | 06:40:27 | 07:26:17 |
+| Offline inventories matched | 06:42:27 | 07:27:52 |
+| Windows start requested | 06:48:28 | 07:29:54 |
+| Startup confirmed | 06:53:04 | 07:34:30 |
+| Both clients denied on both ports | 06:55:59 | 07:37:17 |
+| Test client admitted | 06:56:31 | 07:37:47 |
+| Application result saved | 06:57:36 | 07:38:47 |
+| Standard-user reads verified | 06:58:46 | 07:39:49 |
+| Ordinary access confirmed | 06:59:09 | 07:40:26 |
+| Both clients reached both ports | 06:59:29 | 07:40:44 |
+
+**SQL shutdown.** An independent Windows Service Control Manager observer saw `MSSQLSERVER` running on each outgoing VM and then stopped with service process ID zero. It checked the source VM, adapter, boot, job, stop list and paired agent. The job logs independently recorded both stops. The final point follows the observed stop on both recorded clocks. The clocks establish the observed sequence only. Their difference is too small to infer a guaranteed margin.
+
+**Disk and application checks.** Both initial passes read 20,480 blocks of 4 MiB. SIMM reported sending 550,539,902 bytes on the move and 840,216,306 bytes on return. All 14 readiness checks passed per direction. Both offline comparisons matched the shared files, permissions, SQL data and log files. The two return comparisons agreed on all 18 acknowledged writes in order, with zero missing, duplicate, unexpected, changed or in-flight results.
+
+| Synthetic data | Original at start | Replacement after test | Original after return |
+| --- | ---: | ---: | ---: |
+| Files on the two shares | 18 | 19 | 20 |
+| Unique database rows | 17 | 18 | 19 |
+| Orders in the CSV | 50 | 50 | 50 |
+
+The Target Service recorded **Review** for the server-side workgroup checks. On each leg the application wrote and read back a distinct file and row. A standard account independently read every file over SMB and every row through certificate-validated SQL TLS. Both requests for write access to protected files were denied on each leg. TCP 445 and 1433 were blocked for both clients, open only to the test client and finally open to both after separate approval. All 24 results matched. The ordinary client checked connectivity only.
+
+**Independent verification.** The audit matched 151 journal events, ten power observations and nine service files, including both one-use claims. The 27 Hyper-V Worker events covered eight starts, eight successful boots, eight shutdown completions and three integration shutdown requests. Each incoming owner started Windows once after the outgoing owner shut down. Both adapters already had the reviewed settings. No address change was sent.
+
+Hyper-V logged two event 78 errors at 06:13:20 and 06:13:21 while retiring the previous policy on the lab switch. Both reported a missing object during deletion. Both servers and the ordinary client were off. There was one removal intent. SIMM read back the removed state at 06:13:28 and checked the adapters again before requesting the restart at 06:13:34. No deletion was repeated. Keep both events with the run.
+
+**Closeout.** The new forward point from 07:53:01 was verified at 08:03:07. The offline standby matched the final file inventory and held both SQL files. The 16,928,210,944-byte read-only fallback was detached, had no parent and matched its saved SHA-256. An independent check on the original matched the 20 file hashes and 19 row hashes. All seven recorded database consistency checks were clean, including a check after return startup and before the last probe. The control database stayed offline.
+
+The original was the sole writer at closeout. The standby was off and blocked, the ordinary client was off and the temporary receiver rule was removed. All 25 jobs were paused without pending or scheduled cutovers. All 22 earlier job revisions matched, including independent checks on the 13 original specifications and both manual plans. The paused point covers data through its capture time only.
+
+The intervals from the recorded closed policy to the recorded ordinary opening were 27 min 46 s and 23 min 14 s. They include the offline comparisons and staged client checks. This drained rehearsal does not measure [downtime under sustained writes](#phase-7-sustained-write-trials).
+
+**Private evidence.** A separate readback of the saved index matched 151 journal events, 223 operator records, 58 application test files and nine service records. Both earlier differential archives matched their recorded hashes. The journal and index are read-only. The recovery disks, service records and full index stay inside the lab.
+
+**Space at closeout.** The independent image occupied 15.77 GiB. The lab controller had 10.69 GiB free on its system volume and 4.34 GiB on the work volume. Neither could hold another standalone image of that size. Keep the fallback and both earlier base-dependent archives. Recheck capacity and verify separate recovery media before any live interruption trial.
+
+#### December 18 verified unattended round trip
+
+One Windows Server 2025 workgroup pair ran inside an isolated Hyper-V lab VM. Each server had one fixed adapter and one 80 GiB GPT system disk. The virtual Hyper-V host was the approved test client. A second VM observed ordinary access. The console, Target Service and paired agent used the same Windows amd64 executable, SHA-256 `5ecdd61dc6a345337e592f3c71bb651da3467341f40c6151c5284b692c240d39`. The tested `src/app` tree was `22ad4374624d066b935677e57db2adeb344c847e`.
+
+**Starting point.** After preserving the blocked pairs, a separate test program used SIMM’s guided operations to prepare a fresh pair. A verified forward point captured at 19:33:48 UTC passed at 19:44:02. Independent checks matched 14 files, 13 SQL rows, 50 CSV orders, two manual plans and the read-only fallback. The preparation program exited before the unattended run.
+
+**Execution.** SIMM consumed one new review with ten separate decisions. The `--isolated-round-trip run` process stayed open and drove every transition. Its journal spans 19:58:21 to 21:48:42 UTC, 1 h 50 min 22 s rounded to the nearest second. It exited with code 0. The two directions had different startup grants and each received one Windows start request. Both network profiles already matched. There were no address changes.
+
+| Event, UTC | Move to replacement | Return to original |
+| --- | --- | --- |
+| Initial pass finished | 20:13:57 | 20:59:20 |
+| Cutover requested | 20:14:45 | 20:59:53 |
+| Agent logged SQL stopped | 20:15:15 | 21:00:17 |
+| Access confirmed closed after dispatch | 20:15:24 | 21:00:20 |
+| Final receipt recorded | 20:23:04 | 21:07:41 |
+| Previous owner observed off | 20:24:06 | 21:08:29 |
+| Offline inventories matched | 20:25:54 | 21:09:50 |
+| Windows start requested | 20:32:04 | 21:12:11 |
+| Startup confirmed | 20:36:24 | 21:16:26 |
+| Test client admitted | 20:39:52 | 21:19:38 |
+| Authenticated reads verified | 20:42:02 | 21:21:54 |
+| Ordinary access confirmed | 20:42:27 | 21:22:25 |
+| Both clients reached both ports | 20:42:44 | 21:22:45 |
+
+The stop entries come from the two job logs on the returned disk. The audit converted each local timestamp using the guest’s Eastern time zone, checked the matching job and verified that the stop followed dispatch and preceded the final receipt. These are agent reports at one-second resolution.
+
+The two intervals from confirmed closure to ordinary access were 27 min 3 s and 22 min 5 s. They include offline comparisons and staged admission. [Client downtime under load](#phase-7-sustained-write-trials) requires successive successful client transactions on a single observer clock. This run had no such measurement.
+
+| Synthetic inventory | Start | On replacement | Back on original |
+| --- | ---: | ---: | ---: |
+| Files across `SIMMOrders$` and `SIMMRecovery$` | 14 | 15 | 16 |
+| Rows in `SIMMRecovery.dbo.Probes` | 13 | 14 | 15 |
+| Original orders in the CSV | 50 | 50 | 50 |
+
+Each initial pass read 20,480 blocks of 4 MiB. SIMM reported 453,521,902 payload bytes on the move and 838,493,307 on return. All 14 readiness checks passed on each leg. With both guests off, the file hashes, permissions, SQL data file and transaction log matched across the two disks. Both return comparisons accounted for all 14 expected acknowledgements in order, with zero missing, duplicate, altered, unexpected or pending writes. The returned server reproduced the replacement’s entire inventory before the second new file and SQL row.
+
+The local workgroup check retained **Review**. On each leg the standard test user read every file through SMB and every row through certificate-validated SQL TLS. Both protected file write requests were denied. TCP 445 and 1433 were closed to both clients, then open only to the test client, then open to both after separate approval. All 24 observations agreed. The ordinary client tested port reachability only.
+
+**Closeout.** A new point from 21:34:30 passed verification at 21:44:36. The original was the sole writer. The standby was off with both ports denied, the ordinary client was off and temporary receiver permissions were removed. All 19 jobs were paused without pending or scheduled cutovers. All 16 pre-run job revisions matched, including separate hash checks of the 13 original specifications and both manual plans. The paused point covers data only through its recorded time.
+
+The independent audit matched the 151 events to the review, both one-use service claims, ten power observations, the standby inventory and the rehashed fallback. All 16 live file hashes and 15 unique SQL row hashes matched. Seven `DBCC CHECKDB` results across the run and audit were clean, including the return check at 21:16:52 before the new probe. The negative control database remained offline. Private journals, machine identities, receiver media and recovery images remain in the lab.
+
+The Hyper-V Worker log independently confirmed the power sequence. All 27 relevant events matched the VM IDs and journal windows. The eight starts comprised one setup restart, three receiver boots, one Windows start on each incoming owner and two ordinary client starts. Each had one successful boot. Eight shutdowns completed, including three requested through integration services. The outgoing guest shut down 43.0 seconds after the recorded move receipt and 39.7 seconds after the return receipt. These intervals measure the wait for shutdown. Client downtime requires a separate workload measurement.
+
+**Switch warnings.** With both servers off, Hyper-V logged event 78 twice at 19:59:19 and 19:59:20 during retirement of the previous policy. Both messages reported a missing policy object. SIMM recorded removal at 19:59:27 and reread the adapter policies before requesting the setup restart at 19:59:33. The subsequent policy and port checks agreed. No deletion was replayed.
+
+#### Earlier December 18 SQL hold
+
+After the [read contention fix](#hyper-v-read-contention), an earlier invocation on the same build reached return startup and stopped before test admission. SQL logged event 5235 after a 120-second consistency check. Access stayed blocked and the writer remained unconfirmed. An independent 41-second check logged event 8957 with zero errors or repairs. The 15 files and 14 rows matched the replacement. There was no return probe. All 107 journal events were retained and 172 artifact hashes were rechecked after the successful run.
+
+Three query memory waits totaled 159 seconds. Memory pressure was a possible contributor. For the fresh pair, the per-server dynamic memory ceiling rose from 1,344 to 1,920 MiB inside the existing lab VM. The returned instance reported zero such waits at final inspection. The SQL timeout and verification gates stayed unchanged. Neither this hold nor the [earlier service failure](#december-18-live-return-held-at-the-application-check) was resumed.
+
+#### December 17 reference run
+
+**Passed on the dedicated Windows Server 2025 lab pair on 2026-12-17.** [Phase 7 procedure and prerequisites](PHASE7_ISOLATED_ROUND_TRIP.md) · [Recovery plan](MIGRATION_PLAN.md#phase-7-recovery-runbook) · [Issue #847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847)
+
+The controller, service and agent used a local Windows amd64 build based on `release/next` at `22693600` with the isolated controller and both fixes. A clean build from the integrated Git tree in the lab reproduced the same 51,052,032 bytes. The SHA-256 was `9efe834cb9e0e6657adef7a0b8bb36f5d816c3cf9dc27ed5928f624536a93a5e`. The source version was 3.6.10. This digest identifies the lab binary only.
+
+One reviewed foreground SIMM invocation ran from 19:33:09 to 21:24:14 UTC. PowerShell Direct launched the executable. SIMM drove the transitions without an external lab script. A separate decision covered the initial maintenance cycle. The administrator authorized each leg's copy, restart, test admission and ordinary access separately, then renewed protection. The local Target Service stayed running throughout. The console process stayed open, so independent console closure and recovery still require separate qualification.
+
+| Milestone (UTC) | Move to replacement | Return to original |
+| --- | --- | --- |
+| Cutover requested | 19:50:28 | 20:33:55 |
+| Verified final copy | 19:57:53 | 20:40:56 |
+| Previous owner observed off | 19:59:05 | 20:42:01 |
+| Offline disks matched | 20:00:46 | 20:43:21 |
+| Approved Windows start requested | 20:06:20 | 20:45:22 |
+| Startup confirmed | 20:10:46 | 20:50:02 |
+| Test client admitted | 20:14:22 | 20:53:45 |
+| Application check passed | 20:15:09 | 20:54:28 |
+| Both clients connected | 20:16:57 | 20:56:16 |
+
+Each leg covered one 80 GiB GPT system disk in 20,480 blocks of 4 MiB. Matching offline file hashes, directory identities, permissions, database and log files preceded each start. Each leg used a distinct startup grant. Both Windows profiles already matched and there were zero address changes. The controller checked the confirmed return against the saved final receipt, grant, boot time and policy revision.
+
+| Synthetic data | Before | After move | After return |
+| --- | ---: | ---: | ---: |
+| Files on both shares | 9 | 10 | 11 |
+| Rows in `SIMMRecovery.dbo.Probes` | 8 | 9 | 10 |
+| Orders in the original CSV | 50 | 50 | 50 |
+
+On each leg, both clients timed out on TCP 445 and 1433 while blocked. Only the designated test client connected during admission. Both connected after the separate open decision. All 24 observations matched. The ordinary client measured port reachability. The standard test account read every file and row using Windows authentication and trusted SQL encryption. Both protected file write attempts were denied on each leg.
+
+The service wrote a distinct file and SQL row per leg and read them back. The returned original retained the forward additions. Both comparisons reconciled all nine expected acknowledgements, with zero missing, altered, duplicate, unexplained or pending writes. Independent final hashes agreed for eleven files and ten rows. `DBCC CHECKDB` was clean. The offline control database remained offline.
+
+A new forward point captured at 21:09:00 passed verification at 21:19:41. The original was the sole writer, the standby was off with both ports denied, and the observer was off. All eleven jobs were paused with no scheduled or pending cutover. The two prior manual plan hashes were unchanged. The read-only original disk fallback was rehashed, and temporary receiver media were retired. The point is a snapshot of that run, with no continuing replication.
+
+**Earlier holds.** Initial optical boots exposed missing Windows PE firewall language resources and address readiness timing. A later attempt stopped after the service confirmed return because the controller expected an earlier phase. A separately reviewed sign-off reconciled that attempt before another rehearsal. The complete run above used a fresh review and finished in one invocation. No uncertain action was replayed.
+
+**December 17 scope.** One nested Hyper-V host with one adapter and one system disk per server completed a healthy synthetic run. The [later service exercise](#december-19-closed-console-exercise) used separate operator sessions. Neither exercise measured sustained client downtime. Existing manual plans keep their own approval steps.
+
+#### Integration checks in the lab
+
+The Windows build used Go 1.20.14 with CGO disabled and the existing offline dependency cache. `scripts/Test-Source.ps1 -ExpectedVersion 3.6.10` passed, including the baseline verifier, four layout tests and seven collector provenance tests. `scripts/Test-Binary.ps1` passed on the rebuilt Windows executable. Five malformed or incomplete invocations of the isolated entry points returned failure without disclosing the synthetic input or creating a review. `go vet -p 1 ./src/app` passed.
+
+The original 129 focused Windows tests, 37 additional recovery tests, four controller guard tests and 13 measurement and trial tests passed. The four logs contained 183 distinct top-level passes with no failures or skips in the selection. The additional loopback simulation used 15 seconds per direction and reconciled 616 ordered synthetic receipts. Three opt-in sign-in and operator-profile diagnostics were excluded. The full repository CI, release and browser suites were outside this VM-only exercise.
+
+#### Combined 3.6.12 checks
+
+The controller was merged locally with the 3.6.12 source on `release/next` at `7e60db00`. The controller is an additional local change. The test executable and the published program have different bytes. In the isolated Windows VM, Go 1.20.14 produced a 51,112,960-byte Windows amd64 binary with SHA-256 `7ae7f2b319e41bcd33c16b02f8d485914f9e5d0723d6d0d1cf805045b1795df3`. The combined source passed `Test-Source.ps1`, including the layout and collector tests and the protected baseline. The executable refused five invalid command invocations without disclosing the synthetic input.
+
+All 205 selected top-level Windows Go tests passed with no skips. The admission test covered 52 combinations of evidence, including missing or stale results and a readback from the wrong leg. The 15-second-per-direction loopback simulation reconciled 617 ordered synthetic receipts. `go vet -p 1 ./src/app` and `scripts/Test-Binary.ps1` passed. The three opt-in sign-in and profile diagnostics remained outside the selection.
+
+The controller reviews an existing service without starting, replacing or taking it over. A server-local workgroup probe remains **Review**. Ordinary access also requires the independent standard-user readback and both clients' port observations from the correct leg. Recheck the original service proof immediately before consuming the separate access decision. When confirming a separately approved new pairing, require both the pinned identity and an affirmative Hyper-V adapter and disk check.
+
+#### Verified SQL transport on the workgroup server
+
+Before a live run, the agent's native ODBC code reported `TCP` with the legacy `{SQL Server}` provider and `Network=dbmslpcn`. The connection reached the correct machine and row. That alone could not establish a local shared-memory connection. The rehearsal stayed on hold and the first combined executable never took over the lab services.
+
+The revised agent selects an already registered x64 Microsoft ODBC Driver 18 or 17 for SQL Server, requests `lpc:localhost` with Windows authentication, then checks the default instance, database and `CONNECTIONPROPERTY('net_transport')` on the same connection before each data step. It refuses missing or ambiguous results and unexpected transports. A read-only check with the revised native functions selected version 17 on this VM, returned `Shared memory` and verified the known row. The VM did not have version 18. Provider selection for version 18 was tested with a simulated registration. No provider was installed or changed.
+
+Go 1.20.14 built the revised 51,116,544-byte Windows amd64 lab executable from source tree `f1243619474abc3cf49bcdbc0a32f26e4e36a74a`. The SHA-256 was `c7dcda3d0b46eccd3f41dce3897d6f2c7b066bc7b1b47c85aba0392c8e5abaea`. The source, baseline, binary validation and five negative command checks passed. All 208 selected top-level Go tests passed without skips, including 14 transport rejection cases and the 52 access cases. The loopback simulation reconciled 617 ordered receipts. `go vet -p 1 ./src/app` passed.
+
+#### First 3.6.12 run held before replication
+
+On December 18 the revised build verified the original server, completed its maintenance cycle and retired the previous access policy. The replacement booted the temporary Windows PE image. The controller failed to reach the receiver and held at `move-listener` before saving a forward job. Windows reported socket error 10013. The isolated controller denied outgoing connections by default and its existing TCP 8443 allowance covered different addresses. A temporary, narrowly scoped connection confirmed the recorded TLS certificate. No application request or cutover followed. The diagnostic rule was removed.
+
+Only the temporary PE guest was powered off. The original remained the sole Windows owner. The previous review stayed consumed. A complete byte comparison of the offline standby with its protected copy found 28 changed 4 KiB pages. Two belonged to VHDX headers, 14 to EFI boot data and 12 to NTFS metadata. The allocation table was identical. No share or database contents had changed. The changed disk was preserved read-only. A working copy of the pre-boot standby was restored offline and rehashed. Its Hyper-V permissions were compared with the original access list and restored before use. The older independent backup was unchanged.
+
+#### Integration with the 3.6.13 interface
+
+The integration incorporated `release/next` at `fda80ed3`. Inside the Windows lab VM, the reconstructed Git tree for the build was `d9380c57a88ccdb7c9dd188b183b94bd3725cb09`. Only the interface and the version strings in the application and collector changed under `src` compared with the preceding combined tree. The Windows amd64 executable was 51,207,680 bytes with SHA-256 `b37259e3c765d28a504ba2f15344637bc063893462ed6333d6800869898b364e`. The executable includes local controller changes. Its version label alone does not identify this build.
+
+Source layout, collector provenance, baseline and binary validation passed. Five invalid command and input cases were refused without echoing the input. The prepared Windows PE image matched the new executable, with all 53 boot files checked against the same installation DVD.
+
+The first combined 3.6.13 build passed all 208 selected Windows tests and `go vet -p 1 ./src/app`. The short loopback trial reconciled 616 ordered receipts. Under the delegated lab authorization, SIMM checked the previous retirement against the same initial server, service, jobs, data and hardware. A fresh review used new receiver addresses. The command skipped the completed maintenance, retirement and restart.
+
+#### December 18 live return held at the application check
+
+**The move passed. The return stopped with access restricted to the test client.** The 3.6.13 foreground command ran once from 06:32:11 to 07:51:21 UTC. The controller remained open. No lab script drove either leg. The table gives UTC times from the scoped journal. These times describe operations and cannot establish client downtime.
+
+| Event | Move to the replacement | Return to the original |
+| --- | --- | --- |
+| Final cutover requested | 06:45:08 | 07:31:22 |
+| Final receipt | 06:53:06 | 07:39:08 |
+| Both servers off | 06:54:44 | 07:40:33 |
+| Offline comparison passed | 06:55:54 | 07:41:26 |
+| Windows start requested | 07:01:47 | 07:43:17 |
+| Startup confirmed with unchanged addresses | 07:06:27 | 07:47:42 |
+| SMB and SQL closed to both clients | 07:09:30 | 07:50:46 |
+| Application check | Server-side Review at 07:11:08 | Busy Hyper-V lock at 07:51:19 |
+| Independent client read within the run | 07:13:53 | Held before this step |
+| Both clients connected | 07:14:34 | Ordinary access stayed blocked |
+
+Each initial copy read all 20,480 blocks of one 80 GiB disk. SIMM reported sending 572,451,719 bytes in the initial move pass and 829,467,677 bytes in the initial return pass. Both offline comparisons matched the share contents and permissions, SQL data file and log. The move started with 11 files and 10 SQL rows. Its probe added one file and one row. A signed-in standard user verified all 12 files and 11 rows through SMB and trusted, encrypted SQL. Both requests for write access to protected samples were denied. All 12 port observations matched the move policy. Both reverse comparisons found 11 contiguous acknowledgements with zero missing, duplicate, altered, unexpected or in-flight writes.
+
+The service and foreground process both needed to inspect Hyper-V after test admission. The service recorded its failure before the controller finished reading back the test policy. The service returned a busy result before the agent started a return data step. SIMM consumed eight of the ten decisions, saved a hold and exited with code 1. All 108 journal records matched the review and run. The service result failed. The agent had four move claims and zero return claims. The return probe file and row were absent. The original was running with a test-only policy, the standby was off and blocked, and the guided writer remained unconfirmed. The ordinary observer was shut down and the scoped receiver firewall permission removed. No access change, restart or uncertain write was replayed.
+
+Independent checks on the returned server matched every file and row hash against the pre-probe inventory. The two shares contained 12 files including the 50-order CSV. All 11 SQL rows matched through verified shared memory. `DBCC CHECKDB` reported no errors and the control database stayed offline. All 13 jobs were paused with no scheduled cutover. Both manual specifications matched their prior hashes. The detached, read-only 16,601,055,232-byte original disk copy matched its recorded SHA-256. Preserve this fallback, the held media, service result, claims and journal. The return did not produce a new forward recovery point.
+
+#### Hyper-V read contention
+
+The foreground controller inspects both VMs after test admission. The Target Service also reads the live pair before it can perform application checks. The provider used to refuse even read-only requests immediately when the other inspection held the mutex. A read now waits once for up to 30 seconds, then takes a fresh inventory under the lock. An adapter change still requires immediate acquisition. An abandoned mutex stops the request before inspection or mutation.
+
+On the live isolated host inside the test VM, a diagnostic used the two provider scripts with a private mutex and an acquisition signal. It sent only the two VM names. Under contention the earlier provider returned busy after 66 ms. After a 2.2-second hold the new reader returned the matching hardware identity, power states and all six live access rules in 5.855 seconds. With no release, the new reader reported busy after 30.090 seconds and returned no pair. The access record, failed result and hold stayed byte-identical.
+
+The corrected Windows x64 executable was 51,208,192 bytes with SHA-256 `5ecdd61dc6a345337e592f3c71bb651da3467341f40c6151c5284b692c240d39`. The build from tree `4c49a63f3da64af07629b2c21e1de780dfb6ca3d` passed source, baseline, binary and five negative command checks. All 209 selected Windows Go tests passed without skips, including 52 admission cases and 14 SQL transport rejection cases. `go vet -p 1 ./src/app` passed. The final regression fixture also covers a read and a change after an abandoned mutex. It uses private locks and no live Hyper-V commands. Rebuilding from tree `a1e8c6d11a8de1a3cb4d315ea5a5dceccc6529a2` with those cases produced identical executable bytes.
+
+A separate loopback simulation ran for 120 seconds per direction and completed 40 incremental rounds per leg. There were 2,407 acknowledged synthetic writes on the move and 2,390 on the return, plus a first success on each new owner. The full simulated history reconciled 4,804 ordered receipts including the fixture's existing and additional writes. An independent check regenerated all 4,799 workload and arrival payload hashes and verified the 80 replica prefix hashes. The Windows executable accepted both complete captures with exit 0. It rejected four changes per direction with exit 5. Cases covered a missing, altered or duplicate record and a missing first success. The last case reported unknown downtime. These measurements apply only to the simulation.
+
+A separate VM-only diagnostic invoked the actual foreground inspection and service access provider concurrently before and after a read through `--isolated-client-read`. Both pairs of inspections agreed on the reviewed hardware, power, observer and test-only policy. The first pair took 37.154 seconds and the second 15.046 seconds, including the live inventory. The standard test identity verified all 12 files and 11 rows from the original server over SMB and certificate-validated encrypted SQL. Both attempts to obtain write access to protected samples were denied. No test data were written. The command journal, service result and access revision stayed unchanged.
+
+**Disposition.** The held operation remains closed to ordinary clients. Diagnostic reads cannot replace a failed service proof. The [subsequent successful run](#december-18-verified-unattended-round-trip) used a different pair and an independently verified starting point.
+
+#### Windows integration checks on December 18
+
+The local merge at `c40399c9` combined the tested controller with `88d5c96f`. The merged `src/app` tree was `8df6e0e50f573f8614fcf4a11b2202eb18e4f15c`. Go 1.20.14 built a private Windows amd64 3.6.14 executable of 51,308,032 bytes with SHA-256 `a5e03ce3cf3ebeb4120540da9741c9607a780d200d3cf204bceedc1d41da0cff`. The [live round trip](#december-18-verified-unattended-round-trip) used the earlier 3.6.13 binary.
+
+Inside the Windows lab VM, source validation, the baseline and provenance checks, binary validation and `go vet -p 1 ./src/app` passed. All 213 selected top-level Go tests passed without skips. An initial case-insensitive listing included two lowercase helpers. A case-sensitive comparison matched all 213 test names to the saved results. The selection excludes the three profile and sign-in exercises listed below.
+
+| Selected checks | Result | Scope |
+| --- | --- | --- |
+| Application, startup and access | 20 application, 21 boot and 9 client isolation tests passed. | Includes interrupted claims and validation of the database stop list. |
+| Guided return | 17 passed, including the three interruption cases and single-use recovery. | Paired agents and local HTTPS receivers with synthetic images. |
+| Configuration | All 8 passed, including the two-disk transfer, competing jobs and Hyper-V provider. | The provider uses simulated commands. |
+| Measurement | 5 report tests and 2 sustained trials passed. | See the [Windows simulation](#windows-loopback-measurements). |
+
+These counts identify subsets of the 213 tests. The [combined selection](#repeat-the-combined-checks) also covers the isolated controller, service handling, media, jobs and receiver behavior.
+
+**Additional Windows checks on December 19 UTC.** A second selection added 49 distinct passes for 262 top-level tests in total. It covered conflicting consoles, interrupted copies, service rollback, loss of a monitoring process and failover. During the first build of this selection, guest storage optimization filled the backing volume and Hyper-V paused the test controller. All nested machines were off. After Hyper-V relocated the controller’s system disk, the unused preparation disks were taken offline. The selection passed after the pause and all 49 passed again after a clean controller restart. The count includes each test once. It excludes the hosted-runner service fixture and its helper.
+
+**Browser checks.** All four Phase 7 checks in `scripts/test_workspace.cjs` passed inside the isolated Windows VM using Node 24.24.0, Playwright 1.62.1 and headless Chrome 159.0.8154.112. With the repository root as the working directory, select `SIMM_CHECK=Client isolation` and then `SIMM_CHECK=Guided return` in separate runs. Give each run a fresh `SIMM_WORKSPACE_OUT` folder. Use `node scripts/test_workspace.cjs --executable <browser-path>` and check that each `results.json` names both expected cases. The production page and content security policy covered missing replies, startup confirmation, interruption review and protection after return. The browser received synthetic server responses.
+
+#### December 19 integration checks on 3.6.15
+
+The local integration at `030e2f7f` included `4ddf35d7` and the isolated controller. Git tree `f767aa181142265225a446d0a7a691f1b11f5c1b` contained 1,735 files. The Windows VM independently verified the tree before building. The app subtree was `837e551dbc81973c92d0247b37510dfc6d9146be`. Go 1.20.14 produced a private Windows amd64 executable of 51,316,224 bytes with SHA-256 `2d37e5c2fd0285ccf12420ac875067994df9b84c6a2ab230e398d16fe118348c`.
+
+- Source validation, repository layout, baseline and provenance checks, Windows binary validation and `go vet` passed.
+- All 213 tests in the [first selection](#repeat-the-combined-checks) and 49 additional tests passed, with no failures or skips. These include the interrupted copy, configuration and SQL writer-stop regressions.
+- Both client isolation checks and both guided return checks passed in the Windows browser fixture. They covered missing replies, restored addresses and startup, interruption review, comparison and renewed protection.
+- Both [loopback captures](#windows-loopback-measurements) passed the executable's offline check. Their separate measurements follow below. A simulation cannot establish live disk durability or application downtime.
+
+**Live profile check.** After the previous handback, the lab saved each offline server disk as changed blocks against a retained independent image. An independent reader reconstructed both byte streams and matched each SHA-256 digest to its offline source. Recovery requires the retained base and the corresponding archive. The console, Target Service, agent and prepared receiver media then matched the private 3.6.15 build. The service kept its pairing. All 85 tracked files matched across the service change.
+
+Three opt-in diagnostics passed on Windows. `TestTripWindowsSignIn` confirmed the operator context. `TestTripProfileWithDiscovery` started `TestTripOperatorProfile`, which verified the current service, local hardware, original owner, protected job, share inventory, SQL integrity, discovery and non-administrator reads. It found 18 files and 17 unique rows. With cold reading enabled it also matched the standby files, NTFS permissions and both SQL files while the standby was off. The saved operation digest and Target Service process were unchanged.
+
+#### Hosted Windows checks and local Hyper-V
+
+For a pull request that must stay on GitHub's standard machines, follow [the hosted branch convention](CI_RUNNERS.md). Confirm the runner choice in the CI plan, then check the actual runner images and results in each job log. A skipped test is not a pass.
+
+For a fresh run on an approved remote revision, use [Actions → CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/workflows/ci.yml), select the intended branch and choose **github** in the runner list. The manual default in [ci.yml](../.github/workflows/ci.yml) is `server2025`. A manual run requests fresh jobs even if the same source fingerprint passed before. Confirm the commit and runner image in the job logs. Check the actual test results for failures and skips.
+
+| Run on the hosted machines | What this checks |
+| --- | --- |
+| Windows build, source checks, four Go shards and browser tests | Executable and UI behavior, application checks, approvals, restart decisions, isolation rules, interrupted transfers and synthetic recovery histories. Some tests use in-memory disks and simulated adapters. |
+| [Share migration](../scripts/Test-Migration.ps1) and restore | One disposable Windows machine hosts both sides. Check the real copy, permission changes and undo. Write a file through the destination share, run a separate return plan to a fresh folder, compare hashes and permissions, and write again. Restore uses a separate fixture. |
+| [SQL migration](../src/app/sqlmig_windows_test.go) | Two LocalDB instances exercise log shipping, test restore, cutover and rollback. Two additional backup and restore plans transfer a write on the replacement back to the first instance under a fresh database name. Compare the ordered values and check both former copies are read-only. Use the dedicated `sqlmig` job. The general Go suite skips LocalDB. |
+
+**Hosted evidence for `540e8e06`.** [CI run 50455899743](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50455899743) used GitHub-hosted Windows Server 2025 for the build, Go shards, [share move](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50455899743/job/155684334319), [SQL move](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50455899743/job/155684334340) and [restore](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50455899743/job/155684334330). The four Go shards recorded 1,963 distinct top-level passes and ten skips. One shard skipped the LocalDB test. The dedicated SQL job ran it and passed. The pass list included 231 of the 262 top-level names selected in the [local integration](#december-19-integration-checks-on-3615). The other 31 names were absent from upstream `9ae864ef`. This comparison identifies coverage only. Recheck the exact revision before relying on any result.
+
+**Keep the whole-server trial in the isolated lab.** The [fixture](PHASE7_ISOLATED_ROUND_TRIP.md#fixture) requires one controller to manage two Windows guests, an ordinary client, the switch and standalone disks. Independent hosted jobs do not provide those controls. Verify actual shutdown, offline disk contents, boot, address ownership, packet delivery and renewed protection on that fixture. Keep its private media, profiles, claims, logs and images there.
+
+#### December 19 SQL backup and restore holds
+
+The first [extended LocalDB test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50466570342/job/155718070381) passed log shipping and rollback. During the separate backup and restore move, SIMM recorded the source as read-only. A fresh connection read `READ_WRITE`. The test stopped before writing on the replacement.
+
+On a [new disposable runner](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50467224804/job/155720118882), the session that changed the source read `is_read_only = 1` and `READ_ONLY`. A separate connection read `is_read_only = 0` and `READ_WRITE` before and after opening the original database. Both samples showed `AUTO_CLOSE` enabled. To confirm the state, the [catalog flag](https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-databases-transact-sql) and [database property](https://learn.microsoft.com/en-us/sql/t-sql/functions/databasepropertyex-transact-sql) must agree on the same connection.
+
+[A separate experiment](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50467720167/job/155721747709) on `25d53aa1` set two fresh LocalDB databases to read-only and opened each on a new connection. Neither probe performed a backup or restore.
+
+| LocalDB option | Connection that set read-only | New connection |
+| --- | --- | --- |
+| `AUTO_CLOSE ON` | `1`, `READ_ONLY` | `0`, `READ_WRITE` |
+| `AUTO_CLOSE OFF` | `1`, `READ_ONLY` | `1`, `READ_ONLY` |
+
+This reproduced the change in the hosted LocalDB fixture. The SQL job passed. A later revision superseded the overall workflow. Keep this result specific to the tested configuration.
+
+For **backup and restore**, SIMM now blocks plan creation when `AUTO_CLOSE` is enabled on the source. A separate check before cutover also covers saved plans. Only the disposable test changes the option. SIMM checks the source identity and access on fresh connections, confirms the destination name is free before restoring, and checks both copies before reporting a completed move. If an acknowledgment is missing or the checks disagree after a write, the plan stays held across restarts. A confirmed restore failure allows a single attempt to restore source access only after verifying that the source is read-only and the destination name is unused. SIMM then verifies both sides again.
+
+#### December 19 hosted checks on 3.6.16
+
+[The initial integration](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50464120409) at `d7afab3d` passed the existing 81 share checks and the SQL log-shipping and rollback test. The checks below also follow new data back to the original side.
+
+[GitHub Actions run 50469039817](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817) tested [the Phase 7 branch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1112) at `424a386d` with `ca04fa7d` from `release/next`. All 25 CI jobs and the separate handoff check passed. The logs identified 16 jobs on GitHub-hosted Windows Server 2025 and 9 on hosted Ubuntu. The private lab disks and operator profiles stayed in the lab. The [unattended Windows run](#december-19-verified-unattended-round-trip) used a separate private 3.6.15 build.
+
+| Check | Observed result |
+| --- | --- |
+| [Real SMB return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155725758508) | 92 checks passed on one disposable Windows runner. All 43 file paths and SHA-256 hashes matched after cutover. The replacement accepted a new file over SMB. A fresh return plan rediscovered the share and moved all 44 files into a separate folder. Share permissions, root NTFS rules and contents matched. The returned share accepted file 45. Both previous folders kept their original contents. |
+| [Real SQL return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155725758602) | The dedicated LocalDB test passed log shipping, test restore, cutover and rollback. Two additional backup and restore plans moved four orders to the second instance and five back to a new database on the first. A sixth order committed after return. Every ID and value matched in order. Both earlier copies stayed read-only. |
+| [SQL safety checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155725758602) | With `AUTO_CLOSE ON` in LocalDB, SIMM blocked plan creation and failed the access check for saved plans. The original four orders were unchanged. The simulated checks covered 19 faults during cutover and six faults during recovery. They also verified holds after reopening an interrupted plan and kept log shipping available. |
+| [Restore](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155725758702) | 78 checks passed on a separate Windows runner. |
+| [Startup interruption](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155727090845) | In each direction, a child process running SIMM’s service check exited after saving the startup decision and before replying. On reopening, SIMM rejected a different boot and completed the matching boot. It used the approval once and repeated no answer or access change. The host and agent were simulated. |
+| [Client isolation and guided return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817) | All four relevant browser cases passed in both Edge and Chromium. They covered changed addresses and boot, missing replies, interrupted return, comparisons and renewed protection. |
+| [Interrupted return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155727090764) | The network loss, partial copy and replacement shutdown tests all passed with simulated faults. |
+| [Configuration trials](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155727090764) | All eight configuration tests passed, including [two memory disks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155727090764) and 62 cases with simulated Hyper-V settings. |
+| [Sustained writes in memory](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155727090845) | The short test matched all 63 receipts on the move and all 63 on the return, including the first write after each handoff. No missing, duplicate, changed, unexpected or outstanding writes were reported. |
+
+The short workload ran for 3.075 s on the move and 3.076 s on return. The synthetic writer recorded 62 acknowledgments before each freeze. The measured gaps of 0.160 s and 0.205 s apply only to this in-memory test. See [how the intervals are measured](#phase-7-sustained-write-trials).
+
+The four Windows Go groups recorded 1,999 distinct top-level passes and 13 skips. The pass list contained all 262 names selected on 3.6.15 plus `TestBootWatchProcessExit`. The dedicated SQL job covered LocalDB. The [disk job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50469039817/job/155725758524) passed four QEMU checks on Ubuntu. Three diagnostics require a private lab profile. Two sample writers were disabled. The print test could not find Chromium. The runner could not create the SYSVOL junction or the striped volume for the shadow copy test.
+
+The share and SQL moves verified data transfer in both directions using separate names and paths on disposable machines. They cannot verify a guest shutdown, real Target Service interruption, network ownership, or the time at which live clients recover after a boot. Follow the [remaining recovery trials](MIGRATION_PLAN.md#phase-7-recovery-runbook) in order.
+
+#### December 19 hosted checks on 3.6.17
+
+[The combined branch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50471349004) at `f4bb1961` included `90fdfe68` from `release/next`. All 25 CI jobs and the separate handoff check passed on GitHub-hosted machines. The Windows Go tests passed all 1,999 previous names and four additional domain controller tests. The same 13 tests were skipped in those groups. The [share](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50471349004/job/155732988704), [SQL](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50471349004/job/155732988684) and [restore](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50471349004/job/155732988670) jobs repeated the two-way transfers and recovery checks above. The [in-memory workload](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50471349004/job/155734526598) matched all 64 receipts on the move and all 63 on return, including the first write on each new owner.
+
+#### Repeat the combined checks
+
+Run the combined selection from the repository root inside an isolated Windows build VM. Use the checkout's source version.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$env:CGO_ENABLED = '0'
+$env:SIMM_RECOVERY_SECONDS = '120'
+$env:SIMM_RECOVERY_CAPTURE = '1'
+$source = Get-Content -LiteralPath 'src/app/main.go' -Raw
+$version = [regex]::Match($source, '(?m)^\s*appVersion\s*=\s*"(\d+\.\d+\.\d+)"').Groups[1].Value
+if (!$version) { throw 'Check the source version' }
+python scripts/build_resources.py --version $version
+if ($LASTEXITCODE -ne 0) { throw 'Resource generation failed' }
+go build -p 1 -trimpath -ldflags '-s -w -H=windowsgui' -o build/Server-Inventory-Configuration-Manager.exe ./src/app
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+$selection = '^repl_(access|application|boot|return|reverse|controller|trip|receiver|services_test|service_keep|stop_test|configuration|cutover_plan|jobdns_isolation|recovery|roundtrip|aftercut|sustained)|^vmcopy_(receiver|raw)_test|^vmreceiver_identity|^iso|^liverole|^recovery_(measure_test|trial)'
+$files = Get-ChildItem src/app -Filter '*_test.go' | Where-Object { $_.Name -match $selection }
+$names = $files | Select-String -CaseSensitive '^func (Test[A-Z0-9_]\w*)\(' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+$names = $names | Where-Object { $_ -notin 'TestTripOperatorProfile', 'TestTripProfileWithDiscovery', 'TestTripWindowsSignIn' }
+if (!$names) { throw 'No matching tests' }
+$pattern = '^(' + ($names -join '|') + ')$'
+go test -mod=readonly -p 1 -count=1 -v -timeout 25m -run $pattern ./src/app
+if ($LASTEXITCODE -ne 0) { throw 'Phase 7 tests failed' }
+$more = '^repl_(cutover_owner|cutpause|cutsvc|cutsvc_console|failover|job|monitor_service_windows|resume_progress|services_windows|stall)_test\.go$'
+$extra = Get-ChildItem src/app -Filter '*_test.go' | Where-Object { $_.Name -match $more }
+$extra = $extra | Select-String -CaseSensitive '^func (Test[A-Z0-9_]\w*)\(' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+$extra = $extra | Where-Object {
+    $_ -cnotin $names -and $_ -cnotin 'TestPickerFixtureService', 'TestCutoverServicesDisposableSCM'
+} | Sort-Object -Unique
+if (!$extra) { throw 'No additional cutover tests' }
+$pattern = '^(' + ($extra -join '|') + ')$'
+go test -mod=readonly -p 1 -count=1 -v -timeout 20m -run $pattern ./src/app
+if ($LASTEXITCODE -ne 0) { throw 'Additional cutover tests failed' }
+go vet -p 1 ./src/app
+if ($LASTEXITCODE -ne 0) { throw 'Static checks failed' }
+```
+
 ### Repeat the software test
 
 Run `go test -count=1 -v -run '^TestGuidedReturnFullServerRoundTrip$' ./src/app`. Both cases start the real console client, agents and raw disk receivers on loopback. Each uses two 20 MiB memory disks, a simulated Windows service and an independent list of client receipts. The disk number changes on B while the partition table ID stays the same. The test reads data back from each received image, including a marker in a separate block. Both paths require exactly one restart request and a new verified recovery point.
@@ -70,6 +435,28 @@ The sender counts compressed payload bytes. The receiver counts logical disk wri
 
 Backlog counts acknowledged writes beyond the replica’s verified sequence of IDs and checksums. Sample at each round's start and finish and at freeze. The peak is the largest sample. The gap spans the last confirmed client write before freeze through the first confirmed write on the next owner, using a single elapsed clock. Neither boot time nor service startup establishes client success.
 
+#### Windows loopback measurements
+
+The [December 18 Windows build](#windows-integration-checks-on-december-18) ran the same 120-second synthetic workload inside the lab VM. Both legs completed 40 incremental rounds. Each count below excludes the separate first successful transaction on the next owner.
+
+| Direction | Workload (s) | Writes | Writes/s | Copy time (s) | Payload (MiB/s) | Disk writes (MiB/s) | Peak queue | At freeze | Client gap (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A to B | 120.283 | 2,406 | 20.003 | 9.140 | 5.313 | 35.450 | 60 | 5 | 0.569 |
+| B to A | 120.233 | 2,405 | 20.003 | 8.620 | 6.085 | 37.586 | 60 | 4 | 1.000 |
+
+An independent calculation regenerated all 4,813 payload hashes including the two first successes. It matched the ordered receipts, all 80 replica prefix hashes, byte counts, rates, queue samples and client gaps. Both captures passed `recovery-measure` with exit 0. No writes were missing, duplicated, changed, unexpected or uncertain.
+
+The executable rejected six changed reports per direction with exit 5. It identified a missing, duplicate or changed record by ID. A missing first success or unresolved write left the gap unknown. A wrong replica prefix left the peak queue unknown. These measurements apply only to the memory disks and loopback connections.
+
+**December 19 repeat on [3.6.15](#december-19-integration-checks-on-3615).** Each simulated direction had 40 incremental rounds. Independent calculations matched 4,812 ordered payload hashes including the two first successes, all 80 replica prefixes, byte totals, rates, queue counts and client gaps. All 12 altered reports were rejected with exit 5, six per direction.
+
+| Direction | Workload (s) | Writes | Writes/s | Copy time (s) | Payload (MiB/s) | Disk writes (MiB/s) | Peak queue | At freeze | Client gap (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A to B | 120.248 | 2,405 | 20.000 | 8.252 | 5.885 | 39.265 | 61 | 4 | 0.544 |
+| B to A | 120.253 | 2,405 | 20.000 | 8.931 | 5.873 | 36.277 | 61 | 3 | 0.963 |
+
+**Live workload remains open.** A separate [3.6.12 lab report in #1091](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1091) recorded 200 acknowledged writes lost on the outgoing server after final copy. [#1092](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1092) added the checked SQL service to the job’s stop list. Both writer-stop regression tests passed in this selection. Closing the loss finding requires a fresh live workload with independent receipts. The foreground rehearsal had drained writers and cannot settle that question.
+
 #### Check one direction offline
 
 Use one UTF-8 JSON object per direction, up to 16 MiB. Use only synthetic identifiers and checksums. Omit data values and credentials. The captured files are working examples. In Windows PowerShell, set `$path` to one input file and use the matching built executable.
@@ -96,7 +483,7 @@ Exit 0 means the supplied observations agree. Exit 5 flags differences or incomp
 
 Complete steps 1–4 first. Use the approved isolated test client, disposable share and test database, independent fallback and a fresh trial ID per workload. Record the exact configuration, write pattern and duration. During each handoff, stop the workload and verify the previous owner is off before starting the new owner. Preserve the client history outside both guests. Keep ordinary clients blocked. Verify sole ownership and obtain separate administrator approval for each restart and test admission. Never expose the replica to collect a sample. Use an independently verified read-only copy or leave the measurement unknown.
 
-Repeat in both directions. Stop on failed checks, stale evidence or ambiguous ownership. Keep the reason and affected IDs, reconcile every uncertain result without repeating the write and require separate administrator approval before ordinary access. Verify fresh protection after return. Live application, network and Hyper-V timings remain unknown.
+Repeat in both directions. Stop on failed checks, stale evidence or ambiguous ownership. Keep the reason and affected IDs, reconcile every uncertain result without repeating the write and require separate administrator approval before ordinary access. Verify fresh protection after return. Keep timings for a drained rehearsal separate from timings for live, sustained client transactions.
 
 ### Phase 7 configuration trials
 
@@ -110,6 +497,8 @@ Repeat in both directions. Stop on failed checks, stale evidence or ambiguous ow
 | Second host | Both local-host fixtures applied and read back the approved rules. A missing local guest or a changed management host blocked access changes, even with matching guest names. | Each pair must be on one local, non-clustered Hyper-V host. Split-host enforcement and continuing on a moved pair are unsupported. |
 
 The negative controls also reject shared server, disk, adapter and fixed address reservations, changed hardware, missing or ambiguous partition identities, swapped receipts and an altered saved destination. A test client may serve both pairs. An address reserved for a server on that switch cannot also be its peer’s tester. Existing plans retain their recorded hardware checks. Only new enrollments record the individual VM, disk, adapter and MAC digests.
+
+**Evidence from another lab.** The [3.6.12 lab summary](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1091) reports successful configuration refusals. That result does not establish two working pairs, a successful two-disk transfer or verified results across two hosts.
 
 **Pending isolated Windows lab.** Complete [application and background checks](#verify-background-recovery-and-application-checks) and the [interruption trials](#phase-7-interruption-trials) first. Start each row above with a fresh independent recovery image and external isolation. Keep all ordinary clients blocked through a refusal. Do not test a rejected configuration by overriding the guard.
 
@@ -148,7 +537,7 @@ Run `go test -count=1 -run '^Test(BootHandoff|ClientIsolation|GuidedReturn|Rever
 
 [PR #1043](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1043) adds software tests. Run `go test -count=1 -run '^Test(Application|BootWatch|BootHandoff|ClientIsolation|GuidedReturn)' ./src/app` on Windows. The tests use synthetic disks, temporary files, simulated SQL rows, agent and Hyper-V responses. A browser test reopens the job and checks which decisions are offered. None of these establishes live lab results.
 
-**Live qualification pending.** Follow the [isolated fixture setup](MIGRATION_PLAN.md#application-check-lab-setup). Save an independent fallback before starting. Record the build, job, UTC times, approved identities, expected and observed results, and both clients’ observations. Keep records outside the migrating disks. Never include pairing secrets.
+**Live evidence.** The [unattended round trip](#unattended-windows-round-trip) ran with the controller open. The [December 19 exercise](#december-19-closed-console-exercise) checked the service between operator sessions. Keep both records and their separate outcomes. For each additional exercise follow the [isolated fixture setup](MIGRATION_PLAN.md#application-check-lab-setup), save a separate fallback and keep the build, job, UTC times, approved identities, expected results and both clients’ observations outside the migrating disks. Keep pairing secrets out of the record.
 
 | Exercise | Required observation |
 | --- | --- |
@@ -157,6 +546,90 @@ Run `go test -count=1 -run '^Test(BootHandoff|ClientIsolation|GuidedReturn|Rever
 | Test client | Confirm both guests block application ports before admission. Separately admit the host and close the console. Observe service and permission checks, known reads, one new file and one new row with different values, and both readbacks. Verify the first pair survives the return. Check that the ordinary client is denied throughout. |
 | Failures | In separate fresh exercises stop a required service, make the seed file writable, remove a known row, change ownership, expire the evidence or interrupt a write. Reopen the console. Verify a specific hold, no repeated write and no general access. Reconcile any uncertain result independently. |
 | Release and protection | Confirm that a pass alone leaves ordinary traffic blocked. Review the result and separately approve opening access. After return require a fresh verified forward point before closure. |
+
+#### December 19 closed-console exercise
+
+This was a separate Windows lab exercise on the same isolated pair. The regular [unattended command](#december-18-verified-unattended-round-trip) keeps its console open. For this exercise, short-lived test processes invoked the guided operations in the same 3.6.13 source tree. The installed Target Service and paired agent continued their checks after the operator processes exited. The service, agent and Windows inventory executable retained their original hashes. This exercise did not use the published executable as its operator.
+
+The starting point had 16 files, 15 SQL rows and 50 orders. A read-only fallback and a separate recoverable copy of the standby were verified. The move and return used the same two application ports and separate test and ordinary clients. Times below use UTC on December 19. The service’s file save time and the operator’s later read time are distinct.
+
+| Observation | Move to replacement | Return to original |
+| --- | --- | --- |
+| Cutover requested | 01:15:03 | 02:03:46 |
+| Agent logged SQL stopped | 01:15:35 | 02:04:10 |
+| Operator exited after dispatch | 01:15:41 | 02:04:13 |
+| Verified final receipt saved by service | 01:23:00 | 02:11:39 |
+| Outgoing VM shut down in Hyper-V | 01:23:49 | 02:12:26 |
+| Operator reopened | 01:24:24 | 02:13:04 |
+| Offline disks matched | 01:26:38 | 02:14:47 |
+| One Windows start requested | 01:33:08 | 02:17:23 |
+| Hyper-V started Windows | 01:33:22 | 02:17:35 |
+| Operator exited during startup | 01:33:32 | 02:17:48, held |
+| Service confirmed the same boot | 01:37:32 | 02:21:50 |
+
+Both receipts identified the expected job, revision, destination and second round. The service saved them 48.83 s and 47.10 s before source shutdown. Hyper-V logged a single Windows start per leg. Both service records showed an unchanged network profile and no address request. The setup restart, optical boots and ordinary client boots are separate from those two starts.
+
+**Move.** The operator exited after test admission at 01:41:54. The service recorded a server-side pass at 01:43:08 while general access remained blocked. The operator reopened at 01:43:42. The original data, one distinct new file and one new SQL row matched. The workgroup verdict remained **Review**. The independent standard-user reads passed at 01:45:30. The ordinary opening was confirmed at 01:45:52. All 12 port observations matched.
+
+**Return hold.** Both comparison reports matched all 16 acknowledgements in order. Neither comparison found a missing, duplicate, altered, unexpected or outstanding write. The original booted from the verified disk. Immediately after the successful power check, the test console exited with code 1 while comparing its in-memory return record with the saved record. Saving by value sets a new update time on the stored copy. The test console compared the previous timestamp. A separate synthetic save reproduced the mismatch and two independent reads of the persisted record agreed.
+
+The return startup confirmation arrived after that exit. At reconciliation the original was running, the replacement and ordinary client were off, both adapters denied SMB and SQL and there was no return application request or claim. Independent reads verified 17 files, 16 SQL rows over shared memory and 50 orders. `DBCC CHECKDB` found no errors. All 21 jobs were paused. The 13 original specifications matched, including both manual plans. The 119 events and all prior claims were preserved. A read-only check also rejected a secondary audit index that listed a gate name in the grant field. A separate index used the matching grant from dispatch, console close and reopen, the stored record and the service. Neither inspection repeated the start, changed an address or wrote an application value.
+
+**Separate return review.** A new operator review matched the held journal, the saved operation, the original boot, the live server and its independent fallback. It limited the new decisions to accepting the existing startup, admitting the test client, allowing ordinary access after the checks and creating one new forward point. The earlier journal remains held.
+
+| Return observation | UTC | Evidence |
+| --- | --- | --- |
+| Existing startup accepted | 02:53:39 | Both application ports still blocked. No new power or address request. |
+| Both clients checked | 02:56:13 | Four timeouts on the two protected ports. |
+| Test admission requested | 02:56:21 | One approved test address. |
+| Operator exited | 02:56:34 | Admission saved. Ordinary access still blocked. |
+| Service recorded application result | 02:57:48 | One new claim and both readbacks. **Review** still required. |
+| New operator started | 02:58:23 | The operator matched the saved session at 02:58:54 and read the result at 02:59:09. |
+| Test access observed | 02:59:57 | Only the test client could reach SMB and SQL. |
+| Standard account verified | 03:00:21 | 18 files over SMB, 17 SQL rows over trusted TLS, two expected write denials. |
+| Ordinary access confirmed | 03:00:51 | A separate opening decision followed the independent checks. |
+| Both clients checked again | 03:01:11 | Four successful connections. |
+| Standby and observer off | 03:01:49 | Only the returned original was serving before renewed protection. |
+
+**Closeout.** The same Target Service process was present across all six closed-console intervals. It saved the return result 74.24 seconds after the operator exited. The matching startup confirmations, separate grants, two application claims and two results survived reopening. Only the return requires a separate restart review file. Both the move and return required separate restart approvals. The independent audit compared all six fields of the admission record after accounting for capitalization differences between the two JSON encodings.
+
+Across both directions, all 24 port observations matched, including denial of ordinary traffic before release. Both standard account checks passed and each protected sample denied a write on both legs. Hyper-V recorded 27 matching power events, including eight starts with successful boots and eight completed shutdowns. Neither server required an address change. Both jobs named `MSSQLSERVER` in the stop list. The agent logs recorded successful stops before each final receipt. The returned Windows event log provided no independent stop timestamps for those intervals. The [outstanding sustained-write finding](#windows-loopback-measurements) needs a separate live measurement.
+
+The new forward point at **03:12:56** was verified at **03:23:12**. The offline standby check passed at 03:24:49 and the reviewed handback exited with code 0 at 03:27:53. The original was the sole writer, the standby and ordinary client were off, both deny rules remained on the standby and temporary receiver permissions had been removed. The independent live check matched all 18 file hashes, 17 unique row hashes and 50 orders. `DBCC CHECKDB` was clean and the control database remained offline. All 22 jobs were paused with no scheduled or pending cutover. The 13 original specifications, including both manual plans, matched.
+
+The two journals contain 119 held-attempt events and 56 handback events. The service completed the checks with the console closed in both directions. Finishing the return required a new review after the test console error. Only the [foreground run](#december-18-verified-unattended-round-trip) demonstrates a full unattended invocation.
+
+**Read-only check after completion.** Three opt-in Windows tests passed separately on the matching 3.6.13 operator profile. `TestTripWindowsSignIn` checked the local context for both outbound identities. `TestTripProfileWithDiscovery` launched `TestTripOperatorProfile`. The latter checked the service pairing, protected job, live SMB inventory, SQL integrity, non-administrator access and discovery. With cold reading enabled it compared the standby files, NTFS permissions and both SQL files while the standby was off. The saved operation digest and Target Service process were unchanged. This diagnostic used no new copy, admission or restart.
+
+#### December 19 application failure checks on 3.6.15
+
+These checks used the [private 3.6.15 build](#december-19-integration-checks-on-3615) and the same isolated, powered-on original. The replacement stayed off with both inbound deny rules in place. All 22 jobs stayed paused. Each fault had a separate record. No cutover, test grant or policy update was submitted to the Target Service.
+
+**Stock executable.** A reversed assignment of the two servers was refused at 04:42:27 UTC. A review saved at 04:35:59 was presented at 05:07:40 without approval flags. SIMM required another review and left the original unused. The separate Windows test `TestTripOneReviewOneRun` checked expiry with every flag present, missing or duplicated decisions, a future timestamp, changed evidence and a second claim. The live refusal alone cannot distinguish the missing decisions from expiry.
+
+**Application checks.** For these tests the original had a separate inbound firewall block on the ordinary client’s SMB and SQL traffic. The block was verified in both Windows policy stores. Both clients checked the same server adapter on each connection. A test-only Windows executable used the operator profile for ownership and service checks and the standard reader for the application data. It used SIMM’s application code and private evidence folders outside the live service queue. The data probes used the Windows share and the SQL fixture. A new process checked the persisted result without touching the application data. No failure granted access.
+
+Three preliminary diagnostic attempts stopped before an application operation. The reader could not confirm the operator pairing, the controller’s media check refused the separate test binary, and the direct management context could not read the protected profile. Their records remain separate. The successful tests used SIMM’s configured discovery sign-in, the opt-in operator check and the matching application digest. The stock executable’s media and pairing checks remained intact.
+
+All times below are UTC. **Saved** gives the component result time, or the observer’s exit for the two successful controls. **Reopened** gives the completion time of the separate read. Neither control requested a new file or row.
+
+| One change per exercise | Stock review | Saved | Reopened | Observed result |
+| --- | --- | --- | --- | --- |
+| Healthy control | Reviewed at 04:35:59 | 05:19:30 | 05:20:07 | Service, known file, denied write and trusted SQL read passed. |
+| Stop the default SQL service | Refused at 05:23:02 | 05:26:03 | 05:26:39 | The check required `MSSQLSERVER` to be running. No file or row probe followed. |
+| Grant the reader write permission on the seed | Refused at 05:31:39 | 05:34:32 | 05:35:08 | The stock check identified a writable sample. The component stopped at the share and permission check. |
+| Move the seed outside the share | Refused at 05:38:53 | 05:41:43 | 05:42:21 | Inventory failed. The component stopped at the share check. |
+| Temporarily change the known row’s key | Refused at 05:47:16 | 05:50:18 | 05:50:54 | Inventory failed. The component read the file and stopped at the database check. All 17 values stayed intact. |
+| Lose the reply after a file write | Component only | 05:56:11 | 05:56:58 | The file write stayed pending, with no passing verdict. |
+| Restored control | Component only | 06:04:01 | 06:04:38 | Service, permissions and known data passed again. |
+
+**Lost reply.** The test child exited with code 85 after exclusive creation, flush and readback of one synthetic file. It did not return success to the component. The private record kept the original claim and pending step. A separate standard-user SMB read and an independent NTFS read agreed on one new 70-byte file. A shared-memory SQL read found no matching row and verified all 17 earlier row hashes. The single file was moved outside the share for retention at 06:00:28. No application write was resubmitted.
+
+**Client observations.** Each of the seven exercises checked both clients before and after, for 56 TCP results. All 28 ordinary connections timed out. The approved client reached SMB on every check. SQL timed out only during the controlled service outage, from 05:22:14 to 05:28:51. The original file, exact permissions, write time and SQL key were restored between exercises. After the last check all 18 file hashes, 17 row hashes, 50 orders, 22 paused jobs and 13 historical plan specifications matched, including both manual plans. `DBCC CHECKDB` was clean.
+
+Hyper-V recorded ten ordinary-client starts, ten successful boots and ten graceful shutdowns, including the three preliminary attempts. Neither server changed power state during the diagnostic block. After an independent reconciliation and a separate administrative decision the temporary guest rule was removed and its absence checked in both policy stores. The standby and ordinary client were off. The share, SQL, job and integrity checks passed again at 06:08:29.
+
+**Scope.** These results show stock preflight refusals and component behavior against real Windows data. The independent firewall provided client isolation. The tests did not inject faults into a cutover, interrupt the actual Target Service after a saved startup intent or establish that its queue enforces isolation during each failure. Keep the live [closed-console exercise](#december-19-closed-console-exercise) and the [interruption trials](#phase-7-interruption-trials) separate.
 
 #### Phase 7 interruption trials
 
@@ -171,6 +644,8 @@ Run `go test -count=1 -run '^Test(BootHandoff|ClientIsolation|GuidedReturn|Rever
 | Unexpected replacement shutdown | Restore only the job journal captured during the active source snapshot. Discard later state. | The restarted agent recognized the interrupted round and kept the destination ineligible. |
 
 All three software trials stopped automatic retries. They rejected a missing middle receipt, an unknown outcome and an unexplained write. They reconciled four receipts before one approved resume, checked both images after the rescan and required the final comparison. The simulated policies denied both clients during review. After one approved return restart the tester alone could write. Two distinct synthetic writes brought the count to six. Each new verified forward copy preserved all six in order. The tests interpret the generated rules and simulate service results. Actual packet delivery, disk durability, boot and database recovery require the isolated lab.
+
+**Earlier Windows evidence.** The [3.6.12 lab summary](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1091) reports a pass for return failure trials. The summary omits per-fault receipts, exact client observations and final copy comparisons. Retain it separately from the results on this pair.
 
 **Pending Hyper-V trials.** First complete the [application and service exercise](#verify-background-recovery-and-application-checks). Use the [isolated setup](MIGRATION_PLAN.md#application-check-lab-setup) with application checks selected before creating the guided reverse job. Keep an independent control path and capture UTC times, the exact job, builds, VM and disk IDs, restart requests, network changes, both client observations and the external transaction log privately.
 

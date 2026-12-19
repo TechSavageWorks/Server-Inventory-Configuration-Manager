@@ -156,9 +156,13 @@ Open the [browser demo](https://migrationmanager.techsavage3d.com/demo/) to try 
 
 ### Keep working
 
-**Update available with release notes; you choose when to download**
+**Update available: See what's new or Remind me tomorrow; nothing downloads until you choose**
 
-<img src="images/update-available.png" alt="The update banner with the release's first three notes, Read more and Download; nothing downloads until you choose" width="900">
+<img src="images/update-available.png" alt="The update bar: Version 3.6.19 is available, with Remind me tomorrow and See what's new" width="900">
+
+**See what's new lists every change, then downloads and installs when you choose**
+
+<img src="images/update-whats-new.png" alt="The update window with the installed and new versions, every release note, Open release notes in browser, Not now and Download update" width="900">
 
 ## How to use
 
@@ -343,12 +347,15 @@ New migration offers the same move as *A Windows server's roles* → *A new Wind
 **Move SQL databases** (in **Migrations**, or New migration's *SQL Server databases*) moves databases rather than the whole server. Type the old and new SQL Servers and **Read both servers**: reading changes nothing. Connect as your current sign-in (it needs sysadmin on both), a different Windows account (used on the SQL Server's own computer through PowerShell remoting) or a SQL Server login. Passwords are kept in memory only.
 
 - **Each database gets a suggested way**, with the reason, and you can change it: **log shipping** for databases in the full recovery model (the copy stays minutes behind, so the cutover is short), **backup and restore at cutover** for the rest, and a **distributed availability group** for databases already in an availability group (SQL Server 2016 or later). Databases that cannot move (system databases, offline ones) are listed with why.
+- **Before using backup and restore**, check that `AUTO_CLOSE` is off on the original database. With this option on, the original may reopen for writes after cutover. SIMM checks again when a saved plan runs. If blocked, have your database administrator review the setting, then **Read both servers** again. SIMM leaves the setting unchanged.
 - **Logins, jobs and server objects**: logins keep their SIDs and passwords, so applications sign in unchanged; Agent jobs are created turned off and turned on at cutover; operators and chosen server settings are copied; linked servers whose passwords cannot be read are listed to set by hand.
 - **Backup folder**: a share both SQL Server service accounts can reach. **Check backup folder** tests that before anything starts.
 - **Test** brings a copy online on the new server under another name while the log keeps shipping; **End test** removes only that copy.
 - **Cut over** (now or at a time): users are disconnected from the old database, the last changes are copied and the database comes online on the new server. The old database stays as it was at cutover (restoring or read-only), its jobs turned off.
 - **DNS alias** (optional): a CNAME such as `sql-app` moves to the new server when the last database is cut over, with its Kerberos SPNs.
 - **Roll back** takes the new copy offline (it is never deleted) and brings the old database back online. Changes made on the new server since the cutover are not on the old one.
+
+**If a backup and restore plan is held for review, keep clients off both databases.** Check which copies exist and which can accept writes. Reconcile any changes before restoring access. A missing reply can mean a change already happened. Don't repeat the cutover or roll it back to find out. To keep new writes during a planned move back, use a fresh migration from the current writer to an unused database name.
 
 The plan runs while the application is open on that computer, like Migration plans.
 
@@ -670,7 +677,9 @@ For a new isolated job, keep automatic startup selected and choose **Continue fi
 
 Select **Run disposable share and SQL Server checks** before reviewing isolation only with the [prepared lab fixtures](MIGRATION_PLAN.md#application-check-lab-setup). Use the Hyper-V host as the dedicated test client. Its local Target Service needs the same agent pairing. Keep automatic startup selected and include TCP 445 and 1433. You can use these checks with or without background startup.
 
-In each direction, wait for automatic startup confirmation and approve **Allow test client** separately. This authorizes one synthetic write per fixture. Once SIMM confirms test admission and submission, you can close the console. The service checks the live owner, isolation, LanmanServer and MSSQLSERVER before each step. It verifies known values and file permissions before creating a file and inserting a database row. It reads both back. On return it first verifies the values written on the replacement if both directions used these checks.
+In each direction, wait for automatic startup confirmation and approve **Allow test client** separately. This authorizes one synthetic write per fixture. Once SIMM confirms test admission and submission, you can close the console. The service checks the live owner, isolation, LanmanServer and MSSQLSERVER before each step. It verifies known values before creating a file and inserting a database row, then reads both back. On a domain member the service also checks permissions over the network. On return it first verifies the values written on the replacement if both directions used these checks.
+
+**Workgroup servers** use the paired agent to check the data locally. The test client checks both ports. Verify shared memory for the local default instance and an existing x64 Microsoft ODBC Driver 18 or 17 for SQL Server. A server-side success shows **Review** because the agent runs as LocalSystem. Before opening access, independently sign in as a standard user, read the files and SQL rows and verify the protected samples deny writes.
 
 Reopen **Client isolation** to see the saved step or result. **Reload application checks** reads status only. A pass supplies the write and readback evidence for this handoff. On return, complete the guided client report and independently verify the last acknowledged ID if the report includes one. No further write is needed. Review the result and separately approve opening access within ten minutes of the pass and within the 12-hour startup approval.
 
@@ -1185,7 +1194,11 @@ Start-MigrationManagerFailover -Job FS01 -Confirmation FS01
 
 ## Updates and settings
 
-The update bar appears only when an update is available; then use **Download → Install and restart**. To check yourself, or to see the installed version and the result of the last check, choose **Settings → Check for updates…**. Checks also run after the interface renders, every five active minutes, and after focus return when at least two minutes have elapsed. Download, installation, and restart always require explicit actions. Installation is blocked during collection and report/folder operations.
+The update bar appears only when an update is available. **See what's new** opens the update window with the installed and new versions and every change in the release; **Download update** downloads and checks it there with a live progress bar while you keep working, and **Install and restart** installs it. If drive copies are running, the install window offers **Stop the running copies for me** as a tick box. **Remind me tomorrow** hides that version for 24 hours (a newer version shows straight away); the choice is saved in `Settings\update-prefs.json`. While the new version is put in place, Windows shows a small **Installing update** window until the updated app opens.
+
+**Settings → Updates** shows the installed version and channel, **Check for updates** and **Open release notes in browser**, the latest result with its notes, and the download and install buttons. **Automatic update checks** (on by default) checks after the interface renders, every five active minutes, and after focus returns when at least two minutes have passed; turn it off and checks run only when you choose **Check for updates**. Download, installation and restart always need your action. Installation waits during collection and report or folder operations.
+
+<img src="images/settings-updates.png" alt="Settings, Updates page: Automatic update checks, installed version and channel, Check for updates, the latest release notes and Download update" width="900">
 
 The updater verifies HTTPS hosts, repository/version paths, size, SHA-256, PE structure, and Windows application/version metadata. **A matching hash is integrity validation, not publisher signing.** A native helper replaces the EXE and restores the previous one if the expected rendered, visible startup is not confirmed.
 

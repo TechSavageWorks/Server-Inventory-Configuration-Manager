@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Rule 332: the agent's job records must survive a power cut. Phase 7 lab
+// Rule 334: the agent's job records must survive a power cut. Phase 7 lab
 // run 3 (2026-12-19): the lab host was turned off at 21:38, six minutes after
 // the replacement's agent saved jobs.json; the file came back as 28,307 zero
 // bytes, and the agent refused to start on every try ("the job records … are

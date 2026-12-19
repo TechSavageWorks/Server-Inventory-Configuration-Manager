@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Rule 332: a power cut while the job records are saved must not stop the
+// Rule 334: a power cut while the job records are saved must not stop the
 // agent from starting. Lab run 3 found jobs.json as all zero bytes.
 func TestReplicationAgentStartsAfterAPowerCutDamagedItsJobRecords(t *testing.T) {
 	agent, platform, _, receiver, _ := replTestSetup(t)

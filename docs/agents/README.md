@@ -475,6 +475,11 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [308](rules/301-310.md#rule-308) | The moved server's first start fixes its drive letters, clock and replication by itself |
 | [309](rules/301-310.md#rule-309) | Every migration ends with automatic checks and fixes on the moved server |
 | [310](rules/301-310.md#rule-310) | Finish the move removes the way back only when asked, or by itself after N days with passing checks |
+
+## Rules 311–320
+
+| Rule | Title |
+|---|---|
 | [311](rules/311-320.md#rule-311) | Dynamic-disk and folder-mounted drives, the old CD letter and the last good backup are part of the moved server's first start |
 | [312](rules/311-320.md#rule-312) | The Plans list's tiles are the stage strip: Discover, Plan, Replicate, Cut over, Verify, with need-you counts |
 | [313](rules/311-320.md#rule-313) | A moved domain controller's first start needs no crash, keeps time and replication honest, and the files method works on Server Core |
@@ -485,6 +490,11 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [318](rules/311-320.md#rule-318) | A DHCP-only adapter is restored, and every startup refusal says why |
 | [319](rules/311-320.md#rule-319) | A refused Allow test client or Open says why and what to do |
 | [320](rules/311-320.md#rule-320) | A return closes on a Hyper-V proof of the same destination VM |
+
+## Rules 321–330
+
+| Rule | Title |
+|---|---|
 | [321](rules/321-330.md#rule-321) | A workgroup server's application check runs on the server itself |
 | [322](rules/321-330.md#rule-322) | Each Plans row shows its stage, and its details open with the stage path |
 | [323](rules/321-330.md#rule-323) | Screens follow the Stage Design standards; Plans is the first screen in that look |
@@ -495,5 +505,12 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [328](rules/321-330.md#rule-328) | Client isolation names a machine problem before an address problem |
 | [329](rules/321-330.md#rule-329) | Nothing on the old server writes after the final copy |
 | [330](rules/321-330.md#rule-330) | A fold the user opens is a right-side drawer, never a dropdown |
+
+## Rules 331–340
+
+| Rule | Title |
+|---|---|
 | [331](rules/331-340.md#rule-331) | No practice or simulated migrations in the app |
-| [332](rules/331-340.md#rule-332) | The agent's job records survive a power cut |
+| [332](rules/331-340.md#rule-332) | The updater works like Network Toolkit's |
+| [333](rules/331-340.md#rule-333) | One reviewed rehearsal on one isolated Windows pair |
+| [334](rules/331-340.md#rule-334) | The agent's job records survive a power cut |

@@ -34,7 +34,7 @@ async function check(name,fn){await fn();report.checks.push({name,result:'passed
    await f.page.waitForTimeout(1100);assert(f.alerts.some(d=>d.message.includes('Request failed with status 0')),JSON.stringify(f.alerts));assert(f.after>0);report.negativeControlDialogs=f.alerts;
   }finally{await f.close()}});
   await check('Fixed page stops polling, aborts in-flight XHRs, and ignores focus/visibility after install acceptance',async()=>{const f=await fixture(browser,current,'accept');try{
-   await f.page.evaluate(()=>window.dispatchEvent(new Event('focus')));await f.page.locator('#updateInstallButton').click();await f.page.waitForTimeout(150);
+   await f.page.evaluate(()=>window.dispatchEvent(new Event('focus')));await f.page.locator('#updateInstallButton').click();await f.page.locator('#updDialogGo').click();await f.page.waitForTimeout(150);
    for(let i=0;i<12;i++){await f.page.evaluate(()=>{window.dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'))});await f.page.waitForTimeout(35)}
    await f.page.waitForTimeout(1600);assert.equal(f.alerts.length,0,JSON.stringify(f.alerts));assert.equal(f.after,0,'network activity continued after accepted install');assert(f.accepted);
   }finally{await f.close()}});
@@ -42,7 +42,7 @@ async function check(name,fn){await fn();report.checks.push({name,result:'passed
    await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpCheckUpdates').click();await f.page.waitForTimeout(1400);assert.equal(f.alerts.length,0);assert.equal(f.checks,1);assert((await f.page.locator('#aboutUpdateStatus').textContent()).includes('unavailable'));assert((await f.page.locator('#aboutUpdate').getAttribute('class')).includes('error'));assert(await f.page.locator('#updateInstallButton').isVisible(),'a failed check must not hide a ready update');
   }finally{await f.close()}});
   await check('Rejected installation restores the controls and active state polling without modal errors',async()=>{const f=await fixture(browser,current,'reject');try{
-   const before=f.states;await f.page.locator('#updateInstallButton').click();await f.page.waitForTimeout(1500);assert.equal(f.alerts.length,0);assert(f.states>before);assert(await f.page.locator('#startButton').isEnabled());assert((await f.page.locator('#updateStatus').textContent()).includes('critical operation'));
+   const before=f.states;await f.page.locator('#updateInstallButton').click();await f.page.locator('#updDialogGo').click();await f.page.waitForTimeout(1500);assert.equal(f.alerts.length,0);assert(f.states>before);assert(await f.page.locator('#startButton').isEnabled());assert((await f.page.locator('#updateStatus').textContent()).includes('critical operation'));assert((await f.page.locator('#updDialogError').textContent()).includes('critical operation'),'the update window says why too');
   }finally{await f.close()}});
   report.status='passed';
  }finally{await browser.close()}

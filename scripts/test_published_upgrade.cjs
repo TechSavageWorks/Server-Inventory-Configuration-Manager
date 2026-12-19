@@ -92,12 +92,12 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  check((await state(oldURL)).update.latestVersion===expected,'Previous application automatically detects the newly published release');
  const ready=path.join(appRoot(env),'Updates','Ready',exeName);
  check(!fs.existsSync(ready),'No automatic download occurs before Download is clicked');
- await page.locator('#updateDownloadButton').click();await page.locator('#updateInstallButton').waitFor({state:'visible',timeout:120000});
+ await page.locator('#updateDownloadButton').click();if(await page.locator('#updDialogGo').count()){await page.locator('#updDialogGo').click();await page.waitForFunction(()=>document.querySelector('#updDialogGo').textContent==='Install and restart',null,{timeout:120000});await page.locator('#updDialogCancel').click();}await page.locator('#updateInstallButton').waitFor({state:'visible',timeout:120000});
  check(sha(await fsp.readFile(ready))===manifest.asset.sha256,'Download through the application completes and stages verified release bytes');
  await page.screenshot({path:'build/published-upgrade-before.png'});
  const oldProfile=nativeBrowserProfile(env,oldURL);
  check(nativeBrowserProcesses(oldProfile).length>0,'Previous native application browser session is observed before installation');
- installingLegacy=true;confirmingInstall=true;await page.locator('#updateInstallButton').click();
+ installingLegacy=true;confirmingInstall=true;await page.locator('#updateInstallButton').click();if(await page.locator('#updDialogGo').count()){await page.locator('#updDialogGo').click();}
  const newURL=await urlFor(env,false,oldURL);await page.goto('about:blank');installingLegacy=false;await page.goto(newURL);
  await until(async()=>nativeBrowserProcesses(oldProfile).length===0);
  check(true,'All browser processes for the old application profile close during the real upgrade');

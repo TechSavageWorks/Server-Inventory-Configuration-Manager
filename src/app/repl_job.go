@@ -672,7 +672,7 @@ type replAgent struct {
 	shutdownDelay time.Duration
 	sourcePin     string
 	bootDevice    string // local Windows hardware pin, independent of the copied installation
-	jobsNote      string // rule 332: the job records came from an earlier copy or were lost
+	jobsNote      string // rule 334: the job records came from an earlier copy or were lost
 	mu            sync.Mutex
 	dir           string
 	platform      replPlatform

@@ -52,19 +52,7 @@ func vmNewReceiverIdentity(host string) (*vmReceiverIdentity, error) {
 }
 
 func vmSaveReceiverIdentity(path string, identity *vmReceiverIdentity, seal func([]byte) ([]byte, error)) error {
-	key, err := x509.MarshalPKCS8PrivateKey(identity.Certificate.PrivateKey)
-	if err != nil {
-		return err
-	}
-	secret, err := json.Marshal(vmReceiverIdentitySecret{Key: key, Code: identity.Code})
-	if err != nil {
-		return err
-	}
-	sealed, err := seal(secret)
-	if err != nil {
-		return err
-	}
-	data, err := json.Marshal(vmReceiverIdentityFile{Version: 1, Certificate: identity.Certificate.Certificate[0], Sealed: sealed})
+	data, err := vmEncodeReceiverIdentity(identity, seal)
 	if err != nil {
 		return err
 	}
@@ -76,6 +64,22 @@ func vmSaveReceiverIdentity(path string, identity *vmReceiverIdentity, seal func
 		return err
 	}
 	return os.Rename(temporary, path)
+}
+
+func vmEncodeReceiverIdentity(identity *vmReceiverIdentity, seal func([]byte) ([]byte, error)) ([]byte, error) {
+	key, err := x509.MarshalPKCS8PrivateKey(identity.Certificate.PrivateKey)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := json.Marshal(vmReceiverIdentitySecret{Key: key, Code: identity.Code})
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := seal(secret)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(vmReceiverIdentityFile{Version: 1, Certificate: identity.Certificate.Certificate[0], Sealed: sealed})
 }
 
 func vmLoadReceiverIdentity(path string, unseal func([]byte) ([]byte, error)) (*vmReceiverIdentity, error) {
