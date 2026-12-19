@@ -11597,6 +11597,11 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   var latestUpdateState = null;
   var uiLifecycle = 'active';
   var pollTimer = null;
+  // Rule 335: one failed state answer (a busy moment, a dropped local connection) must not end
+  // the window. Retry before saying it is disconnected; the app closes itself once the window
+  // sends nothing for 30 s, so these waits stay well inside that.
+  var pollRetryDelays = [1000, 2000, 3000, 4000, 4000];
+  var pollFailures = 0;
   var pendingRequests = [];
   var updateUiError = '', updateCheckError = '', updateStopCopiesOffered = false;
   var installDisabledControls = [];
@@ -17590,7 +17595,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(uiLifecycle!=='active'){return;}
     request('GET','/api/state?since='+encodeURIComponent(String(lastLogIndex)),null,function(err,data){
       if(uiLifecycle!=='active'){return;}
-      if(err){showConnectionClosed();return;}
+      if(err){if(pollFailures<pollRetryDelays.length){pollTimer=window.setTimeout(poll,pollRetryDelays[pollFailures]);pollFailures++;return;}showConnectionClosed();return;}
+      pollFailures=0;
       appendLogs(data.logs||[]);lastLogIndex=data.nextLogIndex||lastLogIndex;renderState(data);
       if(uiLifecycle==='active'){pollTimer=window.setTimeout(poll,900);}
     });

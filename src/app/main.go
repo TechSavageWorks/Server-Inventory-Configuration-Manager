@@ -2676,6 +2676,7 @@ func (a *application) idleMonitor() {
 			}
 			a.mu.Unlock()
 			if idleFor > limit {
+				a.logUpdate("%s", idleCloseNote(idleFor))
 				if running && activeCommand != nil && activeCommand.Process != nil {
 					terminateProcessTree(activeCommand.Process.Pid)
 				}
@@ -2686,6 +2687,13 @@ func (a *application) idleMonitor() {
 			return
 		}
 	}
+}
+
+// idleCloseNote says why the application closed itself (rule 335): its window
+// asked for nothing for longer than the limit. Lab run 3 lost two consoles this
+// way with nothing in any log.
+func idleCloseNote(idleFor time.Duration) string {
+	return fmt.Sprintf("Closed because the application window asked for nothing for %d seconds. If that window is still open, it was disconnected; close it and start the application again.", int(idleFor.Round(time.Second)/time.Second))
 }
 
 func (a *application) handleFavicon(response http.ResponseWriter, request *http.Request) {
