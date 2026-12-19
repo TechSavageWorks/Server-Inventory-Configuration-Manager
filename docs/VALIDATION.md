@@ -332,6 +332,8 @@ For a fresh run on an approved remote revision, use [Actions → CI](https://git
 
 The [two-disk test](../src/app/repl_configuration_vhdx_windows_test.go) creates two equal 192 MiB GPT disks with NTFS volumes, reverses enumeration and transfers their logical contents over the paired HTTPS receiver on loopback. Windows reopens each result, checks file bytes and protected permissions and writes a distinct receipt. The return verifies both receipts and the original contents. Substituting either hardware or partition identities fails preflight. This covers the virtual disks and receiver on one Windows runner. A live two-disk server migration also requires independent isolation, application access checks and real boots.
 
+After the agent’s job storage changed, [CI on `5a214f66`](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50508162859) passed all 25 hosted jobs on the 3.6.20 source. The Windows Go jobs recorded 2,008 distinct top-level passes, including the same 265 recovery checks, and 13 skips. The [job storage and disk tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50508162859/job/155847696989) checked recovery from a zero-filled `jobs.json` with and without a previous copy, a save interrupted between renames, and another round trip through the two NTFS images. Those file fixtures exercise the recovery code without interrupting VM power.
+
 #### December 19 SQL backup and restore holds
 
 The first [extended LocalDB test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50466570342/job/155718070381) passed log shipping and rollback. During the separate backup and restore move, SIMM recorded the source as read-only. A fresh connection read `READ_WRITE`. The test stopped before writing on the replacement.
@@ -560,6 +562,35 @@ Run `go test -count=1 -run '^Test(BootHandoff|ClientIsolation|GuidedReturn|Rever
 | Test client | Confirm both guests block application ports before admission. Separately admit the host and close the console. Observe service and permission checks, known reads, one new file and one new row with different values, and both readbacks. Verify the first pair survives the return. Check that the ordinary client is denied throughout. |
 | Failures | In separate fresh exercises stop a required service, make the seed file writable, remove a known row, change ownership, expire the evidence or interrupt a write. Reopen the console. Verify a specific hold, no repeated write and no general access. Reconcile any uncertain result independently. |
 | Release and protection | Confirm that a pass alone leaves ordinary traffic blocked. Review the result and separately approve opening access. After return require a fresh verified forward point before closure. |
+
+#### December 19 service restart and lost startup reply
+
+On 3.6.15, the original server returned to service with all 22 files and 21 SQL probe rows. The private Windows test console closed during final copying, startup and application checks in both directions. The installed Target Service and agents completed those checks. The console ran the remaining guided steps with ten separately recorded decisions for this trial. A second reader checked 171 events against the application claims, startup journals, client receipts and independent Hyper-V records.
+
+All times in the following table are UTC on December 19, 2026. Hyper-V recorded each shutdown before the incoming Windows start. The service saved each verified final copy while the outgoing owner was still running.
+
+| Observation | Move to the replacement | Return to the original |
+| --- | --- | --- |
+| Final copy recorded | 14:54:24 | 15:44:26 |
+| Outgoing server off | 14:55:14 | 15:45:14 |
+| Receiver off | 14:56:51 | 15:46:35 |
+| Startup requested | 15:04:34 | 15:49:53 |
+| Hyper-V started the incoming VM | 15:04:47 | 15:50:04 |
+| Hyper-V recorded a successful boot | 15:04:53 | 15:50:10 |
+| Target Service confirmed startup | 15:09:06 | 15:54:37 |
+| Both clients blocked | 15:12:55 | 16:00:22 |
+| Test admission requested | 15:13:03 | 16:00:30 |
+| Server application check saved | 15:14:28 | 16:01:59 |
+| Independent client read completed | 15:16:58 | 16:04:08 |
+| Both clients confirmed ordinary access | 15:17:43 | 16:04:54 |
+
+**Service interruption.** The move console exited at 15:04:59 after recording the startup request. The operator stopped the Target Service and started it once at 15:05:26. The new service process recognized the same pair and startup. On return the test console discarded the response to the successful startup request and exited. The Target Service confirmed that boot while the console was closed. Both network profiles matched. No address change or additional Windows startup was issued. Hyper-V counted eight starts across the exercise, including one maintenance start, three receiver boots and two ordinary-client boots. The other two started Windows on the incoming owners.
+
+**Closed-console results.** The final copy, startup and application results arrived 471.8, 247.8 and 71.3 seconds after their respective console exits on the move. On return they arrived 481.2, 251.4 and 74.7 seconds after exit. One PowerShell Direct connection ended before test admission on return. The process list, untouched request records, both closed policies and the previous console exit were checked again before the first request was issued. No uncertain operation was repeated.
+
+**Client checks.** Each workgroup agent verified the configured services, known data and permissions and wrote and reread one new file and one new SQL row. The console showed **Review** for the server proof. A signed-in standard client independently read the files and rows. Both clients were denied before test admission. Only the test client reached SMB and SQL after that admission. The ordinary client succeeded only after a separate decision. All 24 port observations matched. Both offline comparisons matched the expected files, permissions and database files. The original retained the first pair of values and added a distinct second pair.
+
+**Protection.** The fresh forward copy captured at 16:16:50 passed verification at 16:27:08. The standby and ordinary client were off at closeout at 16:31:24. All 28 jobs were paused. All 25 earlier job revisions remained unchanged. The two shares included the unchanged 50-order CSV. An independent read matched all file and SQL probe hashes. `DBCC CHECKDB` was clean and the control database remained offline. A full SHA-256 read matched the 17,033,068,544-byte recovery image. The temporary receiver exception was removed.
 
 #### December 19 closed-console exercise
 
