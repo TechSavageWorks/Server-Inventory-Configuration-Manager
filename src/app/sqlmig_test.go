@@ -736,6 +736,73 @@ func TestSQLBackupRequiresIndependentAccessChecks(t *testing.T) {
 	}
 }
 
+func TestSQLBackupRecoveryRequiresConfirmation(t *testing.T) {
+	for _, fault := range []string{"file check", "partial failure", "lost reply", "wrong status", "still read-only", "target appeared"} {
+		t.Run(fault, func(t *testing.T) {
+			e := newSQLTestEnv(t)
+			p := e.create(t, sqlDBInput{Name: "Small", Method: sqlMethodBackup})
+			e.fake.fail["restorefull"] = "Not enough disk space"
+			e.r.exec = func(ctx context.Context, plan *sqlPlan, batches []sqlBatch) ([]sqlBatchResult, error) {
+				out, err := e.fake.exec(ctx, plan, batches)
+				if err != nil || len(batches) != 1 || len(out) != 1 {
+					return out, err
+				}
+				switch batches[0].Kind {
+				case "exists":
+					if fault == "file check" {
+						return nil, nil
+					}
+				case "restorefull":
+					if fault == "partial failure" {
+						out[0].Error = ""
+					}
+				case "rollbacksource":
+					if fault == "lost reply" {
+						return nil, nil
+					}
+					if fault == "wrong status" {
+						out[0].rows()[0]["status"] = "OFFLINE"
+					}
+				case "backupaccess":
+					if fault == "still read-only" && e.fake.count("rollbacksource") > 0 {
+						out[0].rows()[0]["ro"], out[0].rows()[0]["mode"] = "1", "READ_ONLY"
+					}
+				case "backupempty":
+					if fault == "target appeared" && e.fake.count("rollbacksource") > 0 {
+						out[0].rows()[0]["vacant"] = "0"
+					}
+				}
+				return out, err
+			}
+			if _, err := e.r.Cutover(p.ID, []string{"Small"}, time.Time{}); err != nil {
+				t.Fatal(err)
+			}
+			e.idle(t)
+			d := e.db(t, p.ID, "Small")
+			if d.State != sqlFailed || d.SourceHeld != sqlBackupReview || !strings.Contains(d.Error, sqlBackupReviewMessage) ||
+				strings.Contains(d.Error, "brought back online") || !d.CutoverAt.IsZero() || !d.NextTry.IsZero() {
+				t.Fatalf("uncertain recovery was not held: %+v", d)
+			}
+			wantRestore, wantRecovery := 1, 1
+			if fault == "file check" {
+				wantRestore, wantRecovery = 0, 0
+			} else if fault == "partial failure" {
+				wantRecovery = 0
+			}
+			r := newSQLRunner(e.r.path)
+			if err := r.Load(); err != nil {
+				t.Fatal(err)
+			}
+			r.exec = e.fake.exec
+			r.Tick()
+			if err := r.Rollback(context.Background(), p.ID, []string{"Small"}); err == nil ||
+				e.fake.count("restorefull") != wantRestore || e.fake.count("rollbacksource") != wantRecovery || len(r.Running()) != 0 {
+				t.Fatal("unexpected restore or recovery attempt")
+			}
+		})
+	}
+}
+
 func TestSQLBackupCutoverBringsTheOldDatabaseBackWhenTheRestoreFails(t *testing.T) {
 	e := newSQLTestEnv(t)
 	p := e.create(t, sqlDBInput{Name: "Small"})

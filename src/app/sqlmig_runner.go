@@ -989,12 +989,15 @@ func (r *sqlRunner) moves(p *sqlPlan, d *sqlDB, suffix string) []sqlMove {
 // checkReachable makes sure the new server's SQL Server service can read
 // what the old one wrote.
 func (r *sqlRunner) checkReachable(ctx context.Context, p *sqlPlan, file string) error {
-	res, err := r.run(ctx, p, sqlFileExistsBatch(sqlDst, file))
+	b := sqlFileExistsBatch(sqlDst, file)
+	res, err := r.run(ctx, p, b)
 	if err != nil {
 		return err
 	}
-	rows := sqlResult(res, "exists").rows()
-	if len(rows) == 0 || !rows[0].flag("fileExists") {
+	if !sqlBackupReply(res, b) || len(res[0].Sets) != 1 || len(res[0].rows()) != 1 {
+		return errors.New("The new server did not confirm whether the backup file is visible")
+	}
+	if !res[0].rows()[0].flag("fileExists") {
 		return fmt.Errorf("the new server's SQL Server service (%s) cannot see %s, which the old one wrote. Give both SQL Server service accounts (%s on the old server) read and write access to %s", sqlOr(p.TargetInfo.ServiceAccount, "its service account"), file, sqlOr(p.SourceInfo.ServiceAccount, "its service account"), p.BackupPath)
 	}
 	return nil
@@ -1685,7 +1688,11 @@ func (r *sqlRunner) holdBackup(d *sqlDB, cause error) error {
 }
 
 func sqlBackupReply(result []sqlBatchResult, b sqlBatch) bool {
-	return len(result) == 1 && result[0].Name == b.Name && result[0].OK
+	return len(result) == 1 && result[0].Name == b.Name && result[0].OK && result[0].Error == ""
+}
+
+func sqlBackupFailure(result []sqlBatchResult, b sqlBatch) bool {
+	return len(result) == 1 && result[0].Name == b.Name && !result[0].OK && strings.TrimSpace(result[0].Error) != "" && len(result[0].Sets) == 0
 }
 
 // Check a fresh connection, including the state reported inside the database.
@@ -1742,7 +1749,28 @@ func (r *sqlRunner) recoverBackupSource(ctx context.Context, p *sqlPlan, d *sqlD
 	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
 		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
 	}
-	return r.bringBack(ctx, p, d, cause)
+	if d.Facts.ReadOnly {
+		return fmt.Errorf("%v. The original database remains read-only", cause)
+	}
+	r.setStep(d, "Restoring access on the old server and checking both databases.")
+	b := sqlRollbackSourceBatch(d.Name, &d.Facts, d.Method)
+	out, err := r.run(ctx, p, b)
+	if err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	if !sqlBackupReply(out, b) || len(out[0].Sets) != 1 || len(out[0].rows()) != 1 || out[0].rows()[0].str("status") != "ONLINE" {
+		return r.holdBackup(d, fmt.Errorf("%v. Missing confirmation that the original database is online", cause))
+	}
+	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, false); err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	if err := r.backupTargetFree(ctx, p, d.target()); err != nil {
+		return r.holdBackup(d, fmt.Errorf("%v. %w", cause, err))
+	}
+	r.mu.Lock()
+	d.SourceHeld = ""
+	r.mu.Unlock()
+	return fmt.Errorf("%v. The old database was brought back online and the destination is unused", cause)
 }
 
 func (r *sqlRunner) cutoverBackup(ctx context.Context, p *sqlPlan, d *sqlDB) error {
@@ -1796,8 +1824,7 @@ func (r *sqlRunner) cutoverBackup(ctx context.Context, p *sqlPlan, d *sqlDB) err
 	backup := sqlBackupFullBatch(p, d.Name, file, true, p.SourceInfo.Compression)
 	out, err := r.run(ctx, p, folder, backup)
 	if err != nil {
-		if (len(out) == 1 && out[0].Name == folder.Name && !out[0].OK) ||
-			(len(out) == 2 && sqlBackupReply(out[:1], folder) && out[1].Name == backup.Name && !out[1].OK) {
+		if sqlBackupFailure(out, folder) || (len(out) == 2 && sqlBackupReply(out[:1], folder) && sqlBackupFailure(out[1:], backup)) {
 			return r.recoverBackupSource(ctx, p, d, err)
 		}
 		return r.holdBackup(d, err)
@@ -1806,7 +1833,7 @@ func (r *sqlRunner) cutoverBackup(ctx context.Context, p *sqlPlan, d *sqlDB) err
 		return r.holdBackup(d, errors.New("Missing backup confirmation"))
 	}
 	if err := r.checkReachable(ctx, p, file); err != nil {
-		return r.recoverBackupSource(ctx, p, d, err)
+		return r.holdBackup(d, err)
 	}
 	if err := r.backupAccess(ctx, p, sqlOn, d.Name, d.Facts.ID, true); err != nil {
 		return r.holdBackup(d, err)
@@ -1818,7 +1845,7 @@ func (r *sqlRunner) cutoverBackup(ctx context.Context, p *sqlPlan, d *sqlDB) err
 	restore := sqlRestoreFullBatch(d.target(), file, r.moves(p, d, ""), false, d.Facts.CDC)
 	out, err = r.run(ctx, p, restore)
 	if err != nil {
-		if len(out) == 1 && out[0].Name == restore.Name && !out[0].OK {
+		if sqlBackupFailure(out, restore) {
 			return r.recoverBackupSource(ctx, p, d, err)
 		}
 		return r.holdBackup(d, err)
