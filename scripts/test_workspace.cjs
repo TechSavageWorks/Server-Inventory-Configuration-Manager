@@ -13575,5 +13575,34 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    assert.deepEqual(errors,[]);
   }finally{await p.close();}
  });
+ // Phase 7, rule 335. Fail the same status read that ended polling during a
+ // handoff. Let the page schedule its own retries and render real replies.
+ await check('The console recovers from one failed state read and resets the retry limit',async()=>{
+  const f=await fixture(browser),p=f.page,reads=[];
+  try{
+   await p.route(/\/api\/state(?:\?|$)/,route=>{
+    const request=route.request();
+    reads.push(request.method());
+    if(reads.length===2||reads.length===3){
+     f.state.computerName=reads.length===2?'LAB-RECONNECTED':'LAB-STILL-LIVE';
+     return route.continue();
+    }
+    return route.fulfill({status:503,json:{error:'Synthetic state read unavailable'}});
+   });
+   await p.waitForFunction(()=>document.querySelector('#serverName').textContent==='LAB-STILL-LIVE');
+   assert.equal(await p.locator('#statusConnection.bad').count(),0);
+   // The two successes must restore the full allowance. A new outage gets
+   // its initial request plus five retries before the UI stops accepting work.
+   await p.waitForFunction(()=>document.querySelector('#statusConnection.bad')?.textContent.includes('Disconnected'),null,{timeout:35000});
+   assert.deepStrictEqual(reads,Array(9).fill('GET'));
+   assert.equal(await p.locator('#serverName').textContent(),'LAB-STILL-LIVE');
+   assert.match(await p.locator('#appNoticeText').textContent(),/no longer connected/i);
+   for(const id of ['updateCheckButton','updateDownloadButton','updateInstallButton']){
+    assert(await p.locator('#'+id).isDisabled(),id+' stayed enabled after disconnect');
+   }
+   assert.deepStrictEqual(f.started,[]);
+   assert.deepStrictEqual(f.dialogs,[]);
+  }finally{await f.close();}
+ });
  report.status='passed';
  }finally{await browser.close();}})().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1;}).finally(()=>fs.writeFileSync(out+'/results.json',JSON.stringify(report,null,2)));
