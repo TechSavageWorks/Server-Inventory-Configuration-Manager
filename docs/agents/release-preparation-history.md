@@ -129,3 +129,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.15 release preparation (2026-12-18). Right-side drawers instead of dropdown folds (#1099, rule 330; James: "any of these drop down things should be [a right drawer]. I don't like the drop down hidden menus"), plus the 3.6.13/3.6.14 docs refresh (#1095), the demo's Scale receiver fix (#1097) and the demo verification script (#1098). No collector changes; $scriptVersion bumped with the app (rule 2).
 
 3.6.16 release preparation (2026-12-19). Removes the practice migration features (#1104, rule 331; James: "I expected a process accurate simulation, but that's not what it is. remove it"). No collector changes; $scriptVersion bumped with the app (rule 2).
+
+3.6.17 release preparation (2026-12-19). Details pane task labels no longer cut off descenders (#1109; James: "Log text is cut off on the sidebar task button") and cut-over plan VMs count their cutover read-back as the copy check (#1110). No collector changes; $scriptVersion bumped with the app (rule 2).
