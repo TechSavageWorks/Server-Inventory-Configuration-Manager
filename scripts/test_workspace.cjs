@@ -4869,6 +4869,20 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await layoutAt(f,'test VM checks');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A cut-over plan VM with no Verify copy record counts its cutover read-back as the copy check, so it never asks for one it cannot run',async()=>{const f=await fixture(browser);try{
+  f.plans.plans=[{id:'p9',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{fixUp:true,node:'HV02'},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:1,failed:0},vms:[
+   {id:'vm-dc02',name:'DC02',wave:1,state:'done',seeded:true,failures:0,hyperVId:'5a6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',cutOver:'2026-11-28T08:45:00Z',notes:['Created on HV02.'],
+    oldVM:{checked:'2026-11-29T04:00:00Z',name:'MIGRATED - DO NOT POWER ON - DC02',powerState:'poweredOff',lines:[{text:'The old VM is powered off and called MIGRATED - DO NOT POWER ON - DC02.'}]}}]}];
+  await vmwareConnected(f);
+  f.state.vmware.fixups=[{vm:'DC02',hyperVId:'5a6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',host:'HV02',via:'by hand',state:'done',message:'Marked as fixed up by hand.'}];
+  await goPlanVms(f);await f.page.waitForSelector('#asPane [data-ac="DC02"]');
+  const row=f.page.locator('#asPane');
+  await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="copy"]');return x&&x.getAttribute('data-ac-state')==='ok';});
+  assert(/read every disk back/.test(await row.locator('[data-ac-step="copy"] .ac-text').textContent()));
+  await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]');return x&&x.getAttribute('data-ac-state')==='ok';});
+  assert.equal(await row.locator('[data-ac-head]').textContent(),'Done. Running on Hyper-V (HV02).');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('A cut-over VM is one headline, one checklist with one named action per step, and one Details fold, in Migration plans and All jobs and servers',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[{id:'p7',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{fixUp:true,cluster:true,node:'HV02'},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:1,failed:0},vms:[
    {id:'vm-app01',name:'APP01',wave:1,state:'done',seeded:true,failures:0,hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',cutOver:'2026-11-28T08:45:00Z',
