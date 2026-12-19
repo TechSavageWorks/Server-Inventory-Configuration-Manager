@@ -1,3 +1,8 @@
+## Right-side drawers · 3.6.15 published (2026-12-19)
+
+- **3.6.15** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.15)): every fold the user opens is a right-side drawer instead of a dropdown (rule 330, #1099), plus the 3.6.13/3.6.14 docs refresh (#1095), the demo Scale receiver fix (#1097) and the demo verification script (#1098). Prepare #1100, batch #1101, publish #1102. Tag `v3.6.15` on `0307d489`, Publish Release run 50451909248, published 06:10 UTC. EXE SHA-256 `b5be96d821fe78c705694f067c4eff519ee4198e2fd9a72611c49c70d53be7f8` (51,517,224 bytes).
+- **Next:** the post-release docs follow-up (rules 71, 81) for 3.6.15: README, guide and tour screenshots showing a fold drawer.
+
 ## Redesign and Domain controllers · 3.6.13 and 3.6.14 published (2026-12-18)
 
 - **3.6.13** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.13)): the Stage Design redesign from PR #1078 (rules 322-325). Tag `v3.6.13` on `01fa5d71`, Publish Release run 50233161349, published 05:41 UTC. EXE SHA-256 `acf3086f68c4c6fee34a5d9802e79706685933894e05d38ae9a34c2ab9e03ea2` (51,409,192 bytes).
