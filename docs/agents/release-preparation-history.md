@@ -131,3 +131,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.16 release preparation (2026-12-19). Removes the practice migration features (#1104, rule 331; James: "I expected a process accurate simulation, but that's not what it is. remove it"). No collector changes; $scriptVersion bumped with the app (rule 2).
 
 3.6.17 release preparation (2026-12-19). Details pane task labels no longer cut off descenders (#1109; James: "Log text is cut off on the sidebar task button") and cut-over plan VMs count their cutover read-back as the copy check (#1110). No collector changes; $scriptVersion bumped with the app (rule 2).
+
+3.6.18 release preparation (2026-12-19). Replace a domain controller fixes from Hyper-V lab run 2 on 3.6.14 (#1114, rule 326): demote only after the new DC holds every partition, restart a demoted DC from its own session, keep its DNS pointed at a DC, retry role moves, refresh replication links after the IP swap. Evidence G:\Claude\dclab-new\run2\RESULT.md. No collector changes; $scriptVersion bumped with the app (rule 2).
