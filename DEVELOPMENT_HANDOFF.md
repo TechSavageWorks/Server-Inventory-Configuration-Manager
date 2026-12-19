@@ -1,3 +1,8 @@
+## Task labels keep descenders · 3.6.17 published (2026-12-19)
+
+- **3.6.17** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.17)): details pane task labels no longer cut off g, j, p, q and y (#1109; James: "Log text is cut off on the sidebar task button"; `.dp-task::after` has overflow hidden and the Stitch pane set line-height 1) and cut-over plan VMs count their cutover read-back as the copy check (#1110). Prepare #1113, batch #1115, publish #1116. Tag `v3.6.17` on `86ac36da`, Publish Release run 50471227549, published 09:42 UTC. EXE SHA-256 `45bc33a6a1fa81a31d9c95de49e3acc47ef812f4b2dd3f6c91fe208f0673056c`.
+- **Next:** the post-release docs follow-up (rules 71, 81) for 3.6.17; screenshots of details panes now show full task labels.
+
 ## Practice migration removed · 3.6.16 published (2026-12-19)
 
 - **3.6.16** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.16)): the practice migration features are removed (rule 331, #1104). Prepare #1105, batch #1106, publish #1107. Tag `v3.6.16` on `7a0c3a61`, Publish Release run 50461021598, published 07:50 UTC. EXE SHA-256 `48925a53646104860fe8ff8ce366b0c2de06f86840dcf7c86ffbba4f6d799004`.

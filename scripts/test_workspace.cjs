@@ -7684,6 +7684,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.servers.rows=[{key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'syncing',stateText:'Syncing',reason:'A round is copying.',percent:33,bytesRead:5,bytesTotal:16,lagSeconds:600,wave:0,actions:['sync','pause'],detail:''}];
   for(const [width,height] of [[1440,1000],[1024,768]]){await f.page.setViewportSize({width,height});
    await goTool(f,'servers');await asPick(f,'job:a1|j1');
+   // The Tasks column is drawn after the pick; wait for its buttons.
+   await f.page.waitForSelector('#asPane .dp-tasks .dp-task:visible',{timeout:15000});
    const cut=await f.page.evaluate(()=>[...document.querySelectorAll('#asPane .dp-tasks .dp-task')].filter(b=>b.offsetParent).map(b=>{const a=getComputedStyle(b,'::after');return {label:b.getAttribute('data-label'),lh:parseFloat(a.lineHeight)||0,fs:parseFloat(a.fontSize)};}));
    assert(cut.length>0,'the pane lists its tasks');
    for(const c of cut){assert(c.lh>=c.fs*1.25,c.label+' at '+width+' px: label line '+c.lh+' px for '+c.fs+' px text cuts off descenders');}}
