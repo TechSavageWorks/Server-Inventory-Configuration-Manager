@@ -318,6 +318,20 @@ For a fresh run on an approved remote revision, use [Actions → CI](https://git
 
 **Keep the whole-server trial in the isolated lab.** The [fixture](PHASE7_ISOLATED_ROUND_TRIP.md#fixture) requires one controller to manage two Windows guests, an ordinary client, the switch and standalone disks. Independent hosted jobs do not provide those controls. Verify actual shutdown, offline disk contents, boot, address ownership, packet delivery and renewed protection on that fixture. Keep its private media, profiles, claims, logs and images there.
 
+#### December 19 hosted recovery checks
+
+[CI on `28f809d9`](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540) passed all 25 jobs, including 16 on Windows. The runner logs identified standard GitHub-hosted images throughout. The four Windows Go jobs recorded 2,007 distinct top-level passes, including 265 selected recovery tests, and 13 skips. The dedicated SQL and disk jobs covered the LocalDB and four QEMU skips. The other eight skips remain separate from this count of passes.
+
+| Exercise | Observed result |
+| --- | --- |
+| [Interrupted startup intent](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540/job/155823396533) | Both directions held on a lone marker, a partial marker, a watch without its marker or a different boot. The test used persisted Windows files and simulated network callbacks. |
+| [Two disk images](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540/job/155823396595) | `TestRecoveryConfigurationHostedVHDX` passed in 22.89 seconds. The first draft used a zero request limit and failed before sending data. The corrected test allows one attempt per receiver request. |
+| [Share move and return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540/job/155822218048) | All 92 checks passed. SMB reads matched all 43 file names and hashes after the move and 44 on return. The returned share accepted and read back a distinct 45th file. |
+| [SQL move and return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540/job/155822218172) | The return retained six expected values in order. Each former copy stayed read-only after its handoff. |
+| [Restore](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540/job/155822218103) | All 78 checks passed on the disposable Windows machine. |
+
+The [two-disk test](../src/app/repl_configuration_vhdx_windows_test.go) creates two equal 192 MiB GPT disks with NTFS volumes, reverses enumeration and transfers their logical contents over the paired HTTPS receiver on loopback. Windows reopens each result, checks file bytes and protected permissions and writes a distinct receipt. The return verifies both receipts and the original contents. Substituting either hardware or partition identities fails preflight. This covers the virtual disks and receiver on one Windows runner. A live two-disk server migration also requires independent isolation, application access checks and real boots.
+
 #### December 19 SQL backup and restore holds
 
 The first [extended LocalDB test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50466570342/job/155718070381) passed log shipping and rollback. During the separate backup and restore move, SIMM recorded the source as read-only. A fresh connection read `READ_WRITE`. The test stopped before writing on the replacement.
