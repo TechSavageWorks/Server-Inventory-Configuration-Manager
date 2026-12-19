@@ -156,9 +156,13 @@ Open the [browser demo](https://migrationmanager.techsavage3d.com/demo/) to try 
 
 ### Keep working
 
-**Update available with release notes; you choose when to download**
+**Update available: See what's new or Remind me tomorrow; nothing downloads until you choose**
 
-<img src="images/update-available.png" alt="The update banner with the release's first three notes, Read more and Download; nothing downloads until you choose" width="900">
+<img src="images/update-available.png" alt="The update bar: Version 3.6.19 is available, with Remind me tomorrow and See what's new" width="900">
+
+**See what's new lists every change, then downloads and installs when you choose**
+
+<img src="images/update-whats-new.png" alt="The update window with the installed and new versions, every release note, Open release notes in browser, Not now and Download update" width="900">
 
 ## How to use
 
@@ -1190,7 +1194,11 @@ Start-MigrationManagerFailover -Job FS01 -Confirmation FS01
 
 ## Updates and settings
 
-The update bar appears only when an update is available; then use **Download → Install and restart**. To check yourself, or to see the installed version and the result of the last check, choose **Settings → Check for updates…**. Checks also run after the interface renders, every five active minutes, and after focus return when at least two minutes have elapsed. Download, installation, and restart always require explicit actions. Installation is blocked during collection and report/folder operations.
+The update bar appears only when an update is available. **See what's new** opens the update window with the installed and new versions and every change in the release; **Download update** downloads and checks it there with a live progress bar while you keep working, and **Install and restart** installs it. If drive copies are running, the install window offers **Stop the running copies for me** as a tick box. **Remind me tomorrow** hides that version for 24 hours (a newer version shows straight away); the choice is saved in `Settings\update-prefs.json`. While the new version is put in place, Windows shows a small **Installing update** window until the updated app opens.
+
+**Settings → Updates** shows the installed version and channel, **Check for updates** and **Open release notes in browser**, the latest result with its notes, and the download and install buttons. **Automatic update checks** (on by default) checks after the interface renders, every five active minutes, and after focus returns when at least two minutes have passed; turn it off and checks run only when you choose **Check for updates**. Download, installation and restart always need your action. Installation waits during collection and report or folder operations.
+
+<img src="images/settings-updates.png" alt="Settings, Updates page: Automatic update checks, installed version and channel, Check for updates, the latest release notes and Download update" width="900">
 
 The updater verifies HTTPS hosts, repository/version paths, size, SHA-256, PE structure, and Windows application/version metadata. **A matching hash is integrity validation, not publisher signing.** A native helper replaces the EXE and restores the previous one if the expected rendered, visible startup is not confirmed.
 

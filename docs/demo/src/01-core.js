@@ -26,7 +26,7 @@ var S={
  production:{settings:clone(productionDefaults),defaults:clone(productionDefaults),holds:[],active:[],running:0,limit:'no limit'},
  recoveryPoints:{keep:8,maxHours:48,minFreePercent:15,minFreeGB:20,maxPercent:100,checkpointHours:72,checkpointWarnHours:24},targetCheckpoints:[],
  appVersion:version,closing:false,collectorVersion:version,
- update:{status:'current',title:'Up to date',message:'Installed v'+version+'. Latest v'+version+'. Downloads are disabled in the demo.',canCheck:true,channel:'stable',stableVersion:version,latestVersion:version,available:false,canDownload:false},
+ update:{status:'current',title:'Up to date',message:'Installed v'+version+'. Latest v'+version+'. Downloads are disabled in the demo.',canCheck:true,channel:'stable',stableVersion:version,latestVersion:version,available:false,canDownload:false,autoCheck:true},
  buildIdentity:'demo',computerName:COMPUTER,signedInAccount:ACCOUNT,isAdministrator:true,powerShellPath:'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',powerShellVersion:'5.1.26100.2161',
  defaultOutputRoot:'D:\\Reports',status:'idle',phase:'Ready',message:'Choose what to collect, then start.',currentStep:'',progress:0,completedSteps:0,totalSteps:0,warningCount:0,errorCount:0,startedAtUnixMs:0,endedAtUnixMs:0,running:false,runId:'',outputRoot:'D:\\Reports',
  packagePath:'',zipPath:'',docxReportPath:'',htmlReportPath:'',summaryTextPath:'',launcherLogPath:'',diagnosticPath:'',
@@ -95,6 +95,8 @@ on('/api/production',function(q){var d=q.data;if(d.stopPercent>d.reservePercent)
 on('/api/update/check',function(){S.update.message='Installed v'+version+'. Latest v'+version+'. Checked at '+hhmmss()+'. (Demo)';S.update.status='current';return ok({update:S.update});});
 on('/api/update/channel',function(q){var test=q.data.channel==='test';S.update.channel=q.data.channel;
  S.update.message=test?'Installed '+version+'. The Test channel has no newer build in this demo.':'Installed '+version+'.';return ok({update:S.update});});
+on('/api/update/prefs',function(q){var d=q.data||{};if(typeof d.autoCheck==='boolean'){S.update.autoCheck=d.autoCheck;}
+ if(typeof d.remind==='string'){S.update.remind=d.remind;S.update.remindUntilUnixMs=d.remind?Date.now()+864e5:0;}return ok({update:S.update});});
 on('/api/update/download',function(){return bad('Updates are not downloaded in the demo.');});
 on('/api/update/install',function(){return bad('Updates are not installed in the demo.');});
 on('/api/reset',function(){if(S.running){return bad('A collection is running.');}S.status='idle';S.phase='Ready';S.message='Choose what to collect, then start.';S.progress=0;S.currentStep='';return ok();});
