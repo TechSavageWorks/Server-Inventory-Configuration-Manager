@@ -19,7 +19,7 @@
   &nbsp;
   <a href="https://migrationmanager.techsavage3d.com/tour/"><img src="https://img.shields.io/badge/Take%20the%20feature%20tour-every%20tool%2C%20step%20by%20step-0f766e?style=for-the-badge" alt="Take the feature tour" height="40"></a>
   <br>
-  <a href="https://migrationmanager.techsavage3d.com/demo/?example=cutover&amp;mode=windows-journal&amp;exercise=back"><b>Try a rollback without losing order #102</b></a> · <a href="https://migrationmanager.techsavage3d.com/demo/?example=cutover&amp;mode=p2v">Move a physical server to a VM</a> · <a href="https://migrationmanager.techsavage3d.com/tour/#simulator">See the walkthrough</a><br>
+  <a href="https://migrationmanager.techsavage3d.com/demo/"><b>Open the demo</b></a> · <a href="https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover">Try a Windows cutover</a><br>
   <sub>No install needed. The demo runs the real interface on fictional data, and nothing touches a real server.</sub>
 </p>
 
@@ -34,8 +34,6 @@
 ## Features
 
 Server Inventory and Migration Manager is for administrators who document Windows servers and move them, or whole VMware and Hyper-V estates, to new hardware or a new platform. Every feature, screenshot and tool walkthrough is in the **[user guide](docs/USER_GUIDE.md)**.
-
-**Practice a move.** Select a supported job and choose **Practice migration…** in its details pane to rehearse on a copy of its displayed settings. Use **Try client** to see which server answers and whether the latest order made it across. Your real job keeps running. You can also choose **New migration → Practice with an example** or [explore 72 fictional jobs in the browser](https://migrationmanager.techsavage3d.com/demo/?example=cutover).
 
 **Verify a move.** Open **Verification** from a saved job's details pane. [Check applications and service startup, review recovery times and write reports](docs/USER_GUIDE.md#verify-a-migration). [Try resolving a missing order](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings) before the owner signs off.
 
@@ -266,7 +264,7 @@ Read [AGENTS.md](AGENTS.md) and [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md)
 
 The browser demo in `docs/demo` is the real `src/app/index.html` with a simulated backend in `docs/demo/src` (fictional data only). After interface changes, run `python scripts/build_demo.py` to refresh it; `--check` fails when it is out of date. The feature tour is `docs/tour/index.html` with its own screenshots in `docs/tour/shots`.
 
-Run `node scripts/test_demo_simulator.cjs` to check all simulated transitions, or add `--browser --all` with Playwright to run every scenario through the controls and test the demo console. The browser tests serve local demo files and fail on unexpected requests.
+Run `node scripts/test_demo_simulator.cjs` to check the demo's simulated job transitions, or add `--browser --all` with Playwright to drive the demo console examples. The browser tests serve local demo files and fail on unexpected requests.
 
 Requires Go 1.20.14, Python 3, Node.js 22 for build-only icon rendering, and Windows PowerShell for validation.
 
