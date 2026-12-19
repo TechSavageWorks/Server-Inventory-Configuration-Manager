@@ -4869,6 +4869,20 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await layoutAt(f,'test VM checks');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A cut-over plan VM with no Verify copy record counts its cutover read-back as the copy check, so it never asks for one it cannot run',async()=>{const f=await fixture(browser);try{
+  f.plans.plans=[{id:'p9',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{fixUp:true,node:'HV02'},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:1,failed:0},vms:[
+   {id:'vm-dc02',name:'DC02',wave:1,state:'done',seeded:true,failures:0,hyperVId:'5a6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',cutOver:'2026-11-28T08:45:00Z',notes:['Created on HV02.'],
+    oldVM:{checked:'2026-11-29T04:00:00Z',name:'MIGRATED - DO NOT POWER ON - DC02',powerState:'poweredOff',lines:[{text:'The old VM is powered off and called MIGRATED - DO NOT POWER ON - DC02.'}]}}]}];
+  await vmwareConnected(f);
+  f.state.vmware.fixups=[{vm:'DC02',hyperVId:'5a6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',host:'HV02',via:'by hand',state:'done',message:'Marked as fixed up by hand.'}];
+  await goPlanVms(f);await f.page.waitForSelector('#asPane [data-ac="DC02"]');
+  const row=f.page.locator('#asPane');
+  await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="copy"]');return x&&x.getAttribute('data-ac-state')==='ok';});
+  assert(/read every disk back/.test(await row.locator('[data-ac-step="copy"] .ac-text').textContent()));
+  await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="fixup"]');return x&&x.getAttribute('data-ac-state')==='ok';});
+  assert.equal(await row.locator('[data-ac-head]').textContent(),'Done. Running on Hyper-V (HV02).');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('A cut-over VM is one headline, one checklist with one named action per step, and one Details fold, in Migration plans and All jobs and servers',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[{id:'p7',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{fixUp:true,cluster:true,node:'HV02'},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:1,failed:0},vms:[
    {id:'vm-app01',name:'APP01',wave:1,state:'done',seeded:true,failures:0,hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',cutOver:'2026-11-28T08:45:00Z',
@@ -7656,6 +7670,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwSrvActConfirmTick').check();await f.page.locator('#nwSrvRun').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='cutover');i++){await new Promise(r=>setTimeout(r,50));}
   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='cutover').map(c=>c.body),[{action:'cutover',keys:['job:a1|j1'],confirm:'1'}]);
+ }finally{await f.close();}});
+ await check('Details pane task labels keep the tails of g, j, p, q and y',async()=>{const f=await fixture(browser);try{
+  // James 2026-12-19: the Next step "Log" button read "Loq". A task's label is ::after with overflow hidden, so its line box must fit descenders.
+  f.servers.rows=[{key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'syncing',stateText:'Syncing',reason:'A round is copying.',percent:33,bytesRead:5,bytesTotal:16,lagSeconds:600,wave:0,actions:['sync','pause'],detail:''}];
+  for(const [width,height] of [[1440,1000],[1024,768]]){await f.page.setViewportSize({width,height});
+   await goTool(f,'servers');await asPick(f,'job:a1|j1');
+   const cut=await f.page.evaluate(()=>[...document.querySelectorAll('#asPane .dp-tasks .dp-task')].filter(b=>b.offsetParent).map(b=>{const a=getComputedStyle(b,'::after');return {label:b.getAttribute('data-label'),lh:parseFloat(a.lineHeight)||0,fs:parseFloat(a.fontSize)};}));
+   assert(cut.length>0,'the pane lists its tasks');
+   for(const c of cut){assert(c.lh>=c.fs*1.25,c.label+' at '+width+' px: label line '+c.lh+' px for '+c.fs+' px text cuts off descenders');}}
  }finally{await f.close();}});
  await check('All jobs and servers: a replication job shows its disks, rounds and drives as the job does',async()=>{const f=await fixture(browser);try{
   const st={state:'syncing',rounds:3,recoveryPoint:new Date(Date.now()-600000).toISOString(),lastSent:5368709120,totalSent:107374182400,lastDurationSeconds:400,disks:[{source:'0',target:'APP01-disk0.vhdx',size:107374182400,chunks:25600,done:12800,read:53687091200,sent:2147483648,changed:1073741824,passes:4,verified:true},{source:'1',target:'APP01-disk1.vhdx',size:53687091200,chunks:12800,done:0,read:0,sent:0,error:'The receiver did not answer.'}]};
