@@ -511,4 +511,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | Rule | Title |
 |---|---|
 | [331](rules/331-340.md#rule-331) | No practice or simulated migrations in the app |
-| [332](rules/331-340.md#rule-332) | One reviewed rehearsal on one isolated Windows pair |
+| [332](rules/331-340.md#rule-332) | The updater works like Network Toolkit's |
+| [333](rules/331-340.md#rule-333) | One reviewed rehearsal on one isolated Windows pair |
