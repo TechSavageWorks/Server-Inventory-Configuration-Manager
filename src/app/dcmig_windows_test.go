@@ -177,6 +177,7 @@ $need = @('DC=lab,DC=example,DC=test', 'cn=configuration,dc=lab,dc=example,dc=te
 		}
 	}
 }
+
 // A demoted DC takes no new domain sign-in until it restarts ("No mapping
 // between account names and security IDs was done", lab 2026-12-18), so the
 // demotion asks for the restart in its own session and the wait only reads
@@ -209,6 +210,7 @@ func TestDCMigrationScriptRestartsADemotedDCInItsOwnSession(t *testing.T) {
 		t.Fatal("a demoted DC is restarted over a new session")
 	}
 }
+
 // A role move tries again for a while: a DC that has just been given the
 // roles refuses to give them back at once (lab 2026-12-18: a roll back
 // seconds after the move failed with "The directory service is unavailable",
@@ -225,6 +227,7 @@ func TestDCMigrationScriptRetriesRoleMoves(t *testing.T) {
 		t.Fatalf("bounded retries = %d, want 2", n)
 	}
 }
+
 // After the new DC takes the old address every DC works out its replication
 // links again (lab 2026-12-18: NEWDC2 was left with no inbound link, error
 // 1722, until its next topology pass).
