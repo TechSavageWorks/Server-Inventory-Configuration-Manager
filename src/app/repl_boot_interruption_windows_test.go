@@ -16,6 +16,13 @@ import (
 // No adapter, guest or Windows service is changed.
 func interruptedBootPass(t *testing.T, path string, peer accessPeer, exchange bootBridge) bootWatch {
 	t.Helper()
+	w := reopenInterruptedWatch(t, path, peer, exchange)
+	returnOK(t, w.checkClaim(path))
+	return w
+}
+
+func reopenInterruptedWatch(t *testing.T, path string, peer accessPeer, exchange bootBridge) bootWatch {
+	t.Helper()
 	w, err := openBootWatch(path)
 	returnOK(t, err)
 	g := w.Startup.Grant
@@ -40,8 +47,85 @@ func interruptedBootPass(t *testing.T, path string, peer accessPeer, exchange bo
 	}
 	w, err = openBootWatch(path)
 	returnOK(t, err)
-	returnOK(t, w.checkClaim(path))
 	return w
+}
+
+// The service creates the one-time marker before replacing the watch. Exercise
+// the two files independently, including a restored older copy of the watch.
+// Even a valid final receipt and a matching live agent cannot repair a gap.
+func TestBootWatchInterruptedIntent(t *testing.T) {
+	for _, original := range []bool{false, true} {
+		leg := map[bool]string{false: "move", true: "return"}[original]
+		for _, fault := range []string{"marker-only", "partial-marker", "watch-only", "other-boot"} {
+			t.Run(leg+"/"+fault, func(t *testing.T) {
+				dir := t.TempDir()
+				r, pair, job := bootWatchFixture(t, original)
+				g := r.Access.Startup.Grant
+				path := bootWatchPath(dir, g)
+				returnOK(t, queueBootWatch(dir, r, pair))
+				w, err := openBootWatch(path)
+				returnOK(t, err)
+				returnOK(t, w.observe(r.Server, []replJobView{job}, time.Now()))
+				returnOK(t, recoverySave(path, w.file()))
+				if original {
+					store := &rvStore{path: filepath.Join(dir, "reverse.json")}
+					q := watchRestartReview(t, r, *w.Receipt)
+					returnOK(t, store.rvSwitch(&r, q, *w.Receipt, time.Now().UTC().Add(-5*time.Second), func() error {
+						return w.recordReview(path, r)
+					}))
+					returnOK(t, w.readReview(path, time.Now()))
+				}
+				start := time.Now().UTC().Add(-time.Second).Truncate(time.Millisecond)
+				ready := g.request(start, nativeHash("synthetic boot"))
+				request := w
+				request.Startup.State = bootChallenge
+				request.Startup.RequestedBootMS = start.UnixMilli()
+				request.Startup.Permit = g.answer(ready, time.Now().UTC())
+				marker := path + ".network"
+				switch fault {
+				case "marker-only":
+					returnOK(t, recoveryCreate(marker, request.networkClaim()))
+				case "partial-marker":
+					returnOK(t, os.WriteFile(marker, []byte{'"'}, 0600))
+				case "watch-only":
+					returnOK(t, recoverySave(path, request.file()))
+				case "other-boot":
+					returnOK(t, recoverySave(path, request.file()))
+					request.Startup.RequestedBootMS--
+					returnOK(t, recoveryCreate(marker, request.networkClaim()))
+				}
+				claim := func() string {
+					data, err := os.ReadFile(marker)
+					if fault == "watch-only" {
+						if !os.IsNotExist(err) {
+							t.Fatal("unexpected network marker")
+						}
+						return ""
+					}
+					returnOK(t, err)
+					return string(data)
+				}
+				before := claim()
+				peer := accessPeer{Adapter: g.Receiver, Boot: g.To, Started: &bootEvidence{
+					Tag: g.Tag, Started: start, Profile: g.Profile, Result: bootApplied,
+				}}
+				bridge := func(context.Context, bootExchange) (bootReply, error) {
+					t.Fatal("inconsistent journal reached the network bridge")
+					return bootReply{}, errBootExchange
+				}
+				held := reopenInterruptedWatch(t, path, peer, bridge)
+				b := held.Startup
+				if b.State != bootAttention || b.Message != errBootWatch.Error() || b.Evidence != nil ||
+					!held.Plan.Access.at(accessClosed) || !held.validReceipt(time.Now()) || held.checkClaim(path) == nil {
+					t.Fatal("incomplete startup claim did not hold under isolation")
+				}
+				if again := reopenInterruptedWatch(t, path, peer, bridge); nativeHash(again) != nativeHash(held) || claim() != before {
+					t.Fatal("reopening repaired or replaced an uncertain claim")
+				}
+				returnRefuse(t, queueBootWatch(dir, r, pair))
+			})
+		}
+	}
 }
 
 // Exit from the simulated exchange after receiving the answer, before the
