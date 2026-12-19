@@ -672,6 +672,7 @@ type replAgent struct {
 	shutdownDelay time.Duration
 	sourcePin     string
 	bootDevice    string // local Windows hardware pin, independent of the copied installation
+	jobsNote      string // rule 332: the job records came from an earlier copy or were lost
 	mu            sync.Mutex
 	dir           string
 	platform      replPlatform
@@ -805,9 +806,13 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		a.spaceFree = pgMountFree
 		a.shadowStorage = replShadowStorageAllocated
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "jobs.json"))
+	raw, note, err := replReadJobs(dir, a.now())
+	if err != nil {
+		return nil, err
+	}
+	a.jobsNote = note
 	switch {
-	case err == nil:
+	case raw != nil:
 		var saved replSaved
 		if err := json.Unmarshal(raw, &saved); err != nil {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
@@ -894,8 +899,6 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			a.jobs[item.Spec.ID] = job
 		}
 		a.alerts, a.alertID = saved.Alerts, saved.AlertID
-	case !os.IsNotExist(err):
-		return nil, err
 	}
 	return a, nil
 }
@@ -921,11 +924,7 @@ func (a *replAgent) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	name := filepath.Join(a.dir, "jobs.json")
-	if err := os.WriteFile(name+".tmp", raw, 0600); err != nil {
-		return err
-	}
-	return os.Rename(name+".tmp", name)
+	return replWriteJobs(a.dir, raw)
 }
 
 // Caller holds a.mu.

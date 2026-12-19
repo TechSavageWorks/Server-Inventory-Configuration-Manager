@@ -998,6 +998,12 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	}
 	agent.notify = notify
 	agent.sourcePin = vmNormalizeThumbprint(thumbprint)
+	if agent.jobsNote != "" {
+		log(agent.jobsNote)
+		agent.mu.Lock()
+		agent.lastStop, agent.lastStopAt = agent.jobsNote, agent.now().UTC()
+		agent.mu.Unlock()
+	}
 	if replPreviousRunMoved(dir, agent.bootDevice) {
 		log(replMovedStart)
 	} else if reason, _ := replCheckPreviousStop(dir, agent.bootDevice); reason != "" {
