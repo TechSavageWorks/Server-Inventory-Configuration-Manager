@@ -343,6 +343,10 @@ The four Windows Go groups recorded 1,999 distinct top-level passes and 13 skips
 
 The share and SQL moves verified data transfer in both directions using separate names and paths on disposable machines. They cannot verify a guest shutdown, real Target Service interruption, network ownership, or the time at which live clients recover after a boot. Follow the [remaining recovery trials](MIGRATION_PLAN.md#phase-7-recovery-runbook) in order.
 
+#### December 19 hosted checks on 3.6.17
+
+[The combined branch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50471349004) at `f4bb1961` included `90fdfe68` from `release/next`. All 25 CI jobs and the separate handoff check passed on GitHub-hosted machines. The Windows Go tests passed all 1,999 previous names and four additional domain controller tests. The same 13 tests were skipped in those groups. The [share](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50471349004/job/155732988704), [SQL](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50471349004/job/155732988684) and [restore](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50471349004/job/155732988670) jobs repeated the two-way transfers and recovery checks above. The [in-memory workload](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50471349004/job/155734526598) matched all 64 receipts on the move and all 63 on return, including the first write on each new owner.
+
 #### Repeat the combined checks
 
 Run the combined selection from the repository root inside an isolated Windows build VM. Use the checkout's source version.
