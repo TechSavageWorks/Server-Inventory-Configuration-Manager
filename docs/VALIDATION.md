@@ -1,3 +1,28 @@
+## SIMM 3.6.16 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.16 | `7a0c3a61` | 50461021598 (success) | `48925a53646104860fe8ff8ce366b0c2de06f86840dcf7c86ffbba4f6d799004` |
+
+Published 2026-12-19 07:50 UTC with 18 assets; the public update feed (`releases/latest/download/update-manifest.json`) served 3.6.16 with a checksum matching the published EXE (51,334,440 bytes). Signing: valid, timestamped. The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1104 and #1105, and the batch #1106 reused it. Not field-validated: an interactive Windows upgrade from 3.6.15.
+
+## SIMM 3.6.15 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.15 | `0307d489` | 50451909248 (success) | `b5be96d821fe78c705694f067c4eff519ee4198e2fd9a72611c49c70d53be7f8` |
+
+Published 2026-12-19 06:10 UTC with 18 assets; the public update feed (`releases/latest/download/update-manifest.json`) served 3.6.15 with a checksum matching the published EXE (51,517,224 bytes). Signing: valid, timestamped. The release run used the quick set on the signed build (build, signing, native, preview; rule 183); the full suite passed in CI on #1099 and #1100, and the batch #1101 reused the Windows pass. Not field-validated: the right-side fold drawers (rule 330) on Windows Server 2012 with Edge 109.
+
+## SIMM 3.6.13 and 3.6.14 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| 3.6.13 | `01fa5d71` | 50233161349 (success) | `acf3086f68c4c6fee34a5d9802e79706685933894e05d38ae9a34c2ab9e03ea2` |
+| 3.6.14 | `114effd2` | 50303030681 (success) | `643ffeb6c39443a178d765941e09d3a839d487e65b02209f9ac3372e546d00a4` |
+
+Both releases have 18 assets and the update feed served each version after publication. The release runs used the quick set on the signed build (rule 183); the full suite ran in CI on the source pull requests. 3.6.13's redesign was checked by the owner on signed preview build 8 (run 50130117902). Not field-validated: the redesigned workspace on Windows Server 2012 with Edge 109, adding a DC and creating a new forest on a real domain.
+
 ## Phase 7 full Windows migration and return
 
 This rehearsal follows the [guided return procedure](#return-to-the-original-server) for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Use a disposable original (A), a separate destination (B) and an independent client. Keep the client ledger and fallback outside both system disks. Keep the network private. Record the VM IDs, boot disk identities, exact builds and UTC times privately. A cloned computer name or a missed health check cannot establish which machine is serving.

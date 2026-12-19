@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.14"
-	collectorVersion   = "3.6.14"
+	appVersion         = "3.6.16"
+	collectorVersion   = "3.6.16"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -69,15 +69,6 @@ const (
 
 //go:embed Export-ServerInventory.ps1 Run-Inventory.ps1 Restore-ServerConfiguration.ps1 Export-MigrationBundle.ps1 Invoke-ServerMoveRemote.ps1 Invoke-RemoteDiscovery.ps1 Install-ReplicationAgent.ps1 Read-Directory.ps1 Set-Directory.ps1 Migrate-FileShares.ps1 Invoke-ShareMigrationRemote.ps1 Migrate-VmGuest.ps1 Build-ReceiverMedia.ps1 index.html favicon.ico app-icon.png assets/icons/server-inventory.svg
 var embeddedPayloads embed.FS
-
-// A local, self-contained practice surface. Inject only after substituting
-// the console's credentials, so the child never receives the session token.
-//
-//go:embed job_practice.html
-var jobPracticePage string
-
-//go:embed job_practice_samples.js
-var jobPracticeSamples string
 
 var (
 	user32                   = syscall.NewLazyDLL("user32.dll")
@@ -1603,8 +1594,6 @@ func (a *application) handleIndex(response http.ResponseWriter, request *http.Re
 	}
 	html = strings.ReplaceAll(html, "__APP_VERSION__", appVersion)
 	html = strings.ReplaceAll(html, "__COLLECTOR_VERSION__", collectorVersion)
-	html = strings.Replace(html, "<!--job-practice-page-->", jobPracticePage, 1)
-	html = strings.Replace(html, "/*job-practice-examples*/", jobPracticeSamples, 1)
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.Header().Set("X-Content-Type-Options", "nosniff")

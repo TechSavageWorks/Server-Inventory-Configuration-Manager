@@ -7275,24 +7275,6 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
  #dsDialog [aria-pressed="true"],#dsDialog [aria-expanded="true"]{outline:2px solid Highlight;outline-offset:-3px}
  #dsDialog .ds-input:focus-within{outline:2px solid Highlight}
 }
-/* The outer dialog owns only Close. All practice controls live in an
-   isolated document and cannot invoke actions in the surrounding console. */
-dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;max-height:96vh;margin:auto;padding:0;border:1px solid var(--border);border-radius:14px;background:#f3f6fb;overflow:hidden}
-#jobPractice[open]{display:flex;flex-direction:column}
-#jobPractice::backdrop{background:rgba(8,22,43,.65)}
-#jobPractice header{display:flex;align-items:center;gap:14px;padding:10px 17px;color:#fff;background:#102945;flex-wrap:wrap}
-#jobPractice header h2{font-size:17px;color:#fff;margin:0}
-#jobPractice header span{color:#c6e1fd;font-size:13px;flex:1}
-#jobPracticeExamples{display:flex;max-width:min(100%,410px);align-items:center;gap:10px;min-width:0;color:#dce9ff;font-size:13px}
-#jobPracticeExamples[hidden],#practiceSample[hidden]{display:none!important}
-#jobPracticeChoice{background:#213e60;color:#fff;border:1px solid #7697ba;border-radius:7px;min-width:0;max-width:315px;font-size:13px;padding:6px;font-family:inherit}
-#jobPracticeExamples b{white-space:nowrap}
-#practiceSample{margin-left:auto;white-space:normal}
-@media(max-width:860px){#jobPracticeExamples{order:4;flex-basis:100%;max-width:none}#jobPracticeChoice{flex:1;max-width:none}}
-#jobPractice #jobPracticeClose{border:1px solid #7697ba;color:white;background:#213e60;padding:7px 14px;min-height:30px;border-radius:7px;cursor:pointer}
-#jobPracticeSlot{min-height:0;flex:1}
-#jobPracticeSlot iframe{border:0;width:100%;height:100%;display:block}
-@media(max-width:670px){#jobPractice header{gap:6px;padding:8px 12px;justify-content:space-between}#jobPractice header span{order:3;flex-basis:100%;font-size:12px}}
 .lc-stage{display:flex;flex-direction:column;gap:6px;padding:var(--s2);border:1px solid #dbe3ed;border-radius:8px;background:#ffffff;min-width:0}.lc-sub{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 6px;min-width:0}.lc-sub-item{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 2px;border:1px solid #dbe3ed;border-radius:999px;background:#f5f8fd;color:#41526a;font-size:max(10.5px,calc(11*var(--fz)));white-space:nowrap}.lc-sub-dot{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:50%;background:#e6ebf2;color:#41526a;font-size:10.5px;font-variant-numeric:tabular-nums}.lc-sub-item.done{border-color:#a7d8b8;background:#f2fbf5;color:#1f6a3a}.lc-sub-item.done .lc-sub-dot{background:#1d8a52;color:#ffffff}.lc-sub-item.running{border-color:#2563eb;background:#eef4ff;color:#1f4f9d;font-weight:600}.lc-sub-item.running .lc-sub-dot{background:#2563eb;color:#ffffff}.lc-sub-item.skipped{border-style:dashed;color:#52647c;background:#f6f8fb}.lc-sub-item.failed,.lc-sub-item.needs-you{border-color:#e8c36a;background:#fff8e6;color:#7a4b00}.lc-sub-item.failed .lc-sub-dot,.lc-sub-item.needs-you .lc-sub-dot{background:#a15c00;color:#ffffff}.lc-stage-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);min-width:0}.lc-stage-label{color:#1b2942;margin-right:auto;overflow-wrap:anywhere}.lc-warn-chip{cursor:pointer;font:inherit;font-size:max(10.5px,calc(11*var(--fz)));width:auto;min-width:0;height:auto;min-height:0}.lc-warn-chip:focus-visible{outline:2px solid #2563eb;outline-offset:2px}.lc-log-link{width:auto;min-width:0;height:auto;min-height:0;padding:0 2px;border:0;background:none;color:#1f5fbf;text-decoration:underline;cursor:pointer;font:inherit;font-size:max(10.5px,calc(12*var(--fz)))}.lc-stage-facts{display:flex;flex-wrap:wrap;gap:2px var(--s3);min-height:1.3em;font-size:max(10.5px,calc(12*var(--fz)));color:#1b2942;font-variant-numeric:tabular-nums}.lc-stage-fact[data-lc-fact="elapsed"]{color:#52647c}.lc-stage-detail{overflow-wrap:anywhere;min-height:1.3em}.lc-warn-list{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere;font-size:max(10.5px,calc(12.5*var(--fz)))}.lc-tl{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s2) var(--s3);border:1px solid #dbe3ed;border-radius:8px;background:#fbfcfe;min-width:0}.lc-tl.compact{padding:var(--s2)}.lc-tl-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);min-width:0}.lc-tl-title{color:#1b2942;font-size:max(10.5px,calc(13.5*var(--fz)))}.lc-tl-eta{margin-left:auto;color:#41526a;font-variant-numeric:tabular-nums;font-size:max(10.5px,calc(12*var(--fz)))}.lc-tl .mp-chip.lc-run{border-color:#b9cdf2;background:#eef4ff;color:#1f4f9d}.lc-tl .wz-stepper-button{cursor:default;height:auto;min-height:calc(40*var(--fz));max-height:none;padding-top:2px;padding-bottom:2px}.lc-tl .wz-stepper-sum{color:#52647c;font-variant-numeric:tabular-nums}.lc-tl .wz-stepper-item.done .wz-stepper-sum{color:#1d6b43}.lc-tl .wz-stepper-item.current .wz-stepper-sum{color:#1d4ed8}.lc-tl .wz-stepper-item.lc-failed .wz-stepper-button{background:#fff4f3;border-color:#f1b3ad;color:#9b2c22}.lc-tl .wz-stepper-item.lc-failed .wz-stepper-num{background:#c2413a;color:#ffffff}.lc-tl .wz-stepper-item.lc-failed .wz-stepper-sum{color:#9b2c22}.lc-tl .wz-stepper-item.lc-skipped .wz-stepper-button{background:#f6f8fb;color:#6a7b92;border-style:dashed}.lc-now{display:flex;flex-direction:column;gap:var(--s1);padding:var(--s2);border-left:3px solid #2563eb;border-radius:4px;background:#f5f8fd;min-width:0}.lc-now.failed{border-left-color:#c2413a;background:#fff8f7}.lc-now-title{font-weight:600;color:#1b2942;overflow-wrap:anywhere}.lc-now .about-actions{margin:0}.lc-drives{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--s2)}.lc-drive{display:flex;flex-direction:column;gap:6px;padding:var(--s2);border:1px solid #dbe3ed;border-radius:8px;background:#ffffff;min-width:0}.lc-drive.failed{border-color:#f1b3ad}.lc-drive.done{border-color:#a7d8b8}.lc-drive-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1)}.lc-drive-head strong{font-size:max(10.5px,calc(14*var(--fz)));color:#1b2942;margin-right:auto}.lc-drive-facts{display:grid;grid-template-columns:auto 1fr;gap:2px var(--s2);margin:0;font-size:max(10.5px,calc(12*var(--fz)))}.lc-drive-facts dt{color:#52647c}.lc-drive-facts dd{margin:0;color:#1b2942;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.lc-more>summary{cursor:pointer;color:#1f5fbf;font-size:max(10.5px,calc(12*var(--fz)))}.lc-more .vm-findings{margin-top:var(--s1)}.lc-row-text{color:#52647c;font-size:10.5px}.lc-error{overflow-wrap:anywhere}#rpCutSteps{margin:var(--s2) 0}.lc-tl .wz-stepper-item.lc-needs .wz-stepper-button{background:#fff8e6;border-color:#e8c36a;color:#7a4b00}.lc-tl .wz-stepper-item.lc-needs .wz-stepper-num{background:#a15c00;color:#ffffff}.lc-tl .wz-stepper-item.lc-needs .wz-stepper-sum{color:#7a4b00}.lc-now.needs-you{border-left-color:#a15c00;background:#fffbf0}.cf-pause{display:flex;flex-direction:column;gap:var(--s1);padding:var(--s2);border:1px solid #e8c36a;border-radius:8px;background:#ffffff;min-width:0}.cf-pause-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1);min-width:0}.cf-pause-head strong{color:#1b2942;overflow-wrap:anywhere;margin-right:auto}.cf-findings{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}.cf-finding{display:flex;flex-direction:column;gap:2px;padding:6px var(--s2);border:1px solid #dbe3ed;border-left:3px solid #a15c00;border-radius:4px;background:#fbfcfe;min-width:0}.cf-finding.blocking{border-left-color:#c2413a}.cf-finding-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1);min-width:0}.cf-finding-title{color:#1b2942;overflow-wrap:anywhere;min-width:0}.cf-finding .vm-note{overflow-wrap:anywhere}.cf-finding .about-actions{margin:2px 0 0}.cf-pause .about-actions{margin:0}.cf-off{display:flex;flex-direction:column;gap:var(--s1);min-width:0}.cf-off-force{display:flex;flex-direction:column;gap:6px;padding:var(--s2);border:1px dashed #e8c36a;border-radius:6px;background:#fffdf7;min-width:0}.cf-off-ways{display:flex;flex-wrap:wrap;gap:4px var(--s3)}.cf-off-facts{margin:0}
 /* ==========================================================================
    Stage design (rule 323, docs/design/stage-design-standards.md).
@@ -7577,6 +7559,8 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 #tabServers #asPane .dp-tasks .primary-button:hover { background: var(--primary-hover); }
 #tabServers #asPane .dp-task.dp-task-primary .ctx-ico { color: var(--on-primary); }
 #tabServers #asPane .dp-task.dp-task-primary:hover:not(:disabled) { background: var(--primary-hover); }
+/* A task's label is drawn by ::after with overflow hidden; a line box of 1 cut the tails of g, j, p, q and y ("Log" read "Loq", James 2026-12-19). */
+html body .dp-task::after { line-height: 1.4; }
 
 @media (max-width: 1024px) {
   #tabServers #asSummary.as-summary.kpi-strip.stage-strip { gap: 6px; }
@@ -7834,6 +7818,32 @@ html body details.migrate-log-block[open] > summary::after, html body details#rl
   content: "Close"; margin-left: auto; height: 24px; padding: 0 9px; border: 1px solid var(--line-strong, #c9d1dc); border-radius: 6px; font: 500 12px/22px var(--sd-ui, inherit); color: var(--ink, #1b2430); }
 html body details.migrate-log-block[open] > summary::before, html body details#rlLogBox[open] > summary::before, html body details.rd-log[open] > summary::before { display: none; }
 html body details.migrate-log-block[open] > .log-view, html body details#rlLogBox[open] > .log-view, html body details.rd-log[open] > .log-view { height: calc(100vh - 150px); min-height: 120px; max-height: none; overflow: auto; box-sizing: border-box; }
+
+/* Folds open in a right-side drawer (James 2026-12-18: "any of these drop down things should be a right drawer").
+   Closed: the summary is one line with a chevron. Open: the same element slides in from the right, above the page,
+   so nothing below it moves. Menus, logs (above), wizard step panes and the original scope panel keep their own look. */
+html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.bw-panel):not(.sd-inline-fold) > summary {
+  list-style: none; cursor: pointer; }
+html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.bw-panel):not(.sd-inline-fold) > summary::-webkit-details-marker { display: none; }
+html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.bw-panel):not(.sd-inline-fold) > summary::before { display: none; }
+html body details:not(.migrate-log-block):not(#rlLogBox):not(.rd-log):not(.cn-menu):not(.rail-more):not(.dp-task-more):not([data-step-pane]):not(.scope-panel):not(.err-line):not(.bw-panel):not(.sd-inline-fold):not([open]) > summary::after {
+  content: "\203A"; display: inline-block; margin-left: 6px; font-weight: 700; color: var(--primary, #1f5fbf); }
+html body details.sd-fold-drawer[open] {
+  position: fixed; top: 40px; right: 0; bottom: 24px; z-index: 65; width: min(600px, 92vw); max-width: none; margin: 0; display: block; box-sizing: border-box;
+  background: var(--surface, #fff); color: var(--ink, #1b2430); border: 0; border-left: 1px solid var(--line, #dde3ea); border-radius: 0;
+  box-shadow: -8px 0 24px rgba(16,24,40,.14); padding: 0 14px 14px; overflow: auto; text-align: left; white-space: normal; }
+html body details.sd-fold-drawer[open] details.sd-fold-drawer[open] { z-index: 66; }
+html body details.sd-fold-drawer[open] details:not([open]) > summary::after, html body dialog.drawer-dialog details:not([open]) > summary::after, html body .sd-pane-drawer details:not([open]) > summary::after { content: "\25BE"; }
+html body .mp-verify > .link-button + .link-button { margin-left: 10px; }
+html body .sd-fold-ph { box-sizing: border-box; display: flex; align-items: center; overflow: hidden; cursor: pointer; white-space: nowrap; }
+html body .sd-fold-ph::before { content: attr(data-label) "  \2039"; overflow: hidden; text-overflow: ellipsis; color: var(--primary, #1f5fbf); font-weight: 600; font-size: 12.5px; }
+html body details.sd-fold-drawer[open] > summary {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0 -14px 10px; padding: 6px 14px; box-sizing: border-box;
+  background: var(--surface, #fff); border: 0; border-bottom: 1px solid var(--line, #dde3ea); border-radius: 0;
+  color: var(--ink, #101828); font: 600 13px/1.3 var(--sd-ui, inherit); text-decoration: none; }
+html body details.sd-fold-drawer[open] > summary::after {
+  content: "Close"; flex: 0 0 auto; margin-left: auto; height: 24px; padding: 0 9px; border: 1px solid var(--line-strong, #c9d1dc); border-radius: 6px;
+  font: 500 12px/22px var(--sd-ui, inherit); color: var(--ink, #1b2430); background: var(--surface, #fff); }
 
 /* No customer features (James 2026-12-17): every run serves one customer's own infrastructure. Saved labels still load. */
 html body #asCustomers, html body label.as-inline:has(> #asCustomer), html body #asLabel, html body #mpCustomer, html body #vmCustomerButton, html body .as-cust-tag, html body .vm-conn-cust { display: none !important; }
@@ -8513,7 +8523,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     <section class="tool-pane" id="tabWizard" aria-labelledby="nwTitle">
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title" id="nwTitle">New migration</div><div class="card-subtitle">Choose what to move. Review the source, destination and settings before copying.</div></div>
-          <button id="practiceSample" class="secondary-button" type="button" hidden aria-haspopup="dialog" title="Learn the migration controls using fictional servers. No jobs are created.">Practice with an example…</button>
         </div>
         <div class="card-body wz-body">
           <ol class="wz-stepper" id="nwStepper" aria-label="Steps"></ol>
@@ -11468,13 +11477,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   </div>
   <div class="cn-status" id="cnStatus" role="status"></div>
 </dialog>
-<dialog id="jobPractice" aria-labelledby="jobPracticeTitle" aria-describedby="jobPracticeNote">
-  <header><h2 id="jobPracticeTitle">Practice migration</h2><span id="jobPracticeNote">Practice only · Your real jobs continue unchanged.</span>
-    <label id="jobPracticeExamples" hidden><b>Sample job</b><select id="jobPracticeChoice" title="Changing the example starts a new exercise"></select></label>
-    <button type="button" id="jobPracticeClose">Exit practice</button></header>
-  <div id="jobPracticeSlot"></div>
-</dialog>
-<template id="jobPracticePage"><!--job-practice-page--></template>
 <script>
 (function () {
   var token = '__TOKEN__';
@@ -11865,8 +11867,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // (2026-11-28, owner: Details under a wave's SQL and DC items opened and
   // closed again a second later, when the plan refreshed). Give every
   // <details> built by a render that runs on a poll a stable key.
-  var keptOpen={};
-  function keepOpen(d,key,dflt){if(!key){return d;}d.open=keptOpen.hasOwnProperty(key)?keptOpen[key]:!!dflt;d.addEventListener('toggle',function(){keptOpen[key]=d.open;});return d;}
+  var keptOpen={},sdFoldUser={};
+  function keepOpen(d,key,dflt){if(!key){return d;}d._keepKey=key;if(keptOpen[key]&&sdFoldUser[key]){d.classList.add('sd-fold-drawer');d._sdFold=sdFoldUser[key];}d.open=keptOpen.hasOwnProperty(key)?keptOpen[key]:!!dflt;d.addEventListener('toggle',function(){keptOpen[key]=d.open;});return d;}
   function detailFold(parent,text,key){text=trimText(text||'');if(!text){return null;}var d=el('details','err-detail'),sm=el('summary','','Details');d.appendChild(sm);d.appendChild(el('pre','selectable',text));keepOpen(d,'fold:'+(key||text));parent.appendChild(d);return d;}
   function errorExplain(text){text=String(text||'');for(var i=0;i<errorCatalog.length;i++){if(errorCatalog[i].re.test(text)){return errorCatalog[i];}}return null;}
   // Help from an error (comparison report UX idea 9): the feature tour's
@@ -12126,7 +12128,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // and the Migrations rail is a slim icon column unless widened.
   function sdNavSync(){Array.prototype.forEach.call(document.querySelectorAll('.sd-sub-tool[data-sd-view]'),function(b){var on=activeTop==='migration'&&activeTool.migration===b.getAttribute('data-sd-view');b.classList.toggle('active',on);b.setAttribute('aria-pressed',on?'true':'false');});var h=byId('tabButtonHosts'),d=byId('tabButtonDiscovery');if(!h){return;}
     var on=activeTop==='discovery'&&(activeTool.discovery==='hosts'||activeTool.discovery==='environment');h.classList.toggle('active',on);if(on){h.setAttribute('aria-current','page');}else{h.removeAttribute('aria-current');}if(d){d.classList.toggle('sd-yield',on);}}
-  function sdLogsClose(){Array.prototype.forEach.call(document.querySelectorAll('details.migrate-log-block[open],details#rlLogBox[open],details.rd-log[open]'),function(d){d.open=false;});}
+  function sdLogsClose(){Array.prototype.forEach.call(document.querySelectorAll('details.migrate-log-block[open],details#rlLogBox[open],details.rd-log[open]'),function(d){d.open=false;});if(typeof sdFoldsClose==='function'){sdFoldsClose();}}
   (function(){var o=showToolPane;showToolPane=function(id){sdLogsClose();o.apply(this,arguments);sdNavSync();};var t=switchTab;switchTab=function(){sdLogsClose();return t.apply(this,arguments);};})();
   (function(){var sel='details.migrate-log-block,details#rlLogBox,details.rd-log';
     document.addEventListener('toggle',function(e){var d=e.target;if(!d||!d.matches||!d.matches(sel)){return;}
@@ -12134,6 +12136,45 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(d.open){Array.prototype.forEach.call(document.querySelectorAll(sel),function(o){if(o!==d&&o.open){o.open=false;}});if(!d._sdHome&&d.parentNode!==document.body){var m=document.createComment('log');d.parentNode.insertBefore(m,d);d._sdHome=m;document.body.appendChild(d);}Array.prototype.forEach.call(d.querySelectorAll('.log-view'),function(l){l.scrollTop=l.scrollHeight;});}
       else if(d._sdHome){var h=d._sdHome;d._sdHome=null;if(h.parentNode){h.parentNode.insertBefore(d,h);h.parentNode.removeChild(h);}}},true);
     document.addEventListener('keydown',function(e){if(e.key!=='Escape'||document.querySelector('dialog[open]')){return;}var o=document.querySelector('details.migrate-log-block[open],details#rlLogBox[open],details.rd-log[open]');if(o){o.open=false;e.preventDefault();}});})();
+  // Folds open as right-side drawers (James 2026-12-18): a <details> the user opens, that is not a
+  // menu, a log, a wizard step pane or the original scope panel, shows its contents in a drawer over
+  // the page. It stays the same element where it was built, so its controls, ids and remembered open
+  // state (keepOpen) work as before. A fold the page opens by itself to show a problem stays in place.
+  // One drawer at a time; a fold inside a drawer opens over it.
+  var sdFoldSkip='.migrate-log-block,#rlLogBox,.rd-log,.cn-menu,.rail-more,.dp-task-more,[data-step-pane],.scope-panel,.err-line,.bw-panel,.sd-inline-fold';
+  function sdIsFold(d){return !!(d&&d.tagName==='DETAILS'&&!d.matches(sdFoldSkip));}
+  // A fold that is already inside a side drawer opens in place there: the drawer is its side panel.
+  function sdInDrawer(d){var p=d.parentElement;return !!(p&&p.closest('details.sd-fold-drawer[open],dialog.drawer-dialog,.sd-pane-drawer,details.migrate-log-block[open],details#rlLogBox[open],details.rd-log[open]'));}
+  function sdFoldsAll(){return Array.prototype.slice.call(document.querySelectorAll('details.sd-fold-drawer[open]'));}
+  function sdFoldsOpen(){return sdFoldsAll().filter(function(d){return d.getClientRects().length>0;});}
+  // Closing takes the holder away in the same step, so the page never shows both for a moment.
+  function sdFoldPhOff(d){if(d._sdPh&&d._sdPh.parentNode){d._sdPh.parentNode.removeChild(d._sdPh);}d._sdPh=null;}
+  function sdFoldShut(d){sdFoldPhOff(d);d.open=false;}
+  function sdFoldsClose(){sdFoldsAll().forEach(sdFoldShut);}
+  // While a fold is a drawer, a holder of its closed height keeps its place, so nothing on the page moves.
+  // It goes after the fold, so code that reads a box's first child still finds the fold.
+  // It shows the fold's name (as CSS content, so the page text is not doubled) and closes the drawer when clicked.
+  function sdFoldHolder(d,m){if(d._sdPh&&d._sdPh.parentNode===d.parentNode){return;}if(!d.parentNode){return;}
+    var ph=document.createElement('div');ph.className='sd-fold-ph';ph.setAttribute('aria-hidden','true');ph.setAttribute('data-label',m.label||'');ph.style.height=Math.max(0,m.h||0)+'px';var pcs=getComputedStyle(d.parentNode);if(m.w&&/flex/.test(pcs.display)&&!/column/.test(pcs.flexDirection)){ph.style.width=m.w+'px';ph.style.minWidth='0';ph.style.flex='0 1 auto';}if(m.mg){ph.style.margin=m.mg;}
+    ph.addEventListener('click',function(){sdFoldShut(d);});d.parentNode.insertBefore(ph,d.nextSibling);d._sdPh=ph;}
+  (function(){
+    // A click on a closed fold's summary (mouse, Enter or Space) opens it as a drawer.
+    document.addEventListener('click',function(e){var s=e.target&&e.target.closest&&e.target.closest('summary'),d=s&&s.parentNode;
+      if(!sdIsFold(d)||d.querySelector(':scope > summary')!==s||(!d.classList.contains('sd-fold-drawer')&&sdInDrawer(d))){return;}if(d.open){if(d.classList.contains('sd-fold-drawer')){sdFoldPhOff(d);}return;}
+      var cs=getComputedStyle(d),m={h:d.offsetHeight,w:d.offsetWidth,mg:cs.marginTop+' '+cs.marginRight+' '+cs.marginBottom+' '+cs.marginLeft,label:s.textContent.replace(/\s+/g,' ').trim()};d._sdFold=m;d.classList.add('sd-fold-drawer');sdFoldHolder(d,m);if(d._keepKey){sdFoldUser[d._keepKey]=m;}},true);
+    document.addEventListener('toggle',function(e){var d=e.target;if(!d||!d.classList||!d.classList.contains('sd-fold-drawer')){return;}
+      if(!d.open){d.classList.remove('sd-fold-drawer');sdFoldPhOff(d);if(d._keepKey){delete sdFoldUser[d._keepKey];}return;}
+      var m=d._sdFold||(d._keepKey&&sdFoldUser[d._keepKey]);if(m){sdFoldHolder(d,m);}
+      sdFoldsAll().forEach(function(o){if(o!==d&&!o.contains(d)&&!d.contains(o)){sdFoldShut(o);}});},true);
+    // Escape closes the top drawer first, before a dialog under it.
+    document.addEventListener('keydown',function(e){if(e.key!=='Escape'){return;}var open=sdFoldsOpen();if(!open.length){return;}
+      var top=open.filter(function(d){return !open.some(function(o){return o!==d&&d.contains(o);});}).pop()||open[open.length-1];sdFoldShut(top);e.preventDefault();e.stopPropagation();},true);
+    // A click back on the page closes the drawer, unless it lands in a dialog or menu opened over it.
+    document.addEventListener('mousedown',function(e){var open=sdFoldsOpen();if(!open.length){return;}var t=e.target;if(!t||!t.closest){return;}
+      if(open.some(function(d){return d.contains(t)||d._sdPh===t;})){return;}var dl=t.closest('dialog[open]');if(dl&&!open.some(function(d){return dl.contains(d);})){return;}
+      if(t.closest('.ctx-menu,.simm-tip,[role="menu"],[role="tooltip"]')){return;}
+      open.forEach(sdFoldShut);},true);
+  })();
   // The rail drawer's width (James 2026-12-17: "a collapsible and adjustable drawer"), remembered like its open state.
   function sdRailWidth(w){w=Math.max(160,Math.min(360,Math.round(w)));document.body.style.setProperty('--sd-rail-w',w+'px');try{localStorage.setItem('simm.railW',String(w));}catch(e){}Array.prototype.forEach.call(document.querySelectorAll('.sd-rail-grip'),function(g){g.setAttribute('aria-valuenow',String(w));});return w;}
   function sdRailGrip(nav){
@@ -16926,7 +16967,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       // Actions (rule 173: the pane's Tasks column lists them).
       var acts=el('div','dp-actions'),busy=ffBusy(j),fo=j.state==='failedover'||j.state==='failoverfailed'||j.state==='undofailed';
       function add(act,label){var b=ffActButton(act,label,j);acts.appendChild(b);return b;}
-      practiceButton(acts,function(){return practiceFolder(j.id);});
       if(!busy&&!j.paused&&!fo){add('sync','Copy now');}
       if(!busy&&!fo){add('check','Check');}
       if(j.paused&&!fo){add('resume','Resume');}else if(!j.paused&&!fo&&j.state!=='failingover'&&j.state!=='undoing'){add('pause','Pause');}
@@ -24898,8 +24938,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var paneTitle=j.spec.name+(String(j.spec.name).toLowerCase()===String(ag.name||ag.address).toLowerCase()?'':' on '+(ag.name||ag.address))+headDest;
     if(d.foot&&!d.foot.classList.contains('hidden')){d.foot.classList.add('hidden');dpApply(d);}
     dpShow(d,paneTitle,jchip,'job:'+want+'|'+rpStateText(j)+'|'+JSON.stringify([ag.address,alive.reachable,alive.platform,rpSeenVer(ag),alive.error||'',headDest,rpArm]),function(f){
-      var practice=el('div','dp-actions');
-      practiceButton(practice,function(){return practiceServer(p[0],p[1]);});f.appendChild(practice);
       f.appendChild(det);
       if(rpSeeded(j)&&!rpIsFilesOnly(j)&&alive.reachable&&j.status&&j.status.state!=='cut-over'&&j.status.state!=='cutting-over'){var tr0=el('div','dp-actions');tr0.appendChild(rpButton('Test failover','data-rp-test',want));f.insertBefore(tr0,det);}
       if(j.status&&j.status.state==='cut-over'&&!rbFor(j.spec.name)){var tr1=el('div','dp-actions'),lb=rpButton('Roll back the move\u2026','data-rp-lm',want);lb.classList.add('danger-button');lb.title='Switch the moved server back and bring the old server\'s services back';tr1.appendChild(lb);var fb=rpButton(j.status.moveFinish&&j.status.moveFinish.result==='pass'?'Move finished':'Finish the move\u2026','data-rp-fm',want);fb.title='Remove the way back on the moved server and close the job';tr1.appendChild(fb);f.insertBefore(tr1,det);}
@@ -34767,9 +34805,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         if(sel.length===1&&selKeys[0]!==r.key){f.appendChild(bulkSec(r.key));}else if(byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}
         return;
       }
-      if(r.kind==='job'||r.kind==='plan'||r.kind==='move'){
-        var practice=el('div','dp-actions');practiceButton(practice,function(){return practiceFromPlan(r.key);});f.appendChild(practice);
-      }
       var b=el('button','secondary-button',{job:'Open job',agent:'Open',plan:'Open plan',move:'Open in Move VMs',vm:'Open VM',task:'Open'}[r.kind]||'Open');b.type='button';b.setAttribute('data-as-open',r.key);b.setAttribute('data-dp-default','');if(['cutover','install','createjob','test','sync'].some(function(a){return vmArr(r.actions).indexOf(a)>=0;})){b.setAttribute('data-dp-order','60');b.setAttribute('data-dp-group','More');}lead.appendChild(b);
       if(r.kind==='plan'&&r.state==='failed'){var rt=el('button','secondary-button','Retry');rt.type='button';rt.setAttribute('data-as-retry',r.key);rt.title='Copies '+r.name+' again now';rt.addEventListener('click',function(){asRetryRow(r);});lead.appendChild(rt);}
       if(r.kind==='plan'||r.kind==='move'||r.kind==='vm'){lead.appendChild(vmLogButton(r.name));}
@@ -40724,6 +40759,12 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(f&&f.running){it.state='run';it.text='Reading the copy back: '+Math.max(0,Math.min(100,f.percent||0))+'%.';return it;}
     if(f&&!f.passed){it.state='fail';it.text=acFirst(f.summary)||'The copy did not match its record.';if(f.report&&c.planId){it.action=acAct('Open the verification report','data-ac-report',c.name,function(){request('POST','/api/open',{kind:'planverify:'+c.planId+'|'+c.vmId},function(err){if(err){notice('The report could not be opened: '+err,true);}});},f.report);}return it;}
     if(c.disks&&c.disks.length&&!c.disks.every(function(d){return d.verified;})){it.state='warn';it.text='Not every disk was read back at the cutover.';return it;}
+    // A plan cutover reads every disk of its final copy back before it makes
+    // the new VM (vmware_move.go Verify: request.Cutover, since 3.3); one that
+    // does not match fails the cutover. So a plan VM that is cut over passed
+    // it, even with no on-demand Verify copy record, and that record can no
+    // longer be made: the disks are the running VM's now (movebatch_verify.go).
+    if(!f&&!(c.disks&&c.disks.length)&&c.pv&&c.pv.state==='done'&&!c.pv.rolledBack){it.state='ok';it.text='The cutover read every disk back and checked it before the new VM was made.';return it;}
     if(!f&&!(c.disks&&c.disks.length)){it.state='warn';it.text='No read-back check of the disks is recorded for this cutover.';return it;}it.state='ok';it.text=f?acFirst(f.summary):'Every disk was read back and checked at the cutover.';return it;
   }
   function acCxItem(c){
@@ -41145,7 +41186,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // A plan VM's details: its state, facts, replica checks and own actions. The Migration plans pane and the Jobs details pane
   // (a plan row, o.jobs) draw the same thing, so every per-VM tool is in the Jobs list (James 2026-12-17: one home).
   function mpVmBody(f,lead,p,v,chosenIds,o){o=o||{};var st=o.jobs?'asStatus':'mpStatus';
-      var practice=el('div','dp-actions');practiceButton(practice,function(){return practiceVm(p.id,v.id);});f.appendChild(practice);
       var split=el('div','dp-split'),main=el('div','dp-main'),cell=mpStateCell(v);while(cell.firstChild){main.appendChild(cell.firstChild);}split.appendChild(main);
       var last=el('div');last.appendChild(el('span','',mpTime(v.lastSync)||'Never'));if(v.lastMode){mpReadInfo(last,v);}
       split.appendChild(dpFacts([['Role',mpRoleFact(p,v)],['Wave',String(v.wave||0)],['Copy method',v.method==='offline'?'At its cutover, while shut down':'While it runs'],['Last sync',last],['Next sync',mpNextText(p,v)||'None'],['Cutover',v.state==='done'?'Cut over '+mpTime(v.cutOver):(mpTime(v.cutoverAt)?'Scheduled '+mpTime(v.cutoverAt):'Not scheduled')],['Settings',ovFact(p,v)],['Copy folder',v.copyFolder||''],['Encryption',mpVolumesText(v)]]));
@@ -41954,7 +41994,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var p=r.p,db=r.d;
     var sig=JSON.stringify([p.id,p.paused,p.source.server,p.target.server,db,chosen.map(function(x){return [x.p.id,x.d.name,x.d.state,x.d.test?1:0];}),sqBusy]);
     dpShow(d,db.name,sqChip(db),sig,function(f){
-      var practice=el('div','dp-actions');practiceButton(practice,function(){return practiceSql(p.id,db.name);});f.appendChild(practice);
       var split=el('div','dp-split'),main=el('div','dp-main');
       if(db.error){main.appendChild(errLine(db.error,'mp-err','sqerr:'+p.id+db.name));}
       if(db.step){main.appendChild(el('div','migrate-detail',db.step));}
@@ -42232,7 +42271,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       var acts=el('div','mp-row-actions');
       var btn=function(text,act,cls,off,extra){var b=el('button',cls||'secondary-button',text);b.type='button';b.setAttribute('data-dc-act',act);b.setAttribute('data-dc-for',p.id);if(extra){b.setAttribute('data-dc-phase',extra);}b.disabled=!!off;if(off&&off!==true){b.title=off;}acts.appendChild(b);return b;};
       var busy=running?'A step is running.':'';
-      practiceButton(acts,function(){return practiceDc(p.id);});
       btn(kind==='forest'?'Check the server':'Check the domain','check','',busy);
       dcPhasesOf(p).forEach(function(ph){btn(dcPhaseName(p,ph),'run',ph===next?'primary-button':'secondary-button',busy||(ph!==next?(dcPhaseDone(p,ph)?'Done.':'Waits for the earlier phase.'):''),ph);});
       btn('Stop','stop','secondary-button danger-button',running?'':'Nothing is running.');
@@ -47377,240 +47415,6 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     }
   }
 
-  // Only copy display values from the selected job. No refresh, binding, service
-  // lookup, controller, API token, credentials, raw settings or action objects
-  // are passed to the opaque-origin frame. A poll can replace the original
-  // job without changing a session already in progress.
-  function practiceText(v) {
-    return (typeof v==='string'||typeof v==='number')?String(v).trim().slice(0,480):'';
-  }
-  function practiceRow(from,to,size,ok,extra) {
-    return {from:practiceText(from),to:practiceText(to),size:size>0?formatBytesShort(size):'',
-      ready:!!ok,detail:practiceText(extra)};
-  }
-  function practiceHealth(r) {
-    if(!r){return ['No readiness result was loaded.'];}
-    var items=vmArr(r.checks).filter(function(c){return /^(fail|review|unknown|stale|warn|warning)$/.test(c.status);})
-      .map(function(c){return (c.required?'Required · ':'')+practiceText(c.title)+' ('+practiceText(c.status)+')';});
-    if(r.decision==='blocked'){items.unshift('The real job is blocked. Completing practice will not unblock it.');}
-    return items;
-  }
-  function practiceServer(agent,id,row) {
-    var a=rpAgent(agent),j=rpJob(agent,id);
-    if(!a||!j){
-      if(!row||!row.jobStatus){return null;}
-      // The plan list can be loaded without opening Replicate servers.
-      return {kind:row.jobStatus.native?'native':vmArr(row.jobStatus.disks).length?'disk':'windows',
-        name:practiceText(row.name),source:practiceText(row.host||row.name),target:'Receiver not loaded',modeLabel:'Plans summary',
-        native:practiceText(row.jobStatus.native&&row.jobStatus.native.method),
-        status:practiceText(row.stateText),point:practiceText(row.usableAt||row.lastSync),partial:true,
-        issues:['Only the Plans summary is loaded. Open this job in Replicate servers for the drive layout and service choices.'].concat(practiceHealth(row.readiness)),
-        volumes:vmArr(row.jobStatus.disks).map(function(d){return practiceRow(d.source,d.target,d.size,d.verified);})};
-    }
-    var spec=j.spec||{},st=j.status||{},receiver=spec.receiver||{},ag=a.live||{},local=rpLocalInfo()||{};
-    var here=!!spec.local||rpIsLocalAddress(receiver.address),tgt=here?null:rpTargetByReceiver(receiver);
-    var remoteInfo=(tgt&&tgt.live&&tgt.live.info)||{},pl=rpLivePlanFor(agent,id);
-    // Do not borrow a sibling's staging data, even if its source name matches.
-    if(pl&&(pl.job!==id||pl.agent&&pl.agent!==agent)){pl=null;}
-    var pairs=vmArr(pl&&pl.pairs),files=!!spec.filesOnly||!!pl;
-    var key=agent+'|'+id,entry=jdCache[key],cut=entry&&rpcoDefault(entry),dns=entry&&entry.settings||{};
-    var mon=rmViewOf(agent,id)||{},monitor=mon.settings||{},policy=monitor.mode||'off';
-    var background=mon.background||{},service=!!background.owned;
-    if(service){policy='service';}
-    else if(policy==='oneclick'&&!vmArr(spec.disks).length){policy='alert';}
-    var monitorBlocked=service?(!background.available||!background.record||!!background.record.pending):mon.ready===false;
-    var target=here?local.computer:remoteInfo.computer||(tgt&&tgt.name),source=svcSourceName(a);
-    var ready=rdyFor(agent,id),issues=practiceHealth(ready),volumes=[],reservation=pl&&pl.native;
-    var native=st.native||(reservation&&reservation.plan);
-    if(ag.reachable===false){issues.unshift('The source agent was unavailable at the last check.');}
-    if(monitorBlocked&&policy!=='off'){issues.push('The failover monitor was not ready at the last check. Review Failover monitoring.');}
-    if(!entry){issues.push('Network, DNS and name settings have not loaded.');}
-    if(cut&&cut.target&&cut.target!==vssTargetHint(j,pl)){
-      issues.push('Saved cutover settings belong to a different target. They were left out.');cut=null;dns={};
-    }
-    if(files&&!pl){issues.push('This job’s drive mappings are not loaded.');}
-    if(!vmArr(spec.stopServices).length&&!/linux/i.test(ag.os||ag.platform||'')){issues.push('No source services are selected. Check which applications need to stop.');}
-    if(rpTime(spec.cutoverAt)){issues.push('A scheduled cutover is set. Practice does not delay or cancel it.');}
-    if(st.state==='cutting-over'||st.rehearsing||st.restoringServices){issues.unshift('A live operation is in progress. This view does not follow or control it.');}
-    vmArr(spec.disks).forEach(function(d){
-      var real=vmArr(st.disks).filter(function(x){return x.source===d.source&&x.target===d.target;})[0]||{};
-      volumes.push(practiceRow(d.source,d.target,d.size||real.size,real.verified&&!real.error,spec.fixedDisks?'Fixed disk':'Disk copy'));
-    });
-    pairs.forEach(function(p){
-      if((!p.dest&&!spec.filesOnly)||(p.system&&pl.systemMethod==='vhdx')){return;}
-      var sourceLetter=practiceText(p.letter).replace(/:$/,'')+':';
-      var details=[p.system?'Swap at restart':'Files'];
-      var locked=vmArr(p.snapFiles).length;
-      if(locked){details.push(formatCount(locked)+' locked at last pass');}
-      if(p.shadowStorageBytes>0){details.push(formatBytesShort(p.shadowStorageBytes)+' shadow storage excluded');}
-      if(p.stagePending){details.push('Stage awaiting comparison');}
-      if(p.failed||p.snapMissed||p.full||p.error||p.state==='failed'||p.stagePending){issues.push(sourceLetter+' Check the last copy before cutover.');}
-      if(!p.dest){issues.push(sourceLetter+' No destination selected.');}
-      var v=practiceRow(sourceLetter+(p.label?' '+practiceText(p.label):''),p.dest,p.syncedBytes||p.sourceBytes,
-        p.dest&&vsPairHasCleanCopy(p)&&!p.failed&&!p.snapMissed&&!p.error&&!p.full&&p.state!=='failed',details.join(' · '));
-      v.system=!!p.system;v.file=true;v.locked=locked;v.last=practiceText(p.lastOk);volumes.push(v);
-    });
-    var kind=files?'windows':'disk';
-    var media=kind==='disk'&&vmArr(spec.disks).length&&spec.disks.every(function(d){return /^disk-/i.test(d.target||'');});
-    if(native){kind='native';issues.unshift('A native replication reservation holds this job. Review it before any real cutover.');}
-    var summary=files&&pl?rpPlanDriveSummary(pl,st):null;
-    var point=rpTime(st.recoveryPoint)?st.recoveryPoint:'';
-    if(summary&&summary.count){
-      if(!summary.seeded){point='';}
-      else if(spec.filesOnly||rpTime(point)&&rpTime(summary.oldestPass)<rpTime(point)){point=summary.oldestPass;}
-    }
-    // The console's recovery receipt overrides an older round timestamp.
-    // A historical copy may be shown, but must not unlock Start at cutover.
-    var receipt=j.recovery,held=false,verified='';
-    if(receipt||j.recoveryTracking){
-      point=receipt&&receipt.ageSeconds>=0&&!receipt.clockError&&rpTime(receipt.copyAt)||'';
-      held=!point||!!(receipt.hold||receipt.stale||receipt.overdue);
-      if(held){issues.push('Review the copy age in Job details. This job has no current, usable copy time for the handoff shortcut.');}
-      if(receipt&&receipt.verifiedAgeSeconds>=0&&!receipt.clockError&&rpTime(receipt.verifiedAt)){
-        verified=(receipt.verifiedCurrent&&!receipt.stale?'Verified':'Last verified')+' · '+fmtWhen(receipt.verifiedAt);
-      }
-    }
-    var src=practiceText(source),dst=practiceText(target||receiver.address)||(here?'This computer':'Receiver not loaded');
-    return {kind:kind,name:practiceText(spec.name),source:src,target:dst,receiver:practiceText(receiver.address),
-      os:practiceText(ag.os||ag.platform||a.os),volumes:volumes,issues:issues,status:practiceText(st.state),
-      media:media?'Receiver media':'',seed:spec.rescanFirst?'Existing disks':'',
-      sourceDown:ag.reachable===false,paused:st.state==='paused'||!!(pl&&pl.paused),
-      point:practiceText(point),rpo:Number(spec.rpoMinutes)||0,scheduled:rpTime(spec.cutoverAt)?practiceText(spec.cutoverAt):'',
-      done:st.state==='cut-over'||!!rpTime(st.cutoverDone)||!!rpTime(j.failedOverAt),
-      hasDisks:!!vmArr(spec.disks).length,initiallyReady:!!point&&!held,verifiedDisks:verified,partial:files&&!pl,blocked:held||!!(ready&&ready.decision==='blocked')||ag.reachable===false||
-        !!(pl&&(pl.jobUnavailable||pl.paused))||/^(cutting-over|paused|held|failing|failed)$/.test(st.state)||!!st.rehearsing||
-        !!st.restoringServices||!!(summary&&(summary.issueCount||summary.comparing)),
-      services:vmArr(spec.stopServices).map(practiceText).filter(Boolean),
-      shutdown:typeof spec.shutdownAfterCutover==='boolean'?spec.shutdownAfterCutover:!!pl&&pl.shutdown!==false,
-      restart:!!(pl&&pl.restart),full:!!spec.fullReadAtCutover,method:practiceText(pl&&pl.systemMethod),
-      quick:!!(pl&&pl.agent&&pl.job&&(pl.watch||!pl.watchOff)),interval:Number(pl?pl.every:spec.intervalMinutes)||0,
-      extras:vmArr(spec.also).length,forward:!!receiver.then,
-      network:practiceText(cut&&cut.network),address:practiceText(cut&&cut.address),
-      identity:practiceText(cut&&cut.name),newName:practiceText(cut&&cut.newName),
-      storage:practiceText(cut&&cut.storage),dns:!cut?'Unknown':dns.enabled?(dns.auto?'Automatic, subject to approval':'Manual approval'):'No update',
-      adapters:vmArr(pl&&pl.network).length,policy:practiceText(policy),beat:Number(monitor.beatSeconds)||30,missed:Number(monitor.missed)||10,
-      witness:practiceText(monitor.witness),vmName:practiceText(monitor.vmName),monitorKind:practiceText(mon.kind),monitorBlocked:monitorBlocked,
-      monitorRestart:!!monitor.restart,monitorStart:!monitor.noStart,switchName:practiceText(monitor.switch),
-      native:practiceText(native&&native.method),phase:practiceText(reservation&&reservation.phase)};
-  }
-  function practiceVm(planId,vmId,row) {
-    var p=vmArr(mpState&&mpState.plans).filter(function(x){return x.id===planId;})[0];
-    var v=vmArr(p&&p.vms).filter(function(x){return x.id===vmId;})[0];
-    if(!v&&!row){return null;}
-    var missing=!v,s=p&&p.settings||{},issues=[];
-    v=v||row;
-    if(missing){issues.push('Only the Plans summary is loaded. The VM settings are unknown.');}
-    if(!v.seeded&&v.method!=='offline'){issues.push('The initial copy is unconfirmed.');}
-    if(v.leftover||v.cutoverBlocked||v.state==='failed'){issues.push('Review the blocked or incomplete move before the real cutover.');}
-    var to=practiceText(s.node||s.remoteHost||v.ha&&v.ha.node)||'Hyper-V host';
-    var cx=s.cutoverActions||{},custom=vmArr(cx.vms).filter(function(x){return x.vmId===vmId;})[0]||{};
-    var flags=cx.dns||{},copyTo=v.copyFolder||s.copyRoot||to;
-    if(rpTime(v.cutoverAt)){issues.unshift('This VM has a scheduled cutover. Practice does not delay or cancel it.');}
-    if(v.test){issues.unshift('A separate test VM was recorded. Practice cannot stop or clean up a real test.');}
-    return {kind:'vm',name:practiceText(p?p.name:row.planName||v.name),source:practiceText(v.name),
-      target:to,host:practiceText(p&&p.server),wave:Number(v.wave)||0,interval:Number(s.syncMinutes)||0,
-      point:practiceText(rpTime(v.usableAt)||v.lastSync),status:practiceText(v.state),paused:!!(p&&p.paused||v.paused),
-      scheduled:practiceText(v.cutoverAt),initiallyReady:!!v.seeded,blocked:!!(v.leftover||v.cutoverBlocked||v.test||v.state==='failed'),
-      address:practiceText(custom.address),newName:practiceText(custom.hostName),network:custom.keepAddress?'keep':custom.address?'change':'later',
-      dns:flags.enabled?(flags.auto?'Automatic after approval':'Manual approval'):'No update',
-      startServices:vmArr(custom.services).map(practiceText).filter(Boolean),customActions:!!(cx.preScript||cx.postScript||custom.command),
-      done:v.state==='done'&&!mpRolledBack(v),offline:v.method==='offline',partial:missing,
-      restart:!!s.startVms,disconnect:!!s.disconnectSource,cluster:!!s.cluster,keepMac:!!s.keepMac,
-      switchName:practiceText(s.testSwitch),folder:practiceText(v.copyFolder||s.copyRoot),issues:issues,
-      volumes:vmArr(v.disks).map(function(d){return typeof d==='string'?practiceRow(d,copyTo,0,v.seeded):
-        practiceRow(d.source||d.name||d.label,d.target||d.path,d.size,v.seeded);})};
-  }
-  function practiceFolder(id) {
-    var j=ffJob(id);if(!j){return null;}
-    var fo=j.failover||{},items=vmArr(j.items),ready=items.length&&items.every(function(i){return i.synced&&!i.failedFiles;});
-    return {kind:'folder',name:practiceText(j.name),source:practiceText(j.source),target:practiceText(ffTargetName(j)),
-      interval:Number(j.minutes)||0,point:practiceText(j.lastSync),paused:!!j.paused,done:j.state==='failedover',
-      status:practiceText(j.state),shutdown:!!fo.shutdown,network:practiceText(fo.name),initiallyReady:!!ready,blocked:!!j.failoverError,
-      address:fo.takeAddress?practiceText(fo.address):'',issues:ready?[]:['At least one folder is waiting for a complete copy.'],
-      volumes:items.map(function(i){return practiceRow(i.path,i.destPath,i.bytes,i.synced&&!i.failedFiles,i.destName?'Share '+practiceText(i.destName):'No share');})};
-  }
-  function practiceSql(id,dbName) {
-    var p=sqPlanById(id),d=vmArr(p&&p.databases).filter(function(db){return db.name===dbName;})[0];
-    if(!d){return null;}
-    return {kind:'sql',name:practiceText(p.name),source:practiceText(p.source.server),target:practiceText(p.target.server),
-      database:practiceText(d.name),method:practiceText(d.method),interval:Number(p.syncMinutes)||0,point:practiceText(d.lastRound),
-      status:practiceText(d.state),paused:!!p.paused,done:d.state==='done',wave:Number(d.wave)||0,issues:d.error?['Review the last database error.']:[],
-      scheduled:practiceText(d.cutoverAt),initiallyReady:!!rpTime(d.seeded),blocked:!!d.error||!!d.test||d.state==='failed'||d.state==='cutting-over',
-      volumes:[practiceRow(d.name,d.targetName||d.name,0,!!mpTime(d.seeded),sqMethodText[d.method])]};
-  }
-  function practiceDc(id) {
-    var p=dcPlanById(id);if(!p){return null;}
-    return {kind:'dc',name:practiceText(p.name),source:practiceText(p.source),target:practiceText(p.target),
-      wave:Number(p.wave)||0,done:vmArr(p.rolesMoved).length>0,status:practiceText(dcNextPhase(p))||'Review the recorded steps',
-      volumes:[],issues:['Check DNS, SYSVOL and directory health on both controllers. No directory check runs in practice.']};
-  }
-  function practiceFromPlan(key) {
-    var r=asRows().filter(function(item){return item.key===key;})[0];
-    if(!r){return null;}
-    return r.kind==='job'?practiceServer(r.agent,r.job,r):practiceVm(r.plan,r.vm,r);
-  }
-  function practiceButton(box,read) {
-    if(!byId('jobPracticePage').content.querySelector('script')){return;}
-    var b=el('button','secondary-button','Practice migration…');
-    b.type='button';b.setAttribute('data-practice-job','');b.setAttribute('aria-haspopup','dialog');b.setAttribute('data-dp-order','18');
-    b.title='Try a cutover, failure or rollback using a local copy of these settings. No commands go to servers.';
-    b.addEventListener('click',function(){openJobPractice(read());});box.appendChild(b);
-  }
-  /*job-practice-examples*/
-  function renderJobPractice(snapshot) {
-    var slot=byId('jobPracticeSlot'),template=byId('jobPracticePage');
-    var marker='/*PRACTICE_INPUT*/null',page=template.innerHTML;
-    slot.textContent='';
-    if(snapshot&&page.indexOf(marker)>=0){
-      snapshot.captured=fmtWhen(new Date(),{seconds:true});
-      snapshot.point=fmtWhen(snapshot.point);
-      snapshot.scheduled=fmtWhen(snapshot.scheduled);
-      vmArr(snapshot.volumes).forEach(function(v){v.last=fmtWhen(v.last);});
-      snapshot.confirmation=cfmStyle();
-      snapshot.dark=document.documentElement.getAttribute('data-theme')==='dark'||document.body.classList.contains('dark');
-      var raw=JSON.stringify(snapshot).replace(/[<>&\u2028\u2029]/g,function(ch){return '\\u'+('0000'+ch.charCodeAt(0).toString(16)).slice(-4);});
-      var frame=document.createElement('iframe');
-      frame.title='Practice console';frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';
-      frame.srcdoc='<!doctype html><html lang="en">'+page.replace(marker,function(){return raw;})+'</html>';
-      slot.appendChild(frame);
-    }else{
-      slot.appendChild(el('p','migrate-help','This job or the practice page is no longer available. Close practice and select the job again.'));
-    }
-  }
-  function openJobPractice(snapshot) {
-    var dlg=byId('jobPractice'),samples=!!(snapshot&&snapshot.sample),pick=byId('jobPracticeChoice');
-    if(dlg.open){return;}
-    byId('jobPracticeExamples').hidden=!samples;
-    byId('jobPracticeNote').textContent=samples?'Fictional servers only':'Practice only · Your real jobs continue unchanged.';
-    pick.textContent='';
-    if(samples){
-      var group=null;
-      practiceExamples().forEach(function(p){
-        if(!group||group.label!==p.group){group=document.createElement('optgroup');group.label=p.group;pick.appendChild(group);}
-        group.appendChild(new Option(p.modeLabel,p.example));
-      });
-      pick.value=snapshot.example;
-    }
-    renderJobPractice(snapshot);
-    dlg.showModal();
-  }
-  if(typeof practiceExamples==='function'&&byId('jobPracticePage').content.querySelector('script')){
-    byId('practiceSample').hidden=false;
-    byId('practiceSample').addEventListener('click',function(){openJobPractice(practiceExamples()[0]);});
-    byId('jobPracticeChoice').addEventListener('change',function(){
-      if(!byId('jobPractice').open||byId('jobPracticeExamples').hidden){return;}
-      var choice=this.value;
-      renderJobPractice(practiceExamples().filter(function(p){return p.example===choice;})[0]);
-    });
-  }
-  function closeJobPractice(){var d=byId('jobPractice');if(d.open){d.close();}byId('jobPracticeSlot').textContent='';}
-  byId('jobPracticeClose').addEventListener('click',closeJobPractice);
-  byId('jobPractice').addEventListener('close',function(){if(!this.open){byId('jobPracticeSlot').textContent='';}});
-  byId('jobPractice').addEventListener('keydown',function(e){e.stopPropagation();});
-  window.addEventListener('message',function(e){
-    var f=byId('jobPracticeSlot').firstElementChild;
-    if(f&&f.tagName==='IFRAME'&&e.source===f.contentWindow&&e.origin==='null'&&e.data==='close-simm-practice'){closeJobPractice();}
-  });
 
   phase2Init();
   initPhase3Workflows();

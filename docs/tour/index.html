@@ -314,7 +314,6 @@ function render(){
   var shots=c.shots||[],s=shots[Math.min(altIdx,Math.max(shots.length-1,0))],pins=s?(s.pins||[]):[];
   var h='<div class="eyebrow">'+esc(c.group)+(c.where?' · '+esc(c.where):'')+'</div><h2>'+esc(c.title)+'</h2><p class="lede">'+esc(c.lede)+'</p>';
   h+='<div class="runs">'+(c.runs?'<span class="tag"><b>Runs on</b> '+esc(c.runs)+'</span>':'');
-  if(c.id==='simulator')h+='<a class="tag try-calculator" href="../demo/?example=cutover&amp;mode=windows-journal&amp;exercise=back">Try this rollback ↗</a><a class="tag try-calculator" href="../demo/?example=cutover&amp;mode=windows-files&amp;scenario=final">Recover a failed copy ↗</a>';
   if(s&&s.drive)h+='<a class="tag try-calculator" href="../demo/?example=extend-drive&amp;view='+encodeURIComponent(s.drive)+'">Try '+esc(s.label)+' ↗</a>';
   if(s&&s.view)h+='<a class="tag try-calculator" href="../demo/?example=verification&amp;view='+encodeURIComponent(s.view)+'">Try '+esc(s.label)+' ↗</a>';
   if(c.id==='disk-calculator')h+='<a class="tag try-calculator" href="../demo/?example=disk-calculator">Try the calculator ↗</a>';
