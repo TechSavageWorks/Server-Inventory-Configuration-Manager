@@ -529,3 +529,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [348](rules/341-350.md#rule-348) | Make it permanent skips App Execution Aliases and moves an undeletable copy aside |
 | [349](rules/341-350.md#rule-349) | Make it permanent leaves out root items by full path |
 | [350](rules/341-350.md#rule-350) | List headers and the sort bar stay pinned; column grips never flicker |
+| [351](rules/351-360.md#rule-351) | Build & Move: one door to move, a tool for each thing you build |
