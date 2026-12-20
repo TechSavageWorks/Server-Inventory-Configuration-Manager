@@ -24,6 +24,8 @@ Choose how closely to supervise the move before reviewing a new plan. In the [gu
 
 For a healthy rehearsal on this one isolated pair, the [foreground controller](PHASE7_ISOLATED_ROUND_TRIP.md) can finish the move, return and renewed protection without another prompt. Keep it running. The administrator records each decision in advance, separately for each direction and only for this reviewed run. A new plan or an unresolved failure requires another review.
 
+**Check the hardware first.** Automatic client isolation supports one system disk and one connected adapter per server on the same local Hyper-V host. A second disk or even an unplugged spare adapter stops that workflow. Keep the servers isolated while reviewing the hardware. In a manual move, match each disk and partition by identity. Windows can assign different disk numbers and can leave a copied data volume offline. Verify the volume, drive letter, existing share definition and permissions before allowing writes. See the [two-disk rehearsal](VALIDATION.md#december-20-two-disks-on-one-windows-pair).
+
 ### When an administrator needs to act
 
 | Stage | What SIMM does | What you do |
@@ -56,7 +58,7 @@ The [initial Windows tests](VALIDATION.md#automatic-startup-results-on-windows-s
 | 4 | [Test multiple servers and configurations](VALIDATION.md#phase-7-configuration-trials) | Add servers, disks, network adapters and a second Hyper-V host one variable at a time. Verify disk mappings, addresses, permissions and client isolation on each configuration in both directions. Record unsupported cases. |
 | 5 | [Measure sustained performance](VALIDATION.md#phase-7-sustained-write-trials) | Under sustained writes, record the workload, duration, replication speed and backlog. Measure downtime from the last successful client transaction to the first success on the new owner. Report lost, duplicate or altered writes by test ID. Mark missing measurements as unknown. |
 
-[Phase 7 step 4 · #1068](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1068) adds [configuration trials and lab instructions](VALIDATION.md#phase-7-configuration-trials). Two simulated pairs share a service queue without sharing approvals. A separate two-disk loopback move and return verifies the workload on the data disk. Automatic isolation still requires one system disk and one connected adapter per VM on one local Hyper-V host. The extra-adapter and split-host trials must refuse access. Live qualification remains pending.
+**Hardware checks.** On the [Windows pair](VALIDATION.md#december-20-two-disks-on-one-windows-pair), the manual move, return and new protection point matched all 122,880 disk blocks. SIMM refused automatic isolation with a second disk or a [second adapter](VALIDATION.md#december-20-extra-network-adapter). The [configuration tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1068) also exercised two simultaneous pairs and a second host in software. Both still need live validation. A pair split across hosts is unsupported.
 
 [Phase 7 step 5 · #1071](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1071) adds a [sustained write trial and offline report](VALIDATION.md#phase-7-sustained-write-trials) in both directions. The simulated client keeps independent receipts and times the gap between successful transactions. Measure the disposable share and test database separately in the isolated lab after steps 1–4. An offline result cannot grant access or approve a restart.
 

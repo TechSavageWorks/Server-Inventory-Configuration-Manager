@@ -30524,12 +30524,20 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var grid=rcAdd(box,'div','rc-grid');
     [['original','Original VM name'],['replacement','Replacement VM name'],['tcp','TCP ports'],['udp','UDP ports'],['testIP','Test client IPv4 address']].forEach(function(item){rcField(grid,f,item[0],item[1]);});
     rcAdd(box,'p','migrate-help','List every incoming application port, separated by commas. Leave an unused protocol blank. Other ports stay unchanged. Use one dedicated client with a fixed, unshared address.');
-    rcField(box,f,'applications','Run disposable share and SQL Server checks in the local Target Service after test admission',true);
+    var apps=rcField(box,f,'applications','Run disposable share and SQL Server checks in the local Target Service after test admission',true);
     rcAdd(box,'p','migrate-help','Lab only. Use this Hyper-V host as the dedicated test client, automatic startup, TCP 445 and 1433, and the SIMMRecovery fixtures.');
+    var effect=rcAdd(box,'p','migrate-help','');
+    effect.setAttribute('role','status');
+    function showApplicationSteps(){
+      effect.hidden=!apps.checked;
+      effect.textContent=apps.checked?((v.guide?'':'Review isolation can add MSSQLSERVER to this job’s stop list, even if a later check fails. SQL stops at cutover before the final copy. ')+
+        'After test admission, SIMM reads known data, creates one test file and one SQL row, then reads both back. On a workgroup, verify network access as a standard user.') : '';
+    }
+    apps.addEventListener('change',showApplicationSteps);showApplicationSteps();
     rcField(box,f,'restore','Confirm Windows startup and restore fixed network addresses automatically',true);
-    rcAdd(box,'p','migrate-help','Keep Hyper-V Data Exchange enabled. For DHCP or custom routes, clear this option and handle the network settings manually.');
+    rcAdd(box,'p','migrate-help','Start the new owner only after the previous owner is off. Keep Hyper-V Data Exchange enabled. For DHCP or custom routes, clear this option and handle the network settings manually.');
     rcField(box,f,'background','Continue final copy and startup checks in the local Target Service when this console closes',true);
-    rcAdd(box,'p','migrate-help','Requires automatic startup and the same paired agent in the service. Approve each restart and each change to client access separately.');
+    rcAdd(box,'p','migrate-help','Requires automatic startup and the same paired agent in the service. On the move and return, approve each restart, test access and ordinary access separately.');
     var bar=rcAdd(box,'div','migrate-row');
     rcButton(bar,'Review isolation','preview',function(){
       var g=v.guide;

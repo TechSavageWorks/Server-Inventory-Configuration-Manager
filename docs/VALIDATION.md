@@ -509,7 +509,7 @@ Repeat in both directions. Stop on failed checks, stale evidence or ambiguous ow
 
 ### Phase 7 configuration trials
 
-[PR #1068](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1068) covers step 4 of the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook). Run `go test -count=1 -v -run '^TestRecoveryConfiguration' ./src/app` with Go 1.20.14. Windows also exercises the Hyper-V provider script with in-memory commands. The tests use synthetic data and loopback connections. They do not operate a real switch, boot a VM or connect to a Windows share or SQL instance.
+[PR #1068](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1068) covers step 4 of the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook). Run `go test -count=1 -v -run '^TestRecoveryConfiguration' ./src/app` with Go 1.20.14. Windows also exercises the Hyper-V provider script with in-memory commands. The original tests use synthetic data and loopback connections. On disposable GitHub-hosted Windows runners the same command also exercises [real file shares and permission recovery](#december-20-client-share-rollback-on-hosted-windows) and [two virtual disks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50600627031/job/156135671298). Neither check boots a server or operates a physical switch.
 
 | One change per trial | Software observation in both directions | Limit |
 | --- | --- | --- |
@@ -522,7 +522,47 @@ The negative controls also reject shared server, disk, adapter and fixed address
 
 **Evidence from another lab.** The [3.6.12 lab summary](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1091) reports successful configuration refusals. That result does not establish two working pairs, a successful two-disk transfer or verified results across two hosts.
 
-**Pending isolated Windows lab.** Complete [application and background checks](#verify-background-recovery-and-application-checks) and the [interruption trials](#phase-7-interruption-trials) first. Start each row above with a fresh independent recovery image and external isolation. Keep all ordinary clients blocked through a refusal. Do not test a rejected configuration by overriding the guard.
+#### December 20 two disks on one Windows pair
+
+**What ran.** The same isolated Windows Server 2025 pair ran the private 3.6.20 build. With both servers off, the lab reconstructed each original disk byte for byte from an independent base and its saved changes. The automatic isolation check accepted the original single-disk layout. It refused the replacement with a second disk, then both servers with a second disk. In each case both clients timed out on file sharing and SQL. No access exception opened.
+
+**Manual test.** Both server network adapters stayed disconnected during the two-disk transfers and application tests. Each machine used a temporary system disk backed by its protected original and a separate, equally sized data disk. Each disk had 80 GiB of logical capacity. The new data disk held a 1 GiB NTFS partition and a private share. One server ran at a time. A private Windows test program used SIMM’s copy engine and local HTTPS receiver while both servers were off. This exercised manual disk mapping and Windows startup. The unattended controller still requires one system disk per VM.
+
+| Direction | System and data disk numbers at the receiver | Copy window (UTC) | System and data written (MiB) | Independent comparison (UTC) |
+| --- | --- | --- | --- | --- |
+| Original to replacement | 6 and 5 | 05:23:18 to 05:33:26 | 2,384 and 28 | 05:34:58 to 06:04:24 |
+| Replacement to original | 5 and 6 | 06:32:17 to 06:42:42 | 1,368 and 12 | 06:44:07 to 07:14:21 |
+| Renewed protection | 6 and 5 | 07:38:30 to 07:49:31 | 1,340 and 16 | 07:50:58 to 08:20:58 |
+
+The receiver offered the disks in reverse order. Substituting the other device failed each mapping check. Exchanging the two partition identities also failed the return check. Each transfer verified both disks on the receiver. After detachment, the separate comparison reopened both sources and both copies. All 40,960 blocks of 4 MiB matched per transfer, including zero blocks. Across all three transfers the comparison matched 122,880 blocks.
+
+**What needed attention.** Windows started with the replacement’s copied data disk offline and read-only. The lab operator checked the disk identifier, controller location, GPT identifiers and saved share path. After bringing only that disk online, the operator waited for the drive letter and share to reappear, checked the existing file and permissions, then allowed writes on that disk. The Windows storage policy stayed unchanged. The original server mounted the volume automatically on return.
+
+**Application results.** All three Windows starts matched the 31 original files, 50 CSV orders and 30 SQL rows. `DBCC CHECKDB` passed each time. The first server created one new file on the data disk. The replacement read it and created another. The original read both and created a third. Local SMB and direct disk reads agreed on content. The permissions matched on all three starts. The two external clients remained blocked. All 38 job definitions matched. The agent kept jobs paused, invalidated earlier return approvals and held jobs targeting the current boot disk. One earlier paused job crossed its 24-hour recovery point limit. The operator kept the warning.
+
+**What interrupted the rehearsal.** A saved hardware field was read incorrectly before disk creation. Switching the first VM to a temporary disk changed the original’s Hyper-V permissions. The lab checked both the current attachment and the original and archive hashes before recording that switch. A storage policy held a test target read-only. The first mapping check also treated an in-use backing file as a separate mounted disk. The operator verified the backing file had no device number and that each writable disk pointed back to the intended temporary file. A new read-only mapping check passed before copying. After the original system disk was reattached, Hyper-V left a read entry for all virtual machines. The lab compared the old and current permissions and checked the disk and recovery archive before removing only the additional entry. No disk attachment or network operation was repeated.
+
+#### December 20 extra network adapter
+
+**What an operator sees.** On this Windows Server 2025 pair, SIMM accepted the normal layout and refused automatic isolation as soon as either VM had an extra adapter. Leaving the spare disconnected still failed the hardware check. The lab never overrode a refusal or opened access. With the original layouts restored, both hardware checks passed again.
+
+**How the lab checked access.** The operator kept independent controls on the private switch and saved new recovery copies before attaching any spare. The lab checked both clients three times while the servers were off, first with the spare unplugged, then connected, then with rules in place for the temporary disk. Next, each VM in turn started a separate disposable copy of the same server. The other was off. The owner had file sharing and SQL listening on TCP 445 and 1433. The operator checked addresses, routes, DNS, identity, boot time, process, client sessions, permissions and all 38 paused jobs. The approved test client and ordinary client each tried both ports. The operator disconnected only the spare while the server was running and checked again.
+
+| State on each VM | Fixed address timeouts | Link-local attempts denied by the clients | Connections established |
+| --- | ---: | ---: | ---: |
+| Both off, three checks per VM | 24 | 0 | 0 |
+| Running with the spare connected | 8 | 24 | 0 |
+| Running with the spare disconnected | 8 | 8 | 0 |
+
+Of 72 observations, 48 involved a running server. Both clients timed out on the fixed service address in every test. Their own policies blocked 32 link-local attempts. Those attempts cannot establish whether Hyper-V would have blocked traffic on those paths. The clients had no route to the spare’s self-assigned IPv4 address. The ordinary client explicitly blocked link-local IPv6. A temporary outbound allowance restricted to that client, its local interface and test program, the two IPv6 addresses and both ports did not overcome the block. The operator confirmed removal and repeated only observations, preserving the original results. The table excludes those diagnostic observations.
+
+**Hardware restoration.** When the second VM used its disposable copy, Hyper-V changed access to the two originals and reported the backing disk as attached. Before continuing, the operator checked both originals and archives, the exact permissions and the single start event. The backing disk had no separate disk number. Its VM stayed off. A case-sensitive comparison of hexadecimal text stopped the permission check before any change. Independent reads confirmed that both digest values matched. After shutdown the operator restored the original attachments and permissions, removed the temporary controls and spares, and checked the boot order and original isolation rules again. Both temporary disks stayed detached and read-only. No restart, network change or disk switch was repeated.
+
+**Scope of the Windows results.** The Windows lab used one server pair on a single Hyper-V host. The two simultaneous pairs and second host in the table above remain software simulations. A real pair split between hosts is unsupported. Keep both machines isolated if the hardware check refuses a plan.
+
+#### Repeating the configuration trials
+
+Complete [application and background checks](#verify-background-recovery-and-application-checks) and the [interruption trials](#phase-7-interruption-trials) first. Start each row above with a fresh independent recovery image and external isolation. Keep all ordinary clients blocked through a refusal. Do not test a rejected configuration by overriding the guard.
 
 1. Use two disposable pairs with distinct disk identities and addresses. Finish their handoffs in opposite orders. Close and reopen the console, fail one permission check and verify the other pair’s progress independently.
 2. Return to one pair. Add an equal-size data disk, change enumeration order and verify each partition identity against its intended device before copying. Check files, share permissions and synthetic receipts on the data disk after each handoff. Use independent controls for client isolation.
@@ -712,6 +752,8 @@ All three software trials stopped automatic retries. They rejected a missing mid
 | [Leave the interrupted return open](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156006784964) | A pending block, an earlier review, an unreachable replacement and an old report each kept the freeze unavailable. The next scheduled read displayed the freeze controls when the new comparison and both blocks matched. A further pause removed the controls and cleared the earlier selection. |
 
 The [Chromium startup](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156005887022) and [return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156005887029) checks also passed. The automatic requests only read status. The tests checked the commands sent by the browser to rule out a second approval or resume. These are interface checks. The live interruption trials below used a separate private test console.
+
+**Missing access replies.** On `298b744a`, [Chromium](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50600627031/job/156134666578) and [Edge](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50600627031/job/156135671316) simulated missing replies to a block and a test admission. The console kept the error visible, read the pending record again, and required a separate check of both adapters. A temporary read error triggered another status check. A reply for a different job, two matching records and an old version each left approval controls hidden. Each browser sent exactly one block, one test admission and one ordinary opening. Only the operator requested those changes. [All 25 jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50600627031) passed on standard GitHub-hosted runners, including 16 on Windows. Four Windows Go jobs reported 2,030 distinct top-level passes, including 265 recovery tests, and 13 skips.
 
 ##### December 20 client share rollback on hosted Windows
 
