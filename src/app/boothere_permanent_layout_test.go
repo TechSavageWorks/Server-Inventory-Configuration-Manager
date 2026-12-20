@@ -144,3 +144,15 @@ func TestPermanentCopyExcludesOnlyRootItems(t *testing.T) {
 		t.Fatalf("nothing under Windows may be excluded here: %s", all)
 	}
 }
+
+// Rule 352: when Windows Recovery's bcdboot fails, the copied Windows' own
+// bcdboot is tried next, and the failure keeps the tool's last line.
+func TestPermanentBcdbootFallsBackToTheCopiedWindows(t *testing.T) {
+	got := permBcdbootCandidates(`X:\Windows\System32\bcdboot.exe`, `C:\Windows`)
+	if len(got) != 2 || got[0] != `X:\Windows\System32\bcdboot.exe` || got[1] != filepath.Join(`C:\Windows`, "System32", "bcdboot.exe") {
+		t.Fatalf("got %v", got)
+	}
+	if line := permLastLine("Copying boot files\r\nBFSVC Error: Could not open the BCD template store. Status = [c000000f]\r\n\r\n"); line != "BFSVC Error: Could not open the BCD template store. Status = [c000000f]" {
+		t.Fatalf("last line %q", line)
+	}
+}
