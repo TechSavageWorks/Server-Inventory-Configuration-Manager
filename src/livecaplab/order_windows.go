@@ -42,19 +42,28 @@ type orderMarker struct {
 	tag              uint64
 	issued, answered uint64
 	sequence         uint64
+	wait             time.Duration
 }
 
 type orderResult struct {
-	Pass           bool     `json:"pass"`
-	Volume         string   `json:"volume"`
-	Writers        int      `json:"writers"`
-	Writes         int      `json:"writes"`
-	Markers        int      `json:"markers"`
-	MarkersChecked int      `json:"markersChecked"`
-	Records        int      `json:"records"`
-	Overflows      int      `json:"overflowRecords"`
-	Seconds        float64  `json:"seconds"`
-	Problems       []string `json:"problems"`
+	Pass           bool   `json:"pass"`
+	Volume         string `json:"volume"`
+	Writers        int    `json:"writers"`
+	Writes         int    `json:"writes"`
+	Markers        int    `json:"markers"`
+	MarkersChecked int    `json:"markersChecked"`
+	Records        int    `json:"records"`
+	Overflows      int    `json:"overflowRecords"`
+	DirtyRecords   int    `json:"dirtyRecords"`
+	// Degraded: the driver recorded some writes as changed ranges only
+	// (DIRTY, its fallback when memory is short, as under Driver
+	// Verifier's low resources simulation). Markers after the first such
+	// record cannot be rebuilt from data, so they are not checked.
+	Degraded bool `json:"degraded,omitempty"`
+	// MarkerWaitMaxMs is the longest a marker request took to answer.
+	MarkerWaitMaxMs float64  `json:"markerWaitMaxMs"`
+	Seconds         float64  `json:"seconds"`
+	Problems        []string `json:"problems"`
 }
 
 // runOrder writes writers*perWriter blocks and places a crash marker every
@@ -193,11 +202,15 @@ func runOrder(volume string, writers, perWriter int, markEvery time.Duration) (r
 		case <-time.After(markEvery):
 		}
 		m := orderMarker{tag: 0x0D0E_0000_0000 + t, issued: tick()}
+		asked := time.Now()
 		if _, err := ioctl(ctl, livecap.IoctlMarker, livecap.MarkerIn(livecap.MarkerCrash, m.tag), mo); err != nil {
 			fail("MARKER: %v", err)
 			continue
 		}
-		m.answered = tick()
+		m.answered, m.wait = tick(), time.Since(asked)
+		if ms := float64(m.wait) / float64(time.Millisecond); ms > r.MarkerWaitMaxMs {
+			r.MarkerWaitMaxMs = ms
+		}
 		m.sequence = leUint64(mo)
 		markers = append(markers, m)
 	}
@@ -236,6 +249,11 @@ finished:
 		switch rec.Type {
 		case livecap.RecordOverflow:
 			r.Overflows++
+		case livecap.RecordDirty:
+			if rec.VolumeID == vi.VolumeID {
+				r.DirtyRecords++
+				r.Degraded = true
+			}
 		case livecap.RecordWrite:
 			if rec.VolumeID != vi.VolumeID {
 				continue
@@ -249,6 +267,10 @@ finished:
 		case livecap.RecordMarker:
 			m, ok := markerAt[rec.Tag]
 			if !ok || rec.Offset != livecap.MarkerCrash {
+				continue
+			}
+			if r.Degraded {
+				r.MarkersChecked++ // found, but its copy cannot be rebuilt from data
 				continue
 			}
 			if m.sequence != 0 && m.sequence != rec.Sequence {
@@ -265,7 +287,7 @@ finished:
 		fail("%d markers placed, %d found in the journal", r.Markers, r.MarkersChecked)
 	}
 	for tag := range byTag {
-		if !seenTag[tag] {
+		if !seenTag[tag] && !r.Degraded {
 			fail("write %d never reached the journal", tag)
 			break
 		}
@@ -276,15 +298,22 @@ finished:
 func checkMarker(m orderMarker, image map[uint32]uint32, seenTag map[uint32]bool,
 	bySlot map[uint32][]orderWrite, byTag map[uint32]orderWrite, fail func(string, ...any)) {
 	for slot, writes := range bySlot {
-		var want *orderWrite   // last write done before the request
-		var flight *orderWrite // the write in flight across it
+		// want is the last write done before the request. Any write to
+		// the slot that overlapped the request (issued before its answer,
+		// done after it was asked) may also be the one at the marker: the
+		// marker is one instant somewhere inside the request.
+		var want *orderWrite
+		allowed := map[uint32]bool{}
 		for i := range writes {
 			e := &writes[i]
 			if e.done < m.issued {
 				want = e
-			} else if e.issued < m.answered && flight == nil {
-				flight = e
+			} else if e.issued < m.answered {
+				allowed[e.tag] = true
 			}
+		}
+		if want != nil {
+			allowed[want.tag] = true
 		}
 		got, has := image[slot]
 		switch {
@@ -292,10 +321,12 @@ func checkMarker(m orderMarker, image map[uint32]uint32, seenTag map[uint32]bool
 			fail("marker %#x: slot %d holds write %d, issued after the marker", m.tag, slot, got)
 		case want != nil && !has:
 			fail("marker %#x: slot %d lacks write %d, which completed before the marker", m.tag, slot, want.tag)
-		case want != nil && got != want.tag && (flight == nil || got != flight.tag):
-			fail("marker %#x: slot %d holds write %d, expected %d", m.tag, slot, got, want.tag)
-		case want == nil && has && (flight == nil || got != flight.tag):
-			fail("marker %#x: slot %d holds write %d before any write to it completed", m.tag, slot, got)
+		case has && !allowed[got]:
+			expected := uint32(0)
+			if want != nil {
+				expected = want.tag
+			}
+			fail("marker %#x: slot %d holds write %d, expected %d or a write in flight across the marker (marker answered in %s)", m.tag, slot, got, expected, m.wait)
 		}
 	}
 }

@@ -47,14 +47,20 @@ import (
 const block = 64 * 1024
 
 type result struct {
-	Pass          bool     `json:"pass"`
-	Volume        string   `json:"volume"`
-	Driver        string   `json:"driverGeneration"`
-	Writes        int      `json:"patternWrites"`
-	Records       int      `json:"records"`
-	WriteRecords  int      `json:"writeRecords"`
-	DirtyRecords  int      `json:"dirtyRecords"`
-	Overflows     int      `json:"overflowRecords"`
+	Pass         bool   `json:"pass"`
+	Volume       string `json:"volume"`
+	Driver       string `json:"driverGeneration"`
+	Writes       int    `json:"patternWrites"`
+	Records      int    `json:"records"`
+	WriteRecords int    `json:"writeRecords"`
+	DirtyRecords int    `json:"dirtyRecords"`
+	Overflows    int    `json:"overflowRecords"`
+	// Degraded: some writes came as changed ranges only (DIRTY, the
+	// driver's fallback when memory is short, as under Driver Verifier's
+	// low resources simulation). Then every write and changed range must
+	// be in the bitmap, but the volume cannot be rebuilt from the journal,
+	// so the order and replay checks are skipped.
+	Degraded      bool     `json:"degraded,omitempty"`
 	AppMarkers    int      `json:"appMarkers"`
 	JournalBytes  uint64   `json:"journalBytes"`
 	ComparedBytes uint64   `json:"comparedBytes"`
@@ -311,7 +317,10 @@ func run(volume string, writes int, vss bool) (r result) {
 				seen = append(seen, blockTags(rec.Data)...)
 			}
 		case livecap.RecordDirty:
-			r.DirtyRecords++
+			if rec.VolumeID == vi.VolumeID {
+				r.DirtyRecords++
+				r.Degraded = true
+			}
 		case livecap.RecordOverflow:
 			r.Overflows++
 		case livecap.RecordMarker:
@@ -330,7 +339,7 @@ func run(volume string, writes int, vss bool) (r result) {
 	}
 
 	// 2. Every pattern block reached the journal, in write order.
-	if missing := firstMissingInOrder(order, seen); missing != 0 {
+	if missing := firstMissingInOrder(order, seen); missing != 0 && !r.Degraded {
 		fail("pattern block %d is missing or out of order in the journal", missing)
 	}
 
@@ -347,6 +356,9 @@ func run(volume string, writes int, vss bool) (r result) {
 	}
 	image := map[uint64][]byte{} // 512-byte sectors, last write wins in sequence order
 	for _, rec := range j.records {
+		if rec.Type == livecap.RecordDirty && rec.VolumeID == vi.VolumeID && rec.Sequence >= firstSeq && err == nil && !bitmap.Covers(rec.Offset, rec.Length) {
+			fail("bitmap misses the changed range of %d bytes at %d", rec.Length, rec.Offset)
+		}
 		if rec.Type != livecap.RecordWrite || rec.VolumeID != vi.VolumeID || rec.Sequence < firstSeq {
 			continue
 		}
@@ -355,6 +367,9 @@ func run(volume string, writes int, vss bool) (r result) {
 			break
 		}
 		replay(image, rec)
+	}
+	if r.Degraded {
+		return // the volume cannot be rebuilt from data; the bitmap holds the rest
 	}
 	mismatch, compared := compareWithVolume(vol, image)
 	r.ComparedBytes = compared
@@ -370,7 +385,7 @@ func run(volume string, writes int, vss bool) (r result) {
 			fail("replayed journal differs from the volume at byte %d", mismatch)
 		}
 	}
-	if r.WriteRecords < r.Writes {
+	if r.WriteRecords < r.Writes && !r.Degraded {
 		fail("%d write records for %d pattern writes", r.WriteRecords, r.Writes)
 	}
 	return
