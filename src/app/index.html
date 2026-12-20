@@ -10362,7 +10362,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
             <div class="restore-alert danger" id="fmWarn">This removes the way back. On the moved server (the target) it deletes the target's own old Windows in C:\Before move, the swap's recovery files in C:\SIMMSwap and its boot entry, and the empty C:\Moved server folder, then closes the job. Switch replacement back and Roll back the move no longer work afterwards.</div>
             <label class="vm-check" id="fmTickBox"><input type="checkbox" id="fmTick"> I checked the moved server and understand that the way back is removed.</label>
             <label class="vm-field">Finish the move by itself<select id="fmAfter"><option value="0">Off</option><option value="7">7 days after the cutover</option><option value="14">14 days after the cutover</option><option value="30">30 days after the cutover</option></select></label>
-            <p class="migrate-help">When on, the moved server finishes the move by itself once the time has passed and its after-move checks pass. It never runs again by itself after a finish that left something to look at.</p>
+            <p class="migrate-help" id="fmAfterHelp">When on, the moved server finishes the move by itself once the time has passed and its after-move checks pass. It never runs again by itself after a finish that left something to look at.</p>
             <div id="fmRows" aria-live="polite"></div>
             <div class="vm-note" id="fmStatus" role="status"></div>
             </div>
@@ -33383,7 +33383,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // Finish the move (rule 310): on the moved server, remove the way back
   // (the target's old Windows, the swap's recovery files and boot entry)
   // and close the job, by a person's tick or by itself after N days.
-  var fm={timer:0};
+  var fm={timer:0},fmWarnText=null;
   function fmOpen(agent,job){
     var dialog=byId('fmDialog');if(dialog.parentNode!==document.body){document.body.appendChild(dialog);}
     clearTimeout(fm.timer);var j=rpJob(agent,job);fm={timer:0,agent:agent,job:job,name:(j&&j.spec&&j.spec.name)||''};
@@ -33397,14 +33397,37 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     request('POST','/api/repl/finish-move',body,function(err,data){
       if(who!==fm||!byId('fmDialog').open){return;}
       fm.busy=false;fm.err=err||'';if(data&&data.state){fm.st=data.state;fm.f=data.finish||null;fm.at=new Date();}
+      // Rule 346: a moved server that runs from a copy is finished with
+      // Make it permanent, on the target page of the moved server itself.
+      if(action==='permanent'&&!err&&data&&data.targetId){fmOpenPermanent(data.targetId);return;}
       if(action!=='state'&&!err){rpRefresh();}
       fmDraw();
       fm.timer=setTimeout(function(){if(fm===who&&byId('fmDialog').open){fmCall('state');}},15000);
     });
   }
+  function fmOpenPermanent(tid){
+    clearTimeout(fm.timer);actShow(byId('fmDialog'),false);
+    request('POST','/api/repl/targets',{action:'refresh',id:tid},function(err,data){
+      if(!err&&data&&data.targets){rpState=rpState||{};rpState.targets=vmArr(data.targets);renderRpTargets();}
+      fvTargetId=tid;fvLastSeen='';fvState=null;bh.state=null;fvTouched=false;syncFvTargetOptions();showTool('failover');
+    });
+  }
   function fmDraw(){
     var st=fm.st||{},f=fm.f||{},box=byId('fmRows');box.textContent='';
     var ready=!!(st.answering&&st.moved&&st.jobState==='cut-over'),done=!!(f.result==='pass'&&!f.running);
+    // Rule 346: a moved server that runs from a virtual disk copy has no
+    // files swap to finish; Make it permanent removes its way back.
+    var copy=!!(st.answering&&st.moved&&st.runsFromCopy);
+    if(fmWarnText===null){fmWarnText=byId('fmWarn').textContent;}
+    byId('fmWarn').textContent=copy?'This moved server runs from a virtual disk copy, so there is no files swap to finish. Make it permanent copies its Windows onto this computer’s own disk, then removes the virtual disk and its boot entry, which removes the way back. It opens on the moved server’s target page, and sets up its Target Service first when it has none.':fmWarnText;
+    byId('fmTickBox').classList.toggle('hidden',copy);byId('fmAfter').closest('label').classList.toggle('hidden',copy);byId('fmAfterHelp').classList.toggle('hidden',copy);
+    byId('fmGo').textContent=copy?'Make it permanent…':'Finish the move';
+    if(copy){
+      byId('fmGo').disabled=fm.busy||!ready;byId('fmCheck').disabled=fm.busy;
+      var cIssue=fm.err||st.error||'',cStat=byId('fmStatus');cStat.className='vm-note'+(cIssue?' error':'');
+      cStat.textContent=fm.busy?'Setting up the moved server’s Target Service… this can take a few minutes.':cIssue||(fm.at?'Last checked '+fmtWhen(fm.at.toISOString(),{today:true})+'.':'');
+      return;
+    }
     if(f.running){rpcoRow(box,'Finish the move','Running since '+fmtClock(new Date(rpTime(f.startedAt)||Date.now())),'auto');}
     vmArr(f.rows).forEach(function(r){rpcoRow(box,r.name,(r.result==='pass'?'Pass':r.result==='review'?'Review':'Fail')+' · '+r.evidence,r.result==='pass'?'ok':r.result==='review'?'check':'stop');});
     {byId('fmAfter').value=String([0,7,14,30].indexOf(f.afterDays||0)>=0?(f.afterDays||0):0);}
@@ -33420,7 +33443,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   byId('fmCheck').addEventListener('click',function(){fmCall('state');});
   byId('fmTick').addEventListener('change',fmDraw);
   byId('fmAfter').addEventListener('change',function(){fmCall('after');});
-  byId('fmGo').addEventListener('click',function(){if(!byId('fmGo').disabled){fmCall('finish');}});
+  byId('fmGo').addEventListener('click',function(){if(!byId('fmGo').disabled){fmCall(fm.st&&fm.st.answering&&fm.st.moved&&fm.st.runsFromCopy?'permanent':'finish');}});
   function rpcoOpen(editor,post){
     var ref=editor?rpEditing:rpDetail;if(!ref){return;}
     var c=rpcoCurrent={agent:ref.agent,id:ref.id,editor:editor,post:post};

@@ -13028,6 +13028,31 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(calls.filter(c=>c.action!=='state').map(c=>[c.action,c.days,c.confirmed]),[['after',7,false],['finish',7,true]]);
   await p.locator('#fmClose').click();assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Finish the move of a moved server that runs from a copy opens Make it permanent on its own target (rule 346)',async()=>{const f=await fixture(browser);try{
+  Object.assign(f.repl,{serial:1,local:{computer:'ADMIN01',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-vhd',name:'Boot disk',receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const calls=[],bhUrls=[],state={answering:true,version:'3.6.26',computer:'OLDSRV',moved:true,runsFromCopy:true,jobState:'cut-over'};
+  const moved={id:'tmoved',name:'OLDSRV',address:'192.0.2.30:44380',thumbprint:'AA',live:{reachable:true,info:{computer:'OLDSRV'}}};
+  await f.page.route('**/api/repl/finish-move',async r=>{const body=r.request().postDataJSON();calls.push(body);await r.fulfill({json:body.action==='permanent'?{ok:true,targetId:'tmoved'}:{ok:true,state,finish:null}});});
+  await f.page.route('**/api/repl/targets',async r=>{if(r.request().method()==='POST'){await r.fulfill({json:{ok:true,targets:[moved]}});}else{await r.fallback();}});
+  await f.page.route('**/api/repl/boothere*',async r=>{bhUrls.push(r.request().url());await r.fulfill({json:{ok:true}});});
+  await goTool(f,'replicate');
+  const p=f.page;
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-vhd"] td:first-child').click();
+  await viaTask(f,'[data-rp-fm="ag1|j-vhd"]');await p.waitForSelector('#fmDialog[open] #fmCheck:enabled');
+  assert.match(await p.locator('#fmWarn').textContent(),/runs from a virtual disk copy/);
+  assert(!await p.locator('#fmTick').isVisible(),'no swap to finish, so no tick box');
+  assert.equal((await p.locator('#fmGo').textContent()).trim(),'Make it permanent\u2026');
+  assert(!await p.locator('#fmGo').isDisabled(),'Make it permanent is offered on the moved server');
+  await p.locator('#fmGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#fmDialog').open);
+  await p.waitForFunction(()=>document.querySelector('#fvTargetSelect')&&document.querySelector('#fvTargetSelect').value==='tmoved');
+  await new Promise(r=>setTimeout(r,300));
+  assert(bhUrls.some(u=>u.includes('target=tmoved')),'the page reads Make it permanent from the moved server: '+JSON.stringify(bhUrls));
+  assert.deepEqual(calls.filter(c=>c.action!=='state').map(c=>c.action),['permanent']);
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('Live move: the cutover settings choose the moved server\'s computer name, and the moved server checks offer Rename with an account only when the domain asks',async()=>{const f=await fixture(browser);try{
   f.state.ui.confirmStyle='tick';
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},

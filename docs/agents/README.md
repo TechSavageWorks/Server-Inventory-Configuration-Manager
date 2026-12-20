@@ -524,3 +524,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [343](rules/341-350.md#rule-343) | Live capture streams writes between rounds |
 | [344](rules/341-350.md#rule-344) | Roll back the move releases the target's copy, also on a remote target |
 | [345](rules/341-350.md#rule-345) | The moved server's address restart starts the moved server again |
+| [346](rules/341-350.md#rule-346) | Finish the move of a moved server that runs from a copy is Make it permanent |

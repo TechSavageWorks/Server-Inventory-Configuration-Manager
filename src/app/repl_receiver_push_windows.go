@@ -68,6 +68,30 @@ func (a *application) handleReplReceiverPush(response http.ResponseWriter, reque
 	defer a.endCriticalOperation()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
+	reply, address, targetID, m := a.replPushReceiver(ctx, host, folder, user, input.Password, port)
+	if m != nil {
+		writeUserError(response, http.StatusBadGateway, m)
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{
+		"ok":         true,
+		"targetId":   targetID,
+		"computer":   reply.Computer,
+		"address":    address,
+		"addresses":  reply.Addresses,
+		"port":       reply.Port,
+		"folder":     reply.Folder,
+		"thumbprint": reply.Thumbprint,
+		"code":       reply.Code,
+	})
+	reply.Code = ""
+}
+
+// replPushReceiver starts the Target Service on host through PowerShell
+// remoting (Receiver mode) and pairs it as a target. It is shared by Set up
+// receiver and by Finish the move of a moved server that runs from a copy
+// (rule 346). The caller holds a critical operation.
+func (a *application) replPushReceiver(ctx context.Context, host, folder, user, password string, port int) (replAgentScriptReply, string, string, *userMsg) {
 	a.replLog(host + ": starting the receiver through PowerShell remoting.")
 	lines := []string{}
 	log := func(line string) {
@@ -78,15 +102,14 @@ func (a *application) handleReplReceiverPush(response http.ResponseWriter, reque
 	if folder != "" {
 		extra = append(extra, "-ReceiverFolder", folder)
 	}
-	reply, err := a.replAgentScript(ctx, "Receiver", host, user, input.Password, port, log, extra...)
+	reply, err := a.replAgentScript(ctx, "Receiver", host, user, password, port, log, extra...)
 	if err != nil {
 		a.replLog(host + ": the receiver was not started: " + err.Error())
-		writeUserError(response, http.StatusBadGateway, &userMsg{
+		return reply, "", "", &userMsg{
 			Say:     "The receiver was not started on " + host + ".",
 			Do:      "Check that PowerShell remoting answers on it and that the account is an administrator there, then try again.",
 			Details: err.Error() + "\n" + strings.Join(lines, "\n"),
-		})
-		return
+		}
 	}
 	address := host
 	if len(reply.Addresses) > 0 && !strings.Contains(host, ".") {
@@ -105,16 +128,5 @@ func (a *application) handleReplReceiverPush(response http.ResponseWriter, reque
 			go targets.RefreshOne(context.Background(), rec.ID)
 		}
 	}
-	writeJSON(response, http.StatusOK, map[string]any{
-		"ok":         true,
-		"targetId":   targetID,
-		"computer":   reply.Computer,
-		"address":    address,
-		"addresses":  reply.Addresses,
-		"port":       reply.Port,
-		"folder":     reply.Folder,
-		"thumbprint": reply.Thumbprint,
-		"code":       reply.Code,
-	})
-	reply.Code = ""
+	return reply, address, targetID, nil
 }

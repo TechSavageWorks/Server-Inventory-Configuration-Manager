@@ -599,7 +599,7 @@ func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
 		st.Error = err.Error()
 		return st
 	}
-	st.Answering, st.Computer, st.Version = true, hello.Computer, hello.Version
+	st.Answering, st.Computer, st.Version, st.RunsFromCopy = true, hello.Computer, hello.Version, hello.RunsFromCopy
 	for _, id := range hello.MovedFor {
 		if id == job {
 			st.Moved = true
