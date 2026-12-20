@@ -65,6 +65,8 @@ Server-Inventory-Configuration-Manager.exe --isolated-round-trip review D:\Lab\p
 
 ## Run
 
+A healthy run needs no further input after the ten decisions below. The two restart decisions, two test admissions and two ordinary access decisions apply only to their named direction. Leave the foreground process open. If a check fails, [preserve the evidence](#evidence-and-holds) and resolve the hold before any further action.
+
 Only after all ten decisions have been authorized, replace `REVIEW_DIGEST` with the reviewed digest. Use the same profile, plan, media and standard-input contract. Each flag is required once in the displayed order.
 
 ```text
@@ -93,6 +95,10 @@ On a hold, preserve the sealed claims, service receipts, application records, jo
 If a receiver never becomes ready, verify the optical-only boot, recorded image digest and effective outbound policy before touching either guest. A successful boot does not establish connectivity. The controller can time out waiting for an address that Windows has denied locally. Preserve the journal. Never resume the old invocation. If setup already retired the old access policy, the separate recovery review checks that exact retirement, the original service, both disks, the jobs and the live data. A new plan must use unused receiver endpoints. It cannot authorize the old maintenance or policy change again.
 
 If the service reports a busy Hyper-V console, compare the service result time with the foreground inspection. Read-only pair checks can wait up to 30 seconds for the lock. After acquisition SIMM reads both live adapters and both disks. Changes to access rules still refuse a busy lock immediately. An abandoned lock stops the operation for reconciliation.
+
+After the standard account finishes reading the shares, Windows can keep files open briefly. Before the next check for open files, SIMM allows up to 30 seconds from that successful read. Time already spent on other checks counts. No action is needed while it waits. SIMM then verifies the open files and their owners. It never forces a file closed.
+
+If the check stops, open **Computer Management > Shared Folders > Open Files** on the server that was serving the shares. Match the paths and user to the reviewed test client. More than 32 open entries exceeds the inspection limit. If Windows could not list the entries, verify that the share service and the inspection account can read the list. Preserve the original result even if the files have since closed. Identify any writer, reconcile its last acknowledged data and check both machines before a new review. Never run the held command again.
 
 A failed check after test admission consumes that startup's one opportunity to run the probes. Compare the service result, agent claims, file hashes and SQL row hashes with the inventory taken before the probe. Confirm both power states and the exact client rules. Preserve the hold even when the independent reads match. Those reads cannot replace the failed proof, authorize ordinary access or create a new recovery point. The confirmed-return review excludes a prior test intent. Use a fresh review only from an eligible, completed and protected baseline. See the [December 18 hold](VALIDATION.md#december-18-live-return-held-at-the-application-check).
 
