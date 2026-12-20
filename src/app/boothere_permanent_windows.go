@@ -41,6 +41,7 @@ var (
 	permKernel32              = windows.NewLazySystemDLL("kernel32.dll")
 	permIsNativeVhdBootProc   = permKernel32.NewProc("IsNativeVhdBoot")
 	permSetVolumeMountPointW  = permKernel32.NewProc("SetVolumeMountPointW")
+	permGetTickCount64        = permKernel32.NewProc("GetTickCount64")
 	permDelVolumeMountPointW  = permKernel32.NewProc("DeleteVolumeMountPointW")
 	permAdvapi32              = windows.NewLazySystemDLL("advapi32.dll")
 	permGetFileSecurityW      = permAdvapi32.NewProc("GetFileSecurityW")
@@ -152,7 +153,7 @@ func (a *application) bhRefreshPermanentRecord() *bhPermanentRecord {
 					PhysEntry:   res.PhysEntry,
 					Before:      res.Before,
 					PreparedAt:  time.Now().UTC(),
-					BootedAt:    res.At,
+					BootedAt:    permOSStartedAt(),
 				}
 				if at, pErr := time.Parse(time.RFC3339, plan.PreparedAt); pErr == nil {
 					rec.PreparedAt = at
@@ -176,11 +177,9 @@ func (a *application) bhRefreshPermanentRecord() *bhPermanentRecord {
 				if res.PhysEntry != "" {
 					rec.PhysEntry = res.PhysEntry
 				}
-				if !res.At.IsZero() {
-					rec.BootedAt = res.At
-				} else if rec.BootedAt.IsZero() {
-					rec.BootedAt = time.Now().UTC()
-				}
+				// Rule 354: the start time comes from this Windows, not from the
+				// Windows Recovery clock, which can be hours off.
+				rec.BootedAt = permOSStartedAt()
 				_ = a.bhSavePermanentRecord(*rec)
 			}
 		}
@@ -1202,4 +1201,11 @@ func (o *permWindowsOps) runBcdboot(runTool func(string, ...string) (string, err
 		lastErr = errors.New("bcdboot was not found")
 	}
 	return fmt.Errorf("%w (see permanent-bcdboot.log)", lastErr)
+}
+
+// permOSStartedAt is when the running Windows started, from its uptime
+// (rule 354).
+func permOSStartedAt() time.Time {
+	ms, _, _ := permGetTickCount64.Call()
+	return permStartedAt(time.Now(), time.Duration(ms)*time.Millisecond)
 }
