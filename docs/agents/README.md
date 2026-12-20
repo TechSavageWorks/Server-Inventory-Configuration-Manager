@@ -528,3 +528,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [347](rules/341-350.md#rule-347) | Make it permanent copies from a drive letter and reads the GPT partition ID at 48 |
 | [348](rules/341-350.md#rule-348) | Make it permanent skips App Execution Aliases and moves an undeletable copy aside |
 | [349](rules/341-350.md#rule-349) | Make it permanent leaves out root items by full path |
+| [351](rules/351-360.md#rule-351) | Build & Move: one door to move, a tool for each thing you build |
