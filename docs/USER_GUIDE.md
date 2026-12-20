@@ -655,6 +655,17 @@ Before the first round, add the agent's exclusions to the servers' endpoint prot
 
 A copied application can start answering requests before its Windows agent starts. **Client isolation** keeps the selected application ports blocked on the Hyper-V switch even while the guests or console restart. You decide when to admit a tester and when to let everyone else back in.
 
+**What runs automatically?** The following choices apply to an isolated Hyper-V migration. You can leave a check running without watching the screen.
+
+| Stage | SIMM checks | Your decision |
+| --- | --- | --- |
+| Before switching servers | The disk mapping, network settings and rules on both adapters | Choose the ports and dedicated test client. Stop writes on all paths and approve the final copy. |
+| Windows startup | With automatic startup enabled, SIMM verifies the copy and checks that the previous VM is off. The paired agent restores missing fixed addresses if needed and verifies them. | Confirm the previous owner is off and authorize one start. If a reply is missing, check both machines before proceeding. |
+| Testing | With optional lab checks enabled, the Target Service checks the disposable share and SQL database and records the result. | Allow only the test client. Verify real application data separately. Open access to everyone only after the checks pass. |
+| Interrupted return | SIMM pauses the affected reverse job and keeps an incomplete copy ineligible for cutover. After an approved resume it compares both disks again. | Keep clients blocked, reconcile the independent write log, and approve one resume. Verify the new comparison before approving the freeze. |
+
+For a production workload, keep an independent backup and a record of acknowledged writes. Automatic lab checks use prepared synthetic data. They cannot prove that your business applications are ready.
+
 Use this option from the Windows console on the Hyper-V host that manages **both** VMs. Use a matching Windows agent and disk receiver. Each VM needs one connected adapter on the same switch and one independent VHDX, with no existing adapter access rules, checkpoints, clustering, teaming, spoofing or SR-IOV. Use an unscheduled whole-system disk job with one paired raw destination. Other migrations keep their normal operator-managed isolation.
 
 1. Open the job in **Replicate servers** and choose **Client isolation**. Keep the standby on the paired receiver media. Enter the two exact VM names, the incoming TCP and UDP ports used by clients, and one dedicated test client’s fixed IPv4 address.
@@ -672,6 +683,7 @@ For a new isolated job, keep automatic startup selected and choose **Continue fi
 - **During the move**, wait for SIMM to submit the approved final copy. The console can now close. Keep the host and service running. The service records the verified final copy for this job. Confirm the original is off and authorize one start of the replacement from the copied disk. The service checks startup and can answer one request to restore missing network settings.
 - **During the return**, you can close the console after submitting the approved reverse cutover. Reopen it to review the final report, verify the replacement is off and authorize the original’s restart once. The service waits for that separate approval. After submission you can close the console during startup.
 - **To review progress**, reopen the same console and select **Replicate servers → Isolated jobs**. Check the saved result and the live adapters. A missing reply, missing copy record or expired approval leaves clients blocked. Do not repeat the restart. The service cannot start a VM, admit the test client or open access.
+- **While Client isolation is open**, SIMM refreshes startup and application results automatically. If the connection briefly fails, it hides the old actions and retries the status check. Choose **Check now** to read the current result immediately. A status check never sends an approval, applies an address change or repeats a restart.
 
 #### Optional application checks in the isolated lab
 
@@ -695,7 +707,7 @@ If a round fails or the replacement agent restarts, the agent pauses the reverse
 2. On the forward job, open **Protect in reverse → Record a problem or stop here**. Enter the incident reference and choose **Hold and pause the reverse copy**. If the agent was unavailable, inspect the saved job on the replacement when it answers. Confirm that it is paused. Never start a second job.
 3. Choose **Get recovery template**. SIMM checks the current pairing, both VMs, the system disks, the receiver and both sets of rules. Use the [recovery report format](VALIDATION.md#recovery-report-for-an-interruption) to compare every independent receipt with a fresh read-only export from the replacement. The incomplete original cannot establish which writes survived.
 4. Choose **Compare acknowledged writes**. Resolve every finding independently. Never retry an uncertain write. If the pair changes or the report expires, obtain fresh evidence. Confirm the sole owner and stopped writers, then choose **Resume reverse copy**. A missing reply requires checking that exact job. If it is still paused, record a new hold and review a fresh report.
-5. Reopen **Protect in reverse** to see the previous report reference, time and receipt count. Wait for a complete disk comparison. Keep clients blocked. Record a fresh write freeze, review cutover and verify the final report includes the reconciled history. Each restart, test admission and general opening still needs separate approval.
+5. Leave **Protect in reverse** open after resuming an isolated job. SIMM checks the comparison automatically and shows the freeze controls when the replacement reports a complete copy for this review and both client blocks still match. **Check now** reads the latest report. If you closed the console, reopen the forward job to see the review reference, time and receipt count. Keep clients blocked. Record a fresh write freeze, review cutover and verify the final report includes the reconciled history. Each restart, test admission and general opening still needs separate approval.
 
 If a return startup has already been requested, stop here. Keep both machines isolated and investigate the verified final copy, actual power and startup result. Never repeat a restart or network change to resolve a missing reply.
 
