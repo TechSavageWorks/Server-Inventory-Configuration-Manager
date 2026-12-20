@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +66,56 @@ func TestPermanentCopyOpensOnASpareDriveLetter(t *testing.T) {
 	}
 	if got := permPickFreeLetter(^uint32(0) &^ (1 << 1)); got != "" {
 		t.Fatalf("only B: free: got %q, want none", got)
+	}
+}
+
+// Rule 348: copied items Windows Recovery cannot delete are moved aside, so
+// the target's own Windows can always move back to the root.
+func TestPermanentCleanupMovesUndeletableCopyAside(t *testing.T) {
+	root := t.TempDir()
+	stuck := filepath.Join(root, "Windows")
+	if err := os.MkdirAll(filepath.Join(stuck, "System32"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stuck, "System32", "a.dll"), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(stuck, "System32"), 0500); err != nil {
+		t.Fatal(err)
+	}
+	aside := permAsideName("Before permanent 2026-12-20 1242")
+	defer os.Chmod(filepath.Join(root, aside, "Windows", "System32"), 0700)
+	defer os.Chmod(filepath.Join(stuck, "System32"), 0700)
+	if err := permCleanPartial(root, nil, aside); err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
+	if _, err := os.Lstat(stuck); !os.IsNotExist(err) {
+		t.Fatalf("the copied Windows is still at the root: %v", err)
+	}
+	if !permKept(aside, nil) {
+		t.Fatal("the aside folder must be kept by later moves")
+	}
+}
+
+// Rule 348: every profile's App Execution Alias folder is left out of the copy.
+func TestPermanentCopySkipsAppExecutionAliases(t *testing.T) {
+	src := t.TempDir()
+	tail := filepath.Join("AppData", "Local", "Microsoft", "WindowsApps")
+	want := []string{
+		filepath.Join(src, "Users", "Administrator", tail),
+		filepath.Join(src, "Windows", "ServiceProfiles", "LocalService", tail),
+		filepath.Join(src, "Windows", "System32", "config", "systemprofile", tail),
+	}
+	for _, d := range want {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(src, "Program Files", "WindowsApps"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	got := permAliasFolders(src)
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

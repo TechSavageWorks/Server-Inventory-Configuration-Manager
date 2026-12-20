@@ -35,6 +35,9 @@ func TestLiveCaptureABIMatchesHeader(t *testing.T) {
 		"SIMMCAP_RECORD_RESET": RecordReset, "SIMMCAP_MARKER_CRASH": MarkerCrash,
 		"SIMMCAP_MARKER_APP": MarkerApp, "SIMMCAP_VOLUME_CAPTURING": VolumeCapturing,
 		"SIMMCAP_VOLUME_LOST": VolumeLost, "SIMMCAP_VOLUME_FAULTED": VolumeFaulted,
+		"SIMMCAP_DIRTY_NO_MDL": DirtyNoMDL, "SIMMCAP_DIRTY_TOO_LARGE": DirtyTooLarge,
+		"SIMMCAP_DIRTY_MAP": DirtyMap, "SIMMCAP_DIRTY_SHORT": DirtyShort,
+		"SIMMCAP_DIRTY_CHAIN": DirtyChain, "SIMMCAP_DIRTY_FULL": DirtyFull,
 	} {
 		if got := num(name); got != want {
 			t.Errorf("%s = %d in the header, %d in Go", name, got, want)
