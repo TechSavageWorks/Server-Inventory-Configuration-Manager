@@ -149,7 +149,7 @@ try{
   $opened=@(Get-SmbOpenFile|Where-Object {$_.Path -like 'C:\P7Returned\*'}|ForEach-Object {
    @{Client=$_.ClientComputerName;User=$_.ClientUserName;Path=$_.Path;Relative=$_.ShareRelativePath;Scope=$_.ScopeName;Permissions=$_.Permissions;Locks=$_.Locks;Continuous=$_.ContinuouslyAvailable}
   })
-  if($opened.Count -gt 32){throw 'open'}
+  if($opened.Count -gt 32){$phase='SMB handle limit';throw 'open'}
  }
  $phase='synthetic SQL identities'
  $cn=New-Object System.Data.SqlClient.SqlConnection 'Server=lpc:localhost;Database=SIMMRecovery;Integrated Security=SSPI;Pooling=False;ConnectRetryCount=0;Connect Timeout=10'
@@ -277,6 +277,14 @@ try{
  if($v.Name -ine $q.name -or $v.State -ne 'Running' -or $v.DvdDrives[0].Path -or $v.NetworkAdapters.Count -ne 1 -or $v.NetworkAdapters[0].MacAddress -cne $q.mac){throw 'identity'}
  $cred=New-Object Management.Automation.PSCredential($q.key.User,(ConvertTo-SecureString $q.key.Password -AsPlainText -Force))
 `
+
+// Return only the fixed phase, never the guest's raw diagnostic or a
+// second copy of the error prefix added by tripPS.
+const tripInventoryFailurePS = `
+   if($err.Trim() -cmatch '^Windows check failed at ([a-zA-Z0-9 ]+)$'){return (@{TripError=$Matches[1]}|ConvertTo-Json -Compress)}
+   return '{"TripError":"guest inventory validation"}'
+`
+
 const tripLivePS = tripDirectPS + `
  $phase='PowerShell Direct inventory'
  $raw=Invoke-Command -VMId $v.Id -Credential $cred -ArgumentList $q.build,$q.drain,$q.check,$q.computer -ScriptBlock {
@@ -298,10 +306,7 @@ const tripLivePS = tripDirectPS + `
   $json=$p.StandardOutput.ReadToEnd()
   $err=$p.StandardError.ReadToEnd()
   $p.WaitForExit()
-  if($p.ExitCode -ne 0){
-   if($err.Trim() -cmatch '^Windows check failed at [a-zA-Z0-9 ]+$'){return (@{TripError=$err.Trim()}|ConvertTo-Json -Compress)}
-   return '{"TripError":"guest inventory validation"}'
-  }
+  if($p.ExitCode -ne 0){` + tripInventoryFailurePS + `  }
   $json
  }
  [Console]::WriteLine([string]$raw)
@@ -315,7 +320,45 @@ func (t *tripRun) owner(back bool) (accessNode, string) {
 	}
 	return t.initial.Pair.Original, t.prior.Access.OriginalDisk
 }
+
+// Windows may still show the test reader's files after its process exits.
+// Allow time before the first drain inspection. Elapsed time never proves
+// a file is closed. Inspect every handle and stop on any failure as usual.
+const tripReaderGrace = 30 * time.Second
+
+func (t *tripRun) waitForReader(now time.Time) error {
+	if t.clientReadAt.IsZero() {
+		return nil
+	}
+	if t.clientReadAt.After(now) {
+		return errors.New("the test read has a future time. Check the console clock before continuing")
+	}
+	left := tripReaderGrace - now.Sub(t.clientReadAt)
+	if left <= 0 {
+		return nil
+	}
+	if err := t.ctx.Err(); err != nil {
+		return err
+	}
+	if t.dir != "" {
+		fmt.Fprintln(os.Stdout, "Waiting for Windows to close the test reader's files before checking for open files")
+	}
+	timer := time.NewTimer(left)
+	defer timer.Stop()
+	select {
+	case <-t.ctx.Done():
+		return t.ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 func (t *tripRun) data(back, drain, check bool) (tripData, error) {
+	if drain {
+		if err := t.waitForReader(time.Now()); err != nil {
+			return tripData{}, err
+		}
+	}
 	node, _ := t.owner(back)
 	options := map[string]any{"key": t.keys.Server, "build": t.serverProgram(), "vm": node.VM, "name": node.Name, "mac": node.MAC, "computer": t.server, "drain": "read", "check": "read"}
 	if drain {
@@ -328,7 +371,7 @@ func (t *tripRun) data(back, drain, check bool) (tripData, error) {
 	ctx, cancel := context.WithTimeout(t.ctx, 5*time.Minute)
 	defer cancel()
 	if err := tripPS(ctx, tripLivePS, options, &v); err != nil {
-		return tripData{}, err
+		return tripData{}, tripInventoryError(err)
 	}
 	if !strings.EqualFold(v.HostName, t.server) || !strings.EqualFold(v.MAC, node.MAC) || v.IP != t.plan.ServerIP || v.Drain != drain || v.Integrity != check {
 		return tripData{}, errAccessDrift
@@ -337,11 +380,21 @@ func (t *tripRun) data(back, drain, check bool) (tripData, error) {
 		_, account, ok := strings.Cut(t.keys.Test.User, `\`)
 		for _, entry := range v.Listings {
 			if !ok || !entry.allowed(t.plan.TestIP, t.server, account) {
-				return tripData{}, errors.New("an SMB handle is still open. Review ownership before draining")
+				return tripData{}, errors.New("a file or folder is still open on a test share. Check Shared Folders > Open Files on the serving server and confirm who is using it")
 			}
 		}
 	}
 	return v.Data, v.Data.validate()
+}
+
+func tripInventoryError(err error) error {
+	switch err.Error() {
+	case "Windows check failed at SMB handle limit":
+		return errors.New("Windows still reports more than 32 open files or folders on the test shares. On the serving server, check Shared Folders > Open Files and verify who is using them before a new review")
+	case "Windows check failed at SMB handle review":
+		return errors.New("Windows could not confirm the test shares are idle. On the serving server, check Shared Folders > Open Files before a new review")
+	}
+	return err
 }
 
 func (t *tripRun) agentOwner(back bool) error {

@@ -57,6 +57,7 @@ type tripRun struct {
 	baseline                                tripData
 	jobs                                    map[string]string
 	review                                  tripReview
+	clientReadAt                            time.Time
 }
 
 var tripDecisions = []string{"setup", "move-copy", "move-restart", "move-test", "move-open", "return-copy", "return-restart", "return-test", "return-open", "protect"}
