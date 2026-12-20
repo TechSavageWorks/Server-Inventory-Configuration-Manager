@@ -2840,6 +2840,35 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
    assert.deepEqual(loose,[],id+': a list with a select-all box keeps its actions in the pinned bar');}
   if(process.env.SIMM_SWEEP){await goPlanVms(f);await f.page.setViewportSize({width:1350,height:690});await f.page.waitForTimeout(200);await f.page.screenshot({path:process.env.SIMM_SWEEP+'/dock-plans.png'});await goTool(f,'servers');await f.page.waitForTimeout(200);await f.page.screenshot({path:process.env.SIMM_SWEEP+'/dock-servers.png'});}
  }finally{await f.close();}});
+ await check('List headers and the sort bar stay pinned while the rows scroll, and a column grip stays in sight while it is dragged',async()=>{const f=await fixture(browser);try{
+  // Rule 350 (James 2026-12-20): "when scrolling an object list with headers, the headers and sorting bar should remain pinned and not scroll up".
+  const row=o=>Object.assign({percent:-1,lagSeconds:-1,wave:0,actions:['sync','pause','wave'],detail:'',reason:'',kind:'plan',method:'Migration plan',plan:'p1',state:'insync',stateText:'In sync'},o);
+  f.servers.rows=Array.from({length:60},(_,i)=>row({key:'plan:p1|vm-'+i,name:'SRV'+i,vm:'vm-'+i}));
+  f.servers.summary={total:60,states:{insync:60},scheduled:0,methods:{}};
+  for(const [w,h] of [[1366,768],[1008,690],[800,600]]){await f.page.setViewportSize({width:w,height:h});
+   await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length>=60,null,{timeout:15000});await f.page.evaluate(()=>{for(let e=document.querySelector('#asTable');e;e=e.parentElement){e.scrollTop=0;}});await f.page.waitForTimeout(250);
+   const shown=async()=>f.page.evaluate(()=>{const seen=e=>{const r=e.getBoundingClientRect();if(!r.width||!r.height){return false;}const x=r.left+Math.min(12,r.width/2),y=r.top+r.height/2,hit=document.elementFromPoint(x,y);return !!hit&&(e===hit||e.contains(hit));};
+    const th=[...document.querySelectorAll('#asTable thead th')].find(c=>c.offsetParent&&c.textContent.trim());return {head:seen(th),bar:seen(document.querySelector('#asSearch')),first:document.querySelector('#asRows tr').getBoundingClientRect().top};});
+   const before=await shown();assert(before.head&&before.bar,w+'x'+h+': the header and sort bar show before scrolling '+JSON.stringify(before));
+   const r=await f.page.locator('#asRows tr').nth(2).boundingBox();await f.page.mouse.move(r.x+r.width/2,r.y+r.height/2);
+   for(let i=0;i<6;i++){await f.page.mouse.wheel(0,300);await f.page.waitForTimeout(60);}
+   const after=await shown();assert(after.first<before.first-200,w+'x'+h+': the rows scrolled '+JSON.stringify([before,after]));
+   assert(after.head&&after.bar,w+'x'+h+': the column headers and the sort bar stay pinned while the rows scroll '+JSON.stringify(after));}
+  // Every list in a pinned layout keeps its header row in sight once scrolled to the end.
+  const lost=await f.page.evaluate(()=>[...document.querySelectorAll('.dock-list .dock-scroll')].filter(b=>b.getClientRects().length&&b.scrollHeight>b.clientHeight).filter(b=>{b.scrollTop=b.scrollHeight;const th=[...b.querySelectorAll('thead th')].find(c=>c.getClientRects().length),r=th.getBoundingClientRect(),q=b.getBoundingClientRect();b._off=Math.round(r.top-q.top);return Math.abs(r.top-q.top)>2;}).map(b=>b.className+' '+b._off));
+  assert.deepEqual(lost,[],'a scrolled list keeps its header row at the top of its box: '+JSON.stringify(lost));
+  // Column grip (James 2026-12-20: it "flickers or disappears" while dragging): its line sits inside its own cell, above the next one, and the
+  // resize pointer and the line stay through the whole drag.
+  await f.page.setViewportSize({width:1366,height:768});await goTool(f,'servers');await f.page.waitForTimeout(200);
+  const g=f.page.locator('#asTable thead th .tc-grip').nth(2),gb=await g.boundingBox();
+  await f.page.mouse.move(gb.x+gb.width/2,gb.y+gb.height/2);await f.page.mouse.down();
+  for(let i=1;i<=12;i++){await f.page.mouse.move(gb.x+gb.width/2+i*(i%2?9:-4),gb.y+gb.height/2+(i%3));await f.page.waitForTimeout(30);
+   const st=await f.page.evaluate(()=>{const g=document.querySelectorAll('#asTable thead th .tc-grip')[2],th=g.closest('th'),next=th.nextElementSibling,a=getComputedStyle(g,'::after'),gr=g.getBoundingClientRect(),line=gr.right-parseFloat(a.right)-parseFloat(a.width)/2,y=gr.top+gr.height/2,hit=document.elementFromPoint(line,y);
+    return {on:g.classList.contains('on'),line:a.backgroundColor,inside:line<th.getBoundingClientRect().right-1,above:+getComputedStyle(th).zIndex>+getComputedStyle(next).zIndex,cursor:getComputedStyle(document.elementFromPoint(10,y)).cursor,hit:!!hit&&th.contains(hit)};});
+   assert(st.on&&st.line==='rgb(37, 99, 235)'&&st.inside&&st.above&&st.cursor==='col-resize'&&st.hit,'the column grip stays in sight while it is dragged: '+JSON.stringify(st));}
+  await f.page.mouse.up();
+  assert(!(await f.page.evaluate(()=>document.body.classList.contains('tc-dragging'))),'the resize pointer ends with the drag');
+ }finally{await f.close();}});
  await check('Every table sorts by its columns in natural order, keeps the layout still and remembers the sort after a restart',async()=>{const f=await fixture(browser);try{
   f.uiPlace.saved={};await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));
   // Natural order by what a column holds: dates, sizes, addresses, states.

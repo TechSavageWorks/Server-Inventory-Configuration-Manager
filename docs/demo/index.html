@@ -7518,6 +7518,16 @@ body.sd-rail-wide .tool-nav.sd-rail .sd-rail-toggle { align-self: flex-end; }
 #tabServers #asToolbar .as-inline select { max-width: 120px; }
 #tabServers #asToolbar #asSelectBy { max-width: 110px; }
 
+/* Pinned list headers (rule 350, James 2026-12-20: "when scrolling an object list with headers, the headers and sorting bar should remain pinned").
+   A list whose table sits in a box that scrolls sideways (.dock-scroll, set by dockInit) scrolls in that box, sized to the room between the docks,
+   so its header row sticks to the box's top while the toolbar stays in .dock-top. */
+.dock-list .dock-scroll { box-sizing: border-box; overflow: auto; overscroll-behavior: contain; }
+.dock-list .dock-scroll .vm-table thead th { position: sticky; top: 0; z-index: 3; }
+/* Column grips (James 2026-12-20: the grabber "flickers or disappears" while dragging). The line sits inside its own header cell, clear of the
+   next cell's background, and the cell being resized paints above its neighbors; while a drag runs the pointer stays the resize arrow everywhere. */
+.tc-grip::after { right: 3px; }
+th.tc-has:hover, th.tc-has:focus-within, th.tc-has.tc-on { z-index: 4 !important; }
+body.tc-dragging, body.tc-dragging * { cursor: col-resize !important; user-select: none !important; }
 /* Table: calm, one line per server */
 #tabServers .as-table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
 #tabServers #asTable { border: 0; background: var(--surface); font-family: var(--sd-ui); }
@@ -21780,15 +21790,38 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         if(sc&&sc!==document.body){var cs=getComputedStyle(sc);list.style.setProperty('--dock-pad-top',cs.paddingTop);list.style.setProperty('--dock-pad-bottom',cs.paddingBottom);list.style.setProperty('--dock-pad-x',cs.paddingLeft);
           // Rows scrolled into view (keyboard, find, a revealed row) stop
           // clear of both docks and the details pane.
-          var bar=list.querySelector('.dock-bar');var th=list.querySelector('.vm-table thead');sc.style.scrollPaddingTop=((h>0?h:0)+(th?th.offsetHeight:0))+'px';sc.style.scrollPaddingBottom=(bar?bar.offsetHeight:0)+'px';}};
-      set();if(window.ResizeObserver){var ro=new ResizeObserver(set);ro.observe(top);var bb=list.querySelector('.dock-bar');if(bb){ro.observe(bb);}}
+          var bar=list.querySelector('.dock-bar');var th=list.querySelector('.vm-table thead');sc.style.scrollPaddingTop=((h>0?h:0)+(th?th.offsetHeight:0))+'px';sc.style.scrollPaddingBottom=(bar?bar.offsetHeight:0)+'px';
+          dockFitTables(list,sc,h>0?h:0,bar?bar.offsetHeight:0);}};
+      list._dockSet=set;var ro=window.ResizeObserver?new ResizeObserver(set):null;list._dockRO=ro;set();if(ro){ro.observe(top);var bb=list.querySelector('.dock-bar');if(bb){ro.observe(bb);}var sb=list;while(sb&&sb!==document.body&&!/auto|scroll/.test(getComputedStyle(sb).overflowY)){sb=sb.parentElement;}if(sb&&sb!==document.body){ro.observe(sb);}}
     });
   }
+  // Pinned list headers (rule 350, James 2026-12-20: "the headers and
+  // sorting bar should remain pinned and not scroll up"). A table whose box
+  // scrolls sideways is a scroll box of its own, so the page's sticky header
+  // stuck to that box (which never scrolled up or down) and went up with the
+  // rows. Such a box now scrolls the rows itself, as tall as the room between
+  // the pinned toolbar and the pinned bottom bar, so its header row stays at
+  // its top and the toolbar stays above it at every window size.
+  function dockScrollBox(table,list){for(var b=table.parentElement;b&&b!==list;b=b.parentElement){var o=getComputedStyle(b).overflowX;if(o==='auto'||o==='scroll'||o==='hidden'){return b;}}return null;}
+  function dockFitTables(list,sc,topH,barH){
+    var boxes=[];
+    Array.prototype.forEach.call(list.querySelectorAll('table.vm-table'),function(t){
+      if(t.closest('.dp-pane,dialog,.dock-top,.dock-bar')||!t.tHead){return;}var box=dockScrollBox(t,list);if(!box||boxes.indexOf(box)>=0){return;}
+      box.classList.add('dock-scroll');var cs=getComputedStyle(box),gap=(parseFloat(cs.marginTop)||0)+(parseFloat(cs.marginBottom)||0)+8;
+      box.style.maxHeight=Math.max(96,Math.floor(sc.clientHeight-topH-barH-gap))+'px';box.style.scrollPaddingTop=(t.tHead.offsetHeight||0)+'px';
+      if(list._dockRO&&!t._dockSeen){t._dockSeen=1;list._dockRO.observe(t);}
+      if(box.getClientRects().length){boxes.push(box);}});
+    // Whatever else the list holds (a note, a banner) comes out of the
+    // table's room too, so the page itself never scrolls the header away.
+    boxes.forEach(function(box){var over=sc.scrollHeight-sc.clientHeight;if(over>0){box.style.maxHeight=Math.max(96,box.offsetHeight-over)+'px';}});
+  }
+  function dockRefit(t){var list=t&&t.closest&&t.closest('.dock-list');if(list&&list._dockSet){list._dockSet();}}
   // Scrolls a box into the part of its list that neither dock covers.
   function dockReveal(e){
     if(!e||!e.getClientRects().length){return;}var sc=e.parentElement;while(sc&&sc!==document.body&&!/auto|scroll/.test(getComputedStyle(sc).overflowY)){sc=sc.parentElement;}if(!sc||sc===document.body){return;}
     var list=e.closest('.dock-list'),top=list&&list.querySelector('.dock-top'),bar=list&&list.querySelector('.dock-bar'),q=sc.getBoundingClientRect(),r=e.getBoundingClientRect();
     var lo=q.top+(top?top.offsetHeight:0),hi=q.bottom-(bar?bar.offsetHeight:0);
+    if(sc.classList.contains('dock-scroll')){var hd=sc.querySelector('thead');lo=q.top+(hd?hd.offsetHeight:0);hi=q.bottom;}
     if(r.top<lo){sc.scrollTop-=lo-r.top+8;}else if(r.bottom>hi){sc.scrollTop+=Math.min(r.bottom-hi+8,r.top-lo-8);}
   }
   // Details pane (rule 135; owner 2026-12-01: "minimize the vertical space
@@ -22051,7 +22084,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(t.tagName==='TABLE'||t.tagName==='TBODY'||t.tagName==='THEAD'||t.tagName==='TR'){var tb=t.closest('table');if(tb){tables.add(tb);}}
       Array.prototype.forEach.call(r.addedNodes,function(n){if(n.nodeType!==1){return;}if(n.tagName==='TABLE'){tables.add(n);}else if(n.getElementsByTagName){Array.prototype.forEach.call(n.getElementsByTagName('table'),function(x){tables.add(x);});}});
     });
-    tables.forEach(function(t){if(t.isConnected){tsRenumber(t);tsApply(t);tcApply(t);}});
+    tables.forEach(function(t){if(t.isConnected){tsRenumber(t);tsApply(t);tcApply(t);dockRefit(t);}});
   }):null;
   // Rows drawn by the screen just now get their place in its own order.
   function tsRenumber(table){var head=tsHeadRow(table);if(!head){return;}tsBodies(table,head).forEach(function(b){var fresh=b.rows.some(function(r){return !r.hasAttribute('data-tsort-i');});if(!fresh){return;}b.rows.forEach(function(r,i){r.setAttribute('data-tsort-i',String(i));});});}
@@ -22104,9 +22137,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(delta>0&&delta>slack){var need=delta-Math.max(0,slack);for(var j=i+1;j<last&&need>0;j++){var c=cols[j];if(!vis(c)){continue;}var take=Math.min(need,Math.max(0,wOf(c)-tcMinW));if(take){c.style.width=(wOf(c)-take)+'px';need-=take;}}delta-=need;}
     th.style.width=Math.max(tcMinW,cur+delta)+'px';}
   document.addEventListener('pointerdown',function(e){var g=e.target&&e.target.closest&&e.target.closest('.tc-grip');if(!g||e.button!==0){return;}e.preventDefault();e.stopPropagation();
-    var th=g.closest('th'),table=th.closest('table');tcFreeze(table);tcDrag={g:g,th:th,table:table,x:e.clientX,w:th.offsetWidth};g.classList.add('on');try{g.setPointerCapture(e.pointerId);}catch(x){}},true);
+    var th=g.closest('th'),table=th.closest('table');tcFreeze(table);tcDrag={g:g,th:th,table:table,x:e.clientX,w:th.offsetWidth};g.classList.add('on');th.classList.add('tc-on');document.body.classList.add('tc-dragging');try{g.setPointerCapture(e.pointerId);}catch(x){}},true);
   document.addEventListener('pointermove',function(e){if(!tcDrag){return;}tcSet(tcDrag.table,tcDrag.th,tcDrag.w+e.clientX-tcDrag.x);},true);
-  function tcEnd(){if(!tcDrag){return;}var d=tcDrag;tcDrag=null;d.g.classList.remove('on');tcSave(d.table);}
+  function tcEnd(){if(!tcDrag){return;}var d=tcDrag;tcDrag=null;d.g.classList.remove('on');d.th.classList.remove('tc-on');document.body.classList.remove('tc-dragging');tcSave(d.table);}
   document.addEventListener('pointerup',tcEnd,true);document.addEventListener('pointercancel',tcEnd,true);
   // A click on the edge never sorts the column.
   document.addEventListener('click',function(e){if(e.target&&e.target.closest&&e.target.closest('.tc-grip')){e.stopPropagation();e.preventDefault();}},true);
