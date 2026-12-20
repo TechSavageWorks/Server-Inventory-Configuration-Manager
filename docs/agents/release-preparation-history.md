@@ -149,3 +149,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.25 release preparation (2026-12-20). Cutover rehearsal runs 2 and 3 on Desktop Hyper-V: Roll back the move releases the target's copy and tells a paired Target Service (#1147, rule 344); the moved-network restart (rule 339) re-arms the VHD boot entry so it starts the moved server again (#1147, rule 345); the Cut over dialog keeps the shutdown choice and says why it needs the drive password (#1148). Run 3 on 3.6.23 lost nothing (361 SQL rows, 368 files).
 
 3.6.26 release preparation (2026-12-20). Finish the move of a moved server that runs from a copy opens Make it permanent on it, setting up its Target Service with the remembered push account (#1156, rule 346); Receiver push keeps its own port; Make it permanent's check drops bcdedit's locate suffix. Found in cutover rehearsal run 3, Part 7.
+
+3.6.27 release preparation (2026-12-20). Make it permanent copies from a drive letter and reads the GPT partition ID at its real offset (#1160, rule 347). Found in cutover rehearsal run 3, Part 7 on 3.6.26.
