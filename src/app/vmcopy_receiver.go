@@ -461,6 +461,8 @@ type vmReceiverOpen struct {
 	// Fixed creates a new target as a fixed-size VHDX (rule 277). Older
 	// receivers ignore it and create a dynamic one.
 	Fixed bool `json:"fixed,omitempty"`
+	// Live opens the copy for one live capture batch (rule 343).
+	Live bool `json:"live,omitempty"`
 }
 
 type vmReceiverOpened struct {
@@ -870,6 +872,8 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		r.chunk(w, request)
 	case "rescan":
 		r.rescan(w, request)
+	case "ranges":
+		r.ranges(w, request)
 	case "checkpoint", "finish", "close":
 		r.lifecycle(w, request, strings.TrimPrefix(request.URL.Path, vmReceiverAPI))
 	case "restart":
@@ -1016,7 +1020,7 @@ claim:
 			sink = rawSink
 		}
 	} else {
-		local := &vmLocalSink{target: filepath.Join(r.folder, body.Name), points: r.pointOptions(), fixed: body.Fixed}
+		local := &vmLocalSink{target: filepath.Join(r.folder, body.Name), points: r.pointOptions(), fixed: body.Fixed, live: body.Live}
 		// Read the file's time before opening it: opening for writing
 		// rewrites the VHDX headers, which moves the time past the record.
 		var before time.Time
@@ -1367,6 +1371,8 @@ type vmRemoteSink struct {
 	Rescan bool
 	// Fixed asks the receiver for a fixed-size VHDX when it creates the target.
 	Fixed bool
+	// Live opens the copy for one live capture batch (vmcopy_live.go).
+	Live bool
 	// RescanProgress reports a rescan's progress.
 	RescanProgress func(done, total int)
 	// Reopened is called when the copy was opened again in the round.
@@ -1664,7 +1670,7 @@ func (s *vmRemoteSink) callTimeout(action string) time.Duration {
 func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState, bool, error) {
 	s.size = size
 	s.openSource, s.openChunk = source, chunkSize
-	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward, Fixed: s.Fixed})
+	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward, Fixed: s.Fixed, Live: s.Live})
 	var opened vmReceiverOpened
 	for {
 		err := s.call(http.MethodPost, "open", nil, raw, &opened)
