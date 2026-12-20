@@ -30,6 +30,10 @@ const (
 	vmRoleExchange = "exchange"
 	vmRoleRDS      = "rds"
 	vmRoleCA       = "ca"
+	// Identity roles of rule 350.
+	vmRoleADFS = "adfs"
+	vmRoleSync = "entrasync"
+	vmRoleWAP  = "wap"
 
 	// vmRoleScanEvery is how old a successful scan may be before the
 	// automatic detection reads the server again; a failed one is tried
@@ -42,7 +46,7 @@ const (
 
 // vmRoleOrder is every role this application detects, in the order badges
 // are drawn. The page's roleKinds lists the same keys.
-var vmRoleOrder = []string{vmRoleSQL, vmRoleDC, vmRoleExchange, vmRoleDNS, vmRoleDHCP, vmRoleCA, vmRoleIIS, vmRoleRDS, vmRoleHyperV, vmRoleFile, vmRolePrint}
+var vmRoleOrder = []string{vmRoleSQL, vmRoleDC, vmRoleExchange, vmRoleDNS, vmRoleDHCP, vmRoleCA, vmRoleADFS, vmRoleSync, vmRoleWAP, vmRoleIIS, vmRoleRDS, vmRoleHyperV, vmRoleFile, vmRolePrint}
 
 // vmRoleNames are the plain names of the roles.
 var vmRoleNames = map[string]string{
@@ -57,6 +61,9 @@ var vmRoleNames = map[string]string{
 	vmRoleExchange: "Exchange Server",
 	vmRoleRDS:      "Remote Desktop server",
 	vmRoleCA:       "Certificate authority",
+	vmRoleADFS:     "AD FS server",
+	vmRoleSync:     "Entra Connect sync",
+	vmRoleWAP:      "Web Application Proxy",
 }
 
 // vmRoleServices maps a role to the Windows services that show it is
@@ -71,6 +78,9 @@ var vmRoleServices = map[string][]string{
 	vmRoleExchange: {"MSExchangeIS", "MSExchangeTransport", "MSExchangeFrontEndTransport"},
 	vmRoleRDS:      {"Tssdis", "TermServLicensing", "TSGateway"},
 	vmRoleCA:       {"CertSvc"},
+	vmRoleADFS:     {"adfssrv"},
+	vmRoleSync:     {"ADSync"},
+	vmRoleWAP:      {"appproxysvc"},
 }
 
 // vmRoleHit is one role found, with what showed it.

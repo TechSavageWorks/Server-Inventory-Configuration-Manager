@@ -20,7 +20,11 @@ param(
 # constructed attribute), FSMO owners, sites, subnets and site links, OUs,
 # Group Policy objects and their links, trusts, AD-integrated DNS zones,
 # authorized DHCP servers, the password policy, admin group members and
-# user and computer accounts (counts and the stale ones). Nothing is
+# user and computer accounts (counts and the stale ones), the forest's UPN
+# suffixes and how many users sign in with each, each trust's settings and
+# (for outgoing ones) a check that it works, and federation and sync with
+# Microsoft 365 (AD FS, Microsoft Entra Connect and cloud sync, Seamless
+# single sign-on, hybrid join; rule 350). Nothing is
 # installed or run on any domain controller and no RSAT module is needed.
 #
 # Exchange only reads, through Exchange's own PowerShell endpoint
@@ -164,6 +168,91 @@ function Get-GpLinks {
     return , $out
 }
 
+# dNSProperty values of an AD-integrated zone (MS-DNSP 2.3.2.1): each is
+# DataLength, NameLength, Flag, Version, Id (4 bytes each) then the data.
+# Id 1 is the zone type (1 primary, 3 stub, 4 conditional forwarder) and Id
+# 0x81 the master servers as an IP4_ARRAY (count, then 4-byte addresses).
+function Read-ZoneProperties {
+    param($Values)
+    $out = @{ type = 0; masters = @() }
+    foreach ($v in @($Values)) {
+        $b = $v -as [byte[]]
+        if (-not $b -or $b.Length -lt 24) { continue }
+        $len = [BitConverter]::ToUInt32($b, 0); $id = [BitConverter]::ToUInt32($b, 16)
+        if ($id -eq 1 -and $len -ge 4) { $out.type = [int][BitConverter]::ToUInt32($b, 20) }
+        elseif ($id -eq 0x81 -and $len -ge 4) {
+            $n = [BitConverter]::ToUInt32($b, 20)
+            for ($i = 0; $i -lt $n -and $i -lt 32 -and (28 + 4 * $i) -le $b.Length; $i++) { $o = 24 + 4 * $i; $out.masters += ('{0}.{1}.{2}.{3}' -f $b[$o], $b[$o + 1], $b[$o + 2], $b[$o + 3]) }
+        }
+    }
+    return $out
+}
+
+# Federation and sync with Microsoft 365, as far as Active Directory shows
+# them. Nothing here signs in to Microsoft 365 or to any server.
+#   Entra Connect: its AD DS connector account MSOL_<id>, whose description
+#     names the server it runs on and the tenant ("... running on computer
+#     X configured to synchronize to tenant Y").
+#   Cloud sync: the gMSA provAgentgMSA (or a provisioning agent account).
+#   Seamless single sign-on: the computer account AZUREADSSOACC, whose
+#     Kerberos key Microsoft says to roll every 30 days.
+#   Hybrid join: the service connection point that names the tenant
+#     (azureADName:, azureADId:).
+#   AD FS: its key container (CN=ADFS,CN=Microsoft,CN=Program Data), its
+#     service accounts (a user or managed service account with a host/ SPN
+#     on the federation service name) and the Device Registration Service.
+function Read-Federation {
+    param([string]$S, [string]$DomainDn, [string]$ConfigDn)
+    $f = @{ connect = @(); cloudSync = @(); seamlessSso = $false; ssoKeySet = ''; joinTenant = ''; joinTenantId = ''; adfs = $false; adfsFarms = 0; adfsNames = @(); adfsAccounts = @(); drs = $false }
+    try {
+        foreach ($r in (Find-All $S $DomainDn '(&(objectCategory=person)(objectClass=user)(sAMAccountName=MSOL_*))' @('sAMAccountName', 'description', 'whenCreated', 'pwdLastSet', 'userAccountControl') 20)) {
+            $desc = [string](Get-One $r 'description')
+            $server = ''; $tenant = ''
+            if ($desc -match 'running on computer\s+(\S+)') { $server = $Matches[1].TrimEnd('.', ',') }
+            if ($desc -match 'to tenant\s+(\S+)') { $tenant = $Matches[1].TrimEnd('.', ',') }
+            $f.connect += @{ account = [string](Get-One $r 'sAMAccountName'); server = $server; tenant = $tenant; created = (Get-Iso (Get-One $r 'whenCreated')); passwordSet = (Get-FileTimeIso (Get-One $r 'pwdLastSet')); enabled = -not ([int](Get-One $r 'userAccountControl') -band 2) }
+        }
+    } catch { Add-Warning ('Microsoft Entra Connect accounts were not read: ' + $_.Exception.Message) }
+    try {
+        foreach ($r in (Find-All $S $DomainDn '(|(sAMAccountName=provAgentgMSA*)(sAMAccountName=pGMSA_*))' @('sAMAccountName', 'whenCreated') 20)) {
+            $f.cloudSync += @{ account = [string](Get-One $r 'sAMAccountName'); created = (Get-Iso (Get-One $r 'whenCreated')) }
+        }
+    } catch { }
+    try {
+        $sso = @(Find-All $S $DomainDn '(&(objectCategory=computer)(sAMAccountName=AZUREADSSOACC$))' @('pwdLastSet') 1)
+        if ($sso.Count) { $f.seamlessSso = $true; $f.ssoKeySet = (Get-FileTimeIso (Get-One $sso[0] 'pwdLastSet')) }
+    } catch { }
+    try {
+        $scp = New-Entry ('LDAP://' + $S + '/CN=62a0ff2e-97b9-4513-943f-0d221bd30080,CN=Device Registration Configuration,CN=Services,' + $ConfigDn)
+        try {
+            $scp.RefreshCache(@('keywords'))
+            foreach ($k in $scp.Properties['keywords']) {
+                $k = [string]$k
+                if ($k -like 'azureADName:*') { $f.joinTenant = $k.Substring(12) }
+                elseif ($k -like 'azureADId:*') { $f.joinTenantId = $k.Substring(10) }
+            }
+        } finally { $scp.Dispose() }
+    } catch { }
+    try {
+        $farms = @(Find-All $S ('CN=ADFS,CN=Microsoft,CN=Program Data,' + $DomainDn) '(objectClass=container)' @('cn') 50 'OneLevel')
+        $f.adfs = $true; $f.adfsFarms = $farms.Count
+    } catch { }
+    try {
+        foreach ($r in (Find-All $S $DomainDn '(&(servicePrincipalName=host/*)(!(objectCategory=computer)))' @('sAMAccountName', 'servicePrincipalName', 'objectClass') 50)) {
+            $names = @()
+            foreach ($sp in $r['serviceprincipalname']) { $n = ([string]$sp).Substring(5); if ($n -match '\.' -and $n -notmatch ':') { $names += $n.ToLower() } }
+            if (-not $names.Count) { continue }
+            $f.adfsAccounts += @{ account = [string](Get-One $r 'sAMAccountName'); names = $names; managed = (@($r['objectclass'] | ForEach-Object { [string]$_ }) -contains 'msDS-GroupManagedServiceAccount') }
+            foreach ($n in $names) { if ($f.adfsNames -notcontains $n) { $f.adfsNames += $n } }
+        }
+    } catch { }
+    try {
+        $drs = @(Find-All $S ('CN=Device Registration Configuration,CN=Services,' + $ConfigDn) '(cn=DeviceRegistrationService)' @('cn') 1)
+        $f.drs = [bool]$drs.Count
+    } catch { }
+    return $f
+}
+
 function Read-AD {
     $server = $Target
     if (-not $server) {
@@ -227,6 +316,13 @@ function Read-AD {
         if ($nc -eq $domainDn) { $ad.domain = $item.name; $ad.netbios = $item.netbios }
         if ($nc -eq $forestDn) { $ad.forest = $item.name }
     }
+    # UPN suffixes the forest offers besides its domains' own names
+    # (Active Directory Domains and Trusts, Properties of the root).
+    $ad.upnSuffixes = @()
+    try {
+        $part = New-Entry ('LDAP://' + $s + '/CN=Partitions,' + $configDn)
+        try { $part.RefreshCache(@('uPNSuffixes')); foreach ($v in $part.Properties['uPNSuffixes']) { if ([string]$v) { $ad.upnSuffixes += [string]$v } } } finally { $part.Dispose() }
+    } catch { Add-Warning ('The UPN suffixes of the forest were not read: ' + $_.Exception.Message) }
     try {
         $schema = New-Entry ('LDAP://' + $s + '/' + $schemaDn); $schema.RefreshCache(@('objectVersion')); $ad.schemaVersion = [int]$schema.Properties['objectVersion'][0]; $schema.Dispose()
     } catch { Add-Warning ('The schema version was not read: ' + $_.Exception.Message) }
@@ -420,8 +516,52 @@ function Read-AD {
 
     Write-Step 'trusts' 60
     $ad.trusts = @()
-    foreach ($r in (Find-All $s ('CN=System,' + $domainDn) '(objectClass=trustedDomain)' @('trustPartner', 'trustDirection', 'trustType', 'trustAttributes', 'whenChanged') 0 'OneLevel')) {
-        $ad.trusts += @{ name = [string](Get-One $r 'trustPartner'); direction = [int](Get-One $r 'trustDirection'); type = [int](Get-One $r 'trustType'); attributes = [int](Get-One $r 'trustAttributes'); changed = (Get-Iso (Get-One $r 'whenChanged')) }
+    foreach ($r in (Find-All $s ('CN=System,' + $domainDn) '(objectClass=trustedDomain)' @('trustPartner', 'flatName', 'trustDirection', 'trustType', 'trustAttributes', 'whenCreated', 'whenChanged') 0 'OneLevel')) {
+        $ad.trusts += @{ name = [string](Get-One $r 'trustPartner'); flatName = [string](Get-One $r 'flatName'); direction = [int](Get-One $r 'trustDirection'); type = [int](Get-One $r 'trustType'); attributes = [int](Get-One $r 'trustAttributes'); created = (Get-Iso (Get-One $r 'whenCreated')); changed = (Get-Iso (Get-One $r 'whenChanged')) }
+    }
+    # Check each trust this domain uses (outgoing or both ways) the way
+    # Domains and Trusts' Validate does for the outgoing side: it asks this
+    # domain's domain controller to reach the other domain over its secure
+    # channel. It reads only. A partner that does not answer can take a long
+    # time, so each check stops after 25 seconds.
+    $checked = 0
+    foreach ($t in $ad.trusts) {
+        if (-not ($t.direction -band 2) -or $t.type -ne 2) { $t.check = 'skipped'; continue }
+        if ($checked -ge 20) { $t.check = 'skipped'; continue }
+        $checked++
+        Write-Step ('trust ' + $t.name) 61
+        $t.check = 'failed'
+        $ps = [PowerShell]::Create()
+        try {
+            [void]$ps.AddScript({
+                    param($Domain, $Partner, $Forest, $User, $Password)
+                    $type = [System.DirectoryServices.ActiveDirectory.DirectoryContextType]::Domain
+                    if ($User) { $ctx = New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext($type, $Domain, $User, $Password) }
+                    else { $ctx = New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext($type, $Domain) }
+                    if ($Forest) {
+                        $fctx = $(if ($User) { New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext([System.DirectoryServices.ActiveDirectory.DirectoryContextType]::Forest, $Domain, $User, $Password) } else { New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext([System.DirectoryServices.ActiveDirectory.DirectoryContextType]::Forest, $Domain) })
+                        $f = [System.DirectoryServices.ActiveDirectory.Forest]::GetForest($fctx)
+                        try { $f.VerifyOutboundTrustRelationship($Partner) } finally { $f.Dispose() }
+                    }
+                    else {
+                        $d = [System.DirectoryServices.ActiveDirectory.Domain]::GetDomain($ctx)
+                        try { $d.VerifyOutboundTrustRelationship($Partner) } finally { $d.Dispose() }
+                    }
+                    'ok'
+                }).AddArgument($(if ($ad.domain) { $ad.domain } else { $s })).AddArgument($t.name).AddArgument([bool]($t.attributes -band 8)).AddArgument($inputs.user).AddArgument($inputs.password)
+            $wait = $ps.BeginInvoke()
+            if ($wait.AsyncWaitHandle.WaitOne(25000)) {
+                try {
+                    $out = @($ps.EndInvoke($wait))
+                    if ($ps.Streams.Error.Count) { $t.checkError = [string]$ps.Streams.Error[0].Exception.Message }
+                    elseif ($out -contains 'ok') { $t.check = 'ok' }
+                }
+                catch { $m = $_.Exception; while ($m.InnerException) { $m = $m.InnerException }; $t.checkError = [string]$m.Message }
+            }
+            else { $t.check = 'timeout'; $t.checkError = 'The other domain did not answer within 25 seconds.'; [void]$ps.BeginStop($null, $null) }
+        }
+        catch { $t.checkError = $_.Exception.Message }
+        finally { $t.checkedAt = [DateTime]::UtcNow.ToString('o') }
     }
 
     Write-Step 'dns' 63
@@ -432,7 +572,8 @@ function Read-AD {
             foreach ($r in (Find-All $s $z[1] '(objectClass=dnsZone)' @('name', 'whenChanged', 'dNSProperty'))) {
                 $zn = [string](Get-One $r 'name')
                 if ($zn -eq 'RootDNSServers' -or $zn -like '..*') { continue }
-                $ad.dnsZones += @{ name = $zn; partition = $z[0]; reverse = ($zn -like '*.in-addr.arpa' -or $zn -like '*.ip6.arpa'); changed = (Get-Iso (Get-One $r 'whenChanged')) }
+                $zp = Read-ZoneProperties $r['dnsproperty']
+                $ad.dnsZones += @{ name = $zn; partition = $z[0]; reverse = ($zn -like '*.in-addr.arpa' -or $zn -like '*.ip6.arpa'); changed = (Get-Iso (Get-One $r 'whenChanged')); type = $zp.type; masters = $zp.masters }
             }
         }
         catch { if ($z[0] -ne 'Domain (legacy)') { Add-Warning ('The DNS zones in the ' + $z[0].ToLower() + ' partition were not read: ' + $_.Exception.Message) } }
@@ -467,11 +608,19 @@ function Read-AD {
     Write-Step 'users' 70
     $u = @{ total = 0; enabled = 0; disabled = 0; stale = 0; neverSignedIn = 0; passwordNeverExpires = 0; locked = 0 }
     $staleUsers = New-Object System.Collections.ArrayList
-    foreach ($r in (Find-All $s $domainDn '(&(objectCategory=person)(objectClass=user))' @('sAMAccountName', 'displayName', 'userAccountControl', 'lastLogonTimestamp', 'whenCreated', 'lockoutTime'))) {
+    $upnUse = @{}; $upnUsers = New-Object System.Collections.ArrayList; $noUpn = 0
+    foreach ($r in (Find-All $s $domainDn '(&(objectCategory=person)(objectClass=user))' @('sAMAccountName', 'displayName', 'userAccountControl', 'lastLogonTimestamp', 'whenCreated', 'lockoutTime', 'userPrincipalName', 'distinguishedName'))) {
         $u.total++
         $uac = [int](Get-One $r 'userAccountControl')
         if ($uac -band 2) { $u.disabled++; continue }
         $u.enabled++
+        $upn = [string](Get-One $r 'userPrincipalName')
+        if ($upn -and $upn.Contains('@')) {
+            $suffix = $upn.Substring($upn.LastIndexOf('@') + 1).ToLower()
+            if ($upnUse.ContainsKey($suffix)) { $upnUse[$suffix]++ } else { $upnUse[$suffix] = 1 }
+            if ($upnUsers.Count -lt 3000) { [void]$upnUsers.Add(@{ account = [string](Get-One $r 'sAMAccountName'); name = [string](Get-One $r 'displayName'); upn = $upn; dn = [string](Get-One $r 'distinguishedName') }) }
+        }
+        else { $noUpn++ }
         if ($uac -band 65536) { $u.passwordNeverExpires++ }
         $lt = Get-One $r 'lockoutTime'; if ($lt -and [long]$lt -gt 0) { $u.locked++ }
         $last = Get-One $r 'lastLogonTimestamp'
@@ -486,6 +635,10 @@ function Read-AD {
     }
     $ad.users = $u
     $ad.staleUsers = @($staleUsers)
+    $ad.upnUse = @(); foreach ($k in $upnUse.Keys) { $ad.upnUse += @{ suffix = $k; users = $upnUse[$k] } }
+    $ad.upnUsers = @($upnUsers)
+    $ad.usersWithoutUpn = $noUpn
+    if ($u.enabled -gt 3000) { $ad.upnUsersCut = $true }
 
     Write-Step 'computers' 85
     $c = @{ total = 0; enabled = 0; servers = 0; stale = 0; byOs = @{} }
@@ -507,6 +660,8 @@ function Read-AD {
     $ad.computers = $c
     $ad.staleComputers = @($staleComputers)
 
+    Write-Step 'federation' 92
+    $ad.federation = Read-Federation $s $domainDn $configDn
     Write-Step 'exchange' 95
     try {
         $org = @(Find-All $s ('CN=Microsoft Exchange,CN=Services,' + $configDn) '(objectClass=msExchOrganizationContainer)' @('name') 1 'OneLevel')

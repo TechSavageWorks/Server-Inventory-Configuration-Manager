@@ -9,6 +9,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -41,6 +43,36 @@ type dxTenantDomain struct {
 	Default  bool     `json:"default"`
 	Auth     string   `json:"auth"`
 	Services []string `json:"services"`
+	// Federation is where a federated domain's sign-ins go (rule 350):
+	// GET /domains/{id}/federationConfiguration, read only.
+	Federation *dxDomainFederation `json:"federation,omitempty"`
+}
+
+// dxDomainFederation is a federated domain's identity provider as the
+// tenant holds it: its sign-in page and token-signing certificates.
+type dxDomainFederation struct {
+	Issuer         string `json:"issuer"`
+	SignInURL      string `json:"signInUrl"`
+	SignOutURL     string `json:"signOutUrl,omitempty"`
+	Protocol       string `json:"protocol,omitempty"`
+	MFABehavior    string `json:"mfaBehavior,omitempty"`
+	CertExpires    string `json:"certExpires,omitempty"`
+	CertSubject    string `json:"certSubject,omitempty"`
+	NextCertExpire string `json:"nextCertExpires,omitempty"`
+	Error          string `json:"error,omitempty"`
+}
+
+// dxCertExpiry reads a base64 DER certificate's expiry and subject.
+func dxCertExpiry(b64 string) (string, string) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil || len(raw) == 0 {
+		return "", ""
+	}
+	c, err := x509.ParseCertificate(raw)
+	if err != nil {
+		return "", ""
+	}
+	return c.NotAfter.UTC().Format(time.RFC3339), c.Subject.CommonName
 }
 
 type dxLicense struct {
@@ -460,7 +492,11 @@ func (g *dxGraph) Read(ctx context.Context, id string, progress func(string, int
 		return nil, err
 	}
 	for _, d := range domains.Value {
-		t.Domains = append(t.Domains, dxTenantDomain{Name: d.ID, Verified: d.Verified, Default: d.Default, Auth: d.Auth, Services: d.Services})
+		td := dxTenantDomain{Name: d.ID, Verified: d.Verified, Default: d.Default, Auth: d.Auth, Services: d.Services}
+		if strings.EqualFold(d.Auth, "Federated") {
+			td.Federation = g.readFederation(ctx, id, d.ID)
+		}
+		t.Domains = append(t.Domains, td)
 		if d.Default {
 			t.DefaultDomain = d.ID
 		}
@@ -648,6 +684,44 @@ func dxParseMailboxCSV(body io.Reader, t *dxTenant) error {
 	return nil
 }
 
+// dxURLHost is the host name of an address, or "".
+func dxURLHost(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// readFederation reads where a federated domain's sign-ins go. A failure is
+// kept on the domain, never the whole read's.
+func (g *dxGraph) readFederation(ctx context.Context, id, domain string) *dxDomainFederation {
+	var fc struct {
+		Value []struct {
+			Issuer      string `json:"issuerUri"`
+			SignIn      string `json:"passiveSignInUri"`
+			SignOut     string `json:"signOutUri"`
+			Protocol    string `json:"preferredAuthenticationProtocol"`
+			MFA         string `json:"federatedIdpMfaBehavior"`
+			Signing     string `json:"signingCertificate"`
+			NextSigning string `json:"nextSigningCertificate"`
+		} `json:"value"`
+	}
+	f := &dxDomainFederation{}
+	if err := g.getJSON(ctx, id, "/v1.0/domains/"+url.PathEscape(domain)+"/federationConfiguration", &fc); err != nil {
+		f.Error = err.Error()
+		return f
+	}
+	if len(fc.Value) == 0 {
+		return f
+	}
+	v := fc.Value[0]
+	f.Issuer, f.SignInURL, f.SignOutURL, f.Protocol, f.MFABehavior = v.Issuer, v.SignIn, v.SignOut, v.Protocol, v.MFA
+	f.CertExpires, f.CertSubject = dxCertExpiry(v.Signing)
+	f.NextCertExpire, _ = dxCertExpiry(v.NextSigning)
+	return f
+}
+
 func dxTenantFindings(t *dxTenant, now time.Time) []dxFinding {
 	var out []dxFinding
 	add := func(sev, area, say, do string) {
@@ -678,6 +752,19 @@ func dxTenantFindings(t *dxTenant, now time.Time) []dxFinding {
 	for _, d := range t.Domains {
 		if !d.Verified {
 			add("info", "Domains", "The domain "+d.Name+" is not verified.", "Add its TXT record at the DNS host, or remove the domain.")
+		}
+		if f := d.Federation; f != nil {
+			where := dxOr(dxURLHost(f.SignInURL), "the identity provider")
+			add("info", "Federation", "Sign-ins for "+d.Name+" go to "+where+" (federated), not to Microsoft 365 itself.", "Before moving or retiring the AD FS servers, keep that name and its certificate working, or convert the domain to managed sign-in first.")
+			if exp, ok := dxParseTime(f.CertExpires); ok {
+				next, nok := dxParseTime(f.NextCertExpire)
+				switch {
+				case exp.Before(now) && !(nok && next.After(now)):
+					add("bad", "Federation", "The token-signing certificate Microsoft 365 holds for "+d.Name+" expired "+dxAgo(now.Sub(exp))+", so its users cannot sign in.", "Renew the AD FS token-signing certificate and update the federation settings of "+d.Name+" in Microsoft 365.")
+				case exp.Sub(now) < 30*24*time.Hour && !(nok && next.Sub(now) > 30*24*time.Hour):
+					add("warn", "Federation", "The token-signing certificate Microsoft 365 holds for "+d.Name+" expires "+dxIn(exp.Sub(now))+".", "Renew it in AD FS and make sure Microsoft 365 gets the new one before then.")
+				}
+			}
 		}
 	}
 	if t.ConcealedNames {
