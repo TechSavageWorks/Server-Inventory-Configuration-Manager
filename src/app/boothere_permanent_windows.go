@@ -786,22 +786,18 @@ func (o *permWindowsOps) CopySystem(srcRoot, hostRoot string, protect []string) 
 	} else {
 		args = append(args, "/XJ")
 	}
-	args = append(args, "/R:1", "/W:1", "/MT:16",
-		"/XD", "System Volume Information", "$RECYCLE.BIN", "Recovery", "Boot", "EFI",
-		vsStageFolderName, "Before move *", "Before permanent *",
-	)
-	for _, p := range protect {
-		if p != "" {
-			args = append(args, p)
-		}
-	}
+	// Rule 349: root items are left out by full path. A bare name such as
+	// "Boot" or "bootmgr" matches at every depth and dropped Windows\Boot,
+	// which bcdboot needs.
+	dirs, files := permRootExcludes(srcRoot, protect)
+	args = append(args, "/R:1", "/W:1", "/MT:16", "/XD")
+	args = append(args, dirs...)
 	// Rule 348: App Execution Alias stubs cannot be read outside their own
 	// Windows (error 1920); Windows creates them again.
 	args = append(args, permAliasFolders(srcRoot)...)
-	args = append(args,
-		"/XF", "pagefile.sys", "hiberfil.sys", "swapfile.sys", "bootmgr", "bootmgr.efi", "BOOTNXT",
-		"/NP", "/NDL", "/NFL", "/BYTES",
-	)
+	args = append(args, "/XF")
+	args = append(args, files...)
+	args = append(args, "/NP", "/NDL", "/NFL", "/BYTES")
 	cmd := exec.Command(robocopy, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	var output bytes.Buffer
@@ -822,6 +818,10 @@ func (o *permWindowsOps) CopySystem(srcRoot, hostRoot string, protect []string) 
 	// Robocopy's exit code says.
 	if _, err := os.Stat(filepath.Join(hostRoot, "Windows", "System32", "config", "SYSTEM")); err != nil {
 		return errors.New("the copy did not bring the moved server's Windows onto " + strings.TrimRight(hostRoot, `\`) + " (see permanent-robocopy.log)")
+	}
+	// Rule 349: bcdboot copies the boot files from Windows\Boot.
+	if _, err := os.Stat(filepath.Join(hostRoot, "Windows", "Boot", "EFI", "bootmgfw.efi")); err != nil {
+		return errors.New("the copy did not bring the moved server's boot files (Windows\\Boot) onto " + strings.TrimRight(hostRoot, `\`) + " (see permanent-robocopy.log)")
 	}
 	return nil
 }

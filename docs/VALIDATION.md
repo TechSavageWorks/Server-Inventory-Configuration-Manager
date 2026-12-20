@@ -477,7 +477,7 @@ The executable rejected six changed reports per direction with exit 5. It identi
 | A to B | 120.248 | 2,405 | 20.000 | 8.252 | 5.885 | 39.265 | 61 | 4 | 0.544 |
 | B to A | 120.253 | 2,405 | 20.000 | 8.931 | 5.873 | 36.277 | 61 | 3 | 0.963 |
 
-**Live workload remains open.** A separate [3.6.12 lab report in #1091](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1091) recorded 200 acknowledged writes lost on the outgoing server after final copy. [#1092](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1092) added the checked SQL service to the job’s stop list. Both writer-stop regression tests passed in this selection. Closing the loss finding requires a fresh live workload with independent receipts. The foreground rehearsal had drained writers and cannot settle that question.
+**Earlier data loss.** A separate [3.6.12 lab report in #1091](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1091) recorded 200 acknowledged writes lost on the outgoing server after final copy. [#1092](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1092) added the checked SQL service to the job’s stop list. Both writer-stop regression tests passed in this selection. See the [live workload](#december-20-file-share-and-sql-workload) for the scope of the follow-up and the difference between client traffic and a server-local writer.
 
 #### Check one direction offline
 
@@ -501,7 +501,70 @@ For each replica sample, count all observed test records as `applied`. Hash thei
 
 Exit 0 means the supplied observations agree. Exit 5 flags differences or incomplete evidence. Inspect `report.problems` and `report.differences` by ID. An absent measurement is `null`, a measured zero is `0`. Exit 1 rejects malformed input or conflicting client identities and exit 2 rejects extra arguments. The command runs offline and cannot authorize any action.
 
-#### Isolated Hyper-V lab still required
+#### December 20 file share and SQL workload
+
+The Windows Server 2025 lab used a private 3.6.20 build from [d0a8349e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d0a8349e1bf9f0910debf951905f0891c723e687), two 80 GiB system disks, one private switch, one standard test account and a second client to check ordinary access. One server served data at a time. The original is A and the replacement is B. A private test program drove SIMM’s controller, added the client workload and recorded progress. The return required a separate review. The [earlier uninterrupted foreground run](#december-19-verified-unattended-round-trip) was a separate exercise.
+
+**What survived.** The test client created 210 file and database pairs during each direction and one more pair after each handoff. Each pair used a distinct ID. It wrote a 70-byte file over SMB and a 73-byte value over an encrypted SQL connection with certificate verification. The client read each value back and kept its receipt outside both system disks. The Target Service also initiated a separate file and row check on each new owner. Its server-only result kept the **Review** verdict. A standard user independently verified access before the separate decision to admit the ordinary client.
+
+| Verified inventory | Files | SQL probe rows |
+| --- | ---: | ---: |
+| Starting point on A | 31 | 30 |
+| Before the move | 241 | 240 |
+| B after the service and client checks | 243 | 242 |
+| Before the return | 453 | 452 |
+| A after the service and client checks | 455 | 454 |
+
+Every acknowledged file and SQL value matched. The independent checks covered the 422 client pairs and both service pairs. No receipt was missing, repeated, changed, unexpected or unresolved. Both shares kept their mappings and permissions. The 50-order CSV was part of the file check. The database check covered the synthetic probe table. Final file hashes, SQL values and `DBCC CHECKDB` passed. Both offline disk comparisons matched, including the SQL data and log files. All 24 port checks matched expectations across the two directions, two clients, two ports and three access stages. Hyper-V recorded one Windows start of the incoming server in each direction. No address change was needed.
+
+##### Time between client transactions
+
+The workload stopped before final copy. The client gap runs from the last successful readback on the old owner to the first independent write and readback on the new one. It includes deliberate checks, policy changes and the return hold. The last column measures time from stopping the workload to confirmation of both ports on both clients. The clients checked access at specific stages. The earliest possible reconnection time and production downtime remain unknown.
+
+| Direction | Writing time | Pairs/s | SMB gap | SQL gap | Until ordinary access confirmed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A to B | 31:58.059 | 0.1095 | 33:44.378 | 33:44.696 | 35:40.928 |
+| B to A | 34:10.433 | 0.1024 | 51:35.324 | 51:35.822 | 53:45.566 |
+
+Times are minutes and seconds. One pair consists of one file and one SQL transaction.
+
+The move included 10 min 58 s between the offline comparison and the request to start Windows, including verification of the protected fallback. On return the open-file inspection stopped before the freeze. It could not distinguish a failed query from more than 32 open entries. Later, Windows reported only two unlocked read-only folder listings for the known test account. The original cause remains unproven.
+
+The original invocation stayed stopped. Independent review checked 966 events, the original receipts and claims, sole ownership on B, blocked application ports on A, the verified copy, disk identities and the absence of a freeze or pending write. A fresh review covered only the steps that had never started. It took about 28 minutes from the hold to the new freeze request. No file handle was forced closed. No write, restart or network change was repeated. The three journals together contained 1,049 verified events.
+
+##### SQL service and final copy
+
+Both jobs explicitly listed `MSSQLSERVER` and required a full read at cutover. The normal Windows system events were absent from the copied logs. SQL Server recorded a service stop request and its trace shutting down on each leg. The agent logged `Stopped MSSQLSERVER.` in both job logs. [The Windows handler](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/blob/d0a8349e1bf9f0910debf951905f0891c723e687/src/app/repl_agent_windows.go#L310-L318) records that message after the service reaches Stopped. [The cutover](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/blob/d0a8349e1bf9f0910debf951905f0891c723e687/src/app/repl_job.go#L2936-L2993) waits for that result before starting its last copy. The table uses UTC. Agent log times have one-second precision.
+
+| Direction | SQL stop request | SQL trace stopped | Agent confirmed stopped | Final recovery point | Final copy complete |
+| --- | --- | --- | --- | --- | --- |
+| A to B | 11:34:44.150 | 11:34:44.340 | 11:34:44 | 11:34:44.783 | 11:41:42.078 |
+| B to A | 13:26:48.420 | 13:26:48.630 | 13:26:48 | 13:26:48.983 | 13:34:19.226 |
+
+This checks the safeguard introduced after the [earlier loss of 200 acknowledgements](#windows-loopback-measurements). The old test kept a local SQL writer running after final copy. This run used a remote client that drained before the final copy. A direct repeat with a server-local writer remains unverified. Separate Windows tests cover adding the checked SQL service to a plan that initially omitted it.
+
+##### Incremental copies during writes
+
+Two verified incremental rounds overlapped each workload. Both applications shared one disk stream. SIMM read 80 GiB per round. The rates divide the payload sent and the bytes written at the receiver by total elapsed time for those two rounds, including verification. They exclude the seed and final copies.
+
+| Direction | Copy time (s) | Payload (MiB) | Written (MiB) | Payload (MiB/s) | Written (MiB/s) | Sampled queue of pairs | At freeze |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| A to B | 1,734.361 | 306.932 | 1,248.000 | 0.1770 | 0.7196 | 2, 79, 105, 82 | 103 |
+| B to A | 1,909.310 | 368.028 | 1,364.000 | 0.1928 | 0.7144 | 2, 85, 105, 92 | 103 |
+
+Queue samples come from the start and end of each round. In each direction the first snapshot captured 2 pairs and the second captured 107. The highest observed backlog was 105. At freeze 103 pairs still needed the final copy. The clients retained their own records. The lab compared file hashes and SQL data and log files from the same shadow copies used for the verified rounds. It checked each archived hash, attached separate scratch copies, set them read-only, ran `DBCC CHECKDB`, compared the ordered SQL IDs and values and detached each copy. This measures progress at specific verified snapshots. Actual continuous lag between snapshots remains unknown.
+
+The Windows executable's `recovery-measure` command and an independent calculation agreed on all four reports. Each covered 210 previous-owner acknowledgements and the first independent success on the new owner. All 844 file or row entries matched. The separate service checks were excluded from these rates. All 24 negative controls returned exit 5. Missing, duplicated and altered records were identified by ID. An unconfirmed transaction or missing first success left the gap unknown. A wrong snapshot prefix left the peak queue unknown.
+
+SIMM verified a fresh protection point taken at 14:01:09 UTC after A resumed serving. Verification completed at 14:11:01 UTC. Independent checks confirmed A was the sole owner, B was off with inbound SMB and SQL denied, the observer was off and all 41 jobs were paused. The 38 original job revisions were unchanged. The independent fallback remained readable and its hash matched. The exercise took 3 h 40 min 18 s from the opening record through completion, including both workloads and the hold. The paused point covers data only through its timestamp.
+
+##### Open files after the standard account finished
+
+[PR #1168](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1168) changes the foreground rehearsal. SIMM counts the time since the last verified client read and allows up to 30 seconds in total before its first check for open files. It keeps the limit of 32, verifies ownership and never closes handles. A failed inspection still stops the run. The [operator guide](PHASE7_ISOLATED_ROUND_TRIP.md#evidence-and-holds) explains the two distinct messages and the next check.
+
+After the measured return, a private Windows test used the four [reviewed source files](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ca0042ff763e7546fda368c789bfcabcaeb37faa) with the 3.6.20 lab checkout. The installed services were unchanged. The standard account reread 455 files and 454 SQL values. The first of 23 SMB observations saw 455 open entries. The last saw only the two allowed read-only directory listings. No sample showed an unrelated owner or a lock. The test requested the drain check 21.031 seconds after the successful read. SIMM allowed the remaining time and passed its first inspection, including database integrity and inventory comparison, at 40.616 seconds. The entries cleared without intervention. This reproduced the risk of checking too early. The earlier error did not identify the specific cause. This check made no new cutover.
+
+##### Repeating the measurements
 
 Complete steps 1–4 first. Use the approved isolated test client, disposable share and test database, independent fallback and a fresh trial ID per workload. Record the exact configuration, write pattern and duration. During each handoff, stop the workload and verify the previous owner is off before starting the new owner. Preserve the client history outside both guests. Keep ordinary clients blocked. Verify sole ownership and obtain separate administrator approval for each restart and test admission. Never expose the replica to collect a sample. Use an independently verified read-only copy or leave the measurement unknown.
 

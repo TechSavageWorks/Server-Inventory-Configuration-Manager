@@ -260,6 +260,7 @@ func (t *tripRun) checkClient(tag string, v tripData) error {
 	if !result.verifies(v) {
 		return errors.New("incomplete standard-user readback")
 	}
+	t.clientReadAt = time.Now()
 	if tag == "" {
 		return nil
 	}
