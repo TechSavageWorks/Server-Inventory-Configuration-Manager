@@ -32430,9 +32430,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   byId('rpCutRestart').addEventListener('change',function(){if(byId('rpCutForm').open&&typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}});
   function rpCutOpenForm(){byId('rpCutRehearse').checked=false;var fvDef=document.querySelector('input[name=rpCutVerify][value=after]');if(fvDef){fvDef.checked=true;}syncRpButtons();if(byId('rpCutOpen').disabled){return;}cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpCutStatus','',false);
     var pl=rpLivePlan();if(pl){
-      // A live cutover clears the agent's own shutdownAfterCutover (the target shuts the old server down), so the target's plan, which keeps the last Cut over choice, wins when it says shut down.
-      var job=rpJob(rpDetail.agent,rpDetail.id),saved=job&&job.spec&&job.spec.shutdownAfterCutover;
-      byId('rpCutShutdown').checked=pl.shutdown===true||saved===true||typeof saved!=='boolean';byId('rpCutRestart').checked=!!pl.restart;byId('rpCutSelf').checked=false;}rpCutLiveSync();
+      // A live cutover that already started cleared the agent's own shutdownAfterCutover (the target shuts the old server down), so after one the target's plan, which keeps the last Cut over choice, decides; before one, the job's own setting does.
+      var job=rpJob(rpDetail.agent,rpDetail.id),saved=job&&job.spec&&job.spec.shutdownAfterCutover,lcv=rpLiveCutoverFor(rpDetail.agent,rpDetail.id),ran=!!(lcv&&((lcv.started&&String(lcv.started).indexOf('0001-')!==0)||(lcv.steps||[]).some(function(s){return s.state&&s.state!=='pending';})));
+      byId('rpCutShutdown').checked=ran?pl.shutdown===true:(typeof saved==='boolean'?saved:pl.shutdown!==false);byId('rpCutRestart').checked=!!pl.restart;byId('rpCutSelf').checked=false;}rpCutLiveSync();
     actShow(byId('rpCutForm'),true);syncRpButtons();rpcoReview();if(typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}var c=byId({typed:'rpCutoverTyped',tick:'rpCutoverTypedTick'}[cfmStyle()]||'rpCutover');if(c&&c.offsetParent){c.focus();}else{byId('rpCutover').focus();}}
   byId('rpCutOpen').addEventListener('click',rpCutOpenForm);
   // DNS at cutover and failover for agent jobs (rule 223): settings,
