@@ -153,3 +153,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.27 release preparation (2026-12-20). Make it permanent copies from a drive letter and reads the GPT partition ID at its real offset (#1160, rule 347). Found in cutover rehearsal run 3, Part 7 on 3.6.26.
 
 3.6.28 release preparation (2026-12-20). Make it permanent skips App Execution Aliases and moves an undeletable partial copy aside (#1164, rule 348), found in cutover rehearsal run 3, Part 7 on 3.6.27; live capture keeps large writes on the stream and recovers after a burst (#1155).
+
+3.6.29 release preparation (2026-12-20). Make it permanent leaves out root items by full path so Windows\Boot is copied and bcdboot works (#1170, rule 349), found in cutover rehearsal run 3, Part 7 on 3.6.28; Phase 7 round-trip test file release and workload record (#1168).
