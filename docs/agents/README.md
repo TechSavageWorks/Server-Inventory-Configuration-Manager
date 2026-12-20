@@ -526,3 +526,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [345](rules/341-350.md#rule-345) | The moved server's address restart starts the moved server again |
 | [346](rules/341-350.md#rule-346) | Finish the move of a moved server that runs from a copy is Make it permanent |
 | [347](rules/341-350.md#rule-347) | Make it permanent copies from a drive letter and reads the GPT partition ID at 48 |
+| [348](rules/341-350.md#rule-348) | Make it permanent skips App Execution Aliases and moves an undeletable copy aside |
