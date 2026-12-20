@@ -1,6 +1,6 @@
 package main
 
-// UPN suffixes, trusts, sites and federation (AGENTS rule 350, 2026-12-20,
+// UPN suffixes, trusts, sites and federation (AGENTS rule 354, 2026-12-20,
 // James: "adding a new UPN suffix to a domain was one of the things i wanted
 // to explore as well as adding new trusts, or federations, or at least
 // having discovery and migration features account for them"; the
@@ -208,7 +208,7 @@ func dxZoneFor(ad *dxAD, name string) (dxZone, bool) {
 	return dxZone{}, false
 }
 
-// dxIdentityFindings are rule 350's findings of an Active Directory read.
+// dxIdentityFindings are rule 354's findings of an Active Directory read.
 func dxIdentityFindings(ad *dxAD, now time.Time) []dxFinding {
 	var out []dxFinding
 	add := func(sev, area, say, do, evidence, fix string) {
@@ -355,7 +355,7 @@ type dxPartnerSource struct {
 	Level  int
 }
 
-// dxIdentityOffer describes a rule 350 action. With request false it only
+// dxIdentityOffer describes a rule 354 action. With request false it only
 // describes it (for a button); with request true items are checked and the
 // request built. partners are the other Active Directory sources (newtrust).
 func dxIdentityOffer(r dxResult, fix string, items []string, request bool, partners []dxPartnerSource) (dxOffer, dxFixRequest, error) {
@@ -708,7 +708,7 @@ func dxSubnetPrefix(s string) (string, error) {
 	return n.String(), nil
 }
 
-// dxIdentityUndoKind lists the undo requests rule 350's changes write.
+// dxIdentityUndoKind lists the undo requests rule 354's changes write.
 func dxIdentityUndoKind(kind string) bool {
 	switch kind {
 	case dxActUPNAdd, dxActUPNRemove, dxActUPNSet, dxActSubnetSite, dxActTrustSelect, dxActTrustWide, dxActTrustSID, dxActTrustNoSID:
@@ -825,7 +825,7 @@ func (r *dxRunner) partnerCredLocked(req dxFixRequest) (*dxPartnerCred, error) {
 	return &dxPartnerCred{Name: s.Name, User: c.user, Password: c.password}, nil
 }
 
-// dxIdentityActions are the rule 350 actions a read offers in the tree.
+// dxIdentityActions are the rule 354 actions a read offers in the tree.
 func dxIdentityActions(r dxResult, partners []dxPartnerSource) []dxOffer {
 	ad := r.AD
 	if ad == nil {

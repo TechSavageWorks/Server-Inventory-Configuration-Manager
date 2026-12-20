@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Rule 350: sign-in names, trusts, sites and federation. Every name below
+// Rule 354: sign-in names, trusts, sites and federation. Every name below
 // is fictional.
 func identitySample() dxResult {
 	ad := &dxAD{

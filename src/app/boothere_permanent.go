@@ -1039,3 +1039,24 @@ func permRootExcludes(srcRoot string, protect []string) (dirs, files []string) {
 	}
 	return dirs, files
 }
+
+// permBcdbootCandidates lists the bcdboot programs to try, in order: the
+// running Windows Recovery's, then the copied Windows' own (rule 352).
+func permBcdbootCandidates(recoveryBcdboot, winDir string) []string {
+	own := filepath.Join(winDir, "System32", "bcdboot.exe")
+	if strings.EqualFold(filepath.Clean(own), filepath.Clean(recoveryBcdboot)) {
+		return []string{recoveryBcdboot}
+	}
+	return []string{recoveryBcdboot, own}
+}
+
+// permLastLine returns the last non-empty line of a tool's output.
+func permLastLine(out string) string {
+	lines := strings.Split(strings.ReplaceAll(out, "\r", ""), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if s := strings.TrimSpace(lines[i]); s != "" {
+			return s
+		}
+	}
+	return ""
+}

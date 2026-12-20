@@ -140,7 +140,7 @@ type dxTrust struct {
 	Attributes int    `json:"attributes"`
 	Created    string `json:"created,omitempty"`
 	Changed    string `json:"changed"`
-	// Check is the outgoing check of rule 350: ok, failed, timeout or
+	// Check is the outgoing check of rule 354: ok, failed, timeout or
 	// skipped (an incoming-only trust, a realm, or past the first 20).
 	Check      string `json:"check,omitempty"`
 	CheckError string `json:"checkError,omitempty"`
@@ -162,7 +162,7 @@ type dxUPNUse struct {
 	Users  int    `json:"users"`
 }
 
-// dxUPNUser is one enabled user and their sign-in name (rule 350).
+// dxUPNUser is one enabled user and their sign-in name (rule 354).
 type dxUPNUser struct {
 	Account string `json:"account"`
 	Name    string `json:"name"`
@@ -191,7 +191,7 @@ type dxADFSAccount struct {
 }
 
 // dxFederation is federation and sync with Microsoft 365 as Active
-// Directory shows them (rule 350).
+// Directory shows them (rule 354).
 type dxFederation struct {
 	Connect      dxList[dxConnectAccount]   `json:"connect"`
 	CloudSync    dxList[dxCloudSyncAccount] `json:"cloudSync"`

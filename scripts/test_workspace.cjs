@@ -1588,7 +1588,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.equal(await f.page.locator('#restoreTabBadge').textContent(),'Ready');
   await goTool(f,'restore');assert.equal(await f.page.locator('#tabButtonMigration').getAttribute('aria-selected'),'true');assert(await f.page.locator('#tabRestore').isVisible());
   assert.equal(await f.page.locator('#migrationNav [data-tool="restore"]').getAttribute('aria-pressed'),'true');
-  assert(/Discovery, Migration and replication, or Reports/.test(await f.page.locator('#shortcutsDialog').textContent()));
+  assert(/Discovery, Build & Move, or Reports/.test(await f.page.locator('#shortcutsDialog').textContent()));
   assert(await f.page.locator('#restoreUseLatest').isDisabled());assert(await f.page.locator('#restoreUseLoaded').isDisabled());assert(await f.page.locator('#restoreReviewButton').isDisabled());assert(await f.page.locator('#restoreBrowse').isEnabled());
   f.state.restore.packages={lastCollection:'',loadedReport:'C:\\Reports\\Loaded'};await f.page.waitForTimeout(1100);assert(await f.page.locator('#restoreUseLatest').isDisabled());assert(await f.page.locator('#restoreUseLoaded').isEnabled());
   await f.page.locator('#restoreUseLoaded').click();await f.page.waitForTimeout(1100);assert.deepEqual(f.restoreCalls.scan,[{packagePath:'C:\\Reports\\Loaded',changes:{ip:{},path:{}}}]);assert.deepEqual(f.dialogs,[]);
@@ -1785,7 +1785,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  await check('Migrate tab: Alt+2 reaches it; Connect posts the server name; shares get editable defaults and system shares start unticked',async()=>{const f=await fixture(browser);try{
   assert.equal(await f.page.locator('#migrateTabBadge').textContent(),'Ready');
   await goTool(f,'shares');assert.equal(await f.page.locator('#tabButtonMigration').getAttribute('aria-selected'),'true');assert(await f.page.locator('#tabMigrate').isVisible());assert.equal(await f.page.locator('[data-tool="shares"]').getAttribute('aria-pressed'),'true');
-  assert((await f.page.locator('[data-tool="shares"] .tool-name').textContent()).startsWith('Files & shares'));assert((await f.page.locator('[data-tool="shares"] .tool-runs').textContent()).includes('the new file server'));assert(/Discovery, Migration and replication, or Reports/.test(await f.page.locator('#shortcutsDialog').textContent()));
+  assert((await f.page.locator('[data-tool="shares"] .tool-name').textContent()).startsWith('Files & shares'));assert((await f.page.locator('[data-tool="shares"] .tool-runs').textContent()).includes('the new file server'));assert(/Discovery, Build & Move, or Reports/.test(await f.page.locator('#shortcutsDialog').textContent()));
   assert(await f.page.locator('#migrateConnect').isDisabled(),'Connect needs a server name');assert(await f.page.locator('#migrateCheck').isDisabled());assert(await f.page.locator('#migrateCopy').isDisabled());assert(await f.page.locator('#migrateCutover').isDisabled());
   assert.equal(await f.page.locator('#migrateSteps li.current').getAttribute('data-step'),'1');
   await migrateConnect(f);assert.deepEqual(migrateCalls(f,'discover').map(c=>c.body),[{source:'FS-OLD-07'}]);
@@ -2536,7 +2536,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // Every tool on the Discovery and Migration rails has its own unique icon.
   await f.page.keyboard.press('Alt+1');const discIcons=await sig('#discoveryNav .tool-item');
   await f.page.keyboard.press('Alt+2');const migIcons=await sig('#migrationNav .tool-item');
-  const railIcons=[...discIcons,...migIcons];assert(railIcons.length>=10,'every rail tool has an icon: '+railIcons.length);assert.deepEqual(dupes(railIcons),[],'two rail tools share an icon');
+  const railIcons=[...discIcons,...migIcons];assert(railIcons.length>=9,'every rail tool has an icon (Build & Move lists five, rule 351): '+railIcons.length);assert.deepEqual(dupes(railIcons),[],'two rail tools share an icon');
   // Header utility icons are unique.
   const hdrIcons=await sig('#globalHeader button');assert.deepEqual(dupes(hdrIcons),[],'header controls share an icon');
   // Every item inside the unified App menu has a unique icon within its section and overall.
@@ -2565,8 +2565,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   const menu=f.page.locator('.ctx-menu');await menu.waitFor();
   const labels=await menu.locator('button').evaluateAll(l=>l.map(b=>b.getAttribute('data-ctx')));
   assert(labels.some(x=>/Open new VM console/.test(x||'')),'the right-click menu offers it: '+JSON.stringify(labels));
-  assert(labels.includes('Open in Plans'),'and the plan row');
-  await menu.locator('button[data-ctx="Open in Plans"]').click();
+  assert(labels.includes('Open in Jobs'),'and the plan row');
+  await menu.locator('button[data-ctx="Open in Jobs"]').click();
   await f.page.waitForFunction(()=>document.querySelector('#asPane .dp-title')&&document.querySelector('#asPane .dp-title').textContent==='APP01',null,{timeout:15000});
  }finally{await f.close();}});
  await check('Every disabled button and menu item says why on hover',async()=>{const f=await fixture(browser);try{
@@ -2839,6 +2839,35 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
    const loose=await f.page.evaluate(()=>[...document.querySelectorAll('table')].filter(t=>t.offsetParent&&t.querySelector('thead input[type=checkbox]')).filter(t=>{const d=t.closest('.dock-list');return !d||!d.querySelector('.dock-bar');}).map(t=>t.id||t.className));
    assert.deepEqual(loose,[],id+': a list with a select-all box keeps its actions in the pinned bar');}
   if(process.env.SIMM_SWEEP){await goPlanVms(f);await f.page.setViewportSize({width:1350,height:690});await f.page.waitForTimeout(200);await f.page.screenshot({path:process.env.SIMM_SWEEP+'/dock-plans.png'});await goTool(f,'servers');await f.page.waitForTimeout(200);await f.page.screenshot({path:process.env.SIMM_SWEEP+'/dock-servers.png'});}
+ }finally{await f.close();}});
+ await check('List headers and the sort bar stay pinned while the rows scroll, and a column grip stays in sight while it is dragged',async()=>{const f=await fixture(browser);try{
+  // Rule 350 (James 2026-12-20): "when scrolling an object list with headers, the headers and sorting bar should remain pinned and not scroll up".
+  const row=o=>Object.assign({percent:-1,lagSeconds:-1,wave:0,actions:['sync','pause','wave'],detail:'',reason:'',kind:'plan',method:'Migration plan',plan:'p1',state:'insync',stateText:'In sync'},o);
+  f.servers.rows=Array.from({length:60},(_,i)=>row({key:'plan:p1|vm-'+i,name:'SRV'+i,vm:'vm-'+i}));
+  f.servers.summary={total:60,states:{insync:60},scheduled:0,methods:{}};
+  for(const [w,h] of [[1366,768],[1008,690],[800,600]]){await f.page.setViewportSize({width:w,height:h});
+   await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length>=60,null,{timeout:15000});await f.page.evaluate(()=>{for(let e=document.querySelector('#asTable');e;e=e.parentElement){e.scrollTop=0;}});await f.page.waitForTimeout(250);
+   const shown=async()=>f.page.evaluate(()=>{const seen=e=>{const r=e.getBoundingClientRect();if(!r.width||!r.height){return false;}const x=r.left+Math.min(12,r.width/2),y=r.top+r.height/2,hit=document.elementFromPoint(x,y);return !!hit&&(e===hit||e.contains(hit));};
+    const th=[...document.querySelectorAll('#asTable thead th')].find(c=>c.offsetParent&&c.textContent.trim());return {head:seen(th),bar:seen(document.querySelector('#asSearch')),first:document.querySelector('#asRows tr').getBoundingClientRect().top};});
+   const before=await shown();assert(before.head&&before.bar,w+'x'+h+': the header and sort bar show before scrolling '+JSON.stringify(before));
+   const r=await f.page.locator('#asRows tr').nth(2).boundingBox();await f.page.mouse.move(r.x+r.width/2,r.y+r.height/2);
+   for(let i=0;i<6;i++){await f.page.mouse.wheel(0,300);await f.page.waitForTimeout(60);}
+   const after=await shown();assert(after.first<before.first-200,w+'x'+h+': the rows scrolled '+JSON.stringify([before,after]));
+   assert(after.head&&after.bar,w+'x'+h+': the column headers and the sort bar stay pinned while the rows scroll '+JSON.stringify(after));}
+  // Every list in a pinned layout keeps its header row in sight once scrolled to the end.
+  const lost=await f.page.evaluate(()=>[...document.querySelectorAll('.dock-list .dock-scroll')].filter(b=>b.getClientRects().length&&b.scrollHeight>b.clientHeight).filter(b=>{b.scrollTop=b.scrollHeight;const th=[...b.querySelectorAll('thead th')].find(c=>c.getClientRects().length),r=th.getBoundingClientRect(),q=b.getBoundingClientRect();b._off=Math.round(r.top-q.top);return Math.abs(r.top-q.top)>2;}).map(b=>b.className+' '+b._off));
+  assert.deepEqual(lost,[],'a scrolled list keeps its header row at the top of its box: '+JSON.stringify(lost));
+  // Column grip (James 2026-12-20: it "flickers or disappears" while dragging): its line sits inside its own cell, above the next one, and the
+  // resize pointer and the line stay through the whole drag.
+  await f.page.setViewportSize({width:1366,height:768});await goTool(f,'servers');await f.page.waitForTimeout(200);
+  const g=f.page.locator('#asTable thead th .tc-grip').nth(2),gb=await g.boundingBox();
+  await f.page.mouse.move(gb.x+gb.width/2,gb.y+gb.height/2);await f.page.mouse.down();
+  for(let i=1;i<=12;i++){await f.page.mouse.move(gb.x+gb.width/2+i*(i%2?9:-4),gb.y+gb.height/2+(i%3));await f.page.waitForTimeout(30);
+   const st=await f.page.evaluate(()=>{const g=document.querySelectorAll('#asTable thead th .tc-grip')[2],th=g.closest('th'),next=th.nextElementSibling,a=getComputedStyle(g,'::after'),gr=g.getBoundingClientRect(),line=gr.right-parseFloat(a.right)-parseFloat(a.width)/2,y=gr.top+gr.height/2,hit=document.elementFromPoint(line,y);
+    return {on:g.classList.contains('on'),line:a.backgroundColor,inside:line<th.getBoundingClientRect().right-1,above:+getComputedStyle(th).zIndex>+getComputedStyle(next).zIndex,cursor:getComputedStyle(document.elementFromPoint(10,y)).cursor,hit:!!hit&&th.contains(hit)};});
+   assert(st.on&&st.line==='rgb(37, 99, 235)'&&st.inside&&st.above&&st.cursor==='col-resize'&&st.hit,'the column grip stays in sight while it is dragged: '+JSON.stringify(st));}
+  await f.page.mouse.up();
+  assert(!(await f.page.evaluate(()=>document.body.classList.contains('tc-dragging'))),'the resize pointer ends with the drag');
  }finally{await f.close();}});
  await check('Every table sorts by its columns in natural order, keeps the layout still and remembers the sort after a restart',async()=>{const f=await fixture(browser);try{
   f.uiPlace.saved={};await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));
@@ -4446,7 +4475,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   {const card=async id=>(await f.page.locator(`[data-tool="${id}"]`).textContent());
    const t=await card('movevms');assert(t.includes('Works with VMware (vCenter or ESXi), Hyper-V, Proxmox VE, KVM (libvirt), Nutanix AHV or Scale HyperCore VMs to Hyper-V, Scale HyperCore, Nutanix AHV, Proxmox VE or a physical server')&&t.includes('Agentless')&&t.includes('Live, source keeps running'),t);
    assert((await card('replicate')).includes('Agent on the source'));assert((await card('convert')).includes('Offline, source shut down'));assert((await card('shares')).includes('to a new Windows file server'));
-   assert((await card('wizard')).includes('every source and target goes through What, Where, How, When and Review and ends in a plan in Plans'));}
+   assert((await card('wizard')).includes('every source and target goes through What, Where, How, When and Review and ends in a plan in Jobs'));}
   await goTool(f,'wizard');assert.equal(await f.page.locator('#nwHere [data-gd-fact]').count(),5,'the first screen says what this computer is');
   await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('#nwNext').click();
   await f.page.locator('[data-nw-target="here"]').click();await f.page.locator('[data-nw-switch="VM-Servers"]').selectOption('Isolated');await f.page.locator('#nwNext').click();
@@ -7239,7 +7268,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('[data-nw-method="plans"]').getAttribute('aria-pressed'),'true','a migration plan is recommended for this host');
   assert((await f.page.locator('[data-nw-method="plans"]').textContent()).includes('Recommended'));assert((await f.page.locator('[data-nw-method="plans"]').textContent()).includes('Pick this when'));
   assert(await f.page.locator('#nwAdvanced').isVisible());assert(await f.page.locator('#nwSync').isHidden(),'advanced options stay folded');
-  await f.page.locator('[data-nw-method="movevms"]').click();assert.equal((await f.page.locator('#nwNext').textContent()),'Next','another way continues to When and Review instead of handing off');assert((await f.page.locator('[data-nw-method="movevms"]').textContent()).includes('Ends in Plans'));assert(!(await f.page.locator('#nwStep').textContent()).includes('Options for a migration plan'),'only the chosen way\'s options are shown');
+  await f.page.locator('[data-nw-method="movevms"]').click();assert.equal((await f.page.locator('#nwNext').textContent()),'Next','another way continues to When and Review instead of handing off');assert((await f.page.locator('[data-nw-method="movevms"]').textContent()).includes('Ends in Jobs'));assert(!(await f.page.locator('#nwStep').textContent()).includes('Options for a migration plan'),'only the chosen way\'s options are shown');
   await f.page.locator('[data-nw-method="plans"]').click();await f.page.screenshot({path:out+'/new-migration-how-1440x1000.png'});
   {assert(await f.page.locator('#nwEject').isChecked(),'ejecting CD/DVD images is offered, ticked, for a VM whose drive names an ISO');const t=await f.page.locator('label:has(#nwEject)').textContent();assert(t.includes('APP01: en_windows_server_2022.iso')&&t.includes('no longer exists'),t);}await f.page.locator('#nwAdvanced summary').click();await f.page.locator('#nwSync').selectOption('30');
   {await f.page.locator('#nwSizes summary').click();await f.page.locator('[data-nw-size="vm-sql01"]').click();await f.page.locator('#szDialog').waitFor({state:'visible'});
@@ -7899,7 +7928,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.servers.rows[0]={key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',detail:'To 192.0.2.40:44380',group:'rp-1',groupName:'Branch wave',state:'insync',stateText:'In sync',percent:-1,lagSeconds:60,wave:0,agent:'a1',job:'j1',actions:['sync','pause','test','cutover','wave']};
   await f.page.waitForSelector('[data-nw-srvrow="job:a1|j1"]',{timeout:15000});
   assert((await f.page.locator('#nwStatusHead').textContent()).includes('Branch wave'));
-  assert.equal(await f.page.locator('[data-nw-console]').textContent(),'Open in Plans');
+  assert.equal(await f.page.locator('[data-nw-console]').textContent(),'Open in Jobs');
   await f.page.locator('[data-nw-console]').click();
   await f.page.waitForSelector('#asRows tr[data-as-plan="rp-1"]',{timeout:10000});
   assert.equal(await f.page.locator('#asSearch').inputValue(),'Branch wave');
@@ -7982,7 +8011,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const jp=f.serverCalls.find(c=>c.body.action==='joinplan');
   assert.equal(jp.body.plan,'rp-1');assert.deepEqual(jp.body.keys,['agent:a1']);
   await f.page.waitForFunction(()=>document.querySelector('#nwStatusHead').textContent.includes('to Scale HyperCore'));
-  assert.equal(await f.page.locator('[data-nw-console]').textContent(),'Open in Plans');
+  assert.equal(await f.page.locator('[data-nw-console]').textContent(),'Open in Jobs');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('New migration: with no inventory the sign-in is on the first screen',async()=>{const f=await fixture(browser);try{
@@ -9997,7 +10026,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await layoutAt(f,'Directory tree actions');
  }finally{await f.close();}});
 
- await check('Directory and Exchange: UPN suffixes, trusts and federation show in the Domain view; a suffix change and a new site go through the same preview (rule 350)',async()=>{const f=await fixture(browser);try{
+ await check('Directory and Exchange: UPN suffixes, trusts and federation show in the Domain view; a suffix change and a new site go through the same preview (rule 354)',async()=>{const f=await fixture(browser);try{
   const p=f.page,D='DC=corp,DC=example,DC=com',A='CN=Anna Example,OU=Staff,'+D,B='CN=Ben Example,OU=Staff,'+D;
   f.dx.view.sources.push({id:'dx1',kind:'ad',kindName:'Active Directory',name:'corp.example.com',title:'corp.example.com',state:'done',lastRead:'2026-12-20T09:00:00Z',summary:'1 domain controller',bad:1,warn:1});
   f.dx.results.dx1={schema:1,kind:'ad',name:'corp.example.com',findings:[{severity:'warn',area:'Sign-in names',say:'2 enabled users sign in as name@corp.local, a name that does not exist on the internet.',do:'Move them.',fix:'upnchange:corp.local'}],
@@ -10396,7 +10425,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.servers.summary={total:3,states:{insync:3},plans:[{id:'p1',name:'Wave plan',kind:'migration',count:1,done:0,worst:'insync'}]};
   await goTool(f,'servers');await f.page.waitForSelector('#asRows tr[data-as-plan="p1"]');
   assert.equal(await f.page.locator('[data-tool="plans"]').count(),0,'one Plans entry in the tool list');
-  assert.equal(await f.page.locator('#migrationNav [data-tool="servers"] .tool-name').evaluate(e=>e.firstChild.textContent),'Plans');
+  assert.equal(await f.page.locator('#migrationNav [data-tool="servers"] .tool-name').evaluate(e=>e.firstChild.textContent),'Jobs');
   assert(await f.page.locator('#asRows tr[data-as-plan=""]').isVisible(),'jobs no plan holds sit under Not in a plan');
   assert(await f.page.locator('#asRows tr[data-as-plan="p1"] [data-as-plan-act="sync"]').isVisible(),'the plan header holds Sync plan');
   await f.page.locator('#asRows tr[data-as-plan="p1"] [data-as-plan-act="sync"]').click();
@@ -10913,9 +10942,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.keyboard.press('Alt+2');
   // Default Migration rail (James 2026-12-17): New migration, Plans and the main tools only; the rest open from New migration, Tasks, the Plans strip and Ctrl+K.
   const primary=await f.page.locator('#migrationNav > .tool-group > .tool-item[data-tool]').evaluateAll(l=>l.map(x=>x.getAttribute('data-tool')));
-  assert.deepEqual(primary,['wizard','servers','replicate','movevms','hvbuild','convert'],'main Migration tools first, in use order');
+  assert.deepEqual(primary,['wizard','servers','hvbuild','dcmove','convert'],'Move (New migration, Jobs) then Build tools (James 2026-12-20)');
   const moreTools=await f.page.locator('#migMoreTools .tool-item[data-tool]').evaluateAll(l=>l.map(x=>x.getAttribute('data-tool')));
-  assert.equal(moreTools.length,10,'the other tools stay reachable (hidden entries): '+moreTools.join(','));assert(!(await f.page.locator('#migMoreTools').isVisible()),'no Manual tools fold in the left bar');
+  assert.equal(moreTools.length,11,'the other tools stay reachable (hidden entries): '+moreTools.join(','));assert(!(await f.page.locator('#migMoreTools').isVisible()),'no Manual tools fold in the left bar');
   // Left bar items share uniform padding and type.
   const sigs=await kindSignatures(f.page);assert.deepEqual(mismatchedKinds(kindsSeen({},sigs)),[],'rail items share uniform padding/typography');
   // Unified Files & shares switcher toggles between One-time share migration and Continuous folder replication.
@@ -11302,7 +11331,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
   await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Cut over…'));
   const filesTasks=await labels('#rpPane');
-  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Plans','Show log','Delete job']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
+  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Jobs','Show log','Delete job']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
   assert(!filesTasks.some(label=>/^(Cutover settings|Post-cutover checklist)/.test(label)),'cutover settings belong in Change, and the checklist follows cutover');
   for(const ban of ['Rescan the receiver','Clear alerts',"Open this computer's receiver log",'Failover monitoring…','Fail over now…','Cancel scheduled cutover','Protect in reverse…','New job for this server','Refresh','Remove from list','Uninstall agent…','Copy all','Save as…']){assert(!filesTasks.includes(ban),'FilesOnly job excludes '+ban+' in '+JSON.stringify(filesTasks));}
   // 2. Local-receiver block-disk job (idle, seeded, 0 alerts, no scheduled cutover): shows Rescan, Receiver log, Failover monitoring…, hides Fail over now…, Cancel scheduled cutover, Protect in reverse…, Clear alerts, agent actions.
@@ -11334,7 +11363,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpAgents tr[data-dp-id="agent:ag1"] td:first-child').click();
   await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Uninstall agent…'));
   const agTasks=await labels('#rpPane');
-  for(const want of ['New job','Open in Plans','Refresh','Remove from list','Uninstall agent…']){assert(agTasks.includes(want),'Agent row includes '+want+' in '+JSON.stringify(agTasks));}
+  for(const want of ['New job','Open in Jobs','Refresh','Remove from list','Uninstall agent…']){assert(agTasks.includes(want),'Agent row includes '+want+' in '+JSON.stringify(agTasks));}
   // 4. Plans multi-select hides (0) bulk actions and keeps applicable ones.
   f.servers.rows=[
    {key:'job:ag1|j-files',kind:'job',method:'Agent replication',name:'PCRODBROCNEW',agent:'ag1',job:'j-files',state:'insync',stateText:'In sync',percent:-1,lagSeconds:60,limitMinutes:15,wave:1,actions:['sync','pause','cutover','wave']},

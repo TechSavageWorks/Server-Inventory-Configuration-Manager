@@ -30,7 +30,7 @@ const (
 	vmRoleExchange = "exchange"
 	vmRoleRDS      = "rds"
 	vmRoleCA       = "ca"
-	// Identity roles of rule 350.
+	// Identity roles of rule 354.
 	vmRoleADFS = "adfs"
 	vmRoleSync = "entrasync"
 	vmRoleWAP  = "wap"

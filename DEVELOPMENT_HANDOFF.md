@@ -1,4 +1,4 @@
-## UPN suffixes, trusts, sites and federation · rule 350 · not released yet (2026-12-20)
+## UPN suffixes, trusts, sites and federation · rule 354 · not released yet (2026-12-20)
 
 Discovery's directory view reads UPN suffixes (users per suffix), trusts with a live outgoing check, conditional forwarders and stub zones, and federation and sync (Entra Connect, cloud sync, Seamless SSO key age, hybrid join, AD FS); tenant domains show their federation settings. From the tree: add or remove a UPN suffix, move ticked users to another suffix (undoable), new site, new subnet, move a subnet, selective authentication and SID filtering on trusts (undoable), and a new trust with another AD source. AD FS, Entra Connect and Web Application Proxy are role badges with after-move checks; replacing a DC warns about trusts, Entra Connect and AD FS on the old DC and copies its non-AD conditional forwarders. Tested: `go test ./...`, `go vet`, the workspace directory and role checks in Chromium. Not yet run against a real forest or tenant; the PowerShell has not been parsed on Windows in this change (lab run next).
 

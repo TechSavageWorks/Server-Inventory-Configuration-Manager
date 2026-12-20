@@ -24,7 +24,7 @@ param(
 # suffixes and how many users sign in with each, each trust's settings and
 # (for outgoing ones) a check that it works, and federation and sync with
 # Microsoft 365 (AD FS, Microsoft Entra Connect and cloud sync, Seamless
-# single sign-on, hybrid join; rule 350). Nothing is
+# single sign-on, hybrid join; rule 354). Nothing is
 # installed or run on any domain controller and no RSAT module is needed.
 #
 # Exchange only reads, through Exchange's own PowerShell endpoint

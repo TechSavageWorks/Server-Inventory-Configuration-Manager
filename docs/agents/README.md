@@ -528,4 +528,7 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [347](rules/341-350.md#rule-347) | Make it permanent copies from a drive letter and reads the GPT partition ID at 48 |
 | [348](rules/341-350.md#rule-348) | Make it permanent skips App Execution Aliases and moves an undeletable copy aside |
 | [349](rules/341-350.md#rule-349) | Make it permanent leaves out root items by full path |
-| [350](rules/341-350.md#rule-350) | UPN suffixes, trusts, sites and federation are read, managed and checked in the directory view |
+| [350](rules/341-350.md#rule-350) | List headers and the sort bar stay pinned; column grips never flicker |
+| [351](rules/351-360.md#rule-351) | Build & Move: one door to move, a tool for each thing you build |
+| [352](rules/351-360.md#rule-352) | Make it permanent falls back to the copied Windows' own bcdboot and logs every attempt |
+| [354](rules/351-360.md#rule-354) | UPN suffixes, trusts, sites and federation are read, managed and checked in the directory view |
