@@ -70,7 +70,7 @@ type bhFacts struct {
 // the result object last: that object is the answer.
 func bhParseResult(data []byte) (bhResult, error) {
 	var result bhResult
-	data = []byte(strings.TrimSpace(strings.TrimPrefix(string(data), "﻿")))
+	data = []byte(strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff")))
 	err := json.Unmarshal(data, &result)
 	if err == nil {
 		return result, nil

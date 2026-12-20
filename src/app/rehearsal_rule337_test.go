@@ -6,7 +6,7 @@ import "testing"
 // and wrote its result, and the application could not read it.
 
 func TestBHParseResultReadsTheResultObject(t *testing.T) {
-	r, err := bhParseResult([]byte("﻿{\"ok\":true,\"entry\":\"{8dc20341-fc2b-11f1-8fed-00155d010619}\",\"drivers\":1}"))
+	r, err := bhParseResult([]byte("\ufeff{\"ok\":true,\"entry\":\"{8dc20341-fc2b-11f1-8fed-00155d010619}\",\"drivers\":1}"))
 	if err != nil || !r.OK || r.Entry == "" || r.Drivers != 1 {
 		t.Fatalf("a plain result must be read: %+v %v", r, err)
 	}
