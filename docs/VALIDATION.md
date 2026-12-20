@@ -702,6 +702,17 @@ All three software trials stopped automatic retries. They rejected a missing mid
 
 **Earlier Windows evidence.** The [3.6.12 lab summary](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1091) reports a pass for return failure trials. The summary omits per-fault receipts, exact client observations and final copy comparisons. Retain it separately from the results on this pair.
 
+##### December 20 automatic status checks
+
+[Source checks on `8fce6300`](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934) passed on all 25 GitHub-hosted jobs, including 16 on Windows. Four Windows Go jobs recorded 2,010 distinct top-level passes, including 265 recovery tests, and 13 skips. Both Chromium and Edge ran the production interface against synthetic responses.
+
+| Operator task | What happened in the browser |
+| --- | --- |
+| [Wait for startup or application checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156006784915) | After a temporary HTTP 503 response, **Client isolation** hid the previous decisions and read the status again on its own. A reply for a different job kept access unavailable. **Check now** displayed the expired approval without repeating a change. |
+| [Leave the interrupted return open](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156006784964) | A pending block, an earlier review, an unreachable replacement and an old report each kept the freeze unavailable. The next scheduled read displayed the freeze controls when the new comparison and both blocks matched. A further pause removed the controls and cleared the earlier selection. |
+
+The [Chromium startup](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156005887022) and [return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156005887029) checks also passed. The automatic requests only read status. The tests checked the commands sent by the browser to rule out a second approval or resume. These are interface checks. The live interruption trials below used a separate private test console.
+
 ##### December 19 interrupted replication link
 
 The private SIMM 3.6.20 build from `d0a8349e` ran on the isolated Hyper-V pair with a test console, the paired Target Service and replication agent. The replacement acknowledged another synthetic file and SQL transaction after the first report. The test console stopped during a frozen inventory check before it changed the link. Two independent reads matched the inventory. The initial copy had finished by then, so a separate administrator decision authorized an additional verification round. The private record retains the original hold.
@@ -723,7 +734,23 @@ During the hold, both clients timed out on SMB and SQL. Direct management checks
 
 This exercise required operator review. For subsequent trials a separate unpaired Windows PE image used the controller’s time zone. Read-only inspection confirmed identical SIMM bytes, startup commands and all 53 installation DVD boot files. The lab retained the original image and its manifest.
 
-**Pending Hyper-V trials.** First complete the [application and service exercise](#verify-background-recovery-and-application-checks). Use the [isolated setup](MIGRATION_PLAN.md#application-check-lab-setup) with application checks selected before creating the guided reverse job. Keep an independent control path and capture UTC times, the exact job, builds, VM and disk IDs, restart requests, network changes, both client observations and the external transaction log privately.
+##### December 19 and 20 partial copy with a saved checkpoint
+
+On a fresh isolated trial with SIMM 3.6.20, the client acknowledged a new share value and SQL row on the replacement after the first recovery report. At 23:00:59 UTC an SMB handle stopped the test console. The operator preserved the original result. Independent reads matched all four client receipts, the earlier inventory and both additional values exactly once. The standard user then verified 27 files and 26 SQL rows with certificate trust and two expected write denials. A separate handle check stopped after that successful read. The two remaining handles were unlocked, read-only root directory listings from the approved account. They cleared naturally. The next check confirmed both were gone 611 seconds after the read. No write was resubmitted.
+
+The initial copy covered 20,480 chunks. Its snapshot preceded the additional writes. The operator checked the independent recovery copy and authorized a new verification pass. Both application paths were blocked by 23:37:14. At 23:40:59 the operator used normal Pause during the second pass, after 395 of 20,480 chunks and 140 MiB of confirmed receiver writes. SIMM recorded the cancellation at 23:41:07. The first checkpoint stayed in the job history. The incomplete copy could not authorize a cutover. All 34 jobs were paused. The original VM remained on receiver media.
+
+After 493 seconds the reopened console still found both clients blocked. Nine inconsistent submissions were rejected. The agent rejected the earlier review after a service restart. A fresh review accounted for all 26 receipts. The operator issued one resume at 23:55:09. The rescan finished at 00:02:46 UTC on December 20 and the separate verification finished at 00:13:12. The final copy completed at 00:21:21. Hyper-V recorded the replacement shutdown at 00:22:13.
+
+Before Windows started, both offline disk views matched for files, permissions and both SQL files. Hyper-V recorded one start for the original at 00:24:04. SIMM confirmed startup at 00:28:21 and kept clients blocked. The delegated lab administrator approved a new receiver certificate for the same protected device separately from test admission, general admission and the next protection job. The test client was admitted by 00:34:11. The application reported a server-side pass at 00:35:12. The independent client verified the last acknowledged write at 00:36:28. The ordinary client reached both ports at 00:37:20.
+
+The standard client read all 26 files and 25 SQL rows on the outward move and 28 files and 27 rows on return. All 24 TCP observations matched. The client could read both protected files and could write to neither on each leg. The client verified the SQL certificate and read every expected value. The only application data changes after the first replacement check were the additional acknowledged pair and the new original-server probe.
+
+**Closeout.** The renewed protection point from 00:48:55 passed verification at 01:00:07. The audit matched 209 events and all nine Hyper-V starts, including one Windows handoff per direction. At 01:02:23 the original was the only writer. The standby and ordinary client were off. All 35 jobs were paused with 32 earlier definitions unchanged. The 50-order CSV and every SQL receipt matched, `DBCC CHECKDB` passed and the temporary lab rule was removed. This case required review to resume after a hold.
+
+##### Repeating the three interruption trials
+
+First complete the [application and service exercise](#verify-background-recovery-and-application-checks). Use the [isolated setup](MIGRATION_PLAN.md#application-check-lab-setup) with application checks selected before creating the guided reverse job. Keep an independent control path and capture UTC times, the exact job, builds, VM and disk IDs, restart requests, network changes, both client observations and the external transaction log privately.
 
 1. From the approved client, confirm the known values and keep distinct acknowledged results on the replacement. Record a further synthetic commit after the initial report. Drain writers and maintain an independent application block for the exercise. Keep the original booted from paired receiver media. Ensure an in-progress reverse copy has enough data to observe the chosen interruption.
 2. In **separate disposable runs**, disconnect only the lab replication path, interrupt a receiver copy after observing written bytes, or unexpectedly power off the replacement during copying. Keep the original from starting its server image. Restore the lab path or device, or separately approve bringing the replacement back up. A missing reply never permits a second restart.
