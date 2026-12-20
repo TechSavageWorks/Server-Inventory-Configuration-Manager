@@ -1901,7 +1901,8 @@ function Get-PermanentCheckFacts {
     $volSpec = ''; $relPath = ''
     if ($current -match '(?m)^(?:osdevice|device)\s+vhd=\[([^\]]+)\]([^\r\n]+)') {
         $volSpec = $Matches[1].Trim()
-        $relPath = $Matches[2].Trim()
+        # Rule 346: bcdedit /v adds ",locate=custom:..." after the path.
+        $relPath = ($Matches[2] -replace ',locate=.*$', '').Trim()
     }
     if (-not $relPath) {
         [void]$blocks.Add('The boot virtual disk path could not be read from the current boot entry.')
