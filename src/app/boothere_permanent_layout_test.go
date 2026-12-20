@@ -119,3 +119,28 @@ func TestPermanentCopySkipsAppExecutionAliases(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+// Rule 349: the copy leaves out root items only. Bare names matched at every
+// depth and dropped Windows\Boot, so bcdboot failed with 0x80092003.
+func TestPermanentCopyExcludesOnlyRootItems(t *testing.T) {
+	dirs, files := permRootExcludes(`Z:\`, []string{"Received"})
+	for _, d := range dirs {
+		if !strings.HasPrefix(d, `Z:\`) && !strings.HasPrefix(d, "Before ") {
+			t.Fatalf("directory exclude %q is a bare name and would match at every depth", d)
+		}
+	}
+	for _, f := range files {
+		if !strings.HasPrefix(f, `Z:\`) {
+			t.Fatalf("file exclude %q is a bare name and would match at every depth", f)
+		}
+	}
+	all := strings.Join(append(dirs, files...), "|")
+	for _, want := range []string{`Z:\Boot`, `Z:\Recovery`, `Z:\Received`, `Z:\Moved server`, `Z:\bootmgr`, `Z:\pagefile.sys`} {
+		if !strings.Contains("|"+all+"|", "|"+want+"|") {
+			t.Fatalf("missing %s in %s", want, all)
+		}
+	}
+	if strings.Contains(all, `Windows`) {
+		t.Fatalf("nothing under Windows may be excluded here: %s", all)
+	}
+}
