@@ -157,3 +157,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.29 release preparation (2026-12-20). Make it permanent leaves out root items by full path so Windows\Boot is copied and bcdboot works (#1170, rule 349), found in cutover rehearsal run 3, Part 7 on 3.6.28; Phase 7 round-trip test file release and workload record (#1168).
 
 3.6.30 release preparation (2026-12-20). List headers and the sort bar stay pinned while rows scroll, and column grips no longer flicker while dragged (#1171, rule 350); Migrations becomes Build & Move with a Move and Build left bar (#1172, rule 351); Make it permanent falls back to the copied Windows' own bcdboot and logs every attempt (#1177, rule 352).
+
+3.6.31 release preparation (2026-12-20). Paths under a volume root keep the separator after the drive, so bcdboot gets C:\Windows instead of C:Windows (#1182, rule 353), found in cutover rehearsal run 3, Part 7 on 3.6.30 through the rule 352 bcdboot log.
