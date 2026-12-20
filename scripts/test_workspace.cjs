@@ -2536,7 +2536,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // Every tool on the Discovery and Migration rails has its own unique icon.
   await f.page.keyboard.press('Alt+1');const discIcons=await sig('#discoveryNav .tool-item');
   await f.page.keyboard.press('Alt+2');const migIcons=await sig('#migrationNav .tool-item');
-  const railIcons=[...discIcons,...migIcons];assert(railIcons.length>=9,'every rail tool has an icon (Build & Move lists five, rule 350): '+railIcons.length);assert.deepEqual(dupes(railIcons),[],'two rail tools share an icon');
+  const railIcons=[...discIcons,...migIcons];assert(railIcons.length>=9,'every rail tool has an icon (Build & Move lists five, rule 351): '+railIcons.length);assert.deepEqual(dupes(railIcons),[],'two rail tools share an icon');
   // Header utility icons are unique.
   const hdrIcons=await sig('#globalHeader button');assert.deepEqual(dupes(hdrIcons),[],'header controls share an icon');
   // Every item inside the unified App menu has a unique icon within its section and overall.
