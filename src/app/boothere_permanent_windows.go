@@ -143,7 +143,7 @@ func (a *application) bhRefreshPermanentRecord() *bhPermanentRecord {
 				rec = &bhPermanentRecord{
 					State:       "booted",
 					Marker:      plan.Marker,
-					BootVHDX:    filepath.Join(strings.TrimRight(sysRoot, `\`), strings.TrimLeft(strings.ReplaceAll(plan.BootVHDX, "/", `\`), `\`)),
+					BootVHDX:    permUnderRoot(sysRoot, plan.BootVHDX),
 					BootVHDXRel: plan.BootVHDX,
 					HostVolume:  strings.TrimRight(sysRoot, `\`),
 					VHDEntry:    plan.VHDEntry,
@@ -1117,7 +1117,9 @@ func (o *permWindowsOps) InstallPhysicalBoot(hostRoot, vhdEntry, permEntry, perm
 	}
 	before := bhParseBcdOsloaderEntries(beforeOut)
 
-	winDir := filepath.Join(strings.TrimRight(hostRoot, `\`), "Windows")
+	// Rule 353: "C:" joined with "Windows" is the drive-relative "C:Windows",
+	// which bcdboot turned into a template path that does not exist.
+	winDir := permUnderRoot(hostRoot, "Windows")
 	if err := o.runBcdboot(runTool, bcdboot, winDir); err != nil {
 		return "", err
 	}
