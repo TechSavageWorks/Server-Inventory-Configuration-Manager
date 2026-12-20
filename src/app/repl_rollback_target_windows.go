@@ -55,6 +55,23 @@ func (a *application) lmCleanTarget(job string) string {
 		}
 		note += "The next Cut over runs every step again."
 	}
+	// Rule 344: the drives' final copy ended their passes; the old server
+	// runs again, so they copy its changes between rounds again.
+	if plan := a.vsPlanCopy(); plan != nil && plan.Job == job {
+		resumed := false
+		for _, p := range plan.Pairs {
+			if p.FinalOK || p.LastFinal {
+				a.vsSetPair(p.Letter, func(q *vsPair) { q.FinalOK, q.LastFinal = false, false })
+				resumed = true
+			}
+		}
+		if resumed {
+			if note != "" {
+				note += " "
+			}
+			note += "The drive copies run again between rounds."
+		}
+	}
 	return note
 }
 
