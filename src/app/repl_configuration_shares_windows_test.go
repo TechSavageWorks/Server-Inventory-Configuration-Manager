@@ -126,31 +126,38 @@ func TestRecoveryConfigurationHostedShareRollback(t *testing.T) {
 		p.names = append(p.names, name)
 		p.paths = append(p.paths, path)
 		permissions = append(permissions, ntfs(path)+ntfs(filepath.Join(path, "sample.txt")))
-		share := func(op string) {
-			t.Helper()
-			cmd := exec.Command(powershellPath(), "-NoProfile", "-NonInteractive", "-Command", `
-$ErrorActionPreference='Stop'
-$n=$env:SIMM_TEST_SHARE
-$d=$env:SIMM_TEST_DIR
-if($env:SIMM_TEST_SHARE_OP -eq 'create'){
-  $u=[Security.Principal.WindowsIdentity]::GetCurrent().Name
-  New-SmbShare -Name $n -Path $d -FullAccess $u -Description $n | Out-Null
-} elseif($env:SIMM_TEST_SHARE_OP -eq 'remove'){
-  $owned=@(Get-SmbShare -Name $n -ErrorAction SilentlyContinue)
-  if($owned.Count -eq 0){exit 0}
-  if($owned.Count -ne 1 -or $owned[0].Path -ine $d -or $owned[0].Description -cne $n){throw 'Unexpected share owner'}
-  Remove-SmbShare -Name $n -Force
-} else {throw 'Unexpected operation'}`)
-			cmd.Env = append(os.Environ(), "SIMM_TEST_SHARE="+name, "SIMM_TEST_DIR="+path, "SIMM_TEST_SHARE_OP="+op)
-			if err := cmd.Run(); err != nil {
-				t.Errorf("disposable share %s failed: %v", op, err)
+		command := func(script string) error {
+			cmd := exec.Command(powershellPath(), "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'\n"+script)
+			cmd.Env = append(os.Environ(), "SIMM_TEST_SHARE="+name, "SIMM_TEST_DIR="+path)
+			return cmd.Run()
+		}
+		if err := command(`
+$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+New-SmbShare -Name $env:SIMM_TEST_SHARE -Path $env:SIMM_TEST_DIR -FullAccess $u | Out-Null`); err != nil {
+			t.Fatalf("create disposable share: %v", err)
+		}
+		t.Cleanup(func() {
+			// Read back the same name and directory with the native API that
+			// validated them before cutover. Never delete a replacement share.
+			one := hostedShareCutover{names: []string{name}, paths: []string{path}}
+			if _, err := one.ShareLocks(); err != nil {
+				t.Errorf("check disposable share before removal: %v", err)
+				return
 			}
-		}
-		t.Cleanup(func() { share("remove") })
-		share("create")
-		if t.Failed() {
-			t.FailNow()
-		}
+			if err := command(`Remove-SmbShare -Name $env:SIMM_TEST_SHARE -Force -Confirm:$false`); err != nil {
+				t.Errorf("remove disposable share: %v", err)
+				return
+			}
+			all, err := (replWindowsPlatform{}).ShareLocks()
+			if err != nil {
+				t.Errorf("check share removal: %v", err)
+			}
+			for _, l := range all {
+				if l.Name == name {
+					t.Error("the disposable share is still present")
+				}
+			}
+		})
 	}
 	var err error
 	p.before, err = p.ShareLocks()
