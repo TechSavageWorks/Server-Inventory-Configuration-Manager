@@ -3194,6 +3194,7 @@ func (a *replAgent) Run(ctx context.Context) {
 	ticker := time.NewTicker(replTickInterval)
 	defer ticker.Stop()
 	a.restartInterruptedServices()
+	go a.restoreMovedNetwork(ctx.Done())
 	a.Tick()
 	for {
 		select {
