@@ -2719,7 +2719,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		// the test ends sends everything that changed.
 		job.status.State = replStateHeld
 		job.status.NextRun = a.now().Add(2 * time.Minute).UTC()
-		job.status.Message = "Paused while a VM runs from the copy on the target (a test failover). Rounds resume by themselves when the test ends."
+		job.status.Message = replHeldMessage(err)
 		a.clearAlertsLocked(job, "rpo")
 		if job.status.LastError != err.Error() {
 			a.logLocked(job, "The receiver holds the copy for a VM started from it; rounds resume when it is released.")

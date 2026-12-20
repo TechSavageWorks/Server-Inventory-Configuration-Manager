@@ -453,3 +453,13 @@ func bhAttachFiles() map[string]string {
 		"Attach-CopyDisks.cmd": base64.StdEncoding.EncodeToString([]byte(bhAttachCmd)),
 	}
 }
+
+// replHeldMessage says why the target holds a copy (rule 344): a test VM
+// started from it, or the target was prepared to start from it as the moved
+// server, which only Roll back the move or Finish the move ends.
+func replHeldMessage(err error) string {
+	if err != nil && strings.Contains(err.Error(), bhHoldReason) {
+		return "Paused: the target was prepared to start from this copy as the moved server, so it keeps the copy as it is. Roll back the move releases it, and rounds then resume by themselves."
+	}
+	return "Paused while a VM runs from the copy on the target (a test failover). Rounds resume by themselves when the test ends."
+}

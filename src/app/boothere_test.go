@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -212,5 +213,15 @@ func TestBootHereRollbackReleasesAfterASwitchBack(t *testing.T) {
 	removed.Removed = true
 	if bhRollbackReleases(&removed, "j1") {
 		t.Fatal("a removed entry is not removed again")
+	}
+}
+
+func TestHeldMessageNamesTheMovedServerHold(t *testing.T) {
+	err := errors.New("the target disk is in use by a VM started from the copy (the receiver refused: s-disk0.vhdx is held: " + bhHoldReason + ".)")
+	if m := replHeldMessage(err); !strings.Contains(m, "Roll back the move") {
+		t.Fatalf("a moved-server hold must say what releases it, got %q", m)
+	}
+	if m := replHeldMessage(errors.New("held: test VM")); !strings.Contains(m, "test failover") {
+		t.Fatalf("a test hold keeps its message, got %q", m)
 	}
 }
