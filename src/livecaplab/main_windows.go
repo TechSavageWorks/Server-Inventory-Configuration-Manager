@@ -7,6 +7,13 @@
 // test volume:
 //
 //	livecaplab -volume T: -writes 2000 [-vss] -out result.json
+//	livecaplab -volume T: -order 4 -writes 4000 -out order.json
+//	livecaplab -volume T: -soak 72h -out C:\simmcap-soak.jsonl
+//
+// -order runs the write-order proof (order_windows.go). -soak repeats the
+// plain, -vss and -order checks until the time is up (the 72-hour Driver
+// Verifier run), appending one JSON line per check to -out, and exits 1 if
+// any check failed.
 //
 // It starts capture on the volume, writes a numbered pattern with write-through
 // and no buffering, places a crash marker, drains the journal, and checks that
@@ -60,12 +67,31 @@ func main() {
 	writes := flag.Int("writes", 2000, "pattern blocks to write")
 	vss := flag.Bool("vss", false, "also take a shadow copy and expect an application-consistent marker")
 	out := flag.String("out", "", "write the JSON result here as well")
+	order := flag.Int("order", 0, "run the write-order proof with this many concurrent writers")
+	markEvery := flag.Duration("mark", 20*time.Millisecond, "time between crash markers in the write-order proof")
+	soak := flag.Duration("soak", 0, "repeat every check until this much time has passed")
 	flag.Parse()
 	if len(*volume) != 2 || (*volume)[1] != ':' {
 		fmt.Fprintln(os.Stderr, "-volume must be a drive letter such as T:")
 		os.Exit(2)
 	}
-	r := run(strings.ToUpper(*volume), *writes, *vss)
+	v := strings.ToUpper(*volume)
+	if *soak > 0 {
+		os.Exit(soakRun(v, *writes, *soak, *markEvery, *out))
+	}
+	if *order > 0 {
+		r := runOrder(v, *order, *writes / *order, *markEvery)
+		data, _ := json.MarshalIndent(r, "", "  ")
+		fmt.Println(string(data))
+		if *out != "" {
+			_ = os.WriteFile(*out, data, 0o644)
+		}
+		if !r.Pass {
+			os.Exit(1)
+		}
+		return
+	}
+	r := run(v, *writes, *vss)
 	data, _ := json.MarshalIndent(r, "", "  ")
 	fmt.Println(string(data))
 	if *out != "" {
@@ -438,4 +464,50 @@ func compareWithVolume(vol windows.Handle, image map[uint64][]byte) (int64, uint
 		i = j
 	}
 	return -1, compared
+}
+
+// soakRun repeats the plain, shadow copy and write-order checks until d has
+// passed (shadow copies at most hourly), one JSON line per check, and returns 1 if any failed.
+func soakRun(volume string, writes int, d, markEvery time.Duration, out string) int {
+	var log *os.File
+	if out != "" {
+		log, _ = os.OpenFile(out, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		defer log.Close()
+	}
+	end := time.Now().Add(d)
+	failed := 0
+	var lastVSS time.Time
+	for i := 0; time.Now().Before(end); i++ {
+		var v any
+		var pass bool
+		switch i % 3 {
+		case 0:
+			r := run(volume, writes, false)
+			v, pass = r, r.Pass
+		case 1:
+			// A shadow copy at most once an hour, so the soak never runs
+			// the volume's shadow storage out.
+			vss := time.Since(lastVSS) >= time.Hour
+			if vss {
+				lastVSS = time.Now()
+			}
+			r := run(volume, writes, vss)
+			v, pass = r, r.Pass
+		default:
+			r := runOrder(volume, 4, writes/4+1, markEvery)
+			v, pass = r, r.Pass
+		}
+		if !pass {
+			failed++
+		}
+		line, _ := json.Marshal(map[string]any{"at": time.Now().UTC().Format(time.RFC3339), "check": i % 3, "result": v})
+		fmt.Println(string(line))
+		if log != nil {
+			log.Write(append(line, '\n'))
+		}
+	}
+	if failed > 0 {
+		return 1
+	}
+	return 0
 }
