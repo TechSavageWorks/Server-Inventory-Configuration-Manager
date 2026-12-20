@@ -13854,7 +13854,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var inp=offer&&offer.input,fld=byId('dxFixInputField'),ti=byId('dxFixInput'),sel=byId('dxFixSelect');fld.classList.toggle('hidden',!inp);ti.value='';sel.textContent='';
     if(inp){byId('dxFixInputLabel').textContent=inp.label;ti.classList.toggle('hidden',!!inp.options);sel.classList.toggle('hidden',!inp.options);
       if(inp.options){sel.appendChild(el('option','','Choose…')).value='';vmArr(inp.options).forEach(function(o){var op=el('option','',o.label);op.value=o.value;sel.appendChild(op);});}}
-    // More boxes (rule 354: a new site's name and link, a trust's kind and direction), sent after the first in this order.
+    // More boxes (rule 355: a new site's name and link, a trust's kind and direction), sent after the first in this order.
     var more=byId('dxFixInputs');more.textContent='';vmArr(offer&&offer.inputs).forEach(function(x,i){var lab=el('label','vm-field');lab.appendChild(el('span','',x.label));var c;
       if(x.options){c=document.createElement('select');c.appendChild(el('option','','Choose…')).value='';vmArr(x.options).forEach(function(o){var op=el('option','',o.label);op.value=o.value;c.appendChild(op);});c.addEventListener('change',dxFixChanged);}
       else{c=document.createElement('input');c.type='text';c.spellcheck=false;c.autocomplete='off';c.maxLength=253;c.addEventListener('input',dxFixChanged);}
@@ -14042,7 +14042,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     return [];
   }
   function dxTrustDir(d){return ({1:'Inbound (they trust us)',2:'Outbound (we trust them)',3:'Two-way'})[d]||'Disabled';}
-  // UPN suffixes, trusts and federation (rule 354).
+  // UPN suffixes, trusts and federation (rule 355).
   function dxOffersOf(res,kind){return vmArr(res._offers).filter(function(o){return o.kind===kind;});}
   var dxPrivateEnds=['.local','.lan','.internal','.intranet','.intra','.corp','.localdomain','.home','.private','.domain','.priv','.ad','.test','.example','.invalid','.localhost'];
   function dxNonRoutable(x){x=dxLc(x);if(x.indexOf('.')<0){return true;}return dxPrivateEnds.some(function(e){return x.slice(-e.length)===e;});}

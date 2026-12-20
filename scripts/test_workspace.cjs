@@ -10026,7 +10026,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await layoutAt(f,'Directory tree actions');
  }finally{await f.close();}});
 
- await check('Directory and Exchange: UPN suffixes, trusts and federation show in the Domain view; a suffix change and a new site go through the same preview (rule 354)',async()=>{const f=await fixture(browser);try{
+ await check('Directory and Exchange: UPN suffixes, trusts and federation show in the Domain view; a suffix change and a new site go through the same preview (rule 355)',async()=>{const f=await fixture(browser);try{
   const p=f.page,D='DC=corp,DC=example,DC=com',A='CN=Anna Example,OU=Staff,'+D,B='CN=Ben Example,OU=Staff,'+D;
   f.dx.view.sources.push({id:'dx1',kind:'ad',kindName:'Active Directory',name:'corp.example.com',title:'corp.example.com',state:'done',lastRead:'2026-12-20T09:00:00Z',summary:'1 domain controller',bad:1,warn:1});
   f.dx.results.dx1={schema:1,kind:'ad',name:'corp.example.com',findings:[{severity:'warn',area:'Sign-in names',say:'2 enabled users sign in as name@corp.local, a name that does not exist on the internet.',do:'Move them.',fix:'upnchange:corp.local'}],

@@ -239,21 +239,21 @@ type dcSourceInfo struct {
 	DCs           []dcPeer          `json:"dcs"`
 	DHCPServers   []string          `json:"dhcpServers"` // authorized in AD
 	OtherRoles    []string          `json:"otherRoles"`  // Windows roles besides AD DS and DNS (DHCP, AD CS, file server ...)
-	// Rule 354: what depends on the old DC beyond the directory.
+	// Rule 355: what depends on the old DC beyond the directory.
 	Trusts         []dcTrustInfo     `json:"trusts"`
 	CondForwarders []dcCondForwarder `json:"condForwarders"` // kept only on this DC (not in AD)
 	SyncServer     bool              `json:"syncServer"`     // Entra Connect sync (ADSync) runs on it
 	ADFSServer     bool              `json:"adfsServer"`     // AD FS (adfssrv) runs on it
 }
 
-// dcTrustInfo is one trust of the old DC's domain (rule 354).
+// dcTrustInfo is one trust of the old DC's domain (rule 355).
 type dcTrustInfo struct {
 	Name      string `json:"name"`
 	Direction string `json:"direction"`
 }
 
 // dcCondForwarder is a conditional forwarder kept in the old DC's own DNS
-// files, which promotion does not bring to the new DC (rule 354).
+// files, which promotion does not bring to the new DC (rule 355).
 type dcCondForwarder struct {
 	Zone    string   `json:"zone"`
 	Masters []string `json:"masters"`
@@ -293,7 +293,7 @@ type dcSettings struct {
 	MoveRoles     []string `json:"moveRoles"`
 	NtpServer     string   `json:"ntpServer"` // the new PDC's external time source
 	Forwarders    []string `json:"forwarders"`
-	// CondForwarders are made on the new DC after promotion (rule 354).
+	// CondForwarders are made on the new DC after promotion (rule 355).
 	CondForwarders []dcCondForwarder `json:"condForwarders"`
 	IPMode         string            `json:"ipMode"`
 	// The old server's new address when the new DC takes over its address.
@@ -1429,7 +1429,7 @@ func dcPreviewChecks(kind string, readFor [2]string, user string, old *dcSourceI
 	return out
 }
 
-// dcIdentityFindings are rule 354's warnings for replacing a DC: trusts
+// dcIdentityFindings are rule 355's warnings for replacing a DC: trusts
 // whose partners reach this domain by the old DC's address, conditional
 // forwarders kept only on the old DC, and Entra Connect or AD FS running on
 // it.

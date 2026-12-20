@@ -171,7 +171,7 @@ $readOldBlock = {
     if ($out.dnsServer) {
         try { $out.forwarders = @((Get-DnsServerForwarder).IPAddress | ForEach-Object { $_.IPAddressToString }) } catch { $out.forwarders = @() }
         try { $out.zones = @(Get-DnsServerZone | Where-Object { $_.IsDsIntegrated -and -not $_.IsAutoCreated } | ForEach-Object { [string]$_.ZoneName }) } catch { $out.zones = @() }
-        # Rule 354: conditional forwarders kept in this DC's own files do
+        # Rule 355: conditional forwarders kept in this DC's own files do
         # not reach a new DC through replication.
         try {
             $out.condForwarders = @(Get-DnsServerZone | Where-Object { [string]$_.ZoneType -eq 'Forwarder' -and -not $_.IsDsIntegrated } | ForEach-Object {
@@ -180,7 +180,7 @@ $readOldBlock = {
         }
         catch { $out.condForwarders = @() }
     }
-    # Rule 354: trusts, Entra Connect sync and AD FS that depend on this DC.
+    # Rule 355: trusts, Entra Connect sync and AD FS that depend on this DC.
     try { $out.trusts = @(Get-ADTrust -Filter * -Server localhost | ForEach-Object { @{ name = [string]$_.Name; direction = [string]$_.Direction } }) } catch { $out.trusts = @() }
     $out.syncServer = [bool](Get-Service -Name 'ADSync' -ErrorAction SilentlyContinue)
     $out.adfsServer = [bool](Get-Service -Name 'adfssrv' -ErrorAction SilentlyContinue)
@@ -625,7 +625,7 @@ try {
                         }
                         catch { [void]$notes.Add('The DNS forwarders could not be set: ' + $_.Exception.Message) }
                     }
-                    # Rule 354: conditional forwarders the old DC kept in
+                    # Rule 355: conditional forwarders the old DC kept in
                     # its own files; one that exists already is left alone.
                     foreach ($cf in @($s.condForwarders)) {
                         if (-not $cf -or -not $s.installDns -or -not [string]$cf.zone -or @($cf.masters).Count -eq 0) { continue }

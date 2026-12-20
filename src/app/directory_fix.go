@@ -59,7 +59,7 @@ type dxFixRequest struct {
 	Items  []string `json:"items,omitempty"`
 	Title  string   `json:"title,omitempty"`
 	// Partner is the other Active Directory source of a new trust (rule
-	// 354); its account reaches the script through the context only.
+	// 355); its account reaches the script through the context only.
 	Partner string `json:"partner,omitempty"`
 }
 
@@ -97,7 +97,7 @@ type dxOffer struct {
 	Items        []dxOfferItem `json:"items,omitempty"`
 	MaxItems     int           `json:"maxItems,omitempty"`
 	// Input and Inputs are what the operator types or chooses before the
-	// preview (rule 354): sent first in items, in this order, before any
+	// preview (rule 355): sent first in items, in this order, before any
 	// ticked item.
 	Input  *dxOfferInput  `json:"input,omitempty"`
 	Inputs []dxOfferInput `json:"inputs,omitempty"`

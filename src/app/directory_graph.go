@@ -43,7 +43,7 @@ type dxTenantDomain struct {
 	Default  bool     `json:"default"`
 	Auth     string   `json:"auth"`
 	Services []string `json:"services"`
-	// Federation is where a federated domain's sign-ins go (rule 354):
+	// Federation is where a federated domain's sign-ins go (rule 355):
 	// GET /domains/{id}/federationConfiguration, read only.
 	Federation *dxDomainFederation `json:"federation,omitempty"`
 }

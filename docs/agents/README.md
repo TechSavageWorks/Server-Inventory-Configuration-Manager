@@ -532,4 +532,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [351](rules/351-360.md#rule-351) | Build & Move: one door to move, a tool for each thing you build |
 | [352](rules/351-360.md#rule-352) | Make it permanent falls back to the copied Windows' own bcdboot and logs every attempt |
 | [353](rules/351-360.md#rule-353) | Paths under a volume root keep the separator after the drive |
-| [354](rules/351-360.md#rule-354) | UPN suffixes, trusts, sites and federation are read, managed and checked in the directory view |
+| [355](rules/351-360.md#rule-355) | UPN suffixes, trusts, sites and federation are read, managed and checked in the directory view |

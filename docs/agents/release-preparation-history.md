@@ -160,4 +160,4 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 
 3.6.31 release preparation (2026-12-20). Paths under a volume root keep the separator after the drive, so bcdboot gets C:\Windows instead of C:Windows (#1182, rule 353), found in cutover rehearsal run 3, Part 7 on 3.6.30 through the rule 352 bcdboot log.
 
-3.6.32 release preparation (2026-12-20). UPN suffixes, trusts, sites and federation in the directory view, AD FS, Entra Connect and Web Application Proxy roles, and domain controller replace checks (#1174, rule 354), lab-tested on Desktop Hyper-V with two Server 2025 forests.
+3.6.32 release preparation (2026-12-20). UPN suffixes, trusts, sites and federation in the directory view, AD FS, Entra Connect and Web Application Proxy roles, and domain controller replace checks (#1174, rule 355), lab-tested on Desktop Hyper-V with two Server 2025 forests.

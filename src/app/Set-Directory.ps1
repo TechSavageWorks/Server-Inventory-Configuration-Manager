@@ -33,7 +33,7 @@ param(
 #                           container (MoveTo; the object is kept whole)
 #   newou                   make one empty OU, protected from deletion
 #
-# UPN suffixes, sites and trusts (rule 354):
+# UPN suffixes, sites and trusts (rule 355):
 #   upnadd, upnremove       add a value to or remove one from uPNSuffixes of
 #                           CN=Partitions (removed only while the global
 #                           catalog finds no account using it)
