@@ -86,7 +86,10 @@ static void split_writes(void)
 
     /* 2.5 records' worth: three pieces with consecutive sequences and offsets. */
     ULONGLONG length = 2 * max + max / 2, offset = 1ull << 30;
-    ULONGLONG first = RingAppendWrite(&r, 7, offset, data, length);
+    /* The data comes as an MDL chain of uneven pieces, one boundary inside a record. */
+    SIMMCAP_SEGMENT segs[3] = {{data, 1000003}, {data + 1000003, max * 2 - 1000003 + 17}, {data + max * 2 + 17, length}};
+    segs[2].Bytes = length - segs[0].Bytes - segs[1].Bytes;
+    ULONGLONG first = RingAppendWrite(&r, 7, offset, segs, 3, length);
     if (first != 1 || r.NextSequence != 3) FAIL("split write took sequences %llu..%llu", (unsigned long long)first, (unsigned long long)r.NextSequence);
     SIZE_T used = RingCopyOut(&r, out, room), at = 0;
     ULONGLONG done = 0, seq = first;
@@ -107,12 +110,18 @@ static void split_writes(void)
     next_seq = r.NextSequence;
     if (append(&r, 1000) == 0) FAIL("small record refused");
     ULONGLONG head = r.Head, nextSequence = r.NextSequence, read = r.Read;
-    if (RingAppendWrite(&r, 7, 0, data, 3 * max) != 0) FAIL("a write larger than the free space was taken");
+    SIMMCAP_SEGMENT all = {data, 3 * max};
+    if (RingAppendWrite(&r, 7, 0, &all, 1, 3 * max) != 0) FAIL("a write larger than the free space was taken");
     if (r.Head != head || r.NextSequence != nextSequence || r.Read != read) FAIL("a refused write changed the ring");
     if (append(&r, 64) == 0) FAIL("ring unusable after a refused write");
     used = RingCopyOut(&r, out, room);
     if (check(out, used, nextSequence) != next_seq) FAIL("records after a refused write");
-    if (RingAppendWrite(&r, 7, 0, data, 0) != 0) FAIL("an empty write took a record");
+    if (RingAppendWrite(&r, 7, 0, &all, 1, 0) != 0) FAIL("an empty write took a record");
+    /* Segments that hold less than the write: nothing is delivered. */
+    head = r.Head; nextSequence = r.NextSequence; read = r.Read;
+    SIMMCAP_SEGMENT shortSeg = {data, 1000};
+    if (RingAppendWrite(&r, 7, 0, &shortSeg, 1, 5000) != 0) FAIL("a short buffer was taken");
+    if (r.Head != head || r.NextSequence != nextSequence || r.Read != read) FAIL("a short buffer changed the ring");
     free(r.Buffer); free(out); free(data);
     puts("split writes ok");
 }

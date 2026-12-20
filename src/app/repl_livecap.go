@@ -112,7 +112,16 @@ func (s *replLiveStream) begin(ctx context.Context, disks []string) error {
 	s.tag++
 	p0, err := s.driver.Marker(s.tag)
 	if err != nil {
-		return err
+		// The ring is full of records nobody acknowledged (a stream that
+		// ended for a round under heavy writes): they all come before P0,
+		// which the coming round's snapshot holds, so free them and try
+		// once more (live2 lab: without this the job stayed on rounds).
+		if derr := s.drain(ctx); derr != nil {
+			return derr
+		}
+		if p0, err = s.driver.Marker(s.tag); err != nil {
+			return err
+		}
 	}
 	if err := s.readTo(ctx, p0); err != nil {
 		return err
@@ -126,6 +135,35 @@ func (s *replLiveStream) begin(ctx context.Context, disks []string) error {
 	s.held = keep
 	s.from = p0
 	return s.driver.Ack(p0)
+}
+
+// drain reads and acknowledges every record the driver holds, without
+// keeping them. Only for before P0.
+func (s *replLiveStream) drain(ctx context.Context) error {
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		records, err := s.driver.Read(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return err
+		}
+		if len(records) == 0 {
+			break
+		}
+		for _, r := range records {
+			if s.last != 0 && r.Sequence != s.last+1 {
+				return replLiveNeedsRound("the driver skipped from record %d to %d", s.last, r.Sequence)
+			}
+			s.last = r.Sequence
+		}
+		if err := s.driver.Ack(s.last); err != nil {
+			return err
+		}
+	}
+	s.held = s.held[:0]
+	return nil
 }
 
 // readTo reads until the record with sequence seq has arrived.
@@ -194,7 +232,7 @@ func (s *replLiveStream) next(ctx context.Context, now time.Time) (*replLiveBatc
 			batch.Bytes += int64(r.Length)
 		case livecap.RecordDirty:
 			if ours {
-				return nil, replLiveNeedsRound("%s took a write the live journal could not hold", v.Name)
+				return nil, replLiveNeedsRound("%s took a write the live journal could not hold (%s)", v.Name, livecap.DirtyReason(r.Tag))
 			}
 		case livecap.RecordOverflow:
 			if ours || r.VolumeID == 0 {

@@ -89,19 +89,28 @@ static VOID FillHeader(SIMMCAP_RECORD *rec, USHORT type, ULONG volume, ULONG dat
     rec->Tag = tag;
 }
 
+/* One piece of a write's data: an MDL chain gives one per MDL. */
+typedef struct _SIMMCAP_SEGMENT {
+    const UCHAR *Data;
+    ULONGLONG Bytes;
+} SIMMCAP_SEGMENT;
+
 /*
  * Appends one completed write as consecutive WRITE records of at most
  * SIMMCAP_MAX_RECORD_DATA bytes each, all or none, so a write larger than one
- * record still arrives with its data instead of as a DIRTY range. The pieces
- * are disjoint and take consecutive sequences under one lock, so no other
- * record falls between them. Returns the first piece's sequence, or 0 with
- * the ring unchanged when they do not all fit. Caller holds the lock.
+ * record still arrives with its data instead of as a DIRTY range. The data
+ * comes from count segments in order (an MDL chain), which together hold at
+ * least length bytes. The pieces are disjoint and take consecutive sequences
+ * under one lock, so no other record falls between them. Returns the first
+ * piece's sequence, or 0 with the ring unchanged when they do not all fit.
+ * Caller holds the lock.
  */
 static ULONGLONG RingAppendWrite(SIMMCAP_RING *r, ULONG volume, ULONGLONG offset,
-                                 const UCHAR *data, ULONGLONG length)
+                                 const SIMMCAP_SEGMENT *segs, ULONG count, ULONGLONG length)
 {
-    ULONGLONG head = r->Head, sequence = r->NextSequence, first = 0, done = 0;
-    if (length == 0) {
+    ULONGLONG head = r->Head, sequence = r->NextSequence, first = 0, done = 0, used = 0;
+    ULONG seg = 0;
+    if (length == 0 || count == 0) {
         return 0;
     }
     while (done < length) {
@@ -118,7 +127,25 @@ static ULONGLONG RingAppendWrite(SIMMCAP_RING *r, ULONG volume, ULONGLONG offset
             first = seq;
         }
         FillHeader(rec, SIMMCAP_RECORD_WRITE, volume, piece, seq, offset + done, piece, 0);
-        RtlCopyMemory(rec + 1, data + done, piece);
+        PUCHAR to = (PUCHAR)(rec + 1);
+        ULONG filled = 0;
+        while (filled < piece) {
+            if (seg >= count) {
+                /* The segments held less than length: never deliver a short piece. */
+                r->Head = head;
+                r->NextSequence = sequence;
+                return 0;
+            }
+            ULONGLONG left = segs[seg].Bytes - used;
+            ULONG take = (ULONG)(left < (ULONGLONG)(piece - filled) ? left : (ULONGLONG)(piece - filled));
+            RtlCopyMemory(to + filled, segs[seg].Data + used, take);
+            filled += take;
+            used += take;
+            if (used == segs[seg].Bytes) {
+                seg++;
+                used = 0;
+            }
+        }
         done += piece;
     }
     return first;

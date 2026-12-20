@@ -47,14 +47,15 @@ import (
 const block = 64 * 1024
 
 type result struct {
-	Pass         bool   `json:"pass"`
-	Volume       string `json:"volume"`
-	Driver       string `json:"driverGeneration"`
-	Writes       int    `json:"patternWrites"`
-	Records      int    `json:"records"`
-	WriteRecords int    `json:"writeRecords"`
-	DirtyRecords int    `json:"dirtyRecords"`
-	Overflows    int    `json:"overflowRecords"`
+	Pass         bool           `json:"pass"`
+	Volume       string         `json:"volume"`
+	Driver       string         `json:"driverGeneration"`
+	Writes       int            `json:"patternWrites"`
+	Records      int            `json:"records"`
+	WriteRecords int            `json:"writeRecords"`
+	DirtyRecords int            `json:"dirtyRecords"`
+	DirtyReasons map[string]int `json:"dirtyReasons,omitempty"`
+	Overflows    int            `json:"overflowRecords"`
 	// Degraded: some writes came as changed ranges only (DIRTY, the
 	// driver's fallback when memory is short, as under Driver Verifier's
 	// low resources simulation). Then every write and changed range must
@@ -320,6 +321,10 @@ func run(volume string, writes int, vss bool) (r result) {
 			if rec.VolumeID == vi.VolumeID {
 				r.DirtyRecords++
 				r.Degraded = true
+				if r.DirtyReasons == nil {
+					r.DirtyReasons = map[string]int{}
+				}
+				r.DirtyReasons[livecap.DirtyReason(rec.Tag)]++
 			}
 		case livecap.RecordOverflow:
 			r.Overflows++

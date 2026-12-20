@@ -46,6 +46,14 @@
 #define SIMMCAP_RECORD_PAD      0u /* never delivered */
 #define SIMMCAP_RECORD_WRITE    1u /* Offset, Length and Length bytes of data */
 #define SIMMCAP_RECORD_DIRTY    2u /* Offset and Length changed; data not kept, read it from a snapshot */
+/* Why a write became DIRTY (the DIRTY record's Tag). */
+#define SIMMCAP_DIRTY_NO_MDL    1u /* the request carried no data buffer */
+#define SIMMCAP_DIRTY_TOO_LARGE 2u /* larger than an eighth of the ring */
+#define SIMMCAP_DIRTY_MAP       3u /* its data could not be mapped */
+#define SIMMCAP_DIRTY_SHORT     4u /* its buffer held less than the write */
+#define SIMMCAP_DIRTY_CHAIN     5u /* its buffer was a chain of more than SIMMCAP_MAX_SEGMENTS pieces */
+#define SIMMCAP_DIRTY_FULL      6u /* the ring had no room for its data */
+#define SIMMCAP_MAX_SEGMENTS    16u
 #define SIMMCAP_RECORD_MARKER   3u /* Offset = marker kind, Tag = caller's tag; VolumeId 0 = every volume */
 #define SIMMCAP_RECORD_OVERFLOW 4u /* records of VolumeId were dropped before this one; resync from the bitmap */
 #define SIMMCAP_RECORD_RESET    5u /* VolumeId's layout changed or went offline; capture stopped */
