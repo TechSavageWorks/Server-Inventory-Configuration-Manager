@@ -1060,3 +1060,15 @@ func permLastLine(out string) string {
 	}
 	return ""
 }
+
+// permUnderRoot joins a path under a volume root such as "C:", "C:\" or
+// "X:\" and always keeps the separator after the drive (rule 353).
+// filepath.Join("C:", "Windows") is the drive-relative "C:Windows".
+func permUnderRoot(root, rel string) string {
+	base := strings.TrimRight(strings.ReplaceAll(root, "/", `\`), `\`)
+	rel = strings.Trim(strings.ReplaceAll(rel, "/", `\`), `\`)
+	if rel == "" {
+		return base + `\`
+	}
+	return base + `\` + rel
+}
