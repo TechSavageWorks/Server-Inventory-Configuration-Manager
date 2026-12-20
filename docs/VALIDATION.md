@@ -713,6 +713,16 @@ All three software trials stopped automatic retries. They rejected a missing mid
 
 The [Chromium startup](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156005887022) and [return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156005887029) checks also passed. The automatic requests only read status. The tests checked the commands sent by the browser to rule out a second approval or resume. These are interface checks. The live interruption trials below used a separate private test console.
 
+##### December 20 client share rollback on hosted Windows
+
+[The disposable Windows test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50578196889/job/156066367719) exercised the automatic share lock on `3d2b6981` with the changes from [the remote-target update](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1136). Windows hosted two real, temporary SMB shares, one hidden. The replication job used simulated disks and services. The test limited changes to the two shares it had created on the runner.
+
+The job saved the original access lists before changing either share. Windows confirmed both became read-only and closed one existing writer. A client read a known value and received access denied when opening it for writing. When the test forced the final snapshot to fail, the agent restored both share access lists and cleared the saved locks. File and directory permissions stayed unchanged. The runner verified both shares were removed.
+
+An earlier attempt reached the permission checks and failed during cleanup. The completed test verifies each temporary name and directory through the native share API before removing it and checks again afterward. [All 25 source jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50578196889) passed on GitHub-hosted runners, including 16 on Windows. The four Windows Go jobs recorded 2,020 distinct top-level passes and 13 skips.
+
+The separate Hyper-V trials used an earlier build with switch-level isolation. They do not establish how this newer share lock behaves on a moved Windows server.
+
 ##### December 19 interrupted replication link
 
 The private SIMM 3.6.20 build from `d0a8349e` ran on the isolated Hyper-V pair with a test console, the paired Target Service and replication agent. The replacement acknowledged another synthetic file and SQL transaction after the first report. The test console stopped during a frozen inventory check before it changed the link. Two independent reads matched the inventory. The initial copy had finished by then, so a separate administrator decision authorized an additional verification round. The private record retains the original hold.
@@ -747,6 +757,20 @@ Before Windows started, both offline disk views matched for files, permissions a
 The standard client read all 26 files and 25 SQL rows on the outward move and 28 files and 27 rows on return. All 24 TCP observations matched. The client could read both protected files and could write to neither on each leg. The client verified the SQL certificate and read every expected value. The only application data changes after the first replacement check were the additional acknowledged pair and the new original-server probe.
 
 **Closeout.** The renewed protection point from 00:48:55 passed verification at 01:00:07. The audit matched 209 events and all nine Hyper-V starts, including one Windows handoff per direction. At 01:02:23 the original was the only writer. The standby and ordinary client were off. All 35 jobs were paused with 32 earlier definitions unchanged. The 50-order CSV and every SQL receipt matched, `DBCC CHECKDB` passed and the temporary lab rule was removed. This case required review to resume after a hold.
+
+##### December 20 loss of power on the replacement
+
+The isolated 3.6.20 test started with 28 files, 27 SQL rows and 35 paused jobs. The client confirmed 29 files and 28 rows after moving to the replacement. The first reverse snapshot was taken at 02:22:02 UTC. The client acknowledged a further share value and SQL row at 02:22:34 and verified all 30 files and 29 rows. The snapshot completed at 02:30:21. It could not account for the extra writes on its own.
+
+The console waited 690 seconds for the reader to go idle. The operator verified the first checkpoint and the recovery copy. Both client paths were blocked by 02:34:34. A second check confirmed no open handles and matched the complete inventory. A separate verification started at 02:34:56. At 02:38:11 the receiver had compared 343 of 20,480 chunks and written 96 MiB. The lab cut power to the replacement once, confirmed it was off at 02:38:38 and issued one approved restart at 02:38:53. The original remained on receiver media.
+
+The agent paused the interrupted return automatically. At 02:41:57 the console found the first checkpoint still recorded, the incomplete copy ineligible and a new comparison required. The console closed at 02:42:24. An independent inspection at 02:43:25 found all 37 jobs paused and both adapters still blocking both clients.
+
+The independent check still found the same hold 427 seconds after the operator exited. The console reopened at 02:50:32. Both clients were denied SMB and SQL while control traffic worked. Nine incorrect submissions failed. Restarting the replication service invalidated the previous review. The operator matched all 29 receipts and authorized one resume at 02:56:15. SIMM completed a full rescan at 03:03:39 and verified the comparison separately at 03:13:41.
+
+The final copy completed at 03:21:24. Hyper-V recorded the replacement shutdown at 03:22:12 and the original’s start at 03:23:57. The test client confirmed the last acknowledged transaction at 03:33:36. Ordinary access worked at 03:34:21 after separate tester and general approvals. The client verified all 31 files and 30 SQL rows including the new return probe. All 24 handoff port checks matched and both protected files refused writes in each direction.
+
+**Closeout.** The renewed protection point from 03:46:10 passed verification at 03:56:22. At 03:58:25 the original was the sole owner. The standby and ordinary client were off. The 50-order CSV and all 30 SQL values matched. `DBCC CHECKDB` passed. All 38 jobs were paused, with the 35 earlier definitions unchanged. The audit matched 213 events, the unexpected shutdown and all ten Hyper-V starts. These included one approved recovery start and one Windows handoff per direction. The temporary program rule was removed.
 
 ##### Repeating the three interruption trials
 

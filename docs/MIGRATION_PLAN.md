@@ -20,7 +20,23 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 
 ## Phase 7 recovery runbook
 
-**Lab work for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847).** The [earlier Windows lab](VALIDATION.md#automatic-startup-results-on-windows-server-2025) verified startup and fixed addresses. The [unattended round trip on December 17](VALIDATION.md#december-17-reference-run) then qualified the healthy application checks and the integrated foreground controller on one isolated Windows pair. Follow the [rehearsal procedure](PHASE7_ISOLATED_ROUND_TRIP.md) only on this disposable configuration. The manual workflow keeps separate, interactive decisions. The isolated command requires a separate, explicit decision for each restart, test admission and ordinary opening in each direction, bound to one review.
+Choose how closely to supervise the move before reviewing a new plan. In the [guided console workflow](USER_GUIDE.md#optional-background-checks), SIMM can keep checking the final copy, Windows startup and the fixed addresses while the console is closed. It waits for separate decisions to restart, admit the test client and allow ordinary access. Existing manual plans keep their settings.
+
+For a healthy rehearsal on this one isolated pair, the [foreground controller](PHASE7_ISOLATED_ROUND_TRIP.md) can finish the move, return and renewed protection without another prompt. Keep it running. The administrator records each decision in advance, separately for each direction and only for this reviewed run. A new plan or an unresolved failure requires another review.
+
+### When an administrator needs to act
+
+| Stage | What SIMM does | What you do |
+| --- | --- | --- |
+| Before the move | Checks the selected job, machines, switch, disks and addresses. | Protect a separate recovery copy. Review the direction, test client, ports, expected data and services. Choose the [background and application checks](USER_GUIDE.md#optional-background-checks) for the new plan. |
+| Copy and start | Blocks both client paths before the final copy. The optional Target Service records the result and checks startup and fixed addresses even with the console closed. | Stop new writes. Confirm the previous owner is off. For a manual plan, authorize one start and use Hyper-V to start the intended VM once. |
+| Test and open | After test admission, the optional lab checks read the disposable file and SQL row, write distinct values and read them back. The console refreshes progress automatically. | Approve only the test client first. Verify the old values and new receipts. On a workgroup, check access as a standard user. Approve ordinary access separately after the checks pass. |
+| Return | Copies changes back in the reverse direction and checks the new owner again. | Follow the same approvals in reverse. Verify the last acknowledged write and a fresh protection point on the standby. |
+| Missing reply or failed check | Hides old approvals and refreshes the status after a missed reply. A failed comparison or uncertain owner prevents opening access. | Keep clients blocked. Check both machines and the saved record. [Review an interrupted copy](USER_GUIDE.md#recover-an-interrupted-reverse-copy) before authorizing a new comparison. Never repeat an uncertain write, restart or network change. |
+
+### What the lab verified
+
+The [initial Windows tests](VALIDATION.md#automatic-startup-results-on-windows-server-2025) verified startup and fixed addresses. The [December 17 reference run](VALIDATION.md#december-17-reference-run) verified the integrated controller and application checks for [this migration project](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847).
 
 **Verified on December 18.** The [local 3.6.13 build](VALIDATION.md#december-18-verified-unattended-round-trip) completed the move, return and renewed protection in one foreground invocation. The original served all 16 files and 15 SQL rows. Both client roles matched all 24 port checks. At closeout the original was the sole writer, the standby and observer were off, and all 19 jobs were paused. The verified point is a snapshot. Recheck the live owner and point before a new trial. Retain both earlier holds and all claims. Never replay an invocation.
 
@@ -28,7 +44,9 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 
 **Unattended run on December 19.** The [private 3.6.15 controller](VALIDATION.md#december-19-verified-unattended-round-trip) completed the move and return in one foreground run. The original served all 20 files and 19 rows after the return. All 24 client port checks matched and all 25 jobs ended paused. A fresh forward point captured at 07:53:01 UTC passed verification at 08:03:07 UTC.
 
-**Next qualification.** Keep the [application failure observations](VALIDATION.md#december-19-application-failure-checks-on-3615) separate from failures during an actual handoff. Exercise the [Target Service](VALIDATION.md#verify-background-recovery-and-application-checks) with interrupted startup and a lost reply on an independently protected fixture. Proceed to [interruption](VALIDATION.md#phase-7-interruption-trials), [configuration](VALIDATION.md#phase-7-configuration-trials) and [sustained write](VALIDATION.md#phase-7-sustained-write-trials) trials in order. Record live, simulated and unsupported cases separately. Use [hosted Windows checks](VALIDATION.md#hosted-windows-checks-and-local-hyper-v) for the repeatable software tests.
+**Recovery evidence.** The [Target Service exercise](VALIDATION.md#december-19-service-restart-and-lost-startup-reply) covered the closed console, a service restart and a lost startup reply. The [three live interruption trials](VALIDATION.md#phase-7-interruption-trials) covered loss of the replication link, a paused verification and unexpected replacement shutdown. Each recovered after review and a new comparison. Keep the [separate component checks](VALIDATION.md#december-19-application-failure-checks-on-3615) distinct from an interrupted handoff. The [automatic status checks](VALIDATION.md#december-20-automatic-status-checks) read the latest results without repeating an action.
+
+### How to repeat the checks
 
 | Order | Work | Evidence required to pass |
 | --- | --- | --- |
