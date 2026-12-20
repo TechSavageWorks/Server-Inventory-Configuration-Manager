@@ -616,13 +616,13 @@ type lmState struct {
 	Computer      string            `json:"computer,omitempty"`
 	Version       string            `json:"version,omitempty"`
 	Moved         bool              `json:"moved"` // the moved server answers
-	// RunsFromCopy: it runs from a virtual disk copy (rule 346).
-	RunsFromCopy  bool              `json:"runsFromCopy,omitempty"`
 	JobState      string            `json:"jobState,omitempty"`
 	JobMessage    string            `json:"jobMessage,omitempty"`
 	Services      []string          `json:"services,omitempty"`
 	ServiceStates map[string]string `json:"serviceStates,omitempty"`
 	Note          string            `json:"note,omitempty"`
+	// RunsFromCopy: it runs from a virtual disk copy (rule 346).
+	RunsFromCopy bool `json:"runsFromCopy,omitempty"`
 }
 
 // Bind the review to the endpoint, role and cutover observed in this
