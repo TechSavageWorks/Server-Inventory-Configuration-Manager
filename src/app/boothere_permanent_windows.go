@@ -624,27 +624,34 @@ func (o *permWindowsOps) AttachVHDXReadOnly(vhdxPath string) (string, func(), er
 		o.log("Virtual disk online note: " + err.Error())
 	}
 
-	// Wait briefly for MountMgr / PnP to publish the volume(s) on this virtual disk.
-	mountRoot := filepath.Join(o.dir, "VhdMount")
-	_ = permRemoveMountPoint(mountRoot)
-	_ = os.RemoveAll(mountRoot)
-	if err := os.MkdirAll(mountRoot, 0700); err != nil {
-		cleanupHandle()
-		return "", nil, err
+	// Wait briefly for MountMgr / PnP to publish the volume(s) on this virtual
+	// disk. Rule 347: the copy's volume gets a spare drive letter, never a
+	// folder mount point. A folder mount point is a reparse point, and
+	// Robocopy's /SJ copies it as a link, so nothing was copied (rehearsal
+	// run 3, Part 7).
+	if o.log != nil {
+		o.log("Virtual disk attached as disk " + strconv.Itoa(diskNum) + ".")
 	}
-
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		vols, vErr := permVolumesOnDisk(diskNum)
 		if vErr == nil {
 			for _, vol := range vols {
+				letter := permFreeDriveLetter()
+				if letter == "" {
+					cleanupHandle()
+					return "", nil, errors.New("no drive letter is free to open the virtual disk copy")
+				}
+				mountRoot := letter + `\`
 				if err := permSetMountPoint(mountRoot, vol); err != nil {
 					continue
 				}
 				if _, sErr := os.Stat(filepath.Join(mountRoot, "Windows", "System32", "config", "SYSTEM")); sErr == nil {
+					if o.log != nil {
+						o.log("Virtual disk copy opened as " + letter + ".")
+					}
 					detach := func() {
 						_ = permRemoveMountPoint(mountRoot)
-						_ = os.Remove(mountRoot)
 						cleanupHandle()
 					}
 					return mountRoot, detach, nil
@@ -657,9 +664,18 @@ func (o *permWindowsOps) AttachVHDXReadOnly(vhdxPath string) (string, func(), er
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	_ = os.Remove(mountRoot)
 	cleanupHandle()
 	return "", nil, fmt.Errorf("no Windows volume became readable on attached virtual disk %s", vhdxPath)
+}
+
+// permFreeDriveLetter returns a drive letter ("T:") no volume uses, from Z
+// down to D, or "" when every letter is taken (rule 347).
+func permFreeDriveLetter() string {
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		return ""
+	}
+	return permPickFreeLetter(mask)
 }
 
 func permBringDiskOnline(number int) error {
@@ -799,6 +815,11 @@ func (o *permWindowsOps) CopySystem(srcRoot, hostRoot string, protect []string) 
 		}
 		return fmt.Errorf("robocopy exited with code %d", code)
 	}
+	// Rule 347: a copy that brought no Windows is a failure, whatever
+	// Robocopy's exit code says.
+	if _, err := os.Stat(filepath.Join(hostRoot, "Windows", "System32", "config", "SYSTEM")); err != nil {
+		return errors.New("the copy did not bring the moved server's Windows onto " + strings.TrimRight(hostRoot, `\`) + " (see permanent-robocopy.log)")
+	}
 	return nil
 }
 
@@ -858,32 +879,11 @@ func permLiveVolumeID(root string) ([]byte, error) {
 	if err != nil || returned < 48 {
 		return nil, fmt.Errorf("could not read partition layout of disk %d: %v", diskNum, err)
 	}
-	style := binary.LittleEndian.Uint32(layout[0:4])
-	count := int(binary.LittleEndian.Uint32(layout[4:8]))
-	if style == 1 { // GPT
-		for i := 0; i < count; i++ {
-			off := 48 + i*144
-			if off+112 > int(returned) {
-				break
-			}
-			sOff := int64(binary.LittleEndian.Uint64(layout[off+8 : off+16]))
-			if sOff == partStart {
-				id := make([]byte, 24)
-				copy(id[0:8], "DMIO:ID:")
-				copy(id[8:24], layout[off+96:off+112])
-				return id, nil
-			}
-		}
-		return nil, fmt.Errorf("GPT partition at offset %d not found on disk %d", partStart, diskNum)
+	id, err := permVolumeIDFromLayout(layout[:returned], partStart)
+	if err != nil {
+		return nil, fmt.Errorf("disk %d: %v", diskNum, err)
 	}
-	if style == 0 { // MBR
-		sig := binary.LittleEndian.Uint32(layout[8:12])
-		id := make([]byte, 12)
-		binary.LittleEndian.PutUint32(id[0:4], sig)
-		binary.LittleEndian.PutUint64(id[4:12], uint64(partStart))
-		return id, nil
-	}
-	return nil, fmt.Errorf("unexpected partition style %d on disk %d", style, diskNum)
+	return id, nil
 }
 
 func (o *permWindowsOps) SetMountedDevicesC(hostRoot, hostVolumeIDBase64 string) error {
