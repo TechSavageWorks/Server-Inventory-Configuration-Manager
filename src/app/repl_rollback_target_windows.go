@@ -3,6 +3,11 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
 	"path/filepath"
 	"time"
 )
@@ -14,7 +19,9 @@ import (
 // second copy of a server that runs again; and the stopped cutover is marked
 // rolled back, so the next Cut over runs every step again. It returns what
 // it did, in plain words, for the dialog ("" when nothing here belonged to
-// the job).
+// the job). Rule 344: a boot entry goes even after this computer started
+// from the copy and was switched back, and a console whose target is
+// another computer asks that target's service to run this.
 func (a *application) lmCleanTarget(job string) string {
 	if job == "" || permIsNativeVHDBoot() {
 		return ""
@@ -26,7 +33,7 @@ func (a *application) lmCleanTarget(job string) string {
 		} else {
 			note = "This computer's preparation to start as the old server was removed, so restarting it keeps it as it is."
 		}
-	} else if rec := a.bhLoadRecord(); rec != nil && rec.Job == job && rec.RestartAt.IsZero() && bhUndoAllowed(rec) == nil {
+	} else if rec := a.bhLoadRecord(); bhRollbackReleases(rec, job) {
 		folder, _, receiver, err := a.bhCopies()
 		if err == nil {
 			_, err = a.bhScript("Undo", filepath.Join(folder, rec.Copy), rec.Entry, "", nil)
@@ -48,5 +55,101 @@ func (a *application) lmCleanTarget(job string) string {
 		}
 		note += "The next Cut over runs every step again."
 	}
+	// Rule 344: the drives' final copy ended their passes; the old server
+	// runs again, so they copy its changes between rounds again.
+	if plan := a.vsPlanCopy(); plan != nil && plan.Job == job {
+		resumed := false
+		for _, p := range plan.Pairs {
+			if p.FinalOK || p.LastFinal {
+				a.vsSetPair(p.Letter, func(q *vsPair) { q.FinalOK, q.LastFinal = false, false })
+				resumed = true
+			}
+		}
+		if resumed {
+			if note != "" {
+				note += " "
+			}
+			note += "The drive copies run again between rounds."
+		}
+	}
 	return note
+}
+
+// lmCleanRemoteTarget asks the paired Target Service that received the job
+// to do what lmCleanTarget does on its own computer (rule 344): a console
+// whose target is another computer otherwise leaves that target's boot
+// entry and its hold on the copy, so the copied disk never replicates
+// again. It returns what happened, in plain words ("" when no paired target
+// holds this job).
+func (a *application) lmCleanRemoteTarget(console *replConsole, agentID, agent, job string) string {
+	targets := a.replTargets()
+	if targets == nil || console == nil || job == "" {
+		return ""
+	}
+	var spec *replJobSpec
+	if rows, _ := console.Rows(); rows != nil {
+		for _, row := range rows {
+			if row.ID != agentID {
+				continue
+			}
+			for i := range row.Live.Jobs {
+				if row.Live.Jobs[i].Spec.ID == job {
+					s := row.Live.Jobs[i].Spec
+					spec = &s
+				}
+			}
+		}
+	}
+	var target replTargetRow
+	found := false
+	if spec != nil {
+		target, found = targets.FindByReceiver(spec.Receiver.Address, spec.Receiver.Thumbprint)
+	}
+	if !found {
+		for _, row := range targets.List() {
+			if row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, agent, job) {
+				target, found = row, true
+				break
+			}
+		}
+	}
+	if !found {
+		return ""
+	}
+	if info := target.Live.Info; info != nil && !lmHasCapability(info.Capabilities, "rollback-release") {
+		return "The target " + target.Name + " runs an older version and still holds the copy. Update its Target Service, then choose Roll back again."
+	}
+	client, err := targets.Client(target.ID)
+	if err != nil {
+		return "The target " + target.Name + " was not told about the rollback (" + err.Error() + "). Choose Roll back again."
+	}
+	body, _ := json.Marshal(map[string]string{"job": job})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	status, _, raw, err := client.Proxy(ctx, http.MethodPost, "rolled-back", "", body)
+	var answer struct {
+		Note  string `json:"note"`
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &answer)
+	if err == nil && status/100 != 2 {
+		err = errors.New(firstNonEmpty(answer.Error, fmt.Sprintf("HTTP %d", status)))
+	}
+	if err != nil {
+		return "The target " + target.Name + " was not told about the rollback (" + err.Error() + "). Choose Roll back again."
+	}
+	go targets.RefreshOne(context.Background(), target.ID)
+	if answer.Note == "" {
+		return ""
+	}
+	return "On " + target.Name + ": " + answer.Note
+}
+
+func lmHasCapability(caps []string, want string) bool {
+	for _, c := range caps {
+		if c == want {
+			return true
+		}
+	}
+	return false
 }
