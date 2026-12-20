@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBootHerePicksEveryDiskOfTheRound(t *testing.T) {
@@ -194,5 +195,22 @@ func TestSwapRamdiskPathHasNoSpace(t *testing.T) {
 	}
 	if !swapKept("SIMMSwap") {
 		t.Fatal("the swap must leave SIMMSwap at the root")
+	}
+}
+
+// Rule 344: Roll back the move releases the copy for that job even after
+// this computer started from it once and was switched back.
+func TestBootHereRollbackReleasesAfterASwitchBack(t *testing.T) {
+	rec := &bhRecord{Copy: "s-disk0.vhdx", Job: "j1", Entry: "{8dc20341-fc2b-11f1-8fed-00155d010619}", RestartAt: time.Now()}
+	if !bhRollbackReleases(rec, "j1") {
+		t.Fatal("a copy started once and switched back must be released by its job's rollback")
+	}
+	if bhRollbackReleases(rec, "other") || bhRollbackReleases(rec, "") || bhRollbackReleases(nil, "j1") {
+		t.Fatal("only the job's own rollback releases its copy")
+	}
+	removed := *rec
+	removed.Removed = true
+	if bhRollbackReleases(&removed, "j1") {
+		t.Fatal("a removed entry is not removed again")
 	}
 }

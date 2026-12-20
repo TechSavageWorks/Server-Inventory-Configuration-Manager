@@ -311,6 +311,16 @@ func bhUndoAllowed(r *bhRecord) *userMsg {
 	return nil
 }
 
+// bhRollbackReleases says whether Roll back the move removes this
+// computer's boot entry for job and releases the copy it holds (rule 344).
+// The caller has already refused while this computer runs from a copy, so a
+// recorded restart only means the computer started from the copy before and
+// was switched back to its own Windows: the entry and the hold go then too,
+// or no later round ever copies that disk again.
+func bhRollbackReleases(rec *bhRecord, job string) bool {
+	return rec != nil && job != "" && rec.Job == job && bhUndoAllowed(rec) == nil
+}
+
 func bhB64(data []byte) string { return base64.StdEncoding.EncodeToString(data) }
 
 // bhHoldReason holds a prepared copy on the receiver, so no later round
