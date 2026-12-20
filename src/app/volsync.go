@@ -1250,6 +1250,49 @@ func vsRememberKey(host string) string { return "volsync:" + strings.ToLower(str
 
 // vsDue: a drive whose last copy was interrupted copies again at once; others
 // when their schedule says so.
+// vsSyncJobMismatch refuses a job's Sync now (rule 336) when this computer's
+// drive plan is not that job's: the request named a job, and the plan is
+// missing, bound to no job, or bound to another. A request that names no
+// job (this computer's own Data drives page) is not checked here.
+func vsSyncJobMismatch(plan *vsPlan, agent, job string) *userMsg {
+	job, agent = strings.TrimSpace(job), strings.TrimSpace(agent)
+	if job == "" {
+		return nil
+	}
+	if plan != nil && plan.Job == job && (agent == "" || plan.Agent == agent) {
+		return nil
+	}
+	return &userMsg{
+		Say: "This computer's drive copies do not belong to this job, so nothing was copied.",
+		Do:  "Open the job again and choose Sync now; its drives are copied on its target server.",
+	}
+}
+
+// vsServiceReadNeedsAccount is the refusal of a drive read on a Target
+// Service with no account (rule 336): it runs as Local System, so the old
+// server would see this computer's account and refuse its admin shares.
+func vsServiceReadNeedsAccount(host string) *userMsg {
+	return &userMsg{
+		Say: "The target server reads " + host + "'s drives itself, as its Local System account, which " + host + " does not let in.",
+		Do:  "Choose Read as: A different account, and type an administrator of " + host + ". The drive copies use the same account.",
+	}
+}
+
+// vsFirstPassDue: a drive of a saved job that has never been copied is due
+// at once (rule 336), whatever Full check every says. Live quick copies only
+// follow a drive after a pass, and Full check every can be off, so without
+// this the first copy waited for a Sync now nobody was told to press. A plan
+// bound to no job (one left by reading drives) never starts by itself.
+func vsFirstPassDue(plan *vsPlan, p vsPair, now time.Time) bool {
+	if plan == nil || plan.Job == "" || plan.Paused || plan.JobUnavailable || plan.Native != nil {
+		return false
+	}
+	if p.Dest == "" || p.FinalOK || p.LastFinal || p.State != "" || !p.LastPass.IsZero() {
+		return false
+	}
+	return !vsStillFilling(p, now)
+}
+
 func vsDue(p vsPair, every int, now time.Time) bool {
 	if p.Dest == "" || p.FinalOK {
 		return false
