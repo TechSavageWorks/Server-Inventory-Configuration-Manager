@@ -30516,7 +30516,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
            !Number.isSafeInteger(fresh.access.version)||fresh.access.version<r.access.version){
           var again=err&&xhr&&[0,408,502,503,504].indexOf(xhr.status)>=0&&attempt<pollRetryDelays.length;
           var box=isoPage('Check client isolation');
-          rcProblem(box,again?'Waiting for a fresh status. SIMM will check again automatically.':'The current job could not be confirmed. Check the paired service and both adapters.');
+          rcProblem(box,again?'Could not read the latest status. Checking again automatically.':'The current job could not be confirmed. Check the paired service and both adapters.');
           rcAdd(box,'p','migrate-help','Keep clients isolated. Checking status never repeats a restart, network change or client approval.');
           if(err){var detail=rcAdd(box,'details','rc-detail');rcAdd(detail,'summary','','Details');rcAdd(detail,'p','selectable',err);}
           rcButton(box,'Check now','retry-status',function(){isoWatch(v,r,0,true);});
@@ -30548,7 +30548,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     isoFacts(box,a);
     if(a.choice.applications&&a.state.indexOf('test-')===0){
       var result=r.application;
-      rcAdd(box,'p','migrate-help',result?((({pass:'Pass · ',review:'Review · ',fail:'Fail · '})[result.verdict]||'')+(result.at&&result.at.indexOf('0001')!==0?fmtWhen(result.at)+' · ':'')+result.message):'Ordinary clients remain blocked. SIMM checks the Target Service automatically.');
+      rcAdd(box,'p','migrate-help',result?((({pass:'Pass · ',review:'Review · ',fail:'Fail · '})[result.verdict]||'')+(result.at&&result.at.indexOf('0001')!==0?fmtWhen(result.at)+' · ':'')+result.message):'Ordinary clients remain blocked. Checking the Target Service automatically.');
     }
     var bar=rcAdd(box,'div','migrate-row');
     function option(key,label,primary){rcButton(bar,label,key,function(){isoConfirm(v,key,label);},primary);}
@@ -30800,7 +30800,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       var jobs=vmArr(live&&live.jobs).filter(function(j){return j&&j.spec&&j.spec.id===r.reverseJob;});
       var job=jobs.length===1&&jobs[0],s=job&&job.status;
       if(!data||!live||!live.reachable||live.error||!(age>=0&&age<=60000&&seen>=Date.parse(review.at))){
-        return wait('Waiting for a fresh report from the replacement. Keep clients blocked. SIMM checks again automatically.');
+        return wait('Waiting for a fresh report from the replacement. Keep clients blocked. The status updates automatically.');
       }
       if(!a||!r.id||!r.reverseJob||r.access.state!=='blocked'||r.access.pending||a.agent!==r.agent||a.job!==r.job||a.reverseJob!==r.reverseJob||a.version!==r.access.version||
          a.state!=='blocked'||a.pending||r.recoveryHold||!s||job.spec.returnID!==r.id||!job.spec.reviewOnInterrupt){

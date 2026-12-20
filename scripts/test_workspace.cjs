@@ -5772,7 +5772,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await snap('waiting');
   miss=true;
   record.access.startup={grant:{},state:'confirmed',at:now,evidence:{started:'2026-12-12T09:58:04Z',result:'restored'}};record.access.version++;
-  await box.getByText(/Waiting for a fresh status/).waitFor({timeout:12000});
+  await box.getByText(/Could not read the latest status/).waitFor({timeout:12000});
   assert.equal(await action('test').count(),0);
   assert.equal(await action('open').count(),0);
   assert.equal(missed,1);
