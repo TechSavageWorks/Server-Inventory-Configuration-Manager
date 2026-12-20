@@ -5674,11 +5674,21 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const job={spec,rpoSeconds:60,status:{state:'idle',rounds:3,recoveryPoint:when,disks:[]}};
   Object.assign(f.repl,{agents:[{id:'ag1',name:'APPS',address:'apps.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job],alerts:[]}}],summary:{agents:1,jobs:1,healthy:1}});
   const fields={original:'Original <one>',replacement:'Standby',tcp:'443, 8443',udp:'5001',testIP:'192.0.2.30'};
-  let record,preview,opened=false,lost=true;
+  let record,preview,opened=false,lost=true,resolveBlock=false,readBack='',pendingReads=0;
   const calls=[];
   await p.route('**/api/repl/reverse',async route=>{
     const send=json=>route.fulfill({json:{ok:true,...json}});
-    if(route.request().method()==='GET'){return send({isolation:record?[record]:[],records:[]});}
+    if(route.request().method()==='GET'){
+      if(record&&record.access.pending){
+        pendingReads++;
+        if(resolveBlock){record.access.pending='';record.access.state='blocked';record.access.version++;}
+      }
+      if(readBack==='offline'){readBack='changed';return route.fulfill({status:503,json:{error:'Unavailable'}});}
+      if(readBack==='changed'){return send({isolation:[{...record,job:'other'}]});}
+      if(readBack==='duplicate'){return send({isolation:[record,record]});}
+      if(readBack==='stale'){return send({isolation:[{...record,access:{...record.access,version:1}}]});}
+      return send({isolation:record?[record]:[],records:[]});
+    }
     const q=route.request().postDataJSON();calls.push(q.action);
     if(q.action==='access-preview'){
       assert.deepEqual(q.access,{...fields,restore:false});assert.equal(q.agent,ref.agent);assert.equal(q.job,ref.job);
@@ -5697,7 +5707,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
       }
       record.access.pending='';
       if(q.action==='access-block'){record.access.state='blocked';}
-      else if(q.action==='access-test'){record.access.state='test-replacement';}
+      else if(q.action==='access-test'){
+        record.access.state='test-replacement';readBack='offline';
+        return route.fulfill({status:502,json:{error:'Missing admission reply'}});
+      }
       else if(q.action==='access-open'){assert.equal(q.read,'old');assert.equal(q.readBack,'new');record.access.state='replacement';opened=true;}
       else{throw new Error('unexpected action '+q.action);}
     }
@@ -5713,13 +5726,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await box.locator('one').count(),0);assert((await box.textContent()).includes('443,8443'));
   await action('apply').click();assert.deepEqual(calls,['access-preview']);await confirm();
   await action('check').click();await box.getByText(/Checked now/).waitFor();await snap('active');
-  await action('block').click();await confirm();await action('reload').click();
-  await box.getByText(/Unconfirmed/).waitFor();assert.equal(await action('test').count(),0);assert.equal(await action('open').count(),0);
-  await action('block').click();await confirm();await action('test').click();await confirm();
+  await action('block').click();await confirm();
+  await box.getByText(/Unconfirmed/).waitFor();
+  assert.match(await box.innerText(),/No reply from host/);
+  for(const k of ['test','open','apply','block']){assert.equal(await action(k).count(),0);}
+  resolveBlock=true;
+  await box.getByText(/Saved status · Both blocked/).waitFor({timeout:15000});
+  assert(pendingReads>=2);assert.equal(await action('test').count(),0);
+  assert.deepEqual(calls,['access-preview','access-enable','access-check','access-block']);
+  await action('check').click();await action('test').click();await confirm();
+  await box.getByText(/No matching status/).waitFor({timeout:15000});
+  assert.equal(readBack,'changed');await action('reload').waitFor();
+  for(const result of ['duplicate','stale','valid']){
+    for(const k of ['test','open','check','block','apply']){assert.equal(await action(k).count(),0);}
+    readBack=result;
+    await Promise.all([p.waitForResponse(r=>r.url().endsWith('/api/repl/reverse')&&r.request().method()==='GET'),action('reload').click()]);
+    await action('reload').waitFor();
+  }
+  await box.getByText(/Saved status · Test client only on replacement/).waitFor();
+  assert.match(await box.innerText(),/Missing admission reply/);
+  assert.equal(await action('open').count(),0);
+  assert.deepEqual(calls,['access-preview','access-enable','access-check','access-block','access-check','access-test']);
+  await action('check').click();
   await action('open').click();await p.setViewportSize({width:410,height:720});await field('read').waitFor();await snap('compact');
   assert(await box.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'client isolation clipped');
   for(const [k,v] of Object.entries({read:'old',expected:'old',write:'new',readBack:'new'})){await field(k).fill(v);}
   await confirm();await box.getByText(/Replacement open/).waitFor();assert(opened);assert.deepEqual(f.dialogs,[]);
+  assert.deepEqual(calls,['access-preview','access-enable','access-check','access-block','access-check','access-test','access-check','access-open']);
   await p.locator('#isoClose').click();
  }finally{await f.close();}});
 
@@ -5731,10 +5764,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const fields={original:'Original',replacement:'Standby',tcp:'443',udp:'5001',testIP:'192.0.2.30'};
   const profile={addresses:[{ip:'192.0.2.10',prefix:24},{ip:'2001:db8:7::10',prefix:64}],routes:[{gateway:'192.0.2.1',metric:10}],dns:['192.0.2.53']};
   const preview={choice:{...fields,restore:true,background:true},host:'Host',network:'Private',profile};
-  const calls=[];let record;
+  const calls=[];let record,miss=false,wrongJob=false,missed=0;
   await p.route('**/api/repl/reverse',async route=>{
     const reply=json=>route.fulfill({json:{ok:true,...json}});
-    if(route.request().method()==='GET'){return reply({isolation:record?[record]:[],records:record&&record.guided?[record]:[]});}
+    if(route.request().method()==='GET'){
+      if(miss){miss=false;missed++;return route.fulfill({status:503,json:{error:'Synthetic status interruption'}});}
+      if(wrongJob){return reply({isolation:[{...record,job:'different-job'}]});}
+      return reply({isolation:record?[record]:[],records:record&&record.guided?[record]:[]});
+    }
     const q=route.request().postDataJSON();calls.push(q.action);
     if(q.action==='access-preview'){assert.deepEqual(q.access,preview.choice);return reply({access:preview,reviewed:'tag',serving:'original',name:'Orders'});}
     if(q.action==='access-enable'){
@@ -5749,6 +5786,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpIsolation');
   assert(await field('restore').isChecked());
   assert(!await field('background').isChecked());
+  assert.match(await box.innerText(),/approve each restart, test access and ordinary access separately/);
+  assert(!await field('applications').isChecked());
+  assert.doesNotMatch(await box.innerText(),/add MSSQLSERVER/);
+  await field('applications').check();
+  assert.match(await box.innerText(),/Review isolation can add MSSQLSERVER.*even if a later check fails/);
+  assert.match(await box.innerText(),/one test file and one SQL row.*reads both back/);
+  assert.match(await box.innerText(),/verify network access as a standard user/);
+  await field('applications').uncheck();
+  assert.doesNotMatch(await box.innerText(),/add MSSQLSERVER/);
+  assert.deepEqual(calls,[]);
   await field('background').check();await field('restore').uncheck();
   await action('preview').click();
   assert.match(await p.locator('#isoMessage').innerText(),/Enable automatic startup/);assert.deepEqual(calls,[]);
@@ -5766,7 +5813,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   record.access.startup.message='Waiting for the paired source to report the verified final copy. Keep clients blocked.';
   await viaTask(f,'#rpIsolation');await box.getByText(/Waiting for the paired source/).waitFor();
   await snap('waiting');
+  miss=true;
   record.access.startup={grant:{},state:'confirmed',at:now,evidence:{started:'2026-12-12T09:58:04Z',result:'restored'}};record.access.version++;
+  await box.getByText(/Could not read the latest status/).waitFor({timeout:12000});
+  assert.equal(await action('test').count(),0);
+  assert.equal(await action('open').count(),0);
+  assert.equal(missed,1);
   await action('test').waitFor({timeout:15000});assert.match(await box.innerText(),/Missing addresses restored/);
   for(const label of ['Windows started','Network verified','Verified network settings']){assert((await box.innerText()).includes(label),label);}
   assert.equal(await action('open').count(),0);await snap('verified');
@@ -5797,9 +5849,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.locator('#rvDialog [data-rc-action="isolation"]').click();
   await box.getByText(/Database readback unconfirmed/).waitFor();
   assert.equal(await action('open').count(),0);
+  miss=true;
   record.application={at:now,passed:true,message:'Synthetic readbacks passed.'};
   await action('results').waitFor();await box.getByText(/Synthetic readbacks passed/).waitFor({timeout:15000});
   assert.equal(await action('open').count(),0);
+  assert.equal(missed,2);
   await p.locator('#isoClose').click();
   await p.locator('#rvDialog').getByText(/The Target Service verified the share/).waitFor();
   await p.locator('#rvDialog [data-rc-field="read"]').waitFor();
@@ -5807,8 +5861,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   record.guided.step='protection';record.guided.version++;
   await p.locator('#rvDialog [data-rc-action="isolation"]').click();
   await action('open').waitFor();
+  // A successful answer for a different job never inherits this approval.
+  wrongJob=true;
+  await action('results').click();await box.getByText(/current job could not be confirmed/).waitFor();
+  assert.equal(await action('open').count(),0);
+  wrongJob=false;
   record.recoveryHold='Startup approval expired. Keep clients blocked.';
-  await action('results').click();await box.getByText(/Startup approval expired/).waitFor();
+  await action('retry-status').click();await box.getByText(/Startup approval expired/).waitFor();
   assert.equal(await action('open').count(),0);
   assert.deepEqual(calls,['access-preview','access-enable']);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
@@ -5820,6 +5879,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs,alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:0,behind:0,failing:0,paused:1,cutOver:1,alerts:0}});
   const g={version:3,step:'copying',writer:'replacement',reviewOnInterrupt:true,boundary:{point:now,host:'OAK'},events:[]};
   const record={id:'rv1',agent:'ag1',job:'j1',name:'Orders',server:'APP01',state:'protecting',reverseJob:'jr',guided:g,access:{state:'blocked',version:5,choice:{applications:true,restore:true}}};
+  const live=f.repl.agents[0].live,status=jobs[1].status;
+  Object.assign(jobs[1].spec,{reviewOnInterrupt:true,returnID:record.id});
+  f.repl.isolation=[{id:record.id,agent:record.agent,job:record.job,reverseJob:record.reverseJob,version:record.access.version,state:'blocked'}];
   await p.route('**/api/repl/reverse',async route=>{
     const send=json=>route.fulfill({json:{ok:true,...json}});
     if(route.request().method()==='GET'){return send({records:[record]});}
@@ -5834,7 +5896,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     assert.equal(q.action,'resume-return');assert.equal(q.reviewed,'reviewed');assert.equal(q.evidence,'reconciled');
     assert(q.sole&&q.services&&q.confirm==='APP01');
     g.hold='';g.writer='frozen';g.recovered={report:'recovery-1',at:now,digest:q.reviewed,loss:{expected:3}};g.version++;
-    jobs[1].status.state='idle';return send({record});
+    live.observed=new Date().toISOString();
+    Object.assign(status,{state:'syncing',returnReview:q.reviewed,rescanNext:true,consistent:false});return send({record});
   });
   const box=p.locator('#rvStep'),action=a=>box.locator('[data-rc-action="'+a+'"]'),field=k=>box.locator('input[data-rc-field="'+k+'"]:visible');
   await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpReverse');
@@ -5847,7 +5910,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await action('edit-report').click();await report.fill('reconciled');await action('preview').click();
   await field('sole').check();await field('services').check();await field('confirm').fill('APP01');
   await action('resume-return').click();await box.getByText('Last recovery review').waitFor();
-  assert.match(await box.innerText(),/Reopen this return when the new disk comparison finishes/);
+  const refresh=async text=>{await action('check-comparison').click();await box.getByText(text).waitFor();};
+  await refresh(/Comparing the disks again/);
+  assert.equal(await action('freeze').count(),0);
+  Object.assign(status,{state:'idle',consistent:true,rescanNext:false,recoveryPoint:live.observed,returnReview:'older'});
+  await refresh(/confirm this recovery review/);
+  assert.equal(await action('freeze').count(),0);
+  status.returnReview=g.recovered.digest;live.observed=new Date(Date.now()-90000).toISOString();
+  await refresh(/fresh report from the replacement/);
+  assert.equal(await action('freeze').count(),0);
+  live.observed=new Date().toISOString();f.repl.isolation[0].pending='block';
+  await refresh(/client blocks could not be confirmed/);
+  assert.equal(await action('freeze').count(),0);
+  // The ordinary GET poll must bring up the next step without closing this guide.
+  delete f.repl.isolation[0].pending;
+  await action('freeze').waitFor({timeout:15000});
+  assert.match(await box.innerText(),/Disk comparison complete/);
+  assert.equal(await field('sole').isChecked(),false);
+  assert.equal(await field('services').isChecked(),false);
+  await field('sole').check();
+  status.state='paused';
+  await refresh(/The comparison stopped/);
+  assert.equal(await action('freeze').count(),0);
+  status.state='idle';
+  await refresh(/Disk comparison complete/);
+  assert.equal(await field('sole').isChecked(),false);
+  live.reachable=false;
+  await refresh(/fresh report from the replacement/);
   assert.equal(await action('freeze').count(),0);
   assert.equal(await action('cutover').count(),0);assert.equal(await action('finish').count(),0);
   assert.deepEqual(calls.map(q=>q.action),['hold','template','preview','preview','resume-return']);
@@ -13599,6 +13688,35 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    assert.deepEqual(paths.filter(x=>x!=='/api/drive-expansion'),['/api/shutdown']);
    assert.deepEqual(errors,[]);
   }finally{await p.close();}
+ });
+ // Phase 7, rule 335. Fail the same status read that ended polling during a
+ // handoff. Let the page schedule its own retries and render real replies.
+ await check('The console recovers from one failed state read and resets the retry limit',async()=>{
+  const f=await fixture(browser),p=f.page,reads=[];
+  try{
+   await p.route(/\/api\/state(?:\?|$)/,route=>{
+    const request=route.request();
+    reads.push(request.method());
+    if(reads.length===2||reads.length===3){
+     f.state.computerName=reads.length===2?'LAB-RECONNECTED':'LAB-STILL-LIVE';
+     return route.continue();
+    }
+    return route.fulfill({status:503,json:{error:'Synthetic state read unavailable'}});
+   });
+   await p.waitForFunction(()=>document.querySelector('#serverName').textContent==='LAB-STILL-LIVE');
+   assert.equal(await p.locator('#statusConnection.bad').count(),0);
+   // The two successes must restore the full allowance. A new outage gets
+   // its initial request plus five retries before the UI stops accepting work.
+   await p.waitForFunction(()=>document.querySelector('#statusConnection.bad')?.textContent.includes('Disconnected'),null,{timeout:35000});
+   assert.deepStrictEqual(reads,Array(9).fill('GET'));
+   assert.equal(await p.locator('#serverName').textContent(),'LAB-STILL-LIVE');
+   assert.match(await p.locator('#appNoticeText').textContent(),/no longer connected/i);
+   for(const id of ['updateCheckButton','updateDownloadButton','updateInstallButton']){
+    assert(await p.locator('#'+id).isDisabled(),id+' stayed enabled after disconnect');
+   }
+   assert.deepStrictEqual(f.started,[]);
+   assert.deepStrictEqual(f.dialogs,[]);
+  }finally{await f.close();}
  });
  report.status='passed';
  }finally{await browser.close();}})().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1;}).finally(()=>fs.writeFileSync(out+'/results.json',JSON.stringify(report,null,2)));
