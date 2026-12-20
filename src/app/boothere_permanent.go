@@ -515,7 +515,10 @@ type permOfflineOps interface {
 
 // permCleanPartial removes only non-kept/non-protected root entries created at
 // root by a partially failed copy so Before permanent entries can move back.
-func permCleanPartial(root string, protect []string) error {
+// Rule 348: what cannot be deleted (Windows Recovery is refused files the
+// copied Windows protects) is moved aside into the kept folder aside, so the
+// target's own Windows and Users can always move back to the root.
+func permCleanPartial(root string, protect []string, aside string) error {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return err
@@ -526,11 +529,53 @@ func permCleanPartial(root string, protect []string) error {
 			continue
 		}
 		target := filepath.Join(root, e.Name())
-		if err := os.RemoveAll(target); err != nil && firstErr == nil {
-			firstErr = err
+		removeErr := os.RemoveAll(target)
+		if removeErr == nil {
+			continue
+		}
+		if aside != "" {
+			if mkErr := os.MkdirAll(filepath.Join(root, aside), 0700); mkErr == nil {
+				if os.Rename(target, filepath.Join(root, aside, e.Name())) == nil {
+					continue
+				}
+			}
+		}
+		if firstErr == nil {
+			firstErr = removeErr
 		}
 	}
 	return firstErr
+}
+
+// permAliasFolders lists the App Execution Alias folders of the copy at
+// srcRoot (every profile's AppData\Local\Microsoft\WindowsApps). Their .exe
+// files are reparse stubs only the running Windows can open, so Robocopy
+// fails them with error 1920 (rule 348, rehearsal run 3); Windows creates
+// them again when each app registers.
+func permAliasFolders(srcRoot string) []string {
+	tail := filepath.Join("AppData", "Local", "Microsoft", "WindowsApps")
+	patterns := []string{
+		filepath.Join(srcRoot, "Users", "*", tail),
+		filepath.Join(srcRoot, "Windows", "System32", "config", "systemprofile", tail),
+		filepath.Join(srcRoot, "Windows", "ServiceProfiles", "*", tail),
+	}
+	var out []string
+	for _, p := range patterns {
+		matches, _ := filepath.Glob(p)
+		for _, m := range matches {
+			if info, err := os.Lstat(m); err == nil && info.IsDir() {
+				out = append(out, m)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// permAsideName names the kept folder for a failed copy's leftovers: it
+// starts with "Before permanent " so later moves and copies skip it.
+func permAsideName(before string) string {
+	return before + " unfinished copy"
 }
 
 // permPutBack moves every completed root->before rename back to root, newest first.
@@ -706,8 +751,10 @@ func permRunOffline(root, marker string, now time.Time, ops permOfflineOps, log 
 	rollbackCopy := func(stepErr error) permResult {
 		safeDetach()
 		log("Cleaning partial copied files and putting existing items back: " + stepErr.Error())
-		if cleanErr := permCleanPartial(root, protect); cleanErr != nil {
+		if cleanErr := permCleanPartial(root, protect, permAsideName(j.Before)); cleanErr != nil {
 			log("Partial cleanup note: " + cleanErr.Error())
+		} else if _, statErr := os.Stat(filepath.Join(root, permAsideName(j.Before))); statErr == nil {
+			log("Copied items Windows Recovery could not delete were moved into " + permAsideName(j.Before) + "; delete that folder after the server starts.")
 		}
 		res.PutBack = permPutBack(&j, journalPath, log) == nil
 		return finish(stepErr)

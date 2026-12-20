@@ -795,6 +795,9 @@ func (o *permWindowsOps) CopySystem(srcRoot, hostRoot string, protect []string) 
 			args = append(args, p)
 		}
 	}
+	// Rule 348: App Execution Alias stubs cannot be read outside their own
+	// Windows (error 1920); Windows creates them again.
+	args = append(args, permAliasFolders(srcRoot)...)
 	args = append(args,
 		"/XF", "pagefile.sys", "hiberfil.sys", "swapfile.sys", "bootmgr", "bootmgr.efi", "BOOTNXT",
 		"/NP", "/NDL", "/NFL", "/BYTES",
