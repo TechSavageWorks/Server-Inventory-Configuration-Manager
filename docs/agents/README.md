@@ -523,3 +523,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [342](rules/341-350.md#rule-342) | The live capture driver is lab only until Microsoft signs it |
 | [343](rules/341-350.md#rule-343) | Live capture streams writes between rounds |
 | [344](rules/341-350.md#rule-344) | Roll back the move releases the target's copy, also on a remote target |
+| [345](rules/341-350.md#rule-345) | The moved server's address restart starts the moved server again |
