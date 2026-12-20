@@ -64,6 +64,38 @@ type bhFacts struct {
 	WinRE       *sfWinRE        `json:"winre,omitempty"`
 }
 
+// bhParseResult reads Switch-ToCopy.ps1's Result.json (rule 337). Any
+// output a PowerShell function leaves on the pipeline becomes part of its
+// return value, so Write-Result (Invoke-Prepare) can write an array with
+// the result object last: that object is the answer.
+func bhParseResult(data []byte) (bhResult, error) {
+	var result bhResult
+	data = []byte(strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff")))
+	err := json.Unmarshal(data, &result)
+	if err == nil {
+		return result, nil
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(data, &items) != nil {
+		return bhResult{}, err
+	}
+	for i := len(items) - 1; i >= 0; i-- {
+		var probe map[string]json.RawMessage
+		if json.Unmarshal(items[i], &probe) != nil {
+			continue
+		}
+		if _, ok := probe["ok"]; !ok {
+			continue
+		}
+		var last bhResult
+		if e := json.Unmarshal(items[i], &last); e != nil {
+			return bhResult{}, e
+		}
+		return last, nil
+	}
+	return bhResult{}, err
+}
+
 // bhResult is the script's answer for any mode.
 type bhResult struct {
 	OK           bool                `json:"ok"`

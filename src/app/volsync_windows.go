@@ -1405,7 +1405,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 				if a.vsActiveLocked(p.Letter) {
 					continue // its own pass runs; another drive does not wait for it
 				}
-				if vsDue(p, plan.Every, time.Now()) {
+				if vsDue(p, plan.Every, time.Now()) || vsFirstPassDue(plan, p, time.Now()) {
 					due = append(due, p.Letter)
 					continue
 				}
@@ -1614,6 +1614,17 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			return
 		}
 		host = kerberosName(host)
+		// Rule 336: the Target Service runs as Local System, so "My current
+		// sign-in" reaches the old server as this computer's account, which
+		// its admin shares refuse. Its copies need a saved account anyway.
+		if a.serviceMode && strings.TrimSpace(input.User) == "" {
+			if u, pw, ok := vsFindRememberedAccountForSource(a.vcRememberStore(), host); ok {
+				input.User, input.Password = u, pw
+			} else {
+				fail(http.StatusBadRequest, vsServiceReadNeedsAccount(host))
+				return
+			}
+		}
 		closer, err := replConnectIPC(host, strings.TrimSpace(input.User), input.Password)
 		if err != nil {
 			fail(http.StatusBadRequest, &userMsg{Say: "The old server " + host + " could not be reached.", Do: "Check the name and the account, then read again.", Details: err.Error()})
@@ -1898,6 +1909,14 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		if !check.allowedLocked(&a.volsync) {
 			a.volsync.mu.Unlock()
 			fail(http.StatusConflict, vsCheckMessage(errVSJobChanged))
+			return
+		}
+		// Rule 336: a job's Sync now copies only into that job's own plan. A
+		// plan left on this computer by an earlier read (bound to no job, or
+		// to another) is never copied in its place.
+		if m := vsSyncJobMismatch(plan, input.Agent, input.Job); m != nil {
+			a.volsync.mu.Unlock()
+			fail(http.StatusConflict, m)
 			return
 		}
 		if a.serviceMode && plan != nil && strings.TrimSpace(plan.User) == "" {

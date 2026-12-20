@@ -531,9 +531,15 @@ func (a *application) bhScript(mode, image, entry, list string, input any) (*bhR
 		}
 		return nil, errors.New("the step wrote no result")
 	}
-	var result bhResult
-	if err := json.Unmarshal(trimBOM(data), &result); err != nil {
-		return nil, errors.New("the step's result could not be read")
+	result, err := bhParseResult(data)
+	if err != nil {
+		// Rule 337: keep what the step wrote, so the cause can be read; the
+		// step's folder is removed when this returns.
+		kept := filepath.Join(work, "Result-unreadable-"+time.Now().UTC().Format("20060102-150405")+".json")
+		if os.MkdirAll(work, 0700) == nil && os.WriteFile(kept, data, 0600) == nil {
+			logFn("The step's result could not be read (" + err.Error() + "); it is kept in " + kept + ".")
+		}
+		return nil, errors.New("the step's result could not be read (" + err.Error() + ")")
 	}
 	if !result.OK {
 		message := result.Error

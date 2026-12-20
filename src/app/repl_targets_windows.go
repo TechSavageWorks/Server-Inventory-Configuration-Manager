@@ -293,6 +293,28 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	return true
 }
 
+// lcTargetHoldsPlan says whether the paired Target Service targetID holds
+// the job's bound drive plan (rule 337): asked just now, or as last read.
+func (a *application) lcTargetHoldsPlan(ctx context.Context, targetID, agentID, jobID string) bool {
+	targets := a.replTargets()
+	targetID = strings.TrimSpace(targetID)
+	if targets == nil || targetID == "" || jobID == "" {
+		return false
+	}
+	for _, row := range targets.List() {
+		if row.ID != targetID {
+			continue
+		}
+		if client, err := targets.Client(row.ID); err == nil {
+			if info, err := client.Info(ctx); err == nil {
+				return volSyncPlanMatchesJob(info.VolSyncPlan, agentID, jobID)
+			}
+		}
+		return row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, agentID, jobID)
+	}
+	return false
+}
+
 func volSyncPlanMatchesJob(plan *vsPlan, agentID, jobID string) bool {
 	return plan != nil && plan.Job != "" && plan.Job == jobID && (plan.Agent == "" || plan.Agent == agentID)
 }
