@@ -379,7 +379,7 @@ func (a *replAgent) startLiveLocked(job *replJob) {
 			job.status.LastSent = sent
 			job.status.TotalSent += sent
 			job.status.LiveAt = batch.At
-			job.status.Message = fmt.Sprintf("Live: up to date as of %s UTC. Next round at %s UTC.", batch.At.Format("15:04:05"), job.status.NextRun.Format("15:04"))
+			job.status.Message = fmt.Sprintf("Live: up to date as of %s. Next round at %s.", uiClockSec(batch.At), uiClock(job.status.NextRun))
 		})
 		a.mu.Lock()
 		defer a.mu.Unlock()
