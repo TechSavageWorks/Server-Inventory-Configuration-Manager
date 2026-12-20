@@ -193,6 +193,11 @@ type replJobSpec struct {
 	// reads would keep less (prodguard.go). nil uses replDefaultSpace;
 	// both values 0 turn the check off.
 	Space *replSpace `json:"space,omitempty"`
+	// LiveCapture streams writes between rounds through the live capture
+	// driver when it is loaded (repl_livecap.go, rules 336-337). An
+	// additional method: rounds stay. No control sets it until the driver
+	// is Microsoft-signed; older agents ignore it.
+	LiveCapture bool `json:"liveCapture,omitempty"`
 }
 
 // replSpace is the free space a replication job keeps on its source volumes.
@@ -392,6 +397,9 @@ type replJobStatus struct {
 	// Consistent is true while the receiver's disks hold exactly the last
 	// recovery point: after a finished round and until the next one starts.
 	Consistent bool `json:"consistent"`
+	// LiveAt is the marker the live capture stream last sent (rule 337);
+	// zero when the job is not streaming.
+	LiveAt time.Time `json:"liveAt,omitempty"`
 	// PauseAfterRound pauses the job when the running (or next) round
 	// finishes, so the receiver's disks stay at one recovery point (a test
 	// failover on a platform clones them).
@@ -656,6 +664,13 @@ type replJob struct {
 	// cutoverBy is the console that drives this job's cutover (a key id,
 	// replConsoleID); only it may act on the job while its lease is fresh.
 	cutoverBy string
+	// Live capture (repl_livecap.go): liveReady says the last round began
+	// capture; liveCancel stops the stream, which closes liveDone.
+	liveReady  bool
+	liveCancel context.CancelFunc
+	liveDone   chan struct{}
+	// liveNames is each disk's source name as the receiver recorded it.
+	liveNames map[string]string
 }
 
 // replParkedCutover is how long a cutover asked for on a paused job waits
@@ -1942,6 +1957,9 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			}
 			return errors.New("the job is stopping its round; delete it again in a moment")
 		}
+		if job.liveCancel != nil {
+			job.liveCancel() // the stream sees the job is gone and lets go of the driver
+		}
 		delete(a.jobs, id)
 		if forgetter, ok := a.platform.(interface{ Forget(job string) }); ok {
 			forgetter.Forget(id)
@@ -2037,6 +2055,11 @@ func (a *replAgent) Tick() {
 				changed = true
 			}
 		}
+		if job.liveCancel != nil && (state != replStateIdle || job.cutover || job.pending != nil || !replLiveWanted(job.spec) ||
+			job.spec.CutoverAt != nil && !now.Before(*job.spec.CutoverAt) || !now.Before(job.status.NextRun)) {
+			// A round, a pause, a cutover or a changed job takes over.
+			job.liveCancel()
+		}
 		if job.status.Native != nil || job.running || job.recovering || job.restartServices || state == replStatePaused || state == replStateCutover {
 			continue
 		}
@@ -2072,6 +2095,15 @@ func (a *replAgent) Tick() {
 			changed = true
 			continue
 		}
+		if job.liveCancel == nil && job.liveReady && state == replStateIdle && job.status.Failures == 0 && replLiveWanted(job.spec) &&
+			job.status.Consistent && now.Before(job.status.NextRun) {
+			a.startLiveLocked(job)
+			changed = true
+			continue
+		}
+		if job.liveCancel != nil {
+			continue // streaming; it ends itself when a round is due
+		}
 		if job.status.NextRun.IsZero() || !now.Before(job.status.NextRun) {
 			a.startLocked(job, false, false)
 			changed = true
@@ -2104,6 +2136,11 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 	if a.targetsBootDevice(job.spec) {
 		return errors.New(replOnDestination)
 	}
+	liveDone := job.liveDone
+	if job.liveCancel != nil {
+		job.liveCancel()
+	}
+	job.liveReady = false
 	ctx, cancel := context.WithCancel(context.Background())
 	job.running, job.cancel = true, cancel
 	job.status.LastStart = a.now().UTC()
@@ -2194,6 +2231,9 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 				a.mu.Unlock()
 			}
 		}()
+		if liveDone != nil {
+			<-liveDone // the stream lets go of the driver first
+		}
 		if cutover {
 			a.runCutover(ctx, job, spec, rescan)
 		} else {
@@ -2364,6 +2404,18 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 			a.mu.Unlock()
 		}
+		// Live capture starts before the snapshot (P0), so the stream that
+		// follows this round misses nothing (repl_livecap.go). A cutover
+		// copies by its final round alone.
+		if final || len(leftOut) > 0 || verifyCopy {
+			replLive.release(spec.ID)
+		} else if replLive.beginRound(roundCtx, spec, log) {
+			a.mu.Lock()
+			if live() {
+				job.liveReady = true
+			}
+			a.mu.Unlock()
+		}
 		opened, err := a.platform.OpenDisks(roundCtx, spec.ID, sources, spec.AllowLive, func(line string) {
 			activity("opening")
 			log(line)
@@ -2514,6 +2566,10 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 					d.Error = err.Error()
 				} else {
 					d.Size, d.Passes, d.Verified = result.State.Size, result.State.Passes, result.State.Verified
+					if job.liveNames == nil {
+						job.liveNames = map[string]string{}
+					}
+					job.liveNames[disk.Source] = source.Describe()
 					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = result.Progress.Chunks, result.Progress.Done, result.Progress.BytesRead+result.Progress.ExtraRead, result.Progress.BytesSent, result.Progress.Changed
 					d.WorkTotal, d.WorkDone = result.Progress.WorkTotal, result.Progress.WorkDone
 					d.VerifySeconds = result.VerifySeconds
@@ -3193,6 +3249,9 @@ func (a *replAgent) Stop() {
 	for _, job := range a.jobs {
 		if job.cancel != nil {
 			job.cancel()
+		}
+		if job.liveCancel != nil {
+			job.liveCancel()
 		}
 	}
 	a.mu.Unlock()

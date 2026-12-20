@@ -516,3 +516,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [334](rules/331-340.md#rule-334) | The agent's job records survive a power cut |
 | [335](rules/331-340.md#rule-335) | One failed state answer never closes the application |
 | [336](rules/331-340.md#rule-336) | The live capture driver is lab only until Microsoft signs it |
+| [337](rules/331-340.md#rule-337) | Live capture streams writes between rounds |

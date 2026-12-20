@@ -61,9 +61,14 @@ The control device is open to SYSTEM only and to one handle at a time.
 - 2026-12-13, Server 2025 Core VM on Hyper-V, package from commit 6c5eb93: loaded as a boot-start filter (`UpperFilters = volsnap,simmcap`), clean restarts. `livecaplab` passed four runs (plain and `-vss`, each before and with Driver Verifier standard checks): about 2,030 to 2,090 records per run, no overflow, every block in order, replay equal to the volume (about 57 MB compared per run), one application marker on each VSS run. No bug check. Ring memory 64 MB as set.
 - Installing while test signing was off made the VM unbootable. The future installer must check that Windows will accept the driver's signature on this boot before it adds the filter, and never add it otherwise.
 
+## Stage 2: Replicate servers (rule 337)
+
+Built and covered by tests, off until the driver is signed. A job whose saved spec has `"liveCapture": true` starts capture before each round's snapshot (marker P0), then streams every write to the receiver every 5 seconds between rounds, one crash marker per batch. Each batch is a short receiver session per disk (open, `ranges`, finish), so every disk's copy names the same marker. Anything the stream cannot carry exactly ends it and runs a round at once; rounds still run every hour and for every cutover. Live batches add one recovery point every 15 minutes. Lab use: install the driver as below, set `liveCapture` in the job, let one round finish, then watch the job show "Live: up to date as of …".
+
 ## Still to prove (stage 1 gate)
 
 
 - Load, start and stop on Server 2016 and 2022 lab VMs (2025 done), with Driver Verifier (standard flags plus low resources) for 72 hours under load.
 - The flush-and-hold request value and the position above `volsnap` and `fvevol`, on a real VSS snapshot.
-- Write-order proof: the copy rebuilt from the records at each marker matches an independent writer log.
+- Write-order proof: the copy rebuilt from the records at each marker matches an independent writer log (`livecaplab -order 4`, `src/livecaplab/order_windows.go`).
+- 72 hours of Driver Verifier under load: `livecaplab -soak 72h -out C:\soak.jsonl` repeats the plain, shadow copy (hourly) and write-order checks, one JSON line each.
