@@ -1017,3 +1017,25 @@ func permPickFreeLetter(mask uint32) string {
 	}
 	return ""
 }
+
+// permRootExcludes lists what the Windows Recovery copy leaves out, as full
+// paths under srcRoot so only the volume's own root items match (rule 349).
+// The "Before ..." patterns stay as names: Robocopy matches wildcards only
+// against names, and those folders exist only at the root.
+func permRootExcludes(srcRoot string, protect []string) (dirs, files []string) {
+	root := strings.TrimRight(srcRoot, `\/`)
+	join := func(name string) string { return root + `\` + name }
+	for _, d := range []string{"System Volume Information", "$RECYCLE.BIN", "Recovery", "Boot", "EFI", vsStageFolderName} {
+		dirs = append(dirs, join(d))
+	}
+	for _, p := range protect {
+		if p = strings.Trim(p, `\/`); p != "" {
+			dirs = append(dirs, join(p))
+		}
+	}
+	dirs = append(dirs, "Before move *", "Before permanent *")
+	for _, f := range []string{"pagefile.sys", "hiberfil.sys", "swapfile.sys", "bootmgr", "bootmgr.efi", "BOOTNXT"} {
+		files = append(files, join(f))
+	}
+	return dirs, files
+}
