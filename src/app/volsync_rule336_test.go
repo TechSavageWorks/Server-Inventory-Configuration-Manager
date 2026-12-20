@@ -27,42 +27,14 @@ func TestVSFirstPassDueOnlyForAJobsUncopiedDrive(t *testing.T) {
 		t.Fatal("control: vsDue alone never starts it (the field failure)")
 	}
 	cases := []vsFirstPassCase{
-		{
-			name:   "no job (a plan left by reading drives)",
-			change: func(p *vsPlan, q *vsPair, now time.Time) { p.Job = "" },
-		},
-		{
-			name:   "paused",
-			change: func(p *vsPlan, q *vsPair, now time.Time) { p.Paused = true },
-		},
-		{
-			name:   "job unavailable",
-			change: func(p *vsPlan, q *vsPair, now time.Time) { p.JobUnavailable = true },
-		},
-		{
-			name:   "no destination",
-			change: func(p *vsPlan, q *vsPair, now time.Time) { q.Dest = "" },
-		},
-		{
-			name: "already copied once",
-			change: func(p *vsPlan, q *vsPair, now time.Time) {
-				q.LastPass, q.State = now.Add(-time.Hour), "done"
-			},
-		},
-		{
-			name:   "running",
-			change: func(p *vsPlan, q *vsPair, now time.Time) { q.State = "running" },
-		},
-		{
-			name:   "final copy made",
-			change: func(p *vsPlan, q *vsPair, now time.Time) { q.FinalOK = true },
-		},
-		{
-			name: "a copy from before a restart still fills it",
-			change: func(p *vsPlan, q *vsPair, now time.Time) {
-				q.Rate, q.SampledAt = 2<<20, now.Add(-30*time.Second)
-			},
-		},
+		{"no job (a plan left by reading drives)", func(p *vsPlan, q *vsPair, now time.Time) { p.Job = "" }},
+		{"paused", func(p *vsPlan, q *vsPair, now time.Time) { p.Paused = true }},
+		{"job unavailable", func(p *vsPlan, q *vsPair, now time.Time) { p.JobUnavailable = true }},
+		{"no destination", func(p *vsPlan, q *vsPair, now time.Time) { q.Dest = "" }},
+		{"already copied once", func(p *vsPlan, q *vsPair, now time.Time) { q.LastPass, q.State = now.Add(-time.Hour), "done" }},
+		{"running", func(p *vsPlan, q *vsPair, now time.Time) { q.State = "running" }},
+		{"final copy made", func(p *vsPlan, q *vsPair, now time.Time) { q.FinalOK = true }},
+		{"a copy from before a restart still fills it", func(p *vsPlan, q *vsPair, now time.Time) { q.Rate, q.SampledAt = 2<<20, now.Add(-30*time.Second) }},
 	}
 	for _, c := range cases {
 		p, q := *plan, fresh
