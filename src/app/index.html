@@ -30439,15 +30439,78 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function isoPage(title){
     var box=byId('isoBody');box.textContent='';box.scrollTop=0;byId('isoTitle').textContent=title;byId('isoMessage').textContent='';return box;
   }
+  function isoMatchedStatus(r,list){
+    var matches=vmArr(list).filter(function(x){return x&&x.id===r.id;});
+    var fresh=matches.length===1&&matches[0],a=fresh&&fresh.access;
+    if(!r.id||!r.agent||!r.job||!r.access||!r.access.choice||!a||!a.choice||fresh.agent!==r.agent||fresh.job!==r.job||
+       !Object.prototype.hasOwnProperty.call(isoStates,a.state)||!Number.isSafeInteger(a.version)||
+       !Number.isSafeInteger(r.access.version)||a.version<r.access.version||a.host!==r.access.host||a.network!==r.access.network||
+       ['original','replacement','testIP','tcp','udp','restore','background','applications'].some(function(k){return a.choice[k]!==r.access.choice[k];})||
+       a.version===r.access.version&&(a.state!==r.access.state||a.pending!==r.access.pending)){return null;}
+    return fresh;
+  }
+  // A failed request can already have changed both adapters. Read the
+  // recorded outcome only. Never resend the request or infer ownership.
+  function isoReadAfterChange(v,r,box){
+    clearTimeout(v.timer);
+    var ticket=v.watch={},attempt=0,latest=r;
+    var note=rcAdd(box,'p','migrate-help','Checking the saved status automatically…');
+    note.setAttribute('role','status');
+    var controls=rcAdd(box,'div','migrate-row');
+    function current(){return isoView===v&&v.watch===ticket&&v.record===r&&!v.busy&&note.isConnected;}
+    function read(){
+      if(!current()){return;}
+      controls.textContent='';
+      var xhr=request('GET','/api/repl/reverse',null,function(err,data){
+        if(!current()){return;}
+        var found=!err&&isoMatchedStatus(latest,data&&data.isolation);
+        if(found){latest=found;}
+        var a=found&&found.access;
+        var retry=err?xhr&&[0,408,502,503,504].indexOf(xhr.status)>=0:a&&a.pending;
+        if(!a&&retry&&attempt<pollRetryDelays.length){note.textContent='The saved status is temporarily unavailable.';}
+        else if(!a){note.textContent='No matching status available. Check the paired service and the saved job.';}
+        else if(a.pending){note.textContent='Unconfirmed · inspect both adapters in Hyper-V. Do not repeat the change.';}
+        else if(a.version===r.access.version){note.textContent='No newer access record. Check both adapters and the current owner before continuing.';}
+        else{note.textContent='Saved status · '+isoSummary(a)+'. Verify both adapters and the current owner before continuing.';}
+        if(retry&&attempt<pollRetryDelays.length){
+          note.textContent+=' Checking status again automatically.';
+          v.timer=setTimeout(read,pollRetryDelays[attempt++]);return;
+        }
+        if(a&&!a.pending&&a.state!=='removed'){
+          rcButton(controls,'Check both adapters','check',function(){
+            if(!current()){return;}
+            isoSend(v,{action:'access-check',id:r.id,accessVersion:a.version},function(p){
+              var verified=isoMatchedStatus(found,[p.record]);
+              if(!verified||verified.access.pending||verified.access.version!==a.version||verified.access.state!==a.state||!p.checked){
+                note.textContent='The adapter check did not match the saved job. Keep clients isolated.';return;
+              }
+              isoStatus(v,verified,p);
+            });
+          });
+        }else if(a&&a.pending){
+          rcButton(controls,'Review recovery options','review-pending',function(){if(current()){isoStatus(v,found);}});
+        }
+        rcButton(controls,'Check saved status','reload',function(){attempt=0;read();});
+      });
+    }
+    read();
+  }
   function isoSend(v,body,done){
     if(v.busy||v!==isoView){return;}
     v.busy=true;byId('isoBody').inert=true;vmSetStatus('isoMessage',body?'Checking client access…':'Checking saved jobs…',false);
     request(body?'POST':'GET','/api/repl/reverse',body,function(err,data){
       if(v!==isoView){return;}
+      var changed=body&&v.record&&body.id===v.record.id&&body.action!=='access-check';
+      if(!err&&changed){
+        var answered=isoMatchedStatus(v.record,[data&&data.record]);
+        if(!answered||answered.access.pending){err='The reply did not confirm the change for this job.';}
+      }
+      if(!err&&body&&body.action==='access-enable'&&!(data&&data.record&&data.record.access)){err='Could not confirm the new isolation record.';}
       v.busy=false;byId('isoBody').inert=false;vmSetStatus('isoMessage',err||'',!!err);
       if(err){
         if(body&&body.action!=='access-preview'){
           var box=isoPage('Check client isolation');rcProblem(box,err);rcAdd(box,'p','migrate-help','Keep clients isolated independently until both adapters are verified. A missing reply gives no proof of access.');
+          if(changed){isoReadAfterChange(v,v.record,box);return;}
           rcButton(box,'Reload saved state','reload',function(){isoLoad(v);});
         }
         return;
@@ -30517,10 +30580,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(!current()){return;}
       var xhr=request('GET','/api/repl/reverse',null,function(err,data){
         if(!current()){return;}
-        var rows=vmArr(data&&data.isolation).filter(function(x){return x&&x.id===r.id;});
-        var fresh=rows.length===1&&rows[0];
-        if(err||!fresh||!r.id||fresh.agent!==r.agent||fresh.job!==r.job||!fresh.access||!fresh.access.choice||!fresh.access.state||
-           !Number.isSafeInteger(fresh.access.version)||fresh.access.version<r.access.version){
+        var fresh=!err&&isoMatchedStatus(r,data&&data.isolation);
+        if(!fresh){
           var again=err&&xhr&&[0,408,502,503,504].indexOf(xhr.status)>=0&&attempt<pollRetryDelays.length;
           var box=isoPage('Check client isolation');
           rcProblem(box,again?'Could not read the latest status. Checking again automatically.':'The current job could not be confirmed. Check the paired service and both adapters.');
@@ -30551,7 +30612,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var a=r.access,g=r.guided,box=isoPage('Client isolation · '+r.name);
     rcAdd(box,'h3','',a.pending?isoSummary(a):(check?'Checked now · ':'Last confirmed · ')+isoSummary(a));
     if(check){rcAdd(box,'p','migrate-help','Original '+check.originalPower+' · Replacement '+check.replacementPower+' · '+fmtWhen(check.checked));}
-    if(a.pending){rcProblem(box,'Check the adapters and block both again. No access will be opened automatically.');}
+    if(a.pending){rcProblem(box,'Keep clients isolated independently. Verify both adapters in Hyper-V and reconcile the pending change before taking any further action.');}
     isoFacts(box,a);
     if(a.choice.applications&&a.state.indexOf('test-')===0){
       var result=r.application;

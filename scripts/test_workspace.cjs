@@ -5674,11 +5674,21 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const job={spec,rpoSeconds:60,status:{state:'idle',rounds:3,recoveryPoint:when,disks:[]}};
   Object.assign(f.repl,{agents:[{id:'ag1',name:'APPS',address:'apps.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job],alerts:[]}}],summary:{agents:1,jobs:1,healthy:1}});
   const fields={original:'Original <one>',replacement:'Standby',tcp:'443, 8443',udp:'5001',testIP:'192.0.2.30'};
-  let record,preview,opened=false,lost=true;
+  let record,preview,opened=false,lost=true,resolveBlock=false,readBack='',pendingReads=0;
   const calls=[];
   await p.route('**/api/repl/reverse',async route=>{
     const send=json=>route.fulfill({json:{ok:true,...json}});
-    if(route.request().method()==='GET'){return send({isolation:record?[record]:[],records:[]});}
+    if(route.request().method()==='GET'){
+      if(record&&record.access.pending){
+        pendingReads++;
+        if(resolveBlock){record.access.pending='';record.access.state='blocked';record.access.version++;}
+      }
+      if(readBack==='offline'){readBack='changed';return route.fulfill({status:503,json:{error:'Unavailable'}});}
+      if(readBack==='changed'){return send({isolation:[{...record,job:'other'}]});}
+      if(readBack==='duplicate'){return send({isolation:[record,record]});}
+      if(readBack==='stale'){return send({isolation:[{...record,access:{...record.access,version:1}}]});}
+      return send({isolation:record?[record]:[],records:[]});
+    }
     const q=route.request().postDataJSON();calls.push(q.action);
     if(q.action==='access-preview'){
       assert.deepEqual(q.access,{...fields,restore:false});assert.equal(q.agent,ref.agent);assert.equal(q.job,ref.job);
@@ -5697,7 +5707,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
       }
       record.access.pending='';
       if(q.action==='access-block'){record.access.state='blocked';}
-      else if(q.action==='access-test'){record.access.state='test-replacement';}
+      else if(q.action==='access-test'){
+        record.access.state='test-replacement';readBack='offline';
+        return route.fulfill({status:502,json:{error:'Missing admission reply'}});
+      }
       else if(q.action==='access-open'){assert.equal(q.read,'old');assert.equal(q.readBack,'new');record.access.state='replacement';opened=true;}
       else{throw new Error('unexpected action '+q.action);}
     }
@@ -5713,13 +5726,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await box.locator('one').count(),0);assert((await box.textContent()).includes('443,8443'));
   await action('apply').click();assert.deepEqual(calls,['access-preview']);await confirm();
   await action('check').click();await box.getByText(/Checked now/).waitFor();await snap('active');
-  await action('block').click();await confirm();await action('reload').click();
-  await box.getByText(/Unconfirmed/).waitFor();assert.equal(await action('test').count(),0);assert.equal(await action('open').count(),0);
-  await action('block').click();await confirm();await action('test').click();await confirm();
+  await action('block').click();await confirm();
+  await box.getByText(/Unconfirmed/).waitFor();
+  assert.match(await box.innerText(),/No reply from host/);
+  for(const k of ['test','open','apply','block']){assert.equal(await action(k).count(),0);}
+  resolveBlock=true;
+  await box.getByText(/Saved status · Both blocked/).waitFor({timeout:15000});
+  assert(pendingReads>=2);assert.equal(await action('test').count(),0);
+  assert.deepEqual(calls,['access-preview','access-enable','access-check','access-block']);
+  await action('check').click();await action('test').click();await confirm();
+  await box.getByText(/No matching status/).waitFor({timeout:15000});
+  assert.equal(readBack,'changed');await action('reload').waitFor();
+  for(const result of ['duplicate','stale','valid']){
+    for(const k of ['test','open','check','block','apply']){assert.equal(await action(k).count(),0);}
+    readBack=result;
+    await Promise.all([p.waitForResponse(r=>r.url().endsWith('/api/repl/reverse')&&r.request().method()==='GET'),action('reload').click()]);
+    await action('reload').waitFor();
+  }
+  await box.getByText(/Saved status · Test client only on replacement/).waitFor();
+  assert.match(await box.innerText(),/Missing admission reply/);
+  assert.equal(await action('open').count(),0);
+  assert.deepEqual(calls,['access-preview','access-enable','access-check','access-block','access-check','access-test']);
+  await action('check').click();
   await action('open').click();await p.setViewportSize({width:410,height:720});await field('read').waitFor();await snap('compact');
   assert(await box.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'client isolation clipped');
   for(const [k,v] of Object.entries({read:'old',expected:'old',write:'new',readBack:'new'})){await field(k).fill(v);}
   await confirm();await box.getByText(/Replacement open/).waitFor();assert(opened);assert.deepEqual(f.dialogs,[]);
+  assert.deepEqual(calls,['access-preview','access-enable','access-check','access-block','access-check','access-test','access-check','access-open']);
   await p.locator('#isoClose').click();
  }finally{await f.close();}});
 
