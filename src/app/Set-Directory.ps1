@@ -575,7 +575,10 @@ function Plan-UpnChange {
     if ($fixItems.Count -lt 2) { Add-Block 'Choose the new suffix and the users.'; return }
     $from = $fixTarget.Trim().ToLower()
     $to = $fixItems[0].Trim().ToLower()
-    $allowed = @(Get-Partitions $D) + @(Get-ForestDomains $D)
+    # Each returns its list as one object (return , $list): assign before
+    # joining, or @() would nest the list and -icontains never match.
+    $suffixes = Get-Partitions $D; $domains = Get-ForestDomains $D
+    $allowed = @($suffixes) + @($domains)
     if (-not ($allowed -icontains $to)) { Add-Block ($to + ' is not a UPN suffix or domain of the forest. Add it first.'); return }
     for ($i = 1; $i -lt $fixItems.Count; $i++) {
         $dn = $fixItems[$i]
@@ -588,7 +591,7 @@ function Plan-UpnChange {
         if (-not $old.ToLower().EndsWith('@' + $from)) { Add-Met ($sam + ' no longer signs in with ' + $from + ' (' + $old + '); it is left as it is.'); continue }
         $new = $old.Substring(0, $old.LastIndexOf('@')) + '@' + $to
         $taken = @()
-        try { $taken = @(Find-UpnUsers $D ('(userPrincipalName=' + (Get-LdapEscaped $new) + ')') 2 | Where-Object { $_.dn -ine $dn }) }
+        try { $found = Find-UpnUsers $D ('(userPrincipalName=' + (Get-LdapEscaped $new) + ')') 2; $taken = @($found | Where-Object { $_.dn -ine $dn }) }
         catch { Add-Block ('The global catalog could not be asked whether ' + $new + ' is free: ' + $_.Exception.Message); return }
         if ($taken.Count) { Add-Block ($new + ' is already the sign-in name of ' + $taken[0].dn + '. Untick ' + $sam + ' or rename one of them first.'); continue }
         Add-Change $sam 'Sign-in name (UPN)' $old $new @{ kind = 'upn'; server = $D.server; dn = $dn; value = $new; expected = $old } @{ kind = 'upnset'; items = @($dn + "`n" + $new + "`n" + $old) }

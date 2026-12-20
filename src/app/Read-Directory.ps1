@@ -180,9 +180,25 @@ function Read-ZoneProperties {
         if (-not $b -or $b.Length -lt 24) { continue }
         $len = [BitConverter]::ToUInt32($b, 0); $id = [BitConverter]::ToUInt32($b, 16)
         if ($id -eq 1 -and $len -ge 4) { $out.type = [int][BitConverter]::ToUInt32($b, 20) }
-        elseif ($id -eq 0x81 -and $len -ge 4) {
+        elseif ($id -eq 0x81 -and $len -ge 4 -and $out.masters.Count -eq 0) {
+            # IP4_ARRAY: count, then 4-byte addresses (older servers).
             $n = [BitConverter]::ToUInt32($b, 20)
             for ($i = 0; $i -lt $n -and $i -lt 32 -and (28 + 4 * $i) -le $b.Length; $i++) { $o = 24 + 4 * $i; $out.masters += ('{0}.{1}.{2}.{3}' -f $b[$o], $b[$o + 1], $b[$o + 2], $b[$o + 3]) }
+        }
+        elseif ($id -eq 0x91 -and $len -ge 32) {
+            # DNS_ADDR_ARRAY (MS-DNSP 2.2.3.2.3, what Server 2012 and later
+            # write): a 32-byte header with AddrCount at 4, then 64-byte
+            # DNS_ADDR entries whose sockaddr starts with the family (2 =
+            # IPv4, address at 4; 23 = IPv6, address at 8).
+            $n = [BitConverter]::ToUInt32($b, 24); $list = @()
+            for ($i = 0; $i -lt $n -and $i -lt 32; $i++) {
+                $o = 52 + 64 * $i
+                if ($o + 24 -gt $b.Length) { break }
+                $fam = [BitConverter]::ToUInt16($b, $o)
+                if ($fam -eq 2) { $list += ('{0}.{1}.{2}.{3}' -f $b[$o + 4], $b[$o + 5], $b[$o + 6], $b[$o + 7]) }
+                elseif ($fam -eq 23) { $a = New-Object byte[] 16; [Array]::Copy($b, $o + 8, $a, 0, 16); $list += ([Net.IPAddress]$a).ToString() }
+            }
+            if ($list.Count) { $out.masters = $list }
         }
     }
     return $out
