@@ -531,3 +531,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [350](rules/341-350.md#rule-350) | List headers and the sort bar stay pinned; column grips never flicker |
 | [351](rules/351-360.md#rule-351) | Build & Move: one door to move, a tool for each thing you build |
 | [352](rules/351-360.md#rule-352) | Make it permanent falls back to the copied Windows' own bcdboot and logs every attempt |
+| [353](rules/351-360.md#rule-353) | Paths under a volume root keep the separator after the drive |

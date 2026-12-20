@@ -156,3 +156,21 @@ func TestPermanentBcdbootFallsBackToTheCopiedWindows(t *testing.T) {
 		t.Fatalf("last line %q", line)
 	}
 }
+
+// Rule 353: a path under a volume root keeps the separator after the drive.
+// Make it permanent ran "bcdboot C:Windows", and bcdboot looked for its
+// template at \Device\HarddiskVolume3Windows\System32\config\BCD-Template.
+func TestPermanentPathsUnderAVolumeRootKeepTheSeparator(t *testing.T) {
+	cases := [][3]string{
+		{"C:", "Windows", `C:\Windows`},
+		{`C:\`, "Windows", `C:\Windows`},
+		{`X:\`, `\Received\REH-SRC-disk0.vhdx`, `X:\Received\REH-SRC-disk0.vhdx`},
+		{"E:", "/Received/REH-SRC-disk0.vhdx", `E:\Received\REH-SRC-disk0.vhdx`},
+		{`C:\`, "", `C:\`},
+	}
+	for _, c := range cases {
+		if got := permUnderRoot(c[0], c[1]); got != c[2] {
+			t.Fatalf("permUnderRoot(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}
