@@ -23,13 +23,14 @@ type tripDisk struct {
 	media      *vmReceiverIdentity
 	records    string
 	interrupt  bool
+	armWrites  int
 	extra      *tripDataDisk
 }
 
 func (d *tripDisk) WriteAt(p []byte, off int64) (int, error) {
 	d.receiverMu.Lock()
 	defer d.receiverMu.Unlock()
-	if d.interrupt && d.writes > 0 {
+	if d.interrupt && d.writes > d.armWrites {
 		return 0, errors.New("test disk offline after first write")
 	}
 	return d.vmMemoryDevice.WriteAt(p, off)
@@ -503,6 +504,18 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 	}
 	reopen()
 	advance()
+	var seed int64
+	if trial != nil && trial.fault == "partial-verification" {
+		// Complete the first copy and verify it before accepting another
+		// order. The next failure must leave that point as history only.
+		round(r.ReverseJob)
+		seed = a.written
+		advance()
+		returnOK(t, client.Action(ctx, r.ReverseJob, "verify-copy"))
+		prior := round(r.ReverseJob)
+		trial.recordCheckpoint(t, prior, a, b)
+		advance()
+	}
 	if trial != nil {
 		// The observer has one more receipt than the last approved report.
 		b.commit(t, b.read(t), &ledger, "order-004")
@@ -519,7 +532,8 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 				defer cancel()
 				return vmReceiverDescribe(ctx, address, pin, code)
 			}
-		case "partial-copy":
+		case "partial-copy", "partial-verification":
+			a.armWrites = a.writes
 			a.interrupt = true
 			agent.newSink = trial.sink
 		case "replacement-shutdown":
@@ -527,7 +541,11 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 			// snapshot. Discard all later state, including clean shutdown.
 			platform.openFail = errors.New("simulated source power loss")
 		}
-		agent.Tick()
+		if trial.fault == "partial-verification" {
+			returnOK(t, client.Action(ctx, r.ReverseJob, "verify-copy"))
+		} else {
+			agent.Tick()
+		}
 		failed := replWaitIdle(t, agent, r.ReverseJob)
 		trial.checkFailure(t, failed, a, b)
 		switch trial.fault {
@@ -538,7 +556,7 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 			if restored.Thumbprint != toA.Thumbprint || restored.Code != toA.Code {
 				t.Fatal("reconnection changed the receiver")
 			}
-		case "partial-copy":
+		case "partial-copy", "partial-verification":
 			a.interrupt = false
 			agent.newSink = normalSink
 		case "replacement-shutdown":
@@ -572,11 +590,16 @@ func runServerConfiguration(t *testing.T, ctx context.Context, interrupted bool,
 		advance()
 		returnOK(t, client.Action(ctx, r.ReverseJob, "sync"))
 	}
-	round(r.ReverseJob)
-	if !a.sameImages(b) || a.written <= 0 || a.written >= a.Size() {
+	resumed := round(r.ReverseJob)
+	if trial != nil && trial.fault == "partial-verification" {
+		trial.checkNewPoint(t, resumed, r)
+	} else {
+		seed = a.written
+	}
+	if !a.sameImages(b) || seed <= 0 || seed >= a.Size() {
 		t.Fatal("reverse seed did not transfer just the differences")
 	}
-	seed, size := a.written, a.Size()
+	size := a.Size()
 	if x := a.extra; x != nil {
 		if x.written <= 0 || x.written >= x.Size() {
 			t.Fatal("data disk did not transfer just the differences")

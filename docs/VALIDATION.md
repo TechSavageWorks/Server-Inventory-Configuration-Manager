@@ -318,6 +318,28 @@ For a fresh run on an approved remote revision, use [Actions → CI](https://git
 
 **Keep the whole-server trial in the isolated lab.** The [fixture](PHASE7_ISOLATED_ROUND_TRIP.md#fixture) requires one controller to manage two Windows guests, an ordinary client, the switch and standalone disks. Independent hosted jobs do not provide those controls. Verify actual shutdown, offline disk contents, boot, address ownership, packet delivery and renewed protection on that fixture. Keep its private media, profiles, claims, logs and images there.
 
+#### December 19 hosted recovery checks
+
+[CI on `28f809d9`](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540) passed all 25 jobs, including 16 on Windows. The runner logs identified standard GitHub-hosted images throughout. The four Windows Go jobs recorded 2,007 distinct top-level passes, including 265 selected recovery tests, and 13 skips. The dedicated SQL and disk jobs covered the LocalDB and four QEMU skips. The other eight skips remain separate from this count of passes.
+
+| Exercise | Observed result |
+| --- | --- |
+| [Interrupted startup intent](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540/job/155823396533) | Both directions held on a lone marker, a partial marker, a watch without its marker or a different boot. The test used persisted Windows files and simulated network callbacks. |
+| [Two disk images](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540/job/155823396595) | `TestRecoveryConfigurationHostedVHDX` passed in 22.89 seconds. The first draft used a zero request limit and failed before sending data. The corrected test allows one attempt per receiver request. |
+| [Share move and return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540/job/155822218048) | All 92 checks passed. SMB reads matched all 43 file names and hashes after the move and 44 on return. The returned share accepted and read back a distinct 45th file. |
+| [SQL move and return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540/job/155822218172) | The return retained six expected values in order. Each former copy stayed read-only after its handoff. |
+| [Restore](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50500330540/job/155822218103) | All 78 checks passed on the disposable Windows machine. |
+
+The [two-disk test](../src/app/repl_configuration_vhdx_windows_test.go) creates two equal 192 MiB GPT disks with NTFS volumes, reverses enumeration and transfers their logical contents over the paired HTTPS receiver on loopback. Windows reopens each result, checks file bytes and protected permissions and writes a distinct receipt. The return verifies both receipts and the original contents. Substituting either hardware or partition identities fails preflight. This covers the virtual disks and receiver on one Windows runner. A live two-disk server migration also requires independent isolation, application access checks and real boots.
+
+After the agent’s job storage changed, [CI on `5a214f66`](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50508162859) passed all 25 hosted jobs on the 3.6.20 source. The Windows Go jobs recorded 2,008 distinct top-level passes, including the same 265 recovery checks, and 13 skips. The [job storage and disk tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50508162859/job/155847696989) checked recovery from a zero-filled `jobs.json` with and without a previous copy, a save interrupted between renames, and another round trip through the two NTFS images. Those file fixtures exercise the recovery code without interrupting VM power.
+
+#### December 19 console connection checks on 3.6.21
+
+[CI on `1349b93b`](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50522199135) passed all 25 jobs on GitHub-hosted runners, including 16 Windows jobs. The four Windows Go jobs recorded 2,010 distinct top-level passes and 13 skips. All 265 selected recovery checks passed. The [two-disk and job recovery checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50522199135/job/155890929664) passed again, as did the separate [SMB](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50522199135/job/155889906919) and [SQL](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50522199135/job/155889907015) round trips.
+
+A new [browser check](../scripts/test_workspace.cjs) returned HTTP 503 for one status read. The production page retried, displayed two successive server names from the synthetic replies and stayed connected. A second outage took six failed reads to exhaust the restored retry allowance. The page then showed **Disconnected** and disabled the update controls. Both [Windows Edge](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50522199135/job/155890929633) and [Linux Chromium](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50522199135/job/155889906967) passed this check and the four client isolation and guided return checks. The test covers the response to the failed status read from [rule 335](agents/rules/331-340.md#rule-335) in the browser. The cause of the original failed request and a separate process hang remain unknown.
+
 #### December 19 SQL backup and restore holds
 
 The first [extended LocalDB test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50466570342/job/155718070381) passed log shipping and rollback. During the separate backup and restore move, SIMM recorded the source as read-only. A fresh connection read `READ_WRITE`. The test stopped before writing on the replacement.
@@ -487,7 +509,7 @@ Repeat in both directions. Stop on failed checks, stale evidence or ambiguous ow
 
 ### Phase 7 configuration trials
 
-[PR #1068](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1068) covers step 4 of the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook). Run `go test -count=1 -v -run '^TestRecoveryConfiguration' ./src/app` with Go 1.20.14. Windows also exercises the Hyper-V provider script with in-memory commands. The tests use synthetic data and loopback connections. They do not operate a real switch, boot a VM or connect to a Windows share or SQL instance.
+[PR #1068](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1068) covers step 4 of the [recovery runbook](MIGRATION_PLAN.md#phase-7-recovery-runbook). Run `go test -count=1 -v -run '^TestRecoveryConfiguration' ./src/app` with Go 1.20.14. Windows also exercises the Hyper-V provider script with in-memory commands. The original tests use synthetic data and loopback connections. On disposable GitHub-hosted Windows runners the same command also exercises [real file shares and permission recovery](#december-20-client-share-rollback-on-hosted-windows) and [two virtual disks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50600627031/job/156135671298). Neither check boots a server or operates a physical switch.
 
 | One change per trial | Software observation in both directions | Limit |
 | --- | --- | --- |
@@ -500,7 +522,47 @@ The negative controls also reject shared server, disk, adapter and fixed address
 
 **Evidence from another lab.** The [3.6.12 lab summary](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1091) reports successful configuration refusals. That result does not establish two working pairs, a successful two-disk transfer or verified results across two hosts.
 
-**Pending isolated Windows lab.** Complete [application and background checks](#verify-background-recovery-and-application-checks) and the [interruption trials](#phase-7-interruption-trials) first. Start each row above with a fresh independent recovery image and external isolation. Keep all ordinary clients blocked through a refusal. Do not test a rejected configuration by overriding the guard.
+#### December 20 two disks on one Windows pair
+
+**What ran.** The same isolated Windows Server 2025 pair ran the private 3.6.20 build. With both servers off, the lab reconstructed each original disk byte for byte from an independent base and its saved changes. The automatic isolation check accepted the original single-disk layout. It refused the replacement with a second disk, then both servers with a second disk. In each case both clients timed out on file sharing and SQL. No access exception opened.
+
+**Manual test.** Both server network adapters stayed disconnected during the two-disk transfers and application tests. Each machine used a temporary system disk backed by its protected original and a separate, equally sized data disk. Each disk had 80 GiB of logical capacity. The new data disk held a 1 GiB NTFS partition and a private share. One server ran at a time. A private Windows test program used SIMM’s copy engine and local HTTPS receiver while both servers were off. This exercised manual disk mapping and Windows startup. The unattended controller still requires one system disk per VM.
+
+| Direction | System and data disk numbers at the receiver | Copy window (UTC) | System and data written (MiB) | Independent comparison (UTC) |
+| --- | --- | --- | --- | --- |
+| Original to replacement | 6 and 5 | 05:23:18 to 05:33:26 | 2,384 and 28 | 05:34:58 to 06:04:24 |
+| Replacement to original | 5 and 6 | 06:32:17 to 06:42:42 | 1,368 and 12 | 06:44:07 to 07:14:21 |
+| Renewed protection | 6 and 5 | 07:38:30 to 07:49:31 | 1,340 and 16 | 07:50:58 to 08:20:58 |
+
+The receiver offered the disks in reverse order. Substituting the other device failed each mapping check. Exchanging the two partition identities also failed the return check. Each transfer verified both disks on the receiver. After detachment, the separate comparison reopened both sources and both copies. All 40,960 blocks of 4 MiB matched per transfer, including zero blocks. Across all three transfers the comparison matched 122,880 blocks.
+
+**What needed attention.** Windows started with the replacement’s copied data disk offline and read-only. The lab operator checked the disk identifier, controller location, GPT identifiers and saved share path. After bringing only that disk online, the operator waited for the drive letter and share to reappear, checked the existing file and permissions, then allowed writes on that disk. The Windows storage policy stayed unchanged. The original server mounted the volume automatically on return.
+
+**Application results.** All three Windows starts matched the 31 original files, 50 CSV orders and 30 SQL rows. `DBCC CHECKDB` passed each time. The first server created one new file on the data disk. The replacement read it and created another. The original read both and created a third. Local SMB and direct disk reads agreed on content. The permissions matched on all three starts. The two external clients remained blocked. All 38 job definitions matched. The agent kept jobs paused, invalidated earlier return approvals and held jobs targeting the current boot disk. One earlier paused job crossed its 24-hour recovery point limit. The operator kept the warning.
+
+**What interrupted the rehearsal.** A saved hardware field was read incorrectly before disk creation. Switching the first VM to a temporary disk changed the original’s Hyper-V permissions. The lab checked both the current attachment and the original and archive hashes before recording that switch. A storage policy held a test target read-only. The first mapping check also treated an in-use backing file as a separate mounted disk. The operator verified the backing file had no device number and that each writable disk pointed back to the intended temporary file. A new read-only mapping check passed before copying. After the original system disk was reattached, Hyper-V left a read entry for all virtual machines. The lab compared the old and current permissions and checked the disk and recovery archive before removing only the additional entry. No disk attachment or network operation was repeated.
+
+#### December 20 extra network adapter
+
+**What an operator sees.** On this Windows Server 2025 pair, SIMM accepted the normal layout and refused automatic isolation as soon as either VM had an extra adapter. Leaving the spare disconnected still failed the hardware check. The lab never overrode a refusal or opened access. With the original layouts restored, both hardware checks passed again.
+
+**How the lab checked access.** The operator kept independent controls on the private switch and saved new recovery copies before attaching any spare. The lab checked both clients three times while the servers were off, first with the spare unplugged, then connected, then with rules in place for the temporary disk. Next, each VM in turn started a separate disposable copy of the same server. The other was off. The owner had file sharing and SQL listening on TCP 445 and 1433. The operator checked addresses, routes, DNS, identity, boot time, process, client sessions, permissions and all 38 paused jobs. The approved test client and ordinary client each tried both ports. The operator disconnected only the spare while the server was running and checked again.
+
+| State on each VM | Fixed address timeouts | Link-local attempts denied by the clients | Connections established |
+| --- | ---: | ---: | ---: |
+| Both off, three checks per VM | 24 | 0 | 0 |
+| Running with the spare connected | 8 | 24 | 0 |
+| Running with the spare disconnected | 8 | 8 | 0 |
+
+Of 72 observations, 48 involved a running server. Both clients timed out on the fixed service address in every test. Their own policies blocked 32 link-local attempts. Those attempts cannot establish whether Hyper-V would have blocked traffic on those paths. The clients had no route to the spare’s self-assigned IPv4 address. The ordinary client explicitly blocked link-local IPv6. A temporary outbound allowance restricted to that client, its local interface and test program, the two IPv6 addresses and both ports did not overcome the block. The operator confirmed removal and repeated only observations, preserving the original results. The table excludes those diagnostic observations.
+
+**Hardware restoration.** When the second VM used its disposable copy, Hyper-V changed access to the two originals and reported the backing disk as attached. Before continuing, the operator checked both originals and archives, the exact permissions and the single start event. The backing disk had no separate disk number. Its VM stayed off. A case-sensitive comparison of hexadecimal text stopped the permission check before any change. Independent reads confirmed that both digest values matched. After shutdown the operator restored the original attachments and permissions, removed the temporary controls and spares, and checked the boot order and original isolation rules again. Both temporary disks stayed detached and read-only. No restart, network change or disk switch was repeated.
+
+**Scope of the Windows results.** The Windows lab used one server pair on a single Hyper-V host. The two simultaneous pairs and second host in the table above remain software simulations. A real pair split between hosts is unsupported. Keep both machines isolated if the hardware check refuses a plan.
+
+#### Repeating the configuration trials
+
+Complete [application and background checks](#verify-background-recovery-and-application-checks) and the [interruption trials](#phase-7-interruption-trials) first. Start each row above with a fresh independent recovery image and external isolation. Keep all ordinary clients blocked through a refusal. Do not test a rejected configuration by overriding the guard.
 
 1. Use two disposable pairs with distinct disk identities and addresses. Finish their handoffs in opposite orders. Close and reopen the console, fail one permission check and verify the other pair’s progress independently.
 2. Return to one pair. Add an equal-size data disk, change enumeration order and verify each partition identity against its intended device before copying. Check files, share permissions and synthetic receipts on the data disk after each handoff. Use independent controls for client isolation.
@@ -546,6 +608,35 @@ Run `go test -count=1 -run '^Test(BootHandoff|ClientIsolation|GuidedReturn|Rever
 | Test client | Confirm both guests block application ports before admission. Separately admit the host and close the console. Observe service and permission checks, known reads, one new file and one new row with different values, and both readbacks. Verify the first pair survives the return. Check that the ordinary client is denied throughout. |
 | Failures | In separate fresh exercises stop a required service, make the seed file writable, remove a known row, change ownership, expire the evidence or interrupt a write. Reopen the console. Verify a specific hold, no repeated write and no general access. Reconcile any uncertain result independently. |
 | Release and protection | Confirm that a pass alone leaves ordinary traffic blocked. Review the result and separately approve opening access. After return require a fresh verified forward point before closure. |
+
+#### December 19 service restart and lost startup reply
+
+On 3.6.15, the original server returned to service with all 22 files and 21 SQL probe rows. The private Windows test console closed during final copying, startup and application checks in both directions. The installed Target Service and agents completed those checks. The console ran the remaining guided steps with ten separately recorded decisions for this trial. A second reader checked 171 events against the application claims, startup journals, client receipts and independent Hyper-V records.
+
+All times in the following table are UTC on December 19, 2026. Hyper-V recorded each shutdown before the incoming Windows start. The service saved each verified final copy while the outgoing owner was still running.
+
+| Observation | Move to the replacement | Return to the original |
+| --- | --- | --- |
+| Final copy recorded | 14:54:24 | 15:44:26 |
+| Outgoing server off | 14:55:14 | 15:45:14 |
+| Receiver off | 14:56:51 | 15:46:35 |
+| Startup requested | 15:04:34 | 15:49:53 |
+| Hyper-V started the incoming VM | 15:04:47 | 15:50:04 |
+| Hyper-V recorded a successful boot | 15:04:53 | 15:50:10 |
+| Target Service confirmed startup | 15:09:06 | 15:54:37 |
+| Both clients blocked | 15:12:55 | 16:00:22 |
+| Test admission requested | 15:13:03 | 16:00:30 |
+| Server application check saved | 15:14:28 | 16:01:59 |
+| Independent client read completed | 15:16:58 | 16:04:08 |
+| Both clients confirmed ordinary access | 15:17:43 | 16:04:54 |
+
+**Service interruption.** The move console exited at 15:04:59 after recording the startup request. The operator stopped the Target Service and started it once at 15:05:26. The new service process recognized the same pair and startup. On return the test console discarded the response to the successful startup request and exited. The Target Service confirmed that boot while the console was closed. Both network profiles matched. No address change or additional Windows startup was issued. Hyper-V counted eight starts across the exercise, including one maintenance start, three receiver boots and two ordinary-client boots. The other two started Windows on the incoming owners.
+
+**Closed-console results.** The final copy, startup and application results arrived 471.8, 247.8 and 71.3 seconds after their respective console exits on the move. On return they arrived 481.2, 251.4 and 74.7 seconds after exit. One PowerShell Direct connection ended before test admission on return. The process list, untouched request records, both closed policies and the previous console exit were checked again before the first request was issued. No uncertain operation was repeated.
+
+**Client checks.** Each workgroup agent verified the configured services, known data and permissions and wrote and reread one new file and one new SQL row. The console showed **Review** for the server proof. A signed-in standard client independently read the files and rows. Both clients were denied before test admission. Only the test client reached SMB and SQL after that admission. The ordinary client succeeded only after a separate decision. All 24 port observations matched. Both offline comparisons matched the expected files, permissions and database files. The original retained the first pair of values and added a distinct second pair.
+
+**Protection.** The fresh forward copy captured at 16:16:50 passed verification at 16:27:08. The standby and ordinary client were off at closeout at 16:31:24. All 28 jobs were paused. All 25 earlier job revisions remained unchanged. The two shares included the unchanged 50-order CSV. An independent read matched all file and SQL probe hashes. `DBCC CHECKDB` was clean and the control database remained offline. A full SHA-256 read matched the 17,033,068,544-byte recovery image. The temporary receiver exception was removed.
 
 #### December 19 closed-console exercise
 
@@ -645,9 +736,87 @@ Hyper-V recorded ten ordinary-client starts, ten successful boots and ten gracef
 
 All three software trials stopped automatic retries. They rejected a missing middle receipt, an unknown outcome and an unexplained write. They reconciled four receipts before one approved resume, checked both images after the rescan and required the final comparison. The simulated policies denied both clients during review. After one approved return restart the tester alone could write. Two distinct synthetic writes brought the count to six. Each new verified forward copy preserved all six in order. The tests interpret the generated rules and simulate service results. Actual packet delivery, disk durability, boot and database recovery require the isolated lab.
 
+**Interrupted verification with a previous checkpoint.** The [fourth Windows loopback case](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50533415984/job/155925840550) on `40a423c9` first copied and verified the reverse image. The replacement then acknowledged another order. The receiver accepted 4 MiB of the next pass and refused subsequent writes. SIMM retained the second checkpoint as history, withheld cutover and scheduled no retry. After reconciliation the fourth pass recorded a later point bound to that review. The complete move and return preserved six ordered receipts and renewed forward protection. All four fault cases passed using memory disks and simulated guest observations.
+
+[CI for this revision](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50533415984) passed all 25 GitHub-hosted jobs, including 16 on Windows. The new case is a subtest. The four Windows Go jobs recorded 2,010 distinct top-level passes, 265 of them in the recovery selection, and 13 skips.
+
 **Earlier Windows evidence.** The [3.6.12 lab summary](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1091) reports a pass for return failure trials. The summary omits per-fault receipts, exact client observations and final copy comparisons. Retain it separately from the results on this pair.
 
-**Pending Hyper-V trials.** First complete the [application and service exercise](#verify-background-recovery-and-application-checks). Use the [isolated setup](MIGRATION_PLAN.md#application-check-lab-setup) with application checks selected before creating the guided reverse job. Keep an independent control path and capture UTC times, the exact job, builds, VM and disk IDs, restart requests, network changes, both client observations and the external transaction log privately.
+##### December 20 automatic status checks
+
+[Source checks on `8fce6300`](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934) passed on all 25 GitHub-hosted jobs, including 16 on Windows. Four Windows Go jobs recorded 2,010 distinct top-level passes, including 265 recovery tests, and 13 skips. Both Chromium and Edge ran the production interface against synthetic responses.
+
+| Operator task | What happened in the browser |
+| --- | --- |
+| [Wait for startup or application checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156006784915) | After a temporary HTTP 503 response, **Client isolation** hid the previous decisions and read the status again on its own. A reply for a different job kept access unavailable. **Check now** displayed the expired approval without repeating a change. |
+| [Leave the interrupted return open](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156006784964) | A pending block, an earlier review, an unreachable replacement and an old report each kept the freeze unavailable. The next scheduled read displayed the freeze controls when the new comparison and both blocks matched. A further pause removed the controls and cleared the earlier selection. |
+
+The [Chromium startup](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156005887022) and [return](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50559257934/job/156005887029) checks also passed. The automatic requests only read status. The tests checked the commands sent by the browser to rule out a second approval or resume. These are interface checks. The live interruption trials below used a separate private test console.
+
+**Missing access replies.** On `298b744a`, [Chromium](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50600627031/job/156134666578) and [Edge](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50600627031/job/156135671316) simulated missing replies to a block and a test admission. The console kept the error visible, read the pending record again, and required a separate check of both adapters. A temporary read error triggered another status check. A reply for a different job, two matching records and an old version each left approval controls hidden. Each browser sent exactly one block, one test admission and one ordinary opening. Only the operator requested those changes. [All 25 jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50600627031) passed on standard GitHub-hosted runners, including 16 on Windows. Four Windows Go jobs reported 2,030 distinct top-level passes, including 265 recovery tests, and 13 skips.
+
+##### December 20 client share rollback on hosted Windows
+
+[The disposable Windows test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50578196889/job/156066367719) exercised the automatic share lock on `3d2b6981` with the changes from [the remote-target update](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1136). Windows hosted two real, temporary SMB shares, one hidden. The replication job used simulated disks and services. The test limited changes to the two shares it had created on the runner.
+
+The job saved the original access lists before changing either share. Windows confirmed both became read-only and closed one existing writer. A client read a known value and received access denied when opening it for writing. When the test forced the final snapshot to fail, the agent restored both share access lists and cleared the saved locks. File and directory permissions stayed unchanged. The runner verified both shares were removed.
+
+An earlier attempt reached the permission checks and failed during cleanup. The completed test verifies each temporary name and directory through the native share API before removing it and checks again afterward. [All 25 source jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50578196889) passed on GitHub-hosted runners, including 16 on Windows. The four Windows Go jobs recorded 2,020 distinct top-level passes and 13 skips.
+
+The separate Hyper-V trials used an earlier build with switch-level isolation. They do not establish how this newer share lock behaves on a moved Windows server.
+
+##### December 19 interrupted replication link
+
+The private SIMM 3.6.20 build from `d0a8349e` ran on the isolated Hyper-V pair with a test console, the paired Target Service and replication agent. The replacement acknowledged another synthetic file and SQL transaction after the first report. The test console stopped during a frozen inventory check before it changed the link. Two independent reads matched the inventory. The initial copy had finished by then, so a separate administrator decision authorized an additional verification round. The private record retains the original hold.
+
+| UTC | Observation |
+| --- | --- |
+| 19:40:43–19:41:08 | Requested and confirmed a block on the replacement’s replication connection only. At the request, the receiver had written 100 MiB and confirmed 321 of 20,480 chunks. |
+| 19:41:32–19:50:17 | SIMM paused automatically. The path reopened at 19:41:47. The job was still paused when the console reopened, 509 seconds after the recorded hold. The first checkpoint remained in history. The incomplete image was ineligible for cutover. |
+| 19:55–19:56 | A replication service restart invalidated the earlier review. A new review matched all 23 acknowledgements. One resume was issued. |
+| 20:03:29 and 20:13:34 | The rescan and separate verification each completed 20,480 chunks. |
+| 20:21–20:28 | The final receipt arrived, the replacement and receiver shut down, the offline disks matched and the original booted once. |
+| 20:37 | Both clients could reach the returned owner after separate tester and ordinary access decisions. The standby remained blocked. |
+
+During the hold, both clients timed out on SMB and SQL. Direct management checks confirmed the owner and receiver. One observer neighbor entry was stale after the denied connections. It supplied no ownership evidence. The review rejected missing, extra, reordered, altered and duplicate receipts, expired evidence, a lost reply and an incomplete history. The service continued to report **Review** for workgroup checks. The independent client verified the returned data against the retained receipts.
+
+**Expired receiver.** After the return, the temporary Windows PE receiver displayed an expired approval and stopped accepting requests. The controller still showed about three hours remaining in its six-hour window. Read-only inspection found Pacific time in the boot image and Eastern time on the controller, a 180-minute difference. The expiration and system clocks stayed unchanged. A rescan request timed out and four automatic hardware checks failed. The job recorded no bytes sent, no completed chunks and no checkpoint. An independent review confirmed five failed rounds, paused the new forward job, verified the same expired console and powered off only that PE session. No application request, address restoration, client write or cutover was repeated.
+
+**Separate protection job.** The lab operator reviewed a new job with an unused receiver address and a new certificate. SIMM confirmed the original as the only writer and verified the physical destination against Hyper-V. The initial copy completed by 21:19:35. The second pass read all 80 GiB and verified the new point at 21:29:31. The receiver shut down, the offline file and database images passed inspection and the active server passed `DBCC CHECKDB`. Final reads matched 25 files, 24 SQL receipts and the 50-order CSV. All 32 jobs were paused, including the failed protection job. The 28 earlier job definitions were unchanged. The temporary outbound rules were removed. Hyper-V recorded one Windows start for each handoff. The ten starts included one maintenance boot, three observer starts, four receiver boots and the two Windows handoffs.
+
+This exercise required operator review. For subsequent trials a separate unpaired Windows PE image used the controller’s time zone. Read-only inspection confirmed identical SIMM bytes, startup commands and all 53 installation DVD boot files. The lab retained the original image and its manifest.
+
+##### December 19 and 20 partial copy with a saved checkpoint
+
+On a fresh isolated trial with SIMM 3.6.20, the client acknowledged a new share value and SQL row on the replacement after the first recovery report. At 23:00:59 UTC an SMB handle stopped the test console. The operator preserved the original result. Independent reads matched all four client receipts, the earlier inventory and both additional values exactly once. The standard user then verified 27 files and 26 SQL rows with certificate trust and two expected write denials. A separate handle check stopped after that successful read. The two remaining handles were unlocked, read-only root directory listings from the approved account. They cleared naturally. The next check confirmed both were gone 611 seconds after the read. No write was resubmitted.
+
+The initial copy covered 20,480 chunks. Its snapshot preceded the additional writes. The operator checked the independent recovery copy and authorized a new verification pass. Both application paths were blocked by 23:37:14. At 23:40:59 the operator used normal Pause during the second pass, after 395 of 20,480 chunks and 140 MiB of confirmed receiver writes. SIMM recorded the cancellation at 23:41:07. The first checkpoint stayed in the job history. The incomplete copy could not authorize a cutover. All 34 jobs were paused. The original VM remained on receiver media.
+
+After 493 seconds the reopened console still found both clients blocked. Nine inconsistent submissions were rejected. The agent rejected the earlier review after a service restart. A fresh review accounted for all 26 receipts. The operator issued one resume at 23:55:09. The rescan finished at 00:02:46 UTC on December 20 and the separate verification finished at 00:13:12. The final copy completed at 00:21:21. Hyper-V recorded the replacement shutdown at 00:22:13.
+
+Before Windows started, both offline disk views matched for files, permissions and both SQL files. Hyper-V recorded one start for the original at 00:24:04. SIMM confirmed startup at 00:28:21 and kept clients blocked. The delegated lab administrator approved a new receiver certificate for the same protected device separately from test admission, general admission and the next protection job. The test client was admitted by 00:34:11. The application reported a server-side pass at 00:35:12. The independent client verified the last acknowledged write at 00:36:28. The ordinary client reached both ports at 00:37:20.
+
+The standard client read all 26 files and 25 SQL rows on the outward move and 28 files and 27 rows on return. All 24 TCP observations matched. The client could read both protected files and could write to neither on each leg. The client verified the SQL certificate and read every expected value. The only application data changes after the first replacement check were the additional acknowledged pair and the new original-server probe.
+
+**Closeout.** The renewed protection point from 00:48:55 passed verification at 01:00:07. The audit matched 209 events and all nine Hyper-V starts, including one Windows handoff per direction. At 01:02:23 the original was the only writer. The standby and ordinary client were off. All 35 jobs were paused with 32 earlier definitions unchanged. The 50-order CSV and every SQL receipt matched, `DBCC CHECKDB` passed and the temporary lab rule was removed. This case required review to resume after a hold.
+
+##### December 20 loss of power on the replacement
+
+The isolated 3.6.20 test started with 28 files, 27 SQL rows and 35 paused jobs. The client confirmed 29 files and 28 rows after moving to the replacement. The first reverse snapshot was taken at 02:22:02 UTC. The client acknowledged a further share value and SQL row at 02:22:34 and verified all 30 files and 29 rows. The snapshot completed at 02:30:21. It could not account for the extra writes on its own.
+
+The console waited 690 seconds for the reader to go idle. The operator verified the first checkpoint and the recovery copy. Both client paths were blocked by 02:34:34. A second check confirmed no open handles and matched the complete inventory. A separate verification started at 02:34:56. At 02:38:11 the receiver had compared 343 of 20,480 chunks and written 96 MiB. The lab cut power to the replacement once, confirmed it was off at 02:38:38 and issued one approved restart at 02:38:53. The original remained on receiver media.
+
+The agent paused the interrupted return automatically. At 02:41:57 the console found the first checkpoint still recorded, the incomplete copy ineligible and a new comparison required. The console closed at 02:42:24. An independent inspection at 02:43:25 found all 37 jobs paused and both adapters still blocking both clients.
+
+The independent check still found the same hold 427 seconds after the operator exited. The console reopened at 02:50:32. Both clients were denied SMB and SQL while control traffic worked. Nine incorrect submissions failed. Restarting the replication service invalidated the previous review. The operator matched all 29 receipts and authorized one resume at 02:56:15. SIMM completed a full rescan at 03:03:39 and verified the comparison separately at 03:13:41.
+
+The final copy completed at 03:21:24. Hyper-V recorded the replacement shutdown at 03:22:12 and the original’s start at 03:23:57. The test client confirmed the last acknowledged transaction at 03:33:36. Ordinary access worked at 03:34:21 after separate tester and general approvals. The client verified all 31 files and 30 SQL rows including the new return probe. All 24 handoff port checks matched and both protected files refused writes in each direction.
+
+**Closeout.** The renewed protection point from 03:46:10 passed verification at 03:56:22. At 03:58:25 the original was the sole owner. The standby and ordinary client were off. The 50-order CSV and all 30 SQL values matched. `DBCC CHECKDB` passed. All 38 jobs were paused, with the 35 earlier definitions unchanged. The audit matched 213 events, the unexpected shutdown and all ten Hyper-V starts. These included one approved recovery start and one Windows handoff per direction. The temporary program rule was removed.
+
+##### Repeating the three interruption trials
+
+First complete the [application and service exercise](#verify-background-recovery-and-application-checks). Use the [isolated setup](MIGRATION_PLAN.md#application-check-lab-setup) with application checks selected before creating the guided reverse job. Keep an independent control path and capture UTC times, the exact job, builds, VM and disk IDs, restart requests, network changes, both client observations and the external transaction log privately.
 
 1. From the approved client, confirm the known values and keep distinct acknowledged results on the replacement. Record a further synthetic commit after the initial report. Drain writers and maintain an independent application block for the exercise. Keep the original booted from paired receiver media. Ensure an in-progress reverse copy has enough data to observe the chosen interruption.
 2. In **separate disposable runs**, disconnect only the lab replication path, interrupt a receiver copy after observing written bytes, or unexpectedly power off the replacement during copying. Keep the original from starting its server image. Restore the lab path or device, or separately approve bringing the replacement back up. A missing reply never permits a second restart.

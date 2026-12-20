@@ -32,6 +32,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -921,3 +922,51 @@ try {
 Remove-Item -LiteralPath (Join-Path $perm 'Finish-Permanent.cmd') -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
 `
+
+// permVolumeIDFromLayout builds the MountedDevices ID of the partition that
+// starts at partStart from a DRIVE_LAYOUT_INFORMATION_EX buffer: "DMIO:ID:"
+// and the GPT PartitionId, or the MBR disk signature and offset. Rule 347:
+// in PARTITION_INFORMATION_EX (144 bytes each, after a 48-byte header)
+// StartingOffset is at 8 and the GPT union starts at 32, PartitionType
+// 32..48 and PartitionId 48..64. Reading 96..112 (inside Name) never matched
+// the ID Make it permanent recorded, so Windows Recovery refused the move.
+func permVolumeIDFromLayout(layout []byte, partStart int64) ([]byte, error) {
+	if len(layout) < 48 {
+		return nil, errors.New("the partition layout is too short")
+	}
+	style := binary.LittleEndian.Uint32(layout[0:4])
+	count := int(binary.LittleEndian.Uint32(layout[4:8]))
+	switch style {
+	case 1: // GPT
+		for i := 0; i < count; i++ {
+			off := 48 + i*144
+			if off+64 > len(layout) {
+				break
+			}
+			if int64(binary.LittleEndian.Uint64(layout[off+8:off+16])) == partStart {
+				id := make([]byte, 24)
+				copy(id[0:8], "DMIO:ID:")
+				copy(id[8:24], layout[off+48:off+64])
+				return id, nil
+			}
+		}
+		return nil, fmt.Errorf("GPT partition at offset %d not found", partStart)
+	case 0: // MBR
+		id := make([]byte, 12)
+		binary.LittleEndian.PutUint32(id[0:4], binary.LittleEndian.Uint32(layout[8:12]))
+		binary.LittleEndian.PutUint64(id[4:12], uint64(partStart))
+		return id, nil
+	}
+	return nil, fmt.Errorf("unexpected partition style %d", style)
+}
+
+// permPickFreeLetter picks the highest drive letter from Z down to D that the
+// GetLogicalDrives mask leaves free, or "" (rule 347).
+func permPickFreeLetter(mask uint32) string {
+	for i := 25; i >= 3; i-- {
+		if mask&(1<<uint(i)) == 0 {
+			return string(rune('A'+i)) + ":"
+		}
+	}
+	return ""
+}
