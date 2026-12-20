@@ -157,6 +157,19 @@ func (replWindowsPlatform) SetStaticIP(adapter string, s replStaticIP) error {
 }
 
 func (replWindowsPlatform) Restart(reason string, log func(string)) error {
+	// Rule 345: a moved server that runs from a copy (VHD boot) was started
+	// once (/bootsequence) and only becomes the default once its first-start
+	// fix-up has run, which is what this restart is for. Without arming it
+	// again, the restart would start the computer's own Windows instead.
+	if permIsNativeVHDBoot() {
+		bcd := filepath.Join(os.Getenv("SystemRoot"), "System32", "bcdedit.exe")
+		arm := exec.Command(bcd, "/bootsequence", "{current}")
+		arm.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+		if out, err := arm.CombinedOutput(); err != nil {
+			return fmt.Errorf("the next start could not be set to this moved server, so it was not restarted (%v: %s)", err, strings.TrimSpace(string(out)))
+		}
+		log("The next start is set to this moved server again (bcdedit /bootsequence {current}).")
+	}
 	log("Restarting this server in 30 seconds.")
 	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/r", "/t", "30", "/d", "p:4:1", "/c", reason)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}

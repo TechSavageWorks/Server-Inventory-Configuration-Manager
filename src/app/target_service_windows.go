@@ -245,7 +245,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.mu.Unlock()
 
 			isHyperV := vmHyperVHere()
-			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse", "drive-expansion", "fixed-disks", "cascade", "disk-identity"}
+			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse", "drive-expansion", "fixed-disks", "cascade", "disk-identity", "rollback-release"}
 			if isHyperV {
 				caps = append(caps, "failover")
 			}
@@ -434,6 +434,27 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			if req.Method == http.MethodPost && syncHolds != nil {
 				syncHolds()
 			}
+
+		case "rolled-back":
+			// Rule 344: a console's Roll back the move tells this target,
+			// so it removes its boot entry or files swap for the job and
+			// releases the copy it held, and the next round copies again.
+			if req.Method != http.MethodPost {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
+				return
+			}
+			var in struct {
+				Job string `json:"job"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4*1024)).Decode(&in); err != nil || strings.TrimSpace(in.Job) == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The job is missing."})
+				return
+			}
+			note := app.lmCleanTarget(strings.TrimSpace(in.Job))
+			if syncHolds != nil {
+				syncHolds()
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "note": note})
 
 		case "failover":
 			app.handleReplFailover(w, req)

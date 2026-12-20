@@ -577,6 +577,9 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		if extra := a.lmCleanTarget(input.Job); extra != "" {
 			st.Note += " " + extra
 		}
+		if extra := a.lmCleanRemoteTarget(console, record.ID, input.Agent, input.Job); extra != "" {
+			st.Note += " " + extra
+		}
 	default:
 		a.replFail(response, http.StatusBadRequest, "Unknown action.")
 		return
@@ -596,7 +599,7 @@ func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
 		st.Error = err.Error()
 		return st
 	}
-	st.Answering, st.Computer, st.Version = true, hello.Computer, hello.Version
+	st.Answering, st.Computer, st.Version, st.RunsFromCopy = true, hello.Computer, hello.Version, hello.RunsFromCopy
 	for _, id := range hello.MovedFor {
 		if id == job {
 			st.Moved = true

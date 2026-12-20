@@ -380,7 +380,9 @@ try {
     }
     if ($found -and $found.present) {
         Write-Log ($Target + ': found an agent already installed (version ' + [string]$found.version + '); updating it to ' + $AppVersion + '.')
-        if ([int]$found.port -ge 1024 -and [int]$found.port -le 65535) { $Port = [int]$found.port }
+        # Rule 346: the receiver has its own port; only an agent update keeps
+        # the agent's port (the receiver could not bind it on a moved server).
+        if ($Mode -ne 'Receiver' -and [int]$found.port -ge 1024 -and [int]$found.port -le 65535) { $Port = [int]$found.port }
     }
 
     $hash = Get-Sha256 $AgentPath

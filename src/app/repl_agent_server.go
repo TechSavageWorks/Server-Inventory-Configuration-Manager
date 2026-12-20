@@ -368,6 +368,11 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		if moved := s.agent.movedJobs(); len(moved) > 0 {
 			answer["movedFor"] = moved
 		}
+		// Rule 346: a moved server that runs from a virtual disk copy (VHD
+		// boot) is finished with Make it permanent, not a files swap.
+		if replRunsFromCopyFn() {
+			answer["runsFromCopy"] = true
+		}
 		s.agent.mu.Unlock()
 		vmReceiverJSON(w, answer)
 	case "services":
@@ -812,7 +817,14 @@ type replAgentHello struct {
 	MovedFor []string `json:"movedFor,omitempty"`
 	// Joined is "domain" or "workgroup" (rule 321); empty from older agents.
 	Joined string `json:"joined,omitempty"`
+	// RunsFromCopy: this computer runs from a virtual disk copy (VHD boot,
+	// rule 346); false from older agents.
+	RunsFromCopy bool `json:"runsFromCopy,omitempty"`
 }
+
+// replRunsFromCopyFn says whether this computer runs from a virtual disk
+// copy (VHD boot). Windows sets it; elsewhere it is always false.
+var replRunsFromCopyFn = func() bool { return false }
 
 func (c *replAgentClient) Hello(ctx context.Context) (replAgentHello, error) {
 	var hello replAgentHello

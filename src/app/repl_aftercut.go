@@ -621,6 +621,8 @@ type lmState struct {
 	Services      []string          `json:"services,omitempty"`
 	ServiceStates map[string]string `json:"serviceStates,omitempty"`
 	Note          string            `json:"note,omitempty"`
+	// RunsFromCopy: it runs from a virtual disk copy (rule 346).
+	RunsFromCopy bool `json:"runsFromCopy,omitempty"`
 }
 
 // Bind the review to the endpoint, role and cutover observed in this
