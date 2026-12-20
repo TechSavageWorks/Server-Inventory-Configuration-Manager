@@ -1072,3 +1072,11 @@ func permUnderRoot(root, rel string) string {
 	}
 	return base + `\` + rel
 }
+
+// permStartedAt is the UTC start time of a Windows that has run for uptime
+// (rule 354). Windows Recovery reads the hardware clock in its own time
+// zone, so a time it records can be hours off; the moved server's start
+// time is taken from the booted Windows instead.
+func permStartedAt(now time.Time, uptime time.Duration) time.Time {
+	return now.UTC().Add(-uptime).Truncate(time.Second)
+}

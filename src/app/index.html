@@ -31326,7 +31326,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     actShow(byId('rvDialog'),false);
   });
   byId('rpReverse').addEventListener('click',function(){if(rpDetail){rvOpen(rpDetail.agent,rpDetail.id);}});
-  function bhLoad(){request('GET','/api/repl/boothere'+fvTargetQuery(false),null,function(err,data){if(err){vmSetStatus('bhStatus',err,true);return;}bh.state=data||{};bhRender();});}
+  // A refresh that fails (the target restarting) shows its error until a
+  // refresh succeeds, then clears it; an action's error stays (rule 354).
+  function bhLoad(){request('GET','/api/repl/boothere'+fvTargetQuery(false),null,function(err,data){if(err){bh.loadErr=true;vmSetStatus('bhStatus',err,true);return;}if(bh.loadErr){bh.loadErr=false;vmSetStatus('bhStatus','',false);}bh.state=data||{};bhRender();});}
   // bhServers groups the copies by round: a round's copies are one server's disks.
   function bhServers(copies){var by={},out=[];copies.forEach(function(c){var k=c.round?'r:'+c.round:'n:'+c.name;if(!by[k]){by[k]=[];out.push(by[k]);}by[k].push(c);});return out;}
   function bhSelectServer(sel,servers,name){var n=String(name||'').toLowerCase();servers.forEach(function(g){if(g.some(function(c){return c.name.toLowerCase()===n;})){sel.value=g[0].name;}});}
@@ -43400,7 +43402,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       var r=p.querySelector(':scope>.wz-why,:scope>.as-why,:scope>.fv-why,:scope>[id$="Why"],:scope>.why,:scope>.vm-why,:scope>.sign-in-why');
       if(r&&r!==b&&r.getClientRects().length){var rt=offText(r);if(rt){return rt;}}
       if(p.classList&&(p.classList.contains('card-body')||p.tagName==='DIALOG')){break;}}
-    var tick=null;for(var q=b.parentElement,e=0;q&&e<3&&!tick;q=q.parentElement,e++){tick=q.querySelector('.cfm-tick input[type=checkbox]:not(:checked)');}
+    var tick=null;for(var q=b.parentElement,e=0;q&&e<3&&!tick;q=q.parentElement,e++){tick=Array.prototype.filter.call(q.querySelectorAll('.cfm-tick input[type=checkbox]:not(:checked)'),function(c){return c.getClientRects().length;})[0]||null;}
     if(tick&&!tick.disabled){var tl=offText(tick.closest('label'));return 'Tick “'+(tl||'I understand')+'” first.';}
     var form=b.closest('.vm-field,.migrate-row,.hb-actions,.field-row,.dock-row,.wz-nav')&&b.closest('.card-body,dialog,form');
     var bar=b.closest('.dock-bar');
