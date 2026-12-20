@@ -106,7 +106,9 @@ foreach ($id in $NuGetPackages) {
 }
 
 $msbuild = Join-Path $install 'MSBuild\Current\Bin\amd64\MSBuild.exe'
-& $msbuild $project /nologo /m /p:Configuration=Release /p:Platform=x64 /p:SimmWdkPackages="$((Resolve-Path $Packages).Path)"
+# DriverVer must rise with every build, or pnputil keeps the old driver file.
+$driverBuild = if ($env:GITHUB_RUN_NUMBER) { [int]$env:GITHUB_RUN_NUMBER } else { [int]((Get-Date).ToUniversalTime() - [datetime]'2026-01-01').TotalHours }
+& $msbuild $project /nologo /m /p:Configuration=Release /p:Platform=x64 /p:SimmWdkPackages="$((Resolve-Path $Packages).Path)" /p:SimmDriverBuild=$driverBuild
 if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with $LASTEXITCODE." }
 
 # MSBuild writes to src\driver\simmcap\x64\Release (ignored by git). The

@@ -42,6 +42,9 @@
     <TargetName>simmcap</TargetName>
     <EnableInf2cat>false</EnableInf2cat>
     <SignMode>Off</SignMode>
+    <!-- stampinf writes DriverVer from this. It must go up with every build,
+         or pnputil keeps the old simmcap.sys (lab runs live2 and live3). -->
+    <SimmDriverBuild Condition="'$(SimmDriverBuild)' == ''">0</SimmDriverBuild>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -53,7 +56,7 @@
       <TreatLinkerWarningAsErrors>true</TreatLinkerWarningAsErrors>
     </Link>
     <Inf>
-      <TimeStamp>0.1.0.0</TimeStamp>
+      <TimeStamp>0.1.$(SimmDriverBuild).0</TimeStamp>
     </Inf>
   </ItemDefinitionGroup>
   <ItemGroup>
