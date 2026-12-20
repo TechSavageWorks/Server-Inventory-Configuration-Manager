@@ -518,3 +518,7 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [336](rules/331-340.md#rule-336) | A remote-target job's drives copy on its target, and start by themselves |
 | [337](rules/331-340.md#rule-337) | A remote-target live cutover can be continued after the old server is off |
 | [338](rules/331-340.md#rule-338) | Client shares are read-only during the final copy |
+| [339](rules/331-340.md#rule-339) | A moved server with no address gets its old address back from the agent |
+| [341](rules/341-350.md#rule-341) | Keeping the old hardware identity is an opt-in |
+| [342](rules/341-350.md#rule-342) | The live capture driver is lab only until Microsoft signs it |
+| [343](rules/341-350.md#rule-343) | Live capture streams writes between rounds |

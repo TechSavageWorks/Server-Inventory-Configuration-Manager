@@ -3086,7 +3086,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await viaTask(f,'#vmMoveCopy');const hvCopy=await f.page.locator('#migrateDialogText').textContent();
   assert(hvCopy.includes('checkpoint named "Server Inventory and Migration Manager copy"')&&!hvCopy.includes('changed block tracking'),hvCopy);
   await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();await f.page.waitForFunction(()=>document.querySelector('#vmwareTabBadge').textContent==='Working');
-  assert.equal(await f.page.locator('input[data-vm-after="fixUp"]').count(),1,'a Hyper-V source gets new adapters too: the fix-up is offered');assert((await f.page.locator('#vmMove').textContent()).includes('the Hyper-V host recorded from the running VM'));assert.deepEqual(vmwareCalls(f,'move').at(-1).body,{vmId:'vm-app01',action:'copy',copyFolder:'',vmFolder:'',quiesce:false,keepMac:true,start:true,cluster:false,disconnectSource:false,keepSourceName:true,newIdentity:false,fixUp:true,confirm:'APP01'});
+  assert.equal(await f.page.locator('input[data-vm-after="fixUp"]').count(),1,'a Hyper-V source gets new adapters too: the fix-up is offered');assert((await f.page.locator('#vmMove').textContent()).includes('the Hyper-V host recorded from the running VM'));assert.deepEqual(vmwareCalls(f,'move').at(-1).body,{vmId:'vm-app01',action:'copy',copyFolder:'',vmFolder:'',quiesce:false,keepMac:true,start:true,cluster:false,disconnectSource:false,keepSourceName:true,newIdentity:true,keepIdentity:false,fixUp:true,confirm:'APP01'});
   Object.assign(f.state.vmware,{running:false,action:'',status:'connected',move:{vm:'APP01',cutover:false,round:{disks:[{label:'Disk 1 (APP01.vhdx)',mode:'delta',bytesWritten:8388608,verified:false}]}},moveSerial:1});
   await f.page.waitForFunction(()=>document.querySelector('#vmMove').textContent.includes('changed chunks only, 8.0 MB written'));
   await viaTask(f,'#vmMoveCutover');assert((await f.page.locator('#migrateDialogAlert').textContent()).includes('Hyper-V shutdown integration service'));await f.page.locator('#migrateDialogCancel').click();
@@ -3230,7 +3230,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
    assert.deepEqual(await f.page.locator('#vmMoveProgress .vm-move-steps li').evaluateAll(l=>l.map(x=>x.className)),['done','done','current','']);
    assert.equal(await f.page.locator('#vmMoveConsolidate').count(),0);}
   assert(await f.page.locator('#vmStop').isVisible(),'a copy can be stopped');
-  assert.deepEqual(vmwareCalls(f,'move').map(c=>c.body),[{vmId:'vm-app01',action:'copy',copyFolder:'E:\\Copies\\APP01',vmFolder:'',quiesce:true,keepMac:true,start:true,cluster:false,disconnectSource:true,keepSourceName:false,newIdentity:false,fixUp:true,confirm:'APP01'}]);
+  assert.deepEqual(vmwareCalls(f,'move').map(c=>c.body),[{vmId:'vm-app01',action:'copy',copyFolder:'E:\\Copies\\APP01',vmFolder:'',quiesce:true,keepMac:true,start:true,cluster:false,disconnectSource:true,keepSourceName:false,newIdentity:true,keepIdentity:false,fixUp:true,confirm:'APP01'}]);
   Object.assign(f.state.vmware,{running:false,action:'',status:'connected',move:{vm:'APP01',cutover:false,round:{disks:[{label:'Hard disk 1',mode:'seed',bytesWritten:21474836480,verified:false}]},disks:['E:\\Copies\\APP01\\APP01-disk0.vhdx']},moveSerial:1});
   await f.page.waitForFunction(()=>document.querySelector('#vmMove')&&document.querySelector('#vmMove').textContent.includes('first copy of the used areas'));
   assert.equal(await f.page.locator('#vmMoveCopy').textContent(),'Copy changes\u2026');
@@ -3340,7 +3340,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmInput').press('Enter');
   await f.page.waitForFunction(()=>document.querySelector('#vmwareTabBadge').textContent==='Working');assert(await f.page.locator('#vmStop').isVisible(),'a remote copy can be stopped');
   const sent=vmwareCalls(f,'hvremote/move').at(-1).body;
-  assert.deepEqual(sent,{vmId:'vm-app01',action:'copy',node:'HV02',copyFolder:'C:\\ClusterStorage\\Volume1\\VMs\\APP01',vmFolder:'C:\\ClusterStorage\\Volume1\\VMs',path:'share',address:'',thumbprint:'',code:'',quiesce:true,keepMac:true,start:true,cluster:true,disconnectSource:true,keepSourceName:false,newIdentity:false,fixUp:true,confirm:'APP01'});
+  assert.deepEqual(sent,{vmId:'vm-app01',action:'copy',node:'HV02',copyFolder:'C:\\ClusterStorage\\Volume1\\VMs\\APP01',vmFolder:'C:\\ClusterStorage\\Volume1\\VMs',path:'share',address:'',thumbprint:'',code:'',quiesce:true,keepMac:true,start:true,cluster:true,disconnectSource:true,keepSourceName:false,newIdentity:true,keepIdentity:false,fixUp:true,confirm:'APP01'});
   Object.assign(f.state.vmware,{running:false,action:'',status:'connected',move:{vm:'APP01',cutover:false,round:{disks:[{label:'Hard disk 1',mode:'seed',bytesWritten:21474836480,verified:false}]},disks:['C:\\ClusterStorage\\Volume1\\VMs\\APP01\\APP01-disk0.vhdx']},moveSerial:1});
   await f.page.waitForFunction(()=>document.querySelector('#vmHvrCopy')&&document.querySelector('#vmHvrCopy').textContent==='Copy changes\u2026');
   // A receiver on the node: its pairing code is sent once and cleared.
@@ -5481,11 +5481,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await layoutAt(f,'Prepare and fix up, Linux');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Hardware identity: cutover keeps the old BIOS UUID, serial number and MAC addresses by default, and Prepare and fix up gives a moved VM the old identity',async()=>{const f=await fixture(browser);try{
+ await check('Hardware identity: off by default (rule 341) and only kept when ticked; Prepare and fix up gives a moved VM the old identity',async()=>{const f=await fixture(browser);try{
   const inv=vmwareInventoryFixture();inv.vms.forEach((v,i)=>{v.biosUuid='421c5e6f-0a1b-2c3d-4e5f-6071829300'+String(10+i);v.biosSerial=v.name==='APP01'?'SRV-APP01-0042':'VMware-42 1c 5e 6f 0a 1b 2c 3d-4e 5f 60 71 82 93 00 '+String(10+i);});
   f.vm.inventory=inv;f.vm.plan=vmwarePlanFixture();
   Object.assign(f.state.vmware,{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,guestAuto:{user:'EXAMPLE\\admin',hasPassword:true}});
-  assert(await f.page.locator('#mpKeepIdentity').isChecked(),'new plans keep the old identity by default');
+  assert(!await f.page.locator('#mpKeepIdentity').isChecked(),'new plans give each new VM its own identity unless ticked (rule 341)');
   // Prepare and fix up: the identity box appears for PowerShell Direct and posts the chosen VMs.
   await goTool(f,'environment');await goTool(f,'guest');
   await pfPick(f,'direct');

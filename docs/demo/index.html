@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.21" lang="en">
+<html data-demo-version="3.6.23" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -7935,7 +7935,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.6.21. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.23. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="secondary-button hidden" id="updateLaterButton" type="button" title="Hides this update for 24 hours. Help, Settings, Updates still shows it.">Remind me tomorrow</button>
@@ -10050,6 +10050,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
               <div class="svc-field" id="rpServicesField"><label class="vm-field"><span id="rpServicesLabel">Services to stop at cutover</span><input id="rpServices" type="text" autocomplete="off" spellcheck="false" placeholder="Service names, separated by commas"></label></div>
               <label class="vr-check"><input type="checkbox" id="rpServicesNone">No services need to stop on this source</label>
               <label class="vm-check"><input id="rpShutdown" type="checkbox" checked><span id="rpShutdownLabel">Shut down the source server after the final copy succeeds</span></label>
+                <label class="vm-check" title="Clients can still read the shares. The shares get their permissions back on cancel, rollback and on the moved server's first start."><input id="rpLockShares" type="checkbox" checked><span>Make the source's file shares read-only for clients during the final copy</span></label>
               <div id="rpShutdownHint" class="vm-note"></div>
               <label class="vm-check"><input id="rpRescanFirst" type="checkbox"> The receiver's disks already hold an older copy of this server (a failback): compare them first and send only what differs</label>
               <label class="vm-check"><input id="rpFullRead" type="checkbox"> Read every used block in the last round instead of only what changed (safest, but the services stay stopped longer)</label>
@@ -10453,7 +10454,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.21</strong> · Collector <strong>v3.6.21</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.23</strong> · Collector <strong>v3.6.23</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11453,9 +11454,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
             <label class="cfm-style"><input type="checkbox" id="updateTestChannel"><span><strong>Also offer test builds (Test channel)</strong><small>Test builds hold new features before they reach a stable release. They are signed like stable releases but are tried by fewer people. With this ticked, the update bar offers whichever is newer: the newest test build or the newest stable release. Untick it to go back to stable releases only; if a test build is installed, the newest stable release is offered in its place. Nothing downloads or installs until you choose to.</small></span></label>
             <div class="helper" id="updateChannelStatus" role="status" aria-live="polite"></div>
           </fieldset>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.21</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.23</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <div class="about-actions"><button class="secondary-button" id="updPageCheck" type="button">Check for updates</button><button class="secondary-button" id="updPageReleases" type="button">Open release notes in browser</button></div>
-          <div class="about-update" id="updPageStatus" role="status" aria-live="polite"><div class="update-title" id="updPageTitle">Update status</div><div class="update-status" id="updPageText">Installed 3.6.21.</div></div>
+          <div class="about-update" id="updPageStatus" role="status" aria-live="polite"><div class="update-title" id="updPageTitle">Update status</div><div class="update-status" id="updPageText">Installed 3.6.23.</div></div>
           <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
           <div class="upd-progress hidden" id="updPageProgress"></div>
           <div class="about-actions"><button class="primary-button hidden" id="updPageDownload" type="button">Download update&hellip;</button><button class="primary-button hidden" id="updPageInstall" type="button">Install and restart&hellip;</button></div>
@@ -11469,8 +11470,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.21 · Collector v3.6.21</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.21.</div></div>
+    <div class="about-versions">Interface v3.6.23 · Collector v3.6.23</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.23.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -25617,7 +25618,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     svcField('rpServices',[{agent:agentId,name:svcSourceName(a)}],choices,noStops);
     byId('rpShutdownLabel').textContent=svcShutdownLabel([a]);
     rpEditorLinux=/linux/i.test(String((a.live||{}).platform||'')+' '+String(a.platform||'')+' '+String(a.os||''));
-    byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;byId('rpFixed').value=spec.fixedDisks?'fixed':'';
+    byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpLockShares').checked=!spec.keepSharesWritable;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;byId('rpFixed').value=spec.fixedDisks?'fixed':'';
     byId('rpJobSave').textContent=job?'Save':'Save and start';vmSetStatus('rpJobStatus','',false);
     var local=rpLocalInfo();byId('rpLocalFolder').value='';
     rpSyncRemoteTargetSelect();
@@ -26370,7 +26371,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       spec={id:rpEditing.id,name:trimText(byId('rpJobName').value),disks:[],receiver:{address:trimText(byId('rpRecvAddress').value),alternates:vmAlternatesOf(byId('rpRecvAddress')),thumbprint:vmThumbHex(byId('rpRecvThumbprint').value),code:trimText(byId('rpRecvCode').value)},
         intervalMinutes:Number(byId('rpInterval').value)||0,rpoMinutes:rpNumber('rpRpo',1,10080,'Type the recovery point alert as a number of minutes from 1 to 10080.'),compress:byId('rpCompress').checked,compressLevel:byId('rpCompressLevel').value,
         throttle:{limitMbps:rpNumber('rpLimit',0,100000,'Type the bandwidth limit in Mbps, or 0 for no limit.'),businessMbps:rpNumber('rpBusinessLimit',0,100000,'Type the business-hours limit in Mbps, or 0 for no limit.'),businessStart:rpNumber('rpBusinessStart',0,24,'Business hours are hours from 0 to 24.'),businessEnd:rpNumber('rpBusinessEnd',0,24,'Business hours are hours from 0 to 24.')},
-        stopServices:svcNames(byId('rpServices').value),shutdownAfterCutover:byId('rpShutdown').checked,fullReadAtCutover:byId('rpFullRead').checked,rescanFirst:byId('rpRescanFirst').checked,allowLive:byId('rpLive').checked,
+        stopServices:svcNames(byId('rpServices').value),shutdownAfterCutover:byId('rpShutdown').checked,keepSharesWritable:!byId('rpLockShares').checked,fullReadAtCutover:byId('rpFullRead').checked,rescanFirst:byId('rpRescanFirst').checked,allowLive:byId('rpLive').checked,
         space:{reservePercent:rpNumber('rpSpacePct',0,50,'Keep 0 to 50% of each volume free.'),reserveGB:rpNumber('rpSpaceGB',0,100000,'Keep 0 to 100000 GB of each volume free.')}};
       if(!byId('rpFixed').disabled&&byId('rpFixed').value==='fixed'){spec.fixedDisks=true;}
       if(!spec.stopServices.length&&byId('rpServicesNone').checked){spec.noStopFor=rpEditing.agent;}
@@ -27113,13 +27114,16 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       waitingCount:0,files:[],hasErr32:false,techError:d.error?String(d.error):'',running:syncing&&!d.error,byData:byData
     };
   }
+  // Rule 336: when the system disk goes as a virtual disk copy, its drive's
+  // files are never copied, so no card asks to pick a destination for it.
+  function vsShownPairs(pl){return vmArr(pl&&pl.pairs).filter(function(p){return !(p.system&&!p.dest&&pl.systemMethod==='vhdx');});}
   function driveItemsForJob(agentId,jobId,jobObj,agentErr){
     var items=[],j=jobObj||(agentId&&jobId?rpJob(agentId,jobId):null);
     var st=(j&&j.status)||{},specId=(j&&j.spec&&j.spec.id)||jobId||'';
     vmArr(st.disks).forEach(function(d){items.push(driveDiskMetrics(d,specId,st));});
     var pl=rpLivePlanFor(agentId,jobId);
     if(!pl&&vs&&vs.state&&vs.state.plan&&vs.state.plan.job===jobId&&(!vs.state.plan.agent||!agentId||vs.state.plan.agent===agentId)){pl=vs.state.plan;}
-    if(pl){vmArr(pl.pairs).forEach(function(p){items.push(drivePairMetrics(p,agentErr||'',pl));});}
+    if(pl){vsShownPairs(pl).forEach(function(p){items.push(drivePairMetrics(p,agentErr||'',pl));});}
     return items;
   }
   function simmInfoSvg(){
@@ -29664,7 +29668,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     }
     var a=rpDetail?rpAgent(rpDetail.agent):null,j=rpDetail?rpJob(rpDetail.agent,rpDetail.id):null;
     var agentErr=(a&&a.live&&a.live.error)||'';
-    var pairs=vmArr(pl.pairs),sig=JSON.stringify([pairs,pl.paused,pl.jobUnavailable,agentErr,rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id]);
+    var pairs=vsShownPairs(pl),sig=JSON.stringify([pairs,pl.paused,pl.jobUnavailable,agentErr,rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id]);
     var ctxKey=rpDetail?('rp:'+rpDetail.agent+'|'+rpDetail.id):'rp:live';
     if(body.getAttribute('data-sig')!==sig){
       body.setAttribute('data-sig',sig);body.textContent='';
@@ -30386,12 +30390,15 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // for a live target move, every drive copied as files (rule 198).
   // The final drive copy of a cutover needs the drive copies' password after a restart (rule 293): it is checked and kept, and the cutover is chosen again.
   var rpLivePassFor='';
+  // The open job's drive plan lives on its paired Target Service (rule 247):
+  // the job's writes go there, never to this computer's own plan (rule 336).
+  function rpLiveTargetId(){if(!rpDetail){return '';}var j=rpJob(rpDetail.agent,rpDetail.id),t=j?rpTargetForJob(rpDetail.agent,j):null;return t?t.id:'';}
   function rpLiveKeepPassword(pw){var pl=rpLivePlan(),st=byId('rpLiveStatus');if(!pl){return;}st.textContent='Checking the password of '+pl.user+'…';
-    request('POST','/api/repl/volsync',{action:'password',password:pw||''},function(err){byId('rpLivePassword').value='';
+    request('POST',vsUrl(rpLiveTargetId(),''),{action:'password',password:pw||''},function(err){byId('rpLivePassword').value='';
       if(err){st.textContent=String(err);byId('rpLivePassword').focus();return;}
       rpLivePassFor='';byId('rpLivePass').classList.add('hidden');st.textContent='The password of '+pl.user+' works and is kept while the application is open. Choose the cutover again to carry on.';vsLoad();syncRpButtons();});}
   function rpLiveCopy(pw){if(rpLivePassFor==='cutover'){rpLiveKeepPassword(pw);return;}var pl=rpLivePlan();if(!pl){return;}var st=byId('rpLiveStatus');st.textContent='Starting the drive copies…';
-    request('POST','/api/repl/volsync',{action:'sync',password:pw||''},function(err){byId('rpLivePassword').value='';var need=!!err&&/password/i.test(String(err))&&!!pl.user;
+    request('POST',vsUrl(rpLiveTargetId(),''),{action:'sync',agent:rpDetail.agent,job:rpDetail.id,password:pw||''},function(err){byId('rpLivePassword').value='';var need=!!err&&/password/i.test(String(err))&&!!pl.user;
       byId('rpLivePass').classList.toggle('hidden',!need);if(need){byId('rpLivePassLabel').textContent='Password of '+pl.user;byId('rpLivePassword').focus();}
       st.textContent=err?(need?'Type the password of '+pl.user+' to copy the drives; it is kept only while the application is open.':String(err)):'Drive copies started.';vsLoad();});}
   function rpSyncAll(){rpJobAction('sync');var pl=rpLivePlan();if(!pl){return;}
@@ -33035,6 +33042,10 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     // moved server afterwards (rule 276); the target's own name is offered.
     var t=j?rpTargetForJob(c.agent,j):null;
     c.live=!!(pl||(j&&j.spec&&j.spec.filesOnly)||(c.editor&&byId('rpFilesOnly')&&byId('rpFilesOnly').checked));
+    // After a live move the target computer runs as the moved server under
+    // the source's name and address: its own old address no longer answers
+    // (cutover rehearsal run 2), so the after-cutover checks ask the moved server.
+    if(!c.editor&&c.live&&c.target!=='local'&&c.server&&j&&j.status&&j.status.state==='cut-over'){c.target=c.server;}
     c.targetName=String((t&&((t.live&&t.live.computer)||t.name))||(c.target==='local'?(latestState&&latestState.computerName)||'':c.target||'')).split('.')[0].toUpperCase();
   }
   function rpcoAudit(c,refresh,cb){
@@ -33620,6 +33631,10 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       });return;
     }
     if(pl){var down=byId('rpCutShutdown').checked,restart=byId('rpCutRestart').checked,hosts=svcLiveNames(pl,tgt);
+      // Rule 337: continuing a cutover whose old server was already shut
+      // down and confirmed off needs no shutdown choice again.
+      var lcPrev=rpDetail?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,wasOff=!!(lcPrev&&vmArr(lcPrev.steps).some(function(s){return s.id==='shutdown'&&s.state==='done';}));
+      if(wasOff&&!down&&!byId('rpCutSelf').checked){down=true;}
       if(!down&&!byId('rpCutSelf').checked){vmSetStatus('rpCutStatus','Confirm you will shut '+hosts.source+' down yourself or select automatic shutdown before '+hosts.target+' takes over. Two servers must never use the same IP address.',true);return;}
       var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()},fvPick=document.querySelector('input[name=rpCutVerify]:checked');extra.finalVerify=fvPick?fvPick.value:'after';
       cfmAsk({title:'Cut over '+n,text:['The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(!err){rpJobAction('cutover',extra);}},tid);});return;}

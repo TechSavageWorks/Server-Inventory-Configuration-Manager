@@ -84,10 +84,17 @@ type mbSettings struct {
 	// as soon as its role checks passed.
 	RenameAfterHours int `json:"renameAfterHours,omitempty"`
 	// NewIdentity lets Hyper-V give each new VM its own BIOS UUID and
-	// serial number; otherwise the cutover gives it the old VM's
+	// serial number, the default since rule 341; otherwise the cutover
+	// gives it the old VM's
 	// (vmidentity.go), so RMM, monitoring and remote access agents see the
 	// same machine. Test VMs always get new ones.
 	NewIdentity bool `json:"newIdentity,omitempty"`
+	// KeepIdentity is the operator's own choice to keep the old VM's
+	// identity (rule 341): it is off unless ticked, and without it
+	// mbIdentityOptIn sets NewIdentity, so plans saved before the choice
+	// existed, profiles and API callers that leave it out give each new
+	// VM Hyper-V's own BIOS UUID and serial number.
+	KeepIdentity bool `json:"keepIdentity,omitempty"`
 	// KeepTimeSync leaves Hyper-V's Time Synchronization service on for
 	// new VMs that are domain controllers; otherwise the cutover turns it
 	// off for them (vmtimesync.go). Other VMs always keep it.
@@ -385,7 +392,21 @@ type mbPlan struct {
 // mbRoundGap, never two at once for one VM.
 const mbMinSyncMinutes = 5
 
+// mbIdentityOptIn makes keeping the old VM's BIOS UUID and serial number
+// an opt-in (rule 341): only a plan whose operator ticked it keeps them,
+// and NewIdentity then always says what the cutover does, for the page
+// and for older versions that read the same plans file.
+func mbIdentityOptIn(s *mbSettings) {
+	if !s.KeepIdentity {
+		s.NewIdentity = true
+	}
+	if s.NewIdentity {
+		s.KeepIdentity = false
+	}
+}
+
 func mbValidateSettings(s *mbSettings) error {
+	mbIdentityOptIn(s)
 	if err := cxCheck(s.CutoverActions); err != nil {
 		return err
 	}
@@ -1042,6 +1063,7 @@ func (r *mbRunner) Load() error {
 		return fmt.Errorf("%s: %w", r.path, err)
 	}
 	for _, plan := range plans {
+		mbIdentityOptIn(&plan.Settings)
 		for _, vm := range plan.VMs {
 			if mbSeedRunning(vm) {
 				vm.Seed = mbSeedInterrupted(vm.Seed)

@@ -30,7 +30,7 @@ func TestVMOverridesChangeOnlyThatVMsCutover(t *testing.T) {
 	if err := runner.Load(); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := runner.Create("Dental", "vc.example.com", mbSettings{SyncMinutes: 30, Concurrency: 2, KeepMAC: true, StartVMs: true}, mbVMs("DESK01", "SQL01"))
+	plan, err := runner.Create("Dental", "vc.example.com", mbSettings{SyncMinutes: 30, Concurrency: 2, KeepMAC: true, StartVMs: true, KeepIdentity: true}, mbVMs("DESK01", "SQL01"))
 	if err != nil {
 		t.Fatal(err)
 	}
