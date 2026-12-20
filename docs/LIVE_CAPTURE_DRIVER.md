@@ -1,0 +1,69 @@
+# Live capture driver (simmcap.sys)
+
+The live capture driver gives continuous Replicate servers jobs a recovery point of seconds instead of one minute. It is an **additional** copy method: snapshot rounds, file copies and every other method stay as they are, and Automatic picks the driver only when it is installed, healthy and signed for that Windows version. Owner decisions and the full plan: [Sub-minute replication driver plan](https://claude.ai/artifact/JFdZuiefsmLkGthnnQTLZU). Rule 336 in docs/agents (docs/agents/rules/331-340.md) holds the rules.
+
+> **Status (2026-12-13): lab only.** The driver is not Microsoft-signed. James put signing on hold, so it is built and test-signed for disposable lab VMs only. Releases do not include it, nothing in the app turns it on, and nothing shipped needs test-signing mode.
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `src/driver/simmcap/simmcap.c` | KMDF upper filter on the Volume class: journals completed writes, marks a per-volume change bitmap, answers the agent |
+| `src/driver/simmcap/simmcap_ring.h` | The write journal ring, plain C so the build machine tests it |
+| `src/driver/simmcap/simmcap_abi.h` | Requests, records and structures shared with the agent |
+| `src/driver/simmcap/simmcap.inf` | Lab install: adds `simmcap` to the Volume class `UpperFilters`, boot start |
+| `src/livecap/livecap.go` | The agent's mirror of the interface and the record parser |
+| `tests/driver/ring_test.c`, `tests/test_driver_ring.py` | Ring against a model, with AddressSanitizer and UndefinedBehaviorSanitizer |
+| `src/livecaplab/` | Lab check: writes a numbered pattern to a spare volume and proves the journal holds every write in order, replays to the volume's bytes and is covered by the bitmap; `-vss` also expects an application-consistent marker |
+| `scripts/Build-LiveCaptureDriver.ps1`, `.github/workflows/driver.yml` | WDK build and throwaway test signature; artifact `simmcap-lab-only` |
+
+## How it works
+
+- The filter sits on top of each volume's stack, above `volsnap` and `fvevol`, so it sees plain data and VSS's flush-and-hold request.
+- On each write to a started volume it marks the bitmap before passing the write down, then, when the write succeeds, appends a `WRITE` record (offset, length, data) to one non-paged ring shared by every volume. Writes over 4 MB, or larger than an eighth of the ring, become `DIRTY` records (range only).
+- One sequence counter covers every volume, assigned in completion order under the ring lock.
+- A full ring never blocks or fails a write. The volume is marked lost, the bitmap keeps the change, and an `OVERFLOW` record goes ahead of that volume's next record.
+- `MARKER` records: crash-consistent markers on request, and an application-consistent marker when VSS's flush-and-hold completes on a volume.
+- `RESET` records: the volume grew, changed partition data or went offline. Capture stops on that volume.
+- Records stay in the ring until the agent acknowledges them. A new open of the control device delivers every unacknowledged record again, so an agent restart loses nothing.
+
+## Interface
+
+| Request | Sent to | Does |
+| --- | --- | --- |
+| `VOLUME_START` | `\\.\C:` (read and write) | Takes the ring and bitmaps on first use, starts capture, returns volume info |
+| `VOLUME_STOP` | volume | Pass-through again, at once |
+| `VOLUME_QUERY` | volume | Flags, counters, bitmap granularity, driver generation |
+| `VOLUME_SWAP_BITMAP` | volume | Returns the bitmap and starts a clean one |
+| `READ` | `\\.\SimmCapControl` | Whole records, at least `SIMMCAP_READ_MIN` bytes of buffer; waits when empty |
+| `ACK` | control | Frees every record up to a sequence |
+| `MARKER` | control | Crash-consistent marker; returns its sequence |
+| `STATS` | control | Ring use, sequences, drops, driver flags |
+
+The control device is open to SYSTEM only and to one handle at a time.
+
+## Safety
+
+- `DriverEntry` and device add never fail for a reason of the driver's own. Memory is taken at the first `VOLUME_START`, not at boot.
+- `HKLM\SYSTEM\CurrentControlSet\Services\simmcap\Parameters\Disabled = 1` makes every volume pass-through. `RingMegabytes` sets the ring (4 to 512, default 64).
+- A Volume class filter whose driver file is missing stops volumes from starting. Uninstall removes `simmcap` from `UpperFilters` before the file. If a lab VM will not boot, remove `simmcap` from `HKLM\SYSTEM\ControlSet001\Control\Class\{71A27CDD-812A-11D0-BEC7-08002BE2092F}\UpperFilters` in the recovery environment's registry editor, or restore the VM's checkpoint.
+
+## Lab use
+
+1. Run the **Live capture driver (lab)** workflow, or `scripts\Build-LiveCaptureDriver.ps1` on a Windows machine, and take the `simmcap-lab-only` package.
+2. On a disposable VM with a checkpoint, with Secure Boot turned off for that VM (Secure Boot refuses test signing): `bcdedit /set testsigning on`, restart, confirm `bcdedit` shows `testsigning Yes`, import `SIMM-Lab-Test-Driver.cer` into Trusted Root and Trusted Publishers.
+3. Only once test signing is on (a boot-start driver whose signature is refused leaves Windows unable to boot, 0xc0000017 in winload): `pnputil /add-driver simmcap.inf /install`, or right-click the INF and Install, then restart.
+4. Attach a spare VHDX as `T:`, then run `livecaplab.exe -volume T: -writes 2000 -vss -out C:\simmcap-lab.json` as SYSTEM (for example from a one-time scheduled task). It prints a JSON result with `"pass": true` or the problems found.
+5. Never install the lab package on a customer or production server.
+
+## Lab results
+
+- 2026-12-13, Server 2025 Core VM on Hyper-V, package from commit 6c5eb93: loaded as a boot-start filter (`UpperFilters = volsnap,simmcap`), clean restarts. `livecaplab` passed four runs (plain and `-vss`, each before and with Driver Verifier standard checks): about 2,030 to 2,090 records per run, no overflow, every block in order, replay equal to the volume (about 57 MB compared per run), one application marker on each VSS run. No bug check. Ring memory 64 MB as set.
+- Installing while test signing was off made the VM unbootable. The future installer must check that Windows will accept the driver's signature on this boot before it adds the filter, and never add it otherwise.
+
+## Still to prove (stage 1 gate)
+
+
+- Load, start and stop on Server 2016 and 2022 lab VMs (2025 done), with Driver Verifier (standard flags plus low resources) for 72 hours under load.
+- The flush-and-hold request value and the position above `volsnap` and `fvevol`, on a real VSS snapshot.
+- Write-order proof: the copy rebuilt from the records at each marker matches an independent writer log.

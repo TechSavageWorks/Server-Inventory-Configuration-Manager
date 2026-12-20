@@ -1,3 +1,7 @@
+## Live capture driver, stage 1 · lab only, not in any release (2026-12-20)
+
+`simmcap.sys` source, ring host test, agent-side parser and a lab build workflow, brought onto release/next from draft PR 940 (rule 336, docs/LIVE_CAPTURE_DRIVER.md). The driver is test-signed for disposable lab VMs only until Microsoft signs it; nothing shipped installs, turns on or needs it. Next: Server 2016 and 2022 lab loads, 72 hours of Driver Verifier under load, write-order proof, then stage 2 (stream into Replicate servers as an additional copy method, hidden until signed).
+
 ## Updater works like Network Toolkit's · 3.6.19 published (2026-12-19)
 
 - **3.6.19** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.19)): the updater works like Network Toolkit's (#1111, rule 332; James: "I would like the updater to be more like the one for Network Toolkit"): bar See what's new / Remind me tomorrow (`Settings\update-prefs.json`), What's new dialog with live download and the install question (Stop copies tick box, no `window.confirm`), Settings > Updates with an Automatic update checks switch, native "Installing update X" progress window from the helper, manifest `notes` (<=8) plus `details`. Prepare #1121, batch #1122, publish #1123. Tag `v3.6.19` on `83106012`, Publish Release run 50481185688, published 11:30 UTC. EXE SHA-256 `8433910fc7d567b617f0e94d5378ce36c4b57b108a7c37a5669de5501dbdfc0b`.

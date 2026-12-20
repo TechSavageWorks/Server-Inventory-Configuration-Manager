@@ -1,0 +1,68 @@
+name: Live capture driver (lab)
+# Builds and test-signs simmcap.sys for disposable lab VMs (rule
+# 336). It is not part of any release and never signs with the release
+# certificate. Runs only when the driver changes, so ordinary CI is unaffected.
+on:
+  pull_request:
+    paths: ['src/driver/**', 'src/livecap/**', 'src/livecaplab/**', 'tests/driver/**', 'scripts/Build-LiveCaptureDriver.ps1', '.github/workflows/driver.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: driver-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.runner.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: runner
+        env:
+          SIMM_LABELS: ${{ vars.SIMM_WINDOWS_RUNNER }}
+          SIMM_MIN: ${{ vars.SIMM_WINDOWS_RUNNER_MIN }}
+          STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: echo "runner=$(scripts/ci_pick_runner.sh)" >> "$GITHUB_OUTPUT"
+  build:
+    needs: runner
+    runs-on: ${{ fromJSON(needs.runner.outputs.runner) }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wdk-packages
+          key: wdk-nuget-${{ hashFiles('scripts/Build-LiveCaptureDriver.ps1') }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache-dependency-path: go.sum
+      - name: Build the lab test tool
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\simmcap-tool" | Out-Null
+          go test -count=1 ./src/livecap
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          go build -trimpath -o "$env:RUNNER_TEMP\simmcap-tool\livecaplab.exe" ./src/livecaplab
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Build and test-sign the lab driver
+        shell: powershell
+        run: .\scripts\Build-LiveCaptureDriver.ps1 -Output "$env:RUNNER_TEMP\simmcap-lab" -Packages "$env:RUNNER_TEMP\wdk-packages"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simmcap-lab-only
+          path: |
+            ${{ runner.temp }}/simmcap-lab/**/simmcap.sys
+            ${{ runner.temp }}/simmcap-lab/**/simmcap.cat
+            ${{ runner.temp }}/simmcap-lab/**/simmcap.inf
+            ${{ runner.temp }}/simmcap-lab/**/simmcap.pdb
+            ${{ runner.temp }}/simmcap-lab/**/SIMM-Lab-Test-Driver.cer
+            ${{ runner.temp }}/simmcap-lab/**/LAB-ONLY.txt
+            ${{ runner.temp }}/simmcap-tool/livecaplab.exe
+          retention-days: 7
+          if-no-files-found: error
