@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ type replFakeDriver struct {
 	started  bool
 	closed   int
 	volumes  []replLiveVolume
+	capacity int // unacknowledged records the ring holds; 0 = no limit
 }
 
 func (d *replFakeDriver) Start(disks []string) ([]replLiveVolume, error) {
@@ -44,6 +46,9 @@ func (d *replFakeDriver) appendLocked(r livecap.Record) uint64 {
 func (d *replFakeDriver) Marker(tag uint64) (uint64, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.capacity > 0 && d.seq-d.acked >= uint64(d.capacity) {
+		return 0, errors.New("Insufficient system resources exist to complete the requested service.")
+	}
 	return d.appendLocked(livecap.Record{Type: livecap.RecordMarker, Offset: livecap.MarkerCrash, Tag: tag}), nil
 }
 
@@ -287,5 +292,27 @@ func TestLiveStreamRefusesGapsAndLargeWrites(t *testing.T) {
 	driver.add(livecap.Record{Type: livecap.RecordWrite, VolumeID: 1, Offset: 0, Length: 512, Data: make([]byte, 512)})
 	if _, err := s.next(ctx, time.Now()); err == nil || !strings.Contains(err.Error(), "skipped") {
 		t.Fatalf("gap: %v", err)
+	}
+}
+
+// A ring left full by a stream that ended for a round (live2 lab: a 1 GB
+// burst) refuses P0; begin frees the stale records and starts anyway.
+func TestLiveStreamStartsOnAFullRing(t *testing.T) {
+	ctx := context.Background()
+	driver := &replFakeDriver{volumes: []replLiveVolume{{ID: 1, Disk: "0", Length: 1 << 20}}, capacity: 4}
+	for i := 0; i < 4; i++ {
+		driver.add(livecap.Record{Type: livecap.RecordWrite, VolumeID: 1, Offset: 0, Length: 512, Data: make([]byte, 512)})
+	}
+	s := &replLiveStream{driver: driver}
+	if err := s.begin(ctx, []string{"0"}); err != nil {
+		t.Fatalf("begin on a full ring: %v", err)
+	}
+	if driver.acked != 5 || s.from != 5 || len(s.held) != 0 {
+		t.Fatalf("acked %d, P0 %d, held %d", driver.acked, s.from, len(s.held))
+	}
+	driver.add(livecap.Record{Type: livecap.RecordWrite, VolumeID: 1, Offset: 512, Length: 512, Data: make([]byte, 512)})
+	batch, err := s.next(ctx, time.Now())
+	if err != nil || len(batch.Disks["0"]) != 1 || batch.Disks["0"][0].Offset != 512 {
+		t.Fatalf("batch after the drain = %+v %v", batch, err)
 	}
 }

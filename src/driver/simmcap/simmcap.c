@@ -101,13 +101,14 @@ EVT_WDF_DPC SimmCapWake;
 /* ---------------------------------------------------------------- ring */
 
 /*
- * Appends one record. data may be NULL (DIRTY, MARKER, RESET). When a volume
+ * Appends one record, or one WRITE record per SIMMCAP_MAX_RECORD_DATA bytes
+ * of a write (RingAppendWrite, from segs). Other records carry no data. When a volume
  * lost records, an OVERFLOW record must go first; if it does not fit either,
  * the volume stays lost and the bitmap carries the change. Returns the
  * record's sequence, or 0 when it was dropped.
  */
 static ULONGLONG RingAppend(PSIMMCAP_VOLUME v, USHORT type, ULONGLONG offset, ULONGLONG length,
-                            ULONGLONG tag, const VOID *data, ULONG dataBytes)
+                            ULONGLONG tag, const SIMMCAP_SEGMENT *segs, ULONG count)
 {
     SIMMCAP_RING *r = &g.Ring;
     KLOCK_QUEUE_HANDLE lock;
@@ -123,14 +124,19 @@ static ULONGLONG RingAppend(PSIMMCAP_VOLUME v, USHORT type, ULONGLONG offset, UL
         FillHeader(ovf, SIMMCAP_RECORD_OVERFLOW, volumeId, 0, ++r->NextSequence, 0, 0, 0);
         InterlockedAnd(&v->Flags, ~(LONG)SIMMCAP_VOLUME_LOST);
     }
-    SIMMCAP_RECORD *rec = RingReserve(r, SIMMCAP_ALIGN8(SIMMCAP_HEADER + dataBytes));
-    if (rec == NULL) {
-        goto dropped;
-    }
-    seq = ++r->NextSequence;
-    FillHeader(rec, type, volumeId, dataBytes, seq, offset, length, tag);
-    if (dataBytes) {
-        RtlCopyMemory(rec + 1, data, dataBytes);
+    if (type == SIMMCAP_RECORD_WRITE) {
+        /* One record per SIMMCAP_MAX_RECORD_DATA bytes of the write. */
+        seq = RingAppendWrite(r, volumeId, offset, segs, count, length);
+        if (seq == 0) {
+            goto dropped;
+        }
+    } else {
+        SIMMCAP_RECORD *rec = RingReserve(r, SIMMCAP_HEADER);
+        if (rec == NULL) {
+            goto dropped;
+        }
+        seq = ++r->NextSequence;
+        FillHeader(rec, type, volumeId, 0, seq, offset, length, tag);
     }
     KeReleaseInStackQueuedSpinLock(&lock);
     if (g.Wake) {
@@ -250,14 +256,43 @@ VOID SimmCapWriteDone(WDFREQUEST request, WDFIOTARGET target, PWDF_REQUEST_COMPL
 
     if (NT_SUCCESS(status) && (v->Flags & SIMMCAP_VOLUME_CAPTURING)) {
         ULONGLONG limit = g.Ring.Size / 8;
-        PVOID data = NULL;
-        if (w->Mdl && MmGetMdlByteCount(w->Mdl) >= w->Length && w->Length <= limit && w->Length <= SIMMCAP_MAX_RECORD_DATA) {
-            data = MmGetSystemAddressForMdlSafe(w->Mdl, (MM_PAGE_PRIORITY)(NormalPagePriority | MdlMappingNoExecute));
-        }
-        if (data) {
-            RingAppend(v, SIMMCAP_RECORD_WRITE, w->Offset, w->Length, 0, data, w->Length);
+        SIMMCAP_SEGMENT segs[SIMMCAP_MAX_SEGMENTS];
+        ULONG count = 0, reason = 0;
+        ULONGLONG have = 0;
+        if (w->Mdl == NULL) {
+            reason = SIMMCAP_DIRTY_NO_MDL;
+        } else if (w->Length > limit) {
+            reason = SIMMCAP_DIRTY_TOO_LARGE;
         } else {
-            RingAppend(v, SIMMCAP_RECORD_DIRTY, w->Offset, w->Length, 0, NULL, 0);
+            /* The data may come as a chain of MDLs: take each piece in order. */
+            for (PMDL m = w->Mdl; m != NULL && have < w->Length; m = m->Next) {
+                if (count == SIMMCAP_MAX_SEGMENTS) {
+                    reason = SIMMCAP_DIRTY_CHAIN;
+                    break;
+                }
+                PVOID p = MmGetSystemAddressForMdlSafe(m, (MM_PAGE_PRIORITY)(NormalPagePriority | MdlMappingNoExecute));
+                if (p == NULL) {
+                    reason = SIMMCAP_DIRTY_MAP;
+                    break;
+                }
+                ULONGLONG bytes = MmGetMdlByteCount(m);
+                if (bytes > w->Length - have) {
+                    bytes = w->Length - have;
+                }
+                segs[count].Data = (const UCHAR *)p;
+                segs[count].Bytes = bytes;
+                count++;
+                have += bytes;
+            }
+            if (reason == 0 && have < w->Length) {
+                reason = SIMMCAP_DIRTY_SHORT;
+            }
+        }
+        if (reason == 0 && RingAppend(v, SIMMCAP_RECORD_WRITE, w->Offset, w->Length, 0, segs, count) == 0) {
+            reason = SIMMCAP_DIRTY_FULL; /* dropped: the volume is LOST and the bitmap carries it */
+        }
+        if (reason != 0 && reason != SIMMCAP_DIRTY_FULL) {
+            RingAppend(v, SIMMCAP_RECORD_DIRTY, w->Offset, w->Length, reason, NULL, 0);
         }
         InterlockedIncrement64(&v->WritesSeen);
         InterlockedAdd64(&v->BytesSeen, (LONG64)w->Length);

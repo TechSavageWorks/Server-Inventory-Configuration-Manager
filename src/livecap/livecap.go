@@ -27,6 +27,14 @@ const (
 	MarkerCrash    = 1
 	MarkerApp      = 2
 
+	// Why a write became DIRTY: the DIRTY record's Tag.
+	DirtyNoMDL    = 1
+	DirtyTooLarge = 2
+	DirtyMap      = 3
+	DirtyShort    = 4
+	DirtyChain    = 5
+	DirtyFull     = 6
+
 	VolumeCapturing = 0x1
 	VolumeLost      = 0x2
 	VolumeFaulted   = 0x4
@@ -195,4 +203,24 @@ func AckIn(seq uint64) []byte {
 	b := make([]byte, 8)
 	binary.LittleEndian.PutUint64(b, seq)
 	return b
+}
+
+// DirtyReason says in plain words why a write arrived as a DIRTY range
+// (the record's Tag); drivers before the reasons give 0.
+func DirtyReason(tag uint64) string {
+	switch tag {
+	case DirtyNoMDL:
+		return "the write carried no data buffer"
+	case DirtyTooLarge:
+		return "the write was larger than an eighth of the driver's journal"
+	case DirtyMap:
+		return "the write's data could not be mapped"
+	case DirtyShort:
+		return "the write's buffer held less than the write"
+	case DirtyChain:
+		return "the write's buffer came in too many pieces"
+	case DirtyFull:
+		return "the driver's journal was full"
+	}
+	return "the write's data was not kept"
 }
