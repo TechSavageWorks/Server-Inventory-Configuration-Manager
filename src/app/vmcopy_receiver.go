@@ -461,7 +461,7 @@ type vmReceiverOpen struct {
 	// Fixed creates a new target as a fixed-size VHDX (rule 277). Older
 	// receivers ignore it and create a dynamic one.
 	Fixed bool `json:"fixed,omitempty"`
-	// Live opens the copy for one live capture batch (rule 342).
+	// Live opens the copy for one live capture batch (rule 343).
 	Live bool `json:"live,omitempty"`
 }
 

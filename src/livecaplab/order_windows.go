@@ -2,7 +2,7 @@
 
 package main
 
-// The write-order proof (stage 1 gate, rule 341). Several writers write
+// The write-order proof (stage 1 gate, rule 342). Several writers write
 // numbered blocks to their own slots of one file at the same time, each
 // keeping its own log of when every write was issued and when it completed,
 // on one shared counter. A marker goroutine places crash markers while they

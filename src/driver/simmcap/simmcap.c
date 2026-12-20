@@ -1,6 +1,6 @@
 /*
  * simmcap.sys - live capture volume filter for Server Inventory and Migration
- * Manager (docs/LIVE_CAPTURE_DRIVER.md, rule 341).
+ * Manager (docs/LIVE_CAPTURE_DRIVER.md, rule 342).
  *
  * An upper filter on the Volume class. It journals each completed write on a
  * volume the agent started, in completion order, into one ring shared by every

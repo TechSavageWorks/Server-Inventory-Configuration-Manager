@@ -1,7 +1,7 @@
 package main
 
-// Live capture between rounds (rule 342). With the live capture driver
-// (simmcap.sys, rule 341) loaded, a Replicate servers job whose spec asks
+// Live capture between rounds (rule 343). With the live capture driver
+// (simmcap.sys, rule 342) loaded, a Replicate servers job whose spec asks
 // for it streams every write its disks take to the receiver every
 // replLiveEvery, up to one crash marker at a time, instead of waiting for
 // the next snapshot round. It is an ADDITIONAL method: rounds stay the

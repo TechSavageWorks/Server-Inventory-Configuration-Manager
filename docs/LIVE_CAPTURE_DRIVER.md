@@ -1,6 +1,6 @@
 # Live capture driver (simmcap.sys)
 
-The live capture driver gives continuous Replicate servers jobs a recovery point of seconds instead of one minute. It is an **additional** copy method: snapshot rounds, file copies and every other method stay as they are, and Automatic picks the driver only when it is installed, healthy and signed for that Windows version. Owner decisions and the full plan: [Sub-minute replication driver plan](https://claude.ai/artifact/JFdZuiefsmLkGthnnQTLZU). Rule 341 in docs/agents (docs/agents/rules/331-340.md) holds the rules.
+The live capture driver gives continuous Replicate servers jobs a recovery point of seconds instead of one minute. It is an **additional** copy method: snapshot rounds, file copies and every other method stay as they are, and Automatic picks the driver only when it is installed, healthy and signed for that Windows version. Owner decisions and the full plan: [Sub-minute replication driver plan](https://claude.ai/artifact/JFdZuiefsmLkGthnnQTLZU). Rule 342 in docs/agents (docs/agents/rules/331-340.md) holds the rules.
 
 > **Status (2026-12-13): lab only.** The driver is not Microsoft-signed. James put signing on hold, so it is built and test-signed for disposable lab VMs only. Releases do not include it, nothing in the app turns it on, and nothing shipped needs test-signing mode.
 
@@ -61,7 +61,7 @@ The control device is open to SYSTEM only and to one handle at a time.
 - 2026-12-13, Server 2025 Core VM on Hyper-V, package from commit 6c5eb93: loaded as a boot-start filter (`UpperFilters = volsnap,simmcap`), clean restarts. `livecaplab` passed four runs (plain and `-vss`, each before and with Driver Verifier standard checks): about 2,030 to 2,090 records per run, no overflow, every block in order, replay equal to the volume (about 57 MB compared per run), one application marker on each VSS run. No bug check. Ring memory 64 MB as set.
 - Installing while test signing was off made the VM unbootable. The future installer must check that Windows will accept the driver's signature on this boot before it adds the filter, and never add it otherwise.
 
-## Stage 2: Replicate servers (rule 342)
+## Stage 2: Replicate servers (rule 343)
 
 Built and covered by tests, off until the driver is signed. A job whose saved spec has `"liveCapture": true` starts capture before each round's snapshot (marker P0), then streams every write to the receiver every 5 seconds between rounds, one crash marker per batch. Each batch is a short receiver session per disk (open, `ranges`, finish), so every disk's copy names the same marker. Anything the stream cannot carry exactly ends it and runs a round at once; rounds still run every hour and for every cutover. Live batches add one recovery point every 15 minutes. Lab use: install the driver as below, set `liveCapture` in the job, let one round finish, then watch the job show "Live: up to date as of …".
 

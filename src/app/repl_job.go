@@ -197,7 +197,7 @@ type replJobSpec struct {
 	// both values 0 turn the check off.
 	Space *replSpace `json:"space,omitempty"`
 	// LiveCapture streams writes between rounds through the live capture
-	// driver when it is loaded (repl_livecap.go, rules 341-342). An
+	// driver when it is loaded (repl_livecap.go, rules 342-343). An
 	// additional method: rounds stay. No control sets it until the driver
 	// is Microsoft-signed; older agents ignore it.
 	LiveCapture bool `json:"liveCapture,omitempty"`
@@ -404,7 +404,7 @@ type replJobStatus struct {
 	// Consistent is true while the receiver's disks hold exactly the last
 	// recovery point: after a finished round and until the next one starts.
 	Consistent bool `json:"consistent"`
-	// LiveAt is the marker the live capture stream last sent (rule 342);
+	// LiveAt is the marker the live capture stream last sent (rule 343);
 	// zero when the job is not streaming.
 	LiveAt time.Time `json:"liveAt,omitempty"`
 	// PauseAfterRound pauses the job when the running (or next) round

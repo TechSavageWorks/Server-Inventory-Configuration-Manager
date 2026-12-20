@@ -1,7 +1,7 @@
 package main
 
-// Live capture batches (rule 342). A replication agent with the live
-// capture driver (simmcap.sys, rule 341) sends, between rounds, the writes
+// Live capture batches (rule 343). A replication agent with the live
+// capture driver (simmcap.sys, rule 342) sends, between rounds, the writes
 // its source disks took up to one crash marker: byte ranges at disk
 // offsets, not whole chunks. The receiver applies one batch per session
 // (open, ranges, finish), so a batch either finishes as a recovery point

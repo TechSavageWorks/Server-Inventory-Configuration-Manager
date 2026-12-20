@@ -59,7 +59,7 @@ type vmCopyState struct {
 	Complete bool          `json:"complete"`
 	Verified bool          `json:"verified"`
 	Updated  time.Time     `json:"updated"`
-	// LiveSince is when live capture batches (vmcopy_live.go, rule 342)
+	// LiveSince is when live capture batches (vmcopy_live.go, rule 343)
 	// began changing the copy since its last recovery point; zero when
 	// none did. Their journal stays open until it is sealed.
 	LiveSince time.Time `json:"liveSince,omitempty"`
