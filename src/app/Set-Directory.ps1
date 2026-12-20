@@ -811,9 +811,12 @@ function Invoke-IdentityChange {
                 $e.RefreshCache(@('trustAttributes'))
                 if ([int]$e.Properties['trustAttributes'][0] -ne [int]$Do.expected) { throw 'The settings of the trust changed since the preview; nothing was changed.' }
             } finally { $e.Dispose() }
-            $here = Get-DnsFromDn $script:Domain.domainDn
-            if ([bool]$Do.forest) { $end = [System.DirectoryServices.ActiveDirectory.Forest]::GetForest((New-Context 'Forest' $here $inputs.user $inputs.password)) }
-            else { $end = [System.DirectoryServices.ActiveDirectory.Domain]::GetDomain((New-Context 'Domain' $here $inputs.user $inputs.password)) }
+            # Change it on the domain controller the preview read (lab
+            # 2026-12-20: a Domain context let Windows pick another DC, so
+            # an undo right after read the old state and changed nothing).
+            $ctx = New-Context 'DirectoryServer' ([string]$Do.server) $inputs.user $inputs.password
+            if ([bool]$Do.forest) { $end = [System.DirectoryServices.ActiveDirectory.Forest]::GetForest($ctx) }
+            else { $end = [System.DirectoryServices.ActiveDirectory.Domain]::GetDomain($ctx) }
             try {
                 if ([string]$Do.setting -eq 'selective') { $end.SetSelectiveAuthenticationStatus([string]$Do.partner, [bool]$Do.on) }
                 else { $end.SetSidFilteringStatus([string]$Do.partner, [bool]$Do.on) }
