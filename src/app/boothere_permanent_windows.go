@@ -1118,8 +1118,8 @@ func (o *permWindowsOps) InstallPhysicalBoot(hostRoot, vhdEntry, permEntry, perm
 	before := bhParseBcdOsloaderEntries(beforeOut)
 
 	winDir := filepath.Join(strings.TrimRight(hostRoot, `\`), "Windows")
-	if out, err := runTool(bcdboot, winDir, "/d"); err != nil {
-		return "", fmt.Errorf("bcdboot failed: %v (%s)", err, out)
+	if err := o.runBcdboot(runTool, bcdboot, winDir); err != nil {
+		return "", err
 	}
 
 	afterOut, err := runTool(bcd, "/enum", "osloader", "/v")
@@ -1150,4 +1150,54 @@ func (o *permWindowsOps) InstallPhysicalBoot(hostRoot, vhdEntry, permEntry, perm
 		_, _ = runTool(bcd, "/delete", permOptions)
 	}
 	return physEntry, nil
+}
+
+// runBcdboot writes the physical boot files (rule 352). Windows Recovery's
+// own bcdboot may be older than the moved server's Windows; when it fails,
+// the copied Windows' own bcdboot runs next. Every attempt runs verbose and
+// goes into permanent-bcdboot.log with a test load of the template hive, so
+// a failure in Windows Recovery can be read afterwards.
+func (o *permWindowsOps) runBcdboot(runTool func(string, ...string) (string, error), recoveryBcdboot, winDir string) error {
+	var report strings.Builder
+	defer func() {
+		if o.dir != "" {
+			_ = os.WriteFile(filepath.Join(o.dir, "permanent-bcdboot.log"), []byte(report.String()), 0600)
+		}
+	}()
+	template := filepath.Join(winDir, "System32", "config", "BCD-Template")
+	if fi, err := os.Stat(template); err != nil {
+		fmt.Fprintf(&report, "Template %s: %v\r\n", template, err)
+	} else {
+		fmt.Fprintf(&report, "Template %s: %d bytes\r\n", template, fi.Size())
+	}
+	var lastErr error
+	for _, exe := range permBcdbootCandidates(recoveryBcdboot, winDir) {
+		if _, err := os.Stat(exe); err != nil {
+			continue
+		}
+		out, err := runTool(exe, winDir, "/d", "/v")
+		fmt.Fprintf(&report, "\r\n> %s %s /d /v\r\n%s\r\n", exe, winDir, out)
+		if err == nil {
+			if exe != recoveryBcdboot && o.log != nil {
+				o.log("Boot files written with the moved server's own bcdboot.")
+			}
+			return nil
+		}
+		fmt.Fprintf(&report, "Result: %v\r\n", err)
+		lastErr = fmt.Errorf("bcdboot failed: %v (%s)", err, permLastLine(out))
+		if o.log != nil {
+			o.log("bcdboot " + exe + " did not finish: " + permLastLine(out))
+		}
+	}
+	regExe := filepath.Join(os.Getenv("SystemRoot"), "System32", "reg.exe")
+	hive := "SIMMTpl_" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	loadOut, loadErr := runTool(regExe, "load", `HKLM\`+hive, template)
+	fmt.Fprintf(&report, "\r\n> reg load template: %v %s\r\n", loadErr, loadOut)
+	if loadErr == nil {
+		_, _ = runTool(regExe, "unload", `HKLM\`+hive)
+	}
+	if lastErr == nil {
+		lastErr = errors.New("bcdboot was not found")
+	}
+	return fmt.Errorf("%w (see permanent-bcdboot.log)", lastErr)
 }
