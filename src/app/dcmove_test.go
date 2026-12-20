@@ -571,3 +571,23 @@ func TestDCRestoreUsesGenIDSafeguardOnlyWhenProven(t *testing.T) {
 		}
 	}
 }
+
+// Rehearsal run 2: SQL Server Express keeps SQLAgent$REPORTS disabled, so
+// the after-cutover check failed a healthy moved server.
+func TestAfterCutoverServicesSkipWhatDidNotRunBefore(t *testing.T) {
+	facts := func(agent string) *lrFacts {
+		return &lrFacts{Computer: "REH-SRC",
+			Services: []lrService{{Name: "MSSQL$REPORTS", State: "Running", Start: "Automatic"}, {Name: "SQLAgent$REPORTS", State: agent, Start: "Disabled"}},
+			SQL:      []lrSQL{{Name: "REPORTS", Service: "MSSQL$REPORTS", Agent: "SQLAgent$REPORTS"}}}
+	}
+	for _, before := range []*lrFacts{facts("Stopped"), nil} {
+		if r := dcFindAC(lrAfter(before, facts("Stopped"), nil), "sql"); r == nil || r.Result != "pass" {
+			t.Fatalf("express agent (before %v): %+v", before != nil, r)
+		}
+	}
+	running := facts("Running")
+	running.Services[1].Start = "Automatic"
+	if r := dcFindAC(lrAfter(running, facts("Stopped"), nil), "sql"); r == nil || r.Result != "fail" || !strings.Contains(r.Evidence, "SQLAgent$REPORTS") {
+		t.Fatalf("agent that ran before: %+v", r)
+	}
+}

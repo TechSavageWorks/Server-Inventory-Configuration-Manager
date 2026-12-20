@@ -773,7 +773,9 @@ func lrAfter(before, after *lrFacts, ports map[string]bool) []acCheck {
 	svcCheck := func(id, name string, services ...string) {
 		var bad, ok []string
 		for _, s := range services {
-			if before != nil && before.service(s) == nil {
+			// Only what ran on the old server must run on the moved one:
+			// SQL Server Express keeps its Agent disabled (rehearsal run 2).
+			if before != nil && !before.service(s).running() || before == nil && after.service(s).disabled() {
 				continue
 			}
 			got := after.service(s)
