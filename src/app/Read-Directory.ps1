@@ -59,6 +59,7 @@ function Get-FileTimeIso {
 }
 
 $script:Warnings = New-Object System.Collections.ArrayList
+$script:CheckTimedOut = $false
 function Add-Warning { param([string]$Text) [void]$script:Warnings.Add($Text); Write-Log 'WARN' $Text }
 
 $inputs = @{ user = ''; password = '' }
@@ -574,7 +575,7 @@ function Read-AD {
                 }
                 catch { $m = $_.Exception; while ($m.InnerException) { $m = $m.InnerException }; $t.checkError = [string]$m.Message }
             }
-            else { $t.check = 'timeout'; $t.checkError = 'The other domain did not answer within 25 seconds.'; [void]$ps.BeginStop($null, $null) }
+            else { $t.check = 'timeout'; $t.checkError = 'The other domain did not answer within 25 seconds.'; [void]$ps.BeginStop($null, $null); $script:CheckTimedOut = $true }
         }
         catch { $t.checkError = $_.Exception.Message }
         finally { $t.checkedAt = [DateTime]::UtcNow.ToString('o') }
@@ -989,6 +990,10 @@ try {
     }
     $inputs = $null
     Write-Result @{ ok = $true; data = $data; warnings = @($script:Warnings) }
+    # A trust check that timed out leaves its network call running, and
+    # PowerShell waits for it before exiting (about a minute in the lab,
+    # 2026-12-20). The result is written, so end the process now.
+    if ($script:CheckTimedOut) { [Console]::Out.Flush(); [Environment]::Exit(0) }
     exit 0
 }
 catch {

@@ -690,7 +690,7 @@ function Plan-TrustAttribute {
     $is = ($attr -band $bit) -ne 0
     if ($is -eq $on) { Add-Met ($what + ' is already ' + $(if ($on) { 'on' } else { 'off' }) + ' for ' + $name + '.'); return }
     $new = $(if ($on) { $attr -bor $bit } else { $attr -band (-bnot $bit) })
-    Add-Change $name $what $(if ($is) { 'On' } else { 'Off' }) $(if ($on) { 'On' } else { 'Off' }) @{ kind = 'trustattr'; server = $D.server; path = $found[0].path; value = $new; expected = $attr } @{ kind = $back; target = $name }
+    Add-Change $name $what $(if ($is) { 'On' } else { 'Off' }) $(if ($on) { 'On' } else { 'Off' }) @{ kind = 'trustattr'; server = $D.server; path = $found[0].path; value = $new; expected = $attr; partner = $name; forest = [bool]($attr -band 0x8); setting = $(if ($bit -eq 0x10) { 'selective' } else { 'sidfilter' }); on = $on } @{ kind = $back; target = $name }
 }
 
 function New-Context {
@@ -800,12 +800,24 @@ function Invoke-IdentityChange {
             } finally { $e.Dispose() }
         }
         'trustattr' {
+            # A domain controller refuses LDAP writes of trustAttributes
+            # ("The server is unwilling to process the request", lab
+            # 2026-12-20), so the setting goes through the LSA-backed
+            # Domain or Forest methods, as Domains and Trusts does. The
+            # attribute is only read here, to check nothing changed since
+            # the preview.
             $e = New-Entry ([string]$Do.path)
             try {
                 $e.RefreshCache(@('trustAttributes'))
                 if ([int]$e.Properties['trustAttributes'][0] -ne [int]$Do.expected) { throw 'The settings of the trust changed since the preview; nothing was changed.' }
-                $e.Put('trustAttributes', [int]$Do.value); $e.SetInfo()
             } finally { $e.Dispose() }
+            $here = Get-DnsFromDn $script:Domain.domainDn
+            if ([bool]$Do.forest) { $end = [System.DirectoryServices.ActiveDirectory.Forest]::GetForest((New-Context 'Forest' $here $inputs.user $inputs.password)) }
+            else { $end = [System.DirectoryServices.ActiveDirectory.Domain]::GetDomain((New-Context 'Domain' $here $inputs.user $inputs.password)) }
+            try {
+                if ([string]$Do.setting -eq 'selective') { $end.SetSelectiveAuthenticationStatus([string]$Do.partner, [bool]$Do.on) }
+                else { $end.SetSidFilteringStatus([string]$Do.partner, [bool]$Do.on) }
+            } finally { try { $end.Dispose() } catch { } }
         }
         'newtrust' {
             $ends = Get-TrustEnds $script:Domain $Do.trust $Do.other
