@@ -1,6 +1,6 @@
 ;
 ; simmcap.inf - live capture volume filter, LAB USE ONLY until it is
-; Microsoft-signed (rule 336, docs/LIVE_CAPTURE_DRIVER.md).
+; Microsoft-signed (rule 339, docs/LIVE_CAPTURE_DRIVER.md).
 ; Installs simmcap.sys as an upper filter of the Volume class. Uninstall
 ; removes the filter from the class list before the file, because a class
 ; filter whose driver is missing stops volumes from starting.

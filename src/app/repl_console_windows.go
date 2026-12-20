@@ -1448,7 +1448,9 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// bound on this computer (PCRODBROCNEW, 2026-12-16).
 			cached := console.CachedJobs(input.Agent)
 			usable := false
-			if input.Action == "cutover" && a.lcBoundPlan(input.Agent, input.ID) != nil {
+			// Rule 337: with a paired Target Service the bound plan lives on
+			// that target, so it counts the same as one bound here.
+			if input.Action == "cutover" && (a.lcBoundPlan(input.Agent, input.ID) != nil || a.lcTargetHoldsPlan(ctx, input.Target, input.Agent, input.ID)) {
 				for _, job := range cached {
 					if job.Spec.ID == input.ID && job.Status.State == replStateCutDone {
 						usable = true

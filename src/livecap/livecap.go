@@ -1,5 +1,5 @@
 // Package livecap is the agent's side of simmcap.sys, the live capture volume filter (AGENTS.md
-// rule 336, docs/LIVE_CAPTURE_DRIVER.md). Every value mirrors
+// rule 339, docs/LIVE_CAPTURE_DRIVER.md). Every value mirrors
 // src/driver/simmcap/simmcap_abi.h; TestLiveCaptureABIMatchesHeader keeps the
 // two in step. Nothing in a release uses this yet: the driver stays off and
 // hidden until it is Microsoft-signed.
@@ -70,7 +70,7 @@ type Record struct {
 // Parse splits a READ result into records. want is the
 // sequence the caller expects first (0 accepts any start). A record out of
 // order, cut short or malformed is an error: the caller then ends the epoch
-// and reconciles, never guesses (rule 336).
+// and reconciles, never guesses (rule 339).
 func Parse(buf []byte, want uint64) ([]Record, error) {
 	var out []Record
 	for at := 0; at < len(buf); {

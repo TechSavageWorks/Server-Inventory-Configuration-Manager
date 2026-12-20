@@ -176,6 +176,9 @@ type replJobSpec struct {
 	NoStopFor            string   `json:"noStopFor,omitempty"` // Explicit decision for one console source ID. Empty on legacy jobs.
 	StopServices         []string `json:"stopServices,omitempty"`
 	ShutdownAfterCutover bool     `json:"shutdownAfterCutover"`
+	// KeepSharesWritable turns off making the source's file shares
+	// read-only for clients during the final copy (rule 338; on by default).
+	KeepSharesWritable bool `json:"keepSharesWritable,omitempty"`
 	// FullReadAtCutover reads every used block in the final round instead
 	// of only what change tracking reports.
 	FullReadAtCutover bool `json:"fullReadAtCutover"`
@@ -194,7 +197,7 @@ type replJobSpec struct {
 	// both values 0 turn the check off.
 	Space *replSpace `json:"space,omitempty"`
 	// LiveCapture streams writes between rounds through the live capture
-	// driver when it is loaded (repl_livecap.go, rules 336-337). An
+	// driver when it is loaded (repl_livecap.go, rules 339-340). An
 	// additional method: rounds stay. No control sets it until the driver
 	// is Microsoft-signed; older agents ignore it.
 	LiveCapture bool `json:"liveCapture,omitempty"`
@@ -364,6 +367,10 @@ type replJobStatus struct {
 	LeavingMoved bool           `json:"leavingMoved,omitempty"`
 	// MoveFinish is Finish the move on the moved server (rule 310).
 	MoveFinish *fmStatus `json:"moveFinish,omitempty"`
+	// ShareLocks are the file shares a cutover made read-only for clients,
+	// with their permissions from before (rule 338). Kept until they are
+	// given back: on cancel, rollback, or the moved server's first start.
+	ShareLocks []replShareLock `json:"shareLocks,omitempty"`
 	// Monitor records only ownership of alerting. It never authorizes a takeover.
 	Monitor *rmOwner `json:"monitor,omitempty"`
 	// Checkpoint is the last complete primary disk set. Unlike RecoveryPoint,
@@ -397,7 +404,7 @@ type replJobStatus struct {
 	// Consistent is true while the receiver's disks hold exactly the last
 	// recovery point: after a finished round and until the next one starts.
 	Consistent bool `json:"consistent"`
-	// LiveAt is the marker the live capture stream last sent (rule 337);
+	// LiveAt is the marker the live capture stream last sent (rule 340);
 	// zero when the job is not streaming.
 	LiveAt time.Time `json:"liveAt,omitempty"`
 	// PauseAfterRound pauses the job when the running (or next) round
@@ -2951,6 +2958,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		a.mu.Lock()
 		restore := job.restoreNames()
 		a.mu.Unlock()
+		a.unlockShares(job, log)
 		var restoreErr error
 		if len(restore) > 0 {
 			log("Starting the stopped services again (rollback).")
@@ -3208,16 +3216,28 @@ func (a *replAgent) restartInterruptedServices() {
 		services []string
 	}
 	var list []pending
+	// Rule 338: shares a cutover made read-only get their permissions back
+	// on the moved server (its copy was taken after the lock), and after an
+	// interrupted cutover that stopped no services.
+	var shares []*replJob
 	for _, job := range a.jobs {
+		interrupted := job.restartServices
 		if job.restartServices {
 			job.restartServices = false
 			if names := job.restoreNames(); len(names) > 0 {
 				job.recovering = true
 				list = append(list, pending{job, names})
+				continue
 			}
+		}
+		if len(job.status.ShareLocks) > 0 && (interrupted || a.moved[job.spec.ID]) {
+			shares = append(shares, job)
 		}
 	}
 	a.mu.Unlock()
+	for _, job := range shares {
+		a.unlockShares(job, a.jobLog(job))
+	}
 	for _, item := range list {
 		log := a.jobLog(item.job)
 		log("The agent restarted during a cutover; starting " + strings.Join(item.services, ", ") + " again (rollback).")

@@ -1,7 +1,7 @@
 //go:build windows
 
 // Command livecaplab checks simmcap.sys, the live capture driver, on a
-// disposable lab VM (rule 336). It is never shipped.
+// disposable lab VM (rule 339). It is never shipped.
 //
 // Run it as SYSTEM (the control device admits only SYSTEM) against a spare
 // test volume:
