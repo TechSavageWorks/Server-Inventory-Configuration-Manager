@@ -9,3 +9,4 @@ __pycache__/
 *.pyc
 /src/app/app
 /app
+/src/driver/simmcap/x64/

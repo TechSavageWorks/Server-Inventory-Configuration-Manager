@@ -59,6 +59,10 @@ type vmCopyState struct {
 	Complete bool          `json:"complete"`
 	Verified bool          `json:"verified"`
 	Updated  time.Time     `json:"updated"`
+	// LiveSince is when live capture batches (vmcopy_live.go, rule 343)
+	// began changing the copy since its last recovery point; zero when
+	// none did. Their journal stays open until it is sealed.
+	LiveSince time.Time `json:"liveSince,omitempty"`
 }
 
 type vmCopyProgress struct {
@@ -258,6 +262,9 @@ type vmLocalSink struct {
 	prior     *vmPointMark
 	noPoints  bool
 	sinceFree int64
+	// live takes live capture batches (vmcopy_live.go): they keep one
+	// journal open across batches instead of a point each.
+	live bool
 }
 
 // startPoints decides, once a copy is open, whether this round keeps the
@@ -268,6 +275,9 @@ func (s *vmLocalSink) startPoints(state *vmCopyState) error {
 	}
 	open := filepath.Join(vmPointsDir(s.target), vmPointsOpenName)
 	if state.Complete {
+		if handled, err := s.liveOpen(state); handled {
+			return err
+		}
 		os.Remove(open) // a leftover of a round whose record was saved after
 		at := state.PointAt
 		if at.IsZero() {
@@ -513,6 +523,7 @@ func (s *vmLocalSink) Finish(ctx context.Context, state *vmCopyState, verify boo
 		}
 		s.state.Verified = true
 	}
+	seal := s.liveFinish(time.Now().UTC())
 	err := s.disk.Close()
 	s.disk = nil
 	if err != nil {
@@ -521,7 +532,14 @@ func (s *vmLocalSink) Finish(ctx context.Context, state *vmCopyState, verify boo
 	if err := saveVMCopyState(s.state); err != nil {
 		return nil, err
 	}
-	s.finishPoints()
+	if seal {
+		s.finishPoints()
+	} else if s.journal != nil {
+		// Live batches carry on with this journal; it is sealed later.
+		s.journal.file.Sync()
+		s.journal.Close()
+		s.journal = nil
+	}
 	return vmCopyStateClone(s.state), nil
 }
 
