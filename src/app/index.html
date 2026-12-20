@@ -10050,6 +10050,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
               <div class="svc-field" id="rpServicesField"><label class="vm-field"><span id="rpServicesLabel">Services to stop at cutover</span><input id="rpServices" type="text" autocomplete="off" spellcheck="false" placeholder="Service names, separated by commas"></label></div>
               <label class="vr-check"><input type="checkbox" id="rpServicesNone">No services need to stop on this source</label>
               <label class="vm-check"><input id="rpShutdown" type="checkbox" checked><span id="rpShutdownLabel">Shut down the source server after the final copy succeeds</span></label>
+                <label class="vm-check" title="Clients can still read the shares. The shares get their permissions back on cancel, rollback and on the moved server's first start."><input id="rpLockShares" type="checkbox" checked><span>Make the source's file shares read-only for clients during the final copy</span></label>
               <div id="rpShutdownHint" class="vm-note"></div>
               <label class="vm-check"><input id="rpRescanFirst" type="checkbox"> The receiver's disks already hold an older copy of this server (a failback): compare them first and send only what differs</label>
               <label class="vm-check"><input id="rpFullRead" type="checkbox"> Read every used block in the last round instead of only what changed (safest, but the services stay stopped longer)</label>
@@ -25595,7 +25596,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     svcField('rpServices',[{agent:agentId,name:svcSourceName(a)}],choices,noStops);
     byId('rpShutdownLabel').textContent=svcShutdownLabel([a]);
     rpEditorLinux=/linux/i.test(String((a.live||{}).platform||'')+' '+String(a.platform||'')+' '+String(a.os||''));
-    byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;byId('rpFixed').value=spec.fixedDisks?'fixed':'';
+    byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpLockShares').checked=!spec.keepSharesWritable;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;byId('rpFixed').value=spec.fixedDisks?'fixed':'';
     byId('rpJobSave').textContent=job?'Save':'Save and start';vmSetStatus('rpJobStatus','',false);
     var local=rpLocalInfo();byId('rpLocalFolder').value='';
     rpSyncRemoteTargetSelect();
@@ -26348,7 +26349,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       spec={id:rpEditing.id,name:trimText(byId('rpJobName').value),disks:[],receiver:{address:trimText(byId('rpRecvAddress').value),alternates:vmAlternatesOf(byId('rpRecvAddress')),thumbprint:vmThumbHex(byId('rpRecvThumbprint').value),code:trimText(byId('rpRecvCode').value)},
         intervalMinutes:Number(byId('rpInterval').value)||0,rpoMinutes:rpNumber('rpRpo',1,10080,'Type the recovery point alert as a number of minutes from 1 to 10080.'),compress:byId('rpCompress').checked,compressLevel:byId('rpCompressLevel').value,
         throttle:{limitMbps:rpNumber('rpLimit',0,100000,'Type the bandwidth limit in Mbps, or 0 for no limit.'),businessMbps:rpNumber('rpBusinessLimit',0,100000,'Type the business-hours limit in Mbps, or 0 for no limit.'),businessStart:rpNumber('rpBusinessStart',0,24,'Business hours are hours from 0 to 24.'),businessEnd:rpNumber('rpBusinessEnd',0,24,'Business hours are hours from 0 to 24.')},
-        stopServices:svcNames(byId('rpServices').value),shutdownAfterCutover:byId('rpShutdown').checked,fullReadAtCutover:byId('rpFullRead').checked,rescanFirst:byId('rpRescanFirst').checked,allowLive:byId('rpLive').checked,
+        stopServices:svcNames(byId('rpServices').value),shutdownAfterCutover:byId('rpShutdown').checked,keepSharesWritable:!byId('rpLockShares').checked,fullReadAtCutover:byId('rpFullRead').checked,rescanFirst:byId('rpRescanFirst').checked,allowLive:byId('rpLive').checked,
         space:{reservePercent:rpNumber('rpSpacePct',0,50,'Keep 0 to 50% of each volume free.'),reserveGB:rpNumber('rpSpaceGB',0,100000,'Keep 0 to 100000 GB of each volume free.')}};
       if(!byId('rpFixed').disabled&&byId('rpFixed').value==='fixed'){spec.fixedDisks=true;}
       if(!spec.stopServices.length&&byId('rpServicesNone').checked){spec.noStopFor=rpEditing.agent;}
