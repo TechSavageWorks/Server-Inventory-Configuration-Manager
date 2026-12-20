@@ -2,7 +2,68 @@
 
 package main
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestTripWaitsOnlyAfterItsVerifiedReader(t *testing.T) {
+	now := time.Now()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	run := tripRun{ctx: ctx}
+	if err := run.waitForReader(now); err != nil {
+		t.Fatal("no reader", err)
+	}
+	run.clientReadAt = now
+	for _, elapsed := range []time.Duration{0, 12 * time.Second, tripReaderGrace - time.Nanosecond} {
+		if err := run.waitForReader(now.Add(elapsed)); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancellation during the wait at %v returned %v", elapsed, err)
+		}
+	}
+	if _, err := run.data(false, true, true); !errors.Is(err, context.Canceled) {
+		t.Fatal("a canceled drain continued to the guest", err)
+	}
+	if err := run.waitForReader(now.Add(tripReaderGrace)); err != nil {
+		t.Fatal("the time since the read already covers the wait", err)
+	}
+	if err := run.waitForReader(now.Add(-time.Second)); err == nil || errors.Is(err, context.Canceled) {
+		t.Fatal("a future read time must stop the review")
+	}
+}
+
+func TestTripInventoryReportsOnlyTheGuestPhase(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	const prefix = "Windows check failed at "
+	for _, tc := range []struct{ raw, want string }{
+		{prefix + "SMB handle limit\r\n", "SMB handle limit"},
+		{prefix + "SMB handle review", "SMB handle review"},
+		{prefix + "transaction drain", "transaction drain"},
+		{prefix + "SMB handle review\nprivate detail", "guest inventory validation"},
+	} {
+		err := tripPS(ctx, tripPSInput+"$err=$q.raw\n"+tripInventoryFailurePS, map[string]string{"raw": tc.raw}, &struct{}{})
+		if err == nil || err.Error() != prefix+tc.want {
+			t.Fatalf("expected just the phase %q", tc.want)
+		}
+	}
+}
+
+func TestTripInventoryExplainsAnOpenShareHold(t *testing.T) {
+	for phase, detail := range map[string]string{"SMB handle limit": "32", "SMB handle review": "idle"} {
+		err := tripInventoryError(errors.New("Windows check failed at " + phase))
+		if err == nil || !strings.Contains(err.Error(), detail) || !strings.Contains(err.Error(), "Open Files") {
+			t.Fatal("missing review instructions for", phase)
+		}
+	}
+	other := errors.New("Windows check failed at transaction drain")
+	if tripInventoryError(other) != other {
+		t.Fatal("a different inspection failure was changed")
+	}
+}
 
 func TestTripDrainsOnlyKnownReadOnlyRootListings(t *testing.T) {
 	no, yes := false, true
