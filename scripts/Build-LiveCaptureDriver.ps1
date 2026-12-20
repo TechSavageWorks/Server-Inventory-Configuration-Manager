@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Builds simmcap.sys (the live capture volume filter) and test-signs it for
-  disposable lab VMs (rule 339). Never used by a release.
+  disposable lab VMs (rule 341). Never used by a release.
 
 .DESCRIPTION
   Finds a Visual Studio or Build Tools installation with the Windows Driver

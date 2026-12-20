@@ -33020,6 +33020,10 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     // moved server afterwards (rule 276); the target's own name is offered.
     var t=j?rpTargetForJob(c.agent,j):null;
     c.live=!!(pl||(j&&j.spec&&j.spec.filesOnly)||(c.editor&&byId('rpFilesOnly')&&byId('rpFilesOnly').checked));
+    // After a live move the target computer runs as the moved server under
+    // the source's name and address: its own old address no longer answers
+    // (cutover rehearsal run 2), so the after-cutover checks ask the moved server.
+    if(!c.editor&&c.live&&c.target!=='local'&&c.server&&j&&j.status&&j.status.state==='cut-over'){c.target=c.server;}
     c.targetName=String((t&&((t.live&&t.live.computer)||t.name))||(c.target==='local'?(latestState&&latestState.computerName)||'':c.target||'')).split('.')[0].toUpperCase();
   }
   function rpcoAudit(c,refresh,cb){

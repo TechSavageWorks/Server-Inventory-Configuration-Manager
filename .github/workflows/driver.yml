@@ -1,6 +1,6 @@
 name: Live capture driver (lab)
 # Builds and test-signs simmcap.sys for disposable lab VMs (rule
-# 339). It is not part of any release and never signs with the release
+# 341). It is not part of any release and never signs with the release
 # certificate. Runs only when the driver changes, so ordinary CI is unaffected.
 on:
   pull_request:
