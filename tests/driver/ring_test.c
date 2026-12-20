@@ -66,6 +66,57 @@ static void invariants(const SIMMCAP_RING *r)
     if (r->Head - r->Free > r->Size) FAIL("ring over capacity");
 }
 
+/*
+ * A write larger than one record arrives as consecutive WRITE records with
+ * its own data, all or none (RingAppendWrite): a write that does not fit
+ * leaves the ring exactly as it was, even when it would have wrapped.
+ */
+static void split_writes(void)
+{
+    const ULONGLONG max = SIMMCAP_MAX_RECORD_DATA;
+    SIMMCAP_RING r;
+    memset(&r, 0, sizeof(r));
+    r.Size = SIMMCAP_ALIGN8(3 * (SIMMCAP_HEADER + max) + 4096);
+    r.Buffer = malloc((size_t)r.Size);
+    SIZE_T room = (SIZE_T)(SIMMCAP_HEADER + max) * 3;
+    PUCHAR out = malloc(room);
+    PUCHAR data = malloc((size_t)(3 * max));
+    for (ULONGLONG i = 0; i < 3 * max; i++) data[i] = (UCHAR)(i * 7 + 3);
+    if (!r.Buffer || !out || !data) FAIL("no memory");
+
+    /* 2.5 records' worth: three pieces with consecutive sequences and offsets. */
+    ULONGLONG length = 2 * max + max / 2, offset = 1ull << 30;
+    ULONGLONG first = RingAppendWrite(&r, 7, offset, data, length);
+    if (first != 1 || r.NextSequence != 3) FAIL("split write took sequences %llu..%llu", (unsigned long long)first, (unsigned long long)r.NextSequence);
+    SIZE_T used = RingCopyOut(&r, out, room), at = 0;
+    ULONGLONG done = 0, seq = first;
+    while (at < used) {
+        SIMMCAP_RECORD *rec = (SIMMCAP_RECORD *)(out + at);
+        if (rec->Type != SIMMCAP_RECORD_WRITE || rec->VolumeId != 7) FAIL("piece type %u volume %u", rec->Type, rec->VolumeId);
+        if (rec->Sequence != seq++) FAIL("piece sequence %llu", (unsigned long long)rec->Sequence);
+        if (rec->Offset != offset + done || rec->Length != rec->DataBytes || rec->DataBytes > max) FAIL("piece at %llu", (unsigned long long)rec->Offset);
+        if (memcmp(rec + 1, data + done, rec->DataBytes) != 0) FAIL("piece data at %llu", (unsigned long long)done);
+        done += rec->DataBytes;
+        at += SIMMCAP_ALIGN8(SIMMCAP_HEADER + rec->DataBytes);
+    }
+    if (done != length || seq != 4) FAIL("delivered %llu of %llu bytes", (unsigned long long)done, (unsigned long long)length);
+    RingAcknowledge(&r, 3);
+
+    /* Head now sits past the start of the buffer, so a full-size write must wrap
+       and fail: the ring, its sequence and what it delivers stay unchanged. */
+    next_seq = r.NextSequence;
+    if (append(&r, 1000) == 0) FAIL("small record refused");
+    ULONGLONG head = r.Head, nextSequence = r.NextSequence, read = r.Read;
+    if (RingAppendWrite(&r, 7, 0, data, 3 * max) != 0) FAIL("a write larger than the free space was taken");
+    if (r.Head != head || r.NextSequence != nextSequence || r.Read != read) FAIL("a refused write changed the ring");
+    if (append(&r, 64) == 0) FAIL("ring unusable after a refused write");
+    used = RingCopyOut(&r, out, room);
+    if (check(out, used, nextSequence) != next_seq) FAIL("records after a refused write");
+    if (RingAppendWrite(&r, 7, 0, data, 0) != 0) FAIL("an empty write took a record");
+    free(r.Buffer); free(out); free(data);
+    puts("split writes ok");
+}
+
 int main(void)
 {
     static UCHAR out[1 << 16];
@@ -113,6 +164,7 @@ int main(void)
         if (full == 0) FAIL("round %d never filled the ring", round);
         free(r.Buffer);
     }
+    split_writes();
     puts("ring ok: 200 rounds");
     return 0;
 }

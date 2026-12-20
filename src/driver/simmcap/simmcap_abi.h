@@ -54,7 +54,7 @@
 #define SIMMCAP_MARKER_APP   2u /* a VSS flush-and-hold completed on VolumeId */
 
 #define SIMMCAP_RECORD_MAGIC 0x50434D53u /* "SMCP" */
-#define SIMMCAP_MAX_RECORD_DATA (4u * 1024u * 1024u) /* larger writes become DIRTY records */
+#define SIMMCAP_MAX_RECORD_DATA (4u * 1024u * 1024u) /* larger writes arrive as several WRITE records */
 #define SIMMCAP_READ_MIN (SIMMCAP_MAX_RECORD_DATA + 64u) /* smallest READ buffer */
 
 typedef struct _SIMMCAP_RECORD {

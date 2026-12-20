@@ -101,7 +101,8 @@ EVT_WDF_DPC SimmCapWake;
 /* ---------------------------------------------------------------- ring */
 
 /*
- * Appends one record. data may be NULL (DIRTY, MARKER, RESET). When a volume
+ * Appends one record, or one WRITE record per SIMMCAP_MAX_RECORD_DATA bytes
+ * of a write (RingAppendWrite). data may be NULL (DIRTY, MARKER, RESET). When a volume
  * lost records, an OVERFLOW record must go first; if it does not fit either,
  * the volume stays lost and the bitmap carries the change. Returns the
  * record's sequence, or 0 when it was dropped.
@@ -123,14 +124,22 @@ static ULONGLONG RingAppend(PSIMMCAP_VOLUME v, USHORT type, ULONGLONG offset, UL
         FillHeader(ovf, SIMMCAP_RECORD_OVERFLOW, volumeId, 0, ++r->NextSequence, 0, 0, 0);
         InterlockedAnd(&v->Flags, ~(LONG)SIMMCAP_VOLUME_LOST);
     }
-    SIMMCAP_RECORD *rec = RingReserve(r, SIMMCAP_ALIGN8(SIMMCAP_HEADER + dataBytes));
-    if (rec == NULL) {
-        goto dropped;
-    }
-    seq = ++r->NextSequence;
-    FillHeader(rec, type, volumeId, dataBytes, seq, offset, length, tag);
-    if (dataBytes) {
-        RtlCopyMemory(rec + 1, data, dataBytes);
+    if (type == SIMMCAP_RECORD_WRITE) {
+        /* One record per SIMMCAP_MAX_RECORD_DATA bytes of the write. */
+        seq = RingAppendWrite(r, volumeId, offset, (const UCHAR *)data, dataBytes);
+        if (seq == 0) {
+            goto dropped;
+        }
+    } else {
+        SIMMCAP_RECORD *rec = RingReserve(r, SIMMCAP_ALIGN8(SIMMCAP_HEADER + dataBytes));
+        if (rec == NULL) {
+            goto dropped;
+        }
+        seq = ++r->NextSequence;
+        FillHeader(rec, type, volumeId, dataBytes, seq, offset, length, tag);
+        if (dataBytes) {
+            RtlCopyMemory(rec + 1, data, dataBytes);
+        }
     }
     KeReleaseInStackQueuedSpinLock(&lock);
     if (g.Wake) {
@@ -251,7 +260,7 @@ VOID SimmCapWriteDone(WDFREQUEST request, WDFIOTARGET target, PWDF_REQUEST_COMPL
     if (NT_SUCCESS(status) && (v->Flags & SIMMCAP_VOLUME_CAPTURING)) {
         ULONGLONG limit = g.Ring.Size / 8;
         PVOID data = NULL;
-        if (w->Mdl && MmGetMdlByteCount(w->Mdl) >= w->Length && w->Length <= limit && w->Length <= SIMMCAP_MAX_RECORD_DATA) {
+        if (w->Mdl && MmGetMdlByteCount(w->Mdl) >= w->Length && w->Length <= limit) {
             data = MmGetSystemAddressForMdlSafe(w->Mdl, (MM_PAGE_PRIORITY)(NormalPagePriority | MdlMappingNoExecute));
         }
         if (data) {

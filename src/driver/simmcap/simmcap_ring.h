@@ -90,6 +90,41 @@ static VOID FillHeader(SIMMCAP_RECORD *rec, USHORT type, ULONG volume, ULONG dat
 }
 
 /*
+ * Appends one completed write as consecutive WRITE records of at most
+ * SIMMCAP_MAX_RECORD_DATA bytes each, all or none, so a write larger than one
+ * record still arrives with its data instead of as a DIRTY range. The pieces
+ * are disjoint and take consecutive sequences under one lock, so no other
+ * record falls between them. Returns the first piece's sequence, or 0 with
+ * the ring unchanged when they do not all fit. Caller holds the lock.
+ */
+static ULONGLONG RingAppendWrite(SIMMCAP_RING *r, ULONG volume, ULONGLONG offset,
+                                 const UCHAR *data, ULONGLONG length)
+{
+    ULONGLONG head = r->Head, sequence = r->NextSequence, first = 0, done = 0;
+    if (length == 0) {
+        return 0;
+    }
+    while (done < length) {
+        ULONG piece = (ULONG)((length - done) < SIMMCAP_MAX_RECORD_DATA ? (length - done) : SIMMCAP_MAX_RECORD_DATA);
+        SIMMCAP_RECORD *rec = RingReserve(r, SIMMCAP_ALIGN8(SIMMCAP_HEADER + piece));
+        if (rec == NULL) {
+            /* Nothing past head was delivered (the lock is held): undo the pieces. */
+            r->Head = head;
+            r->NextSequence = sequence;
+            return 0;
+        }
+        ULONGLONG seq = ++r->NextSequence;
+        if (first == 0) {
+            first = seq;
+        }
+        FillHeader(rec, SIMMCAP_RECORD_WRITE, volume, piece, seq, offset + done, piece, 0);
+        RtlCopyMemory(rec + 1, data + done, piece);
+        done += piece;
+    }
+    return first;
+}
+
+/*
  * Copies whole delivered records from Read into out. Records stay in the ring
  * until acknowledged; a new open of the control device delivers them again.
  * Caller holds the lock.

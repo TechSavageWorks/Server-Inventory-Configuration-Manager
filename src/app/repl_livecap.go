@@ -194,7 +194,7 @@ func (s *replLiveStream) next(ctx context.Context, now time.Time) (*replLiveBatc
 			batch.Bytes += int64(r.Length)
 		case livecap.RecordDirty:
 			if ours {
-				return nil, replLiveNeedsRound("%s took a write too large for the live journal", v.Name)
+				return nil, replLiveNeedsRound("%s took a write the live journal could not hold", v.Name)
 			}
 		case livecap.RecordOverflow:
 			if ours || r.VolumeID == 0 {
