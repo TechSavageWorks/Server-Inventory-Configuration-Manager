@@ -27091,13 +27091,16 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       waitingCount:0,files:[],hasErr32:false,techError:d.error?String(d.error):'',running:syncing&&!d.error,byData:byData
     };
   }
+  // Rule 336: when the system disk goes as a virtual disk copy, its drive's
+  // files are never copied, so no card asks to pick a destination for it.
+  function vsShownPairs(pl){return vmArr(pl&&pl.pairs).filter(function(p){return !(p.system&&!p.dest&&pl.systemMethod==='vhdx');});}
   function driveItemsForJob(agentId,jobId,jobObj,agentErr){
     var items=[],j=jobObj||(agentId&&jobId?rpJob(agentId,jobId):null);
     var st=(j&&j.status)||{},specId=(j&&j.spec&&j.spec.id)||jobId||'';
     vmArr(st.disks).forEach(function(d){items.push(driveDiskMetrics(d,specId,st));});
     var pl=rpLivePlanFor(agentId,jobId);
     if(!pl&&vs&&vs.state&&vs.state.plan&&vs.state.plan.job===jobId&&(!vs.state.plan.agent||!agentId||vs.state.plan.agent===agentId)){pl=vs.state.plan;}
-    if(pl){vmArr(pl.pairs).forEach(function(p){items.push(drivePairMetrics(p,agentErr||'',pl));});}
+    if(pl){vsShownPairs(pl).forEach(function(p){items.push(drivePairMetrics(p,agentErr||'',pl));});}
     return items;
   }
   function simmInfoSvg(){
@@ -29642,7 +29645,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     }
     var a=rpDetail?rpAgent(rpDetail.agent):null,j=rpDetail?rpJob(rpDetail.agent,rpDetail.id):null;
     var agentErr=(a&&a.live&&a.live.error)||'';
-    var pairs=vmArr(pl.pairs),sig=JSON.stringify([pairs,pl.paused,pl.jobUnavailable,agentErr,rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id]);
+    var pairs=vsShownPairs(pl),sig=JSON.stringify([pairs,pl.paused,pl.jobUnavailable,agentErr,rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id]);
     var ctxKey=rpDetail?('rp:'+rpDetail.agent+'|'+rpDetail.id):'rp:live';
     if(body.getAttribute('data-sig')!==sig){
       body.setAttribute('data-sig',sig);body.textContent='';
@@ -30364,12 +30367,15 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // for a live target move, every drive copied as files (rule 198).
   // The final drive copy of a cutover needs the drive copies' password after a restart (rule 293): it is checked and kept, and the cutover is chosen again.
   var rpLivePassFor='';
+  // The open job's drive plan lives on its paired Target Service (rule 247):
+  // the job's writes go there, never to this computer's own plan (rule 336).
+  function rpLiveTargetId(){if(!rpDetail){return '';}var j=rpJob(rpDetail.agent,rpDetail.id),t=j?rpTargetForJob(rpDetail.agent,j):null;return t?t.id:'';}
   function rpLiveKeepPassword(pw){var pl=rpLivePlan(),st=byId('rpLiveStatus');if(!pl){return;}st.textContent='Checking the password of '+pl.user+'…';
-    request('POST','/api/repl/volsync',{action:'password',password:pw||''},function(err){byId('rpLivePassword').value='';
+    request('POST',vsUrl(rpLiveTargetId(),''),{action:'password',password:pw||''},function(err){byId('rpLivePassword').value='';
       if(err){st.textContent=String(err);byId('rpLivePassword').focus();return;}
       rpLivePassFor='';byId('rpLivePass').classList.add('hidden');st.textContent='The password of '+pl.user+' works and is kept while the application is open. Choose the cutover again to carry on.';vsLoad();syncRpButtons();});}
   function rpLiveCopy(pw){if(rpLivePassFor==='cutover'){rpLiveKeepPassword(pw);return;}var pl=rpLivePlan();if(!pl){return;}var st=byId('rpLiveStatus');st.textContent='Starting the drive copies…';
-    request('POST','/api/repl/volsync',{action:'sync',password:pw||''},function(err){byId('rpLivePassword').value='';var need=!!err&&/password/i.test(String(err))&&!!pl.user;
+    request('POST',vsUrl(rpLiveTargetId(),''),{action:'sync',agent:rpDetail.agent,job:rpDetail.id,password:pw||''},function(err){byId('rpLivePassword').value='';var need=!!err&&/password/i.test(String(err))&&!!pl.user;
       byId('rpLivePass').classList.toggle('hidden',!need);if(need){byId('rpLivePassLabel').textContent='Password of '+pl.user;byId('rpLivePassword').focus();}
       st.textContent=err?(need?'Type the password of '+pl.user+' to copy the drives; it is kept only while the application is open.':String(err)):'Drive copies started.';vsLoad();});}
   function rpSyncAll(){rpJobAction('sync');var pl=rpLivePlan();if(!pl){return;}

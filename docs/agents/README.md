@@ -515,3 +515,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [333](rules/331-340.md#rule-333) | One reviewed rehearsal on one isolated Windows pair |
 | [334](rules/331-340.md#rule-334) | The agent's job records survive a power cut |
 | [335](rules/331-340.md#rule-335) | One failed state answer never closes the application |
+| [336](rules/331-340.md#rule-336) | A remote-target job's drives copy on its target, and start by themselves |
