@@ -151,3 +151,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.26 release preparation (2026-12-20). Finish the move of a moved server that runs from a copy opens Make it permanent on it, setting up its Target Service with the remembered push account (#1156, rule 346); Receiver push keeps its own port; Make it permanent's check drops bcdedit's locate suffix. Found in cutover rehearsal run 3, Part 7.
 
 3.6.27 release preparation (2026-12-20). Make it permanent copies from a drive letter and reads the GPT partition ID at its real offset (#1160, rule 347). Found in cutover rehearsal run 3, Part 7 on 3.6.26.
+
+3.6.28 release preparation (2026-12-20). Make it permanent skips App Execution Aliases and moves an undeletable partial copy aside (#1164, rule 348), found in cutover rehearsal run 3, Part 7 on 3.6.27; live capture keeps large writes on the stream and recovers after a burst (#1155).
