@@ -167,6 +167,9 @@ var lrRoleServices = map[string][]string{
 	vmRoleDNS:      {"DNS"},
 	vmRoleDHCP:     {"DHCPServer"},
 	vmRoleCA:       {"CertSvc"},
+	vmRoleADFS:     {"adfssrv"},
+	vmRoleSync:     {"ADSync"},
+	vmRoleWAP:      {"appproxysvc"},
 	vmRoleIIS:      {"W3SVC"},
 	vmRoleHyperV:   {"vmms"},
 	vmRolePrint:    {}, // shared printers
@@ -275,6 +278,8 @@ func lrStopsFor(f *lrFacts) []string {
 	}
 	add("DHCPServer")
 	add("CertSvc")
+	add("ADSync")
+	add("adfssrv")
 	if f.DC != nil || f.DomainDC {
 		add("DFSR")
 		add("NtFrs")
@@ -533,6 +538,15 @@ func lrReadiness(in lrInput) []rdyCheck {
 	}
 	if has[vmRoleCA] {
 		add(rdyCheck{ID: "role-ca", Title: "Certificate authority", Status: rdyPass, Detail: "Certificate Services (" + orText(f.CA, "its CA") + ") stops before the final copy so its database is closed. Its key moves with the server; the same computer name is required and kept."})
+	}
+	if has[vmRoleADFS] {
+		add(rdyCheck{ID: "role-adfs", Title: "AD FS server", Status: rdyPass, Detail: "AD FS keeps its farm settings, certificates and service account with the server; its name and address must stay the same so sign-ins and the Web Application Proxy still reach it. The service is checked after the move."})
+	}
+	if has[vmRoleSync] {
+		add(rdyCheck{ID: "role-entrasync", Title: "Entra Connect sync", Status: rdyPass, Detail: "Sync to Microsoft 365 pauses while the server is down and catches up on its own after the move. Its sync service stops before the final copy so its database is closed, and is checked after the move."})
+	}
+	if has[vmRoleWAP] {
+		add(rdyCheck{ID: "role-wap", Title: "Web Application Proxy", Status: rdyPass, Detail: "Web Application Proxy keeps its trust with the AD FS farm as long as the server keeps its name and certificates. The proxy service is checked after the move."})
 	}
 	if has[vmRoleExchange] {
 		add(rdyCheck{ID: "role-exchange", Title: "Exchange Server", Status: rdyWarn, Detail: "Exchange moves with the server; its transport and information store stop before the final copy. This app checks its services after the move, not mail flow.", Fix: "After the move run Test-ServiceHealth and send a test message; record an exception once planned."})
@@ -944,6 +958,15 @@ func lrAfter(before, after *lrFacts, ports map[string]bool) []acCheck {
 	}
 	if has[vmRoleCA] {
 		svcCheck("ca", "Certificate authority", "CertSvc")
+	}
+	if has[vmRoleADFS] {
+		svcCheck("adfs", "AD FS", "adfssrv")
+	}
+	if has[vmRoleSync] {
+		svcCheck("entrasync", "Entra Connect sync", "ADSync")
+	}
+	if has[vmRoleWAP] {
+		svcCheck("wap", "Web Application Proxy", "appproxysvc")
 	}
 	if has[vmRoleExchange] {
 		svcCheck("exchange", "Exchange services", "MSExchangeIS", "MSExchangeTransport", "MSExchangeFrontEndTransport")

@@ -58,6 +58,9 @@ type dxFixRequest struct {
 	Target string   `json:"target,omitempty"`
 	Items  []string `json:"items,omitempty"`
 	Title  string   `json:"title,omitempty"`
+	// Partner is the other Active Directory source of a new trust (rule
+	// 355); its account reaches the script through the context only.
+	Partner string `json:"partner,omitempty"`
 }
 
 // dxChange is one change: what it is now and what it becomes.
@@ -93,6 +96,22 @@ type dxOffer struct {
 	Irreversible bool          `json:"irreversible,omitempty"`
 	Items        []dxOfferItem `json:"items,omitempty"`
 	MaxItems     int           `json:"maxItems,omitempty"`
+	// Input and Inputs are what the operator types or chooses before the
+	// preview (rule 355): sent first in items, in this order, before any
+	// ticked item.
+	Input  *dxOfferInput  `json:"input,omitempty"`
+	Inputs []dxOfferInput `json:"inputs,omitempty"`
+}
+
+// dxOfferInput is one box of the fix dialog: typed, or chosen from Options.
+type dxOfferInput struct {
+	Label   string               `json:"label"`
+	Options []dxOfferInputOption `json:"options,omitempty"`
+}
+
+type dxOfferInputOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
 type dxOfferItem struct {
@@ -181,6 +200,12 @@ func dxOffersFor(r dxResult) []dxOffer {
 		if f.Fix == "" {
 			continue
 		}
+		if k, _ := dxSplitFix(f.Fix); dxIdentityKind(k) {
+			if o, _, err := dxIdentityOffer(r, f.Fix, nil, false, nil); err == nil {
+				out = dxAddOffer(out, o)
+			}
+			continue
+		}
 		if o, ok := dxOfferFor(r, f.Fix); ok {
 			dup := false
 			for _, x := range out {
@@ -194,6 +219,15 @@ func dxOffersFor(r dxResult) []dxOffer {
 		}
 	}
 	return out
+}
+
+func dxAddOffer(list []dxOffer, o dxOffer) []dxOffer {
+	for _, x := range list {
+		if x.ID == o.ID {
+			return list
+		}
+	}
+	return append(list, o)
 }
 
 func dxSplitFix(id string) (kind, target string) {
@@ -338,6 +372,9 @@ func dxRequestFor(o dxOffer, items []string) (dxFixRequest, error) {
 
 // dxUndoFor is the change that puts a record back, or nil.
 func dxUndoFor(fixKind string, changes []dxChange) *dxFixRequest {
+	if fixKind == dxActUPNChange {
+		return dxMergeUPNUndo(changes)
+	}
 	if dxManageKind(fixKind) {
 		return dxUndoFromChanges(changes)
 	}
@@ -516,6 +553,14 @@ func (r *dxRunner) fixTarget(id, fix string, items []string) (dxFixRequest, dxFi
 	if err != nil {
 		return dxFixRequest{}, pv, "", err
 	}
+	if k, _ := dxSplitFix(fix); dxIdentityKind(k) {
+		o, req, err := dxIdentityOffer(res, fix, items, true, r.partners(id))
+		if err != nil {
+			return req, pv, "", err
+		}
+		pv.Title, pv.Undo, pv.Irreversible = o.Title, o.Undo, o.Irreversible
+		return req, pv, "", nil
+	}
 	if k, _ := dxSplitFix(fix); dxManageKind(k) {
 		o, req, err := dxManageOffer(res, fix, items)
 		if err != nil {
@@ -574,10 +619,15 @@ func (r *dxRunner) FixPreview(id, fix string, items []string) (dxFixPreview, err
 		}
 	}
 	src, cred := *s, r.creds[id]
+	partner, perr := r.partnerCredLocked(req)
 	r.mu.Unlock()
+	if perr != nil {
+		return pv, perr
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	reply, err := r.exec.Fix(ctx, src.Kind, src.Name, cred.user, cred.password, req, false, nil, func(string) {})
+	reply, err := r.exec.Fix(dxWithPartner(ctx, partner), src.Kind, src.Name, cred.user, cred.password, req, false, nil, func(string) {})
+	partner = nil
 	cred = dxCred{}
 	if err != nil {
 		return pv, err
@@ -642,8 +692,13 @@ func (r *dxRunner) FixApply(id, fix, confirm string) error {
 			return errors.New("Type the password for " + s.User + " again with Change account: passwords are kept only while the application is open.")
 		}
 	}
+	partner, perr := r.partnerCredLocked(p.req)
+	if perr != nil {
+		r.mu.Unlock()
+		return perr
+	}
 	delete(r.pending, id)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(dxWithPartner(context.Background(), partner))
 	run := &dxRunning{cancel: cancel, step: "change", started: r.now().UTC(), fixing: true}
 	r.running[id] = run
 	src, cred := *s, r.creds[id]
