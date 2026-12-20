@@ -33604,6 +33604,10 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       });return;
     }
     if(pl){var down=byId('rpCutShutdown').checked,restart=byId('rpCutRestart').checked,hosts=svcLiveNames(pl,tgt);
+      // Rule 337: continuing a cutover whose old server was already shut
+      // down and confirmed off needs no shutdown choice again.
+      var lcPrev=rpDetail?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,wasOff=!!(lcPrev&&vmArr(lcPrev.steps).some(function(s){return s.id==='shutdown'&&s.state==='done';}));
+      if(wasOff&&!down&&!byId('rpCutSelf').checked){down=true;}
       if(!down&&!byId('rpCutSelf').checked){vmSetStatus('rpCutStatus','Confirm you will shut '+hosts.source+' down yourself or select automatic shutdown before '+hosts.target+' takes over. Two servers must never use the same IP address.',true);return;}
       var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()},fvPick=document.querySelector('input[name=rpCutVerify]:checked');extra.finalVerify=fvPick?fvPick.value:'after';
       cfmAsk({title:'Cut over '+n,text:['The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(!err){rpJobAction('cutover',extra);}},tid);});return;}
