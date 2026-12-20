@@ -30532,7 +30532,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     function showApplicationSteps(){
       effect.hidden=!apps.checked;
       effect.textContent=apps.checked?((v.guide?'':'Review isolation can add MSSQLSERVER to this job’s stop list, even if a later check fails. SQL stops at cutover before the final copy. ')+
-        'After test admission, SIMM reads known data, creates one test file and one SQL row, then reads both back. On a workgroup, verify network access as a standard user.') : '';
+        'After you allow the test client, the application reads known data, creates one test file and one SQL row, then reads both back. On a workgroup, verify network access as a standard user.') : '';
     }
     apps.addEventListener('change',showApplicationSteps);showApplicationSteps();
     rcField(box,f,'restore','Confirm Windows startup and restore fixed network addresses automatically',true);
