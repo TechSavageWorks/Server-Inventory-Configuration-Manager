@@ -124,7 +124,36 @@ func TestVirtualizationPlatforms(t *testing.T) {
 			dc = vm.s("id")
 		}
 	}
+	// A role scan's hits show as badges in the tree, the list and beside
+	// the title; the VM page offers its console and Read this server.
+	s.m.find(dc)["roleScan"] = map[string]any{"checkedAt": "2026-12-20T12:00:00Z", "found": []any{
+		map[string]any{"role": "dns", "evidence": "DNS Server service running"}, map[string]any{"role": "dc", "evidence": "NTDS service running"}}}
+	s.Consoles = func() *Consoles { return nil }
 	v.openRef(vmRef{kind: "vm", id: dc}, "utilization", true)
+	if len(v.titleRoles.Children) != 2 || v.titleRoles.Hidden || v.titleRoles.Children[0].(*ui.Chip).Text != "Domain controller" {
+		t.Fatalf("title roles %d", len(v.titleRoles.Children))
+	}
+	var vmTasks []string
+	if v.tasks.Primary != nil {
+		vmTasks = append(vmTasks, v.tasks.Primary.Text)
+	}
+	for _, g := range v.tasks.Groups {
+		for _, tk := range g.Tasks {
+			vmTasks = append(vmTasks, tk.Text)
+		}
+	}
+	if got := strings.Join(vmTasks, ","); !strings.Contains(got, "Console") || !strings.Contains(got, "Read this server") {
+		t.Fatalf("vm tasks %q", got)
+	}
+	var treeRoles []string
+	for _, r := range v.rows {
+		if r.Label == "DC01" {
+			treeRoles = r.Roles
+		}
+	}
+	if strings.Join(treeRoles, ",") != "dc,dns" {
+		t.Fatalf("tree roles %q", treeRoles)
+	}
 	if v.current().kind != "vm" || s.util.scope.kind != "vm" {
 		t.Fatalf("vm util %+v %+v", v.current(), s.util.scope)
 	}
@@ -132,8 +161,7 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-vm-util-vm")
 	v.openRef(vmRef{kind: "root"}, "summary", true)
 
-	// A held vCenter sign-in puts live rows on the Summary.
-	s.st["connections"] = []any{map[string]any{"kind": "vsphere", "server": "vcenter.example.com", "signedIn": true}}
+	// The held vCenter sign-in (the fixture's) puts live rows on the Summary.
 	v.showTab("summary")
 	if len(s.liveItems) == 0 {
 		t.Fatal("no live rows on the summary")
@@ -143,7 +171,6 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1300}, "discovery-vm-live")
 	u.Resize(ui.Size{W: 1366, H: 768})
-	delete(s.st, "connections")
 	v.showTab("summary")
 
 	// A VM's page from the tree: readiness and its findings.
@@ -157,7 +184,8 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	if v.current().kind != "vm" || v.kindL.Text != "Virtual machine" || v.back.Hidden {
 		t.Fatalf("vm page %+v %q", v.current(), v.kindL.Text)
 	}
-	if v.tasks.Primary == nil || v.tasks.Primary.Text != "Check readiness" && v.tasks.Primary.Text != "Migrate in New migration" {
+	// No Next step without Move VMs, so no task stands out (dpPickPrimaryTask).
+	if v.tasks.Primary != nil || len(v.tasks.Groups) == 0 || v.tasks.Groups[0].Name != "This VM" {
 		t.Fatalf("vm tasks %+v", v.tasks.Primary)
 	}
 	u.Layout()
@@ -203,6 +231,53 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-vm-list")
+
+	// The selection's plan actions follow Read these servers…; Put in
+	// wave with A new wave puts both in wave 1 and saves the plan.
+	var labels []string
+	for _, tk := range v.tasks.Groups[0].Tasks {
+		labels = append(labels, tk.Text)
+	}
+	if got := strings.Join(labels, ","); got != "Migrate selected VMs…,SQL and DC checks…,Read these servers…,Put in wave,Hold,Exclude,Include,Prepare on VMware…,Networks of these VMs…" {
+		t.Fatalf("selection tasks %q", got)
+	}
+	if v.waveSel.Hidden || v.waveSel.Value != "new" || v.pickByW.Options[0].Text != "Select by…" {
+		t.Fatalf("bulk row %v %q %q", v.waveSel.Hidden, v.waveSel.Value, v.pickByW.Options[0].Text)
+	}
+	picked := v.picked()
+	v.tasks.Groups[0].Tasks[3].OnClick()
+	q.drain(func() bool { p := api.lastPost(); return p != nil && p["_path"] == "/api/vmware/plan" && !s.busy })
+	if p := s.m.planEntry(picked[0]); p.i("wave") != 1 || !p.b("manual") || len(s.m.waveNumbers()) != 1 || s.m.waveTitle(1) != "Wave 1" {
+		t.Fatalf("wave %v %v", p, s.m.waveNumbers())
+	}
+	if !strings.Contains(v.listMsg.Text, "2 VMs put in a new wave.") {
+		t.Fatalf("wave msg %q", v.listMsg.Text)
+	}
+	// Select by… a wave ticks its VMs.
+	v.vmList.Checked = map[string]bool{}
+	v.picksChanged()
+	v.pickByW.OnChange("wave\x001")
+	if len(v.picked()) != 2 {
+		t.Fatalf("pick by wave %v", v.picked())
+	}
+	// Networks of these VMs… opens as a wide right-side drawer.
+	v.toggleBulk("networks")
+	if v.bulkOpen != "networks" || v.bulkClose == nil {
+		t.Fatal("networks drawer did not open")
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-vm-networks")
+	v.toggleBulk("preflight")
+	if v.bulkOpen != "preflight" || v.pf == nil {
+		t.Fatal("checks drawer did not open")
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-vm-checks")
+	v.vmList.Checked = map[string]bool{}
+	v.picksChanged()
+	if v.bulkOpen != "" || v.bulkClose != nil {
+		t.Fatal("drawer stayed open with nothing selected")
+	}
 	v.readVMs(v.picked())
 	if len(read) == 0 && v.listMsg.Text == "" {
 		t.Fatal("read servers did nothing")

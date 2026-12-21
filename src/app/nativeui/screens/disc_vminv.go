@@ -19,6 +19,15 @@ type vmInv struct {
 	ui.Box
 	s *VmPlatforms
 
+	// The selection's bulk row and panel drawer (disc_vmbulk.go).
+	pickByW, waveSel *ui.Select
+	bulkOpen         string
+	bulkClose        func()
+	bulkBody         *ui.Box
+	pf               *PreflightPanel
+	pfKey            string
+	titleRoles       *ui.Box
+
 	view    string
 	opened  map[string]bool
 	showAll map[string]bool
@@ -147,7 +156,9 @@ func newVmInv(s *VmPlatforms) *vmInv {
 	v.icon = &dxKindIcon{Size: 22}
 	v.title = vmText("", 18, ui.WeightBold, ui.ToneText)
 	v.title.Shrink = true
-	titleRow := ui.HBox(8, v.icon, v.title, ui.Spacer())
+	v.titleRoles = ui.HBox(3)
+	v.titleRoles.Hidden = true
+	titleRow := ui.HBox(8, v.icon, v.title, v.titleRoles, ui.Spacer())
 	titleRow.Align = ui.AlignCenter
 	v.meta = ui.HBox(10)
 	v.meta.Wrap, v.meta.RowGap, v.meta.Align = true, 6, ui.AlignCenter
@@ -514,6 +525,9 @@ func (v *vmInv) drawTree() {
 		drawn++
 		open := len(n.kids) > 0 && (v.opened[n.id] || keep != nil && keep[n.id] == "path")
 		row := ui.TreeRow{ID: n.id, Level: level, Label: n.label, Icon: n.kind, HasKids: len(n.kids) > 0, Open: open, Off: n.off, Dot: n.dot, Tooltip: n.title}
+		if n.vm != nil {
+			row.Roles = rolesOfVM(n.vm).roles()
+		}
 		if n.dot != "" {
 			row.Warn = true
 		}
@@ -637,6 +651,13 @@ func (v *vmInv) drawPage() {
 	}
 	v.kindL.Text = m.kindLabel(ref, data)
 	v.title.Text = title
+	// The role badges beside a VM's name (roleAfter(dt, data, true)).
+	v.titleRoles.Children, v.titleRoles.Hidden = nil, true
+	if ref.kind == "vm" {
+		if b := vmRoleBadges(data.(jv), true); b != nil {
+			v.titleRoles.Children, v.titleRoles.Hidden = b.Children, false
+		}
+	}
 	v.icon.Kind = kind
 	v.back.Hidden = len(v.stack) < 2
 	if len(v.stack) >= 2 {
@@ -694,6 +715,9 @@ func (v *vmInv) actions(ref vmRef, data any) []vmAct {
 		vm := data.(jv)
 		r := m.readiness(vm)
 		movable := r.s("status") != "skip" && !vm.b("template")
+		for _, a := range v.vmPageActs(vm) {
+			add(a)
+		}
 		if v.curTab != "readiness" {
 			add(vmAct{label: "Check readiness", tip: "Everything to fix before moving " + vm.s("name") + " to " + vmTargetName(m.tgt()), group: "This VM", fn: func() { v.showTab("readiness") }})
 		}
@@ -704,6 +728,9 @@ func (v *vmInv) actions(ref vmRef, data any) []vmAct {
 		if movable && s.MoveVMs != nil {
 			id := vm.s("id")
 			add(vmAct{label: "Move this VM", tip: "Prepare, copy and cut over " + vm.s("name") + " in Build & Move, Move VMs", group: "Next step", primary: true, fn: func() { s.MoveVMs(id) }})
+		}
+		for _, a := range v.vaActs(vm) {
+			add(a)
 		}
 	} else if ref.kind == "root" || ref.kind == "datacenter" || ref.kind == "cluster" || ref.kind == "host" || ref.kind == "folder" || ref.kind == "datastore" || ref.kind == "network" {
 		var ids []string
@@ -753,16 +780,20 @@ func (v *vmInv) renderTasks(ref vmRef, data any) {
 	for _, a := range acts {
 		anySel = anySel || a.sel
 	}
+	// dpPickPrimaryTask: an enabled primary in Next step, then any enabled
+	// primary, then any enabled Next step, then a disabled primary.
 	pick := -1
 	if !anySel {
-		for i, a := range acts {
-			if pick < 0 && a.primary && !a.disabled {
-				pick = i
-			}
-		}
-		for i, a := range acts {
-			if pick < 0 && !a.disabled {
-				pick = i
+		for _, ok := range []func(a vmAct) bool{
+			func(a vmAct) bool { return a.primary && a.group == "Next step" && !a.disabled },
+			func(a vmAct) bool { return a.primary && !a.disabled },
+			func(a vmAct) bool { return a.group == "Next step" && !a.disabled },
+			func(a vmAct) bool { return a.primary },
+		} {
+			for i, a := range acts {
+				if pick < 0 && ok(a) {
+					pick = i
+				}
 			}
 		}
 	}
@@ -898,7 +929,9 @@ func (v *vmInv) buildList() {
 		v.vmList.Checked = map[string]bool{}
 		v.picksChanged()
 	})
-	bulk := ui.HBox(8, v.selN, v.matchAll, v.clearSel, ui.Spacer())
+	v.buildBulk()
+	bulk := ui.HBox(8, v.selN, v.pickByW, v.matchAll, v.clearSel, v.waveSel, ui.Spacer())
+	bulk.Wrap, bulk.RowGap = true, 8
 	bulk.Align = ui.AlignCenter
 	v.listMsg = discHelp("")
 	v.listMsg.Hidden = true
@@ -938,8 +971,31 @@ func (v *vmInv) columns() []*ui.ListColumn {
 	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		x0 := vm(k)
 		f, sf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
-		nm := ui.TextFits(c, f, x0.s("name"), cell.W)
+		var chips []*ui.Chip
+		cw := 0.0
+		for _, role := range rolesOfVM(x0).roles() {
+			ch := ui.NewRoleBadge(role, false)
+			chips = append(chips, ch)
+			cw += ch.Measure(x, ui.Size{}).W + 3
+		}
+		if cw > 0 && cell.W-cw-4 < 40 {
+			chips, cw = nil, 0
+		}
+		if cw > 0 {
+			cw++
+		}
+		nm := ui.TextFits(c, f, x0.s("name"), cell.W-cw)
 		ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, nm)
+		after := cell.X + c.MeasureText(f, nm).W
+		if len(chips) > 0 {
+			after += 4
+			for _, ch := range chips {
+				sz := ch.Measure(x, ui.Size{})
+				ch.Layout(x, ui.Rect{X: after, Y: cell.Y + (cell.H-sz.H)/2, W: sz.W, H: sz.H})
+				ch.Paint(x, c)
+				after += sz.W + 3
+			}
+		}
 		sub := ""
 		switch {
 		case m().movedReason(x0) != "":
@@ -951,7 +1007,7 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		default:
 			sub = x0.s("host")
 		}
-		if at := cell.X + c.MeasureText(f, nm).W + 6; sub != "" && at < cell.Right()-20 {
+		if at := after + 6; sub != "" && at < cell.Right()-20 {
 			ui.TextCentered(c, sf, x.Theme.Ink2, at, cell, ui.TextFits(c, sf, sub, cell.Right()-at))
 		}
 	}
@@ -1242,6 +1298,7 @@ func (v *vmInv) picksChanged() {
 		v.movedW.Children = []ui.Widget{vmWarnBox(ui.VBox(6, vmFactsLine(vmPlural(len(moved), "selected VM")+" may already be moved: "+strings.Join(parts, "; ")+"."), vmRow(drop, ui.Spacer())))}
 	}
 	v.hiddenW.Hidden, v.movedW.Hidden = len(v.hiddenW.Children) == 0, len(v.movedW.Children) == 0
+	v.syncBulk(n)
 	if v.curTab == "vms" && v.current().kind == "root" {
 		_, data, _ := m.resolve(vmRef{kind: "root"})
 		v.renderTasks(vmRef{kind: "root"}, data)
@@ -1266,6 +1323,8 @@ func (v *vmInv) selActions() []vmAct {
 		}
 		out = append(out, vmAct{label: "Migrate selected VMs…", tip: tip, group: g, sel: true, primary: true, disabled: n == 0, fn: func() { s.MigrateVMs(v.picked()) }})
 	}
+	plan := v.bulkActs(g, ids)
+	out = append(out, plan[0])
 	if s.ReadServers != nil {
 		label, tip := "Read every Windows VM…", "Read the inventory of every Windows VM that is on, through PowerShell remoting, in Servers"
 		if n > 0 {
@@ -1273,7 +1332,7 @@ func (v *vmInv) selActions() []vmAct {
 		}
 		out = append(out, vmAct{label: label, tip: tip, group: g, sel: true, fn: func() { v.readVMs(v.picked()) }})
 	}
-	return out
+	return append(out, plan[1:]...)
 }
 
 var vmIPv4 = regexp.MustCompile(`^\d+\.\d+\.\d+\.\d+$`)

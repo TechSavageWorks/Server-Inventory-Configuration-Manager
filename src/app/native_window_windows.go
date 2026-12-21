@@ -237,6 +237,15 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		wizard.StartWithVMs(ids)
 	}
+	// Virtualization Platforms' VM page: the console window, Open in Jobs
+	// and the VM's log.
+	disc.Consoles = jobs.Consoles
+	disc.OpenJobs = func(plan, planName, key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor(plan, planName, key)
+	}
+	disc.OpenVMLog = func(name string) { jobs.OpenVMLog(name) }
 	disc.OpenReport = func() {
 		st.Area = shell.AreaReport
 		reports.SetView("viewer")
