@@ -305,6 +305,23 @@ func TestAfterCutoverSQLAndTrustChecks(t *testing.T) {
 	if st, _ := acTrustVerdict("DOMAIN corp\r\nI_NetLogonControl failed: Status = 1355 0x54b ERROR_NO_SUCH_DOMAIN\r\n"); st != "broken" {
 		t.Fatal(st)
 	}
+	// Rule 358: a moved PDC emulator has no secure channel to check (lab run 3).
+	st, text := acTrustVerdict("PDC lab.example.test\r\n")
+	if st != "pdc" || !strings.Contains(text, "PDC emulator of lab.example.test") {
+		t.Fatal(st, text)
+	}
+	if c := acTrustRow(acEvaluate(acFacts{Answered: true, Trust: st, TrustText: text}, nil)); c.Result != "pass" {
+		t.Fatal(c)
+	}
+}
+
+func acTrustRow(checks []acCheck) acCheck {
+	for _, c := range checks {
+		if c.ID == "trust" {
+			return c
+		}
+	}
+	return acCheck{}
 }
 
 func TestBackupCoverageListsLiveTargetMoves(t *testing.T) {

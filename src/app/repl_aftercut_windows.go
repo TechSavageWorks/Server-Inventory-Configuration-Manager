@@ -314,12 +314,15 @@ ConvertTo-Json -InputObject @($out) -Compress`
 
 // acTrust asks the moved server's domain secure channel over the network
 // (rule 268): Win32_ComputerSystem for its domain, then nltest /sc_query
-// against it, both with this computer's Windows sign-in. Read only.
+// against it, both with this computer's Windows sign-in. Read only. The
+// PDC emulator (DomainRole 5) holds no secure channel to its own domain, so
+// nltest always answers ERROR_NO_SUCH_DOMAIN there (rule 358).
 func acTrust(ctx context.Context, target string) (string, string) {
 	q := vmPSQuote(target)
 	script := `$ErrorActionPreference = 'Stop'
 try { $cs = Get-WmiObject Win32_ComputerSystem -ComputerName ` + q + ` } catch { 'UNKNOWN ' + $_.Exception.Message; return }
 if (-not $cs.PartOfDomain) { 'WORKGROUP'; return }
+if ([int]$cs.DomainRole -eq 5) { 'PDC ' + $cs.Domain; return }
 'DOMAIN ' + $cs.Domain
 & nltest.exe ('/server:' + ` + q + `) ('/sc_query:' + $cs.Domain) 2>&1 | Out-String`
 	text, _ := acPS(ctx, script, 60*time.Second)

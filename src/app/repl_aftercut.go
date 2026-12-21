@@ -433,7 +433,7 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 		}
 	}
 	switch f.Trust {
-	case "ok":
+	case "ok", "pdc":
 		add("trust", "identity", "Domain trust", "pass", f.TrustText, "")
 	case "broken":
 		add("trust", "identity", "Domain trust", "fail", f.TrustText+" Reset the computer account (Test-ComputerSecureChannel -Repair on the moved server).", "")
@@ -813,6 +813,8 @@ func acTrustVerdict(text string) (string, string) {
 	switch {
 	case first == "WORKGROUP":
 		return "workgroup", ""
+	case strings.HasPrefix(first, "PDC "):
+		return "pdc", "It is the PDC emulator of " + strings.TrimSpace(strings.TrimPrefix(first, "PDC ")) + ", which keeps no secure channel to its own domain (nltest answers ERROR_NO_SUCH_DOMAIN on every PDC). The replication rows show whether it works with the other DCs."
 	case strings.HasPrefix(first, "UNKNOWN"):
 		return "unknown", strings.TrimSpace(strings.TrimPrefix(first, "UNKNOWN"))
 	case !strings.HasPrefix(first, "DOMAIN "):
