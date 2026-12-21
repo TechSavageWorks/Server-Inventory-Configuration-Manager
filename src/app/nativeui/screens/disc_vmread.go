@@ -865,7 +865,9 @@ func newVmReadUI(s *VmPlatforms) *vmReadUI {
 	r.tidyBtn = ui.SecondaryButton("Move earlier output here…", "", func() {
 		if s.OpenTidy != nil {
 			s.OpenTidy()
+			return
 		}
+		s.openOutputTidy()
 	})
 	r.tidyRow = vmRow(grow(r.tidyText), r.tidyBtn)
 	r.tidyRow.Hidden = true
@@ -921,7 +923,7 @@ func (r *vmReadUI) setRoot(root string) {
 func (r *vmReadUI) setTidy(n int, places string) {
 	r.tidyRow.Hidden = n == 0
 	r.tidyText.Text = fmt.Sprintf("%d earlier item%s this application wrote %s.", n, plural1(n), places)
-	r.tidyBtn.Disabled = r.s.OpenTidy == nil
+	r.tidyBtn.Disabled = false
 }
 
 // saveRoot is outputRootSave.

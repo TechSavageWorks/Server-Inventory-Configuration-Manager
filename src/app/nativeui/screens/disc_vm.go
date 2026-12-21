@@ -805,3 +805,41 @@ func (w *vmCountsW) pick(k string) {
 	inv.objTab["root"] = "vms"
 	inv.openRef(vmRef{kind: "root"}, "vms", true)
 }
+
+// openOutputTidy is outTidyOpen from this tool's Move earlier output
+// here…: Help > Settings' own window for it (Settings.openTidy), over this
+// page, with a Settings built for it but not shown.
+func (s *VmPlatforms) openOutputTidy() {
+	x := s.ctx
+	if x == nil || x.UI == nil {
+		return
+	}
+	post := s.Post
+	if post == nil {
+		post = func(f func()) { f() }
+	}
+	st := &Settings{api: s.api, post: post, x: x, panels: map[string]*setPanel{}, gen: map[string]*ui.Select{}, genHint: map[string]*ui.Label{}}
+	st.build()
+	st.get("/api/output-root/tidy", func(raw json.RawMessage, err error) {
+		if err != nil {
+			discSay(s.read.outStatus, err.Error())
+			s.relayout()
+			return
+		}
+		v := &outTidyView{}
+		_ = json.Unmarshal(raw, v)
+		st.tidy = v
+		st.tidyShow()
+		st.openTidy()
+	})
+}
+
+// OpenObject is vmDrawerOpen: shows an object's page in the inventory and
+// reveals it in the tree (the command palette's Open VM and Open host).
+func (s *VmPlatforms) OpenObject(ref vmRef) {
+	if s.inv == nil || s.m.inv == nil {
+		return
+	}
+	s.inv.openRef(ref, "", true)
+	s.relayout()
+}
