@@ -77,6 +77,8 @@ func (app *application) openNativeWindow(address string) bool {
 	conv.Relayout = relayout
 	dcs := screens.NewDomainControllers(client)
 	dcs.Relayout = relayout
+	reports := screens.NewReportsArea(client, jobs.Places)
+	reports.Relayout = relayout
 	var frame *shell.Frame
 	var show func()
 	conv.OpenJobs = func() {
@@ -160,6 +162,12 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			dcs.Stop()
 		}
+		if st.Area == shell.AreaReport {
+			want = reports
+			reports.Start()
+		} else {
+			reports.Stop()
+		}
 		if win != nil && frame.Content != want {
 			frame.SetContent(&win.UI.Ctx, want)
 		}
@@ -201,6 +209,7 @@ func (app *application) openNativeWindow(address string) bool {
 				rep.Post = w.Post
 				conv.Post = w.Post
 				dcs.Post = w.Post
+				reports.Post = w.Post
 				jobs.Background()
 				jobsNet.Start()
 				app.mu.Lock()
