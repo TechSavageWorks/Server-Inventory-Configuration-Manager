@@ -163,3 +163,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.32 release preparation (2026-12-20). UPN suffixes, trusts, sites and federation in the directory view, AD FS, Entra Connect and Web Application Proxy roles, and domain controller replace checks (#1174, rule 355), lab-tested on Desktop Hyper-V with two Server 2025 forests. Also the moved server's start time from its own Windows and stale notices cleared (#1186, rule 354).
 
 3.6.33 release preparation (2026-12-21). A confirmation dialog's button says what it is waiting on while its action runs (#1190, rule 355).
+
+3.6.34 release preparation (2026-12-21). Wording that meant any virtualization platform no longer says only VMware or Hyper-V, and the Directory and Exchange Tree view is now called Directory (#1194). Also Network now opening upward from the status bar (#1195) and Plan settings count tiles that filter Jobs, with finished plans no longer asking for their source (#1198, rule 356).

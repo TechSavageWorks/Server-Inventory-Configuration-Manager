@@ -9945,7 +9945,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.waitForSelector('#dxTreeSign:not(.hidden) #dxTreePass');
   assert(/CORP\\reader/.test(await p.locator('#dxTreeSign').textContent()),'the box names the account the read used');
   await p.locator('[data-dx-node="ou:'+S.toLowerCase()+'"] .vm-inv-twisty').click();
-  await p.waitForFunction(()=>/Type the password above the tree/.test(document.getElementById('dxTree').textContent));
+  await p.waitForFunction(()=>/Type the password above the directory/.test(document.getElementById('dxTree').textContent));
   assert(!/Could not read/.test(await p.locator('#dxTree').textContent()),'a missing password is not shown as a failed read');
   await p.locator('[data-dx-sign]').click();
   assert(/Type the password/.test(await p.locator('#dxTreeSignWhy').textContent()),'an empty password is refused in place');
@@ -11058,6 +11058,25 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   }
   await f.page.locator('#statusTheme').click();
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Network now in the status bar opens upward inside the window at every size',async()=>{const f=await fixture(browser);try{
+  // James, 2026-12-21: clicking Network now at the bottom did nothing; its panel opened below the status bar, off the window.
+  await goTool(f,'servers');await f.page.waitForSelector('.footer.status-bar #asBwBox details > summary');
+  for(const size of [{width:1440,height:900},{width:1008,height:690},{width:784,height:522}]){
+   await f.page.setViewportSize(size);await f.page.waitForTimeout(100);
+   const d=f.page.locator('.footer.status-bar #asBwBox details');
+   if(await d.evaluate(x=>x.open)){await f.page.keyboard.press('Escape');}
+   await f.page.locator('.footer.status-bar #asBwBox details > summary').click();
+   assert(await d.evaluate(x=>x.open),'Network now opens on click at '+size.width+'x'+size.height);
+   const r=await f.page.locator('.footer.status-bar #asBwBox .bw-body').evaluate(b=>{const q=b.getBoundingClientRect(),bar=document.querySelector('.footer.status-bar').getBoundingClientRect(),cx=Math.round(q.left+q.width/2),cy=Math.round(q.top+Math.min(20,q.height/2)),hit=document.elementFromPoint(cx,cy);return {top:q.top,bottom:q.bottom,left:q.left,right:q.right,h:q.height,barTop:bar.top,vw:innerWidth,vh:innerHeight,onTop:!!(hit&&b.contains(hit))};});
+   assert(r.h>40,'Network now panel has its graph at '+size.width+'x'+size.height);
+   assert(r.top>=0&&r.bottom<=r.barTop+1,'Network now panel sits above the status bar at '+size.width+'x'+size.height+': '+JSON.stringify(r));
+   assert(r.left>=0&&r.right<=r.vw+1,'Network now panel stays inside the window at '+size.width+'x'+size.height);
+   assert(r.onTop,'Network now panel is on top of the page at '+size.width+'x'+size.height);
+   await f.page.mouse.click(Math.round(size.width/2),Math.round(size.height/3));
+   assert(!await d.evaluate(x=>x.open),'a click back on the page closes Network now at '+size.width+'x'+size.height);
+  }
+  assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('Network now: This computer never reads below its own transfers and every graph auto-scales with a labeled top (rule 297)',async()=>{const f=await fixture(browser);try{
   // PCRODBROCNEW-TA, 2026-12-16: the VirtIO adapter counters read In 54.6 Kbit/s while D: copied at 657 Mbit/s on this computer.
@@ -13555,6 +13574,37 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await f.page.locator('#sdViewSwitch [data-sd-mode="jobs"]').click();await f.page.waitForSelector(pane+'.sd-pane-drawer',{state:'detached'});// a press on the list beside the drawer closes it
   }
   assert.equal(await f.page.locator('#migrationNav [data-sd-view], #sdViewSwitch [data-sd-goto]').count(),0,'no left-bar or switch entries for them');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Plan settings count tiles filter the Jobs list',async()=>{const f=await fixture(browser);try{
+  // Rule 356 (James 2026-12-21: "filter cards that don't appear to do anything"): a count tile shows that plan's VMs
+  // in that state in Jobs, with a filter line naming both and Show all; a 0 tile is off and says why; a finished plan does not nag.
+  await f.page.setViewportSize({width:1440,height:900});
+  const vm=(id,state,o)=>Object.assign({id,name:id.toUpperCase(),state,wave:1,seeded:true},o||{});
+  const sum=(t,o)=>Object.assign({total:t,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},o);
+  f.plans.plans=[
+   {id:'p1',name:'Wave 1',server:'vc01.example.com',created:new Date().toISOString(),paused:false,settings:{syncMinutes:60,concurrency:2,throttle:{},waves:[]},throttle:'no limit',summary:sum(3,{done:2,ready:1}),vms:[vm('app01','done'),vm('app02','done'),vm('app03','ready')]},
+   {id:'p2',name:'Wave 2',server:'vc01.example.com',created:new Date().toISOString(),paused:false,settings:{syncMinutes:60,concurrency:2,throttle:{},waves:[]},throttle:'no limit',summary:sum(1,{done:1}),vms:[vm('db01','done')]}];
+  await goTool(f,'servers');await f.page.waitForSelector('#asRows tr[data-dp-id="plan:p2|db01"]');
+  await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+  await f.page.waitForFunction(()=>/^Wave 1/.test(document.querySelector('#mpDetailTitle').textContent),null,{timeout:5000});
+  const tile=k=>f.page.locator('#mpSummary [data-mp-filter="'+k+'"]');
+  assert(await tile('failed').isDisabled(),'a count of 0 is off');
+  assert(/No VM of this plan is failed/.test(await tile('failed').getAttribute('title')||''),'a count of 0 says why');
+  assert(/Show this plan.s 2 cut over VMs in the Jobs list/.test(await tile('done').getAttribute('title')),'a tile says what it shows');
+  await tile('done').click();
+  await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+  const keys=()=>f.page.evaluate(()=>[...document.querySelectorAll('#asRows tr[data-dp-id]')].map(t=>t.getAttribute('data-dp-id')));
+  assert.deepEqual(await keys(),['plan:p1|app01','plan:p1|app02'],'only this plan\'s cut over VMs show in Jobs');
+  const line=await f.page.locator('#asFilterBar').innerText();
+  assert(/Wave 1 · Cut over/.test(line)&&/2 servers of 4/.test(line),'the filter line names the plan and the state: '+line);
+  await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+  assert.equal(await tile('done').getAttribute('aria-pressed'),'true','the pressed tile matches the Jobs filter');
+  await tile('total').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+  assert.deepEqual(await keys(),['plan:p1|app01','plan:p1|app02','plan:p1|app03'],'VMs shows every VM of the plan');
+  await f.page.locator('#asFilterBar [data-as-showall]').click();
+  assert.equal((await keys()).length,4,'Show all clears it');
+  assert(await f.page.locator('#asFilterBar').isHidden(),'no filter line after Show all');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Migration history & 4-phase cutover estimate UI surfaces work together cleanly',async()=>{const f=await fixture(browser);try{
