@@ -2651,9 +2651,9 @@ func (a *application) idleMonitor() {
 			if a.webView != nil && a.webView.alive() {
 				idleFor = 0
 			}
-			// Never abandon a restore part way through an item: wait for the
-			// engine to finish even if the interface has gone away.
-			if a.restore.status == "running" || a.migrate.action != "" {
+			// Never abandon work part way through: wait for it to finish even
+			// if the interface has gone away (rule 363).
+			if a.idleWorkRunningLocked() {
 				idleFor = 0
 			}
 			// Asking about, downloading or installing the WebView2 Runtime can
@@ -2689,6 +2689,17 @@ func (a *application) idleMonitor() {
 			return
 		}
 	}
+}
+
+// idleWorkRunningLocked says whether work is running that the idle close
+// must wait for: a restore, a migration, or anything holding a critical
+// operation (a plan's copy round or cutover, a fix-up, a rollback, a server
+// move). The 2026-12-21 VMware lab rehearsal saw the console close itself
+// while its page had gone quiet; closing then would have stopped a running
+// cutover part way. The close happens as soon as the work ends. Rule 363.
+// The caller holds a.mu.
+func (a *application) idleWorkRunningLocked() bool {
+	return a.restore.status == "running" || a.migrate.action != "" || a.criticalOperations > 0
 }
 
 // idleCloseNote says why the application closed itself (rule 335): its window
