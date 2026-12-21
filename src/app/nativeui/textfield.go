@@ -205,7 +205,13 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 		}
 	} else {
 		s := f.shown()
-		f.keepCaretVisible(c, fnt, in)
+		// An input that is not focused shows its text from the start, as
+		// a browser's does.
+		if focused {
+			f.keepCaretVisible(c, fnt, in)
+		} else {
+			f.scroll = 0
+		}
 		if lo, hi := f.sel(); hi > lo && focused {
 			x0 := in.X - f.scroll + c.MeasureText(fnt, string(s[:lo])).W
 			x1 := in.X - f.scroll + c.MeasureText(fnt, string(s[:hi])).W

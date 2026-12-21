@@ -592,6 +592,9 @@ type equalCols struct {
 	n     int
 	gap   float64
 	spans []int
+	// Reserve, when set, is the width of one more child after the n
+	// columns (a Remove button), the columns sharing the rest.
+	Reserve float64
 }
 
 func (e *equalCols) span(i int) float64 {
@@ -604,6 +607,9 @@ func (e *equalCols) span(i int) float64 {
 func newEqualCols(n int, gap float64) *equalCols { return &equalCols{n: n, gap: gap} }
 
 func (e *equalCols) colW(w float64) float64 {
+	if e.Reserve > 0 {
+		w -= e.Reserve + e.gap
+	}
 	return math.Max(0, (w-e.gap*float64(e.n-1))/float64(e.n))
 }
 
@@ -611,6 +617,9 @@ func (e *equalCols) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	cw, h := e.colW(avail.W), 0.0
 	for i, c := range e.Children {
 		w := cw*e.span(i) + e.gap*(e.span(i)-1)
+		if e.Reserve > 0 && i == e.n {
+			w = e.Reserve
+		}
 		h = math.Max(h, ui.MeasureOf(x, c, ui.Size{W: w, H: math.Inf(1)}).H)
 	}
 	return ui.Size{W: avail.W, H: h}
@@ -622,6 +631,9 @@ func (e *equalCols) Layout(x *ui.Ctx, r ui.Rect) {
 	px := r.X
 	for i, c := range e.Children {
 		w := cw*e.span(i) + e.gap*(e.span(i)-1)
+		if e.Reserve > 0 && i == e.n {
+			w = e.Reserve
+		}
 		h := ui.MeasureOf(x, c, ui.Size{W: w, H: math.Inf(1)}).H
 		c.Layout(x, ui.Rect{X: px, Y: r.Y + r.H - h, W: w, H: h})
 		px += w + e.gap

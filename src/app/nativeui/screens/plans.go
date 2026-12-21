@@ -60,18 +60,19 @@ type Plan struct {
 	Cutovers int    `json:"cutovers"`
 	Blocked  string `json:"blocked"`
 	Settings struct {
-		StartAt          string `json:"startAt"`
-		SyncMinutes      int    `json:"syncMinutes"`
-		Concurrency      int    `json:"concurrency"`
-		Cluster          bool   `json:"cluster"`
-		DisconnectSource bool   `json:"disconnectSource"`
-		KeepSourceName   bool   `json:"keepSourceName"`
-		RenameAfterHours int    `json:"renameAfterHours"`
-		EjectMedia       bool   `json:"ejectMedia"`
-		FixUp            bool   `json:"fixUp"`
-		RemoteHost       string `json:"remoteHost"`
-		Node             string `json:"node"`
-		TrustRoleCBT     bool   `json:"trustRoleCBT"`
+		StartAt          string   `json:"startAt"`
+		SyncMinutes      int      `json:"syncMinutes"`
+		Concurrency      int      `json:"concurrency"`
+		Cluster          bool     `json:"cluster"`
+		DisconnectSource bool     `json:"disconnectSource"`
+		KeepSourceName   bool     `json:"keepSourceName"`
+		RenameAfterHours int      `json:"renameAfterHours"`
+		EjectMedia       bool     `json:"ejectMedia"`
+		FixUp            bool     `json:"fixUp"`
+		RemoteHost       string   `json:"remoteHost"`
+		Node             string   `json:"node"`
+		TrustRoleCBT     bool     `json:"trustRoleCBT"`
+		CutoverActions   *CxSaved `json:"cutoverActions"`
 		BootOrder        *struct {
 			Groups []BootGroup `json:"groups"`
 		} `json:"bootOrder"`
@@ -621,6 +622,8 @@ type PlanSettings struct {
 	gobar     *GoBar
 	bootBtn   *ui.Button
 	rckBtn    *ui.Button
+	cxBtn     *ui.Button
+	cx        *CutoverActionsWin
 	rck       *ReplicaChecksWin
 	bootStrip *BootStrip
 	boot      *BootOrder
@@ -653,8 +656,10 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.bootStrip = newBootStrip(s)
 	s.rckBtn = ui.SecondaryButton("Replica checks…", "", func() { s.openReplicaChecks() })
 	s.rckBtn.Tooltip = "Start copies as isolated test VMs on a schedule, check them and remove them again"
+	s.cxBtn = ui.SecondaryButton("Cutover actions…", "", func() { s.openCutoverActions() })
+	s.cxBtn.Tooltip = "New addresses, DNS records, services, a command and scripts at each VM's cutover"
 	titleRow := ui.HBox(8, s.title,
-		later("Cutover actions…", "", "Scripts and checks run before and after each cutover. Opens in the native window in a later step."),
+		s.cxBtn,
 		s.bootBtn,
 		s.rckBtn)
 	s.settings = ui.Text("", 10.5, ui.WeightNormal, ui.ToneMuted)
@@ -806,6 +811,13 @@ func (s *PlanSettings) apply() {
 		s.bootBtn.Text = fmt.Sprintf("Boot order (%s)…", plural(n, "group"))
 	}
 	s.bootStrip.show(p, BootRunOf(s.state, p.ID), now)
+	left := 0
+	for _, v := range p.VMs {
+		if v.State != "done" {
+			left++
+		}
+	}
+	s.cxBtn.Hidden = left == 0
 	if s.boot != nil && s.boot.id == p.ID && !s.boot.dirty && !s.boot.closed {
 		s.boot.reload(p)
 	}
