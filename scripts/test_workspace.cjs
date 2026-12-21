@@ -5769,7 +5769,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#cvLocal').isDisabled(),'the disk list locks while converting');assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
- await check('Client isolation reviews the standby, recovers a missing reply and tests before release',async()=>{const f=await fixture(browser);try{
+ for(const style of ['typed','tick'])await check('Client isolation reviews the standby, recovers a missing reply and tests before release ('+style+' confirmation, rule 366)',async()=>{const f=await fixture(browser);try{
+  if(style==='tick'){f.state.ui={schema:1,confirmStyle:'tick'};}
   const p=f.page,box=p.locator('#isoBody'),field=k=>box.locator('[data-rc-field="'+k+'"]'),action=k=>box.locator('[data-rc-action="'+k+'"]');
   const ref={agent:'ag1',job:'j1'},when='2026-12-12T10:00:00Z',spec={id:ref.job,name:'Orders',rpoMinutes:15,receiver:{address:'standby.example.com:44380'},disks:[{source:'0',target:'disk-0'}]};
   const job={spec,rpoSeconds:60,status:{state:'idle',rounds:3,recoveryPoint:when,disks:[]}};
@@ -5819,7 +5820,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     return send({record});
   });
   const snap=async name=>{if(process.env.SIMM_RETURN_PREVIEW){await p.locator('#isoDialog').screenshot({path:out+'/isolation-'+name+'.png'});}};
-  const confirm=async()=>{await field('sole').check();await field('services').check();await field('reference').fill('case-1');await field('confirm').fill('Orders');await action('apply').click();};
+  const confirm=async()=>{await field('sole').check();await field('services').check();await field('reference').fill('case-1');
+   if(style==='tick'){assert(!await field('confirm').isVisible(),'no job name to type');const tick=box.locator('label.cfm-tick');assert.match(await tick.textContent(),/^I understand .+ acts on Orders now$/);await tick.locator('input').check();}
+   else{await field('confirm').fill('Orders');}
+   await action('apply').click();};
   await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpIsolation');
   await field('restore').uncheck();
   for(const [k,v] of Object.entries(fields)){await field(k).fill(v);}
@@ -6044,7 +6048,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
- await check('Guided return compares both copies, handles missing replies and keeps protection until a fresh point',async()=>{const f=await fixture(browser);try{
+ for(const style of ['typed','tick'])await check('Guided return compares both copies, handles missing replies and keeps protection until a fresh point ('+style+' confirmation, rule 366)',async()=>{const f=await fixture(browser);try{
+  if(style==='tick'){f.state.ui={schema:1,confirmStyle:'tick'};}
   const job=(id,name,state,cut)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:name+'-disk0.vhdx'}]},rpoSeconds:60,failedOverAt:'0001-01-01T00:00:00Z',status:{state,rounds:3,recoveryPoint:'2026-12-09T08:00:00Z',cutoverAt:cut,disks:[]}});
   Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','cut-over','2026-12-09T09:00:00Z'),job('jr','APP01 back to original','idle','0001-01-01T00:00:00Z')],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:1,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
   const p=f.page,now='2026-12-12T10:00:00Z',calls=[],g={version:1,step:'review',writer:'unconfirmed',boundary:{point:now,host:'OAK'},events:[]};
@@ -6089,7 +6094,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   });
   const box=p.locator('#rvStep'),action=a=>box.locator('[data-rc-action="'+a+'"]'),field=k=>box.locator('input[data-rc-field="'+k+'"]:visible');
   const stage=step=>box.locator('[data-rc-step="'+step+'"]').waitFor();
-  const approve=async(host,ref=false)=>{if(ref){await field('reference').fill('ticket');await field('services').check();}await field('sole').check();await field('confirm').fill(host);};
+  const approve=async(host,ref=false)=>{if(ref){await field('reference').fill('ticket');await field('services').check();}await field('sole').check();
+   if(style==='tick'){assert.equal(await field('confirm').count(),0,'no server name to type');const tick=box.locator('label.cfm-tick:visible');assert.equal(await tick.count(),1);assert.match(await tick.textContent(),new RegExp('^I understand .*'+host));await tick.locator('input').check();}
+   else{await field('confirm').fill(host);}};
   const snap=async name=>{if(process.env.SIMM_RETURN_PREVIEW){await p.locator('#rvDialog').screenshot({path:out+'/return-'+name+'.png'});}};
   await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpReverse');
   await box.getByText(/Guided return/).waitFor();await snap('takeover');
@@ -12737,7 +12744,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Job verification reviews dependency order and requires a confirmed moved server',async()=>{const f=await fixture(browser);try{
+ for(const style of ['typed','tick'])await check('Job verification reviews dependency order and requires a confirmed moved server ('+style+' confirmation, rule 366)',async()=>{const f=await fixture(browser);try{
+  if(style==='tick'){f.state.ui={schema:1,confirmStyle:'tick'};}
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
   Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
@@ -12775,9 +12783,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await btn('Start and verify services').count(),0);
   moved=true;await p.locator('#vrRefresh').click();
   const start=btn('Start and verify services');await start.waitFor();
+  if(style==='tick'){
+   // Rule 366: no name to type, an "I understand" tick box instead.
+   assert(!await box.getByLabel('Type OAK to confirm').isVisible(),'no computer name to type');
+   assert(await start.isDisabled());await box.getByText('I confirmed the original server is isolated').click();assert(await start.isDisabled());
+   const tick=box.locator('label.cfm-tick');assert.match(await tick.textContent(),/I understand the listed services may be started on OAK/);
+   await tick.locator('input').check();assert(await start.isEnabled());
+  }else{
   assert(await start.isDisabled());await box.getByRole('checkbox').check();
   await box.getByLabel('Type OAK to confirm').fill('OTHER');assert(await start.isDisabled());
   await box.getByLabel('Type OAK to confirm').fill('OAK');assert(await start.isEnabled());
+  }
   if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/service.png'});}
   await start.click();await box.getByText('Running verified.').waitFor();
   assert.equal(calls.filter(q=>q.action==='run-services').length,1);
@@ -13054,7 +13070,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await btn('Cancel').click();assert.equal(journal.acceptance.length,1);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
+ for(const style of ['typed','tick'])await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff ('+style+' confirmation, rule 366)',async()=>{const f=await fixture(browser);try{
+  if(style==='tick'){f.state.ui={schema:1,confirmStyle:'tick'};}
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
   Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
@@ -13079,7 +13096,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     canReturn:state==='healthy',evidence:progress||{detail:'Windows will replace the full destination volume.',topology:'Storage Replica requirements passed. <img src=x> is text.',copied:120*2**30,remaining:state==='healthy'?0:380*2**30,replay:0}}});
   });
   await goTool(f,'replicate');
-  const $=id=>p.locator('#'+id),click=id=>$(id).click(),wait=sel=>p.waitForSelector(sel,{timeout:6500});
+  const $=id=>p.locator('#'+id),click=id=>$(id).click(),wait=sel=>p.waitForSelector(style==='tick'&&sel==='#nrpConfirm'?'#nrpConfirmTick':sel,{timeout:6500});
+  // Rule 366: in the tick style the destination name is never typed; only the right name ticks the box.
+  const confirmAs=async v=>{if(style==='tick'){assert(!await $('nrpConfirm').isVisible(),'no server name to type');if(v===target){assert.match(await p.locator('label:has(#nrpConfirmTick)').textContent(),new RegExp('I understand this changes '+target));await $('nrpConfirmTick').check();}}else{await $('nrpConfirm').fill(v);}};
   const snap=async name=>{if(process.env.SIMM_NATIVE_PREVIEW){await $('nativeCopy').screenshot({path:out+'/'+name+'.png'});}};
   await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
   await viaTask(f,'#rpNative');
@@ -13100,8 +13119,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(calls.at(-1).choice,{method:'storage-replica',drive:'D',sourceLog:'L',targetLog:'K'});
   assert.equal(await p.locator('#nrpContent img').count(),0);
   await snap('review');
-  assert(await $('nrpNext').isDisabled());await $('nrpConfirm').fill(source);await $('nrpAccept').check();assert(await $('nrpNext').isDisabled());
-  await $('nrpConfirm').fill(target);
+  assert(await $('nrpNext').isDisabled());await confirmAs(source);await $('nrpAccept').check();assert(await $('nrpNext').isDisabled());
+  await confirmAs(target);
   assert(await $('nrpNext').isEnabled());assert(!calls.some(c=>c.action==='apply'));
   const fit=async()=>{const x=await $('nativeCopy').evaluate(d=>({width:d.scrollWidth-d.clientWidth,inner:d.querySelector('#nrpBody').scrollWidth-d.querySelector('#nrpBody').clientWidth,
     edge:d.querySelector('#nrpNext').getBoundingClientRect().bottom,screen:innerHeight}));assert(x.width<=1&&x.inner<=1&&x.edge<=x.screen,JSON.stringify(x));};
@@ -13116,7 +13135,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   offline=false;state='healthy';await click('nrpNext');await wait('.nrp-callout.good');
   assert.match(await $('nrpContent').textContent(),/0 B/);await click('nrpNext');await wait('#nrpConfirm');
   assert.equal(await $('nrpConfirm').inputValue(),'');assert(await $('nrpNext').isDisabled());
-  await $('nrpConfirm').fill(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
+  await confirmAs(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
   assert.equal(calls.filter(c=>c.action==='return').length,1);assert(calls.every(c=>c.job==='jobA'&&c.target==='tg1'&&c.agent==='ag1'));
   assert(!JSON.stringify(calls).includes('password'));await click('nrpNext');
   await p.waitForFunction(()=>!document.querySelector('#rpGrow').disabled&&!document.querySelector('#rpEdit').disabled);
@@ -13137,7 +13156,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     await viaTask(f,'#rpNative');await wait('.nrp-choice');await p.locator('[data-method="'+method+'"].nrp-choice').click();
     if(method==='sql'){await $('nrpGroup').fill('Reports');}
     await $('nrpDatabase').fill('Accounts');await click('nrpNext');await wait('#nrpConfirm');
-    await $('nrpConfirm').fill(target);await $('nrpAccept').check();
+    await confirmAs(target);await $('nrpAccept').check();
     progress=method==='sql'?{copied:2**30,seedSize:4*2**30,seedRate:20*2**20,remaining:0,redo:1024}:{queue:2,replay:0};
     await click('nrpNext');await wait('.nrp-callout:not(.warn)');await fit();
     if(method==='sql'){
@@ -13153,7 +13172,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     state='healthy';progress={remaining:0,redo:0,queue:0,replay:0};await click('nrpNext');await wait('.nrp-callout.good');
     assert.equal(await $('nrpNext').textContent(),'Review handoff');await click('nrpNext');await wait('#nrpConfirm');
     assert.equal(await $('nrpNext').textContent(),'Finish monitoring');
-    await $('nrpConfirm').fill(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
+    await confirmAs(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
     await click('nrpNext');await p.waitForFunction(()=>!document.querySelector('#rpEdit').disabled);
   }
   assert.equal(calls.filter(c=>c.action==='apply').length,3);assert.equal(calls.filter(c=>c.action==='return').length,3);
