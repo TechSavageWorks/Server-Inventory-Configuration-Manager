@@ -194,6 +194,13 @@ func TestRpOlder(t *testing.T) {
 func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 	err := a.fakeAPI.Post(ctx, path, body, nil)
 	m, _ := body.(map[string]any)
+	if path == "/api/repl/livetarget-rollback" {
+		return json.Unmarshal([]byte(`{"ok":true,"state":{"review":"r1","answering":true,"computer":"SQL01","moved":true,"jobState":"cut-over","version":"3.6.37"}}`), out)
+	}
+	if path == "/api/repl/finish-move" {
+		return json.Unmarshal([]byte(`{"ok":true,"state":{"review":"r1","answering":true,"computer":"SQL01","moved":true,"jobState":"cut-over"},
+		 "finish":{"afterDays":14,"waiting":"Waits for the after-move checks.","rows":[{"name":"Moved server answers","result":"pass","evidence":"SQL01 answered at 192.0.2.11"},{"name":"Services running","result":"review","evidence":"SQLAgent is stopped"}]}}`), out)
+	}
 	if path == "/api/repl/agent" && m["action"] == "disks" {
 		return json.Unmarshal([]byte(`{"disks":[
 		 {"id":"0","size":85899345920,"model":"Virtual Disk","bus":"SAS","system":true,"serial":"S0","volumes":[{"mounts":["C:"],"fileSystem":"NTFS"}]},
@@ -1332,4 +1339,64 @@ func TestReplicateMonitoring(t *testing.T) {
 	if findButtonUI(u, "Fail over now") == nil {
 		t.Fatal("no failover confirmation")
 	}
+}
+
+func TestReplicateRollbackAndFinish(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	r.state.Agents[0].Live.Jobs[0].Status.State = "cut-over"
+	r.list.Selected = "j|a1|j1"
+	r.showPane()
+	u.Layout()
+	var roll, fin *ui.Task
+	for _, tk := range r.tasks.Danger {
+		if tk.Text == "Roll back the move…" {
+			roll = tk
+		}
+	}
+	for _, g := range r.tasks.Groups {
+		for _, tk := range g.Tasks {
+			if tk.Text == "Finish the move…" {
+				fin = tk
+			}
+		}
+	}
+	if roll == nil || fin == nil {
+		t.Fatal("no roll back or finish tasks for a cut-over job")
+	}
+	w := r.openRollback("a1", "j1")
+	q.drain(func() bool { return w.st != nil })
+	if w.st == nil || w.leave.Hidden || !w.leave.Disabled || !w.rollb.Hidden {
+		t.Fatalf("rollback state %+v leave hidden %v disabled %v", w.st, w.leave.Hidden, w.leave.Disabled)
+	}
+	w.writes.Value = "none"
+	w.draw()
+	if w.leave.Disabled {
+		t.Fatal("Switch replacement back stays off after the review")
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-rollback")
+	if !strings.Contains(fmt.Sprint(api.posted()), "livetarget-rollback") {
+		t.Fatalf("no state read: %v", api.posted())
+	}
+	w.stop()
+	for i := 0; i < 4 && len(u.Overlays()) > 0; i++ {
+		u.Overlays()[len(u.Overlays())-1].Dismiss()
+	}
+	f := r.openFinish("a1", "j1")
+	q.drain(func() bool { return f.f != nil })
+	if f.f == nil || f.after.Value != "14" || len(f.rows.Children) != 2 || !f.goB.Disabled {
+		t.Fatalf("finish %+v after %q", f.f, f.after.Value)
+	}
+	f.tick.Checked = true
+	f.draw()
+	if f.goB.Disabled {
+		t.Fatal("Finish the move stays off after the tick")
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-finish-move")
+	f.closed = true
 }

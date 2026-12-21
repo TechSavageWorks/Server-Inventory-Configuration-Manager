@@ -348,6 +348,13 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			r.openCutoverSettings(agentID, jobID, nil)
 		}})
 	}
+	if done {
+		fin := "Finish the move…"
+		if st.MoveFinish != nil && st.MoveFinish.Result == "pass" {
+			fin = "Move finished"
+		}
+		acts = append(acts, &ui.Task{Text: fin, Icon: "recheck", Tooltip: "Remove the way back on the moved server and close the job", OnClick: func() { r.openFinish(agentID, jobID) }})
+	}
 	acts = append(acts, &ui.Task{Text: "Verification…", Icon: "verify", OnClick: func() { r.openVerification(agentID, jobID, "tests") }},
 		&ui.Task{Text: "Recovery trends…", Icon: "clock", OnClick: func() { r.openVerification(agentID, jobID, "trends") }})
 	if t, _, _ := r.growJobInfo(agentID, jobID); t != "" && !busy {
@@ -392,8 +399,11 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		r.tasks.Groups = append(r.tasks.Groups, ui.TaskGroup{Name: "Actions", Tasks: acts})
 	}
 	r.tasks.Groups = append(r.tasks.Groups, ui.TaskGroup{Name: "More", Tasks: more})
+	if done {
+		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Roll back the move…", Icon: "rollback", Tooltip: "Switch the moved server back and bring the old server's services back", OnClick: func() { r.openRollback(agentID, jobID) }})
+	}
 	if !busy {
-		r.tasks.Danger = []*ui.Task{{Text: "Delete job", Icon: "delete", Disabled: off, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }}}
+		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})
 	}
 }
 

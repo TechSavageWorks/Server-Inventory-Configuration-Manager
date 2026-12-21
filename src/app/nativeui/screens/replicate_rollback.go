@@ -1,0 +1,578 @@
+package screens
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Roll back the move (lmOpen, rule 259) and Finish the move (fmOpen, rules
+// 310 and 346) for a live target move that is cut over. Both read the
+// moved server every 15 seconds while they show; the server refuses each
+// step unless the right computer answers, so the window only shows the
+// state and asks.
+
+// LmState is POST /api/repl/livetarget-rollback's state.
+type LmState struct {
+	Review        string            `json:"review"`
+	OtherMove     bool              `json:"otherMove"`
+	Answering     bool              `json:"answering"`
+	Computer      string            `json:"computer"`
+	Error         string            `json:"error"`
+	Moved         bool              `json:"moved"`
+	JobState      string            `json:"jobState"`
+	JobMessage    string            `json:"jobMessage"`
+	Restoring     bool              `json:"restoring"`
+	Services      []string          `json:"services"`
+	ServiceStates map[string]string `json:"serviceStates"`
+	PowerReady    bool              `json:"powerReady"`
+	Version       string            `json:"version"`
+	Note          string            `json:"note"`
+}
+
+// lmNewAgent is lmNewAgent: an agent from 3.5.84 on names its role.
+func lmNewAgent(v string) bool {
+	a := strings.Split(strings.TrimPrefix(v, "v"), ".")
+	b := []int{3, 5, 84}
+	for i := 0; i < 3; i++ {
+		n := 0
+		if i < len(a) {
+			n, _ = strconv.Atoi(a[i])
+		}
+		if n != b[i] {
+			return n > b[i]
+		}
+	}
+	return true
+}
+
+// rpcoRowW is rpcoRow: a step's name and its badge.
+func rpcoRowW(title, label, tone string) ui.Widget {
+	ch := ui.NewChip(label, ui.ChipNeutral)
+	ch.Colors = rpcoBadgeColors[tone]
+	t := ui.Text(title, 12.5, ui.WeightNormal, ui.ToneText)
+	t.Wrap = true
+	row := ui.HBox(10, grow(t), ch)
+	row.Align = ui.AlignCenter
+	row.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderSides: &[4]bool{false, false, true, false}, Border: x.Theme.Line, BorderW: 1, Padding: ui.Insets{Top: 7, Bottom: 7}}
+	}
+	return row
+}
+
+// lmWin is the Roll back the move drawer.
+type lmWin struct {
+	r                *Replicate
+	agent, job, name string
+	computer         string
+	st               *LmState
+	at               time.Time
+	busy             bool
+	err, sent        string
+	cert             string
+	closed           bool
+	timer            *time.Timer
+
+	writes                     *ui.Select
+	isolated, old, certTick    *ui.Checkbox
+	isoBox, oldBox             ui.Widget
+	steps                      *ui.Box
+	status                     *ui.Label
+	bmc, bmcUser, bmcPass      *ui.TextField
+	bmcLink                    *ui.LinkButton
+	check, leave, power, rollb *ui.Button
+	drawer                     *ui.Drawer
+}
+
+// openRollback is lmOpen.
+func (r *Replicate) openRollback(agent, job string) *lmWin {
+	_, j, ok := r.job(agent, job)
+	if !ok || r.ctx == nil {
+		return nil
+	}
+	w := &lmWin{r: r, agent: agent, job: job, name: j.Spec.Name}
+	if a, ok := r.agent(agent); ok {
+		w.computer = agentName(a)
+	}
+	w.writes = pageSelect([]ui.Option{{Value: "", Text: "Review new data on the replacement"}, {Value: "none", Text: "There have been no new writes"}, {Value: "saved", Text: "I saved the new data separately"}}, "")
+	w.writes.Label = "Changes since cutover"
+	w.writes.OnChange = func(string) { w.draw() }
+	w.isolated = ui.NewCheckbox("I checked at the console that the replacement is off or isolated from clients and the original server.", false, func(bool) { w.draw() })
+	w.old = ui.NewCheckbox("I verified that the original server is answering. This older agent cannot identify its role.", false, func(bool) { w.draw() })
+	w.certTick = ui.NewCheckbox("", false, nil)
+	w.certTick.Base().Hidden = true
+	w.steps = ui.VBox(0)
+	w.status = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
+	w.status.Wrap = true
+	w.bmc = formInput("", 0)
+	w.bmc.OnChange = func(string) { w.forgetController() }
+	w.bmcUser = formInput("", 0)
+	w.bmcPass = formInput("", 0)
+	w.bmcPass.Password = true
+	w.bmcLink = ui.NewLinkButton("Physical server: turn it on through its iDRAC or iLO", func() { w.openBMC() })
+	w.isoBox = w.isolated
+	w.oldBox = w.old
+	w.check = ui.CheckNowButton(func() { w.call("state") })
+	w.leave = ui.SecondaryButton("Switch replacement back", "", func() {
+		w.confirm("leave", "Switch the replacement back?", "The replacement restarts into its original Windows in about a minute. When its C: drive was swapped in as files, Windows Recovery first puts the original files back and keeps the moved server’s files in C:\\Moved server. Verify isolation before turning on the old server.", "Switch back")
+	})
+	w.power = ui.SecondaryButton("Turn on original server", "", func() {
+		w.confirm("power", "Start the original server?", "Keep the replacement isolated. Windows may start applications automatically.", "Turn on")
+	})
+	w.rollb = ui.PrimaryButton("Restore services", func() {
+		w.confirm("rollback", "Restore the old server’s services?", "Keep the replacement isolated. The job stays paused until you resume it. Check applications and reconcile saved data first.", "Restore services")
+	})
+	w.rollb.DangerFill = true
+	body := ui.VBox(12,
+		formField("Changes since cutover", w.writes),
+		formHelp("Stop new writes first. Rollback keeps the replacement copy but does not transfer changes back. Restore or reconcile saved data before reopening access."),
+		w.isolated, w.steps, w.bmcLink, w.certTick, w.old)
+	w.drawer = ui.NewDrawer("Roll back the move of "+w.name, body, w.check, w.leave, w.power, w.rollb)
+	w.drawer.Width = 640
+	w.drawer.SetFootLead(grow(w.status), nil)
+	w.drawer.OnClose = func() { w.stop() }
+	w.drawer.Open(r.ctx)
+	w.draw()
+	w.call("state")
+	return w
+}
+
+func (w *lmWin) stop() {
+	w.closed = true
+	if w.timer != nil {
+		w.timer.Stop()
+	}
+}
+
+func (w *lmWin) forgetController() {
+	w.cert = ""
+	w.bmcPass.Value = ""
+	w.certTick.Checked = false
+	w.certTick.Base().Hidden = true
+}
+
+// openBMC is #lmBmcBox, a fold, as a right-side drawer (rule 330).
+func (w *lmWin) openBMC() {
+	body := ui.VBox(10, formHelp("Used only when no VM of that name is on a host open in Discovery. The account is used once and not kept. Without it the app sends Wake-on-LAN to the adapters it saw before the cutover."))
+	row := ui.HBox(8, grow(formField("iDRAC or iLO address", w.bmc)), grow(formField("User name", w.bmcUser)), grow(formField("Password", w.bmcPass)))
+	row.Align = ui.AlignEnd
+	body.Children = append(body.Children, row)
+	d := ui.NewDrawer("Turn it on through its iDRAC or iLO", body)
+	d.Width = 560
+	d.Open(w.r.ctx)
+}
+
+func (w *lmWin) confirm(action, title, detail, button string) {
+	review := ""
+	if w.st != nil {
+		review = w.st.Review
+	}
+	w.r.ask(title, []string{detail, "Changes on the replacement will not be copied back.", w.computer}, button, action != "power", func() {
+		if w.st != nil && review == w.st.Review {
+			w.call(action)
+		}
+	})
+}
+
+func (w *lmWin) call(action string) {
+	if w.busy || w.closed {
+		return
+	}
+	review := ""
+	if w.st != nil {
+		review = w.st.Review
+	}
+	body := map[string]any{"agent": w.agent, "job": w.job, "computer": w.computer, "action": action, "reviewed": review, "writes": w.writes.Value, "isolated": w.isolated.Checked, "oldConfirmed": w.old.Checked}
+	if action == "power" {
+		thumb := ""
+		if w.certTick.Checked {
+			thumb = w.cert
+		}
+		body["power"] = map[string]any{"bmc": strings.TrimSpace(w.bmc.Value), "bmcUser": strings.TrimSpace(w.bmcUser.Value), "bmcPassword": w.bmcPass.Value, "bmcThumbprint": thumb}
+		w.bmcPass.Value = ""
+	}
+	if w.timer != nil {
+		w.timer.Stop()
+	}
+	w.busy, w.err = true, ""
+	w.draw()
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer c()
+		var out struct {
+			State       *LmState `json:"state"`
+			Certificate *struct {
+				Thumbprint string `json:"thumbprint"`
+			} `json:"certificate"`
+		}
+		err := w.r.api.Post(ctx, "/api/repl/livetarget-rollback", body, &out)
+		w.r.onUI(func() {
+			if w.closed {
+				return
+			}
+			w.busy = false
+			w.st = nil
+			if err != nil {
+				w.err = err.Error()
+			} else {
+				w.st = out.State
+			}
+			if w.st != nil {
+				w.at = w.r.Now()
+			}
+			if w.st == nil || review != "" && w.st.Review != review {
+				w.old.Checked, w.isolated.Checked = false, false
+				w.forgetController()
+				if action == "state" && review != "" {
+					w.writes.Value = ""
+				}
+			}
+			if action == "power" {
+				w.forgetController()
+				if err != nil && out.Certificate != nil {
+					w.cert = out.Certificate.Thumbprint
+					w.certTick.Text = "Verify the controller certificate (" + w.cert + "), check the server again and re-enter the password."
+					w.certTick.Base().Hidden = false
+				}
+			}
+			if action != "state" && err == nil {
+				w.sent = action
+				go w.r.load()
+			}
+			w.draw()
+			w.timer = time.AfterFunc(15*time.Second, func() { w.r.onUI(func() { w.call("state") }) })
+		})
+	}()
+}
+
+func (w *lmWin) draw() {
+	st := w.st
+	if st == nil {
+		st = &LmState{}
+	}
+	verified := w.st != nil && st.Review != "" && !st.OtherMove && w.computer != ""
+	answered := verified && st.Answering && st.Computer != "" && st.Error == ""
+	moved, old := answered && st.Moved, answered && !st.Moved
+	cut := answered && st.JobState == "cut-over"
+	off := verified && !st.Answering
+	paused := old && st.JobState == "paused"
+	missing := "Check again"
+	if w.busy {
+		missing = "Checking…"
+	}
+	reviewed := w.writes.Value != ""
+	isolated := w.isolated.Checked
+	canAct := verified && reviewed && !w.busy && !st.Restoring
+	svc := ""
+	if old && len(st.Services) > 0 {
+		var parts []string
+		for _, n := range st.Services {
+			s := st.ServiceStates[n]
+			if s == "" {
+				s = "unknown"
+			}
+			parts = append(parts, n+" "+s)
+		}
+		svc = strings.Join(parts, ", ")
+	}
+	pick := func(conds []bool, vals []string, def string) string {
+		for i, c := range conds {
+			if c {
+				return vals[i]
+			}
+		}
+		return def
+	}
+	s1 := pick([]bool{moved, old, off}, []string{"Replacement is running", "Original server answers", "No reply. Check the console."}, missing)
+	t1 := pick([]bool{moved, old}, []string{"check", "ok"}, "auto")
+	s2 := pick([]bool{old, moved, off && st.PowerReady, off}, []string{st.Computer + " answers", "Wait for step 1", "Verify isolation first", "Verify the last cutover and start it manually"}, missing)
+	t2 := pick([]bool{old}, []string{"ok"}, "check")
+	s3 := missing
+	switch {
+	case !old:
+		s3 = "Wait for the original server"
+	case st.Restoring:
+		s3 = "Starting services…"
+	case cut:
+		s3 = "Waiting for approval"
+	case paused:
+		s3 = "Paused"
+		if svc != "" {
+			s3 += " · " + svc
+		}
+	case st.JobMessage != "":
+		s3 = st.JobMessage
+	}
+	t3 := "check"
+	if paused && !st.Restoring && svc == "" {
+		t3 = "ok"
+	}
+	w.steps.Children = []ui.Widget{rpcoRowW("1. Switch the replacement back", s1, t1), rpcoRowW("2. Turn on the original server", s2, t2), rpcoRowW("3. Restore services and pause the job", s3, t3)}
+	needTick := old && cut && !(st.Version != "" && lmNewAgent(st.Version))
+	w.oldBox.Base().Hidden = !needTick
+	w.isoBox.Base().Hidden = moved
+	w.isolated.Disabled = w.busy || moved
+	w.writes.Disabled = w.busy
+	w.old.Disabled = w.busy
+	w.power.Hidden = !off || !st.PowerReady
+	w.leave.Hidden = !moved || !cut
+	w.rollb.Hidden = !old || !cut
+	w.power.Disabled = !canAct || !off || !st.PowerReady || !isolated || w.sent == "power"
+	w.bmcLink.Hidden = !(off && st.PowerReady) && w.cert == ""
+	w.leave.Disabled = !canAct || !moved || !cut || w.sent == "leave"
+	w.rollb.Disabled = !canAct || !old || !cut || !isolated || (needTick && !w.old.Checked) || w.sent == "rollback"
+	w.check.Disabled = w.busy
+	issue := w.err
+	if issue == "" && st.OtherMove {
+		issue = "The replacement belongs to another move. Check the job and both servers."
+	}
+	if issue == "" {
+		issue = st.Error
+	}
+	w.status.Tone = ui.ToneMuted
+	switch {
+	case w.busy:
+		w.status.Text = "Checking the server and job…"
+	case issue != "":
+		w.status.Text, w.status.Tone = issue, ui.ToneBad
+	case st.Note != "":
+		w.status.Text = st.Note
+	case paused && st.JobMessage != "":
+		w.status.Text = st.JobMessage
+	case !w.at.IsZero():
+		w.status.Text = "Last checked " + FmtWhen(w.at.Format(time.RFC3339), w.r.Now(), true, false) + ". Checks again every 15 seconds."
+	default:
+		w.status.Text = ""
+	}
+	w.r.relayout()
+}
+
+// FmFinish is finish-move's finish record.
+type FmFinish struct {
+	Result    string `json:"result"`
+	Running   bool   `json:"running"`
+	StartedAt string `json:"startedAt"`
+	AfterDays int    `json:"afterDays"`
+	Waiting   string `json:"waiting"`
+	Rows      []struct {
+		Name     string `json:"name"`
+		Result   string `json:"result"`
+		Evidence string `json:"evidence"`
+	} `json:"rows"`
+}
+
+// fmWin is the Finish the move drawer.
+type fmWin struct {
+	r          *Replicate
+	agent, job string
+	st         *LmState
+	runsCopy   bool
+	f          *FmFinish
+	at         time.Time
+	busy       bool
+	err        string
+	closed     bool
+	timer      *time.Timer
+	warn       *ui.Label
+	tick       *ui.ConfirmTick
+	after      *ui.Select
+	afterHelp  ui.Widget
+	afterField ui.Widget
+	rows       *ui.Box
+	status     *ui.Label
+	check, goB *ui.Button
+}
+
+const fmWarnText = "This removes the way back. On the moved server (the target) it deletes the target's own old Windows in C:\\Before move, the swap's recovery files in C:\\SIMMSwap and its boot entry, and the empty C:\\Moved server folder, then closes the job. Switch replacement back and Roll back the move no longer work afterwards."
+
+// openFinish is fmOpen.
+func (r *Replicate) openFinish(agent, job string) *fmWin {
+	_, j, ok := r.job(agent, job)
+	if !ok || r.ctx == nil {
+		return nil
+	}
+	w := &fmWin{r: r, agent: agent, job: job}
+	w.warn = rdyText(fmWarnText, ui.ToneBad).(*ui.Label)
+	warnBox := ui.VBox(0, w.warn)
+	warnBox.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#fdecec"), ui.TwinFill), Border: ui.Hex("#f1b3ad"), BorderW: 1, Radius: 8, Padding: ui.Uniform(10)}
+	}
+	w.tick = ui.NewConfirmTick("I checked the moved server and understand that the way back is removed.", func(bool) { w.draw() })
+	w.after = pageSelect([]ui.Option{{Value: "0", Text: "Off"}, {Value: "7", Text: "7 days after the cutover"}, {Value: "14", Text: "14 days after the cutover"}, {Value: "30", Text: "30 days after the cutover"}}, "0")
+	w.after.OnChange = func(string) { w.call("after") }
+	w.afterField = formField("Finish the move by itself", w.after)
+	w.afterHelp = formHelp("When on, the moved server finishes the move by itself once the time has passed and its after-move checks pass. It never runs again by itself after a finish that left something to look at.")
+	w.rows = ui.VBox(0)
+	w.status = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
+	w.status.Wrap = true
+	w.check = ui.CheckNowButton(func() { w.call("state") })
+	w.goB = ui.PrimaryButton("Finish the move", func() {
+		if w.st != nil && w.st.Answering && w.st.Moved && w.runsCopy {
+			w.call("permanent")
+			return
+		}
+		w.call("finish")
+	})
+	w.goB.DangerFill = true
+	d := ui.NewDrawer("Finish the move of "+j.Spec.Name, ui.VBox(12, warnBox, w.tick, w.afterField, w.afterHelp, w.rows), w.check, w.goB)
+	d.Width = 620
+	d.SetFootLead(grow(w.status), nil)
+	d.OnClose = func() {
+		w.closed = true
+		if w.timer != nil {
+			w.timer.Stop()
+		}
+	}
+	d.Open(r.ctx)
+	w.draw()
+	w.call("state")
+	return w
+}
+
+func (w *fmWin) call(action string) {
+	if w.busy || w.closed {
+		return
+	}
+	days, _ := strconv.Atoi(w.after.Value)
+	body := map[string]any{"agent": w.agent, "job": w.job, "action": action, "confirmed": w.tick.Checked, "days": days}
+	if w.timer != nil {
+		w.timer.Stop()
+	}
+	w.busy, w.err = true, ""
+	w.draw()
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer c()
+		var out struct {
+			State *struct {
+				LmState
+				RunsFromCopy bool `json:"runsFromCopy"`
+			} `json:"state"`
+			Finish   *FmFinish `json:"finish"`
+			TargetID string    `json:"targetId"`
+		}
+		err := w.r.api.Post(ctx, "/api/repl/finish-move", body, &out)
+		w.r.onUI(func() {
+			if w.closed {
+				return
+			}
+			w.busy = false
+			if err != nil {
+				w.err = err.Error()
+			}
+			if out.State != nil {
+				st := out.State.LmState
+				w.st, w.runsCopy, w.f, w.at = &st, out.State.RunsFromCopy, out.Finish, w.r.Now()
+			}
+			if action == "permanent" && err == nil && out.TargetID != "" {
+				// Rule 346: Make it permanent goes on in Failover & prep,
+				// on the moved server's own target page.
+				w.closed = true
+				w.r.openFailover()
+				return
+			}
+			if action != "state" && err == nil {
+				go w.r.load()
+			}
+			w.draw()
+			w.timer = time.AfterFunc(15*time.Second, func() { w.r.onUI(func() { w.call("state") }) })
+		})
+	}()
+}
+
+func (w *fmWin) draw() {
+	st := w.st
+	if st == nil {
+		st = &LmState{}
+	}
+	f := w.f
+	if f == nil {
+		f = &FmFinish{}
+	}
+	ready := st.Answering && st.Moved && st.JobState == "cut-over"
+	done := f.Result == "pass" && !f.Running
+	copy := st.Answering && st.Moved && w.runsCopy
+	w.status.Tone = ui.ToneMuted
+	if copy {
+		w.warn.Text = "This moved server runs from a virtual disk copy, so there is no files swap to finish. Make it permanent copies its Windows onto this computer’s own disk, then removes the virtual disk and its boot entry, which removes the way back. It opens on the moved server’s target page, and sets up its Target Service first when it has none."
+		w.tick.Base().Hidden, w.afterField.Base().Hidden, w.afterHelp.Base().Hidden = true, true, true
+		w.goB.Text = "Make it permanent…"
+		w.goB.Disabled = w.busy || !ready
+		w.check.Disabled = w.busy
+		issue := w.err
+		if issue == "" {
+			issue = st.Error
+		}
+		switch {
+		case w.busy:
+			w.status.Text = "Setting up the moved server’s Target Service… this can take a few minutes."
+		case issue != "":
+			w.status.Text, w.status.Tone = issue, ui.ToneBad
+		case !w.at.IsZero():
+			w.status.Text = "Last checked " + FmtWhen(w.at.Format(time.RFC3339), w.r.Now(), true, false) + "."
+		default:
+			w.status.Text = ""
+		}
+		w.r.relayout()
+		return
+	}
+	w.warn.Text = fmWarnText
+	w.tick.Base().Hidden, w.afterField.Base().Hidden, w.afterHelp.Base().Hidden = false, false, false
+	w.goB.Text = "Finish the move"
+	w.rows.Children = nil
+	if f.Running {
+		w.rows.Children = append(w.rows.Children, rpcoRowW("Finish the move", "Running since "+FmtWhen(f.StartedAt, w.r.Now(), true, false), "auto"))
+	}
+	for _, row := range f.Rows {
+		word, tone := "Fail", "stop"
+		switch row.Result {
+		case "pass":
+			word, tone = "Pass", "ok"
+		case "review":
+			word, tone = "Review", "check"
+		}
+		w.rows.Children = append(w.rows.Children, rpcoRowW(row.Name, word+" · "+row.Evidence, tone))
+	}
+	switch f.AfterDays {
+	case 0, 7, 14, 30:
+		w.after.Value = itoa(f.AfterDays)
+	default:
+		w.after.Value = "0"
+	}
+	w.after.Disabled = w.busy || !ready || done
+	w.tick.Disabled = w.busy || !ready || done || f.Running
+	w.goB.Disabled = w.busy || !ready || done || f.Running || !w.tick.Checked
+	w.check.Disabled = w.busy
+	issue := w.err
+	if issue == "" {
+		issue = st.Error
+	}
+	if issue == "" && w.st != nil && !st.Answering {
+		issue = "Nothing answers at the moved server's address. Check the target at its console, then Check now."
+	}
+	if issue == "" && st.Answering && !st.Moved {
+		issue = "The computer answering is not the moved server, so there is nothing to finish there."
+	}
+	switch {
+	case w.busy:
+		w.status.Text = "Checking the moved server…"
+	case issue != "":
+		w.status.Text, w.status.Tone = issue, ui.ToneBad
+	default:
+		t := f.Waiting
+		if done {
+			t = "The move is finished."
+		}
+		if !w.at.IsZero() {
+			if t != "" {
+				t += " "
+			}
+			t += "Last checked " + FmtWhen(w.at.Format(time.RFC3339), w.r.Now(), true, false) + "."
+		}
+		w.status.Text = t
+	}
+	w.r.relayout()
+}

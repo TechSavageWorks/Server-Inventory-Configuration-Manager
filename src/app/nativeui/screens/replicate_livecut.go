@@ -729,9 +729,7 @@ func (r *Replicate) lcFixButton(agent, job string) ui.Widget {
 	case j.Status.State == "cutting-over" || j.Status.State == "paused" || j.Status.State == "error":
 		b = ui.PrimaryButton("Continue the cutover…", func() { r.openJobForm("cutover", agent, job) })
 	case j.Status.State == "cut-over":
-		b = ui.PrimaryButton("Roll back the move…", nil)
-		b.Disabled = true
-		b.Tooltip = "Roll back the move opens here once its window is native."
+		b = ui.PrimaryButton("Roll back the move…", func() { r.openRollback(agent, job) })
 	default:
 		b = ui.PrimaryButton("Check again", func() { go r.load() })
 	}
@@ -1276,9 +1274,7 @@ func (r *Replicate) cfOffActions(p *CfPause, o cfOpts) ui.Widget {
 			o.Post(map[string]any{"action": "turned-off", "part": p.Part}, nil)
 		})
 	}))
-	rb := ui.SecondaryButton("Roll back…", "", nil)
-	rb.Disabled = true
-	rb.Tooltip = "Roll back the move opens here once its window is native."
+	rb := ui.SecondaryButton("Roll back…", "", func() { r.openRollback(o.Agent, o.Job) })
 	row.Children = append(row.Children, rb)
 	wrap.Children = append(wrap.Children, row)
 	if !canForce {
