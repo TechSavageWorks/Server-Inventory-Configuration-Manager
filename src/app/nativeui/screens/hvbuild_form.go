@@ -72,12 +72,13 @@ func (h *HvBuild) sugParts(label string, sug *hbSug) (head *ui.Box, mine func(),
 		}
 		why = h.whyLine(sug.o, sug.k)
 	}
+	head.Children = append(head.Children, ui.Spacer())
 	mine = func() {
 		if sug == nil {
 			return
 		}
 		hbMine(sug.o, sug.k)
-		head.Children = []ui.Widget{head.Children[0], hbTag("Set by you", "#e9f6ee", "#17663a", "")}
+		head.Children = []ui.Widget{head.Children[0], hbTag("Set by you", "#e9f6ee", "#17663a", ""), ui.Spacer()}
 		if why != nil {
 			why.Hidden = true
 		}
