@@ -279,7 +279,7 @@ $insideServer = {
         # Remote Desktop mode.
         $roles = @{ checked = $true; domainRole = [int]$computerSystem.DomainRole; rdsMode = -1 }
         $roleErrors = New-Object System.Collections.ArrayList
-        $names = @('MSSQLSERVER', 'NTDS', 'DNS', 'DHCPServer', 'W3SVC', 'vmms', 'MSExchangeIS', 'MSExchangeTransport', 'MSExchangeFrontEndTransport', 'Tssdis', 'TermServLicensing', 'TSGateway', 'CertSvc')
+        $names = @('MSSQLSERVER', 'NTDS', 'DNS', 'DHCPServer', 'W3SVC', 'vmms', 'MSExchangeIS', 'MSExchangeTransport', 'MSExchangeFrontEndTransport', 'Tssdis', 'TermServLicensing', 'TSGateway', 'CertSvc', 'adfssrv', 'ADSync', 'appproxysvc')
         try {
             $roles.services = @(Get-WmiObject -Class Win32_Service -ErrorAction Stop | Where-Object { ($names -contains [string]$_.Name) -or ([string]$_.Name -like 'MSSQL$*') } | ForEach-Object { @{ name = [string]$_.Name; state = [string]$_.State; startMode = [string]$_.StartMode } })
         }

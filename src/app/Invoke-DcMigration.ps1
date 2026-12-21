@@ -171,7 +171,19 @@ $readOldBlock = {
     if ($out.dnsServer) {
         try { $out.forwarders = @((Get-DnsServerForwarder).IPAddress | ForEach-Object { $_.IPAddressToString }) } catch { $out.forwarders = @() }
         try { $out.zones = @(Get-DnsServerZone | Where-Object { $_.IsDsIntegrated -and -not $_.IsAutoCreated } | ForEach-Object { [string]$_.ZoneName }) } catch { $out.zones = @() }
+        # Rule 355: conditional forwarders kept in this DC's own files do
+        # not reach a new DC through replication.
+        try {
+            $out.condForwarders = @(Get-DnsServerZone | Where-Object { [string]$_.ZoneType -eq 'Forwarder' -and -not $_.IsDsIntegrated } | ForEach-Object {
+                    @{ zone = [string]$_.ZoneName; masters = @($_.MasterServers | ForEach-Object { [string]$_ }) }
+                })
+        }
+        catch { $out.condForwarders = @() }
     }
+    # Rule 355: trusts, Entra Connect sync and AD FS that depend on this DC.
+    try { $out.trusts = @(Get-ADTrust -Filter * -Server localhost | ForEach-Object { @{ name = [string]$_.Name; direction = [string]$_.Direction } }) } catch { $out.trusts = @() }
+    $out.syncServer = [bool](Get-Service -Name 'ADSync' -ErrorAction SilentlyContinue)
+    $out.adfsServer = [bool](Get-Service -Name 'adfssrv' -ErrorAction SilentlyContinue)
     $out.ntpServer = [string](Get-SimmReg 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'NtpServer')
     $out.timeType = [string](Get-SimmReg 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'Type')
     $out.databasePath = [string](Get-SimmReg 'HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters' 'DSA Working Directory')
@@ -612,6 +624,22 @@ try {
                             [void]$notes.Add('DNS forwarders set: ' + (@($s.forwarders) -join ', ') + '.')
                         }
                         catch { [void]$notes.Add('The DNS forwarders could not be set: ' + $_.Exception.Message) }
+                    }
+                    # Rule 355: conditional forwarders the old DC kept in
+                    # its own files; one that exists already is left alone.
+                    foreach ($cf in @($s.condForwarders)) {
+                        if (-not $cf -or -not $s.installDns -or -not [string]$cf.zone -or @($cf.masters).Count -eq 0) { continue }
+                        try {
+                            $made = Invoke-On $target {
+                                param([string]$Zone, [string[]]$Masters)
+                                if (Get-DnsServerZone -Name $Zone -ErrorAction SilentlyContinue) { return 'exists' }
+                                Add-DnsServerConditionalForwarderZone -Name $Zone -MasterServers $Masters -ErrorAction Stop | Out-Null
+                                'made'
+                            } @([string]$cf.zone, [string[]]@($cf.masters)) $credential
+                            if ([string]$made -eq 'exists') { [void]$notes.Add('Conditional forwarder ' + [string]$cf.zone + ' was already on ' + $target + '.') }
+                            else { [void]$notes.Add('Conditional forwarder ' + [string]$cf.zone + ' made on ' + $target + ' (' + (@($cf.masters) -join ', ') + ').') }
+                        }
+                        catch { [void]$notes.Add('Conditional forwarder ' + [string]$cf.zone + ' could not be made: ' + $_.Exception.Message) }
                     }
                 }
                 'verify' {

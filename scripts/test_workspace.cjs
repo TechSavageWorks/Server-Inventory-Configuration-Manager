@@ -10026,6 +10026,54 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await layoutAt(f,'Directory tree actions');
  }finally{await f.close();}});
 
+ await check('Directory and Exchange: UPN suffixes, trusts and federation show in the Domain view; a suffix change and a new site go through the same preview (rule 355)',async()=>{const f=await fixture(browser);try{
+  const p=f.page,D='DC=corp,DC=example,DC=com',A='CN=Anna Example,OU=Staff,'+D,B='CN=Ben Example,OU=Staff,'+D;
+  f.dx.view.sources.push({id:'dx1',kind:'ad',kindName:'Active Directory',name:'corp.example.com',title:'corp.example.com',state:'done',lastRead:'2026-12-20T09:00:00Z',summary:'1 domain controller',bad:1,warn:1});
+  f.dx.results.dx1={schema:1,kind:'ad',name:'corp.example.com',findings:[{severity:'warn',area:'Sign-in names',say:'2 enabled users sign in as name@corp.local, a name that does not exist on the internet.',do:'Move them.',fix:'upnchange:corp.local'}],
+   ad:{domain:'corp.example.com',domainDn:D,netbios:'CORP',forest:'corp.example.com',domainLevel:7,forestLevel:7,dcs:[{name:'DC01',site:'HQ',gc:true}],sites:[{name:'HQ',subnets:['10.10.0.0/16'],dcs:['DC01']}],siteLinks:[{name:'DEFAULTIPSITELINK',cost:100,interval:180,sites:['HQ']}],
+    upnSuffixes:['example.com','corp.local'],upnUse:[{suffix:'corp.local',users:2},{suffix:'example.com',users:5}],upnUsers:[{account:'anna',name:'Anna Example',upn:'anna@corp.local',dn:A},{account:'ben',name:'Ben Example',upn:'ben@corp.local',dn:B}],
+    trusts:[{name:'partner.example.org',flatName:'PARTNER',type:2,direction:3,attributes:0,check:'failed',checkError:'The RPC server is unavailable.'}],dnsZones:[{name:'partner.example.org',type:4,masters:['192.0.2.20'],partition:'ForestDnsZones'}],
+    federation:{connect:[{account:'MSOL_0123abcd',server:'SYNC01',tenant:'example.onmicrosoft.com',enabled:true}],seamlessSso:true,ssoKeySet:'2026-11-01T00:00:00Z',joinTenant:'example.onmicrosoft.com'},users:{total:7,enabled:7},computers:{enabled:0}}};
+  f.dx.offers.dx1=[{id:'upnchange:corp.local',kind:'upnchange',target:'corp.local',title:'Change UPN suffix corp.local',button:'Change UPN suffix…',say:'Gives the ticked users the suffix you choose.',undo:'Can be undone from Changes made.',maxItems:200,
+    input:{label:'New UPN suffix',options:[{value:'example.com',label:'example.com'}]},items:[{key:A,label:'Anna Example',detail:'anna@corp.local'},{key:B,label:'Ben Example',detail:'ben@corp.local'}]},
+   {id:'newsite',kind:'newsite',title:'Make a new site',button:'New site…',say:'Makes a site.',undo:'A new site is not removed by this application.',inputs:[{label:'Site name (letters, digits and hyphens)'},{label:'Site link',options:[{value:'DEFAULTIPSITELINK',label:'DEFAULTIPSITELINK (cost 100)'}]}]}];
+  f.dx.preview=d=>({title:d.fix,confirm:'corp.example.com',changes:[{target:d.fix,what:'Change',before:'Now',after:(d.items||[]).join(' ')}],met:[],blocks:[]});
+  await goTool(f,'directory');await p.waitForSelector('[data-dx-row="dx1"]');
+  await p.locator('[data-dx-mode="tree"]').click();await p.waitForSelector('#dxTree [data-dx-node]');
+  await p.locator('[data-dx-view="dom"]').click();
+  await p.waitForSelector('[data-dx-node="upns"]');
+  assert.equal(await p.locator('[data-dx-node="federation"]').count(),1,'federation and sync has its own node');
+  await p.locator('[data-dx-node="trusts"] .vm-inv-twisty').click();
+  await p.waitForSelector('[data-dx-node="trust:partner.example.org"]');
+  await p.locator('[data-dx-node="trust:partner.example.org"] .vm-inv-label').click();
+  await p.waitForFunction(()=>/partner\.example\.org/.test(document.getElementById('dxObjTitle').textContent));
+  await p.locator('[data-dx-node="upns"] .vm-inv-twisty').click();
+  await p.waitForSelector('[data-dx-node="upn:corp.local"]');
+  await p.locator('[data-dx-node="upn:corp.local"] .vm-inv-label').click();
+  await p.waitForSelector('#dxObjActions [data-dx-fix="upnchange:corp.local"]');
+  await p.locator('#dxObjActions [data-dx-fix="upnchange:corp.local"]').click();await p.waitForSelector('#dxFixDialog[open]');
+  assert(await p.locator('#dxFixPreviewGo').isDisabled(),'nothing is chosen or ticked for the operator');
+  await p.selectOption('#dxFixSelect','example.com');
+  assert(await p.locator('#dxFixPreviewGo').isDisabled(),'a user must be ticked too');
+  await p.locator('#dxFixItemsBody [data-dx-item]').first().check();
+  await p.locator('#dxFixPreviewGo').click();await p.waitForSelector('#dxFixPreview [data-dx-preview-row]');
+  const pv=f.dx.calls.filter(c=>c.action==='fixPreview').pop();assert.equal(pv.fix,'upnchange:corp.local');assert.deepEqual(pv.items,['example.com',A],'the suffix goes first, then the ticked users');
+  await p.locator('#dxFixCancel').click();
+  // A new site asks for its name and its site link, both sent in order.
+  await p.locator('[data-dx-view="sites"]').click();await p.waitForSelector('[data-dx-node="site:hq"]');
+  await p.locator('[data-dx-node="site:hq"] .vm-inv-label').click();
+  await p.waitForSelector('#dxObjActions [data-dx-fix="newsite"]');
+  await p.locator('#dxObjActions [data-dx-fix="newsite"]').click();await p.waitForSelector('#dxFixDialog[open]');
+  assert(await p.locator('#dxFixPreviewGo').isDisabled(),'the name is typed by the operator');
+  await p.locator('#dxFixInputs [data-dx-input="0"]').fill('Branch-2');
+  await p.selectOption('#dxFixInputs [data-dx-input="1"]','DEFAULTIPSITELINK');
+  await p.locator('#dxFixPreviewGo').click();await p.waitForSelector('#dxFixPreview [data-dx-preview-row]');
+  const ns=f.dx.calls.filter(c=>c.action==='fixPreview').pop();assert.equal(ns.fix,'newsite');assert.deepEqual(ns.items,['Branch-2','DEFAULTIPSITELINK']);
+  await p.locator('#dxFixCancel').click();
+  assert.equal(f.dx.calls.filter(c=>c.action==='fixApply').length,0,'nothing was applied');
+  await layoutAt(f,'Directory identity');
+ }finally{await f.close();}});
+
  await check('Directory and Exchange: a read the domain refused says why in plain words, keeps the raw text under Details and offers Change account',async()=>{const f=await fixture(browser);try{
   const p=f.page;
   f.dx.view.sources.push({id:'dx1',kind:'ad',kindName:'Active Directory',name:'',state:'failed',bad:0,warn:0,message:'The domain did not accept HV-HOST01\\Administrator, a local account of this computer, so nothing was read.',do:'Choose Change account… and type a domain account, such as DOMAIN\\name; any domain user can read.',fixAction:'account',short:'Needs a domain account',details:'Exception calling "FindAll" with "0" argument(s): "An operations error occurred."'});

@@ -37,7 +37,7 @@ func init() { lrAgentFactsFn = lrReadHere }
 var (
 	lrAgentMu       sync.Mutex
 	lrCertProp      = windows.NewLazySystemDLL("crypt32.dll").NewProc("CertGetCertificateContextProperty")
-	lrServicePatern = regexp.MustCompile(`(?i)^(NTDS|DNS|Netlogon|Kdc|DFSR|NtFrs|IsmServ|ADWS|MSSQLSERVER|MSSQL\$.+|SQLSERVERAGENT|SQLAgent\$.+|MSExchange.+|W3SVC|WAS|Spooler|DHCPServer|CertSvc|vmms|SrmSvc|Tssdis|TermServLicensing|TSGateway)$`)
+	lrServicePatern = regexp.MustCompile(`(?i)^(NTDS|DNS|Netlogon|Kdc|DFSR|NtFrs|IsmServ|ADWS|MSSQLSERVER|MSSQL\$.+|SQLSERVERAGENT|SQLAgent\$.+|MSExchange.+|W3SVC|WAS|Spooler|DHCPServer|CertSvc|adfssrv|ADSync|appproxysvc|vmms|SrmSvc|Tssdis|TermServLicensing|TSGateway)$`)
 )
 
 func lrRegString(root registry.Key, path, name string) string {
