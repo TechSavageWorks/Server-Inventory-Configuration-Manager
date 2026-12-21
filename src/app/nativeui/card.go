@@ -1,0 +1,125 @@
+package nativeui
+
+import "math"
+
+// ToolCard is a tool's card (.card with .card-header): the white panel
+// every tool sits in, with a one-line header (the tool's name and its About
+// toggle, rule: tool headers one line + About) and the body below.
+type ToolCard struct {
+	Node
+	head  *Box
+	title *Label
+	About *AboutToggle
+	body  *Box
+}
+
+// NewToolCard makes the card; onAbout opens the tool's About drawer.
+func NewToolCard(title string, onAbout func(), body ...Widget) *ToolCard {
+	k := &ToolCard{}
+	k.title = &Label{Text: title, Size: 13, Weight: WeightSemibold}
+	k.title.ColorFn = func(x *Ctx) Color { return x.Theme.Themed(Hex("#101828"), TwinText) }
+	k.About = &AboutToggle{OnClick: onAbout}
+	k.About.Focusable, k.About.Cursor, k.About.Label = true, CursorHand, "About"
+	k.About.Hidden = onAbout == nil
+	k.head = HBox(8, k.title, k.About, Spacer())
+	k.body = VBox(8.4, body...)
+	k.body.Grow = 1
+	k.Children = []Widget{k.head, k.body}
+	return k
+}
+
+// Body is the card's content column.
+func (k *ToolCard) Body() *Box { return k.body }
+
+func (k *ToolCard) Measure(x *Ctx, avail Size) Size { return avail }
+
+func (k *ToolCard) Layout(x *Ctx, r Rect) {
+	k.Bounds = r
+	sp, fz := x.Sp(), x.Fz()
+	in := r.Inset(Uniform(1))
+	hh := 40 * fz
+	k.head.Style.Padding = Insets{Top: 7 * sp, Right: 12 * sp, Bottom: 7 * sp, Left: 12 * sp}
+	k.head.Layout(x, Rect{in.X, in.Y, in.W, hh})
+	k.body.Gap = 12 * sp
+	k.body.Style.Padding = Insets{Top: 10 * sp, Right: 12 * sp, Bottom: 10 * sp, Left: 12 * sp}
+	k.body.Layout(x, Rect{in.X, in.Y + hh, in.W, in.H - hh})
+}
+
+func (k *ToolCard) Paint(x *Ctx, c Canvas) {
+	t := x.Theme
+	fill := t.Themed(Hex("#ffffff"), TwinFill)
+	c.FillRoundRect(k.Bounds, 8, fill)
+	c.PushClip(k.Bounds)
+	PaintChildren(x, c, &k.Node)
+	c.PopClip()
+	c.StrokeRoundRect(k.Bounds, 8, 1, t.LineToken)
+}
+
+func (k *ToolCard) Event(*Ctx, *Event) bool { return false }
+
+// AboutToggle is the tool header's About pill (.info-toggle): a blue "i"
+// disc, the word About and a small chevron that turns up while open.
+type AboutToggle struct {
+	Node
+	Open    bool
+	OnClick func()
+	press   bool
+}
+
+func aboutFont() Font { return Font{Family: "Segoe UI", Size: 11.5, Weight: WeightSemibold} }
+
+func (a *AboutToggle) Measure(x *Ctx, _ Size) Size {
+	return Size{math.Ceil(1 + 8 + 13 + 4 + x.Measure(aboutFont(), "About").W + 4 + 2 + 8.5 + 8 + 1), 22}
+}
+
+func (a *AboutToggle) Layout(_ *Ctx, r Rect) { a.Bounds = r }
+
+func (a *AboutToggle) Paint(x *Ctx, c Canvas) {
+	t := x.Theme
+	r := a.Bounds
+	bg := Hex("#ffffff")
+	if x.Hovered(a) {
+		bg = Hex("#eef4fd")
+	}
+	ink := t.Themed(Hex("#1f4f9d"), TwinText)
+	c.FillRoundRect(r, r.H/2, t.Themed(bg, TwinFill))
+	c.StrokeRoundRect(r, r.H/2, 1, t.Themed(Hex("#d5deea"), TwinFill))
+	disc := Rect{r.X + 9, r.Y + (r.H-13)/2, 13, 13}
+	c.FillRoundRect(disc, 6.5, t.Themed(Hex("#1f4f9d"), TwinFill))
+	i := Font{Family: "Georgia", Size: 9.5, Weight: WeightHeavy, Italic: true}
+	c.Text(i, t.Themed(Hex("#ffffff"), TwinText), disc.X+(13-c.MeasureText(i, "i").W)/2, disc.Y+(13-c.MeasureText(i, "i").H)/2, "i")
+	f := aboutFont()
+	tx := disc.Right() + 4
+	TextCentered(c, f, ink, tx, r, "About")
+	cx := tx + c.MeasureText(f, "About").W + 4 + 2 + 4.25
+	cy := r.Y + r.H/2
+	if a.Open {
+		c.StrokePath([][]Point{{{cx - 3, cy + 1.5}, {cx, cy - 1.5}, {cx + 3, cy + 1.5}}}, 1.5, ink)
+	} else {
+		c.StrokePath([][]Point{{{cx - 3, cy - 1.5}, {cx, cy + 1.5}, {cx + 3, cy - 1.5}}}, 1.5, ink)
+	}
+	if x.FocusVisible(a) {
+		focusRing(c, x, r, r.H/2)
+	}
+}
+
+func (a *AboutToggle) Event(x *Ctx, e *Event) bool {
+	switch e.Kind {
+	case MouseDown:
+		a.press = true
+		return true
+	case MouseUp:
+		if a.press && a.Bounds.Contains(e.Pos) && a.OnClick != nil {
+			a.press = false
+			a.OnClick()
+			return true
+		}
+		a.press = false
+	case KeyDown:
+		if (e.Key == KeyEnter || e.Key == KeySpace) && a.OnClick != nil {
+			a.OnClick()
+			return true
+		}
+	}
+	return false
+}

@@ -109,3 +109,54 @@ func TestPreviewJobsList(t *testing.T) {
 		ui.Motion = was
 	}
 }
+
+// New migration's first step, for comparing with the web window.
+func TestPreviewWizard(t *testing.T) {
+	nativeuitest.LoadIcons(t)
+	heading := func(s string) *ui.Label {
+		l := ui.Text(s, 11.48, 700, ui.ToneText)
+		l.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#1f2a3a"), ui.TwinText) }
+		return l
+	}
+	for _, theme := range []struct {
+		name string
+		t    ui.Theme
+	}{{"light", ui.Light}, {"dark", ui.Dark}} {
+		steps := ui.NewStepper("What", "Where", "How", "When", "Review", "Status")
+		next := ui.PrimaryButton("Next", nil)
+		next.Disabled = true
+		foot := ui.NewWizardFooter(next)
+		foot.Why.Text = "Choose what you are moving."
+		replicate := ui.NewChoiceGrid(
+			&ui.Choice{Title: "Full Windows server", Desc: "Move Windows, apps and data to another running Windows server."},
+			&ui.Choice{Title: "Files and folders", Desc: "Sync selected folders and shares until failover. No agent required."},
+			&ui.Choice{Title: "Start from a restored copy", Desc: "Use restored disks for a job or VM before the first copy finishes."})
+		kinds := ui.NewChoiceGrid(
+			&ui.Choice{Title: "Virtual machines", Desc: "Select VMs from VMware, Hyper-V or KVM platforms. No agent required."},
+			&ui.Choice{Title: "Windows or Linux servers", Desc: "Use an agent to copy disks to Hyper-V or a receiver on another machine."},
+			&ui.Choice{Title: "File shares", Desc: "Recreate shares with their files and permissions on a new file server."},
+			&ui.Choice{Title: "Disk image files", Desc: "VMDK, VHD(X), qcow2 or raw files of a VM that is shut down or exported."},
+			&ui.Choice{Title: "SQL Server databases", Desc: "Move databases, logins, jobs and linked servers to a new SQL Server."},
+			&ui.Choice{Title: "A Windows server's roles", Desc: "IIS sites, certificates, file shares, local accounts and features to a new Windows server you installed."},
+			&ui.Choice{Title: "A domain controller", Desc: "Replace an old DC, add a DC to a domain, or create a new forest on a new server."})
+		if theme.name == "dark" {
+			kinds.Selected = 0
+			next.Disabled = false
+			foot.Why.Text = "Tick the VMs to move."
+		}
+		gap := ui.Spacer()
+		card := ui.NewToolCard("New migration", func() {}, steps,
+			heading("Set up replication"), replicate,
+			heading("What do you want to move in a migration plan?"), kinds, gap, foot)
+		body := ui.VBox(0, card)
+		card.Grow = 1
+		body.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 8, Left: 7}
+		st := demoState()
+		st.Area = AreaMigration
+		st.Tool[AreaMigration] = "wizard"
+		f := New(st, Callbacks{}, body)
+		u := ui.NewUI(theme.t, nativeuitest.NewHost(), f)
+		u.Resize(ui.Size{W: 1366, H: 768})
+		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "wizard-"+theme.name)
+	}
+}

@@ -37,6 +37,12 @@ Copied from TechSavageWorks/network-toolkit `internal/nativeui` at commit `91886
 5. Signed builds on Server 2012 R2, 2016, 2019, 2022 and 2025 lab VMs, domain and workgroup, and on a SentinelOne machine.
 6. Switch-over only when James says so.
 
+## Measuring the page
+
+- Reference values come from Playwright on `docs/demo/index.html` at 1366x768, read with `getComputedStyle` and `getBoundingClientRect`.
+- For dark references, switch with the status bar's theme toggle (`#statusTheme`). That runs `themeBuild`, which writes the dark twin of every light color in the page's first stylesheet; setting `data-theme` by hand skips it and gives wrong colors. `DarkTwin` in `src/app/nativeui/darktwin.go` is the same mapping, checked against the page's function.
+- Many sizes scale with the window through `--fz` and `--sp` (both 0.82 and 0.7 up to about 1920x1080). `Ctx.Fz` and `Ctx.Sp` give the same values.
+
 ## Results so far
 
 - 2026-12-21, Server2025 (Windows Server 2025 24H2, build 26100), commit a0b136c, Go 1.20.14: `go vet` and every `nativeui` test pass; the real GDI renderer drew the three frame previews; the native window opened with `SIMM_NATIVE_WINDOW=1`, switched areas, opened the left bar, switched to dark (title bar included) and exited in 0.17 s on close. Not yet checked: first window took 8.3 s to appear (first start of a new EXE, not yet profiled), real mouse hover and smoothness (no one was signed in to the desktop), scaling above 100%, Server 2012 R2.

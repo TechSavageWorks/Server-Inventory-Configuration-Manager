@@ -216,6 +216,9 @@ type Button struct {
 	Height float64
 	// ExactHeight makes Height the height, as a CSS height does.
 	ExactHeight bool
+	// PageLook draws a disabled primary button as the page does (solid
+	// surface-3 with ink-2 text) instead of faded.
+	PageLook bool
 	// Compact is the Text Editor toolbar's button (editorToolButton): 28 px
 	// high with 4 px 8 px padding, a 16 px icon, 11 px text and a 6 px
 	// radius; IconOnly makes it 34 px wide.
@@ -370,14 +373,21 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 
 func (b *Button) Paint(x *Ctx, c Canvas) {
 	bg, border, fg := b.colors(x)
-	if b.Disabled {
+	if b.Disabled && b.Kind == BtnPrimary && b.PageLook {
+		// html body .primary-button:disabled, and its dark twins.
+		t := x.Theme
+		bg, border, fg = t.Surface3, t.LineStrong, t.Ink2
+		if t.IsDark() {
+			bg, fg = DarkTwin(Hex("#c3cbd8"), TwinFill), DarkTwin(Hex("#ffffff"), TwinText)
+		}
+	} else if b.Disabled {
 		// opacity:.45 on the whole button: the text fades into what is
 		// behind the button (a panel), not into the button's own fill.
 		bg, border, fg = bg.WithAlpha(0.45), border.WithAlpha(0.45), Mix(fg, 0.45, x.Theme.Panel)
 	}
 	r := b.Bounds
 	rad := 7.0
-	if b.Compact {
+	if b.Compact || b.ExactHeight {
 		rad = 6
 	}
 	c.FillRoundRect(r, rad, bg)
