@@ -47,6 +47,7 @@ type Jobs struct {
 	keys                 []string
 	byKey                map[string]JobRow
 	stop                 chan struct{}
+	ctx                  *ui.Ctx
 }
 
 // NewJobs builds the screen; call Start to begin reading /api/servers.
@@ -459,6 +460,15 @@ func (j *Jobs) showPane() {
 	for _, a := range formActions {
 		if contains(r.Actions, a.act) {
 			t := &ui.Task{Text: a.text, Icon: a.icon, Disabled: true, Tooltip: "Opens in the current window for now; the native form comes in a later stage."}
+			if a.act == "cutover" {
+				row := r
+				t.Disabled, t.Tooltip = false, "Cuts "+r.Name+" over now or at a time"
+				t.OnClick = func() {
+					if j.ctx != nil {
+						j.openCutover(j.ctx, []JobRow{row})
+					}
+				}
+			}
 			if j.tasks.Primary == nil && (a.act == "cutover" || a.act == "install" || a.act == "createjob") {
 				j.tasks.Primary = t
 				continue
@@ -518,6 +528,7 @@ func (j *Jobs) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
 
 func (j *Jobs) Layout(x *ui.Ctx, r ui.Rect) {
 	j.Bounds = r
+	j.ctx = x
 	j.Children[0].Layout(x, r)
 }
 

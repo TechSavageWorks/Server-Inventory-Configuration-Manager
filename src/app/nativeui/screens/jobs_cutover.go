@@ -1,0 +1,176 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// cutWave is one line of the Cut over form's preview (asCutTimes).
+type cutWave struct {
+	Wave, Count int
+	At          time.Time
+}
+
+// CutTimes is asCutTimes: the rows the cutover applies to grouped by wave,
+// each wave starting stagger minutes after the one before.
+func CutTimes(rows []JobRow, start time.Time, staggerMinutes int) []cutWave {
+	count := map[int]int{}
+	var waves []int
+	for _, r := range rows {
+		if _, ok := count[r.Wave]; !ok {
+			waves = append(waves, r.Wave)
+		}
+		count[r.Wave]++
+	}
+	sort.Ints(waves)
+	out := make([]cutWave, len(waves))
+	for i, w := range waves {
+		out[i] = cutWave{w, count[w], start.Add(time.Duration(i*staggerMinutes) * time.Minute)}
+	}
+	return out
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}
+
+// parseLocal reads the first wave's time typed as 2026-12-22 6:00 PM (or 18:00).
+func parseLocal(s string, loc *time.Location) (time.Time, bool) {
+	s = strings.TrimSpace(s)
+	for _, layout := range []string{"2006-01-02 3:04 PM", "2006-01-02 3:04PM", "2006-01-02 15:04", "2006-01-02T15:04"} {
+		if t, err := time.ParseInLocation(layout, strings.ToUpper(s), loc); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// openCutover is #asFormCutover as a right-side drawer (rule 330): when,
+// the gap between waves, the preview of each wave and a tick-box
+// confirmation (rule 55); it posts {action:"cutover", keys, staggerMinutes,
+// confirm, at} as asRun does.
+func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
+	if len(rows) == 0 {
+		return
+	}
+	n := len(rows)
+	when := ui.NewSelect([]ui.Option{{Value: "now", Text: "Now"}, {Value: "at", Text: "At a time I choose"}}, "now", nil)
+	at := ui.NewTextField("2026-12-22 6:00 PM", nil)
+	at.Label = "First wave at (this computer's time)"
+	stagger := ui.NewSelect([]ui.Option{{Value: "0", Text: "None: all at once"}, {Value: "15", Text: "15 minutes"}, {Value: "30", Text: "30 minutes"}, {Value: "60", Text: "1 hour"}, {Value: "120", Text: "2 hours"}, {Value: "240", Text: "4 hours"}, {Value: "1440", Text: "1 day"}}, "60", nil)
+	when.PageLook, stagger.PageLook = true, true
+	at.Search, at.Height = false, 28
+	preview := ui.VBox(4)
+	tick := ui.NewConfirmTick(fmt.Sprintf("I understand %s will be cut over", plural(n, "server")), nil)
+	help := ui.Text("Agent replication: the services you listed stop, a final round copies the last changes and the server shuts down if the job says so; a failure restarts the services and replication carries on. Migration plans: each VM is shut down, its last changes are copied and verified, and it is created on Hyper-V.", 12, ui.WeightNormal, ui.ToneMuted)
+	help.Wrap = true
+	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	field := func(label string, w ui.Widget) ui.Widget {
+		return ui.VBox(4, ui.Text(label, 12, ui.WeightSemibold, ui.ToneText), w)
+	}
+	atField := field("First wave at (this computer's time)", at)
+	body := ui.VBox(12, help, ui.HBox(12, field("When", when), atField, field("Gap between waves", stagger)), preview, tick, status)
+	run := ui.PrimaryButton("Cut over now", nil)
+	cancel := ui.SecondaryButton("Cancel", "", nil)
+	d := ui.NewDrawer("Cut over the selected servers", body, run, cancel)
+	var closeFn func()
+	start := func() (time.Time, bool) {
+		if when.Value == "at" {
+			return parseLocal(at.Value, j.Now().Location())
+		}
+		return j.Now(), true
+	}
+	sync := func() {
+		isAt := when.Value == "at"
+		atField.Base().Hidden = !isAt
+		preview.Children = nil
+		t, ok := start()
+		mins, _ := strconv.Atoi(stagger.Value)
+		if ok {
+			for i, g := range CutTimes(rows, t, mins) {
+				name := "No wave"
+				if g.Wave != 0 {
+					name = fmt.Sprintf("Wave %d", g.Wave)
+				}
+				when := "now"
+				if i > 0 || isAt {
+					when = "at " + FmtWhen(g.At.UTC().Format(time.RFC3339), j.Now(), false, false)
+				}
+				preview.Children = append(preview.Children, ui.Text(fmt.Sprintf("%s: %s %s", name, plural(g.Count, "server"), when), 12, ui.WeightNormal, ui.ToneText))
+			}
+		}
+		run.Text = "Cut over now"
+		if isAt {
+			run.Text = "Schedule cutover"
+		}
+		run.Disabled = j.busy || !tick.Checked || (isAt && !ok)
+		if isAt && !ok && strings.TrimSpace(at.Value) != "" {
+			status.Text = "Type the date and time like 2026-12-22 6:00 PM."
+		} else if !strings.HasPrefix(status.Text, "The cutover") {
+			status.Text = ""
+		}
+		if j.Relayout != nil {
+			j.Relayout()
+		}
+	}
+	when.OnChange = func(string) { sync() }
+	stagger.OnChange = func(string) { sync() }
+	at.OnChange = func(string) { sync() }
+	tick.OnChange = func(bool) { sync() }
+	cancel.OnClick = func() { closeFn() }
+	run.OnClick = func() {
+		t, ok := start()
+		if !ok || !tick.Checked {
+			return
+		}
+		mins, _ := strconv.Atoi(stagger.Value)
+		body := map[string]any{"action": "cutover", "keys": keysOf(rows), "staggerMinutes": mins, "confirm": strconv.Itoa(n)}
+		if when.Value == "at" {
+			body["at"] = t.UTC().Format(time.RFC3339)
+		}
+		j.busy = true
+		run.Disabled = true
+		status.Text = ""
+		d.SetStatus("Starting…")
+		go func() {
+			ctx, cancelCtx := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancelCtx()
+			err := j.api.Post(ctx, "/api/servers", body, nil)
+			done := func() {
+				j.busy = false
+				d.SetStatus("")
+				if err != nil {
+					status.Text = "The cutover did not start: " + err.Error()
+					sync()
+					return
+				}
+				closeFn()
+			}
+			if j.Post != nil {
+				j.Post(done)
+			} else {
+				done()
+			}
+			j.load()
+		}()
+	}
+	sync()
+	closeFn = d.Open(x)
+}
+
+func keysOf(rows []JobRow) []string {
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = r.Key
+	}
+	return out
+}

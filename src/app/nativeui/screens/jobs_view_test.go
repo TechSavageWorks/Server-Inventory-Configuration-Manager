@@ -105,3 +105,37 @@ func TestJobsScreen(t *testing.T) {
 		nativeuitest.Render(t, uu, ui.Size{W: 1366, H: 768}, "live-jobs-"+th.name)
 	}
 }
+
+func TestCutoverDrawer(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &fakeAPI{rows: sampleRows()}
+	j := NewJobs(api)
+	loc := time.FixedZone("ET", -5*3600)
+	j.Now = func() time.Time { return time.Date(2026, 12, 20, 12, 0, 0, 0, loc) }
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.load()
+	j.list.Selected = "job:a1:DC01"
+	j.showPane()
+	if j.tasks.Primary == nil || j.tasks.Primary.Disabled {
+		t.Fatal("Cut over task off")
+	}
+	j.tasks.Primary.OnClick()
+	if len(u.Overlays()) != 1 {
+		t.Fatal("no drawer")
+	}
+	d := u.Overlays()[0].Widget.(*ui.Drawer)
+	if d.Title != "Cut over the selected servers" {
+		t.Fatalf("title %q", d.Title)
+	}
+	waves := CutTimes([]JobRow{{Wave: 2}, {Wave: 1}, {Wave: 2}}, j.Now(), 60)
+	if len(waves) != 2 || waves[0].Wave != 1 || waves[1].Count != 2 || waves[1].At.Sub(waves[0].At) != time.Hour {
+		t.Fatalf("waves %+v", waves)
+	}
+	if tm, ok := parseLocal("2026-12-22 6:00 pm", loc); !ok || tm.Hour() != 18 {
+		t.Fatalf("parse %v %v", tm, ok)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "live-cutover-light")
+}
