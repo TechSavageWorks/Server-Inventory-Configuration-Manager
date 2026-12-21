@@ -596,9 +596,15 @@ func (e *rpEditor) openChecks() {
 	tools.Align = ui.AlignCenter
 	e.checkedAt = formHelp("")
 	e.checkList = ui.VBox(6)
-	d := ui.NewDrawer("Job checks", ui.VBox(10, tools, e.checkedAt, e.pfCard(), e.checkList))
+	d := ui.NewDrawer("Job checks", ui.VBox(10, tools, e.checkedAt, e.pfCard(), e.checkList, e.reviewCard()))
 	d.Kind = ui.DrawerFold
-	d.OnClose = func() { e.checkList, e.checksClose, e.pf.box = nil, nil, nil }
+	d.OnClose = func() {
+		e.checkList, e.checksClose, e.pf.box = nil, nil, nil
+		if e.review != nil {
+			e.review.seq++
+			e.review.box = nil
+		}
+	}
 	e.checksClose = d.Open(r.ctx)
 	e.drawCheckList()
 }
@@ -606,6 +612,9 @@ func (e *rpEditor) openChecks() {
 func (e *rpEditor) drawCheckList() {
 	if e.checkList == nil {
 		return
+	}
+	if e.review != nil && e.review.box != nil {
+		e.review.sync()
 	}
 	read := ""
 	if !e.readAt.IsZero() {

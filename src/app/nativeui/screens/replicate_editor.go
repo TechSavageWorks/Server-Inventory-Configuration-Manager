@@ -142,6 +142,8 @@ type rpEditor struct {
 	fv *rpFiles
 	// pf is the disk and snapshot preflight.
 	pf rpPfState
+	// review is Verify replication while Job checks is open.
+	review *rpReview
 	// method is the link to the settings this copy method uses.
 	method     *ui.LinkButton
 	methodRows []rpMethodRow

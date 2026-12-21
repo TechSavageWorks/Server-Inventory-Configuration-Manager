@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -406,6 +407,8 @@ func TestReplicateEditorMoreTargets(t *testing.T) {
 type rpFilesAPI struct {
 	rpAPI
 	dest string
+	// bound plans SQL01's drives for job j1, its Windows drive as files.
+	bound bool
 }
 
 func (a *rpFilesAPI) Get(ctx context.Context, path string, out any) error {
@@ -413,6 +416,11 @@ func (a *rpFilesAPI) Get(ctx context.Context, path string, out any) error {
 		a.mu.Lock()
 		dest := a.dest
 		a.mu.Unlock()
+		if a.bound {
+			return json.Unmarshal([]byte(`{"ok":true,"plan":{"source":"SQL01","agent":"a1","job":"j1","every":0,"systemMethod":"files",
+			 "pairs":[{"letter":"C","system":true,"fileSystem":"NTFS","usedBytes":32212254720,"totalBytes":85899345920,"dest":"C:\\Moved server"}]},
+			 "dests":[]}`), out)
+		}
 		return json.Unmarshal([]byte(`{"ok":true,"running":false,
 		 "plan":{"source":"web03.example.com","every":1440,"systemMethod":"vhdx","systemWhy":"This computer has no room to stage C: beside its own Windows.",
 		  "pairs":[{"letter":"C","label":"System","system":true,"fileSystem":"NTFS","usedBytes":32212254720,"totalBytes":85899345920},
@@ -433,6 +441,11 @@ func (a *rpFilesAPI) Post(ctx context.Context, path string, body, out any) error
 			a.mu.Lock()
 			a.dest = strings.ReplaceAll(m["dest"].(string), `\`, `\\`)
 			a.mu.Unlock()
+		}
+		if a, _ := m["action"].(string); strings.HasPrefix(a, "review") {
+			running := a == "reviewQuick"
+			return json.Unmarshal([]byte(`{"ok":true,"review":{"ID":"r1","Mode":"Quick","Status":"Finished","Job":"SQL01 to HV01","Source":"SQL01","Checked":120,"Differences":1,"Pending":0,"Unreadable":0,"Repaired":0,"Eligible":1,
+			 "Running":`+strconv.FormatBool(running)+`,"Drives":{"C:":118},"Rows":[{"State":"Different","Drive":"C","Path":"Data\\Reports","Detail":"Owner differs"}]}}`), out)
 		}
 		if m["action"] == "bind" {
 			return json.Unmarshal([]byte(`{"ok":true,"watch":true}`), out)
@@ -591,4 +604,46 @@ func TestReplicatePreflight(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-checks-preflight")
+}
+
+func TestReplicateVerifyReplication(t *testing.T) {
+	api := &rpFilesAPI{bound: true}
+	r := NewReplicate(api)
+	q := make(uiThread, 64)
+	r.Post = q.post
+	r.Now = func() time.Time { return time.Date(2026, 12, 21, 16, 6, 0, 0, time.UTC) }
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), r)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	go r.load()
+	q.drain(func() bool { return r.state != nil })
+	r.ctx = &u.Ctx
+	_, j, _ := r.job("a1", "j1")
+	e := r.openEditor("a1", &j)
+	e.setTarget(true)
+	q.drain(func() bool { return e.disks != nil && e.fv.at[""] != nil })
+	if !e.reviewOn() {
+		t.Fatal("Verify replication is off for a bound files job")
+	}
+	e.openChecks()
+	v := e.review
+	q.drain(func() bool { return v.result.ID == "r1" })
+	if v.box.Hidden || !strings.Contains(v.status.Text, "120 checked, 1 different") || !strings.Contains(v.rows.Value, `Different   C:\Data\Reports   Owner differs`) {
+		t.Fatalf("review %v %q %q", v.box.Hidden, v.status.Text, v.rows.Value)
+	}
+	if v.fixRow.Hidden || v.export.Disabled {
+		t.Fatal("repair or export unavailable")
+	}
+	v.askFix()
+	if v.confirm.Hidden || !strings.Contains(v.confirmText.Text, "1 listed items") {
+		t.Fatalf("confirm %q", v.confirmText.Text)
+	}
+	v.doFix.OnClick()
+	q.drain(func() bool {
+		for _, p := range api.posted() {
+			if p["action"] == "reviewRepair" && p["confirm"] == "Repair listed permissions" && p["revision"] == "r1" {
+				return !v.busy
+			}
+		}
+		return false
+	})
 }
