@@ -116,6 +116,10 @@ func NewDrawer(title string, body Widget, buttons ...Widget) *Drawer {
 	return d
 }
 
+// SetBodyPadding changes the body's padding (a drawer whose own parts
+// reach its edges, as the alerts drawer's fixes and pinned pane do).
+func (d *Drawer) SetBodyPadding(p Insets) { d.body.Style.Padding = p }
+
 // SetStatus sets the footer's status line (.drawer-foot-status).
 func (d *Drawer) SetStatus(s string) { d.status.Text = s }
 

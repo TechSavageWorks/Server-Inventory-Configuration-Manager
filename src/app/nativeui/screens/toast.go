@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"math"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
@@ -101,7 +102,7 @@ type toastCard struct {
 	ui.Node
 	bad     bool
 	text    *ui.Label
-	dismiss *ui.Button
+	dismiss *toastDismiss
 }
 
 func newToastCard(text string, bad bool, dismiss func()) *toastCard {
@@ -114,8 +115,8 @@ func newToastCard(text string, bad bool, dismiss func()) *toastCard {
 		}
 		return x.Theme.Themed(ui.Hex("#101828"), ui.TwinText)
 	}
-	b := ui.NewButton("Dismiss", "", ui.BtnGhost, dismiss)
-	b.Small, b.Height, b.ExactHeight, b.PadX, b.FontSize, b.Weight = true, 21, true, 5.6, 10.5, ui.WeightNormal
+	b := &toastDismiss{OnClick: dismiss}
+	b.Focusable, b.Cursor, b.Label = true, ui.CursorHand, "Dismiss"
 	c.dismiss = b
 	body := ui.VBox(3, c.text, ui.HBox(0, ui.Spacer(), b))
 	body.Style.Padding = ui.Insets{Top: 10, Right: 8, Bottom: 10, Left: 3 + 14}
@@ -146,8 +147,10 @@ func (c *toastCard) Paint(x *ui.Ctx, cv ui.Canvas) {
 	r := c.Bounds
 	fill, edge, left := c.colors(x.Theme)
 	// box-shadow 0 10px 28px rgba(16,24,40,.16), 0 2px 6px rgba(16,24,40,.08)
-	cv.FillRoundRect(ui.Rect{X: r.X - 2, Y: r.Y + 6, W: r.W + 4, H: r.H + 4}, 12, ui.Hex("#1018281a"))
-	cv.FillRoundRect(ui.Rect{X: r.X, Y: r.Y + 2, W: r.W, H: r.H}, 10, ui.Hex("#10182814"))
+	for i, a := range []string{"#1018280a", "#1018280a", "#10182810"} {
+		d := float64(3 - i)
+		cv.FillRoundRect(ui.Rect{X: r.X - d, Y: r.Y + 2 + d, W: r.W + 2*d, H: r.H + d}, 10+d, ui.Hex(a))
+	}
 	cv.FillRoundRect(r, 10, edge)
 	// The 3 px left edge, then the fill inside the 1 px border.
 	cv.PushClip(ui.Rect{X: r.X, Y: r.Y, W: 10, H: r.H})
@@ -165,3 +168,46 @@ func (c *toastCard) held(x *ui.Ctx) bool {
 
 // Clicks on the card's text go nowhere else; Dismiss handles its own.
 func (c *toastCard) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// toastDismiss is #dismissNotice: plain 10.5 px text with 2.8/5.6 px
+// padding and no box, underlined while the pointer is on it.
+type toastDismiss struct {
+	ui.Node
+	OnClick func()
+}
+
+func (b *toastDismiss) font(x *ui.Ctx) ui.Font { return x.Theme.SansFont(10.5, ui.WeightNormal) }
+
+func (b *toastDismiss) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
+	return ui.Size{W: math.Ceil(x.Measure(b.font(x), "Dismiss").W + 11.2), H: 21}
+}
+
+func (b *toastDismiss) Layout(_ *ui.Ctx, r ui.Rect) { b.Bounds = r }
+
+func (b *toastDismiss) Paint(x *ui.Ctx, c ui.Canvas) {
+	col := x.Theme.Themed(ui.Hex("#101828"), ui.TwinText)
+	f := b.font(x)
+	ui.TextCentered(c, f, col, b.Bounds.X+5.6, b.Bounds, "Dismiss")
+	if x.Hovered(b) || x.FocusVisible(b) {
+		w := x.Measure(f, "Dismiss").W
+		c.FillRect(ui.Rect{X: b.Bounds.X + 5.6, Y: b.Bounds.Y + b.Bounds.H/2 + 6, W: w, H: 1}, col)
+	}
+}
+
+func (b *toastDismiss) Event(x *ui.Ctx, e *ui.Event) bool {
+	switch e.Kind {
+	case ui.MouseDown:
+		return e.Button == ui.ButtonLeft
+	case ui.MouseUp:
+		if e.Button == ui.ButtonLeft && b.Bounds.Contains(e.Pos) && b.OnClick != nil {
+			b.OnClick()
+		}
+		return true
+	case ui.KeyDown:
+		if (e.Key == ui.KeySpace || e.Key == ui.KeyEnter) && b.OnClick != nil {
+			b.OnClick()
+			return true
+		}
+	}
+	return false
+}

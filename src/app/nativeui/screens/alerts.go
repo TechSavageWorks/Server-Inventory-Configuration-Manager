@@ -192,6 +192,9 @@ func (a *Alerts) apply(st *AlState, err error) {
 	}
 	a.loadErr = ""
 	a.errLine.Say("", false)
+	// Each read draws the fixes again, so a Check now that was pressed
+	// shows its card as it is now.
+	a.fixSig = "\x00"
 	a.state = st
 	raw, _ := json.Marshal(st.Alerts.Settings)
 	if a.draft == nil || (!a.dirty && string(raw) != a.taken) {
@@ -313,11 +316,14 @@ func (a *Alerts) build() {
 	a.tasks = &ui.TaskList{Head: "Tasks"}
 	a.pane = ui.NewDetailsPane(a.paneBody, a.tasks)
 	a.pane.SansTitle()
-	a.pane.Height = 260
+	a.pane.Height = 190
 	a.paneOn = ui.NewCheckbox("On", false, nil)
 	a.paneRm = setButton("Remove", false, nil)
 	a.paneHide = setButton("Hide details", false, func() { a.hidden = true; a.relayout() })
 	a.paneShow = setButton("Show details", false, func() { a.hidden = false; a.relayout() })
+	for _, b := range []*ui.Button{a.paneRm, a.paneHide} {
+		b.Height = 26
+	}
 	a.pane.SetTools(a.paneOn, a.paneRm, a.paneHide)
 	if a.o.Places != nil {
 		a.pick = a.o.Places.Pick("al")
@@ -325,10 +331,12 @@ func (a *Alerts) build() {
 
 	root := &alLayout{a: a, fixes: ui.NewScroll(fixes), list: scroll}
 	root.Children = []ui.Widget{root.fixes, root.list, a.pane, a.paneShow}
+	root.Grow = 1
 	done := setButton("Done", false, nil)
 	a.drawer = ui.NewDrawer("Needs you", root, done)
 	a.drawer.Width = ui.DrawerWide
 	a.drawer.Fill = true
+	a.drawer.SetBodyPadding(ui.Insets{})
 	a.drawer.TitleSize = 13.12
 	a.drawer.SetSub("Fixes waiting on you, then alerts and where they are sent")
 	a.drawer.SetStatus("Alerts are sent while this application is open on this computer.")
@@ -344,13 +352,18 @@ type alLayout struct {
 	list  *ui.Scroll
 }
 
-func (l *alLayout) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }
+func (l *alLayout) Measure(_ *ui.Ctx, avail ui.Size) ui.Size {
+	if math.IsInf(avail.H, 1) {
+		return ui.Size{W: avail.W, H: 0}
+	}
+	return avail
+}
 
 func (l *alLayout) Layout(x *ui.Ctx, r ui.Rect) {
 	l.Bounds = r
 	a := l.a
 	fh := ui.MeasureOf(x, l.fixes.Children[0], ui.Size{W: r.W, H: math.Inf(1)}).H
-	fh = math.Min(fh, math.Floor(r.H*0.4))
+	fh = math.Min(fh, math.Floor(r.H*0.3))
 	l.fixes.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: fh})
 	y := r.Y + fh + 1
 	ph := 0.0
@@ -358,7 +371,7 @@ func (l *alLayout) Layout(x *ui.Ctx, r ui.Rect) {
 	a.pane.Hidden = !showPane
 	a.paneShow.Hidden = showPane || a.draft == nil
 	if showPane {
-		ph = math.Max(120, math.Min(a.pane.Height, r.Bottom()-y-120))
+		ph = math.Max(120, math.Min(a.pane.Height, math.Floor((r.Bottom()-y)*0.5)))
 		a.pane.Layout(x, ui.Rect{X: r.X + 2, Y: r.Bottom() - ph, W: r.W - 4, H: ph})
 	}
 	l.list.Layout(x, ui.Rect{X: r.X, Y: y, W: r.W, H: math.Max(0, r.Bottom()-ph-y)})
@@ -883,7 +896,7 @@ func (a *Alerts) pickKey(key string, byHand bool) {
 		a.paneBody.Children = []ui.Widget{a.ruleCard(r)}
 	}
 	a.paneRm.OnClick = remove
-	a.tasks.Danger = []*ui.Task{{Text: "Remove", Icon: "remove", OnClick: remove}}
+	a.tasks.Danger = []*ui.Task{{Text: "Remove", Icon: "delete", OnClick: remove}}
 	a.renderLive()
 	a.relayout()
 }
@@ -928,7 +941,7 @@ func (a *Alerts) renderLive() {
 	for _, f := range a.live {
 		f()
 	}
-	if a.mail != nil {
+	if a.mail != nil && a.mail.refresh != nil {
 		a.mail.refresh()
 	}
 	if a.x != nil {

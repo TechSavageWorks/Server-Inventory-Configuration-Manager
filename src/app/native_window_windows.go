@@ -272,6 +272,35 @@ func (app *application) openNativeWindow(address string) bool {
 			setDark(false)
 		}
 	}
+	// The "Needs you" drawer: fixes waiting on you, then Alerts (the bell,
+	// Alerts… in the app menu and Settings' Open Alerts…).
+	toasts := screens.NewToaster(ctxOf)
+	var alerts *screens.Alerts
+	appMenu.Act["mbAlerts"] = func() {
+		x := ctxOf()
+		if x == nil {
+			return
+		}
+		if alerts != nil {
+			alerts.Close()
+		}
+		alerts = screens.OpenAlerts(x, client, win.Post, screens.AlertsOpts{
+			Places: jobs.Places,
+			Notice: toasts.Notice,
+			Fixes: func() []screens.AlertFix {
+				fixes := jobs.Fixes()
+				for i := range fixes {
+					open := fixes[i].Open
+					fixes[i].Open = func() {
+						st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+						show()
+						open()
+					}
+				}
+				return fixes
+			},
+		})
+	}
 	openSettings := func(tab string) {
 		if x := ctxOf(); x != nil {
 			screens.OpenSettings(x, client, win.Post, tab, screens.SettingsOpts{Updates: upd, Applied: applyTheme, OpenAlerts: appMenu.Act["mbAlerts"]})
@@ -279,7 +308,6 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	upd.Ctx = ctxOf
 	// The page's short pop-up notices (#appNotice) as native toasts.
-	toasts := screens.NewToaster(ctxOf)
 	upd.Notice = toasts.Notice
 	upd.OpenSettings = openSettings
 	upd.OnUI = applyTheme
@@ -301,6 +329,7 @@ func (app *application) openNativeWindow(address string) bool {
 				appMenu.Open(&win.UI.Ctx, r)
 			}
 		},
+		OpenAlerts: func() { appMenu.Act["mbAlerts"]() },
 		OpenRole: func() {
 			if win != nil {
 				rep.OpenHereIn(&win.UI.Ctx)
