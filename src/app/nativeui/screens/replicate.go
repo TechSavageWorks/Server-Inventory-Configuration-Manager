@@ -84,6 +84,14 @@ type Replicate struct {
 	jd   *jdCtx
 	// net is Network now at the toolbar's right end (#rpBwBox).
 	net *rpNet
+	// tt is the target platform test state (GET /api/repl/targettest),
+	// read when ttAt is old; ttWin is its open window.
+	tt            *TtState
+	ttAt          time.Time
+	ttSeq         int
+	ttBusy, ttBad bool
+	ttMsg         string
+	ttWin         *ttWin
 	// insp is the open Drive Inspector (a drive card's click).
 	insp *DriveInspector
 }

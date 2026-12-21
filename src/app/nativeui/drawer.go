@@ -18,6 +18,10 @@ type Drawer struct {
 	// Sub is an optional second head line.
 	Sub     string
 	OnClose func()
+	// Hold, when set, runs on Close, Escape or a backdrop click before the
+	// drawer closes; returning true keeps it open, and Hold calls close
+	// itself once it may (unsaved entries asked about first).
+	Hold func(close func()) bool
 	// Fill gives the body the drawer's whole height without a scroll bar,
 	// for a tool pane whose own list scrolls (History).
 	Fill bool
@@ -113,7 +117,12 @@ func NewDrawer(title string, body Widget, buttons ...Widget) *Drawer {
 func (d *Drawer) SetStatus(s string) { d.status.Text = s }
 
 // SetSub sets the head's second line.
-func (d *Drawer) SetSub(s string) { d.sub.Text, d.sub.Hidden = s, s == "" }
+func (d *Drawer) SetSub(s string) {
+	d.sub.Text, d.sub.Hidden = s, s == ""
+	if s != "" {
+		d.dynHead = true
+	}
+}
 
 // SetHead adds a widget beside the title (a badge) and one under the
 // head's lines (the Drive Inspector's drive switch); the head then grows
@@ -207,12 +216,23 @@ func (d *Drawer) Open(x *Ctx) (close func()) {
 	}
 	o := d.Overlay()
 	prev := d.OnClose
-	d.OnClose = func() {
+	done := false
+	shut := func() {
+		if done {
+			return
+		}
+		done = true
 		x.UI.CloseOverlay(o)
 		if prev != nil {
 			prev()
 		}
 		d.OnClose = prev
+	}
+	d.OnClose = func() {
+		if d.Hold != nil && !done && d.Hold(shut) {
+			return
+		}
+		shut()
 	}
 	x.UI.Open(o)
 	return d.OnClose

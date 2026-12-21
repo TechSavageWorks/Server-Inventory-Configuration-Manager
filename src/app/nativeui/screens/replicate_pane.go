@@ -301,6 +301,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	kids = append(kids, r.rpLiveSteps(agentID, jobID)...)
 	kids = append(kids, r.rpAlsoBox(j)...)
 	kids = append(kids, r.seedBox(j)...)
+	kids = append(kids, r.ttSection(agentID, jobID, j)...)
 	rmKids, rmTasks := r.rmSection(agentID, jobID, j)
 	kids = append(kids, rmKids...)
 	var items []DriveItem
@@ -362,7 +363,11 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if iso != nil || isoOK {
 		acts = append(acts, &ui.Task{Text: "Client isolation…", Disabled: off || busy && iso == nil, Tooltip: "Block the listed ports on the original or its replacement on this Hyper-V host", OnClick: func() { r.openIsolation(agentID, jobID, nil) }})
 	}
-	if seeded && !spec.FilesOnly && alive.Reachable && !done && !busy {
+	// Test failover: the platform test for receiver media jobs (#ttSection),
+	// otherwise the isolated test of the copy.
+	if ttCanStart(j) {
+		acts = append(acts, &ui.Task{Text: "Test failover…", Icon: "test", Disabled: off, Tooltip: "Clone the receiver VM on HyperCore, Nutanix or Proxmox with its network disconnected", OnClick: func() { r.openTargetTest(agentID, jobID) }})
+	} else if seeded && !spec.FilesOnly && alive.Reachable && !done && !busy {
 		acts = append(acts, &ui.Task{Text: "Test failover…", Icon: "test", Disabled: off, OnClick: func() { r.openJobForm("test", agentID, jobID) }})
 	}
 	if !done && !busy && !paused {
@@ -401,6 +406,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			t = "Native copy status…"
 		}
 		acts = append(acts, &ui.Task{Text: t, Icon: "sync", Disabled: off, Tooltip: "Hand a data drive to Storage Replica, a database to SQL Server Always On, or a mailbox database to an Exchange passive copy", OnClick: func() { r.openNative(agentID, jobID) }})
+	}
+	if canTrial(spec) {
+		acts = append(acts, &ui.Task{Text: "Application recovery tests…", Icon: "verify", Disabled: r.busy, Tooltip: "Record an application owner's recovery test for this file job", OnClick: func() { r.openTrial(agentID, jobID) }})
 	}
 	acts = append(acts, &ui.Task{Text: "Verification…", Icon: "verify", OnClick: func() { r.openVerification(agentID, jobID, "tests") }},
 		&ui.Task{Text: "Recovery trends…", Icon: "clock", OnClick: func() { r.openVerification(agentID, jobID, "trends") }})

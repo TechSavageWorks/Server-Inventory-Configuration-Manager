@@ -96,8 +96,15 @@ func (v *vrWin) tests() []ui.Widget {
 			}
 		}
 		if t.Cleanup != "removed" && (t.Platform == "scale" || t.Platform == "nutanix" || t.Platform == "proxmox") {
-			b := ui.SecondaryButton("Review cleanup…", "", nil)
-			b.Disabled, b.Tooltip = true, "Opens the platform's test window once it is native"
+			x := TtTest{ID: t.ID, Name: t.Name, Platform: t.Platform, Server: t.Server, SourceVM: t.SourceVM, SourceID: t.SourceID, VMID: t.VMID, RecoveryPoint: t.RecoveryPoint, StartUnconfirmed: t.StartUnconfirmed, Agent: v.agent, Job: v.id}
+			if st := v.r.tt; st != nil {
+				for _, y := range st.Tests {
+					if y.ID == t.ID {
+						x.Agent, x.Job = y.Agent, y.Job
+					}
+				}
+			}
+			b := ui.SecondaryButton("Review cleanup…", "", func() { v.r.ttManage(x, v) })
 			panel.Children = append(panel.Children, vrActions(b))
 		}
 		if t.StartUnconfirmed {

@@ -183,3 +183,173 @@ func TestReplicateDriveInspector(t *testing.T) {
 		t.Fatal("still open")
 	}
 }
+
+// Application recovery tests: the history, Record starting state, the
+// owner's report a group a step, the comparison and the save.
+func TestReplicateRecoveryTrial(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	for i := range r.state.Agents {
+		for k := range r.state.Agents[i].Live.Jobs {
+			if j := &r.state.Agents[i].Live.Jobs[k]; j.Spec.ID == "j3" {
+				j.Spec.FilesOnly = true
+			}
+		}
+	}
+	r.list.Selected = "j|a3|j3"
+	r.showPane()
+	var task *ui.Task
+	for _, g := range r.tasks.Groups {
+		for _, tk := range g.Tasks {
+			if tk.Text == "Application recovery tests…" {
+				task = tk
+			}
+		}
+	}
+	if task == nil {
+		t.Fatal("no Application recovery tests task")
+	}
+	v := r.openTrial("a3", "j3")
+	q.drain(func() bool { return v.history != nil })
+	if v.target != "t1" || v.history.Pending != nil || len(v.buttons) != 1 || v.buttons[0].Text != "Record starting state" {
+		t.Fatalf("start %q %+v", v.target, v.buttons)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-recovery-test")
+	v.buttons[0].OnClick()
+	q.drain(func() bool { return v.history.Pending != nil })
+	if len(v.groups) != 2 || v.buttons[len(v.buttons)-1].Text != "Next" {
+		t.Fatalf("groups %d buttons %+v", len(v.groups), v.buttons)
+	}
+	// Next needs the owner and the reference.
+	v.buttons[len(v.buttons)-1].OnClick()
+	if v.step != 0 || v.note.Tone != ui.ToneBad {
+		t.Fatalf("step %d note %q", v.step, v.note.Text)
+	}
+	v.values["owner"], v.values["reference"], v.dirty = "App owner", "CHG-1002", true
+	v.buttons[len(v.buttons)-1].OnClick()
+	if v.step != 1 || v.buttons[len(v.buttons)-1].Text != "Compare report" {
+		t.Fatalf("step %d", v.step)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-recovery-test-report")
+	v.values["coord"] = "writer"
+	v.buttons[len(v.buttons)-1].OnClick()
+	q.drain(func() bool { return v.preview != nil })
+	if v.buttons[len(v.buttons)-1].Text != "Save for review" {
+		t.Fatalf("review %+v", v.buttons)
+	}
+	p := api.posted()
+	last := p[len(p)-1]
+	vals, _ := last["values"].(map[string]any)
+	if last["action"] != "preview" || last["id"] != "r1" || vals["coord"] != "writer" || last["sequence"] != float64(4) {
+		t.Fatalf("preview body %v", last)
+	}
+	// Closing with unsaved fields asks first.
+	v.d.OnClose()
+	if v.closed {
+		t.Fatal("closed with unsaved fields")
+	}
+	v.buttons[len(v.buttons)-1].OnClick()
+	q.drain(func() bool { return v.history.Pending == nil })
+	if p := api.posted(); p[len(p)-1]["action"] != "finish" || p[len(p)-1]["digest"] != "d1" || v.note.Text != "Result saved in this console’s job history." {
+		t.Fatalf("finish %v %q", p[len(p)-1], v.note.Text)
+	}
+}
+
+// Test failover on the target platform: the job's running test in the
+// pane with End test…, and the window that starts one.
+func TestReplicateTargetTest(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	for i := range r.state.Agents {
+		for k := range r.state.Agents[i].Live.Jobs {
+			if j := &r.state.Agents[i].Live.Jobs[k]; j.Spec.ID == "j1" {
+				j.Spec.Disks[0].Target = "disk-0"
+			}
+		}
+	}
+	r.list.Selected = "j|a1|j1"
+	r.showPane()
+	q.drain(func() bool { return r.tt != nil })
+	end := findButton(r.body, "End test…")
+	if end == nil {
+		t.Fatal("no End test… in the pane")
+	}
+	var task *ui.Task
+	for _, g := range r.tasks.Groups {
+		for _, tk := range g.Tasks {
+			if tk.Text == "Test failover…" {
+				task = tk
+			}
+		}
+	}
+	if task == nil {
+		t.Fatal("no Test failover task")
+	}
+	task.OnClick()
+	w := r.ttWin
+	if w == nil || !w.connBox.Hidden || w.name.Value != "SQL01 to HV01-TEST" || !w.start.Disabled {
+		t.Fatalf("window %+v", w)
+	}
+	w.tick.Checked = true
+	w.sync()
+	if w.start.Disabled {
+		t.Fatal("Start stays off after the tick box")
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-target-test")
+	w.start.OnClick()
+	u.Layout()
+	var ok *ui.Button
+	for _, o := range u.Overlays() {
+		if b := findButton(o.Widget, "Start test"); b != nil {
+			ok = b
+		}
+	}
+	ok.OnClick()
+	q.drain(func() bool {
+		p := api.posted()
+		return len(p) > 0 && p[len(p)-1]["action"] == "start"
+	})
+	p := api.posted()
+	if last := p[len(p)-1]; last["confirm"] != "SQL01 to HV01-TEST" || last["sourceVM"] != "SQL01 to HV01" || last["agent"] != "a1" {
+		t.Fatalf("start %v", last)
+	}
+	q.drain(func() bool { return r.ttWin == nil })
+	// End test: the tick box sends the name and the reviewed identity.
+	r.ttEnd(r.tt.Tests[0])
+	u.Layout()
+	o := u.Overlays()[len(u.Overlays())-1]
+	run := findButton(o.Widget, "End test")
+	var tick *ui.ConfirmTick
+	var find func(ui.Widget)
+	find = func(w ui.Widget) {
+		if c, ok := w.(*ui.ConfirmTick); ok {
+			tick = c
+		}
+		for _, k := range w.Base().Children {
+			find(k)
+		}
+	}
+	find(o.Widget)
+	tick.Checked = true
+	tick.OnChange(true)
+	run.OnClick()
+	q.drain(func() bool {
+		p := api.posted()
+		return len(p) > 0 && p[len(p)-1]["action"] == "end"
+	})
+	p = api.posted()
+	last := p[len(p)-1]
+	rev, _ := last["reviewed"].(map[string]any)
+	if last["confirm"] != "SQL01-TEST" || last["id"] != "tt1" || rev["vmID"] != "vm-200" {
+		t.Fatalf("end %v", last)
+	}
+}

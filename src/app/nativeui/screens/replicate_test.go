@@ -45,6 +45,10 @@ func (a *rpAPI) Get(ctx context.Context, path string, out any) error {
 	case "/api/repl/reverse":
 		return json.Unmarshal([]byte(rvJSON), out)
 	}
+	if path == "/api/repl/targettest" {
+		return json.Unmarshal([]byte(`{"ok":true,"connected":true,"platform":"scale","server":"hc3.example.com","user":"admin","running":false,"log":[],
+		 "tests":[{"id":"tt1","platform":"scale","server":"hc3.example.com","agent":"a1","job":"j1","sourceVM":"SQL01","sourceID":"vm-100","name":"SQL01-TEST","vmID":"vm-200","recoveryPoint":"2026-12-21T15:30:00Z"}]}`), out)
+	}
 	if strings.HasPrefix(path, "/api/netuse") {
 		return json.Unmarshal([]byte(netUseJSON(path)), out)
 	}
@@ -214,6 +218,23 @@ func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 		case "apply", "refresh":
 			return json.Unmarshal([]byte(`{"state":"copying","checked":"2026-12-21T16:05:30Z","detail":"Storage Replica is copying the volume for the first time.","plan":{"id":"n1","method":"storage-replica","source":"FS01","target":"FS01-NEW","drive":"D","destination":"D","size":536870912000,"sourceLog":"L","targetLog":"L"},
 			 "evidence":{"copied":214748364800,"remaining":321122547200}}`), out)
+		}
+	}
+	if path == "/api/repl/recovery-trial" {
+		res := `{"run":{"id":"r0","method":"restore","sourceName":"FILE-SRV02","targetName":"HV01","version":"3.6.37","started":"2026-12-20T14:00:00Z","opening":"Started with a paused job."},"finished":"2026-12-20T15:00:00Z","owner":"App owner","reference":"CHG-1001","outcome":"matched","closing":"Saved after both servers answered.","checks":[{"label":"Restore log recorded","ok":true}]}`
+		pending := `{"id":"r1","method":"restore","sourceName":"FILE-SRV02","targetName":"HV01","version":"3.6.37","drives":["D","E"],"started":"2026-12-21T16:00:00Z","opening":"Both servers answered and the job is paused."}`
+		fields := `[{"group":"Owner’s report","key":"owner","label":"Application owner","kind":"text"},{"group":"Owner’s report","key":"reference","label":"Report or ticket ID","kind":"text"},
+		 {"group":"Restore","key":"coord","label":"Coordination","kind":"coordination"},{"group":"Restore","key":"host","label":"Restored on","kind":"host"},{"group":"Restore","key":"ok","label":"The client transaction was found after the restore","kind":"confirm"}]`
+		switch m["action"] {
+		case "history":
+			return json.Unmarshal([]byte(`{"ok":true,"history":{"sequence":3,"results":[`+res+`]}}`), out)
+		case "begin":
+			return json.Unmarshal([]byte(`{"ok":true,"history":{"sequence":4,"pending":`+pending+`,"results":[`+res+`]},"fields":`+fields+`}`), out)
+		case "preview":
+			return json.Unmarshal([]byte(`{"ok":true,"history":{"sequence":4,"pending":`+pending+`,"results":[`+res+`]},"fields":`+fields+`,
+			 "preview":{"owner":"App owner","reference":"CHG-1002","digest":"d1","checks":[{"label":"Writer coordination recorded","ok":true},{"label":"Client transaction found","ok":false,"detail":"Tick it once the owner confirms."}]}}`), out)
+		case "finish", "end":
+			return json.Unmarshal([]byte(`{"ok":true,"history":{"sequence":5,"results":[`+res+`]}}`), out)
 		}
 	}
 	if path == "/api/repl/livetarget-rollback" {
