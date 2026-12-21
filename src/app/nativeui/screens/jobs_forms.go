@@ -48,7 +48,9 @@ func formHelp(s string) *ui.Label {
 }
 
 func formField(label string, w ui.Widget) ui.Widget {
-	return ui.VBox(4, ui.Text(label, 12, ui.WeightSemibold, ui.ToneText), w)
+	l := ui.Text(label, 12, ui.WeightSemibold, ui.ToneText)
+	l.Wrap = true
+	return ui.VBox(4, l, w)
 }
 
 // openWave is #asFormWave: a wave number from 0 to 99 for the rows.
@@ -168,6 +170,8 @@ func (j *Jobs) openForm(act string, rows []JobRow) bool {
 		j.openTest(j.ctx, act, rows)
 	case "install":
 		j.openInstall(j.ctx, rows)
+	case "createjob":
+		j.openCreateJob(j.ctx, rows)
 	default:
 		return false
 	}
@@ -175,7 +179,7 @@ func (j *Jobs) openForm(act string, rows []JobRow) bool {
 }
 
 // nativeForms are the form actions with a native form so far.
-var nativeForms = map[string]bool{"cutover": true, "wave": true, "test": true, "endtest": true, "install": true}
+var nativeForms = map[string]bool{"cutover": true, "wave": true, "test": true, "endtest": true, "install": true, "createjob": true}
 
 // openInstall is #asFormInstall: the servers' names (their hosts), what they
 // run, the account and password, and the agent port; it posts to

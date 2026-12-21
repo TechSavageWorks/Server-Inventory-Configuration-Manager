@@ -58,6 +58,13 @@ func (f *fakeAPI) Post(_ context.Context, path string, body, out any) error {
 	f.mu.Lock()
 	f.posts = append(f.posts, m)
 	f.mu.Unlock()
+	if path == "/api/receivers/find" && out != nil {
+		b, _ := json.Marshal(map[string]any{"ok": true, "receivers": []map[string]any{
+			{"name": "HV02", "thumbprint": "AB12CD34", "disks": 0, "folder": true, "freeBytes": 2199023255552, "version": "3.6.33", "fingerprint": "AB12-CD34", "seen": []string{"127.0.0.1:44380", "192.0.2.20:44380"}},
+			{"name": "OLD", "seen": []string{"192.0.2.30:44380"}},
+		}})
+		return json.Unmarshal(b, out)
+	}
 	return nil
 }
 
@@ -222,7 +229,7 @@ func TestTestFailoverDrawer(t *testing.T) {
 		t.Fatal(d.Title)
 	}
 	u.CloseOverlay(u.Overlays()[0])
-	if !j.openForm("wave", rows) || j.openForm("createjob", rows) {
+	if !j.openForm("wave", rows) || j.openForm("sync", rows) {
 		t.Fatal("wave form / install")
 	}
 }
@@ -262,5 +269,105 @@ func TestInstallDrawer(t *testing.T) {
 	}
 	if fields[1].Value != "" || !strings.HasPrefix(j.note, "Installing the agent.") {
 		t.Fatal("password kept or no note")
+	}
+}
+
+func TestCreateJobDrawer(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &fakeAPI{rows: sampleRows()}
+	j := NewJobs(api)
+	q := make(uiThread, 16)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.load()
+	q.drain(func() bool { return len(j.keys) == 5 })
+	rows := []JobRow{{Key: "agent:a7", Agent: "a7", Name: "APP01"}, {Key: "agent:a8", Agent: "a8", Name: "APP02"}}
+	f := j.openCreateJob(j.ctx, rows)
+	if f.local() || !f.run.Disabled || f.shutdown.Text != "Shut down each source server after the final copy succeeds" {
+		t.Fatal("not a Hyper-V host: Another host first, run waits for the receiver")
+	}
+	f.services.SetValue("Spooler, Spooler ,W3SVC")
+	f.services.OnChange(f.services.Value)
+	f.source.OnChange("a8")
+	if f.services.Value != "" || f.current != 1 {
+		t.Fatal("second source keeps its own services")
+	}
+	f.noStops.Checked = true
+	f.noStops.OnChange(true)
+	f.address.SetValue("192.0.2.20")
+	f.thumb.SetValue("AB:12 CD:34")
+	f.code.SetValue("SHORT")
+	f.code.OnChange("SHORT")
+	if f.run.Disabled {
+		t.Fatal("run stays off with every receiver field filled")
+	}
+	f.run.OnClick()
+	if len(api.posted()) != 0 {
+		t.Fatal("short pairing code was posted")
+	}
+	f.code.SetValue("ABCDE-FGHIJ-KLMNO-PQRST")
+	f.rpo.SetValue("0")
+	f.run.OnClick()
+	if len(api.posted()) != 0 {
+		t.Fatal("RPO 0 was posted")
+	}
+	f.rpo.SetValue("45")
+	f.run.OnClick()
+	q.drain(func() bool { return !j.busy && len(u.Overlays()) == 0 })
+	p := api.posted()
+	if len(p) != 1 || p[0]["action"] != "createjob" {
+		t.Fatalf("posts %v", p)
+	}
+	tm := p[0]["template"].(map[string]any)
+	rc := tm["receiver"].(map[string]any)
+	if rc["thumbprint"] != "AB12CD34" || tm["rpoMinutes"] != float64(45) || tm["intervalMinutes"] != float64(15) {
+		t.Fatalf("template %v", tm)
+	}
+	by := tm["servicesByAgent"].(map[string]any)
+	if len(by["a7"].([]any)) != 2 || len(by["a8"].([]any)) != 0 || tm["noStopsByAgent"].(map[string]any)["a8"] != true {
+		t.Fatalf("services %v / %v", by, tm["noStopsByAgent"])
+	}
+	if f.code.Value != "" {
+		t.Fatal("pairing code kept")
+	}
+}
+
+func TestCreateJobFindReceivers(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &fakeAPI{rows: sampleRows()}
+	j := NewJobs(api)
+	q := make(uiThread, 16)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.load()
+	q.drain(func() bool { return len(j.keys) == 5 })
+	f := j.openCreateJob(j.ctx, []JobRow{{Key: "agent:a7", Agent: "a7", Name: "APP01"}})
+	f.findBtn.OnClick()
+	q.drain(func() bool { return len(f.found.Children) == 1 })
+	row := f.found.Children[0].(*ui.Box)
+	use := row.Children[1].(*ui.Button)
+	if use.Text != "Use this receiver" {
+		t.Fatal(use.Text)
+	}
+	use.OnClick()
+	if f.address.Value != "192.0.2.20:44380" || f.thumb.Value != "AB12CD34" {
+		t.Fatal(f.address.Value, f.thumb.Value)
+	}
+	if f.found.Children[0].(*ui.Box).Children[1].(*ui.Button).Text != "Chosen" {
+		t.Fatal("not marked chosen")
+	}
+	for _, th := range []struct {
+		name  string
+		theme ui.Theme
+	}{{"light", ui.Light}, {"dark", ui.Dark}} {
+		u.SetTheme(th.theme)
+		u.Resize(ui.Size{W: 1366, H: 768})
+		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "createjob-"+th.name)
 	}
 }

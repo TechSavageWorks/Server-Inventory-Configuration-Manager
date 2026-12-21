@@ -57,9 +57,11 @@ type RoleHit struct {
 
 // JobsState is the whole GET /api/servers answer the Jobs screen uses.
 type JobsState struct {
-	OK      bool     `json:"ok"`
-	Rows    []JobRow `json:"rows"`
-	Error   string   `json:"error"`
+	OK    bool     `json:"ok"`
+	Rows  []JobRow `json:"rows"`
+	Error string   `json:"error"`
+	// Local is this computer as a replication target (replLocalState).
+	Local   *LocalReceiver `json:"local"`
 	Summary struct {
 		Total int `json:"total"`
 		Plans []struct {
@@ -342,4 +344,13 @@ func RoleList(r JobRow) []string {
 		}
 	}
 	return out
+}
+
+// LocalReceiver is replLocalState: the receiver on this computer.
+type LocalReceiver struct {
+	HyperV        bool   `json:"hyperV"`
+	Computer      string `json:"computer"`
+	Running       bool   `json:"running"`
+	Folder        string `json:"folder"`
+	DefaultFolder string `json:"defaultFolder"`
 }
