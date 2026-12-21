@@ -7899,7 +7899,7 @@ html body .tool-pane.sd-pane-drawer { position: fixed; top: var(--sd-pd-top, 40p
   background: var(--bg, #f6f7f9); border-left: 1px solid var(--line, #dde3ea); box-shadow: -8px 0 24px rgba(16,24,40,.14); padding: 0 12px 12px; box-sizing: border-box; overflow: auto; }
 html body .tool-pane.sd-pane-drawer > .sd-pd-head { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 44px; margin: 0 -12px 8px; padding: 0 12px; border-bottom: 1px solid var(--line, #dde3ea); background: var(--surface, #fff); }
 html body #tabPlans[data-pd-mode="settings"] #mpFilterBar, html body #tabPlans[data-pd-mode="settings"] .mp-table, html body #tabPlans[data-pd-mode="settings"] #mpBar, html body #tabPlans[data-pd-mode="settings"] #mpAllPlans { display: none !important; }
-/* Plan settings explains itself (rule 359): sized to its content, a one-line purpose, progress, setting cards and grouped actions. */
+/* Plan settings explains itself (rule 361): sized to its content, a one-line purpose, progress, setting cards and grouped actions. */
 html body #tabPlans.sd-pane-drawer { width: min(780px, calc(100vw - 48px)); }
 .mp-purpose { display: none; }
 html body #tabPlans[data-pd-mode="settings"] .mp-purpose { display: block; margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.4; }
@@ -12463,7 +12463,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     // The cutover window opens from a plan VM's Jobs details too, while Plan settings is closed, so it lives on the page itself.
     var mcf=byId('mpCutForm');if(mcf&&mcf.parentNode!==document.body){document.body.appendChild(mcf);}
     [['tabPlans','Plan settings'],['tabHistory','History']].forEach(function(x){var pane=byId(x[0]);if(!pane){return;}var bar=el('div','sd-pd-head');bar.appendChild(el('h2','sd-pd-title',x[1]));
-      // Runbook and network map is in Plan settings' own Plan group (rule 359).
+      // Runbook and network map is in Plan settings' own Plan group (rule 361).
       if(x[0]==='tabPlans'){byId('mpRunbook').addEventListener('click',function(){showTool('plan');});}
       var c=el('button','secondary-button sd-pd-close','Close');c.type='button';c.title='Back to the Jobs list (Esc)';c.addEventListener('click',function(){sdPaneDrawerClose();});bar.appendChild(c);pane.insertBefore(bar,pane.firstChild);});
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-sd-drawer');if(sdPd.id===id){sdPaneDrawerClose();}else{sdPaneDrawer(id);}});});
@@ -41685,7 +41685,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(!rows.childNodes.length){var tr=el('tr'),td=el('td','vm-note','No VMs in this view.');td.colSpan=8;tr.appendChild(td);rows.appendChild(tr);}
     mpPaneRender(p,shownVms);
   }
-  // Plan settings explains itself (rule 359, James 2026-12-21: "not much information on such a big slide out"):
+  // Plan settings explains itself (rule 361, James 2026-12-21: "not much information on such a big slide out"):
   // a state chip, a progress bar with the last and next activity, labeled setting cards that each open
   // Change settings, and the actions grouped as Run, Cutover and Plan. It never lists the VMs (rule 316).
   function mpRenderOverview(p){
