@@ -1,0 +1,390 @@
+package screens
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// The ways that end in Jobs (renderNwTaskWhen, renderNwTaskReview,
+// nwStartTask): Start creates or joins a plan in Jobs with the picked
+// work and opens it there.
+
+// renderTaskWhen is renderNwTaskWhen.
+func (m *NewMigration) renderTaskWhen() {
+	m.add(nwHeading("When does this plan run?"))
+	m.add(formHelp("Your plan is created in Jobs right when you press Start on the next screen. Nothing runs against the servers until you start the copies, test or cut over from Jobs."))
+	note := map[string]string{
+		"vms":     "Each VM keeps its own state under this plan in Jobs: copy while it runs, cut over one by one, or open its Move VMs panel when you are ready.",
+		"shares":  "From Jobs you can open Move file shares to check free space, copy shares while users keep working, schedule repeats and cut over.",
+		"sqldbs":  "From Jobs you can open Move SQL databases to start log shipping or backup/restore, run a test database, and cut over.",
+		"roles":   "From Jobs you can open Restore to inspect, configure changes and restore roles with automatic rollback.",
+		"images":  "From Jobs you can open Convert disk images to run the conversion, apply Windows fix-ups and send disks to a host.",
+		"servers": "",
+	}[m.source]
+	if note != "" {
+		m.add(formHelp(note))
+	}
+}
+
+// asLoad reads /api/servers for the plans and rows Start uses (nwSrvLoad).
+func (m *NewMigration) asLoad(done func(error)) {
+	api := m.api
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		var st JobsState
+		err := api.Get(ctx, "/api/servers", &st)
+		m.post(func() {
+			if err == nil {
+				m.as = &st
+			} else if m.as == nil {
+				m.as = &JobsState{Error: err.Error()}
+			}
+			if done != nil {
+				done(err)
+			}
+			m.rerender()
+		})
+	}()
+}
+
+// defaultTaskPlanName is nwDefaultTaskPlanName.
+func (m *NewMigration) defaultTaskPlanName() string {
+	prefix := map[string]string{"vms": "Move VMs", "servers": "Disk copy", "shares": "File shares", "images": "Disk conversion", "sqldbs": "SQL databases", "roles": "Server roles", "dcs": "Domain controller"}[m.source]
+	if prefix == "" {
+		prefix = "Migration"
+	}
+	base := prefix + " " + m.Now().Format("2006-01-02")
+	taken := map[string]bool{}
+	for _, p := range m.allPlans() {
+		taken[strings.ToLower(p.Name)] = true
+	}
+	if !taken[strings.ToLower(base)] {
+		return base
+	}
+	for n := 2; n <= 99; n++ {
+		c := base + " (" + strconv.Itoa(n) + ")"
+		if !taken[strings.ToLower(c)] {
+			return c
+		}
+	}
+	return base
+}
+
+type nwPlanRef struct{ ID, Name string }
+
+// allPlans is nwAllPlansList.
+func (m *NewMigration) allPlans() []nwPlanRef {
+	var out []nwPlanRef
+	if m.as == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, p := range m.as.Summary.Plans {
+		if p.ID != "" && !seen[p.ID] {
+			seen[p.ID] = true
+			out = append(out, nwPlanRef{p.ID, p.Name})
+		}
+	}
+	return out
+}
+
+// taskPlan is nwTaskPlanTarget.
+func (m *NewMigration) taskPlan() nwPlanRef {
+	c := m.planChoice
+	if c == "" || c == "new" {
+		return nwPlanRef{"new", strings.TrimSpace(m.name)}
+	}
+	for _, p := range m.allPlans() {
+		if p.ID == c {
+			return p
+		}
+	}
+	return nwPlanRef{c, c}
+}
+
+// taskKeys is nwTaskKeys for virtual machines.
+func (m *NewMigration) taskKeys() []string {
+	var rows []JobRow
+	if m.as != nil {
+		rows = m.as.Rows
+	}
+	var keys []string
+	for _, vm := range m.pickedVMs() {
+		key := ""
+		if m.method == "replicate" {
+			for _, r := range rows {
+				if (r.Kind == "job" || r.Kind == "agent") && strings.EqualFold(r.Name, vm.Name) {
+					key = r.Key
+					break
+				}
+			}
+		}
+		if key == "" {
+			for _, r := range rows {
+				if r.Kind == "move" && r.VM == vm.ID {
+					key = r.Key
+					break
+				}
+			}
+		}
+		if key == "" {
+			key = "vm:" + vm.ID
+		}
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+// taskChecks is nwTaskChecks for virtual machines.
+func (m *NewMigration) taskChecks() []nwChk {
+	var list []nwChk
+	add := func(s, t, fix string) { list = append(list, nwChk{S: s, T: t, Fix: fix}) }
+	picked := m.pickedVMs()
+	if len(picked) > 0 {
+		add("ok", plural(len(picked), "VM")+" chosen.", "")
+	} else {
+		add("block", "Tick the VMs to move in What.", "")
+	}
+	comp := m.st.ComputerName
+	switch {
+	case m.target == "here":
+		if m.st.VMware.HyperVHere {
+			add("ok", "This computer ("+comp+") is a Hyper-V host.", "")
+		} else {
+			add("block", "This computer ("+comp+") is not a Hyper-V host.", "")
+		}
+	case m.platform():
+		if m.pfConnected() {
+			add("ok", "Connected to "+vmTargetName(m.target)+".", "")
+		} else {
+			add("block", "Connect to "+vmTargetName(m.target)+" in Where.", "where")
+		}
+	case m.remote():
+		if m.hvr() != nil {
+			add("ok", "Connected to "+m.hvrName()+".", "")
+		} else {
+			add("block", "Connect to the Hyper-V host in Where.", "where")
+		}
+	default:
+		name := m.target
+		if t, ok := NwTargetInfo[m.target]; ok {
+			name = t[0]
+		}
+		add("ok", "Copies go to "+name+".", "")
+	}
+	return list
+}
+
+// taskSummary is nwTaskSummary for virtual machines.
+func (m *NewMigration) taskSummary(step int) string {
+	switch step {
+	case 0:
+		pk := m.pickedVMs()
+		return plural(len(pk), "VM") + ": " + nwNames(pk)
+	case 1:
+		if t, ok := NwTargetInfo[m.target]; ok {
+			return t[0]
+		}
+		return m.target
+	case 2:
+		if md := ModeByID(m.method); md != nil {
+			return md.Name
+		}
+		return m.method
+	case 3:
+		return "Starts from Jobs when you choose"
+	}
+	return ""
+}
+
+// taskWhy is nwWhyNot(4) for a way that ends in Jobs.
+func (m *NewMigration) taskWhy() string {
+	for _, c := range m.reviewChecks() {
+		if c.S == "block" {
+			return c.T
+		}
+	}
+	exp := m.taskPlan().Name
+	if exp == "" {
+		return "Name the plan."
+	}
+	if m.confirmStyle() != "none" && !(m.confirmed && m.confirmedFor == exp) {
+		return `Tick "I understand" to start ` + exp + "."
+	}
+	return ""
+}
+
+// renderTaskReview is renderNwTaskReview.
+func (m *NewMigration) renderTaskReview() {
+	if m.as == nil && !m.asAsked {
+		m.asAsked = true
+		m.asLoad(nil)
+	}
+	if (m.planChoice == "" || m.planChoice == "new") && m.name == "" {
+		m.name = m.defaultTaskPlanName()
+	}
+	m.add(nwHeading("Check and start"))
+	sum := ui.VBox(6)
+	for i, k := range []string{"What", "Where", "How", "When"} {
+		step := i
+		kl := ui.Text(k, 12.5, ui.WeightSemibold, ui.ToneMuted)
+		kl.FixedW = 120
+		v := ui.Text(m.taskSummary(i), 12.5, ui.WeightNormal, ui.ToneText)
+		v.Wrap = true
+		sum.Children = append(sum.Children, ui.HBox(10, kl, grow(v), ui.NewLinkButton("Change", func() { m.goStep(step) })))
+	}
+	m.add(sum)
+	m.add(nwHeading("Checks"))
+	checks := m.reviewChecks()
+	m.reviewHeader(checks)
+	list := ui.VBox(0)
+	shown := 0
+	for _, c := range checks {
+		if m.issuesOnly && c.S == "ok" {
+			continue
+		}
+		shown++
+		list.Children = append(list.Children, m.checkRow(c))
+	}
+	if shown == 0 && m.issuesOnly {
+		m.add(formHelp("No issues to show. Clear Hide passed checks to see all results."))
+	} else {
+		m.add(list)
+	}
+
+	opts := []ui.Option{{Value: "new", Text: "Create a new plan"}}
+	for _, p := range m.allPlans() {
+		opts = append(opts, ui.Option{Value: p.ID, Text: p.Name + m.planKindText(p.ID)})
+	}
+	choice := m.planChoice
+	if choice == "" {
+		choice = "new"
+	}
+	pick := pageSelect(opts, choice)
+	pick.Label = "Plan"
+	pick.Grow = 1
+	pick.OnChange = func(v string) {
+		m.planChoice, m.confirmed = v, false
+		m.rerender()
+	}
+	left := ui.VBox(4, formField("Plan", pick), formHelp("Every job lives under its plan in Jobs so you can watch, sync and cut over together."))
+	left.Grow = 1
+	two := ui.HBox(12, left)
+	if choice == "new" {
+		right := ui.VBox(4, formField("Name of this plan", m.nameField()), formHelp("Shown in Jobs."))
+		right.Grow = 1
+		m.nameF.FixedW = 0
+		m.nameF.Grow = 1
+		two.Children = append(two.Children, right)
+	} else {
+		two.Children = append(two.Children, grow(ui.Spacer()))
+	}
+	m.add(two)
+	exp := m.taskPlan().Name
+	if m.confirmStyle() != "none" {
+		if m.confirmedFor != exp {
+			m.confirmed = false
+		}
+		tick := ui.NewConfirmTick(m.taskTickText(exp), func(on bool) {
+			m.confirmed, m.confirmedFor = on, m.taskPlan().Name
+			m.renderNav()
+		})
+		tick.Checked = m.confirmed
+		m.tick = tick
+		m.add(formField("Confirm starting this plan", tick))
+	}
+	m.add(formHelp("Start adds this work to Jobs and opens it there, ready to run and track."))
+	if m.reviewErr != "" && !m.rechecking {
+		e := formHelp(m.reviewErr)
+		e.Tone = ui.ToneBad
+		m.add(e)
+	}
+}
+
+func (m *NewMigration) taskTickText(name string) string {
+	return "I understand Start creates or updates the plan " + name + " in Jobs"
+}
+
+// planKindText names an existing plan's kind as the page's picker does.
+func (m *NewMigration) planKindText(id string) string {
+	if m.as != nil {
+		for _, r := range m.as.Rows {
+			if (r.Plan == id || r.Group == id) && r.Kind == "job" {
+				return " (replication plan)"
+			}
+		}
+	}
+	return " (migration plan)"
+}
+
+// startTask is nwStartTask for virtual machines.
+func (m *NewMigration) startTask() {
+	if m.busy || m.whyNot(4) != "" {
+		return
+	}
+	tgt := m.taskPlan()
+	keys := m.taskKeys()
+	body := map[string]any{"action": "newplan", "name": tgt.Name, "keys": keys}
+	if tgt.ID != "new" {
+		body = map[string]any{"action": "joinplan", "plan": tgt.ID, "keys": keys}
+	}
+	m.busy, m.errText = true, ""
+	m.renderNav()
+	api := m.api
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		var out json.RawMessage
+		err := api.Post(ctx, "/api/servers", body, &out)
+		m.post(func() {
+			m.busy = false
+			if err != nil {
+				m.errText = err.Error()
+				m.rerender()
+				return
+			}
+			pid := tgt.ID
+			if pid == "new" {
+				pid = nwPlanIDOf(out)
+			}
+			focus := ""
+			if len(keys) > 0 {
+				focus = keys[0]
+			}
+			m.draftDone()
+			m.reset()
+			m.rerender()
+			if m.OpenJobs != nil {
+				m.OpenJobs(pid, tgt.Name, focus)
+			}
+		})
+	}()
+}
+
+// nwPlanIDOf reads data.plan.id, or data.plan when it is the id itself.
+func nwPlanIDOf(raw json.RawMessage) string {
+	var v struct {
+		Plan json.RawMessage `json:"plan"`
+	}
+	if json.Unmarshal(raw, &v) != nil || len(v.Plan) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(v.Plan, &s) == nil {
+		return s
+	}
+	var p struct {
+		ID any `json:"id"`
+	}
+	if json.Unmarshal(v.Plan, &p) == nil && p.ID != nil {
+		return fmt.Sprint(p.ID)
+	}
+	return ""
+}

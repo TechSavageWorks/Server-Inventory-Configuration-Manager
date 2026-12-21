@@ -99,7 +99,7 @@ func radioRow(value string, opts [][2]string, disabled map[string]bool, pick fun
 // renderWhen is renderNwWhen for a migration plan.
 func (m *NewMigration) renderWhen() {
 	if !m.isBatchPlan() {
-		m.add(formHelp("This way's schedule is still being moved to the native window."))
+		m.renderTaskWhen()
 		return
 	}
 	planWaves := 0

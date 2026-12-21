@@ -76,6 +76,11 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Tool[shell.AreaMigration] = "servers"
 		show()
 	}
+	wizard.OpenJobs = func(plan, planName, key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor(plan, planName, key)
+	}
 	wizard.OpenTool = func(tool string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()

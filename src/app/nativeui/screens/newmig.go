@@ -216,6 +216,8 @@ type NewMigration struct {
 	OpenPlan func(id string)
 	// OpenTool shows another tool (showTool), such as replicate.
 	OpenTool func(id string)
+	// OpenJobs is asOpenFor: Jobs with the plan searched and key picked.
+	OpenJobs func(plan, planName, key string)
 	Now      func() time.Time
 
 	ctx *ui.Ctx
@@ -287,6 +289,12 @@ type NewMigration struct {
 	hvOther, hvPicked      bool
 	hvBusy, hvMsgBad       bool
 	hvMsg                  string
+
+	// as is the /api/servers answer the Jobs-ending ways read (nwAs);
+	// planChoice is nw.other.planChoice: new or an existing plan's id.
+	as         *JobsState
+	asAsked    bool
+	planChoice string
 
 	// The platform connection's fields (nw.pfServer, pfUser, pfNode); the
 	// secret is held only until Connect sends it.
@@ -585,6 +593,7 @@ func (m *NewMigration) reset() {
 	m.startMode, m.startAt, m.waveMode, m.waves, m.cut = "now", "", "", map[string]int{}, map[int]*nwCut{}
 	m.methods, m.rdm, m.rdmAgent = map[string]string{}, map[string]*nwRdm{}, nil
 	m.draftID, m.draftName, m.draftNote = "", "", ""
+	m.planChoice = ""
 	m.dry, m.rowsChosen, m.statusFilter, m.statusSticky = DryRun{}, map[string]bool{}, "", ""
 	m.name, m.confirmed, m.confirmedFor, m.planID, m.reviewErr, m.recheckedAt, m.checkMsg = "", false, "", "", "", "", ""
 }
@@ -611,6 +620,8 @@ func (m *NewMigration) render() {
 	case 4:
 		if m.isBatchPlan() {
 			m.renderReview()
+		} else if m.source == "vms" {
+			m.renderTaskReview()
 		} else {
 			m.add(formHelp("This step is still being moved to the native window."))
 		}
@@ -654,6 +665,9 @@ func (m *NewMigration) renderStepper() {
 }
 
 func (m *NewMigration) stepSummary(i int) string {
+	if !m.isBatchPlan() && m.source == "vms" && i < 4 {
+		return m.taskSummary(i)
+	}
 	switch i {
 	case 0:
 		if m.source == "vms" {
@@ -798,7 +812,10 @@ func (m *NewMigration) whyNot(step int) string {
 		}
 	case 4:
 		if !m.isBatchPlan() {
-			return "This step is still being moved to the native window."
+			if m.source != "vms" {
+				return "This step is still being moved to the native window."
+			}
+			return m.taskWhy()
 		}
 		return m.reviewWhy()
 	}

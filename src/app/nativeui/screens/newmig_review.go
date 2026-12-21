@@ -526,7 +526,12 @@ func (m *NewMigration) checks() []nwChk {
 
 // reviewChecks is nwReviewChecks.
 func (m *NewMigration) reviewChecks() []nwChk {
-	rows := m.checks()
+	var rows []nwChk
+	if m.isBatchPlan() {
+		rows = m.checks()
+	} else {
+		rows = m.taskChecks()
+	}
 	if m.reviewErr != "" {
 		rows = append(rows, nwChk{S: "block", T: m.reviewErr, Fix: "retry"})
 	}
@@ -596,7 +601,13 @@ func (m *NewMigration) fixAll() {
 	}
 }
 
-const nwReviewScope = "Uses the current VM inventory and plan list. Read the source again in What to refresh inventory."
+// reviewScope is nwReviewScope.
+func (m *NewMigration) reviewScope() string {
+	if m.isBatchPlan() {
+		return "Uses the current VM inventory and plan list. Read the source again in What to refresh inventory."
+	}
+	return "Checks the plan and available inventory. Run the workload checks in its tool before moving data."
+}
 
 // planName is nw.name, filled the first time Review shows.
 func (m *NewMigration) planName() string { return strings.TrimSpace(m.name) }
@@ -830,6 +841,7 @@ func (m *NewMigration) renderReview() {
 	m.preflightRow()
 
 	name := m.nameField()
+	name.FixedW, name.Grow = 480, 0
 	m.add(formField("Name of this migration", ui.HBox(0, name, ui.Spacer())), formHelp("Shown in the status and in Migration plans."))
 	if st := m.confirmStyle(); st == "tick" {
 		if m.confirmedFor != m.planName() {
@@ -854,6 +866,9 @@ func (m *NewMigration) nameField() *ui.TextField {
 			m.name = s
 			if m.tick != nil {
 				m.tick.Text = "I understand Start creates the migration " + strings.TrimSpace(s) + " and schedules its timed cutovers"
+				if !m.isBatchPlan() {
+					m.tick.Text = m.taskTickText(strings.TrimSpace(s))
+				}
 				if m.confirmedFor != strings.TrimSpace(s) {
 					m.tick.Checked, m.confirmed = false, false
 				}
@@ -888,6 +903,7 @@ func (m *NewMigration) reviewHeader(checks []nwChk) {
 	fa := ui.SecondaryButton(ft, "", m.fixAll)
 	fa.Disabled = len(safe) == 0 || m.locked() || m.vddkBusy || m.rechecking
 	fa.Tooltip = "Review eligible fixes below. Snapshot removal still needs confirmation."
+	fa.Hidden = !m.isBatchPlan()
 	row := ui.HBox(8, count, ui.Spacer(), hide, save, re, fa)
 	row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 6
 	m.add(row)
@@ -906,7 +922,7 @@ func (m *NewMigration) reviewHeader(checks []nwChk) {
 			}
 		}
 	}
-	scope := nwReviewScope
+	scope := m.reviewScope()
 	if m.recheckedAt != "" {
 		scope += " Results checked again at " + m.recheckedAt + "."
 	}
@@ -1285,11 +1301,14 @@ func (m *NewMigration) saveChecklist() {
 	}
 	checks := m.reviewChecks()
 	name := m.planName()
+	if !m.isBatchPlan() {
+		name = m.taskPlan().Name
+	}
 	if name == "" {
 		name = "New migration"
 	}
 	lines := []string{"Migration readiness", m.Now().UTC().Format(time.RFC3339), "Plan   " + name,
-		"What   " + m.stepSummary(0), "Where   " + m.stepSummary(1), "How   " + m.stepSummary(2), nwReviewScope, reviewCounts(checks), ""}
+		"What   " + m.taskSummary(0), "Where   " + m.taskSummary(1), "How   " + m.taskSummary(2), m.reviewScope(), reviewCounts(checks), ""}
 	labels := map[string]string{"block": "Error", "warn": "Warning", "unknown": "Not checked", "ok": "Passed"}
 	for _, c := range checks {
 		lines = append(lines, labels[c.S]+"   "+c.T, "")
@@ -1330,6 +1349,18 @@ func (m *NewMigration) recheck() {
 	}
 	m.rechecking, m.reviewErr, m.recheckedAt, m.confirmed = true, "", "", false
 	m.rerender()
+	if !m.isBatchPlan() {
+		m.asLoad(func(err error) {
+			m.rechecking = false
+			if err != nil {
+				m.reviewErr = "Could not refresh the server list. Recheck before starting."
+				return
+			}
+			m.recheckedAt = m.Now().Format("3:04:05 PM")
+			m.load(false)
+		})
+		return
+	}
 	m.vddkLoad(true)
 	api := m.api
 	go func() {
@@ -1360,6 +1391,10 @@ func (m *NewMigration) recheck() {
 
 // startAsk is nwStartAsk: the prompt style asks in a window first.
 func (m *NewMigration) startAsk() {
+	if !m.isBatchPlan() {
+		m.startTask()
+		return
+	}
 	if m.busy || m.reviewWhy() != "" {
 		return
 	}

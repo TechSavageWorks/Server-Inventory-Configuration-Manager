@@ -193,7 +193,7 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 	u.Resize(ui.Size{W: 1366, H: 768})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-what")
 	m.onNext()
-	if m.step != 1 || m.foot.Why.Text != "Choose where the VMs are going." || m.stepper.Steps[0].Sum != "3 VMs" {
+	if m.step != 1 || m.foot.Why.Text != "Choose where the VMs are going." || m.stepper.Steps[0].Sum != "3 VMs: WEB01, WEB02, SQL02" {
 		t.Fatal("where", m.foot.Why.Text, m.stepper.Steps[0].Sum)
 	}
 	m.target = "here"

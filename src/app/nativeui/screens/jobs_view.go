@@ -32,6 +32,8 @@ type Jobs struct {
 
 	mu    sync.Mutex
 	state *JobsState
+	// openFor is an asOpenFor waiting for the next read.
+	openFor *jobsOpen
 	// vs is this computer's live move plan (GET /api/repl/volsync): the
 	// drives copied as files for the job it is bound to.
 	vs *VSState
@@ -406,6 +408,11 @@ func (j *Jobs) load() {
 			j.vs = vs
 		}
 		j.refresh()
+		if err == nil && j.openFor != nil {
+			o := *j.openFor
+			j.openFor = nil
+			j.applyOpenFor(o)
+		}
 	}
 	if j.Post != nil {
 		j.Post(apply)
@@ -896,6 +903,58 @@ func (j *Jobs) ShowPick(label string, keys map[string]bool) {
 	j.setMode(false)
 	j.view.Active = 0
 	j.refresh()
+}
+
+// jobsOpen is asOpenFor's options.
+type jobsOpen struct{ Plan, PlanName, Key string }
+
+// OpenFor is asOpenFor: every filter cleared, the plan's name searched
+// and key picked, once the list has its rows. The next read applies it
+// again with the rows New migration's Start just made.
+func (j *Jobs) OpenFor(plan, planName, key string) {
+	o := jobsOpen{plan, planName, key}
+	if j.state != nil {
+		j.applyOpenFor(o)
+	}
+	j.openFor = &o
+}
+
+func (j *Jobs) applyOpenFor(o jobsOpen) {
+	j.clearFilters()
+	j.setMode(false)
+	j.view.Active = 0
+	if o.Plan != "" && j.state != nil {
+		for _, r := range j.state.Rows {
+			if r.Plan == o.Plan || r.Group == o.Plan {
+				j.text = r.Name
+				if r.Group == o.Plan {
+					j.text = r.GroupName
+					if j.text == "" {
+						j.text = o.PlanName
+					}
+					if j.text == "" {
+						j.text = r.Name
+					}
+				}
+				break
+			}
+		}
+		if j.text == "" {
+			j.text = o.PlanName
+		}
+	} else if o.PlanName != "" {
+		j.text = o.PlanName
+	}
+	j.search.SetValue(j.text)
+	j.refresh()
+	if o.Key != "" && j.list != nil {
+		// asChosen holds only the new row.
+		j.list.Checked = map[string]bool{o.Key: true}
+		j.list.Select(o.Key)
+		if j.list.OnChecked != nil {
+			j.list.OnChecked()
+		}
+	}
 }
 
 // clearFilters is the filter bar's Show all.
