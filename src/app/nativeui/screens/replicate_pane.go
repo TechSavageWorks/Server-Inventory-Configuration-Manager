@@ -297,6 +297,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	kids = append(kids, r.rpLiveSteps(agentID, jobID)...)
 	kids = append(kids, r.rpAlsoBox(j)...)
 	kids = append(kids, r.seedBox(j)...)
+	rmKids, rmTasks := r.rmSection(agentID, jobID, j)
+	kids = append(kids, rmKids...)
 	var items []DriveItem
 	for _, d := range st.Disks {
 		items = append(items, DiskItemAt(d, st.JobStatus, spec.ID, r.meter, r.Now()))
@@ -358,6 +360,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if ownOther && own.Stale {
 		acts = append(acts, &ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})
 	}
+	acts = append(acts, rmTasks...)
 	if spec.CutoverAt != "" || busy {
 		text := "Cancel scheduled cutover"
 		if busy {

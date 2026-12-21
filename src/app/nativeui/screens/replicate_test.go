@@ -1278,3 +1278,58 @@ func TestReplicateLiveCutover(t *testing.T) {
 		t.Fatalf("keep waiting not posted: %v", api.posted())
 	}
 }
+
+func TestReplicateMonitoring(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	var v RmView
+	if err := json.Unmarshal([]byte(`{"confirmation":"c1","kind":"hyperv","kindWhy":"This computer is a Hyper-V host, so a VM is made from the copies.","canFailNow":true,
+	 "summary":"SQL01 has not answered for 5 minutes (10 missed checks).","settings":{"mode":"oneclick","beatSeconds":30,"missed":10,"witness":"192.0.2.1"},
+	 "status":{"state":"down","lastCheck":"2026-12-21T16:05:30Z"},"background":{"available":true,"reason":"The Target Service on HV01 can keep checking."}}`), &v); err != nil {
+		t.Fatal(err)
+	}
+	r.state.Monitors = map[string]RmView{"a1|j1": v}
+	r.list.Selected = "j|a1|j1"
+	r.showPane()
+	u.Layout()
+	var open, fail *ui.Task
+	for _, g := range r.tasks.Groups {
+		for _, tk := range g.Tasks {
+			switch tk.Text {
+			case "Failover monitoring…":
+				open = tk
+			case "Fail over now…":
+				fail = tk
+			}
+		}
+	}
+	if open == nil || fail == nil {
+		t.Fatal("no monitoring tasks")
+	}
+	open.OnClick()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-monitoring")
+	save := findButtonUI(u, "Save")
+	if save == nil {
+		t.Fatal("no monitoring drawer")
+	}
+	save.OnClick()
+	q.drain(func() bool { return strings.Contains(fmt.Sprint(api.posted()), "beatSeconds") })
+	if !strings.Contains(fmt.Sprint(api.posted()), "beatSeconds") {
+		t.Fatalf("settings not saved: %v", api.posted())
+	}
+	fail.OnClick()
+	u.Layout()
+	ok := findButtonUI(u, "I confirmed it cannot accept writes")
+	if ok == nil {
+		t.Fatal("no isolation question")
+	}
+	ok.OnClick()
+	u.Layout()
+	if findButtonUI(u, "Fail over now") == nil {
+		t.Fatal("no failover confirmation")
+	}
+}
