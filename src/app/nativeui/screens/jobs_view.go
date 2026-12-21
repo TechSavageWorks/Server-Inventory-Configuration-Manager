@@ -36,7 +36,10 @@ type Jobs struct {
 	// actErr is the last action's refusal, shown at the top of the details
 	// pane until the next action or another row is picked.
 	actErr string
-	busy   bool
+	// note is the last action's plain answer (Install agents), shown the
+	// same way.
+	note string
+	busy bool
 
 	filter, text, method string
 	tiles                *ui.StageTiles
@@ -88,7 +91,7 @@ func NewJobs(api API) *Jobs {
 	j.list = ui.NewList(j.columns(), func() []string { return j.keys })
 	j.list.Checks, j.list.RowH, j.list.Grow = true, 35, 1
 	j.list.Empty = "Nothing here yet."
-	j.list.OnSelect = func(string) { j.actErr = ""; j.showPane() }
+	j.list.OnSelect = func(string) { j.actErr, j.note = "", ""; j.showPane() }
 	j.list.OnChecked = func() { j.showPane(); j.relayout() }
 
 	j.body = ui.VBox(8)
@@ -467,6 +470,9 @@ func (j *Jobs) showBulk(sel []JobRow) {
 	if j.actErr != "" {
 		lines = append([]ui.Widget{ui.Text(j.actErr, 12, ui.WeightSemibold, ui.ToneBad)}, lines...)
 	}
+	if j.note != "" {
+		lines = append([]ui.Widget{formHelp(j.note)}, lines...)
+	}
 	j.body.Children = append(lines, note)
 	j.tasks.Head, j.tasks.Primary, j.tasks.Danger = "", nil, nil
 	var tasks []*ui.Task
@@ -551,6 +557,9 @@ func (j *Jobs) showPane() {
 	if j.actErr != "" {
 		lines = append(lines, ui.Text(j.actErr, 12, ui.WeightSemibold, ui.ToneBad))
 	}
+	if j.note != "" {
+		lines = append(lines, formHelp(j.note))
+	}
 	if r.Reason != "" {
 		lines = append(lines, ui.Text(r.Reason, 12, ui.WeightNormal, ui.ToneText))
 	}
@@ -617,7 +626,7 @@ func (j *Jobs) runKeys(action string, keys []string) {
 		err := j.api.Post(ctx, "/api/servers", map[string]any{"action": action, "keys": keys}, nil)
 		done := func() {
 			j.busy = false
-			j.actErr = ""
+			j.actErr, j.note = "", ""
 			if err != nil {
 				j.actErr = action + ": " + err.Error()
 				if name := actionName(action); name != "" {

@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -53,6 +54,7 @@ func (f *fakeAPI) Post(_ context.Context, path string, body, out any) error {
 	b, _ := json.Marshal(body)
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
+	m["_path"] = path
 	f.mu.Lock()
 	f.posts = append(f.posts, m)
 	f.mu.Unlock()
@@ -220,7 +222,45 @@ func TestTestFailoverDrawer(t *testing.T) {
 		t.Fatal(d.Title)
 	}
 	u.CloseOverlay(u.Overlays()[0])
-	if !j.openForm("wave", rows) || j.openForm("install", rows) {
+	if !j.openForm("wave", rows) || j.openForm("createjob", rows) {
 		t.Fatal("wave form / install")
+	}
+}
+
+func TestInstallDrawer(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &fakeAPI{rows: sampleRows()}
+	j := NewJobs(api)
+	q := make(uiThread, 16)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.load()
+	q.drain(func() bool { return len(j.keys) == 5 })
+	rows := []JobRow{{Key: "a", Host: "fs01.example.com"}, {Key: "b", Host: "sql01.example.com"}}
+	f := j.openInstall(j.ctx, rows)
+	d := u.Overlays()[0].Widget.(*ui.Drawer)
+	if d.Title != "Install the agent on the selected servers" || f.list.Value != "fs01.example.com\nsql01.example.com" {
+		t.Fatal(d.Title, f.list.Value)
+	}
+	fields := []*ui.TextField{f.user, f.pass, f.port}
+	fields[0].SetValue("EXAMPLE\\admin")
+	fields[1].SetValue("not-a-real-password")
+	fields[2].SetValue("80")
+	f.run.OnClick()
+	if len(api.posted()) != 0 || len(u.Overlays()) != 1 {
+		t.Fatal("port 80 was taken")
+	}
+	fields[2].SetValue("44390")
+	f.run.OnClick()
+	q.drain(func() bool { return !j.busy && len(u.Overlays()) == 0 })
+	p := api.posted()
+	if len(p) != 1 || p[0]["_path"] != "/api/repl/push" || p[0]["port"] != float64(44390) || p[0]["platform"] != "windows" || p[0]["user"] != "EXAMPLE\\admin" {
+		t.Fatalf("posts %v", p)
+	}
+	if fields[1].Value != "" || !strings.HasPrefix(j.note, "Installing the agent.") {
+		t.Fatal("password kept or no note")
 	}
 }

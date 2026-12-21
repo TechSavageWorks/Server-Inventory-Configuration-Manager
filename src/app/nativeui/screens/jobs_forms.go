@@ -166,6 +166,8 @@ func (j *Jobs) openForm(act string, rows []JobRow) bool {
 		j.openWave(j.ctx, rows)
 	case "test", "endtest":
 		j.openTest(j.ctx, act, rows)
+	case "install":
+		j.openInstall(j.ctx, rows)
 	default:
 		return false
 	}
@@ -173,4 +175,95 @@ func (j *Jobs) openForm(act string, rows []JobRow) bool {
 }
 
 // nativeForms are the form actions with a native form so far.
-var nativeForms = map[string]bool{"cutover": true, "wave": true, "test": true, "endtest": true}
+var nativeForms = map[string]bool{"cutover": true, "wave": true, "test": true, "endtest": true, "install": true}
+
+// openInstall is #asFormInstall: the servers' names (their hosts), what they
+// run, the account and password, and the agent port; it posts to
+// /api/repl/push as the page does, and clears the password either way.
+func (j *Jobs) openInstall(x *ui.Ctx, rows []JobRow) *installForm {
+	var hosts []string
+	for _, r := range rows {
+		if r.Host != "" {
+			hosts = append(hosts, r.Host)
+		}
+	}
+	list := ui.NewTextArea("", nil)
+	list.SetValue(strings.Join(hosts, "\n"))
+	list.Rows = 4
+	platform := ui.NewSelect([]ui.Option{{Value: "windows", Text: "Windows"}, {Value: "linux", Text: "Linux (SSH port 22)"}}, "windows", nil)
+	platform.PageLook = true
+	user := ui.NewTextField("EXAMPLE\\admin", nil)
+	user.Height = 28
+	pass := ui.NewTextField("", nil)
+	pass.Password, pass.Height = true, 28
+	port := ui.NewTextField("", nil)
+	port.SetValue("44390")
+	port.Height, port.FixedW = 28, 90
+	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	userF, passF := formField("Account", user), formField("Password", pass)
+	userF.Base().Grow, passF.Base().Grow = 1, 1
+	body := ui.VBox(12,
+		formHelp("Runs on this computer and installs the replication agent on each server: Windows through PowerShell remoting (WinRM with Kerberos, the signed program checked on the server before it runs), Linux over SSH. Each server is paired with this console by itself. Edit the list if a VM's name in the guest differs."),
+		formField("Servers (one per line)", list),
+		ui.HBox(12, formField("The servers run", platform), userF, passF),
+		formField("Agent port", port), status)
+	run := ui.PrimaryButton("Install agents", nil)
+	cancel := ui.SecondaryButton("Cancel", "", nil)
+	d := ui.NewDrawer("Install the agent on the selected servers", body, run, cancel)
+	var closeFn func()
+	syncRun := func() {
+		run.Disabled = j.busy || strings.TrimSpace(list.Value) == ""
+		j.relayout()
+	}
+	list.OnChange = func(string) { syncRun() }
+	cancel.OnClick = func() { pass.SetValue(""); closeFn() }
+	run.OnClick = func() {
+		p, err := strconv.Atoi(strings.TrimSpace(port.Value))
+		if err != nil || p < 1024 || p > 65535 {
+			status.Text = "Choose an agent port from 1024 to 65535."
+			j.relayout()
+			return
+		}
+		body := map[string]any{"hosts": strings.TrimSpace(list.Value), "user": strings.TrimSpace(user.Value), "password": pass.Value, "port": p, "platform": platform.Value}
+		pass.SetValue("")
+		j.busy = true
+		run.Disabled = true
+		status.Text = ""
+		d.SetStatus("Starting…")
+		go func() {
+			ctx, cancelCtx := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancelCtx()
+			err := j.api.Post(ctx, "/api/repl/push", body, nil)
+			done := func() {
+				j.busy = false
+				d.SetStatus("")
+				if err != nil {
+					status.Text = err.Error()
+					syncRun()
+					return
+				}
+				j.actErr = ""
+				j.note = "Installing the agent. Each server takes about a minute; its row changes to Agent installed when it answers."
+				closeFn()
+				j.showPane()
+				j.relayout()
+			}
+			if j.Post != nil {
+				j.Post(done)
+			} else {
+				done()
+			}
+			j.load()
+		}()
+	}
+	syncRun()
+	closeFn = d.Open(x)
+	return &installForm{list, user, pass, port, run}
+}
+
+// installForm is the Install agent drawer's inputs, for tests.
+type installForm struct {
+	list             *ui.TextArea
+	user, pass, port *ui.TextField
+	run              *ui.Button
+}
