@@ -282,3 +282,66 @@ func TestHvBuildFrom(t *testing.T) {
 		t.Fatalf("build from %v %v", h.mode, h.picks)
 	}
 }
+
+const hbStepsJSON = `"steps":[
+{"id":"roles","title":"Install roles","where":"each","detail":"Installs Hyper-V, Failover Clustering and Multipath I/O.","depends":[]},
+{"id":"network","title":"Create virtual switches","where":"each","detail":"Creates SET-Converged.","depends":["roles"]},
+{"id":"validate","title":"Validate the cluster","where":"here","detail":"Runs Test-Cluster.","depends":["network"]},
+{"id":"cluster","title":"Create the cluster","where":"here","detail":"Creates LAB-CLUSTER.","depends":["validate"]}],
+"results":{
+"roles":{"mode":"apply","revision":"r1","failed":true,"at":"2026-12-21T14:00:00Z","live":{"step":"roles","runs":[{"computer":"HV01.example.com","state":"failed","items":[{"text":"Install Hyper-V","state":"done","started":"2026-12-21T14:00:00Z","ended":"2026-12-21T14:01:10Z"},{"text":"Install Failover Clustering","state":"failed","error":"The source files could not be found.","raw":"0x800f081f","code":"800f081f"}]}]},"runs":[{"computer":"HV01.example.com","output":{"applied":["Install Hyper-V"],"error":"Install Failover Clustering: The source files could not be found."}}]},
+"network":{"mode":"preview","revision":"r1","approvable":true,"changes":2,"at":"2026-12-21T14:05:00Z","runs":[{"computer":"HV01.example.com","output":{"changes":["Create switch SET-Converged on NIC1","Move 192.0.2.11 to the switch"],"notes":["NIC1 carries the management address."]}}]}},
+"checks":{"runs":{"all":{"key":"all","revision":"r1","at":"2026-12-21T14:10:00Z","worst":"fail","counts":{"pass":3,"fail":1},"results":[
+{"id":"virt","number":2,"title":"Processor virtualization","target":"HV02.example.com","status":"fail","expected":"On","actual":"Off","evidence":["Get-CimInstance Win32_Processor: VirtualizationFirmwareEnabled False"],"fixId":"bios"},
+{"id":"identity","number":1,"title":"Windows build","target":"HV01.example.com","status":"pass","expected":"20348","actual":"20348"}]}},
+"clusterVMs":[{"name":"APP01","owner":"HVOLD1.example.com","state":"Online","memoryMB":4096},{"name":"SQL01","owner":"HVOLD1.example.com","state":"Online","memoryMB":32768}]},
+"checkFixes":{"bios":{"kind":"guidance","title":"Turn on virtualization in the BIOS"}},
+"checkCatalog":[{"id":"virt","gates":[{"step":"roles"}]}],"reportScopes":["HV01.example.com"]`
+
+func TestHvBuildBuildVerify(t *testing.T) {
+	h, api, u, q := newHbTest(t, `"serial":4,"revision":"r1","plan":`+hbPlanJSON+`,`+hbFactsJSON+`,`+hbStepsJSON+`,"user":""`)
+	h.page = 5
+	h.renderEditor()
+	u.Layout()
+	txt := hbTexts(h.sections[5])
+	for _, want := range []string{"Install roles", "Failed", `"Install Failover Clustering" failed on HV01.example.com: The source files could not be found.`, "Waits for step 1 (Install roles)", "Preview ", "Approve and apply…", "Check every step", "Standalone Hyper-V host"} {
+		if want == "Standalone Hyper-V host" {
+			if strings.Contains(txt, want) {
+				t.Fatal("cluster plan reads as standalone")
+			}
+			continue
+		}
+		if !strings.Contains(txt, want) {
+			t.Fatalf("build lacks %q:\n%s", want, txt)
+		}
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1000}, "hvbuild-build")
+	h.page = 6
+	h.renderEditor()
+	u.Layout()
+	txt = hbTexts(h.sections[6])
+	for _, want := range []string{"Verify everything", "1 failed", "Processor virtualization", "What to do", "Live migration test", "APP01 (on HVOLD1.example.com, 4 GB)", "Keep checking after the build", "Write report"} {
+		if !strings.Contains(txt, want) {
+			if want == "APP01 (on HVOLD1.example.com, 4 GB)" && h.lmVM == "APP01" {
+				continue
+			}
+			t.Fatalf("verify lacks %q:\n%s", want, txt)
+		}
+	}
+	if h.lmVM != "APP01" || h.lmNode != "HV01.example.com" {
+		t.Fatalf("lm default %q %q", h.lmVM, h.lmNode)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1000}, "hvbuild-verify")
+	// Approve and apply opens the approval with every change by computer.
+	h.dirty = false
+	h.s["plan"] = h.plan
+	h.apply("network", "Create virtual switches", hbResult(h.s, "network"), nil)
+	if h.lastTick == nil {
+		t.Fatal("apply dialog")
+	}
+	h.verify("all")
+	q.drain(func() bool { return api.last("/api/hvbuild/verify") != nil })
+	if r := api.last("/api/hvbuild/verify"); r["step"] != "all" {
+		t.Fatal(r)
+	}
+}
