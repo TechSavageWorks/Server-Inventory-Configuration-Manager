@@ -202,6 +202,12 @@ func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 	if path == "/api/repl/agent" && m["action"] == "receiverdisks" {
 		return json.Unmarshal([]byte(`{"folder":true,"disks":[],"from":"agent"}`), out)
 	}
+	if path == "/api/repl/readiness" && m["action"] == "verification" {
+		return json.Unmarshal([]byte(vrJSON), out)
+	}
+	if path == "/api/repl/readiness" && m["action"] == "trends" {
+		return json.Unmarshal([]byte(trendJSON), out)
+	}
 	if path == "/api/repl/job" && m["action"] == "log" {
 		return json.Unmarshal([]byte(`{"ok":true,"merged":true,"lines":["4:01:10 PM [old server] Round 41 started","4:01:52 PM [target server] Wrote 1.2 GB to disk 1","4:02:03 PM [old server] Live cutover of SQL01 began","4:02:40 PM [this computer] Final copy verified"]}`), out)
 	}
@@ -987,4 +993,56 @@ func TestReplicateJobDetails(t *testing.T) {
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-job-details")
 	d.OnClose()
+}
+
+const vrJSON = `{"ok":true,"readiness":{"revision":"r7","evaluated":"2026-12-21T08:55:00Z","checks":[
+ {"id":"test-failover","title":"Isolated test","status":"warn","detail":"One test copy still needs a recorded result."},
+ {"id":"application","title":"Applications","status":"fail","detail":"The orders page did not answer on the source."},
+ {"id":"services","title":"Destination startup","status":"pending","detail":"The saved plan runs after cutover."}]},
+ "verification":{"sequence":12,"rto":30,
+  "tests":[{"id":"t1","name":"SQL01-TEST","platform":"hyperv","server":"HV01","sourceVM":"SQL01","sourceID":"vm-1","vmID":"vm-t1","revision":"r7","recoveryPoint":"2026-12-21T08:30:00Z","started":"2026-12-21T08:40:00Z","updated":"2026-12-21T08:50:00Z","cleanup":"removed"}],
+  "apps":[{"kind":"https","target":"/orders/health","expected":"OK"},{"kind":"workflow","target":"Submit a test order","expected":"Order appears in the queue"}],
+  "appResults":[{"at":"2026-12-21T08:52:00Z","owner":"","status":"fail","note":"HTTP 503 from the page.","check":{"kind":"https","target":"/orders/health","expected":"OK"},"phase":"source","revision":"r7","endpoint":"sql01.example.com:443","origin":"Paired agent"}],
+  "servicePlan":{"mode":"start","timeout":60,"names":["MSSQLSERVER","SQLSERVERAGENT"],"saved":"2026-12-21T08:20:00Z"},
+  "findings":[{"id":"F-1","category":"application","title":"Orders page answers 503","events":[{"at":"2026-12-21T08:53:00Z","owner":"Alex Rivera","status":"assign","note":"Check the app pool on the source.","scope":{"phase":"source"}}]}]},
+ "review":{"token":"rv1","findings":[{"id":"F-1","owner":"Alex Rivera","state":"assign","allowed":["correct","exception"]}],"open":1,"resolved":0,"exceptions":0,"accepted":false,"pending":"One finding is still open."},
+ "links":[{"key":"app:1","category":"application","label":"HTTPS page · /orders/health","at":"2026-12-21T08:52:00Z"}],
+ "currentTests":{"t1":true},"live":true,"phase":"source","stops":["SQLSERVERAGENT","MSSQLSERVER"],"serviceCurrent":true}`
+
+const trendJSON = `{"ok":true,"trends":{"minutes":0,"observed":3600,"over":300,"unknown":600,
+ "periods":[{"minutes":60,"since":1797839400,"observed":3000,"over":300,"unknown":600}],
+ "samples":[{"at":1797836400,"state":"idle","goal":900,"age":240},{"at":1797837300,"state":"syncing","goal":900,"age":620},{"at":1797838200,"state":"syncing","goal":900,"age":1020},{"at":1797839100,"state":"idle","goal":900,"age":300},{"at":1797840000,"state":"idle","goal":900,"age":420},{"at":1797840900,"state":"idle","goal":900,"age":180}],
+ "passes":[{"seq":40,"at":"2026-12-21T07:30:00Z","kind":"disk","status":"ok","bytes":{"read":2147483648,"sent":1073741824,"written":1073741824}},{"seq":41,"at":"2026-12-21T08:00:00Z","kind":"disk","status":"ok","bytes":{"read":1073741824,"sent":536870912,"written":536870912}}],
+ "access":{"goal":30,"detail":"No production workflow has been confirmed yet."}}}`
+
+func TestReplicateVerification(t *testing.T) {
+	r, _, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	r.Now = func() time.Time { return time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC) }
+	v := r.openVerification("a1", "j1", "tests")
+	q.drain(func() bool { return v.data != nil })
+	if v.data == nil || len(v.body.Children) < 2 {
+		t.Fatal("verification not read")
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-verify-tests")
+	for _, tab := range []string{"apps", "services", "findings"} {
+		v.pickTab(tab)
+		u.Layout()
+		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "replicate-verify-"+tab)
+	}
+	v.pickTab("trends")
+	q.drain(func() bool { return v.trends != nil })
+	if v.trends == nil || len(v.trends.Samples) != 6 || v.trends.Passes[1].At != 1797840000 {
+		t.Fatalf("trends %+v", v.trends)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "replicate-verify-trends")
+	v.trendMode = "passes"
+	v.draw()
+	q.drain(func() bool { return v.trends != nil && v.trendMode == "passes" })
+	v.d.OnClose()
 }

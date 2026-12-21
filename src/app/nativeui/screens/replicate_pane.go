@@ -342,6 +342,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			r.openCutoverSettings(agentID, jobID, nil)
 		}})
 	}
+	acts = append(acts, &ui.Task{Text: "Verification…", Icon: "verify", OnClick: func() { r.openVerification(agentID, jobID, "tests") }},
+		&ui.Task{Text: "Recovery trends…", Icon: "clock", OnClick: func() { r.openVerification(agentID, jobID, "trends") }})
 	if t, _, _ := r.growJobInfo(agentID, jobID); t != "" && !busy {
 		acts = append(acts, &ui.Task{Text: "Extend target drive…", Icon: "disk", Disabled: off, Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { r.growJob(agentID, jobID) }})
 	}
