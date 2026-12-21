@@ -30,8 +30,11 @@ type Jobs struct {
 	Relayout func()
 	Now      func() time.Time
 
-	mu      sync.Mutex
-	state   *JobsState
+	mu    sync.Mutex
+	state *JobsState
+	// vs is this computer's live move plan (GET /api/repl/volsync): the
+	// drives copied as files for the job it is bound to.
+	vs      *VSState
 	loadErr string
 	// actErr is the last action's refusal, shown at the top of the details
 	// pane until the next action or another row is picked.
@@ -351,12 +354,16 @@ func (j *Jobs) load() {
 	defer cancel()
 	var st JobsState
 	err := j.api.Get(ctx, "/api/servers", &st)
+	vs, vsErr := j.readVolsync(ctx, st)
 	apply := func() {
 		if err != nil {
 			j.loadErr = err.Error()
 		} else {
 			j.loadErr = ""
 			j.SetState(&st)
+		}
+		if vsErr == nil {
+			j.vs = vs
 		}
 		j.refresh()
 	}

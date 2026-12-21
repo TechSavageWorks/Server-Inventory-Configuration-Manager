@@ -67,6 +67,17 @@ type DriveItem struct {
 	TechError                      string
 	Live                           *DriveLive
 	Disk                           *DiskStatus
+
+	// A drive copied as files (drivePairMetrics).
+	Pair    *VSPair
+	Plan    *VSPlan
+	Files   []VSFailedFile
+	ErrKind ErrKind
+	Snap    snapTel
+	Dest    string
+	NoPct   bool
+	Ex      *Excluded
+	Review  bool
 }
 
 // DriveLive is an item's liveInfo: the Current transfer facts.

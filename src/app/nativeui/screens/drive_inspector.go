@@ -17,8 +17,8 @@ import (
 // history, the error detail and Sync disk now (renderDriveInspector).
 
 // jobItems is driveItemsForJob for a row: its disks with the page's speed
-// measurement. Drives copied as files by a live target move come with that
-// screen.
+// measurement, then the drives a live target move on this computer copies
+// as files for the job.
 func (j *Jobs) jobItems(r JobRow) []DriveItem {
 	if r.JobStatus == nil {
 		return nil
@@ -30,7 +30,52 @@ func (j *Jobs) jobItems(r JobRow) []DriveItem {
 	for _, d := range r.JobStatus.Disks {
 		out = append(out, DiskItemAt(d, *r.JobStatus, r.Job, j.meter, j.Now()))
 	}
+	if pl := j.vs.PlanFor(r.Agent, r.Job); pl != nil {
+		agentErr := ""
+		if r.State == "unreachable" {
+			agentErr = r.Reason
+		}
+		for _, p := range ShownPairs(pl) {
+			out = append(out, PairItem(p, agentErr, pl, "this computer", j.Now()))
+		}
+	}
 	return out
+}
+
+// readVolsync reads this computer's live move plan when a row's job could
+// be bound to it (the page's vs.state for driveItemsForJob).
+func (j *Jobs) readVolsync(ctx context.Context, st JobsState) (*VSState, error) {
+	any := false
+	for _, r := range st.Rows {
+		if r.Job != "" {
+			any = true
+			break
+		}
+	}
+	if !any {
+		return nil, nil
+	}
+	var vs VSState
+	if err := j.api.Get(ctx, "/api/repl/volsync", &vs); err != nil {
+		return nil, err
+	}
+	return &vs, nil
+}
+
+// loadVolsync reads the plan again after an action and refreshes.
+func (j *Jobs) loadVolsync() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		var vs VSState
+		err := j.api.Get(ctx, "/api/repl/volsync", &vs)
+		j.onUI(func() {
+			if err == nil {
+				j.vs = &vs
+			}
+			j.refresh()
+		})
+	}()
 }
 
 // JobItems is driveItemsForJob without a speed measurement (tests).
@@ -188,6 +233,9 @@ type DriveInspector struct {
 	histSec *ui.Box
 	histMet *ui.Label
 	histBox *ui.Box
+	verSec  *ui.Box
+	verBox  *ui.Box
+	files   *fileSection
 	errSec  *ui.Box
 	errLbl  *ui.Label
 	errText *ui.Label
@@ -247,7 +295,10 @@ func (j *Jobs) openDriveInspector(r JobRow, key string) *DriveInspector {
 	errBox.Style = ui.Style{Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}, BorderW: 1, Radius: 8, Background: errFill, Border: errLine}
 	n.copyErr = ui.NewLinkButton("Copy error", n.copyError)
 	n.errSec = inspSection(n.errLbl, n.copyErr, errBox)
-	body := ui.VBox(14, n.diag, n.liveSec, n.histSec, n.errSec)
+	n.verBox = ui.VBox(0)
+	n.verSec = inspSection(ui.Text("Copy verification", 11, ui.WeightBold, ui.ToneMuted), nil, n.verBox)
+	n.files = n.newFileSection()
+	body := ui.VBox(14, n.diag, n.liveSec, n.verSec, n.histSec, n.errSec, n.files.sec)
 	n.retry = ui.SecondaryButton("Sync disk now", "", n.syncNow)
 	n.primary = ui.PrimaryButton("Open in Replicate servers", nil)
 	n.primary.Disabled, n.primary.Tooltip = true, "Replicate servers opens in the native window in a later step."
@@ -321,6 +372,8 @@ func (n *DriveInspector) render() {
 		p.Focusable, p.Cursor, p.Label = true, ui.CursorHand, x.Switch
 		p.OnClick = func() {
 			n.selected = x.Key
+			n.files.q = ""
+			n.files.filter.SetValue("")
 			n.say("", false)
 			n.render()
 			n.j.showPane()
@@ -328,7 +381,11 @@ func (n *DriveInspector) render() {
 		}
 		n.pills.Children = append(n.pills.Children, p)
 	}
-	n.dTone, n.dTitle.Text, n.dText.Text = DriveDiag(*it)
+	if it.Kind == "file" {
+		n.dTone, n.dTitle.Text, n.dText.Text = PairDiag(*it, n.server)
+	} else {
+		n.dTone, n.dTitle.Text, n.dText.Text = DriveDiag(*it)
+	}
 	n.extra.Children = nil
 	if it.Disk != nil && it.Disk.Forward != nil {
 		f := ui.Text("Next receiver: "+ForwardText(it.Disk.Forward, n.j.Now()), 12, ui.WeightNormal, ui.ToneMuted)
@@ -346,17 +403,48 @@ func (n *DriveInspector) render() {
 			n.liveT.Text = "Current transfer"
 		}
 		n.liveBox.Children = []ui.Widget{kvGrid(it.Live.Facts)}
+		if it.Live.CurFile != "" {
+			path := ui.Text(it.Live.CurFile, 12, ui.WeightNormal, ui.ToneText)
+			path.Wrap, path.Mono = true, true
+			n.liveBox.Gap = 6
+			n.liveBox.Children = append(n.liveBox.Children, ui.VBox(2, vLabel("Current file"), path))
+		}
+	}
+	n.verSec.Hidden = true
+	if it.Kind == "file" && it.Pair != nil {
+		if v := verifyBox(*it, "this computer"); v != nil {
+			n.verBox.Children = []ui.Widget{v}
+			n.verSec.Hidden = false
+		}
 	}
 	n.history(*it)
 	n.errSec.Hidden = it.TechError == ""
 	n.errLbl.Text = "Disk Replication Error Detail"
+	if it.Kind == "file" {
+		n.errLbl.Text = "Shadow Copy Error Detail"
+		if it.Waiting > 0 && !postErr.MatchString(it.TechError) {
+			n.errLbl.Text = "File Copy Error Detail"
+		}
+	}
 	n.errText.Text = it.TechError
+	n.files.render()
 	n.retry.Text = "Sync disk now"
-	n.retry.Disabled = it.Running || n.j.row(n.row).State == "paused"
+	paused := n.j.row(n.row).State == "paused"
+	n.retry.Disabled = it.Running || paused
+	if it.Kind == "file" {
+		n.retry.Text = "Retry shadow copy"
+		n.retry.Disabled = it.Running || paused || it.Badge == "Paused" || (n.j.vs != nil && n.j.vs.Running)
+	}
 }
+
+var postErr = regexp.MustCompile(`(?i)^Post\s+"https?:`)
 
 // syncNow is #rpDriveRetry for a disk: a sync round of the row.
 func (n *DriveInspector) syncNow() {
+	if it := n.item(); it != nil && it.Kind == "file" && it.Pair != nil {
+		n.retryShadow(it.Pair.Letter)
+		return
+	}
 	n.say("Starting sync round…", false)
 	n.j.run("sync", n.row)
 }
