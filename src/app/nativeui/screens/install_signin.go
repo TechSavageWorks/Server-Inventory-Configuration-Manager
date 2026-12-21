@@ -35,10 +35,17 @@ type installSignIn struct {
 	// network (the page's signInChoice without remote): it keeps My current
 	// sign-in for a local account and shows no note under it.
 	nearby bool
+	// cant, note and onCurrent are signInChoice's o.cant, o.note and
+	// o.onCurrent; held (o.held) starts the choice at A different account
+	// because an account the server already holds is never the sign-in.
+	cant      func() string
+	noteFn    func() string
+	onCurrent func()
+	held      bool
 }
 
 func (s *installSignIn) build() {
-	s.current = true
+	s.current = !s.held
 	s.cur = &radioOpt{Text: s.st.SignInLabel()}
 	s.oth = &radioOpt{Text: "A different account"}
 	s.cur.OnPick = func() {
@@ -47,6 +54,9 @@ func (s *installSignIn) build() {
 		}
 		s.current, s.picked = true, true
 		s.apply()
+		if s.onCurrent != nil {
+			s.onCurrent()
+		}
 	}
 	s.oth.OnPick = func() {
 		s.current, s.picked = false, true
@@ -66,7 +76,10 @@ func (s *installSignIn) build() {
 
 // reason is o.cant: why the current sign-in can't be used.
 func (s *installSignIn) reason() string {
-	if s.platform.Value == "linux" {
+	if s.cant != nil {
+		return s.cant()
+	}
+	if s.platform != nil && s.platform.Value == "linux" {
 		return "Linux servers are reached over SSH, which needs a Linux account (root or a sudo account) and its password."
 	}
 	return ""
@@ -89,7 +102,11 @@ func (s *installSignIn) apply() {
 		s.why.Text = "Your current sign-in cannot be used here: " + r
 	}
 	var notes []string
-	if c && !s.nearby {
+	if c && s.noteFn != nil {
+		if n := s.noteFn(); n != "" {
+			notes = append(notes, n)
+		}
+	} else if c && !s.nearby {
 		if n := s.st.LocalNote(); n != "" {
 			notes = append(notes, n)
 		}

@@ -75,12 +75,19 @@ func (app *application) openNativeWindow(address string) bool {
 	rep.Jobs = jobs
 	conv := screens.NewConvert(client)
 	conv.Relayout = relayout
+	dcs := screens.NewDomainControllers(client)
+	dcs.Relayout = relayout
 	var frame *shell.Frame
 	var show func()
 	conv.OpenJobs = func() {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()
 		jobs.OpenFor("", "", "task:convert")
+	}
+	dcs.OpenJobs = func(key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor("", "", key)
 	}
 	rep.OpenJobs = func(key string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
@@ -147,6 +154,12 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			conv.Stop()
 		}
+		if st.Area == shell.AreaMigration && tool == "dcmove" {
+			want = dcs
+			dcs.Start()
+		} else {
+			dcs.Stop()
+		}
 		if win != nil && frame.Content != want {
 			frame.SetContent(&win.UI.Ctx, want)
 		}
@@ -187,6 +200,7 @@ func (app *application) openNativeWindow(address string) bool {
 				wizard.Post = w.Post
 				rep.Post = w.Post
 				conv.Post = w.Post
+				dcs.Post = w.Post
 				jobs.Background()
 				jobsNet.Start()
 				app.mu.Lock()
