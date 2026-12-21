@@ -55,6 +55,7 @@ type JobRow struct {
 		Summary  string `json:"summary"`
 		Fix      string `json:"fix"`
 	} `json:"readiness"`
+	JobStatus *JobStatus `json:"jobStatus"`
 	LastRound *struct {
 		Mode string `json:"lastMode"`
 		Via  string `json:"lastVia"`

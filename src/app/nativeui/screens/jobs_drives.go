@@ -1,0 +1,418 @@
+package screens
+
+import (
+	"fmt"
+	"math"
+	"strings"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// A replication job's details (asPaneRender for a job): the meta strip
+// (rounds, recovery point, sent, readiness, cutover), its drive cards
+// (driveDiskMetrics as the Stage design pane draws them: name, amount,
+// a thin bar in the drive's tone) and the Network speed and Hard errors
+// boxes with the in-use files waiting for cutover (sdPaneGrid).
+
+// JobStatus is replJobStatus, the fields the pane reads.
+type JobStatus struct {
+	State         string       `json:"state"`
+	Rounds        int          `json:"rounds"`
+	RecoveryPoint string       `json:"recoveryPoint"`
+	LastDuration  float64      `json:"lastDurationSeconds"`
+	LastSent      int64        `json:"lastSent"`
+	TotalSent     int64        `json:"totalSent"`
+	Failures      int          `json:"failures"`
+	LastError     string       `json:"lastError"`
+	Disks         []DiskStatus `json:"disks"`
+}
+
+// DiskStatus is replDiskStatus.
+type DiskStatus struct {
+	Source    string `json:"source"`
+	Target    string `json:"target"`
+	Size      int64  `json:"size"`
+	Verified  bool   `json:"verified"`
+	Chunks    int    `json:"chunks"`
+	Done      int    `json:"done"`
+	Read      int64  `json:"read"`
+	Sent      int64  `json:"sent"`
+	WorkTotal int64  `json:"workTotal"`
+	WorkDone  int64  `json:"workDone"`
+	Error     string `json:"error"`
+	ResumedAt int64  `json:"resumedAt"`
+	DiskSize  int64  `json:"diskSize"`
+}
+
+// DriveItem is one drive card.
+type DriveItem struct {
+	Key, Name, Amount string
+	Pct               int
+	// Tone is the bar's color: danger, warning, active, good or muted.
+	Tone, Badge string
+	// Waiting is the in-use files waiting for cutover on this drive.
+	Waiting int
+	// Excluded is the card's note on data that stays behind.
+	Excluded string
+}
+
+// diskCover is rpDiskCover: how much of a resumed disk is covered.
+func diskCover(d DiskStatus) float64 {
+	if !(d.ResumedAt > 0 && d.DiskSize > 0 && d.WorkTotal > 0) {
+		return -1
+	}
+	f := math.Min(1, float64(d.WorkDone)/float64(d.WorkTotal))
+	return math.Min(1, (float64(d.ResumedAt)+float64(d.DiskSize-d.ResumedAt)*f)/float64(d.DiskSize))
+}
+
+// DiskItem is driveDiskMetrics for the card (speed and time left are
+// not on the Stage design card).
+func DiskItem(d DiskStatus, st JobStatus) DriveItem {
+	syncing := st.State == "syncing" || st.State == "cutting-over"
+	byData := syncing && d.Error == "" && d.WorkTotal > 0
+	cover := diskCover(d)
+	hasChunks := d.Chunks > 0
+	dp := 0
+	switch {
+	case hasChunks && byData && cover >= 0:
+		dp = int(math.Floor(cover * 100))
+	case hasChunks && byData:
+		dp = int(math.Min(100, math.Floor(float64(d.WorkDone)*100/float64(d.WorkTotal))))
+	case hasChunks && d.Error != "" && !(d.Done > 0):
+		dp = 0
+	case hasChunks:
+		dp = int(math.Floor(float64(d.Done) * 100 / float64(d.Chunks)))
+	case d.Error == "" && !syncing && st.Rounds > 0:
+		dp = 100
+	}
+	active := syncing && d.Error == "" && dp < 100
+	it := DriveItem{Key: "disk:" + d.Source, Name: d.Source, Pct: dp}
+	switch {
+	case d.Error != "":
+		it.Tone, it.Badge = "danger", "Failed"
+	case active:
+		it.Tone, it.Badge = "active", "Copying"
+	case d.Verified:
+		it.Tone, it.Badge = "good", "Verified"
+	case dp >= 100 || (!syncing && st.Rounds > 0):
+		it.Tone, it.Badge = "good", "Up to date"
+	case !hasChunks:
+		it.Tone, it.Badge = "muted", "Not started"
+	default:
+		it.Tone, it.Badge = "muted", "Waiting"
+	}
+	b := func(v int64) string { return BytesShort(float64(v)) }
+	checked := func() string {
+		s := b(d.Read)
+		if d.Size > 0 {
+			s += " of " + b(d.Size)
+		}
+		return s + " checked"
+	}
+	switch {
+	case d.Error != "":
+		if hasChunks && d.Read > 0 {
+			it.Amount = checked()
+		} else {
+			it.Amount = "Waiting for retry"
+		}
+	case hasChunks:
+		switch {
+		case d.WorkTotal > 0 && cover >= 0:
+			it.Amount = b(int64(math.Round(cover*float64(d.DiskSize)))) + " of " + b(d.DiskSize) + " copied"
+		case d.WorkTotal > 0:
+			it.Amount = b(d.WorkDone) + " of " + b(d.WorkTotal) + " copied"
+		default:
+			it.Amount = checked()
+		}
+	case st.Rounds > 0 && d.Size > 0:
+		sent := d.Sent
+		if sent == 0 {
+			sent = st.LastSent
+		}
+		it.Amount = b(sent) + " sent last round"
+	case d.Size > 0:
+		it.Amount = b(d.Size) + " disk"
+	default:
+		it.Amount = "Not started"
+	}
+	return it
+}
+
+// JobItems is driveItemsForJob for a job's own disks. Drives copied as
+// files by a live target move (vs.state pairs) come with that screen.
+func JobItems(r JobRow) []DriveItem {
+	if r.JobStatus == nil {
+		return nil
+	}
+	var out []DriveItem
+	for _, d := range r.JobStatus.Disks {
+		out = append(out, DiskItem(d, *r.JobStatus))
+	}
+	return out
+}
+
+// rpAge is the page's rpAge.
+func rpAge(sec float64) string {
+	s := math.Max(0, sec)
+	switch {
+	case s < 90:
+		return fmt.Sprintf("%d seconds", int(math.Round(s)))
+	case s < 7200:
+		return fmt.Sprintf("%d minutes", int(math.Round(s/60)))
+	case s < 172800:
+		return fmt.Sprintf("%.1f hours", s/3600)
+	}
+	return fmt.Sprintf("%.1f days", s/86400)
+}
+
+// formatCount is the page's formatCount (thousands commas).
+func formatCount(n int) string {
+	s := fmt.Sprint(n)
+	if n < 0 {
+		return s
+	}
+	var out []string
+	for len(s) > 3 {
+		out = append([]string{s[len(s)-3:]}, out...)
+		s = s[:len(s)-3]
+	}
+	return strings.Join(append([]string{s}, out...), ",")
+}
+
+// MetaStrip is .as-meta-strip's right side: label then bold value pairs.
+type MetaStrip struct {
+	ui.Node
+	Pairs [][2]string
+}
+
+var (
+	metaLabel = ui.Hex("#52647c")
+	metaValue = ui.Hex("#101828")
+)
+
+func (m *MetaStrip) fonts(x *ui.Ctx) (ui.Font, ui.Font) {
+	return x.Theme.SansFont(11, ui.WeightNormal), x.Theme.SansFont(11, ui.WeightSemibold)
+}
+
+func (m *MetaStrip) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	return ui.Size{W: avail.W, H: 19.9}
+}
+
+func (m *MetaStrip) Layout(_ *ui.Ctx, r ui.Rect) { m.Bounds = r }
+
+func (m *MetaStrip) Paint(x *ui.Ctx, c ui.Canvas) {
+	lf, vf := m.fonts(x)
+	w := 0.0
+	for i, p := range m.Pairs {
+		if i > 0 {
+			w += 10
+		}
+		w += c.MeasureText(lf, p[0]+" ").W + c.MeasureText(vf, p[1]).W
+	}
+	xx := m.Bounds.Right() - w
+	row := ui.Rect{X: m.Bounds.X, Y: m.Bounds.Y, W: m.Bounds.W, H: 15.9}
+	for i, p := range m.Pairs {
+		if i > 0 {
+			xx += 10
+		}
+		ui.TextCentered(c, lf, x.Theme.Themed(metaLabel, ui.TwinText), xx, row, p[0]+" ")
+		xx += c.MeasureText(lf, p[0]+" ").W
+		ui.TextCentered(c, vf, x.Theme.Themed(metaValue, ui.TwinText), xx, row, p[1])
+		xx += c.MeasureText(vf, p[1]).W
+	}
+}
+
+func (m *MetaStrip) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// DriveGrid is .sd-pane-grid: the drive cards on the left, the speed and
+// errors boxes and the in-use files on the right (42%, at least 220 px).
+type DriveGrid struct {
+	ui.Node
+	Items    []DriveItem
+	Speed    float64
+	Errors   int
+	Empty    string
+	EmptyErr string
+}
+
+var (
+	cardFill = ui.Hex("#f8f9fb")
+	cardLine = ui.Hex("#e4e8ef")
+	barBack  = ui.Hex("#f0f3f8")
+	kpiInk2  = ui.Hex("#475467")
+	toneBar  = map[string]ui.Color{"danger": ui.Hex("#c2413a"), "warning": ui.Hex("#d08a14"), "active": ui.Hex("#2563eb"), "good": ui.Hex("#1d8a52"), "muted": ui.Hex("#94a3b8")}
+)
+
+func (g *DriveGrid) cardH(it DriveItem) float64 {
+	if it.Excluded != "" {
+		return 67.2
+	}
+	return 43
+}
+
+func (g *DriveGrid) cols() (float64, float64) {
+	side := math.Max(220, g.Bounds.W*0.42)
+	return g.Bounds.W - side - 12, side
+}
+
+func (g *DriveGrid) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	h := 0.0
+	for i, it := range g.Items {
+		if i > 0 {
+			h += 6
+		}
+		h += g.cardH(it)
+	}
+	if len(g.Items) == 0 {
+		h = 20
+	}
+	side := 49.0
+	if n := g.waitingDrives(); n > 0 {
+		side += 10 + 8 + 15 + 4 + float64(n)*15 + 8 + 2
+	}
+	return ui.Size{W: avail.W, H: math.Max(h, side)}
+}
+
+func (g *DriveGrid) waitingDrives() int {
+	n := 0
+	for _, it := range g.Items {
+		if it.Waiting > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+func (g *DriveGrid) Layout(_ *ui.Ctx, r ui.Rect) { g.Bounds = r }
+
+func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
+	t := x.Theme
+	fill, line := t.Themed(cardFill, ui.TwinFill), t.Themed(cardLine, ui.TwinFill)
+	left, side := g.cols()
+	y := g.Bounds.Y
+	name, amount := t.MonoFont(13, ui.WeightBold), t.MonoFont(12, ui.WeightNormal)
+	if len(g.Items) == 0 {
+		f := t.SansFont(12.5, ui.WeightNormal)
+		ui.TextCentered(c, f, t.Ink2, g.Bounds.X, ui.Rect{X: g.Bounds.X, Y: y, W: left, H: 20}, "No disk has been copied yet.")
+	}
+	for _, it := range g.Items {
+		h := g.cardH(it)
+		r := ui.Rect{X: g.Bounds.X, Y: y, W: left, H: h}
+		c.FillRoundRect(r, 6, fill)
+		c.StrokeRoundRect(r, 6, 1, line)
+		in := ui.Rect{X: r.X + 13, Y: r.Y + 9, W: r.W - 26, H: h - 18}
+		top := ui.Rect{X: in.X, Y: in.Y, W: in.W, H: 15}
+		ui.TextCentered(c, name, t.Ink, in.X, top, ui.TextFits(c, name, it.Name, in.W*0.45))
+		aw := c.MeasureText(amount, it.Amount).W
+		ax := math.Max(in.X+in.W*0.45+12, in.Right()-aw)
+		ui.TextCentered(c, amount, t.Ink, ax, top, ui.TextFits(c, amount, it.Amount, in.Right()-ax))
+		if it.Excluded != "" {
+			pf := t.SansFont(10.5, ui.WeightNormal)
+			pw := c.MeasureText(pf, it.Excluded).W + 29
+			pr := ui.Rect{X: math.Max(ax, in.Right()-pw), Y: top.Bottom() + 4, W: pw, H: 20.2}
+			c.FillRoundRect(pr, 10, t.Themed(ui.Hex("#f6f8fc"), ui.TwinFill))
+			c.StrokeRoundRect(pr, 10, 1, line)
+			ink := t.Themed(metaLabel, ui.TwinText)
+			c.StrokeRoundRect(ui.Rect{X: pr.X + 6.5, Y: pr.Y + 4.6, W: 11, H: 11}, 5.5, 1.2, ink)
+			ui.TextCentered(c, t.SansFont(9, ui.WeightBold), ink, pr.X+10.8, ui.Rect{X: pr.X, Y: pr.Y + 4.6, W: pr.W, H: 11}, "i")
+			ui.TextCentered(c, pf, ink, pr.X+23, pr, it.Excluded)
+		}
+		bar := ui.Rect{X: in.X, Y: in.Bottom() - 4, W: in.W, H: 4}
+		c.FillRoundRect(bar, 2, t.Themed(barBack, ui.TwinFill))
+		c.StrokeRoundRect(bar, 2, 1, line)
+		if it.Pct > 0 {
+			col := toneBar[it.Tone]
+			c.FillRoundRect(ui.Rect{X: bar.X + 1, Y: bar.Y + 1, W: (bar.W - 2) * math.Min(100, float64(it.Pct)) / 100, H: 2}, 1, col)
+		}
+		y += h + 6
+	}
+	// The side: two boxes, then the in-use files.
+	sx := g.Bounds.X + left + 12
+	kw := (side - 8) / 2
+	box := func(i int, label, value string, zero bool) {
+		r := ui.Rect{X: sx + float64(i)*(kw+8), Y: g.Bounds.Y, W: kw, H: 49}
+		c.FillRoundRect(r, 6, fill)
+		c.StrokeRoundRect(r, 6, 1, line)
+		lf := t.SansFont(11, ui.WeightNormal)
+		ui.TextCentered(c, lf, t.Themed(kpiInk2, ui.TwinText), r.X+11, ui.Rect{X: r.X, Y: r.Y + 9, W: r.W, H: 14}, label)
+		vf, col := t.MonoFont(15, ui.WeightSemibold), t.Ink
+		if zero {
+			vf, col = t.MonoFont(15, ui.WeightMedium), t.Themed(kpiInk2, ui.TwinText)
+		}
+		ui.TextCentered(c, vf, col, r.X+11, ui.Rect{X: r.X, Y: r.Y + 23, W: r.W, H: 17}, value)
+	}
+	speed := "Idle"
+	if g.Speed > 0 {
+		speed = BytesShort(g.Speed) + "/s"
+	}
+	box(0, "Network speed", speed, !(g.Speed > 0))
+	box(1, "Hard errors", fmt.Sprint(g.Errors), g.Errors == 0)
+	if n := g.waitingDrives(); n > 0 {
+		tot := 0
+		for _, it := range g.Items {
+			tot += it.Waiting
+		}
+		h := 8 + 15 + 4 + float64(n)*15 + 8 + 2
+		r := ui.Rect{X: sx, Y: g.Bounds.Y + 59, W: side, H: h}
+		c.FillRoundRect(r, 6, fill)
+		c.StrokeRoundRect(r, 6, 1, line)
+		hf, rf, mf := t.SansFont(12, ui.WeightSemibold), t.SansFont(12, ui.WeightNormal), t.MonoFont(12, ui.WeightNormal)
+		ui.TextCentered(c, hf, t.Ink, r.X+11, ui.Rect{X: r.X, Y: r.Y + 9, W: r.W, H: 15}, "In-use files waiting for cut over ("+formatCount(tot)+")")
+		yy := r.Y + 9 + 15 + 4
+		for _, it := range g.Items {
+			if it.Waiting == 0 {
+				continue
+			}
+			row := ui.Rect{X: r.X, Y: yy, W: r.W, H: 15}
+			ui.TextCentered(c, rf, t.Ink, r.X+11, row, it.Name)
+			v := plural(it.Waiting, "file")
+			ui.TextCentered(c, mf, t.Ink, r.Right()-11-c.MeasureText(mf, v).W, row, v)
+			yy += 15
+		}
+	}
+}
+
+func (g *DriveGrid) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// jobBody is the job pane's body: strip, the running step and the grid.
+func (j *Jobs) jobBody(r JobRow) []ui.Widget {
+	st := JobStatus{}
+	if r.JobStatus != nil {
+		st = *r.JobStatus
+	}
+	var pairs [][2]string
+	rounds := formatCount(st.Rounds)
+	if st.LastDuration > 0 {
+		rounds += " (" + rpAge(st.LastDuration) + ")"
+	}
+	pairs = append(pairs, [2]string{"Rounds", rounds})
+	if rp := rpTime(st.RecoveryPoint); rp != "" {
+		pairs = append(pairs, [2]string{"Recovery point", FmtWhen(rp, j.Now(), false, false)})
+	}
+	if st.TotalSent > 0 {
+		pairs = append(pairs, [2]string{"Sent", BytesShort(float64(st.TotalSent))})
+	} else if st.Rounds > 0 {
+		pairs = append(pairs, [2]string{"Last round", BytesShort(float64(st.LastSent))})
+	}
+	if t, _, _ := ReadyHint(r); t != "" {
+		pairs = append(pairs, [2]string{"Readiness", t})
+	}
+	if r.State == "cutover" {
+		v := "Done"
+		if rpTime(r.CutOver) != "" {
+			v = FmtWhen(r.CutOver, j.Now(), false, false)
+		}
+		pairs = append(pairs, [2]string{"Cutover", v})
+	} else if Scheduled(r) {
+		pairs = append(pairs, [2]string{"Cutover", FmtWhen(r.CutoverAt, j.Now(), false, false)})
+	}
+	out := []ui.Widget{&MetaStrip{Pairs: pairs}}
+	if n := Now(r); n.Stack {
+		l := ui.Text(n.Title, 12, ui.WeightNormal, ui.ToneText)
+		l.Wrap = true
+		out = append(out, l)
+	}
+	out = append(out, &DriveGrid{Items: JobItems(r), Speed: float64(r.BytesPerSecond), Errors: st.Failures})
+	return out
+}

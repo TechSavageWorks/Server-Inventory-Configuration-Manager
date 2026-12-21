@@ -49,3 +49,23 @@ func TestNowCells(t *testing.T) {
 		t.Fatal("formats")
 	}
 }
+
+func TestDiskItems(t *testing.T) {
+	st := *dcStatus()
+	a, b := DiskItem(st.Disks[0], st), DiskItem(st.Disks[1], st)
+	if a.Tone != "good" || a.Pct != 100 || a.Amount != "120 GB of 120 GB checked" {
+		t.Fatalf("C: %+v", a)
+	}
+	if b.Tone != "danger" || b.Pct != 98 || b.Amount != "362 GB of 369 GB checked" {
+		t.Fatalf("D: %+v", b)
+	}
+	st.State = "syncing"
+	d := DiskStatus{Source: "E:", Chunks: 100, Done: 40, WorkTotal: 1000, WorkDone: 400, ResumedAt: 500, DiskSize: 1000}
+	e := DiskItem(d, st)
+	if e.Tone != "active" || e.Pct != 70 {
+		t.Fatalf("E: %+v", e)
+	}
+	if rpAge(180) != "3 minutes" || formatCount(12840) != "12,840" {
+		t.Fatal("formats")
+	}
+}

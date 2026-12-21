@@ -71,7 +71,7 @@ func (f *fakeAPI) Post(_ context.Context, path string, body, out any) error {
 func sampleRows() []JobRow {
 	return []JobRow{
 		{Key: "plan:p1:PRINT01", Kind: "plan", Method: "Migration plan", Name: "PRINT01", State: "finished", StateText: "Finished", Percent: -1, LastSync: "2026-12-20T15:14:00Z", Wave: 1, PlanName: "Branch office", Found: []RoleHit{{Role: "print"}}},
-		{Key: "job:a1:DC01", Kind: "job", Method: "Agent replication", Detail: "to HV02", Name: "DC01", State: "insync", StateText: "In sync", Percent: -1, Seeded: true, LastSync: "2026-12-20T11:08:00Z", Wave: 2, Found: []RoleHit{{Role: "dc"}, {Role: "dns"}}, Actions: []string{"cutover", "test", "sync", "pause"}, Readiness: readyRow(), LastRound: rctRound()},
+		{Key: "job:a1:DC01", Kind: "job", Method: "Agent replication", Detail: "to HV02", Name: "DC01", State: "insync", StateText: "In sync", Percent: -1, Seeded: true, LastSync: "2026-12-20T11:08:00Z", Wave: 2, Found: []RoleHit{{Role: "dc"}, {Role: "dns"}}, Actions: []string{"cutover", "test", "sync", "pause"}, Readiness: readyRow(), LastRound: rctRound(), JobStatus: dcStatus()},
 		{Key: "job:a2:BR-FS01", Kind: "job", Method: "Agent replication", Name: "BR-FS01", State: "seeding", StateText: "Initial copy", Percent: 42, BytesRead: 1, BytesPerSecond: 923795456, SecondsLeft: 240, Wave: 3, Actions: []string{"pause"}},
 		{Key: "job:a3:FS01", Kind: "job", Method: "Agent replication", Name: "FS01", State: "behind", StateText: "Behind", Reason: "The last copy is 3 hours old; FS01 did not answer.", Percent: -1, Seeded: true, Wave: 3, Actions: []string{"sync", "resume"}},
 		{Key: "vm:SQL01", Kind: "vm", Name: "SQL01", State: "notconfigured", StateText: "Not configured", Percent: -1, Roles: []string{"sql"}},
@@ -432,4 +432,11 @@ func TestServersView(t *testing.T) {
 		uu.Resize(ui.Size{W: 1366, H: 768})
 		nativeuitest.Render(t, uu, ui.Size{W: 1366, H: 768}, "live-servers-"+th.name)
 	}
+}
+
+func dcStatus() *JobStatus {
+	return &JobStatus{State: "idle", Rounds: 14, LastDuration: 180, RecoveryPoint: "2026-12-20T11:08:00Z", TotalSent: 871878361088, Disks: []DiskStatus{
+		{Source: "C:", Size: 128849018880, Chunks: 1920, Done: 1920, Read: 128849018880, Verified: true},
+		{Source: "D: Data", Size: 396210733056, Chunks: 5904, Done: 5800, Read: 389000000000, Error: "The receiver refused the copy."},
+	}}
 }

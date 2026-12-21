@@ -545,12 +545,15 @@ func (j *Jobs) showPane() {
 	if r.Attention != "" {
 		lines = append(lines, ui.Text(r.Attention, 12, ui.WeightNormal, ui.ToneWarn))
 	}
-	facts := [][2]string{{"How it moves", r.Method}, {"Detail", r.Detail}, {"Host", r.Host}, {"Last copy", LastText(r, j.Now())}, {"Wave / plan", WaveText(r, j.state)}}
-	for _, f := range facts {
-		if f[1] != "" {
-			k, v := ui.Text(f[0], 12, ui.WeightSemibold, ui.ToneMuted), ui.Text(f[1], 12, ui.WeightNormal, ui.ToneText)
-			k.Base().FixedW, v.Base().Grow = 110, 1
-			lines = append(lines, ui.HBox(8, k, v))
+	if r.Kind == "job" {
+		lines = append(lines, j.jobBody(r)...)
+	} else {
+		for _, f := range j.facts(r) {
+			if f[1] != "" {
+				k, v := ui.Text(f[0], 12, ui.WeightSemibold, ui.ToneMuted), ui.Text(f[1], 12, ui.WeightNormal, ui.ToneText)
+				k.Base().FixedW, v.Base().Grow = 110, 1
+				lines = append(lines, ui.HBox(8, k, v))
+			}
 		}
 	}
 	j.body.Children = lines
@@ -639,3 +642,67 @@ func (j *Jobs) Layout(x *ui.Ctx, r ui.Rect) {
 func (j *Jobs) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &j.Node) }
 
 func (j *Jobs) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// nextText is asNextText.
+func (j *Jobs) nextText(r JobRow) string {
+	switch r.State {
+	case "cutover":
+		return ""
+	case "paused":
+		return "Paused"
+	case "testing":
+		return "After the test"
+	}
+	if rpTime(r.NextSync) != "" {
+		return FmtWhen(r.NextSync, j.Now(), false, false)
+	}
+	return ""
+}
+
+// facts are the details pane's facts for a row other than a job
+// (asPaneRender's dpFacts): wave, how it moves, last copy, next sync,
+// cutover and details.
+func (j *Jobs) facts(r JobRow) [][2]string {
+	wave := "No wave"
+	if r.Wave > 0 {
+		wave = fmt.Sprint(r.Wave)
+	}
+	last := "Never"
+	if rpTime(r.LastSync) != "" {
+		last = FmtWhen(r.LastSync, j.Now(), false, false)
+	}
+	if r.LagSeconds >= 0 && rpTime(r.LastSync) != "" {
+		last += "  " + asAge(float64(r.LagSeconds)) + " old"
+	}
+	next := j.nextText(r)
+	if next == "" {
+		next = "None"
+	}
+	cut := "Not scheduled"
+	switch {
+	case r.State == "cutover" && rpTime(r.CutOver) != "":
+		cut = "Cut over " + FmtWhen(r.CutOver, j.Now(), false, false)
+	case r.State == "cutover":
+		cut = "Cut over"
+	case Scheduled(r):
+		cut = "Scheduled " + FmtWhen(r.CutoverAt, j.Now(), false, false)
+	}
+	return [][2]string{{"Wave", wave}, {"Moved by", r.Method}, {"Last copy", last}, {"Next sync", next}, {"Cutover", cut}, {"Details", r.Detail}}
+}
+
+// asAge is the page's asAge.
+func asAge(sec float64) string {
+	switch {
+	case sec < 60:
+		return "under a minute"
+	case sec < 3600:
+		return fmt.Sprintf("%d min", int(sec/60+0.5))
+	case sec < 172800:
+		m := int(float64(int(sec)%3600)/60 + 0.5)
+		if m > 0 {
+			return fmt.Sprintf("%d h %d min", int(sec)/3600, m)
+		}
+		return fmt.Sprintf("%d h", int(sec)/3600)
+	}
+	return fmt.Sprintf("%d days", int(sec/86400+0.5))
+}
