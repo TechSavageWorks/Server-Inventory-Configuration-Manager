@@ -169,3 +169,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.35 release preparation (2026-12-21). Drawers, windows, menus and tabs open with a short, gentle animation, left off over Remote Desktop, on Server Core, on slower computers and when Windows hides animations; Help > Settings > Animations chooses Automatic, On or Off (#1197, rule 357).
 
 3.6.36 release preparation (2026-12-21). Domain controller live moves from the two-DC lab: the directory keeps running for the final copy, the PDC trust check, the other-DC list, delayed receiver start and Roll back again (#1201, rule 358).
+
+3.6.37 release preparation (2026-12-21). The other DCs' SYSVOL replication (DFS Replication or NtFrs) is checked before and after a DC moves, with Start it (#1208, rule 359).
