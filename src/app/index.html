@@ -6056,6 +6056,9 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
 .kpi-tile.is-zero[aria-pressed="true"],
 .mp-stat.is-zero[aria-pressed="true"],
 .rp-stat.is-zero[aria-pressed="true"] { border-color: #2563eb; background: #eff6ff; }
+/* A count of 0 in Plan settings has nothing to show, so it does not look clickable (rule 356). */
+.mp-stat:disabled, .mp-stat:disabled:hover { cursor: default; box-shadow: none; opacity: 1; }
+.mp-stat.is-zero:disabled:hover { background: #f1f4f8; border-color: #e4e8ef; }
 
 .dock-top:has(.bw-panel[open]),
 .dock-top.bw-has-open { z-index: 35; }
@@ -7942,6 +7945,28 @@ html body #migMoreTools { display: none !important; }
 /* What to collect: the Setup / Collection / Report steps repeated the tabs above (James 2026-12-17: one way in). */
 html body #tabSetup .setup-layout > .sidebar { display: none; }
 html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
+/* Gentle motion (rule 357, James 2026-12-21): drawers slide in, windows and menus fade and settle,
+   tab contents fade in. Only while html has ui-motion (Help > Settings > Animations; Automatic
+   leaves them off on Remote Desktop, Server Core, slow computers and when Windows hides animations).
+   Opening only, never closing, so nothing waits for an animation; controls work from the first frame.
+   Only opacity and transform move, so nothing on the page shifts. No fill mode: once done, the
+   element keeps no transform or opacity that could change how fixed drawers inside it sit. */
+:root { --ui-ease: cubic-bezier(0.16, 1, 0.3, 1); --ui-t-drawer: 180ms; --ui-t-window: 160ms; --ui-t-pop: 120ms; --ui-t-tab: 140ms; }
+@keyframes uiDrawerIn { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes uiWindowIn { from { opacity: 0; transform: translateY(6px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes uiPopIn { from { opacity: 0; transform: translateY(-3px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes uiFadeIn { from { opacity: 0; } to { opacity: 1; } }
+html:not(.ui-motion) dialog[open], html:not(.ui-motion) dialog[open]::backdrop, html:not(.ui-motion) .act-pop,
+html:not(.ui-motion) .app-menu-pop, html:not(.ui-motion) .state-dd-menu, html:not(.ui-motion) .app-notice.app-toast { animation: none !important; }
+html.ui-motion dialog[open], html.ui-motion #settingsDialog.set-tabbed[open] { animation: uiWindowIn var(--ui-t-window) var(--ui-ease); }
+html.ui-motion dialog[open]::backdrop { animation: uiFadeIn var(--ui-t-window) ease-out; }
+html.ui-motion dialog.drawer-dialog[open], html.ui-motion dialog.drawer-dialog.mh-drawer-dialog[open],
+html.ui-motion .tool-pane.sd-pane-drawer, html.ui-motion .sd-fix-drawer:not([hidden]),
+html.ui-motion .ui-enter-drawer { animation: uiDrawerIn var(--ui-t-drawer) var(--ui-ease); }
+html.ui-motion .act-pop, html.ui-motion .app-menu-pop, html.ui-motion .state-dd-menu,
+html.ui-motion .ctx-menu { animation: uiPopIn var(--ui-t-pop) var(--ui-ease); }
+html.ui-motion .tab-panel.active, html.ui-motion .tool-pane.active:not(.sd-pane-drawer), html.ui-motion .set-panel:not([hidden]),
+html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animation: uiFadeIn var(--ui-t-tab) ease-out; }
 </style>
 </head>
 <body>
@@ -11324,12 +11349,13 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       <section class="set-panel" id="setPanelGeneral" role="tabpanel" aria-labelledby="setTabGeneral" data-set-panel="general">
         <div class="set-panel-head">
           <h3 class="set-panel-title">General</h3>
-          <p class="set-panel-desc">Confirmation prompts, time display, theme appearance, and automatic role detection.</p>
+          <p class="set-panel-desc">Confirmation prompts, time display, theme appearance, animations, and automatic role detection.</p>
         </div>
         <fieldset class="cfm-styles set-general" id="generalSettings"><legend class="sr-only">General</legend>
           <div class="set-row"><label class="set-name" for="cfmStyleSelect">Before an action changes a server, VM, plan or job</label><select id="cfmStyleSelect" data-setting="confirmStyle" aria-describedby="cfmStyleHint"><option value="tick">Tick a box (recommended)</option><option value="prompt">Ask in a dialog</option><option value="typed">Type the name</option><option value="none">Don't ask</option></select><small class="set-hint" id="cfmStyleHint"></small></div>
           <div class="set-row"><label class="set-name" for="timeFormatSelect">Show times as</label><select id="timeFormatSelect" data-setting="timeFormat" aria-describedby="timeFormatHint"><option value="12">12-hour (11:45 PM)</option><option value="24">24-hour (23:45)</option></select><small class="set-hint" id="timeFormatHint"></small></div>
           <div class="set-row"><label class="set-name" for="themeSelect">Appearance</label><select id="themeSelect" data-setting="theme" aria-describedby="themeHint"><option value="">Follow Windows</option><option value="light">Light</option><option value="dark">Dark</option></select><small class="set-hint" id="themeHint"></small></div>
+          <div class="set-row"><label class="set-name" for="motionSelect">Animations</label><select id="motionSelect" data-setting="motion" aria-describedby="motionHint"><option value="">Automatic</option><option value="on">On</option><option value="off">Off</option></select><small class="set-hint" id="motionHint"></small></div>
           <div class="set-row"><label class="set-name" for="roleDetectSelect">Find server roles</label><select id="roleDetectSelect" data-setting="roleDetect" aria-describedby="roleDetectHint"><option value="on">Automatically, inside running Windows VMs</option><option value="off">Only when I ask</option></select><small class="set-hint" id="roleDetectHint"></small></div>
         </fieldset>
         <div class="helper set-status" id="settingsStatus" role="status" aria-live="polite">Saved for your Windows account on this computer.</div>
@@ -11597,6 +11623,46 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function themeBuild(){if(themeSheet){return;}var src=document.querySelector('style');if(!src||!src.sheet){return;}
     var css=':root[data-theme="dark"]{color-scheme:dark}'+themeRules(src.sheet.cssRules).join('\n');
     themeSheet=document.createElement('style');themeSheet.id='themeDark';themeSheet.textContent=css;document.head.appendChild(themeSheet);}
+  // Gentle motion (rule 357, James 2026-12-21): one switch for every opening animation. The CSS animates
+  // drawers, windows, menus and tabs only while html has ui-motion. Help > Settings > Animations: On and
+  // Off decide; Automatic (the default) turns them on once the first state arrives, unless Windows is set
+  // not to show animations (reduced motion), the app reports a slower computer (Remote Desktop, Server
+  // Core, two or fewer processors, under 4 GB), the page draws under about 30 frames a second, or opening
+  // animations keep stuttering; then they stay off for this session. Closing never animates, so nothing
+  // waits, and a drawer or window works from its first frame.
+  var uiMo={set:'',host:null,ready:false,slow:'',runs:[],watching:false};
+  function uiMoReduced(){try{return !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch(e){return false;}}
+  function uiMoDevice(){var c=navigator.hardwareConcurrency||0,m=navigator.deviceMemory||0;if(c&&c<=2){return 'This computer has two or fewer processors.';}if(m&&m<2){return 'This computer has little memory.';}return '';}
+  // Why Automatic leaves animations off here now, in plain words; '' when it animates.
+  function uiMoWhyOff(){if(uiMoReduced()){return 'Windows is set not to show animations.';}if(uiMo.host&&uiMo.host.low){return uiMo.host.reason||'This computer is slower.';}return uiMoDevice()||uiMo.slow;}
+  function uiMoOn(){if(!uiMo.ready||uiMo.set==='off'){return false;}return uiMo.set==='on'||!uiMoWhyOff();}
+  function uiMoApply(){var on=uiMoOn(),h=document.documentElement;if(h.classList.contains('ui-motion')!==on){h.classList.toggle('ui-motion',on);}var s=document.getElementById('motionSelect');if(s&&typeof setHintFor==='function'){setHintFor(s);}}
+  function uiMoSync(state){var ui=(state&&state.ui)||{};uiMo.set=ui.motion==='on'||ui.motion==='off'?ui.motion:'';uiMo.host=(state&&state.motionHost)||null;if(!uiMo.ready){uiMo.ready=true;setTimeout(uiMoProbe,2500);}uiMoApply();}
+  // Frame rate: the middle of 24 frames, measured once while the window is shown.
+  function uiMoProbe(){if(document.visibilityState&&document.visibilityState!=='visible'){var w=function(){if(document.visibilityState==='visible'){document.removeEventListener('visibilitychange',w);setTimeout(uiMoProbe,1000);}};document.addEventListener('visibilitychange',w);return;}
+    var gaps=[],last=0,step=function(now){if(last){gaps.push(now-last);}last=now;if(gaps.length<24){requestAnimationFrame(step);return;}gaps.sort(function(a,b){return a-b;});if(gaps[12]>34){uiMo.slow='This computer draws the page slowly.';uiMoApply();}};requestAnimationFrame(step);}
+  // Stutter: an opening animation whose frames (after its first) leave a gap over 70 ms. Three of the
+  // last six turn Automatic off for the session.
+  document.addEventListener('animationstart',function(e){if(uiMo.watching||!/^ui(Drawer|Window|Pop|Fade)In$/.test(e.animationName)){return;}uiMo.watching=true;
+    var last=0,n=0,worst=0,f=function(now){if(last){n++;if(n>1){worst=Math.max(worst,now-last);}}last=now;if(n<8){requestAnimationFrame(f);return;}uiMo.watching=false;
+      uiMo.runs.push(worst>70);if(uiMo.runs.length>6){uiMo.runs.shift();}if(!uiMo.slow&&uiMo.runs.filter(Boolean).length>=3){uiMo.slow='Animations stuttered on this computer.';uiMoApply();}};requestAnimationFrame(f);},true);
+  // Play one opening animation on an element that was already on the page (a fold that became a drawer,
+  // a tab whose contents were redrawn). The class goes when it ends.
+  function uiMoEnter(n,cls){if(!n||!document.documentElement.classList.contains('ui-motion')){return;}if(n.classList.contains(cls)){n.classList.remove(cls);void n.offsetWidth;}n.classList.add(cls);
+    var done=function(e){if(e&&e.target!==n){return;}n.classList.remove(cls);n.removeEventListener('animationend',done);};n.addEventListener('animationend',done);setTimeout(done,600);}
+  (function(){
+    // A fold or log the user opens that shows as a fixed right drawer slides in. Only a user's click
+    // counts, so a drawer the page redraws while it is open never slides in again.
+    document.addEventListener('click',function(e){var s=e.target&&e.target.closest&&e.target.closest('summary'),d=s&&s.parentNode;if(d&&d.tagName==='DETAILS'&&!d.open){d._uiOpenAt=Date.now();}},true);
+    document.addEventListener('toggle',function(e){var d=e.target;if(!d||d.tagName!=='DETAILS'||!d.open||!d._uiOpenAt){return;}var at=d._uiOpenAt;d._uiOpenAt=0;if(Date.now()-at>1000||getComputedStyle(d).position!=='fixed'){return;}uiMoEnter(d,'ui-enter-drawer');},true);
+    // A tab whose page is redrawn in place (object pages, connection tabs, consoles) fades its page in.
+    // Tabs that show a panel of their own fade in through the CSS alone.
+    document.addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest('[role="tab"]');if(!b||b.getAttribute('aria-selected')==='true'||!document.documentElement.classList.contains('ui-motion')){return;}
+      requestAnimationFrame(function(){var id=b.getAttribute('aria-controls'),p=id?document.getElementById(id):null,box=b.closest('[role="tablist"]');box=box&&box.parentElement;
+        for(var i=0;i<2&&box&&!p;i++){p=Array.prototype.filter.call(box.querySelectorAll('[role="tabpanel"]'),function(x){return x.getClientRects().length>0;})[0]||null;box=box.parentElement;}
+        if(p&&!p.contains(b)&&p.getClientRects().length){uiMoEnter(p,'ui-enter-tab');}});});
+    try{var mq=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)');if(mq&&mq.addEventListener){mq.addEventListener('change',uiMoApply);}}catch(e){}
+  })();
   function themeSetting(){var v=latestState&&latestState.ui&&latestState.ui.theme;if(typeof v!=='string'){try{v=localStorage.getItem('simm.theme')||'';}catch(e){v='';}}return v==='light'||v==='dark'?v:'';}
   function themeResolve(v){if(v==='light'||v==='dark'){return v;}try{return window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){return 'light';}}
   function themeApply(v){var t=themeResolve(v);try{localStorage.setItem('simm.theme',v||'');}catch(e){}
@@ -17597,7 +17663,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(state&&state.ui){var tv=state.ui.theme||'';if(themeResolve(tv)!==themeNow){themeApply(tv);}else{try{localStorage.setItem('simm.theme',tv);}catch(e){}}}
     if(state.closing||(state.update&&state.update.status==='installing')){quiesceInterface('installing');return;}
     if(!latestState||latestState.runId!==state.runId){aclSkipPending=false;}
-    latestState=state;
+    latestState=state;uiMoSync(state);
     cfmApplyStyle();
     renderACLExport(state);
     renderUpdate(state.update,!!state.running);
@@ -18382,19 +18448,21 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     confirmStyle:{tick:'An "I understand" box beside the button says what will happen. Tick it, then press the button.',prompt:'Pressing the button opens a dialog that says what will happen, with Continue and Cancel.',typed:'Type the VM, server, plan or job name, or the number of servers.',none:'Actions run as soon as you press their button. Only for a test lab.'},
     timeFormat:{'12':'Every time in lists, details, logs and reports, in this computer\'s time zone.','24':'The same times on a 24-hour clock.'},
     theme:{'':'Light or dark, as Windows is set. It changes when Windows does.',light:'Dark text on light backgrounds.',dark:'Light text on dark backgrounds, easier on the eyes in a dark room.'},
+    motion:{'':'Drawers, windows and tabs open with a short, gentle animation, except on slower computers and over Remote Desktop.',on:'Always animate, also over Remote Desktop and on slower computers.',off:'Everything opens at once, without animation.'},
     roleDetect:{on:'Reads over PowerShell remoting, once a day per VM, which roles Windows runs (SQL Server, domain controller, DNS, DHCP, IIS, file and print sharing and more), so badges show what is real. Read only.',off:'Roles are read only by Detect roles again and the SQL Server and DC checks.'}
   };
-  function setValues(){return {confirmStyle:cfmStyle(),timeFormat:timeIs24()?'24':'12',theme:themeSetting(),roleDetect:latestState&&latestState.ui&&latestState.ui.noRoleDetect?'off':'on'};}
-  function setHintFor(sel){var h=byId(sel.getAttribute('aria-describedby'));if(h){h.textContent=(setHints[sel.getAttribute('data-setting')]||{})[sel.value]||'';}}
+  function setValues(){return {confirmStyle:cfmStyle(),timeFormat:timeIs24()?'24':'12',theme:themeSetting(),motion:uiMo.set,roleDetect:latestState&&latestState.ui&&latestState.ui.noRoleDetect?'off':'on'};}
+  function setHintFor(sel){var h=byId(sel.getAttribute('aria-describedby'));if(!h){return;}var key=sel.getAttribute('data-setting'),t=(setHints[key]||{})[sel.value]||'';
+    if(key==='motion'&&!sel.value){var why=uiMoWhyOff();t+=why?' Off here now: '+why:' On here now.';}h.textContent=t;}
   function setGeneralFill(){var v=setValues();Array.prototype.forEach.call(document.querySelectorAll('#generalSettings select[data-setting]'),function(sel){sel.value=v[sel.getAttribute('data-setting')];setHintFor(sel);});}
   byId('settingsDialog').addEventListener('change',function(e){
     var r=e.target;if(!r.matches||!r.matches('#generalSettings select[data-setting]')){return;}var key=r.getAttribute('data-setting'),before=setValues()[key],status=byId('settingsStatus'),body={};body[key]=r.value;if(key==='roleDetect'){body={noRoleDetect:r.value==='off'};}setHintFor(r);
-    if(key==='theme'){themeApply(r.value);}
+    if(key==='theme'){themeApply(r.value);}if(key==='motion'){uiMo.set=r.value;uiMoApply();}
     request('POST','/api/ui-settings',body,function(err,data){
-      if(err){status.textContent=err;status.className='helper set-status error';r.value=before;setHintFor(r);if(key==='theme'){themeApply(before);}return;}
+      if(err){status.textContent=err;status.className='helper set-status error';r.value=before;if(key==='theme'){themeApply(before);}if(key==='motion'){uiMo.set=before;uiMoApply();}setHintFor(r);return;}
       if(latestState){latestState.ui=(data&&data.ui)||Object.assign({},latestState.ui||{schema:1},body);}
       var name=r.options[r.selectedIndex].textContent;
-      status.textContent=key==='timeFormat'?'Saved. Times now show as '+fmtClock(new Date())+'.':key==='roleDetect'?'Saved. Server roles: '+name+'.':key==='theme'?'Saved. Appearance: '+name+'.':'Saved. Confirmations now: '+name+'.';status.className='helper set-status';
+      status.textContent=key==='timeFormat'?'Saved. Times now show as '+fmtClock(new Date())+'.':key==='roleDetect'?'Saved. Server roles: '+name+'.':key==='theme'?'Saved. Appearance: '+name+'.':key==='motion'?'Saved. Animations: '+name+'.':'Saved. Confirmations now: '+name+'.';status.className='helper set-status';
       if(latestState){renderState(latestState);}if(typeof renderNw==='function'&&activeTab==='wizard'){renderNw();}
       if(typeof mhRedrawForTimeFormat==='function'){mhRedrawForTimeFormat();}
     });
@@ -34898,7 +34966,20 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // Syncing), so a row never vanishes in the middle of its work.
   var asStick={filter:'',keys:{}};
   function asTileMatch(r){return asTileMatchV3(r);}
+  // Plan settings' count tiles show that plan's VMs in that state here, in
+  // their one home (James 2026-12-21: the tiles did nothing). A row shown
+  // stays shown while the filter is on, as with the stage tiles.
+  var asPlanPick=null;
+  function asPlanVM(r){var p=vmArr(mpState&&mpState.plans).filter(function(x){return x.id===r.plan;})[0];return p?vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0]||null:null;}
+  function asPlanPickMatch(r){
+    if(!asPlanPick){return true;}
+    if(r.kind!=='plan'||!r.plan||(asPlanPick.plan!=='*'&&r.plan!==asPlanPick.plan)){return false;}
+    if(asPlanPick.state==='total'||asPlanPick.keys[r.key]){return true;}
+    var v=asPlanVM(r);if(v&&mpMatches(v,asPlanPick.state)){asPlanPick.keys[r.key]=true;return true;}
+    return false;
+  }
   function asMatches(r){
+    if(!asPlanPickMatch(r)){return false;}
     if(!asTileMatch(r)&&!(asStick.filter===asFilter&&asStick.keys[r.key])){return false;}
     if(asMethodFilter&&(asMethodFilter==='job'?(r.kind!=='job'&&r.kind!=='agent'):r.kind!==asMethodFilter)){return false;}
     if(!custMatches(r.customer)){return false;}
@@ -34936,8 +35017,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(asStick.filter!==asFilter){asStick={filter:asFilter,keys:{}};}
     if(asFilter){rows.forEach(function(r){if(asTileMatch(r)){asStick.keys[r.key]=true;}});}
     var shown=asShown(),bar=byId('asFilterBar');bar.textContent='';
-    if(asFilter||asMethodFilter||asText||custFilterValue){
-      var label=asFilter?asFilterDisplayLabel(asFilter):(custFilterValue&&!asMethodFilter&&!asText?(custFilterValue===CUST_NONE?'No customer':custFilterValue):'Filtered');bar.appendChild(el('strong','',(label||'Filtered')+': '));
+    if(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick){
+      var label=asPlanPick?asPlanPick.label:asFilter?asFilterDisplayLabel(asFilter):(custFilterValue&&!asMethodFilter&&!asText?(custFilterValue===CUST_NONE?'No customer':custFilterValue):'Filtered');bar.appendChild(el('strong','',(label||'Filtered')+': '));
       bar.appendChild(document.createTextNode(vmPlural(shown.length,'server')+' of '+formatCount(rows.length)+'.'));
       var moved=shown.filter(function(r){return asFilter&&!asTileMatch(r);}).length;
       if(moved){bar.appendChild(el('span','as-sub',vmPlural(moved,'server')+' changed state since and '+(moved===1?'stays':'stay')+' in view.'));}
@@ -34945,7 +35026,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(hidden){var hb=el('span','as-filter-hidden',vmPlural(hidden,'more server')+' hidden by this filter '+(hidden===1?'is':'are')+' working now.');hb.setAttribute('data-as-hidden-working',String(hidden));bar.appendChild(hb);}
       var all=el('button','link-button','Show all');all.type='button';all.setAttribute('data-as-showall','');bar.appendChild(all);
     }
-    bar.classList.toggle('hidden',!(asFilter||asMethodFilter||asText||custFilterValue));
+    bar.classList.toggle('hidden',!(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick));
     renderAsCustomers(sum);
     renderAsSelectBy(rows);
     var body=byId('asRows'),fa=document.activeElement,fk=fa&&fa.matches&&fa.matches('#asRows tr[data-dp-id]')?fa.getAttribute('data-dp-id'):'';body.textContent='';
@@ -34972,7 +35053,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // first in their order, then replication plans by name, then the rows in
   // no plan. A head row spans the table and has no data-dp-id, so picking,
   // the details pane and sorting (inside its group) leave it alone.
-  function asFiltering(){return !!(asFilter||asMethodFilter||asText||custFilterValue);}
+  function asFiltering(){return !!(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick);}
   function asDrawGrouped(body,shown,sum){
     var plans=vmArr(sum.plans);
     if(!plans.length){shown.forEach(function(r){body.appendChild(asRowElement(r));});return;}
@@ -36656,7 +36737,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     cmdReturnFocus=null;
   }
   function asOpenFor(opts){
-    opts=opts||{};asFilter='';asMethodFilter='';byId('asMethod').value='';asText='';byId('asSearch').value='';
+    opts=opts||{};asPlanPick=null;asFilter='';asMethodFilter='';byId('asMethod').value='';asText='';byId('asSearch').value='';
     var focus=opts.key||'';
     showTool('servers');
     var apply=function(){
@@ -36683,7 +36764,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   byId('asJobFolder').addEventListener('input',asFormSync);
   byId('asSummary').addEventListener('click',function(e){var b=e.target.closest('[data-as-filter]');if(b){asSetFilter(b.getAttribute('data-as-filter'));}});
   byId('asSelCount').addEventListener('click',function(e){if(e.target.closest('[data-as-drophidden]')){asSelected().forEach(function(r){if(!asMatches(r)){delete asChosen[r.key];}});renderAs();}});
-  byId('asFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-as-showall]')){asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}if(custFilterValue){custSetFilter('');}else{renderAs();}}});
+  byId('asFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-as-showall]')){asPlanPick=null;asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}if(custFilterValue){custSetFilter('');}else{renderAs();}}});
   byId('asSearch').addEventListener('input',function(){asText=trimText(this.value);renderAs();});
   byId('asMethod').addEventListener('change',function(){asMethodFilter=this.value;renderAs();});
   byId('asSelectBy').addEventListener('change',function(){
@@ -41522,7 +41603,12 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(all){var np=vmArr(p.plans).length;byId('mpDetailSettings').textContent=vmPlural(np,'plan')+' · '+vmPlural(vmArr(p.vms).length,'VM')+'. Settings, pausing and deleting are per plan: choose a plan above.';}
     else byId('mpDetailSettings').textContent=p.server+(s.remoteHost?' to Hyper-V host '+(s.node||s.remoteHost)+(s.node&&s.node.toLowerCase()!==s.remoteHost.toLowerCase()?' in '+s.remoteHost:'')+', run from this computer':' to this Hyper-V host')+' · sync every '+mpDuration(s.syncMinutes*60)+' · '+s.concurrency+' at once · bandwidth '+p.throttle+(mpTime(s.startAt)?' · starts '+mpTime(s.startAt):'')+(s.cluster?' · highly available':'')+(s.disconnectSource?' · old VM disconnected after cutover':'')+(s.keepSourceName?'':' · old VM renamed MIGRATED '+(s.renameAfterHours?mpRenameWindowText(s.renameAfterHours)+' after cutover':'after cutover'))+(s.ejectMedia?' · CD/DVD images ejected before copying':'')+(s.fixUp?' · new VMs fixed up automatically':'')+(function(){var n=vmArr(p.vms).filter(function(v){return ovOwnKeys(v).length;}).length;return n?' · '+vmPlural(n,'VM')+' with settings of '+(n===1?'its':'their')+' own':'';})();
     var sum=byId('mpSummary');sum.textContent='';
-    mpTiles.forEach(function(t){var n=p.summary[t[0]]||0;var b=el('button','mp-stat'+(n&&t[2]?' '+t[2]:''));b.type='button';b.setAttribute('data-mp-filter',t[0]);b.setAttribute('aria-pressed',mpFilter===t[0]&&t[0]!=='total'?'true':'false');b.appendChild(el('strong','',formatCount(n)));b.appendChild(el('span','',t[1]));b.title='Show '+(t[0]==='total'?'every VM':t[1].toLowerCase()+' VMs');sum.appendChild(b);});
+    // Each count shows those VMs of the plan in the Jobs list, their one home (rule 356); a count of 0 has nothing to show.
+    var pickPlan=all?'*':p.id;
+    mpTiles.forEach(function(t){var n=p.summary[t[0]]||0;var b=el('button','mp-stat'+(n&&t[2]?' '+t[2]:''));b.type='button';b.setAttribute('data-mp-filter',t[0]);b.setAttribute('aria-pressed',asPlanPick&&asPlanPick.plan===pickPlan&&asPlanPick.state===t[0]?'true':'false');b.appendChild(el('strong','',formatCount(n)));b.appendChild(el('span','',t[1]));
+      var what=t[0]==='total'?'VM':t[1].toLowerCase()+' VM';
+      if(n){b.title='Show '+(all?'every plan\u2019s ':'this plan\u2019s ')+vmPlural(n,what)+' in the Jobs list';}else{b.disabled=true;b.setAttribute('data-why',t[0]==='total'?'This plan has no VMs.':'No VM of '+(all?'any plan':'this plan')+' is '+(t[0]==='waiting'?'waiting for its first copy':t[0]==='scheduled'?'scheduled for cutover':t[1].toLowerCase())+' now.');}
+      sum.appendChild(b);});
     var adv=all?'':mpAdvice(p);shortInto('mpAdvice',adv);byId('mpAdvice').classList.toggle('hidden',!adv);
     if(all){byId('mpGoBar').classList.add('hidden');}else{renderMpGoNoGo(p);mpRenderCutover(p);}
     mpRenderBoot(all?null:p);
@@ -42026,7 +42112,19 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var lw={},lm={};ids.forEach(function(id){if(id in mpListWaves){lw[id]=mpListWaves[id];}if(mpListMethods[id]){lm[id]=mpListMethods[id];}});
     mpPost({action:'create',name:trimText(byId('mpName').value),settings:s,vmIds:ids,waves:lw,methods:lm},'mpNewStatus',function(err,data){if(!err){mpEditing=null;mpPickText='';byId('mpPickFilter').value='';mpSelected=data.id||mpSelected;}});
   });
-  byId('mpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-mp-filter]');if(b){var f=b.getAttribute('data-mp-filter');mpFilter=(f===mpFilter||f==='total')?'':f;renderMp();}});
+  byId('mpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-mp-filter]');if(!b||b.disabled){return;}var f=b.getAttribute('data-mp-filter');
+    if(byId('tabPlans').getAttribute('data-pd-mode')==='settings'){mpShowInJobs(mpViewPlan(),f);return;}
+    mpFilter=(f===mpFilter||f==='total')?'':f;renderMp();});
+  // A count tile in Plan settings closes the drawer and shows those VMs in the Jobs list,
+  // with a filter line that names the plan and the state and has Show all (rule 356).
+  function mpShowInJobs(p,f){
+    if(!p){return;}var t=mpTiles.filter(function(x){return x[0]===f;})[0]||mpTiles[0];
+    asPlanPick={plan:p.all?'*':p.id,state:f,keys:{},label:(p.all?'All plans':p.name)+(f==='total'?'':' \u00b7 '+t[1])};
+    asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}
+    showTool('servers');if(typeof sdModeSet==='function'&&sdMode!=='jobs'){sdModeSet('jobs');}
+    if(asState){renderAs();}else{asLoad();}
+    var w=document.querySelector('#tabServers .as-table-wrap');if(w){w.scrollTop=0;}
+  }
   byId('mpFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-mp-filter]')){mpFilter='';renderMp();}});
   byId('mpRows').addEventListener('change',function(e){var cb=e.target.closest('[data-mp-row]');if(cb){var rk=cb.getAttribute('data-mp-row');mpRowsChosen[rk]=cb.checked;var tr=cb.closest('tr');if(tr){tr.classList.toggle('chosen',cb.checked);}syncMpButtons();var pl=mpViewPlan();if(pl){mpPaneRender(pl,mpShownVms(pl));}}});
   byId('mpAllRows').addEventListener('change',function(){var on=byId('mpAllRows').checked;Array.prototype.forEach.call(document.querySelectorAll('#mpRows input[data-mp-row]'),function(cb){cb.checked=on;mpRowsChosen[cb.getAttribute('data-mp-row')]=on;var tr=cb.closest('tr');if(tr){tr.classList.toggle('chosen',on);}});syncMpButtons();var pl=mpViewPlan();if(pl){mpPaneRender(pl,mpShownVms(pl));}});

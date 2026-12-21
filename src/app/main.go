@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.33"
-	collectorVersion   = "3.6.33"
+	appVersion         = "3.6.35"
+	collectorVersion   = "3.6.35"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -144,6 +144,7 @@ type stateResponse struct {
 	ACLExport               aclExportState         `json:"aclExport"`
 	CollectionPreferences   *collectionPreferences `json:"collectionPreferences,omitempty"`
 	UI                      uiSettings             `json:"ui"`
+	MotionHost              motionHost             `json:"motionHost"`
 	RoleDetect              roleDetectState        `json:"roleDetect"`
 	Production              pgView                 `json:"production"`
 	RecoveryPoints          vmPointPolicy          `json:"recoveryPoints"`
@@ -1488,6 +1489,7 @@ func (a *application) snapshot(since int) stateResponse {
 		ACLExport:               a.state.ACLExport,
 		CollectionPreferences:   a.collectionPreferences,
 		UI:                      a.uiSettings,
+		MotionHost:              readMotionHost(),
 		RoleDetect:              a.roleDetectStateLocked(),
 		Production:              a.prodGuard.View(),
 		RecoveryPoints:          a.pointPolicy,
