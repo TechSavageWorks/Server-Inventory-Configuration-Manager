@@ -42,21 +42,28 @@ type Jobs struct {
 	busy bool
 
 	filter, text, method string
-	tiles                *ui.StageTiles
-	view                 *ui.SegSwitch
-	search               *ui.TextField
-	stateSel, movedSel   *ui.Select
-	list                 *ui.List
-	srv                  *ui.List
-	groups               []ServerGroup
-	servers              bool
-	pane                 *ui.DetailsPane
-	body                 *ui.Box
-	tasks                *ui.TaskList
-	keys                 []string
-	byKey                map[string]JobRow
-	stop                 chan struct{}
-	ctx                  *ui.Ctx
+	// pickLabel and pickKeys are asPlanPick: a Plan settings count shown
+	// in the list (rule 356), with the filter bar's label.
+	pickLabel          string
+	pickKeys           map[string]bool
+	fbar               *NoteBox
+	fbarText           *ui.Label
+	fbarLabel          *ui.Label
+	tiles              *ui.StageTiles
+	view               *ui.SegSwitch
+	search             *ui.TextField
+	stateSel, movedSel *ui.Select
+	list               *ui.List
+	srv                *ui.List
+	groups             []ServerGroup
+	servers            bool
+	pane               *ui.DetailsPane
+	body               *ui.Box
+	tasks              *ui.TaskList
+	keys               []string
+	byKey              map[string]JobRow
+	stop               chan struct{}
+	ctx                *ui.Ctx
 }
 
 // NewJobs builds the screen; call Start to begin reading /api/servers.
@@ -87,9 +94,18 @@ func NewJobs(api API) *Jobs {
 	j.movedSel = ui.NewSelect(movedOptions, "", func(v string) { j.method = v; j.refresh() })
 	j.movedSel.PageLook, j.movedSel.FixedW = true, 90
 	bar := ui.HBox(6, j.view, j.search, j.stateSel, j.movedSel,
-		ui.SecondaryButton("Plan settings", "props", nil), ui.SecondaryButton("History", "migHistory", func() { j.openHistory() }),
+		ui.SecondaryButton("Plan settings", "props", func() { j.openPlanSettings() }), ui.SecondaryButton("History", "migHistory", func() { j.openHistory() }),
 		ui.Spacer(), ui.SecondaryButton("Columns…", "", nil), ui.SecondaryButton("Write reports…", "", nil))
 	bar.Align = ui.AlignCenter
+
+	j.fbarText = ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)
+	j.fbarText.Shrink = true
+	j.fbarLabel = ui.Text("", 12.5, ui.WeightBold, ui.ToneText)
+	showAll := ui.NewLinkButton("Show all", func() { j.clearFilters() })
+	j.fbar = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
+	j.fbar.Children = []ui.Widget{ui.HBox(4, j.fbarLabel, j.fbarText, showAll, ui.Spacer())}
+	j.fbar.Pad = ui.Insets{Top: 4, Right: 10, Bottom: 4, Left: 10}
+	j.fbar.Hidden = true
 
 	j.list = ui.NewList(j.columns(), func() []string { return j.keys })
 	j.list.Checks, j.list.RowH, j.list.Grow = true, 35, 1
@@ -112,7 +128,7 @@ func NewJobs(api API) *Jobs {
 	j.pane = ui.NewDetailsPane(j.body, j.tasks)
 
 	gap := func(h float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, h; return g }
-	root := ui.VBox(0, j.tiles, gap(16), bar, gap(24), j.list, j.srv, gap(8), j.pane)
+	root := ui.VBox(0, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.srv, gap(8), j.pane)
 	root.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}
 	j.Children = []ui.Widget{root}
 	j.Grow = 1
@@ -324,9 +340,21 @@ func (j *Jobs) refresh() {
 	j.groups = ServerGroups(rows)
 	j.keys = j.keys[:0]
 	for _, r := range rows {
-		if TileMatch(j.filter, r) && MethodMatch(j.method, r) && TextMatch(j.text, r) {
+		if j.pickMatch(r) && TileMatch(j.filter, r) && MethodMatch(j.method, r) && TextMatch(j.text, r) {
 			j.keys = append(j.keys, r.Key)
 		}
+	}
+	j.fbar.Hidden = !(j.filter != "" || j.method != "" || j.text != "" || j.pickKeys != nil)
+	if !j.fbar.Hidden {
+		label := j.pickLabel
+		if label == "" {
+			label = "Filtered"
+			if j.filter != "" {
+				label = optionText(stateOptions, j.filter)
+			}
+		}
+		j.fbarLabel.Text = label + ":"
+		j.fbarText.Text = plural(len(j.keys), "server") + " of " + formatCount(len(rows)) + "."
 	}
 	if j.list.Selected == "" || j.byKey[j.list.Selected].Key == "" || !contains(j.keys, j.list.Selected) {
 		j.list.Selected = j.firstPick()
@@ -713,4 +741,47 @@ func (j *Jobs) openHistory() *HistoryView {
 		return nil
 	}
 	return OpenHistory(j.ctx, j.api, j.onUI)
+}
+
+// pickMatch is asPlanPickMatch.
+func (j *Jobs) pickMatch(r JobRow) bool {
+	return j.pickKeys == nil || j.pickKeys[r.Key]
+}
+
+// ShowPick is mpShowInJobs: show only these rows, every other filter
+// cleared, in the Jobs view.
+func (j *Jobs) ShowPick(label string, keys map[string]bool) {
+	j.pickLabel, j.pickKeys = label, keys
+	j.filter, j.method, j.text = "", "", ""
+	j.stateSel.Value, j.movedSel.Value = "", ""
+	j.search.SetValue("")
+	j.setMode(false)
+	j.view.Active = 0
+	j.refresh()
+}
+
+// clearFilters is the filter bar's Show all.
+func (j *Jobs) clearFilters() {
+	j.pickLabel, j.pickKeys = "", nil
+	j.filter, j.method, j.text = "", "", ""
+	j.stateSel.Value, j.movedSel.Value = "", ""
+	j.search.SetValue("")
+	j.refresh()
+}
+
+func optionText(opts []ui.Option, v string) string {
+	for _, o := range opts {
+		if o.Value == v {
+			return o.Text
+		}
+	}
+	return v
+}
+
+// openPlanSettings opens Build & Move > Plan settings over the list.
+func (j *Jobs) openPlanSettings() *PlanSettings {
+	if j.ctx == nil {
+		return nil
+	}
+	return OpenPlanSettings(j.ctx, j.api, j.onUI, j.ShowPick)
 }

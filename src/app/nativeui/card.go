@@ -28,6 +28,12 @@ func NewToolCard(title string, onAbout func(), body ...Widget) *ToolCard {
 	return k
 }
 
+// AboutAtRight puts the About toggle at the header's right end, as a card
+// with no title shows it (Plan settings).
+func (k *ToolCard) AboutAtRight() {
+	k.head.Children = []Widget{k.title, Spacer(), k.About}
+}
+
 // Body is the card's content column.
 func (k *ToolCard) Body() *Box { return k.body }
 

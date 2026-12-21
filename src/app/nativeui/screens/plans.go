@@ -1,0 +1,1032 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Plan settings is Build & Move > Plan settings (#tabPlans, movebatch.go):
+// one migration plan's settings, counts and whole-plan actions, opened as
+// the page's pane drawer over the Jobs list. A plan's VMs are Jobs rows
+// (rule 324), so the counts show those VMs in the Jobs list (rule 356).
+
+// PlanVM is mbVMView, the fields the screen reads.
+type PlanVM struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Wave      int            `json:"wave"`
+	State     string         `json:"state"`
+	Seeded    bool           `json:"seeded"`
+	LastSync  string         `json:"lastSync"`
+	CutoverAt string         `json:"cutoverAt"`
+	TestedAt  string         `json:"testedAt"`
+	Test      map[string]any `json:"test"`
+	Roles     []string       `json:"roles"`
+	Overrides map[string]any `json:"overrides"`
+	Volumes   []struct {
+		Kind string `json:"kind"`
+	} `json:"volumes"`
+}
+
+// PlanSummary is mbSummary.
+type PlanSummary struct {
+	Total     int `json:"total"`
+	Waiting   int `json:"waiting"`
+	Copying   int `json:"copying"`
+	Ready     int `json:"ready"`
+	Testing   int `json:"testing"`
+	Scheduled int `json:"scheduled"`
+	Done      int `json:"done"`
+	Failed    int `json:"failed"`
+}
+
+func (s PlanSummary) of(key string) int {
+	return map[string]int{"total": s.Total, "waiting": s.Waiting, "copying": s.Copying, "ready": s.Ready, "testing": s.Testing, "scheduled": s.Scheduled, "done": s.Done, "failed": s.Failed}[key]
+}
+
+// Plan is mbPlanView.
+type Plan struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Server   string `json:"server"`
+	Paused   bool   `json:"paused"`
+	Throttle string `json:"throttle"`
+	Cutovers int    `json:"cutovers"`
+	Blocked  string `json:"blocked"`
+	Settings struct {
+		StartAt          string `json:"startAt"`
+		SyncMinutes      int    `json:"syncMinutes"`
+		Concurrency      int    `json:"concurrency"`
+		Cluster          bool   `json:"cluster"`
+		DisconnectSource bool   `json:"disconnectSource"`
+		KeepSourceName   bool   `json:"keepSourceName"`
+		RenameAfterHours int    `json:"renameAfterHours"`
+		EjectMedia       bool   `json:"ejectMedia"`
+		FixUp            bool   `json:"fixUp"`
+		RemoteHost       string `json:"remoteHost"`
+		Node             string `json:"node"`
+		TrustRoleCBT     bool   `json:"trustRoleCBT"`
+	} `json:"settings"`
+	Summary PlanSummary `json:"summary"`
+	VMs     []PlanVM    `json:"vms"`
+}
+
+// PlansState is GET /api/plans.
+type PlansState struct {
+	Plans []Plan `json:"plans"`
+}
+
+// PlanTiles is mpTiles: filter, label and tone.
+var PlanTiles = [][3]string{{"total", "VMs", ""}, {"waiting", "Waiting", ""}, {"copying", "Copying", "active"}, {"ready", "In sync", "good"}, {"testing", "Testing", "warning"}, {"scheduled", "Cutover scheduled", "warning"}, {"done", "Cut over", "good"}, {"failed", "Failed", "danger"}}
+
+// PlanMatches is mpMatches.
+func PlanMatches(v PlanVM, f string) bool {
+	switch f {
+	case "", "total":
+		return true
+	case "scheduled":
+		return rpTime(v.CutoverAt) != "" && v.State != "done"
+	case "copying":
+		return v.State == "copying" || v.State == "cutting"
+	}
+	return v.State == f
+}
+
+// PlanState is mpPlanState: the picker's words and tone.
+func PlanState(sm PlanSummary, paused bool) (string, string) {
+	switch {
+	case paused:
+		return "Paused", "paused"
+	case sm.Failed > 0:
+		return fmt.Sprintf("%d failed", sm.Failed), "failed"
+	case sm.Total > 0 && sm.Done == sm.Total:
+		return "Done", "done"
+	case sm.Copying > 0:
+		return "Copying", "copying"
+	}
+	return "", ""
+}
+
+func renameWindow(h int) string {
+	if h%24 == 0 {
+		return plural(h/24, "day")
+	}
+	return plural(h, "hour")
+}
+
+// PlanSettingsLine is #mpDetailSettings for one plan.
+func PlanSettingsLine(p Plan, now time.Time) string {
+	s := p.Settings
+	var b strings.Builder
+	b.WriteString(p.Server)
+	if s.RemoteHost != "" {
+		b.WriteString(" to Hyper-V host ")
+		if s.Node != "" {
+			b.WriteString(s.Node)
+		} else {
+			b.WriteString(s.RemoteHost)
+		}
+		if s.Node != "" && !strings.EqualFold(s.Node, s.RemoteHost) {
+			b.WriteString(" in " + s.RemoteHost)
+		}
+		b.WriteString(", run from this computer")
+	} else {
+		b.WriteString(" to this Hyper-V host")
+	}
+	b.WriteString(" · sync every " + mpDuration(float64(s.SyncMinutes*60)))
+	b.WriteString(fmt.Sprintf(" · %d at once · bandwidth %s", s.Concurrency, p.Throttle))
+	if t := FmtWhen(rpTime(s.StartAt), now, false, false); rpTime(s.StartAt) != "" && t != "" {
+		b.WriteString(" · starts " + t)
+	}
+	if s.Cluster {
+		b.WriteString(" · highly available")
+	}
+	if s.DisconnectSource {
+		b.WriteString(" · old VM disconnected after cutover")
+	}
+	if !s.KeepSourceName {
+		if s.RenameAfterHours > 0 {
+			b.WriteString(" · old VM renamed MIGRATED " + renameWindow(s.RenameAfterHours) + " after cutover")
+		} else {
+			b.WriteString(" · old VM renamed MIGRATED after cutover")
+		}
+	}
+	if s.EjectMedia {
+		b.WriteString(" · CD/DVD images ejected before copying")
+	}
+	if s.FixUp {
+		b.WriteString(" · new VMs fixed up automatically")
+	}
+	own := 0
+	for _, v := range p.VMs {
+		for _, val := range v.Overrides {
+			if val != nil {
+				own++
+				break
+			}
+		}
+	}
+	if own > 0 {
+		w := "their"
+		if own == 1 {
+			w = "its"
+		}
+		b.WriteString(" · " + plural(own, "VM") + " with settings of " + w + " own")
+	}
+	return b.String()
+}
+
+// PlanAdvice is mpAdvice.
+func PlanAdvice(p Plan, now time.Time) string {
+	s := p.Summary
+	if p.Paused {
+		return ""
+	}
+	start := rpTime(p.Settings.StartAt)
+	switch {
+	case s.Failed > 0:
+		return fmt.Sprintf("%d VM(s) failed. Read the message under each one: copies retry by themselves, but a failed cutover waits for you (start the old VM again to go back, or fix the cause and cut over again).", s.Failed)
+	case s.Done == s.Total:
+		return "Every VM is cut over. Prepare and fix up each new VM (VMware Tools removal, drivers, activation), then delete the plan. Copied disks are the VMs' disks: keep them."
+	}
+	if s.Waiting > 0 && start != "" {
+		if t, err := time.Parse(time.RFC3339, start); err == nil && t.After(now) {
+			return "The first copies start at " + FmtWhen(start, now, false, false) + ". Choose Sync all now to start sooner."
+		}
+	}
+	switch {
+	case s.Copying > 0:
+		return "Copying. Each VM syncs again " + mpDuration(float64(p.Settings.SyncMinutes*60)) + " after its last round. Test a VM once it is in sync."
+	case s.Testing > 0:
+		return "A test VM is running. Check it, then End test: syncs for that VM wait until then."
+	case s.Ready > 0 && s.Scheduled == 0:
+		return "VMs in sync are ready. Test one, then select the VMs and cut over now or schedule the cutover for your maintenance window."
+	case s.Scheduled > 0:
+		return fmt.Sprintf("%d VM(s) will cut over at their scheduled time. Keep this application open on this host.", s.Scheduled)
+	}
+	return "Copies start shortly."
+}
+
+// GoCheck is one line of mpGoChecks.
+type GoCheck struct{ Kind, Text string }
+
+// GoChecks is mpGoChecks without the Discovery role findings (they come
+// from the inventory, which the native window does not read yet).
+func GoChecks(p Plan, vms []PlanVM, now time.Time) []GoCheck {
+	var list []GoCheck
+	add := func(k, t string) { list = append(list, GoCheck{k, t}) }
+	names := func(a []PlanVM) string {
+		var n []string
+		for i, v := range a {
+			if i == 4 {
+				break
+			}
+			n = append(n, v.Name)
+		}
+		s := strings.Join(n, ", ")
+		if len(a) > 4 {
+			s += fmt.Sprintf(" and %d more", len(a)-4)
+		}
+		return s
+	}
+	pick := func(f func(PlanVM) bool) []PlanVM {
+		var out []PlanVM
+		for _, v := range vms {
+			if f(v) {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	unseeded := pick(func(v PlanVM) bool { return !v.Seeded })
+	failed := pick(func(v PlanVM) bool { return v.State == "failed" })
+	testing := pick(func(v PlanVM) bool { return v.State == "testing" || v.Test != nil })
+	cutting := pick(func(v PlanVM) bool { return v.State == "cutting" })
+	if len(unseeded) > 0 {
+		add("block", plural(len(unseeded), "VM")+" still on the first copy: "+names(unseeded)+".")
+	} else {
+		add("ok", "Every VM has a whole copy.")
+	}
+	if len(failed) > 0 {
+		add("block", plural(len(failed), "VM")+" failed: "+names(failed)+". Read the message in the list.")
+	}
+	if len(testing) > 0 {
+		add("block", plural(len(testing), "VM")+" with a test VM running: "+names(testing)+". End the test first.")
+	}
+	if len(cutting) > 0 {
+		add("info", plural(len(cutting), "VM")+" cutting over now.")
+	}
+	sm := p.Settings.SyncMinutes
+	if sm == 0 {
+		sm = 60
+	}
+	limit := time.Duration(2*sm) * time.Minute
+	if limit < 30*time.Minute {
+		limit = 30 * time.Minute
+	}
+	stale := pick(func(v PlanVM) bool {
+		t, err := time.Parse(time.RFC3339, rpTime(v.LastSync))
+		return v.Seeded && (err != nil || now.Sub(t) > limit)
+	})
+	if len(stale) > 0 {
+		add("warn", plural(len(stale), "VM")+" not synced in the last "+mpDuration(limit.Seconds())+": "+names(stale)+". Sync now to shorten the final copy.")
+	} else if len(unseeded) == 0 {
+		add("ok", "Every copy synced recently.")
+	}
+	if untested := pick(func(v PlanVM) bool { return rpTime(v.TestedAt) == "" }); len(untested) > 0 {
+		add("warn", plural(len(untested), "VM")+" not tested yet: "+names(untested)+". Test starts an isolated copy; production is untouched.")
+	} else {
+		add("ok", "Every VM was tested.")
+	}
+	locked := pick(func(v PlanVM) bool {
+		for _, x := range v.Volumes {
+			if x.Kind == "bitlocker" {
+				return true
+			}
+		}
+		return false
+	})
+	read := pick(func(v PlanVM) bool { return len(v.Volumes) > 0 })
+	if len(locked) > 0 {
+		add("warn", "BitLocker is on in "+plural(len(locked), "VM")+": "+names(locked)+". The new VM gets a new TPM, so Windows asks for the recovery key. Suspend BitLocker inside Windows before the cutover (Prepare and fix up), or have each recovery key ready.")
+	} else if len(read) == len(vms) && len(vms) > 0 {
+		add("ok", "No disk is BitLocker-encrypted (read from the copies).")
+	}
+	if roles := pick(func(v PlanVM) bool { return len(v.Roles) > 0 }); len(roles) > 0 {
+		how := "every block read in the final copy"
+		if p.Settings.TrustRoleCBT {
+			how = "final copy uses changed block tracking (full read turned off for this plan)"
+		}
+		add("info", plural(len(roles), "SQL Server or domain controller VM")+" ("+names(roles)+"): shut down first, "+how+", roles checked after the fix-up. Allow more time for their cutover.")
+	}
+	var at []string
+	for _, v := range vms {
+		if t := rpTime(v.CutoverAt); t != "" {
+			at = append(at, t)
+		}
+	}
+	if len(at) > 0 {
+		sort.Strings(at)
+		s := "Cutover scheduled for " + FmtWhen(at[0], now, false, false)
+		if len(at) < len(vms) {
+			s += fmt.Sprintf(" (%d of %d VMs)", len(at), len(vms))
+		}
+		add("info", s+".")
+	}
+	return list
+}
+
+// WaveVerdict is a wave's pill in "Ready to cut over?" (renderMpGoNoGo).
+type WaveVerdict struct {
+	Wave    int
+	VMs     []PlanVM
+	Checks  []GoCheck
+	Verdict string // Go, Check first, Not yet
+	Tone    string // good, warning, danger
+}
+
+// Waves is renderMpGoNoGo's waves: each wave still to cut over.
+func Waves(p Plan, now time.Time) []WaveVerdict {
+	by := map[int][]PlanVM{}
+	for _, v := range p.VMs {
+		if v.State != "done" {
+			by[v.Wave] = append(by[v.Wave], v)
+		}
+	}
+	var keys []int
+	for w := range by {
+		keys = append(keys, w)
+	}
+	sort.Ints(keys)
+	var out []WaveVerdict
+	for _, w := range keys {
+		checks := GoChecks(p, by[w], now)
+		block, warn := false, false
+		for _, c := range checks {
+			block = block || c.Kind == "block"
+			warn = warn || c.Kind == "warn"
+		}
+		v := WaveVerdict{Wave: w, VMs: by[w], Checks: checks, Verdict: "Go", Tone: "good"}
+		if block {
+			v.Verdict, v.Tone = "Not yet", "danger"
+		} else if warn {
+			v.Verdict, v.Tone = "Check first", "warning"
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// PlanPick is the plan picker button (.mp-planpick-button): the plan's name,
+// its state and how many VMs are cut over, with a caret.
+type PlanPick struct {
+	ui.Node
+	Name, State, StateTone, Badge string
+	OnOpen                        func(x *ui.Ctx)
+}
+
+var planStateInk = map[string]ui.Color{"": ui.Hex("#52647c"), "failed": ui.Hex("#9b2c22"), "paused": ui.Hex("#74551f"), "copying": ui.Hex("#1f5fbf"), "done": ui.Hex("#52647c")}
+
+func (p *PlanPick) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: 464.4, H: 26.2} }
+func (p *PlanPick) Layout(_ *ui.Ctx, r ui.Rect)              { p.Bounds = r }
+
+func (p *PlanPick) Paint(x *ui.Ctx, c ui.Canvas) {
+	t, r := x.Theme, p.Bounds
+	border, fill := ui.Hex("#bcc9d9"), ui.Hex("#ffffff")
+	if x.Hovered(p) {
+		border, fill = ui.Hex("#94a8c4"), ui.Hex("#f7f9fc")
+	}
+	c.FillRoundRect(r, 7, t.Themed(fill, ui.TwinFill))
+	c.StrokeRoundRect(r, 7, 1, t.Themed(border, ui.TwinFill))
+	right := r.Right() - 7
+	cw := 10.0
+	ui.PaintChevronDown(c, ui.Rect{X: right - cw, Y: r.Y + (r.H-6)/2, W: cw, H: 6}, t.Themed(ui.Hex("#52647c"), ui.TwinText))
+	right -= cw + 8
+	bf := t.SansFont(10.5, ui.WeightBold)
+	if p.Badge != "" {
+		bw := c.MeasureText(bf, p.Badge).W + 8.4
+		if bw < 31.5 {
+			bw = 31.5
+		}
+		b := ui.Rect{X: right - bw, Y: r.Y + (r.H-17.2)/2, W: bw, H: 17.2}
+		ink, bg := ui.Hex("#41526a"), ui.Hex("#eef2f7")
+		switch p.StateTone {
+		case "done":
+			ink, bg = ui.Hex("#1d6b3a"), ui.Hex("#e3f4e8")
+		case "failed":
+			ink, bg = ui.Hex("#9b2c22"), ui.Hex("#fde8e6")
+		}
+		c.FillRoundRect(b, 8.6, t.Themed(bg, ui.TwinFill))
+		ui.TextCentered(c, bf, t.Themed(ink, ui.TwinText), b.X+(bw-c.MeasureText(bf, p.Badge).W)/2, b, p.Badge)
+		right = b.X - 8
+	}
+	if p.State != "" {
+		sf := t.SansFont(10.5, ui.WeightSemibold)
+		sw := c.MeasureText(sf, p.State).W
+		ui.TextCentered(c, sf, t.Themed(planStateInk[p.StateTone], ui.TwinText), right-sw, r, p.State)
+		right -= sw + 8
+	}
+	nf := t.SansFont(10.66, ui.WeightSemibold)
+	ui.TextCentered(c, nf, t.Themed(ui.Hex("#1f2d3d"), ui.TwinText), r.X+8.4, r, ui.TextFits(c, nf, p.Name, right-r.X-8.4))
+}
+
+func (p *PlanPick) Event(x *ui.Ctx, e *ui.Event) bool {
+	switch e.Kind {
+	case ui.MouseDown:
+		return true
+	case ui.MouseUp:
+		if p.Bounds.Contains(e.Pos) && p.OnOpen != nil {
+			p.OnOpen(x)
+		}
+		return true
+	case ui.KeyDown:
+		if e.Key == ui.KeyEnter || e.Key == ui.KeySpace || e.Key == ui.KeyF4 {
+			if p.OnOpen != nil {
+				p.OnOpen(x)
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// StatTiles is #mpSummary: the plan's counts, each a button that shows
+// those VMs in the Jobs list; a count of 0 is gray and does nothing.
+type StatTiles struct {
+	ui.Node
+	Tiles  [][3]string // key, label, tone
+	Counts map[string]int
+	OnPick func(key string)
+	hover  int
+}
+
+var statTone = map[string][2]ui.Color{
+	"":        {ui.Hex("#fbfcfe"), ui.Hex("#dbe3ed")},
+	"active":  {ui.Hex("#fbfcfe"), ui.Hex("#dbe3ed")},
+	"good":    {ui.Hex("#f2fbf5"), ui.Hex("#a7d8b8")},
+	"warning": {ui.Hex("#fff9ea"), ui.Hex("#f0cf8a")},
+	"danger":  {ui.Hex("#fff4f3"), ui.Hex("#f1b3ad")},
+	"zero":    {ui.Hex("#f1f4f8"), ui.Hex("#e4e8ef")},
+}
+
+func (s *StatTiles) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 47.2} }
+func (s *StatTiles) Layout(_ *ui.Ctx, r ui.Rect)              { s.Bounds = r }
+
+func (s *StatTiles) rects() []ui.Rect {
+	n := float64(len(s.Tiles))
+	gap := 5.6
+	w := (s.Bounds.W - gap*(n-1)) / n
+	out := make([]ui.Rect, len(s.Tiles))
+	for i := range s.Tiles {
+		out[i] = ui.Rect{X: s.Bounds.X + float64(i)*(w+gap), Y: s.Bounds.Y, W: w, H: s.Bounds.H}
+	}
+	return out
+}
+
+func (s *StatTiles) Paint(x *ui.Ctx, c ui.Canvas) {
+	t := x.Theme
+	for i, r := range s.rects() {
+		tl := s.Tiles[i]
+		n := s.Counts[tl[0]]
+		tone := tl[2]
+		if n == 0 {
+			tone = "zero"
+		}
+		col := statTone[tone]
+		border := col[1]
+		if n > 0 && x.Hovered(s) && s.hover == i {
+			border = ui.Hex("#9db8e6")
+		}
+		c.FillRoundRect(r, 9, t.Themed(col[0], ui.TwinFill))
+		c.StrokeRoundRect(r, 9, 1, t.Themed(border, ui.TwinFill))
+		ink := ui.Hex("#1b2942")
+		if n == 0 {
+			ink = ui.Hex("#52647c")
+		}
+		vf, lf := t.SansFont(13.94, ui.WeightBold), t.SansFont(10.5, ui.WeightNormal)
+		ui.TextCentered(c, vf, t.Themed(ink, ui.TwinText), r.X+8, ui.Rect{X: r.X, Y: r.Y + 5.9, W: r.W, H: 20.2}, formatCount(n))
+		ui.TextCentered(c, lf, t.Themed(ui.Hex("#52647c"), ui.TwinText), r.X+8, ui.Rect{X: r.X, Y: r.Y + 26.1, W: r.W, H: 15.2}, ui.TextFits(c, lf, tl[1], r.W-16))
+	}
+}
+
+func (s *StatTiles) Event(x *ui.Ctx, e *ui.Event) bool {
+	at := -1
+	for i, r := range s.rects() {
+		if r.Contains(e.Pos) {
+			at = i
+		}
+	}
+	switch e.Kind {
+	case ui.MouseMove:
+		if at != s.hover {
+			s.hover = at
+			x.Invalidate()
+		}
+		return at >= 0
+	case ui.MouseDown:
+		return at >= 0
+	case ui.MouseUp:
+		if at >= 0 && s.Counts[s.Tiles[at][0]] > 0 && s.OnPick != nil {
+			s.OnPick(s.Tiles[at][0])
+		}
+		return at >= 0
+	}
+	return false
+}
+
+// GoBar is #mpGoBar: "Ready to cut over?" and each wave's verdict.
+type GoBar struct {
+	ui.Node
+	Waves []WaveVerdict
+}
+
+func (g *GoBar) fonts(x *ui.Ctx) (ui.Font, ui.Font, ui.Font) {
+	return x.Theme.SansFont(12, ui.WeightMedium), x.Theme.SansFont(12, ui.WeightMedium), x.Theme.SansFont(10.5, ui.WeightNormal)
+}
+
+func waveName(w int) string {
+	if w == 0 {
+		return "No wave"
+	}
+	return fmt.Sprintf("Wave %d", w)
+}
+
+func (g *GoBar) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	tf, pf, cf := g.fonts(x)
+	w := 10 + x.Measure(tf, "Ready to cut over?").W + 8
+	for i, v := range g.Waves {
+		if i > 0 {
+			w += 4
+		}
+		w += x.Measure(pf, waveName(v.Wave)).W + 4 + x.Measure(cf, v.Verdict).W + 16
+	}
+	return ui.Size{W: w + 10, H: 28}
+}
+
+func (g *GoBar) Layout(_ *ui.Ctx, r ui.Rect) { g.Bounds = r }
+
+func (g *GoBar) Paint(x *ui.Ctx, c ui.Canvas) {
+	t, r := x.Theme, g.Bounds
+	border := ui.Hex("#d0d7e2")
+	if x.Hovered(g) {
+		border = ui.Hex("#94a8c4")
+	}
+	c.FillRoundRect(r, 6, t.Themed(ui.Hex("#ffffff"), ui.TwinFill))
+	c.StrokeRoundRect(r, 6, 1, t.Themed(border, ui.TwinFill))
+	c.PushClip(ui.Rect{X: r.X + 1, Y: r.Y, W: r.W - 10, H: r.H})
+	defer c.PopClip()
+	tf, pf, cf := g.fonts(x)
+	ink := t.Themed(ui.Hex("#101828"), ui.TwinText)
+	xx := r.X + 10
+	ui.TextCentered(c, tf, ink, xx, r, "Ready to cut over?")
+	xx += c.MeasureText(tf, "Ready to cut over?").W + 8
+	for _, v := range g.Waves {
+		n := waveName(v.Wave)
+		ui.TextCentered(c, pf, t.Themed(ui.Hex("#41526a"), ui.TwinText), xx, r, n)
+		xx += c.MeasureText(pf, n).W + 4
+		cc := mhBadge[v.Tone].Themed(t)
+		cw := c.MeasureText(cf, v.Verdict).W + 16
+		b := ui.Rect{X: xx, Y: r.Y + 3, W: cw, H: 22}
+		c.FillRoundRect(b, 10, cc.Fill)
+		c.StrokeRoundRect(b, 10, 1, cc.Border)
+		ui.TextCentered(c, cf, cc.Ink, xx+8, b, v.Verdict)
+		xx += cw + 4
+	}
+}
+
+func (g *GoBar) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// PlanSettings is the screen.
+type PlanSettings struct {
+	ui.Node
+	api  API
+	Post func(func())
+	Now  func() time.Time
+	// ShowInJobs shows a plan's VMs in that state in the Jobs list
+	// (mpShowInJobs): label for the filter bar and the rows' keys.
+	ShowInJobs func(label string, keys map[string]bool)
+	// Close closes the drawer.
+	Close func()
+
+	state    *PlansState
+	err      string
+	loaded   bool
+	selected string
+	busy     bool
+
+	pick      *PlanPick
+	empty     *ui.Label
+	detail    *ui.Box
+	title     *ui.Label
+	settings  *ui.Label
+	advice    *ui.Label
+	adviceBox *NoteBox
+	tiles     *StatTiles
+	sync      *ui.Button
+	pause     *ui.Button
+	edit      *ui.Button
+	del       *ui.Button
+	gobar     *GoBar
+	status    *ui.Label
+	errLine   *ui.Label
+	ctx       *ui.Ctx
+}
+
+// NewPlanSettings builds the screen; call Load to read it.
+func NewPlanSettings(api API) *PlanSettings {
+	s := &PlanSettings{api: api, Now: time.Now}
+	s.pick = &PlanPick{Name: "Choose a plan"}
+	s.pick.Focusable, s.pick.Cursor, s.pick.Label = true, ui.CursorHand, "Plan"
+	s.pick.OnOpen = s.openPick
+	newPlan := ui.PrimaryButton("New plan", nil)
+	newPlan.Disabled, newPlan.Tooltip = true, "New migration plans are made in New migration for now."
+	plabel := ui.Text("Plan", 10.5, ui.WeightBold, ui.ToneText)
+	planBar := ui.HBox(8, plabel, s.pick, ui.Spacer(), newPlan)
+	s.empty = formHelp("")
+	s.empty.Hidden = true
+	s.title = ui.Text("", 11.48, ui.WeightBold, ui.ToneText)
+	s.title.Grow, s.title.Shrink = 1, true
+	later := func(text, icon, why string) *ui.Button {
+		b := ui.SecondaryButton(text, icon, nil)
+		b.Disabled, b.Tooltip = true, why
+		return b
+	}
+	titleRow := ui.HBox(8, s.title,
+		later("Cutover actions…", "", "Scripts and checks run before and after each cutover. Opens in the native window in a later step."),
+		later("Boot order…", "", "Which VMs start first after a cutover. Opens in the native window in a later step."),
+		later("Replica checks…", "", "Checks run on each new VM after the cutover. Opens in the native window in a later step."))
+	s.settings = ui.Text("", 10.5, ui.WeightNormal, ui.ToneMuted)
+	s.advice = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
+	s.advice.Wrap = true
+	s.adviceBox = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
+	s.adviceBox.Children = []ui.Widget{s.advice}
+	adviceBox := s.adviceBox
+	s.tiles = &StatTiles{Tiles: PlanTiles, Counts: map[string]int{}, hover: -1}
+	s.tiles.OnPick = s.showInJobs
+	s.sync = ui.SecondaryButton("Sync all now", "sync", s.syncAll)
+	s.pause = ui.SecondaryButton("Pause the whole plan", "pause", s.togglePause)
+	s.edit = later("Change settings", "edit", "Change the plan's schedule, bandwidth and cutover settings. Opens in the native window in a later step.")
+	s.del = ui.SecondaryButton("Delete plan", "delete", s.askDelete)
+	s.gobar = &GoBar{}
+	s.gobar.Tooltip = "Each wave still to cut over and whether its checks pass"
+	actions := ui.HBox(8, s.sync, s.pause, s.edit, s.del, ui.Spacer(), s.gobar)
+	s.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
+	s.status.Wrap = true
+	s.detail = ui.VBox(8, titleRow, s.settings, adviceBox, s.tiles, actions, s.status)
+	s.errLine = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	s.errLine.Wrap, s.errLine.Hidden = true, true
+	card := ui.NewToolCard("", s.openAbout, s.errLine, planBar, s.empty, s.detail)
+	card.Grow = 1
+	card.AboutAtRight()
+	s.Children = []ui.Widget{card}
+	s.Grow = 1
+	s.apply()
+	return s
+}
+
+func (s *PlanSettings) post(fn func()) {
+	if s.Post != nil {
+		s.Post(fn)
+	} else {
+		fn()
+	}
+}
+
+func (s *PlanSettings) relayout() {
+	if s.ctx != nil && s.ctx.UI != nil {
+		s.ctx.UI.Layout()
+	}
+}
+
+// Load is mpLoad.
+func (s *PlanSettings) Load() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		var st PlansState
+		err := s.api.Get(ctx, "/api/plans", &st)
+		s.post(func() {
+			s.loaded = true
+			if err != nil {
+				s.err = "Could not read the migration plans from this server: " + err.Error() + ". Check now reads them again."
+			} else {
+				s.err, s.state = "", &st
+			}
+			s.apply()
+			s.relayout()
+		})
+	}()
+}
+
+// plan is mpPlan: the chosen plan, or the first one.
+func (s *PlanSettings) plan() *Plan {
+	if s.state == nil || len(s.state.Plans) == 0 {
+		return nil
+	}
+	for i := range s.state.Plans {
+		if s.state.Plans[i].ID == s.selected {
+			return &s.state.Plans[i]
+		}
+	}
+	s.selected = s.state.Plans[0].ID
+	return &s.state.Plans[0]
+}
+
+func (s *PlanSettings) openPick(x *ui.Ctx) {
+	if s.state == nil {
+		return
+	}
+	var items []ui.MenuItem
+	for _, p := range s.state.Plans {
+		p := p
+		st, _ := PlanState(p.Summary, p.Paused)
+		hint := fmt.Sprintf("%d/%d", p.Summary.Done, p.Summary.Total)
+		if st != "" {
+			hint = st + "  " + hint
+		}
+		items = append(items, ui.MenuItem{Text: p.Name, Hint: hint, Checked: p.ID == s.selected, Action: func() {
+			s.selected = p.ID
+			s.status.Text = ""
+			s.apply()
+			s.relayout()
+		}})
+	}
+	ui.OpenMenu(x, s.pick.Bounds, items, s.pick.Bounds.W)
+}
+
+// apply is renderMp and renderMpDetail.
+func (s *PlanSettings) apply() {
+	s.errLine.Text, s.errLine.Hidden = s.err, s.err == ""
+	p := s.plan()
+	s.detail.Hidden = p == nil
+	s.empty.Hidden = p != nil
+	if p == nil {
+		s.pick.Name, s.pick.State, s.pick.Badge = "Choose a plan", "", ""
+		s.empty.Text = "Loading the migration plans…"
+		if s.loaded {
+			s.empty.Text = "No migration plan yet. Start one in New migration: pick the VMs, and a plan copies them, keeps them in sync and cuts them over when you choose."
+		}
+		return
+	}
+	now := s.Now()
+	st, tone := PlanState(p.Summary, p.Paused)
+	s.pick.Name, s.pick.State, s.pick.StateTone = p.Name, st, tone
+	s.pick.Badge = fmt.Sprintf("%d/%d", p.Summary.Done, p.Summary.Total)
+	s.title.Text = p.Name
+	if p.Paused {
+		s.title.Text += " (paused)"
+	}
+	s.settings.Text = PlanSettingsLine(*p, now)
+	adv := PlanAdvice(*p, now)
+	s.advice.Text = adv
+	s.adviceBox.Hidden = adv == ""
+	for _, t := range PlanTiles {
+		s.tiles.Counts[t[0]] = p.Summary.of(t[0])
+	}
+	n := len(p.VMs)
+	if p.Paused {
+		s.pause.Text, s.pause.Icon = "Resume the whole plan", "resume"
+	} else {
+		s.pause.Text, s.pause.Icon = "Pause the whole plan ("+plural(n, "VM"), "pause"
+		if p.Cutovers > 0 {
+			s.pause.Text += ", " + plural(p.Cutovers, "scheduled cutover")
+		}
+		s.pause.Text += ")"
+	}
+	s.sync.Disabled = s.busy || p.Paused
+	s.pause.Disabled, s.del.Disabled = s.busy, s.busy
+	s.gobar.Waves = Waves(*p, now)
+	s.gobar.Hidden = len(s.gobar.Waves) == 0
+}
+
+// showInJobs is mpShowInJobs: the plan's VMs in that state, in Jobs.
+func (s *PlanSettings) showInJobs(f string) {
+	p := s.plan()
+	if p == nil || s.ShowInJobs == nil {
+		return
+	}
+	label := p.Name
+	keys := map[string]bool{}
+	for _, t := range PlanTiles {
+		if t[0] == f && f != "total" {
+			label += " · " + t[1]
+		}
+	}
+	for _, v := range p.VMs {
+		if PlanMatches(v, f) {
+			keys["plan:"+p.ID+"|"+v.ID] = true
+		}
+	}
+	s.ShowInJobs(label, keys)
+	if s.Close != nil {
+		s.Close()
+	}
+}
+
+// do posts one whole-plan action and reads the plans again.
+func (s *PlanSettings) do(body map[string]any, busyText string, after func(err error, out map[string]any)) {
+	if s.busy {
+		return
+	}
+	s.busy = true
+	s.status.Text, s.status.Tone = busyText, ui.ToneMuted
+	s.apply()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		out := map[string]any{}
+		err := s.api.Post(ctx, "/api/plans", body, &out)
+		s.post(func() {
+			s.busy = false
+			if err != nil {
+				s.status.Text, s.status.Tone = err.Error(), ui.ToneBad
+			} else {
+				s.status.Text = ""
+			}
+			if after != nil {
+				after(err, out)
+			}
+			s.apply()
+			s.relayout()
+		})
+		s.Load()
+	}()
+}
+
+// SyncText is mpSyncText.
+func SyncText(a map[string]any) (string, bool) {
+	q, _ := a["queued"].(float64)
+	var skipped []string
+	if l, ok := a["skipped"].([]any); ok {
+		for _, x := range l {
+			skipped = append(skipped, fmt.Sprint(x))
+		}
+	}
+	left := ""
+	if len(skipped) > 0 {
+		left = " Left alone: " + strings.Join(skipped, "; ") + "."
+	}
+	if q == 0 {
+		return "Nothing to sync." + left, true
+	}
+	t := plural(int(q), "VM") + " asked to sync"
+	if p, _ := a["paused"].(bool); p {
+		return t + ", but the plan is paused. Resume it to copy." + left, true
+	}
+	if w, _ := a["waiting"].(string); w != "" {
+		return t + ", but the plan cannot copy yet: " + w + left, true
+	}
+	return t + ". Copying starts within 20 seconds; each VM shows its progress below." + left, false
+}
+
+func (s *PlanSettings) syncAll() {
+	p := s.plan()
+	if p == nil {
+		return
+	}
+	s.do(map[string]any{"action": "sync", "id": p.ID, "vmIds": []string{}}, "Asking every VM to sync…", func(err error, out map[string]any) {
+		if err != nil {
+			return
+		}
+		a, _ := out["sync"].(map[string]any)
+		text, bad := SyncText(a)
+		s.status.Text = text
+		if bad {
+			s.status.Tone = ui.ToneBad
+		}
+	})
+}
+
+func (s *PlanSettings) togglePause() {
+	p := s.plan()
+	if p == nil {
+		return
+	}
+	if p.Paused || p.Cutovers == 0 {
+		act := "pause"
+		if p.Paused {
+			act = "resume"
+		}
+		s.do(map[string]any{"action": act, "id": p.ID}, "", nil)
+		return
+	}
+	held := "is"
+	does := "does"
+	if p.Cutovers != 1 {
+		held, does = "are", "do"
+	}
+	s.confirm("Pause the whole plan "+p.Name, "Pause the whole plan",
+		fmt.Sprintf("Every VM of %s stops syncing. Its %s %s not start while the plan is paused, and one whose time passes starts as soon as the plan is resumed. To hold one VM only, use Pause on its row.", p.Name, plural(p.Cutovers, "scheduled cutover"), does),
+		fmt.Sprintf("I understand %s %s held while the plan is paused", plural(p.Cutovers, "scheduled cutover"), held),
+		map[string]any{"action": "pause", "id": p.ID, "confirm": p.Name}, nil)
+}
+
+func (s *PlanSettings) askDelete() {
+	p := s.plan()
+	if p == nil {
+		return
+	}
+	s.confirm("Delete the plan "+p.Name, "Delete plan",
+		"The plan stops syncing and its scheduled cutovers are cancelled. Copied disks and created VMs are left in place.",
+		"I understand the plan "+p.Name+" is deleted and its schedules stop",
+		map[string]any{"action": "delete", "id": p.ID, "confirm": p.Name}, func() { s.selected = "" })
+}
+
+// confirm is openMigrateDialog with the tick-box confirmation (rule 55).
+func (s *PlanSettings) confirm(title, button, text, understand string, body map[string]any, after func()) {
+	if s.ctx == nil {
+		return
+	}
+	tick := ui.NewConfirmTick(understand, nil)
+	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	status.Wrap = true
+	run := ui.PrimaryButton(button, nil)
+	cancel := ui.SecondaryButton("Cancel", "", nil)
+	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel)
+	var closeFn func()
+	run.Disabled = true
+	tick.OnChange = func(on bool) { run.Disabled = !on; s.relayout() }
+	cancel.OnClick = func() { closeFn() }
+	run.OnClick = func() {
+		if !tick.Checked {
+			return
+		}
+		run.Disabled = true
+		d.SetStatus("Working…")
+		go func() {
+			ctx, c := context.WithTimeout(context.Background(), 60*time.Second)
+			defer c()
+			err := s.api.Post(ctx, "/api/plans", body, nil)
+			s.post(func() {
+				d.SetStatus("")
+				if err != nil {
+					status.Text = err.Error()
+					run.Disabled = false
+					s.relayout()
+					return
+				}
+				if after != nil {
+					after()
+				}
+				closeFn()
+			})
+			s.Load()
+		}()
+	}
+	closeFn = d.Open(s.ctx)
+}
+
+func (s *PlanSettings) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }
+
+func (s *PlanSettings) Layout(x *ui.Ctx, r ui.Rect) {
+	s.ctx = x
+	s.Bounds = r
+	s.Children[0].Layout(x, r)
+}
+
+func (s *PlanSettings) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &s.Node) }
+func (s *PlanSettings) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// OpenPlanSettings opens Plan settings as a pane drawer and reads it.
+func OpenPlanSettings(x *ui.Ctx, api API, post func(func()), show func(string, map[string]bool)) *PlanSettings {
+	s := NewPlanSettings(api)
+	s.Post, s.ShowInJobs = post, show
+	d := ui.NewDrawer("Plan settings", s)
+	d.Kind, d.Fill = ui.DrawerPane, true
+	s.Close = d.Open(x)
+	s.Load()
+	return s
+}
+
+// NoteBox is a rounded, tinted box around one widget (.mp-advice and the
+// page's other callouts), its colors themed.
+type NoteBox struct {
+	ui.Node
+	Fill, Line ui.Color
+	// Pad is the inner padding; zero means the advice box's 5.6 x 7.
+	Pad ui.Insets
+}
+
+func (n *NoteBox) pad() ui.Insets {
+	if n.Pad != (ui.Insets{}) {
+		return n.Pad
+	}
+	return ui.Insets{Top: 5.6, Right: 7, Bottom: 5.6, Left: 7}
+}
+
+func (n *NoteBox) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	p := n.pad()
+	in := ui.MeasureOf(x, n.Children[0], ui.Size{W: avail.W - p.Left - p.Right - 2, H: avail.H})
+	return ui.Size{W: avail.W, H: in.H + p.Top + p.Bottom + 2}
+}
+
+func (n *NoteBox) Layout(x *ui.Ctx, r ui.Rect) {
+	n.Bounds = r
+	p := n.pad()
+	n.Children[0].Layout(x, ui.Rect{X: r.X + 1 + p.Left, Y: r.Y + 1 + p.Top, W: r.W - 2 - p.Left - p.Right, H: r.H - 2 - p.Top - p.Bottom})
+}
+
+func (n *NoteBox) Paint(x *ui.Ctx, c ui.Canvas) {
+	c.FillRoundRect(n.Bounds, 8, x.Theme.Themed(n.Fill, ui.TwinFill))
+	c.StrokeRoundRect(n.Bounds, 8, 1, x.Theme.Themed(n.Line, ui.TwinFill))
+	ui.PaintChildren(x, c, &n.Node)
+}
+
+func (n *NoteBox) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// openAbout is the card's About: the tool's intro in a fold drawer (rule 330).
+func (s *PlanSettings) openAbout() {
+	if s.ctx == nil {
+		return
+	}
+	d := ui.NewDrawer("About Migration plans", ui.VBox(10,
+		formHelp("Move a group of VMs from any platform Discovery reads to this Hyper-V host together. A plan copies every VM while it runs, keeps the copies in sync on a schedule, lets you test any VM on an isolated copy, and cuts VMs over now or at a time you choose. Nothing is installed in the VMs."),
+		formHelp("Plans run while this application is open on this computer, signed in to vCenter or ESXi in Discovery. Leave it open for scheduled copies and cutovers.")))
+	d.Kind = ui.DrawerFold
+	d.Open(s.ctx)
+}
