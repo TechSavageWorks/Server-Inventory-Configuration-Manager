@@ -277,7 +277,7 @@ func (a *application) handleGuestTarget(response http.ResponseWriter, request *h
 		inventory := a.vmware.inventory
 		a.mu.Unlock()
 		if inventory == nil {
-			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Read vCenter or ESXi first (Discovery, VMware and Hyper-V)."})
+			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Read vCenter or ESXi first (Discovery, Virtualization Platforms)."})
 			return
 		}
 		var vm *vmMachine
