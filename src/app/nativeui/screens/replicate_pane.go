@@ -332,6 +332,13 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		}
 		acts = append(acts, &ui.Task{Text: text, Icon: icon, Disabled: off, OnClick: func() { r.pauseOrResume(agentID, jobID) }})
 	}
+	if !done && !busy {
+		acts = append(acts, &ui.Task{Text: "Change…", Icon: "edit", Disabled: off, Tooltip: "Change works while a round runs (the agent stops the round, applies the change and starts again) and while paused.", OnClick: func() {
+			if _, j, ok := r.job(agentID, jobID); ok {
+				r.openEditor(agentID, &j)
+			}
+		}})
+	}
 	if ownOther && own.Stale {
 		acts = append(acts, &ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})
 	}
@@ -565,12 +572,24 @@ func (r *Replicate) writeRunbook() {
 	})
 }
 
-// newJob starts a replication job. Until the job editor is native, it
-// opens New migration's servers flow, which installs the agent, maps the
-// disks and creates the job in the same steps (nwStartWith('servers')).
+// newJob is rpNewJob: the job editor for the picked server (or the only
+// one); with none picked, Add a server asks for the server first
+// (rpStartNewJob).
 func (r *Replicate) newJob(agent string) {
-	if r.NewMigration != nil {
-		r.NewMigration()
+	if agent == "" {
+		if _, a, _ := rpKeyParts(r.list.Selected); a != "" {
+			agent = a
+		}
+	}
+	if agent == "" && len(r.agents()) == 1 {
+		agent = r.agents()[0].ID
+	}
+	if _, ok := r.agent(agent); ok {
+		r.openEditor(agent, nil)
+		return
+	}
+	if a := r.openAdd("source", ""); a != nil {
+		a.say("Type the server you are moving, then Install. Its job settings open as soon as its agent answers.", false)
 	}
 }
 

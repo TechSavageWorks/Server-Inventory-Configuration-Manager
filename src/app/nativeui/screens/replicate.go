@@ -67,6 +67,8 @@ type Replicate struct {
 	lastDrawer *rpConfirmUI
 	// add is the open Add a server drawer.
 	add *rpAdd
+	// editor is the open job editor.
+	editor *rpEditor
 }
 
 type rpConfirmUI struct {

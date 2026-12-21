@@ -188,6 +188,19 @@ func TestRpOlder(t *testing.T) {
 
 func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 	err := a.fakeAPI.Post(ctx, path, body, nil)
+	m, _ := body.(map[string]any)
+	if path == "/api/repl/agent" && m["action"] == "disks" {
+		return json.Unmarshal([]byte(`{"disks":[
+		 {"id":"0","size":85899345920,"model":"Virtual Disk","bus":"SAS","system":true,"serial":"S0","volumes":[{"mounts":["C:"],"fileSystem":"NTFS"}]},
+		 {"id":"1","size":214748364800,"model":"Virtual Disk","bus":"SAS","serial":"S1","volumes":[{"mounts":["D:"],"fileSystem":"NTFS"}]},
+		 {"id":"2","size":32000000000,"model":"USB Stick","bus":"USB","removable":true,"serial":"S2","volumes":[{"mounts":["E:"],"fileSystem":"FAT32"}]}]}`), out)
+	}
+	if path == "/api/repl/agent" && m["action"] == "receiverdisks" {
+		return json.Unmarshal([]byte(`{"folder":true,"disks":[],"from":"agent"}`), out)
+	}
+	if path == "/api/repl/job" && m["action"] == "save" {
+		return json.Unmarshal([]byte(`{"job":{"spec":{"id":"j9","name":"web03 to HV01"},"status":{"state":"idle"}}}`), out)
+	}
 	if path == "/api/repl/findagents" {
 		return json.Unmarshal([]byte(`{"agents":[
 		 {"name":"LEGACY-ERP","host":"legacy-erp.example.com","os":"windows","version":"3.6.30","port":44390,"thumbprint":"AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12","known":"LEGACY-ERP"},
@@ -278,5 +291,69 @@ func TestReplicateAddServer(t *testing.T) {
 	}
 	if add == nil || add["address"] != "192.0.2.50:44380" || add["code"] != "ABCDE-FGHIJ-KLMNO-PQRS" {
 		t.Fatalf("pair %v", add)
+	}
+}
+
+func TestReplicateJobEditor(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	// New job with web03 picked opens the editor on it.
+	r.list.Selected = "a|a4"
+	r.newJob("")
+	e := r.editor
+	if e == nil || e.agent != "a4" || e.job != nil {
+		t.Fatal("editor not opened for web03")
+	}
+	q.drain(func() bool { return e.disks != nil })
+	u.Layout()
+	if len(e.disks) != 3 || !e.picks["0"].On || !e.picks["1"].On || e.picks["2"].On {
+		t.Fatalf("disk ticks %+v %+v %+v", e.picks["0"], e.picks["1"], e.picks["2"])
+	}
+	if e.picks["1"].Target != "web03.example.com-disk1.vhdx" {
+		t.Fatalf("target %q", e.picks["1"].Target)
+	}
+	if e.fixedBox.Hidden {
+		t.Fatal("dynamic or fixed is hidden with VHDX targets")
+	}
+	// Pick the paired Hyper-V host: its address and thumbprint fill in and
+	// the receiver is checked from the server.
+	e.setTarget(false)
+	e.targetSel.Value = "t1"
+	e.pickTarget()
+	q.drain(func() bool { return e.receiver != nil && e.receiver.Checked })
+	if e.fields.Address.Value != "192.0.2.20:44380" || !strings.Contains(e.recvNote.Text, "Saves VHDX files") {
+		t.Fatalf("receiver %q %q", e.fields.Address.Value, e.recvNote.Text)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-editor")
+	// A bad recovery point alert is refused with the page's words.
+	e.rpo.SetValue("0")
+	e.saveJob()
+	if !strings.Contains(e.status.Text, "from 1 to 10080") {
+		t.Fatalf("status %q", e.status.Text)
+	}
+	e.rpo.SetValue("30")
+	e.saveJob()
+	q.drain(func() bool { return r.editor == nil })
+	var save map[string]any
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/repl/job" {
+			save = p
+		}
+	}
+	if save == nil || save["agent"] != "a4" || save["target"] != "t1" {
+		t.Fatalf("save %v", save)
+	}
+	spec := save["spec"].(map[string]any)
+	disks := spec["disks"].([]any)
+	if len(disks) != 2 || spec["rpoMinutes"] != float64(30) || spec["shutdownAfterCutover"] != true {
+		t.Fatalf("spec %v", spec)
+	}
+	// (The fake state never lists j9, so the list keeps its own pick.)
+	if !strings.HasPrefix(r.note, "Saved. The first round") {
+		t.Fatalf("after save %q", r.note)
 	}
 }

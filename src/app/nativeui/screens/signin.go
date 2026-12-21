@@ -132,19 +132,41 @@ type radioOpt struct {
 	Text         string
 	On, Disabled bool
 	OnPick       func()
+	// Wrap breaks a long text over lines in the width given (the job
+	// editor's "Another server: …" choice).
+	Wrap bool
+}
+
+func (r *radioOpt) lines(x *ui.Ctx, w float64) []string {
+	if !r.Wrap || w <= 22 {
+		return []string{r.Text}
+	}
+	return ui.WrapText(x, r.font(x), r.Text, w-22)
 }
 
 func (r *radioOpt) font(x *ui.Ctx) ui.Font {
 	return x.Theme.SansFont(x.FzSize(13, 10.5), ui.WeightNormal)
 }
-func (r *radioOpt) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
+func (r *radioOpt) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	f := r.font(x)
+	if r.Wrap && avail.W > 0 {
+		ls := r.lines(x, avail.W)
+		w := 0.0
+		for _, l := range ls {
+			w = math.Max(w, x.Measure(f, l).W)
+		}
+		return ui.Size{W: 22 + math.Ceil(w), H: math.Max(20, math.Ceil(ui.LineHeight(f)*float64(len(ls))))}
+	}
 	return ui.Size{W: 15 + 7 + math.Ceil(x.Measure(f, r.Text).W), H: math.Max(20, math.Ceil(ui.LineHeight(f)))}
 }
 func (r *radioOpt) Layout(_ *ui.Ctx, b ui.Rect) { r.Bounds = b }
 func (r *radioOpt) Paint(x *ui.Ctx, c ui.Canvas) {
 	t, b, f := x.Theme, r.Bounds, r.font(x)
 	cy := b.Y + b.H/2
+	ls := r.lines(x, b.W)
+	if len(ls) > 1 {
+		cy = b.Y + ui.LineHeight(f)/2
+	}
 	dot := ui.Rect{X: b.X, Y: cy - 7.5, W: 15, H: 15}
 	line := t.Themed(ui.Hex("#8a98ad"), ui.TwinFill)
 	if r.On {
@@ -159,7 +181,9 @@ func (r *radioOpt) Paint(x *ui.Ctx, c ui.Canvas) {
 	if r.Disabled {
 		ink = ink.WithAlpha(0.5)
 	}
-	c.Text(f, ink, b.X+22, cy-ui.LineHeight(f)/2, r.Text)
+	for i, l := range ls {
+		c.Text(f, ink, b.X+22, cy-ui.LineHeight(f)/2+float64(i)*ui.LineHeight(f), l)
+	}
 	if x.FocusVisible(r) {
 		c.StrokeRoundRect(b.Inset(ui.Uniform(-2)), 6, 2, t.Accent.WithAlpha(0.5))
 	}
