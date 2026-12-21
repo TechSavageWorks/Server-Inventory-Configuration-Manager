@@ -237,6 +237,12 @@ func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 			return json.Unmarshal([]byte(`{"ok":true,"history":{"sequence":5,"results":[`+res+`]}}`), out)
 		}
 	}
+	if path == "/api/history/cutover-estimate" {
+		return json.Unmarshal([]byte(`{"estimate":{"totalSeconds":420,"minSeconds":300,"maxSeconds":600,"confidence":"medium","phases":[{"id":"final_copy_source","title":"Final copy from source","seconds":120,"source":"measured"},{"id":"turn_off_source","title":"Turn off source","seconds":90,"source":"measured"},{"id":"final_copy_destination","title":"Final copy to destination","seconds":90,"source":"default"},{"id":"reboot_destination","title":"Reboot into production on destination","seconds":120,"source":"default"}]}}`), out)
+	}
+	if path == "/api/repl/agent" && m["action"] == "services" {
+		return json.Unmarshal([]byte(`{"restoresStopped":true,"services":[{"name":"MSSQLSERVER","state":"Running","startType":"Automatic"},{"name":"SQLSERVERAGENT","state":"Stopped","startType":"Manual","usual":"Automatic"}]}`), out)
+	}
 	if path == "/api/repl/livetarget-rollback" {
 		return json.Unmarshal([]byte(`{"ok":true,"state":{"review":"r1","answering":true,"computer":"SQL01","moved":true,"jobState":"cut-over","version":"3.6.37"}}`), out)
 	}

@@ -262,7 +262,11 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	}
 	done, busy, paused := st.State == "cut-over", st.State == "cutting-over", st.State == "paused"
 	seeded := rpSeeded(j)
-	canCut := st.Rounds > 0 || seeded
+	canCut, cutWhy := r.canCutNow(agentID, jobID, j)
+	cutText, resume := r.cutOpenText(agentID, jobID, j)
+	lvCv := r.rpLiveCutoverFor(agentID, jobID)
+	lvPl := r.net.livePlanFor(agentID, j)
+	lvRunning := lvCv != nil && lvPl != nil && lvCv.Agent == lvPl.Agent && lvCv.Job == lvPl.Job && lvCv.Running
 	var reasons []string
 	switch {
 	case done:
@@ -273,7 +277,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		reasons = append(reasons, "Sync now is off because the job is paused: choose Resume to replicate again. Change still works while paused.")
 	}
 	if !done && !busy && !canCut {
-		reasons = append(reasons, "Cutover is off until the first round has finished.")
+		reasons = append(reasons, cutWhy)
 	}
 	own := j.CutoverOwner
 	ownOther := own != nil && !own.You
@@ -323,6 +327,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		kids = append(kids, cards)
 	}
 	r.refreshInspector(agentID, jobID, items)
+	if w := r.cut; w != nil && w.agent == agentID && w.job == jobID {
+		w.sync()
+	}
 	// isoSync: Client isolation for a one-disk Hyper-V job, and what it locks.
 	iso := r.isoFor(agentID, jobID)
 	isoOK := r.vsPlan(agentID, jobID) == nil && len(spec.Disks) == 1 && rpDiskTarget.MatchString(spec.Disks[0].Target) && !spec.FilesOnly && !spec.AllowLive && spec.ReturnID == "" && len(spec.Also) == 0
@@ -356,8 +363,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	// Tasks, in the page's data-dp-order.
 	off := r.busy
 	alive := a.Live
-	if canCut && !done && !busy {
-		r.tasks.Primary = &ui.Task{Text: "Cut over…", Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openJobForm("cutover", agentID, jobID) }}
+	if canCut && (!done || resume) && !busy && !lvRunning {
+		r.tasks.Primary = &ui.Task{Text: cutText, Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openCutForm(agentID, jobID) }}
 	}
 	var acts, more []*ui.Task
 	if iso != nil || isoOK {

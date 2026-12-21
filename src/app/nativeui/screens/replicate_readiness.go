@@ -251,6 +251,14 @@ func (r *Replicate) aheadBox(agent, id string, ah *RdyAhead, act func(string) *u
 	if rpTime(ah.Pressed) != "" {
 		b.Children = append(b.Children, formHelp("Check before cutover last pressed "+when(ah.Pressed)+"."))
 	}
+	b.Children = append(b.Children, r.downtimeParts(agent, id, ah, act, say)...)
+	return b
+}
+
+// downtimeParts is ahDowntimeBox: the expected downtime by step and its
+// flags. The Cut over window shows it in the estimate's place (ahCutShow).
+func (r *Replicate) downtimeParts(agent, id string, ah *RdyAhead, act func(string) *ui.Button, say func(string, bool)) []ui.Widget {
+	b := ui.VBox(7)
 	if dt := ah.Downtime; dt != nil {
 		about := "About "
 		if dt.Unknown {
@@ -354,7 +362,7 @@ func (r *Replicate) aheadBox(agent, id string, ah *RdyAhead, act func(string) *u
 			b.Children = append(b.Children, rdyRow(tone, word, f.Text, "", buttons...))
 		}
 	}
-	return b
+	return b.Children
 }
 
 var ahColors = []ui.Color{ui.Hex("#7b8aa0"), ui.Hex("#2563eb"), ui.Hex("#0f7f74"), ui.Hex("#b4690e"), ui.Hex("#6d4bd1"), ui.Hex("#1d8a52")}

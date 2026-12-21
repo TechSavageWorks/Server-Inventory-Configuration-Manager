@@ -1,0 +1,1022 @@
+package screens
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// The Replicate servers Cut over window (#rpCutForm, rpCutOpenForm,
+// rpCutLiveSync, rpcoReview, rpCutLoadEstimate): the safety banner, the
+// Cutover review, a live job's shutdown, restart and final check choices,
+// the rehearsal (rule 330: in a right drawer of its own), the expected
+// downtime, a time to schedule, the job name confirmation (a tick box,
+// rule 55), the readiness issues and Cut over now, Schedule cutover and
+// Finish cutover by hand. Every action is rpJobAction on /api/repl/job.
+
+// cutVerify are the Final copy and check choices with their titles.
+var cutVerify = []struct{ Value, Text, Help string }{
+	{"after", "Copy and check what changed; read every file after the restart (recommended)", "The final copy takes only what the change journal lists since the last complete pass and checks those files; after the restart the moved server reads every copied file once in the background (the old server is off by then, so that read is not a comparison)."},
+	{"before", "Compare every file first, before the services stop", "Every file is compared now while the old server still runs, which can take hours. Nothing stops until it matches; then the final copy takes only what changed since."},
+	{"changed", "Copy and check what changed only", "The final copy takes only what changed and checks those files. Nothing is read after the restart."},
+	{"downtime", "Compare every file during the downtime (slowest)", "The final copy compares every file while the services are stopped, as before. A large drive can take hours of downtime."},
+}
+
+// rpcoSvcHit is one agent's rpcoSvcCache entry.
+type rpcoSvcHit struct {
+	at       time.Time
+	busy     bool
+	err      string
+	rows     map[string]rpcoSvcRow
+	restores bool
+	loaded   bool
+}
+
+type rpcoSvcRow struct {
+	Name      string `json:"name"`
+	State     string `json:"state"`
+	StartType string `json:"startType"`
+	Usual     string `json:"usual"`
+}
+
+// cutWin is the open Cut over window.
+type cutWin struct {
+	r           *Replicate
+	agent, job  string
+	d           *ui.Drawer
+	closeFn     func()
+	closed      bool
+	rehearse    bool
+	verify      string
+	verifyOpts  []*radioOpt
+	verifyHelp  *ui.Label
+	reviewRows  *ui.Box
+	reviewNote  *ui.Label
+	reviewEntry *RpcoEntry
+	reviewSeq   int
+	live        *ui.Box
+	liveText    *ui.Label
+	shutdown    *ui.Checkbox
+	self        *ui.Checkbox
+	restart     *ui.Checkbox
+	rehLink     *ui.LinkButton
+	rehNote     *ui.Label
+	est         *ui.Box
+	estSeq      int
+	estData     *CeEstimate
+	estFailed   bool
+	at          *ui.TextField
+	tick        *ui.ConfirmTick
+	rdy         *ui.Box
+	why         *ui.Label
+	iso         *ui.Label
+	status      *ui.Label
+	cut         *ui.Button
+	sched       *ui.Button
+	byHand      *ui.Button
+}
+
+// cutOpenText is rpCutOpen's text: Continue or Finish a live cutover that
+// stopped or is waiting for its restart, otherwise Cut over….
+func (r *Replicate) cutOpenText(agent, job string, j RpJob) (text string, resume bool) {
+	done := j.Status.State == "cut-over"
+	pl := r.net.livePlanFor(agent, j)
+	cv := r.rpLiveCutoverFor(agent, job)
+	mine := cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job
+	resume = done && pl != nil && !(mine && (cv.Done || cv.Running))
+	switch {
+	case mine && cv.Error != "" && !cv.Running && !cv.Done:
+		return "Continue the cutover…", resume
+	case resume:
+		return "Finish the cutover…", resume
+	}
+	return "Cut over…", resume
+}
+
+// rdyBlockText is rdyBlockText.
+func rdyBlockText(res *RdyResult) string {
+	var n []string
+	if res != nil {
+		for _, c := range res.Checks {
+			if c.Required && (c.Status == "fail" || c.Status == "unknown" || c.Status == "stale") {
+				n = append(n, strings.ToLower(c.Title))
+			}
+		}
+	}
+	if len(n) > 0 {
+		return "these required checks have not passed: " + strings.Join(n, ", ") + "."
+	}
+	return "its readiness is blocked."
+}
+
+// canCutNow is syncRpButtons' canCut, with the readiness block: a files job
+// needs every drive's clean copy, others their first round.
+func (r *Replicate) canCutNow(agent, job string, j RpJob) (bool, string) {
+	st := j.Status
+	files := j.Spec.FilesOnly && len(j.Spec.Disks) == 0
+	ok := rpSeeded(j) || !files && st.Rounds > 0
+	if !ok {
+		if files {
+			return false, "Cutover is off until every drive finishes a clean copy."
+		}
+		return false, "Cutover is off until the first round has finished."
+	}
+	if rdy := r.rdyFor(agent, job); rdy != nil && rdy.Decision == "blocked" && st.State != "cut-over" && st.State != "cutting-over" {
+		return false, "Cutover is off: " + rdyBlockText(rdy)
+	}
+	return true, ""
+}
+
+// cutHosts is svcLiveNames: the old server's and the target's names.
+func (r *Replicate) cutHosts(agent string, j RpJob, pl *VSPlan) (src, tgt string) {
+	if a, ok := r.agent(agent); ok {
+		src = svcName(a)
+	} else if pl != nil {
+		src = pl.Source
+	}
+	var t *RpTargetRow
+	if r.state != nil {
+		t = rpTargetForJob(r.state.Targets, j)
+	}
+	switch {
+	case t != nil && t.Live.Info != nil && t.Live.Info.Computer != "":
+		tgt = t.Live.Info.Computer
+	case t != nil && t.Name != "":
+		tgt = t.Name
+	case t != nil:
+		tgt = t.Address
+	default:
+		tgt = r.localInfo().Computer
+		if tgt == "" {
+			tgt = "the target"
+		}
+	}
+	return src, tgt
+}
+
+func (r *Replicate) cutTargetID(j RpJob) string {
+	if r.state == nil {
+		return ""
+	}
+	if t := rpTargetForJob(r.state.Targets, j); t != nil {
+		return t.ID
+	}
+	return ""
+}
+
+// svcCutSummary is svcCutSummary.
+func (r *Replicate) svcCutSummary(agent string, j RpJob) string {
+	src := "source server"
+	if a, ok := r.agent(agent); ok {
+		src = svcName(a)
+	}
+	s := "No source services selected. "
+	if len(j.Spec.StopServices) > 0 {
+		s = strings.Join(j.Spec.StopServices, ", ") + " will stop on " + src + " before the final copy. "
+	}
+	if j.Spec.ShutdownAfterCutover {
+		return s + "Source server " + src + " will shut down after verification succeeds."
+	}
+	return s + "Isolate " + src + " before reusing its name or address."
+}
+
+// openCutForm is rpCutOpenForm.
+func (r *Replicate) openCutForm(agent, job string) {
+	if r.ctx == nil {
+		return
+	}
+	_, j, ok := r.job(agent, job)
+	if !ok {
+		return
+	}
+	if r.cut != nil && !r.cut.closed {
+		r.cut.closeFn()
+	}
+	w := &cutWin{r: r, agent: agent, job: job, verify: "after"}
+	r.cut = w
+	w.build(j)
+	if pl := r.net.livePlanFor(agent, j); pl != nil {
+		// A live cutover that already started cleared the agent's own
+		// shutdownAfterCutover (the target shuts the old server down), so
+		// after one the target's plan decides; before one, the job's own.
+		cv := r.rpLiveCutoverFor(agent, job)
+		ran := false
+		if cv != nil {
+			ran = rpTime(cv.Started) != ""
+			for _, s := range cv.Steps {
+				if s.State != "" && s.State != "pending" {
+					ran = true
+				}
+			}
+		}
+		if ran {
+			w.shutdown.Checked = pl.Shutdown
+		} else {
+			w.shutdown.Checked = j.Spec.ShutdownAfterCutover
+		}
+		w.restart.Checked = pl.Restart
+	}
+	w.sync()
+	w.review()
+	w.loadEstimate()
+}
+
+func (w *cutWin) build(j RpJob) {
+	r := w.r
+	banner := nrpCallout("Production cutover — listed services will stop for the final sync", "Review the source services and the shutdown choice before confirming. A failed final agent round triggers service recovery on the source.", "warn")
+	help := formHelp("The source agent stops selected services and their active dependents before the final copy. Verify recovery if the copy fails. Keep the source offline before the replacement takes its name or IP address.")
+
+	w.reviewRows = ui.VBox(0)
+	w.reviewNote = formHelp("")
+	edit := ui.SecondaryButton("Edit settings", "", func() {
+		c := r.openCutoverSettings(w.agent, w.job, nil)
+		if c != nil {
+			c.onClosed = func() {
+				if !w.closed {
+					w.review()
+				}
+			}
+		}
+	})
+	rh := ui.HBox(10, grow(ui.Text("Cutover review", 13, ui.WeightBold, ui.ToneText)), edit)
+	rh.Align = ui.AlignCenter
+	reviewCard := ui.VBox(6, rh, w.reviewRows, w.reviewNote)
+	reviewCard.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Surface, Border: x.Theme.Line, BorderW: 1, Radius: 8, Padding: ui.Uniform(12)}
+	}
+
+	w.liveText = formHelp("")
+	w.shutdown = ui.NewCheckbox("Shut down the source server after the final copy succeeds", true, func(bool) { w.sync(); w.loadEstimate() })
+	w.self = ui.NewCheckbox("I will shut down the source server before the target takes over", false, func(bool) { w.sync() })
+	w.restart = ui.NewCheckbox("Restart the target server when the copy is ready", false, func(bool) { w.sync(); w.loadEstimate() })
+	vb := ui.VBox(6, ui.Text("Final copy and check", 12.5, ui.WeightSemibold, ui.ToneText))
+	for _, v := range cutVerify {
+		v := v
+		o := &radioOpt{Text: v.Text, Wrap: true, On: v.Value == w.verify}
+		o.OnPick = func() { w.verify = v.Value; w.sync() }
+		w.verifyOpts = append(w.verifyOpts, o)
+		vb.Children = append(vb.Children, o)
+	}
+	w.verifyHelp = formHelp("")
+	vb.Children = append(vb.Children, w.verifyHelp)
+	w.rehNote = formHelp("")
+	w.rehLink = ui.NewLinkButton("Rehearsal options…", w.openRehearsal)
+	w.live = ui.VBox(8, w.liveText, w.shutdown, w.self, w.restart, vb, ui.HBox(8, w.rehLink), w.rehNote)
+
+	w.est = ui.VBox(6)
+	w.at = formInput("2026-12-22 6:00 PM", 0)
+	w.at.OnChange = func(string) { w.sync() }
+	atF := formField("At (this computer's time), only to schedule", w.at)
+	w.tick = ui.NewConfirmTick("I understand cutover stops the listed services on the server and, if the job is set to, shuts it down", func(bool) { w.sync() })
+	w.rdy = ui.VBox(6)
+	w.why = formHelp("")
+	w.iso = formHelp("")
+	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
+	w.status.Wrap = true
+	body := ui.VBox(14, banner, help, reviewCard, w.live, w.est, atF, w.tick, w.rdy, w.why, w.iso, w.status)
+
+	w.cut = ui.PrimaryButton("Cut over now", w.doCut)
+	w.sched = ui.SecondaryButton("Schedule cutover", "", w.doSchedule)
+	w.byHand = ui.SecondaryButton("Finish cutover by hand", "", w.doByHand)
+	w.byHand.Tooltip = "Use this when you shut the source down and started the new VM yourself: the job stops replicating and shows cut over. Nothing on the server changes."
+	cancel := ui.SecondaryButton("Cancel", "", func() { w.closeFn() })
+	w.d = ui.NewDrawer("Cut over "+j.Spec.Name, body, w.cut, w.sched, w.byHand, cancel)
+	w.d.Width = 640
+	w.d.OnClose = func() {
+		w.closed = true
+		if r.cut == w {
+			r.cut = nil
+		}
+	}
+	w.closeFn = w.d.Open(r.ctx)
+}
+
+func (w *cutWin) say(t string, bad bool) {
+	w.status.Text = t
+	w.status.Tone = ui.ToneMuted
+	if bad {
+		w.status.Tone = ui.ToneBad
+	}
+	w.r.relayout()
+}
+
+// openRehearsal is the Rehearsal options fold as a right drawer (rule 330).
+func (w *cutWin) openRehearsal() {
+	r := w.r
+	cb := ui.NewCheckbox("Rehearse service recovery only. Selected services stop briefly on the source. The app simulates a failed copy, restores the services it stopped and leaves the job paused. No data is copied and neither server restarts.", w.rehearse, nil)
+	var closeFn func()
+	use := ui.PrimaryButton("Use these options", func() {
+		w.rehearse = cb.Checked
+		closeFn()
+		w.sync()
+	})
+	cancel := ui.SecondaryButton("Cancel", "", func() { closeFn() })
+	d := ui.NewDrawer("Rehearsal options", ui.VBox(10, cb), use, cancel)
+	d.Width = 480
+	closeFn = d.Open(r.ctx)
+}
+
+// sync is rpCutLiveSync with the Cut over window's part of syncRpButtons.
+func (w *cutWin) sync() {
+	if w.closed {
+		return
+	}
+	r := w.r
+	_, j, ok := r.job(w.agent, w.job)
+	if !ok {
+		w.closeFn()
+		return
+	}
+	st, spec := j.Status, j.Spec
+	done, busy := st.State == "cut-over", st.State == "cutting-over"
+	pl := r.net.livePlanFor(w.agent, j)
+	cv := r.rpLiveCutoverFor(w.agent, w.job)
+	mine := cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job
+	_, resume := r.cutOpenText(w.agent, w.job, j)
+	cutDone := done && !resume
+	canCut, _ := r.canCutNow(w.agent, w.job, j)
+	if cutDone || busy || !canCut || mine && cv.Running {
+		w.closeFn()
+		return
+	}
+	w.d.SetTitle("Cut over " + spec.Name)
+
+	w.live.Hidden = pl == nil
+	w.sched.Base().Hidden = pl != nil
+	if pl != nil {
+		n := 0
+		for _, p := range pl.Pairs {
+			if p.Dest != "" {
+				n++
+			}
+		}
+		src, tName := r.cutHosts(w.agent, j, pl)
+		w.shutdown.Text = "Shut down source server " + src + " after the final copy succeeds"
+		w.self.Text = "I will shut down " + src + " before " + tName + " takes over its name and IP address"
+		w.restart.Text = "Restart target server " + tName + " when the copy is ready"
+		t := "Source: " + src + ". Target: " + tName + ". "
+		if pl.Source != "" && !sameServer(src, pl.Source) {
+			t += "The drive plan names " + pl.Source + ". Confirm that it is the same source before continuing. "
+		}
+		t += "The final copy of " + plural(n, "drive") + " must finish before target preparation starts."
+		w.self.Hidden = w.rehearse || w.shutdown.Checked
+		w.shutdown.Disabled, w.restart.Disabled = w.rehearse, w.rehearse
+		if w.rehearse {
+			t = "Rehearsal on " + src + ". The target " + tName + " stays unchanged."
+			if tName == "the target" {
+				t = "Rehearsal on " + src + ". The target stays unchanged."
+			}
+			w.rehNote.Text = "Rehearsal is on: Cut over now becomes Rehearse recovery."
+		} else {
+			w.rehNote.Text = ""
+		}
+		w.liveText.Text = t
+		for i, o := range w.verifyOpts {
+			o.On = cutVerify[i].Value == w.verify
+			if o.On {
+				w.verifyHelp.Text = cutVerify[i].Help
+			}
+		}
+	} else {
+		w.rehearse = false
+	}
+
+	typed := w.tick.Checked
+	w.cut.Text = "Cut over now"
+	w.cut.Disabled = r.busy || !typed
+	_, okAt := parseLocal(w.at.Value, r.Now().Location())
+	w.sched.Disabled = w.cut.Disabled || !okAt
+	w.byHand.Disabled = w.rehearse || r.busy || done || !typed || st.State == "syncing"
+	why := ""
+	switch {
+	case !typed:
+		why = "Tick \"I understand\" to turn on Cut over and Finish cutover by hand."
+	case st.State == "syncing":
+		why = "Finish cutover by hand is off while a round runs: pause the job first."
+	}
+	if w.rehearse {
+		w.cut.Text = "Rehearse recovery"
+		w.sched.Disabled = true
+		if pl == nil || done || spec.CutoverAt != "" || len(spec.StopServices) == 0 || st.State == "syncing" || st.Rehearsing {
+			w.cut.Disabled = true
+			why = "The rehearsal needs an idle live job with a complete copy and no scheduled cutover."
+			if len(spec.StopServices) == 0 {
+				why = "Select source services in the job before rehearsing."
+			}
+		}
+	}
+	w.why.Text = why
+	if strings.TrimSpace(w.at.Value) != "" && !okAt && pl == nil {
+		w.why.Text = strings.TrimSpace(why + " Type the date and time like 2026-12-22 6:00 PM.")
+	}
+	w.iso.Hidden = true
+	if iso := r.isoFor(w.agent, w.job); iso != nil {
+		w.iso.Hidden = false
+		w.iso.Text = "Client isolation is on: both VMs block client access before the final copy, and access stays blocked until you verify the new owner."
+	}
+	w.drawReadiness()
+	r.relayout()
+}
+
+// drawReadiness is rdyDraw(rdyCutBox, rdy, {issuesOnly, cut}): only the
+// checks that did not pass, and the expected downtime in the estimate's
+// place.
+func (w *cutWin) drawReadiness() {
+	r := w.r
+	res := r.rdyFor(w.agent, w.job)
+	w.rdy.Children = nil
+	if res == nil {
+		return
+	}
+	head := rdyDecision[res.Decision]
+	if head == "" {
+		head = res.Decision
+	}
+	if res.Copy.Text != "" {
+		head += ". Copy: " + res.Copy.Text
+	}
+	w.rdy.Children = append(w.rdy.Children, ui.Text(head, 12.5, ui.WeightBold, ui.ToneText))
+	if res.Summary != "" {
+		w.rdy.Children = append(w.rdy.Children, formHelp(res.Summary))
+	}
+	when := func(t string) string { return FmtWhen(t, r.Now(), false, false) }
+	act := func(action string) *ui.Button {
+		var b *ui.Button
+		b = ui.SecondaryButton(rdyActions[action], "", func() {
+			b.Disabled = true
+			m := rdyActionSay[action]
+			if m == "" {
+				m = "Checking the Windows swap again. The result shows here in a minute."
+			}
+			w.say(m, false)
+			r.rdyPost(map[string]any{"agent": w.agent, "id": w.job, "action": action}, func(err error) {
+				b.Disabled = false
+				if err != nil {
+					w.say(err.Error(), true)
+				}
+				if !w.closed {
+					w.sync()
+				}
+			})
+		})
+		return b
+	}
+	for _, c := range res.Checks {
+		tone := rdyTone[c.Status]
+		if tone == "ok" {
+			continue
+		}
+		word := rdyStatus[c.Status]
+		if word == "" {
+			word = c.Status
+		}
+		text := c.Title
+		if !c.Required {
+			text += " (advisory)"
+		}
+		text += ": " + c.Detail
+		var more []string
+		if c.Source != "" {
+			more = append(more, "From "+c.Source)
+		}
+		if rpTime(c.ObservedAt) != "" {
+			more = append(more, "seen "+when(c.ObservedAt))
+		}
+		if rpTime(c.ExpiresAt) != "" {
+			more = append(more, "good until "+when(c.ExpiresAt))
+		}
+		if c.Exception != nil {
+			more = append(more, "accepted by "+c.Exception.Owner+" until "+when(c.Exception.Expires)+": "+c.Exception.Reason)
+		}
+		if c.Fix != "" {
+			more = append(more, "To fix: "+c.Fix)
+		}
+		var buttons []ui.Widget
+		if c.Action != "" && rdyActions[c.Action] != "" {
+			buttons = append(buttons, act(c.Action))
+		}
+		w.rdy.Children = append(w.rdy.Children, rdyRow(tone, word, text, strings.Join(more, "; "), buttons...))
+	}
+	if res.Ahead != nil && res.Ahead.Downtime != nil {
+		w.est.Children = r.downtimeParts(w.agent, w.job, res.Ahead, act, w.say)
+	}
+}
+
+// loadEstimate is rpCutLoadEstimate: the measured phases for this job's
+// cutover with the choices made here; a job checked ahead shows its
+// expected downtime instead (rule 306).
+func (w *cutWin) loadEstimate() {
+	r := w.r
+	if res := r.rdyFor(w.agent, w.job); res != nil && res.Ahead != nil && res.Ahead.Downtime != nil {
+		return
+	}
+	body := map[string]any{"agent": w.agent, "job": w.job}
+	if !w.live.Hidden {
+		body["shutdown"], body["restart"] = w.shutdown.Checked, w.restart.Checked
+	}
+	w.estSeq++
+	seq := w.estSeq
+	if len(w.est.Children) == 0 {
+		w.est.Children = []ui.Widget{formHelp("Calculating cutover phases…")}
+	}
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), time.Minute)
+		defer c()
+		var out struct {
+			Estimate *CeEstimate `json:"estimate"`
+		}
+		err := r.api.Post(ctx, "/api/history/cutover-estimate", body, &out)
+		r.onUI(func() {
+			if w.closed || seq != w.estSeq {
+				return
+			}
+			if res := r.rdyFor(w.agent, w.job); res != nil && res.Ahead != nil && res.Ahead.Downtime != nil {
+				return
+			}
+			est := out.Estimate
+			compact := false
+			if err != nil || est == nil {
+				if w.estData != nil {
+					est = w.estData
+				} else {
+					_, j, _ := r.job(w.agent, w.job)
+					est = cutFallbackEstimate(j)
+				}
+				compact = true
+			} else {
+				w.estData = est
+			}
+			w.est.Children = nil
+			if b := CeBreakdown(est, compact, ""); b != nil {
+				w.est.Children = []ui.Widget{b}
+			}
+			r.relayout()
+		})
+	}()
+}
+
+// cutFallbackEstimate is mhFallbackCutoverPreview.
+func cutFallbackEstimate(j RpJob) *CeEstimate {
+	fs := j.Spec.FilesOnly && len(j.Spec.Disks) == 0
+	pick := func(a, b float64) float64 {
+		if fs {
+			return a
+		}
+		return b
+	}
+	conf := "baseline"
+	if j.Status.Rounds >= 5 {
+		conf = "medium"
+	}
+	yes := true
+	return &CeEstimate{TotalSeconds: pick(540, 480), MinSeconds: 240, MaxSeconds: 960, Confidence: conf, Phases: []CePhase{
+		{ID: "final_copy_source", Title: "Final copy from source", Seconds: pick(180, 120), Applicable: &yes, Source: "derived"},
+		{ID: "turn_off_source", Title: "Turn off source", Seconds: 90, Applicable: &yes, Source: "default"},
+		{ID: "final_copy_destination", Title: "Final copy to destination", Seconds: pick(150, 180), Applicable: &yes, Source: "default"},
+		{ID: "reboot_destination", Title: "Reboot into production on destination", Seconds: 120, Applicable: &yes, Source: "default"},
+	}}
+}
+
+// review is rpcoReview: the saved cutover plan, then its DNS preview and
+// the volume audit, each adding a note when something needs a look.
+func (w *cutWin) review() {
+	r := w.r
+	w.reviewSeq++
+	seq := w.reviewSeq
+	current := func() bool { return !w.closed && seq == w.reviewSeq }
+	prior := w.reviewEntry
+	w.drawReview(prior)
+	w.reviewNote.Text = "Checking the saved plan and volume settings..."
+	c := &rpcoCtx{r: r, agent: w.agent, id: w.job}
+	c.context()
+	c.get(func(err error, e RpcoEntry) {
+		if !current() {
+			return
+		}
+		if err != nil {
+			w.reviewNote.Text = "Could not refresh the plan. Review settings before proceeding."
+			r.relayout()
+			return
+		}
+		w.reviewEntry = &e
+		w.drawReview(&e)
+		var notes []string
+		pending := 0
+		show := func() {
+			if current() && pending == 0 {
+				w.reviewNote.Text = strings.Join(notes, " ")
+				r.relayout()
+			}
+		}
+		if prior != nil {
+			a, _ := json.Marshal(prior.Settings)
+			b, _ := json.Marshal(e.Settings)
+			if string(a) != string(b) {
+				notes = append(notes, "DNS settings changed since the previous review.")
+			}
+		}
+		if e.Settings.Enabled {
+			pending++
+			go func() {
+				ctx, cc := context.WithTimeout(context.Background(), time.Minute)
+				defer cc()
+				var out struct {
+					Entry *RpcoEntry `json:"entry"`
+				}
+				err := r.api.Post(ctx, "/api/repl/jobdns", map[string]any{"action": "preview", "agent": w.agent, "job": w.job}, &out)
+				r.onUI(func() {
+					pending--
+					if !current() {
+						return
+					}
+					if err != nil || out.Entry == nil {
+						notes = append(notes, "DNS could not be verified. Review records before cutover.")
+					} else {
+						it := out.Entry
+						w.reviewEntry = it
+						w.drawReview(it)
+						if p := it.Status.Preview; p != nil {
+							if it.Settings.Approved != "" && p.Hash != it.Settings.Approved {
+								notes = append(notes, "DNS records changed. Review and approve them again.")
+							}
+							if p.Block != "" {
+								notes = append(notes, p.Block)
+							}
+						}
+					}
+					show()
+				})
+			}()
+		}
+		if rpcoDefault(e).Storage != "skip" && !c.linux {
+			pending++
+			go func() {
+				ctx, cc := context.WithTimeout(context.Background(), 2*time.Minute)
+				defer cc()
+				var d VSSAnswer
+				err := r.api.Post(ctx, "/api/repl/vss", map[string]any{"action": "inspect", "agent": c.agent, "server": c.server, "target": c.target, "refresh": true}, &d)
+				r.onUI(func() {
+					pending--
+					if !current() {
+						return
+					}
+					if err != nil || d.Source == nil || d.TargetError != "" {
+						notes = append(notes, "Check volume settings after startup.")
+					} else if d.Plan != nil {
+						for _, v := range d.Plan.Volumes {
+							if v.Recommended && !v.Verified {
+								notes = append(notes, "Shadow copy settings need review after startup.")
+								break
+							}
+						}
+						for _, rm := range d.Plan.Reminders {
+							if rm.Title != "" {
+								notes = append(notes, rm.Title)
+							}
+						}
+					}
+					show()
+				})
+			}()
+		}
+		show()
+	})
+}
+
+// drawReview is rpcoSummary for #rpcoReviewRows.
+func (w *cutWin) drawReview(e *RpcoEntry) {
+	r := w.r
+	_, j, ok := r.job(w.agent, w.job)
+	if !ok {
+		return
+	}
+	rows := w.reviewRows
+	rows.Children = nil
+	add := func(title, label, tone string) { rows.Children = append(rows.Children, rpcoRowW(title, label, tone)) }
+	if e == nil {
+		add("Cutover settings", "Checking", "auto")
+		r.relayout()
+		return
+	}
+	p, s, st := rpcoDefault(*e), e.Settings, e.Status
+	pv := st.Preview
+	approved := s.Approved != "" && pv != nil && s.Approved == pv.Hash && pv.Block == ""
+	live := r.net.livePlanFor(w.agent, j)
+	if p.Name == "target" || p.Name == "new" {
+		add("Computer name", "Rename to "+p.NewName+" after the move", "check")
+	}
+	switch p.Network {
+	case "keep":
+		add("Network", "Keep address", "ok")
+	case "change":
+		add("Network", "Configure "+p.Address, "check")
+	default:
+		add("Network", "Decide at cutover", "check")
+	}
+	dns, dnsTone := "Review and approve", "check"
+	switch {
+	case !s.Enabled:
+		dns, dnsTone = "No update", ""
+	case st.State == "failed":
+		dns = "Review error"
+	case pv != nil && pv.Block != "":
+		dns = "Review records"
+	case approved && s.Auto:
+		dns, dnsTone = "Approved - automatic", "auto"
+	case approved:
+		dns, dnsTone = "Approved - manual", "ok"
+	}
+	add("DNS records", dns, dnsTone)
+	storage := map[string]string{"match": "Match after startup", "custom": "Custom limits", "review": "Review after startup", "skip": "Leave unchanged", "later": "Decide at cutover"}[p.Storage]
+	stTone := "check"
+	if p.Storage == "skip" {
+		stTone = ""
+	}
+	add("Shadow copies", storage, stTone)
+	if p.Target != "" && p.Target != r.vssTarget(j) {
+		add("Target changed", "Review settings", "check")
+	}
+	if live != nil {
+		add("Final synchronization", "Disk and file copies", "auto")
+	} else {
+		add("Final synchronization", "Final round", "auto")
+	}
+	src := "source server"
+	if a, ok := r.agent(w.agent); ok {
+		src = svcName(a)
+	}
+	add("Source server", src, "")
+	svc := strings.Join(j.Spec.StopServices, ", ")
+	if svc == "" {
+		svc = "None selected"
+	}
+	add("Services to stop", svc, "")
+	down := j.Spec.ShutdownAfterCutover
+	if live != nil {
+		down = w.shutdown.Checked
+	}
+	add("Shut down source", map[bool]string{true: "Automatic", false: "Manual"}[down], "")
+	start := "Manual"
+	if live != nil && w.restart.Checked {
+		start = "Automatic restart"
+	}
+	add("Start replacement", start, "")
+	add("After startup", "Verify services and backups", "check")
+	w.serviceRows(j)
+	r.relayout()
+}
+
+// serviceRows is rpcoServiceRows: each service the cutover stops as its
+// agent reads it now, and the ones someone stopped by hand (rule 291).
+func (w *cutWin) serviceRows(j RpJob) {
+	r := w.r
+	names := j.Spec.StopServices
+	if len(names) == 0 {
+		return
+	}
+	add := func(title, label, tone string) {
+		w.reviewRows.Children = append(w.reviewRows.Children, rpcoRowW(title, label, tone))
+	}
+	if r.svcCache == nil {
+		r.svcCache = map[string]*rpcoSvcHit{}
+	}
+	hit := r.svcCache[w.agent]
+	fresh := hit != nil && hit.loaded && r.Now().Sub(hit.at) < time.Minute
+	if !fresh {
+		if hit == nil || !hit.busy {
+			if hit == nil {
+				hit = &rpcoSvcHit{}
+				r.svcCache[w.agent] = hit
+			}
+			hit.busy = true
+			agent := w.agent
+			go func() {
+				ctx, c := context.WithTimeout(context.Background(), time.Minute)
+				defer c()
+				var out struct {
+					Services        []rpcoSvcRow `json:"services"`
+					RestoresStopped bool         `json:"restoresStopped"`
+				}
+				err := r.api.Post(ctx, "/api/repl/agent", map[string]any{"action": "services", "id": agent}, &out)
+				r.onUI(func() {
+					h := &rpcoSvcHit{at: r.Now(), loaded: true, rows: map[string]rpcoSvcRow{}, restores: out.RestoresStopped}
+					if err != nil {
+						h.err = err.Error()
+					}
+					for _, s := range out.Services {
+						h.rows[strings.ToLower(s.Name)] = s
+					}
+					r.svcCache[agent] = h
+					if !w.closed && w.agent == agent {
+						w.drawReview(w.reviewEntry)
+					}
+				})
+			}()
+		}
+		if !hit.loaded {
+			add("Source services", "Checking", "auto")
+			return
+		}
+	}
+	if hit.err != "" {
+		add("Source services", "Could not read: "+hit.err, "check")
+		return
+	}
+	js := j.Status.State
+	quiet := js == "cutting-over" || js == "cut-over"
+	var byHand []string
+	if !quiet {
+		for _, n := range names {
+			if strings.EqualFold(hit.rows[strings.ToLower(n)].State, "stopped") {
+				byHand = append(byHand, n)
+			}
+		}
+	}
+	if len(byHand) > 0 {
+		lead := fmt.Sprintf("%d services were", len(byHand))
+		if len(byHand) == 1 {
+			lead = "1 service was"
+		}
+		t := "Start them on the old server before Cut over, or update its agent so the app starts them"
+		if hit.restores {
+			t = "The app will still check and start them on the new server"
+		}
+		add(lead+" already stopped by someone", t, "check")
+	}
+	for _, n := range names {
+		row := hit.rows[strings.ToLower(n)]
+		label := row.State
+		if label == "" {
+			label = "Not found"
+		}
+		if row.State != "" && row.StartType != "" && !strings.EqualFold(row.State, "running") {
+			label += ", starts " + strings.ToLower(row.StartType)
+		}
+		if row.Usual != "" && !quiet {
+			label += " (usually " + strings.ToLower(row.Usual)
+			if hit.restores {
+				label += "; set back at Cut over"
+			}
+			label += ")"
+		}
+		tone := "check"
+		if strings.EqualFold(row.State, "running") && row.Usual == "" {
+			tone = "ok"
+		}
+		add(n+" on the source", label, tone)
+	}
+}
+
+// act posts the action and closes the window once it started.
+func (w *cutWin) act(action string, extra map[string]any) {
+	r := w.r
+	body := map[string]any{"agent": w.agent, "id": w.job, "action": action}
+	for k, v := range extra {
+		body[k] = v
+	}
+	r.note = ""
+	r.post("/api/repl/job", body, func(err error) {
+		if err != nil {
+			if !w.closed {
+				w.say(err.Error(), true)
+			}
+			r.note, r.isErr = err.Error(), true
+			return
+		}
+		msg := map[string]string{"cutover": "The cutover started. Follow it in the job's Cut over steps.", "rehearse": "The rehearsal started. The job pauses when it ends.", "schedule": "The cutover is scheduled.", "finish-by-hand": "The job is marked cut over."}[action]
+		r.note, r.isErr = msg, false
+		if !w.closed {
+			w.closeFn()
+		}
+	})
+}
+
+func (w *cutWin) doCut() {
+	r := w.r
+	_, j, ok := r.job(w.agent, w.job)
+	if !ok || !w.tick.Checked {
+		return
+	}
+	name := j.Spec.Name
+	tid := r.cutTargetID(j)
+	pl := r.net.livePlanFor(w.agent, j)
+	extra := map[string]any{"typed": name}
+	if tid != "" {
+		extra["target"] = tid
+	}
+	if w.rehearse {
+		if pl == nil || len(j.Spec.StopServices) == 0 {
+			w.say("Review the current drive plan and selected services first.", true)
+			return
+		}
+		src, _ := r.cutHosts(w.agent, j, pl)
+		rev := ""
+		if res := r.rdyFor(w.agent, w.job); res != nil {
+			rev = res.Revision
+		}
+		r.ask("Rehearse recovery on "+src+"?", []string{
+			"These services and their active dependents will stop briefly: " + strings.Join(j.Spec.StopServices, ", ") + ".",
+			"The agent will simulate a failed copy, restore the services it stopped and pause the job. Neither server will switch or shut down.",
+		}, "Rehearse recovery", true, func() {
+			now := ""
+			if res := r.rdyFor(w.agent, w.job); res != nil {
+				now = res.Revision
+			}
+			if w.closed || !w.rehearse || now != rev {
+				w.say("The job changed. Review it again.", true)
+				return
+			}
+			w.act("rehearse", extra)
+		})
+		return
+	}
+	if pl != nil {
+		down, restart := w.shutdown.Checked, w.restart.Checked
+		src, tName := r.cutHosts(w.agent, j, pl)
+		// Rule 337: continuing a cutover whose old server was already shut
+		// down and confirmed off needs no shutdown choice again.
+		if cv := r.rpLiveCutoverFor(w.agent, w.job); cv != nil && !down && !w.self.Checked {
+			for _, s := range cv.Steps {
+				if s.ID == "shutdown" && s.State == "done" {
+					down = true
+				}
+			}
+		}
+		if !down && !w.self.Checked {
+			w.say("Confirm you will shut "+src+" down yourself or select automatic shutdown before "+tName+" takes over. Two servers must never use the same IP address.", true)
+			return
+		}
+		extra["finalVerify"] = w.verify
+		t := "The selected services on " + src + " will stop before the final copy. "
+		if down {
+			t += src + " will shut down once the copy succeeds. "
+		} else {
+			t += "Shut down " + src + " manually before takeover. "
+		}
+		t += tName + " will be prepared to start as " + pl.Source
+		if restart {
+			t += " and restart automatically."
+		} else {
+			t += ". Restart the target when ready."
+		}
+		r.ask("Cut over "+name, []string{t}, "Cut over now", true, func() {
+			w.say("Saving the shutdown and restart choices…", false)
+			go func() {
+				ctx, c := context.WithTimeout(context.Background(), time.Minute)
+				defer c()
+				err := r.api.Post(ctx, vsURL(tid, ""), map[string]any{"action": "options", "shutdown": down, "restart": restart}, nil)
+				r.onUI(func() {
+					if err != nil {
+						w.say(err.Error(), true)
+						return
+					}
+					w.act("cutover", extra)
+				})
+			}()
+		})
+		return
+	}
+	prompt := []string{r.svcCutSummary(w.agent, j)}
+	if iso := r.isoFor(w.agent, w.job); iso != nil {
+		extra["isolation"] = iso.ID
+		// The page sends the record's own version, which records do not
+		// carry; the console checks the client access version.
+		if iso.Access != nil {
+			extra["accessVersion"] = iso.Access.Version
+		}
+		prompt = append(prompt, "Block client access on both VMs before the final copy. Access stays blocked until you verify the new owner.")
+	}
+	r.ask("Cut over "+name, prompt, "Cut over now", true, func() { w.act("cutover", extra) })
+}
+
+func (w *cutWin) doSchedule() {
+	r := w.r
+	_, j, ok := r.job(w.agent, w.job)
+	if !ok || !w.tick.Checked {
+		return
+	}
+	t, okAt := parseLocal(w.at.Value, r.Now().Location())
+	if !okAt {
+		w.say("Choose the date and time to cut over.", true)
+		return
+	}
+	when := FmtWhen(t.UTC().Format(time.RFC3339), r.Now(), false, false)
+	r.ask("Schedule the cutover of "+j.Spec.Name, []string{"Scheduled for " + when + ". " + r.svcCutSummary(w.agent, j)}, "Schedule cutover", false, func() {
+		w.act("schedule", map[string]any{"at": t.UTC().Format(time.RFC3339), "typed": j.Spec.Name})
+	})
+}
+
+func (w *cutWin) doByHand() {
+	r := w.r
+	_, j, ok := r.job(w.agent, w.job)
+	if !ok || !w.tick.Checked {
+		return
+	}
+	r.ask("Finish the cutover of "+j.Spec.Name+" by hand", []string{"The job is marked cut over and stops replicating. Nothing is changed on the server: do this only when you already shut it down."}, "Finish cutover by hand", true, func() {
+		w.act("finish-by-hand", map[string]any{"typed": j.Spec.Name})
+	})
+}

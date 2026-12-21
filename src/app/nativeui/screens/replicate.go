@@ -94,6 +94,9 @@ type Replicate struct {
 	ttWin         *ttWin
 	// insp is the open Drive Inspector (a drive card's click).
 	insp *DriveInspector
+	// cut is the open Cut over window; svcCache is rpcoSvcCache.
+	cut      *cutWin
+	svcCache map[string]*rpcoSvcHit
 }
 
 type rpConfirmUI struct {

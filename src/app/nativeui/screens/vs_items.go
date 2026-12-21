@@ -173,6 +173,10 @@ type VSPlan struct {
 	SystemSet      bool      `json:"systemSet"`
 	SystemShort    bool      `json:"systemShort"`
 	User           string    `json:"user"`
+	// Shutdown and Restart are the last Cut over choices: shut the old
+	// server down after the final copy, restart this computer into it.
+	Shutdown bool `json:"shutdown"`
+	Restart  bool `json:"restart"`
 	// Native is set while a native replication holds the file copies.
 	Native json.RawMessage `json:"native"`
 }

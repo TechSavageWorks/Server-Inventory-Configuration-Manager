@@ -51,11 +51,26 @@ func lmNewAgent(v string) bool {
 
 // rpcoRowW is rpcoRow: a step's name and its badge.
 func rpcoRowW(title, label, tone string) ui.Widget {
-	ch := ui.NewChip(label, ui.ChipNeutral)
-	ch.Colors = rpcoBadgeColors[tone]
+	var badge ui.Widget
+	if len(label) > 22 {
+		// A long value (a list of services, a full note) wraps in a tinted
+		// box instead of being cut off in a one-line badge.
+		col := rpcoBadgeColors[tone]
+		l := &ui.Label{Text: label, Size: 11.5, Weight: ui.WeightSemibold, Wrap: true, ColorFn: func(x *ui.Ctx) ui.Color { return x.Theme.Themed(col.Ink, ui.TwinText) }}
+		b := ui.VBox(0, l)
+		b.StyleFn = func(x *ui.Ctx) ui.Style {
+			return ui.Style{Background: x.Theme.Themed(col.Fill, ui.TwinFill), Radius: 9, Padding: ui.Insets{Top: 3, Right: 9, Bottom: 3, Left: 9}}
+		}
+		b.Grow = 1.4
+		badge = b
+	} else {
+		ch := ui.NewChip(label, ui.ChipNeutral)
+		ch.Colors = rpcoBadgeColors[tone]
+		badge = ch
+	}
 	t := ui.Text(title, 12.5, ui.WeightNormal, ui.ToneText)
 	t.Wrap = true
-	row := ui.HBox(10, grow(t), ch)
+	row := ui.HBox(10, grow(t), badge)
 	row.Align = ui.AlignCenter
 	row.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{BorderSides: &[4]bool{false, false, true, false}, Border: x.Theme.Line, BorderW: 1, Padding: ui.Insets{Top: 7, Bottom: 7}}

@@ -174,6 +174,8 @@ type rpcoCtx struct {
 	auditNote                  *ui.Label
 	status                     *ui.Label
 	save                       *ui.Button
+	// onClosed runs after the drawer closes (the Cut over review reads again).
+	onClosed func()
 }
 
 // openCutoverSettings is rpcoOpen(editor, false). From the editor the
@@ -372,7 +374,12 @@ func (c *rpcoCtx) build() {
 	cancel := ui.SecondaryButton("Cancel", "", func() { c.close() })
 	c.d = ui.NewDrawer(title, ui.VBox(12, formHelp(intro), netCard, c.storageCard), cancel, c.save)
 	c.d.SetFootLead(ui.Spacer(), c.status)
-	c.d.OnClose = func() { c.closed = true }
+	c.d.OnClose = func() {
+		c.closed = true
+		if c.onClosed != nil {
+			c.onClosed()
+		}
+	}
 	c.closeFn = c.d.Open(r.ctx)
 	r.rpco = c
 }
