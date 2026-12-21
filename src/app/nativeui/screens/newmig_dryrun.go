@@ -491,7 +491,7 @@ func (m *NewMigration) dryBody() map[string]any {
 	}
 	return map[string]any{"server": server, "vmIds": ids, "methods": methods, "syncMinutes": o.SyncMinutes, "concurrency": o.Concurrency,
 		"throttle": map[string]any{"businessMbps": nwNum(o.BizMbps), "limitMbps": nwNum(o.OffMbps), "businessStart": o.BizStart, "businessEnd": o.BizEnd},
-		"copyRoot": strings.TrimSpace(m.copyRoot), "remoteHost": "", "node": m.node, "fixUp": o.FixUp && o.StartVMs}
+		"copyRoot": strings.TrimSpace(m.copyRoot), "remoteHost": m.dryRemote(), "node": m.node, "fixUp": o.FixUp && o.StartVMs}
 }
 
 // PrepareItem is one VM of a Prepare on VMware batch (prepareBatch).
@@ -619,4 +619,12 @@ func (m *NewMigration) batchPanel() ui.Widget {
 	nb := &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
 	nb.Children = []ui.Widget{ui.VBox(8, kids...)}
 	return nb
+}
+
+// dryRemote is the connected remote host's name for nwDryBody.
+func (m *NewMigration) dryRemote() string {
+	if h := m.hvr(); m.remote() && h != nil {
+		return h.Host
+	}
+	return ""
 }

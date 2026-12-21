@@ -1,0 +1,134 @@
+package screens
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
+)
+
+// nwHvAPI answers like a computer that is not a Hyper-V host and connects
+// to the fictional cluster hvclu01.example.com.
+type nwHvAPI struct {
+	nwAPI
+	mu        sync.Mutex
+	connected bool
+}
+
+const nwHvInfo = `{"connected":true,"host":"hvclu01.example.com","user":"","serial":3,"info":{"host":"hvclu01.example.com","computer":"HVN1","cluster":"HVCLU01","clusterModule":true,
+ "vhdPath":"C:\\ClusterStorage\\Volume1\\Hyper-V","vmPath":"","nodes":[{"name":"HVN1","state":"Up"},{"name":"HVN2","state":"Up"},{"name":"HVN3","state":"Paused"}],
+ "volumes":[{"path":"C:\\ClusterStorage\\Volume1","freeBytes":4398046511104,"csv":true},{"path":"C:\\","freeBytes":64424509440}],
+ "switches":[{"name":"LAN","type":"External"},{"name":"Backup","type":"Internal"}],"vms":["WEB01"],"supported":true,"support":"Windows Server 2022 with Hyper-V."}}`
+
+func (a *nwHvAPI) Get(ctx context.Context, path string, out any) error {
+	if path != "/api/state" {
+		return a.nwAPI.Get(ctx, path, out)
+	}
+	var v map[string]any
+	_ = json.Unmarshal([]byte(nwState), &v)
+	vm := v["vmware"].(map[string]any)
+	vm["hyperVHere"] = false
+	vm["hostStorage"] = map[string]any{}
+	a.mu.Lock()
+	if a.connected {
+		var h map[string]any
+		_ = json.Unmarshal([]byte(nwHvInfo), &h)
+		vm["hvRemote"] = h
+	}
+	a.mu.Unlock()
+	b, _ := json.Marshal(v)
+	return json.Unmarshal(b, out)
+}
+
+func (a *nwHvAPI) Post(ctx context.Context, path string, body, out any) error {
+	if path == "/api/hvremote/connect" {
+		a.mu.Lock()
+		a.connected = true
+		a.mu.Unlock()
+	}
+	return a.nwAPI.Post(ctx, path, body, out)
+}
+
+func TestNewMigrationRemoteHost(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &nwHvAPI{nwAPI: nwAPI{pfAPI{fakeAPI{}}}}
+	m := NewNewMigration(api)
+	q := make(uiThread, 64)
+	m.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), m)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	m.Start()
+	defer m.Stop()
+	q.drain(func() bool { return m.stRead && m.plans != nil })
+	m.source = "vms"
+	m.render()
+	q.drain(func() bool { return m.inv != nil && m.vmList != nil })
+	m.picks["vm-4"], m.picks["vm-6"] = true, true
+	m.onNext()
+	m.target = "hvremote"
+	m.render()
+	if m.foot.Why.Text != "Connect to the Hyper-V host or cluster (above)." {
+		t.Fatal(m.foot.Why.Text)
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-where-remote-connect")
+	m.hvHost = "hvclu01.example.com"
+	m.hvConnect(false)
+	q.drain(func() bool { return !m.hvBusy })
+	var sent map[string]any
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/hvremote/connect" {
+			sent = p
+		}
+	}
+	if sent == nil || sent["host"] != "hvclu01.example.com" || sent["user"] != "" {
+		t.Fatal("connect", sent)
+	}
+	m.load(false)
+	q.drain(func() bool { return m.hvr() != nil })
+	m.render()
+	if m.node != "HVN1" || m.copyRoot != `C:\ClusterStorage\Volume1\Migrations` || m.vmFolder != `C:\ClusterStorage\Volume1\VMs` || !m.cluster {
+		t.Fatal("defaults", m.node, m.copyRoot, m.vmFolder, m.cluster)
+	}
+	nets := m.networks()
+	// The cluster's one external switch takes both networks.
+	if m.mapOf(nets[0]).Sw != "LAN" || m.mapOf(nets[1]).Sw != "LAN" {
+		t.Fatal("map", m.mapOf(nets[0]), m.mapOf(nets[1]))
+	}
+	m.net["VM Network"] = &nwNet{Set: true, Sw: "DMZ"}
+	m.render()
+	if m.foot.Why.Text != "Switch DMZ is not on cluster HVCLU01. Choose a switch for VM Network." {
+		t.Fatal(m.foot.Why.Text)
+	}
+	m.net["VM Network"] = &nwNet{Set: true, Sw: "LAN"}
+	m.render()
+	u.Resize(ui.Size{W: 1366, H: 900})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "newmig-where-remote")
+	if m.foot.Why.Text != "" {
+		t.Fatal(m.foot.Why.Text)
+	}
+	m.copyRoot = `\\HVN1\C$\Migrations`
+	if m.whyNot(1) == "" {
+		t.Fatal("UNC path allowed on the remote host")
+	}
+	m.copyRoot = `C:\ClusterStorage\Volume1\Migrations`
+	// Review: WEB01 already exists on the cluster.
+	var taken, ok bool
+	for _, c := range m.checks() {
+		taken = taken || (c.S == "block" && strings.HasPrefix(c.T, "WEB01 already exists on cluster HVCLU01."))
+		ok = ok || (c.S == "ok" && strings.Contains(c.T, "connected to cluster HVCLU01 with your current sign-in") && strings.Contains(c.T, "created on HVN1"))
+	}
+	if !taken || !ok {
+		t.Fatal("checks", m.checks())
+	}
+	s := m.startSettings(m.pickedVMs())
+	if s["remoteHost"] != "hvclu01.example.com" || s["node"] != "HVN1" {
+		t.Fatal("settings", s["remoteHost"], s["node"])
+	}
+}

@@ -73,7 +73,7 @@ func (m *NewMigration) mapDefault(n nwNetwork) nwNet {
 			}
 		}
 	}
-	sw := m.switches
+	sw := m.switchList()
 	var same *NwSwitch
 	var ext []NwSwitch
 	for i, s := range sw {
@@ -122,21 +122,61 @@ func (m *NewMigration) mapOf(n nwNetwork) *nwNet {
 	return &d
 }
 
-// storage is nwStorage (this host only so far).
-func (m *NewMigration) storage() NwStorage { return m.st.VMware.HostStorage }
+// storage is nwStorage.
+func (m *NewMigration) storage() NwStorage {
+	if m.remote() {
+		h := m.hvr()
+		if h == nil {
+			return NwStorage{}
+		}
+		i := h.Info
+		return NwStorage{VHDPath: i.VHDPath, VMPath: i.VMPath, Clustered: i.Cluster != "" && i.ClusterModule, Volumes: i.Volumes}
+	}
+	return m.st.VMware.HostStorage
+}
+
+// fillKey is what fillDefaults fills once for.
+func (m *NewMigration) fillKey() string {
+	key := m.source + "|" + m.target + "|" + m.invKey
+	if h := m.hvr(); h != nil && m.remote() {
+		key += "|" + strings.ToLower(h.Host)
+	}
+	return key
+}
 
 // fillDefaults is nwFillDefaults: the folders, cluster choice and network
 // map once per target.
 func (m *NewMigration) fillDefaults() {
-	key := m.source + "|" + m.target + "|" + m.invKey
+	hvr := m.hvr()
+	if m.remote() && hvr == nil {
+		return
+	}
+	key := m.fillKey()
 	if m.filled == key {
 		return
 	}
 	m.filled = key
-	if m.target != "here" {
+	if m.target != "here" && !m.remote() {
 		return
 	}
 	m.net = map[string]*nwNet{}
+	if m.remote() {
+		m.node = ""
+		var up []NwHvNode
+		for _, n := range m.nodes() {
+			if n.State == "" || n.State == "Up" {
+				up = append(up, n)
+			}
+		}
+		for _, n := range up {
+			if strings.EqualFold(n.Name, hvr.Info.Computer) {
+				m.node = n.Name
+			}
+		}
+		if m.node == "" && len(up) > 0 {
+			m.node = up[0].Name
+		}
+	}
 	hs := m.storage()
 	var csv *NwVolume
 	for i, v := range hs.Volumes {
@@ -219,15 +259,22 @@ func (m *NewMigration) renderWhere() {
 	if m.target == "" {
 		return
 	}
-	if m.platform() || m.remote() {
+	remote := m.remote() && m.invType() == "vmware"
+	if m.platform() {
 		m.add(formHelp("Connecting to " + NwTargetInfo[m.target][0] + " is still being moved to the native window."))
 		return
 	}
-	if m.target != "here" {
+	if m.target != "here" && !remote {
 		m.add(formHelp("Next: choose how the VMs move and create your plan."))
 		return
 	}
-	m.loadSwitches()
+	if remote {
+		if !m.renderHvConnect() {
+			return
+		}
+	} else {
+		m.loadSwitches()
+	}
 	m.add(nwHeading("Saved defaults"))
 	m.add(formHelp("Fill the folders, network map, sync interval, bandwidth and options from saved defaults, or save what you set here (on this screen and When) for next time. Nothing is saved with a password."))
 	if m.profileKeep == nil {
@@ -240,7 +287,15 @@ func (m *NewMigration) renderWhere() {
 	}, m.relayout))
 
 	hs := m.storage()
-	m.add(nwHeading("Folders on this host"))
+	if remote {
+		n := m.node
+		if n == "" {
+			n = m.hvrName()
+		}
+		m.add(nwHeading("Folders on " + n + " (paths as the host sees them)"))
+	} else {
+		m.add(nwHeading("Folders on this host"))
+	}
 	note := formHelp("")
 	note.Hidden = true
 	copyPH := hs.VHDPath
@@ -261,15 +316,52 @@ func (m *NewMigration) renderWhere() {
 		}
 		return "Empty uses the host's default."
 	}
-	cr := ui.HBox(8, copyF, PathBrowse(m.api, m.Post, copyF, note, PathPick{Title: "Choose the folder for the copied disks"}))
+	node := func() string { return m.node }
+	cp, vp := PathPick{Title: "Choose the folder for the copied disks"}, PathPick{Title: "Choose the folder for the VMs' configuration files"}
+	if remote {
+		cp = PathPick{Title: "Choose the folder on the node for the copied disks.", Remote: node}
+		vp = PathPick{Title: "Choose the folder on the node for the VMs' configuration files.", Remote: node}
+	}
+	cr := ui.HBox(8, copyF, PathBrowse(m.api, m.Post, copyF, note, cp))
 	cr.Align = ui.AlignCenter
-	vr := ui.HBox(8, vmF, PathBrowse(m.api, m.Post, vmF, note, PathPick{Title: "Choose the folder for the VMs' configuration files"}))
+	vr := ui.HBox(8, vmF, PathBrowse(m.api, m.Post, vmF, note, vp))
 	vr.Align = ui.AlignCenter
 	left := ui.VBox(4, formField("Copied disks (each VM gets its own folder)", cr), formHelp(defHelp(hs.VHDPath)))
 	right := ui.VBox(4, formField("VM configuration", vr), formHelp(defHelp(hs.VMPath)))
 	left.Grow, right.Grow = 1, 1
 	two := ui.HBox(12, left, right)
 	m.add(two, note)
+	if remote && len(hs.Volumes) > 0 {
+		need := m.usedBytes() * 1.05
+		var picks []ui.Widget
+		for _, vol := range hs.Volumes {
+			vol := vol
+			kind := "Drive "
+			if vol.CSV {
+				kind = "Cluster Shared Volume "
+			}
+			b := ui.SecondaryButton(kind+vol.Path+": "+BytesShort(vol.FreeBytes)+" free", "", func() {
+				root := strings.TrimRight(vol.Path, `\`)
+				if vol.CSV {
+					m.copyRoot, m.vmFolder = root+`\Migrations`, root+`\VMs`
+					if m.storage().Clustered {
+						m.cluster = true
+					}
+				} else {
+					m.copyRoot, m.vmFolder = root+`\Hyper-V\Migrations`, ""
+				}
+				m.rerender()
+			})
+			b.Small = true
+			if need > 0 && vol.FreeBytes < need {
+				b.Tooltip = "Less free space than the chosen VMs hold."
+			}
+			picks = append(picks, b)
+		}
+		row := ui.HBox(8, picks...)
+		row.Wrap = true
+		m.add(row)
+	}
 	if len(hs.Volumes) > 0 {
 		var bits []string
 		for _, x := range hs.Volumes {
@@ -282,7 +374,11 @@ func (m *NewMigration) renderWhere() {
 		m.add(formHelp("Free space: " + strings.Join(bits, ", ") + ". The chosen VMs hold about " + BytesShort(m.usedBytes()) + "."))
 	}
 	if hs.Clustered {
-		cb := nwCheck("Make the new VMs highly available in the failover cluster (the copied disks folder and the VM configuration folder must both be on a Cluster Shared Volume)", m.cluster, func(on bool) { m.cluster = on; m.renderNav() })
+		in := ""
+		if h := m.hvr(); remote && h != nil && h.Info.Cluster != "" {
+			in = " " + h.Info.Cluster
+		}
+		cb := nwCheck("Make the new VMs highly available in the failover cluster"+in+" (the copied disks folder and the VM configuration folder must both be on a Cluster Shared Volume)", m.cluster, func(on bool) { m.cluster = on; m.renderNav() })
 		m.add(cb)
 	}
 	m.add(nwHeading("Networks"))
@@ -293,8 +389,12 @@ func (m *NewMigration) renderWhere() {
 	}
 	m.add(formHelp("Only the networks the chosen VMs use. Each adapter of the new VMs is connected to the switch named here, with the VLAN shown. This map is saved in the plan, so Move VMs and the runbook use it too."))
 	m.add(m.netTable(nets))
-	if len(m.switches) == 0 {
-		m.add(formHelp("No virtual switch was found on this host yet. Create one in Hyper-V Manager (or Build Hyper-V hosts), then come back to this step."))
+	if len(m.switchList()) == 0 {
+		if remote {
+			m.add(formHelp("No virtual switch was found on " + m.hvrName() + " yet. Create one in Hyper-V Manager (or Build Hyper-V hosts), then come back to this step and choose Read again."))
+		} else {
+			m.add(formHelp("No virtual switch was found on this host yet. Create one in Hyper-V Manager (or Build Hyper-V hosts), then come back to this step."))
+		}
 	}
 }
 
@@ -324,7 +424,7 @@ func (m *NewMigration) netTable(nets []nwNetwork) ui.Widget {
 			opts = append(opts, ui.Option{Value: "\x00", Text: "Choose a switch…"})
 		}
 		have := false
-		for _, s := range m.switches {
+		for _, s := range m.switchList() {
 			t := s.Name
 			if s.Type != "" {
 				t += " (" + s.Type + ")"
@@ -333,7 +433,11 @@ func (m *NewMigration) netTable(nets []nwNetwork) ui.Widget {
 			have = have || s.Name == mp.Sw
 		}
 		if mp.Set && mp.Sw != "" && !have {
-			opts = append(opts, ui.Option{Value: mp.Sw, Text: mp.Sw + " (not on this host)"})
+			where := "this host"
+			if h := m.hvr(); m.remote() && h != nil && h.Info.Cluster != "" {
+				where = "every node"
+			}
+			opts = append(opts, ui.Option{Value: mp.Sw, Text: mp.Sw + " (not on " + where + ")"})
 		}
 		opts = append(opts, ui.Option{Value: "\x01", Text: "Not connected"})
 		val := "\x00"

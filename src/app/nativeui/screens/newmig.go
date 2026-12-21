@@ -174,6 +174,7 @@ type NwState struct {
 		Preflight       PfState        `json:"preflight"`
 		Account         string         `json:"account"`
 		HostStorage     NwStorage      `json:"hostStorage"`
+		HvRemote        *NwHvRemote    `json:"hvRemote"`
 		Target          struct {
 			Connected bool        `json:"connected"`
 			Platform  string      `json:"platform"`
@@ -283,9 +284,16 @@ type NewMigration struct {
 	draftName      string
 	draftNote      string
 	saveDraft      *ui.LinkButton
-	rowsChosen     map[string]bool
-	statusFilter   string
-	statusSticky   string
+
+	// The connection to another Hyper-V host (nw.hvHost, nw.hvUser); the
+	// password is held here only until Connect sends it.
+	hvHost, hvUser, hvPass string
+	hvOther, hvPicked      bool
+	hvBusy, hvMsgBad       bool
+	hvMsg                  string
+	rowsChosen             map[string]bool
+	statusFilter           string
+	statusSticky           string
 
 	st      NwState
 	stRead  bool
@@ -508,7 +516,7 @@ func (m *NewMigration) signature() string {
 	s := fmt.Sprint(m.step, "|", m.invKey, "|", v.Running, "|", v.Status, "|", v.CanPrepare, "|", v.HyperVHere, "|", np, "|", strings.Join(keys, ","), "|", m.stRead)
 	if m.step == 1 {
 		b, _ := json.Marshal(v.HostStorage)
-		s += "|" + string(b)
+		s += "|" + string(b) + "|" + m.hvSig() + fmt.Sprint("|", v.Action, "|", v.Message)
 	}
 	if m.step == 5 {
 		if p := m.statusPlan(); p != nil {
@@ -739,6 +747,44 @@ func (m *NewMigration) whyNot(step int) string {
 				if !m.mapOf(n).Set {
 					return "Choose a switch for " + n.Name + "."
 				}
+			}
+			if gone := m.missingSwitches(); len(gone) > 0 {
+				return "Switch " + m.mapOf(gone[0]).Sw + " is not on this host. Choose a switch for " + gone[0].Name + "."
+			}
+		}
+		if m.platform() {
+			return "Connecting to " + NwTargetInfo[m.target][0] + " is still being moved to the native window."
+		}
+		if m.remote() && m.source == "vms" && m.invType() == "vmware" {
+			h := m.hvr()
+			if h == nil {
+				return "Connect to the Hyper-V host or cluster (above)."
+			}
+			if !h.Info.Supported {
+				if h.Info.Support != "" {
+					return h.Info.Support
+				}
+				return "That host cannot receive the VMs."
+			}
+			if m.node == "" {
+				return "Choose the node that runs the VMs."
+			}
+			if m.copyRoot != "" && !nwFullPath(m.copyRoot, true) {
+				return `Type a full drive path on the host for the copied disks, such as C:\ClusterStorage\Volume1\Migrations, or leave it empty for the host's default.`
+			}
+			if m.copyRoot == "" && m.storage().VHDPath == "" {
+				return "Type the folder on the host for the copied disks."
+			}
+			if m.vmFolder != "" && !nwFullPath(m.vmFolder, true) {
+				return "Type a full drive path on the host for the VMs, or leave it empty for the host's default."
+			}
+			for _, n := range m.networks() {
+				if !m.mapOf(n).Set {
+					return "Choose a switch for " + n.Name + "."
+				}
+			}
+			if gone := m.missingSwitches(); len(gone) > 0 {
+				return "Switch " + m.mapOf(gone[0]).Sw + " is not on " + m.hvrName() + ". Choose a switch for " + gone[0].Name + "."
 			}
 		}
 	case 2:

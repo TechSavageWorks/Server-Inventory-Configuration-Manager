@@ -156,16 +156,14 @@ func cxSummary(c *Cx, vms []InvVM) string {
 	return strings.Join(bits, "; ")
 }
 
-// hostName is nwHostName.
-func (m *NewMigration) hostName() string { return "this host" }
-
 // missingSwitches is nwMissingSwitches.
 func (m *NewMigration) missingSwitches() []nwNetwork {
-	if len(m.switches) == 0 {
+	list := m.switchList()
+	if len(list) == 0 {
 		return nil
 	}
 	names := map[string]bool{}
-	for _, s := range m.switches {
+	for _, s := range list {
 		names[strings.ToLower(s.Name)] = true
 	}
 	var out []nwNetwork
@@ -281,13 +279,47 @@ func (m *NewMigration) checks() []nwChk {
 		add("block", "Select at least one available VM in What.", "what", nil)
 	}
 	comp := m.st.ComputerName
-	if v.HyperVHere {
-		add("ok", "This computer ("+comp+") is a Hyper-V host: the VMs are created here.", "", nil)
+	if m.remote() {
+		hvr := m.hvr()
+		if hvr == nil {
+			add("block", "Connect to the Hyper-V host or cluster (in Where).", "where", nil)
+		} else {
+			if hvr.Info.Supported {
+				node := m.node
+				if node == "" {
+					node = hvr.Info.Computer
+				}
+				add("ok", "This computer ("+comp+") runs the migration and is connected to "+m.hvrName()+m.hvSignedIn(hvr)+". The VMs are created on "+node+". Keep this application open here.", "", nil)
+			} else {
+				t := hvr.Info.Support
+				if t == "" {
+					t = "That host cannot receive the VMs."
+				}
+				add("block", t, "where", nil)
+			}
+			names := map[string]bool{}
+			for _, n := range hvr.Info.VMs {
+				names[strings.ToLower(n)] = true
+			}
+			var taken []NwVM
+			for _, vm := range picked {
+				if names[strings.ToLower(vm.Name)] {
+					taken = append(taken, vm)
+				}
+			}
+			if len(taken) > 0 {
+				add("block", nwNames(taken)+" already "+nwIt(len(taken), "exists", "exist")+" on "+m.hvrName()+". Rename or remove "+nwIt(len(taken), "it", "them")+" there, or take "+nwIt(len(taken), "it", "them")+" out in What.", "what", nil)
+			}
+		}
 	} else {
-		add("block", "This computer ("+comp+") is not a Hyper-V host. Run this application on the Hyper-V host that will run the VMs, or choose Another Hyper-V host or cluster in Where.", "", nil)
-	}
-	if m.stRead && !m.st.IsAdministrator {
-		add("warn", "This application is not running as administrator. Creating VMs needs administrator rights.", "", nil)
+		if v.HyperVHere {
+			add("ok", "This computer ("+comp+") is a Hyper-V host: the VMs are created here.", "", nil)
+		} else {
+			add("block", "This computer ("+comp+") is not a Hyper-V host. Run this application on the Hyper-V host that will run the VMs, or choose Another Hyper-V host or cluster in Where.", "", nil)
+		}
+		if m.stRead && !m.st.IsAdministrator {
+			add("warn", "This application is not running as administrator. Creating VMs needs administrator rights.", "", nil)
+		}
 	}
 	if m.invType() == "vmware" {
 		srv := v.Server
@@ -615,6 +647,13 @@ func (m *NewMigration) summaryRows() [][3]string {
 	}
 	what += " (about " + BytesShort(m.usedBytes()) + ")"
 	where := "This Hyper-V host (" + m.st.ComputerName + ")"
+	if m.remote() {
+		where = "Hyper-V host " + m.node
+		if h := m.hvr(); h != nil && h.Info.Cluster != "" {
+			where += " in cluster " + h.Info.Cluster
+		}
+		where += ", run from this computer (" + m.st.ComputerName + ")"
+	}
 	if m.cluster {
 		where += ", highly available in its cluster"
 	}
@@ -1007,6 +1046,12 @@ func (m *NewMigration) fixFor(c nwChk) ui.Widget {
 				ch.PT[label] = clean
 			}
 			where := "this host"
+			if m.remote() {
+				where = m.node
+				if where == "" {
+					where = "the Hyper-V node"
+				}
+			}
 			box.Children = append(box.Children, formField("Host disk number for "+label+" (optional)", f), formHelp("The number Disk Management shows for the LUN on "+where+"."))
 		}
 		id := vm.ID
@@ -1372,6 +1417,12 @@ func (m *NewMigration) startSettings(picked []NwVM) map[string]any {
 	if m.startMode == "at" {
 		if at, ok := parseLocal(m.startAt, time.Local); ok {
 			s["startAt"] = at.UTC().Format(time.RFC3339)
+		}
+	}
+	if m.remote() {
+		s["remoteHost"], s["node"] = "", m.node
+		if h := m.hvr(); h != nil {
+			s["remoteHost"] = h.Host
 		}
 	}
 	if m.cx != nil {

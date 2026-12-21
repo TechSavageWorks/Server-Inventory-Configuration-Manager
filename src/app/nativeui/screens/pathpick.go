@@ -12,6 +12,9 @@ import (
 // PathPick is the page's pathBrowse options.
 type PathPick struct {
 	Kind, Filter, Title string // kind: folder (default) or file
+	// Remote names the Hyper-V host whose drives are browsed (kind
+	// remote, "Browse host…"); empty asks to connect first.
+	Remote func() string
 }
 
 var drivePath = regexp.MustCompile(`^[A-Za-z]:\\`)
@@ -24,12 +27,29 @@ func PathBrowse(api API, post func(func()), field *ui.TextField, note *ui.Label,
 		post = func(f func()) { f() }
 	}
 	var b *ui.Button
-	b = ui.SecondaryButton("Browse…", "", func() {
+	label := "Browse…"
+	if o.Remote != nil {
+		label = "Browse host…"
+	}
+	b = ui.SecondaryButton(label, "", func() {
+		host := ""
+		if o.Remote != nil {
+			host = strings.TrimSpace(o.Remote())
+			if host == "" {
+				if note != nil {
+					note.Text, note.Hidden = "Connect to the Hyper-V host first.", false
+				}
+				return
+			}
+		}
 		current := strings.TrimSpace(field.Value)
 		if current == "" && drivePath.MatchString(field.Placeholder) {
 			current = field.Placeholder
 		}
 		kind := o.Kind
+		if host != "" {
+			kind = "remote"
+		}
 		if kind == "" {
 			kind = "folder"
 		}
@@ -44,7 +64,7 @@ func PathBrowse(api API, post func(func()), field *ui.TextField, note *ui.Label,
 				Selected bool   `json:"selected"`
 				Path     string `json:"path"`
 			}
-			err := api.Post(ctx, "/api/pick", map[string]any{"kind": kind, "filter": o.Filter, "title": o.Title, "current": current, "host": ""}, &out)
+			err := api.Post(ctx, "/api/pick", map[string]any{"kind": kind, "filter": o.Filter, "title": o.Title, "current": current, "host": host}, &out)
 			post(func() {
 				b.Disabled = false
 				switch {
@@ -62,5 +82,8 @@ func PathBrowse(api API, post func(func()), field *ui.TextField, note *ui.Label,
 		}()
 	})
 	b.Tooltip = "Browse for " + strings.ToLower(o.Title)
+	if o.Remote != nil {
+		b.Tooltip = "Opens the host's drives (C$, D$ ...) with your Windows account. Explorer on this computer cannot show the host's own disks any other way."
+	}
 	return b
 }

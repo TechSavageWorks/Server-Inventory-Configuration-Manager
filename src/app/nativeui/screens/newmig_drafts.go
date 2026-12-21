@@ -81,6 +81,8 @@ type nwDraftState struct {
 	VMFolder   string                `json:"vmFolder"`
 	Cluster    bool                  `json:"cluster"`
 	Node       string                `json:"node"`
+	HvHost     string                `json:"hvHost"`
+	HvUser     string                `json:"hvUser"`
 	Net        map[string]nwDraftNet `json:"net"`
 	Method     string                `json:"method"`
 	Opts       *nwDraftOpts          `json:"opts"`
@@ -121,7 +123,7 @@ func (m *NewMigration) draftState() nwDraftState {
 	o := m.opts
 	fu := !o.NoFixUpOffline
 	s := nwDraftState{Source: m.source, Picks: map[string]bool{}, Methods: map[string]string{}, Rdm: map[string]nwDraftRdm{}, RdmAgent: append([]string{}, m.rdmAgent...),
-		VddkFolder: m.vddkFolder, Filter: m.filter, Target: m.target, CopyRoot: m.copyRoot, VMFolder: m.vmFolder, Cluster: m.cluster, Node: m.node,
+		VddkFolder: m.vddkFolder, Filter: m.filter, Target: m.target, CopyRoot: m.copyRoot, VMFolder: m.vmFolder, Cluster: m.cluster, Node: m.node, HvHost: m.hvHost, HvUser: m.hvUser,
 		Net: map[string]nwDraftNet{}, Method: m.method, StartMode: m.startMode, StartAt: inputTime(m.startAt), WaveMode: m.waveMode,
 		Waves: map[string]int{}, Cut: map[string]nwDraftCut{}, Name: m.name, SrcKey: m.srcKey,
 		Opts: &nwDraftOpts{SyncMinutes: o.SyncMinutes, Concurrency: o.Concurrency, Quiesce: o.Quiesce, KeepMac: o.KeepMac, KeepIdentity: o.KeepIdentity, TimeSyncOff: o.TimeSyncOff,
@@ -342,6 +344,7 @@ func (m *NewMigration) draftApply(d NwDraft) {
 	m.reset()
 	m.source, m.filter, m.target, m.copyRoot, m.vmFolder, m.cluster, m.node = s.Source, s.Filter, s.Target, s.CopyRoot, s.VMFolder, s.Cluster, s.Node
 	m.method, m.waveMode, m.name, m.vddkFolder = s.Method, s.WaveMode, s.Name, s.VddkFolder
+	m.hvHost, m.hvUser = s.HvHost, s.HvUser
 	if s.StartMode != "" {
 		m.startMode = s.StartMode
 	}
@@ -399,7 +402,7 @@ func (m *NewMigration) draftApply(d NwDraft) {
 		m.picksBy[s.SrcKey] = s.Picks
 	}
 	m.followSource()
-	m.filled = m.source + "|" + m.target + "|" + m.invKey
+	m.filled = m.fillKey()
 	if m.source == "vms" && s.SrcKey != "" && m.srcKey != s.SrcKey {
 		m.picks = map[string]bool{}
 	}
