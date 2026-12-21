@@ -33,6 +33,15 @@ type ServerPickMode struct {
 	Found []NwFoundAgent
 	// OnFound passes the agents the picker's own ask found back.
 	OnFound func([]NwFoundAgent)
+	// Tabs limits the sources shown (Servers' own picker, rdPickOpen
+	// without a mode: VMs in Discovery, Recorded hosts, Active Directory).
+	Tabs []string
+	// AddRows takes the ticked rows, with where each came from, in the
+	// order shown; it is used instead of Add when set.
+	AddRows func(rows []pickSrvRow)
+	// Reading is Servers' own picker (no rpPickMode): a VM must be a
+	// Windows VM that is on with a DNS name or address (rdVmWhyNot).
+	Reading bool
 }
 
 // pickSrvRow is one row of the picker (rdPickRows' entries).
@@ -158,11 +167,14 @@ func OpenServerPicker(x *ui.Ctx, api API, post func(func()), relayout func(), mo
 	}
 	var labels []string
 	act := 0
-	for i, t := range pickSrvTabs {
+	for _, t := range pickSrvTabs {
+		if len(mode.Tabs) > 0 && !contains(mode.Tabs, t.key) {
+			continue
+		}
 		p.tabs = append(p.tabs, t.key)
 		labels = append(labels, t.text)
 		if t.key == p.from {
-			act = i
+			act = len(p.tabs) - 1
 		}
 	}
 	p.seg = ui.NewSegSwitch(labels, func(i int) { p.from = p.tabs[i]; p.draw() })
@@ -246,6 +258,15 @@ func (p *ServerPicker) vmWhy(vm pickSrvVM) string {
 		os = vm.GuestOS
 	}
 	win := strings.Contains(strings.ToLower(os), "windows")
+	if p.mode.Reading {
+		switch {
+		case !win:
+			return "Not Windows"
+		case rdNameForVM(vm) == "":
+			return "No DNS name or address known"
+		}
+		return ""
+	}
 	lin := InvVM{GuestOS: vm.GuestOS, GuestOSRunning: vm.GuestOSRunning, GuestID: vm.GuestID}.IsLinux()
 	if plat == "windows" && lin {
 		if p.mode.LinuxWhy != "" {
@@ -686,7 +707,15 @@ func (p *ServerPicker) doAdd() {
 	if len(names) == 0 {
 		return
 	}
-	if p.mode.Add != nil {
+	if p.mode.AddRows != nil {
+		var rows []pickSrvRow
+		for _, k := range p.order {
+			if x, ok := p.ticked[k]; ok {
+				rows = append(rows, x)
+			}
+		}
+		p.mode.AddRows(rows)
+	} else if p.mode.Add != nil {
 		p.mode.Add(names)
 	}
 	p.Close()

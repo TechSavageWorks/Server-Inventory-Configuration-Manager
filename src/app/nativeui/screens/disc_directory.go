@@ -362,13 +362,12 @@ func NewDirectory(api API) *Directory {
 	foot := ui.HBox(10, d.count, d.why, ui.Spacer())
 	foot.Align = ui.AlignCenter
 
-	intro := discHelp("Active Directory is read over LDAP from this computer and Exchange Server through its own PowerShell endpoint, with your current sign-in or another account kept only while the application is open. Exchange Online is read through Microsoft Graph after you sign in on Microsoft's own page; the application asks only for read permissions. Nothing is installed anywhere and nothing is changed. Each read is saved in the output folder under Directory, and the Active Directory and Exchange report (Jobs, Write reports) and the as-built report include it.")
 	gap := func(px float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, px; return g }
 	d.sources = ui.VBox(0, d.list, gap(8), d.pane, gap(6), foot)
 	d.sources.Grow = 1
 	d.tree = newDxTree(d)
 	d.tree.Hidden = true
-	card := ui.NewToolCard("Directory and Exchange", d.openAbout, intro, d.errLine, d.tiles, gap(4), bar, gap(4), d.sources, d.tree)
+	card := ui.NewToolCard("Directory and Exchange", d.openAbout, d.errLine, d.tiles, gap(4), bar, gap(4), d.sources, d.tree)
 	card.Grow = 1
 	d.Children = []ui.Widget{card}
 	d.Grow = 1
@@ -1204,7 +1203,8 @@ func (d *Directory) openAbout() {
 	}
 	closeBtn := ui.SecondaryButton("Close", "", nil)
 	dr := ui.NewDrawer("About Directory and Exchange", ui.VBox(10,
-		discHelp("Reads Active Directory domains, Exchange Server organizations and Microsoft 365 tenants: domain controllers, replication, sites, Group Policy, accounts, databases, mailboxes, connectors, certificates and licenses, with what needs attention.")), closeBtn)
+		discHelp("Reads Active Directory domains, Exchange Server organizations and Microsoft 365 tenants: domain controllers, replication, sites, Group Policy, accounts, databases, mailboxes, connectors, certificates and licenses, with what needs attention."),
+		discHelp("Active Directory is read over LDAP from this computer and Exchange Server through its own PowerShell endpoint, with your current sign-in or another account kept only while the application is open. Exchange Online is read through Microsoft Graph after you sign in on Microsoft's own page; the application asks only for read permissions. Nothing is installed anywhere and nothing is changed. Each read is saved in the output folder under Directory, and the Active Directory and Exchange report (Jobs, Write reports) and the as-built report include it.")), closeBtn)
 	closeBtn.OnClick = dr.Open(d.ctx)
 }
 

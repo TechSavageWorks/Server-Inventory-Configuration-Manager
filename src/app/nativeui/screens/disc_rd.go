@@ -1,0 +1,1231 @@
+package screens
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// ServerList is Discovery > Servers > Server list (#tabRemoteRead, rd*):
+// This server and other Windows servers read from this computer through
+// PowerShell remoting (remotediscovery.go, rule 172). It has the six count
+// tiles, Add servers by name or address, Add from Discovery or the
+// domain… (the shared server picker), At once, Read as, the list with its
+// tick boxes, the pinned details pane (rule 137) and the actions on the
+// ticked servers pinned under the list.
+type ServerList struct {
+	ui.Node
+	api      API
+	Post     func(func())
+	Relayout func()
+	Now      func() time.Time
+	Places   *Places
+
+	// Scope is What to collect's choices for a read (rdScope): the scope,
+	// or why a read can't start ("" with a nil scope sends none).
+	Scope func() (map[string]any, string)
+	// StartLocal starts This server's collection (startCollection);
+	// LocalBusy says the collection settings are busy (#startButton off).
+	StartLocal func()
+	LocalBusy  func() bool
+	// ScopeText is What to collect's summary (#selectionSummary) and
+	// OutputPath the output folder (#outputPath).
+	ScopeText  func() string
+	OutputPath func() string
+	// ShowView switches Servers to What to collect ("server") or
+	// Collection progress ("collection"); OpenReport shows Report Viewer.
+	ShowView   func(id string)
+	OpenReport func()
+
+	ctx  *ui.Ctx
+	stop chan struct{}
+
+	view    *RdView
+	local   *LocalState
+	rows    []RdServer
+	byKey   map[string]*RdServer
+	keys    []string
+	filter  string
+	paneKey string
+	loading bool
+	signed  bool
+
+	errLine *ui.Label
+	tiles   *StatTiles
+	addName *ui.TextField
+	atOnce  *ui.Select
+	sign    *installSignIn
+	user    *ui.TextField
+	pass    *ui.TextField
+	useAcct *ui.Button
+	acctWhy *ui.Label
+	empty   ui.Widget
+	list    *ui.List
+	body    *ui.Box
+	pane    *ui.DetailsPane
+	tasks   *ui.TaskList
+	lead    []dpBtn
+	selN    *ui.Label
+	checkB  *ui.Button
+	readB   *ui.Button
+	stopB   *ui.Button
+	removeB *ui.Button
+	why     *ui.Label
+
+	// picker is the open picker (tests).
+	picker *ServerPicker
+}
+
+// RdTiles is #rdTiles.
+var RdTiles = [][3]string{{"all", "Servers", ""}, {"busy", "Working now", ""}, {"done", "Read", "good"}, {"ready", "Ready to read", "good"}, {"problem", "Need a fix", "danger"}, {"idle", "Not checked", ""}}
+
+// rdBusy is rdBusy.
+func rdBusy(r RdServer) bool {
+	return r.State == "queued" || r.State == "reading" || r.State == "checking"
+}
+
+func rdChip(r RdServer) *ui.Chip {
+	t := rdStateText[r.State]
+	if t == "" {
+		t = r.State
+	}
+	c := ui.NewChip(t, rdStateTone[r.State])
+	c.Tooltip = r.Message
+	return c
+}
+
+// NewServerList builds the screen; Start begins reading.
+func NewServerList(api API) *ServerList {
+	s := &ServerList{api: api, Now: time.Now, byKey: map[string]*RdServer{}}
+	s.errLine = discError()
+	s.tiles = &StatTiles{Tiles: RdTiles, Counts: map[string]int{}, hover: -1, OnPick: func(k string) {
+		if k == "all" || s.filter == k {
+			k = ""
+		}
+		s.filter = k
+		s.render()
+		s.relayout()
+	}}
+	s.addName = formInput("APP01, app02.example.com, 10.0.0.15", 0)
+	s.addName.OnEnter = func() { s.addTyped() }
+	addF := formField("Add servers by name or address", s.addName)
+	addF.Base().Grow = 1
+	add := ui.SecondaryButton("Add", "", s.addTyped)
+	pick := ui.SecondaryButton("Add from Discovery or the domain…", "", s.openPicker)
+	s.atOnce = ui.NewSelect([]ui.Option{{Value: "1", Text: "1"}, {Value: "2", Text: "2"}, {Value: "3", Text: "3"}, {Value: "4", Text: "4"}}, "2", func(v string) {
+		n := 2
+		fmt.Sscan(v, &n)
+		s.post(map[string]any{"action": "atonce", "atOnce": n}, nil)
+	})
+	s.atOnce.FixedW = 64
+	tools := ui.HBox(8, addF, add, pick, formField("At once", s.atOnce))
+	tools.Align = ui.AlignEnd
+
+	s.user = formInput(`DOMAIN\user`, 220)
+	s.pass = formInput("", 180)
+	s.pass.Password = true
+	s.pass.OnEnter = func() { s.useAccount() }
+	s.useAcct = ui.SecondaryButton("Use this account", "", s.useAccount)
+	fields := ui.HBox(8, formField("User", s.user), formField("Password", s.pass), s.useAcct, ui.Spacer())
+	fields.Align = ui.AlignEnd
+	s.sign = &installSignIn{user: s.user, pass: s.pass, userF: fields, passF: ui.VBox(0), nearby: true, label: "Read as", relayout: s.relayout}
+	s.sign.onCurrent = func() {
+		if s.view != nil && s.view.Account != "" {
+			s.post(map[string]any{"action": "account", "user": "", "password": ""}, func(error) { discSay(s.acctWhy, "Reads use your current sign-in.") })
+		}
+	}
+	s.sign.build()
+	s.acctWhy = formHelp("")
+	s.acctWhy.Hidden = true
+
+	pickB := ui.SecondaryButton("Add from Discovery or the domain…", "", s.openPicker)
+	emptyBox := ui.VBox(6, ui.Text("Add other servers", 12.5, ui.WeightSemibold, ui.ToneText), discHelp("Type server names above, or add servers found in Discovery."), ui.HBox(0, pickB, ui.Spacer()))
+	s.empty = discInfoBox(emptyBox)
+
+	s.list = ui.NewList(s.columns(), func() []string { return s.keys })
+	s.list.RowH, s.list.Grow, s.list.Checks = 35, 1, true
+	s.list.Checked = map[string]bool{}
+	s.list.Empty = "No server matches."
+	s.list.OnSelect = func(k string) { s.show(k, true); s.relayout() }
+	s.list.OnChecked = func() { s.bar(); s.relayout() }
+	s.body = ui.VBox(8)
+	s.tasks = &ui.TaskList{}
+	s.pane = ui.NewDetailsPane(s.body, s.tasks)
+
+	s.selN = ui.Text("No servers selected.", 12.5, ui.WeightSemibold, ui.ToneText)
+	s.checkB = ui.SecondaryButton("Check", "", func() { s.queue(s.pickedRemote(false), "check") })
+	s.readB = ui.PrimaryButton("Read", s.readPicked)
+	s.stopB = ui.SecondaryButton("Stop", "", s.stopPicked)
+	s.removeB = ui.SecondaryButton("Remove from the list", "", func() { s.remove(namesOf(s.pickedRemote(false))) })
+	s.why = formHelp("")
+
+	gap := func(px float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, px; return g }
+	card := ui.NewToolCard("Servers", s.openAbout, s.errLine, s.tiles, gap(4), tools, s.sign.box, s.acctWhy, s.empty, s.list, gap(8), s.pane, gap(4), s.selN, s.why)
+	card.Grow = 1
+	s.Children = []ui.Widget{card}
+	s.Grow = 1
+	s.render()
+	return s
+}
+
+// discInfoBox is the page's .empty-state box around w.
+func discInfoBox(w ui.Widget) ui.Widget {
+	b := &NoteBox{Fill: ui.Hex("#f8fafc"), Line: ui.Hex("#e4e8ef"), Pad: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}
+	b.Children = []ui.Widget{w}
+	return b
+}
+
+// dpBtn is one button the page's dpTasks turns into a task: a pane
+// button (lead) or a bulk action of the ticked rows (sel).
+type dpBtn struct {
+	Label, Tooltip    string
+	Primary, Disabled bool
+	OnClick           func()
+}
+
+var dpDestructive = regexp.MustCompile(`(?i)\b(delete|uninstall|remove|forget|take out)\b`)
+
+// dpTasks is dpTasksPhase4 (not inline): the bulk actions of the ticked
+// rows under "N selected", the pane's buttons under Next step (one shown
+// as the primary task, dpPickPrimaryTask), destructive ones apart at the
+// bottom. A group is named only when there are several, or for "N
+// selected".
+func dpTasks(t *ui.TaskList, lead, sel []dpBtn, nSel int) {
+	type item struct {
+		b      dpBtn
+		sel    bool
+		danger bool
+	}
+	var list []item
+	seen := map[string]bool{}
+	selSeen := map[string]bool{}
+	if nSel > 0 {
+		for _, b := range sel {
+			k := strings.ToLower(b.Label)
+			if b.Disabled || selSeen[k] {
+				continue
+			}
+			selSeen[k] = true
+			list = append(list, item{b: b, sel: true, danger: dpDestructive.MatchString(b.Label)})
+		}
+	}
+	for _, b := range lead {
+		k := strings.ToLower(b.Label)
+		if seen[k] || selSeen[k] {
+			continue
+		}
+		seen[k] = true
+		list = append(list, item{b: b, danger: dpDestructive.MatchString(b.Label)})
+	}
+	task := func(x item) *ui.Task {
+		return &ui.Task{Text: x.b.Label, Disabled: x.b.Disabled, Tooltip: x.b.Tooltip, OnClick: x.b.OnClick}
+	}
+	pick := -1
+	for _, want := range []func(item) bool{
+		func(x item) bool { return !x.sel && x.b.Primary },
+		func(x item) bool { return !x.sel },
+		func(x item) bool { return x.sel && x.b.Primary },
+	} {
+		for i, x := range list {
+			if pick < 0 && want(x) && !x.b.Disabled && !x.danger {
+				pick = i
+			}
+		}
+	}
+	t.Head, t.Primary, t.Groups, t.Danger = "Tasks", nil, nil, nil
+	var selT, next []*ui.Task
+	for i, x := range list {
+		switch {
+		case i == pick:
+			t.Primary = task(x)
+		case x.danger:
+			t.Danger = append(t.Danger, task(x))
+		case x.sel:
+			selT = append(selT, task(x))
+		default:
+			next = append(next, task(x))
+		}
+	}
+	if len(selT) > 0 {
+		t.Groups = append(t.Groups, ui.TaskGroup{Name: fmt.Sprintf("%d selected", nSel), Tasks: selT})
+	}
+	if len(next) > 0 {
+		name := ""
+		if len(selT) > 0 {
+			name = "Next step"
+		}
+		t.Groups = append(t.Groups, ui.TaskGroup{Name: name, Tasks: next})
+	}
+}
+
+// jvStrings is a reply's list of words (skipped, refused).
+func jvStrings(v any) []string {
+	var out []string
+	if a, ok := v.([]any); ok {
+		for _, x := range a {
+			if t, ok := x.(string); ok && t != "" {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func namesOf(rows []RdServer) []string {
+	var out []string
+	for _, r := range rows {
+		out = append(out, r.Name)
+	}
+	return out
+}
+
+func (s *ServerList) onUI(fn func()) {
+	if s.Post != nil {
+		s.Post(fn)
+	} else {
+		fn()
+	}
+}
+
+func (s *ServerList) relayout() {
+	if s.Relayout != nil {
+		s.Relayout()
+	} else if s.ctx != nil && s.ctx.UI != nil {
+		s.ctx.UI.Layout()
+	}
+}
+
+// Start reads the list now (rdOpen) and again every 10 s, or every 1.5 s
+// while a server is read or checked (rdSchedule).
+func (s *ServerList) Start() {
+	if s.stop != nil {
+		return
+	}
+	if !s.signed {
+		s.signed = true
+		s.sign.readFrom(s.api, s.onUI)
+	}
+	s.stop = make(chan struct{})
+	discLoop(s.stop, func() time.Duration {
+		for _, r := range s.all() {
+			if rdBusy(r) {
+				return 1500 * time.Millisecond
+			}
+		}
+		return 10 * time.Second
+	}, s.load)
+}
+
+// Stop ends the reading.
+func (s *ServerList) Stop() {
+	if s.stop != nil {
+		close(s.stop)
+		s.stop = nil
+	}
+}
+
+// Refresh reads the list now (after a change elsewhere).
+func (s *ServerList) Refresh() { go s.load() }
+
+func (s *ServerList) load() {
+	var out struct {
+		View RdView `json:"view"`
+	}
+	err := discGet(s.api, "/api/remotediscovery", &out)
+	var st LocalState
+	stErr := discGet(s.api, "/api/state", &st)
+	s.onUI(func() {
+		if err != nil {
+			discSay(s.errLine, err.Error())
+		} else {
+			discSay(s.errLine, "")
+			s.apply(&out.View)
+		}
+		if stErr == nil {
+			s.local = &st
+		}
+		s.render()
+		s.relayout()
+	})
+}
+
+// Pick selects the server with key (Open in Servers).
+func (s *ServerList) Pick(key string) {
+	s.paneKey = key
+	if s.Places != nil {
+		s.Places.SetPick("rd", key)
+	}
+	s.render()
+}
+
+// SetLocal takes This server's state from a read made elsewhere.
+func (s *ServerList) SetLocal(st *LocalState) {
+	s.local = st
+	s.render()
+}
+
+func (s *ServerList) apply(v *RdView) {
+	first := s.view == nil
+	s.view = v
+	if first && v.Account != "" && !s.sign.picked {
+		// held: an account the reads already use starts the choice at A
+		// different account, with its name.
+		s.sign.held = true
+		s.sign.current = false
+		s.sign.apply()
+		s.user.SetValue(v.Account)
+	}
+	if v.AtOnce > 0 {
+		s.atOnce.Value = fmt.Sprint(v.AtOnce)
+	}
+}
+
+// post is rdPost: done gets the error, after the view is applied.
+func (s *ServerList) post(body map[string]any, done func(err error)) {
+	s.postOut(body, func(err error, _ map[string]any) {
+		if done != nil {
+			done(err)
+		}
+	})
+}
+
+func (s *ServerList) postOut(body map[string]any, done func(err error, out map[string]any)) {
+	go func() {
+		var raw map[string]any
+		err := discPost(s.api, "/api/remotediscovery", body, &raw)
+		var v struct {
+			View *RdView `json:"view"`
+		}
+		if err == nil {
+			discJSON(mustJSON(raw), &v)
+		}
+		s.onUI(func() {
+			if err == nil {
+				discSay(s.errLine, "")
+				if v.View != nil {
+					s.apply(v.View)
+				}
+			} else if done == nil {
+				discSay(s.errLine, err.Error())
+			}
+			if done != nil {
+				done(err, raw)
+			}
+			s.render()
+			s.relayout()
+		})
+	}()
+}
+
+// all is rdAllRows: This server first, then the others.
+func (s *ServerList) all() []RdServer {
+	var out []RdServer
+	if l := rdLocalRow(s.local); l != nil {
+		out = append(out, *l)
+	}
+	if s.view != nil {
+		out = append(out, s.view.Servers...)
+	}
+	return out
+}
+
+func (s *ServerList) matches(r RdServer) bool {
+	switch s.filter {
+	case "":
+		return true
+	case "busy":
+		return rdBusy(r)
+	case "problem":
+		return r.State == "problem" || r.State == "failed"
+	case "idle":
+		return r.State == "idle" || r.State == "stopped"
+	}
+	return r.State == s.filter
+}
+
+// picked is rdPicked: the ticked rows.
+func (s *ServerList) picked() []RdServer {
+	var out []RdServer
+	for _, r := range s.all() {
+		if s.list.Checked[rdK(r)] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// pickedRemote is the ticked other servers; busy keeps the busy ones.
+func (s *ServerList) pickedRemote(busy bool) []RdServer {
+	var out []RdServer
+	for _, r := range s.picked() {
+		if !r.Local && rdBusy(r) == busy {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (s *ServerList) render() {
+	s.rows = s.all()
+	count := func(f func(RdServer) bool) int {
+		n := 0
+		for _, r := range s.rows {
+			if f(r) {
+				n++
+			}
+		}
+		return n
+	}
+	s.tiles.Counts = map[string]int{
+		"all":     len(s.rows),
+		"busy":    count(rdBusy),
+		"done":    count(func(r RdServer) bool { return r.State == "done" }),
+		"ready":   count(func(r RdServer) bool { return r.State == "ready" }),
+		"problem": count(func(r RdServer) bool { return r.State == "problem" || r.State == "failed" }),
+		"idle":    count(func(r RdServer) bool { return r.State == "idle" || r.State == "stopped" }),
+	}
+	keep := map[string]bool{}
+	s.byKey = map[string]*RdServer{}
+	s.keys = s.keys[:0]
+	var firstBad string
+	for i := range s.rows {
+		r := &s.rows[i]
+		k := rdK(*r)
+		if s.list.Checked[k] {
+			keep[k] = true
+		}
+		if !s.matches(*r) {
+			continue
+		}
+		s.byKey[k] = r
+		s.keys = append(s.keys, k)
+		if firstBad == "" && (r.State == "problem" || r.State == "failed") {
+			firstBad = k
+		}
+	}
+	s.list.Checked = keep
+	s.empty.Base().Hidden = s.filter != "" || s.view == nil || len(s.view.Servers) > 0
+	s.list.Order()
+	want := s.paneKey
+	if want == "" && s.Places != nil {
+		want = s.Places.Pick("rd")
+	}
+	if s.byKey[want] == nil {
+		want = firstBad
+		if want == "" && len(s.keys) > 0 {
+			want = s.keys[0]
+		}
+	}
+	s.show(want, false)
+	s.bar()
+	if s.sign != nil {
+		s.sign.apply()
+	}
+}
+
+// bar is rdBar: the count and the buttons for the ticked servers.
+func (s *ServerList) bar() {
+	p := s.picked()
+	n, busy, ri := len(p), 0, 0
+	for _, r := range p {
+		if rdBusy(r) {
+			busy++
+		} else if !r.Local {
+			ri++
+		}
+	}
+	idle := n - busy
+	switch {
+	case n == 0:
+		s.selN.Text = "No servers selected."
+	case n == 1:
+		s.selN.Text = "1 server selected"
+	default:
+		s.selN.Text = fmt.Sprintf("%d servers selected", n)
+	}
+	s.checkB.Disabled, s.readB.Disabled, s.stopB.Disabled, s.removeB.Disabled = ri == 0, idle == 0, busy == 0, ri == 0
+	s.checkB.Text, s.readB.Text = "Check", "Read"
+	if ri > 1 {
+		s.checkB.Text = fmt.Sprintf("Check %d", ri)
+	}
+	if idle > 1 {
+		s.readB.Text = fmt.Sprintf("Read %d", idle)
+	}
+	off := func(b *ui.Button, id string) {
+		b.Tooltip = ""
+		if !b.Disabled {
+			return
+		}
+		switch {
+		case n == 0:
+			b.Tooltip = "Tick servers in the list first."
+		case (id == "check" || id == "remove") && ri == 0 && idle > 0:
+			b.Tooltip = "This server is read by its own collection; it needs no check and stays in the list."
+		case id == "stop":
+			b.Tooltip = "None of the selected servers is being read or checked."
+		default:
+			b.Tooltip = "The selected servers are being read or checked now."
+		}
+	}
+	off(s.checkB, "check")
+	off(s.readB, "read")
+	off(s.stopB, "stop")
+	off(s.removeB, "remove")
+	if s.why.Text == "" || s.why.Text == rdTickWhy || s.why.Text == rdBusyWhy {
+		why := ""
+		if n == 0 {
+			why = rdTickWhy
+		} else if busy > 0 && idle == 0 {
+			why = rdBusyWhy
+		}
+		discSay(s.why, why)
+	}
+	if s.tasks != nil {
+		s.setTasks(s.lead)
+	}
+}
+
+const (
+	rdTickWhy = "Tick servers in the list to check, read, stop or remove them."
+	rdBusyWhy = "They are being read or checked now; Stop ends that."
+)
+
+// rdWork is rdWork: what runs for a row, drawn in the row itself (rule 152).
+func (s *ServerList) work(r RdServer) (label, long string, pct int, bits string, ok bool) {
+	at := 2
+	if s.view != nil && s.view.AtOnce > 0 {
+		at = s.view.AtOnce
+	}
+	switch r.State {
+	case "checking":
+		return "Checking", "Checking that " + r.Name + " can be read", 0, "", true
+	case "queued":
+		if r.Step == "check" {
+			return "Waiting to check", "Waits for a free place to check " + r.Name, 0, "", true
+		}
+		return "Waiting to read", fmt.Sprintf("Waits for a free place to read %s (%d at once)", r.Name, at), 0, "", true
+	case "reading":
+		if r.CopyTotal > 0 {
+			bits = formatBytesShort(float64(r.CopyDone)) + " of " + formatBytesShort(float64(r.CopyTotal))
+		}
+		short := "Reading"
+		switch r.Step {
+		case "copy":
+			short = "Copying"
+		case "connect":
+			short = "Connecting"
+		}
+		long = "Reading " + r.Name
+		if r.Sections > 0 {
+			long = fmt.Sprintf("%d sections done", r.Sections)
+		}
+		if r.Current != "" {
+			long = r.Current + " · " + long
+		}
+		return short, long, r.Percent, bits, true
+	}
+	return "", "", 0, "", false
+}
+
+// hint is rdHint.
+func (s *ServerList) hint(r RdServer) string {
+	if r.Local && r.State == "ready" {
+		if s.local != nil && !s.local.IsAdministrator {
+			return "Not running as administrator"
+		}
+		return ""
+	}
+	switch r.State {
+	case "problem":
+		for _, c := range r.Checks {
+			if c.State == "fail" {
+				return c.Title
+			}
+		}
+		return "Needs a fix"
+	case "failed":
+		return "Failed"
+	case "done":
+		var parts []string
+		if r.Errors > 0 {
+			parts = append(parts, fmt.Sprintf("%d errors", r.Errors))
+		}
+		if r.Warnings > 0 {
+			parts = append(parts, fmt.Sprintf("%d warnings", r.Warnings))
+		}
+		return strings.Join(parts, " · ")
+	case "ready":
+		for _, c := range r.Checks {
+			if c.State == "warn" {
+				return c.Title
+			}
+		}
+	}
+	return ""
+}
+
+func (s *ServerList) columns() []*ui.ListColumn {
+	row := func(k string) RdServer {
+		if r := s.byKey[k]; r != nil {
+			return *r
+		}
+		return RdServer{}
+	}
+	name := &ui.ListColumn{Key: "server", Title: "Server", Width: 230, Text: func(k string) string { return row(k).Name }}
+	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		r := row(k)
+		f, sf := x.Theme.SansFont(12.5, ui.WeightSemibold), x.Theme.SansFont(11, ui.WeightNormal)
+		nm := ui.TextFits(c, f, r.Name, cell.W)
+		ui.TextCentered(c, f, x.Theme.Primary, cell.X, cell, nm)
+		sub := ""
+		if r.Local {
+			sub = "This server"
+		} else if r.Facts != nil && r.Facts.Computer != "" && rdKeyOf(r.Facts.Computer) != strings.SplitN(k, ".", 2)[0] {
+			sub = r.Facts.Computer
+		}
+		if at := cell.X + c.MeasureText(f, nm).W + 8; sub != "" && at < cell.Right()-20 {
+			ui.TextCentered(c, sf, x.Theme.Ink2, at, cell, ui.TextFits(c, sf, sub, cell.Right()-at))
+		}
+	}
+	state := &ui.ListColumn{Key: "state", Title: "State", Width: 280, Text: func(k string) string { return row(k).State }}
+	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		r := row(k)
+		if label, long, pct, bits, ok := s.work(r); ok {
+			if bits != "" {
+				label += " · " + bits
+			}
+			paintWorkCell(x, c, cell, label, long, pct)
+			return
+		}
+		w := paintChipAt(x, c, rdChip(r), cell.X, cell)
+		if h := s.hint(r); h != "" && w > 0 {
+			f := x.Theme.SansFont(11.5, ui.WeightNormal)
+			at := cell.X + w + 8
+			ui.TextCentered(c, f, x.Theme.Ink2, at, cell, ui.TextFits(c, f, h, cell.Right()-at))
+		}
+	}
+	return []*ui.ListColumn{name, state,
+		{Key: "os", Title: "Windows", Width: 210, Text: func(k string) string {
+			if f := row(k).Facts; f != nil {
+				return f.OS
+			}
+			return ""
+		}},
+		{Key: "source", Title: "Added from", Width: 140, Text: func(k string) string {
+			r := row(k)
+			if t := rdSourceText[r.Source]; t != "" {
+				return t
+			}
+			return r.Source
+		}},
+		{Key: "last", Title: "Last read", Width: 150, Text: func(k string) string { return discTime(row(k).ReadAt, s.Now()) },
+			Less: func(a, b string) bool { return row(a).ReadAt < row(b).ReadAt }},
+	}
+}
+
+const rdEmpty = "Pick a server in the list to see its checks, progress and log here."
+
+// show is rdShow: the picked server's details in the pinned pane.
+func (s *ServerList) show(key string, byHand bool) {
+	s.paneKey = key
+	s.list.Selected = key
+	if byHand && key != "" && s.Places != nil {
+		s.Places.SetPick("rd", key)
+	}
+	r := s.byKey[key]
+	if r == nil {
+		s.setTasks(nil)
+		s.pane.SetHead("Nothing selected", "")
+		s.body.Children = []ui.Widget{discHelp(rdEmpty)}
+		return
+	}
+	if r.Local {
+		s.showLocal(*r)
+		return
+	}
+	now := s.Now()
+	s.pane.SetHead(r.Name, "", rdChip(*r))
+	var kids []ui.Widget
+	if r.Message != "" {
+		if r.State == "failed" || r.State == "problem" {
+			kids = append(kids, dangerAlert(r.Message))
+		} else {
+			kids = append(kids, discInfo(r.Message))
+		}
+	}
+	if label, long, pct, bits, ok := s.work(*r); ok {
+		if bits != "" {
+			long += " · " + bits
+		}
+		kids = append(kids, workLine(label, long, pct))
+	}
+	fx := RdFacts{}
+	if r.Facts != nil {
+		fx = *r.Facts
+	}
+	ps := ""
+	if fx.PSVersion != "" {
+		ps = fx.PSVersion + ", 32-bit"
+		if fx.Is64 {
+			ps = fx.PSVersion + ", 64-bit"
+		}
+	}
+	free, secs, we := "", "", ""
+	if fx.FreeBytes > 0 {
+		free = formatBytesShort(float64(fx.FreeBytes))
+	}
+	if r.Sections > 0 {
+		secs = fmt.Sprint(r.Sections)
+	}
+	if r.Warnings > 0 || r.Errors > 0 {
+		we = fmt.Sprintf("%d warnings, %d errors", r.Warnings, r.Errors)
+	}
+	src := rdSourceText[r.Source]
+	if src == "" {
+		src = r.Source
+	}
+	kids = append(kids, discFacts([][2]string{{"Computer", fx.Computer}, {"Domain", fx.Domain}, {"Windows", fx.OS}, {"PowerShell", ps},
+		{"Free on system drive", free}, {"Read as", fx.Account}, {"Added from", src}, {"Checked", discTime(r.CheckedAt, now)},
+		{"Last read", discTime(r.ReadAt, now)}, {"Package", r.Package}, {"Sections read", secs}, {"Warnings and errors", we}}))
+	if len(r.Checks) > 0 {
+		kids = append(kids, ui.Text("Checks", 12.5, ui.WeightSemibold, ui.ToneText))
+		for _, c := range r.Checks {
+			kids = append(kids, s.checkLine(r.Name, c))
+		}
+	}
+	if n := len(r.Log); n > 0 {
+		lines := r.Log
+		if n > 200 {
+			lines = lines[n-200:]
+		}
+		text, title := strings.Join(lines, "\n"), "Log of "+r.Name
+		kids = append(kids, ui.HBox(0, ui.NewLinkButton(fmt.Sprintf("Log (%d lines)", n), func() { openDetails(s.ctx, title, text) }), ui.Spacer()))
+	}
+	s.body.Children = kids
+
+	name, busy, rr := r.Name, rdBusy(*r), *r
+	var lead []dpBtn
+	if r.Package != "" {
+		lead = append(lead, dpBtn{Label: "Open in Report Viewer", Primary: true, OnClick: func() {
+			s.post(map[string]any{"action": "open", "names": []string{name}}, func(err error) {
+				if err != nil {
+					discSay(s.errLine, err.Error())
+					return
+				}
+				if s.OpenReport != nil {
+					s.OpenReport()
+				}
+			})
+		}}, dpBtn{Label: "Open folder", OnClick: func() { s.post(map[string]any{"action": "folder", "names": []string{name}}, nil) }})
+	}
+	if !busy {
+		lead = append(lead, dpBtn{Label: "Read", Primary: r.Package == "", OnClick: func() { s.queue([]RdServer{rr}, "read") }},
+			dpBtn{Label: "Check", OnClick: func() { s.queue([]RdServer{rr}, "check") }})
+	} else {
+		lead = append(lead, dpBtn{Label: "Stop", OnClick: func() { s.post(map[string]any{"action": "stop", "names": []string{name}}, nil) }})
+	}
+	if !busy {
+		lead = append(lead, dpBtn{Label: "Remove from the list", OnClick: func() { s.remove([]string{name}) }})
+	}
+	s.setTasks(lead)
+}
+
+// setTasks fills the pane's Tasks with lead and the bulk actions (rdBar's
+// buttons, sel of dpPane).
+func (s *ServerList) setTasks(lead []dpBtn) {
+	s.lead = lead
+	var sel []dpBtn
+	for _, b := range []*ui.Button{s.checkB, s.readB, s.stopB, s.removeB} {
+		b := b
+		sel = append(sel, dpBtn{Label: b.Text, Primary: b == s.readB, Disabled: b.Disabled, Tooltip: b.Tooltip, OnClick: func() { b.OnClick() }})
+	}
+	dpTasks(s.tasks, lead, sel, len(s.picked()))
+}
+
+// checkLine is one .rd-check: its chip, title, words, what to do, Copy
+// command, Use another account… and Details.
+func (s *ServerList) checkLine(server string, c RdCheck) ui.Widget {
+	chip := ui.NewChip("Review", ui.ChipWarning)
+	switch c.State {
+	case "ok":
+		chip = ui.NewChip("Pass", ui.ChipGood)
+	case "fail":
+		chip = ui.NewChip("Fail", ui.ChipDanger)
+	}
+	head := ui.Text(c.Title, 12.5, ui.WeightSemibold, ui.ToneText)
+	say := ui.Text(c.Say, 12.5, ui.WeightNormal, ui.ToneText)
+	say.Wrap = true
+	top := ui.HBox(6, head, grow(say))
+	text := ui.VBox(4, top)
+	if c.Do != "" {
+		text.Children = append(text.Children, formHelp(c.Do))
+	}
+	var acts []ui.Widget
+	if c.Command != "" {
+		cmd := ui.Text(c.Command, 12, ui.WeightNormal, ui.ToneText)
+		cmd.Mono, cmd.Wrap = true, true
+		var cp *ui.Button
+		command := c.Command
+		cp = ui.SecondaryButton("Copy command", "", func() {
+			discCopy(s.ctx, command)
+			cp.Text = "Copied"
+		})
+		row := ui.HBox(8, grow(cmd), cp)
+		row.Align = ui.AlignCenter
+		text.Children = append(text.Children, row)
+	}
+	if c.Fix == "account" {
+		acts = append(acts, ui.SecondaryButton("Use another account…", "", func() {
+			s.sign.oth.OnPick()
+			if s.ctx != nil {
+				s.ctx.Focus(s.user)
+			}
+		}))
+	}
+	if c.Details != "" {
+		det, title := c.Details, "Details: "+c.Title+" on "+server
+		acts = append(acts, ui.NewLinkButton("Details", func() { openDetails(s.ctx, title, det) }))
+	}
+	if len(acts) > 0 {
+		r := ui.HBox(8, acts...)
+		r.Align = ui.AlignCenter
+		r.Children = append(r.Children, ui.Spacer())
+		text.Children = append(text.Children, r)
+	}
+	line := ui.HBox(10, chip, grow(text))
+	line.Align = ui.AlignStart
+	return line
+}
+
+// dangerAlert is the page's .restore-alert.danger box.
+func dangerAlert(text string) ui.Widget {
+	l := ui.Text(text, 12.5, ui.WeightNormal, ui.ToneText)
+	l.Wrap = true
+	nb := &NoteBox{Fill: ui.Hex("#fff4f3"), Line: ui.Hex("#f1b3ad"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
+	nb.Children = []ui.Widget{l}
+	return nb
+}
+
+// showLocal is rdShowLocal: This server's details.
+func (s *ServerList) showLocal(r RdServer) {
+	st := s.local
+	if st == nil {
+		st = &LocalState{}
+	}
+	s.pane.SetHead(r.Name+" (this server)", "", rdChip(r))
+	var kids []ui.Widget
+	if r.Message != "" {
+		if r.State == "failed" {
+			kids = append(kids, dangerAlert(r.Message))
+		} else {
+			kids = append(kids, discInfo(r.Message))
+		}
+	}
+	if label, long, pct, _, ok := s.work(r); ok {
+		kids = append(kids, workLine(label, long, pct))
+	}
+	rights := "Not running as administrator: some categories need it"
+	if st.IsAdministrator {
+		rights = "Administrator"
+	}
+	scope, out, we := "", "", ""
+	if s.ScopeText != nil {
+		scope = s.ScopeText()
+	}
+	if s.OutputPath != nil {
+		out = s.OutputPath()
+	}
+	if r.Warnings > 0 || r.Errors > 0 {
+		we = fmt.Sprintf("%d warnings, %d errors", r.Warnings, r.Errors)
+	}
+	kids = append(kids, discFacts([][2]string{{"Computer", st.ComputerName}, {"Rights", rights}, {"PowerShell", st.PowerShellVersion},
+		{"What to collect", scope}, {"Saved in", out}, {"Last read", discTime(r.ReadAt, s.Now())}, {"Warnings and errors", we}}))
+	s.body.Children = kids
+
+	var lead []dpBtn
+	if st.LoadedReportAvailable && !st.Running {
+		lead = append(lead, dpBtn{Label: "Open in Report Viewer", Primary: true, OnClick: func() {
+			if s.OpenReport != nil {
+				s.OpenReport()
+			}
+		}})
+	}
+	label := "Read"
+	if st.Running {
+		label = "Show progress"
+	}
+	read := dpBtn{Label: label, Primary: !st.LoadedReportAvailable, OnClick: func() {
+		if s.local != nil && s.local.Running {
+			s.view2("collection")
+			return
+		}
+		if s.StartLocal != nil {
+			s.StartLocal()
+		}
+	}}
+	if !st.Running && s.LocalBusy != nil && s.LocalBusy() {
+		read.Disabled, read.Tooltip = true, "Collection settings are busy."
+	}
+	lead = append(lead, read, dpBtn{Label: "What to collect…", OnClick: func() { s.view2("server") }})
+	if !st.Running && st.Status != "" && st.Status != "idle" {
+		lead = append(lead, dpBtn{Label: "Live collection", OnClick: func() { s.view2("collection") }})
+	}
+	if st.Running {
+		lead = append(lead, dpBtn{Label: "Stop", OnClick: func() {
+			go func() {
+				err := discPost(s.api, "/api/cancel", map[string]any{}, nil)
+				s.onUI(func() {
+					if err != nil {
+						discSay(s.errLine, err.Error())
+						s.relayout()
+					}
+				})
+			}()
+		}})
+	}
+	s.setTasks(lead)
+}
+
+func (s *ServerList) view2(id string) {
+	if s.ShowView != nil {
+		s.ShowView(id)
+	}
+}
+
+// readPicked is Read on the dock: This server reads by its collection,
+// the others through remoting.
+func (s *ServerList) readPicked() {
+	var others []RdServer
+	local := false
+	for _, r := range s.picked() {
+		if rdBusy(r) {
+			continue
+		}
+		if r.Local {
+			local = true
+		} else {
+			others = append(others, r)
+		}
+	}
+	if local && s.StartLocal != nil {
+		s.StartLocal()
+	}
+	s.queue(others, "read")
+}
+
+func (s *ServerList) stopPicked() {
+	var names []string
+	local := false
+	for _, r := range s.picked() {
+		if !rdBusy(r) {
+			continue
+		}
+		if r.Local {
+			local = true
+		} else {
+			names = append(names, r.Name)
+		}
+	}
+	if local {
+		go discPost(s.api, "/api/cancel", map[string]any{}, nil)
+	}
+	if len(names) > 0 {
+		s.post(map[string]any{"action": "stop", "names": names}, nil)
+	}
+}
+
+// queue is rdQueue: check or read the servers, with What to collect's
+// scope for a read.
+func (s *ServerList) queue(rows []RdServer, mode string) {
+	names := namesOf(rows)
+	if len(names) == 0 {
+		return
+	}
+	body := map[string]any{"action": mode, "names": names}
+	if mode == "read" && s.Scope != nil {
+		sc, why := s.Scope()
+		if why != "" {
+			discSay(s.why, why)
+			s.relayout()
+			return
+		}
+		if sc != nil {
+			body["scope"] = sc
+		}
+	}
+	what := fmt.Sprintf("%d servers", len(names))
+	if len(names) == 1 {
+		what = names[0]
+	}
+	if mode == "read" {
+		discSay(s.why, "Starting to read "+what+"…")
+	} else {
+		discSay(s.why, "Checking "+what+"…")
+	}
+	s.relayout()
+	s.postOut(body, func(err error, out map[string]any) {
+		if err != nil {
+			discSay(s.why, "")
+			discSay(s.errLine, err.Error())
+			return
+		}
+		discSay(s.why, strings.Join(jvStrings(out["skipped"]), " "))
+	})
+}
+
+// remove is rdRemove, confirmed as Help > Settings says.
+func (s *ServerList) remove(names []string) {
+	if len(names) == 0 {
+		return
+	}
+	cfmAsk(s.ctx, "Remove from the list?", []string{"The servers leave this list. Packages already read stay in the output folder, and nothing changes on the servers.", strings.Join(names, ", ")}, "Remove", func() {
+		s.postOut(map[string]any{"action": "remove", "names": names}, func(err error, out map[string]any) {
+			if err != nil {
+				discSay(s.errLine, err.Error())
+				return
+			}
+			s.list.Checked = map[string]bool{}
+			discSay(s.why, strings.Join(jvStrings(out["refused"]), " "))
+		})
+	})
+}
+
+// add is rdAdd: the servers join the list and are ticked.
+func (s *ServerList) add(list []map[string]any, then func()) {
+	if len(list) == 0 {
+		return
+	}
+	s.postOut(map[string]any{"action": "add", "servers": list}, func(err error, out map[string]any) {
+		if err != nil {
+			discSay(s.errLine, err.Error())
+			return
+		}
+		discSay(s.why, strings.Join(jvStrings(out["refused"]), " "))
+		if s.view != nil {
+			for _, x := range list {
+				k := rdKeyOf(fmt.Sprint(x["name"]))
+				for _, r := range s.view.Servers {
+					if rdKeyOf(r.Name) == k {
+						s.list.Checked[k] = true
+					}
+				}
+			}
+		}
+		if then != nil {
+			then()
+		}
+	})
+}
+
+// addTyped is rdAddTyped.
+func (s *ServerList) addTyped() {
+	names := strings.FieldsFunc(s.addName.Value, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r' })
+	if len(names) == 0 {
+		discSay(s.why, "Type one or more server names or addresses.")
+		if s.ctx != nil {
+			s.ctx.Focus(s.addName)
+		}
+		s.relayout()
+		return
+	}
+	var list []map[string]any
+	for _, n := range names {
+		list = append(list, map[string]any{"name": n, "source": "typed"})
+	}
+	s.add(list, func() { s.addName.SetValue("") })
+}
+
+// openPicker is rdPickOpen without a mode: VMs in Discovery, Recorded
+// hosts and Active Directory, adding to this list.
+func (s *ServerList) openPicker() {
+	if s.ctx == nil {
+		return
+	}
+	s.picker = OpenServerPicker(s.ctx, s.api, s.onUI, s.relayout, ServerPickMode{
+		Title: "Add servers to read", From: "vm", Tabs: []string{"vm", "host", "ad"}, Reading: true, Found: []NwFoundAgent{},
+		InList: func(name string) string {
+			k := rdKeyOf(name)
+			if s.view != nil {
+				for _, r := range s.view.Servers {
+					if rdKeyOf(r.Name) == k {
+						return "Already in the list"
+					}
+				}
+			}
+			return ""
+		},
+		AddRows: func(rows []pickSrvRow) {
+			var list []map[string]any
+			for _, r := range rows {
+				list = append(list, map[string]any{"name": r.Name, "source": r.Source})
+			}
+			s.add(list, nil)
+		},
+	})
+}
+
+// useAccount is rdUseAccount: the account kept for this session only.
+func (s *ServerList) useAccount() {
+	u, p := strings.TrimSpace(s.user.Value), s.pass.Value
+	if u == "" {
+		discSay(s.acctWhy, `Type the user name, such as DOMAIN\admin.`)
+		if s.ctx != nil {
+			s.ctx.Focus(s.user)
+		}
+		s.relayout()
+		return
+	}
+	if p == "" {
+		discSay(s.acctWhy, "Type the password of "+u+".")
+		if s.ctx != nil {
+			s.ctx.Focus(s.pass)
+		}
+		s.relayout()
+		return
+	}
+	s.useAcct.Disabled = true
+	discSay(s.acctWhy, "Saving the account for this session…")
+	s.relayout()
+	s.post(map[string]any{"action": "account", "user": u, "password": p}, func(err error) {
+		s.useAcct.Disabled = false
+		s.pass.SetValue("")
+		if err != nil {
+			discSay(s.acctWhy, "")
+			discSay(s.errLine, err.Error())
+			return
+		}
+		discSay(s.acctWhy, "Reads and checks use "+u+" until you close the application. It is not saved.")
+	})
+}
+
+func (s *ServerList) openAbout() {
+	if s.ctx == nil {
+		return
+	}
+	closeBtn := ui.SecondaryButton("Close", "", nil)
+	d := ui.NewDrawer("About Servers", ui.VBox(10,
+		discHelp("This server and any other Windows servers, read from this computer: the same inventory, HTML and Word reports and restore package for each, saved in the output folder and opened in Report Viewer. What to collect sets the categories for all of them."),
+		discHelp("Each read runs the same read-only inventory inside the server through PowerShell remoting (WinRM, TCP 5985) and copies the package back over that connection. Nothing is installed or left on the server: no program, service, scheduled task or shared folder. The account needs to be an administrator there. What is read follows the categories chosen in What to collect.")), closeBtn)
+	closeBtn.OnClick = d.Open(s.ctx)
+}
+
+func (s *ServerList) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
+
+func (s *ServerList) Layout(x *ui.Ctx, rc ui.Rect) {
+	s.ctx = x
+	s.Bounds = rc
+	s.Children[0].Layout(x, rc)
+}
+
+func (s *ServerList) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &s.Node) }
+
+func (s *ServerList) Event(*ui.Ctx, *ui.Event) bool { return false }
