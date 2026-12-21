@@ -73,8 +73,15 @@ func (app *application) openNativeWindow(address string) bool {
 	rep := screens.NewReplicate(client)
 	rep.Relayout = relayout
 	rep.Jobs = jobs
+	conv := screens.NewConvert(client)
+	conv.Relayout = relayout
 	var frame *shell.Frame
 	var show func()
+	conv.OpenJobs = func() {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor("", "", "task:convert")
+	}
 	rep.OpenJobs = func(key string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()
@@ -134,6 +141,12 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			rep.Stop()
 		}
+		if st.Area == shell.AreaMigration && tool == "convert" {
+			want = conv
+			conv.Start()
+		} else {
+			conv.Stop()
+		}
 		if win != nil && frame.Content != want {
 			frame.SetContent(&win.UI.Ctx, want)
 		}
@@ -173,6 +186,7 @@ func (app *application) openNativeWindow(address string) bool {
 				jobs.Post = w.Post
 				wizard.Post = w.Post
 				rep.Post = w.Post
+				conv.Post = w.Post
 				jobs.Background()
 				jobsNet.Start()
 				app.mu.Lock()
