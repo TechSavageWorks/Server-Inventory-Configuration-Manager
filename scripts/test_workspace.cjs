@@ -13652,7 +13652,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Plan settings explains itself: purpose, progress, setting cards and grouped actions in a drawer sized to them',async()=>{const f=await fixture(browser);try{
-  // Rule 361 (James 2026-12-21: "not much information on such a big slide out"). No VM list (rule 316).
+  // Rule 364 (James 2026-12-21: "not much information on such a big slide out"). No VM list (rule 316).
   const now=new Date().toISOString();
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',created:now,paused:false,settings:{syncMinutes:15,concurrency:3,cluster:true,disconnectSource:true,fixUp:true,startVms:true,throttle:{},waves:[]},throttle:'no limit',
    summary:{total:4,waiting:1,copying:0,ready:1,testing:0,scheduled:0,done:2,failed:0},
