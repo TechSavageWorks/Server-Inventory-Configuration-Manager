@@ -216,6 +216,11 @@ func (app *application) openNativeWindow(address string) bool {
 			rst.OpenFrom(which == "servermove")
 		}
 	}
+	jobs.OpenGuest = func(vm, host string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "guest"
+		show()
+		gf.PresetNewVM(vm, host)
+	}
 	wizard.NewFolderJob = func() {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "files"
 		show()
