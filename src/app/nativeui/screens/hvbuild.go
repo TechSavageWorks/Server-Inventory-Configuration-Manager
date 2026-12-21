@@ -1539,3 +1539,18 @@ func (h *HvBuild) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // Ctx is the context of the last layout, for windows opened from the screen.
 func (h *HvBuild) Ctx() *ui.Ctx { return h.ctx }
+
+// BuildFrom is haBuildFrom: Discovered systems' "Build a Hyper-V host from
+// it" opens the Start step with those recorded hosts picked (a cluster
+// for more than one). The caller switches to this tool.
+func (h *HvBuild) BuildFrom(keys []string) {
+	h.mode = "new"
+	if len(keys) > 1 {
+		h.mode = "cluster"
+	}
+	on := true
+	h.imp, h.fromArchive, h.reuse = true, &on, false
+	h.picks = append([]string(nil), keys...)
+	h.renderEditor()
+	h.showPage(0)
+}
