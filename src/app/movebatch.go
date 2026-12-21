@@ -1315,6 +1315,16 @@ func (r *mbRunner) WaitingServers() []string {
 	return list
 }
 
+// mbPlanHasOpenVM says whether any VM of the plan is not cut over yet.
+func mbPlanHasOpenVM(plan *mbPlan) bool {
+	for _, vm := range plan.VMs {
+		if vm.State != mbDone {
+			return true
+		}
+	}
+	return false
+}
+
 // WaitingRemoteHosts lists, once each, the Hyper-V hosts of plans run from
 // an admin computer that are not paused, still have VMs to move and cannot
 // run now, so the application can connect to them again by itself.
@@ -2868,7 +2878,10 @@ func (r *mbRunner) View() ([]mbPlanView, bool, string) {
 		if r.ready != nil {
 			ready = r.ready(plan)
 		}
-		if !plan.Paused {
+		// A plan whose every VM is cut over has nothing left to copy, so it
+		// never asks for its source to be read or signed in to again (the
+		// old vCenter is often retired by then).
+		if !plan.Paused && mbPlanHasOpenVM(plan) {
 			view.Blocked = ready
 		}
 		view.Cutovers, view.PausedVMs = mbPauseCounts(plan)

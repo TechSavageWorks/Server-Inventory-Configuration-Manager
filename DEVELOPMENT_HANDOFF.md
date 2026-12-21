@@ -1,4 +1,4 @@
-## Gentle opening animations · rule 356 · not released yet (2026-12-21)
+## Gentle opening animations · rule 357 · not released yet (2026-12-21)
 
 Drawers, windows, menus and tabs animate as they open (180/160/120/140 ms, opacity and transform only, never on close) through one `ui-motion` class and one CSS block; Help > Settings > Animations (Automatic, On, Off; `motion` in `interface.json`). Automatic stays still over Remote Desktop, on Server Core, with Windows animations off, on two or fewer processors or under 4 GB (`ui_motion.go`, `motionHost` in the state), when the page draws slowly, or after repeated stutter. Tested in Go and the workspace check for rule 356 (headless Chromium); not yet seen on a real Server 2012 or RDP session.
 

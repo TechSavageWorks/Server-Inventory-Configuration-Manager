@@ -1,6 +1,6 @@
 package main
 
-// Gentle motion (rule 356, James 2026-12-21: "I'd like any of the side
+// Gentle motion (rule 357, James 2026-12-21: "I'd like any of the side
 // drawers or opening windows and tabs to be animated gently when they can be,
 // and on lower performance systems avoid those animations. It must feel
 // smooth and responsive."). The page animates drawers, windows, menus and

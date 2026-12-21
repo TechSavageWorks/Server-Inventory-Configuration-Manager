@@ -9,7 +9,7 @@ This file is the short version, kept small enough for every agent to load whole.
 - **Find rule N:** [the rule index](docs/agents/README.md) lists every rule with its title and link. The rules sit ten to a file in `docs/agents/rules/` (rule 57 is in `051-060.md`, anchor `#rule-57`). A few numbers were used twice; the second is `#rule-N-2`.
 - **Before you change a feature, read its rules.** Search `docs/agents/rules/` for the feature, file or function you are touching (for example `grep -rn "repl_job.go" docs/agents/rules`) and read every rule it names. Those rules hold the owner's decisions, field incidents and required tests.
 - Build, release, layout and topic notes in full: [working notes](docs/agents/working-notes.md). Old release preparation paragraphs: [release preparation history](docs/agents/release-preparation-history.md).
-- **Adding a rule:** give it the next free number (357 next), put its full text in the matching file in `docs/agents/rules/`, and add one line to the index. Add to this file only a rule every contributor must know before any change, and keep this file under 16,000 characters (`scripts/check_layout.py` fails CI above that; docs/REPOSITORY_STANDARDS.md section 5).
+- **Adding a rule:** give it the next free number (358 next), put its full text in the matching file in `docs/agents/rules/`, and add one line to the index. Add to this file only a rule every contributor must know before any change, and keep this file under 16,000 characters (`scripts/check_layout.py` fails CI above that; docs/REPOSITORY_STANDARDS.md section 5).
 
 ## Standing release rules
 
@@ -47,7 +47,7 @@ Each line is a summary; the rule numbered at its end has the full text.
 - One design language: every wizard uses the shared step bar, choice cards and footer (rule 124); a clean, calm look (rule 205); every dialog matches the main window (REPOSITORY_STANDARDS §2). A fold the user opens slides in as a right-side drawer, never a dropdown (rule 330). New and changed screens follow the Stage Design standards and tokens in `docs/design/` (rule 323).
 - Lists are one line per row with a pinned details pane, sortable columns, progress and status shown in the row itself, and actions in one predictable place (rules 105, 137, 152, 206, 207, 245).
 - Every warning and error says what happened and what to do in plain words, with a fix button where the page can fix it and raw text under Details; every wait has **Check now** (rule 136).
-- Confirmations are tick boxes by default, never typed names (rule 55). Drawers, windows, menus and tabs animate only through the shared `ui-motion` mechanism, opening only, off on slower computers (rule 356). Local 12-hour times by default (rule 148). Full dotted subnet masks (rule 80).
+- Confirmations are tick boxes by default, never typed names (rule 55). Drawers, windows, menus and tabs animate only through the shared `ui-motion` mechanism, opening only, off on slower computers (rule 357). Local 12-hour times by default (rule 148). Full dotted subnet masks (rule 80).
 - The workspace must stay usable at 1024x768 and 800x600 (rule 19).
 - Every migration or replication is one guided flow with no detours to other tools (rules 197, 204). Every feature checks its own results and shows Pass, Review or Fail with evidence (rule 207). Copies resume from their saved position after any interruption (rule 213). Act on a Hyper-V VM where it runs now, never where it was recorded (rule 160).
 - Anything picked automatically must work every time with a fallback; invasive methods are never automatic.

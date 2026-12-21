@@ -188,3 +188,28 @@ func TestPausingOneVMStopsItsRunningRound(t *testing.T) {
 	}
 	runner.Unhold()
 }
+
+// A plan whose every VM is cut over never asks for its source to be read
+// again (James 2026-12-21: "Read 192.168.120.35 in Discovery to let this
+// plan copy" on a finished plan whose vCenter is retired).
+func TestFinishedPlanIsNeverBlocked(t *testing.T) {
+	target := &mbFakeTarget{}
+	runner, _ := mbTestRunner(t, target)
+	if _, err := runner.Create("P", "vc", mbSettings{Concurrency: 2}, mbVMs("app01", "app02")); err != nil {
+		t.Fatal(err)
+	}
+	runner.ready = func(*mbPlan) string { return "Read vc in Discovery to let this plan copy." }
+	views, _, _ := runner.View()
+	if views[0].Blocked == "" {
+		t.Fatal("a plan with VMs to move says why it waits")
+	}
+	runner.mu.Lock()
+	for _, vm := range runner.plans[0].VMs {
+		vm.State = mbDone
+	}
+	runner.mu.Unlock()
+	views, _, _ = runner.View()
+	if views[0].Blocked != "" {
+		t.Fatalf("a finished plan must not ask for its source: %q", views[0].Blocked)
+	}
+}

@@ -38,7 +38,7 @@ type uiSettings struct {
 	// inside running Windows VMs (vmroles.go); it is on by default.
 	NoRoleDetect bool `json:"noRoleDetect,omitempty"`
 	// Motion is "" (automatic, the default), "on" or "off": whether drawers,
-	// windows, menus and tabs animate as they open; rule 356.
+	// windows, menus and tabs animate as they open; rule 357.
 	Motion string `json:"motion,omitempty"`
 }
 
