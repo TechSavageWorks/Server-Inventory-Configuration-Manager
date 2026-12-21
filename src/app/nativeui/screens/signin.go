@@ -26,19 +26,23 @@ type VMConn struct {
 	Account    string `json:"account"`
 	SignedIn   bool   `json:"signedIn"`
 	Active     bool   `json:"active"`
+	VMs        int    `json:"vms"`
+	Hosts      int    `json:"hosts"`
+	ReadAt     string `json:"collectedAt"`
 }
 
 // VMwareNow is the part of vmwareStateResponse the sign-in reads.
 type VMwareNow struct {
-	Running     bool     `json:"running"`
-	Action      string   `json:"action"`
-	Status      string   `json:"status"`
-	Message     string   `json:"message"`
-	Server      string   `json:"server"`
-	LastServer  string   `json:"lastServer"`
-	LastUser    string   `json:"lastUser"`
-	Connections []VMConn `json:"connections"`
-	Certificate *struct {
+	Running         bool     `json:"running"`
+	Action          string   `json:"action"`
+	InventorySerial int64    `json:"inventorySerial"`
+	Status          string   `json:"status"`
+	Message         string   `json:"message"`
+	Server          string   `json:"server"`
+	LastServer      string   `json:"lastServer"`
+	LastUser        string   `json:"lastUser"`
+	Connections     []VMConn `json:"connections"`
+	Certificate     *struct {
 		Thumbprint string `json:"thumbprint"`
 	} `json:"certificate"`
 	Remember struct {
@@ -213,19 +217,39 @@ type SignInWindow struct {
 	formSig string
 	// Done runs after the read finished and the window closed.
 	Done func()
+	// chooseKind shows the choice of VMware or Hyper-V first (the source
+	// picker's Connect to another host or vCenter); kindHint is the kind of
+	// a recorded host chosen in the picker.
+	chooseKind bool
+	kindHint   string
 }
 
 // openSignIn is siOpen.
 func (j *Jobs) openSignIn(server string, again bool) *SignInWindow {
+	return j.openSignInWith(server, "", again, false, nil)
+}
+
+// openSignInWith is siOpen with the source picker's choices: kind names the
+// kind of a recorded host, choose asks VMware or Hyper-V first, and done
+// runs once the read finished.
+func (j *Jobs) openSignInWith(server, kind string, again, choose bool, done func()) *SignInWindow {
 	if j.ctx == nil {
 		return nil
 	}
-	w := &SignInWindow{j: j, server: strings.TrimSpace(server), kind: "vsphere", again: again, current: true, remember: true}
+	w := &SignInWindow{j: j, server: strings.TrimSpace(server), kind: "vsphere", again: again, current: true, remember: true, chooseKind: choose, kindHint: kind, Done: done}
+	if kind == "hyperv" {
+		w.kind = "hyperv"
+	}
 	title := "Sign in to " + server
 	if server == "" {
 		title = "Sign in to vCenter or a Hyper-V host"
 	}
 	lead := "The sign-in has ended. Sign in again here; the work carries on by itself once it is read."
+	if choose {
+		title, lead = "Connect to another host or vCenter", "Choose where the VMs are and sign in. Reading changes nothing on the server."
+	} else if kind != "" && server != "" {
+		lead = "No saved read on this computer. Sign in to read it."
+	}
 	if again {
 		name := server
 		if name == "" {
@@ -296,6 +320,15 @@ func (w *SignInWindow) poll(first bool) {
 // fill is siOpen's srcState: the kind and the account from the connection.
 func (w *SignInWindow) fill() {
 	v := w.st.VMware
+	if w.chooseKind {
+		if v.LastServer != "" && w.st.ConnFor(v.LastServer) == nil {
+			w.host, w.user = v.LastServer, v.LastUser
+		}
+		if w.st.LocalNote() != "" {
+			w.current = false
+		}
+		return
+	}
 	if w.server == "" {
 		for _, c := range v.Connections {
 			if c.Active {
@@ -307,6 +340,12 @@ func (w *SignInWindow) fill() {
 		}
 		if w.server == "" {
 			w.server = v.LastServer
+		}
+	}
+	if w.kindHint != "" {
+		w.kind = "vsphere"
+		if w.kindHint == "hyperv" {
+			w.kind = "hyperv"
 		}
 	}
 	if c := w.st.ConnFor(w.server); c != nil {
@@ -504,8 +543,31 @@ func (w *SignInWindow) draw() {
 	w.body.Children = []ui.Widget{w.form}
 }
 
-// panel is srcConnectPanel for the window's one kind.
+// panel is srcConnectPanel: the kind's choice cards when the picker asked
+// for them, then that kind's sign-in.
 func (w *SignInWindow) panel() ui.Widget {
+	form := w.kindPanel()
+	if !w.chooseKind {
+		return form
+	}
+	g := ui.NewChoiceGrid(&ui.Choice{Title: "VMware vCenter or ESXi", Desc: "Signs in with the vCenter or host account."}, &ui.Choice{Title: "Hyper-V host or cluster", Desc: "Your Windows sign-in, or another account."})
+	g.Selected = 0
+	if w.kind == "hyperv" {
+		g.Selected = 1
+	}
+	g.OnPick = func(i int) {
+		w.kind = "vsphere"
+		if i == 1 {
+			w.kind = "hyperv"
+		}
+		w.draw()
+		w.j.relayout()
+	}
+	return ui.VBox(12, g, form)
+}
+
+// kindPanel is srcConnectPanel for one kind.
+func (w *SignInWindow) kindPanel() ui.Widget {
 	v := w.st.VMware
 	field := func(label, value, ph string, password bool, set func(string), enter func()) ui.Widget {
 		f := ui.NewTextField(ph, set)

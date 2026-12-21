@@ -922,6 +922,9 @@ func (j *Jobs) openPlanSettings() *PlanSettings {
 		return nil
 	}
 	s := OpenPlanSettings(j.ctx, j.api, j.onUI, j.ShowPick)
+	s.SignIn = func(server, kind string, again, choose bool, done func()) {
+		j.openSignInWith(server, kind, again, choose, done)
+	}
 	// Cut over wave: the wave's VMs show in the list and the Cut over
 	// form opens for them (mpCutOpenForm).
 	s.CutOver = func(keys map[string]bool) {

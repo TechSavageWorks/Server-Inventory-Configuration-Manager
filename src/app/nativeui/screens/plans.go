@@ -707,18 +707,26 @@ func (g *GoBar) Event(_ *ui.Ctx, e *ui.Event) bool {
 // PlanSettings is the screen.
 type PlanSettings struct {
 	ui.Node
-	api  API
-	Post func(func())
-	Now  func() time.Time
+	// profiles and profileKeeps are the Saved defaults list and what each
+	// bar shows (the page's profiles and profileKeep).
+	profiles     profileStore
+	profileKeeps map[string]*profileKeep
+	api          API
+	Post         func(func())
+	Now          func() time.Time
 	// ShowInJobs shows a plan's VMs in that state in the Jobs list
 	// (mpShowInJobs): label for the filter bar and the rows' keys.
 	ShowInJobs func(label string, keys map[string]bool)
 	// Close closes the drawer.
 	Close func()
+	// SignIn opens the Sign in window (Jobs.openSignInWith) for New plan's
+	// source picker.
+	SignIn func(server, kind string, again, choose bool, done func())
 	// CutOver opens the Cut over form for these Jobs rows (Cut over wave).
 	CutOver func(keys map[string]bool)
 
 	state    *PlansState
+	closed   bool
 	err      string
 	loaded   bool
 	selected string
@@ -1183,7 +1191,7 @@ func OpenPlanSettings(x *ui.Ctx, api API, post func(func()), show func(string, m
 	d.Kind, d.Fill = ui.DrawerPane, true
 	// The page reads the plans every 3 s while they show (mpLoad's poll).
 	stop := make(chan struct{})
-	d.OnClose = func() { close(stop) }
+	d.OnClose = func() { s.closed = true; close(stop) }
 	s.Close = d.Open(x)
 	s.Load()
 	go func() {
@@ -1290,4 +1298,15 @@ func (s *PlanSettings) ask(title, text, button string, fn func()) {
 	cancel := ui.SecondaryButton("Cancel", "", func() { d.Close() })
 	d = ui.NewDialog(title, formHelp(text), cancel, go1)
 	d.Show(s.ctx)
+}
+
+// profileKeep is profileKeep[id], made on first use.
+func (s *PlanSettings) profileKeep(id string) *profileKeep {
+	if s.profileKeeps == nil {
+		s.profileKeeps = map[string]*profileKeep{}
+	}
+	if s.profileKeeps[id] == nil {
+		s.profileKeeps[id] = &profileKeep{}
+	}
+	return s.profileKeeps[id]
 }

@@ -227,6 +227,7 @@ type PlanForm struct {
 	renameAfter                                                *ui.Select
 	ga                                                         *GuestAutoPanel
 	pick                                                       *PlanVMPicker
+	profile                                                    *ProfileBar
 
 	Create *ui.Button
 	cancel *ui.Button
@@ -442,6 +443,9 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	kids := []ui.Widget{f.Title}
 	if isNew {
 		kids = append(kids, help, formField("Plan name", f.name))
+		s.profiles.bars = nil
+		f.profile = NewProfileBar(s.api, s.Post, func() *ui.Ctx { return s.ctx }, &s.profiles, s.profileKeep("mpProfile"), f.profileNow, f.useProfile, s.relayout)
+		kids = append(kids, f.profile)
 		f.pick = newPlanVMPicker(f)
 		kids = append(kids, f.pick)
 	}

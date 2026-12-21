@@ -52,7 +52,8 @@ type PickInventory struct {
 		VMs    []PickVM `json:"vms"`
 	} `json:"inventory"`
 	Plan *struct {
-		Scenario string `json:"scenario"`
+		Scenario string   `json:"scenario"`
+		Networks []NetMap `json:"networks"`
 		VMs      []struct {
 			ID           string   `json:"id"`
 			Acknowledged []string `json:"acknowledged"`
@@ -227,6 +228,7 @@ type PlanVMPicker struct {
 	want    bool // the keep-identity tick as last chosen
 
 	from     *ui.Label
+	source   *SourcePicker
 	listPath *ui.TextField
 	listBtn  *ui.Button
 	listNote *ui.Label
@@ -275,7 +277,18 @@ func newPlanVMPicker(f *PlanForm) *PlanVMPicker {
 	}
 	p.names = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	p.names.Wrap = true
+	// Where the VMs come from, chosen here (srcPicker, rule 197).
+	p.source = NewSourcePicker(f.s.api, f.s.Post, "VMs from", "Choose where the VMs are: an open read, a saved read, or connect to a host or vCenter.", nil)
+	p.source.Changed = func() { p.load() }
+	p.source.Relayout = func() { f.s.relayout() }
+	p.source.Live = func() bool { return !f.s.closed && f.s.form == f }
+	p.source.SignIn = func(server, kind string, again, choose bool, done func()) {
+		if f.s.SignIn != nil {
+			f.s.SignIn(server, kind, again, choose, done)
+		}
+	}
 	p.Children = []ui.Widget{ui.VBox(8,
+		p.source,
 		formField("Take the VMs from a list (CSV: a Name column, and optionally Wave and Copy method)", listRow),
 		p.listNote, ui.HBox(0, p.skipBtn, ui.Spacer()),
 		p.from, bar, frame, p.names)}
@@ -408,8 +421,9 @@ func (p *PlanVMPicker) render() {
 	case p.inv == nil || p.inv.Inventory == nil:
 		p.from.Text = "Read a virtualization platform in Discovery first; its VMs are listed here."
 	default:
-		p.from.Text = "VMs from " + p.inv.Inventory.Server
+		p.from.Text = ""
 	}
+	p.from.Hidden = p.from.Text == ""
 	if p.inv == nil || p.inv.Inventory == nil {
 		p.wave.Hidden, p.waveGo.Hidden = true, true
 		p.f.keepIdentity.Disabled = false

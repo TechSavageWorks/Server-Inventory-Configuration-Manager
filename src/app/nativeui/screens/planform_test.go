@@ -134,7 +134,7 @@ func TestPlanForm(t *testing.T) {
 	if f.Title.Text != "New migration plan" || f.Create.Text != "Create plan" || !f.keepMac.Checked || !f.eject.Checked || f.bizStart.Value != "8" || f.bizEnd.Value != "18" || f.points.Value != "" {
 		t.Fatal("new form defaults")
 	}
-	if pk.from.Text != "VMs from vcenter.example.com" || len(pk.rows.Children) != 7 || pk.wave.Hidden || len(pk.wave.Options) != 2 {
+	if !pk.from.Hidden || pk.source == nil || len(pk.rows.Children) != 7 || pk.wave.Hidden || len(pk.wave.Options) != 2 {
 		t.Fatal("picker", pk.from.Text, len(pk.rows.Children), len(pk.wave.Options))
 	}
 	if w := pk.why(PickVM{ID: "vm-1"}, pk.used()); w != "In the plan Head Office" {
