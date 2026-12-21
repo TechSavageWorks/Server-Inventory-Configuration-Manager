@@ -13,6 +13,7 @@ func demoState() *State {
 		Tool:      map[Area]string{AreaDiscovery: "server", AreaMigration: "wizard"},
 		Fixes:     1,
 		Role:      "HV01 · Admin console",
+		RoleTone:  "console",
 		Connected: true,
 		Activity:  "3 active · 1 needs attention",
 		Attention: true,

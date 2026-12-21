@@ -77,6 +77,14 @@ func (app *application) openNativeWindow(address string) bool {
 	conv.Relayout = relayout
 	dcs := screens.NewDomainControllers(client)
 	dcs.Relayout = relayout
+	reports := screens.NewReportsArea(client, jobs.Places)
+	reports.Relayout = relayout
+	role := screens.NewRoleChip(client)
+	role.OnReplicate = func() bool { return st.Area == shell.AreaMigration && st.Tool[shell.AreaMigration] == "replicate" }
+	role.Changed = func(text, title, tone string) {
+		st.Role, st.RoleTitle, st.RoleTone = text, title, tone
+		relayout()
+	}
 	hvb := screens.NewHvBuild(client)
 	hvb.Relayout = relayout
 	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
@@ -183,18 +191,58 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			dcs.Stop()
 		}
+		if st.Area == shell.AreaReport {
+			want = reports
+			reports.Start()
+		} else {
+			reports.Stop()
+		}
 		if st.Area == shell.AreaMigration && tool == "hvbuild" {
 			want = hvb
 			hvb.Start()
 		} else {
 			hvb.Stop()
 		}
+		role.Refresh()
 		if win != nil && frame.Content != want {
 			frame.SetContent(&win.UI.Ctx, want)
 		}
 		relayout()
 	}
+	appMenu := &screens.AppMenu{
+		Area:     func() string { return string(st.Area) },
+		Screen:   func() ui.Widget { return frame.Content },
+		Reports:  reports,
+		Consoles: jobs.Consoles,
+		Go: func(area, tool string) {
+			st.Area = shell.Area(area)
+			if tool != "" {
+				st.Tool[st.Area] = tool
+			}
+			show()
+		},
+		Act: map[string]func(){
+			"mbGrow": func() {
+				if win != nil {
+					screens.OpenGrowWindow(&win.UI.Ctx, client, win.Post, relayout, screens.GrowOpts{})
+				}
+			},
+		},
+	}
 	frame = shell.New(st, shell.Callbacks{
+		OpenSettings: func() {
+			if win == nil {
+				return
+			}
+			if r, ok := frame.SpotRect("settings"); ok {
+				appMenu.Open(&win.UI.Ctx, r)
+			}
+		},
+		OpenRole: func() {
+			if win != nil {
+				rep.OpenHereIn(&win.UI.Ctx)
+			}
+		},
 		SelectArea: func(a shell.Area) { st.Area = a; show() },
 		SelectTool: func(a shell.Area, id string) { st.Tool[a] = id; show() },
 		ToggleRail: func() { st.RailOpen = !st.RailOpen; relayout() },
@@ -230,6 +278,10 @@ func (app *application) openNativeWindow(address string) bool {
 				rep.Post = w.Post
 				conv.Post = w.Post
 				dcs.Post = w.Post
+				reports.Post = w.Post
+				role.Post = w.Post
+				role.Start()
+				w.UI.Shortcut = appMenu.Shortcut
 				hvb.Post = w.Post
 				disc.SetPost(w.Post, relayout)
 				jobs.Background()

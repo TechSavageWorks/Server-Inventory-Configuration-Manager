@@ -274,3 +274,11 @@ func TestHvBuildStorageSettings(t *testing.T) {
 		t.Fatal("time zone suggestion")
 	}
 }
+
+func TestHvBuildFrom(t *testing.T) {
+	h, _, _, _ := newHbTest(t, `"serial":1,"plan":null`)
+	h.BuildFrom([]string{"esx1", "esx2"})
+	if h.mode != "cluster" || !h.imp || !h.archiveOn() || len(h.picks) != 2 || h.page != 0 {
+		t.Fatalf("build from %v %v", h.mode, h.picks)
+	}
+}

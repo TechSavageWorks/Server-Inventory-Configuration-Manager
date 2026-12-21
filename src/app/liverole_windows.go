@@ -52,6 +52,9 @@ func (a *application) lrReadWith(ctx context.Context, client replAgentAPI, agent
 	if err == nil && facts != nil && len(facts.SQL) > 0 && !a.serviceMode {
 		sql(ctx, facts)
 	}
+	if err == nil && facts != nil && facts.DC != nil {
+		dcReadPartners(ctx, facts) // rule 359
+	}
 	old := !ok || lrUnsupportedErr(err)
 	a.lrStore().Update(agent, job, func(e *lrEntry) {
 		e.Tried = time.Now().UTC()
@@ -128,11 +131,14 @@ func (a *application) lrApplyStops(ctx context.Context, client replAgentAPI, age
 	if withDeclined {
 		missing = append(missing, declined...)
 	}
-	if len(missing) == 0 {
+	// Rule 358: a DC's directory keeps running for the final shadow copy;
+	// a job saved by an older console may still list it.
+	keep := lrDropDirectoryStop(facts, spec.StopServices)
+	if len(missing) == 0 && len(keep) == len(spec.StopServices) {
 		return nil, nil
 	}
 	next := *spec
-	next.StopServices = lrMergeStops(spec.StopServices, missing)
+	next.StopServices = lrMergeStops(keep, missing)
 	if _, err := client.SaveJob(ctx, next); err != nil {
 		return nil, err
 	}

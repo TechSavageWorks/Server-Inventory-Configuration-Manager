@@ -82,8 +82,12 @@ type State struct {
 	RailOpen bool
 	// Fixes is the top bar's "N fix(es)" count; 0 hides the pill.
 	Fixes int
-	// Role is the role chip's text ("HV01 · Admin console").
-	Role string
+	// Role is the role chip's text ("HV01 · Admin console"); RoleTitle is
+	// its tooltip and RoleTone its look: send, receive, both, console, idle
+	// or warn (syncRoleChipTone).
+	Role      string
+	RoleTitle string
+	RoleTone  string
 	// Connected, Activity and Computer fill the status bar's left side.
 	Connected bool
 	Activity  string
@@ -119,6 +123,20 @@ type Frame struct {
 	status *statusBar
 	enter  *ui.Enter
 	net    *ui.NetNow
+}
+
+// SpotRect is where a top bar control is now ("settings", "role",
+// "fixes", "search", "tab-<area>"), for a menu that opens under it.
+func (f *Frame) SpotRect(id string) (ui.Rect, bool) {
+	if f.top == nil {
+		return ui.Rect{}, false
+	}
+	for _, c := range f.top.Children {
+		if s, ok := c.(*spot); ok && s.ID == id {
+			return s.Bounds, true
+		}
+	}
+	return ui.Rect{}, false
 }
 
 // contentEntered fades the content in after a tab or tool switch (rule 356).

@@ -108,7 +108,7 @@ hvBuildFieldFacts.facts.disks=[{number:0,name:'Boot',sizeBytes:480e9,style:'GPT'
 async function fixture(browser,old=false){
  let saved=null,started=[],saveCalls=0,rejectStart=false,skipRequests=[],opens=[],vmLogSaves=[],restoreReject=null,restoreScanExtra=null,migrateReject={},vmwareReject={};const receiverPair={allowed:false};
  let startPane='';const saveTextCalls=[];const serverMoveCalls=[],cxCalls=[];const reip={sets:[]};const logs=[],dialogs=[],errors=[],restoreCalls={browse:0,scan:[],start:[],cancel:0,tokens:[]},migrateCalls=[],vmwareCalls=[],convertCalls=[],replCalls=[],planCalls=[],serverCalls=[];const servers={rows:[],summary:{total:0,states:{},scheduled:0,methods:{}},bulk:{running:false,action:'',total:0,results:[]},hyperVHere:true,isAdministrator:true,local:{hyperV:true,computer:'HV01',running:false,folder:'',defaultFolder:'C:\\ClusterStorage\\Volume1\\Hyper-V\\Received',port:44380,addresses:['192.0.2.40']}};const plans={plans:[],inventory:{open:true,server:'vc01.example.com',serverType:'vCenter Server',live:true}};let convertReject={},convertSize=0;const tidy={folders:[],calls:[]};const elevate={calls:0,status:200,reply:{ok:true}};const pickCalls=[],outputRootCalls=[],profileCalls=[],profiles=[];let pickReject='';
- const consoleCalls=[],consoleStreams=[],consoleOpt={needSignIn:'',caps:null};const uiPlace={saved:null,posts:0};const wizardDrafts={list:[],posts:[]};const automation={listen:false,port:47443,network:false,keys:[],module:'',calls:[]};const uiCalls=[],vddkCalls=[],channelCalls=[],updateCalls=[],productionCalls=[],pointCalls=[];let vddk={folder:'',ready:false,loaded:false,message:'Off. Copies of running VMware VMs read whole disks through vSphere\'s export when the datastore refuses them.'};const state={ui:{schema:1,confirmStyle:'typed',timeFormat:'24'},status:'idle',phase:'Ready',running:false,computerName:'SRV-DEMO-01',signedInAccount:'EXAMPLE\\operator',isAdministrator:true,powerShellVersion:'5.1',defaultOutputRoot:'C:\\Reports',update:{status:'current',title:'Up to date',message:'Installed v3.2.10. Latest v3.2.10.',canCheck:true},
+ const consoleCalls=[],consoleStreams=[],consoleOpt={needSignIn:'',caps:null};const uiPlace={saved:null,posts:0};const wizardDrafts={list:[],posts:[]};const automation={listen:false,port:47443,network:false,keys:[],module:'',calls:[]};const uiCalls=[],vddkCalls=[],channelCalls=[],updateCalls=[],productionCalls=[],pointCalls=[];let vddk={folder:'',ready:false,loaded:false,message:'Off. Copies of running VMware VMs read whole disks through vSphere\'s export when the datastore refuses them.'};const state={ui:{schema:1,confirmStyle:'typed',timeFormat:'24'},motionHost:{low:true,reason:'Checks keep the page still.'},status:'idle',phase:'Ready',running:false,computerName:'SRV-DEMO-01',signedInAccount:'EXAMPLE\\operator',isAdministrator:true,powerShellVersion:'5.1',defaultOutputRoot:'C:\\Reports',update:{status:'current',title:'Up to date',message:'Installed v3.2.10. Latest v3.2.10.',canCheck:true},
   restore:{status:'idle',packages:{lastCollection:'',loadedReport:''},items:[],logs:[]},migrate:migrateIdle(),vmware:vmwareIdle(),convert:convertIdle()};
  const reportsLib={root:'C:\\Reports',reports:[],truncated:false},reportOpenCalls=[];
  const vm={inventory:null,plan:null,sizing:null,guest:null,compare:null};
@@ -285,7 +285,8 @@ async function fixture(browser,old=false){
    if(!['none','tick','prompt','typed'].includes(next.confirmStyle)){send(400,{ok:false,error:'Choose how changes are confirmed: none, tick, prompt or typed.'});return;}
    if(!['12','24'].includes(next.timeFormat||'12')){send(400,{ok:false,error:'Choose how times are shown: 12-hour or 24-hour.'});return;}
    if(!['','light','dark'].includes(next.theme||'')){send(400,{ok:false,error:'Choose the appearance: Follow Windows, Light or Dark.'});return;}
-   state.ui={schema:1,confirmStyle:next.confirmStyle,timeFormat:next.timeFormat||'12',theme:next.theme||''};send(200,{ok:true,ui:state.ui});return;
+   if(!['','on','off'].includes(next.motion||'')){send(400,{ok:false,error:'Choose the animations: Automatic, On or Off.'});return;}
+   state.ui={schema:1,confirmStyle:next.confirmStyle,timeFormat:next.timeFormat||'12',theme:next.theme||'',motion:next.motion||''};send(200,{ok:true,ui:state.ui});return;
   }
   if(url.pathname==='/api/preferences'||url.pathname==='/api/start'){
    let body='';for await(const chunk of req)body+=chunk;
@@ -2529,6 +2530,44 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#themeSelect').selectOption('');await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark',null,{timeout:3000});
   await f.page.locator('#settingsClose').click();
  }finally{await f.close();}});
+ await check('Drawers, windows, menus and tabs open with a gentle animation, never on slower computers, and work from the first frame (rule 357)',async()=>{const f=await fixture(browser);try{
+  f.state.motionHost={low:false};await f.page.setViewportSize({width:1350,height:760});
+  await f.page.waitForFunction(()=>document.documentElement.classList.contains('ui-motion'),null,{timeout:8000});
+  const anim=sel=>f.page.evaluate(s=>{const e=document.querySelector(s);return e?getComputedStyle(e).animationName:'missing';},sel);
+  // A window: fades and settles; its controls answer at once (no wait before the tab click).
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();
+  assert.equal(await anim('#settingsDialog'),'uiWindowIn');await settingsTab(f,'storage');assert(await f.page.locator('#setPanelStorage').isVisible(),'a tab works while its window opens');
+  assert.equal(await anim('#setPanelStorage'),'uiFadeIn','a settings tab fades in');
+  await settingsTab(f,'general');assert.equal(await f.page.locator('#motionSelect').inputValue(),'','Automatic is the default');
+  assert.match(await f.page.locator('#motionHint').textContent(),/On here now\./);
+  await f.page.locator('#settingsClose').click();
+  // A tool: its pane fades in where it stands, so nothing moves.
+  const tools=await navTools(f,'#migrationNav');await goTool(f,tools[0]);await f.page.waitForTimeout(300);const tool=tools[1];const before=await f.page.locator('#tabMigration').boundingBox();await goTool(f,tool);
+  assert.equal(await anim('.tool-pane.active'),'uiFadeIn');assert.deepEqual(await f.page.locator('#tabMigration').boundingBox(),before,'the page does not shift');
+  // A fold the user opens slides in as a drawer, once; a redraw while it is open does not replay it.
+  await goTool(f,'convert');await f.page.locator('#cvSend > summary').click();
+  await f.page.waitForFunction(()=>document.querySelector('#cvSend').classList.contains('ui-enter-drawer'));assert.equal(await anim('#cvSend'),'uiDrawerIn');
+  await f.page.waitForFunction(()=>!document.querySelector('#cvSend').classList.contains('ui-enter-drawer'),null,{timeout:2000});
+  await f.page.evaluate(()=>{const d=document.querySelector('#cvSend');d.open=false;d.open=true;});await f.page.waitForTimeout(100);
+  assert.equal(await f.page.evaluate(()=>document.querySelector('#cvSend').classList.contains('ui-enter-drawer')),false,'only a user\'s click slides a drawer in');
+  await foldsClose(f);
+  await f.page.screenshot({path:out+'/motion-on-1350x760.png'});
+  // Off: everything opens at once.
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#motionSelect').selectOption('off');
+  await f.page.waitForFunction(()=>/Saved\. Animations: Off/.test(document.querySelector('#settingsStatus').textContent));
+  assert.deepEqual(f.uiCalls,[{motion:'off'}]);assert.equal(f.state.ui.motion,'off');
+  assert.equal(await f.page.evaluate(()=>document.documentElement.classList.contains('ui-motion')),false);assert.equal(await anim('#settingsDialog'),'none');
+  // Automatic on a slower computer (here Remote Desktop, as the app reports it) stays still and says why.
+  f.state.motionHost={low:true,reason:'This is a Remote Desktop session.'};await f.page.locator('#motionSelect').selectOption('');
+  await f.page.waitForFunction(()=>/Off here now: This is a Remote Desktop session\./.test(document.querySelector('#motionHint').textContent),null,{timeout:8000});
+  assert.equal(await f.page.evaluate(()=>document.documentElement.classList.contains('ui-motion')),false);
+  // Windows set not to show animations (reduced motion) turns Automatic off too; On still animates.
+  f.state.motionHost={low:false};await f.page.emulateMedia({reducedMotion:'reduce'});
+  await f.page.waitForFunction(()=>/Windows is set not to show animations/.test(document.querySelector('#motionHint').textContent),null,{timeout:8000});
+  assert.equal(await f.page.evaluate(()=>document.documentElement.classList.contains('ui-motion')),false);
+  await f.page.locator('#motionSelect').selectOption('on');await f.page.waitForFunction(()=>document.documentElement.classList.contains('ui-motion'));
+  await f.page.locator('#settingsClose').click();
+ }finally{await f.close();}});
  await check('Every feature has its own icon on the rails, header and App menu, and the status bar switches between light and dark',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await f.page.setViewportSize({width:1440,height:1000});
   const sig=sel=>f.page.locator(sel).evaluateAll(n=>n.filter(b=>b.getClientRects().length).map(b=>({name:b.getAttribute('aria-label')||b.textContent.trim(),d:Array.prototype.map.call(b.querySelectorAll('svg path'),p=>p.getAttribute('d')).join('|')})));
@@ -2586,6 +2625,39 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // App menu items that are off say why too.
   await f.page.locator('#helpMenuButton').click();const cons=f.page.locator('#mbConsoles');
   await f.page.waitForFunction(()=>/No console is open/.test(document.querySelector('#mbConsoles').title));assert(await cons.isDisabled(),'Consoles is off');await f.page.keyboard.press('Escape');
+ }finally{await f.close();}});
+ // Replica checks (rule 360, James 2026-12-21: "replica check UI is busted"):
+ // the weekday boxes had stretched to the input width, so each day's name
+ // wrapped one letter per line and left a gap under the time and wait boxes.
+ await check('Replica checks: one row of day toggles, inputs lined up, no word broken over lines, Save pinned, at every size',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString();
+  const vms=[{id:'vm-a',name:'APP01',wave:1,state:'ready',seeded:true,failures:0,lastSync:now},{id:'vm-b',name:'SQL01',wave:1,state:'ready',seeded:true,failures:0,lastSync:now}];
+  f.plans.plans=[{id:'p1',name:'Migration 2026-11-27-HOST192.0.2.33',server:'vc01.example.com',paused:false,settings:{fixUp:true,startVMs:true},throttle:'no limit',summary:{total:2,waiting:0,copying:0,ready:2,testing:0,scheduled:0,done:0,failed:0},vms}];
+  await vmwareConnected(f);await goPlanVms(f);await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===2,null,{timeout:15000});
+  await goTool(f,'plans');await f.page.locator('#mpRckButton').click();await f.page.waitForSelector('#rckDialog[open]');
+  const broken=()=>f.page.evaluate(()=>{const bad=[],d=document.querySelector('#rckDialog');const w=document.createTreeWalker(d,NodeFilter.SHOW_TEXT);let t;
+   while((t=w.nextNode())){if(!t.parentElement||!t.parentElement.getClientRects().length||t.parentElement.closest('.rck-runs')){continue;}const re=/\S{2,}/g;let m;while((m=re.exec(t.textContent))){const r=document.createRange();r.setStart(t,m.index);r.setEnd(t,m.index+m[0].length);const tops=new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top)));if(tops.size>1){bad.push(m[0]);}}}
+   return [...new Set(bad)];});
+  const shape=()=>f.page.evaluate(()=>{const q=s=>document.querySelector(s).getBoundingClientRect();const days=[...document.querySelectorAll('#rckDays label')].map(l=>l.getBoundingClientRect());
+   const box=[...document.querySelectorAll('#rckDays input')].map(i=>Math.round(i.getBoundingClientRect().width));const foot=q('.rck-foot'),save=q('#rckSave');
+   const browse=document.querySelector('#rckScript').closest('.path-pick').querySelector('.path-pick-button').getBoundingClientRect();
+   return {rows:new Set(days.map(r=>Math.round(r.top))).size,dayH:Math.round(days[0].height),box,at:Math.round(q('#rckAt').top),boot:Math.round(q('#rckBoot').top),atH:Math.round(q('#rckAt').height),dayTop:Math.round(days[0].top),dayBottom:Math.round(days[0].bottom),atBottom:Math.round(q('#rckAt').bottom),
+    svc:Math.round(q('#rckServices').top),ping:Math.round(q('#rckPing').top),script:q('#rckScript'),browse,saveIn:save.bottom<=innerHeight&&save.top>=0&&foot.bottom<=innerHeight+1,text:document.querySelector('#rckDays').textContent};});
+  for(const size of [{width:1440,height:900},{width:1008,height:690},{width:784,height:522}]){await f.page.setViewportSize(size);await f.page.waitForTimeout(200);
+   const s=await shape(),at=size.width+'x'+size.height;
+   assert.equal(s.text,'SunMonTueWedThuFriSat',at+': the days read Sun to Sat');
+   assert(s.box.every(w=>w<=16),at+': day boxes stay small: '+s.box);
+   assert.equal(s.rows,1,at+': the seven days sit on one row');if(size.width>=1000){assert(Math.abs(s.dayBottom-s.atBottom)<=2,at+': the days line up with the time box');}
+   assert.equal(s.at,s.boot,at+': time and wait boxes start at one height');assert.equal(s.svc,s.ping,at+': services and ping boxes start at one height');
+   assert(Math.abs(s.browse.top-s.script.top)<=1&&Math.abs(s.browse.bottom-s.script.bottom)<=1,at+': Browse matches its box: '+JSON.stringify([s.browse,s.script]));
+   assert(s.saveIn,at+': Save stays in view');
+   assert.deepEqual(await broken(),[],at+': no word in the dialog is broken over two lines');
+  }
+  await f.page.setViewportSize({width:1440,height:900});
+  await layoutAt(f,'Replica checks dialog');
+  // A ticked day shows it is on.
+  await f.page.locator('[data-rck-day="1"]').check();await f.page.locator('[data-rck-day="3"]').check();
+  assert(await f.page.locator('#rckDays label:has([data-rck-day="1"])').evaluate(l=>getComputedStyle(l).fontWeight>=600),'a ticked day stands out');
  }finally{await f.close();}});
  await check('Migration plans: a boot order cuts over or tests the VMs group by group, and a run on hold offers Retry, Continue and Stop',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString();
@@ -5697,7 +5769,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#cvLocal').isDisabled(),'the disk list locks while converting');assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
- await check('Client isolation reviews the standby, recovers a missing reply and tests before release',async()=>{const f=await fixture(browser);try{
+ for(const style of ['typed','tick'])await check('Client isolation reviews the standby, recovers a missing reply and tests before release ('+style+' confirmation, rule 366)',async()=>{const f=await fixture(browser);try{
+  if(style==='tick'){f.state.ui={schema:1,confirmStyle:'tick'};}
   const p=f.page,box=p.locator('#isoBody'),field=k=>box.locator('[data-rc-field="'+k+'"]'),action=k=>box.locator('[data-rc-action="'+k+'"]');
   const ref={agent:'ag1',job:'j1'},when='2026-12-12T10:00:00Z',spec={id:ref.job,name:'Orders',rpoMinutes:15,receiver:{address:'standby.example.com:44380'},disks:[{source:'0',target:'disk-0'}]};
   const job={spec,rpoSeconds:60,status:{state:'idle',rounds:3,recoveryPoint:when,disks:[]}};
@@ -5747,7 +5820,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     return send({record});
   });
   const snap=async name=>{if(process.env.SIMM_RETURN_PREVIEW){await p.locator('#isoDialog').screenshot({path:out+'/isolation-'+name+'.png'});}};
-  const confirm=async()=>{await field('sole').check();await field('services').check();await field('reference').fill('case-1');await field('confirm').fill('Orders');await action('apply').click();};
+  const confirm=async()=>{await field('sole').check();await field('services').check();await field('reference').fill('case-1');
+   if(style==='tick'){assert(!await field('confirm').isVisible(),'no job name to type');const tick=box.locator('label.cfm-tick');assert.match(await tick.textContent(),/^I understand .+ acts on Orders now$/);await tick.locator('input').check();}
+   else{await field('confirm').fill('Orders');}
+   await action('apply').click();};
   await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpIsolation');
   await field('restore').uncheck();
   for(const [k,v] of Object.entries(fields)){await field(k).fill(v);}
@@ -5972,7 +6048,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
- await check('Guided return compares both copies, handles missing replies and keeps protection until a fresh point',async()=>{const f=await fixture(browser);try{
+ for(const style of ['typed','tick'])await check('Guided return compares both copies, handles missing replies and keeps protection until a fresh point ('+style+' confirmation, rule 366)',async()=>{const f=await fixture(browser);try{
+  if(style==='tick'){f.state.ui={schema:1,confirmStyle:'tick'};}
   const job=(id,name,state,cut)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:name+'-disk0.vhdx'}]},rpoSeconds:60,failedOverAt:'0001-01-01T00:00:00Z',status:{state,rounds:3,recoveryPoint:'2026-12-09T08:00:00Z',cutoverAt:cut,disks:[]}});
   Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','cut-over','2026-12-09T09:00:00Z'),job('jr','APP01 back to original','idle','0001-01-01T00:00:00Z')],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:1,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
   const p=f.page,now='2026-12-12T10:00:00Z',calls=[],g={version:1,step:'review',writer:'unconfirmed',boundary:{point:now,host:'OAK'},events:[]};
@@ -6017,7 +6094,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   });
   const box=p.locator('#rvStep'),action=a=>box.locator('[data-rc-action="'+a+'"]'),field=k=>box.locator('input[data-rc-field="'+k+'"]:visible');
   const stage=step=>box.locator('[data-rc-step="'+step+'"]').waitFor();
-  const approve=async(host,ref=false)=>{if(ref){await field('reference').fill('ticket');await field('services').check();}await field('sole').check();await field('confirm').fill(host);};
+  const approve=async(host,ref=false)=>{if(ref){await field('reference').fill('ticket');await field('services').check();}await field('sole').check();
+   if(style==='tick'){assert.equal(await field('confirm').count(),0,'no server name to type');const tick=box.locator('label.cfm-tick:visible');assert.equal(await tick.count(),1);assert.match(await tick.textContent(),new RegExp('^I understand .*'+host));await tick.locator('input').check();}
+   else{await field('confirm').fill(host);}};
   const snap=async name=>{if(process.env.SIMM_RETURN_PREVIEW){await p.locator('#rvDialog').screenshot({path:out+'/return-'+name+'.png'});}};
   await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpReverse');
   await box.getByText(/Guided return/).waitFor();await snap('takeover');
@@ -6513,8 +6592,19 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpRunbook').disabled);await f.page.locator('#rpRunbook').click();await f.page.waitForFunction(()=>!document.querySelector('#rpRunbookDocx').classList.contains('hidden'));
   assert.equal(f.replCalls.filter(c=>c.action==='runbook').length,1);assert(f.opens.includes('replrunbook'));await f.page.locator('#rpRunbookDocx').click();await f.page.waitForFunction(()=>true);
   await f.page.setViewportSize({width:1440,height:1000});await f.page.evaluate(()=>document.activeElement.blur());await f.page.locator('.rp-body').evaluate(e=>e.scrollTop=0);await f.page.screenshot({path:out+'/replication-1440x1000.png'});await f.page.locator('.rp-body').evaluate(e=>{const h=document.querySelector('#rpAgents');e.scrollTop=h.offsetTop-e.offsetTop-8;});await f.page.screenshot({path:out+'/replication-jobs-1440x1000.png'});
+  // Rule 367: with client isolation on, Cut over sends the plan and the
+  // client access version from the state's isolation index, which carries it
+  // as "version" (the full records keep it under access.version).
+  f.repl.isolation=[{id:'rv9',agent:'ag1',job:'a1b2c3d4e5f60718',reverseJob:'',state:'blocked',pending:false,version:4}];f.repl.serial++;
+  await f.page.waitForFunction(()=>!document.querySelector('#rpCutIsolation').classList.contains('hidden'),null,{timeout:15000});
+  await viaTask(f,'#rpCutOpen');await f.page.locator('#rpCutoverTyped').fill('app01');await f.page.locator('#rpCutover').click();
+  await f.page.waitForSelector('#cfmDialog[open]');await f.page.locator('#cfmDialogGo').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Cutting over')&&!document.querySelector('#rpCutForm').open);
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').map(c=>c.body),[{agent:'ag1',id:'a1b2c3d4e5f60718',action:'cutover',typed:'app01',isolation:'rv9',accessVersion:4}],'an isolated cutover sends the current client access version');
+  delete f.repl.isolation;f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#rpCutIsolation').classList.contains('hidden'),null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');await f.page.locator('#rpCutoverTyped').fill('app01');await f.page.locator('#rpCutover').click();await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Cutting over')&&!document.querySelector('#rpCutForm').open);
-  assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').map(c=>c.body),[{agent:'ag1',id:'a1b2c3d4e5f60718',action:'cutover',typed:'app01'}]);
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').map(c=>c.body).slice(1),[{agent:'ag1',id:'a1b2c3d4e5f60718',action:'cutover',typed:'app01'}]);
   // Rule 295: the agent's cut-over flag alone never opens the checklist
   // (it was set by a cutover that never ran); the moved server's own stop
   // receipt (written beside its moved-server marker) does, once.
@@ -11061,6 +11151,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  }finally{await f.close();}});
  await check('Network now in the status bar opens upward inside the window at every size',async()=>{const f=await fixture(browser);try{
   // James, 2026-12-21: clicking Network now at the bottom did nothing; its panel opened below the status bar, off the window.
+  // James, 2026-12-21 (3.6.35): eight adapters on an 80 Gbit/s link put a sideways scrollbar under the graph; the panel must never scroll.
+  f.netuse.local=(now,hist)=>{const ads=['Ethernet','Ethernet 2','iSCSI-A','iSCSI-B','Live Migration','Cluster Heartbeat','Management Team Adapter With A Long Name','Backup'].map((n,i)=>({name:n,linkBits:10000000000,inBits:(i+1)*1000000,outBits:(i+1)*1400000,percent:0}));return {at:new Date(now).toISOString(),scope:'local',adapters:ads,inBits:8500000,outBits:11800000,linkBits:80000000000,history:hist.map(p=>({at:p.at,inBits:8500000,outBits:11800000}))};};
   await goTool(f,'servers');await f.page.waitForSelector('.footer.status-bar #asBwBox details > summary');
   for(const size of [{width:1440,height:900},{width:1008,height:690},{width:784,height:522}]){
    await f.page.setViewportSize(size);await f.page.waitForTimeout(100);
@@ -11073,6 +11165,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    assert(r.top>=0&&r.bottom<=r.barTop+1,'Network now panel sits above the status bar at '+size.width+'x'+size.height+': '+JSON.stringify(r));
    assert(r.left>=0&&r.right<=r.vw+1,'Network now panel stays inside the window at '+size.width+'x'+size.height);
    assert(r.onTop,'Network now panel is on top of the page at '+size.width+'x'+size.height);
+   const scrolls=await f.page.locator('.footer.status-bar #asBwBox .bw-body').evaluate(b=>[b].concat(Array.from(b.querySelectorAll('*'))).filter(e=>{const cs=getComputedStyle(e);if(cs.display==='none'){return false;}return e.scrollWidth>e.clientWidth+1&&cs.overflowX!=='visible'&&!(e.matches('.bw-list li span:first-child'))||e.scrollHeight>e.clientHeight+1&&cs.overflowY!=='visible';}).map(e=>e.className&&e.className.baseVal!==undefined?e.className.baseVal:(e.className||e.tagName))
+    .concat(b.getBoundingClientRect().width+1<b.scrollWidth?['body wider than panel']:[]));
+   assert.deepEqual(scrolls,[],'Network now panel never scrolls at '+size.width+'x'+size.height);
+   const txt=await f.page.locator('.footer.status-bar #asBwBox .bw-body').evaluate(b=>Array.from(b.querySelectorAll('.bw-scale,.bw-note,.bw-keys')).every(e=>{const q=e.getBoundingClientRect(),p=b.getBoundingClientRect();return q.right<=p.right+1;}));
+   assert(txt,'Network now text stays inside the panel at '+size.width+'x'+size.height);
    await f.page.mouse.click(Math.round(size.width/2),Math.round(size.height/3));
    assert(!await d.evaluate(x=>x.open),'a click back on the page closes Network now at '+size.width+'x'+size.height);
   }
@@ -12647,7 +12744,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Job verification reviews dependency order and requires a confirmed moved server',async()=>{const f=await fixture(browser);try{
+ for(const style of ['typed','tick'])await check('Job verification reviews dependency order and requires a confirmed moved server ('+style+' confirmation, rule 366)',async()=>{const f=await fixture(browser);try{
+  if(style==='tick'){f.state.ui={schema:1,confirmStyle:'tick'};}
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
   Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
@@ -12685,9 +12783,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await btn('Start and verify services').count(),0);
   moved=true;await p.locator('#vrRefresh').click();
   const start=btn('Start and verify services');await start.waitFor();
+  if(style==='tick'){
+   // Rule 366: no name to type, an "I understand" tick box instead.
+   assert(!await box.getByLabel('Type OAK to confirm').isVisible(),'no computer name to type');
+   assert(await start.isDisabled());await box.getByText('I confirmed the original server is isolated').click();assert(await start.isDisabled());
+   const tick=box.locator('label.cfm-tick');assert.match(await tick.textContent(),/I understand the listed services may be started on OAK/);
+   await tick.locator('input').check();assert(await start.isEnabled());
+  }else{
   assert(await start.isDisabled());await box.getByRole('checkbox').check();
   await box.getByLabel('Type OAK to confirm').fill('OTHER');assert(await start.isDisabled());
   await box.getByLabel('Type OAK to confirm').fill('OAK');assert(await start.isEnabled());
+  }
   if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/service.png'});}
   await start.click();await box.getByText('Running verified.').waitFor();
   assert.equal(calls.filter(q=>q.action==='run-services').length,1);
@@ -12964,7 +13070,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await btn('Cancel').click();assert.equal(journal.acceptance.length,1);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
+ for(const style of ['typed','tick'])await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff ('+style+' confirmation, rule 366)',async()=>{const f=await fixture(browser);try{
+  if(style==='tick'){f.state.ui={schema:1,confirmStyle:'tick'};}
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
   Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
@@ -12989,7 +13096,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     canReturn:state==='healthy',evidence:progress||{detail:'Windows will replace the full destination volume.',topology:'Storage Replica requirements passed. <img src=x> is text.',copied:120*2**30,remaining:state==='healthy'?0:380*2**30,replay:0}}});
   });
   await goTool(f,'replicate');
-  const $=id=>p.locator('#'+id),click=id=>$(id).click(),wait=sel=>p.waitForSelector(sel,{timeout:6500});
+  const $=id=>p.locator('#'+id),click=id=>$(id).click(),wait=sel=>p.waitForSelector(style==='tick'&&sel==='#nrpConfirm'?'#nrpConfirmTick':sel,{timeout:6500});
+  // Rule 366: in the tick style the destination name is never typed; only the right name ticks the box.
+  const confirmAs=async v=>{if(style==='tick'){assert(!await $('nrpConfirm').isVisible(),'no server name to type');if(v===target){assert.match(await p.locator('label:has(#nrpConfirmTick)').textContent(),new RegExp('I understand this changes '+target));await $('nrpConfirmTick').check();}}else{await $('nrpConfirm').fill(v);}};
   const snap=async name=>{if(process.env.SIMM_NATIVE_PREVIEW){await $('nativeCopy').screenshot({path:out+'/'+name+'.png'});}};
   await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
   await viaTask(f,'#rpNative');
@@ -13010,8 +13119,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(calls.at(-1).choice,{method:'storage-replica',drive:'D',sourceLog:'L',targetLog:'K'});
   assert.equal(await p.locator('#nrpContent img').count(),0);
   await snap('review');
-  assert(await $('nrpNext').isDisabled());await $('nrpConfirm').fill(source);await $('nrpAccept').check();assert(await $('nrpNext').isDisabled());
-  await $('nrpConfirm').fill(target);
+  assert(await $('nrpNext').isDisabled());await confirmAs(source);await $('nrpAccept').check();assert(await $('nrpNext').isDisabled());
+  await confirmAs(target);
   assert(await $('nrpNext').isEnabled());assert(!calls.some(c=>c.action==='apply'));
   const fit=async()=>{const x=await $('nativeCopy').evaluate(d=>({width:d.scrollWidth-d.clientWidth,inner:d.querySelector('#nrpBody').scrollWidth-d.querySelector('#nrpBody').clientWidth,
     edge:d.querySelector('#nrpNext').getBoundingClientRect().bottom,screen:innerHeight}));assert(x.width<=1&&x.inner<=1&&x.edge<=x.screen,JSON.stringify(x));};
@@ -13026,7 +13135,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   offline=false;state='healthy';await click('nrpNext');await wait('.nrp-callout.good');
   assert.match(await $('nrpContent').textContent(),/0 B/);await click('nrpNext');await wait('#nrpConfirm');
   assert.equal(await $('nrpConfirm').inputValue(),'');assert(await $('nrpNext').isDisabled());
-  await $('nrpConfirm').fill(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
+  await confirmAs(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
   assert.equal(calls.filter(c=>c.action==='return').length,1);assert(calls.every(c=>c.job==='jobA'&&c.target==='tg1'&&c.agent==='ag1'));
   assert(!JSON.stringify(calls).includes('password'));await click('nrpNext');
   await p.waitForFunction(()=>!document.querySelector('#rpGrow').disabled&&!document.querySelector('#rpEdit').disabled);
@@ -13047,7 +13156,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     await viaTask(f,'#rpNative');await wait('.nrp-choice');await p.locator('[data-method="'+method+'"].nrp-choice').click();
     if(method==='sql'){await $('nrpGroup').fill('Reports');}
     await $('nrpDatabase').fill('Accounts');await click('nrpNext');await wait('#nrpConfirm');
-    await $('nrpConfirm').fill(target);await $('nrpAccept').check();
+    await confirmAs(target);await $('nrpAccept').check();
     progress=method==='sql'?{copied:2**30,seedSize:4*2**30,seedRate:20*2**20,remaining:0,redo:1024}:{queue:2,replay:0};
     await click('nrpNext');await wait('.nrp-callout:not(.warn)');await fit();
     if(method==='sql'){
@@ -13063,7 +13172,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     state='healthy';progress={remaining:0,redo:0,queue:0,replay:0};await click('nrpNext');await wait('.nrp-callout.good');
     assert.equal(await $('nrpNext').textContent(),'Review handoff');await click('nrpNext');await wait('#nrpConfirm');
     assert.equal(await $('nrpNext').textContent(),'Finish monitoring');
-    await $('nrpConfirm').fill(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
+    await confirmAs(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
     await click('nrpNext');await p.waitForFunction(()=>!document.querySelector('#rpEdit').disabled);
   }
   assert.equal(calls.filter(c=>c.action==='apply').length,3);assert.equal(calls.filter(c=>c.action==='return').length,3);
@@ -13184,6 +13293,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!JSON.stringify(calls).includes('fixture-value'));
   await read({restoring:false,review:'restored',services:['Writer'],serviceStates:{Writer:'running'}});
   assert.match(await p.locator('#lmSteps').textContent(),/Writer running/);assert(await disabled('lmRollback'));
+  // Rule 358: reopened on the rolled-back job, Roll back again only retells the targets.
+  await click('lmClose');await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();await open();await read({cutoverAt:'2026-12-21T06:46:10Z',review:'retell'});
+  await p.locator('#lmWrites').selectOption('saved');await p.locator('#lmIsolated').check();assert(!await disabled('lmRollback'));
+  await click('lmRollback');await click('cfmDialogGo');await p.waitForFunction(()=>document.querySelector('#lmRollback').disabled);
+  assert.equal(calls.filter(c=>c.action==='rollback').length,2);assert.equal(calls.filter(c=>c.action==='rollback')[1].reviewed,'retell');
   await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Finish the move: the warning and tick box come first, the timed finish is a setting, and the result shows each row with evidence',async()=>{const f=await fixture(browser);try{
@@ -13605,6 +13719,43 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#asFilterBar [data-as-showall]').click();
   assert.equal((await keys()).length,4,'Show all clears it');
   assert(await f.page.locator('#asFilterBar').isHidden(),'no filter line after Show all');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Plan settings explains itself: purpose, progress, setting cards and grouped actions in a drawer sized to them',async()=>{const f=await fixture(browser);try{
+  // Rule 364 (James 2026-12-21: "not much information on such a big slide out"). No VM list (rule 316).
+  const now=new Date().toISOString();
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',created:now,paused:false,settings:{syncMinutes:15,concurrency:3,cluster:true,disconnectSource:true,fixUp:true,startVms:true,throttle:{},waves:[]},throttle:'no limit',
+   summary:{total:4,waiting:1,copying:0,ready:1,testing:0,scheduled:0,done:2,failed:0},
+   vms:[{id:'a',name:'APP01',state:'done',wave:1,seeded:true,cutOver:now},{id:'b',name:'APP02',state:'done',wave:1,seeded:true,cutOver:now},{id:'c',name:'APP03',state:'ready',wave:1,seeded:true,lastSync:now,nextSync:now},{id:'d',name:'APP04',state:'waiting',wave:1}]}];
+  for(const [w,h] of [[1920,1080],[1024,768]]){
+   await f.page.setViewportSize({width:w,height:h});
+   await goTool(f,'servers');await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+   await f.page.waitForFunction(()=>document.querySelectorAll('#mpSetCards .mp-setcard').length>=6);
+   const box=await f.page.locator('#tabPlans').boundingBox();
+   assert(box.width<=800,'the drawer is sized to its content at '+w+': '+box.width);
+   assert(await f.page.locator('#mpPurpose').isVisible(),'one line says what Plan settings is for');
+   assert(/whole plan/.test(await f.page.locator('#mpPurpose').innerText()));
+   assert(!await f.page.locator('#mpDetailSettings').isVisible(),'no long cut-off settings line');
+   assert.equal((await f.page.locator('#mpProgress .mp-prog-big').innerText()).trim(),'50%','progress shows the share cut over');
+   assert(/2 VMs of 4 cut over/.test(await f.page.locator('#mpProgress').innerText()));
+   assert(/Last activity/.test(await f.page.locator('#mpProgress .mp-prog-line').innerText()),'the last activity shows');
+   assert.equal(await f.page.locator('#mpProgress .mp-prog-seg').count(),3,'the bar is split by state');
+   const cards=await f.page.$$eval('#mpSetCards .mp-setcard',cs=>cs.map(c=>[c.querySelector('.mp-setcard-label').textContent,c.querySelector('.mp-setcard-value').textContent]));
+   const labels=cards.map(c=>c[0]);
+   for(const l of ['Moves to','Keeps in sync','VMs copied at once','Bandwidth','High availability','Old VM after cutover']){assert(labels.includes(l),'a card for '+l);}
+   assert.deepEqual(cards.find(c=>c[0]==='Keeps in sync'),['Keeps in sync','Every 15 min']);
+   assert.deepEqual(cards.find(c=>c[0]==='High availability'),['High availability','Yes, clustered']);
+   for(const [g,ids] of [['#mpRunGroup',['mpSyncAll','mpPause']],['#mpCutGroup',['mpCutoverButton','mpBootButton','mpRckButton']],['#mpPlanGroup',['mpEdit','mpRunbook','mpDelete']]]){
+    for(const id of ids){assert(await f.page.locator(g+' #'+id).isVisible(),id+' is in '+g);}
+   }
+   assert.equal(await f.page.locator('#tabPlans .mp-table').isVisible(),false,'Plan settings never lists the VMs');
+   assert.deepEqual(await f.page.evaluate(()=>{const d=document.querySelector('#tabPlans');return [...d.querySelectorAll('button,.mp-setcard')].filter(e=>e.getClientRects().length).filter(e=>{const r=e.getBoundingClientRect(),q=d.getBoundingClientRect();return r.right>q.right+1||r.left<q.left-1;}).map(e=>e.id||e.textContent.trim().slice(0,30));}),[],'nothing runs out of the drawer at '+w);
+   if(w===1024){
+    await f.page.locator('#mpSetCards [data-mp-setedit="sync"]').click();
+    await f.page.waitForSelector('#mpNew:not(.hidden)');assert.equal(await f.page.locator('#mpSync').inputValue(),'15','Change opens the plan\'s own settings');
+   }
+   await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+  }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Migration history & 4-phase cutover estimate UI surfaces work together cleanly',async()=>{const f=await fixture(browser);try{

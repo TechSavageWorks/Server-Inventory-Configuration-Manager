@@ -165,3 +165,11 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.33 release preparation (2026-12-21). A confirmation dialog's button says what it is waiting on while its action runs (#1190, rule 355).
 
 3.6.34 release preparation (2026-12-21). Wording that meant any virtualization platform no longer says only VMware or Hyper-V, and the Directory and Exchange Tree view is now called Directory (#1194). Also Network now opening upward from the status bar (#1195) and Plan settings count tiles that filter Jobs, with finished plans no longer asking for their source (#1198, rule 356).
+
+3.6.35 release preparation (2026-12-21). Drawers, windows, menus and tabs open with a short, gentle animation, left off over Remote Desktop, on Server Core, on slower computers and when Windows hides animations; Help > Settings > Animations chooses Automatic, On or Off (#1197, rule 357).
+
+3.6.36 release preparation (2026-12-21). Domain controller live moves from the two-DC lab: the directory keeps running for the final copy, the PDC trust check, the other-DC list, delayed receiver start and Roll back again (#1201, rule 358).
+
+3.6.37 release preparation (2026-12-21). The other DCs' SYSVOL replication (DFS Replication or NtFrs) is checked before and after a DC moves, with Start it (#1208, rule 359). Also the offline fix-up's startup lines carry the whole command so the fix-up runs after a cutover again (#1212, rule 361), Network now never scrolls (#1209) and the Replica checks dialog layout (#1210, rule 360).
+
+3.6.38 release preparation (2026-12-21). False Already cut over on platform moves (#1221, rule 365), the app stays open during critical work (#1217, rule 363), rollback says what it left (#1216, rule 362) and the Plan settings drawer redesign (#1213, rule 364).

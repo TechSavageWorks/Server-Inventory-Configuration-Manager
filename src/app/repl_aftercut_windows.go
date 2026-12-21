@@ -68,6 +68,9 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		return
 	}
 	limit := 90 * time.Second
+	if input.Action == "dcpartner" {
+		limit = 4 * time.Minute // rule 359: remote service managers answer slowly
+	}
 	if input.Action == "dcsysvol" {
 		limit = 20 * time.Minute // the SYSVOL steps wait for DFS Replication
 	}
@@ -85,7 +88,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		}
 	}
 	var fixRow []acCheck
-	if (input.Action == "dcsysvol" || input.Action == "dcdns") && facts.Identity == "moved" && facts.Answered {
+	if (input.Action == "dcsysvol" || input.Action == "dcdns" || input.Action == "dcpartner") && facts.Identity == "moved" && facts.Answered {
 		// Rule 302's two fixes on a moved DC; the rows below show the result.
 		fixRow = append(fixRow, a.dcAfterFix(ctx, console, input.Agent, input.Job, acTarget(facts), input.Action))
 	}
@@ -314,12 +317,15 @@ ConvertTo-Json -InputObject @($out) -Compress`
 
 // acTrust asks the moved server's domain secure channel over the network
 // (rule 268): Win32_ComputerSystem for its domain, then nltest /sc_query
-// against it, both with this computer's Windows sign-in. Read only.
+// against it, both with this computer's Windows sign-in. Read only. The
+// PDC emulator (DomainRole 5) holds no secure channel to its own domain, so
+// nltest always answers ERROR_NO_SUCH_DOMAIN there (rule 358).
 func acTrust(ctx context.Context, target string) (string, string) {
 	q := vmPSQuote(target)
 	script := `$ErrorActionPreference = 'Stop'
 try { $cs = Get-WmiObject Win32_ComputerSystem -ComputerName ` + q + ` } catch { 'UNKNOWN ' + $_.Exception.Message; return }
 if (-not $cs.PartOfDomain) { 'WORKGROUP'; return }
+if ([int]$cs.DomainRole -eq 5) { 'PDC ' + $cs.Domain; return }
 'DOMAIN ' + $cs.Domain
 & nltest.exe ('/server:' + ` + q + `) ('/sc_query:' + $cs.Domain) 2>&1 | Out-String`
 	text, _ := acPS(ctx, script, 60*time.Second)
@@ -562,18 +568,24 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		}
 		st.Note = did + " The dialog checks every 15 seconds until the old server answers."
 	case "rollback":
-		if why := lmRollbackRefusal(st, input.OldConfirm); why != "" {
-			a.replFail(response, http.StatusConflict, why)
-			return
-		}
-		if err := client.Action(ctx, input.Job, "rollback"); err != nil {
-			a.replFail(response, http.StatusBadRequest, err.Error())
-			return
+		retry := lmRollbackRetry(st)
+		if !retry {
+			if why := lmRollbackRefusal(st, input.OldConfirm); why != "" {
+				a.replFail(response, http.StatusConflict, why)
+				return
+			}
+			if err := client.Action(ctx, input.Job, "rollback"); err != nil {
+				a.replFail(response, http.StatusBadRequest, err.Error())
+				return
+			}
 		}
 		console.RefreshOne(context.Background(), record.ID)
 		st = lmReadState(ctx, client, input.Job)
 		prepare(&st)
 		st.Note = "Rollback requested. Check the job and service status before resuming."
+		if retry {
+			st.Note = "The old server's job was already rolled back, so only the target servers were told again."
+		}
 		if extra := a.lmCleanTarget(input.Job); extra != "" {
 			st.Note += " " + extra
 		}

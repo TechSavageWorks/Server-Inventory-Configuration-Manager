@@ -182,6 +182,7 @@ func vmInstallReceiverServiceFrom(self string, config vmReceiverServiceConfig, i
 		if err == nil {
 			current.BinaryPathName = `"` + binary + `" --receiver-service`
 			current.StartType = mgr.StartAutomatic
+			current.DelayedAutoStart = true
 			current.DisplayName = vmReceiverServiceDisplay
 			service.UpdateConfig(current)
 		}
@@ -190,6 +191,11 @@ func vmInstallReceiverServiceFrom(self string, config vmReceiverServiceConfig, i
 			DisplayName: vmReceiverServiceDisplay,
 			Description: "Receives disk copies for migration and replication while Server Inventory and Migration Manager is closed, and after a restart. Turned on and off in that application on this computer.",
 			StartType:   mgr.StartAutomatic,
+			// Rule 358: delayed, as the agent is. At an ordinary automatic
+			// start the receiver missed Windows' 45-second limit (event
+			// 7009) on a target just switched back from a moved DC, and
+			// a start timeout gets no recovery action, so it stayed off.
+			DelayedAutoStart: true,
 		}, "--receiver-service")
 		if err != nil {
 			return fmt.Errorf("creating the service: %w", err)
@@ -218,9 +224,9 @@ func vmSetReceiverServiceAutomatic(automatic bool) error {
 	if err != nil {
 		return err
 	}
-	config.StartType = mgr.StartManual
+	config.StartType, config.DelayedAutoStart = mgr.StartManual, false
 	if automatic {
-		config.StartType = mgr.StartAutomatic
+		config.StartType, config.DelayedAutoStart = mgr.StartAutomatic, true
 	}
 	return service.UpdateConfig(config)
 }

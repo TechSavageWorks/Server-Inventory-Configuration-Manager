@@ -128,6 +128,12 @@ func TestClientIsolationConsoleForward(t *testing.T) {
 	if index := s.accessIndex(); len(index) != 1 || index[0]["id"] != r.ID || strings.Contains(returnJSON(index), "case-88") || strings.Contains(returnJSON(index), r.Access.Choice.TestIP) {
 		t.Fatal("unexpected polling index")
 	}
+	// Rule 367: the page's Cut over sends the index's "version" as
+	// accessVersion, so it must be the client access version the cutover
+	// check compares.
+	if v, _ := index0Version(s.accessIndex()); v != r.Access.Version || r.accessCurrent(v) != nil || r.accessCurrent(v-1) == nil {
+		t.Fatalf("the polling index version %d is not the client access version %d", v, r.Access.Version)
+	}
 	alias := forward.Spec
 	alias.ID = "another"
 	returnRefuse(t, s.accessCutover("other agent", alias, "cutover"))
@@ -381,4 +387,12 @@ func TestClientIsolationReviewStopsTheDatabaseBeforeTheFinalCopy(t *testing.T) {
 	if preview["warning"] != accessWritersWarning || x.saves != 1 {
 		t.Fatalf("no warning when the cutover stops nothing: %v", preview["warning"])
 	}
+}
+
+func index0Version(index []map[string]any) (int, bool) {
+	if len(index) == 0 {
+		return 0, false
+	}
+	v, ok := index[0]["version"].(int)
+	return v, ok
 }

@@ -125,11 +125,69 @@ type Reports struct {
 	back    *ui.Button
 	next    *ui.Button
 	frame   *ui.Box
+	// OnDone is the embedded wizard's Done (back to the Report Viewer).
+	OnDone func()
 }
 
 // OpenReports opens Write reports (srOpen).
 func OpenReports(x *ui.Ctx, api API, places *Places, post func(func())) *Reports {
-	r := &Reports{api: api, Places: places, Post: post, ctx: x, picked: map[string]bool{}, fpicked: map[string]bool{}, opt: map[string]any{}, docs: map[string]*ReportDoc{}}
+	r := newReports(api, places, post)
+	r.ctx = x
+	h := 560.0
+	if ws := x.WindowSize(); ws.H > 0 {
+		h = math.Max(360, math.Min(ws.H-130, 620))
+	}
+	r.frame.FixedH = h
+	r.dlg = ui.NewDialog("Write reports", r.frame)
+	r.dlg.Width, r.dlg.HeadH, r.dlg.TitleSize, r.dlg.PadX = 960, 48, 14, 14
+	r.dlg.SetPadding(ui.Insets{Top: 10, Right: 14, Bottom: 12, Left: 14}, ui.Insets{})
+	r.dlg.UseCloseText("Close")
+	r.dlg.Show(x)
+	r.why("Reading the reports this version writes…", false)
+	r.render()
+	r.loadList()
+	return r
+}
+
+// NewEmbeddedReports is the same wizard inside Reports > Generate reports
+// (srOpenEmbedded): Done goes back to the Report Viewer and reads the
+// saved reports again (OnDone).
+func NewEmbeddedReports(api API, places *Places, post func(func())) *Reports {
+	r := newReports(api, places, post)
+	r.frame.Grow = 1
+	return r
+}
+
+// Frame is the wizard's step bar, body and footer.
+func (r *Reports) Frame() ui.Widget { return r.frame }
+
+// Open starts the embedded wizard again when it has never read its list
+// or has written its reports (srOpenEmbedded).
+func (r *Reports) Open(x *ui.Ctx) {
+	r.ctx = x
+	if r.list == nil || r.written != nil {
+		kinds, formats, options := r.remembered()
+		_ = kinds
+		r.step, r.picked, r.fpicked, r.preview, r.docs, r.written, r.err = 0, map[string]bool{}, map[string]bool{}, "", map[string]*ReportDoc{}, nil, ""
+		r.opt = map[string]any{}
+		for _, f := range formats {
+			r.fpicked[f] = true
+		}
+		for _, k := range ReportOptKeys {
+			if v, ok := options[k]; ok {
+				r.opt[k] = v
+			}
+		}
+	}
+	if r.list == nil {
+		r.why("Reading the reports this version writes…", false)
+		r.loadList()
+	}
+	r.render()
+}
+
+func newReports(api API, places *Places, post func(func())) *Reports {
+	r := &Reports{api: api, Places: places, Post: post, picked: map[string]bool{}, fpicked: map[string]bool{}, opt: map[string]any{}, docs: map[string]*ReportDoc{}}
 	kinds, formats, options := r.remembered()
 	_ = kinds
 	for _, f := range formats {
@@ -164,19 +222,6 @@ func OpenReports(x *ui.Ctx, api API, places *Places, post func(func())) *Reports
 	r.foot = ui.NewWizardFooter(r.next)
 	r.foot.Children = append([]ui.Widget{r.back}, r.foot.Children...)
 	r.frame = ui.VBox(10, r.stepper, r.scroll, r.foot)
-	h := 560.0
-	if ws := x.WindowSize(); ws.H > 0 {
-		h = math.Max(360, math.Min(ws.H-130, 620))
-	}
-	r.frame.FixedH = h
-	r.dlg = ui.NewDialog("Write reports", r.frame)
-	r.dlg.Width, r.dlg.HeadH, r.dlg.TitleSize, r.dlg.PadX = 960, 48, 14, 14
-	r.dlg.SetPadding(ui.Insets{Top: 10, Right: 14, Bottom: 12, Left: 14}, ui.Insets{})
-	r.dlg.UseCloseText("Close")
-	r.dlg.Show(x)
-	r.why("Reading the reports this version writes…", false)
-	r.render()
-	r.loadList()
 	return r
 }
 
@@ -369,7 +414,11 @@ func (r *Reports) onNext() {
 	case r.step == 3:
 		r.write()
 	default:
-		r.dlg.Close()
+		if r.dlg != nil {
+			r.dlg.Close()
+		} else if r.OnDone != nil {
+			r.OnDone()
+		}
 	}
 }
 

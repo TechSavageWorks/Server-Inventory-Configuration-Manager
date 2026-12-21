@@ -100,6 +100,10 @@ type lrDC struct {
 	NetShares     []string   `json:"netShares,omitempty"`
 	NetSharesRead bool       `json:"netSharesRead,omitempty"`
 	Move          *dcmHealth `json:"move,omitempty"`
+	// Rule 359: the other DCs' SYSVOL replication service, read by the
+	// console (not the agent) with its own Windows sign-in.
+	Partners     []dcPartner `json:"partners,omitempty"`
+	PartnersRead bool        `json:"partnersRead,omitempty"`
 }
 
 // lrSQL is one SQL Server instance.
@@ -244,12 +248,15 @@ func lrRoles(f *lrFacts) []string {
 // lrStopsFor lists the running services that must stop before the final
 // copy so each role's files are consistent, in the order the agent stops
 // them (it also stops each one's dependents first, replServicePlan):
-// applications before their databases, the directory last. A domain
-// controller's directory (NTDS) stops so the copy is the old DC's last
-// state: started from an older copy while the old DC kept running, the
-// moved DC would reuse update numbers its partners already saw (USN
-// rollback). Netlogon stays running (rule 30's protected list): it holds no
-// data that the copy needs consistent.
+// applications before their databases. A domain controller's directory
+// (NTDS) keeps running (rule 358): Windows refuses every shadow copy on a
+// DC whose directory is stopped (VSS event 26, NEWDC1 in the 2026-12-21
+// lab), and the final copy is a shadow copy taken through the directory's
+// own VSS writer, the way Windows Server Backup takes it, so its database
+// is consistent. USN rollback is prevented by the old DC's shutdown right
+// after the final copy and the moved DC's new invocation ID (rule 302).
+// Netlogon stays running (rule 30's protected list): it holds no data that
+// the copy needs consistent.
 func lrStopsFor(f *lrFacts) []string {
 	if f == nil {
 		return nil
@@ -285,7 +292,22 @@ func lrStopsFor(f *lrFacts) []string {
 		add("NtFrs")
 		add("IsmServ")
 		add("Kdc")
-		add("NTDS")
+	}
+	return out
+}
+
+// lrDropDirectoryStop takes NTDS off a domain controller's stop list
+// (rule 358): with the directory stopped Windows refuses every shadow copy
+// (VSS event 26), so the final copy could not be taken.
+func lrDropDirectoryStop(f *lrFacts, stops []string) []string {
+	if f == nil || (f.DC == nil && !f.DomainDC) {
+		return stops
+	}
+	out := []string{}
+	for _, s := range stops {
+		if !strings.EqualFold(strings.TrimSpace(s), "NTDS") {
+			out = append(out, s)
+		}
 	}
 	return out
 }
@@ -454,9 +476,7 @@ func lrReadiness(in lrInput) []rdyCheck {
 		missing, declined := lrStopPlan(needed, in.Spec.StopServices, in.Added)
 		c := rdyCheck{ID: "role-stops", Title: "Role services stop before the final copy"}
 		switch {
-		case len(declined) > 0 && lrContains(declined, "NTDS"):
-			c.Required = true
-			c.Status, c.Detail, c.Fix, c.Action = rdyFail, "NTDS (the directory) was taken off the stop list. A domain controller copied while its directory runs can start as an older copy of itself, which damages the domain (USN rollback).", "Add it back to the stop list.", "rolestops"
+
 		case len(declined) > 0:
 			c.Status, c.Detail, c.Fix, c.Action = rdyWarn, lrList(declined)+" was taken off the stop list, so its files are copied while it runs and may not open on the moved server.", "Add them back, or record an exception if their data does not matter.", "rolestops"
 		case len(missing) > 0:
@@ -645,7 +665,9 @@ func lrDCChecks(in lrInput, f *lrFacts) []rdyCheck {
 	add(c)
 	// USN rollback safety.
 	c = rdyCheck{ID: "role-dc-usn", Title: "Starts as the same domain controller", Required: true}
-	ntdsStops := lrContains(in.Spec.StopServices, "NTDS") || !lrContains(in.Added, "NTDS")
+	// Rule 358: NTDS on the stop list makes Windows refuse the final shadow
+	// copy (VSS event 26); the cutover takes it off when it starts.
+	ntdsListed := lrContains(in.Spec.StopServices, "NTDS")
 	// Rule 313: Prepare uses the VM-Generation ID safeguard when both sides
 	// prove to offer one, otherwise the restored flag (one restart).
 	gen := " This DC runs without a VM-Generation ID, so Prepare sets \"" + dcRestoredValue + "\" in the copy: Windows restarts once by itself during the first start and then starts it as a restored DC (expected)."
@@ -655,12 +677,12 @@ func lrDCChecks(in lrInput, f *lrFacts) []rdyCheck {
 		gen = " Prepare sets \"" + dcRestoredValue + "\" in the copy unless this DC's and the target's VM-Generation ID prove Windows' own safeguard renews it; with the flag Windows restarts once by itself during the first start (expected)."
 	}
 	switch {
-	case !ntdsStops:
-		c.Status, c.Detail, c.Fix, c.Action = rdyFail, "NTDS is off the stop list, so the final copy may be older than the old DC's last change.", "Add it back to the stop list.", "rolestops"
 	case !lrShutsDown(in):
 		c.Status, c.Detail, c.Fix = rdyFail, "The cutover does not shut the old domain controller down. If both run, the domain's directory is damaged (USN rollback).", "Turn on Shut the old server down in the cutover settings."
+	case ntdsListed:
+		c.Status, c.Detail = rdyWarn, "NTDS (the directory) is on the stop list. Windows refuses every shadow copy on a domain controller whose directory is stopped, so the final copy would fail; the cutover takes NTDS off the list when it starts. The directory keeps running and its own VSS writer makes the copied database consistent."
 	default:
-		c.Status, c.Detail = rdyPass, "The directory stops before the final copy and the old DC is shut down right after it, so the moved DC starts with the same database the old one last had, and Prepare makes it take a new invocation ID so its partners send it anything it lacks (no USN rollback). Never start the old DC again: keep it off and disconnected, and if it is a VM rename it MIGRATED - DO NOT POWER ON on its host. If you roll back, start only the old one and never the moved one."+gen
+		c.Status, c.Detail = rdyPass, "The directory keeps running for the final copy, which is a shadow copy taken through its own VSS writer, as a backup is, so the copied database is consistent. The old DC is shut down right after the final copy, so the moved DC starts with the database the old one had at that copy, and Prepare makes it take a new invocation ID so its partners send it anything it lacks (no USN rollback). Never start the old DC again: keep it off and disconnected, and if it is a VM rename it MIGRATED - DO NOT POWER ON on its host. If you roll back, start only the old one and never the moved one."+gen
 	}
 	add(c)
 	return out
