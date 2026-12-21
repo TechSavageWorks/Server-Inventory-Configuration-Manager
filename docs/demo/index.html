@@ -7712,7 +7712,12 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
 :root[data-theme="dark"] #statusTheme::after { content: "Theme: Dark"; }
 .footer.status-bar .sd-status-bw { margin-right: 8px; }
 /* Network now in the status bar opens upward: the toolbar popover opens down, which put it below the window (James 2026-12-21, "clicking the network now at the bottom does nothing"). */
-.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; z-index: 70; max-height: min(420px, calc(100vh - 90px)); }
+.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; z-index: 70; }
+/* Network now popovers never scroll (James 2026-12-21, "Network display should never have to scroll"): the status bar's nowrap no longer reaches them, text wraps inside the popover's width and the list shows the busiest rows that fit (BW_POP_ROWS). */
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body { white-space: normal; max-height: none; overflow: visible; }
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-scale, .bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-note { overflow-wrap: anywhere; }
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-keys { flex-wrap: wrap; }
+.bw-host.as-bw-inline .bw-list li.bw-more { color: #5b6b7f; font-size: max(10.5px, calc(11 * var(--fz))); }
 .footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body.bw-pop-left { left: 0; right: auto; }
 .footer.status-bar .sd-status-bw .bw-panel > summary::after { transform: rotate(-135deg); margin-top: 2px; }
 .footer.status-bar .sd-status-bw .bw-panel[open] > summary::after { transform: rotate(45deg); margin-top: -2px; }
@@ -46493,6 +46498,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     return d;
   }
 
+  var BW_POP_ROWS = 6;
   function bwRenderPhase4(host) {
     var kind = host.getAttribute('data-bw') || '';
     var effScope = kind === 'rp' ? bwRpEffectiveScope() : 'local';
@@ -46825,6 +46831,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if (!rows.length) {
       list.appendChild(el('li', 'bw-none', focusTid ? 'Nothing is moving data to this target right now.' : 'Nothing is moving data right now.'));
     }
+    // A popover never scrolls (James 2026-12-21): it lists the busiest rows
+    // that fit and counts the rest on one line.
+    var moreRows = 0;
+    if (host.classList.contains('as-bw-inline') && rows.length > BW_POP_ROWS) {
+      rows = rows.slice().sort(function (a, b) { return (Number(b[1]) || 0) - (Number(a[1]) || 0); });
+      moreRows = rows.length - BW_POP_ROWS;
+      rows = rows.slice(0, BW_POP_ROWS);
+    }
     rows.forEach(function (r) {
       var li = el('li');
       li.setAttribute('data-bw-row', '');
@@ -46847,6 +46861,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
         : (r[2] || 'Idle')));
       list.appendChild(li);
     });
+    if (moreRows) {
+      list.appendChild(el('li', 'bw-more', moreRows + ' more, each moving less than the ones above'));
+    }
     d.querySelector('.bw-note').textContent = noteText;
   }
 
