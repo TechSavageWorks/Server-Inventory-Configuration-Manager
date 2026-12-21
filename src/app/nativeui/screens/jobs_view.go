@@ -95,6 +95,8 @@ type Jobs struct {
 	// role checks behind plan VM rows (asMpVm, rowWork, mpRowHint).
 	plansMore *PlansMore
 	after     *AfterCutover
+	// acBusy holds the after-cutover buttons whose request is out.
+	acBusy map[string]bool
 }
 
 // NewJobs builds the screen; call Start to begin reading /api/servers.

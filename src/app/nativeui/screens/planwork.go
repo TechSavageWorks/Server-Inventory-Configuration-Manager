@@ -44,12 +44,15 @@ type PlanVMMore struct {
 		State string `json:"state"`
 	} `json:"testCheck"`
 	Verify *struct {
-		Running        bool  `json:"running"`
-		Percent        int   `json:"percent"`
-		Bytes          int64 `json:"bytes"`
-		TotalBytes     int64 `json:"totalBytes"`
-		BytesPerSecond int64 `json:"bytesPerSecond"`
-		SecondsLeft    int64 `json:"secondsLeft"`
+		Passed         bool   `json:"passed"`
+		Summary        string `json:"summary"`
+		Report         string `json:"report"`
+		Running        bool   `json:"running"`
+		Percent        int    `json:"percent"`
+		Bytes          int64  `json:"bytes"`
+		TotalBytes     int64  `json:"totalBytes"`
+		BytesPerSecond int64  `json:"bytesPerSecond"`
+		SecondsLeft    int64  `json:"secondsLeft"`
 	} `json:"verify"`
 	Seed *struct {
 		Running        bool   `json:"running"`
@@ -63,8 +66,26 @@ type PlanVMMore struct {
 		SecondsLeft    int64  `json:"secondsLeft"`
 	} `json:"seed"`
 	HA *struct {
-		State string `json:"state"`
+		State   string `json:"state"`
+		Cluster string `json:"cluster"`
+		Owner   string `json:"owner"`
+		Status  string `json:"status"`
+		At      string `json:"at"`
+		Message string `json:"message"`
+		Detail  string `json:"detail"`
 	} `json:"ha"`
+	HyperVID string   `json:"hyperVId"`
+	Notes    []string `json:"notes"`
+	OldVM    *struct {
+		Name       string `json:"name"`
+		PowerState string `json:"powerState"`
+		Fix        string `json:"fix"`
+		Checked    string `json:"checked"`
+		Lines      []struct {
+			Text string `json:"text"`
+			Warn bool   `json:"warn"`
+		} `json:"lines"`
+	} `json:"oldVM"`
 	Diag *struct {
 		Step string `json:"step"`
 	} `json:"diag"`
@@ -76,13 +97,16 @@ type PlanMore struct {
 	Paused   bool         `json:"paused"`
 	VMs      []PlanVMMore `json:"vms"`
 	Settings struct {
-		FixUp *bool `json:"fixUp"`
+		FixUp   *bool  `json:"fixUp"`
+		Cluster bool   `json:"cluster"`
+		Node    string `json:"node"`
 	} `json:"settings"`
 }
 
 // PlansMore is GET /api/plans as Jobs reads it.
 type PlansMore struct {
 	Plans         []PlanMore `json:"plans"`
+	Cutovers      []CxNow    `json:"cutovers"`
 	ReplicaChecks struct {
 		Active *struct {
 			PlanID   string `json:"planId"`
@@ -93,19 +117,14 @@ type PlansMore struct {
 	} `json:"replicaChecks"`
 }
 
-// AfterCutover is the fix-ups and role checks of GET /api/state.
+// AfterCutover is the fix-ups, role checks and guest account of
+// GET /api/state.
 type AfterCutover struct {
-	Fixups []struct {
-		VM      string `json:"vm"`
-		State   string `json:"state"`
-		Percent int    `json:"percent"`
-		LastTry string `json:"lastTry"`
-	} `json:"fixups"`
-	RoleChecks []struct {
-		VM    string   `json:"vm"`
-		State string   `json:"state"`
-		Roles []string `json:"roles"`
-	} `json:"roleChecks"`
+	Fixups     []FixupNow     `json:"fixups"`
+	RoleChecks []RoleCheckNow `json:"roleChecks"`
+	GuestAuto  struct {
+		HasPassword bool `json:"hasPassword"`
+	} `json:"guestAuto"`
 }
 
 func (a *AfterCutover) fixup(name string) (state string, pct int, lastTry string) {
@@ -446,6 +465,12 @@ func (j *Jobs) withPlan(r JobRow) JobRow {
 	}
 	r.Work = RowWork(*v, p, j.plansMore, j.after)
 	r.PlanHint, r.PlanTone, r.PlanTitle = PlanRowHint(*v, p, j.after, j.Now())
+	if r.State == "cutover" {
+		// A cut-over VM's words are its checklist's headline (asRowHint).
+		if t, tone, title, ok := j.acHint(r); ok {
+			r.PlanHint, r.PlanTone, r.PlanTitle = t, tone, title
+		}
+	}
 	return r
 }
 

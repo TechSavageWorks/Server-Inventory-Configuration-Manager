@@ -195,6 +195,12 @@ func (j *Jobs) leftoverBox(r JobRow) ui.Widget {
 // planConfirm is openMigrateDialog for /api/plans from a Jobs row, with the
 // tick-box confirmation (rule 55).
 func (j *Jobs) planConfirm(title, button string, paras []string, understand string, body map[string]any) {
+	j.confirmTo("/api/plans", title, button, paras, understand, body)
+}
+
+// confirmTo is planConfirm for another route (the role checks' own
+// confirmations post /api/rolecheck).
+func (j *Jobs) confirmTo(path, title, button string, paras []string, understand string, body map[string]any) {
 	if j.ctx == nil {
 		return
 	}
@@ -223,7 +229,7 @@ func (j *Jobs) planConfirm(title, button string, paras []string, understand stri
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer c()
-			err := api.Post(ctx, "/api/plans", body, nil)
+			err := api.Post(ctx, path, body, nil)
 			j.onUI(func() {
 				d.SetStatus("")
 				if err != nil {
