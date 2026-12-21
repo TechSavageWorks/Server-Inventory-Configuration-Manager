@@ -24,6 +24,9 @@ type dxGrid struct {
 	// media-query grid such as .category-grid's repeat(3)).
 	Cols  func(viewW float64) int
 	viewW float64
+	// Bottom lines each row's cells up at the bottom (a grid of labeled
+	// inputs whose labels wrap), so the inputs in a row line up.
+	Bottom bool
 }
 
 func newDxGrid(min, gap, rowGap float64, kids ...ui.Widget) *dxGrid {
@@ -80,7 +83,11 @@ func (g *dxGrid) Layout(x *ui.Ctx, r ui.Rect) {
 		for j := i; j < i+n && j < len(g.Children); j++ {
 			k := g.Children[j]
 			h := ui.MeasureOf(x, k, ui.Size{W: cw, H: math.Inf(1)}).H
-			k.Layout(x, ui.Rect{X: r.X + float64(j-i)*(cw+g.Gap), Y: y, W: cw, H: h})
+			ky := y
+			if g.Bottom {
+				ky = y + rh - h
+			}
+			k.Layout(x, ui.Rect{X: r.X + float64(j-i)*(cw+g.Gap), Y: ky, W: cw, H: h})
 		}
 		y += rh + g.RowGap
 	}

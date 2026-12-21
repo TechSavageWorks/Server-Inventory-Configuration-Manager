@@ -117,6 +117,8 @@ func (app *application) openNativeWindow(address string) bool {
 	fv := screens.NewCopiesFailover(client)
 	fv.Relayout = relayout
 	fv.Jobs = jobs
+	vp := screens.NewVmPlan(client)
+	vp.Relayout = relayout
 	bk := screens.NewBackups(client)
 	bk.Relayout = relayout
 	bk.Places = jobs.Places
@@ -242,6 +244,31 @@ func (app *application) openNativeWindow(address string) bool {
 		reports.SetView("viewer")
 		show()
 	}
+	// Plan and runbook (screens/vmplan*.go): Migration plans are the Jobs
+	// tool here, a wave's VMs go to New migration's guided flow, and Move
+	// VMs' list is Discovery's Virtualization Platforms.
+	vp.OpenTool = func(tool string) {
+		switch tool {
+		case "plans":
+			tool = "servers"
+		case "movevms":
+			st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
+			show()
+			return
+		}
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
+		show()
+	}
+	vp.AddToPlan = func(ids []string, _ string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
+		show()
+		wizard.StartWithVMs(ids)
+	}
+	vp.BuildFromStages = func(cluster string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "hvbuild"
+		show()
+		hvb.BuildFromStages(cluster)
+	}
 	fv.OpenTool = func(tool string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()
@@ -328,6 +355,12 @@ func (app *application) openNativeWindow(address string) bool {
 			folders.Start()
 		} else {
 			folders.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "plan" {
+			want = vp
+			vp.Start()
+		} else {
+			vp.Stop()
 		}
 		if st.Area == shell.AreaMigration && tool == "failover" {
 			want = fv
@@ -537,6 +570,7 @@ func (app *application) openNativeWindow(address string) bool {
 				rb.Post = w.Post
 				bk.Post = w.Post
 				fv.Post = w.Post
+				vp.Post = w.Post
 				disc.SetPost(w.Post, relayout)
 				jobs.Background()
 				jobsNet.Start()
