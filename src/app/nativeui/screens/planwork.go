@@ -13,28 +13,28 @@ import (
 
 // PlanVMMore is the part of mbVMView the Jobs row reads beyond PlanVM.
 type PlanVMMore struct {
-	ID             string        `json:"id"`
-	Name           string        `json:"name"`
-	State          string        `json:"state"`
-	Seeded         bool          `json:"seeded"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Seeded bool   `json:"seeded"`
 	// Method is how it is copied (offline: at its cutover, while shut
 	// down); Overrides its own settings (#ovDialog).
-	Method    string         `json:"method"`
-	Overrides map[string]any `json:"overrides"`
-	Error          string        `json:"error"`
-	NextSync       string        `json:"nextSync"`
-	CutoverAt      string        `json:"cutoverAt"`
-	TestedAt       string        `json:"testedAt"`
-	CutoverBlocked string        `json:"cutoverBlocked"`
-	Attention      string        `json:"attention"`
-	Paused         bool          `json:"paused"`
-	Held           string        `json:"held"`
-	Waiting        string        `json:"waiting"`
-	Roles          []string      `json:"roles"`
-	Live           any           `json:"live"`
-	RolledBack     *PlanRollback `json:"rolledBack"`
-	Leftover       *Leftover     `json:"leftover"`
-	Placement      *Placement    `json:"placement"`
+	Method         string         `json:"method"`
+	Overrides      map[string]any `json:"overrides"`
+	Error          string         `json:"error"`
+	NextSync       string         `json:"nextSync"`
+	CutoverAt      string         `json:"cutoverAt"`
+	TestedAt       string         `json:"testedAt"`
+	CutoverBlocked string         `json:"cutoverBlocked"`
+	Attention      string         `json:"attention"`
+	Paused         bool           `json:"paused"`
+	Held           string         `json:"held"`
+	Waiting        string         `json:"waiting"`
+	Roles          []string       `json:"roles"`
+	Live           any            `json:"live"`
+	RolledBack     *PlanRollback  `json:"rolledBack"`
+	Leftover       *Leftover      `json:"leftover"`
+	Placement      *Placement     `json:"placement"`
 	Test           *struct {
 		Name  string `json:"name"`
 		Error string `json:"error"`

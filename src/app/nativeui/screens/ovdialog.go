@@ -171,6 +171,9 @@ func OpenVMSettings(x *ui.Ctx, api API, post func(func()), planID string, vmIDs 
 	}()
 }
 
+// lastOvWin is the window opened last (tests).
+var lastOvWin *OvWindow
+
 // openOvWindow is ovOpen.
 func openOvWindow(x *ui.Ctx, api API, post func(func()), groups []OvGroup, switches []string, done func()) *OvWindow {
 	w := &OvWindow{groups: groups, api: api, post: post, done: done, Sel: map[string]*ui.Select{}, Tags: map[string]*ui.Chip{}}
@@ -307,6 +310,7 @@ func openOvWindow(x *ui.Ctx, api API, post func(func()), groups []OvGroup, switc
 	w.D = actDialog(x, title, body)
 	w.D.Width = 720
 	w.D.Show(x)
+	lastOvWin = w
 	return w
 }
 

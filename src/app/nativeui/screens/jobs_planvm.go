@@ -75,13 +75,20 @@ func (j *Jobs) usableBadge(r JobRow) ui.Widget {
 	if rpTime(r.UsableAt) == "" {
 		return nil
 	}
-	text := "Usable copy from " + FmtWhen(r.UsableAt, j.Now(), false, false)
+	text := "Usable copy from " + FmtWhen(r.UsableAt, j.Now(), true, false)
 	if r.EarlierPoints > 0 {
 		text += fmt.Sprintf("  +%d earlier", r.EarlierPoints)
 	}
-	if r.Kind == "plan" && j.OpenRecoveryPoints != nil {
+	if r.Kind == "plan" {
 		plan, vm := r.Plan, r.VM
-		b := ui.NewLinkButton(text, func() { j.OpenRecoveryPoints(plan, vm) })
+		b := ui.NewLinkButton(text, func() {
+			if j.ctx == nil {
+				return
+			}
+			if w := OpenRecoveryPoints(j.ctx, j.api, j.onUI, plan, vm); w != nil {
+				w.OnDone = func() { go j.load() }
+			}
+		})
 		b.Tooltip = "The newest whole copy a test or cutover can start from. Open it to test or cut over from an earlier recovery point."
 		return b
 	}

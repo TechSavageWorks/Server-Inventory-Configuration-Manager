@@ -46,15 +46,10 @@ type Jobs struct {
 	// branch: shares, files|<job>, diskcopy, sql, dc, convert), given the
 	// row key without "task:".
 	OpenTask func(which string)
-	// OpenRollback shows a cutover in Roll back (vaOpenRollback);
-	// OpenRecoveryPoints opens a plan VM's Recovery points (ptOpen) from
-	// its usable copy badge.
-	OpenRollback       func(id string)
-	OpenRecoveryPoints func(plan, vm string)
+	// OpenRollback shows a cutover in Roll back (vaOpenRollback).
+	OpenRollback func(id string)
 	// OpenInDiscovery shows a VM in Virtualization Platforms.
 	OpenInDiscovery func(name string)
-	// ovWin is the open Settings of this VM (tests).
-	ovWin *OvWindow
 	// OpenGuest opens Prepare and fix up preset on a new VM and the Hyper-V
 	// host it runs on (vmGuestTargetNewVm, then showTool('guest')).
 	OpenGuest func(vm, host string)
