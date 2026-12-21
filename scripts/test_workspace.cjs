@@ -13224,7 +13224,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await read({restoring:false,review:'restored',services:['Writer'],serviceStates:{Writer:'running'}});
   assert.match(await p.locator('#lmSteps').textContent(),/Writer running/);assert(await disabled('lmRollback'));
   // Rule 358: reopened on the rolled-back job, Roll back again only retells the targets.
-  await click('lmClose');await open();await read({cutoverAt:'2026-12-21T06:46:10Z',review:'retell'});
+  await click('lmClose');await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();await open();await read({cutoverAt:'2026-12-21T06:46:10Z',review:'retell'});
   await p.locator('#lmWrites').selectOption('saved');await p.locator('#lmIsolated').check();assert(!await disabled('lmRollback'));
   await click('lmRollback');await click('cfmDialogGo');await p.waitForFunction(()=>document.querySelector('#lmRollback').disabled);
   assert.equal(calls.filter(c=>c.action==='rollback').length,2);assert.equal(calls.filter(c=>c.action==='rollback')[1].reviewed,'retell');
