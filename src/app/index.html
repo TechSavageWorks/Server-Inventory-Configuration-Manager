@@ -557,7 +557,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .restore-dialog-error{margin-top:calc(8*var(--sp));color:#a33b3b;font-size:max(10.5px,calc(12*var(--fz)));font-weight:600}
 .cfm-tick{display:flex;align-items:flex-start;gap:calc(8*var(--sp));margin-top:calc(8*var(--sp));font-size:max(10.5px,calc(12.5*var(--fz)));font-weight:600;color:#23334b;line-height:1.35;cursor:pointer}.cfm-tick input[type=checkbox]{margin:2px 0 0!important;flex:0 0 auto!important;width:15px!important;min-width:0!important;max-width:none!important;height:15px!important;display:inline-block!important;padding:0!important}
 .cfm-hint{color:#5b6b80;font-size:max(10.5px,calc(12*var(--fz)))}
-.cfm-styles{border:0;margin:0;padding:0;display:grid;gap:calc(8*var(--sp))}#settingsDialog{width:min(820px,calc(100vw - 32px))}.set-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2) var(--s3);align-items:start}.set-grid.set-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.set-grid .vm-field{margin-top:0;min-width:0}.set-grid .vm-field input,.set-grid .vm-field select{width:100%;max-width:none;box-sizing:border-box;height:calc(32*var(--fz))}@media (max-width:760px){.set-grid,.set-grid.set-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}}.set-general{gap:var(--s2)}.set-status{margin:var(--s1) 0 var(--s3)}.set-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,250px);grid-template-rows:auto auto;column-gap:var(--s3);row-gap:2px;align-items:center;padding:var(--s1) 0;border-bottom:1px solid #e3e8ef}.set-row:last-child{border-bottom:0}.set-name{grid-column:1;grid-row:1;font-weight:600;color:#23334b}.set-row select{grid-column:2;grid-row:1/3;width:100%}.set-hint{grid-column:1;grid-row:2;color:#5b6b80;font-size:max(10.5px,calc(12*var(--fz)))}.cfm-styles legend{font-weight:650;color:#23334b;margin-bottom:calc(6*var(--sp));padding:0}
+.cfm-styles{border:0;margin:0;padding:0;display:grid;gap:calc(8*var(--sp))}#settingsDialog{width:min(820px,calc(100vw - 32px))}.set-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2) var(--s3);align-items:start}.set-grid.set-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.set-grid .vm-field{margin-top:0;min-width:0}.set-grid .vm-field input:not([type=checkbox]):not([type=radio]),.set-grid .vm-field select{width:100%;max-width:none;box-sizing:border-box;height:calc(32*var(--fz))}@media (max-width:760px){.set-grid,.set-grid.set-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}}.set-general{gap:var(--s2)}.set-status{margin:var(--s1) 0 var(--s3)}.set-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,250px);grid-template-rows:auto auto;column-gap:var(--s3);row-gap:2px;align-items:center;padding:var(--s1) 0;border-bottom:1px solid #e3e8ef}.set-row:last-child{border-bottom:0}.set-name{grid-column:1;grid-row:1;font-weight:600;color:#23334b}.set-row select{grid-column:2;grid-row:1/3;width:100%}.set-hint{grid-column:1;grid-row:2;color:#5b6b80;font-size:max(10.5px,calc(12*var(--fz)))}.cfm-styles legend{font-weight:650;color:#23334b;margin-bottom:calc(6*var(--sp));padding:0}
 .cfm-style{display:flex;gap:calc(10*var(--sp));align-items:flex-start;border:1px solid #d6dde8;border-radius:9px;padding:calc(8*var(--sp)) calc(10*var(--sp));cursor:pointer}.cfm-style input{margin-top:calc(3*var(--sp))}.cfm-style span{display:grid;gap:2px}.cfm-style small{color:#5b6b80;font-size:max(10.5px,calc(12*var(--fz)))}.cfm-style:has(input:checked){border-color:#2f6fb5;background:#f2f7fd}
 .danger-primary{background:#c2412d;box-shadow:none}.danger-primary:hover:not(:disabled){background:#a63523}
 /* Migrate: a four-step file share move from an old server to this server. */
@@ -1396,8 +1396,26 @@ body{background:#f3f5f9;color:#1b2333}
  .tool-nav .tool-desc,.tool-nav .tool-item.active .tool-desc,.tool-nav .tool-runs,.tool-nav .tool-item:not(.active) .tool-runs{display:none}
 }
 /* Replica checks (rule 216) */
-.rck-dialog{width:min(900px,96vw)}
-.rck-days,.rck-which,.rck-vms{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s2)}
+/* Replica checks dialog (rule 360): one row of time, wait and day toggles, inputs lined up, Save and Run pinned in the footer. */
+.rck-dialog{width:min(900px,calc(100vw - 32px))}
+.rck-dialog .rck-body{padding-bottom:var(--s2)}
+.rck-dialog .vm-field{margin-top:0;min-width:0}
+.rck-dialog .vm-field input[type=text],.rck-dialog .vm-field input[type=time],.rck-dialog .vm-field input[type=number]{width:100%;max-width:none;box-sizing:border-box}
+.rck-dialog .vm-field input[type=time]{height:28px;min-height:28px;padding:0 8px;border:1px solid var(--line-strong);border-radius:6px;background-color:var(--surface);color:var(--ink);font:12px/26px var(--sd-ui)}
+.rck-when{display:grid;grid-template-columns:minmax(130px,180px) minmax(130px,180px) minmax(0,1fr);gap:var(--s2) var(--s3);align-items:end}
+.rck-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2) var(--s3);align-items:end}
+@media (max-width:900px){.rck-when{grid-template-columns:repeat(2,minmax(0,1fr))}.rck-days-field{grid-column:1/-1}}@media (max-width:600px){.rck-pair{grid-template-columns:minmax(0,1fr)}}
+.rck-days{display:flex;flex-wrap:wrap;gap:var(--s1)}
+.rck-day{display:inline-flex;align-items:center;gap:6px;height:28px;box-sizing:border-box;padding:0 9px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);white-space:nowrap;cursor:pointer;font:500 12px/1.2 var(--sd-ui)}
+.rck-day input{width:15px;height:15px;margin:0;flex:none;accent-color:var(--primary)}
+.rck-day:hover{border-color:var(--primary)}
+.rck-day:has(input:checked){border-color:var(--primary);background:var(--primary-soft);color:var(--on-primary-soft);font-weight:600}
+.rck-day:has(input:focus-visible){outline:2px solid var(--primary);outline-offset:1px}
+.rck-which,.rck-vms{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3)}
+.rck-which .vm-check,.rck-vms .vm-check{margin-top:0;overflow-wrap:normal;white-space:nowrap}
+.rck-script-note{margin:calc(-1*var(--s1)) 0 0}
+.rck-foot{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);padding:calc(10*var(--sp)) calc(18*var(--sp));border-top:1px solid var(--line);background:inherit}
+.rck-foot .as-why{flex:1 1 12em;min-width:0}
 .rck-vms{max-height:9em;overflow:auto;margin-top:var(--s1)}
 .rck-vms.rck-off{opacity:.55}
 .rck-head{margin:var(--s3) 0 var(--s1);font-size:max(10.5px,calc(14*var(--fz)))}
@@ -11163,24 +11181,25 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
 </dialog>
 <dialog class="shortcuts-dialog act-dialog rck-dialog" id="rckDialog" aria-labelledby="rckTitle">
   <div class="shortcuts-head"><h2 id="rckTitle">Replica checks</h2><button class="secondary-button" id="rckClose" type="button">Close</button></div>
-  <div class="about-body">
+  <div class="about-body rck-body">
     <p class="migrate-help">Each check starts a VM's copy as an isolated test VM, waits for Windows, reads its heartbeat, services, pings and SQL Server or domain controller roles, runs your check script if you choose one, writes a report, then removes the test VM. Nothing changes on the old server or the copies.</p>
     <label class="vm-check"><input type="checkbox" id="rckEnabled"> Check this plan's copies on a schedule</label>
-    <div class="set-grid set-grid-3">
+    <div class="rck-when">
       <label class="vm-field"><span>At (this computer's time)</span><input type="time" id="rckAt" value="02:00"></label>
       <label class="vm-field"><span>Wait for Windows (minutes)</span><input type="number" id="rckBoot" min="5" max="60" value="15"></label>
-      <div class="vm-field"><span>On these days (none ticked is every day)</span><div class="rck-days" id="rckDays"></div></div>
+      <div class="vm-field rck-days-field"><span id="rckDaysLabel">On these days (none ticked is every day)</span><div class="rck-days" id="rckDays" role="group" aria-labelledby="rckDaysLabel"></div></div>
     </div>
     <div class="vm-field"><span>Which VMs</span><div class="rck-which"><label class="vm-check"><input type="radio" name="rckWhich" id="rckWhichAll" value="all" checked> Every VM in sync</label><label class="vm-check"><input type="radio" name="rckWhich" id="rckWhichSome" value="some"> Only the VMs ticked here</label></div><div class="rck-vms" id="rckVms"></div></div>
-    <div class="set-grid">
-      <label class="vm-field"><span>Services that must be running (comma separated, optional)</span><input type="text" id="rckServices" autocomplete="off" placeholder="W3SVC, MSSQLSERVER"></label>
-      <label class="vm-field"><span>Ping from inside the test VM (needs a test switch)</span><input type="text" id="rckPing" autocomplete="off" placeholder="10.0.0.1"></label>
+    <div class="rck-pair">
+      <label class="vm-field"><span>Services that must be running (optional)</span><input type="text" id="rckServices" autocomplete="off" placeholder="W3SVC, MSSQLSERVER" title="Service names, separated by commas"></label>
+      <label class="vm-field"><span>Ping from inside the test VM (needs a test switch)</span><input type="text" id="rckPing" autocomplete="off" placeholder="10.0.0.1" title="Addresses to ping from inside the test VM, separated by commas"></label>
     </div>
-    <label class="vm-field"><span>Check script (optional, a .ps1 run inside the test VM: an error, $false or a FAIL line fails it, a WARN line asks for a look)</span><input type="text" id="rckScript" autocomplete="off" aria-label="Check script"></label>
-    <div class="migrate-row"><button class="primary-button" id="rckSave" type="button">Save</button><button class="secondary-button" id="rckRunNow" type="button">Run the checks now</button><button class="secondary-button hidden" id="rckStop" type="button">Stop</button><span class="as-why" id="rckStatus" role="status"></span></div>
+    <label class="vm-field rck-script"><span>Check script (optional, a .ps1 run inside the test VM)</span><input type="text" id="rckScript" autocomplete="off" aria-label="Check script"></label>
+    <p class="vm-note rck-script-note">An error, $false or a FAIL line fails the check. A WARN line asks you to take a look.</p>
     <h3 class="rck-head">Recent checks</h3>
     <div class="rck-runs" id="rckRuns"></div>
   </div>
+  <div class="rck-foot"><button class="primary-button" id="rckSave" type="button">Save</button><button class="secondary-button" id="rckRunNow" type="button">Run the checks now</button><button class="secondary-button hidden" id="rckStop" type="button">Stop</button><span class="as-why" id="rckStatus" role="status"></span></div>
 </dialog>
 <dialog class="shortcuts-dialog pt-dialog act-dialog ri-dialog" id="riDialog" aria-labelledby="riTitle">
   <div class="shortcuts-head"><h2 id="riTitle">Re-IP rule sets</h2><button class="secondary-button" id="riClose" type="button">Close</button></div>
@@ -29284,7 +29303,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   var RDY_STATUS={pass:['ok','Pass'],warn:['warn','Review'],fail:['block','Fail'],unknown:['unknown','Unknown'],stale:['warn','Stale'],na:['ok','Not needed'],exception:['warn','Accepted'],pending:['unknown','At cutover']};
   var RDY_DECISION={ready:'Ready to cut over',review:'Ready after review',blocked:'Cutover blocked',done:'Cut over'};
   var rdyEx=null;
-  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
+  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcpartnerstart:'Start it',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
   function rdyFor(agent,id){var m=rpState&&rpState.readiness;return m?(m[agent+'/'+id]||null):null;}
   function rdyBlockText(res){var n=vmArr(res&&res.checks).filter(function(c){return c.required&&(c.status==='fail'||c.status==='unknown'||c.status==='stale');}).map(function(c){return c.title.toLowerCase();});return n.length?'these required checks have not passed: '+n.join(', ')+'.':'its readiness is blocked.';}
   function rdyDraw(box,res,opts){
@@ -29407,7 +29426,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   document.addEventListener('click',function(e){
     var b=e.target.closest&&e.target.closest('[data-rdy-act]');if(!b||!rpDetail){return;}
     var act=b.getAttribute('data-rdy-act'),agent=rpDetail.agent,id=rpDetail.id;b.disabled=true;
-    vmSetStatus('rpDetailsStatus',{ahead:'Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.',secsweep:'Comparing every item\'s permissions with the old server in the background. This can take a while; the result shows here.',refreshpass:'Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.',swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
+    vmSetStatus('rpDetailsStatus',{ahead:'Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.',secsweep:'Comparing every item\'s permissions with the old server in the background. This can take a while; the result shows here.',refreshpass:'Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.',swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcpartnerstart:'Starting SYSVOL replication on the other domain controllers, then reading the roles again.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
     rdyPost({agent:agent,id:id,action:act},function(err){b.disabled=false;if(err){vmSetStatus('rpDetailsStatus',err,true);}});
   });
   function rdyExHide(){rdyEx=null;actShow(byId('rdyExForm'),false);}
@@ -33472,6 +33491,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
             db.disabled=true;db.textContent=sys?'Working... (up to 15 minutes)':'Removing...';var k=rpcoKey(c);
             request('POST','/api/repl/aftercut',{agent:c.agent,job:c.id,action:x.fix},function(err,data){acCache[k]={at:Date.now(),err:err||'',checks:err?null:vmArr(data&&data.checks)};var rs=byId('rpcoResults');if(rs&&rpcoCurrent===c){acDraw(rs,c,acCache[k]);}});});});
         dr.appendChild(db);box.appendChild(dr);}
+      // Rule 359: start SYSVOL replication on the other DCs, then the rows again.
+      if(x.fix==='dcpartner'){var pr=el('div','about-actions'),pb=el('button','primary-button','Start it');pb.type='button';pb.setAttribute('data-ac-dcfix','dcpartner');
+        pb.addEventListener('click',function(){pb.disabled=true;pb.textContent='Starting...';var k=rpcoKey(c);
+          request('POST','/api/repl/aftercut',{agent:c.agent,job:c.id,action:'dcpartner'},function(err,data){acCache[k]={at:Date.now(),err:err||'',checks:err?null:vmArr(data&&data.checks)};var rs=byId('rpcoResults');if(rs&&rpcoCurrent===c){acDraw(rs,c,acCache[k]);}});});
+        pr.appendChild(pb);box.appendChild(pr);}
       // Rule 296: the read of every copied file on the moved server (the
       // cutover's "after" check) offers Check again: it reads how far a running
       // read got, and reads every copied file again once it ended.
@@ -41816,7 +41840,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var p=mpPlan();if(!p){return;}rckPlanId=p.id;var s=rckSchedFor(p.id)||{};
     byId('rckTitle').textContent='Replica checks of '+p.name;
     byId('rckEnabled').checked=!!s.enabled;byId('rckAt').value=s.at||'02:00';byId('rckBoot').value=s.bootMinutes||15;
-    var days=byId('rckDays');days.textContent='';rckDayNames.forEach(function(n,i){var l=el('label','vm-check'),c=document.createElement('input');c.type='checkbox';c.value=String(i);c.setAttribute('data-rck-day',String(i));c.checked=vmArr(s.days).indexOf(i)>=0;l.appendChild(c);l.appendChild(document.createTextNode(' '+n));days.appendChild(l);});
+    var days=byId('rckDays');days.textContent='';rckDayNames.forEach(function(n,i){var l=el('label','rck-day'),c=document.createElement('input');c.type='checkbox';c.value=String(i);c.setAttribute('data-rck-day',String(i));l.title=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][i];c.checked=vmArr(s.days).indexOf(i)>=0;l.appendChild(c);l.appendChild(document.createTextNode(n));days.appendChild(l);});
     var some=vmArr(s.vms).length>0;byId('rckWhichAll').checked=!some;byId('rckWhichSome').checked=some;
     var vms=byId('rckVms');vms.textContent='';vmArr(p.vms).filter(function(v){return v.state!=='done';}).forEach(function(v){var l=el('label','vm-check'),c=document.createElement('input');c.type='checkbox';c.value=v.id;c.setAttribute('data-rck-vm',v.id);c.checked=vmArr(s.vms).indexOf(v.id)>=0;c.addEventListener('change',function(){if(c.checked){byId('rckWhichSome').checked=true;}rckSync();});l.appendChild(c);l.appendChild(document.createTextNode(' '+v.name+(v.seeded?'':' (not copied yet)')));vms.appendChild(l);});
     byId('rckServices').value=vmArr(s.services).join(', ');byId('rckPing').value=vmArr(s.ping).join(', ');byId('rckScript').value=s.script||'';
