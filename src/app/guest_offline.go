@@ -445,13 +445,15 @@ try {
     }
     # Rule 309: the after-move checks, a permanent startup line the
     # one-time runner keeps when it puts the policy back.
-    $ofCommands = @(@('%ProgramData%\Server Inventory and Migration Manager\Guest-Migration\Offline\Run-OfflineFixup.cmd', 'Run-OfflineFixup\.cmd'))
+    # Rule 361: the unary comma keeps each command and its pattern one pair;
+    # @(@('a', 'b')) flattens to two strings, and [0] of a string is its first letter.
+    $ofCommands = @(,@('%ProgramData%\Server Inventory and Migration Manager\Guest-Migration\Offline\Run-OfflineFixup.cmd', 'Run-OfflineFixup\.cmd'))
     if ($ofMove) {
         $moveFolder = Join-Path $windowsRoot 'ProgramData\Server Inventory and Migration Manager\Move'
         New-Item -ItemType Directory -Path $moveFolder -Force | Out-Null
         foreach ($name in $ofMove.Keys) { [IO.File]::WriteAllBytes((Join-Path $moveFolder $name), [Convert]::FromBase64String($ofMove[$name])) }
         foreach ($name in @('done', 'tries', 'move-health.json')) { Remove-Item -LiteralPath (Join-Path $moveFolder $name) -Force -ErrorAction SilentlyContinue }
-        $ofCommands = @(@('%ProgramData%\Server Inventory and Migration Manager\Move\Complete-Move.cmd', 'Complete-Move\.cmd')) + $ofCommands
+        $ofCommands = @(,@('%ProgramData%\Server Inventory and Migration Manager\Move\Complete-Move.cmd', 'Complete-Move\.cmd')) + $ofCommands
     }
     foreach ($ofCommand in $ofCommands) {
     $command = $ofCommand[0]
