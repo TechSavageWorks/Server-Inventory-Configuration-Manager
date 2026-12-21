@@ -27,6 +27,9 @@ type Dialog struct {
 	// Top, when set, places the dialog that far from the window's top
 	// instead of centering it (the command palette's clamp(34px,9vh,100px)).
 	Top func(winH float64) float64
+	// head holds widgets shown in the header before Close (.vss-head-actions).
+	head      []Widget
+	headRight float64
 	// closeText replaces the × with a bordered "Close" button
 	// (.ux-command-close); see UseCloseText.
 	closeText *Button
@@ -43,6 +46,22 @@ func (d *Dialog) UseCloseText(text string) {
 			d.Children[i] = b
 		}
 	}
+}
+
+// SetHeadActions puts buttons in the header, 8 px apart, before Close.
+func (d *Dialog) SetHeadActions(ws ...Widget) {
+	keep := d.Children[:0]
+	for _, c := range d.Children {
+		drop := false
+		for _, h := range d.head {
+			drop = drop || c == h
+		}
+		if !drop {
+			keep = append(keep, c)
+		}
+	}
+	d.head = ws
+	d.Children = append(keep, ws...)
 }
 
 // NewDialog builds a dialog; call Show to open it.
@@ -120,6 +139,23 @@ func (d *Dialog) Layout(x *Ctx, r Rect) {
 		cs := d.close.Size
 		d.close.Layout(x, Rect{r.Right() - 1 - d.padX() - cs, r.Y + 1 + (d.headH()-2-cs)/2, cs, cs})
 	}
+	// Header actions sit right to left before Close.
+	right := r.Right() - d.padX()
+	if d.closeText != nil {
+		right = d.closeText.Bounds.X
+	} else {
+		right = d.close.Bounds.X
+	}
+	for i := len(d.head) - 1; i >= 0; i-- {
+		h := d.head[i]
+		if h.Base().Hidden {
+			continue
+		}
+		s := MeasureOf(x, h, Size{r.W, math.Inf(1)})
+		right -= 8 + s.W
+		h.Layout(x, Rect{right, r.Y + (d.headH()-s.H)/2, s.W, s.H})
+	}
+	d.headRight = right
 	footH := 0.0
 	if len(d.Foot) > 0 {
 		footH = MeasureOf(x, d.foot, Size{r.W - 2, math.Inf(1)}).H
@@ -146,10 +182,17 @@ func (d *Dialog) Paint(x *Ctx, c Canvas) {
 		ts = d.TitleSize
 	}
 	f := t.SansFont(ts, WeightBold)
-	TextCentered(c, f, t.Text, r.X+d.padX(), Rect{r.X, r.Y, r.W, d.headH()}, TextFits(c, f, d.Title, r.W-90))
+	TextCentered(c, f, t.Text, r.X+d.padX(), Rect{r.X, r.Y, r.W, d.headH()}, TextFits(c, f, d.Title, d.titleW()))
 	c.PushClip(r)
 	PaintChildren(x, c, &d.Node)
 	c.PopClip()
+}
+
+func (d *Dialog) titleW() float64 {
+	if len(d.head) > 0 && d.headRight > 0 {
+		return d.headRight - d.Bounds.X - d.padX() - 12
+	}
+	return d.Bounds.W - 90
 }
 
 func (d *Dialog) Event(*Ctx, *Event) bool { return true }

@@ -595,6 +595,9 @@ type equalCols struct {
 	// Reserve, when set, is the width of one more child after the n
 	// columns (a Remove button), the columns sharing the rest.
 	Reserve float64
+	// Top lines the columns up at the top (a grid's align-items:start)
+	// instead of the bottom, where inputs line up.
+	Top bool
 }
 
 func (e *equalCols) span(i int) float64 {
@@ -635,7 +638,11 @@ func (e *equalCols) Layout(x *ui.Ctx, r ui.Rect) {
 			w = e.Reserve
 		}
 		h := ui.MeasureOf(x, c, ui.Size{W: w, H: math.Inf(1)}).H
-		c.Layout(x, ui.Rect{X: px, Y: r.Y + r.H - h, W: w, H: h})
+		y := r.Y + r.H - h
+		if e.Top {
+			y = r.Y
+		}
+		c.Layout(x, ui.Rect{X: px, Y: y, W: w, H: h})
 		px += w + e.gap
 	}
 }

@@ -37,6 +37,7 @@ type VSSTrigger struct {
 // VSSSchedule is vssScheduleTask.
 type VSSSchedule struct {
 	TaskName string       `json:"taskName"`
+	RawXML   string       `json:"rawXml"`
 	Enabled  bool         `json:"enabled"`
 	Triggers []VSSTrigger `json:"triggers"`
 	Summary  string       `json:"summary"`
@@ -45,9 +46,12 @@ type VSSSchedule struct {
 // VSSVolume is vssVolumeAudit.
 type VSSVolume struct {
 	Letter     string       `json:"letter"`
+	VolumeGUID string       `json:"volumeGuid"`
 	TotalBytes int64        `json:"totalBytes"`
+	FreeBytes  int64        `json:"freeBytes"`
 	DiffArea   *VSSDiffArea `json:"diffArea"`
 	Shadows    struct {
+		Total            int `json:"total"`
 		PreviousVersions int `json:"previousVersions"`
 		PersistentBackup int `json:"persistentBackup"`
 		AppRollback      int `json:"appRollback"`
@@ -71,13 +75,24 @@ type VSSReport struct {
 	Computer  string      `json:"computer"`
 	CheckedAt string      `json:"checkedAt"`
 	Volumes   []VSSVolume `json:"volumes"`
+	Warnings  []string    `json:"warnings"`
 }
 
 // VSSAnswer is GET /api/repl/vss.
 type VSSAnswer struct {
-	Source        *VSSReport `json:"source"`
-	SourceUpdated string     `json:"sourceUpdated"`
-	SourceNote    string     `json:"sourceNote"`
+	Source        *VSSReport      `json:"source"`
+	SourceUpdated string          `json:"sourceUpdated"`
+	SourceNote    string          `json:"sourceNote"`
+	Target        *VSSReport      `json:"target"`
+	TargetError   string          `json:"targetError"`
+	Plan          *VSSCutoverPlan `json:"plan"`
+	Computer      string          `json:"computer"`
+	// CanOpenWindowsUI shows Open Windows Shadow Copies….
+	CanOpenWindowsUI bool `json:"canOpenWindowsUI"`
+	Result           *struct {
+		Computer string   `json:"computer"`
+		Warnings []string `json:"warnings"`
+	} `json:"result"`
 }
 
 // vssHostOf is vssHostOf: a server without its port.
@@ -364,8 +379,7 @@ type vssSection struct {
 func (n *DriveInspector) newVSSSection() *vssSection {
 	s := &vssSection{n: n}
 	s.check = ui.SecondaryButton("Check now", "", func() { s.ask(true) })
-	s.setup = ui.SecondaryButton("Shadow copies…", "", nil)
-	s.setup.Disabled, s.setup.Tooltip = true, "The shadow copy assistant opens in the native window in a later step."
+	s.setup = ui.SecondaryButton("Shadow copies…", "", s.openWindow)
 	for _, b := range []*ui.Button{s.check, s.setup} {
 		b.Small, b.FontSize = true, 11.5
 	}
@@ -572,4 +586,26 @@ func (s *vssSection) render(it *DriveItem) {
 		}
 		s.box.Children = append(s.box.Children, vNote(t))
 	}
+}
+
+// openWindow is #rpDriveVssSetup: the assistant for this drive's servers.
+func (s *vssSection) openWindow() {
+	j, ctx := s.n.j, s.ctx
+	if ctx == nil || j.ctx == nil {
+		return
+	}
+	target := ""
+	if it := s.n.item(); it != nil && it.Kind == "file" {
+		// A live move plan on this computer copies to this computer.
+		target = "local"
+	}
+	w := OpenVSSWindow(j.ctx, j.api, j.onUI, j.relayout, ctx.agent, ctx.server, target)
+	agent, server := ctx.agent, ctx.server
+	w.Stored = func(a *VSSAnswer) {
+		s.cache().store(agent, server, a)
+		if j.insp == s.n {
+			s.render(s.n.item())
+		}
+	}
+	s.n.j.vssWin = w
 }

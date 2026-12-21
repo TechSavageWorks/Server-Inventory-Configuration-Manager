@@ -193,6 +193,7 @@ func kvGrid(facts [][2]string) ui.Widget {
 	// equalCols lays one row; split the facts into rows of two.
 	for i := 0; i < len(g.Children); i += 2 {
 		r := newEqualCols(2, 12)
+		r.Top = true
 		r.Children = append([]ui.Widget{}, g.Children[i])
 		if i+1 < len(g.Children) {
 			r.Children = append(r.Children, g.Children[i+1])

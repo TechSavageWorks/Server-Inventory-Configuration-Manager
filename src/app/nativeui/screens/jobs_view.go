@@ -36,7 +36,9 @@ type Jobs struct {
 	// drives copied as files for the job it is bound to.
 	vs *VSState
 	// vss is the Shadow Copy answers the Drive Inspector read.
-	vss     *vssCache
+	vss *vssCache
+	// vssWin is the open Shadow Copies window (tests).
+	vssWin  *VSSWindow
 	loadErr string
 	// actErr is the last action's refusal, shown at the top of the details
 	// pane until the next action or another row is picked.
