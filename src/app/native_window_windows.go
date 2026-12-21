@@ -1,0 +1,119 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/engine"
+	"serverinventory/src/app/nativeui/shell"
+	"serverinventory/src/app/nativeui/win32"
+)
+
+// nativeWindowEnv opens the native window (docs/NATIVE_UI.md) instead of the
+// guest browser or WebView2 window while the native interface is built on
+// its development branch. Nothing else changes: the backend, its token and
+// every /api/ route stay the same.
+const nativeWindowEnv = "SIMM_NATIVE_WINDOW"
+
+func nativeWindowRequested() bool {
+	v := strings.TrimSpace(os.Getenv(nativeWindowEnv))
+	return v == "1" || strings.EqualFold(v, "true")
+}
+
+// openNativeWindow starts the native window on its own locked thread and
+// returns once it exists (or failed to). Closing it stops the application,
+// as closing the browser window does.
+func (app *application) openNativeWindow(address string) bool {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	base := parsed.Scheme + "://" + parsed.Host
+	client := engine.New(base, app.token)
+	if index, err := embeddedPayloads.ReadFile("index.html"); err == nil {
+		_ = ui.LoadIcons(index)
+	}
+
+	st := &shell.State{
+		Area:      shell.AreaDiscovery,
+		Tool:      map[shell.Area]string{shell.AreaDiscovery: "server", shell.AreaMigration: "wizard"},
+		Connected: true,
+		Computer:  hostNameOrEmpty(),
+	}
+	var win *win32.Window
+	relayout := func() {
+		if win != nil {
+			win.UI.Layout()
+			win.Invalidate()
+		}
+	}
+	content := ui.VBox(0, ui.Spacer(), ui.Text("The native window is being built. Every screen will match the current window.", 13, ui.WeightNormal, ui.ToneMuted), ui.Spacer())
+	frame := shell.New(st, shell.Callbacks{
+		SelectArea: func(a shell.Area) { st.Area = a; relayout() },
+		SelectTool: func(a shell.Area, id string) { st.Tool[a] = id; relayout() },
+		ToggleRail: func() { st.RailOpen = !st.RailOpen; relayout() },
+		ToggleTheme: func() {
+			st.Dark = !st.Dark
+			if win != nil {
+				win.SetDark(st.Dark)
+				win.UI.SetTheme(nativeTheme(st.Dark))
+				relayout()
+			}
+		},
+	}, content)
+
+	opened := make(chan bool, 1)
+	go func() {
+		win32.EnableDPIAwareness()
+		err := win32.Run(win32.Options{
+			Title:        windowName,
+			Width:        1366,
+			Height:       768,
+			MinWidth:     800,
+			MinHeight:    600,
+			IconResource: 1,
+			Ready: func(w *win32.Window) {
+				win = w
+				app.mu.Lock()
+				app.nativeWindowOpen = true
+				app.mu.Unlock()
+				opened <- true
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					_ = client.Post(ctx, "/api/ui/ready", map[string]any{}, nil)
+				}()
+			},
+		}, nativeTheme(false), frame)
+		app.mu.Lock()
+		app.nativeWindowOpen = false
+		app.mu.Unlock()
+		if err != nil {
+			app.logUpdate("The native window could not open: %v", err)
+			select {
+			case opened <- false:
+			default:
+			}
+		}
+		app.stopServer()
+	}()
+	return <-opened
+}
+
+func nativeTheme(dark bool) ui.Theme {
+	if dark {
+		return ui.Dark
+	}
+	return ui.Light
+}
+
+func hostNameOrEmpty() string {
+	name, _ := os.Hostname()
+	return name
+}

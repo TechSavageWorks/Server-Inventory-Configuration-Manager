@@ -110,7 +110,7 @@ func (s *SVGCanvas) PopClip() {
 type Host struct {
 	C *SVGCanvas
 	// M measures text instead of C when set (the window's own GDI text on
-	// Windows with NTK_PREVIEW_GDI, so layouts use real widths).
+	// Windows with NATIVE_PREVIEW_GDI, so layouts use real widths).
 	M    ui.Canvas
 	Clip string
 	// Timers keeps After callbacks in Pending instead of dropping them.
@@ -162,7 +162,7 @@ func (h *Host) Measurer() ui.Canvas {
 }
 func (h *Host) Close() {}
 
-// LoadIcons loads the icon paths of web/index.html, found from the test's
+// LoadIcons loads the icon paths of src/app/index.html, found from the test's
 // folder upwards.
 func LoadIcons(t testing.TB) {
 	t.Helper()
@@ -170,7 +170,7 @@ func LoadIcons(t testing.TB) {
 	var b []byte
 	var err error
 	for {
-		b, err = os.ReadFile(filepath.Join(dir, "web", "index.html"))
+		b, err = os.ReadFile(filepath.Join(dir, "src", "app", "index.html"))
 		if err == nil || filepath.Dir(dir) == dir {
 			break
 		}
@@ -184,10 +184,10 @@ func LoadIcons(t testing.TB) {
 	}
 }
 
-// Render paints u to <NTK_PREVIEW>/<name>.svg when NTK_PREVIEW names a folder
-// (<name>.png drawn by the window's own code on Windows with NTK_PREVIEW_GDI).
+// Render paints u to <NATIVE_PREVIEW>/<name>.svg when NATIVE_PREVIEW names a folder
+// (<name>.png drawn by the window's own code on Windows with NATIVE_PREVIEW_GDI).
 func Render(t testing.TB, u *ui.UI, size ui.Size, name string) {
-	dir := os.Getenv("NTK_PREVIEW")
+	dir := os.Getenv("NATIVE_PREVIEW")
 	if dir == "" {
 		return
 	}

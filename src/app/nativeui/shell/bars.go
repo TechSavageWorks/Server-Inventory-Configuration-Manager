@@ -1,0 +1,445 @@
+package shell
+
+import (
+	"fmt"
+	"strings"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// spot is one clickable piece of a bar: it paints itself with draw and runs
+// click on a left click or Enter / Space, with the hand cursor and keyboard
+// focus the page's buttons have.
+type spot struct {
+	ui.Node
+	draw  func(x *ui.Ctx, c ui.Canvas, s *spot)
+	click func()
+}
+
+func newSpot(id, label string, draw func(*ui.Ctx, ui.Canvas, *spot), click func()) *spot {
+	return &spot{Node: ui.Node{ID: id, Label: label, Tooltip: "", Focusable: true, Cursor: ui.CursorHand}, draw: draw, click: click}
+}
+
+func (s *spot) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: s.Bounds.W, H: s.Bounds.H} }
+func (s *spot) Layout(_ *ui.Ctx, r ui.Rect)      { s.Bounds = r }
+func (s *spot) Paint(x *ui.Ctx, c ui.Canvas) {
+	if s.draw != nil {
+		s.draw(x, c, s)
+	}
+	if x.FocusVisible(s) {
+		c.StrokeRoundRect(s.Bounds.Inset(ui.Insets{Top: -2, Right: -2, Bottom: -2, Left: -2}), 8, 2, x.Theme.Primary)
+	}
+}
+
+func (s *spot) Event(x *ui.Ctx, e *ui.Event) bool {
+	switch {
+	case e.Kind == ui.MouseDown && e.Button == ui.ButtonLeft:
+		x.Invalidate()
+		return true
+	case e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft && s.Bounds.Contains(e.Pos):
+		if s.click != nil {
+			s.click()
+		}
+		x.Invalidate()
+		return true
+	case e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace):
+		if s.click != nil {
+			s.click()
+		}
+		x.Invalidate()
+		return true
+	case e.Kind == ui.MouseMove, e.Kind == ui.MouseLeave:
+		x.Invalidate()
+	}
+	return false
+}
+
+// textY centers one line of f in r (the page's flex align-items: center).
+func textY(c ui.Canvas, f ui.Font, r ui.Rect) float64 {
+	return r.Y + (r.H-c.MeasureText(f, "Ag").H)/2
+}
+
+func ui12(weight int) ui.Font { return ui.Font{Family: "Segoe UI", Size: 12, Weight: weight} }
+
+// ---- Top bar (#globalHeader) ----
+
+type topBar struct {
+	ui.Node
+	f *Frame
+}
+
+func (t *topBar) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{} }
+
+// Layout places the brand at the left, the area tabs centered in the window,
+// and search, the fixes pill, the role chip and Settings at the right, with
+// the page's 12 px padding and gaps.
+func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
+	t.Bounds = r
+	m := x.Host.Measurer()
+	st := t.f.State
+	var kids []ui.Widget
+
+	// Area tabs: 22 px pills, padding 4px 8px, 500 11.5px, 4 px apart.
+	tabFont := ui.Font{Family: "Segoe UI", Size: 11.5, Weight: 500}
+	widths := make([]float64, len(Areas))
+	total := 0.0
+	for i, a := range Areas {
+		widths[i] = m.MeasureText(tabFont, a.Label).W + 16
+		total += widths[i]
+	}
+	total += float64(len(Areas)-1) * 4
+	tx := r.X + (r.W-total)/2
+	for i, a := range Areas {
+		a := a
+		s := newSpot("tab-"+string(a.ID), a.Label, func(x *ui.Ctx, c ui.Canvas, s *spot) {
+			active := t.f.State.Area == a.ID
+			bg, fg := ui.Transparent, x.Theme.Ink2
+			switch {
+			case active:
+				bg, fg = x.Theme.PrimarySoft, x.Theme.OnPrimarySoft
+			case x.Hovered(s):
+				bg, fg = x.Theme.Surface3, x.Theme.Ink
+			}
+			c.FillRoundRect(s.Bounds, 6, bg)
+			c.Text(tabFont, fg, s.Bounds.X+8, textY(c, tabFont, s.Bounds), a.Label)
+		}, func() {
+			if t.f.Do.SelectArea != nil {
+				t.f.Do.SelectArea(a.ID)
+			}
+		})
+		s.Layout(x, ui.Rect{X: tx, Y: r.Y + 10, W: widths[i], H: 22})
+		kids = append(kids, s)
+		tx += widths[i] + 4
+	}
+
+	// Right group, laid out from the right edge inwards.
+	rx := r.Right() - 12
+	settingsFont := ui12(500)
+	sw := m.MeasureText(settingsFont, "Settings").W + 20 + 2
+	settings := newSpot("settings", "Settings", func(x *ui.Ctx, c ui.Canvas, s *spot) {
+		bg := x.Theme.Surface
+		if x.Hovered(s) {
+			bg = x.Theme.Surface3
+		}
+		c.FillRoundRect(s.Bounds, 6, bg)
+		c.StrokeRoundRect(s.Bounds, 6, 1, x.Theme.LineToken)
+		c.Text(settingsFont, x.Theme.Ink2, s.Bounds.X+11, textY(c, settingsFont, s.Bounds), "Settings")
+	}, t.f.Do.OpenSettings)
+	rx -= sw
+	settings.Layout(x, ui.Rect{X: rx, Y: r.Y + 7, W: sw, H: 26})
+	kids = append(kids, settings)
+
+	if st.Role != "" {
+		roleFont := ui.Font{Family: "Segoe UI", Size: 10.5, Weight: 600}
+		w := m.MeasureText(roleFont, st.Role).W + 20 + 13 + 2
+		rx -= 8 + w
+		role := newSpot("role", st.Role, func(x *ui.Ctx, c ui.Canvas, s *spot) {
+			bg, border, fg, dot := ui.Hex("#f0f6ff"), ui.Hex("#bfd6f6"), ui.Hex("#1e4273"), ui.Hex("#2b78c5")
+			if x.Theme.Name == "dark" {
+				bg, border, fg, dot = x.Theme.PrimarySoft, x.Theme.LineStrong, x.Theme.OnPrimarySoft, ui.Hex("#60a5fa")
+			}
+			c.FillRoundRect(s.Bounds, s.Bounds.H/2, bg)
+			c.StrokeRoundRect(s.Bounds, s.Bounds.H/2, 1, border)
+			c.FillRoundRect(ui.Rect{X: s.Bounds.X + 11, Y: s.Bounds.Y + 10.5, W: 7, H: 7}, 3.5, dot)
+			c.Text(roleFont, fg, s.Bounds.X+24, textY(c, roleFont, s.Bounds), t.f.State.Role)
+		}, t.f.Do.OpenRole)
+		role.Layout(x, ui.Rect{X: rx, Y: r.Y + 6, W: w, H: 28})
+		kids = append(kids, role)
+	}
+
+	if st.Fixes > 0 {
+		fixFont := ui12(600)
+		label := fixesLabel(st.Fixes)
+		w := m.MeasureText(fixFont, label).W + 20 + 13 + 2
+		rx -= 8 + w
+		fixes := newSpot("fixes", label, func(x *ui.Ctx, c ui.Canvas, s *spot) {
+			bg, border, fg, dot := x.Theme.WarningSoft, ui.Hex("#e5c07b"), x.Theme.WarningInk, x.Theme.Warning
+			if x.Theme.Name == "dark" {
+				border = ui.Hex("#92400e")
+			}
+			c.FillRoundRect(s.Bounds, s.Bounds.H/2, bg)
+			c.StrokeRoundRect(s.Bounds, s.Bounds.H/2, 1, border)
+			c.FillRoundRect(ui.Rect{X: s.Bounds.X + 11, Y: s.Bounds.Y + 9.5, W: 7, H: 7}, 3.5, dot)
+			c.Text(fixFont, fg, s.Bounds.X+24, textY(c, fixFont, s.Bounds), fixesLabel(t.f.State.Fixes))
+		}, t.f.Do.OpenFixes)
+		fixes.Layout(x, ui.Rect{X: rx, Y: r.Y + 7, W: w, H: 26})
+		kids = append(kids, fixes)
+	}
+
+	rx -= 12 + 32
+	search := newSpot("search", "Search", func(x *ui.Ctx, c ui.Canvas, s *spot) {
+		if x.Hovered(s) {
+			c.FillRoundRect(s.Bounds, 6, x.Theme.Surface3)
+		}
+		ui.DrawIcon(c, ui.Icons["cmdPalette"], ui.Rect{X: s.Bounds.X + 8, Y: s.Bounds.Y + 6, W: 16, H: 16}, x.Theme.Ink2, 1.4)
+	}, t.f.Do.OpenSearch)
+	search.Tooltip = "Search (Ctrl+K)"
+	search.Layout(x, ui.Rect{X: rx, Y: r.Y + 6, W: 32, H: 28})
+	kids = append(kids, search)
+
+	t.Children = kids
+}
+
+func fixesLabel(n int) string {
+	if n == 1 {
+		return "1 fix"
+	}
+	return fmt.Sprintf("%d fixes", n)
+}
+
+func (t *topBar) Paint(x *ui.Ctx, c ui.Canvas) {
+	c.FillRect(t.Bounds, x.Theme.Surface)
+	c.FillRect(ui.Rect{X: t.Bounds.X, Y: t.Bounds.Bottom() - 1, W: t.Bounds.W, H: 1}, x.Theme.LineToken)
+	// Emblem (22 px) and the full product name, 600 13px.
+	drawEmblem(c, ui.Rect{X: t.Bounds.X + 12, Y: t.Bounds.Y + 9, W: 22, H: 22})
+	brand := ui.Font{Family: "Segoe UI", Size: 13, Weight: 600}
+	c.Text(brand, x.Theme.Ink, t.Bounds.X+42, textY(c, brand, t.Bounds.Inset(ui.Insets{Bottom: 1})), "Server Inventory and Migration Manager")
+	ui.PaintChildren(x, c, &t.Node)
+}
+
+func (t *topBar) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// drawEmblem draws the app icon. TODO(native stage 1): draw the embedded
+// application icon bitmap once the canvas can draw images; until then a
+// stand-in in the icon's colors keeps the layout identical.
+func drawEmblem(c ui.Canvas, r ui.Rect) {
+	c.FillRoundRect(r, 5, ui.Hex("#1d4ed8"))
+	for i := 0; i < 3; i++ {
+		c.FillRoundRect(ui.Rect{X: r.X + 5, Y: r.Y + 4.5 + float64(i)*4.5, W: 12, H: 3}, 1, ui.Hex("#e3ebfb"))
+	}
+	c.FillRoundRect(ui.Rect{X: r.Right() - 7, Y: r.Bottom() - 7, W: 7, H: 7}, 3.5, ui.Hex("#22c55e"))
+}
+
+// ---- Left bar (#discoveryNav, #migrationNav: .tool-nav.sd-rail) ----
+
+type railBar struct {
+	ui.Node
+	f *Frame
+}
+
+func (b *railBar) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{} }
+
+func (b *railBar) Layout(x *ui.Ctx, r ui.Rect) {
+	b.Bounds = r
+	b.Children = nil
+	if r.W == 0 {
+		return
+	}
+	open := b.f.State.RailOpen
+	area := b.f.State.Area
+	inner := r.W - 10 - 1 // 5 px each side, 1 px right border
+	toggle := newSpot("rail-toggle", "Show tool names", func(x *ui.Ctx, c ui.Canvas, s *spot) {
+		bg := x.Theme.Surface2
+		if x.Hovered(s) {
+			bg = x.Theme.Surface3
+		}
+		c.FillRoundRect(s.Bounds, 6, bg)
+		c.StrokeRoundRect(s.Bounds, 6, 1, x.Theme.LineToken)
+		f := ui12(600)
+		glyph := "»"
+		if b.f.State.RailOpen {
+			glyph = "«"
+		}
+		w := c.MeasureText(f, glyph).W
+		c.Text(f, x.Theme.Ink2, s.Bounds.X+(s.Bounds.W-w)/2, textY(c, f, s.Bounds), glyph)
+	}, b.f.Do.ToggleRail)
+	tw := 34.0
+	tx := r.X + 5
+	if open {
+		tx = r.X + 5 + inner - tw
+	}
+	toggle.Layout(x, ui.Rect{X: tx, Y: r.Y + 7, W: tw, H: 24})
+	b.Children = append(b.Children, toggle)
+
+	y := r.Y + 37
+	for gi, g := range Rails[area] {
+		if open {
+			if gi > 0 {
+				y += 4
+			}
+			y += 22 // the group title row
+		} else if gi > 0 {
+			y += 2
+		}
+		for _, tool := range g.Tools {
+			tool := tool
+			h := 32.0
+			s := newSpot("tool-"+tool.ID, tool.Label, func(x *ui.Ctx, c ui.Canvas, s *spot) {
+				b.paintTool(x, c, s, tool)
+			}, func() {
+				if b.f.Do.SelectTool != nil {
+					b.f.Do.SelectTool(area, tool.ID)
+				}
+			})
+			if !open {
+				s.Tooltip = tool.Label
+			}
+			s.Layout(x, ui.Rect{X: r.X + 5, Y: y, W: inner, H: h})
+			b.Children = append(b.Children, s)
+			y += h + 2
+		}
+	}
+}
+
+func (b *railBar) paintTool(x *ui.Ctx, c ui.Canvas, s *spot, tool Tool) {
+	st := b.f.State
+	active := st.Tool[st.Area] == tool.ID
+	r := s.Bounds
+	ink := x.Theme.Ink2
+	iconCol := ui.Hex("#52647c")
+	if x.Theme.Name == "dark" {
+		iconCol = x.Theme.Ink2
+	}
+	switch {
+	case tool.Primary && st.RailOpen:
+		bg := x.Theme.Primary
+		if x.Hovered(s) {
+			bg = x.Theme.PrimaryHover
+		}
+		c.FillRoundRect(r, 6, bg)
+		ink, iconCol = x.Theme.OnPrimary, x.Theme.OnPrimary
+	case active:
+		c.FillRoundRect(r, 6, x.Theme.PrimarySoft)
+		c.StrokeRoundRect(r, 6, 1, x.Theme.Primary.WithAlpha(0.25))
+		ink, iconCol = x.Theme.OnPrimarySoft, x.Theme.Primary
+	case x.Hovered(s):
+		c.FillRoundRect(r, 6, x.Theme.Surface3)
+	}
+	ui.DrawIcon(c, ui.Icons[tool.Icon], ui.Rect{X: r.X + 8, Y: r.Y + 7, W: 18, H: 18}, iconCol, 1.4)
+	if !st.RailOpen {
+		return
+	}
+	f := ui.Font{Family: "Segoe UI", Size: 13, Weight: 500}
+	label := tool.Label
+	if tool.Primary {
+		label = "+ " + label
+		f.Weight = 600
+	}
+	c.Text(f, ink, r.X+34, textY(c, f, r), label)
+	if tool.Hint != "" {
+		hf := ui.Font{Family: "Segoe UI", Size: 11, Weight: 400}
+		w := c.MeasureText(hf, tool.Hint).W
+		c.Text(hf, x.Theme.Ink2, r.Right()-8-w, textY(c, hf, r), tool.Hint)
+	}
+}
+
+func (b *railBar) Paint(x *ui.Ctx, c ui.Canvas) {
+	c.FillRect(b.Bounds, x.Theme.Surface)
+	c.FillRect(ui.Rect{X: b.Bounds.Right() - 1, Y: b.Bounds.Y, W: 1, H: b.Bounds.H}, x.Theme.LineToken)
+	if b.f.State.RailOpen {
+		y := b.Bounds.Y + 37
+		f := ui.Font{Family: "Segoe UI", Size: 11, Weight: 650}
+		for gi, g := range Rails[b.f.State.Area] {
+			if gi > 0 {
+				y += 4
+			}
+			c.Text(f, x.Theme.Ink2, b.Bounds.X+12, y+4, strings.ToUpper(g.Title))
+			y += 22 + float64(len(g.Tools))*34
+		}
+	}
+	ui.PaintChildren(x, c, &b.Node)
+}
+
+func (b *railBar) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// ---- Status bar (.status-bar) ----
+
+type statusBar struct {
+	ui.Node
+	f *Frame
+}
+
+func (s *statusBar) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{} }
+
+func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
+	s.Bounds = r
+	m := x.Host.Measurer()
+	st := s.f.State
+	f := ui.Font{Family: "Segoe UI", Size: 11, Weight: 400}
+	s.Children = nil
+	px := r.X + 12 + 7 + 5 + m.MeasureText(f, connectedText(st.Connected)).W + 8
+	if st.Activity != "" {
+		af := ui.Font{Family: "Segoe UI", Size: 11, Weight: 500}
+		w := 8 + 5 + 6 + m.MeasureText(af, st.Activity).W + 6 + 6 + 8
+		act := newSpot("activity", st.Activity, func(x *ui.Ctx, c ui.Canvas, sp *spot) {
+			if x.Hovered(sp) {
+				c.FillRoundRect(sp.Bounds, 4, x.Theme.Surface3)
+			}
+			dot := x.Theme.Success
+			if s.f.State.Attention {
+				dot = ui.Hex("#d08a14")
+			}
+			c.FillRoundRect(ui.Rect{X: sp.Bounds.X + 9, Y: sp.Bounds.Y + 7.5, W: 5, H: 5}, 2.5, dot)
+			c.Text(af, x.Theme.Ink2, sp.Bounds.X+20, textY(c, af, sp.Bounds), s.f.State.Activity+"  ▾")
+		}, s.f.Do.OpenActivity)
+		act.Layout(x, ui.Rect{X: px, Y: r.Y + 3, W: w, H: 20})
+		s.Children = append(s.Children, act)
+		px += w + 6
+	}
+	bell := newSpot("alerts", "Alerts", func(x *ui.Ctx, c ui.Canvas, sp *spot) {
+		if x.Hovered(sp) {
+			c.FillRoundRect(sp.Bounds, 8, x.Theme.Surface3)
+		}
+		ui.DrawIcon(c, ui.Icons["bellAlerts"], ui.Rect{X: sp.Bounds.X + 4.5, Y: sp.Bounds.Y + 3.5, W: 13, H: 13}, x.Theme.Ink2, 1.4)
+	}, s.f.Do.OpenAlerts)
+	bell.Layout(x, ui.Rect{X: px, Y: r.Y + 3, W: 22, H: 20})
+	s.Children = append(s.Children, bell)
+
+	tf := f
+	label := themeLabel(st.Dark)
+	tw := m.MeasureText(tf, label).W + 12
+	theme := newSpot("theme", label, func(x *ui.Ctx, c ui.Canvas, sp *spot) {
+		if x.Hovered(sp) {
+			c.FillRoundRect(sp.Bounds, 9, x.Theme.Surface3)
+		}
+		c.Text(tf, x.Theme.Ink2, sp.Bounds.X+6, textY(c, tf, sp.Bounds), themeLabel(s.f.State.Dark))
+	}, s.f.Do.ToggleTheme)
+	theme.Layout(x, ui.Rect{X: r.Right() - 12 - tw, Y: r.Y + 4, W: tw, H: 18})
+	s.Children = append(s.Children, theme)
+}
+
+func connectedText(ok bool) string {
+	if ok {
+		return "Connected"
+	}
+	return "Not connected"
+}
+
+func themeLabel(dark bool) string {
+	if dark {
+		return "Theme: Dark"
+	}
+	return "Theme: Light"
+}
+
+func (s *statusBar) Paint(x *ui.Ctx, c ui.Canvas) {
+	st := s.f.State
+	c.FillRect(s.Bounds, x.Theme.Surface)
+	c.FillRect(ui.Rect{X: s.Bounds.X, Y: s.Bounds.Y, W: s.Bounds.W, H: 1}, x.Theme.LineToken)
+	f := ui.Font{Family: "Segoe UI", Size: 11, Weight: 400}
+	dot := ui.Hex("#42c989")
+	if !st.Connected {
+		dot = x.Theme.Danger
+	}
+	c.FillRoundRect(ui.Rect{X: s.Bounds.X + 12, Y: s.Bounds.Y + 9, W: 7, H: 7}, 3.5, dot)
+	c.Text(f, x.Theme.Ink2, s.Bounds.X+24, textY(c, f, s.Bounds), connectedText(st.Connected))
+	ui.PaintChildren(x, c, &s.Node)
+	if len(s.Children) > 0 {
+		last := s.Children[0].Base().Bounds
+		for _, ch := range s.Children {
+			if ch.Base().ID == "alerts" {
+				last = ch.Base().Bounds
+			}
+		}
+		px := last.Right() + 9
+		for _, t := range []string{st.Computer, st.Agents} {
+			if t == "" {
+				continue
+			}
+			c.Text(f, x.Theme.Ink2, px, textY(c, f, s.Bounds), t)
+			px += c.MeasureText(f, t).W + 8
+		}
+	}
+}
+
+func (s *statusBar) Event(*ui.Ctx, *ui.Event) bool { return false }

@@ -1,0 +1,173 @@
+// Package shell is the native main window's frame: the 40 px top bar, the
+// left bar of the current area, the content area and the 24 px status bar,
+// drawn to the Stage design (rule 323, docs/design/stage-design-standards.md)
+// with the sizes the web window measures at 1366x768 (docs/NATIVE_UI.md).
+//
+// The frame owns no data. The app fills it through State and the callbacks,
+// from the same /api/ answers the page reads.
+package shell
+
+import (
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Area is one of the top bar's areas (the page's #globalTabs).
+type Area string
+
+const (
+	AreaDiscovery Area = "discovery"
+	AreaMigration Area = "migration"
+	AreaReport    Area = "report"
+)
+
+// Areas lists the top bar's areas in the page's order and wording.
+var Areas = []struct {
+	ID    Area
+	Label string
+}{
+	{AreaDiscovery, "Discovery"},
+	{AreaMigration, "Build & Move"},
+	{AreaReport, "Reports"},
+}
+
+// Tool is one left bar entry (the page's .tool-item).
+type Tool struct {
+	ID    string // data-tool
+	Label string
+	Icon  string // a uiIconPaths name
+	// Primary draws the entry as the page's filled "+ New migration" button.
+	Primary bool
+	// Hint is the short state after the label (Copying, Ready, 1 failed).
+	Hint string
+}
+
+// ToolGroup is a titled run of tools (the page's .tool-group).
+type ToolGroup struct {
+	Title string
+	Tools []Tool
+}
+
+// Rails holds each area's left bar groups, as the page's #discoveryNav and
+// #migrationNav show them. Reports has no left bar.
+var Rails = map[Area][]ToolGroup{
+	AreaDiscovery: {
+		{Title: "Servers", Tools: []Tool{
+			{ID: "server", Label: "Servers", Icon: "document"},
+			{ID: "directory", Label: "Directory and Exchange", Icon: "directory"},
+		}},
+		{Title: "Hosts", Tools: []Tool{
+			{ID: "environment", Label: "Virtualization Platforms", Icon: "discover"},
+			{ID: "hosts", Label: "Discovered systems", Icon: "archive"},
+		}},
+	},
+	AreaMigration: {
+		{Title: "Move", Tools: []Tool{
+			{ID: "wizard", Label: "New migration", Icon: "wizard", Primary: true},
+			{ID: "servers", Label: "Jobs", Icon: "servers"},
+		}},
+		{Title: "Build", Tools: []Tool{
+			{ID: "hvbuild", Label: "Build Hyper-V hosts", Icon: "build"},
+			{ID: "dcmove", Label: "Domain controllers", Icon: "domain"},
+			{ID: "convert", Label: "Convert disk images", Icon: "convert"},
+		}},
+	},
+}
+
+// State is what the frame shows. The app changes it and calls Invalidate.
+type State struct {
+	Area Area
+	// Tool is the selected left bar entry per area.
+	Tool map[Area]string
+	// RailOpen shows the left bar with labels (220 px) instead of icons (44 px).
+	RailOpen bool
+	// Fixes is the top bar's "N fix(es)" count; 0 hides the pill.
+	Fixes int
+	// Role is the role chip's text ("HV01 · Admin console").
+	Role string
+	// Connected, Activity and Computer fill the status bar's left side.
+	Connected bool
+	Activity  string
+	Attention bool
+	Computer  string
+	Agents    string
+	Dark      bool
+}
+
+// Callbacks are what the frame's controls do.
+type Callbacks struct {
+	SelectArea   func(Area)
+	SelectTool   func(Area, string)
+	ToggleRail   func()
+	OpenSearch   func()
+	OpenFixes    func()
+	OpenRole     func()
+	OpenSettings func()
+	OpenActivity func()
+	OpenAlerts   func()
+	ToggleTheme  func()
+}
+
+// Frame is the main window's root widget.
+type Frame struct {
+	ui.Node
+	State   *State
+	Do      Callbacks
+	Content ui.Widget
+
+	top    *topBar
+	rail   *railBar
+	status *statusBar
+}
+
+// New makes a frame around content.
+func New(st *State, do Callbacks, content ui.Widget) *Frame {
+	f := &Frame{State: st, Do: do, Content: content}
+	f.top = &topBar{f: f}
+	f.rail = &railBar{f: f}
+	f.status = &statusBar{f: f}
+	f.Children = []ui.Widget{f.top, f.rail, f.status}
+	if content != nil {
+		f.Children = append(f.Children, content)
+	}
+	return f
+}
+
+// Sizes the page measures (docs/NATIVE_UI.md).
+const (
+	TopBarHeight    = 40
+	StatusBarHeight = 24
+	RailClosedWidth = 44
+	RailOpenWidth   = 220
+)
+
+func (f *Frame) railWidth() float64 {
+	if len(Rails[f.State.Area]) == 0 {
+		return 0
+	}
+	if f.State.RailOpen {
+		return RailOpenWidth
+	}
+	return RailClosedWidth
+}
+
+func (f *Frame) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }
+
+func (f *Frame) Layout(x *ui.Ctx, r ui.Rect) {
+	f.Bounds = r
+	f.top.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: TopBarHeight})
+	f.status.Layout(x, ui.Rect{X: r.X, Y: r.Bottom() - StatusBarHeight, W: r.W, H: StatusBarHeight})
+	rw := f.railWidth()
+	mid := ui.Rect{X: r.X, Y: r.Y + TopBarHeight, W: r.W, H: r.H - TopBarHeight - StatusBarHeight}
+	f.rail.Hidden = rw == 0
+	f.rail.Layout(x, ui.Rect{X: mid.X, Y: mid.Y, W: rw, H: mid.H})
+	if f.Content != nil {
+		f.Content.Layout(x, ui.Rect{X: mid.X + rw, Y: mid.Y, W: mid.W - rw, H: mid.H})
+	}
+}
+
+func (f *Frame) Paint(x *ui.Ctx, c ui.Canvas) {
+	c.FillRect(f.Bounds, x.Theme.BgToken)
+	ui.PaintChildren(x, c, &f.Node)
+}
+
+func (f *Frame) Event(*ui.Ctx, *ui.Event) bool { return false }

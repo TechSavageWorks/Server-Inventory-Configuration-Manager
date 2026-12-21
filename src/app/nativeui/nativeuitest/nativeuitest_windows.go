@@ -9,11 +9,11 @@ import (
 	"serverinventory/src/app/nativeui/win32"
 )
 
-// With NTK_PREVIEW_GDI set, previews are measured and drawn by the window's
+// With NATIVE_PREVIEW_GDI set, previews are measured and drawn by the window's
 // own GDI+/GDI code into PNG files: what the native window shows, pixel for
 // pixel, for comparing with the Classic page.
 func init() {
-	if os.Getenv("NTK_PREVIEW_GDI") == "" {
+	if os.Getenv("NATIVE_PREVIEW_GDI") == "" {
 		return
 	}
 	m, err := win32.NewBitmap(1, 1, 1)

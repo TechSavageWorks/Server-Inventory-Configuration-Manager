@@ -316,6 +316,7 @@ type application struct {
 	elevationPending        bool
 	browserCmd              *exec.Cmd
 	webView                 *webViewHost
+	nativeWindowOpen        bool // the native window is open (docs/NATIVE_UI.md)
 	browserProfileDirectory string
 	loadedReportPath        string
 	loadedReportPackage     string
@@ -2649,6 +2650,10 @@ func (a *application) idleMonitor() {
 			if a.webView != nil && a.webView.alive() {
 				idleFor = 0
 			}
+			// The native window's close is authoritative too.
+			if a.nativeWindowOpen {
+				idleFor = 0
+			}
 			// Never abandon a restore part way through an item: wait for the
 			// engine to finish even if the interface has gone away.
 			if a.restore.status == "running" || a.migrate.action != "" {
@@ -3027,6 +3032,10 @@ func runManager() {
 }
 
 func (app *application) openWindow(url, runtimeDir, windowIconPath string) bool {
+	if nativeWindowRequested() && app.openNativeWindow(url) {
+		app.logUpdate("Opened the native window (%s)", nativeWindowEnv)
+		return true
+	}
 	browserCmd, browserProfileDirectory, openErr := openInterfaceURL(url, filepath.Join(runtimeDir, "Browser-"+app.token))
 	if openErr != nil {
 		// Managed PCs often turn off guest browsing. Show the same interface in
