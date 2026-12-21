@@ -147,6 +147,9 @@ func (l *Label) Paint(x *Ctx, c Canvas) {
 func (l *Label) Event(*Ctx, *Event) bool { return false }
 
 // wrapText breaks s into lines no wider than w (overflow-wrap:anywhere for long words).
+// WrapText breaks s into lines no wider than w, as a wrapping label does.
+func WrapText(x *Ctx, f Font, s string, w float64) []string { return wrapText(x, f, s, w) }
+
 func wrapText(x *Ctx, f Font, s string, w float64) []string {
 	var out []string
 	for _, para := range strings.Split(s, "\n") {

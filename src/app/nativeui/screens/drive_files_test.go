@@ -29,6 +29,13 @@ func (a *vsAPI) Get(ctx context.Context, path string, out any) error {
 	if path == "/api/repl/volsync" {
 		return json.Unmarshal([]byte(vsPlanJSON), out)
 	}
+	if strings.HasPrefix(path, "/api/repl/vss?agent=a1&server=FS01") {
+		return json.Unmarshal([]byte(`{"ok":true,"sourceUpdated":"2026-12-20T11:40:00Z","source":{"computer":"FS01","volumes":[
+ {"letter":"D:","diffArea":{"usedBytes":42949672960,"allocatedBytes":42949672960,"maxBytes":-1,"unbounded":true},
+  "shadows":{"previousVersions":14,"persistentBackup":2,"providers":[{"providerName":"Microsoft Software Shadow Copy provider 1.0","count":16}]},
+  "schedule":{"enabled":true,"triggers":[{"kind":"weekly","time":"07:00","days":["Mon","Tue","Wed","Thu","Fri"]},{"kind":"weekly","time":"12:00","days":["Mon","Tue","Wed","Thu","Fri"]}]},
+  "sviFeatures":{"dfsr":true}}]}}`), out)
+	}
 	return a.diAPI.Get(ctx, path, out)
 }
 
@@ -101,7 +108,11 @@ func TestDriveFiles(t *testing.T) {
 		t.Fatalf("%+v", groups)
 	}
 	n := j.openDriveInspector(r, d.Key)
-	q.drain(func() bool { return n.hist.migration != nil })
+	q.drain(func() bool { return n.hist.migration != nil && j.vss != nil && j.vss.get("a1", "FS01") != nil })
+	rowsS, tags := VSSRows(j.vss.get("a1", "FS01").Source.Volumes[0])
+	if rowsS[0][1] != "Unbounded limit (40.0 GB used)" || rowsS[1][1] != "14 Previous Versions, 2 backup snapshots" || rowsS[3][1] != "Mon–Fri at 7:00 AM, 12:00 PM" || len(tags) != 4 {
+		t.Fatal(rowsS, tags)
+	}
 	if n.verSec.Hidden || n.files.sec.Hidden || n.files.title.Text != "Files Waiting for Cutover (3)" || n.retry.Text != "Retry shadow copy" || n.retry.Disabled {
 		t.Fatal("files inspector", n.files.title.Text, n.retry.Text)
 	}

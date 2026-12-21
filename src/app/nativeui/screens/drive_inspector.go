@@ -236,6 +236,7 @@ type DriveInspector struct {
 	verSec  *ui.Box
 	verBox  *ui.Box
 	files   *fileSection
+	vss     *vssSection
 	errSec  *ui.Box
 	errLbl  *ui.Label
 	errText *ui.Label
@@ -298,7 +299,8 @@ func (j *Jobs) openDriveInspector(r JobRow, key string) *DriveInspector {
 	n.verBox = ui.VBox(0)
 	n.verSec = inspSection(ui.Text("Copy verification", 11, ui.WeightBold, ui.ToneMuted), nil, n.verBox)
 	n.files = n.newFileSection()
-	body := ui.VBox(14, n.diag, n.liveSec, n.verSec, n.histSec, n.errSec, n.files.sec)
+	n.vss = n.newVSSSection()
+	body := ui.VBox(14, n.diag, n.liveSec, n.verSec, n.histSec, n.vss.sec, n.errSec, n.files.sec)
 	n.retry = ui.SecondaryButton("Sync disk now", "", n.syncNow)
 	n.primary = ui.PrimaryButton("Open in Replicate servers", nil)
 	n.primary.Disabled, n.primary.Tooltip = true, "Replicate servers opens in the native window in a later step."
@@ -418,6 +420,7 @@ func (n *DriveInspector) render() {
 		}
 	}
 	n.history(*it)
+	n.vss.render(it)
 	n.errSec.Hidden = it.TechError == ""
 	n.errLbl.Text = "Disk Replication Error Detail"
 	if it.Kind == "file" {
