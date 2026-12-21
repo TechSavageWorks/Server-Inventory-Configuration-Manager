@@ -2626,6 +2626,39 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#helpMenuButton').click();const cons=f.page.locator('#mbConsoles');
   await f.page.waitForFunction(()=>/No console is open/.test(document.querySelector('#mbConsoles').title));assert(await cons.isDisabled(),'Consoles is off');await f.page.keyboard.press('Escape');
  }finally{await f.close();}});
+ // Replica checks (rule 360, James 2026-12-21: "replica check UI is busted"):
+ // the weekday boxes had stretched to the input width, so each day's name
+ // wrapped one letter per line and left a gap under the time and wait boxes.
+ await check('Replica checks: one row of day toggles, inputs lined up, no word broken over lines, Save pinned, at every size',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString();
+  const vms=[{id:'vm-a',name:'APP01',wave:1,state:'ready',seeded:true,failures:0,lastSync:now},{id:'vm-b',name:'SQL01',wave:1,state:'ready',seeded:true,failures:0,lastSync:now}];
+  f.plans.plans=[{id:'p1',name:'Migration 2026-11-27-HOST192.0.2.33',server:'vc01.example.com',paused:false,settings:{fixUp:true,startVMs:true},throttle:'no limit',summary:{total:2,waiting:0,copying:0,ready:2,testing:0,scheduled:0,done:0,failed:0},vms}];
+  await vmwareConnected(f);await goPlanVms(f);await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===2,null,{timeout:15000});
+  await goTool(f,'plans');await f.page.locator('#mpRckButton').click();await f.page.waitForSelector('#rckDialog[open]');
+  const broken=()=>f.page.evaluate(()=>{const bad=[],d=document.querySelector('#rckDialog');const w=document.createTreeWalker(d,NodeFilter.SHOW_TEXT);let t;
+   while((t=w.nextNode())){if(!t.parentElement||!t.parentElement.getClientRects().length||t.parentElement.closest('.rck-runs')){continue;}const re=/\S{2,}/g;let m;while((m=re.exec(t.textContent))){const r=document.createRange();r.setStart(t,m.index);r.setEnd(t,m.index+m[0].length);const tops=new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top)));if(tops.size>1){bad.push(m[0]);}}}
+   return [...new Set(bad)];});
+  const shape=()=>f.page.evaluate(()=>{const q=s=>document.querySelector(s).getBoundingClientRect();const days=[...document.querySelectorAll('#rckDays label')].map(l=>l.getBoundingClientRect());
+   const box=[...document.querySelectorAll('#rckDays input')].map(i=>Math.round(i.getBoundingClientRect().width));const foot=q('.rck-foot'),save=q('#rckSave');
+   const browse=document.querySelector('#rckScript').closest('.path-pick').querySelector('.path-pick-button').getBoundingClientRect();
+   return {rows:new Set(days.map(r=>Math.round(r.top))).size,dayH:Math.round(days[0].height),box,at:Math.round(q('#rckAt').top),boot:Math.round(q('#rckBoot').top),atH:Math.round(q('#rckAt').height),dayTop:Math.round(days[0].top),dayBottom:Math.round(days[0].bottom),atBottom:Math.round(q('#rckAt').bottom),
+    svc:Math.round(q('#rckServices').top),ping:Math.round(q('#rckPing').top),script:q('#rckScript'),browse,saveIn:save.bottom<=innerHeight&&save.top>=0&&foot.bottom<=innerHeight+1,text:document.querySelector('#rckDays').textContent};});
+  for(const size of [{width:1440,height:900},{width:1008,height:690},{width:784,height:522}]){await f.page.setViewportSize(size);await f.page.waitForTimeout(200);
+   const s=await shape(),at=size.width+'x'+size.height;
+   assert.equal(s.text,'SunMonTueWedThuFriSat',at+': the days read Sun to Sat');
+   assert(s.box.every(w=>w<=16),at+': day boxes stay small: '+s.box);
+   assert.equal(s.rows,1,at+': the seven days sit on one row');if(size.width>=1000){assert(Math.abs(s.dayBottom-s.atBottom)<=2,at+': the days line up with the time box');}
+   assert.equal(s.at,s.boot,at+': time and wait boxes start at one height');assert.equal(s.svc,s.ping,at+': services and ping boxes start at one height');
+   assert(Math.abs(s.browse.top-s.script.top)<=1&&Math.abs(s.browse.bottom-s.script.bottom)<=1,at+': Browse matches its box: '+JSON.stringify([s.browse,s.script]));
+   assert(s.saveIn,at+': Save stays in view');
+   assert.deepEqual(await broken(),[],at+': no word in the dialog is broken over two lines');
+  }
+  await f.page.setViewportSize({width:1440,height:900});
+  await layoutAt(f,'Replica checks dialog');
+  // A ticked day shows it is on.
+  await f.page.locator('[data-rck-day="1"]').check();await f.page.locator('[data-rck-day="3"]').check();
+  assert(await f.page.locator('#rckDays label:has([data-rck-day="1"])').evaluate(l=>getComputedStyle(l).fontWeight>=600),'a ticked day stands out');
+ }finally{await f.close();}});
  await check('Migration plans: a boot order cuts over or tests the VMs group by group, and a run on hold offers Retry, Continue and Stop',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString();
   const vm=(id,name,wave,o)=>Object.assign({id,name,wave,state:'ready',seeded:true,failures:0,lastSync:now},o);
