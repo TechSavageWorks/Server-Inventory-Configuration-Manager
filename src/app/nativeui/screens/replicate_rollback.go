@@ -591,3 +591,20 @@ func (w *fmWin) draw() {
 	}
 	w.r.relayout()
 }
+
+// OpenRollbackIn opens a live target move's Roll back from another screen
+// of the same window (the Roll back tool's live rows), reading the
+// replication state first when this screen has not.
+func (r *Replicate) OpenRollbackIn(x *ui.Ctx, agent, job string) {
+	if r.ctx == nil {
+		r.ctx = x
+	}
+	if _, _, ok := r.job(agent, job); ok {
+		r.openRollback(agent, job)
+		return
+	}
+	go func() {
+		r.load()
+		r.onUI(func() { r.openRollback(agent, job) })
+	}()
+}

@@ -90,9 +90,26 @@ func (app *application) openNativeWindow(address string) bool {
 	hvb := screens.NewHvBuild(client)
 	hvb.Relayout = relayout
 	hvb.Places = jobs.Places
+	hvb.OpenCheckpoints = func() {
+		if win != nil {
+			jobs.OpenCheckpoints(&win.UI.Ctx)
+		}
+	}
 	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
 	}
+	shares := screens.NewMoveShares(client)
+	shares.Relayout = relayout
+	folders := screens.NewReplicateFolders(client)
+	folders.Relayout = relayout
+	folders.Places = jobs.Places
+	rb := screens.NewRollback(client)
+	rb.Relayout = relayout
+	rb.Places = jobs.Places
+	rb.Jobs = jobs
+	bk := screens.NewBackups(client)
+	bk.Relayout = relayout
+	bk.Places = jobs.Places
 	disc := screens.NewDiscovery(client, jobs.Places)
 	disc.SetPost(nil, relayout)
 	var frame *shell.Frame
@@ -143,6 +160,32 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()
 	}
+	// Move file shares and Replicate folders (screens/shares*.go,
+	// folders*.go) switch between each other and open their Jobs rows.
+	shares.OpenTool = wizard.OpenTool
+	folders.OpenTool = wizard.OpenTool
+	shares.OpenJobs = func(key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor("", "", key)
+	}
+	jobs.OpenTask = func(which string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, screens.TaskTool(which)
+		show()
+		if strings.HasPrefix(which, "files|") {
+			folders.Pick(strings.TrimPrefix(which, "files|"))
+		}
+	}
+	wizard.NewFolderJob = func() {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "files"
+		show()
+		folders.OpenWizard(nil, func(saved bool) {
+			if !saved && st.Area == shell.AreaMigration && st.Tool[shell.AreaMigration] == "files" {
+				st.Tool[shell.AreaMigration] = "wizard"
+				show()
+			}
+		})
+	}
 	disc.OpenTool = func(tool string) {
 		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, tool
 		show()
@@ -161,6 +204,11 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Area = shell.AreaReport
 		reports.SetView("viewer")
 		show()
+	}
+	rb.OpenLive = func(agent, job string) {
+		if win != nil {
+			rep.OpenRollbackIn(&win.UI.Ctx, agent, job)
+		}
 	}
 	show = func() {
 		var want ui.Widget = content
@@ -211,6 +259,30 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			reports.Stop()
 		}
+		if st.Area == shell.AreaMigration && tool == "shares" {
+			want = shares
+			shares.Start()
+		} else {
+			shares.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "files" {
+			want = folders
+			folders.Start()
+		} else {
+			folders.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "backups" {
+			want = bk
+			bk.Start()
+		} else {
+			bk.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "rollback" {
+			want = rb
+			rb.Start()
+		} else {
+			rb.Stop()
+		}
 		if st.Area == shell.AreaMigration && tool == "hvbuild" {
 			want = hvb
 			hvb.Start()
@@ -236,6 +308,10 @@ func (app *application) openNativeWindow(address string) bool {
 			show()
 		},
 		Act: map[string]func(){
+			"mbRollback": func() {
+				st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "rollback"
+				show()
+			},
 			"mbGrow": func() {
 				if win != nil {
 					screens.OpenGrowWindow(&win.UI.Ctx, client, win.Post, relayout, screens.GrowOpts{})
@@ -272,12 +348,43 @@ func (app *application) openNativeWindow(address string) bool {
 			setDark(false)
 		}
 	}
+	// The "Needs you" drawer: fixes waiting on you, then Alerts (the bell,
+	// Alerts… in the app menu and Settings' Open Alerts…).
+	toasts := screens.NewToaster(ctxOf)
+	var alerts *screens.Alerts
+	appMenu.Act["mbAlerts"] = func() {
+		x := ctxOf()
+		if x == nil {
+			return
+		}
+		if alerts != nil {
+			alerts.Close()
+		}
+		alerts = screens.OpenAlerts(x, client, win.Post, screens.AlertsOpts{
+			Places: jobs.Places,
+			Notice: toasts.Notice,
+			Fixes: func() []screens.AlertFix {
+				fixes := jobs.Fixes()
+				for i := range fixes {
+					open := fixes[i].Open
+					fixes[i].Open = func() {
+						st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+						show()
+						open()
+					}
+				}
+				return fixes
+			},
+		})
+	}
 	openSettings := func(tab string) {
 		if x := ctxOf(); x != nil {
 			screens.OpenSettings(x, client, win.Post, tab, screens.SettingsOpts{Updates: upd, Applied: applyTheme, OpenAlerts: appMenu.Act["mbAlerts"]})
 		}
 	}
 	upd.Ctx = ctxOf
+	// The page's short pop-up notices (#appNotice) as native toasts.
+	upd.Notice = toasts.Notice
 	upd.OpenSettings = openSettings
 	upd.OnUI = applyTheme
 	appMenu.Act["helpSettings"] = func() { openSettings("") }
@@ -289,7 +396,13 @@ func (app *application) openNativeWindow(address string) bool {
 			screens.OpenSupportBundle(x, client, win.Post)
 		}
 	}
+	// Ctrl+K and the top bar's Search open the command palette (#cmdDialog).
+	appMenu.Act["toggleTheme"] = func() { setDark(!st.Dark) }
+	nav := &screens.CmdNav{Go: appMenu.Go, Act: appMenu.Act, Jobs: jobs, Reports: reports, Disc: disc, Now: time.Now, Ctx: ctxOf, Notice: toasts.Notice}
+	var palette *screens.CmdPalette
+	openPalette := func() { palette = nav.Open(ctxOf(), palette) }
 	frame = shell.New(st, shell.Callbacks{
+		OpenSearch: openPalette,
 		OpenSettings: func() {
 			if win == nil {
 				return
@@ -298,6 +411,7 @@ func (app *application) openNativeWindow(address string) bool {
 				appMenu.Open(&win.UI.Ctx, r)
 			}
 		},
+		OpenAlerts: func() { appMenu.Act["mbAlerts"]() },
 		OpenRole: func() {
 			if win != nil {
 				rep.OpenHereIn(&win.UI.Ctx)
@@ -337,8 +451,18 @@ func (app *application) openNativeWindow(address string) bool {
 				role.Start()
 				upd.Post = w.Post
 				upd.Start()
-				w.UI.Shortcut = appMenu.Shortcut
+				w.UI.Shortcut = func(x *ui.Ctx, e *ui.Event) bool {
+					if e.Kind == ui.KeyDown && e.Ctrl() && !e.Alt() && e.Key == ui.Key('K') {
+						openPalette()
+						return true
+					}
+					return appMenu.Shortcut(x, e)
+				}
 				hvb.Post = w.Post
+				shares.Post = w.Post
+				folders.Post = w.Post
+				rb.Post = w.Post
+				bk.Post = w.Post
 				disc.SetPost(w.Post, relayout)
 				jobs.Background()
 				jobsNet.Start()

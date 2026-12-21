@@ -537,7 +537,9 @@ type StatTiles struct {
 	Tiles  [][3]string // key, label, tone
 	Counts map[string]int
 	OnPick func(key string)
-	hover  int
+	// Pressed is the tile shown as the list's filter (aria-pressed).
+	Pressed string
+	hover   int
 }
 
 var statTone = map[string][2]ui.Color{
@@ -577,8 +579,13 @@ func (s *StatTiles) Paint(x *ui.Ctx, c ui.Canvas) {
 		if n > 0 && x.Hovered(s) && s.hover == i {
 			border = ui.Hex("#9db8e6")
 		}
-		c.FillRoundRect(r, 9, t.Themed(col[0], ui.TwinFill))
-		c.StrokeRoundRect(r, 9, 1, t.Themed(border, ui.TwinFill))
+		if s.Pressed != "" && s.Pressed == tl[0] {
+			c.FillRoundRect(r, 9, t.Themed(ui.Hex("#f7faff"), ui.TwinFill))
+			c.StrokeRoundRect(r, 9, 2, ui.Hex("#2563eb"))
+		} else {
+			c.FillRoundRect(r, 9, t.Themed(col[0], ui.TwinFill))
+			c.StrokeRoundRect(r, 9, 1, t.Themed(border, ui.TwinFill))
+		}
 		ink := ui.Hex("#1b2942")
 		if n == 0 {
 			ink = ui.Hex("#52647c")
