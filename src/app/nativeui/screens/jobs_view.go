@@ -710,6 +710,11 @@ func (j *Jobs) showPane() {
 				lines = append(lines, ui.HBox(8, k, v))
 			}
 		}
+		if r.Kind == "plan" {
+			if rb := j.rckBox(r); rb != nil {
+				lines = append(lines, rb)
+			}
+		}
 	}
 	j.body.Children = lines
 	j.tasks.Head = "Next step"

@@ -103,16 +103,9 @@ type PlanMore struct {
 
 // PlansMore is GET /api/plans as Jobs reads it.
 type PlansMore struct {
-	Plans         []PlanMore `json:"plans"`
-	Cutovers      []CxNow    `json:"cutovers"`
-	ReplicaChecks struct {
-		Active *struct {
-			PlanID   string `json:"planId"`
-			VMID     string `json:"vmId"`
-			State    string `json:"state"`
-			StepText string `json:"stepText"`
-		} `json:"active"`
-	} `json:"replicaChecks"`
+	Plans         []PlanMore    `json:"plans"`
+	Cutovers      []CxNow       `json:"cutovers"`
+	ReplicaChecks ReplicaChecks `json:"replicaChecks"`
 }
 
 // AfterCutover is the fix-ups, role checks and guest account of
