@@ -47,6 +47,9 @@ type Jobs struct {
 	search               *ui.TextField
 	stateSel, movedSel   *ui.Select
 	list                 *ui.List
+	srv                  *ui.List
+	groups               []ServerGroup
+	servers              bool
 	pane                 *ui.DetailsPane
 	body                 *ui.Box
 	tasks                *ui.TaskList
@@ -76,7 +79,7 @@ func NewJobs(api API) *Jobs {
 		j.stateSel.Value = j.filter
 		j.refresh()
 	}
-	j.view = ui.NewSegSwitch([]string{"Jobs", "Servers"}, nil)
+	j.view = ui.NewSegSwitch([]string{"Jobs", "Servers"}, func(i int) { j.setMode(i == 1) })
 	j.search = ui.NewTextField("Filter servers", func(s string) { j.text = strings.TrimSpace(s); j.refresh() })
 	j.search.Search, j.search.FixedW = true, 200
 	j.stateSel = ui.NewSelect(stateOptions, "", func(v string) { j.filter = v; j.refresh() })
@@ -93,13 +96,23 @@ func NewJobs(api API) *Jobs {
 	j.list.Empty = "Nothing here yet."
 	j.list.OnSelect = func(string) { j.actErr, j.note = "", ""; j.showPane() }
 	j.list.OnChecked = func() { j.showPane(); j.relayout() }
+	j.srv = ui.NewList(j.serverColumns(), func() []string {
+		keys := make([]string, len(j.groups))
+		for i, g := range j.groups {
+			keys[i] = g.Key
+		}
+		return keys
+	})
+	j.srv.RowH, j.srv.Grow, j.srv.Hidden = 28.2, 1, true
+	j.srv.Empty = "Nothing here yet."
+	j.srv.OnSelect = j.pickServer
 
 	j.body = ui.VBox(8)
 	j.tasks = &ui.TaskList{}
 	j.pane = ui.NewDetailsPane(j.body, j.tasks)
 
 	gap := func(h float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, h; return g }
-	root := ui.VBox(0, j.tiles, gap(16), bar, gap(24), j.list, gap(8), j.pane)
+	root := ui.VBox(0, j.tiles, gap(16), bar, gap(24), j.list, j.srv, gap(8), j.pane)
 	root.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}
 	j.Children = []ui.Widget{root}
 	j.Grow = 1
@@ -308,6 +321,7 @@ func (j *Jobs) refresh() {
 		}
 	}
 	j.tiles.Selected = sel
+	j.groups = ServerGroups(rows)
 	j.keys = j.keys[:0]
 	for _, r := range rows {
 		if TileMatch(j.filter, r) && MethodMatch(j.method, r) && TextMatch(j.text, r) {

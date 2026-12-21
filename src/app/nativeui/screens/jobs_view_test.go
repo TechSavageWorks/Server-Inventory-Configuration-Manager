@@ -390,3 +390,46 @@ func rctRound() *struct {
 	_ = json.Unmarshal([]byte(`{"lastRound":{"lastMode":"changed","lastVia":"rct"}}`), &r)
 	return r.LastRound
 }
+
+func TestServersView(t *testing.T) {
+	api := &fakeAPI{rows: append(sampleRows(), JobRow{Key: "agent:a9", Kind: "agent", Name: "dc01", State: "unreachable", StateText: "Not answering", Reason: "No answer", Percent: -1})}
+	j := NewJobs(api)
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.load()
+	if len(j.groups) != 5 || j.groups[1].Key != "dc01" || len(j.groups[1].Rows) != 2 {
+		t.Fatalf("groups %+v", j.groups)
+	}
+	dc := j.groups[1].Rows
+	if ServerRole(dc) != "Source · agent" || ServerJobs(dc) != "1" {
+		t.Fatal(ServerRole(dc), ServerJobs(dc))
+	}
+	if c, tone := ServerConn(dc); c != "Not answering" || tone != "warn" {
+		t.Fatal(c)
+	}
+	if _, need := ServerNeed(dc); need != "Not answering" {
+		t.Fatal(need)
+	}
+	if c, _ := ServerConn(j.group("sql01").Rows); c != "Not set up" || ServerRole(j.group("sql01").Rows) != "Found in Discovery" {
+		t.Fatal(c)
+	}
+	j.view.Pick(1)
+	if !j.list.Hidden || j.srv.Hidden {
+		t.Fatal("servers list not shown")
+	}
+	j.srv.OnSelect("fs01")
+	if j.list.Selected != "job:a3:FS01" {
+		t.Fatal(j.list.Selected)
+	}
+	nativeuitest.LoadIcons(t)
+	for _, th := range []struct {
+		name string
+		t    ui.Theme
+	}{{"light", ui.Light}, {"dark", ui.Dark}} {
+		st := &shell.State{Area: shell.AreaMigration, Tool: map[shell.Area]string{shell.AreaMigration: "servers"}, Connected: true, Computer: "ADMIN01"}
+		f := shell.New(st, shell.Callbacks{}, j)
+		uu := ui.NewUI(th.t, nativeuitest.NewHost(), f)
+		uu.Resize(ui.Size{W: 1366, H: 768})
+		nativeuitest.Render(t, uu, ui.Size{W: 1366, H: 768}, "live-servers-"+th.name)
+	}
+}
