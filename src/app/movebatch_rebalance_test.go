@@ -115,6 +115,14 @@ func TestRebalanceMovesThenCutsOver(t *testing.T) {
 	target := &mbRebalanceFake{mbPlaceFakeTarget: place}
 	runner, now := mbTestRunner(t, fake)
 	runner.target = target
+	// Sweep starts copy rounds in the background that save plans.json; let
+	// them finish before the temporary folder is removed (cleanups run in
+	// reverse order, so this runs before TempDir's).
+	t.Cleanup(func() {
+		for end := time.Now().Add(10 * time.Second); runner.Busy() && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
 	plan, _ := runner.Create("Wave 1", "vc", mbSettings{StartAt: *now, SyncMinutes: 30, Concurrency: 2, StartVMs: true}, mbVMs("sql01"))
 	runner.Sweep()
 	p, err := runner.Placement(context.Background(), plan.ID, "vm-sql01")
@@ -129,8 +137,13 @@ func TestRebalanceMovesThenCutsOver(t *testing.T) {
 		t.Fatalf("%v %+v", err, r)
 	}
 	runner.RunRebalance(plan.ID, "vm-sql01", *r)
+	// RunRebalance schedules the cutover and starts a sweep in the
+	// background, so wait for that cutover to finish before checking.
 	vm := mbSnapshotVM(runner, plan.ID, "vm-sql01")
-	if len(target.moved) != 1 || vm.Rebalance == nil || vm.Rebalance.State != "done" || vm.Node != "HV-HOST01" || vm.CutoverAt.IsZero() {
+	for end := time.Now().Add(10 * time.Second); (vm.CutOver.IsZero() || runner.Busy()) && time.Now().Before(end); vm = mbSnapshotVM(runner, plan.ID, "vm-sql01") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(target.moved) != 1 || vm.Rebalance == nil || vm.Rebalance.State != "done" || vm.Node != "HV-HOST01" || vm.CutOver.IsZero() {
 		t.Fatalf("moved %v vm %+v run %+v", target.moved, vm, vm.Rebalance)
 	}
 	// A failed move stops and says so.
