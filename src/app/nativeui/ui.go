@@ -111,9 +111,13 @@ type Overlay struct {
 	Dismiss func()
 	// Anchor positions a popup: Place returns its rectangle in the window.
 	Place func(x *Ctx, window Rect) Rect
+	// Motion is how the overlay opens (motion.go); MotionNone appears at once.
+	Motion MotionKind
 	// restore is the focus to return to when the overlay closes.
 	restore        Widget
 	pressedOutside bool
+	enter          *Transition
+	shifted        Point // the offset the widget is laid out at now
 }
 
 // UI is one window's interface: a root widget plus overlays.
@@ -186,6 +190,7 @@ func (u *UI) Layout() {
 			r = Rect{(win.W - s.W) / 2, (win.H - s.H) / 2, s.W, s.H}
 		}
 		o.Widget.Layout(x, r)
+		o.shifted = Point{}
 	}
 }
 
@@ -205,10 +210,18 @@ func (u *UI) Paint(c Canvas) {
 		u.Root.Paint(x, c)
 	}
 	for _, o := range u.overlays {
-		if o.Modal {
-			c.FillRect(win, x.Theme.Backdrop)
+		a := o.enter.Opacity()
+		if off := o.enter.Offset(); off != o.shifted {
+			// Draw (and hit-test) the opening overlay where it is in its
+			// animation; the last frame puts it back in its place.
+			b := o.Widget.Base().Bounds
+			o.Widget.Layout(x, b.Offset(off.X-o.shifted.X, off.Y-o.shifted.Y))
+			o.shifted = off
 		}
-		o.Widget.Paint(x, c)
+		if o.Modal {
+			c.FillRect(win, x.Theme.Backdrop.WithAlpha(a))
+		}
+		WithOpacity(c, a, func() { o.Widget.Paint(x, c) })
 	}
 	u.paintFileDrop(c, win)
 	u.paintCopyDragHint(c, win)
@@ -223,6 +236,8 @@ func (u *UI) Open(o *Overlay) (close func()) {
 	o.restore = u.focus
 	u.overlays = append(u.overlays, o)
 	u.Layout()
+	o.shifted = Point{}
+	o.enter = StartTransition(u.Ctx.Host, o.Motion)
 	if o.Modal {
 		u.SetFocus(firstFocusable(o.Widget))
 	}
@@ -234,6 +249,7 @@ func (u *UI) Open(o *Overlay) (close func()) {
 func (u *UI) CloseOverlay(o *Overlay) {
 	for i, have := range u.overlays {
 		if have == o {
+			o.enter.Cancel() // closing never animates
 			u.overlays = append(u.overlays[:i], u.overlays[i+1:]...)
 			if o.restore != nil {
 				u.SetFocus(o.restore)

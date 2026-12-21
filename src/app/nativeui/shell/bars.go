@@ -14,6 +14,18 @@ type spot struct {
 	ui.Node
 	draw  func(x *ui.Ctx, c ui.Canvas, s *spot)
 	click func()
+	// after runs once click has run, with the window's context (the content fade).
+	after func(x *ui.Ctx)
+}
+
+func (s *spot) activate(x *ui.Ctx) {
+	if s.click != nil {
+		s.click()
+	}
+	if s.after != nil {
+		s.after(x)
+	}
+	x.Invalidate()
 }
 
 func newSpot(id, label string, draw func(*ui.Ctx, ui.Canvas, *spot), click func()) *spot {
@@ -37,16 +49,10 @@ func (s *spot) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft && s.Bounds.Contains(e.Pos):
-		if s.click != nil {
-			s.click()
-		}
-		x.Invalidate()
+		s.activate(x)
 		return true
 	case e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace):
-		if s.click != nil {
-			s.click()
-		}
-		x.Invalidate()
+		s.activate(x)
 		return true
 	case e.Kind == ui.MouseMove, e.Kind == ui.MouseLeave:
 		x.Invalidate()
@@ -107,6 +113,7 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 				t.f.Do.SelectArea(a.ID)
 			}
 		})
+		s.after = t.f.contentEntered
 		s.Layout(x, ui.Rect{X: tx, Y: r.Y + 10, W: widths[i], H: 22})
 		kids = append(kids, s)
 		tx += widths[i] + 4
@@ -274,6 +281,7 @@ func (b *railBar) Layout(x *ui.Ctx, r ui.Rect) {
 			if !open {
 				s.Tooltip = tool.Label
 			}
+			s.after = b.f.contentEntered
 			s.Layout(x, ui.Rect{X: r.X + 5, Y: y, W: inner, H: h})
 			b.Children = append(b.Children, s)
 			y += h + 2

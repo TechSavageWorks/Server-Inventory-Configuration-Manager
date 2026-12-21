@@ -117,6 +117,14 @@ type Frame struct {
 	top    *topBar
 	rail   *railBar
 	status *statusBar
+	enter  *ui.Enter
+}
+
+// contentEntered fades the content in after a tab or tool switch (rule 356).
+func (f *Frame) contentEntered(x *ui.Ctx) {
+	if f.enter != nil {
+		f.enter.Show(x)
+	}
 }
 
 // New makes a frame around content.
@@ -127,7 +135,8 @@ func New(st *State, do Callbacks, content ui.Widget) *Frame {
 	f.status = &statusBar{f: f}
 	f.Children = []ui.Widget{f.top, f.rail, f.status}
 	if content != nil {
-		f.Children = append(f.Children, content)
+		f.enter = ui.NewEnter(content)
+		f.Children = append(f.Children, f.enter)
 	}
 	return f
 }
@@ -160,8 +169,8 @@ func (f *Frame) Layout(x *ui.Ctx, r ui.Rect) {
 	mid := ui.Rect{X: r.X, Y: r.Y + TopBarHeight, W: r.W, H: r.H - TopBarHeight - StatusBarHeight}
 	f.rail.Hidden = rw == 0
 	f.rail.Layout(x, ui.Rect{X: mid.X, Y: mid.Y, W: rw, H: mid.H})
-	if f.Content != nil {
-		f.Content.Layout(x, ui.Rect{X: mid.X + rw, Y: mid.Y, W: mid.W - rw, H: mid.H})
+	if f.enter != nil {
+		f.enter.Layout(x, ui.Rect{X: mid.X + rw, Y: mid.Y, W: mid.W - rw, H: mid.H})
 	}
 }
 

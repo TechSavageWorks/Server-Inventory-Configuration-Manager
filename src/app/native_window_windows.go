@@ -6,8 +6,11 @@ import (
 	"context"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
+	"unsafe"
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/engine"
@@ -69,6 +72,8 @@ func (app *application) openNativeWindow(address string) bool {
 		},
 	}, content)
 
+	ui.Motion.HostReason = nativeMotionHostReason()
+
 	opened := make(chan bool, 1)
 	go func() {
 		win32.EnableDPIAwareness()
@@ -117,4 +122,31 @@ func nativeTheme(dark bool) ui.Theme {
 func hostNameOrEmpty() string {
 	name, _ := os.Hostname()
 	return name
+}
+
+var (
+	nativeUser32           = syscall.NewLazyDLL("user32.dll")
+	nativeGetSystemMetrics = nativeUser32.NewProc("GetSystemMetrics")
+	nativeSPI              = nativeUser32.NewProc("SystemParametersInfoW")
+)
+
+// nativeMotionHostReason is why the native window should stay still on this
+// computer under Automatic (rule 356): Windows set not to show animations,
+// a Remote Desktop session, or two or fewer processors. PR 1197's
+// ui_motion_windows.go adds the same verdict to the backend (with Server Core
+// and memory); once main has it, read motionHost from the state instead.
+func nativeMotionHostReason() string {
+	const smRemoteSession = 0x1000
+	const spiGetClientAreaAnimation = 0x1042
+	var animate int32 = 1
+	if r, _, _ := nativeSPI.Call(spiGetClientAreaAnimation, 0, uintptr(unsafe.Pointer(&animate)), 0); r != 0 && animate == 0 {
+		return "Windows is set not to show animations."
+	}
+	if r, _, _ := nativeGetSystemMetrics.Call(smRemoteSession); r != 0 {
+		return "This is a Remote Desktop session."
+	}
+	if runtime.NumCPU() <= 2 {
+		return "This computer has two or fewer processors."
+	}
+	return ""
 }

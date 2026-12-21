@@ -23,7 +23,7 @@ Copied from TechSavageWorks/network-toolkit `internal/nativeui` at commit `91886
 ## Rules for native screens
 
 - Match the web page pixel for pixel at 100% (sizes, padding, colors, fonts, states, keyboard, right-click menus). Read the page's CSS and JavaScript for the screen first, and follow every owner rule in `docs/agents/` for it.
-- Drawers, opening windows and tabs animate gently, as the web interface does, and skip the animation on slow systems, over Remote Desktop and when Windows' "Show animations" setting is off (James, 2026-12-21).
+- Drawers, opening windows and tabs animate gently, as the web interface does (rule 356, PR 1197), and skip the animation on slow systems, over Remote Desktop and when Windows' "Show animations" setting is off (James, 2026-12-21). `nativeui/motion.go` has the same kinds and times (drawer 180 ms slide 24 px, window 160 ms settle 6 px, menu 120 ms, tab fade 140 ms, `cubic-bezier(0.16, 1, 0.3, 1)`), opening only, the same Automatic / On / Off policy and the same stutter rule (three of the last six openings with a frame gap over 70 ms). Set an overlay's `Motion`; wrap switched content in `ui.Enter`. Until PR 1197 reaches main, the native window works out the host reason itself (`nativeMotionHostReason`); afterwards it reads `motionHost` and the `motion` setting from the backend.
 - UI code runs on the window thread only. Backend calls run in goroutines and come back through `Window.Post`.
 - Never hold all rows or all text in widgets: tables and text views are virtualized.
 - The parity check (stage 4) fails while any `/api/` route the page calls has no native caller.
