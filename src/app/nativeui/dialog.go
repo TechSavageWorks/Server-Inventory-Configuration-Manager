@@ -48,6 +48,10 @@ func (d *Dialog) UseCloseText(text string) {
 	}
 }
 
+// CloseTextButton is the header's text Close after UseCloseText, so a
+// window can give it its own size (.shortcuts-head's 28 px button).
+func (d *Dialog) CloseTextButton() *Button { return d.closeText }
+
 // SetHeadActions puts buttons in the header, 8 px apart, before Close.
 func (d *Dialog) SetHeadActions(ws ...Widget) {
 	keep := d.Children[:0]

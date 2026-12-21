@@ -79,6 +79,8 @@ func (app *application) openNativeWindow(address string) bool {
 	dcs.Relayout = relayout
 	reports := screens.NewReportsArea(client, jobs.Places)
 	reports.Relayout = relayout
+	upd := screens.NewUpdater(client)
+	upd.Relayout = relayout
 	role := screens.NewRoleChip(client)
 	role.OnReplicate = func() bool { return st.Area == shell.AreaMigration && st.Tool[shell.AreaMigration] == "replicate" }
 	role.Changed = func(text, title, tone string) {
@@ -229,6 +231,52 @@ func (app *application) openNativeWindow(address string) bool {
 			},
 		},
 	}
+	ctxOf := func() *ui.Ctx {
+		if win == nil {
+			return nil
+		}
+		return &win.UI.Ctx
+	}
+	setDark := func(dark bool) {
+		st.Dark = dark
+		if win != nil {
+			win.SetDark(dark)
+			win.UI.SetTheme(nativeTheme(dark))
+			relayout()
+		}
+	}
+	// Help > Settings > Appearance: Light and Dark set the window's theme;
+	// Follow Windows keeps the one it has.
+	themeSet := ""
+	applyTheme := func(u screens.SetUI) {
+		if u.Theme == themeSet {
+			return
+		}
+		themeSet = u.Theme
+		switch u.Theme {
+		case "dark":
+			setDark(true)
+		case "light":
+			setDark(false)
+		}
+	}
+	openSettings := func(tab string) {
+		if x := ctxOf(); x != nil {
+			screens.OpenSettings(x, client, win.Post, tab, screens.SettingsOpts{Updates: upd, Applied: applyTheme, OpenAlerts: appMenu.Act["mbAlerts"]})
+		}
+	}
+	upd.Ctx = ctxOf
+	upd.OpenSettings = openSettings
+	upd.OnUI = applyTheme
+	appMenu.Act["helpSettings"] = func() { openSettings("") }
+	appMenu.Act["helpAbout"] = func() { upd.OpenAbout(appVersion, collectorVersion, false) }
+	appMenu.Act["helpCheckUpdates"] = func() { upd.OpenAbout(appVersion, collectorVersion, true) }
+	appMenu.Act["helpShortcuts"] = func() { screens.OpenShortcuts(ctxOf()) }
+	appMenu.Act["helpSupport"] = func() {
+		if x := ctxOf(); x != nil {
+			screens.OpenSupportBundle(x, client, win.Post)
+		}
+	}
 	frame = shell.New(st, shell.Callbacks{
 		OpenSettings: func() {
 			if win == nil {
@@ -246,15 +294,9 @@ func (app *application) openNativeWindow(address string) bool {
 		SelectArea: func(a shell.Area) { st.Area = a; show() },
 		SelectTool: func(a shell.Area, id string) { st.Tool[a] = id; show() },
 		ToggleRail: func() { st.RailOpen = !st.RailOpen; relayout() },
-		ToggleTheme: func() {
-			st.Dark = !st.Dark
-			if win != nil {
-				win.SetDark(st.Dark)
-				win.UI.SetTheme(nativeTheme(st.Dark))
-				relayout()
-			}
-		},
+		ToggleTheme: func() { setDark(!st.Dark) },
 	}, content)
+	frame.SetBanner(upd.Banner)
 	// Network now sits in the status bar (#asBwBox, moved there by the page).
 	jobsNet := screens.NewJobsNet(jobs)
 	frame.SetNet(jobsNet.W)
@@ -281,6 +323,8 @@ func (app *application) openNativeWindow(address string) bool {
 				reports.Post = w.Post
 				role.Post = w.Post
 				role.Start()
+				upd.Post = w.Post
+				upd.Start()
 				w.UI.Shortcut = appMenu.Shortcut
 				hvb.Post = w.Post
 				disc.SetPost(w.Post, relayout)
