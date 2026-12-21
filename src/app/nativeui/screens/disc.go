@@ -14,6 +14,7 @@ type Discovery struct {
 	Hosts     *Hosts
 	Directory *Directory
 	Servers   *Servers
+	Vm        *VmPlatforms
 
 	// BuildFrom drafts Build Hyper-V hosts from host records (haBuildFrom);
 	// OpenReport shows Report Viewer.
@@ -24,6 +25,12 @@ type Discovery struct {
 	// OpenArea switches to a tool of another area (Build Hyper-V hosts).
 	OpenTool func(tool string)
 	OpenArea func(area, tool string)
+	// MigrateVMs opens New migration with the VMs ticked (nwStartWithVMs);
+	// MoveVMs opens Move VMs for a VM. Unset, their tasks are not offered.
+	MigrateVMs func(ids []string)
+	MoveVMs    func(id string)
+	// OpenTidy opens Help > Settings' Move earlier output here.
+	OpenTidy func()
 
 	tools map[string]discTool
 }
@@ -69,7 +76,16 @@ func NewDiscovery(api API, places *Places) *Discovery {
 			d.OpenArea("migration", "hvbuild")
 		}
 	}
-	d.tools = map[string]discTool{"hosts": d.Hosts, "directory": d.Directory, "server": d.Servers}
+	d.Vm = NewVmPlatforms(api)
+	d.Vm.Places = places
+	d.Vm.ReadServers = func(names []string) {
+		d.Servers.Prefer("others")
+		if d.OpenTool != nil {
+			d.OpenTool("server")
+		}
+		d.Servers.List.ReadNames(names)
+	}
+	d.tools = map[string]discTool{"hosts": d.Hosts, "directory": d.Directory, "server": d.Servers, "environment": d.Vm}
 	return d
 }
 
@@ -78,17 +94,20 @@ func (d *Discovery) SetPost(post func(func()), relayout func()) {
 	d.Hosts.Post, d.Hosts.Relayout = post, relayout
 	d.Directory.Post, d.Directory.Relayout = post, relayout
 	d.Servers.SetPost(post, relayout)
+	d.Vm.Post, d.Vm.Relayout = post, relayout
 }
 
 // SetNow sets the clock (tests).
 func (d *Discovery) SetNow(now func() time.Time) {
 	d.Hosts.Now, d.Directory.Now = now, now
 	d.Servers.SetNow(now)
+	d.Vm.Now = now
 }
 
 // Show starts tool and stops the rest; it returns the tool's screen, or nil
 // for a tool not ported yet.
 func (d *Discovery) Show(tool string) ui.Widget {
+	d.Vm.MigrateVMs, d.Vm.MoveVMs, d.Vm.OpenTidy = d.MigrateVMs, d.MoveVMs, d.OpenTidy
 	var out ui.Widget
 	for id, t := range d.tools {
 		if id == tool {

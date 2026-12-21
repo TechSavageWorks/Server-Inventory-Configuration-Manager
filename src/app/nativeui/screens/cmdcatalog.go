@@ -200,6 +200,31 @@ func (n *CmdNav) Catalog() []CmdItem {
 		}
 	}
 
+	// Virtualization Platforms' VMs and hosts (vmInventory).
+	if n.Disc != nil && n.Disc.Vm != nil && n.Disc.Vm.m.inv != nil {
+		vp := n.Disc.Vm
+		for i, vm := range vp.m.vms() {
+			if i >= 120 {
+				break
+			}
+			id := vm.s("id")
+			push(CmdFound, firstNonEmpty(vm.s("name"), id), joinNonEmpty(" · ", firstNonEmpty(vm.s("guestOsRunning"), vm.s("guestOs")), vm.s("ipAddress"), vm.s("powerState")), "Open VM", "movevm", "vm "+vm.s("guestHostName"), func() {
+				n.goTo("discovery", "environment")()
+				vp.OpenObject(vmRef{kind: "vm", id: id})
+			})
+		}
+		for i, h := range vp.m.relations().hosts {
+			if i >= 60 {
+				break
+			}
+			key := h.key
+			push(CmdFound, h.h.s("name"), joinNonEmpty(" · ", h.h.s("model"), h.h.s("managementIp"), h.h.s("cluster")), "Open host", "discover", "host esxi hyperv", func() {
+				n.goTo("discovery", "environment")()
+				vp.OpenObject(vmRef{kind: "host", key: key})
+			})
+		}
+	}
+
 	// 4. Saved Reports (the Report Viewer's library).
 	if n.Reports != nil {
 		for i, r := range n.Reports.lib.reports {

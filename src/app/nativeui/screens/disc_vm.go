@@ -1,0 +1,845 @@
+package screens
+
+import (
+	"encoding/json"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// VmPlatforms is Discovery > Virtualization Platforms (#tabVmware, the
+// 'env' view of vmToolId 'environment'): the target platform at the top
+// right, one tab per open connection grouped by platform (vmConnTabs), the
+// sign-in sections that fold into one read bar once an inventory is open
+// (syncVmReadPanels), the readiness tiles (renderVmSummary) and the
+// inventory: a tree with four views at the left and the selected object's
+// page with tabs and its Tasks column at the right (renderVmDrawer). The
+// inventory's VMs tab is the readiness list with its picks (renderVmTable).
+// The model is in disc_vmrel.go, the page builders in disc_vmpages.go, the
+// sign-in sections in disc_vmread.go and the inventory in disc_vminv.go.
+type VmPlatforms struct {
+	ui.Node
+	// fast is set on the UI thread while a read runs; the poll goroutine
+	// reads it to choose its interval.
+	fast     atomic.Bool
+	api      API
+	Post     func(func())
+	Relayout func()
+	Now      func() time.Time
+	Places   *Places
+
+	// MigrateVMs opens New migration with the VMs ticked (nwStartWithVMs).
+	MigrateVMs func(ids []string)
+	// ReadServers reads the Windows VMs in Servers (rdReadVMs); nil ids
+	// reads every Windows VM that is on.
+	ReadServers func(names []string)
+	// MoveVMs opens Build & Move's Move VMs tool for a VM.
+	MoveVMs func(id string)
+	// OpenTidy opens Help > Settings' Move earlier output here.
+	OpenTidy func()
+
+	ctx  *ui.Ctx
+	stop chan struct{}
+
+	// st is /api/state's vmware; outRoot its output folder.
+	st      jv
+	outRoot string
+	serial  float64
+	loaded  float64
+	loading bool
+	m       *vmModel
+	pg      *vmPg
+	invKey  string
+	// busy is vmBusy: a post of this screen is on its way.
+	busy bool
+	// targetLocal is vmTargetLocal (no plan yet).
+	targetLocal string
+
+	// The read sections (disc_vmread.go).
+	readOpen         bool
+	addKind, addFrom string
+	switching        bool
+	closing          string
+	kvmPending       map[string]string
+	read             *vmReadUI
+	conn             *vmConnTabs
+	errLine          *ui.Label
+	message          *ui.Label
+	readNotice       *ui.Label
+	readBar          *ui.Box
+	readBarText      *ui.Label
+	readToggle       *ui.Button
+	result           *ui.Box
+	countsTitle      *ui.Label
+	countsNote       *ui.Label
+	counts           *vmCountsW
+	target           *ui.Select
+	body             *ui.Box
+	scroll           *ui.Scroll
+	card             *ui.ToolCard
+	inv              *vmInv
+	emptyNote        *ui.Label
+	lastStatus       string
+	lastRunning      bool
+	tidyN            int
+	tidyText         *ui.Label
+	tidyBtn          *ui.Button
+	tidyAsked        bool
+}
+
+// NewVmPlatforms builds the screen; Start begins reading.
+func NewVmPlatforms(api API) *VmPlatforms {
+	s := &VmPlatforms{api: api, Now: time.Now, targetLocal: "hyperv", kvmPending: map[string]string{}}
+	s.m = &vmModel{now: func() time.Time { return s.Now() }, picked: map[string]bool{}}
+	s.pg = &vmPg{m: s.m}
+	s.errLine = discError()
+	s.target = ui.NewSelect([]ui.Option{{Value: "hyperv", Text: "Hyper-V"}, {Value: "scale", Text: "Scale Computing HyperCore"}, {Value: "nutanix", Text: "Nutanix AHV"},
+		{Value: "proxmox", Text: "Proxmox VE (KVM)"}, {Value: "azure", Text: "Microsoft Azure"}, {Value: "aws", Text: "Amazon EC2"}, {Value: "physical", Text: "Physical server (V2P)"}}, "hyperv", func(v string) { s.changeTarget(v) })
+	s.target.FixedW, s.target.Height = 194, 26
+	moving := vmText("Moving to", 11.5, ui.WeightSemibold, ui.ToneText)
+	tgt := ui.HBox(6, moving, s.target)
+	tgt.Align = ui.AlignCenter
+
+	s.conn = newVmConnTabs(s)
+	s.message = discHelp("")
+	s.readNotice = discHelp("")
+	s.readNotice.Hidden = true
+	s.readBarText = vmText("", 12, ui.WeightNormal, ui.ToneText)
+	s.readBarText.Wrap, s.readBarText.Shrink = true, true
+	s.readToggle = ui.SecondaryButton("Change or read again", "", func() {
+		s.readOpen = !s.readOpen
+		s.render()
+	})
+	s.readBar = ui.HBox(12, grow(s.readBarText), s.readToggle)
+	s.readBar.Align = ui.AlignCenter
+	s.readBar.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), Background: x.Theme.Themed(ui.Hex("#f7f9fc"), ui.TwinFill), Padding: ui.Insets{Top: 6, Right: 10, Bottom: 6, Left: 10}}
+	}
+	s.read = newVmReadUI(s)
+
+	s.countsTitle = vmText("Readiness", 13, ui.WeightBold, ui.ToneText)
+	s.countsNote = vmText("", 12, ui.WeightNormal, ui.ToneMuted)
+	s.countsNote.Shrink = true
+	ch := ui.HBox(10, s.countsTitle, s.countsNote)
+	ch.Align = ui.AlignEnd
+	s.counts = newVmCounts(s)
+	s.inv = newVmInv(s)
+	s.result = ui.VBox(6, ch, s.counts, s.inv)
+	s.result.Hidden = true
+	s.emptyNote = discHelp("")
+	s.emptyNote.Hidden = true
+
+	s.body = ui.VBox(8, s.conn, s.message, s.readNotice, s.readBar, s.read.box, s.result)
+	s.scroll = ui.NewScroll(s.body)
+	s.card = ui.NewToolCard("Virtualization Platforms", s.openAbout, s.errLine, s.scroll)
+	s.card.AddHead(tgt)
+	s.card.Grow = 1
+	s.Children = []ui.Widget{s.card}
+	s.Grow = 1
+
+	s.pg.open = func(ref vmRef, tab string) { s.inv.openRef(ref, tab, true) }
+	s.pg.tab = func(id string) { s.inv.showTab(id) }
+	s.pg.fold = func(title string, body ui.Widget) { s.openFold(title, body) }
+	s.pg.list = func() ui.Widget { return s.inv.list }
+	s.pg.target = func(t string) { s.target.Value = t; s.changeTarget(t) }
+	s.render()
+	return s
+}
+
+func (s *VmPlatforms) onUI(fn func()) {
+	if s.Post != nil {
+		s.Post(fn)
+	} else {
+		fn()
+	}
+}
+
+func (s *VmPlatforms) relayout() {
+	if s.Relayout != nil {
+		s.Relayout()
+	} else if s.ctx != nil && s.ctx.UI != nil {
+		s.ctx.UI.Layout()
+	}
+}
+
+// Start reads the state now and every 5 s, or every 1.5 s while a read
+// runs; a new inventory serial reads the inventory.
+func (s *VmPlatforms) Start() {
+	if s.stop != nil {
+		return
+	}
+	s.stop = make(chan struct{})
+	discLoop(s.stop, func() time.Duration {
+		if s.fast.Load() {
+			return 1500 * time.Millisecond
+		}
+		return 5 * time.Second
+	}, s.load)
+	if !s.tidyAsked {
+		s.tidyAsked = true
+		go s.loadTidy()
+	}
+}
+
+// Stop ends the reading.
+func (s *VmPlatforms) Stop() {
+	if s.stop != nil {
+		close(s.stop)
+		s.stop = nil
+	}
+}
+
+type vmStateOut struct {
+	Vmware            json.RawMessage `json:"vmware"`
+	DefaultOutputRoot string          `json:"defaultOutputRoot"`
+}
+
+func (s *VmPlatforms) load() {
+	var out vmStateOut
+	err := discGet(s.api, "/api/state", &out)
+	s.onUI(func() {
+		if err != nil {
+			discSay(s.errLine, err.Error())
+		} else {
+			discSay(s.errLine, "")
+			s.applyState(jvParse(out.Vmware), out.DefaultOutputRoot)
+		}
+		s.relayout()
+	})
+}
+
+// applyState is renderVMware's part for this view.
+func (s *VmPlatforms) applyState(v jv, root string) {
+	if v == nil {
+		v = jv{}
+	}
+	s.st, s.m.state = v, v
+	if root != "" {
+		s.outRoot = root
+		s.read.setRoot(root)
+	}
+	serial := v.n("inventorySerial")
+	if serial != s.loaded && !s.loading {
+		s.loadInventory(serial)
+	}
+	// A read that ended reads the tidy count again (it may have written).
+	running := v.b("running")
+	if s.lastRunning && !running {
+		go s.loadTidy()
+	}
+	s.lastRunning = running
+	s.render()
+}
+
+// loadInventory is loadVmInventory.
+func (s *VmPlatforms) loadInventory(serial float64) {
+	s.loading = true
+	go func() {
+		var raw json.RawMessage
+		err := discGet(s.api, "/api/vmware/inventory", &raw)
+		s.onUI(func() {
+			s.loading = false
+			s.loaded = serial
+			if err != nil {
+				discSay(s.errLine, err.Error())
+				s.relayout()
+				return
+			}
+			d := jvParse(raw)
+			if d.has("serial") {
+				s.loaded = d.n("serial")
+			}
+			s.setInventory(d.o("inventory"), d.o("plan"), d.sa("attention"))
+			s.relayout()
+		})
+	}()
+}
+
+// setInventory takes a newly read inventory (vmInvRefresh).
+func (s *VmPlatforms) setInventory(inv, plan jv, attention []string) {
+	m := s.m
+	m.inv, m.plan, m.attention, m.rel = inv, plan, attention, nil
+	if plan != nil && plan.s("target") != "" {
+		s.targetLocal = plan.s("target")
+	}
+	m.target = s.targetLocal
+	key := ""
+	if inv != nil {
+		key = strings.Join([]string{inv.s("server"), inv.s("serverType"), inv.s("collectedAt")}, "|")
+	}
+	fresh := key != s.invKey
+	if fresh {
+		s.invKey = key
+		s.readOpen = false
+		m.picked = map[string]bool{}
+	}
+	if inv != nil && m.plans == nil {
+		s.ensurePlans()
+	}
+	s.inv.refresh(fresh)
+	s.render()
+}
+
+// ensurePlans is vmEnsurePlans: the plans say which VMs were cut over.
+func (s *VmPlatforms) ensurePlans() {
+	go func() {
+		var raw json.RawMessage
+		if err := discGet(s.api, "/api/plans", &raw); err != nil {
+			return
+		}
+		s.onUI(func() {
+			s.m.plans = jvParse(raw)
+			if s.m.plans == nil {
+				s.m.plans = jv{}
+			}
+			s.inv.refresh(false)
+			s.relayout()
+		})
+	}()
+}
+
+// changeTarget is changeVmTarget: a plan keeps the target.
+func (s *VmPlatforms) changeTarget(t string) {
+	if t == s.m.tgt() {
+		return
+	}
+	s.targetLocal, s.m.target = t, t
+	if s.m.plan != nil {
+		s.m.plan["target"] = t
+		s.savePlan("Plan saved for " + vmTargetName(t) + ".")
+	}
+	s.inv.refresh(false)
+	s.render()
+}
+
+// savePlan is saveVmPlan: the plan, then the server's sizing back.
+func (s *VmPlatforms) savePlan(ok string) {
+	plan := s.m.plan
+	s.postTo("/api/vmware/plan", map[string]any{"plan": map[string]any(plan)}, s.inv.listMsg, func(err error, d jv) {
+		if err != nil {
+			return
+		}
+		if p := d.o("plan"); p != nil {
+			s.m.plan = p
+		}
+		if w := d.s("warning"); w != "" {
+			s.inv.say(w, true)
+		} else {
+			s.inv.say(ok, false)
+		}
+		s.inv.refresh(false)
+		s.render()
+	})
+}
+
+// postTo is vmPost: one post at a time, its error in status.
+func (s *VmPlatforms) postTo(path string, body map[string]any, status *ui.Label, done func(err error, d jv)) {
+	if s.busy {
+		return
+	}
+	s.busy = true
+	if status != nil {
+		discSay(status, "")
+	}
+	s.render()
+	go func() {
+		var raw json.RawMessage
+		err := discPost(s.api, path, body, &raw)
+		s.onUI(func() {
+			s.busy = false
+			d := jvParse(raw)
+			if err != nil {
+				if eb, ok := err.(interface{ ErrBody() []byte }); ok && d == nil {
+					d = jvParse(eb.ErrBody())
+				}
+				if status != nil {
+					status.Tone = ui.ToneBad
+					discSay(status, err.Error())
+				}
+			}
+			if d == nil {
+				d = jv{}
+			}
+			if done != nil {
+				done(err, d)
+			}
+			s.render()
+			s.relayout()
+		})
+	}()
+}
+
+// markRunning is vmMarkRunning: the read shows at once.
+func (s *VmPlatforms) markRunning(action, status, message string) {
+	if s.st == nil {
+		s.st = jv{}
+		s.m.state = s.st
+	}
+	s.st["running"], s.st["action"], s.st["status"], s.st["message"] = true, action, status, message
+	s.render()
+}
+
+func (s *VmPlatforms) running() bool { return s.st.b("running") }
+
+// readAction is vmReadActions: the reads of this view.
+func vmIsReadAction(a string) bool {
+	return a == "connect" || a == "hyperv" || a == "kvmread" || a == "open"
+}
+
+// render is renderVMware's part for this view.
+func (s *VmPlatforms) render() {
+	v := s.st
+	if v == nil {
+		v = jv{}
+	}
+	s.fast.Store(v.b("running") || s.busy || s.loading)
+	msg := v.s("message")
+	s.message.Tone = ui.ToneMuted
+	if v.s("status") == "connectfailed" {
+		s.message.Tone = ui.ToneBad
+	}
+	discSay(s.message, msg)
+	// Another VMware step that is not a read holds the reads.
+	why := ""
+	if v.b("running") && !vmIsReadAction(v.s("action")) {
+		why = "A VMware step is running: " + vmActionName(v.s("action")) + ". Reading waits until it ends; Servers and the reports below stay available."
+	}
+	discSay(s.readNotice, why)
+	s.syncPanels()
+	s.renderSummary()
+	s.read.sync()
+}
+
+func vmActionName(a string) string {
+	n := map[string]string{"connect": "reading vCenter or ESXi", "hyperv": "reading a Hyper-V host", "kvmread": "reading a KVM platform", "prepare": "preparing VMs", "move": "moving a VM",
+		"send": "sending disks", "guest-fixup": "fixing up a guest", "compare": "comparing", "plancopy": "a migration plan copy"}[a]
+	if n == "" {
+		n = a
+	}
+	return n
+}
+
+// syncPanels is syncVmReadPanels.
+func (s *VmPlatforms) syncPanels() {
+	v, inv := s.st, s.m.inv
+	if v == nil {
+		v = jv{}
+	}
+	conns := s.connList()
+	var active jv
+	for _, c := range conns {
+		if c.b("active") {
+			active = c
+		}
+	}
+	if s.addKind != "" && (inv == nil || active != nil && active.s("server") != s.addFrom) {
+		s.addKind = ""
+	}
+	must := inv == nil || v.b("running") && vmIsReadAction(v.s("action")) || v.o("certificate") != nil || v.s("status") == "connectfailed"
+	open := must || s.readOpen || s.addKind != ""
+	s.readBar.Hidden = inv == nil || must || s.addKind != ""
+	s.read.box.Hidden = !open
+	kind := s.addKind
+	if kind == "" && inv != nil && active != nil {
+		kind = active.s("kind")
+	}
+	switch {
+	case v.o("certificate") != nil || v.s("status") == "connectfailed" || v.b("running") && v.s("action") == "connect":
+		kind = ""
+		if inv != nil {
+			kind = "vsphere"
+		}
+	case v.b("running") && v.s("action") == "hyperv":
+		kind = ""
+		if inv != nil {
+			kind = "hyperv"
+		}
+	case v.b("running") && v.s("action") == "kvmread":
+		kind = ""
+		if inv != nil {
+			kind = "kvm"
+		}
+	}
+	s.read.setKind(kind)
+	if s.readOpen {
+		s.readToggle.Text = "Hide"
+	} else {
+		s.readToggle.Text = "Change or read again"
+	}
+	if inv != nil {
+		hv := inv.s("serverType") == "Hyper-V host"
+		kt := ""
+		if vmKvmTypes[inv.s("serverType")] {
+			kt = inv.s("serverType") + " "
+		}
+		lead := kt
+		if hv {
+			lead = "Hyper-V host "
+		}
+		t := lead + inv.s("server")
+		if v.s("account") != "" && !hv {
+			t += " as " + v.s("account")
+		}
+		if w := s.m.readAt(); w != "" {
+			t += ", read " + w
+		}
+		root := s.read.out.Value
+		if root == "" {
+			root = "the output folder"
+		}
+		s.readBarText.Text = t + ". Reports are saved in " + root + "."
+	}
+	s.conn.sync(conns)
+}
+
+var vmKvmTypes = map[string]bool{"Proxmox VE": true, "KVM host": true, "Nutanix AHV": true, "Scale HyperCore": true}
+
+// connList is vmConnList.
+func (s *VmPlatforms) connList() []jv {
+	var list []jv
+	for _, c := range s.st.a("connections") {
+		if c.s("server") != "" {
+			list = append(list, c)
+		}
+	}
+	if len(list) == 0 && s.m.inv != nil {
+		inv := s.m.inv
+		kind := "vsphere"
+		if inv.s("serverType") == "Hyper-V host" {
+			kind = "hyperv"
+		}
+		list = []jv{{"server": inv.s("server"), "kind": kind, "serverType": inv.s("serverType"), "active": true, "vms": float64(len(inv.a("vms"))), "hosts": float64(len(inv.a("hosts")))}}
+	}
+	return list
+}
+
+// renderSummary is renderVmSummary: the tiles over the inventory.
+func (s *VmPlatforms) renderSummary() {
+	sum := s.st.o("summary")
+	s.result.Hidden = sum == nil && s.m.inv == nil
+	if s.result.Hidden {
+		return
+	}
+	m := s.m
+	c := map[string]int{}
+	if m.inv != nil {
+		c = m.statusCounts()
+	} else {
+		for _, x := range sum.a("readiness") {
+			if x.s("target") == m.tgt() {
+				c["ready"], c["review"], c["blocked"], c["skip"] = x.i("ready"), x.i("review"), x.i("blocked"), x.i("skip")
+			}
+		}
+		c["all"] = c["ready"] + c["review"] + c["blocked"] + c["skip"]
+	}
+	hosts, clusters, lic := sum.i("hosts"), sum.i("clusters"), 0
+	if m.inv != nil {
+		hosts, clusters, lic = len(m.inv.a("hosts")), 0, len(m.inv.a("licenses"))
+		for _, cl := range m.relations().clusters {
+			if cl.cluster != nil {
+				clusters++
+			}
+		}
+	}
+	s.countsTitle.Text = "Readiness for " + vmTargetName(m.tgt())
+	s.countsNote.Text = ""
+	if c["skip"] > 0 {
+		stays := " VMware system VMs stay"
+		if c["skip"] == 1 {
+			stays = " VMware system VM stays"
+		}
+		s.countsNote.Text = vmPlural(c["all"]-c["skip"], "VM") + " to move; " + formatCount(c["skip"]) + stays + " behind."
+	}
+	sub := []string{}
+	if clusters > 0 {
+		sub = append(sub, vmPlural(clusters, "cluster"))
+	}
+	if lic > 0 {
+		sub = append(sub, vmPlural(lic, "license"))
+	}
+	s.counts.hosts, s.counts.hostsSub, s.counts.c = hosts, strings.Join(sub, ", "), c
+	s.counts.filter = s.inv.filter
+	if s.target.Value != m.tgt() {
+		s.target.Value = m.tgt()
+	}
+}
+
+// loadTidy is outTidyLoad: earlier output outside the output folder.
+func (s *VmPlatforms) loadTidy() {
+	var v outTidyView
+	err := discGet(s.api, "/api/output-root/tidy", &v)
+	s.onUI(func() {
+		if err == nil {
+			s.tidyN = v.count()
+			var places []string
+			for _, f := range v.Folders {
+				if len(f.Items) > 0 {
+					places = append(places, tidyPlace(f.Folder))
+				}
+			}
+			s.read.setTidy(s.tidyN, strings.Join(places, " and "))
+		}
+		s.relayout()
+	})
+}
+
+func (s *VmPlatforms) openAbout() {
+	if s.ctx == nil {
+		return
+	}
+	closeBtn := ui.SecondaryButton("Close", "", nil)
+	dr := ui.NewDrawer("About Virtualization Platforms", ui.VBox(10,
+		discHelp("Reads vCenter Server, ESXi, Hyper-V hosts and clusters, Proxmox VE, KVM, Nutanix Prism Central and Scale HyperCore: hosts, clusters, storage, networks, licenses and every VM with its disks, adapters and snapshots, and checks each VM's readiness for the platform it moves to."),
+		discHelp("Each connection opens in a tab of its own; switching tabs reads nothing again. Nothing on any platform is changed by reading it. The readiness and discovery reports are saved in the output folder, in a folder for each server.")), closeBtn)
+	closeBtn.OnClick = dr.Open(s.ctx)
+}
+
+// openFold is a right-side drawer for a fold (rule 330).
+func (s *VmPlatforms) openFold(title string, body ui.Widget) {
+	if s.ctx == nil {
+		return
+	}
+	closeBtn := ui.SecondaryButton("Close", "", nil)
+	dr := ui.NewDrawer(title, body, closeBtn)
+	closeBtn.OnClick = dr.Open(s.ctx)
+}
+
+// openKind is openKind: the server opens a report or folder.
+func (s *VmPlatforms) openKind(kind string) {
+	go func() {
+		var raw json.RawMessage
+		err := discPost(s.api, "/api/open", map[string]any{"kind": kind}, &raw)
+		if err != nil {
+			s.onUI(func() { discSay(s.errLine, err.Error()); s.relayout() })
+		}
+	}()
+}
+
+func (s *VmPlatforms) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
+
+func (s *VmPlatforms) Layout(x *ui.Ctx, rc ui.Rect) {
+	s.ctx = x
+	s.Bounds = rc
+	// .vm-inv: at least 520 px, and as tall as the scrolling area so the
+	// tree and the page fill the card once the read bar is folded.
+	h := s.scroll.Bounds.H - 8
+	if h < 520*x.Fz() {
+		h = 520 * x.Fz()
+	}
+	s.inv.FixedH = h
+	s.card.Layout(x, rc)
+	if d := s.scroll.Bounds.H - 8; d > 0 && (d > s.inv.FixedH+0.5 || d < s.inv.FixedH-0.5) && d >= 520*x.Fz() {
+		s.inv.FixedH = d
+		s.card.Layout(x, rc)
+	}
+}
+
+func (s *VmPlatforms) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &s.Node) }
+
+func (s *VmPlatforms) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// ---- The readiness tiles (.vm-counts).
+
+type vmCountsW struct {
+	ui.Node
+	s        *VmPlatforms
+	hosts    int
+	hostsSub string
+	c        map[string]int
+	filter   string
+	rects    []ui.Rect
+	keys     []string
+	hover    int
+}
+
+func newVmCounts(s *VmPlatforms) *vmCountsW {
+	w := &vmCountsW{s: s, hover: -1, c: map[string]int{}}
+	w.Focusable, w.Label = true, "Hosts, and VMs by readiness"
+	return w
+}
+
+var vmCountTiles = [][3]string{{"all", "All VMs", ""}, {"blocked", "Blocked", "blocked"}, {"review", "Review first", "review"}, {"ready", "Ready", "ready"}, {"skip", "Not moved", "skip"}}
+
+func (w *vmCountsW) tiles(x *ui.Ctx) ([]string, []float64) {
+	keys := []string{"hosts"}
+	f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
+	sf := x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
+	hw := 12 + x.Measure(f, "Hosts").W + 12
+	if w.hostsSub != "" {
+		if sw := 12 + x.Measure(sf, w.hostsSub).W + 12; sw > hw {
+			hw = sw
+		}
+	}
+	if hw < 96 {
+		hw = 96
+	}
+	ws := []float64{hw}
+	for _, t := range vmCountTiles {
+		if t[0] == "skip" && w.c["skip"] == 0 && w.filter != "skip" {
+			continue
+		}
+		keys = append(keys, t[0])
+		tw := 12 + x.Measure(f, t[1]).W + 12
+		if tw < 96 {
+			tw = 96
+		}
+		ws = append(ws, tw)
+	}
+	return keys, ws
+}
+
+func (w *vmCountsW) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	return ui.Size{W: avail.W, H: 58}
+}
+
+func (w *vmCountsW) Layout(x *ui.Ctx, r ui.Rect) {
+	w.Bounds = r
+	keys, ws := w.tiles(x)
+	w.keys, w.rects = keys, w.rects[:0]
+	at := r.X
+	for i, k := range keys {
+		w.rects = append(w.rects, ui.Rect{X: at, Y: r.Y, W: ws[i], H: r.H})
+		at += ws[i] + 8
+		if k == "hosts" {
+			at += 10
+		}
+	}
+}
+
+var vmCountTone = map[string]ui.Color{"blocked": ui.Hex("#b42318"), "review": ui.Hex("#8a5a00"), "ready": ui.Hex("#1d7a45"), "skip": ui.Hex("#52647c"), "all": ui.Hex("#1b2942"), "hosts": ui.Hex("#2f5e9e")}
+
+func (w *vmCountsW) Paint(x *ui.Ctx, c ui.Canvas) {
+	th := x.Theme
+	f := th.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
+	nf := th.SansFont(x.FzSize(16, 10.5), ui.WeightBold)
+	sf := th.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
+	for i, k := range w.keys {
+		r := w.rects[i]
+		fill, line := ui.Hex("#ffffff"), ui.Hex("#dbe3ed")
+		if k == "hosts" {
+			fill, line = ui.Hex("#f5f8fd"), ui.Hex("#c9d6ea")
+		}
+		on := k != "hosts" && (w.filter == k || w.filter == "" && k == "all")
+		if i == w.hover {
+			line = ui.Hex("#9fb3cf")
+		}
+		c.FillRoundRect(r, 9, th.Themed(fill, ui.TwinFill))
+		if on {
+			c.StrokeRoundRect(r, 9, 2, th.Themed(ui.Hex("#2f6fd6"), ui.TwinText))
+		} else {
+			c.StrokeRoundRect(r, 9, 1, th.Themed(line, ui.TwinFill))
+		}
+		n, label := 0, ""
+		if k == "hosts" {
+			n, label = w.hosts, "Hosts"
+		} else {
+			n = w.c[k]
+			for _, t := range vmCountTiles {
+				if t[0] == k {
+					label = t[1]
+				}
+			}
+		}
+		col := vmCountTone[k]
+		if n == 0 && k != "all" && k != "hosts" {
+			col = ui.Hex("#52647c")
+		}
+		c.Text(nf, th.Themed(col, ui.TwinText), r.X+12, r.Y+7, formatCount(n))
+		c.Text(f, th.Themed(ui.Hex("#52647c"), ui.TwinText), r.X+12, r.Y+28, label)
+		if k == "hosts" && w.hostsSub != "" {
+			c.Text(sf, th.Themed(ui.Hex("#596b80"), ui.TwinText), r.X+12, r.Y+42, w.hostsSub)
+		}
+		if x.FocusVisible(w) && i == 0 {
+			c.StrokeRoundRect(r.Inset(ui.Uniform(-2)), 10, 2, th.Primary)
+		}
+	}
+}
+
+func (w *vmCountsW) at(p ui.Point) int {
+	for i, r := range w.rects {
+		if r.Contains(p) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (w *vmCountsW) Event(x *ui.Ctx, e *ui.Event) bool {
+	switch e.Kind {
+	case ui.MouseMove:
+		h := w.at(e.Pos)
+		if h != w.hover {
+			w.hover = h
+			if h >= 0 {
+				w.Cursor = ui.CursorHand
+			} else {
+				w.Cursor = 0
+			}
+			x.Invalidate()
+		}
+	case ui.MouseUp:
+		if i := w.at(e.Pos); i >= 0 {
+			w.pick(w.keys[i])
+			return true
+		}
+	}
+	return false
+}
+
+// pick is the tiles' click: Hosts opens the inventory's Hosts tab; a
+// readiness tile filters the VM list and shows it.
+func (w *vmCountsW) pick(k string) {
+	inv := w.s.inv
+	if k == "hosts" {
+		inv.view = "hosts"
+		inv.objTab["root"] = "hosts"
+		inv.openRef(vmRef{kind: "root"}, "", true)
+		return
+	}
+	if k == "all" {
+		k = ""
+	}
+	inv.setFilter(k)
+	inv.objTab["root"] = "vms"
+	inv.openRef(vmRef{kind: "root"}, "vms", true)
+}
+
+// openOutputTidy is outTidyOpen from this tool's Move earlier output
+// here…: Help > Settings' own window for it (Settings.openTidy), over this
+// page, with a Settings built for it but not shown.
+func (s *VmPlatforms) openOutputTidy() {
+	x := s.ctx
+	if x == nil || x.UI == nil {
+		return
+	}
+	post := s.Post
+	if post == nil {
+		post = func(f func()) { f() }
+	}
+	st := &Settings{api: s.api, post: post, x: x, panels: map[string]*setPanel{}, gen: map[string]*ui.Select{}, genHint: map[string]*ui.Label{}}
+	st.build()
+	st.get("/api/output-root/tidy", func(raw json.RawMessage, err error) {
+		if err != nil {
+			discSay(s.read.outStatus, err.Error())
+			s.relayout()
+			return
+		}
+		v := &outTidyView{}
+		_ = json.Unmarshal(raw, v)
+		st.tidy = v
+		st.tidyShow()
+		st.openTidy()
+	})
+}
+
+// OpenObject is vmDrawerOpen: shows an object's page in the inventory and
+// reveals it in the tree (the command palette's Open VM and Open host).
+func (s *VmPlatforms) OpenObject(ref vmRef) {
+	if s.inv == nil || s.m.inv == nil {
+		return
+	}
+	s.inv.openRef(ref, "", true)
+	s.relayout()
+}

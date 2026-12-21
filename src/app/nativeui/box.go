@@ -225,6 +225,9 @@ func (b *Box) rowMains(x *Ctx, kids []Widget, in Size) ([]Size, []float64) {
 	} else if grow > 0 {
 		for i, c := range kids {
 			mains[i] += space * c.Base().Grow / grow
+			if mx := c.Base().MaxW; mx > 0 && b.Axis == AxisRow && mains[i] > mx {
+				mains[i] = mx // flex growth stops at max-width
+			}
 		}
 	}
 	return sizes, mains
@@ -320,6 +323,9 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 		m := b.main(sizes[i])
 		if grow > 0 && space > 0 {
 			m += space * c.Base().Grow / grow
+			if mx := c.Base().MaxW; mx > 0 && b.Axis == AxisRow && m > mx {
+				m = mx // flex growth stops at max-width
+			}
 		}
 		cs := b.cross(sizes[i])
 		if b.Axis == AxisRow {

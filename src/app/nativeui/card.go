@@ -129,3 +129,13 @@ func (a *AboutToggle) Event(x *Ctx, e *Event) bool {
 	}
 	return false
 }
+
+// AddHead puts widgets in the header after the About toggle (the target
+// platform select of Virtualization Platforms, .vm-target).
+func (k *ToolCard) AddHead(ws ...Widget) {
+	n := len(k.head.Children)
+	kids := append([]Widget{}, k.head.Children[:n-1]...)
+	kids = append(kids, ws...)
+	k.head.Children = append(kids, k.head.Children[n-1])
+	k.head.Align = AlignCenter
+}

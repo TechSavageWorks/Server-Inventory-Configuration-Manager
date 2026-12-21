@@ -193,6 +193,8 @@ type dxStrip struct {
 	Items  []dxStripItem
 	Active string
 	Icons  bool
+	// Tint draws each icon in its inventory kind's color (.vm-inv-views).
+	Tint   bool
 	OnPick func(id string)
 	rects  []ui.Rect
 	hover  int
@@ -283,7 +285,11 @@ func (s *dxStrip) Paint(x *ui.Ctx, c ui.Canvas) {
 		f := s.font(x, on)
 		if s.Icons {
 			name := "vm:" + it.Icon
-			ui.Icon(c, name, ui.Rect{X: r.X + (r.W-19)/2, Y: r.Y + 6, W: 19, H: 19}, ink)
+			icol := ink
+			if col, ok := ui.TreeIconColor[it.Icon]; ok && s.Tint {
+				icol = th.Themed(col, ui.TwinText)
+			}
+			ui.Icon(c, name, ui.Rect{X: r.X + (r.W-19)/2, Y: r.Y + 6, W: 19, H: 19}, icol)
 			lab := ui.TextFits(c, f, it.Label, r.W-4)
 			w := c.MeasureText(f, lab).W
 			ui.TextCentered(c, f, ink, r.X+(r.W-w)/2, ui.Rect{X: r.X, Y: r.Y + 27, W: r.W, H: 18}, lab)
