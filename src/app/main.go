@@ -1316,12 +1316,20 @@ func newApplication() (*application, error) {
 		signedInAccount:     signedInAccountName(),
 		admin:               isAdministrator(),
 		powerShellPath:      psPath,
-		powerShellVersion:   queryPowerShellVersion(psPath),
 		defaultOutputRoot:   defaultOutputRoot(),
 		completedCollectors: make(map[string]bool),
 		shutdown:            make(chan struct{}),
 		lastClientActivity:  time.Now(),
 	}
+	// Reading the PowerShell version starts a PowerShell and took about
+	// 0.75 s on Server 2025, most of the app's start. The page only shows
+	// it, so it is read in the background (docs/NATIVE_UI.md).
+	go func() {
+		version := queryPowerShellVersion(psPath)
+		app.mu.Lock()
+		app.powerShellVersion = version
+		app.mu.Unlock()
+	}()
 	app.state = internalState{
 		Status: "idle",
 		Phase:  "Ready", Message: "Choose an output directory and review the collection scope.",
