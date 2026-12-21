@@ -133,8 +133,10 @@ type AfterCutover struct {
 	Server     string `json:"server"`
 	Account    string `json:"account"`
 	CanPrepare bool   `json:"canPrepare"`
-	// ConfirmStyle is GET /api/state's ui.confirmStyle (Help > Settings).
-	ConfirmStyle string `json:"-"`
+	// ConfirmStyle is GET /api/state's ui.confirmStyle (Help > Settings);
+	// Checkpoints its targetCheckpoints.
+	ConfirmStyle string       `json:"-"`
+	Checkpoints  []Checkpoint `json:"-"`
 }
 
 func (a *AfterCutover) fixup(name string) (state string, pct int, lastTry string) {
@@ -506,11 +508,13 @@ func (j *Jobs) readAfterCutover(ctx context.Context, st JobsState) (*ReceiverNow
 		UI struct {
 			ConfirmStyle string `json:"confirmStyle"`
 		} `json:"ui"`
+		Checkpoints []Checkpoint `json:"targetCheckpoints"`
 	}
 	if err := j.api.Get(ctx, "/api/state", &out); err != nil {
 		return nil, nil, err
 	}
 	out.VMware.AfterCutover.ConfirmStyle = out.UI.ConfirmStyle
+	out.VMware.AfterCutover.Checkpoints = out.Checkpoints
 	a := out.VMware.AfterCutover
 	return out.VMware.Receiver, &a, nil
 }

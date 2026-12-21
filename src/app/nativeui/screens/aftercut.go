@@ -87,6 +87,7 @@ type acItem struct {
 	action                         *acAction
 	progress                       *rcProg
 	mark, account, unreached       bool
+	wait                           bool
 	primary                        bool
 }
 
@@ -292,7 +293,8 @@ func (c *acCtx) fixItem() *acItem {
 				c.j.postThen("/api/vmware/guest-auto/run", map[string]any{"vm": c.name, "hyperVId": c.hyperVID, "host": c.host})
 			}}
 	}
-	offline := &acAction{label: "Fix up without an account…", key: "fixup-offline|" + c.name, disabled: true, title: "For a VM whose Windows administrator account you do not have. This window comes with the native Prepare and fix up tool."}
+	offline := &acAction{label: "Fix up without an account…", key: "fixup-offline|" + c.name, title: "For a VM whose Windows administrator account you do not have",
+		fn: func() { c.j.fxOfflineAsk(c.name, c.hyperVID, c.host) }}
 	next := func(label string) *acAction {
 		if c.hyperVID == "" {
 			return nil
@@ -582,9 +584,9 @@ func (c *acCtx) cxItem() *acItem {
 		it.text = x.Title + ": " + w + "."
 	}
 	if dns >= 0 && (s.Steps[dns].State == "waiting" || s.Steps[dns].State == "failed") {
-		it.action = &acAction{label: "Review DNS changes…", key: "cxdns|" + c.name, disabled: true, title: "Comes with the native cutover review window"}
+		it.action = &acAction{label: "Review DNS changes…", key: "cxdns|" + c.name, fn: func() { c.j.cxReviewDNS(c.name) }}
 	} else if post >= 0 && s.Steps[post].State == "failed" {
-		it.action = &acAction{label: "Run the script again", key: "cxpost|" + c.name, disabled: true, title: "Comes with the native cutover review window"}
+		it.action = &acAction{label: "Run the script again", key: "cxpost|" + c.name, fn: func() { c.j.postThen("/api/cutover", map[string]any{"action": "runPost", "vm": c.name}) }}
 	}
 	return it
 }
@@ -710,7 +712,7 @@ func acHead(items []*acItem, where string, rc *RoleCheckNow, rb *RBRecord) (tone
 		if i.state == "fail" || i.state == "warn" || (i.state == "todo" && i.action != nil) {
 			need = append(need, i)
 		}
-		if i.state == "run" {
+		if i.state == "run" && !i.wait {
 			running = true
 		}
 		if i.key == "roles" && i.state == "fail" {
@@ -778,7 +780,7 @@ func acHead(items []*acItem, where string, rc *RoleCheckNow, rb *RBRecord) (tone
 
 func (c *acCtx) items() []*acItem {
 	var out []*acItem
-	for _, it := range []*acItem{c.copyItem(), c.oldItem(), c.haItem(), c.fixItem(), c.roleItem(), c.cxItem()} {
+	for _, it := range []*acItem{c.copyItem(), c.oldItem(), c.haItem(), c.fixItem(), c.roleItem(), c.cpItem(), c.cxItem()} {
 		if it != nil {
 			out = append(out, it)
 		}
@@ -890,6 +892,11 @@ func (j *Jobs) acPanel(r JobRow) ui.Widget {
 			}
 			btns = append(btns, j.acButton(a, p && !a.disabled))
 		}
+		if i.key == "fixup" && i.state == "fail" {
+			b := ui.SecondaryButton("Mark as fixed up", "", func() { j.fxMarkAsk(c.name, c.hyperVID, c.host) })
+			b.Tooltip = "Records that you finished the fix-up of " + c.name + " yourself. Nothing is changed on the VM."
+			btns = append(btns, b)
+		}
 		if i.key == "roles" && i.mark && (i.state == "fail" || i.account || i.unreached) {
 			b := ui.SecondaryButton("Mark as checked by hand…", "", c.markAsk)
 			b.Tooltip = "You checked the roles yourself; marks " + c.name + " as done. Changes nothing in the VM."
@@ -968,6 +975,7 @@ func (c *acCtx) detailNames() []string {
 	if c.cx != nil && len(c.cx.Steps) > 0 {
 		names = append(names, "Cutover actions")
 	}
+	names = append(names, "Checkpoint")
 	if len(c.notes()) > 0 {
 		names = append(names, "Notes")
 	}
@@ -1034,11 +1042,19 @@ func (j *Jobs) openACDetails(r JobRow) {
 	} else {
 		fix = append(fix, note("No fix-up result is recorded: it ran before this version kept fix-up results, or it never started. Check its IP settings, or run Fix up now.", ui.ToneMuted))
 	}
+	more := ui.HBox(8)
+	more.Wrap, more.RowGap = true, 6
 	if c.hyperVID != "" && (c.fx == nil || c.fx.State == "failed" || c.fx.State == "skipped" || c.fx.State == "warning") {
-		fix = append(fix, ui.HBox(0, j.acButton(&acAction{label: "Fix up now", key: "fixup-run|" + c.name, title: "Uses the guest account held here (Prepare and fix up asks for one)",
+		more.Children = append(more.Children, j.acButton(&acAction{label: "Fix up now", key: "fixup-run|" + c.name, title: "Uses the guest account held here (Prepare and fix up asks for one)",
 			fn: func() {
 				j.postThen("/api/vmware/guest-auto/run", map[string]any{"vm": c.name, "hyperVId": c.hyperVID, "host": c.host})
-			}}, false)))
+			}}, false), ui.SecondaryButton("Fix up without an account…", "", func() { j.fxOfflineAsk(c.name, c.hyperVID, c.host) }))
+	}
+	if c.fx == nil || (c.fx.State != "done" && c.fx.State != "running" && c.fx.State != "waiting" && c.fx.State != "warning") {
+		more.Children = append(more.Children, ui.SecondaryButton("Mark as fixed up", "", func() { j.fxMarkAsk(c.name, c.hyperVID, c.host) }))
+	}
+	if len(more.Children) > 0 {
+		fix = append(fix, more)
 	}
 	sec("Fix-up", fix...)
 	// Role checks.
@@ -1130,6 +1146,20 @@ func (j *Jobs) openACDetails(r JobRow) {
 			cs = append(cs, note(s.Title+": "+s.State, tone))
 		}
 		sec("Cutover actions", cs...)
+	}
+	{
+		var cw []ui.Widget
+		for _, cp := range c.checkpoints() {
+			if cp.State != "kept" && cp.State != "restored" {
+				continue
+			}
+			cp := cp
+			cw = append(cw, note("\""+tcPlain(cp.Name)+"\" is kept on "+cp.VM+".", ui.ToneText), ui.HBox(0, ui.SecondaryButton("Remove now…", "", func() { j.tcRemoveAsk(cp) })))
+		}
+		if len(cw) == 0 {
+			cw = append(cw, note("No checkpoint of the new VM is kept.", ui.ToneMuted))
+		}
+		sec("Checkpoint", cw...)
 	}
 	if ns := c.notes(); len(ns) > 0 {
 		var nw []ui.Widget

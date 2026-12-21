@@ -21,7 +21,7 @@ func (a *acAPI) Get(ctx context.Context, path string, out any) error {
   "ha":{"state":"added","cluster":"CLU01","owner":"HV02","status":"Online"}}]}],
  "cutovers":[{"vm":"SQL01","steps":[{"key":"ip","title":"New IP address","state":"done"},{"key":"dns","title":"DNS records","state":"done"}]}]}`), out)
 	case "/api/state":
-		return json.Unmarshal([]byte(`{"ui":{"confirmStyle":"tick"},"vmware":{"guestAuto":{"hasPassword":true},"server":"vc01.example.com","account":"administrator@vsphere.local","canPrepare":true,
+		return json.Unmarshal([]byte(`{"ui":{"confirmStyle":"tick"},"targetCheckpoints":[{"id":"cp1","vm":"SQL01","name":"SIMM before first start","state":"kept","created":"2026-12-14T09:00:00Z","old":true}],"vmware":{"guestAuto":{"hasPassword":true},"server":"vc01.example.com","account":"administrator@vsphere.local","canPrepare":true,
  "rollback":{"records":[{"id":"rb1","name":"SQL01","state":"ready","source":{"kind":"vmware","server":"vc01.example.com","name":"SQL01","adapterRecord":"a1","nameRecord":"n1"},"new":{"kind":"move","name":"SQL01","host":"HV02"},
   "window":"The old VM is kept unchanged until 2026-12-23 6:00 PM.","dataWarning":"Changes made on the new VM since the cutover stay on it."}]},
  "fixups":[{"vm":"SQL01","hyperVId":"6b0c…","via":"PowerShell Direct","state":"warning","message":"Fixed up with 1 step to check.","steps":[{"step":"IP settings","status":"done","message":"192.0.2.41/255.255.255.0 set."},{"step":"Activation","status":"warning","message":"Windows is not activated yet."}]}],
@@ -47,6 +47,10 @@ func TestAfterCutoverChecklist(t *testing.T) {
 	r := j.row("plan:p1|v5")
 	if r.PlanHint != "Role checks failed" || r.PlanTone != "bad" || !strings.HasPrefix(r.PlanTitle, "Needs attention: role checks failed on Hyper-V (HV02)") {
 		t.Fatal(r.PlanHint, r.PlanTone, r.PlanTitle)
+	}
+	c := j.acContext(r)
+	if it := c.cpItem(); it == nil || it.state != "warn" || !strings.Contains(it.text, "data-loss risk") || it.action.label != "Remove now…" {
+		t.Fatal(it)
 	}
 	if txt, fn := j.rowFix(r); fn == nil || txt != "Roll back…" {
 		t.Fatal(txt)
