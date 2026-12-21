@@ -1,0 +1,340 @@
+package screens
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
+)
+
+// The fixtures are fictional (rule 13): web01.example.com, 192.0.2.x.
+const rsScanJSON = `{"packagePath":"C:\\Inventory\\WEB01_2026-12-21","sourceComputer":"WEB01","currentComputer":"WEB02","sameComputer":false,"collectedAt":"2026-12-21 9:14 AM",
+"manifestVerified":true,"manifestMessage":"Every file matches the package's manifest.","isAdministrator":true,
+"components":[
+ {"id":"features","title":"Roles and features","description":"Installs the roles and features the old server had.","impact":"high","available":true,"items":[
+   {"id":"Web-Server","title":"Web Server (IIS)","available":true,"defaultSelected":true},{"id":"DHCP","title":"DHCP Server","available":true,"defaultSelected":true}]},
+ {"id":"accounts","title":"Local users and groups","description":"Creates the local accounts.","available":true,"items":[
+   {"id":"user:svc-web","title":"svc-web","detail":"Local user","available":true,"defaultSelected":true,"needsSecret":"user:svc-web","secretLabel":"Password for svc-web","secretOptional":true},
+   {"id":"group:Web Editors","title":"Web Editors","available":true,"defaultSelected":true}]},
+ {"id":"gpo","title":"Local policy","description":"Local group policy.","available":true,"warnings":["Policy changes apply at the next refresh."],"items":[
+   {"id":"gpo:machine","title":"Computer policy","available":true,"defaultSelected":false}]},
+ {"id":"dhcp","title":"DHCP server","description":"Scopes and leases.","available":false,"blockedReason":"The DHCP role is not installed on this server."}],
+"bundle":{"present":true,"passphrase":"ok","createdAt":"2026-12-21 9:14 AM","message":"Unlocked.","warnings":["One certificate was left out."]},
+"mappings":[{"kind":"ip","from":"192.0.2.10","to":"192.0.2.20","suggested":"192.0.2.20","why":"Same subnet.","options":["192.0.2.20","*"],"usedBy":["Site Default"]}],
+"notMovable":[{"role":"Active Directory","guidance":"Promote the new server instead."}]}`
+
+const rsDiscJSON = `{"features":[{"name":"Web-Server","displayName":"Web Server (IIS)"}],"users":[{"name":"svc-web","fullName":"Web service"}],"groups":[{"name":"Administrators","builtIn":true,"members":2}],
+"shares":[{"name":"Content","path":"D:\\Content"}],"iis":{"installed":true,"sites":[{"name":"Default Web Site"},{"name":"Intranet"}],"appPools":3,
+"roots":[{"path":"D:\\Sites\\Intranet","sizeBytes":2147483648},{"path":"E:\\Huge","sizeBytes":32212254720},{"path":"\\\\nas\\web","sizeBytes":0,"reason":"It is on a network share."}]},
+"certificates":[{"thumbprint":"AB12","subject":"CN=intranet.example.com","friendlyName":"Intranet","notAfter":"2027-06-01","exportable":true,"usedBy":["Intranet"]},{"thumbprint":"CD34","subject":"CN=locked","notAfter":"2027-01-01","exportable":false}],
+"dns":{"installed":false},"dhcp":{"authorized":true}}`
+
+type rsAPI struct {
+	mu      sync.Mutex
+	restore string
+	move    string
+	style   string
+	posts   []map[string]any
+}
+
+func (a *rsAPI) Get(_ context.Context, path string, out any) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	move := a.move
+	if move == "" {
+		move = `{"status":"idle"}`
+	}
+	return json.Unmarshal([]byte(`{"computerName":"WEB02","signedInAccount":"CORP\\operator","isAdministrator":true,"ui":{"confirmStyle":"`+a.style+`"},"restore":`+a.restore+`,"serverMove":`+move+`}`), out)
+}
+
+func (a *rsAPI) Post(_ context.Context, path string, body, out any) error {
+	b, _ := json.Marshal(body)
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	if m == nil {
+		m = map[string]any{}
+	}
+	m["_path"] = path
+	a.mu.Lock()
+	a.posts = append(a.posts, m)
+	a.mu.Unlock()
+	return nil
+}
+
+func (a *rsAPI) last(path string) map[string]any {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := len(a.posts) - 1; i >= 0; i-- {
+		if a.posts[i]["_path"] == path {
+			return a.posts[i]
+		}
+	}
+	return nil
+}
+
+func (a *rsAPI) set(restore, move string) {
+	a.mu.Lock()
+	a.restore, a.move = restore, move
+	a.mu.Unlock()
+}
+
+func newRsTest(t *testing.T, restore, move string) (*Restore, *rsAPI, *ui.UI, uiThread) {
+	t.Helper()
+	ui.Motion.Setting = "off"
+	api := &rsAPI{restore: restore, move: move, style: "tick"}
+	r := NewRestore(api)
+	q := make(uiThread, 64)
+	r.Post = q.post
+	r.Now = func() time.Time { return time.Date(2026, 12, 21, 15, 0, 0, 0, time.Local) }
+	r.OpenJobs = func(string) {}
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), r)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	go r.load()
+	q.drain(func() bool { return r.state != nil })
+	u.Layout()
+	return r, api, u, q
+}
+
+func (r *Restore) reload(q uiThread) {
+	time.Sleep(20 * time.Millisecond)
+	q.flush()
+	was := r.state
+	go r.load()
+	q.drain(func() bool { return r.state != was })
+}
+
+func TestRestorePackage(t *testing.T) {
+	was := ui.ConfirmStyle
+	defer func() { ui.ConfirmStyle = was }()
+	r, api, u, q := newRsTest(t, `{"status":"idle","packages":{"lastCollection":"C:\\Inventory\\WEB01_2026-12-21"}}`, "")
+	if r.useLatest.Disabled || !r.useLoaded.Disabled || !r.reviewB.Disabled || r.reviewB.Tooltip != "Choose an inventory package first." {
+		t.Fatalf("buttons before a package: latest %v loaded %v review %q", r.useLatest.Disabled, r.useLoaded.Disabled, r.reviewB.Tooltip)
+	}
+	// Categories chosen up front.
+	r.cats["features"].box.OnChange(true)
+	r.cats["accounts"].box.OnChange(true)
+	r.tRem.OnPick()
+	r.useLatest.OnClick()
+	if r.status.Text != "Type the destination Windows server name or address." || api.last("/api/restore/scan") != nil {
+		t.Fatal("remote needs a server: " + r.status.Text)
+	}
+	r.remServer.SetValue("web02.example.com")
+	r.remPass.SetValue("secret")
+	r.useLatest.OnClick()
+	q.drain(func() bool { return api.last("/api/restore/scan") != nil && !r.busy })
+	sc := api.last("/api/restore/scan")
+	if sc["packagePath"] != `C:\Inventory\WEB01_2026-12-21` || sc["targetServer"] != "web02.example.com" || sc["targetPassword"] != "secret" || r.remPass.Value != "" {
+		t.Fatalf("scan body %v", sc)
+	}
+	api.set(`{"status":"idle","remote":true,"target":"web02.example.com","packagePath":"C:\\Inventory\\WEB01_2026-12-21","packages":{"lastCollection":"C:\\Inventory\\WEB01_2026-12-21"},"scan":`+rsScanJSON+`}`, "")
+	r.reload(q)
+	u.Layout()
+	pl := r.plan()
+	if len(pl) != 2 || len(pl[0].Items) != 2 || len(pl[1].Items) != 2 {
+		t.Fatalf("defaults of the chosen categories: %+v", pl)
+	}
+	if r.cats["other"].count.Text != "0 of 1 chosen" || r.cats["dhcp"].count.Text != "None in this package" || !r.cats["dhcp"].box.Disabled {
+		t.Fatalf("other %q dhcp %q", r.cats["other"].count.Text, r.cats["dhcp"].count.Text)
+	}
+	if r.selSummary.Text != "4 items in 2 components selected." || r.reviewB.Disabled {
+		t.Fatalf("summary %q review %v %q", r.selSummary.Text, r.reviewB.Disabled, r.reviewB.Tooltip)
+	}
+	if r.passFields["user:svc-web"] == nil || r.compLinks["accounts"].Text != "2 of 2 items selected" {
+		t.Fatal("password field or item link")
+	}
+	r.passFields["user:svc-web"].SetValue("Pa55word!")
+	r.passFields["user:svc-web"].OnChange("Pa55word!")
+	u.Resize(ui.Size{W: 1366, H: 1500})
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1500}, "restore-package")
+	u.Resize(ui.Size{W: 1366, H: 768})
+	u.Layout()
+	// A changed mapping checks the package again with the change.
+	r.changes["ip"]["192.0.2.10"] = "*"
+	r.rescan("")
+	q.drain(func() bool { return !r.busy })
+	if ch := api.last("/api/restore/scan")["changes"].(map[string]any)["ip"].(map[string]any); ch["192.0.2.10"] != "*" {
+		t.Fatalf("changes %v", ch)
+	}
+	// Review: a tick by default, then the restore starts.
+	ui.ConfirmStyle = "tick"
+	r.openReview()
+	if r.dialog == nil || r.dialog.Expected != "WEB02" || !strings.Contains(r.dialog.TypedLabel, "that server's name") {
+		t.Fatal("review confirmation")
+	}
+	if r.confirmOk() {
+		t.Fatal("needs the tick")
+	}
+	r.dialog.Checked = true
+	r.start(func() {}, func() {})
+	q.drain(func() bool { return api.last("/api/restore/start") != nil && !r.busy })
+	st := api.last("/api/restore/start")
+	comps := st["components"].([]any)
+	if st["confirmComputerName"] != "WEB02" || len(comps) != 2 || st["passwords"].(map[string]any)["user:svc-web"] != "Pa55word!" {
+		t.Fatalf("start %v", st)
+	}
+	if !r.chooserBox.Hidden || r.progress.Hidden {
+		t.Fatal("progress view after start")
+	}
+}
+
+func TestRestoreProgress(t *testing.T) {
+	r, api, u, q := newRsTest(t, `{"status":"running","startedAtUnixMs":1766329200000,"message":"Restoring Roles and features.","restartNeeded":true,"rollbackPath":"C:\\Rollback",
+"items":[{"component":"features","id":"Web-Server","title":"Web Server (IIS)","status":"succeeded"},{"component":"accounts","id":"user:svc-web","title":"svc-web","status":"restoring","message":"Creating the account."},{"component":"gpo","id":"gpo:machine","title":"Computer policy","status":"pending"}],
+"logs":[{"index":1,"text":"[OK] Web Server (IIS) installed."}]}`, "")
+	r.Now = func() time.Time { return time.UnixMilli(1766329200000 + 5*60000 + 12000) }
+	r.render()
+	if r.elapsed.Text != "00:05:12" {
+		t.Fatal(r.elapsed.Text)
+	}
+	if r.progress.Hidden || r.runTitle.Text != "Restoring configuration" || len(r.runItems.Children) != 3 || r.cancelB.Hidden || !r.rollbackB.Hidden || !r.reviewB.Hidden {
+		t.Fatalf("running view: %q items %d", r.runTitle.Text, len(r.runItems.Children))
+	}
+	if r.restart.Base().Hidden || !strings.Contains(r.runLog.Value, "installed") {
+		t.Fatal("restart note or log")
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "restore-progress")
+	r.doCancel()
+	q.drain(func() bool {
+		return api.last("/api/restore/cancel") != nil && r.cancelB.Text == "Stopping after current item…"
+	})
+	api.set(`{"status":"failed","startedAtUnixMs":1766329200000,"endedAtUnixMs":1766329260000,"rollbackPath":"C:\\Rollback","items":[{"component":"features","id":"Web-Server","title":"Web Server (IIS)","status":"failed","message":"The feature did not install."}]}`, "")
+	r.reload(q)
+	if r.runTitle.Text != "Restore finished with failures" || r.elapsed.Text != "00:01:00" || r.rollbackB.Hidden || r.againB.Hidden || r.openJobsB.Hidden {
+		t.Fatalf("finished: %q %q", r.runTitle.Text, r.elapsed.Text)
+	}
+	r.againB.OnClick()
+	if r.chooserBox.Hidden {
+		t.Fatal("Restore again shows the chooser")
+	}
+}
+
+func TestRestoreLive(t *testing.T) {
+	was := ui.ConfirmStyle
+	defer func() { ui.ConfirmStyle = was }()
+	r, api, u, q := newRsTest(t, `{"status":"idle"}`, "")
+	l := r.liveUI
+	r.fromLive.OnPick()
+	if !r.live || r.pkgBox.Hidden != true || l.box.Hidden || l.lookWhy.Text != "Type the old server’s name." {
+		t.Fatalf("live chosen: %q", l.lookWhy.Text)
+	}
+	if r.cats["features"].count.Text != "Look at the old server first" || r.whatHead.Text != "What to move" {
+		t.Fatal(r.cats["features"].count.Text)
+	}
+	l.old.SetValue("web01.example.com")
+	l.sync()
+	l.look()
+	q.drain(func() bool { return api.last("/api/servermove/discover") != nil && !l.busy })
+	if b := api.last("/api/servermove/discover"); b["old"] != "web01.example.com" || b["oldUser"] != "" {
+		t.Fatalf("look %v", b)
+	}
+	api.set(`{"status":"idle"}`, `{"status":"idle","old":"web01.example.com","newIsHere":true,"discoveredAt":"2026-12-21T15:00:00Z","discovery":`+rsDiscJSON+`}`)
+	r.reload(q)
+	u.Layout()
+	if !l.lookedAt() || l.lookB.Text != "Look again" || l.readWhy.Text != "Pick at least one thing to move." {
+		t.Fatalf("looked: %q", l.readWhy.Text)
+	}
+	if r.cats["webfiles"].count.Text != "0 of 2 picked" || r.cats["dns"].count.Text != "None on the old server" || r.cats["other"].count.Text != "Not moved live" {
+		t.Fatalf("counts %q %q", r.cats["webfiles"].count.Text, r.cats["dns"].count.Text)
+	}
+	// Website files pick IIS with them, and the limit is checked.
+	r.cats["webfiles"].box.OnChange(true)
+	if !l.pick["iis"] || !strings.Contains(l.readWhy.Text, "more than the 10 GB limit") {
+		t.Fatalf("files: %v %q", l.pick, l.readWhy.Text)
+	}
+	r.cats["webfiles"].limit.SetValue("40")
+	l.sync()
+	r.cats["features"].box.OnChange(true)
+	if l.readWhy.Text != "" || l.readB.Text != "Copy what I picked: 4 items" {
+		t.Fatalf("ready: %q %q", l.readWhy.Text, l.readB.Text)
+	}
+	u.Resize(ui.Size{W: 1366, H: 1500})
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1500}, "restore-live")
+	u.Resize(ui.Size{W: 1366, H: 768})
+	u.Layout()
+	// Unpicking IIS unpicks the folders.
+	r.cats["iis"].box.OnChange(false)
+	if l.catCount("webfiles").on != 0 {
+		t.Fatal("IIS off keeps no folders")
+	}
+	r.cats["webfiles"].box.OnChange(true)
+	l.read()
+	q.drain(func() bool { return api.last("/api/servermove/read") != nil && !l.busy })
+	rd := api.last("/api/servermove/read")
+	sel := rd["selection"].(map[string]any)
+	if rd["newIsHere"] != true || rd["limitGB"] != float64(40) || sel["iis"] != true || len(sel["webRoots"].([]any)) != 2 || len(sel["features"].([]any)) != 1 {
+		t.Fatalf("read %v", rd)
+	}
+	// After the read: the summary and cutover.
+	api.set(`{"status":"idle","live":true}`, `{"status":"idle","old":"web01.example.com","newIsHere":true,"readAt":"3:02 PM","discoveredAt":"2026-12-21T15:00:00Z","discovery":`+rsDiscJSON+`,
+"read":{"iisSites":2,"webContentFolders":2,"certificatesInBundle":1,"certificatesLeftOut":1,"iisPasswords":1,"localUsers":1,"localGroups":1,"shares":1,"sizeBytes":34359738368,"warnings":["One folder was skipped."]},
+"sites":["Default Web Site","Intranet"],"stoppedSites":["Intranet"]}`)
+	r.reload(q)
+	if l.cutover.Hidden || !strings.Contains(l.stopped.Text, "Intranet") || l.forgetB.Disabled == false || l.startB.Disabled || l.stopB.Text != "Stop the 2 sites on web01.example.com…" {
+		t.Fatalf("cutover: %q %q", l.stopped.Text, l.stopB.Text)
+	}
+	if !strings.HasPrefix(l.readB.Text, "Copy again: ") {
+		t.Fatal(l.readB.Text)
+	}
+	ui.ConfirmStyle = "none"
+	l.sites("stop")
+	q.drain(func() bool { return api.last("/api/servermove/sites") != nil })
+	if b := api.last("/api/servermove/sites"); b["action"] != "stop" || b["confirm"] != "web01.example.com" {
+		t.Fatalf("stop %v", b)
+	}
+	l.sites("start")
+	q.drain(func() bool { b := api.last("/api/servermove/sites"); return b != nil && b["action"] == "start" })
+}
+
+func TestRestoreLiveFillsFromState(t *testing.T) {
+	r, _, _, _ := newRsTest(t, `{"status":"idle","live":true}`, `{"status":"idle","old":"web01.example.com","new":"web03.example.com","newIsHere":false,"oldUser":"CORP\\mover","limitGB":25,
+"selection":{"features":["Web-Server"],"iis":true},"discoveredAt":"x","discovery":`+rsDiscJSON+`}`)
+	l := r.liveUI
+	if !r.live || l.old.Value != "web01.example.com" || !l.other.On || l.newName.Value != "web03.example.com" || r.cats["webfiles"].limit.Value != "25" {
+		t.Fatal("filled from the move")
+	}
+	if l.oldSign.isCurrent() || l.oldUser.Value != `CORP\mover` {
+		t.Fatal("held account starts at A different account")
+	}
+	if !l.pick["f:Web-Server"] || !l.pick["iis"] {
+		t.Fatalf("picks from the selection: %v", l.pick)
+	}
+}
+
+func TestRlItemsFor(t *testing.T) {
+	var d RsDiscovery
+	if err := json.Unmarshal([]byte(rsDiscJSON), &d); err != nil {
+		t.Fatal(err)
+	}
+	iis := rlItemsFor("iis", &d)
+	if len(iis) != 1 || iis[0].detail != "2 sites: Default Web Site, Intranet; 3 app pools. Sites, bindings and app pools move together." {
+		t.Fatalf("%+v", iis)
+	}
+	c := rlItemsFor("certificates", &d)
+	if c[0].detail != "CN=intranet.example.com, expires 2027-06-01, used by Intranet" || c[1].why == "" {
+		t.Fatalf("%+v", c)
+	}
+	a := rlItemsFor("accounts", &d)
+	if a[1].detail != "Built-in group: its 2 members are added" {
+		t.Fatal(a[1].detail)
+	}
+}
+
+// Jobs' Open on task:servermove and task:restore (openRestoreFrom).
+func TestRestoreOpenFrom(t *testing.T) {
+	r, _, _, _ := newRsTest(t, `{"status":"idle"}`, "")
+	r.OpenFrom(true)
+	if !r.live || r.liveUI.box.Hidden || !r.pkgBox.Hidden {
+		t.Fatal("live move")
+	}
+	r.OpenFrom(false)
+	if r.live || r.pkgBox.Hidden {
+		t.Fatal("package")
+	}
+}

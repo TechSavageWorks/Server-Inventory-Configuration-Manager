@@ -219,7 +219,7 @@ func TestReplicateFoldersFailover(t *testing.T) {
 
 // Jobs' Open on a task row opens its tool, as asListClick does.
 func TestJobsOpenTaskRow(t *testing.T) {
-	cases := map[string]string{"shares": "shares", "files|abc": "files", "dc:x": "dcmove", "sql": "sqlmove", "diskcopy": "diskcopy", "convert": "convert", "restore": ""}
+	cases := map[string]string{"shares": "shares", "files|abc": "files", "dc:x": "dcmove", "sql": "sqlmove", "diskcopy": "diskcopy", "convert": "convert", "restore": "restore", "servermove": "restore"}
 	for which, want := range cases {
 		if got := TaskTool(which); got != want {
 			t.Fatalf("%s: %q, want %q", which, got, want)
@@ -236,8 +236,13 @@ func TestJobsOpenTaskRow(t *testing.T) {
 	if opened != "files|abc" {
 		t.Fatalf("opened %q", opened)
 	}
-	if j.openTask(JobRow{Kind: "task", Key: "task:restore"}) != nil || j.openTask(JobRow{Kind: "plan", Key: "plan:1"}) != nil {
-		t.Fatalf("restore and plan rows have no task Open here")
+	if rt := j.openTask(JobRow{Kind: "task", Key: "task:servermove", Name: "Move roles"}); rt == nil {
+		t.Fatal("a server move row opens Restore and move roles")
+	} else if rt.OnClick(); opened != "servermove" {
+		t.Fatalf("opened %q", opened)
+	}
+	if j.openTask(JobRow{Kind: "plan", Key: "plan:1"}) != nil {
+		t.Fatalf("plan rows have no task Open")
 	}
 	f, _, _, _ := newFoldersTest(t)
 	f.Pick("j2")
