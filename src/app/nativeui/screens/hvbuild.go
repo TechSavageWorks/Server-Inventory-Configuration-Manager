@@ -1583,3 +1583,14 @@ func (h *HvBuild) BuildFrom(keys []string) {
 	h.renderEditor()
 	h.showPage(0)
 }
+
+// BuildFromStages is Plan and runbook's "Build Hyper-V hosts from these
+// stages": a cluster drafted from the hosts being reused, one node per
+// host in stage order (hbMode cluster, import, reuse nodes, hbSuggest).
+func (h *HvBuild) BuildFromStages(cluster string) {
+	off := false
+	h.mode, h.imp, h.fromArchive, h.reuse, h.cluster = "cluster", true, &off, true, cluster
+	h.renderEditor()
+	h.showPage(0)
+	h.suggest(true, false)
+}

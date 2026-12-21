@@ -23,12 +23,22 @@ type VmPlatforms struct {
 	ui.Node
 	// fast is set on the UI thread while a read runs; the poll goroutine
 	// reads it to choose its interval.
-	fast     atomic.Bool
-	api      API
-	Post     func(func())
-	Relayout func()
-	Now      func() time.Time
-	Places   *Places
+	fast atomic.Bool
+	// The live utilization watch (disc_vmlive.go): liveWant and liveQuick
+	// are set on the UI thread and read by its poll goroutine, with the
+	// path and server key it reads.
+	liveWant, liveQuick atomic.Bool
+	livePath, liveKeyA  atomic.Value
+	liveView            jv
+	liveViewKey         string
+	liveAsked           bool
+	liveItems           []*vmLiveItem
+	util                vmUtil
+	api                 API
+	Post                func(func())
+	Relayout            func()
+	Now                 func() time.Time
+	Places              *Places
 
 	// MigrateVMs opens New migration with the VMs ticked (nwStartWithVMs).
 	MigrateVMs func(ids []string)
@@ -94,6 +104,8 @@ func NewVmPlatforms(api API) *VmPlatforms {
 	s := &VmPlatforms{api: api, Now: time.Now, targetLocal: "hyperv", kvmPending: map[string]string{}}
 	s.m = &vmModel{now: func() time.Time { return s.Now() }, picked: map[string]bool{}}
 	s.pg = &vmPg{m: s.m}
+	s.pg.live = s.liveCard
+	s.pg.utilFn = s.utilization
 	s.errLine = discError()
 	s.target = ui.NewSelect([]ui.Option{{Value: "hyperv", Text: "Hyper-V"}, {Value: "scale", Text: "Scale Computing HyperCore"}, {Value: "nutanix", Text: "Nutanix AHV"},
 		{Value: "proxmox", Text: "Proxmox VE (KVM)"}, {Value: "azure", Text: "Microsoft Azure"}, {Value: "aws", Text: "Amazon EC2"}, {Value: "physical", Text: "Physical server (V2P)"}}, "hyperv", func(v string) { s.changeTarget(v) })
@@ -177,6 +189,7 @@ func (s *VmPlatforms) Start() {
 		}
 		return 5 * time.Second
 	}, s.load)
+	discLoop(s.stop, s.liveEvery, s.liveLoop)
 	if !s.tidyAsked {
 		s.tidyAsked = true
 		go s.loadTidy()

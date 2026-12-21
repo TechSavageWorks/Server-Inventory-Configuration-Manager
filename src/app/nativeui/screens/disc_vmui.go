@@ -274,6 +274,8 @@ type vmUsageW struct {
 	Label, Detail string
 	Pct           int
 	Title         string
+	// BarOnly draws the 8 px meter alone (.hvu-bar, .hvu-progress).
+	BarOnly bool
 }
 
 func vmUsage(label, detail string, pct int) *vmUsageW {
@@ -282,16 +284,25 @@ func vmUsage(label, detail string, pct int) *vmUsageW {
 	return u
 }
 
-func (u *vmUsageW) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 31} }
-func (u *vmUsageW) Layout(_ *ui.Ctx, r ui.Rect)              { u.Bounds = r }
+func (u *vmUsageW) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if u.BarOnly {
+		return ui.Size{W: u.FixedW, H: 14}
+	}
+	return ui.Size{W: avail.W, H: 31}
+}
+func (u *vmUsageW) Layout(_ *ui.Ctx, r ui.Rect) { u.Bounds = r }
 func (u *vmUsageW) Paint(x *ui.Ctx, c ui.Canvas) {
 	r := u.Bounds
-	f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
-	col := x.Theme.Themed(ui.Hex("#334156"), ui.TwinText)
-	c.Text(f, col, r.X, r.Y+1, u.Label)
-	dw := x.Measure(f, u.Detail).W
-	c.Text(f, col, r.X+r.W-dw, r.Y+1, u.Detail)
 	bar := ui.Rect{X: r.X, Y: r.Y + 20, W: r.W, H: 8}
+	if u.BarOnly {
+		bar.Y = r.Y + (r.H-8)/2
+	} else {
+		f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
+		col := x.Theme.Themed(ui.Hex("#334156"), ui.TwinText)
+		c.Text(f, col, r.X, r.Y+1, u.Label)
+		dw := x.Measure(f, u.Detail).W
+		c.Text(f, col, r.X+r.W-dw, r.Y+1, ui.TextFits(c, f, u.Detail, r.W-x.Measure(f, u.Label).W-8))
+	}
 	c.FillRoundRect(bar, 4, x.Theme.Themed(ui.Hex("#e6ebf2"), ui.TwinFill))
 	p := math.Max(0, math.Min(100, float64(u.Pct)))
 	if p > 0 {
@@ -411,7 +422,22 @@ type vmTableW struct {
 	OnRow    func(i int)
 	RowFill  func(i int) ui.Color
 	hoverRow int
+	// OnHead makes the head row's cells buttons (hvuSortHead); HeadTip
+	// is each one's tooltip.
+	OnHead  func(i int)
+	HeadTip func(i int) string
+	// NoWrap keeps every cell on its own lines (.hvu-vc td): columns
+	// stay as wide as they need and the table scrolls sideways inside
+	// its frame (.vm-table-wrap's overflow:auto) when they don't fit.
+	NoWrap   bool
+	sx       float64
+	contentW float64
+	barH     float64
+	drag     bool
+	grab     float64
 }
+
+const vmTBarH = 10.0
 
 // vmCell turns a cell value into a widget: a string, a widget or nil.
 func vmCellW(v any) ui.Widget {
@@ -479,6 +505,13 @@ func (t *vmTableW) widths(x *ui.Ctx, w float64) []float64 {
 		total += nat[i]
 	}
 	out := make([]float64, n)
+	if t.NoWrap && total > inner {
+		// Whole pixels, so a cell's last letter is never clipped.
+		for i := range nat {
+			out[i] = math.Ceil(nat[i]) + 1
+		}
+		return out
+	}
 	if total <= inner {
 		extra := (inner - total) / float64(n)
 		for i := range nat {
@@ -538,7 +571,34 @@ func (t *vmTableW) measureRows(x *ui.Ctx, w float64) float64 {
 	if t.empty != nil {
 		total += t.empty.Measure(x, ui.Size{W: w, H: math.Inf(1)}).H + 2*vmTPadY
 	}
-	return total + 2
+	t.contentW, t.barH = w, 0
+	if t.empty == nil {
+		t.contentW = 0
+		for _, cw := range t.colW {
+			t.contentW += cw + 2*vmTPadX
+		}
+		if t.contentW > w+0.5 {
+			t.barH = vmTBarH
+		}
+	}
+	return total + 2 + t.barH
+}
+
+func (t *vmTableW) maxX() float64 { return math.Max(0, t.contentW-(t.Bounds.W-2)) }
+
+// bar is the sideways scroll bar's thumb, or an empty rect.
+func (t *vmTableW) bar() ui.Rect {
+	if t.barH == 0 {
+		return ui.Rect{}
+	}
+	r := t.Bounds
+	track := r.W - 2
+	w := math.Max(24, track*track/t.contentW)
+	pos := 0.0
+	if m := t.maxX(); m > 0 {
+		pos = (track - w) * t.sx / m
+	}
+	return ui.Rect{X: r.X + 1 + pos, Y: r.Bottom() - 1 - vmTBarH + 1, W: w, H: vmTBarH - 2}
 }
 
 func (t *vmTableW) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
@@ -548,7 +608,8 @@ func (t *vmTableW) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 func (t *vmTableW) Layout(x *ui.Ctx, r ui.Rect) {
 	t.Bounds = r
 	t.measureRows(x, r.W-2)
-	cx := r.X + 1
+	t.sx = math.Max(0, math.Min(t.sx, t.maxX()))
+	cx := r.X + 1 - t.sx
 	for i, h := range t.heads {
 		w := 60.0
 		if t.empty == nil {
@@ -560,7 +621,7 @@ func (t *vmTableW) Layout(x *ui.Ctx, r ui.Rect) {
 	}
 	y := r.Y + 1 + t.headH
 	for ri, row := range t.cells {
-		cx := r.X + 1
+		cx := r.X + 1 - t.sx
 		for i, c := range row {
 			cs := c.Measure(x, ui.Size{W: t.colW[i], H: math.Inf(1)})
 			w := t.colW[i]
@@ -613,10 +674,93 @@ func (t *vmTableW) Paint(x *ui.Ctx, c ui.Canvas) {
 	}
 	c.PopClip()
 	c.StrokeRoundRect(r, 8, 1, line)
+	c.PushClip(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2 - t.barH})
 	ui.PaintChildren(x, c, &t.Node)
+	c.PopClip()
+	if b := t.bar(); !b.Empty() {
+		col := x.Theme.Faint
+		if t.drag || x.Hovered(t) && b.Contains(x.Pointer()) {
+			col = x.Theme.Muted
+		}
+		c.FillRoundRect(b, 3, col)
+	}
+}
+
+// headAt is the head cell under p, or -1.
+func (t *vmTableW) headAt(p ui.Point) int {
+	if t.OnHead == nil || p.Y < t.Bounds.Y || p.Y >= t.Bounds.Y+t.headH {
+		return -1
+	}
+	x := t.Bounds.X + 1 - t.sx
+	for i, w := range t.colW {
+		x += w + 2*vmTPadX
+		if p.X < x {
+			return i
+		}
+	}
+	return -1
+}
+
+func (t *vmTableW) scrollX(x *ui.Ctx, v float64) {
+	t.sx = math.Max(0, math.Min(v, t.maxX()))
+	t.Layout(x, t.Bounds)
+	x.Invalidate()
 }
 
 func (t *vmTableW) Event(x *ui.Ctx, e *ui.Event) bool {
+	if t.barH > 0 {
+		switch e.Kind {
+		case ui.MouseWheel:
+			if e.Shift() && !e.Ctrl() {
+				t.scrollX(x, t.sx-e.Wheel*40)
+				return true
+			}
+		case ui.MouseDown:
+			if b := t.bar(); e.Pos.Y >= b.Y-1 {
+				if b.Contains(e.Pos) {
+					t.drag, t.grab = true, e.Pos.X-b.X
+				} else if e.Pos.X < b.X {
+					t.scrollX(x, t.sx-(t.Bounds.W-2)*0.9)
+				} else {
+					t.scrollX(x, t.sx+(t.Bounds.W-2)*0.9)
+				}
+				x.Capture(t)
+				return true
+			}
+		case ui.MouseMove:
+			if t.drag {
+				b := t.bar()
+				if track := t.Bounds.W - 2 - b.W; track > 0 {
+					t.scrollX(x, (e.Pos.X-t.grab-t.Bounds.X-1)/track*t.maxX())
+				}
+				return true
+			}
+		case ui.MouseUp:
+			if t.drag {
+				t.drag = false
+				return true
+			}
+		}
+	}
+	if t.OnHead != nil {
+		i := t.headAt(e.Pos)
+		switch e.Kind {
+		case ui.MouseMove:
+			if i >= 0 {
+				t.Cursor = ui.CursorHand
+				if t.HeadTip != nil {
+					t.Tooltip = t.HeadTip(i)
+				}
+			} else {
+				t.Cursor, t.Tooltip = 0, ""
+			}
+		case ui.MouseUp:
+			if e.Button == 0 && i >= 0 {
+				t.OnHead(i)
+				return true
+			}
+		}
+	}
 	if t.OnRow == nil {
 		return false
 	}
@@ -787,4 +931,161 @@ func vmText(s string, size float64, weight int, tone ui.Tone) *ui.Label {
 	l := ui.Text(s, size, weight, tone)
 	l.FzMin = 10.5
 	return l
+}
+
+// vmHvuTile is .hvu-tile: a label, a large value, a short line and the
+// sparkline of its history; a tile with go_ is a button.
+type vmHvuTile struct {
+	ui.Node
+	label, value, sub, title string
+	series                   []float64
+	max                      float64
+	go_                      func()
+	wait                     bool
+	press                    bool
+}
+
+func (t *vmHvuTile) fonts(x *ui.Ctx) (lab, val, sub ui.Font) {
+	th := x.Theme
+	return th.SansFont(x.FzSize(12, 10.5), ui.WeightNormal), th.SansFont(math.Max(14, 22*x.Fz()), ui.WeightSemibold), th.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
+}
+
+func (t *vmHvuTile) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	sp := x.Sp()
+	h := 2 + 20*sp + x.FzSize(12, 10.5)*1.45 + math.Max(14, 22*x.Fz())*1.2 + x.FzSize(11, 10.5)*1.45 + 6*sp + 28
+	return ui.Size{W: avail.W, H: h}
+}
+func (t *vmHvuTile) Layout(_ *ui.Ctx, r ui.Rect) {
+	t.Bounds = r
+	t.Focusable = t.go_ != nil
+	t.Tooltip = t.title
+	if t.go_ != nil {
+		t.Cursor = ui.CursorHand
+	}
+}
+func (t *vmHvuTile) Paint(x *ui.Ctx, c ui.Canvas) {
+	th := x.Theme
+	r := t.Bounds
+	fill, line := ui.Hex("#ffffff"), ui.Hex("#d5dde8")
+	if t.go_ != nil && x.Hovered(t) {
+		fill, line = ui.Hex("#f7faff"), ui.Hex("#7aa0cf")
+	}
+	c.FillRoundRect(r, 10, th.Themed(fill, ui.TwinFill))
+	c.StrokeRoundRect(r, 10, 1, th.Themed(line, ui.TwinFill))
+	lab, val, sub := t.fonts(x)
+	sp := x.Sp()
+	in := ui.Rect{X: r.X + 1 + 12*sp, Y: r.Y + 1 + 10*sp, W: r.W - 2 - 24*sp}
+	alpha := func(col ui.Color) ui.Color {
+		if t.wait {
+			col.A = uint8(float64(col.A) * 0.7)
+		}
+		return col
+	}
+	y := in.Y
+	lh := x.FzSize(12, 10.5) * 1.45
+	ui.TextCentered(c, lab, alpha(th.Themed(ui.Hex("#5d6d82"), ui.TwinText)), in.X, ui.Rect{X: in.X, Y: y, W: in.W, H: lh}, ui.TextFits(c, lab, t.label, in.W))
+	y += lh
+	vh := math.Max(14, 22*x.Fz()) * 1.2
+	ui.TextCentered(c, val, alpha(th.Themed(ui.Hex("#273449"), ui.TwinText)), in.X, ui.Rect{X: in.X, Y: y, W: in.W, H: vh}, ui.TextFits(c, val, t.value, in.W))
+	y += vh
+	sh := x.FzSize(11, 10.5) * 1.45
+	ui.TextCentered(c, sub, alpha(th.Themed(ui.Hex("#6b7c91"), ui.TwinText)), in.X, ui.Rect{X: in.X, Y: y, W: in.W, H: sh}, ui.TextFits(c, sub, t.sub, in.W))
+	y += sh + 6*sp
+	if t.series != nil {
+		vmPaintSpark(x, c, ui.Rect{X: in.X, Y: y, W: in.W, H: 28}, t.series, t.max)
+	}
+	if x.FocusVisible(t) {
+		c.StrokeRoundRect(r.Inset(ui.Uniform(-2)), 12, 2, th.Primary)
+	}
+}
+func (t *vmHvuTile) Event(x *ui.Ctx, e *ui.Event) bool {
+	if t.go_ == nil {
+		return false
+	}
+	switch e.Kind {
+	case ui.MouseMove:
+		x.Invalidate()
+		return true
+	case ui.MouseDown:
+		t.press = true
+		return true
+	case ui.MouseUp:
+		if t.press && t.Bounds.Contains(e.Pos) {
+			t.go_()
+		}
+		t.press = false
+		return true
+	case ui.KeyDown:
+		if e.Key == ui.KeyEnter || e.Key == ui.KeySpace {
+			t.go_()
+			return true
+		}
+	}
+	return false
+}
+
+// vmHvuTiles is .hvu-tiles: repeat(auto-fill, minmax(160px, 1fr)).
+func vmHvuTiles(tiles []ui.Widget) ui.Widget {
+	g := newDxGrid(160, 7, 7, tiles...)
+	b := ui.VBox(0, g)
+	b.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Bottom: 12 * x.Sp()}} }
+	return b
+}
+
+// vmSpark is .hvu-spark in a table cell.
+type vmSpark struct {
+	ui.Node
+	series []float64
+	max    float64
+}
+
+func (s *vmSpark) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: s.FixedW, H: s.FixedH} }
+func (s *vmSpark) Layout(_ *ui.Ctx, r ui.Rect)      { s.Bounds = r }
+func (s *vmSpark) Paint(x *ui.Ctx, c ui.Canvas)     { vmPaintSpark(x, c, s.Bounds, s.series, s.max) }
+func (s *vmSpark) Event(*ui.Ctx, *ui.Event) bool    { return false }
+
+// vmPaintSpark is hvuSpark: one series in a 120x28 view box stretched to
+// r; -1 is a missing reading and breaks the line; no readings draw a
+// dashed base line.
+func vmPaintSpark(x *ui.Ctx, c ui.Canvas, r ui.Rect, pts []float64, max float64) {
+	top := max
+	if top == 0 {
+		for _, p := range pts {
+			if p > top {
+				top = p
+			}
+		}
+	}
+	if top == 0 {
+		top = 1
+	}
+	const w, h = 120.0, 28.0
+	n := math.Max(float64(len(pts)), 2)
+	sx, sy := r.W/w, r.H/h
+	var lines [][]ui.Point
+	var cur []ui.Point
+	for i, p := range pts {
+		if p < 0 {
+			if len(cur) > 0 {
+				lines = append(lines, cur)
+			}
+			cur = nil
+			continue
+		}
+		px := float64(i)*(w-2)/(n-1) + 1
+		py := h - 2 - math.Min(p, top)*(h-4)/top
+		cur = append(cur, ui.Point{X: r.X + px*sx, Y: r.Y + py*sy})
+	}
+	if len(cur) > 0 {
+		lines = append(lines, cur)
+	}
+	if len(lines) == 0 {
+		col := x.Theme.Themed(ui.Hex("#c9d3df"), ui.TwinFill)
+		y := r.Y + (h-2)*sy
+		for dx := r.X + sx; dx < r.Right()-sx; dx += 6 {
+			c.Line(ui.Point{X: dx, Y: y}, ui.Point{X: math.Min(dx+3, r.Right()-sx), Y: y}, 1, col)
+		}
+		return
+	}
+	c.StrokePath(lines, 1.6, x.Theme.Themed(ui.Hex("#2f6fb7"), ui.TwinText))
 }
