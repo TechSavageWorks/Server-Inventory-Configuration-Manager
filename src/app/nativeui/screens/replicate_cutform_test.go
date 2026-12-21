@@ -66,12 +66,9 @@ func TestReplicateCutForm(t *testing.T) {
 	u.Layout()
 	o := u.Overlays()[len(u.Overlays())-1]
 	findButton(o.Widget, "Schedule cutover").OnClick()
-	q.drain(func() bool {
-		p := api.posted()
-		return len(p) > 0 && p[len(p)-1]["action"] == "schedule"
-	})
+	q.drain(func() bool { return lastAction(api.posted(), "schedule") != nil })
 	p := api.posted()
-	if last := p[len(p)-1]; last["typed"] != "SQL01 to HV01" || last["at"] != "2026-12-22T18:00:00Z" || last["id"] != "j1" {
+	if last := lastAction(p, "schedule"); last["typed"] != "SQL01 to HV01" || last["at"] != "2026-12-22T18:00:00Z" || last["id"] != "j1" {
 		t.Fatalf("schedule %v", last)
 	}
 	q.drain(func() bool { return r.cut == nil })
@@ -138,10 +135,7 @@ func TestReplicateCutForm(t *testing.T) {
 	u.Layout()
 	o = u.Overlays()[len(u.Overlays())-1]
 	findButton(o.Widget, "Cut over now").OnClick()
-	q.drain(func() bool {
-		p := api.posted()
-		return len(p) > 0 && p[len(p)-1]["action"] == "cutover"
-	})
+	q.drain(func() bool { return lastAction(api.posted(), "cutover") != nil })
 	p = api.posted()
 	var opt map[string]any
 	for _, x := range p {
@@ -149,7 +143,7 @@ func TestReplicateCutForm(t *testing.T) {
 			opt = x
 		}
 	}
-	cut := p[len(p)-1]
+	cut := lastAction(p, "cutover")
 	if opt["action"] != "options" || opt["shutdown"] != false || opt["restart"] != true {
 		t.Fatalf("options %v", opt)
 	}
@@ -158,4 +152,15 @@ func TestReplicateCutForm(t *testing.T) {
 	}
 	q.drain(func() bool { return r.cut == nil })
 
+}
+
+// lastAction is the last post of action: a background read (the Shadow
+// Copy inspect) may post after it.
+func lastAction(posts []map[string]any, action string) map[string]any {
+	for i := len(posts) - 1; i >= 0; i-- {
+		if posts[i]["action"] == action {
+			return posts[i]
+		}
+	}
+	return nil
 }
