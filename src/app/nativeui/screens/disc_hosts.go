@@ -314,8 +314,11 @@ func (h *Hosts) load() {
 		Serial  int64      `json:"serial"`
 	}
 	err := discGet(h.api, "/api/hostarchive", &recs)
-	var rd RdView
-	rdErr := discGet(h.api, "/api/remotediscovery", &rd)
+	var rdOut struct {
+		View RdView `json:"view"`
+	}
+	rdErr := discGet(h.api, "/api/remotediscovery", &rdOut)
+	rd := rdOut.View
 	var st LocalState
 	stErr := discGet(h.api, "/api/state", &st)
 	var dx struct {

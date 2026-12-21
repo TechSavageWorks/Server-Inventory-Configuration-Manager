@@ -151,6 +151,17 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Area, st.Tool[shell.Area(area)] = shell.Area(area), tool
 		show()
 	}
+	// Build a Hyper-V host from it (haBuildFrom) and Open in Report Viewer.
+	disc.BuildFrom = func(keys []string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "hvbuild"
+		show()
+		hvb.BuildFrom(keys)
+	}
+	disc.OpenReport = func() {
+		st.Area = shell.AreaReport
+		reports.SetView("viewer")
+		show()
+	}
 	show = func() {
 		var want ui.Widget = content
 		// Discovery's four tools (screens/disc*.go).
