@@ -90,6 +90,11 @@ func (app *application) openNativeWindow(address string) bool {
 	hvb := screens.NewHvBuild(client)
 	hvb.Relayout = relayout
 	hvb.Places = jobs.Places
+	hvb.OpenCheckpoints = func() {
+		if win != nil {
+			jobs.OpenCheckpoints(&win.UI.Ctx)
+		}
+	}
 	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
 	}

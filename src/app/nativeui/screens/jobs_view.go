@@ -107,6 +107,8 @@ type Jobs struct {
 	// rbWin is the open Roll back window (tests); confirmStyle is Help >
 	// Settings' confirmation style (none hides the tick box).
 	rbWin *RBWindow
+	// cpb is .cp-banner: kept checkpoints that need the user.
+	cpb *cpBanner
 	// svcWin is the open service picker (tests).
 	svcWin *SvcPicker
 	// logWin is the open VM log (tests).
@@ -177,7 +179,10 @@ func NewJobs(api API) *Jobs {
 	j.pane = ui.NewDetailsPane(j.body, j.tasks)
 
 	gap := func(h float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, h; return g }
-	root := ui.VBox(0, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.srv, gap(8), j.pane)
+	j.cpb = newCpBanner(func() { j.OpenCheckpoints(j.ctx) })
+	cpWrap := ui.VBox(0, j.cpb, gap(8))
+	j.cpb.wrap, cpWrap.Hidden = cpWrap, true
+	root := ui.VBox(0, cpWrap, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.srv, gap(8), j.pane)
 	root.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}
 	j.Children = []ui.Widget{root}
 	j.Grow = 1
@@ -414,6 +419,9 @@ func (j *Jobs) load() {
 	apply := func() {
 		if rxErr == nil {
 			j.rx, j.after = rx, after
+			if after != nil {
+				j.cpb.sync(after.Checkpoints, j.Now())
+			}
 			if after != nil {
 				j.confirmStyle = after.ConfirmStyle
 				noteConfirmStyle(after.ConfirmStyle)
