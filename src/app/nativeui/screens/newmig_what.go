@@ -67,8 +67,13 @@ func (m *NewMigration) renderWhat() {
 		&ui.Choice{Title: "Files and folders", Desc: "Sync selected folders and shares until failover. No agent required."},
 		&ui.Choice{Title: "Start from a restored copy", Desc: "Use restored disks for a job or VM before the first copy finishes."},
 	)
-	rep.OnPick = func(int) {
+	rep.OnPick = func(i int) {
 		rep.Selected = -1
+		if i == 1 && m.NewFolderJob != nil {
+			// Files and folders opens Replicate folders' New job wizard.
+			m.NewFolderJob()
+			return
+		}
 		m.errText = "Replication setup is still being moved to the native window."
 		m.renderNav()
 	}

@@ -1,0 +1,252 @@
+package screens
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
+)
+
+// ffAPI answers /api/filejobs with fictional jobs.
+type ffAPI struct {
+	mu    sync.Mutex
+	posts []map[string]any
+}
+
+const ffJobsJSON = `{"thisComputer":"FS02","jobs":[
+ {"id":"j1","name":"FS01 to FS02 folders","source":"FS01.example.com","sourceUser":"EXAMPLE\\svc-copy","target":"","minutes":15,"bandwidthMbps":200,
+  "state":"insync","lastSync":"2026-12-21T15:55:00Z","nextSync":"2026-12-21T16:10:00Z","createdAt":"2026-12-20T14:00:00Z","sourceHeld":true,"totalBytes":182536110080,"totalFiles":412880,
+  "failover":{"shutdown":true,"takeAddress":true,"address":"192.0.2.11/24"},
+  "items":[{"name":"Finance","share":"Finance","path":"D:\\Shares\\Finance","destPath":"D:\\Shares\\Finance","destName":"Finance","synced":true,"lastSync":"2026-12-21T15:55:00Z","files":120400,"bytes":52536110080,"owned":true},
+           {"name":"Projects","share":"Projects","path":"E:\\Projects","destPath":"D:\\Shares\\Projects","destName":"Projects","synced":true,"lastSync":"2026-12-21T15:55:00Z","files":292480,"bytes":130000000000,"failedFiles":2,"owned":true}],
+  "check":{"at":"2026-12-21T15:50:00Z","shares":[{"name":"Finance","ok":true},{"name":"Projects","ok":true,"warnings":["2 files were in use and are copied next time."]}],"space":[{"drive":"D:","neededBytes":182536110080,"freeBytes":700000000000,"ok":true}]}},
+ {"id":"j2","name":"APP01 reports","source":"APP01.example.com","target":"FS03.example.com","targetUser":"EXAMPLE\\admin","minutes":30,
+  "state":"syncing","activity":{"kind":"sync","step":"Copying Reports","percent":42,"item":"Reports"},"createdAt":"2026-12-21T13:00:00Z",
+  "items":[{"name":"Reports","share":"Reports","path":"C:\\Reports","destPath":"E:\\Reports","destName":"Reports","status":"copying","percent":42}]},
+ {"id":"j3","name":"HR archive","source":"HR01.example.com","minutes":60,"state":"needspassword","sourceUser":"EXAMPLE\\hr-copy","createdAt":"2026-12-19T10:00:00Z",
+  "lastError":"The password for EXAMPLE\\hr-copy is not held: type it again to keep copying.",
+  "items":[{"name":"Archive","share":"Archive$","path":"F:\\Archive","destPath":"D:\\Shares\\Archive","destName":"Archive$"}]}]}`
+
+func (a *ffAPI) Get(_ context.Context, path string, out any) error {
+	if path == "/api/state" {
+		return json.Unmarshal([]byte(`{"computerName":"FS02","signedInAccount":"EXAMPLE\\admin"}`), out)
+	}
+	return json.Unmarshal([]byte(ffJobsJSON), out)
+}
+
+func (a *ffAPI) Post(_ context.Context, path string, body, out any) error {
+	b, _ := json.Marshal(body)
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	a.mu.Lock()
+	a.posts = append(a.posts, m)
+	a.mu.Unlock()
+	ans := `{"ok":true}`
+	switch m["action"] {
+	case "discover":
+		ans = `{"shares":[{"name":"Finance","path":"D:\\Shares\\Finance","description":"Finance team"},{"name":"Finance2","path":"D:\\Shares\\Finance"},
+		 {"name":"Projects","path":"E:\\Projects"},{"name":"ADMIN$","path":"C:\\Windows","system":true}]}`
+	case "save":
+		ans = `{"id":"j9"}`
+	case "failoverPreview":
+		ans = `{"preview":{"steps":[{"id":"last","title":"Make a last copy from FS01"},{"id":"share","title":"Share the folders on FS02"},{"id":"ip","title":"Give 192.0.2.11 / 255.255.255.0 to FS02"}],
+		 "hash":"h1","confirm":"FS01"}}`
+	}
+	if out != nil {
+		return json.Unmarshal([]byte(ans), out)
+	}
+	return nil
+}
+
+func (a *ffAPI) last() map[string]any {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.posts) == 0 {
+		return nil
+	}
+	return a.posts[len(a.posts)-1]
+}
+
+func newFoldersTest(t *testing.T) (*ReplicateFolders, *ui.UI, uiThread, *ffAPI) {
+	api := &ffAPI{}
+	f := NewReplicateFolders(api)
+	q := make(uiThread, 64)
+	f.Post = q.post
+	f.Now = func() time.Time { return time.Date(2026, 12, 21, 16, 0, 0, 0, time.UTC) }
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), f)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	go f.load()
+	q.drain(func() bool { return f.loaded })
+	u.Layout()
+	return f, u, q, api
+}
+
+func TestReplicateFoldersList(t *testing.T) {
+	f, u, _, _ := newFoldersTest(t)
+	if len(f.keys) != 3 || f.tiles.Counts["warning"] != 1 || f.tiles.Counts["busy"] != 1 || f.tiles.Counts["good"] != 1 {
+		t.Fatalf("keys %v counts %v", f.keys, f.tiles.Counts)
+	}
+	// The job that needs attention is picked first, as ffRender does.
+	if f.pick != "j3" {
+		t.Fatalf("pick %q", f.pick)
+	}
+	if act, label := ffFixAct(f.state.Jobs[2]); act != "passwords" || label == "" {
+		t.Fatalf("fix %q %q", act, label)
+	}
+	f.list.OnSelect("j1")
+	u.Layout()
+	var names []string
+	for _, g := range f.tasks.Groups {
+		for _, t := range g.Tasks {
+			names = append(names, t.Text)
+		}
+	}
+	got := strings.Join(names, ",")
+	for _, want := range []string{"Copy now", "Check", "Pause", "Fail over…", "Change…", "Type passwords…", "Forget passwords"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("tasks %q lack %q", got, want)
+		}
+	}
+	if len(f.tasks.Danger) != 1 || f.tasks.Danger[0].Text != "Delete…" {
+		t.Fatalf("danger %+v", f.tasks.Danger)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "folders-list")
+	f.tiles.OnPick("busy")
+	u.Layout()
+	if len(f.keys) != 1 || f.keys[0] != "j2" {
+		t.Fatalf("busy filter %v", f.keys)
+	}
+	u.Resize(ui.Size{W: 1024, H: 768})
+	f.tiles.OnPick("all")
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1024, H: 768}, "folders-list-1024")
+}
+
+func TestReplicateFoldersWizard(t *testing.T) {
+	f, u, q, api := newFoldersTest(t)
+	f.OpenWizard(nil, nil)
+	wz := f.wz
+	q.flush()
+	u.Layout()
+	if wz.why() != "Type the old server's name." || !wz.next.Disabled {
+		t.Fatalf("start %q", wz.why())
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "folders-wizard-servers")
+	wz.source = "FS01.example.com"
+	wz.nav()
+	wz.onNext()
+	q.drain(func() bool { return len(wz.list) > 0 })
+	u.Layout()
+	// Two shares of one folder become one row with the other as Also shared.
+	if len(wz.list) != 3 || len(wz.list[0].item.AlsoShares) != 1 || wz.list[0].item.AlsoShares[0].Name != "Finance2" {
+		t.Fatalf("list %+v", wz.list)
+	}
+	if wz.why() != "Tick at least one share or add a folder." {
+		t.Fatalf("folders %q", wz.why())
+	}
+	wz.picked[wz.list[0].key] = true
+	wz.render()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "folders-wizard-folders")
+	wz.onNext()
+	if !strings.Contains(wz.why(), "full folder path") {
+		t.Fatalf("where %q", wz.why())
+	}
+	wz.root = `D:\Shares`
+	wz.render()
+	wz.onNext()
+	wz.fo.takeAddress = true
+	wz.fo.address = "192.0.2.11 / 255.255.255.0"
+	if wz.why() != "" {
+		t.Fatalf("when %q", wz.why())
+	}
+	wz.onNext()
+	if wz.step != 4 || wz.name != "FS01 to FS02 folders" || wz.next.Text != "Save and start copying" {
+		t.Fatalf("review %d %q %q", wz.step, wz.name, wz.next.Text)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "folders-wizard-review")
+	wz.onNext()
+	q.drain(func() bool { m := api.last(); return m != nil && m["action"] == "sync" })
+	var save map[string]any
+	for _, p := range api.posts {
+		if p["action"] == "save" {
+			save = p
+		}
+	}
+	job := save["job"].(map[string]any)
+	fo := job["failover"].(map[string]any)
+	items := job["items"].([]any)
+	it := items[0].(map[string]any)
+	if fo["address"] != "192.0.2.11/24" || job["target"] != "" || it["destPath"] != `D:\Shares\Finance` || it["destName"] != "Finance" || job["minutes"] != 15.0 {
+		t.Fatalf("save %v", save)
+	}
+	if f.pick != "j9" {
+		t.Fatalf("saved job not picked: %q", f.pick)
+	}
+}
+
+// Change… keeps every field of an item the window does not show.
+func TestReplicateFoldersChangeKeepsFields(t *testing.T) {
+	f, _, q, api := newFoldersTest(t)
+	j, _ := f.job("j1")
+	f.OpenWizard(&j, nil)
+	wz := f.wz
+	q.flush()
+	wz.step = 4
+	wz.onNext()
+	q.drain(func() bool { m := api.last(); return m != nil && m["action"] == "save" })
+	job := api.last()["job"].(map[string]any)
+	it := job["items"].([]any)[0].(map[string]any)
+	if it["owned"] != true || it["path"] != `D:\Shares\Finance` || job["id"] != "j1" {
+		t.Fatalf("item %v", it)
+	}
+}
+
+func TestReplicateFoldersFailover(t *testing.T) {
+	f, u, q, api := newFoldersTest(t)
+	j, _ := f.job("j1")
+	f.openFailover(j)
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "folders-failover")
+	_ = q
+	_ = api
+}
+
+// Jobs' Open on a task row opens its tool, as asListClick does.
+func TestJobsOpenTaskRow(t *testing.T) {
+	cases := map[string]string{"shares": "shares", "files|abc": "files", "dc:x": "dcmove", "sql": "sqlmove", "diskcopy": "diskcopy", "convert": "convert", "restore": "restore", "servermove": "restore"}
+	for which, want := range cases {
+		if got := TaskTool(which); got != want {
+			t.Fatalf("%s: %q, want %q", which, got, want)
+		}
+	}
+	j := &Jobs{}
+	var opened string
+	j.OpenTask = func(w string) { opened = w }
+	task := j.openTask(JobRow{Kind: "task", Key: "task:files|abc", Name: "FS01 to FS02 folders"})
+	if task == nil || task.Text != "Open" {
+		t.Fatalf("task %+v", task)
+	}
+	task.OnClick()
+	if opened != "files|abc" {
+		t.Fatalf("opened %q", opened)
+	}
+	if rt := j.openTask(JobRow{Kind: "task", Key: "task:servermove", Name: "Move roles"}); rt == nil {
+		t.Fatal("a server move row opens Restore and move roles")
+	} else if rt.OnClick(); opened != "servermove" {
+		t.Fatalf("opened %q", opened)
+	}
+	if j.openTask(JobRow{Kind: "plan", Key: "plan:1"}) != nil {
+		t.Fatalf("plan rows have no task Open")
+	}
+	f, _, _, _ := newFoldersTest(t)
+	f.Pick("j2")
+	if f.pick != "j2" || f.list.Selected != "j2" {
+		t.Fatalf("pick %q %q", f.pick, f.list.Selected)
+	}
+}

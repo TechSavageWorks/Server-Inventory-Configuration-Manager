@@ -102,6 +102,11 @@ func (app *application) openNativeWindow(address string) bool {
 	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
 	}
+	shares := screens.NewMoveShares(client)
+	shares.Relayout = relayout
+	folders := screens.NewReplicateFolders(client)
+	folders.Relayout = relayout
+	folders.Places = jobs.Places
 	rb := screens.NewRollback(client)
 	rb.Relayout = relayout
 	rb.Places = jobs.Places
@@ -168,6 +173,37 @@ func (app *application) openNativeWindow(address string) bool {
 	wizard.OpenTool = func(tool string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()
+	}
+	// Move file shares and Replicate folders (screens/shares*.go,
+	// folders*.go) switch between each other and open their Jobs rows.
+	shares.OpenTool = wizard.OpenTool
+	folders.OpenTool = wizard.OpenTool
+	shares.OpenJobs = func(key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor("", "", key)
+	}
+	jobs.OpenTask = func(which string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, screens.TaskTool(which)
+		show()
+		if strings.HasPrefix(which, "files|") {
+			folders.Pick(strings.TrimPrefix(which, "files|"))
+		}
+		// asListClick: task:restore opens a package, task:servermove the
+		// live move (openRestoreFrom).
+		if which == "restore" || which == "servermove" {
+			rst.OpenFrom(which == "servermove")
+		}
+	}
+	wizard.NewFolderJob = func() {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "files"
+		show()
+		folders.OpenWizard(nil, func(saved bool) {
+			if !saved && st.Area == shell.AreaMigration && st.Tool[shell.AreaMigration] == "files" {
+				st.Tool[shell.AreaMigration] = "wizard"
+				show()
+			}
+		})
 	}
 	disc.OpenTool = func(tool string) {
 		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, tool
@@ -258,6 +294,18 @@ func (app *application) openNativeWindow(address string) bool {
 			reports.Start()
 		} else {
 			reports.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "shares" {
+			want = shares
+			shares.Start()
+		} else {
+			shares.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "files" {
+			want = folders
+			folders.Start()
+		} else {
+			folders.Stop()
 		}
 		if st.Area == shell.AreaMigration && tool == "backups" {
 			want = bk
@@ -437,6 +485,8 @@ func (app *application) openNativeWindow(address string) bool {
 				upd.Start()
 				w.UI.Shortcut = appMenu.Shortcut
 				hvb.Post = w.Post
+				shares.Post = w.Post
+				folders.Post = w.Post
 				rb.Post = w.Post
 				bk.Post = w.Post
 				disc.SetPost(w.Post, relayout)

@@ -325,3 +325,16 @@ func TestRlItemsFor(t *testing.T) {
 		t.Fatal(a[1].detail)
 	}
 }
+
+// Jobs' Open on task:servermove and task:restore (openRestoreFrom).
+func TestRestoreOpenFrom(t *testing.T) {
+	r, _, _, _ := newRsTest(t, `{"status":"idle"}`, "")
+	r.OpenFrom(true)
+	if !r.live || r.liveUI.box.Hidden || !r.pkgBox.Hidden {
+		t.Fatal("live move")
+	}
+	r.OpenFrom(false)
+	if r.live || r.pkgBox.Hidden {
+		t.Fatal("package")
+	}
+}
