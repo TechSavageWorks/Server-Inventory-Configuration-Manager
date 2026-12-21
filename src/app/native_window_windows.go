@@ -296,6 +296,17 @@ func (app *application) openNativeWindow(address string) bool {
 		disc.Vm.SelectVMs(ids)
 	}
 	disc.MoveVMs = func(id string) { vp.MoveVMs([]string{id}) }
+	// Jobs' VM tasks: Open in Roll back and Open in Discovery (vaFor).
+	jobs.OpenRollback = func(id string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "rollback"
+		show()
+		rb.Open(id)
+	}
+	jobs.OpenInDiscovery = func(name string) {
+		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
+		show()
+		disc.Vm.OpenVMNamed(name)
+	}
 	// "Set its wave" opens Plan and runbook on that VM.
 	disc.SetWave = func(id string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "plan"

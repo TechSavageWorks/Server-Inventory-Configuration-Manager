@@ -44,6 +44,10 @@ type JobRow struct {
 	Job            string         `json:"job"`
 	Plan           string         `json:"plan"`
 	VM             string         `json:"vm"`
+	// UsableAt is the newest whole copy a test or cutover can start
+	// from; EarlierPoints counts the older recovery points (usableBadge).
+	UsableAt      string `json:"usableAt"`
+	EarlierPoints int    `json:"earlierPoints"`
 	// Leftover is a VM of the plan VM's new name already on the host.
 	Leftover *Leftover `json:"leftover"`
 	// Placement is where a plan VM can start when no host had room;

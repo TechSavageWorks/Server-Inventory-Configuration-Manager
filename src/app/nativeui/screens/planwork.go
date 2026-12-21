@@ -17,6 +17,10 @@ type PlanVMMore struct {
 	Name           string        `json:"name"`
 	State          string        `json:"state"`
 	Seeded         bool          `json:"seeded"`
+	// Method is how it is copied (offline: at its cutover, while shut
+	// down); Overrides its own settings (#ovDialog).
+	Method    string         `json:"method"`
+	Overrides map[string]any `json:"overrides"`
 	Error          string        `json:"error"`
 	NextSync       string        `json:"nextSync"`
 	CutoverAt      string        `json:"cutoverAt"`

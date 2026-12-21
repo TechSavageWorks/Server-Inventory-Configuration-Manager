@@ -27,7 +27,9 @@ import (
 )
 
 const (
-	replSelfUpdateMaxBytes    int64 = 64 * 1024 * 1024
+	// 128 MiB: the native Windows UI makes the EXE about 68 MB (the web-UI
+	// EXE was about 52 MB); installs and agents must accept it before it ships.
+	replSelfUpdateMaxBytes    int64 = 128 * 1024 * 1024
 	replSelfUpdateHeaderVer         = "X-Update-Version"
 	replSelfUpdateHeaderHash        = "X-Update-SHA256"
 	replSelfUpdateUploadLimit       = 10 * time.Minute

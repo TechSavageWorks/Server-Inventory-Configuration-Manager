@@ -586,6 +586,19 @@ func rbSteps(steps []string) ui.Widget {
 	return ui.VBox(4, kids...)
 }
 
+// Open shows a cutover's record (vaOpenRollback): picked now when read,
+// else when the records are read.
+func (v *RollbackView) Open(id string) {
+	v.paneID = id
+	if v.Places != nil {
+		v.Places.SetPick("rb", id)
+	}
+	if _, ok := v.byID[id]; ok {
+		v.pick(id, true)
+		v.relayout()
+	}
+}
+
 // pick is rbPaneRender for id; byHand remembers it (place.pick.rb).
 func (v *RollbackView) pick(id string, byHand bool) {
 	v.paneID = id

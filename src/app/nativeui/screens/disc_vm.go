@@ -92,27 +92,31 @@ type VmPlatforms struct {
 	read             *vmReadUI
 	conn             *vmConnTabs
 	errLine          *ui.Label
-	message          *ui.Label
-	readNotice       *ui.Label
-	readBar          *ui.Box
-	readBarText      *ui.Label
-	readToggle       *ui.Button
-	result           *ui.Box
-	countsTitle      *ui.Label
-	countsNote       *ui.Label
-	counts           *vmCountsW
-	target           *ui.Select
-	body             *ui.Box
-	scroll           *ui.Scroll
-	card             *ui.ToolCard
-	inv              *vmInv
-	emptyNote        *ui.Label
-	lastStatus       string
-	lastRunning      bool
-	tidyN            int
-	tidyText         *ui.Label
-	tidyBtn          *ui.Button
-	tidyAsked        bool
+	// pendingVM is a VM another tool asked to show (OpenVMNamed) before
+	// the inventory was read.
+	pendingVM   string
+	pendingSel  []string
+	message     *ui.Label
+	readNotice  *ui.Label
+	readBar     *ui.Box
+	readBarText *ui.Label
+	readToggle  *ui.Button
+	result      *ui.Box
+	countsTitle *ui.Label
+	countsNote  *ui.Label
+	counts      *vmCountsW
+	target      *ui.Select
+	body        *ui.Box
+	scroll      *ui.Scroll
+	card        *ui.ToolCard
+	inv         *vmInv
+	emptyNote   *ui.Label
+	lastStatus  string
+	lastRunning bool
+	tidyN       int
+	tidyText    *ui.Label
+	tidyBtn     *ui.Button
+	tidyAsked   bool
 }
 
 // NewVmPlatforms builds the screen; Start begins reading.
@@ -315,6 +319,12 @@ func (s *VmPlatforms) setInventory(inv, plan jv, attention []string) {
 	}
 	s.inv.refresh(fresh)
 	s.render()
+	if s.pendingVM != "" && inv != nil {
+		s.OpenVMNamed(s.pendingVM)
+	}
+	if s.pendingSel != nil && inv != nil {
+		s.SelectVMs(s.pendingSel)
+	}
 }
 
 // ensurePlans is vmEnsurePlans: the plans say which VMs were cut over.
@@ -867,6 +877,26 @@ func (s *VmPlatforms) openOutputTidy() {
 		st.tidyShow()
 		st.openTidy()
 	})
+}
+
+// OpenVMNamed shows a VM's page found by id or name (Jobs' Open in
+// Discovery, vaFor's open-discovery). Before the inventory is read it
+// waits for it; a VM the inventory lacks says so.
+func (s *VmPlatforms) OpenVMNamed(idOrName string) {
+	if s.inv == nil || s.m.inv == nil {
+		s.pendingVM = idOrName
+		return
+	}
+	s.pendingVM = ""
+	for _, v := range s.m.vms() {
+		if v.s("id") == idOrName || strings.EqualFold(v.s("name"), idOrName) {
+			s.inv.openRef(vmRef{kind: "vm", id: v.s("id")}, "", true)
+			s.relayout()
+			return
+		}
+	}
+	discSay(s.errLine, idOrName+" is not in the inventory read here. Read the virtualization platform it runs on to see it.")
+	s.relayout()
 }
 
 // OpenObject is vmDrawerOpen: shows an object's page in the inventory and

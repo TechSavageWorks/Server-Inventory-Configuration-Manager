@@ -282,13 +282,11 @@ func (w *VMLogWindow) save() {
 
 // vmTasks is vaFor for a Jobs row (rule 165): the VM's consoles, its log,
 // Roll back and the other views that show it. The consoles and the other
-// views open in the current window until they are native, so they show
-// and say so.
+// views open in their native tools.
 func (j *Jobs) vmTasks(r JobRow) []*ui.Task {
 	if r.Kind != "plan" && r.Kind != "move" && r.Kind != "vm" {
 		return nil
 	}
-	later := "Opens in the current window for now; the native one comes in a later stage."
 	var out []*ui.Task
 	p, v := j.planVM(r)
 	name := r.Name
@@ -316,7 +314,13 @@ func (j *Jobs) vmTasks(r JobRow) []*ui.Task {
 			id := rb.ID
 			out = append(out, &ui.Task{Text: "Roll back…", Tooltip: "Turn the new VM off and start the original " + rb.Source.Name + " again", OnClick: func() { j.openRollback(id) }})
 		}
-		out = append(out, &ui.Task{Text: "Open in Roll back", Disabled: true, Tooltip: later})
+		if j.OpenRollback != nil {
+			id := rb.ID
+			out = append(out, &ui.Task{Text: "Open in Roll back", Tooltip: "Shows how " + name + " was cut over and how to roll it back", OnClick: func() { j.OpenRollback(id) }})
+		}
+	}
+	if j.OpenInDiscovery != nil && name != "" {
+		out = append(out, &ui.Task{Text: "Open in Discovery", Tooltip: "Shows " + name + " in the inventory read in Discovery", OnClick: func() { j.OpenInDiscovery(name) }})
 	}
 	return out
 }

@@ -846,9 +846,11 @@ func (j *Jobs) OpenVMLog(name string) { j.openVMLog(name) }
 // showTool), so the selection's actions are at hand.
 func (s *VmPlatforms) SelectVMs(ids []string) {
 	v := s.inv
-	if v == nil || v.vmList == nil {
+	if v == nil || v.vmList == nil || s.m.inv == nil {
+		s.pendingSel = ids
 		return
 	}
+	s.pendingSel = nil
 	v.stack = []vmRef{{kind: "root"}}
 	v.objTab[vmTabKey(vmRef{kind: "root"})] = "vms"
 	v.search.SetValue("")

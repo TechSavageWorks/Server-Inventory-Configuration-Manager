@@ -46,6 +46,15 @@ type Jobs struct {
 	// branch: shares, files|<job>, diskcopy, sql, dc, convert), given the
 	// row key without "task:".
 	OpenTask func(which string)
+	// OpenRollback shows a cutover in Roll back (vaOpenRollback);
+	// OpenRecoveryPoints opens a plan VM's Recovery points (ptOpen) from
+	// its usable copy badge.
+	OpenRollback       func(id string)
+	OpenRecoveryPoints func(plan, vm string)
+	// OpenInDiscovery shows a VM in Virtualization Platforms.
+	OpenInDiscovery func(name string)
+	// ovWin is the open Settings of this VM (tests).
+	ovWin *OvWindow
 	// OpenGuest opens Prepare and fix up preset on a new VM and the Hyper-V
 	// host it runs on (vmGuestTargetNewVm, then showTool('guest')).
 	OpenGuest func(vm, host string)
@@ -760,6 +769,7 @@ func (j *Jobs) showPane() {
 			}
 		}
 		if r.Kind == "plan" {
+			lines = append(lines, j.planVMFacts(r)...)
 			if rb := j.rckBox(r); rb != nil {
 				lines = append(lines, rb)
 			}
@@ -792,6 +802,11 @@ func (j *Jobs) showPane() {
 			a, key, name := a, r.Key, r.Name
 			acts = append(acts, &ui.Task{Text: a.text, Icon: a.icon, Tooltip: fmt.Sprintf(a.tip, name), OnClick: func() { j.run(a.act, key) }})
 		}
+	}
+	acts = append(acts, j.planVMTasks(r)...)
+	j.tasks.Danger = j.planVMDanger(r)
+	if t := j.historyTask(r); t != nil {
+		later = append(later, t)
 	}
 	j.tasks.Groups = nil
 	if len(acts) > 0 {
