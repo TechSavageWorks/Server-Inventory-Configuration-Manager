@@ -121,9 +121,9 @@ func hbBlankPlan() map[string]any {
 		"nodes":    []any{map[string]any{"name": "", "esxi": "", "switches": map[string]any{"SET-Converged": []any{}}, "hostIps": map[string]any{}, "storage": []any{}}},
 		"switches": []any{map[string]any{"name": "SET-Converged", "from": []any{}, "managementOs": true, "managementVlan": "", "loadBalancing": "HyperVPort", "mtu": float64(1500)}},
 		"hostNics": []any{}, "networks": []any{},
-		"storage":  map[string]any{"kind": "none", "mpio": false, "portals": []any{}, "targetFilter": "", "jumbo": false, "arrays": []any{}, "disks": []any{}},
-		"cluster":  map[string]any{"enabled": false, "name": "", "addresses": []any{}, "witness": "fileshare", "witnessShare": "", "cloudAccount": "", "storageTests": true},
-		"settings": map[string]any{"migrationAuth": "Kerberos", "maxMigrations": float64(2), "maxStorageMigrations": float64(2), "performance": "Compression", "vmPath": "", "vhdPath": "", "enhancedSession": "on", "numaSpanning": "on", "powerPlan": "high", "remoteDesktop": "on", "macBase": ""},
+		"storage":       map[string]any{"kind": "none", "mpio": false, "portals": []any{}, "targetFilter": "", "jumbo": false, "arrays": []any{}, "disks": []any{}},
+		"cluster":       map[string]any{"enabled": false, "name": "", "addresses": []any{}, "witness": "fileshare", "witnessShare": "", "cloudAccount": "", "storageTests": true},
+		"settings":      map[string]any{"migrationAuth": "Kerberos", "maxMigrations": float64(2), "maxStorageMigrations": float64(2), "performance": "Compression", "vmPath": "", "vhdPath": "", "enhancedSession": "on", "numaSpanning": "on", "powerPlan": "high", "remoteDesktop": "on", "macBase": ""},
 		"settingsHosts": []any{}, "sizing": []any{}, "notes": []any{}, "suggested": sug,
 	}
 }
@@ -411,6 +411,10 @@ func (h *HvBuild) post(path string, body any, done func(err error, data map[stri
 	h.say("", false)
 	h.syncChrome()
 	api := h.api
+	// The body is encoded here, on the UI thread, so later edits of the
+	// plan never race the request.
+	raw, _ := json.Marshal(body)
+	body = json.RawMessage(raw)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
@@ -527,7 +531,9 @@ func (h *HvBuild) updateGuide() {
 
 func (h *HvBuild) existingMode() bool { return h.mode == "join" || h.mode == "takein" }
 
-func (h *HvBuild) vmIsHyperV() bool { return h.inv != nil && hbStr(h.inv, "serverType") == "Hyper-V host" }
+func (h *HvBuild) vmIsHyperV() bool {
+	return h.inv != nil && hbStr(h.inv, "serverType") == "Hyper-V host"
+}
 
 func (h *HvBuild) archiveOn() bool {
 	if h.fromArchive != nil {
@@ -1206,7 +1212,7 @@ func (h *HvBuild) archivePicker() []ui.Widget {
 			skipped++
 		}
 	}
-	keep := h.picks[:0]
+	var keep []string
 	for _, k := range h.picks {
 		for _, r := range usable {
 			if hbStr(r, "key") == k {
