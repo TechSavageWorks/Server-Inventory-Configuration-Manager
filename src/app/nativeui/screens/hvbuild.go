@@ -196,6 +196,7 @@ type HvBuild struct {
 	review                     *ui.Box
 	stepsBox                   *ui.Box
 	buildTop                   *ui.Box
+	conn                       *hbConn
 	verifyBox                  *ui.Box
 	valAgain                   *string
 	fixPending                 *hbFixPend

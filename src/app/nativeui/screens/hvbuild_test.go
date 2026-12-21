@@ -41,6 +41,9 @@ func (a *hbAPI) Get(_ context.Context, path string, out any) error {
 	case "/api/hostarchive":
 		return json.Unmarshal([]byte(`{"records":[{"key":"esx1","name":"esx1.example.com","kind":"host","platform":"vmware","server":"vc.example.com","cluster":"Prod","status":"removed","nics":4,"buildable":true,"managementIp":"192.0.2.21/24","lastSeen":"2026-12-20T15:00:00Z"},{"key":"esx2","name":"esx2.example.com","kind":"host","platform":"vmware","server":"vc.example.com","cluster":"Prod","status":"present","nics":4,"buildable":true}]}`), out)
 	}
+	if r := a.reply["GET "+path]; r != "" {
+		return json.Unmarshal([]byte(r), out)
+	}
 	return json.Unmarshal([]byte(`{}`), out)
 }
 
@@ -342,6 +345,34 @@ func TestHvBuildBuildVerify(t *testing.T) {
 	h.verify("all")
 	q.drain(func() bool { return api.last("/api/hvbuild/verify") != nil })
 	if r := api.last("/api/hvbuild/verify"); r["step"] != "all" {
+		t.Fatal(r)
+	}
+}
+
+func TestHvBuildConnectors(t *testing.T) {
+	h, api, u, q := newHbTest(t, `"serial":5,"revision":"r1","plan":`+hbPlanJSON+`,"user":""`)
+	api.mu.Lock()
+	api.reply["GET /api/netconn/state"] = `{"state":{"switchVendors":[{"id":"cisco","label":"Cisco IOS"}],"arrayVendors":[{"id":"detect","label":"Detect","ready":true},{"id":"me5","label":"Dell ME5","ready":true,"fieldTested":true}],
+"switches":[{"host":"core-sw1.example.com","vendor":"cisco","label":"Cisco IOS","user":"reader","readAt":"2026-12-21T14:00:00Z","ports":48,"macs":310,"lldp":6}],
+"arrays":[{"host":"me5-a.example.com","vendor":"me5","label":"Dell ME5","user":"manage","readAt":"2026-12-21T14:00:00Z","snapshot":{"system":"ME5-A","model":"ME5024","transport":"iscsi","controllers":[{"name":"A","address":"198.51.100.70/24","state":"OK"}],"groups":[{"name":"HVCLU","hosts":["HV01"]}],"hosts":[{"name":"HV01","initiators":["iqn.1991-05.com.microsoft:hv01.example.com"]}],"initiators":[{"id":"iqn.1991-05.com.microsoft:hv01.example.com","discovered":true}],"volumes":[{"name":"CSV1","sizeBytes":2199023255552,"wwn":"600c0ff000"}],"mappings":[{"volume":"CSV1","kind":"group","target":"HVCLU","lun":"1","access":"read-write"}]},
+"analysis":{"clusterGroup":"HVCLU","nodes":[{"label":"HV02","state":"needs","text":"HV02 is not mapped to the cluster's volumes.","canApply":true,"steps":[{"text":"Add HV02 to host group HVCLU"}]}],"volumes":{"CSV1":{"use":"cluster","disk":"Cluster Disk 1","via":"group"}}}}]}}`
+	api.mu.Unlock()
+	h.page = 3
+	h.renderEditor()
+	h.openConnectors()
+	q.drain(func() bool { return h.conn.st != nil })
+	u.Layout()
+	txt := hbTexts(h.conn.body)
+	for _, want := range []string{"48 ports, 310 MAC addresses, 6 LLDP neighbors", "Controller A", "198.51.100.70 / 255.255.255.0", "Prepare the array for HV02…", "Host groups and hosts (1)", "Volumes (1)"} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("connectors lack %q:\n%s", want, txt)
+		}
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "hvbuild-connectors")
+	h.conn.sw["host"], h.conn.sw["user"], h.conn.sw["password"] = "core-sw2.example.com", "reader", "x"
+	h.conn.connect("switch", "", "")
+	q.drain(func() bool { return api.last("/api/netconn/connect") != nil })
+	if r := api.last("/api/netconn/connect"); r["host"] != "core-sw2.example.com" || r["vendor"] != "cisco" {
 		t.Fatal(r)
 	}
 }
