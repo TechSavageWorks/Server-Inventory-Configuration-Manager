@@ -171,3 +171,64 @@ func TestConvertFixUps(t *testing.T) {
 		t.Fatalf("repair %v", got)
 	}
 }
+
+func TestConvertSend(t *testing.T) {
+	api := &cvAPI{}
+	api.state = `{"ui":{"confirmStyle":"tick"},"convert":{"status":"success","task":"convert","formats":` + cvFormatsJSON + `,"result":{"target":"E:\\Converted\\app01-flat.vhdx"},
+	 "send":{"platforms":[{"id":"vsphere","name":"ESXi or vCenter","detail":"Uploads a VMDK and registers the VM"},{"id":"hyperv","name":"Hyper-V on this computer"},{"id":"proxmox","name":"Proxmox VE"}],
+	  "platform":"vsphere","server":"vcenter.example.com","user":"administrator@vsphere.local","connected":true,"version":"vCenter 8.0",
+	  "vsphere":{"datacenters":["DC1"],"computes":[{"id":"domain-c7","name":"Cluster01"},{"id":"host-12","name":"esx01.example.com"}],"datastores":[{"id":"ds-1","name":"SAN01","detail":"2.1 TB free"}],"networks":[{"id":"net-1","name":"VM Network"}]}}}}`
+	c := NewConvert(api)
+	q := make(uiThread, 64)
+	c.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), c)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	go c.load()
+	q.drain(func() bool { return c.state != nil })
+	u.Layout()
+	s := c.send
+	if s.platform.Value != "vsphere" || s.vm.Hidden || s.name.Value != "app01" || s.folder.Value != `E:\Converted` {
+		t.Fatalf("send %q %v %q %q", s.platform.Value, s.vm.Hidden, s.name.Value, s.folder.Value)
+	}
+	if len(s.compute.Options) != 2 || s.storage.Options[0].Text != "SAN01 (2.1 TB free)" || s.network.Options[0].Text != "Not connected" || s.storL.Text != "Datastore" {
+		t.Fatalf("choices %v %v", s.compute.Options, s.storage.Options)
+	}
+	if !s.goB.Disabled || s.tick.Text != "I understand app01 is created on the destination" {
+		t.Fatalf("go %v %q", s.goB.Disabled, s.tick.Text)
+	}
+	s.tick.Checked = true
+	c.render()
+	if s.goB.Disabled {
+		t.Fatal("Send stays off after the tick")
+	}
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	s.open()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "convert-send")
+	s.doSend()
+	q.drain(func() bool { return !c.pending })
+	var got map[string]any
+	for _, p := range api.posts {
+		if p["_path"] == "/api/convert/send" {
+			got = p
+		}
+	}
+	spec, _ := got["spec"].(map[string]any)
+	if got == nil || got["confirm"] != "app01" || spec["controller"] != "lsilogicsas" || spec["compute"] != "domain-c7" || spec["memoryMiB"] != 4096.0 || spec["windows"] != true {
+		t.Fatalf("send %v", got)
+	}
+	// Proxmox asks for an API token and its node.
+	s.platform.Value = "proxmox"
+	c.render()
+	if s.userL.Text != "API token ID (user@realm!token)" || s.nodeF.Hidden || !s.vm.Hidden {
+		t.Fatalf("proxmox %q %v %v", s.userL.Text, s.nodeF.Hidden, s.vm.Hidden)
+	}
+	s.pass.SetValue("secret-example")
+	s.doConnect("")
+	if s.pass.Value != "" {
+		t.Fatal("password kept after Connect")
+	}
+	q.drain(func() bool { return !c.pending })
+}

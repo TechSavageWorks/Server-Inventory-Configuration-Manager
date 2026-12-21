@@ -47,7 +47,10 @@ type CvBoot struct {
 type CvState struct {
 	Running         bool `json:"running"`
 	IsAdministrator bool `json:"isAdministrator"`
-	Convert         struct {
+	UI              struct {
+		ConfirmStyle string `json:"confirmStyle"`
+	} `json:"ui"`
+	Convert struct {
 		Running         bool             `json:"running"`
 		Status          string           `json:"status"`
 		Message         string           `json:"message"`
@@ -62,6 +65,7 @@ type CvState struct {
 		RepairTarget    string           `json:"repairTarget"`
 		RepairTargets   []CvRepairTarget `json:"repairTargets"`
 		Repair          *CvRepair        `json:"repair"`
+		Send            CvSend           `json:"send"`
 		Progress        struct {
 			Pass         int   `json:"pass"`
 			Chunks       int   `json:"chunks"`
@@ -146,6 +150,7 @@ type Convert struct {
 	logW                     *cvLogWin
 	notice                   *ui.Label
 	fix                      *cvFix
+	send                     *cvSendWin
 }
 
 // NewConvert builds the screen; Start begins reading.
@@ -200,8 +205,9 @@ func NewConvert(api API) *Convert {
 
 	logRow := ui.HBox(0, ui.NewLinkButton("Disk converter log", c.openLog), ui.Spacer())
 	c.fix = newCvFix(c)
+	c.send = newCvSend(c)
 
-	body := ui.VBox(18, sec1, sec2, sec3, c.prog, c.fix.row, logRow)
+	body := ui.VBox(18, sec1, sec2, sec3, c.prog, c.fix.row, c.send.row, logRow)
 	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
@@ -656,6 +662,7 @@ func (c *Convert) render() {
 	}
 
 	c.fix.render(st, busy, elsewhere)
+	c.send.render(st, busy, elsewhere)
 
 	// The run (cvProgress).
 	show := task == "convert" && (running || status == "success" || status == "failed" || status == "canceled")
