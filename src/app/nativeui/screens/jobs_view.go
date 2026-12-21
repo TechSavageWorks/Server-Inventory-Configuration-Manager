@@ -1045,3 +1045,11 @@ func reportsBtn(fn func()) *ui.Button {
 	b.Tooltip = "Write status, cutover, risk and summary reports as an interactive web page, Word, PDF or CSV"
 	return b
 }
+
+// useCtx lets another screen of the same window open a Jobs window (the
+// VM's Log) before Jobs was ever shown.
+func (j *Jobs) useCtx(x *ui.Ctx) {
+	if j.ctx == nil {
+		j.ctx = x
+	}
+}

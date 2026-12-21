@@ -231,6 +231,8 @@ func hbTexts(w ui.Widget) string {
 			b.WriteString(x.Text + "\n")
 		case *ui.LinkButton:
 			b.WriteString(x.Text + "\n")
+		case *ui.Chip:
+			b.WriteString(x.Text + "\n")
 		}
 		for _, c := range w.Base().Children {
 			walk(c)

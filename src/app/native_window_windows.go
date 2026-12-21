@@ -95,6 +95,10 @@ func (app *application) openNativeWindow(address string) bool {
 	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
 	}
+	rb := screens.NewRollback(client)
+	rb.Relayout = relayout
+	rb.Places = jobs.Places
+	rb.Jobs = jobs
 	disc := screens.NewDiscovery(client, jobs.Places)
 	disc.SetPost(nil, relayout)
 	var frame *shell.Frame
@@ -169,6 +173,11 @@ func (app *application) openNativeWindow(address string) bool {
 		reports.SetView("viewer")
 		show()
 	}
+	rb.OpenLive = func(agent, job string) {
+		if win != nil {
+			rep.OpenRollbackIn(&win.UI.Ctx, agent, job)
+		}
+	}
 	show = func() {
 		var want ui.Widget = content
 		// Discovery's four tools (screens/disc*.go).
@@ -226,6 +235,12 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			reports.Stop()
 		}
+		if st.Area == shell.AreaMigration && tool == "rollback" {
+			want = rb
+			rb.Start()
+		} else {
+			rb.Stop()
+		}
 		if st.Area == shell.AreaMigration && tool == "hvbuild" {
 			want = hvb
 			hvb.Start()
@@ -251,6 +266,10 @@ func (app *application) openNativeWindow(address string) bool {
 			show()
 		},
 		Act: map[string]func(){
+			"mbRollback": func() {
+				st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "rollback"
+				show()
+			},
 			"mbGrow": func() {
 				if win != nil {
 					screens.OpenGrowWindow(&win.UI.Ctx, client, win.Post, relayout, screens.GrowOpts{})
@@ -287,12 +306,43 @@ func (app *application) openNativeWindow(address string) bool {
 			setDark(false)
 		}
 	}
+	// The "Needs you" drawer: fixes waiting on you, then Alerts (the bell,
+	// Alerts… in the app menu and Settings' Open Alerts…).
+	toasts := screens.NewToaster(ctxOf)
+	var alerts *screens.Alerts
+	appMenu.Act["mbAlerts"] = func() {
+		x := ctxOf()
+		if x == nil {
+			return
+		}
+		if alerts != nil {
+			alerts.Close()
+		}
+		alerts = screens.OpenAlerts(x, client, win.Post, screens.AlertsOpts{
+			Places: jobs.Places,
+			Notice: toasts.Notice,
+			Fixes: func() []screens.AlertFix {
+				fixes := jobs.Fixes()
+				for i := range fixes {
+					open := fixes[i].Open
+					fixes[i].Open = func() {
+						st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+						show()
+						open()
+					}
+				}
+				return fixes
+			},
+		})
+	}
 	openSettings := func(tab string) {
 		if x := ctxOf(); x != nil {
 			screens.OpenSettings(x, client, win.Post, tab, screens.SettingsOpts{Updates: upd, Applied: applyTheme, OpenAlerts: appMenu.Act["mbAlerts"]})
 		}
 	}
 	upd.Ctx = ctxOf
+	// The page's short pop-up notices (#appNotice) as native toasts.
+	upd.Notice = toasts.Notice
 	upd.OpenSettings = openSettings
 	upd.OnUI = applyTheme
 	appMenu.Act["helpSettings"] = func() { openSettings("") }
@@ -313,6 +363,7 @@ func (app *application) openNativeWindow(address string) bool {
 				appMenu.Open(&win.UI.Ctx, r)
 			}
 		},
+		OpenAlerts: func() { appMenu.Act["mbAlerts"]() },
 		OpenRole: func() {
 			if win != nil {
 				rep.OpenHereIn(&win.UI.Ctx)
@@ -355,6 +406,7 @@ func (app *application) openNativeWindow(address string) bool {
 				upd.Start()
 				w.UI.Shortcut = appMenu.Shortcut
 				hvb.Post = w.Post
+				rb.Post = w.Post
 				disc.SetPost(w.Post, relayout)
 				jobs.Background()
 				jobsNet.Start()
