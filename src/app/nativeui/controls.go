@@ -54,7 +54,10 @@ type Label struct {
 	// Upper draws in capitals (text-transform:uppercase) with Spacing letter-spacing.
 	Upper   bool
 	Spacing float64
-	lines   []string
+	// FzMin scales Size with the window as the page's
+	// max(FzMin px, calc(Size*var(--fz))) does; 0 keeps Size fixed.
+	FzMin float64
+	lines []string
 }
 
 // Text makes a label of size px in the muted/normal tone.
@@ -66,6 +69,9 @@ func (l *Label) font(x *Ctx) Font {
 	size := l.Size
 	if size == 0 {
 		size = 13
+	}
+	if l.FzMin > 0 {
+		size = x.FzSize(size, l.FzMin)
 	}
 	w := l.Weight
 	if w == 0 {

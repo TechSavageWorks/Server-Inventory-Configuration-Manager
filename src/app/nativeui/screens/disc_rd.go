@@ -1236,3 +1236,19 @@ func (s *ServerList) Layout(x *ui.Ctx, rc ui.Rect) {
 func (s *ServerList) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &s.Node) }
 
 func (s *ServerList) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// ReadNames is rdReadVMs' last step: the VMs' names join the list as
+// source vm, are ticked and read.
+func (s *ServerList) ReadNames(names []string) {
+	var list []map[string]any
+	for _, n := range names {
+		list = append(list, map[string]any{"name": n, "source": "vm"})
+	}
+	s.add(list, func() {
+		var rows []RdServer
+		for _, n := range names {
+			rows = append(rows, RdServer{Name: n})
+		}
+		s.queue(rows, "read")
+	})
+}
