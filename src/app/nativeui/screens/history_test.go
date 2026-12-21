@@ -145,3 +145,32 @@ func (h *historyAPI) Post(ctx context.Context, path string, body, out any) error
 	}
 	return h.fakeAPI.Post(ctx, path, body, out)
 }
+
+func TestMigHistoryDrawer(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &historyAPI{fakeAPI: fakeAPI{rows: sampleRows()}}
+	j := NewJobs(api)
+	q := make(uiThread, 16)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	var full string
+	w := OpenMigHistoryDrawer(&u.Ctx, api, q.post, MhOpts{Key: "volsync:v2", Name: "APP02", OpenFull: func(k string) { full = k }})
+	w.H.Now = func() time.Time { return time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC) }
+	q.drain(func() bool { return w.Loaded })
+	if w.M == nil || w.M.ID != "volsync:v2" || len(w.Body.Children) < 5 {
+		t.Fatal("not loaded", w.M)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "history-drawer")
+	b := findButtonUI(u, "Open Migration history")
+	if b == nil {
+		t.Fatal("no Open Migration history")
+	}
+	b.OnClick()
+	if full != "volsync:v2" {
+		t.Fatal("open full", full)
+	}
+}

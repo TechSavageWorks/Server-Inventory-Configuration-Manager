@@ -333,21 +333,44 @@ var kpiTone = map[string][3]ui.Color{
 	"warning": {ui.Hex("#fff9ea"), ui.Hex("#f0cf8a"), ui.Hex("#74551f")},
 }
 
-func (k *KpiStrip) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 42.5} }
-func (k *KpiStrip) Layout(_ *ui.Ctx, r ui.Rect)              { k.Bounds = r }
-func (k *KpiStrip) Event(*ui.Ctx, *ui.Event) bool            { return false }
+// grid is .mh-kpi-strip's repeat(auto-fit, minmax(168px, 1fr)): as many
+// columns as fit at 168 px, never more than the tiles.
+func (k *KpiStrip) grid(w float64) (cols, rows int) {
+	n := len(k.Tiles)
+	if n == 0 {
+		return 0, 0
+	}
+	cols = int((w + 8) / (168 + 8))
+	if cols < 1 {
+		cols = 1
+	}
+	if cols > n {
+		cols = n
+	}
+	return cols, (n + cols - 1) / cols
+}
+
+func (k *KpiStrip) Measure(_ *ui.Ctx, avail ui.Size) ui.Size {
+	_, rows := k.grid(avail.W)
+	if rows < 1 {
+		rows = 1
+	}
+	return ui.Size{W: avail.W, H: float64(rows)*42.5 + float64(rows-1)*8}
+}
+func (k *KpiStrip) Layout(_ *ui.Ctx, r ui.Rect)   { k.Bounds = r }
+func (k *KpiStrip) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 func (k *KpiStrip) Paint(x *ui.Ctx, c ui.Canvas) {
-	n := float64(len(k.Tiles))
-	if n == 0 {
+	cols, _ := k.grid(k.Bounds.W)
+	if cols == 0 {
 		return
 	}
 	gap := 8.0
-	w := (k.Bounds.W - gap*(n-1)) / n
+	w := (k.Bounds.W - gap*float64(cols-1)) / float64(cols)
 	t := x.Theme
 	for i, tl := range k.Tiles {
 		col := kpiTone[tl[2]]
-		r := ui.Rect{X: k.Bounds.X + float64(i)*(w+gap), Y: k.Bounds.Y, W: w, H: k.Bounds.H}
+		r := ui.Rect{X: k.Bounds.X + float64(i%cols)*(w+gap), Y: k.Bounds.Y + float64(i/cols)*(42.5+gap), W: w, H: 42.5}
 		c.FillRoundRect(r, 9, t.Themed(col[0], ui.TwinFill))
 		c.StrokeRoundRect(r, 9, 1, t.Themed(col[1], ui.TwinFill))
 		ink := t.Themed(col[2], ui.TwinText)
@@ -704,6 +727,15 @@ func (h *HistoryView) showPane() {
 		}
 	}
 	h.pane.SetHead(m.Name, strings.Join(route, " → "), newBadge(text, tone), newBadge(MhKind(m.Kind, m.Method), "neutral"))
+	exp := ui.HBox(10, h.paneExport, grow(h.paneStatus))
+	exp.Align = ui.AlignCenter
+	h.body.Children = h.detailKids(m, h.estimate(m.ID), exp)
+}
+
+// detailKids is mhRenderDetail without its header: the totals, the
+// export row (when given), the cutover estimate, each drive, the recorded
+// errors and the sync runs.
+func (h *HistoryView) detailKids(m *Migration, est *Estimate, exportRow ui.Widget) []ui.Widget {
 	var kids []ui.Widget
 	errTone := "good"
 	if m.ErrorCount > 0 {
@@ -721,11 +753,11 @@ func (h *HistoryView) showPane() {
 		{"Errors", formatCount(m.ErrorCount), errTone},
 		{"Last sync", h.when(m.LastSyncAt, "Never"), ""},
 	}})
-	exp := ui.HBox(10, h.paneExport, grow(h.paneStatus))
-	exp.Align = ui.AlignCenter
-	kids = append(kids, exp)
-	if e := h.estimate(m.ID); e != nil {
-		kids = append(kids, ui.Text("Estimated cutover time (4 phases): "+CeTime(e), 12, ui.WeightSemibold, ui.ToneText))
+	if exportRow != nil {
+		kids = append(kids, exportRow)
+	}
+	if est != nil {
+		kids = append(kids, ui.Text("Estimated cutover time (4 phases): "+CeTime(est), 12, ui.WeightSemibold, ui.ToneText))
 	}
 	kids = append(kids, ui.Text(fmt.Sprintf("Time per drive (%s)", formatCount(len(m.Drives))), 12.5, ui.WeightSemibold, ui.ToneText))
 	if len(m.Drives) == 0 {
@@ -811,7 +843,7 @@ func (h *HistoryView) showPane() {
 			&ui.Label{Text: MhDur(s.DurationSeconds), Size: 11, Mono: true, Weight: ui.WeightBold, Tone: ui.ToneText},
 			ui.Text(BytesShort(float64(s.BytesTransferred))+" sent", 11, ui.WeightNormal, ui.ToneMuted)))
 	}
-	h.body.Children = kids
+	return kids
 }
 
 func (h *HistoryView) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }

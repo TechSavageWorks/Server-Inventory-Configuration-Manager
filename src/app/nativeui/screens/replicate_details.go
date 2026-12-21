@@ -250,3 +250,16 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 	}()
 	return d, func() []string { return text }
 }
+
+// openJobHistory is rpHistoryOpen: the job's history and cutover estimate.
+func (r *Replicate) openJobHistory(agent, id string) *MhDrawer {
+	_, j, ok := r.job(agent, id)
+	if !ok || r.ctx == nil {
+		return nil
+	}
+	name := j.Spec.Name
+	if name == "" {
+		name = id
+	}
+	return OpenMigHistoryDrawer(r.ctx, r.api, r.onUI, MhOpts{Key: "job:" + agent + "|" + id, Agent: agent, Job: id, Name: name, OpenFull: r.OpenHistory})
+}

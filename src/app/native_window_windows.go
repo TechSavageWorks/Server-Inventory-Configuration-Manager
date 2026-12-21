@@ -80,6 +80,11 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		jobs.OpenFor("", "", key)
 	}
+	rep.OpenHistory = func(key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenHistoryAt(key)
+	}
 	rep.OpenTool = func(tool string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()

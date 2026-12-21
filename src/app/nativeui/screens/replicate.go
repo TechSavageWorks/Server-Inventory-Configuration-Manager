@@ -27,6 +27,8 @@ type Replicate struct {
 	Jobs *Jobs
 	// OpenJobs shows a row in Jobs (asOpenFor).
 	OpenJobs func(key string)
+	// OpenHistory shows Migration history with this record picked.
+	OpenHistory func(key string)
 	// OpenTool opens another tool (Start VMs from copies).
 	OpenTool func(tool string)
 	// NewMigration starts New migration with servers picked (nwStartWith).

@@ -356,6 +356,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		}
 		acts = append(acts, &ui.Task{Text: text, Disabled: off, OnClick: func() { r.jobAction(agentID, jobID, "cancel-cutover", nil) }})
 	}
+	more = append(more, &ui.Task{Text: "History…", Icon: "migHistory", OnClick: func() { r.openJobHistory(agentID, jobID) }})
 	more = append(more, &ui.Task{Text: "Open in Jobs", Icon: "servers", OnClick: func() {
 		if r.OpenJobs != nil {
 			r.OpenJobs("job:" + agentID + ":" + jobID)
