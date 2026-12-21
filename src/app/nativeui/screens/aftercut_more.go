@@ -28,6 +28,7 @@ type Checkpoint struct {
 	Busy      string `json:"busy"`
 	Percent   int    `json:"percent"`
 	Old       bool   `json:"old"`
+	Host      string `json:"host"`
 }
 
 const tcOldWhy = "This checkpoint is now a data-loss risk if applied, and it blocks application-aware backups. Remove it."

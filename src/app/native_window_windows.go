@@ -94,6 +94,11 @@ func (app *application) openNativeWindow(address string) bool {
 	hvb := screens.NewHvBuild(client)
 	hvb.Relayout = relayout
 	hvb.Places = jobs.Places
+	hvb.OpenCheckpoints = func() {
+		if win != nil {
+			jobs.OpenCheckpoints(&win.UI.Ctx)
+		}
+	}
 	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
 	}
@@ -101,6 +106,9 @@ func (app *application) openNativeWindow(address string) bool {
 	rb.Relayout = relayout
 	rb.Places = jobs.Places
 	rb.Jobs = jobs
+	bk := screens.NewBackups(client)
+	bk.Relayout = relayout
+	bk.Places = jobs.Places
 	disc := screens.NewDiscovery(client, jobs.Places)
 	disc.SetPost(nil, relayout)
 	var frame *shell.Frame
@@ -250,6 +258,12 @@ func (app *application) openNativeWindow(address string) bool {
 			reports.Start()
 		} else {
 			reports.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "backups" {
+			want = bk
+			bk.Start()
+		} else {
+			bk.Stop()
 		}
 		if st.Area == shell.AreaMigration && tool == "rollback" {
 			want = rb
@@ -424,6 +438,7 @@ func (app *application) openNativeWindow(address string) bool {
 				w.UI.Shortcut = appMenu.Shortcut
 				hvb.Post = w.Post
 				rb.Post = w.Post
+				bk.Post = w.Post
 				disc.SetPost(w.Post, relayout)
 				jobs.Background()
 				jobsNet.Start()
