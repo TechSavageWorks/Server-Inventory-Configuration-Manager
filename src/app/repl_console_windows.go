@@ -1521,7 +1521,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			}
 			enrolled, managed := a.rvStoreGet().accessFor(input.Agent, input.ID)
 			if managed && (enrolled.ID != input.Isolation || enrolled.accessCurrent(input.AccessVersion) != nil) || !managed && input.Isolation != "" {
-				a.replFail(response, http.StatusConflict, "Client isolation changed. Reopen Cut over to review the current plan.")
+				a.replFail(response, http.StatusConflict, "Nothing was stopped: client isolation changed after this window was read. The page has read it again; choose Cut over again to review the current plan.")
 				return
 			}
 			if matchedJob.Spec.ReturnID != "" {
