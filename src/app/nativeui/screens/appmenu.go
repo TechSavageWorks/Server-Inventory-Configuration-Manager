@@ -493,10 +493,27 @@ func (m *AppMenu) Shortcut(x *ui.Ctx, e *ui.Event) bool {
 			return true
 		}
 	}
+	// ? (Shift and the / key) shows Keyboard shortcuts, except while typing.
+	if e.Key == ui.Key(0xBF) && e.Mods == ui.ModShift && m.Act["helpShortcuts"] != nil && !typingIn(x) {
+		m.Act["helpShortcuts"]()
+		return true
+	}
 	if e.Key == ui.KeyF5 && e.Mods == 0 && m.Screen != nil {
 		if r, ok := m.Screen().(ListRefresher); ok {
 			r.RefreshList()
 		}
+		return true
+	}
+	return false
+}
+
+// typingIn reports whether a text field or box has the keyboard.
+func typingIn(x *ui.Ctx) bool {
+	if x == nil || x.UI == nil {
+		return false
+	}
+	switch x.UI.Focus().(type) {
+	case *ui.TextField, *ui.TextArea:
 		return true
 	}
 	return false

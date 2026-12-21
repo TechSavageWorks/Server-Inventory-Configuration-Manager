@@ -123,6 +123,33 @@ type Frame struct {
 	status *statusBar
 	enter  *ui.Enter
 	net    *ui.NetNow
+	banner ui.Widget
+}
+
+// SetBanner puts the update bar (#updateBanner) above the top bar: while
+// it shows, it takes its own height and 6 px under it, and everything
+// below moves down, as the page's bar does.
+func (f *Frame) SetBanner(b ui.Widget) {
+	if f.banner != nil {
+		for i, c := range f.Children {
+			if c == f.banner {
+				f.Children = append(f.Children[:i], f.Children[i+1:]...)
+				break
+			}
+		}
+	}
+	f.banner = b
+	if b != nil {
+		f.Children = append(f.Children, b)
+	}
+}
+
+// bannerH is the room the update bar takes now.
+func (f *Frame) bannerH(x *ui.Ctx, w float64) float64 {
+	if f.banner == nil || !ui.Visible(f.banner) {
+		return 0
+	}
+	return ui.MeasureOf(x, f.banner, ui.Size{W: w, H: 1e6}).H + 6
 }
 
 // SpotRect is where a top bar control is now ("settings", "role",
@@ -196,6 +223,11 @@ func (f *Frame) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }
 
 func (f *Frame) Layout(x *ui.Ctx, r ui.Rect) {
 	f.Bounds = r
+	if bh := f.bannerH(x, r.W); bh > 0 {
+		f.banner.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: bh - 6})
+		r.Y += bh
+		r.H -= bh
+	}
 	f.top.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: TopBarHeight})
 	f.status.Layout(x, ui.Rect{X: r.X, Y: r.Bottom() - StatusBarHeight, W: r.W, H: StatusBarHeight})
 	rw := f.railWidth()

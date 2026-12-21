@@ -32,6 +32,19 @@ type uiThread chan func()
 
 func (q uiThread) post(fn func()) { q <- fn }
 
+// flush runs the work queued now and what it queues, until 50 ms pass
+// with nothing new.
+func (q uiThread) flush() {
+	for {
+		select {
+		case fn := <-q:
+			fn()
+		case <-time.After(50 * time.Millisecond):
+			return
+		}
+	}
+}
+
 // drain runs queued work until want reports true or 2 s pass.
 func (q uiThread) drain(want func() bool) {
 	deadline := time.After(2 * time.Second)
