@@ -692,6 +692,15 @@ func lmRollbackRefusal(st lmState, oldConfirmed bool) string {
 	return ""
 }
 
+// lmRollbackRetry: the old server's job was already rolled back (paused,
+// with the cutover it rolled back on record), so Roll back again only tells
+// the target servers again, which the first try's note asks for. Rule 358:
+// the lab's first try found the target's receiver off, and the repeat was
+// refused as "not cut over", so the target never learned of it.
+func lmRollbackRetry(st lmState) bool {
+	return st.Answering && !st.Moved && !st.OtherMove && st.JobState == replStatePaused && !st.CutoverAt.IsZero()
+}
+
 // lmNewAgent: agents from 3.5.84 report movedFor in hello, so silence means
 // the old server.
 func lmNewAgent(version string) bool {

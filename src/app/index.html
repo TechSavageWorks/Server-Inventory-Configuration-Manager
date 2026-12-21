@@ -33584,6 +33584,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var verified=!!(st&&st.review&&!st.otherMove&&lm.computer),answered=!!(verified&&st.answering&&st.computer&&!st.error);
     var moved=!!(answered&&st.moved),old=!!(answered&&!st.moved),cut=!!(answered&&st.jobState==='cut-over');
     var off=!!(verified&&!st.answering),paused=!!(old&&st.jobState==='paused'),missing=lm.busy?'Checking…':'Check again';
+    // Rule 358: a rolled-back job may Roll back again, which only tells the target servers again.
+    var retell=!!(paused&&st.cutoverAt&&!st.restoring);
     var reviewed=!!byId('lmWrites').value,isolated=byId('lmIsolated').checked,canAct=verified&&reviewed&&!lm.busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'No reply. Check the console.':missing,moved?'check':old?'ok':'auto');
@@ -33595,11 +33597,11 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     byId('lmWrites').disabled=lm.busy;byId('lmOld').disabled=lm.busy;
     byId('lmPower').classList.toggle('hidden',!off||!st.powerReady);
     byId('lmLeave').classList.toggle('hidden',!moved||!cut);
-    byId('lmRollback').classList.toggle('hidden',!old||!cut);
+    byId('lmRollback').classList.toggle('hidden',!old||!(cut||retell));
     byId('lmPower').disabled=!canAct||!off||!st.powerReady||!isolated||lm.sent==='power';
     byId('lmBmcBox').classList.toggle('hidden',!(off&&st.powerReady)&&!lm.cert);
     byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';
-    byId('lmRollback').disabled=!canAct||!old||!cut||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=lm.busy;
+    byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=lm.busy;
     var issue=lm.err||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&st.error)||'';
     stat.className='vm-note'+(issue?' error':'');
     stat.textContent=lm.busy?'Checking the server and job…':issue||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');

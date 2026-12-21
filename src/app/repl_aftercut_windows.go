@@ -565,18 +565,24 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		}
 		st.Note = did + " The dialog checks every 15 seconds until the old server answers."
 	case "rollback":
-		if why := lmRollbackRefusal(st, input.OldConfirm); why != "" {
-			a.replFail(response, http.StatusConflict, why)
-			return
-		}
-		if err := client.Action(ctx, input.Job, "rollback"); err != nil {
-			a.replFail(response, http.StatusBadRequest, err.Error())
-			return
+		retry := lmRollbackRetry(st)
+		if !retry {
+			if why := lmRollbackRefusal(st, input.OldConfirm); why != "" {
+				a.replFail(response, http.StatusConflict, why)
+				return
+			}
+			if err := client.Action(ctx, input.Job, "rollback"); err != nil {
+				a.replFail(response, http.StatusBadRequest, err.Error())
+				return
+			}
 		}
 		console.RefreshOne(context.Background(), record.ID)
 		st = lmReadState(ctx, client, input.Job)
 		prepare(&st)
 		st.Note = "Rollback requested. Check the job and service status before resuming."
+		if retry {
+			st.Note = "The old server's job was already rolled back, so only the target servers were told again."
+		}
 		if extra := a.lmCleanTarget(input.Job); extra != "" {
 			st.Note += " " + extra
 		}

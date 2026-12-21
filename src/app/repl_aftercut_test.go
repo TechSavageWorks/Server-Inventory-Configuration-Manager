@@ -315,6 +315,27 @@ func TestAfterCutoverSQLAndTrustChecks(t *testing.T) {
 	}
 }
 
+// Rule 358: Roll back again after a rolled-back job only retells the
+// targets; it never resumes or re-runs anything on another kind of job.
+func TestRollbackAgainOnlyRetellsTheTargets(t *testing.T) {
+	at := time.Date(2026, 12, 21, 6, 46, 0, 0, time.UTC)
+	done := lmState{Answering: true, Computer: "NEWDC1", JobState: replStatePaused, CutoverAt: at}
+	if !lmRollbackRetry(done) {
+		t.Fatal("a rolled-back job must allow telling the targets again")
+	}
+	for name, st := range map[string]lmState{
+		"never cut over":    {Answering: true, JobState: replStatePaused},
+		"still cut over":    {Answering: true, JobState: replStateCutDone, CutoverAt: at},
+		"moved server":      {Answering: true, Moved: true, JobState: replStatePaused, CutoverAt: at},
+		"another job's":     {Answering: true, OtherMove: true, JobState: replStatePaused, CutoverAt: at},
+		"nothing answering": {JobState: replStatePaused, CutoverAt: at},
+	} {
+		if lmRollbackRetry(st) {
+			t.Errorf("%s: must not count as a retry", name)
+		}
+	}
+}
+
 func acTrustRow(checks []acCheck) acCheck {
 	for _, c := range checks {
 		if c.ID == "trust" {
