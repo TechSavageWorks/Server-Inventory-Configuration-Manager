@@ -1,0 +1,550 @@
+package nativeui
+
+import (
+	"math"
+	"sort"
+	"strings"
+)
+
+// List is the app's one list pattern (rules 105, 137, 152, 245; owner rule
+// 2026-12-20: headers stay pinned while the list scrolls): one line per row,
+// a pinned header with sortable, resizable columns, an optional tick-box
+// column, the selected row marked like the page's .dp-selected (row-selected
+// fill and a 3 px primary bar on the left), progress and status drawn in the
+// row itself by each column's painter, right-click menus and virtualized
+// rows. Sizes are the web page's #asTable at 1366x768: a 31 px header
+// (600 11px uppercase, 0.44 px letter spacing, ink-2 on surface-2), 12.5px
+// rows, 6px 8px cell padding, 1 px line borders and a 39 px tick-box column.
+type List struct {
+	Node
+	Columns []*ListColumn
+	// Rows returns the row keys in their natural order.
+	Rows func() []string
+	// Checks shows the tick-box column; Checked holds the ticked keys.
+	Checks  bool
+	Checked map[string]bool
+	// RowH is the row height (the page's rows are 33 to 37 px tall).
+	RowH float64
+	// Selected is the key of the selected row ("" for none).
+	Selected string
+	// Empty is shown when there are no rows.
+	Empty string
+
+	OnSelect  func(key string)
+	OnOpen    func(key string) // double click or Enter
+	OnChecked func()
+	// OnContext opens the right-click menu for key at p (window coordinates).
+	OnContext func(key string, p Point)
+	// OnWidths reports column widths after a resize, to be remembered.
+	OnWidths func(map[string]float64)
+
+	SortKey  string
+	SortDesc bool
+
+	offset   float64
+	order    []string
+	hoverRow int
+	drag     *listDrag
+}
+
+// ListColumn is one column.
+type ListColumn struct {
+	Key   string
+	Title string
+	// Width is the column's width; the last column takes what is left.
+	Width float64
+	// MinW is the narrowest a drag can make it (default 48).
+	MinW float64
+	// Text is the cell's plain text (also used for sorting when Less is nil).
+	Text func(key string) string
+	// Paint draws the cell instead of Text (badges, stage bars, progress).
+	Paint func(x *Ctx, c Canvas, key string, cell Rect)
+	// Less sorts by this column; nil sorts by Text, and NoSort turns sorting off.
+	Less   func(a, b string) bool
+	NoSort bool
+	Mono   bool
+	Right  bool
+}
+
+type listDrag struct {
+	col    int
+	startX float64
+	startW float64
+}
+
+// Sizes of the page's list.
+const (
+	ListHeadH   = 31
+	ListCheckW  = 39
+	listPadX    = 8
+	listGripW   = 6
+	listScrollW = 8
+)
+
+// NewList makes a list.
+func NewList(cols []*ListColumn, rows func() []string) *List {
+	l := &List{Columns: cols, Rows: rows, RowH: 33, Checked: map[string]bool{}, hoverRow: -1}
+	l.Focusable, l.Grow = true, 1
+	return l
+}
+
+// Order is the rows in their shown (sorted) order.
+func (l *List) Order() []string {
+	var rows []string
+	if l.Rows != nil {
+		rows = append(rows, l.Rows()...)
+	}
+	col := l.column(l.SortKey)
+	if col != nil && !col.NoSort {
+		less := col.Less
+		if less == nil && col.Text != nil {
+			less = func(a, b string) bool {
+				return naturalLess(strings.ToLower(col.Text(a)), strings.ToLower(col.Text(b)))
+			}
+		}
+		if less != nil {
+			sort.SliceStable(rows, func(i, j int) bool {
+				if l.SortDesc {
+					return less(rows[j], rows[i])
+				}
+				return less(rows[i], rows[j])
+			})
+		}
+	}
+	l.order = rows
+	return rows
+}
+
+func (l *List) column(key string) *ListColumn {
+	for _, c := range l.Columns {
+		if c.Key == key && key != "" {
+			return c
+		}
+	}
+	return nil
+}
+
+func (l *List) Measure(_ *Ctx, avail Size) Size {
+	h := ListHeadH + l.RowH*float64(len(l.Order()))
+	if !math.IsInf(avail.H, 1) {
+		h = math.Min(h, avail.H)
+	}
+	return Size{avail.W, h}
+}
+
+func (l *List) Layout(_ *Ctx, r Rect) {
+	l.Bounds = r
+	l.Order()
+	l.clampOffset()
+}
+
+// colRects returns each column's rectangle in the header row.
+func (l *List) colRects() []Rect {
+	x := l.Bounds.X
+	if l.Checks {
+		x += ListCheckW
+	}
+	out := make([]Rect, len(l.Columns))
+	right := l.Bounds.Right() - listScrollW
+	for i, c := range l.Columns {
+		w := c.Width
+		if i == len(l.Columns)-1 || w <= 0 {
+			w = math.Max(right-x, c.minW())
+		}
+		out[i] = Rect{x, l.Bounds.Y, w, ListHeadH}
+		x += w
+	}
+	return out
+}
+
+func (c *ListColumn) minW() float64 {
+	if c.MinW > 0 {
+		return c.MinW
+	}
+	return 48
+}
+
+func (l *List) body() Rect {
+	return Rect{l.Bounds.X, l.Bounds.Y + ListHeadH, l.Bounds.W, math.Max(0, l.Bounds.H-ListHeadH)}
+}
+
+func (l *List) maxOffset() float64 {
+	return math.Max(0, l.RowH*float64(len(l.order))-l.body().H)
+}
+
+func (l *List) clampOffset() {
+	l.offset = math.Max(0, math.Min(l.offset, l.maxOffset()))
+}
+
+func (l *List) headFont() Font { return Font{Family: "Segoe UI", Size: 11, Weight: WeightSemibold} }
+func (l *List) rowFont(c *ListColumn) Font {
+	if c != nil && c.Mono {
+		return Font{Family: "Consolas", Size: 12.5, Weight: WeightNormal}
+	}
+	return Font{Family: "Segoe UI", Size: 12.5, Weight: WeightNormal}
+}
+
+func (l *List) Paint(x *Ctx, c Canvas) {
+	t := x.Theme
+	r := l.Bounds
+	c.FillRect(r, t.Surface)
+	cols := l.colRects()
+	body := l.body()
+
+	// Rows (only those in view).
+	c.PushClip(body)
+	first := int(l.offset / l.RowH)
+	for i := first; i < len(l.order); i++ {
+		y := body.Y + float64(i)*l.RowH - l.offset
+		if y > body.Bottom() {
+			break
+		}
+		key := l.order[i]
+		row := Rect{r.X, y, r.W - listScrollW, l.RowH}
+		switch {
+		case key == l.Selected:
+			c.FillRect(row, t.RowSelected)
+		case i == l.hoverRow:
+			c.FillRect(row, t.Surface2)
+		}
+		c.FillRect(Rect{row.X, row.Bottom() - 1, row.W, 1}, t.LineToken)
+		if l.Checks {
+			paintTick(x, c, Rect{row.X + (ListCheckW-15)/2, row.Y + (row.H-15)/2, 15, 15}, l.Checked[key])
+		}
+		for ci, col := range l.Columns {
+			cell := Rect{cols[ci].X, row.Y, cols[ci].W, row.H}
+			in := cell.Inset(Insets{Top: 6, Right: listPadX, Bottom: 6, Left: listPadX})
+			c.PushClip(cell)
+			switch {
+			case col.Paint != nil:
+				col.Paint(x, c, key, in)
+			case col.Text != nil:
+				f := l.rowFont(col)
+				s := TextFits(c, f, col.Text(key), in.W)
+				tx := in.X
+				if col.Right {
+					tx = in.Right() - c.MeasureText(f, s).W
+				}
+				TextCentered(c, f, t.Ink, tx, row, s)
+			}
+			c.PopClip()
+		}
+		if key == l.Selected {
+			c.FillRect(Rect{row.X, row.Y, 3, row.H}, t.Primary)
+		}
+	}
+	if len(l.order) == 0 && l.Empty != "" {
+		f := Font{Family: "Segoe UI", Size: 12.5, Weight: WeightNormal}
+		TextCentered(c, f, t.Ink2, body.X+12, Rect{body.X, body.Y, body.W, l.RowH}, l.Empty)
+	}
+	c.PopClip()
+
+	// Pinned header, drawn last so rows never cover it.
+	head := Rect{r.X, r.Y, r.W, ListHeadH}
+	c.FillRect(head, t.Surface2)
+	c.FillRect(Rect{head.X, head.Bottom() - 1, head.W, 1}, t.LineToken)
+	if l.Checks {
+		paintTick(x, c, Rect{head.X + (ListCheckW-15)/2, head.Y + (head.H-15)/2, 15, 15}, l.allChecked())
+	}
+	hf := l.headFont()
+	for ci, col := range l.Columns {
+		cr := cols[ci]
+		label := strings.ToUpper(col.Title)
+		TextSpaced(c, hf, t.Ink2, cr.X+listPadX, cr.Y+(cr.H-c.MeasureText(hf, label).H)/2, label, 0.44)
+		if !col.NoSort && col.Title != "" {
+			w := c.MeasureText(hf, label).W + 0.44*float64(len([]rune(label)))
+			glyph, gc := "⇅", t.Ink2.WithAlpha(0.5)
+			if l.SortKey == col.Key {
+				glyph, gc = "▲", t.Primary
+				if l.SortDesc {
+					glyph = "▼"
+				}
+			}
+			gf := Font{Family: "Segoe UI", Size: 9, Weight: WeightNormal}
+			c.Text(gf, gc, cr.X+listPadX+w+4, cr.Y+(cr.H-c.MeasureText(gf, glyph).H)/2, glyph)
+		}
+		if ci < len(l.Columns)-1 {
+			c.FillRect(Rect{cr.Right() - 1, cr.Y + 8, 1, cr.H - 16}, t.LineToken)
+		}
+	}
+
+	// Scroll bar.
+	if mo := l.maxOffset(); mo > 0 {
+		track := Rect{r.Right() - listScrollW, body.Y, listScrollW, body.H}
+		h := math.Max(24, body.H*body.H/(body.H+mo))
+		y := track.Y + (track.H-h)*l.offset/mo
+		c.FillRoundRect(Rect{track.X + 1.5, y + 2, listScrollW - 3, h - 4}, 2.5, t.LineStrong)
+	}
+	if x.FocusVisible(l) {
+		focusRing(c, x, r, 6)
+	}
+}
+
+func (l *List) allChecked() bool {
+	if len(l.order) == 0 {
+		return false
+	}
+	for _, k := range l.order {
+		if !l.Checked[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// paintTick draws the page's 15 px tick box (accent-color: primary).
+func paintTick(x *Ctx, c Canvas, box Rect, on bool) {
+	t := x.Theme
+	if on {
+		c.FillRoundRect(box, 3, t.Primary)
+		DrawIcon(c, "M3.5 8.5l3 3 6-7", box.Inset(Uniform(1)), t.OnPrimary, 2)
+		return
+	}
+	c.FillRoundRect(box, 3, t.Surface)
+	c.StrokeRoundRect(box, 3, 1, Hex("#767676"))
+}
+
+// rowAt is the row index under p, or -1.
+func (l *List) rowAt(p Point) int {
+	b := l.body()
+	if !b.Contains(p) {
+		return -1
+	}
+	i := int((p.Y - b.Y + l.offset) / l.RowH)
+	if i < 0 || i >= len(l.order) {
+		return -1
+	}
+	return i
+}
+
+// gripAt is the column whose right edge is under p in the header, or -1.
+func (l *List) gripAt(p Point) int {
+	if p.Y < l.Bounds.Y || p.Y > l.Bounds.Y+ListHeadH {
+		return -1
+	}
+	for i, r := range l.colRects() {
+		if i < len(l.Columns)-1 && math.Abs(p.X-r.Right()) <= listGripW/2 {
+			return i
+		}
+	}
+	return -1
+}
+
+// Select selects key and scrolls it into view.
+func (l *List) Select(key string) {
+	l.Selected = key
+	for i, k := range l.order {
+		if k == key {
+			top := float64(i) * l.RowH
+			b := l.body()
+			if top < l.offset {
+				l.offset = top
+			} else if top+l.RowH > l.offset+b.H {
+				l.offset = top + l.RowH - b.H
+			}
+			l.clampOffset()
+		}
+	}
+	if l.OnSelect != nil {
+		l.OnSelect(key)
+	}
+}
+
+func (l *List) index(key string) int {
+	for i, k := range l.order {
+		if k == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func (l *List) Event(x *Ctx, e *Event) bool {
+	switch e.Kind {
+	case MouseMove:
+		if l.drag != nil {
+			col := l.Columns[l.drag.col]
+			col.Width = math.Max(col.minW(), l.drag.startW+e.Pos.X-l.drag.startX)
+			x.Invalidate()
+			return true
+		}
+		if g := l.gripAt(e.Pos); g >= 0 {
+			l.Cursor = CursorResizeEW
+		} else {
+			l.Cursor = CursorArrow
+		}
+		if h := l.rowAt(e.Pos); h != l.hoverRow {
+			l.hoverRow = h
+			x.Invalidate()
+		}
+	case MouseLeave:
+		l.hoverRow = -1
+		x.Invalidate()
+	case MouseWheel:
+		l.offset -= e.Wheel * l.RowH
+		l.clampOffset()
+		x.Invalidate()
+		return true
+	case MouseDown:
+		x.Focus(l)
+		if e.Button == ButtonLeft {
+			if g := l.gripAt(e.Pos); g >= 0 {
+				l.drag = &listDrag{col: g, startX: e.Pos.X, startW: l.colRects()[g].W}
+				x.Capture(l)
+				return true
+			}
+		}
+		return true
+	case MouseUp:
+		if l.drag != nil {
+			l.drag = nil
+			if l.OnWidths != nil {
+				w := map[string]float64{}
+				for _, c := range l.Columns {
+					w[c.Key] = c.Width
+				}
+				l.OnWidths(w)
+			}
+			return true
+		}
+		l.click(x, e)
+		return true
+	case KeyDown:
+		return l.key(x, e)
+	}
+	return false
+}
+
+func (l *List) click(x *Ctx, e *Event) {
+	p := e.Pos
+	if p.Y < l.Bounds.Y+ListHeadH {
+		if l.Checks && p.X < l.Bounds.X+ListCheckW {
+			all := !l.allChecked()
+			for _, k := range l.order {
+				l.Checked[k] = all
+			}
+			if l.OnChecked != nil {
+				l.OnChecked()
+			}
+			x.Invalidate()
+			return
+		}
+		if e.Button != ButtonLeft {
+			return
+		}
+		for i, r := range l.colRects() {
+			col := l.Columns[i]
+			if r.Contains(p) && !col.NoSort && col.Title != "" {
+				if l.SortKey == col.Key {
+					l.SortDesc = !l.SortDesc
+				} else {
+					l.SortKey, l.SortDesc = col.Key, false
+				}
+				l.Order()
+				x.Invalidate()
+				return
+			}
+		}
+		return
+	}
+	i := l.rowAt(p)
+	if i < 0 {
+		return
+	}
+	key := l.order[i]
+	if l.Checks && p.X < l.Bounds.X+ListCheckW && e.Button == ButtonLeft {
+		l.Checked[key] = !l.Checked[key]
+		if l.OnChecked != nil {
+			l.OnChecked()
+		}
+		x.Invalidate()
+		return
+	}
+	l.Select(key)
+	switch {
+	case e.Button == ButtonRight && l.OnContext != nil:
+		l.OnContext(key, p)
+	case e.Button == ButtonLeft && e.Clicks >= 2 && l.OnOpen != nil:
+		l.OnOpen(key)
+	}
+	x.Invalidate()
+}
+
+func (l *List) key(x *Ctx, e *Event) bool {
+	if len(l.order) == 0 {
+		return false
+	}
+	i := l.index(l.Selected)
+	page := int(math.Max(1, l.body().H/l.RowH-1))
+	switch e.Key {
+	case KeyArrowDown:
+		i++
+	case KeyArrowUp:
+		i--
+	case KeyPageDown:
+		i += page
+	case KeyPageUp:
+		i -= page
+	case KeyHome:
+		i = 0
+	case KeyEnd:
+		i = len(l.order) - 1
+	case KeyEnter:
+		if l.Selected != "" && l.OnOpen != nil {
+			l.OnOpen(l.Selected)
+		}
+		return true
+	case KeySpace:
+		if l.Checks && l.Selected != "" {
+			l.Checked[l.Selected] = !l.Checked[l.Selected]
+			if l.OnChecked != nil {
+				l.OnChecked()
+			}
+			x.Invalidate()
+			return true
+		}
+		return false
+	default:
+		return false
+	}
+	if i < 0 {
+		i = 0
+	}
+	if i >= len(l.order) {
+		i = len(l.order) - 1
+	}
+	l.Select(l.order[i])
+	x.Invalidate()
+	return true
+}
+
+// naturalLess orders "Wave 2" before "Wave 10", as the page's column sort does.
+func naturalLess(a, b string) bool {
+	for a != "" && b != "" {
+		ad, bd := digitRun(a), digitRun(b)
+		if ad > 0 && bd > 0 {
+			an, bn := strings.TrimLeft(a[:ad], "0"), strings.TrimLeft(b[:bd], "0")
+			if len(an) != len(bn) {
+				return len(an) < len(bn)
+			}
+			if an != bn {
+				return an < bn
+			}
+			a, b = a[ad:], b[bd:]
+			continue
+		}
+		if a[0] != b[0] {
+			return a[0] < b[0]
+		}
+		a, b = a[1:], b[1:]
+	}
+	return len(a) < len(b)
+}
+
+func digitRun(s string) int {
+	n := 0
+	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+		n++
+	}
+	return n
+}
