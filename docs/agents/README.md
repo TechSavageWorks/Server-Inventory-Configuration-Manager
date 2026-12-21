@@ -541,3 +541,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [359](rules/351-360.md#rule-359) | The other DCs' SYSVOL replication is checked before and after a DC moves, with Start it |
 | [360](rules/351-360.md#rule-360) | The Replica checks dialog keeps one row of day toggles, lined-up inputs and a pinned footer |
 | [361](rules/361-370.md#rule-361) | The offline fix-up's startup lines carry the whole command, and a test runs them |
+| [365](rules/361-370.md#rule-365) | An unset time never reaches the page as a time: API replies leave zero times out, and platform VM checks need a real time |

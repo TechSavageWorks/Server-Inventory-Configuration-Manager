@@ -1564,7 +1564,7 @@ func writeJSON(response http.ResponseWriter, status int, value any) {
 	response.Header().Set("Content-Type", "application/json; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.WriteHeader(status)
-	_ = json.NewEncoder(response).Encode(value)
+	_ = encodeAPIJSON(response, value)
 }
 
 func (a *application) requireAuthorization(response http.ResponseWriter, request *http.Request) bool {
