@@ -17,11 +17,11 @@ type rpAPI struct{ fakeAPI }
 
 const rpStateJSON = `{"ok":true,"consoleVersion":"3.6.37","isAdministrator":true,
  "summary":{"agents":5,"unreachable":0,"jobs":3,"alerts":0},
- "targets":[{"id":"t1","name":"HV01","address":"192.0.2.20:44380","live":{"reachable":true,"info":{"computer":"HV01","isHyperV":true}}},
+ "targets":[{"id":"t1","name":"HV01","address":"192.0.2.20:44380","thumbprint":"C0FFEE00C0FFEE00C0FFEE00C0FFEE00C0FFEE00C0FFEE00C0FFEE00C0FFEE00","live":{"reachable":true,"info":{"computer":"HV01","isHyperV":true}}},
             {"id":"t2","name":"NEWFS01","address":"192.0.2.21:44380","live":{"reachable":false,"error":"The target service did not answer."}}],
  "agents":[
   {"id":"a1","name":"SQL01","address":"192.0.2.11:44390","live":{"reachable":true,"version":"3.6.37","platform":"Windows Server 2019","jobs":[
-    {"spec":{"id":"j1","name":"SQL01 to HV01","rpoMinutes":15,"disks":[{"source":"0","target":"SQL01 to HV01-disk0.vhdx"}],"receiver":{"address":"192.0.2.20:44380"}},
+    {"spec":{"id":"j1","name":"SQL01 to HV01","rpoMinutes":15,"disks":[{"source":"0","target":"SQL01-disk0.vhdx"}],"receiver":{"address":"192.0.2.20:44380","thumbprint":"C0FFEE00C0FFEE00C0FFEE00C0FFEE00C0FFEE00C0FFEE00C0FFEE00C0FFEE00"}},
      "status":{"state":"idle","rounds":212,"recoveryPoint":"2026-12-21T16:02:00Z","initialCopyAt":"2026-12-20T10:00:00Z","nextRun":"2026-12-21T16:17:00Z","lastSent":1048576,
        "disks":[{"source":"0","target":"SQL01 to HV01-disk0.vhdx","size":85899345920,"chunks":10,"done":10,"verified":true}]},
      "rpoSeconds":240}]}},
@@ -345,7 +345,7 @@ func TestReplicateJobEditor(t *testing.T) {
 		}
 	}
 	if save == nil || save["agent"] != "a4" || save["target"] != "t1" {
-		t.Fatalf("save %v", save)
+		t.Fatalf("save %v (%s)", save, e.status.Text)
 	}
 	spec := save["spec"].(map[string]any)
 	disks := spec["disks"].([]any)

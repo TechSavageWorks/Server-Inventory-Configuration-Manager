@@ -1,0 +1,704 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// The job editor's checks (rpJobChecks, rpCheckMappings and mcReview): what
+// would stop the job or needs a look, each with a button to the setting it
+// names, and the versions of the console, the source agent and the target
+// with the settings each supports. Save stops at the first error
+// (rpPreflightStopsSave). The page's Job checks and Check selected features
+// folds open as right-side drawers (rule 330).
+
+// rpCheck is one check: level is error, warn, unknown or pass.
+type rpCheck struct {
+	Level, Title, Detail, Action string
+	Focus                        ui.Widget
+}
+
+// rpPeer is one of the version strip's boxes (mcPeers).
+type rpPeer struct {
+	Title, Version, Detail, State string
+}
+
+// rpFeatCheck is one selected feature (mcList).
+type rpFeatCheck struct {
+	Role, Name, Support, Minimum string
+}
+
+// rpCompat is mcReview's answer.
+type rpCompat struct {
+	Peers    []rpPeer
+	Checks   []rpFeatCheck
+	Messages []string
+	Fatal    bool
+}
+
+var rpCheckOrder = map[string]int{"error": 0, "warn": 1, "unknown": 2, "pass": 3}
+
+var reDiskTarget = regexp.MustCompile(`^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.vhdx|disk-[0-9]{1,3})$`)
+
+func normAddr(v string) string {
+	a := strings.ToLower(strings.TrimSpace(v))
+	if a != "" && len(strings.Split(a, ":")) == 1 {
+		a += ":44380"
+	}
+	return a
+}
+
+// jobChecks is rpJobChecks without the drives copied as files.
+func (e *rpEditor) jobChecks() []rpCheck {
+	r := e.r
+	var out []rpCheck
+	add := func(level, title, detail string, focus ui.Widget, action string) {
+		if action == "" {
+			action = "Review"
+		}
+		out = append(out, rpCheck{Level: level, Title: title, Detail: detail, Action: action, Focus: focus})
+	}
+	a, _ := r.agent(e.agent)
+	if strings.TrimSpace(e.name.Value) == "" {
+		add("error", "Job name", "Give this migration a name.", e.name, "")
+	}
+	switch {
+	case e.disks == nil || e.readFailed || e.reading:
+		d := "Waiting for the source disk list."
+		if e.readFailed {
+			d = "Disk refresh failed. Refresh disks before saving."
+		}
+		add("unknown", "Source inventory", d, e.refresh, "")
+	case !a.Live.Reachable:
+		add("warn", "Source inventory", "Source is currently unavailable. Recheck connectivity.", e.refresh, "")
+	default:
+		add("pass", "Source inventory", plural(len(e.disks), "disk")+" reported by "+agentName(a)+".", e.refresh, "")
+	}
+	addr, thumb, code := e.fields.Values()
+	addr, thumb = strings.TrimSpace(addr), thumbHex(thumb)
+	target := e.targetObj()
+	if e.useLocal {
+		if loc := strings.TrimSpace(e.localFolder.Value); loc == "" {
+			add("error", "Destination", "Choose the destination folder on this computer.", e.localFolder, "")
+		} else {
+			add("pass", "Local destination", loc, e.localOpt, "")
+		}
+	} else {
+		switch {
+		case addr == "":
+			add("error", "Destination", "Select a paired target or enter the receiver address.", e.fields.Address, "")
+		case len(thumb) != 64:
+			add("error", "Receiver identity", "Enter the 64-character certificate thumbprint.", e.fields.Thumb, "")
+		case target == nil && e.job == nil && strings.TrimSpace(code) == "":
+			add("error", "Pairing", "Enter the receiver pairing code.", e.fields.Code, "")
+		case e.recvFailed || (target != nil && !target.Live.Reachable && target.Live.Error != ""):
+			add("warn", "Receiver", "Connection to "+addr+" could not be confirmed. Check the receiver.", e.recvCheck, "")
+		case e.receiver != nil && e.receiver.Checked:
+			add("pass", "Receiver", addr+" answered the connection check.", e.fields.Address, "")
+		default:
+			add("unknown", "Receiver", "No current connection check for "+addr+".", e.recvCheck, "")
+		}
+	}
+	e.checkMappings(addr, thumb, add)
+	e.compat = e.mcReview(add)
+	if e.job != nil && e.disks != nil {
+		listed := map[string]bool{}
+		for _, d := range e.disks {
+			listed[d.ID] = true
+		}
+		for _, d := range e.job.Spec.Disks {
+			if !listed[d.Source] {
+				add("warn", "Missing disks", "Saving removes missing disks from this job. Reconnect them and refresh to keep them.", e.refresh, "")
+				break
+			}
+		}
+	}
+	if e.liveCp.Checked {
+		add("warn", "Snapshot fallback", "A live read can produce an inconsistent copy if a snapshot fails.", e.liveCp, "")
+	}
+	if !e.shutdown.Checked {
+		add("warn", "Server identity", "Isolate the old server before reusing its name or IP address.", e.shutdown, "")
+	}
+	svc := strings.TrimSpace(e.services.Value)
+	switch {
+	case svc != "":
+		add("pass", "Services at cutover", "Stop before the final copy: "+svc, e.services, "")
+	case e.noStops.Checked:
+		add("pass", "Services at cutover", "Reviewed. No stops required on this source.", e.services, "")
+	default:
+		add("unknown", "Services at cutover", "No services selected. Check whether applications must stop for the final copy.", e.services, "")
+	}
+	var interval int
+	fmt.Sscan(e.interval.Value, &interval)
+	rpo, err := rpNum(e.rpo, 1, 10080, "")
+	if err != nil {
+		add("error", "Recovery point alert", "Set an alert threshold of 1 to 10080 minutes.", e.rpo, "")
+	} else if interval > rpo && e.anyPicked() {
+		add("warn", "Disk schedule", "The copy interval exceeds the alert threshold. Alerts may fire between copies.", e.rpo, "")
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rpCheckOrder[out[i].Level] < rpCheckOrder[out[j].Level] })
+	return out
+}
+
+func (e *rpEditor) anyPicked() bool {
+	for _, d := range e.disks {
+		if p := e.picks[d.ID]; p != nil && p.On {
+			return true
+		}
+	}
+	return false
+}
+
+// checkMappings is rpCheckMappings for disk copies: each disk's
+// destination is valid, free on this receiver, not taken by another job,
+// and large enough.
+func (e *rpEditor) checkMappings(addr, thumb string, add func(level, title, detail string, focus ui.Widget, action string)) {
+	r := e.r
+	type claim struct {
+		name  string
+		exact bool
+	}
+	claims := map[string]claim{}
+	port := "44380"
+	for _, a := range r.agents() {
+		for _, j := range a.Live.Jobs {
+			spec := j.Spec
+			if (a.ID == e.agent && e.job != nil && spec.ID == e.job.Spec.ID) || j.Status.State == "cut-over" {
+				continue
+			}
+			rc := spec.Receiver
+			same := false
+			if e.useLocal {
+				same = rpIsLocalAddress(rc.Address)
+			} else {
+				same = addr != "" && normAddr(rc.Address) == normAddr(addr)
+			}
+			exact := same && (!e.useLocal || strings.HasSuffix(normAddr(rc.Address), ":"+port))
+			if !same && !(!e.useLocal && thumb != "" && strings.EqualFold(thumbHex(rc.Thumbprint), thumb)) {
+				continue
+			}
+			for _, d := range spec.Disks {
+				k := strings.ToLower(d.Target)
+				if _, ok := claims[k]; !ok || exact {
+					n := spec.Name
+					if n == "" {
+						n = spec.ID
+					}
+					claims[k] = claim{n, exact}
+				}
+			}
+		}
+	}
+	var physical []rpRecvDisk
+	if e.receiver != nil && !e.recvFailed {
+		physical = e.receiver.Disks
+	}
+	targets := map[string]string{}
+	hasBlock, unknownSpace := false, false
+	for _, d := range e.disks {
+		p := e.picks[d.ID]
+		label := "Disk " + d.ID
+		focus := ui.Widget(e.disksBox)
+		if p == nil || !p.On {
+			if d.System {
+				add("warn", "System disk", "This copy cannot boot by itself. Include the system disk to move the server.", focus, "")
+			}
+			continue
+		}
+		if e.job != nil {
+			for i := range e.job.Spec.Disks {
+				if sd := &e.job.Spec.Disks[i]; sd.Source == d.ID && rpDiskChanged(sd, d) != "" {
+					add("warn", label, "The disk identity changed. Saving restarts this copy.", focus, "")
+				}
+			}
+		}
+		hasBlock = true
+		tgt := strings.TrimSpace(p.Target)
+		key := strings.ToLower(tgt)
+		var disk *rpRecvDisk
+		for i := range physical {
+			if physical[i].Name == tgt {
+				disk = &physical[i]
+			}
+		}
+		if !reDiskTarget.MatchString(tgt) {
+			add("error", label, "Enter a VHDX file name or choose a receiver disk.", focus, "")
+			continue
+		}
+		if e.receiver != nil && e.receiver.Checked && disk == nil && !(e.receiver.Folder && strings.HasSuffix(key, ".vhdx")) {
+			add("error", label, tgt+" is unavailable on this receiver. Choose another destination or recheck the receiver.", focus, "")
+			continue
+		}
+		if other, ok := targets[key]; ok {
+			add("error", label, "Disk "+other+" also uses "+tgt+". Pick a separate destination.", focus, "")
+			continue
+		}
+		targets[key] = d.ID
+		if c, ok := claims[key]; ok {
+			lvl := "warn"
+			if c.exact {
+				lvl = "error"
+			}
+			add(lvl, label, "Job "+c.name+" already uses "+tgt+" on this receiver. Review the destination.", focus, "")
+			continue
+		}
+		switch {
+		case disk != nil && disk.Size > 0 && d.Size > 0:
+			small := disk.Size < d.Size
+			t := tgt + " has " + bytesShort(float64(disk.Size)) + " for a " + bytesShort(float64(d.Size)) + " disk."
+			if small {
+				add("error", label, t+" Choose a larger disk.", focus, "")
+			} else {
+				add("pass", label, t, focus, "")
+			}
+		case strings.HasPrefix(tgt, "disk-") && !strings.HasSuffix(key, ".vhdx"):
+			add("unknown", label, "The receiver has not confirmed the size of "+tgt+".", focus, "")
+		default:
+			unknownSpace = true
+			add("pass", label, "Copy as "+tgt+".", focus, "")
+		}
+	}
+	if e.disks != nil && !hasBlock {
+		add("error", "Source disks", "Choose at least one disk to replicate.", e.disksBox, "")
+	}
+	if unknownSpace {
+		add("unknown", "VHDX capacity", "Estimate the required space and compare it with free space in the destination folder.", nil, "Estimate")
+	}
+}
+
+// mcReview is mcReview: the console, source agent and receiver versions
+// and whether each supports the settings chosen.
+func (e *rpEditor) mcReview(add func(level, title, detail string, focus ui.Widget, action string)) *rpCompat {
+	r := e.r
+	out := &rpCompat{}
+	a, _ := r.agent(e.agent)
+	target := e.targetObj()
+	addr, _, _ := e.fields.Values()
+	_ = addr
+	fixed := !e.fixed.Disabled && e.fixed.Value == "fixed"
+	forward := e.fanThen != nil && e.fanThen.get() != nil
+	needs := map[string]bool{"rounds": true, "space": true, "compression-level": e.level.Value != "",
+		"no-stop":     e.noStops.Checked && strings.TrimSpace(e.services.Value) == "",
+		"fixed-disks": fixed, "fan-out": len(e.fanAlso) > 0 || forward,
+		"alternates": !e.useLocal && len(e.fields.Alternates()) > 0}
+	version := ""
+	if r.state != nil {
+		version = r.state.ConsoleVersion
+	}
+	peer := func(title, v, detail, state string) {
+		out.Peers = append(out.Peers, rpPeer{title, v, detail, state})
+	}
+	assess := func(role string, feats []RpFeature, reachable, checked bool, required map[string]bool, v, last string) {
+		online := reachable
+		var missing, unknown, sel []string
+		for _, f := range feats {
+			if !required[f.Key] {
+				continue
+			}
+			sel = append(sel, f.Name)
+			s := f.Support
+			if !online {
+				s = "unknown"
+			}
+			out.Checks = append(out.Checks, rpFeatCheck{role, f.Name, s, f.Minimum})
+			if s == "no" {
+				m := f.Name
+				if f.Minimum != "" {
+					m += " (needs " + f.Minimum + " or later)"
+				}
+				missing = append(missing, m)
+			}
+			if s == "unknown" {
+				unknown = append(unknown, f.Name)
+			}
+		}
+		state := "pass"
+		switch {
+		case len(missing) > 0:
+			state = "error"
+		case !online:
+			state = "warn"
+		case len(unknown) > 0 || v == "":
+			state = "unknown"
+		}
+		lastText := "No recorded contact"
+		if w := FmtWhen(last, r.Now(), false, false); w != "" {
+			lastText = "Last contact " + w
+		}
+		pre := ""
+		if !online {
+			pre = "Not checked · "
+			if checked {
+				pre = "Not answering · "
+			}
+		}
+		peer(role, v, pre+lastText, state)
+		anyReq := false
+		for _, on := range required {
+			anyReq = anyReq || on
+		}
+		switch {
+		case !online:
+			m := role + " has not been checked. Check the connection before saving."
+			if checked {
+				m = role + " is not answering. Check the connection before saving."
+			}
+			out.Messages = append(out.Messages, m)
+			add("warn", role+" connection", m, e.mcCheck, "Check")
+		case len(missing) > 0:
+			out.Fatal = true
+			vv := ""
+			if v != "" {
+				vv = " " + v
+			}
+			t := role + vv + " does not support " + strings.Join(missing, ", ") + "."
+			out.Messages = append(out.Messages, t)
+			add("error", role+" compatibility", t, e.mcCheck, "Review")
+		case len(unknown) > 0 || (len(sel) == 0 && anyReq):
+			t := "Feature information unavailable. Check versions before saving."
+			if len(unknown) > 0 {
+				t = "Support unconfirmed for " + strings.Join(unknown, ", ") + "."
+			}
+			add("unknown", role+" compatibility", t, e.mcCheck, "Check")
+		case len(sel) > 0:
+			add("pass", role+" compatibility", "Supports "+strings.Join(sel, ", ")+".", e.mcCheck, "Review")
+		}
+	}
+	cs := "pass"
+	if version == "" {
+		cs = "unknown"
+	}
+	peer("Console", version, "This computer", cs)
+	assess("Source agent", a.Features, a.Live.Reachable, a.Live.Error != "" || a.Live.LastContact != "", needs, a.Live.Version, a.Live.LastContact)
+	switch {
+	case e.useLocal:
+		peer("Local receiver", version, "Part of this console", "pass")
+	case target != nil:
+		v := ""
+		if target.Live.Info != nil {
+			v = target.Live.Info.Version
+		}
+		assess("Target Service", target.Features, target.Live.Reachable, target.Live.Error != "" || target.Live.LastContact != "",
+			map[string]bool{"cascade": forward, "fixed-disks": fixed}, v, target.Live.LastContact)
+	default:
+		peer("Receiver", "", "No paired Target Service", "unknown")
+	}
+	return out
+}
+
+// renderChecks is rpRenderChecks: the totals beside Job checks, the version
+// strip, and the open checks drawer.
+func (e *rpEditor) renderChecks() []rpCheck {
+	if e.mcPeers == nil || e.closed {
+		return nil
+	}
+	checks := e.jobChecks()
+	e.lastChecks = checks
+	tones := map[string]ui.ChipTone{"error": ui.ChipDanger, "warn": ui.ChipWarning, "unknown": ui.ChipNeutral, "pass": ui.ChipGood}
+	labels := map[string]string{"error": "Error", "warn": "Warning", "unknown": "Not checked", "pass": "Passed"}
+	var totals []ui.Widget
+	for _, lv := range []string{"error", "warn", "unknown", "pass"} {
+		n := 0
+		for _, c := range checks {
+			if c.Level == lv {
+				n++
+			}
+		}
+		if n > 0 {
+			t := fmt.Sprintf("%d %s", n, strings.ToLower(labels[lv]))
+			if n != 1 && (lv == "warn" || lv == "error") {
+				t += "s"
+			}
+			totals = append(totals, ui.NewChip(t, tones[lv]))
+		}
+	}
+	e.checkTotals.Children = totals
+	// Version strip (mcRender).
+	var peers []ui.Widget
+	for _, p := range e.compat.Peers {
+		v := p.Version
+		if v == "" {
+			v = "Version unknown"
+		}
+		peers = append(peers, &rpPeerBox{P: p, V: v})
+	}
+	e.mcPeers.Children = peers
+	missing, known := 0, 0
+	for _, f := range e.compat.Checks {
+		switch f.Support {
+		case "no":
+			missing++
+		case "yes":
+			known++
+		}
+	}
+	sum := "Selected features"
+	switch {
+	case missing == 1:
+		sum = "1 unsupported choice"
+	case missing > 1:
+		sum = fmt.Sprintf("%d unsupported choices", missing)
+	case len(e.compat.Checks) > 0:
+		sum = fmt.Sprintf("%d of %d selected features confirmed", known, len(e.compat.Checks))
+	}
+	e.mcSummary.Text = "Check selected features: " + sum
+	msg := e.mcError
+	if m := strings.Join(e.compat.Messages, " "); m != "" {
+		msg = strings.TrimSpace(msg + " " + m)
+	}
+	if e.compat.Fatal {
+		msg = strings.TrimSpace(msg + " Update the affected service or change your selections.")
+	}
+	e.mcMessage.Text, e.mcMessage.Tone = msg, ui.ToneMuted
+	if e.compat.Fatal {
+		e.mcMessage.Tone = ui.ToneBad
+	}
+	e.mcMessage.Hidden = msg == ""
+	e.mcCheck.Text = "Check versions"
+	if e.mcBusy {
+		e.mcCheck.Text = "Checking…"
+	}
+	e.mcCheck.Disabled = e.mcBusy
+	if e.checkList != nil {
+		e.drawCheckList()
+	}
+	if e.featList != nil {
+		e.drawFeatures()
+	}
+	return checks
+}
+
+// rpPeerBox is one .mc-peer: the role, its version and the detail, with
+// the state's left edge.
+type rpPeerBox struct {
+	ui.Node
+	P rpPeer
+	V string
+}
+
+func (b *rpPeerBox) fonts(x *ui.Ctx) (ui.Font, ui.Font) {
+	return x.Theme.SansFont(11, ui.WeightNormal), x.Theme.SansFont(12.5, ui.WeightBold)
+}
+
+func (b *rpPeerBox) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
+	small, big := b.fonts(x)
+	w := x.Measure(small, b.P.Title).W
+	if v := x.Measure(big, b.V).W; v > w {
+		w = v
+	}
+	if v := x.Measure(small, b.P.Detail).W; v > w {
+		w = v
+	}
+	return ui.Size{W: w + 22, H: 54}
+}
+
+func (b *rpPeerBox) Layout(_ *ui.Ctx, r ui.Rect) { b.Bounds = r }
+
+func (b *rpPeerBox) Paint(x *ui.Ctx, c ui.Canvas) {
+	t, r := x.Theme, b.Bounds
+	small, big := b.fonts(x)
+	edge := map[string]ui.Color{"pass": ui.Hex("#1d8a52"), "error": ui.Hex("#c2413a"), "warn": ui.Hex("#b26b00"), "unknown": ui.Hex("#8a98ad")}[b.P.State]
+	c.FillRoundRect(r, 7, t.Themed(ui.Hex("#ffffff"), ui.TwinFill))
+	c.StrokeRoundRect(r, 7, 1, t.Themed(ui.Hex("#dbe3ed"), ui.TwinFill))
+	c.FillRect(ui.Rect{X: r.X, Y: r.Y + 4, W: 3, H: r.H - 8}, edge)
+	muted := t.Themed(ui.Hex("#52647c"), ui.TwinText)
+	c.Text(small, muted, r.X+12, r.Y+6, b.P.Title)
+	c.Text(big, t.Themed(ui.Hex("#1b2942"), ui.TwinText), r.X+12, r.Y+20, b.V)
+	c.Text(small, muted, r.X+12, r.Y+37, b.P.Detail)
+}
+
+func (b *rpPeerBox) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// mcRefresh is mcRefresh: the agent and the target are asked again, then
+// the state read again.
+func (e *rpEditor) mcRefresh() {
+	r := e.r
+	if e.mcBusy {
+		return
+	}
+	e.mcBusy, e.mcError = true, ""
+	e.renderChecks()
+	t := e.targetObj()
+	api := r.api
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		err := api.Post(ctx, "/api/repl/agent", map[string]any{"action": "refresh", "id": e.agent}, nil)
+		if t != nil {
+			if e2 := api.Post(ctx, "/api/repl/targets", map[string]any{"action": "refresh", "id": t.ID}, nil); e2 != nil {
+				err = e2
+			}
+		}
+		var st RpFull
+		e3 := api.Get(ctx, "/api/repl/state", &st)
+		r.onUI(func() {
+			e.mcBusy = false
+			if err != nil || e3 != nil {
+				e.mcError = "Version check was incomplete. The last known readings are shown."
+			}
+			if e3 == nil {
+				r.state = &st
+				r.refresh()
+			}
+			e.renderChecks()
+			r.relayout()
+		})
+	}()
+}
+
+// openChecks opens Job checks as a right-side drawer.
+func (e *rpEditor) openChecks() {
+	r := e.r
+	e.hidePassed = ui.NewCheckbox("Hide passed checks", false, func(bool) { e.drawCheckList() })
+	save := ui.SecondaryButton("Save checklist", "", e.saveChecklist)
+	recheck := ui.SecondaryButton("Recheck", "", func() { e.readDisks(true) })
+	tools := ui.HBox(8, e.hidePassed, ui.Spacer(), save, recheck)
+	tools.Align = ui.AlignCenter
+	e.checkedAt = formHelp("")
+	e.checkList = ui.VBox(6)
+	d := ui.NewDrawer("Job checks", ui.VBox(10, tools, e.checkedAt, e.checkList))
+	d.Kind = ui.DrawerFold
+	d.OnClose = func() { e.checkList, e.checksClose = nil, nil }
+	e.checksClose = d.Open(r.ctx)
+	e.drawCheckList()
+}
+
+func (e *rpEditor) drawCheckList() {
+	if e.checkList == nil {
+		return
+	}
+	read := ""
+	if !e.readAt.IsZero() {
+		read = "Disk list from " + clock12(e.readAt.Hour(), e.readAt.Minute()) + ". "
+	}
+	e.checkedAt.Text = read + "Checks use the current settings and available inventory. Recheck refreshes disks and verifies configured receivers where possible."
+	tones := map[string]ui.ChipTone{"error": ui.ChipDanger, "warn": ui.ChipWarning, "unknown": ui.ChipNeutral, "pass": ui.ChipGood}
+	labels := map[string]string{"error": "Error", "warn": "Warning", "unknown": "Not checked", "pass": "Passed"}
+	var rows []ui.Widget
+	for _, c := range e.lastChecks {
+		c := c
+		if e.hidePassed != nil && e.hidePassed.Checked && c.Level == "pass" {
+			continue
+		}
+		title := ui.Text(c.Title, 12.5, ui.WeightSemibold, ui.ToneText)
+		det := ui.Text(c.Detail, 12, ui.WeightNormal, ui.ToneMuted)
+		det.Wrap = true
+		info := ui.VBox(2, title, det)
+		info.Grow, info.Shrink = 1, true
+		chip := ui.NewChip(labels[c.Level], tones[c.Level])
+		chip.Base().FixedW = 86
+		var go_ ui.Widget = ui.Spacer()
+		if c.Focus != nil || c.Action == "Estimate" {
+			l := ui.NewLinkButton(c.Action, func() { e.focusCheck(c) })
+			l.Label = c.Action + " " + c.Title
+			go_ = l
+		}
+		row := ui.HBox(10, chip, info, go_)
+		row.Align = ui.AlignStart
+		rows = append(rows, row)
+	}
+	if len(rows) == 0 {
+		rows = append(rows, formHelp("No outstanding checks."))
+	}
+	e.checkList.Children = rows
+	e.r.relayout()
+}
+
+// focusCheck is rpCheckFocus: the drawer closes and the editor shows the
+// setting the check names.
+func (e *rpEditor) focusCheck(c rpCheck) {
+	if e.checksClose != nil {
+		e.checksClose()
+	}
+	if c.Focus == e.mcCheck {
+		e.mcRefresh()
+		return
+	}
+	if c.Focus == e.localFolder && e.localFolderF.Base().Hidden {
+		e.folderOpen = true
+		e.localTexts()
+	}
+	e.r.relayout()
+	e.d.Reveal(e.r.ctx, c.Focus)
+}
+
+// saveChecklist writes the checks as text (/api/savetext).
+func (e *rpEditor) saveChecklist() {
+	r := e.r
+	labels := map[string]string{"error": "Error", "warn": "Warning", "unknown": "Not checked", "pass": "Passed"}
+	var b strings.Builder
+	b.WriteString("Job checks: " + strings.TrimSpace(e.name.Value) + "\r\n\r\n")
+	for _, c := range e.lastChecks {
+		b.WriteString(labels[c.Level] + "  " + c.Title + ": " + c.Detail + "\r\n")
+	}
+	name := rpSafeName(strings.TrimSpace(e.name.Value)) + "-job-checks.txt"
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		err := r.api.Post(ctx, "/api/savetext", map[string]any{"name": name, "text": b.String()}, nil)
+		r.onUI(func() {
+			if err != nil {
+				e.say(err.Error(), true)
+			}
+		})
+	}()
+}
+
+// featuresDrawer is Check selected features as a right-side drawer.
+func (e *rpEditor) openFeatures() {
+	e.featList = ui.VBox(6)
+	d := ui.NewDrawer("Selected features", e.featList)
+	d.Kind = ui.DrawerFold
+	d.OnClose = func() { e.featList = nil }
+	d.Open(e.r.ctx)
+	e.drawFeatures()
+}
+
+func (e *rpEditor) drawFeatures() {
+	if e.featList == nil || e.compat == nil {
+		return
+	}
+	var rows []ui.Widget
+	for _, f := range e.compat.Checks {
+		tone, text := ui.ChipNeutral, "Unconfirmed"
+		switch f.Support {
+		case "yes":
+			tone, text = ui.ChipGood, "Supported"
+		case "no":
+			tone, text = ui.ChipDanger, "Unsupported"
+		}
+		note := f.Role
+		switch {
+		case f.Minimum != "":
+			note += " · " + f.Minimum + " or later"
+		case f.Support == "yes":
+			note += " · Reported by service"
+		default:
+			note += " · Service confirmation required"
+		}
+		n := ui.Text(f.Name, 12.5, ui.WeightSemibold, ui.ToneText)
+		n.Grow = 1
+		rows = append(rows, ui.VBox(2, ui.HBox(8, n, ui.NewChip(text, tone)), formHelp(note)))
+	}
+	rows = append(rows, formHelp("Saving checks the service again and compares the settings it returns. To update, open the server or target in Replicate servers."))
+	e.featList.Children = rows
+	e.r.relayout()
+}
+
+// firstError is rpPreflightStopsSave: the first error stops Save and opens
+// the checks.
+func (e *rpEditor) firstError() *rpCheck {
+	for _, c := range e.renderChecks() {
+		if c.Level == "error" {
+			c := c
+			return &c
+		}
+	}
+	return nil
+}

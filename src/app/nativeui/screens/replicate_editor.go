@@ -117,6 +117,22 @@ type rpEditor struct {
 	fanOpen *ui.LinkButton
 	fanNote *ui.Label
 
+	// Checks (rpRenderChecks, mcRender).
+	compat      *rpCompat
+	lastChecks  []rpCheck
+	mcPeers     *ui.Box
+	mcSummary   *ui.LinkButton
+	mcCheck     *ui.LinkButton
+	mcMessage   *ui.Label
+	mcBusy      bool
+	mcError     string
+	checkTotals *ui.Box
+	hidePassed  *ui.Checkbox
+	checkedAt   *ui.Label
+	checkList   *ui.Box
+	checksClose func()
+	featList    *ui.Box
+
 	status *ui.Label
 	save   *ui.Button
 }
@@ -319,9 +335,21 @@ func (e *rpEditor) build(a RpAgentRow) {
 	compRow.Align = ui.AlignCenter
 
 	help := formHelp("Runs on " + host + ": its agent takes the snapshots and sends the disks straight to the receiver.")
+	e.compat = &rpCompat{}
+	e.mcPeers = ui.HBox(8)
+	e.mcPeers.Wrap, e.mcPeers.RowGap = true, 8
+	e.mcSummary = ui.NewLinkButton("Check selected features", e.openFeatures)
+	e.mcCheck = ui.NewLinkButton("Check versions", e.mcRefresh)
+	e.mcMessage = formHelp("")
+	e.mcMessage.Hidden = true
+	mcLinks := ui.HBox(16, e.mcSummary, e.mcCheck)
+	health := ui.VBox(6, e.mcPeers, mcLinks, e.mcMessage)
+	e.checkTotals = ui.HBox(6)
+	checksRow := ui.HBox(8, ui.NewLinkButton("Job checks", e.openChecks), e.checkTotals)
+	checksRow.Align = ui.AlignCenter
 	recvHelp := formHelp("The copies are written by a receiver: a small listener on the new host that saves each disk as a VHDX file (or writes a new machine's disks). The agent on the server sends to it.")
 	body := ui.VBox(10,
-		help,
+		help, health, checksRow,
 		formField("Job name", e.name),
 		subhead("Where the copy goes"), recvHelp,
 		ui.VBox(6, e.localOpt, e.remoteOpt),
@@ -1029,6 +1057,7 @@ func (e *rpEditor) sync() {
 	}
 	e.fixedBox.Hidden = !vhdx
 	e.fixed.Disabled = !vhdx
+	e.renderChecks()
 	r.relayout()
 }
 
@@ -1156,6 +1185,11 @@ func (e *rpEditor) saveJob() {
 		return
 	}
 	spec["disks"] = disks
+	if c := e.firstError(); c != nil {
+		e.openChecks()
+		e.say(c.Detail, true)
+		return
+	}
 	agent, isNew := e.agent, e.job == nil
 	e.save.Disabled = true
 	e.say("Saving…", false)

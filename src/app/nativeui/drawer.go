@@ -146,6 +146,22 @@ func (d *Drawer) SetFootLead(lead Widget, status *Label) {
 	d.foot.Align = AlignCenter
 }
 
+// Reveal scrolls the body so w shows (rpCheckFocus's scrollIntoView with
+// block center) and gives it focus when it takes focus.
+func (d *Drawer) Reveal(x *Ctx, w Widget) {
+	if w == nil || !Visible(w) {
+		return
+	}
+	b := w.Base().Bounds
+	view := d.scroll.Bounds
+	top := b.Y - view.Y + d.scroll.Offset
+	mid := top + b.H/2 - view.H/2
+	d.scroll.ScrollTo(x, math.Max(0, mid), math.Max(0, mid)+view.H)
+	if w.Base().Focusable {
+		x.Focus(w)
+	}
+}
+
 // SetButtons replaces the footer buttons.
 func (d *Drawer) SetButtons(b ...Widget) {
 	d.buttons.Children = b

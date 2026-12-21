@@ -86,10 +86,22 @@ type RpAgentRow struct {
 	Pushed       bool   `json:"pushed"`
 	DirectUpdate bool   `json:"directUpdate"`
 	Live         RpLive `json:"live"`
+	// Features are the settings this agent supports (mcFeature).
+	Features []RpFeature `json:"features"`
+}
+
+// RpFeature is mcFeature: a setting, the version that first had it and
+// whether this agent or target supports it (yes, no or unknown).
+type RpFeature struct {
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	Minimum string `json:"minimum"`
+	Support string `json:"support"`
 }
 
 // RpLive is replAgentLive.
 type RpLive struct {
+	LastContact  string    `json:"lastContact"`
 	Reachable    bool      `json:"reachable"`
 	Error        string    `json:"error"`
 	Hint         string    `json:"hint"`
@@ -231,10 +243,13 @@ type RpTargetRow struct {
 	Folder  string `json:"folder"`
 	Pushed  bool   `json:"pushed"`
 	IsLocal bool   `json:"-"`
-	Live    struct {
-		Reachable bool   `json:"reachable"`
-		Error     string `json:"error"`
-		Info      *struct {
+	// Features are the settings this Target Service supports.
+	Features []RpFeature `json:"features"`
+	Live     struct {
+		LastContact string `json:"lastContact"`
+		Reachable   bool   `json:"reachable"`
+		Error       string `json:"error"`
+		Info        *struct {
 			Computer       string `json:"computer"`
 			Version        string `json:"version"`
 			IsHyperV       bool   `json:"isHyperV"`
