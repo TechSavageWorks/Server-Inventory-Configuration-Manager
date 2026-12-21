@@ -408,7 +408,7 @@ func fvNetworkOf(c *FvCopy, inv *FvInventory, switches []FvSwitch) *FvNet {
 		if out.Switch == "" && mapped && strings.TrimSpace(tName) != "" {
 			out.How += "; the plan maps it to " + tName + ", which this host does not have"
 		}
-		if mapped && (strings.TrimSpace(tName) != "" || FvVlanNumber(tVlan) > 0 || strings.TrimSpace(fmt.Sprint(nz(tVlan))) != "") {
+		if mapped && (strings.TrimSpace(tName) != "" || FvVlanNumber(tVlan) > 0 || strings.TrimSpace(fmt.Sprint(fvNZ(tVlan))) != "") {
 			out.How += " and the migration plan's network map"
 		}
 		return out
@@ -420,7 +420,7 @@ func fvNetworkOf(c *FvCopy, inv *FvInventory, switches []FvSwitch) *FvNet {
 	return &first
 }
 
-func nz(v any) any {
+func fvNZ(v any) any {
 	if v == nil {
 		return ""
 	}

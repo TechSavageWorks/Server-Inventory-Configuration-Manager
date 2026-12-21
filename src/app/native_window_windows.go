@@ -230,6 +230,13 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		hvb.BuildFrom(keys)
 	}
+	// Migrate in New migration (nwStartWithVMs): the wizard on VMs with
+	// the movable ones ticked.
+	disc.MigrateVMs = func(ids []string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
+		show()
+		wizard.StartWithVMs(ids)
+	}
 	disc.OpenReport = func() {
 		st.Area = shell.AreaReport
 		reports.SetView("viewer")
