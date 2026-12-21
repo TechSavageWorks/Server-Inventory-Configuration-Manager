@@ -1,0 +1,144 @@
+package nativeui
+
+// Theme holds the page's Stage design tokens (rule 323): the :root and
+// :root[data-theme="dark"] custom properties of the "Stage design" block in
+// src/app/index.html, also listed in docs/design/stage-design-system.md.
+// TestThemeMatchesTheCSSTokens reads index.html and fails when they drift.
+//
+// The first group of fields are the token names themselves. The second group
+// are the role names the shared controls (copied from Network Toolkit's
+// toolkit) draw with; each is set from a Stage token so there is one source.
+type Theme struct {
+	Name string
+
+	// Stage tokens (--bg, --surface, …).
+	BgToken, Surface, Surface2, Surface3 Color
+	Ink, Ink2                            Color
+	LineToken, LineStrong                Color
+	Primary, PrimaryHover, OnPrimary     Color
+	PrimarySoft, OnPrimarySoft           Color
+	RowSelected                          Color
+	Success, SuccessInk, SuccessSoft     Color
+	Warning, WarningSoft, WarningInk     Color
+	Danger, DangerSoft, DangerInk        Color
+
+	// Control roles.
+	Bg, Side, Panel, Panel2, Input, Hover Color
+	Border, Line                          Color
+	Text, Muted, Faint                    Color
+	Accent, Accent2, AccentBg             Color
+	Good, Warn, Bad                       Color
+	// PrimaryText is a primary button's text color (--on-primary).
+	PrimaryText Color
+	// Backdrop is the dim layer behind dialogs and drawers.
+	Backdrop Color
+	Radius   float64
+	Sans     string
+	Mono     string
+}
+
+// stageTheme builds a theme from the Stage tokens and fills the control roles.
+func stageTheme(name string, tok map[string]string) Theme {
+	c := func(k string) Color { return Hex(tok[k]) }
+	t := Theme{
+		Name:    name,
+		BgToken: c("bg"), Surface: c("surface"), Surface2: c("surface-2"), Surface3: c("surface-3"),
+		Ink: c("ink"), Ink2: c("ink-2"),
+		LineToken: c("line"), LineStrong: c("line-strong"),
+		Primary: c("primary"), PrimaryHover: c("primary-hover"), OnPrimary: c("on-primary"),
+		PrimarySoft: c("primary-soft"), OnPrimarySoft: c("on-primary-soft"),
+		RowSelected: c("row-selected"),
+		Success:     c("success"), SuccessInk: c("success-ink"), SuccessSoft: c("success-soft"),
+		Warning: c("warning"), WarningSoft: c("warning-soft"), WarningInk: c("warning-ink"),
+		Danger: c("danger"), DangerSoft: c("danger-soft"), DangerInk: c("danger-ink"),
+		Backdrop: Hex("#0f172a73"),
+		Radius:   6, Sans: "Segoe UI", Mono: "Consolas",
+	}
+	t.Bg, t.Side, t.Panel, t.Panel2, t.Input, t.Hover = t.BgToken, t.Surface, t.Surface, t.Surface2, t.Surface, t.Surface3
+	t.Border, t.Line = t.LineStrong, t.LineToken
+	t.Text, t.Muted, t.Faint = t.Ink, t.Ink2, t.Ink2
+	t.Accent, t.Accent2, t.AccentBg = t.Primary, t.PrimaryHover, t.PrimarySoft
+	t.Good, t.Warn, t.Bad = t.Success, t.Warning, t.Danger
+	t.PrimaryText = t.OnPrimary
+	return t
+}
+
+// StageLightTokens and StageDarkTokens are the page's :root values.
+var StageLightTokens = map[string]string{
+	"bg": "#F3F5F9", "surface": "#FFFFFF", "surface-2": "#F8F9FB", "surface-3": "#F1F4F9",
+	"ink": "#101828", "ink-2": "#475467",
+	"line": "#E4E8EF", "line-strong": "#D0D7E2",
+	"primary": "#2563EB", "primary-hover": "#1D4ED8", "on-primary": "#FFFFFF",
+	"primary-soft": "#E3EBFB", "on-primary-soft": "#1E2229",
+	"row-selected": "#E8F0FE",
+	"success":      "#1C8751", "success-ink": "#14532D", "success-soft": "#DCFCE7",
+	"warning": "#A26B10", "warning-soft": "#FFF9EA", "warning-ink": "#78350F",
+	"danger": "#DC2626", "danger-soft": "#FEE2E2", "danger-ink": "#991B1B",
+}
+
+var StageDarkTokens = map[string]string{
+	"bg": "#0F172A", "surface": "#111827", "surface-2": "#1E293B", "surface-3": "#283247",
+	"ink": "#F1F5F9", "ink-2": "#CBD5E1",
+	"line": "#283247", "line-strong": "#3B4963",
+	"primary": "#2563EB", "primary-hover": "#3B82F6", "on-primary": "#FFFFFF",
+	"primary-soft": "#1E3A8A", "on-primary-soft": "#EFF6FF",
+	"row-selected": "#1E293B",
+	"success":      "#22C55E", "success-ink": "#86EFAC", "success-soft": "#052E16",
+	"warning": "#F59E0B", "warning-soft": "#451A03", "warning-ink": "#FEF3C7",
+	"danger": "#EF4444", "danger-soft": "#450A0A", "danger-ink": "#FECACA",
+}
+
+// Light is the page's default theme; Dark is :root[data-theme="dark"].
+var (
+	Light = stageTheme("light", StageLightTokens)
+	Dark  = stageTheme("dark", StageDarkTokens)
+)
+
+// ThemeNamed returns Dark for "dark" and Light otherwise, as the page does.
+func ThemeNamed(name string) Theme {
+	if name == "dark" {
+		return Dark
+	}
+	return Light
+}
+
+// Font sizes and weights the stylesheet uses (body is 13px Segoe UI, 1.5 line height).
+const (
+	WeightNormal   = 400
+	WeightMedium   = 550
+	WeightSemibold = 600
+	WeightBold     = 650
+	WeightHeavy    = 700
+)
+
+// Font describes a font the canvas draws with.
+type Font struct {
+	Family string
+	Size   float64 // CSS pixels
+	Weight int
+	Italic bool
+	// Stretch scales the glyphs horizontally (0 or 1 is normal): the
+	// Document Map squeezes its 3-4 px text to about 0.55.
+	Stretch float64
+}
+
+// WidthScale is Stretch with 0 read as 1.
+func (f Font) WidthScale() float64 {
+	if f.Stretch <= 0 {
+		return 1
+	}
+	return f.Stretch
+}
+
+// Sans returns the theme's interface font at size and weight.
+func (t Theme) SansFont(size float64, weight int) Font {
+	return Font{Family: t.Sans, Size: size, Weight: weight}
+}
+
+// MonoFont returns the theme's monospace font.
+func (t Theme) MonoFont(size float64, weight int) Font {
+	return Font{Family: t.Mono, Size: size, Weight: weight}
+}
+
+// LineHeight is the CSS line box for a font at line-height 1.5.
+func LineHeight(f Font) float64 { return f.Size * 1.5 }

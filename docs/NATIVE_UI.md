@@ -1,0 +1,38 @@
+# Native Windows interface (development branch)
+
+Owner decision (James, 2026-12-21): the app moves from the Edge / WebView2 window to a native Windows window. It must look and work **identically** to the current interface and lose no feature. It must run on Windows Server 2012 through 2025, on domain and workgroup computers, ship in the same signed EXE and trip nothing in endpoint protection.
+
+This work lives on its own long-lived branch. It is never merged into `release/next` or `main`, and no release is cut from it, until James says so. The web interface stays the shipped interface meanwhile. Plan: https://claude.ai/artifact/4aazJpFB69WDzVKkyySX8B
+
+## Approach (James chose it on 2026-12-21)
+
+Network Toolkit made the same move on 2026-12-05 to 12-08. Its pure-Go toolkit draws every control from the web page's CSS tokens, using only Windows' own drawing DLLs. This app reuses that toolkit.
+
+- `src/app/nativeui`: platform-neutral controls drawn on a `Canvas` (buttons, inputs, selects, menus, tabs, virtualized tables, dialogs, scrolling, split panes, tooltips), flex `Box` layout, the Stage design theme (`theme.go`) and the page's own icon tables (`icons.go`). Tests run on Linux with a recording canvas.
+- `src/app/nativeui/win32`: the Windows host. Shapes with GDI+, text with GDI ClearType, into a back buffer; DPI; clipboard; timers; drag and drop. Only System32 DLLs (user32, gdi32, gdiplus, kernel32, dwmapi, ole32, shell32, and shcore where present).
+- `src/app/nativeui/engine`: sends the page's own `/api/` requests to the app's local server with the app token (`X-App-Token`), so every check the backend makes applies unchanged. Never add a native-only route that skips a check.
+
+Copied from TechSavageWorks/network-toolkit `internal/nativeui` at commit `91886bfbd3eafba973aca70dea87e9b2349af912`, then changed for this app:
+
+- **Go 1.20.14.** Network Toolkit builds with Go 1.26 (Windows 10 / Server 2016 and later). Here `go120_compat.go` supplies `min` and `max`, and no package may import `slices`, `maps`, `cmp` or `iter`.
+- **Server 2012 and 2012 R2 DPI.** `EnableDPIAwareness` falls back from per-monitor v2 to shcore per-monitor (2012 R2) to `SetProcessDPIAware` (2012). `Window.dpi` falls back from `GetDpiForWindow` to `GetDpiForMonitor` to the screen DC's `LOGPIXELSX`.
+- **Theme** is the Stage design token set (rule 323); `TestThemeMatchesTheCSSTokens` fails when `index.html` changes a token.
+- **Icons** come from the page's `uiIconPaths` and `vmIconPaths` (16-unit view box, 1.4 stroke). `vmIconPaths` entries are stored as `vm:<kind>`.
+- **Token header** is `X-App-Token`, as the page's XHR wrapper sends it.
+
+## Rules for native screens
+
+- Match the web page pixel for pixel at 100% (sizes, padding, colors, fonts, states, keyboard, right-click menus). Read the page's CSS and JavaScript for the screen first, and follow every owner rule in `docs/agents/` for it.
+- Drawers, opening windows and tabs animate gently, as the web interface does, and skip the animation on slow systems, over Remote Desktop and when Windows' "Show animations" setting is off (James, 2026-12-21).
+- UI code runs on the window thread only. Backend calls run in goroutines and come back through `Window.Post`.
+- Never hold all rows or all text in widgets: tables and text views are virtualized.
+- The parity check (stage 4) fails while any `/api/` route the page calls has no native caller.
+
+## Stages
+
+1. Foundation: toolkit on Go 1.20 (done), native main window shell (top bar, left bar, status bar, light and dark) behind a hidden switch, web window still the default.
+2. Shared patterns: one-line list with pinned headers, details pane, right drawers, wizard step bar and footer, tick-box confirmations, warnings with fix button, Check now.
+3. Areas in parallel: Discovery and Hosts; Build & Move; Build; Reports; Settings, updater, consoles, logs and remaining dialogs.
+4. Parity gate: route coverage and screenshot comparison against the web page at 1024x768, 1366x768 and 1920x1080 in both themes.
+5. Signed builds on Server 2012 R2, 2016, 2019, 2022 and 2025 lab VMs, domain and workgroup, and on a SentinelOne machine.
+6. Switch-over only when James says so.
