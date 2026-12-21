@@ -95,7 +95,7 @@ func (r *Replicate) openUninstall(id string) *unWin {
 	w.user.OnChange = func(string) { w.sync() }
 	w.pass.OnChange = func(string) { w.sync() }
 	w.cur(func() { w.sync() })
-	w.tick = ui.NewConfirmTick("I understand the agent is removed from "+w.name+" and its jobs stop", func(bool) { w.sync() })
+	w.tick = typedAs(ui.NewConfirmTick("I understand the agent is removed from "+w.name+" and its jobs stop", func(bool) { w.sync() }), w.name, "Type the server name to confirm")
 	acct := newEqualCols(2, 10)
 	acct.Children = []ui.Widget{userF, passF}
 	w.setup = ui.VBox(10, w.sign.box, acct, w.tick)

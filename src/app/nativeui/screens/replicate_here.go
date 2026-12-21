@@ -89,7 +89,7 @@ func (r *Replicate) OpenHere() {
 	w.again.Wrap = true
 	w.port = formInput("44390", 0)
 	w.port.OnChange = func(string) { w.sync() }
-	w.tick = ui.NewConfirmTick("I understand the replication agent service is installed on "+name, func(bool) { w.sync() })
+	w.tick = typedAs(ui.NewConfirmTick("I understand the replication agent service is installed on "+name, func(bool) { w.sync() }), name, "Type this server's name to confirm")
 	w.setup = ui.VBox(10, w.again, formField("Port (empty for 44390)", w.port), w.tick)
 	w.elapsed = formHelp("")
 	bar := &busyBar{}

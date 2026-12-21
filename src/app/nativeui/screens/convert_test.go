@@ -242,13 +242,13 @@ func TestConvertSendTyped(t *testing.T) {
 	c.Post = q.post
 	go c.load()
 	q.drain(func() bool { return c.state != nil })
+	defer noteConfirmStyle("tick")
 	s := c.send
-	if !s.tick.Hidden || s.typedF.Hidden || !s.goB.Disabled {
-		t.Fatalf("typed style %v %v %v", s.tick.Hidden, s.typedF.Hidden, s.goB.Disabled)
+	s.tick.Measure(&ui.Ctx{}, ui.Size{W: 400})
+	if !s.tick.Typed() || !s.goB.Disabled {
+		t.Fatalf("typed style %v %v", s.tick.Typed(), s.goB.Disabled)
 	}
-	s.typed.SetValue("app01")
-	c.render()
-	if s.goB.Disabled {
-		t.Fatal("Send stays off after typing the name")
+	if s.tick.Value() != "" {
+		t.Fatal("value before typing")
 	}
 }

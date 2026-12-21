@@ -68,7 +68,7 @@ func (c *jdCtx) build() {
 	c.auto = ui.NewCheckbox("Automatic: make the approved changes at cutover by themselves", true, nil)
 	c.saveBtn = ui.SecondaryButton("Save and read DNS", "", c.saveRead)
 	c.preview = ui.VBox(6)
-	c.tick = ui.NewConfirmTick("I understand these DNS records change on the DNS server", func(bool) { c.render() })
+	c.tick = typedAs(ui.NewConfirmTick("I understand these DNS records change on the DNS server", func(bool) { c.render() }), c.name, "Type the job name to confirm")
 	c.why = formHelp("")
 	c.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	c.status.Wrap = true

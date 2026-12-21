@@ -637,8 +637,9 @@ func (m *NewMigration) reviewWhy() string {
 	return ""
 }
 
-// confirmStyle is cfmStyle: tick unless Help > Settings chose none or prompt
-// (typed confirmations are shown as tick boxes in the native window, rule 55).
+// confirmStyle is cfmStyle: tick unless Help > Settings chose none or prompt.
+// Typed counts as tick here: each ConfirmTick given its Expected name shows
+// the typed field itself while ui.ConfirmStyle is typed.
 func (m *NewMigration) confirmStyle() string {
 	switch s := m.st.UI.ConfirmStyle; s {
 	case "none", "prompt":
@@ -860,6 +861,7 @@ func (m *NewMigration) renderReview() {
 			m.confirmed, m.confirmedFor = on, m.planName()
 			m.renderNav()
 		})
+		typedAs(tick, m.planName(), "Type the migration name to confirm")
 		tick.Checked = m.confirmed
 		m.tick = tick
 		m.add(tick)
@@ -878,6 +880,7 @@ func (m *NewMigration) nameField() *ui.TextField {
 				if !m.isBatchPlan() {
 					m.tick.Text = m.taskTickText(strings.TrimSpace(s))
 				}
+				m.tick.Expected = strings.TrimSpace(s)
 				if m.confirmedFor != strings.TrimSpace(s) {
 					m.tick.Checked, m.confirmed = false, false
 				}
@@ -1173,7 +1176,7 @@ func (m *NewMigration) prepareConfirm(title, button, alert string, paras, lines 
 	for _, l := range lines {
 		kids = append(kids, ui.Text("• "+l, 12.5, ui.WeightNormal, ui.ToneText))
 	}
-	tick := ui.NewConfirmTick(understand, nil)
+	tick := typedAs(ui.NewConfirmTick(understand, nil), bodyExpected(body), "")
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	status.Wrap = true
 	kids = append(kids, tick, status)

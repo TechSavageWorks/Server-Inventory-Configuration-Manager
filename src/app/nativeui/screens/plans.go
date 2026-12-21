@@ -1152,6 +1152,9 @@ func (s *PlanSettings) confirm(title, button, text, understand string, body map[
 		return
 	}
 	tick := ui.NewConfirmTick(understand, nil)
+	if exp := bodyExpected(body); exp != "" {
+		typedAs(tick, exp, "Type the plan's name to confirm: "+exp)
+	}
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	status.Wrap = true
 	run := ui.PrimaryButton(button, nil)

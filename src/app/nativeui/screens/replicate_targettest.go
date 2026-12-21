@@ -486,8 +486,10 @@ func (w *ttWin) sync() {
 	name := strings.TrimSpace(w.name.Value)
 	if name != "" {
 		w.tick.Text = "I understand the receiver VM is cloned as " + name
+		typedAs(w.tick, name, "Type the test VM's name to confirm")
 	} else {
 		w.tick.Text = "I understand the receiver VM is cloned as the test VM"
+		w.tick.Expected = ""
 	}
 	blocked := rv != nil && (rv.waiting || rv.submitted || !r.ttActive(rv.test))
 	w.connect.Disabled = busy || blocked || strings.TrimSpace(w.server.Value) == "" || strings.TrimSpace(w.user.Value) == ""
@@ -571,7 +573,7 @@ func (r *Replicate) ttEnd(x TtTest) {
 	if r.ttWin != nil {
 		rv = r.ttWin.review
 	}
-	tick := ui.NewConfirmTick("I understand "+nm+" is turned off and deleted on "+srv, nil)
+	tick := typedAs(ui.NewConfirmTick("I understand "+nm+" is turned off and deleted on "+srv, nil), nm, "Type the test VM's name: "+nm)
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	status.Wrap = true
 	run := ui.PrimaryButton("End test", nil)

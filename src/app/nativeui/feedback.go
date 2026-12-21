@@ -1,10 +1,13 @@
 package nativeui
 
+import "strings"
+
 // Warnings, errors, Check now and confirmations (rules 55 and 136): every
 // message says what happened and what to do in plain words, with a button
 // wherever the app can do the fix and the raw text under Details, which
 // opens as a right-side drawer (rule 330); every wait has Check now; and a
-// confirmation is a tick box, never a typed name.
+// confirmation is a tick box, or the typed name when Help > Settings asks
+// for typed confirmations (ConfirmStyle).
 
 // UserMsg is the app's userMsg (usermsg.go): Say, Do, an optional Fix and
 // the raw Details.
@@ -119,6 +122,85 @@ type ConfirmTick struct {
 	Checked  bool
 	OnChange func(bool)
 	lines    []string
+	// Expected is the name the page's cfmBox asks for. When Help >
+	// Settings sets typed confirmations (ConfirmStyle "typed"), the tick
+	// box gives way to TypedLabel and a field, and Checked is true while
+	// the field holds Expected, as cfmOk is.
+	Expected   string
+	TypedLabel string
+	typed      *Box
+	field      *TextField
+	synced     bool
+}
+
+// ConfirmStyle is Help > Settings' confirmation style (ui.confirmStyle:
+// tick, typed, prompt or none). The screens set it from each state read.
+var ConfirmStyle = "tick"
+
+// Typed is whether the tick box shows as the typed field now.
+func (t *ConfirmTick) Typed() bool { return ConfirmStyle == "typed" && t.Expected != "" }
+
+// TypedValue is what was typed (cfmVal for the typed style).
+func (t *ConfirmTick) TypedValue() string {
+	if t.field == nil {
+		return ""
+	}
+	return strings.TrimSpace(t.field.Value)
+}
+
+// Value is what the confirmation sends: the typed text in the typed style,
+// otherwise Expected while ticked (cfmVal).
+func (t *ConfirmTick) Value() string {
+	if t.Typed() {
+		return t.TypedValue()
+	}
+	if t.Checked {
+		return t.Expected
+	}
+	return ""
+}
+
+// sameConfirm is cfmSame: trimmed and case-insensitive.
+func sameConfirm(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
+// syncTyped builds the field and keeps Checked to it.
+func (t *ConfirmTick) syncTyped() {
+	if !t.Typed() {
+		t.Children, t.Focusable = nil, true
+		return
+	}
+	if t.typed == nil {
+		t.field = NewTextField("", func(v string) {
+			on := sameConfirm(v, t.Expected)
+			changed := on != t.Checked
+			t.Checked, t.synced = on, on
+			if changed && t.OnChange != nil {
+				t.OnChange(on)
+			}
+		})
+		t.field.Search, t.field.Height = false, 28
+		// A screen that rebuilds its confirmation keeps it confirmed.
+		if t.Checked {
+			t.field.SetValue(t.Expected)
+		}
+		lbl := &Label{Text: "", Size: 12, Weight: WeightSemibold}
+		t.typed = VBox(4, lbl, t.field)
+	}
+	l := t.TypedLabel
+	if l == "" {
+		l = "Type " + t.Expected + " to confirm"
+	}
+	t.typed.Children[0].(*Label).Text = l
+	t.field.Disabled = t.Disabled
+	// A tick taken away by the screen (after the action) clears the field.
+	if t.synced && !t.Checked {
+		t.field.SetValue("")
+	}
+	on := sameConfirm(t.TypedValue(), t.Expected)
+	t.Checked, t.synced = on, on
+	t.Children, t.Focusable = []Widget{t.typed}, false
 }
 
 // NewConfirmTick makes an unticked confirmation.
@@ -133,6 +215,10 @@ func (t *ConfirmTick) font(x *Ctx) Font {
 }
 
 func (t *ConfirmTick) Measure(x *Ctx, avail Size) Size {
+	t.syncTyped()
+	if t.Typed() {
+		return MeasureOf(x, t.typed, avail)
+	}
 	f := t.font(x)
 	gap := 8 * x.Sp()
 	w := avail.W
@@ -151,10 +237,18 @@ func (t *ConfirmTick) Measure(x *Ctx, avail Size) Size {
 
 func (t *ConfirmTick) Layout(x *Ctx, r Rect) {
 	t.Bounds = r
+	if t.Typed() && t.typed != nil {
+		t.typed.Layout(x, r)
+		return
+	}
 	t.lines = wrapText(x, t.font(x), t.Text, r.W-15-8*x.Sp())
 }
 
 func (t *ConfirmTick) Paint(x *Ctx, c Canvas) {
+	if t.Typed() && t.typed != nil {
+		PaintChildren(x, c, &t.Node)
+		return
+	}
 	f := t.font(x)
 	r := t.Bounds
 	paintTick(x, c, Rect{r.X, r.Y + 2, 15, 15}, t.Checked)
@@ -177,6 +271,9 @@ func (t *ConfirmTick) toggle() {
 }
 
 func (t *ConfirmTick) Event(x *Ctx, e *Event) bool {
+	if t.Typed() {
+		return false
+	}
 	switch e.Kind {
 	case MouseDown:
 		return true

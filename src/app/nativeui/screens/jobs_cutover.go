@@ -70,7 +70,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 	when.PageLook, stagger.PageLook = true, true
 	at.Search, at.Height = false, 28
 	preview := ui.VBox(4)
-	tick := ui.NewConfirmTick(fmt.Sprintf("I understand %s will be cut over", plural(n, "server")), nil)
+	tick := typedAs(ui.NewConfirmTick(fmt.Sprintf("I understand %s will be cut over", plural(n, "server")), nil), strconv.Itoa(n), countLabel(n, "servers"))
 	help := ui.Text("Agent replication: the services you listed stop, a final round copies the last changes and the server shuts down if the job says so; a failure restarts the services and replication carries on. Migration plans: each VM is shut down, its last changes are copied and verified, and it is created on Hyper-V.", 12, ui.WeightNormal, ui.ToneMuted)
 	help.Wrap = true
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)

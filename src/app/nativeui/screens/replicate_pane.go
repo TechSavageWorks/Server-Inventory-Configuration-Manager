@@ -616,7 +616,10 @@ func (r *Replicate) confirmWith(title, button string, paras []string, understand
 	for _, p := range paras {
 		kids = append(kids, formHelp(p))
 	}
-	tick := ui.NewConfirmTick(understand, nil)
+	tick := typedAs(ui.NewConfirmTick(understand, nil), bodyExpected(body), "")
+	if v, ok := body["typed"].(string); ok && v != "" {
+		tick.TypedLabel = "Type the job name to confirm: " + v
+	}
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	status.Wrap = true
 	kids = append(kids, tick, status)

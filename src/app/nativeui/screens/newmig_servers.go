@@ -2107,6 +2107,7 @@ func (m *NewMigration) renderSrvReview() {
 			s.confirmed = on
 			m.renderNav()
 		})
+		typedAs(w.reviewTick, strconv.Itoa(len(picked)), countLabel(len(picked), "replication jobs"))
 		w.reviewTick.Checked = s.confirmed
 		m.add(formField("Confirm starting the servers", w.reviewTick))
 	}

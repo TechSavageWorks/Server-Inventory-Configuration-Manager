@@ -502,6 +502,7 @@ func (m *NewMigration) load(plans bool) {
 		m.post(func() {
 			if err == nil {
 				m.st, m.stRead = st, true
+				noteConfirmStyle(st.UI.ConfirmStyle)
 			}
 			if inv != nil || invErr != "" {
 				m.mu.Lock()

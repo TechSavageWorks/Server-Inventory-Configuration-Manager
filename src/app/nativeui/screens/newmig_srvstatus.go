@@ -498,7 +498,7 @@ func (m *NewMigration) srvOpenAct() {
 		kids = append(kids, formField("Cut over at (local time)", ui.HBox(0, w.cutAt, ui.Spacer())))
 		w.cutAt.FixedW = 240
 	}
-	w.statusTick = ui.NewConfirmTick("I understand this applies to "+plural(len(rows), "server"), func(bool) { m.srvSyncRun() })
+	w.statusTick = typedAs(ui.NewConfirmTick("I understand this applies to "+plural(len(rows), "server"), func(bool) { m.srvSyncRun() }), strconv.Itoa(len(rows)), "Type the number of servers to confirm")
 	if m.confirmStyle() != "none" {
 		kids = append(kids, w.statusTick)
 	}

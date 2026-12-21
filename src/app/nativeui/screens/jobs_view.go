@@ -416,6 +416,7 @@ func (j *Jobs) load() {
 			j.rx, j.after = rx, after
 			if after != nil {
 				j.confirmStyle = after.ConfirmStyle
+				noteConfirmStyle(after.ConfirmStyle)
 			}
 		}
 		if pmErr == nil {

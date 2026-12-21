@@ -330,6 +330,7 @@ func (m *NewMigration) renderTaskReview() {
 			m.confirmed, m.confirmedFor = on, m.taskPlan().Name
 			m.renderNav()
 		})
+		typedAs(tick, exp, "Type the plan name to confirm")
 		tick.Checked = m.confirmed
 		m.tick = tick
 		m.add(formField("Confirm starting this plan", tick))

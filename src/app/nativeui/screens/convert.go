@@ -291,6 +291,7 @@ func (c *Convert) load() {
 	c.onUI(func() {
 		if err == nil {
 			c.state = &st
+			noteConfirmStyle(st.UI.ConfirmStyle)
 			c.render()
 			c.relayout()
 		}

@@ -332,6 +332,7 @@ func (w *cutWin) sync() {
 		return
 	}
 	st, spec := j.Status, j.Spec
+	typedAs(w.tick, spec.Name, "Type the job name to confirm")
 	done, busy := st.State == "cut-over", st.State == "cutting-over"
 	pl := r.net.livePlanFor(w.agent, j)
 	cv := r.rpLiveCutoverFor(w.agent, w.job)

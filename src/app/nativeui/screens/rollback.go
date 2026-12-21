@@ -210,6 +210,7 @@ func (j *Jobs) openRollback(id string) *RBWindow {
 	w.sign = ui.VBox(6, formHelp("Sign in to "+r.Source.Server+" to start the original (the password is kept only while this application runs):"), signRow, w.sayIn)
 	kids = append(kids, w.sign)
 	w.tick = ui.NewConfirmTick("I understand the new "+r.Name+" is turned off and the original starts again; changes made on the new one since the cutover stay on it", func(bool) { w.sync() })
+	typedAs(w.tick, r.Name, "")
 	w.tick.Hidden = j.confirmStyle == "none"
 	w.err = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
 	w.err.Wrap = true

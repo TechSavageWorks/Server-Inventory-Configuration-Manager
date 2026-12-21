@@ -104,7 +104,7 @@ func (j *Jobs) openTest(x *ui.Ctx, act string, rows []JobRow) {
 			what = "will have its test VM removed"
 		}
 	}
-	tick := ui.NewConfirmTick(fmt.Sprintf("I understand %s %s", plural(n, "server"), what), nil)
+	tick := typedAs(ui.NewConfirmTick(fmt.Sprintf("I understand %s %s", plural(n, "server"), what), nil), strconv.Itoa(n), countLabel(n, "servers"))
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	kids := []ui.Widget{formHelp(help)}
 	if test {
@@ -318,4 +318,40 @@ func (j *Jobs) OpenInstallFor(x *ui.Ctx, hosts []string) {
 		rows = append(rows, JobRow{Host: h})
 	}
 	j.openInstall(j.ctx, rows)
+}
+
+// noteConfirmStyle keeps the toolkit's confirmation style to Help >
+// Settings' (cfmStyle), so a ConfirmTick with Expected shows the typed
+// field when typed confirmations are chosen.
+func noteConfirmStyle(s string) {
+	switch s {
+	case "typed", "prompt", "none":
+	default:
+		s = "tick"
+	}
+	ui.ConfirmStyle = s
+}
+
+// typedAs gives a confirmation the name or number the page's typed style
+// asks for (cfmOk's expected value) and the field's label; an empty label
+// is "Type <expected> to confirm".
+func typedAs(t *ui.ConfirmTick, expected, label string) *ui.ConfirmTick {
+	t.Expected, t.TypedLabel = expected, label
+	return t
+}
+
+// bodyExpected is the name a request confirms (its confirm or typed
+// value), which the typed style asks for; "1" and empty confirm nothing.
+func bodyExpected(body map[string]any) string {
+	for _, k := range []string{"confirm", "typed"} {
+		if v, ok := body[k].(string); ok && v != "" && v != "1" {
+			return v
+		}
+	}
+	return ""
+}
+
+// countLabel is the page's "Type 3 (the number of servers) to confirm".
+func countLabel(n int, what string) string {
+	return fmt.Sprintf("Type %d (the number of %s) to confirm", n, what)
 }

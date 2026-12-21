@@ -71,3 +71,54 @@ func TestConfirmTickAndCheckNow(t *testing.T) {
 		t.Fatal("Check now button")
 	}
 }
+
+func TestConfirmTickTyped(t *testing.T) {
+	was := ConfirmStyle
+	defer func() { ConfirmStyle = was }()
+	got := false
+	tk := NewConfirmTick("I understand APP01 is deleted", func(on bool) { got = on })
+	tk.Expected, tk.TypedLabel = "APP01", "Type the plan name to confirm"
+	ConfirmStyle = "typed"
+	tk.syncTyped()
+	if !tk.Typed() || tk.Checked || len(tk.Children) != 1 {
+		t.Fatal("typed field not shown")
+	}
+	tk.field.OnChange("APP01")
+	tk.field.Value = "APP01"
+	if !tk.Checked || !got || tk.Value() != "APP01" {
+		t.Fatal("typing the name does not confirm")
+	}
+	// The screen takes the tick away after the action: the field clears.
+	tk.Checked = false
+	tk.syncTyped()
+	if tk.TypedValue() != "" || tk.Checked {
+		t.Fatal("field kept after the action")
+	}
+	ConfirmStyle = "tick"
+	tk.syncTyped()
+	if tk.Typed() || len(tk.Children) != 0 || !tk.Focusable {
+		t.Fatal("tick style still typed")
+	}
+}
+
+func TestConfirmTickTypedRebuilt(t *testing.T) {
+	was := ConfirmStyle
+	defer func() { ConfirmStyle = was }()
+	ConfirmStyle = "typed"
+	// A screen that rebuilds a confirmed tick keeps it confirmed.
+	tk := NewConfirmTick("I understand", nil)
+	tk.Expected, tk.Checked = "Wave 1", true
+	tk.syncTyped()
+	if !tk.Checked || tk.TypedValue() != "Wave 1" {
+		t.Fatal("rebuilt confirmation lost")
+	}
+	// cfmSame: trimmed and case-insensitive.
+	tk2 := NewConfirmTick("I understand", nil)
+	tk2.Expected = "APP01"
+	tk2.syncTyped()
+	tk2.field.SetValue(" app01 ")
+	tk2.field.OnChange(" app01 ")
+	if !tk2.Checked {
+		t.Fatal("case or spaces refused")
+	}
+}

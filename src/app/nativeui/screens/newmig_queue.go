@@ -495,6 +495,9 @@ func (m *NewMigration) tbOpen(action string, vms []NwVM, label string) {
 	var run *ui.Button
 	var closeFn func()
 	tick := ui.NewConfirmTick(understand, func(on bool) { run.Disabled = !on })
+	if exp := bodyExpected(body); exp != "" {
+		typedAs(tick, exp, "Type the number of VMs to confirm: "+exp)
+	}
 	if action == "cutover" {
 		run = ui.PrimaryButton(button, nil)
 	} else {

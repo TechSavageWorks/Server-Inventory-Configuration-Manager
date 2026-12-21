@@ -324,7 +324,7 @@ func (m *NewMigration) openCut() {
 	who := ui.Text(strings.Join(names, ", "), 12.5, ui.WeightSemibold, ui.ToneText)
 	who.Wrap = true
 	text := "Each chosen VM's guest is shut down now, its last changes are copied and the Hyper-V VM is created. The VMware VM is left off so you can roll back by starting it."
-	tick := ui.NewConfirmTick("I understand "+plural(len(ids), "VM")+" "+nwIt(len(ids), "is", "are")+" shut down and cut over now", nil)
+	tick := typedAs(ui.NewConfirmTick("I understand "+plural(len(ids), "VM")+" "+nwIt(len(ids), "is", "are")+" shut down and cut over now", nil), p.Name, "Type the migration name to confirm")
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	status.Wrap = true
 	kids := []ui.Widget{who, formHelp(text)}

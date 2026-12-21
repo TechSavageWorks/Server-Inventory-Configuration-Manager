@@ -239,6 +239,7 @@ func (b *BootOrder) render() {
 	}
 	b.status.Tone = ui.ToneMuted
 	b.tick.Text = "I understand the groups of " + p.Name + " start one after another now"
+	typedAs(b.tick, p.Name, "Plan's name, to confirm")
 	b.tick.Label = b.tick.Text
 	why := ""
 	switch {
