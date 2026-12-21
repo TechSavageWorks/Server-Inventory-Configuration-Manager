@@ -44,6 +44,17 @@ func TestExecutableRunsTheReceiverAsAServiceWithTheSameIdentity(t *testing.T) {
 	if installed, running := vmReceiverServiceStatus(); !installed || running {
 		t.Fatalf("the service must be installed and left stopped until the application closes: installed=%v running=%v", installed, running)
 	}
+	// Rule 358: a delayed automatic start, so a slow boot's 45-second
+	// limit cannot leave the receiver off for good.
+	if m, err := mgr.Connect(); err == nil {
+		if s, err := m.OpenService(vmReceiverServiceName); err == nil {
+			if c, err := s.Config(); err != nil || c.StartType != mgr.StartAutomatic || !c.DelayedAutoStart {
+				t.Errorf("the receiver service must start automatically, delayed: %+v %v", c, err)
+			}
+			s.Close()
+		}
+		m.Disconnect()
+	}
 	if err := vmControlReceiverService(true); err != nil {
 		t.Fatal(err)
 	}

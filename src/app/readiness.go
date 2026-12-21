@@ -306,7 +306,7 @@ func (in *rdyInput) useTarget(row replTargetRow) {
 		in.Plan = live.Info.VolSyncPlan
 		mapped := false
 		for _, pair := range in.Plan.Pairs {
-			if strings.TrimSpace(pair.Dest) != "" {
+			if strings.TrimSpace(pair.Dest) != "" || rdyPlanDiskCarries(in.Plan, pair, in.View.Spec) {
 				mapped = true
 				break
 			}
@@ -666,6 +666,15 @@ func rdyTargetError(st replJobStatus) string {
 		}
 	}
 	return ""
+}
+
+// rdyPlanDiskCarries is true for the system drive of a plan whose Windows
+// drive comes over as a virtual disk ("vhdx"): it has no file destination,
+// the job's block copy of its disk carries it, and the job's own disk
+// status proves that copy. A server with only that drive (a domain
+// controller, NEWDC1 in the 2026-12-21 lab) has no other pair to confirm.
+func rdyPlanDiskCarries(p *vsPlan, pair vsPair, spec replJobSpec) bool {
+	return p != nil && pair.System && p.SystemMethod == "vhdx" && !spec.FilesOnly && len(spec.Disks) > 0
 }
 
 func rdyPlanMissingDest(p *vsPlan) int {

@@ -75,19 +75,25 @@ func TestLiveRoleStopsAreOrderedAndOnlyRunningOnes(t *testing.T) {
 	f.Services = append(f.Services, lrService{Name: "NtFrs", State: "Stopped"})
 	f.SQL = []lrSQL{{Name: "MSSQLSERVER", Service: "MSSQLSERVER", Agent: "SQLSERVERAGENT"}}
 	got := lrStopsFor(f)
-	want := []string{"MSExchangeIS", "MSExchangeTransport", "SQLSERVERAGENT", "MSSQLSERVER", "DHCPServer", "CertSvc", "DFSR", "IsmServ", "Kdc", "NTDS"}
+	want := []string{"MSExchangeIS", "MSExchangeTransport", "SQLSERVERAGENT", "MSSQLSERVER", "DHCPServer", "CertSvc", "DFSR", "IsmServ", "Kdc"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("stops %v, want %v", got, want)
 	}
-	if lrContains(got, "Netlogon") || lrContains(got, "DNS") {
-		t.Fatal("Netlogon and DNS keep running")
+	if lrContains(got, "Netlogon") || lrContains(got, "DNS") || lrContains(got, "NTDS") {
+		t.Fatal("Netlogon, DNS and the directory keep running (rule 358: a stopped NTDS refuses every shadow copy)")
+	}
+	if kept := lrDropDirectoryStop(f, []string{"W3SVC", "ntds", "DFSR"}); !reflect.DeepEqual(kept, []string{"W3SVC", "DFSR"}) {
+		t.Fatalf("an older job's NTDS stop was kept: %v", kept)
+	}
+	if kept := lrDropDirectoryStop(&lrFacts{}, []string{"NTDS"}); len(kept) != 1 {
+		t.Fatal("a server that is not a DC lost its own stop")
 	}
 	missing, declined := lrStopPlan(got, []string{"msexchangeis", "W3SVC"}, []string{"MSExchangeTransport"})
-	if len(declined) != 1 || declined[0] != "MSExchangeTransport" || lrContains(missing, "MSExchangeIS") || !lrContains(missing, "NTDS") {
+	if len(declined) != 1 || declined[0] != "MSExchangeTransport" || lrContains(missing, "MSExchangeIS") || !lrContains(missing, "Kdc") {
 		t.Fatalf("missing %v declined %v", missing, declined)
 	}
 	merged := lrMergeStops([]string{"W3SVC"}, missing)
-	if merged[0] != "W3SVC" || merged[len(merged)-1] != "NTDS" {
+	if merged[0] != "W3SVC" || merged[len(merged)-1] != "Kdc" {
 		t.Fatalf("merged %v", merged)
 	}
 }
@@ -131,7 +137,7 @@ func TestLiveDomainControllerChecksBeforeTheCutover(t *testing.T) {
 			t.Fatalf("%s %+v", id, c)
 		}
 	}
-	if c := lrFind(t, checks, "role-stops"); c.Status != rdyWarn || c.Action != "rolestops" || !strings.Contains(c.Detail, "NTDS") {
+	if c := lrFind(t, checks, "role-stops"); c.Status != rdyWarn || c.Action != "rolestops" || !strings.Contains(c.Detail, "Kdc") || strings.Contains(c.Detail, "NTDS") {
 		t.Fatalf("stops %+v", c)
 	}
 	if !strings.Contains(lrFind(t, checks, "role-dc-usn").Detail, "Never start the old DC again") {
@@ -161,14 +167,20 @@ func TestLiveDomainControllerChecksBeforeTheCutover(t *testing.T) {
 		t.Fatalf("gate %v", err)
 	}
 
-	// NTDS taken off after it was added, or no shutdown: blocked.
-	in = lrInput{Facts: lrTestDC(), Spec: replJobSpec{StopServices: []string{"DFSR"}}, Added: []string{"NTDS", "DFSR"}, Plan: lrLivePlan("C"), Now: lrNow}
+	// Rule 358: NTDS left on the stop list by an older console warns (the
+	// cutover takes it off); taking it off is never a blocker.
+	in = lrInput{Facts: lrTestDC(), Spec: replJobSpec{StopServices: []string{"DFSR", "IsmServ", "Kdc", "NTDS"}}, Added: []string{"NTDS", "DFSR"}, Plan: lrLivePlan("C"), Now: lrNow}
 	checks = lrReadiness(in)
-	if c := lrFind(t, checks, "role-dc-usn"); c.Status != rdyFail || !c.Required || c.Action != "rolestops" {
+	if c := lrFind(t, checks, "role-dc-usn"); c.Status != rdyWarn || !strings.Contains(c.Detail, "shadow copy") {
 		t.Fatalf("usn %+v", c)
 	}
-	if c := lrFind(t, checks, "role-stops"); c.Status != rdyFail || !c.Required {
-		t.Fatalf("declined NTDS %+v", c)
+	in.Spec.StopServices = []string{"DFSR", "IsmServ", "Kdc"}
+	checks = lrReadiness(in)
+	if c := lrFind(t, checks, "role-dc-usn"); c.Status != rdyPass || !strings.Contains(c.Detail, "VSS writer") {
+		t.Fatalf("usn without NTDS %+v", c)
+	}
+	if c := lrFind(t, checks, "role-stops"); c.Status != rdyPass {
+		t.Fatalf("stops without NTDS %+v", c)
 	}
 	plan := lrLivePlan("C")
 	plan.Shutdown = false
