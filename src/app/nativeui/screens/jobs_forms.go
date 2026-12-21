@@ -206,11 +206,16 @@ func (j *Jobs) openInstall(x *ui.Ctx, rows []JobRow) *installForm {
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	userF, passF := formField("Account", user), formField("Password", pass)
 	userF.Base().Grow, passF.Base().Grow = 1, 1
+	sign := &installSignIn{user: user, pass: pass, userF: userF, passF: passF, platform: platform, relayout: j.relayout}
+	sign.build()
+	platform.OnChange = func(string) { sign.apply() }
 	body := ui.VBox(12,
 		formHelp("Runs on this computer and installs the replication agent on each server: Windows through PowerShell remoting (WinRM with Kerberos, the signed program checked on the server before it runs), Linux over SSH. Each server is paired with this console by itself. Edit the list if a VM's name in the guest differs."),
 		formField("Servers (one per line)", list),
 		ui.HBox(12, formField("The servers run", platform), userF, passF),
+		sign.box,
 		formField("Agent port", port), status)
+	sign.read(j)
 	run := ui.PrimaryButton("Install agents", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer("Install the agent on the selected servers", body, run, cancel)
@@ -262,7 +267,7 @@ func (j *Jobs) openInstall(x *ui.Ctx, rows []JobRow) *installForm {
 	}
 	syncRun()
 	closeFn = d.Open(x)
-	return &installForm{list, user, pass, port, run}
+	return &installForm{list, user, pass, port, run, sign}
 }
 
 // installForm is the Install agent drawer's inputs, for tests.
@@ -270,4 +275,5 @@ type installForm struct {
 	list             *ui.TextArea
 	user, pass, port *ui.TextField
 	run              *ui.Button
+	sign             *installSignIn
 }

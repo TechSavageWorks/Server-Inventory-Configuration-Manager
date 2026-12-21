@@ -256,6 +256,18 @@ func TestInstallDrawer(t *testing.T) {
 	if d.Title != "Install the agent on the selected servers" || f.list.Value != "fs01.example.com\nsql01.example.com" {
 		t.Fatal(d.Title, f.list.Value)
 	}
+	if !f.sign.isCurrent() || !f.sign.userF.Base().Hidden || f.sign.note.Text != "Your account needs administrator rights on each server." {
+		t.Fatal("starts with the current sign-in")
+	}
+	f.sign.platform.Value = "linux"
+	f.sign.apply()
+	if f.sign.isCurrent() || !f.sign.cur.Disabled || !strings.HasPrefix(f.sign.why.Text, "Your current sign-in cannot be used here: Linux servers") || f.sign.userF.Base().Hidden {
+		t.Fatal("Linux needs an account")
+	}
+	f.sign.platform.Value = "windows"
+	f.sign.oth.OnPick()
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "install-signin")
 	fields := []*ui.TextField{f.user, f.pass, f.port}
 	fields[0].SetValue("EXAMPLE\\admin")
 	fields[1].SetValue("not-a-real-password")

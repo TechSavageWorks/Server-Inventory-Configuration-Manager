@@ -1,0 +1,115 @@
+package screens
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// installSignIn is the Install agent form's Connect as (signInChoice with
+// key asInstall): My current sign-in or A different account. Linux servers
+// need their own account; a local account of this computer cannot reach
+// other computers, so the form starts at A different account then.
+type installSignIn struct {
+	user, pass   *ui.TextField
+	userF, passF ui.Widget
+	platform     *ui.Select
+	relayout     func()
+
+	st      SignInState
+	current bool
+	picked  bool
+	box     *ui.Box
+	cur     *radioOpt
+	oth     *radioOpt
+	why     *ui.Label
+	note    *ui.Label
+}
+
+func (s *installSignIn) build() {
+	s.current = true
+	s.cur = &radioOpt{Text: s.st.SignInLabel()}
+	s.oth = &radioOpt{Text: "A different account"}
+	s.cur.OnPick = func() {
+		if s.reason() != "" {
+			return
+		}
+		s.current, s.picked = true, true
+		s.apply()
+	}
+	s.oth.OnPick = func() {
+		s.current, s.picked = false, true
+		s.apply()
+	}
+	choice := ui.HBox(16, ui.Text("Connect as", 12.5, ui.WeightSemibold, ui.ToneText), s.cur, s.oth)
+	choice.Align, choice.Wrap = ui.AlignCenter, true
+	s.why = formHelp("")
+	s.note = formHelp("")
+	s.box = ui.VBox(6, choice, s.why, s.note)
+	s.apply()
+}
+
+// reason is o.cant: why the current sign-in can't be used.
+func (s *installSignIn) reason() string {
+	if s.platform.Value == "linux" {
+		return "Linux servers are reached over SSH, which needs a Linux account (root or a sudo account) and its password."
+	}
+	return ""
+}
+
+// isCurrent is the choice as it stands.
+func (s *installSignIn) isCurrent() bool { return s.current && s.reason() == "" }
+
+// apply is signInChoice's apply.
+func (s *installSignIn) apply() {
+	if !s.picked && s.current && s.st.LocalNote() != "" {
+		s.current = false
+	}
+	r, c := s.reason(), s.isCurrent()
+	s.cur.On, s.oth.On = c, !c
+	s.cur.Disabled = r != ""
+	s.cur.Text = s.st.SignInLabel()
+	s.why.Text, s.why.Hidden = "", r == ""
+	if r != "" {
+		s.why.Text = "Your current sign-in cannot be used here: " + r
+	}
+	var notes []string
+	if c {
+		if n := s.st.LocalNote(); n != "" {
+			notes = append(notes, n)
+		}
+		notes = append(notes, "Your account needs administrator rights on each server.")
+	}
+	s.note.Text = strings.Join(notes, " ")
+	s.note.Hidden = s.note.Text == ""
+	s.userF.Base().Hidden, s.passF.Base().Hidden = c, c
+	if c {
+		s.user.SetValue("")
+		s.pass.SetValue("")
+	} else if strings.TrimSpace(s.user.Value) == "" && s.st.SignedInAccount != "" {
+		// acctFill: an empty box gets the current sign-in's name.
+		s.user.SetValue(s.st.SignedInAccount)
+	}
+	if s.relayout != nil {
+		s.relayout()
+	}
+}
+
+// read fills the sign-in's name from GET /api/state.
+func (s *installSignIn) read(j *Jobs) {
+	api := j.api
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
+		defer c()
+		var st SignInState
+		if err := api.Get(ctx, "/api/state", &st); err != nil {
+			return
+		}
+		j.onUI(func() {
+			s.st = st
+			s.apply()
+		})
+	}()
+}
