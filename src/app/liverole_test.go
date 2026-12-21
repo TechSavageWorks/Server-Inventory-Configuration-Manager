@@ -80,7 +80,7 @@ func TestLiveRoleStopsAreOrderedAndOnlyRunningOnes(t *testing.T) {
 		t.Fatalf("stops %v, want %v", got, want)
 	}
 	if lrContains(got, "Netlogon") || lrContains(got, "DNS") || lrContains(got, "NTDS") {
-		t.Fatal("Netlogon, DNS and the directory keep running (rule 357: a stopped NTDS refuses every shadow copy)")
+		t.Fatal("Netlogon, DNS and the directory keep running (rule 358: a stopped NTDS refuses every shadow copy)")
 	}
 	if kept := lrDropDirectoryStop(f, []string{"W3SVC", "ntds", "DFSR"}); !reflect.DeepEqual(kept, []string{"W3SVC", "DFSR"}) {
 		t.Fatalf("an older job's NTDS stop was kept: %v", kept)
@@ -167,7 +167,7 @@ func TestLiveDomainControllerChecksBeforeTheCutover(t *testing.T) {
 		t.Fatalf("gate %v", err)
 	}
 
-	// Rule 357: NTDS left on the stop list by an older console warns (the
+	// Rule 358: NTDS left on the stop list by an older console warns (the
 	// cutover takes it off); taking it off is never a blocker.
 	in = lrInput{Facts: lrTestDC(), Spec: replJobSpec{StopServices: []string{"DFSR", "IsmServ", "Kdc", "NTDS"}}, Added: []string{"NTDS", "DFSR"}, Plan: lrLivePlan("C"), Now: lrNow}
 	checks = lrReadiness(in)

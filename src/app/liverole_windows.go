@@ -128,7 +128,7 @@ func (a *application) lrApplyStops(ctx context.Context, client replAgentAPI, age
 	if withDeclined {
 		missing = append(missing, declined...)
 	}
-	// Rule 357: a DC's directory keeps running for the final shadow copy;
+	// Rule 358: a DC's directory keeps running for the final shadow copy;
 	// a job saved by an older console may still list it.
 	keep := lrDropDirectoryStop(facts, spec.StopServices)
 	if len(missing) == 0 && len(keep) == len(spec.StopServices) {

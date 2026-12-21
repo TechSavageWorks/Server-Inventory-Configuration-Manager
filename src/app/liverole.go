@@ -245,7 +245,7 @@ func lrRoles(f *lrFacts) []string {
 // copy so each role's files are consistent, in the order the agent stops
 // them (it also stops each one's dependents first, replServicePlan):
 // applications before their databases. A domain controller's directory
-// (NTDS) keeps running (rule 357): Windows refuses every shadow copy on a
+// (NTDS) keeps running (rule 358): Windows refuses every shadow copy on a
 // DC whose directory is stopped (VSS event 26, NEWDC1 in the 2026-12-21
 // lab), and the final copy is a shadow copy taken through the directory's
 // own VSS writer, the way Windows Server Backup takes it, so its database
@@ -293,7 +293,7 @@ func lrStopsFor(f *lrFacts) []string {
 }
 
 // lrDropDirectoryStop takes NTDS off a domain controller's stop list
-// (rule 357): with the directory stopped Windows refuses every shadow copy
+// (rule 358): with the directory stopped Windows refuses every shadow copy
 // (VSS event 26), so the final copy could not be taken.
 func lrDropDirectoryStop(f *lrFacts, stops []string) []string {
 	if f == nil || (f.DC == nil && !f.DomainDC) {
@@ -661,7 +661,7 @@ func lrDCChecks(in lrInput, f *lrFacts) []rdyCheck {
 	add(c)
 	// USN rollback safety.
 	c = rdyCheck{ID: "role-dc-usn", Title: "Starts as the same domain controller", Required: true}
-	// Rule 357: NTDS on the stop list makes Windows refuse the final shadow
+	// Rule 358: NTDS on the stop list makes Windows refuse the final shadow
 	// copy (VSS event 26); the cutover takes it off when it starts.
 	ntdsListed := lrContains(in.Spec.StopServices, "NTDS")
 	// Rule 313: Prepare uses the VM-Generation ID safeguard when both sides
