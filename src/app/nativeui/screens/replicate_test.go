@@ -212,6 +212,16 @@ func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 		        {"name":"Disk 1","usedBytes":64424509440,"seedSeconds":2700,"changePerDay":2147483648,"syncSeconds":60,"cutoverSeconds":300}],
 		 "assumptions":["Each disk changes 2 GB a day; no earlier rounds to measure."]}}`), out)
 	}
+	if path == "/api/repl/jobdns" && (m["action"] == "preview" || m["action"] == "approve") {
+		approved := ""
+		if m["action"] == "approve" {
+			approved = `,"approved":"h1","approvedAt":"2026-12-21T09:00:00Z"`
+		}
+		return json.Unmarshal([]byte(`{"ok":true,"entry":{"settings":{"enabled":true,"server":"dc01.example.com","hostName":"sql01","zone":"example.com","newAddress":"192.0.2.40/24","auto":true`+approved+`},
+		 "status":{"preview":{"hash":"h1","fqdn":"sql01.example.com","old":"192.0.2.11","new":"192.0.2.40","changes":[
+		  {"op":"remove","type":"A","name":"sql01","zone":"example.com","data":"192.0.2.11"},{"op":"add","type":"A","name":"sql01","zone":"example.com","data":"192.0.2.40"},
+		  {"op":"add","type":"PTR","name":"40","zone":"2.0.192.in-addr.arpa","data":"sql01.example.com"}],"notes":["The old PTR record is removed from 2.0.192.in-addr.arpa."]}}}}`), out)
+	}
 	if path == "/api/repl/jobdns" && m["action"] == "save" {
 		b, _ := json.Marshal(map[string]any{"ok": true, "entry": map[string]any{"settings": m["settings"], "plan": m["plan"]}})
 		return json.Unmarshal(b, out)
@@ -759,4 +769,49 @@ func TestReplicateEstimate(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-estimate")
+}
+
+func TestReplicateJobDNS(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	r.openJobDNS("a1", "j1")
+	c := r.jd
+	q.drain(func() bool { return c.host.Value != "" })
+	if c.enabled.Checked || !c.server.Disabled || !strings.Contains(c.why.Text, "Turn DNS changes on") {
+		t.Fatalf("start %v %v %q", c.enabled.Checked, c.server.Disabled, c.why.Text)
+	}
+	c.enabled.Checked = true
+	c.enabled.OnChange(true)
+	c.server.SetValue("dc01.example.com")
+	c.zone.SetValue("example.com")
+	c.newAddr.SetValue("192.0.2.40 255.255.255.0")
+	c.saveRead()
+	q.drain(func() bool { return c.entry != nil && c.entry.Status.Preview != nil })
+	if !c.approve.Disabled || !strings.Contains(c.why.Text, "I understand") {
+		t.Fatalf("approve before tick %v %q", c.approve.Disabled, c.why.Text)
+	}
+	c.tick.Checked = true
+	c.tick.OnChange(true)
+	if c.approve.Disabled || c.apply.Disabled || !c.undo.Disabled {
+		t.Fatalf("buttons %v %v %v", c.approve.Disabled, c.apply.Disabled, c.undo.Disabled)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-job-dns")
+	c.doApprove()
+	q.drain(func() bool { return c.entry.Settings.Approved == "h1" })
+	if !c.approve.Disabled {
+		t.Fatal("approve still on")
+	}
+	var saw bool
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/repl/jobdns" && p["action"] == "approve" && p["hash"] == "h1" && p["confirm"] != "" {
+			saw = true
+		}
+	}
+	if !saw {
+		t.Fatal("no approve post")
+	}
 }

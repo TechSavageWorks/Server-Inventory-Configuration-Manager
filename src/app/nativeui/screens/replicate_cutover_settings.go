@@ -57,14 +57,34 @@ type RpcoEntry struct {
 	Settings RpcoSettings `json:"settings"`
 	Plan     *RpcoPlan    `json:"plan"`
 	Status   struct {
-		State   string `json:"state"`
-		Record  string `json:"record"`
-		Undone  bool   `json:"undone"`
-		Preview *struct {
-			Hash  string `json:"hash"`
-			Block string `json:"block"`
-		} `json:"preview"`
+		State   string     `json:"state"`
+		At      string     `json:"at"`
+		Message string     `json:"message"`
+		Record  string     `json:"record"`
+		Undone  bool       `json:"undone"`
+		Preview *JdPreview `json:"preview"`
 	} `json:"status"`
+}
+
+// JdPreview is the change list read from the DNS server.
+type JdPreview struct {
+	Hash    string     `json:"hash"`
+	Block   string     `json:"block"`
+	FQDN    string     `json:"fqdn"`
+	Old     string     `json:"old"`
+	New     string     `json:"new"`
+	Changes []JdChange `json:"changes"`
+	Notes   []string   `json:"notes"`
+}
+
+// JdChange is one DNS record change.
+type JdChange struct {
+	Op    string `json:"op"`
+	Type  string `json:"type"`
+	Name  string `json:"name"`
+	Zone  string `json:"zone"`
+	Data  string `json:"data"`
+	State string `json:"state"`
 }
 
 // rpcoDefault is rpcoDefault: the saved plan, or the one its DNS settings imply.
@@ -309,9 +329,13 @@ func (c *rpcoCtx) build() {
 	head.Align = ui.AlignCenter
 	netKids := []ui.Widget{head, formField("Will the server keep its IP address?", c.network), c.changeBox, c.netNote, c.nameBox}
 	if c.editor == nil {
-		jd := ui.SecondaryButton("Review DNS records and rollback", "", nil)
-		jd.Disabled = true
-		jd.Tooltip = "The DNS at cutover window comes next in the native window."
+		jd := ui.SecondaryButton("Review DNS records and rollback", "", func() {
+			if c.dirty {
+				c.say("Save settings first to review the updated records.", true)
+				return
+			}
+			c.r.openJobDNS(c.agent, c.id)
+		})
 		netKids = append(netKids, jd)
 	}
 	netCard := rpcoCard(netKids...)
@@ -702,7 +726,7 @@ func (c *rpcoCtx) doSave() {
 		return
 	}
 	c.save.Disabled = true
-	c.r.rpcoPersist(c.agent, c.id, value, func(err error, _ RpcoEntry) {
+	c.r.rpcoPersist(c.agent, c.id, value, func(err error, e RpcoEntry) {
 		if c.closed {
 			return
 		}
@@ -713,6 +737,9 @@ func (c *rpcoCtx) doSave() {
 		}
 		c.close()
 		c.r.setNote("Cutover settings saved.", false)
+		if e.Settings.Enabled && e.Settings.Approved == "" {
+			c.r.openJobDNS(c.agent, c.id)
+		}
 	})
 }
 

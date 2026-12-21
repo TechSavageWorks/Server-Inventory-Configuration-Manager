@@ -1288,9 +1288,14 @@ func (e *rpEditor) saveJob() {
 			e.fv.bindWatch(agent, res.Job.Spec.ID, tid, watchChoice, watchSet)
 		}
 		if draft != nil && res.Job != nil {
-			r.rpcoPersist(agent, res.Job.Spec.ID, *draft, func(err error, _ RpcoEntry) {
+			jobID := res.Job.Spec.ID
+			r.rpcoPersist(agent, jobID, *draft, func(err error, e RpcoEntry) {
 				if err != nil {
 					r.setNote("The job was saved but its cutover plan was not. Choose Change, then Cutover settings to retry. "+err.Error(), true)
+					return
+				}
+				if e.Settings.Enabled && e.Settings.Approved == "" {
+					r.openJobDNS(agent, jobID)
 				}
 			})
 		}

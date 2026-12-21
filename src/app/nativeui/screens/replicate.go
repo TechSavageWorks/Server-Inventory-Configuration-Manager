@@ -71,6 +71,7 @@ type Replicate struct {
 	editor *rpEditor
 	// rpco is the open Cutover settings.
 	rpco *rpcoCtx
+	jd   *jdCtx
 }
 
 type rpConfirmUI struct {
