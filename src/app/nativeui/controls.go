@@ -550,6 +550,10 @@ type Checkbox struct {
 	// Side, Gap and Height override the box side, the gap before the label
 	// and the row height of the ordinary look (0 keeps 16, 9 and 20).
 	Side, Gap, Height float64
+	// Wrap breaks a long label at spaces to the width it is given, the box
+	// beside its first line (.mp-checks labels).
+	Wrap  bool
+	lines []string
 }
 
 // NewCheckbox makes a checkbox.
@@ -584,19 +588,41 @@ func (cb *Checkbox) look(x *Ctx) (side, gap float64, f Font, col Color, h float6
 	return side, gap, x.Theme.SansFont(size, WeightMedium), x.Theme.Text, h
 }
 
-func (cb *Checkbox) Measure(x *Ctx, _ Size) Size {
+func (cb *Checkbox) Measure(x *Ctx, avail Size) Size {
 	side, gap, f, _, h := cb.look(x)
+	if cb.Wrap && cb.Text != "" && avail.W > side+gap && !math.IsInf(avail.W, 1) {
+		lines := wrapText(x, f, cb.Text, avail.W-side-gap)
+		widest := 0.0
+		for _, s := range lines {
+			widest = math.Max(widest, x.Measure(f, s).W)
+		}
+		lh := cb.lineH(f)
+		return Size{math.Ceil(side + gap + widest), math.Max(h, lh*float64(len(lines))+2)}
+	}
 	w := side
 	if cb.Text != "" {
 		w += gap + x.Measure(f, cb.Text).W
 	}
 	return Size{math.Ceil(w), h}
 }
-func (cb *Checkbox) Layout(_ *Ctx, r Rect) { cb.Bounds = r }
+func (cb *Checkbox) lineH(f Font) float64 { return math.Ceil(LineHeight(f)) }
+
+func (cb *Checkbox) Layout(x *Ctx, r Rect) {
+	cb.Bounds, cb.lines = r, nil
+	if cb.Wrap && cb.Text != "" {
+		side, gap, f, _, _ := cb.look(x)
+		if l := wrapText(x, f, cb.Text, r.W-side-gap); len(l) > 1 {
+			cb.lines = l
+		}
+	}
+}
 func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
 	side, gap, f, col, _ := cb.look(x)
 	box := Rect{cb.Bounds.X, cb.Bounds.Y + (cb.Bounds.H-side)/2, side, side}
+	if cb.lines != nil {
+		box.Y = cb.Bounds.Y + 1 + (cb.lineH(f)-side)/2
+	}
 	if cb.Checked {
 		c.FillRoundRect(box, 3, t.Accent)
 		Icon(c, "check", box.Inset(Uniform(1)), t.PrimaryText)
@@ -612,7 +638,14 @@ func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
 		if cb.Disabled {
 			col = col.WithAlpha(0.45)
 		}
-		TextCentered(c, f, col, box.Right()+gap, cb.Bounds, cb.Text)
+		if cb.lines != nil {
+			lh := cb.lineH(f)
+			for i, s := range cb.lines {
+				TextCentered(c, f, col, box.Right()+gap, Rect{cb.Bounds.X, cb.Bounds.Y + 1 + float64(i)*lh, cb.Bounds.W, lh}, s)
+			}
+		} else {
+			TextCentered(c, f, col, box.Right()+gap, cb.Bounds, cb.Text)
+		}
 	}
 	if x.FocusVisible(cb) {
 		focusRing(c, x, box, 3)

@@ -630,6 +630,13 @@ type PlanSettings struct {
 	status    *ui.Label
 	errLine   *ui.Label
 	ctx       *ui.Ctx
+	newPlan   *ui.Button
+	// form is #mpNew while Change settings or New plan shows it, in
+	// formBox in place of the plan's detail (renderMp).
+	form     *PlanForm
+	formBox  *ui.Scroll
+	formWait *ui.Label
+	formSeq  int
 }
 
 // NewPlanSettings builds the screen; call Load to read it.
@@ -638,19 +645,14 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.pick = &PlanPick{Name: "Choose a plan"}
 	s.pick.Focusable, s.pick.Cursor, s.pick.Label = true, ui.CursorHand, "Plan"
 	s.pick.OnOpen = s.openPick
-	newPlan := ui.PrimaryButton("New plan", nil)
-	newPlan.Disabled, newPlan.Tooltip = true, "New migration plans are made in New migration for now."
+	newPlan := ui.PrimaryButton("New plan", func() { s.openForm(false) })
+	s.newPlan = newPlan
 	plabel := ui.Text("Plan", 10.5, ui.WeightBold, ui.ToneText)
 	planBar := ui.HBox(8, plabel, s.pick, ui.Spacer(), newPlan)
 	s.empty = formHelp("")
 	s.empty.Hidden = true
 	s.title = ui.Text("", 11.48, ui.WeightBold, ui.ToneText)
 	s.title.Grow, s.title.Shrink = 1, true
-	later := func(text, icon, why string) *ui.Button {
-		b := ui.SecondaryButton(text, icon, nil)
-		b.Disabled, b.Tooltip = true, why
-		return b
-	}
 	s.bootBtn = ui.SecondaryButton("Boot order…", "", func() { s.openBootOrder() })
 	s.bootBtn.Tooltip = "Cut over or test the plan's VMs in groups, one group after another, each waiting until the one before is ready"
 	s.bootStrip = newBootStrip(s)
@@ -672,7 +674,7 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.tiles.OnPick = s.showInJobs
 	s.sync = ui.SecondaryButton("Sync all now", "sync", s.syncAll)
 	s.pause = ui.SecondaryButton("Pause the whole plan", "pause", s.togglePause)
-	s.edit = later("Change settings", "edit", "Change the plan's schedule, bandwidth and cutover settings. Opens in the native window in a later step.")
+	s.edit = ui.SecondaryButton("Change settings", "edit", func() { s.openForm(true) })
 	s.del = ui.SecondaryButton("Delete plan", "delete", s.askDelete)
 	s.gobar = &GoBar{}
 	s.gobar.Tooltip = "Each wave still to cut over and whether its checks pass"
@@ -682,7 +684,11 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.detail = ui.VBox(8, titleRow, s.bootStrip, s.settings, adviceBox, s.tiles, actions, s.status)
 	s.errLine = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	s.errLine.Wrap, s.errLine.Hidden = true, true
-	card := ui.NewToolCard("", s.openAbout, s.errLine, planBar, s.empty, s.detail)
+	s.formWait = formHelp("Loading the plan's settings…")
+	s.formWait.Hidden = true
+	s.formBox = ui.NewScroll(ui.VBox(0))
+	s.formBox.Hidden, s.formBox.Gutter = true, true
+	card := ui.NewToolCard("", s.openAbout, s.errLine, planBar, s.empty, s.detail, s.formWait, s.formBox)
 	card.Grow = 1
 	card.AboutAtRight()
 	s.Children = []ui.Widget{card}
@@ -765,8 +771,11 @@ func (s *PlanSettings) openPick(x *ui.Ctx) {
 func (s *PlanSettings) apply() {
 	s.errLine.Text, s.errLine.Hidden = s.err, s.err == ""
 	p := s.plan()
-	s.detail.Hidden = p == nil
-	s.empty.Hidden = p != nil
+	editing := s.form != nil || !s.formWait.Hidden
+	s.detail.Hidden = p == nil || editing
+	s.empty.Hidden = p != nil || editing
+	s.newPlan.Selected = editing && (s.form == nil || s.form.edit == nil)
+	s.edit.Disabled = s.busy
 	if p == nil {
 		s.pick.Name, s.pick.State, s.pick.Badge = "Choose a plan", "", ""
 		s.empty.Text = "Loading the migration plans…"
