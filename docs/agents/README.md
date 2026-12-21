@@ -538,3 +538,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [356](rules/351-360.md#rule-356) | Plan settings' count tiles show those VMs in Jobs; a finished plan never asks for its source |
 | [357](rules/351-360.md#rule-357) | Drawers, windows, menus and tabs open with a gentle animation, never on slower computers |
 | [361](rules/361-370.md#rule-361) | The offline fix-up's startup lines carry the whole command, and a test runs them |
+| [362](rules/361-370.md#rule-362) | A rollback says what it left when the original was not started |
