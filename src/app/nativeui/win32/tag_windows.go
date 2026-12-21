@@ -27,8 +27,8 @@ var (
 )
 
 const (
-	tagPortProp = "NetworkToolkit.EnginePort"
-	tagViewProp = "NetworkToolkit.EditorView"
+	tagPortProp = "ServerInventoryMigrationManager.EnginePort"
+	tagViewProp = "ServerInventoryMigrationManager.EditorView"
 	tagMain     = 1
 	tagViewBit  = 0x10000000
 	gaRoot      = 2

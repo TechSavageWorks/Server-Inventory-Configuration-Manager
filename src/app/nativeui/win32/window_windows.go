@@ -90,7 +90,7 @@ var (
 	classErr   error
 	gdipOnce   sync.Once
 	gdipErr    error
-	className  = u16("NetworkToolkitNativeWindow")
+	className  = u16("ServerInventoryMigrationManagerNativeWindow")
 	wndProcPtr = syscall.NewCallback(wndProc)
 )
 

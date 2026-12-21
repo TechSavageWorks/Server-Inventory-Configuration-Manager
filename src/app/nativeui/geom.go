@@ -1,4 +1,5 @@
-// Package nativeui is the native interface of Network Toolkit: a small set of
+// Package nativeui is the native interface of Server Inventory and Migration
+// Manager (docs/NATIVE_UI.md), from Network Toolkit's toolkit: a small set of
 // custom-drawn controls that reproduce the web interface's look (web/index.html
 // and web/assets/*.css) without a browser engine. The package itself is
 // platform neutral: controls lay themselves out, handle input and paint onto a

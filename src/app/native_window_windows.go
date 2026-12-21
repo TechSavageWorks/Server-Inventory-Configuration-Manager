@@ -53,7 +53,8 @@ func (app *application) openNativeWindow(address string) bool {
 			win.Invalidate()
 		}
 	}
-	content := ui.VBox(0, ui.Spacer(), ui.Text("The native window is being built. Every screen will match the current window.", 13, ui.WeightNormal, ui.ToneMuted), ui.Spacer())
+	note := ui.Text("The native window is being built. Every screen will match the current window.", 13, ui.WeightNormal, ui.ToneMuted)
+	content := ui.VBox(0, ui.Spacer(), ui.HBox(0, ui.Spacer(), note, ui.Spacer()), ui.Spacer())
 	frame := shell.New(st, shell.Callbacks{
 		SelectArea: func(a shell.Area) { st.Area = a; relayout() },
 		SelectTool: func(a shell.Area, id string) { st.Tool[a] = id; relayout() },

@@ -302,6 +302,9 @@ func (b *railBar) paintTool(x *ui.Ctx, c ui.Canvas, s *spot, tool Tool) {
 		c.FillRoundRect(r, 6, x.Theme.PrimarySoft)
 		c.StrokeRoundRect(r, 6, 1, x.Theme.Primary.WithAlpha(0.25))
 		ink, iconCol = x.Theme.OnPrimarySoft, x.Theme.Primary
+		if x.Theme.Name == "dark" {
+			iconCol = ui.Hex("#93c5fd") // blue on --primary-soft is unreadable in dark
+		}
 	case x.Hovered(s):
 		c.FillRoundRect(r, 6, x.Theme.Surface3)
 	}
