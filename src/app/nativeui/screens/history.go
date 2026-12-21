@@ -70,10 +70,13 @@ type HistorySync struct {
 	BytesTransferred int64          `json:"bytesTransferred"`
 	Errors           []HistoryError `json:"errors"`
 	Drives           []struct {
-		Key         string `json:"key"`
-		Error       string `json:"error"`
-		FilesFailed int64  `json:"filesFailed"`
-		FinishedAt  string `json:"finishedAt"`
+		Key             string  `json:"key"`
+		Error           string  `json:"error"`
+		FilesFailed     int64   `json:"filesFailed"`
+		StartedAt       string  `json:"startedAt"`
+		FinishedAt      string  `json:"finishedAt"`
+		Status          string  `json:"status"`
+		DurationSeconds float64 `json:"durationSeconds"`
 	} `json:"drives"`
 }
 

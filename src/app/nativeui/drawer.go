@@ -23,6 +23,9 @@ type Drawer struct {
 	Fill bool
 
 	head    *Box
+	text    *Box
+	tRow    *Box
+	dynHead bool
 	title   *Label
 	sub     *Label
 	close   *Button
@@ -85,8 +88,11 @@ func NewDrawer(title string, body Widget, buttons ...Widget) *Drawer {
 			d.OnClose()
 		}
 	})
-	text := VBox(2, d.title, d.sub)
+	d.tRow = HBox(8, d.title)
+	d.tRow.Align = AlignCenter
+	text := VBox(2, d.tRow, d.sub)
 	text.Grow, text.Shrink = 1, true
+	d.text = text
 	d.head = HBox(12, text, d.close)
 	d.head.Style.Padding = Insets{Top: 12, Right: 16, Bottom: 12, Left: 16}
 	d.body = VBox(12, body)
@@ -108,6 +114,24 @@ func (d *Drawer) SetStatus(s string) { d.status.Text = s }
 
 // SetSub sets the head's second line.
 func (d *Drawer) SetSub(s string) { d.sub.Text, d.sub.Hidden = s, s == "" }
+
+// SetHead adds a widget beside the title (a badge) and one under the
+// head's lines (the Drive Inspector's drive switch); the head then grows
+// to fit them, as .drive-insp-head does.
+func (d *Drawer) SetHead(side, below Widget) {
+	d.tRow.Children = []Widget{d.title}
+	if side != nil {
+		d.tRow.Children = append(d.tRow.Children, side)
+	}
+	d.text.Children = []Widget{d.tRow, d.sub}
+	if below != nil {
+		d.text.Children = append(d.text.Children, below)
+		d.text.Gap = 4
+	}
+	d.dynHead = true
+	d.sub.Wrap = true
+	d.head.Align = AlignStart
+}
 
 // SetButtons replaces the footer buttons.
 func (d *Drawer) SetButtons(b ...Widget) {
@@ -194,6 +218,9 @@ func (d *Drawer) Layout(x *Ctx, r Rect) {
 	d.Bounds = r
 	in := Rect{r.X + 1, r.Y, r.W - 1, r.H}
 	hh := d.headH()
+	if d.dynHead {
+		hh = math.Max(hh, MeasureOf(x, d.head, Size{in.W, math.Inf(1)}).H+1)
+	}
 	d.head.Layout(x, Rect{in.X, in.Y, in.W, hh - 1})
 	y := in.Y + hh
 	bottom := in.Bottom()

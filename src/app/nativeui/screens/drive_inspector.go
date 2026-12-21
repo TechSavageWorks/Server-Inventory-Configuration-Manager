@@ -1,0 +1,544 @@
+package screens
+
+import (
+	"context"
+	"encoding/json"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// The Drive Inspector (#rpDriveDrawer): a right-side drawer over the Jobs
+// list for one card of a replication job, with a switch between the job's
+// drives, what is happening, the current transfer, the drive's sync
+// history, the error detail and Sync disk now (renderDriveInspector).
+
+// jobItems is driveItemsForJob for a row: its disks with the page's speed
+// measurement. Drives copied as files by a live target move come with that
+// screen.
+func (j *Jobs) jobItems(r JobRow) []DriveItem {
+	if r.JobStatus == nil {
+		return nil
+	}
+	if j.meter == nil {
+		j.meter = &RateMeter{}
+	}
+	var out []DriveItem
+	for _, d := range r.JobStatus.Disks {
+		out = append(out, DiskItemAt(d, *r.JobStatus, r.Job, j.meter, j.Now()))
+	}
+	return out
+}
+
+// JobItems is driveItemsForJob without a speed measurement (tests).
+func JobItems(r JobRow) []DriveItem {
+	if r.JobStatus == nil {
+		return nil
+	}
+	var out []DriveItem
+	for _, d := range r.JobStatus.Disks {
+		out = append(out, DiskItem(d, *r.JobStatus))
+	}
+	return out
+}
+
+var (
+	inspTone = map[string][3]ui.Color{
+		"":        {ui.Hex("#f8f9fb"), ui.Hex("#e4e8ef"), ui.Hex("#101828")},
+		"danger":  {ui.Hex("#fff4f3"), ui.Hex("#f1b3ad"), ui.Hex("#9b2c22")},
+		"warning": {ui.Hex("#fff9ea"), ui.Hex("#f0cf8a"), ui.Hex("#74551f")},
+		"good":    {ui.Hex("#e9f6ee"), ui.Hex("#a7d8b8"), ui.Hex("#1d6b43")},
+	}
+	inspInk   = ui.Hex("#52647c")
+	inspLine  = ui.Hex("#e4e8ef")
+	errFill   = ui.Hex("#111827")
+	errLine   = ui.Hex("#283247")
+	errInk    = ui.Hex("#d2d9e5")
+	badgeTone = map[string]ui.ChipTone{"danger": ui.ChipDanger, "warning": ui.ChipWarning, "good": ui.ChipGood, "active": ui.ChipActive}
+)
+
+// drivePill is .drive-insp-pill: one drive of the switch.
+type drivePill struct {
+	ui.Node
+	Text, Tone string
+	On         bool
+	OnClick    func()
+}
+
+func (p *drivePill) font(x *ui.Ctx) ui.Font {
+	w := ui.WeightMedium
+	if p.On {
+		w = ui.WeightSemibold
+	}
+	return x.Theme.SansFont(12, w)
+}
+func (p *drivePill) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
+	return ui.Size{W: x.Measure(p.font(x), p.Text).W + 20, H: 26}
+}
+func (p *drivePill) Layout(_ *ui.Ctx, r ui.Rect) { p.Bounds = r }
+func (p *drivePill) Paint(x *ui.Ctx, c ui.Canvas) {
+	t := x.Theme
+	fill, line, ink := t.Themed(ui.Hex("#f8f9fb"), ui.TwinFill), t.Themed(inspLine, ui.TwinFill), t.Themed(ui.Hex("#1b2333"), ui.TwinText)
+	switch p.Tone {
+	case "danger":
+		ink = t.Themed(ui.Hex("#9b2c22"), ui.TwinText)
+	case "good":
+		ink = t.Themed(ui.Hex("#1d6b43"), ui.TwinText)
+	}
+	switch {
+	case p.On:
+		fill, line, ink = t.Themed(ui.Hex("#e3ebfb"), ui.TwinFill), t.Accent, t.Themed(ui.Hex("#1d4ed8"), ui.TwinText)
+	case x.Hovered(p):
+		fill, line = t.Themed(ui.Hex("#ffffff"), ui.TwinFill), t.Themed(ui.Hex("#9db8e6"), ui.TwinFill)
+	}
+	c.FillRoundRect(p.Bounds, 7, fill)
+	c.StrokeRoundRect(p.Bounds, 7, 1, line)
+	ui.TextCentered(c, p.font(x), ink, p.Bounds.X+10, p.Bounds, p.Text)
+	if x.FocusVisible(p) {
+		c.StrokeRoundRect(p.Bounds.Inset(ui.Uniform(-2)), 9, 2, t.Accent.WithAlpha(0.5))
+	}
+}
+func (p *drivePill) Event(x *ui.Ctx, e *ui.Event) bool {
+	switch e.Kind {
+	case ui.MouseDown:
+		return true
+	case ui.MouseUp:
+		if p.Bounds.Contains(e.Pos) && p.OnClick != nil {
+			p.OnClick()
+		}
+		return true
+	case ui.KeyDown:
+		if (e.Key == ui.KeySpace || e.Key == ui.KeyEnter) && p.OnClick != nil {
+			p.OnClick()
+			return true
+		}
+	}
+	return false
+}
+
+// inspSection is .drive-insp-sec: an uppercase title, an optional note or
+// link at the right, then its body.
+func inspSection(title *ui.Label, right ui.Widget, body ui.Widget) *ui.Box {
+	title.Upper, title.Spacing = true, 0.33
+	title.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(inspInk, ui.TwinText) }
+	head := ui.HBox(8, title, ui.Spacer())
+	if right != nil {
+		head.Children = append(head.Children, right)
+	}
+	head.Align = ui.AlignCenter
+	return ui.VBox(6, head, body)
+}
+
+// kvGrid is .drive-insp-kv: label and value pairs in two columns, in a
+// white bordered box.
+func kvGrid(facts [][2]string) ui.Widget {
+	g := newEqualCols(2, 12)
+	for _, f := range facts {
+		dt := ui.Text(f[0], 11, ui.WeightNormal, ui.ToneMuted)
+		dt.Wrap = true
+		dt.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(inspInk, ui.TwinText) }
+		dd := ui.Text(f[1], 12.5, ui.WeightSemibold, ui.ToneText)
+		dd.Wrap = true
+		g.Children = append(g.Children, ui.VBox(2, dt, dd))
+	}
+	rows := ui.VBox(8)
+	// equalCols lays one row; split the facts into rows of two.
+	for i := 0; i < len(g.Children); i += 2 {
+		r := newEqualCols(2, 12)
+		r.Children = append([]ui.Widget{}, g.Children[i])
+		if i+1 < len(g.Children) {
+			r.Children = append(r.Children, g.Children[i+1])
+		} else {
+			r.Children = append(r.Children, ui.Spacer())
+		}
+		rows.Children = append(rows.Children, r)
+	}
+	rows.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}, BorderW: 1, Radius: 9,
+			Border: x.Theme.Themed(inspLine, ui.TwinFill), Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill)}
+	}
+	return rows
+}
+
+// DriveInspector is the drawer.
+type DriveInspector struct {
+	j        *Jobs
+	row      string
+	agent    string
+	job      string
+	server   string
+	items    []DriveItem
+	selected string
+
+	d       *ui.Drawer
+	close   func()
+	badge   *ui.Chip
+	pills   *ui.Box
+	diag    *ui.Box
+	dTone   string
+	dTitle  *ui.Label
+	dText   *ui.Label
+	extra   *ui.Box
+	liveSec *ui.Box
+	liveT   *ui.Label
+	liveBox *ui.Box
+	histSec *ui.Box
+	histMet *ui.Label
+	histBox *ui.Box
+	errSec  *ui.Box
+	errLbl  *ui.Label
+	errText *ui.Label
+	copyErr *ui.LinkButton
+	retry   *ui.Button
+	primary *ui.Button
+
+	hist struct {
+		key       string
+		pending   bool
+		until     time.Time
+		migration *Migration
+	}
+}
+
+// openDriveInspector is a card's click (asJobDisks): the inspector on the
+// row's drives with that one chosen.
+func (j *Jobs) openDriveInspector(r JobRow, key string) *DriveInspector {
+	if j.ctx == nil {
+		return nil
+	}
+	if j.insp != nil && j.insp.close != nil {
+		j.insp.close()
+	}
+	n := &DriveInspector{j: j, row: r.Key, agent: r.Agent, job: r.Job, server: r.Host, selected: key}
+	if n.server == "" {
+		n.server = r.Name
+	}
+	n.badge = ui.NewChip("", ui.ChipNeutral)
+	n.pills = ui.HBox(6)
+	n.pills.Wrap, n.pills.RowGap = true, 6
+	n.dTitle = ui.Text("", 13, ui.WeightBold, ui.ToneText)
+	n.dTitle.Wrap = true
+	n.dTitle.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(inspTone[n.dTone][2], ui.TwinText) }
+	n.dText = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
+	n.dText.Wrap = true
+	n.dText.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(inspInk, ui.TwinText) }
+	n.extra = ui.VBox(4)
+	n.diag = ui.VBox(6, n.dTitle, n.dText, n.extra)
+	n.diag.StyleFn = func(x *ui.Ctx) ui.Style {
+		c := inspTone[n.dTone]
+		return ui.Style{Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}, BorderW: 1, Radius: 9,
+			Background: x.Theme.Themed(c[0], ui.TwinFill), Border: x.Theme.Themed(c[1], ui.TwinFill)}
+	}
+	n.liveT = ui.Text("Current transfer", 11, ui.WeightBold, ui.ToneMuted)
+	n.liveBox = ui.VBox(0)
+	n.liveSec = inspSection(n.liveT, nil, n.liveBox)
+	n.histMet = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
+	n.histBox = ui.VBox(8)
+	n.histSec = inspSection(ui.Text("Drive sync history", 11, ui.WeightBold, ui.ToneMuted), n.histMet, n.histBox)
+	n.errLbl = ui.Text("Error Detail", 11, ui.WeightBold, ui.ToneMuted)
+	n.errText = ui.Text("", 12, ui.WeightNormal, ui.ToneText)
+	n.errText.Wrap, n.errText.Mono = true, true
+	n.errText.ColorFn = func(*ui.Ctx) ui.Color { return errInk }
+	errBox := ui.VBox(0, n.errText)
+	// The error block stays dark in both themes, as the page's does.
+	errBox.Style = ui.Style{Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}, BorderW: 1, Radius: 8, Background: errFill, Border: errLine}
+	n.copyErr = ui.NewLinkButton("Copy error", n.copyError)
+	n.errSec = inspSection(n.errLbl, n.copyErr, errBox)
+	body := ui.VBox(14, n.diag, n.liveSec, n.histSec, n.errSec)
+	n.retry = ui.SecondaryButton("Sync disk now", "", n.syncNow)
+	n.primary = ui.PrimaryButton("Open in Replicate servers", nil)
+	n.primary.Disabled, n.primary.Tooltip = true, "Replicate servers opens in the native window in a later step."
+	n.d = ui.NewDrawer("Drive Inspector", body, n.retry, n.primary)
+	n.d.Width = 440
+	n.d.SetHead(n.badge, n.pills)
+	n.d.OnClose = func() {
+		if j.insp == n {
+			j.insp = nil
+			j.showPane()
+			j.relayout()
+		}
+	}
+	j.insp = n
+	n.items = j.jobItems(r)
+	n.close = n.d.Open(j.ctx)
+	n.render()
+	j.showPane()
+	j.relayout()
+	return n
+}
+
+// refresh is refreshDriveInspector: the row read again.
+func (n *DriveInspector) refresh(r JobRow) {
+	n.items = n.j.jobItems(r)
+	if len(n.items) == 0 {
+		if n.close != nil {
+			n.close()
+		}
+		return
+	}
+	n.render()
+}
+
+func (n *DriveInspector) item() *DriveItem {
+	for i := range n.items {
+		if n.items[i].Key == n.selected {
+			return &n.items[i]
+		}
+	}
+	if len(n.items) == 0 {
+		return nil
+	}
+	n.selected = n.items[0].Key
+	return &n.items[0]
+}
+
+func (n *DriveInspector) say(text string, bad bool) {
+	n.d.SetStatus(text)
+	_ = bad
+	n.j.relayout()
+}
+
+// render is renderDriveInspector.
+func (n *DriveInspector) render() {
+	it := n.item()
+	if it == nil {
+		return
+	}
+	n.d.Title = it.Name + " — Drive Inspector"
+	n.badge.Text = it.Badge
+	n.badge.Colors = ui.NewChip("", badgeTone[it.Tone]).Colors
+	n.d.SetSub(it.Sub)
+	n.pills.Children = nil
+	for _, x := range n.items {
+		x := x
+		p := &drivePill{Text: x.Switch, On: x.Key == it.Key}
+		if x.Tone == "danger" || x.Tone == "good" {
+			p.Tone = x.Tone
+		}
+		p.Focusable, p.Cursor, p.Label = true, ui.CursorHand, x.Switch
+		p.OnClick = func() {
+			n.selected = x.Key
+			n.say("", false)
+			n.render()
+			n.j.showPane()
+			n.j.relayout()
+		}
+		n.pills.Children = append(n.pills.Children, p)
+	}
+	n.dTone, n.dTitle.Text, n.dText.Text = DriveDiag(*it)
+	n.extra.Children = nil
+	if it.Disk != nil && it.Disk.Forward != nil {
+		f := ui.Text("Next receiver: "+ForwardText(it.Disk.Forward, n.j.Now()), 12, ui.WeightNormal, ui.ToneMuted)
+		if it.Disk.Forward.State == "failed" {
+			f.Tone = ui.ToneBad
+		}
+		f.Wrap, f.Tooltip = true, it.Disk.Forward.Error
+		n.extra.Children = append(n.extra.Children, f)
+	}
+	n.extra.Hidden = len(n.extra.Children) == 0
+	n.liveSec.Hidden = it.Live == nil
+	if it.Live != nil {
+		n.liveT.Text = it.Live.Title
+		if n.liveT.Text == "" {
+			n.liveT.Text = "Current transfer"
+		}
+		n.liveBox.Children = []ui.Widget{kvGrid(it.Live.Facts)}
+	}
+	n.history(*it)
+	n.errSec.Hidden = it.TechError == ""
+	n.errLbl.Text = "Disk Replication Error Detail"
+	n.errText.Text = it.TechError
+	n.retry.Text = "Sync disk now"
+	n.retry.Disabled = it.Running || n.j.row(n.row).State == "paused"
+}
+
+// syncNow is #rpDriveRetry for a disk: a sync round of the row.
+func (n *DriveInspector) syncNow() {
+	n.say("Starting sync round…", false)
+	n.j.run("sync", n.row)
+}
+
+// copyError is #rpDriveCopyErr.
+func (n *DriveInspector) copyError() {
+	txt := n.errText.Text
+	if txt == "" || n.j.ctx == nil || n.j.ctx.Host == nil {
+		return
+	}
+	ok := n.j.ctx.Host.SetClipboardText(txt)
+	if ok {
+		n.say("Error copied.", false)
+		n.copyErr.Text = "Copied"
+	} else {
+		n.say("Could not copy. Select the text and press Ctrl+C.", true)
+	}
+	go func() {
+		time.Sleep(1600 * time.Millisecond)
+		n.j.onUI(func() {
+			n.copyErr.Text = "Copy error"
+			n.j.relayout()
+		})
+	}()
+}
+
+var driveLetter = regexp.MustCompile(`^([A-Za-z]):(?:\\|/|$)`)
+
+// normDrive is mhNormDriveMatch.
+func normDrive(v string) string {
+	s := strings.TrimSpace(v)
+	switch {
+	case s == "":
+		return ""
+	case driveLetter.MatchString(s):
+		return strings.ToUpper(s[:1]) + ":"
+	case len(s) == 1 && (s[0]|0x20) >= 'a' && (s[0]|0x20) <= 'z':
+		return strings.ToUpper(s) + ":"
+	case len(s) == 6 && strings.EqualFold(s[:5], "file:"):
+		return strings.ToUpper(s[5:]) + ":"
+	}
+	return strings.ToLower(s)
+}
+
+// history is renderDriveInspectorHistory: the job's migration history,
+// read once per pass and kept 30 s (10 s when there is none).
+func (n *DriveInspector) history(it DriveItem) {
+	if n.agent == "" || n.job == "" {
+		n.histSec.Hidden = true
+		return
+	}
+	keyParts := []any{n.agent, n.job, n.row}
+	for _, x := range n.items {
+		keyParts = append(keyParts, x.Key, x.Last)
+	}
+	b, _ := json.Marshal(keyParts)
+	key := string(b)
+	if n.hist.key == key && (n.hist.pending || n.j.Now().Before(n.hist.until)) {
+		n.paintHistory(n.hist.migration, it)
+		return
+	}
+	if n.hist.key != key {
+		n.hist.migration = nil
+	}
+	n.hist.key, n.hist.pending = key, true
+	n.paintHistory(n.hist.migration, it)
+	agent, job := n.agent, n.job
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		var out struct {
+			Migration *Migration `json:"migration"`
+		}
+		err := n.j.api.Get(ctx, "/api/history/migrations?agent="+url.QueryEscape(agent)+"&job="+url.QueryEscape(job), &out)
+		n.j.onUI(func() {
+			if n.hist.key != key || n.j.insp != n {
+				return
+			}
+			n.hist.pending = false
+			n.hist.migration = nil
+			if err == nil {
+				n.hist.migration = out.Migration
+			}
+			wait := 10 * time.Second
+			if n.hist.migration != nil {
+				wait = 30 * time.Second
+			}
+			n.hist.until = n.j.Now().Add(wait)
+			if cur := n.item(); cur != nil {
+				n.paintHistory(n.hist.migration, *cur)
+			}
+			n.j.relayout()
+		})
+	}()
+}
+
+// paintHistory is mhPaintDriveHistory.
+func (n *DriveInspector) paintHistory(m *Migration, it DriveItem) {
+	n.histBox.Children = nil
+	if m == nil {
+		n.histSec.Hidden, n.histMet.Text = true, ""
+		return
+	}
+	want := normDrive(it.Key)
+	if want == "" {
+		want = normDrive(it.Name)
+	}
+	var sum *HistoryDrive
+	for i := range m.Drives {
+		d := m.Drives[i]
+		if normDrive(d.Key) == want || strings.EqualFold(d.Key, it.Key) || (d.Label != "" && strings.EqualFold(d.Label, it.Name)) {
+			sum = &m.Drives[i]
+			break
+		}
+	}
+	when := func(ts, empty string) string {
+		if rpTime(ts) == "" {
+			return empty
+		}
+		return FmtWhen(ts, n.j.Now(), false, false)
+	}
+	var facts [][2]string
+	if sum != nil {
+		n.histMet.Text = formatCount(sum.SyncCount) + " runs"
+		facts = [][2]string{{"Total drive time", MhDur(sum.TotalSeconds)}, {"Initial copy", MhDur(sum.InitialSeconds)}, {"Last pass", MhDur(sum.LastSeconds)}, {"Median delta", MhDur(sum.MedianDeltaSeconds)},
+			{"Last sync", when(sum.LastSyncAt, "Never")}, {"Failed runs", formatCount(sum.FailedCount)}}
+	} else {
+		n.histMet.Text = formatCount(m.SyncCount) + " job runs"
+		facts = [][2]string{{"Total active time", MhDur(m.TotalActiveSeconds)}, {"Last sync", when(m.LastSyncAt, "Never")}}
+	}
+	n.histBox.Children = append(n.histBox.Children, kvGrid(facts))
+	runs := ui.VBox(4)
+	for i := len(m.Syncs) - 1; i >= 0 && len(runs.Children) < 6; i-- {
+		s := m.Syncs[i]
+		var sd *struct {
+			Key, Status, StartedAt string
+			Seconds                float64
+		}
+		for _, x := range s.Drives {
+			if normDrive(x.Key) == want || strings.EqualFold(x.Key, it.Key) {
+				sd = &struct {
+					Key, Status, StartedAt string
+					Seconds                float64
+				}{x.Key, x.Status, x.StartedAt, x.DurationSeconds}
+				break
+			}
+		}
+		if sd == nil && sum != nil {
+			continue
+		}
+		status, started, dur := s.Status, s.StartedAt, s.DurationSeconds
+		if sd != nil {
+			if sd.Status != "" {
+				status = sd.Status
+			}
+			if sd.StartedAt != "" {
+				started = sd.StartedAt
+			}
+			dur = sd.Seconds
+		}
+		text, tone := MhState(status)
+		at := when(started, when(s.FinishedAt, "Never"))
+		row := ui.HBox(8, ui.Text(at, 12, ui.WeightNormal, ui.ToneText), ui.Spacer(), ui.NewChip(text, mhChip(tone)), ui.Text(MhDur(dur), 12, ui.WeightSemibold, ui.ToneText))
+		row.Align = ui.AlignCenter
+		runs.Children = append(runs.Children, row)
+	}
+	if len(runs.Children) > 0 {
+		n.histBox.Children = append(n.histBox.Children, runs)
+	}
+	n.histSec.Hidden = false
+}
+
+func mhChip(tone string) ui.ChipTone {
+	switch tone {
+	case "good":
+		return ui.ChipGood
+	case "warning":
+		return ui.ChipWarning
+	case "danger", "bad":
+		return ui.ChipDanger
+	case "active":
+		return ui.ChipActive
+	}
+	return ui.ChipNeutral
+}

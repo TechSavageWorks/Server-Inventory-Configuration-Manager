@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 )
@@ -42,6 +43,10 @@ type DiskStatus struct {
 	Error     string `json:"error"`
 	ResumedAt int64  `json:"resumedAt"`
 	DiskSize  int64  `json:"diskSize"`
+	// Transfer is the round's own meter (replTransfer, rpDiskMeter).
+	Transfer *DiskTransfer `json:"transfer"`
+	// Forward is the copy passed on to the next receiver (rpForwardText).
+	Forward *DiskForward `json:"forward"`
 }
 
 // DriveItem is one drive card.
@@ -54,6 +59,21 @@ type DriveItem struct {
 	Waiting int
 	// Excluded is the card's note on data that stays behind.
 	Excluded string
+
+	// What the Drive Inspector shows (driveDiskMetrics' other fields).
+	Kind, Where, Sub, Last, Switch string
+	Rate, Eta, Ctx                 string
+	RateMuted, Running             bool
+	TechError                      string
+	Live                           *DriveLive
+	Disk                           *DiskStatus
+}
+
+// DriveLive is an item's liveInfo: the Current transfer facts.
+type DriveLive struct {
+	Title   string
+	Facts   [][2]string
+	CurFile string
 }
 
 // diskCover is rpDiskCover: how much of a resumed disk is covered.
@@ -65,92 +85,8 @@ func diskCover(d DiskStatus) float64 {
 	return math.Min(1, (float64(d.ResumedAt)+float64(d.DiskSize-d.ResumedAt)*f)/float64(d.DiskSize))
 }
 
-// DiskItem is driveDiskMetrics for the card (speed and time left are
-// not on the Stage design card).
-func DiskItem(d DiskStatus, st JobStatus) DriveItem {
-	syncing := st.State == "syncing" || st.State == "cutting-over"
-	byData := syncing && d.Error == "" && d.WorkTotal > 0
-	cover := diskCover(d)
-	hasChunks := d.Chunks > 0
-	dp := 0
-	switch {
-	case hasChunks && byData && cover >= 0:
-		dp = int(math.Floor(cover * 100))
-	case hasChunks && byData:
-		dp = int(math.Min(100, math.Floor(float64(d.WorkDone)*100/float64(d.WorkTotal))))
-	case hasChunks && d.Error != "" && !(d.Done > 0):
-		dp = 0
-	case hasChunks:
-		dp = int(math.Floor(float64(d.Done) * 100 / float64(d.Chunks)))
-	case d.Error == "" && !syncing && st.Rounds > 0:
-		dp = 100
-	}
-	active := syncing && d.Error == "" && dp < 100
-	it := DriveItem{Key: "disk:" + d.Source, Name: d.Source, Pct: dp}
-	switch {
-	case d.Error != "":
-		it.Tone, it.Badge = "danger", "Failed"
-	case active:
-		it.Tone, it.Badge = "active", "Copying"
-	case d.Verified:
-		it.Tone, it.Badge = "good", "Verified"
-	case dp >= 100 || (!syncing && st.Rounds > 0):
-		it.Tone, it.Badge = "good", "Up to date"
-	case !hasChunks:
-		it.Tone, it.Badge = "muted", "Not started"
-	default:
-		it.Tone, it.Badge = "muted", "Waiting"
-	}
-	b := func(v int64) string { return BytesShort(float64(v)) }
-	checked := func() string {
-		s := b(d.Read)
-		if d.Size > 0 {
-			s += " of " + b(d.Size)
-		}
-		return s + " checked"
-	}
-	switch {
-	case d.Error != "":
-		if hasChunks && d.Read > 0 {
-			it.Amount = checked()
-		} else {
-			it.Amount = "Waiting for retry"
-		}
-	case hasChunks:
-		switch {
-		case d.WorkTotal > 0 && cover >= 0:
-			it.Amount = b(int64(math.Round(cover*float64(d.DiskSize)))) + " of " + b(d.DiskSize) + " copied"
-		case d.WorkTotal > 0:
-			it.Amount = b(d.WorkDone) + " of " + b(d.WorkTotal) + " copied"
-		default:
-			it.Amount = checked()
-		}
-	case st.Rounds > 0 && d.Size > 0:
-		sent := d.Sent
-		if sent == 0 {
-			sent = st.LastSent
-		}
-		it.Amount = b(sent) + " sent last round"
-	case d.Size > 0:
-		it.Amount = b(d.Size) + " disk"
-	default:
-		it.Amount = "Not started"
-	}
-	return it
-}
-
-// JobItems is driveItemsForJob for a job's own disks. Drives copied as
-// files by a live target move (vs.state pairs) come with that screen.
-func JobItems(r JobRow) []DriveItem {
-	if r.JobStatus == nil {
-		return nil
-	}
-	var out []DriveItem
-	for _, d := range r.JobStatus.Disks {
-		out = append(out, DiskItem(d, *r.JobStatus))
-	}
-	return out
-}
+// DiskItem is driveDiskMetrics without a speed measurement.
+func DiskItem(d DiskStatus, st JobStatus) DriveItem { return DiskItemAt(d, st, "", nil, time.Now()) }
 
 // rpAge is the page's rpAge.
 func rpAge(sec float64) string {
@@ -229,7 +165,12 @@ func (m *MetaStrip) Event(*ui.Ctx, *ui.Event) bool { return false }
 // errors boxes and the in-use files on the right (42%, at least 220 px).
 type DriveGrid struct {
 	ui.Node
-	Items    []DriveItem
+	Items []DriveItem
+	// OnPick opens the Drive Inspector on a card (rpCardsGrid's click);
+	// Selected is the card it shows (syncDriveCardSelection).
+	OnPick   func(key string)
+	Selected string
+	hover    int
 	Speed    float64
 	Errors   int
 	Empty    string
@@ -300,7 +241,14 @@ func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 		h := g.cardH(it)
 		r := ui.Rect{X: g.Bounds.X, Y: y, W: left, H: h}
 		c.FillRoundRect(r, 6, fill)
-		c.StrokeRoundRect(r, 6, 1, line)
+		switch {
+		case g.Selected != "" && it.Key == g.Selected:
+			c.StrokeRoundRect(r, 6, 1.5, t.Accent)
+		case g.OnPick != nil && g.hover >= 0 && g.Items[g.hover].Key == it.Key:
+			c.StrokeRoundRect(r, 6, 1, t.Themed(ui.Hex("#9db8e6"), ui.TwinFill))
+		default:
+			c.StrokeRoundRect(r, 6, 1, line)
+		}
 		in := ui.Rect{X: r.X + 13, Y: r.Y + 9, W: r.W - 26, H: h - 18}
 		top := ui.Rect{X: in.X, Y: in.Y, W: in.W, H: 15}
 		ui.TextCentered(c, name, t.Ink, in.X, top, ui.TextFits(c, name, it.Name, in.W*0.45))
@@ -373,7 +321,49 @@ func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 	}
 }
 
-func (g *DriveGrid) Event(*ui.Ctx, *ui.Event) bool { return false }
+// cardAt is the card under p, or -1.
+func (g *DriveGrid) cardAt(p ui.Point) int {
+	left, _ := g.cols()
+	y := g.Bounds.Y
+	for i, it := range g.Items {
+		h := g.cardH(it)
+		if (ui.Rect{X: g.Bounds.X, Y: y, W: left, H: h}).Contains(p) {
+			return i
+		}
+		y += h + 6
+	}
+	return -1
+}
+
+func (g *DriveGrid) Event(x *ui.Ctx, e *ui.Event) bool {
+	if g.OnPick == nil {
+		return false
+	}
+	switch e.Kind {
+	case ui.MouseMove:
+		i := g.cardAt(e.Pos)
+		if i != g.hover {
+			g.hover = i
+			x.Invalidate()
+		}
+		g.Cursor = ui.CursorArrow
+		if i >= 0 {
+			g.Cursor = ui.CursorHand
+		}
+		return i >= 0
+	case ui.MouseLeave:
+		g.hover = -1
+		x.Invalidate()
+	case ui.MouseDown:
+		return g.cardAt(e.Pos) >= 0
+	case ui.MouseUp:
+		if i := g.cardAt(e.Pos); i >= 0 {
+			g.OnPick(g.Items[i].Key)
+			return true
+		}
+	}
+	return false
+}
 
 // jobBody is the job pane's body: strip, the running step and the grid.
 func (j *Jobs) jobBody(r JobRow) []ui.Widget {
@@ -413,6 +403,12 @@ func (j *Jobs) jobBody(r JobRow) []ui.Widget {
 		l.Wrap = true
 		out = append(out, l)
 	}
-	out = append(out, &DriveGrid{Items: JobItems(r), Speed: float64(r.BytesPerSecond), Errors: st.Failures})
+	items := j.jobItems(r)
+	g := &DriveGrid{Items: items, Speed: float64(r.BytesPerSecond), Errors: st.Failures}
+	if j.insp != nil && j.insp.row == r.Key {
+		g.Selected = j.insp.selected
+	}
+	g.OnPick = func(key string) { j.openDriveInspector(r, key) }
+	out = append(out, g)
 	return out
 }

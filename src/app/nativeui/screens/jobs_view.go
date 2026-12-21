@@ -70,6 +70,10 @@ type Jobs struct {
 	byKey              map[string]JobRow
 	stop               chan struct{}
 	ctx                *ui.Ctx
+	// meter measures each disk's speed between reads (rpMeasure); insp
+	// is the open Drive Inspector.
+	meter *RateMeter
+	insp  *DriveInspector
 }
 
 // NewJobs builds the screen; call Start to begin reading /api/servers.
@@ -429,6 +433,14 @@ func (j *Jobs) refresh() {
 	}
 	if j.list.Selected == "" || j.byKey[j.list.Selected].Key == "" || !contains(j.keys, j.list.Selected) {
 		j.list.Selected = j.firstPick()
+	}
+	// The open Drive Inspector follows its row (refreshDriveInspector).
+	if n := j.insp; n != nil {
+		if r, ok := j.byKey[n.row]; ok && r.Key != "" {
+			n.refresh(r)
+		} else if n.close != nil {
+			n.close()
+		}
 	}
 	j.showPane()
 	if j.Relayout != nil {
