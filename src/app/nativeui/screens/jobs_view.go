@@ -41,7 +41,10 @@ type Jobs struct {
 	vssWin *VSSWindow
 	// planConfirmLast is the last /api/plans confirmation (tests).
 	planConfirmLast *planConfirmUI
-	loadErr         string
+	// whereWin and dynWin are the open placement windows (tests).
+	whereWin *WhereWindow
+	dynWin   *DynWindow
+	loadErr  string
 	// actErr is the last action's refusal, shown at the top of the details
 	// pane until the next action or another row is picked.
 	actErr string

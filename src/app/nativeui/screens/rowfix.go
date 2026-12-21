@@ -10,6 +10,11 @@ import (
 // cutover and copying a plan VM again after a failure the catalog says a
 // new copy fixes (asRetryRow).
 func (j *Jobs) rowFix(r JobRow) (string, func()) {
+	if r.Placement != nil && r.Kind == "plan" && !(r.Rebalance != nil && r.Rebalance.State == "running") {
+		if t, fn := j.placeFix(r); fn != nil {
+			return t, fn
+		}
+	}
 	if containsStr(r.Actions, "resumecutover") {
 		return "Resume and cut over now", func() { j.askResumeCut(r) }
 	}
@@ -150,6 +155,10 @@ func (h *ErrHelpBox) Event(*ui.Ctx, *ui.Event) bool { return false }
 // fix, then the raw reason (smaller once explained).
 func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 	var out []ui.Widget
+	if r.Placement != nil && r.Kind == "plan" {
+		out = append(out, j.placeBox(r))
+		r.Reason = ""
+	}
 	if r.Leftover != nil && r.Kind == "plan" {
 		out = append(out, j.leftoverBox(r))
 		r.Reason = ""

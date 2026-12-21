@@ -58,6 +58,10 @@ func (f *fakeAPI) Post(_ context.Context, path string, body, out any) error {
 	f.mu.Lock()
 	f.posts = append(f.posts, m)
 	f.mu.Unlock()
+	if path == "/api/plans" && m["action"] == "placement" && out != nil {
+		b, _ := json.Marshal(map[string]any{"ok": true, "placement": samplePlacement()})
+		return json.Unmarshal(b, out)
+	}
 	if path == "/api/receivers/find" && out != nil {
 		b, _ := json.Marshal(map[string]any{"ok": true, "receivers": []map[string]any{
 			{"name": "HV02", "thumbprint": "AB12CD34", "disks": 0, "folder": true, "freeBytes": 2199023255552, "version": "3.6.33", "fingerprint": "AB12-CD34", "seen": []string{"127.0.0.1:44380", "192.0.2.20:44380"}},

@@ -43,16 +43,20 @@ type JobRow struct {
 	Plan           string    `json:"plan"`
 	VM             string    `json:"vm"`
 	// Leftover is a VM of the plan VM's new name already on the host.
-	Leftover   *Leftover `json:"leftover"`
-	Actions    []string  `json:"actions"`
-	Customer   string    `json:"customer"`
-	Group      string    `json:"group"`
-	GroupName  string    `json:"groupName"`
-	PlanName   string    `json:"planName"`
-	Recovery   any       `json:"recovery"`
-	BytesTotal int64     `json:"bytesTotal"`
-	LagSeconds int64     `json:"lagSeconds"`
-	Tested     bool      `json:"tested"`
+	Leftover *Leftover `json:"leftover"`
+	// Placement is where a plan VM can start when no host had room;
+	// Rebalance is a Make room run on it.
+	Placement  *Placement    `json:"placement"`
+	Rebalance  *RebalanceRun `json:"rebalance"`
+	Actions    []string      `json:"actions"`
+	Customer   string        `json:"customer"`
+	Group      string        `json:"group"`
+	GroupName  string        `json:"groupName"`
+	PlanName   string        `json:"planName"`
+	Recovery   any           `json:"recovery"`
+	BytesTotal int64         `json:"bytesTotal"`
+	LagSeconds int64         `json:"lagSeconds"`
+	Tested     bool          `json:"tested"`
 	Readiness  *struct {
 		Decision string `json:"decision"`
 		Summary  string `json:"summary"`
