@@ -77,6 +77,10 @@ func (app *application) openNativeWindow(address string) bool {
 	conv.Relayout = relayout
 	dcs := screens.NewDomainControllers(client)
 	dcs.Relayout = relayout
+	sql := screens.NewSqlMove(client)
+	sql.Relayout = relayout
+	rst := screens.NewRestore(client)
+	rst.Relayout = relayout
 	reports := screens.NewReportsArea(client, jobs.Places)
 	reports.Relayout = relayout
 	upd := screens.NewUpdater(client)
@@ -120,6 +124,16 @@ func (app *application) openNativeWindow(address string) bool {
 		jobs.OpenFor("", "", "task:convert")
 	}
 	dcs.OpenJobs = func(key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor("", "", key)
+	}
+	sql.OpenJobs = func(key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor("", "", key)
+	}
+	rst.OpenJobs = func(key string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()
 		jobs.OpenFor("", "", key)
@@ -174,6 +188,11 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		if strings.HasPrefix(which, "files|") {
 			folders.Pick(strings.TrimPrefix(which, "files|"))
+		}
+		// asListClick: task:restore opens a package, task:servermove the
+		// live move (openRestoreFrom).
+		if which == "restore" || which == "servermove" {
+			rst.OpenFrom(which == "servermove")
 		}
 	}
 	wizard.NewFolderJob = func() {
@@ -252,6 +271,23 @@ func (app *application) openNativeWindow(address string) bool {
 			dcs.Start()
 		} else {
 			dcs.Stop()
+		}
+		// Move SQL databases (#tabSql): reached from New migration and
+		// Replicate servers (showTool('sqlmove')), not the left bar.
+		if st.Area == shell.AreaMigration && tool == "sqlmove" {
+			want = sql
+			sql.Start()
+		} else {
+			sql.Stop()
+		}
+		// Restore and move roles (#tabRestore): reached from New
+		// migration's steps, Replicate servers and Jobs' task rows
+		// (showTool('restore')), not the left bar.
+		if st.Area == shell.AreaMigration && tool == "restore" {
+			want = rst
+			rst.Start()
+		} else {
+			rst.Stop()
 		}
 		if st.Area == shell.AreaReport {
 			want = reports
@@ -446,6 +482,8 @@ func (app *application) openNativeWindow(address string) bool {
 				rep.Post = w.Post
 				conv.Post = w.Post
 				dcs.Post = w.Post
+				sql.Post = w.Post
+				rst.Post = w.Post
 				reports.Post = w.Post
 				role.Post = w.Post
 				role.Start()

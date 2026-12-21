@@ -803,12 +803,12 @@ func (j *Jobs) showPane() {
 }
 
 // TaskTool is the tool a task row opens (asListClick): restores and
-// server moves open the Restore tab, which the native window does not
-// have yet, so they have none.
+// server moves open Restore and move roles (on a package or a live move,
+// Restore.OpenFrom).
 func TaskTool(which string) string {
 	switch {
 	case which == "restore" || which == "servermove":
-		return ""
+		return "restore"
 	case which == "diskcopy":
 		return "diskcopy"
 	case which == "sql" || strings.HasPrefix(which, "sql:"):
