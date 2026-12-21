@@ -625,6 +625,9 @@ func dcSyncChecks(in lrInput, f *lrFacts) []rdyCheck {
 		c.Status, c.Detail = rdyPass, "DNS gives "+orText(dc.SelfName, f.Computer)+" only this server's own addresses ("+orText(strings.Join(dc.SelfRecords, ", "), "none")+"), and no automatic (169.254) address."
 	}
 	out = append(out, c)
+	if p, ok := dcPartnerReady(dc); ok {
+		out = append(out, p)
+	}
 	return out
 }
 
@@ -767,6 +770,9 @@ func dcAfter(before, after *lrFacts) []acCheck {
 		} else {
 			add("dc-dnsself", "No old or automatic addresses in DNS", "pass", "DNS gives "+name+" only its own addresses ("+orText(strings.Join(dc.SelfRecords, ", "), "none")+").", "")
 		}
+	}
+	if p, ok := dcPartnerAfter(dc); ok {
+		out = append(out, p)
 	}
 	return out
 }

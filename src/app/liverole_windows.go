@@ -52,6 +52,9 @@ func (a *application) lrReadWith(ctx context.Context, client replAgentAPI, agent
 	if err == nil && facts != nil && len(facts.SQL) > 0 && !a.serviceMode {
 		sql(ctx, facts)
 	}
+	if err == nil && facts != nil && facts.DC != nil {
+		dcReadPartners(ctx, facts) // rule 359
+	}
 	old := !ok || lrUnsupportedErr(err)
 	a.lrStore().Update(agent, job, func(e *lrEntry) {
 		e.Tried = time.Now().UTC()
