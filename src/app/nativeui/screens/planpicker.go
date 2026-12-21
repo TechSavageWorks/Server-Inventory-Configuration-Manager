@@ -20,6 +20,8 @@ import (
 type PickFinding struct {
 	Code     string `json:"code"`
 	Severity string `json:"severity"`
+	Message  string `json:"message"`
+	Detail   string `json:"detail"`
 }
 
 // PickReadiness is one target's readiness of a VM.

@@ -117,6 +117,18 @@ func (s *PlanSettings) goCard(p Plan, w WaveVerdict) ui.Widget {
 			mk.Tooltip = "Records a test you ran another way (ended by an older or stable version, or outside this plan). It changes nothing else."
 			col.Children = append(col.Children, ui.HBox(0, mk))
 		}
+		for _, it := range c.Items {
+			txt := ui.Text(it.Text, 12, ui.WeightNormal, ui.ToneText)
+			txt.Wrap = true
+			row := ui.VBox(2, txt)
+			if it.Detail != "" {
+				title, detail := it.Text, it.Detail
+				row.Children = append(row.Children, ui.HBox(0, ui.NewLinkButton("Details", func() { openDetails(s.ctx, "Details: "+title, detail) })))
+			}
+			ind := ui.HBox(0, row)
+			ind.StyleFn = func(*ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Left: 12}} }
+			col.Children = append(col.Children, ind)
+		}
 		line := ui.HBox(6, &acStateDot{State: goMark[c.Kind]}, grow(col))
 		line.Align = ui.AlignStart
 		kids = append(kids, line)

@@ -238,13 +238,49 @@ func PlanAdvice(p Plan, now time.Time) string {
 // GoCheck is one line of mpGoChecks.
 type GoCheck struct {
 	Kind, Text string
+	// Items are the SQL Server and domain controller findings, each with
+	// its detail.
+	Items []GoItem
 	// Untested are the VM IDs "I tested these" marks (markTested).
 	Untested []string
 }
 
-// GoChecks is mpGoChecks without the Discovery role findings (they come
-// from the inventory, which the native window does not read yet).
-func GoChecks(p Plan, vms []PlanVM, now time.Time) []GoCheck {
+// GoItem is one finding under a check.
+type GoItem struct{ Text, Detail string }
+
+// RoleFinder is mpRoleFindings: a VM's SQL Server, domain controller and
+// preflight findings for Hyper-V from the inventory read last.
+type RoleFinder func(vmID string) []PickFinding
+
+// RoleFindings is mpRoleFindings over an inventory.
+func RoleFindings(vms []PickVM) RoleFinder {
+	by := map[string]*PickVM{}
+	for i := range vms {
+		by[vms[i].ID] = &vms[i]
+	}
+	return func(id string) []PickFinding {
+		var out []PickFinding
+		vm := by[id]
+		if vm == nil {
+			return nil
+		}
+		for _, r := range vm.Readiness {
+			if r.Target != "hyperv" {
+				continue
+			}
+			for _, f := range r.Findings {
+				if (strings.HasPrefix(f.Code, "dc-") || strings.HasPrefix(f.Code, "sql-") || strings.HasPrefix(f.Code, "preflight-")) && f.Severity != "info" {
+					out = append(out, f)
+				}
+			}
+		}
+		return out
+	}
+}
+
+// GoChecks is mpGoChecks; rf, once the inventory is read, adds the SQL
+// Server and domain controller findings.
+func GoChecks(p Plan, vms []PlanVM, now time.Time, rf ...RoleFinder) []GoCheck {
 	var list []GoCheck
 	add := func(k, t string) { list = append(list, GoCheck{Kind: k, Text: t}) }
 	names := func(a []PlanVM) string {
@@ -313,6 +349,28 @@ func GoChecks(p Plan, vms []PlanVM, now time.Time) []GoCheck {
 	} else {
 		add("ok", "Every VM was tested.")
 	}
+	if len(rf) > 0 && rf[0] != nil {
+		var blockers, warns []GoItem
+		for _, v := range vms {
+			for _, f := range rf[0](v.ID) {
+				it := GoItem{Text: v.Name + ": " + f.Message, Detail: f.Detail}
+				if f.Severity == "blocker" {
+					blockers = append(blockers, it)
+				} else {
+					warns = append(warns, it)
+				}
+			}
+		}
+		if len(blockers) > 0 {
+			list = append(list, GoCheck{Kind: "block", Text: "SQL Server or domain controller check, " + plural(len(blockers), "problem") + ":", Items: blockers})
+		}
+		if len(warns) > 0 {
+			list = append(list, GoCheck{Kind: "warn", Text: "SQL Server or domain controller check, " + plural(len(warns), "item") + " to review:", Items: warns})
+		}
+		if len(blockers) == 0 && len(warns) == 0 {
+			add("ok", "No SQL Server or domain controller problem found (the checks are optional: SQL and DC checks in Discovery).")
+		}
+	}
 	locked := pick(func(v PlanVM) bool {
 		for _, x := range v.Volumes {
 			if x.Kind == "bitlocker" {
@@ -361,7 +419,7 @@ type WaveVerdict struct {
 }
 
 // Waves is renderMpGoNoGo's waves: each wave still to cut over.
-func Waves(p Plan, now time.Time) []WaveVerdict {
+func Waves(p Plan, now time.Time, rf ...RoleFinder) []WaveVerdict {
 	by := map[int][]PlanVM{}
 	for _, v := range p.VMs {
 		if v.State != "done" {
@@ -375,7 +433,7 @@ func Waves(p Plan, now time.Time) []WaveVerdict {
 	sort.Ints(keys)
 	var out []WaveVerdict
 	for _, w := range keys {
-		checks := GoChecks(p, by[w], now)
+		checks := GoChecks(p, by[w], now, rf...)
 		block, warn := false, false
 		for _, c := range checks {
 			block = block || c.Kind == "block"
@@ -682,6 +740,10 @@ type PlanSettings struct {
 	goDlg     *ui.Dialog
 	goRows    *ui.Box
 	goFirst   int
+	// roleFind is mpRoleFindings over the inventory read once Plan
+	// settings opens (nil until it is read).
+	roleFind  RoleFinder
+	invAsked  bool
 	bootBtn   *ui.Button
 	rckBtn    *ui.Button
 	cxBtn     *ui.Button
@@ -777,6 +839,10 @@ func (s *PlanSettings) relayout() {
 
 // Load is mpLoad.
 func (s *PlanSettings) Load() {
+	if !s.invAsked {
+		s.invAsked = true
+		s.readRoles()
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -789,6 +855,25 @@ func (s *PlanSettings) Load() {
 			} else {
 				s.err, s.state = "", &st
 			}
+			s.apply()
+			s.relayout()
+		})
+	}()
+}
+
+// readRoles reads the inventory for the wave checks' SQL Server and
+// domain controller findings (vmInventory).
+func (s *PlanSettings) readRoles() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		var inv PickInventory
+		err := s.api.Get(ctx, "/api/vmware/inventory", &inv)
+		if err != nil || inv.Inventory == nil {
+			return
+		}
+		s.post(func() {
+			s.roleFind = RoleFindings(inv.Inventory.VMs)
 			s.apply()
 			s.relayout()
 		})
@@ -897,7 +982,7 @@ func (s *PlanSettings) apply() {
 	if s.rck != nil && s.rck.id == p.ID && !s.rck.closed {
 		s.rck.runsAndStop()
 	}
-	s.gobar.Waves = Waves(*p, now)
+	s.gobar.Waves = Waves(*p, now, s.roleFind)
 	s.gobar.Hidden = len(s.gobar.Waves) == 0
 	s.goRefresh()
 }
