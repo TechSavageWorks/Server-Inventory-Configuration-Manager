@@ -129,3 +129,22 @@ func (p *Places) post() {
 	defer cancel()
 	_ = p.api.Post(ctx, "/api/ui-place", body, nil)
 }
+
+// Raw is one top-level remembered value as JSON (nil when none).
+func (p *Places) Raw(key string) json.RawMessage {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append(json.RawMessage(nil), p.m[key]...)
+}
+
+// SetRaw replaces one top-level remembered value and saves.
+func (p *Places) SetRaw(key string, v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	p.mu.Lock()
+	p.m[key] = b
+	p.mu.Unlock()
+	p.save()
+}

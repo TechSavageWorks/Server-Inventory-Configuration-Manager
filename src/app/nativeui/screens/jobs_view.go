@@ -101,7 +101,7 @@ func NewJobs(api API) *Jobs {
 	j.movedSel.PageLook, j.movedSel.FixedW = true, 90
 	bar := ui.HBox(6, j.view, j.search, j.stateSel, j.movedSel,
 		ui.SecondaryButton("Plan settings", "props", func() { j.openPlanSettings() }), ui.SecondaryButton("History", "migHistory", func() { j.openHistory() }),
-		ui.Spacer(), ui.SecondaryButton("Columns…", "columns", func() { j.openColumns() }), ui.SecondaryButton("Write reports…", "", nil))
+		ui.Spacer(), ui.SecondaryButton("Columns…", "columns", func() { j.openColumns() }), reportsBtn(func() { j.openReports() }))
 	bar.Align = ui.AlignCenter
 
 	j.fbarText = ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)
@@ -853,4 +853,18 @@ func (j *Jobs) openPlanSettings() *PlanSettings {
 		return nil
 	}
 	return OpenPlanSettings(j.ctx, j.api, j.onUI, j.ShowPick)
+}
+
+// openReports opens Write reports (srOpen).
+func (j *Jobs) openReports() *Reports {
+	if j.ctx == nil {
+		return nil
+	}
+	return OpenReports(j.ctx, j.api, j.Places, j.onUI)
+}
+
+func reportsBtn(fn func()) *ui.Button {
+	b := ui.SecondaryButton("Write reports…", "", fn)
+	b.Tooltip = "Write status, cutover, risk and summary reports as an interactive web page, Word, PDF or CSV"
+	return b
 }

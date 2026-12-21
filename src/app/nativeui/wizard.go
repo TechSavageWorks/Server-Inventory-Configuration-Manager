@@ -230,6 +230,9 @@ type Choice struct {
 	Desc     string
 	Disabled bool
 	Tooltip  string
+	// For is a muted line under the description (.sr-choice-for) and
+	// Needs an amber one (.sr-needs), both 11.5 px.
+	For, Needs string
 }
 
 // ChoiceGrid is a group of choice cards (.gd-choices): a grid of
@@ -240,6 +243,10 @@ type ChoiceGrid struct {
 	Choices  []*Choice
 	Selected int
 	OnPick   func(i int)
+	// Multi lets several cards be picked (Write reports' reports and
+	// formats): a click toggles the card in Picked.
+	Multi  bool
+	Picked map[int]bool
 
 	rects []Rect
 	hover int
@@ -279,7 +286,25 @@ func (g *ChoiceGrid) cardH(x *Ctx, ch *Choice, w float64) float64 {
 		lines := len(wrapText(x, desc, ch.Desc, inner))
 		h += 3*sp + float64(lines)*desc.Size*1.35
 	}
+	small := g.smallFont(x)
+	for _, s := range []string{ch.For, ch.Needs} {
+		if s != "" {
+			h += 3*sp + float64(len(wrapText(x, small, s, inner)))*small.Size*1.35
+		}
+	}
 	return h
+}
+
+func (g *ChoiceGrid) smallFont(x *Ctx) Font {
+	return Font{Family: "Segoe UI", Size: x.FzSize(11.5, 10.5), Weight: WeightNormal}
+}
+
+// IsPicked reports whether card i is picked.
+func (g *ChoiceGrid) IsPicked(i int) bool {
+	if g.Multi {
+		return g.Picked[i]
+	}
+	return i == g.Selected
 }
 
 func (g *ChoiceGrid) place(x *Ctx, r Rect) float64 {
@@ -339,7 +364,7 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 		look := choiceLook
 		titleInk := choiceTitleInk
 		switch {
-		case i == g.Selected:
+		case g.IsPicked(i):
 			look, titleInk = choicePicked, choicePicked.Ink
 		case i == g.hover && !ch.Disabled:
 			look = choiceHover
@@ -347,7 +372,7 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 		col := look.Themed(t)
 		c.FillRoundRect(r, 9, col.Fill)
 		w := 1.0
-		if i == g.Selected {
+		if g.IsPicked(i) {
 			w = 2 // border plus the 1 px inset ring
 		}
 		c.StrokeRoundRect(r, 9, w, col.Border)
@@ -363,6 +388,22 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 		for _, line := range wrapText(x, desc, ch.Desc, in.W) {
 			c.Text(desc, di, in.X, y+(dl-c.MeasureText(desc, "Ag").H)/2, line)
 			y += dl
+		}
+		small := g.smallFont(x)
+		sl := small.Size * 1.35
+		for k, s := range []string{ch.For, ch.Needs} {
+			if s == "" {
+				continue
+			}
+			ink := t.Themed(choiceDescInk, TwinText)
+			if k == 1 {
+				ink = t.Themed(Hex("#7a5410"), TwinText)
+			}
+			y += 3 * sp
+			for _, line := range wrapText(x, small, s, in.W) {
+				c.Text(small, ink, in.X, y+(sl-c.MeasureText(small, "Ag").H)/2, line)
+				y += sl
+			}
 		}
 		if i == g.Selected && x.FocusVisible(g) {
 			focusRing(c, x, r, 9)
@@ -385,6 +426,12 @@ func (g *ChoiceGrid) Pick(i int) {
 		return
 	}
 	g.Selected = i
+	if g.Multi {
+		if g.Picked == nil {
+			g.Picked = map[int]bool{}
+		}
+		g.Picked[i] = !g.Picked[i]
+	}
 	if g.OnPick != nil {
 		g.OnPick(i)
 	}
@@ -427,6 +474,20 @@ func (g *ChoiceGrid) Event(x *Ctx, e *Event) bool {
 			return false
 		}
 		cur := g.Selected
+		if g.Multi {
+			switch e.Key {
+			case KeyArrowRight, KeyArrowDown:
+				g.Selected = (cur + 1) % n
+			case KeyArrowLeft, KeyArrowUp:
+				g.Selected = (cur - 1 + n) % n
+			case KeySpace, KeyEnter:
+				g.Pick(cur)
+			default:
+				return false
+			}
+			x.Invalidate()
+			return true
+		}
 		switch e.Key {
 		case KeyArrowRight, KeyArrowDown:
 			cur = (cur + 1) % n
