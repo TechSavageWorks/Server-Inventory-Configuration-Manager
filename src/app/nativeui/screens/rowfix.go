@@ -122,6 +122,14 @@ type ErrHelpBox struct {
 	box *ui.Box
 }
 
+// TourChapterNames is tourChapterNames: the feature tour's chapters an
+// explained error links to.
+var TourChapterNames = map[string]string{"plans": "Migration plans", "movevms": "Move VMs", "wizard": "New migration", "vmware": "Virtualization Platforms discovery", "safety": "Safety and endpoint protection", "guard": "Protecting production", "replicate": "Replicate servers"}
+
+// OpenTourChapter opens a chapter of the feature tour in the browser
+// (openTourChapter: POST /api/open tour:<id>); the window sets it.
+var OpenTourChapter func(id string)
+
 // NewErrHelp makes the box for e; run is nil when the fix is not here.
 func NewErrHelp(e *ErrorHelp, fixText string, run func()) *ErrHelpBox {
 	title := ui.Text(e.Title+".", 12, ui.WeightBold, ui.ToneBad)
@@ -131,9 +139,24 @@ func NewErrHelp(e *ErrorHelp, fixText string, run func()) *ErrHelpBox {
 	text.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#3b2420"), ui.TwinText) }
 	text.Wrap = true
 	kids := []ui.Widget{title, text}
+	var acts []ui.Widget
 	if run != nil {
-		b := ui.SecondaryButton(fixText, "", run)
-		kids = append(kids, ui.HBox(0, b, ui.Spacer()))
+		acts = append(acts, ui.SecondaryButton(fixText, "", run))
+	}
+	if e.Tour != "" && OpenTourChapter != nil {
+		name := TourChapterNames[e.Tour]
+		if name == "" {
+			name = "feature tour"
+		}
+		id := e.Tour
+		l := ui.NewLinkButton("Help: "+name, func() { OpenTourChapter(id) })
+		l.Tooltip = "Opens this chapter of the feature tour in your browser, beside this window"
+		acts = append(acts, l)
+	}
+	if len(acts) > 0 {
+		row := ui.HBox(10, append(acts, ui.Spacer())...)
+		row.Align = ui.AlignCenter
+		kids = append(kids, row)
 	}
 	h := &ErrHelpBox{box: ui.VBox(4, kids...)}
 	h.Children = []ui.Widget{h.box}

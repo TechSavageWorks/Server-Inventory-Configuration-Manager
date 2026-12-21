@@ -169,6 +169,9 @@ type Consoles struct {
 	reopen   func()
 	// Now is the clock (tests).
 	Now func() time.Time
+	// OpenDiscovery shows Virtualization Platforms, where a console that
+	// needs a sign-in is signed in (cnRender's needSignIn).
+	OpenDiscovery func()
 }
 
 // NewConsoles makes the console holder. post runs fn on the UI thread.

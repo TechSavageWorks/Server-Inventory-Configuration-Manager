@@ -302,6 +302,10 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		rb.Open(id)
 	}
+	jobs.Consoles().OpenDiscovery = func() {
+		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
+		show()
+	}
 	jobs.OpenInDiscovery = func(name string) {
 		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
 		show()
@@ -554,6 +558,16 @@ func (app *application) openNativeWindow(address string) bool {
 	appMenu.Act["helpAbout"] = func() { upd.OpenAbout(appVersion, collectorVersion, false) }
 	appMenu.Act["helpCheckUpdates"] = func() { upd.OpenAbout(appVersion, collectorVersion, true) }
 	appMenu.Act["helpShortcuts"] = func() { screens.OpenShortcuts(ctxOf()) }
+	// Feature tour and an explained error's Help link open the tour in the
+	// browser (openTourChapter).
+	screens.OpenTourChapter = func(id string) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			_ = client.Post(ctx, "/api/open", map[string]any{"kind": "tour:" + id}, nil)
+		}()
+	}
+	appMenu.Act["helpTour"] = func() { screens.OpenTourChapter("this-server") }
 	appMenu.Act["helpSupport"] = func() {
 		if x := ctxOf(); x != nil {
 			screens.OpenSupportBundle(x, client, win.Post)

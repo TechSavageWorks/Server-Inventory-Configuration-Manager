@@ -771,11 +771,9 @@ func (sc *cnScreen) render() {
 			if s.needSignIn == "vmware" {
 				label = "Sign in to vCenter or ESXi"
 			}
-			b := newCnBtn(label, nil)
-			b.size = 13
-			b.Disabled = true
-			b.Tooltip = "Opens in the current window for now; the native one comes in a later stage."
-			actions = append(actions, b)
+			if c.OpenDiscovery != nil {
+				action(label, false, func() { c.Hide(); c.OpenDiscovery() })
+			}
 		}
 		action("Close", false, func() { c.closeSession(s) })
 	default:
