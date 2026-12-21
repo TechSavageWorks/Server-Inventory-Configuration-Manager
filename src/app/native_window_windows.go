@@ -90,6 +90,8 @@ func (app *application) openNativeWindow(address string) bool {
 	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
 	}
+	disc := screens.NewDiscovery(client, jobs.Places)
+	disc.SetPost(nil, relayout)
 	var frame *shell.Frame
 	var show func()
 	conv.OpenJobs = func() {
@@ -138,8 +140,24 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()
 	}
+	disc.OpenTool = func(tool string) {
+		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, tool
+		show()
+	}
+	disc.OpenArea = func(area, tool string) {
+		st.Area, st.Tool[shell.Area(area)] = shell.Area(area), tool
+		show()
+	}
 	show = func() {
 		var want ui.Widget = content
+		// Discovery's four tools (screens/disc*.go).
+		if st.Area == shell.AreaDiscovery {
+			if w := disc.Show(st.Tool[shell.AreaDiscovery]); w != nil {
+				want = w
+			}
+		} else {
+			disc.Hide()
+		}
 		tool := st.Tool[shell.AreaMigration]
 		if st.Area == shell.AreaMigration && tool == "servers" {
 			want = jobs
@@ -265,6 +283,7 @@ func (app *application) openNativeWindow(address string) bool {
 				role.Start()
 				w.UI.Shortcut = appMenu.Shortcut
 				hvb.Post = w.Post
+				disc.SetPost(w.Post, relayout)
 				jobs.Background()
 				jobsNet.Start()
 				app.mu.Lock()

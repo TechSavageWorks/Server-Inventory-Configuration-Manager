@@ -41,6 +41,14 @@ type List struct {
 	SortKey  string
 	SortDesc bool
 
+	// GroupOf puts each row in a named group; rows are kept together by
+	// group (in the order groups first appear in Rows), each group under a
+	// full-width heading row (the page's tr.ha-group) titled by
+	// GroupTitle. Heading rows can't be selected or ticked. Headings show
+	// only while more than one group has rows, as the page draws them.
+	GroupOf    func(key string) string
+	GroupTitle func(group string) string
+
 	offset   float64
 	order    []string
 	hoverRow int
@@ -119,8 +127,48 @@ func (l *List) Order() []string {
 			})
 		}
 	}
+	if l.GroupOf != nil {
+		rows = l.grouped(rows)
+	}
 	l.order = rows
 	return rows
+}
+
+// groupPrefix marks a heading row's key.
+const groupPrefix = "\x00group:"
+
+// IsGroupRow reports whether key is a group heading row.
+func IsGroupRow(key string) bool { return strings.HasPrefix(key, groupPrefix) }
+
+func (l *List) grouped(rows []string) []string {
+	var names []string
+	by := map[string][]string{}
+	for _, k := range rows {
+		g := l.GroupOf(k)
+		if _, ok := by[g]; !ok {
+			names = append(names, g)
+		}
+		by[g] = append(by[g], k)
+	}
+	if l.Rows != nil {
+		// Groups keep their natural order, whatever the sort.
+		seen := map[string]bool{}
+		names = names[:0]
+		for _, k := range l.Rows() {
+			if g := l.GroupOf(k); !seen[g] {
+				seen[g] = true
+				names = append(names, g)
+			}
+		}
+	}
+	out := make([]string, 0, len(rows)+len(names))
+	for _, g := range names {
+		if len(names) > 1 {
+			out = append(out, groupPrefix+g)
+		}
+		out = append(out, by[g]...)
+	}
+	return out
 }
 
 func (l *List) column(key string) *ListColumn {
@@ -238,6 +286,17 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		}
 		key := l.order[i]
 		row := Rect{r.X, y, r.W - l.gutter(), l.RowH}
+		if IsGroupRow(key) {
+			c.FillRect(row, t.Surface2)
+			c.FillRect(Rect{row.X, row.Bottom() - 1, row.W, 1}, t.LineToken)
+			title := strings.TrimPrefix(key, groupPrefix)
+			if l.GroupTitle != nil {
+				title = l.GroupTitle(title)
+			}
+			f := Font{Family: "Segoe UI", Size: 12, Weight: WeightSemibold}
+			TextCentered(c, f, t.Ink2, row.X+listPadX, row, TextFits(c, f, title, row.W-2*listPadX))
+			continue
+		}
 		switch {
 		case key == l.Selected:
 			c.FillRect(row, t.RowSelected)
@@ -328,7 +387,7 @@ func (l *List) allChecked() bool {
 		return false
 	}
 	for _, k := range l.order {
-		if !l.Checked[k] {
+		if !l.Checked[k] && !IsGroupRow(k) {
 			return false
 		}
 	}
@@ -470,7 +529,9 @@ func (l *List) click(x *Ctx, e *Event) {
 		if l.Checks && p.X < l.Bounds.X+ListCheckW {
 			all := !l.allChecked()
 			for _, k := range l.order {
-				l.Checked[k] = all
+				if !IsGroupRow(k) {
+					l.Checked[k] = all
+				}
 			}
 			if l.OnChecked != nil {
 				l.OnChecked()
@@ -501,6 +562,9 @@ func (l *List) click(x *Ctx, e *Event) {
 		return
 	}
 	key := l.order[i]
+	if IsGroupRow(key) {
+		return
+	}
 	if l.Checks && p.X < l.Bounds.X+ListCheckW && e.Button == ButtonLeft {
 		l.Checked[key] = !l.Checked[key]
 		if l.OnChecked != nil {
@@ -572,6 +636,17 @@ func (l *List) key(x *Ctx, e *Event) bool {
 	}
 	if i >= len(l.order) {
 		i = len(l.order) - 1
+	}
+	// Step over heading rows in the direction of travel.
+	step := 1
+	if e.Key == KeyArrowUp || e.Key == KeyPageUp || e.Key == KeyEnd {
+		step = -1
+	}
+	for i >= 0 && i < len(l.order) && IsGroupRow(l.order[i]) {
+		i += step
+	}
+	if i < 0 || i >= len(l.order) {
+		return true
 	}
 	l.Select(l.order[i])
 	x.Invalidate()

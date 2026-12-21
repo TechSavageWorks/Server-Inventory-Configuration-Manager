@@ -1,0 +1,85 @@
+package screens
+
+import (
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Discovery holds the Discovery tab's four tools (#discoveryNav): Servers,
+// Directory and Exchange, Virtualization Platforms and Discovered systems.
+// The window asks it for the tool picked in the left bar; it starts that
+// tool's reading and stops the others', as the page's showTool does.
+type Discovery struct {
+	Hosts     *Hosts
+	Directory *Directory
+
+	// OpenTool switches the left bar to another Discovery tool (showTool);
+	// OpenArea switches to a tool of another area (Build Hyper-V hosts).
+	OpenTool func(tool string)
+	OpenArea func(area, tool string)
+
+	tools map[string]discTool
+}
+
+// discTool is what every Discovery tool offers the window.
+type discTool interface {
+	ui.Widget
+	Start()
+	Stop()
+}
+
+// NewDiscovery builds the tools ported so far.
+func NewDiscovery(api API, places *Places) *Discovery {
+	d := &Discovery{}
+	d.Hosts = NewHosts(api)
+	d.Hosts.Places = places
+	d.Directory = NewDirectory(api)
+	d.Directory.Places = places
+	d.Hosts.OpenTool = func(tool, key string) {
+		if tool == "directory" && key != "" {
+			d.Directory.Pick(key)
+		}
+		if d.OpenTool != nil {
+			d.OpenTool(tool)
+		}
+	}
+	d.Hosts.BuildFrom = func(keys []string) {
+		if d.OpenArea != nil {
+			d.OpenArea("migration", "hvbuild")
+		}
+	}
+	d.tools = map[string]discTool{"hosts": d.Hosts, "directory": d.Directory}
+	return d
+}
+
+// SetPost sets the UI-thread poster and relayout of every tool.
+func (d *Discovery) SetPost(post func(func()), relayout func()) {
+	d.Hosts.Post, d.Hosts.Relayout = post, relayout
+	d.Directory.Post, d.Directory.Relayout = post, relayout
+}
+
+// SetNow sets the clock (tests).
+func (d *Discovery) SetNow(now func() time.Time) { d.Hosts.Now, d.Directory.Now = now, now }
+
+// Show starts tool and stops the rest; it returns the tool's screen, or nil
+// for a tool not ported yet.
+func (d *Discovery) Show(tool string) ui.Widget {
+	var out ui.Widget
+	for id, t := range d.tools {
+		if id == tool {
+			t.Start()
+			out = t
+		} else {
+			t.Stop()
+		}
+	}
+	return out
+}
+
+// Hide stops every tool (another area shows).
+func (d *Discovery) Hide() {
+	for _, t := range d.tools {
+		t.Stop()
+	}
+}
