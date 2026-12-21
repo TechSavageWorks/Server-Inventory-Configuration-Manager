@@ -150,6 +150,8 @@ type createJobForm struct {
 	choices                    map[string]string
 	decisions                  map[string]bool
 	current                    int
+	// blocked is mcBulk: an agent must be updated before saving.
+	blocked bool
 }
 
 // local reports whether "This computer" is picked.
@@ -271,8 +273,15 @@ func (j *Jobs) openCreateJob(x *ui.Ctx, rows []JobRow) *createJobForm {
 	f := &createJobForm{rows: rows, choices: map[string]string{}, decisions: map[string]bool{}}
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	var d *ui.Drawer
+	mc := ui.VBox(6)
+	mc.Hidden = true
 	sync := func() {
-		f.run.Disabled = j.busy || !f.ready()
+		level := ""
+		if f.compress != nil && f.compress.Checked {
+			level = f.level.Value
+		}
+		f.blocked = mcBox(mc, MCGroup(rows, f.decisions, level, j.Now()))
+		f.run.Disabled = j.busy || !f.ready() || f.blocked
 		j.relayout()
 	}
 
@@ -486,6 +495,7 @@ func (j *Jobs) openCreateJob(x *ui.Ctx, rows []JobRow) *createJobForm {
 		if len(rows) > 0 {
 			f.decisions[svcSourceID(rows[f.current])] = on
 		}
+		sync()
 	}
 	svcKids := []ui.Widget{}
 	if len(rows) > 1 {
@@ -527,6 +537,8 @@ func (j *Jobs) openCreateJob(x *ui.Ctx, rows []JobRow) *createJobForm {
 	f.compress = ui.NewCheckbox("Compress data on the network", true, nil)
 	f.level = pageSelect([]ui.Option{{Value: "", Text: "Fast: least processor time"}, {Value: "normal", Text: "Normal: smaller on slow links"}, {Value: "best", Text: "Best: smallest, for slow WAN links"}}, "")
 	f.level.Label = "Compression level"
+	f.compress.OnChange = func(bool) { sync() }
+	f.level.OnChange = func(string) { sync() }
 	f.shutdown = ui.NewCheckbox(shutdownLabel(rows), true, nil)
 	f.fullRead = ui.NewCheckbox("Read every used block in the last round (safest, longer)", false, nil)
 	f.live = ui.NewCheckbox("Copy volumes as they are if Volume Shadow Copy is unavailable", false, nil)
@@ -539,13 +551,16 @@ func (j *Jobs) openCreateJob(x *ui.Ctx, rows []JobRow) *createJobForm {
 		endRow(grow(formField("Bandwidth limit, Mbps (0 for none)", f.limit)), grow(formField("During business hours, Mbps (0 for none)", f.bizLimit)),
 			grow(formField("Business hours (source's time)", ui.HBox(8, grow(f.bizStart), grow(f.bizEnd))))),
 		ui.VBox(8, ui.HBox(8, f.compress, f.level), f.shutdown, f.fullRead, f.live),
-		status)
+		mc, status)
 	f.run = ui.PrimaryButton("Create jobs and start", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d = ui.NewDrawer("Create replication jobs for the selected servers", body, f.run, cancel)
 	var closeFn func()
 	cancel.OnClick = func() { f.code.SetValue(""); closeFn() }
 	f.run.OnClick = func() {
+		if f.blocked {
+			return
+		}
 		t, msg := f.template()
 		if msg != "" {
 			status.Text = msg

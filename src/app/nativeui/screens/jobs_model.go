@@ -13,35 +13,36 @@ import (
 // JobRow is one row of GET /api/servers (allservers.go asRow): the fields
 // the Jobs list, its stage tiles and its details pane read.
 type JobRow struct {
-	Key            string    `json:"key"`
-	Kind           string    `json:"kind"`
-	Method         string    `json:"method"`
-	Name           string    `json:"name"`
-	Detail         string    `json:"detail"`
-	Roles          []string  `json:"roles"`
-	Found          []RoleHit `json:"found"`
-	State          string    `json:"state"`
-	StateText      string    `json:"stateText"`
-	Reason         string    `json:"reason"`
-	Percent        int       `json:"percent"`
-	BytesRead      int64     `json:"bytesRead"`
-	BytesPerSecond int64     `json:"bytesPerSecond"`
-	SecondsLeft    int64     `json:"secondsLeft"`
-	Phase          string    `json:"phase"`
-	Seeded         bool      `json:"seeded"`
-	Live           any       `json:"live"`
-	LastSync       string    `json:"lastSync"`
-	NextSync       string    `json:"nextSync"`
-	Wave           int       `json:"wave"`
-	CutoverAt      string    `json:"cutoverAt"`
-	CutOver        string    `json:"cutOver"`
-	CutoverBlocked string    `json:"cutoverBlocked"`
-	Attention      string    `json:"attention"`
-	Host           string    `json:"host"`
-	Agent          string    `json:"agent"`
-	Job            string    `json:"job"`
-	Plan           string    `json:"plan"`
-	VM             string    `json:"vm"`
+	Key            string         `json:"key"`
+	Kind           string         `json:"kind"`
+	Method         string         `json:"method"`
+	Name           string         `json:"name"`
+	Detail         string         `json:"detail"`
+	Roles          []string       `json:"roles"`
+	Found          []RoleHit      `json:"found"`
+	State          string         `json:"state"`
+	StateText      string         `json:"stateText"`
+	Reason         string         `json:"reason"`
+	Percent        int            `json:"percent"`
+	BytesRead      int64          `json:"bytesRead"`
+	BytesPerSecond int64          `json:"bytesPerSecond"`
+	SecondsLeft    int64          `json:"secondsLeft"`
+	Phase          string         `json:"phase"`
+	Seeded         bool           `json:"seeded"`
+	Live           any            `json:"live"`
+	SourceSupport  *SourceSupport `json:"sourceSupport"`
+	LastSync       string         `json:"lastSync"`
+	NextSync       string         `json:"nextSync"`
+	Wave           int            `json:"wave"`
+	CutoverAt      string         `json:"cutoverAt"`
+	CutOver        string         `json:"cutOver"`
+	CutoverBlocked string         `json:"cutoverBlocked"`
+	Attention      string         `json:"attention"`
+	Host           string         `json:"host"`
+	Agent          string         `json:"agent"`
+	Job            string         `json:"job"`
+	Plan           string         `json:"plan"`
+	VM             string         `json:"vm"`
 	// Leftover is a VM of the plan VM's new name already on the host.
 	Leftover *Leftover `json:"leftover"`
 	// Placement is where a plan VM can start when no host had room;
