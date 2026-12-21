@@ -637,13 +637,13 @@ func (f *ReplicateFolders) facts(j FfJob) ui.Widget {
 		}
 		k, v := ui.Text(p[0], 12, ui.WeightSemibold, ui.ToneMuted), ui.Text(p[1], 12, ui.WeightNormal, ui.ToneText)
 		v.Wrap = true
-		k.Base().FixedW, v.Base().Grow = 140, 1
+		k.Base().FixedW, v.Base().Grow = 130, 1
 		r := ui.HBox(8, k, v)
 		r.Align = ui.AlignStart
 		rows = append(rows, r)
 	}
 	box := ui.VBox(6, rows...)
-	box.FixedW = 380
+	box.FixedW = 320
 	return box
 }
 
