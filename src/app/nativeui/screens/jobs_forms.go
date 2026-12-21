@@ -277,3 +277,45 @@ type installForm struct {
 	run              *ui.Button
 	sign             *installSignIn
 }
+
+// OpenFormFor opens act's native form for the row key from another screen
+// (Replicate servers' Tasks), reading /api/servers first when this screen
+// has not read the row yet.
+func (j *Jobs) OpenFormFor(x *ui.Ctx, act, key string) {
+	if x != nil {
+		j.ctx = x
+	}
+	if r, ok := j.byKey[key]; ok {
+		j.openForm(act, []JobRow{r})
+		return
+	}
+	api := j.api
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		var st JobsState
+		err := api.Get(ctx, "/api/servers", &st)
+		j.onUI(func() {
+			if err != nil {
+				return
+			}
+			j.SetState(&st)
+			if r, ok := j.byKey[key]; ok {
+				j.openForm(act, []JobRow{r})
+			}
+		})
+	}()
+}
+
+// OpenInstallFor opens Install agents for these servers from another screen
+// (Replicate servers' Add a server).
+func (j *Jobs) OpenInstallFor(x *ui.Ctx, hosts []string) {
+	if x != nil {
+		j.ctx = x
+	}
+	var rows []JobRow
+	for _, h := range hosts {
+		rows = append(rows, JobRow{Host: h})
+	}
+	j.openInstall(j.ctx, rows)
+}

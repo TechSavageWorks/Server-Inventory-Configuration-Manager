@@ -1,0 +1,754 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// showPane is rpPaneRender: the selected job, source or target in the
+// pinned details pane, with its actions in the Tasks column.
+func (r *Replicate) showPane() {
+	r.tasks.Primary, r.tasks.Groups, r.tasks.Danger = nil, nil, nil
+	r.pane.SetStrip(nil)
+	k := r.list.Selected
+	kind, a, b := rpKeyParts(k)
+	switch {
+	case k == "":
+		r.pane.SetHead("Nothing selected", "")
+		msg := "Pick a job or server in the list to see its details here."
+		if r.view == "targets" {
+			msg = "Pick a target server in the list to see its details here."
+		}
+		r.body.Children = []ui.Widget{ui.Text(msg, 12, ui.WeightNormal, ui.ToneMuted)}
+	case kind == "t":
+		r.targetPane(a)
+	case kind == "a":
+		r.agentPane(a)
+	default:
+		r.jobPane(a, b)
+	}
+}
+
+func (r *Replicate) noteLine() []ui.Widget {
+	if r.note == "" {
+		return nil
+	}
+	l := ui.Text(r.note, 12, ui.WeightNormal, ui.ToneMuted)
+	if r.isErr {
+		l.Tone = ui.ToneBad
+	}
+	l.Wrap = true
+	return []ui.Widget{l}
+}
+
+// rpTileRow is .rp-tiles: small figures, label over value.
+func rpTileRow(tiles ...[3]string) ui.Widget {
+	var pairs [][2]string
+	for _, t := range tiles {
+		pairs = append(pairs, [2]string{t[0], t[1]})
+	}
+	return &MetaStrip{Pairs: pairs}
+}
+
+func (r *Replicate) targetPane(id string) {
+	t, ok := r.target(id)
+	if !ok {
+		r.pane.SetHead("Nothing selected", "")
+		r.body.Children = nil
+		return
+	}
+	status, tone := rpTargetStatus(t)
+	name := t.Name
+	if name == "" {
+		name = t.Address
+	}
+	r.pane.SetHead(name, "", ui.NewChip(status, rpChipTone[tone]))
+	jc := 0
+	if r.state != nil {
+		jc = rpTargetJobsCount(r.state, t)
+	}
+	folder := "Default"
+	if t.Live.Info != nil && t.Live.Info.Folder != "" {
+		folder = t.Live.Info.Folder
+	} else if t.Folder != "" {
+		folder = t.Folder
+	}
+	kids := []ui.Widget{rpTileRow([3]string{"Role", "Paired target"}, [3]string{"Type", rpTargetType(t)}, [3]string{"Status", status}, [3]string{"Address", t.Address}, [3]string{"Image folder", folder}, [3]string{"Jobs", fmt.Sprint(jc)})}
+	if !t.Live.Reachable && t.Live.Error != "" {
+		l := ui.Text(t.Live.Error, 12, ui.WeightNormal, ui.ToneWarn)
+		l.Wrap = true
+		kids = append(kids, l)
+	}
+	r.body.Children = append(kids, r.noteLine()...)
+	r.tasks.Primary = &ui.Task{Text: "Failover & prep", Icon: "cutover", OnClick: r.openFailover}
+	r.tasks.Groups = []ui.TaskGroup{{Name: "Actions", Tasks: []*ui.Task{
+		{Text: "Refresh", Icon: "sync", Disabled: r.busy, OnClick: func() { r.targetsPost(map[string]any{"action": "refresh"}, "") }},
+		{Text: "Remove", Icon: "delete", Disabled: r.busy, Tooltip: "Takes the target off this console's list; the Target service keeps running there", OnClick: func() {
+			r.targetsPost(map[string]any{"action": "remove", "id": t.ID}, "The target was taken off the list.")
+		}},
+	}}}
+}
+
+func (r *Replicate) agentPane(id string) {
+	a, ok := r.agent(id)
+	if !ok {
+		r.pane.SetHead("Nothing selected", "")
+		r.body.Children = nil
+		return
+	}
+	live := a.Live
+	as := rpAgentState(a)
+	chip := ui.NewChip(as.Text, rpChipTone[as.Tone])
+	r.pane.SetHead(agentName(a), "", chip)
+	ver := live.Version
+	if ver == "" {
+		ver = "Unknown"
+	}
+	agentState := "Not answering"
+	if live.Reachable {
+		agentState = "Answering"
+	}
+	tiles := [][3]string{{"Agent", agentState}, {"Jobs", fmt.Sprint(len(live.Jobs))}, {"Agent version", ver}, {"Address", a.Address}}
+	if live.Platform != "" {
+		tiles = append(tiles, [3]string{"Platform", live.Platform})
+	}
+	kids := []ui.Widget{rpTileRow(tiles...)}
+	why := ""
+	keyWrong := !live.Reachable && reAgentKey.MatchString(live.Error)
+	switch {
+	case keyWrong:
+		why = "This agent was paired again from another console or reinstalled, so it no longer takes this console's key. Pair again fixes it."
+	case !live.Reachable && live.Error != "":
+		why = live.Error
+		if live.Hint != "" {
+			why += " " + live.Hint
+		}
+	case live.Reachable && live.LastStop != "":
+		why = "Earlier: " + live.LastStop
+	}
+	if r.state != nil {
+		up := r.state.AgentUpdates
+		switch {
+		case up.Running == a.ID:
+			why = strings.TrimSpace(why + " Updating the agent to this console's version now; its jobs carry on after.")
+		case hasKey(up.Waiting, a.ID):
+			why = strings.TrimSpace(why + " Agent update waits until the copy round ends, then updates by itself.")
+		case !keyWrong && up.Errors[a.ID] != "":
+			why = strings.TrimSpace(why + " Not updated: " + up.Errors[a.ID])
+		case !keyWrong && rpNeedsUpdate(a, r.state.ConsoleVersion):
+			why = strings.TrimSpace(why + " Agent " + live.Version + " is older than this console (" + r.state.ConsoleVersion + ").")
+		}
+	}
+	if why != "" {
+		l := ui.Text(why, 12, ui.WeightNormal, ui.ToneWarn)
+		l.Wrap = true
+		kids = append(kids, l)
+	}
+	r.body.Children = append(kids, r.noteLine()...)
+	r.tasks.Primary = &ui.Task{Text: "New job", Icon: "plus", Disabled: r.busy, OnClick: func() { r.newJob(a.ID) }}
+	var acts []*ui.Task
+	if text, run := r.agentFix(a); run != nil {
+		acts = append(acts, &ui.Task{Text: text, Icon: "sync", Disabled: r.busy, OnClick: run})
+	}
+	acts = append(acts,
+		&ui.Task{Text: "Open in Jobs", Icon: "servers", OnClick: func() {
+			if r.OpenJobs != nil {
+				r.OpenJobs("agent:" + a.ID)
+			}
+		}},
+		&ui.Task{Text: "Refresh", Icon: "sync", Disabled: r.busy, OnClick: func() { r.agentPost(map[string]any{"action": "refresh", "id": a.ID}, "") }})
+	forget := "Remove from list"
+	if r.arm["forget"+a.ID] {
+		forget = "Confirm remove from list"
+	}
+	r.tasks.Groups = []ui.TaskGroup{{Name: "Actions", Tasks: acts}}
+	r.tasks.Danger = []*ui.Task{{Text: forget, Icon: "delete", Disabled: r.busy, Tooltip: "Takes the server off this console's list; the agent keeps running on it", OnClick: func() { r.forget(a) }}}
+}
+
+// forget is Remove from list: the first press arms it for 6 seconds.
+func (r *Replicate) forget(a RpAgentRow) {
+	key := "forget" + a.ID
+	if !r.arm[key] {
+		r.arm = map[string]bool{key: true}
+		r.showPane()
+		r.relayout()
+		go func() {
+			time.Sleep(6 * time.Second)
+			r.onUI(func() {
+				if r.arm[key] {
+					delete(r.arm, key)
+					r.showPane()
+					r.relayout()
+				}
+			})
+		}()
+		return
+	}
+	r.arm = map[string]bool{}
+	r.agentPost(map[string]any{"action": "forget", "id": a.ID}, "Removed from the list. The agent keeps running on the server; add it again with its key to manage it.")
+}
+
+// jobMessage is rpJobStatusMessage for block copy jobs.
+func rpJobMessage(j RpJob) string {
+	if s := rpStallText(j); s != "" {
+		return s
+	}
+	return j.Status.Message
+}
+
+func (r *Replicate) jobDest(j RpJob) string {
+	if r.state != nil {
+		if t := rpTargetForJob(r.state.Targets, j); t != nil {
+			if t.Name != "" {
+				return t.Name
+			}
+			return t.Address
+		}
+	}
+	if j.Spec.Local {
+		return "this computer"
+	}
+	if h, _ := rpHostPort(j.Spec.Receiver.Address); h != "" {
+		return h
+	}
+	return "the new server"
+}
+
+func (r *Replicate) jobPane(agentID, jobID string) {
+	a, j, ok := r.job(agentID, jobID)
+	if !ok {
+		r.pane.SetHead("Nothing selected", "")
+		r.body.Children = nil
+		return
+	}
+	spec, st := j.Spec, j.Status
+	title := spec.Name
+	if !strings.EqualFold(spec.Name, agentName(a)) {
+		title += " on " + agentName(a)
+	}
+	if r.state != nil {
+		if t := rpTargetForJob(r.state.Targets, j); t != nil {
+			n := t.Name
+			if n == "" {
+				n = t.Address
+			}
+			if !strings.Contains(strings.ToLower(spec.Name), strings.ToLower(n)) {
+				title += " → " + n
+			}
+		}
+	}
+	tone := map[string]string{"error": "danger", "syncing": "active", "cut-over": "good", "paused": "", "held": ""}
+	t, known := tone[st.State]
+	if !known {
+		t = "good"
+		if rpJobBucket(j) == "behind" {
+			t = "warning"
+		}
+	}
+	r.pane.SetHead(title, rpJobMessage(j), ui.NewChip(rpStateText(j), rpChipTone[t]))
+	var kids []ui.Widget
+	if adv := rpJobAdvice(a, j); adv != "" {
+		l := ui.Text("Next: "+adv, 12, ui.WeightSemibold, ui.ToneWarn)
+		l.Wrap = true
+		kids = append(kids, l)
+	}
+	done, busy, paused := st.State == "cut-over", st.State == "cutting-over", st.State == "paused"
+	seeded := rpSeeded(j)
+	canCut := st.Rounds > 0 || seeded
+	var reasons []string
+	switch {
+	case done:
+		reasons = append(reasons, "This job has been cut over, so it no longer replicates. Create a new job to replicate again.")
+	case busy:
+		reasons = append(reasons, "Change, Sync now, Rescan, Pause and Delete are off while the job cuts over. Cancel cutover stops the final round and starts the stopped services again; this server keeps running. They also come back if the cutover fails and is rolled back.")
+	case paused:
+		reasons = append(reasons, "Sync now is off because the job is paused: choose Resume to replicate again. Change still works while paused.")
+	}
+	if !done && !busy && !canCut {
+		reasons = append(reasons, "Cutover is off until the first round has finished.")
+	}
+	own := j.CutoverOwner
+	ownOther := own != nil && !own.You
+	if ownOther {
+		if own.Stale {
+			reasons = append(reasons, fmt.Sprintf("%s started this cutover but has not been heard from for %d minutes. Press Take over to carry on from this console.", own.Console, own.QuietSeconds/60))
+		} else {
+			reasons = append(reasons, own.Console+" is running this cutover. Wait for it to finish, or use that console.")
+		}
+	}
+	if len(reasons) > 0 {
+		l := ui.Text(strings.Join(reasons, " "), 12, ui.WeightNormal, ui.ToneMuted)
+		l.Wrap = true
+		kids = append(kids, l)
+	}
+	if st.LastError != "" && st.State == "error" && len(st.Disks) == 0 {
+		l := ui.Text(st.LastError, 12, ui.WeightNormal, ui.ToneBad)
+		l.Wrap = true
+		kids = append(kids, l)
+	}
+	if rec := j.Recovery; rec != nil && rec.Summary != "" && !done {
+		kids = append(kids, formHelp(rec.Summary))
+	}
+	var items []DriveItem
+	for _, d := range st.Disks {
+		items = append(items, DiskItemAt(d, st.JobStatus, spec.ID, r.meter, r.Now()))
+	}
+	agentErr := ""
+	if !a.Live.Reachable {
+		agentErr = a.Live.Error
+	}
+	if pl := r.vsPlan(agentID, jobID); pl != nil {
+		for _, p := range ShownPairs(pl) {
+			items = append(items, PairItem(p, agentErr, pl, r.jobDest(j), r.Now()))
+		}
+	}
+	if len(items) > 0 {
+		kids = append(kids, &DriveCards{Items: items})
+	}
+	kids = append(kids, r.noteLine()...)
+	r.body.Children = kids
+
+	// Tasks, in the page's data-dp-order.
+	off := r.busy
+	alive := a.Live
+	if canCut && !done && !busy {
+		r.tasks.Primary = &ui.Task{Text: "Cut over…", Icon: "cutover", Disabled: off, OnClick: func() { r.openJobForm("cutover", agentID, jobID) }}
+	}
+	var acts, more []*ui.Task
+	if seeded && !spec.FilesOnly && alive.Reachable && !done && !busy {
+		acts = append(acts, &ui.Task{Text: "Test failover…", Icon: "test", Disabled: off, OnClick: func() { r.openJobForm("test", agentID, jobID) }})
+	}
+	if !done && !busy && !paused {
+		acts = append(acts, &ui.Task{Text: "Sync now", Icon: "sync", Disabled: off, Tooltip: "Starts a round within a few seconds", OnClick: func() { r.jobAction(agentID, jobID, "sync", nil) }})
+	}
+	if !done && !busy {
+		text, icon := "Pause", "pause"
+		if paused {
+			text, icon = "Resume", "play"
+		}
+		acts = append(acts, &ui.Task{Text: text, Icon: icon, Disabled: off, OnClick: func() { r.pauseOrResume(agentID, jobID) }})
+	}
+	if ownOther && own.Stale {
+		acts = append(acts, &ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})
+	}
+	if spec.CutoverAt != "" || busy {
+		text := "Cancel scheduled cutover"
+		if busy {
+			text = "Cancel cutover"
+		}
+		acts = append(acts, &ui.Task{Text: text, Disabled: off, OnClick: func() { r.jobAction(agentID, jobID, "cancel-cutover", nil) }})
+	}
+	more = append(more, &ui.Task{Text: "Open in Jobs", Icon: "servers", OnClick: func() {
+		if r.OpenJobs != nil {
+			r.OpenJobs("job:" + agentID + ":" + jobID)
+		}
+	}})
+	if len(spec.Disks) > 0 && seeded && !done && !busy {
+		more = append(more, &ui.Task{Text: "Rescan the receiver", Disabled: off, Tooltip: "Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.", OnClick: func() { r.jobAction(agentID, jobID, "rescan", nil) }})
+	}
+	hasAlerts := false
+	for _, al := range alive.Alerts {
+		if !al.Cleared && al.Job == spec.ID {
+			hasAlerts = true
+		}
+	}
+	if hasAlerts {
+		more = append(more, &ui.Task{Text: "Clear alerts", Disabled: off, OnClick: func() { r.jobAction(agentID, jobID, "clear", nil) }})
+	}
+	r.tasks.Groups = nil
+	if len(acts) > 0 {
+		r.tasks.Groups = append(r.tasks.Groups, ui.TaskGroup{Name: "Actions", Tasks: acts})
+	}
+	r.tasks.Groups = append(r.tasks.Groups, ui.TaskGroup{Name: "More", Tasks: more})
+	if !busy {
+		r.tasks.Danger = []*ui.Task{{Text: "Delete job", Icon: "delete", Disabled: off, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }}}
+	}
+}
+
+// vsPlan is this computer's live move plan for the job (rpLivePlanFor).
+func (r *Replicate) vsPlan(agent, job string) *VSPlan {
+	return r.vs.PlanFor(agent, job)
+}
+
+// openJobForm opens Jobs' native form for the job on this screen.
+func (r *Replicate) openJobForm(act, agent, job string) {
+	if r.Jobs != nil {
+		r.Jobs.OpenFormFor(r.ctx, act, "job:"+agent+":"+job)
+	}
+}
+
+func (r *Replicate) setNote(text string, isErr bool) {
+	r.note, r.isErr = text, isErr
+	r.showPane()
+	r.relayout()
+}
+
+// post is rpPost: one request at a time, then the state read again.
+func (r *Replicate) post(path string, body map[string]any, done func(err error)) {
+	if r.busy {
+		return
+	}
+	r.busy = true
+	r.refresh()
+	r.relayout()
+	api := r.api
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		err := api.Post(ctx, path, body, nil)
+		r.onUI(func() {
+			r.busy = false
+			if done != nil {
+				done(err)
+			} else if err != nil {
+				r.note, r.isErr = err.Error(), true
+			}
+			r.refresh()
+			r.relayout()
+		})
+		r.load()
+	}()
+}
+
+var rpActionDone = map[string]string{"sync": "A round starts within a few seconds.", "rescan": "The next round rescans the receiver first.", "clear": "Alerts cleared.", "take-over-cutover": "This console now drives the cutover.", "cancel-cutover": "The scheduled cutover was cancelled.", "pause": "Paused.", "pause-anyway": "Paused. The stopped services start again.", "resume": "Resumed."}
+
+// jobAction is rpJobAction: POST /api/repl/job {agent, id, action}.
+func (r *Replicate) jobAction(agent, id, action string, extra map[string]any) {
+	body := map[string]any{"agent": agent, "id": id, "action": action}
+	for k, v := range extra {
+		body[k] = v
+	}
+	r.note = ""
+	r.post("/api/repl/job", body, func(err error) {
+		if err != nil {
+			r.note, r.isErr = err.Error(), true
+			return
+		}
+		msg := rpActionDone[action]
+		if msg == "" {
+			msg = "Done."
+		}
+		r.note, r.isErr = msg, false
+	})
+}
+
+// pauseOrResume is rpPause's click: Resume a paused job, ask before
+// pausing a running cutover (rule 289).
+func (r *Replicate) pauseOrResume(agent, id string) {
+	_, j, ok := r.job(agent, id)
+	if !ok {
+		return
+	}
+	switch j.Status.State {
+	case "paused":
+		r.jobAction(agent, id, "resume", nil)
+	case "cutting-over":
+		r.confirm("Pause during the cutover?", "Pause anyway", []string{
+			"This server is cutting over: its services are stopped and the last changes are being sent.",
+			"Pausing now stops the cutover and starts the stopped services again. The job stays paused until you resume it.",
+		}, "I understand the cutover of "+j.Spec.Name+" stops", "/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "pause-anyway"}, "")
+	default:
+		r.jobAction(agent, id, "pause", nil)
+	}
+}
+
+func (r *Replicate) takeOver(agent, id string) {
+	_, j, ok := r.job(agent, id)
+	if !ok || j.CutoverOwner == nil {
+		return
+	}
+	own := j.CutoverOwner
+	r.confirm("Take over this cutover?", "Take over", []string{
+		fmt.Sprintf("%s started this cutover but has not been heard from for %d minutes.", own.Console, own.QuietSeconds/60),
+		"Taking over lets this console finish it or roll it back. Make sure nobody is still using " + own.Console + " for it.",
+	}, "I understand this console takes over the cutover of "+j.Spec.Name, "/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "take-over-cutover"}, "This console now drives the cutover.")
+}
+
+// askDelete is rpDelete: the job stops replicating and is removed; the
+// copies on the receiver stay.
+func (r *Replicate) askDelete(agent, id, name string) {
+	r.confirm("Delete the job "+name, "Delete job", []string{
+		"Replication of this server stops and the job is removed from its agent. The copies on the receiver are left as they are.",
+	}, "I understand the job "+name+" stops replicating and is deleted", "/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "delete", "typed": name}, "The job was deleted. The copies on the receiver were left as they are.")
+}
+
+// confirm is openMigrateDialog with the tick-box confirmation (rule 55).
+func (r *Replicate) confirm(title, button string, paras []string, understand, path string, body map[string]any, doneText string) {
+	if r.ctx == nil {
+		return
+	}
+	var kids []ui.Widget
+	for _, p := range paras {
+		kids = append(kids, formHelp(p))
+	}
+	tick := ui.NewConfirmTick(understand, nil)
+	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	status.Wrap = true
+	kids = append(kids, tick, status)
+	run := ui.PrimaryButton(button, nil)
+	cancel := ui.SecondaryButton("Cancel", "", nil)
+	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel)
+	var closeFn func()
+	run.Disabled = true
+	tick.OnChange = func(on bool) { run.Disabled = !on; r.relayout() }
+	cancel.OnClick = func() { closeFn() }
+	run.OnClick = func() {
+		if !tick.Checked {
+			return
+		}
+		run.Disabled = true
+		d.SetStatus("Working…")
+		api := r.api
+		go func() {
+			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer c()
+			err := api.Post(ctx, path, body, nil)
+			r.onUI(func() {
+				d.SetStatus("")
+				if err != nil {
+					status.Text = err.Error()
+					run.Disabled = false
+					r.relayout()
+					return
+				}
+				closeFn()
+				if doneText != "" {
+					r.setNote(doneText, false)
+				}
+			})
+			r.load()
+		}()
+	}
+	closeFn = d.Open(r.ctx)
+	r.lastDrawer = &rpConfirmUI{tick: tick, run: run}
+}
+
+func (r *Replicate) agentPost(body map[string]any, doneText string) {
+	r.post("/api/repl/agent", body, func(err error) {
+		if err != nil {
+			r.note, r.isErr = err.Error(), true
+			return
+		}
+		r.note, r.isErr = doneText, false
+	})
+}
+
+func (r *Replicate) targetsPost(body map[string]any, doneText string) {
+	r.post("/api/repl/targets", body, func(err error) {
+		if err != nil {
+			r.note, r.isErr = err.Error(), true
+			return
+		}
+		r.note, r.isErr = doneText, false
+	})
+}
+
+// writeRunbook is rpRunbook: the replication runbook (HTML and Word) for
+// every job, written into the output folder and opened.
+func (r *Replicate) writeRunbook() {
+	r.post("/api/repl/runbook", map[string]any{}, func(err error) {
+		if err != nil {
+			r.note, r.isErr = "The runbook could not be written: "+err.Error(), true
+			return
+		}
+		r.note, r.isErr = "Wrote the runbook. It opens in the output folder.", false
+		api := r.api
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			_ = api.Post(ctx, "/api/open", map[string]any{"kind": "replrunbook"}, nil)
+		}()
+	})
+}
+
+// newJob starts a replication job. Until the job editor is native, it
+// opens New migration's servers flow, which installs the agent, maps the
+// disks and creates the job in the same steps (nwStartWith('servers')).
+func (r *Replicate) newJob(agent string) {
+	if r.NewMigration != nil {
+		r.NewMigration()
+	}
+}
+
+// addServer is Add a server: the source agent install (Jobs' Install
+// agents form, POST /api/repl/push).
+func (r *Replicate) addServer() {
+	if r.Jobs != nil && r.ctx != nil {
+		r.Jobs.OpenInstallFor(r.ctx, nil)
+	}
+}
+
+// sameServer is ffSameServer: the same computer by name or its first label.
+func sameServer(a, b string) bool {
+	a, b = strings.ToLower(strings.TrimSpace(a)), strings.ToLower(strings.TrimSpace(b))
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if rpIsIPv4(a) || rpIsIPv4(b) {
+		return false
+	}
+	return strings.SplitN(a, ".", 2)[0] == strings.SplitN(b, ".", 2)[0]
+}
+
+func rpIsIPv4(s string) bool {
+	parts := strings.Split(s, ".")
+	if len(parts) != 4 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" || strings.Trim(p, "0123456789") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// heldFor is rpHeldFor: the domain account the drive copies hold, or one
+// remembered for this server's agent (name only).
+func (r *Replicate) heldFor(a RpAgentRow) string {
+	if r.state == nil {
+		return ""
+	}
+	host, _ := rpHostPort(a.Address)
+	match := func(acct *RpAccount) string {
+		if acct == nil || acct.User == "" {
+			return ""
+		}
+		if acct.Agent != "" && acct.Agent == a.ID {
+			return acct.User
+		}
+		if acct.Source != "" && (sameServer(acct.Source, host) || sameServer(acct.Source, a.Name) || sameServer(acct.Source, a.Live.Computer)) {
+			return acct.User
+		}
+		return ""
+	}
+	if u := match(r.state.HeldAccount); u != "" {
+		return u
+	}
+	for i := range r.state.RememberedAccounts {
+		if u := match(&r.state.RememberedAccounts[i]); u != "" {
+			return u
+		}
+	}
+	return ""
+}
+
+// repair is the rows' Pair again, Start agent and Update agent: over the
+// paired connection when the agent can (3.5.54+), with the account the
+// console holds for it, or in the Pair again window.
+func (r *Replicate) repair(a RpAgentRow, mode string) {
+	host, port := rpHostPort(a.Address)
+	body := map[string]any{"hosts": host, "user": "", "password": "", "remember": false}
+	if port != "" {
+		var n int
+		fmt.Sscan(port, &n)
+		body["port"] = n
+	}
+	verb := map[string]string{"update": "Updating the agent on ", "start": "Starting the agent on ", "pair": "Pairing "}[mode]
+	if !rpIsLinux(a) {
+		if mode == "update" && rpCanDirectUpdate(a) {
+			r.setNote(verb+host+" over its paired connection…", false)
+			r.post("/api/repl/push", body, func(err error) {
+				if err != nil {
+					r.openPair(a, mode, "")
+					return
+				}
+				r.note, r.isErr = verb+host+"… This takes about a minute.", false
+			})
+			return
+		}
+		if held := r.heldFor(a); held != "" {
+			body["held"] = true
+			r.setNote(verb+host+" with "+held+"…", false)
+			r.post("/api/repl/push", body, func(err error) {
+				if err != nil {
+					r.openPair(a, mode, held)
+					return
+				}
+				r.note, r.isErr = verb+host+" with "+held+"… This takes about a minute.", false
+			})
+			return
+		}
+	}
+	r.openPair(a, mode, "")
+}
+
+// openPair is #rpPairDialog: the domain account and its password, and
+// Remember so updates never ask again.
+func (r *Replicate) openPair(a RpAgentRow, mode, user string) {
+	if r.ctx == nil {
+		return
+	}
+	host, port := rpHostPort(a.Address)
+	title := map[string]string{"update": "Update agent on ", "start": "Start the agent on ", "pair": "Pair again with "}[mode] + host
+	help := map[string]string{
+		"update": "Installs this console's version on " + host + ". Its port, key and jobs are kept; if a copy round is running, the update waits until it finishes.",
+		"start":  "The agent service on " + host + " is not running. It is started there through PowerShell remoting; nothing is installed and its jobs carry on where they stopped.",
+		"pair":   "The agent is paired with this computer again. It keeps running and is not installed again, so a copy round carries on.",
+	}[mode]
+	go_ := map[string]string{"update": "Update agent", "start": "Start agent", "pair": "Pair again"}[mode]
+	userF := formInput("EXAMPLE\\admin", 0)
+	userF.SetValue(user)
+	pass := formInput("", 0)
+	pass.Password = true
+	remember := ui.NewCheckbox("Remember the password for this server's agent (sealed for this Windows account)", false, nil)
+	status := ui.Text("Type a domain administrator of "+host+". This computer's own account cannot reach it.", 12, ui.WeightNormal, ui.ToneMuted)
+	if user != "" {
+		status.Text = "Type the password for " + user + "."
+	}
+	status.Wrap = true
+	run := ui.PrimaryButton(go_, nil)
+	cancel := ui.SecondaryButton("Cancel", "", nil)
+	body := ui.VBox(10, formHelp(help), formField("Domain account", userF), formField("Password", pass), remember, status)
+	d := ui.NewDrawer(title, body, run, cancel)
+	closeFn := d.Open(r.ctx)
+	cancel.OnClick = func() { pass.SetValue(""); closeFn() }
+	submit := func() {
+		u, pw := strings.TrimSpace(userF.Value), pass.Value
+		switch {
+		case u == "":
+			status.Text, status.Tone = "Type the domain account.", ui.ToneBad
+			r.relayout()
+			return
+		case pw == "":
+			status.Text, status.Tone = "Type the password for "+u+".", ui.ToneBad
+			r.relayout()
+			return
+		}
+		b := map[string]any{"hosts": host, "user": u, "password": pw, "remember": remember.Checked}
+		if port != "" {
+			var n int
+			fmt.Sscan(port, &n)
+			b["port"] = n
+		}
+		run.Disabled = true
+		api := r.api
+		go func() {
+			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer c()
+			err := api.Post(ctx, "/api/repl/push", b, nil)
+			r.onUI(func() {
+				run.Disabled = false
+				if err != nil {
+					status.Text, status.Tone = err.Error(), ui.ToneBad
+					r.relayout()
+					return
+				}
+				pass.SetValue("")
+				closeFn()
+				verb := map[string]string{"update": "Updating the agent on ", "start": "Starting the agent on ", "pair": "Pairing "}[mode]
+				r.setNote(verb+host+" with "+u+"… This takes about a minute.", false)
+			})
+			r.load()
+		}()
+	}
+	run.OnClick = submit
+	pass.OnEnter = submit
+}

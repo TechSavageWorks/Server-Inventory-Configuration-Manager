@@ -1,0 +1,848 @@
+package screens
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The Replicate servers screen (#tabReplication) reads GET /api/repl/state:
+// every source agent with its jobs, the paired target services and the
+// summary counts. These are the fields the page reads.
+
+// RpFull is /api/repl/state.
+type RpFull struct {
+	Pushing         bool            `json:"pushing"`
+	PushLog         []string        `json:"pushLog"`
+	PushResults     []RpPushResult  `json:"pushResults"`
+	IsAdministrator bool            `json:"isAdministrator"`
+	Error           string          `json:"error"`
+	DefaultPort     int             `json:"defaultPort"`
+	Computer        string          `json:"computer"`
+	ConsoleVersion  string          `json:"consoleVersion"`
+	Agents          []RpAgentRow    `json:"agents"`
+	Summary         RpSummary       `json:"summary"`
+	Targets         []RpTargetRow   `json:"targets"`
+	AgentUpdates    RpAgentUpdates  `json:"agentUpdates"`
+	Isolation       []any           `json:"isolation"`
+	Local           json.RawMessage `json:"local"`
+	Now             string          `json:"now"`
+	// HeldAccount, DriveAccount and RememberedAccounts name the domain
+	// accounts Pair again and Update agent can use (names only).
+	HeldAccount        *RpAccount  `json:"heldAccount"`
+	DriveAccount       *RpAccount  `json:"driveAccount"`
+	RememberedAccounts []RpAccount `json:"rememberedAccounts"`
+}
+
+// RpAccount is a held or remembered account: its agent, user and server.
+type RpAccount struct {
+	Agent  string `json:"agent"`
+	User   string `json:"user"`
+	Source string `json:"source"`
+}
+
+// RpPushResult is one server an agent install reached.
+type RpPushResult struct {
+	Host  string `json:"host"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error"`
+}
+
+// RpAgentUpdates is the agent update the console is running or holding.
+type RpAgentUpdates struct {
+	Running string                         `json:"running"`
+	Waiting map[string]struct{ At string } `json:"waiting"`
+	Errors  map[string]string              `json:"errors"`
+}
+
+// RpSummary is replSummary.
+type RpSummary struct {
+	Agents      int `json:"agents"`
+	Unreachable int `json:"unreachable"`
+	Jobs        int `json:"jobs"`
+	Healthy     int `json:"healthy"`
+	Behind      int `json:"behind"`
+	Failing     int `json:"failing"`
+	Paused      int `json:"paused"`
+	CutOver     int `json:"cutOver"`
+	Alerts      int `json:"alerts"`
+}
+
+// RpAgentRow is replAgentRow: one source server's agent.
+type RpAgentRow struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Address      string `json:"address"`
+	Thumbprint   string `json:"thumbprint"`
+	OS           string `json:"os"`
+	Pushed       bool   `json:"pushed"`
+	DirectUpdate bool   `json:"directUpdate"`
+	Live         RpLive `json:"live"`
+}
+
+// RpLive is replAgentLive.
+type RpLive struct {
+	Reachable    bool      `json:"reachable"`
+	Error        string    `json:"error"`
+	Hint         string    `json:"hint"`
+	LastStop     string    `json:"lastStop"`
+	Version      string    `json:"version"`
+	Computer     string    `json:"computer"`
+	Platform     string    `json:"platform"`
+	DirectUpdate bool      `json:"directUpdate"`
+	Jobs         []RpJob   `json:"jobs"`
+	Alerts       []RpAlert `json:"alerts"`
+}
+
+// RpAlert is replAlert.
+type RpAlert struct {
+	ID      int    `json:"id"`
+	Time    string `json:"time"`
+	Job     string `json:"job"`
+	JobName string `json:"jobName"`
+	Level   string `json:"level"`
+	Kind    string `json:"kind"`
+	Text    string `json:"text"`
+	Cleared bool   `json:"cleared"`
+}
+
+// RpJob is replJobView.
+type RpJob struct {
+	Spec         RpSpec      `json:"spec"`
+	Status       RpStatus    `json:"status"`
+	RPOSeconds   int64       `json:"rpoSeconds"`
+	IdleSeconds  int64       `json:"idleSeconds"`
+	Recovery     *RpRecovery `json:"recovery"`
+	FailedOverAt string      `json:"failedOverAt"`
+	CutoverOwner *struct {
+		Console      string `json:"console"`
+		You          bool   `json:"you"`
+		Stale        bool   `json:"stale"`
+		QuietSeconds int64  `json:"quietSeconds"`
+	} `json:"cutoverOwner"`
+}
+
+// RpSpec is replJobSpec.
+type RpSpec struct {
+	ID                   string            `json:"id"`
+	Name                 string            `json:"name"`
+	ReturnID             string            `json:"returnID"`
+	Disks                []RpDiskMap       `json:"disks"`
+	Receiver             RpReceiver        `json:"receiver"`
+	Also                 []json.RawMessage `json:"also"`
+	IntervalMinutes      int               `json:"intervalMinutes"`
+	Throttle             RpThrottle        `json:"throttle"`
+	Compress             bool              `json:"compress"`
+	CompressLevel        string            `json:"compressLevel"`
+	AllowLive            bool              `json:"allowLive"`
+	FixedDisks           bool              `json:"fixedDisks"`
+	RPOMinutes           int               `json:"rpoMinutes"`
+	NoStopFor            string            `json:"noStopFor"`
+	StopServices         []string          `json:"stopServices"`
+	ShutdownAfterCutover bool              `json:"shutdownAfterCutover"`
+	KeepSharesWritable   bool              `json:"keepSharesWritable"`
+	FullReadAtCutover    bool              `json:"fullReadAtCutover"`
+	RescanFirst          bool              `json:"rescanFirst"`
+	CutoverAt            string            `json:"cutoverAt"`
+	FilesOnly            bool              `json:"filesOnly"`
+	Local                bool              `json:"local"`
+	Space                *RpSpace          `json:"space"`
+}
+
+// RpDiskMap is replDiskMap.
+type RpDiskMap struct {
+	Source       string `json:"source"`
+	Target       string `json:"target"`
+	TargetDevice string `json:"targetDevice,omitempty"`
+	Size         int64  `json:"size,omitempty"`
+	Serial       string `json:"serial,omitempty"`
+}
+
+// RpReceiver is replReceiverLink.
+type RpReceiver struct {
+	Address    string      `json:"address"`
+	Thumbprint string      `json:"thumbprint"`
+	Alternates []string    `json:"alternates,omitempty"`
+	Then       *RpReceiver `json:"then,omitempty"`
+}
+
+// RpThrottle is vmThrottleSchedule.
+type RpThrottle struct {
+	LimitMbps     int `json:"limitMbps"`
+	BusinessMbps  int `json:"businessMbps"`
+	BusinessStart int `json:"businessStart"`
+	BusinessEnd   int `json:"businessEnd"`
+}
+
+// RpSpace is replSpace.
+type RpSpace struct {
+	ReservePercent int `json:"reservePercent"`
+	ReserveGB      int `json:"reserveGB"`
+}
+
+// RpStatus is replJobStatus: the pane's JobStatus and what the list adds.
+type RpStatus struct {
+	JobStatus
+	Message           string   `json:"message"`
+	InitialCopyAt     string   `json:"initialCopyAt"`
+	LastStart         string   `json:"lastStart"`
+	LastEnd           string   `json:"lastEnd"`
+	NextRun           string   `json:"nextRun"`
+	PauseAfterRound   bool     `json:"pauseAfterRound"`
+	CutoverDone       string   `json:"cutoverDone"`
+	Phase             string   `json:"phase"`
+	StallAfterSeconds int64    `json:"stallAfterSeconds"`
+	CutoverAttempt    int      `json:"cutoverAttempt"`
+	Notes             []string `json:"notes"`
+	Native            any      `json:"native"`
+	MoveFinish        *struct {
+		Running bool   `json:"running"`
+		Result  string `json:"result"`
+	} `json:"moveFinish"`
+}
+
+// RpRecovery is replRecovery: the recovery point this console measured.
+type RpRecovery struct {
+	AgeSeconds         int64  `json:"ageSeconds"`
+	VerifiedAgeSeconds int64  `json:"verifiedAgeSeconds"`
+	VerifiedCurrent    bool   `json:"verifiedCurrent"`
+	LimitMinutes       int    `json:"limitMinutes"`
+	Overdue            bool   `json:"overdue"`
+	Stale              bool   `json:"stale"`
+	ClockError         bool   `json:"clockError"`
+	Files              bool   `json:"files"`
+	Summary            string `json:"summary"`
+}
+
+// RpTargetRow is replTargetRow: a paired Target Service.
+type RpTargetRow struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	Thumb   string `json:"thumbprint"`
+	Folder  string `json:"folder"`
+	Pushed  bool   `json:"pushed"`
+	IsLocal bool   `json:"-"`
+	Live    struct {
+		Reachable bool   `json:"reachable"`
+		Error     string `json:"error"`
+		Info      *struct {
+			Computer       string `json:"computer"`
+			Version        string `json:"version"`
+			IsHyperV       bool   `json:"isHyperV"`
+			Folder         string `json:"folder"`
+			VolSyncRunning bool   `json:"volSyncRunning"`
+			LiveCutRunning bool   `json:"liveCutRunning"`
+		} `json:"info"`
+	} `json:"live"`
+}
+
+// rpStateLabels is the page's rpStateLabels.
+var rpStateLabels = map[string]string{"new": "Waiting for the first round", "idle": "Up to date", "syncing": "Sending changes", "paused": "Paused", "error": "Failing, will retry", "held": "Paused for a test failover", "cutting-over": "Cutting over", "cut-over": "Cut over"}
+
+func (j RpJob) rpoLimit() int64 {
+	m := j.Spec.RPOMinutes
+	if m <= 0 {
+		m = 15
+	}
+	return int64(m) * 60
+}
+
+// rpSeeded is rpSeeded for block copy jobs: the receiver holds a whole
+// copy from the first finished round on.
+func rpSeeded(j RpJob) bool {
+	st := j.Status
+	return rpTime(st.InitialCopyAt) != "" || (st.Rounds > 0 && rpTime(st.RecoveryPoint) != "")
+}
+
+// rpBehind is rpBehind.
+func rpBehind(j RpJob) bool {
+	switch j.Status.State {
+	case "cut-over", "paused", "held":
+		return false
+	}
+	if r := j.Recovery; r != nil {
+		return r.AgeSeconds < 0 || r.Overdue || r.Stale
+	}
+	return rpTime(j.Status.RecoveryPoint) == "" || j.RPOSeconds > j.rpoLimit()
+}
+
+// rpJobBucket is rpJobBucket: which summary tile a job counts in.
+func rpJobBucket(j RpJob) string {
+	st := j.Status
+	switch st.State {
+	case "cut-over":
+		return "cutover"
+	case "paused", "held":
+		return "paused"
+	case "error":
+		return "failing"
+	}
+	if st.State == "syncing" && rpTime(st.RecoveryPoint) == "" {
+		return "seeding"
+	}
+	if rpTime(st.RecoveryPoint) == "" || j.RPOSeconds > j.rpoLimit() {
+		return "behind"
+	}
+	return "healthy"
+}
+
+// rpStateText is rpStateText.
+func rpStateText(j RpJob) string {
+	st := j.Status
+	if st.State == "error" {
+		return "Failed"
+	}
+	if st.State == "cut-over" && st.MoveFinish != nil {
+		if st.MoveFinish.Running {
+			return "Finishing the move"
+		}
+		if st.MoveFinish.Result == "pass" {
+			return "Move finished"
+		}
+	}
+	if r := j.Recovery; r != nil && st.State == "idle" && (r.Stale || r.ClockError) {
+		if r.ClockError {
+			return "Check clocks"
+		}
+		return "Last known"
+	}
+	label := rpStateLabels[st.State]
+	if label == "" {
+		label = st.State
+	}
+	if label == "" {
+		label = "Unknown"
+	}
+	if st.State == "idle" && rpBehind(j) {
+		label = "Behind"
+	}
+	if st.PauseAfterRound && st.State != "paused" {
+		label += ", pauses after this round"
+	}
+	return label
+}
+
+// rpJobAdvice is rpJobAdvice: what to do next, in plain words.
+func rpJobAdvice(a RpAgentRow, j RpJob) string {
+	st, b := j.Status, rpJobBucket(j)
+	name := agentName(a)
+	if st.Native != nil {
+		return "Open Native copy status to check the provider before resuming this job."
+	}
+	switch {
+	case b == "failing":
+		s := ""
+		if st.LastError != "" {
+			s = "Error: " + st.LastError
+			if !strings.HasSuffix(st.LastError, ".") {
+				s += "."
+			}
+			s += " "
+		}
+		return s + "It retries on its own. Check that the receiver is running and reachable from " + name + ", then Open the job and Sync now."
+	case (b == "behind" || b == "seeding") && !a.Live.Reachable:
+		return "The agent is not answering, so no rounds run. Check that " + name + " is on and the agent service is running."
+	case b == "seeding":
+		return "The initial copy is still running. It is not ready to cut over until it completes."
+	case b == "behind":
+		if rpTime(st.RecoveryPoint) == "" {
+			return "No round has finished yet. Open the job and Sync now."
+		}
+		lim := j.Spec.RPOMinutes
+		if lim <= 0 {
+			lim = 15
+		}
+		s := fmt.Sprintf("The recovery point is %s old, over the job's %d-minute recovery point limit. ", rpAge(float64(j.RPOSeconds)), lim)
+		if st.State == "syncing" {
+			return s + "A copy round is running now; it catches up and the alert clears when it finishes."
+		}
+		return s + "Rounds may be too slow for the changes: raise the bandwidth limit, or Open the job and Sync now."
+	case b == "paused":
+		if st.State == "held" {
+			return "Held while a test failover uses the copies. End the test to resume."
+		}
+		return "Paused. Open the job and Resume to carry on."
+	}
+	return ""
+}
+
+func agentName(a RpAgentRow) string {
+	if a.Name != "" {
+		return a.Name
+	}
+	return a.Address
+}
+
+// Track step states, as statusTrack draws them.
+const (
+	trkTodo    = "todo"
+	trkDone    = "done"
+	trkCurrent = "current"
+	trkFailed  = "failed"
+	trkWarn    = "warn"
+	trkSkip    = "skip"
+)
+
+// TrackStages is trackStages.
+var TrackStages = []string{"Copy", "In sync", "Tested", "Cut over", "Fixed up"}
+
+// rpJobTrack is rpJobTrack: the five steps and the line after them.
+func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
+	st := j.Status
+	seeded, cut, cutting := rpSeeded(j), st.State == "cut-over", st.State == "cutting-over"
+	err := st.State == "error"
+	copying := st.State == "syncing"
+	s0 := trkCurrent
+	if seeded {
+		s0 = trkDone
+	} else if err {
+		s0 = trkFailed
+	}
+	s1 := trkTodo
+	switch {
+	case !seeded:
+	case cut || cutting:
+		s1 = trkDone
+	case err:
+		s1 = trkFailed
+	case copying:
+		s1 = trkCurrent
+	case rpJobBucket(j) == "behind":
+		s1 = trkWarn
+	default:
+		s1 = trkDone
+	}
+	s2, s3 := trkTodo, trkTodo
+	if cut || cutting {
+		s2 = trkSkip
+	}
+	if cut {
+		s3 = trkDone
+	} else if cutting {
+		s3 = trkCurrent
+	}
+	switch {
+	case stale:
+		next = "Waiting for the agent to answer"
+	case cut:
+		next = "Cut over"
+	case cutting:
+		next = "Cutting over now"
+	case err:
+		next = "Drive copy failed"
+	case copying && seeded:
+		next = "Copying changes"
+	case copying:
+		next = "Finishing the first copy"
+	case seeded:
+		next = "Test failover or cut over"
+	default:
+		next = "Finishing the first copy"
+	}
+	return []string{s0, s1, s2, s3, trkTodo}, next
+}
+
+// rpProgress is rpProgressCell's short form: the bar's tone and percent,
+// the few words and what follows them, and the full line for the tooltip.
+type rpProgress struct {
+	Tone  string
+	Pct   int
+	Word  string
+	Keep  []string
+	Line  string
+	Empty bool
+}
+
+func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
+	st := j.Status
+	var chunks, done int
+	var read, sent, size, wt, wd float64
+	for _, d := range st.Disks {
+		chunks += d.Chunks
+		done += d.Done
+		read += float64(d.Read)
+		sent += float64(d.Sent)
+		size += float64(d.Size)
+		if cv := diskCover(d); cv >= 0 {
+			wt += float64(d.DiskSize)
+			wd += cv * float64(d.DiskSize)
+		} else {
+			wt += float64(d.WorkTotal)
+			wd += float64(d.WorkDone)
+		}
+	}
+	running := st.State == "syncing" || st.State == "cutting-over"
+	first := rpTime(st.RecoveryPoint) == ""
+	tone := map[string]string{"error": "danger", "paused": "", "held": "", "cut-over": "good"}
+	t, ok := tone[st.State]
+	if !ok {
+		switch {
+		case running:
+			t = "active"
+		case rpJobBucket(j) == "behind":
+			t = "warning"
+		default:
+			t = "good"
+		}
+	}
+	byData := running && wt > 0
+	pct := 0
+	switch {
+	case byData:
+		pct = int(wd * 100 / wt)
+		if pct > 100 {
+			pct = 100
+		}
+	case chunks > 0:
+		pct = done * 100 / chunks
+	case running:
+	case st.Rounds > 0:
+		pct = 100
+	}
+	speed, left := "measuring speed", ""
+	if meter != nil {
+		if byData {
+			speed, left = meter.Measure(j.Spec.ID, wd, wd, wt, now)
+		} else {
+			speed, left = meter.Measure(j.Spec.ID, read, float64(done), float64(chunks), now)
+		}
+	}
+	p := rpProgress{Tone: t, Pct: pct}
+	round := "Round " + strconv.Itoa(st.Rounds+1)
+	if st.State == "cutting-over" {
+		round = "Final round"
+	}
+	switch {
+	case running && byData:
+		lead := round + ": "
+		if first {
+			lead = "Initial copy: "
+		}
+		p.Line = fmt.Sprintf("%s%d%%, %s of %s in use copied (%s sent after compression), %s", lead, pct, BytesShort(wd), BytesShort(wt), BytesShort(sent), speed)
+		if left != "" {
+			p.Line += ", about " + left + " left"
+		}
+	case running && first:
+		p.Line = fmt.Sprintf("Initial copy: %d%%, %s", pct, BytesShort(read))
+		if size > 0 {
+			p.Line += " of " + BytesShort(size)
+		}
+		p.Line += " copied (" + BytesShort(sent) + " sent after compression and skipping empty space), " + speed
+		if left != "" {
+			p.Line += ", " + left + " left"
+		}
+	case running:
+		p.Line = fmt.Sprintf("%s: %d%% compared, %s", round, pct, BytesShort(read))
+		if size > 0 {
+			p.Line += " of " + BytesShort(size)
+		}
+		p.Line += " checked for changes, " + BytesShort(sent) + " of changes sent, " + speed
+		if left != "" {
+			p.Line += ", " + left + " left"
+		}
+	case st.State == "error":
+		p.Line = "Failed"
+		if st.LastError != "" {
+			p.Line += ": " + st.LastError
+		}
+		p.Line += ". Retries on its own."
+	case st.State == "paused" || st.State == "held":
+		p.Line = "Paused"
+		if st.Rounds > 0 {
+			p.Line += " after " + plural(st.Rounds, "round")
+		}
+		p.Line += "."
+	case st.Rounds > 0:
+		p.Line = "Last round sent " + BytesShort(float64(st.LastSent)) + " of changes"
+		if st.LastDuration > 0 {
+			p.Line += " in " + rpAge(st.LastDuration)
+		}
+		p.Line += ". The copy matches the source as of the recovery point."
+	default:
+		p.Line = "Waiting for the first round."
+	}
+	switch {
+	case running && first:
+		p.Word = "Initial copy"
+	case running:
+		p.Word = round
+	case st.State == "error":
+		p.Word = "Failed, retries on its own"
+	case st.State == "held":
+		p.Word = "Held on the target"
+	case st.State == "paused":
+		p.Word = "Paused"
+	case st.State == "cut-over":
+		p.Word = "Cut over"
+	case rpSeeded(j):
+		p.Word = "Ready to cut over"
+	case st.Rounds > 0:
+		p.Word = "Last round " + BytesShort(float64(st.LastSent))
+	default:
+		p.Word = "Waiting for the first round"
+	}
+	if running {
+		p.Keep = append(p.Keep, strconv.Itoa(pct)+"%")
+		if byData {
+			p.Keep = append(p.Keep, BytesShort(wd)+" of "+BytesShort(wt))
+		}
+		if speed != "measuring speed" && speed != "" {
+			p.Keep = append(p.Keep, speed)
+		}
+		if left != "" {
+			p.Keep = append(p.Keep, left+" left")
+		}
+		if s := rpStallText(j); s != "" {
+			if st.Phase == "finishing" {
+				p.Word += ", verifying"
+			} else if strings.HasPrefix(s, "No progress") {
+				p.Word += ", not moving"
+			}
+			p.Line += " " + s
+		}
+	}
+	return p
+}
+
+// rpStallText is rpStallText: what a running round does while not moving.
+func rpStallText(j RpJob) string {
+	st := j.Status
+	if st.State != "syncing" && st.State != "cutting-over" {
+		return ""
+	}
+	attempt := ""
+	if st.CutoverAttempt > 1 {
+		attempt = fmt.Sprintf(" (attempt %d)", st.CutoverAttempt)
+	}
+	if st.Phase == "finishing" {
+		return "The receiver is verifying the copy" + attempt + ": it reads the whole disk back, which can take a while for a large disk."
+	}
+	idle, limit := j.IdleSeconds, st.StallAfterSeconds
+	if limit <= 0 {
+		limit = 300
+	}
+	if idle < 60 {
+		if attempt != "" {
+			return "Final round" + attempt + "."
+		}
+		return ""
+	}
+	if st.Phase == "opening" && idle < limit {
+		return "Taking the snapshots and working out what changed (" + rpAge(float64(idle)) + " so far" + attempt + "). On a large or busy disk this takes a while; the copy starts right after."
+	}
+	s := "No progress for " + rpAge(float64(idle)) + attempt + ". "
+	if idle < limit {
+		s += "If nothing moves for " + rpAge(float64(limit)) + ", the agent stops this round and tries again, carrying on from where it stopped."
+	} else {
+		s += "The agent is stopping this round to try again."
+	}
+	return s + " Show log has the details."
+}
+
+// rpRecoveryCell is the Recovery point column: the age and the small hint
+// under it.
+func rpRecoveryCell(j RpJob) (text, hint string, warn bool) {
+	if r := j.Recovery; r != nil {
+		text = "Unknown"
+		if r.AgeSeconds >= 0 {
+			text = rpAge(float64(r.AgeSeconds)) + " old"
+		}
+		switch {
+		case r.ClockError:
+			hint, warn = "Check clocks", true
+		case r.Stale:
+			hint, warn = "Last known", true
+		case r.VerifiedAgeSeconds >= 0 && r.VerifiedCurrent:
+			hint = "Verified " + rpAge(float64(r.VerifiedAgeSeconds)) + " ago"
+		case r.VerifiedAgeSeconds >= 0:
+			hint = "Last verified " + rpAge(float64(r.VerifiedAgeSeconds)) + " ago"
+		}
+		return
+	}
+	if j.RPOSeconds >= 0 && rpTime(j.Status.RecoveryPoint) != "" {
+		return rpAge(float64(j.RPOSeconds)) + " old", "", false
+	}
+	return "None yet", "", false
+}
+
+// rpNextRound is the Next round column.
+func rpNextRound(j RpJob, stale bool, now time.Time) string {
+	st := j.Status
+	switch {
+	case stale:
+		return "When the agent answers"
+	case st.State == "cut-over":
+		return "None"
+	case st.State == "paused":
+		return "On resume"
+	case j.Spec.CutoverAt != "":
+		return "Cutover " + FmtWhen(j.Spec.CutoverAt, now, false, false)
+	case st.State == "syncing":
+		return "Now"
+	}
+	if w := rpTime(st.NextRun); w != "" {
+		return FmtWhen(w, now, false, false)
+	}
+	return "Soon"
+}
+
+// Agent state chips (agentState in renderRpAgents).
+type rpAgentChip struct {
+	Text, Tone string
+	Pair       bool
+	Start      bool
+}
+
+var reRefused = regexp.MustCompile(`(?i)actively refused|connection refused`)
+var reAgentKey = regexp.MustCompile(`(?i)agent key`)
+
+func rpIsLinux(a RpAgentRow) bool {
+	return strings.Contains(strings.ToLower(a.Live.Platform+" "+a.OS), "linux")
+}
+
+// rpAgentStopped is rpAgentStopped: a Windows agent whose port refuses.
+func rpAgentStopped(a RpAgentRow) bool {
+	return !a.Live.Reachable && !rpIsLinux(a) && reRefused.MatchString(a.Live.Error)
+}
+
+func rpAgentState(a RpAgentRow) rpAgentChip {
+	switch {
+	case a.Live.Reachable:
+		return rpAgentChip{Text: "Agent OK", Tone: "good"}
+	case reAgentKey.MatchString(a.Live.Error):
+		return rpAgentChip{Text: "Needs pairing", Tone: "warning", Pair: true}
+	case rpAgentStopped(a):
+		return rpAgentChip{Text: "Agent stopped", Tone: "warning", Start: true}
+	}
+	return rpAgentChip{Text: "Not answering", Tone: "warning"}
+}
+
+// rpVerParts is rpVerParts: a test build sorts before its release.
+func rpVerParts(v string) []int {
+	m := regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:-test\.(\d+))?`).FindStringSubmatch(v)
+	if m == nil {
+		return nil
+	}
+	out := make([]int, 4)
+	for i := 0; i < 3; i++ {
+		out[i], _ = strconv.Atoi(m[i+1])
+	}
+	out[3] = 1000000000
+	if m[4] != "" {
+		out[3], _ = strconv.Atoi(m[4])
+	}
+	return out
+}
+
+// rpOlder is rpOlder: v is older than the console's version.
+func rpOlder(v, console string) bool {
+	a, b := rpVerParts(v), rpVerParts(console)
+	if a == nil || b == nil {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	return false
+}
+
+// rpNeedsUpdate is rpNeedsUpdate.
+func rpNeedsUpdate(a RpAgentRow, console string) bool {
+	return a.Live.Reachable && rpOlder(a.Live.Version, console) && !rpIsLinux(a)
+}
+
+// rpCanDirectUpdate is rpCanDirectUpdate.
+func rpCanDirectUpdate(a RpAgentRow) bool {
+	return !rpIsLinux(a) && (a.DirectUpdate || a.Live.DirectUpdate)
+}
+
+// rpHostPort splits an agent's address into its host and port.
+func rpHostPort(addr string) (host, port string) {
+	if m := regexp.MustCompile(`^(.*):(\d+)$`).FindStringSubmatch(addr); m != nil && !strings.Contains(m[1], ":") {
+		return m[1], m[2]
+	}
+	return addr, ""
+}
+
+// rpTargetStatus is a target's state chip (renderRpAgents' targets view).
+func rpTargetStatus(t RpTargetRow) (text, tone string) {
+	reach := t.Live.Reachable || t.IsLocal
+	info := t.Live.Info
+	switch {
+	case !reach:
+		return "Not answering", "danger"
+	case info != nil && info.LiveCutRunning:
+		return "Cutting over", "info"
+	case info != nil && info.VolSyncRunning:
+		return "Copying drives", "info"
+	}
+	return "Ready", "good"
+}
+
+func rpTargetType(t RpTargetRow) string {
+	switch {
+	case t.Live.Info != nil && t.Live.Info.IsHyperV:
+		return "Hyper-V host"
+	case t.IsLocal || t.Live.Reachable:
+		return "Windows target"
+	}
+	return "Paired target"
+}
+
+func rpTargetHost(addr string) string {
+	h, _ := rpHostPort(strings.Trim(strings.TrimSpace(addr), "[]"))
+	return strings.ToLower(h)
+}
+
+// rpTargetForJob is rpTargetForJob, by the job's receiver: its thumbprint,
+// address or host name.
+func rpTargetForJob(targets []RpTargetRow, j RpJob) *RpTargetRow {
+	rc := j.Spec.Receiver
+	if j.Spec.Local || rc.Address == "" && rc.Thumbprint == "" {
+		return nil
+	}
+	tp := thumbHex(rc.Thumbprint)
+	for i := range targets {
+		if tp != "" && thumbHex(targets[i].Thumb) == tp {
+			return &targets[i]
+		}
+	}
+	addr := strings.ToLower(strings.TrimSpace(rc.Address))
+	for i := range targets {
+		if addr != "" && strings.ToLower(strings.TrimSpace(targets[i].Address)) == addr {
+			return &targets[i]
+		}
+	}
+	host := rpTargetHost(rc.Address)
+	for i := range targets {
+		if host != "" && (rpTargetHost(targets[i].Address) == host || rpTargetHost(targets[i].Name) == host) {
+			return &targets[i]
+		}
+	}
+	return nil
+}
+
+// rpTargetJobsCount is how many jobs send to t.
+func rpTargetJobsCount(st *RpFull, t RpTargetRow) int {
+	n := 0
+	for _, a := range st.Agents {
+		for _, j := range a.Live.Jobs {
+			if t.IsLocal {
+				if j.Spec.Local {
+					n++
+				}
+				continue
+			}
+			if x := rpTargetForJob(st.Targets, j); x != nil && x.ID == t.ID {
+				n++
+			}
+		}
+	}
+	return n
+}

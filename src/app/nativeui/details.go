@@ -70,6 +70,12 @@ func (p *DetailsPane) SetHead(title, meta string, chips ...Widget) {
 	p.badges.Children = chips
 }
 
+// SansTitle shows the title in the page's sans .dp-title style
+// (Replicate servers' pane: 650 weight, about 11 px CSS, so 12 here).
+func (p *DetailsPane) SansTitle() {
+	p.title.Mono, p.title.Size, p.title.Weight = false, 12.5, WeightSemibold
+}
+
 // SetTools sets the head's right-hand controls.
 func (p *DetailsPane) SetTools(tools ...Widget) { p.tools.Children = tools }
 

@@ -1,0 +1,1063 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Replicate is the native Build & Move > Replicate servers screen
+// (#tabReplication): the summary tiles, the Jobs, Sources and Targets lists,
+// and the pinned details pane with the selected job's drive cards and Tasks.
+// It reads GET /api/repl/state every 4 seconds, as rpRefresh does.
+type Replicate struct {
+	ui.Node
+	api      API
+	Post     func(fn func())
+	Relayout func()
+	Now      func() time.Time
+	// Jobs opens the native forms Jobs already has (Cut over…, Test
+	// failover…) on this screen, and Open in Jobs.
+	Jobs *Jobs
+	// OpenJobs shows a row in Jobs (asOpenFor).
+	OpenJobs func(key string)
+	// OpenTool opens another tool (Start VMs from copies).
+	OpenTool func(tool string)
+	// NewMigration starts New migration with servers picked (nwStartWith).
+	NewMigration func()
+
+	mu      sync.Mutex
+	state   *RpFull
+	loadErr string
+	loaded  bool
+	busy    bool
+	// view is jobs, agents (Sources) or targets; filter is the tile.
+	view, filter string
+	// arm is Remove from list waiting for its second press.
+	arm   map[string]bool
+	note  string
+	isErr bool
+	meter *RateMeter
+	// vs is this computer's live move plan (GET /api/repl/volsync), for the
+	// drives a job copies as files.
+	vs *VSState
+
+	tiles   *StatTiles
+	views   *ViewPills
+	runbook *ui.Button
+	errLine *ui.Label
+	fbar    *NoteBox
+	fbarTxt *ui.Label
+	list    *ui.List
+	pane    *ui.DetailsPane
+	body    *ui.Box
+	tasks   *ui.TaskList
+	count   *ui.Label
+	keys    []string
+	stop    chan struct{}
+	ctx     *ui.Ctx
+	fixAt   map[string]ui.Rect
+	// lastDrawer is the last confirmation opened (tests).
+	lastDrawer *rpConfirmUI
+}
+
+type rpConfirmUI struct {
+	tick *ui.ConfirmTick
+	run  *ui.Button
+}
+
+// RpTiles are the summary tiles (renderRp's rpSummary): key, label, tone.
+var RpTiles = [][3]string{{"agents", "Servers", ""}, {"unreachable", "Not answering", "warning"}, {"jobs", "Jobs", ""}, {"healthy", "Up to date", "good"}, {"behind", "Behind", "warning"}, {"failing", "Failing", "danger"}, {"paused", "Paused", ""}, {"cutover", "Cut over", ""}, {"alerts", "Alerts", ""}}
+
+var rpFilterNames = map[string]string{"alerts": "Jobs with open alerts", "agents": "All servers", "unreachable": "Servers not answering", "jobs": "All jobs", "healthy": "Jobs up to date (initial copy complete, within their recovery point limit)", "behind": "Jobs behind their recovery point limit", "failing": "Failing jobs", "paused": "Paused jobs", "cutover": "Jobs cut over"}
+
+// NewReplicate builds the screen; Start begins reading.
+func NewReplicate(api API) *Replicate {
+	r := &Replicate{api: api, Now: time.Now, view: "jobs", arm: map[string]bool{}, meter: &RateMeter{}, fixAt: map[string]ui.Rect{}}
+	r.tiles = &StatTiles{Tiles: RpTiles, Counts: map[string]int{}, hover: -1}
+	r.tiles.OnPick = r.setFilter
+	r.views = &ViewPills{Items: [][2]string{{"jobs", "Jobs"}, {"agents", "Sources"}, {"targets", "Targets"}}, Selected: "jobs"}
+	r.views.OnPick = r.setView
+	newJob := ui.PrimaryButton("New job", func() { r.newJob("") })
+	newJob.Icon = "plus"
+	add := ui.SecondaryButton("Add a server", "plus", func() { r.addServer() })
+	r.runbook = ui.SecondaryButton("Write runbook", "", func() { r.writeRunbook() })
+	r.runbook.Tooltip = "Writes the replication runbook (HTML and Word) for every job into the output folder"
+	bar := ui.HBox(8, r.views, newJob, add, r.runbook, ui.Spacer())
+	bar.Align = ui.AlignCenter
+	r.errLine = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	r.errLine.Wrap, r.errLine.Hidden = true, true
+	r.fbarTxt = ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)
+	r.fbarTxt.Shrink = true
+	r.fbar = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 4, Right: 10, Bottom: 4, Left: 10}}
+	r.fbar.Children = []ui.Widget{ui.HBox(6, r.fbarTxt, ui.NewLinkButton("Show all", func() { r.filter = ""; r.refresh() }), ui.Spacer())}
+	r.fbar.Hidden = true
+	r.list = ui.NewList(r.jobColumns(), func() []string { return r.keys })
+	r.list.RowH, r.list.Grow = 28.5, 1
+	r.list.Empty = "No jobs yet. New job picks a server and what to copy."
+	r.list.OnSelect = func(string) { r.note = ""; r.showPane() }
+	r.body = ui.VBox(8)
+	r.tasks = &ui.TaskList{Head: "Tasks"}
+	r.pane = ui.NewDetailsPane(r.body, r.tasks)
+	r.pane.SansTitle()
+	r.count = ui.Text("", 11.5, ui.WeightSemibold, ui.ToneText)
+	card := ui.NewToolCard("Replicate whole servers", r.openAbout, r.tiles, bar, r.errLine, r.fbar, r.list, r.pane, r.count)
+	card.Grow = 1
+	r.Children = []ui.Widget{card}
+	r.Grow = 1
+	r.refresh()
+	return r
+}
+
+func (r *Replicate) onUI(fn func()) {
+	if r.Post != nil {
+		r.Post(fn)
+	} else {
+		fn()
+	}
+}
+
+func (r *Replicate) relayout() {
+	if r.Relayout != nil {
+		r.Relayout()
+	} else if r.ctx != nil && r.ctx.UI != nil {
+		r.ctx.UI.Layout()
+	}
+}
+
+// Start reads /api/repl/state now and every 4 seconds until Stop.
+func (r *Replicate) Start() {
+	if r.stop != nil {
+		return
+	}
+	r.stop = make(chan struct{})
+	stop := r.stop
+	go func() {
+		for {
+			r.load()
+			select {
+			case <-stop:
+				return
+			case <-time.After(4 * time.Second):
+			}
+		}
+	}()
+}
+
+// Stop ends the reading.
+func (r *Replicate) Stop() {
+	if r.stop != nil {
+		close(r.stop)
+		r.stop = nil
+	}
+}
+
+func (r *Replicate) load() {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var st RpFull
+	err := r.api.Get(ctx, "/api/repl/state", &st)
+	var vs *VSState
+	if err == nil && st.Summary.Jobs+rpJobCount(&st) > 0 {
+		var v VSState
+		if r.api.Get(ctx, "/api/repl/volsync", &v) == nil {
+			vs = &v
+		}
+	}
+	r.onUI(func() {
+		r.loaded = true
+		r.vs = vs
+		if err != nil {
+			r.loadErr = err.Error()
+		} else {
+			r.loadErr, r.state = "", &st
+		}
+		r.refresh()
+		r.relayout()
+	})
+}
+
+// ShowView picks Jobs, Sources or Targets (setRpView), as the cards of New
+// migration open the screen on Jobs.
+func (r *Replicate) ShowView(v string) { r.setView(v) }
+
+func (r *Replicate) setView(v string) {
+	if v != "agents" && v != "targets" {
+		v = "jobs"
+	}
+	r.view, r.views.Selected = v, v
+	r.list.Columns = r.columns()
+	r.list.Selected = ""
+	r.refresh()
+	r.relayout()
+}
+
+// setFilter is setRpFilter: a tile filters the list to what it counts;
+// the same tile again, or Show all, clears it.
+func (r *Replicate) setFilter(name string) {
+	if name == "alerts" {
+		if r.filter == "alerts" {
+			r.filter = ""
+		} else {
+			r.filter = "alerts"
+		}
+		r.refresh()
+		r.relayout()
+		return
+	}
+	if r.filter == name || name == "agents" || name == "jobs" {
+		r.filter = ""
+	} else {
+		r.filter = name
+	}
+	want := "jobs"
+	if name == "agents" || name == "unreachable" {
+		want = "agents"
+	}
+	if want != r.view {
+		r.view, r.views.Selected = want, want
+		r.list.Columns = r.columns()
+	}
+	r.refresh()
+	r.relayout()
+}
+
+func (r *Replicate) agents() []RpAgentRow {
+	if r.state == nil {
+		return nil
+	}
+	return r.state.Agents
+}
+
+func (r *Replicate) agent(id string) (RpAgentRow, bool) {
+	for _, a := range r.agents() {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return RpAgentRow{}, false
+}
+
+func (r *Replicate) job(agentID, jobID string) (RpAgentRow, RpJob, bool) {
+	a, ok := r.agent(agentID)
+	if !ok {
+		return a, RpJob{}, false
+	}
+	for _, j := range a.Live.Jobs {
+		if j.Spec.ID == jobID {
+			return a, j, true
+		}
+	}
+	return a, RpJob{}, false
+}
+
+func (r *Replicate) target(id string) (RpTargetRow, bool) {
+	if r.state != nil {
+		for _, t := range r.state.Targets {
+			if t.ID == id {
+				return t, true
+			}
+		}
+	}
+	return RpTargetRow{}, false
+}
+
+// rpKeyParts splits a list key: "j|agent|job", "a|agent" or "t|target".
+func rpKeyParts(k string) (kind, a, b string) {
+	p := strings.SplitN(k, "|", 3)
+	kind = p[0]
+	if len(p) > 1 {
+		a = p[1]
+	}
+	if len(p) > 2 {
+		b = p[2]
+	}
+	return
+}
+
+func (r *Replicate) alertJobs() map[string]bool {
+	out := map[string]bool{}
+	for _, a := range r.agents() {
+		for _, al := range a.Live.Alerts {
+			if !al.Cleared && al.Job != "" {
+				out[al.Job] = true
+			}
+		}
+	}
+	return out
+}
+
+func (r *Replicate) jobMatches(j RpJob, alerts map[string]bool) bool {
+	switch r.filter {
+	case "alerts":
+		return alerts[j.Spec.ID]
+	case "", "agents", "jobs", "unreachable":
+		return true
+	}
+	return rpJobBucket(j) == r.filter
+}
+
+// refresh recomputes the tiles, the rows and the pane.
+func (r *Replicate) refresh() {
+	st := r.state
+	sum := RpSummary{}
+	if st != nil {
+		sum = st.Summary
+		n := map[string]int{}
+		jobs := 0
+		for _, a := range st.Agents {
+			for _, j := range a.Live.Jobs {
+				jobs++
+				n[rpJobBucket(j)]++
+			}
+		}
+		if jobs > 0 {
+			sum.Jobs, sum.Healthy, sum.Behind, sum.Failing, sum.Paused, sum.CutOver = jobs, n["healthy"], n["behind"], n["failing"], n["paused"], n["cutover"]
+		}
+	}
+	r.tiles.Counts = map[string]int{"agents": sum.Agents, "unreachable": sum.Unreachable, "jobs": sum.Jobs, "healthy": sum.Healthy, "behind": sum.Behind, "failing": sum.Failing, "paused": sum.Paused, "cutover": sum.CutOver, "alerts": sum.Alerts}
+	r.tiles.Hidden = sum.Agents == 0 && sum.Jobs == 0
+	r.runbook.Disabled = r.busy || sum.Jobs == 0
+	switch {
+	case r.loadErr != "":
+		r.errLine.Text = "The replication state could not be read: " + r.loadErr + ". It is read again every few seconds."
+	case st != nil && st.Error != "":
+		r.errLine.Text = "The console's records could not be opened: " + st.Error
+	default:
+		r.errLine.Text = ""
+	}
+	r.errLine.Hidden = r.errLine.Text == ""
+	r.keys = r.rowKeys()
+	r.fbar.Hidden = r.filter == "" || r.view == "targets"
+	if !r.fbar.Hidden {
+		r.fbarTxt.Text = rpFilterNames[r.filter] + ": " + r.filterCount()
+	}
+	switch {
+	case !r.loaded:
+		r.list.Empty = "Reading the replication state…"
+	case r.view == "targets":
+		r.list.Empty = "No target servers yet. Add a server adds the server that receives the copies."
+	case r.filter != "":
+		r.list.Empty = "Nothing matches. Show all to see every job."
+	case len(r.agents()) == 0:
+		r.list.Empty = "No servers yet. New job installs the agent on the server you are moving."
+	default:
+		r.list.Empty = "No jobs yet. New job picks a server and what to copy."
+	}
+	nt := 0
+	if st != nil {
+		nt = len(st.Targets)
+	}
+	switch {
+	case r.view == "targets" && nt > 0:
+		r.count.Text = plural(nt, "target server")
+	case r.view != "targets" && len(r.agents()) > 0:
+		r.count.Text = plural(len(r.agents()), "server") + ", " + plural(sum.Jobs, "job")
+	default:
+		r.count.Text = ""
+	}
+	r.count.Hidden = r.count.Text == ""
+	if !contains(r.keys, r.list.Selected) {
+		r.list.Selected = r.firstPick()
+	}
+	r.showPane()
+}
+
+func (r *Replicate) filterCount() string {
+	if r.filter == "unreachable" {
+		return plural(len(r.keys), "server")
+	}
+	n := 0
+	for _, k := range r.keys {
+		if strings.HasPrefix(k, "j|") {
+			n++
+		}
+	}
+	return plural(n, "job")
+}
+
+// rowKeys is renderRpAgents' rows for the view and filter.
+func (r *Replicate) rowKeys() []string {
+	var keys []string
+	if r.view == "targets" {
+		if r.state != nil {
+			for _, t := range r.state.Targets {
+				keys = append(keys, "t|"+t.ID)
+			}
+		}
+		return keys
+	}
+	alerts := r.alertJobs()
+	agents := r.agents()
+	if r.filter != "" {
+		var keep []RpAgentRow
+		for _, a := range agents {
+			if r.filter == "unreachable" {
+				if !a.Live.Reachable {
+					keep = append(keep, a)
+				}
+				continue
+			}
+			for _, j := range a.Live.Jobs {
+				if r.jobMatches(j, alerts) {
+					keep = append(keep, a)
+					break
+				}
+			}
+		}
+		agents = keep
+	}
+	if r.view == "agents" {
+		for _, a := range agents {
+			keys = append(keys, "a|"+a.ID)
+		}
+		return keys
+	}
+	for _, a := range agents {
+		for _, j := range a.Live.Jobs {
+			if r.jobMatches(j, alerts) {
+				keys = append(keys, "j|"+a.ID+"|"+j.Spec.ID)
+			}
+		}
+	}
+	if r.filter == "" {
+		for _, a := range agents {
+			if len(a.Live.Jobs) == 0 {
+				keys = append(keys, "a|"+a.ID)
+			}
+		}
+	}
+	return keys
+}
+
+// firstPick is rpPaneRender's choice: a failing or behind job first, then
+// the first job, then the first row.
+func (r *Replicate) firstPick() string {
+	for _, k := range r.keys {
+		if kind, a, b := rpKeyParts(k); kind == "j" {
+			if _, j, ok := r.job(a, b); ok && (j.Status.State == "error" || rpJobBucket(j) == "behind") {
+				return k
+			}
+		}
+	}
+	for _, k := range r.keys {
+		if strings.HasPrefix(k, "j|") {
+			return k
+		}
+	}
+	if len(r.keys) > 0 {
+		return r.keys[0]
+	}
+	return ""
+}
+
+func (r *Replicate) columns() []*ui.ListColumn {
+	switch r.view {
+	case "agents":
+		return r.agentColumns()
+	case "targets":
+		return r.targetColumns()
+	}
+	return r.jobColumns()
+}
+
+func (r *Replicate) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
+
+func (r *Replicate) Layout(x *ui.Ctx, rc ui.Rect) {
+	r.ctx = x
+	r.Bounds = rc
+	in := rc.Inset(ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7})
+	r.Children[0].Layout(x, in)
+}
+
+func (r *Replicate) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &r.Node) }
+
+func (r *Replicate) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+func (r *Replicate) openAbout() {
+	if r.ctx == nil {
+		return
+	}
+	paras := []string{
+		"Install the replication agent on the servers you are moving, physical or virtual, then keep every disk copied to the new machine until you cut over. Each round sends only what changed since the last one.",
+		"Jobs shows one line per job, Sources one line per server with the agent, and Targets the servers that receive the copies. Pick a line to see its details and tasks below the list.",
+		"Alerts: a job raises an alert when its recovery point is older than its RPO limit, when three rounds fail in a row, or when a cutover is rolled back.",
+	}
+	var kids []ui.Widget
+	for _, p := range paras {
+		kids = append(kids, formHelp(p))
+	}
+	closeBtn := ui.SecondaryButton("Close", "", nil)
+	d := ui.NewDrawer("About Replicate servers", ui.VBox(10, kids...), closeBtn)
+	cl := d.Open(r.ctx)
+	closeBtn.OnClick = cl
+}
+
+// ViewPills is .vm-views: round buttons, the picked one filled blue.
+type ViewPills struct {
+	ui.Node
+	Items    [][2]string // key, label
+	Selected string
+	OnPick   func(key string)
+	hover    int
+	rects    []ui.Rect
+}
+
+func (v *ViewPills) font(x *ui.Ctx) ui.Font {
+	return x.Theme.SansFont(math.Max(10.5, 12*x.Fz()), ui.WeightSemibold)
+}
+
+func (v *ViewPills) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
+	f, w := v.font(x), 0.0
+	for i, it := range v.Items {
+		if i > 0 {
+			w += 6
+		}
+		w += x.Measure(f, it[1]).W + 28
+	}
+	return ui.Size{W: w, H: 32 * x.Fz()}
+}
+
+func (v *ViewPills) Layout(x *ui.Ctx, r ui.Rect) {
+	v.Bounds = r
+	f, px := v.font(x), r.X
+	v.rects = v.rects[:0]
+	for _, it := range v.Items {
+		w := x.Measure(f, it[1]).W + 28
+		v.rects = append(v.rects, ui.Rect{X: px, Y: r.Y, W: w, H: r.H})
+		px += w + 6
+	}
+}
+
+func (v *ViewPills) Paint(x *ui.Ctx, c ui.Canvas) {
+	t, f := x.Theme, v.font(x)
+	for i, rc := range v.rects {
+		on := v.Items[i][0] == v.Selected
+		fill, line, ink := ui.Hex("#ffffff"), ui.Hex("#cfd8e4"), ui.Hex("#334156")
+		if !on && x.Hovered(v) && v.hover == i {
+			fill = ui.Hex("#f5f7fa")
+		}
+		if on {
+			fill, line, ink = t.Primary, t.Primary, ui.Hex("#ffffff")
+		}
+		c.FillRoundRect(rc, rc.H/2, t.Themed(fill, ui.TwinFill))
+		c.StrokeRoundRect(rc, rc.H/2, 1, t.Themed(line, ui.TwinFill))
+		if on {
+			ui.TextCentered(c, f, ink, rc.X+14, rc, v.Items[i][1])
+		} else {
+			ui.TextCentered(c, f, t.Themed(ink, ui.TwinText), rc.X+14, rc, v.Items[i][1])
+		}
+	}
+}
+
+func (v *ViewPills) Event(x *ui.Ctx, e *ui.Event) bool {
+	at := -1
+	for i, rc := range v.rects {
+		if rc.Contains(e.Pos) {
+			at = i
+		}
+	}
+	switch e.Kind {
+	case ui.MouseMove:
+		if at != v.hover {
+			v.hover = at
+			x.Invalidate()
+		}
+		return at >= 0
+	case ui.MouseDown:
+		return at >= 0
+	case ui.MouseUp:
+		if at >= 0 && v.OnPick != nil {
+			v.OnPick(v.Items[at][0])
+		}
+		return at >= 0
+	}
+	return false
+}
+
+// paintTrack draws statusTrack's five arrow steps (.vm-track) at x in
+// cell and returns where they end.
+func paintTrack(x *ui.Ctx, c ui.Canvas, states []string, at float64, cell ui.Rect) float64 {
+	t := x.Theme
+	f := t.SansFont(10.5, ui.WeightNormal)
+	fb := t.SansFont(10.5, ui.WeightSemibold)
+	h := 16.0
+	y := cell.Y + (cell.H-h)/2
+	for i, name := range TrackStages {
+		st := trkTodo
+		if i < len(states) {
+			st = states[i]
+		}
+		fill, ink, font := ui.Hex("#eef1f5"), ui.Hex("#7a889b"), f
+		switch st {
+		case trkDone:
+			fill, ink = ui.Hex("#dcefe3"), ui.Hex("#1d6b43")
+		case trkCurrent:
+			fill, ink, font = ui.Hex("#2563eb"), ui.Hex("#ffffff"), fb
+		case trkFailed:
+			fill, ink, font = ui.Hex("#c0392b"), ui.Hex("#ffffff"), fb
+		case trkWarn:
+			fill, ink, font = ui.Hex("#fdf0d5"), ui.Hex("#8a5a00"), fb
+		case trkSkip:
+			fill, ink = ui.Hex("#f6f7f9"), ui.Hex("#9aa6b5")
+		}
+		w := c.MeasureText(font, name).W + 16
+		if at+w > cell.Right() {
+			break
+		}
+		left := 5.0
+		if i == 0 {
+			left = 0
+		}
+		poly := []ui.Point{{X: at, Y: y}, {X: at + w - 5, Y: y}, {X: at + w, Y: y + h/2}, {X: at + w - 5, Y: y + h}, {X: at, Y: y + h}, {X: at + left, Y: y + h/2}}
+		if st == trkCurrent || st == trkFailed {
+			c.FillPath([][]ui.Point{poly}, fill)
+		} else {
+			c.FillPath([][]ui.Point{poly}, t.Themed(fill, ui.TwinFill))
+		}
+		col := ink
+		if st != trkCurrent && st != trkFailed {
+			col = t.Themed(ink, ui.TwinText)
+		}
+		ui.TextCentered(c, font, col, at+9, ui.Rect{X: at, Y: y, W: w, H: h}, name)
+		if st == trkSkip {
+			tw := c.MeasureText(font, name).W
+			c.FillRect(ui.Rect{X: at + 9, Y: y + h/2, W: tw, H: 1}, col)
+		}
+		at += w + 2
+	}
+	return at
+}
+
+// paintRowButton draws a row's small button (.dp-fix), primary or not,
+// and returns its rectangle.
+func paintRowButton(x *ui.Ctx, c ui.Canvas, text string, primary bool, at float64, cell ui.Rect) ui.Rect {
+	if !primary {
+		return paintFix(x, c, text, at, cell)
+	}
+	t := x.Theme
+	f := t.SansFont(12, ui.WeightSemibold)
+	w := c.MeasureText(f, text).W + 20
+	if at+w > cell.Right() {
+		at = cell.Right() - w
+	}
+	b := ui.Rect{X: at, Y: cell.Y + (cell.H-22)/2, W: w, H: 22}
+	c.FillRoundRect(b, 6, t.Primary)
+	ui.TextCentered(c, f, ui.Hex("#ffffff"), b.X+10, b, text)
+	return b
+}
+
+// paintChipAt draws a chip at x, centered in cell, and returns its width.
+func paintChipAt(x *ui.Ctx, c ui.Canvas, ch *ui.Chip, at float64, cell ui.Rect) float64 {
+	s := ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)})
+	if at+s.W > cell.Right() {
+		return 0
+	}
+	ch.Layout(x, ui.Rect{X: at, Y: cell.Y + (cell.H-s.H)/2, W: s.W, H: s.H})
+	ch.Paint(x, c)
+	return s.W
+}
+
+var rpChipTone = map[string]ui.ChipTone{"good": ui.ChipGood, "warning": ui.ChipWarning, "danger": ui.ChipDanger, "info": ui.ChipActive, "active": ui.ChipActive, "": ui.ChipNeutral}
+
+// agentFix is the agent's fix button in its row: Pair again, Start agent
+// or Update agent.
+func (r *Replicate) agentFix(a RpAgentRow) (text string, run func()) {
+	st := rpAgentState(a)
+	up := RpAgentUpdates{}
+	console := ""
+	if r.state != nil {
+		up, console = r.state.AgentUpdates, r.state.ConsoleVersion
+	}
+	running := r.state != nil && r.state.Pushing && up.Running == a.ID
+	if running {
+		return "", nil
+	}
+	switch {
+	case st.Pair:
+		return "Pair again", func() { r.repair(a, "pair") }
+	case st.Start:
+		return "Start agent", func() { r.repair(a, "start") }
+	}
+	if _, wait := up.Waiting[a.ID]; wait {
+		return "", nil
+	}
+	if rpNeedsUpdate(a, console) {
+		return "Update agent", func() { r.repair(a, "update") }
+	}
+	return "", nil
+}
+
+// agentChips are the chips after the server's name in its row.
+func (r *Replicate) agentChips(a RpAgentRow) []*ui.Chip {
+	st := rpAgentState(a)
+	chips := []*ui.Chip{ui.NewChip(st.Text, rpChipTone[st.Tone])}
+	if r.state == nil {
+		return chips
+	}
+	up := r.state.AgentUpdates
+	switch {
+	case r.state.Pushing && up.Running == a.ID:
+		t := "Pairing agent…"
+		if a.Live.Reachable {
+			t = "Updating agent…"
+		} else if st.Start {
+			t = "Starting agent…"
+		}
+		chips = append(chips, ui.NewChip(t, ui.ChipActive))
+	case hasKey(up.Waiting, a.ID):
+		chips = append(chips, ui.NewChip("Update queued", ui.ChipActive))
+	case rpNeedsUpdate(a, r.state.ConsoleVersion):
+		chips = append(chips, ui.NewChip("Out of date", ui.ChipWarning))
+	}
+	return chips
+}
+
+func hasKey[V any](m map[string]V, k string) bool { _, ok := m[k]; return ok }
+
+// paintServer draws the server cell: the name (600), its agent chips and
+// its fix button.
+func (r *Replicate) paintServer(x *ui.Ctx, c ui.Canvas, key string, a RpAgentRow, cell ui.Rect) {
+	f := x.Theme.SansFont(12.5, ui.WeightSemibold)
+	name := ui.TextFits(c, f, agentName(a), math.Max(60, cell.W*0.45))
+	ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, name)
+	px := cell.X + c.MeasureText(f, name).W + 8
+	for _, ch := range r.agentChips(a) {
+		w := paintChipAt(x, c, ch, px, cell)
+		if w == 0 {
+			break
+		}
+		px += w + 4
+	}
+	if text, run := r.agentFix(a); run != nil && px < cell.Right() {
+		r.fixAt[key] = paintRowButton(x, c, text, true, px, cell)
+	} else {
+		delete(r.fixAt, key)
+	}
+}
+
+func (r *Replicate) clickFix(key string, p ui.Point) bool {
+	b, ok := r.fixAt[key]
+	if !ok || !b.Contains(p) {
+		return false
+	}
+	_, id, _ := rpKeyParts(key)
+	if a, ok := r.agent(id); ok {
+		if _, run := r.agentFix(a); run != nil {
+			run()
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Replicate) rowJob(k string) (RpAgentRow, RpJob, bool) {
+	kind, a, b := rpKeyParts(k)
+	if kind != "j" {
+		ag, ok := r.agent(a)
+		return ag, RpJob{}, ok && false
+	}
+	return r.job(a, b)
+}
+
+func (r *Replicate) rowAgent(k string) (RpAgentRow, bool) {
+	_, a, _ := rpKeyParts(k)
+	return r.agent(a)
+}
+
+// jobColumns is the Jobs view: Job, Server, State, Progress, Recovery
+// point, Next round and the row's button.
+func (r *Replicate) jobColumns() []*ui.ListColumn {
+	jobText := func(k string) string {
+		if _, j, ok := r.rowJob(k); ok {
+			return j.Spec.Name
+		}
+		return "No job yet"
+	}
+	name := &ui.ListColumn{Key: "job", Title: "Job", Width: 191, Text: jobText}
+	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		_, _, ok := r.rowJob(k)
+		f := x.Theme.SansFont(12.5, ui.WeightNormal)
+		col := x.Theme.Ink
+		if !ok {
+			col = x.Theme.Themed(ui.Hex("#52647c"), ui.TwinText)
+		}
+		ui.TextCentered(c, f, col, cell.X, cell, ui.TextFits(c, f, jobText(k), cell.W))
+	}
+	server := &ui.ListColumn{Key: "server", Title: "Server", Width: 336, Text: func(k string) string { a, _ := r.rowAgent(k); return agentName(a) }}
+	server.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		if a, ok := r.rowAgent(k); ok {
+			r.paintServer(x, c, k, a, cell)
+		}
+	}
+	server.Click = func(k string, p ui.Point, _ ui.Rect) bool { return r.clickFix(k, p) }
+	state := &ui.ListColumn{Key: "state", Title: "State", Width: 206, Text: func(k string) string {
+		if a, j, ok := r.rowJob(k); ok {
+			if !a.Live.Reachable {
+				return "Agent not answering"
+			}
+			return rpStateText(j)
+		}
+		return ""
+	}}
+	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		a, j, ok := r.rowJob(k)
+		if !ok {
+			return
+		}
+		states, _ := rpJobTrack(j, !a.Live.Reachable && len(a.Live.Jobs) > 0)
+		paintTrack(x, c, states, cell.X, cell)
+	}
+	progress := &ui.ListColumn{Key: "progress", Title: "Progress", Width: 224, Text: func(k string) string {
+		if _, j, ok := r.rowJob(k); ok {
+			return rpProgressOf(j, nil, r.Now()).Word
+		}
+		return ""
+	}}
+	progress.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		_, j, ok := r.rowJob(k)
+		if !ok {
+			return
+		}
+		r.paintProgress(x, c, rpProgressOf(j, r.meter, r.Now()), cell)
+	}
+	rec := &ui.ListColumn{Key: "recovery", Title: "Recovery point", Width: 108, Text: func(k string) string {
+		if _, j, ok := r.rowJob(k); ok {
+			t, _, _ := rpRecoveryCell(j)
+			return t
+		}
+		return ""
+	}}
+	rec.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		_, j, ok := r.rowJob(k)
+		if !ok {
+			return
+		}
+		t, hint, warn := rpRecoveryCell(j)
+		f := x.Theme.SansFont(12.5, ui.WeightNormal)
+		if hint == "" {
+			ui.TextCentered(c, f, x.Theme.Text, cell.X, cell, ui.TextFits(c, f, t, cell.W))
+			return
+		}
+		hf := x.Theme.SansFont(10.5, ui.WeightNormal)
+		col := ui.Hex("#52647c")
+		if warn {
+			col = hintWarn
+		}
+		c.Text(f, x.Theme.Text, cell.X, cell.Y+2, ui.TextFits(c, f, t, cell.W))
+		c.Text(hf, x.Theme.Themed(col, ui.TwinText), cell.X, cell.Y+cell.H/2+1, ui.TextFits(c, hf, hint, cell.W))
+	}
+	next := &ui.ListColumn{Key: "next", Title: "Next round", Width: 121, Text: func(k string) string {
+		if a, j, ok := r.rowJob(k); ok {
+			return rpNextRound(j, !a.Live.Reachable, r.Now())
+		}
+		return ""
+	}}
+	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
+	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		text, primary := r.rowAction(k)
+		if text == "" {
+			delete(r.fixAt, "act:"+k)
+			return
+		}
+		f := x.Theme.SansFont(12, ui.WeightSemibold)
+		w := c.MeasureText(f, text).W + 20
+		r.fixAt["act:"+k] = paintRowButton(x, c, text, primary, cell.Right()-w, cell)
+	}
+	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {
+		b, ok := r.fixAt["act:"+k]
+		if !ok || !b.Contains(p) {
+			return false
+		}
+		r.runRowAction(k)
+		return true
+	}
+	return []*ui.ListColumn{name, server, state, progress, rec, next, act}
+}
+
+// rowAction is the row's last cell: Cut over once seeded, or New job on a
+// server with no job.
+func (r *Replicate) rowAction(k string) (string, bool) {
+	kind, _, _ := rpKeyParts(k)
+	if kind == "a" {
+		return "New job", false
+	}
+	a, j, ok := r.rowJob(k)
+	if !ok {
+		return "", false
+	}
+	stale := !a.Live.Reachable && len(a.Live.Jobs) > 0
+	if !stale && rpSeeded(j) && j.Status.State != "cut-over" && j.Status.State != "cutting-over" {
+		return "Cut over", true
+	}
+	return "", false
+}
+
+func (r *Replicate) runRowAction(k string) {
+	kind, a, b := rpKeyParts(k)
+	if kind == "a" {
+		r.newJob(a)
+		return
+	}
+	r.list.Selected = k
+	r.showPane()
+	r.openJobForm("cutover", a, b)
+}
+
+func (r *Replicate) paintProgress(x *ui.Ctx, c ui.Canvas, p rpProgress, cell ui.Rect) {
+	t := x.Theme
+	bar := ui.Rect{X: cell.X, Y: cell.Y + (cell.H-5)/2, W: math.Min(70, cell.W*0.3), H: 5}
+	c.FillRoundRect(bar, 2.5, t.Themed(barTrack, ui.TwinFill))
+	fill := map[string]ui.Color{"danger": ui.Hex("#c2413a"), "warning": ui.Hex("#d08a14"), "active": ui.Hex("#2563eb"), "good": ui.Hex("#1d8a52")}[p.Tone]
+	if fill == (ui.Color{}) {
+		fill = ui.Hex("#94a3b8")
+	}
+	if p.Pct > 0 {
+		c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * float64(p.Pct) / 100, H: bar.H}, 2.5, fill)
+	}
+	f := t.SansFont(math.Max(10.5, 12*x.Fz()), ui.WeightNormal)
+	px := bar.Right() + 8
+	room := cell.Right() - px
+	keep := strings.Join(p.Keep, " · ")
+	kf := t.MonoFont(11, ui.WeightNormal)
+	kw := 0.0
+	if keep != "" {
+		kw = c.MeasureText(kf, keep).W + 8
+	}
+	word := ui.TextFits(c, f, p.Word, math.Max(0, room-kw))
+	ui.TextCentered(c, f, t.Themed(ui.Hex("#475467"), ui.TwinText), px, cell, word)
+	if keep != "" {
+		ui.TextCentered(c, kf, t.Text, math.Max(px+c.MeasureText(f, word).W+8, cell.Right()-kw+8), cell, ui.TextFits(c, kf, keep, kw))
+	}
+}
+
+// agentColumns is the Sources view: Server, Address, Platform, Agent
+// version, Agent, Jobs and New job.
+func (r *Replicate) agentColumns() []*ui.ListColumn {
+	agent := func(k string) RpAgentRow { a, _ := r.rowAgent(k); return a }
+	server := &ui.ListColumn{Key: "server", Title: "Server", Width: 200, Weight: ui.WeightSemibold, Text: func(k string) string { return agentName(agent(k)) }}
+	state := &ui.ListColumn{Key: "agent", Title: "Agent", Width: 260, Text: func(k string) string { return rpAgentState(agent(k)).Text }}
+	state.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		a := agent(k)
+		px := cell.X
+		for _, ch := range r.agentChips(a) {
+			w := paintChipAt(x, c, ch, px, cell)
+			if w == 0 {
+				break
+			}
+			px += w + 4
+		}
+		if text, run := r.agentFix(a); run != nil {
+			r.fixAt[k] = paintRowButton(x, c, text, true, px, cell)
+		} else {
+			delete(r.fixAt, k)
+		}
+	}
+	state.Click = func(k string, p ui.Point, _ ui.Rect) bool { return r.clickFix(k, p) }
+	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
+	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		f := x.Theme.SansFont(12, ui.WeightSemibold)
+		w := c.MeasureText(f, "New job").W + 20
+		r.fixAt["act:"+k] = paintRowButton(x, c, "New job", false, cell.Right()-w, cell)
+	}
+	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {
+		if b, ok := r.fixAt["act:"+k]; ok && b.Contains(p) {
+			_, id, _ := rpKeyParts(k)
+			r.newJob(id)
+			return true
+		}
+		return false
+	}
+	return []*ui.ListColumn{
+		server,
+		{Key: "address", Title: "Address", Width: 190, Text: func(k string) string { return agent(k).Address }},
+		{Key: "platform", Title: "Platform", Width: 190, Text: func(k string) string { return agent(k).Live.Platform }},
+		{Key: "version", Title: "Agent version", Width: 110, Text: func(k string) string { return agent(k).Live.Version }},
+		state,
+		{Key: "jobs", Title: "Jobs", Width: 60, Text: func(k string) string { return fmt.Sprint(len(agent(k).Live.Jobs)) }},
+		act,
+	}
+}
+
+// targetColumns is the Targets view: Target, Address, Type, Status, Jobs
+// and Failover & prep.
+func (r *Replicate) targetColumns() []*ui.ListColumn {
+	tg := func(k string) RpTargetRow { _, id, _ := rpKeyParts(k); t, _ := r.target(id); return t }
+	name := func(t RpTargetRow) string {
+		if t.Name != "" {
+			return t.Name
+		}
+		return t.Address
+	}
+	status := &ui.ListColumn{Key: "status", Title: "Status", Width: 150, Text: func(k string) string { s, _ := rpTargetStatus(tg(k)); return s }}
+	status.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		s, tone := rpTargetStatus(tg(k))
+		paintChipAt(x, c, ui.NewChip(s, rpChipTone[tone]), cell.X, cell)
+	}
+	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
+	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		f := x.Theme.SansFont(12, ui.WeightSemibold)
+		w := c.MeasureText(f, "Failover & prep").W + 20
+		r.fixAt["act:"+k] = paintRowButton(x, c, "Failover & prep", false, cell.Right()-w, cell)
+	}
+	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {
+		if b, ok := r.fixAt["act:"+k]; ok && b.Contains(p) {
+			r.openFailover()
+			return true
+		}
+		return false
+	}
+	return []*ui.ListColumn{
+		{Key: "target", Title: "Target", Width: 220, Weight: ui.WeightSemibold, Text: func(k string) string { return name(tg(k)) }},
+		{Key: "address", Title: "Address", Width: 200, Text: func(k string) string { return tg(k).Address }},
+		{Key: "type", Title: "Type", Width: 150, Text: func(k string) string { return rpTargetType(tg(k)) }},
+		status,
+		{Key: "folder", Title: "Destinations", Width: 220, Text: func(k string) string {
+			t := tg(k)
+			if t.Live.Info != nil && t.Live.Info.Folder != "" {
+				return t.Live.Info.Folder
+			}
+			if t.Folder != "" {
+				return t.Folder
+			}
+			return "Default"
+		}},
+		{Key: "jobs", Title: "Jobs", Width: 60, Text: func(k string) string {
+			if r.state == nil {
+				return "0"
+			}
+			return fmt.Sprint(rpTargetJobsCount(r.state, tg(k)))
+		}},
+		act,
+	}
+}
+
+func (r *Replicate) openFailover() {
+	if r.OpenTool != nil {
+		r.OpenTool("failover")
+	}
+}
+
+// sortedNames is a stable list of the agents' names (tests).
+func (r *Replicate) sortedNames() []string {
+	var out []string
+	for _, a := range r.agents() {
+		out = append(out, agentName(a))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func rpJobCount(st *RpFull) int {
+	n := 0
+	for _, a := range st.Agents {
+		n += len(a.Live.Jobs)
+	}
+	return n
+}

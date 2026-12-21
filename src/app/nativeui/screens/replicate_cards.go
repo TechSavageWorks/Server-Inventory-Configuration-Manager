@@ -1,0 +1,230 @@
+package screens
+
+import (
+	"math"
+	"strconv"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// DriveCards is .rp-cards with buildDriveCard's cards: one card a drive,
+// up to three a row, each with its name, how it is copied, its badge, where
+// it goes, the bar and percent, the amount, and the last copy with a cue.
+type DriveCards struct {
+	ui.Node
+	Items []DriveItem
+	// OnPick opens the drive's details (the Drive Inspector).
+	OnPick func(key string)
+	hover  int
+	rects  []ui.Rect
+}
+
+const (
+	cardGap   = 8.0
+	cardPadX  = 12.0
+	cardPadY  = 11.0
+	cardBaseH = 137.0
+)
+
+var cueInk = map[string]ui.Color{"danger": ui.Hex("#9b2c22"), "warn": ui.Hex("#74551f"), "good": ui.Hex("#1d6b43"), "muted": ui.Hex("#52647c"), "active": ui.Hex("#1d4ed8")}
+
+// driveCue is the card's foot cue: Healthy, or Details in the badge's tone.
+func driveCue(it DriveItem) (text, tone string) {
+	switch {
+	case it.Tone == "danger":
+		return "Details ▸", "danger"
+	case it.Tone == "warning" || it.Waiting > 0 || it.TechError != "" || it.Review:
+		return "Details ▸", "warn"
+	case it.Tone != "good":
+		return "Details ▸", "muted"
+	}
+	return "Healthy", "good"
+}
+
+func driveHow(it DriveItem) string {
+	if it.Pair != nil {
+		return "Files"
+	}
+	return "Block copy"
+}
+
+func (d *DriveCards) cols() int {
+	n := len(d.Items)
+	if n > 3 {
+		n = 3
+	}
+	if n < 1 {
+		n = 1
+	}
+	return n
+}
+
+func (d *DriveCards) rowH() float64 {
+	h := cardBaseH
+	for _, it := range d.Items {
+		if it.Excluded != "" {
+			h = cardBaseH + 25
+		}
+	}
+	return h
+}
+
+func (d *DriveCards) Measure(_ *ui.Ctx, avail ui.Size) ui.Size {
+	if len(d.Items) == 0 {
+		return ui.Size{W: avail.W, H: 0}
+	}
+	rows := (len(d.Items) + d.cols() - 1) / d.cols()
+	return ui.Size{W: avail.W, H: float64(rows)*d.rowH() + float64(rows-1)*cardGap}
+}
+
+func (d *DriveCards) Layout(_ *ui.Ctx, r ui.Rect) {
+	d.Bounds = r
+	n := d.cols()
+	w := (r.W - float64(n-1)*cardGap) / float64(n)
+	h := d.rowH()
+	d.rects = d.rects[:0]
+	for i := range d.Items {
+		row, col := i/n, i%n
+		d.rects = append(d.rects, ui.Rect{X: r.X + float64(col)*(w+cardGap), Y: r.Y + float64(row)*(h+cardGap), W: w, H: h})
+	}
+}
+
+var badgeColors = map[string]ui.ChipColors{
+	"danger":  {Ink: ui.Hex("#9b2c22"), Fill: ui.Hex("#fff4f3"), Border: ui.Hex("#f1b3ad")},
+	"warning": {Ink: ui.Hex("#74551f"), Fill: ui.Hex("#fff9ea"), Border: ui.Hex("#f0cf8a")},
+	"good":    {Ink: ui.Hex("#1d6b43"), Fill: ui.Hex("#e9f6ee"), Border: ui.Hex("#a7d8b8")},
+	"active":  {Ink: ui.Hex("#1d4ed8"), Fill: ui.Hex("#edf3fe"), Border: ui.Hex("#b9cdf2")},
+	"muted":   {Ink: ui.Hex("#52647c"), Fill: ui.Hex("#f8f9fb"), Border: ui.Hex("#e4e8ef")},
+}
+
+// pill draws a rounded label at x in row and returns its width.
+func pill(x *ui.Ctx, c ui.Canvas, f ui.Font, text string, cc ui.ChipColors, at float64, row ui.Rect, padX float64) float64 {
+	t := x.Theme
+	w := c.MeasureText(f, text).W + 2*padX + 2
+	b := ui.Rect{X: at, Y: row.Y, W: w, H: row.H}
+	c.FillRoundRect(b, b.H/2, t.Themed(cc.Fill, ui.TwinFill))
+	c.StrokeRoundRect(b, b.H/2, 1, t.Themed(cc.Border, ui.TwinFill))
+	ui.TextCentered(c, f, t.Themed(cc.Ink, ui.TwinText), at+padX+1, b, text)
+	return w
+}
+
+func (d *DriveCards) Paint(x *ui.Ctx, c ui.Canvas) {
+	t := x.Theme
+	line := t.Themed(ui.Hex("#e4e8ef"), ui.TwinFill)
+	for i, it := range d.Items {
+		r := d.rects[i]
+		c.FillRoundRect(r, 9, t.Themed(ui.Hex("#ffffff"), ui.TwinFill))
+		border := t.Themed(ui.Hex("#dbe3ed"), ui.TwinFill)
+		if d.OnPick != nil && x.Hovered(d) && d.hover == i {
+			border = t.Themed(ui.Hex("#9db8e6"), ui.TwinFill)
+		}
+		c.StrokeRoundRect(r, 9, 1, border)
+		in := ui.Rect{X: r.X + cardPadX, Y: r.Y + cardPadY, W: r.W - 2*cardPadX, H: r.H - 2*cardPadY}
+		// Head: name, how, and the badge at the right.
+		head := ui.Rect{X: in.X, Y: in.Y, W: in.W, H: 19}
+		bf := t.SansFont(10.5, ui.WeightSemibold)
+		tone := it.Tone
+		if tone == "" {
+			tone = "muted"
+		}
+		bw := c.MeasureText(bf, it.Badge).W + 18
+		bw = math.Min(bw, in.W*0.5)
+		if it.Badge != "" {
+			pill(x, c, bf, ui.TextFits(c, bf, it.Badge, bw-18), badgeColors[tone], in.Right()-bw, head, 8)
+		}
+		nf := t.SansFont(12.5, ui.WeightSemibold)
+		name := ui.TextFits(c, nf, it.Name, math.Max(30, in.W-bw-60))
+		ui.TextCentered(c, nf, t.Themed(ui.Hex("#101828"), ui.TwinText), in.X, head, name)
+		hx := in.X + c.MeasureText(nf, name).W + 6
+		hf := t.SansFont(10.5, ui.WeightMedium)
+		if hx+40 < in.Right()-bw {
+			pill(x, c, hf, driveHow(it), badgeColors["muted"], hx, head, 7)
+		}
+		// Where it goes.
+		wf := t.SansFont(11, ui.WeightNormal)
+		where := ui.Rect{X: in.X, Y: in.Y + 26, W: in.W, H: 15}
+		ui.TextCentered(c, wf, t.Themed(ui.Hex("#52647c"), ui.TwinText), in.X, where, ui.TextFits(c, wf, it.Where, in.W))
+		// The bar and its percent.
+		barRow := ui.Rect{X: in.X, Y: in.Y + 47, W: in.W, H: 16}
+		pf := t.MonoFont(11, ui.WeightSemibold)
+		pct := ""
+		if !it.NoPct {
+			pct = strconv.Itoa(int(math.Max(0, math.Min(100, float64(it.Pct))))) + "%"
+		}
+		pw := 0.0
+		if pct != "" {
+			pw = c.MeasureText(pf, pct).W + 9
+			col := t.Ink
+			switch tone {
+			case "good":
+				col = ui.Hex("#1d6b43")
+			case "danger":
+				col = ui.Hex("#9b2c22")
+			}
+			ui.TextCentered(c, pf, t.Themed(col, ui.TwinText), barRow.Right()-pw+9, barRow, pct)
+		}
+		bar := ui.Rect{X: in.X, Y: barRow.Y + 4, W: in.W - pw, H: 8}
+		c.FillRoundRect(bar, 4, t.Themed(barBack, ui.TwinFill))
+		c.StrokeRoundRect(bar, 4, 1, line)
+		if !it.NoPct && it.Pct > 0 {
+			col, ok := toneBar[tone]
+			if !ok {
+				col = toneBar["muted"]
+			}
+			c.FillRoundRect(ui.Rect{X: bar.X + 1, Y: bar.Y + 1, W: (bar.W - 2) * math.Min(100, float64(it.Pct)) / 100, H: 6}, 3, col)
+		}
+		// The amount, and the note on data that stays behind.
+		af := t.SansFont(11.5, ui.WeightSemibold)
+		amt := ui.Rect{X: in.X, Y: in.Y + 68, W: in.W, H: 16}
+		ui.TextCentered(c, af, t.Themed(ui.Hex("#101828"), ui.TwinText), in.X, amt, ui.TextFits(c, af, it.Amount, in.W))
+		if it.Excluded != "" {
+			ef := t.SansFont(10.5, ui.WeightNormal)
+			ex := ui.Rect{X: in.X, Y: in.Y + 89, W: math.Min(in.W, c.MeasureText(ef, it.Excluded).W+31), H: 20}
+			c.FillRoundRect(ex, 10, t.Themed(ui.Hex("#f6f8fc"), ui.TwinFill))
+			c.StrokeRoundRect(ex, 10, 1, line)
+			ink := t.Themed(ui.Hex("#52647c"), ui.TwinText)
+			c.StrokeRoundRect(ui.Rect{X: ex.X + 6, Y: ex.Y + 4.5, W: 11, H: 11}, 5.5, 1.2, ink)
+			ui.TextCentered(c, t.SansFont(9, ui.WeightBold), ink, ex.X+10.3, ui.Rect{X: ex.X, Y: ex.Y + 4.5, W: ex.W, H: 11}, "i")
+			ui.TextCentered(c, ef, ink, ex.X+23, ex, ui.TextFits(c, ef, it.Excluded, ex.W-29))
+		}
+		// The foot: the last copy, and the cue.
+		foot := ui.Rect{X: in.X, Y: in.Bottom() - 23, W: in.W, H: 23}
+		c.FillRect(ui.Rect{X: foot.X, Y: foot.Y, W: foot.W, H: 1}, line)
+		ff := t.SansFont(10.5, ui.WeightNormal)
+		cf := t.SansFont(10.5, ui.WeightSemibold)
+		text := foot
+		text.Y, text.H = foot.Y+8, 15
+		cue, ct := driveCue(it)
+		cw := c.MeasureText(cf, cue).W
+		ui.TextCentered(c, cf, t.Themed(cueInk[ct], ui.TwinText), in.Right()-cw, text, cue)
+		ui.TextCentered(c, ff, t.Themed(ui.Hex("#52647c"), ui.TwinText), in.X, text, ui.TextFits(c, ff, it.Last, in.W-cw-12))
+	}
+}
+
+func (d *DriveCards) Event(x *ui.Ctx, e *ui.Event) bool {
+	at := -1
+	for i, r := range d.rects {
+		if r.Contains(e.Pos) {
+			at = i
+		}
+	}
+	if d.OnPick == nil {
+		return false
+	}
+	switch e.Kind {
+	case ui.MouseMove:
+		if at != d.hover {
+			d.hover = at
+			x.Invalidate()
+		}
+		return at >= 0
+	case ui.MouseDown:
+		return at >= 0
+	case ui.MouseUp:
+		if at >= 0 {
+			d.OnPick(d.Items[at].Key)
+		}
+		return at >= 0
+	}
+	return false
+}

@@ -70,8 +70,24 @@ func (app *application) openNativeWindow(address string) bool {
 	wizard.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(wizard.Ctx(), server, kind, again, choose, done)
 	}
+	rep := screens.NewReplicate(client)
+	rep.Relayout = relayout
+	rep.Jobs = jobs
 	var frame *shell.Frame
 	var show func()
+	rep.OpenJobs = func(key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor("", "", key)
+	}
+	rep.OpenTool = func(tool string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
+		show()
+	}
+	rep.NewMigration = func() {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
+		show()
+	}
 	wizard.OpenPlan = func(string) {
 		st.Tool[shell.AreaMigration] = "servers"
 		show()
@@ -99,6 +115,12 @@ func (app *application) openNativeWindow(address string) bool {
 			wizard.Start()
 		} else {
 			wizard.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "replicate" {
+			want = rep
+			rep.Start()
+		} else {
+			rep.Stop()
 		}
 		if win != nil && frame.Content != want {
 			frame.SetContent(&win.UI.Ctx, want)
@@ -135,6 +157,7 @@ func (app *application) openNativeWindow(address string) bool {
 				win = w
 				jobs.Post = w.Post
 				wizard.Post = w.Post
+				rep.Post = w.Post
 				app.mu.Lock()
 				app.nativeWindowOpen = true
 				app.mu.Unlock()
