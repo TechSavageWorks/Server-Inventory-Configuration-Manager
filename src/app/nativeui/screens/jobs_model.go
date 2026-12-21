@@ -41,16 +41,19 @@ type JobRow struct {
 	Agent          string    `json:"agent"`
 	Job            string    `json:"job"`
 	Plan           string    `json:"plan"`
-	Actions        []string  `json:"actions"`
-	Customer       string    `json:"customer"`
-	Group          string    `json:"group"`
-	GroupName      string    `json:"groupName"`
-	PlanName       string    `json:"planName"`
-	Recovery       any       `json:"recovery"`
-	BytesTotal     int64     `json:"bytesTotal"`
-	LagSeconds     int64     `json:"lagSeconds"`
-	Tested         bool      `json:"tested"`
-	Readiness      *struct {
+	VM             string    `json:"vm"`
+	// Leftover is a VM of the plan VM's new name already on the host.
+	Leftover   *Leftover `json:"leftover"`
+	Actions    []string  `json:"actions"`
+	Customer   string    `json:"customer"`
+	Group      string    `json:"group"`
+	GroupName  string    `json:"groupName"`
+	PlanName   string    `json:"planName"`
+	Recovery   any       `json:"recovery"`
+	BytesTotal int64     `json:"bytesTotal"`
+	LagSeconds int64     `json:"lagSeconds"`
+	Tested     bool      `json:"tested"`
+	Readiness  *struct {
 		Decision string `json:"decision"`
 		Summary  string `json:"summary"`
 		Fix      string `json:"fix"`

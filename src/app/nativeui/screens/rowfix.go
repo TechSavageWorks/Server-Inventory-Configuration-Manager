@@ -39,6 +39,8 @@ func (j *Jobs) errFix(r JobRow, fix string) func() {
 	switch fix {
 	case "retry":
 		return func() { j.run("sync", r.Key) }
+	case "leftover":
+		return func() { j.askCleanup(r) }
 	}
 	return nil
 }
@@ -147,10 +149,14 @@ func (h *ErrHelpBox) Event(*ui.Ctx, *ui.Event) bool { return false }
 // reasonLines is asDetailMain's error part: the explanation box with its
 // fix, then the raw reason (smaller once explained).
 func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
-	if r.Reason == "" {
-		return nil
-	}
 	var out []ui.Widget
+	if r.Leftover != nil && r.Kind == "plan" {
+		out = append(out, j.leftoverBox(r))
+		r.Reason = ""
+	}
+	if r.Reason == "" {
+		return j.resumeLine(r, out)
+	}
 	e := j.explain(r)
 	if e != nil {
 		out = append(out, NewErrHelp(e, e.FixText, j.errFix(r, e.Fix)))
@@ -161,6 +167,10 @@ func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 		l.Size, l.Tone = 11, ui.ToneMuted
 	}
 	out = append(out, l)
+	return j.resumeLine(r, out)
+}
+
+func (j *Jobs) resumeLine(r JobRow, out []ui.Widget) []ui.Widget {
 	if containsStr(r.Actions, "resumecutover") {
 		rc := ui.SecondaryButton("Resume and cut over now", "", func() { j.askResumeCut(r) })
 		rc.Tooltip = "Resumes " + r.Name + " alone and starts its overdue cutover now"

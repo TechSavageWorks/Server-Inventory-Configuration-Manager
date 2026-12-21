@@ -38,8 +38,10 @@ type Jobs struct {
 	// vss is the Shadow Copy answers the Drive Inspector read.
 	vss *vssCache
 	// vssWin is the open Shadow Copies window (tests).
-	vssWin  *VSSWindow
-	loadErr string
+	vssWin *VSSWindow
+	// planConfirmLast is the last /api/plans confirmation (tests).
+	planConfirmLast *planConfirmUI
+	loadErr         string
 	// actErr is the last action's refusal, shown at the top of the details
 	// pane until the next action or another row is picked.
 	actErr string
