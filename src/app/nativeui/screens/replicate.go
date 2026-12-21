@@ -18,6 +18,8 @@ import (
 // It reads GET /api/repl/state every 4 seconds, as rpRefresh does.
 type Replicate struct {
 	ui.Node
+	// jdRedraw redraws an open Job details drawer (rpSyncOpenJobDetails).
+	jdRedraw func()
 	api      API
 	Post     func(fn func())
 	Relayout func()
@@ -379,6 +381,9 @@ func (r *Replicate) refresh() {
 		r.list.Selected = r.firstPick()
 	}
 	r.showPane()
+	if r.jdRedraw != nil {
+		r.jdRedraw()
+	}
 }
 
 func (r *Replicate) filterCount() string {

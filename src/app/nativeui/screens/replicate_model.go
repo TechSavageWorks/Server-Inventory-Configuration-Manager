@@ -239,6 +239,12 @@ type RpRecovery struct {
 	ClockError         bool   `json:"clockError"`
 	Files              bool   `json:"files"`
 	Summary            string `json:"summary"`
+	CopyAt             string `json:"copyAt"`
+	CompletedAt        string `json:"completedAt"`
+	VerifiedAt         string `json:"verifiedAt"`
+	ObservedAt         string `json:"observedAt"`
+	QueueBytes         *int64 `json:"queueBytes"`
+	Rate               *int64 `json:"rate"`
 }
 
 // RpTargetRow is replTargetRow: a paired Target Service.

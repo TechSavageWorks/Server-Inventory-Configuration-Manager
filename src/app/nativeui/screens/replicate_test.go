@@ -943,6 +943,33 @@ func findButtonUI(u *ui.UI, text string) *ui.Button {
 	return nil
 }
 
+func findLinkUI(u *ui.UI, text string) *ui.LinkButton {
+	var find func(w ui.Widget) *ui.LinkButton
+	find = func(w ui.Widget) *ui.LinkButton {
+		if w == nil {
+			return nil
+		}
+		if b, ok := w.(*ui.LinkButton); ok && b.Text == text {
+			return b
+		}
+		for _, c := range w.Base().Children {
+			if b := find(c); b != nil {
+				return b
+			}
+		}
+		return nil
+	}
+	if b := find(u.Root); b != nil {
+		return b
+	}
+	for _, o := range u.Overlays() {
+		if b := find(o.Widget); b != nil {
+			return b
+		}
+	}
+	return nil
+}
+
 func TestReplicateJobLog(t *testing.T) {
 	r, _, u, q := newRpTest(t)
 	r.ctx = &u.Ctx
@@ -981,6 +1008,12 @@ func TestReplicateJobDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.state.Readiness = map[string]RdyResult{"a1/j1": rdy}
+	// A round copying now, so Ongoing replication shows its meter.
+	jb := &r.state.Agents[0].Live.Jobs[0]
+	jb.Status.State = "syncing"
+	jb.Status.Disks[0].Transfer = &DiskTransfer{Planned: 4 << 30, Remaining: 1 << 30, Confirmed: 3 << 30, SampledAt: "2026-12-21T16:05:55Z", RateKnown: true, ReadRate: 120 << 20, SendRate: 18 << 20}
+	read := int64(6 << 30)
+	jb.Status.LastRead = &read
 	d, facts := r.openJobDetails("a1", "j1")
 	if d == nil {
 		t.Fatal("no drawer")
@@ -1001,6 +1034,15 @@ func TestReplicateJobDetails(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-job-details")
+	if findLinkUI(u, "Transfer details") == nil {
+		t.Fatal("no disk meter")
+	}
+	findLinkUI(u, "Transfer details").OnClick()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-transfer-details")
+	ov := u.Overlays()
+	findButton(ov[len(ov)-1].Widget, "Close").OnClick()
+	u.Layout()
 	for _, want := range []string{"Run a refresh pass now", "Accept for now…", "Withdraw", "Check before cutover", "Open verification…", "Write closeout reports", "Record its controller"} {
 		if findButtonUI(u, want) == nil {
 			t.Fatalf("no %q button", want)

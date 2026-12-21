@@ -17,15 +17,20 @@ import (
 
 // JobStatus is replJobStatus, the fields the pane reads.
 type JobStatus struct {
-	State         string       `json:"state"`
-	Rounds        int          `json:"rounds"`
-	RecoveryPoint string       `json:"recoveryPoint"`
-	LastDuration  float64      `json:"lastDurationSeconds"`
-	LastSent      int64        `json:"lastSent"`
-	TotalSent     int64        `json:"totalSent"`
-	Failures      int          `json:"failures"`
-	LastError     string       `json:"lastError"`
-	Disks         []DiskStatus `json:"disks"`
+	State         string  `json:"state"`
+	Rounds        int     `json:"rounds"`
+	RecoveryPoint string  `json:"recoveryPoint"`
+	LastDuration  float64 `json:"lastDurationSeconds"`
+	LastSent      int64   `json:"lastSent"`
+	LastRead      *int64  `json:"lastRead"`
+	RecentRounds  []struct {
+		Status     string `json:"status"`
+		FinishedAt string `json:"finishedAt"`
+	} `json:"recentRounds"`
+	TotalSent int64        `json:"totalSent"`
+	Failures  int          `json:"failures"`
+	LastError string       `json:"lastError"`
+	Disks     []DiskStatus `json:"disks"`
 }
 
 // DiskStatus is replDiskStatus.

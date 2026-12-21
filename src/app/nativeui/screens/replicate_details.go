@@ -164,7 +164,9 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 	factsBox := ui.VBox(6)
 	status := ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	var text []string
+	dnsNow := ""
 	draw := func(dns string) {
+		dnsNow = dns
 		facts := r.rpJobFacts(a, j, dns)
 		factsBox.Children = nil
 		text = text[:0]
@@ -183,43 +185,76 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		}
 		r.relayout()
 	}
-	// Status & progress.
-	state := rpStateText(j)
-	chip := ui.NewChip(state, map[string]ui.ChipTone{"error": ui.ChipDanger, "syncing": ui.ChipActive, "cut-over": ui.ChipGood}[j.Status.State])
-	head := ui.HBox(8, ui.Text("Status & progress", 13, ui.WeightBold, ui.ToneText), ui.Spacer(), chip)
-	head.Align = ui.AlignCenter
-	var sk []ui.Widget
-	p := rpProgressOf(j, r.meter, r.Now())
-	if !p.Empty {
-		sk = append(sk, &progressBar{Pct: p.Pct}, formHelp(p.Line))
+	// The overview cards (#rpJobOverviewCards), drawn again with each read.
+	top := ui.VBox(12)
+	drawTop := func() {
+		a, j, ok := r.job(agent, id)
+		if !ok {
+			return
+		}
+		plan := r.vsPlan(agent, id)
+		var tgt *RpTargetRow
+		if r.state != nil {
+			tgt = rpTargetForJob(r.state.Targets, j)
+		}
+		offline := !a.Live.Reachable || tgt != nil && !tgt.Live.Reachable
+		tr := rpTransferSnapshot(j, plan, offline, r.Now())
+		tone := map[string]string{"error": "danger", "syncing": "active", "cut-over": "good", "paused": "", "held": ""}
+		t, known := tone[j.Status.State]
+		if !known {
+			t = "good"
+			if rpJobBucket(j) == "behind" {
+				t = "warning"
+			}
+		}
+		head := ui.HBox(8, ui.Text("Status & progress", 13, ui.WeightBold, ui.ToneText), ui.Spacer(), ui.NewChip(rpStateText(j), rpChipTone[t]))
+		head.Align = ui.AlignCenter
+		sk := []ui.Widget{head}
+		if m := rpJobMessage(j); m != "" {
+			sk = append(sk, formHelp(m))
+		}
+		sk = append(sk, newAutoGrid(145, 8, r.rpHeroTiles(a, j, tr, offline, plan)...))
+		if rec := j.Recovery; rec != nil && rec.Summary != "" && j.Status.State != "cut-over" {
+			sk = append(sk, formHelp(rec.Summary))
+		}
+		if adv := rpJobAdvice(a, j); adv != "" {
+			l := ui.Text("Next: "+adv, 12.5, ui.WeightSemibold, ui.ToneWarn)
+			l.Wrap = true
+			sk = append(sk, l)
+		}
+		sum := ui.VBox(8, sk...)
+		sum.StyleFn = func(x *ui.Ctx) ui.Style {
+			return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}}
+		}
+		cards := []ui.Widget{sum}
+		if len(tr.Rows) > 0 || len(tr.Meters) > 0 {
+			ok := []ui.Widget{}
+			for _, m := range tr.Meters {
+				ok = append(ok, r.rpMeterBox(m))
+			}
+			kv := ui.VBox(6)
+			for _, row := range tr.Rows {
+				k := ui.Text(row[0], 12, ui.WeightSemibold, ui.ToneMuted)
+				k.Base().FixedW = 170
+				v := ui.Text(row[1], 12.5, ui.WeightNormal, ui.ToneText)
+				v.Wrap = true
+				rr := ui.HBox(12, k, grow(v))
+				rr.Align = ui.AlignStart
+				kv.Children = append(kv.Children, rr)
+			}
+			ok = append(ok, kv)
+			cards = append(cards, ivCard("Ongoing replication", ok...))
+		}
+		rk := []ui.Widget{}
+		if role := r.rpJobRoleText(a, j); role != "" {
+			rk = append(rk, formHelp(role))
+		}
+		rk = append(rk, r.rpServerTiles(a, j)...)
+		cards = append(cards, ivCard("Source & target", rk...))
+		top.Children = cards
 	}
-	if rec, _, _ := rpRecoveryCell(j); rec != "" {
-		sk = append(sk, formHelp("Recovery point: "+rec))
-	}
-	if adv := rpJobAdvice(a, j); adv != "" {
-		l := ui.Text(adv, 12.5, ui.WeightSemibold, ui.ToneWarn)
-		l.Wrap = true
-		sk = append(sk, l)
-	}
-	sum := ui.VBox(8, append([]ui.Widget{head}, sk...)...)
-	sum.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}}
-	}
-	cards := []ui.Widget{sum}
-	src, dst := agentName(a), j.Spec.Receiver.Address
-	if t := rpTargetForJob(r.state.Targets, j); t != nil && t.Name != "" {
-		dst = t.Name
-	} else if j.Spec.Local {
-		dst = "This computer"
-	}
-	role := r.rpJobRoleText(a, j)
-	rk := []ui.Widget{}
-	if role != "" {
-		rk = append(rk, formHelp(role))
-	}
-	tiles := ui.HBox(8, drTile(src, "Source server", false), drTile(dst, "Target", false))
-	tiles.Align = ui.AlignStretch
-	rk = append(rk, tiles)
+	drawTop()
+	cards := []ui.Widget{top}
 	say := func(m string, bad bool) {
 		status.Text, status.Tone = m, ui.ToneMuted
 		if bad {
@@ -238,8 +273,9 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		r.relayout()
 	}
 	redraw()
-	cards = append(cards, ivCard("Source & target", rk...), rdyBox, ivCard("Configuration & transfer", factsBox))
+	cards = append(cards, rdyBox, ivCard("Configuration & transfer", factsBox))
 	draw("")
+	state := rpStateText(j)
 	copyB := ui.SecondaryButton("Copy all", "", func() {
 		all := append([]string{state}, text...)
 		if r.ctx.Host != nil && r.ctx.Host.SetClipboardText(strings.Join(all, "\r\n")) {
@@ -253,6 +289,22 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 	d.Width = 760
 	d.SetFootLead(ui.Spacer(), status)
 	d.Open(r.ctx)
+	prevClose := d.OnClose
+	d.OnClose = func() {
+		r.jdRedraw = nil
+		if prevClose != nil {
+			prevClose()
+		}
+	}
+	r.jdRedraw = func() {
+		if aa, jj, ok := r.job(agent, id); ok {
+			a, j = aa, jj
+			state = rpStateText(jj)
+		}
+		drawTop()
+		redraw()
+		draw(dnsNow)
+	}
 	go func() {
 		ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
 		defer c()

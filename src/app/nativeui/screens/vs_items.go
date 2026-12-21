@@ -41,8 +41,14 @@ type VSWatch struct {
 	Since     string `json:"since"`
 	Pending   int    `json:"pending"`
 	Mode      string `json:"mode"`
-	Observed  bool   `json:"observed"`
-	Detail    string `json:"detail"`
+	// Observed counts paths seen changing since the check (a number).
+	Observed     int64  `json:"observed"`
+	Detail       string `json:"detail"`
+	PendingBytes int64  `json:"pendingBytes"`
+	BytesKnown   bool   `json:"bytesKnown"`
+	SentAt       string `json:"sentAt"`
+	SentBytes    int64  `json:"sentBytes"`
+	Files        int64  `json:"files"`
 }
 
 // VSFailedFile is vsFailedFile.
@@ -355,7 +361,7 @@ func liveState(p VSPair, pl *VSPlan, now time.Time) *vsText {
 	switch {
 	case w.Mode == "copying":
 		return &vsText{cls: "ok", text: "Live, " + lag, title: "Copying the changes saved in the last few seconds."}
-	case w.Mode == "idle" && w.Pending == 0 && !w.Observed:
+	case w.Mode == "idle" && w.Pending == 0 && w.Observed == 0:
 		t := "Live, " + lag
 		if behind < 45 {
 			t = "Live, current"
