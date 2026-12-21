@@ -349,7 +349,12 @@ func (l *TaskList) paintTask(x *Ctx, c Canvas, s taskSpot) {
 	} else if hover {
 		bg = t.Surface2
 	}
-	if task.Disabled {
+	switch {
+	case task.Disabled && s.primary:
+		// A disabled primary task takes the page's disabled primary button
+		// look (gray, not a faded blue that still looks clickable).
+		bg, border, ink, icon = t.Surface3, t.LineStrong, t.Ink2, t.Ink2
+	case task.Disabled:
 		ink, icon = Mix(ink, 0.45, bg), Mix(icon, 0.45, bg)
 	}
 	c.FillRoundRect(r, 6, bg)

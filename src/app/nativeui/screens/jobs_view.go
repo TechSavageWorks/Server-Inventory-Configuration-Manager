@@ -33,7 +33,10 @@ type Jobs struct {
 	mu      sync.Mutex
 	state   *JobsState
 	loadErr string
-	busy    bool
+	// actErr is the last action's refusal, shown at the top of the details
+	// pane until the next action or another row is picked.
+	actErr string
+	busy   bool
 
 	filter, text, method string
 	tiles                *ui.StageTiles
@@ -85,7 +88,7 @@ func NewJobs(api API) *Jobs {
 	j.list = ui.NewList(j.columns(), func() []string { return j.keys })
 	j.list.Checks, j.list.RowH, j.list.Grow = true, 35, 1
 	j.list.Empty = "Nothing here yet."
-	j.list.OnSelect = func(string) { j.showPane() }
+	j.list.OnSelect = func(string) { j.actErr = ""; j.showPane() }
 	j.list.OnChecked = func() { j.showPane(); j.relayout() }
 
 	j.body = ui.VBox(8)
@@ -461,6 +464,9 @@ func (j *Jobs) showBulk(sel []JobRow) {
 	}
 	note := ui.Text("Pick an action in Tasks. It runs one server after another and skips any it does not apply to, saying why.", 12, ui.WeightNormal, ui.ToneMuted)
 	note.Wrap = true
+	if j.actErr != "" {
+		lines = append([]ui.Widget{ui.Text(j.actErr, 12, ui.WeightSemibold, ui.ToneBad)}, lines...)
+	}
 	j.body.Children = append(lines, note)
 	j.tasks.Head, j.tasks.Primary, j.tasks.Danger = "", nil, nil
 	var tasks []*ui.Task
@@ -480,6 +486,16 @@ func (j *Jobs) showBulk(sel []JobRow) {
 		tasks = append(tasks, t)
 	}
 	j.tasks.Groups = []ui.TaskGroup{{Name: "For the selected", Tasks: tasks}}
+}
+
+// actionName is an action's button words, for its error.
+func actionName(act string) string {
+	for _, a := range bulkActs {
+		if a.act == act {
+			return a.text
+		}
+	}
+	return ""
 }
 
 // asFormActs are the actions that open a form (asForms).
@@ -532,6 +548,9 @@ func (j *Jobs) showPane() {
 	}
 	j.pane.SetStrip(path)
 	var lines []ui.Widget
+	if j.actErr != "" {
+		lines = append(lines, ui.Text(j.actErr, 12, ui.WeightSemibold, ui.ToneBad))
+	}
 	if r.Reason != "" {
 		lines = append(lines, ui.Text(r.Reason, 12, ui.WeightNormal, ui.ToneText))
 	}
@@ -598,9 +617,15 @@ func (j *Jobs) runKeys(action string, keys []string) {
 		err := j.api.Post(ctx, "/api/servers", map[string]any{"action": action, "keys": keys}, nil)
 		done := func() {
 			j.busy = false
+			j.actErr = ""
 			if err != nil {
-				j.loadErr = err.Error()
+				j.actErr = action + ": " + err.Error()
+				if name := actionName(action); name != "" {
+					j.actErr = name + " did not run: " + err.Error()
+				}
 			}
+			j.showPane()
+			j.relayout()
 		}
 		if j.Post != nil {
 			j.Post(done)
