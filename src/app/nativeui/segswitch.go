@@ -11,6 +11,10 @@ type SegSwitch struct {
 	Items  []string
 	Active int
 	OnPick func(i int)
+	// Off lists items that are shown but can't be picked (a disabled
+	// radio), with OffTip as their tooltip.
+	Off    map[int]bool
+	OffTip string
 	rects  []Rect
 	hover  int
 	press  int
@@ -71,6 +75,8 @@ func (s *SegSwitch) Paint(x *Ctx, c Canvas) {
 		if i == s.Active {
 			c.FillRect(b, t.PrimarySoft)
 			f.Weight, col = WeightSemibold, t.OnPrimarySoft
+		} else if s.Off[i] {
+			col = col.WithAlpha(0.45)
 		} else if i == s.hover {
 			col = t.Ink
 		}
@@ -97,7 +103,7 @@ func (s *SegSwitch) at(p Point) int {
 
 // Pick makes item i active and calls OnPick when it changed.
 func (s *SegSwitch) Pick(i int) {
-	if i < 0 || i >= len(s.Items) || i == s.Active {
+	if i < 0 || i >= len(s.Items) || i == s.Active || s.Off[i] {
 		return
 	}
 	s.Active = i
@@ -111,6 +117,10 @@ func (s *SegSwitch) Event(x *Ctx, e *Event) bool {
 	case MouseMove:
 		if h := s.at(e.Pos); h != s.hover {
 			s.hover = h
+			s.Tooltip = ""
+			if s.Off[h] {
+				s.Tooltip = s.OffTip
+			}
 			x.Invalidate()
 		}
 	case MouseLeave:

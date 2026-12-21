@@ -111,6 +111,9 @@ func (app *application) openNativeWindow(address string) bool {
 	rb.Relayout = relayout
 	rb.Places = jobs.Places
 	rb.Jobs = jobs
+	fv := screens.NewCopiesFailover(client)
+	fv.Relayout = relayout
+	fv.Jobs = jobs
 	bk := screens.NewBackups(client)
 	bk.Relayout = relayout
 	bk.Places = jobs.Places
@@ -224,6 +227,10 @@ func (app *application) openNativeWindow(address string) bool {
 		reports.SetView("viewer")
 		show()
 	}
+	fv.OpenTool = func(tool string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
+		show()
+	}
 	rb.OpenLive = func(agent, job string) {
 		if win != nil {
 			rep.OpenRollbackIn(&win.UI.Ctx, agent, job)
@@ -306,6 +313,12 @@ func (app *application) openNativeWindow(address string) bool {
 			folders.Start()
 		} else {
 			folders.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "failover" {
+			want = fv
+			fv.Start()
+		} else {
+			fv.Stop()
 		}
 		if st.Area == shell.AreaMigration && tool == "backups" {
 			want = bk
@@ -501,6 +514,7 @@ func (app *application) openNativeWindow(address string) bool {
 				folders.Post = w.Post
 				rb.Post = w.Post
 				bk.Post = w.Post
+				fv.Post = w.Post
 				disc.SetPost(w.Post, relayout)
 				jobs.Background()
 				jobsNet.Start()
