@@ -19238,9 +19238,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function confirmMigrateDialog(){
     var a=migrateDialogAction;if(!a||!migrateDialogMatches()||migrateBusy){return;}
     var body={};if(a.body){for(var k in a.body){if(a.body.hasOwnProperty(k)){body[k]=a.body[k];}}}body[a.field]=cfmStyle()==='typed'?trimText(byId('migrateConfirmInput').value):String(a.expected);
-    migrateBusy=true;byId('migrateConfirmButton').disabled=true;byId('migrateDialogCancel').disabled=true;byId('migrateConfirmInput').disabled=true;byId('migrateConfirmTick').disabled=true;byId('migrateDialogError').classList.add('hidden');
+    migrateBusy=true;byId('migrateConfirmButton').disabled=true;offWhy(byId('migrateConfirmButton'),a.title+' is running. Wait for its result here.');byId('migrateDialogCancel').disabled=true;byId('migrateConfirmInput').disabled=true;byId('migrateConfirmTick').disabled=true;byId('migrateDialogError').classList.add('hidden');
     request('POST',a.path,body,function(err,data){
-      migrateBusy=false;byId('migrateDialogCancel').disabled=false;byId('migrateConfirmInput').disabled=false;byId('migrateConfirmTick').disabled=false;
+      migrateBusy=false;offWhy(byId('migrateConfirmButton'),'');byId('migrateDialogCancel').disabled=false;byId('migrateConfirmInput').disabled=false;byId('migrateConfirmTick').disabled=false;
       if(err){if(a.failed){a.failed(err,data);}if(!byId('migrateDialog').open){migrateDialogAction=null;notice(a.title+': '+err,true);return;}var box=byId('migrateDialogError');box.textContent='';box.appendChild(msgLine(data,{key:'dlg:'+a.path,after:function(close){if(close){closeMigrateDialog();}}}));box.classList.remove('hidden');byId('migrateConfirmButton').disabled=!migrateDialogMatches();return;}
       var after=a.after;closeMigrateDialog();if(after){after(data);}
     });
