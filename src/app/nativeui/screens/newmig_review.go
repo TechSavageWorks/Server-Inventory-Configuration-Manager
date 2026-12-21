@@ -782,6 +782,12 @@ func (m *NewMigration) renderReview() {
 		m.add(list)
 	}
 
+	m.add(nwHeading("Dry run"))
+	m.add(DryRunPanel(m.api, m.post, func() *ui.Ctx { return m.ctx }, &m.dry, DryOpts{Body: m.dryBody}, m.rerender))
+	if bp := m.batchPanel(); bp != nil {
+		m.add(bp)
+	}
+
 	name := m.nameField()
 	m.add(formField("Name of this migration", ui.HBox(0, name, ui.Spacer())), formHelp("Shown in the status and in Migration plans."))
 	if st := m.confirmStyle(); st == "tick" {

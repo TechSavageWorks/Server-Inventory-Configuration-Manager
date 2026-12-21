@@ -49,6 +49,26 @@ func (a *nwAPI) Get(ctx context.Context, path string, out any) error {
 	return a.pfAPI.Get(ctx, path, out)
 }
 
+const nwDry = `{"dryRun":{"seedSeconds":14400,"seedBytes":300647710720,"concurrency":2,"syncBytesPerDay":16106127360,"syncMbps":1.5,"longestCutover":720,
+ "copyNeed":315680096256,"copyFree":2199023255552,"copyOk":true,"rate":41943040,"rateMeasured":false,"warnings":["SQL02 changes about 12 GB a day: keep its sync interval short."],
+ "cutoverEstimate":{"totalSeconds":720,"minSeconds":540,"maxSeconds":960,"confidence":"low","phases":[
+  {"id":"final_copy_source","title":"Final copy from the source","source":"baseline","seconds":240,"basis":"About 2 GB changed since the last sync"},
+  {"id":"turn_off_source","title":"Turn off the source","source":"baseline","seconds":60},
+  {"id":"final_copy_destination","title":"Last changes onto the new disks","source":"derived","seconds":180},
+  {"id":"start_destination","title":"Start and check the new VM","source":"baseline","seconds":240,"substeps":[{"id":"restart","title":"Restart","seconds":90},{"id":"app_check","title":"Role checks","seconds":150}]}]},
+ "vms":[{"name":"WEB01","usedBytes":42949672960,"seedSeconds":1024,"changePerDay":2147483648,"syncSeconds":60,"cutoverSeconds":300},
+  {"name":"SQL02","usedBytes":214748364800,"seedSeconds":5120,"changePerDay":12884901888,"syncSeconds":330,"cutoverSeconds":720}],
+ "datastores":[{"name":"datastore1","free":1099511627776,"growth":53687091200,"reserve":107374182400,"ok":true}],
+ "assumptions":["40 MB/s per copy until a copy measures the real speed."]}}`
+
+func (a *nwAPI) Post(ctx context.Context, path string, body, out any) error {
+	if path == "/api/plans/dryrun" {
+		a.fakeAPI.Post(ctx, path, body, nil)
+		return json.Unmarshal([]byte(nwDry), out)
+	}
+	return a.pfAPI.Post(ctx, path, body, out)
+}
+
 func TestNewMigrationWhatWhere(t *testing.T) {
 	was := ui.Motion
 	ui.Motion = &ui.MotionPolicy{Setting: "off"}
@@ -194,6 +214,22 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 	}
 	u.Resize(ui.Size{W: 1366, H: 768})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-review")
+
+	// Dry run: the estimate's tiles and the cutover breakdown.
+	run := DryRunPanel(api, m.post, m.Ctx, &m.dry, DryOpts{Body: m.dryBody}, m.rerender)
+	run.(*ui.Box).Children[0].(*ui.Box).Children[0].(*ui.Button).OnClick()
+	q.drain(func() bool { return m.dry.Result != nil })
+	if m.dry.Result.CutoverEstimate == nil || len(m.dry.Result.VMs) != 2 {
+		t.Fatal("dry run", m.dry)
+	}
+	m.st.VMware.PrepareBatch = []PrepareItem{{ID: "vm-6", VM: "SQL02", State: "running", Percent: 42, Step: "Removing the snapshots.", Task: "Delete snapshots", StartedAt: m.Now().Add(-90 * time.Second).UTC().Format(time.RFC3339)}}
+	m.st.VMware.Running, m.st.VMware.Action = true, "prepare"
+	m.rerender()
+	m.scroll.Offset = 560
+	u.Resize(ui.Size{W: 1366, H: 900})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "newmig-review-dryrun")
+	m.st.VMware.PrepareBatch, m.st.VMware.Running = nil, false
+	m.scroll.Offset = 0
 
 	// A VMware snapshot blocks Start; Remove snapshots asks with a tick box.
 	for i := range m.inv.Inventory.VMs {

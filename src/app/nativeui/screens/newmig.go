@@ -159,13 +159,15 @@ type NwState struct {
 	} `json:"ui"`
 	VMware struct {
 		VMwareNow
-		GuestAuto   GuestAutoState `json:"guestAuto"`
-		HyperVHere  bool           `json:"hyperVHere"`
-		CanPrepare  bool           `json:"canPrepare"`
-		CanCopy     bool           `json:"canCopy"`
-		Account     string         `json:"account"`
-		HostStorage NwStorage      `json:"hostStorage"`
-		Target      struct {
+		GuestAuto       GuestAutoState `json:"guestAuto"`
+		HyperVHere      bool           `json:"hyperVHere"`
+		CanPrepare      bool           `json:"canPrepare"`
+		CanCopy         bool           `json:"canCopy"`
+		PrepareBatch    []PrepareItem  `json:"prepareBatch"`
+		CancelRequested bool           `json:"cancelRequested"`
+		Account         string         `json:"account"`
+		HostStorage     NwStorage      `json:"hostStorage"`
+		Target          struct {
 			Connected bool        `json:"connected"`
 			Platform  string      `json:"platform"`
 			Created   PickCreated `json:"created"`
@@ -262,6 +264,7 @@ type NewMigration struct {
 	checkMsg       string
 	checkMsgBad    bool
 	planID         string
+	dry            DryRun
 
 	st      NwState
 	stRead  bool
@@ -474,6 +477,8 @@ func (m *NewMigration) signature() string {
 	}
 	if m.step == 4 {
 		s += fmt.Sprint("|", v.CanCopy, "|", m.st.IsAdministrator, "|", m.st.UI.ConfirmStyle, "|", v.Action)
+		b, _ := json.Marshal(v.PrepareBatch)
+		s += "|" + string(b) + fmt.Sprint(v.CancelRequested)
 	}
 	return s
 }
@@ -526,6 +531,7 @@ func (m *NewMigration) reset() {
 	m.net, m.opts, m.sizes, m.cx = map[string]*nwNet{}, nwDefaultOpts(), map[string]*VMSize{}, nil
 	m.startMode, m.startAt, m.waveMode, m.waves, m.cut = "now", "", "", map[string]int{}, map[int]*nwCut{}
 	m.methods, m.rdm, m.rdmAgent = map[string]string{}, map[string]*nwRdm{}, nil
+	m.dry = DryRun{}
 	m.name, m.confirmed, m.confirmedFor, m.planID, m.reviewErr, m.recheckedAt, m.checkMsg = "", false, "", "", "", "", ""
 }
 
