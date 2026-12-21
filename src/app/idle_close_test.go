@@ -65,3 +65,28 @@ func TestIdleCloseSaysWhatHappenedAndWhatToDo(t *testing.T) {
 		t.Fatal(note)
 	}
 }
+
+// Rule 363: the idle close waits for running work. In the 2026-12-21 VMware
+// lab rehearsal the console closed itself while its page had gone quiet; the
+// close did not spare a plan's copy round, a cutover, a fix-up or a rollback,
+// which hold a critical operation, so it would have stopped one part way.
+func TestIdleCloseWaitsForCriticalOperations(t *testing.T) {
+	a := &application{}
+	if a.idleWorkRunningLocked() {
+		t.Fatal("nothing runs: the idle close may go ahead")
+	}
+	if !a.beginCriticalOperation() {
+		t.Fatal("begin refused")
+	}
+	if !a.idleWorkRunningLocked() {
+		t.Fatal("a copy round, cutover, fix-up or rollback is running: the idle close must wait")
+	}
+	a.endCriticalOperation()
+	if a.idleWorkRunningLocked() {
+		t.Fatal("the work ended: the idle close goes ahead")
+	}
+	a.restore.status = "running"
+	if !a.idleWorkRunningLocked() {
+		t.Fatal("a restore is running: the idle close must wait")
+	}
+}

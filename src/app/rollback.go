@@ -452,6 +452,9 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 			text := "The old VM's network adapters are as they were before the cutover."
 			if changed > 0 {
 				text = fmt.Sprintf("Put %s of the old VM back as they were before the cutover.", vmPluralWord(changed, "network adapter"))
+				if changed == 1 {
+					text = "Put the old VM's network adapter back as it was before the cutover."
+				}
 			}
 			mark("network", rbStepOK, text)
 		}
@@ -503,6 +506,19 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 	}
 	if dnsFailed != "" {
 		return finish(rbStatePartial, rec.Name+" is back on the old VM, but "+strings.ToLower(dnsFailed[:1])+dnsFailed[1:])
+	}
+	if index("start") < 0 && (rec.Source.Kind == "vmware" || rec.Source.Kind == "hyperv" || kvmPlatformSource(rec.Source.Kind)) {
+		// Rule 362: Start the original was not ticked, so the old VM is still
+		// off (and named and disconnected as the cutover left it, unless those
+		// steps ran). Say so rather than "the old one is back".
+		left := "The old VM " + rec.Source.Name + " was left off, as chosen"
+		if index("name") < 0 {
+			left += ", still named and noted as migrated"
+		}
+		if index("network") < 0 && rec.Source.AdapterRecord != "" {
+			left += ", with its network adapters set not to connect"
+		}
+		return finish(rbStateDone, rec.Name+" is rolled back on the new side: the new VM is off and disconnected. "+left+". Before you start it on "+vmNonEmpty(rec.Source.Server, "its host")+", rename it back and set its adapters to connect at power on. "+rbAfterHelp(rec))
 	}
 	return finish(rbStateDone, rec.Name+" is rolled back: the new VM is off and disconnected, and the old one is back. "+rbAfterHelp(rec))
 }
