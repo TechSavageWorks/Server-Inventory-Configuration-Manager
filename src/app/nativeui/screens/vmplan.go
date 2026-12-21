@@ -51,6 +51,7 @@ type VmPlan struct {
 	bulkMsg   string
 	bulkBad   bool
 	invKey    string
+	pendingVM string
 
 	target   *ui.Select
 	card     *ui.ToolCard
@@ -405,6 +406,7 @@ func (p *VmPlan) take(d jv) {
 		p.m.target = p.m.plan.s("target")
 	}
 	p.render()
+	p.applyPendingVM()
 }
 
 func (p *VmPlan) tgt() string { return p.m.tgt() }

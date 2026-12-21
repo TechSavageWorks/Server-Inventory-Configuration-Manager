@@ -283,6 +283,20 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()
 	}
+	// Move VMs' list is Virtualization Platforms: "Prepare or move these
+	// VMs" and a VM page's "Move this VM" open it with those VMs ticked.
+	vp.MoveVMs = func(ids []string) {
+		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
+		show()
+		disc.Vm.SelectVMs(ids)
+	}
+	disc.MoveVMs = func(id string) { vp.MoveVMs([]string{id}) }
+	// "Set its wave" opens Plan and runbook on that VM.
+	disc.SetWave = func(id string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "plan"
+		show()
+		vp.OpenVM(id)
+	}
 	vp.AddToPlan = func(ids []string, _ string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
 		show()

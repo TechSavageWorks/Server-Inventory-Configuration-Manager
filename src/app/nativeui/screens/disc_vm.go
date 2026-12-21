@@ -47,6 +47,8 @@ type VmPlatforms struct {
 	ReadServers func(names []string)
 	// MoveVMs opens Build & Move's Move VMs tool for a VM.
 	MoveVMs func(id string)
+	// SetWave opens Plan and runbook with this VM ticked ("Set its wave").
+	SetWave func(id string)
 	// Consoles is the app's console window (Jobs.Consoles); unset, the
 	// VM page offers no Console.
 	Consoles func() *Consoles

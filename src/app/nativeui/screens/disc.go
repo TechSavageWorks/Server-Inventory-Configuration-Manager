@@ -29,6 +29,8 @@ type Discovery struct {
 	// MoveVMs opens Move VMs for a VM. Unset, their tasks are not offered.
 	MigrateVMs func(ids []string)
 	MoveVMs    func(id string)
+	// SetWave opens Plan and runbook on a VM ("Set its wave").
+	SetWave func(id string)
 	// OpenTidy opens Help > Settings' Move earlier output here.
 	OpenTidy func()
 	// Consoles, OpenJobs, OpenVMLog and ToPlans reach the console window,
@@ -113,7 +115,7 @@ func (d *Discovery) SetNow(now func() time.Time) {
 // Show starts tool and stops the rest; it returns the tool's screen, or nil
 // for a tool not ported yet.
 func (d *Discovery) Show(tool string) ui.Widget {
-	d.Vm.MigrateVMs, d.Vm.MoveVMs, d.Vm.OpenTidy = d.MigrateVMs, d.MoveVMs, d.OpenTidy
+	d.Vm.MigrateVMs, d.Vm.MoveVMs, d.Vm.OpenTidy, d.Vm.SetWave = d.MigrateVMs, d.MoveVMs, d.OpenTidy, d.SetWave
 	d.Vm.Consoles, d.Vm.OpenJobs, d.Vm.OpenVMLog, d.Vm.ToPlans = d.Consoles, d.OpenJobs, d.OpenVMLog, d.ToPlans
 	var out ui.Widget
 	for id, t := range d.tools {

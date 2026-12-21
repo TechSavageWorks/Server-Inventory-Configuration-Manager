@@ -83,6 +83,13 @@ func TestVmPlan(t *testing.T) {
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1500}, "vmplan")
 
+	// "Set its wave" from a VM page ticks the VM and searches the board.
+	p.OpenVM("vm-1011")
+	if !p.m.picked["vm-1011"] || len(p.m.picked) != 1 || p.waveSearch.Value != "MON01" {
+		t.Fatal(p.m.picked, p.waveSearch.Value)
+	}
+	p.waveSearch.SetValue("")
+	p.m.picked = map[string]bool{}
 	// Tick two VMs of wave 2 and split them into a wave of their own.
 	p.m.picked["vm-1007"], p.m.picked["vm-1008"] = true, true
 	p.splitWave(2)

@@ -955,3 +955,29 @@ func (p *VmPlan) openTable() {
 	dr.Kind = ui.DrawerFold
 	dr.Open(p.ctx)
 }
+
+// OpenVM is "Set its wave" from a VM's page: the board searched for the
+// VM and the VM ticked, so Put in wave, Hold or Exclude act on it. Before
+// the plan is read it waits for it.
+func (p *VmPlan) OpenVM(id string) {
+	p.pendingVM = id
+	p.applyPendingVM()
+}
+
+func (p *VmPlan) applyPendingVM() {
+	id := p.pendingVM
+	if id == "" || p.m.plan == nil {
+		return
+	}
+	p.pendingVM = ""
+	v := p.m.planEntry(id)
+	if v == nil {
+		p.say("This VM is not in the plan. Read the inventory again to add it.", true)
+		p.relayout()
+		return
+	}
+	p.m.picked = map[string]bool{id: true}
+	p.waveSearch.SetValue(v.s("name"))
+	p.renderWaves()
+	p.relayout()
+}
