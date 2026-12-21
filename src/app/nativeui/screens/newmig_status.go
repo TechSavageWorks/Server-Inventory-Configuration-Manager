@@ -304,6 +304,7 @@ func (m *NewMigration) startAnother() {
 	m.name, m.confirmed, m.confirmedFor, m.planID, m.busy, m.errText = "", false, "", "", false, ""
 	m.statusFilter, m.recheckedAt, m.rowsChosen, m.statusSticky = "", "", map[string]bool{}, ""
 	m.rdm, m.rdmAgent, m.dry = map[string]*nwRdm{}, nil, DryRun{}
+	m.draftSent = ""
 	m.rerender()
 	m.scroll.Offset = 0
 }

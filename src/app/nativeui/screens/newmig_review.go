@@ -1536,6 +1536,7 @@ func (m *NewMigration) start() {
 				m.errText = "Created, but " + strings.Join(errs, " ")
 			}
 			m.step, m.reached = 5, 5
+			m.draftDone()
 			m.load(true)
 			m.rerender()
 		})

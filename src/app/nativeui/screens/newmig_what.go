@@ -42,6 +42,7 @@ func (m *NewMigration) renderWhat() {
 			m.add(nb)
 		}
 	}
+	m.renderDrafts()
 	m.add(m.hereFacts())
 
 	m.add(nwHeading("Set up replication"))

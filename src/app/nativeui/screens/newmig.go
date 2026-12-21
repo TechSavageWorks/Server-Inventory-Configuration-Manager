@@ -274,6 +274,15 @@ type NewMigration struct {
 	dry            DryRun
 	pf             *PreflightPanel
 	pfClose        func()
+	drafts         []NwDraft
+	draftsAsked    bool
+	draftBusy      bool
+	draftTimer     *time.Timer
+	draftSent      string
+	draftID        string
+	draftName      string
+	draftNote      string
+	saveDraft      *ui.LinkButton
 	rowsChosen     map[string]bool
 	statusFilter   string
 	statusSticky   string
@@ -330,8 +339,10 @@ func NewNewMigration(api API) *NewMigration {
 		}
 	})
 	m.next = ui.PrimaryButton("Next", m.onNext)
+	m.saveDraft = ui.NewLinkButton("Save for later", func() { m.draftSaveNamed() })
+	m.saveDraft.Tooltip = "Keep these choices to finish later, after a restart or an update"
 	m.foot = ui.NewWizardFooter(m.next)
-	m.foot.Children = append([]ui.Widget{m.back}, m.foot.Children...)
+	m.foot.Children = append([]ui.Widget{m.back, m.saveDraft}, m.foot.Children...)
 	sub := ui.Text("Choose what to move. Review the source, destination and settings before copying.", 12, ui.WeightNormal, ui.ToneMuted)
 	sub.Wrap = true
 	m.card = ui.NewToolCard("New migration", nil, sub, m.stepper, m.scroll, m.foot)
@@ -363,6 +374,9 @@ func (m *NewMigration) Start() {
 	m.stop = make(chan struct{})
 	stop := m.stop
 	m.load(true)
+	if !m.draftsAsked {
+		m.draftsLoad()
+	}
 	go func() {
 		t := time.NewTicker(2 * time.Second)
 		defer t.Stop()
@@ -388,6 +402,10 @@ func (m *NewMigration) Stop() {
 	if m.source2 != nil {
 		m.source2.Stop()
 		m.source2 = nil
+	}
+	if m.draftTimer != nil {
+		m.draftTimer.Stop()
+		m.draftTimer = nil
 	}
 }
 
@@ -521,6 +539,9 @@ func (m *NewMigration) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // goStep is nwGo.
 func (m *NewMigration) goStep(i int) {
+	if i != m.step {
+		m.draftNote = ""
+	}
 	m.errText = ""
 	m.step = i
 	if i > m.reached {
@@ -554,6 +575,7 @@ func (m *NewMigration) reset() {
 	m.net, m.opts, m.sizes, m.cx = map[string]*nwNet{}, nwDefaultOpts(), map[string]*VMSize{}, nil
 	m.startMode, m.startAt, m.waveMode, m.waves, m.cut = "now", "", "", map[string]int{}, map[int]*nwCut{}
 	m.methods, m.rdm, m.rdmAgent = map[string]string{}, map[string]*nwRdm{}, nil
+	m.draftID, m.draftName, m.draftNote = "", "", ""
 	m.dry, m.rowsChosen, m.statusFilter, m.statusSticky = DryRun{}, map[string]bool{}, "", ""
 	m.name, m.confirmed, m.confirmedFor, m.planID, m.reviewErr, m.recheckedAt, m.checkMsg = "", false, "", "", "", "", ""
 }
@@ -565,6 +587,9 @@ func (m *NewMigration) render() {
 		m.fillDefaults()
 	}
 	m.body.Children = nil
+	if m.draftNote != "" && m.step < 5 {
+		m.add(formHelp(m.draftNote))
+	}
 	switch m.step {
 	case 0:
 		m.renderWhat()
@@ -588,6 +613,7 @@ func (m *NewMigration) render() {
 	m.sig = m.signature()
 	m.renderStepper()
 	m.renderNav()
+	m.draftAutosave()
 }
 
 func (m *NewMigration) add(w ...ui.Widget) { m.body.Children = append(m.body.Children, w...) }
@@ -670,6 +696,11 @@ func (m *NewMigration) renderNav() {
 		label = "New migration"
 	}
 	m.next.Text = label
+	m.saveDraft.Hidden = !m.draftCan()
+	m.saveDraft.Text = "Save for later"
+	if m.draftBusy {
+		m.saveDraft.Text = "Saving…"
+	}
 	m.next.Disabled = m.busy || (m.step < 5 && why != "")
 }
 

@@ -40,6 +40,60 @@ const nwPlanP2 = `{"id":"p2","name":"Head Office wave","server":"vcenter.example
   {"id":"vm-5","name":"WEB02","wave":1,"state":"copying","live":{"phase":"copy","percent":42,"bytesPerSecond":52428800,"secondsLeft":900}},
   {"id":"vm-6","name":"SQL02","wave":2,"state":"waiting","cutoverAt":"2099-01-02T23:00:00Z"}]}`
 
+// nwDrafts is a migration the page saved for later at When.
+const nwDrafts = `{"drafts":[{"id":"d1","name":"Web tier","step":3,"source":"vms","summary":"2 VMs · Migration plans","saved":"2026-12-21T14:00:00Z",
+ "state":{"source":"vms","picks":{"vm-4":true,"vm-5":true},"methods":{},"rdm":{},"rdmAgent":[],"vddkFolder":"","filter":"","target":"here",
+  "copyRoot":"C:\\ClusterStorage\\Volume1\\Web","vmFolder":"C:\\ClusterStorage\\Volume1\\WebVMs","cluster":true,"node":"",
+  "net":{"VM Network":{"sw":"LAN","vlan":""}},"method":"plans","opts":{"syncMinutes":30,"concurrency":3,"keepMac":true,"startVms":true,"fixUp":true,"bizMbps":"0","offMbps":"0","bizStart":8,"bizEnd":18},
+  "startMode":"now","startAt":"","waveMode":"one","waves":{},"cut":{"1":{"mode":"at","at":"2099-01-02T18:00"}},"name":"Web tier","srcKey":"vsphere:vcenter.example.com"}}]}`
+
+func TestNewMigrationDrafts(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &nwAPI{pfAPI{fakeAPI{}}}
+	m := NewNewMigration(api)
+	q := make(uiThread, 64)
+	m.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), m)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	m.Start()
+	defer m.Stop()
+	q.drain(func() bool { return m.stRead && m.plans != nil && m.drafts != nil })
+	m.source = "vms"
+	m.render()
+	q.drain(func() bool { return m.inv != nil })
+	m.source = ""
+	m.render()
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-drafts")
+	m.draftApply(m.drafts[0])
+	if m.step != 3 || m.copyRoot != `C:\ClusterStorage\Volume1\Web` || m.opts.SyncMinutes != 30 || !m.picks["vm-5"] || m.picks["vm-6"] {
+		t.Fatal("apply", m.step, m.copyRoot, m.opts.SyncMinutes, m.picks, m.foot.Why.Text)
+	}
+	if c := m.cut[1]; c == nil || c.At != "2099-01-02 6:00 PM" || !strings.HasPrefix(m.draftNote, `Continued "Web tier" at When.`) {
+		t.Fatal("cut", m.cut[1], m.draftNote)
+	}
+	if m.saveDraft.Hidden {
+		t.Fatal("save hidden")
+	}
+	m.draftSaveNamed()
+	q.drain(func() bool { return !m.draftBusy })
+	var saved map[string]any
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/wizard-drafts" && p["action"] == "save" {
+			saved = p["draft"].(map[string]any)
+		}
+	}
+	st := saved["state"].(map[string]any)
+	if saved["id"] != "d1" || saved["name"] != "Web tier" || st["cut"].(map[string]any)["1"].(map[string]any)["at"] != "2099-01-02T18:00" || st["opts"].(map[string]any)["syncMinutes"] != 30.0 {
+		t.Fatal("saved", saved)
+	}
+	if _, bad := st["confirm"]; bad {
+		t.Fatal("confirmation kept")
+	}
+}
+
 func (a *nwAPI) created() bool {
 	for _, p := range a.posted() {
 		if p["_path"] == "/api/plans" && p["action"] == "create" {
@@ -60,6 +114,8 @@ func (a *nwAPI) Get(ctx context.Context, path string, out any) error {
 		return json.Unmarshal(b, out)
 	}
 	switch path {
+	case "/api/wizard-drafts":
+		return json.Unmarshal([]byte(nwDrafts), out)
 	case "/api/state":
 		return json.Unmarshal([]byte(nwState), out)
 	case "/api/vmware/inventory":
