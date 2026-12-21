@@ -108,7 +108,7 @@ func hbMaps(m map[string]any, k string) []map[string]any {
 	return out
 }
 
-var hbSettingKeys = []string{"migrationAuth", "maxMigrations", "maxStorageMigrations", "performance", "vmPath", "vhdPath", "enhancedSession", "numaSpanning", "powerPlan", "remoteDesktop", "macBase"}
+var hbSettingKeys = []string{"set:migrationAuth", "set:performance", "set:maxMigrations", "set:maxStorageMigrations", "set:enhancedSession", "set:numaSpanning", "set:powerPlan", "set:remoteDesktop"}
 
 // hbBlankPlan is the page's hbBlankPlan.
 func hbBlankPlan() map[string]any {
@@ -188,6 +188,7 @@ type HvBuild struct {
 	OpenTool        func(string)
 	OpenCheckpoints func()
 
+	form          map[string]any
 	pendingField  *ui.TextField
 	pendingChange func()
 	foldClose     func()

@@ -210,3 +210,67 @@ func TestHvBuildServers(t *testing.T) {
 		t.Fatal(h.fbBuildWhy())
 	}
 }
+
+// hbTexts gathers every label's text under w.
+func hbTexts(w ui.Widget) string {
+	var b strings.Builder
+	var walk func(ui.Widget)
+	walk = func(w ui.Widget) {
+		if w == nil {
+			return
+		}
+		switch x := w.(type) {
+		case *ui.Label:
+			b.WriteString(x.Text + "\n")
+		case *ui.Checkbox:
+			b.WriteString(x.Text + "\n")
+		case *ui.Button:
+			b.WriteString(x.Text + "\n")
+		case *ui.LinkButton:
+			b.WriteString(x.Text + "\n")
+		}
+		for _, c := range w.Base().Children {
+			walk(c)
+		}
+	}
+	walk(w)
+	return b.String()
+}
+
+func TestHvBuildStorageSettings(t *testing.T) {
+	plan := strings.Replace(hbPlanJSON, `"settings":{}`, `"settings":{},"sizing":[{"datastore":"DS1","type":"VMFS","capacityBytes":2199023255552,"usedBytes":1099511627776,"suggestedBytes":1649267441664,"label":"CSV-1"}],"existing":{"name":"HVCLU","kind":"join","members":[{"name":"HV09"}]}`, 1)
+	h, _, u, _ := newHbTest(t, `"serial":3,"revision":"r1","plan":`+plan+`,`+hbFactsJSON+`,"user":""`)
+	h.page = 2
+	h.renderEditor()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1100}, "hvbuild-networking")
+	h.page = 3
+	h.renderEditor()
+	u.Layout()
+	txt := hbTexts(h.sections[3])
+	for _, want := range []string{"4. Choose where VMs will live", "198.51.100.71 to 198.51.100.70", "iSCSI initiator name: not read", "Cluster Shared Volumes the datastores need", "Disk 0: disk, 1.0 GB, empty"} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("storage lacks %q:\n%s", want, txt)
+		}
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1400}, "hvbuild-storage")
+	h.page = 4
+	h.renderEditor()
+	u.Layout()
+	txt = hbTexts(h.sections[4])
+	for _, want := range []string{"5. Failover cluster and live migration", "Shielded VM local certificates", "No read computer has Shielded VM", "Change recommended host settings"} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("settings lacks %q:\n%s", want, txt)
+		}
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1000}, "hvbuild-settings")
+	// The settings form gives each suggestion its reason and ticks hosts.
+	hbSetSug(h.plan, append(hbSugList(h.plan), "set:powerPlan"))
+	form := h.settingsForm(h.plan)
+	if !strings.Contains(hbTexts(form), "Balanced parks processor cores") || !strings.Contains(hbTexts(form), "HV09 (in HVCLU)") {
+		t.Fatal(hbTexts(form))
+	}
+	if !hbIsSug(h.plan, "set:timeZone") {
+		t.Fatal("time zone suggestion")
+	}
+}
