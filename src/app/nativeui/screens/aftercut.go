@@ -657,7 +657,13 @@ func (c *acCtx) roleItem() *acItem {
 		// Windows never answered: not a failure, so Roll back is not put forward.
 		it.state, it.unreached, it.text, it.action = "warn", true, acFirst(rc.Message)+tried, c.roleRun("Check again")
 	default:
-		it.state, it.text, it.action = "fail", acFirst(rc.Message), c.roleRun("Run the role checks again")
+		it.state, it.text = "fail", acFirst(rc.Message)
+		if rb := c.j.after.rbFor(c.name); rb != nil && rb.State != "done" && rb.State != "running" {
+			id := rb.ID
+			it.action = &acAction{label: "Roll back…", key: "rolerollback|" + c.name, title: "Turns the new VM off and starts the old one again. The old VM was not renamed or changed, so it is ready.", fn: func() { c.j.openRollback(id) }}
+		} else {
+			it.action = c.roleRun("Run the role checks again")
+		}
 	}
 	return it
 }
@@ -696,7 +702,7 @@ func (c *acCtx) sqlMemoryAsk(label, instance string, fromMB, toMB int64, restart
 }
 
 // acHead is the headline: its tone, words and short words.
-func acHead(items []*acItem, where string, rc *RoleCheckNow) (tone, head, short string) {
+func acHead(items []*acItem, where string, rc *RoleCheckNow, rb *RBRecord) (tone, head, short string) {
 	var need []*acItem
 	running := false
 	var rcBad, rcUnr, rcRun *acItem
@@ -724,6 +730,8 @@ func acHead(items []*acItem, where string, rc *RoleCheckNow) (tone, head, short 
 		}
 	}
 	switch {
+	case rb != nil && rb.State == "running":
+		return "warning", "Rolling back: the new VM is turned off and the old one started again.", "Rolling back"
 	case rcBad != nil:
 		return "danger", "Needs attention: role checks failed on " + where + ". The old VM is unchanged, so Roll back is ready.", "Role checks failed"
 	case rcUnr != nil:
@@ -791,7 +799,7 @@ func (j *Jobs) acHint(r JobRow) (text, tone, title string, ok bool) {
 	if c == nil {
 		return "", "", "", false
 	}
-	t, head, short := acHead(c.items(), c.where(), c.rc)
+	t, head, short := acHead(c.items(), c.where(), c.rc, c.j.after.rbFor(c.name))
 	tone = map[string]string{"good": "good", "danger": "bad", "warning": "warn"}[t]
 	return short, tone, head, true
 }
@@ -832,7 +840,7 @@ func (j *Jobs) acPanel(r JobRow) ui.Widget {
 		return nil
 	}
 	items := c.items()
-	tone, head, _ := acHead(items, c.where(), c.rc)
+	tone, head, _ := acHead(items, c.where(), c.rc, c.j.after.rbFor(c.name))
 	tc := acTone[tone]
 	h := ui.Text(head, 12.5, ui.WeightSemibold, ui.ToneText)
 	h.Wrap = true
@@ -899,6 +907,9 @@ func (j *Jobs) acPanel(r JobRow) ui.Widget {
 			return ui.Style{Padding: ui.Insets{Top: 6, Bottom: 6}, Border: x.Theme.Themed(inspLine, ui.TwinFill), BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
 		}
 		kids = append(kids, line)
+	}
+	if rb := j.rbSlot(c.name); rb != nil {
+		kids = append(kids, ui.HBox(8, rb))
 	}
 	kids = append(kids, ui.HBox(0, ui.NewLinkButton("Details: "+strings.Join(c.detailNames(), ", "), func() { j.openACDetails(r) })))
 	return ui.VBox(6, kids...)

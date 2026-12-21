@@ -1,0 +1,333 @@
+package screens
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Roll back (rule 62): the page's #rbDialog for a cutover this computer
+// made, opened from a cut-over VM's checklist. It lists what changes, in
+// order, before anything does; a domain controller needs its own tick.
+
+// RBRecord is rbView: a cutover that can be rolled back.
+type RBRecord struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Finished string `json:"finished"`
+	DC       bool   `json:"dc"`
+	Source   struct {
+		Kind          string   `json:"kind"`
+		Server        string   `json:"server"`
+		Name          string   `json:"name"`
+		AdapterRecord string   `json:"adapterRecord"`
+		NameRecord    string   `json:"nameRecord"`
+		Services      []string `json:"services"`
+	} `json:"source"`
+	New struct {
+		Kind         string `json:"kind"`
+		Name         string `json:"name"`
+		Host         string `json:"host"`
+		Platform     string `json:"platform"`
+		PlatformHost string `json:"platformHost"`
+	} `json:"new"`
+	Window      string `json:"window"`
+	DataWarning string `json:"dataWarning"`
+	DCWarning   string `json:"dcWarning"`
+}
+
+// rbFor is the page's rbFor: the record for a VM name.
+func (a *AfterCutover) rbFor(name string) *RBRecord {
+	if a == nil {
+		return nil
+	}
+	for i, r := range a.Rollback.Records {
+		if strings.EqualFold(r.Name, name) || strings.EqualFold(r.Source.Name, name) {
+			return &a.Rollback.Records[i]
+		}
+	}
+	return nil
+}
+
+// RBOptions is rbOptions.
+type RBOptions struct{ TurnOff, Reconnect, Start, DCConfirmed bool }
+
+// RBPlannedSteps is rbPlannedSteps: what Roll back does, in order.
+func RBPlannedSteps(r RBRecord, o RBOptions) []string {
+	name := r.New.Name
+	if name == "" {
+		name = r.Name
+	}
+	where := "on this Hyper-V host"
+	if r.New.Kind == "platform" {
+		where = "on " + r.New.PlatformHost
+		if r.New.PlatformHost == "" {
+			where = "on " + r.New.Platform
+		}
+	} else if r.New.Host != "" {
+		where = "on " + r.New.Host
+	}
+	var steps []string
+	if r.New.Kind == "platform" {
+		steps = append(steps, "Turn the new VM "+name+" off "+where+".")
+	} else {
+		off := ""
+		if o.TurnOff {
+			off = ", turning it off if it has not shut down in 10 minutes"
+		}
+		steps = append(steps, "Shut the new VM "+name+" down "+where+off+"; disconnect its network adapters and stop it starting with the host. It is not deleted.")
+	}
+	steps = append(steps, "Read the new VM again and go on only if it is off, so the two are never on the network together.")
+	src := r.Source
+	if src.NameRecord != "" {
+		steps = append(steps, "Rename the old VM back to "+src.Name+" (from MIGRATED - DO NOT POWER ON) and take out the note saying it was migrated.")
+	}
+	if src.Kind == "vmware" && o.Reconnect {
+		if src.AdapterRecord != "" {
+			steps = append(steps, "Put "+src.Name+"'s network adapters back exactly as they were before the cutover.")
+		} else {
+			steps = append(steps, "Leave "+src.Name+"'s network adapters as they are (the cutover did not disconnect them).")
+		}
+	}
+	if o.Start {
+		switch src.Kind {
+		case "agent":
+			svc := "its services"
+			if len(src.Services) > 0 {
+				svc = strings.Join(src.Services, ", ") + " again"
+			}
+			steps = append(steps, "Ask the agent on "+src.Name+" to start "+svc+" and pause its job.")
+		case "other":
+			steps = append(steps, "Show the steps to turn the original server on by hand.")
+		default:
+			host := src.Server
+			if host == "" {
+				host = "its host"
+			}
+			steps = append(steps, "Start "+src.Name+" on "+host+".")
+		}
+	}
+	return steps
+}
+
+// RBWindow is #rbDialog.
+type RBWindow struct {
+	j     *Jobs
+	r     RBRecord
+	o     RBOptions
+	busy  bool
+	dlg   *ui.Dialog
+	steps *ui.Box
+	sign  *ui.Box
+	go_   *ui.Button
+	tick  *ui.ConfirmTick
+	dc    *ui.Checkbox
+	err   *ui.Label
+	user  *ui.TextField
+	pass  *ui.TextField
+	sayIn *ui.Label
+}
+
+func cfmSame(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
+// needsSignIn is rbNeedsSignIn: starting a VMware original (or putting its
+// adapters back) needs the vCenter that holds it signed in here.
+func (w *RBWindow) needsSignIn() bool {
+	a, r := w.j.after, w.r
+	if r.Source.Kind != "vmware" {
+		return false
+	}
+	if !(w.o.Start || (w.o.Reconnect && r.Source.AdapterRecord != "")) {
+		return false
+	}
+	return a == nil || !(cfmSame(a.Server, r.Source.Server) && a.CanPrepare)
+}
+
+// openRollback is rbOpenDialog.
+func (j *Jobs) openRollback(id string) *RBWindow {
+	if j.ctx == nil || j.after == nil {
+		return nil
+	}
+	var rec *RBRecord
+	for i := range j.after.Rollback.Records {
+		if j.after.Rollback.Records[i].ID == id {
+			rec = &j.after.Rollback.Records[i]
+		}
+	}
+	if rec == nil {
+		j.actErr = "That cutover is no longer listed."
+		j.refresh()
+		return nil
+	}
+	r := *rec
+	w := &RBWindow{j: j, r: r, o: RBOptions{TurnOff: true, Reconnect: true, Start: true}}
+	banner := ui.VBox(4, ui.Text("Roll back to the original server — migrated VM will be shut down", 13, ui.WeightBold, ui.ToneBad),
+		formHelp("Shuts down and disconnects the new VM first, then restores the original server's name and adapters only after the new VM is confirmed off."))
+	kids := []ui.Widget{&NoteBox{Node: ui.Node{Children: []ui.Widget{banner}}, Fill: ui.Hex("#fdeeee"), Line: ui.Hex("#f3c4bd"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}}
+	if r.DataWarning != "" {
+		kids = append(kids, &NoteBox{Node: ui.Node{Children: []ui.Widget{formHelp(r.DataWarning)}}, Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}})
+	}
+	if r.DC {
+		w.dc = ui.NewCheckbox("I understand this is a domain controller and the risk of USN rollback", false, func(on bool) { w.o.DCConfirmed = on; w.sync() })
+		w.dc.Wrap = true
+		kids = append(kids, &NoteBox{Node: ui.Node{Children: []ui.Widget{ui.VBox(8, formHelp(r.DCWarning), w.dc)}}, Fill: ui.Hex("#fdeeee"), Line: ui.Hex("#f3c4bd"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}})
+	}
+	if r.Window != "" {
+		kids = append(kids, formHelp(r.Window))
+	}
+	w.steps = ui.VBox(4)
+	kids = append(kids, ui.Text("In this order:", 12.5, ui.WeightSemibold, ui.ToneText), w.steps)
+	opts := ui.VBox(6, ui.NewCheckbox("Turn the new VM off if it has not shut down in 10 minutes", true, func(on bool) { w.o.TurnOff = on; w.sync() }))
+	if r.Source.Kind == "vmware" {
+		opts.Children = append(opts.Children, ui.NewCheckbox("Put the original's network adapters back as they were", true, func(on bool) { w.o.Reconnect = on; w.sync() }))
+	}
+	start := "Start " + r.Source.Name + " when the new VM is off"
+	switch r.Source.Kind {
+	case "agent":
+		start = "Ask the agent on " + r.Source.Name + " to start its stopped services and pause the job"
+	case "other":
+		start = "Show the steps to start the original by hand"
+	}
+	opts.Children = append(opts.Children, ui.NewCheckbox(start, true, func(on bool) { w.o.Start = on; w.sync() }))
+	kids = append(kids, opts)
+	// Sign in to the original's vCenter (kept only while the app runs).
+	w.user = ui.NewTextField("", nil)
+	if a := j.after; cfmSame(a.Server, r.Source.Server) {
+		w.user.SetValue(a.Account)
+	}
+	w.user.Label = "Account"
+	w.pass = ui.NewTextField("", nil)
+	w.pass.Password, w.pass.Label = true, "Password"
+	w.sayIn = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
+	w.sayIn.Wrap = true
+	signRow := ui.HBox(8, grow(w.user), grow(w.pass), ui.SecondaryButton("Sign in", "", w.signIn))
+	signRow.Align = ui.AlignCenter
+	w.sign = ui.VBox(6, formHelp("Sign in to "+r.Source.Server+" to start the original (the password is kept only while this application runs):"), signRow, w.sayIn)
+	kids = append(kids, w.sign)
+	w.tick = ui.NewConfirmTick("I understand the new "+r.Name+" is turned off and the original starts again; changes made on the new one since the cutover stay on it", func(bool) { w.sync() })
+	w.tick.Hidden = j.confirmStyle == "none"
+	w.err = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
+	w.err.Wrap = true
+	kids = append(kids, w.tick, w.err)
+	w.go_ = ui.PrimaryButton("Roll back", w.run)
+	w.go_.DangerFill = true
+	cancel := ui.SecondaryButton("Cancel", "", func() {
+		if !w.busy {
+			w.dlg.Close()
+		}
+	})
+	w.dlg = ui.NewDialog("Roll back "+r.Name, ui.VBox(10, kids...), cancel, w.go_)
+	w.dlg.Width, w.dlg.HeadH, w.dlg.TitleSize, w.dlg.PadX = 640, 48, 14, 14
+	w.dlg.UseCloseText("Close")
+	w.dlg.BodyMaxH = func(h float64) float64 { return h - 160 }
+	w.dlg.Show(j.ctx)
+	j.rbWin = w
+	w.sync()
+	return w
+}
+
+// sync is rbSyncDialog.
+func (w *RBWindow) sync() {
+	var kids []ui.Widget
+	for i, s := range RBPlannedSteps(w.r, w.o) {
+		l := ui.Text(itoa(i+1)+". "+s, 12.5, ui.WeightNormal, ui.ToneText)
+		l.Wrap = true
+		kids = append(kids, l)
+	}
+	w.steps.Children = kids
+	sign := w.needsSignIn()
+	w.sign.Hidden = !sign
+	ok := w.j.confirmStyle == "none" || w.tick.Checked
+	if w.r.DC && !w.o.DCConfirmed {
+		ok = false
+	}
+	if w.r.State == "running" || w.r.State == "done" || w.busy || sign {
+		ok = false
+	}
+	w.go_.Disabled = !ok
+	switch {
+	case sign:
+		w.go_.Tooltip = "Sign in first"
+	case w.r.DC && !w.o.DCConfirmed:
+		w.go_.Tooltip = "Tick the domain controller box first"
+	default:
+		w.go_.Tooltip = ""
+	}
+	w.j.relayout()
+}
+
+func (w *RBWindow) signIn() {
+	user, pass := strings.TrimSpace(w.user.Value), w.pass.Value
+	if user == "" || pass == "" {
+		w.sayIn.Text, w.sayIn.Tone = "Type the account and its password.", ui.ToneBad
+		w.j.relayout()
+		return
+	}
+	server, api := w.r.Source.Server, w.j.api
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
+		defer c()
+		err := api.Post(ctx, "/api/vmware/connect", map[string]any{"server": server, "user": user, "password": pass}, nil)
+		w.j.onUI(func() {
+			w.pass.SetValue("")
+			if err != nil {
+				w.sayIn.Text, w.sayIn.Tone = err.Error(), ui.ToneBad
+			} else {
+				w.sayIn.Text, w.sayIn.Tone = "Signing in to "+server+". Roll back becomes available as soon as it has read the server.", ui.ToneMuted
+			}
+			w.j.relayout()
+		})
+		w.j.load()
+		w.j.onUI(w.sync)
+	}()
+}
+
+func (w *RBWindow) run() {
+	if w.go_.Disabled {
+		return
+	}
+	w.busy, w.err.Text = true, ""
+	w.sync()
+	body := map[string]any{"id": w.r.ID, "turnOff": w.o.TurnOff, "reconnect": w.o.Reconnect, "start": w.o.Start, "dcConfirmed": w.o.DCConfirmed, "confirm": w.r.Name}
+	api, name := w.j.api, w.r.Name
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer c()
+		err := api.Post(ctx, "/api/rollback/run", body, nil)
+		w.j.onUI(func() {
+			w.busy = false
+			if err != nil {
+				w.err.Text = err.Error()
+				w.sync()
+				return
+			}
+			w.dlg.Close()
+			w.j.note = "Rolling " + name + " back. Each step shows in Roll back as it happens."
+			w.j.refresh()
+		})
+		w.j.load()
+	}()
+}
+
+// rbSlot is rbOnlySlot: Roll back…, or what became of it.
+func (j *Jobs) rbSlot(name string) ui.Widget {
+	r := j.after.rbFor(name)
+	if r == nil {
+		return nil
+	}
+	switch r.State {
+	case "done":
+		return ui.NewChip("Rolled back "+FmtWhen(r.Finished, j.Now(), false, false), ui.ChipNeutral)
+	case "running":
+		return ui.NewChip("Rolling back…", ui.ChipWarning)
+	}
+	id := r.ID
+	b := ui.SecondaryButton("Roll back…", "", func() { j.openRollback(id) })
+	b.Tooltip = "Turn the new VM off and start the original " + r.Source.Name + " again"
+	return b
+}

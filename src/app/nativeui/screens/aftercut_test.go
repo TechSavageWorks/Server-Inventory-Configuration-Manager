@@ -21,7 +21,9 @@ func (a *acAPI) Get(ctx context.Context, path string, out any) error {
   "ha":{"state":"added","cluster":"CLU01","owner":"HV02","status":"Online"}}]}],
  "cutovers":[{"vm":"SQL01","steps":[{"key":"ip","title":"New IP address","state":"done"},{"key":"dns","title":"DNS records","state":"done"}]}]}`), out)
 	case "/api/state":
-		return json.Unmarshal([]byte(`{"vmware":{"guestAuto":{"hasPassword":true},
+		return json.Unmarshal([]byte(`{"ui":{"confirmStyle":"tick"},"vmware":{"guestAuto":{"hasPassword":true},"server":"vc01.example.com","account":"administrator@vsphere.local","canPrepare":true,
+ "rollback":{"records":[{"id":"rb1","name":"SQL01","state":"ready","source":{"kind":"vmware","server":"vc01.example.com","name":"SQL01","adapterRecord":"a1","nameRecord":"n1"},"new":{"kind":"move","name":"SQL01","host":"HV02"},
+  "window":"The old VM is kept unchanged until 2026-12-23 6:00 PM.","dataWarning":"Changes made on the new VM since the cutover stay on it."}]},
  "fixups":[{"vm":"SQL01","hyperVId":"6b0c…","via":"PowerShell Direct","state":"warning","message":"Fixed up with 1 step to check.","steps":[{"step":"IP settings","status":"done","message":"192.0.2.41/255.255.255.0 set."},{"step":"Activation","status":"warning","message":"Windows is not activated yet."}]}],
  "roleChecks":[{"vm":"SQL01","roles":["sql"],"state":"failed","message":"SQL Server MSSQLSERVER did not start. The service stopped with error 17058.","finished":"2026-12-21T13:40:00Z",
   "checks":[{"name":"SQL Server service","state":"fail","expected":"Running","found":"Stopped"},{"name":"Reach Windows","state":"pass","expected":"Answers","found":"Answered"}]}]}}`), out)
@@ -46,7 +48,7 @@ func TestAfterCutoverChecklist(t *testing.T) {
 	if r.PlanHint != "Role checks failed" || r.PlanTone != "bad" || !strings.HasPrefix(r.PlanTitle, "Needs attention: role checks failed on Hyper-V (HV02)") {
 		t.Fatal(r.PlanHint, r.PlanTone, r.PlanTitle)
 	}
-	if txt, fn := j.rowFix(r); fn == nil || txt != "Run the role checks again" {
+	if txt, fn := j.rowFix(r); fn == nil || txt != "Roll back…" {
 		t.Fatal(txt)
 	}
 	j.list.Selected = r.Key
@@ -55,8 +57,21 @@ func TestAfterCutoverChecklist(t *testing.T) {
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "aftercut-checklist")
 	_, fn := j.rowFix(r)
 	fn()
+	w := j.rbWin
+	if w == nil || !w.go_.Disabled || w.needsSignIn() {
+		t.Fatal("roll back window")
+	}
+	steps := RBPlannedSteps(w.r, w.o)
+	if len(steps) != 5 || !strings.HasPrefix(steps[0], "Shut the new VM SQL01 down on HV02, turning it off") || steps[4] != "Start SQL01 on vc01.example.com." {
+		t.Fatal(steps)
+	}
+	u.Resize(ui.Size{W: 1366, H: 900})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "rollback-window")
+	w.tick.Checked = true
+	w.sync()
+	w.run()
 	q.drain(func() bool { return len(api.posted()) > 0 })
-	if p := api.posted()[0]; p["_path"] != "/api/rolecheck" || p["vm"] != "SQL01" {
+	if p := api.posted()[0]; p["_path"] != "/api/rollback/run" || p["id"] != "rb1" || p["confirm"] != "SQL01" || p["start"] != true {
 		t.Fatal(p)
 	}
 	j.openACDetails(r)

@@ -239,6 +239,9 @@ type Button struct {
 	// IconSize and Gap override the icon's size and its gap to the text
 	// (.table-width-reset: 11 px, 4 px).
 	IconSize, Gap float64
+	// DangerFill is a primary button's .danger-primary look (#c2412d,
+	// #a63523 on hover) for steps that shut a server down.
+	DangerFill bool
 }
 
 // NewButton makes a default button.
@@ -341,6 +344,13 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 	switch b.Kind {
 	case BtnPrimary:
 		bg, border, fg = t.Accent, t.Accent, t.PrimaryText
+		if b.DangerFill {
+			bg, border = Hex("#c2412d"), Hex("#c2412d")
+			if hover {
+				bg, border = Hex("#a63523"), Hex("#a63523")
+			}
+			return
+		}
 		if hover {
 			bg = bg.Brightness(1.08)
 			border = border.Brightness(1.08)

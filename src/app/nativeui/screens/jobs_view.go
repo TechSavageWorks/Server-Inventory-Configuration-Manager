@@ -97,6 +97,10 @@ type Jobs struct {
 	after     *AfterCutover
 	// acBusy holds the after-cutover buttons whose request is out.
 	acBusy map[string]bool
+	// rbWin is the open Roll back window (tests); confirmStyle is Help >
+	// Settings' confirmation style (none hides the tick box).
+	rbWin        *RBWindow
+	confirmStyle string
 }
 
 // NewJobs builds the screen; call Start to begin reading /api/servers.
@@ -380,6 +384,9 @@ func (j *Jobs) load() {
 	apply := func() {
 		if rxErr == nil {
 			j.rx, j.after = rx, after
+			if after != nil {
+				j.confirmStyle = after.ConfirmStyle
+			}
 		}
 		if pmErr == nil {
 			j.plansMore = pm

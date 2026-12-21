@@ -125,6 +125,16 @@ type AfterCutover struct {
 	GuestAuto  struct {
 		HasPassword bool `json:"hasPassword"`
 	} `json:"guestAuto"`
+	// Rollback is every cutover that can be rolled back; Server, Account
+	// and CanPrepare say which vCenter is signed in here.
+	Rollback struct {
+		Records []RBRecord `json:"records"`
+	} `json:"rollback"`
+	Server     string `json:"server"`
+	Account    string `json:"account"`
+	CanPrepare bool   `json:"canPrepare"`
+	// ConfirmStyle is GET /api/state's ui.confirmStyle (Help > Settings).
+	ConfirmStyle string `json:"-"`
 }
 
 func (a *AfterCutover) fixup(name string) (state string, pct int, lastTry string) {
@@ -493,10 +503,14 @@ func (j *Jobs) readAfterCutover(ctx context.Context, st JobsState) (*ReceiverNow
 			Receiver *ReceiverNow `json:"receiver"`
 			AfterCutover
 		} `json:"vmware"`
+		UI struct {
+			ConfirmStyle string `json:"confirmStyle"`
+		} `json:"ui"`
 	}
 	if err := j.api.Get(ctx, "/api/state", &out); err != nil {
 		return nil, nil, err
 	}
+	out.VMware.AfterCutover.ConfirmStyle = out.UI.ConfirmStyle
 	a := out.VMware.AfterCutover
 	return out.VMware.Receiver, &a, nil
 }
