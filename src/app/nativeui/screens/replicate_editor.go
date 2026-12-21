@@ -108,6 +108,15 @@ type rpEditor struct {
 	shutdown, lockShares          *ui.Checkbox
 	rescanFirst, fullRead, liveCp *ui.Checkbox
 
+	// More targets and chains.
+	fanThen *rpLink
+	fanAlso []*rpAlso
+	fanList *ui.Box
+	fanAdd  *ui.Button
+	fanWhy  *ui.Label
+	fanOpen *ui.LinkButton
+	fanNote *ui.Label
+
 	status *ui.Label
 	save   *ui.Button
 }
@@ -240,6 +249,10 @@ func (e *rpEditor) build(a RpAgentRow) {
 		formField("Receiver pairing code", e.fields.Code),
 		chkRow)
 
+	e.fanLoad(spec)
+	fanRow := ui.HBox(6, e.fanOpen, e.fanNote)
+	fanRow.Align = ui.AlignCenter
+
 	// Disks.
 	e.refresh = ui.SecondaryButton("Refresh disks", "", func() { e.readDisks(true) })
 	e.refresh.Tooltip = "Read this server's disks again, for a disk plugged in or removed since"
@@ -312,7 +325,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 		formField("Job name", e.name),
 		subhead("Where the copy goes"), recvHelp,
 		ui.VBox(6, e.localOpt, e.remoteOpt),
-		e.localBox, e.remoteBox,
+		e.localBox, e.remoteBox, fanRow,
 		diskHead,
 		formHelp("Replicate every disk, including the one Windows starts from, so the new machine boots and runs as the old one did. USB and other removable disks start unticked."),
 		e.disksBox, e.fixedBox,
@@ -1067,18 +1080,13 @@ func (e *rpEditor) saveJob() {
 	addr, thumb, code := e.fields.Values()
 	recv := map[string]any{"address": strings.TrimSpace(addr), "alternates": e.fields.Alternates(), "thumbprint": thumbHex(thumb), "code": strings.TrimSpace(code)}
 	id := ""
-	var also []json.RawMessage
 	if e.job != nil {
 		id = e.job.Spec.ID
-		// More targets and chains are kept as saved until that part of
-		// the editor is native (rpFanLoad and rpFanSpec).
-		also = e.job.Spec.Also
-		if e.job.Spec.Receiver.Then != nil {
-			recv["then"] = e.job.Spec.Receiver.Then
-		}
 	}
-	if also == nil {
-		also = []json.RawMessage{}
+	also, err := e.fanSpec(recv)
+	if err != nil {
+		e.say(err.Error(), true)
+		return
 	}
 	interval, _ := strconv.Atoi(e.interval.Value)
 	spec := map[string]any{
@@ -1181,6 +1189,11 @@ func (e *rpEditor) saveJob() {
 			r.setNote(res.NotKept, true)
 			return
 		}
+		_, hadThen := recv["then"]
+		if res.Job != nil && ((len(also) > 0 && len(res.Job.Spec.Also) == 0) || (hadThen && res.Job.Spec.Receiver.Then == nil)) {
+			r.setNote("Saved, but this server's agent is older and kept only the main receiver. Update its agent, then save the job again to send to the other targets.", true)
+			return
+		}
 		r.setNote(msg, false)
 	})
 }
@@ -1208,4 +1221,193 @@ func (r *Replicate) postRaw(path string, body map[string]any, done func(error, j
 		})
 		r.load()
 	}()
+}
+
+// More targets and chains (rule 221, rpFan): more receivers each round goes
+// to, and the receiver a target passes its copies on to. The page's fold
+// opens as a right-side drawer (rule 330); its "passes its copies on to"
+// part shows open in each card.
+
+// rpLink is rpLinkEditor: a receiver's address, thumbprint and code, with
+// Find receivers and a pasted set of details.
+type rpLink struct {
+	fields *RecvFields
+	box    *ui.Box
+}
+
+func (e *rpEditor) newLink(link *RpReceiver, what string) *rpLink {
+	r := e.r
+	l := &rpLink{fields: NewRecvFields()}
+	f := l.fields
+	f.Address.Placeholder = "Paste the copied connection details, or type the address"
+	if link != nil {
+		f.Address.SetValue(link.Address)
+		f.Thumb.SetValue(link.Thumbprint)
+		f.SetAlternates(link.Alternates)
+		if link.Address != "" {
+			f.Code.Placeholder = "Unchanged unless you type a new code"
+		}
+	}
+	f.Changed = e.fanCount
+	f.AcceptPaste(r.api, r.onUI)
+	finder := NewReceiverFinder(r.api, r.onUI, r.relayout, f)
+	finder.DisksOnly = true
+	if what == "" {
+		what = "Receiver (name or address, with :port if not 44380)"
+	}
+	l.box = ui.VBox(8, formField(what, f.Address), finder.Widget(),
+		ui.HBox(12, grow(formField("Certificate thumbprint", f.Thumb)), grow(formField("Pairing code", f.Code))))
+	return l
+}
+
+// get is the link to save, nil when empty.
+func (l *rpLink) get() map[string]any {
+	a, t, c := l.fields.Values()
+	a, t = strings.TrimSpace(a), thumbHex(t)
+	if a == "" && t == "" {
+		return nil
+	}
+	return map[string]any{"address": a, "alternates": l.fields.Alternates(), "thumbprint": t, "code": strings.TrimSpace(c)}
+}
+
+// rpAlso is one more target's card.
+type rpAlso struct {
+	id   string
+	name *ui.TextField
+	ed   *rpLink
+	then *rpLink
+	card ui.Widget
+}
+
+// rpAlsoSpec is a saved job's other target.
+type rpAlsoSpec struct {
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
+	Receiver RpReceiver `json:"receiver"`
+}
+
+// fanLoad is rpFanLoad.
+func (e *rpEditor) fanLoad(spec RpSpec) {
+	e.fanThen = e.newLink(spec.Receiver.Then, "Next receiver (name or address), or leave empty")
+	e.fanAlso = nil
+	e.fanList = ui.VBox(10)
+	for _, raw := range spec.Also {
+		var t rpAlsoSpec
+		if json.Unmarshal(raw, &t) == nil {
+			e.addAlso(t)
+		}
+	}
+	e.fanAdd = ui.SecondaryButton("Add another target", "", func() { e.addAlso(rpAlsoSpec{}) })
+	e.fanWhy = formHelp("")
+	e.fanOpen = ui.NewLinkButton("More targets and chains", e.openFan)
+	e.fanNote = formHelp("")
+	e.fanCount()
+}
+
+// addAlso is rpAlsoCard.
+func (e *rpEditor) addAlso(t rpAlsoSpec) {
+	it := &rpAlso{id: t.ID}
+	it.name = formInput("DR site", 0)
+	it.name.SetValue(t.Name)
+	it.ed = e.newLink(&t.Receiver, "")
+	it.then = e.newLink(t.Receiver.Then, "Next receiver (name or address)")
+	rm := ui.SecondaryButton("Remove this target", "", nil)
+	head := endRow(grow(formField("Target name", it.name)), rm)
+	card := card("", head, it.ed.box, ui.Text("It passes its copies on to (optional)", 12.5, ui.WeightSemibold, ui.ToneText), it.then.box)
+	it.card = card
+	rm.OnClick = func() {
+		var keep []*rpAlso
+		for _, x := range e.fanAlso {
+			if x != it {
+				keep = append(keep, x)
+			}
+		}
+		e.fanAlso = keep
+		e.fanRender()
+	}
+	e.fanAlso = append(e.fanAlso, it)
+	e.fanRender()
+}
+
+func (e *rpEditor) fanRender() {
+	var kids []ui.Widget
+	for _, it := range e.fanAlso {
+		kids = append(kids, it.card)
+	}
+	e.fanList.Children = kids
+	e.fanCount()
+}
+
+// fanCount is rpFanCount: the fold's count and the four-target limit.
+func (e *rpEditor) fanCount() {
+	if e.fanList == nil || e.fanAdd == nil {
+		return
+	}
+	n, hops := len(e.fanAlso), 0
+	if e.fanThen.get() != nil {
+		hops++
+	}
+	for _, t := range e.fanAlso {
+		if t.then.get() != nil {
+			hops++
+		}
+	}
+	var bits []string
+	if n > 0 {
+		bits = append(bits, plural(n, "more target"))
+	}
+	if hops > 0 {
+		bits = append(bits, fmt.Sprintf("%d passed on", hops))
+	}
+	e.fanNote.Text = ""
+	if len(bits) > 0 {
+		e.fanNote.Text = "(" + strings.Join(bits, ", ") + ")"
+	}
+	e.fanAdd.Disabled = n >= 4
+	e.fanWhy.Text = ""
+	if n >= 4 {
+		e.fanWhy.Text = "A job sends to at most 4 other targets."
+	}
+	e.fanAdd.Tooltip = e.fanWhy.Text
+	e.r.relayout()
+}
+
+// openFan opens More targets and chains as a right-side drawer.
+func (e *rpEditor) openFan() {
+	addRow := ui.HBox(8, e.fanAdd, e.fanWhy)
+	addRow.Align = ui.AlignCenter
+	body := ui.VBox(10,
+		formHelp("Each round goes to every target from the same snapshot, so all of them hold the same recovery point. A receiver can also pass its copies on to the next one (A to B to C), so the server sends each change once. A target that misses a round catches up by itself. Cut over and test failover use the main receiver."),
+		subhead("The main receiver passes its copies on to"), e.fanThen.box,
+		subhead("Also send to"), e.fanList, addRow)
+	d := ui.NewDrawer("More targets and chains", body)
+	d.Kind = ui.DrawerFold
+	d.Open(e.r.ctx)
+}
+
+// fanSpec is rpFanSpec.
+func (e *rpEditor) fanSpec(recv map[string]any) ([]map[string]any, error) {
+	if then := e.fanThen.get(); then != nil {
+		recv["then"] = then
+	}
+	also := []map[string]any{}
+	for _, t := range e.fanAlso {
+		rc := t.ed.get()
+		if rc == nil {
+			rc = map[string]any{"address": "", "thumbprint": "", "code": ""}
+		}
+		if th := t.then.get(); th != nil {
+			rc["then"] = th
+		}
+		name := strings.TrimSpace(t.name.Value)
+		if rc["address"] == "" {
+			who := name
+			if who == "" {
+				who = "the other target"
+			}
+			return nil, fmt.Errorf("Type or find the receiver of %s, or remove it.", who)
+		}
+		also = append(also, map[string]any{"id": t.id, "name": name, "receiver": rc})
+	}
+	return also, nil
 }

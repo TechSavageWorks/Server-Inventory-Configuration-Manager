@@ -357,3 +357,46 @@ func TestReplicateJobEditor(t *testing.T) {
 		t.Fatalf("after save %q", r.note)
 	}
 }
+
+func TestReplicateEditorMoreTargets(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	_, j, _ := r.job("a1", "j1")
+	e := r.openEditor("a1", &j)
+	q.drain(func() bool { return e.disks != nil })
+	if e.d.Title != "Change SQL01 to HV01" || e.save.Text != "Save" {
+		t.Fatalf("title %q %q", e.d.Title, e.save.Text)
+	}
+	if !e.picks["0"].On || e.picks["1"].On {
+		t.Fatal("a saved job ticks only its own disks")
+	}
+	e.openFan()
+	e.addAlso(rpAlsoSpec{})
+	e.saveJob()
+	if !strings.Contains(e.status.Text, "Type or find the receiver of the other target") {
+		t.Fatalf("status %q", e.status.Text)
+	}
+	it := e.fanAlso[0]
+	it.name.SetValue("DR site")
+	it.ed.fields.Address.SetValue("192.0.2.70:44380")
+	it.ed.fields.Thumb.SetValue("AA")
+	e.fanThen.fields.Address.SetValue("192.0.2.71:44380")
+	e.fanCount()
+	if e.fanNote.Text != "(1 more target, 1 passed on)" {
+		t.Fatalf("count %q", e.fanNote.Text)
+	}
+	e.saveJob()
+	q.drain(func() bool { return r.editor == nil })
+	var save map[string]any
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/repl/job" {
+			save = p
+		}
+	}
+	spec := save["spec"].(map[string]any)
+	also := spec["also"].([]any)
+	recv := spec["receiver"].(map[string]any)
+	if spec["id"] != "j1" || len(also) != 1 || also[0].(map[string]any)["name"] != "DR site" || recv["then"] == nil {
+		t.Fatalf("spec %v", spec)
+	}
+}

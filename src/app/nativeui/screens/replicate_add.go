@@ -116,10 +116,13 @@ func (r *Replicate) openAdd(role, host string) *rpAdd {
 }
 
 func card(title string, kids ...ui.Widget) *NoteBox {
-	h := ui.Text(title, 13, ui.WeightBold, ui.ToneText)
-	h.Wrap = true
 	n := &NoteBox{Fill: ui.Hex("#ffffff"), Line: ui.Hex("#dbe3ed"), Pad: ui.Insets{Top: 10, Right: 10, Bottom: 10, Left: 10}}
-	n.Children = []ui.Widget{ui.VBox(8, append([]ui.Widget{h}, kids...)...)}
+	if title != "" {
+		h := ui.Text(title, 13, ui.WeightBold, ui.ToneText)
+		h.Wrap = true
+		kids = append([]ui.Widget{h}, kids...)
+	}
+	n.Children = []ui.Widget{ui.VBox(8, kids...)}
 	return n
 }
 
