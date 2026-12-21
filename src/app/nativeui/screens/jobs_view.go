@@ -100,6 +100,8 @@ type Jobs struct {
 	// rbWin is the open Roll back window (tests); confirmStyle is Help >
 	// Settings' confirmation style (none hides the tick box).
 	rbWin *RBWindow
+	// svcWin is the open service picker (tests).
+	svcWin *SvcPicker
 	// logWin is the open VM log (tests).
 	logWin       *VMLogWindow
 	confirmStyle string

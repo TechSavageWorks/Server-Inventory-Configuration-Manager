@@ -446,7 +446,6 @@ func (j *Jobs) openCreateJob(x *ui.Ctx, rows []JobRow) *createJobForm {
 	svcLabel := ui.Text("", 12, ui.WeightSemibold, ui.ToneText)
 	f.noStops = ui.NewCheckbox("No services need to stop on this source", false, nil)
 	pick := ui.SecondaryButton("Select services...", "", nil)
-	pick.Disabled, pick.Tooltip = true, "Opens in the current window for now; the native service picker comes in a later stage."
 	syncNone := func() {
 		if len(rows) == 0 {
 			return
@@ -465,12 +464,24 @@ func (j *Jobs) openCreateJob(x *ui.Ctx, rows []JobRow) *createJobForm {
 			nm = svcSourceName(r)
 			f.services.SetValue(f.choices[svcSourceID(r)])
 			f.services.Disabled = svcSourceID(r) == ""
+			pick.Disabled = f.services.Disabled
 		}
 		svcLabel.Text = "Services to stop on " + nm + " at cutover"
-		pick.Tooltip = "Read services from " + nm + ". " + "Opens in the current window for now; the native service picker comes in a later stage."
+		pick.Tooltip = "Read services from " + nm
 		syncNone()
 	}
 	f.services.OnChange = func(string) { f.keepServices(); syncNone(); j.relayout() }
+	pick.OnClick = func() {
+		if len(rows) == 0 || svcSourceID(rows[f.current]) == "" {
+			return
+		}
+		j.openServices(rows[f.current], f.services.Value, func(v string) {
+			f.services.SetValue(v)
+			f.keepServices()
+			syncNone()
+			j.relayout()
+		})
+	}
 	f.noStops.OnChange = func(on bool) {
 		if len(rows) > 0 {
 			f.decisions[svcSourceID(rows[f.current])] = on
