@@ -17,21 +17,36 @@ import (
 
 // PlanVM is mbVMView, the fields the screen reads.
 type PlanVM struct {
-	ID         string         `json:"id"`
-	Name       string         `json:"name"`
-	Wave       int            `json:"wave"`
-	State      string         `json:"state"`
-	Seeded     bool           `json:"seeded"`
-	LastSync   string         `json:"lastSync"`
-	CutoverAt  string         `json:"cutoverAt"`
-	TestedAt   string         `json:"testedAt"`
-	Test       map[string]any `json:"test"`
-	Roles      []string       `json:"roles"`
-	Overrides  map[string]any `json:"overrides"`
-	RolledBack bool           `json:"rolledBack"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Wave      int            `json:"wave"`
+	State     string         `json:"state"`
+	Seeded    bool           `json:"seeded"`
+	LastSync  string         `json:"lastSync"`
+	CutoverAt string         `json:"cutoverAt"`
+	TestedAt  string         `json:"testedAt"`
+	Test      map[string]any `json:"test"`
+	Roles     []string       `json:"roles"`
+	Overrides map[string]any `json:"overrides"`
+	// RolledBack is the VM's rollback record (mbRollback), an object.
+	RolledBack *PlanRollback `json:"rolledBack"`
 	Volumes    []struct {
 		Kind string `json:"kind"`
 	} `json:"volumes"`
+}
+
+// PlanRollback is mbRollback, the part the screens read.
+type PlanRollback struct {
+	At      string `json:"at"`
+	Message string `json:"message"`
+	NewID   string `json:"newId"`
+	NewName string `json:"newName"`
+	Host    string `json:"host"`
+	Deleted string `json:"deleted"`
+	Step    string `json:"step"`
+	Percent int    `json:"percent"`
+	Error   string `json:"error"`
+	Again   string `json:"again"`
 }
 
 // PlanSummary is mbSummary.

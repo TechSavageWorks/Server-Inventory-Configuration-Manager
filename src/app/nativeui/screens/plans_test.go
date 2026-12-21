@@ -135,3 +135,15 @@ func TestPlanSettingsDrawer(t *testing.T) {
 		t.Fatal(s2.pause.Text)
 	}
 }
+
+// A rolled-back VM's record is an object (mbRollback); reading it must
+// not fail the whole plans answer.
+func TestPlanVMRolledBackDecodes(t *testing.T) {
+	var out struct {
+		Plans []Plan `json:"plans"`
+	}
+	err := json.Unmarshal([]byte(`{"plans":[{"id":"p1","vms":[{"id":"v1","name":"APP01","state":"failed","rolledBack":{"at":"2026-12-20T10:00:00Z","step":"delete","percent":40}}]}]}`), &out)
+	if err != nil || out.Plans[0].VMs[0].RolledBack == nil || out.Plans[0].VMs[0].RolledBack.Step != "delete" {
+		t.Fatal(err, out)
+	}
+}

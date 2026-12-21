@@ -211,7 +211,7 @@ func (b *BootOrder) render() {
 	}
 	var free []PlanVM
 	for _, v := range p.VMs {
-		if !used[v.ID] && v.State != "done" && !v.RolledBack {
+		if !used[v.ID] && v.State != "done" && v.RolledBack == nil {
 			free = append(free, v)
 		}
 	}
