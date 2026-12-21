@@ -279,6 +279,22 @@ func Now(r JobRow) NowCell {
 	var n NowCell
 	track := hasTrack[r.State]
 	step := LiveStep(r)
+	if step == nil && r.Work != nil {
+		// A plan VM's own work (rowWork) shows whatever the row's state.
+		w := r.Work
+		n.Stack, n.Top, n.Pct, n.Busy, n.Verify = true, w.Short, w.Pct, w.Busy, w.Verify
+		pct := w.Pct
+		if w.Busy {
+			pct = -1
+		}
+		keep := pctParts(w.Bits, pct)
+		n.Sub = strings.Join(keep, " · ")
+		if len(keep) == 0 && w.Busy {
+			n.Sub = "Working…"
+		}
+		n.Title = w.Text
+		return n
+	}
 	if (step != nil || r.Percent >= 0) && r.State != "failed" {
 		n.Stack = true
 		own := step != nil && step.Own
@@ -348,6 +364,9 @@ func Now(r JobRow) NowCell {
 		n.Chip, n.ChipTone = r.StateText, StateTone[r.State]
 	}
 	n.Hint, n.Tone = RowHint(r)
+	if r.PlanHint != "" && (r.PlanTone != "" || n.Tone == "") {
+		n.Hint, n.Tone, n.HintTitle = r.PlanHint, r.PlanTone, r.PlanTitle
+	}
 	if !track && n.Hint == r.StateText {
 		n.Hint = ""
 	}

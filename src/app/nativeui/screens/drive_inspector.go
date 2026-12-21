@@ -667,23 +667,6 @@ type ReceiverNow struct {
 	} `json:"transfers"`
 }
 
-// readReceiver reads this computer's receiver while the Drive Inspector
-// shows (the page reads it with the rest of /api/state every second).
-func (j *Jobs) readReceiver(ctx context.Context) (*ReceiverNow, error) {
-	if j.insp == nil {
-		return nil, nil
-	}
-	var st struct {
-		VMware struct {
-			Receiver *ReceiverNow `json:"receiver"`
-		} `json:"vmware"`
-	}
-	if err := j.api.Get(ctx, "/api/state", &st); err != nil {
-		return nil, err
-	}
-	return st.VMware.Receiver, nil
-}
-
 // ReceiverSide is rpReceiverSide: what the receiver on this computer is
 // doing with a disk's copy, and what the copy holds (rule 212).
 func ReceiverSide(r *ReceiverNow, target string, inUse int64) []string {

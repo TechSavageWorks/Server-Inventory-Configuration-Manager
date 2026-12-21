@@ -1,0 +1,477 @@
+package screens
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// A plan VM's own state in the Jobs list (asMpVm): what runs for it other
+// than a copy round (rowWork) and its few words (mpRowHint), read from
+// GET /api/plans, with the fix-ups and role checks of GET /api/state.
+
+// PlanVMMore is the part of mbVMView the Jobs row reads beyond PlanVM.
+type PlanVMMore struct {
+	ID             string        `json:"id"`
+	Name           string        `json:"name"`
+	State          string        `json:"state"`
+	Seeded         bool          `json:"seeded"`
+	Error          string        `json:"error"`
+	NextSync       string        `json:"nextSync"`
+	CutoverAt      string        `json:"cutoverAt"`
+	TestedAt       string        `json:"testedAt"`
+	CutoverBlocked string        `json:"cutoverBlocked"`
+	Attention      string        `json:"attention"`
+	Paused         bool          `json:"paused"`
+	Held           string        `json:"held"`
+	Waiting        string        `json:"waiting"`
+	Roles          []string      `json:"roles"`
+	Live           any           `json:"live"`
+	RolledBack     *PlanRollback `json:"rolledBack"`
+	Leftover       *Leftover     `json:"leftover"`
+	Placement      *Placement    `json:"placement"`
+	Test           *struct {
+		Name  string `json:"name"`
+		Error string `json:"error"`
+	} `json:"test"`
+	Gate *struct {
+		Blocks  []string `json:"blocks"`
+		Running bool     `json:"running"`
+		Test    bool     `json:"test"`
+	} `json:"gate"`
+	TestCheck *struct {
+		State string `json:"state"`
+	} `json:"testCheck"`
+	Verify *struct {
+		Running        bool  `json:"running"`
+		Percent        int   `json:"percent"`
+		Bytes          int64 `json:"bytes"`
+		TotalBytes     int64 `json:"totalBytes"`
+		BytesPerSecond int64 `json:"bytesPerSecond"`
+		SecondsLeft    int64 `json:"secondsLeft"`
+	} `json:"verify"`
+	Seed *struct {
+		Running        bool   `json:"running"`
+		Phase          string `json:"phase"`
+		Disk           int    `json:"disk"`
+		Disks          []any  `json:"disks"`
+		Percent        int    `json:"percent"`
+		Bytes          int64  `json:"bytes"`
+		TotalBytes     int64  `json:"totalBytes"`
+		BytesPerSecond int64  `json:"bytesPerSecond"`
+		SecondsLeft    int64  `json:"secondsLeft"`
+	} `json:"seed"`
+	HA *struct {
+		State string `json:"state"`
+	} `json:"ha"`
+	Diag *struct {
+		Step string `json:"step"`
+	} `json:"diag"`
+}
+
+// PlanMore is a plan with its VMs as Jobs reads them.
+type PlanMore struct {
+	ID       string       `json:"id"`
+	Paused   bool         `json:"paused"`
+	VMs      []PlanVMMore `json:"vms"`
+	Settings struct {
+		FixUp *bool `json:"fixUp"`
+	} `json:"settings"`
+}
+
+// PlansMore is GET /api/plans as Jobs reads it.
+type PlansMore struct {
+	Plans         []PlanMore `json:"plans"`
+	ReplicaChecks struct {
+		Active *struct {
+			PlanID   string `json:"planId"`
+			VMID     string `json:"vmId"`
+			State    string `json:"state"`
+			StepText string `json:"stepText"`
+		} `json:"active"`
+	} `json:"replicaChecks"`
+}
+
+// AfterCutover is the fix-ups and role checks of GET /api/state.
+type AfterCutover struct {
+	Fixups []struct {
+		VM      string `json:"vm"`
+		State   string `json:"state"`
+		Percent int    `json:"percent"`
+		LastTry string `json:"lastTry"`
+	} `json:"fixups"`
+	RoleChecks []struct {
+		VM    string   `json:"vm"`
+		State string   `json:"state"`
+		Roles []string `json:"roles"`
+	} `json:"roleChecks"`
+}
+
+func (a *AfterCutover) fixup(name string) (state string, pct int, lastTry string) {
+	if a == nil {
+		return "", 0, ""
+	}
+	for _, f := range a.Fixups {
+		if strings.EqualFold(f.VM, name) {
+			return f.State, f.Percent, f.LastTry
+		}
+	}
+	return "", 0, ""
+}
+
+func (a *AfterCutover) roleCheck(name string) string {
+	if a == nil {
+		return ""
+	}
+	for _, r := range a.RoleChecks {
+		if strings.EqualFold(r.VM, name) {
+			return r.State
+		}
+	}
+	return ""
+}
+
+// when is mpTime's test: a time that is set (Go writes the zero time).
+func when(t string) bool { return t != "" && rpTime(t) != "" }
+
+var mpDiagStep = map[string]string{"read": "Checking the new VM and its disk", "turnoff": "Turning the new VM off", "boottest": "Making the boot test VM", "watch": "Boot test: waiting for Windows", "cleanup": "Removing the boot test VM", "identity": "Giving the new VM its own hardware ID"}
+
+var rcRoleWords = map[string]string{"sql": "SQL Server", "dc": "Domain controller"}
+
+func rcRolesText(roles []string) string {
+	if len(roles) == 0 {
+		return "None"
+	}
+	var out []string
+	for _, r := range roles {
+		if w := rcRoleWords[r]; w != "" {
+			out = append(out, w)
+		} else {
+			out = append(out, r)
+		}
+	}
+	return strings.Join(out, " and ")
+}
+
+// workOf is dpWorkOf.
+func workOf(short, text string, pct int, bits []string, verify bool) *Step {
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	if text == "" {
+		text = short
+	}
+	st := &Step{Short: short, Text: text, Pct: pct, Busy: pct == 0, Verify: verify, Own: true, Bits: bits}
+	if pct > 0 {
+		st.Bits = append(append([]string{}, bits...), itoa(pct)+"%")
+	}
+	return st
+}
+
+func itoa(n int) string { return formatCount(n) }
+
+var fxUpRe = regexp.MustCompile(`Windows has been running for (\d+) s`)
+
+// fxWaitLabel is the page's fxWaitLabel.
+func fxWaitLabel(lastTry string) string {
+	switch {
+	case strings.Contains(lastTry, "fix-up has started inside it"):
+		return "The fix-up is running inside Windows"
+	case fxUpRe.MatchString(lastTry):
+		return "Windows is up; waiting for the fix-up to report"
+	}
+	return "Waiting for Windows to start"
+}
+
+// RowWork is rowWork for a plan VM.
+func RowWork(v PlanVMMore, p *PlanMore, rck *PlansMore, after *AfterCutover) *Step {
+	if v.Diag != nil && v.Diag.Step != "" {
+		s := "Checking"
+		if v.Diag.Step == "watch" {
+			s = "Boot test"
+		}
+		t := mpDiagStep[v.Diag.Step]
+		if t == "" {
+			t = "Checking"
+		}
+		return workOf(s, t, 0, nil, false)
+	}
+	if rb := v.RolledBack; rb != nil && rb.Step != "" {
+		s := "Checking copies"
+		if rb.Step == "delete" || (rb.Step == "again" && !when(rb.Deleted) && rb.NewID != "") {
+			s = "Deleting the new VM"
+		}
+		t := ""
+		switch {
+		case rb.Step == "delete":
+			n := rb.NewName
+			if n == "" {
+				n = v.Name
+			}
+			t = "Deleting the new VM " + n + "…"
+		case rb.Step == "again" && (when(rb.Deleted) || rb.NewID == ""):
+			t = "Checking the copies: each record is rebuilt from what the copy holds, so the next sync sends only what changed…"
+		case rb.Step == "again":
+			t = "Deleting the new VM, then checking the copies…"
+		}
+		return workOf(s, t, rb.Percent, nil, false)
+	}
+	if lo := v.Leftover; lo != nil && lo.Step != "" {
+		s := map[string]string{"check": "Checking the host", "delete": "Removing the VM", "copies": "Checking copies"}[lo.Step]
+		if s == "" {
+			s = "Cleaning up"
+		}
+		t := loStepText[lo.Step]
+		if t == "" {
+			t = "Cleaning up…"
+		}
+		pct := 0
+		if lo.Step == "copies" {
+			pct = lo.Percent
+		}
+		return workOf(s, t, pct, nil, false)
+	}
+	if sd := v.Seed; sd != nil && sd.Running {
+		d := ""
+		if sd.Disk > 0 {
+			d = " (disk " + itoa(sd.Disk)
+			if len(sd.Disks) > 1 {
+				d += " of " + itoa(len(sd.Disks))
+			}
+			d += ")"
+		}
+		t := "Checking the restored copy" + d
+		if sd.Phase == "copy" {
+			t = "Reading the restored copy" + d
+		}
+		return workOf("Restored copy", t, sd.Percent, verifyBits(float64(sd.Bytes), float64(sd.TotalBytes), float64(sd.BytesPerSecond), float64(sd.SecondsLeft)), false)
+	}
+	if vf := v.Verify; vf != nil && vf.Running {
+		return workOf("Verifying", "Verifying the copy", vf.Percent, verifyBits(float64(vf.Bytes), float64(vf.TotalBytes), float64(vf.BytesPerSecond), float64(vf.SecondsLeft)), true)
+	}
+	if rck != nil {
+		if a := rck.ReplicaChecks.Active; a != nil && a.VMID == v.ID && (p == nil || a.PlanID == p.ID) && a.State == "running" {
+			t := a.StepText
+			if t == "" {
+				t = "Checking the copy as a test VM"
+			}
+			return workOf("Replica check", t, 0, nil, false)
+		}
+	}
+	if v.HA != nil && v.HA.State == "running" {
+		return workOf("Adding to cluster", "Making "+v.Name+" highly available in its failover cluster", 0, nil, false)
+	}
+	if v.State == "done" || v.State == "cutover" {
+		fx, pct, lastTry := after.fixup(v.Name)
+		if fx == "running" {
+			return workOf("Fixing up", "Fixing up "+v.Name+" on Hyper-V", pct, nil, false)
+		}
+		if fx == "waiting" {
+			wl := fxWaitLabel(lastTry)
+			s := "Waiting for Windows"
+			switch {
+			case strings.HasPrefix(wl, "The fix-up is running"):
+				s = "Fixing up"
+			case strings.HasPrefix(wl, "Windows is up"):
+				s = "Fix-up starting"
+			}
+			return workOf(s, wl, 0, nil, false)
+		}
+		if rc := after.roleCheck(v.Name); rc == "waiting" || rc == "running" {
+			roles := "its roles"
+			if len(v.Roles) > 0 {
+				roles = rcRolesText(v.Roles)
+			}
+			return workOf("Checking roles", "Checking that "+roles+" came up", 0, nil, false)
+		}
+	}
+	return nil
+}
+
+var cutRe = regexp.MustCompile(`(?i)cutover|cut over`)
+
+// PlanRowHint is mpRowHint for a plan VM that is not done: the plan's own
+// few words and their tone. A cut-over VM's words come from its
+// post-cutover checklist, which the native window has not got yet, so it
+// says nothing here and the row keeps its own words.
+func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) (text, tone, title string) {
+	if v.RolledBack != nil && !when(v.RolledBack.Again) {
+		return "Rolled back", "warn", ""
+	}
+	if v.Placement != nil && v.Placement.Chosen == "" && v.State == "failed" {
+		return "No host has room", "bad", ""
+	}
+	if v.Leftover != nil {
+		return "A VM is in the way", "bad", ""
+	}
+	if v.State == "failed" && v.Error != "" {
+		if cutRe.MatchString(v.Error) {
+			return "Cutover failed", "bad", ""
+		}
+		return "Failed", "bad", ""
+	}
+	if v.CutoverBlocked != "" {
+		return "Cutover overdue", "warn", ""
+	}
+	if g := v.Gate; g != nil && !g.Test && len(g.Blocks) > 0 && !g.Running && v.State != "done" {
+		return "Checks failed", "bad", ""
+	}
+	if v.Attention != "" && v.State != "done" {
+		return "Needs attention", "warn", ""
+	}
+	if v.Test != nil && v.Test.Error != "" {
+		return "Test failed", "bad", ""
+	}
+	if v.Gate != nil && v.Gate.Test && v.State != "done" {
+		return "Cutover waiting for a tested copy", "warn", ""
+	}
+	if tc := v.TestCheck; tc != nil && v.State != "done" {
+		switch tc.State {
+		case "failed", "skipped":
+			return "Test checks failed", "bad", ""
+		case "account":
+			return "Test checks need an account", "warn", ""
+		case "unreached":
+			return "Couldn't check the test VM", "warn", ""
+		}
+	}
+	paused := p != nil && p.Paused
+	if v.State != "done" && (paused || v.Paused) {
+		if paused {
+			return "Paused with the plan", "warn", ""
+		}
+		return "Paused", "warn", ""
+	}
+	if v.Held != "" {
+		return "Held", "warn", ""
+	}
+	if v.Waiting != "" {
+		return "Waiting", "warn", ""
+	}
+	if v.Verify != nil && v.Verify.Running {
+		return "Verifying", "", ""
+	}
+	if v.State == "done" {
+		return "", "", ""
+	}
+	short, next := planTrackWords(v, now)
+	return short, "", next
+}
+
+// planTrackWords is planTrack's short words and its Next line.
+func planTrackWords(v PlanVMMore, now time.Time) (short, next string) {
+	if v.RolledBack != nil && !when(v.RolledBack.Again) {
+		return "Rolled back", "Rolled back: the old VM runs again. Next: Migrate again when ready."
+	}
+	switch v.State {
+	case "failed":
+		if v.Seeded {
+			return "Retrying", "Next: it copies again by itself; fix the cause if it keeps failing."
+		}
+		return "Retrying", "Next: it retries by itself; fix the cause if it keeps failing."
+	case "waiting":
+		if w := FmtWhen(v.NextSync, now, false, false); w != "" {
+			return "Waiting to copy", "Next: first copy " + w + "."
+		}
+		return "Waiting to copy", "Next: its first copy."
+	case "copying":
+		if v.Seeded {
+			return "Syncing", "Syncing the changes."
+		}
+		return "First copy", "First copy running."
+	case "ready":
+		if w := FmtWhen(v.CutoverAt, now, false, false); w != "" {
+			return "Cutover scheduled", "Next: cutover " + w + "."
+		}
+		if when(v.TestedAt) {
+			return "Ready to cut over", "Next: cut over when you are ready."
+		}
+		return "Test, then cut over", "Next: test it, then cut over."
+	case "testing":
+		return "Check the test VM", "Next: check the test VM, then End test."
+	case "cutting":
+		return "Cutting over", "Cutting over now."
+	}
+	return "", ""
+}
+
+// readPlansMore reads the plans when the list has a plan VM.
+func (j *Jobs) readPlansMore(ctx context.Context, st JobsState) (*PlansMore, error) {
+	any := false
+	for _, r := range st.Rows {
+		if r.Kind == "plan" {
+			any = true
+			break
+		}
+	}
+	if !any {
+		return nil, nil
+	}
+	var out PlansMore
+	if err := j.api.Get(ctx, "/api/plans", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// planVM is asMpVm: the plan VM behind a row.
+func (j *Jobs) planVM(r JobRow) (*PlanMore, *PlanVMMore) {
+	if r.Kind != "plan" || j.plansMore == nil {
+		return nil, nil
+	}
+	for i := range j.plansMore.Plans {
+		p := &j.plansMore.Plans[i]
+		if p.ID != r.Plan {
+			continue
+		}
+		for k := range p.VMs {
+			if p.VMs[k].ID == r.VM {
+				return p, &p.VMs[k]
+			}
+		}
+	}
+	return nil, nil
+}
+
+// withPlan fills a plan VM row's Work and plan words (asRowState's
+// rowWork and mpRowHint) before it is drawn.
+func (j *Jobs) withPlan(r JobRow) JobRow {
+	p, v := j.planVM(r)
+	if v == nil || v.Live != nil {
+		return r
+	}
+	r.Work = RowWork(*v, p, j.plansMore, j.after)
+	r.PlanHint, r.PlanTone, r.PlanTitle = PlanRowHint(*v, p, j.after, j.Now())
+	return r
+}
+
+// readAfterCutover reads this computer's state when the Drive Inspector
+// shows (its receiver) or a plan VM is cut over (its fix-up and role
+// checks), as the page reads /api/state every second.
+func (j *Jobs) readAfterCutover(ctx context.Context, st JobsState) (*ReceiverNow, *AfterCutover, error) {
+	need := j.insp != nil
+	for _, r := range st.Rows {
+		if r.Kind == "plan" && (r.State == "cutover" || r.State == "done") {
+			need = true
+			break
+		}
+	}
+	if !need {
+		return nil, nil, nil
+	}
+	var out struct {
+		VMware struct {
+			Receiver *ReceiverNow `json:"receiver"`
+			AfterCutover
+		} `json:"vmware"`
+	}
+	if err := j.api.Get(ctx, "/api/state", &out); err != nil {
+		return nil, nil, err
+	}
+	a := out.VMware.AfterCutover
+	return out.VMware.Receiver, &a, nil
+}

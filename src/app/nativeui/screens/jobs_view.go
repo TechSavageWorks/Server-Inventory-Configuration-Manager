@@ -91,6 +91,10 @@ type Jobs struct {
 	// rx is this computer's receiver (vmware.receiver of /api/state),
 	// read only while the Drive Inspector shows.
 	rx *ReceiverNow
+	// plansMore and after are the plans (/api/plans) and the fix-ups and
+	// role checks behind plan VM rows (asMpVm, rowWork, mpRowHint).
+	plansMore *PlansMore
+	after     *AfterCutover
 }
 
 // NewJobs builds the screen; call Start to begin reading /api/servers.
@@ -369,10 +373,14 @@ func (j *Jobs) load() {
 	var st JobsState
 	err := j.api.Get(ctx, "/api/servers", &st)
 	vs, vsErr := j.readVolsync(ctx, st)
-	rx, rxErr := j.readReceiver(ctx)
+	rx, after, rxErr := j.readAfterCutover(ctx, st)
+	pm, pmErr := j.readPlansMore(ctx, st)
 	apply := func() {
 		if rxErr == nil {
-			j.rx = rx
+			j.rx, j.after = rx, after
+		}
+		if pmErr == nil {
+			j.plansMore = pm
 		}
 		if err != nil {
 			j.loadErr = err.Error()
@@ -396,7 +404,9 @@ func (j *Jobs) load() {
 func (j *Jobs) SetState(st *JobsState) {
 	j.state = st
 	j.byKey = map[string]JobRow{}
-	for _, r := range st.Rows {
+	for i, r := range st.Rows {
+		r = j.withPlan(r)
+		st.Rows[i] = r
 		j.byKey[r.Key] = r
 	}
 }

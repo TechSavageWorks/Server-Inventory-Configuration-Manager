@@ -46,17 +46,23 @@ type JobRow struct {
 	Leftover *Leftover `json:"leftover"`
 	// Placement is where a plan VM can start when no host had room;
 	// Rebalance is a Make room run on it.
-	Placement  *Placement    `json:"placement"`
-	Rebalance  *RebalanceRun `json:"rebalance"`
-	Actions    []string      `json:"actions"`
-	Customer   string        `json:"customer"`
-	Group      string        `json:"group"`
-	GroupName  string        `json:"groupName"`
-	PlanName   string        `json:"planName"`
-	Recovery   any           `json:"recovery"`
-	BytesTotal int64         `json:"bytesTotal"`
-	LagSeconds int64         `json:"lagSeconds"`
-	Tested     bool          `json:"tested"`
+	Placement *Placement    `json:"placement"`
+	Rebalance *RebalanceRun `json:"rebalance"`
+	// Work, PlanHint, PlanTone and PlanTitle are a plan VM's own running
+	// work and few words (rowWork, mpRowHint), filled from /api/plans.
+	Work       *Step    `json:"-"`
+	PlanHint   string   `json:"-"`
+	PlanTone   string   `json:"-"`
+	PlanTitle  string   `json:"-"`
+	Actions    []string `json:"actions"`
+	Customer   string   `json:"customer"`
+	Group      string   `json:"group"`
+	GroupName  string   `json:"groupName"`
+	PlanName   string   `json:"planName"`
+	Recovery   any      `json:"recovery"`
+	BytesTotal int64    `json:"bytesTotal"`
+	LagSeconds int64    `json:"lagSeconds"`
+	Tested     bool     `json:"tested"`
 	Readiness  *struct {
 		Decision string `json:"decision"`
 		Summary  string `json:"summary"`
