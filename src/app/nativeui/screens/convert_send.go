@@ -94,6 +94,8 @@ type cvSendWin struct {
 	network, bus, nic              *ui.Select
 	secure, tpm, thick, start      *ui.Checkbox
 	tick                           *ui.ConfirmTick
+	typed                          *ui.TextField
+	typedF                         *ui.Box
 	connect, forget, trust, goB    *ui.Button
 	openJobs                       *ui.Button
 	hint, status, certText         *ui.Label
@@ -211,7 +213,13 @@ func newCvSend(c *Convert) *cvSendWin {
 	s.start = ui.NewCheckbox("Start the new VM when it is created", false, nil)
 	s.tick = ui.NewConfirmTick("I understand the new VM is created on the destination", func(bool) { re("") })
 	s.goB = ui.PrimaryButton("Send and create the VM", s.doSend)
-	s.vm = ui.VBox(10, grid, s.secure, s.tpm, s.thick, ui.VBox(4, s.foldL, fRow), s.foldHint, s.start, s.tick, ui.HBox(0, s.goB, ui.Spacer()))
+	// Help > Settings' typed confirmations show the page's field instead
+	// of the tick box (cfmBox).
+	s.typed = formInput("", 0)
+	s.typed.OnChange = re
+	s.typedF, _ = cvField("Type the new VM's name again to confirm", s.typed)
+	s.typedF.Hidden = true
+	s.vm = ui.VBox(10, grid, s.secure, s.tpm, s.thick, ui.VBox(4, s.foldL, fRow), s.foldHint, s.start, s.tick, s.typedF, ui.HBox(0, s.goB, ui.Spacer()))
 	s.vm.Hidden = true
 
 	s.runTitle = ui.Text("Sending", 13, ui.WeightSemibold, ui.ToneText)
@@ -501,12 +509,17 @@ func (s *cvSendWin) doSend() {
 		"controller": pick(p == "vsphere", s.bus.Value), "datacenter": pick(p == "vsphere", s.dc.Value), "compute": pick(p == "vsphere", s.compute.Value),
 		"folder": strings.TrimSpace(s.folder.Value), "thick": p == "vsphere" && s.thick.Checked, "start": s.start.Checked}
 	s.say("", false)
-	s.post("/api/convert/send", map[string]any{"source": strings.TrimSpace(s.path.Value), "confirm": name, "spec": spec}, func(_ json.RawMessage, err error) {
+	confirm := name
+	if !s.typedF.Hidden {
+		confirm = strings.TrimSpace(s.typed.Value)
+	}
+	s.post("/api/convert/send", map[string]any{"source": strings.TrimSpace(s.path.Value), "confirm": confirm, "spec": spec}, func(_ json.RawMessage, err error) {
 		if err != nil {
 			s.say(err.Error(), true)
 			return
 		}
 		s.tick.Checked = false
+		s.typed.SetValue("")
 	})
 }
 
@@ -651,8 +664,14 @@ func (s *cvSendWin) render(st *CvState, busy, elsewhere bool) {
 		what = "the new VM"
 	}
 	s.tick.Text, s.tick.Label = "I understand "+what+" is created on the destination", "I understand "+what+" is created on the destination"
-	confirmed := s.tick.Checked || st.UI.ConfirmStyle == "none"
-	s.tick.Hidden = st.UI.ConfirmStyle == "none"
+	style := st.UI.ConfirmStyle
+	confirmed := s.tick.Checked || style == "none"
+	if style == "typed" {
+		confirmed = strings.TrimSpace(s.typed.Value) == name
+	}
+	s.tick.Hidden = style == "none" || style == "typed"
+	s.typedF.Hidden = style != "typed"
+	s.typed.Disabled = busy
 	s.goB.Disabled = busy || elsewhere || !connected || name == "" || !confirmed || strings.TrimSpace(s.path.Value) == "" || strings.TrimSpace(s.folder.Value) == ""
 	s.goB.Text = "Send and create the VM"
 	if running {

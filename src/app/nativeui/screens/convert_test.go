@@ -232,3 +232,23 @@ func TestConvertSend(t *testing.T) {
 	}
 	q.drain(func() bool { return !c.pending })
 }
+
+func TestConvertSendTyped(t *testing.T) {
+	api := &cvAPI{}
+	api.state = `{"ui":{"confirmStyle":"typed"},"convert":{"status":"idle","formats":` + cvFormatsJSON + `,"result":{"target":"E:\\Converted\\app01.vhdx"},
+	 "send":{"platforms":[{"id":"hyperv","name":"Hyper-V on this computer"}],"platform":"hyperv","connected":true,"hyperVHere":true,"switches":[{"id":"External","name":"External"}]}}}`
+	c := NewConvert(api)
+	q := make(uiThread, 64)
+	c.Post = q.post
+	go c.load()
+	q.drain(func() bool { return c.state != nil })
+	s := c.send
+	if !s.tick.Hidden || s.typedF.Hidden || !s.goB.Disabled {
+		t.Fatalf("typed style %v %v %v", s.tick.Hidden, s.typedF.Hidden, s.goB.Disabled)
+	}
+	s.typed.SetValue("app01")
+	c.render()
+	if s.goB.Disabled {
+		t.Fatal("Send stays off after typing the name")
+	}
+}
