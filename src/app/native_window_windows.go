@@ -292,9 +292,9 @@ func (app *application) openNativeWindow(address string) bool {
 				rep.OpenHereIn(&win.UI.Ctx)
 			}
 		},
-		SelectArea: func(a shell.Area) { st.Area = a; show() },
-		SelectTool: func(a shell.Area, id string) { st.Tool[a] = id; show() },
-		ToggleRail: func() { st.RailOpen = !st.RailOpen; relayout() },
+		SelectArea:  func(a shell.Area) { st.Area = a; show() },
+		SelectTool:  func(a shell.Area, id string) { st.Tool[a] = id; show() },
+		ToggleRail:  func() { st.RailOpen = !st.RailOpen; relayout() },
 		ToggleTheme: func() { setDark(!st.Dark) },
 	}, content)
 	frame.SetBanner(upd.Banner)
