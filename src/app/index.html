@@ -7690,6 +7690,11 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
 #statusTheme::after { content: "Theme: Light"; }
 :root[data-theme="dark"] #statusTheme::after { content: "Theme: Dark"; }
 .footer.status-bar .sd-status-bw { margin-right: 8px; }
+/* Network now in the status bar opens upward: the toolbar popover opens down, which put it below the window (James 2026-12-21, "clicking the network now at the bottom does nothing"). */
+.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; z-index: 70; max-height: min(420px, calc(100vh - 90px)); }
+.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body.bw-pop-left { left: 0; right: auto; }
+.footer.status-bar .sd-status-bw .bw-panel > summary::after { transform: rotate(-135deg); margin-top: 2px; }
+.footer.status-bar .sd-status-bw .bw-panel[open] > summary::after { transform: rotate(45deg); margin-top: -2px; }
 /* Plans: no second row; About opens from Settings */
 #tabServers > .restore-wrap > .card > .card-header:not(:has(.tool-info:not(.hidden))) { display: none; }
 #tabServers .card-title-row.sd-title-tabs { display: none; }
@@ -8022,7 +8027,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         <div class="gh-anchor" id="appMenuAnchor">
           <button class="gh-icon-btn mb-tool" id="helpMenuButton" type="button" data-app-menu="1" data-icon="appMenu" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenuPop" title="Application menu" aria-label="Application menu"></button>
           <div class="app-menu-pop" id="appMenuPop" hidden role="menu" aria-labelledby="helpMenuButton">
-            <div class="app-menu-section"><div class="app-menu-group">File</div><div class="app-menu-list" id="mbFileList" role="group" aria-label="File"><button class="app-menu-item" type="button" role="menuitem" id="mbNewMigration">New migration&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbReadHypervisor">Read VMware or Hyper-V&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbCollect">Document this server&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbOpenReport">Open a report&hellip;</button><button class="app-menu-item hidden" type="button" role="menuitem" id="mbSupport">Export support bundle&hellip;</button></div></div>
+            <div class="app-menu-section"><div class="app-menu-group">File</div><div class="app-menu-list" id="mbFileList" role="group" aria-label="File"><button class="app-menu-item" type="button" role="menuitem" id="mbNewMigration">New migration&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbReadHypervisor">Read a virtualization platform&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbCollect">Document this server&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbOpenReport">Open a report&hellip;</button><button class="app-menu-item hidden" type="button" role="menuitem" id="mbSupport">Export support bundle&hellip;</button></div></div>
             <hr class="app-menu-sep" aria-hidden="true">
             <div class="app-menu-section"><div class="app-menu-group">View</div><div class="app-menu-list" id="mbViewList" role="group" aria-label="View"><button class="app-menu-item" type="button" role="menuitemradio" aria-checked="true" id="mbViewDiscovery">Discovery<kbd class="app-menu-kbd">Alt+1</kbd></button><button class="app-menu-item" type="button" role="menuitemradio" aria-checked="false" id="mbViewMigration">Build &amp; Move<kbd class="app-menu-kbd">Alt+2</kbd></button><button class="app-menu-item" type="button" role="menuitemradio" aria-checked="false" id="mbViewReport">Reports<kbd class="app-menu-kbd">Alt+3</kbd></button><button class="app-menu-item" type="button" role="menuitem" id="mbDetails">Details pane</button><button class="app-menu-item" type="button" role="menuitem" id="mbRefresh">Refresh this list<kbd class="app-menu-kbd">F5</kbd></button><button class="app-menu-item" type="button" role="menuitem" id="mbCustomize">Customize toolbar&hellip;</button><button class="app-menu-item" type="button" role="menuitem" id="mbAboutScreen">About this screen</button></div></div>
             <hr class="app-menu-sep" aria-hidden="true">
@@ -8265,14 +8270,14 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
               <button class="secondary-button" type="button" id="dxAddAD" aria-haspopup="dialog">Read Active Directory…</button>
               <button class="secondary-button" type="button" id="dxAddEx" aria-haspopup="dialog">Read Exchange Server…</button>
               <button class="secondary-button" type="button" id="dxAddOnline" aria-haspopup="dialog">Sign in to Exchange Online…</button>
-              <div class="dx-modes" role="tablist" aria-label="Show"><button class="dx-mode" type="button" role="tab" data-dx-mode="list" aria-selected="true">Sources</button><button class="dx-mode" type="button" role="tab" data-dx-mode="tree" aria-selected="false">Tree</button></div>
+              <div class="dx-modes" role="tablist" aria-label="Show"><button class="dx-mode" type="button" role="tab" data-dx-mode="list" aria-selected="true">Sources</button><button class="dx-mode" type="button" role="tab" data-dx-mode="tree" aria-selected="false">Directory</button></div>
             </div>
           </div>
           <div class="vm-inv dx-explore hidden" id="dxExplore">
-            <nav class="vm-inv-nav" aria-label="Directory tree">
+            <nav class="vm-inv-nav" aria-label="Directory">
               <label class="vm-field dx-tree-src"><span>Source</span><select id="dxTreeSource"></select></label>
-              <div class="vm-inv-views" id="dxTreeViews" role="tablist" aria-label="Tree view"></div>
-              <div class="vm-inv-filter"><input type="search" id="dxTreeSearch" aria-label="Filter the tree" placeholder="Filter by name" autocomplete="off" spellcheck="false"></div>
+              <div class="vm-inv-views" id="dxTreeViews" role="tablist" aria-label="Directory views"></div>
+              <div class="vm-inv-filter"><input type="search" id="dxTreeSearch" aria-label="Filter the directory" placeholder="Filter by name" autocomplete="off" spellcheck="false"></div>
               <div class="dx-tree-sign hidden" id="dxTreeSign"></div>
               <ul class="vm-inv-tree" id="dxTree" role="tree" aria-label="Directory"></ul>
             </nav>
@@ -8501,7 +8506,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       </button>
     <button class="tool-item" type="button" data-tool="movevms" aria-pressed="false">
         <span class="tool-name">Move VMs<span class="tab-badge tool-badge" id="movevmsBadge">Ready</span></span>
-        <span class="tool-desc">VMware or Hyper-V VMs, nothing installed in them. Copy, then cut over.</span>
+        <span class="tool-desc">VMs on any platform Discovery reads, nothing installed in them. Copy, then cut over.</span>
         <span class="tool-runs"><b>Runs on</b> the Hyper-V host or your admin computer</span>
       </button>
     <button class="tool-item" type="button" data-tool="shares" aria-pressed="false">
@@ -9218,7 +9223,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     <section class="tool-pane" id="tabPlans" aria-label="Migration plans">
       <div class="srv-switch vm-views" role="group" aria-label="Plans"><button type="button" class="vm-view" data-plans-mode="servers" aria-pressed="false">Jobs</button><button type="button" class="vm-view" data-plans-mode="plans" aria-pressed="true">Plan settings</button><button type="button" class="vm-view" data-plans-mode="history" aria-pressed="false">History</button></div>
       <div class="restore-wrap"><div class="card">
-        <div class="card-header"><div><div class="card-title">Migration plans</div><div class="card-subtitle">Move a group of VMware or Hyper-V VMs to this Hyper-V host together. A plan copies every VM while it runs, keeps the copies in sync on a schedule, lets you test any VM on an isolated copy, and cuts VMs over now or at a time you choose. Nothing is installed in the VMs.</div></div></div>
+        <div class="card-header"><div><div class="card-title">Migration plans</div><div class="card-subtitle">Move a group of VMs from any platform Discovery reads to this Hyper-V host together. A plan copies every VM while it runs, keeps the copies in sync on a schedule, lets you test any VM on an isolated copy, and cuts VMs over now or at a time you choose. Nothing is installed in the VMs.</div></div></div>
         <div class="card-body mp-body">
           <div class="restore-alert warning hidden" id="mpBlocked" role="status"></div>
           <div class="mp-signin hidden" id="mpSignIn"></div>
@@ -11751,7 +11756,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     environment:{tab:'discovery',pane:'tabVmware',view:'env',legacy:'vmware',title:'Virtualization Platforms',subtitle:'Read VMware, Hyper-V, Scale HyperCore, Proxmox VE, KVM or Nutanix. Browse VMs, hosts, storage and networks, and check readiness before moving a VM.',runs:'your admin computer. Reading the inventory makes no changes.'},
     hvbuild:{tab:'migration',pane:'tabHvBuild',legacy:'hvbuild'},
     plan:{tab:'migration',pane:'tabVmware',view:'plan',legacy:'vmware',title:'Plan and runbook',subtitle:'Choose new hardware or reusing the existing hosts one at a time, size the new cluster, map each network and datastore, put VMs in waves and write the runbook (HTML and Word) from the inventory read in Discovery.',runs:'your admin computer.'},
-    movevms:{tab:'migration',pane:'tabVmware',view:'env',legacy:'vmware',title:'Move VMs',subtitle:'Copy a VMware or Hyper-V VM while it runs, as often as you like, then cut over: the guest is shut down, the last changes are copied and verified, and the new VM is created. Nothing is installed in the VM.',runs:'the Hyper-V host when moving to Hyper-V, or your admin computer connected to it; your admin computer for HyperCore, Nutanix, Proxmox and physical servers.'},
+    movevms:{tab:'migration',pane:'tabVmware',view:'env',legacy:'vmware',title:'Move VMs',subtitle:'Copy a VM from any platform Discovery reads while it runs, as often as you like, then cut over: the guest is shut down, the last changes are copied and verified, and the new VM is created. Nothing is installed in the VM.',runs:'the Hyper-V host when moving to Hyper-V, or your admin computer connected to it; your admin computer for HyperCore, Nutanix, Proxmox and physical servers.'},
     wizard:{tab:'migration',pane:'tabWizard',legacy:'wizard'},
     servers:{tab:'migration',pane:'tabServers',legacy:'servers'},
     rollback:{tab:'migration',pane:'tabRollback',legacy:'rollback'},
@@ -11780,8 +11785,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // flow is the guide flow whose steps the mode follows; card puts the mode
   // on its tool's card.
   var migrationModes=[
-    {id:'movevms',when:'you move VMware or Hyper-V VMs and want nothing installed in them: the hypervisor\'s own snapshot or checkpoint copies the disks while they run, and the IP settings come from vCenter.',tool:'movevms',card:true,name:'Move VMs',from:['vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agentless',live:'live',fromText:'VMware (vCenter or ESXi), Hyper-V, Proxmox VE, KVM (libvirt), Nutanix AHV or Scale HyperCore VMs',note:'Nothing installed in the VM. Copies while it runs; the guest shuts down only at cutover.'},
-    {id:'plans',when:'many VMware or Hyper-V VMs go to this Hyper-V host or its cluster on a schedule: copies start when you choose, stay in sync on an interval and cut over together in your maintenance window.',tool:'plans',card:true,name:'Migration plans',from:['vmware','hyperv'],to:['hyperv'],agent:'agentless',live:'live',fromText:'Many VMs at once from VMware (vCenter or ESXi 6.5 to 8.0), a Hyper-V host, a Proxmox VE cluster, a KVM host, Nutanix AHV or Scale HyperCore',toText:'this Hyper-V host or its failover cluster, or (VMware VMs, from New migration) another Hyper-V host or cluster reached with PowerShell remoting',note:'Run on the Hyper-V host, or on an admin computer connected to it: seeds every VM from a start time, keeps them in sync on a schedule with a bandwidth limit, tests any VM on differencing disks, and cuts VMs over now or at a scheduled time in wave order.'},
+    {id:'movevms',when:'you move VMs from any platform Discovery reads and want nothing installed in them: the platform\'s own snapshot or checkpoint copies the disks while they run, and VMware VMs bring their IP settings from vCenter.',tool:'movevms',card:true,name:'Move VMs',from:['vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agentless',live:'live',fromText:'VMware (vCenter or ESXi), Hyper-V, Proxmox VE, KVM (libvirt), Nutanix AHV or Scale HyperCore VMs',note:'Nothing installed in the VM. Copies while it runs; the guest shuts down only at cutover.'},
+    {id:'plans',when:'many VMs from any platform Discovery reads go to this Hyper-V host or its cluster on a schedule: copies start when you choose, stay in sync on an interval and cut over together in your maintenance window.',tool:'plans',card:true,name:'Migration plans',from:['vmware','hyperv'],to:['hyperv'],agent:'agentless',live:'live',fromText:'Many VMs at once from VMware (vCenter or ESXi 6.5 to 8.0), a Hyper-V host, a Proxmox VE cluster, a KVM host, Nutanix AHV or Scale HyperCore',toText:'this Hyper-V host or its failover cluster, or (VMware VMs, from New migration) another Hyper-V host or cluster reached with PowerShell remoting',note:'Run on the Hyper-V host, or on an admin computer connected to it: seeds every VM from a start time, keeps them in sync on a schedule with a bandwidth limit, tests any VM on differencing disks, and cuts VMs over now or at a scheduled time in wave order.'},
     {id:'onevmhv',when:'you work from an admin computer and the VM goes to a Hyper-V host or failover cluster you reach with PowerShell remoting.',tool:'movevms',name:'Move VMs from one console',from:['vmware'],to:['hyperv'],agent:'agentless',live:'live',fromText:'VMware VMs on vCenter Server or ESXi 6.5 to 8.0',toText:'a remote Hyper-V host or failover cluster (Windows Server 2012 R2 to 2025, Hyper-V Server 2012 R2 to 2019)',note:'Run from your admin computer: it connects to vCenter and to the Hyper-V host over PowerShell remoting, writes the disks onto the node (a Cluster Shared Volume on a cluster) and creates the VM there, highly available if you ask. Nothing is installed on the host.'},
     {id:'replicate',when:'the source is a physical server, a VM on another hypervisor or a VM with encrypted disks, or the copy must stay minutes behind for days until a scheduled cutover.',tool:'replicate',card:true,name:'Replicate servers',flow:'server',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agent',live:'live',fromText:'Any running Windows Server or Linux server, physical or a VM on any hypervisor',note:'An agent on the source keeps the copy minutes behind until a cutover you schedule.'},
     {id:'livetarget',when:'the destination is already running Windows Server. Replicate to its receiver, cut over the job, then restart the destination into the copy.',tool:'failover',name:'Make a running server the moved server',flow:'server',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agent',live:'live',fromText:'Any running Windows Server 2012 or later, physical or virtual',toText:'a running Windows Server 2012 or later on any platform, with room on an NTFS volume for the copy',note:'Replicate the old server with Replicate servers into a receiver on the new one. After cutover, run Start VMs from copies on the new server: Make the target server the moved server adds the target\'s drivers to the copy, sets a one-time boot into it and puts the old server\'s IP settings on its adapter. Its own Windows stays in the boot menu as the way back.'},
@@ -11800,9 +11805,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     directory:{works:'Active Directory with domain controllers on Windows Server 2008 R2 and later; Exchange 2010, 2013, 2016, 2019 and Subscription Edition; Exchange Online and Microsoft 365. Runs from Windows Server 2012 and later',when:'you need to document or health-check a domain, an Exchange organization or a Microsoft 365 tenant before or after a move',tags:['readonly']},
     others:{works:'Windows Server 2012 and later with PowerShell remoting on; reached by name or address from this computer',when:'you need the inventory, reports or restore package of servers other than this one, without signing in to each',tags:['readonly']},
     hosts:{works:'Every vCenter, ESXi and Hyper-V host and cluster read on this computer; ESXi hosts can be drafted into Build Hyper-V hosts',when:'a host has been removed from vCenter or rebuilt and you still need what it had',tags:['readonly']},
-    plan:{works:'Inventories read from VMware or Hyper-V, for every target',tags:['readonly']},
+    plan:{works:'Inventories read from any virtualization platform, for every target',tags:['readonly']},
     hvbuild:{works:'New Hyper-V hosts on Windows Server 2012 R2 to 2025, standalone or clustered, with optional settings from a VMware inventory',when:'you want to set up networking and storage on Windows Server, build a failover cluster or add another node',tags:['hyperv']},
-    servers:{works:'Agent replication jobs (Windows and Linux, physical or virtual), Migration plans and Move VMs copies from VMware or Hyper-V, and the VMs of the inventory read in Discovery',when:'you move or replicate many servers and want one list of their status, or the same action on many at once',tags:['agent','agentless']},
+    servers:{works:'Agent replication jobs (Windows and Linux, physical or virtual), Migration plans and Move VMs copies from any virtualization platform, and the VMs of the inventory read in Discovery',when:'you move or replicate many servers and want one list of their status, or the same action on many at once',tags:['agent','agentless']},
     failover:{works:'Copies received on a Hyper-V host from Move VMs, Replicate servers or Send, or by a running Windows target server',tags:['hyperv']},
     rollback:{works:'Built in for Move VMs, Migration plans and New migration (VMware or Hyper-V to this Hyper-V host or a remote host or cluster), moves to HyperCore, Nutanix AHV or Proxmox VE, and production VMs started from agent replication copies; steps for P2V, V2P, conversions, file shares, restores and rebuilt hosts',when:'a migrated server does not work after its cutover and you need the original back',tags:[]},
     guest:{works:'Windows Server 2008 R2 and later, and Windows clients, on any platform: from vCenter, PowerShell Direct, PowerShell remoting, or inside the machine as a fallback',tags:['agentless']},
@@ -13523,7 +13528,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var why=byId('rdPickWhy');why.textContent='';rdPickRows=[];
     if(rdPickFrom==='vm'){
       if(!vmInventory&&(vmwareState()||{}).inventorySerial&&rdPickWait<40){why.textContent='Reading the VMs of the server shown in Discovery…';if(!vmInvLoading){loadVmInventory(0);}rdPickWait++;setTimeout(function(){if(rdPickFrom==='vm'&&byId('rdPickDialog').open){rdPickDraw();}},250);rdPickList();return;}
-      if(!vmInventory){why.textContent='No VMware or Hyper-V server is open in Discovery. Read one there, or use Active Directory.';}
+      if(!vmInventory){why.textContent='No virtualization platform is open in Discovery. Read one there, or use Active Directory.';}
       else{why.textContent='VMs of '+(vmInventory.server||'the server shown in Discovery')+'. Windows VMs that are on can be read.';rdPickRows=rdVmEntries().map(function(vm){return {name:rdNameForVm(vm),label:vm.name,os:vm.guestOsRunning||vm.guestOs||'',detail:vmArr([vm.ipAddress,vm.host]).filter(Boolean).join(' · '),off:rdPickMode?rdPickVmWhy(vm):rdVmWhyNot(vm),source:'vm'};});}
     }else if(rdPickFrom==='host'){
       var take=function(){rdPickRows=vmArr(haRecords).filter(function(r){return r.kind==='host'&&r.platform==='hyperv';}).map(function(r){var n=r.hostName||r.managementIp&&r.managementIp.split('/')[0]||r.name;return {name:n,label:r.name,os:r.version||'',detail:(r.server||'')+(r.status==='removed'?' · removed':''),off:rdNamePattern.test(n)?'':'No name or address on record',source:'host'};});
@@ -13670,7 +13675,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var wrap=el('div','mp-summary dx-stats');wrap.setAttribute('aria-label','Key numbers of this read');
     var jump=function(){var h=box.querySelector('[data-dx-findings]');if(h){h.scrollIntoView({block:'start',behavior:'smooth'});h.focus({preventScroll:true});}};
     tiles.forEach(function(t){var b=el('button','mp-stat');b.type='button';b.setAttribute('data-dx-stat',t[0]);b.appendChild(el('strong','',formatCount(t[1])));b.appendChild(el('span','',t[0]+(t[3]?' · '+t[3]:'')));
-      var can=!!r.lastRead;b.disabled=!can;if(can){b.title='Open '+t[0].toLowerCase()+' in the tree';b.addEventListener('click',function(){dxTreeSet(r.id,t[2]);dxTreeMode(true,r.id);});}else{offWhy(b,'Read this source first.');}wrap.appendChild(b);});
+      var can=!!r.lastRead;b.disabled=!can;if(can){b.title='Open '+t[0].toLowerCase()+' in Directory';b.addEventListener('click',function(){dxTreeSet(r.id,t[2]);dxTreeMode(true,r.id);});}else{offWhy(b,'Read this source first.');}wrap.appendChild(b);});
     [['bad','Need attention',' danger'],['warn','To review',' warning'],['note','Notes','']].forEach(function(t){var n=sev(t[0]);if(!n&&t[0]==='note'){return;}var b=el('button','mp-stat'+(n&&t[2]?t[2]:''));b.type='button';b.setAttribute('data-dx-sev',t[0]);b.appendChild(el('strong','',formatCount(n)));b.appendChild(el('span','',t[1]));b.title='Go to the findings';b.addEventListener('click',jump);wrap.appendChild(b);});
     if(wrap.childNodes.length){box.appendChild(wrap);}
   }
@@ -13734,7 +13739,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       var busy=dxBusy(r);
       if(!busy){var again=act(r.kind==='online'&&!r.signedIn?'Sign in and read':(r.lastRead?'Read again':'Read'),'primary-button',function(){dxRead(r);},false,'');again.setAttribute('data-dx-read','');again.setAttribute('data-dp-default','');}
       if(busy&&r.state!=='fixing'){act('Stop','',function(){dxPost({action:'stop',id:r.id});}).setAttribute('data-dx-stop','');}
-      if(r.lastRead){act('Open in the tree','',function(){dxTreeMode(true,r.id);},false).setAttribute('data-dx-tree','');}
+      if(r.lastRead){act('Open in Directory','',function(){dxTreeMode(true,r.id);},false).setAttribute('data-dx-tree','');}
       if(!busy&&r.kind!=='online'){act('Change account…','',function(){dxAddOpen(r.kind,r);},false,'').setAttribute('data-dx-account','');}
       if(r.folder){if(!busy){act('Write report…','',function(){dxRepOpen(r);},false,'').setAttribute('data-dx-report','');}
         act('Open folder','',function(){dxPost({action:'folder',id:r.id});}).setAttribute('data-dx-folder','');}
@@ -14189,7 +14194,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function dxTenantPage(r,res){var on=res.online;return {kind:'tenant',title:on.name,meta:[on.defaultDomain],tabs:[{id:'sum',label:'Summary',draw:function(b){b.appendChild(dpFacts([['Default domain',on.defaultDomain],['Country',on.country],['Directory sync',on.syncEnabled?'On, last '+dxWhen(on.lastSync):'Off'],['Users',formatCount(on.userCount||0)+' ('+formatCount(on.guestCount||0)+' guests, '+formatCount(on.disabledCount||0)+' turned off)'],['Licensed users',formatCount(on.licensedUsers||0)],['Mailboxes',formatCount(on.mailboxCount||0)],['Mailbox data',formatBytesShort(on.mailboxBytes||0)]]));dxFindingsFor(b,res,function(){return true;});}}]};}
   function dxFolderPage(label,list,kind){return {kind:'folder',title:label,meta:[formatCount(list.length)+' items'],tabs:[{id:'sum',label:'Contents',count:list.length,draw:function(b){dxTable(b,'',['Name','Kind','Details'],list.filter(function(n){return n.kind!=='note';}).map(function(n){return [dxRef(n.id,n.label,''),dxKindNames[n.kind]||'',n.sub||''];}));}}]};}
   // ----- browsing on demand -----
-  function dxLookErr(err,data){if(data&&data.needPassword){dxT.needPass={src:dxT.src,user:data.user||''};return {error:'Type the password above the tree to open this.',need:true};}return {error:typeof err==='string'?err:(err.say||String(err)),err:data&&data.error?data:err};}
+  function dxLookErr(err,data){if(data&&data.needPassword){dxT.needPass={src:dxT.src,user:data.user||''};return {error:'Type the password above the directory to open this.',need:true};}return {error:typeof err==='string'?err:(err.say||String(err)),err:data&&data.error?data:err};}
   function dxLook(dn,refresh){var k=dxLc(dn);dxT.look[k]={state:'loading'};request('POST','/api/directory',{action:'browse',id:dxT.src,dn:dn,refresh:!!refresh},function(err,data){var b=data&&data.browse;dxT.look[k]=err?dxLookErr(err,data):{state:'done',items:vmArr(b&&b.items),more:!!(b&&b.more)};dxTreeDraw(true);});}
   function dxObject(dn,refresh){var k=dxLc(dn);dxT.obj[k]={state:'loading'};request('POST','/api/directory',{action:'object',id:dxT.src,dn:dn,refresh:!!refresh},function(err,data){var o=data&&data.object;dxT.obj[k]=err?dxLookErr(err,data):{state:'done',data:(o&&o.object)||{}};if(dxT.sel==='obj:'+k||dxT.sel==='ou:'+k){dxPageDraw();}});}
   // dxEnsurePath opens every container above an object found by a link.
@@ -14229,7 +14234,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function dxTreeDraw(force){
     if(dxT.mode!=='tree'){return;}dxTreeSources();
     var r=dxTreeRow(),tree=byId('dxTree'),views=byId('dxTreeViews');dxSignDraw(r);
-    if(!r){tree.textContent='';views.textContent='';tree.appendChild(el('li','vm-inv-more','Read a source first; its tree opens here.'));dxPageDraw();return;}
+    if(!r){tree.textContent='';views.textContent='';tree.appendChild(el('li','vm-inv-more','Read a source first; its directory opens here.'));dxPageDraw();return;}
     var res=dxTreeResult();
     var vs=dxViews[r.kind]||[];if(!vs.some(function(v){return v[0]===dxT.view;})){dxT.view=vs[0][0];}
     var vsig=r.kind+dxT.view;if(views._sig!==vsig){views._sig=vsig;views.textContent='';vs.forEach(function(v){var b=el('button','vm-inv-view');b.type='button';b.setAttribute('role','tab');b.setAttribute('data-dx-view',v[0]);b.setAttribute('aria-selected',String(v[0]===dxT.view));b.tabIndex=v[0]===dxT.view?0:-1;b.appendChild(vmIcon(v[2]));b.appendChild(el('span','',v[1]));b.addEventListener('click',function(){dxTreeSet(r.id,v[0]);dxT.open={};dxTreeDraw(true);});views.appendChild(b);});}
@@ -14276,7 +14281,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function dxPageDraw(){
     var n=dxT.nodes[dxT.sel]||(dxT.pending&&dxT.pending.id===dxT.sel?dxT.pending:null),title=byId('dxObjTitle'),tabs=byId('dxObjTabs'),body=byId('dxObjBody'),lead=byId('dxObjActions'),meta=byId('dxObjMeta'),back=byId('dxObjBack'),kind=byId('dxObjKind'),ico=byId('dxObjIcon');
     back.classList.toggle('hidden',!dxT.stack.length);var prevN=dxT.stack.length?dxT.nodes[dxT.stack[dxT.stack.length-1]]:null,prevT=prevN?(prevN.label||'the previous page'):'the previous page';back.textContent=dxT.stack.length?'‹ '+prevT:'';back.title=dxT.stack.length?'Back to '+prevT:'';
-    if(!n||!n.page){title.textContent=n?n.label:'Nothing selected';kind.textContent='';tabs.textContent='';lead.textContent='';meta.textContent='';ico.textContent='';body.textContent='';body.appendChild(el('p','migrate-help',dxTreeRow()?'Pick something in the tree.':'Read a source first.'));return;}
+    if(!n||!n.page){title.textContent=n?n.label:'Nothing selected';kind.textContent='';tabs.textContent='';lead.textContent='';meta.textContent='';ico.textContent='';body.textContent='';body.appendChild(el('p','migrate-help',dxTreeRow()?'Pick something in the directory.':'Read a source first.'));return;}
     var pg=n.page();var o=dxT.obj[dxLc(n.dn||'')];if(o&&o.state==='done'&&o.data&&/^obj:/.test(n.id)){var k2=dxClassKind(o.data.class);if(k2!==pg.kind){pg=dxADObjectPage(n.dn,k2,n.item);}}
     title.textContent=pg.title||n.label;kind.textContent=dxKindNames[pg.kind]||'';ico.textContent='';ico.appendChild(vmIcon(pg.kind));meta.textContent='';vmArr(pg.meta).filter(function(x){return x;}).forEach(function(x){meta.appendChild(el('span','',x));});if(n.dn){meta.appendChild(copyButton(n.dn,'distinguished name'));}vmArr(pg.badges).forEach(function(x){var c=el('span','mp-chip dx-badge'+(x.chip||''),x.text);c.setAttribute('data-dx-badge',x.text);meta.appendChild(c);});
     lead.textContent='';if(n.dn){var rb=el('button','secondary-button','Read again');rb.type='button';rb.setAttribute('data-dx-reread','');rb.addEventListener('click',function(){dxObject(n.dn,true);if(n.lazy){dxLook(n.lazy,true);}});lead.appendChild(rb);}if(pg.actions){pg.actions(lead);}
@@ -19404,7 +19409,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var path=target==='hyperv'?'VMware datastore \u2192 HTTPS (a vSphere snapshot) \u2192 this application on the Hyper-V host \u2192 VHDX files \u2192 the new Hyper-V VM.'
       :(vmReceiverTargets[target]?'VMware datastore \u2192 HTTPS (a vSphere snapshot) \u2192 this application on your admin computer \u2192 HTTPS with the pairing code \u2192 the receiver on the new '+vmMachineWord(target)+' \u2192 its own disks.':'');
     if(path){flow.appendChild(el('span','vm-lead','Disks travel: '));flow.appendChild(document.createTextNode(path+' '));}
-    flow.appendChild(document.createTextNode('Moving a machine that is not on VMware or Hyper-V (another hypervisor or a physical server)? Use Replicate servers, or Send in Receive and send disks: the agent or Send runs on that machine, the receiver on the new host.'));
+    flow.appendChild(document.createTextNode('Moving a physical server, or a VM on a platform Discovery does not read? Use Replicate servers, or Send in Receive and send disks: the agent or Send runs on that machine, the receiver on the new host.'));
   }
   function vmReadiness(vm){var list=vmArr(vm.readiness),target=vmTarget();for(var i=0;i<list.length;i++){if(list[i].target===target){return vmEffective(vm,list[i]);}}return {target:target,status:'review',findings:[]};}
   // Acknowledged findings (the plan's acknowledged list, "<target>:<code>",
@@ -34950,7 +34955,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     sdFixesRender(rows);sdServersRender(rows);
     var empty=byId('asEmpty');
     empty.textContent='';
-    if(!rows.length){empty.appendChild(emptyState('Nothing to show yet','Start a migration, or read a host in Discovery to list its VMs here.',[{label:'Start in New migration',primary:true,id:'asEmptyWizard',run:function(){nwStartWith('');}},{label:'Read VMware or Hyper-V in Discovery',run:function(){showTool('environment');}}]));}
+    if(!rows.length){empty.appendChild(emptyState('Nothing to show yet','Start a migration, or read VMware, Hyper-V, Nutanix, Proxmox, Scale HyperCore or KVM in Discovery to list its VMs here.',[{label:'Start in New migration',primary:true,id:'asEmptyWizard',run:function(){nwStartWith('');}},{label:'Read a virtualization platform in Discovery',run:function(){showTool('environment');}}]));}
     else if(!shown.length){empty.textContent='Nothing matches. Show all to see every server.';}
     empty.classList.toggle('hidden',!!shown.length);
     var allBox=byId('asAllRows');allBox.checked=!!shown.length&&shown.every(function(r){return asChosen[r.key];});allBox.indeterminate=!allBox.checked&&shown.some(function(r){return asChosen[r.key];});
@@ -36420,7 +36425,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     push('Tools','Roll back','Turn off cut-over VMs and restart original servers','Build & Move','history','rollback undo cutover',function(){showTool('rollback');});
     push('Tools','Backups and identity','Check Acronis backup coverage and RMM duplicate records','Build & Move','backup','backups acronis rmm',function(){showTool('backups');});
     push('Tools','Replicate servers','Continuous agent-based server replication jobs and agents','Build & Move','replicate','replication agent jobs',function(){showTool('replicate');});
-    push('Tools','Move VMs','Agentless VMware and Hyper-V VM migration','Build & Move','movevm','move vms agentless',function(){showTool('movevms');});
+    push('Tools','Move VMs','Agentless VM migration from VMware, Hyper-V, Nutanix, Proxmox, HyperCore or KVM','Build & Move','movevm','move vms agentless',function(){showTool('movevms');});
     push('Tools','Restore & move roles','Restore an inventory package or move server roles live','Build & Move','restoreRoles','restore roles iis dhcp dns',function(){showTool('restore');});
     push('Tools','Files & shares','One-time file share migration and continuous folder replication','Build & Move','shares','shares smb robocopy folders files',function(){showTool('shares');});
     push('Tools','Continuous folder replication','Keep selected folders and shares synced continuously','Build & Move','filesync','folders replication shares',function(){showTool('files');});
@@ -40168,7 +40173,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       var u=trimText(user.value);
       if(!u){say('Type the user name.',true);user.focus();return;}
       if(!pass.value){say('Type the password.',true);pass.focus();return;}
-      if(vmBusy||(v=vmwareState()||{}).running){say('Another VMware or Hyper-V step is running. Sign in when it finishes.',true);return;}
+      if(vmBusy||(v=vmwareState()||{}).running){say('Discovery is busy with another step. Sign in when it finishes.',true);return;}
       say('Signing in to '+server+'…',false);go.disabled=true;
       var body={server:server,user:u,password:pass.value};if(rem.checked){body.remember=true;}
       vmPost('/api/vmware/connect',body,null,function(err){
@@ -40232,7 +40237,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     renderHvWaits();
     mpRenderPlanPick();
     var empty=byId('mpEmpty');empty.textContent='';
-    if(!vmArr(mpState.plans).length&&!mpEditing){empty.appendChild(emptyState('No plans yet','Start a new migration and it builds the plan with you.',[{label:'Start in New migration',id:'mpEmptyWizard',run:function(){nwStartWith('vms');}},{label:'Read VMware or Hyper-V in Discovery',run:function(){showTool('environment');}}]));}
+    if(!vmArr(mpState.plans).length&&!mpEditing){empty.appendChild(emptyState('No plans yet','Start a new migration and it builds the plan with you.',[{label:'Start in New migration',id:'mpEmptyWizard',run:function(){nwStartWith('vms');}},{label:'Read a virtualization platform in Discovery',run:function(){showTool('environment');}}]));}
     byId('mpNewButton').setAttribute('aria-pressed',mpEditing&&!mpEditing.id?'true':'false');
     byId('mpNew').classList.toggle('hidden',!mpEditing);
     byId('mpDetail').classList.toggle('hidden',!plan||!!mpEditing);

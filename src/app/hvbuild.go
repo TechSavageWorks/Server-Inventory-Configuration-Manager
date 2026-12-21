@@ -465,7 +465,7 @@ func hvBuildSuggest(inventory *vmInventory, cluster string) (hvBuildPlan, error)
 // rolling plan's stages) when given.
 func hvBuildSuggestFor(inventory *vmInventory, cluster string, reuse bool, order []string) (hvBuildPlan, error) {
 	if inventory == nil {
-		return hvBuildPlan{}, errors.New("read the VMware inventory first (Discovery, VMware and Hyper-V)")
+		return hvBuildPlan{}, errors.New("read the VMware inventory first (Discovery, Virtualization Platforms)")
 	}
 	hosts := hvBuildSourceHosts(inventory, cluster)
 	if len(hosts) == 0 {

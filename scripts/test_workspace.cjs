@@ -9945,7 +9945,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.waitForSelector('#dxTreeSign:not(.hidden) #dxTreePass');
   assert(/CORP\\reader/.test(await p.locator('#dxTreeSign').textContent()),'the box names the account the read used');
   await p.locator('[data-dx-node="ou:'+S.toLowerCase()+'"] .vm-inv-twisty').click();
-  await p.waitForFunction(()=>/Type the password above the tree/.test(document.getElementById('dxTree').textContent));
+  await p.waitForFunction(()=>/Type the password above the directory/.test(document.getElementById('dxTree').textContent));
   assert(!/Could not read/.test(await p.locator('#dxTree').textContent()),'a missing password is not shown as a failed read');
   await p.locator('[data-dx-sign]').click();
   assert(/Type the password/.test(await p.locator('#dxTreeSignWhy').textContent()),'an empty password is refused in place');
@@ -11058,6 +11058,25 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   }
   await f.page.locator('#statusTheme').click();
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Network now in the status bar opens upward inside the window at every size',async()=>{const f=await fixture(browser);try{
+  // James, 2026-12-21: clicking Network now at the bottom did nothing; its panel opened below the status bar, off the window.
+  await goTool(f,'servers');await f.page.waitForSelector('.footer.status-bar #asBwBox details > summary');
+  for(const size of [{width:1440,height:900},{width:1008,height:690},{width:784,height:522}]){
+   await f.page.setViewportSize(size);await f.page.waitForTimeout(100);
+   const d=f.page.locator('.footer.status-bar #asBwBox details');
+   if(await d.evaluate(x=>x.open)){await f.page.keyboard.press('Escape');}
+   await f.page.locator('.footer.status-bar #asBwBox details > summary').click();
+   assert(await d.evaluate(x=>x.open),'Network now opens on click at '+size.width+'x'+size.height);
+   const r=await f.page.locator('.footer.status-bar #asBwBox .bw-body').evaluate(b=>{const q=b.getBoundingClientRect(),bar=document.querySelector('.footer.status-bar').getBoundingClientRect(),cx=Math.round(q.left+q.width/2),cy=Math.round(q.top+Math.min(20,q.height/2)),hit=document.elementFromPoint(cx,cy);return {top:q.top,bottom:q.bottom,left:q.left,right:q.right,h:q.height,barTop:bar.top,vw:innerWidth,vh:innerHeight,onTop:!!(hit&&b.contains(hit))};});
+   assert(r.h>40,'Network now panel has its graph at '+size.width+'x'+size.height);
+   assert(r.top>=0&&r.bottom<=r.barTop+1,'Network now panel sits above the status bar at '+size.width+'x'+size.height+': '+JSON.stringify(r));
+   assert(r.left>=0&&r.right<=r.vw+1,'Network now panel stays inside the window at '+size.width+'x'+size.height);
+   assert(r.onTop,'Network now panel is on top of the page at '+size.width+'x'+size.height);
+   await f.page.mouse.click(Math.round(size.width/2),Math.round(size.height/3));
+   assert(!await d.evaluate(x=>x.open),'a click back on the page closes Network now at '+size.width+'x'+size.height);
+  }
+  assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('Network now: This computer never reads below its own transfers and every graph auto-scales with a labeled top (rule 297)',async()=>{const f=await fixture(browser);try{
   // PCRODBROCNEW-TA, 2026-12-16: the VirtIO adapter counters read In 54.6 Kbit/s while D: copied at 657 Mbit/s on this computer.
