@@ -840,3 +840,26 @@ func (v *vmInv) vaActs(vm jv) []vmAct {
 // OpenVMLog opens a VM's own log window from another screen (Discovery's
 // Virtualization Platforms, vmLogButton).
 func (j *Jobs) OpenVMLog(name string) { j.openVMLog(name) }
+
+// SelectVMs shows the VM list with ids ticked and every filter cleared
+// (Plan and runbook's Prepare or move these VMs, vmBulkOpen with
+// showTool), so the selection's actions are at hand.
+func (s *VmPlatforms) SelectVMs(ids []string) {
+	v := s.inv
+	if v == nil || v.vmList == nil {
+		return
+	}
+	v.stack = []vmRef{{kind: "root"}}
+	v.objTab[vmTabKey(vmRef{kind: "root"})] = "vms"
+	v.search.SetValue("")
+	v.setFilter("")
+	v.vmList.Checked = map[string]bool{}
+	for _, id := range ids {
+		if s.m.find(id) != nil {
+			v.vmList.Checked[id] = true
+		}
+	}
+	v.drawPage()
+	v.picksChanged()
+	s.relayout()
+}

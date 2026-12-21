@@ -260,6 +260,12 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	if len(v.picked()) != 2 {
 		t.Fatalf("pick by wave %v", v.picked())
 	}
+	// SelectVMs (Plan and runbook's Prepare or move these VMs) shows the
+	// list with them ticked.
+	s.SelectVMs(picked)
+	if v.curTab != "vms" || len(v.picked()) != 2 || v.selN.Text != "2 VMs selected" {
+		t.Fatalf("select vms %q %v", v.curTab, v.picked())
+	}
 	// Networks of these VMs… opens as a wide right-side drawer.
 	v.toggleBulk("networks")
 	if v.bulkOpen != "networks" || v.bulkClose == nil {
