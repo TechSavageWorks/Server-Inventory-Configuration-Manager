@@ -63,6 +63,8 @@ type ListColumn struct {
 	Less   func(a, b string) bool
 	NoSort bool
 	Mono   bool
+	// Weight is the cell text's weight (600 for the server name column).
+	Weight int
 	Right  bool
 }
 
@@ -178,10 +180,14 @@ func (l *List) clampOffset() {
 
 func (l *List) headFont() Font { return Font{Family: "Segoe UI", Size: 11, Weight: WeightSemibold} }
 func (l *List) rowFont(c *ListColumn) Font {
-	if c != nil && c.Mono {
-		return Font{Family: "Consolas", Size: 12.5, Weight: WeightNormal}
+	w := WeightNormal
+	if c != nil && c.Weight > 0 {
+		w = c.Weight
 	}
-	return Font{Family: "Segoe UI", Size: 12.5, Weight: WeightNormal}
+	if c != nil && c.Mono {
+		return Font{Family: "Consolas", Size: 12.5, Weight: w}
+	}
+	return Font{Family: "Segoe UI", Size: 12.5, Weight: w}
 }
 
 func (l *List) Paint(x *Ctx, c Canvas) {
@@ -300,7 +306,9 @@ func paintTick(x *Ctx, c Canvas, box Rect, on bool) {
 		DrawIcon(c, "M3.5 8.5l3 3 6-7", box.Inset(Uniform(1)), t.OnPrimary, 2)
 		return
 	}
-	c.FillRoundRect(box, 3, t.Surface)
+	// The page's tick boxes are Chromium's own (color-scheme normal), so
+	// they stay white in the dark theme too.
+	c.FillRoundRect(box, 3, Hex("#ffffff"))
 	c.StrokeRoundRect(box, 3, 1, Hex("#767676"))
 }
 

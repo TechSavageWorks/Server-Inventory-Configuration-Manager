@@ -38,7 +38,7 @@ func TestPreviewJobsList(t *testing.T) {
 		ui.TextCentered(c, ui.Font{Family: "Segoe UI", Size: 12.5}, x.Theme.Ink, r.X+88, r, j.stage)
 	}}
 	l := ui.NewList([]*ui.ListColumn{
-		{Key: "server", Title: "Server", Width: 188, Mono: true, Text: text(func(j job) string { return j.name })},
+		{Key: "server", Title: "Server", Width: 188, Mono: true, Weight: ui.WeightSemibold, Text: text(func(j job) string { return j.name })},
 		{Key: "how", Title: "How it moves", Width: 169, Text: text(func(j job) string { return j.how })},
 		stage,
 		{Key: "now", Title: "Now", Width: 359, Text: text(func(j job) string { return j.now })},
@@ -50,8 +50,39 @@ func TestPreviewJobsList(t *testing.T) {
 	st.Area = AreaMigration
 	st.Tool[AreaMigration] = "servers"
 	nativeuitest.LoadIcons(t)
-	f := New(st, Callbacks{}, ui.VBox(0, l))
-	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), f)
-	u.Resize(ui.Size{W: 1366, H: 768})
-	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "jobs-light")
+	l.Grow = 1
+	tasks := &ui.TaskList{
+		Head:    "Next step",
+		Primary: &ui.Task{Text: "Cut over…", Icon: "cutover"},
+		Groups: []ui.TaskGroup{
+			{Name: "Next step", Tasks: []*ui.Task{{Text: "Log", Icon: "log"}}},
+			{Name: "Actions", Tasks: []*ui.Task{{Text: "Test", Icon: "test"}, {Text: "Sync now", Icon: "sync"}, {Text: "Pause", Icon: "pause"}}},
+		},
+		Danger: []*ui.Task{{Text: "Take out of the plan", Icon: "remove"}},
+	}
+	facts := ui.VBox(6,
+		ui.HBox(6, ui.NewChip("Usable copy from 6:13 AM +8 earlier", ui.ChipGood), ui.NewChip("In sync", ui.ChipGood)),
+		ui.Text("Next: cut over when you are ready.", 12, ui.WeightNormal, ui.ToneText),
+		ui.NewButton("Reset change tracking and copy every block…", "", ui.BtnDefault, nil),
+	)
+	facts.Align = ui.AlignStart
+	pane := ui.NewDetailsPane(facts, tasks)
+	pane.SetHead("DC01", "Agent → Hyper-V",
+		ui.NewChip("In sync, ready to cut over", ui.ChipGood),
+		ui.NewRoleBadge("dc", true), ui.NewRoleBadge("dns", true))
+	pane.SetStrip(&ui.StagePath{
+		Steps:  []string{"Discover", "Plan", "Replicate", "Cut over", "Verify", "Protect"},
+		States: []ui.StageState{ui.StageDone, ui.StageDone, ui.StageNow},
+	})
+	body := ui.VBox(8, l, pane)
+	body.Style.Padding = ui.Insets{Top: 150, Right: 8, Bottom: 31, Left: 7}
+	for _, theme := range []struct {
+		name string
+		t    ui.Theme
+	}{{"light", ui.Light}, {"dark", ui.Dark}} {
+		f := New(st, Callbacks{}, body)
+		u := ui.NewUI(theme.t, nativeuitest.NewHost(), f)
+		u.Resize(ui.Size{W: 1366, H: 768})
+		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "jobs-"+theme.name)
+	}
 }
