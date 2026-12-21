@@ -432,7 +432,13 @@ func (app *application) openNativeWindow(address string) bool {
 			screens.OpenSupportBundle(x, client, win.Post)
 		}
 	}
+	// Ctrl+K and the top bar's Search open the command palette (#cmdDialog).
+	appMenu.Act["toggleTheme"] = func() { setDark(!st.Dark) }
+	nav := &screens.CmdNav{Go: appMenu.Go, Act: appMenu.Act, Jobs: jobs, Reports: reports, Disc: disc, Now: time.Now, Ctx: ctxOf, Notice: toasts.Notice}
+	var palette *screens.CmdPalette
+	openPalette := func() { palette = nav.Open(ctxOf(), palette) }
 	frame = shell.New(st, shell.Callbacks{
+		OpenSearch: openPalette,
 		OpenSettings: func() {
 			if win == nil {
 				return
@@ -483,7 +489,13 @@ func (app *application) openNativeWindow(address string) bool {
 				role.Start()
 				upd.Post = w.Post
 				upd.Start()
-				w.UI.Shortcut = appMenu.Shortcut
+				w.UI.Shortcut = func(x *ui.Ctx, e *ui.Event) bool {
+					if e.Kind == ui.KeyDown && e.Ctrl() && !e.Alt() && e.Key == ui.Key('K') {
+						openPalette()
+						return true
+					}
+					return appMenu.Shortcut(x, e)
+				}
 				hvb.Post = w.Post
 				shares.Post = w.Post
 				folders.Post = w.Post
