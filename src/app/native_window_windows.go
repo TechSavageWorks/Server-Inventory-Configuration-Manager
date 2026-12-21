@@ -76,6 +76,10 @@ func (app *application) openNativeWindow(address string) bool {
 		st.Tool[shell.AreaMigration] = "servers"
 		show()
 	}
+	wizard.OpenTool = func(tool string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
+		show()
+	}
 	show = func() {
 		var want ui.Widget = content
 		tool := st.Tool[shell.AreaMigration]

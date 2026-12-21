@@ -89,6 +89,11 @@ type NwVM struct {
 	MediaImages []string `json:"mediaImages"`
 	MemoryMB    int      `json:"memoryMb"`
 	CPUs        int      `json:"cpus"`
+	// Snapshots are the VMware snapshots (only their count is read).
+	Snapshots           []json.RawMessage `json:"snapshots"`
+	ConsolidationNeeded bool              `json:"consolidationNeeded"`
+	VTPM                bool              `json:"vtpm"`
+	ToolsRunning        bool              `json:"toolsRunning"`
 }
 
 // NwInventory is GET /api/vmware/inventory as New migration reads it.
@@ -149,11 +154,15 @@ type NwState struct {
 	ComputerName    string `json:"computerName"`
 	IsAdministrator bool   `json:"isAdministrator"`
 	SignedInAccount string `json:"signedInAccount"`
-	VMware          struct {
+	UI              struct {
+		ConfirmStyle string `json:"confirmStyle"`
+	} `json:"ui"`
+	VMware struct {
 		VMwareNow
 		GuestAuto   GuestAutoState `json:"guestAuto"`
 		HyperVHere  bool           `json:"hyperVHere"`
 		CanPrepare  bool           `json:"canPrepare"`
+		CanCopy     bool           `json:"canCopy"`
 		Account     string         `json:"account"`
 		HostStorage NwStorage      `json:"hostStorage"`
 		Target      struct {
@@ -199,6 +208,8 @@ type NewMigration struct {
 	SignIn func(server, kind string, again, choose bool, done func())
 	// OpenPlan shows a running plan's status (Status step, or Jobs).
 	OpenPlan func(id string)
+	// OpenTool shows another tool (showTool), such as replicate.
+	OpenTool func(id string)
 	Now      func() time.Time
 
 	ctx *ui.Ctx
@@ -232,6 +243,25 @@ type NewMigration struct {
 	cut            map[int]*nwCut
 	errText        string
 	busy           bool
+	methods        map[string]string
+	rdm            map[string]*nwRdm
+	rdmAgent       []string
+	vddk           *NwVddk
+	vddkAsked      bool
+	vddkFolder     string
+	vddkMsg        string
+	vddkBusy       bool
+	name           string
+	confirmed      bool
+	confirmedFor   string
+	issuesOnly     bool
+	rechecking     bool
+	reviewErr      string
+	recheckedAt    string
+	savingChecks   bool
+	checkMsg       string
+	checkMsgBad    bool
+	planID         string
 
 	st      NwState
 	stRead  bool
@@ -260,11 +290,14 @@ type NewMigration struct {
 	profiles      profileStore
 	profileKeep   *profileKeep
 	offOpen       func()
+	nameF         *ui.TextField
+	tick          *ui.ConfirmTick
+	lastConfirm   *planConfirmUI
 }
 
 // NewNewMigration makes the screen; Start begins its reads.
 func NewNewMigration(api API) *NewMigration {
-	m := &NewMigration{api: api, picks: map[string]bool{}, picksBy: map[string]map[string]bool{}, net: map[string]*nwNet{}, sizes: map[string]*VMSize{}, opts: nwDefaultOpts(), startMode: "now", waves: map[string]int{}, cut: map[int]*nwCut{}, sortKey: "name", sortDir: 1, Now: time.Now}
+	m := &NewMigration{api: api, picks: map[string]bool{}, picksBy: map[string]map[string]bool{}, net: map[string]*nwNet{}, sizes: map[string]*VMSize{}, methods: map[string]string{}, rdm: map[string]*nwRdm{}, opts: nwDefaultOpts(), startMode: "now", waves: map[string]int{}, cut: map[int]*nwCut{}, sortKey: "name", sortDir: 1, Now: time.Now}
 	m.stepper = ui.NewStepper(NwStepNames...)
 	m.stepper.OnPick = func(i int) {
 		if i <= m.reached && !m.busy {
@@ -439,6 +472,9 @@ func (m *NewMigration) signature() string {
 		b, _ := json.Marshal(v.HostStorage)
 		s += "|" + string(b)
 	}
+	if m.step == 4 {
+		s += fmt.Sprint("|", v.CanCopy, "|", m.st.IsAdministrator, "|", m.st.UI.ConfirmStyle, "|", v.Action)
+	}
 	return s
 }
 
@@ -478,6 +514,7 @@ func (m *NewMigration) onNext() {
 		return
 	}
 	if m.step == 4 {
+		m.startAsk()
 		return
 	}
 	m.goStep(m.step + 1)
@@ -488,6 +525,8 @@ func (m *NewMigration) reset() {
 	m.picks, m.filter, m.filled, m.errText = map[string]bool{}, "", "", ""
 	m.net, m.opts, m.sizes, m.cx = map[string]*nwNet{}, nwDefaultOpts(), map[string]*VMSize{}, nil
 	m.startMode, m.startAt, m.waveMode, m.waves, m.cut = "now", "", "", map[string]int{}, map[int]*nwCut{}
+	m.methods, m.rdm, m.rdmAgent = map[string]string{}, map[string]*nwRdm{}, nil
+	m.name, m.confirmed, m.confirmedFor, m.planID, m.reviewErr, m.recheckedAt, m.checkMsg = "", false, "", "", "", "", ""
 }
 
 // render is renderNw.
@@ -506,6 +545,14 @@ func (m *NewMigration) render() {
 		m.renderHow()
 	case 3:
 		m.renderWhen()
+	case 4:
+		if m.isBatchPlan() {
+			m.renderReview()
+		} else {
+			m.add(formHelp("This step is still being moved to the native window."))
+		}
+	case 5:
+		m.renderStatus()
 	default:
 		m.add(formHelp("This step is still being moved to the native window."))
 	}
@@ -642,6 +689,11 @@ func (m *NewMigration) whyNot(step int) string {
 		if m.isBatchPlan() {
 			return m.whenWhy()
 		}
+	case 4:
+		if !m.isBatchPlan() {
+			return "This step is still being moved to the native window."
+		}
+		return m.reviewWhy()
 	}
 	return ""
 }

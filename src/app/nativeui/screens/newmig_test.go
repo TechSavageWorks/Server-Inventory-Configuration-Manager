@@ -170,4 +170,89 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 	if !strings.HasPrefix(m.stepper.Steps[2].Sum, "Migration plans") {
 		t.Fatal(m.stepper.Steps[2].Sum)
 	}
+
+	// Review: every check passes; the name and the tick box start it.
+	m.onNext()
+	if m.step != 4 || !strings.HasPrefix(m.name, "Migration ") {
+		t.Fatal("review", m.step, m.name)
+	}
+	checks := m.reviewChecks()
+	for _, c := range checks {
+		if c.S == "block" {
+			t.Fatal("block", c.T)
+		}
+	}
+	if got := reviewCounts(checks); !strings.HasPrefix(got, "Nothing to fix, 0 notes") {
+		t.Fatal(got)
+	}
+	if m.foot.Why.Text != `Tick "I understand" to start `+m.name+"." || m.next.Text != "Start" {
+		t.Fatal(m.foot.Why.Text, m.next.Text)
+	}
+	rows := m.summaryRows()
+	if rows[0][1] != "3 VMs from vcenter.example.com: WEB01, WEB02, SQL02 (about 280 GB)" || !strings.Contains(rows[4][1], "Wave 2 (1): cut over at ") {
+		t.Fatal(rows)
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-review")
+
+	// A VMware snapshot blocks Start; Remove snapshots asks with a tick box.
+	for i := range m.inv.Inventory.VMs {
+		if m.inv.Inventory.VMs[i].ID == "vm-6" {
+			m.inv.Inventory.VMs[i].Snapshots = []json.RawMessage{json.RawMessage(`{}`)}
+		}
+	}
+	m.render()
+	if !strings.HasPrefix(m.foot.Why.Text, "1 VM has VMware snapshots") || len(m.safeFixes(m.reviewChecks())) != 1 {
+		t.Fatal(m.foot.Why.Text)
+	}
+	m.fixAll()
+	if m.lastConfirm == nil || !m.lastConfirm.run.Disabled {
+		t.Fatal("no confirmation")
+	}
+	m.lastConfirm.tick.Checked = true
+	m.lastConfirm.run.OnClick()
+	q.drain(func() bool {
+		for _, p := range api.posted() {
+			if p["_path"] == "/api/vmware/prepare" {
+				return true
+			}
+		}
+		return false
+	})
+	for i := range m.inv.Inventory.VMs {
+		m.inv.Inventory.VMs[i].Snapshots = nil
+	}
+	m.st.VMware.Running = false
+	m.render()
+
+	m.name = "Head Office wave"
+	m.confirmed, m.confirmedFor = true, "Head Office wave"
+	m.render()
+	if m.foot.Why.Text != "" || m.next.Disabled {
+		t.Fatal(m.foot.Why.Text)
+	}
+	m.onNext()
+	q.drain(func() bool { return m.step == 5 })
+	var create, cut map[string]any
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/plans" && p["action"] == "create" {
+			create = p
+		}
+		if p["_path"] == "/api/plans" && p["action"] == "cutover" {
+			cut = p
+		}
+	}
+	if create == nil || create["name"] != "Head Office wave" || len(create["vmIds"].([]any)) != 3 {
+		t.Fatal("create", create)
+	}
+	st := create["settings"].(map[string]any)
+	if st["cluster"] != true || st["copyRoot"] != `C:\ClusterStorage\Volume1\Migrations` || st["keepMac"] != true || st["newIdentity"] != true {
+		t.Fatal("settings", st)
+	}
+	if cut == nil || cut["id"] != "p2" || cut["confirm"] != "Head Office wave" || len(cut["vmIds"].([]any)) != 1 {
+		t.Fatal("cutover", cut)
+	}
+	if m.planID != "p2" || m.next.Text != "New migration" {
+		t.Fatal(m.planID, m.next.Text)
+	}
 }
