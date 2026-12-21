@@ -492,3 +492,14 @@ func (s *StagePath) Paint(x *Ctx, c Canvas) {
 }
 
 func (s *StagePath) Event(*Ctx, *Event) bool { return false }
+
+// Reveal scrolls the pane's body so w shows (the page's scrollIntoView).
+func (p *DetailsPane) Reveal(x *Ctx, w Widget) {
+	if w == nil || !Visible(w) {
+		return
+	}
+	b := w.Base().Bounds
+	view := p.scroll.Bounds
+	top := b.Y - view.Y + p.scroll.Offset
+	p.scroll.ScrollTo(x, math.Max(0, top), math.Max(0, top)+view.H)
+}

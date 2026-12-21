@@ -11,7 +11,8 @@ import (
 // The window asks it for the tool picked in the left bar; it starts that
 // tool's reading and stops the others', as the page's showTool does.
 type Discovery struct {
-	Hosts *Hosts
+	Hosts     *Hosts
+	Directory *Directory
 
 	// OpenTool switches the left bar to another Discovery tool (showTool);
 	// OpenArea switches to a tool of another area (Build Hyper-V hosts).
@@ -33,7 +34,12 @@ func NewDiscovery(api API, places *Places) *Discovery {
 	d := &Discovery{}
 	d.Hosts = NewHosts(api)
 	d.Hosts.Places = places
+	d.Directory = NewDirectory(api)
+	d.Directory.Places = places
 	d.Hosts.OpenTool = func(tool, key string) {
+		if tool == "directory" && key != "" {
+			d.Directory.Pick(key)
+		}
 		if d.OpenTool != nil {
 			d.OpenTool(tool)
 		}
@@ -43,17 +49,18 @@ func NewDiscovery(api API, places *Places) *Discovery {
 			d.OpenArea("migration", "hvbuild")
 		}
 	}
-	d.tools = map[string]discTool{"hosts": d.Hosts}
+	d.tools = map[string]discTool{"hosts": d.Hosts, "directory": d.Directory}
 	return d
 }
 
 // SetPost sets the UI-thread poster and relayout of every tool.
 func (d *Discovery) SetPost(post func(func()), relayout func()) {
 	d.Hosts.Post, d.Hosts.Relayout = post, relayout
+	d.Directory.Post, d.Directory.Relayout = post, relayout
 }
 
 // SetNow sets the clock (tests).
-func (d *Discovery) SetNow(now func() time.Time) { d.Hosts.Now = now }
+func (d *Discovery) SetNow(now func() time.Time) { d.Hosts.Now, d.Directory.Now = now, now }
 
 // Show starts tool and stops the rest; it returns the tool's screen, or nil
 // for a tool not ported yet.

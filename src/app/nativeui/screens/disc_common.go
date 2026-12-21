@@ -369,3 +369,30 @@ func paneBtn(b *ui.Button) *ui.Button {
 	b.Height = 24
 	return b
 }
+
+// discCopy puts s on the clipboard.
+func discCopy(x *ui.Ctx, s string) {
+	if x != nil && x.Host != nil {
+		x.Host.SetClipboardText(s)
+	}
+}
+
+// discInfo is the page's .restore-alert.info box.
+func discInfo(s string) ui.Widget {
+	b := &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
+	b.Children = []ui.Widget{discHelp(s)}
+	return b
+}
+
+// workLine is a running step in a details pane (.rd-work with dpWork): the
+// long text, a bar and the percentage.
+func workLine(label, long string, pct int) ui.Widget {
+	head := ui.Text(label, 12.5, ui.WeightSemibold, ui.ToneText)
+	text := discHelp(long)
+	bar := &progressBar{}
+	bar.Pct = pct
+	pc := ui.Text(fmt.Sprintf("%d%%", pct), 12, ui.WeightNormal, ui.ToneMuted)
+	top := ui.HBox(8, head, grow(text), pc)
+	top.Align = ui.AlignCenter
+	return ui.VBox(4, top, bar)
+}
