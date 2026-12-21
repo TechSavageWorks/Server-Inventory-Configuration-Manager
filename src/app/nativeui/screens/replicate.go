@@ -24,6 +24,8 @@ type Replicate struct {
 	// (rvComparisonRead).
 	rvRedraw func()
 	isoJobs  *ui.Button
+	unRedraw func()
+	unTimer  bool
 	api      API
 	Post     func(fn func())
 	Relayout func()
@@ -396,6 +398,17 @@ func (r *Replicate) refresh() {
 	}
 	if r.rvRedraw != nil {
 		r.rvRedraw()
+	}
+	if r.unRedraw != nil {
+		r.unRedraw()
+		// rpUnRender reads again every 1.5 s while the removal runs.
+		if u := r.state; u != nil && u.Uninstall != nil && u.Uninstall.Running && !r.unTimer {
+			r.unTimer = true
+			time.AfterFunc(1500*time.Millisecond, func() {
+				r.onUI(func() { r.unTimer = false })
+				r.load()
+			})
+		}
 	}
 	if r.jdRedraw != nil {
 		r.jdRedraw()

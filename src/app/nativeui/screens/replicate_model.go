@@ -34,7 +34,9 @@ type RpFull struct {
 	Readiness       map[string]RdyResult `json:"readiness"`
 	// Monitors is each job's failover monitoring ("agent|job", rmView).
 	Monitors map[string]RmView `json:"monitors"`
-	Now      string            `json:"now"`
+	// Uninstall is the agent removal in progress or just ended.
+	Uninstall *RpUninstall `json:"uninstall"`
+	Now       string       `json:"now"`
 	// HeldAccount, DriveAccount and RememberedAccounts name the domain
 	// accounts Pair again and Update agent can use (names only).
 	HeldAccount        *RpAccount  `json:"heldAccount"`

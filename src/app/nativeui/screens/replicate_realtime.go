@@ -124,9 +124,16 @@ func (f *rpFiles) openRealtime() {
 			f.drawRealtime(table, apps, status)
 		})
 	})
-	native := ui.SecondaryButton("Native replication…", "", nil)
-	native.Disabled = true
-	native.Tooltip = "Review a saved file job and set up a Windows, SQL Server or Exchange copy. This window comes next in the native window."
+	native := ui.SecondaryButton("Native replication…", "", func() {
+		// vsNative: the saved job, with the destination it was saved with.
+		if e.job == nil || e.job.Spec.ID == "" {
+			status.Text, status.Tone = "Save the live file job before setting up native replication.", ui.ToneBad
+			e.r.relayout()
+			return
+		}
+		e.r.openNative(e.agent, e.job.Spec.ID)
+	})
+	native.Tooltip = "Review a saved file job and set up a Windows, SQL Server or Exchange copy."
 	row := ui.HBox(8, check, native, grow(status))
 	row.Align = ui.AlignCenter
 	body := ui.VBox(12,

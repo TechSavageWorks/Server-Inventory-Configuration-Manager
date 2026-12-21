@@ -200,6 +200,19 @@ func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 		return json.Unmarshal([]byte(`{"job":"SQL01 to HV01","server":"SQL01-NEW","reverseName":"SQL01 to HV01 (reverse)","commonPoint":"2026-12-21T15:00:00Z","takeoverKey":"k1",
 		 "disks":[{"label":"Disk 0","source":"0","system":true,"size":85899345920,"target":"disk-0"}]}`), out)
 	}
+	if path == "/api/repl/native" {
+		switch m["action"] {
+		case "options":
+			return json.Unmarshal([]byte(`{"state":"options","menu":{"source":"FS01","target":"FS01-NEW","paused":true,"sql":[],"targetSQL":[],"exchange":false,
+			 "drives":[{"drive":"D","destination":"D","size":536870912000,"sourceLogs":["L"],"targetLogs":["L","M"]},{"drive":"E","destination":"E","size":1073741824,"reason":"no separate log disk"}]}}`), out)
+		case "review":
+			return json.Unmarshal([]byte(`{"state":"review","token":"t1","plan":{"id":"n1","method":"storage-replica","source":"FS01","target":"FS01-NEW","drive":"D","destination":"D","size":536870912000,"sourceLog":"L","targetLog":"L"},
+			 "evidence":{"detail":"Windows can replicate D: to FS01-NEW D:.","topology":"Test-SRTopology passed."}}`), out)
+		case "apply", "refresh":
+			return json.Unmarshal([]byte(`{"state":"copying","checked":"2026-12-21T16:05:30Z","detail":"Storage Replica is copying the volume for the first time.","plan":{"id":"n1","method":"storage-replica","source":"FS01","target":"FS01-NEW","drive":"D","destination":"D","size":536870912000,"sourceLog":"L","targetLog":"L"},
+			 "evidence":{"copied":214748364800,"remaining":321122547200}}`), out)
+		}
+	}
 	if path == "/api/repl/livetarget-rollback" {
 		return json.Unmarshal([]byte(`{"ok":true,"state":{"review":"r1","answering":true,"computer":"SQL01","moved":true,"jobState":"cut-over","version":"3.6.37"}}`), out)
 	}
@@ -1491,4 +1504,109 @@ func TestReplicateIsolationAndReverse(t *testing.T) {
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-reverse-guided")
 	g.closed = true
 	_ = api
+}
+
+func TestReplicateUninstall(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	r.list.Selected = "a|a4"
+	r.showPane()
+	var un *ui.Task
+	for _, tk := range r.tasks.Danger {
+		if tk.Text == "Uninstall agent…" {
+			un = tk
+		}
+	}
+	if un == nil {
+		t.Fatal("no Uninstall agent task")
+	}
+	w := r.openUninstall("a4")
+	q.drain(func() bool { return false })
+	if !w.goB.Disabled {
+		t.Fatal("Uninstall must wait for the tick box")
+	}
+	w.tick.Checked = true
+	w.sign.current, w.sign.picked = true, true
+	w.sign.apply()
+	w.sync()
+	if w.goB.Disabled {
+		t.Fatalf("still off: %q", w.whyNot())
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-uninstall")
+	w.start()
+	u.Layout()
+	ok := findButtonUI(u, "Uninstall agent")
+	// The question's own button is the last one named so.
+	for _, o := range u.Overlays() {
+		if b := findButton(o.Widget, "Uninstall agent"); b != nil {
+			ok = b
+		}
+	}
+	ok.OnClick()
+	q.drain(func() bool { return strings.Contains(fmt.Sprint(api.posted()), "uninstall") })
+	if !strings.Contains(fmt.Sprint(api.posted()), "action:uninstall") {
+		t.Fatalf("no uninstall posted: %v", api.posted())
+	}
+	r.state.Uninstall = &RpUninstall{ID: "a4", Name: "web03.example.com", Started: "2026-12-21T16:04:00Z", Log: []string{"4:04 PM Connecting to web03.example.com", "4:05 PM Access is denied."}, Say: "The account was not accepted on web03.example.com.", Do: "Use an account with administrator rights there.", Fix: "account"}
+	w.local = nil
+	w.render()
+	u.Layout()
+	if findButtonUI(u, "Use a different account") == nil {
+		t.Fatal("no account fix")
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-uninstall-failed")
+}
+
+func TestReplicateNative(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	j := &r.state.Agents[0].Live.Jobs[0]
+	j.Spec.FilesOnly, j.Spec.Disks, j.Status.Disks = true, nil, nil
+	r.list.Selected = "j|a1|j1"
+	r.showPane()
+	found := false
+	for _, g := range r.tasks.Groups {
+		for _, tk := range g.Tasks {
+			found = found || tk.Text == "Native replication…"
+		}
+	}
+	if !found {
+		t.Fatal("no Native replication task")
+	}
+	w := r.openNative("a1", "j1")
+	if w == nil {
+		t.Fatal("window did not open")
+	}
+	q.drain(func() bool { return w.menu != nil && !w.busy })
+	if w.menu == nil || !w.next.Disabled {
+		t.Fatal("Check setup must wait for the destination log drive")
+	}
+	w.inputs["storage-replica"]["targetLog"] = "L"
+	w.validate()
+	if w.choice != "storage-replica" || w.next.Disabled {
+		t.Fatalf("setup: choice %q next off %v", w.choice, w.next.Disabled)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-native")
+	w.next.OnClick()
+	q.drain(func() bool { return w.plan != nil && !w.busy })
+	if w.plan == nil || w.next.Text != "Start replication" || !w.next.Disabled {
+		t.Fatalf("review: %q off %v", w.next.Text, w.next.Disabled)
+	}
+	w.next.OnClick()
+	if strings.Contains(fmt.Sprint(api.posted()), "action:apply") {
+		t.Fatal("applied without the confirmations")
+	}
+	w.ask("refresh", nil)
+	q.drain(func() bool { return !w.busy && w.stepper.Steps[2].State == ui.StepCurrent })
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-native-status")
+	w.closed = true
 }

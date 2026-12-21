@@ -169,7 +169,8 @@ func (r *Replicate) agentPane(id string) {
 		forget = "Confirm remove from list"
 	}
 	r.tasks.Groups = []ui.TaskGroup{{Name: "Actions", Tasks: acts}}
-	r.tasks.Danger = []*ui.Task{{Text: forget, Icon: "delete", Disabled: r.busy, Tooltip: "Takes the server off this console's list; the agent keeps running on it", OnClick: func() { r.forget(a) }}}
+	r.tasks.Danger = []*ui.Task{{Text: forget, Icon: "delete", Disabled: r.busy, Tooltip: "Takes the server off this console's list; the agent keeps running on it", OnClick: func() { r.forget(a) }},
+		{Text: "Uninstall agent…", Icon: "delete", Disabled: r.busy, Tooltip: "Removes the agent from the server, then takes it off this list", OnClick: func() { r.openUninstall(a.ID) }}}
 }
 
 // forget is Remove from list: the first press arms it for 6 seconds.
@@ -338,6 +339,13 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		}
 		kids = append(kids, formHelp(t))
 	}
+	held := r.nrpHeld(agentID, jobID, j)
+	nrpShow := spec.FilesOnly && len(spec.Disks) == 0 && !done && !busy
+	if held && nrpShow {
+		kids = append(kids, formHelp("Native replication is holding the file plan. Open Native copy status to review it."))
+	} else {
+		held = false
+	}
 	kids = append(kids, r.noteLine()...)
 	r.body.Children = kids
 
@@ -345,7 +353,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	off := r.busy
 	alive := a.Live
 	if canCut && !done && !busy {
-		r.tasks.Primary = &ui.Task{Text: "Cut over…", Icon: "cutover", Disabled: off || isoLock, OnClick: func() { r.openJobForm("cutover", agentID, jobID) }}
+		r.tasks.Primary = &ui.Task{Text: "Cut over…", Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openJobForm("cutover", agentID, jobID) }}
 	}
 	var acts, more []*ui.Task
 	if iso != nil || isoOK {
@@ -355,17 +363,17 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		acts = append(acts, &ui.Task{Text: "Test failover…", Icon: "test", Disabled: off, OnClick: func() { r.openJobForm("test", agentID, jobID) }})
 	}
 	if !done && !busy && !paused {
-		acts = append(acts, &ui.Task{Text: "Sync now", Icon: "sync", Disabled: off, Tooltip: "Starts a round within a few seconds", OnClick: func() { r.jobAction(agentID, jobID, "sync", nil) }})
+		acts = append(acts, &ui.Task{Text: "Sync now", Icon: "sync", Disabled: off || held, Tooltip: "Starts a round within a few seconds", OnClick: func() { r.jobAction(agentID, jobID, "sync", nil) }})
 	}
 	if !done && !busy {
 		text, icon := "Pause", "pause"
 		if paused {
 			text, icon = "Resume", "play"
 		}
-		acts = append(acts, &ui.Task{Text: text, Icon: icon, Disabled: off, OnClick: func() { r.pauseOrResume(agentID, jobID) }})
+		acts = append(acts, &ui.Task{Text: text, Icon: icon, Disabled: off || held, OnClick: func() { r.pauseOrResume(agentID, jobID) }})
 	}
 	if !done && !busy {
-		acts = append(acts, &ui.Task{Text: "Change…", Icon: "edit", Disabled: off || iso != nil, Tooltip: "Change works while a round runs (the agent stops the round, applies the change and starts again) and while paused.", OnClick: func() {
+		acts = append(acts, &ui.Task{Text: "Change…", Icon: "edit", Disabled: off || iso != nil || held, Tooltip: "Change works while a round runs (the agent stops the round, applies the change and starts again) and while paused.", OnClick: func() {
 			if _, j, ok := r.job(agentID, jobID); ok {
 				r.openEditor(agentID, &j)
 			}
@@ -383,6 +391,13 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			fin = "Move finished"
 		}
 		acts = append(acts, &ui.Task{Text: fin, Icon: "recheck", Tooltip: "Remove the way back on the moved server and close the job", OnClick: func() { r.openFinish(agentID, jobID) }})
+	}
+	if nrpShow {
+		t := "Native replication…"
+		if r.nrpHeld(agentID, jobID, j) {
+			t = "Native copy status…"
+		}
+		acts = append(acts, &ui.Task{Text: t, Icon: "sync", Disabled: off, Tooltip: "Hand a data drive to Storage Replica, a database to SQL Server Always On, or a mailbox database to an Exchange passive copy", OnClick: func() { r.openNative(agentID, jobID) }})
 	}
 	acts = append(acts, &ui.Task{Text: "Verification…", Icon: "verify", OnClick: func() { r.openVerification(agentID, jobID, "tests") }},
 		&ui.Task{Text: "Recovery trends…", Icon: "clock", OnClick: func() { r.openVerification(agentID, jobID, "trends") }})
@@ -432,7 +447,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Roll back the move…", Icon: "rollback", Tooltip: "Switch the moved server back and bring the old server's services back", OnClick: func() { r.openRollback(agentID, jobID) }})
 	}
 	if !busy {
-		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})
+		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil || held, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})
 	}
 }
 
