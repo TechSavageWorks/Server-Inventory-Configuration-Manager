@@ -402,7 +402,7 @@ func (n *DriveInspector) newFileSection() *fileSection {
 	fs.filter = ui.NewTextField("Filter files…", func(v string) {
 		fs.q = v
 		fs.render()
-		n.j.relayout()
+		n.h.relayout()
 	})
 	fs.filter.Search, fs.filter.FixedW = true, 158
 	fs.copyEx = ui.NewLinkButton("Copy exclusion list", fs.copyExclusions)
@@ -519,7 +519,7 @@ func (fs *fileSection) render() {
 			lk := ui.NewLinkButton(t, func() {
 				fs.open[g.Name] = true
 				fs.render()
-				fs.n.j.relayout()
+				fs.n.h.relayout()
 			})
 			r := ui.HBox(0, lk)
 			r.StyleFn = func(x *ui.Ctx) ui.Style {
@@ -542,10 +542,10 @@ func (fs *fileSection) render() {
 
 // copyExclusions is #rpDriveCopyExcl: the shown paths, one per line.
 func (fs *fileSection) copyExclusions() {
-	if len(fs.shown) == 0 || fs.n.j.ctx == nil || fs.n.j.ctx.Host == nil {
+	if len(fs.shown) == 0 || fs.n.h.ctx() == nil || fs.n.h.ctx().Host == nil {
 		return
 	}
-	ok := fs.n.j.ctx.Host.SetClipboardText(strings.Join(fs.shown, "\r\n"))
+	ok := fs.n.h.ctx().Host.SetClipboardText(strings.Join(fs.shown, "\r\n"))
 	if ok {
 		fs.n.say(plural(len(fs.shown), "path")+" copied, one per line.", false)
 		fs.copyEx.Text = "Copied"
@@ -554,9 +554,9 @@ func (fs *fileSection) copyExclusions() {
 	}
 	go func() {
 		time.Sleep(1600 * time.Millisecond)
-		fs.n.j.onUI(func() {
+		fs.n.h.onUI(func() {
 			fs.copyEx.Text = "Copy exclusion list"
-			fs.n.j.relayout()
+			fs.n.h.relayout()
 		})
 	}()
 }
@@ -565,19 +565,19 @@ func (fs *fileSection) copyExclusions() {
 // drive now, read as the signed-in account.
 func (n *DriveInspector) retryShadow(letter string) {
 	n.say("Starting shadow copy retry for "+letter+":…", false)
-	api := n.j.api
+	api := n.h.api()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		var out map[string]any
 		err := api.Post(ctx, "/api/repl/volsync", map[string]any{"action": "sync", "letters": []string{letter}, "password": ""}, &out)
-		n.j.onUI(func() {
+		n.h.onUI(func() {
 			if err != nil {
 				n.say(err.Error(), true)
 			} else {
 				n.say(fmt.Sprintf("Shadow copy retry started for %s:.", letter), false)
 			}
-			n.j.loadVolsync()
+			n.h.loadVolsync()
 		})
 	}()
 }
@@ -621,17 +621,17 @@ func (n *DriveInspector) seedLine(p VSPair, running bool) ui.Widget {
 
 // compare is [data-vs-compare]: the restored copy compared again.
 func (n *DriveInspector) compare(letter string) {
-	api := n.j.api
+	api := n.h.api()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		var out map[string]any
 		err := api.Post(ctx, "/api/repl/volsync", map[string]any{"action": "compare", "letter": letter}, &out)
-		n.j.onUI(func() {
+		n.h.onUI(func() {
 			if err != nil {
 				n.say(err.Error(), true)
 			}
-			n.j.loadVolsync()
+			n.h.loadVolsync()
 		})
 	}()
 }

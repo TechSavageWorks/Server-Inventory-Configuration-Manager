@@ -131,3 +131,55 @@ func TestBwFormat(t *testing.T) {
 		}
 	}
 }
+
+func findCards(w ui.Widget) *DriveCards {
+	if c, ok := w.(*DriveCards); ok {
+		return c
+	}
+	for _, k := range w.Base().Children {
+		if c := findCards(k); c != nil {
+			return c
+		}
+	}
+	return nil
+}
+
+// A drive card opens the Drive Inspector on that drive; Sync disk now runs
+// a round of the job, and the inspector takes each new read.
+func TestReplicateDriveInspector(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	r.list.Selected = "j|a1|j1"
+	r.showPane()
+	u.Layout()
+	cards := findCards(r.body)
+	if cards == nil || cards.OnPick == nil || len(cards.Items) != 1 {
+		t.Fatalf("cards %+v", cards)
+	}
+	cards.OnPick(cards.Items[0].Key)
+	n := r.insp
+	if n == nil || !strings.Contains(n.d.Title, "Drive Inspector") || n.server != "SQL01" {
+		t.Fatalf("inspector %+v", n)
+	}
+	if n.primary.Text != "List services to stop…" || n.retry.Disabled {
+		t.Fatalf("buttons %q %v", n.primary.Text, n.retry.Disabled)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-drive-inspector")
+	n.retry.OnClick()
+	q.drain(func() bool { return len(api.posted()) > 0 })
+	if p := api.posted(); len(p) == 0 || p[len(p)-1]["action"] != "sync" || p[len(p)-1]["id"] != "j1" {
+		t.Fatalf("posted %v", p)
+	}
+	q.drain(func() bool { return !r.busy })
+	if r.insp != n {
+		t.Fatal("a read closed the inspector")
+	}
+	u.Overlays()[0].Dismiss()
+	if r.insp != nil {
+		t.Fatal("still open")
+	}
+}

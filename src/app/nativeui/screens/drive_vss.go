@@ -409,7 +409,7 @@ func (s *vssSection) ask(force bool) {
 		return
 	}
 	k := vssKey(ctx.agent, ctx.server)
-	now := s.n.j.Now()
+	now := s.n.h.Now()
 	if !force && !c.asked[k].IsZero() && now.Sub(c.asked[k]) < 30*time.Second {
 		return
 	}
@@ -421,26 +421,26 @@ func (s *vssSection) ask(force bool) {
 	if force {
 		path += "&refresh=1"
 	}
-	api, agent, server := s.n.j.api, ctx.agent, ctx.server
+	api, agent, server := s.n.h.api(), ctx.agent, ctx.server
 	s.render(s.n.item())
 	go func() {
 		cx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 		defer cancel()
 		var a VSSAnswer
 		err := api.Get(cx, path, &a)
-		s.n.j.onUI(func() {
+		s.n.h.onUI(func() {
 			c.inflight[k] = false
 			if err == nil {
 				c.store(agent, server, &a)
 				if a.Source == nil {
-					c.asked[k] = s.n.j.Now().Add(-25 * time.Second)
+					c.asked[k] = s.n.h.Now().Add(-25 * time.Second)
 				}
 			} else {
-				c.asked[k] = s.n.j.Now().Add(-25 * time.Second)
+				c.asked[k] = s.n.h.Now().Add(-25 * time.Second)
 			}
-			if s.n.j.insp == s.n {
+			if s.n.h.current() == s.n {
 				s.render(s.n.item())
-				s.n.j.relayout()
+				s.n.h.relayout()
 			}
 		})
 	}()
@@ -580,7 +580,7 @@ func (s *vssSection) render(it *DriveItem) {
 		when = a.Source.CheckedAt
 	}
 	if rpTime(when) != "" {
-		t := "Checked on " + ctx.server + " at " + FmtWhen(when, s.n.j.Now(), false, false)
+		t := "Checked on " + ctx.server + " at " + FmtWhen(when, s.n.h.Now(), false, false)
 		if a.SourceNote != "" {
 			t += " · " + a.SourceNote
 		}
@@ -607,5 +607,5 @@ func (s *vssSection) openWindow() {
 			s.render(s.n.item())
 		}
 	}
-	s.n.j.vssWin = w
+	s.n.h.setVSSWin(w)
 }

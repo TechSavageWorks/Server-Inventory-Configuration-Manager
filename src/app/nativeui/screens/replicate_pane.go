@@ -317,8 +317,11 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		}
 	}
 	if len(items) > 0 {
-		kids = append(kids, &DriveCards{Items: items})
+		cards := &DriveCards{Items: items}
+		cards.OnPick = func(key string) { r.openDriveInspector(agentID, jobID, items, key) }
+		kids = append(kids, cards)
 	}
+	r.refreshInspector(agentID, jobID, items)
 	// isoSync: Client isolation for a one-disk Hyper-V job, and what it locks.
 	iso := r.isoFor(agentID, jobID)
 	isoOK := r.vsPlan(agentID, jobID) == nil && len(spec.Disks) == 1 && rpDiskTarget.MatchString(spec.Disks[0].Target) && !spec.FilesOnly && !spec.AllowLive && spec.ReturnID == "" && len(spec.Also) == 0

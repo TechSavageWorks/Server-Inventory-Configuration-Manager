@@ -84,6 +84,8 @@ type Replicate struct {
 	jd   *jdCtx
 	// net is Network now at the toolbar's right end (#rpBwBox).
 	net *rpNet
+	// insp is the open Drive Inspector (a drive card's click).
+	insp *DriveInspector
 }
 
 type rpConfirmUI struct {

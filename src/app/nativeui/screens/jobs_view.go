@@ -39,6 +39,9 @@ type Jobs struct {
 	vs *VSState
 	// vss is the Shadow Copy answers the Drive Inspector read.
 	vss *vssCache
+	// OpenReplicateJob shows a job in Replicate servers (rpOpenJob), the
+	// Drive Inspector's Open in Replicate servers.
+	OpenReplicateJob func(agent, job string)
 	// vssWin is the open Shadow Copies window (tests).
 	vssWin *VSSWindow
 	// planConfirmLast is the last /api/plans confirmation (tests).

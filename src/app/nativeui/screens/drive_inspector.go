@@ -213,6 +213,7 @@ func kvGrid(facts [][2]string) ui.Widget {
 // DriveInspector is the drawer.
 type DriveInspector struct {
 	j        *Jobs
+	h        *inspEnv
 	row      string
 	agent    string
 	job      string
@@ -254,6 +255,26 @@ type DriveInspector struct {
 	}
 }
 
+// inspEnv is what the inspector needs from the screen that opened it:
+// Jobs (source as) or Replicate servers (source rp).
+type inspEnv struct {
+	api         func() API
+	ctx         func() *ui.Ctx
+	Now         func() time.Time
+	onUI        func(func())
+	relayout    func()
+	showPane    func()
+	rx          func() *ReceiverNow
+	vs          func() *VSState
+	loadVolsync func()
+	current     func() *DriveInspector
+	setVSSWin   func(*VSSWindow)
+	paused      func() bool
+	sync        func()
+	// closed runs when the drawer closes (the screen forgets it).
+	closed func(n *DriveInspector)
+}
+
 // openDriveInspector is a card's click (asJobDisks): the inspector on the
 // row's drives with that one chosen.
 func (j *Jobs) openDriveInspector(r JobRow, key string) *DriveInspector {
@@ -263,10 +284,50 @@ func (j *Jobs) openDriveInspector(r JobRow, key string) *DriveInspector {
 	if j.insp != nil && j.insp.close != nil {
 		j.insp.close()
 	}
-	n := &DriveInspector{j: j, row: r.Key, agent: r.Agent, job: r.Job, server: r.Host, selected: key}
-	if n.server == "" {
-		n.server = r.Name
+	row := r.Key
+	h := &inspEnv{
+		api: func() API { return j.api }, ctx: func() *ui.Ctx { return j.ctx }, Now: j.Now, onUI: j.onUI,
+		relayout: j.relayout, showPane: j.showPane, rx: func() *ReceiverNow { return j.rx },
+		vs: func() *VSState { return j.vs }, loadVolsync: j.loadVolsync,
+		current: func() *DriveInspector { return j.insp }, setVSSWin: func(w *VSSWindow) { j.vssWin = w },
+		paused: func() bool { return j.row(row).State == "paused" }, sync: func() { j.run("sync", row) },
 	}
+	h.closed = func(n *DriveInspector) {
+		if j.insp == n {
+			j.insp = nil
+			j.showPane()
+			j.relayout()
+		}
+	}
+	server := r.Host
+	if server == "" {
+		server = r.Name
+	}
+	primary := ui.PrimaryButton("Open in Replicate servers", nil)
+	primary.Disabled, primary.Tooltip = true, "Replicate servers opens in the native window in a later step."
+	if j.OpenReplicateJob != nil && r.Agent != "" && r.Job != "" {
+		agent, job := r.Agent, r.Job
+		primary.Disabled, primary.Tooltip = false, ""
+		primary.OnClick = func() {
+			if j.insp != nil && j.insp.close != nil {
+				j.insp.close()
+			}
+			j.OpenReplicateJob(agent, job)
+		}
+	}
+	n := newDriveInspector(h, server, r.Agent, r.Job, j.jobItems(r), key, primary)
+	n.j, n.row = j, r.Key
+	j.insp = n
+	n.close = n.d.Open(j.ctx)
+	n.render()
+	j.showPane()
+	j.relayout()
+	return n
+}
+
+// newDriveInspector builds the drawer (#rpDriveDrawer); the caller opens it.
+func newDriveInspector(h *inspEnv, server, agent, job string, items []DriveItem, key string, primary *ui.Button) *DriveInspector {
+	n := &DriveInspector{h: h, agent: agent, job: job, server: server, selected: key, items: items}
 	n.badge = ui.NewChip("", ui.ChipNeutral)
 	n.pills = ui.HBox(6)
 	n.pills.Wrap, n.pills.RowGap = true, 6
@@ -304,24 +365,15 @@ func (j *Jobs) openDriveInspector(r JobRow, key string) *DriveInspector {
 	n.vss = n.newVSSSection()
 	body := ui.VBox(14, n.diag, n.liveSec, n.verSec, n.histSec, n.vss.sec, n.errSec, n.files.sec)
 	n.retry = ui.SecondaryButton("Sync disk now", "", n.syncNow)
-	n.primary = ui.PrimaryButton("Open in Replicate servers", nil)
-	n.primary.Disabled, n.primary.Tooltip = true, "Replicate servers opens in the native window in a later step."
+	n.primary = primary
 	n.d = ui.NewDrawer("Drive Inspector", body, n.retry, n.primary)
 	n.d.Width = 440
 	n.d.SetHead(n.badge, n.pills)
 	n.d.OnClose = func() {
-		if j.insp == n {
-			j.insp = nil
-			j.showPane()
-			j.relayout()
+		if h.closed != nil {
+			h.closed(n)
 		}
 	}
-	j.insp = n
-	n.items = j.jobItems(r)
-	n.close = n.d.Open(j.ctx)
-	n.render()
-	j.showPane()
-	j.relayout()
 	return n
 }
 
@@ -353,7 +405,7 @@ func (n *DriveInspector) item() *DriveItem {
 func (n *DriveInspector) say(text string, bad bool) {
 	n.d.SetStatus(text)
 	_ = bad
-	n.j.relayout()
+	n.h.relayout()
 }
 
 // render is renderDriveInspector.
@@ -380,8 +432,8 @@ func (n *DriveInspector) render() {
 			n.files.filter.SetValue("")
 			n.say("", false)
 			n.render()
-			n.j.showPane()
-			n.j.relayout()
+			n.h.showPane()
+			n.h.relayout()
 		}
 		n.pills.Children = append(n.pills.Children, p)
 	}
@@ -392,7 +444,7 @@ func (n *DriveInspector) render() {
 	}
 	n.extra.Children = nil
 	if it.Disk != nil {
-		if lines := ReceiverSide(n.j.rx, it.Disk.Target, it.Disk.WorkTotal); len(lines) > 0 {
+		if lines := ReceiverSide(n.h.rx(), it.Disk.Target, it.Disk.WorkTotal); len(lines) > 0 {
 			for _, l := range lines {
 				t := ui.Text(l, 12, ui.WeightNormal, ui.ToneMuted)
 				t.Wrap = true
@@ -404,7 +456,7 @@ func (n *DriveInspector) render() {
 		}
 	}
 	if it.Disk != nil && it.Disk.Forward != nil {
-		f := ui.Text("Next receiver: "+ForwardText(it.Disk.Forward, n.j.Now()), 12, ui.WeightNormal, ui.ToneMuted)
+		f := ui.Text("Next receiver: "+ForwardText(it.Disk.Forward, n.h.Now()), 12, ui.WeightNormal, ui.ToneMuted)
 		if it.Disk.Forward.State == "failed" {
 			f.Tone = ui.ToneBad
 		}
@@ -449,11 +501,11 @@ func (n *DriveInspector) render() {
 	n.errText.Text = it.TechError
 	n.files.render()
 	n.retry.Text = "Sync disk now"
-	paused := n.j.row(n.row).State == "paused"
+	paused := n.h.paused()
 	n.retry.Disabled = it.Running || paused
 	if it.Kind == "file" {
 		n.retry.Text = "Retry shadow copy"
-		n.retry.Disabled = it.Running || paused || it.Badge == "Paused" || (n.j.vs != nil && n.j.vs.Running)
+		n.retry.Disabled = it.Running || paused || it.Badge == "Paused" || (n.h.vs() != nil && n.h.vs().Running)
 	}
 }
 
@@ -466,16 +518,16 @@ func (n *DriveInspector) syncNow() {
 		return
 	}
 	n.say("Starting sync round…", false)
-	n.j.run("sync", n.row)
+	n.h.sync()
 }
 
 // copyError is #rpDriveCopyErr.
 func (n *DriveInspector) copyError() {
 	txt := n.errText.Text
-	if txt == "" || n.j.ctx == nil || n.j.ctx.Host == nil {
+	if txt == "" || n.h.ctx() == nil || n.h.ctx().Host == nil {
 		return
 	}
-	ok := n.j.ctx.Host.SetClipboardText(txt)
+	ok := n.h.ctx().Host.SetClipboardText(txt)
 	if ok {
 		n.say("Error copied.", false)
 		n.copyErr.Text = "Copied"
@@ -484,9 +536,9 @@ func (n *DriveInspector) copyError() {
 	}
 	go func() {
 		time.Sleep(1600 * time.Millisecond)
-		n.j.onUI(func() {
+		n.h.onUI(func() {
 			n.copyErr.Text = "Copy error"
-			n.j.relayout()
+			n.h.relayout()
 		})
 	}()
 }
@@ -522,7 +574,7 @@ func (n *DriveInspector) history(it DriveItem) {
 	}
 	b, _ := json.Marshal(keyParts)
 	key := string(b)
-	if n.hist.key == key && (n.hist.pending || n.j.Now().Before(n.hist.until)) {
+	if n.hist.key == key && (n.hist.pending || n.h.Now().Before(n.hist.until)) {
 		n.paintHistory(n.hist.migration, it)
 		return
 	}
@@ -538,9 +590,9 @@ func (n *DriveInspector) history(it DriveItem) {
 		var out struct {
 			Migration *Migration `json:"migration"`
 		}
-		err := n.j.api.Get(ctx, "/api/history/migrations?agent="+url.QueryEscape(agent)+"&job="+url.QueryEscape(job), &out)
-		n.j.onUI(func() {
-			if n.hist.key != key || n.j.insp != n {
+		err := n.h.api().Get(ctx, "/api/history/migrations?agent="+url.QueryEscape(agent)+"&job="+url.QueryEscape(job), &out)
+		n.h.onUI(func() {
+			if n.hist.key != key || n.h.current() != n {
 				return
 			}
 			n.hist.pending = false
@@ -552,11 +604,11 @@ func (n *DriveInspector) history(it DriveItem) {
 			if n.hist.migration != nil {
 				wait = 30 * time.Second
 			}
-			n.hist.until = n.j.Now().Add(wait)
+			n.hist.until = n.h.Now().Add(wait)
 			if cur := n.item(); cur != nil {
 				n.paintHistory(n.hist.migration, *cur)
 			}
-			n.j.relayout()
+			n.h.relayout()
 		})
 	}()
 }
@@ -584,7 +636,7 @@ func (n *DriveInspector) paintHistory(m *Migration, it DriveItem) {
 		if rpTime(ts) == "" {
 			return empty
 		}
-		return FmtWhen(ts, n.j.Now(), false, false)
+		return FmtWhen(ts, n.h.Now(), false, false)
 	}
 	var facts [][2]string
 	if sum != nil {
