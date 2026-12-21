@@ -79,6 +79,11 @@ func (app *application) openNativeWindow(address string) bool {
 	dcs.Relayout = relayout
 	reports := screens.NewReportsArea(client, jobs.Places)
 	reports.Relayout = relayout
+	hvb := screens.NewHvBuild(client)
+	hvb.Relayout = relayout
+	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
+		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
+	}
 	var frame *shell.Frame
 	var show func()
 	conv.OpenJobs = func() {
@@ -168,6 +173,12 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			reports.Stop()
 		}
+		if st.Area == shell.AreaMigration && tool == "hvbuild" {
+			want = hvb
+			hvb.Start()
+		} else {
+			hvb.Stop()
+		}
 		if win != nil && frame.Content != want {
 			frame.SetContent(&win.UI.Ctx, want)
 		}
@@ -210,6 +221,7 @@ func (app *application) openNativeWindow(address string) bool {
 				conv.Post = w.Post
 				dcs.Post = w.Post
 				reports.Post = w.Post
+				hvb.Post = w.Post
 				jobs.Background()
 				jobsNet.Start()
 				app.mu.Lock()

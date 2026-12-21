@@ -27,7 +27,7 @@ type RDoc struct {
 	Title, Subtitle string
 	// NavHeading is the report's nav heading (Inventory sections).
 	NavHeading string
-	Sections        []RSection
+	Sections   []RSection
 }
 
 // RSection is one report section (the report's .report-section).

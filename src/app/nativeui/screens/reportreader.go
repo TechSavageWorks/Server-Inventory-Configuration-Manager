@@ -114,8 +114,6 @@ func (r *ReportReader) Show(i int) {
 	}
 }
 
-
-
 // Search marks every place q appears and shows the first (viewerSearch).
 func (r *ReportReader) Search(q string) int {
 	r.query = strings.TrimSpace(q)
