@@ -88,6 +88,9 @@ type Jobs struct {
 	// is the open Drive Inspector.
 	meter *RateMeter
 	insp  *DriveInspector
+	// rx is this computer's receiver (vmware.receiver of /api/state),
+	// read only while the Drive Inspector shows.
+	rx *ReceiverNow
 }
 
 // NewJobs builds the screen; call Start to begin reading /api/servers.
@@ -366,7 +369,11 @@ func (j *Jobs) load() {
 	var st JobsState
 	err := j.api.Get(ctx, "/api/servers", &st)
 	vs, vsErr := j.readVolsync(ctx, st)
+	rx, rxErr := j.readReceiver(ctx)
 	apply := func() {
+		if rxErr == nil {
+			j.rx = rx
+		}
 		if err != nil {
 			j.loadErr = err.Error()
 		} else {

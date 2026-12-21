@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -390,6 +391,18 @@ func (n *DriveInspector) render() {
 		n.dTone, n.dTitle.Text, n.dText.Text = DriveDiag(*it)
 	}
 	n.extra.Children = nil
+	if it.Disk != nil {
+		if lines := ReceiverSide(n.j.rx, it.Disk.Target, it.Disk.WorkTotal); len(lines) > 0 {
+			for _, l := range lines {
+				t := ui.Text(l, 12, ui.WeightNormal, ui.ToneMuted)
+				t.Wrap = true
+				if strings.HasPrefix(l, "In the copy:") {
+					t.Tooltip = "Data: chunks of the old disk the receiver has written that are not empty. Empty space is never written, so the copy file stays near the data in use, not the disk size."
+				}
+				n.extra.Children = append(n.extra.Children, t)
+			}
+		}
+	}
 	if it.Disk != nil && it.Disk.Forward != nil {
 		f := ui.Text("Next receiver: "+ForwardText(it.Disk.Forward, n.j.Now()), 12, ui.WeightNormal, ui.ToneMuted)
 		if it.Disk.Forward.State == "failed" {
@@ -636,4 +649,98 @@ func mhChip(tone string) ui.ChipTone {
 		return ui.ChipActive
 	}
 	return ui.ChipNeutral
+}
+
+// ReceiverNow is vmReceiverState: this computer's receiver and the copies
+// it takes in.
+type ReceiverNow struct {
+	Running   bool `json:"running"`
+	Transfers []struct {
+		Label    string `json:"label"`
+		Target   string `json:"target"`
+		State    string `json:"state"`
+		Pass     int    `json:"pass"`
+		Chunks   int    `json:"chunks"`
+		Done     int    `json:"done"`
+		FileSize int64  `json:"fileSize"`
+		Held     *int64 `json:"held"`
+	} `json:"transfers"`
+}
+
+// readReceiver reads this computer's receiver while the Drive Inspector
+// shows (the page reads it with the rest of /api/state every second).
+func (j *Jobs) readReceiver(ctx context.Context) (*ReceiverNow, error) {
+	if j.insp == nil {
+		return nil, nil
+	}
+	var st struct {
+		VMware struct {
+			Receiver *ReceiverNow `json:"receiver"`
+		} `json:"vmware"`
+	}
+	if err := j.api.Get(ctx, "/api/state", &st); err != nil {
+		return nil, err
+	}
+	return st.VMware.Receiver, nil
+}
+
+// ReceiverSide is rpReceiverSide: what the receiver on this computer is
+// doing with a disk's copy, and what the copy holds (rule 212).
+func ReceiverSide(r *ReceiverNow, target string, inUse int64) []string {
+	name := strings.ToLower(target)
+	if r == nil || !r.Running || name == "" {
+		return nil
+	}
+	pick := -1
+	for i, x := range r.Transfers {
+		t := x.Target
+		if t == "" {
+			t = x.Label
+		}
+		if strings.ToLower(t) != name {
+			continue
+		}
+		if pick < 0 || (x.State == "running" && r.Transfers[pick].State != "running") {
+			pick = i
+		}
+	}
+	if pick < 0 {
+		return nil
+	}
+	t := r.Transfers[pick]
+	var out []string
+	if t.State == "running" {
+		pct := 0
+		if t.Chunks > 0 {
+			pct = t.Done * 100 / t.Chunks
+		}
+		if strings.HasPrefix(t.Label, "Rescanning") {
+			out = append(out, fmt.Sprintf("Receiver here: comparing its copy, %d%% (%s of %s chunks)", pct, formatCount(t.Done), formatCount(t.Chunks)))
+		} else {
+			pass := t.Pass
+			if pass == 0 {
+				pass = 1
+			}
+			out = append(out, fmt.Sprintf("Receiver here: writing pass %d, %d%%", pass, pct))
+		}
+	}
+	if t.Held != nil || t.FileSize > 0 {
+		var held int64
+		if t.Held != nil {
+			held = *t.Held
+		}
+		line := "In the copy: " + BytesShort(float64(held)) + " of data"
+		if inUse > 0 {
+			pct := held * 100 / inUse
+			if pct > 100 {
+				pct = 100
+			}
+			line += fmt.Sprintf(" of about %s in use on the old server (%d%%)", BytesShort(float64(inUse)), pct)
+		}
+		if t.FileSize > 0 {
+			line += "; copy file " + BytesShort(float64(t.FileSize)) + " on this computer"
+		}
+		out = append(out, line)
+	}
+	return out
 }

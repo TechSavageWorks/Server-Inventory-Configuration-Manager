@@ -85,3 +85,17 @@ func TestDriveInspector(t *testing.T) {
 		t.Fatal(sp, left)
 	}
 }
+
+func TestReceiverSide(t *testing.T) {
+	var r ReceiverNow
+	_ = json.Unmarshal([]byte(`{"running":true,"transfers":[
+ {"label":"Disk 0","target":"FS01-disk0.vhdx","state":"done","held":10737418240,"fileSize":11811160064},
+ {"label":"Disk 0","target":"FS01-disk0.vhdx","state":"running","pass":2,"chunks":400,"done":100,"held":21474836480,"fileSize":22548578304}]}`), &r)
+	got := ReceiverSide(&r, "fs01-disk0.vhdx", 42949672960)
+	if len(got) != 2 || got[0] != "Receiver here: writing pass 2, 25%" || got[1] != "In the copy: 20.0 GB of data of about 40.0 GB in use on the old server (50%); copy file 21.0 GB on this computer" {
+		t.Fatal(got)
+	}
+	if ReceiverSide(&r, "other.vhdx", 0) != nil || ReceiverSide(nil, "fs01-disk0.vhdx", 0) != nil {
+		t.Fatal("matched another disk")
+	}
+}
