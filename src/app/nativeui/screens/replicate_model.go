@@ -15,23 +15,24 @@ import (
 
 // RpFull is /api/repl/state.
 type RpFull struct {
-	Pushing         bool            `json:"pushing"`
-	PushLog         []string        `json:"pushLog"`
-	PushResults     []RpPushResult  `json:"pushResults"`
-	Serial          int             `json:"serial"`
-	IsAdministrator bool            `json:"isAdministrator"`
-	Error           string          `json:"error"`
-	DefaultPort     int             `json:"defaultPort"`
-	Computer        string          `json:"computer"`
-	ConsoleVersion  string          `json:"consoleVersion"`
-	Agents          []RpAgentRow    `json:"agents"`
-	Summary         RpSummary       `json:"summary"`
-	Targets         []RpTargetRow   `json:"targets"`
-	AgentUpdates    RpAgentUpdates  `json:"agentUpdates"`
-	Isolation       []any           `json:"isolation"`
-	Local           json.RawMessage `json:"local"`
-	Seed            json.RawMessage `json:"seed"`
-	Now             string          `json:"now"`
+	Pushing         bool                 `json:"pushing"`
+	PushLog         []string             `json:"pushLog"`
+	PushResults     []RpPushResult       `json:"pushResults"`
+	Serial          int                  `json:"serial"`
+	IsAdministrator bool                 `json:"isAdministrator"`
+	Error           string               `json:"error"`
+	DefaultPort     int                  `json:"defaultPort"`
+	Computer        string               `json:"computer"`
+	ConsoleVersion  string               `json:"consoleVersion"`
+	Agents          []RpAgentRow         `json:"agents"`
+	Summary         RpSummary            `json:"summary"`
+	Targets         []RpTargetRow        `json:"targets"`
+	AgentUpdates    RpAgentUpdates       `json:"agentUpdates"`
+	Isolation       []any                `json:"isolation"`
+	Local           json.RawMessage      `json:"local"`
+	Seed            json.RawMessage      `json:"seed"`
+	Readiness       map[string]RdyResult `json:"readiness"`
+	Now             string               `json:"now"`
 	// HeldAccount, DriveAccount and RememberedAccounts name the domain
 	// accounts Pair again and Update agent can use (names only).
 	HeldAccount        *RpAccount  `json:"heldAccount"`

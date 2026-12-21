@@ -220,7 +220,25 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 	tiles := ui.HBox(8, drTile(src, "Source server", false), drTile(dst, "Target", false))
 	tiles.Align = ui.AlignStretch
 	rk = append(rk, tiles)
-	cards = append(cards, ivCard("Source & target", rk...), ivCard("Configuration & transfer", factsBox))
+	say := func(m string, bad bool) {
+		status.Text, status.Tone = m, ui.ToneMuted
+		if bad {
+			status.Tone = ui.ToneBad
+		}
+		r.relayout()
+	}
+	rdyBox := ui.VBox(0)
+	var redraw func()
+	redraw = func() {
+		done := false
+		if _, jj, ok := r.job(agent, id); ok {
+			done = jj.Status.State == "cut-over"
+		}
+		rdyBox.Children = []ui.Widget{r.readinessCard(agent, id, done, say, redraw)}
+		r.relayout()
+	}
+	redraw()
+	cards = append(cards, ivCard("Source & target", rk...), rdyBox, ivCard("Configuration & transfer", factsBox))
 	draw("")
 	copyB := ui.SecondaryButton("Copy all", "", func() {
 		all := append([]string{state}, text...)

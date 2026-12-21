@@ -16,21 +16,78 @@ import (
 
 // RdyCheck is one readiness check (rdyCheck).
 type RdyCheck struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
-	Detail    string `json:"detail"`
-	Exception *struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Required   bool   `json:"required"`
+	Status     string `json:"status"`
+	Detail     string `json:"detail"`
+	Source     string `json:"source"`
+	ObservedAt string `json:"observedAt"`
+	ExpiresAt  string `json:"expiresAt"`
+	Fix        string `json:"fix"`
+	Action     string `json:"action"`
+	Exception  *struct {
 		Owner   string `json:"owner"`
+		Reason  string `json:"reason"`
 		Expires string `json:"expires"`
 	} `json:"exception"`
 }
 
-// RdyResult is the readiness answer the window needs (rdyResult).
+// RdyAhead is what was checked ahead of the cutover (rule 306).
+type RdyAhead struct {
+	Running bool   `json:"running"`
+	Pressed string `json:"pressed"`
+	Items   []struct {
+		ID     string `json:"id"`
+		State  string `json:"state"`
+		Title  string `json:"title"`
+		Detail string `json:"detail"`
+		At     string `json:"at"`
+		Action string `json:"action"`
+		Label  string `json:"label"`
+	} `json:"items"`
+	Downtime *struct {
+		Total      float64 `json:"total"`
+		Min        float64 `json:"min"`
+		Max        float64 `json:"max"`
+		Unknown    bool    `json:"unknown"`
+		Confidence string  `json:"confidence"`
+		Steps      []struct {
+			ID      string  `json:"id"`
+			Label   string  `json:"label"`
+			Seconds float64 `json:"seconds"`
+			Unknown bool    `json:"unknown"`
+			Long    bool    `json:"long"`
+			Source  string  `json:"source"`
+			Basis   string  `json:"basis"`
+		} `json:"steps"`
+		Flags []struct {
+			ID       string  `json:"id"`
+			Severity string  `json:"severity"`
+			AddsSec  float64 `json:"addsSec"`
+			Text     string  `json:"text"`
+			Action   string  `json:"action"`
+			Label    string  `json:"label"`
+		} `json:"flags"`
+	} `json:"downtime"`
+}
+
+// RdyResult is the readiness answer (rdyResult).
 type RdyResult struct {
-	Revision  string     `json:"revision"`
-	Evaluated string     `json:"evaluated"`
-	Checks    []RdyCheck `json:"checks"`
+	Revision  string `json:"revision"`
+	Evaluated string `json:"evaluated"`
+	Decision  string `json:"decision"`
+	Summary   string `json:"summary"`
+	Copy      struct {
+		State string `json:"state"`
+		Text  string `json:"text"`
+	} `json:"copy"`
+	Checks   []RdyCheck `json:"checks"`
+	Approval *struct {
+		At      string `json:"at"`
+		Current bool   `json:"current"`
+	} `json:"approval"`
+	Ahead *RdyAhead `json:"ahead"`
 }
 
 // VrObservation is vrObservation.

@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -970,11 +971,16 @@ func TestReplicateJobLog(t *testing.T) {
 }
 
 func TestReplicateJobDetails(t *testing.T) {
-	r, _, u, q := newRpTest(t)
+	r, api, u, q := newRpTest(t)
 	r.ctx = &u.Ctx
 	was := ui.Motion.Setting
 	ui.Motion.Setting = "off"
 	defer func() { ui.Motion.Setting = was }()
+	var rdy RdyResult
+	if err := json.Unmarshal([]byte(rdyJSON), &rdy); err != nil {
+		t.Fatal(err)
+	}
+	r.state.Readiness = map[string]RdyResult{"a1/j1": rdy}
 	d, facts := r.openJobDetails("a1", "j1")
 	if d == nil {
 		t.Fatal("no drawer")
@@ -995,8 +1001,49 @@ func TestReplicateJobDetails(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-job-details")
+	for _, want := range []string{"Run a refresh pass now", "Accept for now…", "Withdraw", "Check before cutover", "Open verification…", "Write closeout reports", "Record its controller"} {
+		if findButtonUI(u, want) == nil {
+			t.Fatalf("no %q button", want)
+		}
+	}
+	findButtonUI(u, "Run a refresh pass now").OnClick()
+	q.drain(func() bool { return strings.Contains(fmt.Sprint(api.posted()), "refreshpass") })
+	if !strings.Contains(fmt.Sprint(api.posted()), "refreshpass") {
+		t.Fatalf("refresh pass not posted: %v", api.posted())
+	}
+	findButtonUI(u, "Accept for now…").OnClick()
+	u.Layout()
+	save := findButtonUI(u, "Accept the check")
+	if save == nil {
+		t.Fatal("no accept drawer")
+	}
+	save.OnClick()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-readiness-accept")
+	if strings.Contains(fmt.Sprint(api.posted()), "except") {
+		t.Fatal("accepted without an owner")
+	}
 	d.OnClose()
 }
+
+// rdyJSON is a fictional readiness answer: every row kind, an exception,
+// the ahead items and the expected downtime with a controller flag.
+const rdyJSON = `{"revision":"r7","decision":"review","summary":"2 checks need review before cutover.","copy":{"state":"current","text":"current, 4 minutes behind"},
+ "approval":{"at":"2026-12-21T15:40:00Z","current":true},
+ "checks":[
+  {"id":"replica","title":"Replica is current","required":true,"status":"pass","detail":"Last round finished 4 minutes ago.","source":"the target","observedAt":"2026-12-21T16:02:00Z"},
+  {"id":"journal","title":"Journal checkpoint","required":false,"status":"warn","detail":"No checkpoint on D: yet.","fix":"Run a refresh pass.","action":"refreshpass"},
+  {"id":"swap","title":"Windows swap","required":false,"status":"exception","detail":"The swap check is a day old.","exception":{"owner":"Alex Kim","expires":"2026-12-22T15:00:00Z","reason":"Drivers were checked by hand."}},
+  {"id":"roles","title":"Server roles","required":true,"status":"pending","detail":"Read again at cutover."}],
+ "ahead":{"pressed":"2026-12-21T15:30:00Z","items":[
+  {"id":"swap","state":"valid","title":"Windows swap","detail":"Drivers present.","at":"2026-12-21T15:31:00Z"},
+  {"id":"journal","state":"missing","title":"Journal checkpoints","detail":"D: has none.","action":"refreshpass"}],
+  "downtime":{"total":540,"min":420,"max":780,"confidence":"medium","steps":[
+   {"id":"stop","label":"Stop services","seconds":60,"source":"measured"},
+   {"id":"final","label":"Final copy","seconds":240,"long":true,"source":"estimate","basis":"last 5 rounds"},
+   {"id":"boot","label":"Start on the target","seconds":180,"source":"rehearsal"},
+   {"id":"check","label":"Checks after cutover","seconds":60,"source":"default"}],
+  "flags":[{"id":"bmc","severity":"info","text":"The old server's controller is not recorded; force power off would need it.","action":"bmc"}]}}}`
 
 const vrJSON = `{"ok":true,"readiness":{"revision":"r7","evaluated":"2026-12-21T08:55:00Z","checks":[
  {"id":"test-failover","title":"Isolated test","status":"warn","detail":"One test copy still needs a recorded result."},
