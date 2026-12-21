@@ -239,9 +239,12 @@ func (a *rpAdd) build() {
 
 	// Foot: Set up this computer… on the left, then the status, Stop
 	// after this server and Install agents.
-	a.here = ui.SecondaryButton("Set up this computer…", "", nil)
-	a.here.Disabled = true
-	a.here.Tooltip = "This computer's role window comes next in the native window."
+	a.here = ui.SecondaryButton("Set up this computer…", "", func() {
+		if a.close != nil {
+			a.close()
+		}
+		r.OpenHere()
+	})
 	a.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	a.status.Wrap, a.status.Shrink = true, true
 	a.stop = ui.SecondaryButton("Stop after this server", "", func() {

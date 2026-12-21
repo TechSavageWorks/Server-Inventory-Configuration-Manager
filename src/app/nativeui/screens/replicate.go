@@ -95,7 +95,9 @@ type Replicate struct {
 	// insp is the open Drive Inspector (a drive card's click).
 	insp *DriveInspector
 	// cut is the open Cut over window; svcCache is rpcoSvcCache.
-	cut      *cutWin
+	cut *cutWin
+	// here is the open This computer's role window.
+	here     *hereWin
 	svcCache map[string]*rpcoSvcHit
 }
 
@@ -346,6 +348,9 @@ func (r *Replicate) jobMatches(j RpJob, alerts map[string]bool) bool {
 // refresh recomputes the tiles, the rows and the pane.
 func (r *Replicate) refresh() {
 	st := r.state
+	if w := r.here; w != nil && !w.closed {
+		w.renderBar()
+	}
 	sum := RpSummary{}
 	if st != nil {
 		sum = st.Summary

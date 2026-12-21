@@ -384,6 +384,7 @@ type LocalReceiver struct {
 	HyperV        bool   `json:"hyperV"`
 	Computer      string `json:"computer"`
 	Running       bool   `json:"running"`
+	Port          int    `json:"port"`
 	Folder        string `json:"folder"`
 	DefaultFolder string `json:"defaultFolder"`
 	// Addresses are this computer's own addresses (rpIsLocalAddress).

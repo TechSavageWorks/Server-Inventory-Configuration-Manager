@@ -27,6 +27,24 @@ func (r *Replicate) showPane() {
 			msg = "Pick a target server in the list to see its details here."
 		}
 		r.body.Children = []ui.Widget{ui.Text(msg, 12, ui.WeightNormal, ui.ToneMuted)}
+		// The page's empty states (emptyState): what to do first.
+		if r.loaded && r.filter == "" && len(r.keys) == 0 {
+			if r.view == "targets" {
+				r.pane.SetHead("No target servers yet", "Add the server that receives the copies, or use this computer.")
+				r.body.Children = nil
+				r.tasks.Primary = &ui.Task{Text: "Add a target server", Icon: "add", OnClick: func() { r.openAdd("target", "") }}
+				r.tasks.Groups = []ui.TaskGroup{{Name: "Or", Tasks: []*ui.Task{{Text: "This computer’s role", OnClick: r.OpenHere}}}}
+			} else if len(r.agents()) == 0 {
+				r.pane.SetHead("No servers yet", "Keep a whole server copied to its new home until you cut over.")
+				r.body.Children = nil
+				r.tasks.Primary = &ui.Task{Text: "New job", Icon: "add", OnClick: func() { r.newJob("") }}
+				more := []*ui.Task{{Text: "Set up this computer", OnClick: r.OpenHere}}
+				if r.NewMigration != nil {
+					more = append(more, &ui.Task{Text: "Start in New migration", OnClick: r.NewMigration})
+				}
+				r.tasks.Groups = []ui.TaskGroup{{Name: "Or", Tasks: more}}
+			}
+		}
 	case kind == "t":
 		r.targetPane(a)
 	case kind == "a":

@@ -15,23 +15,29 @@ import (
 
 // RpFull is /api/repl/state.
 type RpFull struct {
-	Pushing         bool                 `json:"pushing"`
-	PushLog         []string             `json:"pushLog"`
-	PushResults     []RpPushResult       `json:"pushResults"`
-	Serial          int                  `json:"serial"`
-	IsAdministrator bool                 `json:"isAdministrator"`
-	Error           string               `json:"error"`
-	DefaultPort     int                  `json:"defaultPort"`
-	Computer        string               `json:"computer"`
-	ConsoleVersion  string               `json:"consoleVersion"`
-	Agents          []RpAgentRow         `json:"agents"`
-	Summary         RpSummary            `json:"summary"`
-	Targets         []RpTargetRow        `json:"targets"`
-	AgentUpdates    RpAgentUpdates       `json:"agentUpdates"`
-	Isolation       []RvRecord           `json:"isolation"`
-	Local           json.RawMessage      `json:"local"`
-	Seed            json.RawMessage      `json:"seed"`
-	Readiness       map[string]RdyResult `json:"readiness"`
+	Pushing         bool            `json:"pushing"`
+	PushLog         []string        `json:"pushLog"`
+	PushResults     []RpPushResult  `json:"pushResults"`
+	Serial          int             `json:"serial"`
+	IsAdministrator bool            `json:"isAdministrator"`
+	Error           string          `json:"error"`
+	DefaultPort     int             `json:"defaultPort"`
+	Computer        string          `json:"computer"`
+	ConsoleVersion  string          `json:"consoleVersion"`
+	Agents          []RpAgentRow    `json:"agents"`
+	Summary         RpSummary       `json:"summary"`
+	Targets         []RpTargetRow   `json:"targets"`
+	AgentUpdates    RpAgentUpdates  `json:"agentUpdates"`
+	Isolation       []RvRecord      `json:"isolation"`
+	Local           json.RawMessage `json:"local"`
+	// Here is this computer's own agent service (replAgentHere).
+	Here struct {
+		Installed bool `json:"installed"`
+		Running   bool `json:"running"`
+		Port      int  `json:"port"`
+	} `json:"here"`
+	Seed      json.RawMessage      `json:"seed"`
+	Readiness map[string]RdyResult `json:"readiness"`
 	// Monitors is each job's failover monitoring ("agent|job", rmView).
 	Monitors map[string]RmView `json:"monitors"`
 	// Uninstall is the agent removal in progress or just ended.
