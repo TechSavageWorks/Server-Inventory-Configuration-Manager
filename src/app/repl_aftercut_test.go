@@ -305,6 +305,44 @@ func TestAfterCutoverSQLAndTrustChecks(t *testing.T) {
 	if st, _ := acTrustVerdict("DOMAIN corp\r\nI_NetLogonControl failed: Status = 1355 0x54b ERROR_NO_SUCH_DOMAIN\r\n"); st != "broken" {
 		t.Fatal(st)
 	}
+	// Rule 358: a moved PDC emulator has no secure channel to check (lab run 3).
+	st, text := acTrustVerdict("PDC lab.example.test\r\n")
+	if st != "pdc" || !strings.Contains(text, "PDC emulator of lab.example.test") {
+		t.Fatal(st, text)
+	}
+	if c := acTrustRow(acEvaluate(acFacts{Answered: true, Trust: st, TrustText: text}, nil)); c.Result != "pass" {
+		t.Fatal(c)
+	}
+}
+
+// Rule 358: Roll back again after a rolled-back job only retells the
+// targets; it never resumes or re-runs anything on another kind of job.
+func TestRollbackAgainOnlyRetellsTheTargets(t *testing.T) {
+	at := time.Date(2026, 12, 21, 6, 46, 0, 0, time.UTC)
+	done := lmState{Answering: true, Computer: "NEWDC1", JobState: replStatePaused, CutoverAt: at}
+	if !lmRollbackRetry(done) {
+		t.Fatal("a rolled-back job must allow telling the targets again")
+	}
+	for name, st := range map[string]lmState{
+		"never cut over":    {Answering: true, JobState: replStatePaused},
+		"still cut over":    {Answering: true, JobState: replStateCutDone, CutoverAt: at},
+		"moved server":      {Answering: true, Moved: true, JobState: replStatePaused, CutoverAt: at},
+		"another job's":     {Answering: true, OtherMove: true, JobState: replStatePaused, CutoverAt: at},
+		"nothing answering": {JobState: replStatePaused, CutoverAt: at},
+	} {
+		if lmRollbackRetry(st) {
+			t.Errorf("%s: must not count as a retry", name)
+		}
+	}
+}
+
+func acTrustRow(checks []acCheck) acCheck {
+	for _, c := range checks {
+		if c.ID == "trust" {
+			return c
+		}
+	}
+	return acCheck{}
 }
 
 func TestBackupCoverageListsLiveTargetMoves(t *testing.T) {

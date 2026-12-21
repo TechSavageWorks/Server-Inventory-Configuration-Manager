@@ -433,7 +433,7 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 		}
 	}
 	switch f.Trust {
-	case "ok":
+	case "ok", "pdc":
 		add("trust", "identity", "Domain trust", "pass", f.TrustText, "")
 	case "broken":
 		add("trust", "identity", "Domain trust", "fail", f.TrustText+" Reset the computer account (Test-ComputerSecureChannel -Repair on the moved server).", "")
@@ -692,6 +692,15 @@ func lmRollbackRefusal(st lmState, oldConfirmed bool) string {
 	return ""
 }
 
+// lmRollbackRetry: the old server's job was already rolled back (paused,
+// with the cutover it rolled back on record), so Roll back again only tells
+// the target servers again, which the first try's note asks for. Rule 358:
+// the lab's first try found the target's receiver off, and the repeat was
+// refused as "not cut over", so the target never learned of it.
+func lmRollbackRetry(st lmState) bool {
+	return st.Answering && !st.Moved && !st.OtherMove && st.JobState == replStatePaused && !st.CutoverAt.IsZero()
+}
+
 // lmNewAgent: agents from 3.5.84 report movedFor in hello, so silence means
 // the old server.
 func lmNewAgent(version string) bool {
@@ -813,6 +822,8 @@ func acTrustVerdict(text string) (string, string) {
 	switch {
 	case first == "WORKGROUP":
 		return "workgroup", ""
+	case strings.HasPrefix(first, "PDC "):
+		return "pdc", "It is the PDC emulator of " + strings.TrimSpace(strings.TrimPrefix(first, "PDC ")) + ", which keeps no secure channel to its own domain (nltest answers ERROR_NO_SUCH_DOMAIN on every PDC). The replication rows show whether it works with the other DCs."
 	case strings.HasPrefix(first, "UNKNOWN"):
 		return "unknown", strings.TrimSpace(strings.TrimPrefix(first, "UNKNOWN"))
 	case !strings.HasPrefix(first, "DOMAIN "):

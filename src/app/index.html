@@ -7694,7 +7694,12 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
 :root[data-theme="dark"] #statusTheme::after { content: "Theme: Dark"; }
 .footer.status-bar .sd-status-bw { margin-right: 8px; }
 /* Network now in the status bar opens upward: the toolbar popover opens down, which put it below the window (James 2026-12-21, "clicking the network now at the bottom does nothing"). */
-.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; z-index: 70; max-height: min(420px, calc(100vh - 90px)); }
+.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; z-index: 70; }
+/* Network now popovers never scroll (James 2026-12-21, "Network display should never have to scroll"): the status bar's nowrap no longer reaches them, text wraps inside the popover's width and the list shows the busiest rows that fit (BW_POP_ROWS). */
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body { white-space: normal; max-height: none; overflow: visible; }
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-scale, .bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-note { overflow-wrap: anywhere; }
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-keys { flex-wrap: wrap; }
+.bw-host.as-bw-inline .bw-list li.bw-more { color: #5b6b7f; font-size: max(10.5px, calc(11 * var(--fz))); }
 .footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body.bw-pop-left { left: 0; right: auto; }
 .footer.status-bar .sd-status-bw .bw-panel > summary::after { transform: rotate(-135deg); margin-top: 2px; }
 .footer.status-bar .sd-status-bw .bw-panel[open] > summary::after { transform: rotate(45deg); margin-top: -2px; }
@@ -33652,6 +33657,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var verified=!!(st&&st.review&&!st.otherMove&&lm.computer),answered=!!(verified&&st.answering&&st.computer&&!st.error);
     var moved=!!(answered&&st.moved),old=!!(answered&&!st.moved),cut=!!(answered&&st.jobState==='cut-over');
     var off=!!(verified&&!st.answering),paused=!!(old&&st.jobState==='paused'),missing=lm.busy?'Checking…':'Check again';
+    // Rule 358: a rolled-back job may Roll back again, which only tells the target servers again.
+    var retell=!!(paused&&st.cutoverAt&&!st.restoring);
     var reviewed=!!byId('lmWrites').value,isolated=byId('lmIsolated').checked,canAct=verified&&reviewed&&!lm.busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'No reply. Check the console.':missing,moved?'check':old?'ok':'auto');
@@ -33663,11 +33670,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('lmWrites').disabled=lm.busy;byId('lmOld').disabled=lm.busy;
     byId('lmPower').classList.toggle('hidden',!off||!st.powerReady);
     byId('lmLeave').classList.toggle('hidden',!moved||!cut);
-    byId('lmRollback').classList.toggle('hidden',!old||!cut);
+    byId('lmRollback').classList.toggle('hidden',!old||!(cut||retell));
     byId('lmPower').disabled=!canAct||!off||!st.powerReady||!isolated||lm.sent==='power';
     byId('lmBmcBox').classList.toggle('hidden',!(off&&st.powerReady)&&!lm.cert);
     byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';
-    byId('lmRollback').disabled=!canAct||!old||!cut||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=lm.busy;
+    byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=lm.busy;
     var issue=lm.err||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&st.error)||'';
     stat.className='vm-note'+(issue?' error':'');
     stat.textContent=lm.busy?'Checking the server and job…':issue||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
@@ -46445,6 +46452,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     return d;
   }
 
+  var BW_POP_ROWS = 6;
   function bwRenderPhase4(host) {
     var kind = host.getAttribute('data-bw') || '';
     var effScope = kind === 'rp' ? bwRpEffectiveScope() : 'local';
@@ -46777,6 +46785,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if (!rows.length) {
       list.appendChild(el('li', 'bw-none', focusTid ? 'Nothing is moving data to this target right now.' : 'Nothing is moving data right now.'));
     }
+    // A popover never scrolls (James 2026-12-21): it lists the busiest rows
+    // that fit and counts the rest on one line.
+    var moreRows = 0;
+    if (host.classList.contains('as-bw-inline') && rows.length > BW_POP_ROWS) {
+      rows = rows.slice().sort(function (a, b) { return (Number(b[1]) || 0) - (Number(a[1]) || 0); });
+      moreRows = rows.length - BW_POP_ROWS;
+      rows = rows.slice(0, BW_POP_ROWS);
+    }
     rows.forEach(function (r) {
       var li = el('li');
       li.setAttribute('data-bw-row', '');
@@ -46799,6 +46815,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
         : (r[2] || 'Idle')));
       list.appendChild(li);
     });
+    if (moreRows) {
+      list.appendChild(el('li', 'bw-more', moreRows + ' more, each moving less than the ones above'));
+    }
     d.querySelector('.bw-note').textContent = noteText;
   }
 
