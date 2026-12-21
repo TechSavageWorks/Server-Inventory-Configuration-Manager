@@ -42,6 +42,10 @@ type Jobs struct {
 	// OpenReplicateJob shows a job in Replicate servers (rpOpenJob), the
 	// Drive Inspector's Open in Replicate servers.
 	OpenReplicateJob func(agent, job string)
+	// OpenTask opens the tool a task row belongs to (asListClick's task
+	// branch: shares, files|<job>, diskcopy, sql, dc, convert), given the
+	// row key without "task:".
+	OpenTask func(which string)
 	// vssWin is the open Shadow Copies window (tests).
 	vssWin *VSSWindow
 	// planConfirmLast is the last /api/plans confirmation (tests).
@@ -777,6 +781,9 @@ func (j *Jobs) showPane() {
 			later = append(later, t)
 		}
 	}
+	if t := j.openTask(r); t != nil {
+		acts = append(acts, t)
+	}
 	for _, a := range quickActions {
 		if contains(r.Actions, a.act) {
 			a, key, name := a, r.Key, r.Name
@@ -793,6 +800,36 @@ func (j *Jobs) showPane() {
 	if vm := j.vmTasks(r); len(vm) > 0 {
 		j.tasks.Groups = append(j.tasks.Groups, ui.TaskGroup{Name: "This VM", Tasks: vm})
 	}
+}
+
+// TaskTool is the tool a task row opens (asListClick): restores and
+// server moves open the Restore tab, which the native window does not
+// have yet, so they have none.
+func TaskTool(which string) string {
+	switch {
+	case which == "restore" || which == "servermove":
+		return ""
+	case which == "diskcopy":
+		return "diskcopy"
+	case which == "sql" || strings.HasPrefix(which, "sql:"):
+		return "sqlmove"
+	case which == "dc" || strings.HasPrefix(which, "dc:"):
+		return "dcmove"
+	case strings.HasPrefix(which, "files|"):
+		return "files"
+	case which == "shares":
+		return "shares"
+	}
+	return "convert"
+}
+
+// openTask is a task row's Open (the page's data-as-open button).
+func (j *Jobs) openTask(r JobRow) *ui.Task {
+	which := strings.TrimPrefix(r.Key, "task:")
+	if r.Kind != "task" || j.OpenTask == nil || TaskTool(which) == "" {
+		return nil
+	}
+	return &ui.Task{Text: "Open", Tooltip: "Open " + r.Name + " in its own tool", OnClick: func() { j.OpenTask(which) }}
 }
 
 // run posts one row's action, as asPost({action, keys}) does, then reads

@@ -224,6 +224,10 @@ type NewMigration struct {
 	OpenPlan func(id string)
 	// OpenTool shows another tool (showTool), such as replicate.
 	OpenTool func(id string)
+	// NewFolderJob is Set up replication's Files and folders: Replicate
+	// folders with its New job wizard open, back here when it closes
+	// without saving.
+	NewFolderJob func()
 	// OpenJobs is asOpenFor: Jobs with the plan searched and key picked.
 	OpenJobs func(plan, planName, key string)
 	Now      func() time.Time
