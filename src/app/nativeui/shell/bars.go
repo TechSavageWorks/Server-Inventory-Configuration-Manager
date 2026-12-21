@@ -141,14 +141,26 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 		w := m.MeasureText(roleFont, st.Role).W + 20 + 13 + 2
 		rx -= 8 + w
 		role := newSpot("role", st.Role, func(x *ui.Ctx, c ui.Canvas, s *spot) {
-			// .role-chip.is-console; the page's dark twins win in dark.
-			cc := ui.ChipColors{Ink: ui.Hex("#1e4273"), Fill: ui.Hex("#f0f6ff"), Border: ui.Hex("#bfd6f6")}.Themed(x.Theme)
-			bg, border, fg, dot := cc.Fill, cc.Border, cc.Ink, ui.Hex("#2b78c5")
+			bg, border, fg, dot, dot2 := roleChipColors(x, t.f.State.RoleTone)
+			if t.f.State.RoleTone == "receive" && x.Hovered(s) {
+				bg = ui.Hex("#e3ebfb")
+				if x.Theme.Name == "dark" {
+					bg = x.Theme.Surface3
+				}
+			}
 			c.FillRoundRect(s.Bounds, s.Bounds.H/2, bg)
 			c.StrokeRoundRect(s.Bounds, s.Bounds.H/2, 1, border)
-			c.FillRoundRect(ui.Rect{X: s.Bounds.X + 11, Y: s.Bounds.Y + 10.5, W: 7, H: 7}, 3.5, dot)
+			dr := ui.Rect{X: s.Bounds.X + 11, Y: s.Bounds.Y + 10.5, W: 7, H: 7}
+			c.FillRoundRect(dr, 3.5, dot)
+			if dot2 != dot {
+				// .is-both: the dot is half blue, half amber.
+				c.PushClip(ui.Rect{X: dr.X + 3.5, Y: dr.Y, W: 3.5, H: 7})
+				c.FillRoundRect(dr, 3.5, dot2)
+				c.PopClip()
+			}
 			c.Text(roleFont, fg, s.Bounds.X+24, textY(c, roleFont, s.Bounds), t.f.State.Role)
 		}, t.f.Do.OpenRole)
+		role.Tooltip = st.RoleTitle
 		role.Layout(x, ui.Rect{X: rx, Y: r.Y + 6, W: w, H: 28})
 		kids = append(kids, role)
 	}
@@ -471,3 +483,35 @@ func (s *statusBar) Paint(x *ui.Ctx, c ui.Canvas) {
 }
 
 func (s *statusBar) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// roleChipColors are .role-chip and its .is-* tones: fill, border, text
+// and the dot (two colors for .is-both). The page gives console, idle and
+// warn dark twins; send, both and the plain chip keep their light look.
+func roleChipColors(x *ui.Ctx, tone string) (bg, border, fg, dot, dot2 ui.Color) {
+	dark := x.Theme.Name == "dark"
+	switch tone {
+	case "send":
+		bg, border, fg, dot = ui.Hex("#fff9ea"), ui.Hex("#f0cf8a"), ui.Hex("#8a5610"), ui.Hex("#d08a14")
+	case "both":
+		bg, border, fg, dot = ui.Hex("#f8f5ff"), ui.Hex("#d9cdf0"), ui.Hex("#4b3a78"), ui.Hex("#2563eb")
+		return bg, border, fg, dot, ui.Hex("#d08a14")
+	case "console":
+		bg, border, fg, dot = ui.Hex("#f0f6ff"), ui.Hex("#bfd6f6"), ui.Hex("#1e4273"), ui.Hex("#2b78c5")
+		if dark {
+			bg, border, fg = ui.Hex("#17273e"), ui.Hex("#2d4c78"), ui.Hex("#b7d3fa")
+		}
+	case "idle":
+		bg, border, fg, dot = ui.Hex("#f3f5f8"), ui.Hex("#d5dde8"), ui.Hex("#475569"), ui.Hex("#94a3b8")
+		if dark {
+			bg, border, fg = ui.Hex("#1d2430"), ui.Hex("#334155"), ui.Hex("#cbd5e1")
+		}
+	case "warn":
+		bg, border, fg, dot = ui.Hex("#fff4d6"), ui.Hex("#e9c46a"), ui.Hex("#8a5610"), ui.Hex("#d08a14")
+		if dark {
+			bg, border, fg = ui.Hex("#3a2b10"), ui.Hex("#8a5c16"), ui.Hex("#fcd34d")
+		}
+	default:
+		bg, border, fg, dot = ui.Hex("#eff6ff"), ui.Hex("#b9cdf2"), ui.Hex("#1d4ed8"), ui.Hex("#2563eb")
+	}
+	return bg, border, fg, dot, dot
+}
