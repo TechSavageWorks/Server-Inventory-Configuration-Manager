@@ -1,0 +1,197 @@
+package nativeui
+
+// Warnings, errors, Check now and confirmations (rules 55 and 136): every
+// message says what happened and what to do in plain words, with a button
+// wherever the app can do the fix and the raw text under Details, which
+// opens as a right-side drawer (rule 330); every wait has Check now; and a
+// confirmation is a tick box, never a typed name.
+
+// UserMsg is the app's userMsg (usermsg.go): Say, Do, an optional Fix and
+// the raw Details.
+type UserMsg struct {
+	Say     string
+	Do      string
+	Fix     string // the fix button's label; empty means no button
+	Details string
+}
+
+var (
+	msgSayInk = Hex("#8f1d14")
+	msgDoInk  = Hex("#3b2420")
+)
+
+// MsgLine draws a UserMsg (the page's msgLine): the plain line in bold
+// red, what to do, the fix button with its own result line, and Details.
+type MsgLine struct {
+	Box
+	say, do, result *Label
+	fix             *Button
+	msg             UserMsg
+	// OnFix runs the fix; done reports an error to show under the button,
+	// or "" when it worked.
+	OnFix func(done func(err string))
+}
+
+// NewMsgLine makes the line for m.
+func NewMsgLine(m UserMsg) *MsgLine {
+	l := &MsgLine{msg: m}
+	l.say = &Label{Text: m.Say, Size: 11.48, Weight: WeightSemibold, Wrap: true}
+	l.say.ColorFn = func(x *Ctx) Color { return x.Theme.Themed(msgSayInk, TwinText) }
+	l.do = &Label{Text: m.Do, Size: 11.48, Wrap: true}
+	l.do.ColorFn = func(x *Ctx) Color { return x.Theme.Themed(msgDoInk, TwinText) }
+	l.do.Hidden = m.Do == ""
+	l.result = &Label{Size: 11.48, Wrap: true}
+	l.result.ColorFn = l.do.ColorFn
+	l.result.Hidden = true
+	l.fix = SecondaryButton(m.Fix, "", nil)
+	l.fix.Hidden = m.Fix == ""
+	l.fix.OnClick = func() {
+		if l.OnFix == nil {
+			return
+		}
+		l.fix.Disabled = true
+		l.result.Hidden = true
+		l.OnFix(func(err string) {
+			l.fix.Disabled = false
+			l.result.Text, l.result.Hidden = err, err == ""
+		})
+	}
+	l.Axis, l.Gap, l.Align = AxisColumn, 4, AlignStart
+	l.Children = []Widget{l.say, l.do, l.fix, l.result, &detailsLink{owner: l}}
+	l.Children[4].Base().Hidden = m.Details == "" || m.Details == m.Say
+	return l
+}
+
+// detailsLink is the "Details ›" link that opens the raw text in a fold
+// drawer.
+type detailsLink struct {
+	Node
+	owner *MsgLine
+}
+
+func detailsFont() Font { return Font{Family: "Segoe UI", Size: 10.5, Weight: WeightNormal} }
+
+func (d *detailsLink) Measure(x *Ctx, _ Size) Size {
+	return Size{x.Measure(detailsFont(), "Details ›").W, 15.2}
+}
+func (d *detailsLink) Layout(_ *Ctx, r Rect) { d.Bounds = r }
+func (d *detailsLink) Paint(x *Ctx, c Canvas) {
+	f := detailsFont()
+	col := x.Theme.Primary
+	TextCentered(c, f, col, d.Bounds.X, d.Bounds, "Details")
+	g := Font{Family: "Segoe UI", Size: 10.5, Weight: WeightHeavy}
+	c.Text(g, col, d.Bounds.X+c.MeasureText(f, "Details").W+6, d.Bounds.Y+(d.Bounds.H-c.MeasureText(g, "›").H)/2, "›")
+}
+func (d *detailsLink) Event(x *Ctx, e *Event) bool {
+	if e.Kind == MouseUp && d.Bounds.Contains(e.Pos) {
+		d.owner.OpenDetails(x)
+		return true
+	}
+	return e.Kind == MouseDown
+}
+
+// OpenDetails shows the raw text in a fold drawer.
+func (l *MsgLine) OpenDetails(x *Ctx) {
+	pre := &Label{Text: l.msg.Details, Size: 10.5, Mono: true, Wrap: true}
+	box := VBox(0, pre)
+	box.StyleFn = func(x *Ctx) Style {
+		return Style{Background: Color{127, 127, 127, 20}, Border: x.Theme.Themed(Hex("#dbe3ed"), TwinFill), BorderW: 1, Radius: 6, Padding: Uniform(4.2)}
+	}
+	d := NewDrawer("Details", box)
+	d.Kind = DrawerFold
+	d.Open(x)
+}
+
+// CheckNowButton is the page's checkNowButton: it asks again at once
+// instead of waiting for the next try and changes nothing.
+func CheckNowButton(onClick func()) *Button {
+	b := SecondaryButton("Check now", "", onClick)
+	b.Tooltip = "Asks again now instead of waiting for the next try. Changes nothing."
+	return b
+}
+
+// ConfirmTick is a confirmation tick box (.cfm-tick, rule 55): a 15 px box
+// and a bold line saying what the person agrees to. Gate the action's
+// button on Checked.
+type ConfirmTick struct {
+	Node
+	Text     string
+	Checked  bool
+	OnChange func(bool)
+	lines    []string
+}
+
+// NewConfirmTick makes an unticked confirmation.
+func NewConfirmTick(text string, onChange func(bool)) *ConfirmTick {
+	t := &ConfirmTick{Text: text, OnChange: onChange}
+	t.Focusable, t.Cursor, t.Label = true, CursorHand, text
+	return t
+}
+
+func (t *ConfirmTick) font(x *Ctx) Font {
+	return Font{Family: "Segoe UI", Size: x.FzSize(12.5, 10.5), Weight: WeightSemibold}
+}
+
+func (t *ConfirmTick) Measure(x *Ctx, avail Size) Size {
+	f := t.font(x)
+	gap := 8 * x.Sp()
+	w := avail.W
+	if w <= 0 || w > 100000 {
+		w = 100000
+	}
+	lines := wrapText(x, f, t.Text, w-15-gap)
+	widest := 0.0
+	for _, s := range lines {
+		if mw := x.Measure(f, s).W; mw > widest {
+			widest = mw
+		}
+	}
+	return Size{15 + gap + widest, float64(len(lines)) * f.Size * 1.35}
+}
+
+func (t *ConfirmTick) Layout(x *Ctx, r Rect) {
+	t.Bounds = r
+	t.lines = wrapText(x, t.font(x), t.Text, r.W-15-8*x.Sp())
+}
+
+func (t *ConfirmTick) Paint(x *Ctx, c Canvas) {
+	f := t.font(x)
+	r := t.Bounds
+	paintTick(x, c, Rect{r.X, r.Y + 2, 15, 15}, t.Checked)
+	tx := r.X + 15 + 8*x.Sp()
+	lh := f.Size * 1.35
+	ink := x.Theme.Themed(Hex("#23334b"), TwinText)
+	for i, s := range t.lines {
+		c.Text(f, ink, tx, r.Y+float64(i)*lh+(lh-c.MeasureText(f, "Ag").H)/2, s)
+	}
+	if x.FocusVisible(t) {
+		focusRing(c, x, Rect{r.X, r.Y + 2, 15, 15}, 3)
+	}
+}
+
+func (t *ConfirmTick) toggle() {
+	t.Checked = !t.Checked
+	if t.OnChange != nil {
+		t.OnChange(t.Checked)
+	}
+}
+
+func (t *ConfirmTick) Event(x *Ctx, e *Event) bool {
+	switch e.Kind {
+	case MouseDown:
+		return true
+	case MouseUp:
+		if t.Bounds.Contains(e.Pos) {
+			t.toggle()
+			x.Invalidate()
+			return true
+		}
+	case KeyDown:
+		if e.Key == KeySpace {
+			t.toggle()
+			x.Invalidate()
+			return true
+		}
+	}
+	return false
+}

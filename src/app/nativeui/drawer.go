@@ -11,6 +11,8 @@ import "math"
 // motion (motion.go) and closes at once.
 type Drawer struct {
 	Node
+	// Kind picks one of the page's three drawers (see DrawerKind).
+	Kind  DrawerKind
 	Width float64 // 520, 640 (default) or 680
 	Title string
 	// Sub is an optional second head line.
@@ -27,6 +29,23 @@ type Drawer struct {
 	status  *Label
 	buttons *Box
 }
+
+// DrawerKind is which of the page's drawers this is.
+type DrawerKind int
+
+const (
+	// DrawerDialog is dialog.drawer-dialog: modal, the window's full
+	// height, over a backdrop.
+	DrawerDialog DrawerKind = iota
+	// DrawerFold is a fold opened as a drawer (details.sd-fold-drawer, rule
+	// 330): between the top and status bars, min(600px, 92vw) wide, no
+	// backdrop, a 40 px head with the fold's name and a small Close.
+	DrawerFold
+	// DrawerPane is a tool pane over its list (.sd-pane-drawer, Plan
+	// settings and History): min(1180px, 100vw - 48px) wide on the page
+	// background, with a 44 px head.
+	DrawerPane
+)
 
 // Drawer widths from the page.
 const (
@@ -95,6 +114,14 @@ func (d *Drawer) SetButtons(b ...Widget) {
 
 // Place puts the drawer at the window's right edge.
 func (d *Drawer) Place(_ *Ctx, win Rect) Rect {
+	switch d.Kind {
+	case DrawerFold:
+		w := math.Min(600, win.W*0.92)
+		return Rect{win.Right() - w, win.Y + 40, w, win.H - 40 - 24}
+	case DrawerPane:
+		w := math.Min(1180, win.W-48)
+		return Rect{win.Right() - w, win.Y + 40, w, win.H - 40 - 24}
+	}
 	w := math.Min(d.Width, math.Floor(win.W*0.94))
 	return Rect{win.Right() - w, win.Y, w, win.H}
 }
@@ -102,23 +129,70 @@ func (d *Drawer) Place(_ *Ctx, win Rect) Rect {
 // Overlay returns the modal overlay that shows the drawer; Escape and a
 // click on the backdrop close it.
 func (d *Drawer) Overlay() *Overlay {
-	o := &Overlay{Widget: d, Modal: true, Place: d.Place, Motion: MotionDrawer, Backdrop: drawerBackdrop}
-	o.Dismiss = func() {
-		if d.OnClose != nil {
-			d.OnClose()
+	o := &Overlay{Widget: d, Modal: d.Kind == DrawerDialog, Place: d.Place, Motion: MotionDrawer, Backdrop: drawerBackdrop}
+	if d.Kind == DrawerDialog {
+		o.Dismiss = func() {
+			if d.OnClose != nil {
+				d.OnClose()
+			}
 		}
 	}
 	return o
 }
 
+// Open shows the drawer in x's window and returns how to close it; Close
+// and (for dialog drawers) Escape or the backdrop close it.
+func (d *Drawer) Open(x *Ctx) (close func()) {
+	if x == nil || x.UI == nil {
+		return func() {}
+	}
+	o := d.Overlay()
+	prev := d.OnClose
+	d.OnClose = func() {
+		x.UI.CloseOverlay(o)
+		if prev != nil {
+			prev()
+		}
+		d.OnClose = prev
+	}
+	x.UI.Open(o)
+	return d.OnClose
+}
+
 func (d *Drawer) Measure(_ *Ctx, avail Size) Size { return Size{d.Width, avail.H} }
+
+func (d *Drawer) headH() float64 {
+	switch d.Kind {
+	case DrawerFold:
+		return 40
+	case DrawerPane:
+		return 44
+	}
+	return drawerHeadH
+}
+
+func (d *Drawer) style() {
+	switch d.Kind {
+	case DrawerFold:
+		d.title.Size, d.title.Weight = 13, WeightSemibold
+		d.head.Style.Padding = Insets{Top: 6, Right: 14, Bottom: 6, Left: 14}
+		d.body.Style.Padding = Insets{Top: 10, Right: 14, Bottom: 14, Left: 14}
+		d.close.Height = 24
+	case DrawerPane:
+		d.title.Size, d.title.Weight = 14, WeightSemibold
+		d.head.Style.Padding = Insets{Top: 0, Right: 12, Bottom: 0, Left: 12}
+		d.body.Style.Padding = Insets{Top: 8, Right: 12, Bottom: 12, Left: 12}
+	}
+}
 
 func (d *Drawer) Layout(x *Ctx, r Rect) {
 	d.title.Text = d.Title
+	d.style()
 	d.Bounds = r
 	in := Rect{r.X + 1, r.Y, r.W - 1, r.H}
-	d.head.Layout(x, Rect{in.X, in.Y, in.W, drawerHeadH - 1})
-	y := in.Y + drawerHeadH
+	hh := d.headH()
+	d.head.Layout(x, Rect{in.X, in.Y, in.W, hh - 1})
+	y := in.Y + hh
 	bottom := in.Bottom()
 	if !d.foot.Hidden {
 		fh := math.Max(49, MeasureOf(x, d.foot, Size{in.W, math.Inf(1)}).H)
@@ -129,6 +203,10 @@ func (d *Drawer) Layout(x *Ctx, r Rect) {
 }
 
 func (d *Drawer) Paint(x *Ctx, c Canvas) {
+	if d.Kind != DrawerDialog {
+		d.paintFlat(x, c)
+		return
+	}
 	t := x.Theme
 	r := d.Bounds
 	// box-shadow: -12px 0 36px: the edge's blur, strip by strip.
@@ -162,7 +240,15 @@ func (d *Drawer) Paint(x *Ctx, c Canvas) {
 	c.PopClip()
 }
 
-func (d *Drawer) Event(*Ctx, *Event) bool { return false }
+func (d *Drawer) Event(_ *Ctx, e *Event) bool {
+	// Escape inside a fold or pane drawer closes it (dialog drawers close
+	// through their overlay's Dismiss).
+	if e.Kind == KeyDown && e.Key == KeyEscape && d.Kind != DrawerDialog && d.OnClose != nil {
+		d.OnClose()
+		return true
+	}
+	return false
+}
 
 // SecondaryButton is the page's .secondary-button: 28 px high, 0 9 px
 // padding, 500 12 px text, surface fill and line-strong edge.
@@ -171,4 +257,35 @@ func SecondaryButton(text, icon string, onClick func()) *Button {
 	b.Small, b.Height, b.ExactHeight, b.PadX, b.FontSize, b.Weight = true, 28, true, 9, 12, 500
 	b.IconSize, b.Gap = 14, 6
 	return b
+}
+
+// paintFlat draws the fold and pane drawers: square, a 1 px line at the
+// left and a -8px 0 24px shadow, in the Stage tokens.
+func (d *Drawer) paintFlat(x *Ctx, c Canvas) {
+	t := x.Theme
+	r := d.Bounds
+	shadow := Color{16, 24, 40, 36} // rgba(16,24,40,.14)
+	for i := 1; i <= 40; i++ {
+		edge := r.X - 8
+		px := r.X - float64(i)
+		a := 0.5 * math.Erfc((edge-px)/(12*math.Sqrt2))
+		if px > edge {
+			a = 1 - 0.5*math.Erfc((px-edge)/(12*math.Sqrt2))
+		}
+		if a > 0.004 {
+			c.FillRect(Rect{px, r.Y, 1, r.H}, shadow.WithAlpha(a))
+		}
+	}
+	fill := t.Surface
+	if d.Kind == DrawerPane {
+		fill = t.BgToken
+	}
+	c.FillRect(r, fill)
+	hb := d.head.Bounds
+	c.FillRect(hb, t.Surface)
+	c.FillRect(Rect{hb.X, hb.Bottom(), hb.W, 1}, t.LineToken)
+	c.PushClip(r)
+	PaintChildren(x, c, &d.Node)
+	c.PopClip()
+	c.FillRect(Rect{r.X, r.Y, 1, r.H}, t.LineToken)
 }

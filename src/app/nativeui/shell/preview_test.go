@@ -160,3 +160,35 @@ func TestPreviewWizard(t *testing.T) {
 		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "wizard-"+theme.name)
 	}
 }
+
+// A warning with its fix button, Details drawer, Check now and a tick-box
+// confirmation in the details pane.
+func TestPreviewMessages(t *testing.T) {
+	nativeuitest.LoadIcons(t)
+	for _, theme := range []struct {
+		name string
+		t    ui.Theme
+	}{{"light", ui.Light}, {"dark", ui.Dark}} {
+		m := ui.NewMsgLine(ui.UserMsg{Say: "The fix-up could not reach DC01.", Do: "Connect the Hyper-V host that runs it, then try again.", Fix: "Connect HV02", Details: "WinRM cannot complete the operation. 0x80338012"})
+		cut := ui.PrimaryButton("Cut over", nil)
+		cut.Disabled = true
+		body := ui.VBox(8, m, ui.HBox(8, ui.CheckNowButton(nil)), ui.NewConfirmTick("I understand what this changes", nil), cut)
+		body.Align = ui.AlignStart
+		pane := ui.NewDetailsPane(body, nil)
+		pane.SetHead("DC01", "vCenter → Hyper-V", ui.NewChip("Fix-up needs you", ui.ChipWarning))
+		pane.Grow = 1
+		page := ui.VBox(0, pane)
+		page.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 8, Left: 7}
+		st := demoState()
+		st.Area = AreaMigration
+		st.Tool[AreaMigration] = "servers"
+		f := New(st, Callbacks{}, page)
+		u := ui.NewUI(theme.t, nativeuitest.NewHost(), f)
+		u.Resize(ui.Size{W: 1366, H: 768})
+		was := ui.Motion
+		ui.Motion = &ui.MotionPolicy{Setting: "off"}
+		m.OpenDetails(&u.Ctx)
+		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "msg-"+theme.name)
+		ui.Motion = was
+	}
+}
