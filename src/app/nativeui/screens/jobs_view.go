@@ -44,11 +44,13 @@ type Jobs struct {
 	filter, text, method string
 	// pickLabel and pickKeys are asPlanPick: a Plan settings count shown
 	// in the list (rule 356), with the filter bar's label.
-	pickLabel          string
-	pickKeys           map[string]bool
-	fbar               *NoteBox
-	fbarText           *ui.Label
-	fbarLabel          *ui.Label
+	pickLabel string
+	pickKeys  map[string]bool
+	fbar      *NoteBox
+	fbarText  *ui.Label
+	fbarLabel *ui.Label
+	// fixAt is where each row's fix button was last drawn.
+	fixAt              map[string]ui.Rect
 	tiles              *ui.StageTiles
 	view               *ui.SegSwitch
 	search             *ui.TextField
@@ -68,7 +70,7 @@ type Jobs struct {
 
 // NewJobs builds the screen; call Start to begin reading /api/servers.
 func NewJobs(api API) *Jobs {
-	j := &Jobs{api: api, Now: time.Now, byKey: map[string]JobRow{}}
+	j := &Jobs{api: api, Now: time.Now, byKey: map[string]JobRow{}, fixAt: map[string]ui.Rect{}}
 	var tiles []*ui.StageTile
 	for _, s := range Stages {
 		tiles = append(tiles, &ui.StageTile{Key: s.ID, Label: s.Label, Sub: s.Sub, Value: "0"})
@@ -210,7 +212,26 @@ func (j *Jobs) columns() []*ui.ListColumn {
 		ui.TextCentered(c, x.Theme.SansFont(12.5, ui.WeightNormal), x.Theme.Ink, r.X+88, r, StageLabel[st])
 	}
 	now := &ui.ListColumn{Key: "now", Title: "Now", Width: 359, Text: text(nowText)}
-	now.Paint = func(x *ui.Ctx, c ui.Canvas, k string, r ui.Rect) { paintNow(x, c, j.row(k), r) }
+	now.Paint = func(x *ui.Ctx, c ui.Canvas, k string, r ui.Rect) {
+		row := j.row(k)
+		text, _ := j.rowFix(row)
+		if b, ok := paintNow(x, c, row, r, text); ok {
+			j.fixAt[k] = b
+		} else {
+			delete(j.fixAt, k)
+		}
+	}
+	now.Click = func(k string, p ui.Point, _ ui.Rect) bool {
+		b, ok := j.fixAt[k]
+		if !ok || !b.Contains(p) {
+			return false
+		}
+		if _, run := j.rowFix(j.row(k)); run != nil {
+			run()
+			return true
+		}
+		return false
+	}
 	last := &ui.ListColumn{Key: "last", Title: "Last copy", Width: 214, Mono: true, Text: text(func(r JobRow) string { return LastText(r, j.Now()) })}
 	last.Paint = func(x *ui.Ctx, c ui.Canvas, k string, r ui.Rect) {
 		row := j.row(k)
@@ -564,9 +585,7 @@ func (j *Jobs) showPane() {
 	if j.note != "" {
 		lines = append(lines, formHelp(j.note))
 	}
-	if r.Reason != "" {
-		lines = append(lines, ui.Text(r.Reason, 12, ui.WeightNormal, ui.ToneText))
-	}
+	lines = append(lines, j.reasonLines(r)...)
 	if r.CutoverBlocked != "" {
 		lines = append(lines, ui.Text(r.CutoverBlocked, 12, ui.WeightNormal, ui.ToneWarn))
 	}

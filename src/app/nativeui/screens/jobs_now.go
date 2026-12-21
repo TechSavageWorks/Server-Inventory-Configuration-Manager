@@ -377,7 +377,7 @@ var (
 )
 
 // paintNow draws the Now cell (rule 245: progress shows in the row).
-func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect) {
+func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect, fix string) (ui.Rect, bool) {
 	t := x.Theme
 	n := Now(r)
 	fs := math.Max(10.5, 12*x.Fz())
@@ -406,7 +406,7 @@ func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect) {
 			c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * float64(n.Pct) / 100, H: 4}, 2, fill)
 		}
 		ui.TextCentered(c, small, t.Themed(hintInk, ui.TwinText), cell.X, ui.Rect{X: cell.X, Y: bar.Bottom() + 2, W: w, H: lh}, ui.TextFits(c, small, n.Sub, w))
-		return
+		return ui.Rect{}, false
 	}
 	xx := cell.X
 	if n.Chip != "" {
@@ -427,8 +427,18 @@ func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect) {
 			col = hintGood
 		}
 		f := t.SansFont(fs, ui.WeightNormal)
-		ui.TextCentered(c, f, t.Themed(col, ui.TwinText), xx, cell, ui.TextFits(c, f, n.Hint, cell.Right()-xx))
+		room := cell.Right() - xx
+		withFix := fix != "" && (n.Tone == "bad" || n.Tone == "warn")
+		if withFix {
+			room -= c.MeasureText(t.SansFont(12, ui.WeightSemibold), fix).W + 28
+		}
+		s := ui.TextFits(c, f, n.Hint, math.Max(0, room))
+		ui.TextCentered(c, f, t.Themed(col, ui.TwinText), xx, cell, s)
+		if withFix {
+			return paintFix(x, c, fix, xx+c.MeasureText(f, s).W+8, cell), true
+		}
 	}
+	return ui.Rect{}, false
 }
 
 // nowText is the Now cell's words, for sorting and the accessible name.

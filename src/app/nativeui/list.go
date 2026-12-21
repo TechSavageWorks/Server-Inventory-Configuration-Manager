@@ -66,6 +66,10 @@ type ListColumn struct {
 	// Weight is the cell text's weight (600 for the server name column).
 	Weight int
 	Right  bool
+	// Click handles a left click at p in key's cell (in is the cell less
+	// its padding, as Paint gets it), such as the row's fix button
+	// (dpFixButton). Returning true keeps the click from selecting the row.
+	Click func(key string, p Point, in Rect) bool
 }
 
 type listDrag struct {
@@ -480,6 +484,17 @@ func (l *List) click(x *Ctx, e *Event) {
 		}
 		x.Invalidate()
 		return
+	}
+	if e.Button == ButtonLeft {
+		cols := l.colRects()
+		y := l.body().Y + float64(i)*l.RowH - l.offset
+		for ci, col := range l.Columns {
+			cell := Rect{cols[ci].X, y, cols[ci].W, l.RowH}
+			if col.Click != nil && cell.Contains(p) && col.Click(key, p, cell.Inset(Insets{Top: 6, Right: listPadX, Bottom: 6, Left: listPadX})) {
+				x.Invalidate()
+				return
+			}
+		}
 	}
 	l.Select(key)
 	switch {
