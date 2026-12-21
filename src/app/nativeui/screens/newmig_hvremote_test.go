@@ -132,3 +132,58 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 		t.Fatal("settings", s["remoteHost"], s["node"])
 	}
 }
+
+func TestNewMigrationPlatformConnect(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &nwAPI{pfAPI{fakeAPI{}}}
+	m := NewNewMigration(api)
+	q := make(uiThread, 64)
+	m.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), m)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	m.Start()
+	defer m.Stop()
+	q.drain(func() bool { return m.stRead && m.plans != nil })
+	m.source = "vms"
+	m.render()
+	q.drain(func() bool { return m.inv != nil && m.vmList != nil })
+	m.picks["vm-4"] = true
+	m.onNext()
+	m.target = "nutanix"
+	m.render()
+	if m.foot.Why.Text != "Connect to Nutanix AHV (above)." {
+		t.Fatal(m.foot.Why.Text)
+	}
+	m.pfServer, m.pfUser = "prism-central.example.com", "admin"
+	m.pfConnect("")
+	if m.pfError != "Type the password." {
+		t.Fatal(m.pfError)
+	}
+	m.pfSecret, m.pfNode = "fictional", "AHV1"
+	m.pfConnect("")
+	q.drain(func() bool { return !m.busy })
+	var sent map[string]any
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/vmware/target/connect" {
+			sent = p
+		}
+	}
+	if sent == nil || sent["platform"] != "nutanix" || sent["server"] != "prism-central.example.com" || sent["node"] != "AHV1" || m.pfSecret != "" {
+		t.Fatal("connect", sent)
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-where-platform")
+	// A connected platform lets Next on.
+	m.st.VMware.Target = NwTarget{Connected: true, Platform: "nutanix", Server: "prism-central.example.com"}
+	m.render()
+	if m.foot.Why.Text != "" {
+		t.Fatal(m.foot.Why.Text)
+	}
+	m.target = "physical"
+	m.render()
+	if m.platform() || m.foot.Why.Text != "" {
+		t.Fatal("physical", m.foot.Why.Text)
+	}
+}

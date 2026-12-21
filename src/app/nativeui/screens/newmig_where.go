@@ -24,7 +24,7 @@ type nwNetwork struct {
 }
 
 // vmTargetCreatable are the platforms a VMware VM moves to one by one.
-var vmTargetCreatable = map[string]bool{"scale": true, "nutanix": true, "proxmox": true, "physical": true}
+var vmTargetCreatable = map[string]bool{"scale": true, "nutanix": true, "proxmox": true}
 
 // platform is nwPlatform.
 func (m *NewMigration) platform() bool {
@@ -261,7 +261,7 @@ func (m *NewMigration) renderWhere() {
 	}
 	remote := m.remote() && m.invType() == "vmware"
 	if m.platform() {
-		m.add(formHelp("Connecting to " + NwTargetInfo[m.target][0] + " is still being moved to the native window."))
+		m.renderPlatformConnect()
 		return
 	}
 	if m.target != "here" && !remote {

@@ -175,11 +175,7 @@ type NwState struct {
 		Account         string         `json:"account"`
 		HostStorage     NwStorage      `json:"hostStorage"`
 		HvRemote        *NwHvRemote    `json:"hvRemote"`
-		Target          struct {
-			Connected bool        `json:"connected"`
-			Platform  string      `json:"platform"`
-			Created   PickCreated `json:"created"`
-		} `json:"target"`
+		Target          NwTarget       `json:"target"`
 	} `json:"vmware"`
 }
 
@@ -291,9 +287,13 @@ type NewMigration struct {
 	hvOther, hvPicked      bool
 	hvBusy, hvMsgBad       bool
 	hvMsg                  string
-	rowsChosen             map[string]bool
-	statusFilter           string
-	statusSticky           string
+
+	// The platform connection's fields (nw.pfServer, pfUser, pfNode); the
+	// secret is held only until Connect sends it.
+	pfServer, pfUser, pfNode, pfSecret, pfError string
+	rowsChosen                                  map[string]bool
+	statusFilter                                string
+	statusSticky                                string
 
 	st      NwState
 	stRead  bool
@@ -516,7 +516,8 @@ func (m *NewMigration) signature() string {
 	s := fmt.Sprint(m.step, "|", m.invKey, "|", v.Running, "|", v.Status, "|", v.CanPrepare, "|", v.HyperVHere, "|", np, "|", strings.Join(keys, ","), "|", m.stRead)
 	if m.step == 1 {
 		b, _ := json.Marshal(v.HostStorage)
-		s += "|" + string(b) + "|" + m.hvSig() + fmt.Sprint("|", v.Action, "|", v.Message)
+		t, _ := json.Marshal(v.Target)
+		s += "|" + string(b) + "|" + m.hvSig() + fmt.Sprint("|", v.Action, "|", v.Message) + "|" + string(t)
 	}
 	if m.step == 5 {
 		if p := m.statusPlan(); p != nil {
@@ -752,8 +753,8 @@ func (m *NewMigration) whyNot(step int) string {
 				return "Switch " + m.mapOf(gone[0]).Sw + " is not on this host. Choose a switch for " + gone[0].Name + "."
 			}
 		}
-		if m.platform() {
-			return "Connecting to " + NwTargetInfo[m.target][0] + " is still being moved to the native window."
+		if m.platform() && !m.pfConnected() {
+			return "Connect to " + vmTargetName(m.target) + " (above)."
 		}
 		if m.remote() && m.source == "vms" && m.invType() == "vmware" {
 			h := m.hvr()
