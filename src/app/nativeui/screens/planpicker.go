@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -67,10 +68,40 @@ type PickInventory struct {
 	} `json:"plan"`
 }
 
-// PickCreated is vmware.target.created in GET /api/state.
-type PickCreated map[string]struct {
+// PickCreated is vmware.target.created in GET /api/state: each VMware
+// VM's record of the VM made for it on Scale, Nutanix or Proxmox.
+type PickCreated map[string]PickMade
+
+// PickMade is one vmTargetRecord.
+type PickMade struct {
 	Platform string `json:"platform"`
-	CutOver  bool   `json:"cutOver"`
+	// CutOver is set once the VM was cut over. The record sends a time,
+	// and the zero time while it is not cut over yet.
+	CutOver     WhenSet `json:"cutOver"`
+	PairingName string  `json:"pairingName"`
+	VM          struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"vm"`
+}
+
+// WhenSet is true for a time that is set (not Go's zero time, which the
+// app sends as 0001-01-01T00:00:00Z) or a plain true.
+type WhenSet bool
+
+func (w *WhenSet) UnmarshalJSON(b []byte) error {
+	var on bool
+	if json.Unmarshal(b, &on) == nil {
+		*w = WhenSet(on)
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	*w = WhenSet(err == nil && !t.IsZero() && t.Year() > 1)
+	return nil
 }
 
 // TargetNames is vmTargetList's names.
@@ -347,7 +378,7 @@ func (p *PlanVMPicker) cutOverBy(vm PickVM) string {
 			}
 		}
 	}
-	if c, ok := p.created[vm.ID]; ok && c.CutOver {
+	if c, ok := p.created[vm.ID]; ok && bool(c.CutOver) {
 		name := TargetNames[c.Platform]
 		if name == "" {
 			name = "Hyper-V"

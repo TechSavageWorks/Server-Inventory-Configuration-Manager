@@ -64,3 +64,48 @@ func TestNewMigrationTaskReview(t *testing.T) {
 		t.Fatal("opened", opened, m.step)
 	}
 }
+
+func TestNewMigrationPlatformQueue(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &nwAPI{pfAPI{fakeAPI{}}}
+	m := NewNewMigration(api)
+	q := make(uiThread, 64)
+	m.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), m)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	m.Start()
+	defer m.Stop()
+	q.drain(func() bool { return m.stRead && m.plans != nil })
+	m.source = "vms"
+	m.render()
+	q.drain(func() bool { return m.inv != nil && m.vmList != nil })
+	m.picks["vm-4"], m.picks["vm-5"] = true, true
+	m.Stop()
+	var tg NwTarget
+	_ = json.Unmarshal([]byte(`{"connected":true,"platform":"nutanix","server":"prism-central.example.com","iso":"receiver.iso",
+	 "inventory":{"version":"pc.2024.3","networks":[{"id":"n1","name":"Servers"},{"id":"n2","name":"DMZ"}],"storages":[{"id":"c1","name":"default-container"}]},
+	 "created":{"vm-4":{"platform":"nutanix","pairingName":"WEB01-pair","cutOver":"0001-01-01T00:00:00Z","vm":{"id":"u-1","name":"WEB01"}}},
+	 "receivers":{"vm-4":{"link":{"address":"192.0.2.41:44380"}}}}`), &tg)
+	m.st.VMware.Target = tg
+	m.target, m.method = "nutanix", "movevms"
+	m.goStep(2)
+	if m.whyNot(1) != "" {
+		t.Fatal(m.whyNot(1))
+	}
+	if txt, _, _, _ := m.tbRowState(m.pickedVMs()[0]); txt != "Paired (192.0.2.41:44380)" {
+		t.Fatal(txt)
+	}
+	u.Resize(ui.Size{W: 1366, H: 900})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "newmig-how-queue")
+	m.tb.Map["VM Network"] = nwTbNet{Network: "n2"}
+	m.tbOpen("copy", m.pickedVMs()[:1], "Nutanix AHV")
+	b, _ := json.Marshal(m.tbBody("copy", m.pickedVMs()[:1]))
+	if string(b) != `{"action":"copy","confirm":"1","ejectMedia":true,"networkMap":{"VM Network":{"network":"n2","vlan":0}},"quiesce":true,"template":{"bus":"virtio","keepMac":false,"nicModel":"virtio","storage":""},"vmIds":["vm-4"]}` {
+		t.Fatal(string(b))
+	}
+	if got := m.cutOverBy(m.pickedVMs()[0]); got != "" {
+		t.Fatal("zero cutover time read as cut over:", got)
+	}
+}

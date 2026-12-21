@@ -25,8 +25,16 @@ type NwTarget struct {
 		Thumbprint string `json:"thumbprint"`
 	} `json:"certificate"`
 	Inventory *struct {
-		Version string `json:"version"`
+		Version  string     `json:"version"`
+		Storages []NwChoice `json:"storages"`
+		Networks []NwChoice `json:"networks"`
 	} `json:"inventory"`
+	Receivers map[string]struct {
+		Link struct {
+			Address string `json:"address"`
+		} `json:"link"`
+	} `json:"receivers"`
+	Batch *NwBatch `json:"batch"`
 }
 
 // vmTargetNames is vmTargetList's names.

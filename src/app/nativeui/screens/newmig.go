@@ -175,6 +175,7 @@ type NwState struct {
 		Account         string         `json:"account"`
 		HostStorage     NwStorage      `json:"hostStorage"`
 		HvRemote        *NwHvRemote    `json:"hvRemote"`
+		Move            *NwMoveLast    `json:"move"`
 		Target          NwTarget       `json:"target"`
 	} `json:"vmware"`
 }
@@ -292,7 +293,11 @@ type NewMigration struct {
 
 	// as is the /api/servers answer the Jobs-ending ways read (nwAs);
 	// planChoice is nw.other.planChoice: new or an existing plan's id.
-	as         *JobsState
+	as *JobsState
+	// tb is nw.tb, the platform queue's settings; tbMsg its last answer.
+	tb         *nwTb
+	tbMsg      string
+	tbMsgBad   bool
 	asAsked    bool
 	planChoice string
 
@@ -522,7 +527,7 @@ func (m *NewMigration) signature() string {
 	}
 	sort.Strings(keys)
 	s := fmt.Sprint(m.step, "|", m.invKey, "|", v.Running, "|", v.Status, "|", v.CanPrepare, "|", v.HyperVHere, "|", np, "|", strings.Join(keys, ","), "|", m.stRead)
-	if m.step == 1 {
+	if m.step == 1 || m.step == 2 {
 		b, _ := json.Marshal(v.HostStorage)
 		t, _ := json.Marshal(v.Target)
 		s += "|" + string(b) + "|" + m.hvSig() + fmt.Sprint("|", v.Action, "|", v.Message) + "|" + string(t)
@@ -1010,7 +1015,7 @@ func (m *NewMigration) cutOverBy(vm NwVM) string {
 			}
 		}
 	}
-	if c, ok := m.st.VMware.Target.Created[vm.ID]; ok && c.CutOver {
+	if c, ok := m.st.VMware.Target.Created[vm.ID]; ok && bool(c.CutOver) {
 		name := TargetNames[c.Platform]
 		if name == "" {
 			name = "Hyper-V"
