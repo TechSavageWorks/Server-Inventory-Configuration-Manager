@@ -84,6 +84,8 @@ type Plan struct {
 type PlansState struct {
 	Plans    []Plan    `json:"plans"`
 	BootRuns []BootRun `json:"bootRuns"`
+	// ReplicaChecks is mpState.replicaChecks (rule 216).
+	ReplicaChecks ReplicaChecks `json:"replicaChecks"`
 }
 
 // PlanTiles is mpTiles: filter, label and tone.
@@ -618,6 +620,8 @@ type PlanSettings struct {
 	del       *ui.Button
 	gobar     *GoBar
 	bootBtn   *ui.Button
+	rckBtn    *ui.Button
+	rck       *ReplicaChecksWin
 	bootStrip *BootStrip
 	boot      *BootOrder
 	status    *ui.Label
@@ -647,10 +651,12 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.bootBtn = ui.SecondaryButton("Boot order…", "", func() { s.openBootOrder() })
 	s.bootBtn.Tooltip = "Cut over or test the plan's VMs in groups, one group after another, each waiting until the one before is ready"
 	s.bootStrip = newBootStrip(s)
+	s.rckBtn = ui.SecondaryButton("Replica checks…", "", func() { s.openReplicaChecks() })
+	s.rckBtn.Tooltip = "Start copies as isolated test VMs on a schedule, check them and remove them again"
 	titleRow := ui.HBox(8, s.title,
 		later("Cutover actions…", "", "Scripts and checks run before and after each cutover. Opens in the native window in a later step."),
 		s.bootBtn,
-		later("Replica checks…", "", "Checks run on each new VM after the cutover. Opens in the native window in a later step."))
+		s.rckBtn)
 	s.settings = ui.Text("", 10.5, ui.WeightNormal, ui.ToneMuted)
 	s.advice = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
 	s.advice.Wrap = true
@@ -802,6 +808,9 @@ func (s *PlanSettings) apply() {
 	s.bootStrip.show(p, BootRunOf(s.state, p.ID), now)
 	if s.boot != nil && s.boot.id == p.ID && !s.boot.dirty && !s.boot.closed {
 		s.boot.reload(p)
+	}
+	if s.rck != nil && s.rck.id == p.ID && !s.rck.closed {
+		s.rck.runsAndStop()
 	}
 	s.gobar.Waves = Waves(*p, now)
 	s.gobar.Hidden = len(s.gobar.Waves) == 0
