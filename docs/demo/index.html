@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.34" lang="en">
+<html data-demo-version="3.6.38" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -557,7 +557,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .restore-dialog-error{margin-top:calc(8*var(--sp));color:#a33b3b;font-size:max(10.5px,calc(12*var(--fz)));font-weight:600}
 .cfm-tick{display:flex;align-items:flex-start;gap:calc(8*var(--sp));margin-top:calc(8*var(--sp));font-size:max(10.5px,calc(12.5*var(--fz)));font-weight:600;color:#23334b;line-height:1.35;cursor:pointer}.cfm-tick input[type=checkbox]{margin:2px 0 0!important;flex:0 0 auto!important;width:15px!important;min-width:0!important;max-width:none!important;height:15px!important;display:inline-block!important;padding:0!important}
 .cfm-hint{color:#5b6b80;font-size:max(10.5px,calc(12*var(--fz)))}
-.cfm-styles{border:0;margin:0;padding:0;display:grid;gap:calc(8*var(--sp))}#settingsDialog{width:min(820px,calc(100vw - 32px))}.set-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2) var(--s3);align-items:start}.set-grid.set-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.set-grid .vm-field{margin-top:0;min-width:0}.set-grid .vm-field input,.set-grid .vm-field select{width:100%;max-width:none;box-sizing:border-box;height:calc(32*var(--fz))}@media (max-width:760px){.set-grid,.set-grid.set-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}}.set-general{gap:var(--s2)}.set-status{margin:var(--s1) 0 var(--s3)}.set-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,250px);grid-template-rows:auto auto;column-gap:var(--s3);row-gap:2px;align-items:center;padding:var(--s1) 0;border-bottom:1px solid #e3e8ef}.set-row:last-child{border-bottom:0}.set-name{grid-column:1;grid-row:1;font-weight:600;color:#23334b}.set-row select{grid-column:2;grid-row:1/3;width:100%}.set-hint{grid-column:1;grid-row:2;color:#5b6b80;font-size:max(10.5px,calc(12*var(--fz)))}.cfm-styles legend{font-weight:650;color:#23334b;margin-bottom:calc(6*var(--sp));padding:0}
+.cfm-styles{border:0;margin:0;padding:0;display:grid;gap:calc(8*var(--sp))}#settingsDialog{width:min(820px,calc(100vw - 32px))}.set-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2) var(--s3);align-items:start}.set-grid.set-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.set-grid .vm-field{margin-top:0;min-width:0}.set-grid .vm-field input:not([type=checkbox]):not([type=radio]),.set-grid .vm-field select{width:100%;max-width:none;box-sizing:border-box;height:calc(32*var(--fz))}@media (max-width:760px){.set-grid,.set-grid.set-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}}.set-general{gap:var(--s2)}.set-status{margin:var(--s1) 0 var(--s3)}.set-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,250px);grid-template-rows:auto auto;column-gap:var(--s3);row-gap:2px;align-items:center;padding:var(--s1) 0;border-bottom:1px solid #e3e8ef}.set-row:last-child{border-bottom:0}.set-name{grid-column:1;grid-row:1;font-weight:600;color:#23334b}.set-row select{grid-column:2;grid-row:1/3;width:100%}.set-hint{grid-column:1;grid-row:2;color:#5b6b80;font-size:max(10.5px,calc(12*var(--fz)))}.cfm-styles legend{font-weight:650;color:#23334b;margin-bottom:calc(6*var(--sp));padding:0}
 .cfm-style{display:flex;gap:calc(10*var(--sp));align-items:flex-start;border:1px solid #d6dde8;border-radius:9px;padding:calc(8*var(--sp)) calc(10*var(--sp));cursor:pointer}.cfm-style input{margin-top:calc(3*var(--sp))}.cfm-style span{display:grid;gap:2px}.cfm-style small{color:#5b6b80;font-size:max(10.5px,calc(12*var(--fz)))}.cfm-style:has(input:checked){border-color:#2f6fb5;background:#f2f7fd}
 .danger-primary{background:#c2412d;box-shadow:none}.danger-primary:hover:not(:disabled){background:#a63523}
 /* Migrate: a four-step file share move from an old server to this server. */
@@ -1396,8 +1396,26 @@ body{background:#f3f5f9;color:#1b2333}
  .tool-nav .tool-desc,.tool-nav .tool-item.active .tool-desc,.tool-nav .tool-runs,.tool-nav .tool-item:not(.active) .tool-runs{display:none}
 }
 /* Replica checks (rule 216) */
-.rck-dialog{width:min(900px,96vw)}
-.rck-days,.rck-which,.rck-vms{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s2)}
+/* Replica checks dialog (rule 360): one row of time, wait and day toggles, inputs lined up, Save and Run pinned in the footer. */
+.rck-dialog{width:min(900px,calc(100vw - 32px))}
+.rck-dialog .rck-body{padding-bottom:var(--s2)}
+.rck-dialog .vm-field{margin-top:0;min-width:0}
+.rck-dialog .vm-field input[type=text],.rck-dialog .vm-field input[type=time],.rck-dialog .vm-field input[type=number]{width:100%;max-width:none;box-sizing:border-box}
+.rck-dialog .vm-field input[type=time]{height:28px;min-height:28px;padding:0 8px;border:1px solid var(--line-strong);border-radius:6px;background-color:var(--surface);color:var(--ink);font:12px/26px var(--sd-ui)}
+.rck-when{display:grid;grid-template-columns:minmax(130px,180px) minmax(130px,180px) minmax(0,1fr);gap:var(--s2) var(--s3);align-items:end}
+.rck-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2) var(--s3);align-items:end}
+@media (max-width:900px){.rck-when{grid-template-columns:repeat(2,minmax(0,1fr))}.rck-days-field{grid-column:1/-1}}@media (max-width:600px){.rck-pair{grid-template-columns:minmax(0,1fr)}}
+.rck-days{display:flex;flex-wrap:wrap;gap:var(--s1)}
+.rck-day{display:inline-flex;align-items:center;gap:6px;height:28px;box-sizing:border-box;padding:0 9px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);white-space:nowrap;cursor:pointer;font:500 12px/1.2 var(--sd-ui)}
+.rck-day input{width:15px;height:15px;margin:0;flex:none;accent-color:var(--primary)}
+.rck-day:hover{border-color:var(--primary)}
+.rck-day:has(input:checked){border-color:var(--primary);background:var(--primary-soft);color:var(--on-primary-soft);font-weight:600}
+.rck-day:has(input:focus-visible){outline:2px solid var(--primary);outline-offset:1px}
+.rck-which,.rck-vms{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3)}
+.rck-which .vm-check,.rck-vms .vm-check{margin-top:0;overflow-wrap:normal;white-space:nowrap}
+.rck-script-note{margin:calc(-1*var(--s1)) 0 0}
+.rck-foot{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);padding:calc(10*var(--sp)) calc(18*var(--sp));border-top:1px solid var(--line);background:inherit}
+.rck-foot .as-why{flex:1 1 12em;min-width:0}
 .rck-vms{max-height:9em;overflow:auto;margin-top:var(--s1)}
 .rck-vms.rck-off{opacity:.55}
 .rck-head{margin:var(--s3) 0 var(--s1);font-size:max(10.5px,calc(14*var(--fz)))}
@@ -6056,6 +6074,9 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
 .kpi-tile.is-zero[aria-pressed="true"],
 .mp-stat.is-zero[aria-pressed="true"],
 .rp-stat.is-zero[aria-pressed="true"] { border-color: #2563eb; background: #eff6ff; }
+/* A count of 0 in Plan settings has nothing to show, so it does not look clickable (rule 356). */
+.mp-stat:disabled, .mp-stat:disabled:hover { cursor: default; box-shadow: none; opacity: 1; }
+.mp-stat.is-zero:disabled:hover { background: #f1f4f8; border-color: #e4e8ef; }
 
 .dock-top:has(.bw-panel[open]),
 .dock-top.bw-has-open { z-index: 35; }
@@ -7690,6 +7711,16 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
 #statusTheme::after { content: "Theme: Light"; }
 :root[data-theme="dark"] #statusTheme::after { content: "Theme: Dark"; }
 .footer.status-bar .sd-status-bw { margin-right: 8px; }
+/* Network now in the status bar opens upward: the toolbar popover opens down, which put it below the window (James 2026-12-21, "clicking the network now at the bottom does nothing"). */
+.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; z-index: 70; }
+/* Network now popovers never scroll (James 2026-12-21, "Network display should never have to scroll"): the status bar's nowrap no longer reaches them, text wraps inside the popover's width and the list shows the busiest rows that fit (BW_POP_ROWS). */
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body { white-space: normal; max-height: none; overflow: visible; }
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-scale, .bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-note { overflow-wrap: anywhere; }
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-keys { flex-wrap: wrap; }
+.bw-host.as-bw-inline .bw-list li.bw-more { color: #5b6b7f; font-size: max(10.5px, calc(11 * var(--fz))); }
+.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body.bw-pop-left { left: 0; right: auto; }
+.footer.status-bar .sd-status-bw .bw-panel > summary::after { transform: rotate(-135deg); margin-top: 2px; }
+.footer.status-bar .sd-status-bw .bw-panel[open] > summary::after { transform: rotate(45deg); margin-top: -2px; }
 /* Plans: no second row; About opens from Settings */
 #tabServers > .restore-wrap > .card > .card-header:not(:has(.tool-info:not(.hidden))) { display: none; }
 #tabServers .card-title-row.sd-title-tabs { display: none; }
@@ -7891,6 +7922,45 @@ html body .tool-pane.sd-pane-drawer { position: fixed; top: var(--sd-pd-top, 40p
   background: var(--bg, #f6f7f9); border-left: 1px solid var(--line, #dde3ea); box-shadow: -8px 0 24px rgba(16,24,40,.14); padding: 0 12px 12px; box-sizing: border-box; overflow: auto; }
 html body .tool-pane.sd-pane-drawer > .sd-pd-head { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 44px; margin: 0 -12px 8px; padding: 0 12px; border-bottom: 1px solid var(--line, #dde3ea); background: var(--surface, #fff); }
 html body #tabPlans[data-pd-mode="settings"] #mpFilterBar, html body #tabPlans[data-pd-mode="settings"] .mp-table, html body #tabPlans[data-pd-mode="settings"] #mpBar, html body #tabPlans[data-pd-mode="settings"] #mpAllPlans { display: none !important; }
+/* Plan settings explains itself (rule 364): sized to its content, a one-line purpose, progress, setting cards and grouped actions. */
+html body #tabPlans.sd-pane-drawer { width: min(780px, calc(100vw - 48px)); }
+.mp-purpose { display: none; }
+html body #tabPlans[data-pd-mode="settings"] .mp-purpose { display: block; margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+html body #tabPlans[data-pd-mode="settings"] #mpDetailSettings { display: none !important; }
+html body #tabPlans[data-pd-mode="settings"] #mpDetail { gap: 10px; }
+html body #tabPlans[data-pd-mode="settings"] #mpDock { position: static; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.mp-title-row .mp-chip { flex: 0 0 auto; }
+.mp-progress-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.mp-prog-head { display: flex; align-items: baseline; gap: 8px; }
+.mp-prog-big { font-size: 20px; font-weight: 700; line-height: 1.1; color: var(--ink); }
+.mp-prog-of { font-size: 12.5px; color: var(--ink-2); }
+.mp-prog-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.mp-prog-seg { display: block; height: 100%; min-width: 4px; }
+.mp-prog-seg.good { background: var(--success); }
+.mp-prog-seg.insync { background: var(--primary); }
+.mp-prog-seg.active { background: #60A5FA; }
+.mp-prog-seg.warn { background: var(--warning); }
+.mp-prog-seg.bad { background: var(--danger); }
+.mp-prog-seg.wait { background: var(--line-strong); }
+.mp-prog-line { font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.mp-sec-head { margin: 6px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+.mp-setcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.mp-setcard { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.mp-setcard-label { padding-right: 52px; font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.mp-setcard-value { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-setcard-sub { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html body .mp-setcard .mp-setcard-edit { position: absolute; top: 8px; right: 10px; min-height: 0; height: auto; padding: 0; font-size: 11.5px; }
+.mp-actgroups { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.mp-actgroup { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.mp-actgroup.hidden { display: none; }
+.mp-actgroup h6 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.mp-actnote { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--ink-2); }
+.mp-actrow { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+html body .mp-actrow > button.mp-gobar { flex-wrap: wrap; row-gap: 4px; height: auto !important; min-height: 30px; padding-top: 4px; padding-bottom: 4px; }
+html body .mp-actrow > .mp-gobar .mp-gopills { flex-wrap: wrap; overflow: visible; }
+html body .mp-actrow > button { justify-content: flex-start; width: 100%; min-height: 30px; height: auto; margin: 0; text-align: left; }
+html body .mp-actrow > .mp-gobar { margin-left: 0; }
+html body .mp-actrow > button.hidden { display: none; }
 html body #asToolbar #asPlanSettings.sd-no-plans { display: none; }
 html body .sd-pd-title { margin: 0; font: 600 14px/1 var(--sd-ui, inherit); color: var(--ink, #101828); }
 html body .sd-pd-head .sd-runbook-btn { margin-left: auto; height: 28px; }
@@ -7937,6 +8007,28 @@ html body #migMoreTools { display: none !important; }
 /* What to collect: the Setup / Collection / Report steps repeated the tabs above (James 2026-12-17: one way in). */
 html body #tabSetup .setup-layout > .sidebar { display: none; }
 html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
+/* Gentle motion (rule 357, James 2026-12-21): drawers slide in, windows and menus fade and settle,
+   tab contents fade in. Only while html has ui-motion (Help > Settings > Animations; Automatic
+   leaves them off on Remote Desktop, Server Core, slow computers and when Windows hides animations).
+   Opening only, never closing, so nothing waits for an animation; controls work from the first frame.
+   Only opacity and transform move, so nothing on the page shifts. No fill mode: once done, the
+   element keeps no transform or opacity that could change how fixed drawers inside it sit. */
+:root { --ui-ease: cubic-bezier(0.16, 1, 0.3, 1); --ui-t-drawer: 180ms; --ui-t-window: 160ms; --ui-t-pop: 120ms; --ui-t-tab: 140ms; }
+@keyframes uiDrawerIn { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes uiWindowIn { from { opacity: 0; transform: translateY(6px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes uiPopIn { from { opacity: 0; transform: translateY(-3px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes uiFadeIn { from { opacity: 0; } to { opacity: 1; } }
+html:not(.ui-motion) dialog[open], html:not(.ui-motion) dialog[open]::backdrop, html:not(.ui-motion) .act-pop,
+html:not(.ui-motion) .app-menu-pop, html:not(.ui-motion) .state-dd-menu, html:not(.ui-motion) .app-notice.app-toast { animation: none !important; }
+html.ui-motion dialog[open], html.ui-motion #settingsDialog.set-tabbed[open] { animation: uiWindowIn var(--ui-t-window) var(--ui-ease); }
+html.ui-motion dialog[open]::backdrop { animation: uiFadeIn var(--ui-t-window) ease-out; }
+html.ui-motion dialog.drawer-dialog[open], html.ui-motion dialog.drawer-dialog.mh-drawer-dialog[open],
+html.ui-motion .tool-pane.sd-pane-drawer, html.ui-motion .sd-fix-drawer:not([hidden]),
+html.ui-motion .ui-enter-drawer { animation: uiDrawerIn var(--ui-t-drawer) var(--ui-ease); }
+html.ui-motion .act-pop, html.ui-motion .app-menu-pop, html.ui-motion .state-dd-menu,
+html.ui-motion .ctx-menu { animation: uiPopIn var(--ui-t-pop) var(--ui-ease); }
+html.ui-motion .tab-panel.active, html.ui-motion .tool-pane.active:not(.sd-pane-drawer), html.ui-motion .set-panel:not([hidden]),
+html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animation: uiFadeIn var(--ui-t-tab) ease-out; }
 </style>
 </head>
 <body>
@@ -7947,7 +8039,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.6.34. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.38. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="secondary-button hidden" id="updateLaterButton" type="button" title="Hides this update for 24 hours. Help, Settings, Updates still shows it.">Remind me tomorrow</button>
@@ -9220,6 +9312,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Migration plans</div><div class="card-subtitle">Move a group of VMs from any platform Discovery reads to this Hyper-V host together. A plan copies every VM while it runs, keeps the copies in sync on a schedule, lets you test any VM on an isolated copy, and cuts VMs over now or at a time you choose. Nothing is installed in the VMs.</div></div></div>
         <div class="card-body mp-body">
+          <p class="mp-purpose" id="mpPurpose">Settings and actions for the whole plan. Each VM's own progress and tools are in its row in the Jobs list.</p>
           <div class="restore-alert warning hidden" id="mpBlocked" role="status"></div>
           <div class="mp-signin hidden" id="mpSignIn"></div>
           <div class="mp-signin hidden" id="mpHvConnect" data-hv-wait="mp"></div>
@@ -9283,20 +9376,30 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
             <div class="migrate-inline-status" id="mpNewStatus" role="status" aria-live="polite"></div>
           </section>
           <section class="hidden dock-list" id="mpDetail" aria-labelledby="mpDetailTitle">
-            <div class="mp-title-row"><h4 class="mp-heading" id="mpDetailTitle"></h4><button class="secondary-button" id="mpCutoverButton" type="button" aria-haspopup="dialog" title="New addresses, DNS records, services, a command and scripts at each VM's cutover">Cutover actions…</button><button class="secondary-button" id="mpBootButton" type="button" aria-haspopup="dialog" title="Cut over or test the plan's VMs in groups, one group after another, each waiting until the one before is ready">Boot order…</button><button class="secondary-button" id="mpRckButton" type="button" aria-haspopup="dialog" title="Start copies as isolated test VMs on a schedule, check them and remove them again">Replica checks…</button></div>
+            <div class="mp-title-row"><h4 class="mp-heading" id="mpDetailTitle"></h4><span class="mp-chip hidden" id="mpDetailState"></span></div>
             <div class="bo-strip hidden" id="mpBootStrip" role="status" aria-live="polite"></div>
             <div class="vm-note clip-line" id="mpDetailSettings" data-clip-key="mpsettings" tabindex="0" role="button" aria-expanded="false" title="Show every setting"></div>
             <div class="mp-advice" id="mpAdvice" role="status"></div>
             <div class="cp-banner hidden" data-cp-banner="mp" role="status"></div>
-            <div class="dock-top" id="mpDock" aria-label="Plan summary and actions">
+            <div class="mp-progress-card" id="mpProgress" aria-label="Plan progress"></div>
+            <div class="dock-top" id="mpDock" aria-label="Plan summary">
               <div class="mp-summary" id="mpSummary" aria-label="Plan summary"></div>
-              <div class="dock-row"><button class="secondary-button" id="mpSyncAll" type="button">Sync all now</button><button class="secondary-button" id="mpPause" type="button">Pause</button><button class="secondary-button" id="mpEdit" type="button">Change settings</button><button class="secondary-button" id="mpCustomer" type="button" title="Label this plan with the customer or site it belongs to">Customer or site&hellip;</button><button class="secondary-button" id="mpDelete" type="button">Delete plan</button><button class="secondary-button mp-gobar hidden" id="mpGoBar" type="button" aria-haspopup="dialog" aria-label="Ready to cut over? Open each wave's checks"><span id="mpGoTitle">Ready to cut over?</span><span class="mp-gopills" id="mpGoPills"></span></button><div class="bw-host as-bw-inline mp-bw-inline" id="mpBwBox" data-bw="mp"></div></div>
+              <div class="dock-row mp-bw-row"><div class="bw-host as-bw-inline mp-bw-inline" id="mpBwBox" data-bw="mp"></div></div>
             </div>
+            <h5 class="mp-sec-head" id="mpSetHead">Settings</h5>
+            <div class="mp-setcards" id="mpSetCards" aria-labelledby="mpSetHead"></div>
+            <h5 class="mp-sec-head" id="mpActHead">Actions</h5>
+            <div class="mp-actgroups" aria-labelledby="mpActHead">
+              <section class="mp-actgroup" id="mpRunGroup" aria-labelledby="mpRunHead"><h6 id="mpRunHead">Run</h6><p class="mp-actnote">Copies keep every VM in sync until its cutover.</p><div class="mp-actrow"><button class="secondary-button" id="mpSyncAll" type="button">Sync all now</button><button class="secondary-button" id="mpPause" type="button">Pause</button></div></section>
+              <section class="mp-actgroup" id="mpCutGroup" aria-labelledby="mpCutHead"><h6 id="mpCutHead">Cutover</h6><p class="mp-actnote">What happens when the VMs move, and in what order.</p><div class="mp-actrow"><button class="secondary-button" id="mpCutoverButton" type="button" aria-haspopup="dialog" title="New addresses, DNS records, services, a command and scripts at each VM's cutover">Cutover actions…</button><button class="secondary-button" id="mpBootButton" type="button" aria-haspopup="dialog" title="Cut over or test the plan's VMs in groups, one group after another, each waiting until the one before is ready">Boot order…</button><button class="secondary-button" id="mpRckButton" type="button" aria-haspopup="dialog" title="Start copies as isolated test VMs on a schedule, check them and remove them again">Replica checks…</button><button class="secondary-button mp-gobar hidden" id="mpGoBar" type="button" aria-haspopup="dialog" aria-label="Ready to cut over? Open each wave's checks"><span id="mpGoTitle">Ready to cut over?</span><span class="mp-gopills" id="mpGoPills"></span></button></div></section>
+              <section class="mp-actgroup" id="mpPlanGroup" aria-labelledby="mpPlanHead"><h6 id="mpPlanHead">Plan</h6><p class="mp-actnote">Change, document or remove the whole plan.</p><div class="mp-actrow"><button class="secondary-button" id="mpEdit" type="button">Change settings</button><button class="secondary-button" id="mpRunbook" type="button" title="Waves, network map and the runbook (HTML and Word)">Runbook and network map&hellip;</button><button class="secondary-button" id="mpCustomer" type="button" title="Label this plan with the customer or site it belongs to">Customer or site&hellip;</button><button class="secondary-button" id="mpDelete" type="button">Delete plan</button></div></section>
+            </div>
+            <div class="migrate-inline-status" id="mpStatus" role="status" aria-live="polite"></div>
             <div class="mp-filter-bar hidden" id="mpFilterBar"></div>
             <table class="vm-table mp-table dp-table"><thead><tr><th><input type="checkbox" id="mpAllRows" aria-label="Select every VM shown"></th><th>VM</th><th class="mp-plan-col">Plan</th><th>Wave</th><th>State</th><th>Last sync</th><th>Next</th><th>Cutover</th></tr></thead><tbody id="mpRows"></tbody></table>
             <div class="dock-bar" id="mpBar" aria-labelledby="mpSelCount">
               <div class="dock-row"><span class="dock-count" id="mpSelCount">No VMs selected.</span><div class="dock-actions" id="mpActions" aria-label="Actions on the selected VMs"><button class="primary-button" id="mpCutOpen" type="button" aria-haspopup="dialog" data-dp-order="10">Cut over…</button><button class="secondary-button" id="mpSyncSel" type="button" data-dp-order="30">Sync selected now</button><button class="secondary-button" id="mpOwnSel" type="button" title="Give the selected VMs settings of their own, or put them back on the plan's" data-dp-order="45">Settings of selected…</button><button class="secondary-button" id="mpCutCancel" type="button" data-dp-order="48">Cancel scheduled cutover</button><button class="secondary-button danger-button" id="mpRemoveSel" type="button" data-dp-order="90">Take out of the plan</button></div></div>
-              <div class="migrate-inline-status" id="mpStatus" role="status" aria-live="polite"></div>
+              
             </div>
           </section>
           <dialog class="shortcuts-dialog act-dialog hidden" id="mpCutForm" aria-labelledby="mpCutTitle">
@@ -10466,7 +10569,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.34</strong> · Collector <strong>v3.6.34</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.38</strong> · Collector <strong>v3.6.38</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11128,24 +11231,25 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
 </dialog>
 <dialog class="shortcuts-dialog act-dialog rck-dialog" id="rckDialog" aria-labelledby="rckTitle">
   <div class="shortcuts-head"><h2 id="rckTitle">Replica checks</h2><button class="secondary-button" id="rckClose" type="button">Close</button></div>
-  <div class="about-body">
+  <div class="about-body rck-body">
     <p class="migrate-help">Each check starts a VM's copy as an isolated test VM, waits for Windows, reads its heartbeat, services, pings and SQL Server or domain controller roles, runs your check script if you choose one, writes a report, then removes the test VM. Nothing changes on the old server or the copies.</p>
     <label class="vm-check"><input type="checkbox" id="rckEnabled"> Check this plan's copies on a schedule</label>
-    <div class="set-grid set-grid-3">
+    <div class="rck-when">
       <label class="vm-field"><span>At (this computer's time)</span><input type="time" id="rckAt" value="02:00"></label>
       <label class="vm-field"><span>Wait for Windows (minutes)</span><input type="number" id="rckBoot" min="5" max="60" value="15"></label>
-      <div class="vm-field"><span>On these days (none ticked is every day)</span><div class="rck-days" id="rckDays"></div></div>
+      <div class="vm-field rck-days-field"><span id="rckDaysLabel">On these days (none ticked is every day)</span><div class="rck-days" id="rckDays" role="group" aria-labelledby="rckDaysLabel"></div></div>
     </div>
     <div class="vm-field"><span>Which VMs</span><div class="rck-which"><label class="vm-check"><input type="radio" name="rckWhich" id="rckWhichAll" value="all" checked> Every VM in sync</label><label class="vm-check"><input type="radio" name="rckWhich" id="rckWhichSome" value="some"> Only the VMs ticked here</label></div><div class="rck-vms" id="rckVms"></div></div>
-    <div class="set-grid">
-      <label class="vm-field"><span>Services that must be running (comma separated, optional)</span><input type="text" id="rckServices" autocomplete="off" placeholder="W3SVC, MSSQLSERVER"></label>
-      <label class="vm-field"><span>Ping from inside the test VM (needs a test switch)</span><input type="text" id="rckPing" autocomplete="off" placeholder="10.0.0.1"></label>
+    <div class="rck-pair">
+      <label class="vm-field"><span>Services that must be running (optional)</span><input type="text" id="rckServices" autocomplete="off" placeholder="W3SVC, MSSQLSERVER" title="Service names, separated by commas"></label>
+      <label class="vm-field"><span>Ping from inside the test VM (needs a test switch)</span><input type="text" id="rckPing" autocomplete="off" placeholder="10.0.0.1" title="Addresses to ping from inside the test VM, separated by commas"></label>
     </div>
-    <label class="vm-field"><span>Check script (optional, a .ps1 run inside the test VM: an error, $false or a FAIL line fails it, a WARN line asks for a look)</span><input type="text" id="rckScript" autocomplete="off" aria-label="Check script"></label>
-    <div class="migrate-row"><button class="primary-button" id="rckSave" type="button">Save</button><button class="secondary-button" id="rckRunNow" type="button">Run the checks now</button><button class="secondary-button hidden" id="rckStop" type="button">Stop</button><span class="as-why" id="rckStatus" role="status"></span></div>
+    <label class="vm-field rck-script"><span>Check script (optional, a .ps1 run inside the test VM)</span><input type="text" id="rckScript" autocomplete="off" aria-label="Check script"></label>
+    <p class="vm-note rck-script-note">An error, $false or a FAIL line fails the check. A WARN line asks you to take a look.</p>
     <h3 class="rck-head">Recent checks</h3>
     <div class="rck-runs" id="rckRuns"></div>
   </div>
+  <div class="rck-foot"><button class="primary-button" id="rckSave" type="button">Save</button><button class="secondary-button" id="rckRunNow" type="button">Run the checks now</button><button class="secondary-button hidden" id="rckStop" type="button">Stop</button><span class="as-why" id="rckStatus" role="status"></span></div>
 </dialog>
 <dialog class="shortcuts-dialog pt-dialog act-dialog ri-dialog" id="riDialog" aria-labelledby="riTitle">
   <div class="shortcuts-head"><h2 id="riTitle">Re-IP rule sets</h2><button class="secondary-button" id="riClose" type="button">Close</button></div>
@@ -11319,12 +11423,13 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       <section class="set-panel" id="setPanelGeneral" role="tabpanel" aria-labelledby="setTabGeneral" data-set-panel="general">
         <div class="set-panel-head">
           <h3 class="set-panel-title">General</h3>
-          <p class="set-panel-desc">Confirmation prompts, time display, theme appearance, and automatic role detection.</p>
+          <p class="set-panel-desc">Confirmation prompts, time display, theme appearance, animations, and automatic role detection.</p>
         </div>
         <fieldset class="cfm-styles set-general" id="generalSettings"><legend class="sr-only">General</legend>
           <div class="set-row"><label class="set-name" for="cfmStyleSelect">Before an action changes a server, VM, plan or job</label><select id="cfmStyleSelect" data-setting="confirmStyle" aria-describedby="cfmStyleHint"><option value="tick">Tick a box (recommended)</option><option value="prompt">Ask in a dialog</option><option value="typed">Type the name</option><option value="none">Don't ask</option></select><small class="set-hint" id="cfmStyleHint"></small></div>
           <div class="set-row"><label class="set-name" for="timeFormatSelect">Show times as</label><select id="timeFormatSelect" data-setting="timeFormat" aria-describedby="timeFormatHint"><option value="12">12-hour (11:45 PM)</option><option value="24">24-hour (23:45)</option></select><small class="set-hint" id="timeFormatHint"></small></div>
           <div class="set-row"><label class="set-name" for="themeSelect">Appearance</label><select id="themeSelect" data-setting="theme" aria-describedby="themeHint"><option value="">Follow Windows</option><option value="light">Light</option><option value="dark">Dark</option></select><small class="set-hint" id="themeHint"></small></div>
+          <div class="set-row"><label class="set-name" for="motionSelect">Animations</label><select id="motionSelect" data-setting="motion" aria-describedby="motionHint"><option value="">Automatic</option><option value="on">On</option><option value="off">Off</option></select><small class="set-hint" id="motionHint"></small></div>
           <div class="set-row"><label class="set-name" for="roleDetectSelect">Find server roles</label><select id="roleDetectSelect" data-setting="roleDetect" aria-describedby="roleDetectHint"><option value="on">Automatically, inside running Windows VMs</option><option value="off">Only when I ask</option></select><small class="set-hint" id="roleDetectHint"></small></div>
         </fieldset>
         <div class="helper set-status" id="settingsStatus" role="status" aria-live="polite">Saved for your Windows account on this computer.</div>
@@ -11466,9 +11571,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
             <label class="cfm-style"><input type="checkbox" id="updateTestChannel"><span><strong>Also offer test builds (Test channel)</strong><small>Test builds hold new features before they reach a stable release. They are signed like stable releases but are tried by fewer people. With this ticked, the update bar offers whichever is newer: the newest test build or the newest stable release. Untick it to go back to stable releases only; if a test build is installed, the newest stable release is offered in its place. Nothing downloads or installs until you choose to.</small></span></label>
             <div class="helper" id="updateChannelStatus" role="status" aria-live="polite"></div>
           </fieldset>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.34</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.38</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <div class="about-actions"><button class="secondary-button" id="updPageCheck" type="button">Check for updates</button><button class="secondary-button" id="updPageReleases" type="button">Open release notes in browser</button></div>
-          <div class="about-update" id="updPageStatus" role="status" aria-live="polite"><div class="update-title" id="updPageTitle">Update status</div><div class="update-status" id="updPageText">Installed 3.6.34.</div></div>
+          <div class="about-update" id="updPageStatus" role="status" aria-live="polite"><div class="update-title" id="updPageTitle">Update status</div><div class="update-status" id="updPageText">Installed 3.6.38.</div></div>
           <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
           <div class="upd-progress hidden" id="updPageProgress"></div>
           <div class="about-actions"><button class="primary-button hidden" id="updPageDownload" type="button">Download update&hellip;</button><button class="primary-button hidden" id="updPageInstall" type="button">Install and restart&hellip;</button></div>
@@ -11482,8 +11587,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.34 · Collector v3.6.34</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.34.</div></div>
+    <div class="about-versions">Interface v3.6.38 · Collector v3.6.38</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.38.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -11614,6 +11719,46 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function themeBuild(){if(themeSheet){return;}var src=document.querySelector('style');if(!src||!src.sheet){return;}
     var css=':root[data-theme="dark"]{color-scheme:dark}'+themeRules(src.sheet.cssRules).join('\n');
     themeSheet=document.createElement('style');themeSheet.id='themeDark';themeSheet.textContent=css;document.head.appendChild(themeSheet);}
+  // Gentle motion (rule 357, James 2026-12-21): one switch for every opening animation. The CSS animates
+  // drawers, windows, menus and tabs only while html has ui-motion. Help > Settings > Animations: On and
+  // Off decide; Automatic (the default) turns them on once the first state arrives, unless Windows is set
+  // not to show animations (reduced motion), the app reports a slower computer (Remote Desktop, Server
+  // Core, two or fewer processors, under 4 GB), the page draws under about 30 frames a second, or opening
+  // animations keep stuttering; then they stay off for this session. Closing never animates, so nothing
+  // waits, and a drawer or window works from its first frame.
+  var uiMo={set:'',host:null,ready:false,slow:'',runs:[],watching:false};
+  function uiMoReduced(){try{return !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch(e){return false;}}
+  function uiMoDevice(){var c=navigator.hardwareConcurrency||0,m=navigator.deviceMemory||0;if(c&&c<=2){return 'This computer has two or fewer processors.';}if(m&&m<2){return 'This computer has little memory.';}return '';}
+  // Why Automatic leaves animations off here now, in plain words; '' when it animates.
+  function uiMoWhyOff(){if(uiMoReduced()){return 'Windows is set not to show animations.';}if(uiMo.host&&uiMo.host.low){return uiMo.host.reason||'This computer is slower.';}return uiMoDevice()||uiMo.slow;}
+  function uiMoOn(){if(!uiMo.ready||uiMo.set==='off'){return false;}return uiMo.set==='on'||!uiMoWhyOff();}
+  function uiMoApply(){var on=uiMoOn(),h=document.documentElement;if(h.classList.contains('ui-motion')!==on){h.classList.toggle('ui-motion',on);}var s=document.getElementById('motionSelect');if(s&&typeof setHintFor==='function'){setHintFor(s);}}
+  function uiMoSync(state){var ui=(state&&state.ui)||{};uiMo.set=ui.motion==='on'||ui.motion==='off'?ui.motion:'';uiMo.host=(state&&state.motionHost)||null;if(!uiMo.ready){uiMo.ready=true;setTimeout(uiMoProbe,2500);}uiMoApply();}
+  // Frame rate: the middle of 24 frames, measured once while the window is shown.
+  function uiMoProbe(){if(document.visibilityState&&document.visibilityState!=='visible'){var w=function(){if(document.visibilityState==='visible'){document.removeEventListener('visibilitychange',w);setTimeout(uiMoProbe,1000);}};document.addEventListener('visibilitychange',w);return;}
+    var gaps=[],last=0,step=function(now){if(last){gaps.push(now-last);}last=now;if(gaps.length<24){requestAnimationFrame(step);return;}gaps.sort(function(a,b){return a-b;});if(gaps[12]>34){uiMo.slow='This computer draws the page slowly.';uiMoApply();}};requestAnimationFrame(step);}
+  // Stutter: an opening animation whose frames (after its first) leave a gap over 70 ms. Three of the
+  // last six turn Automatic off for the session.
+  document.addEventListener('animationstart',function(e){if(uiMo.watching||!/^ui(Drawer|Window|Pop|Fade)In$/.test(e.animationName)){return;}uiMo.watching=true;
+    var last=0,n=0,worst=0,f=function(now){if(last){n++;if(n>1){worst=Math.max(worst,now-last);}}last=now;if(n<8){requestAnimationFrame(f);return;}uiMo.watching=false;
+      uiMo.runs.push(worst>70);if(uiMo.runs.length>6){uiMo.runs.shift();}if(!uiMo.slow&&uiMo.runs.filter(Boolean).length>=3){uiMo.slow='Animations stuttered on this computer.';uiMoApply();}};requestAnimationFrame(f);},true);
+  // Play one opening animation on an element that was already on the page (a fold that became a drawer,
+  // a tab whose contents were redrawn). The class goes when it ends.
+  function uiMoEnter(n,cls){if(!n||!document.documentElement.classList.contains('ui-motion')){return;}if(n.classList.contains(cls)){n.classList.remove(cls);void n.offsetWidth;}n.classList.add(cls);
+    var done=function(e){if(e&&e.target!==n){return;}n.classList.remove(cls);n.removeEventListener('animationend',done);};n.addEventListener('animationend',done);setTimeout(done,600);}
+  (function(){
+    // A fold or log the user opens that shows as a fixed right drawer slides in. Only a user's click
+    // counts, so a drawer the page redraws while it is open never slides in again.
+    document.addEventListener('click',function(e){var s=e.target&&e.target.closest&&e.target.closest('summary'),d=s&&s.parentNode;if(d&&d.tagName==='DETAILS'&&!d.open){d._uiOpenAt=Date.now();}},true);
+    document.addEventListener('toggle',function(e){var d=e.target;if(!d||d.tagName!=='DETAILS'||!d.open||!d._uiOpenAt){return;}var at=d._uiOpenAt;d._uiOpenAt=0;if(Date.now()-at>1000||getComputedStyle(d).position!=='fixed'){return;}uiMoEnter(d,'ui-enter-drawer');},true);
+    // A tab whose page is redrawn in place (object pages, connection tabs, consoles) fades its page in.
+    // Tabs that show a panel of their own fade in through the CSS alone.
+    document.addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest('[role="tab"]');if(!b||b.getAttribute('aria-selected')==='true'||!document.documentElement.classList.contains('ui-motion')){return;}
+      requestAnimationFrame(function(){var id=b.getAttribute('aria-controls'),p=id?document.getElementById(id):null,box=b.closest('[role="tablist"]');box=box&&box.parentElement;
+        for(var i=0;i<2&&box&&!p;i++){p=Array.prototype.filter.call(box.querySelectorAll('[role="tabpanel"]'),function(x){return x.getClientRects().length>0;})[0]||null;box=box.parentElement;}
+        if(p&&!p.contains(b)&&p.getClientRects().length){uiMoEnter(p,'ui-enter-tab');}});});
+    try{var mq=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)');if(mq&&mq.addEventListener){mq.addEventListener('change',uiMoApply);}}catch(e){}
+  })();
   function themeSetting(){var v=latestState&&latestState.ui&&latestState.ui.theme;if(typeof v!=='string'){try{v=localStorage.getItem('simm.theme')||'';}catch(e){v='';}}return v==='light'||v==='dark'?v:'';}
   function themeResolve(v){if(v==='light'||v==='dark'){return v;}try{return window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){return 'light';}}
   function themeApply(v){var t=themeResolve(v);try{localStorage.setItem('simm.theme',v||'');}catch(e){}
@@ -12364,7 +12509,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     // The cutover window opens from a plan VM's Jobs details too, while Plan settings is closed, so it lives on the page itself.
     var mcf=byId('mpCutForm');if(mcf&&mcf.parentNode!==document.body){document.body.appendChild(mcf);}
     [['tabPlans','Plan settings'],['tabHistory','History']].forEach(function(x){var pane=byId(x[0]);if(!pane){return;}var bar=el('div','sd-pd-head');bar.appendChild(el('h2','sd-pd-title',x[1]));
-      if(x[0]==='tabPlans'){var rb=el('button','secondary-button sd-runbook-btn','Runbook and network map\u2026');rb.type='button';rb.title='Waves, network map and the runbook (HTML and Word)';rb.addEventListener('click',function(){showTool('plan');});bar.appendChild(rb);}
+      // Runbook and network map is in Plan settings' own Plan group (rule 364).
+      if(x[0]==='tabPlans'){byId('mpRunbook').addEventListener('click',function(){showTool('plan');});}
       var c=el('button','secondary-button sd-pd-close','Close');c.type='button';c.title='Back to the Jobs list (Esc)';c.addEventListener('click',function(){sdPaneDrawerClose();});bar.appendChild(c);pane.insertBefore(bar,pane.firstChild);});
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-sd-drawer');if(sdPd.id===id){sdPaneDrawerClose();}else{sdPaneDrawer(id);}});});
     document.addEventListener('pointerdown',function(e){if(!sdPd.id){return;}var t=e.target,pane=byId(tools[sdPd.id].pane);if(!t||!t.closest||(pane&&pane.contains(t))||t.closest('dialog,[role=menu],.app-menu-pop,.ctx-menu,details.migrate-log-block,details#rlLogBox,details.rd-log,#alertsDrawer,.toast,.pg-banner,[data-sd-drawer]')){return;}sdPaneDrawerClose();},true);
@@ -17614,7 +17760,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(state&&state.ui){var tv=state.ui.theme||'';if(themeResolve(tv)!==themeNow){themeApply(tv);}else{try{localStorage.setItem('simm.theme',tv);}catch(e){}}}
     if(state.closing||(state.update&&state.update.status==='installing')){quiesceInterface('installing');return;}
     if(!latestState||latestState.runId!==state.runId){aclSkipPending=false;}
-    latestState=state;
+    latestState=state;uiMoSync(state);
     cfmApplyStyle();
     renderACLExport(state);
     renderUpdate(state.update,!!state.running);
@@ -18399,19 +18545,21 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     confirmStyle:{tick:'An "I understand" box beside the button says what will happen. Tick it, then press the button.',prompt:'Pressing the button opens a dialog that says what will happen, with Continue and Cancel.',typed:'Type the VM, server, plan or job name, or the number of servers.',none:'Actions run as soon as you press their button. Only for a test lab.'},
     timeFormat:{'12':'Every time in lists, details, logs and reports, in this computer\'s time zone.','24':'The same times on a 24-hour clock.'},
     theme:{'':'Light or dark, as Windows is set. It changes when Windows does.',light:'Dark text on light backgrounds.',dark:'Light text on dark backgrounds, easier on the eyes in a dark room.'},
+    motion:{'':'Drawers, windows and tabs open with a short, gentle animation, except on slower computers and over Remote Desktop.',on:'Always animate, also over Remote Desktop and on slower computers.',off:'Everything opens at once, without animation.'},
     roleDetect:{on:'Reads over PowerShell remoting, once a day per VM, which roles Windows runs (SQL Server, domain controller, DNS, DHCP, IIS, file and print sharing and more), so badges show what is real. Read only.',off:'Roles are read only by Detect roles again and the SQL Server and DC checks.'}
   };
-  function setValues(){return {confirmStyle:cfmStyle(),timeFormat:timeIs24()?'24':'12',theme:themeSetting(),roleDetect:latestState&&latestState.ui&&latestState.ui.noRoleDetect?'off':'on'};}
-  function setHintFor(sel){var h=byId(sel.getAttribute('aria-describedby'));if(h){h.textContent=(setHints[sel.getAttribute('data-setting')]||{})[sel.value]||'';}}
+  function setValues(){return {confirmStyle:cfmStyle(),timeFormat:timeIs24()?'24':'12',theme:themeSetting(),motion:uiMo.set,roleDetect:latestState&&latestState.ui&&latestState.ui.noRoleDetect?'off':'on'};}
+  function setHintFor(sel){var h=byId(sel.getAttribute('aria-describedby'));if(!h){return;}var key=sel.getAttribute('data-setting'),t=(setHints[key]||{})[sel.value]||'';
+    if(key==='motion'&&!sel.value){var why=uiMoWhyOff();t+=why?' Off here now: '+why:' On here now.';}h.textContent=t;}
   function setGeneralFill(){var v=setValues();Array.prototype.forEach.call(document.querySelectorAll('#generalSettings select[data-setting]'),function(sel){sel.value=v[sel.getAttribute('data-setting')];setHintFor(sel);});}
   byId('settingsDialog').addEventListener('change',function(e){
     var r=e.target;if(!r.matches||!r.matches('#generalSettings select[data-setting]')){return;}var key=r.getAttribute('data-setting'),before=setValues()[key],status=byId('settingsStatus'),body={};body[key]=r.value;if(key==='roleDetect'){body={noRoleDetect:r.value==='off'};}setHintFor(r);
-    if(key==='theme'){themeApply(r.value);}
+    if(key==='theme'){themeApply(r.value);}if(key==='motion'){uiMo.set=r.value;uiMoApply();}
     request('POST','/api/ui-settings',body,function(err,data){
-      if(err){status.textContent=err;status.className='helper set-status error';r.value=before;setHintFor(r);if(key==='theme'){themeApply(before);}return;}
+      if(err){status.textContent=err;status.className='helper set-status error';r.value=before;if(key==='theme'){themeApply(before);}if(key==='motion'){uiMo.set=before;uiMoApply();}setHintFor(r);return;}
       if(latestState){latestState.ui=(data&&data.ui)||Object.assign({},latestState.ui||{schema:1},body);}
       var name=r.options[r.selectedIndex].textContent;
-      status.textContent=key==='timeFormat'?'Saved. Times now show as '+fmtClock(new Date())+'.':key==='roleDetect'?'Saved. Server roles: '+name+'.':key==='theme'?'Saved. Appearance: '+name+'.':'Saved. Confirmations now: '+name+'.';status.className='helper set-status';
+      status.textContent=key==='timeFormat'?'Saved. Times now show as '+fmtClock(new Date())+'.':key==='roleDetect'?'Saved. Server roles: '+name+'.':key==='theme'?'Saved. Appearance: '+name+'.':key==='motion'?'Saved. Animations: '+name+'.':'Saved. Confirmations now: '+name+'.';status.className='helper set-status';
       if(latestState){renderState(latestState);}if(typeof renderNw==='function'&&activeTab==='wizard'){renderNw();}
       if(typeof mhRedrawForTimeFormat==='function'){mhRedrawForTimeFormat();}
     });
@@ -19460,7 +19608,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(!vm){return '';}var found='';
     vmArr(mpState&&mpState.plans).forEach(function(p){vmArr(p.vms).forEach(function(v){if(v.id===vm.id&&v.state==='done'&&!found){found='Already cut over by the migration plan '+p.name+'.';}});});
     if(found){return found;}
-    var t=(vmwareState()||{}).target||{},made=t.created&&t.created[vm.id];if(made&&made.cutOver){return 'Already cut over to '+vmTargetName(made.platform)+'.';}
+    var t=(vmwareState()||{}).target||{},made=t.created&&t.created[vm.id];if(vmMadeCutOver(made)){return 'Already cut over to '+vmTargetName(made.platform)+'.';}
     return '';
   }
   function vmMovedReason(vm){
@@ -22740,7 +22888,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(t.iso&&connected){m.appendChild(el('div','migrate-detail good','Uploaded: '+t.iso));}
       var k=vmTargetStep(section,'3. Create the VM','Same CPUs, memory, firmware and disks as on VMware (disk sizes round up). Nothing is changed if a VM with this name already exists.','On '+label);
       var dsP=dsPlatform(target);if(dsP){vmArr(vm.disks).forEach(function(d){var gb=Number(d.capacityBytes||0)/DS_GIB;if(gb>0){var row=el('div','migrate-detail','');row.setAttribute('data-ds-disk',d.label||'');row.appendChild(document.createTextNode((d.label||'Disk')+': '+dsNum(gb)+' GB as Windows counts it, '+dsNum(Number(d.capacityBytes)/dsP.bytes)+' '+(dsP.id==='scale'?'GB':'GB (binary)')+' on '+dsP.name+'. Made at the exact size, so nothing needs typing. '));var b=el('button','link-button','Disk size calculator…');b.type='button';b.addEventListener('click',function(){dsOpen({mode:'win',value:String(Math.round(gb*10)/10),system:d.bootCandidate?'1':'0',plat:dsP.id});});row.appendChild(b);k.appendChild(row);}});}
-      if(created){k.appendChild(el('div','migrate-detail good','Created on '+vmTargetName(created.platform)+' as '+created.vm.name+' ('+created.vm.id+')'+(created.cutOver?', cut over.':'.')));}
+      if(created){k.appendChild(el('div','migrate-detail good','Created on '+vmTargetName(created.platform)+' as '+created.vm.name+' ('+created.vm.id+')'+(vmMadeCutOver(created)?', cut over.':'.')));}
       k.appendChild(vmTargetInput('name','New VM name',vm.name,{max:63}));
       var inv=t.inventory||{},storages=vmArr(inv.storages),networks=vmArr(inv.networks);
       if(target==='proxmox'){k.appendChild(storages.length?vmTargetInput('storage','Storage for the disks','',{choices:storages}):vmTargetInput('storage','Storage for the disks','local-lvm'));}
@@ -22762,7 +22910,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       });
       create.disabled=create.disabled||!connected||!t.iso;k.appendChild(create);
     }
-    var autoPair=!!(created&&created.pairingName&&!created.cutOver),rcHost=section;
+    var autoPair=!!(created&&created.pairingName&&!vmMadeCutOver(created)),rcHost=section;
     if(autoPair){
       var ap=vmTargetStep(section,(creatable?'4. ':'2. ')+'Receiver',receiver?'Paired with this computer at '+receiver.link.address+'.':'Pairs by itself: the new VM carries its own pairing disc, so nothing is typed from its console. The disc is deleted at the cutover.','On the new VM');ap.setAttribute('data-target-autopair',receiver?'paired':'waiting');
       if(!receiver){ap.appendChild(el('p','migrate-help','Waiting for its receiver. The next Copy pairs it first if it has not answered yet.'));}
@@ -22799,7 +22947,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     });
     copy.setAttribute('data-dp-order','20');copy.setAttribute('data-dp-group','Move');
     cut.className='primary-button';cut.setAttribute('data-dp-order','10');cut.setAttribute('data-dp-group','Move');
-    var paired=receiver||(created&&created.pairingName&&!created.cutOver);copy.disabled=copy.disabled||!paired||!(v.canPrepare||hv);cut.disabled=cut.disabled||!paired||!(v.canPrepare||hv);
+    var paired=receiver||(created&&created.pairingName&&!vmMadeCutOver(created));copy.disabled=copy.disabled||!paired||!(v.canPrepare||hv);cut.disabled=cut.disabled||!paired||!(v.canPrepare||hv);
     row.appendChild(copy);row.appendChild(cut);if((last||created)&&typeof asOpenFor==='function'){row.appendChild(vmMovePlansButton(vm));}mv.appendChild(row);
     mv.appendChild(vmMoveProgressBox(vm));mv.appendChild(vmPrepareLiveSlot(vm));
     var extraActs=el('div','vm-move-actions dp-actions');extraActs.appendChild(rbSlot(vm.name));extraActs.appendChild(vmLogButton(vm.name));mv.appendChild(extraActs);
@@ -29228,7 +29376,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   var RDY_STATUS={pass:['ok','Pass'],warn:['warn','Review'],fail:['block','Fail'],unknown:['unknown','Unknown'],stale:['warn','Stale'],na:['ok','Not needed'],exception:['warn','Accepted'],pending:['unknown','At cutover']};
   var RDY_DECISION={ready:'Ready to cut over',review:'Ready after review',blocked:'Cutover blocked',done:'Cut over'};
   var rdyEx=null;
-  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
+  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcpartnerstart:'Start it',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
   function rdyFor(agent,id){var m=rpState&&rpState.readiness;return m?(m[agent+'/'+id]||null):null;}
   function rdyBlockText(res){var n=vmArr(res&&res.checks).filter(function(c){return c.required&&(c.status==='fail'||c.status==='unknown'||c.status==='stale');}).map(function(c){return c.title.toLowerCase();});return n.length?'these required checks have not passed: '+n.join(', ')+'.':'its readiness is blocked.';}
   function rdyDraw(box,res,opts){
@@ -29351,7 +29499,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   document.addEventListener('click',function(e){
     var b=e.target.closest&&e.target.closest('[data-rdy-act]');if(!b||!rpDetail){return;}
     var act=b.getAttribute('data-rdy-act'),agent=rpDetail.agent,id=rpDetail.id;b.disabled=true;
-    vmSetStatus('rpDetailsStatus',{ahead:'Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.',secsweep:'Comparing every item\'s permissions with the old server in the background. This can take a while; the result shows here.',refreshpass:'Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.',swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
+    vmSetStatus('rpDetailsStatus',{ahead:'Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.',secsweep:'Comparing every item\'s permissions with the old server in the background. This can take a while; the result shows here.',refreshpass:'Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.',swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcpartnerstart:'Starting SYSVOL replication on the other domain controllers, then reading the roles again.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
     rdyPost({agent:agent,id:id,action:act},function(err){b.disabled=false;if(err){vmSetStatus('rpDetailsStatus',err,true);}});
   });
   function rdyExHide(){rdyEx=null;actShow(byId('rdyExForm'),false);}
@@ -33416,6 +33564,11 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
             db.disabled=true;db.textContent=sys?'Working... (up to 15 minutes)':'Removing...';var k=rpcoKey(c);
             request('POST','/api/repl/aftercut',{agent:c.agent,job:c.id,action:x.fix},function(err,data){acCache[k]={at:Date.now(),err:err||'',checks:err?null:vmArr(data&&data.checks)};var rs=byId('rpcoResults');if(rs&&rpcoCurrent===c){acDraw(rs,c,acCache[k]);}});});});
         dr.appendChild(db);box.appendChild(dr);}
+      // Rule 359: start SYSVOL replication on the other DCs, then the rows again.
+      if(x.fix==='dcpartner'){var pr=el('div','about-actions'),pb=el('button','primary-button','Start it');pb.type='button';pb.setAttribute('data-ac-dcfix','dcpartner');
+        pb.addEventListener('click',function(){pb.disabled=true;pb.textContent='Starting...';var k=rpcoKey(c);
+          request('POST','/api/repl/aftercut',{agent:c.agent,job:c.id,action:'dcpartner'},function(err,data){acCache[k]={at:Date.now(),err:err||'',checks:err?null:vmArr(data&&data.checks)};var rs=byId('rpcoResults');if(rs&&rpcoCurrent===c){acDraw(rs,c,acCache[k]);}});});
+        pr.appendChild(pb);box.appendChild(pr);}
       // Rule 296: the read of every copied file on the moved server (the
       // cutover's "after" check) offers Check again: it reads how far a running
       // read got, and reads every copied file again once it ended.
@@ -33601,6 +33754,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var verified=!!(st&&st.review&&!st.otherMove&&lm.computer),answered=!!(verified&&st.answering&&st.computer&&!st.error);
     var moved=!!(answered&&st.moved),old=!!(answered&&!st.moved),cut=!!(answered&&st.jobState==='cut-over');
     var off=!!(verified&&!st.answering),paused=!!(old&&st.jobState==='paused'),missing=lm.busy?'Checking…':'Check again';
+    // Rule 358: a rolled-back job may Roll back again, which only tells the target servers again.
+    var retell=!!(paused&&st.cutoverAt&&!st.restoring);
     var reviewed=!!byId('lmWrites').value,isolated=byId('lmIsolated').checked,canAct=verified&&reviewed&&!lm.busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'No reply. Check the console.':missing,moved?'check':old?'ok':'auto');
@@ -33612,11 +33767,11 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     byId('lmWrites').disabled=lm.busy;byId('lmOld').disabled=lm.busy;
     byId('lmPower').classList.toggle('hidden',!off||!st.powerReady);
     byId('lmLeave').classList.toggle('hidden',!moved||!cut);
-    byId('lmRollback').classList.toggle('hidden',!old||!cut);
+    byId('lmRollback').classList.toggle('hidden',!old||!(cut||retell));
     byId('lmPower').disabled=!canAct||!off||!st.powerReady||!isolated||lm.sent==='power';
     byId('lmBmcBox').classList.toggle('hidden',!(off&&st.powerReady)&&!lm.cert);
     byId('lmLeave').disabled=!canAct||!moved||!cut||lm.sent==='leave';
-    byId('lmRollback').disabled=!canAct||!old||!cut||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=lm.busy;
+    byId('lmRollback').disabled=!canAct||!old||!(cut||retell)||!isolated||(needTick&&!byId('lmOld').checked)||lm.sent==='rollback';byId('lmCheck').disabled=lm.busy;
     var issue=lm.err||(st&&st.otherMove?'The replacement belongs to another move. Check the job and both servers.':'')||(st&&st.error)||'';
     stat.className='vm-note'+(issue?' error':'');
     stat.textContent=lm.busy?'Checking the server and job…':issue||(st&&st.note)||(paused&&st.jobMessage)||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
@@ -34913,7 +35068,20 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // Syncing), so a row never vanishes in the middle of its work.
   var asStick={filter:'',keys:{}};
   function asTileMatch(r){return asTileMatchV3(r);}
+  // Plan settings' count tiles show that plan's VMs in that state here, in
+  // their one home (James 2026-12-21: the tiles did nothing). A row shown
+  // stays shown while the filter is on, as with the stage tiles.
+  var asPlanPick=null;
+  function asPlanVM(r){var p=vmArr(mpState&&mpState.plans).filter(function(x){return x.id===r.plan;})[0];return p?vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0]||null:null;}
+  function asPlanPickMatch(r){
+    if(!asPlanPick){return true;}
+    if(r.kind!=='plan'||!r.plan||(asPlanPick.plan!=='*'&&r.plan!==asPlanPick.plan)){return false;}
+    if(asPlanPick.state==='total'||asPlanPick.keys[r.key]){return true;}
+    var v=asPlanVM(r);if(v&&mpMatches(v,asPlanPick.state)){asPlanPick.keys[r.key]=true;return true;}
+    return false;
+  }
   function asMatches(r){
+    if(!asPlanPickMatch(r)){return false;}
     if(!asTileMatch(r)&&!(asStick.filter===asFilter&&asStick.keys[r.key])){return false;}
     if(asMethodFilter&&(asMethodFilter==='job'?(r.kind!=='job'&&r.kind!=='agent'):r.kind!==asMethodFilter)){return false;}
     if(!custMatches(r.customer)){return false;}
@@ -34951,8 +35119,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(asStick.filter!==asFilter){asStick={filter:asFilter,keys:{}};}
     if(asFilter){rows.forEach(function(r){if(asTileMatch(r)){asStick.keys[r.key]=true;}});}
     var shown=asShown(),bar=byId('asFilterBar');bar.textContent='';
-    if(asFilter||asMethodFilter||asText||custFilterValue){
-      var label=asFilter?asFilterDisplayLabel(asFilter):(custFilterValue&&!asMethodFilter&&!asText?(custFilterValue===CUST_NONE?'No customer':custFilterValue):'Filtered');bar.appendChild(el('strong','',(label||'Filtered')+': '));
+    if(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick){
+      var label=asPlanPick?asPlanPick.label:asFilter?asFilterDisplayLabel(asFilter):(custFilterValue&&!asMethodFilter&&!asText?(custFilterValue===CUST_NONE?'No customer':custFilterValue):'Filtered');bar.appendChild(el('strong','',(label||'Filtered')+': '));
       bar.appendChild(document.createTextNode(vmPlural(shown.length,'server')+' of '+formatCount(rows.length)+'.'));
       var moved=shown.filter(function(r){return asFilter&&!asTileMatch(r);}).length;
       if(moved){bar.appendChild(el('span','as-sub',vmPlural(moved,'server')+' changed state since and '+(moved===1?'stays':'stay')+' in view.'));}
@@ -34960,7 +35128,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(hidden){var hb=el('span','as-filter-hidden',vmPlural(hidden,'more server')+' hidden by this filter '+(hidden===1?'is':'are')+' working now.');hb.setAttribute('data-as-hidden-working',String(hidden));bar.appendChild(hb);}
       var all=el('button','link-button','Show all');all.type='button';all.setAttribute('data-as-showall','');bar.appendChild(all);
     }
-    bar.classList.toggle('hidden',!(asFilter||asMethodFilter||asText||custFilterValue));
+    bar.classList.toggle('hidden',!(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick));
     renderAsCustomers(sum);
     renderAsSelectBy(rows);
     var body=byId('asRows'),fa=document.activeElement,fk=fa&&fa.matches&&fa.matches('#asRows tr[data-dp-id]')?fa.getAttribute('data-dp-id'):'';body.textContent='';
@@ -34987,7 +35155,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // first in their order, then replication plans by name, then the rows in
   // no plan. A head row spans the table and has no data-dp-id, so picking,
   // the details pane and sorting (inside its group) leave it alone.
-  function asFiltering(){return !!(asFilter||asMethodFilter||asText||custFilterValue);}
+  function asFiltering(){return !!(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick);}
   function asDrawGrouped(body,shown,sum){
     var plans=vmArr(sum.plans);
     if(!plans.length){shown.forEach(function(r){body.appendChild(asRowElement(r));});return;}
@@ -36671,7 +36839,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     cmdReturnFocus=null;
   }
   function asOpenFor(opts){
-    opts=opts||{};asFilter='';asMethodFilter='';byId('asMethod').value='';asText='';byId('asSearch').value='';
+    opts=opts||{};asPlanPick=null;asFilter='';asMethodFilter='';byId('asMethod').value='';asText='';byId('asSearch').value='';
     var focus=opts.key||'';
     showTool('servers');
     var apply=function(){
@@ -36698,7 +36866,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   byId('asJobFolder').addEventListener('input',asFormSync);
   byId('asSummary').addEventListener('click',function(e){var b=e.target.closest('[data-as-filter]');if(b){asSetFilter(b.getAttribute('data-as-filter'));}});
   byId('asSelCount').addEventListener('click',function(e){if(e.target.closest('[data-as-drophidden]')){asSelected().forEach(function(r){if(!asMatches(r)){delete asChosen[r.key];}});renderAs();}});
-  byId('asFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-as-showall]')){asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}if(custFilterValue){custSetFilter('');}else{renderAs();}}});
+  byId('asFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-as-showall]')){asPlanPick=null;asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}if(custFilterValue){custSetFilter('');}else{renderAs();}}});
   byId('asSearch').addEventListener('input',function(){asText=trimText(this.value);renderAs();});
   byId('asMethod').addEventListener('change',function(){asMethodFilter=this.value;renderAs();});
   byId('asSelectBy').addEventListener('change',function(){
@@ -37919,7 +38087,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   function nwTbRowState(vm,t,v){
     var made=t.created&&t.created[vm.id],rx=t.receivers&&t.receivers[vm.id],b=t.batch,it=b?vmArr(b.items).filter(function(x){return x.vmId===vm.id;})[0]:null;
     if(it&&it.state==='running'){return {work:dpWorkOf(it.step||'Working',vm.name+': '+(it.step||'working'),0),text:it.step||'Working'};}
-    if(made&&made.cutOver){return {text:'Cut over'};}
+    if(vmMadeCutOver(made)){return {text:'Cut over'};}
     if(it&&(it.state==='failed'||it.state==='stopped'||it.state==='skipped')){return {text:it.state==='failed'?'Failed':(it.state==='stopped'?'Stopped':'Skipped'),why:it.message||'',bad:it.state==='failed'};}
     if(rx){return {text:'Paired'+(rx.link&&rx.link.address?' ('+rx.link.address+')':'')};}
     if(made&&made.pairingName){return {text:'Created, pairs by itself'};}
@@ -37954,7 +38122,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     box.appendChild(set);
     // Which VMs each action takes.
     var toCreate=vms.filter(function(vm){return !(t.created&&t.created[vm.id]);}),
-        toCopy=vms.filter(function(vm){var m=t.created&&t.created[vm.id];return m&&!m.cutOver&&(m.pairingName||(t.receivers&&t.receivers[vm.id]));}),
+        toCopy=vms.filter(function(vm){var m=t.created&&t.created[vm.id];return m&&!vmMadeCutOver(m)&&(m.pairingName||(t.receivers&&t.receivers[vm.id]));}),
         busy=running||(t.batch&&t.batch.running);
     var acts=el('div','vm-move-actions');acts.id='nwTbActions';
     function act(id,text,list,action,why){var b=el('button',action==='cutover'?'primary-button':'secondary-button',text+' ('+list.length+')…');b.type='button';b.id=id;b.setAttribute('aria-haspopup','dialog');b.disabled=busy||!list.length||!!why;if(why){offWhy(b,why);}else if(!list.length){offWhy(b,action==='create'?'Every VM here is created already.':'No VM here is created and paired yet. Create and pair them first.');}else if(busy){offWhy(b,'Wait for the running step to finish.');}b.addEventListener('click',function(){nwTbOpen(action,list,label);});acts.appendChild(b);}
@@ -37970,7 +38138,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       var name=el('td','',vm.name);if(made&&made.vm&&made.vm.name&&made.vm.name!==vm.name){name.appendChild(el('span','vm-note',' as '+made.vm.name));}tr.appendChild(name);
       var stc=el('td','');if(rs.work){dpWork(stc,rs.work,rs.text);}else{stc.appendChild(el('span',rs.bad?'warning':'',rs.text));}if(rs.why){stc.title=rs.why;}tr.appendChild(stc);
       tr.appendChild(el('td','',rs.why||(last?(last.error?'Failed: '+last.error:(last.cutover?'Cut over':'Copied')):'')));
-      var td=el('td'),b=el('button','secondary-button',made&&made.cutOver?'Show':'Open');b.type='button';b.setAttribute('data-nw-openvm',vm.id);b.title='Open '+vm.name+'\'s Move panel in Move VMs';td.appendChild(b);if(made&&made.vm&&made.vm.id){td.appendChild(consoleButton({platform:made.platform||nw.target,id:made.vm.id,name:made.vm.name||vm.name,host:''},'Console'));}td.appendChild(vmLogButton(vm.name));tr.appendChild(td);tbody.appendChild(tr);});
+      var td=el('td'),b=el('button','secondary-button',vmMadeCutOver(made)?'Show':'Open');b.type='button';b.setAttribute('data-nw-openvm',vm.id);b.title='Open '+vm.name+'\'s Move panel in Move VMs';td.appendChild(b);if(made&&made.vm&&made.vm.id){td.appendChild(consoleButton({platform:made.platform||nw.target,id:made.vm.id,name:made.vm.name||vm.name,host:''},'Console'));}td.appendChild(vmLogButton(vm.name));tr.appendChild(td);tbody.appendChild(tr);});
     table.appendChild(tbody);var wrap=el('div','vm-table-wrap');wrap.appendChild(table);box.appendChild(wrap);
   }
   function vmTargetBatchText(b){var n={done:0,failed:0,stopped:0,skipped:0};vmArr(b.items).forEach(function(x){if(n[x.state]!==undefined){n[x.state]++;}});var parts=[n.done+' done'];if(n.failed){parts.push(n.failed+' failed');}if(n.stopped){parts.push(n.stopped+' stopped');}if(n.skipped){parts.push(n.skipped+' skipped');}return ({create:'Create and pair',copy:'Copy',cutover:'Cut over'}[b.action]||'Batch')+': '+parts.join(', ')+'.';}
@@ -38058,7 +38226,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       var tbody=document.createElement('tbody');
       nwPickedVMs().forEach(function(vm){var tr=el('tr'),made=nwPlatform()&&t.created&&t.created[vm.id],last=v.move&&v.move.vm===vm.name?v.move:null;
         tr.appendChild(el('td','',vm.name));
-        tr.appendChild(el('td','',made?(made.cutOver?'Cut over':'Created'+(made.vm&&made.vm.name&&made.vm.name!==vm.name?' as '+made.vm.name:'')):label));
+        tr.appendChild(el('td','',made?(vmMadeCutOver(made)?'Cut over':'Created'+(made.vm&&made.vm.name&&made.vm.name!==vm.name?' as '+made.vm.name:'')):label));
         tr.appendChild(el('td','',last?(last.error?'Failed: '+last.error:(last.cutover?'Cut over':'Copied')):'Ready in Jobs'));
         tbody.appendChild(tr);});
       table.appendChild(tbody);var wrap=el('div','vm-table-wrap');wrap.appendChild(table);box.appendChild(wrap);
@@ -40124,6 +40292,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // Times people read (rule 148): local time, 12-hour (11:45 PM) unless Help > Settings chose 24-hour. Every time the page shows goes through these; the workspace check "Times use one format" fails on any other.
   function tfSig(){return timeIs24()?'t24|':'t12|';}
   function timeIs24(){return !!(latestState&&latestState.ui&&latestState.ui.timeFormat==='24');}
+  // A platform VM record (Scale, Nutanix, Proxmox) is cut over only when cutOver holds a real time; an unset Go time arrives as 0001-01-01 from older builds (rule 365).
+  function vmMadeCutOver(m){return !!(m&&timeDate(m.cutOver));}
   function timeDate(t){if(t===null||t===undefined||t===''){return null;}if(typeof t==='string'&&/^0001-/.test(t)){return null;}var d=t instanceof Date?t:new Date(t);return isNaN(d.getTime())||d.getFullYear()<1971?null:d;}
   function fmtClock(t,o){var d=timeDate(t);if(!d){return '';}o=o||{};var p=function(n){return (n<10?'0':'')+n;},h=d.getHours(),x=':'+p(d.getMinutes())+(o.seconds?':'+p(d.getSeconds()):'');return timeIs24()?p(h)+x:((h%12)||12)+x+' '+(h<12?'AM':'PM');}
   function fmtDay(t){var d=timeDate(t);if(!d){return '';}var p=function(n){return (n<10?'0':'')+n;};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());}
@@ -41533,11 +41703,17 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var s=p.settings,all=!!p.all;
     byId('mpDetail').classList.toggle('mp-all',all);
     ['mpPause','mpEdit','mpCustomer','mpDelete','mpCutoverButton','mpBootButton','mpRckButton'].forEach(function(id){byId(id).classList.toggle('hidden',all);});
+    byId('mpCutGroup').classList.toggle('hidden',all);mpRenderOverview(p);
     byId('mpDetailTitle').textContent=p.name+(p.paused?' (paused)':'');
     if(all){var np=vmArr(p.plans).length;byId('mpDetailSettings').textContent=vmPlural(np,'plan')+' · '+vmPlural(vmArr(p.vms).length,'VM')+'. Settings, pausing and deleting are per plan: choose a plan above.';}
     else byId('mpDetailSettings').textContent=p.server+(s.remoteHost?' to Hyper-V host '+(s.node||s.remoteHost)+(s.node&&s.node.toLowerCase()!==s.remoteHost.toLowerCase()?' in '+s.remoteHost:'')+', run from this computer':' to this Hyper-V host')+' · sync every '+mpDuration(s.syncMinutes*60)+' · '+s.concurrency+' at once · bandwidth '+p.throttle+(mpTime(s.startAt)?' · starts '+mpTime(s.startAt):'')+(s.cluster?' · highly available':'')+(s.disconnectSource?' · old VM disconnected after cutover':'')+(s.keepSourceName?'':' · old VM renamed MIGRATED '+(s.renameAfterHours?mpRenameWindowText(s.renameAfterHours)+' after cutover':'after cutover'))+(s.ejectMedia?' · CD/DVD images ejected before copying':'')+(s.fixUp?' · new VMs fixed up automatically':'')+(function(){var n=vmArr(p.vms).filter(function(v){return ovOwnKeys(v).length;}).length;return n?' · '+vmPlural(n,'VM')+' with settings of '+(n===1?'its':'their')+' own':'';})();
     var sum=byId('mpSummary');sum.textContent='';
-    mpTiles.forEach(function(t){var n=p.summary[t[0]]||0;var b=el('button','mp-stat'+(n&&t[2]?' '+t[2]:''));b.type='button';b.setAttribute('data-mp-filter',t[0]);b.setAttribute('aria-pressed',mpFilter===t[0]&&t[0]!=='total'?'true':'false');b.appendChild(el('strong','',formatCount(n)));b.appendChild(el('span','',t[1]));b.title='Show '+(t[0]==='total'?'every VM':t[1].toLowerCase()+' VMs');sum.appendChild(b);});
+    // Each count shows those VMs of the plan in the Jobs list, their one home (rule 356); a count of 0 has nothing to show.
+    var pickPlan=all?'*':p.id;
+    mpTiles.forEach(function(t){var n=p.summary[t[0]]||0;var b=el('button','mp-stat'+(n&&t[2]?' '+t[2]:''));b.type='button';b.setAttribute('data-mp-filter',t[0]);b.setAttribute('aria-pressed',asPlanPick&&asPlanPick.plan===pickPlan&&asPlanPick.state===t[0]?'true':'false');b.appendChild(el('strong','',formatCount(n)));b.appendChild(el('span','',t[1]));
+      var what=t[0]==='total'?'VM':t[1].toLowerCase()+' VM';
+      if(n){b.title='Show '+(all?'every plan\u2019s ':'this plan\u2019s ')+vmPlural(n,what)+' in the Jobs list';}else{b.disabled=true;b.setAttribute('data-why',t[0]==='total'?'This plan has no VMs.':'No VM of '+(all?'any plan':'this plan')+' is '+(t[0]==='waiting'?'waiting for its first copy':t[0]==='scheduled'?'scheduled for cutover':t[1].toLowerCase())+' now.');}
+      sum.appendChild(b);});
     var adv=all?'':mpAdvice(p);shortInto('mpAdvice',adv);byId('mpAdvice').classList.toggle('hidden',!adv);
     if(all){byId('mpGoBar').classList.add('hidden');}else{renderMpGoNoGo(p);mpRenderCutover(p);}
     mpRenderBoot(all?null:p);
@@ -41561,6 +41737,62 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     });
     if(!rows.childNodes.length){var tr=el('tr'),td=el('td','vm-note','No VMs in this view.');td.colSpan=8;tr.appendChild(td);rows.appendChild(tr);}
     mpPaneRender(p,shownVms);
+  }
+  // Plan settings explains itself (rule 364, James 2026-12-21: "not much information on such a big slide out"):
+  // a state chip, a progress bar with the last and next activity, labeled setting cards that each open
+  // Change settings, and the actions grouped as Run, Cutover and Plan. It never lists the VMs (rule 316).
+  function mpRenderOverview(p){
+    var sm=p.summary||{},s=p.settings||{},all=!!p.all,vms=vmArr(p.vms),total=sm.total||vms.length;
+    var st=mpPlanState(sm,p.paused),chip=byId('mpDetailState');
+    var stText=st.t||(total?'In progress':'No VMs');
+    chip.textContent=stText;chip.className='mp-chip '+({done:'good',failed:'danger',paused:'warning',copying:''}[st.c]||'');chip.classList.toggle('hidden',all);
+    // Progress: one bar split by state, then the one line to know.
+    var box=byId('mpProgress');box.textContent='';
+    var head=el('div','mp-prog-head'),done=sm.done||0;
+    head.appendChild(el('strong','mp-prog-big',total?Math.round(done*100/total)+'%':'0%'));
+    head.appendChild(el('span','mp-prog-of',vmPlural(done,'VM')+' of '+formatCount(total)+' cut over'));
+    box.appendChild(head);
+    var bar=el('div','mp-prog-bar');bar.setAttribute('role','img');
+    var parts=[['done','good','cut over'],['ready','insync','in sync'],['testing','warn','testing'],['scheduled','warn','cutover scheduled'],['copying','active','copying'],['failed','bad','failed'],['waiting','wait','waiting for the first copy']],said=[];
+    parts.forEach(function(x){var n=x[0]==='ready'?Math.max(0,(sm.ready||0)-(sm.scheduled||0)):(sm[x[0]]||0);if(!n||!total){return;}var seg=el('span','mp-prog-seg '+x[1]);seg.style.width=(n*100/total)+'%';seg.title=vmPlural(n,'VM')+' '+x[2];bar.appendChild(seg);said.push(formatCount(n)+' '+x[2]);});
+    bar.setAttribute('aria-label',said.length?said.join(', '):'No VMs yet');box.appendChild(bar);
+    var last=null,lastWhat='',next=null;
+    vms.forEach(function(v){
+      [[v.cutOver,'cut over '+v.name],[v.lastSync,'synced '+v.name]].forEach(function(x){var t=x[0]&&new Date(x[0]);if(t&&!isNaN(t)&&t.getFullYear()>2000&&(!last||t>last)){last=t;lastWhat=x[1];}});
+      if(v.state!=='done'&&v.nextSync){var n=new Date(v.nextSync);if(!isNaN(n)&&n.getFullYear()>2000&&(!next||n<next)){next=n;}}
+    });
+    var bits=[];
+    if(last){bits.push('Last activity: '+lastWhat+', '+mpTime(last.toISOString()));}else if(!done){bits.push('No copy has run yet.');}
+    if(p.paused){bits.push('Paused: nothing copies until you resume it.');}
+    else if(total&&done===total){bits.push('Every VM is cut over; nothing more copies.');}
+    else if(next){bits.push('Next sync: '+mpTime(next.toISOString()));}
+    if(bits.length){box.appendChild(el('div','mp-prog-line',bits.join(' \u00b7 ')));}
+    // Setting cards: what the plan does, in plain words; Change opens the plan's settings.
+    var cards=byId('mpSetCards');cards.textContent='';
+    if(all){cards.appendChild(el('p','vm-note','Settings are per plan: choose a plan above to see and change them.'));return;}
+    var target=s.remoteHost?'Hyper-V host '+(s.node||s.remoteHost):'This Hyper-V host',targetSub='From '+(p.server||'the source')+(s.remoteHost&&s.node&&s.node.toLowerCase()!==s.remoteHost.toLowerCase()?', in '+s.remoteHost:'')+(s.remoteHost?', run from this computer':'');
+    var old=[];if(s.disconnectSource){old.push('network disconnected');}if(!s.keepSourceName){old.push('renamed MIGRATED'+(s.renameAfterHours?' after '+mpRenameWindowText(s.renameAfterHours):''));}
+    var own=vms.filter(function(v){return ovOwnKeys(v).length;}).length;
+    var thr=String(p.throttle||'no limit');
+    var list=[
+      ['target','Moves to',target,targetSub],
+      ['sync','Keeps in sync',s.syncMinutes?'Every '+mpDuration(s.syncMinutes*60):'Not on a schedule',mpTime(s.startAt)?'First copies start '+mpTime(s.startAt):'Each VM, until its cutover'],
+      ['concurrency','VMs copied at once',formatCount(s.concurrency||1),own?vmPlural(own,'VM')+' with settings of '+(own===1?'its':'their')+' own':'Others wait their turn'],
+      ['bandwidth','Bandwidth',thr.charAt(0).toUpperCase()+thr.slice(1),/business/i.test(thr)?'Business hours are Monday to Friday':'Copies may use the full network'],
+      ['ha','High availability',s.cluster?'Yes, clustered':'No',s.cluster?'New VMs join the failover cluster':'New VMs run on one host'],
+      ['oldvm','Old VM after cutover',old.length?old.join(', ').replace(/^./,function(c){return c.toUpperCase();}):'Left as it is',s.ejectMedia?'CD/DVD images are ejected before copying':'Shut down and kept for roll back'],
+      ['fixup','New VMs',s.fixUp?'Fixed up automatically':'Fixed up by hand',s.fixUp?'IP settings, VMware Tools, drivers and activation':'Use Prepare and fix up on each VM'],
+      ['start','After cutover',s.startVms?'New VMs start':'New VMs stay off',s.keepMac?'Each adapter keeps its MAC address':'Adapters get new MAC addresses'],
+      ['test','Test VMs',s.testSwitch?'On '+s.testSwitch:'Disconnected',s.testSwitch?'Test VMs join this switch':'Production is never touched by a test']
+    ];
+    list.forEach(function(c){
+      var card=el('div','mp-setcard');card.setAttribute('data-mp-set',c[0]);
+      card.appendChild(el('span','mp-setcard-label',c[1]));
+      var v=el('span','mp-setcard-value',c[2]);v.title=c[2];card.appendChild(v);
+      var sub=el('span','mp-setcard-sub',c[3]);sub.title=c[3];card.appendChild(sub);
+      var ch=el('button','link-button mp-setcard-edit','Change');ch.type='button';ch.setAttribute('data-mp-setedit',c[0]);ch.title='Change '+c[1].toLowerCase()+' in this plan\u2019s settings';card.appendChild(ch);
+      cards.appendChild(card);
+    });
   }
   function mpNextText(p,v){return v.state==='done'?'':(p.paused||v.paused?'Paused':(v.state==='testing'?'After the test':(mpTime(v.nextSync)||'')));}
   // One line for a plan VM: its live step with a thin bar, or its state
@@ -41740,7 +41972,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var p=mpPlan();if(!p){return;}rckPlanId=p.id;var s=rckSchedFor(p.id)||{};
     byId('rckTitle').textContent='Replica checks of '+p.name;
     byId('rckEnabled').checked=!!s.enabled;byId('rckAt').value=s.at||'02:00';byId('rckBoot').value=s.bootMinutes||15;
-    var days=byId('rckDays');days.textContent='';rckDayNames.forEach(function(n,i){var l=el('label','vm-check'),c=document.createElement('input');c.type='checkbox';c.value=String(i);c.setAttribute('data-rck-day',String(i));c.checked=vmArr(s.days).indexOf(i)>=0;l.appendChild(c);l.appendChild(document.createTextNode(' '+n));days.appendChild(l);});
+    var days=byId('rckDays');days.textContent='';rckDayNames.forEach(function(n,i){var l=el('label','rck-day'),c=document.createElement('input');c.type='checkbox';c.value=String(i);c.setAttribute('data-rck-day',String(i));l.title=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][i];c.checked=vmArr(s.days).indexOf(i)>=0;l.appendChild(c);l.appendChild(document.createTextNode(n));days.appendChild(l);});
     var some=vmArr(s.vms).length>0;byId('rckWhichAll').checked=!some;byId('rckWhichSome').checked=some;
     var vms=byId('rckVms');vms.textContent='';vmArr(p.vms).filter(function(v){return v.state!=='done';}).forEach(function(v){var l=el('label','vm-check'),c=document.createElement('input');c.type='checkbox';c.value=v.id;c.setAttribute('data-rck-vm',v.id);c.checked=vmArr(s.vms).indexOf(v.id)>=0;c.addEventListener('change',function(){if(c.checked){byId('rckWhichSome').checked=true;}rckSync();});l.appendChild(c);l.appendChild(document.createTextNode(' '+v.name+(v.seeded?'':' (not copied yet)')));vms.appendChild(l);});
     byId('rckServices').value=vmArr(s.services).join(', ');byId('rckPing').value=vmArr(s.ping).join(', ');byId('rckScript').value=s.script||'';
@@ -42041,7 +42273,20 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var lw={},lm={};ids.forEach(function(id){if(id in mpListWaves){lw[id]=mpListWaves[id];}if(mpListMethods[id]){lm[id]=mpListMethods[id];}});
     mpPost({action:'create',name:trimText(byId('mpName').value),settings:s,vmIds:ids,waves:lw,methods:lm},'mpNewStatus',function(err,data){if(!err){mpEditing=null;mpPickText='';byId('mpPickFilter').value='';mpSelected=data.id||mpSelected;}});
   });
-  byId('mpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-mp-filter]');if(b){var f=b.getAttribute('data-mp-filter');mpFilter=(f===mpFilter||f==='total')?'':f;renderMp();}});
+  byId('mpSetCards').addEventListener('click',function(e){var b=e.target.closest('[data-mp-setedit]');if(b){byId('mpEdit').click();}});
+  byId('mpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-mp-filter]');if(!b||b.disabled){return;}var f=b.getAttribute('data-mp-filter');
+    if(byId('tabPlans').getAttribute('data-pd-mode')==='settings'){mpShowInJobs(mpViewPlan(),f);return;}
+    mpFilter=(f===mpFilter||f==='total')?'':f;renderMp();});
+  // A count tile in Plan settings closes the drawer and shows those VMs in the Jobs list,
+  // with a filter line that names the plan and the state and has Show all (rule 356).
+  function mpShowInJobs(p,f){
+    if(!p){return;}var t=mpTiles.filter(function(x){return x[0]===f;})[0]||mpTiles[0];
+    asPlanPick={plan:p.all?'*':p.id,state:f,keys:{},label:(p.all?'All plans':p.name)+(f==='total'?'':' \u00b7 '+t[1])};
+    asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}
+    showTool('servers');if(typeof sdModeSet==='function'&&sdMode!=='jobs'){sdModeSet('jobs');}
+    if(asState){renderAs();}else{asLoad();}
+    var w=document.querySelector('#tabServers .as-table-wrap');if(w){w.scrollTop=0;}
+  }
   byId('mpFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-mp-filter]')){mpFilter='';renderMp();}});
   byId('mpRows').addEventListener('change',function(e){var cb=e.target.closest('[data-mp-row]');if(cb){var rk=cb.getAttribute('data-mp-row');mpRowsChosen[rk]=cb.checked;var tr=cb.closest('tr');if(tr){tr.classList.toggle('chosen',cb.checked);}syncMpButtons();var pl=mpViewPlan();if(pl){mpPaneRender(pl,mpShownVms(pl));}}});
   byId('mpAllRows').addEventListener('change',function(){var on=byId('mpAllRows').checked;Array.prototype.forEach.call(document.querySelectorAll('#mpRows input[data-mp-row]'),function(cb){cb.checked=on;mpRowsChosen[cb.getAttribute('data-mp-row')]=on;var tr=cb.closest('tr');if(tr){tr.classList.toggle('chosen',on);}});syncMpButtons();var pl=mpViewPlan();if(pl){mpPaneRender(pl,mpShownVms(pl));}});
@@ -46364,6 +46609,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     return d;
   }
 
+  var BW_POP_ROWS = 6;
   function bwRenderPhase4(host) {
     var kind = host.getAttribute('data-bw') || '';
     var effScope = kind === 'rp' ? bwRpEffectiveScope() : 'local';
@@ -46696,6 +46942,14 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if (!rows.length) {
       list.appendChild(el('li', 'bw-none', focusTid ? 'Nothing is moving data to this target right now.' : 'Nothing is moving data right now.'));
     }
+    // A popover never scrolls (James 2026-12-21): it lists the busiest rows
+    // that fit and counts the rest on one line.
+    var moreRows = 0;
+    if (host.classList.contains('as-bw-inline') && rows.length > BW_POP_ROWS) {
+      rows = rows.slice().sort(function (a, b) { return (Number(b[1]) || 0) - (Number(a[1]) || 0); });
+      moreRows = rows.length - BW_POP_ROWS;
+      rows = rows.slice(0, BW_POP_ROWS);
+    }
     rows.forEach(function (r) {
       var li = el('li');
       li.setAttribute('data-bw-row', '');
@@ -46718,6 +46972,9 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
         : (r[2] || 'Idle')));
       list.appendChild(li);
     });
+    if (moreRows) {
+      list.appendChild(el('li', 'bw-more', moreRows + ' more, each moving less than the ones above'));
+    }
     d.querySelector('.bw-note').textContent = noteText;
   }
 

@@ -536,3 +536,14 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [355](rules/351-360.md#rule-355) | UPN suffixes, trusts, sites and federation are read, managed and checked in the directory view |
 | [355](rules/351-360.md#rule-355) | A confirmation dialog's button says what it is waiting on |
 | [356](rules/351-360.md#rule-356) | Plan settings' count tiles show those VMs in Jobs; a finished plan never asks for its source |
+| [357](rules/351-360.md#rule-357) | Drawers, windows, menus and tabs open with a gentle animation, never on slower computers |
+| [358](rules/351-360.md#rule-358) | A domain controller moves with its directory running, its after-cutover checks read right and its rollback finishes; a Windows-only virtual disk copy is ready to cut over |
+| [359](rules/351-360.md#rule-359) | The other DCs' SYSVOL replication is checked before and after a DC moves, with Start it |
+| [360](rules/351-360.md#rule-360) | The Replica checks dialog keeps one row of day toggles, lined-up inputs and a pinned footer |
+| [361](rules/361-370.md#rule-361) | The offline fix-up's startup lines carry the whole command, and a test runs them |
+| [362](rules/361-370.md#rule-362) | A rollback says what it left when the original was not started |
+| [363](rules/361-370.md#rule-363) | The idle close waits for running work |
+| [364](rules/361-370.md#rule-364) | Plan settings explains itself: purpose, progress, setting cards and grouped actions |
+| [365](rules/361-370.md#rule-365) | An unset time never reaches the page as a time: API replies leave zero times out, and platform VM checks need a real time |
+| [366](rules/361-370.md#rule-366) | Every typed confirmation goes through the shared tick-box helpers, and a test keeps it that way |
+| [367](rules/361-370.md#rule-367) | An isolated cutover sends the current client access version |
