@@ -30,6 +30,7 @@ type RpFull struct {
 	AgentUpdates    RpAgentUpdates  `json:"agentUpdates"`
 	Isolation       []any           `json:"isolation"`
 	Local           json.RawMessage `json:"local"`
+	Seed            json.RawMessage `json:"seed"`
 	Now             string          `json:"now"`
 	// HeldAccount, DriveAccount and RememberedAccounts name the domain
 	// accounts Pair again and Update agent can use (names only).

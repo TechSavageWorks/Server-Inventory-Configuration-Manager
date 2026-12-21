@@ -293,6 +293,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if rec := j.Recovery; rec != nil && rec.Summary != "" && !done {
 		kids = append(kids, formHelp(rec.Summary))
 	}
+	kids = append(kids, r.seedBox(j)...)
 	var items []DriveItem
 	for _, d := range st.Disks {
 		items = append(items, DiskItemAt(d, st.JobStatus, spec.ID, r.meter, r.Now()))
@@ -348,6 +349,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		acts = append(acts, &ui.Task{Text: "Extend target drive…", Icon: "disk", Disabled: off, Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { r.growJob(agentID, jobID) }})
 	}
 	acts = append(acts, &ui.Task{Text: "Job details", Icon: "about", OnClick: func() { r.openJobDetails(agentID, jobID) }})
+	if len(spec.Disks) > 0 && !seeded && !done && !busy && rpIsLocalAddress(rpHostOnly(spec.Receiver.Address)) && r.rpSeedAllowed(j) == "" {
+		acts = append(acts, &ui.Task{Text: "Start from a restored copy…", Icon: "backup", Disabled: off, OnClick: func() { r.openSeed(agentID, jobID) }})
+	}
 	if ownOther && own.Stale {
 		acts = append(acts, &ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})
 	}

@@ -202,6 +202,9 @@ func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 	if path == "/api/repl/agent" && m["action"] == "receiverdisks" {
 		return json.Unmarshal([]byte(`{"folder":true,"disks":[],"from":"agent"}`), out)
 	}
+	if path == "/api/repl/seed" && m["action"] == "check" {
+		return json.Unmarshal([]byte(`{"checks":[{"ok":true,"canInPlace":false,"inPlaceWhy":"The file is on another drive than the receiver's folder.","formatName":"VHDX","variant":"dynamic","virtualSize":85899345920,"dataBytes":41875931136,"notes":["Restored from the 2026-12-20 backup."]}]}`), out)
+	}
 	if path == "/api/repl/readiness" && m["action"] == "verification" {
 		return json.Unmarshal([]byte(vrJSON), out)
 	}
@@ -1045,4 +1048,46 @@ func TestReplicateVerification(t *testing.T) {
 	v.draw()
 	q.drain(func() bool { return v.trends != nil && v.trendMode == "passes" })
 	v.d.OnClose()
+}
+
+func TestReplicateSeed(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	done := false
+	w := OpenSeed(r.ctx, api, q.post, SdOpts{Agent: "a1", Job: "j1", Name: "SQL01 to HV01", OnDone: func() { done = true },
+		Disks: []SdDisk{{Index: 0, Label: "Disk 0 → disk0.vhdx", Size: 85899345920, Source: "0", Target: "disk0.vhdx"}, {Index: 1, Label: "Disk 1 → disk-2", Source: "1", Target: "disk-2", Raw: true}}})
+	if !w.check.Disabled || !w.start.Disabled {
+		t.Fatal("nothing picked yet")
+	}
+	w.picks[0].from.Value = `E:\Restore\SQL01-C.vhdx`
+	w.buttons()
+	w.check.OnClick()
+	q.drain(func() bool { return w.checked != "" })
+	if w.picks[0].inPlace || w.why.Text != "The files can be used. Start when ready." {
+		t.Fatalf("check: inPlace %v why %q", w.picks[0].inPlace, w.why.Text)
+	}
+	if !w.start.Disabled {
+		t.Fatal("start needs the tick box")
+	}
+	w.tick.Checked = true
+	w.tick.OnChange(true)
+	if w.start.Disabled {
+		t.Fatal("start should be on: " + w.start.Tooltip)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-seed")
+	w.run(w.pickList())
+	q.drain(func() bool { return done })
+	var sent map[string]any
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/repl/seed" && p["action"] == "seed" {
+			sent = p
+		}
+	}
+	if !done || sent == nil || sent["confirm"] != "SQL01 to HV01" {
+		t.Fatalf("seed not sent: %v", sent)
+	}
 }
