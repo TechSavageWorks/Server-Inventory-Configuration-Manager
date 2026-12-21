@@ -14,6 +14,7 @@ import (
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/engine"
+	"serverinventory/src/app/nativeui/screens"
 	"serverinventory/src/app/nativeui/shell"
 	"serverinventory/src/app/nativeui/win32"
 )
@@ -58,9 +59,26 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	note := ui.Text("The native window is being built. Every screen will match the current window.", 13, ui.WeightNormal, ui.ToneMuted)
 	content := ui.VBox(0, ui.Spacer(), ui.HBox(0, ui.Spacer(), note, ui.Spacer()), ui.Spacer())
-	frame := shell.New(st, shell.Callbacks{
-		SelectArea: func(a shell.Area) { st.Area = a; relayout() },
-		SelectTool: func(a shell.Area, id string) { st.Tool[a] = id; relayout() },
+	// Screens built so far (docs/NATIVE_UI.md); the rest show the note.
+	jobs := screens.NewJobs(client)
+	jobs.Relayout = relayout
+	var frame *shell.Frame
+	show := func() {
+		var want ui.Widget = content
+		if st.Area == shell.AreaMigration && st.Tool[shell.AreaMigration] == "servers" {
+			want = jobs
+			jobs.Start()
+		} else {
+			jobs.Stop()
+		}
+		if win != nil && frame.Content != want {
+			frame.SetContent(&win.UI.Ctx, want)
+		}
+		relayout()
+	}
+	frame = shell.New(st, shell.Callbacks{
+		SelectArea: func(a shell.Area) { st.Area = a; show() },
+		SelectTool: func(a shell.Area, id string) { st.Tool[a] = id; show() },
 		ToggleRail: func() { st.RailOpen = !st.RailOpen; relayout() },
 		ToggleTheme: func() {
 			st.Dark = !st.Dark
@@ -86,6 +104,7 @@ func (app *application) openNativeWindow(address string) bool {
 			IconResource: 1,
 			Ready: func(w *win32.Window) {
 				win = w
+				jobs.Post = w.Post
 				app.mu.Lock()
 				app.nativeWindowOpen = true
 				app.mu.Unlock()

@@ -1,0 +1,526 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// API is what a screen needs from the app: the same /api/ routes the page
+// calls, with the session token (engine.Client).
+type API interface {
+	Get(ctx context.Context, path string, out any) error
+	Post(ctx context.Context, path string, body, out any) error
+}
+
+// Jobs is the native Build & Move > Jobs screen (#tabServers, allservers.go):
+// the stage tiles, the toolbar, the one-line list and the pinned details pane.
+type Jobs struct {
+	ui.Node
+	api API
+	// Post runs fn on the UI thread (win32.Window.Post).
+	Post func(fn func())
+	// Relayout lays the window out again and repaints.
+	Relayout func()
+	Now      func() time.Time
+
+	mu      sync.Mutex
+	state   *JobsState
+	loadErr string
+	busy    bool
+
+	filter, text, method string
+	tiles                *ui.StageTiles
+	view                 *ui.SegSwitch
+	search               *ui.TextField
+	stateSel, movedSel   *ui.Select
+	list                 *ui.List
+	pane                 *ui.DetailsPane
+	body                 *ui.Box
+	tasks                *ui.TaskList
+	keys                 []string
+	byKey                map[string]JobRow
+	stop                 chan struct{}
+}
+
+// NewJobs builds the screen; call Start to begin reading /api/servers.
+func NewJobs(api API) *Jobs {
+	j := &Jobs{api: api, Now: time.Now, byKey: map[string]JobRow{}}
+	var tiles []*ui.StageTile
+	for _, s := range Stages {
+		tiles = append(tiles, &ui.StageTile{Key: s.ID, Label: s.Label, Sub: s.Sub, Value: "0"})
+	}
+	j.tiles = ui.NewStageTiles(tiles...)
+	j.tiles.OnPick = func(id string) {
+		for _, s := range Stages {
+			if s.ID == id {
+				j.filter = s.Filter
+				if id == "all" {
+					j.filter = ""
+				}
+			}
+		}
+		j.stateSel.Value = j.filter
+		j.refresh()
+	}
+	j.view = ui.NewSegSwitch([]string{"Jobs", "Servers"}, nil)
+	j.search = ui.NewTextField("Filter servers", func(s string) { j.text = strings.TrimSpace(s); j.refresh() })
+	j.search.Search, j.search.FixedW = true, 200
+	j.stateSel = ui.NewSelect(stateOptions, "", func(v string) { j.filter = v; j.refresh() })
+	j.stateSel.PageLook, j.stateSel.FixedW = true, 64
+	j.movedSel = ui.NewSelect(movedOptions, "", func(v string) { j.method = v; j.refresh() })
+	j.movedSel.PageLook, j.movedSel.FixedW = true, 90
+	bar := ui.HBox(6, j.view, j.search, j.stateSel, j.movedSel,
+		ui.SecondaryButton("Plan settings", "props", nil), ui.SecondaryButton("History", "migHistory", nil),
+		ui.Spacer(), ui.SecondaryButton("Columns…", "", nil), ui.SecondaryButton("Write reports…", "", nil))
+	bar.Align = ui.AlignCenter
+
+	j.list = ui.NewList(j.columns(), func() []string { return j.keys })
+	j.list.Checks, j.list.RowH, j.list.Grow = true, 35, 1
+	j.list.Empty = "Nothing here yet."
+	j.list.OnSelect = func(string) { j.showPane() }
+
+	j.body = ui.VBox(8)
+	j.tasks = &ui.TaskList{}
+	j.pane = ui.NewDetailsPane(j.body, j.tasks)
+
+	gap := func(h float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, h; return g }
+	root := ui.VBox(0, j.tiles, gap(16), bar, gap(24), j.list, gap(8), j.pane)
+	root.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}
+	j.Children = []ui.Widget{root}
+	j.Grow = 1
+	return j
+}
+
+var stateOptions = func() []ui.Option {
+	o := []ui.Option{{Value: "", Text: "State"}}
+	for _, s := range Stages[1:6] {
+		o = append(o, ui.Option{Value: s.Filter, Text: s.Label, Group: "Stages"})
+	}
+	for _, s := range [][2]string{{"bucket:active", "Active / Copying"}, {"bucket:ready", "Ready / In sync"}, {"bucket:attention", "Needs you"}, {"bucket:testing", "Testing & Scheduled"}, {"bucket:done", "Cut over / Done"}} {
+		o = append(o, ui.Option{Value: s[0], Text: s[1], Group: "Summary groups"})
+	}
+	for _, s := range [][2]string{{"notconfigured", "Not configured"}, {"agent", "Agent, no job"}, {"unreachable", "Not answering"}, {"seeding", "Initial copy"}, {"atcutover", "Copies at cutover"}, {"insync", "In sync"}, {"syncing", "Syncing"}, {"behind", "Behind"}, {"paused", "Paused"}, {"testing", "Testing"}, {"scheduled", "Cutover scheduled"}, {"cuttingover", "Cutting over"}, {"cutover", "Cut over"}, {"rolledback", "Rolled back"}, {"failed", "Failed"}, {"running", "Running"}, {"finished", "Finished"}} {
+		o = append(o, ui.Option{Value: s[0], Text: s[1], Group: "Granular states"})
+	}
+	return o
+}()
+
+var movedOptions = []ui.Option{{Value: "", Text: "Moved by"}, {Value: "job", Text: "Agent replication"}, {Value: "plan", Text: "Migration plans"}, {Value: "move", Text: "Move VMs"}, {Value: "vm", Text: "Not configured"}, {Value: "task", Text: "Conversions, restores, shares, SQL and DC"}}
+
+// stateTone is asStateClass: the state chip's color.
+var stateTone = map[string]ui.ChipTone{"rolledback": ui.ChipWarning, "insync": ui.ChipGood, "syncing": ui.ChipActive, "cutover": ui.ChipGood, "seeding": ui.ChipActive, "cuttingover": ui.ChipActive, "behind": ui.ChipWarning, "testing": ui.ChipWarning, "unreachable": ui.ChipWarning, "failed": ui.ChipDanger}
+
+func (j *Jobs) row(k string) JobRow { return j.byKey[k] }
+
+func (j *Jobs) columns() []*ui.ListColumn {
+	text := func(f func(JobRow) string) func(string) string { return func(k string) string { return f(j.row(k)) } }
+	server := &ui.ListColumn{Key: "server", Title: "Server", Width: 188, Mono: true, Weight: ui.WeightSemibold, Text: text(func(r JobRow) string { return r.Name })}
+	server.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		r := j.row(k)
+		f := x.Theme.MonoFont(12.5, ui.WeightSemibold)
+		roles := RoleList(r)
+		badgeW := 0.0
+		var chips []*ui.Chip
+		for _, role := range roles {
+			if _, ok := ui.RoleKinds[role]; !ok {
+				continue
+			}
+			ch := ui.NewRoleBadge(role, false)
+			s := ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)})
+			chips = append(chips, ch)
+			badgeW += s.W + 6
+		}
+		name := ui.TextFits(c, f, r.Name, math.Max(40, cell.W-badgeW-4))
+		ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, name)
+		px := cell.X + c.MeasureText(f, name).W + 6
+		for _, ch := range chips {
+			s := ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)})
+			if px+s.W > cell.Right() {
+				break
+			}
+			ch.Layout(x, ui.Rect{X: px, Y: cell.Y + (cell.H-s.H)/2, W: s.W, H: s.H})
+			ch.Paint(x, c)
+			px += s.W + 6
+		}
+	}
+	stage := &ui.ListColumn{Key: "stage", Title: "Stage", Width: 202,
+		Text: text(func(r JobRow) string { return StageLabel[StageOf(r)] }),
+		Less: func(a, b string) bool { return stageSort(j.row(a)) < stageSort(j.row(b)) }}
+	stage.Paint = func(x *ui.Ctx, c ui.Canvas, k string, r ui.Rect) {
+		row := j.row(k)
+		st, ny := StageOf(row), NeedsYou(row)
+		ci := indexOf(StageOrder, st)
+		y := r.Y + (r.H-5)/2
+		for i := 0; i < 6; i++ {
+			col := x.Theme.LineStrong
+			switch {
+			case row.State == "finished" || i < ci:
+				col = x.Theme.Success
+			case i == ci && ny:
+				col = x.Theme.Warning
+			case i == ci:
+				col = x.Theme.Primary
+			}
+			c.FillRoundRect(ui.Rect{X: r.X + float64(i)*14, Y: y, W: 12, H: 5}, 2.5, col)
+		}
+		ui.TextCentered(c, x.Theme.SansFont(12.5, ui.WeightNormal), x.Theme.Ink, r.X+88, r, StageLabel[st])
+	}
+	now := &ui.ListColumn{Key: "now", Title: "Now", Width: 359, Text: text(nowText)}
+	now.Paint = func(x *ui.Ctx, c ui.Canvas, k string, r ui.Rect) { paintNow(x, c, j.row(k), r) }
+	return []*ui.ListColumn{
+		server,
+		{Key: "method", Title: "How it moves", Width: 169, Text: text(HowText)},
+		stage,
+		now,
+		{Key: "last", Title: "Last copy", Width: 214, Mono: true, Text: text(func(r JobRow) string { return LastText(r, j.Now()) })},
+		{Key: "wave", Title: "Wave / plan", Text: text(func(r JobRow) string { return WaveText(r, j.state) })},
+	}
+}
+
+func stageSort(r JobRow) string {
+	ny := "1"
+	if NeedsYou(r) {
+		ny = "0"
+	}
+	return fmt.Sprint(indexOf(StageOrder, StageOf(r))) + ny
+}
+
+func indexOf(list []string, s string) int {
+	for i, v := range list {
+		if v == s {
+			return i
+		}
+	}
+	return -1
+}
+
+// nowText is the Now column's words: a running copy's progress, else the
+// reason or the state.
+func nowText(r JobRow) string {
+	if r.Percent >= 0 && r.State != "failed" {
+		word := "Syncing"
+		if !r.Seeded {
+			word = "Seeding"
+		}
+		if r.Phase == "verify" {
+			word = "Verifying"
+		}
+		return fmt.Sprintf("%s %d%%", word, r.Percent)
+	}
+	if r.Reason != "" {
+		return r.Reason
+	}
+	return r.StateText
+}
+
+// paintNow draws the Now cell: an in-row bar and percentage while a copy
+// runs (rule 245), else the state in words, amber or red when it needs you.
+func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect) {
+	t := x.Theme
+	f := t.SansFont(12, ui.WeightNormal)
+	if r.Percent >= 0 && r.State != "failed" {
+		bar := ui.Rect{X: cell.X, Y: cell.Y + (cell.H-8)/2, W: math.Min(110, cell.W*0.3), H: 8}
+		c.FillRoundRect(bar, 4, t.Themed(ui.Hex("#e6ebf2"), ui.TwinFill))
+		if r.Percent > 0 {
+			c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: math.Max(8, bar.W*float64(r.Percent)/100), H: 8}, 4, t.Primary)
+		}
+		ui.TextCentered(c, f, t.Ink, bar.Right()+8, cell, ui.TextFits(c, f, nowText(r), cell.Right()-bar.Right()-8))
+		return
+	}
+	col := t.Ink
+	switch {
+	case r.State == "failed":
+		col = t.DangerInk
+	case NeedsYou(r):
+		col = t.WarningInk
+	}
+	ui.TextCentered(c, f, col, cell.X, cell, ui.TextFits(c, f, nowText(r), cell.W-4))
+}
+
+// Start reads /api/servers now and every 4 s while the screen shows, as the
+// page does (asLoad).
+func (j *Jobs) Start() {
+	if j.stop != nil {
+		return
+	}
+	j.stop = make(chan struct{})
+	stop := j.stop
+	go func() {
+		for {
+			j.load()
+			select {
+			case <-stop:
+				return
+			case <-time.After(4 * time.Second):
+			}
+		}
+	}()
+}
+
+// Stop ends the reading.
+func (j *Jobs) Stop() {
+	if j.stop != nil {
+		close(j.stop)
+		j.stop = nil
+	}
+}
+
+func (j *Jobs) load() {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var st JobsState
+	err := j.api.Get(ctx, "/api/servers", &st)
+	apply := func() {
+		if err != nil {
+			j.loadErr = err.Error()
+		} else {
+			j.loadErr = ""
+			j.SetState(&st)
+		}
+		j.refresh()
+	}
+	if j.Post != nil {
+		j.Post(apply)
+	} else {
+		apply()
+	}
+}
+
+// SetState takes a new /api/servers answer (on the UI thread).
+func (j *Jobs) SetState(st *JobsState) {
+	j.state = st
+	j.byKey = map[string]JobRow{}
+	for _, r := range st.Rows {
+		j.byKey[r.Key] = r
+	}
+}
+
+// refresh recomputes the tiles, the shown rows and the pane.
+func (j *Jobs) refresh() {
+	var rows []JobRow
+	total := 0
+	if j.state != nil {
+		rows, total = j.state.Rows, j.state.Summary.Total
+	}
+	counts, need, failed := StageCounts(rows, total)
+	for i, s := range Stages {
+		tile := j.tiles.Tiles[i]
+		n := counts[s.ID]
+		tile.Value = fmt.Sprint(n)
+		tile.Zero = n == 0
+		tile.Need = ""
+		if k := need[s.ID]; k > 0 && s.ID != "all" && s.ID != "attention" {
+			tile.Need = fmt.Sprintf("%d needs you", k)
+			if k > 1 {
+				tile.Need = fmt.Sprintf("%d need you", k)
+			}
+		}
+		if s.ID == "attention" {
+			tile.Alert = n > 0
+			tile.Sub = s.Sub
+			if n > 0 {
+				tile.Sub = "Blocked across stages"
+			}
+			_ = failed
+		}
+	}
+	sel := "all"
+	for _, s := range Stages {
+		if s.Filter == j.filter {
+			sel = s.ID
+		}
+	}
+	j.tiles.Selected = sel
+	j.keys = j.keys[:0]
+	for _, r := range rows {
+		if TileMatch(j.filter, r) && MethodMatch(j.method, r) && TextMatch(j.text, r) {
+			j.keys = append(j.keys, r.Key)
+		}
+	}
+	if j.list.Selected == "" || j.byKey[j.list.Selected].Key == "" || !contains(j.keys, j.list.Selected) {
+		j.list.Selected = j.firstPick()
+	}
+	j.showPane()
+	if j.Relayout != nil {
+		j.Relayout()
+	}
+}
+
+// firstPick is asPaneRender's default: the first row that needs attention,
+// else the first row shown.
+func (j *Jobs) firstPick() string {
+	for _, k := range j.list.Order() {
+		r := j.byKey[k]
+		if r.State == "failed" || r.State == "unreachable" {
+			return k
+		}
+	}
+	if o := j.list.Order(); len(o) > 0 {
+		return o[0]
+	}
+	if len(j.keys) > 0 {
+		return j.keys[0]
+	}
+	return ""
+}
+
+func contains(list []string, s string) bool { return indexOf(list, s) >= 0 }
+
+// actionLabels are asAppendSingleRowActions' buttons that run at once.
+var quickActions = []struct{ act, text, icon, tip string }{
+	{"sync", "Sync now", "sync", "Copies the changes of %s now"},
+	{"pause", "Pause", "pause", "Holds syncs and any scheduled cutover of %s only"},
+	{"resume", "Resume", "play", "Carries on with %s only"},
+	{"cancelcutover", "Cancel scheduled cutover", "", "Cancels the scheduled cutover of %s"},
+}
+
+// formActions open the page's own forms; the native forms come in a later
+// stage, so the tasks show and say so.
+var formActions = []struct{ act, text, icon string }{
+	{"cutover", "Cut over…", "cutover"},
+	{"install", "Install agent…", ""},
+	{"createjob", "Create replication job…", ""},
+	{"test", "Test failover…", "test"},
+	{"endtest", "End test…", ""},
+	{"wave", "Set wave…", ""},
+}
+
+func (j *Jobs) showPane() {
+	r, ok := j.byKey[j.list.Selected]
+	if !ok {
+		j.pane.SetHead("Nothing selected", "")
+		j.pane.SetStrip(nil)
+		msg := "Pick a server in the list to see its messages, actions and details here."
+		if j.loadErr != "" {
+			msg = "The list could not be read: " + j.loadErr
+		}
+		j.body.Children = []ui.Widget{ui.Text(msg, 12, ui.WeightNormal, ui.ToneMuted)}
+		j.tasks.Primary, j.tasks.Groups, j.tasks.Danger = nil, nil, nil
+		return
+	}
+	chips := []ui.Widget{ui.NewChip(r.StateText, stateTone[r.State])}
+	for _, role := range RoleList(r) {
+		if _, ok := ui.RoleKinds[role]; ok {
+			chips = append(chips, ui.NewRoleBadge(role, true))
+		}
+	}
+	j.pane.SetHead(r.Name, HowText(r), chips...)
+	st, ny := StageOf(r), NeedsYou(r)
+	ci := indexOf(StageOrder, st)
+	path := &ui.StagePath{Steps: []string{"Discover", "Plan", "Replicate", "Cut over", "Verify", "Protect"}}
+	for i, id := range StageOrder {
+		s := ui.StageTodo
+		switch {
+		case i < ci:
+			s = ui.StageDone
+		case i == ci && ny:
+			s = ui.StageNeed
+		case i == ci:
+			s = ui.StageNow
+		}
+		if id == "verify" && i == ci && r.State == "finished" {
+			s = ui.StageDone
+		}
+		path.States = append(path.States, s)
+	}
+	if r.State == "finished" {
+		path.States = append(path.States, ui.StageNow)
+	}
+	j.pane.SetStrip(path)
+	var lines []ui.Widget
+	if r.Reason != "" {
+		lines = append(lines, ui.Text(r.Reason, 12, ui.WeightNormal, ui.ToneText))
+	}
+	if r.CutoverBlocked != "" {
+		lines = append(lines, ui.Text(r.CutoverBlocked, 12, ui.WeightNormal, ui.ToneWarn))
+	}
+	if r.Attention != "" {
+		lines = append(lines, ui.Text(r.Attention, 12, ui.WeightNormal, ui.ToneWarn))
+	}
+	facts := [][2]string{{"How it moves", r.Method}, {"Detail", r.Detail}, {"Host", r.Host}, {"Last copy", LastText(r, j.Now())}, {"Wave / plan", WaveText(r, j.state)}}
+	for _, f := range facts {
+		if f[1] != "" {
+			k, v := ui.Text(f[0], 12, ui.WeightSemibold, ui.ToneMuted), ui.Text(f[1], 12, ui.WeightNormal, ui.ToneText)
+			k.Base().FixedW, v.Base().Grow = 110, 1
+			lines = append(lines, ui.HBox(8, k, v))
+		}
+	}
+	j.body.Children = lines
+	j.tasks.Head = "Next step"
+	j.tasks.Primary = nil
+	var acts, later []*ui.Task
+	for _, a := range formActions {
+		if contains(r.Actions, a.act) {
+			t := &ui.Task{Text: a.text, Icon: a.icon, Disabled: true, Tooltip: "Opens in the current window for now; the native form comes in a later stage."}
+			if j.tasks.Primary == nil && (a.act == "cutover" || a.act == "install" || a.act == "createjob") {
+				j.tasks.Primary = t
+				continue
+			}
+			later = append(later, t)
+		}
+	}
+	for _, a := range quickActions {
+		if contains(r.Actions, a.act) {
+			a, key, name := a, r.Key, r.Name
+			acts = append(acts, &ui.Task{Text: a.text, Icon: a.icon, Tooltip: fmt.Sprintf(a.tip, name), OnClick: func() { j.run(a.act, key) }})
+		}
+	}
+	j.tasks.Groups = nil
+	if len(acts) > 0 {
+		j.tasks.Groups = append(j.tasks.Groups, ui.TaskGroup{Name: "Actions", Tasks: acts})
+	}
+	if len(later) > 0 {
+		j.tasks.Groups = append(j.tasks.Groups, ui.TaskGroup{Name: "More", Tasks: later})
+	}
+}
+
+// run posts one row's action, as asPost({action, keys}) does, then reads
+// the list again.
+func (j *Jobs) run(action, key string) {
+	if j.busy {
+		return
+	}
+	j.busy = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		err := j.api.Post(ctx, "/api/servers", map[string]any{"action": action, "keys": []string{key}}, nil)
+		done := func() {
+			j.busy = false
+			if err != nil {
+				j.loadErr = err.Error()
+			}
+		}
+		if j.Post != nil {
+			j.Post(done)
+		} else {
+			done()
+		}
+		j.load()
+	}()
+}
+
+// sortedKeys is for tests.
+func (j *Jobs) sortedKeys() []string {
+	out := append([]string{}, j.keys...)
+	sort.Strings(out)
+	return out
+}
+
+func (j *Jobs) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
+
+func (j *Jobs) Layout(x *ui.Ctx, r ui.Rect) {
+	j.Bounds = r
+	j.Children[0].Layout(x, r)
+}
+
+func (j *Jobs) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &j.Node) }
+
+func (j *Jobs) Event(*ui.Ctx, *ui.Event) bool { return false }

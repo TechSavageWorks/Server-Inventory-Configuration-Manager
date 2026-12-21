@@ -64,3 +64,8 @@ These are page layout faults at 1366x768; the native window does not copy them.
 - The gray (#212121) wizard and drawer fill in dark is the page's own (its themeMap turns #fff into #212121); the web page shows the same.
 - Fixed after this run: list rows and lines reach the right edge when nothing scrolls; the details pane's task column shows a scroll thumb when its tasks do not fit.
 - Still open: uneven small-text spacing in GDI, 1 px text height differences, the dark About "i" and Details link contrast (compare with the page).
+
+## Screens built
+
+- **Build & Move > Jobs** (`src/app/nativeui/screens/jobs_*.go`): reads `GET /api/servers` every 4 s while it shows, as the page does (asLoad). Ported: the stage tiles and their counts (AS_STAGES, asStageOf, asNeedsYou, buckets), the State and Moved by filters, the text filter, the columns Server (with role badges), How it moves, Stage (six-step bar), Now, Last copy and Wave / plan, the stage path, and the details pane's facts. Sync now, Pause, Resume and Cancel scheduled cutover post `{action, keys}` to `/api/servers`. Still to port: the page's full Now cell (step chips, fix buttons, plan VM work), the forms (Cut over, Install agent, Create job, Test failover, Set wave), bulk actions for ticked rows, the Servers view, Plan settings, History, Columns and reports. Until then those tasks show disabled.
+- Opening the native window: set `SIMM_NATIVE_WINDOW=1`; pick Build & Move, then Jobs in the left bar.

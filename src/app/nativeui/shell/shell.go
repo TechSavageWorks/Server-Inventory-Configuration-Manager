@@ -128,7 +128,17 @@ func (f *Frame) contentEntered(x *ui.Ctx) {
 	}
 }
 
-// New makes a frame around content.
+// SetContent replaces the screen inside the frame and fades it in (rule 356).
+func (f *Frame) SetContent(x *ui.Ctx, content ui.Widget) {
+	f.Content = content
+	if f.enter == nil {
+		f.enter = ui.NewEnter(content)
+		f.Children = append(f.Children, f.enter)
+		return
+	}
+	f.enter.SetChild(x, content)
+}
+
 // SetNet puts the Network now widget in the status bar, right-aligned
 // before the theme switch, 7 px from it (.status-end gap).
 func (f *Frame) SetNet(n *ui.NetNow) { f.net = n }

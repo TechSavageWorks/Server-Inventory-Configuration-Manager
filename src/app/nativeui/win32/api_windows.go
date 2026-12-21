@@ -278,6 +278,7 @@ const (
 	srcCopy          = 0x00CC0020
 
 	smoothingAntiAlias = 4
+	smoothingNone      = 3
 	pixelOffsetHalf    = 4
 	unitPixel          = 2
 	lineCapRound       = 2

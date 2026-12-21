@@ -46,6 +46,7 @@ type canvas struct {
 	clips []rect
 	fonts map[fontKey]*gdiFont
 	alpha []float64 // PushOpacity stack; the top is the product
+	crisp bool      // antialiasing is off (smooth)
 }
 
 // PushOpacity and PopOpacity implement nativeui.Layered.
@@ -103,9 +104,26 @@ func (c *canvas) d(v float64) float64 { return v * c.scale }
 func (c *canvas) begin() {
 	call(pGdipCreateFromHDC, c.dc, uintptr(unsafe.Pointer(&c.g)))
 	call(pGdipSetSmoothingMode, c.g, smoothingAntiAlias)
+	c.crisp = false
 	call(pGdipSetPixelOffsetMode, c.g, pixelOffsetHalf)
 	c.clips = c.clips[:0]
 	c.alpha = c.alpha[:0]
+}
+
+// smooth switches GDI+ antialiasing on for curves and lines, or off for
+// rectangles already snapped to device pixels. Antialiased rectangle fills
+// cost most of a repaint on Server 2025 (about 65% of a drawer frame) and
+// draw the same pixels as plain ones once the edges are on whole pixels.
+func (c *canvas) smooth(on bool) {
+	if c.crisp == !on {
+		return
+	}
+	c.crisp = !on
+	mode := uintptr(smoothingAntiAlias)
+	if !on {
+		mode = smoothingNone
+	}
+	call(pGdipSetSmoothingMode, c.g, mode)
 }
 
 func (c *canvas) end() {
@@ -138,6 +156,7 @@ func (c *canvas) FillRect(r nativeui.Rect, col nativeui.Color) {
 		y1 = y0 + 1
 	}
 	c.brush(col, func(b uintptr) {
+		c.smooth(false)
 		call(pGdipFillRectangle, c.g, b, f32(x0), f32(y0), f32(x1-x0), f32(y1-y0))
 	})
 }
@@ -176,7 +195,7 @@ func (c *canvas) FillRoundRect(r nativeui.Rect, rad float64, col nativeui.Color)
 	if p == 0 {
 		return
 	}
-	c.brush(col, func(b uintptr) { call(pGdipFillPath, c.g, b, p) })
+	c.brush(col, func(b uintptr) { c.smooth(true); call(pGdipFillPath, c.g, b, p) })
 	call(pGdipDeletePath, p)
 }
 
@@ -203,6 +222,7 @@ func (c *canvas) StrokeRoundRect(r nativeui.Rect, rad, w float64, col nativeui.C
 	if rad <= 0 {
 		// Four filled edges: exact pixels, no antialiased seams.
 		c.brush(col, func(b uintptr) {
+			c.smooth(false)
 			call(pGdipFillRectangle, c.g, b, f32(x), f32(y), f32(rw), f32(dw))
 			call(pGdipFillRectangle, c.g, b, f32(x), f32(y+rh-dw), f32(rw), f32(dw))
 			call(pGdipFillRectangle, c.g, b, f32(x), f32(y+dw), f32(dw), f32(rh-2*dw))
@@ -214,7 +234,7 @@ func (c *canvas) StrokeRoundRect(r nativeui.Rect, rad, w float64, col nativeui.C
 	if p == 0 {
 		return
 	}
-	c.pen(col, dw, false, func(pen uintptr) { call(pGdipDrawPath, c.g, pen, p) })
+	c.pen(col, dw, false, func(pen uintptr) { c.smooth(true); call(pGdipDrawPath, c.g, pen, p) })
 	call(pGdipDeletePath, p)
 }
 
@@ -265,7 +285,7 @@ func (c *canvas) StrokePath(lines [][]nativeui.Point, w float64, col nativeui.Co
 	if p == 0 {
 		return
 	}
-	c.pen(col, c.d(w), true, func(pen uintptr) { call(pGdipDrawPath, c.g, pen, p) })
+	c.pen(col, c.d(w), true, func(pen uintptr) { c.smooth(true); call(pGdipDrawPath, c.g, pen, p) })
 	call(pGdipDeletePath, p)
 }
 
@@ -277,7 +297,7 @@ func (c *canvas) FillPath(lines [][]nativeui.Point, col nativeui.Color) {
 	if p == 0 {
 		return
 	}
-	c.brush(col, func(b uintptr) { call(pGdipFillPath, c.g, b, p) })
+	c.brush(col, func(b uintptr) { c.smooth(true); call(pGdipFillPath, c.g, b, p) })
 	call(pGdipDeletePath, p)
 }
 

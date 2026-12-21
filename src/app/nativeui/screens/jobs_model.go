@@ -1,0 +1,345 @@
+// Package screens builds the native window's screens from the same /api/
+// answers the page reads (docs/NATIVE_UI.md). Each screen keeps the page's
+// own rules, ported function by function and named after them.
+package screens
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// JobRow is one row of GET /api/servers (allservers.go asRow): the fields
+// the Jobs list, its stage tiles and its details pane read.
+type JobRow struct {
+	Key            string    `json:"key"`
+	Kind           string    `json:"kind"`
+	Method         string    `json:"method"`
+	Name           string    `json:"name"`
+	Detail         string    `json:"detail"`
+	Roles          []string  `json:"roles"`
+	Found          []RoleHit `json:"found"`
+	State          string    `json:"state"`
+	StateText      string    `json:"stateText"`
+	Reason         string    `json:"reason"`
+	Percent        int       `json:"percent"`
+	BytesRead      int64     `json:"bytesRead"`
+	BytesPerSecond int64     `json:"bytesPerSecond"`
+	SecondsLeft    int64     `json:"secondsLeft"`
+	Phase          string    `json:"phase"`
+	Seeded         bool      `json:"seeded"`
+	Live           any       `json:"live"`
+	LastSync       string    `json:"lastSync"`
+	NextSync       string    `json:"nextSync"`
+	Wave           int       `json:"wave"`
+	CutoverAt      string    `json:"cutoverAt"`
+	CutOver        string    `json:"cutOver"`
+	CutoverBlocked string    `json:"cutoverBlocked"`
+	Attention      string    `json:"attention"`
+	Host           string    `json:"host"`
+	Agent          string    `json:"agent"`
+	Job            string    `json:"job"`
+	Plan           string    `json:"plan"`
+	Actions        []string  `json:"actions"`
+	Customer       string    `json:"customer"`
+	Group          string    `json:"group"`
+	GroupName      string    `json:"groupName"`
+	PlanName       string    `json:"planName"`
+	Recovery       any       `json:"recovery"`
+}
+
+// RoleHit is a detected server role (vmroles.go vmRoleHit).
+type RoleHit struct {
+	Role     string `json:"role"`
+	Evidence string `json:"evidence"`
+}
+
+// JobsState is the whole GET /api/servers answer the Jobs screen uses.
+type JobsState struct {
+	OK      bool     `json:"ok"`
+	Rows    []JobRow `json:"rows"`
+	Error   string   `json:"error"`
+	Summary struct {
+		Total int `json:"total"`
+		Plans []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"plans"`
+	} `json:"summary"`
+}
+
+// Stage is one tile of the stage strip (AS_STAGES).
+type Stage struct{ ID, Filter, Label, Sub, Title string }
+
+// Stages mirrors the page's AS_STAGES (checked by a test).
+var Stages = []Stage{
+	{"all", "all", "All", "Every server in queue", "Show every server, VM and job"},
+	{"discover", "stage:discover", "Discover", "Inventory & checks", "Read in Discovery or with an agent installed, and nothing moves it yet"},
+	{"plan", "stage:plan", "Plan", "Target & disk map", "In a plan or job whose first copy has not started"},
+	{"replicate", "stage:replicate", "Replicate", "Initial & delta copy", "Initial copy, syncing, in sync, behind or paused"},
+	{"cutover", "stage:cutover", "Cut over", "Switch to target", "Testing, cutover scheduled, cutting over or rolled back"},
+	{"verify", "stage:verify", "Verify", "Boot & service check", "Cut over or finished: checks and fix-up after the move"},
+	{"attention", "bucket:attention", "Needs you", "Nothing needs you", "Failed, not answering, behind, rolled back, paused or blocked"},
+}
+
+// StageOrder is AS_STAGE_ORDER, the six-step bar's first five steps.
+var StageOrder = []string{"discover", "plan", "replicate", "cutover", "verify"}
+
+// StageLabel is AS_STAGE_LABEL.
+var StageLabel = map[string]string{"discover": "Discover", "plan": "Plan", "replicate": "Replicate", "cutover": "Cut over", "verify": "Verify"}
+
+// buckets are AS_BUCKETS' states (asBucketFor).
+var buckets = []struct {
+	id     string
+	states []string
+}{
+	{"active", []string{"seeding", "syncing", "cuttingover", "running"}},
+	{"ready", []string{"insync", "atcutover"}},
+	{"attention", []string{"failed", "unreachable", "behind", "rolledback", "paused"}},
+	{"testing", []string{"testing", "scheduled"}},
+	{"done", []string{"cutover", "finished"}},
+}
+
+var zeroTime = regexp.MustCompile(`^0001-`)
+
+// rpTime is the page's rpTime: a time, or "" for none or Go's zero time.
+func rpTime(t string) string {
+	if t == "" || zeroTime.MatchString(t) {
+		return ""
+	}
+	return t
+}
+
+// Scheduled is asScheduled: a cutover is set and has not happened.
+func Scheduled(r JobRow) bool { return rpTime(r.CutoverAt) != "" && r.State != "cutover" }
+
+// BucketFor is asBucketFor.
+func BucketFor(state string) string {
+	if state == "" || state == "all" {
+		return "all"
+	}
+	for _, b := range buckets {
+		for _, s := range b.states {
+			if s == state {
+				return b.id
+			}
+		}
+	}
+	return ""
+}
+
+// BucketMatches is asBucketMatchesRow.
+func BucketMatches(id string, r JobRow) bool {
+	if id == "" || id == "all" {
+		return true
+	}
+	if id == "testing" {
+		return r.State == "testing" || Scheduled(r)
+	}
+	return BucketFor(r.State) == id
+}
+
+// StageOf is asStageOf: the stage a row is in.
+func StageOf(r JobRow) string {
+	s := r.State
+	switch {
+	case s == "notconfigured" || s == "agent":
+		return "discover"
+	case s == "unreachable":
+		if r.Job != "" {
+			return "replicate"
+		}
+		return "discover"
+	case s == "cutover" || s == "finished":
+		return "verify"
+	case s == "testing" || s == "cuttingover" || s == "rolledback":
+		return "cutover"
+	case Scheduled(r):
+		return "cutover"
+	case s == "failed":
+		if rpTime(r.CutOver) != "" {
+			return "verify"
+		}
+		return "replicate"
+	case s == "seeding" && !r.Seeded && r.Live == nil && r.BytesRead <= 0 && r.Percent <= 0:
+		return "plan"
+	}
+	return "replicate"
+}
+
+// NeedsYou is asNeedsYou.
+func NeedsYou(r JobRow) bool {
+	return BucketMatches("attention", r) || r.CutoverBlocked != "" || r.Attention != ""
+}
+
+// TileMatch is asTileMatchV3 for a filter value.
+func TileMatch(filter string, r JobRow) bool {
+	switch {
+	case filter == "" || filter == "all":
+		return true
+	case strings.HasPrefix(filter, "stage:"):
+		return StageOf(r) == filter[6:]
+	case filter == "bucket:attention":
+		return NeedsYou(r)
+	case strings.HasPrefix(filter, "bucket:"):
+		return BucketMatches(filter[7:], r)
+	case filter == "scheduled":
+		return Scheduled(r)
+	}
+	return r.State == filter
+}
+
+// TextMatch is asMatches' text test.
+func TextMatch(text string, r JobRow) bool {
+	if text == "" {
+		return true
+	}
+	hay := strings.ToLower(strings.Join([]string{r.Name, r.Detail, r.Host, r.Method, r.StateText, r.Customer, r.GroupName}, " "))
+	return strings.Contains(hay, strings.ToLower(text))
+}
+
+// MethodMatch is asMatches' "Moved by" test.
+func MethodMatch(method string, r JobRow) bool {
+	if method == "" {
+		return true
+	}
+	if method == "job" {
+		return r.Kind == "job" || r.Kind == "agent"
+	}
+	return r.Kind == method
+}
+
+var (
+	reScale   = regexp.MustCompile(`(?i)scale`)
+	reNutanix = regexp.MustCompile(`(?i)nutanix`)
+	reProxmox = regexp.MustCompile(`(?i)proxmox`)
+)
+
+// HowText is asHowText: the source side and the target.
+func HowText(r JobRow) string {
+	t := ""
+	switch r.Kind {
+	case "plan":
+		t = "vCenter → Hyper-V"
+	case "job":
+		target := "Hyper-V"
+		switch {
+		case reScale.MatchString(r.Detail):
+			target = "Scale"
+		case reNutanix.MatchString(r.Detail):
+			target = "Nutanix"
+		case reProxmox.MatchString(r.Detail):
+			target = "Proxmox"
+		}
+		t = "Agent → " + target
+	case "move":
+		t = "Hyper-V → Hyper-V"
+	case "vm":
+		t = "Not set up"
+	default:
+		t = r.Method
+	}
+	if t == "" {
+		return r.Method
+	}
+	return t
+}
+
+// WaveText is asWaveText.
+func WaveText(r JobRow, st *JobsState) string {
+	var parts []string
+	if r.Wave != 0 {
+		parts = append(parts, fmt.Sprintf("Wave %d", r.Wave))
+	}
+	who := r.PlanName
+	if who == "" && r.Group != "" && st != nil {
+		for _, p := range st.Summary.Plans {
+			if p.ID == r.Group {
+				who = p.Name
+				break
+			}
+		}
+	}
+	if who != "" && !strings.HasPrefix(who, "Wave ") {
+		parts = append(parts, who)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// FmtWhen is fmtWhen with {today:true} when today is set: local time, 12-hour
+// (rule 148), the date only when it is not today.
+func FmtWhen(t string, now time.Time, today, h24 bool) string {
+	when, err := time.Parse(time.RFC3339Nano, t)
+	if err != nil || rpTime(t) == "" {
+		return ""
+	}
+	when = when.In(now.Location())
+	clock := fmt.Sprintf("%d:%02d %s", (when.Hour()+11)%12+1, when.Minute(), map[bool]string{true: "AM", false: "PM"}[when.Hour() < 12])
+	if h24 {
+		clock = fmt.Sprintf("%02d:%02d", when.Hour(), when.Minute())
+	}
+	y1, m1, d1 := when.Date()
+	y2, m2, d2 := now.Date()
+	if today && y1 == y2 && m1 == m2 && d1 == d2 {
+		return clock
+	}
+	return fmt.Sprintf("%04d-%02d-%02d %s", y1, int(m1), d1, clock)
+}
+
+// LastText is the Last copy column's words.
+func LastText(r JobRow, now time.Time) string {
+	if rpTime(r.LastSync) != "" {
+		return FmtWhen(r.LastSync, now, true, false)
+	}
+	if r.Kind == "plan" || r.Kind == "job" {
+		if r.Recovery != nil {
+			return "Unknown"
+		}
+		return "Never"
+	}
+	return ""
+}
+
+// StageCounts is asRenderKpiSummary's counting: rows per stage, rows that
+// need you per stage, and whether any row failed.
+func StageCounts(rows []JobRow, total int) (counts, need map[string]int, failed bool) {
+	counts, need = map[string]int{}, map[string]int{}
+	for _, r := range rows {
+		st := StageOf(r)
+		counts["all"]++
+		counts[st]++
+		if NeedsYou(r) {
+			counts["attention"]++
+			need[st]++
+		}
+		if r.State == "failed" {
+			failed = true
+		}
+	}
+	if len(rows) == 0 && total > 0 {
+		counts["all"] = total
+	}
+	return counts, need, failed
+}
+
+// RoleList is the roles shown beside a name: the detected ones, else the
+// roles the row names.
+func RoleList(r JobRow) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, h := range r.Found {
+		if !seen[h.Role] {
+			seen[h.Role] = true
+			out = append(out, h.Role)
+		}
+	}
+	for _, s := range r.Roles {
+		s = strings.ToLower(s)
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
