@@ -205,6 +205,13 @@ func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 	if path == "/api/repl/job" && m["action"] == "save" {
 		return json.Unmarshal([]byte(`{"job":{"spec":{"id":"j9","name":"web03 to HV01"},"status":{"state":"idle"}}}`), out)
 	}
+	if path == "/api/repl/dryrun" {
+		return json.Unmarshal([]byte(`{"dryRun":{"seedSeconds":5400,"seedBytes":128849018880,"concurrency":2,"syncBytesPerDay":4294967296,"syncMbps":0.4,"longestCutover":420,
+		 "copyNeed":128849018880,"copyFree":536870912000,"copyOk":true,"rate":52428800,"rateMeasured":false,
+		 "vms":[{"name":"Disk 0","usedBytes":64424509440,"seedSeconds":2700,"changePerDay":2147483648,"syncSeconds":60,"cutoverSeconds":420},
+		        {"name":"Disk 1","usedBytes":64424509440,"seedSeconds":2700,"changePerDay":2147483648,"syncSeconds":60,"cutoverSeconds":300}],
+		 "assumptions":["Each disk changes 2 GB a day; no earlier rounds to measure."]}}`), out)
+	}
 	if path == "/api/repl/jobdns" && m["action"] == "save" {
 		b, _ := json.Marshal(map[string]any{"ok": true, "entry": map[string]any{"settings": m["settings"], "plan": m["plan"]}})
 		return json.Unmarshal(b, out)
@@ -721,4 +728,35 @@ func TestReplicateCutoverSettings(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestReplicateEstimate(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	_, j, _ := r.job("a1", "j1")
+	e := r.openEditor("a1", &j)
+	q.drain(func() bool { return e.disks != nil })
+	e.openEstimate()
+	var body map[string]any
+	q.drain(func() bool {
+		for _, p := range api.posted() {
+			if p["_path"] == "/api/repl/dryrun" {
+				body = p
+				return true
+			}
+		}
+		return false
+	})
+	q.drain(func() bool { return findButton(u.Root, "Estimate again") != nil })
+	if body["agent"] != "a1" || body["throttle"] == nil {
+		t.Fatalf("body %v", body)
+	}
+	if _, ok := body["disks"].([]any); !ok {
+		t.Fatalf("no disks %v", body)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-estimate")
 }

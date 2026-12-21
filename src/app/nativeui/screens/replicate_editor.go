@@ -398,9 +398,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 	}
 	e.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	e.status.Wrap = true
-	est := ui.SecondaryButton("Estimate time, bandwidth and space…", "", nil)
-	est.Disabled = true
-	est.Tooltip = "The estimate window comes next in the native window."
+	est := ui.SecondaryButton("Estimate time, bandwidth and space…", "", e.openEstimate)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	e.save = ui.PrimaryButton(saveText, e.saveJob)
 	e.d = ui.NewDrawer(title, body, est, cancel, e.save)
