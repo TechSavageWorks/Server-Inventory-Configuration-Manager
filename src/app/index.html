@@ -29501,6 +29501,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       // show it, so the next Cut over confirms what is current.
       if(err&&data&&data.readiness&&rpState){rpState.readiness=rpState.readiness||{};rpState.readiness[body.agent+'/'+body.id]=data.readiness;renderRpDetails();}
       if(inCut){vmSetStatus('rpCutStatus',err?byId('rpDetailsStatus').textContent:'',!!err);}
+      // Rule 367: a refused isolated cutover reads the client access
+      // version again, so the next Cut over sends the current one.
+      if(err&&action==='cutover'&&body.isolation){rpRefresh();}
       if(err&&action==='cutover'&&/Type the password of/.test(String(err))){var plPw=rpLivePlan();if(plPw&&plPw.user){rpLivePassFor='cutover';actShow(byId('rpCutForm'),false);byId('rpLivePass').classList.remove('hidden');byId('rpLivePassLabel').textContent='Password of '+plPw.user;byId('rpLiveStatus').textContent='Nothing was stopped. The final drive copy needs the password of '+plPw.user+', which the app keeps only while it is open. Type it here, then choose Cut over again.';byId('rpLivePass').scrollIntoView({block:'center'});byId('rpLivePassword').focus();}}
       if(err){return;}
       if(action==='delete'){if(rpLogState.open){closeRpLogDrawer();}rpDetail=null;rpPick='';byId('rpDetails').classList.add('hidden');notice('The job was deleted. The copies on the receiver were left as they are.',false);return;}
