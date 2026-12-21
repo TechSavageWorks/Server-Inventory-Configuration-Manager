@@ -222,5 +222,14 @@ func (j *Jobs) setMode(servers bool) {
 	if servers {
 		j.view.Active = 1
 	}
+	if j.Places != nil {
+		v := "jobs"
+		if servers {
+			v = "servers"
+		}
+		if j.Places.Pick("migView") != v {
+			j.Places.SetPick("migView", v)
+		}
+	}
 	j.relayout()
 }

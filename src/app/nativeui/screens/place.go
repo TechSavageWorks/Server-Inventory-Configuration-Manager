@@ -1,0 +1,131 @@
+package screens
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"time"
+)
+
+// Places is the page's remembered places (ui-place.json through
+// /api/ui-place), shared with the page so a choice made in either window
+// is kept for this Windows account. The page saves the whole object, so
+// Places reads it first and writes back every key it did not change.
+type Places struct {
+	api API
+	mu  sync.Mutex
+	m   map[string]json.RawMessage
+	ok  bool
+	// After schedules a save; tests run it at once.
+	After func(time.Duration, func())
+	timer *time.Timer
+}
+
+// NewPlaces makes the store; call Load before reading it.
+func NewPlaces(api API) *Places { return &Places{api: api, m: map[string]json.RawMessage{}} }
+
+// Load reads the saved places. Until it succeeds nothing is saved, so a
+// slow start never overwrites them with empty ones (as placeLoad).
+func (p *Places) Load() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var out struct {
+		Place map[string]json.RawMessage `json:"place"`
+	}
+	if err := p.api.Get(ctx, "/api/ui-place", &out); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	if out.Place != nil {
+		p.m = out.Place
+	}
+	p.ok = true
+	p.mu.Unlock()
+	return nil
+}
+
+// Cols is place.cols[key]: the columns chosen on or off by hand.
+func (p *Places) Cols(key string) map[string]bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var all map[string]map[string]bool
+	_ = json.Unmarshal(p.m["cols"], &all)
+	out := map[string]bool{}
+	for k, v := range all[key] {
+		out[k] = v
+	}
+	return out
+}
+
+// SetCols replaces place.cols[key] (an empty map removes it) and saves.
+func (p *Places) SetCols(key string, cols map[string]bool) {
+	p.mu.Lock()
+	all := map[string]map[string]bool{}
+	_ = json.Unmarshal(p.m["cols"], &all)
+	if len(cols) == 0 {
+		delete(all, key)
+	} else {
+		all[key] = cols
+	}
+	b, _ := json.Marshal(all)
+	p.m["cols"] = b
+	p.mu.Unlock()
+	p.save()
+}
+
+// Pick is place.pick[key] (a remembered choice such as the Jobs view).
+func (p *Places) Pick(key string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var all map[string]any
+	_ = json.Unmarshal(p.m["pick"], &all)
+	s, _ := all[key].(string)
+	return s
+}
+
+// SetPick sets place.pick[key] and saves.
+func (p *Places) SetPick(key, value string) {
+	p.mu.Lock()
+	all := map[string]any{}
+	_ = json.Unmarshal(p.m["pick"], &all)
+	if value == "" {
+		delete(all, key)
+	} else {
+		all[key] = value
+	}
+	b, _ := json.Marshal(all)
+	p.m["pick"] = b
+	p.mu.Unlock()
+	p.save()
+}
+
+// save posts the places 1.2 s after the last change, as placeSave.
+func (p *Places) save() {
+	p.mu.Lock()
+	ok, after := p.ok, p.After
+	if ok && after == nil {
+		if p.timer != nil {
+			p.timer.Stop()
+		}
+		p.timer = time.AfterFunc(1200*time.Millisecond, p.post)
+	}
+	p.mu.Unlock()
+	if ok && after != nil {
+		after(1200*time.Millisecond, p.post)
+	}
+}
+
+func (p *Places) post() {
+	p.mu.Lock()
+	body := map[string]json.RawMessage{}
+	for k, v := range p.m {
+		body[k] = v
+	}
+	if _, has := body["schema"]; !has {
+		body["schema"] = json.RawMessage("1")
+	}
+	p.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	_ = p.api.Post(ctx, "/api/ui-place", body, nil)
+}

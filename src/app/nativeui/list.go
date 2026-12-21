@@ -70,6 +70,8 @@ type ListColumn struct {
 	// its padding, as Paint gets it), such as the row's fix button
 	// (dpFixButton). Returning true keeps the click from selecting the row.
 	Click func(key string, p Point, in Rect) bool
+	// Hidden leaves the column out (Columns…); sorting by it still works.
+	Hidden bool
 }
 
 type listDrag struct {
@@ -161,15 +163,31 @@ func (l *List) colRects() []Rect {
 	}
 	out := make([]Rect, len(l.Columns))
 	right := l.Bounds.Right() - l.gutter()
+	last := l.lastShown()
 	for i, c := range l.Columns {
+		if c.Hidden {
+			out[i] = Rect{x, l.Bounds.Y, 0, ListHeadH}
+			continue
+		}
 		w := c.Width
-		if i == len(l.Columns)-1 || w <= 0 {
+		if i == last || w <= 0 {
 			w = math.Max(right-x, c.minW())
 		}
 		out[i] = Rect{x, l.Bounds.Y, w, ListHeadH}
 		x += w
 	}
 	return out
+}
+
+// lastShown is the index of the last column not hidden; it takes the room
+// that is left.
+func (l *List) lastShown() int {
+	for i := len(l.Columns) - 1; i > 0; i-- {
+		if !l.Columns[i].Hidden {
+			return i
+		}
+	}
+	return len(l.Columns) - 1
 }
 
 func (c *ListColumn) minW() float64 {
@@ -231,6 +249,9 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			paintTick(x, c, Rect{row.X + (ListCheckW-15)/2, row.Y + (row.H-15)/2, 15, 15}, l.Checked[key])
 		}
 		for ci, col := range l.Columns {
+			if col.Hidden {
+				continue
+			}
 			cell := Rect{cols[ci].X, row.Y, cols[ci].W, row.H}
 			in := cell.Inset(Insets{Top: 6, Right: listPadX, Bottom: 6, Left: listPadX})
 			c.PushClip(cell)
@@ -267,6 +288,9 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	}
 	hf := l.headFont()
 	for ci, col := range l.Columns {
+		if col.Hidden {
+			continue
+		}
 		cr := cols[ci]
 		label := strings.ToUpper(col.Title)
 		TextSpaced(c, hf, t.Ink2, cr.X+listPadX, cr.Y+(cr.H-c.MeasureText(hf, label).H)/2, label, 0.44)
@@ -282,7 +306,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			gf := Font{Family: "Segoe UI", Size: 9, Weight: WeightNormal}
 			c.Text(gf, gc, cr.X+listPadX+w+4, cr.Y+(cr.H-c.MeasureText(gf, glyph).H)/2, glyph)
 		}
-		if ci < len(l.Columns)-1 {
+		if ci < l.lastShown() {
 			c.FillRect(Rect{cr.Right() - 1, cr.Y + 8, 1, cr.H - 16}, t.LineToken)
 		}
 	}
@@ -348,7 +372,7 @@ func (l *List) gripAt(p Point) int {
 		return -1
 	}
 	for i, r := range l.colRects() {
-		if i < len(l.Columns)-1 && math.Abs(p.X-r.Right()) <= listGripW/2 {
+		if i < l.lastShown() && !l.Columns[i].Hidden && math.Abs(p.X-r.Right()) <= listGripW/2 {
 			return i
 		}
 	}
@@ -459,7 +483,7 @@ func (l *List) click(x *Ctx, e *Event) {
 		}
 		for i, r := range l.colRects() {
 			col := l.Columns[i]
-			if r.Contains(p) && !col.NoSort && col.Title != "" {
+			if r.Contains(p) && !col.Hidden && !col.NoSort && col.Title != "" {
 				if l.SortKey == col.Key {
 					l.SortDesc = !l.SortDesc
 				} else {
@@ -490,7 +514,7 @@ func (l *List) click(x *Ctx, e *Event) {
 		y := l.body().Y + float64(i)*l.RowH - l.offset
 		for ci, col := range l.Columns {
 			cell := Rect{cols[ci].X, y, cols[ci].W, l.RowH}
-			if col.Click != nil && cell.Contains(p) && col.Click(key, p, cell.Inset(Insets{Top: 6, Right: listPadX, Bottom: 6, Left: listPadX})) {
+			if col.Click != nil && !col.Hidden && cell.Contains(p) && col.Click(key, p, cell.Inset(Insets{Top: 6, Right: listPadX, Bottom: 6, Left: listPadX})) {
 				x.Invalidate()
 				return
 			}

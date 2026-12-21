@@ -62,6 +62,7 @@ func (app *application) openNativeWindow(address string) bool {
 	content := ui.VBox(0, ui.Spacer(), ui.HBox(0, ui.Spacer(), note, ui.Spacer()), ui.Spacer())
 	// Screens built so far (docs/NATIVE_UI.md); the rest show the note.
 	jobs := screens.NewJobs(client)
+	jobs.Places = screens.NewPlaces(client)
 	jobs.Relayout = relayout
 	var frame *shell.Frame
 	show := func() {

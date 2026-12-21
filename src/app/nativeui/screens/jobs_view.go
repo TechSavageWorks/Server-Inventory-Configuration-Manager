@@ -49,6 +49,10 @@ type Jobs struct {
 	fbar      *NoteBox
 	fbarText  *ui.Label
 	fbarLabel *ui.Label
+	// Places is the remembered places shared with the page (columns,
+	// the Jobs or Servers view); nil keeps nothing.
+	Places    *Places
+	colChoice map[string]bool
 	// fixAt is where each row's fix button was last drawn.
 	fixAt              map[string]ui.Rect
 	tiles              *ui.StageTiles
@@ -97,7 +101,7 @@ func NewJobs(api API) *Jobs {
 	j.movedSel.PageLook, j.movedSel.FixedW = true, 90
 	bar := ui.HBox(6, j.view, j.search, j.stateSel, j.movedSel,
 		ui.SecondaryButton("Plan settings", "props", func() { j.openPlanSettings() }), ui.SecondaryButton("History", "migHistory", func() { j.openHistory() }),
-		ui.Spacer(), ui.SecondaryButton("Columns…", "", nil), ui.SecondaryButton("Write reports…", "", nil))
+		ui.Spacer(), ui.SecondaryButton("Columns…", "columns", func() { j.openColumns() }), ui.SecondaryButton("Write reports…", "", nil))
 	bar.Align = ui.AlignCenter
 
 	j.fbarText = ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)
@@ -243,8 +247,41 @@ func (j *Jobs) columns() []*ui.ListColumn {
 		stage,
 		now,
 		last,
-		{Key: "wave", Title: "Wave / plan", Text: text(func(r JobRow) string { return WaveText(r, j.state) })},
+		{Key: "wave", Title: "Wave / plan", Width: 180, Text: text(func(r JobRow) string { return WaveText(r, j.state) })},
+		{Key: "next", Title: "Next", Width: 150, Hidden: true, Text: text(func(r JobRow) string { return j.nextText(r) })},
+		j.cutoverColumn(),
 	}
+}
+
+// cutoverColumn is the Cutover column: when the row was cut over, or a
+// warning chip with the time a cutover is set for.
+func (j *Jobs) cutoverColumn() *ui.ListColumn {
+	txt := func(r JobRow) (string, bool) {
+		switch {
+		case r.State == "cutover" && rpTime(r.CutOver) != "":
+			return FmtWhen(r.CutOver, j.Now(), false, false), false
+		case Scheduled(r):
+			return "At " + FmtWhen(r.CutoverAt, j.Now(), false, false), true
+		}
+		return "", false
+	}
+	c := &ui.ListColumn{Key: "cutover", Title: "Cutover", Hidden: true, Text: func(k string) string { s, _ := txt(j.row(k)); return s }}
+	c.Paint = func(x *ui.Ctx, cv ui.Canvas, k string, r ui.Rect) {
+		s, chip := txt(j.row(k))
+		if s == "" {
+			return
+		}
+		if chip {
+			ch := ui.NewChip(s, ui.ChipWarning)
+			sz := ch.Measure(x, ui.Size{W: r.W, H: r.H})
+			ch.Layout(x, ui.Rect{X: r.X, Y: r.Y + (r.H-sz.H)/2, W: math.Min(sz.W, r.W), H: sz.H})
+			ch.Paint(x, cv)
+			return
+		}
+		f := x.Theme.SansFont(12.5, ui.WeightNormal)
+		ui.TextCentered(cv, f, x.Theme.Text, r.X, r, ui.TextFits(cv, f, s, r.W))
+	}
+	return c
 }
 
 func stageSort(r JobRow) string {
@@ -272,6 +309,19 @@ func (j *Jobs) Start() {
 	}
 	j.stop = make(chan struct{})
 	stop := j.stop
+	if j.Places != nil {
+		go func() {
+			if j.Places.Load() != nil {
+				return
+			}
+			j.onUI(func() {
+				j.applyCols()
+				if j.Places.Pick("migView") == "servers" {
+					j.setMode(true)
+				}
+			})
+		}()
+	}
 	go func() {
 		for {
 			j.load()
