@@ -108,7 +108,7 @@ hvBuildFieldFacts.facts.disks=[{number:0,name:'Boot',sizeBytes:480e9,style:'GPT'
 async function fixture(browser,old=false){
  let saved=null,started=[],saveCalls=0,rejectStart=false,skipRequests=[],opens=[],vmLogSaves=[],restoreReject=null,restoreScanExtra=null,migrateReject={},vmwareReject={};const receiverPair={allowed:false};
  let startPane='';const saveTextCalls=[];const serverMoveCalls=[],cxCalls=[];const reip={sets:[]};const logs=[],dialogs=[],errors=[],restoreCalls={browse:0,scan:[],start:[],cancel:0,tokens:[]},migrateCalls=[],vmwareCalls=[],convertCalls=[],replCalls=[],planCalls=[],serverCalls=[];const servers={rows:[],summary:{total:0,states:{},scheduled:0,methods:{}},bulk:{running:false,action:'',total:0,results:[]},hyperVHere:true,isAdministrator:true,local:{hyperV:true,computer:'HV01',running:false,folder:'',defaultFolder:'C:\\ClusterStorage\\Volume1\\Hyper-V\\Received',port:44380,addresses:['192.0.2.40']}};const plans={plans:[],inventory:{open:true,server:'vc01.example.com',serverType:'vCenter Server',live:true}};let convertReject={},convertSize=0;const tidy={folders:[],calls:[]};const elevate={calls:0,status:200,reply:{ok:true}};const pickCalls=[],outputRootCalls=[],profileCalls=[],profiles=[];let pickReject='';
- const consoleCalls=[],consoleStreams=[],consoleOpt={needSignIn:'',caps:null};const uiPlace={saved:null,posts:0};const wizardDrafts={list:[],posts:[]};const automation={listen:false,port:47443,network:false,keys:[],module:'',calls:[]};const uiCalls=[],vddkCalls=[],channelCalls=[],updateCalls=[],productionCalls=[],pointCalls=[];let vddk={folder:'',ready:false,loaded:false,message:'Off. Copies of running VMware VMs read whole disks through vSphere\'s export when the datastore refuses them.'};const state={ui:{schema:1,confirmStyle:'typed',timeFormat:'24'},status:'idle',phase:'Ready',running:false,computerName:'SRV-DEMO-01',signedInAccount:'EXAMPLE\\operator',isAdministrator:true,powerShellVersion:'5.1',defaultOutputRoot:'C:\\Reports',update:{status:'current',title:'Up to date',message:'Installed v3.2.10. Latest v3.2.10.',canCheck:true},
+ const consoleCalls=[],consoleStreams=[],consoleOpt={needSignIn:'',caps:null};const uiPlace={saved:null,posts:0};const wizardDrafts={list:[],posts:[]};const automation={listen:false,port:47443,network:false,keys:[],module:'',calls:[]};const uiCalls=[],vddkCalls=[],channelCalls=[],updateCalls=[],productionCalls=[],pointCalls=[];let vddk={folder:'',ready:false,loaded:false,message:'Off. Copies of running VMware VMs read whole disks through vSphere\'s export when the datastore refuses them.'};const state={ui:{schema:1,confirmStyle:'typed',timeFormat:'24'},motionHost:{low:true,reason:'Checks keep the page still.'},status:'idle',phase:'Ready',running:false,computerName:'SRV-DEMO-01',signedInAccount:'EXAMPLE\\operator',isAdministrator:true,powerShellVersion:'5.1',defaultOutputRoot:'C:\\Reports',update:{status:'current',title:'Up to date',message:'Installed v3.2.10. Latest v3.2.10.',canCheck:true},
   restore:{status:'idle',packages:{lastCollection:'',loadedReport:''},items:[],logs:[]},migrate:migrateIdle(),vmware:vmwareIdle(),convert:convertIdle()};
  const reportsLib={root:'C:\\Reports',reports:[],truncated:false},reportOpenCalls=[];
  const vm={inventory:null,plan:null,sizing:null,guest:null,compare:null};
@@ -285,7 +285,8 @@ async function fixture(browser,old=false){
    if(!['none','tick','prompt','typed'].includes(next.confirmStyle)){send(400,{ok:false,error:'Choose how changes are confirmed: none, tick, prompt or typed.'});return;}
    if(!['12','24'].includes(next.timeFormat||'12')){send(400,{ok:false,error:'Choose how times are shown: 12-hour or 24-hour.'});return;}
    if(!['','light','dark'].includes(next.theme||'')){send(400,{ok:false,error:'Choose the appearance: Follow Windows, Light or Dark.'});return;}
-   state.ui={schema:1,confirmStyle:next.confirmStyle,timeFormat:next.timeFormat||'12',theme:next.theme||''};send(200,{ok:true,ui:state.ui});return;
+   if(!['','on','off'].includes(next.motion||'')){send(400,{ok:false,error:'Choose the animations: Automatic, On or Off.'});return;}
+   state.ui={schema:1,confirmStyle:next.confirmStyle,timeFormat:next.timeFormat||'12',theme:next.theme||'',motion:next.motion||''};send(200,{ok:true,ui:state.ui});return;
   }
   if(url.pathname==='/api/preferences'||url.pathname==='/api/start'){
    let body='';for await(const chunk of req)body+=chunk;
@@ -2527,6 +2528,44 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#themeSelect').selectOption('light');
   await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='light');
   await f.page.locator('#themeSelect').selectOption('');await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark',null,{timeout:3000});
+  await f.page.locator('#settingsClose').click();
+ }finally{await f.close();}});
+ await check('Drawers, windows, menus and tabs open with a gentle animation, never on slower computers, and work from the first frame (rule 357)',async()=>{const f=await fixture(browser);try{
+  f.state.motionHost={low:false};await f.page.setViewportSize({width:1350,height:760});
+  await f.page.waitForFunction(()=>document.documentElement.classList.contains('ui-motion'),null,{timeout:8000});
+  const anim=sel=>f.page.evaluate(s=>{const e=document.querySelector(s);return e?getComputedStyle(e).animationName:'missing';},sel);
+  // A window: fades and settles; its controls answer at once (no wait before the tab click).
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();
+  assert.equal(await anim('#settingsDialog'),'uiWindowIn');await settingsTab(f,'storage');assert(await f.page.locator('#setPanelStorage').isVisible(),'a tab works while its window opens');
+  assert.equal(await anim('#setPanelStorage'),'uiFadeIn','a settings tab fades in');
+  await settingsTab(f,'general');assert.equal(await f.page.locator('#motionSelect').inputValue(),'','Automatic is the default');
+  assert.match(await f.page.locator('#motionHint').textContent(),/On here now\./);
+  await f.page.locator('#settingsClose').click();
+  // A tool: its pane fades in where it stands, so nothing moves.
+  const tools=await navTools(f,'#migrationNav');await goTool(f,tools[0]);await f.page.waitForTimeout(300);const tool=tools[1];const before=await f.page.locator('#tabMigration').boundingBox();await goTool(f,tool);
+  assert.equal(await anim('.tool-pane.active'),'uiFadeIn');assert.deepEqual(await f.page.locator('#tabMigration').boundingBox(),before,'the page does not shift');
+  // A fold the user opens slides in as a drawer, once; a redraw while it is open does not replay it.
+  await goTool(f,'convert');await f.page.locator('#cvSend > summary').click();
+  await f.page.waitForFunction(()=>document.querySelector('#cvSend').classList.contains('ui-enter-drawer'));assert.equal(await anim('#cvSend'),'uiDrawerIn');
+  await f.page.waitForFunction(()=>!document.querySelector('#cvSend').classList.contains('ui-enter-drawer'),null,{timeout:2000});
+  await f.page.evaluate(()=>{const d=document.querySelector('#cvSend');d.open=false;d.open=true;});await f.page.waitForTimeout(100);
+  assert.equal(await f.page.evaluate(()=>document.querySelector('#cvSend').classList.contains('ui-enter-drawer')),false,'only a user\'s click slides a drawer in');
+  await foldsClose(f);
+  await f.page.screenshot({path:out+'/motion-on-1350x760.png'});
+  // Off: everything opens at once.
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#motionSelect').selectOption('off');
+  await f.page.waitForFunction(()=>/Saved\. Animations: Off/.test(document.querySelector('#settingsStatus').textContent));
+  assert.deepEqual(f.uiCalls,[{motion:'off'}]);assert.equal(f.state.ui.motion,'off');
+  assert.equal(await f.page.evaluate(()=>document.documentElement.classList.contains('ui-motion')),false);assert.equal(await anim('#settingsDialog'),'none');
+  // Automatic on a slower computer (here Remote Desktop, as the app reports it) stays still and says why.
+  f.state.motionHost={low:true,reason:'This is a Remote Desktop session.'};await f.page.locator('#motionSelect').selectOption('');
+  await f.page.waitForFunction(()=>/Off here now: This is a Remote Desktop session\./.test(document.querySelector('#motionHint').textContent),null,{timeout:8000});
+  assert.equal(await f.page.evaluate(()=>document.documentElement.classList.contains('ui-motion')),false);
+  // Windows set not to show animations (reduced motion) turns Automatic off too; On still animates.
+  f.state.motionHost={low:false};await f.page.emulateMedia({reducedMotion:'reduce'});
+  await f.page.waitForFunction(()=>/Windows is set not to show animations/.test(document.querySelector('#motionHint').textContent),null,{timeout:8000});
+  assert.equal(await f.page.evaluate(()=>document.documentElement.classList.contains('ui-motion')),false);
+  await f.page.locator('#motionSelect').selectOption('on');await f.page.waitForFunction(()=>document.documentElement.classList.contains('ui-motion'));
   await f.page.locator('#settingsClose').click();
  }finally{await f.close();}});
  await check('Every feature has its own icon on the rails, header and App menu, and the status bar switches between light and dark',async()=>{const f=await fixture(browser);try{
