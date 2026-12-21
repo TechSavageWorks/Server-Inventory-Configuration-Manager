@@ -94,6 +94,12 @@ type NwVM struct {
 	ConsolidationNeeded bool              `json:"consolidationNeeded"`
 	VTPM                bool              `json:"vtpm"`
 	ToolsRunning        bool              `json:"toolsRunning"`
+	GuestID             string            `json:"guestId"`
+	GuestOS             string            `json:"guestOs"`
+	GuestOSRunning      string            `json:"guestOsRunning"`
+	GuestHostName       string            `json:"guestHostName"`
+	IPAddress           string            `json:"ipAddress"`
+	Preflight           *PfResult         `json:"preflight"`
 }
 
 // NwInventory is GET /api/vmware/inventory as New migration reads it.
@@ -165,6 +171,7 @@ type NwState struct {
 		CanCopy         bool           `json:"canCopy"`
 		PrepareBatch    []PrepareItem  `json:"prepareBatch"`
 		CancelRequested bool           `json:"cancelRequested"`
+		Preflight       PfState        `json:"preflight"`
 		Account         string         `json:"account"`
 		HostStorage     NwStorage      `json:"hostStorage"`
 		Target          struct {
@@ -265,6 +272,7 @@ type NewMigration struct {
 	checkMsgBad    bool
 	planID         string
 	dry            DryRun
+	pf             *PreflightPanel
 
 	st      NwState
 	stRead  bool
@@ -446,6 +454,9 @@ func (m *NewMigration) load(plans bool) {
 			}
 			if ps != nil {
 				m.plans = ps
+			}
+			if m.pf != nil {
+				m.pf.SetVMs(m.pfVMs())
 			}
 			if s := m.signature(); s != m.sig {
 				m.render()

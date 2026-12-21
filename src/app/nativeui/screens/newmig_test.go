@@ -28,7 +28,7 @@ const nwInventory = `{"inventory":{"server":"vcenter.example.com","serverType":"
  {"id":"vm-1","name":"APP01","host":"esx01.example.com","cluster":"Prod","folder":"Apps","usedBytes":64424509440,"powerState":"poweredOn","nics":[{"network":"Servers"}],"readiness":[{"target":"hyperv","status":"ready"}]},
  {"id":"vm-4","name":"WEB01","host":"esx01.example.com","cluster":"Prod","folder":"Web","usedBytes":42949672960,"powerState":"poweredOn","nics":[{"network":"VM Network"}],"readiness":[{"target":"hyperv","status":"ready"}]},
  {"id":"vm-5","name":"WEB02","host":"esx02.example.com","cluster":"Prod","folder":"Web","usedBytes":42949672960,"powerState":"poweredOff","nics":[{"network":"VM Network"}],"readiness":[{"target":"hyperv","status":"review","findings":[{"code":"old-tools","severity":"warning","message":"VMware Tools is out of date"}]}]},
- {"id":"vm-6","name":"SQL02","host":"esx02.example.com","cluster":"Prod","folder":"Data","usedBytes":214748364800,"powerState":"poweredOn","nics":[{"network":"Servers"}],"readiness":[{"target":"hyperv","status":"ready"}]},
+ {"id":"vm-6","name":"SQL02","guestOs":"Microsoft Windows Server 2019 (64-bit)","guestHostName":"sql02.example.com","host":"esx02.example.com","cluster":"Prod","folder":"Data","usedBytes":214748364800,"powerState":"poweredOn","nics":[{"network":"Servers"}],"readiness":[{"target":"hyperv","status":"ready"}]},
  {"id":"vm-7","name":"DC01","host":"esx02.example.com","powerState":"poweredOn","readiness":[{"target":"hyperv","status":"ready"}]},
  {"id":"vm-8","name":"TEMPLATE-2019","template":true,"readiness":[{"target":"hyperv","status":"ready"}]},
  {"id":"vm-9","name":"OLD01","readiness":[{"target":"hyperv","status":"blocked","findings":[{"code":"ide","severity":"blocker","message":"Its disk controller is not supported"}]}]}]},
@@ -230,6 +230,28 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "newmig-review-dryrun")
 	m.st.VMware.PrepareBatch, m.st.VMware.Running = nil, false
 	m.scroll.Offset = 0
+
+	// The optional DC and SQL Server checks open in a right-side drawer.
+	if vms := m.pfVMs(); len(vms) != 1 || vms[0].Computer != "sql02.example.com" || PfLikely(vms[0]) != "SQL Server" {
+		t.Fatal("pf", vms)
+	}
+	m.openPreflight()
+	if m.pf == nil || len(m.pf.rows) != 1 || m.pf.run.Disabled || m.pf.run.Text != "Run the checks on 1 server" {
+		t.Fatal("pf panel", m.pf.status.Text)
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-preflight")
+	m.pf.runChecks()
+	q.drain(func() bool {
+		for _, p := range api.posted() {
+			if p["_path"] == "/api/vmware/preflight/run" {
+				it := p["items"].([]any)[0].(map[string]any)
+				return it["computer"] == "sql02.example.com" && it["via"] == "winrm"
+			}
+		}
+		return false
+	})
+	m.pf = nil
 
 	// A VMware snapshot blocks Start; Remove snapshots asks with a tick box.
 	for i := range m.inv.Inventory.VMs {

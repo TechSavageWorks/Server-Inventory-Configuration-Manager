@@ -398,10 +398,9 @@ func DryRunPanel(api API, post func(func()), ctx func() *ui.Ctx, d *DryRun, o Dr
 			if x == nil {
 				return
 			}
-			var closeFn func()
-			dr := ui.NewDrawer(dt, drDetails(r, o), ui.SecondaryButton("Close", "", func() { closeFn() }))
+			dr := ui.NewDrawer(dt, drDetails(r, o))
 			dr.Width = 760
-			closeFn = dr.Open(x)
+			dr.Open(x)
 		}), ui.Spacer()))
 	}
 	return ui.VBox(8, kids...)

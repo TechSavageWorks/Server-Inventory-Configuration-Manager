@@ -788,6 +788,8 @@ func (m *NewMigration) renderReview() {
 		m.add(bp)
 	}
 
+	m.preflightRow()
+
 	name := m.nameField()
 	m.add(formField("Name of this migration", ui.HBox(0, name, ui.Spacer())), formHelp("Shown in the status and in Migration plans."))
 	if st := m.confirmStyle(); st == "tick" {
@@ -897,9 +899,7 @@ func (m *NewMigration) checkRow(c nwChk) ui.Widget {
 			}
 			l := ui.Text(full, 12.5, ui.WeightNormal, ui.ToneText)
 			l.Wrap = true
-			var closeFn func()
-			d := ui.NewDrawer(nwCheckLabels[c.S]+": "+head, l, ui.SecondaryButton("Close", "", func() { closeFn() }))
-			closeFn = d.Open(m.ctx)
+			ui.NewDrawer(nwCheckLabels[c.S]+": "+head, l).Open(m.ctx)
 		}))
 	}
 	kids := []ui.Widget{line}
@@ -1556,4 +1556,70 @@ func (m *NewMigration) renderStatus() {
 		id := m.planID
 		m.add(ui.HBox(0, ui.SecondaryButton("Open in Jobs", "", func() { m.OpenPlan(id) }), ui.Spacer()))
 	}
+}
+
+// pfVMs is the picked VMs as the optional checks read them, the ones whose
+// name suggests a domain controller or SQL Server first.
+func (m *NewMigration) pfVMs() []PfVM {
+	var likely, rest []PfVM
+	for _, vm := range m.pickedVMs() {
+		comp := vm.GuestHostName
+		if comp == "" {
+			comp = vm.IPAddress
+		}
+		v := PfVM{ID: vm.ID, Name: vm.Name, Source: vm.Source, Computer: comp, Windows: PfWindows(vm.GuestOSRunning, vm.GuestOS, vm.GuestID, vm.Template), Preflight: vm.Preflight, Readiness: nwReadiness(vm).Findings}
+		if !v.Windows {
+			continue
+		}
+		if PfLikely(v) != "" {
+			likely = append(likely, v)
+		} else {
+			rest = append(rest, v)
+		}
+	}
+	return append(likely, rest...)
+}
+
+// preflightRow is the page's Optional: check domain controllers and SQL
+// Servers first fold, as a line whose button opens the checks in a right-side
+// drawer (rule 330).
+func (m *NewMigration) preflightRow() {
+	vms := m.pfVMs()
+	if len(vms) == 0 {
+		return
+	}
+	checked, likelyOpen := 0, false
+	for _, v := range vms {
+		if v.Preflight != nil {
+			checked++
+		} else if PfLikely(v) != "" {
+			likelyOpen = true
+		}
+	}
+	m.add(nwHeading("Optional: check domain controllers and SQL Servers first"))
+	t := plural(checked, "VM") + " of " + strconv.Itoa(len(vms)) + " checked."
+	if likelyOpen {
+		t += " Some VMs are named like a domain controller or SQL Server and were not checked yet."
+	}
+	open := ui.SecondaryButton("Check domain controllers and SQL Servers…", "", m.openPreflight)
+	if likelyOpen {
+		open = ui.PrimaryButton("Check domain controllers and SQL Servers…", m.openPreflight)
+	}
+	row := ui.HBox(10, open, grow(formHelp(t)))
+	row.Align = ui.AlignCenter
+	m.add(row)
+}
+
+func (m *NewMigration) openPreflight() {
+	if m.ctx == nil {
+		return
+	}
+	state := func() (PfState, SignInState) {
+		return m.st.VMware.Preflight, SignInState{ComputerName: m.st.ComputerName, SignedInAccount: m.st.SignedInAccount}
+	}
+	m.pf = NewPreflightPanel(m.api, m.post, m.pfVMs(), state, m.relayout, m.Now)
+	d := ui.NewDrawer("Check domain controllers and SQL Servers", m.pf)
+	d.Width = 900
+	d.OnClose = func() { m.pf = nil; m.rerender() }
+	d.Open(m.ctx)
 }
