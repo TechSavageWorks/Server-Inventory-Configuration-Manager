@@ -535,3 +535,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [354](rules/351-360.md#rule-354) | The moved server's start time comes from its own Windows; stale page notices clear |
 | [355](rules/351-360.md#rule-355) | UPN suffixes, trusts, sites and federation are read, managed and checked in the directory view |
 | [355](rules/351-360.md#rule-355) | A confirmation dialog's button says what it is waiting on |
+| [357](rules/351-360.md#rule-357) | A domain controller moves with its directory running; a Windows-only virtual disk copy is ready to cut over |
