@@ -7899,6 +7899,45 @@ html body .tool-pane.sd-pane-drawer { position: fixed; top: var(--sd-pd-top, 40p
   background: var(--bg, #f6f7f9); border-left: 1px solid var(--line, #dde3ea); box-shadow: -8px 0 24px rgba(16,24,40,.14); padding: 0 12px 12px; box-sizing: border-box; overflow: auto; }
 html body .tool-pane.sd-pane-drawer > .sd-pd-head { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 44px; margin: 0 -12px 8px; padding: 0 12px; border-bottom: 1px solid var(--line, #dde3ea); background: var(--surface, #fff); }
 html body #tabPlans[data-pd-mode="settings"] #mpFilterBar, html body #tabPlans[data-pd-mode="settings"] .mp-table, html body #tabPlans[data-pd-mode="settings"] #mpBar, html body #tabPlans[data-pd-mode="settings"] #mpAllPlans { display: none !important; }
+/* Plan settings explains itself (rule 359): sized to its content, a one-line purpose, progress, setting cards and grouped actions. */
+html body #tabPlans.sd-pane-drawer { width: min(780px, calc(100vw - 48px)); }
+.mp-purpose { display: none; }
+html body #tabPlans[data-pd-mode="settings"] .mp-purpose { display: block; margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+html body #tabPlans[data-pd-mode="settings"] #mpDetailSettings { display: none !important; }
+html body #tabPlans[data-pd-mode="settings"] #mpDetail { gap: 10px; }
+html body #tabPlans[data-pd-mode="settings"] #mpDock { position: static; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.mp-title-row .mp-chip { flex: 0 0 auto; }
+.mp-progress-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.mp-prog-head { display: flex; align-items: baseline; gap: 8px; }
+.mp-prog-big { font-size: 20px; font-weight: 700; line-height: 1.1; color: var(--ink); }
+.mp-prog-of { font-size: 12.5px; color: var(--ink-2); }
+.mp-prog-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.mp-prog-seg { display: block; height: 100%; min-width: 4px; }
+.mp-prog-seg.good { background: var(--success); }
+.mp-prog-seg.insync { background: var(--primary); }
+.mp-prog-seg.active { background: #60A5FA; }
+.mp-prog-seg.warn { background: var(--warning); }
+.mp-prog-seg.bad { background: var(--danger); }
+.mp-prog-seg.wait { background: var(--line-strong); }
+.mp-prog-line { font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.mp-sec-head { margin: 6px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+.mp-setcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.mp-setcard { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.mp-setcard-label { padding-right: 52px; font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.mp-setcard-value { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-setcard-sub { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html body .mp-setcard .mp-setcard-edit { position: absolute; top: 8px; right: 10px; min-height: 0; height: auto; padding: 0; font-size: 11.5px; }
+.mp-actgroups { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.mp-actgroup { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.mp-actgroup.hidden { display: none; }
+.mp-actgroup h6 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.mp-actnote { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--ink-2); }
+.mp-actrow { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+html body .mp-actrow > button.mp-gobar { flex-wrap: wrap; row-gap: 4px; height: auto !important; min-height: 30px; padding-top: 4px; padding-bottom: 4px; }
+html body .mp-actrow > .mp-gobar .mp-gopills { flex-wrap: wrap; overflow: visible; }
+html body .mp-actrow > button { justify-content: flex-start; width: 100%; min-height: 30px; height: auto; margin: 0; text-align: left; }
+html body .mp-actrow > .mp-gobar { margin-left: 0; }
+html body .mp-actrow > button.hidden { display: none; }
 html body #asToolbar #asPlanSettings.sd-no-plans { display: none; }
 html body .sd-pd-title { margin: 0; font: 600 14px/1 var(--sd-ui, inherit); color: var(--ink, #101828); }
 html body .sd-pd-head .sd-runbook-btn { margin-left: auto; height: 28px; }
@@ -9250,6 +9289,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Migration plans</div><div class="card-subtitle">Move a group of VMs from any platform Discovery reads to this Hyper-V host together. A plan copies every VM while it runs, keeps the copies in sync on a schedule, lets you test any VM on an isolated copy, and cuts VMs over now or at a time you choose. Nothing is installed in the VMs.</div></div></div>
         <div class="card-body mp-body">
+          <p class="mp-purpose" id="mpPurpose">Settings and actions for the whole plan. Each VM's own progress and tools are in its row in the Jobs list.</p>
           <div class="restore-alert warning hidden" id="mpBlocked" role="status"></div>
           <div class="mp-signin hidden" id="mpSignIn"></div>
           <div class="mp-signin hidden" id="mpHvConnect" data-hv-wait="mp"></div>
@@ -9313,20 +9353,30 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
             <div class="migrate-inline-status" id="mpNewStatus" role="status" aria-live="polite"></div>
           </section>
           <section class="hidden dock-list" id="mpDetail" aria-labelledby="mpDetailTitle">
-            <div class="mp-title-row"><h4 class="mp-heading" id="mpDetailTitle"></h4><button class="secondary-button" id="mpCutoverButton" type="button" aria-haspopup="dialog" title="New addresses, DNS records, services, a command and scripts at each VM's cutover">Cutover actions…</button><button class="secondary-button" id="mpBootButton" type="button" aria-haspopup="dialog" title="Cut over or test the plan's VMs in groups, one group after another, each waiting until the one before is ready">Boot order…</button><button class="secondary-button" id="mpRckButton" type="button" aria-haspopup="dialog" title="Start copies as isolated test VMs on a schedule, check them and remove them again">Replica checks…</button></div>
+            <div class="mp-title-row"><h4 class="mp-heading" id="mpDetailTitle"></h4><span class="mp-chip hidden" id="mpDetailState"></span></div>
             <div class="bo-strip hidden" id="mpBootStrip" role="status" aria-live="polite"></div>
             <div class="vm-note clip-line" id="mpDetailSettings" data-clip-key="mpsettings" tabindex="0" role="button" aria-expanded="false" title="Show every setting"></div>
             <div class="mp-advice" id="mpAdvice" role="status"></div>
             <div class="cp-banner hidden" data-cp-banner="mp" role="status"></div>
-            <div class="dock-top" id="mpDock" aria-label="Plan summary and actions">
+            <div class="mp-progress-card" id="mpProgress" aria-label="Plan progress"></div>
+            <div class="dock-top" id="mpDock" aria-label="Plan summary">
               <div class="mp-summary" id="mpSummary" aria-label="Plan summary"></div>
-              <div class="dock-row"><button class="secondary-button" id="mpSyncAll" type="button">Sync all now</button><button class="secondary-button" id="mpPause" type="button">Pause</button><button class="secondary-button" id="mpEdit" type="button">Change settings</button><button class="secondary-button" id="mpCustomer" type="button" title="Label this plan with the customer or site it belongs to">Customer or site&hellip;</button><button class="secondary-button" id="mpDelete" type="button">Delete plan</button><button class="secondary-button mp-gobar hidden" id="mpGoBar" type="button" aria-haspopup="dialog" aria-label="Ready to cut over? Open each wave's checks"><span id="mpGoTitle">Ready to cut over?</span><span class="mp-gopills" id="mpGoPills"></span></button><div class="bw-host as-bw-inline mp-bw-inline" id="mpBwBox" data-bw="mp"></div></div>
+              <div class="dock-row mp-bw-row"><div class="bw-host as-bw-inline mp-bw-inline" id="mpBwBox" data-bw="mp"></div></div>
             </div>
+            <h5 class="mp-sec-head" id="mpSetHead">Settings</h5>
+            <div class="mp-setcards" id="mpSetCards" aria-labelledby="mpSetHead"></div>
+            <h5 class="mp-sec-head" id="mpActHead">Actions</h5>
+            <div class="mp-actgroups" aria-labelledby="mpActHead">
+              <section class="mp-actgroup" id="mpRunGroup" aria-labelledby="mpRunHead"><h6 id="mpRunHead">Run</h6><p class="mp-actnote">Copies keep every VM in sync until its cutover.</p><div class="mp-actrow"><button class="secondary-button" id="mpSyncAll" type="button">Sync all now</button><button class="secondary-button" id="mpPause" type="button">Pause</button></div></section>
+              <section class="mp-actgroup" id="mpCutGroup" aria-labelledby="mpCutHead"><h6 id="mpCutHead">Cutover</h6><p class="mp-actnote">What happens when the VMs move, and in what order.</p><div class="mp-actrow"><button class="secondary-button" id="mpCutoverButton" type="button" aria-haspopup="dialog" title="New addresses, DNS records, services, a command and scripts at each VM's cutover">Cutover actions…</button><button class="secondary-button" id="mpBootButton" type="button" aria-haspopup="dialog" title="Cut over or test the plan's VMs in groups, one group after another, each waiting until the one before is ready">Boot order…</button><button class="secondary-button" id="mpRckButton" type="button" aria-haspopup="dialog" title="Start copies as isolated test VMs on a schedule, check them and remove them again">Replica checks…</button><button class="secondary-button mp-gobar hidden" id="mpGoBar" type="button" aria-haspopup="dialog" aria-label="Ready to cut over? Open each wave's checks"><span id="mpGoTitle">Ready to cut over?</span><span class="mp-gopills" id="mpGoPills"></span></button></div></section>
+              <section class="mp-actgroup" id="mpPlanGroup" aria-labelledby="mpPlanHead"><h6 id="mpPlanHead">Plan</h6><p class="mp-actnote">Change, document or remove the whole plan.</p><div class="mp-actrow"><button class="secondary-button" id="mpEdit" type="button">Change settings</button><button class="secondary-button" id="mpRunbook" type="button" title="Waves, network map and the runbook (HTML and Word)">Runbook and network map&hellip;</button><button class="secondary-button" id="mpCustomer" type="button" title="Label this plan with the customer or site it belongs to">Customer or site&hellip;</button><button class="secondary-button" id="mpDelete" type="button">Delete plan</button></div></section>
+            </div>
+            <div class="migrate-inline-status" id="mpStatus" role="status" aria-live="polite"></div>
             <div class="mp-filter-bar hidden" id="mpFilterBar"></div>
             <table class="vm-table mp-table dp-table"><thead><tr><th><input type="checkbox" id="mpAllRows" aria-label="Select every VM shown"></th><th>VM</th><th class="mp-plan-col">Plan</th><th>Wave</th><th>State</th><th>Last sync</th><th>Next</th><th>Cutover</th></tr></thead><tbody id="mpRows"></tbody></table>
             <div class="dock-bar" id="mpBar" aria-labelledby="mpSelCount">
               <div class="dock-row"><span class="dock-count" id="mpSelCount">No VMs selected.</span><div class="dock-actions" id="mpActions" aria-label="Actions on the selected VMs"><button class="primary-button" id="mpCutOpen" type="button" aria-haspopup="dialog" data-dp-order="10">Cut over…</button><button class="secondary-button" id="mpSyncSel" type="button" data-dp-order="30">Sync selected now</button><button class="secondary-button" id="mpOwnSel" type="button" title="Give the selected VMs settings of their own, or put them back on the plan's" data-dp-order="45">Settings of selected…</button><button class="secondary-button" id="mpCutCancel" type="button" data-dp-order="48">Cancel scheduled cutover</button><button class="secondary-button danger-button" id="mpRemoveSel" type="button" data-dp-order="90">Take out of the plan</button></div></div>
-              <div class="migrate-inline-status" id="mpStatus" role="status" aria-live="polite"></div>
+              
             </div>
           </section>
           <dialog class="shortcuts-dialog act-dialog hidden" id="mpCutForm" aria-labelledby="mpCutTitle">
@@ -12413,7 +12463,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     // The cutover window opens from a plan VM's Jobs details too, while Plan settings is closed, so it lives on the page itself.
     var mcf=byId('mpCutForm');if(mcf&&mcf.parentNode!==document.body){document.body.appendChild(mcf);}
     [['tabPlans','Plan settings'],['tabHistory','History']].forEach(function(x){var pane=byId(x[0]);if(!pane){return;}var bar=el('div','sd-pd-head');bar.appendChild(el('h2','sd-pd-title',x[1]));
-      if(x[0]==='tabPlans'){var rb=el('button','secondary-button sd-runbook-btn','Runbook and network map\u2026');rb.type='button';rb.title='Waves, network map and the runbook (HTML and Word)';rb.addEventListener('click',function(){showTool('plan');});bar.appendChild(rb);}
+      // Runbook and network map is in Plan settings' own Plan group (rule 359).
+      if(x[0]==='tabPlans'){byId('mpRunbook').addEventListener('click',function(){showTool('plan');});}
       var c=el('button','secondary-button sd-pd-close','Close');c.type='button';c.title='Back to the Jobs list (Esc)';c.addEventListener('click',function(){sdPaneDrawerClose();});bar.appendChild(c);pane.insertBefore(bar,pane.firstChild);});
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-sd-drawer');if(sdPd.id===id){sdPaneDrawerClose();}else{sdPaneDrawer(id);}});});
     document.addEventListener('pointerdown',function(e){if(!sdPd.id){return;}var t=e.target,pane=byId(tools[sdPd.id].pane);if(!t||!t.closest||(pane&&pane.contains(t))||t.closest('dialog,[role=menu],.app-menu-pop,.ctx-menu,details.migrate-log-block,details#rlLogBox,details.rd-log,#alertsDrawer,.toast,.pg-banner,[data-sd-drawer]')){return;}sdPaneDrawerClose();},true);
@@ -41599,6 +41650,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var s=p.settings,all=!!p.all;
     byId('mpDetail').classList.toggle('mp-all',all);
     ['mpPause','mpEdit','mpCustomer','mpDelete','mpCutoverButton','mpBootButton','mpRckButton'].forEach(function(id){byId(id).classList.toggle('hidden',all);});
+    byId('mpCutGroup').classList.toggle('hidden',all);mpRenderOverview(p);
     byId('mpDetailTitle').textContent=p.name+(p.paused?' (paused)':'');
     if(all){var np=vmArr(p.plans).length;byId('mpDetailSettings').textContent=vmPlural(np,'plan')+' · '+vmPlural(vmArr(p.vms).length,'VM')+'. Settings, pausing and deleting are per plan: choose a plan above.';}
     else byId('mpDetailSettings').textContent=p.server+(s.remoteHost?' to Hyper-V host '+(s.node||s.remoteHost)+(s.node&&s.node.toLowerCase()!==s.remoteHost.toLowerCase()?' in '+s.remoteHost:'')+', run from this computer':' to this Hyper-V host')+' · sync every '+mpDuration(s.syncMinutes*60)+' · '+s.concurrency+' at once · bandwidth '+p.throttle+(mpTime(s.startAt)?' · starts '+mpTime(s.startAt):'')+(s.cluster?' · highly available':'')+(s.disconnectSource?' · old VM disconnected after cutover':'')+(s.keepSourceName?'':' · old VM renamed MIGRATED '+(s.renameAfterHours?mpRenameWindowText(s.renameAfterHours)+' after cutover':'after cutover'))+(s.ejectMedia?' · CD/DVD images ejected before copying':'')+(s.fixUp?' · new VMs fixed up automatically':'')+(function(){var n=vmArr(p.vms).filter(function(v){return ovOwnKeys(v).length;}).length;return n?' · '+vmPlural(n,'VM')+' with settings of '+(n===1?'its':'their')+' own':'';})();
@@ -41632,6 +41684,62 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     });
     if(!rows.childNodes.length){var tr=el('tr'),td=el('td','vm-note','No VMs in this view.');td.colSpan=8;tr.appendChild(td);rows.appendChild(tr);}
     mpPaneRender(p,shownVms);
+  }
+  // Plan settings explains itself (rule 359, James 2026-12-21: "not much information on such a big slide out"):
+  // a state chip, a progress bar with the last and next activity, labeled setting cards that each open
+  // Change settings, and the actions grouped as Run, Cutover and Plan. It never lists the VMs (rule 316).
+  function mpRenderOverview(p){
+    var sm=p.summary||{},s=p.settings||{},all=!!p.all,vms=vmArr(p.vms),total=sm.total||vms.length;
+    var st=mpPlanState(sm,p.paused),chip=byId('mpDetailState');
+    var stText=st.t||(total?'In progress':'No VMs');
+    chip.textContent=stText;chip.className='mp-chip '+({done:'good',failed:'danger',paused:'warning',copying:''}[st.c]||'');chip.classList.toggle('hidden',all);
+    // Progress: one bar split by state, then the one line to know.
+    var box=byId('mpProgress');box.textContent='';
+    var head=el('div','mp-prog-head'),done=sm.done||0;
+    head.appendChild(el('strong','mp-prog-big',total?Math.round(done*100/total)+'%':'0%'));
+    head.appendChild(el('span','mp-prog-of',vmPlural(done,'VM')+' of '+formatCount(total)+' cut over'));
+    box.appendChild(head);
+    var bar=el('div','mp-prog-bar');bar.setAttribute('role','img');
+    var parts=[['done','good','cut over'],['ready','insync','in sync'],['testing','warn','testing'],['scheduled','warn','cutover scheduled'],['copying','active','copying'],['failed','bad','failed'],['waiting','wait','waiting for the first copy']],said=[];
+    parts.forEach(function(x){var n=x[0]==='ready'?Math.max(0,(sm.ready||0)-(sm.scheduled||0)):(sm[x[0]]||0);if(!n||!total){return;}var seg=el('span','mp-prog-seg '+x[1]);seg.style.width=(n*100/total)+'%';seg.title=vmPlural(n,'VM')+' '+x[2];bar.appendChild(seg);said.push(formatCount(n)+' '+x[2]);});
+    bar.setAttribute('aria-label',said.length?said.join(', '):'No VMs yet');box.appendChild(bar);
+    var last=null,lastWhat='',next=null;
+    vms.forEach(function(v){
+      [[v.cutOver,'cut over '+v.name],[v.lastSync,'synced '+v.name]].forEach(function(x){var t=x[0]&&new Date(x[0]);if(t&&!isNaN(t)&&t.getFullYear()>2000&&(!last||t>last)){last=t;lastWhat=x[1];}});
+      if(v.state!=='done'&&v.nextSync){var n=new Date(v.nextSync);if(!isNaN(n)&&n.getFullYear()>2000&&(!next||n<next)){next=n;}}
+    });
+    var bits=[];
+    if(last){bits.push('Last activity: '+lastWhat+', '+mpTime(last.toISOString()));}else if(!done){bits.push('No copy has run yet.');}
+    if(p.paused){bits.push('Paused: nothing copies until you resume it.');}
+    else if(total&&done===total){bits.push('Every VM is cut over; nothing more copies.');}
+    else if(next){bits.push('Next sync: '+mpTime(next.toISOString()));}
+    if(bits.length){box.appendChild(el('div','mp-prog-line',bits.join(' \u00b7 ')));}
+    // Setting cards: what the plan does, in plain words; Change opens the plan's settings.
+    var cards=byId('mpSetCards');cards.textContent='';
+    if(all){cards.appendChild(el('p','vm-note','Settings are per plan: choose a plan above to see and change them.'));return;}
+    var target=s.remoteHost?'Hyper-V host '+(s.node||s.remoteHost):'This Hyper-V host',targetSub='From '+(p.server||'the source')+(s.remoteHost&&s.node&&s.node.toLowerCase()!==s.remoteHost.toLowerCase()?', in '+s.remoteHost:'')+(s.remoteHost?', run from this computer':'');
+    var old=[];if(s.disconnectSource){old.push('network disconnected');}if(!s.keepSourceName){old.push('renamed MIGRATED'+(s.renameAfterHours?' after '+mpRenameWindowText(s.renameAfterHours):''));}
+    var own=vms.filter(function(v){return ovOwnKeys(v).length;}).length;
+    var thr=String(p.throttle||'no limit');
+    var list=[
+      ['target','Moves to',target,targetSub],
+      ['sync','Keeps in sync',s.syncMinutes?'Every '+mpDuration(s.syncMinutes*60):'Not on a schedule',mpTime(s.startAt)?'First copies start '+mpTime(s.startAt):'Each VM, until its cutover'],
+      ['concurrency','VMs copied at once',formatCount(s.concurrency||1),own?vmPlural(own,'VM')+' with settings of '+(own===1?'its':'their')+' own':'Others wait their turn'],
+      ['bandwidth','Bandwidth',thr.charAt(0).toUpperCase()+thr.slice(1),/business/i.test(thr)?'Business hours are Monday to Friday':'Copies may use the full network'],
+      ['ha','High availability',s.cluster?'Yes, clustered':'No',s.cluster?'New VMs join the failover cluster':'New VMs run on one host'],
+      ['oldvm','Old VM after cutover',old.length?old.join(', ').replace(/^./,function(c){return c.toUpperCase();}):'Left as it is',s.ejectMedia?'CD/DVD images are ejected before copying':'Shut down and kept for roll back'],
+      ['fixup','New VMs',s.fixUp?'Fixed up automatically':'Fixed up by hand',s.fixUp?'IP settings, VMware Tools, drivers and activation':'Use Prepare and fix up on each VM'],
+      ['start','After cutover',s.startVms?'New VMs start':'New VMs stay off',s.keepMac?'Each adapter keeps its MAC address':'Adapters get new MAC addresses'],
+      ['test','Test VMs',s.testSwitch?'On '+s.testSwitch:'Disconnected',s.testSwitch?'Test VMs join this switch':'Production is never touched by a test']
+    ];
+    list.forEach(function(c){
+      var card=el('div','mp-setcard');card.setAttribute('data-mp-set',c[0]);
+      card.appendChild(el('span','mp-setcard-label',c[1]));
+      var v=el('span','mp-setcard-value',c[2]);v.title=c[2];card.appendChild(v);
+      var sub=el('span','mp-setcard-sub',c[3]);sub.title=c[3];card.appendChild(sub);
+      var ch=el('button','link-button mp-setcard-edit','Change');ch.type='button';ch.setAttribute('data-mp-setedit',c[0]);ch.title='Change '+c[1].toLowerCase()+' in this plan\u2019s settings';card.appendChild(ch);
+      cards.appendChild(card);
+    });
   }
   function mpNextText(p,v){return v.state==='done'?'':(p.paused||v.paused?'Paused':(v.state==='testing'?'After the test':(mpTime(v.nextSync)||'')));}
   // One line for a plan VM: its live step with a thin bar, or its state
@@ -42112,6 +42220,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var lw={},lm={};ids.forEach(function(id){if(id in mpListWaves){lw[id]=mpListWaves[id];}if(mpListMethods[id]){lm[id]=mpListMethods[id];}});
     mpPost({action:'create',name:trimText(byId('mpName').value),settings:s,vmIds:ids,waves:lw,methods:lm},'mpNewStatus',function(err,data){if(!err){mpEditing=null;mpPickText='';byId('mpPickFilter').value='';mpSelected=data.id||mpSelected;}});
   });
+  byId('mpSetCards').addEventListener('click',function(e){var b=e.target.closest('[data-mp-setedit]');if(b){byId('mpEdit').click();}});
   byId('mpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-mp-filter]');if(!b||b.disabled){return;}var f=b.getAttribute('data-mp-filter');
     if(byId('tabPlans').getAttribute('data-pd-mode')==='settings'){mpShowInJobs(mpViewPlan(),f);return;}
     mpFilter=(f===mpFilter||f==='total')?'':f;renderMp();});

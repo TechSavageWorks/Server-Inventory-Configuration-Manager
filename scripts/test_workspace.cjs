@@ -13651,6 +13651,43 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#asFilterBar').isHidden(),'no filter line after Show all');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Plan settings explains itself: purpose, progress, setting cards and grouped actions in a drawer sized to them',async()=>{const f=await fixture(browser);try{
+  // Rule 359 (James 2026-12-21: "not much information on such a big slide out"). No VM list (rule 316).
+  const now=new Date().toISOString();
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',created:now,paused:false,settings:{syncMinutes:15,concurrency:3,cluster:true,disconnectSource:true,fixUp:true,startVms:true,throttle:{},waves:[]},throttle:'no limit',
+   summary:{total:4,waiting:1,copying:0,ready:1,testing:0,scheduled:0,done:2,failed:0},
+   vms:[{id:'a',name:'APP01',state:'done',wave:1,seeded:true,cutOver:now},{id:'b',name:'APP02',state:'done',wave:1,seeded:true,cutOver:now},{id:'c',name:'APP03',state:'ready',wave:1,seeded:true,lastSync:now,nextSync:now},{id:'d',name:'APP04',state:'waiting',wave:1}]}];
+  for(const [w,h] of [[1920,1080],[1024,768]]){
+   await f.page.setViewportSize({width:w,height:h});
+   await goTool(f,'servers');await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+   await f.page.waitForFunction(()=>document.querySelectorAll('#mpSetCards .mp-setcard').length>=6);
+   const box=await f.page.locator('#tabPlans').boundingBox();
+   assert(box.width<=800,'the drawer is sized to its content at '+w+': '+box.width);
+   assert(await f.page.locator('#mpPurpose').isVisible(),'one line says what Plan settings is for');
+   assert(/whole plan/.test(await f.page.locator('#mpPurpose').innerText()));
+   assert(!await f.page.locator('#mpDetailSettings').isVisible(),'no long cut-off settings line');
+   assert.equal((await f.page.locator('#mpProgress .mp-prog-big').innerText()).trim(),'50%','progress shows the share cut over');
+   assert(/2 VMs of 4 cut over/.test(await f.page.locator('#mpProgress').innerText()));
+   assert(/Last activity/.test(await f.page.locator('#mpProgress .mp-prog-line').innerText()),'the last activity shows');
+   assert.equal(await f.page.locator('#mpProgress .mp-prog-seg').count(),3,'the bar is split by state');
+   const cards=await f.page.$$eval('#mpSetCards .mp-setcard',cs=>cs.map(c=>[c.querySelector('.mp-setcard-label').textContent,c.querySelector('.mp-setcard-value').textContent]));
+   const labels=cards.map(c=>c[0]);
+   for(const l of ['Moves to','Keeps in sync','VMs copied at once','Bandwidth','High availability','Old VM after cutover']){assert(labels.includes(l),'a card for '+l);}
+   assert.deepEqual(cards.find(c=>c[0]==='Keeps in sync'),['Keeps in sync','Every 15 min']);
+   assert.deepEqual(cards.find(c=>c[0]==='High availability'),['High availability','Yes, clustered']);
+   for(const [g,ids] of [['#mpRunGroup',['mpSyncAll','mpPause']],['#mpCutGroup',['mpCutoverButton','mpBootButton','mpRckButton']],['#mpPlanGroup',['mpEdit','mpRunbook','mpDelete']]]){
+    for(const id of ids){assert(await f.page.locator(g+' #'+id).isVisible(),id+' is in '+g);}
+   }
+   assert.equal(await f.page.locator('#tabPlans .mp-table').isVisible(),false,'Plan settings never lists the VMs');
+   assert.deepEqual(await f.page.evaluate(()=>{const d=document.querySelector('#tabPlans');return [...d.querySelectorAll('button,.mp-setcard')].filter(e=>e.getClientRects().length).filter(e=>{const r=e.getBoundingClientRect(),q=d.getBoundingClientRect();return r.right>q.right+1||r.left<q.left-1;}).map(e=>e.id||e.textContent.trim().slice(0,30));}),[],'nothing runs out of the drawer at '+w);
+   if(w===1024){
+    await f.page.locator('#mpSetCards [data-mp-setedit="sync"]').click();
+    await f.page.waitForSelector('#mpNew:not(.hidden)');assert.equal(await f.page.locator('#mpSync').inputValue(),'15','Change opens the plan\'s own settings');
+   }
+   await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+  }
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Migration history & 4-phase cutover estimate UI surfaces work together cleanly',async()=>{const f=await fixture(browser);try{
   const GiB=1073741824;
   Object.assign(f.repl,{serial:1,agents:[{id:'ag1',address:'app01.example.com',name:'APP01',os:'windows',live:{reachable:true,computer:'APP01',platform:'Windows Server 2019',version:'3.5.67',jobs:[{spec:{id:'j1',name:'APP01',disks:[],receiver:{address:'HV01:44380'},shutdownAfterCutover:true,filesOnly:true},status:{state:'idle',message:'Up to date',rounds:6,lastDurationSeconds:180,lastEnd:'2026-12-11T15:30:00Z',recoveryPoint:'2026-12-11T15:30:00Z',disks:[]},rpoSeconds:600}]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
