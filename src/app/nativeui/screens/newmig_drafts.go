@@ -83,6 +83,7 @@ type nwDraftState struct {
 	Node       string                `json:"node"`
 	HvHost     string                `json:"hvHost"`
 	HvUser     string                `json:"hvUser"`
+	Other      *nwOther              `json:"other,omitempty"`
 	Net        map[string]nwDraftNet `json:"net"`
 	Method     string                `json:"method"`
 	Opts       *nwDraftOpts          `json:"opts"`
@@ -93,7 +94,6 @@ type nwDraftState struct {
 	Cut        map[string]nwDraftCut `json:"cut"`
 	Name       string                `json:"name"`
 	SrcKey     string                `json:"srcKey"`
-	Other      map[string]any        `json:"other,omitempty"`
 	Srv        map[string]any        `json:"srv,omitempty"`
 }
 
@@ -123,7 +123,7 @@ func (m *NewMigration) draftState() nwDraftState {
 	o := m.opts
 	fu := !o.NoFixUpOffline
 	s := nwDraftState{Source: m.source, Picks: map[string]bool{}, Methods: map[string]string{}, Rdm: map[string]nwDraftRdm{}, RdmAgent: append([]string{}, m.rdmAgent...),
-		VddkFolder: m.vddkFolder, Filter: m.filter, Target: m.target, CopyRoot: m.copyRoot, VMFolder: m.vmFolder, Cluster: m.cluster, Node: m.node, HvHost: m.hvHost, HvUser: m.hvUser,
+		VddkFolder: m.vddkFolder, Filter: m.filter, Target: m.target, CopyRoot: m.copyRoot, VMFolder: m.vmFolder, Cluster: m.cluster, Node: m.node, HvHost: m.hvHost, HvUser: m.hvUser, Other: m.draftOther(),
 		Net: map[string]nwDraftNet{}, Method: m.method, StartMode: m.startMode, StartAt: inputTime(m.startAt), WaveMode: m.waveMode,
 		Waves: map[string]int{}, Cut: map[string]nwDraftCut{}, Name: m.name, SrcKey: m.srcKey,
 		Opts: &nwDraftOpts{SyncMinutes: o.SyncMinutes, Concurrency: o.Concurrency, Quiesce: o.Quiesce, KeepMac: o.KeepMac, KeepIdentity: o.KeepIdentity, TimeSyncOff: o.TimeSyncOff,
@@ -345,6 +345,12 @@ func (m *NewMigration) draftApply(d NwDraft) {
 	m.source, m.filter, m.target, m.copyRoot, m.vmFolder, m.cluster, m.node = s.Source, s.Filter, s.Target, s.CopyRoot, s.VMFolder, s.Cluster, s.Node
 	m.method, m.waveMode, m.name, m.vddkFolder = s.Method, s.WaveMode, s.Name, s.VddkFolder
 	m.hvHost, m.hvUser = s.HvHost, s.HvUser
+	if s.Other != nil {
+		o := newOther()
+		b, _ := json.Marshal(s.Other)
+		_ = json.Unmarshal(b, o)
+		m.other, m.planChoice = o, o.PlanChoice
+	}
 	if s.StartMode != "" {
 		m.startMode = s.StartMode
 	}
@@ -499,4 +505,16 @@ func (m *NewMigration) renderDrafts() {
 	nb := &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
 	nb.Children = []ui.Widget{rows}
 	m.add(nb)
+}
+
+// draftOther is nw.other for a draft: the answers only, never a message,
+// a busy flag or a password (nwDraftDrop).
+func (m *NewMigration) draftOther() *nwOther {
+	o := *m.o()
+	o.PlanChoice = m.planChoice
+	if o.PlanChoice == "" {
+		o.PlanChoice = "new"
+	}
+	o.busy, o.bad, o.msg, o.dcPass = nil, nil, nil, ""
+	return &o
 }

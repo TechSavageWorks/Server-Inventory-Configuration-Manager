@@ -109,8 +109,11 @@ func (m *NewMigration) taskPlan() nwPlanRef {
 	return nwPlanRef{c, c}
 }
 
-// taskKeys is nwTaskKeys for virtual machines.
+// taskKeys is nwTaskKeys.
 func (m *NewMigration) taskKeys() []string {
+	if m.source != "vms" {
+		return m.otherKeys()
+	}
 	var rows []JobRow
 	if m.as != nil {
 		rows = m.as.Rows
@@ -142,10 +145,39 @@ func (m *NewMigration) taskKeys() []string {
 	return keys
 }
 
-// taskChecks is nwTaskChecks for virtual machines.
+// taskChecks is nwTaskChecks.
 func (m *NewMigration) taskChecks() []nwChk {
 	var list []nwChk
 	add := func(s, t, fix string) { list = append(list, nwChk{S: s, T: t, Fix: fix}) }
+	if m.source == "vms" {
+		m.vmTaskChecks(add)
+	} else {
+		m.otherChecks(add)
+	}
+	tgt := m.taskPlan()
+	plans := m.allPlans()
+	if tgt.ID != "new" {
+		found := false
+		for _, p := range plans {
+			found = found || p.ID == tgt.ID
+		}
+		if !found {
+			add("block", "This plan is no longer available. Choose a plan below.", "plan")
+		}
+	} else if tgt.Name == "" {
+		add("block", "Name the plan below, or choose an existing plan.", "name")
+	} else {
+		for _, p := range plans {
+			if strings.EqualFold(p.Name, tgt.Name) {
+				add("block", "A plan named "+tgt.Name+" already exists. Choose another name or pick it from Plan below.", "name")
+				break
+			}
+		}
+	}
+	return list
+}
+
+func (m *NewMigration) vmTaskChecks(add func(s, t, fix string)) {
 	picked := m.pickedVMs()
 	if len(picked) > 0 {
 		add("ok", plural(len(picked), "VM")+" chosen.", "")
@@ -179,11 +211,13 @@ func (m *NewMigration) taskChecks() []nwChk {
 		}
 		add("ok", "Copies go to "+name+".", "")
 	}
-	return list
 }
 
-// taskSummary is nwTaskSummary for virtual machines.
+// taskSummary is nwTaskSummary.
 func (m *NewMigration) taskSummary(step int) string {
+	if m.source != "vms" && step < 2 {
+		return m.otherSummary(step)
+	}
 	switch step {
 	case 0:
 		pk := m.pickedVMs()
@@ -324,48 +358,58 @@ func (m *NewMigration) planKindText(id string) string {
 	return " (migration plan)"
 }
 
-// startTask is nwStartTask for virtual machines.
+// startTask is nwStartTask: the source's own plan first where it has one,
+// then the plan in Jobs.
 func (m *NewMigration) startTask() {
 	if m.busy || m.whyNot(4) != "" {
 		return
 	}
 	tgt := m.taskPlan()
-	keys := m.taskKeys()
-	body := map[string]any{"action": "newplan", "name": tgt.Name, "keys": keys}
-	if tgt.ID != "new" {
-		body = map[string]any{"action": "joinplan", "plan": tgt.ID, "keys": keys}
-	}
 	m.busy, m.errText = true, ""
 	m.renderNav()
-	api := m.api
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		var out json.RawMessage
-		err := api.Post(ctx, "/api/servers", body, &out)
-		m.post(func() {
-			m.busy = false
-			if err != nil {
-				m.errText = err.Error()
+	fail := func(err string) {
+		m.busy, m.errText = false, err
+		m.rerender()
+	}
+	commit := func(keys []string, focus string) {
+		body := map[string]any{"action": "newplan", "name": tgt.Name, "keys": keys}
+		if tgt.ID != "new" {
+			body = map[string]any{"action": "joinplan", "plan": tgt.ID, "keys": keys}
+		}
+		api := m.api
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			var out json.RawMessage
+			err := api.Post(ctx, "/api/servers", body, &out)
+			m.post(func() {
+				m.busy = false
+				if err != nil {
+					fail(err.Error())
+					return
+				}
+				pid := tgt.ID
+				if pid == "new" {
+					pid = nwPlanIDOf(out)
+				}
+				m.draftDone()
+				m.reset()
 				m.rerender()
-				return
-			}
-			pid := tgt.ID
-			if pid == "new" {
-				pid = nwPlanIDOf(out)
-			}
-			focus := ""
-			if len(keys) > 0 {
-				focus = keys[0]
-			}
-			m.draftDone()
-			m.reset()
-			m.rerender()
-			if m.OpenJobs != nil {
-				m.OpenJobs(pid, tgt.Name, focus)
-			}
-		})
-	}()
+				if m.OpenJobs != nil {
+					m.OpenJobs(pid, tgt.Name, focus)
+				}
+			})
+		}()
+	}
+	if m.source != "vms" && m.startOther(tgt.Name, commit, fail) {
+		return
+	}
+	keys := m.taskKeys()
+	focus := ""
+	if len(keys) > 0 {
+		focus = keys[0]
+	}
+	commit(keys, focus)
 }
 
 // nwPlanIDOf reads data.plan.id, or data.plan when it is the id itself.

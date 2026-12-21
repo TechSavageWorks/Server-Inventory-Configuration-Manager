@@ -178,6 +178,13 @@ type NwState struct {
 		Move            *NwMoveLast    `json:"move"`
 		Target          NwTarget       `json:"target"`
 	} `json:"vmware"`
+	Migrate struct {
+		Source string `json:"source"`
+		Target string `json:"target"`
+	} `json:"migrate"`
+	Convert struct {
+		Source string `json:"source"`
+	} `json:"convert"`
 }
 
 // nwNet is one network's map (nw.net): Set false is the page's null switch.
@@ -300,6 +307,13 @@ type NewMigration struct {
 	tbMsgBad   bool
 	asAsked    bool
 	planChoice string
+	// other is nw.other; sq and dc are the SQL and DC tools' states.
+	other   *nwOther
+	sq      *NwSQLState
+	sqAsked bool
+	dc      *NwDCState
+	dcAsked bool
+	dcNB    *ui.TextField
 
 	// The platform connection's fields (nw.pfServer, pfUser, pfNode); the
 	// secret is held only until Connect sends it.
@@ -598,6 +612,7 @@ func (m *NewMigration) reset() {
 	m.startMode, m.startAt, m.waveMode, m.waves, m.cut = "now", "", "", map[string]int{}, map[int]*nwCut{}
 	m.methods, m.rdm, m.rdmAgent = map[string]string{}, map[string]*nwRdm{}, nil
 	m.draftID, m.draftName, m.draftNote = "", "", ""
+	m.other = nil
 	m.planChoice = ""
 	m.dry, m.rowsChosen, m.statusFilter, m.statusSticky = DryRun{}, map[string]bool{}, "", ""
 	m.name, m.confirmed, m.confirmedFor, m.planID, m.reviewErr, m.recheckedAt, m.checkMsg = "", false, "", "", "", "", ""
@@ -625,7 +640,7 @@ func (m *NewMigration) render() {
 	case 4:
 		if m.isBatchPlan() {
 			m.renderReview()
-		} else if m.source == "vms" {
+		} else if m.source != "servers" {
 			m.renderTaskReview()
 		} else {
 			m.add(formHelp("This step is still being moved to the native window."))
@@ -670,7 +685,7 @@ func (m *NewMigration) renderStepper() {
 }
 
 func (m *NewMigration) stepSummary(i int) string {
-	if !m.isBatchPlan() && m.source == "vms" && i < 4 {
+	if !m.isBatchPlan() && m.source != "servers" && i < 4 {
 		return m.taskSummary(i)
 	}
 	switch i {
@@ -740,8 +755,11 @@ func (m *NewMigration) whyNot(step int) string {
 		if m.source == "" {
 			return "Choose what you are moving."
 		}
-		if m.source != "vms" {
+		if m.source == "servers" {
 			return "This source is still being moved to the native window."
+		}
+		if m.source != "vms" {
+			return ""
 		}
 		if m.inv == nil {
 			return "Read vCenter, ESXi or a Hyper-V host first (above)."
@@ -751,6 +769,9 @@ func (m *NewMigration) whyNot(step int) string {
 		}
 	case 1:
 		if m.target == "" {
+			if m.source != "vms" {
+				return "Choose where it is going."
+			}
 			return "Choose where the VMs are going."
 		}
 		if m.target == "here" && m.source == "vms" {
@@ -817,7 +838,7 @@ func (m *NewMigration) whyNot(step int) string {
 		}
 	case 4:
 		if !m.isBatchPlan() {
-			if m.source != "vms" {
+			if m.source == "servers" {
 				return "This step is still being moved to the native window."
 			}
 			return m.taskWhy()

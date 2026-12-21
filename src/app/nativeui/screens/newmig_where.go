@@ -218,7 +218,11 @@ func (m *NewMigration) loadSwitches() {
 // renderWhere is renderNwWhere for virtual machines.
 func (m *NewMigration) renderWhere() {
 	v := m.st.VMware
-	m.add(nwHeading("Where are the VMs going?"))
+	if m.source == "vms" {
+		m.add(nwHeading("Where are the VMs going?"))
+	} else {
+		m.add(nwHeading("Where is it going?"))
+	}
 	ids := NwTargetsFor(m.source)
 	var cs []*ui.Choice
 	sel := -1
@@ -257,6 +261,10 @@ func (m *NewMigration) renderWhere() {
 	}
 	m.add(g)
 	if m.target == "" {
+		return
+	}
+	if m.source != "vms" {
+		m.renderTaskWhere()
 		return
 	}
 	remote := m.remote() && m.invType() == "vmware"

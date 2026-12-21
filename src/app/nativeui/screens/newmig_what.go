@@ -79,8 +79,10 @@ func (m *NewMigration) renderWhat() {
 	}
 	m.add(src)
 	if m.source != "vms" {
-		if m.source != "" {
+		if m.source == "servers" {
 			m.add(formHelp("This source's steps are still being moved to the native window."))
+		} else if m.source != "" {
+			m.renderTaskWhat()
 		}
 		return
 	}

@@ -302,10 +302,13 @@ func (m *NewMigration) renderHow() {
 		}))
 	}
 	if !m.isBatchPlan() {
-		if m.source == "vms" {
+		switch m.source {
+		case "vms":
 			m.renderTaskHow()
-		} else {
+		case "servers":
 			m.add(formHelp("This way's settings are still being moved to the native window."))
+		default:
+			m.renderOtherHow()
 		}
 		return
 	}
