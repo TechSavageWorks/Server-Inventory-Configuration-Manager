@@ -469,12 +469,8 @@ func (j *Jobs) showBulk(sel []JobRow) {
 		list := applies(a.act, sel)
 		t := &ui.Task{Text: fmt.Sprintf("%s (%d)", a.text, len(list)), Tooltip: a.tip, Disabled: len(list) == 0}
 		switch {
-		case a.act == "cutover":
-			t.OnClick = func() {
-				if j.ctx != nil {
-					j.openCutover(j.ctx, list)
-				}
-			}
+		case nativeForms[a.act]:
+			t.OnClick = func() { j.openForm(a.act, list) }
 		case asFormActs[a.act]:
 			t.Disabled, t.Tooltip = true, "Opens in the current window for now; the native form comes in a later stage."
 		default:
@@ -560,14 +556,10 @@ func (j *Jobs) showPane() {
 	for _, a := range formActions {
 		if contains(r.Actions, a.act) {
 			t := &ui.Task{Text: a.text, Icon: a.icon, Disabled: true, Tooltip: "Opens in the current window for now; the native form comes in a later stage."}
-			if a.act == "cutover" {
-				row := r
-				t.Disabled, t.Tooltip = false, "Cuts "+r.Name+" over now or at a time"
-				t.OnClick = func() {
-					if j.ctx != nil {
-						j.openCutover(j.ctx, []JobRow{row})
-					}
-				}
+			if nativeForms[a.act] {
+				act, row := a.act, r
+				t.Disabled, t.Tooltip = false, ""
+				t.OnClick = func() { j.openForm(act, []JobRow{row}) }
 			}
 			if j.tasks.Primary == nil && (a.act == "cutover" || a.act == "install" || a.act == "createjob") {
 				j.tasks.Primary = t

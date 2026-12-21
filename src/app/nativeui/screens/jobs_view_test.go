@@ -198,3 +198,29 @@ func TestBulkPane(t *testing.T) {
 		t.Fatalf("posts %v", p)
 	}
 }
+
+func TestTestFailoverDrawer(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &fakeAPI{rows: sampleRows()}
+	j := NewJobs(api)
+	q := make(uiThread, 16)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.load()
+	q.drain(func() bool { return len(j.keys) == 5 })
+	rows := []JobRow{j.row("job:a1:DC01")}
+	if !j.openForm("test", rows) {
+		t.Fatal("no form")
+	}
+	d := u.Overlays()[0].Widget.(*ui.Drawer)
+	if d.Title != "Test failover for the selected servers" {
+		t.Fatal(d.Title)
+	}
+	u.CloseOverlay(u.Overlays()[0])
+	if !j.openForm("wave", rows) || j.openForm("install", rows) {
+		t.Fatal("wave form / install")
+	}
+}

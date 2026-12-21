@@ -1,0 +1,176 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// postForm posts a form's body to /api/servers and closes the drawer when
+// it is taken, or shows the answer's message in the drawer.
+func (j *Jobs) postForm(d *ui.Drawer, status *ui.Label, run *ui.Button, body map[string]any, closeFn *func()) {
+	j.busy = true
+	run.Disabled = true
+	status.Text = ""
+	d.SetStatus("Starting…")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		err := j.api.Post(ctx, "/api/servers", body, nil)
+		done := func() {
+			j.busy = false
+			d.SetStatus("")
+			if err != nil {
+				status.Text = err.Error()
+				run.Disabled = false
+				j.relayout()
+				return
+			}
+			(*closeFn)()
+		}
+		if j.Post != nil {
+			j.Post(done)
+		} else {
+			done()
+		}
+		j.load()
+	}()
+}
+
+func formHelp(s string) *ui.Label {
+	l := ui.Text(s, 12, ui.WeightNormal, ui.ToneMuted)
+	l.Wrap = true
+	return l
+}
+
+func formField(label string, w ui.Widget) ui.Widget {
+	return ui.VBox(4, ui.Text(label, 12, ui.WeightSemibold, ui.ToneText), w)
+}
+
+// openWave is #asFormWave: a wave number from 0 to 99 for the rows.
+func (j *Jobs) openWave(x *ui.Ctx, rows []JobRow) {
+	num := ui.NewTextField("", nil)
+	num.SetValue("1")
+	num.Height, num.FixedW = 28, 90
+	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	body := ui.VBox(12, formHelp("Cut over in waves uses these numbers: wave 1 first, then wave 2 after the gap you choose. VMs in a Migration plan keep the wave in their plan; agent replication jobs keep it on this console. 0 takes them out of any wave."),
+		formField("Wave (0 to 99)", num), status)
+	run := ui.PrimaryButton("Set wave", nil)
+	cancel := ui.SecondaryButton("Cancel", "", nil)
+	d := ui.NewDrawer("Put the selected servers in a wave", body, run, cancel)
+	var closeFn func()
+	valid := func() (int, bool) {
+		v := strings.TrimSpace(num.Value)
+		if len(v) < 1 || len(v) > 2 {
+			return 0, false
+		}
+		n, err := strconv.Atoi(v)
+		return n, err == nil && n >= 0
+	}
+	num.OnChange = func(string) { _, ok := valid(); run.Disabled = j.busy || !ok; j.relayout() }
+	cancel.OnClick = func() { closeFn() }
+	run.OnClick = func() {
+		if n, ok := valid(); ok {
+			j.postForm(d, status, run, map[string]any{"action": "wave", "keys": keysOf(rows), "wave": n}, &closeFn)
+		}
+	}
+	closeFn = d.Open(x)
+}
+
+// openTest is #asFormTest for Test failover and End test: the test network
+// (switches from /api/plans) and a tick-box confirmation; it posts
+// {action, keys, testSwitch, confirm} as asRun does.
+func (j *Jobs) openTest(x *ui.Ctx, act string, rows []JobRow) {
+	n := len(rows)
+	test := act == "test"
+	title, button, help := "End the tests of the selected servers", "End tests",
+		"Each test VM is turned off and removed with its test disks, found by the ID recorded when it was made, never by name alone. The copies are untouched and syncs carry on."
+	if test {
+		title, button, help = "Test failover for the selected servers", "Start test VMs",
+			"Each server gets a test VM named SERVER-TEST, one after another, and production is untouched. Migration plan VMs start on differencing disks of their copies (the plan's test network) and their syncs wait. Replication jobs start on differencing disks of the copies on this Hyper-V host, sized like the source server, and their rounds wait. Windows shows not activated while isolated; that is expected."
+	}
+	sw := ui.NewSelect([]ui.Option{{Value: "", Text: "Disconnected (recommended)"}}, "", nil)
+	sw.PageLook = true
+	what := "will get a test VM"
+	if !test {
+		what = "will have their test VMs removed"
+		if n == 1 {
+			what = "will have its test VM removed"
+		}
+	}
+	tick := ui.NewConfirmTick(fmt.Sprintf("I understand %s %s", plural(n, "server"), what), nil)
+	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	kids := []ui.Widget{formHelp(help)}
+	if test {
+		kids = append(kids, formField("Network for the test VMs from replication copies", sw))
+	}
+	kids = append(kids, tick, status)
+	run := ui.PrimaryButton(button, nil)
+	cancel := ui.SecondaryButton("Cancel", "", nil)
+	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel)
+	var closeFn func()
+	run.Disabled = true
+	tick.OnChange = func(on bool) { run.Disabled = j.busy || !on; j.relayout() }
+	cancel.OnClick = func() { closeFn() }
+	run.OnClick = func() {
+		if !tick.Checked {
+			return
+		}
+		testSwitch := ""
+		if test {
+			testSwitch = sw.Value
+		}
+		j.postForm(d, status, run, map[string]any{"action": act, "keys": keysOf(rows), "testSwitch": testSwitch, "confirm": strconv.Itoa(n)}, &closeFn)
+	}
+	closeFn = d.Open(x)
+	if test {
+		go func() {
+			ctx, cancelCtx := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancelCtx()
+			var plans struct {
+				Switches []struct{ Name, Type string } `json:"switches"`
+			}
+			if j.api.Get(ctx, "/api/plans", &plans) != nil {
+				return
+			}
+			apply := func() {
+				opts := []ui.Option{{Value: "", Text: "Disconnected (recommended)"}}
+				for _, s := range plans.Switches {
+					opts = append(opts, ui.Option{Value: s.Name, Text: s.Name + " (" + s.Type + ")"})
+				}
+				sw.Options = opts
+				j.relayout()
+			}
+			if j.Post != nil {
+				j.Post(apply)
+			} else {
+				apply()
+			}
+		}()
+	}
+}
+
+// openForm opens the native form for a form action, or reports false.
+func (j *Jobs) openForm(act string, rows []JobRow) bool {
+	if j.ctx == nil || len(rows) == 0 {
+		return false
+	}
+	switch act {
+	case "cutover":
+		j.openCutover(j.ctx, rows)
+	case "wave":
+		j.openWave(j.ctx, rows)
+	case "test", "endtest":
+		j.openTest(j.ctx, act, rows)
+	default:
+		return false
+	}
+	return true
+}
+
+// nativeForms are the form actions with a native form so far.
+var nativeForms = map[string]bool{"cutover": true, "wave": true, "test": true, "endtest": true}
