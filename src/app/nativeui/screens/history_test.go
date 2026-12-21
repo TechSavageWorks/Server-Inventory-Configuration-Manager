@@ -125,4 +125,23 @@ func TestHistoryDrawer(t *testing.T) {
 		u.Resize(ui.Size{W: 1366, H: 768})
 		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "history-"+th.name)
 	}
+	// Export report for this migration writes the history report and
+	// opens its web page.
+	h.paneExport.OnClick()
+	q.drain(func() bool { return !h.paneExport.Disabled })
+	p := api.posted()
+	if len(p) != 2 || p[0]["_path"] != "/api/servers/report" || p[0]["options"].(map[string]any)["history"] != "volsync:v2" || p[1]["kind"] != "statusreport:0" {
+		t.Fatalf("%v", p)
+	}
+	if !strings.HasPrefix(h.paneStatus.Text, "Wrote the web page, PDF, Word and Excel report to C:\\Reports") {
+		t.Fatal(h.paneStatus.Text)
+	}
+}
+
+func (h *historyAPI) Post(ctx context.Context, path string, body, out any) error {
+	if path == "/api/servers/report" {
+		h.fakeAPI.Post(ctx, path, body, nil)
+		return json.Unmarshal([]byte(`{"files":[{"format":"html"},{"format":"pdf"},{"format":"docx"},{"format":"xlsx"}],"folder":"C:\\Reports\\Status-Reports"}`), out)
+	}
+	return h.fakeAPI.Post(ctx, path, body, out)
 }

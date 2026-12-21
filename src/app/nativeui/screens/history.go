@@ -388,6 +388,9 @@ type HistoryView struct {
 	count   *ui.Label
 	errLine *ui.Label
 	ctx     *ui.Ctx
+
+	exportStatus, paneStatus *ui.Label
+	paneExport               *ui.Button
 }
 
 // NewHistory builds the screen; call Load to read it.
@@ -406,7 +409,22 @@ func NewHistory(api API) *HistoryView {
 	errs.FontSize = 10.5
 	h.refresh = ui.SecondaryButton("Refresh", "refresh", func() { h.Load() })
 	export := ui.SecondaryButton("Export report…", "report", nil)
-	export.Disabled, export.Tooltip = true, "Write the migration history and cutover estimate as a web page, PDF, Word and Excel report. Opens in the current window for now."
+	export.Tooltip = "Write the migration history and cutover estimate as a web page, PDF, Word and Excel report"
+	h.exportStatus = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
+	h.exportStatus.Wrap, h.exportStatus.Hidden = true, true
+	export.OnClick = func() { h.exportReport("", export, h.exportStatus) }
+	h.paneExport = ui.SecondaryButton("Export report…", "report", nil)
+	h.paneExport.Tooltip = "Write this migration's history and cutover estimate as a web page, PDF, Word and Excel report"
+	h.paneStatus = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
+	h.paneStatus.Wrap, h.paneStatus.Hidden = true, true
+	h.paneExport.OnClick = func() {
+		m := h.detail[h.list.Selected]
+		if m == nil || m.ID == "" {
+			h.say(h.paneStatus, "There is no history for this item yet, so there is nothing to export.", true)
+			return
+		}
+		h.exportReport(m.ID, h.paneExport, h.paneStatus)
+	}
 	inline := func(label string, w ui.Widget) ui.Widget {
 		return ui.HBox(6, ui.Text(label, 10.5, ui.WeightNormal, ui.ToneText), w)
 	}
@@ -421,7 +439,7 @@ func NewHistory(api API) *HistoryView {
 	h.body = ui.VBox(10)
 	h.pane = ui.NewDetailsPane(h.body, nil)
 	h.count = ui.Text("", 11.5, ui.WeightSemibold, ui.ToneText)
-	root := ui.VBox(8, h.kpis, bar, h.errLine, h.list, h.pane, h.count)
+	root := ui.VBox(8, h.kpis, bar, h.exportStatus, h.errLine, h.list, h.pane, h.count)
 	h.Children = []ui.Widget{root}
 	h.Grow = 1
 	h.showPane()
@@ -703,6 +721,9 @@ func (h *HistoryView) showPane() {
 		{"Errors", formatCount(m.ErrorCount), errTone},
 		{"Last sync", h.when(m.LastSyncAt, "Never"), ""},
 	}})
+	exp := ui.HBox(10, h.paneExport, grow(h.paneStatus))
+	exp.Align = ui.AlignCenter
+	kids = append(kids, exp)
 	if e := h.estimate(m.ID); e != nil {
 		kids = append(kids, ui.Text("Estimated cutover time (4 phases): "+CeTime(e), 12, ui.WeightSemibold, ui.ToneText))
 	}
@@ -815,3 +836,73 @@ func OpenHistory(x *ui.Ctx, api API, post func(func())) *HistoryView {
 }
 
 func (h *HistoryView) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// say sets an export status line.
+func (h *HistoryView) say(l *ui.Label, text string, bad bool) {
+	l.Text, l.Hidden = text, text == ""
+	l.Tone = ui.ToneMuted
+	if bad {
+		l.Tone = ui.ToneBad
+	}
+	h.relayout()
+}
+
+// exportReport is mhExportReport: the Migration history and cutover
+// timing report (status report kind "history") as a web page, PDF, Word
+// and Excel in Status-Reports; the web page opens. key "" covers every
+// migration.
+func (h *HistoryView) exportReport(key string, btn *ui.Button, status *ui.Label) {
+	btn.Disabled = true
+	h.say(status, "Writing the migration history report…", false)
+	opts := map[string]any{}
+	if key != "" {
+		opts["history"] = key
+	}
+	body := map[string]any{"customer": "", "kinds": []string{"history"}, "formats": []string{"html", "pdf", "docx", "xlsx"}, "options": opts}
+	api := h.api
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer c()
+		var out struct {
+			Files []struct {
+				Format string `json:"format"`
+			} `json:"files"`
+			Folder string `json:"folder"`
+			Error  string `json:"error"`
+		}
+		err := api.Post(ctx, "/api/servers/report", body, &out)
+		at := -1
+		for i, f := range out.Files {
+			if at < 0 && f.Format == "html" {
+				at = i
+			}
+		}
+		var openErr error
+		if err == nil && at >= 0 {
+			openErr = api.Post(ctx, "/api/open", map[string]any{"kind": fmt.Sprintf("statusreport:%d", at)}, nil)
+		}
+		h.post(func() {
+			btn.Disabled = false
+			switch {
+			case err != nil:
+				h.say(status, "The report was not written: "+err.Error(), true)
+			case at < 0:
+				msg := "The report was not written."
+				if out.Error != "" {
+					msg += " " + out.Error
+				}
+				h.say(status, msg, true)
+			default:
+				folder := out.Folder
+				if folder == "" {
+					folder = "Status-Reports"
+				}
+				msg := "Wrote the web page, PDF, Word and Excel report to " + folder + ", and opened the web page. Find them later in Reports."
+				if openErr != nil {
+					msg = "Wrote the web page, PDF, Word and Excel report to " + folder + ". The web page could not be opened: " + openErr.Error()
+				}
+				h.say(status, msg, openErr != nil)
+			}
+		})
+	}()
+}
