@@ -29,6 +29,14 @@ func vmFixture(t *testing.T) (state, inv, plans string) {
 	return string(s), string(i), string(pl)
 }
 
+func vmPerfFixture(t *testing.T) string {
+	b, err := os.ReadFile("testdata/vm_vcperf.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func TestVirtualizationPlatforms(t *testing.T) {
 	nativeuitest.LoadIcons(t)
 	state, inv, plans := vmFixture(t)
@@ -36,6 +44,7 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	api.get["/api/state"] = state
 	api.get["/api/vmware/inventory"] = inv
 	api.get["/api/plans"] = plans
+	api.get["/api/vcperf"] = vmPerfFixture(t)
 	api.get["/api/output-root/tidy"] = `{"outputRoot":"D:\\Reports","folders":[{"folder":"C:\\Users\\admin\\Desktop","items":[{"name":"VMware_old","what":"Discovery read"},{"name":"Inventory.zip","what":"Package"}]}]}`
 	s := NewVmPlatforms(api)
 	q := make(uiThread, 64)
@@ -86,6 +95,56 @@ func TestVirtualizationPlatforms(t *testing.T) {
 		t.Fatalf("tasks %q", v.tasks.Primary.Text)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-vm-home")
+
+	// Utilization reads /api/vcperf and draws tiles, hosts, datastores
+	// and the busiest VMs; the VM table sorts from its head.
+	v.showTab("utilization")
+	if !s.util.shown || !s.liveWant.Load() {
+		t.Fatalf("util not watched %v %v", s.util.shown, s.liveWant.Load())
+	}
+	q.drain(func() bool { return s.liveView != nil })
+	if s.liveView.s("status") != "live" || s.util.sections["vms"] == nil || s.util.sections["hosts"] == nil {
+		t.Fatalf("util %v %v", s.liveView.s("status"), s.util.sections)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-vm-util")
+	s.utilGo("vms", "mem")()
+	if s.util.sort != "mem" || s.util.dir != -1 {
+		t.Fatalf("sort %q %d", s.util.sort, s.util.dir)
+	}
+	// The tables below the tiles.
+	u.Resize(ui.Size{W: 1366, H: 1900})
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1900}, "discovery-vm-util-tables")
+	u.Resize(ui.Size{W: 1366, H: 768})
+	// One VM's utilization.
+	dc := ""
+	for _, vm := range s.m.vms() {
+		if vm.s("name") == "DC01" {
+			dc = vm.s("id")
+		}
+	}
+	v.openRef(vmRef{kind: "vm", id: dc}, "utilization", true)
+	if v.current().kind != "vm" || s.util.scope.kind != "vm" {
+		t.Fatalf("vm util %+v %+v", v.current(), s.util.scope)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-vm-util-vm")
+	v.openRef(vmRef{kind: "root"}, "summary", true)
+
+	// A held vCenter sign-in puts live rows on the Summary.
+	s.st["connections"] = []any{map[string]any{"kind": "vsphere", "server": "vcenter.example.com", "signedIn": true}}
+	v.showTab("summary")
+	if len(s.liveItems) == 0 {
+		t.Fatal("no live rows on the summary")
+	}
+	q.drain(func() bool { return s.liveItems[0].status.Text != "" })
+	u.Resize(ui.Size{W: 1366, H: 1300})
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1300}, "discovery-vm-live")
+	u.Resize(ui.Size{W: 1366, H: 768})
+	delete(s.st, "connections")
+	v.showTab("summary")
 
 	// A VM's page from the tree: readiness and its findings.
 	var vmID string
