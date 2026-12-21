@@ -34,7 +34,11 @@ type TextField struct {
 	// Invalid draws the border in the bad color (aria-invalid=true).
 	Invalid bool
 	// Pad overrides the 12 px side padding (the color picker's 7 px).
-	Pad      float64
+	Pad float64
+	// Search is the stage toolbar's search box (#asToolbar
+	// input[type=search]): 28 px, 6 px radius, surface fill, line-strong
+	// border, 500 12 px text from 26 px, and the page's 13 px magnifier at 8 px.
+	Search   bool
 	OnChange func(string)
 	OnEnter  func()
 
@@ -85,6 +89,9 @@ func (f *TextField) sync() {
 }
 
 func (f *TextField) font(x *Ctx) Font {
+	if f.Search {
+		return x.Theme.SansFont(12, WeightMedium)
+	}
 	size := f.FontSize
 	if size == 0 {
 		size = 13
@@ -96,6 +103,9 @@ func (f *TextField) font(x *Ctx) Font {
 }
 
 func (f *TextField) height() float64 {
+	if f.Search {
+		return 28
+	}
 	if f.Height > 0 {
 		return f.Height
 	}
@@ -131,6 +141,9 @@ func (f *TextField) inner() Rect {
 		pad = f.Pad
 	}
 	r := f.Bounds.Inset(Sym(0, pad))
+	if f.Search {
+		r = f.Bounds.Inset(Insets{Left: 27, Right: 9})
+	}
 	r.W -= f.Trailing
 	if f.Clear && len(f.runes) > 0 {
 		r.W -= 24
@@ -163,8 +176,21 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	if f.Invalid {
 		border = t.Bad
 	}
-	c.FillRoundRect(r, rad, t.Input)
+	fill, faint := t.Input, t.Faint
+	if f.Search {
+		rad, fill, faint = 6, t.Surface, t.Ink2
+		if !focused && !f.Invalid {
+			border = t.LineStrong
+		}
+		if focused {
+			border = t.Primary
+		}
+	}
+	c.FillRoundRect(r, rad, fill)
 	c.StrokeRoundRect(r, rad, 1, border)
+	if f.Search {
+		PaintSearchGlass(c, Rect{r.X + 8, r.Y + (r.H-13)/2, 13, 13}, t.Themed(Hex("#475467"), TwinText))
+	}
 	if f.Choices != nil {
 		Icon(c, "arrowdown", Rect{X: r.Right() - 24, Y: r.Y + (r.H-16)/2, W: 16, H: 16}, t.Muted)
 	}
@@ -175,7 +201,7 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	defer c.PopClip()
 	if len(f.runes) == 0 {
 		if f.Placeholder != "" {
-			c.Text(fnt, t.Faint, in.X, ty, f.Placeholder)
+			c.Text(fnt, faint, in.X, ty, f.Placeholder)
 		}
 	} else {
 		s := f.shown()
@@ -186,6 +212,9 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 			c.FillRect(Rect{x0, ty, x1 - x0, c.MeasureText(fnt, "Ag").H}, Mix(t.Accent, 0.35, Transparent))
 		}
 		col := t.Text
+		if f.Search {
+			col = t.Ink
+		}
 		if f.Disabled {
 			col = col.WithAlpha(0.45)
 		}
@@ -201,6 +230,18 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 		paintClear(x, c, cr, x.Hovered(f) && cr.Contains(x.Pointer()))
 		c.PushClip(in)
 	}
+}
+
+// PaintSearchGlass draws the page's search magnifier (16-unit box: circle
+// at 7,7 r 4.5 and a line from 10.5,10.5 to 14,14, 1.75 stroke) into r.
+func PaintSearchGlass(c Canvas, r Rect, col Color) {
+	k := r.W / 16
+	var ring []Point
+	for i := 0; i <= 32; i++ {
+		a := float64(i) / 32 * 2 * math.Pi
+		ring = append(ring, Point{r.X + (7+4.5*math.Cos(a))*k, r.Y + (7+4.5*math.Sin(a))*k})
+	}
+	c.StrokePath([][]Point{ring, {{r.X + 10.5*k, r.Y + 10.5*k}, {r.X + 14*k, r.Y + 14*k}}}, 1.75*k, col)
 }
 
 func (f *TextField) keepCaretVisible(c Canvas, fnt Font, in Rect) {

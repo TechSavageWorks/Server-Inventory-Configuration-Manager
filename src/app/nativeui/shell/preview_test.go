@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"math"
 	"testing"
 
 	ui "serverinventory/src/app/nativeui"
@@ -74,16 +75,53 @@ func TestPreviewJobsList(t *testing.T) {
 		Steps:  []string{"Discover", "Plan", "Replicate", "Cut over", "Verify", "Protect"},
 		States: []ui.StageState{ui.StageDone, ui.StageDone, ui.StageNow},
 	})
-	body := ui.VBox(8, l, pane)
-	body.Style.Padding = ui.Insets{Top: 150, Right: 8, Bottom: 31, Left: 7}
+	tiles := ui.NewStageTiles(
+		&ui.StageTile{Key: "all", Value: "16", Label: "All", Sub: "Every server in queue"},
+		&ui.StageTile{Key: "discover", Value: "8", Label: "Discover", Sub: "Inventory & checks"},
+		&ui.StageTile{Key: "plan", Value: "0", Label: "Plan", Sub: "Target & disk map", Zero: true},
+		&ui.StageTile{Key: "replicate", Value: "7", Label: "Replicate", Sub: "Initial & delta copy", Need: "1 needs you"},
+		&ui.StageTile{Key: "cutover", Value: "0", Label: "Cut over", Sub: "Switch to target", Zero: true},
+		&ui.StageTile{Key: "verify", Value: "1", Label: "Verify", Sub: "Boot & service check"},
+		&ui.StageTile{Key: "need", Value: "1", Label: "Needs you", Sub: "Blocked across stages", Alert: true},
+	)
+	view := ui.NewSegSwitch([]string{"Jobs", "Servers"}, nil)
+	search := ui.NewTextField("Filter servers", nil)
+	search.Search, search.FixedW = true, 200
+	state := ui.NewSelect([]ui.Option{{Value: "", Text: "State"}}, "", nil)
+	state.PageLook, state.FixedW = true, 64
+	moved := ui.NewSelect([]ui.Option{{Value: "", Text: "Moved by"}}, "", nil)
+	moved.PageLook, moved.FixedW = true, 90
+	bar := ui.HBox(6, view, search, state, moved,
+		ui.SecondaryButton("Plan settings", "props", nil), ui.SecondaryButton("History", "migHistory", nil),
+		ui.Spacer(), ui.SecondaryButton("Columns…", "", nil), ui.SecondaryButton("Write reports…", "", nil))
+	bar.Align = ui.AlignCenter
+	// #asDock: tiles at 48, the toolbar at 137.9, the list at 189.9.
+	gap := func(h float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, h; return g }
+	body := ui.VBox(0, tiles, gap(16), bar, gap(24), l, gap(8), pane)
+	body.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}
+	net := ui.NewNetNow()
+	net.Total, net.Link, net.Percent = "In 800 Mbit/s · Out 10.0 Mbit/s", "8% of 10.0 Gbit/s", 8
+	for i := 0; i < 40; i++ {
+		v := 500 + 300*math.Sin(float64(i)/4)
+		net.Samples = append(net.Samples, ui.NetSample{In: v, Out: v / 80})
+	}
+	net.Scale = "Graph top 800 Mbit/s, set by the busiest moment shown"
+	net.Rows = []ui.NetRow{{Name: "DC01 drive C:", Rate: "792 Mbit/s (8%)"}, {Name: "FS01", Rate: "Idle"}}
 	for _, theme := range []struct {
 		name string
 		t    ui.Theme
 	}{{"light", ui.Light}, {"dark", ui.Dark}} {
 		f := New(st, Callbacks{}, body)
+		f.SetNet(net)
 		u := ui.NewUI(theme.t, nativeuitest.NewHost(), f)
 		u.Resize(ui.Size{W: 1366, H: 768})
 		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "jobs-"+theme.name)
+		was0 := ui.Motion
+		ui.Motion = &ui.MotionPolicy{Setting: "off"}
+		net.Toggle(&u.Ctx)
+		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "net-"+theme.name)
+		net.Toggle(&u.Ctx)
+		ui.Motion = was0
 		// The Log drawer over it.
 		was := ui.Motion
 		ui.Motion = &ui.MotionPolicy{Setting: "off"}

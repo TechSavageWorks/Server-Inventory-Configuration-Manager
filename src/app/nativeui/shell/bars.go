@@ -406,6 +406,24 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 	}, s.f.Do.ToggleTheme)
 	theme.Layout(x, ui.Rect{X: r.Right() - 12 - tw, Y: r.Y + 4, W: tw, H: 18})
 	s.Children = append(s.Children, theme)
+	if n := s.f.net; n != nil {
+		// The page's pill is 26.6 px and hangs over the 24 px bar's edges;
+		// here it keeps inside the bar, 1 px from its top line and bottom.
+		left := px + 22 + 9
+		for _, t := range []string{st.Computer, st.Agents} {
+			if t != "" {
+				left += m.MeasureText(f, t).W + 8
+			}
+		}
+		w := n.Measure(x, ui.Size{}).W
+		right := theme.Bounds.X - 7
+		if w > right-left {
+			w = right - left
+		}
+		n.Hidden = w < 160
+		n.Layout(x, ui.Rect{X: right - w, Y: r.Y + 2, W: w, H: r.H - 3})
+		s.Children = append(s.Children, n)
+	}
 }
 
 func connectedText(ok bool) string {

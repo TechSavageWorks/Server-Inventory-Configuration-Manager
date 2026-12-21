@@ -24,7 +24,11 @@ type Select struct {
 	Mono bool
 	// Height, when set, replaces the 38 px height and keeps the 13 px text
 	// (the local network page's 31 px fields).
-	Height   float64
+	Height float64
+	// PageLook is the stage toolbar's select (#asToolbar .as-inline
+	// select): 28 px, 6 px radius, surface fill, line-strong border,
+	// 500 12 px ink text at 9 px and a 10x6 chevron 7 px from the right.
+	PageLook bool
 	OnChange func(string)
 }
 
@@ -70,6 +74,9 @@ func (s *Select) Measure(x *Ctx, avail Size) Size {
 	if s.Compact {
 		return Size{math.Ceil(w) + 6 + 20, 26}
 	}
+	if s.PageLook {
+		return Size{math.Ceil(w) + 9 + 20 + 2, 28}
+	}
 	return Size{math.Ceil(w) + 22 + 28, h}
 }
 
@@ -81,6 +88,10 @@ func (s *Select) Paint(x *Ctx, c Canvas) {
 	border := t.Border
 	if s.Compact {
 		s.paintCompact(x, c)
+		return
+	}
+	if s.PageLook {
+		s.paintPage(x, c)
 		return
 	}
 	if x.Focused(s) {
@@ -114,6 +125,30 @@ func (s *Select) paintCompact(x *Ctx, c Canvas) {
 	}
 	TextCentered(c, f, col, r.X+6, r, TextFits(c, f, s.text(), r.W-6-20))
 	Icon(c, "arrowdown", Rect{r.Right() - 18, r.Y + (r.H-12)/2, 12, 12}, col)
+}
+
+func (s *Select) paintPage(x *Ctx, c Canvas) {
+	t := x.Theme
+	r := s.Bounds
+	c.FillRoundRect(r, 6, t.Surface)
+	c.StrokeRoundRect(r, 6, 1, t.LineStrong)
+	f := t.SansFont(12, WeightMedium)
+	col := t.Ink
+	if s.Disabled {
+		col = col.WithAlpha(0.45)
+	}
+	TextCentered(c, f, col, r.X+10, r, TextFits(c, f, s.text(), r.W-10-21))
+	PaintChevronDown(c, Rect{r.Right() - 8 - 10, r.Y + (r.H-6)/2, 10, 6}, t.Themed(Hex("#667085"), TwinText))
+	if x.FocusVisible(s) {
+		focusRing(c, x, r, 6)
+	}
+}
+
+// PaintChevronDown draws the page's 10x6 select chevron (path M1 1l4 4 4-4,
+// 1.5 px round stroke) scaled into r.
+func PaintChevronDown(c Canvas, r Rect, col Color) {
+	sx, sy := r.W/10, r.H/6
+	c.StrokePath([][]Point{{{r.X + 1*sx, r.Y + 1*sy}, {r.X + 5*sx, r.Y + 5*sy}, {r.X + 9*sx, r.Y + 1*sy}}}, 1.5, col)
 }
 
 func (s *Select) open(x *Ctx) {

@@ -118,6 +118,7 @@ type Frame struct {
 	rail   *railBar
 	status *statusBar
 	enter  *ui.Enter
+	net    *ui.NetNow
 }
 
 // contentEntered fades the content in after a tab or tool switch (rule 356).
@@ -128,6 +129,10 @@ func (f *Frame) contentEntered(x *ui.Ctx) {
 }
 
 // New makes a frame around content.
+// SetNet puts the Network now widget in the status bar, right-aligned
+// before the theme switch, 7 px from it (.status-end gap).
+func (f *Frame) SetNet(n *ui.NetNow) { f.net = n }
+
 func New(st *State, do Callbacks, content ui.Widget) *Frame {
 	f := &Frame{State: st, Do: do, Content: content}
 	f.top = &topBar{f: f}
