@@ -86,6 +86,7 @@ func NewJobs(api API) *Jobs {
 	j.list.Checks, j.list.RowH, j.list.Grow = true, 35, 1
 	j.list.Empty = "Nothing here yet."
 	j.list.OnSelect = func(string) { j.showPane() }
+	j.list.OnChecked = func() { j.showPane(); j.relayout() }
 
 	j.body = ui.VBox(8)
 	j.tasks = &ui.TaskList{}
@@ -393,7 +394,106 @@ var formActions = []struct{ act, text, icon string }{
 	{"wave", "Set wave…", ""},
 }
 
+func (j *Jobs) relayout() {
+	if j.Relayout != nil {
+		j.Relayout()
+	}
+}
+
+// ticked is asSelected: the ticked rows still in the list.
+func (j *Jobs) ticked() []JobRow {
+	var out []JobRow
+	for _, k := range j.list.Order() {
+		if j.list.Checked[k] {
+			out = append(out, j.byKey[k])
+		}
+	}
+	return out
+}
+
+// bulkActs are asActs: what the ticked rows can do together.
+var bulkActs = []struct{ act, text, tip string }{
+	{"install", "Install agents", "Install the replication agent on the selected servers through PowerShell remoting (Windows) or SSH (Linux)"},
+	{"createjob", "Create replication jobs", "Create one job per selected server with the agent and no job, all to one receiver"},
+	{"sync", "Sync now", "Start a round for each selected server now"},
+	{"pause", "Pause", "Pause the selected jobs and plan VMs (only those VMs; the rest of their plans carry on)"},
+	{"resume", "Resume", "Resume the selected jobs and plan VMs (only those VMs)"},
+	{"test", "Test failover", "Start an isolated test VM from each selected server's copy"},
+	{"endtest", "End test", "Remove the test VMs of the selected servers"},
+	{"wave", "Set wave", "Put the selected servers in a cutover wave"},
+	{"cutover", "Cut over", "Cut the selected servers over now or at a time, wave by wave"},
+	{"cancelcutover", "Cancel scheduled cutover", "Cancel the scheduled cutover of the selected servers"},
+}
+
+// applies is asApplies: the rows an action applies to.
+func applies(act string, rows []JobRow) []JobRow {
+	var out []JobRow
+	for _, r := range rows {
+		if contains(r.Actions, act) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// showBulk is asPaneRender with several ticked rows: "N servers selected",
+// the rows by plan, and every action with how many rows it applies to.
+func (j *Jobs) showBulk(sel []JobRow) {
+	j.pane.SetHead(plural(len(sel), "server")+" selected", "")
+	j.pane.SetStrip(nil)
+	by := map[string][]string{}
+	var groups []string
+	for _, r := range sel {
+		g := r.GroupName
+		if g == "" {
+			g = "Not in a plan"
+		}
+		if _, ok := by[g]; !ok {
+			groups = append(groups, g)
+		}
+		by[g] = append(by[g], r.Name)
+	}
+	var lines []ui.Widget
+	for _, g := range groups {
+		k, v := ui.Text(g, 12, ui.WeightSemibold, ui.ToneMuted), ui.Text(strings.Join(by[g], ", "), 12, ui.WeightNormal, ui.ToneText)
+		k.Base().FixedW, v.Base().Grow = 140, 1
+		lines = append(lines, ui.HBox(8, k, v))
+	}
+	note := ui.Text("Pick an action in Tasks. It runs one server after another and skips any it does not apply to, saying why.", 12, ui.WeightNormal, ui.ToneMuted)
+	note.Wrap = true
+	j.body.Children = append(lines, note)
+	j.tasks.Head, j.tasks.Primary, j.tasks.Danger = "", nil, nil
+	var tasks []*ui.Task
+	for _, a := range bulkActs {
+		a := a
+		list := applies(a.act, sel)
+		t := &ui.Task{Text: fmt.Sprintf("%s (%d)", a.text, len(list)), Tooltip: a.tip, Disabled: len(list) == 0}
+		switch {
+		case a.act == "cutover":
+			t.OnClick = func() {
+				if j.ctx != nil {
+					j.openCutover(j.ctx, list)
+				}
+			}
+		case asFormActs[a.act]:
+			t.Disabled, t.Tooltip = true, "Opens in the current window for now; the native form comes in a later stage."
+		default:
+			keys := keysOf(list)
+			t.OnClick = func() { j.runKeys(a.act, keys) }
+		}
+		tasks = append(tasks, t)
+	}
+	j.tasks.Groups = []ui.TaskGroup{{Name: "For the selected", Tasks: tasks}}
+}
+
+// asFormActs are the actions that open a form (asForms).
+var asFormActs = map[string]bool{"install": true, "createjob": true, "wave": true, "cutover": true, "test": true, "endtest": true}
+
 func (j *Jobs) showPane() {
+	if sel := j.ticked(); len(sel) > 1 {
+		j.showBulk(sel)
+		return
+	}
 	r, ok := j.byKey[j.list.Selected]
 	if !ok {
 		j.pane.SetHead("Nothing selected", "")
@@ -493,7 +593,9 @@ func (j *Jobs) showPane() {
 
 // run posts one row's action, as asPost({action, keys}) does, then reads
 // the list again.
-func (j *Jobs) run(action, key string) {
+func (j *Jobs) run(action, key string) { j.runKeys(action, []string{key}) }
+
+func (j *Jobs) runKeys(action string, keys []string) {
 	if j.busy {
 		return
 	}
@@ -501,7 +603,7 @@ func (j *Jobs) run(action, key string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		err := j.api.Post(ctx, "/api/servers", map[string]any{"action": action, "keys": []string{key}}, nil)
+		err := j.api.Post(ctx, "/api/servers", map[string]any{"action": action, "keys": keys}, nil)
 		done := func() {
 			j.busy = false
 			if err != nil {

@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,8 +14,34 @@ import (
 
 // fakeAPI answers /api/servers with fictional rows and records posts.
 type fakeAPI struct {
+	mu    sync.Mutex
 	rows  []JobRow
 	posts []map[string]any
+}
+
+func (f *fakeAPI) posted() []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any{}, f.posts...)
+}
+
+// uiThread stands in for win32.Window.Post: work from the screen's
+// goroutines waits until the test runs it on the test's own goroutine.
+type uiThread chan func()
+
+func (q uiThread) post(fn func()) { q <- fn }
+
+// drain runs queued work until want reports true or 2 s pass.
+func (q uiThread) drain(want func() bool) {
+	deadline := time.After(2 * time.Second)
+	for !want() {
+		select {
+		case fn := <-q:
+			fn()
+		case <-deadline:
+			return
+		}
+	}
 }
 
 func (f *fakeAPI) Get(_ context.Context, path string, out any) error {
@@ -26,7 +53,9 @@ func (f *fakeAPI) Post(_ context.Context, path string, body, out any) error {
 	b, _ := json.Marshal(body)
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
+	f.mu.Lock()
 	f.posts = append(f.posts, m)
+	f.mu.Unlock()
 	return nil
 }
 
@@ -82,13 +111,13 @@ func TestJobsScreen(t *testing.T) {
 	if sync == nil || j.tasks.Primary == nil || j.tasks.Primary.Text != "Cut over…" {
 		t.Fatalf("tasks %+v primary %+v", j.tasks.Groups, j.tasks.Primary)
 	}
+	q := make(uiThread, 8)
+	j.Post = q.post
 	sync.OnClick()
-	deadline := time.Now().Add(2 * time.Second)
-	for len(api.posts) == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if len(api.posts) != 1 || api.posts[0]["action"] != "sync" {
-		t.Fatalf("posts %v", api.posts)
+	q.drain(func() bool { return !j.busy && len(api.posted()) == 1 })
+	q.drain(func() bool { return len(q) == 0 })
+	if p := api.posted(); len(p) != 1 || p[0]["action"] != "sync" {
+		t.Fatalf("posts %v", p)
 	}
 	if LastText(j.row("job:a1:DC01"), j.Now()) != "6:08 AM" {
 		t.Fatal("last copy")
@@ -138,4 +167,34 @@ func TestCutoverDrawer(t *testing.T) {
 		t.Fatalf("parse %v %v", tm, ok)
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "live-cutover-light")
+}
+
+func TestBulkPane(t *testing.T) {
+	api := &fakeAPI{rows: sampleRows()}
+	j := NewJobs(api)
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.load()
+	j.list.Checked = map[string]bool{"job:a1:DC01": true, "job:a3:FS01": true}
+	j.list.OnChecked()
+	g := j.tasks.Groups
+	if len(g) != 1 || len(g[0].Tasks) != len(bulkActs) {
+		t.Fatalf("groups %+v", g)
+	}
+	var syncT *ui.Task
+	for _, task := range g[0].Tasks {
+		if task.Text == "Sync now (2)" {
+			syncT = task
+		}
+	}
+	if syncT == nil || syncT.Disabled {
+		t.Fatal("Sync now (2)")
+	}
+	q := make(uiThread, 8)
+	j.Post = q.post
+	syncT.OnClick()
+	q.drain(func() bool { return !j.busy && len(api.posted()) == 1 })
+	if p := api.posted(); len(p) != 1 || len(p[0]["keys"].([]any)) != 2 {
+		t.Fatalf("posts %v", p)
+	}
 }
