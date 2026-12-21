@@ -13576,6 +13576,37 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#migrationNav [data-sd-view], #sdViewSwitch [data-sd-goto]').count(),0,'no left-bar or switch entries for them');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Plan settings count tiles filter the Jobs list',async()=>{const f=await fixture(browser);try{
+  // Rule 356 (James 2026-12-21: "filter cards that don't appear to do anything"): a count tile shows that plan's VMs
+  // in that state in Jobs, with a filter line naming both and Show all; a 0 tile is off and says why; a finished plan does not nag.
+  await f.page.setViewportSize({width:1440,height:900});
+  const vm=(id,state,o)=>Object.assign({id,name:id.toUpperCase(),state,wave:1,seeded:true},o||{});
+  const sum=(t,o)=>Object.assign({total:t,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},o);
+  f.plans.plans=[
+   {id:'p1',name:'Wave 1',server:'vc01.example.com',created:new Date().toISOString(),paused:false,settings:{syncMinutes:60,concurrency:2,throttle:{},waves:[]},throttle:'no limit',summary:sum(3,{done:2,ready:1}),vms:[vm('app01','done'),vm('app02','done'),vm('app03','ready')]},
+   {id:'p2',name:'Wave 2',server:'vc01.example.com',created:new Date().toISOString(),paused:false,settings:{syncMinutes:60,concurrency:2,throttle:{},waves:[]},throttle:'no limit',summary:sum(1,{done:1}),vms:[vm('db01','done')]}];
+  await goTool(f,'servers');await f.page.waitForSelector('#asRows tr[data-dp-id="plan:p2|db01"]');
+  await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+  await f.page.waitForFunction(()=>/^Wave 1/.test(document.querySelector('#mpDetailTitle').textContent),null,{timeout:5000});
+  const tile=k=>f.page.locator('#mpSummary [data-mp-filter="'+k+'"]');
+  assert(await tile('failed').isDisabled(),'a count of 0 is off');
+  assert(/No VM of this plan is failed/.test(await tile('failed').getAttribute('title')||''),'a count of 0 says why');
+  assert(/Show this plan.s 2 cut over VMs in the Jobs list/.test(await tile('done').getAttribute('title')),'a tile says what it shows');
+  await tile('done').click();
+  await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+  const keys=()=>f.page.evaluate(()=>[...document.querySelectorAll('#asRows tr[data-dp-id]')].map(t=>t.getAttribute('data-dp-id')));
+  assert.deepEqual(await keys(),['plan:p1|app01','plan:p1|app02'],'only this plan\'s cut over VMs show in Jobs');
+  const line=await f.page.locator('#asFilterBar').innerText();
+  assert(/Wave 1 · Cut over/.test(line)&&/2 servers of 4/.test(line),'the filter line names the plan and the state: '+line);
+  await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+  assert.equal(await tile('done').getAttribute('aria-pressed'),'true','the pressed tile matches the Jobs filter');
+  await tile('total').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
+  assert.deepEqual(await keys(),['plan:p1|app01','plan:p1|app02','plan:p1|app03'],'VMs shows every VM of the plan');
+  await f.page.locator('#asFilterBar [data-as-showall]').click();
+  assert.equal((await keys()).length,4,'Show all clears it');
+  assert(await f.page.locator('#asFilterBar').isHidden(),'no filter line after Show all');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Migration history & 4-phase cutover estimate UI surfaces work together cleanly',async()=>{const f=await fixture(browser);try{
   const GiB=1073741824;
   Object.assign(f.repl,{serial:1,agents:[{id:'ag1',address:'app01.example.com',name:'APP01',os:'windows',live:{reachable:true,computer:'APP01',platform:'Windows Server 2019',version:'3.5.67',jobs:[{spec:{id:'j1',name:'APP01',disks:[],receiver:{address:'HV01:44380'},shutdownAfterCutover:true,filesOnly:true},status:{state:'idle',message:'Up to date',rounds:6,lastDurationSeconds:180,lastEnd:'2026-12-11T15:30:00Z',recoveryPoint:'2026-12-11T15:30:00Z',disks:[]},rpoSeconds:600}]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});

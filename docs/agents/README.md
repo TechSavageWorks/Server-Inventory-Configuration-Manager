@@ -535,3 +535,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [354](rules/351-360.md#rule-354) | The moved server's start time comes from its own Windows; stale page notices clear |
 | [355](rules/351-360.md#rule-355) | UPN suffixes, trusts, sites and federation are read, managed and checked in the directory view |
 | [355](rules/351-360.md#rule-355) | A confirmation dialog's button says what it is waiting on |
+| [356](rules/351-360.md#rule-356) | Plan settings' count tiles show those VMs in Jobs; a finished plan never asks for its source |

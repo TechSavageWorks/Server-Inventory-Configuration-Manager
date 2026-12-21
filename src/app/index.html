@@ -6056,6 +6056,9 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
 .kpi-tile.is-zero[aria-pressed="true"],
 .mp-stat.is-zero[aria-pressed="true"],
 .rp-stat.is-zero[aria-pressed="true"] { border-color: #2563eb; background: #eff6ff; }
+/* A count of 0 in Plan settings has nothing to show, so it does not look clickable (rule 356). */
+.mp-stat:disabled, .mp-stat:disabled:hover { cursor: default; box-shadow: none; opacity: 1; }
+.mp-stat.is-zero:disabled:hover { background: #f1f4f8; border-color: #e4e8ef; }
 
 .dock-top:has(.bw-panel[open]),
 .dock-top.bw-has-open { z-index: 35; }
@@ -34896,7 +34899,20 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // Syncing), so a row never vanishes in the middle of its work.
   var asStick={filter:'',keys:{}};
   function asTileMatch(r){return asTileMatchV3(r);}
+  // Plan settings' count tiles show that plan's VMs in that state here, in
+  // their one home (James 2026-12-21: the tiles did nothing). A row shown
+  // stays shown while the filter is on, as with the stage tiles.
+  var asPlanPick=null;
+  function asPlanVM(r){var p=vmArr(mpState&&mpState.plans).filter(function(x){return x.id===r.plan;})[0];return p?vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0]||null:null;}
+  function asPlanPickMatch(r){
+    if(!asPlanPick){return true;}
+    if(r.kind!=='plan'||!r.plan||(asPlanPick.plan!=='*'&&r.plan!==asPlanPick.plan)){return false;}
+    if(asPlanPick.state==='total'||asPlanPick.keys[r.key]){return true;}
+    var v=asPlanVM(r);if(v&&mpMatches(v,asPlanPick.state)){asPlanPick.keys[r.key]=true;return true;}
+    return false;
+  }
   function asMatches(r){
+    if(!asPlanPickMatch(r)){return false;}
     if(!asTileMatch(r)&&!(asStick.filter===asFilter&&asStick.keys[r.key])){return false;}
     if(asMethodFilter&&(asMethodFilter==='job'?(r.kind!=='job'&&r.kind!=='agent'):r.kind!==asMethodFilter)){return false;}
     if(!custMatches(r.customer)){return false;}
@@ -34934,8 +34950,8 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(asStick.filter!==asFilter){asStick={filter:asFilter,keys:{}};}
     if(asFilter){rows.forEach(function(r){if(asTileMatch(r)){asStick.keys[r.key]=true;}});}
     var shown=asShown(),bar=byId('asFilterBar');bar.textContent='';
-    if(asFilter||asMethodFilter||asText||custFilterValue){
-      var label=asFilter?asFilterDisplayLabel(asFilter):(custFilterValue&&!asMethodFilter&&!asText?(custFilterValue===CUST_NONE?'No customer':custFilterValue):'Filtered');bar.appendChild(el('strong','',(label||'Filtered')+': '));
+    if(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick){
+      var label=asPlanPick?asPlanPick.label:asFilter?asFilterDisplayLabel(asFilter):(custFilterValue&&!asMethodFilter&&!asText?(custFilterValue===CUST_NONE?'No customer':custFilterValue):'Filtered');bar.appendChild(el('strong','',(label||'Filtered')+': '));
       bar.appendChild(document.createTextNode(vmPlural(shown.length,'server')+' of '+formatCount(rows.length)+'.'));
       var moved=shown.filter(function(r){return asFilter&&!asTileMatch(r);}).length;
       if(moved){bar.appendChild(el('span','as-sub',vmPlural(moved,'server')+' changed state since and '+(moved===1?'stays':'stay')+' in view.'));}
@@ -34943,7 +34959,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
       if(hidden){var hb=el('span','as-filter-hidden',vmPlural(hidden,'more server')+' hidden by this filter '+(hidden===1?'is':'are')+' working now.');hb.setAttribute('data-as-hidden-working',String(hidden));bar.appendChild(hb);}
       var all=el('button','link-button','Show all');all.type='button';all.setAttribute('data-as-showall','');bar.appendChild(all);
     }
-    bar.classList.toggle('hidden',!(asFilter||asMethodFilter||asText||custFilterValue));
+    bar.classList.toggle('hidden',!(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick));
     renderAsCustomers(sum);
     renderAsSelectBy(rows);
     var body=byId('asRows'),fa=document.activeElement,fk=fa&&fa.matches&&fa.matches('#asRows tr[data-dp-id]')?fa.getAttribute('data-dp-id'):'';body.textContent='';
@@ -34970,7 +34986,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   // first in their order, then replication plans by name, then the rows in
   // no plan. A head row spans the table and has no data-dp-id, so picking,
   // the details pane and sorting (inside its group) leave it alone.
-  function asFiltering(){return !!(asFilter||asMethodFilter||asText||custFilterValue);}
+  function asFiltering(){return !!(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick);}
   function asDrawGrouped(body,shown,sum){
     var plans=vmArr(sum.plans);
     if(!plans.length){shown.forEach(function(r){body.appendChild(asRowElement(r));});return;}
@@ -36654,7 +36670,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     cmdReturnFocus=null;
   }
   function asOpenFor(opts){
-    opts=opts||{};asFilter='';asMethodFilter='';byId('asMethod').value='';asText='';byId('asSearch').value='';
+    opts=opts||{};asPlanPick=null;asFilter='';asMethodFilter='';byId('asMethod').value='';asText='';byId('asSearch').value='';
     var focus=opts.key||'';
     showTool('servers');
     var apply=function(){
@@ -36681,7 +36697,7 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
   byId('asJobFolder').addEventListener('input',asFormSync);
   byId('asSummary').addEventListener('click',function(e){var b=e.target.closest('[data-as-filter]');if(b){asSetFilter(b.getAttribute('data-as-filter'));}});
   byId('asSelCount').addEventListener('click',function(e){if(e.target.closest('[data-as-drophidden]')){asSelected().forEach(function(r){if(!asMatches(r)){delete asChosen[r.key];}});renderAs();}});
-  byId('asFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-as-showall]')){asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}if(custFilterValue){custSetFilter('');}else{renderAs();}}});
+  byId('asFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-as-showall]')){asPlanPick=null;asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}if(custFilterValue){custSetFilter('');}else{renderAs();}}});
   byId('asSearch').addEventListener('input',function(){asText=trimText(this.value);renderAs();});
   byId('asMethod').addEventListener('change',function(){asMethodFilter=this.value;renderAs();});
   byId('asSelectBy').addEventListener('change',function(){
@@ -41520,7 +41536,12 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     if(all){var np=vmArr(p.plans).length;byId('mpDetailSettings').textContent=vmPlural(np,'plan')+' · '+vmPlural(vmArr(p.vms).length,'VM')+'. Settings, pausing and deleting are per plan: choose a plan above.';}
     else byId('mpDetailSettings').textContent=p.server+(s.remoteHost?' to Hyper-V host '+(s.node||s.remoteHost)+(s.node&&s.node.toLowerCase()!==s.remoteHost.toLowerCase()?' in '+s.remoteHost:'')+', run from this computer':' to this Hyper-V host')+' · sync every '+mpDuration(s.syncMinutes*60)+' · '+s.concurrency+' at once · bandwidth '+p.throttle+(mpTime(s.startAt)?' · starts '+mpTime(s.startAt):'')+(s.cluster?' · highly available':'')+(s.disconnectSource?' · old VM disconnected after cutover':'')+(s.keepSourceName?'':' · old VM renamed MIGRATED '+(s.renameAfterHours?mpRenameWindowText(s.renameAfterHours)+' after cutover':'after cutover'))+(s.ejectMedia?' · CD/DVD images ejected before copying':'')+(s.fixUp?' · new VMs fixed up automatically':'')+(function(){var n=vmArr(p.vms).filter(function(v){return ovOwnKeys(v).length;}).length;return n?' · '+vmPlural(n,'VM')+' with settings of '+(n===1?'its':'their')+' own':'';})();
     var sum=byId('mpSummary');sum.textContent='';
-    mpTiles.forEach(function(t){var n=p.summary[t[0]]||0;var b=el('button','mp-stat'+(n&&t[2]?' '+t[2]:''));b.type='button';b.setAttribute('data-mp-filter',t[0]);b.setAttribute('aria-pressed',mpFilter===t[0]&&t[0]!=='total'?'true':'false');b.appendChild(el('strong','',formatCount(n)));b.appendChild(el('span','',t[1]));b.title='Show '+(t[0]==='total'?'every VM':t[1].toLowerCase()+' VMs');sum.appendChild(b);});
+    // Each count shows those VMs of the plan in the Jobs list, their one home (rule 356); a count of 0 has nothing to show.
+    var pickPlan=all?'*':p.id;
+    mpTiles.forEach(function(t){var n=p.summary[t[0]]||0;var b=el('button','mp-stat'+(n&&t[2]?' '+t[2]:''));b.type='button';b.setAttribute('data-mp-filter',t[0]);b.setAttribute('aria-pressed',asPlanPick&&asPlanPick.plan===pickPlan&&asPlanPick.state===t[0]?'true':'false');b.appendChild(el('strong','',formatCount(n)));b.appendChild(el('span','',t[1]));
+      var what=t[0]==='total'?'VM':t[1].toLowerCase()+' VM';
+      if(n){b.title='Show '+(all?'every plan\u2019s ':'this plan\u2019s ')+vmPlural(n,what)+' in the Jobs list';}else{b.disabled=true;b.setAttribute('data-why',t[0]==='total'?'This plan has no VMs.':'No VM of '+(all?'any plan':'this plan')+' is '+(t[0]==='waiting'?'waiting for its first copy':t[0]==='scheduled'?'scheduled for cutover':t[1].toLowerCase())+' now.');}
+      sum.appendChild(b);});
     var adv=all?'':mpAdvice(p);shortInto('mpAdvice',adv);byId('mpAdvice').classList.toggle('hidden',!adv);
     if(all){byId('mpGoBar').classList.add('hidden');}else{renderMpGoNoGo(p);mpRenderCutover(p);}
     mpRenderBoot(all?null:p);
@@ -42024,7 +42045,19 @@ html body #tabSetup .setup-layout { grid-template-columns: minmax(0, 1fr); }
     var lw={},lm={};ids.forEach(function(id){if(id in mpListWaves){lw[id]=mpListWaves[id];}if(mpListMethods[id]){lm[id]=mpListMethods[id];}});
     mpPost({action:'create',name:trimText(byId('mpName').value),settings:s,vmIds:ids,waves:lw,methods:lm},'mpNewStatus',function(err,data){if(!err){mpEditing=null;mpPickText='';byId('mpPickFilter').value='';mpSelected=data.id||mpSelected;}});
   });
-  byId('mpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-mp-filter]');if(b){var f=b.getAttribute('data-mp-filter');mpFilter=(f===mpFilter||f==='total')?'':f;renderMp();}});
+  byId('mpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-mp-filter]');if(!b||b.disabled){return;}var f=b.getAttribute('data-mp-filter');
+    if(byId('tabPlans').getAttribute('data-pd-mode')==='settings'){mpShowInJobs(mpViewPlan(),f);return;}
+    mpFilter=(f===mpFilter||f==='total')?'':f;renderMp();});
+  // A count tile in Plan settings closes the drawer and shows those VMs in the Jobs list,
+  // with a filter line that names the plan and the state and has Show all (rule 356).
+  function mpShowInJobs(p,f){
+    if(!p){return;}var t=mpTiles.filter(function(x){return x[0]===f;})[0]||mpTiles[0];
+    asPlanPick={plan:p.all?'*':p.id,state:f,keys:{},label:(p.all?'All plans':p.name)+(f==='total'?'':' \u00b7 '+t[1])};
+    asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}
+    showTool('servers');if(typeof sdModeSet==='function'&&sdMode!=='jobs'){sdModeSet('jobs');}
+    if(asState){renderAs();}else{asLoad();}
+    var w=document.querySelector('#tabServers .as-table-wrap');if(w){w.scrollTop=0;}
+  }
   byId('mpFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-mp-filter]')){mpFilter='';renderMp();}});
   byId('mpRows').addEventListener('change',function(e){var cb=e.target.closest('[data-mp-row]');if(cb){var rk=cb.getAttribute('data-mp-row');mpRowsChosen[rk]=cb.checked;var tr=cb.closest('tr');if(tr){tr.classList.toggle('chosen',cb.checked);}syncMpButtons();var pl=mpViewPlan();if(pl){mpPaneRender(pl,mpShownVms(pl));}}});
   byId('mpAllRows').addEventListener('change',function(){var on=byId('mpAllRows').checked;Array.prototype.forEach.call(document.querySelectorAll('#mpRows input[data-mp-row]'),function(cb){cb.checked=on;mpRowsChosen[cb.getAttribute('data-mp-row')]=on;var tr=cb.closest('tr');if(tr){tr.classList.toggle('chosen',on);}});syncMpButtons();var pl=mpViewPlan();if(pl){mpPaneRender(pl,mpShownVms(pl));}});
