@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/nativeuitest"
@@ -31,7 +32,8 @@ const nwInventory = `{"inventory":{"server":"vcenter.example.com","serverType":"
  {"id":"vm-7","name":"DC01","host":"esx02.example.com","powerState":"poweredOn","readiness":[{"target":"hyperv","status":"ready"}]},
  {"id":"vm-8","name":"TEMPLATE-2019","template":true,"readiness":[{"target":"hyperv","status":"ready"}]},
  {"id":"vm-9","name":"OLD01","readiness":[{"target":"hyperv","status":"blocked","findings":[{"code":"ide","severity":"blocker","message":"Its disk controller is not supported"}]}]}]},
- "plan":{"networks":[{"source":"Servers","targetName":"LAN","targetVlan":"20"}]}}`
+ "plan":{"networks":[{"source":"Servers","targetName":"LAN","targetVlan":"20"}],
+  "vms":[{"id":"vm-4","wave":1},{"id":"vm-6","wave":2}],"waves":[{"wave":1,"title":"Web tier"},{"wave":2,"title":"Data"}]}}`
 
 func (a *nwAPI) Get(ctx context.Context, path string, out any) error {
 	switch path {
@@ -142,5 +144,30 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-how-options")
 	if m.stepper.Steps[1].Sum != "This Hyper-V host" {
 		t.Fatal(m.stepper.Steps[1].Sum)
+	}
+
+	// When: the plan's waves, a timed cutover checked against now.
+	m.onNext()
+	if m.step != 3 || m.waveMode != "plan" || len(m.waveList()) != 2 || m.waveOf("vm-5") != 1 || m.waveOf("vm-6") != 2 {
+		t.Fatal("when", m.step, m.waveMode, m.waveList())
+	}
+	if m.waveTitle(1) != "Wave 1: Web tier" {
+		t.Fatal(m.waveTitle(1))
+	}
+	m.cut[2] = &nwCut{Mode: "at", At: "2020-01-01 6:00 PM"}
+	m.render()
+	if m.foot.Why.Text != "The cutover time of wave 2 must be at least five minutes from now." {
+		t.Fatal(m.foot.Why.Text)
+	}
+	m.cut[2].At = m.Now().Add(48 * time.Hour).Format("2006-01-02 3:04 PM")
+	m.render()
+	if m.next.Disabled {
+		t.Fatal(m.foot.Why.Text)
+	}
+	m.scroll.Offset = 0
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-when")
+	if !strings.HasPrefix(m.stepper.Steps[2].Sum, "Migration plans") {
+		t.Fatal(m.stepper.Steps[2].Sum)
 	}
 }

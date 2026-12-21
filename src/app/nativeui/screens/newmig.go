@@ -102,15 +102,30 @@ type NwInventory struct {
 			VLAN string `json:"vlan"`
 		} `json:"networks"`
 	} `json:"inventory"`
-	Plan *struct {
-		Networks []NetMap `json:"networks"`
-		VMs      []struct {
-			ID      string `json:"id"`
-			Wave    int    `json:"wave"`
-			Hold    bool   `json:"hold"`
-			Exclude bool   `json:"exclude"`
-		} `json:"vms"`
-	} `json:"plan"`
+	Plan *nwPlan `json:"plan"`
+}
+
+// nwPlan is Plan and runbook's plan (vmPlan) as New migration reads it.
+type nwPlan struct {
+	Scenario string   `json:"scenario"`
+	Networks []NetMap `json:"networks"`
+	VMs      []struct {
+		ID      string `json:"id"`
+		Wave    int    `json:"wave"`
+		Hold    bool   `json:"hold"`
+		Exclude bool   `json:"exclude"`
+	} `json:"vms"`
+	Waves []struct {
+		Wave  int    `json:"wave"`
+		Title string `json:"title"`
+	} `json:"waves"`
+	Rolling *struct {
+		Stages []struct {
+			Wave      int    `json:"wave"`
+			Host      string `json:"host"`
+			MoveFirst bool   `json:"moveFirst"`
+		} `json:"stages"`
+	} `json:"rolling"`
 }
 
 // NwVolume is a host volume with its free space.
@@ -209,6 +224,12 @@ type NewMigration struct {
 	sizes          map[string]*VMSize
 	cx             *Cx
 	invVMs         []InvVM
+	planRaw        map[string]any
+	startMode      string
+	startAt        string
+	waveMode       string
+	waves          map[string]int
+	cut            map[int]*nwCut
 	errText        string
 	busy           bool
 
@@ -243,7 +264,7 @@ type NewMigration struct {
 
 // NewNewMigration makes the screen; Start begins its reads.
 func NewNewMigration(api API) *NewMigration {
-	m := &NewMigration{api: api, picks: map[string]bool{}, picksBy: map[string]map[string]bool{}, net: map[string]*nwNet{}, sizes: map[string]*VMSize{}, opts: nwDefaultOpts(), sortKey: "name", sortDir: 1, Now: time.Now}
+	m := &NewMigration{api: api, picks: map[string]bool{}, picksBy: map[string]map[string]bool{}, net: map[string]*nwNet{}, sizes: map[string]*VMSize{}, opts: nwDefaultOpts(), startMode: "now", waves: map[string]int{}, cut: map[int]*nwCut{}, sortKey: "name", sortDir: 1, Now: time.Now}
 	m.stepper = ui.NewStepper(NwStepNames...)
 	m.stepper.OnPick = func(i int) {
 		if i <= m.reached && !m.busy {
@@ -334,6 +355,7 @@ func (m *NewMigration) load(plans bool) {
 		err := api.Get(ctx, "/api/state", &st)
 		var inv *NwInventory
 		var invVMs []InvVM
+		var planRaw map[string]any
 		invErr := ""
 		key := fmt.Sprint(st.VMware.InventorySerial)
 		if err == nil && key != known {
@@ -353,6 +375,11 @@ func (m *NewMigration) load(plans bool) {
 					inv = &got
 					_ = json.Unmarshal(raw, &vv)
 					invVMs = vv.Inventory.VMs
+					var pr struct {
+						Plan map[string]any `json:"plan"`
+					}
+					_ = json.Unmarshal(raw, &pr)
+					planRaw = pr.Plan
 				}
 			}
 		}
@@ -373,7 +400,7 @@ func (m *NewMigration) load(plans bool) {
 				m.mu.Unlock()
 				m.invErr = invErr
 				if inv != nil {
-					m.invVMs = invVMs
+					m.invVMs, m.planRaw = invVMs, planRaw
 					if inv.Inventory == nil {
 						m.inv = nil
 					} else {
@@ -460,6 +487,7 @@ func (m *NewMigration) reset() {
 	m.step, m.reached, m.source, m.target, m.method = 0, 0, "", "", ""
 	m.picks, m.filter, m.filled, m.errText = map[string]bool{}, "", "", ""
 	m.net, m.opts, m.sizes, m.cx = map[string]*nwNet{}, nwDefaultOpts(), map[string]*VMSize{}, nil
+	m.startMode, m.startAt, m.waveMode, m.waves, m.cut = "now", "", "", map[string]int{}, map[int]*nwCut{}
 }
 
 // render is renderNw.
@@ -476,6 +504,8 @@ func (m *NewMigration) render() {
 		m.renderWhere()
 	case 2:
 		m.renderHow()
+	case 3:
+		m.renderWhen()
 	default:
 		m.add(formHelp("This step is still being moved to the native window."))
 	}
@@ -529,6 +559,17 @@ func (m *NewMigration) stepSummary(i int) string {
 		if md := ModeByID(m.method); md != nil {
 			return md.Name
 		}
+	case 3:
+		t := "Starts now"
+		if m.startMode == "at" {
+			if at, ok := parseLocal(m.startAt, time.Local); ok {
+				t = "Starts " + FmtWhen(at.UTC().Format(time.RFC3339), m.Now(), false, false)
+			}
+		}
+		if n := len(m.waveList()); n > 0 {
+			t += ", " + plural(n, "wave")
+		}
+		return t
 	}
 	return ""
 }
@@ -596,6 +637,10 @@ func (m *NewMigration) whyNot(step int) string {
 	case 2:
 		if m.method == "" {
 			return "Choose how to move."
+		}
+	case 3:
+		if m.isBatchPlan() {
+			return m.whenWhy()
 		}
 	}
 	return ""
