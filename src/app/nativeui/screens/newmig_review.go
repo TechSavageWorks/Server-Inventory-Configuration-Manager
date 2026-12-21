@@ -527,9 +527,12 @@ func (m *NewMigration) checks() []nwChk {
 // reviewChecks is nwReviewChecks.
 func (m *NewMigration) reviewChecks() []nwChk {
 	var rows []nwChk
-	if m.isBatchPlan() {
+	switch {
+	case m.isBatchPlan():
 		rows = m.checks()
-	} else {
+	case m.srvEnd():
+		rows = m.srvChecks()
+	default:
 		rows = m.taskChecks()
 	}
 	if m.reviewErr != "" {
@@ -603,6 +606,12 @@ func (m *NewMigration) fixAll() {
 
 // reviewScope is nwReviewScope.
 func (m *NewMigration) reviewScope() string {
+	if m.srvEnd() {
+		if m.target == "here" {
+			return "Uses the server list and local host settings."
+		}
+		return "Recheck reads the server list and receiver again. Confirm disk choices before starting."
+	}
 	if m.isBatchPlan() {
 		return "Uses the current VM inventory and plan list. Read the source again in What to refresh inventory."
 	}
@@ -976,6 +985,10 @@ func (m *NewMigration) fixFor(c nwChk) ui.Widget {
 	btn := func(t string, fn func()) *ui.Button { return ui.SecondaryButton(t, "", fn) }
 	to := func(i int) func() { return func() { m.goStep(i) } }
 	switch c.Fix {
+	case "how":
+		return btn("Review options", to(2))
+	case "plan", "name":
+		return ui.NewLinkButton("Review plan", func() { m.revealPlanField(c.Fix) })
 	case "what", "when":
 		s := step[c.Fix]
 		i, _ := strconv.Atoi(s[0])
@@ -1301,7 +1314,9 @@ func (m *NewMigration) saveChecklist() {
 	}
 	checks := m.reviewChecks()
 	name := m.planName()
-	if !m.isBatchPlan() {
+	if m.srvEnd() {
+		name = m.srvPlanSummary()
+	} else if !m.isBatchPlan() {
 		name = m.taskPlan().Name
 	}
 	if name == "" {
@@ -1345,6 +1360,10 @@ func (m *NewMigration) saveChecklist() {
 // recheck is nwRecheck: the plans, switches and state read again.
 func (m *NewMigration) recheck() {
 	if m.step != 4 || m.busy || m.rechecking {
+		return
+	}
+	if m.srvEnd() {
+		m.srvRecheck()
 		return
 	}
 	m.rechecking, m.reviewErr, m.recheckedAt, m.confirmed = true, "", "", false
@@ -1391,6 +1410,10 @@ func (m *NewMigration) recheck() {
 
 // startAsk is nwStartAsk: the prompt style asks in a window first.
 func (m *NewMigration) startAsk() {
+	if m.srvEnd() {
+		m.srvStartAsk()
+		return
+	}
 	if !m.isBatchPlan() {
 		m.startTask()
 		return
@@ -1693,4 +1716,30 @@ func (m *NewMigration) openPreflight() {
 	d.Width = 900
 	d.OnClose = func() { m.pf = nil; m.rerender() }
 	m.pfClose = d.Open(m.ctx)
+}
+
+// revealPlanField is nwReviewLink's Review plan: focus the plan's name or
+// its picker and scroll it into view.
+func (m *NewMigration) revealPlanField(fix string) {
+	if m.ctx == nil {
+		return
+	}
+	var w ui.Widget
+	if m.srvEnd() {
+		if fix == "name" {
+			w = m.srv().w.planName
+		} else if m.srv().w.planPick != nil {
+			w = m.srv().w.planPick
+		}
+	} else if fix == "name" && m.nameF != nil {
+		w = m.nameF
+	}
+	if w == nil {
+		return
+	}
+	b := w.Base().Bounds
+	top := b.Y - m.scroll.Bounds.Y + m.scroll.Offset
+	m.scroll.ScrollTo(m.ctx, top-12, top+b.H+12)
+	m.ctx.Focus(w)
+	m.relayout()
 }

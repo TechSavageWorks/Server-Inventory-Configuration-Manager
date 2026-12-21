@@ -41,6 +41,9 @@ type TextField struct {
 	Search   bool
 	OnChange func(string)
 	OnEnter  func()
+	// OnPaste sees pasted text first; returning true keeps it out of the
+	// field (vmAcceptReceiverPaste fills several fields from one paste).
+	OnPaste func(string) bool
 
 	runes  []rune
 	caret  int
@@ -536,7 +539,7 @@ func (f *TextField) key(x *Ctx, e *Event) bool {
 			return false
 		}
 		if x.Host != nil {
-			if s, ok := x.Host.ClipboardText(); ok {
+			if s, ok := x.Host.ClipboardText(); ok && (f.OnPaste == nil || !f.OnPaste(s)) {
 				f.insert(s)
 			}
 		}

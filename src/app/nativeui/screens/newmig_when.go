@@ -98,6 +98,10 @@ func radioRow(value string, opts [][2]string, disabled map[string]bool, pick fun
 
 // renderWhen is renderNwWhen for a migration plan.
 func (m *NewMigration) renderWhen() {
+	if m.srvEnd() {
+		m.renderSrvWhen()
+		return
+	}
 	if !m.isBatchPlan() {
 		m.renderTaskWhen()
 		return

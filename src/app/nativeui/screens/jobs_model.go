@@ -39,6 +39,7 @@ type JobRow struct {
 	CutoverBlocked string         `json:"cutoverBlocked"`
 	Attention      string         `json:"attention"`
 	Host           string         `json:"host"`
+	OS             string         `json:"os"`
 	Agent          string         `json:"agent"`
 	Job            string         `json:"job"`
 	Plan           string         `json:"plan"`
@@ -88,8 +89,13 @@ type JobsState struct {
 	Rows  []JobRow `json:"rows"`
 	Error string   `json:"error"`
 	// Local is this computer as a replication target (replLocalState).
-	Local   *LocalReceiver `json:"local"`
-	Summary struct {
+	Local *LocalReceiver `json:"local"`
+	// HyperVHere, IsAdministrator and Bulk are what New migration's
+	// servers flow reads (nwAs).
+	HyperVHere      bool      `json:"hyperVHere"`
+	IsAdministrator *bool     `json:"isAdministrator"`
+	Bulk            *JobsBulk `json:"bulk"`
+	Summary         struct {
 		Total int `json:"total"`
 		Plans []struct {
 			ID   string `json:"id"`

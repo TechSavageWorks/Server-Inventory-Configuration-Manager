@@ -30,13 +30,19 @@ type MCLine struct{ S, T string }
 // MCGroup is mcGroup for Create replication jobs (no physical, device or
 // alternate settings there).
 func MCGroup(rows []JobRow, decisions map[string]bool, level string, now time.Time) []MCLine {
+	return mcGroupFull(rows, decisions, level, false, false, false, now)
+}
+
+// mcGroupFull is mcGroup with New migration's physical target (space
+// reserve), disk identities and receiver alternates.
+func mcGroupFull(rows []JobRow, decisions map[string]bool, level string, physical, devices, alternates bool, now time.Time) []MCLine {
 	var out []MCLine
 	for _, r := range rows {
 		p := r.SourceSupport
 		if p == nil {
 			continue
 		}
-		required := map[string]bool{"rounds": true, "no-stop": decisions[r.Agent], "compression-level": level != ""}
+		required := map[string]bool{"rounds": true, "no-stop": decisions[r.Agent], "compression-level": level != "", "space": physical, "disk-identity": devices, "alternates": alternates}
 		var needs, missing []string
 		unknown := false
 		for _, f := range p.Features {

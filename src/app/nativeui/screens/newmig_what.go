@@ -42,6 +42,22 @@ func (m *NewMigration) renderWhat() {
 			m.add(nb)
 		}
 	}
+	if m.srvState != nil && len(m.srvState.agents) > 0 {
+		n := len(m.srvState.agents)
+		head := ui.Text("Servers replicating from New migration", 12.5, ui.WeightBold, ui.ToneText)
+		b := ui.SecondaryButton("Show the status of "+plural(n, "server"), "", func() {
+			m.statusKind, m.source = "servers", "servers"
+			m.srv().chosen = map[string]bool{}
+			m.step, m.reached = 5, 5
+			m.srvLoad()
+			m.rerender()
+		})
+		row := ui.HBox(8, head, b)
+		row.Align, row.Wrap, row.RowGap = ui.AlignCenter, true, 6
+		nb := &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
+		nb.Children = []ui.Widget{row}
+		m.add(nb)
+	}
 	m.renderDrafts()
 	m.add(m.hereFacts())
 
@@ -74,13 +90,16 @@ func (m *NewMigration) renderWhat() {
 		if id != m.source {
 			m.source, m.target, m.method, m.filled, m.reached = id, "", "", "", 0
 		}
+		if id == "servers" {
+			m.srvLoad()
+		}
 		m.render()
 		m.relayout()
 	}
 	m.add(src)
 	if m.source != "vms" {
 		if m.source == "servers" {
-			m.add(formHelp("This source's steps are still being moved to the native window."))
+			m.renderSrvWhat()
 		} else if m.source != "" {
 			m.renderTaskWhat()
 		}

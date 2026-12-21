@@ -627,6 +627,18 @@ func (m *NewMigration) otherChecks(add func(s, t, fix string)) {
 	o := m.o()
 	admin := !m.stRead || m.st.IsAdministrator
 	switch m.source {
+	case "servers":
+		sp := m.srvPicked()
+		h := strings.TrimSpace(m.srv().Hosts)
+		switch {
+		case len(sp) > 0:
+			add("ok", plural(len(sp), "server")+" chosen.", "")
+		case h != "":
+			add("ok", "Source servers entered: "+h, "")
+		default:
+			add("block", "Choose or enter servers in What.", "")
+		}
+		add("ok", "Uses Receive and send disks for direct copy.", "")
 	case "shares":
 		ms := m.st.Migrate
 		src := strings.TrimSpace(o.ShareSource)
@@ -720,6 +732,11 @@ func (m *NewMigration) otherSummary(step int) string {
 	}
 	if step == 0 {
 		switch m.source {
+		case "servers":
+			if sp := m.srvPicked(); len(sp) > 0 {
+				return plural(len(sp), "server") + ": " + srvNames(sp, 0)
+			}
+			return or(m.srv().Hosts, "", "Direct disk copy")
 		case "shares":
 			return or(o.ShareSource, m.st.Migrate.Source, "File shares")
 		case "images":
@@ -767,6 +784,11 @@ func (m *NewMigration) otherSummary(step int) string {
 // otherKeys is nwTaskKeys for the other sources.
 func (m *NewMigration) otherKeys() []string {
 	switch m.source {
+	case "servers":
+		if ks := keysOf(m.srvPicked()); len(ks) > 0 {
+			return ks
+		}
+		return []string{"task:diskcopy"}
 	case "shares":
 		return []string{"task:shares"}
 	case "images":

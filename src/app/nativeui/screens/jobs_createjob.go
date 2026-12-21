@@ -71,6 +71,10 @@ type Receiver struct {
 	Version     string   `json:"version"`
 	Fingerprint string   `json:"fingerprint"`
 	Seen        []string `json:"seen"`
+	Addresses   []string `json:"addresses"`
+	// Pairing says the receiver can approve a pairing request on its
+	// Receive panel (receiver media has no screen to allow it on).
+	Pairing bool `json:"pairing"`
 }
 
 func loopbackAddr(a string) bool {

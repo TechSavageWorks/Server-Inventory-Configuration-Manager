@@ -220,6 +220,8 @@ func (m *NewMigration) renderWhere() {
 	v := m.st.VMware
 	if m.source == "vms" {
 		m.add(nwHeading("Where are the VMs going?"))
+	} else if m.source == "servers" {
+		m.add(nwHeading("Where are the servers going?"))
 	} else {
 		m.add(nwHeading("Where is it going?"))
 	}
@@ -233,7 +235,11 @@ func (m *NewMigration) renderWhere() {
 	for i, id := range ids {
 		t := NwTargetInfo[id]
 		c := &ui.Choice{Title: t[0], Desc: t[1]}
-		if id == "here" && !v.HyperVHere {
+		if id == "here" && m.source == "servers" {
+			if m.as != nil && !m.srvHere() {
+				c.Needs, c.Disabled = "This computer ("+comp+") is not a Hyper-V host. Run this application on the Hyper-V host that will run the new VMs.", true
+			}
+		} else if id == "here" && !v.HyperVHere {
 			c.Needs, c.Disabled = "This computer ("+comp+") is not a Hyper-V host.", true
 			if m.invType() == "vmware" {
 				c.Needs += " Choose Another Hyper-V host or cluster to run the migration from here."
@@ -261,6 +267,10 @@ func (m *NewMigration) renderWhere() {
 	}
 	m.add(g)
 	if m.target == "" {
+		return
+	}
+	if m.source == "servers" {
+		m.renderSrvWhere()
 		return
 	}
 	if m.source != "vms" {

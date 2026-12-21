@@ -94,7 +94,7 @@ type nwDraftState struct {
 	Cut        map[string]nwDraftCut `json:"cut"`
 	Name       string                `json:"name"`
 	SrcKey     string                `json:"srcKey"`
-	Srv        map[string]any        `json:"srv,omitempty"`
+	Srv        *nwSrv                `json:"srv,omitempty"`
 }
 
 // inputTime is a typed local time as the page's datetime-local value.
@@ -158,6 +158,17 @@ func (m *NewMigration) draftState() nwDraftState {
 		if c != nil {
 			s.Cut[strconv.Itoa(w)] = nwDraftCut{Mode: c.Mode, At: inputTime(c.At)}
 		}
+	}
+	if m.srvState != nil {
+		// Only the exported answers are written (nwDraftSrv).
+		c := *m.srvState
+		c.Picks = map[string]bool{}
+		for k, on := range m.srvState.Picks {
+			if on {
+				c.Picks[k] = true
+			}
+		}
+		s.Srv = &c
 	}
 	return s
 }
@@ -345,6 +356,18 @@ func (m *NewMigration) draftApply(d NwDraft) {
 	m.source, m.filter, m.target, m.copyRoot, m.vmFolder, m.cluster, m.node = s.Source, s.Filter, s.Target, s.CopyRoot, s.VMFolder, s.Cluster, s.Node
 	m.method, m.waveMode, m.name, m.vddkFolder = s.Method, s.WaveMode, s.Name, s.VddkFolder
 	m.hvHost, m.hvUser = s.HvHost, s.HvUser
+	if s.Srv != nil {
+		srv := m.srv()
+		w, agents := srv.w, srv.agents
+		b, _ := json.Marshal(s.Srv)
+		*srv = *newSrv()
+		_ = json.Unmarshal(b, srv)
+		srv.w, srv.agents = w, agents
+		if srv.Picks == nil {
+			srv.Picks = map[string]bool{}
+		}
+		m.srvSyncWidgets()
+	}
 	if s.Other != nil {
 		o := newOther()
 		b, _ := json.Marshal(s.Other)

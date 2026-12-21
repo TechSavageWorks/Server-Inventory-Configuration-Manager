@@ -306,7 +306,9 @@ func (m *NewMigration) renderHow() {
 		case "vms":
 			m.renderTaskHow()
 		case "servers":
-			m.add(formHelp("This way's settings are still being moved to the native window."))
+			if m.srvEnd() {
+				m.renderSrvHow()
+			}
 		default:
 			m.renderOtherHow()
 		}

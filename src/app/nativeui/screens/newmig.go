@@ -301,6 +301,12 @@ type NewMigration struct {
 	// as is the /api/servers answer the Jobs-ending ways read (nwAs);
 	// planChoice is nw.other.planChoice: new or an existing plan's id.
 	as *JobsState
+	// srvState is nw.srv, the servers flow; rp is the agent installs
+	// running from here (rpState); statusKind is nw.statusKind.
+	srvState   *nwSrv
+	srvPolled  time.Time
+	rp         *RpState
+	statusKind string
 	// tb is nw.tb, the platform queue's settings; tbMsg its last answer.
 	tb         *nwTb
 	tbMsg      string
@@ -517,6 +523,9 @@ func (m *NewMigration) load(plans bool) {
 			if m.pf != nil {
 				m.pf.SetVMs(m.pfVMs())
 			}
+			if m.source == "servers" && time.Since(m.srvPolled) > 3*time.Second {
+				m.srvLoad()
+			}
 			if s := m.signature(); s != m.sig {
 				m.render()
 				m.relayout()
@@ -551,6 +560,9 @@ func (m *NewMigration) signature() string {
 			b, _ := json.Marshal(p)
 			s += "|" + string(b)
 		}
+	}
+	if m.source == "servers" {
+		s += "|srv|" + m.srvSig() + "|" + m.target + m.method
 	}
 	if m.step == 4 {
 		s += fmt.Sprint("|", v.CanCopy, "|", m.st.IsAdministrator, "|", m.st.UI.ConfirmStyle, "|", v.Action)
@@ -614,6 +626,20 @@ func (m *NewMigration) reset() {
 	m.draftID, m.draftName, m.draftNote = "", "", ""
 	m.other = nil
 	m.planChoice = ""
+	m.statusKind = ""
+	if m.srvState != nil {
+		s := m.srvState
+		agents := s.agents
+		w := s.w
+		m.srvState = newSrv()
+		m.srvState.agents, m.srvState.w = agents, w
+		if w != nil {
+			empty := ""
+			w.recv.Fill(&empty, &empty, &empty)
+			w.recv.Alt = nil
+			m.srvSyncWidgets()
+		}
+	}
 	m.dry, m.rowsChosen, m.statusFilter, m.statusSticky = DryRun{}, map[string]bool{}, "", ""
 	m.name, m.confirmed, m.confirmedFor, m.planID, m.reviewErr, m.recheckedAt, m.checkMsg = "", false, "", "", "", "", ""
 }
@@ -640,13 +666,17 @@ func (m *NewMigration) render() {
 	case 4:
 		if m.isBatchPlan() {
 			m.renderReview()
-		} else if m.source != "servers" {
-			m.renderTaskReview()
+		} else if m.srvEnd() {
+			m.renderSrvReview()
 		} else {
-			m.add(formHelp("This step is still being moved to the native window."))
+			m.renderTaskReview()
 		}
 	case 5:
-		m.renderStatus()
+		if m.statusKind == "servers" {
+			m.renderSrvStatus()
+		} else {
+			m.renderStatus()
+		}
 	default:
 		m.add(formHelp("This step is still being moved to the native window."))
 	}
@@ -685,7 +715,10 @@ func (m *NewMigration) renderStepper() {
 }
 
 func (m *NewMigration) stepSummary(i int) string {
-	if !m.isBatchPlan() && m.source != "servers" && i < 4 {
+	if m.source == "servers" && (m.srvEnd() || i == 0) {
+		return m.srvSummary(i)
+	}
+	if !m.isBatchPlan() && !m.srvEnd() && i < 4 {
 		return m.taskSummary(i)
 	}
 	switch i {
@@ -756,7 +789,13 @@ func (m *NewMigration) whyNot(step int) string {
 			return "Choose what you are moving."
 		}
 		if m.source == "servers" {
-			return "This source is still being moved to the native window."
+			if m.as == nil {
+				return "Reading the servers…"
+			}
+			if len(m.srvPicked()) == 0 && strings.TrimSpace(m.srv().Hosts) == "" {
+				return "Tick the servers to replicate, or add servers below."
+			}
+			return ""
 		}
 		if m.source != "vms" {
 			return ""
@@ -769,10 +808,16 @@ func (m *NewMigration) whyNot(step int) string {
 		}
 	case 1:
 		if m.target == "" {
+			if m.source == "servers" {
+				return "Choose where the servers are going."
+			}
 			if m.source != "vms" {
 				return "Choose where it is going."
 			}
 			return "Choose where the VMs are going."
+		}
+		if m.source == "servers" {
+			return m.srvWhereWhy()
 		}
 		if m.target == "here" && m.source == "vms" {
 			if !v.HyperVHere {
@@ -832,15 +877,18 @@ func (m *NewMigration) whyNot(step int) string {
 		if m.method == "" {
 			return "Choose how to move."
 		}
+		if m.srvEnd() {
+			return m.srvHowWhy()
+		}
 	case 3:
 		if m.isBatchPlan() {
 			return m.whenWhy()
 		}
 	case 4:
+		if m.srvEnd() {
+			return m.srvReviewWhy()
+		}
 		if !m.isBatchPlan() {
-			if m.source == "servers" {
-				return "This step is still being moved to the native window."
-			}
 			return m.taskWhy()
 		}
 		return m.reviewWhy()

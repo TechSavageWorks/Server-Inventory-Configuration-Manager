@@ -26,6 +26,9 @@ type installSignIn struct {
 	oth     *radioOpt
 	why     *ui.Label
 	note    *ui.Label
+	// admin is the note under My current sign-in; empty is the Install
+	// agent form's "on each server".
+	admin string
 }
 
 func (s *installSignIn) build() {
@@ -80,7 +83,11 @@ func (s *installSignIn) apply() {
 		if n := s.st.LocalNote(); n != "" {
 			notes = append(notes, n)
 		}
-		notes = append(notes, "Your account needs administrator rights on each server.")
+		admin := s.admin
+		if admin == "" {
+			admin = "Your account needs administrator rights on each server."
+		}
+		notes = append(notes, admin)
 	}
 	s.note.Text = strings.Join(notes, " ")
 	s.note.Hidden = s.note.Text == ""
