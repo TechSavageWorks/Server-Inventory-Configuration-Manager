@@ -649,3 +649,13 @@ func (j *Jobs) signInFor(r JobRow, again bool) {
 		j.onUI(func() { j.openSignIn(server, again); j.relayout() })
 	}()
 }
+
+// OpenSignIn opens the Sign in window from another screen (New migration's
+// source picker).
+// x is that screen's window context, used when Jobs has not been shown yet.
+func (j *Jobs) OpenSignIn(x *ui.Ctx, server, kind string, again, choose bool, done func()) {
+	if j.ctx == nil {
+		j.ctx = x
+	}
+	j.openSignInWith(server, kind, again, choose, done)
+}

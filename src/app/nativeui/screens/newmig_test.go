@@ -1,0 +1,125 @@
+package screens
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
+)
+
+// nwAPI answers New migration's reads with a fictional vCenter on a
+// clustered Hyper-V host.
+type nwAPI struct{ pfAPI }
+
+const nwState = `{"computerName":"HV01","isAdministrator":true,"vmware":{"inventorySerial":4,"hyperVHere":true,"canPrepare":true,"server":"vcenter.example.com",
+ "connections":[{"server":"vcenter.example.com","kind":"vsphere","serverType":"VirtualCenter","active":true,"signedIn":true,"vms":7}],
+ "hostStorage":{"vhdPath":"C:\\ProgramData\\Microsoft\\Windows\\Virtual Hard Disks","vmPath":"C:\\ProgramData\\Microsoft\\Windows\\Hyper-V","clustered":true,
+  "volumes":[{"path":"C:\\ClusterStorage\\Volume1","freeBytes":2199023255552,"csv":true},{"path":"C:\\","freeBytes":85899345920}]},
+ "target":{"created":{"vm-7":{"platform":"hyperv","cutOver":true}}}}}`
+
+const nwInventory = `{"inventory":{"server":"vcenter.example.com","serverType":"VirtualCenter",
+ "networks":[{"name":"VM Network","vlan":"0"},{"name":"Servers","vlan":"20"}],
+ "vms":[
+ {"id":"vm-1","name":"APP01","host":"esx01.example.com","cluster":"Prod","folder":"Apps","usedBytes":64424509440,"powerState":"poweredOn","nics":[{"network":"Servers"}],"readiness":[{"target":"hyperv","status":"ready"}]},
+ {"id":"vm-4","name":"WEB01","host":"esx01.example.com","cluster":"Prod","folder":"Web","usedBytes":42949672960,"powerState":"poweredOn","nics":[{"network":"VM Network"}],"readiness":[{"target":"hyperv","status":"ready"}]},
+ {"id":"vm-5","name":"WEB02","host":"esx02.example.com","cluster":"Prod","folder":"Web","usedBytes":42949672960,"powerState":"poweredOff","nics":[{"network":"VM Network"}],"readiness":[{"target":"hyperv","status":"review","findings":[{"code":"old-tools","severity":"warning","message":"VMware Tools is out of date"}]}]},
+ {"id":"vm-6","name":"SQL02","host":"esx02.example.com","cluster":"Prod","folder":"Data","usedBytes":214748364800,"powerState":"poweredOn","nics":[{"network":"Servers"}],"readiness":[{"target":"hyperv","status":"ready"}]},
+ {"id":"vm-7","name":"DC01","host":"esx02.example.com","powerState":"poweredOn","readiness":[{"target":"hyperv","status":"ready"}]},
+ {"id":"vm-8","name":"TEMPLATE-2019","template":true,"readiness":[{"target":"hyperv","status":"ready"}]},
+ {"id":"vm-9","name":"OLD01","readiness":[{"target":"hyperv","status":"blocked","findings":[{"code":"ide","severity":"blocker","message":"Its disk controller is not supported"}]}]}]},
+ "plan":{"networks":[{"source":"Servers","targetName":"LAN","targetVlan":"20"}]}}`
+
+func (a *nwAPI) Get(ctx context.Context, path string, out any) error {
+	switch path {
+	case "/api/state":
+		return json.Unmarshal([]byte(nwState), out)
+	case "/api/vmware/inventory":
+		return json.Unmarshal([]byte(nwInventory), out)
+	case "/api/vmware/sources":
+		return json.Unmarshal([]byte(`{"sources":[]}`), out)
+	case "/api/profiles":
+		return json.Unmarshal([]byte(`{"profiles":[]}`), out)
+	}
+	return a.pfAPI.Get(ctx, path, out)
+}
+
+func TestNewMigrationWhatWhere(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	api := &nwAPI{pfAPI{fakeAPI{}}}
+	m := NewNewMigration(api)
+	q := make(uiThread, 64)
+	m.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), m)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	m.Start()
+	defer m.Stop()
+	q.drain(func() bool { return m.stRead && m.plans != nil })
+	if m.next.Disabled != true || m.foot.Why.Text != "Choose what you are moving." {
+		t.Fatal("nav", m.foot.Why.Text)
+	}
+	// Choose Virtual machines: the VMs of the open read.
+	m.source = "vms"
+	m.render()
+	q.drain(func() bool { return m.inv != nil && m.vmList != nil })
+	if m.vmList == nil {
+		t.Fatal("no list")
+	}
+	keys := m.vmList.Rows()
+	if strings.Join(keys, ",") != "vm-4,vm-5,vm-6" {
+		t.Fatal(keys)
+	}
+	if m.foot.Why.Text != "Tick the VMs to move." {
+		t.Fatal(m.foot.Why.Text)
+	}
+	m.pickBy("folder\x00Web")
+	if !m.picks["vm-4"] || !m.picks["vm-5"] || m.picks["vm-1"] {
+		t.Fatal(m.picks)
+	}
+	m.picks["vm-6"] = true
+	m.vmList.OnChecked()
+	if !strings.HasPrefix(m.count.Text, "3 VMs ticked, about 280 GB to copy.") {
+		t.Fatal(m.count.Text)
+	}
+	if m.next.Disabled {
+		t.Fatal("next off", m.foot.Why.Text)
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-what")
+	m.onNext()
+	if m.step != 1 || m.foot.Why.Text != "Choose where the VMs are going." || m.stepper.Steps[0].Sum != "3 VMs" {
+		t.Fatal("where", m.foot.Why.Text, m.stepper.Steps[0].Sum)
+	}
+	m.target = "here"
+	m.render()
+	q.drain(func() bool { return len(m.switches) > 0 })
+	if m.copyRoot != `C:\ClusterStorage\Volume1\Migrations` || m.vmFolder != `C:\ClusterStorage\Volume1\VMs` || !m.cluster {
+		t.Fatal("defaults", m.copyRoot, m.vmFolder)
+	}
+	nets := m.networks()
+	if len(nets) != 2 || m.mapOf(nets[0]).Sw != "LAN" || m.mapOf(nets[0]).VLAN != "20" || m.mapOf(nets[1]).Sw != "LAN" {
+		t.Fatal("map", nets, m.mapOf(nets[0]), m.mapOf(nets[1]))
+	}
+	m.net["VM Network"] = nil
+	delete(m.net, "VM Network")
+	m.switches = append(m.switches, NwSwitch{Name: "DMZ", Type: "External"})
+	m.render()
+	if m.foot.Why.Text != "Choose a switch for VM Network." {
+		t.Fatal(m.foot.Why.Text)
+	}
+	m.net["VM Network"] = &nwNet{Set: true, Sw: "LAN"}
+	m.render()
+	if m.next.Disabled {
+		t.Fatal(m.foot.Why.Text)
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-where")
+	p := m.profileNow()
+	if p.CopyRoot != `C:\ClusterStorage\Volume1\Migrations` || len(p.NetworkMap) != 2 || !p.Options.Cluster {
+		t.Fatal(p)
+	}
+}

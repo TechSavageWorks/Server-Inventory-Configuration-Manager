@@ -1,0 +1,428 @@
+package screens
+
+import (
+	"context"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// NwSwitch is a Hyper-V switch of this host (mpState.switches).
+type NwSwitch struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// nwNetwork is a network the picked VMs use (nwNetworks).
+type nwNetwork struct {
+	Name, VLAN string
+	Count      int
+}
+
+// vmTargetCreatable are the platforms a VMware VM moves to one by one.
+var vmTargetCreatable = map[string]bool{"scale": true, "nutanix": true, "proxmox": true, "physical": true}
+
+// platform is nwPlatform.
+func (m *NewMigration) platform() bool {
+	return m.source == "vms" && m.invType() == "vmware" && vmTargetCreatable[m.target]
+}
+
+func (m *NewMigration) remote() bool { return m.target == "hvremote" }
+
+// networks is nwNetworks.
+func (m *NewMigration) networks() []nwNetwork {
+	count := map[string]int{}
+	for _, vm := range m.pickedVMs() {
+		for _, n := range vm.NICs {
+			if n.Network != "" {
+				count[n.Network]++
+			}
+		}
+	}
+	names := make([]string, 0, len(count))
+	for k := range count {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	var out []nwNetwork
+	for _, name := range names {
+		vlan := ""
+		if m.inv != nil {
+			for _, x := range m.inv.Inventory.Networks {
+				if x.Name == name {
+					vlan = x.VLAN
+				}
+			}
+		}
+		out = append(out, nwNetwork{Name: name, VLAN: vlan, Count: count[name]})
+	}
+	return out
+}
+
+// mapDefault is nwMapDefault.
+func (m *NewMigration) mapDefault(n nwNetwork) nwNet {
+	var entry *NetMap
+	if m.inv != nil && m.inv.Plan != nil {
+		for i := range m.inv.Plan.Networks {
+			if m.inv.Plan.Networks[i].Source == n.Name {
+				entry = &m.inv.Plan.Networks[i]
+			}
+		}
+	}
+	sw := m.switches
+	var same *NwSwitch
+	var ext []NwSwitch
+	for i, s := range sw {
+		if strings.EqualFold(s.Name, n.Name) {
+			same = &sw[i]
+		}
+		if regexp.MustCompile(`(?i)external`).MatchString(s.Type) {
+			ext = append(ext, s)
+		}
+	}
+	planned := ""
+	if entry != nil {
+		planned = strings.TrimSpace(entry.TargetName)
+	}
+	known := len(sw) == 0
+	for _, s := range sw {
+		known = known || strings.EqualFold(s.Name, planned)
+	}
+	out := nwNet{}
+	switch {
+	case planned != "" && known:
+		out.Set, out.Sw = true, planned
+	case same != nil:
+		out.Set, out.Sw = true, same.Name
+	case len(ext) == 1:
+		out.Set, out.Sw = true, ext[0].Name
+	}
+	if entry != nil && strings.TrimSpace(entry.TargetVLAN) != "" {
+		out.VLAN = entry.TargetVLAN
+	} else if n.VLAN != "" && n.VLAN != "0" {
+		out.VLAN = n.VLAN
+	}
+	return out
+}
+
+// mapOf is nwMap.
+func (m *NewMigration) mapOf(n nwNetwork) *nwNet {
+	if e := m.net[n.Name]; e != nil {
+		return e
+	}
+	d := m.mapDefault(n)
+	if !d.Set {
+		return &d
+	}
+	m.net[n.Name] = &d
+	return &d
+}
+
+// storage is nwStorage (this host only so far).
+func (m *NewMigration) storage() NwStorage { return m.st.VMware.HostStorage }
+
+// fillDefaults is nwFillDefaults: the folders, cluster choice and network
+// map once per target.
+func (m *NewMigration) fillDefaults() {
+	key := m.source + "|" + m.target + "|" + m.invKey
+	if m.filled == key {
+		return
+	}
+	m.filled = key
+	if m.target != "here" {
+		return
+	}
+	m.net = map[string]*nwNet{}
+	hs := m.storage()
+	var csv *NwVolume
+	for i, v := range hs.Volumes {
+		if v.CSV && (csv == nil || v.FreeBytes > csv.FreeBytes) {
+			csv = &hs.Volumes[i]
+		}
+	}
+	if hs.Clustered && csv != nil {
+		m.cluster, m.copyRoot, m.vmFolder = true, csv.Path+`\Migrations`, csv.Path+`\VMs`
+	} else {
+		m.cluster, m.copyRoot, m.vmFolder = false, hs.VHDPath, ""
+	}
+}
+
+// loadSwitches reads this host's switches once (nwLoadPlans(true)).
+func (m *NewMigration) loadSwitches() {
+	if m.switchesAsked || !m.st.VMware.HyperVHere {
+		return
+	}
+	m.switchesAsked = true
+	api := m.api
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		var v struct {
+			Switches []NwSwitch `json:"switches"`
+		}
+		err := api.Get(ctx, "/api/plans?switches=1", &v)
+		m.post(func() {
+			if err == nil {
+				m.switches = v.Switches
+				m.render()
+				m.relayout()
+			}
+		})
+	}()
+}
+
+// renderWhere is renderNwWhere for virtual machines.
+func (m *NewMigration) renderWhere() {
+	v := m.st.VMware
+	m.add(nwHeading("Where are the VMs going?"))
+	ids := NwTargetsFor(m.source)
+	var cs []*ui.Choice
+	sel := -1
+	comp := m.st.ComputerName
+	if comp == "" {
+		comp = "this computer"
+	}
+	for i, id := range ids {
+		t := NwTargetInfo[id]
+		c := &ui.Choice{Title: t[0], Desc: t[1]}
+		if id == "here" && !v.HyperVHere {
+			c.Needs, c.Disabled = "This computer ("+comp+") is not a Hyper-V host.", true
+			if m.invType() == "vmware" {
+				c.Needs += " Choose Another Hyper-V host or cluster to run the migration from here."
+			}
+		}
+		if id == "hvremote" && m.invType() == "hyperv" {
+			c.Needs = "From a Hyper-V host, use Replicate servers."
+		}
+		cs = append(cs, c)
+		if id == m.target {
+			sel = i
+		}
+	}
+	g := ui.NewChoiceGrid(cs...)
+	g.Selected = sel
+	g.OnPick = func(i int) {
+		if cs[i].Disabled {
+			return
+		}
+		if ids[i] != m.target {
+			m.target, m.method, m.filled, m.reached = ids[i], "", "", 1
+		}
+		m.render()
+		m.relayout()
+	}
+	m.add(g)
+	if m.target == "" {
+		return
+	}
+	if m.platform() || m.remote() {
+		m.add(formHelp("Connecting to " + NwTargetInfo[m.target][0] + " is still being moved to the native window."))
+		return
+	}
+	if m.target != "here" {
+		m.add(formHelp("Next: choose how the VMs move and create your plan."))
+		return
+	}
+	m.loadSwitches()
+	m.add(nwHeading("Saved defaults"))
+	m.add(formHelp("Fill the folders, network map, sync interval, bandwidth and options from saved defaults, or save what you set here (on this screen and When) for next time. Nothing is saved with a password."))
+	if m.profileKeep == nil {
+		m.profileKeep = &profileKeep{}
+	}
+	m.add(NewProfileBar(m.api, m.Post, func() *ui.Ctx { return m.ctx }, &m.profiles, m.profileKeep, m.profileNow, func(p Profile) {
+		m.useProfile(p)
+		m.render()
+		m.relayout()
+	}, m.relayout))
+
+	hs := m.storage()
+	m.add(nwHeading("Folders on this host"))
+	note := formHelp("")
+	note.Hidden = true
+	copyPH := hs.VHDPath
+	if copyPH == "" {
+		copyPH = `D:\Hyper-V\Migrations`
+	}
+	copyF := formInput(copyPH, 0)
+	copyF.SetValue(m.copyRoot)
+	copyF.Grow = 1
+	copyF.OnChange = func(s string) { m.copyRoot = strings.TrimSpace(s); m.renderNav() }
+	vmF := formInput(hs.VMPath, 0)
+	vmF.SetValue(m.vmFolder)
+	vmF.Grow = 1
+	vmF.OnChange = func(s string) { m.vmFolder = strings.TrimSpace(s); m.renderNav() }
+	defHelp := func(p string) string {
+		if p != "" {
+			return "Empty uses the host's default: " + p
+		}
+		return "Empty uses the host's default."
+	}
+	cr := ui.HBox(8, copyF, PathBrowse(m.api, m.Post, copyF, note, PathPick{Title: "Choose the folder for the copied disks"}))
+	cr.Align = ui.AlignCenter
+	vr := ui.HBox(8, vmF, PathBrowse(m.api, m.Post, vmF, note, PathPick{Title: "Choose the folder for the VMs' configuration files"}))
+	vr.Align = ui.AlignCenter
+	left := ui.VBox(4, formField("Copied disks (each VM gets its own folder)", cr), formHelp(defHelp(hs.VHDPath)))
+	right := ui.VBox(4, formField("VM configuration", vr), formHelp(defHelp(hs.VMPath)))
+	left.Grow, right.Grow = 1, 1
+	two := ui.HBox(12, left, right)
+	m.add(two, note)
+	if len(hs.Volumes) > 0 {
+		var bits []string
+		for _, x := range hs.Volumes {
+			b := x.Path + " " + BytesShort(x.FreeBytes)
+			if x.CSV {
+				b += " (Cluster Shared Volume)"
+			}
+			bits = append(bits, b)
+		}
+		m.add(formHelp("Free space: " + strings.Join(bits, ", ") + ". The chosen VMs hold about " + BytesShort(m.usedBytes()) + "."))
+	}
+	if hs.Clustered {
+		cb := ui.NewCheckbox("Make the new VMs highly available in the failover cluster (the copied disks folder and the VM configuration folder must both be on a Cluster Shared Volume)", m.cluster, func(on bool) { m.cluster = on; m.renderNav() })
+		m.add(cb)
+	}
+	m.add(nwHeading("Networks"))
+	nets := m.networks()
+	if len(nets) == 0 {
+		m.add(formHelp("The chosen VMs have no network adapters."))
+		return
+	}
+	m.add(formHelp("Only the networks the chosen VMs use. Each adapter of the new VMs is connected to the switch named here, with the VLAN shown. This map is saved in the plan, so Move VMs and the runbook use it too."))
+	m.add(m.netTable(nets))
+	if len(m.switches) == 0 {
+		m.add(formHelp("No virtual switch was found on this host yet. Create one in Hyper-V Manager (or Build Hyper-V hosts), then come back to this step."))
+	}
+}
+
+// netTable is the network map table (.nw-net-table).
+func (m *NewMigration) netTable(nets []nwNetwork) ui.Widget {
+	cell := func(w float64, kids ...ui.Widget) *ui.Box {
+		b := ui.HBox(0, kids...)
+		b.Align = ui.AlignCenter
+		if w > 0 {
+			b.FixedW = w
+		} else {
+			b.Grow = 1
+		}
+		return b
+	}
+	head := func(t string) *ui.Label { return ui.Text(t, 11, ui.WeightSemibold, ui.ToneMuted) }
+	rows := []ui.Widget{ui.HBox(10, cell(240, head("NETWORK NOW")), cell(60, head("VMS")), cell(0, head("HYPER-V SWITCH")), cell(110, head("VLAN")))}
+	for _, n := range nets {
+		n := n
+		mp := m.mapOf(n)
+		name := n.Name
+		if n.VLAN != "" && n.VLAN != "0" {
+			name += " (VLAN " + n.VLAN + ")"
+		}
+		var opts []ui.Option
+		if !mp.Set {
+			opts = append(opts, ui.Option{Value: "\x00", Text: "Choose a switch…"})
+		}
+		have := false
+		for _, s := range m.switches {
+			t := s.Name
+			if s.Type != "" {
+				t += " (" + s.Type + ")"
+			}
+			opts = append(opts, ui.Option{Value: s.Name, Text: t})
+			have = have || s.Name == mp.Sw
+		}
+		if mp.Set && mp.Sw != "" && !have {
+			opts = append(opts, ui.Option{Value: mp.Sw, Text: mp.Sw + " (not on this host)"})
+		}
+		opts = append(opts, ui.Option{Value: "\x01", Text: "Not connected"})
+		val := "\x00"
+		if mp.Set {
+			val = mp.Sw
+			if mp.Sw == "" {
+				val = "\x01"
+			}
+		}
+		sel := pageSelect(opts, val)
+		sel.Label = "Switch for " + n.Name
+		sel.Grow = 1
+		vlan := formInput("none", 0)
+		vlan.SetValue(mp.VLAN)
+		vlan.Label = "VLAN for " + n.Name
+		vlan.Grow = 1
+		sel.OnChange = func(v string) {
+			cur := m.net[n.Name]
+			if cur == nil {
+				cur = &nwNet{VLAN: vlan.Value}
+			}
+			switch v {
+			case "\x00":
+				delete(m.net, n.Name)
+			case "\x01":
+				cur.Set, cur.Sw = true, ""
+				m.net[n.Name] = cur
+			default:
+				cur.Set, cur.Sw = true, v
+				m.net[n.Name] = cur
+			}
+			m.renderNav()
+			m.relayout()
+		}
+		vlan.OnChange = func(s string) {
+			clean := regexp.MustCompile(`[^0-9]`).ReplaceAllString(s, "")
+			if len(clean) > 4 {
+				clean = clean[:4]
+			}
+			if clean != s {
+				vlan.SetValue(clean)
+			}
+			if cur := m.net[n.Name]; cur != nil {
+				cur.VLAN = clean
+			}
+		}
+		rows = append(rows, ui.HBox(10, cell(240, ui.Text(name, 12.5, ui.WeightNormal, ui.ToneText)), cell(60, ui.Text(strconv.Itoa(n.Count), 12.5, ui.WeightNormal, ui.ToneText)), cell(0, sel), cell(110, vlan)))
+	}
+	t := ui.VBox(6, rows...)
+	t.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Uniform(10)}
+	}
+	return t
+}
+
+// profileNow is nwProfileCurrent.
+func (m *NewMigration) profileNow() Profile {
+	o := m.opts
+	var nm []NetMap
+	for _, n := range m.networks() {
+		mp := m.mapOf(n)
+		if mp.Set {
+			nm = append(nm, NetMap{Source: n.Name, SourceVLAN: n.VLAN, TargetName: mp.Sw, TargetVLAN: mp.VLAN})
+		}
+	}
+	biz, _ := strconv.Atoi(o.BizMbps)
+	off, _ := strconv.Atoi(o.OffMbps)
+	return profileFrom(map[string]any{
+		"copyRoot": strings.TrimSpace(m.copyRoot), "vmFolder": strings.TrimSpace(m.vmFolder), "testSwitch": o.TestSwitch,
+		"syncMinutes": o.SyncMinutes, "concurrency": o.Concurrency, "keepMac": o.KeepMac, "startVms": o.StartVMs, "cluster": m.cluster,
+		"quiesce": o.Quiesce, "ejectMedia": o.EjectMedia, "disconnectSource": o.DisconnectSource, "fixUp": o.FixUp,
+		"newIdentity": !o.KeepIdentity, "keepIdentity": o.KeepIdentity, "keepTimeSync": !o.TimeSyncOff, "trustRoleCBT": !o.RoleFullRead, "skipRoleGate": !o.RoleGate,
+		"throttle": map[string]any{"businessMbps": biz, "limitMbps": off, "businessStart": o.BizStart, "businessEnd": o.BizEnd},
+	}, nm)
+}
+
+// useProfile is nwUseProfile.
+func (m *NewMigration) useProfile(p Profile) {
+	o := p.Options
+	m.copyRoot, m.vmFolder, m.cluster = p.CopyRoot, p.VMFolder, o.Cluster
+	t := p.Throttle
+	m.opts.SyncMinutes, m.opts.Concurrency, m.opts.TestSwitch = p.SyncMinutes, p.Concurrency, p.TestSwitch
+	m.opts.KeepMac, m.opts.StartVMs, m.opts.Quiesce, m.opts.EjectMedia = o.KeepMAC, o.StartVMs, o.Quiesce, o.EjectMedia
+	m.opts.DisconnectSource, m.opts.FixUp = o.DisconnectSource, o.FixUp
+	m.opts.KeepIdentity = o.KeepIdentity && !o.NewIdentity
+	m.opts.TimeSyncOff, m.opts.RoleFullRead, m.opts.RoleGate = !o.KeepTimeSync, !o.TrustRoleCBT, !o.SkipRoleGate
+	m.opts.BizMbps, m.opts.OffMbps = strconv.Itoa(t.BusinessMbps), strconv.Itoa(t.LimitMbps)
+	m.opts.BizStart, m.opts.BizEnd = t.BusinessStart, t.BusinessEnd
+	for _, nm := range p.NetworkMap {
+		m.net[nm.Source] = &nwNet{Set: true, Sw: nm.TargetName, VLAN: nm.TargetVLAN}
+	}
+}

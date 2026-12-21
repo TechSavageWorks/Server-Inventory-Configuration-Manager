@@ -64,14 +64,31 @@ func (app *application) openNativeWindow(address string) bool {
 	jobs := screens.NewJobs(client)
 	jobs.Places = screens.NewPlaces(client)
 	jobs.Relayout = relayout
+	wizard := screens.NewNewMigration(client)
+	wizard.Relayout = relayout
+	wizard.SignIn = func(server, kind string, again, choose bool, done func()) {
+		jobs.OpenSignIn(wizard.Ctx(), server, kind, again, choose, done)
+	}
 	var frame *shell.Frame
-	show := func() {
+	var show func()
+	wizard.OpenPlan = func(string) {
+		st.Tool[shell.AreaMigration] = "servers"
+		show()
+	}
+	show = func() {
 		var want ui.Widget = content
-		if st.Area == shell.AreaMigration && st.Tool[shell.AreaMigration] == "servers" {
+		tool := st.Tool[shell.AreaMigration]
+		if st.Area == shell.AreaMigration && tool == "servers" {
 			want = jobs
 			jobs.Start()
 		} else {
 			jobs.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "wizard" {
+			want = wizard
+			wizard.Start()
+		} else {
+			wizard.Stop()
 		}
 		if win != nil && frame.Content != want {
 			frame.SetContent(&win.UI.Ctx, want)
@@ -107,6 +124,7 @@ func (app *application) openNativeWindow(address string) bool {
 			Ready: func(w *win32.Window) {
 				win = w
 				jobs.Post = w.Post
+				wizard.Post = w.Post
 				app.mu.Lock()
 				app.nativeWindowOpen = true
 				app.mu.Unlock()
