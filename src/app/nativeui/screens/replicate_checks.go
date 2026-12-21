@@ -112,6 +112,9 @@ func (e *rpEditor) jobChecks() []rpCheck {
 	e.pfAnalyze(plan, add)
 	e.compat = e.mcReview(add)
 	e.checkMappings(addr, thumb, plan, add)
+	if e.fv != nil {
+		e.fv.netCheck(plan, add)
+	}
 	if e.job != nil && e.disks != nil {
 		listed := map[string]bool{}
 		for _, d := range e.disks {

@@ -68,6 +68,10 @@ type rpFiles struct {
 	watchHint  *ui.Label
 	realtime   *ui.Button
 	network    *ui.Button
+	rt         *RtReadiness
+	netKeyAt   string
+	netWarn    string
+	netInv     *nicInventory
 	why        *ui.Label
 	// intervalNote replaces Replicate when every drive goes as files.
 	intervalNote *ui.Label
@@ -131,13 +135,10 @@ func (e *rpEditor) buildFiles() {
 	f.watchHint = formHelp("Choose a copy interval first.")
 
 	// The page's Real-time copy and Network adapters at cutover folds open
-	// as right-side drawers (rule 330); both come next in the native window.
-	f.realtime = ui.SecondaryButton("Real-time copy…", "", nil)
-	f.realtime.Disabled = true
-	f.realtime.Tooltip = "Check both servers for Storage Replica, SQL Server and Exchange copies. This window comes next in the native window."
-	f.network = ui.SecondaryButton("Network adapters at cutover…", "", nil)
-	f.network.Disabled = true
-	f.network.Tooltip = "Pair each static IPv4 adapter with the target's adapter. This window comes next in the native window."
+	// as right-side drawers (rule 330).
+	f.realtime = ui.SecondaryButton("Real-time copy: Not checked…", "", f.openRealtime)
+	f.realtime.Tooltip = "Check both servers for Storage Replica, SQL Server and Exchange copies."
+	f.network = ui.SecondaryButton("Network adapters at cutover: Automatic…", "", f.openNetwork)
 	more := ui.HBox(8, f.realtime, f.network)
 	f.why = formHelp("")
 
@@ -687,6 +688,7 @@ func growLetter(p VSPair) string {
 // render is vsRender for the editor.
 func (f *rpFiles) render() {
 	e := f.e
+	f.netLabel()
 	st := f.state()
 	if st == nil {
 		st = &VSState{}

@@ -438,6 +438,8 @@ type rpFilesAPI struct {
 	dest string
 	// bound plans SQL01's drives for job j1, its Windows drive as files.
 	bound bool
+	// agent4 names agent a4 on web03's plan (the adapters fold needs it).
+	agent4 bool
 }
 
 func (a *rpFilesAPI) Get(ctx context.Context, path string, out any) error {
@@ -450,8 +452,12 @@ func (a *rpFilesAPI) Get(ctx context.Context, path string, out any) error {
 			 "pairs":[{"letter":"C","system":true,"fileSystem":"NTFS","usedBytes":32212254720,"totalBytes":85899345920,"dest":"C:\\Moved server"}]},
 			 "dests":[]}`), out)
 		}
+		ag := ""
+		if a.agent4 {
+			ag = `"agent":"a4",`
+		}
 		return json.Unmarshal([]byte(`{"ok":true,"running":false,
-		 "plan":{"source":"web03.example.com","every":1440,"systemMethod":"vhdx","systemWhy":"This computer has no room to stage C: beside its own Windows.",
+		 "plan":{`+ag+`"source":"web03.example.com","every":1440,"systemMethod":"vhdx","systemWhy":"This computer has no room to stage C: beside its own Windows.",
 		  "pairs":[{"letter":"C","label":"System","system":true,"fileSystem":"NTFS","usedBytes":32212254720,"totalBytes":85899345920},
 		           {"letter":"D","label":"Data","fileSystem":"NTFS","usedBytes":107374182400,"totalBytes":214748364800,"dest":"`+dest+`","lastPass":"0001-01-01T00:00:00Z"}]},
 		 "dests":[{"path":"E:\\","label":"Data","fileSystem":"NTFS","usedBytes":1073741824,"totalBytes":322122547200},
@@ -478,6 +484,22 @@ func (a *rpFilesAPI) Post(ctx context.Context, path string, body, out any) error
 		}
 		if m["action"] == "bind" {
 			return json.Unmarshal([]byte(`{"ok":true,"watch":true}`), out)
+		}
+		if m["action"] == "realtime" {
+			return json.Unmarshal([]byte(`{"checked":"2026-12-21T16:05:00Z","drives":[{"letter":"D","chosen":"journal","summary":"D: follows the Windows journal.",
+			 "methods":[{"id":"journal","name":"Windows journal","grade":"pass","summary":"Changes copy within seconds."},
+			            {"id":"storage-replica","name":"Storage Replica","grade":"fail","summary":"Storage Replica is not installed.","checks":[{"grade":"fail","title":"Feature installed","expected":"Installed","found":"Missing"}]}]}],
+			 "server":[{"id":"sql","name":"SQL Server","summary":"Ask the database owner before an availability group copy."}]}`), out)
+		}
+		if m["action"] == "readAdapters" {
+			return json.Unmarshal([]byte(`{"ok":true,"revision":"v1","network":[],
+			 "source":{"adapters":[{"Name":"Ethernet","MacAddress":"00-15-5D-00-00-01","Status":"Up","Static":true,"Addresses":[{"Address":"192.0.2.21","PrefixLength":24}],"DnsServers":["192.0.2.10"]},
+			                       {"Name":"Backup","MacAddress":"00-15-5D-00-00-02","Status":"Up","Dhcp":true}]},
+			 "target":{"adapters":[{"Name":"Ethernet 2","MacAddress":"00-15-5D-00-00-11","Status":"Up","Addresses":[{"Address":"192.0.2.40","PrefixLength":24}]},
+			                       {"Name":"Ethernet 3","MacAddress":"00-15-5D-00-00-12","Status":"Disconnected"}]}}`), out)
+		}
+		if m["action"] == "saveAdapters" {
+			return json.Unmarshal([]byte(`{"ok":true,"network":[{"capture":"00-15-5D-00-00-01","mac":"00-15-5D-00-00-11"}]}`), out)
 		}
 		return nil
 	}
@@ -760,7 +782,10 @@ func TestReplicateEstimate(t *testing.T) {
 		}
 		return false
 	})
-	q.drain(func() bool { return findButton(u.Root, "Estimate again") != nil })
+	q.drain(func() bool { return findButtonUI(u, "Estimate again") != nil })
+	if findButtonUI(u, "Estimate again") == nil {
+		t.Fatal("no estimate")
+	}
 	if body["agent"] != "a1" || body["throttle"] == nil {
 		t.Fatalf("body %v", body)
 	}
@@ -814,4 +839,93 @@ func TestReplicateJobDNS(t *testing.T) {
 	if !saw {
 		t.Fatal("no approve post")
 	}
+}
+
+func TestReplicateRealtimeAndAdapters(t *testing.T) {
+	api := &rpFilesAPI{agent4: true}
+	r := NewReplicate(api)
+	q := make(uiThread, 64)
+	r.Post = q.post
+	r.Now = func() time.Time { return time.Date(2026, 12, 21, 16, 6, 0, 0, time.UTC) }
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), r)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	go r.load()
+	q.drain(func() bool { return r.state != nil })
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	e := r.openEditor("a4", nil)
+	e.setTarget(true)
+	e.localFolder.SetValue(`D:\Replicas`)
+	q.drain(func() bool { return e.disks != nil && e.fv.at[""] != nil })
+	f := e.fv
+	f.render()
+	if f.network.Disabled || f.network.Text != "Network adapters at cutover: Automatic…" {
+		t.Fatalf("network %v %q", f.network.Disabled, f.network.Text)
+	}
+	// Real-time copy reads both servers and grades each drive.
+	f.openRealtime()
+	findButtonUI(u, "Check now").OnClick()
+	q.drain(func() bool { return f.rt != nil })
+	if f.realtime.Text != "Real-time copy: 1 of 1 within seconds…" {
+		t.Fatalf("realtime %q", f.realtime.Text)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-realtime")
+	// The adapters: one static adapter to pair, DHCP stays automatic.
+	f.openNetwork()
+	findButtonUI(u, "Read adapters").OnClick()
+	q.drain(func() bool { return f.netInv != nil })
+	save := findButtonUI(u, "Save adapter choices")
+	if save == nil || !save.Disabled {
+		t.Fatal("save before a choice")
+	}
+	var sel *ui.Select
+	var walk func(w ui.Widget)
+	walk = func(w ui.Widget) {
+		if s, ok := w.(*ui.Select); ok && len(s.Options) == 3 && s.Options[0].Text == "Choose target adapter" {
+			sel = s
+		}
+		for _, c := range w.Base().Children {
+			walk(c)
+		}
+	}
+	for _, o := range u.Overlays() {
+		walk(o.Widget)
+	}
+	if sel == nil || !sel.Options[2].Disabled {
+		t.Fatal("no adapter select")
+	}
+	sel.Value = "00-15-5D-00-00-11"
+	sel.OnChange(sel.Value)
+	if save.Disabled {
+		t.Fatal("save off after a valid choice")
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-adapters")
+	save.OnClick()
+	q.drain(func() bool { return strings.Contains(f.network.Text, "1 mapped") })
+	var saw bool
+	for _, p := range api.posted() {
+		if p["action"] == "saveAdapters" && p["revision"] == "v1" {
+			saw = true
+		}
+	}
+	if !saw {
+		t.Fatal("no save")
+	}
+}
+
+// findButtonUI finds a button in the window or any open drawer.
+func findButtonUI(u *ui.UI, text string) *ui.Button {
+	if b := findButton(u.Root, text); b != nil {
+		return b
+	}
+	for _, o := range u.Overlays() {
+		if b := findButton(o.Widget, text); b != nil {
+			return b
+		}
+	}
+	return nil
 }

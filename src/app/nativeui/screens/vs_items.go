@@ -152,20 +152,21 @@ func SeedLine(p VSPair) (text string, running bool, button string) {
 
 // VSPlan is vsPlan, the fields the cards read.
 type VSPlan struct {
-	Paused         bool     `json:"paused"`
-	JobUnavailable bool     `json:"jobUnavailable"`
-	Watch          bool     `json:"watch"`
-	WatchOff       bool     `json:"watchOff"`
-	Source         string   `json:"source"`
-	Agent          string   `json:"agent"`
-	Job            string   `json:"job"`
-	Pairs          []VSPair `json:"pairs"`
-	Every          int      `json:"every"`
-	SystemMethod   string   `json:"systemMethod"`
-	SystemWhy      string   `json:"systemWhy"`
-	SystemSet      bool     `json:"systemSet"`
-	SystemShort    bool     `json:"systemShort"`
-	User           string   `json:"user"`
+	Paused         bool      `json:"paused"`
+	JobUnavailable bool      `json:"jobUnavailable"`
+	Watch          bool      `json:"watch"`
+	WatchOff       bool      `json:"watchOff"`
+	Source         string    `json:"source"`
+	Agent          string    `json:"agent"`
+	Job            string    `json:"job"`
+	Pairs          []VSPair  `json:"pairs"`
+	Network        []NicPair `json:"network"`
+	Every          int       `json:"every"`
+	SystemMethod   string    `json:"systemMethod"`
+	SystemWhy      string    `json:"systemWhy"`
+	SystemSet      bool      `json:"systemSet"`
+	SystemShort    bool      `json:"systemShort"`
+	User           string    `json:"user"`
 	// Native is set while a native replication holds the file copies.
 	Native json.RawMessage `json:"native"`
 }
