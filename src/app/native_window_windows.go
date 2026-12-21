@@ -89,6 +89,7 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	hvb := screens.NewHvBuild(client)
 	hvb.Relayout = relayout
+	hvb.Places = jobs.Places
 	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
 	}
@@ -148,6 +149,17 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	disc.OpenArea = func(area, tool string) {
 		st.Area, st.Tool[shell.Area(area)] = shell.Area(area), tool
+		show()
+	}
+	// Build a Hyper-V host from it (haBuildFrom) and Open in Report Viewer.
+	disc.BuildFrom = func(keys []string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "hvbuild"
+		show()
+		hvb.BuildFrom(keys)
+	}
+	disc.OpenReport = func() {
+		st.Area = shell.AreaReport
+		reports.SetView("viewer")
 		show()
 	}
 	show = func() {
@@ -294,9 +306,9 @@ func (app *application) openNativeWindow(address string) bool {
 				rep.OpenHereIn(&win.UI.Ctx)
 			}
 		},
-		SelectArea: func(a shell.Area) { st.Area = a; show() },
-		SelectTool: func(a shell.Area, id string) { st.Tool[a] = id; show() },
-		ToggleRail: func() { st.RailOpen = !st.RailOpen; relayout() },
+		SelectArea:  func(a shell.Area) { st.Area = a; show() },
+		SelectTool:  func(a shell.Area, id string) { st.Tool[a] = id; show() },
+		ToggleRail:  func() { st.RailOpen = !st.RailOpen; relayout() },
 		ToggleTheme: func() { setDark(!st.Dark) },
 	}, content)
 	frame.SetBanner(upd.Banner)

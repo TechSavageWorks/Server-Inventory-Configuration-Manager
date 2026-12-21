@@ -292,6 +292,9 @@ type RdView struct {
 	Schema  int        `json:"schema"`
 	AtOnce  int        `json:"atOnce"`
 	Servers []RdServer `json:"servers"`
+	// Account is the other account reads use (never its password).
+	Account string `json:"account"`
+	Serial  int    `json:"serial"`
 }
 
 // LocalState is the part of /api/state that makes This server's row.
@@ -307,6 +310,10 @@ type LocalState struct {
 	ErrorCount     int    `json:"errorCount"`
 	EndedAtUnixMs  int64  `json:"endedAtUnixMs"`
 	PackagePath    string `json:"packagePath"`
+
+	PowerShellVersion     string `json:"powerShellVersion"`
+	IsAdministrator       bool   `json:"isAdministrator"`
+	LoadedReportAvailable bool   `json:"loadedReportAvailable"`
 }
 
 // rdStateText, rdStateTone and rdSourceText are the page's tables.
@@ -318,7 +325,7 @@ var rdSourceText = map[string]string{"local": "This computer", "typed": "Typed",
 func rdKeyOf(n string) string { return strings.ToLower(strings.TrimSpace(n)) }
 
 // rdLocalKey is the page's key of This server's row.
-const rdLocalKey = "(local)"
+const rdLocalKey = "(this server)"
 
 // rdK is rdK.
 func rdK(r RdServer) string {
@@ -347,7 +354,8 @@ func rdLocalRow(s *LocalState) *RdServer {
 		name = "This server"
 	}
 	r := &RdServer{Local: true, Name: name, State: st, Step: "read", Percent: s.Progress, Current: s.CurrentStep, Sections: s.CompletedSteps,
-		Warnings: s.WarningCount, Errors: s.ErrorCount, Source: "local", Package: s.PackagePath}
+		Warnings: s.WarningCount, Errors: s.ErrorCount, Source: "local", Package: s.PackagePath,
+		Facts: &RdFacts{Computer: s.ComputerName, PSVersion: s.PowerShellVersion, Admin: s.IsAdministrator}}
 	switch s.Status {
 	case "failed":
 		r.Message = s.Message

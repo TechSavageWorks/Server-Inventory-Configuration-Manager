@@ -20,6 +20,10 @@ type dxGrid struct {
 	ui.Node
 	Min, Gap, RowGap float64
 	cols             int
+	// Cols, when set, fixes the column count by the window's width (a
+	// media-query grid such as .category-grid's repeat(3)).
+	Cols  func(viewW float64) int
+	viewW float64
 }
 
 func newDxGrid(min, gap, rowGap float64, kids ...ui.Widget) *dxGrid {
@@ -29,6 +33,9 @@ func newDxGrid(min, gap, rowGap float64, kids ...ui.Widget) *dxGrid {
 }
 
 func (g *dxGrid) colsFor(w float64) int {
+	if g.Cols != nil {
+		return g.Cols(g.viewW)
+	}
 	n := int(math.Floor((w + g.Gap) / (g.Min + g.Gap)))
 	if n < 1 {
 		n = 1
@@ -43,6 +50,7 @@ func (g *dxGrid) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	if math.IsInf(w, 1) {
 		w = g.Min * 2
 	}
+	g.viewW = x.ViewW()
 	n := g.colsFor(w)
 	cw := g.cellW(w, n)
 	h := 0.0

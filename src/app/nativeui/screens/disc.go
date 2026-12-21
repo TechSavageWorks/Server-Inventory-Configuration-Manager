@@ -13,6 +13,12 @@ import (
 type Discovery struct {
 	Hosts     *Hosts
 	Directory *Directory
+	Servers   *Servers
+
+	// BuildFrom drafts Build Hyper-V hosts from host records (haBuildFrom);
+	// OpenReport shows Report Viewer.
+	BuildFrom  func(keys []string)
+	OpenReport func()
 
 	// OpenTool switches the left bar to another Discovery tool (showTool);
 	// OpenArea switches to a tool of another area (Build Hyper-V hosts).
@@ -36,20 +42,34 @@ func NewDiscovery(api API, places *Places) *Discovery {
 	d.Hosts.Places = places
 	d.Directory = NewDirectory(api)
 	d.Directory.Places = places
+	d.Servers = NewServers(api)
+	d.Servers.Places = places
+	d.Servers.List.Places = places
+	d.Servers.OpenReport = func() {
+		if d.OpenReport != nil {
+			d.OpenReport()
+		}
+	}
 	d.Hosts.OpenTool = func(tool, key string) {
 		if tool == "directory" && key != "" {
 			d.Directory.Pick(key)
+		}
+		if tool == "server" && key != "" {
+			d.Servers.List.Pick(key)
+			d.Servers.Prefer("others")
 		}
 		if d.OpenTool != nil {
 			d.OpenTool(tool)
 		}
 	}
 	d.Hosts.BuildFrom = func(keys []string) {
-		if d.OpenArea != nil {
+		if d.BuildFrom != nil {
+			d.BuildFrom(keys)
+		} else if d.OpenArea != nil {
 			d.OpenArea("migration", "hvbuild")
 		}
 	}
-	d.tools = map[string]discTool{"hosts": d.Hosts, "directory": d.Directory}
+	d.tools = map[string]discTool{"hosts": d.Hosts, "directory": d.Directory, "server": d.Servers}
 	return d
 }
 
@@ -57,10 +77,14 @@ func NewDiscovery(api API, places *Places) *Discovery {
 func (d *Discovery) SetPost(post func(func()), relayout func()) {
 	d.Hosts.Post, d.Hosts.Relayout = post, relayout
 	d.Directory.Post, d.Directory.Relayout = post, relayout
+	d.Servers.SetPost(post, relayout)
 }
 
 // SetNow sets the clock (tests).
-func (d *Discovery) SetNow(now func() time.Time) { d.Hosts.Now, d.Directory.Now = now, now }
+func (d *Discovery) SetNow(now func() time.Time) {
+	d.Hosts.Now, d.Directory.Now = now, now
+	d.Servers.SetNow(now)
+}
 
 // Show starts tool and stops the rest; it returns the tool's screen, or nil
 // for a tool not ported yet.

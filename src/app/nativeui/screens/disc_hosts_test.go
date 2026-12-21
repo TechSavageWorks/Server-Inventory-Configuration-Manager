@@ -89,7 +89,7 @@ func newDiscAPI() *discAPI {
 	return &discAPI{get: map[string]string{
 		"/api/hostarchive":                   haRecordsJSON,
 		"/api/hostarchive?key=vc1%7Chost-21": haFullJSON,
-		"/api/remotediscovery":               `{"atOnce":2,"servers":[{"name":"APP01","source":"typed","state":"done","readAt":"2026-12-20T18:00:00Z","facts":{"domain":"example.com","os":"Windows Server 2019 Standard"}},{"name":"FS01","source":"ad","state":"problem","message":"WinRM is not answering."}]}`,
+		"/api/remotediscovery":               `{"ok":true,"view":{"atOnce":2,"servers":[{"name":"APP01","source":"typed","state":"done","readAt":"2026-12-20T18:00:00Z","facts":{"domain":"example.com","os":"Windows Server 2019 Standard"}},{"name":"FS01","source":"ad","state":"problem","message":"WinRM is not answering."}]}}`,
 		"/api/state":                         `{"computerName":"ADMIN01","status":"success","endedAtUnixMs":1797800000000}`,
 		"/api/directory":                     `{"sources":[{"id":"d1","kind":"ad","name":"example.com","state":"done","lastRead":"2026-12-21T12:00:00Z"}]}`,
 		"/api/directory?id=d1":               `{"result":{"ad":{"dcs":[{"name":"DC01","dns":"dc01.example.com","gc":true,"site":"Main","os":"Windows Server 2022","addresses":["192.0.2.10"]}],"exchangeServers":[{"name":"EX01","fqdn":"ex01.example.com","roles":"Mailbox","version":"15.2"}]}}}`,
