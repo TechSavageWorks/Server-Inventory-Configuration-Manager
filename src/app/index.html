@@ -7690,6 +7690,11 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
 #statusTheme::after { content: "Theme: Light"; }
 :root[data-theme="dark"] #statusTheme::after { content: "Theme: Dark"; }
 .footer.status-bar .sd-status-bw { margin-right: 8px; }
+/* Network now in the status bar opens upward: the toolbar popover opens down, which put it below the window (James 2026-12-21, "clicking the network now at the bottom does nothing"). */
+.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; z-index: 70; max-height: min(420px, calc(100vh - 90px)); }
+.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body.bw-pop-left { left: 0; right: auto; }
+.footer.status-bar .sd-status-bw .bw-panel > summary::after { transform: rotate(-135deg); margin-top: 2px; }
+.footer.status-bar .sd-status-bw .bw-panel[open] > summary::after { transform: rotate(45deg); margin-top: -2px; }
 /* Plans: no second row; About opens from Settings */
 #tabServers > .restore-wrap > .card > .card-header:not(:has(.tool-info:not(.hidden))) { display: none; }
 #tabServers .card-title-row.sd-title-tabs { display: none; }
