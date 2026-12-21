@@ -85,7 +85,10 @@ type NwVM struct {
 	NICs           []struct {
 		Network string `json:"network"`
 	} `json:"nics"`
-	Roles []string `json:"roles"`
+	Roles       []string `json:"roles"`
+	MediaImages []string `json:"mediaImages"`
+	MemoryMB    int      `json:"memoryMb"`
+	CPUs        int      `json:"cpus"`
 }
 
 // NwInventory is GET /api/vmware/inventory as New migration reads it.
@@ -130,12 +133,14 @@ type NwStorage struct {
 type NwState struct {
 	ComputerName    string `json:"computerName"`
 	IsAdministrator bool   `json:"isAdministrator"`
+	SignedInAccount string `json:"signedInAccount"`
 	VMware          struct {
 		VMwareNow
-		HyperVHere  bool      `json:"hyperVHere"`
-		CanPrepare  bool      `json:"canPrepare"`
-		Account     string    `json:"account"`
-		HostStorage NwStorage `json:"hostStorage"`
+		GuestAuto   GuestAutoState `json:"guestAuto"`
+		HyperVHere  bool           `json:"hyperVHere"`
+		CanPrepare  bool           `json:"canPrepare"`
+		Account     string         `json:"account"`
+		HostStorage NwStorage      `json:"hostStorage"`
 		Target      struct {
 			Connected bool        `json:"connected"`
 			Platform  string      `json:"platform"`
@@ -159,6 +164,9 @@ type nwOpts struct {
 	MarkSource, EjectMedia, FixUp                      bool
 	TestSwitch, BizMbps, OffMbps                       string
 	BizStart, BizEnd, WaveConc                         int
+	RenameAfterHours                                   int
+	// NoFixUpOffline is fixUpOffline turned off (the page's default is on).
+	NoFixUpOffline bool
 }
 
 func nwDefaultOpts() nwOpts {
@@ -198,6 +206,9 @@ type NewMigration struct {
 	net            map[string]*nwNet
 	filled         string
 	opts           nwOpts
+	sizes          map[string]*VMSize
+	cx             *Cx
+	invVMs         []InvVM
 	errText        string
 	busy           bool
 
@@ -232,7 +243,7 @@ type NewMigration struct {
 
 // NewNewMigration makes the screen; Start begins its reads.
 func NewNewMigration(api API) *NewMigration {
-	m := &NewMigration{api: api, picks: map[string]bool{}, picksBy: map[string]map[string]bool{}, net: map[string]*nwNet{}, opts: nwDefaultOpts(), sortKey: "name", sortDir: 1, Now: time.Now}
+	m := &NewMigration{api: api, picks: map[string]bool{}, picksBy: map[string]map[string]bool{}, net: map[string]*nwNet{}, sizes: map[string]*VMSize{}, opts: nwDefaultOpts(), sortKey: "name", sortDir: 1, Now: time.Now}
 	m.stepper = ui.NewStepper(NwStepNames...)
 	m.stepper.OnPick = func(i int) {
 		if i <= m.reached && !m.busy {
@@ -322,14 +333,27 @@ func (m *NewMigration) load(plans bool) {
 		var st NwState
 		err := api.Get(ctx, "/api/state", &st)
 		var inv *NwInventory
+		var invVMs []InvVM
 		invErr := ""
 		key := fmt.Sprint(st.VMware.InventorySerial)
 		if err == nil && key != known {
-			var got NwInventory
-			if e := api.Get(ctx, "/api/vmware/inventory", &got); e != nil {
+			var raw json.RawMessage
+			if e := api.Get(ctx, "/api/vmware/inventory", &raw); e != nil {
 				invErr = e.Error()
 			} else {
-				inv = &got
+				var got NwInventory
+				var vv struct {
+					Inventory struct {
+						VMs []InvVM `json:"vms"`
+					} `json:"inventory"`
+				}
+				if e := json.Unmarshal(raw, &got); e != nil {
+					invErr = e.Error()
+				} else {
+					inv = &got
+					_ = json.Unmarshal(raw, &vv)
+					invVMs = vv.Inventory.VMs
+				}
 			}
 		}
 		var ps *PlansState
@@ -349,6 +373,7 @@ func (m *NewMigration) load(plans bool) {
 				m.mu.Unlock()
 				m.invErr = invErr
 				if inv != nil {
+					m.invVMs = invVMs
 					if inv.Inventory == nil {
 						m.inv = nil
 					} else {
@@ -434,7 +459,7 @@ func (m *NewMigration) onNext() {
 func (m *NewMigration) reset() {
 	m.step, m.reached, m.source, m.target, m.method = 0, 0, "", "", ""
 	m.picks, m.filter, m.filled, m.errText = map[string]bool{}, "", "", ""
-	m.net, m.opts = map[string]*nwNet{}, nwDefaultOpts()
+	m.net, m.opts, m.sizes, m.cx = map[string]*nwNet{}, nwDefaultOpts(), map[string]*VMSize{}, nil
 }
 
 // render is renderNw.
@@ -449,6 +474,8 @@ func (m *NewMigration) render() {
 		m.renderWhat()
 	case 1:
 		m.renderWhere()
+	case 2:
+		m.renderHow()
 	default:
 		m.add(formHelp("This step is still being moved to the native window."))
 	}
@@ -498,6 +525,10 @@ func (m *NewMigration) stepSummary(i int) string {
 		}
 	case 1:
 		return NwTargetInfo[m.target][0]
+	case 2:
+		if md := ModeByID(m.method); md != nil {
+			return md.Name
+		}
 	}
 	return ""
 }
@@ -561,6 +592,10 @@ func (m *NewMigration) whyNot(step int) string {
 					return "Choose a switch for " + n.Name + "."
 				}
 			}
+		}
+	case 2:
+		if m.method == "" {
+			return "Choose how to move."
 		}
 	}
 	return ""

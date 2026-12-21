@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -121,5 +122,25 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 	p := m.profileNow()
 	if p.CopyRoot != `C:\ClusterStorage\Volume1\Migrations` || len(p.NetworkMap) != 2 || !p.Options.Cluster {
 		t.Fatal(p)
+	}
+
+	// How: the ways that fit, Migration plans first, and its options.
+	if b, err := os.ReadFile("../../index.html"); err == nil {
+		_ = LoadMigrationModes(b)
+	}
+	m.onNext()
+	if m.step != 2 || m.method != "plans" || m.foot.Why.Text != "" {
+		t.Fatal("how", m.step, m.method, m.foot.Why.Text)
+	}
+	if ow := m.otherWays(); len(ow) == 0 {
+		t.Fatal("no other ways")
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-how")
+	m.scroll.Offset = 1000
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-how-options")
+	if m.stepper.Steps[1].Sum != "This Hyper-V host" {
+		t.Fatal(m.stepper.Steps[1].Sum)
 	}
 }

@@ -282,7 +282,7 @@ func (m *NewMigration) renderWhere() {
 		m.add(formHelp("Free space: " + strings.Join(bits, ", ") + ". The chosen VMs hold about " + BytesShort(m.usedBytes()) + "."))
 	}
 	if hs.Clustered {
-		cb := ui.NewCheckbox("Make the new VMs highly available in the failover cluster (the copied disks folder and the VM configuration folder must both be on a Cluster Shared Volume)", m.cluster, func(on bool) { m.cluster = on; m.renderNav() })
+		cb := nwCheck("Make the new VMs highly available in the failover cluster (the copied disks folder and the VM configuration folder must both be on a Cluster Shared Volume)", m.cluster, func(on bool) { m.cluster = on; m.renderNav() })
 		m.add(cb)
 	}
 	m.add(nwHeading("Networks"))

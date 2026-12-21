@@ -43,6 +43,7 @@ func (app *application) openNativeWindow(address string) bool {
 	if index, err := embeddedPayloads.ReadFile("index.html"); err == nil {
 		_ = ui.LoadIcons(index)
 		_ = screens.LoadErrorCatalog(index)
+		_ = screens.LoadMigrationModes(index)
 	}
 
 	st := &shell.State{
