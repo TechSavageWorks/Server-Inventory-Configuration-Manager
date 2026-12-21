@@ -18,6 +18,9 @@ type Drawer struct {
 	// Sub is an optional second head line.
 	Sub     string
 	OnClose func()
+	// Fill gives the body the drawer's whole height without a scroll bar,
+	// for a tool pane whose own list scrolls (History).
+	Fill bool
 
 	head    *Box
 	title   *Label
@@ -199,7 +202,15 @@ func (d *Drawer) Layout(x *Ctx, r Rect) {
 		d.foot.Layout(x, Rect{in.X, bottom - fh + 1, in.W, fh - 1})
 		bottom -= fh
 	}
-	d.scroll.Layout(x, Rect{in.X, y, in.W, math.Max(0, bottom-y)})
+	area := Rect{in.X, y, in.W, math.Max(0, bottom-y)}
+	if d.Fill {
+		if d.Children[1] != Widget(d.body) {
+			d.Children[1] = d.body
+		}
+		d.body.Layout(x, area)
+		return
+	}
+	d.scroll.Layout(x, area)
 }
 
 func (d *Drawer) Paint(x *Ctx, c Canvas) {

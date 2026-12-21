@@ -87,7 +87,7 @@ func NewJobs(api API) *Jobs {
 	j.movedSel = ui.NewSelect(movedOptions, "", func(v string) { j.method = v; j.refresh() })
 	j.movedSel.PageLook, j.movedSel.FixedW = true, 90
 	bar := ui.HBox(6, j.view, j.search, j.stateSel, j.movedSel,
-		ui.SecondaryButton("Plan settings", "props", nil), ui.SecondaryButton("History", "migHistory", nil),
+		ui.SecondaryButton("Plan settings", "props", nil), ui.SecondaryButton("History", "migHistory", func() { j.openHistory() }),
 		ui.Spacer(), ui.SecondaryButton("Columns…", "", nil), ui.SecondaryButton("Write reports…", "", nil))
 	bar.Align = ui.AlignCenter
 
@@ -705,4 +705,12 @@ func asAge(sec float64) string {
 		return fmt.Sprintf("%d h", int(sec)/3600)
 	}
 	return fmt.Sprintf("%d days", int(sec/86400+0.5))
+}
+
+// openHistory opens Build & Move > History over the Jobs list.
+func (j *Jobs) openHistory() *HistoryView {
+	if j.ctx == nil {
+		return nil
+	}
+	return OpenHistory(j.ctx, j.api, j.onUI)
 }
