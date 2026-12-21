@@ -813,7 +813,7 @@ var acTone = map[string][2]string{
 	"danger":  {"#fdeeee", "#c0392b"},
 }
 
-var acDot = map[string]string{"ok": "#1d8a52", "run": "#2563eb", "warn": "#d08a14", "fail": "#c0392b", "todo": "#94a3b8", "skip": "#cbd5e1"}
+var acDot = map[string]string{"ok": "#1d8a52", "run": "#2563eb", "warn": "#d08a14", "fail": "#c0392b", "todo": "#94a3b8", "skip": "#cbd5e1", "info": "#9aa8bb"}
 
 // acStateDot is the step's colored mark (.ac-step::before).
 type acStateDot struct {

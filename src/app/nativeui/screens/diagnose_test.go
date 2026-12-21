@@ -1,0 +1,105 @@
+package screens
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
+)
+
+type diagAPI struct{ fakeAPI }
+
+func (a *diagAPI) Get(ctx context.Context, path string, out any) error {
+	switch path {
+	case "/api/plans":
+		return json.Unmarshal([]byte(`{"plans":[{"id":"p1","name":"Wave 1","settings":{"node":"HV01"},"vms":[
+ {"id":"v7","name":"APP02","state":"done","hyperVId":"9f1e…","notes":["Created on HV01."],
+  "diag":{"at":"2026-12-21T13:10:00Z","headline":"Windows does not start on the new VM: Startup Repair ran and gave up.","level":"fail",
+   "findings":[{"code":"heartbeat","level":"fail","say":"Hyper-V's heartbeat has not answered since the VM started 25 minutes ago.","fix":"turnOff"},
+    {"code":"srt","level":"warn","say":"Startup Repair's log names a storage filter driver that is not on Hyper-V.","evidence":"SrtTrail.txt: Root cause found: boot critical file C:\\Windows\\system32\\drivers\\vsepflt.sys is corrupt.","fix":"bootTest"},
+    {"code":"test","level":"ok","say":"The test VM started Windows on a copy of the same disks."}]}}]}]}`), out)
+	case "/api/state":
+		return json.Unmarshal([]byte(`{"ui":{"confirmStyle":"tick"},"vmware":{
+ "fixups":[{"vm":"APP02","hyperVId":"9f1e…","via":"PowerShell Direct","state":"failed","message":"Windows did not start within 20 minutes."}]}}`), out)
+	}
+	return a.fakeAPI.Get(ctx, path, out)
+}
+
+func TestDiagnoseStartProblem(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion = was }()
+	rows := append(sampleRows(), JobRow{Key: "plan:p1|v7", Kind: "plan", Plan: "p1", VM: "v7", Method: "Migration plan", Name: "APP02", State: "cutover", StateText: "Cut over", Percent: -1})
+	api := &diagAPI{fakeAPI{rows: rows}}
+	j := NewJobs(api)
+	q := make(uiThread, 32)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 900})
+	j.load()
+	q.drain(func() bool { return len(j.keys) == len(rows) })
+	r := j.row("plan:p1|v7")
+	_, v := j.planVM(r)
+	if v == nil || !diagOffered(v, j.after) || len(v.Diag.Findings) != 3 {
+		t.Fatal("diag not offered")
+	}
+	box := j.diagBox(r)
+	if box == nil {
+		t.Fatal("no box")
+	}
+	solo := ui.NewUI(ui.Light, nativeuitest.NewHost(), ui.VBox(0, box))
+	solo.Resize(ui.Size{W: 900, H: 300})
+	nativeuitest.Render(t, solo, ui.Size{W: 900, H: 300}, "diagnose-box-only")
+	// A finished fix-up hides it unless a diagnosis was made.
+	done := &AfterCutover{Fixups: []FixupNow{{VM: "APP02", State: "done"}}}
+	plain := *v
+	plain.Diag = nil
+	if diagOffered(&plain, done) || !diagOffered(&plain, nil) {
+		t.Fatal("offered")
+	}
+	j.list.Selected = r.Key
+	j.showPane()
+	u.Resize(ui.Size{W: 1366, H: 900})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "diagnose-box")
+	// Run a boot test posts the plan action.
+	b := findButton(u.Root, "Run a boot test")
+	if b == nil {
+		t.Fatal("no boot test button")
+	}
+	b.OnClick()
+	q.drain(func() bool { return len(api.posted()) > 0 })
+	if p := api.posted()[0]; p["_path"] != "/api/plans" || p["action"] != "diagBootTest" || p["id"] != "p1" {
+		t.Fatal(p)
+	}
+	// Turn it off asks with a tick box and sends the name.
+	findButton(u.Root, "Turn it off and read its disk").OnClick()
+	pc := j.planConfirmLast
+	if pc == nil || !pc.run.Disabled {
+		t.Fatal("confirm")
+	}
+	pc.tick.Checked = true
+	pc.tick.OnChange(true)
+	pc.run.OnClick()
+	q.drain(func() bool { return len(api.posted()) > 1 })
+	if p := api.posted()[1]; p["action"] != "diagTurnOff" || p["confirm"] != "APP02" {
+		t.Fatal(p)
+	}
+}
+
+// findButton finds a button by its words in w's tree.
+func findButton(w ui.Widget, text string) *ui.Button {
+	if w == nil {
+		return nil
+	}
+	if b, ok := w.(*ui.Button); ok && b.Text == text {
+		return b
+	}
+	for _, c := range w.Base().Children {
+		if b := findButton(c, text); b != nil {
+			return b
+		}
+	}
+	return nil
+}

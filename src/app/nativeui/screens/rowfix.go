@@ -178,6 +178,9 @@ func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 			out = append(out, ac)
 			r.Reason = ""
 		}
+		if db := j.diagBox(r); db != nil {
+			out = append(out, db)
+		}
 	}
 	if r.Reason == "" {
 		return j.resumeLine(r, out)

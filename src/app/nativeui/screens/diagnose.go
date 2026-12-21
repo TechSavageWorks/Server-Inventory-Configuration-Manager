@@ -1,0 +1,210 @@
+package screens
+
+import (
+	"strings"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Diagnose start problem (mpDiagBox, movebatch_diagnose.go): a new VM that
+// does not start is checked in place, read only; a boot test runs a plain
+// VM on a child disk of the copy; each finding offers the fix the
+// application can make.
+
+// PlanDiag is a plan VM's latest diagnosis (mbDiag).
+type PlanDiag struct {
+	At       string        `json:"at"`
+	Step     string        `json:"step"`
+	Started  string        `json:"started"`
+	Headline string        `json:"headline"`
+	Level    string        `json:"level"`
+	Findings []DiagFinding `json:"findings"`
+	Identity string        `json:"identity"`
+	Error    string        `json:"error"`
+}
+
+// DiagFinding is one line of a diagnosis (mbDiagFinding).
+type DiagFinding struct {
+	Code     string `json:"code"`
+	Level    string `json:"level"`
+	Say      string `json:"say"`
+	Evidence string `json:"evidence"`
+	Fix      string `json:"fix"`
+}
+
+// diagHasVM is mpDiagHasVM: there is a new VM to check.
+func diagHasVM(v *PlanVMMore) bool {
+	if v.HyperVID != "" {
+		return true
+	}
+	if lo := v.Leftover; lo != nil && lo.Ours && lo.ID != "" {
+		return true
+	}
+	rb := v.RolledBack
+	return rb != nil && rb.NewID != "" && !when(rb.Deleted)
+}
+
+// diagOffered is mpDiagOffered: shown for a new VM whose fix-up did not
+// finish, a VM a cutover left, a rolled-back VM, and any VM already
+// checked.
+func diagOffered(v *PlanVMMore, after *AfterCutover) bool {
+	if v.Diag != nil {
+		return true
+	}
+	if v.State == "done" && v.Leftover == nil && v.RolledBack == nil && after != nil {
+		for _, f := range after.Fixups {
+			if strings.EqualFold(f.VM, v.Name) && (f.State == "done" || f.State == "warning" || f.State == "running") {
+				return false
+			}
+		}
+	}
+	return diagHasVM(v)
+}
+
+// diagLevelInk is .mp-diag-head's color by level.
+var diagLevelInk = map[string]string{"fail": "#9b2c22", "warn": "#7a5410", "ok": "#1d6b3a"}
+
+// diagBox is mpDiagBox for a Jobs row, or nil when it is not offered.
+func (j *Jobs) diagBox(r JobRow) ui.Widget {
+	p, v := j.planVM(r)
+	if v == nil || p == nil || p.ID == "" || !diagOffered(v, j.after) {
+		return nil
+	}
+	d := PlanDiag{}
+	if v.Diag != nil {
+		d = *v.Diag
+	}
+	name := v.Name
+	if name == "" {
+		name = r.Name
+	}
+	planID, vmID := p.ID, v.ID
+	run := func(action string) func() {
+		return func() {
+			j.postThen("/api/plans", map[string]any{"action": action, "id": planID, "vmIds": []string{vmID}})
+		}
+	}
+	title := ui.Text("Start problem", 12.5, ui.WeightSemibold, ui.ToneText)
+	title.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#1f3c6b"), ui.TwinText) }
+	box := ui.VBox(6, title)
+	wrap := func() ui.Widget {
+		return &NoteBox{Node: ui.Node{Children: []ui.Widget{box}}, Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}
+	}
+	note := func(s string) {
+		l := ui.Text(s, 12, ui.WeightNormal, ui.ToneMuted)
+		l.Wrap = true
+		box.Children = append(box.Children, l)
+	}
+	if d.Step != "" {
+		t := mpDiagStep[d.Step]
+		if t == "" {
+			t = "Checking"
+		}
+		t += "…"
+		if el := (&acCtx{now: j.Now()}).elapsed(d.Started); el != "" {
+			t += " " + el
+		}
+		box.Children = append(box.Children, ui.Text(t, 12, ui.WeightNormal, ui.ToneText), &progressBar{})
+		if d.Step == "watch" {
+			note("The boot test VM runs on a child disk of the copy with no network; it is removed when Windows answers or after 10 minutes.")
+		}
+		return wrap()
+	}
+	row := ui.HBox(8)
+	row.Wrap, row.RowGap = true, 6
+	if !when(d.At) && d.Error == "" {
+		note("If the new VM does not start (a blue screen, Automatic Repair, a boot loop), this finds out why. It only reads.")
+		go1 := ui.SecondaryButton("Diagnose start problem", "", run("diagnose"))
+		go1.Tooltip = "Reads the new VM on the Hyper-V host and, while it is off, its disk, read only: Startup Repair's log, storage drivers and disk filters, and how it differs from a test VM. Nothing is changed."
+		row.Children = append(row.Children, go1)
+		box.Children = append(box.Children, row)
+		return wrap()
+	}
+	if d.Headline != "" {
+		h := ui.Text(d.Headline, 12.5, ui.WeightNormal, ui.ToneText)
+		h.Wrap = true
+		if ink, ok := diagLevelInk[d.Level]; ok {
+			h.Weight = ui.WeightSemibold
+			c := ui.Hex(ink)
+			h.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(c, ui.TwinText) }
+		}
+		box.Children = append(box.Children, h)
+	}
+	if d.Error != "" {
+		e := ui.Text("The last check stopped: "+d.Error, 12, ui.WeightNormal, ui.ToneBad)
+		e.Wrap = true
+		box.Children = append(box.Children, e)
+	}
+	var fixes []string
+	for i, f := range d.Findings {
+		if i == 0 && f.Say == d.Headline && f.Evidence == "" && f.Fix == "" {
+			continue
+		}
+		say := ui.Text(f.Say, 12.5, ui.WeightNormal, ui.ToneText)
+		say.Wrap = true
+		col := ui.VBox(2, say)
+		if f.Evidence != "" {
+			ev, code := f.Evidence, f.Code
+			col.Children = append(col.Children, ui.HBox(0, ui.NewLinkButton("Details", func() { openDetails(j.ctx, "Details: "+name+" ("+code+")", ev) })))
+		}
+		lvl := f.Level
+		if lvl == "" || acDot[lvl] == "" {
+			lvl = "info"
+		}
+		item := ui.HBox(6, &acStateDot{State: lvl}, grow(col))
+		item.Align = ui.AlignStart
+		box.Children = append(box.Children, item)
+		if f.Fix != "" && !containsStr(fixes, f.Fix) {
+			fixes = append(fixes, f.Fix)
+		}
+	}
+	first := true
+	add := func(label, tip string, fn func()) {
+		var b *ui.Button
+		if first {
+			b = ui.PrimaryButton(label, fn)
+		} else {
+			b = ui.SecondaryButton(label, "", fn)
+		}
+		first = false
+		b.Tooltip = tip
+		row.Children = append(row.Children, b)
+	}
+	for _, fx := range fixes {
+		switch fx {
+		case "turnOff":
+			add("Turn it off and read its disk", "Turns off the new VM only while Windows does not answer on it, then reads its disk", func() {
+				j.planConfirm("Turn off "+name+" and read its disk", "Turn off and read", []string{
+					"Windows is not running on the new VM: Hyper-V's heartbeat has not answered since it started. Turning it off loses nothing and lets its disk be read.",
+					"It is turned off only if Windows still does not answer and it has been on for three minutes or more. Its disk is then read without changing anything.",
+				}, "I understand the new VM "+name+" is turned off; Windows is not running on it",
+					map[string]any{"action": "diagTurnOff", "id": planID, "vmIds": []string{vmID}, "confirm": name})
+			})
+		case "bootTest":
+			add("Run a boot test", "Starts a plain VM on a child disk of the copy (no network, its own BIOS ID, no TPM), waits up to 10 minutes for Windows, then removes it. The copy and the new VM are not changed.", run("diagBootTest"))
+		case "endBootTest":
+			add("Remove the boot test VM", "Removes the boot test VM by its ID and name and its child disks; the copies are not changed", run("diagEndBootTest"))
+		case "newIdentity":
+			add("Give it its own hardware ID", "Sets a new BIOS UUID and serial number on the new VM while it is off", func() {
+				j.planConfirm("Give "+name+" its own hardware ID", "Give it its own hardware ID", []string{
+					"The new VM has the old VM's BIOS UUID and serial number; test VMs, which start, never do. It gets a new BIOS UUID and serial number of its own, as Hyper-V gives any new VM. It must be off.",
+					"Monitoring and backup agents may then list it as a new machine. Start it afterwards to see whether Windows starts.",
+				}, "I understand "+name+" gets a new BIOS UUID and serial number while it is off",
+					map[string]any{"action": "diagNewIdentity", "id": planID, "vmIds": []string{vmID}, "confirm": name})
+			})
+		case "rollback":
+			if rb := j.after.rbFor(name); rb != nil && rb.State != "done" && rb.State != "running" {
+				id := rb.ID
+				add("Roll back…", "Turns the new VM off and starts the old VM again; then Migrate again makes a new copy", func() { j.openRollback(id) })
+			}
+		}
+	}
+	again := ui.SecondaryButton("Diagnose again", "", run("diagnose"))
+	again.Tooltip = "Reads the new VM and, while it is off, its disk again. Nothing is changed."
+	row.Children = append(row.Children, again)
+	if when(d.At) {
+		row.Children = append(row.Children, ui.Text("Checked "+FmtWhen(d.At, j.Now(), false, false), 12, ui.WeightNormal, ui.ToneMuted))
+	}
+	box.Children = append(box.Children, row)
+	return wrap()
+}

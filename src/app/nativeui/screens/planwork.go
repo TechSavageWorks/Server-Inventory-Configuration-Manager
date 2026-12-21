@@ -86,9 +86,7 @@ type PlanVMMore struct {
 			Warn bool   `json:"warn"`
 		} `json:"lines"`
 	} `json:"oldVM"`
-	Diag *struct {
-		Step string `json:"step"`
-	} `json:"diag"`
+	Diag *PlanDiag `json:"diag"`
 }
 
 // PlanMore is a plan with its VMs as Jobs reads them.
