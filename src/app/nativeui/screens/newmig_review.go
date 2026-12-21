@@ -1542,22 +1542,6 @@ func (m *NewMigration) start() {
 	}()
 }
 
-// renderStatus is the step after Start until the Status step is ported:
-// the plan was created; Open in Jobs shows it.
-func (m *NewMigration) renderStatus() {
-	m.add(nwHeading("Migration started"))
-	m.add(formHelp(m.planName() + " was created. Its copies start " + map[bool]string{true: "at the time you chose", false: "now"}[m.startMode == "at"] + "; follow them and cut over in Jobs."))
-	if m.errText != "" {
-		l := formHelp(m.errText)
-		l.Tone = ui.ToneBad
-		m.add(l)
-	}
-	if m.OpenPlan != nil && m.planID != "" {
-		id := m.planID
-		m.add(ui.HBox(0, ui.SecondaryButton("Open in Jobs", "", func() { m.OpenPlan(id) }), ui.Spacer()))
-	}
-}
-
 // pfVMs is the picked VMs as the optional checks read them, the ones whose
 // name suggests a domain controller or SQL Server first.
 func (m *NewMigration) pfVMs() []PfVM {
@@ -1621,5 +1605,5 @@ func (m *NewMigration) openPreflight() {
 	d := ui.NewDrawer("Check domain controllers and SQL Servers", m.pf)
 	d.Width = 900
 	d.OnClose = func() { m.pf = nil; m.rerender() }
-	d.Open(m.ctx)
+	m.pfClose = d.Open(m.ctx)
 }

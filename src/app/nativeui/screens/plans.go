@@ -33,6 +33,13 @@ type PlanVM struct {
 	Volumes    []struct {
 		Kind string `json:"kind"`
 	} `json:"volumes"`
+	// Method is offline for a VM copied at its cutover; CopyFolder is where
+	// its disks are copied; CutOver is when it was cut over; Live is its
+	// running round (mpLivePhase).
+	Method     string `json:"method"`
+	CopyFolder string `json:"copyFolder"`
+	CutOver    string `json:"cutOver"`
+	Live       any    `json:"live"`
 }
 
 // PlanRollback is mbRollback, the part the screens read.

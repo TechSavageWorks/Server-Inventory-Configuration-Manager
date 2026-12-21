@@ -273,6 +273,10 @@ type NewMigration struct {
 	planID         string
 	dry            DryRun
 	pf             *PreflightPanel
+	pfClose        func()
+	rowsChosen     map[string]bool
+	statusFilter   string
+	statusSticky   string
 
 	st      NwState
 	stRead  bool
@@ -304,11 +308,13 @@ type NewMigration struct {
 	nameF         *ui.TextField
 	tick          *ui.ConfirmTick
 	lastConfirm   *planConfirmUI
+	cutOpen       *ui.Button
+	statusMsg     *ui.Label
 }
 
 // NewNewMigration makes the screen; Start begins its reads.
 func NewNewMigration(api API) *NewMigration {
-	m := &NewMigration{api: api, picks: map[string]bool{}, picksBy: map[string]map[string]bool{}, net: map[string]*nwNet{}, sizes: map[string]*VMSize{}, methods: map[string]string{}, rdm: map[string]*nwRdm{}, opts: nwDefaultOpts(), startMode: "now", waves: map[string]int{}, cut: map[int]*nwCut{}, sortKey: "name", sortDir: 1, Now: time.Now}
+	m := &NewMigration{api: api, picks: map[string]bool{}, picksBy: map[string]map[string]bool{}, net: map[string]*nwNet{}, sizes: map[string]*VMSize{}, methods: map[string]string{}, rdm: map[string]*nwRdm{}, rowsChosen: map[string]bool{}, opts: nwDefaultOpts(), startMode: "now", waves: map[string]int{}, cut: map[int]*nwCut{}, sortKey: "name", sortDir: 1, Now: time.Now}
 	m.stepper = ui.NewStepper(NwStepNames...)
 	m.stepper.OnPick = func(i int) {
 		if i <= m.reached && !m.busy {
@@ -486,6 +492,12 @@ func (m *NewMigration) signature() string {
 		b, _ := json.Marshal(v.HostStorage)
 		s += "|" + string(b)
 	}
+	if m.step == 5 {
+		if p := m.statusPlan(); p != nil {
+			b, _ := json.Marshal(p)
+			s += "|" + string(b)
+		}
+	}
 	if m.step == 4 {
 		s += fmt.Sprint("|", v.CanCopy, "|", m.st.IsAdministrator, "|", m.st.UI.ConfirmStyle, "|", v.Action)
 		b, _ := json.Marshal(v.PrepareBatch)
@@ -542,7 +554,7 @@ func (m *NewMigration) reset() {
 	m.net, m.opts, m.sizes, m.cx = map[string]*nwNet{}, nwDefaultOpts(), map[string]*VMSize{}, nil
 	m.startMode, m.startAt, m.waveMode, m.waves, m.cut = "now", "", "", map[string]int{}, map[int]*nwCut{}
 	m.methods, m.rdm, m.rdmAgent = map[string]string{}, map[string]*nwRdm{}, nil
-	m.dry = DryRun{}
+	m.dry, m.rowsChosen, m.statusFilter, m.statusSticky = DryRun{}, map[string]bool{}, "", ""
 	m.name, m.confirmed, m.confirmedFor, m.planID, m.reviewErr, m.recheckedAt, m.checkMsg = "", false, "", "", "", "", ""
 }
 

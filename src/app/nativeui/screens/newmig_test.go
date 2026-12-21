@@ -35,7 +35,30 @@ const nwInventory = `{"inventory":{"server":"vcenter.example.com","serverType":"
  "plan":{"networks":[{"source":"Servers","targetName":"LAN","targetVlan":"20"}],
   "vms":[{"id":"vm-4","wave":1},{"id":"vm-6","wave":2}],"waves":[{"wave":1,"title":"Web tier"},{"wave":2,"title":"Data"}]}}`
 
+const nwPlanP2 = `{"id":"p2","name":"Head Office wave","server":"vcenter.example.com","settings":{"syncMinutes":60,"concurrency":2},"summary":{"total":3,"waiting":1,"copying":1,"ready":1,"scheduled":1},
+ "vms":[{"id":"vm-4","name":"WEB01","wave":1,"state":"ready","seeded":true,"copyFolder":"C:\\ClusterStorage\\Volume1\\Migrations\\WEB01"},
+  {"id":"vm-5","name":"WEB02","wave":1,"state":"copying","live":{"phase":"copy","percent":42,"bytesPerSecond":52428800,"secondsLeft":900}},
+  {"id":"vm-6","name":"SQL02","wave":2,"state":"waiting","cutoverAt":"2099-01-02T23:00:00Z"}]}`
+
+func (a *nwAPI) created() bool {
+	for _, p := range a.posted() {
+		if p["_path"] == "/api/plans" && p["action"] == "create" {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *nwAPI) Get(ctx context.Context, path string, out any) error {
+	if (path == "/api/plans" || path == "/api/plans?switches=1") && a.created() {
+		var v map[string]any
+		_ = json.Unmarshal([]byte(pfPlans), &v)
+		var p2 any
+		_ = json.Unmarshal([]byte(nwPlanP2), &p2)
+		v["plans"] = append(v["plans"].([]any), p2)
+		b, _ := json.Marshal(v)
+		return json.Unmarshal(b, out)
+	}
 	switch path {
 	case "/api/state":
 		return json.Unmarshal([]byte(nwState), out)
@@ -251,7 +274,8 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 		}
 		return false
 	})
-	m.pf = nil
+	m.pfClose()
+	q.drain(func() bool { return m.pf == nil })
 
 	// A VMware snapshot blocks Start; Remove snapshots asks with a tick box.
 	for i := range m.inv.Inventory.VMs {
@@ -312,5 +336,40 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 	}
 	if m.planID != "p2" || m.next.Text != "New migration" {
 		t.Fatal(m.planID, m.next.Text)
+	}
+
+	// Status: the plan's tiles and waves; a wave picked and cut over now.
+	q.drain(func() bool { return m.statusPlan() != nil && m.cutOpen != nil })
+	if m.statusMsg.Text != "Select the VMs to cut over." || !m.cutOpen.Disabled {
+		t.Fatal("status", m.statusMsg.Text)
+	}
+	m.scroll.Offset = 0
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "newmig-status")
+	m.rowsChosen["vm-5"] = true
+	m.renderStatusNav()
+	if m.statusMsg.Text != "WEB02: its first copy has not finished." {
+		t.Fatal(m.statusMsg.Text)
+	}
+	delete(m.rowsChosen, "vm-5")
+	m.rowsChosen["vm-4"] = true
+	m.renderStatusNav()
+	if m.cutOpen.Disabled {
+		t.Fatal(m.statusMsg.Text)
+	}
+	m.openCut()
+	m.lastConfirm.tick.Checked = true
+	m.lastConfirm.run.OnClick()
+	q.drain(func() bool {
+		for _, p := range api.posted() {
+			if p["action"] == "cutover" && p["at"] == "now" {
+				return len(p["vmIds"].([]any)) == 1 && p["confirm"] == "Head Office wave"
+			}
+		}
+		return false
+	})
+	m.startAnother()
+	if m.step != 0 || m.target != "here" || m.method != "plans" || len(m.picks) != 0 {
+		t.Fatal("another", m.step, m.target, m.method)
 	}
 }
