@@ -47,6 +47,18 @@ type JobRow struct {
 	GroupName      string    `json:"groupName"`
 	PlanName       string    `json:"planName"`
 	Recovery       any       `json:"recovery"`
+	BytesTotal     int64     `json:"bytesTotal"`
+	LagSeconds     int64     `json:"lagSeconds"`
+	Tested         bool      `json:"tested"`
+	Readiness      *struct {
+		Decision string `json:"decision"`
+		Summary  string `json:"summary"`
+		Fix      string `json:"fix"`
+	} `json:"readiness"`
+	LastRound *struct {
+		Mode string `json:"lastMode"`
+		Via  string `json:"lastVia"`
+	} `json:"lastRound"`
 }
 
 // RoleHit is a detected server role (vmroles.go vmRoleHit).

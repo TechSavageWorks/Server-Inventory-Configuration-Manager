@@ -37,3 +37,11 @@ func (x *Ctx) Sp() float64 {
 
 // FzSize is max(min, n*fz), the page's usual font size rule.
 func (x *Ctx) FzSize(n, min float64) float64 { return math.Max(min, n*x.Fz()) }
+
+// ViewW is the window's width in CSS pixels (100vw); 1366 before it is known.
+func (x *Ctx) ViewW() float64 {
+	if x == nil || x.UI == nil || x.UI.size.W == 0 {
+		return 1366
+	}
+	return x.UI.size.W
+}

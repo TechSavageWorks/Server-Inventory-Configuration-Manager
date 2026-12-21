@@ -182,12 +182,17 @@ func (j *Jobs) columns() []*ui.ListColumn {
 	}
 	now := &ui.ListColumn{Key: "now", Title: "Now", Width: 359, Text: text(nowText)}
 	now.Paint = func(x *ui.Ctx, c ui.Canvas, k string, r ui.Rect) { paintNow(x, c, j.row(k), r) }
+	last := &ui.ListColumn{Key: "last", Title: "Last copy", Width: 214, Mono: true, Text: text(func(r JobRow) string { return LastText(r, j.Now()) })}
+	last.Paint = func(x *ui.Ctx, c ui.Canvas, k string, r ui.Rect) {
+		row := j.row(k)
+		paintLast(x, c, row, LastText(row, j.Now()), r)
+	}
 	return []*ui.ListColumn{
 		server,
 		{Key: "method", Title: "How it moves", Width: 169, Text: text(HowText)},
 		stage,
 		now,
-		{Key: "last", Title: "Last copy", Width: 214, Mono: true, Text: text(func(r JobRow) string { return LastText(r, j.Now()) })},
+		last,
 		{Key: "wave", Title: "Wave / plan", Text: text(func(r JobRow) string { return WaveText(r, j.state) })},
 	}
 }
@@ -207,49 +212,6 @@ func indexOf(list []string, s string) int {
 		}
 	}
 	return -1
-}
-
-// nowText is the Now column's words: a running copy's progress, else the
-// reason or the state.
-func nowText(r JobRow) string {
-	if r.Percent >= 0 && r.State != "failed" {
-		word := "Syncing"
-		if !r.Seeded {
-			word = "Seeding"
-		}
-		if r.Phase == "verify" {
-			word = "Verifying"
-		}
-		return fmt.Sprintf("%s %d%%", word, r.Percent)
-	}
-	if r.Reason != "" {
-		return r.Reason
-	}
-	return r.StateText
-}
-
-// paintNow draws the Now cell: an in-row bar and percentage while a copy
-// runs (rule 245), else the state in words, amber or red when it needs you.
-func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect) {
-	t := x.Theme
-	f := t.SansFont(12, ui.WeightNormal)
-	if r.Percent >= 0 && r.State != "failed" {
-		bar := ui.Rect{X: cell.X, Y: cell.Y + (cell.H-8)/2, W: math.Min(110, cell.W*0.3), H: 8}
-		c.FillRoundRect(bar, 4, t.Themed(ui.Hex("#e6ebf2"), ui.TwinFill))
-		if r.Percent > 0 {
-			c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: math.Max(8, bar.W*float64(r.Percent)/100), H: 8}, 4, t.Primary)
-		}
-		ui.TextCentered(c, f, t.Ink, bar.Right()+8, cell, ui.TextFits(c, f, nowText(r), cell.Right()-bar.Right()-8))
-		return
-	}
-	col := t.Ink
-	switch {
-	case r.State == "failed":
-		col = t.DangerInk
-	case NeedsYou(r):
-		col = t.WarningInk
-	}
-	ui.TextCentered(c, f, col, cell.X, cell, ui.TextFits(c, f, nowText(r), cell.W-4))
 }
 
 // Start reads /api/servers now and every 4 s while the screen shows, as the

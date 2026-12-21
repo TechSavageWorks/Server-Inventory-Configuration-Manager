@@ -71,8 +71,8 @@ func (f *fakeAPI) Post(_ context.Context, path string, body, out any) error {
 func sampleRows() []JobRow {
 	return []JobRow{
 		{Key: "plan:p1:PRINT01", Kind: "plan", Method: "Migration plan", Name: "PRINT01", State: "finished", StateText: "Finished", Percent: -1, LastSync: "2026-12-20T15:14:00Z", Wave: 1, PlanName: "Branch office", Found: []RoleHit{{Role: "print"}}},
-		{Key: "job:a1:DC01", Kind: "job", Method: "Agent replication", Detail: "to HV02", Name: "DC01", State: "insync", StateText: "In sync", Percent: -1, Seeded: true, LastSync: "2026-12-20T11:08:00Z", Wave: 2, Found: []RoleHit{{Role: "dc"}, {Role: "dns"}}, Actions: []string{"cutover", "test", "sync", "pause"}},
-		{Key: "job:a2:BR-FS01", Kind: "job", Method: "Agent replication", Name: "BR-FS01", State: "seeding", StateText: "Initial copy", Percent: 42, BytesRead: 1, Wave: 3, Actions: []string{"pause"}},
+		{Key: "job:a1:DC01", Kind: "job", Method: "Agent replication", Detail: "to HV02", Name: "DC01", State: "insync", StateText: "In sync", Percent: -1, Seeded: true, LastSync: "2026-12-20T11:08:00Z", Wave: 2, Found: []RoleHit{{Role: "dc"}, {Role: "dns"}}, Actions: []string{"cutover", "test", "sync", "pause"}, Readiness: readyRow(), LastRound: rctRound()},
+		{Key: "job:a2:BR-FS01", Kind: "job", Method: "Agent replication", Name: "BR-FS01", State: "seeding", StateText: "Initial copy", Percent: 42, BytesRead: 1, BytesPerSecond: 923795456, SecondsLeft: 240, Wave: 3, Actions: []string{"pause"}},
 		{Key: "job:a3:FS01", Kind: "job", Method: "Agent replication", Name: "FS01", State: "behind", StateText: "Behind", Reason: "The last copy is 3 hours old; FS01 did not answer.", Percent: -1, Seeded: true, Wave: 3, Actions: []string{"sync", "resume"}},
 		{Key: "vm:SQL01", Kind: "vm", Name: "SQL01", State: "notconfigured", StateText: "Not configured", Percent: -1, Roles: []string{"sql"}},
 	}
@@ -370,4 +370,23 @@ func TestCreateJobFindReceivers(t *testing.T) {
 		u.Resize(ui.Size{W: 1366, H: 768})
 		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "createjob-"+th.name)
 	}
+}
+
+func readyRow() *struct {
+	Decision string `json:"decision"`
+	Summary  string `json:"summary"`
+	Fix      string `json:"fix"`
+} {
+	r := JobRow{}
+	_ = json.Unmarshal([]byte(`{"readiness":{"decision":"ready"}}`), &r)
+	return r.Readiness
+}
+
+func rctRound() *struct {
+	Mode string `json:"lastMode"`
+	Via  string `json:"lastVia"`
+} {
+	r := JobRow{}
+	_ = json.Unmarshal([]byte(`{"lastRound":{"lastMode":"changed","lastVia":"rct"}}`), &r)
+	return r.LastRound
 }

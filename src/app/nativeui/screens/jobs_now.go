@@ -1,0 +1,496 @@
+package screens
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"strings"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// The Now column (asRowState): a running step stacked as its label, a thin
+// bar and the percentage, speed and time left (dpStack); else a status
+// chip when the row has no step strip, and a few words colored by how much
+// they need you (asRowHint, asReadyHint).
+
+// Step is mpLivePhase's answer for a row's running copy round.
+type Step struct {
+	Text, Short  string
+	Pct          int
+	Busy, Verify bool
+	Own          bool
+	Bits         []string
+}
+
+func num(m map[string]any, k string) float64 {
+	v, _ := m[k].(float64)
+	return v
+}
+
+// BytesShort is formatBytesShort.
+func BytesShort(v float64) string {
+	units := []string{"bytes", "KB", "MB", "GB", "TB", "PB"}
+	i := 0
+	for v >= 1024 && i < len(units)-1 {
+		v /= 1024
+		i++
+	}
+	switch {
+	case i == 0:
+		return fmt.Sprintf("%d %s", int(math.Round(v)), units[i])
+	case v >= 100:
+		return fmt.Sprintf("%.0f %s", v, units[i])
+	}
+	return fmt.Sprintf("%.1f %s", v, units[i])
+}
+
+// XferDuration is xferDuration.
+func XferDuration(sec float64) string {
+	s := int(math.Round(sec))
+	if s <= 0 {
+		return ""
+	}
+	if s < 60 {
+		return "under a minute"
+	}
+	m := int(math.Round(float64(s) / 60))
+	if m < 60 {
+		return fmt.Sprintf("about %d min", m)
+	}
+	h := m / 60
+	m %= 60
+	if m > 0 {
+		return fmt.Sprintf("about %d h %d min", h, m)
+	}
+	return fmt.Sprintf("about %d h", h)
+}
+
+// mpDuration is the page's mpDuration.
+func mpDuration(sec float64) string {
+	s := int(math.Round(sec))
+	if s < 60 {
+		return fmt.Sprintf("%d s", s)
+	}
+	if s < 3600 {
+		return fmt.Sprintf("%d min", int(math.Round(float64(s)/60)))
+	}
+	m := int(math.Round(float64(s%3600) / 60))
+	if m > 0 {
+		return fmt.Sprintf("%d h %d min", s/3600, m)
+	}
+	return fmt.Sprintf("%d h", s/3600)
+}
+
+// verifyBits is the page's verifyBits.
+func verifyBits(done, total, rate, left float64) []string {
+	var b []string
+	if total > 0 {
+		b = append(b, BytesShort(done)+" of "+BytesShort(total)+" checked")
+	} else {
+		b = append(b, "Reading the new disks back to check every block")
+	}
+	if rate > 0 {
+		b = append(b, BytesShort(rate)+"/s")
+	} else {
+		b = append(b, "measuring speed")
+	}
+	if left > 0 {
+		b = append(b, XferDuration(left)+" left")
+	}
+	return b
+}
+
+// LiveStep is asLiveStep for a row with a live round (mpLivePhase). Rows
+// without one have no step here; a plan VM's other work (rowWork) comes
+// with the Migration plans screen.
+func LiveStep(r JobRow) *Step {
+	l, ok := r.Live.(map[string]any)
+	if !ok {
+		return nil
+	}
+	ph, _ := l["phase"].(string)
+	if ph == "" {
+		ph = "copy"
+	}
+	cut, _ := l["cutover"].(bool)
+	st := &Step{Pct: int(num(l, "percent"))}
+	switch ph {
+	case "shutdown":
+		st.Text, st.Pct, st.Busy = "Cutting over: shutting the guest down", 0, true
+	case "verify":
+		st.Pct = int(num(l, "verifyPercent"))
+		st.Text = fmt.Sprintf("Cutting over: verifying the copy %d%%", st.Pct)
+		st.Bits = verifyBits(num(l, "verifyBytes"), num(l, "verifyTotalBytes"), num(l, "verifyBytesPerSecond"), num(l, "verifySecondsLeft"))
+		st.Verify = true
+	case "create":
+		st.Text, st.Pct, st.Busy = "Cutting over: creating the new VM", 100, true
+		st.Bits = append(st.Bits, "Final copy verified")
+	case "snapshot", "cleanup":
+		sp := -1.0
+		if v, ok := l["stagePercent"].(float64); ok {
+			sp = v
+		}
+		st.Busy = sp < 0
+		st.Pct = int(math.Max(0, sp))
+		pre := ""
+		if cut {
+			pre = "Cutting over: "
+		}
+		what := "taking the replication snapshot"
+		if ph == "cleanup" {
+			what = "removing the replication snapshot"
+		}
+		st.Text = pre + what
+		if sp >= 0 {
+			st.Text += fmt.Sprintf(" %d%%", int(sp))
+			st.Bits = append(st.Bits, "As vSphere reports it")
+		} else {
+			st.Bits = append(st.Bits, "Waiting for vSphere to report how far it is")
+		}
+		if ph == "cleanup" {
+			st.Bits = append(st.Bits, "vSphere merges what changed during the copy into the disks")
+		}
+	default:
+		word := "Seeding"
+		if cut {
+			word = "Cutting over: final copy"
+		} else if r.Seeded {
+			word = "Syncing"
+		}
+		st.Text = fmt.Sprintf("%s %d%%", word, st.Pct)
+		st.Bits = append(st.Bits, BytesShort(num(l, "bytesRead"))+" read")
+		if v := num(l, "bytesPerSecond"); v > 0 {
+			st.Bits = append(st.Bits, BytesShort(v)+"/s")
+		}
+		if v := num(l, "secondsLeft"); v > 0 {
+			st.Bits = append(st.Bits, mpDuration(v)+" left")
+		}
+	}
+	if e := num(l, "elapsed"); ph != "copy" && e > 0 {
+		st.Bits = append(st.Bits, mpDuration(e)+" so far")
+	}
+	st.Short = map[string]string{"shutdown": "Shutting down", "verify": "Verifying", "create": "Creating VM", "snapshot": "Snapshot", "cleanup": "Removing snapshot"}[ph]
+	if st.Short == "" {
+		switch {
+		case cut:
+			st.Short = "Final copy"
+		case r.Seeded:
+			st.Short = "Syncing"
+		default:
+			st.Short = "Seeding"
+		}
+	}
+	if stop, _ := l["stopping"].(string); stop != "" && !cut {
+		why := "Pausing"
+		if stop == "install" {
+			why = "Stopping for the update"
+		}
+		st.Text = why + ": stopping the copy safely. It carries on from where it stopped when resumed."
+		st.Short, st.Busy = why+"…", true
+	}
+	st.Own = ph == "shutdown" || ph == "snapshot" || ph == "cleanup" || ph == "create"
+	return st
+}
+
+// NowCell is what the Now cell shows.
+type NowCell struct {
+	// Stack: a running step (Top over a bar over Sub).
+	Stack           bool
+	Top, Sub, Title string
+	Pct             int
+	Busy, Verify    bool
+	Danger          bool
+	// Chip is the status chip of a row without a step strip.
+	Chip     string
+	ChipTone ui.ChipTone
+	// Hint is a few words; Tone is "", "good", "warn" or "bad".
+	Hint, Tone, HintTitle string
+}
+
+// hasTrack is rowTrack's states: rows with a step strip.
+var hasTrack = map[string]bool{"seeding": true, "behind": true, "insync": true, "syncing": true, "paused": true, "testing": true, "cuttingover": true, "cutover": true, "rolledback": true, "failed": true}
+
+// StateTone is asStateClass.
+var StateTone = map[string]ui.ChipTone{"rolledback": ui.ChipWarning, "insync": ui.ChipGood, "syncing": ui.ChipActive, "cutover": ui.ChipGood, "seeding": ui.ChipActive, "cuttingover": ui.ChipActive, "behind": ui.ChipWarning, "testing": ui.ChipWarning, "unreachable": ui.ChipWarning, "failed": ui.ChipDanger}
+
+var pctOnly = regexp.MustCompile(`^(Verifying\s+)?\d+%$`)
+
+// pctParts is dpPctParts: the percentage, speed and time left stay.
+func pctParts(parts []string, pct int) []string {
+	var keep []string
+	for _, p := range parts {
+		if pctOnly.MatchString(p) {
+			continue
+		}
+		if (strings.HasSuffix(p, " left") || strings.HasSuffix(p, "/s")) && len(keep) < 3 {
+			keep = append(keep, p)
+		}
+	}
+	if pct >= 0 {
+		keep = append([]string{fmt.Sprintf("%d%%", pct)}, keep...)
+	}
+	return keep
+}
+
+// RowHint is asRowHint for the rows this screen has (plan-only cases come
+// with the Migration plans screen).
+func RowHint(r JobRow) (text, tone string) {
+	switch {
+	case r.CutoverBlocked != "":
+		return "Cutover overdue", "warn"
+	case r.Attention != "" && r.State != "failed":
+		return "Needs attention", "warn"
+	case r.Reason != "" && (r.State == "failed" || r.State == "unreachable"):
+		if r.State == "unreachable" {
+			return "Not answering", "bad"
+		}
+		return "Failed", "bad"
+	case r.Reason != "":
+		t := r.StateText
+		if t == "" {
+			t = "See details"
+		}
+		if r.State == "behind" || r.State == "paused" {
+			return t, "warn"
+		}
+		return t, ""
+	}
+	return "", ""
+}
+
+// ReadyHint is asReadyHint: a job's shared cutover readiness (rule 260).
+func ReadyHint(r JobRow) (text, tone, title string) {
+	x := r.Readiness
+	if r.Kind != "job" || r.State == "cutover" || x == nil || x.Decision == "done" {
+		return "", "", ""
+	}
+	text = map[string]string{"ready": "Ready to cut over", "review": "Cutover needs review", "blocked": "Cutover blocked"}[x.Decision]
+	tone = map[string]string{"ready": "good", "review": "warn", "blocked": "bad"}[x.Decision]
+	title = x.Summary
+	if x.Fix != "" {
+		title = strings.TrimSpace(title + " To fix: " + x.Fix)
+	}
+	return
+}
+
+// Now works out the Now cell for a row.
+func Now(r JobRow) NowCell {
+	var n NowCell
+	track := hasTrack[r.State]
+	step := LiveStep(r)
+	if (step != nil || r.Percent >= 0) && r.State != "failed" {
+		n.Stack = true
+		own := step != nil && step.Own
+		vf := false
+		var bits []string
+		switch {
+		case own:
+			n.Pct, bits = step.Pct, step.Bits
+		default:
+			n.Pct = int(math.Max(0, math.Min(100, float64(r.Percent))))
+		}
+		if !own {
+			switch {
+			case r.Phase == "verify":
+				vf = true
+				bits = verifyBits(float64(r.BytesRead), float64(r.BytesTotal), float64(r.BytesPerSecond), float64(r.SecondsLeft))
+			case step != nil:
+				bits = step.Bits
+			default:
+				if r.BytesPerSecond > 0 {
+					bits = append(bits, BytesShort(float64(r.BytesPerSecond))+"/s")
+				} else {
+					bits = append(bits, "measuring speed")
+				}
+				if r.Kind == "job" && r.BytesTotal > 0 {
+					bits = append(bits, BytesShort(float64(r.BytesRead))+" of "+BytesShort(float64(r.BytesTotal)))
+				}
+				if r.SecondsLeft > 0 {
+					bits = append(bits, XferDuration(float64(r.SecondsLeft))+" left")
+				}
+			}
+		}
+		switch {
+		case step != nil:
+			n.Top = step.Short
+			if n.Top == "" {
+				n.Top = strings.TrimSpace(regexp.MustCompile(`\s+\d+%$`).ReplaceAllString(step.Text, ""))
+			}
+		case vf:
+			n.Top = "Verifying"
+		case r.StateText != "":
+			n.Top = r.StateText
+		default:
+			n.Top = "Working"
+		}
+		n.Busy = (own && step.Busy) || (!own && r.Percent < 0)
+		n.Verify = vf || (step != nil && step.Verify)
+		pct := n.Pct
+		if n.Busy {
+			pct = -1
+		}
+		keep := pctParts(bits, pct)
+		n.Sub = strings.Join(keep, " · ")
+		if len(keep) == 0 && n.Busy {
+			n.Sub = "Working…"
+		}
+		n.Title = n.Top
+		if step != nil {
+			n.Title = step.Text
+		}
+		if len(bits) > 0 {
+			n.Title += " · " + strings.Join(bits, " · ")
+		}
+		return n
+	}
+	if !track {
+		n.Chip, n.ChipTone = r.StateText, StateTone[r.State]
+	}
+	n.Hint, n.Tone = RowHint(r)
+	if !track && n.Hint == r.StateText {
+		n.Hint = ""
+	}
+	if n.Hint == "" {
+		n.Hint, n.Tone, n.HintTitle = ReadyHint(r)
+	}
+	if n.Hint == "" && track && r.StateText != "" {
+		n.Hint, n.Tone = r.StateText, ""
+	}
+	if n.HintTitle == "" {
+		n.HintTitle = n.Hint
+	}
+	return n
+}
+
+// Hint colors (.dp-hint and its tones).
+var (
+	hintInk  = ui.Hex("#52647c")
+	hintBad  = ui.Hex("#9b2c22")
+	hintWarn = ui.Hex("#8a5a00")
+	hintGood = ui.Hex("#1f6a3a")
+	stackTop = ui.Hex("#1b2942")
+	barTrack = ui.Hex("#e6ebf2")
+	barFill  = ui.Hex("#2563eb")
+	barCheck = ui.Hex("#0f7f74")
+	barBad   = ui.Hex("#c2413a")
+)
+
+// paintNow draws the Now cell (rule 245: progress shows in the row).
+func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect) {
+	t := x.Theme
+	n := Now(r)
+	fs := math.Max(10.5, 12*x.Fz())
+	if n.Stack {
+		small := t.SansFont(10.5, ui.WeightNormal)
+		top := t.SansFont(math.Max(10.5, 11.5*x.Fz()), ui.WeightSemibold)
+		w := c.MeasureText(top, n.Top).W
+		w = math.Max(w, c.MeasureText(small, n.Sub).W)
+		w = math.Min(cell.W, math.Max(w, math.Max(90, math.Min(150, 0.08*x.ViewW()))))
+		lh := 12.075
+		h := lh*2 + 4 + 4
+		y := cell.Y + (cell.H-h)/2
+		ui.TextCentered(c, top, t.Themed(stackTop, ui.TwinText), cell.X, ui.Rect{X: cell.X, Y: y, W: w, H: lh}, ui.TextFits(c, top, n.Top, w))
+		bar := ui.Rect{X: cell.X, Y: y + lh + 2, W: w, H: 4}
+		c.FillRoundRect(bar, 2, t.Themed(barTrack, ui.TwinFill))
+		fill := barFill
+		switch {
+		case n.Verify:
+			fill = barCheck
+		case r.State == "failed":
+			fill = barBad
+		}
+		if n.Busy {
+			c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * 0.3, H: 4}, 2, fill)
+		} else if n.Pct > 0 {
+			c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * float64(n.Pct) / 100, H: 4}, 2, fill)
+		}
+		ui.TextCentered(c, small, t.Themed(hintInk, ui.TwinText), cell.X, ui.Rect{X: cell.X, Y: bar.Bottom() + 2, W: w, H: lh}, ui.TextFits(c, small, n.Sub, w))
+		return
+	}
+	xx := cell.X
+	if n.Chip != "" {
+		ch := ui.NewChip(n.Chip, n.ChipTone)
+		sz := ch.Measure(x, ui.Size{W: cell.W, H: cell.H})
+		ch.Layout(x, ui.Rect{X: xx, Y: cell.Y + (cell.H-sz.H)/2, W: math.Min(sz.W, cell.W), H: sz.H})
+		ch.Paint(x, c)
+		xx += sz.W + 8
+	}
+	if n.Hint != "" && xx < cell.Right() {
+		col := hintInk
+		switch n.Tone {
+		case "bad":
+			col = hintBad
+		case "warn":
+			col = hintWarn
+		case "good":
+			col = hintGood
+		}
+		f := t.SansFont(fs, ui.WeightNormal)
+		ui.TextCentered(c, f, t.Themed(col, ui.TwinText), xx, cell, ui.TextFits(c, f, n.Hint, cell.Right()-xx))
+	}
+}
+
+// nowText is the Now cell's words, for sorting and the accessible name.
+func nowText(r JobRow) string {
+	n := Now(r)
+	if n.Stack {
+		return strings.TrimSpace(n.Top + " " + n.Sub)
+	}
+	return strings.TrimSpace(n.Chip + " " + n.Hint)
+}
+
+// ViaText is mpViaText: how the last round read the disks, and whether
+// that is good (changed blocks) or worth a look (a full read).
+func ViaText(via, mode string) (text, kind string) {
+	switch {
+	case strings.Contains(mode, "full"):
+		return "Full read", "warning"
+	case strings.Contains(mode, "seed"):
+		return "First copy of the used data", ""
+	case via == "vddk":
+		return "Changed blocks through VDDK", "good"
+	case via == "rct":
+		return "Changed blocks through Hyper-V change tracking", "good"
+	case via == "datastore":
+		return "Changed blocks from the datastore", "good"
+	case via == "export":
+		return "Changed blocks, read through vSphere's export", "warning"
+	case via == "file":
+		return "Used data read in full, only changes written", "warning"
+	case mode != "":
+		if via != "" {
+			return "Changed blocks (" + via + ")", ""
+		}
+		return "Changed blocks", ""
+	}
+	return "", ""
+}
+
+var (
+	readGood = ui.Hex("#1d8a52")
+	readWarn = ui.Hex("#b26b00")
+)
+
+// paintLast draws the Last copy cell: the time, then a check (changed
+// blocks) or "!" (a full or slow read) as the page's .dp-read.
+func paintLast(x *ui.Ctx, c ui.Canvas, r JobRow, text string, cell ui.Rect) {
+	t := x.Theme
+	f := t.MonoFont(12.5, ui.WeightNormal)
+	ui.TextCentered(c, f, t.Ink, cell.X, cell, ui.TextFits(c, f, text, cell.W))
+	if r.LastRound == nil {
+		return
+	}
+	_, kind := ViaText(r.LastRound.Via, r.LastRound.Mode)
+	if kind == "" {
+		return
+	}
+	mark, col := "✓", readGood
+	if kind != "good" {
+		mark, col = "!", readWarn
+	}
+	xx := cell.X + c.MeasureText(f, text).W + 4
+	if xx < cell.Right() {
+		ui.TextCentered(c, t.MonoFont(12.5, ui.WeightBold), t.Themed(col, ui.TwinText), xx, cell, mark)
+	}
+}
