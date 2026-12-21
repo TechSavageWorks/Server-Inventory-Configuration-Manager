@@ -9945,7 +9945,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.waitForSelector('#dxTreeSign:not(.hidden) #dxTreePass');
   assert(/CORP\\reader/.test(await p.locator('#dxTreeSign').textContent()),'the box names the account the read used');
   await p.locator('[data-dx-node="ou:'+S.toLowerCase()+'"] .vm-inv-twisty').click();
-  await p.waitForFunction(()=>/Type the password above the tree/.test(document.getElementById('dxTree').textContent));
+  await p.waitForFunction(()=>/Type the password above the directory/.test(document.getElementById('dxTree').textContent));
   assert(!/Could not read/.test(await p.locator('#dxTree').textContent()),'a missing password is not shown as a failed read');
   await p.locator('[data-dx-sign]').click();
   assert(/Type the password/.test(await p.locator('#dxTreeSignWhy').textContent()),'an empty password is refused in place');
