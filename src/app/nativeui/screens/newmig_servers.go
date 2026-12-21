@@ -25,6 +25,7 @@ type NwFoundAgent struct {
 	Host       string `json:"host"`
 	DNS        string `json:"dns"`
 	OS         string `json:"os"`
+	Version    string `json:"version"`
 	Port       int    `json:"port"`
 	Thumbprint string `json:"thumbprint"`
 	Known      any    `json:"known"`

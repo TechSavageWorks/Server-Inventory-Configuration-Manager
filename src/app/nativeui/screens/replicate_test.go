@@ -185,3 +185,98 @@ func TestRpOlder(t *testing.T) {
 		}
 	}
 }
+
+func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
+	err := a.fakeAPI.Post(ctx, path, body, nil)
+	if path == "/api/repl/findagents" {
+		return json.Unmarshal([]byte(`{"agents":[
+		 {"name":"LEGACY-ERP","host":"legacy-erp.example.com","os":"windows","version":"3.6.30","port":44390,"thumbprint":"AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12","known":"LEGACY-ERP"},
+		 {"name":"NEWAPP01","host":"newapp01.example.com","os":"windows","version":"3.6.37","port":44390,"thumbprint":"0011223344556677889900112233445566778899001122334455667788990011"}]}`), out)
+	}
+	return err
+}
+
+func TestReplicateAddServer(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	// The previews show the drawer where it rests, not mid-slide.
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	r.addServer()
+	a := r.add
+	if a == nil || a.role != "source" {
+		t.Fatal("Add a server did not open on Source server")
+	}
+	q.drain(func() bool { return len(a.found) == 2 })
+	u.Layout()
+	if !strings.Contains(a.findStatus.Text, "2 agents answered") {
+		t.Fatalf("find status %q", a.findStatus.Text)
+	}
+	if len(a.findRows.Children) != 3 {
+		t.Fatalf("find rows %d", len(a.findRows.Children))
+	}
+	if !a.push.Disabled {
+		t.Fatal("Install agents is on with no servers typed")
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-add-source")
+
+	// Pair a found agent that is not added yet: the ordinary install.
+	a.pairFound(a.found[1], false)
+	q.drain(func() bool {
+		for _, p := range api.posted() {
+			if p["_path"] == "/api/repl/push" {
+				return true
+			}
+		}
+		return false
+	})
+	var push map[string]any
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/repl/push" {
+			push = p
+		}
+	}
+	if push == nil || push["hosts"] != "newapp01.example.com" || push["port"] != float64(44390) {
+		t.Fatalf("push %v", push)
+	}
+	q.drain(func() bool { return !r.busy })
+
+	// Linux needs its own account and an SSH port.
+	a.platform.Value = "linux"
+	a.syncPlatform()
+	if a.sshF.Base().Hidden || a.userLabel.Text != "Account (root or a sudo account)" {
+		t.Fatal("Linux fields not shown")
+	}
+	a.hosts.SetValue("lnx01.example.com")
+	a.startPush(a.hosts.Value, false)
+	if a.status.Text != "Type the Linux account and its password." {
+		t.Fatalf("linux status %q", a.status.Text)
+	}
+
+	// Target server: start the service needs a name first.
+	a.setRole("target")
+	if !a.srcPane.Hidden || a.tgtPane.Hidden || !a.push.Hidden {
+		t.Fatal("target pane not shown")
+	}
+	a.pushTarget()
+	if a.tStatus.Text != "Type the target server name or address." {
+		t.Fatalf("target status %q", a.tStatus.Text)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-add-target")
+	a.tFields.Address.SetValue("192.0.2.50:44380")
+	a.tFields.Thumb.SetValue("00112233445566778899001122334455667788990011223344556677889900AA")
+	a.tFields.Code.SetValue("ABCDE-FGHIJ-KLMNO-PQRS")
+	a.pairTarget()
+	q.drain(func() bool { return a.tAddState.Text == "Paired target server added." })
+	var add map[string]any
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/repl/targets" && p["action"] == "add" {
+			add = p
+		}
+	}
+	if add == nil || add["address"] != "192.0.2.50:44380" || add["code"] != "ABCDE-FGHIJ-KLMNO-PQRS" {
+		t.Fatalf("pair %v", add)
+	}
+}

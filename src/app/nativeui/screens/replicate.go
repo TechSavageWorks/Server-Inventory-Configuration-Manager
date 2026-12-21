@@ -65,6 +65,8 @@ type Replicate struct {
 	fixAt   map[string]ui.Rect
 	// lastDrawer is the last confirmation opened (tests).
 	lastDrawer *rpConfirmUI
+	// add is the open Add a server drawer.
+	add *rpAdd
 }
 
 type rpConfirmUI struct {
@@ -179,6 +181,9 @@ func (r *Replicate) load() {
 			r.loadErr, r.state = "", &st
 		}
 		r.refresh()
+		if r.add != nil {
+			r.add.sync()
+		}
 		r.relayout()
 	})
 }

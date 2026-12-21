@@ -574,14 +574,6 @@ func (r *Replicate) newJob(agent string) {
 	}
 }
 
-// addServer is Add a server: the source agent install (Jobs' Install
-// agents form, POST /api/repl/push).
-func (r *Replicate) addServer() {
-	if r.Jobs != nil && r.ctx != nil {
-		r.Jobs.OpenInstallFor(r.ctx, nil)
-	}
-}
-
 // sameServer is ffSameServer: the same computer by name or its first label.
 func sameServer(a, b string) bool {
 	a, b = strings.ToLower(strings.TrimSpace(a)), strings.ToLower(strings.TrimSpace(b))

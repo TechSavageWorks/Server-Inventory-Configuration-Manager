@@ -133,6 +133,19 @@ func (d *Drawer) SetHead(side, below Widget) {
 	d.head.Align = AlignStart
 }
 
+// SetFootLead puts lead at the footer's left (the page's margin-right:auto
+// button, Set up this computer…) and, when status is not nil, uses it as
+// the footer's status line in place of SetStatus's.
+func (d *Drawer) SetFootLead(lead Widget, status *Label) {
+	st := Widget(d.status)
+	if status != nil {
+		status.Grow, status.Shrink = 1, true
+		st = status
+	}
+	d.foot.Children = []Widget{lead, st, d.buttons}
+	d.foot.Align = AlignCenter
+}
+
 // SetButtons replaces the footer buttons.
 func (d *Drawer) SetButtons(b ...Widget) {
 	d.buttons.Children = b

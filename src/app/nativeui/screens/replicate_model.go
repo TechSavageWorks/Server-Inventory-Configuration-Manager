@@ -18,6 +18,7 @@ type RpFull struct {
 	Pushing         bool            `json:"pushing"`
 	PushLog         []string        `json:"pushLog"`
 	PushResults     []RpPushResult  `json:"pushResults"`
+	Serial          int             `json:"serial"`
 	IsAdministrator bool            `json:"isAdministrator"`
 	Error           string          `json:"error"`
 	DefaultPort     int             `json:"defaultPort"`
@@ -49,6 +50,10 @@ type RpPushResult struct {
 	Host  string `json:"host"`
 	OK    bool   `json:"ok"`
 	Error string `json:"error"`
+	// HostKey is a Linux server's SSH key waiting to be trusted; Changed
+	// says it differs from the one trusted before.
+	HostKey any  `json:"hostKey,omitempty"`
+	Changed bool `json:"changed"`
 }
 
 // RpAgentUpdates is the agent update the console is running or holding.

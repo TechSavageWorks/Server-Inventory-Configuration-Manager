@@ -105,8 +105,10 @@ func (s *installSignIn) apply() {
 }
 
 // read fills the sign-in's name from GET /api/state.
-func (s *installSignIn) read(j *Jobs) {
-	api := j.api
+func (s *installSignIn) read(j *Jobs) { s.readFrom(j.api, j.onUI) }
+
+// readFrom is read for any screen: api reads, onUI runs on the UI thread.
+func (s *installSignIn) readFrom(api API, onUI func(func())) {
 	go func() {
 		ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
 		defer c()
@@ -114,7 +116,7 @@ func (s *installSignIn) read(j *Jobs) {
 		if err := api.Get(ctx, "/api/state", &st); err != nil {
 			return
 		}
-		j.onUI(func() {
+		onUI(func() {
 			s.st = st
 			s.apply()
 		})
