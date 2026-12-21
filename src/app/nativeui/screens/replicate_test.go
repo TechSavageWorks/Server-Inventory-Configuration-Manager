@@ -52,6 +52,18 @@ func (a *rpAPI) Get(ctx context.Context, path string, out any) error {
 	if strings.HasPrefix(path, "/api/netuse") {
 		return json.Unmarshal([]byte(netUseJSON(path)), out)
 	}
+	switch path {
+	case "/api/vmware/inventory":
+		return json.Unmarshal([]byte(`{"inventory":{"server":"vcenter.example.com","vms":[
+		 {"id":"vm-1","name":"FILE01","powerState":"poweredOn","guestOs":"Microsoft Windows Server 2019","guestHostName":"file01.example.com","ipAddress":"192.0.2.31","host":"esx01.example.com"},
+		 {"id":"vm-2","name":"WEB-LX","powerState":"poweredOn","guestOs":"Ubuntu Linux (64-bit)","guestHostName":"weblx.example.com","ipAddress":"192.0.2.32"},
+		 {"id":"vm-3","name":"OLD01","powerState":"poweredOff","guestOs":"Microsoft Windows Server 2012"}]}}`), out)
+	case "/api/hostarchive":
+		return json.Unmarshal([]byte(`{"records":[{"kind":"host","platform":"hyperv","name":"HV02","server":"HV02","hostName":"hv02.example.com","version":"Windows Server 2022","status":"current"},
+		 {"kind":"host","platform":"vmware","name":"esx01.example.com"}]}`), out)
+	case "/api/remotediscovery":
+		return json.Unmarshal([]byte(`{"view":{"servers":[{"name":"dc01.example.com","readAt":"2026-12-21T14:05:00Z","facts":{"computer":"DC01","os":"Windows Server 2016"}}]}}`), out)
+	}
 	if strings.HasPrefix(path, "/api/repl/jobdns?") {
 		return json.Unmarshal([]byte(`{"ok":true,"entry":{"settings":{"enabled":false,"auto":true},"plan":{"network":"keep","storage":"review"}}}`), out)
 	}
@@ -302,6 +314,13 @@ func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 		return json.Unmarshal([]byte(`{"source":{"computer":"SQL01","volumes":[]},"plan":{"volumes":[
 		 {"letter":"D","source":{"letter":"D","diffArea":{"maxBytes":10737418240,"usedBytes":2147483648},"shadows":{"previousVersions":4},"schedule":{"enabled":true}},
 		  "target":{"letter":"D","totalBytes":214748364800,"freeBytes":161061273600,"diffArea":{}},"recommended":true,"suggestedCapBytes":10737418240}]}}`), out)
+	}
+	if path == "/api/remotediscovery" && m["action"] == "directory" {
+		return json.Unmarshal([]byte(`{"domain":"example.com","computers":[
+		 {"name":"APP01","dns":"app01.example.com","os":"Windows Server 2022 Standard","lastLogon":"2026-12-20T13:00:00Z"},
+		 {"name":"NEWAPP01","dns":"newapp01.example.com","os":"Windows Server 2025 Standard"},
+		 {"name":"WEB03","dns":"web03.example.com","os":"Windows Server 2019 Standard"},
+		 {"name":"SQL02","dns":"sql02.example.com","os":"Windows Server 2016 Datacenter"}]}`), out)
 	}
 	if path == "/api/repl/findagents" {
 		return json.Unmarshal([]byte(`{"agents":[

@@ -80,6 +80,11 @@ func MeasureOf(x *Ctx, w Widget, avail Size) Size {
 	if !Visible(w) {
 		return Size{}
 	}
+	// A fixed width is the width it gets, so a wrapping label inside
+	// measures its lines at that width.
+	if n := w.Base(); n.FixedW > 0 && n.FixedW < avail.W {
+		avail.W = n.FixedW
+	}
 	return measureFixed(w.Base(), w.Measure(x, avail))
 }
 

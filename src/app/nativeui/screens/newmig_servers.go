@@ -571,9 +571,7 @@ func (m *NewMigration) renderSrvWhat() {
 	} else {
 		m.add(formHelp("Installs the agent service on each server through PowerShell remoting (WinRM, signed in with Kerberos by the server's name), with its signature and hash checked on the server."))
 	}
-	pick := ui.PrimaryButton("Pick servers…", nil)
-	pick.Disabled = true
-	pick.Tooltip = "Picking from Active Directory and Discovery is still being moved to the native window. Type the names below."
+	pick := ui.PrimaryButton("Pick servers…", m.srvOpenPicker)
 	ft := "Find agents on this network"
 	if s.findBusy {
 		ft = "Finding…"
@@ -2338,4 +2336,35 @@ func agentsOf(rows []JobRow) []string {
 		out = append(out, r.Agent)
 	}
 	return out
+}
+
+// srvOpenPicker is #nwSrvPick: rpOpenPicker with New migration's Servers
+// field and operating system.
+func (m *NewMigration) srvOpenPicker() {
+	if m.ctx == nil {
+		return
+	}
+	s := m.srv()
+	var agents []RpAgentRow
+	for _, r := range m.srvRows() {
+		if r.Kind == "agent" {
+			agents = append(agents, RpAgentRow{Name: r.Name})
+		}
+	}
+	OpenServerPicker(m.ctx, m.api, m.post, m.relayout, ServerPickMode{
+		Title: "Pick servers to replicate",
+		From:  "ad",
+		Platform: func() string {
+			if s.Platform == "" {
+				return "windows"
+			}
+			return s.Platform
+		},
+		InList: func(name string) string { return rpPickInList(agents, s.Hosts, name) },
+		Add: func(names []string) {
+			s.Hosts = rpPickAppend(s.Hosts, names)
+			m.rerender()
+		},
+		Found: s.found,
+	})
 }

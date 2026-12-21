@@ -154,9 +154,7 @@ func (a *rpAdd) build() {
 	a.helpWin.Base().Tooltip = "Runs on this computer and installs the agent on each server through PowerShell remoting (WinRM, signed in with Kerberos by the server's name). The signed program travels inside that session, its SHA-256 and signature are checked on the server, and it installs itself there as a service, exactly as a local install does. A server that already runs a current agent is paired as it is, without installing again; an older agent is upgraded in place. Nothing goes through the administrative share or the remote service manager. You need administrator rights on the server and WinRM turned on (it is by default on Windows Server 2012 and later)."
 	a.helpLinux = formHelp("Installs over SSH as a systemd service, from simm-agent-linux-amd64 beside this program. Use root or an account that may use sudo.")
 	a.helpLinux.Base().Tooltip = "Runs on this computer and installs the agent as a systemd service on each server over SSH, using simm-agent-linux-amd64 from the folder this program is in (download it from the same release). Use root or an account that may use sudo. The first time, the server's SSH key is shown so you can check and trust it. Logical volumes on LVM are copied from LVM snapshots; other mounted partitions are copied as they are. To install by hand, run sudo ./simm-agent-linux-amd64 --agent-install on the server and add it below."
-	pick := ui.SecondaryButton("Pick servers…", "", nil)
-	pick.Disabled = true
-	pick.Tooltip = "The shared server picker comes with Discovery in the native window. Type the servers below for now."
+	pick := ui.SecondaryButton("Pick servers…", "", func() { a.openPicker() })
 	pickRow := ui.HBox(8, pick, formHelp("From Active Directory, Discovery, recorded hosts and agents on this network, with installed agents marked."))
 	pickRow.Align = ui.AlignCenter
 	a.hosts = ui.NewTextArea("app01.example.com\nsql01.example.com", func(string) { a.sync() })
@@ -849,4 +847,29 @@ func (a *rpAdd) openAddByKey(host string) {
 		}()
 	}
 	sync("")
+}
+
+// openPicker is rpOpenPicker for #rpPickServers: the shared server picker,
+// adding the ticked names after the ones typed in Servers.
+func (a *rpAdd) openPicker() {
+	r := a.r
+	if r.ctx == nil {
+		return
+	}
+	OpenServerPicker(r.ctx, r.api, r.onUI, r.relayout, ServerPickMode{
+		Title:    "Pick servers to replicate",
+		From:     "ad",
+		Platform: func() string { return a.platform.Value },
+		InList:   func(name string) string { return rpPickInList(r.agents(), a.hosts.Value, name) },
+		Add: func(names []string) {
+			a.hosts.SetValue(rpPickAppend(a.hosts.Value, names))
+			a.sync()
+			r.relayout()
+		},
+		Found: a.found,
+		OnFound: func(found []NwFoundAgent) {
+			a.found = found
+			a.renderFound()
+		},
+	})
 }
