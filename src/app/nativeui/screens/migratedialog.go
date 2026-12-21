@@ -17,6 +17,8 @@ type migrateDialog struct {
 	Label, Expected           string
 	Path, Field               string
 	Body                      map[string]any
+	// Alert is a caution shown above the confirmation.
+	Alert string
 	// Danger draws the button in the page's red.
 	Danger bool
 	// After runs once the request succeeded; Failed gets a refusal when
@@ -73,6 +75,9 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 		t.Wrap = true
 		kids = append(kids, t)
 	}
+	if o.Alert != "" {
+		kids = append(kids, warnAlert(o.Alert))
+	}
 	tick := ui.NewConfirmTick(o.Understand, nil)
 	label := o.Label
 	if label != "" {
@@ -125,4 +130,64 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 	}
 	closeFn = d.Open(x)
 	return tick
+}
+
+// warnAlert is the page's .restore-alert.warning box.
+func warnAlert(text string) ui.Widget {
+	l := ui.Text(text, 12.5, ui.WeightNormal, ui.ToneText)
+	l.Wrap = true
+	nb := &NoteBox{Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
+	nb.Children = []ui.Widget{l}
+	return nb
+}
+
+// cfmAsk is the page's cfmAsk: fn runs at once, or after a window in Help >
+// Settings' prompt style that says what will happen.
+func cfmAsk(x *ui.Ctx, title string, paras []string, button string, fn func()) {
+	if ui.ConfirmStyle != "prompt" || x == nil {
+		fn()
+		return
+	}
+	body := ui.VBox(10)
+	for _, p := range paras {
+		if p != "" {
+			body.Children = append(body.Children, formHelp(p))
+		}
+	}
+	if button == "" {
+		button = "Continue"
+	}
+	var dlg *ui.Dialog
+	goB := ui.PrimaryButton(button, func() { dlg.Close(); fn() })
+	cancel := ui.SecondaryButton("Cancel", "", func() { dlg.Close() })
+	if title == "" {
+		title = "Are you sure?"
+	}
+	dlg = ui.NewDialog(title, body, cancel, goB)
+	dlg.Width = 520
+	dlg.Show(x)
+}
+
+// cfmOk is the page's cfmOk for a ConfirmTick: none and prompt confirm by
+// themselves; tick and typed need the tick or the name.
+func cfmOk(t *ui.ConfirmTick) bool {
+	if t == nil || t.Expected == "" {
+		return false
+	}
+	switch ui.ConfirmStyle {
+	case "none", "prompt":
+		return true
+	}
+	return t.Checked
+}
+
+// cfmVal is what a confirmation sends.
+func cfmVal(t *ui.ConfirmTick) string {
+	if ui.ConfirmStyle == "typed" {
+		return t.TypedValue()
+	}
+	if cfmOk(t) {
+		return t.Expected
+	}
+	return ""
 }

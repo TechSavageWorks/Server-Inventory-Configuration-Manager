@@ -163,21 +163,48 @@ type HvBuild struct {
 	invKey  string
 	records []map[string]any // GET /api/hostarchive's records
 
-	plan        map[string]any
-	dirty       bool
-	serial      float64
-	mode        string
-	existName   *string
-	imp         bool
-	reuse       bool
-	sourceHost  string
-	cluster     string
-	fromArchive *bool
-	picks       []string
-	savedPick   string
-	page        int
-	showAll     bool
-	stepsKey    string
+	plan map[string]any
+	whys hbWhys
+	live []func()
+
+	signSt          SignInState
+	keptCheckpoints []map[string]any
+	rolling         map[string]any
+	openSteps       map[string]bool
+	rbReading       map[string]bool
+	rbAsked         map[string]bool
+	rbErr           map[string]string
+	fb              hbFirstBoot
+	fbBody          *ui.Box
+	readB           *ui.Button
+	readWhy         *ui.Label
+	acct            *installSignIn
+	acctUser        *ui.TextField
+	acctPass        *ui.TextField
+	acctFields      *ui.Box
+
+	// OpenTool switches to another tool (Migration plans); OpenCheckpoints
+	// opens Review checkpoints.
+	OpenTool        func(string)
+	OpenCheckpoints func()
+
+	pendingField  *ui.TextField
+	pendingChange func()
+	foldClose     func()
+	dirty         bool
+	serial        float64
+	mode          string
+	existName     *string
+	imp           bool
+	reuse         bool
+	sourceHost    string
+	cluster       string
+	fromArchive   *bool
+	picks         []string
+	savedPick     string
+	page          int
+	showAll       bool
+	stepsKey      string
 
 	notice     *ui.Label
 	status     *ui.Label
@@ -197,7 +224,7 @@ type HvBuild struct {
 
 // NewHvBuild makes the screen; Start reads the state.
 func NewHvBuild(api API) *HvBuild {
-	h := &HvBuild{api: api, Now: time.Now, serial: -1}
+	h := &HvBuild{api: api, Now: time.Now, serial: -1, whys: hbWhys{}, openSteps: map[string]bool{}, rbReading: map[string]bool{}, rbAsked: map[string]bool{}, rbErr: map[string]string{}}
 	h.notice = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
 	h.notice.Wrap, h.notice.Hidden = true, true
 	h.stepper = ui.NewStepper(hbPageNames...)
@@ -211,7 +238,7 @@ func NewHvBuild(api API) *HvBuild {
 	h.editor = ui.VBox(18)
 	logRow := ui.HBox(0, ui.NewLinkButton("Messages", h.openLog), ui.Spacer())
 	body := ui.VBox(12, where, h.status, h.saveStatus, h.editor, logRow)
-	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
+	body.Style.Padding = ui.Insets{Top: 4, Right: 16, Bottom: 8, Left: 4}
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
 
@@ -289,35 +316,49 @@ func (h *HvBuild) Stop() {
 func (h *HvBuild) load() {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	var raw json.RawMessage
+	if err := h.api.Get(ctx, "/api/state", &raw); err != nil {
+		return
+	}
 	var st struct {
 		UI struct {
 			ConfirmStyle string `json:"confirmStyle"`
 		} `json:"ui"`
-		VMware map[string]any `json:"vmware"`
+		VMware      map[string]any   `json:"vmware"`
+		Checkpoints []map[string]any `json:"targetCheckpoints"`
 	}
-	if err := h.api.Get(ctx, "/api/state", &st); err != nil {
-		return
-	}
+	var sign SignInState
+	_ = json.Unmarshal(raw, &st)
+	_ = json.Unmarshal(raw, &sign)
 	// The VMware inventory is read again only when its read changed.
 	key := ""
 	if st.VMware != nil {
 		key = hbStr(st.VMware, "server") + ":" + hbStr(st.VMware, "inventorySerial")
 	}
-	var inv map[string]any
+	var inv, rolling map[string]any
 	readInv := key != h.invKey
 	if readInv {
-		var raw struct {
+		var r struct {
 			Inventory map[string]any `json:"inventory"`
+			Plan      map[string]any `json:"plan"`
 		}
-		if h.api.Get(ctx, "/api/vmware/inventory", &raw) == nil {
-			inv = raw.Inventory
+		if h.api.Get(ctx, "/api/vmware/inventory", &r) == nil {
+			inv = r.Inventory
+			rolling = hbObjOf(r.Plan["rolling"])
 		}
 	}
 	h.onUI(func() {
 		noteConfirmStyle(st.UI.ConfirmStyle)
+		h.signSt = sign
+		h.keptCheckpoints = nil
+		for _, c := range st.Checkpoints {
+			if s := hbStr(c, "state"); s == "kept" || s == "restored" {
+				h.keptCheckpoints = append(h.keptCheckpoints, c)
+			}
+		}
 		h.vm = st.VMware
 		if readInv {
-			h.inv, h.invKey = inv, key
+			h.inv, h.invKey, h.rolling = inv, key, rolling
 		}
 		h.sync()
 		h.relayout()
@@ -349,6 +390,10 @@ func (h *HvBuild) sync() {
 		h.renderEditor()
 	}
 	h.syncChrome()
+	h.runPendingChange()
+	if h.fb.live != nil {
+		h.fb.live()
+	}
 	if h.logW != nil {
 		h.logW.sync(h.logLines())
 	}
@@ -442,12 +487,6 @@ func (h *HvBuild) markRunning(message string) {
 		h.vm = map[string]any{}
 	}
 	h.vm["running"], h.vm["action"], h.vm["message"], h.vm["cancelRequested"] = true, "hvbuild", message, false
-	h.syncChrome()
-}
-
-// touch is hbTouch: the plan changed here.
-func (h *HvBuild) touch() {
-	h.dirty = true
 	h.syncChrome()
 }
 
@@ -614,6 +653,7 @@ func hbSectionBox(title, where, help string) *ui.Box {
 // renderEditor is hbRenderEditor.
 func (h *HvBuild) renderEditor() {
 	h.sections = make([]*ui.Box, len(hbPageNames))
+	h.live = nil
 	h.startSlot.Children = nil
 	h.sections[0] = h.renderStart()
 	if h.plan != nil {
