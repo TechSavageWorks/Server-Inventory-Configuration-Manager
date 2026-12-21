@@ -38,7 +38,10 @@ type TextField struct {
 	// Search is the stage toolbar's search box (#asToolbar
 	// input[type=search]): 28 px, 6 px radius, surface fill, line-strong
 	// border, 500 12 px text from 26 px, and the page's 13 px magnifier at 8 px.
-	Search   bool
+	Search bool
+	// Bare draws only the text, caret and placeholder: no fill, border,
+	// focus ring or side padding (the command palette's .cmd-input).
+	Bare     bool
 	OnChange func(string)
 	OnEnter  func()
 	// OnPaste sees pasted text first; returning true keeps it out of the
@@ -143,6 +146,9 @@ func (f *TextField) inner() Rect {
 	if f.Pad > 0 {
 		pad = f.Pad
 	}
+	if f.Bare {
+		pad = 0
+	}
 	r := f.Bounds.Inset(Sym(0, pad))
 	if f.Search {
 		r = f.Bounds.Inset(Insets{Left: 27, Right: 9})
@@ -172,7 +178,7 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	}
 	if focused {
 		border = t.Accent
-		if !f.Compact {
+		if !f.Compact && !f.Bare {
 			c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, 9, Mix(t.Accent, 0.13, Transparent))
 		}
 	}
@@ -189,8 +195,12 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 			border = t.Primary
 		}
 	}
-	c.FillRoundRect(r, rad, fill)
-	c.StrokeRoundRect(r, rad, 1, border)
+	if f.Bare {
+		faint = t.Themed(Hex("#8a95a6"), TwinText)
+	} else {
+		c.FillRoundRect(r, rad, fill)
+		c.StrokeRoundRect(r, rad, 1, border)
+	}
 	if f.Search {
 		PaintSearchGlass(c, Rect{r.X + 8, r.Y + (r.H-13)/2, 13, 13}, t.Themed(Hex("#475467"), TwinText))
 	}

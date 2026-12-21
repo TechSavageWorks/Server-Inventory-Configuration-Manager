@@ -930,3 +930,10 @@ func (h *Hosts) Layout(x *ui.Ctx, rc ui.Rect) {
 func (h *Hosts) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &h.Node) }
 
 func (h *Hosts) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// Find types text into the search (the command palette's Discovered
+// entries set #haSearch).
+func (h *Hosts) Find(text string) {
+	h.search.SetValue(text)
+	h.render()
+}

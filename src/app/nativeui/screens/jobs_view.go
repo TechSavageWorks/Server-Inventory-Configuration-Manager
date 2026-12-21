@@ -1061,3 +1061,7 @@ func (j *Jobs) useCtx(x *ui.Ctx) {
 		j.ctx = x
 	}
 }
+
+// snapshot is the last /api/servers read (the command palette's Plans &
+// Jobs entries), or nil before the first. Read it on the UI thread.
+func (j *Jobs) snapshot() *JobsState { return j.state }
