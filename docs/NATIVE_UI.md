@@ -47,7 +47,7 @@ Copied from TechSavageWorks/network-toolkit `internal/nativeui` at commit `91886
 
 These are page layout faults at 1366x768; the native window does not copy them.
 
-- **Network now** (`.sd-status-bw`): the page's pill is 26.6 px high in a 24 px status bar and its panel opens below the pill, off the bottom of the window; the status bar's end also runs past the right edge, hiding Keyboard shortcuts. The native pill keeps inside the bar, and its panel (`NetNow`, `.bw-body` look) opens above the pill when there is no room below.
+- **Network now** (`.sd-status-bw`): the page's pill is 26.6 px high in a 24 px status bar and its panel opens below the pill, off the bottom of the window; the status bar's end also runs past the right edge, hiding Keyboard shortcuts. The native pill keeps inside the bar, and its panel (`NetNow`, `.bw-body` look) opens above the pill when there is no room below. It is live (`screens/localnet.go`, bwRenderPhase4 for `as`): `GET /api/netuse` every 2 s with this computer's totals, trend, share of the link and history, and the Jobs list's transfers (each row that moves data, with its plan, verify passes left out, a row with only a byte count measured between reads). It stays hidden until Jobs has its first read, and Jobs keeps reading every 30 s while another screen shows, as the page's own timer does. Plan settings ends its action row with the same widget for the picked plan's VMs (`mp`, #mpBwBox), and the row wraps as `.dock-row` does.
 
 ## Results so far
 

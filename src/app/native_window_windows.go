@@ -118,7 +118,9 @@ func (app *application) openNativeWindow(address string) bool {
 			want = jobs
 			jobs.Start()
 		} else {
-			jobs.Stop()
+			// The status bar's Network now and the activity keep Jobs'
+			// figures from a slower read, as the page's timer does.
+			jobs.Background()
 		}
 		if st.Area == shell.AreaMigration && tool == "wizard" {
 			want = wizard
@@ -150,6 +152,9 @@ func (app *application) openNativeWindow(address string) bool {
 			}
 		},
 	}, content)
+	// Network now sits in the status bar (#asBwBox, moved there by the page).
+	jobsNet := screens.NewJobsNet(jobs)
+	frame.SetNet(jobsNet.W)
 
 	ui.Motion.HostReason = nativeMotionHostReason()
 
@@ -168,6 +173,8 @@ func (app *application) openNativeWindow(address string) bool {
 				jobs.Post = w.Post
 				wizard.Post = w.Post
 				rep.Post = w.Post
+				jobs.Background()
+				jobsNet.Start()
 				app.mu.Lock()
 				app.nativeWindowOpen = true
 				app.mu.Unlock()

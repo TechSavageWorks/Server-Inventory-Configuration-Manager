@@ -44,8 +44,11 @@ type NetNow struct {
 	// when one is clicked.
 	Targets  []NetTarget
 	OnTarget func(id string)
-	open     *Overlay
-	panel    *netPanel
+	// Off keeps the widget hidden where its host lays it out (the status
+	// bar), until its screen has figures to show.
+	Off   bool
+	open  *Overlay
+	panel *netPanel
 }
 
 // NetTarget is one paired target's button in the open panel.

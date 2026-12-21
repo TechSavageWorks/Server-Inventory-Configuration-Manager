@@ -737,7 +737,9 @@ type PlanSettings struct {
 	err      string
 	loaded   bool
 	selected string
-	busy     bool
+	// net is the plan's Network now.
+	net  *LocalNet
+	busy bool
 
 	pick      *PlanPick
 	empty     *ui.Label
@@ -819,7 +821,16 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.gobar.Tooltip = "Open the cutover checks of each wave still to cut over"
 	s.gobar.Focusable, s.gobar.Cursor, s.gobar.Label = true, ui.CursorHand, "Ready to cut over?"
 	s.gobar.OnOpen = s.openGo
-	actions := ui.HBox(8, s.sync, s.pause, s.edit, s.del, ui.Spacer(), s.gobar)
+	// Network now ends the row (#mpBwBox) for the picked plan's VMs.
+	s.net = newLocalNet(api, s.post, s.relayout, func(*bwMeters, time.Time) ([]bwRow, bool) {
+		if s.state == nil {
+			return nil, false
+		}
+		return planNetRows(s.plan()), true
+	})
+	actions := ui.HBox(8, s.sync, s.pause, s.edit, s.del, ui.Spacer(), s.gobar, s.net.W)
+	// The row wraps as .dock-row does, so Network now never runs off the end.
+	actions.Wrap = true
 	s.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	s.status.Wrap = true
 	s.detail = ui.VBox(8, titleRow, s.bootStrip, s.settings, adviceBox, s.tiles, actions, s.status)
@@ -1198,9 +1209,10 @@ func OpenPlanSettings(x *ui.Ctx, api API, post func(func()), show func(string, m
 	d.Kind, d.Fill = ui.DrawerPane, true
 	// The page reads the plans every 3 s while they show (mpLoad's poll).
 	stop := make(chan struct{})
-	d.OnClose = func() { s.closed = true; close(stop) }
+	d.OnClose = func() { s.closed = true; close(stop); s.net.Stop() }
 	s.Close = d.Open(x)
 	s.Load()
+	s.net.Start()
 	go func() {
 		t := time.NewTicker(3 * time.Second)
 		defer t.Stop()

@@ -29,6 +29,9 @@ func (p *plansAPI) Get(ctx context.Context, path string, out any) error {
 	if path == "/api/plans" {
 		return json.Unmarshal([]byte(plansJSON), out)
 	}
+	if path == "/api/netuse" {
+		return json.Unmarshal([]byte(netUseJSON(path)), out)
+	}
 	return p.fakeAPI.Get(ctx, path, out)
 }
 

@@ -420,7 +420,7 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 		if w > right-left {
 			w = right - left
 		}
-		n.Hidden = w < 160
+		n.Hidden = w < 160 || n.Off
 		n.Layout(x, ui.Rect{X: right - w, Y: r.Y + 2, W: w, H: r.H - 3})
 		s.Children = append(s.Children, n)
 	}

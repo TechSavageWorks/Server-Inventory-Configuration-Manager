@@ -88,7 +88,9 @@ type Jobs struct {
 	keys               []string
 	byKey              map[string]JobRow
 	stop               chan struct{}
-	ctx                *ui.Ctx
+	// bg is set while Background reads every 30 s.
+	bg  bool
+	ctx *ui.Ctx
 	// meter measures each disk's speed between reads (rpMeasure); insp
 	// is the open Drive Inspector.
 	meter *RateMeter
@@ -345,11 +347,10 @@ func indexOf(list []string, s string) int {
 // Start reads /api/servers now and every 4 s while the screen shows, as the
 // page does (asLoad).
 func (j *Jobs) Start() {
-	if j.stop != nil {
+	if j.stop != nil && !j.bg {
 		return
 	}
-	j.stop = make(chan struct{})
-	stop := j.stop
+	j.Stop()
 	if j.Places != nil {
 		go func() {
 			if j.Places.Load() != nil {
@@ -363,13 +364,31 @@ func (j *Jobs) Start() {
 			})
 		}()
 	}
+	j.poll(4 * time.Second)
+}
+
+// Background reads /api/servers every 30 s while another screen shows, as
+// the page's own timer does, so the status bar's Network now and the
+// activity keep their figures.
+func (j *Jobs) Background() {
+	if j.stop != nil && j.bg {
+		return
+	}
+	j.Stop()
+	j.bg = true
+	j.poll(30 * time.Second)
+}
+
+func (j *Jobs) poll(every time.Duration) {
+	j.stop = make(chan struct{})
+	stop := j.stop
 	go func() {
 		for {
 			j.load()
 			select {
 			case <-stop:
 				return
-			case <-time.After(4 * time.Second):
+			case <-time.After(every):
 			}
 		}
 	}()
@@ -381,6 +400,7 @@ func (j *Jobs) Stop() {
 		close(j.stop)
 		j.stop = nil
 	}
+	j.bg = false
 }
 
 func (j *Jobs) load() {
