@@ -77,6 +77,10 @@ func (app *application) openNativeWindow(address string) bool {
 	conv.Relayout = relayout
 	dcs := screens.NewDomainControllers(client)
 	dcs.Relayout = relayout
+	sql := screens.NewSqlMove(client)
+	sql.Relayout = relayout
+	rst := screens.NewRestore(client)
+	rst.Relayout = relayout
 	reports := screens.NewReportsArea(client, jobs.Places)
 	reports.Relayout = relayout
 	upd := screens.NewUpdater(client)
@@ -103,10 +107,16 @@ func (app *application) openNativeWindow(address string) bool {
 	folders := screens.NewReplicateFolders(client)
 	folders.Relayout = relayout
 	folders.Places = jobs.Places
+	// Receive and send disks (screens/diskcopy.go).
+	dk := screens.NewDiskCopy(client)
+	dk.Relayout = relayout
 	rb := screens.NewRollback(client)
 	rb.Relayout = relayout
 	rb.Places = jobs.Places
 	rb.Jobs = jobs
+	fv := screens.NewCopiesFailover(client)
+	fv.Relayout = relayout
+	fv.Jobs = jobs
 	bk := screens.NewBackups(client)
 	bk.Relayout = relayout
 	bk.Places = jobs.Places
@@ -120,6 +130,16 @@ func (app *application) openNativeWindow(address string) bool {
 		jobs.OpenFor("", "", "task:convert")
 	}
 	dcs.OpenJobs = func(key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor("", "", key)
+	}
+	sql.OpenJobs = func(key string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenFor("", "", key)
+	}
+	rst.OpenJobs = func(key string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()
 		jobs.OpenFor("", "", key)
@@ -142,6 +162,11 @@ func (app *application) openNativeWindow(address string) bool {
 	rep.OpenTool = func(tool string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()
+		// "Set up as target receiver" opens the Receive card, as the
+		// web's This computer role does (setVmDiskRole('receive')).
+		if tool == "diskcopy" {
+			dk.ShowReceive()
+		}
 	}
 	rep.NewMigration = func() {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
@@ -175,6 +200,11 @@ func (app *application) openNativeWindow(address string) bool {
 		if strings.HasPrefix(which, "files|") {
 			folders.Pick(strings.TrimPrefix(which, "files|"))
 		}
+		// asListClick: task:restore opens a package, task:servermove the
+		// live move (openRestoreFrom).
+		if which == "restore" || which == "servermove" {
+			rst.OpenFrom(which == "servermove")
+		}
 	}
 	wizard.NewFolderJob = func() {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "files"
@@ -200,9 +230,20 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		hvb.BuildFrom(keys)
 	}
+	// Migrate in New migration (nwStartWithVMs): the wizard on VMs with
+	// the movable ones ticked.
+	disc.MigrateVMs = func(ids []string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
+		show()
+		wizard.StartWithVMs(ids)
+	}
 	disc.OpenReport = func() {
 		st.Area = shell.AreaReport
 		reports.SetView("viewer")
+		show()
+	}
+	fv.OpenTool = func(tool string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()
 	}
 	rb.OpenLive = func(agent, job string) {
@@ -253,6 +294,23 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			dcs.Stop()
 		}
+		// Move SQL databases (#tabSql): reached from New migration and
+		// Replicate servers (showTool('sqlmove')), not the left bar.
+		if st.Area == shell.AreaMigration && tool == "sqlmove" {
+			want = sql
+			sql.Start()
+		} else {
+			sql.Stop()
+		}
+		// Restore and move roles (#tabRestore): reached from New
+		// migration's steps, Replicate servers and Jobs' task rows
+		// (showTool('restore')), not the left bar.
+		if st.Area == shell.AreaMigration && tool == "restore" {
+			want = rst
+			rst.Start()
+		} else {
+			rst.Stop()
+		}
 		if st.Area == shell.AreaReport {
 			want = reports
 			reports.Start()
@@ -270,6 +328,18 @@ func (app *application) openNativeWindow(address string) bool {
 			folders.Start()
 		} else {
 			folders.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "failover" {
+			want = fv
+			fv.Start()
+		} else {
+			fv.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "diskcopy" {
+			want = dk
+			dk.Start()
+		} else {
+			dk.Stop()
 		}
 		if st.Area == shell.AreaMigration && tool == "backups" {
 			want = bk
@@ -446,6 +516,8 @@ func (app *application) openNativeWindow(address string) bool {
 				rep.Post = w.Post
 				conv.Post = w.Post
 				dcs.Post = w.Post
+				sql.Post = w.Post
+				rst.Post = w.Post
 				reports.Post = w.Post
 				role.Post = w.Post
 				role.Start()
@@ -461,8 +533,10 @@ func (app *application) openNativeWindow(address string) bool {
 				hvb.Post = w.Post
 				shares.Post = w.Post
 				folders.Post = w.Post
+				dk.Post = w.Post
 				rb.Post = w.Post
 				bk.Post = w.Post
+				fv.Post = w.Post
 				disc.SetPost(w.Post, relayout)
 				jobs.Background()
 				jobsNet.Start()

@@ -251,49 +251,51 @@ type NewMigration struct {
 	node           string
 	net            map[string]*nwNet
 	filled         string
-	opts           nwOpts
-	sizes          map[string]*VMSize
-	cx             *Cx
-	invVMs         []InvVM
-	planRaw        map[string]any
-	startMode      string
-	startAt        string
-	waveMode       string
-	waves          map[string]int
-	cut            map[int]*nwCut
-	errText        string
-	busy           bool
-	methods        map[string]string
-	rdm            map[string]*nwRdm
-	rdmAgent       []string
-	vddk           *NwVddk
-	vddkAsked      bool
-	vddkFolder     string
-	vddkMsg        string
-	vddkBusy       bool
-	name           string
-	confirmed      bool
-	confirmedFor   string
-	issuesOnly     bool
-	rechecking     bool
-	reviewErr      string
-	recheckedAt    string
-	savingChecks   bool
-	checkMsg       string
-	checkMsgBad    bool
-	planID         string
-	dry            DryRun
-	pf             *PreflightPanel
-	pfClose        func()
-	drafts         []NwDraft
-	draftsAsked    bool
-	draftBusy      bool
-	draftTimer     *time.Timer
-	draftSent      string
-	draftID        string
-	draftName      string
-	draftNote      string
-	saveDraft      *ui.LinkButton
+	// pendingVMs are StartWithVMs' ids waiting for the inventory read.
+	pendingVMs   []string
+	opts         nwOpts
+	sizes        map[string]*VMSize
+	cx           *Cx
+	invVMs       []InvVM
+	planRaw      map[string]any
+	startMode    string
+	startAt      string
+	waveMode     string
+	waves        map[string]int
+	cut          map[int]*nwCut
+	errText      string
+	busy         bool
+	methods      map[string]string
+	rdm          map[string]*nwRdm
+	rdmAgent     []string
+	vddk         *NwVddk
+	vddkAsked    bool
+	vddkFolder   string
+	vddkMsg      string
+	vddkBusy     bool
+	name         string
+	confirmed    bool
+	confirmedFor string
+	issuesOnly   bool
+	rechecking   bool
+	reviewErr    string
+	recheckedAt  string
+	savingChecks bool
+	checkMsg     string
+	checkMsgBad  bool
+	planID       string
+	dry          DryRun
+	pf           *PreflightPanel
+	pfClose      func()
+	drafts       []NwDraft
+	draftsAsked  bool
+	draftBusy    bool
+	draftTimer   *time.Timer
+	draftSent    string
+	draftID      string
+	draftName    string
+	draftNote    string
+	saveDraft    *ui.LinkButton
 
 	// The connection to another Hyper-V host (nw.hvHost, nw.hvUser); the
 	// password is held here only until Connect sends it.
@@ -524,6 +526,10 @@ func (m *NewMigration) load(plans bool) {
 			}
 			if ps != nil {
 				m.plans = ps
+			}
+			if m.pendingVMs != nil && m.inv != nil && m.plans != nil {
+				m.tickVMs(m.pendingVMs)
+				m.pendingVMs = nil
 			}
 			if m.pf != nil {
 				m.pf.SetVMs(m.pfVMs())
@@ -949,6 +955,38 @@ func (m *NewMigration) followSource() {
 	m.srcKey = key
 	if m.step > 0 && m.step < 5 {
 		m.step, m.reached = 0, 0
+	}
+}
+
+// StartWithVMs is nwStartWithVMs: New migration from Discovery's VMs, the
+// source set to VMs and each id ticked that can be moved now. Ids that
+// arrive before the inventory is read are ticked once it is.
+func (m *NewMigration) StartWithVMs(ids []string) {
+	m.source, m.target, m.method, m.filled = "vms", "", "", ""
+	m.reached, m.step = 0, 0
+	m.picks = map[string]bool{}
+	m.pendingVMs = nil
+	if m.inv == nil || m.plans == nil {
+		m.pendingVMs = append([]string{}, ids...)
+	} else {
+		m.tickVMs(ids)
+	}
+	m.render()
+	m.relayout()
+}
+
+func (m *NewMigration) tickVMs(ids []string) {
+	// Settle on this inventory's own ticks first, so render's
+	// followSource keeps these.
+	m.followSource()
+	m.picks = map[string]bool{}
+	used := m.inPlans()
+	for _, id := range ids {
+		for _, vm := range m.vms() {
+			if vm.ID == id && m.pickWhy(vm, used) == "" {
+				m.picks[id] = true
+			}
+		}
 	}
 }
 
