@@ -68,6 +68,9 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		return
 	}
 	limit := 90 * time.Second
+	if input.Action == "dcpartner" {
+		limit = 4 * time.Minute // rule 359: remote service managers answer slowly
+	}
 	if input.Action == "dcsysvol" {
 		limit = 20 * time.Minute // the SYSVOL steps wait for DFS Replication
 	}
@@ -85,7 +88,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		}
 	}
 	var fixRow []acCheck
-	if (input.Action == "dcsysvol" || input.Action == "dcdns") && facts.Identity == "moved" && facts.Answered {
+	if (input.Action == "dcsysvol" || input.Action == "dcdns" || input.Action == "dcpartner") && facts.Identity == "moved" && facts.Answered {
 		// Rule 302's two fixes on a moved DC; the rows below show the result.
 		fixRow = append(fixRow, a.dcAfterFix(ctx, console, input.Agent, input.Job, acTarget(facts), input.Action))
 	}

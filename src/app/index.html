@@ -7694,7 +7694,12 @@ html body .footer.status-bar .status-versions, html body .footer.status-bar .sta
 :root[data-theme="dark"] #statusTheme::after { content: "Theme: Dark"; }
 .footer.status-bar .sd-status-bw { margin-right: 8px; }
 /* Network now in the status bar opens upward: the toolbar popover opens down, which put it below the window (James 2026-12-21, "clicking the network now at the bottom does nothing"). */
-.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; z-index: 70; max-height: min(420px, calc(100vh - 90px)); }
+.footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; z-index: 70; }
+/* Network now popovers never scroll (James 2026-12-21, "Network display should never have to scroll"): the status bar's nowrap no longer reaches them, text wraps inside the popover's width and the list shows the busiest rows that fit (BW_POP_ROWS). */
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body { white-space: normal; max-height: none; overflow: visible; }
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-scale, .bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-note { overflow-wrap: anywhere; }
+.bw-host.as-bw-inline .bw-panel[open] > .bw-body .bw-keys { flex-wrap: wrap; }
+.bw-host.as-bw-inline .bw-list li.bw-more { color: #5b6b7f; font-size: max(10.5px, calc(11 * var(--fz))); }
 .footer.status-bar .sd-status-bw .bw-panel[open] > .bw-body.bw-pop-left { left: 0; right: auto; }
 .footer.status-bar .sd-status-bw .bw-panel > summary::after { transform: rotate(-135deg); margin-top: 2px; }
 .footer.status-bar .sd-status-bw .bw-panel[open] > summary::after { transform: rotate(45deg); margin-top: -2px; }
@@ -29330,7 +29335,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   var RDY_STATUS={pass:['ok','Pass'],warn:['warn','Review'],fail:['block','Fail'],unknown:['unknown','Unknown'],stale:['warn','Stale'],na:['ok','Not needed'],exception:['warn','Accepted'],pending:['unknown','At cutover']};
   var RDY_DECISION={ready:'Ready to cut over',review:'Ready after review',blocked:'Cutover blocked',done:'Cut over'};
   var rdyEx=null;
-  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
+  var RDY_ACTIONS={ahead:'Check before cutover',secsweep:'Run it now',refreshpass:'Run a refresh pass now',swapcheck:'Check again',swapdrivers:'Download the drivers',rolecheck:'Check again',rolestops:'Add them to the stop list',dcpartnerstart:'Start it',dcsysvolon:'Turn it on',dcsysvoloff:'Turn it off'};
   function rdyFor(agent,id){var m=rpState&&rpState.readiness;return m?(m[agent+'/'+id]||null):null;}
   function rdyBlockText(res){var n=vmArr(res&&res.checks).filter(function(c){return c.required&&(c.status==='fail'||c.status==='unknown'||c.status==='stale');}).map(function(c){return c.title.toLowerCase();});return n.length?'these required checks have not passed: '+n.join(', ')+'.':'its readiness is blocked.';}
   function rdyDraw(box,res,opts){
@@ -29453,7 +29458,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   document.addEventListener('click',function(e){
     var b=e.target.closest&&e.target.closest('[data-rdy-act]');if(!b||!rpDetail){return;}
     var act=b.getAttribute('data-rdy-act'),agent=rpDetail.agent,id=rpDetail.id;b.disabled=true;
-    vmSetStatus('rpDetailsStatus',{ahead:'Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.',secsweep:'Comparing every item\'s permissions with the old server in the background. This can take a while; the result shows here.',refreshpass:'Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.',swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
+    vmSetStatus('rpDetailsStatus',{ahead:'Checking ahead of the cutover, one check at a time in the background. Each result shows here when it is done.',secsweep:'Comparing every item\'s permissions with the old server in the background. This can take a while; the result shows here.',refreshpass:'Starting a refresh pass to record a journal checkpoint. The result shows here when the pass is done.',swapdrivers:'Downloading the drivers, then checking this computer again. This can take several minutes; the result shows here.',rolecheck:'Reading the old server\'s roles again. The result shows here in a minute.',rolestops:'Adding the services to the stop list.',dcpartnerstart:'Starting SYSVOL replication on the other domain controllers, then reading the roles again.',dcsysvolon:'Turning on Make SYSVOL authoritative on the moved server.',dcsysvoloff:'Turning off Make SYSVOL authoritative on the moved server.'}[act]||'Checking the Windows swap again. The result shows here in a minute.',false);
     rdyPost({agent:agent,id:id,action:act},function(err){b.disabled=false;if(err){vmSetStatus('rpDetailsStatus',err,true);}});
   });
   function rdyExHide(){rdyEx=null;actShow(byId('rdyExForm'),false);}
@@ -33518,6 +33523,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
             db.disabled=true;db.textContent=sys?'Working... (up to 15 minutes)':'Removing...';var k=rpcoKey(c);
             request('POST','/api/repl/aftercut',{agent:c.agent,job:c.id,action:x.fix},function(err,data){acCache[k]={at:Date.now(),err:err||'',checks:err?null:vmArr(data&&data.checks)};var rs=byId('rpcoResults');if(rs&&rpcoCurrent===c){acDraw(rs,c,acCache[k]);}});});});
         dr.appendChild(db);box.appendChild(dr);}
+      // Rule 359: start SYSVOL replication on the other DCs, then the rows again.
+      if(x.fix==='dcpartner'){var pr=el('div','about-actions'),pb=el('button','primary-button','Start it');pb.type='button';pb.setAttribute('data-ac-dcfix','dcpartner');
+        pb.addEventListener('click',function(){pb.disabled=true;pb.textContent='Starting...';var k=rpcoKey(c);
+          request('POST','/api/repl/aftercut',{agent:c.agent,job:c.id,action:'dcpartner'},function(err,data){acCache[k]={at:Date.now(),err:err||'',checks:err?null:vmArr(data&&data.checks)};var rs=byId('rpcoResults');if(rs&&rpcoCurrent===c){acDraw(rs,c,acCache[k]);}});});
+        pr.appendChild(pb);box.appendChild(pr);}
       // Rule 296: the read of every copied file on the moved server (the
       // cutover's "after" check) offers Check again: it reads how far a running
       // read got, and reads every copied file again once it ended.
@@ -46556,6 +46566,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     return d;
   }
 
+  var BW_POP_ROWS = 6;
   function bwRenderPhase4(host) {
     var kind = host.getAttribute('data-bw') || '';
     var effScope = kind === 'rp' ? bwRpEffectiveScope() : 'local';
@@ -46888,6 +46899,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if (!rows.length) {
       list.appendChild(el('li', 'bw-none', focusTid ? 'Nothing is moving data to this target right now.' : 'Nothing is moving data right now.'));
     }
+    // A popover never scrolls (James 2026-12-21): it lists the busiest rows
+    // that fit and counts the rest on one line.
+    var moreRows = 0;
+    if (host.classList.contains('as-bw-inline') && rows.length > BW_POP_ROWS) {
+      rows = rows.slice().sort(function (a, b) { return (Number(b[1]) || 0) - (Number(a[1]) || 0); });
+      moreRows = rows.length - BW_POP_ROWS;
+      rows = rows.slice(0, BW_POP_ROWS);
+    }
     rows.forEach(function (r) {
       var li = el('li');
       li.setAttribute('data-bw-row', '');
@@ -46910,6 +46929,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
         : (r[2] || 'Idle')));
       list.appendChild(li);
     });
+    if (moreRows) {
+      list.appendChild(el('li', 'bw-more', moreRows + ' more, each moving less than the ones above'));
+    }
     d.querySelector('.bw-note').textContent = noteText;
   }
 

@@ -296,6 +296,32 @@ func (a *application) dcAfterFix(ctx context.Context, console *replConsole, agen
 		}
 		msg, _ := r["message"].(string)
 		row.Result, row.Evidence = "pass", orText(msg, "Done.")
+	case "dcpartner":
+		// Rule 359: start SYSVOL replication on the moved DC's partners.
+		row.Name = "Start SYSVOL replication on the other DCs"
+		client, err := console.Client(agent)
+		if err != nil {
+			row.Result, row.Evidence = "fail", "The moved server's agent did not answer: "+err.Error()+"."
+			return row
+		}
+		rctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		after, err := a.lrReadNow(rctx, client, agent, job)
+		cancel()
+		if err != nil || after == nil || after.DC == nil {
+			row.Result, row.Evidence = "fail", "The moved DC's partners could not be read again"+lrWhy(errText(err))+"."
+			return row
+		}
+		started, failed := dcStartPartners(ctx, after)
+		title := dcServiceTitle(dcPartnerService(after.DC))
+		switch {
+		case len(failed) > 0:
+			row.Result, row.Evidence = "fail", title+" was not started on "+strings.Join(failed, ", ")+". Start it there by hand (services.msc)."
+		case len(started) == 0:
+			row.Result, row.Evidence = "pass", title+" was not stopped on any other DC any more; nothing was started."
+		default:
+			a.replLog("Cutover of " + job + ": started " + title + " on " + strings.Join(started, ", ") + ".")
+			row.Result, row.Evidence = "pass", "Started "+title+" on "+strings.Join(started, ", ")+". The moved DC's SYSVOL syncs from it within minutes (DFS Replication event 4604)."
+		}
 	case "dcdns":
 		row.Name = "Remove old addresses from DNS"
 		client, err := console.Client(agent)
