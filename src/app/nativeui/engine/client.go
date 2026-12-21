@@ -48,7 +48,13 @@ type Error struct {
 	// CanElevate is set when the refusal can be retried with Windows'
 	// administrator approval (a Wi-Fi key read).
 	CanElevate bool
+	// Body is the refusal's JSON, for routes whose refusal carries data
+	// (a certificate to trust, a capacity comparison).
+	Body []byte
 }
+
+// ErrBody is the refusal's JSON (screens read it without importing engine).
+func (e *Error) ErrBody() []byte { return e.Body }
 
 func (e *Error) Error() string {
 	if e.Message != "" {
@@ -83,7 +89,7 @@ func (c *Client) request(ctx context.Context, method, path string, body any) (*h
 
 func readError(res *http.Response) error {
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
-	e := &Error{Status: res.StatusCode}
+	e := &Error{Status: res.StatusCode, Body: b}
 	var v struct {
 		Error   string `json:"error"`
 		Message string `json:"message"`

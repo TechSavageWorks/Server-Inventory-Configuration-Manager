@@ -342,6 +342,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			r.openCutoverSettings(agentID, jobID, nil)
 		}})
 	}
+	if t, _, _ := r.growJobInfo(agentID, jobID); t != "" && !busy {
+		acts = append(acts, &ui.Task{Text: "Extend target drive…", Icon: "disk", Disabled: off, Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { r.growJob(agentID, jobID) }})
+	}
 	if ownOther && own.Stale {
 		acts = append(acts, &ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})
 	}

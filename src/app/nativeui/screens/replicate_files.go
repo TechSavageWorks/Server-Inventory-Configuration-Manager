@@ -98,9 +98,7 @@ func (e *rpEditor) buildFiles() {
 	help := formHelp("These drives are copied as files with Windows' own robocopy into volumes of the target server that only need room for the data they use, so the target never holds the data twice. Pick a volume for each drive, or make one on an empty disk. A volume already filled by hand is used as it is: only changes are sent. The job keeps them in step on its own schedule, and its Cut over makes the last copy and gives each volume the old drive's letter.")
 	f.source = formInput("SERVER01", 0)
 	f.read = ui.SecondaryButton("Read its drives", "", f.readDrives)
-	f.grow = ui.SecondaryButton("Extend target drive…", "", nil)
-	f.grow.Disabled = true
-	f.grow.Tooltip = "The Extend a drive window comes next in the native window."
+	f.grow = ui.SecondaryButton("Extend target drive…", "", func() { f.e.growDrive("") })
 	f.forget = ui.SecondaryButton("Forget…", "", f.askForget)
 	f.forget.Disabled = true
 	btns := ui.HBox(8, f.read, f.grow, f.forget)
@@ -744,9 +742,8 @@ func (f *rpFiles) render() {
 			goes = append(goes, f.destSelect(p, pairs, st, running))
 		}
 		if gl := growLetter(p); gl != "" && (!p.System || pl.SystemMethod == "files") {
-			g := ui.NewLinkButton("Extend "+gl+":…", nil)
-			g.Disabled = true
-			g.Tooltip = "Extend " + gl + ": on the Windows target. The Extend a drive window comes next in the native window."
+			g := ui.NewLinkButton("Extend "+gl+":…", func() { e.growDrive(gl) })
+			g.Tooltip = "Extend " + gl + ": on the Windows target. Connect to Scale here if the virtual disk needs more space."
 			goes = append(goes, g)
 		}
 		s := stateText(p, pl, dest, now)

@@ -60,6 +60,8 @@ type VSPair struct {
 	FileSystem         string         `json:"fileSystem"`
 	UsedBytes          int64          `json:"usedBytes"`
 	TotalBytes         int64          `json:"totalBytes"`
+	DestTotal          int64          `json:"destTotal"`
+	Base               int64          `json:"base"`
 	ShadowStorageBytes int64          `json:"shadowStorageBytes"`
 	Dest               string         `json:"dest"`
 	DestUsed           int64          `json:"destUsed"`
