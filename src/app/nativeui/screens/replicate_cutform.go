@@ -983,8 +983,8 @@ func (w *cutWin) doCut() {
 	prompt := []string{r.svcCutSummary(w.agent, j)}
 	if iso := r.isoFor(w.agent, w.job); iso != nil {
 		extra["isolation"] = iso.ID
-		// The page sends the record's own version, which records do not
-		// carry; the console checks the client access version.
+		// The console checks the client access version (the page reads the
+		// same number from the state's isolation index).
 		if iso.Access != nil {
 			extra["accessVersion"] = iso.Access.Version
 		}
