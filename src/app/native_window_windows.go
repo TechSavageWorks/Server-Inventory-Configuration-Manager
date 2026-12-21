@@ -103,6 +103,9 @@ func (app *application) openNativeWindow(address string) bool {
 	folders := screens.NewReplicateFolders(client)
 	folders.Relayout = relayout
 	folders.Places = jobs.Places
+	// Receive and send disks (screens/diskcopy.go).
+	dk := screens.NewDiskCopy(client)
+	dk.Relayout = relayout
 	rb := screens.NewRollback(client)
 	rb.Relayout = relayout
 	rb.Places = jobs.Places
@@ -142,6 +145,11 @@ func (app *application) openNativeWindow(address string) bool {
 	rep.OpenTool = func(tool string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, tool
 		show()
+		// "Set up as target receiver" opens the Receive card, as the
+		// web's This computer role does (setVmDiskRole('receive')).
+		if tool == "diskcopy" {
+			dk.ShowReceive()
+		}
 	}
 	rep.NewMigration = func() {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
@@ -270,6 +278,12 @@ func (app *application) openNativeWindow(address string) bool {
 			folders.Start()
 		} else {
 			folders.Stop()
+		}
+		if st.Area == shell.AreaMigration && tool == "diskcopy" {
+			want = dk
+			dk.Start()
+		} else {
+			dk.Stop()
 		}
 		if st.Area == shell.AreaMigration && tool == "backups" {
 			want = bk
@@ -461,6 +475,7 @@ func (app *application) openNativeWindow(address string) bool {
 				hvb.Post = w.Post
 				shares.Post = w.Post
 				folders.Post = w.Post
+				dk.Post = w.Post
 				rb.Post = w.Post
 				bk.Post = w.Post
 				disc.SetPost(w.Post, relayout)
