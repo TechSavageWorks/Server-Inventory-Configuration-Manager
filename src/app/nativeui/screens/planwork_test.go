@@ -42,3 +42,16 @@ func TestPlanWorkAndHint(t *testing.T) {
 		t.Fatalf("%+v", n)
 	}
 }
+
+func TestRoleCheckRowProgress(t *testing.T) {
+	var pm PlansMore
+	_ = json.Unmarshal([]byte(`{"plans":[{"id":"p1","vms":[{"id":"v3","name":"SQL01","state":"done","roles":["sql"]}]}]}`), &pm)
+	after := &AfterCutover{}
+	_ = json.Unmarshal([]byte(`{"roleChecks":[{"vm":"SQL01","roles":["sql"],"state":"running","tries":2,"maxTries":30,"message":"Checking SQL Server."}]}`), after)
+	j := NewJobs(&fakeAPI{})
+	j.plansMore, j.after = &pm, after
+	r := j.withPlan(JobRow{Kind: "plan", Plan: "p1", VM: "v3", State: "cutover", Percent: -1})
+	if n := Now(r); !n.Stack || n.Top != "Checking SQL Server again" || n.Sub != "Try 2 of 30" || !n.Busy {
+		t.Fatalf("%+v", n)
+	}
+}

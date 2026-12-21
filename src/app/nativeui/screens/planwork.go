@@ -476,6 +476,27 @@ func (j *Jobs) withPlan(r JobRow) JobRow {
 		return r
 	}
 	r.Work = RowWork(*v, p, j.plansMore, j.after)
+	// A running role check shows its own bar, try count and words in the
+	// row (rcRowProgress): the new VM's after a cutover, or the test VM's.
+	rcName := ""
+	if r.State == "cutover" {
+		rcName = v.Name
+	} else if v.Test != nil && v.Test.Name != "" && v.State != "done" {
+		rcName = v.Test.Name
+	}
+	if rcName != "" && j.after != nil {
+		for i := range j.after.RoleChecks {
+			if strings.EqualFold(j.after.RoleChecks[i].VM, rcName) {
+				if pg := rcProgress(&j.after.RoleChecks[i], j.Now()); pg != nil {
+					title := pg.text
+					if len(pg.bits) > 0 {
+						title += " · " + strings.Join(pg.bits, " · ")
+					}
+					r.Work = &Step{Short: pg.short, Text: title, Busy: true, Own: true, Sub: pg.tries}
+				}
+			}
+		}
+	}
 	r.PlanHint, r.PlanTone, r.PlanTitle = PlanRowHint(*v, p, j.after, j.Now())
 	if r.State == "cutover" {
 		// A cut-over VM's words are its checklist's headline (asRowHint).

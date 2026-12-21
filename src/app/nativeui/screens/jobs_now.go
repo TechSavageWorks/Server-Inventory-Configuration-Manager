@@ -16,7 +16,10 @@ import (
 
 // Step is mpLivePhase's answer for a row's running copy round.
 type Step struct {
-	Text, Short  string
+	Text, Short string
+	// Sub, when set, is the small line under the bar as it is (the role
+	// checks' try count, rcRowProgress).
+	Sub          string
 	Pct          int
 	Busy, Verify bool
 	Own          bool
@@ -291,6 +294,9 @@ func Now(r JobRow) NowCell {
 		n.Sub = strings.Join(keep, " · ")
 		if len(keep) == 0 && w.Busy {
 			n.Sub = "Working…"
+		}
+		if w.Sub != "" {
+			n.Sub = w.Sub
 		}
 		n.Title = w.Text
 		return n
