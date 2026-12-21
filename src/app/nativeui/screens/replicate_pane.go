@@ -338,6 +338,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 				r.openEditor(agentID, &j)
 			}
 		}})
+		acts = append(acts, &ui.Task{Text: "Cutover settings…", Icon: "settings", Disabled: off, Tooltip: "The network, DNS, computer name and shadow copy plan for this job's cutover.", OnClick: func() {
+			r.openCutoverSettings(agentID, jobID, nil)
+		}})
 	}
 	if ownOther && own.Stale {
 		acts = append(acts, &ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})

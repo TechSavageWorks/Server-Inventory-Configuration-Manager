@@ -69,6 +69,8 @@ type Replicate struct {
 	add *rpAdd
 	// editor is the open job editor.
 	editor *rpEditor
+	// rpco is the open Cutover settings.
+	rpco *rpcoCtx
 }
 
 type rpConfirmUI struct {

@@ -42,6 +42,9 @@ func (a *rpAPI) Get(ctx context.Context, path string, out any) error {
 	case "/api/repl/volsync":
 		return json.Unmarshal([]byte(`{"ok":true}`), out)
 	}
+	if strings.HasPrefix(path, "/api/repl/jobdns?") {
+		return json.Unmarshal([]byte(`{"ok":true,"entry":{"settings":{"enabled":false,"auto":true},"plan":{"network":"keep","storage":"review"}}}`), out)
+	}
 	return a.fakeAPI.Get(ctx, path, out)
 }
 
@@ -201,6 +204,15 @@ func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 	}
 	if path == "/api/repl/job" && m["action"] == "save" {
 		return json.Unmarshal([]byte(`{"job":{"spec":{"id":"j9","name":"web03 to HV01"},"status":{"state":"idle"}}}`), out)
+	}
+	if path == "/api/repl/jobdns" && m["action"] == "save" {
+		b, _ := json.Marshal(map[string]any{"ok": true, "entry": map[string]any{"settings": m["settings"], "plan": m["plan"]}})
+		return json.Unmarshal(b, out)
+	}
+	if path == "/api/repl/vss" && m["action"] == "inspect" {
+		return json.Unmarshal([]byte(`{"source":{"computer":"SQL01","volumes":[]},"plan":{"volumes":[
+		 {"letter":"D","source":{"letter":"D","diffArea":{"maxBytes":10737418240,"usedBytes":2147483648},"shadows":{"previousVersions":4},"schedule":{"enabled":true}},
+		  "target":{"letter":"D","totalBytes":214748364800,"freeBytes":161061273600,"diffArea":{}},"recommended":true,"suggestedCapBytes":10737418240}]}}`), out)
 	}
 	if path == "/api/repl/findagents" {
 		return json.Unmarshal([]byte(`{"agents":[
@@ -646,4 +658,67 @@ func TestReplicateVerifyReplication(t *testing.T) {
 		}
 		return false
 	})
+}
+
+func TestReplicateCutoverSettings(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	_, j, _ := r.job("a1", "j1")
+	e := r.openEditor("a1", &j)
+	q.drain(func() bool { return e.disks != nil })
+	e.openCutover()
+	c := r.rpco
+	q.drain(func() bool { return !c.save.Disabled && len(c.driveGB) == 1 })
+	if c.network.Value != "keep" || c.storage.Value != "review" || !c.changeBox.Hidden {
+		t.Fatalf("filled %q %q %v", c.network.Value, c.storage.Value, c.changeBox.Hidden)
+	}
+	// A different address with DNS needs the DNS server and the mask.
+	c.network.Value = "change"
+	c.network.OnChange("change")
+	c.address.SetValue("192.0.2.40")
+	c.dns.Checked = true
+	c.dns.OnChange(true)
+	c.dnsServer.SetValue("dc01.example.com")
+	c.doSave()
+	if !strings.Contains(c.status.Text, "subnet mask") {
+		t.Fatalf("status %q", c.status.Text)
+	}
+	c.address.SetValue("192.0.2.40/24")
+	c.host.SetValue("sql01.example.com")
+	c.storage.Value = "custom"
+	c.storage.OnChange("custom")
+	if c.driveGB["D"].Base().Hidden {
+		t.Fatal("custom limit hidden")
+	}
+	c.driveGB["D"].SetValue("12")
+	c.driveSched["D"].Checked = true
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-cutover-settings")
+	c.doSave()
+	if e.cutover == nil {
+		t.Fatalf("not used: %q", c.status.Text)
+	}
+	if e.cutover.Plan.Network != "change" || !e.cutover.Settings.Enabled || e.cutover.Plan.Drives["D"].GB != 12 || !e.cutover.Plan.Drives["D"].Schedule {
+		t.Fatalf("draft %+v", e.cutover)
+	}
+	// Saving the job saves the plan with it.
+	e.saveJob()
+	q.drain(func() bool {
+		for _, p := range api.posted() {
+			if p["_path"] == "/api/repl/jobdns" && p["action"] == "save" {
+				return true
+			}
+		}
+		return false
+	})
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/repl/jobdns" {
+			if p["job"] != "j9" || p["settings"].(map[string]any)["newAddress"] != "192.0.2.40/24" {
+				t.Fatalf("persist %v", p)
+			}
+		}
+	}
 }

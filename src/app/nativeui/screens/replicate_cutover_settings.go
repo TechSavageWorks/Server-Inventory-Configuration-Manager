@@ -1,0 +1,774 @@
+package screens
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Cutover settings (#rpcoDialog, rpcoOpen and rpcoSave): the plan saved
+// with a job for its cutover. Will the server keep its IP address (and the
+// DNS records to move if not), the computer name after a live move, and
+// what happens to shadow copies and Previous Versions. From the job
+// editor the choices are a draft saved with the job; for a saved job they
+// are saved at once through /api/repl/jobdns.
+
+// RpcoDrive is cutoverDrive.
+type RpcoDrive struct {
+	GB       float64 `json:"gb,omitempty"`
+	Schedule bool    `json:"schedule,omitempty"`
+}
+
+// RpcoPlan is repl_cutover_plan.go's cutoverPlan.
+type RpcoPlan struct {
+	Network  string               `json:"network"`
+	Address  string               `json:"address,omitempty"`
+	Storage  string               `json:"storage"`
+	Drives   map[string]RpcoDrive `json:"drives,omitempty"`
+	Checked  map[string]bool      `json:"checked,omitempty"`
+	Target   string               `json:"target,omitempty"`
+	Revision uint64               `json:"revision,omitempty"`
+	Name     string               `json:"name,omitempty"`
+	NewName  string               `json:"newName,omitempty"`
+}
+
+// RpcoSettings is repl_jobdns.go's jdSettings.
+type RpcoSettings struct {
+	Enabled    bool   `json:"enabled"`
+	Server     string `json:"server"`
+	Zone       string `json:"zone"`
+	HostName   string `json:"hostName"`
+	OldAddress string `json:"oldAddress,omitempty"`
+	NewAddress string `json:"newAddress"`
+	Auto       bool   `json:"auto"`
+	Approved   string `json:"approved,omitempty"`
+	ApprovedAt string `json:"approvedAt,omitempty"`
+}
+
+// RpcoEntry is GET /api/repl/jobdns's entry.
+type RpcoEntry struct {
+	Settings RpcoSettings `json:"settings"`
+	Plan     *RpcoPlan    `json:"plan"`
+	Status   struct {
+		State   string `json:"state"`
+		Record  string `json:"record"`
+		Undone  bool   `json:"undone"`
+		Preview *struct {
+			Hash  string `json:"hash"`
+			Block string `json:"block"`
+		} `json:"preview"`
+	} `json:"status"`
+}
+
+// rpcoDefault is rpcoDefault: the saved plan, or the one its DNS settings imply.
+func rpcoDefault(e RpcoEntry) RpcoPlan {
+	p := RpcoPlan{Network: "later", Storage: "review", Drives: map[string]RpcoDrive{}, Checked: map[string]bool{}}
+	if e.Settings.Enabled {
+		p.Network = "change"
+	}
+	p.Address = e.Settings.NewAddress
+	if e.Plan != nil {
+		q := *e.Plan
+		if q.Network == "" {
+			q.Network = p.Network
+		}
+		if q.Storage == "" {
+			q.Storage = p.Storage
+		}
+		if q.Address == "" {
+			q.Address = p.Address
+		}
+		if q.Drives == nil {
+			q.Drives = map[string]RpcoDrive{}
+		}
+		if q.Checked == nil {
+			q.Checked = map[string]bool{}
+		}
+		p = q
+	}
+	return p
+}
+
+var rpcoNameRe = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+var rpcoDigitsRe = regexp.MustCompile(`^\d+$`)
+
+// rpcoNameProblem is rpcoNameProblem (cxComputerNameProblem).
+func rpcoNameProblem(n string) string {
+	switch {
+	case n == "":
+		return "Type the new computer name."
+	case len(n) > 15:
+		return "A Windows computer name has at most 15 characters."
+	case !rpcoNameRe.MatchString(n):
+		return "A computer name may use only letters, digits and hyphens."
+	case strings.HasPrefix(n, "-") || strings.HasSuffix(n, "-"):
+		return "A computer name cannot start or end with a hyphen."
+	case rpcoDigitsRe.MatchString(n):
+		return "A computer name cannot be only digits."
+	}
+	return ""
+}
+
+// rpcoCtx is rpcoCurrent.
+type rpcoCtx struct {
+	r      *Replicate
+	agent  string
+	id     string
+	editor *rpEditor
+	plan   RpcoPlan
+	set    RpcoSettings
+	dirty  bool
+	closed bool
+	audit  *VSSAnswer
+
+	server, target, sourceIP, targetName string
+	linux, live                          bool
+
+	d                          *ui.Drawer
+	closeFn                    func()
+	network                    *ui.Select
+	changeBox                  *ui.Box
+	address                    *ui.TextField
+	dns                        *ui.Checkbox
+	dnsBox                     *ui.Box
+	dnsServer, host, zone, old *ui.TextField
+	auto                       *ui.Checkbox
+	netNote                    *ui.Label
+	nameBox                    *ui.Box
+	name                       *ui.Select
+	newName                    *ui.TextField
+	newNameF                   ui.Widget
+	nameNote                   *ui.Label
+	storageCard                *ui.Box
+	storage                    *ui.Select
+	drives                     *ui.Box
+	driveGB                    map[string]*ui.TextField
+	driveSched                 map[string]*ui.Checkbox
+	auditNote                  *ui.Label
+	status                     *ui.Label
+	save                       *ui.Button
+}
+
+// openCutoverSettings is rpcoOpen(editor, false). From the editor the
+// choices stay a draft until the job is saved.
+func (r *Replicate) openCutoverSettings(agent, id string, e *rpEditor) *rpcoCtx {
+	if r.ctx == nil {
+		return nil
+	}
+	c := &rpcoCtx{r: r, agent: agent, id: id, editor: e, driveGB: map[string]*ui.TextField{}, driveSched: map[string]*ui.Checkbox{}}
+	c.context()
+	c.build()
+	if e != nil && e.cutover != nil {
+		c.fill(*e.cutover)
+		return c
+	}
+	c.status.Text = "Loading saved settings..."
+	c.save.Disabled = true
+	c.get(func(err error, entry RpcoEntry) {
+		if c.closed {
+			return
+		}
+		c.status.Text = ""
+		if err != nil {
+			c.say(err.Error(), true)
+			return
+		}
+		c.fill(entry)
+	})
+	return c
+}
+
+// context is rpcoContext.
+func (c *rpcoCtx) context() {
+	r := c.r
+	a, _ := r.agent(c.agent)
+	var j *RpJob
+	if _, jj, ok := r.job(c.agent, c.id); ok {
+		j = &jj
+	}
+	var pl *VSPlan
+	if r.vs != nil && j != nil {
+		pl = r.vs.PlanFor(c.agent, c.id)
+	}
+	switch {
+	case pl != nil && pl.Source != "":
+		c.server = pl.Source
+	case a.Live.Computer != "":
+		c.server = a.Live.Computer
+	case a.Name != "":
+		c.server = a.Name
+	default:
+		c.server = vssHostOf(a.Address)
+	}
+	if c.editor != nil {
+		addr, _, _ := c.editor.fields.Values()
+		if c.editor.useLocal || rpIsLocalAddress(addr) {
+			c.target = "local"
+		} else {
+			c.target = vssHostOf(addr)
+		}
+	} else if j != nil {
+		c.target = r.vssTarget(*j)
+	}
+	c.sourceIP = vssHostOf(a.Address)
+	c.linux = rpLinuxRe.MatchString(a.Live.Platform + " " + a.OS)
+	c.live = pl != nil || (j != nil && j.Spec.FilesOnly) || (c.editor != nil && c.editor.filesWanted())
+	if c.editor == nil && c.live && c.target != "local" && c.server != "" && j != nil && j.Status.State == "cut-over" {
+		c.target = c.server
+	}
+	name := ""
+	if j != nil {
+		if t := rpTargetForJob(r.state.Targets, *j); t != nil {
+			name = t.Name
+			if t.Live.Info != nil && t.Live.Info.Computer != "" {
+				name = t.Live.Info.Computer
+			}
+		}
+	}
+	if name == "" {
+		if c.target == "local" {
+			name = r.localInfo().Computer
+		} else {
+			name = c.target
+		}
+	}
+	c.targetName = strings.ToUpper(strings.Split(name, ".")[0])
+}
+
+// vssTarget is vssTargetHint: where the job's copy runs after cutover.
+func (r *Replicate) vssTarget(j RpJob) string {
+	if rpIsLocalAddress(j.Spec.Receiver.Address) {
+		return "local"
+	}
+	return vssHostOf(j.Spec.Receiver.Address)
+}
+
+func (c *rpcoCtx) say(t string, bad bool) {
+	c.status.Text = t
+	c.status.Tone = ui.ToneMuted
+	if bad {
+		c.status.Tone = ui.ToneBad
+	}
+	c.status.Hidden = t == ""
+	c.r.relayout()
+}
+
+func (c *rpcoCtx) build() {
+	r := c.r
+	title := "Cutover settings"
+	name := ""
+	if c.editor != nil {
+		name = strings.TrimSpace(c.editor.name.Value)
+	} else if _, j, ok := r.job(c.agent, c.id); ok {
+		name = j.Spec.Name
+	}
+	if name != "" {
+		title += " - " + name
+	}
+	intro := "Save the plan now. Review DNS before cutover and confirm shadow copy changes after startup."
+	switch {
+	case c.editor != nil:
+		intro = "Optional. Save these choices with the job. No changes are made to either server."
+	case r.editor != nil:
+		intro = "Saving here leaves other changes to the job unsaved."
+	}
+
+	// Network and DNS.
+	c.network = pageSelect([]ui.Option{{Value: "later", Text: "Decide at cutover"}, {Value: "keep", Text: "Keep the existing IP address"}, {Value: "change", Text: "Use a different IP address"}}, "later")
+	c.address = formInput("192.0.2.20/24", 0)
+	c.dns = ui.NewCheckbox("Update DNS records for this address", false, nil)
+	c.dnsServer = formInput("dc01.example.com", 0)
+	c.host = formInput("app01.example.com", 0)
+	c.zone = formInput("example.com", 0)
+	c.old = formInput("Look up in DNS", 0)
+	c.auto = ui.NewCheckbox("Apply approved records automatically at supported cutovers", true, nil)
+	c.dnsBox = ui.VBox(8,
+		endRow(grow(formField("Windows DNS server", c.dnsServer)), grow(formField("Server DNS name", c.host))),
+		endRow(grow(formField("Zone if using a short name", c.zone)), grow(formField("Current IP (optional)", c.old))),
+		c.auto, formHelp("Save first, then preview and approve the exact records. Rollback uses the saved original records."))
+	c.changeBox = ui.VBox(8, formField("New IPv4 address and subnet mask", c.address),
+		formHelp("Configure this address on the new server separately. This plan does not change network adapters."), c.dns, c.dnsBox)
+	c.netNote = formHelp("")
+	c.name = pageSelect([]ui.Option{{Value: "source", Text: "Keep the old server's name"}, {Value: "target", Text: "Keep the new server's name"}, {Value: "new", Text: "Give it a new name"}}, "source")
+	c.newName = formInput("APP02", 0)
+	c.newNameF = formField("New computer name", c.newName)
+	c.nameNote = formHelp("")
+	c.nameBox = ui.VBox(8, formField("Computer name after the move", c.name), c.newNameF, c.nameNote)
+	src := ""
+	if c.sourceIP != "" {
+		src = "Source connection - " + c.sourceIP
+	}
+	head := ui.HBox(8, ui.Text("Network and DNS", 12.5, ui.WeightBold, ui.ToneText), ui.Spacer(), formHelp(src))
+	head.Align = ui.AlignCenter
+	netKids := []ui.Widget{head, formField("Will the server keep its IP address?", c.network), c.changeBox, c.netNote, c.nameBox}
+	if c.editor == nil {
+		jd := ui.SecondaryButton("Review DNS records and rollback", "", nil)
+		jd.Disabled = true
+		jd.Tooltip = "The DNS at cutover window comes next in the native window."
+		netKids = append(netKids, jd)
+	}
+	netCard := rpcoCard(netKids...)
+
+	// Shadow copies and Previous Versions.
+	c.storage = pageSelect([]ui.Option{{Value: "review", Text: "Review recommendations"}, {Value: "match", Text: "Match safe limits and existing schedules"}, {Value: "custom", Text: "Customize by drive"}, {Value: "skip", Text: "Leave unchanged"}, {Value: "later", Text: "Decide at cutover"}}, "review")
+	c.drives = ui.VBox(8)
+	c.auditNote = formHelp("")
+	stKids := []ui.Widget{ui.Text("Shadow copies and Previous Versions", 12.5, ui.WeightBold, ui.ToneText),
+		formHelp("File copies leave snapshot history on the old server. Backup snapshots do not imply a Previous Versions schedule."),
+		formField("After the replacement starts", c.storage), c.drives, c.auditNote}
+	if c.editor == nil {
+		adv := ui.SecondaryButton("Advanced shadow copy settings", "", c.openAdvanced)
+		stKids = append(stKids, adv)
+	}
+	c.storageCard = rpcoCard(stKids...)
+	c.storageCard.Hidden = c.linux
+
+	for _, s := range []*ui.Select{c.network, c.storage, c.name} {
+		s.OnChange = func(string) { c.dirty = true; c.sync() }
+	}
+	c.dns.OnChange = func(bool) { c.dirty = true; c.sync() }
+	for _, f := range []*ui.TextField{c.address, c.dnsServer, c.host, c.zone, c.old, c.newName} {
+		f.OnChange = func(string) { c.dirty = true }
+	}
+
+	c.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
+	c.status.Wrap, c.status.Hidden = true, true
+	saveText := "Save settings"
+	if c.editor != nil {
+		saveText = "Use these settings"
+	}
+	c.save = ui.PrimaryButton(saveText, c.doSave)
+	cancel := ui.SecondaryButton("Cancel", "", func() { c.close() })
+	c.d = ui.NewDrawer(title, ui.VBox(12, formHelp(intro), netCard, c.storageCard), cancel, c.save)
+	c.d.SetFootLead(ui.Spacer(), c.status)
+	c.d.OnClose = func() { c.closed = true }
+	c.closeFn = c.d.Open(r.ctx)
+	r.rpco = c
+}
+
+func rpcoCard(kids ...ui.Widget) *ui.Box {
+	b := ui.VBox(8, kids...)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Uniform(12)}
+	}
+	return b
+}
+
+func (c *rpcoCtx) close() {
+	if c.closeFn != nil && !c.closed {
+		c.closeFn()
+	}
+}
+
+// get is rpcoGet.
+func (c *rpcoCtx) get(done func(error, RpcoEntry)) {
+	if c.id == "" {
+		done(nil, RpcoEntry{Settings: RpcoSettings{Auto: true}})
+		return
+	}
+	r := c.r
+	path := "/api/repl/jobdns?agent=" + url.QueryEscape(c.agent) + "&job=" + url.QueryEscape(c.id)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		var out struct {
+			Entry *RpcoEntry `json:"entry"`
+		}
+		err := r.api.Get(ctx, path, &out)
+		r.onUI(func() {
+			if err == nil && out.Entry == nil {
+				err = errors.New("Cannot read saved settings.")
+			}
+			if err != nil {
+				done(err, RpcoEntry{})
+				return
+			}
+			done(nil, *out.Entry)
+		})
+	}()
+}
+
+// fill is rpcoFill.
+func (c *rpcoCtx) fill(e RpcoEntry) {
+	c.plan, c.set = rpcoDefault(e), e.Settings
+	p, s := c.plan, c.set
+	c.dirty = false
+	c.network.Value, c.storage.Value = p.Network, p.Storage
+	addr := p.Address
+	if addr == "" {
+		addr = s.NewAddress
+	}
+	c.address.SetValue(addr)
+	c.dns.Checked = s.Enabled
+	c.dnsServer.SetValue(s.Server)
+	host := s.HostName
+	if host == "" {
+		host = c.server
+	}
+	c.host.SetValue(host)
+	c.zone.SetValue(s.Zone)
+	c.old.SetValue(s.OldAddress)
+	c.auto.Checked = s.Auto
+	c.nameBox.Hidden = !c.live || c.linux
+	tn := "Keep the new server's name"
+	if c.targetName != "" {
+		tn += " (" + c.targetName + ")"
+	}
+	c.name.Options[1] = ui.Option{Value: "target", Text: tn, Disabled: c.targetName == ""}
+	c.name.Value = "source"
+	if p.Name == "target" || p.Name == "new" {
+		c.name.Value = p.Name
+	}
+	if p.Name == "new" {
+		c.newName.SetValue(p.NewName)
+	}
+	c.save.Disabled = false
+	if p.Target != "" && p.Target != c.target {
+		c.say("The destination has changed. Verify the target before applying saved settings.", true)
+	}
+	c.sync()
+	c.inspect(false)
+}
+
+// sync is rpcoSync.
+func (c *rpcoCtx) sync() {
+	different := c.network.Value == "change"
+	dns := different && c.dns.Checked
+	c.changeBox.Hidden = !different
+	c.dnsBox.Hidden = !dns
+	switch {
+	case !dns && c.set.Enabled:
+		c.netNote.Text = "Saving will turn off the previous DNS plan and clear approval."
+	case dns:
+		c.netNote.Text = "DNS changes require approval after the job is saved."
+	case different:
+		c.netNote.Text = "Update DNS separately if required."
+	default:
+		c.netNote.Text = "No DNS changes will be scheduled."
+	}
+	nm := c.name.Value
+	c.newNameF.Base().Hidden = nm != "new"
+	if nm == "source" {
+		c.nameNote.Text = "The moved server answers as the old server, so clients, shares and DNS keep working."
+	} else {
+		to := ""
+		if nm == "target" && c.targetName != "" {
+			to = " to " + c.targetName
+		}
+		c.nameNote.Text = "After the cutover, the moved server's checks offer Rename, which renames it" + to + " and restarts it once. Clients that used the old name need DNS or an alias."
+	}
+	st := c.storage.Value
+	c.drives.Hidden = st == "later" || st == "skip"
+	for k, f := range c.driveGB {
+		f.Base().Hidden = st != "custom"
+		if cb := c.driveSched[k]; cb != nil {
+			cb.Base().Hidden = st != "custom"
+		}
+	}
+	c.r.relayout()
+}
+
+// inspect is rpcoInspect: the old and new server's volumes, read from the
+// source agent and the target (POST /api/repl/vss inspect).
+func (c *rpcoCtx) inspect(refresh bool) {
+	if c.linux {
+		c.auditNote.Text = "Windows shadow copies do not apply to Linux."
+		return
+	}
+	c.auditNote.Text = "Reading volume settings..."
+	target := c.target
+	if c.editor != nil {
+		target = ""
+	}
+	r := c.r
+	body := map[string]any{"action": "inspect", "agent": c.agent, "server": c.server, "target": target, "refresh": refresh}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		var d VSSAnswer
+		err := r.api.Post(ctx, "/api/repl/vss", body, &d)
+		r.onUI(func() {
+			if c.closed {
+				return
+			}
+			c.audit = &d
+			switch {
+			case err != nil:
+				c.auditNote.Text = err.Error()
+			case d.TargetError != "":
+				c.auditNote.Text = d.TargetError
+			case d.SourceNote != "":
+				c.auditNote.Text = d.SourceNote
+			case d.Source == nil:
+				c.auditNote.Text = "Source details unavailable. Check again before applying."
+			default:
+				c.auditNote.Text = "Limits and schedules need confirmation on the replacement."
+			}
+			c.drawDrives(d)
+		})
+	}()
+}
+
+// drawDrives is rpcoDrives: each drive's snapshots, its old limit, the
+// space on the target and, for Customize by drive, a limit and schedule.
+func (c *rpcoCtx) drawDrives(d VSSAnswer) {
+	var kids []ui.Widget
+	c.driveGB, c.driveSched = map[string]*ui.TextField{}, map[string]*ui.Checkbox{}
+	var vols []VSSVolPlan
+	if d.Plan != nil {
+		vols = d.Plan.Volumes
+	}
+	for _, v := range vols {
+		k := v.key()
+		if len(k) != 1 || k[0] < 'A' || k[0] > 'Z' || v.Source == nil {
+			continue
+		}
+		s := v.Source
+		var tags []string
+		if s.Shadows.PersistentBackup > 0 || s.Shadows.FileShareBackup > 0 {
+			tags = append(tags, "Backup snapshots")
+		}
+		if s.Shadows.AppRollback > 0 {
+			tags = append(tags, "Application recovery")
+		}
+		if s.Shadows.Transient > 0 {
+			tags = append(tags, "Temporary snapshots")
+		}
+		if s.Shadows.PreviousVersions > 0 {
+			tags = append(tags, "Previous Versions history")
+		}
+		if s.Schedule != nil && s.Schedule.Enabled {
+			tags = append(tags, "Scheduled Previous Versions")
+		}
+		if s.SVIFeatures.DFSR {
+			tags = append(tags, "Check DFS Replication")
+		}
+		tagText := strings.Join(tags, " · ")
+		if tagText == "" {
+			tagText = "No active schedule detected"
+		}
+		cap := s.DiffArea
+		info := "No source limit"
+		switch {
+		case cap != nil && cap.Unbounded:
+			info = "Unlimited on source"
+		case cap != nil && cap.MaxBytes > 0:
+			info = "Old limit " + bytesShort(float64(cap.MaxBytes))
+		}
+		if cap != nil && cap.UsedBytes > 0 {
+			info += " · " + bytesShort(float64(cap.UsedBytes)) + " used"
+		}
+		if v.Target != nil {
+			info += " · " + bytesShort(float64(v.Target.FreeBytes)) + " free on target"
+		}
+		advice := "No change required."
+		switch {
+		case v.Target == nil:
+			advice = "Verify available space after startup."
+		case !safeCap(v, v.SuggestedCapBytes):
+			advice = "Review capacity before selecting a limit."
+		case v.Recommended:
+			advice = "Suggested maximum " + bytesShort(float64(v.SuggestedCapBytes))
+		}
+		dr := c.plan.Drives[k]
+		gb := formInput("Unchanged", 120)
+		if dr.GB > 0 {
+			gb.SetValue(strconv.FormatFloat(dr.GB, 'f', -1, 64))
+		}
+		gb.Label = "Maximum GB for " + k + ":"
+		gb.OnChange = func(string) { c.dirty = true }
+		schedText := "Create weekday copies at 7 AM and noon"
+		if s.Schedule != nil && s.Schedule.Enabled {
+			schedText = "Restore existing schedule"
+		}
+		sched := ui.NewCheckbox(schedText, dr.Schedule, func(bool) { c.dirty = true })
+		c.driveGB[k], c.driveSched[k] = gb, sched
+		gbF := formField("Maximum GB", gb)
+		gbRow := ui.HBox(12, gbF, sched)
+		gbRow.Align = ui.AlignEnd
+		title := ui.Text(k+":  "+tagText, 12.5, ui.WeightSemibold, ui.ToneText)
+		title.Wrap = true
+		kids = append(kids, ui.VBox(4, title, formHelp(info), formHelp(advice), gbRow))
+		// The row's custom fields follow the storage choice.
+		gbF.Base().Hidden = false
+	}
+	c.drives.Children = kids
+	c.sync()
+	for k := range c.driveGB {
+		hide := c.storage.Value != "custom"
+		c.driveGB[k].Base().Hidden = hide
+		c.driveSched[k].Base().Hidden = hide
+	}
+	c.r.relayout()
+}
+
+// doSave is rpcoSave.
+func (c *rpcoCtx) doSave() {
+	p, s := c.plan, c.set
+	s.NewAddress = ""
+	p.Network = c.network.Value
+	p.Storage = c.storage.Value
+	if c.linux {
+		p.Storage = "skip"
+	}
+	p.Target = c.target
+	p.Address = strings.TrimSpace(c.address.Value)
+	if c.live && !c.linux {
+		p.Name = c.name.Value
+		switch p.Name {
+		case "target":
+			p.NewName = c.targetName
+		case "new":
+			p.NewName = strings.ToUpper(strings.TrimSpace(c.newName.Value))
+		}
+		if p.Name == "source" {
+			p.Name, p.NewName = "", ""
+		} else if why := rpcoNameProblem(p.NewName); why != "" {
+			c.say(why, true)
+			return
+		}
+	}
+	s.Enabled = p.Network == "change" && c.dns.Checked
+	if p.Network == "change" {
+		first := p.Address
+		if i := strings.IndexAny(first, " /"); i >= 0 {
+			first = first[:i]
+		}
+		if !validIPv4(strings.Split(first, ".")) {
+			c.say("Enter a valid replacement IPv4 address.", true)
+			return
+		}
+	}
+	if s.Enabled {
+		s.NewAddress = p.Address
+		s.Server, s.HostName = strings.TrimSpace(c.dnsServer.Value), strings.TrimSpace(c.host.Value)
+		s.Zone, s.OldAddress = strings.TrimSpace(c.zone.Value), strings.TrimSpace(c.old.Value)
+		s.Auto = c.auto.Checked
+		if s.Server == "" || s.HostName == "" || (s.Zone == "" && !strings.Contains(s.HostName, ".")) || !strings.ContainsAny(s.NewAddress, " /") {
+			c.say("Enter a DNS server, full name or zone, and an address with its subnet mask.", true)
+			return
+		}
+	}
+	if p.Storage == "custom" {
+		drives := map[string]RpcoDrive{}
+		for k, v := range p.Drives {
+			drives[k] = v
+		}
+		keys := make([]string, 0, len(c.driveGB))
+		for k := range c.driveGB {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		valid := true
+		for _, k := range keys {
+			t := strings.TrimSpace(c.driveGB[k].Value)
+			gb := 0.0
+			if t != "" {
+				n, err := strconv.ParseFloat(t, 64)
+				if err != nil || n < 0.32 {
+					valid = false
+				}
+				gb = n
+			}
+			drives[k] = RpcoDrive{GB: gb, Schedule: c.driveSched[k].Checked}
+		}
+		if !valid || len(drives) == 0 {
+			c.say("Wait for drives to load and enter valid limits or choose another option.", true)
+			return
+		}
+		p.Drives = drives
+	}
+	value := RpcoEntry{Settings: s, Plan: &p}
+	if c.editor != nil {
+		e := c.editor
+		e.cutover = &value
+		note := "Save the job to keep these cutover settings."
+		if s.Enabled {
+			note += " Preview and approve DNS after saving."
+		}
+		if e.job != nil {
+			e.say(note, false)
+		} else {
+			e.coNote.Text = note
+		}
+		c.close()
+		return
+	}
+	c.save.Disabled = true
+	c.r.rpcoPersist(c.agent, c.id, value, func(err error, _ RpcoEntry) {
+		if c.closed {
+			return
+		}
+		c.save.Disabled = false
+		if err != nil {
+			c.say(err.Error(), true)
+			return
+		}
+		c.close()
+		c.r.setNote("Cutover settings saved.", false)
+	})
+}
+
+func validIPv4(oct []string) bool {
+	if len(oct) != 4 {
+		return false
+	}
+	for _, x := range oct {
+		n, err := strconv.Atoi(x)
+		if err != nil || len(x) == 0 || len(x) > 3 || n > 255 {
+			return false
+		}
+	}
+	return true
+}
+
+// rpcoPersist is rpcoPersist: POST /api/repl/jobdns save.
+func (r *Replicate) rpcoPersist(agent, id string, v RpcoEntry, done func(error, RpcoEntry)) {
+	body := map[string]any{"agent": agent, "job": id, "action": "save", "plan": v.Plan, "settings": v.Settings}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		var out struct {
+			Entry *RpcoEntry `json:"entry"`
+		}
+		err := r.api.Post(ctx, "/api/repl/jobdns", body, &out)
+		r.onUI(func() {
+			if err == nil && (out.Entry == nil || out.Entry.Plan == nil) {
+				err = errors.New("The console did not save the plan. Check the console version.")
+			}
+			if err != nil {
+				done(err, RpcoEntry{})
+				return
+			}
+			done(nil, *out.Entry)
+		})
+	}()
+}
+
+// openAdvanced is rpVssOpen: the Shadow Copies and Volume Features window
+// for the job's server.
+func (c *rpcoCtx) openAdvanced() {
+	if c.dirty {
+		c.say("Save your changes first, then reopen the advanced settings.", true)
+		return
+	}
+	OpenVSSWindow(c.r.ctx, c.r.api, c.r.onUI, c.r.relayout, c.agent, c.server, c.target)
+}
+
+// openCutover is the editor's Cutover settings… (rpcoEditor) and, for a
+// saved job, rpcoChangeOpen: a new destination is still a draft, so the
+// plan is never saved against the old target from here.
+func (e *rpEditor) openCutover() {
+	id := ""
+	if e.job != nil {
+		id = e.job.Spec.ID
+	}
+	e.r.openCutoverSettings(e.agent, id, e)
+}

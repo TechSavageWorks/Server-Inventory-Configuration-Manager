@@ -144,6 +144,9 @@ type rpEditor struct {
 	pf rpPfState
 	// review is Verify replication while Job checks is open.
 	review *rpReview
+	// cutover is the Cutover settings draft, saved with the job.
+	cutover *RpcoEntry
+	coNote  *ui.Label
 	// method is the link to the settings this copy method uses.
 	method     *ui.LinkButton
 	methodRows []rpMethodRow
@@ -338,10 +341,9 @@ func (e *rpEditor) build(a RpAgentRow) {
 	for _, c := range []*ui.Checkbox{e.rescanFirst, e.fullRead, e.liveCp, e.shutdown, e.lockShares} {
 		c.Wrap = true
 	}
-	coBtn := ui.SecondaryButton("Cutover settings…", "", nil)
-	coBtn.Disabled = true
-	coBtn.Tooltip = "The cutover settings window comes next in the native window."
-	coRow := ui.HBox(8, coBtn, formHelp("Optional. Review the network and shadow copies now or at cutover."))
+	coBtn := ui.SecondaryButton("Cutover settings…", "", e.openCutover)
+	e.coNote = formHelp("Optional. Review the network and shadow copies now or at cutover.")
+	coRow := ui.HBox(8, coBtn, grow(e.coNote))
 	coRow.Align = ui.AlignCenter
 
 	svcLabel := ui.Text("Services to stop at cutover", 12, ui.WeightSemibold, ui.ToneText)
@@ -1270,7 +1272,7 @@ func (e *rpEditor) saveJob() {
 		e.say(c.Detail, true)
 		return
 	}
-	agent, isNew := e.agent, e.job == nil
+	agent, isNew, draft := e.agent, e.job == nil, e.cutover
 	e.save.Disabled = true
 	e.say("Saving…", false)
 	r.postRaw("/api/repl/job", body, func(err error, out json.RawMessage) {
@@ -1286,6 +1288,13 @@ func (e *rpEditor) saveJob() {
 		_ = json.Unmarshal(out, &res)
 		if files && res.Job != nil {
 			e.fv.bindWatch(agent, res.Job.Spec.ID, tid, watchChoice, watchSet)
+		}
+		if draft != nil && res.Job != nil {
+			r.rpcoPersist(agent, res.Job.Spec.ID, *draft, func(err error, _ RpcoEntry) {
+				if err != nil {
+					r.setNote("The job was saved but its cutover plan was not. Choose Change, then Cutover settings to retry. "+err.Error(), true)
+				}
+			})
 		}
 		if e.close != nil {
 			e.close()
