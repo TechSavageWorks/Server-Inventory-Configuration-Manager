@@ -28,6 +28,7 @@ type RBRecord struct {
 		Services      []string `json:"services"`
 	} `json:"source"`
 	New struct {
+		ID           string `json:"id"`
 		Kind         string `json:"kind"`
 		Name         string `json:"name"`
 		Host         string `json:"host"`
@@ -37,6 +38,21 @@ type RBRecord struct {
 	Window      string `json:"window"`
 	DataWarning string `json:"dataWarning"`
 	DCWarning   string `json:"dcWarning"`
+	// What the Roll back tool lists (rbRecord).
+	Method    string   `json:"method"`
+	Plan      string   `json:"plan"`
+	CutoverAt string   `json:"cutoverAt"`
+	Message   string   `json:"message"`
+	Steps     []RBStep `json:"steps"`
+	Manual    []string `json:"manual"`
+	LogPath   string   `json:"logPath"`
+}
+
+// RBStep is rbStep: one step of a roll back as it ran.
+type RBStep struct {
+	Title   string `json:"title"`
+	State   string `json:"state"`
+	Message string `json:"message"`
 }
 
 // rbFor is the page's rbFor: the record for a VM name.
@@ -115,7 +131,7 @@ func RBPlannedSteps(r RBRecord, o RBOptions) []string {
 
 // RBWindow is #rbDialog.
 type RBWindow struct {
-	j     *Jobs
+	j     rbHost
 	r     RBRecord
 	o     RBOptions
 	busy  bool
@@ -135,10 +151,30 @@ func cfmSame(a, b string) bool {
 	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }
 
+// rbHost is what the Roll back window needs from the screen that opens it
+// (Jobs' checklist or the Roll back tool).
+type rbHost struct {
+	ctx          *ui.Ctx
+	api          API
+	after        func() *AfterCutover
+	confirmStyle string
+	onUI         func(func())
+	relayout     func()
+	reload       func()
+	// done is called after Roll back started, with the note to show.
+	done func(note string)
+}
+
+func (j *Jobs) rbHost() rbHost {
+	return rbHost{ctx: j.ctx, api: j.api, after: func() *AfterCutover { return j.after }, confirmStyle: j.confirmStyle,
+		onUI: j.onUI, relayout: j.relayout, reload: j.load,
+		done: func(note string) { j.note = note; j.refresh() }}
+}
+
 // needsSignIn is rbNeedsSignIn: starting a VMware original (or putting its
 // adapters back) needs the vCenter that holds it signed in here.
 func (w *RBWindow) needsSignIn() bool {
-	a, r := w.j.after, w.r
+	a, r := w.j.after(), w.r
 	if r.Source.Kind != "vmware" {
 		return false
 	}
@@ -164,8 +200,14 @@ func (j *Jobs) openRollback(id string) *RBWindow {
 		j.refresh()
 		return nil
 	}
-	r := *rec
-	w := &RBWindow{j: j, r: r, o: RBOptions{TurnOff: true, Reconnect: true, Start: true}}
+	w := openRBWindow(j.rbHost(), *rec)
+	j.rbWin = w
+	return w
+}
+
+// openRBWindow is rbOpenDialog for any screen.
+func openRBWindow(h rbHost, r RBRecord) *RBWindow {
+	w := &RBWindow{j: h, r: r, o: RBOptions{TurnOff: true, Reconnect: true, Start: true}}
 	banner := ui.VBox(4, ui.Text("Roll back to the original server — migrated VM will be shut down", 13, ui.WeightBold, ui.ToneBad),
 		formHelp("Shuts down and disconnects the new VM first, then restores the original server's name and adapters only after the new VM is confirmed off."))
 	kids := []ui.Widget{&NoteBox{Node: ui.Node{Children: []ui.Widget{banner}}, Fill: ui.Hex("#fdeeee"), Line: ui.Hex("#f3c4bd"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}}
@@ -197,7 +239,7 @@ func (j *Jobs) openRollback(id string) *RBWindow {
 	kids = append(kids, opts)
 	// Sign in to the original's vCenter (kept only while the app runs).
 	w.user = ui.NewTextField("", nil)
-	if a := j.after; cfmSame(a.Server, r.Source.Server) {
+	if a := h.after(); a != nil && cfmSame(a.Server, r.Source.Server) {
 		w.user.SetValue(a.Account)
 	}
 	w.user.Label = "Account"
@@ -211,7 +253,7 @@ func (j *Jobs) openRollback(id string) *RBWindow {
 	kids = append(kids, w.sign)
 	w.tick = ui.NewConfirmTick("I understand the new "+r.Name+" is turned off and the original starts again; changes made on the new one since the cutover stay on it", func(bool) { w.sync() })
 	typedAs(w.tick, r.Name, "")
-	w.tick.Hidden = j.confirmStyle == "none"
+	w.tick.Hidden = h.confirmStyle == "none"
 	w.err = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
 	w.err.Wrap = true
 	kids = append(kids, w.tick, w.err)
@@ -226,8 +268,7 @@ func (j *Jobs) openRollback(id string) *RBWindow {
 	w.dlg.Width, w.dlg.HeadH, w.dlg.TitleSize, w.dlg.PadX = 640, 48, 14, 14
 	w.dlg.UseCloseText("Close")
 	w.dlg.BodyMaxH = func(h float64) float64 { return h - 160 }
-	w.dlg.Show(j.ctx)
-	j.rbWin = w
+	w.dlg.Show(h.ctx)
 	w.sync()
 	return w
 }
@@ -283,7 +324,7 @@ func (w *RBWindow) signIn() {
 			}
 			w.j.relayout()
 		})
-		w.j.load()
+		w.j.reload()
 		w.j.onUI(w.sync)
 	}()
 }
@@ -308,10 +349,9 @@ func (w *RBWindow) run() {
 				return
 			}
 			w.dlg.Close()
-			w.j.note = "Rolling " + name + " back. Each step shows in Roll back as it happens."
-			w.j.refresh()
+			w.j.done("Rolling " + name + " back. Each step shows in Roll back as it happens.")
 		})
-		w.j.load()
+		w.j.reload()
 	}()
 }
 

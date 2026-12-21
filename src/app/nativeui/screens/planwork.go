@@ -120,6 +120,8 @@ type AfterCutover struct {
 	// Rollback is every cutover that can be rolled back; Server, Account
 	// and CanPrepare say which vCenter is signed in here.
 	Rollback struct {
+		Running string     `json:"running"`
+		Error   string     `json:"error"`
 		Records []RBRecord `json:"records"`
 	} `json:"rollback"`
 	Server     string `json:"server"`

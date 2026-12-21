@@ -93,6 +93,10 @@ func (app *application) openNativeWindow(address string) bool {
 	hvb.SignIn = func(server, kind string, again, choose bool, done func()) {
 		jobs.OpenSignIn(hvb.Ctx(), server, kind, again, choose, done)
 	}
+	rb := screens.NewRollback(client)
+	rb.Relayout = relayout
+	rb.Places = jobs.Places
+	rb.Jobs = jobs
 	disc := screens.NewDiscovery(client, jobs.Places)
 	disc.SetPost(nil, relayout)
 	var frame *shell.Frame
@@ -162,6 +166,11 @@ func (app *application) openNativeWindow(address string) bool {
 		reports.SetView("viewer")
 		show()
 	}
+	rb.OpenLive = func(agent, job string) {
+		if win != nil {
+			rep.OpenRollbackIn(&win.UI.Ctx, agent, job)
+		}
+	}
 	show = func() {
 		var want ui.Widget = content
 		// Discovery's four tools (screens/disc*.go).
@@ -211,6 +220,12 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			reports.Stop()
 		}
+		if st.Area == shell.AreaMigration && tool == "rollback" {
+			want = rb
+			rb.Start()
+		} else {
+			rb.Stop()
+		}
 		if st.Area == shell.AreaMigration && tool == "hvbuild" {
 			want = hvb
 			hvb.Start()
@@ -236,6 +251,10 @@ func (app *application) openNativeWindow(address string) bool {
 			show()
 		},
 		Act: map[string]func(){
+			"mbRollback": func() {
+				st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "rollback"
+				show()
+			},
 			"mbGrow": func() {
 				if win != nil {
 					screens.OpenGrowWindow(&win.UI.Ctx, client, win.Post, relayout, screens.GrowOpts{})
@@ -339,6 +358,7 @@ func (app *application) openNativeWindow(address string) bool {
 				upd.Start()
 				w.UI.Shortcut = appMenu.Shortcut
 				hvb.Post = w.Post
+				rb.Post = w.Post
 				disc.SetPost(w.Post, relayout)
 				jobs.Background()
 				jobsNet.Start()
