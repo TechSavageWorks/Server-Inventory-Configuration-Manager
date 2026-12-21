@@ -188,24 +188,44 @@ type HvBuild struct {
 	OpenTool        func(string)
 	OpenCheckpoints func()
 
-	form          map[string]any
-	pendingField  *ui.TextField
-	pendingChange func()
-	foldClose     func()
-	dirty         bool
-	serial        float64
-	mode          string
-	existName     *string
-	imp           bool
-	reuse         bool
-	sourceHost    string
-	cluster       string
-	fromArchive   *bool
-	picks         []string
-	savedPick     string
-	page          int
-	showAll       bool
-	stepsKey      string
+	form map[string]any
+	// Places keeps place.info (the validation review ticks); info stands in
+	// without it.
+	Places                     *Places
+	info                       map[string]bool
+	review                     *ui.Box
+	stepsBox                   *ui.Box
+	buildTop                   *ui.Box
+	verifyBox                  *ui.Box
+	valAgain                   *string
+	fixPending                 *hbFixPend
+	nodeFix                    *hbFixPend
+	verifyMsg                  string
+	reportMsg                  string
+	lastNote                   string
+	reportScope                string
+	lmVM, lmNode               string
+	lmVMTouched, lmNodeTouched bool
+	lmStay                     bool
+	watchDays, watchMins       string
+	watchTouched               bool
+	pendingField               *ui.TextField
+	pendingChange              func()
+	foldClose                  func()
+	dirty                      bool
+	serial                     float64
+	mode                       string
+	existName                  *string
+	imp                        bool
+	reuse                      bool
+	sourceHost                 string
+	cluster                    string
+	fromArchive                *bool
+	picks                      []string
+	savedPick                  string
+	page                       int
+	showAll                    bool
+	stepsKey                   string
 
 	notice     *ui.Label
 	status     *ui.Label
@@ -383,13 +403,21 @@ func (h *HvBuild) sync() {
 		redraw = true
 	}
 	key := fmt.Sprint(hbNum(s, "serial"), hbStr(s, "revision"), hbBool(h.vm, "running"), h.dirty, hbNum(s, "liveSerial"), hbBool(s, "verifying"), hbStr(s, "verifyStep"))
+	steps := false
 	if key != h.stepsKey {
 		h.stepsKey = key
-		redraw = true
+		steps = true
 	}
 	if redraw {
 		h.renderEditor()
+	} else if steps {
+		// Only the step list and Verify follow the state, so fields being
+		// typed in keep their place and focus.
+		h.renderSteps()
+		h.renderVerifyBody()
 	}
+	h.fixWatch()
+	h.fixFollow()
 	h.syncChrome()
 	h.runPendingChange()
 	if h.fb.live != nil {
