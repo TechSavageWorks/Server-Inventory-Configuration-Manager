@@ -140,6 +140,15 @@ func (l *List) Layout(_ *Ctx, r Rect) {
 	l.clampOffset()
 }
 
+// gutter is the room kept at the right for the scroll bar: only while the
+// rows overflow, so rows and their lines reach the edge as the header does.
+func (l *List) gutter() float64 {
+	if l.maxOffset() > 0 {
+		return listScrollW
+	}
+	return 0
+}
+
 // colRects returns each column's rectangle in the header row.
 func (l *List) colRects() []Rect {
 	x := l.Bounds.X
@@ -147,7 +156,7 @@ func (l *List) colRects() []Rect {
 		x += ListCheckW
 	}
 	out := make([]Rect, len(l.Columns))
-	right := l.Bounds.Right() - listScrollW
+	right := l.Bounds.Right() - l.gutter()
 	for i, c := range l.Columns {
 		w := c.Width
 		if i == len(l.Columns)-1 || w <= 0 {
@@ -206,7 +215,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			break
 		}
 		key := l.order[i]
-		row := Rect{r.X, y, r.W - listScrollW, l.RowH}
+		row := Rect{r.X, y, r.W - l.gutter(), l.RowH}
 		switch {
 		case key == l.Selected:
 			c.FillRect(row, t.RowSelected)

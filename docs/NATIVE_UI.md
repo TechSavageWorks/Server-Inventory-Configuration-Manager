@@ -54,3 +54,13 @@ These are page layout faults at 1366x768; the native window does not copy them.
 - 2026-12-21, Server2025 (Windows Server 2025 24H2, build 26100), commit a0b136c, Go 1.20.14: `go vet` and every `nativeui` test pass; the real GDI renderer drew the three frame previews; the native window opened with `SIMM_NATIVE_WINDOW=1`, switched areas, opened the left bar, switched to dark (title bar included) and exited in 0.17 s on close. Not yet checked: first window took 8.3 s to appear (first start of a new EXE, not yet profiled), real mouse hover and smoothness (no one was signed in to the desktop), scaling above 100%, Server 2012 R2.
 - The top bar's search icon is the page's own `cmdPalette` icon, slash included, so it stays.
 - 2026-12-21, Server2025, commit 8770d85: the native window appears 0.96 to 1.33 s after launch, against 2.24 to 4.69 s for the normal Edge window (three runs each). The 8.3 s did not recur and its cause is unproven (new EXEs took 1.27 to 1.57 s on first launch). About 0.75 s of every start was the app waiting for a hidden PowerShell to report its version, which the page only displays; it is now read in the background. Not yet seen: the opening animations on a watched screen.
+
+### Server 2025, 2026-12-21 (commit d37284b)
+
+- go vet clean, all nativeui tests pass, GDI previews drawn, EXE builds.
+- Native start: 0.21, 0.19 and 0.22 s to the window (was 0.96-1.33 s; the PowerShell version is now read in the background). Each close exited within 0.04 s.
+- Animations, forced on in a test window over a 200-row list: drawer and tab fade ran about 8 frames 28 ms apart (worst 40 ms), half the intended rate. The 16 ms timer fired on every second 15.6 ms tick; the frame timer is now 10 ms (next tick, about 64 a second). Not yet re-measured.
+- Over Remote Desktop, Automatic keeps animations off on purpose.
+- The gray (#212121) wizard and drawer fill in dark is the page's own (its themeMap turns #fff into #212121); the web page shows the same.
+- Fixed after this run: list rows and lines reach the right edge when nothing scrolls; the details pane's task column shows a scroll thumb when its tasks do not fit.
+- Still open: uneven small-text spacing in GDI, 1 px text height differences, the dark About "i" and Details link contrast (compare with the page).

@@ -121,8 +121,11 @@ type Transition struct {
 	now   func() time.Time
 }
 
-// frameInterval is how often a running transition asks for a repaint (~60 a second).
-const frameInterval = 16 * time.Millisecond
+// frameInterval is how often a running transition asks for a repaint. Windows
+// timers fire on the 15.6 ms system tick, at the first tick after the wait, so
+// asking for 16 ms gave 31 ms frames (32 a second on Server 2025). 10 ms lands
+// on the next tick: about 64 frames a second.
+const frameInterval = 10 * time.Millisecond
 
 // StartTransition starts kind's opening animation, repainting through h until
 // it ends. It returns nil when animations are off, so callers draw the final

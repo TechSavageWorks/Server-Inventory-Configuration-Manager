@@ -309,7 +309,7 @@ func (l *TaskList) Paint(x *Ctx, c Canvas) {
 	r := l.Bounds
 	c.FillRect(r, t.Surface2)
 	c.FillRect(Rect{r.X, r.Y, 1, r.H}, t.LineToken)
-	heads, _ := l.place()
+	heads, total := l.place()
 	c.PushClip(r)
 	hf := l.headFont()
 	for _, h := range heads {
@@ -321,6 +321,13 @@ func (l *TaskList) Paint(x *Ctx, c Canvas) {
 	}
 	for _, s := range l.spots {
 		l.paintTask(x, c, s)
+	}
+	// The page's column scrolls (overflow:auto) and shows its scroll bar
+	// when the tasks do not fit; the same thumb as the list's.
+	if mo := total - r.H; mo > 0 {
+		h := math.Max(24, r.H*r.H/total)
+		y := r.Y + (r.H-h)*l.offset/mo
+		c.FillRoundRect(Rect{r.Right() - listScrollW + 1.5, y + 2, listScrollW - 3, h - 4}, 2.5, t.LineStrong)
 	}
 	c.PopClip()
 }
