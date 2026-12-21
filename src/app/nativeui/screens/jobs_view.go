@@ -44,7 +44,9 @@ type Jobs struct {
 	// whereWin and dynWin are the open placement windows (tests).
 	whereWin *WhereWindow
 	dynWin   *DynWindow
-	loadErr  string
+	// signInWin is the open Sign in window (tests).
+	signInWin *SignInWindow
+	loadErr   string
 	// actErr is the last action's refusal, shown at the top of the details
 	// pane until the next action or another row is picked.
 	actErr string

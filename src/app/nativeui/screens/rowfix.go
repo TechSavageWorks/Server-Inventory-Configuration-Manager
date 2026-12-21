@@ -46,6 +46,10 @@ func (j *Jobs) errFix(r JobRow, fix string) func() {
 		return func() { j.run("sync", r.Key) }
 	case "leftover":
 		return func() { j.askCleanup(r) }
+	case "signin":
+		return func() { j.signInFor(r, false) }
+	case "readagain":
+		return func() { j.signInFor(r, true) }
 	}
 	return nil
 }

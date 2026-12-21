@@ -1,0 +1,589 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"regexp"
+	"strings"
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Sign in where you are (siOpen, rule 204): a fix that needs a vCenter,
+// ESXi or Hyper-V sign-in, or a fresh read of one, opens this window over
+// the screen it was pressed on, filled in, and closes itself once the read
+// finished; it never sends the person to Discovery. It is the source
+// picker's own sign-in (srcConnectPanel), reading GET /api/state and
+// posting /api/vmware/connect or /api/vmware/hyperv as the page does.
+
+// VMConn is one open Discovery connection (vmConnectionState).
+type VMConn struct {
+	Server     string `json:"server"`
+	Kind       string `json:"kind"`
+	ServerType string `json:"serverType"`
+	Account    string `json:"account"`
+	SignedIn   bool   `json:"signedIn"`
+	Active     bool   `json:"active"`
+}
+
+// VMwareNow is the part of vmwareStateResponse the sign-in reads.
+type VMwareNow struct {
+	Running     bool     `json:"running"`
+	Action      string   `json:"action"`
+	Status      string   `json:"status"`
+	Message     string   `json:"message"`
+	Server      string   `json:"server"`
+	LastServer  string   `json:"lastServer"`
+	LastUser    string   `json:"lastUser"`
+	Connections []VMConn `json:"connections"`
+	Certificate *struct {
+		Thumbprint string `json:"thumbprint"`
+	} `json:"certificate"`
+	Remember struct {
+		Enabled bool `json:"enabled"`
+		Entries []struct {
+			Server string `json:"server"`
+			User   string `json:"user"`
+			Kind   string `json:"kind"`
+		} `json:"entries"`
+	} `json:"remember"`
+}
+
+// SignInState is the part of GET /api/state the sign-in reads.
+type SignInState struct {
+	ComputerName    string    `json:"computerName"`
+	SignedInAccount string    `json:"signedInAccount"`
+	VMware          VMwareNow `json:"vmware"`
+}
+
+var hostScheme, hostPath, hostPort, hostIP = regexp.MustCompile(`^[a-z]+://`), regexp.MustCompile(`[/?#].*$`), regexp.MustCompile(`:\d+$`), regexp.MustCompile(`^[\d.]+$`)
+
+// HostKey is vmHostKey: a server name without scheme, path, port or
+// domain, so vc01 and vc01.example.com match.
+func HostKey(name string) string {
+	n := strings.ToLower(strings.TrimSpace(name))
+	n = hostPort.ReplaceAllString(hostPath.ReplaceAllString(hostScheme.ReplaceAllString(n, ""), ""), "")
+	if hostIP.MatchString(n) {
+		return n
+	}
+	return strings.Split(n, ".")[0]
+}
+
+// ConnFor is siKindOf's connection for server.
+func (s SignInState) ConnFor(server string) *VMConn {
+	for i, c := range s.VMware.Connections {
+		if c.Server != "" && HostKey(c.Server) == HostKey(server) {
+			return &s.VMware.Connections[i]
+		}
+	}
+	return nil
+}
+
+// RememberedFor is vmRememberedFor.
+func (s SignInState) RememberedFor(server, user string) bool {
+	r := s.VMware.Remember
+	if !r.Enabled || server == "" || user == "" {
+		return false
+	}
+	for _, e := range r.Entries {
+		if e.Kind == "" && strings.EqualFold(e.Server, server) && strings.EqualFold(e.User, user) {
+			return true
+		}
+	}
+	return false
+}
+
+// SignInLabel is signInLabel.
+func (s SignInState) SignInLabel() string {
+	if s.SignedInAccount != "" {
+		return "My current sign-in (" + s.SignedInAccount + ")"
+	}
+	return "My current sign-in"
+}
+
+// LocalNote is signInLocalNote: a local account of this computer cannot
+// sign in to another computer.
+func (s SignInState) LocalNote() string {
+	acct := s.SignedInAccount
+	i := strings.Index(acct, `\`)
+	if i <= 0 {
+		return ""
+	}
+	here := strings.Split(strings.ToUpper(s.ComputerName), ".")[0]
+	if here == "" || strings.ToUpper(acct[:i]) != here {
+		return ""
+	}
+	return "You are signed in with a local account of this computer (" + acct + "), which cannot sign in to other computers. Choose A different account and use a domain administrator."
+}
+
+// kvmPlatforms is srcKvmPlatforms.
+var kvmPlatforms = map[string]string{"Proxmox VE": "proxmox", "KVM host": "kvm", "Nutanix AHV": "nutanix", "Scale HyperCore": "hypercore"}
+
+// radioOpt is one choice of a radiogroup (.migrate-account label): a round
+// mark and its text; the whole line picks.
+type radioOpt struct {
+	ui.Node
+	Text         string
+	On, Disabled bool
+	OnPick       func()
+}
+
+func (r *radioOpt) font(x *ui.Ctx) ui.Font {
+	return x.Theme.SansFont(x.FzSize(13, 10.5), ui.WeightNormal)
+}
+func (r *radioOpt) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
+	f := r.font(x)
+	return ui.Size{W: 15 + 7 + math.Ceil(x.Measure(f, r.Text).W), H: math.Max(20, math.Ceil(ui.LineHeight(f)))}
+}
+func (r *radioOpt) Layout(_ *ui.Ctx, b ui.Rect) { r.Bounds = b }
+func (r *radioOpt) Paint(x *ui.Ctx, c ui.Canvas) {
+	t, b, f := x.Theme, r.Bounds, r.font(x)
+	cy := b.Y + b.H/2
+	dot := ui.Rect{X: b.X, Y: cy - 7.5, W: 15, H: 15}
+	line := t.Themed(ui.Hex("#8a98ad"), ui.TwinFill)
+	if r.On {
+		line = t.Accent
+	}
+	c.FillRoundRect(dot, 7.5, t.Themed(ui.Hex("#ffffff"), ui.TwinFill))
+	c.StrokeRoundRect(dot, 7.5, 1, line)
+	if r.On {
+		c.FillRoundRect(dot.Inset(ui.Uniform(4)), 3.5, t.Accent)
+	}
+	ink := t.Themed(ui.Hex("#101828"), ui.TwinText)
+	if r.Disabled {
+		ink = ink.WithAlpha(0.5)
+	}
+	c.Text(f, ink, b.X+22, cy-ui.LineHeight(f)/2, r.Text)
+	if x.FocusVisible(r) {
+		c.StrokeRoundRect(b.Inset(ui.Uniform(-2)), 6, 2, t.Accent.WithAlpha(0.5))
+	}
+}
+func (r *radioOpt) Event(_ *ui.Ctx, e *ui.Event) bool {
+	if r.Disabled {
+		return false
+	}
+	switch e.Kind {
+	case ui.MouseDown:
+		return true
+	case ui.MouseUp:
+		if r.Bounds.Contains(e.Pos) && r.OnPick != nil {
+			r.OnPick()
+		}
+		return true
+	case ui.KeyDown:
+		if (e.Key == ui.KeySpace || e.Key == ui.KeyEnter) && r.OnPick != nil {
+			r.OnPick()
+			return true
+		}
+	}
+	return false
+}
+
+// SignInWindow is #siDialog.
+type SignInWindow struct {
+	j       *Jobs
+	server  string
+	kind    string
+	again   bool
+	started bool
+	closed  bool
+	st      SignInState
+	read    bool
+
+	// What the person typed (srcState), kept across redraws.
+	host, user, pass string
+	hvUser           string
+	current          bool
+	picked           bool
+	allNodes         bool
+	remember         bool
+	msg              string
+	msgErr           bool
+
+	dlg    *ui.Dialog
+	lead   *ui.Label
+	status *ui.Label
+	body   *ui.Box
+	stop   chan struct{}
+	// form is the sign-in form, built again only when its shape changes so
+	// a field keeps its focus and text while the state is read.
+	form    ui.Widget
+	formSig string
+	// Done runs after the read finished and the window closed.
+	Done func()
+}
+
+// openSignIn is siOpen.
+func (j *Jobs) openSignIn(server string, again bool) *SignInWindow {
+	if j.ctx == nil {
+		return nil
+	}
+	w := &SignInWindow{j: j, server: strings.TrimSpace(server), kind: "vsphere", again: again, current: true, remember: true}
+	title := "Sign in to " + server
+	if server == "" {
+		title = "Sign in to vCenter or a Hyper-V host"
+	}
+	lead := "The sign-in has ended. Sign in again here; the work carries on by itself once it is read."
+	if again {
+		name := server
+		if name == "" {
+			name = "the server"
+		}
+		title = "Read " + name + " again"
+		lead = "Reads it again so the plan has its VMs as they are now. Nothing changes on the server."
+	}
+	w.lead = formHelp(lead)
+	w.status = ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
+	w.status.Wrap = true
+	w.body = ui.VBox(10)
+	w.dlg = actDialog(j.ctx, title, ui.VBox(10, w.lead, w.body, w.status))
+	w.dlg.Width = 640
+	w.stop = make(chan struct{})
+	w.dlg.OnClose = func() {
+		if !w.closed {
+			w.closed = true
+			close(w.stop)
+		}
+	}
+	w.dlg.Show(j.ctx)
+	j.signInWin = w
+	w.draw()
+	w.poll(true)
+	go func() {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-w.stop:
+				return
+			case <-t.C:
+				w.poll(false)
+			}
+		}
+	}()
+	return w
+}
+
+// poll reads GET /api/state; the first read fills the form and, for Read
+// again with a sign-in this computer still holds, reads again at once.
+func (w *SignInWindow) poll(first bool) {
+	api := w.j.api
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
+		defer c()
+		var st SignInState
+		err := api.Get(ctx, "/api/state", &st)
+		w.j.onUI(func() {
+			if w.closed || err != nil {
+				return
+			}
+			w.st, w.read = st, true
+			if first {
+				w.fill()
+				if c := st.ConnFor(w.server); w.again && c != nil && w.server != "" {
+					w.started = true
+					w.readAgain(*c)
+				}
+			}
+			w.draw()
+			w.j.relayout()
+		})
+	}()
+}
+
+// fill is siOpen's srcState: the kind and the account from the connection.
+func (w *SignInWindow) fill() {
+	v := w.st.VMware
+	if w.server == "" {
+		for _, c := range v.Connections {
+			if c.Active {
+				w.server = c.Server
+			}
+		}
+		if w.server == "" {
+			w.server = v.Server
+		}
+		if w.server == "" {
+			w.server = v.LastServer
+		}
+	}
+	if c := w.st.ConnFor(w.server); c != nil {
+		if c.Kind == "hyperv" {
+			w.kind = "hyperv"
+		} else if c.Account != "" {
+			w.user = c.Account
+		}
+	}
+	if w.kind == "hyperv" {
+		w.host = w.server
+	} else {
+		w.host = w.server
+		if w.user == "" && w.host == "" && v.LastServer != "" && w.st.ConnFor(v.LastServer) == nil {
+			w.host, w.user = v.LastServer, v.LastUser
+		}
+	}
+	if w.st.LocalNote() != "" {
+		w.current = false
+	}
+}
+
+func (w *SignInWindow) say(text string, bad bool) {
+	w.msg, w.msgErr = text, bad
+	w.draw()
+	w.j.relayout()
+}
+
+// post sends a read and marks the window as waiting for it.
+func (w *SignInWindow) post(path string, body map[string]any, after func()) {
+	w.started = true
+	api := w.j.api
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
+		defer c()
+		err := api.Post(ctx, path, body, nil)
+		w.j.onUI(func() {
+			if after != nil {
+				after()
+			}
+			if err != nil {
+				w.say(err.Error(), true)
+				return
+			}
+			w.msg, w.msgErr = "", false
+			w.st.VMware.Running, w.st.VMware.Action, w.st.VMware.Status = true, map[string]string{"/api/vmware/hyperv": "hyperv", "/api/vmware/kvmsource": "kvmread"}[path], "connecting"
+			if w.st.VMware.Action == "" {
+				w.st.VMware.Action = "connect"
+			}
+			w.st.VMware.Message = "Reading " + w.server + "."
+			w.draw()
+			w.j.relayout()
+		})
+	}()
+}
+
+// readAgain is srcReadAgain for this window.
+func (w *SignInWindow) readAgain(c VMConn) {
+	if p := kvmPlatforms[c.ServerType]; p != "" {
+		if c.Account != "" && c.SignedIn {
+			w.say("Reading "+w.server+" again…", false)
+			w.post("/api/vmware/kvmsource", map[string]any{"platform": p, "host": w.server, "user": c.Account, "password": ""}, nil)
+			return
+		}
+		w.say("Read "+w.server+" again in Discovery, KVM platforms: its account is kept only while this application runs.", true)
+		return
+	}
+	if c.Kind == "hyperv" {
+		if c.Account == "" || strings.EqualFold(c.Account, w.st.SignedInAccount) {
+			w.say("Reading "+w.server+" again…", false)
+			w.post("/api/vmware/hyperv", map[string]any{"host": w.server, "user": "", "password": "", "onlyThisHost": false}, nil)
+			return
+		}
+		w.kind, w.host, w.current, w.hvUser = "hyperv", w.server, false, c.Account
+		w.started = false
+		w.say("Type the password for "+c.Account+" to read "+w.server+" again.", false)
+		return
+	}
+	if c.Account != "" && (c.SignedIn || w.st.RememberedFor(w.server, c.Account)) {
+		w.say("Reading "+w.server+" again…", false)
+		w.post("/api/vmware/connect", map[string]any{"server": w.server, "user": c.Account, "password": ""}, nil)
+		return
+	}
+	w.kind, w.host, w.user = "vsphere", w.server, c.Account
+	w.started = false
+	w.say("Sign in to read "+w.server+" again.", false)
+}
+
+// readHyperV is the Hyper-V panel's Read it.
+func (w *SignInWindow) readHyperV() {
+	user, pass := strings.TrimSpace(w.hvUser), w.pass
+	if w.current {
+		user, pass = "", ""
+	}
+	if user != "" && pass == "" {
+		w.say("Type the password for "+user+", or choose your current sign-in.", true)
+		return
+	}
+	host := strings.TrimSpace(w.host)
+	w.pass = ""
+	w.post("/api/vmware/hyperv", map[string]any{"host": host, "user": user, "password": pass, "onlyThisHost": !w.allNodes}, nil)
+}
+
+// readVCenter is the vSphere panel's Sign in and read (and Trust this
+// thumbprint and connect).
+func (w *SignInWindow) readVCenter(thumbprint string) {
+	server, user, pass := strings.TrimSpace(w.host), strings.TrimSpace(w.user), w.pass
+	if server == "" {
+		w.say("Type the vCenter or ESXi host name.", true)
+		return
+	}
+	if user == "" {
+		w.say("Type a user name, for example administrator@vsphere.local or root.", true)
+		return
+	}
+	held := false
+	for _, x := range w.st.VMware.Connections {
+		if x.Kind == "vsphere" && x.SignedIn && strings.EqualFold(x.Account, user) && HostKey(x.Server) == HostKey(server) {
+			held = true
+		}
+	}
+	if pass == "" && !held && !w.st.RememberedFor(server, user) {
+		w.say("Type the password for "+user+".", true)
+		return
+	}
+	body := map[string]any{"server": server, "user": user, "password": pass}
+	if thumbprint != "" {
+		body["thumbprint"] = thumbprint
+	}
+	if w.st.VMware.Remember.Enabled && w.remember {
+		body["remember"] = true
+	}
+	// The password stays only until this read ends, so trusting the
+	// certificate does not ask again.
+	w.post("/api/vmware/connect", body, nil)
+}
+
+// draw is siDraw.
+func (w *SignInWindow) draw() {
+	if w.closed {
+		return
+	}
+	v := w.st.VMware
+	reading := v.Running && (v.Action == "connect" || v.Action == "hyperv" || v.Action == "kvmread")
+	failed := w.started && !v.Running && v.Status == "connectfailed"
+	switch {
+	case reading:
+		w.status.Text, w.status.Tone = "", ui.ToneMuted
+	case failed:
+		w.status.Text, w.status.Tone = v.Message, ui.ToneBad
+		if w.status.Text == "" {
+			w.status.Text = "The sign-in did not work."
+		}
+	default:
+		w.status.Text, w.status.Tone = w.msg, ui.ToneMuted
+		if w.msgErr {
+			w.status.Tone = ui.ToneBad
+		}
+	}
+	w.status.Hidden = w.status.Text == ""
+	if reading {
+		w.started = true
+		m := v.Message
+		if m == "" {
+			m = "Reading…"
+		}
+		w.body.Children = []ui.Widget{ui.VBox(6, ui.Text(m, 12.5, ui.WeightNormal, ui.ToneText), &progressBar{})}
+		return
+	}
+	if w.started && w.read && !v.Running && v.Status != "connectfailed" && v.Certificate == nil && !w.msgErr {
+		w.closed = true
+		close(w.stop)
+		w.dlg.Close()
+		name := w.server
+		if name == "" {
+			name = "the server"
+		}
+		w.j.note = "Read " + name + ". The work carries on by itself."
+		w.j.load()
+		if w.Done != nil {
+			w.Done()
+		}
+		return
+	}
+	if !w.read {
+		w.body.Children = []ui.Widget{formHelp("Reading what this computer holds…")}
+		return
+	}
+	// Keep what the person is typing: the form is built again only when
+	// its shape changes (the kind, the account choice, a certificate).
+	sig := fmt.Sprint(w.kind, w.current, v.Certificate != nil, v.Remember.Enabled, w.st.LocalNote())
+	if w.form == nil || sig != w.formSig {
+		w.form, w.formSig = w.panel(), sig
+	}
+	w.body.Children = []ui.Widget{w.form}
+}
+
+// panel is srcConnectPanel for the window's one kind.
+func (w *SignInWindow) panel() ui.Widget {
+	v := w.st.VMware
+	field := func(label, value, ph string, password bool, set func(string), enter func()) ui.Widget {
+		f := ui.NewTextField(ph, set)
+		f.SetValue(value)
+		f.Password, f.Label, f.OnEnter = password, label, enter
+		return grow(formField(label, f))
+	}
+	if w.kind == "hyperv" {
+		cur := &radioOpt{Text: w.st.SignInLabel(), On: w.current}
+		oth := &radioOpt{Text: "A different account", On: !w.current}
+		cur.OnPick = func() { w.current, w.picked, w.hvUser, w.pass = true, true, "", ""; w.draw(); w.j.relayout() }
+		oth.OnPick = func() {
+			w.current, w.picked = false, true
+			if w.hvUser == "" {
+				w.hvUser = w.st.SignedInAccount
+			}
+			w.draw()
+			w.j.relayout()
+		}
+		choice := ui.HBox(16, ui.Text("Connect as", 12.5, ui.WeightSemibold, ui.ToneText), cur, oth)
+		choice.Align, choice.Wrap = ui.AlignCenter, true
+		kids := []ui.Widget{choice}
+		if n := w.st.LocalNote(); n != "" && w.current {
+			kids = append(kids, formHelp(n))
+		}
+		row := ui.HBox(10, field("Hyper-V host or cluster", w.host, "hvclu.example.com (empty: this computer)", false, func(s string) { w.host = s }, nil))
+		if !w.current {
+			row.Children = append(row.Children,
+				field("User name", w.hvUser, `EXAMPLE\admin`, false, func(s string) { w.hvUser = s }, nil),
+				field("Password", "", "", true, func(s string) { w.pass = s }, w.readHyperV))
+		}
+		kids = append(kids, row,
+			ui.NewCheckbox("Read every node of its cluster", w.allNodes, func(on bool) { w.allNodes = on }),
+			ui.HBox(0, ui.PrimaryButton("Read it", w.readHyperV)))
+		return ui.VBox(10, kids...)
+	}
+	pwLabel := "Password"
+	if w.st.RememberedFor(strings.TrimSpace(w.host), strings.TrimSpace(w.user)) {
+		pwLabel = "Password (remembered)"
+	}
+	kids := []ui.Widget{
+		formHelp("vCenter and ESXi have their own accounts (vCenter Single Sign-On, or the host's root account), so your Windows sign-in cannot be passed through. Reading changes nothing in vSphere."),
+		ui.HBox(10,
+			field("vCenter or ESXi", w.host, "vcenter.example.com", false, func(s string) { w.host = s }, nil),
+			field("User name", w.user, "administrator@vsphere.local", false, func(s string) { w.user = s }, nil),
+			field(pwLabel, "", "", true, func(s string) { w.pass = s }, func() { w.readVCenter("") })),
+	}
+	if v.Remember.Enabled {
+		kids = append(kids, ui.NewCheckbox("Remember this sign-in on this computer", w.remember, func(on bool) { w.remember = on }))
+	}
+	kids = append(kids, ui.HBox(0, ui.PrimaryButton("Sign in and read", func() { w.readVCenter("") })))
+	if v.Certificate != nil {
+		tp := v.Certificate.Thumbprint
+		t := ui.Text("Windows does not trust this server's certificate. SHA-256 thumbprint: "+tp+". Trust it only if it matches the one shown on the server.", 12.5, ui.WeightNormal, ui.ToneText)
+		t.Wrap = true
+		kids = append(kids, &NoteBox{Node: ui.Node{Children: []ui.Widget{ui.VBox(8, t, ui.HBox(0, ui.SecondaryButton("Trust this thumbprint and connect", "", func() { w.readVCenter(tp) })))}},
+			Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}})
+	}
+	return ui.VBox(10, kids...)
+}
+
+// signInFor opens the sign-in for a plan VM's source: the row's plan
+// server (asPlanServer), read from /api/plans.
+func (j *Jobs) signInFor(r JobRow, again bool) {
+	api := j.api
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
+		defer c()
+		var out struct {
+			Plans []Plan `json:"plans"`
+		}
+		_ = api.Get(ctx, "/api/plans", &out)
+		server := ""
+		for _, p := range out.Plans {
+			if p.ID == r.Plan {
+				server = p.Server
+			}
+		}
+		j.onUI(func() { j.openSignIn(server, again); j.relayout() })
+	}()
+}
