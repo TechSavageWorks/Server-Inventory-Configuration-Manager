@@ -485,6 +485,19 @@ func (r *Replicate) askDelete(agent, id, name string) {
 
 // confirm is openMigrateDialog with the tick-box confirmation (rule 55).
 func (r *Replicate) confirm(title, button string, paras []string, understand, path string, body map[string]any, doneText string) {
+	r.confirmWith(title, button, paras, understand, path, body, func() {
+		if doneText != "" {
+			r.setNote(doneText, false)
+		}
+	})
+}
+
+// confirmDo is confirm with the page's after callback in place of a note.
+func (r *Replicate) confirmDo(title, button string, paras []string, understand, path string, body map[string]any, after func()) {
+	r.confirmWith(title, button, paras, understand, path, body, after)
+}
+
+func (r *Replicate) confirmWith(title, button string, paras []string, understand, path string, body map[string]any, after func()) {
 	if r.ctx == nil {
 		return
 	}
@@ -523,8 +536,8 @@ func (r *Replicate) confirm(title, button string, paras []string, understand, pa
 					return
 				}
 				closeFn()
-				if doneText != "" {
-					r.setNote(doneText, false)
+				if after != nil {
+					after()
 				}
 			})
 			r.load()

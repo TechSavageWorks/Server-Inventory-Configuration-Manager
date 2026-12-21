@@ -400,3 +400,127 @@ func TestReplicateEditorMoreTargets(t *testing.T) {
 		t.Fatalf("spec %v", spec)
 	}
 }
+
+// rpFilesAPI answers the drive plan of this computer: SQL-free web03's D:
+// read, E:\ and an empty disk to take it.
+type rpFilesAPI struct {
+	rpAPI
+	dest string
+}
+
+func (a *rpFilesAPI) Get(ctx context.Context, path string, out any) error {
+	if strings.HasPrefix(path, "/api/repl/volsync") {
+		a.mu.Lock()
+		dest := a.dest
+		a.mu.Unlock()
+		return json.Unmarshal([]byte(`{"ok":true,"running":false,
+		 "plan":{"source":"web03.example.com","every":1440,"systemMethod":"vhdx","systemWhy":"This computer has no room to stage C: beside its own Windows.",
+		  "pairs":[{"letter":"C","label":"System","system":true,"fileSystem":"NTFS","usedBytes":32212254720,"totalBytes":85899345920},
+		           {"letter":"D","label":"Data","fileSystem":"NTFS","usedBytes":107374182400,"totalBytes":214748364800,"dest":"`+dest+`","lastPass":"0001-01-01T00:00:00Z"}]},
+		 "dests":[{"path":"E:\\","label":"Data","fileSystem":"NTFS","usedBytes":1073741824,"totalBytes":322122547200},
+		          {"path":"F:\\","label":"Old","fileSystem":"NTFS","usedBytes":53687091200,"totalBytes":107374182400,"hasFiles":true},
+		          {"path":"G:\\","label":"Small","fileSystem":"NTFS","usedBytes":0,"totalBytes":10737418240,"why":"too small"}],
+		 "blankDisks":[{"number":3,"size":536870912000}]}`), out)
+	}
+	return a.rpAPI.Get(ctx, path, out)
+}
+
+func (a *rpFilesAPI) Post(ctx context.Context, path string, body, out any) error {
+	if strings.HasPrefix(path, "/api/repl/volsync") {
+		m, _ := body.(map[string]any)
+		_ = a.fakeAPI.Post(ctx, path, body, nil)
+		if m["action"] == "set" {
+			a.mu.Lock()
+			a.dest = strings.ReplaceAll(m["dest"].(string), `\`, `\\`)
+			a.mu.Unlock()
+		}
+		if m["action"] == "bind" {
+			return json.Unmarshal([]byte(`{"ok":true,"watch":true}`), out)
+		}
+		return nil
+	}
+	return a.rpAPI.Post(ctx, path, body, out)
+}
+
+func TestReplicateEditorDriveFiles(t *testing.T) {
+	api := &rpFilesAPI{}
+	r := NewReplicate(api)
+	q := make(uiThread, 64)
+	r.Post = q.post
+	r.Now = func() time.Time { return time.Date(2026, 12, 21, 16, 6, 0, 0, time.UTC) }
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), r)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	go r.load()
+	q.drain(func() bool { return r.state != nil })
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+
+	e := r.openEditor("a4", nil)
+	e.setTarget(true)
+	e.localFolder.SetValue(`D:\Replicas`)
+	q.drain(func() bool { return e.disks != nil && e.fv.at[""] != nil })
+	u.Layout()
+	// This computer is not a Hyper-V host: D: goes as its files, C:
+	// follows the application's choice, and the drive block shows.
+	if e.picks["1"].How != "files" || e.picks["0"].How != "auto" {
+		t.Fatalf("how %q %q", e.picks["0"].How, e.picks["1"].How)
+	}
+	if e.fv.box.Hidden || e.fv.source.Value != "web03.example.com" {
+		t.Fatalf("block hidden %v source %q", e.fv.box.Hidden, e.fv.source.Value)
+	}
+	if !strings.Contains(e.fv.why.Text, "Pick a volume of this computer") {
+		t.Fatalf("why %q", e.fv.why.Text)
+	}
+	// Saving before D: has a volume says so.
+	e.saveJob()
+	if !strings.Contains(e.status.Text, "Pick a volume of this computer") {
+		t.Fatalf("status %q", e.status.Text)
+	}
+	// The volume list: free space, a volume that holds files, one too small
+	// and the empty disk to format.
+	st := e.fv.state()
+	sel := e.fv.destSelect(st.Plan.Pairs[1], st.Plan.Pairs, st, false)
+	if len(sel.Options) != 5 || !sel.Options[3].Disabled || sel.Options[2].Disabled || !strings.Contains(sel.Options[2].Text, "a restored copy of D:") || sel.Options[4].Value != "disk:3" {
+		t.Fatalf("dests %+v", sel.Options)
+	}
+	sel.OnChange(`E:\`)
+	q.drain(func() bool {
+		s := e.fv.state()
+		return s != nil && s.Plan.Pairs[1].Dest != ""
+	})
+	u.Layout()
+	u.Resize(ui.Size{W: 1366, H: 2200})
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 2200}, "replicate-editor-files")
+	e.saveJob()
+	q.drain(func() bool { return r.editor == nil })
+	var save, bind map[string]any
+	for _, p := range api.posted() {
+		if p["_path"] == "/api/repl/job" {
+			save = p
+		}
+		if p["action"] == "bind" {
+			bind = p
+		}
+	}
+	q.drain(func() bool {
+		for _, p := range api.posted() {
+			if p["action"] == "bind" {
+				bind = p
+			}
+		}
+		return bind != nil
+	})
+	if save == nil || save["local"] != true {
+		t.Fatalf("save %v", save)
+	}
+	disks := save["spec"].(map[string]any)["disks"].([]any)
+	if len(disks) != 1 || disks[0].(map[string]any)["source"] != "0" {
+		t.Fatalf("disks %v", disks)
+	}
+	if bind["job"] != "j9" || bind["agent"] != "a4" {
+		t.Fatalf("bind %v", bind)
+	}
+}

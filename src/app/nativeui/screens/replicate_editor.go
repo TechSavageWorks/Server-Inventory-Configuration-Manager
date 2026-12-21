@@ -42,6 +42,9 @@ type rpRecvInfo struct {
 type rpDiskPick struct {
 	On     bool
 	Target string
+	// How is how the disk goes to a target that takes files: vhdx, files,
+	// or for the system disk auto, vhdx or sysfiles.
+	How string
 }
 
 // rpEditor is the open editor.
@@ -132,6 +135,9 @@ type rpEditor struct {
 	checkList   *ui.Box
 	checksClose func()
 	featList    *ui.Box
+
+	// fv is the drive copy block (drives copied as files).
+	fv *rpFiles
 
 	status *ui.Label
 	save   *ui.Button
@@ -347,6 +353,9 @@ func (e *rpEditor) build(a RpAgentRow) {
 	e.checkTotals = ui.HBox(6)
 	checksRow := ui.HBox(8, ui.NewLinkButton("Job checks", e.openChecks), e.checkTotals)
 	checksRow.Align = ui.AlignCenter
+	e.buildFiles()
+	intervalF := grow(formField("Replicate", e.interval))
+	e.fv.intervalF = intervalF
 	recvHelp := formHelp("The copies are written by a receiver: a small listener on the new host that saves each disk as a VHDX file (or writes a new machine's disks). The agent on the server sends to it.")
 	body := ui.VBox(10,
 		help, health, checksRow,
@@ -356,9 +365,10 @@ func (e *rpEditor) build(a RpAgentRow) {
 		e.localBox, e.remoteBox, fanRow,
 		diskHead,
 		formHelp("Replicate every disk, including the one Windows starts from, so the new machine boots and runs as the old one did. USB and other removable disks start unticked."),
-		e.disksBox, e.fixedBox,
+		e.disksBox, e.fixedBox, e.fv.box,
 		subhead("Schedule and network"),
-		endRow(grow(formField("Replicate", e.interval)), grow(formField("Alert when the recovery point is older than (minutes)", e.rpo))),
+		e.fv.intervalNote,
+		endRow(intervalF, grow(formField("Alert when the recovery point is older than (minutes)", e.rpo))),
 		compRow,
 		endRow(grow(formField("Bandwidth limit in Mbps (0 for no limit)", e.limit)), grow(formField("During business hours, in Mbps (0 for no limit)", e.bizLimit))),
 		endRow(grow(formField("Business hours start (hour, 0 to 24)", e.bizStart)), grow(formField("Business hours end (same as start for none)", e.bizEnd))),
@@ -385,6 +395,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 	e.d.SetFootLead(ui.Spacer(), e.status)
 	e.d.OnClose = func() {
 		e.closed = true
+		e.fv.close()
 		e.fields.Code.SetValue("")
 		e.recvPass.SetValue("")
 		if r.editor == e {
@@ -1011,10 +1022,28 @@ func (e *rpEditor) renderDisks() {
 			tf.OnChange = func(v string) { pk.Target = v; e.touched = true; e.sync() }
 			field = tf
 		}
-		goes := ui.HBox(8, ui.Text("Goes to", 12, ui.WeightSemibold, ui.ToneText), grow(field))
+		goesKids := []ui.Widget{ui.Text("Goes to", 12, ui.WeightSemibold, ui.ToneText)}
+		var why *ui.Label
+		if e.supportsFiles() {
+			how, w := e.howSelect(d, pk, sv != nil)
+			why = w
+			mode := e.howMode(pk.How)
+			field.Base().Hidden = mode == "files" || mode == "sysfiles"
+			goesKids = append(goesKids, grow(ui.VBox(6, how, field)))
+		} else {
+			field.Base().Hidden = false
+			goesKids = append(goesKids, grow(field))
+		}
+		goes := ui.HBox(8, goesKids...)
 		goes.Align = ui.AlignCenter
 		goes.Style.Padding = ui.Insets{Left: 24}
 		row = append(row, goes)
+		if why != nil {
+			why.Base().Hidden = why.Text == ""
+			wrap := ui.VBox(0, why)
+			wrap.Style.Padding = ui.Insets{Left: 24}
+			row = append(row, wrap)
+		}
 		box := ui.VBox(4, row...)
 		kids = append(kids, box)
 	}
@@ -1031,6 +1060,7 @@ func (e *rpEditor) renderDisks() {
 		}
 	}
 	e.disksBox.Children = kids
+	e.fv.show()
 	e.sync()
 }
 
@@ -1051,7 +1081,16 @@ func (e *rpEditor) sync() {
 	}
 	vhdx := false
 	for _, d := range e.disks {
-		if p := e.picks[d.ID]; p != nil && p.On && strings.HasSuffix(strings.ToLower(strings.TrimSpace(p.Target)), ".vhdx") {
+		p := e.picks[d.ID]
+		if p == nil || !p.On {
+			continue
+		}
+		if e.supportsFiles() {
+			if m := e.howMode(p.How); m == "files" || m == "sysfiles" || m == "auto" {
+				continue
+			}
+		}
+		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(p.Target)), ".vhdx") {
 			vhdx = true
 		}
 	}
@@ -1180,9 +1219,24 @@ func (e *rpEditor) saveJob() {
 		}
 		disks = append(disks, map[string]any{"source": d.ID, "target": strings.TrimSpace(p.Target), "size": d.Size, "serial": d.Serial})
 	}
-	if len(disks) == 0 {
-		e.say("Choose at least one disk to replicate.", true)
+	disks, filesOnly, files, why := e.filesSave(disks)
+	if why != "" {
+		e.say(why, true)
 		return
+	}
+	if disks == nil {
+		disks = []map[string]any{}
+	}
+	if filesOnly {
+		spec["filesOnly"] = true
+	}
+	tid := e.tid()
+	if files && tid != "" {
+		body["driveFiles"] = true
+	}
+	var watchChoice, watchSet bool
+	if files {
+		watchChoice, watchSet = e.fv.watchChoice(e.fv.statePlan())
 	}
 	spec["disks"] = disks
 	if c := e.firstError(); c != nil {
@@ -1204,6 +1258,9 @@ func (e *rpEditor) saveJob() {
 			Job     *RpJob `json:"job"`
 		}
 		_ = json.Unmarshal(out, &res)
+		if files && res.Job != nil {
+			e.fv.bindWatch(agent, res.Job.Spec.ID, tid, watchChoice, watchSet)
+		}
 		if e.close != nil {
 			e.close()
 		}

@@ -29,6 +29,12 @@ type installSignIn struct {
 	// admin is the note under My current sign-in; empty is the Install
 	// agent form's "on each server".
 	admin string
+	// label is the choice's name ("Connect as" when empty).
+	label string
+	// nearby is a sign-in that is not for another computer of this
+	// network (the page's signInChoice without remote): it keeps My current
+	// sign-in for a local account and shows no note under it.
+	nearby bool
 }
 
 func (s *installSignIn) build() {
@@ -46,7 +52,11 @@ func (s *installSignIn) build() {
 		s.current, s.picked = false, true
 		s.apply()
 	}
-	choice := ui.HBox(16, ui.Text("Connect as", 12.5, ui.WeightSemibold, ui.ToneText), s.cur, s.oth)
+	label := s.label
+	if label == "" {
+		label = "Connect as"
+	}
+	choice := ui.HBox(16, ui.Text(label, 12.5, ui.WeightSemibold, ui.ToneText), s.cur, s.oth)
 	choice.Align, choice.Wrap = ui.AlignCenter, true
 	s.why = formHelp("")
 	s.note = formHelp("")
@@ -67,7 +77,7 @@ func (s *installSignIn) isCurrent() bool { return s.current && s.reason() == "" 
 
 // apply is signInChoice's apply.
 func (s *installSignIn) apply() {
-	if !s.picked && s.current && s.st.LocalNote() != "" {
+	if !s.nearby && !s.picked && s.current && s.st.LocalNote() != "" {
 		s.current = false
 	}
 	r, c := s.reason(), s.isCurrent()
@@ -79,7 +89,7 @@ func (s *installSignIn) apply() {
 		s.why.Text = "Your current sign-in cannot be used here: " + r
 	}
 	var notes []string
-	if c {
+	if c && !s.nearby {
 		if n := s.st.LocalNote(); n != "" {
 			notes = append(notes, n)
 		}

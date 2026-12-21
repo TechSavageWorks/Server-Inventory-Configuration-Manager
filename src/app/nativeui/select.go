@@ -9,6 +9,8 @@ type Option struct {
 	// Group is the <optgroup label> the option belongs to; consecutive
 	// options with the same Group share one header in the open list.
 	Group string
+	// Disabled is <option disabled>: shown, not chosen.
+	Disabled bool
 }
 
 // Select is a closed <select> that opens the app-colored list (.ntk-picker).
@@ -165,7 +167,7 @@ func (s *Select) open(x *Ctx) {
 		if o.Value == s.Value {
 			active = len(items)
 		}
-		items = append(items, MenuItem{Text: o.Text, Checked: o.Value == s.Value, Action: func() { s.set(o.Value) }})
+		items = append(items, MenuItem{Text: o.Text, Checked: o.Value == s.Value, Disabled: o.Disabled, Action: func() { s.set(o.Value) }})
 	}
 	OpenMenu(x, s.Bounds, items, s.Bounds.W)
 	if top := x.UI.top(); top != nil {
@@ -207,12 +209,20 @@ func (s *Select) Event(x *Ctx, e *Event) bool {
 		case KeyArrowDown:
 			if e.Alt() {
 				s.open(x)
-			} else if idx+1 < len(s.Options) {
-				s.set(s.Options[idx+1].Value)
+			} else {
+				for i := idx + 1; i < len(s.Options); i++ {
+					if !s.Options[i].Disabled {
+						s.set(s.Options[i].Value)
+						break
+					}
+				}
 			}
 		case KeyArrowUp:
-			if idx > 0 {
-				s.set(s.Options[idx-1].Value)
+			for i := idx - 1; i >= 0; i-- {
+				if !s.Options[i].Disabled {
+					s.set(s.Options[i].Value)
+					break
+				}
 			}
 		case KeyEnter, KeySpace, KeyF4: // F4 opens, as Windows lists do
 			s.open(x)

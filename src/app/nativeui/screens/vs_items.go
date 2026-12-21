@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
@@ -58,6 +59,7 @@ type VSPair struct {
 	Label              string         `json:"label"`
 	FileSystem         string         `json:"fileSystem"`
 	UsedBytes          int64          `json:"usedBytes"`
+	TotalBytes         int64          `json:"totalBytes"`
 	ShadowStorageBytes int64          `json:"shadowStorageBytes"`
 	Dest               string         `json:"dest"`
 	DestUsed           int64          `json:"destUsed"`
@@ -158,12 +160,22 @@ type VSPlan struct {
 	Pairs          []VSPair `json:"pairs"`
 	Every          int      `json:"every"`
 	SystemMethod   string   `json:"systemMethod"`
+	SystemWhy      string   `json:"systemWhy"`
+	SystemSet      bool     `json:"systemSet"`
+	User           string   `json:"user"`
+	// Native is set while a native replication holds the file copies.
+	Native json.RawMessage `json:"native"`
 }
 
 // VSState is GET /api/repl/volsync?dests=1.
 type VSState struct {
 	Plan    *VSPlan `json:"plan"`
 	Running bool    `json:"running"`
+	Error   string  `json:"error"`
+	// Dests and BlankDisks come with ?dests=1: the target's volumes and
+	// empty disks a drive can go to.
+	Dests      []VSDest      `json:"dests"`
+	BlankDisks []VSBlankDisk `json:"blankDisks"`
 }
 
 // ShownPairs is vsShownPairs: a system drive that goes as a virtual disk
