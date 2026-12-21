@@ -6646,6 +6646,7 @@ html[data-theme="dark"] dialog#vrDialog{--vr-blue:hsl(213,100%,81%);--tr-line:hs
 #vrDialog .vr-field input,#vrDialog .vr-field select{font:inherit;font-weight:400;min-width:0;width:100%;height:auto;padding:8px 10px;border-radius:7px;border:1px solid var(--border);color:var(--text);background:var(--panel)}
 .vr-check{display:flex;gap:8px;align-items:baseline;cursor:pointer}
 .vr-check input{flex:none;accent-color:var(--accent)}
+#vrBody .cfm-tick{font-size:inherit;color:inherit;margin-top:0;align-items:baseline}#vrBody .cfm-tick input[type=checkbox]{accent-color:var(--accent)}
 .vr-actions{justify-content:flex-end}
 .vr-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #vrDialog .vr-filters button{display:flex;align-items:center;justify-content:flex-start;gap:9px;height:auto;min-width:0;white-space:normal;background:var(--panel);padding:10px;border-radius:10px;line-height:1.25}
@@ -18367,6 +18368,15 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function cfmSend(value,expected){return cfmStyle()==='typed'?trimText(value):trimText(expected);}
   function cfmHide(input){var c=input&&input._cfm;if(input){input.classList.add('hidden');}if(c){c.field.classList.add('hidden');c.tick.classList.add('hidden');}}
   function cfmClear(input){if(!input){return;}input.value='';if(input._cfm){input._cfm.cb.checked=false;}}
+  // cfmField is cfmBox for a confirmation field built when its page draws
+  // (Protect in reverse, Client isolation, Verification): the field follows
+  // the chosen style at once, and a value the style fills in (prompt, none,
+  // or a tick kept from before the page redrew) reaches the field's own
+  // input listener, so what the page sends stays in step.
+  function cfmField(input,expected,what){
+    if(!input){return input;}cfmBox(input,{what:what});var before=input.value;cfmOk(input,expected);
+    if(input.value!==before){input.dispatchEvent(new Event('input',{bubbles:true}));}return input;
+  }
   // cfmAsk runs fn at once, or after a dialog in the prompt style. o.title,
   // o.text (a string or paragraphs) and o.button say what will happen.
   var cfmPending=null;
@@ -28917,13 +28927,17 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       }else{
         var confirm=vrPut(box,'section','vr-panel');
         vrPut(confirm,'h3','','Run on '+d.computer);
-        vrNote(confirm,'Moved server · Cut over '+rpWhen(d.cutover)+'. '+(plan.mode==='start'?'This can start the listed services. Windows verifies each one before proceeding.':vmArr(plan.names).length?'This reads service status only.':'Only the recorded exclusions will be checked.'));
+        var vrNoteText=(plan.mode==='start'?'This can start the listed services. Windows verifies each one before proceeding.':vmArr(plan.names).length?'This reads service status only.':'Only the recorded exclusions will be checked.');
+        vrNote(confirm,'Moved server · Cut over '+rpWhen(d.cutover)+'. '+vrNoteText);
         var check=vrCheck(confirm,'I confirmed the original server is isolated and this is the active replacement.');
-        var host=vrField(confirm,'Type '+d.computer+' to confirm','',null,'Computer name');
-        var run=vrBtn(vrPut(confirm,'div','vr-actions'),plan.mode==='start'?'Start and verify services':'Verify services',function(){
-          vrSend(v,{action:'run-services',confirmed:check.checked,computer:host.value,review:d.serviceReview},'Request recorded. Waiting for the moved server.');
+        var host=cfmField(vrField(confirm,'Type '+d.computer+' to confirm','',null,'Computer name'),d.computer,'I understand '+(plan.mode==='start'?'the listed services may be started':'service status is read')+' on '+d.computer);
+        var runTitle=plan.mode==='start'?'Start and verify services':'Verify services';
+        var run=vrBtn(vrPut(confirm,'div','vr-actions'),runTitle,function(){
+          cfmAsk({title:runTitle+' on '+d.computer+'?',text:vrNoteText,button:runTitle},function(){
+            vrSend(v,{action:'run-services',confirmed:check.checked,computer:cfmVal(host,d.computer),review:d.serviceReview},'Request recorded. Waiting for the moved server.');
+          });
         },true);
-        function ready(){run.disabled=!check.checked||trimText(host.value).toLowerCase()!==d.computer.toLowerCase();}
+        function ready(){run.disabled=!check.checked||!cfmOk(host,d.computer);}
         host.addEventListener('input',ready);check.addEventListener('change',ready);ready();
       }
     }
@@ -30902,11 +30916,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     }
     rcField(box,f,'sole',action==='block'?'I authorize interrupting both servers.':action==='remove'?'I verified both VMs are off.':'I verified which server alone owns writes.',true);
     rcField(box,f,'services',action==='manual'?'I verified Windows startup, the copied disk, the network settings and client isolation.':action==='open'?'The application, endpoint and client test passed.':'I checked both VMs, the listed ports and the test client.',true);
-    var fields=rcAdd(box,'div','rc-grid');rcField(fields,f,'reference','Ticket or report reference');rcField(fields,f,'confirm','Type '+name+' to confirm');
+    var fields=rcAdd(box,'div','rc-grid');rcField(fields,f,'reference','Ticket or report reference');cfmField(rcField(fields,f,'confirm','Type '+name+' to confirm'),name,'I understand '+label+' acts on '+name+' now');
     var bar=rcAdd(box,'div','migrate-row');
     rcButton(bar,'Back','back',function(){if(r){isoStatus(v,r);}else{isoSetup(v);}});
     rcButton(bar,label,'apply',function(){
-      if(!f.sole||!f.services||!(f.reference||'').trim()||(f.confirm||'').trim().toLowerCase()!==name.toLowerCase()){vmSetStatus('isoMessage','Check both confirmations, the reference and the job name.',true);return;}
+      if(!f.sole||!f.services||!(f.reference||'').trim()||(f.confirm||'').trim().toLowerCase()!==name.toLowerCase()){vmSetStatus('isoMessage',cfmStyle()==='typed'?'Check both confirmations, the reference and the job name.':'Tick every confirmation and fill in the reference.',true);return;}
+      cfmAsk({title:label+' for '+name+'?',text:warning[action],button:label},send);
+    },true);
+    function send(){
       var target=r?{id:r.id,accessVersion:a.version,revision:g?g.version:0}:Object.assign({reviewed:p.reviewed},v.plan);
       v.changed=true;
       isoSend(v,Object.assign({action:'access-'+action},target,f),function(data){
@@ -30914,7 +30931,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
         if(action==='remove'){isoPage('Isolation removed');rcAdd(byId('isoBody'),'p','migrate-help','Both VMs were off. Confirm independent access controls before starting either server.');return;}
         isoStatus(v,data.record);vmSetStatus('isoMessage','Adapter rules verified.',false);
       });
-    },true);
+    }
   }
   byId('rpIsolation').addEventListener('click',function(){if(rpDetail){isoOpen({agent:rpDetail.agent,id:rpDetail.id});}});
   byId('rpIsolatedJobs').addEventListener('click',function(){isoOpen(null);});
@@ -31142,11 +31159,14 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var box=rcAdd(parent,'div','rc-flow');box.setAttribute('data-rc-step',step);
     function row(){return rcAdd(box,'div','migrate-row');}
     function help(s){rcAdd(box,'p','migrate-help',s);}
-    function button(title,action,primary,bar){return rcButton(bar||row(),title,action,function(){rvGuideCall(r,v,action);},primary);}
+    // A button drawn right after confirm() is the action it confirms: in the
+    // prompt style it asks first (rule 55).
+    var asks=null;
+    function button(title,action,primary,bar){var ask=asks;asks=null;return rcButton(bar||row(),title,action,function(){if(ask){cfmAsk({title:title+'?',text:'This acts on '+ask+' now.',button:title},function(){rvGuideCall(r,v,action);});}else{rvGuideCall(r,v,action);}},primary);}
     function reference(parent){rcField(parent||box,fields,'reference','Owner’s ticket or report reference');}
     function confirm(name,sole,services,parent){
       rcField(parent||box,fields,'sole',sole,true);if(services){rcField(parent||box,fields,'services',services,true);}
-      rcField(parent||box,fields,'confirm','Type '+name+' to confirm');
+      cfmField(rcField(parent||box,fields,'confirm','Type '+name+' to confirm'),name,'I understand this acts on '+name+' now');asks=name;
     }
     function freeze(parent){
       rcAdd(parent,'p','migrate-help',r.access?'Drain active sessions and stop application writes. The console blocks the listed ports on both VMs and verifies the rules before recording the freeze. Cover all other paths separately.':'Let the reverse job catch up. Drain sessions and stop new writes. Block client traffic outside both servers, for example at the load balancer. A local firewall rule may disappear when the server boots from the copy.');
@@ -31358,7 +31378,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     rvInventoryEntry(box,v,'Choose the shared inventory');
     rcField(box,f,'protected','I verified the rollback copy is protected separately.',true);
     rcField(box,f,'sole','Only the replacement serves clients. The original is isolated.',true);
-    rcField(box,f,'confirm','Type '+rv.plan.server+' to confirm');
+    cfmField(rcField(box,f,'confirm','Type '+rv.plan.server+' to confirm'),rv.plan.server,'I understand '+rv.plan.server+' stays the server clients use, and its takeover is recorded now');
     rcBusy(box,rv.busy);
   }
   function rvSaveTakeover(){
@@ -31412,7 +31432,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
             rcField(manual,rv.setup.fields,'reference','Reconciliation ticket');
             rcField(manual,rv.setup.fields,'sole','Only the replacement serves clients and the original is isolated.',true);
             rcField(manual,rv.setup.fields,'protected','I reconciled the changes independently and protected the fallback.',true);
-            rcField(manual,rv.setup.fields,'confirm','Type '+rv.plan.server+' to confirm');
+            cfmField(rcField(manual,rv.setup.fields,'confirm','Type '+rv.plan.server+' to confirm'),rv.plan.server,'I understand '+rv.plan.server+' stays the server clients use while the way back is built');
           }
         }
       } else {nextOff=true;}
@@ -31459,11 +31479,11 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   byId('rvClose').addEventListener('click',function(){actShow(byId('rvDialog'),false);});
   byId('rvBack').addEventListener('click',function(){if(rv.step>0){rv.step--;rv.error='';rvRender();}});
   byId('rvNext').addEventListener('click',function(){
-    if(rv.step===0){if(rv.plan&&rv.plan.commonPoint&&!rv.record){rvSaveTakeover();return;}
+    if(rv.step===0){if(rv.plan&&rv.plan.commonPoint&&!rv.record){cfmAsk({title:'Record the takeover of '+rv.plan.server+'?',text:'This records that '+rv.plan.server+' is the server clients use now.',button:'Record'},rvSaveTakeover);return;}
       if(rv.plan&&rv.plan.guidedWhy&&!rv.record){
         var m=rv.setup.fields;
         if(!m.sole||!m.protected||!String(m.reference||'').trim()||String(m.confirm||'').trim().toLowerCase()!==rv.plan.server.toLowerCase()){
-          wzWhy(byId('rvWhy'),'Confirm the operator review and enter the ticket and replacement name.',true);return;
+          wzWhy(byId('rvWhy'),cfmStyle()==='typed'?'Confirm the operator review and enter the ticket and replacement name.':'Tick every confirmation and enter the ticket.',true);return;
         }
       }
       rv.step=1;rvRender();return;}
@@ -32352,15 +32372,15 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var details=el('details'),summary=el('summary','','Windows topology report'),report=el('p','selectable',e.topology);report.tabIndex=0;
       details.appendChild(summary);details.appendChild(report);box.appendChild(details);
     }
-    var confirm=nrpField(box,'Type '+p.target+' to confirm','nrpConfirm',null,'','Destination server name');
+    var confirm=cfmField(nrpField(box,'Type '+p.target+' to confirm','nrpConfirm',null,'','Destination server name'),p.target,'I understand this changes '+p.target);
     var label=el('label','vm-check'),tick=el('input');tick.type='checkbox';tick.id='nrpAccept';label.appendChild(tick);
     label.appendChild(el('span','',release?(sr?'I verified the original source and understand the job will remain paused.':'I will manage this application copy separately and keep its files outside the migration.'):
       sr?'I reviewed the topology and verified the backup. Windows can replace all data on '+p.target+' '+p.destination+': and use both log drives.':
       sql?'I confirmed backups, free space and permission for this group to create the secondary database.':'I verified the backup and free space. Exchange can seed a new passive copy.'));
     box.appendChild(label);
     var action=release?(sr?'Return to files':'Finish monitoring'):sr?'Start replication':sql?'Add database':'Add passive copy';
-    nrpActions(action,function(){nrpAsk(v,release?'return':'apply',{token:data.token,confirm:confirm.value,acknowledge:tick.checked});},'Back',function(){nrpAsk(v,'options');});
-    v.validate=function(){byId('nrpNext').disabled=v.busy||!tick.checked||trimText(confirm.value).toLowerCase()!==p.target.toLowerCase();};
+    nrpActions(action,function(){cfmAsk({title:action+' on '+p.target+'?',text:text,button:action},function(){nrpAsk(v,release?'return':'apply',{token:data.token,confirm:cfmVal(confirm,p.target),acknowledge:tick.checked});});},'Back',function(){nrpAsk(v,'options');});
+    v.validate=function(){byId('nrpNext').disabled=v.busy||!tick.checked||!cfmOk(confirm,p.target);};
     confirm.addEventListener('input',v.validate);tick.addEventListener('change',v.validate);v.validate();
     nrpNote('Review expires in 5 minutes. Both servers will be checked again.');
   }
@@ -44989,7 +45009,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
         if (!hasView) { return 'Enter both SQL Servers and select Read both servers to continue.'; }
         if (step === 1 && typeof sqPicked === 'function' && !sqPicked().length) { return 'Tick at least one database to move.'; }
         if (step === 3 && !trimText(byId('sqBackup').value)) { return 'Enter a shared backup folder both SQL Servers can reach.'; }
-        if (step === 4) { return 'Check the plan, type the plan name to confirm, then select Start.'; }
+        if (step === 4) { return typeof cfmStyle === 'function' && cfmStyle() !== 'typed' ? 'Check the plan, confirm it, then select Start.' : 'Check the plan, type the plan name to confirm, then select Start.'; }
         return '';
       }
     });
