@@ -386,4 +386,6 @@ type LocalReceiver struct {
 	Running       bool   `json:"running"`
 	Folder        string `json:"folder"`
 	DefaultFolder string `json:"defaultFolder"`
+	// Addresses are this computer's own addresses (rpIsLocalAddress).
+	Addresses []string `json:"addresses"`
 }

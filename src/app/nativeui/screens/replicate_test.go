@@ -45,6 +45,9 @@ func (a *rpAPI) Get(ctx context.Context, path string, out any) error {
 	case "/api/repl/reverse":
 		return json.Unmarshal([]byte(rvJSON), out)
 	}
+	if strings.HasPrefix(path, "/api/netuse") {
+		return json.Unmarshal([]byte(netUseJSON(path)), out)
+	}
 	if strings.HasPrefix(path, "/api/repl/jobdns?") {
 		return json.Unmarshal([]byte(`{"ok":true,"entry":{"settings":{"enabled":false,"auto":true},"plan":{"network":"keep","storage":"review"}}}`), out)
 	}

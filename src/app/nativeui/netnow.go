@@ -30,8 +30,30 @@ type NetNow struct {
 	Scale  string
 	Rows   []NetRow
 	Note   string
-	open   *Overlay
-	panel  *netPanel
+	// Empty is the list's text when nothing moves (default "Nothing is
+	// moving data right now.").
+	Empty string
+	// ScopeTag is the pill's .bw-scope-tag ("2 targets", "This PC").
+	ScopeTag string
+	// Scopes and Scope fill the panel's .bw-scope-sel (Replicate servers);
+	// OnScope runs when the user picks another source.
+	Scopes  []Option
+	Scope   string
+	OnScope func(string)
+	// Targets are the .bw-target-btn rows under the keys; OnTarget runs
+	// when one is clicked.
+	Targets  []NetTarget
+	OnTarget func(id string)
+	open     *Overlay
+	panel    *netPanel
+}
+
+// NetTarget is one paired target's button in the open panel.
+type NetTarget struct {
+	ID, Name, Value string
+	// Warn shows the value in the warning red (Not answering, Update target
+	// service, No NIC speed).
+	Warn bool
 }
 
 // NewNetNow makes the widget, reading until the first figures arrive.
@@ -59,6 +81,13 @@ var (
 	netKeyOut   = Hex("#2a9d6f")
 	netPanelBd  = Hex("#d6dce5")
 	netPanelSh  = Color{16, 24, 40, 41} // rgba(16,24,40,.16)
+	netTagBg    = Hex("#e9eff8")
+	netTagBd    = Hex("#c5d6f5")
+	netTagInk   = Hex("#1d4ed8")
+	netBtnBg    = Hex("#f8f9fb")
+	netBtnBd    = Hex("#e4e8ef")
+	netBtnHotBg = Hex("#eff6ff")
+	netWarn     = Hex("#9b2c22")
 	netSmallMin = 10.5
 )
 
@@ -74,10 +103,26 @@ func (n *NetNow) parts(x *Ctx) (tw, totw, lw float64) {
 	return math.Ceil(x.Measure(tf, "Network now").W), math.Ceil(x.Measure(sf, n.Total).W), math.Ceil(x.Measure(lf, n.Link).W)
 }
 
+// tagFont and tagW are the scope tag's 600 max(10.5, 11*fz) text and its
+// width with 6 px padding and a 1 px border (0 without a tag).
+func (n *NetNow) tagFont(x *Ctx) Font {
+	return x.Theme.SansFont(math.Max(netSmallMin, 11*x.Fz()), WeightSemibold)
+}
+
+func (n *NetNow) tagW(x *Ctx) float64 {
+	if n.ScopeTag == "" {
+		return 0
+	}
+	return math.Ceil(x.Measure(n.tagFont(x), n.ScopeTag).W) + 14
+}
+
 func (n *NetNow) Measure(x *Ctx, _ Size) Size {
 	tw, totw, lw := n.parts(x)
 	pad := 10 * x.Sp()
 	w := 2 + 2*pad + tw + 8 + totw + 8 + 88 + 8 + 48 + 8
+	if tg := n.tagW(x); tg > 0 {
+		w += tg + 8
+	}
 	if n.Link != "" {
 		w += lw + 8
 	}
@@ -104,6 +149,15 @@ func (n *NetNow) Paint(x *Ctx, c Canvas) {
 	end := r.Right() - 1 - 10*x.Sp() - 8 // the chevron's room
 	TextCentered(c, tf, t.Themed(netInk, TwinText), px, r, "Network now")
 	px += tw + 8
+	if tg := n.tagW(x); tg > 0 {
+		f := n.tagFont(x)
+		h := math.Round(f.Size*1.45) + 2
+		tr := Rect{px, r.Y + (r.H-h)/2, tg, h}
+		c.FillRoundRect(tr, h/2, t.Themed(netTagBg, TwinFill))
+		c.StrokeRoundRect(tr, h/2, 1, t.Themed(netTagBd, TwinFill))
+		TextCentered(c, f, t.Themed(netTagInk, TwinText), tr.X+7, tr, n.ScopeTag)
+		px += tg + 8
+	}
 	// The totals give way first (text-overflow: ellipsis).
 	fixed := 8.0 + 88 + 8 + 48 + 8
 	if n.Link != "" {
@@ -254,7 +308,9 @@ func (n *NetNow) Event(x *Ctx, e *Event) bool {
 type netPanel struct {
 	Node
 	n      *NetNow
+	sel    *Select
 	offset float64
+	tgt    []Rect // the target buttons as last laid out
 }
 
 const (
@@ -268,39 +324,116 @@ func (p *netPanel) fonts(x *Ctx) (small, row Font) {
 	return x.Theme.SansFont(math.Max(netSmallMin, 11*x.Fz()), WeightNormal), x.Theme.SansFont(11, WeightNormal)
 }
 
-// content height: padding 10, chart (4 + 46 + 2), scale (line + 6), keys
-// (2 + line + 2), list (4 + rows), note, padding 10, border 2.
+// btnFont and btnH: .bw-target-btn, max(10.5, 11.5*fz) text, 5 px padding
+// and a 1 px border; the buttons sit 4 px apart.
+func (p *netPanel) btnFont(x *Ctx) Font {
+	return x.Theme.SansFont(math.Max(netSmallMin, 11.5*x.Fz()), WeightNormal)
+}
+
+func (p *netPanel) btnH(x *Ctx) float64 { return math.Ceil(p.btnFont(x).Size*1.2) + 12 }
+
+func (p *netPanel) selH(x *Ctx) float64 { return math.Round(28 * x.Fz()) }
+
+// sync copies the widget's scopes into the select.
+func (p *netPanel) sync() {
+	n := p.n
+	if len(n.Scopes) == 0 {
+		p.Children = nil
+		return
+	}
+	if p.sel == nil {
+		p.sel = NewSelect(nil, "", func(v string) {
+			n.Scope = v
+			if n.OnScope != nil {
+				n.OnScope(v)
+			}
+		})
+		p.sel.PageLook = true
+		p.sel.Label = "Network source"
+	}
+	p.sel.Options, p.sel.Value = n.Scopes, n.Scope
+	p.Children = []Widget{p.sel}
+}
+
+// content height: padding 10, scope bar (28 + 8), chart (4 + 46 + 2),
+// scale (line + 6), keys (2 + line + 2), targets (6 + buttons), list
+// (4 + rows), note, padding 10, border 2.
 func (p *netPanel) contentH(x *Ctx) float64 {
 	sf, _ := p.fonts(x)
 	lh := sf.Size
 	h := 2 + 10 + 4 + netChartH + 2
+	if len(p.n.Scopes) > 0 {
+		h += p.selH(x) + 8
+	}
 	if p.n.Scale != "" {
-		h += lh + 6
+		h += p.textH(x, p.n.Scale) + 6
 	}
 	h += 2 + lh + 2
+	if k := len(p.n.Targets); k > 0 {
+		h += 6 + float64(k)*p.btnH(x) + float64(k-1)*4
+	}
 	rows := len(p.n.Rows)
 	if rows == 0 {
 		rows = 1
 	}
 	h += 4 + float64(rows)*netRowH
 	if p.n.Note != "" {
-		h += 6 + lh
+		h += 6 + p.textH(x, p.n.Note)
 	}
 	return h + 10
 }
 
-func (p *netPanel) height(x *Ctx, _ float64) float64 { return p.contentH(x) }
+// the scale and note wrap inside the panel (the page's divs wrap), 2 px
+// between lines.
+func (p *netPanel) lines(x *Ctx, s string) []string {
+	sf, _ := p.fonts(x)
+	return WrapText(x, sf, s, 380-26)
+}
+
+func (p *netPanel) textH(x *Ctx, s string) float64 {
+	sf, _ := p.fonts(x)
+	k := float64(len(p.lines(x, s)))
+	return k*sf.Size + (k-1)*2
+}
+
+func (p *netPanel) paintLines(x *Ctx, c Canvas, f Font, col Color, in Rect, y float64, s string) float64 {
+	for i, l := range p.lines(x, s) {
+		if i > 0 {
+			y += 2
+		}
+		TextCentered(c, f, col, in.X, Rect{in.X, y, in.W, f.Size}, l)
+		y += f.Size
+	}
+	return y
+}
+
+func (p *netPanel) height(x *Ctx, _ float64) float64 {
+	p.sync()
+	return p.contentH(x)
+}
 
 func (p *netPanel) Measure(x *Ctx, _ Size) Size { return Size{380, p.contentH(x)} }
 
+func (p *netPanel) inner() Rect {
+	return p.Bounds.Inset(Insets{Top: 11, Right: 13, Bottom: 11, Left: 13})
+}
+
 func (p *netPanel) Layout(x *Ctx, r Rect) {
 	p.Bounds = r
+	p.sync()
 	p.offset = math.Max(0, math.Min(p.offset, p.contentH(x)-r.H))
+	in := p.inner()
+	y := in.Y - p.offset
+	if p.sel != nil && len(p.n.Scopes) > 0 {
+		p.sel.Layout(x, Rect{in.X, y, in.W, p.selH(x)})
+		p.sel.Hidden = y < in.Y-1 || y+p.selH(x) > in.Bottom()+1
+	}
 }
 
 func (p *netPanel) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := p.Bounds
+	p.sync()
 	// box-shadow: 0 10px 28px rgba(16,24,40,.16), as soft rings.
 	for i := 14; i >= 1; i-- {
 		g := float64(i)
@@ -308,12 +441,19 @@ func (p *netPanel) Paint(x *Ctx, c Canvas) {
 	}
 	c.FillRoundRect(r, 10, t.Surface)
 	c.StrokeRoundRect(r, 10, 1, t.Themed(netPanelBd, TwinFill))
-	in := r.Inset(Insets{Top: 11, Right: 13, Bottom: 11, Left: 13})
+	in := p.inner()
 	c.PushClip(in)
 	defer c.PopClip()
 	sf, rf := p.fonts(x)
 	lh := sf.Size
-	y := in.Y - p.offset + 4
+	y := in.Y - p.offset
+	if len(p.n.Scopes) > 0 {
+		if p.sel != nil && !p.sel.Hidden {
+			p.sel.Paint(x, c)
+		}
+		y += p.selH(x) + 8
+	}
+	y += 4
 	chart := Rect{in.X, y, math.Min(in.W, 520), netChartH}
 	c.FillRoundRect(chart, 6, t.Themed(netChartBg, TwinFill))
 	c.StrokeRoundRect(chart, 6, 1, t.Themed(netChartBd, TwinFill))
@@ -321,8 +461,7 @@ func (p *netPanel) Paint(x *Ctx, c Canvas) {
 	y += netChartH + 2
 	link := t.Themed(netLink, TwinText)
 	if p.n.Scale != "" {
-		TextCentered(c, sf, link, in.X, Rect{in.X, y, in.W, lh}, p.n.Scale)
-		y += lh + 6
+		y = p.paintLines(x, c, sf, link, in, y, p.n.Scale) + 6
 	}
 	y += 2
 	kx := in.X
@@ -341,10 +480,44 @@ func (p *netPanel) Paint(x *Ctx, c Canvas) {
 		key(t.Themed(netKeyOut, TwinText), "Out")
 	}
 	key(Transparent, "last few minutes")
-	y += lh + 2 + 4
+	y += lh + 2
+	p.tgt = p.tgt[:0]
+	if len(p.n.Targets) > 0 {
+		y += 6
+		bf, bh := p.btnFont(x), p.btnH(x)
+		bold := x.Theme.SansFont(bf.Size, WeightSemibold)
+		for i, tg := range p.n.Targets {
+			br := Rect{in.X, y, in.W, bh}
+			p.tgt = append(p.tgt, br)
+			hot := x.UI != nil && x.UI.hover == p && br.Contains(x.Pointer())
+			bg, bd := t.Themed(netBtnBg, TwinFill), t.Themed(netBtnBd, TwinFill)
+			if hot {
+				bg, bd = t.Themed(netBtnHotBg, TwinFill), t.Primary
+			}
+			c.FillRoundRect(br, 7, bg)
+			c.StrokeRoundRect(br, 7, 1, bd)
+			body := br.Inset(Insets{Left: 9, Right: 9})
+			vw := math.Ceil(x.Measure(bf, tg.Value).W)
+			vc := t.Themed(netInk, TwinText)
+			if tg.Warn {
+				vc = t.Themed(netWarn, TwinText)
+			}
+			TextCentered(c, bf, vc, body.Right()-vw, body, tg.Value)
+			TextCentered(c, bold, t.Ink, body.X, body, TextFits(c, bold, tg.Name, body.W-vw-8))
+			y += bh
+			if i < len(p.n.Targets)-1 {
+				y += 4
+			}
+		}
+	}
+	y += 4
 	rows := p.n.Rows
 	if len(rows) == 0 {
-		rows = []NetRow{{Name: "Nothing is moving data right now."}}
+		empty := p.n.Empty
+		if empty == "" {
+			empty = "Nothing is moving data right now."
+		}
+		rows = []NetRow{{Name: empty}}
 	}
 	for _, row := range rows {
 		rr := Rect{in.X, y, math.Min(in.W, 520), netRowH}
@@ -360,16 +533,30 @@ func (p *netPanel) Paint(x *Ctx, c Canvas) {
 	}
 	if p.n.Note != "" {
 		y += 6
-		TextCentered(c, sf, link, in.X, Rect{in.X, y, in.W, lh}, TextFits(c, sf, p.n.Note, in.W))
+		p.paintLines(x, c, sf, link, in, y, p.n.Note)
 	}
 }
 
 func (p *netPanel) Event(x *Ctx, e *Event) bool {
-	if e.Kind == MouseWheel {
+	switch e.Kind {
+	case MouseWheel:
 		p.offset -= e.Wheel * 20
 		p.Layout(x, p.Bounds)
 		x.Invalidate()
 		return true
+	case MouseMove:
+		x.Invalidate()
+	case MouseUp:
+		for i, br := range p.tgt {
+			if i < len(p.n.Targets) && br.Contains(e.Pos) {
+				id := p.n.Targets[i].ID
+				if p.n.OnTarget != nil {
+					p.n.OnTarget(id)
+				}
+				x.Invalidate()
+				return true
+			}
+		}
 	}
 	return e.Kind == MouseDown || e.Kind == MouseUp
 }

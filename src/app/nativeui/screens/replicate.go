@@ -82,6 +82,8 @@ type Replicate struct {
 	// rpco is the open Cutover settings.
 	rpco *rpcoCtx
 	jd   *jdCtx
+	// net is Network now at the toolbar's right end (#rpBwBox).
+	net *rpNet
 }
 
 type rpConfirmUI struct {
@@ -108,7 +110,8 @@ func NewReplicate(api API) *Replicate {
 	r.runbook.Tooltip = "Writes the replication runbook (HTML and Word) for every job into the output folder"
 	r.isoJobs = ui.SecondaryButton("Isolated jobs…", "", func() { r.openIsolation("", "", nil) })
 	r.isoJobs.Hidden = true
-	bar := ui.HBox(8, r.views, newJob, add, r.runbook, r.isoJobs, ui.Spacer())
+	r.net = newRpNet(r)
+	bar := ui.HBox(8, r.views, newJob, add, r.runbook, r.isoJobs, ui.Spacer(), r.net.w)
 	bar.Align = ui.AlignCenter
 	r.errLine = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	r.errLine.Wrap, r.errLine.Hidden = true, true
@@ -157,6 +160,7 @@ func (r *Replicate) Start() {
 	}
 	r.stop = make(chan struct{})
 	stop := r.stop
+	r.net.start()
 	go func() {
 		for {
 			r.load()
@@ -175,6 +179,7 @@ func (r *Replicate) Stop() {
 		close(r.stop)
 		r.stop = nil
 	}
+	r.net.halt()
 }
 
 func (r *Replicate) load() {
@@ -409,6 +414,9 @@ func (r *Replicate) refresh() {
 				r.load()
 			})
 		}
+	}
+	if r.net != nil {
+		r.net.render()
 	}
 	if r.jdRedraw != nil {
 		r.jdRedraw()
