@@ -537,3 +537,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [355](rules/351-360.md#rule-355) | A confirmation dialog's button says what it is waiting on |
 | [356](rules/351-360.md#rule-356) | Plan settings' count tiles show those VMs in Jobs; a finished plan never asks for its source |
 | [357](rules/351-360.md#rule-357) | Drawers, windows, menus and tabs open with a gentle animation, never on slower computers |
+| [358](rules/351-360.md#rule-358) | A domain controller moves with its directory running, its after-cutover checks read right and its rollback finishes; a Windows-only virtual disk copy is ready to cut over |
