@@ -165,3 +165,5 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 3.6.33 release preparation (2026-12-21). A confirmation dialog's button says what it is waiting on while its action runs (#1190, rule 355).
 
 3.6.34 release preparation (2026-12-21). Wording that meant any virtualization platform no longer says only VMware or Hyper-V, and the Directory and Exchange Tree view is now called Directory (#1194). Also Network now opening upward from the status bar (#1195) and Plan settings count tiles that filter Jobs, with finished plans no longer asking for their source (#1198, rule 356).
+
+3.6.35 release preparation (2026-12-21). Drawers, windows, menus and tabs open with a short, gentle animation, left off over Remote Desktop, on Server Core, on slower computers and when Windows hides animations; Help > Settings > Animations chooses Automatic, On or Off (#1197, rule 357).
