@@ -149,3 +149,64 @@ func TestHvBuildStart(t *testing.T) {
 		t.Fatal("saved text")
 	}
 }
+
+const hbFactsJSON = `"facts":{"nodes":{"HV01.example.com":{"ok":true,"facts":{"computer":"HV01","caption":"Windows Server 2022 Datacenter","build":"20348","partOfDomain":true,"domain":"example.com","cores":32,"memoryBytes":274877906944,
+"features":{"Hyper-V":"Installed","Failover-Clustering":"Installed","Multipath-IO":"Available"},"virtualization":true,
+"adapters":[{"name":"NIC1","description":"Port 1","mac":"00:15:5d:00:00:01","speedBits":10000000000,"status":"Up","ips":["192.0.2.11/24"],"gateway":"192.0.2.1"},
+{"name":"NIC2","description":"Port 2","mac":"00:15:5d:00:00:02","speedBits":10000000000,"status":"Up","ips":["198.51.100.71/24"]},
+{"name":"NIC3","description":"Port 3","mac":"00:15:5d:00:00:03","speedBits":10000000000,"status":"Up","apipa":["169.254.1.5"]}],
+"disks":[{"uniqueId":"d1","style":"RAW","sizeBytes":1073741824},{"uniqueId":"d2","style":"RAW","sizeBytes":2199023255552}]}},
+"HV02.example.com":{"ok":false,"error":"WinRM did not answer."}}}`
+
+const hbPlanJSON = `{"name":"Lab cluster","noVmware":true,"nodes":[{"name":"HV01.example.com","switches":{"SET-Converged":[]},"hostIps":{},"storage":[]},{"name":"HV02.example.com","switches":{"SET-Converged":[]},"hostIps":{},"storage":[]}],
+"switches":[{"name":"SET-Converged","from":[],"managementOs":true,"managementVlan":"","loadBalancing":"HyperVPort","mtu":1500}],
+"hostNics":[{"name":"LiveMigration","role":"livemigration","switch":"SET-Converged"}],"networks":[],
+"storage":{"kind":"iscsi","portals":["198.51.100.70"],"mpio":true,"disks":[]},"cluster":{"enabled":true,"name":"","addresses":[]},"settings":{},"suggested":[]}`
+
+func TestHvBuildServers(t *testing.T) {
+	h, api, u, q := newHbTest(t, `"serial":2,"revision":"r1","plan":`+hbPlanJSON+`,`+hbFactsJSON+`,"user":""`)
+	h.page = 1
+	h.renderEditor()
+	u.Layout()
+	n := hbMaps(h.plan, "nodes")[0]
+	if got := hbStrs(hbObjOf(n["switches"]), "SET-Converged"); len(got) != 1 || got[0] != "NIC1" || !hbIsSug(n, "switch:SET-Converged") {
+		t.Fatalf("switch ports %v", got)
+	}
+	if got := hbMaps(n, "storage"); len(got) != 1 || hbStr(got[0], "adapter") != "NIC2" {
+		t.Fatalf("iSCSI %v", got)
+	}
+	cl := hbObjOf(h.plan["cluster"])
+	if hbStr(cl, "name") != "LAB-CLUSTER" || hbStrs(cl, "addresses")[0] != "192.0.2.12" || hbStr(cl, "witness") != "disk" {
+		t.Fatalf("cluster %v", cl)
+	}
+	if d := hbMaps(hbObjOf(h.plan["storage"]), "disks"); len(d) != 2 || hbStr(d[0], "label") != "Witness" || hbStr(d[1], "label") != "CSV-2" {
+		t.Fatalf("disks %v", d)
+	}
+	if !h.dirty || !strings.Contains(h.saveStatus.Text, "Filled in") {
+		t.Fatal(h.saveStatus.Text)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1100}, "hvbuild-servers")
+	// Read nodes saves the changed plan first.
+	api.reply["/api/hvbuild/save"] = `{"ok":true}`
+	h.readNodes()
+	q.drain(func() bool { return api.last("/api/hvbuild/read") != nil })
+	if sv := api.last("/api/hvbuild/save"); sv == nil || hbStr(hbObjOf(sv["plan"]), "name") != "Lab cluster" {
+		t.Fatal("save before read")
+	}
+	// A preview approval lists every change and asks with the plan's name.
+	h.s["results"] = map[string]any{"trustedhosts:HV02": map[string]any{"mode": "preview", "approvable": true, "revision": "r1", "runs": []any{map[string]any{"computer": ".", "output": map[string]any{"changes": []any{"Add 192.0.2.34 to TrustedHosts"}}}}}}
+	h.s["plan"] = h.plan
+	h.dirty = false
+	h.apply("trustedhosts:HV02", "Let this computer reach HV02", hbObjOf(hbObjOf(h.s["results"])["trustedhosts:HV02"]), nil)
+	if h.lastTick == nil || h.lastTick.Expected != "Lab cluster" {
+		t.Fatal("apply dialog")
+	}
+	// The workgroup drawer and the hands-off install build without a read.
+	_ = h.workgroupBody(h.plan, hbMaps(h.plan, "nodes")[1], h.hbFacts("HV02.example.com"))
+	h.fb.node = "HV01.example.com"
+	h.fb.preview = map[string]any{"hash": "x", "firstBoot": map[string]any{"node": "HV01.example.com", "computerName": "HV01", "dns": []any{"192.0.2.53"}}, "changes": []any{"Write the ISO"}}
+	_ = h.firstBootCard(h.plan)
+	if h.fbBuildWhy() != "Type the local Administrator password." {
+		t.Fatal(h.fbBuildWhy())
+	}
+}
