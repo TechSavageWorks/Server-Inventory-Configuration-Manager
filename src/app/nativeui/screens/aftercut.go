@@ -1050,6 +1050,12 @@ func (j *Jobs) openACDetails(r JobRow) {
 				j.postThen("/api/vmware/guest-auto/run", map[string]any{"vm": c.name, "hyperVId": c.hyperVID, "host": c.host})
 			}}, false), ui.SecondaryButton("Fix up without an account…", "", func() { j.fxOfflineAsk(c.name, c.hyperVID, c.host) }))
 	}
+	// Open Prepare and fix up (acDetails' manual button): the guest tool on
+	// this new VM, the way vmGuestTargetNewVm presets it.
+	if j.OpenGuest != nil {
+		name, host := c.name, c.host
+		more.Children = append(more.Children, ui.SecondaryButton("Open Prepare and fix up", "", func() { j.OpenGuest(name, host) }))
+	}
 	if c.fx == nil || (c.fx.State != "done" && c.fx.State != "running" && c.fx.State != "waiting" && c.fx.State != "warning") {
 		more.Children = append(more.Children, ui.SecondaryButton("Mark as fixed up", "", func() { j.fxMarkAsk(c.name, c.hyperVID, c.host) }))
 	}

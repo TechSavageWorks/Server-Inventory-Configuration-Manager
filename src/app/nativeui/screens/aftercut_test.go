@@ -78,7 +78,27 @@ func TestAfterCutoverChecklist(t *testing.T) {
 	if p := api.posted()[0]; p["_path"] != "/api/rollback/run" || p["id"] != "rb1" || p["confirm"] != "SQL01" || p["start"] != true {
 		t.Fatal(p)
 	}
+	var gotVM, gotHost string
+	j.OpenGuest = func(vm, host string) { gotVM, gotHost = vm, host }
 	j.openACDetails(r)
 	u.Resize(ui.Size{W: 1366, H: 900})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "aftercut-details")
+	// Open Prepare and fix up presets the guest tool on the new VM and the
+	// host it was created on (acDetails' vmGuestTargetNewVm(c.name, c.host)).
+	var open *ui.Button
+	for _, o := range u.Overlays() {
+		ui.Walk(o.Widget, func(w ui.Widget) bool {
+			if b, ok := w.(*ui.Button); ok && b.Text == "Open Prepare and fix up" {
+				open = b
+			}
+			return true
+		})
+	}
+	if open == nil {
+		t.Fatal("no Open Prepare and fix up")
+	}
+	open.OnClick()
+	if gotVM != "SQL01" || gotHost != "HV02" {
+		t.Fatal(gotVM, gotHost)
+	}
 }
