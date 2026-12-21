@@ -315,3 +315,29 @@ func TestRollbackRenamesTheOldVMBackFirst(t *testing.T) {
 		t.Fatalf("a VM the cutover did not rename is not renamed: %v", ops.calls)
 	}
 }
+
+// Rule 362: with Start the original unticked, a rollback only takes the new
+// VM off the network. The lab rehearsal of 2026-12-21 said "the old one is
+// back" while the old VM was still off, named as migrated and disconnected.
+func TestRollbackWithoutStartSaysTheOldVMWasLeftOff(t *testing.T) {
+	rec := rbSample()
+	rec.Source.NameRecord = "C:\\records\\APP01-name.json"
+	ops := &rbFakeOps{state: "off"}
+	ended := rbRun(context.Background(), rec, rbOptions{TurnOff: true}, ops, nil)
+	if strings.Join(ops.calls, ",") != "stop,state" || ended.State != rbStateDone {
+		t.Fatalf("only the new VM is stopped: %v %s", ops.calls, ended.State)
+	}
+	for _, want := range []string{"left off", "still named and noted as migrated", "set not to connect", "rename it back"} {
+		if !strings.Contains(ended.Message, want) {
+			t.Fatalf("message misses %q: %s", want, ended.Message)
+		}
+	}
+	if strings.Contains(ended.Message, "the old one is back") {
+		t.Fatalf("the old VM is not back: %s", ended.Message)
+	}
+	ops = &rbFakeOps{state: "off"}
+	ended = rbRun(context.Background(), rec, rbOptions{TurnOff: true, Reconnect: true, Start: true}, ops, nil)
+	if !strings.Contains(ended.Message, "the old one is back") {
+		t.Fatalf("a full rollback says the old one is back: %s", ended.Message)
+	}
+}

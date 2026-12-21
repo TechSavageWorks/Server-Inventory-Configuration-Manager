@@ -19586,7 +19586,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(!vm){return '';}var found='';
     vmArr(mpState&&mpState.plans).forEach(function(p){vmArr(p.vms).forEach(function(v){if(v.id===vm.id&&v.state==='done'&&!found){found='Already cut over by the migration plan '+p.name+'.';}});});
     if(found){return found;}
-    var t=(vmwareState()||{}).target||{},made=t.created&&t.created[vm.id];if(made&&made.cutOver){return 'Already cut over to '+vmTargetName(made.platform)+'.';}
+    var t=(vmwareState()||{}).target||{},made=t.created&&t.created[vm.id];if(vmMadeCutOver(made)){return 'Already cut over to '+vmTargetName(made.platform)+'.';}
     return '';
   }
   function vmMovedReason(vm){
@@ -22866,7 +22866,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       if(t.iso&&connected){m.appendChild(el('div','migrate-detail good','Uploaded: '+t.iso));}
       var k=vmTargetStep(section,'3. Create the VM','Same CPUs, memory, firmware and disks as on VMware (disk sizes round up). Nothing is changed if a VM with this name already exists.','On '+label);
       var dsP=dsPlatform(target);if(dsP){vmArr(vm.disks).forEach(function(d){var gb=Number(d.capacityBytes||0)/DS_GIB;if(gb>0){var row=el('div','migrate-detail','');row.setAttribute('data-ds-disk',d.label||'');row.appendChild(document.createTextNode((d.label||'Disk')+': '+dsNum(gb)+' GB as Windows counts it, '+dsNum(Number(d.capacityBytes)/dsP.bytes)+' '+(dsP.id==='scale'?'GB':'GB (binary)')+' on '+dsP.name+'. Made at the exact size, so nothing needs typing. '));var b=el('button','link-button','Disk size calculator…');b.type='button';b.addEventListener('click',function(){dsOpen({mode:'win',value:String(Math.round(gb*10)/10),system:d.bootCandidate?'1':'0',plat:dsP.id});});row.appendChild(b);k.appendChild(row);}});}
-      if(created){k.appendChild(el('div','migrate-detail good','Created on '+vmTargetName(created.platform)+' as '+created.vm.name+' ('+created.vm.id+')'+(created.cutOver?', cut over.':'.')));}
+      if(created){k.appendChild(el('div','migrate-detail good','Created on '+vmTargetName(created.platform)+' as '+created.vm.name+' ('+created.vm.id+')'+(vmMadeCutOver(created)?', cut over.':'.')));}
       k.appendChild(vmTargetInput('name','New VM name',vm.name,{max:63}));
       var inv=t.inventory||{},storages=vmArr(inv.storages),networks=vmArr(inv.networks);
       if(target==='proxmox'){k.appendChild(storages.length?vmTargetInput('storage','Storage for the disks','',{choices:storages}):vmTargetInput('storage','Storage for the disks','local-lvm'));}
@@ -22888,7 +22888,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       });
       create.disabled=create.disabled||!connected||!t.iso;k.appendChild(create);
     }
-    var autoPair=!!(created&&created.pairingName&&!created.cutOver),rcHost=section;
+    var autoPair=!!(created&&created.pairingName&&!vmMadeCutOver(created)),rcHost=section;
     if(autoPair){
       var ap=vmTargetStep(section,(creatable?'4. ':'2. ')+'Receiver',receiver?'Paired with this computer at '+receiver.link.address+'.':'Pairs by itself: the new VM carries its own pairing disc, so nothing is typed from its console. The disc is deleted at the cutover.','On the new VM');ap.setAttribute('data-target-autopair',receiver?'paired':'waiting');
       if(!receiver){ap.appendChild(el('p','migrate-help','Waiting for its receiver. The next Copy pairs it first if it has not answered yet.'));}
@@ -22925,7 +22925,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     });
     copy.setAttribute('data-dp-order','20');copy.setAttribute('data-dp-group','Move');
     cut.className='primary-button';cut.setAttribute('data-dp-order','10');cut.setAttribute('data-dp-group','Move');
-    var paired=receiver||(created&&created.pairingName&&!created.cutOver);copy.disabled=copy.disabled||!paired||!(v.canPrepare||hv);cut.disabled=cut.disabled||!paired||!(v.canPrepare||hv);
+    var paired=receiver||(created&&created.pairingName&&!vmMadeCutOver(created));copy.disabled=copy.disabled||!paired||!(v.canPrepare||hv);cut.disabled=cut.disabled||!paired||!(v.canPrepare||hv);
     row.appendChild(copy);row.appendChild(cut);if((last||created)&&typeof asOpenFor==='function'){row.appendChild(vmMovePlansButton(vm));}mv.appendChild(row);
     mv.appendChild(vmMoveProgressBox(vm));mv.appendChild(vmPrepareLiveSlot(vm));
     var extraActs=el('div','vm-move-actions dp-actions');extraActs.appendChild(rbSlot(vm.name));extraActs.appendChild(vmLogButton(vm.name));mv.appendChild(extraActs);
@@ -38065,7 +38065,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function nwTbRowState(vm,t,v){
     var made=t.created&&t.created[vm.id],rx=t.receivers&&t.receivers[vm.id],b=t.batch,it=b?vmArr(b.items).filter(function(x){return x.vmId===vm.id;})[0]:null;
     if(it&&it.state==='running'){return {work:dpWorkOf(it.step||'Working',vm.name+': '+(it.step||'working'),0),text:it.step||'Working'};}
-    if(made&&made.cutOver){return {text:'Cut over'};}
+    if(vmMadeCutOver(made)){return {text:'Cut over'};}
     if(it&&(it.state==='failed'||it.state==='stopped'||it.state==='skipped')){return {text:it.state==='failed'?'Failed':(it.state==='stopped'?'Stopped':'Skipped'),why:it.message||'',bad:it.state==='failed'};}
     if(rx){return {text:'Paired'+(rx.link&&rx.link.address?' ('+rx.link.address+')':'')};}
     if(made&&made.pairingName){return {text:'Created, pairs by itself'};}
@@ -38100,7 +38100,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     box.appendChild(set);
     // Which VMs each action takes.
     var toCreate=vms.filter(function(vm){return !(t.created&&t.created[vm.id]);}),
-        toCopy=vms.filter(function(vm){var m=t.created&&t.created[vm.id];return m&&!m.cutOver&&(m.pairingName||(t.receivers&&t.receivers[vm.id]));}),
+        toCopy=vms.filter(function(vm){var m=t.created&&t.created[vm.id];return m&&!vmMadeCutOver(m)&&(m.pairingName||(t.receivers&&t.receivers[vm.id]));}),
         busy=running||(t.batch&&t.batch.running);
     var acts=el('div','vm-move-actions');acts.id='nwTbActions';
     function act(id,text,list,action,why){var b=el('button',action==='cutover'?'primary-button':'secondary-button',text+' ('+list.length+')…');b.type='button';b.id=id;b.setAttribute('aria-haspopup','dialog');b.disabled=busy||!list.length||!!why;if(why){offWhy(b,why);}else if(!list.length){offWhy(b,action==='create'?'Every VM here is created already.':'No VM here is created and paired yet. Create and pair them first.');}else if(busy){offWhy(b,'Wait for the running step to finish.');}b.addEventListener('click',function(){nwTbOpen(action,list,label);});acts.appendChild(b);}
@@ -38116,7 +38116,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var name=el('td','',vm.name);if(made&&made.vm&&made.vm.name&&made.vm.name!==vm.name){name.appendChild(el('span','vm-note',' as '+made.vm.name));}tr.appendChild(name);
       var stc=el('td','');if(rs.work){dpWork(stc,rs.work,rs.text);}else{stc.appendChild(el('span',rs.bad?'warning':'',rs.text));}if(rs.why){stc.title=rs.why;}tr.appendChild(stc);
       tr.appendChild(el('td','',rs.why||(last?(last.error?'Failed: '+last.error:(last.cutover?'Cut over':'Copied')):'')));
-      var td=el('td'),b=el('button','secondary-button',made&&made.cutOver?'Show':'Open');b.type='button';b.setAttribute('data-nw-openvm',vm.id);b.title='Open '+vm.name+'\'s Move panel in Move VMs';td.appendChild(b);if(made&&made.vm&&made.vm.id){td.appendChild(consoleButton({platform:made.platform||nw.target,id:made.vm.id,name:made.vm.name||vm.name,host:''},'Console'));}td.appendChild(vmLogButton(vm.name));tr.appendChild(td);tbody.appendChild(tr);});
+      var td=el('td'),b=el('button','secondary-button',vmMadeCutOver(made)?'Show':'Open');b.type='button';b.setAttribute('data-nw-openvm',vm.id);b.title='Open '+vm.name+'\'s Move panel in Move VMs';td.appendChild(b);if(made&&made.vm&&made.vm.id){td.appendChild(consoleButton({platform:made.platform||nw.target,id:made.vm.id,name:made.vm.name||vm.name,host:''},'Console'));}td.appendChild(vmLogButton(vm.name));tr.appendChild(td);tbody.appendChild(tr);});
     table.appendChild(tbody);var wrap=el('div','vm-table-wrap');wrap.appendChild(table);box.appendChild(wrap);
   }
   function vmTargetBatchText(b){var n={done:0,failed:0,stopped:0,skipped:0};vmArr(b.items).forEach(function(x){if(n[x.state]!==undefined){n[x.state]++;}});var parts=[n.done+' done'];if(n.failed){parts.push(n.failed+' failed');}if(n.stopped){parts.push(n.stopped+' stopped');}if(n.skipped){parts.push(n.skipped+' skipped');}return ({create:'Create and pair',copy:'Copy',cutover:'Cut over'}[b.action]||'Batch')+': '+parts.join(', ')+'.';}
@@ -38204,7 +38204,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       var tbody=document.createElement('tbody');
       nwPickedVMs().forEach(function(vm){var tr=el('tr'),made=nwPlatform()&&t.created&&t.created[vm.id],last=v.move&&v.move.vm===vm.name?v.move:null;
         tr.appendChild(el('td','',vm.name));
-        tr.appendChild(el('td','',made?(made.cutOver?'Cut over':'Created'+(made.vm&&made.vm.name&&made.vm.name!==vm.name?' as '+made.vm.name:'')):label));
+        tr.appendChild(el('td','',made?(vmMadeCutOver(made)?'Cut over':'Created'+(made.vm&&made.vm.name&&made.vm.name!==vm.name?' as '+made.vm.name:'')):label));
         tr.appendChild(el('td','',last?(last.error?'Failed: '+last.error:(last.cutover?'Cut over':'Copied')):'Ready in Jobs'));
         tbody.appendChild(tr);});
       table.appendChild(tbody);var wrap=el('div','vm-table-wrap');wrap.appendChild(table);box.appendChild(wrap);
@@ -40270,6 +40270,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // Times people read (rule 148): local time, 12-hour (11:45 PM) unless Help > Settings chose 24-hour. Every time the page shows goes through these; the workspace check "Times use one format" fails on any other.
   function tfSig(){return timeIs24()?'t24|':'t12|';}
   function timeIs24(){return !!(latestState&&latestState.ui&&latestState.ui.timeFormat==='24');}
+  // A platform VM record (Scale, Nutanix, Proxmox) is cut over only when cutOver holds a real time; an unset Go time arrives as 0001-01-01 from older builds (rule 365).
+  function vmMadeCutOver(m){return !!(m&&timeDate(m.cutOver));}
   function timeDate(t){if(t===null||t===undefined||t===''){return null;}if(typeof t==='string'&&/^0001-/.test(t)){return null;}var d=t instanceof Date?t:new Date(t);return isNaN(d.getTime())||d.getFullYear()<1971?null:d;}
   function fmtClock(t,o){var d=timeDate(t);if(!d){return '';}o=o||{};var p=function(n){return (n<10?'0':'')+n;},h=d.getHours(),x=':'+p(d.getMinutes())+(o.seconds?':'+p(d.getSeconds()):'');return timeIs24()?p(h)+x:((h%12)||12)+x+' '+(h<12?'AM':'PM');}
   function fmtDay(t){var d=timeDate(t);if(!d){return '';}var p=function(n){return (n<10?'0':'')+n;};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());}

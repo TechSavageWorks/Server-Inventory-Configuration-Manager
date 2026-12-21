@@ -541,4 +541,7 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [359](rules/351-360.md#rule-359) | The other DCs' SYSVOL replication is checked before and after a DC moves, with Start it |
 | [360](rules/351-360.md#rule-360) | The Replica checks dialog keeps one row of day toggles, lined-up inputs and a pinned footer |
 | [361](rules/361-370.md#rule-361) | The offline fix-up's startup lines carry the whole command, and a test runs them |
+| [362](rules/361-370.md#rule-362) | A rollback says what it left when the original was not started |
+| [363](rules/361-370.md#rule-363) | The idle close waits for running work |
 | [364](rules/361-370.md#rule-364) | Plan settings explains itself: purpose, progress, setting cards and grouped actions |
+| [365](rules/361-370.md#rule-365) | An unset time never reaches the page as a time: API replies leave zero times out, and platform VM checks need a real time |
