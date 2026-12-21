@@ -40,6 +40,8 @@ type vmPg struct {
 	ways func(f, vm jv) ui.Widget
 	// liveSummary is vmLiveSummary: a vCenter or ESXi read whose sign-in is held.
 	liveSummary bool
+	// utilFn draws the Utilization tab (renderHvUtilization).
+	utilFn func(ref vmRef, data any) []ui.Widget
 }
 
 // vmLiveO is the object hvsLive watches.
@@ -1937,5 +1939,8 @@ func (p *vmPg) summaryFor(ref vmRef, data any, sc vmScopeD) []ui.Widget {
 // utilization is the Utilization tab (renderHvUtilization); it is filled
 // by the live watch, which the screen supplies.
 func (p *vmPg) utilization(ref vmRef, data any) []ui.Widget {
+	if p.utilFn != nil {
+		return p.utilFn(ref, data)
+	}
 	return []ui.Widget{vmFactsLine("Live utilization is read while this tab is open.")}
 }

@@ -601,6 +601,8 @@ func (v *vmInv) showTab(id string) {
 // drawPage is renderVmDrawer.
 func (v *vmInv) drawPage() {
 	m := v.m()
+	v.s.liveBegin()
+	defer v.s.liveSync()
 	if m.inv == nil {
 		v.stack = nil
 		v.body.Children = nil
