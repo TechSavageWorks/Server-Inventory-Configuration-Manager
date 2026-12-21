@@ -137,3 +137,22 @@ func TestDriveFiles(t *testing.T) {
 	u.Resize(ui.Size{W: 1366, H: 900})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 900}, "drive-inspector-shadow")
 }
+
+func TestSeedLine(t *testing.T) {
+	p := VSPair{Letter: "D", Dest: "F:", Restored: true}
+	if txt, busy, b := SeedLine(p); txt != "Restored copy on F:; not compared yet." || busy || b != "Compare with the restored copy" {
+		t.Fatal(txt, b)
+	}
+	p.Compare = &VSCompare{Bytes: 100 << 30, SameBytes: 90 << 30, SendBytes: 10 << 30, Extras: 3}
+	if txt, _, b := SeedLine(p); txt != "90.0 GB of 100 GB is already there; the first copy sends 10.0 GB and removes 3 file(s) D: does not have." || b != "Compare again" {
+		t.Fatal(txt, b)
+	}
+	p.Compare.Running = true
+	if _, busy, b := SeedLine(p); !busy || b != "" {
+		t.Fatal("running")
+	}
+	p.Compare.Running, p.Bytes = false, 5
+	if _, _, b := SeedLine(p); b != "" {
+		t.Fatal("copied before has no button")
+	}
+}

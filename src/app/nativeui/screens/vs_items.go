@@ -93,7 +93,57 @@ type VSPair struct {
 	Rate               int64          `json:"rate"`
 	Restored           bool           `json:"restored"`
 	PassCount          int            `json:"passCount"`
+	Compare            *VSCompare     `json:"compare"`
 	WatchStatus        *VSWatch       `json:"watchStatus"`
+}
+
+// VSCompare is vsSeedCompare: a restored copy compared with the old drive.
+type VSCompare struct {
+	Files     int64  `json:"files"`
+	SameFiles int64  `json:"sameFiles"`
+	NewFiles  int64  `json:"newFiles"`
+	Extras    int64  `json:"extras"`
+	Bytes     int64  `json:"bytes"`
+	SameBytes int64  `json:"sameBytes"`
+	SendBytes int64  `json:"sendBytes"`
+	Running   bool   `json:"running"`
+	Error     string `json:"error"`
+}
+
+// copiedBefore is vsCopiedBefore.
+func copiedBefore(p VSPair) bool {
+	return (p.LastPass != "" && !strings.HasPrefix(p.LastPass, "0001-")) || p.Bytes > 0
+}
+
+// SeedLine is vsSeedInto's text, whether a compare runs, and the button's
+// label ("" when the drive was copied before).
+func SeedLine(p VSPair) (text string, running bool, button string) {
+	c := p.Compare
+	b := func(v int64) string { return BytesShort(float64(v)) }
+	switch {
+	case c == nil:
+		text = "Restored copy on " + p.Dest + "; not compared yet."
+	case c.Running:
+		text = "Comparing " + p.Letter + ": with the restored copy…"
+	case c.Error != "":
+		text = "The compare did not finish: " + c.Error
+	default:
+		text = b(c.SameBytes) + " of " + b(c.Bytes) + " is already there; the first copy sends " + b(c.SendBytes)
+		if c.Extras > 0 {
+			text += fmt.Sprintf(" and removes %d file(s) %s: does not have", c.Extras, p.Letter)
+		}
+		text += "."
+	}
+	if c != nil && c.Running {
+		return text, true, ""
+	}
+	if !copiedBefore(p) {
+		button = "Compare with the restored copy"
+		if c != nil {
+			button = "Compare again"
+		}
+	}
+	return
 }
 
 // VSPlan is vsPlan, the fields the cards read.

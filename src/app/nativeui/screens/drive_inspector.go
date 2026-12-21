@@ -398,6 +398,9 @@ func (n *DriveInspector) render() {
 		f.Wrap, f.Tooltip = true, it.Disk.Forward.Error
 		n.extra.Children = append(n.extra.Children, f)
 	}
+	if it.Kind == "file" && it.Pair != nil && it.Pair.Restored {
+		n.extra.Children = append(n.extra.Children, n.seedLine(*it.Pair, it.Pair.State == "running"))
+	}
 	n.extra.Hidden = len(n.extra.Children) == 0
 	n.liveSec.Hidden = it.Live == nil
 	if it.Live != nil {

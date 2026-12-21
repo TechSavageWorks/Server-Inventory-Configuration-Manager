@@ -581,3 +581,57 @@ func (n *DriveInspector) retryShadow(letter string) {
 		})
 	}()
 }
+
+// busyBar is .dp-bar.busy: a thin bar that says work is under way.
+type busyBar struct{ ui.Node }
+
+func (b *busyBar) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 4} }
+func (b *busyBar) Layout(_ *ui.Ctx, r ui.Rect)              { b.Bounds = r }
+func (b *busyBar) Event(*ui.Ctx, *ui.Event) bool            { return false }
+func (b *busyBar) Paint(x *ui.Ctx, c ui.Canvas) {
+	r := b.Bounds
+	c.FillRoundRect(r, 2, x.Theme.Themed(ui.Hex("#e8edf4"), ui.TwinFill))
+	c.FillRoundRect(ui.Rect{X: r.X + r.W*0.3, Y: r.Y, W: r.W * 0.35, H: r.H}, 2, x.Theme.Accent)
+}
+
+// seedLine is vsSeedInto in the diagnosis box: a restored copy's compare.
+func (n *DriveInspector) seedLine(p VSPair, running bool) ui.Widget {
+	text, busy, btn := SeedLine(p)
+	l := ui.Text(text, 12, ui.WeightNormal, ui.ToneMuted)
+	l.Wrap = true
+	if p.Compare != nil && p.Compare.Error != "" {
+		l.Tone = ui.ToneWarn
+	}
+	box := ui.VBox(6, l)
+	switch {
+	case busy:
+		box.Children = append(box.Children, &busyBar{})
+	case btn != "":
+		letter := p.Letter
+		var b *ui.Button
+		b = ui.SecondaryButton(btn, "", func() {
+			b.Disabled = true
+			n.compare(letter)
+		})
+		b.Disabled = running
+		box.Children = append(box.Children, ui.HBox(0, b))
+	}
+	return box
+}
+
+// compare is [data-vs-compare]: the restored copy compared again.
+func (n *DriveInspector) compare(letter string) {
+	api := n.j.api
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		var out map[string]any
+		err := api.Post(ctx, "/api/repl/volsync", map[string]any{"action": "compare", "letter": letter}, &out)
+		n.j.onUI(func() {
+			if err != nil {
+				n.say(err.Error(), true)
+			}
+			n.j.loadVolsync()
+		})
+	}()
+}
