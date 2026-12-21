@@ -381,3 +381,46 @@ func TestReadinessPairedDriveProofAndNativeHold(t *testing.T) {
 		})
 	}
 }
+
+// A server whose only drive is Windows, copied as a virtual disk (a
+// domain controller, NEWDC1 in the 2026-12-21 lab): the target's plan has
+// no file destination, and the job's disk copy proves the initial copy.
+func TestReadinessAcceptsAWindowsDriveCopiedAsAVirtualDisk(t *testing.T) {
+	now := time.Date(2026, 12, 21, 6, 0, 0, 0, time.UTC)
+	in := rdyTestInput(now)
+	in.View.Spec.Receiver.Thumbprint = strings.Repeat("AB", 32)
+	plan := &vsPlan{Agent: "a1", Job: "j1", SystemMethod: "vhdx", Pairs: []vsPair{{Letter: "C", System: true}}}
+	row := replTargetRow{ID: "t1", Thumbprint: strings.Repeat("AB", 32), Live: replTargetLive{Reachable: true, Checked: now.Add(-20 * time.Second), Info: &replTargetInfo{VolSyncPlan: plan}}}
+	in.useTarget(row)
+	if in.TargetProblem != "" {
+		t.Fatalf("a virtual disk Windows drive was not confirmed: %s", in.TargetProblem)
+	}
+	r := rdyEvaluate(in)
+	if r.Blockers != 0 || rdyFind(t, r, "initial-copy").Status != rdyPass || rdyFind(t, r, "destination").Status != rdyPass {
+		t.Fatalf("blocked: %+v", r)
+	}
+	// Without its first block copy it is not seeded.
+	in.View.Status.InitialCopyAt, in.View.Status.Rounds = time.Time{}, 0
+	if rdyFind(t, rdyEvaluate(in), "initial-copy").Status == rdyPass {
+		t.Fatal("a disk that never finished a copy passed")
+	}
+	// Files: the same drive with no destination is still unconfirmed.
+	in = rdyTestInput(now)
+	in.View.Spec.Receiver.Thumbprint = strings.Repeat("AB", 32)
+	files := *plan
+	files.SystemMethod = "files"
+	row.Live.Info = &replTargetInfo{VolSyncPlan: &files}
+	in.useTarget(row)
+	if in.TargetProblem == "" {
+		t.Fatal("a files Windows drive without a destination was confirmed")
+	}
+	// A job with no disks (all drives as files) gets no credit either.
+	in = rdyTestInput(now)
+	in.View.Spec.Receiver.Thumbprint = strings.Repeat("AB", 32)
+	in.View.Spec.Disks = nil
+	row.Live.Info = &replTargetInfo{VolSyncPlan: plan}
+	in.useTarget(row)
+	if in.TargetProblem == "" {
+		t.Fatal("a job without the disk copy was confirmed")
+	}
+}
