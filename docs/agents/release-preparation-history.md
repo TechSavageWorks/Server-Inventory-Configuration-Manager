@@ -170,4 +170,4 @@ The "release preparation" paragraphs that sat between the rules in `AGENTS.md`, 
 
 3.6.36 release preparation (2026-12-21). Domain controller live moves from the two-DC lab: the directory keeps running for the final copy, the PDC trust check, the other-DC list, delayed receiver start and Roll back again (#1201, rule 358).
 
-3.6.37 release preparation (2026-12-21). The other DCs' SYSVOL replication (DFS Replication or NtFrs) is checked before and after a DC moves, with Start it (#1208, rule 359).
+3.6.37 release preparation (2026-12-21). The other DCs' SYSVOL replication (DFS Replication or NtFrs) is checked before and after a DC moves, with Start it (#1208, rule 359). Also the offline fix-up's startup lines carry the whole command so the fix-up runs after a cutover again (#1212, rule 361), Network now never scrolls (#1209) and the Replica checks dialog layout (#1210, rule 360).
