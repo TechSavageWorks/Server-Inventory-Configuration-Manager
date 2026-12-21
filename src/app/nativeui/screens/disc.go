@@ -31,6 +31,12 @@ type Discovery struct {
 	MoveVMs    func(id string)
 	// OpenTidy opens Help > Settings' Move earlier output here.
 	OpenTidy func()
+	// Consoles, OpenJobs, OpenVMLog and ToPlans reach the console window,
+	// Jobs, a VM's log and Migration plans from Virtualization Platforms.
+	Consoles  func() *Consoles
+	OpenJobs  func(plan, planName, key string)
+	OpenVMLog func(name string)
+	ToPlans   func(ids []string, name string)
 
 	tools map[string]discTool
 }
@@ -108,6 +114,7 @@ func (d *Discovery) SetNow(now func() time.Time) {
 // for a tool not ported yet.
 func (d *Discovery) Show(tool string) ui.Widget {
 	d.Vm.MigrateVMs, d.Vm.MoveVMs, d.Vm.OpenTidy = d.MigrateVMs, d.MoveVMs, d.OpenTidy
+	d.Vm.Consoles, d.Vm.OpenJobs, d.Vm.OpenVMLog, d.Vm.ToPlans = d.Consoles, d.OpenJobs, d.OpenVMLog, d.ToPlans
 	var out ui.Widget
 	for id, t := range d.tools {
 		if id == tool {

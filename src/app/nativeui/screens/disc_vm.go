@@ -47,6 +47,20 @@ type VmPlatforms struct {
 	ReadServers func(names []string)
 	// MoveVMs opens Build & Move's Move VMs tool for a VM.
 	MoveVMs func(id string)
+	// Consoles is the app's console window (Jobs.Consoles); unset, the
+	// VM page offers no Console.
+	Consoles func() *Consoles
+	// OpenJobs is asOpenFor: Jobs with a plan's row picked.
+	OpenJobs func(plan, planName, key string)
+	// OpenVMLog opens a VM's own log window (vmLogButton).
+	OpenVMLog func(name string)
+	// ToPlans is vmBulkToPlans: Migration plans' new plan with the VMs
+	// picked and its name filled; unset, Add to a migration plan is not
+	// offered.
+	ToPlans func(ids []string, name string)
+	// computer and account are /api/state's computerName and
+	// signedInAccount (the SQL and DC checks' sign-in).
+	computer, account string
 	// OpenTidy opens Help > Settings' Move earlier output here.
 	OpenTidy func()
 
@@ -207,6 +221,8 @@ func (s *VmPlatforms) Stop() {
 type vmStateOut struct {
 	Vmware            json.RawMessage `json:"vmware"`
 	DefaultOutputRoot string          `json:"defaultOutputRoot"`
+	ComputerName      string          `json:"computerName"`
+	SignedInAccount   string          `json:"signedInAccount"`
 }
 
 func (s *VmPlatforms) load() {
@@ -217,7 +233,11 @@ func (s *VmPlatforms) load() {
 			discSay(s.errLine, err.Error())
 		} else {
 			discSay(s.errLine, "")
+			s.computer, s.account = out.ComputerName, out.SignedInAccount
 			s.applyState(jvParse(out.Vmware), out.DefaultOutputRoot)
+			if s.inv != nil && s.inv.pf != nil {
+				s.inv.pf.Update()
+			}
 		}
 		s.relayout()
 	})

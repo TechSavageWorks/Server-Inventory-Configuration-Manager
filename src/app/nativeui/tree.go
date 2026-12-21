@@ -58,6 +58,9 @@ type TreeRow struct {
 	More bool
 	// Tooltip is the row's full text.
 	Tooltip string
+	// Roles are the detected server roles drawn as short badges after
+	// the label (roleBadges beside .vm-inv-label).
+	Roles []string
 }
 
 // TreeRowH is a row's height at 1366x768 (min-height 25*fz).
@@ -192,7 +195,28 @@ func (t *Tree) Paint(x *Ctx, c Canvas) {
 			TextCentered(c, cf, th.Themed(Hex("#6b7c91"), TwinText), end-w, row, rt)
 			end -= w + 6
 		}
-		TextCentered(c, font, ink, px, row, TextFits(c, font, n.Label, end-px))
+		var chips []*Chip
+		cw := 0.0
+		for _, role := range n.Roles {
+			ch := NewRoleBadge(role, false)
+			chips = append(chips, ch)
+			cw += ch.Measure(x, Size{}).W + 3
+		}
+		if cw > 0 && end-px-cw-4 < 40 {
+			chips, cw = nil, 0
+		}
+		if cw > 0 {
+			cw += 4 - 3
+		}
+		label := TextFits(c, font, n.Label, end-px-cw)
+		TextCentered(c, font, ink, px, row, label)
+		cx := px + c.MeasureText(font, label).W + 4
+		for _, ch := range chips {
+			sz := ch.Measure(x, Size{})
+			ch.Layout(x, Rect{cx, row.Y + (row.H-sz.H)/2, sz.W, sz.H})
+			ch.Paint(x, c)
+			cx += sz.W + 3
+		}
 	}
 	if len(t.rows) == 0 && t.Empty != "" {
 		col := th.Themed(Hex("#596b80"), TwinText)
