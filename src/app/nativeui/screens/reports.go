@@ -628,7 +628,7 @@ func (e *equalCols) Layout(x *ui.Ctx, r ui.Rect) {
 	}
 }
 
-func (e *equalCols) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &e.Node) }
+func (e *equalCols) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &e.Node) }
 func (e *equalCols) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // stepOptions is srStepOptions (no customer choice: customer features

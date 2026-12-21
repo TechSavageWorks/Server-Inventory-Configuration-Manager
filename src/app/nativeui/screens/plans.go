@@ -17,18 +17,19 @@ import (
 
 // PlanVM is mbVMView, the fields the screen reads.
 type PlanVM struct {
-	ID        string         `json:"id"`
-	Name      string         `json:"name"`
-	Wave      int            `json:"wave"`
-	State     string         `json:"state"`
-	Seeded    bool           `json:"seeded"`
-	LastSync  string         `json:"lastSync"`
-	CutoverAt string         `json:"cutoverAt"`
-	TestedAt  string         `json:"testedAt"`
-	Test      map[string]any `json:"test"`
-	Roles     []string       `json:"roles"`
-	Overrides map[string]any `json:"overrides"`
-	Volumes   []struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Wave       int            `json:"wave"`
+	State      string         `json:"state"`
+	Seeded     bool           `json:"seeded"`
+	LastSync   string         `json:"lastSync"`
+	CutoverAt  string         `json:"cutoverAt"`
+	TestedAt   string         `json:"testedAt"`
+	Test       map[string]any `json:"test"`
+	Roles      []string       `json:"roles"`
+	Overrides  map[string]any `json:"overrides"`
+	RolledBack bool           `json:"rolledBack"`
+	Volumes    []struct {
 		Kind string `json:"kind"`
 	} `json:"volumes"`
 }
@@ -71,6 +72,9 @@ type Plan struct {
 		RemoteHost       string `json:"remoteHost"`
 		Node             string `json:"node"`
 		TrustRoleCBT     bool   `json:"trustRoleCBT"`
+		BootOrder        *struct {
+			Groups []BootGroup `json:"groups"`
+		} `json:"bootOrder"`
 	} `json:"settings"`
 	Summary PlanSummary `json:"summary"`
 	VMs     []PlanVM    `json:"vms"`
@@ -78,7 +82,8 @@ type Plan struct {
 
 // PlansState is GET /api/plans.
 type PlansState struct {
-	Plans []Plan `json:"plans"`
+	Plans    []Plan    `json:"plans"`
+	BootRuns []BootRun `json:"bootRuns"`
 }
 
 // PlanTiles is mpTiles: filter, label and tone.
@@ -612,6 +617,9 @@ type PlanSettings struct {
 	edit      *ui.Button
 	del       *ui.Button
 	gobar     *GoBar
+	bootBtn   *ui.Button
+	bootStrip *BootStrip
+	boot      *BootOrder
 	status    *ui.Label
 	errLine   *ui.Label
 	ctx       *ui.Ctx
@@ -636,9 +644,12 @@ func NewPlanSettings(api API) *PlanSettings {
 		b.Disabled, b.Tooltip = true, why
 		return b
 	}
+	s.bootBtn = ui.SecondaryButton("Boot order…", "", func() { s.openBootOrder() })
+	s.bootBtn.Tooltip = "Cut over or test the plan's VMs in groups, one group after another, each waiting until the one before is ready"
+	s.bootStrip = newBootStrip(s)
 	titleRow := ui.HBox(8, s.title,
 		later("Cutover actions…", "", "Scripts and checks run before and after each cutover. Opens in the native window in a later step."),
-		later("Boot order…", "", "Which VMs start first after a cutover. Opens in the native window in a later step."),
+		s.bootBtn,
 		later("Replica checks…", "", "Checks run on each new VM after the cutover. Opens in the native window in a later step."))
 	s.settings = ui.Text("", 10.5, ui.WeightNormal, ui.ToneMuted)
 	s.advice = ui.Text("", 10.5, ui.WeightNormal, ui.ToneText)
@@ -657,7 +668,7 @@ func NewPlanSettings(api API) *PlanSettings {
 	actions := ui.HBox(8, s.sync, s.pause, s.edit, s.del, ui.Spacer(), s.gobar)
 	s.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	s.status.Wrap = true
-	s.detail = ui.VBox(8, titleRow, s.settings, adviceBox, s.tiles, actions, s.status)
+	s.detail = ui.VBox(8, titleRow, s.bootStrip, s.settings, adviceBox, s.tiles, actions, s.status)
 	s.errLine = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	s.errLine.Wrap, s.errLine.Hidden = true, true
 	card := ui.NewToolCard("", s.openAbout, s.errLine, planBar, s.empty, s.detail)
@@ -780,6 +791,18 @@ func (s *PlanSettings) apply() {
 	}
 	s.sync.Disabled = s.busy || p.Paused
 	s.pause.Disabled, s.del.Disabled = s.busy, s.busy
+	n = 0
+	if p.Settings.BootOrder != nil {
+		n = len(p.Settings.BootOrder.Groups)
+	}
+	s.bootBtn.Text = "Boot order…"
+	if n > 0 {
+		s.bootBtn.Text = fmt.Sprintf("Boot order (%s)…", plural(n, "group"))
+	}
+	s.bootStrip.show(p, BootRunOf(s.state, p.ID), now)
+	if s.boot != nil && s.boot.id == p.ID && !s.boot.dirty && !s.boot.closed {
+		s.boot.reload(p)
+	}
 	s.gobar.Waves = Waves(*p, now)
 	s.gobar.Hidden = len(s.gobar.Waves) == 0
 }
@@ -978,8 +1001,23 @@ func OpenPlanSettings(x *ui.Ctx, api API, post func(func()), show func(string, m
 	s.Post, s.ShowInJobs = post, show
 	d := ui.NewDrawer("Plan settings", s)
 	d.Kind, d.Fill = ui.DrawerPane, true
+	// The page reads the plans every 3 s while they show (mpLoad's poll).
+	stop := make(chan struct{})
+	d.OnClose = func() { close(stop) }
 	s.Close = d.Open(x)
 	s.Load()
+	go func() {
+		t := time.NewTicker(3 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				s.Load()
+			}
+		}
+	}()
 	return s
 }
 
@@ -1029,4 +1067,47 @@ func (s *PlanSettings) openAbout() {
 		formHelp("Plans run while this application is open on this computer, signed in to vCenter or ESXi in Discovery. Leave it open for scheduled copies and cutovers.")))
 	d.Kind = ui.DrawerFold
 	d.Open(s.ctx)
+}
+
+// say shows a short result under the plan's actions (the page's notice).
+func (s *PlanSettings) say(text string) {
+	s.status.Text, s.status.Tone = text, ui.ToneMuted
+	s.relayout()
+}
+
+// checkNow is checkNowButton: ask again now, changing nothing.
+func (s *PlanSettings) checkNow(kind, name string, btn *ui.Button) {
+	btn.Disabled = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		var out struct {
+			Message string `json:"message"`
+		}
+		err := s.api.Post(ctx, "/api/checknow", map[string]any{"kind": kind, "name": name}, &out)
+		s.post(func() {
+			btn.Disabled = false
+			switch {
+			case err != nil:
+				s.status.Text, s.status.Tone = err.Error(), ui.ToneBad
+			case out.Message != "":
+				s.say(out.Message)
+			default:
+				s.say("Asking again now.")
+			}
+			s.relayout()
+		})
+	}()
+}
+
+// ask is cfmAsk with force: a plain question with Cancel and the action.
+func (s *PlanSettings) ask(title, text, button string, fn func()) {
+	if s.ctx == nil {
+		return
+	}
+	var d *ui.Dialog
+	go1 := ui.PrimaryButton(button, func() { d.Close(); fn() })
+	cancel := ui.SecondaryButton("Cancel", "", func() { d.Close() })
+	d = ui.NewDialog(title, formHelp(text), cancel, go1)
+	d.Show(s.ctx)
 }
