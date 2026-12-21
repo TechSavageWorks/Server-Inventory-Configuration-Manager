@@ -345,6 +345,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if t, _, _ := r.growJobInfo(agentID, jobID); t != "" && !busy {
 		acts = append(acts, &ui.Task{Text: "Extend target drive…", Icon: "disk", Disabled: off, Tooltip: "Read the Windows target and connect to Scale if needed", OnClick: func() { r.growJob(agentID, jobID) }})
 	}
+	acts = append(acts, &ui.Task{Text: "Job details", Icon: "about", OnClick: func() { r.openJobDetails(agentID, jobID) }})
 	if ownOther && own.Stale {
 		acts = append(acts, &ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})
 	}

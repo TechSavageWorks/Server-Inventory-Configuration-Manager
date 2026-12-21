@@ -217,6 +217,7 @@ type RpStatus struct {
 	CutoverAttempt    int      `json:"cutoverAttempt"`
 	Notes             []string `json:"notes"`
 	Native            any      `json:"native"`
+	LogFolder         string   `json:"logFolder"`
 	Rehearsing        bool     `json:"rehearsing"`
 	RestoringServices bool     `json:"restoringServices"`
 	MoveFinish        *struct {

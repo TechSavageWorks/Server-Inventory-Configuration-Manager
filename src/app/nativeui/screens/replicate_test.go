@@ -959,3 +959,32 @@ func TestReplicateJobLog(t *testing.T) {
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-job-log")
 	w.d.OnClose()
 }
+
+func TestReplicateJobDetails(t *testing.T) {
+	r, _, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	d, facts := r.openJobDetails("a1", "j1")
+	if d == nil {
+		t.Fatal("no drawer")
+	}
+	q.drain(func() bool {
+		for _, f := range facts() {
+			if f == "DNS at cutover: Not changed" {
+				return true
+			}
+		}
+		return false
+	})
+	all := strings.Join(facts(), "\n")
+	for _, want := range []string{"Receiver: ", "DNS at cutover: Not changed", "Cutover: "} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("missing %q in\n%s", want, all)
+		}
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-job-details")
+	d.OnClose()
+}
