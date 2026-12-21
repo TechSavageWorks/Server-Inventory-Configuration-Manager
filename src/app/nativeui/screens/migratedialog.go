@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	ui "serverinventory/src/app/nativeui"
@@ -25,6 +26,9 @@ type migrateDialog struct {
 	// Help > Settings asks for no confirmation (no window to show it in).
 	After  func()
 	Failed func(string)
+	// AfterData runs after After with the answer's body (the page's
+	// after(data)); only then is the answer read.
+	AfterData func(json.RawMessage)
 }
 
 // openMigrateDialog is the page's openMigrateDialog as a right-side drawer
@@ -40,14 +44,30 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 	for k, v := range o.Body {
 		body[k] = v
 	}
+	var answer json.RawMessage
 	send := func(value string, done func(error)) {
 		body[field] = value
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer c()
-			err := api.Post(ctx, o.Path, body, nil)
+			var err error
+			if o.AfterData != nil {
+				var raw json.RawMessage
+				err = api.Post(ctx, o.Path, body, &raw)
+				onUI(func() { answer = raw })
+			} else {
+				err = api.Post(ctx, o.Path, body, nil)
+			}
 			onUI(func() { done(err) })
 		}()
+	}
+	after := func() {
+		if o.After != nil {
+			o.After()
+		}
+		if o.AfterData != nil {
+			o.AfterData(answer)
+		}
 	}
 	style := ui.ConfirmStyle
 	if style == "none" || x == nil {
@@ -58,9 +78,7 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 				}
 				return
 			}
-			if o.After != nil {
-				o.After()
-			}
+			after()
 		})
 		return nil
 	}
@@ -123,9 +141,7 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 				return
 			}
 			closeFn()
-			if o.After != nil {
-				o.After()
-			}
+			after()
 		})
 	}
 	closeFn = d.Open(x)

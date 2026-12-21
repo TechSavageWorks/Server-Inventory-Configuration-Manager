@@ -107,6 +107,10 @@ func (app *application) openNativeWindow(address string) bool {
 	folders := screens.NewReplicateFolders(client)
 	folders.Relayout = relayout
 	folders.Places = jobs.Places
+	// Prepare and fix up (screens/guest*.go).
+	gf := screens.NewGuestFix(client)
+	gf.Relayout = relayout
+	gf.Jobs = jobs
 	// Receive and send disks (screens/diskcopy.go).
 	dk := screens.NewDiskCopy(client)
 	dk.Relayout = relayout
@@ -335,6 +339,12 @@ func (app *application) openNativeWindow(address string) bool {
 		} else {
 			fv.Stop()
 		}
+		if st.Area == shell.AreaMigration && tool == "guest" {
+			want = gf
+			gf.Start()
+		} else {
+			gf.Stop()
+		}
 		if st.Area == shell.AreaMigration && tool == "diskcopy" {
 			want = dk
 			dk.Start()
@@ -534,6 +544,7 @@ func (app *application) openNativeWindow(address string) bool {
 				shares.Post = w.Post
 				folders.Post = w.Post
 				dk.Post = w.Post
+				gf.Post = w.Post
 				rb.Post = w.Post
 				bk.Post = w.Post
 				fv.Post = w.Post
