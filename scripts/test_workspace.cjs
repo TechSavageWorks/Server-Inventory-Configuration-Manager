@@ -11100,6 +11100,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  }finally{await f.close();}});
  await check('Network now in the status bar opens upward inside the window at every size',async()=>{const f=await fixture(browser);try{
   // James, 2026-12-21: clicking Network now at the bottom did nothing; its panel opened below the status bar, off the window.
+  // James, 2026-12-21 (3.6.35): eight adapters on an 80 Gbit/s link put a sideways scrollbar under the graph; the panel must never scroll.
+  f.netuse.local=(now,hist)=>{const ads=['Ethernet','Ethernet 2','iSCSI-A','iSCSI-B','Live Migration','Cluster Heartbeat','Management Team Adapter With A Long Name','Backup'].map((n,i)=>({name:n,linkBits:10000000000,inBits:(i+1)*1000000,outBits:(i+1)*1400000,percent:0}));return {at:new Date(now).toISOString(),scope:'local',adapters:ads,inBits:8500000,outBits:11800000,linkBits:80000000000,history:hist.map(p=>({at:p.at,inBits:8500000,outBits:11800000}))};};
   await goTool(f,'servers');await f.page.waitForSelector('.footer.status-bar #asBwBox details > summary');
   for(const size of [{width:1440,height:900},{width:1008,height:690},{width:784,height:522}]){
    await f.page.setViewportSize(size);await f.page.waitForTimeout(100);
@@ -11112,6 +11114,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    assert(r.top>=0&&r.bottom<=r.barTop+1,'Network now panel sits above the status bar at '+size.width+'x'+size.height+': '+JSON.stringify(r));
    assert(r.left>=0&&r.right<=r.vw+1,'Network now panel stays inside the window at '+size.width+'x'+size.height);
    assert(r.onTop,'Network now panel is on top of the page at '+size.width+'x'+size.height);
+   const scrolls=await f.page.locator('.footer.status-bar #asBwBox .bw-body').evaluate(b=>[b].concat(Array.from(b.querySelectorAll('*'))).filter(e=>{const cs=getComputedStyle(e);if(cs.display==='none'){return false;}return e.scrollWidth>e.clientWidth+1&&cs.overflowX!=='visible'&&!(e.matches('.bw-list li span:first-child'))||e.scrollHeight>e.clientHeight+1&&cs.overflowY!=='visible';}).map(e=>e.className&&e.className.baseVal!==undefined?e.className.baseVal:(e.className||e.tagName))
+    .concat(b.getBoundingClientRect().width+1<b.scrollWidth?['body wider than panel']:[]));
+   assert.deepEqual(scrolls,[],'Network now panel never scrolls at '+size.width+'x'+size.height);
+   const txt=await f.page.locator('.footer.status-bar #asBwBox .bw-body').evaluate(b=>Array.from(b.querySelectorAll('.bw-scale,.bw-note,.bw-keys')).every(e=>{const q=e.getBoundingClientRect(),p=b.getBoundingClientRect();return q.right<=p.right+1;}));
+   assert(txt,'Network now text stays inside the panel at '+size.width+'x'+size.height);
    await f.page.mouse.click(Math.round(size.width/2),Math.round(size.height/3));
    assert(!await d.evaluate(x=>x.open),'a click back on the page closes Network now at '+size.width+'x'+size.height);
   }
@@ -13223,6 +13230,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!JSON.stringify(calls).includes('fixture-value'));
   await read({restoring:false,review:'restored',services:['Writer'],serviceStates:{Writer:'running'}});
   assert.match(await p.locator('#lmSteps').textContent(),/Writer running/);assert(await disabled('lmRollback'));
+  // Rule 358: reopened on the rolled-back job, Roll back again only retells the targets.
+  await click('lmClose');await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();await open();await read({cutoverAt:'2026-12-21T06:46:10Z',review:'retell'});
+  await p.locator('#lmWrites').selectOption('saved');await p.locator('#lmIsolated').check();assert(!await disabled('lmRollback'));
+  await click('lmRollback');await click('cfmDialogGo');await p.waitForFunction(()=>document.querySelector('#lmRollback').disabled);
+  assert.equal(calls.filter(c=>c.action==='rollback').length,2);assert.equal(calls.filter(c=>c.action==='rollback')[1].reviewed,'retell');
   await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Finish the move: the warning and tick box come first, the timed finish is a setting, and the result shows each row with evidence',async()=>{const f=await fixture(browser);try{
