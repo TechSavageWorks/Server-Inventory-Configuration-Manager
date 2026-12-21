@@ -202,6 +202,9 @@ func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 	if path == "/api/repl/agent" && m["action"] == "receiverdisks" {
 		return json.Unmarshal([]byte(`{"folder":true,"disks":[],"from":"agent"}`), out)
 	}
+	if path == "/api/repl/job" && m["action"] == "log" {
+		return json.Unmarshal([]byte(`{"ok":true,"merged":true,"lines":["4:01:10 PM [old server] Round 41 started","4:01:52 PM [target server] Wrote 1.2 GB to disk 1","4:02:03 PM [old server] Live cutover of SQL01 began","4:02:40 PM [this computer] Final copy verified"]}`), out)
+	}
 	if path == "/api/repl/job" && m["action"] == "save" {
 		return json.Unmarshal([]byte(`{"job":{"spec":{"id":"j9","name":"web03 to HV01"},"status":{"state":"idle"}}}`), out)
 	}
@@ -928,4 +931,31 @@ func findButtonUI(u *ui.UI, text string) *ui.Button {
 		}
 	}
 	return nil
+}
+
+func TestReplicateJobLog(t *testing.T) {
+	r, _, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	w := r.openJobLog("a1", "j1", false)
+	q.drain(func() bool { return len(w.lines) == 4 })
+	if w.count.Text != "4 lines" || !strings.Contains(w.foot.Text, "[old server], [target server] and [this computer]") {
+		t.Fatalf("count %q foot %q", w.count.Text, w.foot.Text)
+	}
+	w.filter.SetValue("old server")
+	w.filter.OnChange("old server")
+	if w.count.Text != "2 of 4 lines" {
+		t.Fatalf("filtered %q", w.count.Text)
+	}
+	w.filter.SetValue("")
+	w.onlyC.Checked = true
+	w.onlyC.OnChange(true)
+	if !strings.HasPrefix(w.text.Value, "4:02:03 PM") {
+		t.Fatalf("cutover only %q", w.text.Value)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-job-log")
+	w.d.OnClose()
 }

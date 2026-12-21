@@ -363,6 +363,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if len(spec.Disks) > 0 && seeded && !done && !busy {
 		more = append(more, &ui.Task{Text: "Rescan the receiver", Disabled: off, Tooltip: "Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.", OnClick: func() { r.jobAction(agentID, jobID, "rescan", nil) }})
 	}
+	more = append(more, r.paneMore(a, j, seeded, done)...)
 	hasAlerts := false
 	for _, al := range alive.Alerts {
 		if !al.Cleared && al.Job == spec.ID {

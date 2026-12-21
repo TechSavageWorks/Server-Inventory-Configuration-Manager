@@ -134,7 +134,9 @@ type RpJob struct {
 	IdleSeconds  int64       `json:"idleSeconds"`
 	Recovery     *RpRecovery `json:"recovery"`
 	FailedOverAt string      `json:"failedOverAt"`
-	CutoverOwner *struct {
+	// RecoveryTracking is set when the job can verify its primary copy.
+	RecoveryTracking bool `json:"recoveryTracking"`
+	CutoverOwner     *struct {
 		Console      string `json:"console"`
 		You          bool   `json:"you"`
 		Stale        bool   `json:"stale"`
@@ -215,6 +217,8 @@ type RpStatus struct {
 	CutoverAttempt    int      `json:"cutoverAttempt"`
 	Notes             []string `json:"notes"`
 	Native            any      `json:"native"`
+	Rehearsing        bool     `json:"rehearsing"`
+	RestoringServices bool     `json:"restoringServices"`
 	MoveFinish        *struct {
 		Running bool   `json:"running"`
 		Result  string `json:"result"`
