@@ -141,10 +141,9 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 		w := m.MeasureText(roleFont, st.Role).W + 20 + 13 + 2
 		rx -= 8 + w
 		role := newSpot("role", st.Role, func(x *ui.Ctx, c ui.Canvas, s *spot) {
-			bg, border, fg, dot := ui.Hex("#f0f6ff"), ui.Hex("#bfd6f6"), ui.Hex("#1e4273"), ui.Hex("#2b78c5")
-			if x.Theme.Name == "dark" {
-				bg, border, fg, dot = x.Theme.PrimarySoft, x.Theme.LineStrong, x.Theme.OnPrimarySoft, ui.Hex("#60a5fa")
-			}
+			// .role-chip.is-console; the page's dark twins win in dark.
+			cc := ui.ChipColors{Ink: ui.Hex("#1e4273"), Fill: ui.Hex("#f0f6ff"), Border: ui.Hex("#bfd6f6")}.Themed(x.Theme)
+			bg, border, fg, dot := cc.Fill, cc.Border, cc.Ink, ui.Hex("#2b78c5")
 			c.FillRoundRect(s.Bounds, s.Bounds.H/2, bg)
 			c.StrokeRoundRect(s.Bounds, s.Bounds.H/2, 1, border)
 			c.FillRoundRect(ui.Rect{X: s.Bounds.X + 11, Y: s.Bounds.Y + 10.5, W: 7, H: 7}, 3.5, dot)

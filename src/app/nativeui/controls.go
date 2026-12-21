@@ -192,6 +192,9 @@ const (
 	// BtnInverse is the color picker's Apply: text-colored background
 	// with panel-colored text and no hover change.
 	BtnInverse
+	// BtnSecondary is the page's .secondary-button: surface fill,
+	// line-strong edge, ink text; surface-2 on hover.
+	BtnSecondary
 )
 
 // Button is .btn (with .small, .primary, .ghost, .danger and .selected).
@@ -211,6 +214,8 @@ type Button struct {
 	OnClick           func()
 	// Height overrides min-height (the target bar's 40 px buttons).
 	Height float64
+	// ExactHeight makes Height the height, as a CSS height does.
+	ExactHeight bool
 	// Compact is the Text Editor toolbar's button (editorToolButton): 28 px
 	// high with 4 px 8 px padding, a 16 px icon, 11 px text and a 6 px
 	// radius; IconOnly makes it 34 px wide.
@@ -306,6 +311,9 @@ func (b *Button) Measure(x *Ctx, _ Size) Size {
 		w += 5 + 14
 	}
 	h := math.Max(minH, LineHeight(b.font(x))+2*padV+2)
+	if b.ExactHeight && b.Height > 0 {
+		h = b.Height
+	}
 	if b.Compact {
 		h = minH
 		if b.IconOnly {
@@ -334,6 +342,15 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 		return
 	case BtnInverse:
 		return t.Text, t.Text, t.Panel
+	case BtnSecondary:
+		bg, border, fg = t.Surface, t.LineStrong, t.Ink
+		if b.Selected {
+			bg, border, fg = t.PrimarySoft, t.Primary, t.Primary
+		}
+		if hover {
+			bg = t.Surface2
+		}
+		return
 	case BtnGhost:
 		bg = Transparent
 		if b.MutedText {

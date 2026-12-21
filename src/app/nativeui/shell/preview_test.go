@@ -84,5 +84,28 @@ func TestPreviewJobsList(t *testing.T) {
 		u := ui.NewUI(theme.t, nativeuitest.NewHost(), f)
 		u.Resize(ui.Size{W: 1366, H: 768})
 		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "jobs-"+theme.name)
+		// The Log drawer over it.
+		was := ui.Motion
+		ui.Motion = &ui.MotionPolicy{Setting: "off"}
+		lines := ui.VBox(4)
+		for _, s := range []string{
+			"2026-11-27 21:10:04 Plan: DC01: Recorded DC01's network settings from vCenter (1 adapter(s)).",
+			"2026-11-27 21:10:05 Plan: DC01: Taking the replication snapshot.",
+		} {
+			l := ui.Text(s, 10.5, ui.WeightNormal, ui.ToneText)
+			l.Mono = true
+			l.ColorFn = func(*ui.Ctx) ui.Color { return ui.Hex("#d2d9e5") }
+			lines.Children = append(lines.Children, l)
+		}
+		lines.Style = ui.Style{Background: ui.Hex("#111827"), Border: ui.Hex("#202a3b"), BorderW: 1, Radius: 8, Padding: ui.Insets{Top: 8, Right: 9, Bottom: 8, Left: 9}}
+		lines.Grow = 1
+		path := ui.Text(`C:\Users\admin\AppData\Local\Server Inventory Configuration Manager\Logs\VMs\DC01.log`, 10.5, ui.WeightNormal, ui.ToneMuted)
+		d := ui.NewDrawer("Log: DC01", ui.VBox(12,
+			ui.HBox(6, ui.SecondaryButton("Copy all", "", nil), ui.SecondaryButton("Save as…", "", nil), ui.SecondaryButton("Open log folder", "", nil)),
+			path, lines))
+		d.Width = ui.DrawerWide
+		u.Open(d.Overlay())
+		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "drawer-"+theme.name)
+		ui.Motion = was
 	}
 }

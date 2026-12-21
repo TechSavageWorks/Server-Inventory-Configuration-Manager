@@ -306,10 +306,14 @@ func paintTick(x *Ctx, c Canvas, box Rect, on bool) {
 		DrawIcon(c, "M3.5 8.5l3 3 6-7", box.Inset(Uniform(1)), t.OnPrimary, 2)
 		return
 	}
-	// The page's tick boxes are Chromium's own (color-scheme normal), so
-	// they stay white in the dark theme too.
-	c.FillRoundRect(box, 3, Hex("#ffffff"))
-	c.StrokeRoundRect(box, 3, 1, Hex("#767676"))
+	// The page's tick boxes are Chromium's own: white with a #767676 edge,
+	// and #3b3b3b with a #858585 edge under color-scheme:dark.
+	fill, edge := Hex("#ffffff"), Hex("#767676")
+	if t.IsDark() {
+		fill, edge = Hex("#3b3b3b"), Hex("#858585")
+	}
+	c.FillRoundRect(box, 3, fill)
+	c.StrokeRoundRect(box, 3, 1, edge)
 }
 
 // rowAt is the row index under p, or -1.

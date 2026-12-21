@@ -113,6 +113,9 @@ type Overlay struct {
 	Place func(x *Ctx, window Rect) Rect
 	// Motion is how the overlay opens (motion.go); MotionNone appears at once.
 	Motion MotionKind
+	// Backdrop overrides the theme's backdrop color for a modal overlay
+	// (the drawers' rgba(16,24,40,.34)).
+	Backdrop Color
 	// restore is the focus to return to when the overlay closes.
 	restore        Widget
 	pressedOutside bool
@@ -219,7 +222,11 @@ func (u *UI) Paint(c Canvas) {
 			o.shifted = off
 		}
 		if o.Modal {
-			c.FillRect(win, x.Theme.Backdrop.WithAlpha(a))
+			bd := x.Theme.Backdrop
+			if o.Backdrop.A > 0 {
+				bd = o.Backdrop
+			}
+			c.FillRect(win, bd.WithAlpha(a))
 		}
 		WithOpacity(c, a, func() { o.Widget.Paint(x, c) })
 	}

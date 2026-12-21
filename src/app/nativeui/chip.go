@@ -3,8 +3,8 @@ package nativeui
 import "math"
 
 // ChipTone picks a chip's colors (.as-chip and .mp-chip with .good,
-// .warning, .danger and .active). The page keeps these light colors in the
-// dark theme too, so the chips do here.
+// .warning, .danger and .active). These are the page's light colors; the
+// dark theme uses their dark twins (darktwin.go), as the page does.
 type ChipTone int
 
 const (
@@ -150,26 +150,27 @@ func (c *Chip) Layout(_ *Ctx, r Rect) { c.Bounds = r }
 
 func (c *Chip) Paint(x *Ctx, cv Canvas) {
 	r := c.Bounds
+	col := c.Colors.Themed(x.Theme)
 	rad := 10.0
 	if c.Role {
 		rad = 9
 	}
 	rad = math.Min(rad, r.H/2)
-	if c.Colors.Fill.A > 0 {
-		cv.FillRoundRect(r, rad, c.Colors.Fill)
+	if col.Fill.A > 0 {
+		cv.FillRoundRect(r, rad, col.Fill)
 	}
 	if c.Dashed {
-		strokeDashedRound(cv, r, rad, c.Colors.Border)
+		strokeDashedRound(cv, r, rad, col.Border)
 	} else {
-		cv.StrokeRoundRect(r, rad, 1, c.Colors.Border)
+		cv.StrokeRoundRect(r, rad, 1, col.Border)
 	}
 	px, _ := c.pad()
 	tx := r.X + 1 + px
 	if c.Icon != "" {
-		DrawIcon(cv, Icons[c.Icon], Rect{X: tx, Y: r.Y + (r.H-12)/2, W: 12, H: 12}, c.Colors.Ink, IconStroke)
+		DrawIcon(cv, Icons[c.Icon], Rect{X: tx, Y: r.Y + (r.H-12)/2, W: 12, H: 12}, col.Ink, IconStroke)
 		tx += 12 + 3
 	}
-	TextCentered(cv, c.font(), c.Colors.Ink, tx, r, TextFits(cv, c.font(), c.Text, r.Right()-1-px-tx+0.5))
+	TextCentered(cv, c.font(), col.Ink, tx, r, TextFits(cv, c.font(), c.Text, r.Right()-1-px-tx+0.5))
 }
 
 func (c *Chip) Event(*Ctx, *Event) bool { return false }
