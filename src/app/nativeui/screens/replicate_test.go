@@ -42,6 +42,8 @@ func (a *rpAPI) Get(ctx context.Context, path string, out any) error {
 		return json.Unmarshal([]byte(rpStateJSON), out)
 	case "/api/repl/volsync":
 		return json.Unmarshal([]byte(`{"ok":true}`), out)
+	case "/api/repl/reverse":
+		return json.Unmarshal([]byte(rvJSON), out)
 	}
 	if strings.HasPrefix(path, "/api/repl/jobdns?") {
 		return json.Unmarshal([]byte(`{"ok":true,"entry":{"settings":{"enabled":false,"auto":true},"plan":{"network":"keep","storage":"review"}}}`), out)
@@ -194,6 +196,10 @@ func TestRpOlder(t *testing.T) {
 func (a *rpAPI) Post(ctx context.Context, path string, body, out any) error {
 	err := a.fakeAPI.Post(ctx, path, body, nil)
 	m, _ := body.(map[string]any)
+	if path == "/api/repl/reverse" && m["action"] == "plan" {
+		return json.Unmarshal([]byte(`{"job":"SQL01 to HV01","server":"SQL01-NEW","reverseName":"SQL01 to HV01 (reverse)","commonPoint":"2026-12-21T15:00:00Z","takeoverKey":"k1",
+		 "disks":[{"label":"Disk 0","source":"0","system":true,"size":85899345920,"target":"disk-0"}]}`), out)
+	}
 	if path == "/api/repl/livetarget-rollback" {
 		return json.Unmarshal([]byte(`{"ok":true,"state":{"review":"r1","answering":true,"computer":"SQL01","moved":true,"jobState":"cut-over","version":"3.6.37"}}`), out)
 	}
@@ -1399,4 +1405,90 @@ func TestReplicateRollbackAndFinish(t *testing.T) {
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-finish-move")
 	f.closed = true
+}
+
+const rvJSON = `{"ok":true,
+ "isolation":[{"id":"rv1","agent":"a1","job":"j1","reverseJob":"j9","name":"SQL01 to HV01","server":"SQL01-NEW","state":"copying",
+  "access":{"state":"blocked","version":4,"host":"HV01","network":"LAN","choice":{"original":"SQL01","replacement":"SQL01-NEW","testIP":"192.0.2.50","tcp":"445,1433","udp":"","restore":true},
+   "profile":{"addresses":[{"ip":"192.0.2.11","prefix":24}],"routes":[{"gateway":"192.0.2.1"}],"dns":["192.0.2.2"]},
+   "events":[{"at":"2026-12-21T15:10:00Z","state":"blocked","reference":"CHG-1001"}]},
+  "guided":{"version":3,"step":"copying","writer":"replacement","boundary":{"host":"SQL01","point":"2026-12-21T15:00:00Z"},"initial":{"rollback":"Backup set 42"},
+   "events":[{"at":"2026-12-21T15:00:00Z","step":"review","writer":"replacement","reference":"CHG-1000"}]}}],
+ "records":[]}`
+
+func TestReplicateIsolationAndReverse(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	r.state.Agents[0].Live.Jobs[0].Status.State = "cut-over"
+	_ = json.Unmarshal([]byte(rvJSON), r.state)
+	r.list.Selected = "j|a1|j1"
+	r.refresh()
+	u.Layout()
+	if r.isoJobs.Hidden || r.isoJobs.Text != "Isolated jobs (1)…" {
+		t.Fatalf("isolated jobs button %q hidden %v", r.isoJobs.Text, r.isoJobs.Hidden)
+	}
+	var iso, rev *ui.Task
+	for _, g := range r.tasks.Groups {
+		for _, tk := range g.Tasks {
+			switch tk.Text {
+			case "Client isolation…":
+				iso = tk
+			case "Protect in reverse…":
+				rev = tk
+			}
+		}
+	}
+	if iso == nil || rev == nil {
+		t.Fatal("no isolation or reverse tasks")
+	}
+	w := r.openIsolation("a1", "j1", nil)
+	q.drain(func() bool { return w.record != nil })
+	if w.record == nil || !strings.Contains(w.d.Title, "SQL01 to HV01") {
+		t.Fatalf("isolation status not shown: %q", w.d.Title)
+	}
+	if findButtonUI(u, "Allow test client") != nil {
+		t.Fatal("a guided return in copying must not offer Allow test client")
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-isolation")
+	findButtonUI(u, "Block both").OnClick()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-isolation-block")
+	if w.d.Title != "Block both" {
+		t.Fatalf("confirm page %q", w.d.Title)
+	}
+	w.stop()
+	for i := 0; i < 4 && len(u.Overlays()) > 0; i++ {
+		u.Overlays()[len(u.Overlays())-1].Dismiss()
+	}
+	// A new return with no record: the takeover step.
+	r.state.Isolation = nil
+	rvw := r.openReverse("a2", "j2")
+	q.drain(func() bool { return rvw.plan != nil })
+	if rvw.plan == nil || rvw.next.Text != "Record takeover" {
+		t.Fatalf("takeover step: plan %v next %q", rvw.plan, rvw.next.Text)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-reverse")
+	for i := 0; i < 4 && len(u.Overlays()) > 0; i++ {
+		u.Overlays()[len(u.Overlays())-1].Dismiss()
+	}
+	// The guided return in its copy step.
+	var rec RvRecord
+	var all struct{ Isolation []RvRecord }
+	_ = json.Unmarshal([]byte(rvJSON), &all)
+	rec = all.Isolation[0]
+	g := r.openReverse("a1", "j1")
+	g.record = &rec
+	g.render()
+	u.Layout()
+	if !strings.HasPrefix(g.d.Title, "Return to the original server") || findButtonUI(u, "Block both and record the freeze") == nil {
+		t.Fatalf("guided copy step %q", g.d.Title)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-reverse-guided")
+	g.closed = true
+	_ = api
 }

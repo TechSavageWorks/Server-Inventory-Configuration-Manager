@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -11,6 +12,8 @@ import (
 
 // showPane is rpPaneRender: the selected job, source or target in the
 // pinned details pane, with its actions in the Tasks column.
+var rpDiskTarget = regexp.MustCompile(`^disk-\d+$`)
+
 func (r *Replicate) showPane() {
 	r.tasks.Primary, r.tasks.Groups, r.tasks.Danger = nil, nil, nil
 	r.pane.SetStrip(nil)
@@ -315,6 +318,26 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if len(items) > 0 {
 		kids = append(kids, &DriveCards{Items: items})
 	}
+	// isoSync: Client isolation for a one-disk Hyper-V job, and what it locks.
+	iso := r.isoFor(agentID, jobID)
+	isoOK := r.vsPlan(agentID, jobID) == nil && len(spec.Disks) == 1 && rpDiskTarget.MatchString(spec.Disks[0].Target) && !spec.FilesOnly && !spec.AllowLive && spec.ReturnID == "" && len(spec.Also) == 0
+	isoLock := false
+	if iso != nil {
+		a := iso.Access
+		isoLock = a == nil || a.Pending || iso.Forward == jobID
+		if a != nil && !isoLock {
+			if spec.ReturnID != "" {
+				isoLock = a.State != "blocked"
+			} else {
+				isoLock = a.State != "original" && a.State != "blocked"
+			}
+		}
+		t := "Client isolation is on. The console will check that both VMs block the selected ports before the final copy. Reopen access after testing the new owner."
+		if isoLock {
+			t = "Review Client isolation before continuing."
+		}
+		kids = append(kids, formHelp(t))
+	}
 	kids = append(kids, r.noteLine()...)
 	r.body.Children = kids
 
@@ -322,9 +345,12 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	off := r.busy
 	alive := a.Live
 	if canCut && !done && !busy {
-		r.tasks.Primary = &ui.Task{Text: "Cut over…", Icon: "cutover", Disabled: off, OnClick: func() { r.openJobForm("cutover", agentID, jobID) }}
+		r.tasks.Primary = &ui.Task{Text: "Cut over…", Icon: "cutover", Disabled: off || isoLock, OnClick: func() { r.openJobForm("cutover", agentID, jobID) }}
 	}
 	var acts, more []*ui.Task
+	if iso != nil || isoOK {
+		acts = append(acts, &ui.Task{Text: "Client isolation…", Disabled: off || busy && iso == nil, Tooltip: "Block the listed ports on the original or its replacement on this Hyper-V host", OnClick: func() { r.openIsolation(agentID, jobID, nil) }})
+	}
 	if seeded && !spec.FilesOnly && alive.Reachable && !done && !busy {
 		acts = append(acts, &ui.Task{Text: "Test failover…", Icon: "test", Disabled: off, OnClick: func() { r.openJobForm("test", agentID, jobID) }})
 	}
@@ -339,7 +365,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		acts = append(acts, &ui.Task{Text: text, Icon: icon, Disabled: off, OnClick: func() { r.pauseOrResume(agentID, jobID) }})
 	}
 	if !done && !busy {
-		acts = append(acts, &ui.Task{Text: "Change…", Icon: "edit", Disabled: off, Tooltip: "Change works while a round runs (the agent stops the round, applies the change and starts again) and while paused.", OnClick: func() {
+		acts = append(acts, &ui.Task{Text: "Change…", Icon: "edit", Disabled: off || iso != nil, Tooltip: "Change works while a round runs (the agent stops the round, applies the change and starts again) and while paused.", OnClick: func() {
 			if _, j, ok := r.job(agentID, jobID); ok {
 				r.openEditor(agentID, &j)
 			}
@@ -347,6 +373,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		acts = append(acts, &ui.Task{Text: "Cutover settings…", Icon: "settings", Disabled: off, Tooltip: "The network, DNS, computer name and shadow copy plan for this job's cutover.", OnClick: func() {
 			r.openCutoverSettings(agentID, jobID, nil)
 		}})
+	}
+	if rvDone := done || j.FailedOverAt != "" && !strings.HasPrefix(j.FailedOverAt, "0001"); rvDone && len(spec.Disks) > 0 {
+		acts = append(acts, &ui.Task{Text: "Protect in reverse…", Icon: "rollback", Disabled: off, Tooltip: "Replicate the new machine back to the original server, then fail back", OnClick: func() { r.openReverse(agentID, jobID) }})
 	}
 	if done {
 		fin := "Finish the move…"
@@ -403,7 +432,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Roll back the move…", Icon: "rollback", Tooltip: "Switch the moved server back and bring the old server's services back", OnClick: func() { r.openRollback(agentID, jobID) }})
 	}
 	if !busy {
-		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})
+		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})
 	}
 }
 

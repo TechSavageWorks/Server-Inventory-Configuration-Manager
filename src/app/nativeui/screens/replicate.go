@@ -20,6 +20,10 @@ type Replicate struct {
 	ui.Node
 	// jdRedraw redraws an open Job details drawer (rpSyncOpenJobDetails).
 	jdRedraw func()
+	// rvRedraw redraws an open Protect in reverse window after each read
+	// (rvComparisonRead).
+	rvRedraw func()
+	isoJobs  *ui.Button
 	api      API
 	Post     func(fn func())
 	Relayout func()
@@ -100,7 +104,9 @@ func NewReplicate(api API) *Replicate {
 	add := ui.SecondaryButton("Add a server", "plus", func() { r.addServer() })
 	r.runbook = ui.SecondaryButton("Write runbook", "", func() { r.writeRunbook() })
 	r.runbook.Tooltip = "Writes the replication runbook (HTML and Word) for every job into the output folder"
-	bar := ui.HBox(8, r.views, newJob, add, r.runbook, ui.Spacer())
+	r.isoJobs = ui.SecondaryButton("Isolated jobs…", "", func() { r.openIsolation("", "", nil) })
+	r.isoJobs.Hidden = true
+	bar := ui.HBox(8, r.views, newJob, add, r.runbook, r.isoJobs, ui.Spacer())
 	bar.Align = ui.AlignCenter
 	r.errLine = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	r.errLine.Wrap, r.errLine.Hidden = true, true
@@ -381,6 +387,16 @@ func (r *Replicate) refresh() {
 		r.list.Selected = r.firstPick()
 	}
 	r.showPane()
+	if r.isoJobs != nil {
+		n := 0
+		if r.state != nil {
+			n = len(r.state.Isolation)
+		}
+		r.isoJobs.Hidden, r.isoJobs.Text = n == 0, "Isolated jobs ("+itoa(n)+")…"
+	}
+	if r.rvRedraw != nil {
+		r.rvRedraw()
+	}
 	if r.jdRedraw != nil {
 		r.jdRedraw()
 	}

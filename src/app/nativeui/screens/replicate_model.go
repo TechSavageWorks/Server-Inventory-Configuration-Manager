@@ -28,7 +28,7 @@ type RpFull struct {
 	Summary         RpSummary            `json:"summary"`
 	Targets         []RpTargetRow        `json:"targets"`
 	AgentUpdates    RpAgentUpdates       `json:"agentUpdates"`
-	Isolation       []any                `json:"isolation"`
+	Isolation       []RvRecord           `json:"isolation"`
 	Local           json.RawMessage      `json:"local"`
 	Seed            json.RawMessage      `json:"seed"`
 	Readiness       map[string]RdyResult `json:"readiness"`
@@ -116,6 +116,8 @@ type RpLive struct {
 	DirectUpdate bool      `json:"directUpdate"`
 	Jobs         []RpJob   `json:"jobs"`
 	Alerts       []RpAlert `json:"alerts"`
+	// Observed is when this console last heard the agent's status.
+	Observed string `json:"observed"`
 }
 
 // RpAlert is replAlert.
@@ -153,6 +155,7 @@ type RpSpec struct {
 	ID                   string            `json:"id"`
 	Name                 string            `json:"name"`
 	ReturnID             string            `json:"returnID"`
+	ReviewOnInterrupt    bool              `json:"reviewOnInterrupt"`
 	Disks                []RpDiskMap       `json:"disks"`
 	Receiver             RpReceiver        `json:"receiver"`
 	Also                 []json.RawMessage `json:"also"`
@@ -228,7 +231,12 @@ type RpStatus struct {
 	LogFolder         string          `json:"logFolder"`
 	Rehearsing        bool            `json:"rehearsing"`
 	RestoringServices bool            `json:"restoringServices"`
-	MoveFinish        *struct {
+	// The guided return's reverse copy (rvComparePanel).
+	Consistent   bool   `json:"consistent"`
+	RescanNext   bool   `json:"rescanNext"`
+	ReturnReview string `json:"returnReview"`
+	ReturnPause  any    `json:"returnPause"`
+	MoveFinish   *struct {
 		Running bool   `json:"running"`
 		Result  string `json:"result"`
 	} `json:"moveFinish"`

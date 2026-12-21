@@ -162,6 +162,9 @@ func (d *Drawer) Reveal(x *Ctx, w Widget) {
 	}
 }
 
+// SetTitle changes the drawer's title.
+func (d *Drawer) SetTitle(s string) { d.Title, d.title.Text = s, s }
+
 // SetButtons replaces the footer buttons.
 func (d *Drawer) SetButtons(b ...Widget) {
 	d.buttons.Children = b
