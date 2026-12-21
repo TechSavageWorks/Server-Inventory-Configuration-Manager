@@ -729,6 +729,11 @@ func (v *vmInv) actions(ref vmRef, data any) []vmAct {
 			id := vm.s("id")
 			add(vmAct{label: "Move this VM", tip: "Prepare, copy and cut over " + vm.s("name") + " in Build & Move, Move VMs", group: "Next step", primary: true, fn: func() { s.MoveVMs(id) }})
 		}
+		// Set its wave: Plan and runbook with this VM, when the plan has it.
+		if s.SetWave != nil && m.planEntry(vm.s("id")) != nil {
+			id := vm.s("id")
+			add(vmAct{label: "Set its wave", tip: "Open this VM in Plan and runbook", group: "This VM", fn: func() { s.SetWave(id) }})
+		}
 		for _, a := range v.vaActs(vm) {
 			add(a)
 		}

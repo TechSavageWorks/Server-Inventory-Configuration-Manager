@@ -129,6 +129,8 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	s.m.find(dc)["roleScan"] = map[string]any{"checkedAt": "2026-12-20T12:00:00Z", "found": []any{
 		map[string]any{"role": "dns", "evidence": "DNS Server service running"}, map[string]any{"role": "dc", "evidence": "NTDS service running"}}}
 	s.Consoles = func() *Consoles { return nil }
+	var waveFor string
+	s.SetWave = func(id string) { waveFor = id }
 	v.openRef(vmRef{kind: "vm", id: dc}, "utilization", true)
 	if len(v.titleRoles.Children) != 2 || v.titleRoles.Hidden || v.titleRoles.Children[0].(*ui.Chip).Text != "Domain controller" {
 		t.Fatalf("title roles %d", len(v.titleRoles.Children))
@@ -144,6 +146,16 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	}
 	if got := strings.Join(vmTasks, ","); !strings.Contains(got, "Console") || !strings.Contains(got, "Read this server") {
 		t.Fatalf("vm tasks %q", got)
+	}
+	for _, g := range v.tasks.Groups {
+		for _, tk := range g.Tasks {
+			if tk.Text == "Set its wave" {
+				tk.OnClick()
+			}
+		}
+	}
+	if waveFor != dc {
+		t.Fatalf("set its wave %q", waveFor)
 	}
 	var treeRoles []string
 	for _, r := range v.rows {
