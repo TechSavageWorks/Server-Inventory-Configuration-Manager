@@ -539,3 +539,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [357](rules/351-360.md#rule-357) | Drawers, windows, menus and tabs open with a gentle animation, never on slower computers |
 | [358](rules/351-360.md#rule-358) | A domain controller moves with its directory running, its after-cutover checks read right and its rollback finishes; a Windows-only virtual disk copy is ready to cut over |
 | [359](rules/351-360.md#rule-359) | The other DCs' SYSVOL replication is checked before and after a DC moves, with Start it |
+| [361](rules/361-370.md#rule-361) | The offline fix-up's startup lines carry the whole command, and a test runs them |
