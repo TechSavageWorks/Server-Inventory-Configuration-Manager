@@ -266,6 +266,9 @@ func (app *application) openNativeWindow(address string) bool {
 		}
 	}
 	upd.Ctx = ctxOf
+	// The page's short pop-up notices (#appNotice) as native toasts.
+	toasts := screens.NewToaster(ctxOf)
+	upd.Notice = toasts.Notice
 	upd.OpenSettings = openSettings
 	upd.OnUI = applyTheme
 	appMenu.Act["helpSettings"] = func() { openSettings("") }

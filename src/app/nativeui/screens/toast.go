@@ -1,0 +1,167 @@
+package screens
+
+import (
+	"time"
+
+	ui "serverinventory/src/app/nativeui"
+)
+
+// Toaster is the page's short pop-up notice (#appNotice.app-toast): a
+// 206 px card at the bottom left of the window, 25 px in and 42 px up, with
+// a 3 px left edge in the primary color, wrapping 10.5 px text and a plain
+// Dismiss. A plain notice hides after 9 s unless the pointer or focus is on
+// it; an error notice (red) stays until dismissed. A newer notice replaces
+// the one showing, as the page's single #appNotice does.
+type Toaster struct {
+	// Ctx is the window's context; nil until the window exists.
+	Ctx   func() *ui.Ctx
+	x     *ui.Ctx
+	card  *toastCard
+	close func()
+	timer func()
+}
+
+// NewToaster makes the window's notice host.
+func NewToaster(ctx func() *ui.Ctx) *Toaster { return &Toaster{Ctx: ctx} }
+
+// toastHide is the page's auto-hide delay for plain notices.
+const toastHide = 9 * time.Second
+
+// Notice shows text; bad shows the error look and keeps it until dismissed.
+// An empty text hides the notice.
+func (t *Toaster) Notice(text string, bad bool) {
+	if t == nil || t.Ctx == nil {
+		return
+	}
+	if t.x = t.Ctx(); t.x == nil || t.x.UI == nil {
+		return
+	}
+	t.Hide()
+	if text == "" {
+		return
+	}
+	c := newToastCard(text, bad, t.Hide)
+	t.card = c
+	ov := &ui.Overlay{Widget: c, PassShortcuts: true, Motion: ui.MotionWindow}
+	ov.Place = func(x *ui.Ctx, win ui.Rect) ui.Rect {
+		s := c.Measure(x, ui.Size{W: toastW, H: win.H})
+		return ui.Rect{X: win.X + 25, Y: win.Bottom() - s.H - 42, W: toastW, H: s.H}
+	}
+	t.close = t.x.UI.Open(ov)
+	if !bad {
+		t.arm()
+	}
+}
+
+// arm starts the auto-hide timer; a hovered or focused notice waits again.
+func (t *Toaster) arm() {
+	c := t.card
+	t.timer = t.x.Host.After(toastHide, func() {
+		t.timer = nil
+		if t.card != c {
+			return
+		}
+		if c.held(t.x) {
+			t.arm()
+			return
+		}
+		t.Hide()
+	})
+}
+
+// Hide closes the notice now.
+func (t *Toaster) Hide() {
+	if t == nil {
+		return
+	}
+	if t.timer != nil {
+		t.timer()
+		t.timer = nil
+	}
+	if t.close != nil {
+		t.close()
+		t.close = nil
+	}
+	t.card = nil
+}
+
+// Showing is the notice on screen now, if any ("" when none).
+func (t *Toaster) Showing() string {
+	if t == nil || t.card == nil {
+		return ""
+	}
+	return t.card.text.Text
+}
+
+const toastW = 206.0
+
+// toastCard is the notice itself: padding 10/8/10/14 inside a 1 px border
+// with the 3 px left edge, text then Dismiss at the bottom right.
+type toastCard struct {
+	ui.Node
+	bad     bool
+	text    *ui.Label
+	dismiss *ui.Button
+}
+
+func newToastCard(text string, bad bool, dismiss func()) *toastCard {
+	c := &toastCard{bad: bad}
+	c.text = ui.Text(text, 10.5, ui.WeightNormal, ui.ToneText)
+	c.text.Wrap, c.text.LineHeight = true, 1.45
+	c.text.ColorFn = func(x *ui.Ctx) ui.Color {
+		if c.bad {
+			return x.Theme.Themed(ui.Hex("#8c2626"), ui.TwinText)
+		}
+		return x.Theme.Themed(ui.Hex("#101828"), ui.TwinText)
+	}
+	b := ui.NewButton("Dismiss", "", ui.BtnGhost, dismiss)
+	b.Small, b.Height, b.ExactHeight, b.PadX, b.FontSize, b.Weight = true, 21, true, 5.6, 10.5, ui.WeightNormal
+	c.dismiss = b
+	body := ui.VBox(3, c.text, ui.HBox(0, ui.Spacer(), b))
+	body.Style.Padding = ui.Insets{Top: 10, Right: 8, Bottom: 10, Left: 3 + 14}
+	c.Children = []ui.Widget{body}
+	return c
+}
+
+func (c *toastCard) body() ui.Widget { return c.Children[0] }
+
+func (c *toastCard) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	s := c.body().Measure(x, ui.Size{W: toastW, H: avail.H})
+	return ui.Size{W: toastW, H: s.H}
+}
+
+func (c *toastCard) Layout(x *ui.Ctx, r ui.Rect) {
+	c.Bounds = r
+	c.body().Layout(x, r)
+}
+
+func (c *toastCard) colors(t ui.Theme) (fill, edge, left ui.Color) {
+	if c.bad {
+		return t.Themed(ui.Hex("#fff4f3"), ui.TwinFill), t.Themed(ui.Hex("#f0c6c2"), ui.TwinFill), ui.Hex("#c2413a")
+	}
+	return t.Surface, t.Themed(ui.Hex("#d6dce5"), ui.TwinFill), ui.Hex("#2563eb")
+}
+
+func (c *toastCard) Paint(x *ui.Ctx, cv ui.Canvas) {
+	r := c.Bounds
+	fill, edge, left := c.colors(x.Theme)
+	// box-shadow 0 10px 28px rgba(16,24,40,.16), 0 2px 6px rgba(16,24,40,.08)
+	cv.FillRoundRect(ui.Rect{X: r.X - 2, Y: r.Y + 6, W: r.W + 4, H: r.H + 4}, 12, ui.Hex("#1018281a"))
+	cv.FillRoundRect(ui.Rect{X: r.X, Y: r.Y + 2, W: r.W, H: r.H}, 10, ui.Hex("#10182814"))
+	cv.FillRoundRect(r, 10, edge)
+	// The 3 px left edge, then the fill inside the 1 px border.
+	cv.PushClip(ui.Rect{X: r.X, Y: r.Y, W: 10, H: r.H})
+	cv.FillRoundRect(r, 10, left)
+	cv.PopClip()
+	cv.FillRoundRect(ui.Rect{X: r.X + 3, Y: r.Y + 1, W: r.W - 4, H: r.H - 2}, 9, fill)
+	ui.PaintChildren(x, cv, &c.Node)
+}
+
+// held is the pointer or keyboard focus on the notice (the page's
+// :hover/:focus-within keeps it up).
+func (c *toastCard) held(x *ui.Ctx) bool {
+	return x.Hovered(c) || x.Hovered(c.text) || x.Hovered(c.dismiss) || x.Focused(c.dismiss)
+}
+
+// Clicks on the card's text go nowhere else; Dismiss handles its own.
+func (c *toastCard) Event(*ui.Ctx, *ui.Event) bool { return false }

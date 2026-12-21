@@ -22,6 +22,9 @@ type Drawer struct {
 	// drawer closes; returning true keeps it open, and Hold calls close
 	// itself once it may (unsaved entries asked about first).
 	Hold func(close func()) bool
+	// TitleSize, when set, is the title's size at weight 650 and the
+	// Close button's 28 px look (the alerts drawer's 13.12 px head).
+	TitleSize float64
 	// Fill gives the body the drawer's whole height without a scroll bar,
 	// for a tool pane whose own list scrolls (History).
 	Fill bool
@@ -251,6 +254,11 @@ func (d *Drawer) headH() float64 {
 }
 
 func (d *Drawer) style() {
+	if d.TitleSize > 0 {
+		d.title.Size, d.title.Weight = d.TitleSize, WeightSemibold
+		d.sub.Size = 10.5
+		d.close.Height, d.close.ExactHeight, d.close.FontSize = 28, true, 12
+	}
 	switch d.Kind {
 	case DrawerFold:
 		d.title.Size, d.title.Weight = 13, WeightSemibold
