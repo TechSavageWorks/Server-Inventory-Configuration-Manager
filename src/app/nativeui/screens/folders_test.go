@@ -216,3 +216,32 @@ func TestReplicateFoldersFailover(t *testing.T) {
 	_ = q
 	_ = api
 }
+
+// Jobs' Open on a task row opens its tool, as asListClick does.
+func TestJobsOpenTaskRow(t *testing.T) {
+	cases := map[string]string{"shares": "shares", "files|abc": "files", "dc:x": "dcmove", "sql": "sqlmove", "diskcopy": "diskcopy", "convert": "convert", "restore": ""}
+	for which, want := range cases {
+		if got := TaskTool(which); got != want {
+			t.Fatalf("%s: %q, want %q", which, got, want)
+		}
+	}
+	j := &Jobs{}
+	var opened string
+	j.OpenTask = func(w string) { opened = w }
+	task := j.openTask(JobRow{Kind: "task", Key: "task:files|abc", Name: "FS01 to FS02 folders"})
+	if task == nil || task.Text != "Open" {
+		t.Fatalf("task %+v", task)
+	}
+	task.OnClick()
+	if opened != "files|abc" {
+		t.Fatalf("opened %q", opened)
+	}
+	if j.openTask(JobRow{Kind: "task", Key: "task:restore"}) != nil || j.openTask(JobRow{Kind: "plan", Key: "plan:1"}) != nil {
+		t.Fatalf("restore and plan rows have no task Open here")
+	}
+	f, _, _, _ := newFoldersTest(t)
+	f.Pick("j2")
+	if f.pick != "j2" || f.list.Selected != "j2" {
+		t.Fatalf("pick %q %q", f.pick, f.list.Selected)
+	}
+}

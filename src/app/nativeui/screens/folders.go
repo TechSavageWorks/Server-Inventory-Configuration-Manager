@@ -193,6 +193,17 @@ func (f *ReplicateFolders) this() string {
 	return "this computer"
 }
 
+// Pick shows the job id in the details pane, as Jobs' Open does.
+func (f *ReplicateFolders) Pick(id string) {
+	f.pick, f.filter = id, ""
+	if f.Places != nil {
+		f.Places.SetPick("ff", id)
+	}
+	f.paneSig = ""
+	f.refresh()
+	f.relayout()
+}
+
 // Bad is the number of jobs that failed or need passwords (#filesBadge).
 func (f *ReplicateFolders) Bad() int {
 	n := 0

@@ -169,6 +169,13 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		jobs.OpenFor("", "", key)
 	}
+	jobs.OpenTask = func(which string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, screens.TaskTool(which)
+		show()
+		if strings.HasPrefix(which, "files|") {
+			folders.Pick(strings.TrimPrefix(which, "files|"))
+		}
+	}
 	wizard.NewFolderJob = func() {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "files"
 		show()
