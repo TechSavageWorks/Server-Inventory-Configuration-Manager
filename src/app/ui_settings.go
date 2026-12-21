@@ -37,6 +37,9 @@ type uiSettings struct {
 	// NoRoleDetect turns off the automatic detection of server roles
 	// inside running Windows VMs (vmroles.go); it is on by default.
 	NoRoleDetect bool `json:"noRoleDetect,omitempty"`
+	// Motion is "" (automatic, the default), "on" or "off": whether drawers,
+	// windows, menus and tabs animate as they open; rule 356.
+	Motion string `json:"motion,omitempty"`
 }
 
 // Appearance (2026-12-02, owner: "also add light and dark mode").
@@ -77,6 +80,10 @@ func validateUISettings(settings *uiSettings) error {
 	settings.Theme = strings.ToLower(strings.TrimSpace(settings.Theme))
 	if settings.Theme != themeSystem && settings.Theme != themeLight && settings.Theme != themeDark {
 		return errors.New("Choose the appearance: Follow Windows, Light or Dark.")
+	}
+	settings.Motion = strings.ToLower(strings.TrimSpace(settings.Motion))
+	if settings.Motion != motionAuto && settings.Motion != motionOn && settings.Motion != motionOff {
+		return errors.New("Choose the animations: Automatic, On or Off.")
 	}
 	settings.Schema = 1
 	return nil

@@ -144,6 +144,7 @@ type stateResponse struct {
 	ACLExport               aclExportState         `json:"aclExport"`
 	CollectionPreferences   *collectionPreferences `json:"collectionPreferences,omitempty"`
 	UI                      uiSettings             `json:"ui"`
+	MotionHost              motionHost             `json:"motionHost"`
 	RoleDetect              roleDetectState        `json:"roleDetect"`
 	Production              pgView                 `json:"production"`
 	RecoveryPoints          vmPointPolicy          `json:"recoveryPoints"`
@@ -1488,6 +1489,7 @@ func (a *application) snapshot(since int) stateResponse {
 		ACLExport:               a.state.ACLExport,
 		CollectionPreferences:   a.collectionPreferences,
 		UI:                      a.uiSettings,
+		MotionHost:              readMotionHost(),
 		RoleDetect:              a.roleDetectStateLocked(),
 		Production:              a.prodGuard.View(),
 		RecoveryPoints:          a.pointPolicy,
