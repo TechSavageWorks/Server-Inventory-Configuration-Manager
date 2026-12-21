@@ -23,6 +23,9 @@ func (a *diagAPI) Get(ctx context.Context, path string, out any) error {
 	case "/api/state":
 		return json.Unmarshal([]byte(`{"ui":{"confirmStyle":"tick"},"vmware":{
  "fixups":[{"vm":"APP02","hyperVId":"9f1e…","via":"PowerShell Direct","state":"failed","message":"Windows did not start within 20 minutes."}]}}`), out)
+	case "/api/vmlog?vm=APP02":
+		return json.Unmarshal([]byte(`{"text":"2026-12-21 1:02:11 PM Cutover: the guest shut down cleanly.\n2026-12-21 1:02:40 PM Cutover: last changes copied and verified (1.2 GB).\n2026-12-21 1:03:05 PM New VM APP02 created on HV01 and started.\n2026-12-21 1:23:05 PM Fix-up: Windows did not start within 20 minutes.","path":"C:\\Users\\admin\\AppData\\Local\\Server Inventory Configuration Manager\\Logs\\VMs\\APP02.log","exists":true,
+ "actions":[{"at":"2026-12-21T13:02:00Z","action":"Cut over","where":"HV01","by":"EXAMPLE\\admin","result":"done","text":"The new VM was made and started."},{"at":"2026-12-21T13:23:05Z","action":"Fix up","by":"EXAMPLE\\admin","result":"failed","text":"Windows did not start within 20 minutes."}]}`), out)
 	}
 	return a.fakeAPI.Get(ctx, path, out)
 }
@@ -85,6 +88,34 @@ func TestDiagnoseStartProblem(t *testing.T) {
 	q.drain(func() bool { return len(api.posted()) > 1 })
 	if p := api.posted()[1]; p["action"] != "diagTurnOff" || p["confirm"] != "APP02" {
 		t.Fatal(p)
+	}
+	// This VM's tasks: the log opens and reads the VM's log.
+	var logTask *ui.Task
+	for _, g := range j.tasks.Groups {
+		for _, tk := range g.Tasks {
+			if g.Name == "This VM" && tk.Text == "Log" {
+				logTask = tk
+			}
+		}
+	}
+	if logTask == nil {
+		t.Fatal("no Log task")
+	}
+	logTask.OnClick()
+	w := j.logWin
+	q.drain(func() bool { return w.loaded })
+	if w.acts.Text != "Recent actions (2, 1 failed)" || !w.text.ReadOnly || w.path.Text == "" {
+		t.Fatal(w.acts.Text, w.path.Text)
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "vm-log")
+	w.copyAll()
+	if w.status.Text != "Copied 4 lines." {
+		t.Fatal(w.status.Text)
+	}
+	w.d.OnClose()
+	if !w.closed {
+		t.Fatal("still polling")
 	}
 }
 

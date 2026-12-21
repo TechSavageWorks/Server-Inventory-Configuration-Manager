@@ -50,6 +50,9 @@ type TextArea struct {
 	NoBar bool
 	// MinH is the smallest measured height (CSS min-height).
 	MinH float64
+	// Fill, Line and Ink override the input background, border and text
+	// colors when set (the page's dark .log-view).
+	Fill, Line, Ink Color
 
 	runes  []rune
 	caret  int
@@ -419,7 +422,14 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 			border = t.Accent
 			c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, a.radius()+2, Mix(t.Accent, 0.13, Transparent))
 		}
-		c.FillRoundRect(r, a.radius(), t.Input)
+		fill := t.Input
+		if a.Fill != (Color{}) {
+			fill = a.Fill
+		}
+		if a.Line != (Color{}) && !focused {
+			border = a.Line
+		}
+		c.FillRoundRect(r, a.radius(), fill)
 		c.StrokeRoundRect(r, a.radius(), 1, border)
 	}
 	if a.Gutter {
@@ -455,6 +465,9 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	lo, hi := a.sel()
 	first := int(a.offset / lh)
 	col := t.Text
+	if a.Ink != (Color{}) {
+		col = a.Ink
+	}
 	if a.Disabled {
 		col = col.WithAlpha(0.45)
 	}
@@ -874,4 +887,13 @@ func (a *TextArea) key(x *Ctx, e *Event, keepGoal bool) bool {
 		return false
 	}
 	return true
+}
+
+// AtEnd is true when the last line shows (the page's scrollTop +
+// clientHeight >= scrollHeight - 8).
+func (a *TextArea) AtEnd(x *Ctx) bool {
+	if x == nil || len(a.rows) == 0 {
+		return true
+	}
+	return a.offset >= a.maxOffset(x)-8
 }

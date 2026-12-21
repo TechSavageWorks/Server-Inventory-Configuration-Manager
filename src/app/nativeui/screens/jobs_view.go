@@ -99,7 +99,9 @@ type Jobs struct {
 	acBusy map[string]bool
 	// rbWin is the open Roll back window (tests); confirmStyle is Help >
 	// Settings' confirmation style (none hides the tick box).
-	rbWin        *RBWindow
+	rbWin *RBWindow
+	// logWin is the open VM log (tests).
+	logWin       *VMLogWindow
 	confirmStyle string
 }
 
@@ -740,6 +742,9 @@ func (j *Jobs) showPane() {
 	}
 	if len(later) > 0 {
 		j.tasks.Groups = append(j.tasks.Groups, ui.TaskGroup{Name: "More", Tasks: later})
+	}
+	if vm := j.vmTasks(r); len(vm) > 0 {
+		j.tasks.Groups = append(j.tasks.Groups, ui.TaskGroup{Name: "This VM", Tasks: vm})
 	}
 }
 
