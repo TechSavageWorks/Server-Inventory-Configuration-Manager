@@ -97,6 +97,8 @@ func AdoptText(name string, lo Leftover) []string {
 type progressBar struct {
 	ui.Node
 	Pct int
+	// Tone colors the fill (good, warning, danger); the accent otherwise.
+	Tone string
 }
 
 func (b *progressBar) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 6} }
@@ -110,7 +112,11 @@ func (b *progressBar) Paint(x *ui.Ctx, c ui.Canvas) {
 		w, at = r.W*0.35, r.X+r.W*0.3
 	}
 	if w > 0 {
-		c.FillRoundRect(ui.Rect{X: at, Y: r.Y, W: w, H: r.H}, 3, x.Theme.Accent)
+		col := x.Theme.Accent
+		if t, ok := toneBar[b.Tone]; ok {
+			col = t
+		}
+		c.FillRoundRect(ui.Rect{X: at, Y: r.Y, W: w, H: r.H}, 3, col)
 	}
 }
 

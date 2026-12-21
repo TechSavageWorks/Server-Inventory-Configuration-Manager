@@ -832,17 +832,17 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		paintTrack(x, c, states, cell.X, cell)
 	}
 	progress := &ui.ListColumn{Key: "progress", Title: "Progress", Width: 224, Text: func(k string) string {
-		if _, j, ok := r.rowJob(k); ok {
-			return rpProgressOf(j, nil, r.Now()).Word
+		if a, j, ok := r.rowJob(k); ok {
+			return r.progressFor(a.ID, j, nil).Word
 		}
 		return ""
 	}}
 	progress.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
-		_, j, ok := r.rowJob(k)
+		a, j, ok := r.rowJob(k)
 		if !ok {
 			return
 		}
-		r.paintProgress(x, c, rpProgressOf(j, r.meter, r.Now()), cell)
+		r.paintProgress(x, c, r.progressFor(a.ID, j, r.meter), cell)
 	}
 	rec := &ui.ListColumn{Key: "recovery", Title: "Recovery point", Width: 108, Text: func(k string) string {
 		if _, j, ok := r.rowJob(k); ok {

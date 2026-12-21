@@ -293,6 +293,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	if rec := j.Recovery; rec != nil && rec.Summary != "" && !done {
 		kids = append(kids, formHelp(rec.Summary))
 	}
+	kids = append(kids, r.rpHoldCard(agentID, jobID, j)...)
+	kids = append(kids, r.rpLiveSteps(agentID, jobID)...)
+	kids = append(kids, r.rpAlsoBox(j)...)
 	kids = append(kids, r.seedBox(j)...)
 	var items []DriveItem
 	for _, d := range st.Disks {

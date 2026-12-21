@@ -1180,3 +1180,101 @@ func TestReplicateSeed(t *testing.T) {
 		t.Fatalf("seed not sent: %v", sent)
 	}
 }
+
+// lcRunJSON is a fictional live cutover in its final copy.
+const lcRunJSON = `{"agent":"a1","job":"j1","running":true,"started":"2026-12-21T15:58:00Z","steps":[
+ {"id":"cutover","title":"Stop the old server's services and end its replication","state":"done","durationSeconds":42},
+ {"id":"drives","title":"Make the final copy of C:, D: to the target server","state":"running","startedAt":"2026-12-21T15:58:42Z",
+  "stages":[{"name":"snapshot","label":"Take snapshots","state":"done"},{"name":"copy","label":"Copy changes","state":"running"},{"name":"check","label":"Check the copy","state":"pending"}],
+  "stage":{"name":"copy","label":"Copy changes","done":3221225472,"total":5368709120,"unit":"bytes","ratePerSec":104857600,"etaSec":21,"startedAt":"2026-12-21T16:01:00Z","detail":"Copying the files Windows recorded as changed."},
+  "warnings":{"count":2,"items":["D:\\Logs\\app.log changed during the copy.","D:\\Temp\\x.tmp was skipped."]},
+  "drives":[{"letter":"c","method":"journal","state":"done","filesChecked":1200,"filesTotal":1200,"filesChanged":38,"filesCopied":38,"bytesDone":1073741824,"bytesTotal":1073741824},
+            {"letter":"d","method":"walk","reason":"the change journal was reset","state":"copying","filesChecked":40000,"filesTotal":91000,"filesChanged":310,"bytesDone":2147483648,"bytesTotal":4294967296,"rateBps":104857600,"etaSec":21}],
+  "checks":[{"id":"copy","letter":"C","title":"C: copy","state":"passed","detail":"every changed file matches"},{"id":"permissions","letter":"D","title":"D: permissions","state":"pending"}],
+  "reused":[{"check":"swap","label":"Windows swap","at":"2026-12-21T15:31:00Z","reused":true}]},
+ {"id":"shutdown","title":"Shut down the old server","state":"pending"},
+ {"id":"prepare","title":"Prepare the target server with the old server's Windows","state":"pending"},
+ {"id":"restart","title":"Restart the target server as the moved server","state":"pending"}]}`
+
+// lcWaitJSON is a fictional cutover waiting for the old server to go off.
+const lcWaitJSON = `{"agent":"a1","job":"j1","running":false,"started":"2026-12-21T15:58:00Z","steps":[
+ {"id":"cutover","title":"Stop the old server's services","state":"done","durationSeconds":42},
+ {"id":"drives","title":"Make the final copy of C:, D:","state":"done","durationSeconds":190},
+ {"id":"shutdown","title":"Shut down the old server","state":"needs-you","detail":"The old server still answers."},
+ {"id":"prepare","title":"Prepare","state":"pending"}],
+ "paused":{"step":"shutdown","part":"shutdown","title":"Shut down the old server","summary":"The old server still answers 20 minutes after it was asked to shut down.",
+  "offWait":{"askedAt":"2026-12-21T15:42:00Z","answering":"its agent and file shares","answeringSince":"2026-12-21T15:42:10Z","agentSays":"Windows is installing updates.","waitedSec":1200,"windows":1,"quiet":true,"services":["SQL Server (MSSQLSERVER)"],
+   "ways":[{"id":"vm","label":"Its VM on HV01"}],"canTypeBmc":true}}}`
+
+func TestReplicateLiveCutover(t *testing.T) {
+	r, api, u, q := newRpTest(t)
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	for i := range r.state.Targets {
+		if r.state.Targets[i].ID == "t1" {
+			tg := &r.state.Targets[i]
+			if tg.Live.Info == nil {
+				tg.Live.Info = &struct {
+					Computer       string  `json:"computer"`
+					Version        string  `json:"version"`
+					IsHyperV       bool    `json:"isHyperV"`
+					Folder         string  `json:"folder"`
+					VolSyncRunning bool    `json:"volSyncRunning"`
+					LiveCutRunning bool    `json:"liveCutRunning"`
+					LiveCut        *LcView `json:"liveCut"`
+					VolSyncPlan    *VSPlan `json:"volSyncPlan"`
+				}{}
+			}
+			var cv LcView
+			if err := json.Unmarshal([]byte(lcRunJSON), &cv); err != nil {
+				t.Fatal(err)
+			}
+			tg.Live.Info.LiveCut = &cv
+		}
+	}
+	r.state.Agents[0].Live.Jobs[0].Status.State = "cutting-over"
+	r.list.Selected = "j|a1|j1"
+	r.showPane()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-live-cutover")
+	if findLinkUI(u, "Every step in full") == nil || findButtonUI(u, "2 warnings") == nil {
+		t.Fatal("no live cutover timeline")
+	}
+	findButtonUI(u, "2 warnings").OnClick()
+	u.Layout()
+	if findButtonUI(u, "Show log") == nil {
+		t.Fatal("no warnings drawer")
+	}
+	ov := u.Overlays()
+	if c := findButton(ov[len(ov)-1].Widget, "Close"); c != nil {
+		c.OnClick()
+	}
+	u.Layout()
+	// The waiting cutover: its facts and answers.
+	var cv LcView
+	if err := json.Unmarshal([]byte(lcWaitJSON), &cv); err != nil {
+		t.Fatal(err)
+	}
+	for i := range r.state.Targets {
+		if r.state.Targets[i].ID == "t1" {
+			r.state.Targets[i].Live.Info.LiveCut = &cv
+		}
+	}
+	r.showPane()
+	u.Layout()
+	for _, want := range []string{"Keep waiting", "Force power off…", "I turned it off myself"} {
+		if findButtonUI(u, want) == nil {
+			t.Fatalf("no %q", want)
+		}
+	}
+	findButtonUI(u, "Force power off…").OnClick()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-cutover-waits")
+	findButtonUI(u, "Keep waiting").OnClick()
+	q.drain(func() bool { return strings.Contains(fmt.Sprint(api.posted()), "keep-waiting") })
+	if !strings.Contains(fmt.Sprint(api.posted()), "keep-waiting") {
+		t.Fatalf("keep waiting not posted: %v", api.posted())
+	}
+}

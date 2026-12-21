@@ -179,7 +179,9 @@ type VSPlan struct {
 
 // VSState is GET /api/repl/volsync?dests=1.
 type VSState struct {
-	Plan    *VSPlan `json:"plan"`
+	Plan *VSPlan `json:"plan"`
+	// Cutover is the live cutover this computer runs (lcView).
+	Cutover *LcView `json:"cutover"`
 	Running bool    `json:"running"`
 	Error   string  `json:"error"`
 	// Dests and BlankDisks come with ?dests=1: the target's volumes and

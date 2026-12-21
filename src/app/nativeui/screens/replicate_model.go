@@ -219,9 +219,13 @@ type RpStatus struct {
 	CutoverAttempt    int      `json:"cutoverAttempt"`
 	Notes             []string `json:"notes"`
 	Native            any      `json:"native"`
-	LogFolder         string   `json:"logFolder"`
-	Rehearsing        bool     `json:"rehearsing"`
-	RestoringServices bool     `json:"restoringServices"`
+	// Also is each more target's state (replTargetStatus).
+	Also []RpAlsoStatus `json:"also"`
+	// Hold is the source agent's own cutover that waits (cutPause).
+	Hold              json.RawMessage `json:"hold"`
+	LogFolder         string          `json:"logFolder"`
+	Rehearsing        bool            `json:"rehearsing"`
+	RestoringServices bool            `json:"restoringServices"`
 	MoveFinish        *struct {
 		Running bool   `json:"running"`
 		Result  string `json:"result"`
@@ -269,6 +273,10 @@ type RpTargetRow struct {
 			Folder         string `json:"folder"`
 			VolSyncRunning bool   `json:"volSyncRunning"`
 			LiveCutRunning bool   `json:"liveCutRunning"`
+			// LiveCut and VolSyncPlan are the target's live cutover and
+			// drive plan (lcView, vsPlan).
+			LiveCut     *LcView `json:"liveCut"`
+			VolSyncPlan *VSPlan `json:"volSyncPlan"`
 		} `json:"info"`
 	} `json:"live"`
 }
