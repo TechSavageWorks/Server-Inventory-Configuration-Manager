@@ -236,13 +236,17 @@ func PlanAdvice(p Plan, now time.Time) string {
 }
 
 // GoCheck is one line of mpGoChecks.
-type GoCheck struct{ Kind, Text string }
+type GoCheck struct {
+	Kind, Text string
+	// Untested are the VM IDs "I tested these" marks (markTested).
+	Untested []string
+}
 
 // GoChecks is mpGoChecks without the Discovery role findings (they come
 // from the inventory, which the native window does not read yet).
 func GoChecks(p Plan, vms []PlanVM, now time.Time) []GoCheck {
 	var list []GoCheck
-	add := func(k, t string) { list = append(list, GoCheck{k, t}) }
+	add := func(k, t string) { list = append(list, GoCheck{Kind: k, Text: t}) }
 	names := func(a []PlanVM) string {
 		var n []string
 		for i, v := range a {
@@ -303,6 +307,9 @@ func GoChecks(p Plan, vms []PlanVM, now time.Time) []GoCheck {
 	}
 	if untested := pick(func(v PlanVM) bool { return rpTime(v.TestedAt) == "" }); len(untested) > 0 {
 		add("warn", plural(len(untested), "VM")+" not tested yet: "+names(untested)+". Test starts an isolated copy; production is untouched.")
+		for _, v := range untested {
+			list[len(list)-1].Untested = append(list[len(list)-1].Untested, v.ID)
+		}
 	} else {
 		add("ok", "Every VM was tested.")
 	}
@@ -546,6 +553,10 @@ func (s *StatTiles) Event(x *ui.Ctx, e *ui.Event) bool {
 type GoBar struct {
 	ui.Node
 	Waves []WaveVerdict
+	// OnOpen opens the wave checks at this wave (the pill clicked, or the
+	// first).
+	OnOpen func(wave int)
+	pills  []ui.Rect
 }
 
 func (g *GoBar) fonts(x *ui.Ctx) (ui.Font, ui.Font, ui.Font) {
@@ -586,6 +597,7 @@ func (g *GoBar) Paint(x *ui.Ctx, c ui.Canvas) {
 	tf, pf, cf := g.fonts(x)
 	ink := t.Themed(ui.Hex("#101828"), ui.TwinText)
 	xx := r.X + 10
+	g.pills = g.pills[:0]
 	ui.TextCentered(c, tf, ink, xx, r, "Ready to cut over?")
 	xx += c.MeasureText(tf, "Ready to cut over?").W + 8
 	for _, v := range g.Waves {
@@ -598,11 +610,41 @@ func (g *GoBar) Paint(x *ui.Ctx, c ui.Canvas) {
 		c.FillRoundRect(b, 10, cc.Fill)
 		c.StrokeRoundRect(b, 10, 1, cc.Border)
 		ui.TextCentered(c, cf, cc.Ink, xx+8, b, v.Verdict)
+		g.pills = append(g.pills, ui.Rect{X: b.X - 4 - c.MeasureText(pf, n).W, Y: r.Y, W: c.MeasureText(pf, n).W + 4 + cw, H: r.H})
 		xx += cw + 4
 	}
 }
 
-func (g *GoBar) Event(*ui.Ctx, *ui.Event) bool { return false }
+// Event opens the wave checks (#mpGoBar's click).
+func (g *GoBar) Event(_ *ui.Ctx, e *ui.Event) bool {
+	open := func(i int) {
+		if g.OnOpen != nil && i < len(g.Waves) {
+			g.OnOpen(g.Waves[i].Wave)
+		}
+	}
+	switch e.Kind {
+	case ui.MouseDown:
+		return true
+	case ui.MouseUp:
+		if !g.Bounds.Contains(e.Pos) {
+			return true
+		}
+		for i, p := range g.pills {
+			if p.Contains(e.Pos) {
+				open(i)
+				return true
+			}
+		}
+		open(0)
+		return true
+	case ui.KeyDown:
+		if e.Key == ui.KeyEnter || e.Key == ui.KeySpace {
+			open(0)
+			return true
+		}
+	}
+	return false
+}
 
 // PlanSettings is the screen.
 type PlanSettings struct {
@@ -615,6 +657,8 @@ type PlanSettings struct {
 	ShowInJobs func(label string, keys map[string]bool)
 	// Close closes the drawer.
 	Close func()
+	// CutOver opens the Cut over form for these Jobs rows (Cut over wave).
+	CutOver func(keys map[string]bool)
 
 	state    *PlansState
 	err      string
@@ -635,6 +679,9 @@ type PlanSettings struct {
 	edit      *ui.Button
 	del       *ui.Button
 	gobar     *GoBar
+	goDlg     *ui.Dialog
+	goRows    *ui.Box
+	goFirst   int
 	bootBtn   *ui.Button
 	rckBtn    *ui.Button
 	cxBtn     *ui.Button
@@ -692,7 +739,9 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.edit = ui.SecondaryButton("Change settings", "edit", func() { s.openForm(true) })
 	s.del = ui.SecondaryButton("Delete plan", "delete", s.askDelete)
 	s.gobar = &GoBar{}
-	s.gobar.Tooltip = "Each wave still to cut over and whether its checks pass"
+	s.gobar.Tooltip = "Open the cutover checks of each wave still to cut over"
+	s.gobar.Focusable, s.gobar.Cursor, s.gobar.Label = true, ui.CursorHand, "Ready to cut over?"
+	s.gobar.OnOpen = s.openGo
 	actions := ui.HBox(8, s.sync, s.pause, s.edit, s.del, ui.Spacer(), s.gobar)
 	s.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	s.status.Wrap = true
@@ -850,6 +899,7 @@ func (s *PlanSettings) apply() {
 	}
 	s.gobar.Waves = Waves(*p, now)
 	s.gobar.Hidden = len(s.gobar.Waves) == 0
+	s.goRefresh()
 }
 
 // showInJobs is mpShowInJobs: the plan's VMs in that state, in Jobs.

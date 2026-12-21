@@ -920,7 +920,29 @@ func (j *Jobs) openPlanSettings() *PlanSettings {
 	if j.ctx == nil {
 		return nil
 	}
-	return OpenPlanSettings(j.ctx, j.api, j.onUI, j.ShowPick)
+	s := OpenPlanSettings(j.ctx, j.api, j.onUI, j.ShowPick)
+	// Cut over wave: the wave's VMs show in the list and the Cut over
+	// form opens for them (mpCutOpenForm).
+	s.CutOver = func(keys map[string]bool) {
+		var rows []JobRow
+		for k := range keys {
+			if r, ok := j.byKey[k]; ok && contains(r.Actions, "cutover") {
+				rows = append(rows, r)
+			}
+		}
+		sort.Slice(rows, func(a, b int) bool { return rows[a].Name < rows[b].Name })
+		if s.Close != nil {
+			s.Close()
+		}
+		j.ShowPick("Cut over", keys)
+		if len(rows) == 0 {
+			j.note = "None of these VMs can be cut over now. Read the message under each one."
+			j.refresh()
+			return
+		}
+		j.openForm("cutover", rows)
+	}
+	return s
 }
 
 // openReports opens Write reports (srOpen).
