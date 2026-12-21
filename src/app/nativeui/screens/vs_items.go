@@ -162,6 +162,7 @@ type VSPlan struct {
 	SystemMethod   string   `json:"systemMethod"`
 	SystemWhy      string   `json:"systemWhy"`
 	SystemSet      bool     `json:"systemSet"`
+	SystemShort    bool     `json:"systemShort"`
 	User           string   `json:"user"`
 	// Native is set while a native replication holds the file copies.
 	Native json.RawMessage `json:"native"`

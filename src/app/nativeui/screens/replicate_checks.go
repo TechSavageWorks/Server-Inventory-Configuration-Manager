@@ -105,8 +105,13 @@ func (e *rpEditor) jobChecks() []rpCheck {
 			add("unknown", "Receiver", "No current connection check for "+addr+".", e.recvCheck, "")
 		}
 	}
-	e.checkMappings(addr, thumb, add)
+	var plan *VSPlan
+	if e.supportsFiles() && e.filesWanted() {
+		plan = e.fv.statePlan()
+	}
+	e.pfAnalyze(plan, add)
 	e.compat = e.mcReview(add)
+	e.checkMappings(addr, thumb, plan, add)
 	if e.job != nil && e.disks != nil {
 		listed := map[string]bool{}
 		for _, d := range e.disks {
@@ -158,7 +163,7 @@ func (e *rpEditor) anyPicked() bool {
 // checkMappings is rpCheckMappings for disk copies: each disk's
 // destination is valid, free on this receiver, not taken by another job,
 // and large enough.
-func (e *rpEditor) checkMappings(addr, thumb string, add func(level, title, detail string, focus ui.Widget, action string)) {
+func (e *rpEditor) checkMappings(addr, thumb string, pl *VSPlan, add func(level, title, detail string, focus ui.Widget, action string)) {
 	r := e.r
 	type claim struct {
 		name  string
@@ -200,7 +205,7 @@ func (e *rpEditor) checkMappings(addr, thumb string, add func(level, title, deta
 		physical = e.receiver.Disks
 	}
 	targets := map[string]string{}
-	hasBlock, unknownSpace := false, false
+	hasBlock, unknownSpace, needsPlan := false, false, false
 	for _, d := range e.disks {
 		p := e.picks[d.ID]
 		label := "Disk " + d.ID
@@ -217,6 +222,32 @@ func (e *rpEditor) checkMappings(addr, thumb string, add func(level, title, deta
 					add("warn", label, "The disk identity changed. Saving restarts this copy.", focus, "")
 				}
 			}
+		}
+		mode := e.diskMode(d)
+		if mode == "auto" || mode == "sysfiles" || mode == "files" {
+			needsPlan = true
+		}
+		if mode == "auto" && (pl == nil || pl.SystemMethod == "") {
+			continue
+		}
+		if isFilesMode(mode, pl) {
+			covered := false
+			if pl != nil {
+				letters := diskLetters(d)
+				for _, pp := range pl.Pairs {
+					if pp.Dest != "" && ((d.System && pp.System) || (!d.System && !pp.System && containsStr(letters, strings.ToUpper(pp.Letter)))) {
+						covered = true
+					}
+				}
+			}
+			if pl != nil && !covered {
+				if d.System {
+					add("error", label, "Read the old server’s drives and confirm the Windows staging location.", focus, "")
+				} else {
+					add("warn", label, "No mapped drive letter for this disk. Review its file destinations.", focus, "")
+				}
+			}
+			continue
 		}
 		hasBlock = true
 		tgt := strings.TrimSpace(p.Target)
@@ -264,11 +295,14 @@ func (e *rpEditor) checkMappings(addr, thumb string, add func(level, title, deta
 			add("pass", label, "Copy as "+tgt+".", focus, "")
 		}
 	}
-	if e.disks != nil && !hasBlock {
+	if e.disks != nil && !hasBlock && !needsPlan {
 		add("error", "Source disks", "Choose at least one disk to replicate.", e.disksBox, "")
 	}
 	if unknownSpace {
 		add("unknown", "VHDX capacity", "Estimate the required space and compare it with free space in the destination folder.", nil, "Estimate")
+	}
+	if needsPlan {
+		e.checkPlan(pl, add)
 	}
 }
 
@@ -562,9 +596,9 @@ func (e *rpEditor) openChecks() {
 	tools.Align = ui.AlignCenter
 	e.checkedAt = formHelp("")
 	e.checkList = ui.VBox(6)
-	d := ui.NewDrawer("Job checks", ui.VBox(10, tools, e.checkedAt, e.checkList))
+	d := ui.NewDrawer("Job checks", ui.VBox(10, tools, e.checkedAt, e.pfCard(), e.checkList))
 	d.Kind = ui.DrawerFold
-	d.OnClose = func() { e.checkList, e.checksClose = nil, nil }
+	d.OnClose = func() { e.checkList, e.checksClose, e.pf.box = nil, nil, nil }
 	e.checksClose = d.Open(r.ctx)
 	e.drawCheckList()
 }

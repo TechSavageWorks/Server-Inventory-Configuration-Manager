@@ -29,6 +29,8 @@ type rpRecvDisk struct {
 	Name  string `json:"name"`
 	Label string `json:"label"`
 	Size  int64  `json:"size"`
+	// Device is the receiver's stable hardware identity of the disk.
+	Device string `json:"device"`
 }
 
 // rpRecvInfo is what the receiver check found (rpReceiver).
@@ -138,6 +140,12 @@ type rpEditor struct {
 
 	// fv is the drive copy block (drives copied as files).
 	fv *rpFiles
+	// pf is the disk and snapshot preflight.
+	pf rpPfState
+	// method is the link to the settings this copy method uses.
+	method     *ui.LinkButton
+	methodRows []rpMethodRow
+	methodBox  *ui.Box
 
 	status *ui.Label
 	save   *ui.Button
@@ -354,6 +362,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 	checksRow := ui.HBox(8, ui.NewLinkButton("Job checks", e.openChecks), e.checkTotals)
 	checksRow.Align = ui.AlignCenter
 	e.buildFiles()
+	e.method = ui.NewLinkButton("Settings this copy method uses", e.openMethod)
 	intervalF := grow(formField("Replicate", e.interval))
 	e.fv.intervalF = intervalF
 	recvHelp := formHelp("The copies are written by a receiver: a small listener on the new host that saves each disk as a VHDX file (or writes a new machine's disks). The agent on the server sends to it.")
@@ -365,7 +374,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 		e.localBox, e.remoteBox, fanRow,
 		diskHead,
 		formHelp("Replicate every disk, including the one Windows starts from, so the new machine boots and runs as the old one did. USB and other removable disks start unticked."),
-		e.disksBox, e.fixedBox, e.fv.box,
+		e.disksBox, e.fixedBox, e.fv.box, e.method,
 		subhead("Schedule and network"),
 		e.fv.intervalNote,
 		endRow(intervalF, grow(formField("Alert when the recovery point is older than (minutes)", e.rpo))),
@@ -1079,14 +1088,19 @@ func (e *rpEditor) sync() {
 	if e.noStops.Disabled {
 		e.noStops.Checked = false
 	}
-	vhdx := false
+	vhdx, files := false, false
 	for _, d := range e.disks {
 		p := e.picks[d.ID]
 		if p == nil || !p.On {
 			continue
 		}
 		if e.supportsFiles() {
-			if m := e.howMode(p.How); m == "files" || m == "sysfiles" || m == "auto" {
+			m := e.howMode(p.How)
+			if m == "files" || m == "sysfiles" {
+				files = true
+				continue
+			}
+			if m == "auto" {
 				continue
 			}
 		}
@@ -1094,6 +1108,7 @@ func (e *rpEditor) sync() {
 			vhdx = true
 		}
 	}
+	e.renderMethod(files, vhdx)
 	e.fixedBox.Hidden = !vhdx
 	e.fixed.Disabled = !vhdx
 	e.renderChecks()
@@ -1217,7 +1232,16 @@ func (e *rpEditor) saveJob() {
 		if p == nil || !p.On {
 			continue
 		}
-		disks = append(disks, map[string]any{"source": d.ID, "target": strings.TrimSpace(p.Target), "size": d.Size, "serial": d.Serial})
+		entry := map[string]any{"source": d.ID, "target": strings.TrimSpace(p.Target), "size": d.Size, "serial": d.Serial}
+		// A receiver disk keeps the hardware it was reviewed on (pfDiskRef).
+		if t := strings.TrimSpace(p.Target); reDiskN.MatchString(t) {
+			if prev, cur, _, _ := e.pfDiskRef(d.ID, t); prev != "" {
+				entry["targetDevice"] = prev
+			} else if cur != "" {
+				entry["targetDevice"] = cur
+			}
+		}
+		disks = append(disks, entry)
 	}
 	disks, filesOnly, files, why := e.filesSave(disks)
 	if why != "" {

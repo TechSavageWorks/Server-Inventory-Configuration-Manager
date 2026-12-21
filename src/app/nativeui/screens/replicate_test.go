@@ -439,6 +439,12 @@ func (a *rpFilesAPI) Post(ctx context.Context, path string, body, out any) error
 		}
 		return nil
 	}
+	if m, _ := body.(map[string]any); path == "/api/repl/agent" && m["action"] == "migration-evidence" {
+		_ = a.fakeAPI.Post(ctx, path, body, nil)
+		return json.Unmarshal([]byte(`{"ok":true,"agent":"a4","facts":{"checked":"2026-12-21T16:05:00Z","firmware":"uefi",
+		 "writers":[{"name":"System Writer","status":"pass","detail":"Stable"},{"name":"SqlServerWriter","status":"fail","detail":"Failed at freeze"}],
+		 "protection":[{"drive":"C:","status":"pass","detail":"Fully decrypted"},{"drive":"D:","status":"warn","detail":"BitLocker protection on"}]}}`), out)
+	}
 	return a.rpAPI.Post(ctx, path, body, out)
 }
 
@@ -469,6 +475,12 @@ func TestReplicateEditorDriveFiles(t *testing.T) {
 	}
 	if e.fv.box.Hidden || e.fv.source.Value != "web03.example.com" {
 		t.Fatalf("block hidden %v source %q", e.fv.box.Hidden, e.fv.source.Value)
+	}
+	if e.method.Text != "Settings this copy method uses: Windows copy with drives as files (3 not used)" {
+		t.Fatalf("method %q", e.method.Text)
+	}
+	if m, rows := rpMethodOptions(true, true, false, true); m != "Linux disk copy" || rows[2].Used || rows[2].Why != "The Linux agent copies whole disks." {
+		t.Fatalf("linux method %q %+v", m, rows[2])
 	}
 	if !strings.Contains(e.fv.why.Text, "Pick a volume of this computer") {
 		t.Fatalf("why %q", e.fv.why.Text)
@@ -523,4 +535,60 @@ func TestReplicateEditorDriveFiles(t *testing.T) {
 	if bind["job"] != "j9" || bind["agent"] != "a4" {
 		t.Fatalf("bind %v", bind)
 	}
+}
+
+func TestReplicatePreflight(t *testing.T) {
+	api := &rpFilesAPI{}
+	r := NewReplicate(api)
+	q := make(uiThread, 64)
+	r.Post = q.post
+	r.Now = func() time.Time { return time.Date(2026, 12, 21, 16, 6, 0, 0, time.UTC) }
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), r)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	go r.load()
+	q.drain(func() bool { return r.state != nil })
+	r.ctx = &u.Ctx
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	e := r.openEditor("a4", nil)
+	e.setTarget(true)
+	e.localFolder.SetValue(`D:\Replicas`)
+	q.drain(func() bool { return e.disks != nil && e.fv.at[""] != nil })
+	find := func(title string) *rpCheck {
+		for i := range e.lastChecks {
+			if e.lastChecks[i].Title == title {
+				return &e.lastChecks[i]
+			}
+		}
+		return nil
+	}
+	// D: goes as files and has no volume yet; the evidence is not read.
+	if c := find("Drive mappings"); c == nil || c.Level != "error" {
+		t.Fatalf("mappings %+v", c)
+	}
+	if c := find("Windows preflight"); c == nil || c.Level != "unknown" {
+		t.Fatalf("preflight %+v", c)
+	}
+	if e.pf.model.Method != "Disk and file copy" || len(e.pf.model.Lines) != 2 || e.pf.model.Lines[1].Dest != "D: → Unassigned" {
+		t.Fatalf("model %+v", e.pf.model)
+	}
+	e.openChecks()
+	u.Layout()
+	if e.pf.btn.Text != "Read Windows" {
+		t.Fatalf("button %q", e.pf.btn.Text)
+	}
+	e.pfRead()
+	q.drain(func() bool { return !e.pf.busy })
+	if c := find("VSS · SqlServerWriter"); c == nil || c.Level != "warn" || !strings.Contains(c.Detail, "Fix the writer") {
+		t.Fatalf("writer %+v", c)
+	}
+	if c := find("BitLocker · D:"); c == nil || c.Level != "warn" || !strings.Contains(c.Detail, "files are readable") {
+		t.Fatalf("bitlocker %+v", c)
+	}
+	if e.pf.btn.Text != "Refresh Windows" || !strings.Contains(e.pf.sum.Text, "UEFI") {
+		t.Fatalf("after read %q %q", e.pf.btn.Text, e.pf.sum.Text)
+	}
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-checks-preflight")
 }
