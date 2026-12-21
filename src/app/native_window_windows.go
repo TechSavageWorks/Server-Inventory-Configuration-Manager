@@ -83,6 +83,10 @@ func (app *application) openNativeWindow(address string) bool {
 	rst.Relayout = relayout
 	reports := screens.NewReportsArea(client, jobs.Places)
 	reports.Relayout = relayout
+	// Compare before & after (screens/vmcompare.go) is Reports' third view.
+	vc := screens.NewVmCompare(client)
+	vc.Relayout = relayout
+	reports.Compare = vc
 	upd := screens.NewUpdater(client)
 	upd.Relayout = relayout
 	role := screens.NewRoleChip(client)
@@ -552,6 +556,7 @@ func (app *application) openNativeWindow(address string) bool {
 				sql.Post = w.Post
 				rst.Post = w.Post
 				reports.Post = w.Post
+				vc.Post = w.Post
 				role.Post = w.Post
 				role.Start()
 				upd.Post = w.Post

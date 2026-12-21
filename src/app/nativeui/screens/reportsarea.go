@@ -283,6 +283,7 @@ func (a *ReportsArea) Start() {
 			})
 		}()
 	}
+	a.syncCompare()
 	go func() {
 		for {
 			a.load()
@@ -300,6 +301,23 @@ func (a *ReportsArea) Stop() {
 	if a.stop != nil {
 		close(a.stop)
 		a.stop = nil
+	}
+	a.syncCompare()
+}
+
+// syncCompare runs the Compare view's own reads only while it shows.
+func (a *ReportsArea) syncCompare() {
+	s, ok := a.Compare.(interface {
+		Start()
+		Stop()
+	})
+	if !ok {
+		return
+	}
+	if a.stop != nil && a.View == "compare" {
+		s.Start()
+	} else {
+		s.Stop()
 	}
 }
 
@@ -407,6 +425,7 @@ func (a *ReportsArea) SetView(v string) {
 	if a.Places != nil {
 		a.Places.SetPick("repView", v)
 	}
+	a.syncCompare()
 	a.render()
 	a.relayout()
 }
