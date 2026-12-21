@@ -170,6 +170,9 @@ func (u *UI) SetTheme(t Theme) {
 	u.Ctx.Invalidate()
 }
 
+// WindowSize is the client size Resize last set (a window's vh).
+func (u *UI) WindowSize() Size { return u.size }
+
 // Resize lays the tree out for a new client size.
 func (u *UI) Resize(s Size) {
 	u.size = s

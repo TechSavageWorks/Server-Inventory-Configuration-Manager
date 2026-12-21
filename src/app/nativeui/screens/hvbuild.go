@@ -155,7 +155,9 @@ type HvBuild struct {
 
 	ctx  *ui.Ctx
 	stop chan struct{}
-	busy bool
+	// valWin is the Cluster validation report window (hbValDialog).
+	valWin *hbValWin
+	busy   bool
 
 	vm      map[string]any // GET /api/state's vmware
 	s       map[string]any // its hvBuild
