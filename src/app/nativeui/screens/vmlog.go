@@ -290,16 +290,23 @@ func (j *Jobs) vmTasks(r JobRow) []*ui.Task {
 	}
 	later := "Opens in the current window for now; the native one comes in a later stage."
 	var out []*ui.Task
-	_, v := j.planVM(r)
+	p, v := j.planVM(r)
 	name := r.Name
 	if v != nil && v.Name != "" {
 		name = v.Name
 	}
+	host := planHost(p)
 	if v != nil && v.HyperVID != "" {
-		out = append(out, &ui.Task{Text: "New VM console", Disabled: true, Tooltip: later})
+		t := ConsoleTarget{Platform: "hyperv", ID: v.HyperVID, Name: name, Host: host}
+		out = append(out, &ui.Task{Text: "New VM console", Tooltip: "Open the console of " + name + " (Hyper-V) in this application: keyboard, Ctrl+Alt+Del, paste as typing and files where the platform allows.", OnClick: func() { j.Consoles().Open(j.ctx, t) }})
 	}
 	if v != nil && v.Test != nil && v.Test.Name != "" {
-		out = append(out, &ui.Task{Text: "Test VM console", Disabled: true, Tooltip: later})
+		planID, vmID, test := p.ID, v.ID, v.Test.Name
+		where := host
+		if where == "" {
+			where = "this host"
+		}
+		out = append(out, &ui.Task{Text: "Test VM console", Tooltip: "Open the console of the test VM " + test + " on " + where + " in this application.", OnClick: func() { j.openTestConsole(planID, vmID, test, host) }})
 	}
 	if name != "" {
 		out = append(out, &ui.Task{Text: "Log", Tooltip: "Opens " + name + "'s own log: every copy round, cutover, test and fix-up step, kept on this computer", OnClick: func() { j.openVMLog(name) }})

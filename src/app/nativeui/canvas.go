@@ -96,3 +96,44 @@ func WithOpacity(c Canvas, a float64, fn func()) {
 	defer l.PopOpacity()
 	fn()
 }
+
+// Image is a picture held as 32-bit BGRA rows (Windows' own DIB order, so
+// the window draws it without converting), W*4 bytes per row.
+type Image struct {
+	W, H int
+	Pix  []byte
+}
+
+// NewImage makes a black w×h picture.
+func NewImage(w, h int) *Image {
+	if w < 0 {
+		w = 0
+	}
+	if h < 0 {
+		h = 0
+	}
+	im := &Image{W: w, H: h, Pix: make([]byte, w*h*4)}
+	for i := 3; i < len(im.Pix); i += 4 {
+		im.Pix[i] = 0xff
+	}
+	return im
+}
+
+// ImageDrawer is an optional Canvas feature: DrawImage paints im scaled into
+// r. smooth picks bilinear scaling; off keeps every pixel sharp (1:1 views).
+type ImageDrawer interface {
+	DrawImage(r Rect, im *Image, smooth bool)
+}
+
+// DrawImage paints im into r where the canvas can, else a dark placeholder
+// (previews), so the layout still shows where the picture goes.
+func DrawImage(c Canvas, r Rect, im *Image, smooth bool) {
+	if im == nil || im.W == 0 || im.H == 0 || r.Empty() {
+		return
+	}
+	if d, ok := c.(ImageDrawer); ok {
+		d.DrawImage(r, im, smooth)
+		return
+	}
+	c.FillRect(r, Hex("#000000"))
+}

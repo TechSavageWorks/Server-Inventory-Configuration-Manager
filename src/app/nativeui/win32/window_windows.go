@@ -56,6 +56,7 @@ type Window struct {
 	dpiScale float64
 	zoom     float64
 	paint    *canvas
+	full     fullScreenState
 	measure  *canvas
 	back     struct {
 		dc, bmp, old uintptr

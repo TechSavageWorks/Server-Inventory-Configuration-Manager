@@ -126,6 +126,10 @@ var (
 	pGdipResetClip           = gdiplus.NewProc("GdipResetClip")
 	pGdipGetDC               = gdiplus.NewProc("GdipGetDC")
 	pGdipReleaseDC           = gdiplus.NewProc("GdipReleaseDC")
+	pGdipCreateBitmapScan0   = gdiplus.NewProc("GdipCreateBitmapFromScan0")
+	pGdipDrawImageRectI      = gdiplus.NewProc("GdipDrawImageRectI")
+	pGdipDisposeImage        = gdiplus.NewProc("GdipDisposeImage")
+	pGdipSetInterpolation    = gdiplus.NewProc("GdipSetInterpolationMode")
 )
 
 // f32 passes a float to a flat API that takes a REAL (float32). On amd64 Go's

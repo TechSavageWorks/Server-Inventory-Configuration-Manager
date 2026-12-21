@@ -95,9 +95,10 @@ type PlanMore struct {
 	Paused   bool         `json:"paused"`
 	VMs      []PlanVMMore `json:"vms"`
 	Settings struct {
-		FixUp   *bool  `json:"fixUp"`
-		Cluster bool   `json:"cluster"`
-		Node    string `json:"node"`
+		FixUp      *bool  `json:"fixUp"`
+		Cluster    bool   `json:"cluster"`
+		Node       string `json:"node"`
+		RemoteHost string `json:"remoteHost"`
 	} `json:"settings"`
 }
 

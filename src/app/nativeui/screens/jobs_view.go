@@ -104,6 +104,7 @@ type Jobs struct {
 	svcWin *SvcPicker
 	// logWin is the open VM log (tests).
 	logWin       *VMLogWindow
+	consoles     *Consoles
 	confirmStyle string
 }
 

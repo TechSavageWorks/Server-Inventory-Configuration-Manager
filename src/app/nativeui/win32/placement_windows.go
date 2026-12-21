@@ -35,7 +35,7 @@ var pIsZoomed = user32.NewProc("IsZoomed")
 // minimized nor maximized, and whether it is maximized (a minimized window
 // keeps the state it had before).
 func (w *Window) trackPlacement() {
-	if w.hwnd == 0 {
+	if w.hwnd == 0 || w.full.on {
 		return
 	}
 	if r, _, _ := pIsIconic.Call(w.hwnd); r != 0 {
