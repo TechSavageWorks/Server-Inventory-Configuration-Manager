@@ -97,7 +97,9 @@ type Replicate struct {
 	// cut is the open Cut over window; svcCache is rpcoSvcCache.
 	cut *cutWin
 	// here is the open This computer's role window.
-	here     *hereWin
+	here *hereWin
+	// alertWin is the Open alerts window (rpAlertDialog).
+	alertWin *rpAlertWin
 	svcCache map[string]*rpcoSvcHit
 }
 
@@ -251,6 +253,9 @@ func (r *Replicate) setFilter(name string) {
 		}
 		r.refresh()
 		r.relayout()
+		if r.filter != "" {
+			r.openAlerts()
+		}
 		return
 	}
 	if r.filter == name || name == "agents" || name == "jobs" {
@@ -350,6 +355,9 @@ func (r *Replicate) refresh() {
 	st := r.state
 	if w := r.here; w != nil && !w.closed {
 		w.renderBar()
+	}
+	if w := r.alertWin; w != nil && !w.closed {
+		r.renderAlerts()
 	}
 	sum := RpSummary{}
 	if st != nil {

@@ -170,7 +170,8 @@ func (h *HvBuild) checksTable(results []map[string]any) ui.Widget {
 			if hbStr(r, "section") != "" {
 				bt = "Open its section"
 			}
-			tl.Children = append(tl.Children, ui.NewLinkButton(bt, func() { h.open("hvbuildreport") }), ui.Spacer())
+			sec, test := hbStr(r, "section"), hbStr(r, "test")
+			tl.Children = append(tl.Children, ui.NewLinkButton(bt, func() { h.openValReport(sec, test) }), ui.Spacer())
 			tl.Align = ui.AlignCenter
 			check.Children = append(check.Children, tl)
 		}
