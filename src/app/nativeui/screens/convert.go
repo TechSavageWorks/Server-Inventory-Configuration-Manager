@@ -45,18 +45,23 @@ type CvBoot struct {
 
 // CvState is state.convert and what else renderConvert reads.
 type CvState struct {
-	Running bool `json:"running"`
-	Convert struct {
-		Running         bool       `json:"running"`
-		Status          string     `json:"status"`
-		Message         string     `json:"message"`
-		Target          string     `json:"target"`
-		CancelRequested bool       `json:"cancelRequested"`
-		Formats         []CvFormat `json:"formats"`
-		StartedAtUnixMs int64      `json:"startedAtUnixMs"`
-		EndedAtUnixMs   int64      `json:"endedAtUnixMs"`
-		Task            string     `json:"task"`
-		Log             []string   `json:"log"`
+	Running         bool `json:"running"`
+	IsAdministrator bool `json:"isAdministrator"`
+	Convert         struct {
+		Running         bool             `json:"running"`
+		Status          string           `json:"status"`
+		Message         string           `json:"message"`
+		Target          string           `json:"target"`
+		CancelRequested bool             `json:"cancelRequested"`
+		Formats         []CvFormat       `json:"formats"`
+		StartedAtUnixMs int64            `json:"startedAtUnixMs"`
+		EndedAtUnixMs   int64            `json:"endedAtUnixMs"`
+		Task            string           `json:"task"`
+		Log             []string         `json:"log"`
+		Serial          uint64           `json:"serial"`
+		RepairTarget    string           `json:"repairTarget"`
+		RepairTargets   []CvRepairTarget `json:"repairTargets"`
+		Repair          *CvRepair        `json:"repair"`
 		Progress        struct {
 			Pass         int   `json:"pass"`
 			Chunks       int   `json:"chunks"`
@@ -66,7 +71,8 @@ type CvState struct {
 			Changed      int   `json:"changed"`
 		} `json:"progress"`
 		Result *struct {
-			Passes int `json:"passes"`
+			Passes int    `json:"passes"`
+			Target string `json:"target"`
 		} `json:"result"`
 	} `json:"convert"`
 	Restore *struct {
@@ -139,6 +145,7 @@ type Convert struct {
 	openJobs, start          *ui.Button
 	logW                     *cvLogWin
 	notice                   *ui.Label
+	fix                      *cvFix
 }
 
 // NewConvert builds the screen; Start begins reading.
@@ -192,8 +199,9 @@ func NewConvert(api API) *Convert {
 	c.prog.Hidden = true
 
 	logRow := ui.HBox(0, ui.NewLinkButton("Disk converter log", c.openLog), ui.Spacer())
+	c.fix = newCvFix(c)
 
-	body := ui.VBox(18, sec1, sec2, sec3, c.prog, logRow)
+	body := ui.VBox(18, sec1, sec2, sec3, c.prog, c.fix.row, logRow)
 	body.Style.Padding = ui.Insets{Top: 4, Right: 4, Bottom: 8, Left: 4}
 	sc := ui.NewScroll(body)
 	sc.Grow = 1
@@ -647,6 +655,8 @@ func (c *Convert) render() {
 		c.summary.Text = "Choose a disk to convert."
 	}
 
+	c.fix.render(st, busy, elsewhere)
+
 	// The run (cvProgress).
 	show := task == "convert" && (running || status == "success" || status == "failed" || status == "canceled")
 	c.prog.Hidden = !show
@@ -737,7 +747,6 @@ func cvFacts(pairs [][2]string) ui.Widget {
 	row.Wrap = true
 	for _, p := range pairs {
 		v := ui.Text(p[1], 13, ui.WeightSemibold, ui.ToneText)
-		v.Wrap = true
 		row.Children = append(row.Children, ui.VBox(2, ui.Text(p[0], 11.5, ui.WeightNormal, ui.ToneMuted), v))
 	}
 	return row

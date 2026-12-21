@@ -126,3 +126,48 @@ func TestConvert(t *testing.T) {
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "convert-running")
 }
+
+func TestConvertFixUps(t *testing.T) {
+	api := &cvAPI{}
+	api.state = `{"isAdministrator":true,"convert":{"status":"success","task":"repair","serial":7,"message":"Fix-ups applied. Undo puts the old values back.","formats":` + cvFormatsJSON + `,
+	 "result":{"target":"E:\\Hyper-V\\app01.vhdx"},
+	 "repairTargets":[{"id":"hyperv","label":"Hyper-V"},{"id":"scale","label":"Scale HyperCore","virtio":true},{"id":"physical","label":"A physical server"}],"repairTarget":"scale",
+	 "repair":{"boot":{"firmware":"bios","partitionStyle":"MBR"},"windows":[{"productName":"Windows Server 2019 Standard","build":17763,"architecture":"amd64","vmwareTools":true,
+	   "drivers":[{"name":"viostor","present":true,"start":0,"file":true},{"name":"storahci","present":true,"start":3,"file":true}]}],
+	  "findings":[{"severity":"good","message":"VirtIO block starts at boot."},{"severity":"warning","message":"VMware Tools is still installed; uninstall it after the first start."}],
+	  "applied":{"changes":[{"key":"HKLM\\SYSTEM\\ControlSet001\\Services\\viostor","name":"Start","new":0}]}}}}`
+	c := NewConvert(api)
+	q := make(uiThread, 64)
+	c.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), c)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	go c.load()
+	q.drain(func() bool { return c.state != nil })
+	u.Layout()
+	f := c.fix
+	if f.target.Value != "scale" || f.driversLbl.Text != "VirtIO drivers folder" || f.path.Value != `E:\Hyper-V\app01.vhdx` {
+		t.Fatalf("fix %q %q %q", f.target.Value, f.driversLbl.Text, f.path.Value)
+	}
+	if f.result.Hidden || f.status.Text != "Fix-ups applied. Undo puts the old values back." || len(f.result.Children) != 4 {
+		t.Fatalf("result %v %q %d", f.result.Hidden, f.status.Text, len(f.result.Children))
+	}
+	was := ui.Motion.Setting
+	ui.Motion.Setting = "off"
+	defer func() { ui.Motion.Setting = was }()
+	f.open()
+	f.drivers.SetValue(`F:\`)
+	f.tools.Checked = true
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "convert-fixups")
+	f.send("apply")
+	q.drain(func() bool { return !c.pending })
+	var got map[string]any
+	for _, p := range api.posts {
+		if p["_path"] == "/api/convert/repair" {
+			got = p
+		}
+	}
+	if got == nil || got["mode"] != "apply" || got["target"] != "scale" || got["disableVMwareTools"] != true || len(got["drivers"].([]any)) != 1 {
+		t.Fatalf("repair %v", got)
+	}
+}
