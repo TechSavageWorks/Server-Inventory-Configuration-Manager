@@ -464,6 +464,30 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		// Read the server's roles again (rule 298), in the background.
 		a.lrKick(input.Agent, view.Spec.ID, true)
 		a.replLog("Server role check started for " + view.Spec.Name + ".")
+	case "dcpartnerstart":
+		// Rule 359: start SYSVOL replication on the other DCs that have it
+		// stopped, then read the roles (and the partners) again.
+		facts := a.lrStore().Get(input.Agent, view.Spec.ID).Facts
+		if facts == nil || facts.DC == nil {
+			a.replFail(response, http.StatusConflict, "The server's roles have not been read yet. Choose Check again first.")
+			return
+		}
+		// Its own time limit: a remote service manager can take 20 seconds
+		// or more to answer (lab: the start landed after this request's 20).
+		sctx, scancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer scancel()
+		started, failed := dcStartPartners(sctx, facts)
+		if len(started) > 0 {
+			a.replLog("Started " + dcServiceTitle(dcPartnerService(facts.DC)) + " on " + strings.Join(started, ", ") + " for the cutover of " + view.Spec.Name + ".")
+		}
+		if len(failed) > 0 {
+			a.replFail(response, http.StatusBadGateway, dcServiceTitle(dcPartnerService(facts.DC))+" was not started on "+strings.Join(failed, ", ")+". Start it there by hand (services.msc), then choose Check again.")
+			return
+		}
+		if _, err := a.lrReadNow(sctx, client, input.Agent, view.Spec.ID); err != nil {
+			a.replLog("Server roles of " + view.Spec.Name + " could not be read again: " + err.Error())
+		}
+		res = rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
 	case "dcsysvolon", "dcsysvoloff":
 		// Rule 302: the only-DC SYSVOL step's choice, kept per job.
 		off := input.Action == "dcsysvoloff"

@@ -100,6 +100,10 @@ type lrDC struct {
 	NetShares     []string   `json:"netShares,omitempty"`
 	NetSharesRead bool       `json:"netSharesRead,omitempty"`
 	Move          *dcmHealth `json:"move,omitempty"`
+	// Rule 359: the other DCs' SYSVOL replication service, read by the
+	// console (not the agent) with its own Windows sign-in.
+	Partners     []dcPartner `json:"partners,omitempty"`
+	PartnersRead bool        `json:"partnersRead,omitempty"`
 }
 
 // lrSQL is one SQL Server instance.
