@@ -158,8 +158,13 @@ func TestDynamicMemorySwitchesThenCutsOver(t *testing.T) {
 		t.Fatalf("%v %+v", err, changes)
 	}
 	runner.RunDynamic(plan.ID, "vm-sql01", *d, changes)
+	// RunDynamic schedules the cutover and starts a sweep in the background,
+	// so wait for that cutover to finish before checking.
 	vm := mbSnapshotVM(runner, plan.ID, "vm-sql01")
-	if strings.Join(target.switched, ",") != "APP02" || vm.Rebalance == nil || vm.Rebalance.Kind != "dynamic" || vm.Rebalance.State != "done" || vm.CutoverAt.IsZero() || !strings.Contains(vm.Rebalance.Message, "Dynamic Memory") {
+	for end := time.Now().Add(10 * time.Second); (vm.CutOver.IsZero() || runner.Busy()) && time.Now().Before(end); vm = mbSnapshotVM(runner, plan.ID, "vm-sql01") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if strings.Join(target.switched, ",") != "APP02" || vm.Rebalance == nil || vm.Rebalance.Kind != "dynamic" || vm.Rebalance.State != "done" || vm.CutOver.IsZero() || !strings.Contains(vm.Rebalance.Message, "Dynamic Memory") {
 		t.Fatalf("switched %v run %+v", target.switched, vm.Rebalance)
 	}
 	// A VM that fails stops the run and says so.

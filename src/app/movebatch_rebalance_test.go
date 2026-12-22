@@ -129,8 +129,13 @@ func TestRebalanceMovesThenCutsOver(t *testing.T) {
 		t.Fatalf("%v %+v", err, r)
 	}
 	runner.RunRebalance(plan.ID, "vm-sql01", *r)
+	// RunRebalance schedules the cutover and starts a sweep in the
+	// background, so wait for that cutover to finish before checking.
 	vm := mbSnapshotVM(runner, plan.ID, "vm-sql01")
-	if len(target.moved) != 1 || vm.Rebalance == nil || vm.Rebalance.State != "done" || vm.Node != "HV-HOST01" || vm.CutoverAt.IsZero() {
+	for end := time.Now().Add(10 * time.Second); (vm.CutOver.IsZero() || runner.Busy()) && time.Now().Before(end); vm = mbSnapshotVM(runner, plan.ID, "vm-sql01") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(target.moved) != 1 || vm.Rebalance == nil || vm.Rebalance.State != "done" || vm.Node != "HV-HOST01" || vm.CutOver.IsZero() {
 		t.Fatalf("moved %v vm %+v run %+v", target.moved, vm, vm.Rebalance)
 	}
 	// A failed move stops and says so.
