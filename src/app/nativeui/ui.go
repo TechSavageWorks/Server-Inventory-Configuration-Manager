@@ -253,6 +253,7 @@ func (u *UI) Paint(c Canvas) {
 func (u *UI) Open(o *Overlay) (close func()) {
 	o.restore = u.focus
 	u.overlays = append(u.overlays, o)
+	u.hideTooltip()
 	if u.hover != nil && !contains(o.Widget, u.hover) {
 		u.setHover(nil, u.lastPos)
 	}
@@ -545,8 +546,13 @@ func (u *UI) setHover(w Widget, p Point) {
 // text when it has one there, else the control's or a parent's Tooltip.
 func (u *UI) armTooltip(w Widget, p Point) {
 	root := u.Root
-	if o := u.top(); o != nil && contains(o.Widget, w) {
-		root = o.Widget
+	if o := u.top(); o != nil {
+		if contains(o.Widget, w) {
+			root = o.Widget
+		} else if o.Dismiss != nil && !o.PassShortcuts {
+			// A menu is open: a tooltip of what is under it would cover it.
+			return
+		}
 	}
 	tip, part := tooltipOf(root, w), ""
 	if ta, ok := w.(TipAter); ok {

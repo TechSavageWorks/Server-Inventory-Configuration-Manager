@@ -21,6 +21,7 @@ func (p Placement) valid() bool {
 }
 
 const (
+	wmSettingChange   = 0x001A
 	wmMove            = 0x0003
 	wmQueryEndSession = 0x0011
 	wmExitSizeMove    = 0x0232

@@ -39,6 +39,9 @@ type Options struct {
 	// moving or resizing it, maximizes or restores it, when Windows ends the
 	// session and when the window closes (only when it changed).
 	OnPlacement func(Placement)
+	// OnSettingChange runs on the UI thread when a Windows setting changes
+	// (light or dark apps among them).
+	OnSettingChange func()
 }
 
 // Window is one top-level window that hosts a nativeui.UI. All methods except
@@ -608,6 +611,10 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	case wmDropFiles:
 		w.receiveFiles(wp)
 		return 0
+	case wmSettingChange:
+		if w.opts.OnSettingChange != nil {
+			w.opts.OnSettingChange()
+		}
 	case wmPaint:
 		w.onPaint()
 		return 0

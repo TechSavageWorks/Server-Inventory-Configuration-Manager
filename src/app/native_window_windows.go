@@ -14,6 +14,8 @@ import (
 	"time"
 	"unsafe"
 
+	"golang.org/x/sys/windows/registry"
+
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/engine"
 	"serverinventory/src/app/nativeui/screens"
@@ -61,9 +63,9 @@ func (app *application) openNativeWindow(address string) bool {
 			win.Invalidate()
 		}
 	}
-	note := ui.Text("The native window is being built. Every screen will match the current window.", 13, ui.WeightNormal, ui.ToneMuted)
-	content := ui.VBox(0, ui.Spacer(), ui.HBox(0, ui.Spacer(), note, ui.Spacer()), ui.Spacer())
-	// Screens built so far (docs/NATIVE_UI.md); the rest show the note.
+	// Empty until show() picks the first screen.
+	content := ui.VBox(0, ui.Spacer())
+	// Screens built so far (docs/NATIVE_UI.md).
 	jobs := screens.NewJobs(client)
 	jobs.Places = screens.NewPlaces(client)
 	jobs.Relayout = relayout
@@ -593,20 +595,23 @@ func (app *application) openNativeWindow(address string) bool {
 			relayout()
 		}
 	}
-	// Help > Settings > Appearance: Light and Dark set the window's theme;
-	// Follow Windows keeps the one it has.
-	themeSet := ""
-	applyTheme := func(u screens.SetUI) {
-		if u.Theme == themeSet {
-			return
+	// Help > Settings > Appearance: Light and Dark set the window's theme,
+	// Follow Windows the one Windows apps use now (the page's themeResolve).
+	themeSaving := false
+	setTheme := func(set string) {
+		if set != "light" && set != "dark" {
+			set = ""
 		}
-		themeSet = u.Theme
-		st.ThemeSet = u.Theme
-		switch u.Theme {
-		case "dark":
-			setDark(true)
-		case "light":
-			setDark(false)
+		st.ThemeSet = set
+		if dark := set == "dark" || set == "" && windowsAppsDark(); dark != st.Dark {
+			setDark(dark)
+		} else {
+			relayout()
+		}
+	}
+	applyTheme := func(u screens.SetUI) {
+		if !themeSaving && u.Theme != st.ThemeSet {
+			setTheme(u.Theme)
 		}
 	}
 	// The "Needs you" drawer: fixes waiting on you, then Alerts (the bell,
@@ -643,6 +648,31 @@ func (app *application) openNativeWindow(address string) bool {
 			screens.OpenSettings(x, client, win.Post, tab, screens.SettingsOpts{Updates: upd, Applied: applyTheme, OpenAlerts: appMenu.Act["mbAlerts"]})
 		}
 	}
+	// The status bar's toggle keeps its choice in Settings, as the page's
+	// does; a refused save puts the look back and says why.
+	toggleTheme := func() {
+		if win == nil || themeSaving {
+			return
+		}
+		before, set := st.ThemeSet, "dark"
+		if st.Dark {
+			set = "light"
+		}
+		themeSaving = true
+		setTheme(set)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			err := client.Post(ctx, "/api/ui-settings", map[string]any{"theme": set}, nil)
+			win.Post(func() {
+				themeSaving = false
+				if err != nil {
+					setTheme(before)
+					toasts.Notice(err.Error(), true)
+				}
+			})
+		}()
+	}
 	jobs.OpenSettings = openSettings
 	upd.Ctx = ctxOf
 	// The page's short pop-up notices (#appNotice) as native toasts.
@@ -669,7 +699,7 @@ func (app *application) openNativeWindow(address string) bool {
 		}
 	}
 	// Ctrl+K and the top bar's Search open the command palette (#cmdDialog).
-	appMenu.Act["toggleTheme"] = func() { setDark(!st.Dark) }
+	appMenu.Act["toggleTheme"] = toggleTheme
 	nav := &screens.CmdNav{Go: appMenu.Go, Act: appMenu.Act, Jobs: jobs, Reports: reports, Disc: disc, Now: time.Now, Ctx: ctxOf, Notice: toasts.Notice}
 	var palette *screens.CmdPalette
 	openPalette := func() { palette = nav.Open(ctxOf(), palette) }
@@ -727,7 +757,7 @@ func (app *application) openNativeWindow(address string) bool {
 		SelectArea:  func(a shell.Area) { st.Area = a; show() },
 		SelectTool:  func(a shell.Area, id string) { st.Tool[a] = id; show() },
 		ToggleRail:  func() { st.RailOpen = !st.RailOpen; relayout() },
-		ToggleTheme: func() { setDark(!st.Dark) },
+		ToggleTheme: toggleTheme,
 	}, content)
 	frame.SetBanner(upd.Banner)
 	// Network now sits in the status bar (#asBwBox, moved there by the page).
@@ -736,6 +766,11 @@ func (app *application) openNativeWindow(address string) bool {
 
 	ui.Motion.HostReason = nativeMotionHostReason()
 
+	// The saved look is there from the first frame.
+	app.mu.Lock()
+	theme := app.uiSettings.Theme
+	app.mu.Unlock()
+	setTheme(theme)
 	opened := make(chan bool, 1)
 	go func() {
 		win32.EnableDPIAwareness()
@@ -748,6 +783,12 @@ func (app *application) openNativeWindow(address string) bool {
 			IconResource: 1,
 			Placement:    app.loadNativePlacement(),
 			OnPlacement:  app.saveNativePlacement,
+			Dark:         st.Dark,
+			OnSettingChange: func() {
+				if st.ThemeSet == "" {
+					setTheme("")
+				}
+			},
 			Ready: func(w *win32.Window) {
 				win = w
 				jobs.Post = w.Post
@@ -798,7 +839,7 @@ func (app *application) openNativeWindow(address string) bool {
 					_ = client.Post(ctx, "/api/ui/ready", map[string]any{}, nil)
 				}()
 			},
-		}, nativeTheme(false), frame)
+		}, nativeTheme(st.Dark), frame)
 		app.mu.Lock()
 		app.nativeWindowOpen = false
 		app.nativeWindowHWND, app.nativeWindowClose = 0, nil
@@ -897,4 +938,16 @@ func (app *application) saveNativePlacement(p win32.Placement) {
 	if err = atomicReplaceFile(temp, path); err != nil {
 		app.logUpdate("Native window placement could not be saved: %v", err)
 	}
+}
+
+// windowsAppsDark reports whether Windows is set to dark for apps. Windows
+// before 10 (Server 2012 and 2012 R2) has no such setting and is light.
+func windowsAppsDark() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("AppsUseLightTheme")
+	return err == nil && v == 0
 }
