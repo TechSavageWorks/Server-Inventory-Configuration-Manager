@@ -121,13 +121,13 @@ func TestDiscoveredSystems(t *testing.T) {
 		t.Fatalf("pane %q %d", h.list.Selected, len(h.body.Children))
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-discovered-systems")
-	// At 1024x768 the columns share the room and every header keeps its
-	// sort arrow inside its own column.
+	// At 1024x768 the columns scroll sideways, as the page's table does,
+	// and every header keeps its sort arrow inside its own column.
 	u.Resize(ui.Size{W: 1024, H: 768})
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1024, H: 768}, "discovery-discovered-systems-1024")
-	if cols := h.list.ColumnRects(); cols[len(cols)-1].W < 48 {
-		t.Fatalf("last column cut off at 1024: %v", cols[len(cols)-1])
+	if cols := h.list.ColumnRects(); cols[len(cols)-1].W < 48 || cols[len(cols)-1].Right() <= h.list.Bounds.Right() {
+		t.Fatalf("columns at 1024 should keep their widths and scroll sideways: %v", cols[len(cols)-1])
 	}
 	u.Resize(ui.Size{W: 1366, H: 768})
 	u.Layout()

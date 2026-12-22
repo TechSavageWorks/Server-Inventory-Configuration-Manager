@@ -274,33 +274,12 @@ func (l *List) colRects() []Rect {
 	out := make([]Rect, len(l.Columns))
 	right := l.Bounds.Right() - l.gutter()
 	last := l.lastShown()
-	// When the columns are wider than the list (a narrow window), they
-	// share the room in proportion, each down to its minimum, as the
-	// page's auto table layout does, so the last column is never cut off.
-	fixed, lastMin := 0.0, 48.0
-	for i, c := range l.Columns {
-		if c.Hidden {
-			continue
-		}
-		if i == last || c.Width <= 0 {
-			lastMin = c.minW()
-			continue
-		}
-		fixed += c.Width
-	}
-	scale := 1.0
-	if room := right - x - lastMin; fixed > 0 && room > 0 && fixed > room {
-		scale = room / fixed
-	}
 	for i, c := range l.Columns {
 		if c.Hidden {
 			out[i] = Rect{x, l.Bounds.Y, 0, ListHeadH}
 			continue
 		}
 		w := c.Width
-		if scale < 1 && w > 0 {
-			w = math.Max(c.minW(), w*scale)
-		}
 		if i == last || w <= 0 {
 			w = math.Max(right-x, c.minW())
 		}
