@@ -58,6 +58,18 @@ func TestServers(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-servers-list")
+	// The smallest window with the update bar over it (about 440 px for the
+	// screen): the pane shows its first values and main button, and the
+	// lines under it stay whole.
+	u.Resize(ui.Size{W: 740, H: 440})
+	u.Layout()
+	if h := l.pane.Bounds.H; h < 120 {
+		t.Fatalf("the details pane is %v tall", h)
+	}
+	if b := l.why.Bounds.Bottom(); b > l.Bounds.Bottom() {
+		t.Fatalf("the last line ends at %v of %v", b, l.Bounds.Bottom())
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
 
 	// Tick two servers: the Tasks hold the bulk actions under "2 selected".
 	l.list.Checked["app01.example.com"], l.list.Checked["web02"] = true, true

@@ -14,6 +14,9 @@ type ToolCard struct {
 	// ShortHead leaves the header out on a window 560 px tall or less (the
 	// page's @media (max-height:560px) .card-header rule).
 	ShortHead bool
+	// NoHead leaves the header out now, whatever the window's height, and
+	// halves the gaps: there is little room.
+	NoHead bool
 }
 
 // NewToolCard makes the card; onAbout opens the tool's About drawer.
@@ -53,12 +56,15 @@ func (k *ToolCard) Layout(x *Ctx, r Rect) {
 	// where the window scales the rest down.
 	hh = math.Max(hh, math.Ceil(MeasureOf(x, k.head, Size{W: in.W, H: math.Inf(1)}).H))
 	k.head.Hidden = false
-	if h := x.WindowSize().H; k.ShortHead && h > 0 && h <= 560 {
+	if h := x.WindowSize().H; k.NoHead || k.ShortHead && h > 0 && h <= 560 {
 		k.head.Hidden, hh = true, 0
 	}
 	k.head.Layout(x, Rect{in.X, in.Y, in.W, hh})
 	k.body.Gap = 12 * sp
 	k.body.Style.Padding = Insets{Top: 10 * sp, Right: 12 * sp, Bottom: 10 * sp, Left: 12 * sp}
+	if k.NoHead {
+		k.body.Gap = 6 * sp
+	}
 	k.body.Layout(x, Rect{in.X, in.Y + hh, in.W, in.H - hh})
 }
 

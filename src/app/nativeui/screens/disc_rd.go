@@ -84,6 +84,8 @@ type ServerList struct {
 	picker *ServerPicker
 	// noOthers is a list with This server alone.
 	noOthers bool
+	card     *ui.ToolCard
+	gaps     []ui.Widget // left out when there is little room
 }
 
 // RdTiles is #rdTiles.
@@ -171,8 +173,10 @@ func NewServerList(api API) *ServerList {
 	s.why = formHelp("")
 
 	gap := func(px float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, px; return g }
-	card := ui.NewToolCard("Servers", s.openAbout, s.errLine, s.tiles, gap(4), tools, s.sign.box, s.acctWhy, s.empty, s.list, gap(8), s.pane, gap(4), s.selN, s.why)
+	g1, g3, g4 := gap(4), gap(8), gap(4)
+	card := ui.NewToolCard("Servers", s.openAbout, s.errLine, s.tiles, g1, tools, s.sign.box, s.acctWhy, s.empty, s.list, g3, s.pane, g4, s.selN, s.why)
 	card.Grow, card.ShortHead = 1, true
+	s.card, s.gaps = card, []ui.Widget{g1, g3, g4}
 	s.Children = []ui.Widget{card}
 	s.Grow = 1
 	s.render()
@@ -1250,6 +1254,13 @@ func (s *ServerList) Layout(x *ui.Ctx, rc ui.Rect) {
 	// The "Add other servers" box repeats the button above it; a short
 	// window gives its room to the list and the details pane.
 	s.empty.Base().Hidden = !s.noOthers || rc.H < 540
+	// With the update bar over the smallest window, the title and the extra
+	// gaps go too, so the details pane can show values and its main button.
+	tight := rc.H < 420
+	s.card.NoHead = tight
+	for _, g := range s.gaps {
+		g.Base().Hidden = tight
+	}
 	s.Children[0].Layout(x, rc)
 }
 
