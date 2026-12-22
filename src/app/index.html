@@ -7116,7 +7116,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
 .grow-link.blocked{border-color:#f2c4bd;background:#fff6f4}
 .grow-link.blocked .ui-ico,.grow-link.blocked strong,.grow-link.blocked .grow-line{color:#a22b20}
 #growDialog .grow-detail{font-size:var(--g-text);min-width:0;max-width:100%}
-#growDialog .grow-detail[open]{width:100%}
+#growDialog .grow-detail[open]:not(.sd-fold-drawer){width:100%}
 #growDialog .grow-layout .grow-detail{border-top:1px solid #d0dff3;padding-top:8px;margin-top:10px}
 #growDialog .grow-detail summary{cursor:pointer;color:#164eaa;font-weight:600}
 #growDialog .grow-detail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;margin:9px 0 1px}
@@ -25823,6 +25823,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('rpcoEditorLine').classList.toggle('hidden',!!job);
     byId('rpcoEditorNote').textContent='Optional. Review the network and shadow copies now or at cutover.';
     rpEditing={agent:agentId,id:job?job.spec.id:'',spec:job?job.spec:null};rpDisks=null;rpDisksSeen=null;rpDisksAt=0;rpReceiver=null;
+    byId('vsSource').value='';// the old server is this job's, never the last one's
     byId('vsNative').classList.toggle('hidden',!(job&&job.spec.filesOnly&&!vmArr(job.spec.disks).length));
     byId('mcFeatures').open=false;
     byId('rpChecks').open=false;byId('rpIssuesOnly').checked=false;
@@ -26050,7 +26051,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
   function vsShowBlock(){
     var on=!!rpEditing&&rpSupportsFilesMode()&&rpFilesWanted(),b=byId('vsBlock'),tid=rpEditorTargetId();
-    var curPl=rpEditorVsState()&&rpEditorVsState().plan;
+    var curPl=rpEditPlan();
     if(on&&(b.classList.contains('hidden')||vs.target!==tid)){var src=byId('vsSource'),a=rpAgent(rpEditing.agent)||{};if(!src.value){src.value=(curPl&&curPl.source)||a.name||'';}vsLoad(tid);}
     b.classList.toggle('hidden',!on);
     rpDiskFields();
@@ -27341,15 +27342,17 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     };
   }
   // Rule 336: when the system disk goes as a virtual disk copy, its drive's
-  // files are never copied, so no card asks to pick a destination for it.
-  function vsShownPairs(pl){return vmArr(pl&&pl.pairs).filter(function(p){return !(p.system&&!p.dest&&pl.systemMethod==='vhdx');});}
+  // files are never copied, so no card asks to pick a destination for it. A
+  // files-only job has no disk copy: its Windows drive without a folder stays
+  // listed, since Reconnect Windows files is what it needs.
+  function vsShownPairs(pl,j){return vmArr(pl&&pl.pairs).filter(function(p){return !(p.system&&!p.dest&&pl.systemMethod==='vhdx'&&!rpIsFilesOnly(j));});}
   function driveItemsForJob(agentId,jobId,jobObj,agentErr){
     var items=[],j=jobObj||(agentId&&jobId?rpJob(agentId,jobId):null);
     var st=(j&&j.status)||{},specId=(j&&j.spec&&j.spec.id)||jobId||'';
     vmArr(st.disks).forEach(function(d){items.push(driveDiskMetrics(d,specId,st));});
     var pl=rpLivePlanFor(agentId,jobId);
     if(!pl&&vs&&vs.state&&vs.state.plan&&vs.state.plan.job===jobId&&(!vs.state.plan.agent||!agentId||vs.state.plan.agent===agentId)){pl=vs.state.plan;}
-    if(pl){vsShownPairs(pl).forEach(function(p){items.push(drivePairMetrics(p,agentErr||'',pl));});}
+    if(pl){vsShownPairs(pl,j).forEach(function(p){items.push(drivePairMetrics(p,agentErr||'',pl));});}
     return items;
   }
   function simmInfoSvg(){
@@ -29902,7 +29905,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     }
     var a=rpDetail?rpAgent(rpDetail.agent):null,j=rpDetail?rpJob(rpDetail.agent,rpDetail.id):null;
     var agentErr=(a&&a.live&&a.live.error)||'';
-    var pairs=vsShownPairs(pl),sig=JSON.stringify([pairs,pl.paused,pl.jobUnavailable,agentErr,rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id]);
+    var pairs=vsShownPairs(pl,j),sig=JSON.stringify([pairs,pl.paused,pl.jobUnavailable,agentErr,rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id]);
     var ctxKey=rpDetail?('rp:'+rpDetail.agent+'|'+rpDetail.id):'rp:live';
     if(body.getAttribute('data-sig')!==sig){
       body.setAttribute('data-sig',sig);body.textContent='';
@@ -32627,7 +32630,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function vsRender(){
     vsNetRender();
     var st=vs.state||{},plan=st.plan||null,running=!!st.running,body=byId('vsBody');
-    if(plan&&!byId('vsSource').value&&document.activeElement!==byId('vsSource')){byId('vsSource').value=plan.source||'';}
+    if(plan&&!byId('vsSource').value&&(!rpEditing||rpEditPlan())&&document.activeElement!==byId('vsSource')){byId('vsSource').value=plan.source||'';}
     var dests=vmArr(st.dests),disks=vmArr(st.blankDisks),pairs=plan?vmArr(plan.pairs):[];
     var tid=vsCurrentTargetId(),tgt=tid?rpTargetById(tid):null,tName=(tgt&&(tgt.name||tgt.address))||'this computer';
     var sig=JSON.stringify([pairs,dests,disks,running,plan&&plan.systemMethod,plan&&plan.systemWhy,tid]);rpSysSync();

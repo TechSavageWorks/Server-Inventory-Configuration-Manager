@@ -27,8 +27,8 @@ import (
 )
 
 const (
-	// 128 MiB: the native Windows UI makes the EXE about 68 MB (the web-UI
-	// EXE was about 52 MB); installs and agents must accept it before it ships.
+	// 128 MiB: agents must accept the larger EXE of the native Windows
+	// window (about 70 MB) before a release that carries it ships.
 	replSelfUpdateMaxBytes    int64 = 128 * 1024 * 1024
 	replSelfUpdateHeaderVer         = "X-Update-Version"
 	replSelfUpdateHeaderHash        = "X-Update-SHA256"

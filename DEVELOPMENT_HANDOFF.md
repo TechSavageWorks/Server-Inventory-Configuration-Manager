@@ -1,3 +1,19 @@
+## Update size limit 128 MiB · 3.6.44 being prepared (2026-12-22)
+
+- **3.6.44**: app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
+
+## Reconnect, new job and Disk details fixes · 3.6.43 published (2026-12-22)
+
+- **3.6.43** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.43)): a paused files-only job lists its Windows drive again, a new replication job never shows another job's old server, and Disk details opens as a side drawer (rule 370, #1258). Batch #1259, publish #1260. Tag `v3.6.43` on `24532a47`, Publish Release run 50975892351, published 05:01 UTC. EXE SHA-256 `bbb69fd8336bf2479804f47c71ce4563d99edb6fcd35052549626368411a6877`.
+- **Tested** in browser checks with sample data only, not on a real replication job or disk.
+- **Post-release documentation** run 50977529853 passed, the first success since 2026-12-19. Its demo and tour are in this change.
+
+## Move tab values stay with their VM · 3.6.42 published (2026-12-22)
+
+- **3.6.42** ([release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.42)): each VM on the Move tab keeps its own new name, folders, networks, VLANs, receiver address and pairing code; the Hyper-V host, node, platform connection, storage and driver folders still carry over (rule 369, #1252). Batch #1255, publish #1256. Tag `v3.6.42` on `241d6767`, Publish Release run 50964102123, published 03:43 UTC. EXE SHA-256 `8efa3b95987c342c6e0a6e71e0aee43da6a1fcd6664cad9c6524033be71ed674`.
+- **Tested** in browser checks with sample data only, not against a real host or platform.
+- **Tour and demo** were repaired and retaken for 3.6.42 in #1254. The automatic post-release refresh had failed since 2026-12-20 because the tour's stops pointed at controls that had moved.
+
 ## Gentle opening animations · rule 357 · not released yet (2026-12-21)
 
 Drawers, windows, menus and tabs animate as they open (180/160/120/140 ms, opacity and transform only, never on close) through one `ui-motion` class and one CSS block; Help > Settings > Animations (Automatic, On, Off; `motion` in `interface.json`). Automatic stays still over Remote Desktop, on Server Core, with Windows animations off, on two or fewer processors or under 4 GB (`ui_motion.go`, `motionHost` in the state), when the page draws slowly, or after repeated stutter. Tested in Go and the workspace check for rule 356 (headless Chromium); not yet seen on a real Server 2012 or RDP session.

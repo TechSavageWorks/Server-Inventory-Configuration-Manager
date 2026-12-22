@@ -41,10 +41,10 @@ async function checkPictures(p,width){
     count++;
    }
   }
-  return {errors,count};
+  return {errors,count,captured:Object.keys(window.TOUR_SHOTS.shots).length};
  });
  assert.deepEqual(result.errors,[],width+'px '+result.errors.join(', '));
- assert(result.count>=58);
+ assert.equal(result.count,result.captured);
  console.log('PASS '+result.count+' tour screenshots and callouts at '+width+'px');
 }
 

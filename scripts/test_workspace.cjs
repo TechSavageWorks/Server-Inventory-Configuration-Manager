@@ -8447,6 +8447,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await p.locator('#growStatus').innerText(),'');
   await dlg.screenshot({path:out+'/extend-mbr.png',animations:'disabled'});
   await p.locator('#growScaleNote summary').click();
+  assert((await p.locator('#growScaleNote .grow-detail').boundingBox()).width<=600,'Disk details opens as a side drawer');
   assert.match(await p.locator('#growScaleNote').innerText(),/646,000,410,624 bytes/);
   assert.match(await p.locator('#growScaleNote').innerText(),/646,000,000,000 bytes/);
   assert.match(await p.locator('#growScaleNote').innerText(),/410,624 bytes more in Windows/);
@@ -10717,7 +10718,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  await check('A live target move is one replication job: the system disk goes as a copy, the other drives as files into smaller volumes, and one Cut over shuts the old server down and prepares this computer',async()=>{const f=await fixture(browser);try{
   f.repl.local={hyperV:false,computer:'NEWSRV',running:true,folder:'D:\\Received',defaultFolder:'D:\\Received',port:44380,addresses:['192.0.2.41']};
   f.repl.agents=[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
-  await goTool(f,'replicate');await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page.locator('[data-rp-new="ag1"]').click();
+  await goTool(f,'replicate');await f.page.evaluate(()=>{document.querySelector('#vsSource').value='OTHERSRV';});// left by the last job; the check below wants this job's own server, never the last job's
+await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page.locator('[data-rp-new="ag1"]').click();
   await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
   assert(await f.page.locator('[data-rp-disk="0"]').isChecked());assert(await f.page.locator('[data-rp-disk="1"]').isChecked(),'every disk is ticked');
   assert.equal(await f.page.locator('[data-rp-how="0"]').inputValue(),'auto','the application chooses how the system disk comes over');assert.equal(await f.page.locator('[data-rp-how="1"]').inputValue(),'files','data disks go as files to a running target');
@@ -13890,6 +13892,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|files"] td:first-child').click();
   const reconnect=f.page.locator('#rpReconnect'),save=f.page.locator('#rpJobSave'),refresh=f.page.locator('#rpDisksRefresh');
   await reconnect.waitFor({timeout:10000});
+  assert.match(await f.page.locator('#rpLiveDrives [data-drive-key="file:C"]').innerText(),/Pick destination/,'a files-only job lists its Windows drive without a folder');
   assert.equal(full,0,'viewing the paused job should not enumerate blank disks');
   await viaTask(f,'#rpEdit');
   const failed=()=>f.page.waitForFunction(()=>document.querySelector('#rpDisksRead').textContent==='Could not read disks',null,{timeout:9000});

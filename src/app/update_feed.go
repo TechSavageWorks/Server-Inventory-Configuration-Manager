@@ -19,8 +19,9 @@ const (
 	applicationID        = "Server-Inventory-Configuration-Manager"
 	stableExecutableName = "Server-Inventory-Configuration-Manager.exe"
 	updateFeedURL        = "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/update-manifest.json"
-	// 128 MiB: the native Windows UI makes the EXE about 68 MB (the web-UI
-	// EXE was about 52 MB); installs and agents must accept it before it ships.
+	// 128 MiB: the coming native Windows window makes the EXE about 70 MB
+	// (this release is about 52 MB), so installs must accept it before a
+	// release that carries it ships.
 	maximumUpdateBytes int64 = 128 * 1024 * 1024
 )
 
