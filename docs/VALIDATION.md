@@ -7,6 +7,7 @@
 - [Integrated checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50987900670) passed on the merged source. Four Windows Go groups recorded 2,090 distinct passing top-level tests. Chromium and Edge passed all three workspace groups each. The disposable Windows restore passed 79 checks, including registration of an individually reviewed scheduled task and creation of its rollback record.
 - [Publish Release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50996402187) tested signed installation and checked the public feed. Independent downloads matched the sizes and checksums of all 18 assets. Both update feed addresses selected 3.6.45. The signed Windows executable was 52,455,208 bytes.
 - [Public Windows upgrade and rollback](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50998213545) passed 46 checks. The previous signed 3.6.43 desktop shortcut launched 3.6.45 after the update. Real two-minute focus and five-minute timer checks passed. A separate start without health confirmation restored and relaunched 3.6.43 with its settings intact.
+- [Direct upgrade from the preceding release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51002100012) passed the same 46 checks with the signed 3.6.44 executable. The update selected 3.6.45 from the public feed. With health confirmation withheld, the updater restored and relaunched 3.6.44 with its original settings. Only the starting version and expected checksum changed in the test.
 - [Main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50996402869) passed on the second attempt. The first attempt on Ubuntu returned code 5 in `TestRecoverySustainedRoundTrip`. The failed job passed on the unchanged revision. Twenty local Linux repetitions also passed. The initial cause remains unconfirmed.
 
 ### What the tests cover
@@ -18,6 +19,12 @@ Update checks cover local file locks, NTFS junctions, hard links, file replaceme
 The Windows test for short folder names reproduced and corrected the failure in shortened TEMP paths. Tests rejected unrelated file names, links and changed content. The running loopback agent accepted an additional console, dropped a revoked one and replaced the remaining key during recovery. Isolated browser checks covered console streaming and reconnection, individual task selection and slow sign-in replies.
 
 The signed Windows tests ran on disposable hosted machines. They did not exercise physical desktop input, UAC consent, every legacy Windows Server version, every server role or a production replication job.
+
+### Compatibility notes for 3.6.45
+
+- In a local Windows argument test, the setup process received the version for Install and Receiver but not Pair. The version check rejects an empty version before it replaces any keys. The key rotation test itself passes. The setup test used a substitute process and no server connection.
+- The isolated report frame blocks the section print dialog. Use **Open PDF** for the full report. For a trusted report, use **Open HTML externally** for a single section.
+- The signed rollback test covers missing health confirmation after replacement. A refused update at the earlier helper verification stage can leave the old program intact but closed. The test did not block certificate services.
 
 ### Post-release demo and tour
 

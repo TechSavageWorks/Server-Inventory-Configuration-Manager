@@ -171,7 +171,7 @@ Setup shows the selected profile and exact inventory/export counts. Inventory ca
 
 Use the Collection log's search and severity filter to focus on issues; the filter shows live warning/error counts. **Next issue** (or `N`) steps through warnings and errors, clicking the Warnings or Errors tile filters the log, and **Copy** copies the messages currently shown. Scrolling back pauses live following; enable Follow live to return to the newest output. Filtering and Clear view do not alter saved diagnostic files. After a run, **Open output folder** and **Show ZIP archive** go straight to the package and bring the folder window to the front. The window title shows progress (for example `42% Collecting`) so you can follow a run from the taskbar.
 
-The built-in viewer opens imported HTML reports in an isolated frame. You can search and copy the report without giving it access to the application controls. In the Report Viewer search, `Enter` moves to the next match and `Shift+Enter` to the previous one (`F3` / `Shift+F3` also work); `Esc` clears the search.
+The built-in viewer opens imported HTML reports in an isolated frame. In versions 3.6.45 and 3.6.46, choose **Open PDF** to print the entire report. For a trusted report, choose **Open HTML externally** to print one section. The embedded viewer in those versions cannot open the print dialog. You can search and copy the report without giving it access to the application controls. In the Report Viewer search, `Enter` moves to the next match and `Shift+Enter` to the previous one (`F3` / `Shift+F3` also work); `Esc` clears the search.
 
 The top bar has **Discovery**, **Build & Move** and **Reports** (`Alt+1` to `Alt+3`). The left bar lists the tools of the page you are on as a slim column of icons; **»** opens it as a drawer with every tool's name and **«** folds it back, and dragging its right edge makes it wider or narrower. The app remembers its width and whether it is open. The search icon in the top bar (or `Ctrl+K`) jumps to any server, VM, plan, report, tool or action. The **N fix** button lists every problem the app found, each with its fix button. The **Settings** button at the top right opens the application menu (File, View, Tools and Help): settings, VM consoles, alerts, Roll back, Extend Windows drive, the disk size calculator, keyboard shortcuts, updates and the support bundle.
 
@@ -205,11 +205,13 @@ Try the fictional [server inventory](https://migrationmanager.techsavage3d.com/d
 
 ### Upgrading from 3.6.44 or earlier
 
-- **Keep other consoles connected.** Updating a source agent and pairing it again are separate actions. Pairing again revokes every previous console key. To keep existing consoles, run the [agent enrollment commands](#manage-console-access) on the source server.
-- **Manage a Windows target.** Existing disk pairings still work for transfers. To manage the target after upgrading, set up the Target Service with an administrator account or enter its separate administration key. Keep that key private. The disk pairing code only authorizes transfers.
+**Check your version first.** Versions 3.6.45 and 3.6.46 require the extra steps below. In releases with **Settings > General > Stricter security**, the setting starts off. Standard migrations keep existing console pairings, restore scheduled tasks with the other settings and allow disk chains across folders. Choose the stricter checks when you need them.
+
+- **Keep other consoles connected.** Updating a source agent and pairing it again are separate actions. With the stricter checks, pairing again replaces all previous console keys. To keep existing consoles, run the [agent enrollment commands](#manage-console-access) on the source server.
+- **Manage a Windows target.** Existing disk pairings still work for transfers. To manage the target after upgrading, set up the Target Service with an administrator account or enter its separate administration key. Keep that key private. On these targets the disk pairing code only authorizes transfers. If a newer console offers **Set up again** for this target, use it once to obtain the required management access.
 - **Restore scheduled tasks.** [Collect a new protected package](#review-scheduled-tasks) on the original server before you retire it. Older packages can still supply other components.
 - **Run scripts.** Start the [command line](#command-line) with the same elevated Windows account, session and executable as the open application.
-- **Install an update.** SIMM checks the approved publisher and signature and keeps the files locked against changes during installation and rollback. If verification fails, discard the download and get a fresh copy from the [official release page](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest).
+- **Install an update.** SIMM checks the approved publisher and signature and keeps the files locked against changes during installation and rollback. If verification fails before replacement, you may need to reopen the original application in 3.6.45 or 3.6.46. Discard the refused download and get a fresh copy from the [official release page](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest).
 
 ## Migration and replication
 
@@ -328,7 +330,7 @@ The **Restore** tab puts configuration from an inventory package back onto a ser
 | Group Policy | Domain GPOs from Backup-GPO (nothing selected by default) | `Restore-GPO` / `Import-GPO` |
 | Windows Firewall | All rules and profile settings | `netsh advfirewall import` |
 | Certificates | Public certificates missing from their original store; with a migration bundle also certificates with their private keys | `Import-Certificate`, `Import-PfxCertificate` |
-| Scheduled tasks | Individually selected custom tasks from a [protected migration package](#review-scheduled-tasks). Enter the account password when requested. | `Register-ScheduledTask` |
+| Scheduled tasks | Custom tasks from a verified package. With the [stricter checks](#review-scheduled-tasks), unlock a protected package and select each task. Enter the account password when requested. | `Register-ScheduledTask` |
 | Share permissions | Complete recursive NTFS permission saves | `icacls /restore` |
 | Registry settings | Exported HKLM branches such as TLS, Remote Desktop and SMB (nothing selected by default) | `reg import` |
 | Local security policy | Password, lockout and audit policy, security options, user rights | `secedit /configure` |
@@ -338,6 +340,8 @@ Restoring needs administrator rights. The application asks Windows for them when
 Device drivers other than print drivers, Active Directory, SQL Server, RRAS, AD CS and Hyper-V are not restored; the package keeps their reference exports, and the Restore tab says how each is moved instead. Restoring onto a different server shows extra warnings for each component.
 
 ### Review scheduled tasks
+
+Follow these steps for 3.6.45, 3.6.46 or **Stricter security**. When the option is available and off, tasks can be restored with the other settings from a verified package.
 
 1. On the original server, select **Prepare this package for a new server** before collecting. Choose a passphrase and keep it separate from the package.
 2. Copy the complete package to a local folder on the destination without symbolic links or junctions. On **Restore**, open the package and enter the original passphrase.
@@ -518,7 +522,7 @@ Steps only add what is missing: they never remove or replace a switch, address, 
 
 ## Convert virtual disks
 
-Keep each image and its backing files in the same folder or a subfolder. Use relative references inside that folder. If conversion reports an external or linked file, export a self-contained image from the source platform or consolidate the chain there before retrying.
+For 3.6.45, 3.6.46 or **Stricter security**, keep each image and its backing files in the same folder or a subfolder. Use relative references inside that folder. If conversion reports an external or linked file, export a self-contained image from the source platform or consolidate the chain there before retrying.
 
 **Convert disk images** (in **Build & Move**) turns one virtual disk file into another format, in the style of a V2V disk converter. It reads:
 
@@ -607,7 +611,9 @@ Run the installed agent on the source server with one of these options. Run it a
 | List the enrolled console IDs | `--agent-list-consoles` |
 | Remove a single enrollment | `--agent-revoke-console ID` using an ID from the list |
 
-Pair again only when you intend to replace **all** existing keys. Running copies continue. Enroll each additional console again to restore its access.
+In 3.6.45 and 3.6.46, a successful key replacement removes **all** existing console keys. Running copies continue. For another console, use the enrollment option above. Windows **Pair again** can report that an update is needed even for a matching agent in these versions. The console omits the version when it requests a replacement.
+
+In releases with **Stricter security**, the default preserves other consoles. With the option on, re-enroll each additional console after replacing all keys.
 
 ### Move to a running Windows server
 
@@ -1205,7 +1211,7 @@ The checks also run in the shared verification checks after a cutover. Reading n
 
 ## Command line
 
-Open SIMM as administrator. Run the command from the same executable, elevated Windows account and interactive session as the open window. A scheduled job running in a separate session cannot use that window. Run `Server-Inventory-Configuration-Manager.exe --cli <command>`. It asks the open window to do what its buttons do, with the same checks, and prints one JSON object:
+Use the same Windows account and copy of SIMM as the open window. In 3.6.45, 3.6.46 or with **Stricter security**, open both the application and command prompt as administrator in the same interactive session. Run `Server-Inventory-Configuration-Manager.exe --cli <command>`. It asks the open window to do what its buttons do, with the same checks, and prints one JSON object:
 
 ```text
 --cli status [--plan "Wave 1"]

@@ -183,7 +183,7 @@ More than forty more screenshots, one for each tool, are in the [user guide's sc
 
 The historical PS1 application is not the current product.
 
-**Upgrading from 3.6.44 or earlier?** [Check what changes for your team](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier) before pairing an agent again or restoring scheduled tasks. Pairing again removes access for every previously enrolled console.
+**Using 3.6.45 or 3.6.46?** [Check the version-specific steps](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier) before pairing another console, restoring tasks or retiring the source server. If your version offers **Settings > General > Stricter security**, the extra steps are optional.
 
 ## Requirements
 

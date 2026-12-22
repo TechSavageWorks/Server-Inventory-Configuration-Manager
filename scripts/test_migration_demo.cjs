@@ -37,8 +37,10 @@ async function main(){
    const p=await open('');
    await p.locator('#tabButtonReport').click();
    const viewer=p.locator('#reportFrame');
-   assert.equal(await viewer.getAttribute('sandbox'),'allow-scripts');
+   // Some versions also permit the print dialog. All isolate the report from the app.
+   assert.match(await viewer.getAttribute('sandbox'),/^allow-scripts( allow-modals)?$/);
    await p.frameLocator('#reportFrame').locator('body').getByText(/HV01/).first().waitFor({state:'attached'});
+   assert.equal(await viewer.evaluate(el=>el.contentDocument===null),true);
    const input=p.locator('#viewerSearchInput');
    await input.fill('HV01');await input.press('Enter');
    await p.waitForFunction(()=>/^Match 1 of [1-9]/.test(document.querySelector('#viewerSearchStatus').textContent));
