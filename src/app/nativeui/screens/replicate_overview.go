@@ -639,7 +639,19 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 		tiles = append(tiles, rpTile("Rounds · "+formatCount(st.Rounds), v, "", t, false))
 	}
 	cutVal, cutTone, cutTitle := "Not yet", "", ""
+	var run *LcView
+	if plan != nil {
+		if cv := r.rpLiveCutoverFor(a.ID, spec.ID); cv != nil && cv.Job == spec.ID {
+			run = cv
+		}
+	}
 	switch {
+	case run != nil && run.Running:
+		cutVal, cutTone = "In progress", "active"
+	case run != nil && run.Error != "":
+		cutVal, cutTone, cutTitle = "Failed", "danger", run.Error
+	case st.State == "cut-over" && plan != nil && !lcDone(run):
+		cutVal, cutTone, cutTitle = "Confirm target", "warning", "Source replication ended. Check the final drive copies and target startup."
 	case st.State == "cut-over":
 		cutVal, cutTone = "Done", "good"
 	case rpTime(spec.CutoverAt) != "":

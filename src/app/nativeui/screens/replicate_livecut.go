@@ -557,15 +557,21 @@ func lcBar(pct int, tone string) ui.Widget {
 	return &progressBar{Pct: pct, Tone: tone}
 }
 
+// lcDone is lcDone: a cutover that finished here and was not rolled back.
+func lcDone(cv *LcView) bool { return cv != nil && cv.Done && rpTime(cv.RolledBack) == "" }
+
 // lcTimeline is lcTimeline.
 func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	now := r.Now()
 	pr := lcProgress(cv)
 	waits := cv.Paused != nil && !cv.Running && !cv.Done && rpTime(cv.RolledBack) == ""
+	rolled := !cv.Running && rpTime(cv.RolledBack) != ""
 	state := "Not started"
 	switch {
 	case cv.Running:
 		state = "Running"
+	case rolled:
+		state = "Rolled back"
 	case cv.Done:
 		state = "Finished"
 	case waits:
@@ -579,6 +585,8 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	}
 	title := "Cutover"
 	switch {
+	case rolled:
+		title = "Cutover rolled back"
 	case cv.Done:
 		title = "Cutover finished"
 	case cv.Running:
@@ -590,6 +598,8 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 	}
 	tone := ""
 	switch {
+	case rolled:
+		tone = "warning"
 	case cv.Done:
 		tone = "good"
 	case waits:
@@ -679,6 +689,8 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 			return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 10, Padding: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}
 		}
 		box.Children = append(box.Children, nb)
+	} else if rolled {
+		box.Children = append(box.Children, formHelp("Rolled back "+FmtWhen(cv.RolledBack, now, false, false)+": the old server runs again. The next Cut over runs every step from the start."))
 	} else if cv.Error != "" && !cv.Running {
 		box.Children = append(box.Children, rdyText("Cut over stopped: "+cv.Error, ui.ToneBad))
 		if !o.NoFix && o.Agent != "" {

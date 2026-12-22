@@ -154,7 +154,7 @@ func TestDriveCopiesStopped(t *testing.T) {
 		t.Fatal("running copies read as stopped")
 	}
 	r.vs.Plan.Pairs[0].FinalOK = true
-	r.showPane()
+	r.refresh()
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-copies-stopped")
 	if _, ok := r.fixAt["copies:j|a1|j1"]; !ok {
@@ -169,6 +169,54 @@ func TestDriveCopiesStopped(t *testing.T) {
 	if r.copiesEnded("a1", *j) {
 		t.Fatal("a paused job reads as stopped copies")
 	}
+}
+
+func TestAnOldTargetIsUpdatedBeforeItStartsCopies(t *testing.T) {
+	r, a, u, _, j := newCpTest(t, true)
+	tg := r.state.Targets[0]
+	j.Spec.Receiver.Address = tg.Address
+	r.state.Targets[0].Live.Info.VolSyncPlan = &VSPlan{Job: "j1", Agent: "a1", Pairs: []VSPair{{Letter: "D", Dest: `X:\\`, FinalOK: true}}}
+	r.vs = nil
+	r.refresh()
+	u.Layout()
+	if findButtonUI(u, "Update target") == nil {
+		t.Fatal("no Update target for an older Target Service")
+	}
+	r.startCopies("a1", "j1")
+	if len(posts(a, "resumecopies")) != 0 || r.add == nil || !strings.Contains(r.add.tStatus.Text, "older than this app") {
+		t.Fatal("an older Target Service was asked to start the copies")
+	}
+	r.state.Targets[0].Live.Info.Capabilities = []string{"volsync", "start-copies"}
+	if r.copiesFix(*j) != "Start drive copies" {
+		t.Fatal("a current target still asks to be updated")
+	}
+}
+
+func TestRolledBackCutoverIsNotDone(t *testing.T) {
+	r, _, u, _, j := newCpTest(t, true)
+	cv := &LcView{Agent: "a1", Job: "j1", Done: true, RolledBack: "2026-12-21T15:00:00Z", Steps: []LcStep{{ID: "drives", State: "done"}}}
+	r.vs.Cutover = cv
+	j.Status.State = "cut-over"
+	if _, resume := r.cutOpenText("a1", "j1", *j); !resume {
+		t.Fatal("a rolled-back cutover reads as done")
+	}
+	r.ctx.UI.Root = r.lcTimeline(cv, lcOpts{Agent: "a1", Job: "j1"})
+	u.Layout()
+	if !hasText(r.ctx.UI.Root, "Cutover rolled back") || !hasText(r.ctx.UI.Root, "runs every step from the start") {
+		t.Fatal("the timeline does not say it was rolled back")
+	}
+}
+
+func hasText(w ui.Widget, s string) bool {
+	if l, ok := w.(*ui.Label); ok && strings.Contains(l.Text, s) {
+		return true
+	}
+	for _, k := range w.Base().Children {
+		if hasText(k, s) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestUpdateAgentResultIsTold(t *testing.T) {

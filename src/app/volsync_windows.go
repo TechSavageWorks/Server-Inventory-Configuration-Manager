@@ -1359,6 +1359,7 @@ func (a *application) volSyncScheduler() {
 
 func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 	watching := make(chan struct{}, 1)
+	var settled time.Time
 	for {
 		select {
 		case <-stopCtx.Done():
@@ -1377,6 +1378,10 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 		check, err := a.vsCheckCopyJob(stopCtx)
 		if err != nil {
 			continue
+		}
+		if time.Since(settled) > 5*time.Minute {
+			settled = time.Now()
+			go a.lcSettleRecord(stopCtx, a.vsPlanCopy()) // an old server that is off answers slowly
 		}
 		answers := a.vsAgentAnswers()
 		a.volsync.mu.Lock()
@@ -2006,10 +2011,8 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusConflict, vsCheckMessage(errVSJobChanged))
 			return
 		}
-		files, disk := a.sfLoadRecord(), a.bhLoadRecord()
-		prepared := sfReady(files) && files.Job == plan.Job || disk != nil && !disk.Removed && disk.Job == plan.Job
-		if why := lcCopiesWhyNot(a.livecut.View(), plan.Job, prepared, permIsNativeVHDBoot()); why != "" {
-			fail(http.StatusConflict, &userMsg{Say: "The drive copies were not started. " + why, Do: "To go on with the old server, choose Roll back the move first."})
+		if why := a.lcStartCopiesWhyNot(request.Context(), plan); why != "" {
+			fail(http.StatusConflict, &userMsg{Say: "The drive copies were not started. " + why, Do: "If this computer took over, choose Roll back the move. If the old server already runs again, turn it on, resume its job, wait for one finished round and try again."})
 			return
 		}
 		a.vsEndFinal(plan.Job)

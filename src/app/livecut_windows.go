@@ -966,15 +966,18 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 func (o *lcWindowsOps) Prepared() bool {
 	if vsFilesSystem(o.plan) {
 		r := o.a.sfLoadRecord()
-		return sfReady(r) && r.Job == o.job
+		return sfReady(r) && r.Job == o.job && !lcPrepStale(o.a.vsPlanCopy(), r.PreparedAt)
 	}
 	rec := o.a.bhLoadRecord()
-	return rec != nil && !rec.Removed && rec.Job == o.job
+	return rec != nil && !rec.Removed && rec.Job == o.job && !lcPrepStale(o.a.vsPlanCopy(), rec.PreparedAt)
 }
 
 func (o *lcWindowsOps) Prepare() error {
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
 	if err := o.checkNICBinding(); err != nil {
+		return err
+	}
+	if err := o.a.lcDropOldPreparationNow(o.job); err != nil {
 		return err
 	}
 	if vsFilesSystem(o.plan) {
@@ -1082,7 +1085,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		return errors.New("the target is expanding a drive. Wait for verification before cutting over")
 	}
 	a.lcResume(&lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan})
-	if len(lcCarried(a.livecut.View(), agent, job)) > 0 {
+	if len(lcCarried(a.livecut.View(), agent, job)) > 0 || a.lcPreparedFor(job) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		view, err := (&lcWindowsOps{client: client, job: job}).status(ctx)
 		cancel()
@@ -1090,7 +1093,12 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		if err == nil {
 			state = view.Status.State
 		}
-		again, why := lcCarriedState(a.livecut.View(), agent, job, state, offStayed)
+		if lcReplicates(state) || state == replStatePaused {
+			if err := a.lcDropOldPreparation(client, job); err != nil {
+				return err
+			}
+		}
+		again, why := lcCarriedState(a.livecut.View(), agent, job, state, view.Status.CutoverAt, offStayed)
 		if why != "" {
 			return errors.New(why)
 		}

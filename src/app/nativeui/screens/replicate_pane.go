@@ -89,7 +89,7 @@ func (r *Replicate) targetPane(id string) {
 	r.body.Children = append(kids, r.noteLine()...)
 	r.tasks.Primary = &ui.Task{Text: "Failover & prep", Icon: "cutover", OnClick: r.openFailover}
 	if rpTargetAgain(t) {
-		r.tasks.Primary = &ui.Task{Text: "Set up again", Icon: "settings", OnClick: func() { r.openTargetAgain(t.ID) }}
+		r.tasks.Primary = &ui.Task{Text: "Set up again", Icon: "settings", OnClick: func() { r.openTargetAgain(t.ID, "") }}
 	}
 	r.tasks.Groups = []ui.TaskGroup{{Name: "Actions", Tasks: []*ui.Task{
 		{Text: "Refresh", Icon: "sync", Disabled: r.busy, OnClick: func() { r.targetsPost(map[string]any{"action": "refresh"}, "") }},

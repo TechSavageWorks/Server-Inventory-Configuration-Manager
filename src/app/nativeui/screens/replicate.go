@@ -422,6 +422,7 @@ func (r *Replicate) refresh() {
 	}
 	r.errLine.Hidden = r.errLine.Text == ""
 	r.keys = r.rowKeys()
+	r.fitNeeds()
 	r.fbar.Hidden = r.filter == "" || r.view == "targets"
 	if !r.fbar.Hidden {
 		r.fbarTxt.Text = rpFilterNames[r.filter] + ": " + r.filterCount()
@@ -1148,7 +1149,7 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {
 		if b, ok := r.fixAt["act:"+k]; ok && b.Contains(p) {
 			if t := tg(k); rpTargetAgain(t) {
-				r.openTargetAgain(t.ID)
+				r.openTargetAgain(t.ID, "")
 			} else {
 				r.openFailover()
 			}
@@ -1189,7 +1190,7 @@ func rpTargetAgain(t RpTargetRow) bool {
 
 // openTargetAgain is rpTargetAgain: starting the target's service once from
 // here fixes it, so the form opens with what is already known.
-func (r *Replicate) openTargetAgain(id string) {
+func (r *Replicate) openTargetAgain(id, why string) {
 	t, ok := r.target(id)
 	if !ok {
 		return
@@ -1205,7 +1206,10 @@ func (r *Replicate) openTargetAgain(id string) {
 	}
 	a.tHost.SetValue(host)
 	a.tFolder.SetValue("")
-	a.tStatus.Text, a.tStatus.Tone = "Press Start target service. "+name+" keeps its folder, port, certificate and jobs.", ui.ToneMuted
+	if why == "" {
+		why = "Press Start target service."
+	}
+	a.tStatus.Text, a.tStatus.Tone = why+" "+name+" keeps its folder, port, certificate and jobs.", ui.ToneMuted
 	a.tStatus.Hidden = false
 	a.sync()
 	r.ctx.Focus(a.tPush)

@@ -115,10 +115,76 @@ func (r *Replicate) copiesEnded(agentID string, j RpJob) bool {
 	return false
 }
 
+// oldTarget is rpCopiesOldTarget: the Target Service that holds this job's
+// drives when it is too old to start their copies again.
+func (r *Replicate) oldTarget(j RpJob) *RpTargetRow {
+	if r.state == nil {
+		return nil
+	}
+	t := rpTargetForJob(r.state.Targets, j)
+	if t == nil || t.IsLocal || t.Live.Info == nil {
+		return nil
+	}
+	for _, c := range t.Live.Info.Capabilities {
+		if c == "start-copies" {
+			return nil
+		}
+	}
+	return t
+}
+
+// copiesFix is the button for stopped drive copies.
+func (r *Replicate) copiesFix(j RpJob) string {
+	if r.oldTarget(j) != nil {
+		return "Update target"
+	}
+	return "Start drive copies"
+}
+
+// fitNeeds gives the State column room for a hint and its button while a row
+// has one, from the Job and Server columns and the free space at the end; a
+// State width the person set stays.
+func (r *Replicate) fitNeeds() {
+	const plain, wide = 206, 300
+	needs := false
+	for _, k := range r.keys {
+		if a, j, ok := r.rowJob(k); ok && r.copiesEnded(a.ID, j) {
+			needs = true
+			break
+		}
+	}
+	col := map[string]*ui.ListColumn{}
+	for _, c := range r.list.Columns {
+		col[c.Key] = c
+	}
+	job, server, state := col["job"], col["server"], col["state"]
+	if job == nil || server == nil || state == nil {
+		return
+	}
+	switch {
+	case needs && state.Width == plain:
+		state.Width = wide
+		job.Width -= 40
+		server.Width -= 10
+	case !needs && state.Width == wide:
+		state.Width = plain
+		job.Width += 40
+		server.Width += 10
+	}
+}
+
 // startCopies is rpStartCopies: only a person starts the copies again.
 func (r *Replicate) startCopies(agentID, jobID string) {
 	_, j, ok := r.job(agentID, jobID)
 	if !ok || r.busy {
+		return
+	}
+	if t := r.oldTarget(j); t != nil {
+		n := t.Name
+		if n == "" {
+			n = t.Address
+		}
+		r.openTargetAgain(t.ID, "The Target Service on "+n+" is older than this app and cannot start drive copies again. Press Start target service to update it.")
 		return
 	}
 	r.post(vsURL(r.cutTargetID(j), ""), map[string]any{"action": "resumecopies", "agent": agentID, "job": jobID}, func(err error) {
@@ -138,7 +204,7 @@ func (r *Replicate) copiesEndedRow(agentID, jobID string) []ui.Widget {
 	}
 	t := ui.Text("Drive copies stopped: these drives had their last copy, so nothing copies them now. Cut over also copies them again.", 12, ui.WeightNormal, ui.ToneWarn)
 	t.Wrap = true
-	b := ui.SecondaryButton("Start drive copies", "", func() { r.startCopies(agentID, jobID) })
+	b := ui.SecondaryButton(r.copiesFix(j), "", func() { r.startCopies(agentID, jobID) })
 	b.Disabled = r.busy
 	row := ui.HBox(8, grow(t), b)
 	row.Align = ui.AlignCenter
@@ -152,7 +218,7 @@ func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j
 	delete(r.fixAt, "copies:"+k)
 	hint, fix := "", ""
 	if r.copiesEnded(a.ID, j) {
-		hint, fix = "Drive copies stopped", "Start drive copies"
+		hint, fix = "Drive copies stopped", r.copiesFix(j)
 	} else if r.passwordNeeded(a.ID, j) != "" {
 		hint = "Password needed"
 	}

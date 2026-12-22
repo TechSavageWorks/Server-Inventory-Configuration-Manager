@@ -304,6 +304,8 @@ type RpTargetRow struct {
 			VolSyncPlan *VSPlan `json:"volSyncPlan"`
 			// VolSyncHasCreds: the target holds the plan's password (rule 377).
 			VolSyncHasCreds bool `json:"volSyncHasCreds"`
+			// Capabilities are what this Target Service can do.
+			Capabilities []string `json:"capabilities"`
 		} `json:"info"`
 	} `json:"live"`
 }

@@ -521,14 +521,14 @@ const lcOffUnsure = "The old server is off, so nobody can tell from here whether
 // lcCarriedState decides whether the steps a stopped cutover finished still
 // count. Carrying them on skips the last copy of the drives, so it is only
 // right while the old server stays as that cutover left it. state is its job
-// as the agent answers now, "" when nothing answers; offStayed is a person's
+// (and cutAt when it was cut over) as the agent answers now, "" when nothing answers; offStayed is a person's
 // word that it was not used since. again: its job replicates (or waits)
 // again, so every step runs again. why: nothing is started, and what to do.
-func lcCarriedState(prev *lcView, agent, job, state string, offStayed bool) (again bool, why string) {
+func lcCarriedState(prev *lcView, agent, job, state string, cutAt time.Time, offStayed bool) (again bool, why string) {
 	if len(lcCarried(prev, agent, job)) == 0 {
 		return false, ""
 	}
-	if state != "" && state != replStateCutDone {
+	if state != "" && state != replStateCutDone || state == replStateCutDone && lcOtherCutover(prev, cutAt) {
 		return true, ""
 	}
 	for _, s := range prev.Steps {

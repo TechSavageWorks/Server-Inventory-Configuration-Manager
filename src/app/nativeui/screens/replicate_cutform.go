@@ -93,7 +93,7 @@ func (r *Replicate) cutOpenText(agent, job string, j RpJob) (text string, resume
 	pl := r.net.livePlanFor(agent, j)
 	cv := r.rpLiveCutoverFor(agent, job)
 	mine := cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job
-	resume = done && pl != nil && !(mine && (cv.Done || cv.Running))
+	resume = done && pl != nil && !(mine && (lcDone(cv) || cv.Running))
 	switch {
 	case mine && cv.Error != "" && !cv.Running && !cv.Done:
 		return "Continue the cutover…", resume

@@ -103,25 +103,25 @@ func TestAStoppedCutoverIsNotCarriedOnAfterTheOldServerRanAgain(t *testing.T) {
 		return &lcView{Agent: "a1", Job: "j1", Steps: []lcStep{{ID: "cutover", State: "done"}, {ID: "drives", State: "done"}, {ID: "shutdown", State: shutdown}, {ID: "prepare", State: "failed"}}}
 	}
 	for _, state := range []string{replStateIdle, replStateSyncing, replStatePaused, replStateError} {
-		if again, why := lcCarriedState(view("done"), "a1", "j1", state, false); !again || why != "" {
+		if again, why := lcCarriedState(view("done"), "a1", "j1", state, time.Time{}, false); !again || why != "" {
 			t.Errorf("%s: %v %q", state, again, why)
 		}
 	}
-	if again, why := lcCarriedState(view("done"), "a1", "j1", replStateCutDone, false); again || !strings.Contains(why, "started again") {
+	if again, why := lcCarriedState(view("done"), "a1", "j1", replStateCutDone, time.Time{}, false); again || !strings.Contains(why, "started again") {
 		t.Errorf("on again after it was seen off: %v %q", again, why)
 	}
 	// It never went off: the same stop goes on.
-	if again, why := lcCarriedState(view("failed"), "a1", "j1", replStateCutDone, false); again || why != "" {
+	if again, why := lcCarriedState(view("failed"), "a1", "j1", replStateCutDone, time.Time{}, false); again || why != "" {
 		t.Errorf("still on: %v %q", again, why)
 	}
 	// Off, so nobody can tell: a person says that it stayed off.
-	if again, why := lcCarriedState(view("done"), "a1", "j1", "", false); again || !strings.HasPrefix(why, lcOffUnsure) {
+	if again, why := lcCarriedState(view("done"), "a1", "j1", "", time.Time{}, false); again || !strings.HasPrefix(why, lcOffUnsure) {
 		t.Errorf("off: %v %q", again, why)
 	}
-	if again, why := lcCarriedState(view("done"), "a1", "j1", "", true); again || why != "" {
+	if again, why := lcCarriedState(view("done"), "a1", "j1", "", time.Time{}, true); again || why != "" {
 		t.Errorf("stayed off: %v %q", again, why)
 	}
-	if again, why := lcCarriedState(view("pending"), "a1", "j1", replStateIdle, false); again || why != "" {
+	if again, why := lcCarriedState(view("pending"), "a1", "j1", replStateIdle, time.Time{}, false); again || why != "" {
 		t.Errorf("stopped before the shutdown: %v %q", again, why)
 	}
 }
