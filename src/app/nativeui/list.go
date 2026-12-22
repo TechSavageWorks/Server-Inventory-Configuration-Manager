@@ -198,6 +198,10 @@ func (l *List) Measure(x *Ctx, avail Size) Size {
 		// "Nothing sent yet." shows instead of a bare header.
 		h = ListHeadH + l.emptyH(x, avail.W)
 	}
+	if n > 0 && !math.IsInf(avail.W, 1) && l.contentW() > avail.W {
+		// Room for the sideways bar under the last row.
+		h += listScrollW
+	}
 	if !math.IsInf(avail.H, 1) {
 		h = math.Min(h, avail.H)
 	}
@@ -861,10 +865,10 @@ func (l *List) paintEmptyState(x *Ctx, c Canvas, body Rect) {
 }
 
 // ShrinkFloor is how far a column may squeeze the list on a short window:
-// its header and up to three rows stay visible (fewer when it has fewer,
-// so a short list leaves the room to the details below it).
+// its header and up to two rows stay visible (one when it has one), so the
+// details pane below it keeps enough room to read and act.
 func (l *List) ShrinkFloor() float64 {
-	n := 3
+	n := 2
 	if l.Rows != nil {
 		if k := len(l.Rows()); k < n {
 			n = k
@@ -873,5 +877,10 @@ func (l *List) ShrinkFloor() float64 {
 	if n < 1 {
 		n = 1
 	}
-	return ListHeadH + float64(n)*l.RowH
+	h := ListHeadH + float64(n)*l.RowH
+	if l.hmax() > 0 {
+		// The sideways bar sits under the rows, never over the last one.
+		h += listScrollW
+	}
+	return h
 }
