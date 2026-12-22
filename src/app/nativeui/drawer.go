@@ -25,7 +25,7 @@ type Drawer struct {
 	// TitleSize, when set, is the title's size at weight 650 and the
 	// Close button's 28 px look (the alerts drawer's 13.12 px head).
 	TitleSize float64
-	// Fill gives the body the drawer's whole height without a scroll bar,
+	// Fill gives the body the drawer's whole height (a scroll bar only under MinScreenH),
 	// for a tool pane whose own list scrolls (History).
 	Fill bool
 
@@ -311,12 +311,10 @@ func (d *Drawer) Layout(x *Ctx, r Rect) {
 		bottom -= fh
 	}
 	area := Rect{in.X, y, in.W, math.Max(0, bottom-y)}
+	d.scroll.MinH = 0
 	if d.Fill {
-		if d.Children[1] != Widget(d.body) {
-			d.Children[1] = d.body
-		}
-		d.body.Layout(x, area)
-		return
+		// The tool fills the drawer; only a very short window scrolls it.
+		d.scroll.MinH = MinScreenH
 	}
 	d.scroll.Layout(x, area)
 }

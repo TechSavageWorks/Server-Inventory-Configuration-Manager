@@ -197,14 +197,9 @@ func (f *Frame) SetContent(x *ui.Ctx, content ui.Widget) {
 // before the theme switch, 7 px from it (.status-end gap).
 func (f *Frame) SetNet(n *ui.NetNow) { f.net = n }
 
-// MinScreenH is the least height a screen is laid out in. A shorter window
-// (1366x768 at 150%) scrolls the screen instead, so a details pane under a
-// list still shows its values and tasks.
-const MinScreenH = 440
-
 func newBody(content ui.Widget) *ui.Scroll {
 	s := ui.NewScroll(content)
-	s.MinH = MinScreenH
+	s.MinH = ui.MinScreenH
 	return s
 }
 

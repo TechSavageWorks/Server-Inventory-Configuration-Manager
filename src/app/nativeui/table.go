@@ -201,6 +201,9 @@ func (t *Table) Event(x *Ctx, e *Event) bool {
 		if e.Ctrl() {
 			return false // Ctrl+wheel is the Interface size
 		}
+		if t.maxOffset() <= 0 {
+			return false
+		}
 		t.Offset = clamp(t.Offset-e.Wheel*t.RowH, 0, t.maxOffset())
 		return true
 	case MouseDown:

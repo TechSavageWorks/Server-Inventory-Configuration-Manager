@@ -452,6 +452,8 @@ func NewHistory(api API) *HistoryView {
 		return ui.HBox(6, ui.Text(label, 10.5, ui.WeightNormal, ui.ToneText), w)
 	}
 	bar := ui.HBox(8, h.search, inline("Kind", kind), inline("State", state), errs, h.refresh, export)
+	// The row wraps in a narrow window rather than running off its edge.
+	bar.Align, bar.Wrap, bar.RowGap = ui.AlignCenter, true, 6
 	h.errLine = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	h.errLine.Wrap = true
 	h.errLine.Hidden = true

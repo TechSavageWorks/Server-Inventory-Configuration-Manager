@@ -300,6 +300,9 @@ func (t *Tree) Event(x *Ctx, e *Event) bool {
 		t.hover = -1
 		x.Invalidate()
 	case MouseWheel:
+		if t.maxOffset() <= 0 {
+			return false
+		}
 		t.offset -= e.Wheel * TreeRowH * 3
 		t.clamp()
 		x.Invalidate()

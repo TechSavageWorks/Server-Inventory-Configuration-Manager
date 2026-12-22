@@ -2,6 +2,11 @@ package nativeui
 
 import "math"
 
+// MinScreenH is the least height a whole screen, or a tool pane that fills
+// its drawer, is laid out in. A shorter window (1366x768 at 150%) scrolls it
+// instead, so a details pane under a list still shows its values and tasks.
+const MinScreenH = 440
+
 // Scroll shows one child taller than itself with a thin scroll bar
 // (scrollbar-width:thin; scrollbar-color:var(--border) transparent).
 type Scroll struct {

@@ -16,3 +16,13 @@ func TestFitRect(t *testing.T) {
 		t.Fatalf("left monitor: %+v", got)
 	}
 }
+
+// 800x600 at 150% is taller than a 1366x768 screen: the least size gives way.
+func TestLeastTrackFitsTheScreen(t *testing.T) {
+	if got := leastTrack(point{1216, 939}, rect{0, 0, 1366, 720}); got != (point{1216, 720}) {
+		t.Fatalf("150%%: %+v", got)
+	}
+	if got := leastTrack(point{816, 639}, rect{0, 0, 1366, 728}); got != (point{816, 639}) {
+		t.Fatalf("100%%: %+v", got)
+	}
+}

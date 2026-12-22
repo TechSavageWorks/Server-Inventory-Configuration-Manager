@@ -125,6 +125,24 @@ func TestHistoryDrawer(t *testing.T) {
 		u.Resize(ui.Size{W: 1366, H: 768})
 		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "history-"+th.name)
 	}
+	// A very short, narrow window: the filter row wraps inside the drawer
+	// and the wheel scrolls the drawer to its last line.
+	small := ui.Size{W: 800, H: 480}
+	u.SetTheme(ui.Light)
+	u.Resize(small)
+	nativeuitest.Render(t, u, small, "history-small")
+	for _, w := range h.Children[0].Base().Children[1].Base().Children {
+		if b := w.Base().Bounds; b.Right() > h.Bounds.Right() {
+			t.Fatalf("a filter ends at %v of %v", b.Right(), h.Bounds.Right())
+		}
+	}
+	was2 := h.Bounds.Y
+	u.Dispatch(&ui.Event{Kind: ui.MouseWheel, Pos: ui.Point{X: h.kpis.Bounds.X + 20, Y: h.kpis.Bounds.Y + 10}, Wheel: -20})
+	if h.Bounds.Y >= was2 || h.count.Bounds.Bottom() > float64(small.H)-24 {
+		t.Fatalf("drawer at %v, was %v; last line ends at %v", h.Bounds.Y, was2, h.count.Bounds.Bottom())
+	}
+	nativeuitest.Render(t, u, small, "history-small-end")
+	u.Resize(ui.Size{W: 1366, H: 768})
 	// Export report for this migration writes the history report and
 	// opens its web page.
 	h.paneExport.OnClick()

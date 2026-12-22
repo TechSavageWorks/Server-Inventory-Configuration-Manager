@@ -127,6 +127,17 @@ func FitPlacement(p Placement) (Placement, bool) {
 	return Placement{Left: f.Left, Top: f.Top, Right: f.Right, Bottom: f.Bottom, Maximized: p.Maximized}, true
 }
 
+// leastTrack keeps the smallest window size within the work area.
+func leastTrack(least point, work rect) point {
+	if w := work.Right - work.Left; least.X > w {
+		least.X = w
+	}
+	if h := work.Bottom - work.Top; least.Y > h {
+		least.Y = h
+	}
+	return least
+}
+
 // fitRect shrinks r to fit work and moves it inside work.
 func fitRect(r, work rect) rect {
 	w, h := r.Right-r.Left, r.Bottom-r.Top

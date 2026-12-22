@@ -609,6 +609,9 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 			x.Invalidate()
 			return true
 		}
+		if l.maxOffset() <= 0 {
+			return false // nothing to scroll here: the screen may scroll
+		}
 		l.offset -= e.Wheel * l.RowH
 		l.clampOffset()
 		x.Invalidate()

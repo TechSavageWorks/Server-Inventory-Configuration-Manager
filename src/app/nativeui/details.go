@@ -415,6 +415,9 @@ func (l *TaskList) Event(x *Ctx, e *Event) bool {
 		l.hover = nil
 		x.Invalidate()
 	case MouseWheel:
+		if _, h := l.place(); h <= l.Bounds.H {
+			return false
+		}
 		l.offset -= e.Wheel * 20
 		l.clamp()
 		x.Invalidate()

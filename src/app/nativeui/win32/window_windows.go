@@ -662,7 +662,13 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 			getWindowRect(hwnd, &wr)
 			fw := (wr.Right - wr.Left) - (cr.Right - cr.Left)
 			fh := (wr.Bottom - wr.Top) - (cr.Bottom - cr.Top)
-			mm.MinTrackSize = point{int32(math.Round(w.opts.MinWidth*w.dpiScale)) + fw, int32(math.Round(w.opts.MinHeight*w.dpiScale)) + fh}
+			least := point{int32(math.Round(w.opts.MinWidth*w.dpiScale)) + fw, int32(math.Round(w.opts.MinHeight*w.dpiScale)) + fh}
+			// Scaling can make the least size larger than the screen
+			// (1366x768 at 150%): the window may then shrink to fit it.
+			if work, ok := monitorWork(call(pMonitorFromWindow, hwnd, 2)); ok {
+				least = leastTrack(least, work)
+			}
+			mm.MinTrackSize = least
 		}
 		return 0
 	case wmSetCursor:

@@ -61,7 +61,7 @@ func TestServers(t *testing.T) {
 	// The smallest window with the update bar over it (about 493 px for the
 	// screen): the pane shows its first values and main button, and the
 	// lines under it stay whole.
-	for _, z := range []ui.Size{{W: 850, H: 440}, {W: 740, H: 493}} { // 440 is shell.MinScreenH
+	for _, z := range []ui.Size{{W: 850, H: ui.MinScreenH}, {W: 740, H: 493}} {
 		u.Resize(z)
 		u.Layout()
 		if h := l.pane.Bounds.H; h < 125 {
