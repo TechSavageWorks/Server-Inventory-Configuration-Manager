@@ -40,6 +40,16 @@ func vsFileTouched(name string, changed, ran time.Time) bool {
 	return vsLateTimeExt[ext] || !changed.Before(ran.Add(-vsTouchedSlack))
 }
 
+// vsNeverCopied says whether the copy leaves a path out (vsRobocopyArgsFor).
+// Such a file is the target's own; its page file cannot even be opened.
+func vsNeverCopied(rel string, system bool) bool {
+	switch strings.ToLower(rel[strings.LastIndexByte(rel, '\\')+1:]) {
+	case "system volume information", "$recycle.bin", "pagefile.sys", "hiberfil.sys", "swapfile.sys":
+		return true
+	}
+	return system && vsIsSystemExcludedPath(rel)
+}
+
 // vsNeedsTouchedLook says whether that look is still due for a drive; it is
 // made once for each time the moved server ran, because a file copied again
 // has a new change time too.

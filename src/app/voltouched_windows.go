@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"path/filepath"
-	"strings"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -29,7 +28,7 @@ func (a *application) vsRecopyTouched(ctx context.Context, p vsPair) (bytes int6
 	a.vsSetPair(p.Letter, func(q *vsPair) { q.Note = "Looking for files that the moved server changed." })
 	var marked, failed int
 	err = vsSecuritySession(func() (err error) {
-		marked, failed, bytes, err = vsMarkTouched(ctx, p.Dest, ran)
+		marked, failed, bytes, err = vsMarkTouched(ctx, p.Dest, ran, p.System)
 		return err
 	})
 	a.vsSetPair(p.Letter, func(q *vsPair) {
@@ -50,7 +49,7 @@ func (a *application) vsRecopyTouched(ctx context.Context, p vsPair) (bytes int6
 
 // vsMarkTouched gives every such file below root vsTouchedTime. Links are not
 // followed: what they point to is not part of the copy.
-func vsMarkTouched(ctx context.Context, root string, ran time.Time) (marked, failed int, bytes int64, err error) {
+func vsMarkTouched(ctx context.Context, root string, ran time.Time, system bool) (marked, failed int, bytes int64, err error) {
 	ft := windows.NsecToFiletime(vsTouchedTime.UnixNano())
 	dirs := []string{""}
 	buf := make([]byte, 64<<10)
@@ -60,8 +59,8 @@ func vsMarkTouched(ctx context.Context, root string, ran time.Time) (marked, fai
 		var files []string
 		var sizes []int64
 		err := vsReadChangeTimes(ctx, filepath.Join(root, rel), buf, func(attr uint32, changed time.Time, size int64, name string) {
-			if rel == "" && (strings.EqualFold(name, "System Volume Information") || strings.EqualFold(name, "$RECYCLE.BIN")) {
-				return
+			if vsNeverCopied(filepath.Join(rel, name), system) {
+				return // this computer's own, which the copy never replaces
 			}
 			switch {
 			case attr&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && attr&windows.FILE_ATTRIBUTE_DIRECTORY != 0:

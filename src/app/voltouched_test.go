@@ -27,6 +27,11 @@ func TestWhichFilesAreCopiedAgainAfterARollback(t *testing.T) {
 			t.Errorf("%s changed %s: %v", c.name, c.changed, got)
 		}
 	}
+	for rel, want := range map[string]bool{"pagefile.sys": true, `a\$Recycle.Bin`: true, "System Volume Information": true, `a\b.txt`: false} {
+		if vsNeverCopied(rel, false) != want {
+			t.Errorf("%s: left out %v", rel, !want)
+		}
+	}
 	p := vsPair{Letter: "D", Dest: `X:\`, Recompare: true}
 	if !vsNeedsTouchedLook(p, ran) || vsNeedsTouchedLook(p, time.Time{}) {
 		t.Fatal("due once this computer ran as the moved server")

@@ -56,9 +56,13 @@ func TestFilesTheMovedServerChangedAreCopiedAgain(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(dest, `a\b\changed.txt`)); string(got) != "the target" {
 		t.Fatal("robocopy sees the change by itself, so the test proves nothing")
 	}
-	marked, failed, bytes, err := vsMarkTouched(context.Background(), dest, ran)
+	write(dest, "pagefile.sys", "its own")
+	marked, failed, bytes, err := vsMarkTouched(context.Background(), dest, ran, false)
 	if err != nil || failed != 0 || marked != 4 || bytes != 40 {
 		t.Fatalf("%d marked, %d failed, %d bytes: %v", marked, failed, bytes, err)
+	}
+	if info, err := os.Stat(filepath.Join(dest, "pagefile.sys")); err != nil || !info.ModTime().Equal(at) {
+		t.Fatal("the target's own page file was touched", err)
 	}
 	mirror()
 	for _, rel := range files {
