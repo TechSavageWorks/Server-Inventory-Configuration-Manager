@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -39,7 +41,12 @@ func TestTopFolderSecurityReachesAMountedVolume(t *testing.T) {
 		return err
 	}
 	t.Cleanup(func() {
-		_ = diskpart("select vdisk file=\"" + disk + "\"\r\ndetach vdisk\r\n")
+		// DiskPart can report a disk attached by an earlier run of it as
+		// detached, so the image is dismounted by its file.
+		vmPowerShell(t, "Dismount-DiskImage -ImagePath '"+strings.ReplaceAll(disk, "'", "''")+"' | Out-Null")
+		for i := 0; i < 50 && os.Remove(disk) != nil; i++ {
+			time.Sleep(200 * time.Millisecond)
+		}
 	})
 	if err := diskpart("create vdisk file=\"" + disk + "\" maximum=64 type=expandable\r\nselect vdisk file=\"" + disk + "\"\r\nattach vdisk\r\ncreate partition primary\r\nformat fs=ntfs quick\r\nassign mount=\"" + mount + "\"\r\n"); err != nil {
 		t.Fatal(err)
@@ -71,6 +78,7 @@ func TestTopFolderSecurityReachesAMountedVolume(t *testing.T) {
 		}
 		want = hash(source, 0)
 		folderBefore = hash(mount, windows.FILE_FLAG_OPEN_REPARSE_POINT)
+		t.Logf("without following, a trailing backslash opens the folder itself: %v", hash(mount+`\`, windows.FILE_FLAG_OPEN_REPARSE_POINT) == folderBefore)
 		if hash(top, 0) == want {
 			t.Error("the new volume already matches; the test proves nothing")
 		}
