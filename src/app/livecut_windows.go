@@ -1171,6 +1171,11 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	if why := lcPasswordNeeded(plan, a.serviceMode, hasPassword, carried["drives"]); why != "" {
 		return errors.New(why)
 	}
+	// The record of a finished cutover ends here, and with it the only proof
+	// that the moved server used these drives when nothing was prepared.
+	if v := a.livecut.View(); v != nil && v.Done {
+		a.vsDropOldMarks(job)
+	}
 	if err := a.livecut.Begin(agent, job, plan, time.Now()); err != nil {
 		return err
 	}

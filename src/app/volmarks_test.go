@@ -12,7 +12,7 @@ func TestMarksFromBeforeTheMovedServerRanAreForgotten(t *testing.T) {
 	ran := time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC)
 	pair := func(at time.Time) vsPair {
 		c := vsCursor{ID: "journal", Next: 10, Scope: "s", Checked: at}
-		return vsPair{Letter: "D", FileSystem: "NTFS", State: "done", LastPass: at, LastOK: at, Journal: c, FinalFrom: c, SecSweep: &vsSecSweep{At: at, Complete: true, Through: c}}
+		return vsPair{Letter: "D", FileSystem: "NTFS", State: "done", LastPass: at, LastOK: at, WholeAt: at, Journal: c, FinalFrom: c, SecSweep: &vsSecSweep{At: at, Complete: true, Through: c}}
 	}
 	before := pair(ran.Add(-time.Minute))
 	if ok, why := vsFinalEligible(before, "s", true, ""); !ok || !before.canUseJournal("s", ran) {
@@ -40,7 +40,7 @@ func TestMarksFromBeforeTheMovedServerRanAreForgotten(t *testing.T) {
 func TestAWholeCompareAfterARollbackIsNotForgotten(t *testing.T) {
 	ran := time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC)
 	c := vsCursor{ID: "journal", Next: 10, Scope: "s", Checked: ran.Add(time.Minute)}
-	p := vsPair{Letter: "D", FileSystem: "NTFS", State: "done", LastPass: c.Checked, LastOK: c.Checked, Journal: c, FinalFrom: c, SecSweep: &vsSecSweep{At: ran.Add(-time.Hour), Complete: true}}
+	p := vsPair{Letter: "D", FileSystem: "NTFS", State: "done", LastPass: c.Checked, LastOK: c.Checked, WholeAt: c.Checked, Journal: c, FinalFrom: c, SecSweep: &vsSecSweep{At: ran.Add(-time.Hour), Complete: true}}
 	files, perms := vsDropMarksBefore(&p, ran)
 	if files || !perms || p.SecSweep != nil {
 		t.Fatalf("files %v, permissions %v: %+v", files, perms, p)
@@ -56,5 +56,23 @@ func TestAWholeCompareAfterARollbackIsNotForgotten(t *testing.T) {
 	}
 	if say := vsDroppedMarksSay("D", false, false); say != "" {
 		t.Fatal(say)
+	}
+}
+
+// A job rolled back on an older version may have copied from the old position
+// since, which left a newer one behind: only a recorded whole compare counts.
+func TestANewerPositionAloneIsNoProofAfterARollback(t *testing.T) {
+	ran := time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC)
+	c := vsCursor{ID: "journal", Next: 10, Scope: "s", Checked: ran.Add(time.Hour)}
+	p := vsPair{Letter: "D", FileSystem: "NTFS", State: "done", LastPass: c.Checked, LastOK: c.Checked, Journal: c, FinalFrom: c}
+	for name, whole := range map[string]time.Time{"older version": {}, "compared before it": ran.Add(-time.Hour)} {
+		q := p
+		q.WholeAt = whole
+		if files, _ := vsDropMarksBefore(&q, ran); !files || q.Journal.ID != "" || q.FinalFrom.ID != "" {
+			t.Fatalf("%s: the newer position was trusted: %+v", name, q)
+		}
+	}
+	if files, _ := vsDropMarksBefore(&p, time.Time{}); files {
+		t.Fatal("a job that was never rolled back keeps its position")
 	}
 }

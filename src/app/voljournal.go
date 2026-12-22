@@ -41,22 +41,21 @@ func (p vsPair) canUseJournal(scope string, now time.Time) bool {
 	return !p.StagePending && p.Journal.usable(scope, now) && p.State == "done" && !p.LastOK.IsZero() && p.LastPass.Equal(p.LastOK) && !p.Resume && !p.Full && !p.SnapMissed && p.Failed == 0
 }
 
-// vsDropMarksBefore forgets the journal positions a drive copied up to before
-// ran, when this computer was prepared to start as the old server (rule 383).
+// vsDropMarksBefore forgets a drive's journal positions unless every file was
+// compared after ran, when this computer was prepared to start as the old server (rule 383).
 // The moved server may have written on the drive since, and the old server's
 // journal knows nothing of that: only comparing every file brings it back.
 // files says that a journal position went, so the next copy compares every
 // file; perms that only the older comparison of the permissions may have.
 func vsDropMarksBefore(q *vsPair, ran time.Time) (files, perms bool) {
-	old := func(c vsCursor) bool { return c.ID != "" && !c.Checked.After(ran) }
 	if ran.IsZero() {
 		return false, false
 	}
-	if old(q.Journal) {
-		q.Journal, files = vsCursor{}, true
-	}
-	if old(q.FinalFrom) {
-		q.FinalFrom, files = vsCursor{}, true
+	// The position's own time is no proof: a final copy from the journal
+	// gives it a new one, and versions before 3.6.50 made such copies from a
+	// position older than the rollback.
+	if !q.WholeAt.After(ran) && (q.Journal.ID != "" || q.FinalFrom.ID != "") {
+		q.Journal, q.FinalFrom, files = vsCursor{}, vsCursor{}, true
 	}
 	if q.SecSweep != nil && !q.SecSweep.At.After(ran) {
 		q.SecSweep, perms = nil, true

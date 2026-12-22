@@ -1306,6 +1306,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 				if mark.ID != "" {
 					q.FinalFrom = mark
 				}
+				if !incremental {
+					q.WholeAt = passStarted
+				}
 			} else {
 				q.Journal = vsCursor{}
 			}

@@ -43,7 +43,9 @@ func TestAFinalCopyFirstAfterARollbackComparesEveryFile(t *testing.T) {
 	p := &a.volsync.plan.Pairs[0]
 	p.FileSystem, p.State, p.LastPass, p.LastOK, p.Journal, p.FinalFrom = "NTFS", "done", at, at, mark, mark
 	// The rollback ran in an older version: only its record says that this
-	// computer was the moved server, and the marks are still there.
+	// computer was the moved server, and the marks are still there. One of
+	// them is newer: a final copy there went by the old position.
+	p.FinalFrom.Checked = time.Now().UTC()
 	if err := a.sfSaveRecord(sfRecord{Job: "j", PreparedAt: at.Add(time.Minute), Removed: true}); err != nil {
 		t.Fatal(err)
 	}
