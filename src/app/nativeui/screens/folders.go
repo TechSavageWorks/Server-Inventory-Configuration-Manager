@@ -65,7 +65,7 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 			f.OpenTool(id)
 		}
 	})
-	f.tiles = &StatTiles{Tiles: FfTiles, Counts: map[string]int{}, hover: -1}
+	f.tiles = &StatTiles{Dock: true, Tiles: FfTiles, Counts: map[string]int{}, hover: -1}
 	f.tiles.OnPick = func(k string) {
 		if f.filter == k || k == "all" {
 			f.filter = ""

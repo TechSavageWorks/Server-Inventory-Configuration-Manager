@@ -342,7 +342,7 @@ type Directory struct {
 func NewDirectory(api API) *Directory {
 	d := &Directory{api: api, Now: time.Now, byID: map[string]DxSource{}, results: map[string]*DxResult{}, busyRes: map[string]bool{}}
 	d.errLine = discError()
-	d.tiles = &StatTiles{Tiles: DxTiles, Counts: map[string]int{}, hover: -1, OnPick: func(k string) {
+	d.tiles = &StatTiles{Dock: true, Tiles: DxTiles, Counts: map[string]int{}, hover: -1, OnPick: func(k string) {
 		if k == "all" || d.filter == k {
 			k = ""
 		}

@@ -118,6 +118,11 @@ func TestSettingsWindow(t *testing.T) {
 	if sel := s.gen["roleDetect"]; sel.Bounds.W < ui.MeasureOf(&u.Ctx, sel, ui.Size{W: 1e9, H: 28}).W {
 		t.Fatalf("Find server roles select %v too narrow", sel.Bounds)
 	}
+	for k, sel := range s.gen {
+		if sel.Bounds.X != s.gen["roleDetect"].Bounds.X || sel.Bounds.W != s.gen["roleDetect"].Bounds.W {
+			t.Fatalf("%s select %v not lined up with Find server roles %v", k, sel.Bounds, s.gen["roleDetect"].Bounds)
+		}
+	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "settings-general")
 
 	// Changing a choice posts it, says so and the native window follows.

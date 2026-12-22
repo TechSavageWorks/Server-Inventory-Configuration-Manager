@@ -378,6 +378,7 @@ func (s *Settings) build() {
 // status line under them.
 func (s *Settings) buildGeneral() ui.Widget {
 	var rows []ui.Widget
+	peers := &[]*setRow{}
 	for i, r := range setGeneralRows {
 		key := r.key
 		sel := setSelect(r.opts, s.genValue(key, nil), nil)
@@ -386,7 +387,9 @@ func (s *Settings) buildGeneral() ui.Widget {
 		hint.Wrap, hint.LineHeight = true, 1.45
 		hint.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#5b6b80"), ui.TwinText) }
 		s.gen[key], s.genHint[key] = sel, hint
-		rows = append(rows, &setRow{name: r.name, hint: hint, ctl: sel, last: i == len(setGeneralRows)-1})
+		row := &setRow{name: r.name, hint: hint, ctl: sel, last: i == len(setGeneralRows)-1, peers: peers}
+		*peers = append(*peers, row)
+		rows = append(rows, row)
 	}
 	s.genStatus = newSetStatus()
 	s.genStatus.Say("Saved for your Windows account on this computer.", false)
@@ -654,6 +657,9 @@ type setRow struct {
 	ctl  ui.Widget
 	last bool
 	lbl  *ui.Label
+	// peers are the rows whose selects share one width, so the column's
+	// left edge stays straight when one choice needs more than 250 px.
+	peers *[]*setRow
 }
 
 const setRowCtlW, setRowGap = 250.0, 10.0
@@ -671,10 +677,16 @@ func (r *setRow) label() *ui.Label {
 func (r *setRow) leftW(x *ui.Ctx, w float64) float64 { return math.Max(80, w-r.ctlW(x, w)-setRowGap) }
 
 // ctlW is the select's 250 px, widened up to half the row when its
-// longest choice would not fit, so a choice is never cut to half its
-// words ("Automatically, inside running Windows VMs").
+// longest choice (or a peer row's) would not fit, so a choice is never
+// cut ("Automatically, inside running Windows VMs") and the selects keep
+// one left edge.
 func (r *setRow) ctlW(x *ui.Ctx, w float64) float64 {
 	need := ui.MeasureOf(x, r.ctl, ui.Size{W: math.Inf(1), H: 28}).W
+	if r.peers != nil {
+		for _, p := range *r.peers {
+			need = math.Max(need, ui.MeasureOf(x, p.ctl, ui.Size{W: math.Inf(1), H: 28}).W)
+		}
+	}
 	return math.Max(setRowCtlW, math.Min(math.Ceil(need), math.Floor(0.5*w)))
 }
 

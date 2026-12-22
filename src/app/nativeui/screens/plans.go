@@ -567,7 +567,19 @@ type StatTiles struct {
 	OnPick func(key string)
 	// Pressed is the tile shown as the list's filter (aria-pressed).
 	Pressed string
-	hover   int
+	// Dock marks tiles in a .dock-top summary bar: on a window 760 px tall
+	// or less they shrink to one line, count then label (the page's
+	// @media (max-height:760px) .dock-top .mp-stat rule).
+	Dock  bool
+	hover int
+}
+
+func (s *StatTiles) compact(x *ui.Ctx) bool {
+	if !s.Dock || x == nil {
+		return false
+	}
+	h := x.WindowSize().H
+	return h > 0 && h <= 760
 }
 
 var statTone = map[string][2]ui.Color{
@@ -579,8 +591,13 @@ var statTone = map[string][2]ui.Color{
 	"zero":    {ui.Hex("#f1f4f8"), ui.Hex("#e4e8ef")},
 }
 
-func (s *StatTiles) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 47.2} }
-func (s *StatTiles) Layout(_ *ui.Ctx, r ui.Rect)              { s.Bounds = r }
+func (s *StatTiles) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if s.compact(x) {
+		return ui.Size{W: avail.W, H: 30.3}
+	}
+	return ui.Size{W: avail.W, H: 47.2}
+}
+func (s *StatTiles) Layout(_ *ui.Ctx, r ui.Rect) { s.Bounds = r }
 
 func (s *StatTiles) rects() []ui.Rect {
 	n := float64(len(s.Tiles))
@@ -617,6 +634,15 @@ func (s *StatTiles) Paint(x *ui.Ctx, c ui.Canvas) {
 		ink := ui.Hex("#1b2942")
 		if n == 0 {
 			ink = ui.Hex("#52647c")
+		}
+		if s.compact(x) {
+			// One line: 14 px count, 6 px gap, label on its baseline.
+			vf, lf := t.SansFont(14, ui.WeightBold), t.SansFont(10.5, ui.WeightNormal)
+			num := formatCount(n)
+			ui.TextCentered(c, vf, t.Themed(ink, ui.TwinText), r.X+11, ui.Rect{X: r.X, Y: r.Y + 5, W: r.W, H: 20.3}, num)
+			lx := r.X + 11 + c.MeasureText(vf, num).W + 6
+			ui.TextCentered(c, lf, t.Themed(ui.Hex("#52647c"), ui.TwinText), lx, ui.Rect{X: r.X, Y: r.Y + 9, W: r.W, H: 15.2}, ui.TextFits(c, lf, tl[1], r.Right()-11-lx))
+			continue
 		}
 		vf, lf := t.SansFont(13.94, ui.WeightBold), t.SansFont(10.5, ui.WeightNormal)
 		ui.TextCentered(c, vf, t.Themed(ink, ui.TwinText), r.X+8, ui.Rect{X: r.X, Y: r.Y + 5.9, W: r.W, H: 20.2}, formatCount(n))
@@ -853,7 +879,7 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.adviceBox = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
 	s.adviceBox.Children = []ui.Widget{s.advice}
 	adviceBox := s.adviceBox
-	s.tiles = &StatTiles{Tiles: PlanTiles, Counts: map[string]int{}, hover: -1}
+	s.tiles = &StatTiles{Dock: true, Tiles: PlanTiles, Counts: map[string]int{}, hover: -1}
 	s.tiles.OnPick = s.showInJobs
 	s.sync = ui.SecondaryButton("Sync all now", "sync", s.syncAll)
 	s.pause = ui.SecondaryButton("Pause the whole plan", "pause", s.togglePause)

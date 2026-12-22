@@ -106,7 +106,7 @@ func rdChip(r RdServer) *ui.Chip {
 func NewServerList(api API) *ServerList {
 	s := &ServerList{api: api, Now: time.Now, byKey: map[string]*RdServer{}}
 	s.errLine = discError()
-	s.tiles = &StatTiles{Tiles: RdTiles, Counts: map[string]int{}, hover: -1, OnPick: func(k string) {
+	s.tiles = &StatTiles{Dock: true, Tiles: RdTiles, Counts: map[string]int{}, hover: -1, OnPick: func(k string) {
 		if k == "all" || s.filter == k {
 			k = ""
 		}
