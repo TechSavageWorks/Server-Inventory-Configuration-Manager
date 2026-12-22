@@ -252,12 +252,14 @@ type NewMigration struct {
 	net            map[string]*nwNet
 	filled         string
 	// pendingVMs are StartWithVMs' ids waiting for the inventory read.
-	pendingVMs   []string
-	opts         nwOpts
-	sizes        map[string]*VMSize
-	cx           *Cx
-	invVMs       []InvVM
-	planRaw      map[string]any
+	pendingVMs []string
+	opts       nwOpts
+	sizes      map[string]*VMSize
+	cx         *Cx
+	invVMs     []InvVM
+	planRaw    map[string]any
+	// rollingRep is vmRolling: the server's check of each rolling stage.
+	rollingRep   jv
 	startMode    string
 	startAt      string
 	waveMode     string
@@ -473,6 +475,7 @@ func (m *NewMigration) load(plans bool) {
 		var inv *NwInventory
 		var invVMs []InvVM
 		var planRaw map[string]any
+		var rolling jv
 		invErr := ""
 		key := fmt.Sprint(st.VMware.InventorySerial)
 		if err == nil && key != known {
@@ -493,10 +496,11 @@ func (m *NewMigration) load(plans bool) {
 					_ = json.Unmarshal(raw, &vv)
 					invVMs = vv.Inventory.VMs
 					var pr struct {
-						Plan map[string]any `json:"plan"`
+						Plan    map[string]any `json:"plan"`
+						Rolling jv             `json:"rolling"`
 					}
 					_ = json.Unmarshal(raw, &pr)
-					planRaw = pr.Plan
+					planRaw, rolling = pr.Plan, pr.Rolling
 				}
 			}
 		}
@@ -518,7 +522,7 @@ func (m *NewMigration) load(plans bool) {
 				m.mu.Unlock()
 				m.invErr = invErr
 				if inv != nil {
-					m.invVMs, m.planRaw = invVMs, planRaw
+					m.invVMs, m.planRaw, m.rollingRep = invVMs, planRaw, rolling
 					if inv.Inventory == nil {
 						m.inv = nil
 					} else {

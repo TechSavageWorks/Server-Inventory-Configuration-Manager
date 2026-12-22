@@ -261,6 +261,7 @@ func (m *NewMigration) renderRolling() {
 	}
 	m.add(formHelp("Each stage moves one wave and frees one ESXi host, which you then rebuild as a Hyper-V node and add to the cluster. Cut each wave over below when its stage comes; the next stage's VMs can move once the rebuilt node is in the cluster."))
 	for i, st := range m.inv.Plan.Rolling.Stages {
+		i := i
 		title := "Stage " + strconv.Itoa(i+1)
 		if st.Host != "" {
 			title += ": " + st.Host
@@ -289,11 +290,39 @@ func (m *NewMigration) renderRolling() {
 		} else {
 			text += "."
 		}
-		box := ui.VBox(4, ui.Text(title, 12.5, ui.WeightBold, ui.ToneText), formHelp(text))
+		head := ui.HBox(10, ui.Text(title, 12.5, ui.WeightBold, ui.ToneText))
+		head.Align = ui.AlignCenter
+		var rep jv
+		if l := m.rollingRep.a("stages"); i < len(l) {
+			rep = l[i]
+		}
+		if rep != nil {
+			worst := "ok"
+			for _, k := range []string{"source", "target"} {
+				switch rep.o(k).s("status") {
+				case "over":
+					worst = "over"
+				case "tight":
+					if worst != "over" {
+						worst = "tight"
+					}
+				}
+			}
+			head.Children = append(head.Children, vpStatusChip(worst))
+		}
+		box := ui.VBox(4, head, formHelp(text))
+		if rep != nil && len(rep.sa("localVms")) > 0 {
+			box.Children = append(box.Children, mpNote("On storage only this host has: "+strings.Join(rep.sa("localVms"), ", ")+". Move them first, or they go when the host is rebuilt.", ui.ToneWarn))
+		}
 		box.StyleFn = func(x *ui.Ctx) ui.Style {
 			return ui.Style{BorderW: 1, Radius: 8, Border: x.Theme.Line, Padding: ui.Uniform(8)}
 		}
 		m.add(box)
+	}
+	if m.OpenTool != nil {
+		hb := ui.SecondaryButton("Build Hyper-V hosts", "", func() { m.OpenTool("hvbuild") })
+		hb.Tooltip = "Draft the Hyper-V nodes from these ESXi hosts, in stage order"
+		m.add(mpRow(ui.SecondaryButton("Change the stages", "", func() { m.OpenTool("plan") }), hb))
 	}
 }
 
@@ -314,7 +343,8 @@ func (m *NewMigration) planPost(extra map[string]any, fail string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		var out struct {
-			Plan json.RawMessage `json:"plan"`
+			Plan    json.RawMessage `json:"plan"`
+			Rolling jv              `json:"rolling"`
 		}
 		err := api.Post(ctx, "/api/vmware/plan", body, &out)
 		m.post(func() {
@@ -324,6 +354,7 @@ func (m *NewMigration) planPost(extra map[string]any, fail string) {
 			} else {
 				m.errText = ""
 				m.setPlan(out.Plan)
+				m.rollingRep = out.Rolling
 				m.waves = map[string]int{}
 				if extra["suggest"] == true {
 					m.waveMode = "plan"
