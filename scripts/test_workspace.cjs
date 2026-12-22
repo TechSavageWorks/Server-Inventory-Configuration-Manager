@@ -1281,6 +1281,9 @@ const viaTask=async(f,sel)=>{
  assert(entry&&entry[1],'Missing Tasks pane for '+sel);
  const [l,pane,inSel]=entry;
  const suffix=inSel?'[data-dp-sel]':':not([data-dp-sel])';let t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]'+suffix).first();if(!(await t.count())){t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]').first();}if(!(await t.isVisible())){const more=f.page.locator('#'+pane+' .dp-tasks details.dp-task-more:not([open])>summary');if(await more.count()){await more.click();}}await t.click();};
+// The rollback window checks every 15 seconds; here every 1.5, so a check of it
+// stays short.
+const quickRollbackChecks=f=>f.page.evaluate(()=>{const real=window.setTimeout;window.setTimeout=(fn,ms,...rest)=>real(fn,ms===15000?1500:ms,...rest);});
 const changeCutoverSettings=async f=>{
  await viaTask(f,'#rpEdit');
  const settings=f.page.getByRole('dialog',{name:/^Change /}).getByRole('button',{name:'Cutover settings…',exact:true});
@@ -12955,7 +12958,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
  }finally{await f.close();}});
  await check('A target that never comes back after its cutover leaves the open job working: the page keeps asking for its state and few requests wait',async()=>{const f=await fixture(browser);try{
   // SIMM_AWAY_SECONDS=300 repeats the lab's five minutes; the limits are the same.
-  const seconds=Number(process.env.SIMM_AWAY_SECONDS||45);
+  const seconds=Number(process.env.SIMM_AWAY_SECONDS||25);
   const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
   const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'cut-over',rounds:9,recoveryPoint:iso(9e4),disks:[]}};
   const plan={agent:'ag1',job:'jobA',source:'OAK',user:'OAK\\Administrator',every:15,updated:iso(6e4),shutdown:true,restart:true,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true},{letter:'D',dest:'X:\\',state:'done',finalOk:true,lastFinal:true}]};
@@ -13787,7 +13790,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
     if(body.action==='leave'){Object.assign(state,{answering:false,moved:false,computer:'',powerReady:true,review:'offline'});}
     await r.fulfill({json:{ok:true,state:answer}});
   });
-  await goTool(f,'replicate');const p=f.page;
+  await quickRollbackChecks(f);await goTool(f,'replicate');const p=f.page;
   await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
   await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
   await p.locator('#lmWrites').selectOption('none');assert(await p.locator('#lmLeave').isEnabled());
@@ -13829,7 +13832,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
     const body=r.request().postDataJSON(),answer={...state};calls.push(body);if(slow&&body.action==='state'){await new Promise(go=>setTimeout(go,slow));}
     if(body.action==='state'){done++;}await r.fulfill({json:{ok:true,state:answer}});
   });
-  await goTool(f,'replicate');const p=f.page,$=id=>p.locator('#'+id);
+  await quickRollbackChecks(f);await goTool(f,'replicate');const p=f.page,$=id=>p.locator('#'+id);
   const checked=async n=>{const from=done;for(let i=0;i<180&&done<from+n;i++){await p.waitForTimeout(500);}await p.waitForTimeout(200);};
   await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
   await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
@@ -13843,7 +13846,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(!await $('lmIsolated').isChecked());assert.match(await $('lmStatus').textContent(),/state changed, so answer the questions above again/);
   await $('lmWrites').selectOption('saved');await $('lmIsolated').check();assert(await $('lmRollback').isEnabled());
   // A slow check that then finds no answer changes nothing.
-  slow=4000;Object.assign(state,{jobState:'',review:'unread',error:'Could not verify the source job'});await checked(1);
+  slow=1000;Object.assign(state,{jobState:'',review:'unread',error:'Could not verify the source job'});await checked(1);
   assert(await $('lmIsolated').isChecked());assert.equal(await $('lmWrites').inputValue(),'saved');assert(await $('lmRollback').isEnabled());assert.match(await $('lmStatus').textContent(),/last check got no answer/);
   Object.assign(state,old);await checked(1);assert(await $('lmIsolated').isChecked());assert.equal(await $('lmWrites').inputValue(),'saved');
   // Two in a row are a change.
