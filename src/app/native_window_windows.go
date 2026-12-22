@@ -689,6 +689,8 @@ func (app *application) openNativeWindow(address string) bool {
 				fv.Post = w.Post
 				vp.Post = w.Post
 				disc.SetPost(w.Post, relayout)
+				// The first area's tool (Discovery > Servers) shows at once.
+				show()
 				jobs.Background()
 				jobsNet.Start()
 				app.mu.Lock()

@@ -54,7 +54,12 @@ type List struct {
 	GroupOf    func(key string) string
 	GroupTitle func(group string) string
 
-	offset   float64
+	offset float64
+	// scrollX moves the columns sideways when they are wider than the
+	// list (the page's .table-wrap overflow-x: auto); hdrag drags its bar.
+	scrollX  float64
+	hdrag    bool
+	hgrab    float64
 	order    []string
 	hoverRow int
 	drag     *listDrag
@@ -203,6 +208,52 @@ func (l *List) Layout(_ *Ctx, r Rect) {
 	l.Bounds = r
 	l.Order()
 	l.clampOffset()
+	l.scrollX = math.Max(0, math.Min(l.scrollX, l.hmax()))
+}
+
+// contentW is the columns' full width, the last at its least.
+func (l *List) contentW() float64 {
+	w := 0.0
+	if l.Checks {
+		w += ListCheckW
+	}
+	last := l.lastShown()
+	for i, c := range l.Columns {
+		if c.Hidden {
+			continue
+		}
+		cw := c.Width
+		if i == last || cw <= 0 {
+			cw = c.minW()
+		}
+		w += cw
+	}
+	return w
+}
+
+// viewW is the width the columns show in (the vertical bar's room left
+// out when the rows overflow, counted without the sideways bar).
+func (l *List) viewW() float64 {
+	w := l.Bounds.W
+	if l.RowH*float64(len(l.order)) > l.Bounds.H-ListHeadH {
+		w -= listScrollW
+	}
+	return w
+}
+
+// hmax is how far the columns scroll sideways; 0 when they fit.
+func (l *List) hmax() float64 { return math.Max(0, l.contentW()-l.viewW()) }
+
+// hthumb is the sideways bar's thumb along the bottom (zero when the
+// columns fit).
+func (l *List) hthumb() Rect {
+	m := l.hmax()
+	if m <= 0 {
+		return Rect{}
+	}
+	vw := l.viewW()
+	w := math.Max(24, vw*vw/(vw+m))
+	return Rect{l.Bounds.X + (vw-w)*l.scrollX/m, l.Bounds.Bottom() - listScrollW, w, listScrollW}
 }
 
 // gutter is the room kept at the right for the scroll bar: only while the
@@ -216,7 +267,7 @@ func (l *List) gutter() float64 {
 
 // colRects returns each column's rectangle in the header row.
 func (l *List) colRects() []Rect {
-	x := l.Bounds.X
+	x := l.Bounds.X - l.scrollX
 	if l.Checks {
 		x += ListCheckW
 	}
@@ -278,7 +329,11 @@ func (c *ListColumn) minW() float64 {
 }
 
 func (l *List) body() Rect {
-	return Rect{l.Bounds.X, l.Bounds.Y + ListHeadH, l.Bounds.W, math.Max(0, l.Bounds.H-ListHeadH)}
+	h := l.Bounds.H - ListHeadH
+	if l.hmax() > 0 {
+		h -= listScrollW
+	}
+	return Rect{l.Bounds.X, l.Bounds.Y + ListHeadH, l.Bounds.W, math.Max(0, h)}
 }
 
 func (l *List) maxOffset() float64 {
@@ -337,7 +392,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		}
 		c.FillRect(Rect{row.X, row.Bottom() - 1, row.W, 1}, t.LineToken)
 		if l.Checks {
-			paintTick(x, c, Rect{row.X + (ListCheckW-15)/2, row.Y + (row.H-15)/2, 15, 15}, l.Checked[key])
+			paintTick(x, c, Rect{row.X - l.scrollX + (ListCheckW-15)/2, row.Y + (row.H-15)/2, 15, 15}, l.Checked[key])
 		}
 		for ci, col := range l.Columns {
 			if col.Hidden {
@@ -378,8 +433,9 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	head := Rect{r.X, r.Y, r.W, ListHeadH}
 	c.FillRect(head, t.Surface2)
 	c.FillRect(Rect{head.X, head.Bottom() - 1, head.W, 1}, t.LineToken)
+	c.PushClip(head)
 	if l.Checks {
-		paintTick(x, c, Rect{head.X + (ListCheckW-15)/2, head.Y + (head.H-15)/2, 15, 15}, l.allChecked())
+		paintTick(x, c, Rect{head.X - l.scrollX + (ListCheckW-15)/2, head.Y + (head.H-15)/2, 15, 15}, l.allChecked())
 	}
 	hf := l.headFont()
 	for ci, col := range l.Columns {
@@ -417,6 +473,13 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		}
 	}
 
+	c.PopClip()
+
+	// Sideways bar.
+	if th := l.hthumb(); !th.Empty() {
+		c.FillRect(Rect{r.X, th.Y, l.viewW(), listScrollW}, t.Surface)
+		c.FillRoundRect(Rect{th.X + 2, th.Y + 1.5, th.W - 4, listScrollW - 3}, 2.5, t.LineStrong)
+	}
 	// Scroll bar.
 	if mo := l.maxOffset(); mo > 0 {
 		track := Rect{r.Right() - listScrollW, body.Y, listScrollW, body.H}
@@ -517,6 +580,14 @@ func (l *List) index(key string) int {
 func (l *List) Event(x *Ctx, e *Event) bool {
 	switch e.Kind {
 	case MouseMove:
+		if l.hdrag {
+			th := l.hthumb()
+			if track := l.viewW() - th.W; track > 0 {
+				l.scrollX = math.Max(0, math.Min(l.hmax(), (e.Pos.X-l.hgrab-l.Bounds.X)/track*l.hmax()))
+				x.Invalidate()
+			}
+			return true
+		}
 		if l.drag != nil {
 			col := l.Columns[l.drag.col]
 			col.Width = math.Max(col.minW(), l.drag.startW+e.Pos.X-l.drag.startX)
@@ -536,12 +607,33 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 		l.hoverRow = -1
 		x.Invalidate()
 	case MouseWheel:
+		if hm := l.hmax(); hm > 0 && (e.Shift() || e.Pos.Y >= l.Bounds.Bottom()-listScrollW) {
+			l.scrollX = math.Max(0, math.Min(hm, l.scrollX-e.Wheel*40))
+			x.Invalidate()
+			return true
+		}
 		l.offset -= e.Wheel * l.RowH
 		l.clampOffset()
 		x.Invalidate()
 		return true
 	case MouseDown:
 		x.Focus(l)
+		if th := l.hthumb(); !th.Empty() && e.Button == ButtonLeft && e.Pos.Y >= th.Y-2 {
+			if th.Inset(Insets{Top: -2}).Contains(e.Pos) {
+				l.hdrag, l.hgrab = true, e.Pos.X-th.X
+			} else {
+				// A press on the track pages toward it.
+				step := l.viewW() * 0.9
+				if e.Pos.X < th.X {
+					step = -step
+				}
+				l.scrollX = math.Max(0, math.Min(l.hmax(), l.scrollX+step))
+				x.Invalidate()
+				return true
+			}
+			x.Capture(l)
+			return true
+		}
 		if e.Button == ButtonLeft {
 			if g := l.gripAt(e.Pos); g >= 0 {
 				l.drag = &listDrag{col: g, startX: e.Pos.X, startW: l.colRects()[g].W}
@@ -551,6 +643,13 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 		}
 		return true
 	case MouseUp:
+		if l.hdrag {
+			l.hdrag = false
+			return true
+		}
+		if th := l.hthumb(); !th.Empty() && e.Pos.Y >= th.Y-2 {
+			return true
+		}
 		if l.drag != nil {
 			l.drag = nil
 			if l.OnWidths != nil {
@@ -573,7 +672,7 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 func (l *List) click(x *Ctx, e *Event) {
 	p := e.Pos
 	if p.Y < l.Bounds.Y+ListHeadH {
-		if l.Checks && p.X < l.Bounds.X+ListCheckW {
+		if l.Checks && p.X < l.Bounds.X-l.scrollX+ListCheckW {
 			all := !l.allChecked()
 			for _, k := range l.order {
 				if !IsGroupRow(k) {
@@ -612,7 +711,7 @@ func (l *List) click(x *Ctx, e *Event) {
 	if IsGroupRow(key) {
 		return
 	}
-	if l.Checks && p.X < l.Bounds.X+ListCheckW && e.Button == ButtonLeft {
+	if l.Checks && p.X < l.Bounds.X-l.scrollX+ListCheckW && e.Button == ButtonLeft {
 		l.Checked[key] = !l.Checked[key]
 		if l.OnChecked != nil {
 			l.OnChecked()

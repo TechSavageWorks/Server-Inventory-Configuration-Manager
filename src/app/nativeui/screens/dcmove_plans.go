@@ -479,7 +479,7 @@ func (d *DomainControllers) doSchedule(p *DcPlan, phase, at string) {
 	}
 	d.sendPasswords(p, func() {
 		d.dialog(migrateDialog{Title: "Schedule " + name + "?",
-			Paras:    []string{dcPhaseWarn[phase], "It starts at " + FmtWhen(t.Format(time.RFC3339), d.Now(), false, false) + " while this application is open on this computer. If it cannot start then, it is cancelled with a note, never run late."},
+			Paras:    []string{dcPhaseWarn[phase], "It starts at " + FmtWhen(t.Format(time.RFC3339), d.Now(), false, false) + " while this application is open on this computer. If it cannot start then, it is canceled with a note, never run late."},
 			Expected: p.Name, Understand: "I understand: " + dcPhaseWarn[phase], Button: "Schedule", Path: "/api/dc/schedule",
 			Body: map[string]any{"id": p.ID, "phase": phase, "at": t.Format("2006-01-02T15:04")}})
 	})

@@ -190,7 +190,7 @@ func (m *Menu) rows() []Rect {
 func (m *Menu) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := m.Bounds
-	c.FillRoundRect(Rect{r.X, r.Y + 4, r.W, r.H}, 9, Hex("#00000033"))
+	BoxShadow(c, r, 9, 8, 24, Color{16, 24, 40, 36}) // 0 8px 24px rgba(16,24,40,.14)
 	c.FillRoundRect(r, 9, t.Panel)
 	c.StrokeRoundRect(r, 9, 1, t.Border)
 	c.PushClip(r.Inset(Uniform(1)))

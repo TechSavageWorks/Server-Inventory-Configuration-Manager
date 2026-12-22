@@ -52,7 +52,7 @@ type RvPreview struct {
 	Details  []string `json:"details"`
 }
 
-var rvStageNames = map[string]string{"review": "Compare changes", "seeding": "Find the reverse job", "copying": "Copy and freeze", "starting": "Check ownership", "client": "Test client access", "protection": "Restore protection", "complete": "Protection restored", "cancelled": "Return cancelled"}
+var rvStageNames = map[string]string{"review": "Compare changes", "seeding": "Find the reverse job", "copying": "Copy and freeze", "starting": "Check ownership", "client": "Test client access", "protection": "Restore protection", "complete": "Protection restored", "cancelled": "Return canceled"}
 
 var rvTargets = [][3]string{{"physical", "A physical server", "Or a VMware VM that boots from a CD/DVD image"}, {"hyperv", "A Hyper-V VM", "Boots the media in its own DVD drive"}, {"scale", "A Scale HyperCore VM", "VirtIO drivers are added to the media"}, {"nutanix", "A Nutanix AHV VM", "VirtIO drivers are added to the media"}, {"proxmox", "A Proxmox VE VM", "VirtIO drivers are added to the media"}}
 

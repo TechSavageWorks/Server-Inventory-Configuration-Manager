@@ -1148,7 +1148,7 @@ func (s *PlanSettings) askDelete() {
 		return
 	}
 	s.confirm("Delete the plan "+p.Name, "Delete plan",
-		"The plan stops syncing and its scheduled cutovers are cancelled. Copied disks and created VMs are left in place.",
+		"The plan stops syncing and its scheduled cutovers are canceled. Copied disks and created VMs are left in place.",
 		"I understand the plan "+p.Name+" is deleted and its schedules stop",
 		map[string]any{"action": "delete", "id": p.ID, "confirm": p.Name}, func() { s.selected = "" })
 }

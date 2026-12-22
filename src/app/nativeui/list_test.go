@@ -93,3 +93,44 @@ func TestListKeepsItsHeaderPinnedAndVirtualizes(t *testing.T) {
 		t.Fatalf("painted %d operations for 5000 rows; rows out of view must not be drawn", n)
 	}
 }
+
+// TestListScrollsSideways: columns wider than the list scroll sideways
+// with Shift+wheel or the bar along the bottom (Jobs at 1024x768).
+func TestListScrollsSideways(t *testing.T) {
+	l, _ := listFixture()
+	u, _ := newTestUI(l)
+	u.Resize(Size{400, 300})
+	if l.hmax() <= 0 || l.hthumb().Empty() {
+		t.Fatal("no sideways bar", l.contentW(), l.viewW())
+	}
+	x0 := l.colRects()[1].X
+	p := Point{200, 100}
+	u.Dispatch(&Event{Kind: MouseMove, Pos: p})
+	u.Dispatch(&Event{Kind: MouseWheel, Pos: p, Wheel: -1, Mods: ModShift})
+	if l.scrollX != 40 || l.colRects()[1].X != x0-40 {
+		t.Fatal("shift+wheel", l.scrollX, l.colRects()[1].X)
+	}
+	// Plain wheel still scrolls rows, not columns.
+	u.Dispatch(&Event{Kind: MouseWheel, Pos: p, Wheel: -1})
+	if l.scrollX != 40 {
+		t.Fatal("plain wheel moved columns")
+	}
+	// Drag the thumb to the far right end.
+	th := l.hthumb()
+	g := Point{th.X + 5, th.Y + 3}
+	u.Dispatch(&Event{Kind: MouseMove, Pos: g})
+	u.Dispatch(&Event{Kind: MouseDown, Pos: g, Button: ButtonLeft})
+	u.Dispatch(&Event{Kind: MouseMove, Pos: Point{1000, g.Y}})
+	u.Dispatch(&Event{Kind: MouseUp, Pos: Point{1000, g.Y}, Button: ButtonLeft})
+	if l.scrollX != l.hmax() {
+		t.Fatal("drag", l.scrollX, l.hmax())
+	}
+	if l.Selected != "" {
+		t.Fatal("a bar drag selected a row")
+	}
+	// Wide enough: no bar, nothing moved.
+	u.Resize(Size{1305, 400})
+	if l.hmax() != 0 || l.scrollX != 0 || !l.hthumb().Empty() {
+		t.Fatal("fits", l.hmax(), l.scrollX)
+	}
+}

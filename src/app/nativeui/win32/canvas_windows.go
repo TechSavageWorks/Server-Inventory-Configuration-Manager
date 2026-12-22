@@ -5,6 +5,7 @@ package win32
 import (
 	"math"
 	"runtime"
+	"sort"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -27,6 +28,9 @@ type gdiFont struct {
 	big uintptr
 	adv map[uint16]float64
 	px  float64 // device pixels per design unit
+	// hint caches the hinted whole-pixel advances of h, the widths GDI
+	// draws each glyph's ink for.
+	hint map[uint16]int32
 }
 
 // designEm is the pixel size of the measuring font: the em of Segoe UI and
@@ -368,12 +372,12 @@ func (c *canvas) MeasureText(f nativeui.Font, s string) nativeui.Size {
 	if len(u) == 0 {
 		return nativeui.Size{W: 0, H: h}
 	}
-	if adv, ok := c.advances(c.dc, g, u); ok {
-		w := 0.0
-		for _, a := range adv {
+	if steps, ok := c.steps(c.dc, g, u, 0); ok {
+		w := int32(0)
+		for _, a := range steps {
 			w += a
 		}
-		return nativeui.Size{W: w / c.scale, H: h}
+		return nativeui.Size{W: float64(w) / c.scale, H: h}
 	}
 	old := call(pSelectObject, c.dc, g.h)
 	var sz struct{ CX, CY int32 }
@@ -489,6 +493,117 @@ func (c *canvas) advances(dc uintptr, g *gdiFont, u []uint16) ([]float64, bool) 
 	return out, true
 }
 
+// hinted is the whole-pixel advance GDI gives ch in the drawing font.
+func (c *canvas) hinted(dc uintptr, g *gdiFont, ch uint16) int32 {
+	if w, ok := g.hint[ch]; ok {
+		return w
+	}
+	if g.hint == nil {
+		g.hint = map[uint16]int32{}
+	}
+	old := call(pSelectObject, dc, g.h)
+	var w int32
+	call(pGetCharWidth32W, dc, uintptr(ch), uintptr(ch), uintptr(unsafe.Pointer(&w)))
+	call(pSelectObject, dc, old)
+	g.hint[ch] = w
+	return w
+}
+
+// steps are the device-pixel advances text is drawn and measured with.
+// Glyph positions rounded from the natural (unhinted) widths alone put
+// GDI's hinted glyphs 1 px too close or too far apart at random, which
+// read as "Howfar" and "y ou" on a real screen. So each glyph starts
+// from its hinted width (what its ink needs), and the line is then
+// brought to the natural length the page lays out: pixels are taken
+// first from the glyphs hinting widened most (never more than one each,
+// never from a space), and pixels are added first to spaces (up to two
+// each), then to the glyphs hinting narrowed most. A space never ends
+// up narrower than its hinted width.
+func (c *canvas) steps(dc uintptr, g *gdiFont, u []uint16, spacing float64) ([]int32, bool) {
+	adv, ok := c.advances(dc, g, u)
+	if !ok {
+		return nil, false
+	}
+	n := len(u)
+	out := make([]int32, n)
+	nat := 0.0
+	sum := int32(0)
+	for i, ch := range u {
+		h := c.hinted(dc, g, ch)
+		if h <= 0 {
+			h = int32(math.Round(adv[i]))
+		}
+		out[i] = h
+		sum += h
+		nat += adv[i]
+	}
+	sp := c.d(spacing)
+	if sp != 0 {
+		// Letter-spacing: the natural positions plus spacing, rounded once.
+		pos, prev := 0.0, 0.0
+		for i := range out {
+			pos += adv[i] + sp
+			r := math.Round(pos)
+			out[i] = int32(math.Max(float64(out[i]-1), r-prev))
+			prev += float64(out[i])
+		}
+		return out, true
+	}
+	diff := int32(math.Round(nat)) - sum
+	isSpace := func(ch uint16) bool { return ch == ' ' || ch == 0xA0 }
+	// Glyph order for adjusting: by how far hinting moved them.
+	order := make([]int, 0, n)
+	for i := range u {
+		order = append(order, i)
+	}
+	byGap := func(sign float64) {
+		sort.SliceStable(order, func(a, b int) bool {
+			ga := (float64(out[order[a]]) - adv[order[a]]) * sign
+			gb := (float64(out[order[b]]) - adv[order[b]]) * sign
+			return ga > gb
+		})
+	}
+	if diff < 0 {
+		byGap(1)
+		for _, i := range order {
+			if diff == 0 {
+				break
+			}
+			if isSpace(u[i]) || out[i] <= 1 || float64(out[i]) <= adv[i] {
+				continue
+			}
+			out[i]--
+			diff++
+		}
+		return out, true
+	}
+	for round := 0; round < 2 && diff > 0; round++ {
+		for i, ch := range u {
+			if diff == 0 {
+				break
+			}
+			if isSpace(ch) {
+				out[i]++
+				diff--
+			}
+		}
+	}
+	if diff > 0 {
+		byGap(-1)
+		for _, i := range order {
+			if diff == 0 {
+				break
+			}
+			if isSpace(u[i]) {
+				continue
+			}
+			out[i]++
+			diff--
+		}
+	}
+	return out, true
+}
+
 // pixel reads the back buffer, for blending translucent text over what is there.
 func (c *canvas) pixel(x, y int32) nativeui.Color {
 	if c.bits == nil || x < 0 || y < 0 || x >= c.w || y >= c.h {
@@ -547,16 +662,7 @@ func (c *canvas) TextSpaced(f nativeui.Font, orig nativeui.Color, x, y float64, 
 	call(pSetBkMode, hdc, transparentBk)
 	call(pSetTextColor, hdc, uintptr(uint32(col.R)|uint32(col.G)<<8|uint32(col.B)<<16))
 	var lpDx uintptr
-	if adv, ok := c.advances(hdc, g, u); ok {
-		// Place each glyph at its natural position, rounded to the pixel.
-		steps := make([]int32, len(u))
-		pos, prev := 0.0, 0.0
-		for i, a := range adv {
-			pos += a + c.d(spacing)
-			r := math.Round(pos)
-			steps[i] = int32(r - prev)
-			prev = r
-		}
+	if steps, ok := c.steps(hdc, g, u, spacing); ok {
 		lpDx = uintptr(unsafe.Pointer(&steps[0]))
 		defer runtime.KeepAlive(steps)
 	}
