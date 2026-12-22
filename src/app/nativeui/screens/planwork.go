@@ -37,14 +37,24 @@ type PlanVMMore struct {
 	Placement      *Placement     `json:"placement"`
 	Test           *struct {
 		Name  string `json:"name"`
+		VMID  string `json:"vmId"`
 		Error string `json:"error"`
 	} `json:"test"`
 	Gate *struct {
-		Blocks  []string `json:"blocks"`
-		Running bool     `json:"running"`
-		Test    bool     `json:"test"`
+		Blocks    []string `json:"blocks"`
+		Running   bool     `json:"running"`
+		Test      bool     `json:"test"`
+		Skipped   string   `json:"skipped"`
+		CheckedAt string   `json:"checkedAt"`
+		Notes     []string `json:"notes"`
 	} `json:"gate"`
-	TestCheck *struct {
+	// RDM is "leave" when physical-mode RDMs stay out of the copy, with
+	// PassThrough the host disks the new VM gets; ResetCBT is set when the
+	// next round resets change tracking (mpStateCell).
+	RDM         string         `json:"rdm"`
+	PassThrough map[string]any `json:"passThrough"`
+	ResetCBT    bool           `json:"resetCbt"`
+	TestCheck   *struct {
 		State string `json:"state"`
 	} `json:"testCheck"`
 	Verify *struct {

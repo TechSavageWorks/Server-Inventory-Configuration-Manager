@@ -48,6 +48,8 @@ type Jobs struct {
 	OpenTask func(which string)
 	// OpenRollback shows a cutover in Roll back (vaOpenRollback).
 	OpenRollback func(id string)
+	// OpenSettings opens Help > Settings at a tab (production, vddk).
+	OpenSettings func(tab string)
 	// OpenInDiscovery shows a VM in Virtualization Platforms.
 	OpenInDiscovery func(name string)
 	// OpenGuest opens Prepare and fix up preset on a new VM and the Hyper-V
@@ -764,6 +766,7 @@ func (j *Jobs) showPane() {
 			}
 		}
 		if r.Kind == "plan" {
+			lines = append(lines, j.planStateLines(r)...)
 			lines = append(lines, j.planVMFacts(r)...)
 			if rb := j.rckBox(r); rb != nil {
 				lines = append(lines, rb)

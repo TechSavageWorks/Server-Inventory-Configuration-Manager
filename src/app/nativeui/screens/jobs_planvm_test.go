@@ -14,7 +14,7 @@ import (
 type planVMAPI struct{ fakeAPI }
 
 const planVMPlans = `{"plans":[{"id":"p1","name":"Head Office","settings":{"node":"HV01","keepMac":true,"syncMinutes":60,"newIdentity":false},"vms":[
- {"id":"v8","name":"WEB03","state":"failed","seeded":true,"method":"offline","overrides":{"keepMac":false,"syncMinutes":15}},
+ {"id":"v8","name":"WEB03","state":"failed","seeded":true,"method":"offline","overrides":{"keepMac":false,"syncMinutes":15},"held":"Held: the datastore has less than 10% free.","error":"The VM's files are encrypted. Tick Eject CD/DVD and floppy images in the plan settings.","gate":{"blocks":["SQL Server database Sales is not online."]},"rdm":"leave","passThrough":{"F:":"3"}},
  {"id":"v9","name":"APP04","state":"done","seeded":true}]}],
  "switches":[{"name":"vSwitch-LAN"},{"name":"Test-Isolated"}]}`
 
@@ -79,6 +79,26 @@ func TestJobsPlanVMDetails(t *testing.T) {
 			t.Fatalf("no task %q", want)
 		}
 	}
+	for _, want := range []string{"Held: the datastore", "Production protection settings", "Copied at its cutover, while shut down", "Copy it while it runs instead", "host disk 3 for F:", "Cutover stopped by the old server's checks", "SQL Server database Sales is not online.", "Check the old server again", "Cut over without the checks", "Reset change tracking and copy every block…", "Eject the CD/DVD images and copy again"} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("state cell missing %q", want)
+		}
+	}
+	tab := ""
+	j.OpenSettings = func(s string) { tab = s }
+	findLinkText(j.body, "Production protection settings").OnClick()
+	if tab != "production" {
+		t.Fatal("production settings")
+	}
+	findButton(j.body, "Check the old server again").OnClick()
+	q.drain(func() bool { return len(api.posted()) >= 1 })
+	if p := api.posted()[0]; p["action"] != "checkGate" || p["id"] != "p1" {
+		t.Fatalf("gate %v", p)
+	}
+	api.mu.Lock()
+	api.posts = nil
+	api.mu.Unlock()
+	q.flush()
 	// A cut-over VM has no Settings… and says its settings were used.
 	j.list.Selected = "plan:p1|v9"
 	j.showPane()
@@ -127,4 +147,16 @@ func TestJobsPlanVMDetails(t *testing.T) {
 	if p := api.posted()[1]; p["action"] != "remove" || p["id"] != "p1" {
 		t.Fatalf("remove %v", p)
 	}
+}
+
+func findLinkText(w ui.Widget, text string) *ui.LinkButton {
+	if l, ok := w.(*ui.LinkButton); ok && l.Text == text {
+		return l
+	}
+	for _, c := range w.Base().Children {
+		if l := findLinkText(c, text); l != nil {
+			return l
+		}
+	}
+	return nil
 }

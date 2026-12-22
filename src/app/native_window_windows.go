@@ -549,6 +549,7 @@ func (app *application) openNativeWindow(address string) bool {
 			screens.OpenSettings(x, client, win.Post, tab, screens.SettingsOpts{Updates: upd, Applied: applyTheme, OpenAlerts: appMenu.Act["mbAlerts"]})
 		}
 	}
+	jobs.OpenSettings = openSettings
 	upd.Ctx = ctxOf
 	// The page's short pop-up notices (#appNotice) as native toasts.
 	upd.Notice = toasts.Notice
