@@ -2657,6 +2657,7 @@ func (a *application) stopServer() {
 func (a *application) idleMonitor() {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+	windowSeen, looks := false, 0
 	for {
 		select {
 		case <-ticker.C:
@@ -2669,9 +2670,7 @@ func (a *application) idleMonitor() {
 			idleFor := time.Since(a.lastClientActivity)
 			// Rule 378: a page that waits for an answer is open, and a live
 			// cutover or rollback under way on the servers needs this window.
-			if cutting || a.pageWaitingLocked() || time.Now().Before(a.moveHoldUntil) {
-				idleFor = 0
-			}
+			held := cutting || a.pageWaitingLocked() || time.Now().Before(a.moveHoldUntil)
 			activeCommand := a.cmd
 			// The built-in window's close is authoritative; a minimized window's
 			// throttled page must not be mistaken for a closed one.
@@ -2700,11 +2699,13 @@ func (a *application) idleMonitor() {
 			if !a.uiReady {
 				limit = idleStartupGrace
 			}
+			painted := a.uiReady
 			a.mu.Unlock()
-			if idleFor > limit && a.browserWindowOpen() {
-				continue
+			if painted && !windowSeen && looks < 24 {
+				looks++
+				windowSeen = a.browserWindowOpen()
 			}
-			if idleFor > limit {
+			if idleCloseNow(idleFor, limit, held, windowSeen, a.browserWindowOpen) {
 				if running {
 					a.mu.Lock()
 					a.state.CancelRequested = true
@@ -2721,6 +2722,15 @@ func (a *application) idleMonitor() {
 			return
 		}
 	}
+}
+
+// idleCloseNow says whether the application closes itself. An open window
+// always keeps it. held is a cutover or rollback on the servers, or a page that
+// waits for an answer: they count only while it is not certain that the window
+// was closed, because a person who closed it is done with it, and an
+// application that stays then keeps its file in use (rule 378).
+func idleCloseNow(idleFor, limit time.Duration, held, windowSeen bool, windowOpen func() bool) bool {
+	return idleFor > limit && (!held || windowSeen) && !windowOpen()
 }
 
 // pageRequest notes one request of the page for as long as it is answered.

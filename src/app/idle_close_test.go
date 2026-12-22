@@ -133,3 +133,27 @@ func TestIdleCloseWaitsForACutoverOnATarget(t *testing.T) {
 		t.Fatal("the target restarts a second time after its cutover: the window stays for a while, not for good")
 	}
 }
+
+// Lab, 2026-12-22: after a rollback the application stayed running for 20
+// minutes although its window was closed.
+func TestIdleCloseFollowsAClosedWindow(t *testing.T) {
+	limit := time.Minute
+	for _, c := range []struct {
+		name             string
+		idle             time.Duration
+		held, seen, open bool
+		want             bool
+	}{
+		{"asked a moment ago", 30 * time.Second, false, true, false, false},
+		{"closed", 2 * time.Minute, false, true, false, true},
+		{"closed after a rollback step", 2 * time.Minute, true, true, false, true},
+		{"open but silent", 2 * time.Minute, false, true, true, false},
+		{"open during a cutover", 2 * time.Minute, true, true, true, false},
+		{"window never found, a cutover runs", 2 * time.Minute, true, false, false, false},
+		{"window never found, nothing runs", 2 * time.Minute, false, false, false, true},
+	} {
+		if got := idleCloseNow(c.idle, limit, c.held, c.seen, func() bool { return c.open }); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
