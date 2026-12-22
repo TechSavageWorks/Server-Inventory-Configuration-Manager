@@ -292,7 +292,7 @@ func (w *cutWin) build(j RpJob) {
 	w.why = formHelp("")
 	w.iso = formHelp("")
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
-	w.status.Wrap = true
+	w.status.Wrap, w.status.Hidden = true, true
 	w.more = newFailDetails(func() *ui.Ctx { return r.ctx })
 	w.stayed = ui.NewCheckbox("The old server stayed off and was not used since its last copy", false, func(bool) { w.sync() })
 	w.stayed.Wrap = true
@@ -320,7 +320,7 @@ func (w *cutWin) build(j RpJob) {
 }
 
 func (w *cutWin) say(t string, bad bool) {
-	w.status.Text = t
+	w.status.Text, w.status.Hidden = t, t == ""
 	w.more.set(nil)
 	w.status.Tone = ui.ToneMuted
 	if bad {
@@ -477,6 +477,7 @@ func (w *cutWin) sync() {
 	if strings.TrimSpace(w.at.Value) != "" && !okAt && pl == nil {
 		w.why.Text = strings.TrimSpace(why + " Type the date and time like 2026-12-22 6:00 PM.")
 	}
+	w.why.Hidden = w.why.Text == ""
 	w.iso.Hidden = true
 	if iso := r.isoFor(w.agent, w.job); iso != nil {
 		w.iso.Hidden = false
