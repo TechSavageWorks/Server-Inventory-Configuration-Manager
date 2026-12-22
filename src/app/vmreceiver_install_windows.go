@@ -39,16 +39,32 @@ func vmReceiverInstallFolderProblem(folder string) string {
 	return ""
 }
 
+// vmReceiverKeptSettings is the folder and port the installed service uses.
+// port stays as asked when it is not the default one.
+func vmReceiverKeptSettings(dir string, port int) (string, int) {
+	data, err := os.ReadFile(filepath.Join(dir, "service.json"))
+	var saved vmReceiverServiceConfig
+	if err != nil || json.Unmarshal(data, &saved) != nil || saved.Folder == "" {
+		return "", port
+	}
+	if port == vmReceiverDefaultPort && saved.Port >= 1024 && saved.Port <= 65535 {
+		port = saved.Port
+	}
+	return saved.Folder, port
+}
+
 func runVMReceiverServiceInstall(args []string) int {
 	vmReceiverConsole()
 	folder, port := "", vmReceiverDefaultPort
-	issueKey, rotateKey := false, false
+	issueKey, rotateKey, requireKey := false, false, false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--issue-target-key":
 			issueKey = true
 		case "--rotate-target-key":
 			issueKey, rotateKey = true, true
+		case "--require-target-key":
+			issueKey, requireKey = true, true
 		case "--folder":
 			if i+1 < len(args) {
 				folder = args[i+1]
@@ -67,6 +83,11 @@ func runVMReceiverServiceInstall(args []string) int {
 		}
 	}
 	if folder == "" {
+		// Starting a target again without a folder keeps the folder and port
+		// it has, so nothing is typed twice (rule 372).
+		folder, port = vmReceiverKeptSettings(vmReceiverServiceDataDir(), port)
+	}
+	if folder == "" {
 		// Received on the drive Windows runs from (rule 199).
 		folder = replNonHostReceiveFolder(os.Getenv("SystemDrive"))
 	}
@@ -74,7 +95,7 @@ func runVMReceiverServiceInstall(args []string) int {
 		fmt.Fprintln(os.Stderr, "The receiver was not started: "+why+".")
 		return 2
 	}
-	identity, port, err := vmInstallReceiverServiceHere(filepath.Clean(folder), port, rotateKey)
+	identity, port, err := vmInstallReceiverServiceHere(filepath.Clean(folder), port, rotateKey, requireKey)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "The receiver was not started:", err)
 		return 1
@@ -101,9 +122,12 @@ func runVMReceiverServiceInstall(args []string) int {
 // vmInstallReceiverServiceHere keeps the service's identity when it has one
 // (so jobs that pinned it carry on), installs the service, sets it to start
 // with Windows and starts it.
-func vmInstallReceiverServiceHere(folder string, port int, rotateKey bool) (*vmReceiverIdentity, int, error) {
+func vmInstallReceiverServiceHere(folder string, port int, rotateKey, requireKey bool) (*vmReceiverIdentity, int, error) {
 	if !isAdministrator() {
 		return nil, 0, errors.New("the account is not an administrator on this computer")
+	}
+	if _, running := vmReceiverServiceStatus(); running && lcRecordRunning(vmReceiverServiceDataDir()) {
+		return nil, 0, errors.New(lcRunningText)
 	}
 	if err := os.MkdirAll(folder, 0755); err != nil {
 		return nil, 0, fmt.Errorf("the folder could not be made: %w", err)
@@ -125,7 +149,7 @@ func vmInstallReceiverServiceHere(folder string, port int, rotateKey bool) (*vmR
 	if installed, _ := vmReceiverServiceStatus(); installed {
 		vmControlReceiverService(false)
 	}
-	config := vmReceiverServiceConfig{Folder: folder, Port: port, Firewall: true, Discoverable: true}
+	config := vmReceiverServiceConfig{Folder: folder, Port: port, Firewall: true, Discoverable: true, RequireTargetKey: requireKey}
 	var holds []vmReceiverServiceHold
 	if data, err := os.ReadFile(filepath.Join(vmReceiverServiceDataDir(), "holds.json")); err == nil {
 		json.Unmarshal(data, &holds)

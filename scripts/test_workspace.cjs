@@ -286,7 +286,7 @@ async function fixture(browser,old=false){
    if(!['12','24'].includes(next.timeFormat||'12')){send(400,{ok:false,error:'Choose how times are shown: 12-hour or 24-hour.'});return;}
    if(!['','light','dark'].includes(next.theme||'')){send(400,{ok:false,error:'Choose the appearance: Follow Windows, Light or Dark.'});return;}
    if(!['','on','off'].includes(next.motion||'')){send(400,{ok:false,error:'Choose the animations: Automatic, On or Off.'});return;}
-   state.ui={schema:1,confirmStyle:next.confirmStyle,timeFormat:next.timeFormat||'12',theme:next.theme||'',motion:next.motion||''};send(200,{ok:true,ui:state.ui});return;
+   state.ui={schema:1,confirmStyle:next.confirmStyle,timeFormat:next.timeFormat||'12',theme:next.theme||'',motion:next.motion||'',strictSecurity:!!next.strictSecurity};send(200,{ok:true,ui:state.ui});return;
   }
   if(url.pathname==='/api/preferences'||url.pathname==='/api/start'){
    let body='';for await(const chunk of req)body+=chunk;
@@ -1704,7 +1704,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(!await f.page.locator('#rlForget').isDisabled());await f.page.locator('#rlForget').click();await f.page.waitForTimeout(1100);assert.equal(f.serverMoveCalls[4].action,'forget');assert(await f.page.locator('#rlSummary').isHidden());
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Scheduled tasks require individual approval even with Select all',async()=>{
+ await check('Stricter security: scheduled tasks require individual approval even with Select all',async()=>{
   for(const withPrinter of [false,true]){
    const f=await fixture(browser);try{
     const task={id:'tasks',title:'Scheduled tasks',description:'Select each task separately.',impact:'high',available:true,items:[
@@ -1734,6 +1734,40 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
    }finally{await f.close();}
   }
  });
+ await check('Scheduled tasks restore with Other settings unless Stricter security is on',async()=>{const f=await fixture(browser);try{
+  const task={id:'tasks',title:'Scheduled tasks',description:'Custom scheduled tasks.',impact:'normal',available:true,items:[
+   {id:'tasks:one',title:'Nightly export',detail:'',available:true,defaultSelected:true},{id:'tasks:two',title:'Weekly report',detail:'',available:true,defaultSelected:true}]};
+  f.setRestoreScan(()=>({components:[task],sameComputer:true,sourceComputer:'SRV-DEMO-01',bundle:{present:false}}));
+  f.state.restore.packages={lastCollection:latest,loadedReport:''};await goTool(f,'restore');
+  await f.page.waitForFunction(()=>!document.querySelector('#restoreUseLatest').disabled);
+  await f.page.locator('#restoreCatsAll').click();await f.page.locator('#restoreUseLatest').click();
+  await f.page.waitForFunction(()=>{const b=document.querySelector('input[data-restore-component="tasks"]');return b&&b.checked&&!b.disabled;});
+  assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'2 of 2 chosen');
+  await f.page.locator('input[data-restore-component="tasks"]').uncheck();assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'0 of 2 chosen');
+  await f.page.locator('input[data-restore-component="tasks"]').check();assert.equal(await f.page.locator('[data-restore-cat-count="other"]').textContent(),'2 of 2 chosen');
+ }finally{await f.close();}});
+ await check('Stricter security is an opt-in setting, and a target that needs its key has one button',async()=>{const f=await fixture(browser);try{
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();
+  const pick=f.page.locator('#strictSecuritySelect');assert.equal(await pick.inputValue(),'off','off unless chosen');
+  assert(/nothing has to be set up again/.test(await f.page.locator('#strictSecurityHint').textContent()));
+  await f.page.screenshot({path:out+'/settings-stricter-security.png'});
+  await pick.selectOption('on');await f.page.waitForFunction(()=>/Saved\. Stricter security: On/.test(document.querySelector('#settingsStatus').textContent));
+  assert.deepEqual(f.uiCalls,[{strictSecurity:true}]);assert(/must be set up again/.test(await f.page.locator('#strictSecurityHint').textContent()));
+  await pick.selectOption('off');await f.page.waitForFunction(()=>/Saved\. Stricter security: Off/.test(document.querySelector('#settingsStatus').textContent));
+  await f.page.locator('#settingsClose').click();
+  f.repl.targets=[{id:'t1',name:'HV-01',address:'192.0.2.50:44380',folder:'D:\\Replicas',live:{reachable:true,needsKey:true,error:'This target only accepts a separate key that this console does not have. Press Set up again on the target once.',info:{ok:true,folder:'D:\\Replicas'}}}];
+  await goTool(f,'replicate');await f.page.locator('[data-rp-view="targets"]').click();
+  const again=f.page.locator('#rpAgents [data-rp-target-again="t1"]');await again.waitFor();
+  assert(/Set up again/.test(await f.page.locator('#rpAgents [data-rp-target="t1"]').textContent()));
+  await f.page.locator('#rpAgents [data-rp-target="t1"]').click();await f.page.locator('#rpPane [data-rp-target-again="t1"]').waitFor({state:'attached'});
+  await f.page.screenshot({path:out+'/target-set-up-again.png'});
+  await again.click();await f.page.waitForSelector('#rpSetupFold[open]');
+  assert.equal(await f.page.locator('#rpTargetPushHost').inputValue(),'192.0.2.50','the address is filled in');
+  assert(await f.page.locator('#rpTargetAdminKey').isHidden(),'no key to type by default');
+  assert(/keeps its folder, port, certificate and jobs/.test(await f.page.locator('#rpTargetPushStatus').textContent()));
+  assert(!/--agent-add-console/.test(await f.page.content()),'the page never sends the person to a command line for a second console');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Restore onto a new server: bundle passphrase, changes for this server and account passwords',async()=>{const f=await fixture(browser);try{
   // Fictional bundle: the old server used 10.0.0.5 and drive E:, which this server lacks.
   f.setRestoreScan(data=>{const ok=data.passphrase==='correct horse battery'||(data.passphrase===''&&f.restoreCalls.scan.some(x=>x.passphrase==='correct horse battery'));const ip=(data.changes&&data.changes.ip&&data.changes.ip['10.0.0.5'])||'192.0.2.9';
@@ -1763,7 +1797,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  await check('Collection: Prepare this package for a new server sends the passphrase once and never saves it',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#exportPanel').evaluate(e=>e.open=true);
-  assert(/new protected bundle.*scheduled tasks.*same server/i.test(await f.page.locator('#cardBundle .option-desc').textContent()));
+  assert(/migration bundle.*scheduled tasks.*passphrase you choose/i.test(await f.page.locator('#cardBundle .option-desc').textContent()));
   assert(await f.page.locator('#bundlePassphrase').isDisabled(),'fields stay in place, turned off');const before=await f.page.locator('#startButton').boundingBox();
   await f.page.locator('#migrationBundle').check({force:true});const after=await f.page.locator('#startButton').boundingBox();assert.equal(before.y,after.y,'turning the bundle on moves nothing');
   assert(/at least 12/.test(await f.page.locator('#bundleWhy').textContent()));await f.page.locator('#startButton').click();assert.equal(f.started.length,0);

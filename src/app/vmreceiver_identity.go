@@ -26,7 +26,9 @@ type vmReceiverIdentity struct {
 	Certificate tls.Certificate
 	Thumbprint  string
 	Code        string
-	targetKey   string // Never include this in pairing media or source-agent records.
+	// targetKey always manages the Target Service. The pairing code does too,
+	// unless the service requires the key (Stricter security, rule 372).
+	targetKey string // Never include this in pairing media or source-agent records.
 }
 
 type vmReceiverIdentityFile struct {
@@ -58,8 +60,7 @@ func validTargetKey(key string) bool {
 	return err == nil
 }
 
-// Preserve existing disk pairings and the TLS certificate on upgrade. An
-// identity without an administration key can only authorize transfers.
+// Preserve existing pairings and the TLS certificate on upgrade.
 func (id *vmReceiverIdentity) ensureTargetKey() error {
 	if validTargetKey(id.targetKey) {
 		return nil

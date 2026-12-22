@@ -521,8 +521,8 @@ func TestReplicationAgentServerNeedsTheKeyAndPinnedCertificate(t *testing.T) {
 	} else {
 		for _, message := range []string{err.Error(), "Agent key refused. " + err.Error()} {
 			row := replAgentRow{ID: "source", Live: replAgentLive{Error: message}}
-			if replAgentKeyRefused(row) {
-				t.Fatal("an unenrolled console would try to pair automatically")
+			if !replAgentKeyRefused(row) {
+				t.Fatal("a replaced key must pair itself again")
 			}
 		}
 	}

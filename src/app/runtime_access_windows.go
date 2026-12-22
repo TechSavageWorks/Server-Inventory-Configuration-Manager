@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -18,8 +19,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Discovery files and the browser launch URL carry public routing information
-// only. A loopback address, a file under LocalAppData or a caller-supplied PID
+// Discovery files carry public routing information only. A loopback address, a file under LocalAppData or a caller-supplied PID
 // does not establish that a peer may operate the elevated application.
 type desktopAccessKey struct{}
 type desktopScope uint8
@@ -33,9 +33,26 @@ func (a *application) appHeader(r *http.Request) bool {
 	return a.token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-App-Token")), []byte(a.token)) == 1
 }
 
-// Only the initial document and the CLI need a Windows identity check. The
-// document supplies the in-memory header credential to subsequent requests.
-func desktopRequests(next http.Handler, verify func(*http.Request, desktopScope) bool) http.Handler {
+// windowURL is the address the application opens its own window at. The
+// launch key opens the page and nothing else: no request but GET / takes it.
+func (a *application) windowURL(address, profileID string) string {
+	return fmt.Sprintf("http://%s/?profile=%s&key=%s", address, profileID, a.launchKey)
+}
+
+func (a *application) opensWindow(r *http.Request) bool {
+	return a.launchKey != "" && subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("key")), []byte(a.launchKey)) == 1
+}
+
+// Only the initial document and the CLI need an identity check. The document
+// supplies the in-memory header credential to subsequent requests.
+//
+// The application's own window is known by its launch key, never by its
+// process: started elevated, Edge starts itself again without elevation and
+// its first process ends, and with another administrator's account it runs as
+// the person signed in to Windows. 3.6.45 refused those windows, so the
+// application did not open at all (rule 373). This holds with Stricter
+// security on too: a refused window could never turn the setting off.
+func (a *application) desktopRequests(next http.Handler, verify func(*http.Request, desktopScope) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var scope desktopScope
 		if r.Header.Get("X-SIMM-CLI") != "" {
@@ -44,6 +61,10 @@ func desktopRequests(next http.Handler, verify func(*http.Request, desktopScope)
 			}
 		} else if r.Method == http.MethodGet && r.URL.Path == "/" {
 			site := r.Header.Get("Sec-Fetch-Site")
+			if a.opensWindow(r) {
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), desktopAccessKey{}, desktopIndex)))
+				return
+			}
 			if (site == "" || site == "none" || site == "same-origin") && !r.URL.Query().Has("token") {
 				scope = desktopIndex
 			}
@@ -69,6 +90,9 @@ func verifyDesktopPeer(r *http.Request, scope desktopScope) bool {
 		return false
 	}
 	pid := desktopSocketOwner(remote, local)
+	if scope == desktopCLI && !strictSecurity.Load() {
+		return sameUserProgram(pid)
+	}
 	return trustedDesktopProcess(pid, scope == desktopCLI)
 }
 
@@ -147,6 +171,57 @@ func trustedDesktopProcess(pid uint32, cli bool) bool {
 	return token.IsElevated() || ownedWindowProcess(peer, time.Time{}, 8)
 }
 
+// sameUserProgram says whether a process is this program, started by this
+// Windows user. The command line then works from an ordinary prompt and from
+// Task Scheduler, as before 3.6.45; Stricter security also asks for an
+// administrator prompt in the same Windows session (rule 372).
+func sameUserProgram(pid uint32) bool {
+	if pid == 0 || !sameProgram(pid) {
+		return false
+	}
+	peer, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(peer)
+	var token windows.Token
+	if windows.OpenProcessToken(peer, windows.TOKEN_QUERY, &token) != nil {
+		return false
+	}
+	defer token.Close()
+	own, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return false
+	}
+	user, err := token.GetTokenUser()
+	return err == nil && own.User.Sid.Equals(user.User.Sid)
+}
+
+func processNameRefused(pid uint32) bool {
+	peer, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err == nil {
+		windows.CloseHandle(peer)
+	}
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED)
+}
+
+// sameProgram says whether a process runs this program's own file. An
+// ordinary prompt may ask this of the elevated application, but not read its
+// token.
+func sameProgram(pid uint32) bool {
+	peer, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(peer)
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	image, _, err := vmProcessImage(peer)
+	return err == nil && strings.EqualFold(filepath.Clean(image), filepath.Clean(self))
+}
+
 // Chromium delegates loopback requests to a sandboxed network process. Follow
 // only browser processes back to this running application, checking creation
 // times at every hop so a recycled PID cannot stand in for an older parent.
@@ -188,9 +263,15 @@ func cliTransport(endpoint cliEndpoint) *http.Transport {
 			return nil, err
 		}
 		pid := desktopSocketOwner(conn.RemoteAddr().(*net.TCPAddr), conn.LocalAddr().(*net.TCPAddr))
-		if int(pid) != endpoint.PID || !trustedDesktopProcess(pid, true) {
+		// The process id already matches the open application's. Windows
+		// may refuse to name an elevated program to an ordinary prompt.
+		trusted := sameProgram(pid) || processNameRefused(pid)
+		if strictSecurity.Load() {
+			trusted = trustedDesktopProcess(pid, true)
+		}
+		if int(pid) != endpoint.PID || !trusted {
 			conn.Close()
-			return nil, errors.New("the application endpoint did not match this elevated Windows session")
+			return nil, errors.New("the application endpoint is not this program: run the command line from the application's own file")
 		}
 		return conn, nil
 	}}

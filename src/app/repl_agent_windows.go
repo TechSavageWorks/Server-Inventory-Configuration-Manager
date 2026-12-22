@@ -484,11 +484,11 @@ func replRunWindowsAgent(ctx context.Context, events *eventlog.Log, log func(str
 
 // replInstallLocal installs this executable as the agent service on this
 // computer and prints the key and thumbprint to enter in the console.
-func replInstallLocal(port int, out io.Writer) error {
+func replInstallLocal(port int, replaceKeys bool, out io.Writer) error {
 	if !isAdministrator() {
 		return errors.New("run the command from an administrator prompt")
 	}
-	key, thumbprint, err := replInstallHere(port)
+	key, thumbprint, err := replInstallHere(port, replaceKeys)
 	if err != nil {
 		return err
 	}
@@ -500,7 +500,7 @@ func replInstallLocal(port int, out io.Writer) error {
 // computer and returns the new agent key (shown once, only its hash is kept)
 // and the agent's certificate thumbprint. The window's one-click install and
 // --agent-install both use it (AGENTS rule 123).
-func replInstallHere(port int) (string, string, error) {
+func replInstallHere(port int, replaceKeys bool) (string, string, error) {
 	if !isAdministrator() {
 		return "", "", errors.New("administrator rights are needed")
 	}
@@ -532,7 +532,7 @@ func replInstallHere(port int) (string, string, error) {
 		return "", "", err
 	}
 	os.Remove(filepath.Join(dir, replUninstallTag))
-	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), Console: "local install"}); err != nil {
+	if err := saveReplAgentConfig(dir, replInstallConfig(dir, port, key, replaceKeys)); err != nil {
 		return "", "", err
 	}
 	_, thumbprint, err := replAgentCertificate(dir)
@@ -782,6 +782,7 @@ func runReplAgentCommand(args []string) int {
 	case "--agent-install":
 		flags := flag.NewFlagSet("agent-install", flag.ContinueOnError)
 		port := flags.Int("port", replAgentPort, "TCP port")
+		replaceKeys := flags.Bool("replace-keys", false, "remove the other consoles' keys")
 		if err := flags.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -789,7 +790,7 @@ func runReplAgentCommand(args []string) int {
 			fmt.Fprintln(os.Stderr, "Choose a port from 1024 to 65535.")
 			return 2
 		}
-		if err := replInstallLocal(*port, os.Stdout); err != nil {
+		if err := replInstallLocal(*port, *replaceKeys, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "The agent was not installed:", err)
 			return 1
 		}

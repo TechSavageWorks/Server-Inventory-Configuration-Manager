@@ -110,6 +110,8 @@ type vmReceiverConfig struct {
 	// LeavePE is only available on the isolated, optical-only receiver.
 	// It powers off the guest, never restarts into a duplicate identity.
 	LeavePE func() error
+	// RequireTargetKey refuses the pairing code on /v1/target/* (rule 372).
+	RequireTargetKey bool
 	// TargetHandler serves authenticated /v1/target/* requests when this
 	// receiver runs on a Windows Target Service or GUI host.
 	TargetHandler http.Handler
@@ -135,16 +137,18 @@ type vmReceiver struct {
 	stopAll  context.CancelFunc
 	// passing counts passes on to the next receiver that still run; Stop
 	// waits for them so no copy stays open after it returns.
-	passing    sync.WaitGroup
-	folder     string
-	records    string
-	disks      map[string]vmReceiverDisk
-	code       string
-	targetKey  string
-	thumbprint string
-	server     *http.Server
-	listener   net.Listener
-	log        func(string)
+	passing   sync.WaitGroup
+	folder    string
+	records   string
+	disks     map[string]vmReceiverDisk
+	code      string
+	targetKey string
+	// requireTargetKey: the pairing code moves disks only (rule 372).
+	requireTargetKey bool
+	thumbprint       string
+	server           *http.Server
+	listener         net.Listener
+	log              func(string)
 
 	mu         sync.Mutex
 	sessions   map[string]*vmReceiverSession
@@ -599,7 +603,7 @@ func startVMReceiverWith(address string, config vmReceiverConfig, log func(strin
 		return nil, err
 	}
 	stopping, stopAll := context.WithCancel(context.Background())
-	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, targetKey: identity.targetKey, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, space: config.Space, version: config.Version, hostName: hostName, restart: config.Restart, leavePE: config.LeavePE, targetHandler: config.TargetHandler}
+	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, targetKey: identity.targetKey, requireTargetKey: config.RequireTargetKey, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, space: config.Space, version: config.Version, hostName: hostName, restart: config.Restart, leavePE: config.LeavePE, targetHandler: config.TargetHandler}
 	dir := folder
 	if dir == "" {
 		dir = records
@@ -855,15 +859,20 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	}
 	action := strings.TrimPrefix(request.URL.Path, vmReceiverAPI)
 	if strings.HasPrefix(action, "target/") {
-		// A transfer credential is neither an enrollment mechanism nor a fallback.
-		if r.authorized(request) {
-			vmReceiverError(w, http.StatusForbidden, "This pairing is for disk transfers only. Set up the Target Service with an administrator account.")
-			return
-		}
+		// The pairing code manages the target, as it does its disks. With
+		// Stricter security on, only the administration key does (rule 372).
 		auth := request.Header.Get("Authorization")
 		if !validTargetKey(r.targetKey) || subtle.ConstantTimeCompare([]byte(auth), []byte("Bearer "+r.targetKey)) != 1 {
-			vmReceiverError(w, http.StatusUnauthorized, "The Target Service administration key is missing or invalid.")
-			return
+			paired := r.authorized(request)
+			if paired && r.requireTargetKey {
+				vmReceiverError(w, http.StatusForbidden, targetKeyRequiredText)
+				return
+			}
+			if !paired {
+				time.Sleep(time.Second)
+				vmReceiverError(w, http.StatusUnauthorized, "the pairing code is wrong")
+				return
+			}
 		}
 		r.mu.Lock()
 		h := r.targetHandler

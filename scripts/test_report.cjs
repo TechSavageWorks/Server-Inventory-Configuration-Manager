@@ -13,8 +13,8 @@ const reportPolicy=main.match(/func \(a \*application\) handleCurrentReport[\s\S
 const appPolicy=main.match(/applicationPageCSP\s*=\s*"([^"]+)"/)[1];
 const appHTML=fs.readFileSync('src/app/index.html','utf8').replaceAll('__TOKEN__','report-fixture').replaceAll('__APP_VERSION__',version).replaceAll('__COLLECTOR_VERSION__',version);
 const report={status:'running',checks:[],data:'Synthetic only',limitations:['Browser rendering and actual report functions, without live server collection.']};
-let flavor='new',server,browser;const errors=[];let externalRequests=0;
-function state(){return {appVersion:version,collectorVersion:version,computerName:'DEMO-FS-01',isAdministrator:true,powerShellVersion:'5.1',logs:[],nextLogIndex:0,status:'idle',running:false,loadedReportAvailable:true,loadedReportPath:'Synthetic report',loadedReportName:'DEMO-FS-01',loadedReportPackage:'Synthetic package',loadedReportDocxPath:'Synthetic Word report',loadedReportSummaryPath:'Synthetic summary',loadedReportSerial:flavor==='new'?1:2,update:{status:'current',title:'Up to date',installedVersion:version,latestVersion:version,canCheck:true,notes:[]}};}
+let flavor='new',strictUI=false,server,browser;const errors=[];let externalRequests=0;
+function state(){return {ui:{schema:1,confirmStyle:'tick',strictSecurity:strictUI},appVersion:version,collectorVersion:version,computerName:'DEMO-FS-01',isAdministrator:true,powerShellVersion:'5.1',logs:[],nextLogIndex:0,status:'idle',running:false,loadedReportAvailable:true,loadedReportPath:'Synthetic report',loadedReportName:'DEMO-FS-01',loadedReportPackage:'Synthetic package',loadedReportDocxPath:'Synthetic Word report',loadedReportSummaryPath:'Synthetic summary',loadedReportSerial:flavor==='new'?1:2,update:{status:'current',title:'Up to date',installedVersion:version,latestVersion:version,canCheck:true,notes:[]}};}
 async function check(name,action){await action();report.checks.push({name,result:'passed'});console.log('PASS: '+name);}
 async function models(page){return page.evaluate(()=>Array.from(document.querySelectorAll('.report-section table')).map(table=>{
  const panel=table.closest('details'),heading=table.parentElement.previousElementSibling;
@@ -297,7 +297,11 @@ async function newContext(options={}){
   flavor='new';await app.goto(base+'/app');await app.locator('#tabButtonReport').click();const frame=app.frameLocator('#reportFrame');
   await frame.locator('html.embedded-report').waitFor();
   assert.strictEqual(await app.locator('#reportFrame').evaluate(f=>f.contentDocument),null);
-  assert.strictEqual(await app.locator('#reportFrame').getAttribute('sandbox'),'allow-scripts');
+  assert.strictEqual(await app.locator('#reportFrame').getAttribute('sandbox'),'allow-scripts allow-modals');
+  await frame.locator('body').evaluate(()=>{window.printed=0;window.print=()=>{window.printed++;};});
+  await frame.locator('.report-section.active').getByRole('button',{name:'Print section',exact:true}).click();
+  assert.equal(await frame.locator('body').evaluate(()=>window.printed),1,'Print section works in the viewer');
+  await frame.locator('body').evaluate(()=>window.dispatchEvent(new Event('afterprint')));
   assert.equal(await frame.locator('#appViewerScrollLayout').count(),0);assert(!(await frame.locator('.standalone-tools').isVisible()));
   await app.locator('#viewerSearchInput').fill('FINALROW-1500');await app.locator('#viewerSearchButton').click();await frame.locator('mark.app-viewer-current').waitFor({state:'visible'});
   assert.equal(await frame.locator('[data-title="Routing table"][open]').count(),1);await app.screenshot({path:path.join(directory,'report-embedded.png')});
@@ -306,8 +310,14 @@ async function newContext(options={}){
   flavor='old';await app.goto(base+'/app');await app.locator('#tabButtonReport').click();const frame=app.frameLocator('#reportFrame');await frame.locator('#appViewerScrollLayout').waitFor({state:'attached'});
   await app.locator('#viewerSearchInput').fill('FINALROW-1500');await app.locator('#viewerSearchButton').click();await frame.locator('mark.app-viewer-current').waitFor({state:'visible'});
  });
- await check('A custom report remains readable with only the shipped renderers allowed',async()=>{
+ await check('A report from another version keeps its own buttons, isolated from the application',async()=>{
   flavor='plain';await app.goto(base+'/app');await app.locator('#tabButtonReport').click();const frame=app.frameLocator('#reportFrame');
+  await frame.locator('html.custom-renderer section').waitFor();
+  assert.strictEqual(await app.locator('#reportFrame').evaluate(f=>f.contentDocument),null);
+  assert.equal(await frame.locator('body').evaluate(()=>{try{return String(!!window.parent.document);}catch(e){return e.name;}}),'SecurityError');
+ });
+ await check('Stricter security: a custom report remains readable with only the shipped renderers allowed',async()=>{
+  strictUI=true;flavor='plain';await app.goto(base+'/app');await app.locator('#tabButtonReport').click();const frame=app.frameLocator('#reportFrame');
   await frame.locator('section').waitFor();assert.strictEqual(await frame.locator('html.custom-renderer').count(),0);
   assert.strictEqual(await app.locator('#reportFrame').evaluate(f=>f.contentDocument),null);
  });

@@ -91,11 +91,22 @@ func TestPairingReKeysTheRunningAgentWithoutARestart(t *testing.T) {
 	if port != 44395 || thumb != vmNormalizeThumbprint(thumbprint) || key == oldKey {
 		t.Fatalf("pair gave port %d thumb %q", port, thumb)
 	}
-	if ask(oldKey) {
-		t.Fatal("the previous key still works immediately after recovery")
+	// The old console keeps its key (two consoles never take the agent from
+	// each other), and the running agent takes the new one at once.
+	if !ask(oldKey) {
+		t.Fatal("pairing another console dropped the first console's key")
 	}
 	if !ask(key) {
-		t.Fatal("the replacement key did not take effect")
+		t.Fatal("the running agent did not take the new key")
+	}
+	// Once replAgentKeepKeys more consoles have paired, the oldest key goes.
+	for i := 0; i < replAgentKeepKeys; i++ {
+		if _, _, _, err := replPairAgent(dir, "ADMIN01"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ask(oldKey) {
+		t.Fatal("the oldest key still works after more pairings than are kept")
 	}
 	config, _ := loadReplAgentConfig(dir)
 	if config.Console != "ADMIN01" || config.Port != 44395 {

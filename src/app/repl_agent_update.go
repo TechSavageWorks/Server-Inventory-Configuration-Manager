@@ -255,12 +255,12 @@ func replSignInIsLocal(domain, computer string) bool {
 
 // replAgentKeyRefused reports an agent that answers its port but no longer
 // takes this console's key: it was paired from another console or
-// reinstalled (rule 202). Only older agents ask for this recovery.
-// An explicit enrollment refusal may be a revocation. Never try to
-// recover it automatically or replace the other consoles' keys.
+// reinstalled (rule 202). Agents 3.6.45 and 3.6.46 say "not enrolled ...
+// provide a new key" for that. "An administrator removed it" is a console
+// that was removed on purpose, which never pairs itself again (rule 372).
 func replAgentKeyRefused(row replAgentRow) bool {
 	message := strings.ToLower(row.Live.Error)
-	return !row.Live.Reachable && !strings.Contains(message, "console is not enrolled") && strings.Contains(message, "agent key")
+	return !row.Live.Reachable && (strings.Contains(message, "agent key") || (strings.Contains(message, "console is not enrolled") && strings.Contains(message, "provide a new key")))
 }
 
 // replAgentNotRunning reports a Windows agent whose server answers but
@@ -317,6 +317,10 @@ const replAgentRepairEvery = 30 * time.Minute
 // must heal itself): the agent whose server the drive copies read, or an
 // agent this console has jobs with. A Linux agent needs its SSH account.
 func replAgentRepairNext(rows []replAgentRow, held string, state *replAgentUpdateState, now time.Time) (replAgentRow, bool) {
+	if strictSecurity.Load() {
+		// Pairing would cut off the other consoles, so a person decides.
+		return replAgentRow{}, false
+	}
 	for _, row := range rows {
 		if !replAgentKeyRefused(row) || strings.Contains(strings.ToLower(row.Live.Platform+" "+row.OS), "linux") {
 			continue

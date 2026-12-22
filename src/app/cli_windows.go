@@ -49,6 +49,7 @@ func (c cliHTTP) Call(method, path string, body any) (map[string]any, int, error
 func runCLICommand(args []string) int {
 	input := os.Stdin
 	vmReceiverConsole()
+	loadStrictSecurity()
 	run := cliRun{out: os.Stdout, stdin: os.Stdin, sleep: time.Sleep, now: time.Now}
 	// Offline evidence cannot contact a console, agent or provider.
 	if firstArg(args) == "recovery-measure" {
@@ -59,8 +60,8 @@ func runCLICommand(args []string) int {
 		return run.Run(args)
 	}
 	endpoint, err := readCLIEndpoint(cliEndpointPath(browserRuntimeDir()))
-	if !isAdministrator() {
-		err = errors.New("run the CLI as administrator in the same Windows session as the open application")
+	if strictSecurity.Load() && !isAdministrator() {
+		err = errors.New("run the command line as administrator in the same Windows session as the open application (Stricter security is on in Settings)")
 	}
 	if err != nil {
 		if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" || args[0] == "/?" {

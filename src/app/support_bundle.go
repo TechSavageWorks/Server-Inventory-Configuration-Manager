@@ -347,6 +347,7 @@ func supportBuild(target, root string, extra []supportEntry, now time.Time, prog
 		progress = func(supportProgress) {}
 	}
 	progress(supportProgress{Step: "Listing the logs and settings"})
+	root = supportRoot(root)
 	files, skipped := supportListFiles(root)
 	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {

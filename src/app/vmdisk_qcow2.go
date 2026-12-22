@@ -171,7 +171,10 @@ func (q *qcow2Image) backingFormat() string {
 }
 
 func (q *qcow2Image) openBacking(depth int) error {
-	if !vmLocalBackingName(q.backing) {
+	if bytes.Contains([]byte(q.backing), []byte("://")) || bytes.HasPrefix([]byte(q.backing), []byte("json:")) {
+		return fmt.Errorf("the backing file %q is not a local file", q.backing)
+	}
+	if strictSecurity.Load() && !vmLocalBackingName(q.backing) {
 		return errors.New("the backing file must be inside the image folder. Use a relative backing file name without parent folders or links")
 	}
 	format := ""
@@ -191,6 +194,13 @@ func (q *qcow2Image) openBacking(depth int) error {
 		return fmt.Errorf("the backing file format %q is not supported", q.backingFormat())
 	}
 	path := filepath.Join(filepath.Dir(q.path), filepath.FromSlash(strings.ReplaceAll(q.backing, "\\", "/")))
+	if !strictSecurity.Load() {
+		found, err := vmResolveParentPath(q.path, q.backing)
+		if err != nil {
+			return err
+		}
+		path = found
+	}
 	parent, err := openDiskImageDepth(path, format, depth+1)
 	if err != nil {
 		return fmt.Errorf("opening the backing file: %w", err)

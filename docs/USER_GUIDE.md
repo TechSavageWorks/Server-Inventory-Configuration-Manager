@@ -7,6 +7,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [How to use](#how-to-use)
+  - [Upgrading from 3.6.44 or earlier](#upgrading-from-3644-or-earlier)
 - [Migration and replication](#migration-and-replication-1)
 - [Restore configuration](#restore-configuration)
 - [Move SQL databases to a new SQL Server](#move-sql-databases-to-a-new-sql-server)
@@ -170,13 +171,13 @@ Setup shows the selected profile and exact inventory/export counts. Inventory ca
 
 Use the Collection log's search and severity filter to focus on issues; the filter shows live warning/error counts. **Next issue** (or `N`) steps through warnings and errors, clicking the Warnings or Errors tile filters the log, and **Copy** copies the messages currently shown. Scrolling back pauses live following; enable Follow live to return to the newest output. Filtering and Clear view do not alter saved diagnostic files. After a run, **Open output folder** and **Show ZIP archive** go straight to the package and bring the folder window to the front. The window title shows progress (for example `42% Collecting`) so you can follow a run from the taskbar.
 
-In the Report Viewer search, `Enter` moves to the next match and `Shift+Enter` to the previous one (`F3` / `Shift+F3` also work); `Esc` clears the search.
+The built-in viewer opens imported HTML reports in an isolated frame. In versions 3.6.45 and 3.6.46, choose **Open PDF** to print the entire report. For a trusted report, choose **Open HTML externally** to print one section. The embedded viewer in those versions cannot open the print dialog. You can search and copy the report without giving it access to the application controls. In the Report Viewer search, `Enter` moves to the next match and `Shift+Enter` to the previous one (`F3` / `Shift+F3` also work); `Esc` clears the search.
 
 The top bar has **Discovery**, **Build & Move** and **Reports** (`Alt+1` to `Alt+3`). The left bar lists the tools of the page you are on as a slim column of icons; **»** opens it as a drawer with every tool's name and **«** folds it back, and dragging its right edge makes it wider or narrower. The app remembers its width and whether it is open. The search icon in the top bar (or `Ctrl+K`) jumps to any server, VM, plan, report, tool or action. The **N fix** button lists every problem the app found, each with its fix button. The **Settings** button at the top right opens the application menu (File, View, Tools and Help): settings, VM consoles, alerts, Roll back, Extend Windows drive, the disk size calculator, keyboard shortcuts, updates and the support bundle.
 
 **Right-click any row** of a list (or press the menu key or `Shift+F10`) for that VM, server or job's actions: the ones that do not apply right now are shown greyed, and when rows are ticked the menu also offers the actions for the ticked rows. The details pane under each list lists every action for the selected item on its right, with the most useful one under **Next step**, so nothing is hidden behind Details. **Read again** next to "Moving from" (or `F5`) reads the source vCenter, ESXi or Hyper-V host again so the VM list is current; on list screens `F5` refreshes the list.
 
-Point at any greyed-out button or menu item to see why it is off and what to do. The theme button in the status bar switches between light and dark (or choose **Settings → Settings… → Appearance**, which can also follow Windows). Side drawers, windows, menus and tabs open with a short, gentle animation; over Remote Desktop, on Server Core, on slower computers or when Windows is set not to show animations they open at once instead. **Settings → Settings… → Animations** chooses Automatic (the default), On or Off. A VM offers the same actions, consoles included, wherever it appears: its row in the Jobs list, Roll back and Discovery each link to the others. Options for an action such as a cutover, a test or a roll back open in their own window, so lists keep their space.
+Point at any greyed-out button or menu item to see why it is off and what to do. The theme button in the status bar switches between light and dark (or choose **Settings → Settings… → Appearance**, which can also follow Windows). Side drawers, windows, menus and tabs open with a short, gentle animation; over Remote Desktop, on Server Core, on slower computers or when Windows is set not to show animations they open at once instead. **Settings → Settings… → Animations** chooses Automatic (the default), On or Off. **Stricter security**, in the same list, is off by default. Turned on, it allows one console per replication agent, asks for a separate key for each target server, restores scheduled tasks one by one from a protected package only, keeps disk chains to one folder and needs an administrator prompt for the command line. A VM offers the same actions, consoles included, wherever it appears: its row in the Jobs list, Roll back and Discovery each link to the others. Options for an action such as a cutover, a test or a roll back open in their own window, so lists keep their space.
 
 **Keyboard shortcuts** (press `?` or choose **Keyboard shortcuts** in the status bar): `Alt+1` to `Alt+3` switch between Discovery, Build & Move and Reports, `Ctrl+K` jumps to anything, `/` searches the current screen, and `Ctrl+S` saves choices and `Ctrl+Enter` starts collection from **Discovery → Servers → What to collect**.
 
@@ -201,6 +202,18 @@ In the report, the section menu shows a badge counting failed, high-severity and
 In the **Jobs** list, choose **Write reports** to set the logo, accent colour, sections and columns. The preview shows up to 12 sections and 25 rows per table. Its search and collapse controls affect only the preview. The export uses your report settings.
 
 Try the fictional [server inventory](https://migrationmanager.techsavage3d.com/demo/report.html) or compare the same readiness report in [HTML](https://migrationmanager.techsavage3d.com/demo/files/VMware-Readiness-Report.html), [Word](demo/files/Discovery-and-Readiness-Report.docx) and [PDF](demo/files/Discovery-and-Readiness-Report.pdf).
+
+### Upgrading from 3.6.44 or earlier
+
+**If 3.6.45 opens to an error in Edge on Windows Server 2025**, check the [official releases](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases) for a signed version with the window fix. Once available, download and start it directly if the window cannot reach **Check for updates**. Version 3.6.46 was a development build with the same limitation. Confirm the window opens and you can reach your migration plan before starting a cutover.
+
+**Check your version first.** The 3.6.45 release and the 3.6.46 development build require the extra steps below. In releases with **Settings > General > Stricter security**, the setting starts off. Standard migrations keep existing console pairings, restore scheduled tasks with the other settings and allow disk chains across folders. Choose the stricter checks when you need them.
+
+- **Keep other consoles connected.** Updating a source agent and pairing it again are separate actions. With the stricter checks, pairing again replaces all previous console keys. To keep existing consoles, run the [agent enrollment commands](#manage-console-access) on the source server.
+- **Manage a Windows target.** Existing disk pairings still work for transfers. To manage the target after upgrading, set up the Target Service with an administrator account or enter its separate administration key. Keep that key private. On these targets the disk pairing code only authorizes transfers. If a newer console offers **Set up again** for this target, use it once to obtain the required management access.
+- **Restore scheduled tasks.** [Collect a new protected package](#review-scheduled-tasks) on the original server before you retire it. Older packages can still supply other components.
+- **Run scripts.** Start the [command line](#command-line) with the same elevated Windows account, session and executable as the open application.
+- **Install an update.** SIMM checks the approved publisher and signature and keeps the files locked against changes during installation and rollback. If verification fails before replacement, you may need to reopen the original application in 3.6.45 or 3.6.46. Discard the refused download and get a fresh copy from the [official release page](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest).
 
 ## Migration and replication
 
@@ -257,7 +270,7 @@ Check any disconnected adapter. Select a different target if two source adapters
 
 **Reports.** **Write reports…** on the Jobs toolbar writes migration reports (executive summary, migration status, per-VM detail, cutover schedule and outcomes, readiness and risks, before and after), reports of the environment as it runs now (as-built, capacity and headroom, host hardware, storage, networks and VLANs, licensing) and operations reports (backup coverage, SQL Server and domain controller health, roll back history, change log) as an interactive web page, Word, PDF, Excel, CSV, Markdown or JSON. You choose the detail, grouping, sorting, charts, dates, colours, your logo, notes and which sections and columns to show, and see a preview first; the choices are kept for next time. Each run of the app serves one organization's own infrastructure, so there are no customer labels or filters.
 
-**Support bundle.** Help > Export support bundle writes one ZIP of the logs, recent actions, settings and current state. Secret stores and private working folders are left out, passwords, keys and pairing codes are removed, and incomplete JSON entries are omitted safely.
+**Support bundle.** Help > Export support bundle writes one ZIP of the logs, recent actions, settings and current state. Secret stores and private working folders are left out, passwords, keys and pairing codes are removed, and incomplete JSON entries are omitted safely. The export skips redirected log paths. Review the ZIP before sharing it.
 
 **Checks before Start.** In **New migration**, open **Review** to see errors first, followed by warnings, items marked **Not checked** and passed checks. Errors block **Start**. Use the action beside an error to address it. Verify any item marked **Not checked** before you proceed. **Hide passed checks** affects only the screen. **Save checklist** includes all results in a text file.
 
@@ -319,7 +332,7 @@ The **Restore** tab puts configuration from an inventory package back onto a ser
 | Group Policy | Domain GPOs from Backup-GPO (nothing selected by default) | `Restore-GPO` / `Import-GPO` |
 | Windows Firewall | All rules and profile settings | `netsh advfirewall import` |
 | Certificates | Public certificates missing from their original store; with a migration bundle also certificates with their private keys | `Import-Certificate`, `Import-PfxCertificate` |
-| Scheduled tasks | Custom tasks; with a migration bundle also tasks that run as an account with a stored password (you type it) | `Register-ScheduledTask` |
+| Scheduled tasks | Custom tasks from a verified package. With the [stricter checks](#review-scheduled-tasks), unlock a protected package and select each task. Enter the account password when requested. | `Register-ScheduledTask` |
 | Share permissions | Complete recursive NTFS permission saves | `icacls /restore` |
 | Registry settings | Exported HKLM branches such as TLS, Remote Desktop and SMB (nothing selected by default) | `reg import` |
 | Local security policy | Password, lockout and audit policy, security options, user rights | `secedit /configure` |
@@ -327,6 +340,16 @@ The **Restore** tab puts configuration from an inventory package back onto a ser
 Restoring needs administrator rights. The application asks Windows for them when it starts; if that prompt was answered No, the status bar shows **Restart as administrator**, and so does every notice or message that needs them, so you can reopen it as administrator without closing it yourself. Review each component's warnings, select the items you need, and confirm. Components run in a fixed, safe order and the restore stops at the first failure. Before each item changes anything, its current configuration is saved to a rollback folder under `%LOCALAPPDATA%\Server Inventory Configuration Manager\Restore-Rollback\`, with an `UNDO.txt` in each component folder; **Open rollback folder** goes straight to it. **Stop after this item** never interrupts an item part way through. Collection, updates and closing the app wait until a restore finishes.
 
 Device drivers other than print drivers, Active Directory, SQL Server, RRAS, AD CS and Hyper-V are not restored; the package keeps their reference exports, and the Restore tab says how each is moved instead. Restoring onto a different server shows extra warnings for each component.
+
+### Review scheduled tasks
+
+Follow these steps for 3.6.45, 3.6.46 or **Stricter security**. When the option is available and off, tasks can be restored with the other settings from a verified package.
+
+1. On the original server, select **Prepare this package for a new server** before collecting. Choose a passphrase and keep it separate from the package.
+2. Copy the complete package to a local folder on the destination without symbolic links or junctions. On **Restore**, open the package and enter the original passphrase.
+3. Review the account, triggers, command and arguments for each task. Select only the tasks you want to register. Leave any unexpected task unselected.
+
+If SIMM says the package cannot authenticate its tasks, collect a new protected package on the source. An ordinary inventory manifest is insufficient.
 
 ### Restoring onto a new server
 
@@ -501,6 +524,8 @@ Steps only add what is missing: they never remove or replace a switch, address, 
 
 ## Convert virtual disks
 
+For 3.6.45, 3.6.46 or **Stricter security**, keep each image and its backing files in the same folder or a subfolder. Use relative references inside that folder. If conversion reports an external or linked file, export a self-contained image from the source platform or consolidate the chain there before retrying.
+
 **Convert disk images** (in **Build & Move**) turns one virtual disk file into another format, in the style of a V2V disk converter. It reads:
 
 - **VMDK:** descriptors with flat extents (ESXi `-flat.vmdk`, monolithicFlat, twoGbMaxExtentFlat), sparse disks (monolithicSparse, twoGbMaxExtentSparse), stream-optimized disks from OVA/OVF exports, and VMware Workstation snapshot chains. ESXi snapshot deltas (`-delta.vmdk`, `-sesparse.vmdk`) are refused: remove the VM's snapshots in vSphere (or with **Prepare source**) and convert the base disk.
@@ -577,6 +602,20 @@ An image or VM name already used on the destination stops the send before anythi
 ## Replicate whole servers
 
 **Replicate servers** (in **Build & Move**, opened from New migration, a job in **Jobs** or `Ctrl+K`) keeps a running server's disks copied to its new machine, a few minutes behind, until you cut over. It works for physical and virtual Windows and Linux servers on any platform, and the new machine can be a Hyper-V VM or anything that boots the receiver media (Scale HyperCore, Nutanix AHV, Proxmox VE or a physical server).
+
+### Manage console access
+
+Run the installed agent on the source server with one of these options. Run it as an administrator on Windows or as root on Linux.
+
+| Goal | Option |
+| --- | --- |
+| Enroll another console while keeping existing consoles | `--agent-add-console` |
+| List the enrolled console IDs | `--agent-list-consoles` |
+| Remove a single enrollment | `--agent-revoke-console ID` using an ID from the list |
+
+In 3.6.45 and 3.6.46, a successful key replacement removes **all** existing console keys. Running copies continue. For another console, use the enrollment option above. Windows **Pair again** can report that an update is needed even for a matching agent in these versions. The console omits the version when it requests a replacement.
+
+In releases with **Stricter security**, the default preserves other consoles. With the option on, re-enroll each additional console after replacing all keys.
 
 ### Move to a running Windows server
 
@@ -1174,7 +1213,7 @@ The checks also run in the shared verification checks after a cutover. Reading n
 
 ## Command line
 
-Scripts and schedulers can drive migration plans while the application is open for the same Windows user. Run `Server-Inventory-Configuration-Manager.exe --cli <command>`. It asks the open window to do what its buttons do, with the same checks, and prints one JSON object:
+Use the same Windows account and copy of SIMM as the open window. In 3.6.45, 3.6.46 or with **Stricter security**, open both the application and command prompt as administrator in the same interactive session. Run `Server-Inventory-Configuration-Manager.exe --cli <command>`. It asks the open window to do what its buttons do, with the same checks, and prints one JSON object:
 
 ```text
 --cli status [--plan "Wave 1"]
