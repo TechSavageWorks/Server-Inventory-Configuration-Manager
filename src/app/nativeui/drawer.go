@@ -188,14 +188,18 @@ func (d *Drawer) SetButtons(b ...Widget) {
 }
 
 // Place puts the drawer at the window's right edge.
-func (d *Drawer) Place(_ *Ctx, win Rect) Rect {
+func (d *Drawer) Place(x *Ctx, win Rect) Rect {
+	top := 40.0
+	if x != nil && x.UI != nil {
+		top += x.UI.TopInset
+	}
 	switch d.Kind {
 	case DrawerFold:
 		w := math.Min(600, win.W*0.92)
-		return Rect{win.Right() - w, win.Y + 40, w, win.H - 40 - 24}
+		return Rect{win.Right() - w, win.Y + top, w, win.H - top - 24}
 	case DrawerPane:
 		w := math.Min(1180, win.W-48)
-		return Rect{win.Right() - w, win.Y + 40, w, win.H - 40 - 24}
+		return Rect{win.Right() - w, win.Y + top, w, win.H - top - 24}
 	}
 	w := math.Min(d.Width, math.Floor(win.W*0.94))
 	return Rect{win.Right() - w, win.Y, w, win.H}

@@ -220,7 +220,7 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	defer c.PopClip()
 	if len(f.runes) == 0 {
 		if f.Placeholder != "" {
-			c.Text(fnt, faint, in.X, ty, f.Placeholder)
+			c.Text(fnt, faint, in.X, ty, TextFits(c, fnt, f.Placeholder, in.W))
 		}
 	} else {
 		s := f.shown()

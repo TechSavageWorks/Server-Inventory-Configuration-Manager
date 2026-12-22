@@ -229,7 +229,11 @@ func (f *Frame) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return avail }
 
 func (f *Frame) Layout(x *ui.Ctx, r ui.Rect) {
 	f.Bounds = r
-	if bh := f.bannerH(x, r.W); bh > 0 {
+	bh := f.bannerH(x, r.W)
+	if x.UI != nil {
+		x.UI.TopInset = bh
+	}
+	if bh > 0 {
 		f.banner.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: bh - 6})
 		r.Y += bh
 		r.H -= bh

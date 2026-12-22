@@ -82,6 +82,8 @@ type ServerList struct {
 
 	// picker is the open picker (tests).
 	picker *ServerPicker
+	// noOthers is a list with This server alone.
+	noOthers bool
 }
 
 // RdTiles is #rdTiles.
@@ -521,7 +523,7 @@ func (s *ServerList) render() {
 		}
 	}
 	s.list.Checked = keep
-	s.empty.Base().Hidden = s.filter != "" || s.view == nil || len(s.view.Servers) > 0
+	s.noOthers = s.filter == "" && s.view != nil && len(s.view.Servers) == 0
 	s.list.Order()
 	want := s.paneKey
 	if want == "" && s.Places != nil {
@@ -1245,6 +1247,9 @@ func (s *ServerList) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return avail }
 func (s *ServerList) Layout(x *ui.Ctx, rc ui.Rect) {
 	s.ctx = x
 	s.Bounds = rc
+	// The "Add other servers" box repeats the button above it; a short
+	// window gives its room to the list and the details pane.
+	s.empty.Base().Hidden = !s.noOthers || rc.H < 540
 	s.Children[0].Layout(x, rc)
 }
 

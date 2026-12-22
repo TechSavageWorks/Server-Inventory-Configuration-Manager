@@ -291,7 +291,7 @@ func (p *appMenuPop) Paint(x *ui.Ctx, c ui.Canvas) {
 	sepC, kbdBg := ui.Hex("#eef1f5"), ui.Hex("#f6f8fb")
 	if dark {
 		bg, edge = t.Surface, t.LineToken
-		headC, itemC, iconC, offC, hoverBg, hoverC = t.Muted, t.Ink2, t.Muted, t.Faint, t.Surface3, t.Ink
+		headC, itemC, iconC, offC, hoverBg, hoverC = t.Muted, t.Ink2, t.Muted, t.Ink2.WithAlpha(0.5), t.Surface3, t.Ink
 		sepC, kbdBg = t.LineToken, t.Surface2
 	}
 	c.FillRoundRect(r, 12, bg)

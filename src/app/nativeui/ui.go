@@ -130,10 +130,13 @@ type Overlay struct {
 
 // UI is one window's interface: a root widget plus overlays.
 type UI struct {
-	Ctx            Ctx
-	Root           Widget
-	overlays       []*Overlay
-	size           Size
+	Ctx      Ctx
+	Root     Widget
+	overlays []*Overlay
+	size     Size
+	// TopInset is the height of a bar above the window's own top bar (the
+	// update bar); the drawers that start under the top bar allow for it.
+	TopInset       float64
 	fileDrag       bool
 	fileDragAt     Point
 	copyHint       copyDragHint
