@@ -48,28 +48,32 @@ type cliRun struct {
 	now   func() time.Time
 }
 
-// cliPaths are the only endpoints the command line's own token reaches
-// (cliAllowed); everything else answers as for a missing token.
-var cliPaths = map[string]bool{
-	"/api/state":          true,
-	"/api/plans":          true,
-	"/api/servers":        true,
-	"/api/profiles":       true,
-	"/api/vmware/connect": true,
+// Only the CLI operations actually consumed by cliRun are available to its
+// Windows-authenticated connection. The plans handler also checks the action.
+func cliAllowed(method, path string) bool {
+	switch method {
+	case "GET":
+		return path == "/api/state" || path == "/api/plans" || path == "/api/servers" || path == "/api/profiles"
+	case "POST":
+		return path == "/api/plans" || path == "/api/vmware/connect"
+	}
+	return false
 }
 
-func cliAllowed(method, path string) bool {
-	if !cliPaths[path] {
-		return false
+func cliPlanAction(action string) bool {
+	switch action {
+	case "importList", "create", "sync", "test", "endTest", "verify", "cutover":
+		return true
 	}
-	return method == "GET" || path != "/api/state"
+	return false
 }
 
 const cliUsage = `Server Inventory and Migration Manager command line
 
   Server-Inventory-Configuration-Manager.exe --cli <command> [options]
 
-Keep the application open for this Windows user. Commands use the same
+Run the CLI as administrator in the same Windows session as the open
+application. Commands use the same
 checks as the window and print one JSON object. Only recovery-measure
 runs offline.
 
@@ -598,9 +602,8 @@ func (c cliRun) waitVerify(planID, vmID string, fields map[string]any) cliOutcom
 // cliEndpoint is where the open application listens for the command line,
 // written by the application at start to its per-user Runtime folder.
 type cliEndpoint struct {
-	PID   int    `json:"pid"`
-	Port  int    `json:"port"`
-	Token string `json:"token"`
+	PID  int `json:"pid"`
+	Port int `json:"port"`
 }
 
 func cliEndpointPath(root string) string { return root + string(os.PathSeparator) + "cli.json" }
@@ -611,7 +614,7 @@ func readCLIEndpoint(path string) (cliEndpoint, error) {
 	if err != nil {
 		return e, errors.New("the application is not open for this Windows user: open Server Inventory and Migration Manager first")
 	}
-	if json.Unmarshal(data, &e) != nil || e.Port <= 0 || e.Port > 65535 || len(e.Token) < 32 {
+	if json.Unmarshal(data, &e) != nil || e.Port <= 0 || e.Port > 65535 || e.PID <= 0 || uint64(e.PID) > 0xffffffff {
 		return e, errors.New("the application's command line details could not be read: close and open the application again")
 	}
 	return e, nil

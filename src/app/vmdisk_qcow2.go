@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // qcow2 (QEMU copy-on-write, versions 2 and 3): read with backing files,
@@ -170,8 +171,8 @@ func (q *qcow2Image) backingFormat() string {
 }
 
 func (q *qcow2Image) openBacking(depth int) error {
-	if bytes.Contains([]byte(q.backing), []byte("://")) || bytes.HasPrefix([]byte(q.backing), []byte("json:")) {
-		return fmt.Errorf("the backing file %q is not a local file", q.backing)
+	if !vmLocalBackingName(q.backing) {
+		return errors.New("the backing file must be inside the image folder. Use a relative backing file name without parent folders or links")
 	}
 	format := ""
 	switch q.backingFormat() {
@@ -189,10 +190,7 @@ func (q *qcow2Image) openBacking(depth int) error {
 	default:
 		return fmt.Errorf("the backing file format %q is not supported", q.backingFormat())
 	}
-	path, err := vmResolveParentPath(q.path, q.backing)
-	if err != nil {
-		return err
-	}
+	path := filepath.Join(filepath.Dir(q.path), filepath.FromSlash(strings.ReplaceAll(q.backing, "\\", "/")))
 	parent, err := openDiskImageDepth(path, format, depth+1)
 	if err != nil {
 		return fmt.Errorf("opening the backing file: %w", err)

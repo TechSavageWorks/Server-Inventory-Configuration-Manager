@@ -21,7 +21,7 @@ func TestVMReceiverTargetHandlerDispatchAndAuth(t *testing.T) {
 	defer rec.Stop()
 
 	addr := fmt.Sprintf("127.0.0.1:%d", rec.Port())
-	wrongClient, err := newReplTargetClient(addr, rec.Thumbprint(), "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ")
+	wrongClient, err := newReplTargetClient(addr, rec.Thumbprint(), strings.Repeat("0", 64))
 	if err != nil {
 		t.Fatalf("newReplTargetClient(wrong): %v", err)
 	}
@@ -33,7 +33,7 @@ func TestVMReceiverTargetHandlerDispatchAndAuth(t *testing.T) {
 		t.Fatalf("expected 401 on wrong token, got %d", status)
 	}
 
-	goodClient, err := newReplTargetClient(addr, rec.Thumbprint(), rec.Code())
+	goodClient, err := newReplTargetClient(addr, rec.Thumbprint(), rec.targetKey)
 	if err != nil {
 		t.Fatalf("newReplTargetClient(good): %v", err)
 	}
@@ -45,6 +45,14 @@ func TestVMReceiverTargetHandlerDispatchAndAuth(t *testing.T) {
 		t.Fatalf("expected 404 when TargetHandler is nil, got %d", status)
 	}
 
+	sender := *goodClient
+	sender.code = rec.Code()
+	for _, route := range []string{"info", "source-link", "volsync", "livecut", "boothere", "failover", "monitor"} {
+		status, _, _, err = sender.Proxy(context.Background(), http.MethodPost, route, "", nil)
+		if err != nil || status != http.StatusForbidden {
+			t.Fatalf("disk sender on %s: %d %v", route, status, err)
+		}
+	}
 	called := false
 	rec.SetTargetHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called = true

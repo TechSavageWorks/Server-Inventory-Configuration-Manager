@@ -5,11 +5,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 )
@@ -42,6 +45,25 @@ func TestWindowGeometryRejectsCorruptionAndRecoversOffScreenBounds(t *testing.T)
 	}
 }
 
+var desktopTestTokenPattern = regexp.MustCompile("var token = '([0-9A-Fa-f]{48})'")
+
+func TestDesktopAuthorizedIndexSuppliesHeader(t *testing.T) {
+	token, err := randomHex(24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &application{token: token}
+	handler := desktopRequests(http.HandlerFunc(app.handleIndex), func(_ *http.Request, scope desktopScope) bool {
+		return scope == desktopIndex
+	})
+	reply := httptest.NewRecorder()
+	handler.ServeHTTP(reply, httptest.NewRequest(http.MethodGet, "/?profile=public", nil))
+	match := desktopTestTokenPattern.FindSubmatch(reply.Body.Bytes())
+	if reply.Code != http.StatusOK || len(match) != 2 || !app.appHeader(desktopTestRequest(string(match[1]), http.MethodGet, "/api/state", nil)) {
+		t.Fatal("the authorized page did not supply a usable application header")
+	}
+}
+
 // Runs the built application and its real guest window, not a substitute UI.
 func TestExecutableRemembersWindowBoundsMaximizedAndMinimizedClose(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", t.TempDir())
@@ -61,7 +83,7 @@ func TestExecutableRemembersWindowBoundsMaximizedAndMinimizedClose(t *testing.T)
 	geometryPath := filepath.Join(root, "Settings", "window.json")
 	var command *exec.Cmd
 	var done chan error
-	var address, profile string
+	var address, profile, appToken string
 	var hwnd uintptr
 	wait := func(name string, timeout time.Duration, fn func() bool) {
 		t.Helper()
@@ -81,7 +103,7 @@ func TestExecutableRemembersWindowBoundsMaximizedAndMinimizedClose(t *testing.T)
 		} else {
 			u, _ := url.Parse(address)
 			request, _ := http.NewRequest(http.MethodPost, u.Scheme+"://"+u.Host+"/api/shutdown", nil)
-			request.Header.Set("X-App-Token", u.Query().Get("token"))
+			request.Header.Set("X-App-Token", appToken)
 			response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
 			if err != nil {
 				t.Fatal(err)
@@ -135,6 +157,19 @@ func TestExecutableRemembersWindowBoundsMaximizedAndMinimizedClose(t *testing.T)
 			if !ok {
 				return false
 			}
+			// The desktop test runner must be elevated like the app. Discovery
+			// metadata contains no credential, even while a window is open.
+			page, err := (&http.Client{Timeout: 5 * time.Second}).Get(address)
+			if err != nil {
+				return false
+			}
+			body, err := io.ReadAll(page.Body)
+			page.Body.Close()
+			match := desktopTestTokenPattern.FindSubmatch(body)
+			if err != nil || page.StatusCode != 200 || len(match) != 2 {
+				return false
+			}
+			appToken = string(match[1])
 			hwnd = (&application{browserProfileDirectory: profile}).ownApplicationWindow()
 			return hwnd != 0
 		})
@@ -147,7 +182,7 @@ func TestExecutableRemembersWindowBoundsMaximizedAndMinimizedClose(t *testing.T)
 	preferenceBytes, _ := json.Marshal(preferences)
 	appURL, _ := url.Parse(address)
 	preferenceRequest, _ := http.NewRequest(http.MethodPost, appURL.Scheme+"://"+appURL.Host+"/api/preferences", bytes.NewReader(preferenceBytes))
-	preferenceRequest.Header.Set("X-App-Token", appURL.Query().Get("token"))
+	preferenceRequest.Header.Set("X-App-Token", appToken)
 	preferenceResponse, err := (&http.Client{Timeout: 5 * time.Second}).Do(preferenceRequest)
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +201,7 @@ func TestExecutableRemembersWindowBoundsMaximizedAndMinimizedClose(t *testing.T)
 	startApp()
 	appURL, _ = url.Parse(address)
 	stateRequest, _ := http.NewRequest(http.MethodGet, appURL.Scheme+"://"+appURL.Host+"/api/state", nil)
-	stateRequest.Header.Set("X-App-Token", appURL.Query().Get("token"))
+	stateRequest.Header.Set("X-App-Token", appToken)
 	stateResponseBody, err := (&http.Client{Timeout: 5 * time.Second}).Do(stateRequest)
 	if err != nil {
 		t.Fatal(err)

@@ -221,7 +221,9 @@ $result = Invoke-Engine @('-Mode', 'Scan', '-PackagePath', $package, '-ResultPat
 Assert ($result.code -eq 0) 'Scan completes'
 $scan = Get-Content -LiteralPath $scanPath -Raw | ConvertFrom-Json
 Assert ($scan.manifestVerified -and $scan.sameComputer -and $scan.isAdministrator) 'Scan identifies the package, this server and administrator rights'
-$expected = @('registry', 'secpol', 'certificates', 'firewall', 'acls', 'tasks')
+$taskComponent = @($scan.components | Where-Object { $_.id -eq 'tasks' })[0]
+Assert (-not $taskComponent.available -and $taskComponent.blockedReason -match 'protected package') 'An ordinary inventory manifest cannot authorize scheduled tasks'
+$expected = @('registry', 'secpol', 'certificates', 'firewall', 'acls')
 if (-not $SkipRoles) { $expected += @('printers', 'iis', 'dhcp', 'nps', 'dns') }
 $plan = @()
 foreach ($id in $expected) {
@@ -271,9 +273,6 @@ Assert ([bool](Get-NetFirewallRule -DisplayName 'SICM Restore Test' -ErrorAction
 Assert (Test-Path -LiteralPath (Join-Path $rollback 'firewall\Current-Windows-Firewall-Policy.wfw')) 'Firewall rollback policy saved'
 Assert (((icacls.exe (Join-Path $share 'Reports\Q1.txt')) -join ' ') -match 'Guests') 'Recursive NTFS permission restored on a nested file'
 Assert (@(Get-ChildItem -LiteralPath (Join-Path $rollback 'acls') -Filter '*.current.acl').Count -eq 1) 'Permission rollback saved'
-$task = Get-ScheduledTask -TaskName 'Nightly-Check' -TaskPath '\SICM-Restore\' -ErrorAction SilentlyContinue
-Assert ([bool]$task -and $task.Actions[0].Execute -eq 'cmd.exe') 'Scheduled task restored'
-Assert (Test-Path -LiteralPath (Join-Path $rollback 'tasks\SICM-Restore_Nightly-Check.did-not-exist.txt')) 'Task rollback records that it was re-created'
 if (-not $SkipRoles) {
     Assert ([bool](Get-Printer -Name 'SICM Restore Printer' -ErrorAction SilentlyContinue)) 'Printer restored by PrintBRM'
     Assert (Test-Path -LiteralPath (Join-Path $rollback 'printers\Current-Printers.printerExport')) 'Printer rollback export saved'
@@ -364,7 +363,10 @@ $secretLine = '{"passphrase":"' + $passphrase + '","passwords":{"account:' + ($c
 $result = Invoke-WithInput $engine @('-Mode', 'Scan', '-PackagePath', $package, '-ResultPath', $scanPath, '-SecretsFromInput') $secretLine 'bundle-scan-ok'
 $scan = Get-Content -LiteralPath $scanPath -Raw | ConvertFrom-Json
 Assert ($scan.bundle.passphrase -eq 'ok' -and $scan.bundle.usable) 'The right passphrase unlocks the bundle'
-$bundlePlan = @()
+$taskComponent = @($scan.components | Where-Object { $_.id -eq 'tasks' })[0]
+$reviewedTask = @($taskComponent.items | Where-Object { $_.title -eq 'Nightly-Check' })[0]
+Assert ($taskComponent.available -and $reviewedTask.available -and -not $reviewedTask.defaultSelected -and $reviewedTask.detail -match 'cmd.exe') 'Authenticated tasks require individual review and show their actions'
+$bundlePlan = @(@{ id = 'tasks'; items = @($reviewedTask.id) })
 foreach ($want in @(@{ id = 'accounts'; items = @(('accounts:user:' + $bundleUser), ('accounts:group:' + $bundleGroup)) }, @{ id = 'shares'; items = @('shares:' + $bundleShare) }, @{ id = 'certificates'; items = @('certificates:pfx:' + $keyThumbprint) })) {
     $component = @($scan.components | Where-Object { $_.id -eq $want.id })[0]
     foreach ($item in $want.items) {
@@ -378,6 +380,9 @@ ConvertTo-Json -InputObject @{ components = $bundlePlan } -Depth 5 | Set-Content
 $result = Invoke-WithInput $engine @('-Mode', 'Restore', '-PackagePath', $package, '-PlanPath', $planPath, '-RollbackPath', (Join-Path $OutputDirectory 'rollback-bundle'), '-CancelPath', $cancelPath, '-SecretsFromInput') $secretLine 'bundle-restore'
 Assert ($result.code -eq 0 -and $result.log -match '"event":"done","status":"succeeded"') 'Restore from the bundle succeeds'
 Assert (-not $result.log.Contains($userPassword) -and -not $result.log.Contains($passphrase)) 'The restore log holds no password or passphrase'
+$task = Get-ScheduledTask -TaskName 'Nightly-Check' -TaskPath '\SICM-Restore\' -ErrorAction SilentlyContinue
+Assert ([bool]$task -and $task.Actions[0].Execute -eq 'cmd.exe') 'Scheduled task restored'
+Assert (Test-Path -LiteralPath (Join-Path $OutputDirectory 'rollback-bundle\tasks\SICM-Restore_Nightly-Check.did-not-exist.txt')) 'Task rollback records that it was re-created'
 $user = [ADSI]('WinNT://' + $computer + '/' + $bundleUser + ',user')
 Assert ([bool]$user.Name -and -not ([int]$user.UserFlags.Value -band 2)) 'Local user re-created and turned on (its password was typed)'
 Assert (((net.exe localgroup $bundleGroup) -join ' ') -match $bundleUser) 'Local group re-created with its member'

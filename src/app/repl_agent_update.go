@@ -255,9 +255,12 @@ func replSignInIsLocal(domain, computer string) bool {
 
 // replAgentKeyRefused reports an agent that answers its port but no longer
 // takes this console's key: it was paired from another console or
-// reinstalled (rule 202).
+// reinstalled (rule 202). Only older agents ask for this recovery.
+// An explicit enrollment refusal may be a revocation. Never try to
+// recover it automatically or replace the other consoles' keys.
 func replAgentKeyRefused(row replAgentRow) bool {
-	return !row.Live.Reachable && strings.Contains(strings.ToLower(row.Live.Error), "agent key")
+	message := strings.ToLower(row.Live.Error)
+	return !row.Live.Reachable && !strings.Contains(message, "console is not enrolled") && strings.Contains(message, "agent key")
 }
 
 // replAgentNotRunning reports a Windows agent whose server answers but

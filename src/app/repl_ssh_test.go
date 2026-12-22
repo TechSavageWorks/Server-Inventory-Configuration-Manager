@@ -163,7 +163,7 @@ func TestSSHInstallTrustsOnlyTheHostKeyAndKeepsThePasswordOffCommandLines(t *tes
 	// An agent of this version that runs is paired with its own
 	// --agent-pair: nothing is copied and it keeps its port (rule 202).
 	installed := filepath.Join(t.TempDir(), "simm-agent")
-	os.WriteFile(installed, []byte("#!/bin/sh\ncase \"$1\" in --version) echo 9.8.7;; --agent-pair) echo 'Agent port:             44555'; echo 'Agent key:              zyxwvutsrqponmlkjihgfedcba765432'; echo 'Certificate thumbprint: "+thumb+"';; *) exit 3;; esac\n"), 0755)
+	os.WriteFile(installed, []byte("#!/bin/sh\ncase \"$1\" in --version) echo 9.8.7;; --agent-pair) echo 'Replaced all previous keys.'; echo 'Agent port:             44555'; echo 'Agent key:              zyxwvutsrqponmlkjihgfedcba765432'; echo 'Certificate thumbprint: "+thumb+"';; *) exit 3;; esac\n"), 0755)
 	oldPath, oldCheck := replLinuxAgentPath, replSSHServiceCheck
 	replLinuxAgentPath, replSSHServiceCheck = installed, "true"
 	defer func() { replLinuxAgentPath, replSSHServiceCheck = oldPath, oldCheck }()
