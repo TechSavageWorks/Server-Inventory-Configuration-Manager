@@ -4,13 +4,17 @@ package main
 // through PowerShell remoting (Install-ReplicationAgent.ps1, AGENTS rule 123).
 
 import (
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 const (
@@ -53,6 +57,32 @@ func replAgentScriptArguments(runner, mode, target string, port int, folder, exe
 	return []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", runner,
 		"-Target", target, "-Mode", mode, "-Port", strconv.Itoa(port),
 		"-AgentFolder", folder, "-AgentExe", exe, "-InputFromStdin"}
+}
+
+// replReadAnswerFile reads the answer the setup script kept in its answer
+// file: ConvertFrom-SecureString's hexadecimal, which holds UTF-16 text
+// protected for this Windows user (rule 376).
+func replReadAnswerFile(path string, unseal func([]byte) ([]byte, error)) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	sealed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return "", errors.New("it is not complete")
+	}
+	plain, err := unseal(sealed)
+	if err != nil {
+		return "", err
+	}
+	if len(plain) == 0 || len(plain)%2 != 0 {
+		return "", errors.New("it is not complete")
+	}
+	units := make([]uint16, len(plain)/2)
+	for i := range units {
+		units[i] = binary.LittleEndian.Uint16(plain[2*i:])
+	}
+	return string(utf16.Decode(units)), nil
 }
 
 // replParseAgentAnswer reads the script's answer line.

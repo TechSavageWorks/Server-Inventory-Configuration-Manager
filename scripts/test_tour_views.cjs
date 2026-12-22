@@ -32,6 +32,11 @@ async function checkPictures(p,width){
      return {x,y,a,b,w:box.width};
     });
     if(pins.length!==coords.length)fail('missing number');
+    // The same toolbar can be more tightly spaced with a different font.
+    if(pins.length>1&&pins.every(p=>p.b===pins[0].b)){
+     const ordered=[...pins].sort((p,q)=>p.a-q.a);
+     if(ordered.some((p,i)=>i&&p.x<=ordered[i-1].x))fail('toolbar numbers out of order');
+    }
     const side=(p,x,y)=>(p.a-p.x)*(y-p.y)-(p.b-p.y)*(x-p.x);
     for(const p of pins)for(const q of pins)if(p!==q){
      if(Math.hypot(p.x-q.x,p.y-q.y)<p.w+2)fail('overlapping pins');

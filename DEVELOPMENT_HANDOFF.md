@@ -1,9 +1,17 @@
-## In-app update download repaired · 3.6.48 prepared (2026-12-22)
+## 3.6.49 prepared (2026-12-22, not published yet)
 
-- **Found:** the published 3.6.45 did not finish downloading 3.6.47 inside the application (hosted run 51016026595). 3.6.47 shares that code. No earlier check had run the new download to its end: upgrade checks used older versions as the one that downloads, and unit tests stopped at the unsigned test build.
-- **Changed (rule 374):** the update folder's permissions are set through its open handle only, and a refusal there no longer stops the update unless Stricter security is on. The failed run's log says "secure the update folder before installing: Access is denied", which is this step.
-- **Test:** `TestDownloadBecomesReadyToInstall`. `scripts/test_published_upgrade.cjs` now updates from 3.6.44 and prints why a download failed.
-- **After publishing:** check 3.6.44 to 3.6.48. A real 3.6.45 or 3.6.47 may need 3.6.48 downloaded once by hand.
+- Version 3.6.49 in `main.go` and the collector's `$scriptVersion`; notes in `docs/release-notes/3.6.49.md`.
+- Carries #1284 (shared plan settings part 4: per-copy recovery points, old VMware VM disconnect and rename confirmed by MAC or IP, undone on rollback; rule 371) and #1288 (Update agent in one press, Target Service setup answer kept, drive copy retry and top-folder permissions, Cut over password window; rules 375 to 377). #1286 (live capture lab tool only) and #1289 (3.6.48 record) were already in release/next.
+- Not tested against a real vCenter (#1284). #1288 was tried by the lab on a signed preview before it merged.
+
+## In-app update download repaired · 3.6.48 published (2026-12-22)
+
+- [3.6.48](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.48) shipped at 10:17 UTC from [e5df29b4d61d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e5df29b4d61dbba5e29aa1cdb3c1f06a4d03432e) via #1283, #1282 and #1287. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51029722666) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51029723143) passed. See the [published verification](docs/VALIDATION.md#3648-published-verification) for the file hash and test runs.
+- The 3.6.45 download of 3.6.47 stopped before installation in [run 51016026595](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51016026595). Both versions use the old folder operation. Finish any active work, close the program and [replace the portable file once](docs/USER_GUIDE.md#upgrading-from-3645-or-3647) if Download stops.
+- The updater now sets permissions through the open folder handle. Standard mode logs any refusal of extra folder protection and can continue. Stricter security is still opt-in and stops on refusal. Both check the publisher.
+- The [3.6.44 to 3.6.48](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032025253) in-app upgrade and rollback passed. The direct replacements from [3.6.45](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032240559) and [3.6.47](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032231239) preserved settings and the existing shortcut. The [live download check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032231239/job/157558923385) used the actual public file twice per mode and reached Ready to install every time.
+- The [generated demo and tour](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032478679) match the signed release. The VM console toolbar now keeps the numbered labels in control order on narrow screens. The guide and test changes are in #1289.
+- When a newer signed release exists, run the published upgrade check with 3.6.48 as the starting program (rule 374). The live test above exercises the same-version download and staging steps separately from a new offer.
 
 ## 3.6.45's extra steps are opt-in · 3.6.47 published (2026-12-22)
 

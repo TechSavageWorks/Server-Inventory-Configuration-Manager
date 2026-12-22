@@ -151,32 +151,42 @@ func (j *journal) drainFor(d time.Duration) error {
 			n, err = ioctl(j.ctl, livecap.IoctlRead, nil, j.buf)
 			done <- err
 		}()
+		var err error
+		idle := false
 		select {
-		case err := <-done:
-			if err != nil {
-				return fmt.Errorf("READ: %w", err)
-			}
-			recs, err := livecap.Parse(j.buf[:n], j.next)
-			if err != nil {
-				return err
-			}
-			for _, r := range recs {
-				if r.Data != nil {
-					r.Data = append([]byte(nil), r.Data...)
-				}
-				j.records = append(j.records, r)
-			}
-			if len(recs) > 0 {
-				last := recs[len(recs)-1].Sequence
-				j.next = last + 1
-				if _, err := ioctl(j.ctl, livecap.IoctlAck, livecap.AckIn(last), nil); err != nil {
-					return fmt.Errorf("ACK: %w", err)
-				}
-			}
+		case err = <-done:
 		case <-time.After(1500 * time.Millisecond):
+			// The READ may finish just as it is cancelled. Its records have
+			// then left the driver's undelivered queue, so keep them; dropping
+			// them shows up as skipped sequences and a missing marker.
 			_ = windows.CancelIoEx(j.ctl, nil)
-			<-done
-			return nil // idle
+			if err = <-done; err != nil {
+				return nil // idle
+			}
+			idle = true
+		}
+		if err != nil {
+			return fmt.Errorf("READ: %w", err)
+		}
+		recs, err := livecap.Parse(j.buf[:n], j.next)
+		if err != nil {
+			return err
+		}
+		for _, r := range recs {
+			if r.Data != nil {
+				r.Data = append([]byte(nil), r.Data...)
+			}
+			j.records = append(j.records, r)
+		}
+		if len(recs) > 0 {
+			last := recs[len(recs)-1].Sequence
+			j.next = last + 1
+			if _, err := ioctl(j.ctl, livecap.IoctlAck, livecap.AckIn(last), nil); err != nil {
+				return fmt.Errorf("ACK: %w", err)
+			}
+		}
+		if idle {
+			return nil
 		}
 	}
 	return nil

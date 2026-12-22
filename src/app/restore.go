@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -239,32 +237,37 @@ func (a *application) runRestoreEngine(command *exec.Cmd, apply func(string)) er
 // output line to apply, and reports the started process to onStart.
 func (a *application) runEngineProcess(command *exec.Cmd, apply func(string), onStart func(*exec.Cmd)) error {
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
-	stdout, err := command.StdoutPipe()
+	// Own pipes, not StdoutPipe: Wait closes those as soon as the process
+	// ends, which can lose its last lines, and the last line is often the
+	// answer (rule 376).
+	stdout, stdoutWrite, err := os.Pipe()
 	if err != nil {
 		return err
 	}
-	stderr, err := command.StderrPipe()
+	defer stdout.Close()
+	stderr, stderrWrite, err := os.Pipe()
 	if err != nil {
+		stdoutWrite.Close()
 		return err
 	}
-	if err := command.Start(); err != nil {
+	defer stderr.Close()
+	command.Stdout, command.Stderr = stdoutWrite, stderrWrite
+	err = command.Start()
+	stdoutWrite.Close()
+	stderrWrite.Close()
+	if err != nil {
 		return err
 	}
 	onStart(command)
-	var readers sync.WaitGroup
-	scan := func(reader io.Reader) {
-		defer readers.Done()
-		scanner := bufio.NewScanner(reader)
-		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-		for scanner.Scan() {
-			apply(scanner.Text())
-		}
-	}
-	readers.Add(2)
-	go scan(stdout)
-	go scan(stderr)
+	done := engineLines(apply, stdout, stderr)
 	waitErr := command.Wait()
-	readers.Wait()
+	// A program the script started may keep the pipes open after it ended.
+	late := time.AfterFunc(5*time.Second, func() {
+		stdout.Close()
+		stderr.Close()
+	})
+	done()
+	late.Stop()
 	return waitErr
 }
 

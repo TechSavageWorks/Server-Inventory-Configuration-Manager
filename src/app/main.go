@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.48"
-	collectorVersion   = "3.6.48"
+	appVersion         = "3.6.49"
+	collectorVersion   = "3.6.49"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
@@ -2616,6 +2616,12 @@ func (a *application) stopServer() {
 		a.mu.Lock()
 		a.closing = true
 		a.mu.Unlock()
+		resumed := make(chan struct{})
+		if driveOnly {
+			close(resumed)
+		} else {
+			go func() { defer close(resumed); a.replResumeHeldOnClose() }()
+		}
 		// A native close can bypass the page's Close button. Keep the
 		// reservation, verification and log alive until the write finishes.
 		a.growUI.stopAndWait()
@@ -2641,6 +2647,7 @@ func (a *application) stopServer() {
 		a.mu.Lock()
 		a.browserCmd = nil
 		a.mu.Unlock()
+		<-resumed // at most 20 seconds, and only while jobs are held
 		close(a.shutdown)
 	})
 }

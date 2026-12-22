@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)][string]$Target,
-    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall', 'Receiver', 'Pair', 'Start')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall', 'Receiver', 'ReceiverAnswer', 'Pair', 'Start')][string]$Mode,
     [string]$AgentPath = '',
     [string]$ReceiverFolder = '',
     [ValidateRange(1024, 65535)][int]$Port = 44390,
@@ -9,6 +9,7 @@ param(
     [string]$AppVersion = '',
     [switch]$ReplaceKeys,
     [switch]$RequireTargetKey,
+    [string]$AnswerFile = '',
     [switch]$InputFromStdin
 )
 
@@ -47,6 +48,12 @@ param(
 # new key and changes nothing else, except that a service set to Manual or
 # Disabled is set back to automatic. It reports the agent's last error from
 # the event log and its crash log, so the console can say why it stopped.
+# ReceiverAnswer mode (AGENTS rule 376) sends nothing and restarts nothing:
+# the Target Service already installed there prints its certificate, pairing
+# code and administration key again, for a console that lost the answer.
+# -AnswerFile names a file in the console's private runtime folder. The answer
+# is also written there, protected for this Windows user, so an answer that
+# does not arrive on standard output is still read. The console deletes it.
 # Compatible with Windows PowerShell 3.0 and later.
 
 $ErrorActionPreference = 'Stop'
@@ -84,6 +91,19 @@ function Get-RemotingName([string]$Computer, [string]$User) {
 
 function Write-Line { param([string]$Text) [Console]::Out.WriteLine($Text); [Console]::Out.Flush() }
 function Write-Log { param([string]$Message) Write-Line $Message }
+function Write-Answer {
+    param($Answer)
+    $text = ConvertTo-Json -Compress -InputObject $Answer
+    if ($AnswerFile) {
+        try {
+            $secure = New-Object System.Security.SecureString
+            foreach ($character in $text.ToCharArray()) { $secure.AppendChar($character) }
+            $secure.MakeReadOnly()
+            [IO.File]::WriteAllText($AnswerFile, (ConvertFrom-SecureString -SecureString $secure))
+        } catch { Write-Line ('The answer file was not written: ' + $_.Exception.Message) }
+    }
+    Write-Line ('@@AGENT@@' + $text)
+}
 function New-Credential {
     param([string]$User, [string]$Password)
     if (-not $User) { return $null }
@@ -268,9 +288,41 @@ $startAgent = {
     return $result
 }
 
+# Asks the installed Target Service program for its pairing details again.
+$receiverAnswer = {
+    param([string]$Folder, [string]$Exe)
+    $ErrorActionPreference = 'Stop'
+    $program = Join-Path (Join-Path $env:ProgramFiles $Folder) $Exe
+    if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { return @{ exit = 1; text = ''; errors = 'The Target Service is not installed.' } }
+    $base = Join-Path $env:ProgramData $Folder
+    $out = Join-Path $base ('answer-' + [guid]::NewGuid().ToString('N') + '.txt')
+    try {
+        $process = Start-Process -FilePath $program -ArgumentList @('--receiver-service-answer') -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError ($out + '.err')
+        $text = ''
+        if (Test-Path -LiteralPath $out) { $text = [IO.File]::ReadAllText($out) }
+        $errors = ''
+        if (Test-Path -LiteralPath ($out + '.err')) { $errors = [IO.File]::ReadAllText($out + '.err') }
+        return @{ exit = [int]$process.ExitCode; text = $text; errors = $errors }
+    }
+    finally { Remove-Item -LiteralPath $out, ($out + '.err') -Force -ErrorAction SilentlyContinue }
+}
+
 $cleanup = {
     param([string]$Run)
     if ($Run -and (Test-Path -LiteralPath $Run)) { Remove-Item -LiteralPath $Run -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+function Get-ReceiverReply([string]$Text, [string]$Computer) {
+    $reply = @{ ok = $true; computer = $Computer; addresses = @() }
+    foreach ($row in ($Text -split "`r?`n")) {
+        if ($row -match '^\s*Certificate thumbprint:\s*(\S+)\s*$') { $reply.thumbprint = $Matches[1] }
+        elseif ($row -match '^\s*Target administration key:\s*([a-f0-9]{64})\s*$') { $reply.targetKey = $Matches[1] }
+        elseif ($row -match '^\s*Pairing code:\s*(\S+)\s*$') { $reply.code = $Matches[1] }
+        elseif ($row -match '^\s*Port:\s*(\d+)\s*$') { $reply.port = [int]$Matches[1] }
+        elseif ($row -match '^\s*Folder:\s*(.+?)\s*$') { $reply.folder = $Matches[1] }
+        elseif ($row -match '^\s*Address:\s*(\S+)\s*$') { $reply.addresses += $Matches[1] }
+    }
+    return $reply
 }
 
 $session = $null
@@ -316,7 +368,7 @@ try {
     }
 
     $runId = ''
-    if ($Mode -ne 'Uninstall' -and $Mode -ne 'Start') { $runId = [guid]::NewGuid().ToString('N') }
+    if ($Mode -ne 'Uninstall' -and $Mode -ne 'Start' -and $Mode -ne 'ReceiverAnswer') { $runId = [guid]::NewGuid().ToString('N') }
     $info = Invoke-Command -Session $session -ScriptBlock $prepare -ArgumentList @($runId, $AgentFolder, $AgentExe) -ErrorAction Stop
     $needs = 'Installing'
     if ($Mode -eq 'Uninstall') { $needs = 'Removing' }
@@ -329,7 +381,19 @@ try {
         Write-Log ($Target + ': removing the agent.')
         $result = Invoke-Command -Session $session -ScriptBlock $uninstall -ArgumentList @($AgentFolder, $AgentExe) -ErrorAction Stop
         if ([int]$result.exit -ne 0) { throw ('The agent was not removed: ' + ([string]$result.text).Trim()) }
-        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; removed = [bool]$result.removed; computer = [string]$info.computer }))
+        Write-Answer @{ ok = $true; removed = [bool]$result.removed; computer = [string]$info.computer }
+        exit 0
+    }
+
+    if ($Mode -eq 'ReceiverAnswer') {
+        Write-Log ($Target + ': asking the Target Service for its pairing details again.')
+        $result = Invoke-Command -Session $session -ScriptBlock $receiverAnswer -ArgumentList @($AgentFolder, $AgentExe) -ErrorAction Stop
+        if ([int]$result.exit -ne 0) { throw ('The Target Service did not give its pairing details: ' + ([string]$result.errors).Trim()) }
+        $reply = Get-ReceiverReply ([string]$result.text) ([string]$info.computer)
+        $result = $null
+        if (-not $reply.thumbprint -or -not $reply.code -or -not $reply.targetKey) { throw 'The Target Service answered without its certificate, pairing code or administration key.' }
+        Write-Answer $reply
+        $reply = $null
         exit 0
     }
 
@@ -351,7 +415,7 @@ try {
         if ($text -match '(?m)^Start type changed: yes') { Write-Log ($Target + ': the agent service was set to start with Windows again.') }
         $started = -not ($text -match '(?m)^Was running: yes')
         if ($started -and $result.reason) { Write-Log ($Target + ': why it had stopped, as far as the server recorded: ' + [string]$result.reason) }
-        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; computer = [string]$info.computer; reach = [string]$reach; started = [bool]$started; version = [string]$info.existing.version; port = [int]$info.existing.port }))
+        Write-Answer @{ ok = $true; computer = [string]$info.computer; reach = [string]$reach; started = [bool]$started; version = [string]$info.existing.version; port = [int]$info.existing.port }
         exit 0
     }
 
@@ -391,7 +455,7 @@ try {
         if (-not $agentKey -or -not $thumbprint) { throw 'The agent was paired but did not report its key and certificate thumbprint.' }
         if ($replaced) { Write-Log ($Target + ': the agent has a new key for this console. Pair the other consoles again.') }
         else { Write-Log ($Target + ': the agent has a new key for this console. The other consoles keep theirs.') }
-        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; reach = [string]$reach; port = $agentPort; paired = $true; version = [string]$found.version }))
+        Write-Answer @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; reach = [string]$reach; port = $agentPort; paired = $true; version = [string]$found.version }
         $agentKey = $null
         exit 0
     }
@@ -444,20 +508,12 @@ try {
         throw ('The agent was not installed: ' + $why)
     }
     if ($Mode -eq 'Receiver') {
-        $reply = @{ ok = $true; computer = [string]$info.computer; addresses = @() }
-        foreach ($row in ($text -split "`r?`n")) {
-            if ($row -match '^\s*Certificate thumbprint:\s*(\S+)\s*$') { $reply.thumbprint = $Matches[1] }
-            elseif ($row -match '^\s*Target administration key:\s*([a-f0-9]{64})\s*$') { $reply.targetKey = $Matches[1] }
-            elseif ($row -match '^\s*Pairing code:\s*(\S+)\s*$') { $reply.code = $Matches[1] }
-            elseif ($row -match '^\s*Port:\s*(\d+)\s*$') { $reply.port = [int]$Matches[1] }
-            elseif ($row -match '^\s*Folder:\s*(.+?)\s*$') { $reply.folder = $Matches[1] }
-            elseif ($row -match '^\s*Address:\s*(\S+)\s*$') { $reply.addresses += $Matches[1] }
-        }
+        $reply = Get-ReceiverReply $text ([string]$info.computer)
         $text = $null
         if ($RequireTargetKey -and -not $reply.targetKey) { throw 'The Target Service did not return its administration key. Try again.' }
         if (-not $reply.thumbprint -or -not $reply.code) { throw 'The receiver started but did not report its certificate and pairing code.' }
         Write-Log ($Target + ': the receiver service is installed and running.')
-        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject $reply))
+        Write-Answer $reply
         $reply = $null
         exit 0
     }
@@ -470,12 +526,12 @@ try {
     $text = $null
     if (-not $agentKey -or -not $thumbprint) { throw 'The agent setup finished but did not report its key and certificate thumbprint.' }
     Write-Log ($Target + ': the agent service is installed and running.')
-    Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; reach = [string]$reach; port = $Port }))
+    Write-Answer @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; reach = [string]$reach; port = $Port }
     $agentKey = $null
 }
 catch {
     $message = $_.Exception.Message
-    Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $false; error = [string]$message }))
+    Write-Answer @{ ok = $false; error = [string]$message }
     $code = 1
 }
 finally {

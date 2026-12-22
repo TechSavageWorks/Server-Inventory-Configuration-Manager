@@ -27,13 +27,14 @@ func (a *application) msTick(console *replConsole) {
 		return
 	}
 	plans, _, _ := runner.View()
-	if len(plans) == 0 {
-		return
-	}
 	a.mu.Lock()
 	groups := a.planGroupsLocked().Snapshot()
+	receiver := a.vmReceive.receiver
 	a.mu.Unlock()
-	if len(groups.Members) == 0 {
+	if len(plans) == 0 || len(groups.Members) == 0 {
+		if receiver != nil {
+			receiver.SetCopyPoints(nil)
+		}
 		return
 	}
 	rows, _ := console.Rows()
@@ -47,6 +48,11 @@ func (a *application) msTick(console *replConsole) {
 			jobs = append(jobs, msJob{Agent: row.ID, Name: name, Job: job, Reachable: row.Live.Reachable})
 		}
 	}
+	if receiver != nil {
+		// Copies this computer receives keep their plan's recovery points.
+		receiver.SetCopyPoints(msCopyPoints(groups, plans, jobs))
+	}
+	go a.msOldVMs(msOldVMWork(groups, plans, jobs), console.path)
 	store := a.lrStore()
 	roles := func(agent, job string) []string { return lrRoles(store.Get(agent, job).Facts) }
 	for _, push := range msPlan(groups, plans, jobs, roles, time.Now()) {
