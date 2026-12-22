@@ -13764,6 +13764,46 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(await f.page.locator('#asFilterBar').isHidden(),'no filter line after Show all');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A live server job in a migration plan follows the plan\'s shared settings, and the plan form says which settings apply to it',async()=>{const f=await fixture(browser);try{
+  // Rule 371 (James 2026-12-22, "Build one shared set").
+  const page=f.page,size=107374182400,now=new Date().toISOString();
+  const shared=[{key:'syncMinutes',label:'Sync each VM every',live:true,why:'Each live server job in the plan starts a new round this often.'},{key:'throttle',label:'Bandwidth limits and business hours',live:true,why:'Same limits.'},{key:'keepMac',label:'Keep each adapter\'s MAC address',live:false,why:'A VM started from live server copies gets new MAC addresses for now.'},{key:'ejectMedia',label:'Eject CD/DVD',live:false,why:'Only for vSphere exports.'}];
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',created:now,paused:false,settings:{syncMinutes:10,concurrency:2,keepMac:true,startVms:true,throttle:{businessMbps:50,limitMbps:200,businessStart:8,businessEnd:18},waves:[]},throttle:'limited',summary:{total:1,waiting:1,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},vms:[{id:'a',name:'APP01',state:'waiting',wave:1}]}];
+  f.plans.shared=shared;f.plans.liveJobs={p1:['FS01']};
+  const spec={id:'j1',name:'FS01',intervalMinutes:10,throttle:{businessMbps:50,limitMbps:200,businessStart:8,businessEnd:18},receiver:{address:'192.0.2.50:44380',thumbprint:'a'.repeat(64)},disks:[{source:'0',target:'disk-0',serial:'s0',size}]};
+  Object.assign(f.repl,{serial:1,diskList:[{id:'0',system:true,serial:'s0',size}],bootDisks:[{name:'disk-0',size}],
+   agents:[{id:'ag1',name:'FS01',address:'fs01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}}],summary:{agents:1,jobs:1,healthy:1}});
+  f.servers.rows=[{key:'job:ag1|j1',kind:'job',method:'Agent replication',name:'FS01',agent:'ag1',job:'j1',state:'insync',stateText:'In sync',percent:-1,lagSeconds:-1,actions:[],group:'p1',groupName:'Wave 1'}];
+  f.servers.summary={total:1,states:{insync:1},scheduled:0,methods:{},plans:[{id:'p1',name:'Wave 1',count:1}]};
+  await goTool(f,'replicate');await page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  await viaTask(f,'#rpEdit');await page.waitForSelector('[data-rp-disk="0"]');
+  await page.waitForFunction(()=>!document.querySelector('#rpFromPlan').classList.contains('hidden'));
+  assert(/plan Wave 1/.test(await page.locator('#rpFromPlan').innerText()),'the editor names the plan the settings come from');
+  assert.equal(await page.locator('#rpInterval').inputValue(),'10','the plan\'s 10 minutes shows, though the job list had no such choice');
+  for(const id of ['rpInterval','rpLimit','rpBusinessLimit','rpBusinessStart','rpBusinessEnd']){assert(await page.locator('#'+id).isDisabled(),id+' is set by the plan');}
+  assert.equal(await page.locator('#rpBusinessLimit').inputValue(),'50');
+  assert(!await page.locator('#rpCompress').isDisabled(),'the job\'s own settings stay its own');
+  await page.locator('#rpJobSave').click();
+  for(let i=0;i<50&&!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save');i++){await page.waitForTimeout(100);}
+  const body=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').pop().body;
+  assert.equal(body.spec.intervalMinutes,10,'a save by hand sends the plan\'s interval, so it never fights the plan');
+  assert.equal(body.spec.throttle.businessMbps,50);
+  // The plan form: the job is named and settings that do not reach it say so.
+  await goTool(f,'servers');await page.locator('#asToolbar [data-sd-drawer="plans"]').click();await page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+  await page.locator('#mpEdit').click();
+  await page.waitForSelector('#mpNew:not(.hidden)');
+  assert(/1 live server job in this plan \(FS01\)/.test(await page.locator('#mpSharedNote').innerText()),await page.locator('#mpSharedNote').innerText());
+  const tags=await page.$$eval('#mpNew .ms-tag',ts=>ts.map(t=>[t.closest('label').querySelector('input,select').id,t.textContent]));
+  assert.deepEqual(tags,[['mpSync','Also live servers'],['mpBizMbps','Also live servers']],'only the settings live jobs follow are marked');
+  const syncLabel=await page.locator('#mpSync').evaluate(s=>{const l=s.closest('label'),t=l.querySelector('.ms-tag').getBoundingClientRect(),i=s.getBoundingClientRect();return t.bottom<=i.top+1;});
+  assert(syncLabel,'the mark sits on the label line, above the field, so nothing moves');
+  await page.locator('#mpSharedNote .ms-which > summary').click();
+  const why=await page.locator('#mpSharedNote .ms-which tbody').innerText();
+  assert(/Keep each adapter's MAC address\s+VMs only\s+A VM started from live server copies gets new MAC addresses/.test(why),why);
+  // Close the list again.
+  await page.locator('#mpNew .ms-which > summary').click();
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('Plan settings explains itself: purpose, progress, setting cards and grouped actions in a drawer sized to them',async()=>{const f=await fixture(browser);try{
   // Rule 364 (James 2026-12-21: "not much information on such a big slide out"). No VM list (rule 316).
   const now=new Date().toISOString();

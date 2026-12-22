@@ -1084,7 +1084,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .mp-err.explained,.xfer-error.explained,.as-reason.explained{font-size:max(10.5px,calc(11*var(--fz)));color:#6b4a46}
 .vm-track{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:2px 0 calc(4*var(--sp))}.vm-track-step{position:relative;display:inline-block;padding:1px calc(7*var(--sp)) 1px calc(9*var(--sp));font-size:10.5px;line-height:1.5;background:#eef1f5;color:#7a889b;clip-path:polygon(0 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,0 100%,5px 50%)}.vm-track-step:first-child{clip-path:polygon(0 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,0 100%);padding-left:calc(7*var(--sp))}
 .vm-track-step.done{background:#dcefe3;color:#1d6b43}.vm-track-step.current{background:#2563eb;color:#fff;font-weight:600}.vm-track-step.failed{background:#c0392b;color:#fff;font-weight:600}.vm-track-step.warn{background:#fdf0d5;color:#8a5a00;font-weight:600}.vm-track-step.skip{background:#f6f7f9;color:#9aa6b5;text-decoration:line-through}.vm-track-next{margin-left:calc(6*var(--sp));font-size:max(10.5px,calc(11.5*var(--fz)));color:#334156}
-.vm-track+.mp-chip{display:none}.mp-table td:nth-child(2) strong,.mp-table td:nth-child(2){white-space:nowrap}
+.ms-tag{display:inline-block;margin-left:var(--s2);padding:0 6px;border-radius:999px;font-size:max(10px,calc(11*var(--fz)));line-height:1.6;white-space:nowrap;vertical-align:middle;color:var(--ink-2);background:var(--surface-3);cursor:help}.ms-tag.ms-live{color:var(--success-ink);background:var(--success-soft)}.ms-from-plan .link-button,.ms-shared-note{margin-top:var(--s1)}.ms-line{display:inline}.ms-which{margin-top:var(--s1)}.ms-which .vm-table td{white-space:normal;vertical-align:top}.vm-track+.mp-chip{display:none}.mp-table td:nth-child(2) strong,.mp-table td:nth-child(2){white-space:nowrap}
 .rp-empty-top{margin-bottom:calc(12*var(--sp))}.empty-state{display:flex;flex-direction:column;gap:calc(6*var(--sp));padding:calc(14*var(--sp)) calc(16*var(--sp));border:1px dashed #b9c8dc;border-radius:10px;background:#f8fbff;color:#34465f;font-size:max(10.5px,calc(12.5*var(--fz)))}.empty-state strong{font-size:max(10.5px,calc(14*var(--fz)));color:#1b2942}.empty-state-actions{display:flex;flex-wrap:wrap;gap:calc(8*var(--sp));margin-top:calc(4*var(--sp))}
 .vm-move-intro{display:flex;flex-wrap:wrap;align-items:center;gap:calc(8*var(--sp)) calc(12*var(--sp));margin-bottom:calc(10*var(--sp));padding:calc(9*var(--sp)) calc(12*var(--sp));border:1px solid #c9d6ea;border-radius:8px;background:#f5f8fd;color:#243249;font-size:max(10.5px,calc(12.5*var(--fz)))}.vm-move-intro.hidden{display:none}#vmMoveSource{flex:1 1 100%;min-width:0}#vmMoveSource .src-picker{margin:0}
 .vm-ctx-move .vm-read-section{display:none}.vm-ctx-move #vmReadPanels{display:none}.vm-read-bar{display:flex;flex-wrap:wrap;align-items:center;gap:calc(4*var(--sp)) calc(12*var(--sp));padding:calc(6*var(--sp)) calc(10*var(--sp));margin-bottom:calc(8*var(--sp));border:1px solid #dbe3ed;border-radius:8px;background:#f7f9fc}.vm-read-bar-text{flex:1 1 300px;min-width:0;overflow-wrap:anywhere;color:#3d5170;font-size:max(10.5px,calc(12.5*var(--fz)))}.vm-save-to .vm-field{margin-top:2px}.vm-save-to .path-pick{max-width:720px;margin-top:calc(4*var(--sp))}.vm-save-to .vm-field input{max-width:none;height:calc(34*var(--fz));box-sizing:border-box;border:1px solid #bcc9d9;border-radius:7px;padding:0 calc(10*var(--sp));font:inherit;font-size:max(10.5px,calc(13*var(--fz)))}.vm-save-to .path-pick-button{min-height:calc(34*var(--fz))}.vm-save-to .vm-field input[aria-invalid=true]{border-color:#c0392b}
@@ -9330,6 +9330,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
               <div class="migrate-inline-status" id="mpListStatus" role="status"></div><details class="mp-list-skipped hidden" id="mpListSkipped"><summary id="mpListSkippedTitle"></summary><div class="table-wrap"><table class="mp-list-table"><thead><tr><th>Line</th><th>Name</th><th>Why it was skipped</th></tr></thead><tbody id="mpListRows"></tbody></table></div></details></div>
             <div id="mpPickBox"><div id="mpSourceHost"></div><div class="migrate-row"><input id="mpPickFilter" type="search" placeholder="Filter VMs" aria-label="Filter VMs" spellcheck="false" autocomplete="off"><button class="secondary-button" id="mpPickAll" type="button">Select the ready VMs shown</button><select id="mpPickWave" aria-label="Wave or stage from Plan and runbook"></select><button class="secondary-button" id="mpPickWaveGo" type="button">Select this wave</button><span class="vm-note" id="mpPickCount"></span></div>
               <div class="mp-picker" id="mpPicker" aria-label="VMs"></div><div class="vm-note selectable" id="mpPickNames"></div></div>
+            <p class="vm-note ms-shared-note hidden" id="mpSharedNote" role="status"></p>
             <h5 class="mp-heading">Copying</h5>
             <div class="mp-three">
               <label class="vm-field">Start the first copies<select id="mpStartMode"><option value="now">Now</option><option value="at">At a time I choose</option></select></label>
@@ -10143,6 +10144,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
               </div>
               <details class="migrate-card" id="rpMethodCard"><summary id="rpMethodSummary">Settings this copy method uses</summary><div class="vm-table-wrap"><table class="vm-table"><thead><tr><th>Setting</th><th>Used</th><th>Why</th></tr></thead><tbody id="rpMethodRows"></tbody></table></div><p class="vm-note">An agent older than this console may not keep newer settings. Save names any setting it did not keep.</p></details>
               <div class="rp-subhead">Schedule and network</div>
+              <p class="vm-note ms-from-plan hidden" id="rpFromPlan" role="status"></p>
               <div class="rp-two">
                 <p class="vm-note hidden" id="rpIntervalFiles">Every drive is copied as files, so Keep the copy current, under the drives, sets how current the copy is.</p>
                 <label class="vm-field">Replicate<select id="rpInterval"><option value="0">Continuously (a new round a minute after each ends)</option><option value="5">Every 5 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option><option value="240">Every 4 hours</option><option value="1440">Once a day</option></select></label>
@@ -25846,7 +25848,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('rpShutdownLabel').textContent=svcShutdownLabel([a]);
     rpEditorLinux=/linux/i.test(String((a.live||{}).platform||'')+' '+String(a.platform||'')+' '+String(a.os||''));
     byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpLockShares').checked=!spec.keepSharesWritable;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;byId('rpFixed').value=spec.fixedDisks?'fixed':'';
-    byId('rpJobSave').textContent=job?'Save':'Save and start';vmSetStatus('rpJobStatus','',false);
+    byId('rpJobSave').textContent=job?'Save':'Save and start';vmSetStatus('rpJobStatus','',false);rpFromPlanSync();
     var local=rpLocalInfo();byId('rpLocalFolder').value='';
     rpSyncRemoteTargetSelect();
     var matchedTarget=null;
@@ -25858,6 +25860,25 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     renderRpJobDisks();
     rpReadDisks();
   }
+  // A live server job in a migration plan follows the plan's sync interval,
+  // bandwidth limits and business hours (rule 371, moveshared.go): the
+  // editor shows the plan's values, locked, with the way to change them.
+  // A job whose agent is in a plan joins it the moment it is saved.
+  var rpPlanFields=['rpInterval','rpLimit','rpBusinessLimit','rpBusinessStart','rpBusinessEnd'];
+  function rpPlanOfEditing(){var e=rpEditing;if(!e||!asState||!mpState){return null;}
+    var keys=['agent:'+e.agent];if(e.id){keys.unshift('job:'+e.agent+'|'+e.id);}
+    var row=vmArr(asState.rows).filter(function(r){return keys.indexOf(r.key)>=0&&r.group;})[0];if(!row){return null;}
+    return vmArr(mpState.plans).filter(function(p){return p.id===row.group;})[0]||null;}
+  function rpSetSelect(sel,value,text){value=String(value);if(!Array.prototype.some.call(sel.options,function(o){return o.value===value;})){sel.appendChild(new Option(text,value));}sel.value=value;}
+  function rpFromPlanSync(){var note=byId('rpFromPlan'),plan=rpPlanOfEditing();
+    if(rpEditing&&(!mpState||!asState)){var edit=rpEditing,need=!mpState?'/api/plans':'/api/servers';request('GET',need,null,function(err,data){if(!err&&data){if(need==='/api/plans'&&!mpState){mpState=data;}else if(need==='/api/servers'&&!asState){asState=data;asLastPoll=Date.now();}}if(!err&&rpEditing===edit){rpFromPlanSync();}});}
+    rpPlanFields.forEach(function(id){var f=byId(id);f.disabled=!!plan;offWhy(f,plan?'Set by the plan '+plan.name+'. Change it in Plan settings.':'');});
+    note.textContent='';note.classList.toggle('hidden',!plan);if(!plan){return;}
+    var s=plan.settings||{},t=s.throttle||{},m=Number(s.syncMinutes)||60;
+    rpSetSelect(byId('rpInterval'),m,m%60===0?(m===60?'Every hour':'Every '+(m/60)+' hours'):'Every '+m+' minutes');
+    byId('rpLimit').value=String(t.limitMbps||0);byId('rpBusinessLimit').value=String(t.businessMbps||0);byId('rpBusinessStart').value=String(t.businessStart||0);byId('rpBusinessEnd').value=String(t.businessEnd||0);
+    note.appendChild(document.createTextNode('This server is in the plan '+plan.name+', so it syncs and uses bandwidth as the plan says. '));
+    var go=el('button','link-button','Change in Plan settings');go.type='button';go.addEventListener('click',function(){rpEditorDone();mpSelected=plan.id;showTool('plans');});note.appendChild(go);}
   // rpReadDisks asks the agent for its disks now (on opening the editor and
   // Refresh disks). Ticks are kept; a disk that appears after the first read
   // starts unticked, and a job disk that is gone is dropped on save.
@@ -40556,8 +40577,25 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var t=s.throttle||{};byId('mpBizMbps').value=String(t.businessMbps||0);byId('mpOffMbps').value=String(t.limitMbps||0);byId('mpBizStart').value=String(p?t.businessStart||0:8);byId('mpBizEnd').value=String(p?t.businessEnd||0:18);
     var at=mpLocalInput(s.startAt);byId('mpStartMode').value=at?'at':'now';byId('mpStartAt').value=at;byId('mpStartAtField').classList.toggle('hidden',!at);
     byId('mpCopyRoot').disabled=!!(p&&vmArr(p.vms).some(function(v){return v.state!=='waiting';}));
-    vmSetStatus('mpNewStatus','',false);
+    vmSetStatus('mpNewStatus','',false);mpSharedMark(p);
   }
+  // Rule 371: a plan's live server jobs follow the settings marked for
+  // them in /api/plans' shared table; the others say "VMs only" and why.
+  var mpSharedFields={startAt:'mpStartMode',syncMinutes:'mpSync',concurrency:'mpConcurrency',recoveryPoints:'mpPoints',throttle:'mpBizMbps',copyRoot:'mpCopyRoot',vmFolder:'mpVMFolder',testSwitch:'mpTestSwitch',keepMac:'mpKeepMac',keepIdentity:'mpKeepIdentity',trustRoleCBT:'mpRoleFullRead',skipRoleGate:'mpRoleGate',keepTimeSync:'mpTimeSyncOff',startVms:'mpStartVMs',cluster:'mpCluster',quiesce:'mpQuiesce',ejectMedia:'mpEject',disconnectSource:'mpDisconnect',markSource:'mpMarkSource',fixUp:'mpFixUp'};
+  function mpSharedMark(p){var note=byId('mpSharedNote'),jobs=p&&p.id&&mpState&&mpState.liveJobs?vmArr(mpState.liveJobs[p.id]):[];
+    Array.prototype.forEach.call(document.querySelectorAll('#mpNew .ms-tag'),function(t){t.parentNode.removeChild(t);});
+    Array.prototype.forEach.call(document.querySelectorAll('#mpNew .ms-line'),function(l){while(l.firstChild){l.parentNode.insertBefore(l.firstChild,l);}l.parentNode.removeChild(l);});
+    note.classList.toggle('hidden',!jobs.length);note.textContent='';if(!jobs.length){return;}
+    var list=vmArr(mpState.shared);
+    note.appendChild(document.createTextNode('Also used by '+vmPlural(jobs.length,'live server job')+' in this plan ('+jobs.join(', ')+'). Only the settings marked Also live servers change them.'));
+    var fold=el('details','ms-which'),sum=el('summary','','Which settings change them');fold.appendChild(sum);
+    var tbl=el('table','vm-table'),head=el('tr');['Setting','Live server jobs','Why'].forEach(function(h){head.appendChild(el('th','',h));});var th=el('thead');th.appendChild(head);tbl.appendChild(th);var tb=el('tbody');
+    list.forEach(function(x){var tr=el('tr');tr.appendChild(el('td','',x.label));tr.appendChild(el('td','',x.live?'Follow it':'VMs only'));tr.appendChild(el('td','',x.why));tb.appendChild(tr);});tbl.appendChild(tb);fold.appendChild(tbl);note.appendChild(fold);
+    list.forEach(function(x){if(!x.live){return;}var f=byId(mpSharedFields[x.key]);var lab=f&&f.closest('label');if(!lab){return;}
+      var tag=el('span','ms-tag ms-live','Also live servers');tag.title=x.why;
+      // In a field label the tag sits on the label's own text line, so the
+      // field below it never moves; in a tick-box label it follows the text.
+      var first=lab.firstChild;if(first&&first.nodeType===3&&trimText(first.textContent)){var line=el('span','ms-line');lab.insertBefore(line,first);line.appendChild(first);line.appendChild(tag);}else{lab.appendChild(tag);}});}
   // Copy one VM of a plan again now: from Migration plans or New migration's status.
   function mpRetryVM(plan,vmId){if(!plan){return;}var body={action:'sync',id:plan.id,vmIds:[vmId]};if(activeTab==='wizard'){nwPlanAction(body);}else{mpPost(body,'mpStatus');}}
   // Wave limits: one row per wave, read back into settings.waves.
