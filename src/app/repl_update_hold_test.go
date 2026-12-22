@@ -197,9 +197,14 @@ func TestAgentStartsNoRoundWhileAnUpdateArrives(t *testing.T) {
 	if started() {
 		t.Fatal("a round started while an update arrived")
 	}
-	agent.holdForUpdate(false)
+	agent.mu.Lock()
+	if left := time.Until(agent.updateHold); left <= 0 || left > replUpdateHoldLimit {
+		t.Errorf("the hold does not end by itself in time: %s", left)
+	}
+	agent.updateHold = time.Now().Add(-time.Second) // the console never came back
+	agent.mu.Unlock()
 	if !started() {
-		t.Fatal("the round did not start after the update was refused")
+		t.Fatal("the round did not start after the hold ran out")
 	}
 	agent.Stop()
 }

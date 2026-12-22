@@ -33,6 +33,7 @@ const (
 	replSelfUpdateHeaderVer         = "X-Update-Version"
 	replSelfUpdateHeaderHash        = "X-Update-SHA256"
 	replSelfUpdateUploadLimit       = 10 * time.Minute
+	replUpdateHoldLimit             = 15 * time.Minute // rounds go on by themselves after this
 )
 
 var (
@@ -105,7 +106,10 @@ func (a *replAgent) holdForUpdate(on bool) {
 		return
 	}
 	a.mu.Lock()
-	a.updateHold = on
+	a.updateHold = time.Time{}
+	if on {
+		a.updateHold = time.Now().Add(replUpdateHoldLimit)
+	}
 	a.mu.Unlock()
 }
 
@@ -187,6 +191,8 @@ func (s *replAgentServer) serveAgentUpdate(w http.ResponseWriter, request *http.
 		}
 	}()
 
+	// A console that lost power sends nothing more and never says so.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(replSelfUpdateUploadLimit))
 	hasher := sha256.New()
 	limited := io.LimitReader(request.Body, replSelfUpdateMaxBytes+1)
 	written, copyErr := io.Copy(io.MultiWriter(file, hasher), limited)
