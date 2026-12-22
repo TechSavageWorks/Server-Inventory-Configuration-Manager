@@ -1398,16 +1398,6 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 					vsSample(&plan.Pairs[i], used, total, time.Now().UTC())
 				}
 			}
-			// The source just said that its job replicates. A last copy of a
-			// cutover that is not running any more must not keep a drive out.
-			if held, _ := a.livecut.Held(); !held && check.job != "" {
-				for i := range plan.Pairs {
-					if p := &plan.Pairs[i]; !a.vsActiveLocked(p.Letter) && vsFinalOver(*p, time.Now()) {
-						p.FinalOK, p.LastFinal = false, false
-						upgrades = append(upgrades, fmt.Sprintf("Data drives: %s: the old server still replicates after this drive's last copy, so it is copied between rounds again.", p.Letter+":"))
-					}
-				}
-			}
 			a.vsSaveLocked()
 		}
 		if vsServiceCanRunPlan(a.serviceMode, plan, a.volsync.password) {
@@ -1999,6 +1989,31 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			trigger = "cutover"
 		}
 		go a.vsRunCheckedPasses(letters, final, trigger, &check)
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "resumecopies":
+		// Start drive copies: only a person starts them again after a last
+		// copy, and only while the old server says that its job runs.
+		if _, err := a.vsCheckCopyJob(request.Context()); err != nil {
+			fail(http.StatusConflict, vsCheckMessage(err))
+			return
+		}
+		plan := a.vsPlanCopy()
+		if m := vsSyncJobMismatch(plan, input.Agent, input.Job); m != nil {
+			fail(http.StatusConflict, m)
+			return
+		}
+		if plan == nil || plan.Job == "" {
+			fail(http.StatusConflict, vsCheckMessage(errVSJobChanged))
+			return
+		}
+		files, disk := a.sfLoadRecord(), a.bhLoadRecord()
+		prepared := sfReady(files) && files.Job == plan.Job || disk != nil && !disk.Removed && disk.Job == plan.Job
+		if why := lcCopiesWhyNot(a.livecut.View(), plan.Job, prepared, permIsNativeVHDBoot()); why != "" {
+			fail(http.StatusConflict, &userMsg{Say: "The drive copies were not started. " + why, Do: "To go on with the old server, choose Roll back the move first."})
+			return
+		}
+		a.vsEndFinal(plan.Job)
+		a.vsLog("Data drives: the regular copies were started again by hand after a last copy.")
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "stop":
 		a.volsync.mu.Lock()

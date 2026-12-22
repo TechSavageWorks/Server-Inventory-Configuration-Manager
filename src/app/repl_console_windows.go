@@ -1393,6 +1393,8 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		RehearseFailFinal bool `json:"rehearseFailFinal"`
 		// FinalVerify is the live cutover's verification choice (rule 294).
 		FinalVerify string `json:"finalVerify"`
+		// OffStayed: see targetLiveCutRequest.
+		OffStayed bool `json:"offStayed"`
 		// Local sends the job to this computer's receiver (started when
 		// needed) in Folder; the pairing code never reaches the page.
 		Local  bool   `json:"local"`
@@ -1685,7 +1687,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 						}
 					}
 					if ownsPlan || matchedJob.Spec.FilesOnly {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify}
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify, OffStayed: input.OffStayed}
 						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
 							req.SourceLink = &link
 						}
@@ -1722,7 +1724,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			if targetID == "" {
 				if loc, ok := a.localTargetServiceClient(); ok {
 					if liveInfo, iErr := loc.Info(ctx); iErr == nil && volSyncPlanMatchesJob(liveInfo.VolSyncPlan, input.Agent, input.ID) {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify}
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify, OffStayed: input.OffStayed}
 						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
 							req.SourceLink = &link
 						}
@@ -1757,7 +1759,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// A live target move: the whole cutover runs on this computer
 			// (livecut_windows.go), the job's final round first.
 			if plan := a.lcBoundPlan(input.Agent, input.ID); plan != nil {
-				if err := a.startLiveCutover(client, input.Agent, input.ID, plan, false, input.FinalVerify); err != nil {
+				if err := a.startLiveCutover(client, input.Agent, input.ID, plan, false, input.OffStayed, input.FinalVerify); err != nil {
 					a.replFail(response, http.StatusConflict, err.Error())
 					return
 				}

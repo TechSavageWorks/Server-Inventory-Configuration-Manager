@@ -418,7 +418,7 @@ func (a *application) lcAction(req lcActionRequest) (map[string]any, *userMsg) {
 		if plan == nil {
 			return &userMsg{Say: "The drive plan of this job is not on this computer any more.", Do: "Roll back, or restore the plan."}
 		}
-		if err := a.startLiveCutover(client, req.Agent, req.Job, plan, false, view.FinalVerify); err != nil {
+		if err := a.startLiveCutover(client, req.Agent, req.Job, plan, false, false, view.FinalVerify); err != nil {
 			return &userMsg{Say: err.Error()}
 		}
 		return nil
