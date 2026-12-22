@@ -138,6 +138,15 @@ func TestSettingsWindow(t *testing.T) {
 	}
 	s.gen["roleDetect"].OnChange("off")
 	q.drain(func() bool { _, b := api.last(); return b["noRoleDetect"] == true })
+	defer func() { strictSecurity = false }()
+	if s.gen["strictSecurity"].Value != "off" || strictSecurity {
+		t.Fatal("Stricter security is not off by default")
+	}
+	s.gen["strictSecurity"].OnChange("on")
+	q.drain(func() bool { return strings.HasPrefix(s.genStatus.Text, "Saved. Stricter security") })
+	if _, b := api.last(); b["strictSecurity"] != true || s.genStatus.Text != "Saved. Stricter security: On." || !strictSecurity {
+		t.Fatal(b, s.genStatus.Text, strictSecurity)
+	}
 
 	for _, tab := range []string{"storage", "production", "recovery", "security", "vddk", "automation", "updates"} {
 		s.Show(tab)

@@ -70,3 +70,53 @@ func TestReplicateEmptyStates(t *testing.T) {
 		t.Fatal("the servers card shows on Targets")
 	}
 }
+
+type rpNeedsKeyAPI struct{ rpAPI }
+
+func (a *rpNeedsKeyAPI) Get(ctx context.Context, path string, out any) error {
+	if path == "/api/repl/state" {
+		return json.Unmarshal([]byte(`{"ok":true,"consoleVersion":"3.6.47","isAdministrator":true,"summary":{},"agents":[],"targets":[
+		 {"id":"t1","name":"TGT01","address":"192.0.2.20:44391","live":{"reachable":true,"needsKey":true,"error":"This target only accepts a separate key that this console does not have.","info":{"computer":"TGT01"}}}]}`), out)
+	}
+	return a.rpAPI.Get(ctx, path, out)
+}
+
+// A target that takes only its own key says Set up again, and its one button
+// opens Start target service filled in (rule 372). The administration key
+// field shows only with Stricter security on.
+func TestReplicateTargetSetUpAgain(t *testing.T) {
+	was := ui.Motion
+	ui.Motion = &ui.MotionPolicy{Setting: "off"}
+	defer func() { ui.Motion, strictSecurity = was, false }()
+	for _, strict := range []bool{false, true} {
+		strictSecurity = strict
+		r := NewReplicate(&rpNeedsKeyAPI{})
+		q := make(uiThread, 64)
+		r.Post = q.post
+		r.Now = func() time.Time { return time.Date(2026, 12, 22, 16, 6, 0, 0, time.UTC) }
+		u := ui.NewUI(ui.Light, nativeuitest.NewHost(), r)
+		u.Resize(ui.Size{W: 1366, H: 768})
+		go r.load()
+		q.drain(func() bool { return r.state != nil })
+		r.setView("targets")
+		u.Layout()
+		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-target-again")
+		if got := hbTexts(r); !strings.Contains(got, "Set up again") || !strings.Contains(got, "only accepts a separate key") {
+			t.Fatalf("pane %q", got)
+		}
+		if r.tasks.Primary == nil || r.tasks.Primary.Text != "Set up again" {
+			t.Fatalf("primary %+v", r.tasks.Primary)
+		}
+		r.tasks.Primary.OnClick()
+		u.Layout()
+		a := r.add
+		if a == nil || a.role != "target" || a.tHost.Value != "192.0.2.20" || a.tFolder.Value != "" ||
+			a.tStatus.Text != "Press Start target service. TGT01 keeps its folder, port, certificate and jobs." {
+			t.Fatalf("form %+v", a)
+		}
+		if shown := a.tAdminKey.Bounds.W > 0; shown != strict {
+			t.Fatalf("administration key shown %v with Stricter security %v", shown, strict)
+		}
+		nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replicate-target-again-form")
+	}
+}

@@ -339,10 +339,26 @@ func TestRestoreOpenFrom(t *testing.T) {
 	}
 }
 
-// Scheduled tasks are reviewed one by one: no category, component tick or
+// Scheduled tasks restore with Other settings, unless Stricter security is on
+// (rule 372).
+func TestRestoreTasksWithOtherSettings(t *testing.T) {
+	scan := strings.Replace(rsScanJSON, `{"id":"gpo",`, `{"id":"tasks","title":"Scheduled tasks","impact":"medium","available":true,"items":[{"id":"task:Backup","title":"Backup","available":true,"defaultSelected":true}]},{"id":"gpo",`, 1)
+	r, _, u, q := newRsTest(t, `{"status":"idle","packages":{},"scan":`+scan+`}`, "")
+	r.reload(q)
+	u.Layout()
+	r.setAllCats(true)
+	if len(r.sel["tasks"]) != 1 {
+		t.Fatalf("Select all: %v", r.sel)
+	}
+	if b := r.compChecks["tasks"]; b == nil || b.Disabled {
+		t.Fatal("the tasks card cannot be ticked")
+	}
+}
+
+// With Stricter security scheduled tasks are reviewed one by one: no category, component tick or
 // Select all picks them, and Select none clears the ones picked.
 func TestRestoreTasksPickedOneByOne(t *testing.T) {
-	scan := strings.Replace(rsScanJSON, `{"id":"gpo",`, `{"id":"tasks","title":"Scheduled tasks","available":true,"items":[{"id":"task:Backup","title":"Backup","available":true,"defaultSelected":true}]},{"id":"gpo",`, 1)
+	scan := strings.Replace(rsScanJSON, `{"id":"gpo",`, `{"id":"tasks","title":"Scheduled tasks","impact":"high","available":true,"items":[{"id":"task:Backup","title":"Backup","available":true,"defaultSelected":true}]},{"id":"gpo",`, 1)
 	r, _, u, q := newRsTest(t, `{"status":"idle","packages":{},"scan":`+scan+`}`, "")
 	r.reload(q)
 	u.Layout()

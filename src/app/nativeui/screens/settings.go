@@ -69,6 +69,9 @@ type SetUI struct {
 	Theme        string `json:"theme"`
 	NoRoleDetect bool   `json:"noRoleDetect,omitempty"`
 	Motion       string `json:"motion,omitempty"`
+	// StrictSecurity turns on the protections that need extra setup
+	// (rule 372); off unless chosen.
+	StrictSecurity bool `json:"strictSecurity,omitempty"`
 }
 
 // SetState is the part of GET /api/state the window reads.
@@ -112,7 +115,7 @@ func motionWhyOff() string {
 
 // setTabs are the categories in the page's order, with their icons.
 var setTabs = []struct{ id, label, icon, title, desc string }{
-	{"general", "General", "setGeneral", "General", "Confirmation prompts, time display, theme appearance, animations, and automatic role detection."},
+	{"general", "General", "setGeneral", "General", "Confirmation prompts, time display, theme appearance, animations, automatic role detection, and stricter security."},
 	{"storage", "Storage & Output", "setStorage", "Storage & Output", "Choose where discovery reads, reports, support bundles, and local inventory packages are saved."},
 	{"production", "Copy Protection & Bandwidth", "setBandwidth", "Copy Protection & Bandwidth", "Free-space safety floors, concurrent copy caps, and scheduled network throughput limits."},
 	{"recovery", "Recovery Points", "setRecovery", "Recovery Points", "Point-in-time block retention on copies and pre-start Hyper-V VM safety checkpoints."},
@@ -143,6 +146,10 @@ var setHints = map[string]map[string]string{
 		"on":  "Reads over PowerShell remoting, once a day per VM, which roles Windows runs (SQL Server, domain controller, DNS, DHCP, IIS, file and print sharing and more), so badges show what is real. Read only.",
 		"off": "Roles are read only by Detect roles again and the SQL Server and DC checks.",
 	},
+	"strictSecurity": {
+		"off": "Pairings work on every console you use, and nothing has to be set up again.",
+		"on":  "Only one console per agent, a separate key for each target server, and scheduled tasks picked one by one from a protected package. Existing targets and second consoles must be set up again.",
+	},
 	"motion": {
 		"":    "Drawers, windows and tabs open with a short, gentle animation, except on slower computers and over Remote Desktop.",
 		"on":  "Always animate, also over Remote Desktop and on slower computers.",
@@ -159,6 +166,7 @@ var setGeneralRows = []struct {
 	{"theme", "Appearance", []ui.Option{{Value: "", Text: "Follow Windows"}, {Value: "light", Text: "Light"}, {Value: "dark", Text: "Dark"}}},
 	{"motion", "Animations", []ui.Option{{Value: "", Text: "Automatic"}, {Value: "on", Text: "On"}, {Value: "off", Text: "Off"}}},
 	{"roleDetect", "Find server roles", []ui.Option{{Value: "on", Text: "Automatically, inside running Windows VMs"}, {Value: "off", Text: "Only when I ask"}}},
+	{"strictSecurity", "Stricter security", []ui.Option{{Value: "off", Text: "Off (recommended)"}, {Value: "on", Text: "On, with extra steps"}}},
 }
 
 // OpenSettings opens the window on tab ("" is General), as openSettings
@@ -424,6 +432,11 @@ func (s *Settings) genValue(key string, u *SetUI) string {
 			return "off"
 		}
 		return "on"
+	case "strictSecurity":
+		if u.StrictSecurity {
+			return "on"
+		}
+		return "off"
 	case "motion":
 		return u.Motion
 	}
@@ -445,6 +458,9 @@ func (s *Settings) saveGeneral(key, value string) {
 	body := map[string]any{key: value}
 	if key == "roleDetect" {
 		body = map[string]any{"noRoleDetect": value == "off"}
+	}
+	if key == "strictSecurity" {
+		body[key] = value == "on"
 	}
 	s.postJSON("/api/ui-settings", body, func(raw json.RawMessage, err error) {
 		if err != nil {
@@ -472,6 +488,8 @@ func (s *Settings) saveGeneral(key, value string) {
 				s.state.UI.Theme = value
 			case "roleDetect":
 				s.state.UI.NoRoleDetect = value == "off"
+			case "strictSecurity":
+				s.state.UI.StrictSecurity = value == "on"
 			case "motion":
 				s.state.UI.Motion = value
 			}
@@ -482,6 +500,8 @@ func (s *Settings) saveGeneral(key, value string) {
 			s.genStatus.Say("Saved. Times now show as "+setClock(time.Now(), value == "24")+".", false)
 		case "roleDetect":
 			s.genStatus.Say("Saved. Server roles: "+name+".", false)
+		case "strictSecurity":
+			s.genStatus.Say("Saved. Stricter security: "+map[bool]string{true: "On", false: "Off"}[value == "on"]+".", false)
 		case "theme":
 			s.genStatus.Say("Saved. Appearance: "+name+".", false)
 		case "motion":
@@ -497,9 +517,13 @@ func (s *Settings) saveGeneral(key, value string) {
 	})
 }
 
+// strictSecurity is strictOn: Stricter security in Help > Settings (rule 372).
+var strictSecurity bool
+
 // ApplyUISettings makes the native screens follow Help > Settings: the
 // confirmation style and whether windows and drawers animate.
 func ApplyUISettings(u SetUI) {
+	strictSecurity = u.StrictSecurity
 	noteConfirmStyle(u.ConfirmStyle)
 	switch u.Motion {
 	case "on", "off":

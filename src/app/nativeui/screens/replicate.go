@@ -1121,12 +1121,20 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 	act := &ui.ListColumn{Key: "act", Title: "", NoSort: true, Text: func(string) string { return "" }}
 	act.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		f := x.Theme.SansFont(12, ui.WeightSemibold)
-		w := c.MeasureText(f, "Failover & prep").W + 20
-		r.fixAt["act:"+k] = paintRowButton(x, c, "Failover & prep", false, cell.Right()-w, cell)
+		text := "Failover & prep"
+		if rpTargetAgain(tg(k)) {
+			text = "Set up again"
+		}
+		w := c.MeasureText(f, text).W + 20
+		r.fixAt["act:"+k] = paintRowButton(x, c, text, false, cell.Right()-w, cell)
 	}
 	act.Click = func(k string, p ui.Point, _ ui.Rect) bool {
 		if b, ok := r.fixAt["act:"+k]; ok && b.Contains(p) {
-			r.openFailover()
+			if t := tg(k); rpTargetAgain(t) {
+				r.openTargetAgain(t.ID)
+			} else {
+				r.openFailover()
+			}
 			return true
 		}
 		return false
@@ -1154,6 +1162,37 @@ func (r *Replicate) targetColumns() []*ui.ListColumn {
 		}},
 		act,
 	}
+}
+
+// rpTargetAgain says a target answers but takes only its own key (rule 372).
+func rpTargetAgain(t RpTargetRow) bool {
+	s, _ := rpTargetStatus(t)
+	return s == "Set up again"
+}
+
+// openTargetAgain is rpTargetAgain: starting the target's service once from
+// here fixes it, so the form opens with what is already known.
+func (r *Replicate) openTargetAgain(id string) {
+	t, ok := r.target(id)
+	if !ok {
+		return
+	}
+	a := r.openAdd("target", "")
+	if a == nil {
+		return
+	}
+	host, _ := rpHostPort(t.Address)
+	name := t.Name
+	if name == "" {
+		name = t.Address
+	}
+	a.tHost.SetValue(host)
+	a.tFolder.SetValue("")
+	a.tStatus.Text, a.tStatus.Tone = "Press Start target service. "+name+" keeps its folder, port, certificate and jobs.", ui.ToneMuted
+	a.tStatus.Hidden = false
+	a.sync()
+	r.ctx.Focus(a.tPush)
+	r.relayout()
 }
 
 func (r *Replicate) openFailover() {

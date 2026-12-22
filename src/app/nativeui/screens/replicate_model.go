@@ -282,6 +282,9 @@ type RpTargetRow struct {
 	// Features are the settings this Target Service supports.
 	Features []RpFeature `json:"features"`
 	Live     struct {
+		// NeedsKey: it takes only its own key, which this console does not
+		// have; starting its service once from here fixes it (rule 372).
+		NeedsKey    bool   `json:"needsKey"`
 		LastContact string `json:"lastContact"`
 		Reachable   bool   `json:"reachable"`
 		Error       string `json:"error"`
@@ -837,6 +840,8 @@ func rpTargetStatus(t RpTargetRow) (text, tone string) {
 	switch {
 	case !reach:
 		return "Not answering", "danger"
+	case t.Live.NeedsKey:
+		return "Set up again", "warning"
 	case info != nil && info.LiveCutRunning:
 		return "Cutting over", "info"
 	case info != nil && info.VolSyncRunning:

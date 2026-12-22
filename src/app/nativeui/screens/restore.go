@@ -138,20 +138,24 @@ var rsCatIDs = []string{"features", "iis", "webfiles", "certificates", "accounts
 var rsCatNames = map[string]string{
 	"features": "Roles and features", "iis": "IIS sites, bindings and app pools", "webfiles": "Website files with their permissions",
 	"certificates": "Certificates with private keys", "accounts": "Local users and groups", "shares": "File shares and permissions",
-	"dns": "DNS server", "dhcp": "DHCP server", "other": "Other settings (firewall, printers, NPS, registry and policy)",
+	"dns": "DNS server", "dhcp": "DHCP server", "other": "Other settings (firewall, scheduled tasks, printers, NPS, registry and policy)",
 }
 
 var rsCatOfComponent = map[string]string{"features": "features", "iis": "iis", "certificates": "certificates", "accounts": "accounts", "shares": "shares", "acls": "shares", "dns": "dns", "dhcp": "dhcp"}
 
-// rsCatOf is restoreCatOf. Scheduled tasks are reviewed one by one, so they
-// are in no category ("").
+// rsOneByOne is restoreOneByOne: with Stricter security on, the engine marks
+// scheduled tasks high impact and each one is reviewed and ticked by itself
+// (rule 372).
+func rsOneByOne(c RsComponent) bool { return c.ID == "tasks" && c.Impact == "high" }
+
+// rsCatOf is restoreCatOf. Tasks reviewed one by one are in no category ("").
 func rsCatOf(c RsComponent, it RsItem) string {
+	if rsOneByOne(c) {
+		return ""
+	}
 	id := strings.ToLower(c.ID)
 	if id == "iis" && strings.HasPrefix(strings.ToLower(it.ID), "iis:files:") {
 		return "webfiles"
-	}
-	if id == "tasks" {
-		return ""
 	}
 	if k, ok := rsCatOfComponent[id]; ok {
 		return k
@@ -618,7 +622,7 @@ func (r *Restore) setItem(comp, item string, on bool) {
 // setComponent is setRestoreComponent: a component's tick picks its
 // default items, or all when none is a default.
 func (r *Restore) setComponent(c RsComponent, on bool) {
-	if on && c.ID == "tasks" {
+	if on && rsOneByOne(c) {
 		return
 	}
 	delete(r.sel, c.ID)
@@ -963,7 +967,7 @@ func (r *Restore) openList(title string, lines []string) {
 // description, why it is off, warnings and its items in a drawer.
 func (r *Restore) componentCard(c RsComponent) ui.Widget {
 	box := &ui.Checkbox{Text: c.Title}
-	box.Disabled = !c.Available || c.ID == "tasks"
+	box.Disabled = !c.Available || rsOneByOne(c)
 	box.OnChange = func(on bool) { r.setComponent(c, on); r.syncChecks(); r.relayout() }
 	r.compChecks[c.ID] = box
 	head := ui.HBox(10, box)
@@ -987,7 +991,7 @@ func (r *Restore) componentCard(c RsComponent) ui.Widget {
 		l.Wrap = true
 		kids = append(kids, l)
 	}
-	if len(c.Items) > 1 || (c.ID == "tasks" && len(c.Items) > 0) {
+	if len(c.Items) > 1 || (rsOneByOne(c) && len(c.Items) > 0) {
 		link := ui.NewLinkButton("", func() { r.openComponentItems(c) })
 		r.compLinks[c.ID] = link
 		kids = append(kids, ui.HBox(0, link, ui.Spacer()))
@@ -1057,7 +1061,7 @@ func (r *Restore) syncChecks() {
 				}
 			}
 			box.Checked = on > 0
-			box.Disabled = !c.Available || locked || c.ID == "tasks"
+			box.Disabled = !c.Available || locked || rsOneByOne(c)
 			if l := r.compLinks[c.ID]; l != nil {
 				l.Text = fmt.Sprintf("%d of %d items selected", on, len(rsItemsOf(c)))
 			}

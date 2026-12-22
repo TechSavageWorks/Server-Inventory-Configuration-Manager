@@ -81,13 +81,16 @@ func (r *Replicate) targetPane(id string) {
 		folder = t.Folder
 	}
 	kids := []ui.Widget{rpTileRow([3]string{"Role", "Paired target"}, [3]string{"Type", rpTargetType(t)}, [3]string{"Status", status}, [3]string{"Address", t.Address}, [3]string{"Image folder", folder}, [3]string{"Jobs", fmt.Sprint(jc)})}
-	if !t.Live.Reachable && t.Live.Error != "" {
+	if (!t.Live.Reachable || t.Live.NeedsKey) && t.Live.Error != "" {
 		l := ui.Text(t.Live.Error, 12, ui.WeightNormal, ui.ToneWarn)
 		l.Wrap = true
 		kids = append(kids, l)
 	}
 	r.body.Children = append(kids, r.noteLine()...)
 	r.tasks.Primary = &ui.Task{Text: "Failover & prep", Icon: "cutover", OnClick: r.openFailover}
+	if rpTargetAgain(t) {
+		r.tasks.Primary = &ui.Task{Text: "Set up again", Icon: "settings", OnClick: func() { r.openTargetAgain(t.ID) }}
+	}
 	r.tasks.Groups = []ui.TaskGroup{{Name: "Actions", Tasks: []*ui.Task{
 		{Text: "Refresh", Icon: "sync", Disabled: r.busy, OnClick: func() { r.targetsPost(map[string]any{"action": "refresh"}, "") }},
 		{Text: "Remove", Icon: "delete", Disabled: r.busy, Tooltip: "Takes the target off this console's list; the Target service keeps running there", OnClick: func() {
@@ -124,7 +127,10 @@ func (r *Replicate) agentPane(id string) {
 	keyWrong := !live.Reachable && reAgentKey.MatchString(live.Error)
 	switch {
 	case keyWrong:
-		why = "This agent was paired again from another console or reinstalled, so it no longer takes this console's key. Pair again replaces all existing console keys. To keep other consoles, run --agent-add-console on the source."
+		why = "This agent was paired again from another console or reinstalled, so it no longer takes this console's key. Pair again fixes it."
+		if strictSecurity {
+			why += " Its other consoles are removed, because Stricter security is on."
+		}
 	case !live.Reachable && live.Error != "":
 		why = live.Error
 		if live.Hint != "" {
@@ -818,7 +824,7 @@ func (r *Replicate) openPair(a RpAgentRow, mode, user string) {
 	help := map[string]string{
 		"update": "Installs this console's version on " + host + ". Its port, key and jobs are kept; if a copy round is running, the update waits until it finishes.",
 		"start":  "The agent service on " + host + " is not running. It is started there through PowerShell remoting; nothing is installed and its jobs carry on where they stopped.",
-		"pair":   "Pairing again revokes all previous console keys immediately. Running copies continue. To keep existing consoles, run --agent-add-console on the source instead.",
+		"pair":   "The agent is paired with this console again. Running copies carry on, and nothing is installed again." + map[bool]string{true: " Its other consoles are removed, because Stricter security is on in Settings.", false: " Other consoles keep working."}[strictSecurity],
 	}[mode]
 	go_ := map[string]string{"update": "Update agent", "start": "Start agent", "pair": "Pair again"}[mode]
 	userF := formInput("EXAMPLE\\admin", 0)
