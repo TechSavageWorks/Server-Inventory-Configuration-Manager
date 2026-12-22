@@ -317,7 +317,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		agentErr = a.Live.Error
 	}
 	if pl := r.vsPlan(agentID, jobID); pl != nil {
-		for _, p := range ShownPairs(pl) {
+		for _, p := range ShownPairs(pl, spec.FilesOnly && len(spec.Disks) == 0) {
 			items = append(items, PairItem(p, agentErr, pl, r.jobDest(j), r.Now()))
 		}
 	}

@@ -36,7 +36,7 @@ func (j *Jobs) jobItems(r JobRow) []DriveItem {
 		if r.State == "unreachable" {
 			agentErr = r.Reason
 		}
-		for _, p := range ShownPairs(pl) {
+		for _, p := range ShownPairs(pl, false) {
 			out = append(out, PairItem(p, agentErr, pl, "this computer", j.Now()))
 		}
 	}

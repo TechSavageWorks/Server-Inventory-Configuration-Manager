@@ -633,8 +633,9 @@ func (f *rpFiles) show() {
 	tid := e.tid()
 	if on && (f.box.Hidden || f.at[tid] == nil) && f.seq[tid] == 0 {
 		if f.source.Value == "" {
-			if st := f.state(); st != nil && st.Plan != nil && st.Plan.Source != "" {
-				f.source.SetValue(st.Plan.Source)
+			// Only this job's own drive plan names its old server (rule 370).
+			if pl := e.editPlan(); pl != nil && pl.Source != "" {
+				f.source.SetValue(pl.Source)
 			} else if a, ok := e.r.agent(e.agent); ok {
 				f.source.SetValue(a.Name)
 			}
@@ -694,7 +695,7 @@ func (f *rpFiles) render() {
 		st = &VSState{}
 	}
 	pl, running := st.Plan, st.Running
-	if pl != nil && f.source.Value == "" {
+	if pl != nil && f.source.Value == "" && e.editPlan() != nil {
 		f.source.SetValue(pl.Source)
 	}
 	// An account the target already holds for the old server is never

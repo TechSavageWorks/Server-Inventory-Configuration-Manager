@@ -623,6 +623,16 @@ func TestReplicateEditorDriveFiles(t *testing.T) {
 	e.localFolder.SetValue(`D:\Replicas`)
 	q.drain(func() bool { return e.disks != nil && e.fv.at[""] != nil })
 	u.Layout()
+	// Another server's new job never shows this plan's old server.
+	pl := *e.fv.at[""].Plan
+	e.fv.at[""].Plan.Source = "other.example.com"
+	e.fv.source.SetValue("")
+	e.fv.render()
+	if e.fv.source.Value != "" {
+		t.Fatalf("another job's old server shows: %q", e.fv.source.Value)
+	}
+	*e.fv.at[""].Plan = pl
+	e.fv.render()
 	// This computer is not a Hyper-V host: D: goes as its files, C:
 	// follows the application's choice, and the drive block shows.
 	if e.picks["1"].How != "files" || e.picks["0"].How != "auto" {

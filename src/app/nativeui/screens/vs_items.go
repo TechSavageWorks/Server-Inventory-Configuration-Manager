@@ -195,14 +195,16 @@ type VSState struct {
 }
 
 // ShownPairs is vsShownPairs: a system drive that goes as a virtual disk
-// copy has no card asking for a destination (rule 336).
-func ShownPairs(pl *VSPlan) []VSPair {
+// copy has no card asking for a destination (rule 336). A files-only job has
+// no disk copy: its Windows drive without a folder stays listed, since
+// Reconnect Windows files is what it needs (rule 370).
+func ShownPairs(pl *VSPlan, filesOnly bool) []VSPair {
 	var out []VSPair
 	if pl == nil {
 		return nil
 	}
 	for _, p := range pl.Pairs {
-		if !(p.System && p.Dest == "" && pl.SystemMethod == "vhdx") {
+		if !(p.System && p.Dest == "" && pl.SystemMethod == "vhdx" && !filesOnly) {
 			out = append(out, p)
 		}
 	}
