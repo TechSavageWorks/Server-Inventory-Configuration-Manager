@@ -100,6 +100,8 @@ type Replicate struct {
 	ttBusy, ttBad bool
 	ttMsg         string
 	ttWin         *ttWin
+	// OpenPlan opens Plan settings on one migration plan.
+	OpenPlan func(id string)
 	// insp is the open Drive Inspector (a drive card's click).
 	insp *DriveInspector
 	// cut is the open Cut over window; svcCache is rpcoSvcCache.

@@ -88,8 +88,12 @@ type PlanFormPlan struct {
 
 // PlanFormState is GET /api/plans?switches=1 for the form.
 type PlanFormState struct {
-	Plans    []PlanFormPlan `json:"plans"`
-	Waves    map[string]int `json:"waves"`
+	Plans []PlanFormPlan `json:"plans"`
+	// Shared says which plan settings a live server job follows, and
+	// LiveJobs names each plan's live server jobs (rule 371).
+	Shared   []PlanSharedSetting `json:"shared"`
+	LiveJobs map[string][]string `json:"liveJobs"`
+	Waves    map[string]int      `json:"waves"`
 	Switches []struct {
 		Name string `json:"name"`
 		Type string `json:"type"`
@@ -215,6 +219,8 @@ type PlanForm struct {
 	bizStart   *ui.Select
 	bizEnd     *ui.Select
 	globalNote *ui.Label
+	sharedNote *ui.Box
+	sharedWhy  map[string]string
 	waveRows   *ui.Box
 	waves      []*planWaveRow
 	copyRoot   *ui.TextField
@@ -247,7 +253,8 @@ func formInput(placeholder string, w float64) *ui.TextField {
 // NewPlanForm builds the form for edit (nil for a new plan) from the
 // plans and this computer's settings, as mpFillForm fills it.
 func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g PlanFormGlobals, loc *time.Location) *PlanForm {
-	f := &PlanForm{s: s, edit: edit, state: state, globals: g, loc: loc}
+	f := &PlanForm{s: s, edit: edit, state: state, globals: g, loc: loc, sharedWhy: map[string]string{}}
+	f.markShared()
 	if f.loc == nil {
 		f.loc = time.Local
 	}
@@ -315,7 +322,7 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	// .mp-three: the start time takes a column only while it shows, as
 	// the page's grid closes up around the hidden field.
 	copy3, copy3b := newEqualCols(3, 12), newEqualCols(3, 12)
-	modeF, syncF, concF, ptsF := formField("Start the first copies", f.startMode), formField("Sync each VM every", f.sync), formField("VMs copied at once", f.conc), formField("Earlier recovery points to keep", f.points)
+	modeF, syncF, concF, ptsF := formField("Start the first copies", f.startMode), f.sharedField("syncMinutes", "Sync each VM every", f.sync), formField("VMs copied at once", f.conc), formField("Earlier recovery points to keep", f.points)
 	arrange := func() {
 		if f.startMode.Value == "at" {
 			copy3.Children = []ui.Widget{modeF, f.startAtBox, syncF}
@@ -330,8 +337,9 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 		arrange()
 		f.s.relayout()
 	}
+	// The bandwidth tag sits on the row's short label, where it always fits.
 	bw3 := newEqualCols(3, 12)
-	bw3.Children = []ui.Widget{formField("Limit during business hours (Mbps, 0 for none)", f.biz), formField("Limit at other times (Mbps, 0 for none)", f.off), formField("Business hours, Monday to Friday", hours)}
+	bw3.Children = []ui.Widget{formField("Limit during business hours (Mbps, 0 for none)", f.biz), formField("Limit at other times (Mbps, 0 for none)", f.off), f.sharedField("throttle", "Business hours, Monday to Friday", hours)}
 	// Limit one wave further: shown, not folded (rule 330's no folds).
 	f.waveRows = ui.VBox(8)
 	for _, w := range st.Waves {
@@ -423,7 +431,7 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 	renameRow := newEqualCols(2, 12)
 	renameRow.Children = []ui.Widget{formField("Rename the old VM", f.renameAfter), ui.Spacer()}
 	f.fixUp = check("Fix each new VM up once Windows starts: IP settings, gateway and DNS recorded from vCenter or the Hyper-V host, VMware Tools, hidden adapters, disks and activation (needs Start)", isNew || st.FixUp)
-	checks := ui.VBox(8, f.keepMac, f.keepIdentity, f.roleFullRead, f.roleGate, f.timeSyncOff, f.startVMs, f.cluster, f.quiesce, f.eject, f.disconnect, f.markSource, renameRow, f.fixUp)
+	checks := ui.VBox(8, f.keepMac, f.keepIdentity, f.sharedCheck("trustRoleCBT", f.roleFullRead), f.roleGate, f.timeSyncOff, f.startVMs, f.cluster, f.quiesce, f.eject, f.disconnect, f.markSource, renameRow, f.fixUp)
 	f.ga = NewGuestAutoPanel(s.api, s.Post, g.VMware.GuestAuto, g.SignedInAccount)
 	f.ga.Changed = s.relayout
 	gaBox := &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
@@ -449,7 +457,7 @@ func NewPlanForm(s *PlanSettings, edit *PlanFormPlan, state PlanFormState, g Pla
 		f.pick = newPlanVMPicker(f)
 		kids = append(kids, f.pick)
 	}
-	kids = append(kids, heading("Copying"), copy3, copy3b, bw3, f.globalNote, waves,
+	kids = append(kids, f.sharedNote, heading("Copying"), copy3, copy3b, bw3, f.globalNote, waves,
 		heading("The new VMs"), folders, note, tsRow, checks, gaBox, actions)
 	body := ui.VBox(12, kids...)
 	f.Children = []ui.Widget{body}

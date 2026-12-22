@@ -194,6 +194,11 @@ func (app *application) openNativeWindow(address string) bool {
 			dk.ShowReceive()
 		}
 	}
+	rep.OpenPlan = func(id string) {
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
+		show()
+		jobs.OpenPlanAt(id)
+	}
 	rep.NewMigration = func() {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
 		show()

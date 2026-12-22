@@ -102,6 +102,9 @@ type rpEditor struct {
 	fixedBox   *ui.Box
 	fixed      *ui.Select
 
+	// planNote says the job follows its migration plan (rule 371).
+	planNote *ui.Box
+
 	// Schedule and network.
 	interval                      *ui.Select
 	rpo                           *ui.TextField
@@ -176,6 +179,7 @@ func (r *Replicate) openEditor(agentID string, job *RpJob) *rpEditor {
 	r.editor = e
 	e.close = e.d.Open(r.ctx)
 	e.readDisks(false)
+	e.readPlan()
 	return e
 }
 
@@ -306,6 +310,8 @@ func (e *rpEditor) build(a RpAgentRow) {
 		formHelp("Dynamic disk files use only the space the data needs. Fixed ones take each disk's whole size on the receiver at once, which some database servers prefer. Disk files already on the receiver keep their type."))
 
 	// Schedule and network.
+	e.planNote = ui.VBox(2)
+	e.planNote.Hidden = true
 	e.interval = pageSelect([]ui.Option{{Value: "0", Text: "Continuously (a new round a minute after each ends)"}, {Value: "5", Text: "Every 5 minutes"}, {Value: "15", Text: "Every 15 minutes"}, {Value: "30", Text: "Every 30 minutes"}, {Value: "60", Text: "Every hour"}, {Value: "240", Text: "Every 4 hours"}, {Value: "1440", Text: "Once a day"}}, strconv.Itoa(spec.IntervalMinutes))
 	if e.interval.Value != "0" && optionMissing(e.interval, e.interval.Value) {
 		e.interval.Value = "0"
@@ -383,7 +389,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 		formHelp("Replicate every disk, including the one Windows starts from, so the new machine boots and runs as the old one did. USB and other removable disks start unticked."),
 		e.disksBox, e.fixedBox, e.fv.box, e.method,
 		subhead("Schedule and network"),
-		e.fv.intervalNote,
+		e.planNote, e.fv.intervalNote,
 		endRow(intervalF, grow(formField("Alert when the recovery point is older than (minutes)", e.rpo))),
 		compRow,
 		endRow(grow(formField("Bandwidth limit in Mbps (0 for no limit)", e.limit)), grow(formField("During business hours, in Mbps (0 for no limit)", e.bizLimit))),

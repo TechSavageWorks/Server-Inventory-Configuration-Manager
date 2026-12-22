@@ -1155,6 +1155,13 @@ func optionText(opts []ui.Option, v string) string {
 	return v
 }
 
+// OpenPlanAt opens Plan settings on the plan id.
+func (j *Jobs) OpenPlanAt(id string) {
+	if s := j.openPlanSettings(); s != nil {
+		s.selected = id
+	}
+}
+
 // openPlanSettings opens Build & Move > Plan settings over the list.
 func (j *Jobs) openPlanSettings() *PlanSettings {
 	if j.ctx == nil {
