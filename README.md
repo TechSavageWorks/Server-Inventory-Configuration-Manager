@@ -183,6 +183,8 @@ More than forty more screenshots, one for each tool, are in the [user guide's sc
 
 The historical PS1 application is not the current product.
 
+**Using 3.6.45?** [Check the Windows Server 2025 startup note and migration steps](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier) before retiring the source server. In versions with **Settings > General > Stricter security**, the extra migration steps are optional.
+
 ## Requirements
 
 - **Windows x64**, with Windows Server 2012+ as the compatibility target. Older Windows/PowerShell and individual server roles still require field validation; see [docs/VALIDATION.md](docs/VALIDATION.md).

@@ -10,7 +10,15 @@
 
 - **3.6.46** (rule 371; #1264 and #1267): a Replicate servers job in a migration plan follows the plan's sync interval, bandwidth and business hours, SQL/DC full read, start time, VMs copied at once (agent-side `firstRoundAt` hold renewed by the console), test network, and a production VM's start, high availability and DC time sync. Tested with Go tests and headless workspace checks only; not against a real agent or Hyper-V host. Still VMs only: recovery points, keep MAC, BIOS identity, old VM rename and disconnect, fix-up.
 
-## Update size limit 128 MiB · 3.6.44 being prepared (2026-12-22)
+## 3.6.45 published on December 22, 2026
+
+[Stable 3.6.45](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.45) shipped at 07:14 UTC from `f993fe27f229`. The security changes from [#1266](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1266) went to main through [#1271](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1271). [#1274](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1274) changed only the publication marker. [#1275](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1275) merged the published history back into `release/next`. The [3.6.44 size limit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.44) shipped separately. Later shared plan changes stay in the next batch.
+
+[Release checks and limits](docs/VALIDATION.md#3645-published-verification) cover 18 public downloads, both feed addresses and all 46 Windows upgrade and rollback checks from each of 3.6.43 and 3.6.44. [Read the upgrade instructions](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier) before pairing again or retiring the source server.
+
+The [automatic tour capture](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/50998710450) stopped at the VM console. [#1277](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1277) fixed the console stream in the demo. [#1276](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1276) keeps that change, repairs the sample report, refreshes the 57 screenshots from the released 3.6.45 interface and separates the tour's numbered lines on narrow screens. After the next signed release is verified, refresh the screenshots for that version under rule 81. These documentation changes need no Windows build.
+
+## Update size limit 128 MiB · 3.6.44 published (2026-12-22)
 
 - **3.6.44**: app updates (`maximumUpdateBytes`, update_feed.go) and agent updates (`replSelfUpdateMaxBytes`, repl_selfupdate.go) accept a program file of up to 128 MiB instead of 64 MiB. The native Windows window (branch `claude/project-thread-ozmk03`, draft #1196) makes the EXE about 70 MB, and an install can only download it if the version already installed accepts that size, so this ships first, alone (James, decision card 2026-12-22). Pinned by `update_sizecap_test.go`. Nothing else from the native branch is in this release.
 
@@ -20,9 +28,9 @@
 - **Tested** in browser checks with sample data only, not on a real replication job or disk.
 - **Post-release documentation** run 50977529853 passed, the first success since 2026-12-19. Its demo and tour are in this change.
 
-## 3.6.45 security fixes in review · December 22, 2026
+## 3.6.45 pre-release checklist · December 22, 2026
 
-[PR #1266](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1266) includes the 3.6.44 update size change at e635cd5d. Keep 3.6.44 separate and publish 3.6.45 after the combined source checks pass.
+The following is the original checklist for 3.6.45. For completed checks and known limitations, see [published verification](docs/VALIDATION.md#3645-published-verification). These instructions describe the 3.6.45 release. In versions that offer **Stricter security**, the extra migration steps are opt-in.
 
 - The Windows desktop and command line use Windows process identity checks. Runtime files and launch arguments provide discovery information only. Run the CLI with the same elevated account, application executable and Windows session.
 - Re-pairing a replication agent revokes the previous keys. Explicit enrollment supports additional consoles. A disk pairing code grants transfers only. Set up the Target Service using an administrator account to restore management on older installations.
