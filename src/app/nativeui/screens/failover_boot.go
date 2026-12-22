@@ -228,6 +228,8 @@ func newBootHere(f *CopiesFailover) *bootHere {
 	btns.Align, btns.Wrap = ui.AlignCenter, true
 	b.copySel.FixedW = 0
 	row := fvTwo(formField("Copy of the server", b.copySel), ui.VBox(4, ui.Text(" ", 12, ui.WeightSemibold, ui.ToneText), btns))
+	// The buttons wrap on a narrow window; the list box stays by the first line.
+	row.Children[0].(*equalCols).Top = true
 	b.why = formHelp("")
 	b.facts = ui.VBox(4)
 	b.status = formHelp("")

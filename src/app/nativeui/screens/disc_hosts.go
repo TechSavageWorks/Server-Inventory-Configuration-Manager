@@ -241,6 +241,8 @@ func NewHosts(api API) *Hosts {
 	bar.Align = ui.AlignEnd
 
 	h.list = ui.NewList(h.columns(), func() []string { return h.keys })
+	h.list.Squeeze = 0.95
+	remember(h.list, "haTable", func() *Places { return h.Places })
 	h.list.RowH, h.list.Grow, h.list.Dense = 30, 1, true
 	h.list.Empty = "Nothing matches."
 	h.list.GroupOf = func(k string) string {
@@ -609,7 +611,7 @@ func (h *Hosts) columns() []*ui.ListColumn {
 		dv := d(k)
 		f, sf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
 		nm := ui.TextFits(c, f, dv.Name, cell.W)
-		ui.TextCentered(c, f, x.Theme.Primary, cell.X, cell, nm)
+		ui.PaintLink(x, c, f, cell.X, cell, nm, cell.W)
 		at := cell.X + c.MeasureText(f, nm).W + 6
 		if at < cell.Right()-20 {
 			ui.TextCentered(c, sf, x.Theme.Ink2, at, cell, ui.TextFits(c, sf, dv.KindText, cell.Right()-at))

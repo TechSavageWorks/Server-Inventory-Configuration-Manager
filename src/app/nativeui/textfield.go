@@ -177,7 +177,7 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := f.Bounds
 	focused := x.Focused(f)
-	border := t.Border
+	border := t.FieldLine
 	rad := 7.0
 	if f.Compact {
 		rad = 6
@@ -193,9 +193,9 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	}
 	fill, faint := t.Input, t.Faint
 	if f.Search {
-		rad, fill, faint = 6, t.Surface, t.Ink2
+		rad, fill, faint = 6, t.Input, t.Ink2
 		if !focused && !f.Invalid {
-			border = t.LineStrong
+			border = t.FieldLine
 		}
 		if focused {
 			border = t.Primary
@@ -236,9 +236,9 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 			x1 := in.X - f.scroll + c.MeasureText(fnt, string(s[:hi])).W
 			c.FillRect(Rect{x0, ty, x1 - x0, c.MeasureText(fnt, "Ag").H}, Mix(t.Accent, 0.35, Transparent))
 		}
-		col := t.Text
+		col := t.FieldInk
 		if f.Search {
-			col = t.Ink
+			col = t.FieldInk
 		}
 		if f.Disabled {
 			col = col.WithAlpha(0.45)
@@ -247,7 +247,7 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	}
 	if focused && !f.blink && !f.ReadOnly {
 		cx := in.X - f.scroll + c.MeasureText(fnt, string(f.shown()[:f.caret])).W
-		c.FillRect(Rect{math.Round(cx), ty, 1, c.MeasureText(fnt, "Ag").H}, t.Text)
+		c.FillRect(Rect{math.Round(cx), ty, 1, c.MeasureText(fnt, "Ag").H}, t.FieldInk)
 	}
 	if f.Clear && len(f.runes) > 0 {
 		c.PopClip()

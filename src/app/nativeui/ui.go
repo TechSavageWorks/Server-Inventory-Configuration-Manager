@@ -120,7 +120,15 @@ type Overlay struct {
 	// ToolScoped overlays belong to the tool showing under them (a pane
 	// drawer); CloseToolScoped closes them when the tool or tab changes.
 	ToolScoped bool
-	closeHook  func() bool
+	// Flyout overlays (the fold and pane drawers) are part of the page they
+	// lie over: one shows at a time, Tab reaches their controls, and a
+	// press back on the page closes them and still does what it hit
+	// (Stay keeps them open then, as the page's logs do).
+	Flyout, Stay bool
+	closeHook    func() bool
+	// Stage overlays (the app menu, Activity) use the dark Stage tokens in
+	// place of the Classic theme.
+	Stage bool
 	// restore is the focus to return to when the overlay closes.
 	restore        Widget
 	pressedOutside bool
@@ -244,7 +252,11 @@ func (u *UI) Paint(c Canvas) {
 			}
 			c.FillRect(win, bd.WithAlpha(a))
 		}
-		WithOpacity(c, a, func() { o.Widget.Paint(x, c) })
+		ox := x
+		if !o.Stage {
+			ox = x.Classic()
+		}
+		WithOpacity(c, a, func() { o.Widget.Paint(ox, c) })
 	}
 	u.paintFileDrop(c, win)
 	u.paintCopyDragHint(c, win)
@@ -256,6 +268,14 @@ func (u *UI) Paint(c Canvas) {
 
 // Open shows an overlay and returns a function that closes it.
 func (u *UI) Open(o *Overlay) (close func()) {
+	if o.Flyout {
+		for _, other := range append([]*Overlay(nil), u.overlays...) {
+			// One opened from inside another opens over it.
+			if other.Flyout && (u.focus == nil || !contains(other.Widget, u.focus)) {
+				u.shut(other)
+			}
+		}
+	}
 	o.restore = u.focus
 	u.overlays = append(u.overlays, o)
 	u.hideTooltip()
@@ -294,13 +314,63 @@ func (u *UI) Overlays() []*Overlay { return u.overlays }
 // (ToolScoped), through their own close so their owners stop polling.
 func (u *UI) CloseToolScoped() {
 	for _, o := range append([]*Overlay(nil), u.overlays...) {
-		if !o.ToolScoped {
-			continue
-		}
-		if o.closeHook == nil || !o.closeHook() {
-			u.CloseOverlay(o)
+		if o.ToolScoped {
+			u.shut(o)
 		}
 	}
+}
+
+// shut closes o through its own close, so its owner hears of it.
+func (u *UI) shut(o *Overlay) {
+	if o.closeHook == nil || !o.closeHook() {
+		u.CloseOverlay(o)
+	}
+}
+
+// pressCloses closes the flyouts a press at p lands outside of, and
+// reports whether that was all the press was for: one on the control that
+// opened the flyout only closes it again.
+func (u *UI) pressCloses(p Point) bool {
+	for _, o := range u.above(p) {
+		if !o.Flyout {
+			continue
+		}
+		opener := o.restore != nil && contains(u.rootOf(o.restore), o.restore) && HitTest(o.restore, p) != nil
+		if o.Stay && !opener {
+			continue
+		}
+		u.shut(o)
+		if opener {
+			return true
+		}
+	}
+	return false
+}
+
+// above lists the overlays over what a press at p hits, top first, down to
+// a window or menu that keeps the press to itself.
+func (u *UI) above(p Point) []*Overlay {
+	var out []*Overlay
+	for i := len(u.overlays) - 1; i >= 0; i-- {
+		o := u.overlays[i]
+		if o.Modal || !o.Flyout && o.Dismiss != nil || HitTest(o.Widget, p) != nil {
+			break
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// escapes is the overlay Escape closes: the top one, past pop-up notices.
+func (u *UI) escapes() *Overlay {
+	for i := len(u.overlays) - 1; i >= 0; i-- {
+		if o := u.overlays[i]; o.Dismiss != nil {
+			return o
+		} else if o.Modal {
+			break
+		}
+	}
+	return nil
 }
 
 func (u *UI) top() *Overlay {
@@ -328,6 +398,16 @@ func (u *UI) SetFocus(w Widget) {
 
 // Focus returns the focused widget.
 func (u *UI) Focus() Widget { return u.focus }
+
+// rootOf is the layer w is in: an overlay's widget or the page.
+func (u *UI) rootOf(w Widget) Widget {
+	for i := len(u.overlays) - 1; i >= 0; i-- {
+		if contains(u.overlays[i].Widget, w) {
+			return u.overlays[i].Widget
+		}
+	}
+	return u.Root
+}
 
 func (u *UI) layerRoot() Widget {
 	if o := u.top(); o != nil && o.Modal {
@@ -381,7 +461,11 @@ func (u *UI) Dispatch(e *Event) {
 		u.hideTooltip()
 		u.buttonDown = true
 		u.keyboard = false
-		if o := u.top(); o != nil && !o.Modal && HitTest(o.Widget, e.Pos) == nil {
+		if u.pressCloses(e.Pos) {
+			x.Invalidate()
+			return
+		}
+		if o := u.top(); o != nil && !o.Modal && !o.Flyout && HitTest(o.Widget, e.Pos) == nil {
 			o.pressedOutside = true
 		}
 		target := u.hit(e.Pos)
@@ -440,7 +524,7 @@ func (u *UI) Dispatch(e *Event) {
 				u.CancelCopyDragHint()
 				return
 			}
-			if o := u.top(); o != nil && o.Dismiss != nil {
+			if o := u.escapes(); o != nil {
 				if u.focus == nil || !u.focus.Event(x, e) {
 					o.Dismiss()
 				}
@@ -475,13 +559,7 @@ func (u *UI) allowWindowShortcuts() bool {
 // bubble sends e to target, then its ancestors, until one handles it.
 func (u *UI) bubble(target Widget, e *Event) bool {
 	x := &u.Ctx
-	root := u.Root
-	for i := len(u.overlays) - 1; i >= 0; i-- {
-		if contains(u.overlays[i].Widget, target) {
-			root = u.overlays[i].Widget
-			break
-		}
-	}
+	root := u.rootOf(target)
 	for w := target; w != nil; w = Parent(root, w) {
 		if w.Base().Disabled {
 			return false
@@ -608,7 +686,7 @@ func (u *UI) cursorAt(w Widget) Cursor {
 	if w == nil {
 		return CursorArrow
 	}
-	root := u.layerRoot()
+	root := u.rootOf(w)
 	for p := w; p != nil; p = Parent(root, p) {
 		if p.Base().Disabled {
 			return CursorNotAllowed
@@ -621,7 +699,7 @@ func (u *UI) cursorAt(w Widget) Cursor {
 }
 
 func focusTarget(u *UI, w Widget) Widget {
-	root := u.layerRoot()
+	root := u.rootOf(w)
 	for p := w; p != nil; p = Parent(root, p) {
 		if p.Base().Focusable && !p.Base().Disabled {
 			return p
@@ -642,14 +720,42 @@ func firstFocusable(root Widget) Widget {
 	return f
 }
 
-func (u *UI) moveFocus(forward bool) {
+func focusables(root Widget) []Widget {
 	var list []Widget
-	Walk(u.layerRoot(), func(w Widget) bool {
+	Walk(root, func(w Widget) bool {
 		if w.Base().Focusable && !w.Base().Disabled {
 			list = append(list, w)
 		}
 		return true
 	})
+	return list
+}
+
+// modalAbove reports a modal overlay above overlay i.
+func (u *UI) modalAbove(i int) bool {
+	for _, o := range u.overlays[i+1:] {
+		if o.Modal {
+			return true
+		}
+	}
+	return false
+}
+
+func (u *UI) moveFocus(forward bool) {
+	list := focusables(u.layerRoot())
+	for i, o := range u.overlays {
+		if !o.Flyout || u.modalAbove(i) {
+			continue
+		}
+		// A drawer's controls follow the one that opened it.
+		at := len(list)
+		for j, w := range list {
+			if w == o.restore {
+				at = j + 1
+			}
+		}
+		list = append(list[:at:at], append(focusables(o.Widget), list[at:]...)...)
+	}
 	if len(list) == 0 {
 		return
 	}

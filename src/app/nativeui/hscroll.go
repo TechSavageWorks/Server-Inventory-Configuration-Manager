@@ -70,7 +70,7 @@ func (s *HScroll) Paint(x *Ctx, c Canvas) {
 		s.Content.Paint(x, c)
 	}
 	if t := s.thumb(); !t.Empty() && (s.Fit || x.Hovered(s) || s.drag) {
-		c.FillRoundRect(t, 2, x.Theme.Faint)
+		c.FillRoundRect(t, 2, x.Theme.ScrollThumb(s.drag))
 	}
 	c.PopClip()
 }

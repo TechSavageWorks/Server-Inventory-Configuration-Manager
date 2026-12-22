@@ -407,7 +407,7 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := a.Bounds
 	focused := x.Focused(a)
-	border := t.Border
+	border := t.FieldLine
 	f := a.font(x)
 	lh := a.lineH(x)
 	in := a.inner()
@@ -466,7 +466,7 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	}
 	lo, hi := a.sel()
 	first := int(a.offset / lh)
-	col := t.Text
+	col := t.FieldInk
 	if a.Ink != (Color{}) {
 		col = a.Ink
 	}
@@ -497,14 +497,14 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	if focused && !a.blink && !a.ReadOnly && len(a.rows) > 0 {
 		row := a.rowOf(a.caret)
 		cx := ox + a.xOf(x, row, a.caret)
-		c.FillRect(Rect{math.Round(cx), in.Y + float64(row)*lh - a.offset, 1, lh}, t.Text)
+		c.FillRect(Rect{math.Round(cx), in.Y + float64(row)*lh - a.offset, 1, lh}, t.FieldInk)
 	}
 	c.PopClip()
 	if _, th, ok := a.barRects(x); ok {
-		c.FillRoundRect(th, 3, t.Border)
+		c.FillRoundRect(th, 3, t.FieldLine)
 	}
 	if _, th, ok := a.hbarRects(); ok {
-		c.FillRoundRect(th, 3, t.Border)
+		c.FillRoundRect(th, 3, t.FieldLine)
 	}
 	if a.showClear() {
 		cr := a.clearRect(x)

@@ -367,7 +367,7 @@ func (m *NewMigration) renderVMList() {
 	if len(free) > 0 {
 		l := ui.NewList(m.vmColumns(why), func() []string { return free })
 		l.Checks, l.Checked, l.SortKey = true, m.picks, m.sortKey
-		l.SortDesc = m.sortDir < 0
+		l.SortDesc, l.SortFixed, l.Memory = m.sortDir < 0, true, &m.vmMem
 		l.Grow = 0
 		l.FixedH = minF(maxF(float64(len(free))*33+ui.ListHeadH+2, 120), 380)
 		l.OnChecked = func() {

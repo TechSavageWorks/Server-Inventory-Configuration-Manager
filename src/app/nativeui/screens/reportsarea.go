@@ -1038,9 +1038,9 @@ func (i *repIcon) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 44, H: 4
 func (i *repIcon) Layout(_ *ui.Ctx, r ui.Rect)      { i.Bounds = r }
 func (i *repIcon) Event(*ui.Ctx, *ui.Event) bool    { return false }
 func (i *repIcon) Paint(x *ui.Ctx, c ui.Canvas) {
-	c.FillRoundRect(i.Bounds, 10, x.Theme.PrimarySoft)
-	c.StrokeRoundRect(i.Bounds, 10, 1, x.Theme.Themed(ui.Hex("#bfd6f6"), ui.TwinFill))
-	ui.Icon(c, i.name, ui.Rect{X: i.Bounds.X + 12, Y: i.Bounds.Y + 12, W: 20, H: 20}, x.Theme.Primary)
+	c.FillRoundRect(i.Bounds, 10, x.Theme.Themed(ui.Hex("#eff6ff"), ui.TwinFill))
+	c.StrokeRoundRect(i.Bounds, 10, 1, x.Theme.Themed(ui.Hex("#b9cdf2"), ui.TwinFill))
+	ui.Icon(c, i.name, ui.Rect{X: i.Bounds.X + 12, Y: i.Bounds.Y + 12, W: 20, H: 20}, x.Theme.Themed(x.Theme.Primary, ui.TwinText))
 }
 
 // ---- Library pane ----

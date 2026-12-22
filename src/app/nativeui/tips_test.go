@@ -6,8 +6,8 @@ import "testing"
 // grip's double-click: the column takes its own width (.tc-grip).
 func TestGripTooltipsAndColumnFit(t *testing.T) {
 	l, _ := listFixture()
-	got := 0.0
-	l.OnWidths = func(w map[string]float64) { got = w["server"] }
+	mem := &memList{}
+	l.Memory = mem
 	u, _ := newTestUI(l)
 	u.Resize(Size{1305, 400})
 	edge := l.colRects()[0].Right()
@@ -21,7 +21,8 @@ func TestGripTooltipsAndColumnFit(t *testing.T) {
 	u.Dispatch(&Event{Kind: MouseMove, Pos: at})
 	u.Dispatch(&Event{Kind: MouseDown, Pos: at, Button: ButtonLeft, Clicks: 2})
 	u.Dispatch(&Event{Kind: MouseUp, Pos: at, Button: ButtonLeft})
-	if w := l.Columns[0].Width; w >= 188 || w < l.Columns[0].minW() || got != w {
+	got := mem.widths["Server"]
+	if w := l.colRects()[0].W; w >= 188 || w < l.Columns[0].minW() || got != w {
 		t.Fatalf("fit width %v (reported %v)", w, got)
 	}
 	// The release that ends the double-click does not sort the list.

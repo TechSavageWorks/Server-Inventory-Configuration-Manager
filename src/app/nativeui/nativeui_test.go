@@ -499,7 +499,7 @@ func TestScrollbarPaintRespondsToThumbHover(t *testing.T) {
 		for _, item := range []struct {
 			point Point
 			color Color
-		}{{Point{2, 2}, theme.Faint}, {Point{thumb.X + thumb.W/2, thumb.Y + thumb.H/2}, theme.Muted}} {
+		}{{Point{2, 2}, theme.ScrollThumb(false)}, {Point{thumb.X + thumb.W/2, thumb.Y + thumb.H/2}, theme.ScrollThumb(true)}} {
 			u.Dispatch(&Event{Kind: MouseMove, Pos: item.point})
 			drawn := &rec{}
 			scroll.Paint(&u.Ctx, drawn)

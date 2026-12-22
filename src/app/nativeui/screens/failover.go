@@ -1148,6 +1148,10 @@ func (f *CopiesFailover) render() {
 	if len(s.Copies) == 0 && s.Folder != "" {
 		kids = append(kids, formHelp("No copies here yet. They appear by themselves once a replication round or Send starts writing here."))
 	}
+	if f.st == nil {
+		// The line the answer takes, so nothing moves when it comes.
+		kids = append(kids, formHelp("Reading the copies…"))
+	}
 	for _, c := range s.Copies {
 		if FvCopyWhy(c) != "" {
 			delete(f.chosen, c.Name)

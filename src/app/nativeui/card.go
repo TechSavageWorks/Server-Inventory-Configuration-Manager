@@ -138,9 +138,9 @@ func (a *AboutToggle) Paint(x *Ctx, c Canvas) {
 	c.FillRoundRect(r, r.H/2, t.Themed(bg, TwinFill))
 	c.StrokeRoundRect(r, r.H/2, 1, t.Themed(Hex("#d5deea"), TwinFill))
 	disc := Rect{r.X + 9, r.Y + (r.H-13)/2, 13, 13}
-	c.FillRoundRect(disc, 6.5, t.Themed(Hex("#1f4f9d"), TwinFill))
+	c.FillRoundRect(disc, 6.5, Hex("#1f4f9d")) // a vivid fill with white text keeps both in dark
 	i := Font{Family: "Georgia", Size: 9.5, Weight: WeightHeavy, Italic: true}
-	c.Text(i, t.Themed(Hex("#ffffff"), TwinText), disc.X+(13-c.MeasureText(i, "i").W)/2, disc.Y+(13-c.MeasureText(i, "i").H)/2, "i")
+	c.Text(i, Hex("#ffffff"), disc.X+(13-c.MeasureText(i, "i").W)/2, disc.Y+(13-c.MeasureText(i, "i").H)/2, "i")
 	f := aboutFont()
 	tx := disc.Right() + 4
 	TextCentered(c, f, ink, tx, r, "About")

@@ -46,11 +46,18 @@ type List struct {
 	OnChecked func()
 	// OnContext opens the right-click menu for key at p (window coordinates).
 	OnContext func(key string, p Point)
-	// OnWidths reports column widths after a resize, to be remembered.
-	OnWidths func(map[string]float64)
+	// Memory keeps the column widths and the sort between runs.
+	Memory ListMemory
+	// Squeeze is how far untouched columns narrow to fit (default 0.72).
+	Squeeze float64
+	// sized are the widths by column title once one was resized.
+	sized map[string]float64
 
 	SortKey  string
 	SortDesc bool
+	// SortFixed keeps a sorted list sorted: a third press on the heading
+	// sorts lowest first again instead of returning to the usual order.
+	SortFixed bool
 
 	// GroupOf puts each row in a named group; rows are kept together by
 	// group (in the order groups first appear in Rows), each group under a
@@ -76,6 +83,7 @@ type List struct {
 	groupAt  []int // the group rows in order, ascending
 	hoverRow int
 	drag     *listDrag
+	memo     sortMemo
 }
 
 // ListColumn is one column.
@@ -138,20 +146,7 @@ func (l *List) Order() []string {
 	}
 	col := l.column(l.SortKey)
 	if col != nil && !col.NoSort {
-		less := col.Less
-		if less == nil && col.Text != nil {
-			less = func(a, b string) bool {
-				return naturalLess(strings.ToLower(col.Text(a)), strings.ToLower(col.Text(b)))
-			}
-		}
-		if less != nil {
-			sort.SliceStable(rows, func(i, j int) bool {
-				if l.SortDesc {
-					return less(rows[j], rows[i])
-				}
-				return less(rows[i], rows[j])
-			})
-		}
+		l.sortRows(rows, col)
 	}
 	if l.GroupOf != nil {
 		rows = l.grouped(rows)
@@ -246,6 +241,7 @@ func (l *List) column(key string) *ListColumn {
 func (l *List) Measure(x *Ctx, avail Size) Size {
 	l.fz, l.sp = x.Fz(), x.Sp()
 	l.measureW, l.emptyLeast = avail.W, 0
+	l.recall()
 	n := len(l.Order())
 	h := l.headH() + l.rowsH()
 	if n == 0 && l.Empty != "" {
@@ -256,7 +252,7 @@ func (l *List) Measure(x *Ctx, avail Size) Size {
 			l.emptyLeast = h - l.headH()
 		}
 	}
-	if (n > 0 || l.Empty != "") && !math.IsInf(avail.W, 1) && l.contentW() > avail.W {
+	if (n > 0 || l.Empty != "") && !math.IsInf(avail.W, 1) && l.contentW(avail.W) > avail.W {
 		// Room for the sideways bar under the last row or the empty line.
 		h += listScrollW
 	}
@@ -269,29 +265,10 @@ func (l *List) Measure(x *Ctx, avail Size) Size {
 func (l *List) Layout(x *Ctx, r Rect) {
 	l.fz, l.sp = x.Fz(), x.Sp()
 	l.Bounds = r
+	l.recall()
 	l.Order()
 	l.clampOffset()
 	l.scrollX = math.Max(0, math.Min(l.scrollX, l.hmax()))
-}
-
-// contentW is the columns' full width (a column without a width at its
-// least).
-func (l *List) contentW() float64 {
-	w := 0.0
-	if l.Checks {
-		w += ListCheckW
-	}
-	for _, c := range l.Columns {
-		if c.Hidden {
-			continue
-		}
-		cw := c.Width
-		if cw <= 0 {
-			cw = c.minW()
-		}
-		w += cw
-	}
-	return w
 }
 
 // viewW is the width the columns show in (the vertical bar's room left
@@ -305,7 +282,7 @@ func (l *List) viewW() float64 {
 }
 
 // hmax is how far the columns scroll sideways; 0 when they fit.
-func (l *List) hmax() float64 { return math.Max(0, l.contentW()-l.viewW()) }
+func (l *List) hmax() float64 { return math.Max(0, l.contentW(l.viewW())-l.viewW()) }
 
 // hthumb is the sideways bar's thumb along the bottom (zero when the
 // columns fit).
@@ -336,21 +313,17 @@ func (l *List) colRects() []Rect {
 	}
 	out := make([]Rect, len(l.Columns))
 	right := l.Bounds.Right() - l.gutter()
-	last := l.lastShown()
+	last, widths := l.lastShown(), l.colWidths(l.viewW())
 	for i, c := range l.Columns {
 		if c.Hidden {
 			out[i] = Rect{x, l.Bounds.Y, 0, l.headH()}
 			continue
 		}
-		w := c.Width
-		if i == last || w <= 0 {
+		w := widths[i]
+		if i == last {
 			// The last column fills what is left, never narrower than its
 			// own width (so scrolled to the end it shows whole).
-			least := c.minW()
-			if c.Width > 0 {
-				least = c.Width
-			}
-			w = math.Max(right-x, least)
+			w = math.Max(right-x, w)
 		}
 		out[i] = Rect{x, l.Bounds.Y, w, l.headH()}
 		x += w
@@ -602,14 +575,14 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	// Sideways bar.
 	if th := l.hthumb(); !th.Empty() {
 		c.FillRect(Rect{r.X, th.Y, l.viewW(), listScrollW}, t.Surface)
-		c.FillRoundRect(Rect{th.X + 2, th.Y + 1.5, th.W - 4, listScrollW - 3}, 2.5, t.LineStrong)
+		c.FillRoundRect(Rect{th.X + 2, th.Y + 1.5, th.W - 4, listScrollW - 3}, 2.5, t.ScrollThumb(l.hdrag))
 	}
 	// Scroll bar.
 	if mo := l.maxOffset(); mo > 0 {
 		track := Rect{r.Right() - listScrollW, body.Y, listScrollW, body.H}
 		h := math.Max(24, body.H*body.H/(body.H+mo))
 		y := track.Y + (track.H-h)*l.offset/mo
-		c.FillRoundRect(Rect{track.X + 1.5, y + 2, listScrollW - 3, h - 4}, 2.5, t.LineStrong)
+		c.FillRoundRect(Rect{track.X + 1.5, y + 2, listScrollW - 3, h - 4}, 2.5, t.ScrollThumb(false))
 	}
 	if x.FocusVisible(l) {
 		focusRing(c, x, r, 6)
@@ -713,8 +686,7 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 			return true
 		}
 		if l.drag != nil {
-			col := l.Columns[l.drag.col]
-			col.Width = math.Max(col.minW(), l.drag.startW+e.Pos.X-l.drag.startX)
+			l.setWidth(l.drag.col, l.drag.startW+e.Pos.X-l.drag.startX)
 			x.Invalidate()
 			return true
 		}
@@ -765,8 +737,8 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 			if g := l.gripAt(e.Pos); g >= 0 && e.Clicks >= 2 {
 				// Double-click: the column takes its own width (.tc-grip).
 				if w := l.fitWidth(x, g); w > 0 {
-					l.Columns[g].Width = w
-					l.reportWidths()
+					l.setWidth(g, w)
+					l.saveWidths()
 					x.Invalidate()
 				}
 				// The release that ends the double-click must not sort by
@@ -795,7 +767,7 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 		}
 		if l.drag != nil {
 			l.drag = nil
-			l.reportWidths()
+			l.saveWidths()
 			return true
 		}
 		l.click(x, e)
@@ -828,11 +800,7 @@ func (l *List) click(x *Ctx, e *Event) {
 		for i, r := range l.colRects() {
 			col := l.Columns[i]
 			if r.Contains(p) && !col.Hidden && !col.NoSort && col.Title != "" {
-				if l.SortKey == col.Key {
-					l.SortDesc = !l.SortDesc
-				} else {
-					l.SortKey, l.SortDesc = col.Key, false
-				}
+				l.sortBy(col)
 				l.Order()
 				x.Invalidate()
 				return
@@ -1082,7 +1050,7 @@ func (l *List) ShrinkFloor(least bool) float64 {
 		n = 1
 	}
 	h := l.headH() + math.Max(float64(n)*l.RowH, l.emptyLeast)
-	if l.contentW() > l.measureW {
+	if l.contentW(l.measureW) > l.measureW {
 		// The sideways bar sits under the rows, never over the last one.
 		// The width being laid out counts, not the one drawn before it.
 		h += listScrollW
@@ -1096,17 +1064,6 @@ func (l *List) TipAt(p Point) string {
 		return "Drag to resize. Double-click for its own width."
 	}
 	return ""
-}
-
-func (l *List) reportWidths() {
-	if l.OnWidths == nil {
-		return
-	}
-	w := map[string]float64{}
-	for _, c := range l.Columns {
-		w[c.Key] = c.Width
-	}
-	l.OnWidths(w)
 }
 
 // fitWidth is column i's own width: its heading (with the sort arrow) or

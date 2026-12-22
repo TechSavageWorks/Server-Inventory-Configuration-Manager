@@ -98,7 +98,7 @@ func (s *Select) Layout(_ *Ctx, r Rect) { s.Bounds = r }
 func (s *Select) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := s.Bounds
-	border := t.Border
+	border := t.FieldLine
 	if s.Compact {
 		s.paintCompact(x, c)
 		return
@@ -114,7 +114,7 @@ func (s *Select) Paint(x *Ctx, c Canvas) {
 	c.FillRoundRect(r, 7, t.Input)
 	c.StrokeRoundRect(r, 7, 1, border)
 	f := s.font(x)
-	col := t.Text
+	col := t.FieldInk
 	if s.Disabled {
 		col = col.WithAlpha(0.45)
 	}
@@ -129,14 +129,14 @@ func (s *Select) Paint(x *Ctx, c Canvas) {
 func (s *Select) paintCompact(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := s.Bounds
-	border := t.Border
+	border := t.FieldLine
 	if x.Focused(s) {
 		border = t.Accent
 	}
 	c.FillRoundRect(r, 6, t.Input)
 	c.StrokeRoundRect(r, 6, 1, border)
 	f := s.font(x)
-	col := t.Text
+	col := t.FieldInk
 	if s.Disabled {
 		col = col.WithAlpha(0.45)
 	}
@@ -147,10 +147,10 @@ func (s *Select) paintCompact(x *Ctx, c Canvas) {
 func (s *Select) paintPage(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := s.Bounds
-	c.FillRoundRect(r, 6, t.Surface)
-	c.StrokeRoundRect(r, 6, 1, t.LineStrong)
+	c.FillRoundRect(r, 6, t.Input)
+	c.StrokeRoundRect(r, 6, 1, t.FieldLine)
 	f := t.SansFont(12, WeightMedium)
-	col := t.Ink
+	col := t.FieldInk
 	if s.Disabled {
 		col = col.WithAlpha(0.45)
 	}

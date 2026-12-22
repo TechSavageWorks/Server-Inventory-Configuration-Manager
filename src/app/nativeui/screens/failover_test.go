@@ -101,6 +101,16 @@ func TestCopiesFailover(t *testing.T) {
 		}
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 1400}, "failover")
+	u.Resize(ui.Size{W: 1024, H: 1500})
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1024, H: 1500}, "failover-1024")
+	// The boot entry's buttons wrap under one another; their first line
+	// stays beside the list box.
+	if at, box := f.bh.check.Bounds, f.bh.copySel.Bounds; at.Y < box.Y-1 || at.Y > box.Y+10 {
+		t.Fatalf("Check at %v, the list box at %v", at, box)
+	}
+	u.Resize(ui.Size{W: 1366, H: 1400})
+	u.Layout()
 	// A test VM is confirmed for you; the request carries the ticked copies.
 	req, bad := f.StartRequest()
 	if bad != "" || req["mode"] != "test" || req["name"] != "APP01-TEST" || req["cpus"] != 4.0 || req["memoryMB"] != 8192.0 {

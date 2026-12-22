@@ -361,6 +361,7 @@ func NewDirectory(api API) *Directory {
 	bar.Align = ui.AlignCenter
 
 	d.list = ui.NewList(d.columns(), func() []string { return d.ids })
+	remember(d.list, "dxTable", func() *Places { return d.Places })
 	d.list.RowH, d.list.Grow, d.list.Dense = 28, 1, true
 	d.list.OnSelect = func(k string) { d.show(k, true) }
 	d.body = ui.VBox(10)
@@ -603,7 +604,7 @@ func (d *Directory) columns() []*ui.ListColumn {
 		r := row(k)
 		f, sf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
 		nm := ui.TextFits(c, f, dxName(r), cell.W)
-		ui.TextCentered(c, f, x.Theme.Primary, cell.X, cell, nm)
+		ui.PaintLink(x, c, f, cell.X, cell, nm, cell.W)
 		if r.Title != "" && r.Name != "" && r.Name != "organizations" && !strings.EqualFold(r.Name, r.Title) {
 			at := cell.X + c.MeasureText(f, nm).W + 6
 			if at < cell.Right()-20 {

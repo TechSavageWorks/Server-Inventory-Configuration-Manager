@@ -186,7 +186,7 @@ func (m *AppMenu) Open(x *ui.Ctx, anchor ui.Rect) func() {
 		return func() {}
 	}
 	p := &appMenuPop{groups: m.Groups(x), active: -1}
-	o := &ui.Overlay{Widget: p, Motion: ui.MotionMenu}
+	o := &ui.Overlay{Widget: p, Stage: true, Motion: ui.MotionMenu}
 	closeFn := func() { x.UI.CloseOverlay(o) }
 	p.close = closeFn
 	o.Dismiss = closeFn

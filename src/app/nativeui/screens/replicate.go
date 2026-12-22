@@ -162,6 +162,13 @@ func NewReplicate(api API) *Replicate {
 	r.fbar.Children = []ui.Widget{ui.HBox(6, r.fbarTxt, ui.NewLinkButton("Show all", func() { r.filter = ""; r.refresh() }), ui.Spacer())}
 	r.fbar.Hidden = true
 	r.list = ui.NewList(r.jobColumns(), func() []string { return r.keys })
+	r.list.Memory = &listMemory{places: func() *Places { return r.Places }, key: func() string {
+		if r.view == "agents" || r.view == "targets" {
+			return "rp-" + r.view
+		}
+		return "rp-jobs"
+	}}
+	r.list.Squeeze = 0.9
 	r.list.RowH, r.list.Grow, r.list.Dense = 28.5, 1, true
 	r.list.Empty = "No jobs yet. New job picks a server and what to copy."
 	r.list.OnSelect = func(string) { r.note = ""; r.showPane() }

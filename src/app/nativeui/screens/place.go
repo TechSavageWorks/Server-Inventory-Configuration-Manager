@@ -20,6 +20,9 @@ type Places struct {
 	ok  bool
 	// panes are the details panes read from m so far (Pane).
 	panes map[string]ui.PaneState
+	// widths are place.colw as read from m so far (listMemory).
+	widths map[string]map[string]float64
+	sorts  map[string]listSorted
 	// After schedules a save; tests run it at once.
 	After func(time.Duration, func())
 	timer *time.Timer
@@ -43,7 +46,7 @@ func (p *Places) Load() error {
 	if out.Place != nil {
 		p.m = out.Place
 	}
-	p.ok, p.panes = true, nil
+	p.ok, p.panes, p.widths, p.sorts = true, nil, nil, nil
 	p.mu.Unlock()
 	return nil
 }
@@ -171,7 +174,7 @@ func (p *Places) SetRaw(key string, v any) {
 		return
 	}
 	p.mu.Lock()
-	p.m[key], p.panes = b, nil
+	p.m[key], p.panes, p.widths, p.sorts = b, nil, nil, nil
 	p.mu.Unlock()
 	p.save()
 }

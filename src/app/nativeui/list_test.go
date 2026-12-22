@@ -57,15 +57,15 @@ func TestListSortsSelectsTicksAndResizes(t *testing.T) {
 		t.Fatalf("context menu for %q, selected %q", menuFor, l.Selected)
 	}
 	// Dragging a column edge resizes it and reports the widths.
-	var widths map[string]float64
-	l.OnWidths = func(w map[string]float64) { widths = w }
+	mem := &memList{}
+	l.Memory = mem
 	edge := l.colRects()[0].Right()
 	u.Dispatch(&Event{Kind: MouseMove, Pos: Point{edge, 10}})
 	u.Dispatch(&Event{Kind: MouseDown, Pos: Point{edge, 10}, Button: ButtonLeft})
 	u.Dispatch(&Event{Kind: MouseMove, Pos: Point{edge + 40, 10}})
 	u.Dispatch(&Event{Kind: MouseUp, Pos: Point{edge + 40, 10}, Button: ButtonLeft})
-	if widths["server"] != 228 {
-		t.Fatalf("widths %v", widths)
+	if mem.widths["Server"] != 228 {
+		t.Fatalf("widths %v", mem.widths)
 	}
 	// Keyboard moves the selection.
 	u.SetFocus(l)
@@ -101,7 +101,7 @@ func TestListScrollsSideways(t *testing.T) {
 	u, _ := newTestUI(l)
 	u.Resize(Size{400, 300})
 	if l.hmax() <= 0 || l.hthumb().Empty() {
-		t.Fatal("no sideways bar", l.contentW(), l.viewW())
+		t.Fatal("no sideways bar", l.contentW(l.viewW()), l.viewW())
 	}
 	x0 := l.colRects()[1].X
 	p := Point{200, 100}

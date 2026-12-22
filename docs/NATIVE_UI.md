@@ -121,3 +121,9 @@ These are page layout faults at 1366x768; the native window does not copy them.
 - Drawer animation 11 frames per opening, 18 ms typical and 32 ms worst gap (was 8 frames, 27/39 ms); full repaint 8 ms for the page alone and 17 ms with a drawer (was 15 and 26 ms) after rectangle fills stopped using GDI+ antialiasing. Tab fade 16/24 ms.
 - The live Jobs screen opened and drew correctly with an empty data folder (that server has no jobs); the made-up jobs drawn by the Windows code looked right. Fixed after the run: a disabled primary task is gray, and an action's refusal stays at the top of the details pane.
 - Not yet seen with real jobs or live copies.
+
+## Dark colors, drawers and lists as the page has them
+
+- **Dark theme:** the page has two sets of dark colors. Only Jobs, the window bars and the app menu use the Stage tokens; every other screen uses the grayer set. `Theme.Classic()` is that second set, and a screen asks for the Stage tokens with `StageLook()`.
+- **Drawers:** a fold or details drawer is a flyout. Esc, a press outside, opening another one or changing tools closes it, and it never opens twice.
+- **Lists** (`list.go`, `listcols.go`, `listsort.go`): untouched columns narrow together before the list scrolls sideways (`Squeeze`). After the first resize a list always fits its box. Widths and the sort are kept in the remembered places under the page's own table keys (`place.colw`, `place.sort`; `remember` in `screens/listmemory.go`), so both windows share them. A heading sorts lowest first, highest first, then returns to the usual order, and cells sort by what they are, with empty ones last.

@@ -275,6 +275,7 @@ func NewBackups(api API) *Backups {
 	}
 	b.notes = ui.VBox(6)
 	b.list = ui.NewList(b.columns(), func() []string { return b.keys })
+	remember(b.list, "bkTable", func() *Places { return b.Places })
 	b.list.RowH, b.list.Grow, b.list.Dense = 28, 1, true
 	b.list.Empty = "Loading…"
 	b.list.OnSelect = func(k string) { b.pick(k, true) }
@@ -560,7 +561,12 @@ func (b *Backups) columns() []*ui.ListColumn {
 		w := paintChipAt(x, c, bkChip(id.Check.Status), cell.X, cell)
 		ui.TextCentered(c, f, x.Theme.Ink2, cell.X+w+6, cell, ui.TextFits(c, f, bkRecords(len(id.Entries)), math.Max(0, cell.W-w-6)))
 	}
-	fix := &ui.ListColumn{Key: "fix", Title: "Fix", Width: 190, NoSort: true, Text: func(string) string { return "" }}
+	fix := &ui.ListColumn{Key: "fix", Title: "Fix", Width: 190, Text: func(k string) string {
+		if r := row(k).cov; r != nil && len(r.Fixes) > 0 && (b.st == nil || !b.st.Fixing) {
+			return "Add to " + r.Fixes[0].PlanName + "…"
+		}
+		return ""
+	}}
 	fix.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := row(k).cov
 		if r == nil || len(r.Fixes) == 0 || (b.st != nil && b.st.Fixing) {

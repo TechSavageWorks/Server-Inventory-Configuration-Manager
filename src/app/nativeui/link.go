@@ -1,5 +1,7 @@
 package nativeui
 
+import "math"
+
 // LinkButton is the page's .link-button: underlined 600 text in the link
 // blue (#1f5fbf, #123f85 on hover) with no box, for Show all and the like.
 type LinkButton struct {
@@ -49,7 +51,8 @@ func (b *LinkButton) Paint(x *Ctx, c Canvas) {
 		af := x.Theme.SansFont(f.Size, WeightHeavy)
 		TextCentered(c, af, col, b.Bounds.X+c.MeasureText(f, b.Text).W+6, b.Bounds, "›")
 		if x.FocusVisible(b) {
-			c.StrokeRoundRect(b.Bounds, 5, 2, x.Theme.Themed(Hex("#2563eb"), TwinText))
+			// The ring stands clear of the words and the arrow.
+			c.StrokeRoundRect(b.Bounds.Inset(Insets{Top: -2, Right: -4, Bottom: -2, Left: -4}), 5, 2, x.Theme.Themed(Hex("#2563eb"), TwinText))
 		}
 		return
 	}
@@ -61,6 +64,17 @@ func (b *LinkButton) Paint(x *Ctx, c Canvas) {
 	if x.FocusVisible(b) {
 		c.StrokeRoundRect(b.Bounds, 5, 2, x.Theme.Themed(Hex("#2563eb"), TwinText))
 	}
+}
+
+// PaintLink draws a list cell's link-button at x: its text, cut to w, in the
+// link blue and underlined. It returns the width drawn.
+func PaintLink(x *Ctx, c Canvas, f Font, at float64, row Rect, s string, w float64) float64 {
+	s = TextFits(c, f, s, w)
+	col := x.Theme.Themed(Hex("#1f5fbf"), TwinText)
+	TextCentered(c, f, col, at, row, s)
+	tw := c.MeasureText(f, s).W
+	c.FillRect(Rect{at, math.Round(row.Y + row.H/2 + f.Size*0.62), tw, 1}, col)
+	return tw
 }
 
 func (b *LinkButton) Event(x *Ctx, e *Event) bool {

@@ -28,6 +28,10 @@ type Theme struct {
 	Text, Muted, Faint                    Color
 	Accent, Accent2, AccentBg             Color
 	Good, Warn, Bad                       Color
+	// FieldInk and FieldLine are a field's text and edge; its fill is Input.
+	FieldInk, FieldLine Color
+	// ButtonInk is a secondary button's text.
+	ButtonInk Color
 	// PrimaryText is a primary button's text color (--on-primary).
 	PrimaryText Color
 	// Backdrop is the dim layer behind dialogs and drawers.
@@ -54,13 +58,47 @@ func stageTheme(name string, tok map[string]string) Theme {
 		Backdrop: Hex("#0f172a73"),
 		Radius:   6, Sans: "Segoe UI", Mono: "Consolas",
 	}
-	t.Bg, t.Side, t.Panel, t.Panel2, t.Input, t.Hover = t.BgToken, t.Surface, t.Surface, t.Surface2, t.Surface, t.Surface3
+	t.Bg, t.Side, t.Input = t.BgToken, t.Surface, t.Surface
+	t.FieldInk, t.FieldLine = t.Ink, t.LineStrong
+	t.roles()
+	return t
+}
+
+// roles sets the control roles that follow the Stage tokens on every screen.
+func (t *Theme) roles() {
+	t.Panel, t.Panel2, t.Hover = t.Surface, t.Surface2, t.Surface3
 	t.Border, t.Line = t.LineStrong, t.LineToken
 	t.Text, t.Muted, t.Faint = t.Ink, t.Ink2, t.Ink2
 	t.Accent, t.Accent2, t.AccentBg = t.Primary, t.PrimaryHover, t.PrimarySoft
 	t.Good, t.Warn, t.Bad = t.Success, t.Warning, t.Danger
-	t.PrimaryText = t.OnPrimary
+	t.PrimaryText, t.ButtonInk = t.OnPrimary, t.Ink
+}
+
+// Classic is the theme for every screen but Jobs, and for windows and
+// drawers. Their style rules on the page name light colors, which its dark
+// theme turns over (themeMap); only Jobs, the window's bars and the fields
+// use the dark Stage tokens. In light the two are the same.
+func (t Theme) Classic() Theme {
+	if !t.IsDark() {
+		return t
+	}
+	l := Light
+	fill := func(c Color) Color { return DarkTwin(c, TwinFill) }
+	text := func(c Color) Color { return DarkTwin(c, TwinText) }
+	t.Surface, t.Surface2, t.Surface3 = fill(l.Surface), fill(l.Surface2), fill(l.Surface3)
+	t.Ink, t.Ink2 = text(Hex("#1b2333")), text(l.Ink2)
+	t.LineToken, t.LineStrong = fill(l.LineToken), fill(Hex("#d4dbe6"))
+	t.PrimarySoft, t.RowSelected = fill(l.PrimarySoft), fill(l.RowSelected)
+	t.roles()
+	t.ButtonInk = text(Hex("#283247"))
 	return t
+}
+
+// Classic is a Ctx for painting with the Classic theme.
+func (x *Ctx) Classic() *Ctx {
+	y := *x
+	y.Theme = x.Theme.Classic()
+	return &y
 }
 
 // StageLightTokens and StageDarkTokens are the page's :root values.

@@ -188,6 +188,12 @@ func LoadIcons(t testing.TB) {
 // (<name>.png drawn by the window's own code on Windows with NATIVE_PREVIEW_GDI).
 func Render(t testing.TB, u *ui.UI, size ui.Size, name string) {
 	dir := os.Getenv("NATIVE_PREVIEW")
+	if os.Getenv("NATIVE_PREVIEW_THEME") == "dark" {
+		u.SetTheme(ui.Dark)
+		if s, ok := u.Root.(interface{ StageLook() bool }); !ok || !s.StageLook() {
+			u.SetTheme(ui.Dark.Classic())
+		}
+	}
 	if dir == "" {
 		return
 	}

@@ -85,6 +85,7 @@ func NewReplicateFolders(api API) *ReplicateFolders {
 	f.empty = ui.VBox(10)
 	f.empty.Hidden = true
 	f.list = ui.NewList(f.columns(), func() []string { return f.keys })
+	remember(f.list, "ffTable", func() *Places { return f.Places })
 	f.list.RowH, f.list.Grow, f.list.Dense = 29, 1, true
 	f.list.OnSelect = func(k string) {
 		f.pick, f.list.Selected = k, k
@@ -247,9 +248,8 @@ func (f *ReplicateFolders) refresh() {
 	f.list.Hidden = len(jobs) == 0 && f.loaded
 	f.pane.Hidden = len(jobs) == 0 && f.loaded
 	if len(jobs) == 0 && f.loaded {
-		t := ui.Text("No folder replication jobs yet", 14, ui.WeightBold, ui.ToneText)
-		f.empty.Children = []ui.Widget{t, formHelp("Pick the folders to copy and where they go. Only changes are copied after the first pass."),
-			ui.HBox(0, ui.PrimaryButton("New job…", func() { f.OpenWizard(nil, nil) }), ui.Spacer())}
+		f.empty.Children = []ui.Widget{emptyModern("No folder replication jobs yet", "Pick the folders to copy and where they go. Only changes are copied after the first pass.",
+			emptyAction{Label: "New job…", Primary: true, Run: func() { f.OpenWizard(nil, nil) }})}
 	}
 	f.list.Empty = "Reading the folder replication jobs…"
 	if f.loaded {
@@ -337,7 +337,12 @@ func (f *ReplicateFolders) columns() []*ui.ListColumn {
 		}
 		return t
 	}, Less: func(a, b string) bool { return len(row(a).Items) < len(row(b).Items) }}
-	fix := &ui.ListColumn{Key: "fix", Title: "Fix", NoSort: true, Text: func(string) string { return "" }}
+	fix := &ui.ListColumn{Key: "fix", Title: "Fix", Width: 150, Text: func(k string) string {
+		if act, label := ffFixAct(row(k)); act != "" && !ffBusy(row(k)) {
+			return label
+		}
+		return ""
+	}}
 	fix.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		j := row(k)
 		act, label := ffFixAct(j)

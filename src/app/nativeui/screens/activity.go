@@ -341,7 +341,7 @@ func (a *Activity) Open(x *ui.Ctx, anchor ui.Rect) {
 		return
 	}
 	p := &actPop{a: a, hover: -1}
-	o := &ui.Overlay{Widget: p, Motion: ui.MotionMenu}
+	o := &ui.Overlay{Widget: p, Stage: true, Motion: ui.MotionMenu}
 	a.close = func() {
 		a.close = nil
 		x.UI.CloseOverlay(o)

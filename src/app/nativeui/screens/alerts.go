@@ -271,17 +271,20 @@ func (a *Alerts) build() {
 		setActions(a.saveBtn, a.status.Label)))
 
 	a.chList = ui.NewList(a.chColumns(), a.chKeys)
+	remember(a.chList, "al-channels", func() *Places { return a.o.Places })
 	// The page's emptyState boxes (title over its line), in the table.
 	a.chList.EmptyTitle, a.chList.Empty = "No channels yet", "Add an e-mail address, a Teams or Slack channel, or a webhook. Each can have its own quiet hours."
 	a.chList.RowH = 24
 	a.chList.Dense = true
 	a.chList.OnSelect = func(k string) { a.pickKey(k, true) }
 	a.ruleList = ui.NewList(a.ruleColumns(), a.ruleKeys)
+	remember(a.ruleList, "al-rules", func() *Places { return a.o.Places })
 	a.ruleList.EmptyTitle, a.ruleList.Empty = "No rules yet", "A rule sends the events you tick, for every server or only some plans or names, to the channels you tick."
 	a.ruleList.RowH = 24
 	a.ruleList.Dense = true
 	a.ruleList.OnSelect = func(k string) { a.pickKey(k, true) }
 	a.histList = ui.NewList(a.histColumns(), a.histKeys)
+	remember(a.histList, "alHistory", func() *Places { return a.o.Places })
 	a.histList.Empty = "Nothing sent yet."
 	a.histList.RowH = 29
 	a.histList.Dense = true
@@ -706,13 +709,13 @@ func (a *Alerts) histOf(k string) *AlHistory {
 var alResultWords = map[string]string{"sent": "Sent", "failed": "Failed", "retrying": "Trying again", "held": "Held for quiet hours"}
 
 func (a *Alerts) histColumns() []*ui.ListColumn {
-	when := &ui.ListColumn{Key: "when", Title: "When", Width: 152, NoSort: true, Text: func(k string) string {
+	when := &ui.ListColumn{Key: "when", Title: "When", Width: 152, Text: func(k string) string {
 		if h := a.histOf(k); h != nil {
 			return alWhen(h.Time, true)
 		}
 		return ""
 	}}
-	msg := &ui.ListColumn{Key: "msg", Title: "Message", Width: 250, NoSort: true, Text: func(k string) string {
+	msg := &ui.ListColumn{Key: "msg", Title: "Message", Width: 250, Text: func(k string) string {
 		h := a.histOf(k)
 		if h == nil {
 			return ""
@@ -722,7 +725,7 @@ func (a *Alerts) histColumns() []*ui.ListColumn {
 		}
 		return h.Subject
 	}}
-	res := &ui.ListColumn{Key: "result", Title: "Result", NoSort: true, Text: func(k string) string {
+	res := &ui.ListColumn{Key: "result", Title: "Result", Text: func(k string) string {
 		h := a.histOf(k)
 		if h == nil {
 			return ""
@@ -762,7 +765,7 @@ func (a *Alerts) histColumns() []*ui.ListColumn {
 			c.PopClip()
 		}
 	}
-	return []*ui.ListColumn{when, {Key: "ch", Title: "Channel", Width: 120, NoSort: true, Text: func(k string) string {
+	return []*ui.ListColumn{when, {Key: "ch", Title: "Channel", Width: 120, Text: func(k string) string {
 		if h := a.histOf(k); h != nil {
 			return h.Name
 		}

@@ -157,6 +157,7 @@ func NewServerList(api API) *ServerList {
 	s.empty = discInfoBox(emptyBox)
 
 	s.list = ui.NewList(s.columns(), func() []string { return s.keys })
+	remember(s.list, "rdTable", func() *Places { return s.Places })
 	s.list.RowH, s.list.Grow, s.list.Checks, s.list.Dense = 30, 1, true, true
 	s.list.Checked = map[string]bool{}
 	s.list.Empty = "No server matches."
@@ -716,7 +717,7 @@ func (s *ServerList) columns() []*ui.ListColumn {
 		r := row(k)
 		f, sf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
 		nm := ui.TextFits(c, f, r.Name, cell.W)
-		ui.TextCentered(c, f, x.Theme.Primary, cell.X, cell, nm)
+		ui.PaintLink(x, c, f, cell.X, cell, nm, cell.W)
 		sub := ""
 		if r.Local {
 			sub = "This server"

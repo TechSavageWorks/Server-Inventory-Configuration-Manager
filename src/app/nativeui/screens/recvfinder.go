@@ -268,7 +268,7 @@ type ReceiverFinder struct {
 func NewReceiverFinder(api API, post func(func()), relayout func(), fields *RecvFields) *ReceiverFinder {
 	f := &ReceiverFinder{api: api, post: post, relayout: relayout, fields: fields, Now: time.Now}
 	f.host = ui.NewTextField("Another subnet: one computer name or IP", nil)
-	f.host.Height, f.host.MaxW = 24, 260
+	f.host.Height, f.host.MaxW = 24, 300
 	f.host.OnEnter = f.find
 	f.box = ui.VBox(8)
 	// .vm-finder: a dashed box of its own.

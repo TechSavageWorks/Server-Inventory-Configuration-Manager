@@ -376,7 +376,7 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 	case BtnSecondary, BtnDanger:
 		// The page's "secondary-button danger-button" looks like any other
 		// secondary button; only its place and words set it apart.
-		bg, border, fg = t.Surface, t.LineStrong, t.Ink
+		bg, border, fg = t.Surface, t.LineStrong, t.ButtonInk
 		if b.Selected {
 			bg, border, fg = t.PrimarySoft, t.Primary, t.Primary
 		}

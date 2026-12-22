@@ -1015,6 +1015,7 @@ func (v *vmInv) buildList() {
 	v.hiddenW.Hidden, v.movedW.Hidden = true, true
 
 	v.vmList = ui.NewList(v.columns(), func() []string { return v.ids })
+	remember(v.vmList, "vmTableBody", func() *Places { return v.s.Places })
 	v.vmList.Checks, v.vmList.Checked = true, map[string]bool{}
 	v.vmList.RowH, v.vmList.Grow, v.vmList.Dense = 30, 1, true
 	v.vmList.OnChecked = func() { v.picksChanged() }
@@ -1146,7 +1147,7 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		if link != "" {
 			lf := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightSemibold)
 			lw := c.MeasureText(lf, link).W
-			ui.TextCentered(c, lf, x.Theme.Primary, right-lw, cell, link)
+			ui.TextCentered(c, lf, x.Theme.Themed(x.Theme.Primary, ui.TwinText), right-lw, cell, link)
 			right -= lw + 8
 		}
 		ui.TextCentered(c, f, x.Theme.Ink, cell.X, cell, ui.TextFits(c, f, first.Text(k), right-cell.X))

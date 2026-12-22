@@ -28,7 +28,10 @@ type Drawer struct {
 	// Fill gives the body the drawer's whole height (a scroll bar only under MinScreenH),
 	// for a tool pane whose own list scrolls (History).
 	Fill bool
+	// Stay keeps a fold open on a press back on the page (the logs).
+	Stay bool
 
+	ui      *UI
 	head    *Box
 	text    *Box
 	tRow    *Box
@@ -209,17 +212,24 @@ func (d *Drawer) Place(x *Ctx, win Rect) Rect {
 // click on the backdrop close it.
 func (d *Drawer) Overlay() *Overlay {
 	o := &Overlay{Widget: d, Modal: d.Kind == DrawerDialog, Place: d.Place, Motion: MotionDrawer, Backdrop: drawerBackdrop}
-	if d.Kind == DrawerPane {
-		// A tool pane (Plan settings) belongs to its tool: the window's
-		// keys still work over it, and changing tab closes it, as the
-		// page's pane inside the tool's tab does.
-		o.PassShortcuts, o.ToolScoped = true, true
+	if d.Kind != DrawerDialog {
+		// Folds and tool panes (Plan settings) belong to the tool under
+		// them: the window's keys still work over them, and Escape, a press
+		// back on the page and a change of tool or tab close them.
+		o.PassShortcuts, o.ToolScoped, o.Flyout, o.Stay = true, true, true, d.Stay
 		o.closeHook = func() bool {
 			if d.OnClose == nil {
 				return false
 			}
 			d.OnClose()
 			return true
+		}
+		o.Dismiss = func() {
+			if x := d.ui; x != nil {
+				x.shut(o)
+			} else if d.OnClose != nil {
+				d.OnClose()
+			}
 		}
 	}
 	if d.Kind == DrawerDialog {
@@ -296,7 +306,7 @@ func (d *Drawer) style() {
 func (d *Drawer) Layout(x *Ctx, r Rect) {
 	d.title.Text = d.Title
 	d.style()
-	d.Bounds = r
+	d.Bounds, d.ui = r, x.UI
 	in := Rect{r.X + 1, r.Y, r.W - 1, r.H}
 	hh := d.headH()
 	if d.dynHead {
@@ -379,7 +389,10 @@ func SecondaryButton(text, icon string, onClick func()) *Button {
 // paintFlat draws the fold and pane drawers: square, a 1 px line at the
 // left and a -8px 0 24px shadow, in the Stage tokens.
 func (d *Drawer) paintFlat(x *Ctx, c Canvas) {
-	t := x.Theme
+	t := x.Theme // the page's drawer frame is in the Stage tokens
+	if x.UI != nil {
+		t = x.UI.Ctx.Theme
+	}
 	r := d.Bounds
 	shadow := Color{16, 24, 40, 36} // rgba(16,24,40,.14)
 	for i := 1; i <= 40; i++ {

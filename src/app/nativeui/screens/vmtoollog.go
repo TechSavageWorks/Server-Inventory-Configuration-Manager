@@ -136,7 +136,7 @@ func (l *vmToolLog) open() {
 	l.text.Value = l.value()
 	l.text.CaretToEnd()
 	d := ui.NewDrawer("Log", ui.VBox(8, row, note, l.text))
-	d.Kind = ui.DrawerFold
+	d.Kind, d.Stay = ui.DrawerFold, true
 	d.OnClose = func() { l.text = nil }
 	l.closeD = d.Open(x)
 }

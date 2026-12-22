@@ -294,6 +294,7 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 	l := s.lists[p.ID]
 	if l == nil {
 		l = ui.NewList(s.columns(p.ID), nil)
+		remember(l, "sq-plan-table.dp-table||Database|How it moves|Wave|Progress|Last log shipped|State", func() *Places { return s.Places })
 		l.RowH, l.Checks, l.Dense = 29, true, true
 		l.Empty = "This plan has no databases."
 		rowMenus{ctx: func() *ui.Ctx { return s.ctx }, list: l, pane: s.pane, ticked: func() int { return len(s.allChosen()) }}.attach()

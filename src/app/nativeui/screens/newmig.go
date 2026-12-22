@@ -253,6 +253,7 @@ type NewMigration struct {
 	srcKeySet      bool
 	filter         string
 	sortKey        string
+	vmMem          listMemory
 	sortDir        int
 	copyRoot       string
 	vmFolder       string

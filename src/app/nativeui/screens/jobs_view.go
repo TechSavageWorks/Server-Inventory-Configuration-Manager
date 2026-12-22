@@ -186,6 +186,7 @@ func NewJobs(api API) *Jobs {
 	j.fbar.Hidden = true
 
 	j.list = ui.NewList(j.columns(), func() []string { return j.keys })
+	remember(j.list, "asTable", func() *Places { return j.Places })
 	j.list.Checks, j.list.RowH, j.list.Grow = true, 35, 1
 	j.list.Empty = "Nothing here yet."
 	j.list.OnSelect = func(string) { j.actErr, j.note = "", ""; j.showPane() }
@@ -197,6 +198,7 @@ func NewJobs(api API) *Jobs {
 		}
 		return keys
 	})
+	remember(j.srv, "sdSrvTable", func() *Places { return j.Places })
 	j.srv.RowH, j.srv.Grow, j.srv.Hidden = 28.2, 1, true
 	j.srv.Empty = "Nothing here yet."
 	j.srv.OnSelect = j.pickServer
@@ -1246,3 +1248,6 @@ func (j *Jobs) useCtx(x *ui.Ctx) {
 // snapshot is the last /api/servers read (the command palette's Plans &
 // Jobs entries), or nil before the first. Read it on the UI thread.
 func (j *Jobs) snapshot() *JobsState { return j.state }
+
+// StageLook keeps the dark Stage tokens for Jobs (ui.Theme.Classic).
+func (j *Jobs) StageLook() bool { return true }

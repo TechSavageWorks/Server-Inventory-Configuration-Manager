@@ -321,7 +321,7 @@ func (g *ChoiceGrid) cardH(x *Ctx, ch *Choice, w float64) float64 {
 	title, desc := g.fonts(x)
 	side, top, radio, under := g.pad(x)
 	inner := w - 2 - 2*side - radio
-	h := 2 + 2*top + title.Size*1.45
+	h := 2 + 2*top + float64(len(titleLines(x, title, ch.Title, inner)))*title.Size*1.45
 	if ch.Desc != "" {
 		lines := len(wrapText(x, desc, ch.Desc, inner))
 		h += under + float64(lines)*desc.Size*1.35
@@ -333,6 +333,14 @@ func (g *ChoiceGrid) cardH(x *Ctx, ch *Choice, w float64) float64 {
 		}
 	}
 	return h
+}
+
+// titleLines is a card's title, wrapped; an empty one still takes a line.
+func titleLines(x *Ctx, f Font, s string, w float64) []string {
+	if lines := wrapText(x, f, s, w); len(lines) > 0 {
+		return lines
+	}
+	return []string{s}
 }
 
 func (g *ChoiceGrid) smallFont(x *Ctx) Font {
@@ -436,8 +444,12 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 			ti, di = Mix(ti, 0.55, col.Fill), Mix(di, 0.55, col.Fill)
 		}
 		lh := title.Size * 1.45
-		c.Text(title, ti, in.X, in.Y+(lh-c.MeasureText(title, "Ag").H)/2, TextFits(c, title, ch.Title, in.W))
-		y := in.Y + lh + under
+		y := in.Y
+		for _, line := range titleLines(x, title, ch.Title, in.W) {
+			c.Text(title, ti, in.X, y+(lh-c.MeasureText(title, "Ag").H)/2, TextFits(c, title, line, in.W))
+			y += lh
+		}
+		y += under
 		dl := desc.Size * 1.35
 		for _, line := range wrapText(x, desc, ch.Desc, in.W) {
 			c.Text(desc, di, in.X, y+(dl-c.MeasureText(desc, "Ag").H)/2, line)

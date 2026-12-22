@@ -98,6 +98,7 @@ func NewRollback(api API) *RollbackView {
 	head := ui.HBox(8, bodyText("Cutovers you can roll back", 14, ui.WeightBold, "#1b2942"), ui.Spacer(), sortRow)
 	head.Align = ui.AlignCenter
 	v.list = ui.NewList(v.columns(), func() []string { return v.keys })
+	remember(v.list, "rbList", func() *Places { return v.Places })
 	v.list.RowH, v.list.Grow, v.list.Dense = 29, 1, true
 	v.list.Empty = "Loading…"
 	v.list.OnSelect = func(id string) { v.pick(id, true) }

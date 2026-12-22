@@ -261,7 +261,22 @@ func (f *Frame) Layout(x *ui.Ctx, r ui.Rect) {
 
 func (f *Frame) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRect(f.Bounds, x.Theme.BgToken)
-	ui.PaintChildren(x, c, &f.Node)
+	for _, ch := range f.Children {
+		if !ui.Visible(ch) {
+			continue
+		}
+		cx := x
+		if ch == f.banner || ch == ui.Widget(f.body) && !stageLook(f.Content) {
+			cx = x.Classic()
+		}
+		ch.Paint(cx, c)
+	}
+}
+
+// stageLook reports a screen the page draws in the Stage tokens (Jobs).
+func stageLook(w ui.Widget) bool {
+	s, ok := w.(interface{ StageLook() bool })
+	return ok && s.StageLook()
 }
 
 func (f *Frame) Event(*ui.Ctx, *ui.Event) bool { return false }

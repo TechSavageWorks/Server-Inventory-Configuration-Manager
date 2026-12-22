@@ -110,12 +110,22 @@ func (s *Scroll) Paint(x *Ctx, c Canvas) {
 	}
 	c.PopClip()
 	if t := s.thumb(); !t.Empty() && (!s.HoverBar || s.drag || hoveredWithin(x, s)) {
-		col := x.Theme.Faint
-		if s.drag || x.Hovered(s) && t.Contains(x.Pointer()) {
-			col = x.Theme.Muted
-		}
-		c.FillRoundRect(t, 3, col)
+		c.FillRoundRect(t, 3, x.Theme.ScrollThumb(s.drag || x.Hovered(s) && t.Contains(x.Pointer())))
 	}
+}
+
+// ScrollThumb is a scroll bar's thumb: Chromium's own gray, light or dark,
+// a step stronger under the pointer.
+func (t *Theme) ScrollThumb(hot bool) Color {
+	switch dark := t.IsDark(); {
+	case dark && hot:
+		return Hex("#7b7b7b")
+	case dark:
+		return Hex("#686868")
+	case hot:
+		return Hex("#a8a8a8")
+	}
+	return Hex("#c1c1c1")
 }
 
 // ScrollTo moves so that y (content coordinate) is visible.
