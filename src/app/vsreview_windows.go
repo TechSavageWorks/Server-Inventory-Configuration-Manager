@@ -251,8 +251,8 @@ func (v *vsReview) run(ctx context.Context, a *application, password string, fix
 	}
 }
 
-func vsReviewRead(path string) (windows.Handle, windows.ByHandleFileInformation, error) {
-	return vsOpenWithSharing(path, false, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
+func vsReviewRead(root, rel string) (windows.Handle, windows.ByHandleFileInformation, error) {
+	return vsOpenItem(root, rel, false, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
 }
 func vsReviewKey(h windows.Handle) ([4]string, error) {
 	sd, e := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, vsSecurityMask)
@@ -288,18 +288,17 @@ func vsReviewDiff(x, y [4]string) string {
 }
 
 func (v *vsReview) compare(p vsPair, rel string) bool {
-	from, to := vsReviewSource(v.plan, p, rel), filepath.Join(p.Dest, rel)
 	state := "Different"
 	if vsReviewPending(p) {
 		state = "Pending"
 	}
-	s, si, e := vsReviewRead(from)
+	s, si, e := vsReviewRead(vsReviewSource(v.plan, p, ""), rel)
 	if e != nil {
 		v.record(p.Letter, rel, "Not checked", "Cannot read source permissions.", nil)
 		return false
 	}
 	defer windows.CloseHandle(s)
-	d, di, e := vsReviewRead(to)
+	d, di, e := vsReviewRead(p.Dest, rel)
 	if e != nil {
 		if errors.Is(e, windows.ERROR_FILE_NOT_FOUND) || errors.Is(e, windows.ERROR_PATH_NOT_FOUND) {
 			v.record(p.Letter, rel, state, "Missing destination item or tree.", nil)

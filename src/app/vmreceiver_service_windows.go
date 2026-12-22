@@ -431,6 +431,8 @@ func runVMReceiverServiceCommand(args []string) int {
 		return 2
 	case "--receiver-service-install":
 		return runVMReceiverServiceInstall(args[1:])
+	case "--receiver-service-answer":
+		return runVMReceiverServiceAnswer()
 	case "--receiver-service-uninstall":
 		vmReceiverConsole()
 		if err := vmRemoveReceiverService(); err != nil {

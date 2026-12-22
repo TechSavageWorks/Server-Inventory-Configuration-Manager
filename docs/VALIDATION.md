@@ -1,3 +1,29 @@
+## 3.6.49 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.49) | [1705b1e8dd3c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1705b1e8dd3c7eab1636364522c450350eab4dbc) | [51099563142](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563142) (success) | `40dc91d6057f6093c79cf3c9453282d7030882a0b387cd15f55efaba6b1c67dd` |
+
+Published 2026-12-22 at 15:53 UTC after the [batch checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51096705470). Only `release/VERSION` changed between the tested tree and the tag. The release run built and signed the 52,681,520-byte application, passed the native and preview tests on it, published the assets and verified the public feed and downloads; the update feed reports 3.6.49.
+
+- **In-app update.** [3.6.44 to 3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102559147) and [3.6.48 to 3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102572647) each passed all 46 checks on hosted Windows, including the real timer waits and the rollback when startup is not confirmed. The second run is the rule 374 check that 3.6.48's repaired updater downloads the next release.
+- **Demo and tour.** The [post-release documentation run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102255329) passed and refreshed the demo and tour.
+- **Limits.** UAC prompts and physical desktop use were not exercised. The old VMware VM steps (#1284) were tested with fakes only, not against a real vCenter.
+
+## 3.6.48 published verification
+
+| Version | Tag commit | Publish Release run | EXE SHA-256 |
+| --- | --- | --- | --- |
+| [3.6.48](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.48) | [e5df29b4d61d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e5df29b4d61dbba5e29aa1cdb3c1f06a4d03432e) | [51029722666](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51029722666) (success) | `0a7f80a384746da0ed7cd6b748f6ef2dc6105d52f44f76fc4bd15d48d58779c6` |
+
+Published 2026-12-22 at 10:17 UTC after the [source checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51019275313). Only `release/VERSION` changed between the tested application tree and the tag. All 18 public file sizes and SHA-256 digests matched. Both update addresses selected 3.6.48 and all three Windows programs had valid timestamped signatures. The 52,536,616-byte application matched the signed native test exactly.
+
+- **Signed installation.** The [Windows helper test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51029722666/job/157555579173) verified a rendered, visible window, rejected a modified file and left an installation unchanged when the destination was locked.
+- **In-app update.** [3.6.44 to 3.6.48](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032025253) passed all 46 checks on hosted Windows. These included the real two-minute focus and five-minute automatic checks. Withholding startup confirmation restored the old program byte for byte, reopened it and kept the settings. A [second run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032061112) also passed 46 checks. One window query during shortcut restart returned early. The same wait loop found the visible window at its saved bounds 1.6 seconds later.
+- **Direct replacement.** The signed programs from [3.6.45](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032240559) (45 checks) and [3.6.47](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032231239) (50 checks) detected the new version. After a clean exit the test replaced the portable file and restarted it through the same shortcut. The new program kept inventory settings. Stricter security started off on the older settings and preserved a previous opt-in from 3.6.47.
+- **Live download from the 3.6.48 source.** The [live download check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032231239/job/157558923385) on elevated Windows and a local non-elevated run each fetched the signed public 3.6.48 program twice per mode through the production client. Every pass reached Ready to install, checked the publisher, version, size and digest, preserved settings and cleared the temporary files. The elevated test read back administrator ownership, a protected access list limited to Administrators and SYSTEM, and high integrity. This tested the current file separately from offering and installing a later version.
+- **Demo and tour.** The [generated demo and tour](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51032478679) passed the interface and screenshot checks. Chromium and Edge checked 57 pictures at 320, 390, 768, 1200 and 1440 pixels. Each browser also checked 14 linked views with light and dark themes. The Chromium demo passed 54 scenarios and 18 verification examples. Both browsers passed eight migration examples with fictional data. A Windows recapture flagged four position differences on Move VMs, service rehearsal and disk checks. The captures show different line wrapping and spacing. Both sets kept each number attached to its own control.
+
 ## 3.6.47 published verification
 
 | Version | Tag commit | Publish Release run | EXE SHA-256 |

@@ -400,11 +400,11 @@ func (o *lcWindowsOps) FinalPass() error {
 			if keep {
 				prev.State, prev.Reason = "kept", why
 				marks = lcMarkSet(marks, prev)
-				o.a.vsLog("Data drives: %s: %s.", strings.ToUpper(l)+":", why)
+				o.a.vsLog("Data drives: %s %s.", strings.ToUpper(l)+":", why)
 				continue
 			}
 			marks = lcMarkSet(marks, lcDriveMark{Letter: l, State: "again", Reason: why})
-			o.a.vsLog("Data drives: %s: copying again: %s.", strings.ToUpper(l)+":", why)
+			o.a.vsLog("Data drives: %s copying again: %s.", strings.ToUpper(l)+":", why)
 		} else if had && prev.State == "failed" {
 			_, why := lcKeepFinalCopy(prev, p, o.cutAt, running, nil)
 			marks = lcMarkSet(marks, lcDriveMark{Letter: l, State: "again", Reason: why})
@@ -433,6 +433,11 @@ func (o *lcWindowsOps) FinalPass() error {
 		if rels, ok := vsFinalScopeGet(l); ok && !lcCheckPassedIn(cp.Checks, "permissions", l) {
 			prevScope[strings.ToUpper(l)] = rels
 		}
+	}
+	// Only this copy counts: when it cannot even start (the old server does
+	// not let us in), an earlier last copy must not pass for it.
+	for _, l := range toCopy {
+		o.a.vsSetPair(l, func(q *vsPair) { q.FinalOK = false })
 	}
 	stop := o.reportDrives(started)
 	err := o.copyFinalDrives(toCopy)
@@ -514,10 +519,20 @@ func (o *lcWindowsOps) FinalPass() error {
 	}
 	checks = lcCheckSet(checks, "copy", "", "passed", lcCopyEvidence(marks), now)
 	save()
+	for _, l := range toCopy {
+		if p, ok := vsPairOf(after, l); ok && p.FinalOK {
+			o.stage(lcStage{Name: "reading", Ran: true})
+			o.stage(lcStage{Name: "copying", Ran: true})
+			o.stage(lcStage{Name: "verifying", Ran: true}) // the final copy always reads back what it copied
+		}
+	}
 	scope := vsFinalScopeGet
 	if vsVerifyMode(o.verify) == vsVerifyDowntime {
 		// Compare every file during the downtime: every item is checked.
 		scope = nil
+	}
+	if !vsFilesSystem(o.plan) {
+		o.lcDiskPermissions()
 	}
 	err = o.verifyFilesSel(true, true, scope, &lcCheckSel{
 		perm:   func(l string) bool { return lcCheckNeeded(checks, "permissions", l) },
@@ -961,15 +976,18 @@ func (o *lcWindowsOps) BeforeTakeover(step string) error {
 func (o *lcWindowsOps) Prepared() bool {
 	if vsFilesSystem(o.plan) {
 		r := o.a.sfLoadRecord()
-		return sfReady(r) && r.Job == o.job
+		return sfReady(r) && r.Job == o.job && !lcPrepStale(o.a.vsPlanCopy(), r.PreparedAt)
 	}
 	rec := o.a.bhLoadRecord()
-	return rec != nil && !rec.Removed && rec.Job == o.job
+	return rec != nil && !rec.Removed && rec.Job == o.job && !lcPrepStale(o.a.vsPlanCopy(), rec.PreparedAt)
 }
 
 func (o *lcWindowsOps) Prepare() error {
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
 	if err := o.checkNICBinding(); err != nil {
+		return err
+	}
+	if err := o.a.lcDropOldPreparationNow(o.job); err != nil {
 		return err
 	}
 	if vsFilesSystem(o.plan) {
@@ -1052,9 +1070,52 @@ func (a *application) lcBoundPlan(agent, job string) *vsPlan {
 	return plan
 }
 
+// lcOffAsk is how long an old server that was seen off is asked whether it
+// is on again. On a local network it answers at once.
+const lcOffAsk = 5 * time.Second
+
+// lcHeldCutover is the record of a job's cutover where it runs: on the
+// chosen Target Service, asked just now or as last read, or here.
+func (a *application) lcHeldCutover(ctx context.Context, targetID, job string) *lcView {
+	mine := func(info *replTargetInfo) *lcView {
+		if info == nil || info.LiveCut == nil || info.LiveCut.Job != job {
+			return nil
+		}
+		return info.LiveCut
+	}
+	if targetID = strings.TrimSpace(targetID); targetID != "" {
+		targets := a.replTargets()
+		if targets == nil {
+			return nil
+		}
+		if client, err := targets.Client(targetID); err == nil {
+			ictx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			info, ierr := client.Info(ictx)
+			cancel()
+			if ierr == nil {
+				return mine(&info)
+			}
+		}
+		for _, row := range targets.List() {
+			if row.ID == targetID {
+				return mine(row.Live.Info)
+			}
+		}
+		return nil
+	}
+	if client, ok := a.localTargetServiceClient(); ok {
+		ictx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if info, err := client.Info(ictx); err == nil && info.LiveCut != nil {
+			return mine(&info)
+		}
+	}
+	return a.livecut.View()
+}
+
 // startLiveCutover runs the whole cutover in the background. It is a
 // critical operation: closing and update install wait for it.
-func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan, rehearse bool, verify ...string) error {
+func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan, rehearse, offStayed bool, verify ...string) error {
 	a.volsync.nativeGate.RLock()
 	defer a.volsync.nativeGate.RUnlock()
 	if a.nativeTargetHeld() {
@@ -1077,12 +1138,43 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		return errors.New("the target is expanding a drive. Wait for verification before cutting over")
 	}
 	a.lcResume(&lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan})
+	if len(lcCarried(a.livecut.View(), agent, job)) > 0 || a.lcPreparedFor(job) {
+		wait := 15 * time.Second
+		if lcShutdownSeen(a.livecut.View(), agent, job) {
+			wait = lcOffAsk
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		view, err := (&lcWindowsOps{client: client, job: job}).status(ctx)
+		cancel()
+		state := ""
+		if err == nil {
+			state = view.Status.State
+		}
+		if lcReplicates(state) || state == replStatePaused {
+			if err := a.lcDropOldPreparation(client, job); err != nil {
+				return err
+			}
+		}
+		again, why := lcCarriedState(a.livecut.View(), agent, job, state, view.Status.CutoverAt, offStayed)
+		if why != "" {
+			return errors.New(why)
+		}
+		if again {
+			a.vsLog("Live cutover: the old server's job runs again since the stopped cutover, so every step runs again.")
+			a.livecut.rolledBack(agent, job, time.Now())
+		}
+	}
 	a.volsync.mu.Lock()
 	hasPassword := a.volsync.password != ""
 	a.volsync.mu.Unlock()
 	carried := lcCarried(a.livecut.View(), agent, job)
 	if why := lcPasswordNeeded(plan, a.serviceMode, hasPassword, carried["drives"]); why != "" {
 		return errors.New(why)
+	}
+	// The record of a finished cutover ends here, and with it the only proof
+	// that the moved server used these drives when nothing was prepared.
+	if v := a.livecut.View(); v != nil && v.Done {
+		a.vsDropOldMarks(job)
 	}
 	if err := a.livecut.Begin(agent, job, plan, time.Now()); err != nil {
 		return err
@@ -1134,6 +1226,33 @@ func (a *application) lcCuttingAgents() map[string]bool {
 		}
 	}
 	return out
+}
+
+// targetCuttingNow says whether a paired Target Service was cutting over when
+// it was last heard, within the hour: a target that restarts at the end of a
+// cutover does not answer for a while (rule 378).
+func (a *application) targetCuttingNow(now time.Time) bool {
+	t := a.replTargets()
+	return t != nil && lcTargetsCutting(t.List(), now)
+}
+
+// lcRestartsFor is how long after its cutover a target may still restart.
+const lcRestartsFor = 20 * time.Minute
+
+func lcTargetsCutting(rows []replTargetRow, now time.Time) bool {
+	for _, row := range rows {
+		if info := row.Live.Info; info != nil && info.LiveCut != nil {
+			if info.LiveCut.Running && now.Sub(row.Live.LastContact) < time.Hour {
+				return true
+			}
+			// A target restarts more than once at the end: again when it
+			// takes over the old server's name and address (rule 378).
+			if info.LiveCut.Done && !info.LiveCut.Finished.IsZero() && now.Sub(info.LiveCut.Finished) < lcRestartsFor {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Message box flags for the close question.
@@ -1334,6 +1453,8 @@ func (o *lcWindowsOps) cutoverStage(j replJobView, prevDone int64, prevAt time.T
 	if st, ok := lcServicesStage(j.Status.ServiceStop); ok && st.Done < st.Total && j.Status.ServiceStop.Failed == "" {
 		o.stage(st)
 		return prevDone, prevAt
+	} else if ok && j.Status.ServiceStop.Failed == "" {
+		o.stage(lcStage{Name: "services", Ran: true})
 	}
 	if j.Status.ServiceStop == nil && len(j.Spec.StopServices) > 0 && j.Status.CutoverAttempt == 0 {
 		// An agent older than this console says only its message.

@@ -68,7 +68,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 - Choose **Keep the copy current → Live, full check daily** for quick NTFS updates between comparisons. Older agents or missing journal data fall back to file comparisons. Eligible large-file updates send changed 4 MiB chunks. [Check progress after a disconnect](docs/USER_GUIDE.md#resume-an-interrupted-transfer) and compare the amount read, sent and confirmed by the receiver.
 - For a saved Windows file job, choose **[Native replication…](docs/USER_GUIDE.md#native-replication)** in its details pane. Check the servers before starting Windows Storage Replica, adding a SQL Server database to an existing availability group or creating a passive Exchange database copy. An uncertain result keeps file copies paused until you resolve it.
 - In **Replicate servers**, keep Windows or Linux disks in sync until cutover. [Choose services on each source](docs/USER_GUIDE.md#choose-source-services-and-shutdown), review dependent services and confirm which server will shut down. New migration's review lists the services for every source, or that none need to stop.
-- **One Jobs list:** every job, whatever moves it, with its stage from Discover to Verify, what runs now and one fix button. Stage tiles filter it, **Servers** lists every source, target and agent with its connection state, and the details pane holds every action. **Plan settings** and **History** open as drawers over the list.
+- **One Jobs list:** every job, whatever moves it, with its stage from Discover to Verify, what runs now and one fix button. Stage tiles filter it, **Servers** lists every source, target and agent with its connection state, and the details pane holds every action. **Plan settings** and **History** open as drawers over the list. A live server job added to a plan follows the plan's settings too: sync interval, bandwidth, start time, test network, recovery points, and disconnecting and renaming the old VMware VM after cutover.
 - **Roll back:** the new VM is turned off and disconnected first, then the original starts with its own addresses and network.
 - **More ways to move:** file shares with NTFS permissions, SQL Server databases with their logins and jobs, and a server's roles restored onto a new server.
 - **Domain controllers:** replace an old DC phase by phase, add a DC to a domain you already have, or make a workgroup server the first DC of a new forest. The domain is checked before every phase.
@@ -183,7 +183,7 @@ More than forty more screenshots, one for each tool, are in the [user guide's sc
 
 The historical PS1 application is not the current product.
 
-**Using 3.6.45?** Download 3.6.48 or later from the releases page once. It opens on Windows Server 2025, and the extra migration steps are optional under **Settings > General > Stricter security**. See [upgrading from 3.6.44 or earlier](docs/USER_GUIDE.md#upgrading-from-3644-or-earlier).
+**Using 3.6.45 or 3.6.47?** If **Download** stops or the window will not open, [replace the portable application once](docs/USER_GUIDE.md#upgrading-from-3645-or-3647) with 3.6.48 or later. Extra migration checks are optional under **Settings > General > Stricter security**.
 
 ## Requirements
 

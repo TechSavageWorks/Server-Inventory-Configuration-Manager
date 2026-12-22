@@ -500,7 +500,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 	if rec.Source.Kind != "vmware" && rec.Source.Kind != "hyperv" && !kvmPlatformSource(rec.Source.Kind) && rec.Source.Kind != "agent" {
 		rec.Manual = []string{
 			"Make sure the new VM stays off (it is disconnected and does not start with the host).",
-			"Turn the original server " + rec.Source.Name + " on where it was (its hypervisor, its iLO/iDRAC or its power button) and check it answers on its usual address.",
+			"Turn the original server " + rec.Source.Name + " on where it was (a VM in Hyper-V Manager or its platform, a physical server at its power button, iLO or iDRAC) and check it answers on its usual address.",
 		}
 		return finish(rbStatePartial, "The new VM is off. This application does not know where the original server runs: turn it on by hand.")
 	}
@@ -569,7 +569,7 @@ func rbStartHelp(rec rbRecord) []string {
 func rbAgentManual(rec rbRecord) []string {
 	steps := []string{
 		"Make sure the new VM stays off (it is disconnected and does not start with the host).",
-		"Turn " + rec.Source.Name + " on (from its hypervisor, its iLO/iDRAC or its power button) if the cutover shut it down.",
+		"Turn " + rec.Source.Name + " on if the cutover shut it down: a VM in Hyper-V Manager or its platform, a physical server at its power button, iLO or iDRAC.",
 	}
 	if len(rec.Source.Services) > 0 {
 		steps = append(steps, "On "+rec.Source.Name+", start "+strings.Join(rec.Source.Services, ", ")+" if they are not running (they start by themselves after a restart when set to Automatic).")
@@ -638,7 +638,7 @@ func rbGuides() []rbGuide {
 			Covers: "Windows and Linux servers, physical or virtual, whose production VM was started from the copies on this Hyper-V host.",
 			Steps: []string{
 				"Use Roll back beside the server below. It shuts the production VM down and disconnects it, checks it is off, then asks the agent to start the services the cutover stopped and to pause the job.",
-				"If the cutover shut the source server down, its agent cannot answer: turn the server on (hypervisor, iLO/iDRAC or power button), then press Roll back again to finish.",
+				"If the cutover shut the source server down, its agent cannot answer: turn the server on (a VM in Hyper-V Manager or its platform, a physical server at its power button, iLO or iDRAC), then press Roll back again to finish.",
 				"To migrate again, remove the new VM in Hyper-V Manager (its disks are the copies) and Resume the job: its first round rescans, so only what differs is sent.",
 			}, Warnings: []string{dataLoss, dc}},
 		{ID: "rolling", Title: "Rolling conversion after a host was rebuilt (same hardware)", Automatic: "no",

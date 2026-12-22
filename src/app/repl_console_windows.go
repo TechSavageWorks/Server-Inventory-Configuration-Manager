@@ -77,6 +77,8 @@ type replRuntime struct {
 	installingHere bool
 	// update is what automatic agent updates did this run.
 	update replAgentUpdateState
+	// holds are the jobs paused while their agent is updated (rule 375).
+	holds *replUpdateHolds
 	// monitor is failover monitoring of the jobs (repl_monitor.go).
 	monitor     *rmStore
 	service     *rmWindowsService
@@ -94,6 +96,8 @@ type replPushResult struct {
 	// says it differs from the one trusted.
 	HostKey string `json:"hostKey,omitempty"`
 	Changed bool   `json:"changed,omitempty"`
+	// Waiting: the agent copies, so its update runs by itself later.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 func replSeal(plain []byte) ([]byte, error) {
@@ -266,8 +270,17 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 		return reply, err
 	}
 	defer os.RemoveAll(directory)
-	arguments := replAgentScriptArguments(runner, mode, kerberosName(host), port, replAgentFolderName, replAgentExeName)
+	folderName, exeName := replAgentFolderName, replAgentExeName
+	if mode == "ReceiverAnswer" {
+		folderName, exeName = vmReceiverServiceFolder, vmReceiverServiceExe
+	}
+	arguments := replAgentScriptArguments(runner, mode, kerberosName(host), port, folderName, exeName)
 	arguments = append(arguments, extra...)
+	// The answer also goes to a file in this private folder, protected for
+	// this Windows user, so it is not lost with the script's output
+	// (rule 376). The folder is removed when this returns.
+	answerFile := filepath.Join(directory, "answer.dat")
+	arguments = append(arguments, "-AnswerFile", answerFile)
 	if mode == "Pair" {
 		arguments = append(arguments, "-AppVersion", appVersion)
 	}
@@ -312,12 +325,21 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 				strings.Contains(low, ": sending the agent") ||
 				strings.Contains(low, ": checking the copy") ||
 				strings.Contains(low, ": removing the agent") ||
+				strings.Contains(low, ": asking the target service") ||
 				strings.Contains(low, ": starting the agent") {
 				connected = true
 			}
 			log(line)
 		}
 	}, func(*exec.Cmd) {})
+	if answer == "" {
+		if kept, err := replReadAnswerFile(answerFile, replUnseal); err == nil {
+			answer = kept
+			log(host + ": the setup's answer did not arrive on its output, so it was read from its answer file.")
+		} else if !os.IsNotExist(err) {
+			log(host + ": the setup's answer file could not be read: " + err.Error())
+		}
+	}
 	if answer == "" {
 		if runErr != nil {
 			err := fmt.Errorf("the setup on %s did not finish: %v", host, runErr)
@@ -359,7 +381,22 @@ func (a *application) replDirectUpdateOne(ctx context.Context, console *replCons
 	if err != nil {
 		return err
 	}
-	if err := client.UpdateAgent(ctx, selfPath, appVersion, log); err != nil {
+	holds := a.replHolds()
+	holds.mu.Lock()
+	defer holds.mu.Unlock()
+	defer func() {
+		// Also after a failure: its jobs never stay paused for an update.
+		// The agent may still be restarting; the poll then tries again.
+		releaseCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := holds.release(releaseCtx, client, agentID); err != nil && log != nil {
+			log(host + ": its jobs are resumed as soon as the agent answers: " + err.Error())
+		}
+	}()
+	err = replSendHeldUpdate(ctx, client, holds, agentID, time.Now(), func() error {
+		return client.UpdateAgent(ctx, selfPath, appVersion, log)
+	})
+	if err != nil {
 		return err
 	}
 	if log != nil {
@@ -385,6 +422,51 @@ func (a *application) replDirectUpdateOne(ctx context.Context, console *replCons
 	}
 	console.RefreshOne(ctx, agentID)
 	return fmt.Errorf("the agent on %s restarted for the update but did not answer with %s within 90 seconds", host, appVersion)
+}
+
+func (a *application) replHolds() *replUpdateHolds {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.repl.holds == nil {
+		a.repl.holds = loadReplUpdateHolds(filepath.Join(a.update.appDataRoot, "Replication", "update-holds.json"))
+	}
+	return a.repl.holds
+}
+
+// replResumeHeldOnClose lets jobs held for an agent update go on when the
+// application closes, so they do not wait for its next start (rule 375). It
+// returns at once when none is held.
+func (a *application) replResumeHeldOnClose() {
+	path := filepath.Join(a.update.appDataRoot, "Replication", "update-holds.json")
+	if len(loadReplUpdateHolds(path).Jobs) == 0 {
+		return
+	}
+	a.mu.Lock()
+	console := a.replConsoleLocked()
+	a.mu.Unlock()
+	if console == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if left := replResumeHeldNow(ctx, path, 2*time.Second, console.Client); left > 0 {
+		a.logUpdate("Jobs of %d agent(s) held for an update are resumed when the application opens again.", left)
+	}
+}
+
+// replQueueUpdateLocked keeps an update the agent was too busy for, so it
+// runs by itself in the next gap. An earlier request keeps its time. Caller
+// holds a.mu.
+func (a *application) replQueueUpdateLocked(id string, wait replDeferredUpdate) {
+	if a.repl.update.Waiting == nil {
+		a.repl.update.Waiting = map[string]replDeferredUpdate{}
+	}
+	if wait.At.IsZero() {
+		wait.At = time.Now().UTC()
+	}
+	a.repl.update.Waiting[id] = wait
+	delete(a.repl.update.Errors, id)
+	a.repl.serial++
 }
 
 // replPushOne installs or updates the agent on one server through
@@ -1052,7 +1134,10 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 			}
 			if meta.id != "" {
 				a.mu.Lock()
-				if err != nil {
+				if replUpdateIsBusy(err) {
+					hu, hp := accountFor(host)
+					a.replQueueUpdateLocked(meta.id, replDeferredUpdate{Host: host, User: hu, Password: hp, Port: port, DirectUpdate: true, AgentComputer: meta.computer, Retry: time.Now().Add(replBusyRetry)})
+				} else if err != nil {
 					a.repl.update.Errors[meta.id] = err.Error()
 				} else {
 					delete(a.repl.update.Errors, meta.id)
@@ -1066,7 +1151,12 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 				if errors.As(err, &untrusted) {
 					result.HostKey, result.Changed = untrusted.Fingerprint, untrusted.Changed
 				}
-				a.replLog(host + ": " + err.Error())
+				if replUpdateIsBusy(err) && meta.id != "" {
+					result.Error, result.Waiting = "", true
+					a.replLog(replUpdateBusyLog(host, err))
+				} else {
+					a.replLog(host + ": " + err.Error())
+				}
 			}
 			results = append(results, result)
 		}
@@ -1303,6 +1393,8 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		RehearseFailFinal bool `json:"rehearseFailFinal"`
 		// FinalVerify is the live cutover's verification choice (rule 294).
 		FinalVerify string `json:"finalVerify"`
+		// OffStayed: see targetLiveCutRequest.
+		OffStayed bool `json:"offStayed"`
 		// Local sends the job to this computer's receiver (started when
 		// needed) in Folder; the pairing code never reaches the page.
 		Local  bool   `json:"local"`
@@ -1331,7 +1423,19 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	defer console.RefreshOne(context.Background(), input.Agent)
+	// The answer leaves when this returns: a server that is off must not
+	// hold it back while it is read again (rule 379).
+	defer func() {
+		read := make(chan struct{})
+		go func() {
+			console.RefreshOne(context.Background(), input.Agent)
+			close(read)
+		}()
+		select {
+		case <-read:
+		case <-time.After(3 * time.Second):
+		}
+	}()
 	// Serialize plan changes with enrollment.
 	if input.Action == "save" || input.Action == "delete" || input.Action == "finish-by-hand" || input.Action == "schedule" {
 		id := input.ID
@@ -1453,26 +1557,37 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			return
 		}
 		// Changing steps need the job's name typed, as elsewhere.
-		jobs, err := client.Jobs(ctx)
+		var held *lcView
+		seenOff := false
+		jctx, jcancel := ctx, context.CancelFunc(func() {})
+		if input.Action == "cutover" {
+			held = a.lcHeldCutover(ctx, input.Target, input.ID)
+			if seenOff = lcShutdownSeen(held, input.Agent, input.ID); seenOff {
+				jctx, jcancel = context.WithTimeout(ctx, lcOffAsk)
+			}
+		}
+		jobs, err := client.Jobs(jctx)
+		jcancel()
 		if err != nil {
 			// A live target move whose old server is already off: its agent
 			// cannot answer, so Finish the cutover uses the job as last
 			// reported, but only for a job reported cut over with a live plan
 			// bound on this computer (PCRODBROCNEW, 2026-12-16).
-			cached := console.CachedJobs(input.Agent)
-			usable := false
 			// Rule 337: with a paired Target Service the bound plan lives on
 			// that target, so it counts the same as one bound here.
-			if input.Action == "cutover" && (a.lcBoundPlan(input.Agent, input.ID) != nil || a.lcTargetHoldsPlan(ctx, input.Target, input.Agent, input.ID)) {
-				for _, job := range cached {
-					if job.Spec.ID == input.ID && job.Status.State == replStateCutDone {
-						usable = true
-					}
-				}
-			}
+			holds := input.Action == "cutover" && (seenOff || a.lcBoundPlan(input.Agent, input.ID) != nil || a.lcTargetHoldsPlan(ctx, input.Target, input.Agent, input.ID))
+			cached, usable := lcOffJobs(console.CachedJobs(input.Agent), input.ID, holds, seenOff)
 			if !usable {
 				a.replFail(response, http.StatusBadRequest, err.Error())
 				return
+			}
+			if seenOff {
+				// Ask the person now rather than after the target has
+				// waited for that server as well.
+				if _, why := lcCarriedState(held, input.Agent, input.ID, "", time.Time{}, input.OffStayed); why != "" {
+					a.replFail(response, http.StatusConflict, why)
+					return
+				}
 			}
 			a.vmwareLog("Live cutover: the old server's agent does not answer (%v); finishing the cutover from the job as last reported, cut over.", err)
 			jobs.Jobs = cached
@@ -1595,7 +1710,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 						}
 					}
 					if ownsPlan || matchedJob.Spec.FilesOnly {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify}
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify, OffStayed: input.OffStayed}
 						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
 							req.SourceLink = &link
 						}
@@ -1632,7 +1747,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			if targetID == "" {
 				if loc, ok := a.localTargetServiceClient(); ok {
 					if liveInfo, iErr := loc.Info(ctx); iErr == nil && volSyncPlanMatchesJob(liveInfo.VolSyncPlan, input.Agent, input.ID) {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify}
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, FinalVerify: input.FinalVerify, OffStayed: input.OffStayed}
 						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
 							req.SourceLink = &link
 						}
@@ -1667,7 +1782,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// A live target move: the whole cutover runs on this computer
 			// (livecut_windows.go), the job's final round first.
 			if plan := a.lcBoundPlan(input.Agent, input.ID); plan != nil {
-				if err := a.startLiveCutover(client, input.Agent, input.ID, plan, false, input.FinalVerify); err != nil {
+				if err := a.startLiveCutover(client, input.Agent, input.ID, plan, false, input.OffStayed, input.FinalVerify); err != nil {
 					a.replFail(response, http.StatusConflict, err.Error())
 					return
 				}
@@ -1676,6 +1791,11 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			}
 		}
 		if (input.Action == "cutover" || input.Action == "schedule" && input.At != nil) && matchedJob.Status.State != replStateCutover && matchedJob.Status.State != replStateCutDone {
+			if why := a.lcAgentAloneWhyNot(ctx, input.Target, input.Agent, matchedJob.Spec); why != "" {
+				a.replLog("Cutover of " + name + " refused: " + why)
+				a.replFail(response, http.StatusConflict, why)
+				return
+			}
 			// The server's roles (rule 298): checked, and the services a
 			// role needs stopped added, before the agent cuts over.
 			if err := a.lrGateBefore(client, input.Agent, input.ID, nil, false, nil); err != nil {

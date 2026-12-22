@@ -123,12 +123,16 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	}
 	in.Testing = a.asTestingJobs(console)
 	in.VolSync = a.vsPlanCopy()
+	a.volsync.mu.Lock()
+	held := a.volsync.password != ""
+	a.volsync.mu.Unlock()
+	cut := a.livecut.View()
 	if loc, ok := a.localTargetServiceClient(); ok {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		info, infoErr := loc.Info(ctx)
 		cancel()
 		if infoErr == nil && info.VolSyncPlan != nil {
-			in.VolSync = info.VolSyncPlan
+			in.VolSync, held, cut = info.VolSyncPlan, info.VolSyncHasCreds, info.LiveCut
 		}
 	}
 	if targets := a.replTargets(); targets != nil {
@@ -139,6 +143,16 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 		in.Tasks = append(in.Tasks, ffOverviewRows(fr.View())...)
 	}
 	rows, summary := asBuild(in)
+	asNoteCopiesEnded(rows, in.VolSync, cut)
+	asNotePassword(rows, in.VolSync, held)
+	if targets := a.replTargets(); targets != nil {
+		for _, t := range targets.List() {
+			if t.Live.Reachable && !t.Live.NeedsKey && t.Live.Info != nil {
+				asNoteCopiesEnded(rows, t.Live.Info.VolSyncPlan, t.Live.Info.LiveCut)
+				asNotePassword(rows, t.Live.Info.VolSyncPlan, t.Live.Info.VolSyncHasCreds)
+			}
+		}
+	}
 	return rows, summary, console, runner
 }
 
@@ -299,18 +313,7 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 	bulk := &asRunner{jobs: jobsArg, plans: runnerArg, waves: waves,
 		cutoverLock: &a.reverse.operation,
 		copyAction:  a.replCopyAction,
-		cutoverGate: func(ctx context.Context, c replAgentAPI, row asRow) error {
-			jobs, err := c.Jobs(ctx)
-			if err != nil {
-				return errors.New("the source agent did not answer, so the job's readiness could not be checked: " + err.Error())
-			}
-			for _, view := range jobs.Jobs {
-				if view.Spec.ID == row.Job {
-					return a.rdyGateCutover(row.Agent, view, "bulk-cutover", "")
-				}
-			}
-			return errors.New("that job no longer exists")
-		},
+		cutoverGate: a.asCutoverGate,
 		checkReceiver: func(ctx context.Context, link replReceiverLink) (bool, error) {
 			address, err := vmReceiverAddress(link.Address)
 			if err != nil {
@@ -769,4 +772,23 @@ func (a *application) handlePlanGroupAction(response http.ResponseWriter, input 
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	}
+}
+
+// asCutoverGate decides on one job of a bulk cutover from what its agent
+// answers now. Only the agent cuts over here, so a job whose drives a target
+// copies is refused (rule 382).
+func (a *application) asCutoverGate(ctx context.Context, c replAgentAPI, row asRow) error {
+	jobs, err := c.Jobs(ctx)
+	if err != nil {
+		return errors.New("the source agent did not answer, so the job's readiness could not be checked: " + err.Error())
+	}
+	for _, view := range jobs.Jobs {
+		if view.Spec.ID == row.Job {
+			if why := a.lcAgentAloneWhyNot(ctx, "", row.Agent, view.Spec); why != "" {
+				return errors.New(why)
+			}
+			return a.rdyGateCutover(row.Agent, view, "bulk-cutover", "")
+		}
+	}
+	return errors.New("that job no longer exists")
 }

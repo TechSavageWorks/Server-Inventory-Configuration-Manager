@@ -38,6 +38,9 @@ type targetLiveCutRequest struct {
 	Rehearse bool `json:"rehearseFailFinal,omitempty"`
 	// FinalVerify is the final drive copy's verification (rule 294).
 	FinalVerify string `json:"finalVerify,omitempty"`
+	// OffStayed is the person's word that the old server, off now, was not
+	// used again since the stopped cutover (rule 377).
+	OffStayed bool `json:"offStayed,omitempty"`
 	// Action answers a paused cutover (rule 299): retry-part,
 	// continue-anyway, stop-service-and-retry or roll-back; empty starts
 	// or continues the cutover.

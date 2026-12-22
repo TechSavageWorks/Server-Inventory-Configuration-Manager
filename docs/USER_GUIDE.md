@@ -8,6 +8,8 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Screenshots](#screenshots)
 - [How to use](#how-to-use)
   - [Upgrading from 3.6.44 or earlier](#upgrading-from-3644-or-earlier)
+  - [Upgrading from 3.6.45 or 3.6.47](#upgrading-from-3645-or-3647)
+  - [Optional migration checks](#optional-migration-checks)
 - [Migration and replication](#migration-and-replication-1)
 - [Restore configuration](#restore-configuration)
 - [Move SQL databases to a new SQL Server](#move-sql-databases-to-a-new-sql-server)
@@ -205,15 +207,29 @@ Try the fictional [server inventory](https://migrationmanager.techsavage3d.com/d
 
 ### Upgrading from 3.6.44 or earlier
 
-**From 3.6.44 or earlier, go straight to 3.6.48 or later.** 3.6.45 and 3.6.47 can fail to download the next update inside the application; if that happens, download the current version once from the releases page. 3.6.45 can open to an error in Edge on Windows Server 2025, and 3.6.46 was never published. If a computer has 3.6.45 and its window does not open, download the current version from the [official releases](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases) and start it directly.
+Update directly to 3.6.48 or later. You can skip the intervening releases. Review the [optional migration checks](#optional-migration-checks) before starting a new job.
 
-**Check your version first.** The 3.6.45 release and the 3.6.46 development build require the extra steps below. In releases with **Settings > General > Stricter security**, the setting starts off. Standard migrations keep existing console pairings, restore scheduled tasks with the other settings and allow disk chains across folders. Choose the stricter checks when you need them.
+### Upgrading from 3.6.45 or 3.6.47
+
+Use these steps if the in-app download stops or reports access denied. They also work if 3.6.45 opens to an Edge error on Windows Server 2025.
+
+1. Let any active jobs finish, then close SIMM.
+2. Download `Server-Inventory-Configuration-Manager.exe` from the [latest official release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest). Check that Windows shows a valid digital signature from James Paull.
+3. Replace only the old program in its usual folder. Keep its existing filename, even if you renamed it. Leave the settings and data folders in place.
+4. Start SIMM from the same shortcut. Confirm the new version and your saved settings before starting another job.
+
+### Optional migration checks
+
+**Settings > General > Stricter security** starts off in 3.6.47 and later. If you turned it on, replacing the program preserves that choice. Standard migrations keep existing console pairings, restore scheduled tasks with **Other settings** from a verified package and allow disk chains across folders. A target that already requires a separate administration key may still prompt you to **Set up again** once.
+
+The extra steps below apply when **Stricter security** is on. They were required in 3.6.45 and the unpublished 3.6.46 development build.
 
 - **Keep other consoles connected.** Updating a source agent and pairing it again are separate actions. With the stricter checks, pairing again replaces all previous console keys. To keep existing consoles, run the [agent enrollment commands](#manage-console-access) on the source server.
 - **Manage a Windows target.** Existing disk pairings still work for transfers. To manage the target after upgrading, set up the Target Service with an administrator account or enter its separate administration key. Keep that key private. On these targets the disk pairing code only authorizes transfers. If a newer console offers **Set up again** for this target, use it once to obtain the required management access.
 - **Restore scheduled tasks.** [Collect a new protected package](#review-scheduled-tasks) on the original server before you retire it. Older packages can still supply other components.
 - **Run scripts.** Start the [command line](#command-line) with the same elevated Windows account, session and executable as the open application.
-- **Install an update.** SIMM checks the approved publisher and signature and keeps the files locked against changes during installation and rollback. If verification fails before replacement, you may need to reopen the original application in 3.6.45 or 3.6.46. Discard the refused download and get a fresh copy from the [official release page](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest).
+
+**In both modes**, SIMM checks the approved publisher and signature and keeps the files locked against changes during installation and rollback. From 3.6.48, if Windows refuses extra protection for the update folder, standard mode records this in the Updates log and can continue. Stricter security stops the download. If verification fails before replacement, you may need to reopen the original application in 3.6.45 or 3.6.46. Discard the refused download and get a fresh copy from the [official release page](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest).
 
 ## Migration and replication
 
@@ -1001,6 +1017,9 @@ Update the console, source agent and Windows target service before using automat
 
 1. Stop writes to the replacement. Save or export new data separately. In **Roll back the move**, opened from the job or **Roll back → Moves into a running computer**, confirm both computers and select the correct answer under **Changes since cutover**. SIMM keeps the replacement copy. It cannot copy later writes back or merge them for you.
 2. If the replacement is running the moved Windows image, choose **Switch replacement back** and wait for the restart into its own Windows. Follow the manual recovery instructions if the move swapped files into the running installation. Stop if either identity is unclear.
+
+   > **In 3.6.49 and earlier,** a press made during this window's 15-second check is dropped, and the application can close by itself after a cutover. Update to 3.6.50 or later. Until then, press **Switch replacement back** right after **Last checked** shows a new time and confirm at once.
+
 3. At the server console, confirm the replacement is off or isolated from clients and the original. A failed connection alone cannot prove isolation. Verify the original machine before choosing **Turn on original server** if it is off. Use the correct physical or VM console when automatic startup is unavailable.
 4. Use **Check now** to verify which server answers. Only choose **Restore services** when the original server is confirmed and the replacement is isolated. Check the service results and reconcile any saved data before restoring client access. The job stays paused until you decide to resume it.
 
@@ -1081,7 +1100,7 @@ The **Jobs** list (**Build & Move → Jobs**, where Build & Move opens) is one l
 
 **Jobs** shows the configured jobs; **Servers** beside it lists every source, target, agent and receiver with its connection state, a fix button and how many jobs use it. Each row shows how it is moved and one state from the same set for every method (**Not configured**, **Agent installed, no job**, **Initial copy**, **In sync**, **Behind**, **Paused**, **Testing**, **Cutting over**, **Cut over**, **Failed**), with progress, speed and time left, the last copy and its age against the job's limit, the next sync and the wave. The tiles at the top count each state; choose one to show only those servers. **Open job** takes you to the tool that owns the row, with that server's own settings. A VM in a Migration plan has its one home here: its Log, Test, Sync now, Cut over…, consoles and settings are in its details pane, and **Plan settings** and **History** on the toolbar open drawers over the list with the plan's own settings (waves, boot order, replica checks, cutover actions) and what already happened.
 
-A **Replicate servers** job (a live P2V, P2P or V2V move, or a live move into a running server) can join a migration plan with **Add to plan…**. It then follows the plan's **Sync each VM every**, bandwidth limits and business hours, and, when its server runs SQL Server or is a domain controller, the plan's full read at cutover. A job that has not copied yet also waits for the plan's start time and takes its turn under **VMs copied at once** (counted apart from the plan's VMs; if this app is closed, a waiting job starts on its own within 15 minutes). A test VM started from its copies goes on the plan's **Network for test VMs**; a production VM starts and joins the failover cluster as the plan says, and a domain controller's gets Hyper-V time synchronization turned off unless the plan keeps it. The job's editor shows those values as the plan's, with **Change in Plan settings**. When a plan has live server jobs, its **Change settings** form names them, marks the settings they follow **Also live servers**, and lists every setting with the reason under **Which settings change them**.
+A **Replicate servers** job (a live P2V, P2P or V2V move, or a live move into a running server) can join a migration plan with **Add to plan…**. It then follows the plan's **Sync each VM every**, bandwidth limits and business hours, and, when its server runs SQL Server or is a domain controller, the plan's full read at cutover. A job that has not copied yet also waits for the plan's start time and takes its turn under **VMs copied at once** (counted apart from the plan's VMs; if this app is closed, a waiting job starts on its own within 15 minutes). Copies this computer receives for it keep the plan's **Earlier recovery points to keep**. After its cutover, when its source is a VMware VM this app reads (the one powered-off VM with the server's name and one of its network addresses), that old VM is disconnected and renamed as the plan says. Turning the old server back on from the job reconnects it and puts its name back first. If its name can't be put back, it still starts and says so; if its network can't be reconnected, the rollback window offers **Start it without its network**. A test VM started from its copies goes on the plan's **Network for test VMs**; a production VM starts and joins the failover cluster as the plan says, and a domain controller's gets Hyper-V time synchronization turned off unless the plan keeps it. The job's editor shows those values as the plan's, with **Change in Plan settings**. When a plan has live server jobs, its **Change settings** form names them, marks the settings they follow **Also live servers**, and lists every setting with the reason under **Which settings change them**.
 
 The tiles above the list follow a server through its stages: **Discover** (read, nothing moves it yet), **Plan** (in a plan or job whose first copy has not started), **Replicate** (copying, in sync, behind or paused), **Cut over** (testing, scheduled, cutting over or rolled back) and **Verify** (cut over or finished). Each tile counts its servers and shows how many of them need you; **Needs you** gathers every server that is failed, not answering, behind, rolled back, paused or blocked. Click a tile to show only those servers, and click it again to show all. The **State** list holds the same stages and every single state. The **Stage** column shows each server's stage as a six-step bar (Discover, Plan, Replicate, Cut over, Verify, Done: green done, blue now, amber when it needs you) and sorts by it, and the details of the selected server open with the same stages along the top, the current one underlined.
 

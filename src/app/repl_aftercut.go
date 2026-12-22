@@ -606,10 +606,13 @@ func lmPickOwnEntry(entries []permBootEntry, current string) (string, error) {
 
 // lmState is what a live move's rollback sees at the server's address.
 type lmState struct {
-	Review        string            `json:"review,omitempty"`
-	CutoverAt     time.Time         `json:"cutoverAt,omitempty"`
-	Restoring     bool              `json:"restoring,omitempty"`
-	PowerReady    bool              `json:"powerReady,omitempty"`
+	Review     string    `json:"review,omitempty"`
+	CutoverAt  time.Time `json:"cutoverAt,omitempty"`
+	Restoring  bool      `json:"restoring,omitempty"`
+	PowerReady bool      `json:"powerReady,omitempty"`
+	// PowerWay is how this console can turn the old server on now: "vm",
+	// "wake" or "none". It is no part of the review.
+	PowerWay      string            `json:"powerWay,omitempty"`
 	OtherMove     bool              `json:"otherMove,omitempty"`
 	Answering     bool              `json:"answering"`
 	Error         string            `json:"error,omitempty"`
