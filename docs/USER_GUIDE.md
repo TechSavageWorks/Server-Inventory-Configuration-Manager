@@ -8,6 +8,8 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Screenshots](#screenshots)
 - [How to use](#how-to-use)
   - [Upgrading from 3.6.44 or earlier](#upgrading-from-3644-or-earlier)
+  - [Upgrading from 3.6.45 or 3.6.47](#upgrading-from-3645-or-3647)
+  - [Optional migration checks](#optional-migration-checks)
 - [Migration and replication](#migration-and-replication-1)
 - [Restore configuration](#restore-configuration)
 - [Move SQL databases to a new SQL Server](#move-sql-databases-to-a-new-sql-server)
@@ -205,15 +207,29 @@ Try the fictional [server inventory](https://migrationmanager.techsavage3d.com/d
 
 ### Upgrading from 3.6.44 or earlier
 
-**From 3.6.44 or earlier, go straight to 3.6.48 or later.** 3.6.45 and 3.6.47 can fail to download the next update inside the application; if that happens, download the current version once from the releases page. 3.6.45 can open to an error in Edge on Windows Server 2025, and 3.6.46 was never published. If a computer has 3.6.45 and its window does not open, download the current version from the [official releases](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases) and start it directly.
+Update directly to 3.6.48 or later. You can skip the intervening releases. Review the [optional migration checks](#optional-migration-checks) before starting a new job.
 
-**Check your version first.** The 3.6.45 release and the 3.6.46 development build require the extra steps below. In releases with **Settings > General > Stricter security**, the setting starts off. Standard migrations keep existing console pairings, restore scheduled tasks with the other settings and allow disk chains across folders. Choose the stricter checks when you need them.
+### Upgrading from 3.6.45 or 3.6.47
+
+Use these steps if the in-app download stops or reports access denied. They also work if 3.6.45 opens to an Edge error on Windows Server 2025.
+
+1. Let any active jobs finish, then close SIMM.
+2. Download `Server-Inventory-Configuration-Manager.exe` from the [latest official release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest). Check that Windows shows a valid digital signature from James Paull.
+3. Replace only the old program in its usual folder. Keep its existing filename, even if you renamed it. Leave the settings and data folders in place.
+4. Start SIMM from the same shortcut. Confirm the new version and your saved settings before starting another job.
+
+### Optional migration checks
+
+**Settings > General > Stricter security** starts off in 3.6.47 and later. If you turned it on, replacing the program preserves that choice. Standard migrations keep existing console pairings, restore scheduled tasks with **Other settings** from a verified package and allow disk chains across folders. A target that already requires a separate administration key may still prompt you to **Set up again** once.
+
+The extra steps below apply when **Stricter security** is on. They were required in 3.6.45 and the unpublished 3.6.46 development build.
 
 - **Keep other consoles connected.** Updating a source agent and pairing it again are separate actions. With the stricter checks, pairing again replaces all previous console keys. To keep existing consoles, run the [agent enrollment commands](#manage-console-access) on the source server.
 - **Manage a Windows target.** Existing disk pairings still work for transfers. To manage the target after upgrading, set up the Target Service with an administrator account or enter its separate administration key. Keep that key private. On these targets the disk pairing code only authorizes transfers. If a newer console offers **Set up again** for this target, use it once to obtain the required management access.
 - **Restore scheduled tasks.** [Collect a new protected package](#review-scheduled-tasks) on the original server before you retire it. Older packages can still supply other components.
 - **Run scripts.** Start the [command line](#command-line) with the same elevated Windows account, session and executable as the open application.
-- **Install an update.** SIMM checks the approved publisher and signature and keeps the files locked against changes during installation and rollback. If verification fails before replacement, you may need to reopen the original application in 3.6.45 or 3.6.46. Discard the refused download and get a fresh copy from the [official release page](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest).
+
+**In both modes**, SIMM checks the approved publisher and signature and keeps the files locked against changes during installation and rollback. From 3.6.48, if Windows refuses extra protection for the update folder, standard mode records this in the Updates log and can continue. Stricter security stops the download. If verification fails before replacement, you may need to reopen the original application in 3.6.45 or 3.6.46. Discard the refused download and get a fresh copy from the [official release page](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest).
 
 ## Migration and replication
 

@@ -176,7 +176,7 @@ td b{font-weight:600}
   <div id="previewCanvas" tabindex="0" role="region" aria-label="Screenshot without pins"><img id="previewShot" alt=""></div>
 </dialog>
 <script src="steps.js?verification-101"></script>
-<script src="shots.js?verification-101"></script>
+<script src="shots.js?verification-102"></script>
 <script>
 (function(){
 'use strict';
@@ -266,7 +266,12 @@ function placePins(){
   });
   // The buttons nearest corners have the fewest available positions.
   function room(p){return Math.min(p.targetX,box.width-p.targetX)+Math.min(p.targetY,box.height-p.targetY);}
-  points.sort(function(a,b){return room(a)-room(b);});
+  // Keep the numbers for a single toolbar in the same order as the controls.
+  // At narrow widths adjacent buttons can be closer than one number apart.
+  var row=points[0].targetY,numberY=row+(row<box.height/2?1:-1)*(diameter+10);
+  var toolbar=points.length>1&&points.every(function(p){return p.targetY===row;})&&
+    numberY>=edge&&numberY<=box.height-edge&&box.width>=edge*2+gap*(points.length-1);
+  points.sort(function(a,b){return toolbar?a.targetX-b.targetX:room(a)-room(b);});
   // Try beside the label first. Fan the numbers out around crowded controls.
   function side(a,x,y){return (a.targetX-a.x)*(y-a.y)-(a.targetY-a.y)*(x-a.x);}
   function crosses(a,b){
@@ -277,6 +282,12 @@ function placePins(){
     return t>0&&t<1&&Math.abs(side(a,x,y))<padding*Math.hypot(dx,dy);
   }
   points.forEach(function(p,i){
+    if(toolbar){
+      var left=i?points[i-1].x+gap:edge,right=box.width-edge-gap*(points.length-i-1);
+      p.x=Math.min(right,Math.max(left,p.targetX));
+      p.y=numberY;
+      return;
+    }
     var placed=points.slice(0,i),best=Infinity;
     for(var radius=diameter+10;radius<=Math.hypot(box.width,box.height);radius+=gap/2){
       // If a number cannot fit to the left, try straight across to the
