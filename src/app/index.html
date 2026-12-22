@@ -25085,7 +25085,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // Rule 386: a live move's time is kept by its target (timedCutover), any
   // other job's by the agent.
   function rpCutAt(j){var t=j&&j.timedCutover;return rpTime(j&&j.spec&&j.spec.cutoverAt)||(t&&!rpTime(t.missed)?rpTime(t.at):'');}
-  function rpCutMissed(j){var t=j&&j.timedCutover;return t&&rpTime(t.missed)?'The cutover scheduled for '+rpWhen(t.at)+' was not started: '+String(t.problem||'').replace(/\.$/,'')+'. Review the readiness, then schedule it again or cut over now.':'';}
+  function rpCutMissed(j){var t=j&&j.timedCutover;return t&&rpTime(t.missed)?'The cutover scheduled for '+rpWhen(t.at)+(t.started?' started and then stopped: ':' was not started: ')+String(t.problem||'').replace(/\.$/,'')+'. Review the readiness, then schedule it again or cut over now.':'';}
   function rpSeeded(j){var fs=rpFilesSummary(j);if(fs){return fs.seeded;}var st=(j&&j.status)||{},base=!!(rpTime(st.initialCopyAt)||(st.rounds&&rpTime(st.recoveryPoint)));var ds=rpHybridDriveSummary(j);return base&&(!ds||ds.seeded);}
   function rpSeededLine(j){var fs=rpFilesSummary(j);if(fs){return 'Initial copy of '+vmPlural(fs.count,'drive')+' complete'+(fs.oldestPass?' '+rpWhen(fs.oldestPass):'')+'.';}var st=j.status||{},at=rpTime(st.initialCopyAt);return 'Initial copy complete'+(at?' '+rpWhen(at):'')+'.';}
   var rpSeenSeeded=null;
@@ -25169,6 +25169,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   function rpJobMatches(j){if(rpFilter==='alerts'){return !!rpAlertJobs[j.spec&&j.spec.id];}return !rpFilter||rpFilter==='agents'||rpFilter==='jobs'||rpFilter==='unreachable'||rpJobBucket(j)===rpFilter;}
   function rpJobAdvice(a,j){var st=j.status||{},b=rpJobBucket(j),live=a.live||{},fs=rpFilesSummary(j),ds=fs||rpHybridDriveSummary(j);
     if(st.native){return 'Open Native copy status to check the provider before resuming this job.';}
+    if(st.state!=='cut-over'&&st.state!=='cutting-over'&&rpCutMissed(j)){return rpCutMissed(j);}
+    if(st.state==='paused'&&rpCutAt(j)){return 'Paused. The cutover on '+rpWhen(rpCutAt(j))+' resumes it and copies what changed first.';}
     if(fs){
       if(b==='failing'){
         if(fs.failedCount>0){return (fs.firstError?'Error: '+fs.firstError+(fs.firstError.slice(-1)==='.'?' ':'. '):'')+'One or more drives did not finish copying.'+(fs.runningCount>0?' Another drive is still copying.':'')+' Open the job to see which drive needs attention.';}
@@ -25514,7 +25516,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
           var ended=untold?null:rpCopiesEnded(a.id,j);if(ended){var eh=el('span','dp-hint warn','Drive copies stopped');eh.setAttribute('data-rp-ended',key);eh.title=rpEndedWhy(j);cell.appendChild(eh);var eOld=rpCopiesOldTarget(a.id,j),eb=rpButton(eOld?'Update target':'Start drive copies','data-rp-startcopies',key);if(eOld){eb.title='The Target Service on '+(eOld.name||eOld.address)+' needs updating before it can start drive copies again.';}eb.classList.add('dp-fix');cell.appendChild(eb);}
           var needPass=ended||untold?'':rpPasswordNeeded(a.id,j);if(needPass){var ph=el('span','dp-hint warn','Password needed');ph.setAttribute('data-rp-pass',key);ph.title='The drive copies need the password of '+needPass+' again. Open the job and type it.';cell.appendChild(ph);}
           var old=ended||needPass||untold?null:rpTargetOlder(a.id,j);if(old){var ob=rpButton('Update target','data-rp-target-update',old.id);ob.classList.add('dp-fix');rpTargetUpdateFace(ob,old);cell.appendChild(ob);}
-          if(ended||needPass||old||untold){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
+          // Rule 399: a set cutover shows its time in the row, and one that did not happen says so.
+          var cutOff=untold||lcRowView(a.id,j)||st.state==='cut-over'||st.state==='cutting-over'?'':rpCutMissed(j);if(cutOff){var mh=el('span','dp-hint warn',j.timedCutover.started?'Scheduled cutover stopped':'Scheduled cutover not started');mh.setAttribute('data-rp-missed',key);mh.title=cutOff;cell.appendChild(mh);}
+          if(ended||needPass||old||untold||cutOff){cell.classList.add('rp-needs');table.classList.add('rp-any-needs');}
           tr.appendChild(rpProgressCell(j,true,a.id));
           if(j.recovery){
             var rec=j.recovery,ageCell=el('td','',rec.ageSeconds>=0?rpAge(rec.ageSeconds)+' old':'Unknown');
@@ -25524,7 +25528,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
           }else{
             tr.appendChild(el('td','',fs?(fs.seeded&&fs.oldestPass&&fs.oldestSec>=0?rpAge(fs.oldestSec)+' old':'None yet'):(j.rpoSeconds>=0&&st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpAge(j.rpoSeconds)+' old':'None yet')));
           }
-          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':st.state==='paused'?'On resume':fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':'When you choose')):(rpCutAt(j)?'Cutover '+rpWhen(rpCutAt(j)):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon'))))));
+          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':rpCutAt(j)&&st.state!=='cutting-over'?'Cutover '+rpWhen(rpCutAt(j)):st.state==='paused'?'On resume':fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':'When you choose')):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon')))));
           var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
           if(rmv&&rmv.canFailNow&&rmv.status&&rmv.status.state==='down'){var fb=rpButton('Fail over now…','data-rm-fail',key,true);fb.classList.add('dp-fix');fb.setAttribute('aria-haspopup','dialog');oc.appendChild(fb);}
           else if(!stale&&!untold&&rpSeeded(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}
@@ -27311,7 +27315,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(st.lastError){f.push(['Last error',st.lastError]);}
     if(st.logFolder){f.push(['Log folder',st.logFolder+' on '+(a.name||a.address)]);}
     f.push(['DNS at cutover',jdFact(agentId||(a&&a.id)||'',spec.id)]);
-    f.push(['Cutover',st.state==='cut-over'?'Done '+rpWhen(st.cutoverDone):(rpCutAt(j)?'Scheduled for '+rpWhen(rpCutAt(j)):'Not scheduled')+(vmArr(spec.stopServices).length?'; stops '+vmArr(spec.stopServices).join(', '):'')+(spec.shutdownAfterCutover?'; shuts down the source server after the final copy':'')+(spec.fullReadAtCutover?'; reads every used block in the last round':'')]);
+    f.push(['Cutover',st.state==='cut-over'?'Done '+rpWhen(st.cutoverDone):(rpCutAt(j)?'Scheduled for '+rpWhen(rpCutAt(j)):rpCutMissed(j)||'Not scheduled')+(vmArr(spec.stopServices).length?'; stops '+vmArr(spec.stopServices).join(', '):'')+(spec.shutdownAfterCutover?'; shuts down the source server after the final copy':'')+(spec.fullReadAtCutover?'; reads every used block in the last round':'')]);
     return f;
   }
   // rpDiskRows draws one row per disk of a replication job in All jobs and
@@ -28413,6 +28417,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     }else{
       msgText=stall||st.message||'';
     }
+    if(st.state!=='cut-over'&&st.state!=='cutting-over'&&rpCutMissed(j)){msgText=rpCutMissed(j);}
+    else if(st.state==='paused'&&rpCutAt(j)){msgText='Paused. The cutover on '+rpWhen(rpCutAt(j))+' resumes it and copies what changed first.';}
     return {msgText:msgText,target:jobTgt,tgtPlace:tgtPlace};
   }
   function rpJobOverviewText(facts,j){
@@ -28894,7 +28900,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     // The window closes by itself only when its cutover runs or there is
     // nothing left to cut over. A check that fails meanwhile is said in it.
     if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled&&!rpBusy&&!rpCutAsking&&(!j||cutDone||busy||lvMine&&lvCv.running)){actShow(byId('rpCutForm'),false);}else{rpCutCarrySync(carries,spec);byId('rpCutTitle').textContent=(carries?'Continue the cutover of ':'Cut over ')+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!canCut&&!done?byId('rpCutOpen').title:!typed?carries&&cfmStyle()==='tick'?'Tick that the old server stayed off to continue.':(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
-    byId('rpUnschedule').disabled=rpBusy||!j||(!rpCutAt(j)&&!busy);byId('rpUnschedule').classList.toggle('hidden',!j||(!rpCutAt(j)&&!busy));byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
+    var cutNote=!done&&!busy&&!!rpCutMissed(j);byId('rpUnschedule').disabled=rpBusy||!j||(!rpCutAt(j)&&!busy&&!cutNote);byId('rpUnschedule').classList.toggle('hidden',!j||(!rpCutAt(j)&&!busy&&!cutNote));byId('rpUnschedule').textContent=busy?'Cancel cutover':cutNote?'Clear missed cutover':'Cancel scheduled cutover';
     byId('rpcoChangeOpen').disabled=byId('rpEdit').disabled||!rpEditing||!rpcoSame(rpEditing);
     var postCutover=cutDone&&!(lvMine&&lvCv.running);
     byId('rpcoChecklist').disabled=rpBusy||!postCutover;byId('rpcoChecklist').classList.toggle('hidden',!postCutover);
@@ -35837,7 +35843,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(mv&&!mv.v.live){var mw=rowWork(mv.v);if(mw){dpWork(sl,mw,mv.v.name+' '+mw.short.toLowerCase());return td;}}
     if(asHasProgress(r)&&r.state!=='failed'){asProgressInto(sl,r,true);
       // A running round must not hide that a cutover needs something (rule 381).
-      if(r.copiesEnded||r.passwordFor){var wh=asRowHint(r),ws=el('span','dp-hint '+wh.tone,wh.text);ws.title=wh.title||wh.text;ws.setAttribute('data-as-needs','');sl.appendChild(ws);}
+      if(r.copiesEnded||r.passwordFor||r.cutoverMissed){var wh=asRowHint(r),ws=el('span','dp-hint '+wh.tone,wh.text);ws.title=wh.title||wh.text;ws.setAttribute('data-as-needs','');sl.appendChild(ws);}
       return td;}
     var h=asRowHint(r);if(mv&&!mv.v.live){var mh=mpRowHint(mv.v);if(mh.text&&(mh.tone||!h.tone)){h=mh;if(mh.tone==='bad'||mh.tone==='warn'){var mf=dpFixButton(mpStateCell(mv.v));if(mf){if(h.text){var ms=el('span','dp-hint '+mh.tone,h.text);ms.title=h.title||h.text;sl.appendChild(ms);}sl.appendChild(mf);return td;}}}}
     if(!rtk&&h.text===r.stateText){h.text='';}// the chip already says it
@@ -35908,6 +35914,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     if(r.placement&&r.kind==='plan'&&!r.placement.chosen){return {text:'No host has room',tone:'bad'};}
     if(r.leftover&&r.kind==='plan'){return {text:'A VM is in the way',tone:'bad'};}
     if(r.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
+    if(r.cutoverMissed){return {text:/ started and then stopped: /.test(r.cutoverMissed)?'Scheduled cutover stopped':'Scheduled cutover not started',title:r.cutoverMissed,tone:'warn'};}
     if(r.copiesEnded){return {text:'Drive copies stopped',title:r.reason||'',tone:'warn'};}
     if(r.passwordFor){return {text:'Password needed',title:r.reason||'',tone:'warn'};}
     if(r.attention&&r.state!=='failed'){return {text:'Needs attention',tone:'warn'};}
@@ -45139,7 +45146,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
 
   function asNeedsYou(r) {
-    return asBucketMatchesRow('attention', r) || !!r.cutoverBlocked || !!r.attention || !!r.passwordFor || !!r.copiesEnded;
+    return asBucketMatchesRow('attention', r) || !!r.cutoverBlocked || !!r.cutoverMissed || !!r.attention || !!r.passwordFor || !!r.copiesEnded;
   }
 
   // The row's stage (rule 322): one word with a dot, amber when the row

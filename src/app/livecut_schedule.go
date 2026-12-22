@@ -43,6 +43,74 @@ type lcTimed struct {
 	// the record then only tells the page what happened.
 	Problem string    `json:"problem,omitempty"`
 	Missed  time.Time `json:"missed,omitempty"`
+	// Started: it did start at its time, and ended before it was finished.
+	Started bool `json:"started,omitempty"`
+}
+
+// MissedText says what became of a time that passed without a finished
+// cutover, or "".
+func (t *lcTimed) MissedText() string {
+	if t == nil || t.Missed.IsZero() {
+		return ""
+	}
+	what := " was not started: "
+	if t.Started {
+		what = " started and then stopped: "
+	}
+	return "The cutover scheduled for " + uiWhen(t.At) + what + strings.TrimSuffix(t.Problem, ".") + "."
+}
+
+// lcTimeEnded is the record to keep when a cutover that its time started has
+// ended without finishing, so that the job says so when the application is
+// opened later. It is nil for a finished one, and for one that a person
+// started before the time.
+func lcTimeEnded(t *lcTimed, v *lcView, started, now time.Time) *lcTimed {
+	if t == nil || started.Before(t.At) || v == nil || v.Running || v.Done || !v.RolledBack.IsZero() || !t.For(v.Agent, v.Job) {
+		return nil
+	}
+	if v.Error == "" && v.Paused == nil {
+		return nil
+	}
+	out := *t
+	out.Started, out.Missed, out.Problem = true, now.UTC(), firstNonEmpty(v.Error, "it waits for your answer")
+	return &out
+}
+
+const (
+	// lcTimeTellFor is how old a missed cutover may be when its alert is
+	// sent: the application that sends it may have been closed all night.
+	lcTimeTellFor = 72 * time.Hour
+	// lcTimeToldFor is how long an alert that was sent is remembered.
+	lcTimeToldFor = 30 * 24 * time.Hour
+)
+
+// lcTimeTellOnce says whether the alert named by key is still to be sent and
+// writes down that it is, so that a restart does not send it again.
+func lcTimeTellOnce(path, key string, now time.Time) (bool, error) {
+	told := map[string]time.Time{}
+	if raw, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(raw, &told)
+	}
+	if _, ok := told[key]; ok {
+		return false, nil
+	}
+	for k, at := range told {
+		if now.Sub(at) > lcTimeToldFor {
+			delete(told, k)
+		}
+	}
+	if told == nil {
+		told = map[string]time.Time{}
+	}
+	told[key] = now.UTC()
+	raw, err := json.Marshal(told)
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(path), 0o700)
+	}
+	if err == nil {
+		err = replWriteFileAtomic(path, raw)
+	}
+	return true, err
 }
 
 // Waiting says whether the cutover is still to come.
@@ -111,7 +179,8 @@ func lcTimeNew(plan *vsPlan, agent, job string, at, now time.Time, verify string
 
 // lcTimeWhyNot says why a scheduled cutover must not start on what the old
 // server's agent and the drive plan say now. later is true when it may pass
-// by itself within the grace.
+// by itself within the grace. A paused job is no reason: the cutover resumes
+// it and sends what is missing before anything stops (rules 396 and 399).
 func lcTimeWhyNot(t *lcTimed, plan *vsPlan, job replJobView, now time.Time) (why string, later bool) {
 	st := job.Status
 	switch {
@@ -119,8 +188,6 @@ func lcTimeWhyNot(t *lcTimed, plan *vsPlan, job replJobView, now time.Time) (why
 		return "the server has been cut over already", false
 	case st.State == replStateCutover:
 		return "a cutover of the server runs already", false
-	case st.State == replStatePaused:
-		return "replication of the server is paused", false
 	case !job.Spec.FilesOnly && st.InitialCopyAt.IsZero() && st.RecoveryPoint.IsZero():
 		return "the first copy of the server has not finished", false
 	case st.RecoveryPoint.After(now.Add(time.Minute)):

@@ -136,4 +136,14 @@ func TestABulkCutoverRunsALiveMoveOnItsTarget(t *testing.T) {
 	if len(agents["a1"].calls) != 1 {
 		t.Fatal(agents["a1"].calls)
 	}
+	// Rule 399: a paused job is resumed, or its cutover would never start.
+	for i := range rows {
+		if rows[i].Key == key {
+			rows[i].JobStatus = &replJobStatus{State: replStatePaused}
+		}
+	}
+	runner.Run(context.Background(), asBulkRequest{Action: asActCutover, Keys: []string{key}}, rows, nil)
+	if got := agents["a1"].calls; len(got) != 3 || got[1] != "cutover j1" || got[2] != "resume j1" {
+		t.Fatal(got)
+	}
 }

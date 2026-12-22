@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -83,12 +84,39 @@ func (a *application) lcTimeCancel(agent, job string) error {
 }
 
 // lcTimeStarted drops the job's time once its cutover runs, however it was
-// started, so it never starts a second time.
-func (a *application) lcTimeStarted(agent, job string) {
-	if t := a.lcTimeNow(); t.For(agent, job) {
-		if err := a.lcTimePut(nil); err != nil {
-			a.jobLog(job, "Live cutover: the scheduled time could not be removed: %v", err)
-		}
+// started, so it never starts a second time. It returns the time that was
+// still waiting, if any.
+func (a *application) lcTimeStarted(agent, job string) *lcTimed {
+	t := a.lcTimeNow()
+	if !t.For(agent, job) {
+		return nil
+	}
+	if err := a.lcTimePut(nil); err != nil {
+		a.jobLog(job, "Live cutover: the scheduled time could not be removed: %v", err)
+	}
+	if !t.Waiting() {
+		return nil
+	}
+	return t
+}
+
+// lcTimeFinish keeps a note when a cutover that its time started ended
+// before it was finished, unless a new time was set meanwhile (rule 399).
+func (a *application) lcTimeFinish(t *lcTimed, started time.Time) {
+	note := lcTimeEnded(t, a.livecut.View(), started, time.Now())
+	if note == nil || a.lcTimeNow() != nil {
+		return
+	}
+	if err := a.lcTimePut(note); err != nil {
+		a.jobLog(t.Job, "Scheduled live cutover: its state could not be saved: %v", err)
+	}
+}
+
+// lcTimeForget drops the note of a cutover that was not finished, once its
+// server is rolled back.
+func (a *application) lcTimeForget(agent, job string) {
+	if t := a.lcTimeNow(); t.For(agent, job) && !t.Waiting() {
+		_ = a.lcTimePut(nil)
 	}
 }
 
@@ -307,23 +335,34 @@ func (a *application) lcTimeWatchDNS(now time.Time) {
 	}
 }
 
-// lcTimeAlert tells once that a timed cutover was not started.
+// lcTimeAlert tells once that a timed cutover was not started, or stopped,
+// also when this application is opened only days later.
 func (a *application) lcTimeAlert(now time.Time) {
 	if a.serviceMode {
 		return
 	}
 	tell := func(t *lcTimed, plan *vsPlan) {
-		if t == nil || t.Missed.IsZero() || now.Sub(t.Missed) > time.Hour {
+		if t == nil || t.Missed.IsZero() || now.Sub(t.Missed) > lcTimeTellFor {
 			return
 		}
-		if _, told := lcTimeTold.LoadOrStore(t.Job+"|"+t.Set.String(), true); told {
+		key := t.Agent + "|" + t.Job + "|" + t.Set.UTC().Format(time.RFC3339Nano)
+		if _, told := lcTimeTold.LoadOrStore(key, true); told {
+			return
+		}
+		if first, err := lcTimeTellOnce(filepath.Join(a.update.appDataRoot, "Replication", "live-cutover-told.json"), key, now); err != nil {
+			a.jobLog(t.Job, "Scheduled live cutover: that its alert was sent could not be saved: %v", err)
+		} else if !first {
 			return
 		}
 		name := "a live server move"
 		if plan != nil && plan.Source != "" {
 			name = plan.Source
 		}
-		a.alertEmit(alEvent{Kind: alCutoverBlocked, Title: "The scheduled cutover of " + name + " was not started", Severity: "warning", Key: asKey(asKindJob, t.Agent, t.Job), Name: name, Method: "agent",
+		what := " was not started"
+		if t.Started {
+			what = " stopped before it was finished"
+		}
+		a.alertEmit(alEvent{Kind: alCutoverBlocked, Title: "The scheduled cutover of " + name + what, Severity: "warning", Key: asKey(asKindJob, t.Agent, t.Job), Name: name, Method: "agent",
 			Detail: "It was set for " + uiWhen(t.At) + ".", Reason: t.Problem})
 	}
 	if targets := a.replTargets(); targets != nil {

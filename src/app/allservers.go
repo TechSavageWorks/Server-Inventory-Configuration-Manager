@@ -182,6 +182,9 @@ type asRow struct {
 	// CutoverBlocked says why a cutover whose time has passed has not
 	// started (a paused plan or VM, a lost connection).
 	CutoverBlocked string `json:"cutoverBlocked,omitempty"`
+	// CutoverMissed says why a live server move's scheduled cutover was not
+	// started, or stopped (rule 399).
+	CutoverMissed string `json:"cutoverMissed,omitempty"`
 	// Attention is what a plan VM's last copy round left on its source VM
 	// to clean up (mbVM.Attention).
 	Attention string `json:"attention,omitempty"`
@@ -639,6 +642,8 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		row.CutoverAt = *job.Spec.CutoverAt
 	} else if job.TimedCutover.Waiting() {
 		row.CutoverAt = job.TimedCutover.At
+	} else if st.State != replStateCutDone {
+		row.CutoverMissed = job.TimedCutover.MissedText()
 	}
 	seeded := asSeeded(st)
 	if filesOnly {
@@ -767,6 +772,9 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	}
 	if job.RecoveryTracking && !st.Consistent && !filesOnly {
 		row.UsableAt = time.Time{}
+	}
+	if row.CutoverMissed != "" {
+		row.Reason = strings.TrimSpace(row.CutoverMissed + " " + row.Reason)
 	}
 	row.StateText = asStateText[row.State]
 	acts := []string{}
@@ -1595,7 +1603,7 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					case started:
 						text = "Cuts over at " + uiWhen(at) + ", with the last copy of its drives."
 					case immediate:
-						err, text = c.Action(callCtx, row.Job, "cutover"), "Cutting over now."
+						err, text = replCutoverNow(callCtx, c, row.Job, row.JobStatus), "Cutting over now."
 					default:
 						err, text = c.Schedule(callCtx, row.Job, &at), "Cuts over at "+uiWhen(at)+"."
 					}

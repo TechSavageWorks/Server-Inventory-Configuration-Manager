@@ -50,6 +50,9 @@ func (a *application) lmCleanTarget(job string) string {
 		}
 	}
 	if a.livecut.rolledBack("", job, time.Now()) { // job IDs are unique; the agent record may have been paired again
+		if t := a.lcTimeNow(); t != nil {
+			a.lcTimeForget(t.Agent, job)
+		}
 		if note != "" {
 			note += " "
 		}

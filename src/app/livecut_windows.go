@@ -1311,12 +1311,13 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		a.vsLog("Live cutover: the moved server used %s before the rollback, so every file is compared first, while the old server still runs.", strings.Join(drives, ", "))
 	}
 	a.livecut.SetFinalVerify(mode)
-	a.lcTimeStarted(agent, job)
+	timed, began := a.lcTimeStarted(agent, job), time.Now()
 	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, verify: mode, verifyAuto: strings.TrimSpace(choice) == ""}
 	took("checking and saving the cutover's start")
 	go func() {
 		defer a.endCriticalOperation()
 		a.livecut.Run(ops, func(line string) { a.jobLog(job, "Live cutover of %s: %s", plan.Source, line) }, time.Now)
+		a.lcTimeFinish(timed, began)
 	}()
 	return nil
 }

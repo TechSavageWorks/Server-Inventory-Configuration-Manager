@@ -92,9 +92,9 @@ func TestATimedLiveCutoverOnItsTarget(t *testing.T) {
 	if !a.lcTimeNow().Waiting() {
 		t.Fatal("it did not wait for its time")
 	}
-	source.jobs[0].Status.State = replStatePaused
+	source.jobs[0].Status.State = replStateCutover
 	a.lcTimeTick(at.Add(time.Second))
-	if got := a.lcTimeNow(); got.Waiting() || !strings.Contains(got.Problem, "paused") {
+	if got := a.lcTimeNow(); got.Waiting() || !strings.Contains(got.Problem, "runs already") {
 		t.Fatal(got)
 	}
 	set()

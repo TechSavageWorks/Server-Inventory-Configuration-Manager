@@ -1717,6 +1717,11 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		}
 		job.status.State, job.status.Message = replStatePaused, "Paused. Resume to replicate again."
 		job.status.PauseAfterRound = false
+		if at := job.spec.CutoverAt; at != nil && !a.now().Before(*at) {
+			// Its time has come: a job paused only now is not resumed for it.
+			job.spec.CutoverAt, job.status.CutoverSetAt = nil, time.Time{}
+			a.logLocked(job, "The scheduled cutover was canceled by Pause before any service stopped.")
+		}
 		a.logLocked(job, "Paused by the operator.")
 	case "pause-consistent":
 		// Pause with the receiver's disks at one whole recovery point:
@@ -2078,6 +2083,10 @@ func (a *replAgent) Tick() {
 			// A round, a pause, a cutover or a changed job takes over.
 			job.liveCancel()
 		}
+		if state == replStatePaused && a.tickPausedCutoverLocked(job, now) {
+			changed = true
+			continue
+		}
 		if job.status.Native != nil || job.running || job.recovering || job.restartServices || state == replStatePaused || state == replStateCutover {
 			continue
 		}
@@ -2148,6 +2157,60 @@ func (a *replAgent) Tick() {
 	if changed {
 		a.saveLocked()
 	}
+}
+
+// tickPausedCutoverLocked looks at a paused job whose cutover time has come
+// (rule 399). The job is resumed and one round sends what changed since the
+// pause while the services still run; the cutover starts after it, or not at
+// all when that round fails (rule 260). A time that passed longer ago is
+// dropped: a later Resume must not cut the server over by surprise. It says
+// whether it changed the job. Caller holds a.mu.
+func (a *replAgent) tickPausedCutoverLocked(job *replJob, now time.Time) bool {
+	at := job.spec.CutoverAt
+	if at == nil || now.Before(*at) {
+		return false
+	}
+	why := ""
+	switch {
+	case now.Sub(*at) > lcTimeGrace:
+		why = "the job was paused and could not be resumed at that time"
+	case job.status.RecoveryPoint.IsZero():
+		why = "the job is paused and its first copy has not finished"
+	case job.running || job.recovering || job.restartServices || job.status.Native != nil || a.rehearsingLocked() || a.nativeHeldLocked() || time.Now().Before(a.updateHold):
+		return false
+	}
+	if why != "" {
+		job.spec.CutoverAt, job.status.CutoverSetAt = nil, time.Time{}
+		text := job.spec.Name + "'s scheduled cutover was not started: " + why + ". Resume it, let a round finish, then cut over or schedule it again."
+		job.status.Message = text
+		a.logLocked(job, "%s", text)
+		a.alertLocked(job, "error", "cutover", text)
+		return true
+	}
+	a.logLocked(job, "The scheduled cutover time has come and the job is paused. It is resumed, and one round sends what changed before any service stops.")
+	job.status.PauseAfterRound = false
+	if err := a.startLocked(job, false, false); err != nil {
+		a.logLocked(job, "The round before the scheduled cutover could not start: %v", err)
+	}
+	return true
+}
+
+// replCutoverNow asks an agent to cut a job over now. A paused job never
+// starts the cutover it was asked for, so it is resumed right after (rules
+// 289 and 399).
+func replCutoverNow(ctx context.Context, c interface {
+	Action(ctx context.Context, id, action string) error
+}, id string, st *replJobStatus) error {
+	if err := c.Action(ctx, id, "cutover"); err != nil {
+		return err
+	}
+	if st == nil || st.State != replStatePaused {
+		return nil
+	}
+	if err := c.Action(ctx, id, "resume"); err != nil {
+		return fmt.Errorf("the job is paused and could not be resumed, so its cutover did not start (%w). Resume it, then cut over again", err)
+	}
+	return nil
 }
 
 // replScheduleHeld: a round failed after the cutover was scheduled.

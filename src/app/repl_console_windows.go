@@ -1725,6 +1725,8 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// Its time was kept by the target.
 		} else if input.Action == "schedule" {
 			err = client.Schedule(ctx, input.ID, input.At)
+		} else if input.Action == "cutover" {
+			err = replCutoverNow(ctx, client, input.ID, &matchedJob.Status)
 		} else {
 			err = client.Action(ctx, input.ID, input.Action)
 		}

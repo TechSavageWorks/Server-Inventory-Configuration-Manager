@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +57,6 @@ func TestATimedLiveCutoverChecksTheCopyFirst(t *testing.T) {
 		t.Fatal(why)
 	}
 	for name, change := range map[string]func(*replJobStatus){
-		"paused":  func(s *replJobStatus) { s.State = replStatePaused },
 		"already": func(s *replJobStatus) { s.State = replStateCutDone },
 		"runs":    func(s *replJobStatus) { s.State = replStateCutover },
 		"first":   func(s *replJobStatus) { s.InitialCopyAt, s.RecoveryPoint = time.Time{}, time.Time{} },
@@ -68,6 +68,12 @@ func TestATimedLiveCutoverChecksTheCopyFirst(t *testing.T) {
 		if why, later := lcTimeWhyNot(set, plan, replJobView{Status: st}, now); !strings.Contains(why, name) || later {
 			t.Fatal(name, why, later)
 		}
+	}
+	// Rule 399: the cutover itself resumes a paused job.
+	paused := good
+	paused.State = replStatePaused
+	if why, _ := lcTimeWhyNot(set, plan, replJobView{Status: paused}, now); why != "" {
+		t.Fatal(why)
 	}
 	files := replJobView{Spec: replJobSpec{FilesOnly: true}, Status: replJobStatus{State: replStateIdle}}
 	if why, _ := lcTimeWhyNot(set, plan, files, now); why != "" {
@@ -85,5 +91,98 @@ func TestATimedLiveCutoverChecksTheCopyFirst(t *testing.T) {
 	plan.Pairs[0].LastOK = time.Time{}
 	if why, later := lcTimeWhyNot(set, plan, replJobView{Status: good}, now); !strings.Contains(why, "drive D:") || !later {
 		t.Fatal(why, later)
+	}
+}
+
+// Rule 399: what became of a cutover nobody watched is kept, and its alert is
+// sent once, also after a restart.
+func TestATimedCutoverThatStoppedIsKeptAndToldOnce(t *testing.T) {
+	at := time.Date(2026, 12, 22, 2, 0, 0, 0, time.UTC)
+	set := &lcTimed{Agent: "a", Job: "j", At: at, Set: at.Add(-time.Hour)}
+	view := lcView{Agent: "a", Job: "j", Error: "The copy round failed."}
+	got := lcTimeEnded(set, &view, at.Add(time.Second), at.Add(time.Minute))
+	if got == nil || !got.Started || got.Waiting() || !strings.Contains(got.MissedText(), "started and then stopped: The copy round failed.") || !set.Waiting() {
+		t.Fatal(got)
+	}
+	waits := lcView{Agent: "a", Job: "j", Paused: &cutPause{}}
+	if got := lcTimeEnded(set, &waits, at, at); got == nil || got.Problem == "" {
+		t.Fatal("a cutover that waits for an answer says nothing", got)
+	}
+	done, other := view, view
+	done.Done, other.Job = true, "k"
+	if lcTimeEnded(set, &done, at, at) != nil || lcTimeEnded(set, &other, at, at) != nil || lcTimeEnded(set, &view, at.Add(-time.Minute), at) != nil || lcTimeEnded(nil, &view, at, at) != nil {
+		t.Fatal("only an unfinished cutover that its time started leaves a note")
+	}
+	if missed := (&lcTimed{At: at, Missed: at, Problem: "the agent did not answer"}).MissedText(); !strings.Contains(missed, "was not started: the agent did not answer.") || set.MissedText() != "" {
+		t.Fatal(missed)
+	}
+	path := filepath.Join(t.TempDir(), "sub", "told.json")
+	for i, want := range []bool{true, false, false} {
+		if first, err := lcTimeTellOnce(path, "one", at); first != want || err != nil {
+			t.Fatal(i, first, err)
+		}
+	}
+	if first, err := lcTimeTellOnce(path, "two", at.Add(lcTimeToldFor+time.Hour)); !first || err != nil {
+		t.Fatal(first, err)
+	}
+	if first, _ := lcTimeTellOnce(path, "one", at.Add(lcTimeToldFor+time.Hour)); !first {
+		t.Fatal("old entries are kept for ever")
+	}
+}
+
+// Rule 399: an agent whose job is paused at its cutover time resumes it, sends
+// a round while the services still run and then cuts over.
+func TestAScheduledCutoverResumesAPausedJob(t *testing.T) {
+	setup := func() (*replAgent, *replTestClock, string) {
+		agent, _, clock, receiver, _ := replTestSetup(t)
+		view, err := agent.SaveJob(replTestSpec(receiver))
+		if err != nil {
+			t.Fatal(err)
+		}
+		agent.Tick()
+		replWaitIdle(t, agent, view.Spec.ID)
+		at := clock.Now().Add(time.Hour)
+		if err := agent.Action(view.Spec.ID, "pause"); err != nil {
+			t.Fatal(err)
+		}
+		if err := agent.Schedule(view.Spec.ID, &at); err != nil {
+			t.Fatal(err)
+		}
+		agent.Tick()
+		if v := replWaitIdle(t, agent, view.Spec.ID); v.Status.State != replStatePaused || v.Status.Rounds != 1 {
+			t.Fatal("it was resumed before its time", v.Status)
+		}
+		return agent, clock, view.Spec.ID
+	}
+	agent, clock, id := setup()
+	clock.Add(time.Hour + time.Second)
+	agent.Tick()
+	if v := replWaitIdle(t, agent, id); v.Status.State != replStateIdle || v.Status.Rounds != 2 || v.Spec.CutoverAt == nil {
+		t.Fatalf("a round runs first: %+v", v.Status)
+	}
+	clock.Add(time.Second)
+	agent.Tick()
+	if v := replWaitIdle(t, agent, id); v.Status.State != replStateCutDone {
+		t.Fatalf("it did not cut over: %+v", v.Status)
+	}
+
+	// Long past its time it is dropped, so a later Resume does not cut over.
+	agent, clock, id = setup()
+	clock.Add(time.Hour + lcTimeGrace + time.Minute)
+	agent.Tick()
+	v := replWaitIdle(t, agent, id)
+	if v.Status.State != replStatePaused || v.Spec.CutoverAt != nil || !strings.Contains(v.Status.Message, "was not started") {
+		t.Fatalf("%+v", v.Status)
+	}
+
+	// A Pause pressed once the time has come wins.
+	agent, clock, id = setup()
+	clock.Add(time.Hour + time.Second)
+	if err := agent.Action(id, "pause"); err != nil {
+		t.Fatal(err)
+	}
+	agent.Tick()
+	if v := replWaitIdle(t, agent, id); v.Status.State != replStatePaused || v.Spec.CutoverAt != nil {
+		t.Fatalf("%+v", v.Status)
 	}
 }

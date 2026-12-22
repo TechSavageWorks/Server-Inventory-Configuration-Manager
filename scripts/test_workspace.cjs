@@ -10955,8 +10955,14 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   const timedJob=f.repl.agents[0].live.jobs[0],keptAt=timed[0].body.at;delete timedJob.spec.cutoverAt;
   timedJob.timedCutover={agent:'ag1',job:timedJob.spec.id,at:keptAt,set:new Date().toISOString()};
   await f.page.waitForFunction(()=>{const b=document.querySelector('#rpUnschedule');return b&&!b.classList.contains('hidden')&&b.textContent==='Cancel scheduled cutover';},null,{timeout:15000});
-  Object.assign(timedJob.timedCutover,{missed:keptAt,problem:'replication of the server is paused'});
-  await f.page.waitForFunction(()=>/Not started/.test(document.querySelector('#rpHeroTiles').textContent)&&document.querySelector('#rpUnschedule').classList.contains('hidden'),null,{timeout:15000});
+  // Rule 399: the row shows the time, also while the job is paused, and says when the cutover did not happen.
+  const wasState=timedJob.status.state;timedJob.status.state='paused';
+  await f.page.waitForFunction(()=>/Cutover .*2030/.test(document.querySelector('#rpRows .rp-job-row').textContent)&&/resumes it and copies what changed first/.test(document.querySelector('#rpDetailsAdvice').textContent),null,{timeout:15000});
+  timedJob.status.state=wasState;
+  Object.assign(timedJob.timedCutover,{missed:keptAt,problem:"the old server's agent did not answer"});
+  await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-missed]');return n&&n.textContent==='Scheduled cutover not started'&&/agent did not answer/.test(n.title)&&/Not started/.test(document.querySelector('#rpHeroTiles').textContent)&&/agent did not answer/.test(document.querySelector('#rpDetailsAdvice').textContent)&&document.querySelector('#rpUnschedule').textContent==='Clear missed cutover';},null,{timeout:15000});
+  await f.page.screenshot({path:out+'/cutover-missed.png'});
+  timedJob.timedCutover.started=true;await f.page.waitForFunction(()=>{const n=document.querySelector('#rpRows [data-rp-missed]');return n&&n.textContent==='Scheduled cutover stopped';},null,{timeout:15000});
   delete timedJob.timedCutover;
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   await f.page.locator('#rpCutShutdown').uncheck();assert(await f.page.locator('#rpCutSelfBox').isVisible());
