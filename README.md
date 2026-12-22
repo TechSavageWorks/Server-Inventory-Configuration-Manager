@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero.png" width="900" alt="Migrations: stage tiles from Discover to Verify, one line per job with its stage and what runs now, and the selected job's details pane with Next step">
+  <img src="docs/images/hero.png" width="900" alt="Build &amp; Move: stage tiles from Discover to Verify, one line per job with its stage and what runs now, and the selected job's details pane with Next step">
 </p>
 
 ## Features
@@ -68,7 +68,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 - Choose **Keep the copy current → Live, full check daily** for quick NTFS updates between comparisons. Older agents or missing journal data fall back to file comparisons. Eligible large-file updates send changed 4 MiB chunks. [Check progress after a disconnect](docs/USER_GUIDE.md#resume-an-interrupted-transfer) and compare the amount read, sent and confirmed by the receiver.
 - For a saved Windows file job, choose **[Native replication…](docs/USER_GUIDE.md#native-replication)** in its details pane. Check the servers before starting Windows Storage Replica, adding a SQL Server database to an existing availability group or creating a passive Exchange database copy. An uncertain result keeps file copies paused until you resolve it.
 - In **Replicate servers**, keep Windows or Linux disks in sync until cutover. [Choose services on each source](docs/USER_GUIDE.md#choose-source-services-and-shutdown), review dependent services and confirm which server will shut down. New migration's review lists the services for every source, or that none need to stop.
-- **One Migrations list:** every job, whatever moves it, with its stage from Discover to Verify, what runs now and one fix button. Stage tiles filter it, **Servers** lists every source, target and agent with its connection state, and the details pane holds every action. **Plan settings** and **History** open as drawers over the list.
+- **One Jobs list:** every job, whatever moves it, with its stage from Discover to Verify, what runs now and one fix button. Stage tiles filter it, **Servers** lists every source, target and agent with its connection state, and the details pane holds every action. **Plan settings** and **History** open as drawers over the list.
 - **Roll back:** the new VM is turned off and disconnected first, then the original starts with its own addresses and network.
 - **More ways to move:** file shares with NTFS permissions, SQL Server databases with their logins and jobs, and a server's roles restored onto a new server.
 - **Domain controllers:** replace an old DC phase by phase, add a DC to a domain you already have, or make a workgroup server the first DC of a new forest. The domain is checked before every phase.
@@ -92,7 +92,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 <img src="docs/images/new-migration.png" width="900" alt="New migration with three replication choices and two virtual machines selected">
 
-<img src="docs/images/migration-review.png" width="900" alt="Review showing a snapshot blocking Start, four passed checks and the Save checklist and Recheck buttons">
+<img src="docs/images/migration-review.png" width="900" alt="Review listing every choice with Change, five passed checks and the Save checklist and Recheck buttons">
 
 </details>
 
@@ -127,9 +127,9 @@ If the Windows drive already shows the original folder, keep that mapping. If it
 </details>
 
 <details>
-<summary>Plan settings: one plan's settings, waves and cutover readiness</summary>
+<summary>Plan settings: one plan's progress, settings and actions</summary>
 
-<img src="docs/images/migration-plans.png" width="900" alt="The Plan settings drawer over the Jobs list, with the plan picker, its settings, VM counts by state and Ready to cut over for each wave">
+<img src="docs/images/migration-plans.png" width="900" alt="The Plan settings drawer over the Jobs list, with the plan picker, its progress, VM counts by state, one card per setting and the plan's actions">
 
 </details>
 
@@ -205,8 +205,8 @@ The historical PS1 application is not the current product.
 
 ## How to use
 
-- **Top bar:** **Discovery**, **Migrations** and **Reports**. The left bar lists the tools of the page you are on; **»** shows their names, and dragging its edge resizes it. The search icon (or `Ctrl+K`) jumps to any server, VM, plan, report or tool.
-- **Migrations** opens on the Jobs list: every migration and replication job, with stage tiles that filter it and **Needs you** for anything waiting on a person. **+ New migration** in the left bar starts a new one.
+- **Top bar:** **Discovery**, **Build & Move** and **Reports**. The left bar lists the tools of the page you are on; **»** shows their names, and dragging its edge resizes it. The search icon (or `Ctrl+K`) jumps to any server, VM, plan, report or tool.
+- **Build & Move** opens on the Jobs list: every migration and replication job, with stage tiles that filter it and **Needs you** for anything waiting on a person. **+ New migration** in the left bar starts a new one.
 - **Details pane:** pick a row to see its stage tabs, progress and every action, with the most useful one under **Next step**. Right-click a row for the same actions. Actions that don't apply right now are greyed: point at one to see why.
 - **Fixes:** the **N fix** button in the top bar lists every problem the app found, each with its fix button.
 - **Settings** (top right) holds the settings, tools such as the disk size calculator and Extend Windows drive, keyboard shortcuts, updates and the support bundle. The theme button in the status bar switches between light and dark.
@@ -215,7 +215,7 @@ The historical PS1 application is not the current product.
 | Keys | What they do |
 | --- | --- |
 | `?` | Show the keyboard shortcuts (also **Keyboard shortcuts** in the status bar) |
-| `Alt+1` to `Alt+3` | Discovery, Migrations, Reports |
+| `Alt+1` to `Alt+3` | Discovery, Build & Move, Reports |
 | `Ctrl+K` | Jump to any server, VM, plan, report, tool or action |
 | `/` | Search the current screen |
 | `Ctrl+S` / `Ctrl+Enter` | Save choices / start collection, from **Discovery → Servers → What to collect** |
