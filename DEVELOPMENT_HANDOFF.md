@@ -1,8 +1,10 @@
-## 3.6.49 prepared (2026-12-22, not published yet)
+## Shared plan settings finished, one-press agent update · 3.6.49 published (2026-12-22)
 
-- Version 3.6.49 in `main.go` and the collector's `$scriptVersion`; notes in `docs/release-notes/3.6.49.md`.
-- Carries #1284 (shared plan settings part 4: per-copy recovery points, old VMware VM disconnect and rename confirmed by MAC or IP, undone on rollback; rule 371) and #1288 (Update agent in one press, Target Service setup answer kept, drive copy retry and top-folder permissions, Cut over password window; rules 375 to 377). #1286 (live capture lab tool only) and #1289 (3.6.48 record) were already in release/next.
-- Not tested against a real vCenter (#1284). #1288 was tried by the lab on a signed preview before it merged.
+- [3.6.49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.49) shipped at 15:53 UTC from [1705b1e8dd3c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1705b1e8dd3c7eab1636364522c450350eab4dbc) via #1290, batch #1292 and #1293. The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563142) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51099563651) passed. See the [published verification](docs/VALIDATION.md#3649-published-verification).
+- Carries #1284 (shared plan settings part 4, rule 371: per-copy recovery points, old VMware VM disconnect and rename confirmed by MAC or IP, undone when the old server is turned back on) and #1288 (rules 375 to 377: Update agent in one press, Target Service setup answer kept, drive copy retry, top-folder permissions, Cut over password window, safe repeated cutover). #1286 (lab tool) and #1289 (3.6.48 record) rode along.
+- In-app updates from [3.6.44](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102559147) and from [3.6.48](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/51102572647) to 3.6.49 each passed 46 checks (rule 374: 3.6.48 downloads the next release).
+- Known limits, planned for 3.6.50 and listed in the release notes: bulk and scheduled cutovers skip the target's last copy for live server moves; Continue with the old server off shows its question lower in the window; Verify everything first is needed after a rollback. A press of Switch replacement back during the window's 15-second check is dropped (user guide, Roll back the move).
+- Not tested against a real vCenter (#1284).
 
 ## In-app update download repaired · 3.6.48 published (2026-12-22)
 
