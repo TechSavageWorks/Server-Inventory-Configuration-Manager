@@ -18,6 +18,10 @@ import (
 // It reads GET /api/repl/state every 4 seconds, as rpRefresh does.
 type Replicate struct {
 	ui.Node
+	// lp is the password row for live drive copies (#rpLivePass) and
+	// rcBusy is Reconnect Windows files while it checks.
+	lp     *rpLivePass
+	rcBusy bool
 	// jdRedraw redraws an open Job details drawer (rpSyncOpenJobDetails).
 	jdRedraw func()
 	// rvRedraw redraws an open Protect in reverse window after each read

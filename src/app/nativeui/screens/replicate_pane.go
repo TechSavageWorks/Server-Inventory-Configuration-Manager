@@ -344,6 +344,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		cards.OnPick = func(key string) { r.openDriveInspector(agentID, jobID, items, key) }
 		kids = append(kids, cards)
 	}
+	kids = append(kids, r.reconnectRow(agentID, jobID)...)
+	kids = append(kids, r.livePassRow(agentID, jobID)...)
 	r.refreshInspector(agentID, jobID, items)
 	if w := r.cut; w != nil && w.agent == agentID && w.job == jobID {
 		w.sync()
@@ -396,7 +398,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		acts = append(acts, &ui.Task{Text: "Test failover…", Icon: "test", Disabled: off, OnClick: func() { r.openJobForm("test", agentID, jobID) }})
 	}
 	if !done && !busy && !paused {
-		acts = append(acts, &ui.Task{Text: "Sync now", Icon: "sync", Disabled: off || held, Tooltip: "Starts a round within a few seconds", OnClick: func() { r.jobAction(agentID, jobID, "sync", nil) }})
+		acts = append(acts, &ui.Task{Text: "Sync now", Icon: "sync", Disabled: off || held, Tooltip: "Starts a round within a few seconds", OnClick: func() { r.syncAll(agentID, jobID) }})
 	}
 	if !done && !busy {
 		text, icon := "Pause", "pause"
@@ -532,7 +534,7 @@ func (r *Replicate) post(path string, body map[string]any, done func(err error))
 	}()
 }
 
-var rpActionDone = map[string]string{"sync": "A round starts within a few seconds.", "rescan": "The next round rescans the receiver first.", "clear": "Alerts cleared.", "take-over-cutover": "This console now drives the cutover.", "cancel-cutover": "The scheduled cutover was cancelled.", "pause": "Paused.", "pause-anyway": "Paused. The stopped services start again.", "resume": "Resumed."}
+var rpActionDone = map[string]string{"sync": "A round starts within a few seconds.", "rescan": "The next round rescans the receiver first.", "clear": "Alerts cleared.", "take-over-cutover": "This console now drives the cutover.", "cancel-cutover": "The scheduled cutover was canceled.", "pause": "Paused.", "pause-anyway": "Paused. The stopped services start again.", "resume": "Resumed."}
 
 // jobAction is rpJobAction: POST /api/repl/job {agent, id, action}.
 func (r *Replicate) jobAction(agent, id, action string, extra map[string]any) {
