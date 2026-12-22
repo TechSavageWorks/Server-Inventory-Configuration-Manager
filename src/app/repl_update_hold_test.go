@@ -272,3 +272,29 @@ func TestATargetRecordedByAddressIsReachedByName(t *testing.T) {
 		}
 	}
 }
+
+// Closing the application while jobs are held resumes them, also when the
+// agent needs a moment to answer (rule 375).
+func TestClosingResumesTheHeldJobs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "update-holds.json")
+	api := &replHoldAPI{jobs: []replJobView{holdJob("c", replStateIdle)}}
+	if err := loadReplUpdateHolds(path).hold(context.Background(), api, "a", api.jobs, time.Now()); err != nil || api.jobs[0].Status.State != replStatePaused {
+		t.Fatalf("not held: %v", err)
+	}
+	api.down = true
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	client := func(string) (replAgentAPI, error) { return api, nil }
+	if left := replResumeHeldNow(ctx, path, time.Millisecond, client); left != 1 || !loadReplUpdateHolds(path).has("a", "c") {
+		t.Fatal("a job of an agent that does not answer was forgotten")
+	}
+	asked := 0
+	wakes := func(string) (replAgentAPI, error) {
+		asked++
+		api.down = asked < 3
+		return api, nil
+	}
+	if left := replResumeHeldNow(context.Background(), path, time.Millisecond, wakes); left != 0 || api.jobs[0].Status.State != replStateIdle || len(loadReplUpdateHolds(path).Jobs) != 0 {
+		t.Fatalf("the job stayed paused: %d %s", left, api.jobs[0].Status.State)
+	}
+}

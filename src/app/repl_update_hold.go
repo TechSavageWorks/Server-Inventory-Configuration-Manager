@@ -175,6 +175,33 @@ func (h *replUpdateHolds) release(ctx context.Context, api replAgentAPI, agent s
 	return failed
 }
 
+// replResumeHeldNow resumes every job held for an update while the console
+// closes, and keeps trying until ctx ends: an agent that just got the update
+// needs a moment to start again. It reads the file, so it does not wait for an
+// update that is being sent. What is left is resumed when the console opens.
+func replResumeHeldNow(ctx context.Context, path string, pause time.Duration, client func(agent string) (replAgentAPI, error)) int {
+	holds := loadReplUpdateHolds(path)
+	for {
+		for agent := range holds.Jobs {
+			api, err := client(agent)
+			if err != nil {
+				continue
+			}
+			callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			_ = holds.release(callCtx, api, agent)
+			cancel()
+		}
+		if len(holds.Jobs) == 0 {
+			return 0
+		}
+		select {
+		case <-ctx.Done():
+			return len(holds.Jobs)
+		case <-time.After(pause):
+		}
+	}
+}
+
 // replSendHeldUpdate sends the update between two rounds and keeps the next
 // round from starting until it has arrived. The caller releases the jobs.
 func replSendHeldUpdate(ctx context.Context, api replAgentAPI, holds *replUpdateHolds, agent string, now time.Time, send func() error) error {

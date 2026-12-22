@@ -433,6 +433,27 @@ func (a *application) replHolds() *replUpdateHolds {
 	return a.repl.holds
 }
 
+// replResumeHeldOnClose lets jobs held for an agent update go on when the
+// application closes, so they do not wait for its next start (rule 375). It
+// returns at once when none is held.
+func (a *application) replResumeHeldOnClose() {
+	path := filepath.Join(a.update.appDataRoot, "Replication", "update-holds.json")
+	if len(loadReplUpdateHolds(path).Jobs) == 0 {
+		return
+	}
+	a.mu.Lock()
+	console := a.replConsoleLocked()
+	a.mu.Unlock()
+	if console == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if left := replResumeHeldNow(ctx, path, 2*time.Second, console.Client); left > 0 {
+		a.logUpdate("Jobs of %d agent(s) held for an update are resumed when the application opens again.", left)
+	}
+}
+
 // replQueueUpdateLocked keeps an update the agent was too busy for, so it
 // runs by itself in the next gap. An earlier request keeps its time. Caller
 // holds a.mu.
