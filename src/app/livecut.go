@@ -569,6 +569,22 @@ func lcCopiesWhyNot(v *lcView, job string, prepared, movedHere bool) string {
 	return ""
 }
 
+// lcPassWhyNot says why an ordinary copy of a job's drives, scheduled or
+// asked for by a person, must not write on this computer after a last copy
+// or a finished cutover, or "" (rule 377). The cutover's own copies pass.
+func lcPassWhyNot(plan *vsPlan, v *lcView, prepared, movedHere bool) string {
+	if plan == nil || plan.Job == "" {
+		return ""
+	}
+	if v != nil && v.Job != plan.Job {
+		v = nil
+	}
+	if v != nil && (v.Running || v.Paused != nil) || !v.tookOver() && !vsCopiesEnded(plan) {
+		return ""
+	}
+	return lcCopiesWhyNot(v, plan.Job, prepared, movedHere)
+}
+
 // lcOffChecks checks in a row, lcOffEvery apart, must find nothing of the
 // old server answering before it counts as off; lcOffWait is how long a
 // shutdown may take (SQL Server and Exchange can take many minutes).

@@ -567,6 +567,16 @@ func (a *application) vsRunPassesWithTrigger(letters []string, final bool, trigg
 }
 
 func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger string, check *vsCopyCheck) {
+	if check != nil {
+		// Every ordinary copy starts here. After a finished cutover this
+		// computer's drives may hold the current data (rule 377).
+		if why := a.vsPassWhyNot(a.vsPlanCopy()); why != "" {
+			if trigger != "scheduled" { // asked again every 30 seconds
+				a.vsLog("Data drives: no copy was started (%s): %s", trigger, why)
+			}
+			return
+		}
+	}
 	type vsRun struct {
 		p      vsPair
 		ctx    context.Context
@@ -1945,6 +1955,10 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		check, err := a.vsCheckCopyJob(request.Context())
 		if err != nil {
 			fail(http.StatusConflict, vsCheckMessage(err))
+			return
+		}
+		if why := a.vsPassWhyNot(a.vsPlanCopy()); why != "" {
+			fail(http.StatusConflict, &userMsg{Say: "The drives were not copied. " + why, Do: "If the old server runs again, choose Start drive copies in its row."})
 			return
 		}
 		a.volsync.mu.Lock()

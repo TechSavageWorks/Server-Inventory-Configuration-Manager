@@ -61,3 +61,49 @@ func TestARollbackMarkSurvivesARestart(t *testing.T) {
 		t.Fatalf("after a restart: %+v", got)
 	}
 }
+
+// A target whose service lives on after a finished cutover (the files method
+// before its restart, or a swap that did not happen) must never copy the old
+// server over its drives, even when that server's job answers again, and
+// also after the service restarts.
+func TestNoOrdinaryCopyRunsAfterAFinishedCutover(t *testing.T) {
+	a, _ := pauseTestApp(t)
+	at := time.Now().UTC().Add(-time.Hour)
+	p := &a.volsync.plan.Pairs[0]
+	p.Dest, p.LastPass, p.LastOK, p.FinalAt, p.FinalOK, p.LastFinal = t.TempDir(), at, at, at, true, true
+	a.volsync.mu.Lock()
+	a.vsSaveLocked()
+	a.volsync.mu.Unlock()
+	a.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+	a.livecut.mu.Lock()
+	a.livecut.view = &lcView{Agent: "a", Job: "j", Done: true, Started: at, Finished: at}
+	a.livecut.saveLocked()
+	a.livecut.mu.Unlock()
+	restarted := &application{serviceMode: true}
+	restarted.update.appDataRoot = a.update.appDataRoot
+	restarted.repl.console = a.repl.console
+	restarted.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+	try := func(app *application, trigger string) vsPair {
+		t.Helper()
+		check, err := app.vsCheckCopyJob(context.Background())
+		if err != nil {
+			t.Fatal("the old server's job must answer here, or the test proves nothing:", err)
+		}
+		app.vsRunCheckedPasses([]string{"D"}, false, trigger, &check)
+		return app.vsPlanCopy().Pairs[0]
+	}
+	for _, app := range []*application{a, restarted} {
+		for _, trigger := range []string{"scheduled", "manual"} {
+			if q := try(app, trigger); q.State != "done" || !q.LastPass.Equal(at) {
+				t.Fatalf("a %s copy started on a target that took over: %+v", trigger, q)
+			}
+		}
+	}
+	// The same request does start once the cutover is known to be rolled back.
+	if !restarted.livecut.rolledBack("", "j", time.Now()) {
+		t.Fatal("not marked")
+	}
+	if q := try(restarted, "manual"); q.State == "done" && q.LastPass.Equal(at) {
+		t.Fatal("no copy was tried after the rollback, so the refusals prove nothing")
+	}
+}

@@ -16,6 +16,14 @@ func (a *application) lcPreparedFor(job string) bool {
 	return sfReady(files) && files.Job == job || disk != nil && !disk.Removed && disk.Job == job
 }
 
+// vsPassWhyNot is lcPassWhyNot for this computer now.
+func (a *application) vsPassWhyNot(plan *vsPlan) string {
+	if plan == nil || plan.Job == "" {
+		return ""
+	}
+	return lcPassWhyNot(plan, a.livecut.View(), a.lcPreparedFor(plan.Job), permIsNativeVHDBoot())
+}
+
 // lcRollbackProof asks the old server whether the cutover recorded here was
 // rolled back (lcUnrecordedRollback). "" is a yes.
 func (a *application) lcRollbackProof(parent context.Context, agent, job string) string {
