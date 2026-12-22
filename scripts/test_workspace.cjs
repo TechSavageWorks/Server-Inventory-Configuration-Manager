@@ -12985,7 +12985,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
   assert.match(await p.locator('#lmStartWarn').textContent(),/starts as the moved server again.*disconnect its network.*own Windows/s);assert(await p.locator('#lmStartWarn').isVisible());
   await p.locator('#lmWrites').selectOption('none');await p.locator('#lmIsolated').check();await p.screenshot({path:out+'/rollback-not-finished.png'});
-  await p.locator('#lmRollback').click();await p.locator('#cfmDialogGo').click();
+  assert.match(await p.locator('#lmSteps').textContent(),/the target was not told/);assert.equal(await p.locator('#lmRollback').textContent(),'Finish the rollback');
+  await p.locator('#lmRollback').click();assert.match(await p.locator('#cfmDialog').textContent(),/Nothing changes on the original server/);await p.locator('#cfmDialogGo').click();
   await p.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-untold]'),null,{timeout:20000});
   assert.equal(calls.filter(c=>c.action==='rollback').length,1);
   // While the replacement still runs as the moved server, step 1 is the way and nothing warns.

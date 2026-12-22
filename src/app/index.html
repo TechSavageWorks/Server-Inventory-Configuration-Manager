@@ -34286,11 +34286,13 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var off=!!(verified&&!st.answering),bmc=!!byId('lmBmc').value.trim(),canPower=off&&st.powerReady&&(st.powerWay!=='none'||bmc),paused=!!(old&&st.jobState==='paused'),missing=busy?'Checking…':'Check again';
     // Rule 358: a rolled-back job may Roll back again, which only tells the target servers again.
     var retell=!!(old&&['paused','idle','syncing','error','held'].indexOf(st.jobState)>=0&&rpTime(st.cutoverAt)&&!st.restoring);
+    // Rule 398: only the target is left to tell; the button says so.
+    var untold=retell&&rpRollbackUntold(lm.agent,rpJob(lm.agent,lm.job));lm.untold=untold;byId('lmRollback').textContent=untold?'Finish the rollback':'Restore services';
     var reviewed=!!byId('lmWrites').value,isolated=byId('lmIsolated').checked,canAct=verified&&reviewed&&!busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'Nothing answers, as expected until the original server is on':missing,moved?'check':old?'ok':'auto');
     rpcoRow(box,'2. Turn on the original server',old?st.computer+' answers':moved?'Wait for step 1':off?(!canPower?'Verify isolation, then turn it on where it runs: a VM in Hyper-V Manager or its platform, a physical server at its power button. Then choose Check now.':st.powerWay==='wake'&&!bmc?'Verify isolation, then choose Turn on original server. It sends Wake-on-LAN, which wakes only a physical server; turn a VM on where it runs.':'Verify isolation, then choose Turn on original server'):missing,old?'ok':'check');
-    rpcoRow(box,'3. Restore services and pause the job',!old?'Wait for the original server':st.restoring?'Starting services…':cut?'Waiting for approval':paused?'Paused'+(svc?' · '+svc:''):st.jobMessage||missing,paused&&!st.restoring&&!svc?'ok':'check');
+    rpcoRow(box,'3. Restore services and pause the job',!old?'Wait for the original server':st.restoring?'Starting services…':cut?'Waiting for approval':untold?'Done, but the target was not told':paused?'Paused'+(svc?' · '+svc:''):st.jobMessage||missing,paused&&!st.restoring&&!svc?'ok':'check');
     var needTick=old&&cut&&!(st.version&&lmNewAgent(st.version));
     byId('lmOldBox').classList.toggle('hidden',!needTick);
     byId('lmIsolationBox').classList.toggle('hidden',!st||moved);byId('lmIsolated').disabled=busy||moved;
@@ -34323,8 +34325,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   byId('lmBmc').addEventListener('input',function(){lmForgetController();lmDraw();});
   function lmConfirm(id,action,title,detail,button){
     byId(id).addEventListener('click',function(){
-      var who=lm,review=lm.st&&lm.st.review;
-      cfmAsk({title:title,text:[detail,'Changes on the replacement will not be copied back.'],names:[lm.computer],button:button,force:true},function(){
+      var who=lm,review=lm.st&&lm.st.review,tell=action==='rollback'&&lm.untold;
+      cfmAsk({title:tell?'Finish the rollback?':title,text:[tell?'The target is told that the original server runs again. It releases the copy and starts its own Windows by default. Nothing changes on the original server.':detail,'Changes on the replacement will not be copied back.'],names:[lm.computer],button:tell?'Finish the rollback':button,force:true},function(){
         if(who!==lm){return;}
         if(lm.st&&review===lm.st.review&&!byId(id).disabled){lmCall(action);}else{lmChanged();}
       });
