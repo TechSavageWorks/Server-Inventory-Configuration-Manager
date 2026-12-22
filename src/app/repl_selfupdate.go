@@ -100,6 +100,15 @@ func replAgentBusyReason(agent *replAgent) string {
 	return ""
 }
 
+func (a *replAgent) holdForUpdate(on bool) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.updateHold = on
+	a.mu.Unlock()
+}
+
 // replServeAgentUpdate handles POST /agent/v1/update on the paired agent.
 func (s *replAgentServer) serveAgentUpdate(w http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodPost {
@@ -135,7 +144,11 @@ func (s *replAgentServer) serveAgentUpdate(w http.ResponseWriter, request *http.
 		vmReceiverError(w, http.StatusConflict, "an agent update is already in progress")
 		return
 	}
+	// Sending the program can take longer than the pause between two rounds,
+	// so no round starts from here until the update is in or was refused.
+	s.agent.holdForUpdate(true)
 	if why := replAgentBusyReason(s.agent); why != "" {
+		s.agent.holdForUpdate(false)
 		s.updateMu.Unlock()
 		vmReceiverError(w, http.StatusConflict, why)
 		return
@@ -146,6 +159,7 @@ func (s *replAgentServer) serveAgentUpdate(w http.ResponseWriter, request *http.
 	releaseUpdating := true
 	defer func() {
 		if releaseUpdating {
+			s.agent.holdForUpdate(false)
 			s.updateMu.Lock()
 			s.updating = false
 			s.updateMu.Unlock()

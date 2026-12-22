@@ -77,6 +77,8 @@ type replRuntime struct {
 	installingHere bool
 	// update is what automatic agent updates did this run.
 	update replAgentUpdateState
+	// holds are the jobs paused while their agent is updated (rule 375).
+	holds *replUpdateHolds
 	// monitor is failover monitoring of the jobs (repl_monitor.go).
 	monitor     *rmStore
 	service     *rmWindowsService
@@ -94,6 +96,8 @@ type replPushResult struct {
 	// says it differs from the one trusted.
 	HostKey string `json:"hostKey,omitempty"`
 	Changed bool   `json:"changed,omitempty"`
+	// Waiting: the agent copies, so its update runs by itself later.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 func replSeal(plain []byte) ([]byte, error) {
@@ -359,7 +363,22 @@ func (a *application) replDirectUpdateOne(ctx context.Context, console *replCons
 	if err != nil {
 		return err
 	}
-	if err := client.UpdateAgent(ctx, selfPath, appVersion, log); err != nil {
+	holds := a.replHolds()
+	holds.mu.Lock()
+	defer holds.mu.Unlock()
+	defer func() {
+		// Also after a failure: its jobs never stay paused for an update.
+		// The agent may still be restarting; the poll then tries again.
+		releaseCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := holds.release(releaseCtx, client, agentID); err != nil && log != nil {
+			log(host + ": its jobs are resumed as soon as the agent answers: " + err.Error())
+		}
+	}()
+	err = replSendHeldUpdate(ctx, client, holds, agentID, time.Now(), func() error {
+		return client.UpdateAgent(ctx, selfPath, appVersion, log)
+	})
+	if err != nil {
 		return err
 	}
 	if log != nil {
@@ -385,6 +404,30 @@ func (a *application) replDirectUpdateOne(ctx context.Context, console *replCons
 	}
 	console.RefreshOne(ctx, agentID)
 	return fmt.Errorf("the agent on %s restarted for the update but did not answer with %s within 90 seconds", host, appVersion)
+}
+
+func (a *application) replHolds() *replUpdateHolds {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.repl.holds == nil {
+		a.repl.holds = loadReplUpdateHolds(filepath.Join(a.update.appDataRoot, "Replication", "update-holds.json"))
+	}
+	return a.repl.holds
+}
+
+// replQueueUpdateLocked keeps an update the agent was too busy for, so it
+// runs by itself in the next gap. An earlier request keeps its time. Caller
+// holds a.mu.
+func (a *application) replQueueUpdateLocked(id string, wait replDeferredUpdate) {
+	if a.repl.update.Waiting == nil {
+		a.repl.update.Waiting = map[string]replDeferredUpdate{}
+	}
+	if wait.At.IsZero() {
+		wait.At = time.Now().UTC()
+	}
+	a.repl.update.Waiting[id] = wait
+	delete(a.repl.update.Errors, id)
+	a.repl.serial++
 }
 
 // replPushOne installs or updates the agent on one server through
@@ -1052,7 +1095,10 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 			}
 			if meta.id != "" {
 				a.mu.Lock()
-				if err != nil {
+				if replUpdateIsBusy(err) {
+					hu, hp := accountFor(host)
+					a.replQueueUpdateLocked(meta.id, replDeferredUpdate{Host: host, User: hu, Password: hp, Port: port, DirectUpdate: true, AgentComputer: meta.computer, Retry: time.Now().Add(replBusyRetry)})
+				} else if err != nil {
 					a.repl.update.Errors[meta.id] = err.Error()
 				} else {
 					delete(a.repl.update.Errors, meta.id)
@@ -1066,7 +1112,12 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 				if errors.As(err, &untrusted) {
 					result.HostKey, result.Changed = untrusted.Fingerprint, untrusted.Changed
 				}
-				a.replLog(host + ": " + err.Error())
+				if replUpdateIsBusy(err) && meta.id != "" {
+					result.Error, result.Waiting = "", true
+					a.replLog(replUpdateBusyLog(host, err))
+				} else {
+					a.replLog(host + ": " + err.Error())
+				}
 			}
 			results = append(results, result)
 		}

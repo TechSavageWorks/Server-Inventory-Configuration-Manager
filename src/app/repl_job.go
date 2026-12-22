@@ -720,6 +720,8 @@ type replAgent struct {
 	notify        func(replAlert)
 	wg            sync.WaitGroup
 	stopping      bool
+	// updateHold: an update is arriving, so no new round starts (rule 375).
+	updateHold bool
 	// lastStop says how the agent's previous run ended when that was not
 	// a clean stop (see replCheckPreviousStop); empty otherwise.
 	lastStop   string
@@ -2106,6 +2108,12 @@ func (a *replAgent) Tick() {
 			a.startLocked(job, true, false)
 			changed = true
 			continue
+		}
+		if a.updateHold {
+			if job.liveCancel != nil {
+				job.liveCancel()
+			}
+			continue // the round starts when the update is in, or was refused
 		}
 		if job.liveCancel == nil && job.liveReady && state == replStateIdle && job.status.Failures == 0 && replLiveWanted(job.spec) &&
 			job.status.Consistent && now.Before(job.status.NextRun) {

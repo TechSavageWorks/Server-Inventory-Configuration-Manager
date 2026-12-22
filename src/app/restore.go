@@ -239,15 +239,25 @@ func (a *application) runRestoreEngine(command *exec.Cmd, apply func(string)) er
 // output line to apply, and reports the started process to onStart.
 func (a *application) runEngineProcess(command *exec.Cmd, apply func(string), onStart func(*exec.Cmd)) error {
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
-	stdout, err := command.StdoutPipe()
+	// Own pipes, not StdoutPipe: Wait closes those as soon as the process
+	// ends, which can lose its last lines, and the last line is often the
+	// answer (rule 376).
+	stdout, stdoutWrite, err := os.Pipe()
 	if err != nil {
 		return err
 	}
-	stderr, err := command.StderrPipe()
+	defer stdout.Close()
+	stderr, stderrWrite, err := os.Pipe()
 	if err != nil {
+		stdoutWrite.Close()
 		return err
 	}
-	if err := command.Start(); err != nil {
+	defer stderr.Close()
+	command.Stdout, command.Stderr = stdoutWrite, stderrWrite
+	err = command.Start()
+	stdoutWrite.Close()
+	stderrWrite.Close()
+	if err != nil {
 		return err
 	}
 	onStart(command)
@@ -264,7 +274,13 @@ func (a *application) runEngineProcess(command *exec.Cmd, apply func(string), on
 	go scan(stdout)
 	go scan(stderr)
 	waitErr := command.Wait()
+	// A program the script started may keep the pipes open after it ended.
+	late := time.AfterFunc(5*time.Second, func() {
+		stdout.Close()
+		stderr.Close()
+	})
 	readers.Wait()
+	late.Stop()
 	return waitErr
 }
 

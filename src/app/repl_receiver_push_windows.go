@@ -15,7 +15,10 @@ package main
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -102,7 +105,17 @@ func (a *application) replPushReceiver(ctx context.Context, host, folder, user, 
 	if folder != "" {
 		extra = append(extra, "-ReceiverFolder", folder)
 	}
+	before, known := a.replTargetOnHost(host)
 	reply, err := a.replAgentScript(ctx, "Receiver", host, user, password, port, log, extra...)
+	var post *replPostConnectError
+	if err != nil && known && errors.As(err, &post) {
+		// The setup's own answer can get lost although the service was
+		// updated. Ask the service itself before saying that it failed.
+		if again, address, ok := a.replTargetCameBack(ctx, before); ok {
+			a.replLog(host + ": the setup did not report back, but its Target Service answers with " + appVersion + ", so it is updated.")
+			return again, address, before.ID, nil
+		}
+	}
 	if err != nil {
 		a.replLog(host + ": the receiver was not started: " + err.Error())
 		if strings.Contains(err.Error()+strings.Join(lines, "\n"), lcRunningText) {
@@ -142,4 +155,46 @@ func (a *application) replPushReceiver(ctx context.Context, host, folder, user, 
 		return replAgentScriptReply{}, "", "", &userMsg{Say: "The Target Service started, but its pairing could not be saved.", Do: "Check access to the replication settings folder and set up receiving again."}
 	}
 	return reply, address, targetID, nil
+}
+
+// replTargetOnHost finds the target this console already has on host.
+func (a *application) replTargetOnHost(host string) (replTargetRow, bool) {
+	targets := a.replTargets()
+	if targets == nil {
+		return replTargetRow{}, false
+	}
+	return replTargetForHost(targets.List(), host)
+}
+
+// replTargetCameBack waits for a target that ran an older version to answer
+// with this console's version, which only a finished update brings.
+func (a *application) replTargetCameBack(ctx context.Context, before replTargetRow) (replAgentScriptReply, string, bool) {
+	targets := a.replTargets()
+	if targets == nil || !replTargetWasOlder(before, appVersion) {
+		return replAgentScriptReply{}, "", false
+	}
+	for deadline := time.Now().Add(time.Minute); ; {
+		targets.RefreshOne(ctx, before.ID)
+		for _, row := range targets.List() {
+			if row.ID != before.ID || !replTargetUpdated(before, row, appVersion) {
+				continue
+			}
+			record, ok := targets.Record(before.ID)
+			if !ok {
+				return replAgentScriptReply{}, "", false
+			}
+			reply := replAgentScriptReply{OK: true, Computer: row.Name, Folder: row.Folder, Thumbprint: record.Thumbprint, Code: record.code, Port: vmReceiverDefaultPort}
+			address := record.Address
+			if name, port, err := net.SplitHostPort(record.Address); err == nil {
+				address = name
+				reply.Port, _ = strconv.Atoi(port)
+			}
+			reply.Addresses = []string{address}
+			return reply, address, true
+		}
+		if ctx.Err() != nil || time.Now().After(deadline) {
+			return replAgentScriptReply{}, "", false
+		}
+		time.Sleep(3 * time.Second)
+	}
 }

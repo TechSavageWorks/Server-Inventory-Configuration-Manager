@@ -25078,6 +25078,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   // plain words with its fix (rule 204); Windows' own words under Details.
   function pushResultItem(r,fixes){
     var item=el('li',r.ok?'good':'warning');if(r.ok){item.textContent=r.host+': installed and answering.';return item;}
+    if(r.waiting){item.className='good';item.textContent=r.host+': copying now. Its agent is updated in the next pause between two rounds.';return item;}
     var e=errorExplain(r.error);item.appendChild(el('strong','',r.host+': '));
     if(!e){item.appendChild(document.createTextNode(String(r.error||'')+(r.hostKey?'.':'')));return item;}
     var h=errorHelp(r.error,{fixes:fixes});if(h){item.appendChild(h);}detailFold(item,r.error,'push:'+r.host);return item;
@@ -25131,7 +25132,8 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     var p=rpPairPending,match=vmArr(results).filter(function(r){return r.host&&ffSameServer(r.host,p.host);})[0];
     if(!match){return;}
     rpPairPending=null;
-    if(match.ok){notice((p.mode==='update'?'Agent updated on ':'Paired again with ')+match.host+'.',false);}
+    if(match.waiting){notice(match.host+' is copying now, so its agent is updated in the next pause between two rounds. That happens by itself.',false);}
+    else if(match.ok){notice((p.mode==='update'?'Agent updated on ':'Paired again with ')+match.host+'.',false);}
     else{notice((p.mode==='update'?'Agent update failed on ':'Pair again failed on ')+match.host+': '+(match.error||'see the setup log.'),true);}
   }
   function renderRpPush(s){

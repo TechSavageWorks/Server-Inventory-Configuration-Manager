@@ -1,0 +1,272 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// One press of Update agent always ends in an updated agent, also when a job
+// copies continuously (rule 375). Sending the program takes longer than the
+// pause between two rounds, and agents before replUpdateHoldCapability start
+// the next round while it is still arriving and then refuse it as busy. So the
+// console holds the agent's jobs between two rounds, sends the program and
+// lets them go on. A round is never stopped for it.
+
+// replUpdateHoldCapability: the agent starts no new round while an update
+// arrives, so the console does not need to pause its jobs.
+const replUpdateHoldCapability = "update-hold"
+
+// replUpdateDrainAfter: an agent with several jobs may never have a moment in
+// which none of them copies. After this long, the jobs that are between rounds
+// are held until the last running round ends.
+const replUpdateDrainAfter = 10 * time.Minute
+
+// replUpdateCutoverMargin keeps an update away from a scheduled cutover.
+const replUpdateCutoverMargin = 30 * time.Minute
+
+func replHoldsForUpdate(capabilities []string) bool {
+	for _, c := range capabilities {
+		if c == replUpdateHoldCapability {
+			return true
+		}
+	}
+	return false
+}
+
+func replJobCopying(job replJobView) bool {
+	return job.Status.State == replStateSyncing || job.Status.State == replStateCutover
+}
+
+// replUpdateHoldable reports whether the console may pause the job while it
+// updates the agent and resume it afterwards without changing anything else.
+func replUpdateHoldable(job replJobView, now time.Time) bool {
+	switch job.Status.State {
+	case replStateIdle, replStateError:
+	case replStateNeverRun:
+		if job.Spec.FirstRoundAt != nil {
+			return false // resuming would start it before its plan does
+		}
+	default:
+		return false
+	}
+	if job.Status.PauseAfterRound || job.Status.Native != nil || job.Spec.ReturnID != "" || job.Spec.ReviewOnInterrupt {
+		return false
+	}
+	return job.Status.NextRun.IsZero() || job.Status.NextRun.Before(now.Add(replSelfUpdateUploadLimit))
+}
+
+// replUpdateCutoverNear names a job whose scheduled cutover is too close.
+func replUpdateCutoverNear(jobs []replJobView, now time.Time) string {
+	for _, job := range jobs {
+		if job.Status.State != replStateCutDone && job.Spec.CutoverAt != nil && job.Spec.CutoverAt.Before(now.Add(replUpdateCutoverMargin)) {
+			return job.Spec.Name
+		}
+	}
+	return ""
+}
+
+// replUpdateHolds remembers, on disk, the jobs this console paused for an
+// agent update, so they are resumed even when the console closed in between.
+// mu is held for a whole update; the console's poll only tries it.
+type replUpdateHolds struct {
+	mu   sync.Mutex
+	path string
+	Jobs map[string][]string `json:"jobs"` // agent ID to job IDs
+}
+
+func loadReplUpdateHolds(path string) *replUpdateHolds {
+	h := &replUpdateHolds{path: path}
+	if raw, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(raw, h)
+	}
+	if h.Jobs == nil {
+		h.Jobs = map[string][]string{}
+	}
+	return h
+}
+
+func (h *replUpdateHolds) save() error {
+	raw, err := json.MarshalIndent(h, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(h.path), 0o700); err != nil {
+		return err
+	}
+	if err = os.WriteFile(h.path+".tmp", raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(h.path+".tmp", h.path)
+}
+
+func (h *replUpdateHolds) has(agent, job string) bool {
+	for _, id := range h.Jobs[agent] {
+		if id == job {
+			return true
+		}
+	}
+	return false
+}
+
+// hold pauses the agent's jobs that are between rounds. Each is written down
+// before it is paused.
+func (h *replUpdateHolds) hold(ctx context.Context, api replAgentAPI, agent string, jobs []replJobView, now time.Time) error {
+	for _, job := range jobs {
+		if !replUpdateHoldable(job, now) || h.has(agent, job.Spec.ID) {
+			continue
+		}
+		h.Jobs[agent] = append(h.Jobs[agent], job.Spec.ID)
+		if err := h.save(); err != nil {
+			return fmt.Errorf("remember which jobs wait for the update: %w", err)
+		}
+		// Between rounds this pauses at once. When a round has just started,
+		// it finishes first: it is never stopped.
+		action := "pause-consistent"
+		if !job.Status.Consistent {
+			action = "pause"
+		}
+		if err := api.Action(ctx, job.Spec.ID, action); err != nil {
+			return fmt.Errorf("hold %s for the update: %w", job.Spec.Name, err)
+		}
+	}
+	return nil
+}
+
+// release resumes what hold paused. A job that a person resumed, removed or
+// cut over meanwhile is left as it is. Jobs whose agent does not answer stay
+// written down and are resumed by a later call.
+func (h *replUpdateHolds) release(ctx context.Context, api replAgentAPI, agent string) error {
+	held := h.Jobs[agent]
+	if len(held) == 0 {
+		return nil
+	}
+	now, err := api.Jobs(ctx)
+	if err != nil {
+		return err
+	}
+	var left []string
+	var failed error
+	for _, id := range held {
+		for _, job := range now.Jobs {
+			if job.Spec.ID != id || job.Status.State != replStatePaused && !job.Status.PauseAfterRound {
+				continue
+			}
+			if err := api.Action(ctx, id, "resume"); err != nil {
+				left, failed = append(left, id), err
+			}
+		}
+	}
+	if len(left) == 0 {
+		delete(h.Jobs, agent)
+	} else {
+		h.Jobs[agent] = left
+	}
+	if err := h.save(); err != nil {
+		return err
+	}
+	return failed
+}
+
+// replSendHeldUpdate sends the update between two rounds and keeps the next
+// round from starting until it has arrived. The caller releases the jobs.
+func replSendHeldUpdate(ctx context.Context, api replAgentAPI, holds *replUpdateHolds, agent string, now time.Time, send func() error) error {
+	hello, err := api.Hello(ctx)
+	if err != nil {
+		return err
+	}
+	jobs, err := api.Jobs(ctx)
+	if err != nil {
+		return err
+	}
+	busy := func(jobs []replJobView) error {
+		for _, job := range jobs {
+			if replJobCopying(job) {
+				return fmt.Errorf("%w: %s is copying now", errReplAgentUpdateBusy, job.Spec.Name)
+			}
+		}
+		if name := replUpdateCutoverNear(jobs, now); name != "" {
+			return fmt.Errorf("%w: %s has a cutover scheduled soon", errReplAgentUpdateBusy, name)
+		}
+		return nil
+	}
+	if err = busy(jobs.Jobs); err != nil {
+		return err
+	}
+	if !replHoldsForUpdate(hello.Capabilities) {
+		if err = holds.hold(ctx, api, agent, jobs.Jobs, now); err != nil {
+			return err
+		}
+		if jobs, err = api.Jobs(ctx); err != nil {
+			return err
+		}
+		if err = busy(jobs.Jobs); err != nil {
+			return err // a round started just before; the next gap is used
+		}
+	}
+	return send()
+}
+
+// replUpdateDrain reports whether the idle jobs of a waiting agent are held
+// now, so that a moment without any copy comes. A first copy can run for days,
+// so nothing is held for one.
+func replUpdateDrain(row replAgentRow, asked, now time.Time) bool {
+	if !row.Live.Reachable || now.Sub(asked) < replUpdateDrainAfter || replUpdateCutoverNear(row.Live.Jobs, now) != "" {
+		return false
+	}
+	copying, idle := 0, 0
+	for _, job := range row.Live.Jobs {
+		switch {
+		case job.Status.State == replStateCutover:
+			return false
+		case job.Status.State == replStateSyncing:
+			if job.Status.InitialCopyAt.IsZero() {
+				return false
+			}
+			copying++
+		case replUpdateHoldable(job, now):
+			idle++
+		}
+	}
+	return copying > 0 && idle > 0
+}
+
+func replUpdateIsBusy(err error) bool {
+	return errors.Is(err, errReplAgentUpdateBusy)
+}
+
+func replUpdateBusyLog(host string, err error) string {
+	return host + ": " + strings.TrimPrefix(err.Error(), errReplAgentUpdateBusy.Error()+": ") + ", so its update waits until that round ends and then runs by itself."
+}
+
+// replTargetForHost finds the one target row host names. Two matches are no
+// match: another customer's server may share the name.
+func replTargetForHost(rows []replTargetRow, host string) (replTargetRow, bool) {
+	var found []replTargetRow
+	for _, row := range rows {
+		if ffSameServer(replAgentHost(row.Address), host) || ffSameServer(row.Name, host) {
+			found = append(found, row)
+		}
+	}
+	if len(found) != 1 {
+		return replTargetRow{}, false
+	}
+	return found[0], true
+}
+
+func replTargetWasOlder(row replTargetRow, console string) bool {
+	return row.Live.Info != nil && replAgentOlder(row.Live.Info.Version, console)
+}
+
+// replTargetUpdated: the same target, with the same certificate, now answers
+// with this console's version.
+func replTargetUpdated(before, now replTargetRow, console string) bool {
+	return replTargetWasOlder(before, console) && now.ID == before.ID && now.Thumbprint == before.Thumbprint &&
+		now.Live.Reachable && now.Live.Info != nil && now.Live.Info.Version == console
+}
