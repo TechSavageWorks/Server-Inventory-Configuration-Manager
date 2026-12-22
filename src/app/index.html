@@ -11867,7 +11867,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
   }
   function showConnectionClosed(){var sc=byId('statusConnection');if(sc){sc.classList.add('bad');sc.lastChild.textContent='Disconnected';sc.title='The application on this computer stopped answering. Start it again to reconnect.';}
     quiesceInterface('disconnected');
-    notice('This application window is no longer connected. Close it and use the restarted application window.',true);
+    notice('This window is no longer connected: the application on this computer closed or stopped answering. If no new window opens by itself, close this one and start the application again. Work that runs on the servers goes on without it.',true);
     byId('updateCheckButton').disabled=true;
     byId('updateDownloadButton').disabled=true;
     byId('updateInstallButton').disabled=true;
@@ -28815,7 +28815,7 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
     byId('rpLogButton').disabled=rpBusy||!j;byId('rpLogButton').classList.toggle('hidden',!j);
     var lvPl=j?rpLivePlan():null,lvCv=j?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,lvMine=lvCv&&lvPl&&lvCv.agent===lvPl.agent&&lvCv.job===lvPl.job,
       resume=!!(done&&lvPl&&!(lvMine&&(lcDone(lvCv)||lvCv.running))),cutDone=done&&!resume;
-    byId('rpCutover').disabled=rpBusy||rpCutAsking||!j||cutDone||busy||!canCut||!typed;byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
+    byId('rpCutover').disabled=rpBusy||rpCutAsking||!j||cutDone||busy||!canCut||!typed;offWhy(byId('rpCutover'),(rpBusy||rpCutAsking)&&byId('rpCutForm').open?'Waiting for the servers to answer. What happens now is said beside the buttons.':'');byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
     byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=(lvMine&&lvCv.error&&!lvCv.running&&!lvCv.done)?'Continue the cutover…':(resume?'Finish the cutover…':'Cut over…');byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
     if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled&&!rpBusy){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
     byId('rpUnschedule').disabled=rpBusy||!j||(!spec.cutoverAt&&!busy);byId('rpUnschedule').classList.toggle('hidden',!j||(!spec.cutoverAt&&!busy));byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
@@ -30176,6 +30176,9 @@ html.ui-motion .rep-subview:not(.hidden), html.ui-motion .ui-enter-tab { animati
       box.appendChild(now);
     }else if(rolled){
       box.appendChild(el('div','vm-note lc-rolled','Rolled back '+fmtWhen(cv.rolledBack)+': the old server runs again. The next Cut over runs every step from the start.'));
+    }else if(cv.done&&!o.compact&&vmArr((steps.filter(function(s){return s.id==='drives';})[0]||{}).checks).length){
+      // The proof stays: when each drive had its last copy and what was checked after it (rule 381).
+      var pf=el('div','lc-now done');pf.setAttribute('data-lc-proof','');pf.appendChild(el('div','lc-now-title','Final copy of the drives'));pf.appendChild(lcChecksList(steps.filter(function(s){return s.id==='drives';})[0].checks));box.appendChild(pf);
     }else if(cv.error&&!cv.running){
       box.appendChild(el('div','vm-note xfer-error lc-error','Cut over stopped: '+cv.error));
       if(!o.noFix&&o.agent){var fx2=lcFix(o.agent,cv.job),b2=el('button','primary-button',fx2.text);b2.type='button';b2.setAttribute('data-lc-fix',fx2.id);b2.addEventListener('click',fx2.go);var row2=el('div','about-actions');row2.appendChild(b2);box.appendChild(row2);}

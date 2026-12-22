@@ -124,4 +124,12 @@ func TestIdleCloseWaitsForACutoverOnATarget(t *testing.T) {
 	if lcTargetsCutting(row(false, 0), now) || lcTargetsCutting(row(true, 2*time.Hour), now) || lcTargetsCutting(nil, now) {
 		t.Fatal("no cutover runs, or it was last heard long ago")
 	}
+	done := func(ago time.Duration) []replTargetRow {
+		rows := row(false, ago)
+		rows[0].Live.Info.LiveCut.Done, rows[0].Live.Info.LiveCut.Finished = true, now.Add(-ago)
+		return rows
+	}
+	if !lcTargetsCutting(done(4*time.Minute), now) || lcTargetsCutting(done(time.Hour), now) {
+		t.Fatal("the target restarts a second time after its cutover: the window stays for a while, not for good")
+	}
 }

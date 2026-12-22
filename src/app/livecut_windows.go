@@ -1177,10 +1177,20 @@ func (a *application) targetCuttingNow(now time.Time) bool {
 	return t != nil && lcTargetsCutting(t.List(), now)
 }
 
+// lcRestartsFor is how long after its cutover a target may still restart.
+const lcRestartsFor = 20 * time.Minute
+
 func lcTargetsCutting(rows []replTargetRow, now time.Time) bool {
 	for _, row := range rows {
-		if info := row.Live.Info; info != nil && info.LiveCut != nil && info.LiveCut.Running && now.Sub(row.Live.LastContact) < time.Hour {
-			return true
+		if info := row.Live.Info; info != nil && info.LiveCut != nil {
+			if info.LiveCut.Running && now.Sub(row.Live.LastContact) < time.Hour {
+				return true
+			}
+			// A target restarts more than once at the end: again when it
+			// takes over the old server's name and address (rule 378).
+			if info.LiveCut.Done && !info.LiveCut.Finished.IsZero() && now.Sub(info.LiveCut.Finished) < lcRestartsFor {
+				return true
+			}
 		}
 	}
 	return false

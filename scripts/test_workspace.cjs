@@ -7351,6 +7351,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpHoldBox [data-cf-act="retry-part"]').click();
   for(let i=0;i<60&&!f.replCalls.some(c=>c.body&&c.body.action==='retry-part');i++){await f.page.waitForTimeout(50);}
   assert(f.replCalls.some(c=>c.body&&c.body.action==='retry-part'&&c.body.id==='job-files'),'Retry this part goes to the job');
+  // A finished cutover keeps the proof of its final copy on the page.
+  const fin=view([],false);fin.done=true;fin.error='';delete fin.paused;fin.steps.forEach(s=>{s.state='done';});fin.steps[1].checks=[{id:'copy',title:'Every drive has its final copy',state:'passed',detail:'E: copied at 7:49 AM.'},{id:'permissions',letter:'E',title:'Ownership, access and auditing on E:',state:'passed'},{id:'shares',title:'Shares and their permissions',state:'passed'}];
+  f.volsync.cutover=fin;await f.page.waitForSelector('#rpLiveSteps [data-lc-proof]',{timeout:15000});
+  assert.match(await f.page.locator('#rpLiveSteps [data-lc-proof]').textContent(),/E: copied at 7:49 AM/);assert.equal(await f.page.locator('#rpLiveSteps [data-lc-proof] [data-lc-check]').count(),3);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: a shutdown that takes long waits for you on step 3 with what still answers and since when, Keep waiting, Force power off through a VM or a typed iDRAC (certificate confirmed, asked first with what is lost), I turned it off myself and Roll back (rule 305)',async()=>{const f=await fixture(browser);try{
