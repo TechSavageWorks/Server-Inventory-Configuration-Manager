@@ -14,7 +14,9 @@ package main
 
 import (
 	"reflect"
+	"sort"
 	"strings"
+	"time"
 )
 
 // msSetting is one plan setting and what it means for a live server job.
@@ -30,14 +32,14 @@ type msSetting struct {
 
 // msTable lists every plan setting in the plan form's order.
 var msTable = []msSetting{
-	{Key: "startAt", Label: "Start the first copies", Why: "Live server jobs start their first copy when they are saved. A start time for them is coming in a later update."},
+	{Key: "startAt", Label: "Start the first copies", Live: true, Why: "A live server job in the plan that has not copied yet starts its first copy at this time. A job that already copies carries on. An older agent starts at once, and the job editor says so."},
 	{Key: "syncMinutes", Label: "Sync each VM every", Live: true, Why: "Each live server job in the plan starts a new round this often."},
-	{Key: "concurrency", Label: "VMs copied at once", Why: "Each live server sends from its own agent, so they are not limited together yet. This is coming in a later update."},
+	{Key: "concurrency", Label: "VMs copied at once", Live: true, Why: "At most this many live server jobs in the plan make their first copy at the same time, counted apart from the plan's VMs; the others wait their turn. Later rounds are small and are not limited. While this console is closed, waiting jobs start within 15 minutes."},
 	{Key: "recoveryPoints", Label: "Earlier recovery points to keep", Why: "Live server copies keep the receiving computer's own setting (Help > Settings) for now."},
 	{Key: "throttle", Label: "Bandwidth limits and business hours", Live: true, Why: "Each live server job in the plan uses the same limits. Business hours are the source server's own clock. A change waits until the job's running round ends, so no copy is stopped."},
 	{Key: "copyRoot", Label: "Folder for the copied disks", Why: "A live server job writes to its receiver's folder, chosen in the job."},
 	{Key: "vmFolder", Label: "Folder for the VMs", Why: "A live server job's VM is made at failover, on the receiving Hyper-V host."},
-	{Key: "testSwitch", Label: "Network for test VMs", Why: "A live server job's test asks for its network each time, for now."},
+	{Key: "testSwitch", Label: "Network for test VMs", Live: true, Why: "A test VM started from a live server job's copies on this Hyper-V host is put on this network unless you choose another. An external switch still asks you first."},
 	{Key: "keepMac", Label: "Keep each adapter's MAC address", Why: "A VM started from live server copies gets new MAC addresses for now."},
 	{Key: "keepIdentity", Label: "Keep the old VM's BIOS UUID and serial number", Why: "Live server copies start with Hyper-V's own identity for now."},
 	{Key: "trustRoleCBT", Label: "Read SQL Server and domain controllers in full at their cutover", Live: true, Why: "A live server job whose server runs SQL Server or is a domain controller reads every used block in its final copy."},
@@ -115,6 +117,11 @@ func msFollows(state string) bool {
 func msPlanOfJob(groups planGroupFile, plans map[string]mbSettings, agent, job string) (string, bool) {
 	id := strings.TrimSpace(groups.Members[asKey(asKindJob, agent, job)])
 	if id == "" {
+		// An agent added to a plan before it had jobs: its jobs join the
+		// plan when the list next promotes them (PromoteAgent).
+		id = strings.TrimSpace(groups.Members[asKey(asKindAgent, agent)])
+	}
+	if id == "" {
 		return "", false
 	}
 	if _, ok := plans[id]; !ok {
@@ -150,20 +157,100 @@ type msPush struct {
 	Changed               []string
 }
 
+// msHoldFor is how long the console holds a job that waits for a seat in
+// its plan's "copied at once". It renews the hold while it runs; when the
+// console is closed the hold runs out and the job starts, so nothing waits
+// for a console that is gone.
+const msHoldFor = 15 * time.Minute
+
+// msFirstCopying says whether a job is making its first copy now.
+func msFirstCopying(j replJobView) bool {
+	return j.Status.State == replStateSyncing && j.Status.InitialCopyAt.IsZero()
+}
+
+// msSameStart says whether a job's start setting is already what the plan
+// wants. A hold renewed within 5 minutes of running out counts as different.
+func msSameStart(have, want *time.Time, hold bool, now time.Time) bool {
+	switch {
+	case have == nil || want == nil:
+		return have == nil && want == nil
+	case hold:
+		return have.After(now.Add(5*time.Minute)) && !have.Before(want.Add(-msHoldFor))
+	}
+	return have.Equal(*want)
+}
+
 // msPlan decides which live server jobs need their plan's settings now.
 // roles reads a job's server roles (nil when unknown). The job editor
 // shows the plan's values for these settings and cannot change them, so a
-// save by hand sends the same values a push would.
-func msPlan(groups planGroupFile, plans []mbPlanView, jobs []msJob, roles func(agent, job string) []string) []msPush {
+// save by hand sends the same values a push would. A job that has never
+// run also gets the plan's start time, or a hold while the plan's other
+// servers fill its "copied at once" (first copies only).
+func msPlan(groups planGroupFile, plans []mbPlanView, jobs []msJob, roles func(agent, job string) []string, now time.Time) []msPush {
 	settings := map[string]mbSettings{}
 	names := map[string]string{}
 	for _, p := range plans {
 		settings[p.ID], names[p.ID] = p.Settings, p.Name
 	}
+	// Seats: first copies running now, per plan.
+	seats := map[string]int{}
+	waiting := map[string][]int{}
+	for i, j := range jobs {
+		planID, ok := msPlanOfJob(groups, settings, j.Agent, j.Job.Spec.ID)
+		if !ok {
+			continue
+		}
+		if msFirstCopying(j.Job) {
+			seats[planID]++
+		} else if j.Job.Status.State == replStateNeverRun {
+			waiting[planID] = append(waiting[planID], i)
+		}
+	}
+	firstAt := map[int]*time.Time{}
+	held := map[int]bool{}
+	for planID, list := range waiting {
+		sort.SliceStable(list, func(a, b int) bool {
+			return strings.ToLower(jobs[list[a]].Name) < strings.ToLower(jobs[list[b]].Name)
+		})
+		plan := settings[planID]
+		limit := plan.Concurrency
+		if limit <= 0 {
+			limit = 2
+		}
+		var base *time.Time
+		if !plan.StartAt.IsZero() && now.Before(plan.StartAt) {
+			at := plan.StartAt.UTC()
+			base = &at
+		}
+		for _, i := range list {
+			if seats[planID] < limit && jobs[i].Reachable {
+				// A seat: it starts with the plan (base, nil when the
+				// plan has started).
+				seats[planID]++
+				firstAt[i] = base
+				continue
+			}
+			// No seat: held past the plan's start, so the plan's start time
+			// never lets every job begin at once.
+			from := now
+			if base != nil {
+				from = *base
+			}
+			hold := from.Add(msHoldFor).UTC()
+			firstAt[i], held[i] = &hold, true
+		}
+	}
 	out := []msPush{}
-	for _, j := range jobs {
+	for i, j := range jobs {
 		id := j.Job.Spec.ID
 		planID, ok := msPlanOfJob(groups, settings, j.Agent, id)
+		if !ok && j.Reachable && j.Job.Status.State == replStateNeverRun && j.Job.Spec.FirstRoundAt != nil {
+			// It left its plan before its first copy: nothing holds it now.
+			spec := j.Job.Spec
+			spec.FirstRoundAt, spec.Receiver.Code = nil, ""
+			out = append(out, msPush{Agent: j.Agent, Spec: spec, Changed: []string{"startAt"}})
+			continue
+		}
 		if !ok || !j.Reachable || !msFollows(j.Job.Status.State) {
 			continue
 		}
@@ -172,6 +259,10 @@ func msPlan(groups planGroupFile, plans []mbPlanView, jobs []msJob, roles func(a
 			r = roles(j.Agent, id)
 		}
 		spec, changed := msJobSpec(j.Job.Spec, settings[planID], r, j.Job.Status.State == replStateSyncing)
+		if want, never := firstAt[i]; never && !msSameStart(spec.FirstRoundAt, want, held[i], now) {
+			spec.FirstRoundAt = want
+			changed = append(changed, map[bool]string{true: "concurrency", false: "startAt"}[held[i]])
+		}
 		if len(changed) == 0 {
 			continue
 		}

@@ -49,7 +49,7 @@ func (a *application) msTick(console *replConsole) {
 	}
 	store := a.lrStore()
 	roles := func(agent, job string) []string { return lrRoles(store.Get(agent, job).Facts) }
-	for _, push := range msPlan(groups, plans, jobs, roles) {
+	for _, push := range msPlan(groups, plans, jobs, roles, time.Now()) {
 		client, err := console.Client(push.Agent)
 		if err != nil {
 			continue
@@ -63,10 +63,17 @@ func (a *application) msTick(console *replConsole) {
 				continue
 			}
 			msFailed.Store(key, err.Error())
+			if push.Plan == "" {
+				push.PlanName = "(left)"
+			}
 			a.vmwareLog("Plan %s: could not give the live server job %s the plan's %s: %s. It is tried again at the next check.", push.PlanName, push.Spec.Name, what, strings.TrimSuffix(err.Error(), "."))
 			continue
 		}
 		msFailed.Delete(key)
+		if push.Plan == "" {
+			a.vmwareLog("The live server job %s left its migration plan before its first copy, so it no longer waits for the plan.", push.Spec.Name)
+			continue
+		}
 		a.vmwareLog("Plan %s: the live server job %s now follows the plan's %s.", push.PlanName, push.Spec.Name, what)
 	}
 }
