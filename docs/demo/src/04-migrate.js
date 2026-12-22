@@ -1471,6 +1471,19 @@ function FakeES(url){var es=this,u=new URL(url,location.href),id=u.searchParams.
 FakeES.prototype.addEventListener=function(n,fn){(this._l[n]=this._l[n]||[]).push(fn);};
 FakeES.prototype.close=function(){this.readyState=2;if(this._s){var i=this._s.listeners.indexOf(this._f);if(i>=0){this._s.listeners.splice(i,1);}}};
 window.EventSource=FakeES;
+// Since 3.6.45 the console reads its stream with fetch and the X-App-Token
+// header (cnStream), so the demo answers that request with the same events.
+(function(){var realFetch=window.fetch&&window.fetch.bind(window);
+ window.fetch=function(input,init){var url=typeof input==='string'?input:(input&&input.url)||'';var u=new URL(url,location.href);
+  if(u.pathname!=='/api/console/stream'){return realFetch?realFetch(input,init):Promise.reject(new Error('no fetch'));}
+  var id=u.searchParams.get('id'),enc=new TextEncoder(),signal=init&&init.signal,f=null,sess=null;
+  var body=new ReadableStream({start:function(ctl){
+    function stop(){if(sess&&f){var i=sess.listeners.indexOf(f);if(i>=0){sess.listeners.splice(i,1);}}try{ctl.close();}catch(e){}}
+    if(signal){if(signal.aborted){stop();return;}signal.addEventListener('abort',stop);}
+    setTimeout(function(){sess=CN[id];if(!sess){stop();return;}
+     f=function(name,data){try{ctl.enqueue(enc.encode('event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n'));}catch(e){}};
+     sess.listeners.push(f);f('size',{w:1024,h:768});push(sess);f('state',sess.view);},60);}});
+  return Promise.resolve(new Response(body,{status:200,headers:{'Content-Type':'text/event-stream'}}));};})();
 
 /* ---------- Migration history & 4-phase cutover estimate ---------- */
 function demoMakeCutoverEst(m,opts){
