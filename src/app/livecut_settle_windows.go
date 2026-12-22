@@ -1,0 +1,142 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+)
+
+// lcPreparedFor says whether this computer is prepared to start as the old
+// server of the job.
+func (a *application) lcPreparedFor(job string) bool {
+	files, disk := a.sfLoadRecord(), a.bhLoadRecord()
+	return sfReady(files) && files.Job == job || disk != nil && !disk.Removed && disk.Job == job
+}
+
+// vsPassWhyNot is lcPassWhyNot for this computer now.
+func (a *application) vsPassWhyNot(plan *vsPlan) string {
+	if plan == nil || plan.Job == "" {
+		return ""
+	}
+	return lcPassWhyNot(plan, a.livecut.View(), a.lcPreparedFor(plan.Job), permIsNativeVHDBoot())
+}
+
+// lcRollbackProof asks the old server whether the cutover recorded here was
+// rolled back (lcUnrecordedRollback). "" is a yes.
+func (a *application) lcRollbackProof(parent context.Context, agent, job string) string {
+	if permIsNativeVHDBoot() {
+		return "This computer runs as the moved server."
+	}
+	console := a.replConsole()
+	if console == nil {
+		return "The old server is not in this computer's list."
+	}
+	client, err := console.Client(agent)
+	if err != nil {
+		return "The old server cannot be asked (" + err.Error() + ")."
+	}
+	return lcAskRollback(parent, client, a.livecut.View(), job, a.computerName)
+}
+
+func lcAskRollback(parent context.Context, client replAgentAPI, v *lcView, job, here string) string {
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+	defer cancel()
+	src := lmReadState(ctx, client, job)
+	view, err := (&lcWindowsOps{client: client, job: job}).status(ctx)
+	if err != nil {
+		src.Error = err.Error()
+	}
+	if v != nil && v.Job != job {
+		v = nil
+	}
+	return lcUnrecordedRollback(v, src, view.Status, here)
+}
+
+// lcStartCopiesWhyNot is lcCopiesWhyNot after a rollback this computer was
+// not told of is settled: with the old server's proof, its record is marked
+// and its preparation removed, exactly as Roll back the move does.
+func (a *application) lcStartCopiesWhyNot(ctx context.Context, plan *vsPlan) string {
+	why := func() string {
+		return lcCopiesWhyNot(a.livecut.View(), plan.Job, a.lcPreparedFor(plan.Job), permIsNativeVHDBoot())
+	}
+	first := why()
+	if running, _ := a.livecut.Running(); first == "" || running {
+		return first
+	}
+	if no := a.lcRollbackProof(ctx, plan.Agent, plan.Job); no != "" {
+		return first + " " + no
+	}
+	note := a.lcCleanRolledBack(plan.Job)
+	if a.lcPreparedFor(plan.Job) {
+		return first + " " + note
+	}
+	a.vsLog("Live cutover: the old server confirmed that it was rolled back after the cutover recorded here. %s", note)
+	return why()
+}
+
+// lcCleanRolledBack is lmCleanTarget once the old server is known to run
+// again. A swap this computer restarted for a while ago is over then too, so
+// its boot entry goes as well.
+func (a *application) lcCleanRolledBack(job string) string {
+	note := a.lmCleanTarget(job)
+	if r := a.sfLoadRecord(); sfReady(r) && r.Job == job && !r.RestartAt.IsZero() && time.Since(r.RestartAt) > 10*time.Minute && !permIsNativeVHDBoot() {
+		if m := a.sfUndo(); m != nil {
+			return strings.TrimSpace(note + " " + m.Text())
+		}
+	}
+	return note
+}
+
+// lcSettleRecord marks the record of a finished cutover as rolled back once
+// the old server proves it, so the page stops calling it finished. It
+// changes nothing else, and leaves a prepared computer to a person.
+func (a *application) lcSettleRecord(ctx context.Context, plan *vsPlan) {
+	v := a.livecut.View()
+	if plan == nil || plan.Job == "" || v == nil || v.Job != plan.Job || !v.tookOver() || a.lcPreparedFor(plan.Job) {
+		return
+	}
+	if a.lcRollbackProof(ctx, plan.Agent, plan.Job) == "" && a.livecut.rolledBack("", plan.Job, time.Now()) {
+		a.vsLog("Live cutover: the old server replicates again since the cutover recorded here, so that cutover is marked as rolled back.")
+	}
+}
+
+// lcDropOldPreparation removes what an earlier, rolled back cutover left
+// prepared on this computer before a new cutover starts: Prepare would
+// otherwise be skipped, and the restart would use the old preparation. It
+// needs the same proof, so a target that took over is never touched.
+func (a *application) lcDropOldPreparation(client replAgentAPI, job string) error {
+	if !a.lcPreparedFor(job) {
+		return nil
+	}
+	no := "This computer runs as the moved server."
+	if !permIsNativeVHDBoot() {
+		no = lcAskRollback(context.Background(), client, a.livecut.View(), job, a.computerName)
+	}
+	if no != "" {
+		return errors.New("this computer is still prepared from an earlier cutover, so nothing was started. " + no + " If the old server runs again, resume its job, wait for one finished round and cut over again. Otherwise choose Roll back the move first")
+	}
+	note := a.lcCleanRolledBack(job)
+	if a.lcPreparedFor(job) {
+		return errors.New("this computer is still prepared from an earlier cutover, and that could not be removed. Nothing was changed on the old server. " + note)
+	}
+	a.vsLog("Live cutover: %s", note)
+	return nil
+}
+
+// lcDropOldPreparationNow does the same at the Prepare step, when the last
+// copy of a drive is newer than what is prepared.
+func (a *application) lcDropOldPreparationNow(job string) error {
+	files, disk, plan := a.sfLoadRecord(), a.bhLoadRecord(), a.vsPlanCopy()
+	if sfReady(files) && files.Job == job && lcPrepStale(plan, files.PreparedAt) {
+		if m := a.sfUndo(); m != nil {
+			return errors.New("this computer is still prepared from an earlier cutover. " + m.Text())
+		}
+	}
+	if disk != nil && !disk.Removed && disk.Job == job && lcPrepStale(plan, disk.PreparedAt) {
+		return errors.New("this computer still has a boot entry from an earlier cutover of this job (" + uiWhen(disk.PreparedAt) + "). Choose Roll back the move, then cut over again")
+	}
+	return nil
+}

@@ -33,6 +33,7 @@ const (
 	replSelfUpdateHeaderVer         = "X-Update-Version"
 	replSelfUpdateHeaderHash        = "X-Update-SHA256"
 	replSelfUpdateUploadLimit       = 10 * time.Minute
+	replUpdateHoldLimit             = 15 * time.Minute // rounds go on by themselves after this
 )
 
 var (
@@ -100,6 +101,18 @@ func replAgentBusyReason(agent *replAgent) string {
 	return ""
 }
 
+func (a *replAgent) holdForUpdate(on bool) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.updateHold = time.Time{}
+	if on {
+		a.updateHold = time.Now().Add(replUpdateHoldLimit)
+	}
+	a.mu.Unlock()
+}
+
 // replServeAgentUpdate handles POST /agent/v1/update on the paired agent.
 func (s *replAgentServer) serveAgentUpdate(w http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodPost {
@@ -135,7 +148,11 @@ func (s *replAgentServer) serveAgentUpdate(w http.ResponseWriter, request *http.
 		vmReceiverError(w, http.StatusConflict, "an agent update is already in progress")
 		return
 	}
+	// Sending the program can take longer than the pause between two rounds,
+	// so no round starts from here until the update is in or was refused.
+	s.agent.holdForUpdate(true)
 	if why := replAgentBusyReason(s.agent); why != "" {
+		s.agent.holdForUpdate(false)
 		s.updateMu.Unlock()
 		vmReceiverError(w, http.StatusConflict, why)
 		return
@@ -146,6 +163,7 @@ func (s *replAgentServer) serveAgentUpdate(w http.ResponseWriter, request *http.
 	releaseUpdating := true
 	defer func() {
 		if releaseUpdating {
+			s.agent.holdForUpdate(false)
 			s.updateMu.Lock()
 			s.updating = false
 			s.updateMu.Unlock()
@@ -173,6 +191,8 @@ func (s *replAgentServer) serveAgentUpdate(w http.ResponseWriter, request *http.
 		}
 	}()
 
+	// A console that lost power sends nothing more and never says so.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(replSelfUpdateUploadLimit))
 	hasher := sha256.New()
 	limited := io.LimitReader(request.Body, replSelfUpdateMaxBytes+1)
 	written, copyErr := io.Copy(io.MultiWriter(file, hasher), limited)

@@ -57,22 +57,29 @@ func (a *application) lmCleanTarget(job string) string {
 	}
 	// Rule 344: the drives' final copy ended their passes; the old server
 	// runs again, so they copy its changes between rounds again.
-	if plan := a.vsPlanCopy(); plan != nil && plan.Job == job {
-		resumed := false
-		for _, p := range plan.Pairs {
-			if p.FinalOK || p.LastFinal {
-				a.vsSetPair(p.Letter, func(q *vsPair) { q.FinalOK, q.LastFinal = false, false })
-				resumed = true
-			}
+	if a.vsEndFinal(job) {
+		if note != "" {
+			note += " "
 		}
-		if resumed {
-			if note != "" {
-				note += " "
-			}
-			note += "The drive copies run again between rounds."
-		}
+		note += "The drive copies run again between rounds."
 	}
 	return note
+}
+
+// vsEndFinal lets the drives of a job that was rolled back copy between
+// rounds again, and reports whether any had ended its copies.
+func (a *application) vsEndFinal(job string) bool {
+	plan, resumed := a.vsPlanCopy(), false
+	if plan == nil || job == "" || plan.Job != job {
+		return false
+	}
+	for _, p := range plan.Pairs {
+		if p.FinalOK || p.LastFinal {
+			a.vsSetPair(p.Letter, func(q *vsPair) { q.FinalOK, q.LastFinal = false, false })
+			resumed = true
+		}
+	}
+	return resumed
 }
 
 // lmCleanRemoteTarget asks the paired Target Service that received the job
