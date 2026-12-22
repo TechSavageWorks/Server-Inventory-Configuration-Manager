@@ -553,3 +553,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [371](rules/371-380.md#rule-371) | A live server job in a migration plan follows the plan's shared settings |
 | [372](rules/371-380.md#rule-372) | Security that adds work is opt-in: one "Stricter security" setting, off by default |
 | [373](rules/371-380.md#rule-373) | The application's own window always opens: known by its launch key, never by its browser process |
+| [374](rules/371-380.md#rule-374) | An update is tested by downloading it with the version being released |
