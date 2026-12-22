@@ -27,7 +27,9 @@ import (
 )
 
 const (
-	replSelfUpdateMaxBytes    int64 = 64 * 1024 * 1024
+	// 128 MiB: agents must accept the larger EXE of the native Windows
+	// window (about 70 MB) before a release that carries it ships.
+	replSelfUpdateMaxBytes    int64 = 128 * 1024 * 1024
 	replSelfUpdateHeaderVer         = "X-Update-Version"
 	replSelfUpdateHeaderHash        = "X-Update-SHA256"
 	replSelfUpdateUploadLimit       = 10 * time.Minute
